@@ -8,6 +8,15 @@ export class ScreenCaptureDriver {
   private ctx: CanvasRenderingContext2D | null = null;
   private isActive = false;
   private smoothedPixels: RGB[] = [];
+  private onStateChange?: (running: boolean) => void;
+
+  constructor(onStateChange?: (running: boolean) => void) {
+    this.onStateChange = onStateChange;
+  }
+
+  public setOnStateChange(callback?: (running: boolean) => void): void {
+    this.onStateChange = callback;
+  }
 
   public isSupported(): boolean {
     return 'mediaDevices' in navigator && 'getDisplayMedia' in navigator.mediaDevices;
@@ -46,7 +55,11 @@ export class ScreenCaptureDriver {
         };
       }
 
+      const wasActive = this.isActive;
       this.isActive = true;
+      if (!wasActive) {
+        this.onStateChange?.(true);
+      }
       return true;
     } catch (err) {
       console.warn('Screen capture cancelled or denied:', err);
@@ -56,9 +69,13 @@ export class ScreenCaptureDriver {
   }
 
   public stop(): void {
+    const wasActive = this.isActive;
     this.isActive = false;
     if (this.stream) {
-      this.stream.getTracks().forEach((track) => track.stop());
+      this.stream.getTracks().forEach((track) => {
+        track.onended = null;
+        track.stop();
+      });
       this.stream = null;
     }
     if (this.video) {
@@ -69,6 +86,9 @@ export class ScreenCaptureDriver {
     this.canvas = null;
     this.ctx = null;
     this.smoothedPixels = [];
+    if (wasActive) {
+      this.onStateChange?.(false);
+    }
   }
 
   public getRunning(): boolean {
