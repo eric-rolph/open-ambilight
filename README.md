@@ -1,12 +1,13 @@
-# ⚡ Open Ambilight
+# ⚡ Open Ambilight v2.0 Studio
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Web Serial API](https://img.shields.io/badge/Web%20Serial-Supported-brightgreen.svg)](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API)
+[![WebHID API](https://img.shields.io/badge/WebHID-MSI%20Mystic%20Light-00e5ff.svg)](https://developer.mozilla.org/en-US/docs/Web/API/WebHID_API)
+[![Web Serial API](https://img.shields.io/badge/Web%20Serial-Adalight-brightgreen.svg)](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API)
 [![PWA Ready](https://img.shields.io/badge/PWA-Installable-purple.svg)](https://web.dev/progressive-web-apps/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue.svg)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-8.x-646CFF.svg)](https://vitejs.dev/)
 
-> **Universal in-browser addressable LED controller, Ambilight screen mirror, and 23-scene retro light show suite for Windows 11 to Android OS.**
+> **Universal in-browser addressable LED Studio for MSI Motherboard ARGB (`JARGB_V2`), USB Adalight strips, Screen Mirroring, Music Visualizer, Multi-Zone Strip Painter, and 23-Scene Light Show — Windows 11 to Android OS.**
 
 🔗 **Live Web App:** [https://eric-rolph.github.io/open-ambilight/](https://eric-rolph.github.io/open-ambilight/)
 
@@ -54,17 +55,20 @@ Every scene is rendered in real-time with sub-pixel physics, collision dynamics,
 
 ---
 
-### 🖥️ 2. Real-Time Virtual Strip Simulator
-* Includes a high-DPI HTML5 Canvas simulating an addressable 150-LED strip with realistic diode casings, phosphor cores, and diffused neon reflections onto a virtual dark backdrop.
-* Test, preview, and enjoy all animations directly in your browser even without physical hardware plugged in.
+### 🖥️ 2. Multi-Layout Live Hardware Simulator
+* Switch between **Multi-Strip Grid** (e.g., `4 × 24 = 96 LEDs`), **3/4-Sided Monitor Perimeter Halo**, and **Linear Strip** with hover RGB pixel inspection and real-time UI + Hardware TX FPS telemetry.
+* Built-in **1-Click Strip Diagnostic Test** (Solid Red → Green → Blue → White → Full Rainbow Sweep) to verify every physical LED end-to-end.
 
-### 🎨 3. Full Standard LED Controls
-* **Playlist Mode:** Auto-rotates through all 23 scenes with customizable per-scene duration and smooth crossfades.
-* **Scene Lock / Manual Selector:** Choose and lock onto any specific animation with category filters.
-* **Static Colors & Mood Presets:** 16-million RGB hex color picker + 9 curated ambient presets (Warm Amber, Warm White 3000K, Daylight 5000K, Cyberpunk Neon, Synthwave, Matrix Green, Deep Oceanic, etc.).
-* **Screen Ambilight Mirroring:** Native `getDisplayMedia` screen edge capture to mirror games and movies behind your monitor.
-* **Sound & Music Reactive Visualizer:** Live microphone/system audio analysis using Web Audio API with sub-bass kick detection and frequency mapping.
-* **Hardware Config:** Customizable LED count (30–300), baud rate (115200, 230400, etc.), color channel order (RGB, GRB, BGR), and Perceptual Gamma 2.2 correction.
+### 🎨 3. Full Pro Studio LED Controls
+* **3 Hardware Output Backends:**
+  1. **MSI Motherboard ARGB (Direct WebHID):** Zero-install browser control of MSI X870 / B850 / Z890 761-byte Mystic Light headers (`JARGB_V2_1`, `JARGB_V2_2`, `JARGB_V2_3`, `JAF_1`).
+  2. **USB Serial Strip (Web Serial):** Direct Adalight protocol for Arduino / ESP32 / CH340 USB strips.
+  3. **Wi-Fi / Local Companion Bridge (`bridge.py`):** Control your PC's motherboard ARGB or USB strip wirelessly from Android, iOS, or any desktop browser.
+* **Custom Playlist Studio:** Toggle individual scenes in/out of rotation, **Shuffle Mode**, **★ Favorites**, quick category presets (All / Retro Games / Chill Ambient / Favorites), **Global Speed Slider (`0.25x–2.5x`)**, Scene Duration & Crossfade controls.
+* **Multi-Stop Gradient Designer & Solid Moods:** Build 2–4 stop animated gradients (*Flow*, *Center Mirror*, *Breathe*, *Neon Chase*, *Static*), 8 curated gradient recipes, plus 16M-color picker & 9 solid mood presets.
+* **Independent Multi-Zone Strip Painter:** Split your chain into 2, 3, 4 (`4 × 24`), or 6 independent strip zones with individual color, brightness, and on/off toggles.
+* **Screen Ambilight Mirroring & Music Reactive FFT:** 3/4-sided `getDisplayMedia` capture with EMA smoothing, plus Microphone & Tab/System Audio visualizers (Spectrum, Bass Shockwave, Stereo VU).
+* **Profiles, Power, Sleep Timer & Shortcuts:** Master Power/Blackout (`P`), Sleep Timer (15m–2h with smooth 30s fade-out), Custom Profile Save/Load/Export/Import JSON, White Balance RGB gains, Start LED offset, Reverse direction, and Gamma 2.2 correction.
 
 ### 📱 4. Cross-Platform for Windows 11 & Android OS
 * **Windows 11 (Chrome, Edge, Opera, Brave):** Direct one-click USB connection via Web Serial API.
@@ -96,12 +100,17 @@ npm install
 npm run dev
 ```
 
-### Option C: Wi-Fi Remote Control for Android / Mobile
-If your LED strip is plugged into your PC and you want to control it from your Android phone on your couch:
+### Option C: Wi-Fi Remote Control for Android / Mobile (MSI ARGB or USB Strip)
+Control your PC's motherboard `JARGB_V2_1` strip (or USB Serial strip) wirelessly from your Android phone or any browser:
 ```bash
-python bridge.py
+# For MSI X870 / B850 / Z890 Motherboard ARGB (4x24 = 96 LEDs on JARGB_V2_1):
+python bridge.py --msi-jargb 1 --msi-leds 96
+
+# Or for a USB Serial Adalight strip:
+python bridge.py --serial-port COM5 --baud 115200
+
 # Opens local server at http://<YOUR-PC-IP>:8080
-# Open that URL on your phone's mobile browser to control the lights wirelessly!
+# Open that URL on your phone's mobile browser, pick "Wi-Fi / Local Bridge", and click Connect!
 ```
 
 ---

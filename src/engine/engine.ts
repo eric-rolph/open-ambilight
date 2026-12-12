@@ -1110,25 +1110,37 @@ export class AnimationEngine {
     return pixels;
   }
 
-  public renderPlaylist(t: number, sceneDuration = 24.0, crossfade = 1.2): { pixels: RGB[]; currentScene: SceneMeta } {
-    const totalScenes = SCENE_METADATA.length;
+  public renderPlaylist(
+    t: number,
+    sceneDuration = 24.0,
+    crossfade = 1.2,
+    playlistOrder?: SceneMeta[]
+  ): { pixels: RGB[]; currentScene: SceneMeta; sceneIdx: number; totalScenes: number; sceneProgress: number } {
+    const activeList = playlistOrder && playlistOrder.length > 0 ? playlistOrder : SCENE_METADATA;
+    const totalScenes = activeList.length;
     const totalCycle = totalScenes * sceneDuration;
-    const tCycle = t % totalCycle;
+    const tCycle = ((t % totalCycle) + totalCycle) % totalCycle;
 
-    const sceneIdx = Math.floor(tCycle / sceneDuration);
+    const sceneIdx = Math.floor(tCycle / sceneDuration) % totalScenes;
     const sceneTime = tCycle % sceneDuration;
-    const currentMeta = SCENE_METADATA[sceneIdx];
+    const currentMeta = activeList[sceneIdx];
 
     let frame = this.renderScene(currentMeta.id, t);
 
     // Crossfade into next scene
-    if (sceneTime > sceneDuration - crossfade) {
+    if (totalScenes > 1 && crossfade > 0 && sceneTime > sceneDuration - crossfade) {
       const nextIdx = (sceneIdx + 1) % totalScenes;
       const alpha = (sceneTime - (sceneDuration - crossfade)) / crossfade;
-      const nextFrame = this.renderScene(SCENE_METADATA[nextIdx].id, t);
+      const nextFrame = this.renderScene(activeList[nextIdx].id, t);
       frame = blendFrames(frame, nextFrame, alpha);
     }
 
-    return { pixels: frame, currentScene: currentMeta };
+    return {
+      pixels: frame,
+      currentScene: currentMeta,
+      sceneIdx,
+      totalScenes,
+      sceneProgress: sceneTime / sceneDuration,
+    };
   }
 }

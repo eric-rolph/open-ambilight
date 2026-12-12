@@ -13,6 +13,9 @@ export class WebSerialDriver {
   private lastNumLeds = 150;
   private frameBuf: Uint8Array | null = null;
   private consecutiveErrors = 0;
+  private txCount = 0;
+  private lastTxFpsTime = performance.now();
+  private txFps = 0;
   private readonly handlePortDisconnect = (ev: any) => {
     if (this.port && (!ev?.target || ev.target === this.port)) {
       this.port = null;
@@ -33,6 +36,10 @@ export class WebSerialDriver {
 
   public getStatus(): ConnectionStatus {
     return this.status;
+  }
+
+  public getTxFps(): number {
+    return this.txFps;
   }
 
   public async connect(baudRate = 115200): Promise<boolean> {
@@ -149,6 +156,13 @@ export class WebSerialDriver {
       this.isWriting = true;
       await this.writer.write(buffer);
       this.consecutiveErrors = 0;
+      this.txCount++;
+      const tNow = performance.now();
+      if (tNow - this.lastTxFpsTime >= 1000) {
+        this.txFps = Math.round((this.txCount * 1000) / (tNow - this.lastTxFpsTime));
+        this.txCount = 0;
+        this.lastTxFpsTime = tNow;
+      }
     } catch (err: any) {
       this.consecutiveErrors++;
       console.warn('Serial write dropped frame:', err);

@@ -1,135 +1,86 @@
 import './style.css';
-import { AppMode, AppSettings, AudioVisualizerStyle, ConnectionStatus, RGB } from './types';
+import {
+  AppMode,
+  AppSettings,
+  AudioVisualizerStyle,
+  ConnectionStatus,
+  GradientMotion,
+  HardwareBackend,
+  MsiHeaderId,
+  PreviewLayout,
+  RGB,
+  SceneMeta,
+  StripZone,
+  UserProfile,
+} from './types';
 import { WebSerialDriver } from './driver/webSerial';
+import { WebHidMsiDriver } from './driver/webHidMsi';
+import { BridgeClientDriver } from './driver/bridgeClient';
 import { ScreenCaptureDriver } from './driver/screenCapture';
 import { AudioReactiveDriver } from './driver/audioReactive';
-import { remapStripPixels } from './driver/protocol';
+import {
+  remapStripPixels,
+  renderGradientFrame,
+  renderHardwareTestFrame,
+  renderZonesFrame,
+} from './driver/protocol';
 import { AnimationEngine, SCENE_METADATA } from './engine/engine';
 import { VirtualStrip } from './components/VirtualStrip';
 import { hexToRgb } from './engine/math';
 
-const STORAGE_KEY = 'open-ambilight-settings-v1';
+const STORAGE_KEY = 'open-ambilight-settings-v2';
+const PROFILES_KEY = 'open-ambilight-profiles-v2';
 
-// App Default Settings (restored from localStorage when available)
+const DEFAULT_ZONES: StripZone[] = [
+  { id: 1, name: 'Strip 1 (Left / Top)', color: '#00e5ff', brightness: 1.0, enabled: true },
+  { id: 2, name: 'Strip 2 (Top / Right)', color: '#ff007f', brightness: 1.0, enabled: true },
+  { id: 3, name: 'Strip 3 (Right / Rear)', color: '#7c3aed', brightness: 1.0, enabled: true },
+  { id: 4, name: 'Strip 4 (Bottom / Desk)', color: '#10b981', brightness: 1.0, enabled: true },
+];
+
 const DEFAULT_SETTINGS: AppSettings = {
-  ledCount: 150,
-  brightness: 0.85,
+  ledCount: 96, // 4 strips x 24 LEDs
+  stripSegments: 4,
+  brightness: 0.9,
+  isPowerOn: true,
+  animationSpeed: 1.0,
   baudRate: 115200,
   colorOrder: 'RGB',
   applyGamma: true,
   sceneDuration: 24,
   crossfadeDuration: 1.2,
+  shufflePlaylist: false,
+  enabledScenes: SCENE_METADATA.map((s) => s.id),
+  favoriteScenes: ['pacman', 'super_mario', 'sonic_hedgehog', 'nerf_duel', 'frogger'],
   selectedSceneId: 'nerf_duel',
   activeMode: 'playlist',
   solidColor: '#00e5ff',
+  gradient: {
+    enabled: true,
+    stops: ['#00e5ff', '#7c3aed', '#ff007f'],
+    motion: 'flow',
+    speed: 1.0,
+  },
+  zones: DEFAULT_ZONES.map((z) => ({ ...z })),
   screenCaptureFps: 30,
   screenSmoothing: 0.35,
   fourSidedMonitor: false,
   audioSensitivity: 1.0,
   audioStyle: 'spectrum',
-  previewLayout: 'monitor',
+  previewLayout: 'strips',
   reverseStrip: false,
   startOffset: 0,
   whiteBalance: [1.0, 1.0, 1.0],
+  hardwareBackend: 'webhid-msi',
+  msiHeader: 'jargb1',
+  bridgeUrl:
+    window.location.hostname &&
+    window.location.hostname !== 'eric-rolph.github.io' &&
+    !window.location.hostname.endsWith('.github.io')
+      ? window.location.origin
+      : 'http://localhost:8080',
 };
 
-function loadSettings(): AppSettings {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_SETTINGS, whiteBalance: [...DEFAULT_SETTINGS.whiteBalance] };
-    const parsed = JSON.parse(raw);
-    return {
-      ...DEFAULT_SETTINGS,
-      ...parsed,
-      whiteBalance: Array.isArray(parsed?.whiteBalance) && parsed.whiteBalance.length === 3
-        ? [Number(parsed.whiteBalance[0]), Number(parsed.whiteBalance[1]), Number(parsed.whiteBalance[2])]
-        : [...DEFAULT_SETTINGS.whiteBalance],
-    };
-  } catch {
-    return { ...DEFAULT_SETTINGS, whiteBalance: [...DEFAULT_SETTINGS.whiteBalance] };
-  }
-}
-
-function saveSettings(): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-  } catch {
-    // ignore storage quota / private mode
-  }
-}
-
-const settings: AppSettings = loadSettings();
-
-let isPaused = false;
-let deferredPrompt: any = null;
-
-// Instantiate drivers & engines
-const engine = new AnimationEngine(settings.ledCount);
-const serialDriver = new WebSerialDriver(handleSerialStatusChange);
-const screenDriver = new ScreenCaptureDriver();
-const audioDriver = new AudioReactiveDriver();
-
-// DOM elements
-const container = document.getElementById('stripCanvasContainer')!;
-const virtualStrip = new VirtualStrip(container);
-
-const connectBtn = document.getElementById('connectBtn') as HTMLButtonElement;
-const connectionPill = document.getElementById('connectionPill')!;
-const connectionText = document.getElementById('connectionText')!;
-const pwaInstallBtn = document.getElementById('pwaInstallBtn') as HTMLButtonElement;
-
-const activeSceneTitle = document.getElementById('activeSceneTitle')!;
-const fpsBadge = document.getElementById('fpsBadge')!;
-const ledCountBadge = document.getElementById('ledCountBadge')!;
-const playlistProgressBar = document.getElementById('playlistProgressBar')!;
-const playlistCurrentNum = document.getElementById('playlistCurrentNum')!;
-const playPauseBtn = document.getElementById('playPauseBtn')!;
-const playPauseIcon = document.getElementById('playPauseIcon')!;
-const playPauseText = document.getElementById('playPauseText')!;
-const prevSceneBtn = document.getElementById('prevSceneBtn')!;
-const nextSceneBtn = document.getElementById('nextSceneBtn')!;
-
-const brightnessInput = document.getElementById('brightnessInput') as HTMLInputElement;
-const brightnessValue = document.getElementById('brightnessValue')!;
-const ledCountInput = document.getElementById('ledCountInput') as HTMLInputElement;
-const colorOrderSelect = document.getElementById('colorOrderSelect') as HTMLSelectElement;
-const baudRateSelect = document.getElementById('baudRateSelect') as HTMLSelectElement;
-const gammaToggle = document.getElementById('gammaToggle') as HTMLInputElement;
-
-const sceneDurInput = document.getElementById('sceneDurInput') as HTMLInputElement;
-const sceneDurValue = document.getElementById('sceneDurValue')!;
-const crossfadeInput = document.getElementById('crossfadeInput') as HTMLInputElement;
-const crossfadeValue = document.getElementById('crossfadeValue')!;
-
-const solidColorInput = document.getElementById('solidColorInput') as HTMLInputElement;
-const solidHexInput = document.getElementById('solidHexInput') as HTMLInputElement;
-const moodPresetsGrid = document.getElementById('moodPresetsGrid')!;
-const scenesGrid = document.getElementById('scenesGrid')!;
-
-const toggleScreenBtn = document.getElementById('toggleScreenBtn') as HTMLButtonElement;
-const perimeterLayoutSelect = document.getElementById('perimeterLayoutSelect') as HTMLSelectElement;
-const screenSmoothInput = document.getElementById('screenSmoothInput') as HTMLInputElement;
-const screenSmoothValue = document.getElementById('screenSmoothValue')!;
-
-const toggleAudioBtn = document.getElementById('toggleAudioBtn') as HTMLButtonElement;
-const toggleSystemAudioBtn = document.getElementById('toggleSystemAudioBtn') as HTMLButtonElement;
-const audioStyleSelect = document.getElementById('audioStyleSelect') as HTMLSelectElement;
-const audioSensInput = document.getElementById('audioSensInput') as HTMLInputElement;
-const audioSensValue = document.getElementById('audioSensValue')!;
-
-const previewLayoutBtn = document.getElementById('previewLayoutBtn') as HTMLButtonElement;
-const protocolBadge = document.getElementById('protocolBadge')!;
-const startOffsetInput = document.getElementById('startOffsetInput') as HTMLInputElement;
-const startOffsetValue = document.getElementById('startOffsetValue')!;
-const reverseStripToggle = document.getElementById('reverseStripToggle') as HTMLInputElement;
-const wbRInput = document.getElementById('wbRInput') as HTMLInputElement;
-const wbGInput = document.getElementById('wbGInput') as HTMLInputElement;
-const wbBInput = document.getElementById('wbBInput') as HTMLInputElement;
-const wbRValue = document.getElementById('wbRValue')!;
-const wbGValue = document.getElementById('wbGValue')!;
-const wbBValue = document.getElementById('wbBValue')!;
-
-// Curated Mood Presets
 const MOOD_PRESETS = [
   { name: 'Warm Amber', hex: '#FFA040' },
   { name: 'Warm White (3000K)', hex: '#FFE0B0' },
@@ -142,63 +93,315 @@ const MOOD_PRESETS = [
   { name: 'Violet Haze', hex: '#9933FF' },
 ];
 
-function initUI() {
-  // Render Scene Explorer Cards
-  renderSceneCards('all');
+const GRADIENT_PRESETS: Array<{ name: string; stops: string[]; motion: GradientMotion }> = [
+  { name: 'Cyberpunk Pulse', stops: ['#00E5FF', '#7C3AED', '#FF007F'], motion: 'flow' },
+  { name: 'Miami Sunset', stops: ['#FF512F', '#F09819', '#FF0080'], motion: 'flow' },
+  { name: 'Northern Lights', stops: ['#00FF87', '#00B4D8', '#7209B7'], motion: 'mirror' },
+  { name: 'Fire & Ice', stops: ['#FF2E00', '#FFB703', '#00D4FF'], motion: 'mirror' },
+  { name: 'Full RGB Spectrum', stops: ['#FF0000', '#00FF00', '#0066FF', '#FF00AA'], motion: 'flow' },
+  { name: 'Vaporwave Dream', stops: ['#FF71CE', '#01CDFE', '#B967FF'], motion: 'breathe' },
+  { name: 'Emerald Matrix', stops: ['#002B18', '#00FF66', '#00B4D8'], motion: 'chase' },
+  { name: 'Cozy Fireplace', stops: ['#4A0800', '#FF4500', '#FFB300'], motion: 'breathe' },
+];
 
-  // Render Mood Presets
-  moodPresetsGrid.innerHTML = MOOD_PRESETS.map(
-    (preset) => `
-    <button data-hex="${preset.hex}" class="mood-btn p-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 flex items-center space-x-2 text-left cursor-pointer transition-all">
-      <span class="w-4 h-4 rounded-full border border-white/20 shadow-sm" style="background-color: ${preset.hex}"></span>
-      <span class="text-xs font-medium text-slate-200">${preset.name}</span>
-    </button>
-  `
-  ).join('');
+function cloneDefaultSettings(): AppSettings {
+  return {
+    ...DEFAULT_SETTINGS,
+    enabledScenes: [...DEFAULT_SETTINGS.enabledScenes],
+    favoriteScenes: [...DEFAULT_SETTINGS.favoriteScenes],
+    gradient: { ...DEFAULT_SETTINGS.gradient, stops: [...DEFAULT_SETTINGS.gradient.stops] },
+    zones: DEFAULT_ZONES.map((z) => ({ ...z })),
+    whiteBalance: [...DEFAULT_SETTINGS.whiteBalance],
+  };
+}
 
-  document.querySelectorAll('.mood-btn').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      const hex = (e.currentTarget as HTMLElement).getAttribute('data-hex')!;
-      setSolidColor(hex);
-    });
-  });
+function loadSettings(): AppSettings {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return cloneDefaultSettings();
+    const parsed = JSON.parse(raw);
+    const merged: AppSettings = {
+      ...cloneDefaultSettings(),
+      ...parsed,
+      gradient: {
+        ...DEFAULT_SETTINGS.gradient,
+        ...(parsed?.gradient || {}),
+        stops:
+          Array.isArray(parsed?.gradient?.stops) && parsed.gradient.stops.length >= 2
+            ? parsed.gradient.stops.slice(0, 4)
+            : [...DEFAULT_SETTINGS.gradient.stops],
+      },
+      zones:
+        Array.isArray(parsed?.zones) && parsed.zones.length >= 2
+          ? parsed.zones
+          : DEFAULT_ZONES.map((z) => ({ ...z })),
+      enabledScenes:
+        Array.isArray(parsed?.enabledScenes) && parsed.enabledScenes.length > 0
+          ? parsed.enabledScenes
+          : [...DEFAULT_SETTINGS.enabledScenes],
+      favoriteScenes: Array.isArray(parsed?.favoriteScenes)
+        ? parsed.favoriteScenes
+        : [...DEFAULT_SETTINGS.favoriteScenes],
+      whiteBalance:
+        Array.isArray(parsed?.whiteBalance) && parsed.whiteBalance.length === 3
+          ? [Number(parsed.whiteBalance[0]), Number(parsed.whiteBalance[1]), Number(parsed.whiteBalance[2])]
+          : [...DEFAULT_SETTINGS.whiteBalance],
+    };
+    return merged;
+  } catch {
+    return cloneDefaultSettings();
+  }
+}
 
-  // Mode Tabs Switching
-  document.querySelectorAll('.mode-tab').forEach((tab) => {
-    tab.addEventListener('click', (e) => {
-      const mode = (e.currentTarget as HTMLElement).getAttribute('data-mode') as AppMode;
-      setMode(mode);
-    });
-  });
+function saveSettings(): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // ignore storage errors
+  }
+}
 
-  // Scene Filter Pills
-  document.querySelectorAll('.scene-filter').forEach((pill) => {
-    pill.addEventListener('click', (e) => {
-      document.querySelectorAll('.scene-filter').forEach((p) => {
-        p.classList.remove('bg-cyan-500', 'text-black');
-        p.classList.add('bg-white/5', 'text-slate-300');
-      });
-      const el = e.currentTarget as HTMLElement;
-      el.classList.add('bg-cyan-500', 'text-black');
-      el.classList.remove('bg-white/5', 'text-slate-300');
-      const cat = el.getAttribute('data-cat')!;
-      renderSceneCards(cat);
-    });
-  });
+function loadProfiles(): UserProfile[] {
+  try {
+    const raw = localStorage.getItem(PROFILES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
-  // Sync UI controls with persisted settings
+function saveProfiles(profiles: UserProfile[]): void {
+  try {
+    localStorage.setItem(PROFILES_KEY, JSON.stringify(profiles));
+  } catch {
+    // ignore
+  }
+}
+
+const settings: AppSettings = loadSettings();
+let userProfiles: UserProfile[] = loadProfiles();
+
+let isPaused = false;
+let isHwTestActive = false;
+let hwTestStartTime = 0;
+let deferredPrompt: any = null;
+let activeSceneCategory = 'all';
+let sceneSearchQuery = '';
+let sleepEndTimeMs: number | null = null;
+let shuffledOrder: SceneMeta[] = [];
+
+// Drivers & Engines
+const engine = new AnimationEngine(settings.ledCount);
+const serialDriver = new WebSerialDriver((st, msg) => handleHardwareStatus('serial', st, msg));
+const webHidDriver = new WebHidMsiDriver((st, msg) => handleHardwareStatus('webhid-msi', st, msg));
+const bridgeDriver = new BridgeClientDriver((st, msg) => handleHardwareStatus('bridge', st, msg));
+const screenDriver = new ScreenCaptureDriver();
+const audioDriver = new AudioReactiveDriver();
+
+// DOM elements
+const container = document.getElementById('stripCanvasContainer')!;
+const virtualStrip = new VirtualStrip(container);
+
+const powerBtn = document.getElementById('powerBtn') as HTMLButtonElement;
+const sleepTimerSelect = document.getElementById('sleepTimerSelect') as HTMLSelectElement;
+const sleepCountdownBadge = document.getElementById('sleepCountdownBadge')!;
+const backendSelect = document.getElementById('backendSelect') as HTMLSelectElement;
+const connectBtn = document.getElementById('connectBtn') as HTMLButtonElement;
+const connectionPill = document.getElementById('connectionPill')!;
+const pwaInstallBtn = document.getElementById('pwaInstallBtn') as HTMLButtonElement;
+
+const activeSceneTitle = document.getElementById('activeSceneTitle')!;
+const previewLayoutBtn = document.getElementById('previewLayoutBtn') as HTMLButtonElement;
+const hwTestBtn = document.getElementById('hwTestBtn') as HTMLButtonElement;
+const fpsBadge = document.getElementById('fpsBadge')!;
+const txFpsBadge = document.getElementById('txFpsBadge')!;
+const ledCountBadge = document.getElementById('ledCountBadge')!;
+const protocolBadge = document.getElementById('protocolBadge')!;
+
+const playlistProgressBar = document.getElementById('playlistProgressBar')!;
+const playlistCurrentNum = document.getElementById('playlistCurrentNum')!;
+const playPauseBtn = document.getElementById('playPauseBtn')!;
+const playPauseIcon = document.getElementById('playPauseIcon')!;
+const playPauseText = document.getElementById('playPauseText')!;
+const prevSceneBtn = document.getElementById('prevSceneBtn')!;
+const nextSceneBtn = document.getElementById('nextSceneBtn')!;
+const shuffleBtn = document.getElementById('shuffleBtn') as HTMLButtonElement;
+
+const speedInput = document.getElementById('speedInput') as HTMLInputElement;
+const speedValue = document.getElementById('speedValue')!;
+const brightnessInput = document.getElementById('brightnessInput') as HTMLInputElement;
+const brightnessValue = document.getElementById('brightnessValue')!;
+
+const sceneDurInput = document.getElementById('sceneDurInput') as HTMLInputElement;
+const sceneDurValue = document.getElementById('sceneDurValue')!;
+const crossfadeInput = document.getElementById('crossfadeInput') as HTMLInputElement;
+const crossfadeValue = document.getElementById('crossfadeValue')!;
+const playlistChecklist = document.getElementById('playlistChecklist')!;
+const playlistActiveCount = document.getElementById('playlistActiveCount')!;
+const plSelectAllBtn = document.getElementById('plSelectAllBtn')!;
+const plSelectGamesBtn = document.getElementById('plSelectGamesBtn')!;
+const plSelectAmbientBtn = document.getElementById('plSelectAmbientBtn')!;
+const plSelectFavsBtn = document.getElementById('plSelectFavsBtn')!;
+
+const sceneSearchInput = document.getElementById('sceneSearchInput') as HTMLInputElement;
+const scenesGrid = document.getElementById('scenesGrid')!;
+
+const gradientEnableToggle = document.getElementById('gradientEnableToggle') as HTMLInputElement;
+const gradientBuilderBox = document.getElementById('gradientBuilderBox')!;
+const gradientStopsContainer = document.getElementById('gradientStopsContainer')!;
+const addStopBtn = document.getElementById('addStopBtn') as HTMLButtonElement;
+const gradientMotionSelect = document.getElementById('gradientMotionSelect') as HTMLSelectElement;
+const gradientSpeedInput = document.getElementById('gradientSpeedInput') as HTMLInputElement;
+const gradientSpeedValue = document.getElementById('gradientSpeedValue')!;
+const gradientPresetsGrid = document.getElementById('gradientPresetsGrid')!;
+const solidColorInput = document.getElementById('solidColorInput') as HTMLInputElement;
+const solidHexInput = document.getElementById('solidHexInput') as HTMLInputElement;
+const moodPresetsGrid = document.getElementById('moodPresetsGrid')!;
+
+const zoneCountSelect = document.getElementById('zoneCountSelect') as HTMLSelectElement;
+const zoneMirrorBtn = document.getElementById('zoneMirrorBtn')!;
+const zoneRainbowBtn = document.getElementById('zoneRainbowBtn')!;
+const zoneAllOnBtn = document.getElementById('zoneAllOnBtn')!;
+const zonesEditorGrid = document.getElementById('zonesEditorGrid')!;
+
+const toggleScreenBtn = document.getElementById('toggleScreenBtn') as HTMLButtonElement;
+const perimeterLayoutSelect = document.getElementById('perimeterLayoutSelect') as HTMLSelectElement;
+const screenSmoothInput = document.getElementById('screenSmoothInput') as HTMLInputElement;
+const screenSmoothValue = document.getElementById('screenSmoothValue')!;
+
+const toggleAudioBtn = document.getElementById('toggleAudioBtn') as HTMLButtonElement;
+const toggleSystemAudioBtn = document.getElementById('toggleSystemAudioBtn') as HTMLButtonElement;
+const audioStyleSelect = document.getElementById('audioStyleSelect') as HTMLSelectElement;
+const audioSensInput = document.getElementById('audioSensInput') as HTMLInputElement;
+const audioSensValue = document.getElementById('audioSensValue')!;
+
+const profileNameInput = document.getElementById('profileNameInput') as HTMLInputElement;
+const saveProfileBtn = document.getElementById('saveProfileBtn')!;
+const exportProfilesBtn = document.getElementById('exportProfilesBtn')!;
+const importProfilesBtn = document.getElementById('importProfilesBtn')!;
+const importProfilesFile = document.getElementById('importProfilesFile') as HTMLInputElement;
+const profilesList = document.getElementById('profilesList')!;
+
+const ledCountInput = document.getElementById('ledCountInput') as HTMLInputElement;
+const msiHeaderSelect = document.getElementById('msiHeaderSelect') as HTMLSelectElement;
+const colorOrderSelect = document.getElementById('colorOrderSelect') as HTMLSelectElement;
+const baudRateSelect = document.getElementById('baudRateSelect') as HTMLSelectElement;
+const bridgeUrlInput = document.getElementById('bridgeUrlInput') as HTMLInputElement;
+const gammaToggle = document.getElementById('gammaToggle') as HTMLInputElement;
+const startOffsetInput = document.getElementById('startOffsetInput') as HTMLInputElement;
+const startOffsetValue = document.getElementById('startOffsetValue')!;
+const reverseStripToggle = document.getElementById('reverseStripToggle') as HTMLInputElement;
+const wbRInput = document.getElementById('wbRInput') as HTMLInputElement;
+const wbGInput = document.getElementById('wbGInput') as HTMLInputElement;
+const wbBInput = document.getElementById('wbBInput') as HTMLInputElement;
+const wbRValue = document.getElementById('wbRValue')!;
+const wbGValue = document.getElementById('wbGValue')!;
+const wbBValue = document.getElementById('wbBValue')!;
+
+function rebuildPlaylistOrder(): void {
+  const enabledSet = new Set(settings.enabledScenes);
+  const filtered = SCENE_METADATA.filter((s) => enabledSet.has(s.id));
+  const base = filtered.length > 0 ? [...filtered] : [...SCENE_METADATA];
+  if (settings.shufflePlaylist) {
+    for (let i = base.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [base[i], base[j]] = [base[j], base[i]];
+    }
+  }
+  shuffledOrder = base;
+}
+
+function getActiveBackendStatus(): ConnectionStatus {
+  if (settings.hardwareBackend === 'webhid-msi') return webHidDriver.getStatus();
+  if (settings.hardwareBackend === 'bridge') return bridgeDriver.getStatus();
+  return serialDriver.getStatus();
+}
+
+function getAnyConnectedBackend(): HardwareBackend | null {
+  if (webHidDriver.getStatus() === 'connected') return 'webhid-msi';
+  if (serialDriver.getStatus() === 'connected') return 'serial';
+  if (bridgeDriver.getStatus() === 'connected') return 'bridge';
+  return null;
+}
+
+async function disconnectAllBackends(): Promise<void> {
+  if (webHidDriver.getStatus() !== 'disconnected') await webHidDriver.disconnect();
+  if (serialDriver.getStatus() !== 'disconnected') await serialDriver.disconnect();
+  if (bridgeDriver.getStatus() !== 'disconnected') await bridgeDriver.disconnect();
+}
+
+function getConnectButtonLabel(backend: HardwareBackend): string {
+  if (backend === 'webhid-msi') return 'Connect MSI ARGB';
+  if (backend === 'bridge') return 'Connect Bridge';
+  return 'Connect USB Strip';
+}
+
+function updateProtocolBadge(): void {
+  if (settings.hardwareBackend === 'webhid-msi') {
+    const names: Record<MsiHeaderId, string> = {
+      jargb1: 'MSI JARGB_V2_1',
+      jargb2: 'MSI JARGB_V2_2',
+      jargb3: 'MSI JARGB_V2_3',
+      jaf: 'MSI JAF_1',
+    };
+    protocolBadge.textContent = names[settings.msiHeader];
+  } else if (settings.hardwareBackend === 'bridge') {
+    protocolBadge.textContent = bridgeDriver.getBackendDetail() || 'Wi-Fi Bridge';
+  } else {
+    protocolBadge.textContent = `Adalight ${settings.baudRate}`;
+  }
+}
+
+function updatePowerUI(): void {
+  if (settings.isPowerOn) {
+    powerBtn.textContent = '⏻ ON';
+    powerBtn.className =
+      'px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 transition-all cursor-pointer active:scale-95';
+  } else {
+    powerBtn.textContent = '⏻ OFF';
+    powerBtn.className =
+      'px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/40 transition-all cursor-pointer active:scale-95';
+  }
+}
+
+function updatePreviewButtonText(): void {
+  const map: Record<PreviewLayout, string> = {
+    strips: `View: ${settings.stripSegments}-Strip Grid`,
+    monitor: 'View: Monitor Halo',
+    strip: 'View: Linear Strip',
+  };
+  previewLayoutBtn.textContent = map[settings.previewLayout];
+}
+
+function updateShuffleUI(): void {
+  if (settings.shufflePlaylist) {
+    shuffleBtn.className =
+      'px-2.5 py-1 rounded bg-fuchsia-500/25 text-fuchsia-300 border border-fuchsia-500/50 cursor-pointer transition-colors';
+  } else {
+    shuffleBtn.className =
+      'px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 cursor-pointer transition-colors';
+  }
+}
+
+function syncAllControlsFromSettings(): void {
   brightnessInput.value = String(Math.round(settings.brightness * 100));
   brightnessValue.textContent = `${Math.round(settings.brightness * 100)}%`;
+  speedInput.value = String(settings.animationSpeed);
+  speedValue.textContent = `${settings.animationSpeed.toFixed(2).replace(/\.00$/, '.0')}x`;
   ledCountInput.value = String(settings.ledCount);
   ledCountBadge.textContent = `${settings.ledCount} LEDs`;
   colorOrderSelect.value = settings.colorOrder;
   baudRateSelect.value = String(settings.baudRate);
-  protocolBadge.textContent = `Adalight ${settings.baudRate}`;
+  backendSelect.value = settings.hardwareBackend;
+  msiHeaderSelect.value = settings.msiHeader;
+  bridgeUrlInput.value = settings.bridgeUrl;
   gammaToggle.checked = settings.applyGamma;
   sceneDurInput.value = String(settings.sceneDuration);
   sceneDurValue.textContent = `${settings.sceneDuration} seconds`;
   crossfadeInput.value = String(settings.crossfadeDuration);
-  crossfadeValue.textContent = `${settings.crossfadeDuration} seconds`;
+  crossfadeValue.textContent = `${settings.crossfadeDuration.toFixed(1)} seconds`;
   perimeterLayoutSelect.value = settings.fourSidedMonitor ? '4' : '3';
   screenSmoothInput.value = String(Math.round(settings.screenSmoothing * 100));
   screenSmoothValue.textContent = `${Math.round(settings.screenSmoothing * 100)}%`;
@@ -215,35 +418,728 @@ function initUI() {
   wbRValue.textContent = `${wbRInput.value}%`;
   wbGValue.textContent = `${wbGInput.value}%`;
   wbBValue.textContent = `${wbBInput.value}%`;
-  virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor);
-  previewLayoutBtn.textContent = settings.previewLayout === 'monitor' ? 'View: Monitor Halo' : 'View: Linear Strip';
 
-  // Preview layout toggle
-  previewLayoutBtn.addEventListener('click', () => {
-    settings.previewLayout = settings.previewLayout === 'monitor' ? 'strip' : 'monitor';
-    virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor);
-    previewLayoutBtn.textContent = settings.previewLayout === 'monitor' ? 'View: Monitor Halo' : 'View: Linear Strip';
+  solidColorInput.value = settings.solidColor;
+  solidHexInput.value = settings.solidColor.toUpperCase();
+  gradientEnableToggle.checked = settings.gradient.enabled;
+  gradientMotionSelect.value = settings.gradient.motion;
+  gradientSpeedInput.value = String(settings.gradient.speed);
+  gradientSpeedValue.textContent = `${settings.gradient.speed.toFixed(1)}x`;
+  gradientBuilderBox.style.opacity = settings.gradient.enabled ? '1' : '0.45';
+
+  zoneCountSelect.value = String(settings.zones.length);
+
+  engine.setLedCount(settings.ledCount);
+  virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.stripSegments);
+  updatePowerUI();
+  updatePreviewButtonText();
+  updateShuffleUI();
+  updateProtocolBadge();
+
+  if (!getAnyConnectedBackend()) {
+    connectBtn.textContent = getConnectButtonLabel(settings.hardwareBackend);
+  }
+
+  rebuildPlaylistOrder();
+  renderPlaylistChecklist();
+  renderSceneCards();
+  renderGradientStops();
+  renderZonesEditor();
+  renderProfilesList();
+  setMode(settings.activeMode, false);
+}
+
+function renderPlaylistChecklist(): void {
+  const enabledSet = new Set(settings.enabledScenes);
+  const favSet = new Set(settings.favoriteScenes);
+  playlistActiveCount.textContent = `${enabledSet.size} / ${SCENE_METADATA.length} enabled`;
+
+  playlistChecklist.innerHTML = SCENE_METADATA.map((s, idx) => {
+    const checked = enabledSet.has(s.id) ? 'checked' : '';
+    const star = favSet.has(s.id) ? '<span class="text-amber-400">★</span>' : '';
+    return `
+      <label class="flex items-center space-x-2 px-2 py-1 rounded bg-white/[0.03] hover:bg-white/[0.08] cursor-pointer transition-colors">
+        <input type="checkbox" data-pl-scene="${s.id}" ${checked} class="pl-scene-cb accent-cyan-400 rounded" />
+        <span class="font-mono text-[10px] text-slate-500 w-5">${idx + 1}.</span>
+        <span class="text-slate-200 truncate flex-1">${s.name}</span>
+        ${star}
+      </label>
+    `;
+  }).join('');
+
+  playlistChecklist.querySelectorAll('.pl-scene-cb').forEach((el) => {
+    el.addEventListener('change', (ev) => {
+      const input = ev.currentTarget as HTMLInputElement;
+      const id = input.getAttribute('data-pl-scene')!;
+      const set = new Set(settings.enabledScenes);
+      if (input.checked) set.add(id);
+      else if (set.size > 1) set.delete(id);
+      else input.checked = true;
+      settings.enabledScenes = SCENE_METADATA.map((s) => s.id).filter((x) => set.has(x));
+      rebuildPlaylistOrder();
+      playlistActiveCount.textContent = `${settings.enabledScenes.length} / ${SCENE_METADATA.length} enabled`;
+      saveSettings();
+    });
+  });
+}
+
+function renderSceneCards(): void {
+  const favSet = new Set(settings.favoriteScenes);
+  const q = sceneSearchQuery.trim().toLowerCase();
+
+  const filtered = SCENE_METADATA.filter((s) => {
+    if (activeSceneCategory === 'favorites' && !favSet.has(s.id)) return false;
+    if (activeSceneCategory !== 'all' && activeSceneCategory !== 'favorites' && s.category !== activeSceneCategory) {
+      return false;
+    }
+    if (q && !s.name.toLowerCase().includes(q) && !s.description.toLowerCase().includes(q)) {
+      return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    scenesGrid.innerHTML = `<div class="col-span-full text-center py-8 text-xs text-slate-400">No scenes match your filter.</div>`;
+    return;
+  }
+
+  scenesGrid.innerHTML = filtered
+    .map((scene) => {
+      const globalIdx = SCENE_METADATA.findIndex((x) => x.id === scene.id) + 1;
+      const isSelected = settings.selectedSceneId === scene.id && settings.activeMode === 'scene';
+      const isFav = favSet.has(scene.id);
+      return `
+      <div data-id="${scene.id}" class="scene-card p-4 rounded-xl border transition-all cursor-pointer ${
+        isSelected
+          ? 'bg-cyan-950/40 border-cyan-500/80 shadow-lg shadow-cyan-500/10'
+          : 'bg-black/30 border-white/5 hover:border-white/20'
+      }">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-xs font-mono text-cyan-400">#${globalIdx} &bull; ${scene.category}</span>
+          <div class="flex items-center space-x-1.5">
+            ${scene.badge ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-slate-300 font-mono">${scene.badge}</span>` : ''}
+            <button data-fav="${scene.id}" class="fav-btn px-1.5 py-0.5 rounded hover:bg-white/10 text-sm leading-none cursor-pointer ${
+              isFav ? 'text-amber-400' : 'text-slate-600 hover:text-amber-300'
+            }" title="Toggle Favorite">${isFav ? '★' : '☆'}</button>
+          </div>
+        </div>
+        <h4 class="font-bold text-sm text-white mb-1">${scene.name}</h4>
+        <p class="text-xs text-slate-400 leading-relaxed">${scene.description}</p>
+      </div>
+    `;
+    })
+    .join('');
+
+  scenesGrid.querySelectorAll('.fav-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = (e.currentTarget as HTMLElement).getAttribute('data-fav')!;
+      const set = new Set(settings.favoriteScenes);
+      if (set.has(id)) set.delete(id);
+      else set.add(id);
+      settings.favoriteScenes = Array.from(set);
+      saveSettings();
+      renderSceneCards();
+      renderPlaylistChecklist();
+    });
+  });
+
+  scenesGrid.querySelectorAll('.scene-card').forEach((card) => {
+    card.addEventListener('click', (e) => {
+      const id = (e.currentTarget as HTMLElement).getAttribute('data-id')!;
+      settings.selectedSceneId = id;
+      isHwTestActive = false;
+      updateHwTestButton();
+      setMode('scene');
+      saveSettings();
+      renderSceneCards();
+    });
+  });
+}
+
+function renderGradientStops(): void {
+  gradientStopsContainer.innerHTML = settings.gradient.stops
+    .map(
+      (hex, idx) => `
+      <div class="flex items-center bg-black/50 border border-white/10 rounded-lg p-1 space-x-1">
+        <input type="color" data-stop-idx="${idx}" value="${hex}" class="grad-stop-input w-7 h-6 rounded cursor-pointer bg-transparent border-0" />
+        ${
+          settings.gradient.stops.length > 2
+            ? `<button data-remove-stop="${idx}" class="remove-stop-btn text-[10px] text-slate-400 hover:text-red-400 px-1 cursor-pointer" title="Remove stop">✕</button>`
+            : ''
+        }
+      </div>
+    `
+    )
+    .join('');
+
+  addStopBtn.disabled = settings.gradient.stops.length >= 4;
+  addStopBtn.style.opacity = settings.gradient.stops.length >= 4 ? '0.4' : '1';
+
+  gradientStopsContainer.querySelectorAll('.grad-stop-input').forEach((inp) => {
+    inp.addEventListener('input', (e) => {
+      const el = e.currentTarget as HTMLInputElement;
+      const idx = parseInt(el.getAttribute('data-stop-idx')!, 10);
+      settings.gradient.stops[idx] = el.value;
+      settings.gradient.enabled = true;
+      gradientEnableToggle.checked = true;
+      gradientBuilderBox.style.opacity = '1';
+      saveSettings();
+    });
+  });
+
+  gradientStopsContainer.querySelectorAll('.remove-stop-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const idx = parseInt((e.currentTarget as HTMLElement).getAttribute('data-remove-stop')!, 10);
+      if (settings.gradient.stops.length > 2) {
+        settings.gradient.stops.splice(idx, 1);
+        renderGradientStops();
+        saveSettings();
+      }
+    });
+  });
+}
+
+function renderZonesEditor(): void {
+  const ledsPerZone = Math.round(settings.ledCount / Math.max(1, settings.zones.length));
+  zonesEditorGrid.innerHTML = settings.zones
+    .map(
+      (z, idx) => `
+      <div class="p-4 rounded-xl bg-black/35 border ${z.enabled ? 'border-white/15' : 'border-white/5 opacity-60'} space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="text-xs font-bold text-white">Strip ${idx + 1}</div>
+            <div class="text-[10px] font-mono text-slate-400">~${ledsPerZone} LEDs</div>
+          </div>
+          <label class="flex items-center space-x-1.5 text-[11px] font-mono text-slate-300 cursor-pointer">
+            <input type="checkbox" data-z-toggle="${idx}" ${z.enabled ? 'checked' : ''} class="zone-toggle accent-cyan-400" />
+            <span>${z.enabled ? 'ON' : 'OFF'}</span>
+          </label>
+        </div>
+        <div class="flex items-center space-x-2">
+          <input type="color" data-z-color="${idx}" value="${z.color}" class="zone-color w-12 h-9 rounded cursor-pointer bg-transparent border-0" />
+          <span class="font-mono text-xs uppercase text-slate-300">${z.color}</span>
+        </div>
+        <div>
+          <div class="flex justify-between text-[10px] font-mono text-slate-400 mb-1">
+            <span>Strip Brightness</span>
+            <span>${Math.round(z.brightness * 100)}%</span>
+          </div>
+          <input type="range" min="10" max="100" value="${Math.round(z.brightness * 100)}" data-z-bright="${idx}" class="zone-bright w-full accent-cyan-400 cursor-pointer" />
+        </div>
+      </div>
+    `
+    )
+    .join('');
+
+  zonesEditorGrid.querySelectorAll('.zone-toggle').forEach((el) => {
+    el.addEventListener('change', (e) => {
+      const inp = e.currentTarget as HTMLInputElement;
+      const idx = parseInt(inp.getAttribute('data-z-toggle')!, 10);
+      settings.zones[idx].enabled = inp.checked;
+      renderZonesEditor();
+      saveSettings();
+    });
+  });
+  zonesEditorGrid.querySelectorAll('.zone-color').forEach((el) => {
+    el.addEventListener('input', (e) => {
+      const inp = e.currentTarget as HTMLInputElement;
+      const idx = parseInt(inp.getAttribute('data-z-color')!, 10);
+      settings.zones[idx].color = inp.value;
+      settings.zones[idx].enabled = true;
+      saveSettings();
+    });
+  });
+  zonesEditorGrid.querySelectorAll('.zone-bright').forEach((el) => {
+    el.addEventListener('input', (e) => {
+      const inp = e.currentTarget as HTMLInputElement;
+      const idx = parseInt(inp.getAttribute('data-z-bright')!, 10);
+      settings.zones[idx].brightness = parseInt(inp.value, 10) / 100;
+      saveSettings();
+    });
+  });
+}
+
+function renderProfilesList(): void {
+  if (userProfiles.length === 0) {
+    profilesList.innerHTML = `<span class="text-slate-500">No saved profiles yet — name your current lighting setup above and click Save Profile.</span>`;
+    return;
+  }
+
+  profilesList.innerHTML = userProfiles
+    .map(
+      (p) => `
+      <div class="flex items-center bg-white/5 border border-white/10 rounded-lg overflow-hidden">
+        <button data-load-profile="${p.id}" class="load-profile-btn px-3 py-1.5 text-slate-200 hover:bg-cyan-500/20 hover:text-cyan-300 font-medium cursor-pointer transition-colors">
+          ${p.name}
+        </button>
+        <button data-del-profile="${p.id}" class="del-profile-btn px-2 py-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 cursor-pointer" title="Delete profile">✕</button>
+      </div>
+    `
+    )
+    .join('');
+
+  profilesList.querySelectorAll('.load-profile-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const id = (e.currentTarget as HTMLElement).getAttribute('data-load-profile')!;
+      const found = userProfiles.find((p) => p.id === id);
+      if (!found) return;
+      Object.assign(settings, found.settings);
+      saveSettings();
+      syncAllControlsFromSettings();
+    });
+  });
+
+  profilesList.querySelectorAll('.del-profile-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const id = (e.currentTarget as HTMLElement).getAttribute('data-del-profile')!;
+      userProfiles = userProfiles.filter((p) => p.id !== id);
+      saveProfiles(userProfiles);
+      renderProfilesList();
+    });
+  });
+}
+
+function updateHwTestButton(): void {
+  if (isHwTestActive) {
+    hwTestBtn.textContent = '⏹ Stop Test';
+    hwTestBtn.className =
+      'px-2.5 py-1 bg-red-500/25 hover:bg-red-500/35 text-red-300 rounded border border-red-500/50 cursor-pointer transition-colors';
+  } else {
+    hwTestBtn.textContent = '🧪 Strip Test';
+    hwTestBtn.className =
+      'px-2.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 rounded border border-amber-500/40 cursor-pointer transition-colors';
+  }
+}
+
+function setMode(mode: AppMode, persist = true): void {
+  settings.activeMode = mode;
+  document.querySelectorAll('.mode-tab').forEach((tab) => {
+    const m = tab.getAttribute('data-mode');
+    if (m === mode) {
+      tab.className =
+        'mode-tab shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all bg-cyan-500 text-black shadow-lg shadow-cyan-500/20 cursor-pointer';
+    } else {
+      tab.className =
+        'mode-tab shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer';
+    }
+  });
+
+  document.querySelectorAll('.mode-panel').forEach((panel) => panel.classList.add('hidden'));
+  const panelMap: Record<AppMode, string> = {
+    playlist: 'panelPlaylist',
+    scene: 'panelScene',
+    solid: 'panelSolid',
+    zones: 'panelZones',
+    screen: 'panelScreen',
+    audio: 'panelAudio',
+  };
+  document.getElementById(panelMap[mode])?.classList.remove('hidden');
+
+  if (persist) saveSettings();
+}
+
+function setSolidColor(hex: string): void {
+  settings.solidColor = hex;
+  settings.gradient.enabled = false;
+  gradientEnableToggle.checked = false;
+  gradientBuilderBox.style.opacity = '0.45';
+  solidColorInput.value = hex;
+  solidHexInput.value = hex.toUpperCase();
+  if (settings.activeMode !== 'solid') {
+    setMode('solid');
+  }
+  saveSettings();
+}
+
+function handleHardwareStatus(backend: HardwareBackend, status: ConnectionStatus, message?: string): void {
+  // Ignore disconnect noise from non-active backend
+  if (backend !== settings.hardwareBackend && status === 'disconnected' && getAnyConnectedBackend()) {
+    return;
+  }
+
+  if (status === 'connected') {
+    connectionPill.className =
+      'hidden sm:flex items-center space-x-2 px-3 py-1.5 rounded-full text-xs font-mono bg-emerald-950/50 text-emerald-400 border border-emerald-800/50';
+    connectionPill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span>${message || 'Hardware Live'}</span>`;
+    connectBtn.textContent = 'Disconnect';
+    connectBtn.className =
+      'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-red-500 hover:bg-red-400 text-white transition-all shadow-md active:scale-95 cursor-pointer';
+    txFpsBadge.classList.remove('hidden');
+    updateProtocolBadge();
+  } else if (status === 'connecting') {
+    connectionPill.className =
+      'hidden sm:flex items-center space-x-2 px-3 py-1.5 rounded-full text-xs font-mono bg-amber-950/50 text-amber-400 border border-amber-800/50';
+    connectionPill.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-spin"></span><span>${message || 'Connecting...'}</span>`;
+  } else {
+    connectionPill.className =
+      'hidden sm:flex items-center space-x-2 px-3 py-1.5 rounded-full text-xs font-mono bg-red-950/40 text-red-400 border border-red-800/40';
+    connectionPill.innerHTML = '<span class="w-2 h-2 rounded-full bg-red-500"></span><span>Simulator Only</span>';
+    connectBtn.textContent = getConnectButtonLabel(settings.hardwareBackend);
+    connectBtn.className =
+      'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-black transition-all shadow-md shadow-cyan-500/20 active:scale-95 cursor-pointer';
+    txFpsBadge.classList.add('hidden');
+    updateProtocolBadge();
+    if (message && status === 'error') {
+      alert(message);
+    }
+  }
+}
+
+function initUI(): void {
+  // Mood presets
+  moodPresetsGrid.innerHTML = MOOD_PRESETS.map(
+    (preset) => `
+    <button data-hex="${preset.hex}" class="mood-btn p-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 flex items-center space-x-2 text-left cursor-pointer transition-all">
+      <span class="w-4 h-4 rounded-full border border-white/20 shadow-sm shrink-0" style="background-color: ${preset.hex}"></span>
+      <span class="text-xs font-medium text-slate-200 truncate">${preset.name}</span>
+    </button>
+  `
+  ).join('');
+
+  document.querySelectorAll('.mood-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const hex = (e.currentTarget as HTMLElement).getAttribute('data-hex')!;
+      setSolidColor(hex);
+    });
+  });
+
+  // Gradient presets
+  gradientPresetsGrid.innerHTML = GRADIENT_PRESETS.map(
+    (gp, idx) => `
+    <button data-gp="${idx}" class="gp-btn p-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-left cursor-pointer transition-all space-y-1.5">
+      <div class="h-2.5 w-full rounded-full" style="background: linear-gradient(90deg, ${gp.stops.join(', ')})"></div>
+      <div class="text-[11px] font-medium text-slate-200 truncate">${gp.name}</div>
+    </button>
+  `
+  ).join('');
+
+  document.querySelectorAll('.gp-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const idx = parseInt((e.currentTarget as HTMLElement).getAttribute('data-gp')!, 10);
+      const gp = GRADIENT_PRESETS[idx];
+      settings.gradient.enabled = true;
+      settings.gradient.stops = [...gp.stops];
+      settings.gradient.motion = gp.motion;
+      gradientEnableToggle.checked = true;
+      gradientMotionSelect.value = gp.motion;
+      gradientBuilderBox.style.opacity = '1';
+      renderGradientStops();
+      setMode('solid');
+      saveSettings();
+    });
+  });
+
+  // Mode tabs
+  document.querySelectorAll('.mode-tab').forEach((tab) => {
+    tab.addEventListener('click', (e) => {
+      const mode = (e.currentTarget as HTMLElement).getAttribute('data-mode') as AppMode;
+      isHwTestActive = false;
+      updateHwTestButton();
+      setMode(mode);
+    });
+  });
+
+  // Power toggle
+  powerBtn.addEventListener('click', () => {
+    settings.isPowerOn = !settings.isPowerOn;
+    updatePowerUI();
     saveSettings();
   });
 
-  // Hardware Settings Listeners
+  // Sleep timer
+  sleepTimerSelect.addEventListener('change', () => {
+    const mins = parseInt(sleepTimerSelect.value, 10);
+    if (mins > 0) {
+      sleepEndTimeMs = Date.now() + mins * 60 * 1000;
+      sleepCountdownBadge.classList.remove('hidden');
+      if (!settings.isPowerOn) {
+        settings.isPowerOn = true;
+        updatePowerUI();
+      }
+    } else {
+      sleepEndTimeMs = null;
+      sleepCountdownBadge.classList.add('hidden');
+    }
+  });
+
+  // Backend selector & Connect button
+  backendSelect.addEventListener('change', async () => {
+    const newBackend = backendSelect.value as HardwareBackend;
+    if (newBackend !== settings.hardwareBackend) {
+      await disconnectAllBackends();
+      settings.hardwareBackend = newBackend;
+      connectBtn.textContent = getConnectButtonLabel(newBackend);
+      updateProtocolBadge();
+      saveSettings();
+    }
+  });
+
+  connectBtn.addEventListener('click', async () => {
+    const connected = getAnyConnectedBackend();
+    if (connected) {
+      await disconnectAllBackends();
+      return;
+    }
+    if (settings.hardwareBackend === 'webhid-msi') {
+      await webHidDriver.connect(settings.ledCount, settings.msiHeader);
+    } else if (settings.hardwareBackend === 'bridge') {
+      await bridgeDriver.connect(settings.bridgeUrl);
+    } else {
+      await serialDriver.connect(settings.baudRate);
+    }
+  });
+
+  // Preview layout cycle
+  previewLayoutBtn.addEventListener('click', () => {
+    const order: PreviewLayout[] = ['strips', 'monitor', 'strip'];
+    const nextIdx = (order.indexOf(settings.previewLayout) + 1) % order.length;
+    settings.previewLayout = order[nextIdx];
+    virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.stripSegments);
+    updatePreviewButtonText();
+    saveSettings();
+  });
+
+  // Strip Hardware Diagnostic Test
+  hwTestBtn.addEventListener('click', () => {
+    isHwTestActive = !isHwTestActive;
+    hwTestStartTime = performance.now();
+    updateHwTestButton();
+  });
+
+  // Speed & Brightness
+  speedInput.addEventListener('input', () => {
+    settings.animationSpeed = parseFloat(speedInput.value);
+    speedValue.textContent = `${settings.animationSpeed.toFixed(2).replace(/\.00$/, '.0')}x`;
+    saveSettings();
+  });
+
   brightnessInput.addEventListener('input', () => {
-    settings.brightness = parseInt(brightnessInput.value) / 100;
+    settings.brightness = parseInt(brightnessInput.value, 10) / 100;
     brightnessValue.textContent = `${brightnessInput.value}%`;
     saveSettings();
   });
 
-  ledCountInput.addEventListener('change', () => {
-    const count = Math.max(10, Math.min(600, parseInt(ledCountInput.value) || 150));
-    settings.ledCount = count;
-    engine.setLedCount(count);
-    ledCountBadge.textContent = `${count} LEDs`;
-    startOffsetInput.max = String(count - 1);
-    if (settings.startOffset >= count) {
+  // Playlist controls
+  sceneDurInput.addEventListener('input', () => {
+    settings.sceneDuration = parseInt(sceneDurInput.value, 10);
+    sceneDurValue.textContent = `${settings.sceneDuration} seconds`;
+    saveSettings();
+  });
+  crossfadeInput.addEventListener('input', () => {
+    settings.crossfadeDuration = parseFloat(crossfadeInput.value);
+    crossfadeValue.textContent = `${settings.crossfadeDuration.toFixed(1)} seconds`;
+    saveSettings();
+  });
+
+  shuffleBtn.addEventListener('click', () => {
+    settings.shufflePlaylist = !settings.shufflePlaylist;
+    rebuildPlaylistOrder();
+    updateShuffleUI();
+    saveSettings();
+  });
+
+  plSelectAllBtn.addEventListener('click', () => {
+    settings.enabledScenes = SCENE_METADATA.map((s) => s.id);
+    rebuildPlaylistOrder();
+    renderPlaylistChecklist();
+    saveSettings();
+  });
+  plSelectGamesBtn.addEventListener('click', () => {
+    settings.enabledScenes = SCENE_METADATA.filter((s) => s.category === 'retro-game' || s.category === 'arcade-action').map(
+      (s) => s.id
+    );
+    rebuildPlaylistOrder();
+    renderPlaylistChecklist();
+    saveSettings();
+  });
+  plSelectAmbientBtn.addEventListener('click', () => {
+    settings.enabledScenes = SCENE_METADATA.filter((s) => s.category === 'ambient-flow' || s.category === 'cosmic-physics').map(
+      (s) => s.id
+    );
+    rebuildPlaylistOrder();
+    renderPlaylistChecklist();
+    saveSettings();
+  });
+  plSelectFavsBtn.addEventListener('click', () => {
+    if (settings.favoriteScenes.length > 0) {
+      settings.enabledScenes = [...settings.favoriteScenes];
+      rebuildPlaylistOrder();
+      renderPlaylistChecklist();
+      saveSettings();
+    }
+  });
+
+  playPauseBtn.addEventListener('click', () => {
+    isPaused = !isPaused;
+    playPauseIcon.textContent = isPaused ? '▶' : '⏸';
+    playPauseText.textContent = isPaused ? 'Play' : 'Pause';
+  });
+
+  const stepScene = (dir: 1 | -1) => {
+    isHwTestActive = false;
+    updateHwTestButton();
+    if (settings.activeMode === 'playlist') {
+      const list = shuffledOrder.length > 0 ? shuffledOrder : SCENE_METADATA;
+      const totalCycle = list.length * settings.sceneDuration;
+      const curIdx = Math.floor((((simulatedTime % totalCycle) + totalCycle) % totalCycle) / settings.sceneDuration);
+      const newIdx = (curIdx + dir + list.length) % list.length;
+      simulatedTime = newIdx * settings.sceneDuration;
+    } else {
+      const curIdx = SCENE_METADATA.findIndex((s) => s.id === settings.selectedSceneId);
+      const newIdx = (curIdx + dir + SCENE_METADATA.length) % SCENE_METADATA.length;
+      settings.selectedSceneId = SCENE_METADATA[newIdx].id;
+      setMode('scene');
+      renderSceneCards();
+    }
+  };
+
+  prevSceneBtn.addEventListener('click', () => stepScene(-1));
+  nextSceneBtn.addEventListener('click', () => stepScene(1));
+
+  // Scene explorer search & category filters
+  sceneSearchInput.addEventListener('input', () => {
+    sceneSearchQuery = sceneSearchInput.value;
+    renderSceneCards();
+  });
+
+  document.querySelectorAll('.scene-filter').forEach((pill) => {
+    pill.addEventListener('click', (e) => {
+      document.querySelectorAll('.scene-filter').forEach((p) => {
+        p.classList.remove('bg-cyan-500', 'text-black');
+        p.classList.add('bg-white/5', 'text-slate-300');
+      });
+      const el = e.currentTarget as HTMLElement;
+      el.classList.add('bg-cyan-500', 'text-black');
+      el.classList.remove('bg-white/5', 'text-slate-300');
+      activeSceneCategory = el.getAttribute('data-cat')!;
+      renderSceneCards();
+    });
+  });
+
+  // Gradient & solid listeners
+  gradientEnableToggle.addEventListener('change', () => {
+    settings.gradient.enabled = gradientEnableToggle.checked;
+    gradientBuilderBox.style.opacity = settings.gradient.enabled ? '1' : '0.45';
+    saveSettings();
+  });
+  addStopBtn.addEventListener('click', () => {
+    if (settings.gradient.stops.length < 4) {
+      const palette = ['#00e5ff', '#ff007f', '#f59e0b', '#10b981'];
+      settings.gradient.stops.push(palette[settings.gradient.stops.length % palette.length]);
+      renderGradientStops();
+      saveSettings();
+    }
+  });
+  gradientMotionSelect.addEventListener('change', () => {
+    settings.gradient.motion = gradientMotionSelect.value as GradientMotion;
+    saveSettings();
+  });
+  gradientSpeedInput.addEventListener('input', () => {
+    settings.gradient.speed = parseFloat(gradientSpeedInput.value);
+    gradientSpeedValue.textContent = `${settings.gradient.speed.toFixed(1)}x`;
+    saveSettings();
+  });
+  solidColorInput.addEventListener('input', () => setSolidColor(solidColorInput.value));
+  solidHexInput.addEventListener('change', () => setSolidColor(solidHexInput.value));
+
+  // Multi-zone strip listeners
+  zoneCountSelect.addEventListener('change', () => {
+    const count = parseInt(zoneCountSelect.value, 10);
+    const defaultPalette = ['#00e5ff', '#ff007f', '#7c3aed', '#10b981', '#f59e0b', '#3b82f6'];
+    const next: StripZone[] = [];
+    for (let i = 0; i < count; i++) {
+      next.push(
+        settings.zones[i]
+          ? { ...settings.zones[i], id: i + 1 }
+          : {
+              id: i + 1,
+              name: `Strip ${i + 1}`,
+              color: defaultPalette[i % defaultPalette.length],
+              brightness: 1.0,
+              enabled: true,
+            }
+      );
+    }
+    settings.zones = next;
+    settings.stripSegments = count;
+    virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.stripSegments);
+    updatePreviewButtonText();
+    renderZonesEditor();
+    saveSettings();
+  });
+
+  zoneMirrorBtn.addEventListener('click', () => {
+    if (settings.zones.length === 0) return;
+    const first = settings.zones[0];
+    settings.zones.forEach((z) => {
+      z.color = first.color;
+      z.brightness = first.brightness;
+      z.enabled = first.enabled;
+    });
+    renderZonesEditor();
+    saveSettings();
+  });
+
+  zoneRainbowBtn.addEventListener('click', () => {
+    const rainbow = ['#ff2e63', '#ff9f1c', '#00f5d4', '#3a86ff', '#9b5de5', '#00ff87'];
+    settings.zones.forEach((z, idx) => {
+      z.color = rainbow[idx % rainbow.length];
+      z.enabled = true;
+      z.brightness = 1.0;
+    });
+    renderZonesEditor();
+    saveSettings();
+  });
+
+  zoneAllOnBtn.addEventListener('click', () => {
+    settings.zones.forEach((z) => {
+      z.enabled = true;
+    });
+    renderZonesEditor();
+    saveSettings();
+  });
+
+  // Strip LED presets
+  document.querySelectorAll('.led-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const el = e.currentTarget as HTMLElement;
+      const count = parseInt(el.getAttribute('data-leds')!, 10);
+      const segs = parseInt(el.getAttribute('data-segs')!, 10);
+      applyLedCount(count, segs);
+    });
+  });
+
+  const applyLedCount = (count: number, segs?: number) => {
+    const clamped = Math.max(10, Math.min(600, count));
+    settings.ledCount = clamped;
+    if (segs) {
+      settings.stripSegments = segs;
+    }
+    engine.setLedCount(clamped);
+    ledCountInput.value = String(clamped);
+    ledCountBadge.textContent = `${clamped} LEDs`;
+    startOffsetInput.max = String(clamped - 1);
+    if (settings.startOffset >= clamped) {
       settings.startOffset = 0;
       startOffsetInput.value = '0';
       startOffsetValue.textContent = '0';
     }
+    virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.stripSegments);
+    updatePreviewButtonText();
+    renderZonesEditor();
+    webHidDriver.updateLedCount(clamped);
+    saveSettings();
+  };
+
+  ledCountInput.addEventListener('change', () => {
+    applyLedCount(parseInt(ledCountInput.value, 10) || 96);
+  });
+
+  msiHeaderSelect.addEventListener('change', () => {
+    settings.msiHeader = msiHeaderSelect.value as MsiHeaderId;
+    webHidDriver.setHeader(settings.msiHeader);
+    updateProtocolBadge();
     saveSettings();
   });
 
@@ -253,8 +1149,13 @@ function initUI() {
   });
 
   baudRateSelect.addEventListener('change', () => {
-    settings.baudRate = parseInt(baudRateSelect.value);
-    protocolBadge.textContent = `Adalight ${settings.baudRate}`;
+    settings.baudRate = parseInt(baudRateSelect.value, 10);
+    updateProtocolBadge();
+    saveSettings();
+  });
+
+  bridgeUrlInput.addEventListener('change', () => {
+    settings.bridgeUrl = bridgeUrlInput.value.trim() || 'http://localhost:8080';
     saveSettings();
   });
 
@@ -265,7 +1166,7 @@ function initUI() {
 
   // Calibration controls
   startOffsetInput.addEventListener('input', () => {
-    settings.startOffset = parseInt(startOffsetInput.value) || 0;
+    settings.startOffset = parseInt(startOffsetInput.value, 10) || 0;
     startOffsetValue.textContent = String(settings.startOffset);
     saveSettings();
   });
@@ -275,9 +1176,9 @@ function initUI() {
   });
   const updateWB = () => {
     settings.whiteBalance = [
-      parseInt(wbRInput.value) / 100,
-      parseInt(wbGInput.value) / 100,
-      parseInt(wbBInput.value) / 100,
+      parseInt(wbRInput.value, 10) / 100,
+      parseInt(wbGInput.value, 10) / 100,
+      parseInt(wbBInput.value, 10) / 100,
     ];
     wbRValue.textContent = `${wbRInput.value}%`;
     wbGValue.textContent = `${wbGInput.value}%`;
@@ -288,82 +1189,18 @@ function initUI() {
   wbGInput.addEventListener('input', updateWB);
   wbBInput.addEventListener('input', updateWB);
 
+  // Screen & Audio listeners
   perimeterLayoutSelect.addEventListener('change', () => {
     settings.fourSidedMonitor = perimeterLayoutSelect.value === '4';
-    virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor);
+    virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.stripSegments);
     saveSettings();
   });
   screenSmoothInput.addEventListener('input', () => {
-    settings.screenSmoothing = parseInt(screenSmoothInput.value) / 100;
+    settings.screenSmoothing = parseInt(screenSmoothInput.value, 10) / 100;
     screenSmoothValue.textContent = `${screenSmoothInput.value}%`;
     saveSettings();
   });
 
-  // Playlist Controls
-  sceneDurInput.addEventListener('input', () => {
-    settings.sceneDuration = parseInt(sceneDurInput.value);
-    sceneDurValue.textContent = `${settings.sceneDuration} seconds`;
-  });
-
-  crossfadeInput.addEventListener('input', () => {
-    settings.crossfadeDuration = parseFloat(crossfadeInput.value);
-    crossfadeValue.textContent = `${settings.crossfadeDuration} seconds`;
-  });
-
-  playPauseBtn.addEventListener('click', () => {
-    isPaused = !isPaused;
-    playPauseIcon.textContent = isPaused ? '▶' : '⏸';
-    playPauseText.textContent = isPaused ? 'Play' : 'Pause';
-  });
-
-  prevSceneBtn.addEventListener('click', () => {
-    if (settings.activeMode === 'playlist') {
-      const totalCycle = SCENE_METADATA.length * settings.sceneDuration;
-      const curIdx = Math.floor((simulatedTime % totalCycle) / settings.sceneDuration);
-      const newIdx = (curIdx - 1 + SCENE_METADATA.length) % SCENE_METADATA.length;
-      simulatedTime = newIdx * settings.sceneDuration;
-    } else {
-      const curIdx = SCENE_METADATA.findIndex((s) => s.id === settings.selectedSceneId);
-      const newIdx = (curIdx - 1 + SCENE_METADATA.length) % SCENE_METADATA.length;
-      settings.selectedSceneId = SCENE_METADATA[newIdx].id;
-      setMode('scene');
-      renderSceneCards('all');
-    }
-  });
-
-  nextSceneBtn.addEventListener('click', () => {
-    if (settings.activeMode === 'playlist') {
-      const totalCycle = SCENE_METADATA.length * settings.sceneDuration;
-      const curIdx = Math.floor((simulatedTime % totalCycle) / settings.sceneDuration);
-      const newIdx = (curIdx + 1) % SCENE_METADATA.length;
-      simulatedTime = newIdx * settings.sceneDuration;
-    } else {
-      const curIdx = SCENE_METADATA.findIndex((s) => s.id === settings.selectedSceneId);
-      const newIdx = (curIdx + 1) % SCENE_METADATA.length;
-      settings.selectedSceneId = SCENE_METADATA[newIdx].id;
-      setMode('scene');
-      renderSceneCards('all');
-    }
-  });
-
-  // Connect Serial
-  connectBtn.addEventListener('click', async () => {
-    if (serialDriver.getStatus() === 'connected') {
-      await serialDriver.disconnect();
-    } else {
-      await serialDriver.connect(settings.baudRate);
-    }
-  });
-
-  // Solid Color Pickers
-  solidColorInput.addEventListener('input', () => {
-    setSolidColor(solidColorInput.value);
-  });
-  solidHexInput.addEventListener('change', () => {
-    setSolidColor(solidHexInput.value);
-  });
-
-  // Screen Capture Toggle
   toggleScreenBtn.addEventListener('click', async () => {
     if (screenDriver.getRunning()) {
       screenDriver.stop();
@@ -378,7 +1215,6 @@ function initUI() {
     }
   });
 
-  // Audio Toggle (Microphone + Tab/System Audio)
   const syncAudioButtons = () => {
     const active = audioDriver.getRunning();
     toggleAudioBtn.textContent = active ? 'Stop Audio Visualizer' : 'Activate Microphone';
@@ -386,33 +1222,99 @@ function initUI() {
       ? 'px-5 py-2.5 rounded-lg font-semibold bg-red-500 hover:bg-red-400 text-white transition-all cursor-pointer shadow-lg shadow-red-500/20'
       : 'px-5 py-2.5 rounded-lg font-semibold bg-fuchsia-500 hover:bg-fuchsia-400 text-black transition-all cursor-pointer shadow-lg shadow-fuchsia-500/20';
   };
-
   toggleAudioBtn.addEventListener('click', async () => {
-    if (audioDriver.getRunning()) {
-      audioDriver.stop();
-    } else {
-      await audioDriver.start();
-    }
+    if (audioDriver.getRunning()) audioDriver.stop();
+    else await audioDriver.start();
     syncAudioButtons();
   });
-
   toggleSystemAudioBtn.addEventListener('click', async () => {
-    if (audioDriver.getRunning()) {
-      audioDriver.stop();
-    }
+    if (audioDriver.getRunning()) audioDriver.stop();
     await audioDriver.startSystemAudio();
     syncAudioButtons();
   });
-
   audioStyleSelect.addEventListener('change', () => {
     settings.audioStyle = audioStyleSelect.value as AudioVisualizerStyle;
     saveSettings();
   });
-
   audioSensInput.addEventListener('input', () => {
     settings.audioSensitivity = parseFloat(audioSensInput.value);
     audioSensValue.textContent = `${settings.audioSensitivity.toFixed(1)}x`;
     saveSettings();
+  });
+
+  // Profile Save / Export / Import
+  saveProfileBtn.addEventListener('click', () => {
+    const name = profileNameInput.value.trim() || `Profile ${userProfiles.length + 1}`;
+    const profile: UserProfile = {
+      id: `${Date.now()}`,
+      name,
+      savedAt: new Date().toISOString(),
+      settings: JSON.parse(JSON.stringify(settings)),
+    };
+    userProfiles.push(profile);
+    saveProfiles(userProfiles);
+    profileNameInput.value = '';
+    renderProfilesList();
+  });
+
+  exportProfilesBtn.addEventListener('click', () => {
+    const payload = { version: 2, settings, profiles: userProfiles };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'open-ambilight-backup.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  importProfilesBtn.addEventListener('click', () => importProfilesFile.click());
+  importProfilesFile.addEventListener('change', async () => {
+    const file = importProfilesFile.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (parsed.settings) {
+        Object.assign(settings, parsed.settings);
+        saveSettings();
+      }
+      if (Array.isArray(parsed.profiles)) {
+        userProfiles = parsed.profiles;
+        saveProfiles(userProfiles);
+      }
+      syncAllControlsFromSettings();
+    } catch {
+      alert('Invalid Open Ambilight JSON backup file.');
+    }
+    importProfilesFile.value = '';
+  });
+
+  // Keyboard shortcuts
+  window.addEventListener('keydown', (e) => {
+    const tag = (e.target as HTMLElement)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      playPauseBtn.click();
+    } else if (e.code === 'ArrowRight') {
+      e.preventDefault();
+      stepScene(1);
+    } else if (e.code === 'ArrowLeft') {
+      e.preventDefault();
+      stepScene(-1);
+    } else if (e.key === 'p' || e.key === 'P') {
+      powerBtn.click();
+    } else if (e.code === 'ArrowUp') {
+      e.preventDefault();
+      const next = Math.min(100, Math.round(settings.brightness * 100) + 5);
+      brightnessInput.value = String(next);
+      brightnessInput.dispatchEvent(new Event('input'));
+    } else if (e.code === 'ArrowDown') {
+      e.preventDefault();
+      const next = Math.max(5, Math.round(settings.brightness * 100) - 5);
+      brightnessInput.value = String(next);
+      brightnessInput.dispatchEvent(new Event('input'));
+    }
   });
 
   // PWA Install Prompt
@@ -421,119 +1323,19 @@ function initUI() {
     deferredPrompt = e;
     pwaInstallBtn.classList.remove('hidden');
   });
-
   pwaInstallBtn.addEventListener('click', async () => {
     if (deferredPrompt) {
       deferredPrompt.prompt();
       const { outcome } = await deferredPrompt.userChoice;
-      if (outcome === 'accepted') {
-        pwaInstallBtn.classList.add('hidden');
-      }
+      if (outcome === 'accepted') pwaInstallBtn.classList.add('hidden');
       deferredPrompt = null;
     }
   });
+
+  syncAllControlsFromSettings();
 }
 
-function setMode(mode: AppMode) {
-  settings.activeMode = mode;
-  document.querySelectorAll('.mode-tab').forEach((tab) => {
-    const m = tab.getAttribute('data-mode');
-    if (m === mode) {
-      tab.className = 'mode-tab px-4 py-2 rounded-lg font-medium text-sm transition-all bg-cyan-500 text-black shadow-lg shadow-cyan-500/20 cursor-pointer';
-    } else {
-      tab.className = 'mode-tab px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer';
-    }
-  });
-
-  // Hide all panels, show active
-  document.querySelectorAll('.mode-panel').forEach((panel) => panel.classList.add('hidden'));
-  const panelMap: Record<AppMode, string> = {
-    playlist: 'panelPlaylist',
-    scene: 'panelScene',
-    solid: 'panelSolid',
-    screen: 'panelScreen',
-    audio: 'panelAudio',
-  };
-  const targetId = panelMap[mode];
-  if (targetId) {
-    document.getElementById(targetId)?.classList.remove('hidden');
-  }
-
-  // Update hero title
-  if (mode === 'solid') {
-    activeSceneTitle.textContent = `Static Solid Color: ${settings.solidColor.toUpperCase()}`;
-  } else if (mode === 'screen') {
-    activeSceneTitle.textContent = '🖥️ Screen Edge Ambilight Mirroring';
-  } else if (mode === 'audio') {
-    activeSceneTitle.textContent = '🎵 Sound & Music Reactive Visualizer';
-  }
-}
-
-function setSolidColor(hex: string) {
-  settings.solidColor = hex;
-  solidColorInput.value = hex;
-  solidHexInput.value = hex.toUpperCase();
-  if (settings.activeMode === 'solid') {
-    activeSceneTitle.textContent = `Static Solid Color: ${hex.toUpperCase()}`;
-  }
-}
-
-function renderSceneCards(category = 'all') {
-  const filtered = category === 'all' ? SCENE_METADATA : SCENE_METADATA.filter((s) => s.category === category);
-
-  scenesGrid.innerHTML = filtered
-    .map((scene, idx) => {
-      const isSelected = settings.selectedSceneId === scene.id;
-      return `
-      <div data-id="${scene.id}" class="scene-card p-4 rounded-xl border transition-all cursor-pointer ${
-        isSelected ? 'bg-cyan-950/40 border-cyan-500/80 shadow-lg shadow-cyan-500/10' : 'bg-black/30 border-white/5 hover:border-white/20'
-      }">
-        <div class="flex items-center justify-between mb-1.5">
-          <span class="text-xs font-mono text-cyan-400">#${idx + 1} &bull; ${scene.category}</span>
-          ${scene.badge ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-slate-300 font-mono">${scene.badge}</span>` : ''}
-        </div>
-        <h4 class="font-bold text-sm text-white mb-1">${scene.name}</h4>
-        <p class="text-xs text-slate-400 leading-relaxed">${scene.description}</p>
-      </div>
-    `;
-    })
-    .join('');
-
-  document.querySelectorAll('.scene-card').forEach((card) => {
-    card.addEventListener('click', (e) => {
-      const id = (e.currentTarget as HTMLElement).getAttribute('data-id')!;
-      settings.selectedSceneId = id;
-      setMode('scene');
-      const found = SCENE_METADATA.find((s) => s.id === id);
-      if (found) {
-        activeSceneTitle.textContent = found.name;
-      }
-      renderSceneCards(category);
-    });
-  });
-}
-
-function handleSerialStatusChange(status: ConnectionStatus, message?: string) {
-  if (status === 'connected') {
-    connectionPill.className = 'flex items-center space-x-2 px-3 py-1.5 rounded-full text-xs font-mono bg-emerald-950/50 text-emerald-400 border border-emerald-800/50';
-    connectionPill.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span><span>Hardware Live (Streaming)</span>';
-    connectBtn.textContent = 'Disconnect Strip';
-    connectBtn.className = 'px-4 py-1.5 rounded-lg text-xs font-semibold bg-red-500 hover:bg-red-400 text-white transition-all shadow-md active:scale-95 cursor-pointer';
-  } else if (status === 'connecting') {
-    connectionPill.className = 'flex items-center space-x-2 px-3 py-1.5 rounded-full text-xs font-mono bg-amber-950/50 text-amber-400 border border-amber-800/50';
-    connectionPill.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-spin"></span><span>${message || 'Connecting...'}</span>`;
-  } else {
-    connectionPill.className = 'flex items-center space-x-2 px-3 py-1.5 rounded-full text-xs font-mono bg-red-950/40 text-red-400 border border-red-800/40';
-    connectionPill.innerHTML = '<span class="w-2 h-2 rounded-full bg-red-500"></span><span>Disconnected (Simulator Only)</span>';
-    connectBtn.textContent = 'Connect USB Strip';
-    connectBtn.className = 'px-4 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-black transition-all shadow-md shadow-cyan-500/20 active:scale-95 cursor-pointer';
-    if (message && status === 'error') {
-      alert(message);
-    }
-  }
-}
-
-// Main 60 FPS Animation & Hardware Stream Loop
+// Main Animation & Multi-Backend Hardware Stream Loop
 let frameCount = 0;
 let lastFpsTime = performance.now();
 let lastNow = performance.now();
@@ -542,35 +1344,68 @@ let simulatedTime = 0;
 function animate(now: number) {
   requestAnimationFrame(animate);
 
-  const delta = (now - lastNow) * 0.001;
+  const delta = Math.min(0.1, (now - lastNow) * 0.001);
   lastNow = now;
   if (!isPaused) {
-    simulatedTime += delta;
+    simulatedTime += delta * settings.animationSpeed;
   }
   const t = simulatedTime;
 
-  // FPS Telemetry
+  // Sleep timer countdown + smooth 30s fade-out
+  let effectiveBrightness = settings.isPowerOn ? settings.brightness : 0;
+  if (sleepEndTimeMs !== null) {
+    const remainingMs = sleepEndTimeMs - Date.now();
+    if (remainingMs <= 0) {
+      sleepEndTimeMs = null;
+      sleepTimerSelect.value = '0';
+      sleepCountdownBadge.classList.add('hidden');
+      settings.isPowerOn = false;
+      updatePowerUI();
+      saveSettings();
+      effectiveBrightness = 0;
+    } else {
+      const remSec = Math.ceil(remainingMs / 1000);
+      const mins = Math.floor(remSec / 60);
+      const secs = remSec % 60;
+      sleepCountdownBadge.textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
+      if (remainingMs < 30000) {
+        effectiveBrightness *= remainingMs / 30000;
+      }
+    }
+  }
+
+  // FPS & Hardware TX Telemetry
   frameCount++;
   if (now - lastFpsTime >= 1000) {
     fpsBadge.textContent = `${frameCount} FPS`;
     frameCount = 0;
     lastFpsTime = now;
+
+    const activeHw = getAnyConnectedBackend();
+    if (activeHw === 'webhid-msi') txFpsBadge.textContent = `TX ${webHidDriver.getTxFps()} FPS`;
+    else if (activeHw === 'serial') txFpsBadge.textContent = `TX ${serialDriver.getTxFps()} FPS`;
+    else if (activeHw === 'bridge') txFpsBadge.textContent = `TX ${bridgeDriver.getTxFps()} FPS`;
   }
 
   let framePixels: RGB[];
 
-  if (settings.activeMode === 'playlist') {
-    const res = engine.renderPlaylist(t, settings.sceneDuration, settings.crossfadeDuration);
+  if (!settings.isPowerOn) {
+    framePixels = new Array<RGB>(settings.ledCount).fill([0, 0, 0]);
+    activeSceneTitle.textContent = '⏻ Lights Off (Standby)';
+    playlistCurrentNum.textContent = 'Power Off';
+    playlistProgressBar.style.width = '0%';
+  } else if (isHwTestActive) {
+    const testRes = renderHardwareTestFrame(settings.ledCount, (now - hwTestStartTime) * 0.001);
+    framePixels = testRes.pixels;
+    activeSceneTitle.textContent = testRes.label;
+    playlistCurrentNum.textContent = 'Diagnostic Mode';
+    playlistProgressBar.style.width = '100%';
+  } else if (settings.activeMode === 'playlist') {
+    const res = engine.renderPlaylist(t, settings.sceneDuration, settings.crossfadeDuration, shuffledOrder);
     framePixels = res.pixels;
     activeSceneTitle.textContent = res.currentScene.name;
-
-    // Update progress bar
-    const totalCycle = SCENE_METADATA.length * settings.sceneDuration;
-    const tCycle = t % totalCycle;
-    const sceneIdx = Math.floor(tCycle / settings.sceneDuration);
-    const sceneProgress = (tCycle % settings.sceneDuration) / settings.sceneDuration;
-    playlistProgressBar.style.width = `${sceneProgress * 100}%`;
-    playlistCurrentNum.textContent = `Scene ${sceneIdx + 1} of ${SCENE_METADATA.length}`;
+    playlistProgressBar.style.width = `${res.sceneProgress * 100}%`;
+    playlistCurrentNum.textContent = `Scene ${res.sceneIdx + 1} of ${res.totalScenes}`;
   } else if (settings.activeMode === 'scene') {
     framePixels = engine.renderScene(settings.selectedSceneId, t);
     const found = SCENE_METADATA.find((s) => s.id === settings.selectedSceneId);
@@ -581,50 +1416,58 @@ function animate(now: number) {
       playlistProgressBar.style.width = '100%';
     }
   } else if (settings.activeMode === 'solid') {
-    const rgb = hexToRgb(settings.solidColor);
-    framePixels = new Array(settings.ledCount).fill(rgb);
-    activeSceneTitle.textContent = `Static Solid Color: ${settings.solidColor.toUpperCase()}`;
-    playlistCurrentNum.textContent = 'Solid Color Mode';
+    if (settings.gradient.enabled) {
+      framePixels = renderGradientFrame(settings.ledCount, t, settings.gradient);
+      activeSceneTitle.textContent = `🌈 Gradient Studio (${settings.gradient.motion})`;
+      playlistCurrentNum.textContent = `${settings.gradient.stops.length}-Stop Gradient`;
+    } else {
+      const rgb = hexToRgb(settings.solidColor);
+      framePixels = new Array<RGB>(settings.ledCount).fill(rgb);
+      activeSceneTitle.textContent = `Static Color: ${settings.solidColor.toUpperCase()}`;
+      playlistCurrentNum.textContent = 'Solid Color Mode';
+    }
+    playlistProgressBar.style.width = '100%';
+  } else if (settings.activeMode === 'zones') {
+    framePixels = renderZonesFrame(settings.ledCount, settings.zones);
+    const activeZ = settings.zones.filter((z) => z.enabled).length;
+    activeSceneTitle.textContent = `🧩 Multi-Zone Strips (${activeZ}/${settings.zones.length} Active)`;
+    playlistCurrentNum.textContent = `${settings.zones.length} Independent Strips`;
     playlistProgressBar.style.width = '100%';
   } else if (settings.activeMode === 'screen') {
-    framePixels = screenDriver.sampleFrame(
-      settings.ledCount,
-      settings.screenSmoothing,
-      settings.fourSidedMonitor
-    );
+    framePixels = screenDriver.sampleFrame(settings.ledCount, settings.screenSmoothing, settings.fourSidedMonitor);
     activeSceneTitle.textContent = '🖥️ Screen Edge Ambilight Mirroring';
     playlistCurrentNum.textContent = settings.fourSidedMonitor ? '4-Sided Screen Mirror' : '3-Sided Screen Mirror';
     playlistProgressBar.style.width = '100%';
   } else if (settings.activeMode === 'audio') {
-    framePixels = audioDriver.sampleFrame(
-      settings.ledCount,
-      settings.audioSensitivity,
-      t,
-      settings.audioStyle
-    );
+    framePixels = audioDriver.sampleFrame(settings.ledCount, settings.audioSensitivity, t, settings.audioStyle);
     activeSceneTitle.textContent = '🎵 Sound & Music Reactive Visualizer';
     playlistCurrentNum.textContent = `Audio Reactive (${settings.audioStyle})`;
     playlistProgressBar.style.width = '100%';
   } else {
-    framePixels = new Array(settings.ledCount).fill([0, 0, 0]);
+    framePixels = new Array<RGB>(settings.ledCount).fill([0, 0, 0]);
   }
 
-  // 1. Render to Virtual Simulator Canvas (preview reflects direction/offset + white balance)
+  // 1. Render to Virtual Simulator Canvas (exact match for direction, offset, white balance & brightness)
   const previewPixels = remapStripPixels(framePixels, settings.reverseStrip, settings.startOffset).map(
     ([r, g, b]) => [r * settings.whiteBalance[0], g * settings.whiteBalance[1], b * settings.whiteBalance[2]] as RGB
   );
-  virtualStrip.render(previewPixels, settings.brightness);
+  virtualStrip.render(previewPixels, effectiveBrightness);
 
-  // 2. Stream to Physical Hardware via Web Serial API
-  if (serialDriver.getStatus() === 'connected') {
-    serialDriver.sendFrame(framePixels, settings.brightness, settings.colorOrder, settings.applyGamma, {
-      whiteBalance: settings.whiteBalance,
-      reverse: settings.reverseStrip,
-      startOffset: settings.startOffset,
-    });
+  // 2. Stream to Active Physical Hardware Backend
+  const hwOpts = {
+    whiteBalance: settings.whiteBalance,
+    reverse: settings.reverseStrip,
+    startOffset: settings.startOffset,
+  };
+
+  if (webHidDriver.getStatus() === 'connected') {
+    webHidDriver.sendFrame(framePixels, effectiveBrightness, settings.colorOrder, settings.applyGamma, hwOpts);
+  } else if (serialDriver.getStatus() === 'connected') {
+    serialDriver.sendFrame(framePixels, effectiveBrightness, settings.colorOrder, settings.applyGamma, hwOpts);
+  } else if (bridgeDriver.getStatus() === 'connected') {
+    bridgeDriver.sendFrame(framePixels, effectiveBrightness, settings.colorOrder, settings.applyGamma, hwOpts);
   }
 }
 
-// Initialize & Launch
 initUI();
 requestAnimationFrame(animate);

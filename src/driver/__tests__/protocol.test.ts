@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   computeMinFrameIntervalMs,
   encodeAdalightFrame,
+  encodeMsi761ConfigReport,
+  encodeMsi761FrameReport,
   remapStripPixels,
+  renderGradientFrame,
+  renderHardwareTestFrame,
+  renderZonesFrame,
   samplePerimeterFromImageData,
 } from '../protocol';
 import { RGB } from '../../types';
@@ -94,5 +99,64 @@ describe('Screen perimeter border-zone sampling & EMA smoothing', () => {
     const four = samplePerimeterFromImageData(data, w, h, 20, true, [], 1.0);
     expect(four[17][0]).toBeGreaterThan(0.5);
     expect(four[17][1]).toBeGreaterThan(0.5);
+  });
+});
+
+describe('MSI 761-byte WebHID reports, Gradients & Multi-Zone strips', () => {
+  it('encodes exact 289-byte 0x50 config and 760-byte 0x51 frame payloads', () => {
+    const cfg = encodeMsi761ConfigReport(96);
+    expect(cfg.length).toBe(289);
+    expect(cfg[0]).toBe(0x09);
+    expect(cfg[14]).toBe(0x15);
+    expect(cfg[15]).toBe(96); // JARGB 1 LED count
+    expect(cfg[31]).toBe(96); // JARGB 2 LED count
+
+    const pixels: RGB[] = [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ];
+    const frame = encodeMsi761FrameReport(pixels, 'jargb1', {
+      brightness: 1.0,
+      applyGamma: false,
+      colorOrder: 'RGB',
+    });
+    expect(frame.length).toBe(760);
+    expect(frame[0]).toBe(0x09);
+    expect(frame[1]).toBe(0x04); // JARGB
+    expect(frame[2]).toBe(0x00); // JARGB 1
+    expect(frame[5]).toBe(3);    // 3 LEDs
+    expect(Array.from(frame.slice(6, 15))).toEqual([255, 0, 0, 0, 255, 0, 0, 0, 255]);
+  });
+
+  it('renders 4 independent 24-LED zones across a 96-LED strip', () => {
+    const zones = [
+      { id: 1, name: 'Strip 1', color: '#ff0000', brightness: 1.0, enabled: true },
+      { id: 2, name: 'Strip 2', color: '#00ff00', brightness: 1.0, enabled: true },
+      { id: 3, name: 'Strip 3', color: '#0000ff', brightness: 0.5, enabled: true },
+      { id: 4, name: 'Strip 4', color: '#ffffff', brightness: 1.0, enabled: false },
+    ];
+    const px = renderZonesFrame(96, zones);
+    expect(px.length).toBe(96);
+    expect(px[0]).toEqual([1, 0, 0]);
+    expect(px[24]).toEqual([0, 1, 0]);
+    expect(px[48][2]).toBeCloseTo(0.5, 4);
+    expect(px[72]).toEqual([0, 0, 0]); // Strip 4 disabled
+  });
+
+  it('renders smooth multi-stop gradients and hardware diagnostic test frames', () => {
+    const grad = renderGradientFrame(96, 1.5, {
+      enabled: true,
+      stops: ['#ff0000', '#0000ff'],
+      motion: 'static',
+      speed: 1.0,
+    });
+    expect(grad.length).toBe(96);
+    expect(grad[0][0]).toBeCloseTo(1, 3);
+    expect(grad[95][2]).toBeCloseTo(1, 3);
+
+    const testRed = renderHardwareTestFrame(96, 0.5);
+    expect(testRed.pixels[0]).toEqual([1, 0, 0]);
+    expect(testRed.label).toContain('Red');
   });
 });

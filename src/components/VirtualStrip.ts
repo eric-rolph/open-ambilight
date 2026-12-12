@@ -6,9 +6,10 @@ export class VirtualStrip {
   private ctx: CanvasRenderingContext2D;
   private container: HTMLElement;
   private hoveredIndex: number | null = null;
-  private lastNumLeds = 150;
-  private layout: PreviewLayout = 'strip';
+  private lastNumLeds = 96;
+  private layout: PreviewLayout = 'strips';
   private fourSided = false;
+  private stripSegments = 4;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -22,9 +23,10 @@ export class VirtualStrip {
     window.addEventListener('resize', () => this.resize());
   }
 
-  public setLayout(layout: PreviewLayout, fourSided = false) {
+  public setLayout(layout: PreviewLayout, fourSided = false, stripSegments = 4) {
     this.layout = layout;
     this.fourSided = fourSided;
+    this.stripSegments = Math.max(1, Math.min(8, stripSegments));
   }
 
   private resize() {
@@ -138,9 +140,93 @@ export class VirtualStrip {
     }
   }
 
+  private renderMultiStrips(pixels: RGB[], brightness: number) {
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    const ctx = this.ctx;
+    const numLeds = pixels.length;
+    ctx.clearRect(0, 0, w, h);
+
+    const rows = Math.max(1, Math.min(6, this.stripSegments));
+    const padLeft = Math.max(76, w * 0.11);
+    const padRight = w * 0.035;
+    const padY = h * 0.09;
+    const stripW = Math.max(80, w - padLeft - padRight);
+    const rowBandH = (h - padY * 2) / rows;
+    const ledH = Math.max(8, Math.min(24, rowBandH * 0.56));
+
+    for (let rIdx = 0; rIdx < rows; rIdx++) {
+      const startLed = Math.floor((rIdx * numLeds) / rows);
+      const endLed = Math.floor(((rIdx + 1) * numLeds) / rows);
+      const segLen = Math.max(1, endLed - startLed);
+      const cy = padY + rowBandH * (rIdx + 0.5);
+      const step = stripW / segLen;
+      const ledW = Math.max(3, Math.min(step * 0.78, 22));
+
+      // Row ambient bloom
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const glowStep = Math.max(1, Math.floor(segLen / 12));
+      const rad = Math.max(18, rowBandH * 0.85);
+      for (let j = 0; j < segLen; j += glowStep) {
+        const [r, g, b] = pixels[startLed + j];
+        const gx = padLeft + j * step + step * 0.5;
+        const intensity = (r * 0.3 + g * 0.59 + b * 0.11) * brightness * 0.42;
+        if (intensity < 0.01) continue;
+        const grad = ctx.createRadialGradient(gx, cy, 0, gx, cy, rad);
+        grad.addColorStop(0, `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${intensity})`);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(gx - rad, cy - rad, rad * 2, rad * 2);
+      }
+      ctx.restore();
+
+      // Strip label on left
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = `600 ${Math.max(10, Math.min(13, Math.floor(rowBandH * 0.32)))}px monospace`;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`Strip ${rIdx + 1}`, padLeft - 14, cy - 5);
+      ctx.fillStyle = '#475569';
+      ctx.font = `${Math.max(8, Math.min(11, Math.floor(rowBandH * 0.24)))}px monospace`;
+      ctx.fillText(`${segLen} LEDs`, padLeft - 14, cy + 8);
+
+      // PCB chassis bar
+      const chassisH = ledH + 6;
+      ctx.fillStyle = '#0e111a';
+      ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(padLeft - 4, cy - chassisH / 2, stripW + 8, chassisH, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Individual LEDs in this strip
+      for (let j = 0; j < segLen; j++) {
+        const [r, g, b] = pixels[startLed + j];
+        const cr = Math.round(clamp01(r * brightness) * 255);
+        const cg = Math.round(clamp01(g * brightness) * 255);
+        const cb = Math.round(clamp01(b * brightness) * 255);
+        const lx = padLeft + j * step + (step - ledW) / 2;
+        const ly = cy - ledH / 2;
+
+        ctx.fillStyle = '#181c28';
+        ctx.fillRect(lx, ly, ledW, ledH);
+        ctx.fillStyle = `rgb(${cr}, ${cg}, ${cb})`;
+        ctx.fillRect(lx + 1, ly + 1, Math.max(1, ledW - 2), Math.max(1, ledH - 2));
+      }
+    }
+    ctx.textBaseline = 'alphabetic';
+  }
+
   public render(pixels: RGB[], brightness = 1.0) {
     const numLeds = pixels.length;
     this.lastNumLeds = Math.max(1, numLeds);
+
+    if (this.layout === 'strips') {
+      this.renderMultiStrips(pixels, brightness);
+      return;
+    }
 
     if (this.layout === 'monitor') {
       this.renderMonitorPerimeter(pixels, brightness);
