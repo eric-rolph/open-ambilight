@@ -142,6 +142,7 @@ export class WebHidAsusDriver {
     const packets = encodeAsusAuraDirectPackets(clampedPixels, this.channel, {
       brightness,
       colorOrder,
+      perPixelColorOrders: extra.perPixelColorOrders,
       applyGamma,
       gammaValue: extra.gammaValue,
       maxCurrentMa: extra.maxCurrentMa,

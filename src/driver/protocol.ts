@@ -1,9 +1,10 @@
-import { ColorOrder, GradientConfig, LedChipsetId, MsiHeaderId, RGB, StripZone } from '../types';
+import { ChainSegment, ColorOrder, GradientConfig, LedChipsetId, MsiHeaderId, RGB, StripZone } from '../types';
 import { clamp01, gamma, hexToRgb, hsvToRgb } from '../engine/math';
 
 export interface FrameEncodeOptions {
   brightness: number;
   colorOrder?: ColorOrder;
+  perPixelColorOrders?: ColorOrder[];
   applyGamma?: boolean;
   gammaValue?: number;
   maxCurrentMa?: number;
@@ -170,6 +171,7 @@ export function encodeRawRgbBytes(
   const br = options.brightness * powerScale;
   const [wbR, wbG, wbB] = wb;
 
+  const perPixelOrders = options.perPixelColorOrders;
   let offset = destOffset;
   for (let i = 0; i < numLeds; i++) {
     let r = ordered[i][0] * br * wbR;
@@ -185,14 +187,15 @@ export function encodeRawRgbBytes(
     const rb = Math.floor(clamp01(r) * 255);
     const gb = Math.floor(clamp01(g) * 255);
     const bb = Math.floor(clamp01(b) * 255);
+    const pxOrder: ColorOrder = perPixelOrders && i < perPixelOrders.length ? perPixelOrders[i] : colorOrder;
 
-    if (colorOrder === 'GRBW' || colorOrder === 'RGBW') {
+    if (bpp === 4) {
       // Extract pure white component into dedicated W diode for SK6812 RGBW / WS2814
       const wbByte = Math.min(rb, gb, bb);
       const rRem = rb - wbByte;
       const gRem = gb - wbByte;
       const bRem = bb - wbByte;
-      if (colorOrder === 'GRBW') {
+      if (pxOrder === 'GRBW' || pxOrder === 'GRB') {
         buffer[offset++] = gRem;
         buffer[offset++] = rRem;
         buffer[offset++] = bRem;
@@ -203,23 +206,23 @@ export function encodeRawRgbBytes(
         buffer[offset++] = bRem;
         buffer[offset++] = wbByte;
       }
-    } else if (colorOrder === 'GRB') {
+    } else if (pxOrder === 'GRB' || pxOrder === 'GRBW') {
       buffer[offset++] = gb;
       buffer[offset++] = rb;
       buffer[offset++] = bb;
-    } else if (colorOrder === 'BGR') {
+    } else if (pxOrder === 'BGR') {
       buffer[offset++] = bb;
       buffer[offset++] = gb;
       buffer[offset++] = rb;
-    } else if (colorOrder === 'BRG') {
+    } else if (pxOrder === 'BRG') {
       buffer[offset++] = bb;
       buffer[offset++] = rb;
       buffer[offset++] = gb;
-    } else if (colorOrder === 'RBG') {
+    } else if (pxOrder === 'RBG') {
       buffer[offset++] = rb;
       buffer[offset++] = bb;
       buffer[offset++] = gb;
-    } else if (colorOrder === 'GBR') {
+    } else if (pxOrder === 'GBR') {
       buffer[offset++] = gb;
       buffer[offset++] = bb;
       buffer[offset++] = rb;
@@ -476,7 +479,7 @@ export function renderGradientFrame(numLeds: number, t: number, cfg: GradientCon
 }
 
 /**
- * Render independent strip segments (e.g. 4 strips x 24 LEDs = 96 LEDs).
+ * Render independent strip segments (legacy equal-split helper).
  */
 export function renderZonesFrame(numLeds: number, zones: StripZone[]): RGB[] {
   const n = Math.max(1, numLeds);
@@ -492,6 +495,170 @@ export function renderZonesFrame(numLeds: number, zones: StripZone[]): RGB[] {
       const [r, g, b] = hexToRgb(z.color);
       const br = clamp01(z.brightness);
       out[i] = [r * br, g * br, b * br];
+    }
+  }
+  return out;
+}
+
+/**
+ * Sum total physical LEDs across a heterogeneous daisy-chain of strips/fans/segments.
+ */
+export function getTotalChainLeds(segments: readonly ChainSegment[]): number {
+  let total = 0;
+  for (const seg of segments) {
+    total += Math.max(1, Math.min(600, Math.round(seg.ledCount || 1)));
+  }
+  return Math.max(1, total);
+}
+
+/**
+ * Parse shorthand daisy-chain syntax like "24, 24, 30, 60", "12+16+24+24", or "4x24, 60"
+ * into an array of segment LED counts.
+ */
+export function parseChainShorthand(input: string): number[] {
+  const tokens = (input || '')
+    .split(/[,+\s;|]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const counts: number[] = [];
+  for (const tok of tokens) {
+    const mult = /^(\d+)\s*[xX*]\s*(\d+)$/.exec(tok);
+    if (mult) {
+      const reps = Math.max(1, Math.min(16, parseInt(mult[1], 10)));
+      const leds = Math.max(1, Math.min(600, parseInt(mult[2], 10)));
+      for (let r = 0; r < reps && counts.length < 16; r++) {
+        counts.push(leds);
+      }
+      continue;
+    }
+    const n = parseInt(tok, 10);
+    if (Number.isFinite(n) && n >= 1 && counts.length < 16) {
+      counts.push(Math.max(1, Math.min(600, n)));
+    }
+  }
+  return counts;
+}
+
+function sampleResampledRgb(source: readonly RGB[], u: number): RGB {
+  const n = source.length;
+  if (n === 0) return [0, 0, 0];
+  if (n === 1) return source[0];
+  const pos = clamp01(u) * (n - 1);
+  const lo = Math.floor(pos);
+  const hi = Math.min(n - 1, lo + 1);
+  const f = pos - lo;
+  const a = source[lo];
+  const b = source[hi];
+  return [
+    a[0] + (b[0] - a[0]) * f,
+    a[1] + (b[1] - a[1]) * f,
+    a[2] + (b[2] - a[2]) * f,
+  ];
+}
+
+/**
+ * Map a source frame through a heterogeneous daisy chain of arbitrary strip lengths.
+ * Supports:
+ *  - 'chain': continuous sequential flow across unequal strips (e.g. 12 -> 16 -> 24 -> 60)
+ *  - 'mirror': mirrors the entire animation onto this strip's exact length
+ *  - 'mirror-rev': mirrors + flips direction (symmetrical twin-strip effects)
+ *  - per-segment reverse, brightness trim, and enabled/mute (for hidden spacer LEDs)
+ */
+export function applyChainTopology(sourcePixels: readonly RGB[], segments: readonly ChainSegment[]): RGB[] {
+  if (!segments || segments.length === 0) {
+    return [...sourcePixels];
+  }
+
+  const totalLeds = getTotalChainLeds(segments);
+  const out: RGB[] = new Array(totalLeds);
+
+  // Sum LEDs belonging to continuous 'chain' segments so sequential animations flow seamlessly across them
+  let totalChainFlowLeds = 0;
+  for (const seg of segments) {
+    if (seg.flowMode === 'chain') {
+      totalChainFlowLeds += Math.max(1, Math.round(seg.ledCount));
+    }
+  }
+
+  let writeIdx = 0;
+  let chainCursor = 0;
+
+  for (const seg of segments) {
+    const segLen = Math.max(1, Math.min(600, Math.round(seg.ledCount)));
+    const br = seg.enabled ? clamp01(seg.brightness) : 0;
+    const isFlipped = seg.reverse !== (seg.flowMode === 'mirror-rev');
+
+    for (let j = 0; j < segLen; j++) {
+      if (!seg.enabled) {
+        out[writeIdx++] = [0, 0, 0];
+        continue;
+      }
+
+      const logicalJ = isFlipped ? segLen - 1 - j : j;
+      let px: RGB;
+
+      if (seg.flowMode === 'mirror' || seg.flowMode === 'mirror-rev') {
+        const u = segLen > 1 ? logicalJ / (segLen - 1) : 0.5;
+        px = sampleResampledRgb(sourcePixels, u);
+      } else {
+        // Continuous 'chain' mode across all sequential segments
+        const globalPos = chainCursor + logicalJ;
+        if (sourcePixels.length === totalChainFlowLeds && globalPos < sourcePixels.length) {
+          px = sourcePixels[globalPos];
+        } else {
+          const u = totalChainFlowLeds > 1 ? globalPos / (totalChainFlowLeds - 1) : 0;
+          px = sampleResampledRgb(sourcePixels, u);
+        }
+      }
+
+      out[writeIdx++] = [px[0] * br, px[1] * br, px[2] * br];
+    }
+
+    if (seg.flowMode === 'chain') {
+      chainCursor += segLen;
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Paint each heterogeneous segment in the daisy chain with its own static zoneColor, brightness & enabled state.
+ */
+export function renderChainZonesFrame(segments: readonly ChainSegment[]): RGB[] {
+  const totalLeds = getTotalChainLeds(segments);
+  const out: RGB[] = new Array(totalLeds);
+  let idx = 0;
+  for (const seg of segments) {
+    const segLen = Math.max(1, Math.min(600, Math.round(seg.ledCount)));
+    const [r, g, b] = seg.enabled ? hexToRgb(seg.zoneColor) : [0, 0, 0];
+    const br = seg.enabled ? clamp01(seg.brightness) : 0;
+    const color: RGB = [r * br, g * br, b * br];
+    for (let j = 0; j < segLen; j++) {
+      out[idx++] = color;
+    }
+  }
+  return out;
+}
+
+/**
+ * Build a per-pixel ColorOrder map when mixed-chipset strips share a single daisy chain.
+ * Returns undefined if all segments inherit the global color order (zero overhead fast-path).
+ */
+export function buildPerPixelColorOrders(
+  segments: readonly ChainSegment[],
+  defaultOrder: ColorOrder
+): ColorOrder[] | undefined {
+  const hasOverride = segments.some((s) => s.colorOrder !== 'inherit' && s.colorOrder !== defaultOrder);
+  if (!hasOverride) return undefined;
+
+  const out: ColorOrder[] = new Array(getTotalChainLeds(segments));
+  let idx = 0;
+  for (const seg of segments) {
+    const segLen = Math.max(1, Math.min(600, Math.round(seg.ledCount)));
+    const order: ColorOrder = seg.colorOrder === 'inherit' ? defaultOrder : seg.colorOrder;
+    for (let j = 0; j < segLen; j++) {
+      out[idx++] = order;
     }
   }
   return out;

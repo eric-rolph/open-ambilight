@@ -27,12 +27,26 @@ export interface GradientConfig {
   speed: number; // 0.2 to 3.0
 }
 
+export type SegmentFlowMode = 'chain' | 'mirror' | 'mirror-rev';
+
 export interface StripZone {
   id: number;
   name: string;
   color: string; // hex
   brightness: number; // 0.0 to 1.0
   enabled: boolean;
+}
+
+export interface ChainSegment {
+  id: string;
+  name: string;
+  ledCount: number; // 1..300 LEDs per segment in the daisy chain
+  flowMode: SegmentFlowMode; // 'chain' = continuous flow, 'mirror' = full show mirrored, 'mirror-rev' = mirrored + flipped
+  reverse: boolean; // Flip physical direction of just this segment
+  brightness: number; // Per-segment brightness trim (0.05..1.0)
+  colorOrder: 'inherit' | ColorOrder; // Override wire color order for mixed-chipset daisy chains
+  enabled: boolean; // Mute/hide segment (e.g. hidden cable-routing LEDs)
+  zoneColor: string; // Independent color used in Multi-Zone Painter mode
 }
 
 export interface UserProfile {
@@ -74,6 +88,8 @@ export interface AppSettings {
   solidColor: string; // hex
   gradient: GradientConfig;
   zones: StripZone[];
+  chainSegments: ChainSegment[];
+  applyChainToAllModes: boolean;
   screenCaptureFps: number;
   screenSmoothing: number; // EMA alpha (0.1 = ultra smooth, 1.0 = raw instant)
   fourSidedMonitor: boolean;

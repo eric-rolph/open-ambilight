@@ -3,6 +3,7 @@ import {
   AppMode,
   AppSettings,
   AudioVisualizerStyle,
+  ChainSegment,
   ColorOrder,
   ConnectionStatus,
   GradientMotion,
@@ -12,6 +13,7 @@ import {
   PreviewLayout,
   RGB,
   SceneMeta,
+  SegmentFlowMode,
   SerialProtocol,
   StripZone,
   UserProfile,
@@ -24,13 +26,17 @@ import { BridgeClientDriver } from './driver/bridgeClient';
 import { ScreenCaptureDriver } from './driver/screenCapture';
 import { AudioReactiveDriver } from './driver/audioReactive';
 import {
+  applyChainTopology,
+  buildPerPixelColorOrders,
   computePowerLimitScale,
   estimateFrameCurrentMa,
+  getTotalChainLeds,
   LED_CHIPSET_PRESETS,
+  parseChainShorthand,
   remapStripPixels,
+  renderChainZonesFrame,
   renderGradientFrame,
   renderHardwareTestFrame,
-  renderZonesFrame,
 } from './driver/protocol';
 import { AnimationEngine, SCENE_METADATA } from './engine/engine';
 import { VirtualStrip } from './components/VirtualStrip';
@@ -45,6 +51,50 @@ const DEFAULT_ZONES: StripZone[] = [
   { id: 3, name: 'Strip 3 (Right / Rear)', color: '#7c3aed', brightness: 1.0, enabled: true },
   { id: 4, name: 'Strip 4 (Bottom / Desk)', color: '#10b981', brightness: 1.0, enabled: true },
 ];
+
+const DEFAULT_CHAIN_SEGMENTS: ChainSegment[] = [
+  { id: 'seg-1', name: 'Strip 1', ledCount: 24, flowMode: 'chain', reverse: false, brightness: 1.0, colorOrder: 'inherit', enabled: true, zoneColor: '#00e5ff' },
+  { id: 'seg-2', name: 'Strip 2', ledCount: 24, flowMode: 'chain', reverse: false, brightness: 1.0, colorOrder: 'inherit', enabled: true, zoneColor: '#ff007f' },
+  { id: 'seg-3', name: 'Strip 3', ledCount: 24, flowMode: 'chain', reverse: false, brightness: 1.0, colorOrder: 'inherit', enabled: true, zoneColor: '#7c3aed' },
+  { id: 'seg-4', name: 'Strip 4', ledCount: 24, flowMode: 'chain', reverse: false, brightness: 1.0, colorOrder: 'inherit', enabled: true, zoneColor: '#10b981' },
+];
+
+const SEGMENT_PALETTE = ['#00e5ff', '#ff007f', '#7c3aed', '#10b981', '#f59e0b', '#3b82f6', '#ef4444', '#a855f7'];
+
+function makeChainPreset(key: string): ChainSegment[] {
+  const mk = (idx: number, name: string, ledCount: number, flowMode: SegmentFlowMode = 'chain', reverse = false): ChainSegment => ({
+    id: `seg-${Date.now()}-${idx}`,
+    name,
+    ledCount,
+    flowMode,
+    reverse,
+    brightness: 1.0,
+    colorOrder: 'inherit',
+    enabled: true,
+    zoneColor: SEGMENT_PALETTE[idx % SEGMENT_PALETTE.length],
+  });
+  switch (key) {
+    case 'mix24_60':
+      return [mk(0, 'Strip 1 (24)', 24), mk(1, 'Strip 2 (24)', 24), mk(2, 'Main Strip (60)', 60)];
+    case 'pc_fans_strips':
+      return [
+        mk(0, 'Rear Fan', 12),
+        mk(1, 'Top Fan', 12),
+        mk(2, 'AIO Pump', 16),
+        mk(3, 'Case Strip A', 24),
+        mk(4, 'Case Strip B', 30),
+      ];
+    case 'neon_plus_2':
+      return [mk(0, '1m Neon Bar', 70), mk(1, 'Strip 2', 24), mk(2, 'Strip 3', 24)];
+    case 'dual_mirror':
+      return [mk(0, 'Left Strip (30)', 30, 'mirror'), mk(1, 'Right Strip (60)', 60, 'mirror')];
+    case 'single150':
+      return [mk(0, 'Full Monitor Strip', 150)];
+    case '4x24':
+    default:
+      return DEFAULT_CHAIN_SEGMENTS.map((s) => ({ ...s }));
+  }
+}
 
 const DEFAULT_SETTINGS: AppSettings = {
   ledCount: 96, // 4 strips x 24 LEDs
@@ -74,6 +124,8 @@ const DEFAULT_SETTINGS: AppSettings = {
     speed: 1.0,
   },
   zones: DEFAULT_ZONES.map((z) => ({ ...z })),
+  chainSegments: DEFAULT_CHAIN_SEGMENTS.map((s) => ({ ...s })),
+  applyChainToAllModes: true,
   screenCaptureFps: 30,
   screenSmoothing: 0.35,
   fourSidedMonitor: false,
@@ -125,6 +177,7 @@ function cloneDefaultSettings(): AppSettings {
     favoriteScenes: [...DEFAULT_SETTINGS.favoriteScenes],
     gradient: { ...DEFAULT_SETTINGS.gradient, stops: [...DEFAULT_SETTINGS.gradient.stops] },
     zones: DEFAULT_ZONES.map((z) => ({ ...z })),
+    chainSegments: DEFAULT_CHAIN_SEGMENTS.map((s) => ({ ...s })),
     whiteBalance: [...DEFAULT_SETTINGS.whiteBalance],
   };
 }
@@ -149,6 +202,10 @@ function loadSettings(): AppSettings {
         Array.isArray(parsed?.zones) && parsed.zones.length >= 2
           ? parsed.zones
           : DEFAULT_ZONES.map((z) => ({ ...z })),
+      chainSegments:
+        Array.isArray(parsed?.chainSegments) && parsed.chainSegments.length >= 1
+          ? parsed.chainSegments
+          : DEFAULT_CHAIN_SEGMENTS.map((s) => ({ ...s })),
       enabledScenes:
         Array.isArray(parsed?.enabledScenes) && parsed.enabledScenes.length > 0
           ? parsed.enabledScenes
@@ -277,7 +334,11 @@ const solidColorInput = document.getElementById('solidColorInput') as HTMLInputE
 const solidHexInput = document.getElementById('solidHexInput') as HTMLInputElement;
 const moodPresetsGrid = document.getElementById('moodPresetsGrid')!;
 
-const zoneCountSelect = document.getElementById('zoneCountSelect') as HTMLSelectElement;
+const applyChainAllToggle = document.getElementById('applyChainAllToggle') as HTMLInputElement;
+const chainSummaryBadge = document.getElementById('chainSummaryBadge')!;
+const chainShorthandInput = document.getElementById('chainShorthandInput') as HTMLInputElement;
+const applyChainShorthandBtn = document.getElementById('applyChainShorthandBtn')!;
+const addSegmentBtn = document.getElementById('addSegmentBtn')!;
 const zoneMirrorBtn = document.getElementById('zoneMirrorBtn')!;
 const zoneRainbowBtn = document.getElementById('zoneRainbowBtn')!;
 const zoneAllOnBtn = document.getElementById('zoneAllOnBtn')!;
@@ -399,8 +460,9 @@ function updatePowerUI(): void {
 }
 
 function updatePreviewButtonText(): void {
+  const segCount = Math.max(1, settings.chainSegments.length);
   const map: Record<PreviewLayout, string> = {
-    strips: `View: ${settings.stripSegments}-Strip Grid`,
+    strips: `View: ${segCount}-Strip Chain`,
     monitor: 'View: Monitor Halo',
     strip: 'View: Linear Strip',
   };
@@ -466,10 +528,10 @@ function syncAllControlsFromSettings(): void {
   gradientSpeedValue.textContent = `${settings.gradient.speed.toFixed(1)}x`;
   gradientBuilderBox.style.opacity = settings.gradient.enabled ? '1' : '0.45';
 
-  zoneCountSelect.value = String(settings.zones.length);
+  applyChainAllToggle.checked = settings.applyChainToAllModes;
 
   engine.setLedCount(settings.ledCount);
-  virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.stripSegments);
+  virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.chainSegments.length, settings.chainSegments);
   updatePowerUI();
   updatePreviewButtonText();
   updateShuffleUI();
@@ -639,62 +701,211 @@ function renderGradientStops(): void {
   });
 }
 
+function syncLedCountFromChain(persist = true): void {
+  const total = Math.max(1, Math.min(1000, getTotalChainLeds(settings.chainSegments)));
+  settings.ledCount = total;
+  settings.stripSegments = settings.chainSegments.length;
+  engine.setLedCount(total);
+  ledCountInput.value = String(total);
+  ledCountBadge.textContent = `${total} LEDs`;
+  startOffsetInput.max = String(Math.max(0, total - 1));
+  if (settings.startOffset >= total) {
+    settings.startOffset = 0;
+    startOffsetInput.value = '0';
+    startOffsetValue.textContent = '0';
+  }
+  virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.chainSegments.length, settings.chainSegments);
+  updatePreviewButtonText();
+  webHidDriver.updateLedCount(total);
+  if (persist) saveSettings();
+}
+
 function renderZonesEditor(): void {
-  const ledsPerZone = Math.round(settings.ledCount / Math.max(1, settings.zones.length));
-  zonesEditorGrid.innerHTML = settings.zones
-    .map(
-      (z, idx) => `
-      <div class="p-4 rounded-xl bg-black/35 border ${z.enabled ? 'border-white/15' : 'border-white/5 opacity-60'} space-y-3">
-        <div class="flex items-center justify-between">
-          <div>
-            <div class="text-xs font-bold text-white">Strip ${idx + 1}</div>
-            <div class="text-[10px] font-mono text-slate-400">~${ledsPerZone} LEDs</div>
+  const segs = settings.chainSegments;
+  const totalLeds = getTotalChainLeds(segs);
+  const lengthsSummary = segs.map((s) => s.ledCount).join(' + ');
+  chainSummaryBadge.textContent = `${segs.length} segment${segs.length === 1 ? '' : 's'} (${lengthsSummary}) = ${totalLeds} LEDs`;
+
+  let cursor = 0;
+  zonesEditorGrid.innerHTML = segs
+    .map((s, idx) => {
+      const start = cursor;
+      const end = cursor + Math.max(1, Math.round(s.ledCount)) - 1;
+      cursor = end + 1;
+      return `
+      <div class="p-3.5 rounded-xl bg-black/40 border ${s.enabled ? 'border-white/15' : 'border-white/5 opacity-60'} space-y-2.5">
+        <div class="flex items-center justify-between gap-1.5">
+          <input type="text" data-seg-name="${idx}" value="${s.name}" class="seg-name bg-transparent border-b border-white/10 focus:border-cyan-400 text-xs font-bold text-white focus:outline-none w-28" />
+          <div class="flex items-center space-x-1 text-[10px]">
+            <button data-seg-move="${idx}:-1" class="seg-move px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/15 text-slate-300 cursor-pointer" title="Move Earlier in Chain">&larr;</button>
+            <button data-seg-move="${idx}:1" class="seg-move px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/15 text-slate-300 cursor-pointer" title="Move Later in Chain">&rarr;</button>
+            ${
+              segs.length > 1
+                ? `<button data-seg-del="${idx}" class="seg-del px-1.5 py-0.5 rounded bg-red-500/15 hover:bg-red-500/30 text-red-300 cursor-pointer" title="Remove Segment">✕</button>`
+                : ''
+            }
           </div>
-          <label class="flex items-center space-x-1.5 text-[11px] font-mono text-slate-300 cursor-pointer">
-            <input type="checkbox" data-z-toggle="${idx}" ${z.enabled ? 'checked' : ''} class="zone-toggle accent-cyan-400" />
-            <span>${z.enabled ? 'ON' : 'OFF'}</span>
+        </div>
+
+        <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+          <span>LEDs #${start}–${end}</span>
+          <label class="flex items-center space-x-1 text-slate-200 cursor-pointer">
+            <input type="checkbox" data-seg-on="${idx}" ${s.enabled ? 'checked' : ''} class="seg-on accent-cyan-400" />
+            <span>${s.enabled ? 'ON' : 'MUTED'}</span>
           </label>
         </div>
-        <div class="flex items-center space-x-2">
-          <input type="color" data-z-color="${idx}" value="${z.color}" class="zone-color w-12 h-9 rounded cursor-pointer bg-transparent border-0" />
-          <span class="font-mono text-xs uppercase text-slate-300">${z.color}</span>
-        </div>
-        <div>
-          <div class="flex justify-between text-[10px] font-mono text-slate-400 mb-1">
-            <span>Strip Brightness</span>
-            <span>${Math.round(z.brightness * 100)}%</span>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-mono text-slate-400 mb-0.5">LED Count</label>
+            <input type="number" min="1" max="600" data-seg-len="${idx}" value="${s.ledCount}" class="seg-len w-full bg-black/50 border border-white/10 rounded px-2 py-1 font-mono text-xs text-cyan-300 focus:outline-none focus:border-cyan-400" />
           </div>
-          <input type="range" min="10" max="100" value="${Math.round(z.brightness * 100)}" data-z-bright="${idx}" class="zone-bright w-full accent-cyan-400 cursor-pointer" />
+          <div>
+            <label class="block text-[10px] font-mono text-slate-400 mb-0.5">Flow Mode</label>
+            <select data-seg-flow="${idx}" class="seg-flow w-full bg-black/50 border border-white/10 rounded px-1.5 py-1 font-mono text-[11px] text-white cursor-pointer">
+              <option value="chain" ${s.flowMode === 'chain' ? 'selected' : ''}>Chain Flow</option>
+              <option value="mirror" ${s.flowMode === 'mirror' ? 'selected' : ''}>Mirror Full</option>
+              <option value="mirror-rev" ${s.flowMode === 'mirror-rev' ? 'selected' : ''}>Mirror Flip</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 items-center">
+          <div>
+            <label class="block text-[10px] font-mono text-slate-400 mb-0.5">Color Order</label>
+            <select data-seg-order="${idx}" class="seg-order w-full bg-black/50 border border-white/10 rounded px-1.5 py-1 font-mono text-[10px] text-slate-200 cursor-pointer">
+              <option value="inherit" ${s.colorOrder === 'inherit' ? 'selected' : ''}>Inherit Global</option>
+              <option value="RGB" ${s.colorOrder === 'RGB' ? 'selected' : ''}>RGB</option>
+              <option value="GRB" ${s.colorOrder === 'GRB' ? 'selected' : ''}>GRB</option>
+              <option value="BGR" ${s.colorOrder === 'BGR' ? 'selected' : ''}>BGR</option>
+              <option value="BRG" ${s.colorOrder === 'BRG' ? 'selected' : ''}>BRG</option>
+              <option value="RBG" ${s.colorOrder === 'RBG' ? 'selected' : ''}>RBG</option>
+              <option value="GBR" ${s.colorOrder === 'GBR' ? 'selected' : ''}>GBR</option>
+            </select>
+          </div>
+          <label class="flex items-center space-x-1.5 text-[11px] text-slate-300 pt-3 cursor-pointer">
+            <input type="checkbox" data-seg-rev="${idx}" ${s.reverse ? 'checked' : ''} class="seg-rev accent-fuchsia-400" />
+            <span>Reverse ⇄</span>
+          </label>
+        </div>
+
+        <div class="flex items-center justify-between gap-2 pt-1 border-t border-white/5">
+          <div class="flex items-center space-x-1.5">
+            <input type="color" data-seg-color="${idx}" value="${s.zoneColor}" class="seg-color w-8 h-7 rounded cursor-pointer bg-transparent border-0" title="Static Zone Color" />
+            <span class="font-mono text-[10px] uppercase text-slate-400">${s.zoneColor}</span>
+          </div>
+          <div class="flex items-center space-x-1.5 flex-1 justify-end">
+            <span class="text-[10px] font-mono text-slate-400">${Math.round(s.brightness * 100)}%</span>
+            <input type="range" min="10" max="100" value="${Math.round(s.brightness * 100)}" data-seg-bright="${idx}" class="seg-bright w-16 accent-cyan-400 cursor-pointer" />
+          </div>
         </div>
       </div>
-    `
-    )
+    `;
+    })
     .join('');
 
-  zonesEditorGrid.querySelectorAll('.zone-toggle').forEach((el) => {
+  zonesEditorGrid.querySelectorAll('.seg-name').forEach((el) => {
     el.addEventListener('change', (e) => {
       const inp = e.currentTarget as HTMLInputElement;
-      const idx = parseInt(inp.getAttribute('data-z-toggle')!, 10);
-      settings.zones[idx].enabled = inp.checked;
+      const idx = parseInt(inp.getAttribute('data-seg-name')!, 10);
+      settings.chainSegments[idx].name = inp.value.trim() || `Strip ${idx + 1}`;
+      virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.chainSegments.length, settings.chainSegments);
+      saveSettings();
+    });
+  });
+
+  zonesEditorGrid.querySelectorAll('.seg-len').forEach((el) => {
+    el.addEventListener('change', (e) => {
+      const inp = e.currentTarget as HTMLInputElement;
+      const idx = parseInt(inp.getAttribute('data-seg-len')!, 10);
+      settings.chainSegments[idx].ledCount = Math.max(1, Math.min(600, parseInt(inp.value, 10) || 24));
+      syncLedCountFromChain(true);
+      renderZonesEditor();
+    });
+  });
+
+  zonesEditorGrid.querySelectorAll('.seg-flow').forEach((el) => {
+    el.addEventListener('change', (e) => {
+      const sel = e.currentTarget as HTMLSelectElement;
+      const idx = parseInt(sel.getAttribute('data-seg-flow')!, 10);
+      settings.chainSegments[idx].flowMode = sel.value as SegmentFlowMode;
+      virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.chainSegments.length, settings.chainSegments);
+      saveSettings();
+    });
+  });
+
+  zonesEditorGrid.querySelectorAll('.seg-order').forEach((el) => {
+    el.addEventListener('change', (e) => {
+      const sel = e.currentTarget as HTMLSelectElement;
+      const idx = parseInt(sel.getAttribute('data-seg-order')!, 10);
+      settings.chainSegments[idx].colorOrder = sel.value as 'inherit' | ColorOrder;
+      saveSettings();
+    });
+  });
+
+  zonesEditorGrid.querySelectorAll('.seg-rev').forEach((el) => {
+    el.addEventListener('change', (e) => {
+      const inp = e.currentTarget as HTMLInputElement;
+      const idx = parseInt(inp.getAttribute('data-seg-rev')!, 10);
+      settings.chainSegments[idx].reverse = inp.checked;
+      virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.chainSegments.length, settings.chainSegments);
+      saveSettings();
+    });
+  });
+
+  zonesEditorGrid.querySelectorAll('.seg-on').forEach((el) => {
+    el.addEventListener('change', (e) => {
+      const inp = e.currentTarget as HTMLInputElement;
+      const idx = parseInt(inp.getAttribute('data-seg-on')!, 10);
+      settings.chainSegments[idx].enabled = inp.checked;
+      virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.chainSegments.length, settings.chainSegments);
       renderZonesEditor();
       saveSettings();
     });
   });
-  zonesEditorGrid.querySelectorAll('.zone-color').forEach((el) => {
+
+  zonesEditorGrid.querySelectorAll('.seg-color').forEach((el) => {
     el.addEventListener('input', (e) => {
       const inp = e.currentTarget as HTMLInputElement;
-      const idx = parseInt(inp.getAttribute('data-z-color')!, 10);
-      settings.zones[idx].color = inp.value;
-      settings.zones[idx].enabled = true;
+      const idx = parseInt(inp.getAttribute('data-seg-color')!, 10);
+      settings.chainSegments[idx].zoneColor = inp.value;
+      settings.chainSegments[idx].enabled = true;
       saveSettings();
     });
   });
-  zonesEditorGrid.querySelectorAll('.zone-bright').forEach((el) => {
+
+  zonesEditorGrid.querySelectorAll('.seg-bright').forEach((el) => {
     el.addEventListener('input', (e) => {
       const inp = e.currentTarget as HTMLInputElement;
-      const idx = parseInt(inp.getAttribute('data-z-bright')!, 10);
-      settings.zones[idx].brightness = parseInt(inp.value, 10) / 100;
+      const idx = parseInt(inp.getAttribute('data-seg-bright')!, 10);
+      settings.chainSegments[idx].brightness = parseInt(inp.value, 10) / 100;
       saveSettings();
+    });
+  });
+
+  zonesEditorGrid.querySelectorAll('.seg-move').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      const [iStr, dStr] = (e.currentTarget as HTMLElement).getAttribute('data-seg-move')!.split(':');
+      const idx = parseInt(iStr, 10);
+      const dir = parseInt(dStr, 10);
+      const target = idx + dir;
+      if (target < 0 || target >= settings.chainSegments.length) return;
+      const arr = settings.chainSegments;
+      [arr[idx], arr[target]] = [arr[target], arr[idx]];
+      virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, arr.length, arr);
+      renderZonesEditor();
+      saveSettings();
+    });
+  });
+
+  zonesEditorGrid.querySelectorAll('.seg-del').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      const idx = parseInt((e.currentTarget as HTMLElement).getAttribute('data-seg-del')!, 10);
+      if (settings.chainSegments.length > 1) {
+        settings.chainSegments.splice(idx, 1);
+        syncLedCountFromChain(true);
+        renderZonesEditor();
+      }
     });
   });
 }
@@ -962,7 +1173,7 @@ function initUI(): void {
     const order: PreviewLayout[] = ['strips', 'monitor', 'strip'];
     const nextIdx = (order.indexOf(settings.previewLayout) + 1) % order.length;
     settings.previewLayout = order[nextIdx];
-    virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.stripSegments);
+    virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.chainSegments.length, settings.chainSegments);
     updatePreviewButtonText();
     saveSettings();
   });
@@ -1110,39 +1321,68 @@ function initUI(): void {
   solidColorInput.addEventListener('input', () => setSolidColor(solidColorInput.value));
   solidHexInput.addEventListener('change', () => setSolidColor(solidHexInput.value));
 
-  // Multi-zone strip listeners
-  zoneCountSelect.addEventListener('change', () => {
-    const count = parseInt(zoneCountSelect.value, 10);
-    const defaultPalette = ['#00e5ff', '#ff007f', '#7c3aed', '#10b981', '#f59e0b', '#3b82f6'];
-    const next: StripZone[] = [];
-    for (let i = 0; i < count; i++) {
-      next.push(
-        settings.zones[i]
-          ? { ...settings.zones[i], id: i + 1 }
-          : {
-              id: i + 1,
-              name: `Strip ${i + 1}`,
-              color: defaultPalette[i % defaultPalette.length],
-              brightness: 1.0,
-              enabled: true,
-            }
-      );
-    }
-    settings.zones = next;
-    settings.stripSegments = count;
-    virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.stripSegments);
-    updatePreviewButtonText();
-    renderZonesEditor();
+  // Heterogeneous Daisy-Chain Builder & Multi-Zone listeners
+  applyChainAllToggle.addEventListener('change', () => {
+    settings.applyChainToAllModes = applyChainAllToggle.checked;
     saveSettings();
   });
 
+  document.querySelectorAll('.chain-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const key = (e.currentTarget as HTMLElement).getAttribute('data-chain-preset')!;
+      settings.chainSegments = makeChainPreset(key);
+      syncLedCountFromChain(true);
+      renderZonesEditor();
+    });
+  });
+
+  applyChainShorthandBtn.addEventListener('click', () => {
+    const counts = parseChainShorthand(chainShorthandInput.value);
+    if (counts.length === 0) {
+      alert('Enter strip lengths separated by commas or +, e.g. "12, 16, 24, 60" or "4x24".');
+      return;
+    }
+    settings.chainSegments = counts.map((cnt, idx) => ({
+      id: `seg-${Date.now()}-${idx}`,
+      name: `Strip ${idx + 1}`,
+      ledCount: cnt,
+      flowMode: 'chain',
+      reverse: false,
+      brightness: 1.0,
+      colorOrder: 'inherit',
+      enabled: true,
+      zoneColor: SEGMENT_PALETTE[idx % SEGMENT_PALETTE.length],
+    }));
+    chainShorthandInput.value = '';
+    syncLedCountFromChain(true);
+    renderZonesEditor();
+  });
+
+  addSegmentBtn.addEventListener('click', () => {
+    if (settings.chainSegments.length >= 12) return;
+    const idx = settings.chainSegments.length;
+    settings.chainSegments.push({
+      id: `seg-${Date.now()}-${idx}`,
+      name: `Strip ${idx + 1}`,
+      ledCount: 24,
+      flowMode: 'chain',
+      reverse: false,
+      brightness: 1.0,
+      colorOrder: 'inherit',
+      enabled: true,
+      zoneColor: SEGMENT_PALETTE[idx % SEGMENT_PALETTE.length],
+    });
+    syncLedCountFromChain(true);
+    renderZonesEditor();
+  });
+
   zoneMirrorBtn.addEventListener('click', () => {
-    if (settings.zones.length === 0) return;
-    const first = settings.zones[0];
-    settings.zones.forEach((z) => {
-      z.color = first.color;
-      z.brightness = first.brightness;
-      z.enabled = first.enabled;
+    if (settings.chainSegments.length === 0) return;
+    const first = settings.chainSegments[0];
+    settings.chainSegments.forEach((s) => {
+      s.zoneColor = first.zoneColor;
+      s.brightness = first.brightness;
+      s.enabled = first.enabled;
     });
     renderZonesEditor();
     saveSettings();
@@ -1150,19 +1390,20 @@ function initUI(): void {
 
   zoneRainbowBtn.addEventListener('click', () => {
     const rainbow = ['#ff2e63', '#ff9f1c', '#00f5d4', '#3a86ff', '#9b5de5', '#00ff87'];
-    settings.zones.forEach((z, idx) => {
-      z.color = rainbow[idx % rainbow.length];
-      z.enabled = true;
-      z.brightness = 1.0;
+    settings.chainSegments.forEach((s, idx) => {
+      s.zoneColor = rainbow[idx % rainbow.length];
+      s.enabled = true;
+      s.brightness = 1.0;
     });
     renderZonesEditor();
     saveSettings();
   });
 
   zoneAllOnBtn.addEventListener('click', () => {
-    settings.zones.forEach((z) => {
-      z.enabled = true;
+    settings.chainSegments.forEach((s) => {
+      s.enabled = true;
     });
+    virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.chainSegments.length, settings.chainSegments);
     renderZonesEditor();
     saveSettings();
   });
@@ -1179,10 +1420,32 @@ function initUI(): void {
 
   const applyLedCount = (count: number, segs?: number) => {
     const clamped = Math.max(10, Math.min(1000, count));
-    settings.ledCount = clamped;
-    if (segs) {
-      settings.stripSegments = segs;
+    if (segs && segs >= 1) {
+      const baseLen = Math.floor(clamped / segs);
+      const rem = clamped - baseLen * segs;
+      settings.chainSegments = Array.from({ length: segs }, (_, idx) => ({
+        id: `seg-${Date.now()}-${idx}`,
+        name: `Strip ${idx + 1}`,
+        ledCount: baseLen + (idx === segs - 1 ? rem : 0),
+        flowMode: 'chain',
+        reverse: false,
+        brightness: 1.0,
+        colorOrder: 'inherit',
+        enabled: true,
+        zoneColor: SEGMENT_PALETTE[idx % SEGMENT_PALETTE.length],
+      }));
+      syncLedCountFromChain(true);
+      renderZonesEditor();
+      return;
     }
+    // Scale single-segment chain or update last segment cleanly if user typed a manual total
+    if (settings.chainSegments.length === 1) {
+      settings.chainSegments[0].ledCount = clamped;
+      syncLedCountFromChain(true);
+      renderZonesEditor();
+      return;
+    }
+    settings.ledCount = clamped;
     engine.setLedCount(clamped);
     ledCountInput.value = String(clamped);
     ledCountBadge.textContent = `${clamped} LEDs`;
@@ -1192,7 +1455,7 @@ function initUI(): void {
       startOffsetInput.value = '0';
       startOffsetValue.textContent = '0';
     }
-    virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.stripSegments);
+    virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.chainSegments.length, settings.chainSegments);
     updatePreviewButtonText();
     renderZonesEditor();
     webHidDriver.updateLedCount(clamped);
@@ -1544,10 +1807,10 @@ function animate(now: number) {
     }
     playlistProgressBar.style.width = '100%';
   } else if (settings.activeMode === 'zones') {
-    framePixels = renderZonesFrame(settings.ledCount, settings.zones);
-    const activeZ = settings.zones.filter((z) => z.enabled).length;
-    activeSceneTitle.textContent = `🧩 Multi-Zone Strips (${activeZ}/${settings.zones.length} Active)`;
-    playlistCurrentNum.textContent = `${settings.zones.length} Independent Strips`;
+    framePixels = renderChainZonesFrame(settings.chainSegments);
+    const activeZ = settings.chainSegments.filter((s) => s.enabled).length;
+    activeSceneTitle.textContent = `🧩 Daisy-Chain Zones (${activeZ}/${settings.chainSegments.length} Active)`;
+    playlistCurrentNum.textContent = `${settings.chainSegments.length} Mixed Segments`;
     playlistProgressBar.style.width = '100%';
   } else if (settings.activeMode === 'screen') {
     framePixels = screenDriver.sampleFrame(settings.ledCount, settings.screenSmoothing, settings.fourSidedMonitor);
@@ -1561,6 +1824,16 @@ function animate(now: number) {
     playlistProgressBar.style.width = '100%';
   } else {
     framePixels = new Array<RGB>(settings.ledCount).fill([0, 0, 0]);
+  }
+
+  // 0. Apply Heterogeneous Daisy-Chain Topology across all animated modes (mixed lengths, per-strip reverse/mirror/brightness/mute)
+  if (
+    settings.isPowerOn &&
+    settings.activeMode !== 'zones' &&
+    settings.applyChainToAllModes &&
+    settings.chainSegments.length > 0
+  ) {
+    framePixels = applyChainTopology(framePixels, settings.chainSegments);
   }
 
   // 1. Power limiter estimate & Virtual Simulator Canvas
@@ -1577,8 +1850,10 @@ function animate(now: number) {
   );
   virtualStrip.render(previewPixels, limitedBrightness);
 
-  // 2. Stream to Active Physical Hardware Backend
+  // 2. Stream to Active Physical Hardware Backend (with per-segment mixed-chipset color orders when configured)
+  const perPixelColorOrders = buildPerPixelColorOrders(settings.chainSegments, settings.colorOrder);
   const hwOpts = {
+    perPixelColorOrders,
     gammaValue: settings.gammaValue,
     maxCurrentMa: settings.maxCurrentMa,
     whiteBalance: settings.whiteBalance,

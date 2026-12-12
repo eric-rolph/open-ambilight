@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyChainTopology,
+  buildPerPixelColorOrders,
   computeMinFrameIntervalMs,
   computePowerLimitScale,
   encodeAdalightFrame,
@@ -9,13 +11,16 @@ import {
   encodeRawRgbBytes,
   encodeTpm2Frame,
   estimateFrameCurrentMa,
+  getTotalChainLeds,
+  parseChainShorthand,
   remapStripPixels,
+  renderChainZonesFrame,
   renderGradientFrame,
   renderHardwareTestFrame,
   renderZonesFrame,
   samplePerimeterFromImageData,
 } from '../protocol';
-import { RGB } from '../../types';
+import { ChainSegment, RGB } from '../../types';
 
 describe('Adalight protocol encoding & calibration', () => {
   it('encodes exact Ada header, LED count, and XOR checksum', () => {
@@ -218,5 +223,60 @@ describe('MSI 761-byte WebHID reports, Gradients & Multi-Zone strips', () => {
     const scale = computePowerLimitScale(brightWhite, 1.0, 3000);
     expect(scale).toBeLessThan(0.6);
     expect(scale).toBeGreaterThan(0.4);
+  });
+
+  it('handles heterogeneous daisy-chain strip lengths, mirror/reverse/mute & mixed wire color orders', () => {
+    // 1. Shorthand parser
+    expect(parseChainShorthand('12, 16, 24, 60')).toEqual([12, 16, 24, 60]);
+    expect(parseChainShorthand('4x24, 70')).toEqual([24, 24, 24, 24, 70]);
+    expect(parseChainShorthand('12+24+30')).toEqual([12, 24, 30]);
+
+    // 2. Heterogeneous daisy chain: [4 chain RGB] + [3 mirror-rev GRB] + [2 muted] + [2 chain BRG @ 50% brightness]
+    const segs: ChainSegment[] = [
+      { id: '1', name: 'Fan', ledCount: 4, flowMode: 'chain', reverse: false, brightness: 1.0, colorOrder: 'RGB', enabled: true, zoneColor: '#ff0000' },
+      { id: '2', name: 'MirrorStrip', ledCount: 3, flowMode: 'mirror-rev', reverse: false, brightness: 1.0, colorOrder: 'GRB', enabled: true, zoneColor: '#00ff00' },
+      { id: '3', name: 'Gap', ledCount: 2, flowMode: 'chain', reverse: false, brightness: 1.0, colorOrder: 'inherit', enabled: false, zoneColor: '#ffffff' },
+      { id: '4', name: 'WS2811', ledCount: 2, flowMode: 'chain', reverse: true, brightness: 0.5, colorOrder: 'BRG', enabled: true, zoneColor: '#0000ff' },
+    ];
+    expect(getTotalChainLeds(segs)).toBe(11);
+
+    // Source gradient from Red -> Blue
+    const src: RGB[] = [
+      [1, 0, 0],
+      [0.8, 0, 0.2],
+      [0.6, 0, 0.4],
+      [0.4, 0, 0.6],
+      [0.2, 0, 0.8],
+      [0, 0, 1],
+    ];
+    const mapped = applyChainTopology(src, segs);
+    expect(mapped.length).toBe(11);
+    // Seg 1 (LEDs 0..3): starts near Red
+    expect(mapped[0][0]).toBeCloseTo(1.0, 2);
+    // Seg 2 (LEDs 4..6): mirror-rev so LED 4 gets end of source (Blue), LED 6 gets start (Red)
+    expect(mapped[4][2]).toBeCloseTo(1.0, 2);
+    expect(mapped[6][0]).toBeCloseTo(1.0, 2);
+    // Seg 3 (LEDs 7..8): muted -> pure black
+    expect(mapped[7]).toEqual([0, 0, 0]);
+    expect(mapped[8]).toEqual([0, 0, 0]);
+    // Seg 4 (LEDs 9..10): reversed + 50% brightness, ends at Blue -> LED 9 is Blue*0.5
+    expect(mapped[9][2]).toBeCloseTo(0.5, 2);
+
+    // 3. Mixed-chipset per-pixel wire color order encoding in ONE single frame!
+    const orders = buildPerPixelColorOrders(segs, 'RGB');
+    expect(orders?.length).toBe(11);
+    const zoneFrame = renderChainZonesFrame(segs);
+    const raw = encodeRawRgbBytes(zoneFrame, {
+      brightness: 1.0,
+      colorOrder: 'RGB',
+      perPixelColorOrders: orders,
+      applyGamma: false,
+    });
+    // Seg 1 (LED 0, #ff0000, RGB) -> [255, 0, 0]
+    expect(Array.from(raw.slice(0, 3))).toEqual([255, 0, 0]);
+    // Seg 2 (LED 4, #00ff00, GRB) -> G first: [255, 0, 0]
+    expect(Array.from(raw.slice(4 * 3, 4 * 3 + 3))).toEqual([255, 0, 0]);
+    // Seg 4 (LED 9, #0000ff @ 50%, BRG) -> B first: [127, 0, 0]
+    expect(Array.from(raw.slice(9 * 3, 9 * 3 + 3))).toEqual([127, 0, 0]);
   });
 });

@@ -193,6 +193,7 @@ export class WebHidMsiDriver {
       {
         brightness,
         colorOrder,
+        perPixelColorOrders: extra.perPixelColorOrders,
         applyGamma,
         gammaValue: extra.gammaValue,
         maxCurrentMa: extra.maxCurrentMa,

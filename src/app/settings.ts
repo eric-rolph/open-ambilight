@@ -61,6 +61,13 @@ export const DEFAULT_SETTINGS: Readonly<AppSettings> = {
     { id: 3, name: 'Strip 3', color: '#7c3aed', brightness: 1.0, enabled: true },
     { id: 4, name: 'Strip 4', color: '#10b981', brightness: 1.0, enabled: true },
   ],
+  chainSegments: [
+    { id: 'seg-1', name: 'Strip 1', ledCount: 24, flowMode: 'chain', reverse: false, brightness: 1.0, colorOrder: 'inherit', enabled: true, zoneColor: '#00e5ff' },
+    { id: 'seg-2', name: 'Strip 2', ledCount: 24, flowMode: 'chain', reverse: false, brightness: 1.0, colorOrder: 'inherit', enabled: true, zoneColor: '#ff007f' },
+    { id: 'seg-3', name: 'Strip 3', ledCount: 24, flowMode: 'chain', reverse: false, brightness: 1.0, colorOrder: 'inherit', enabled: true, zoneColor: '#7c3aed' },
+    { id: 'seg-4', name: 'Strip 4', ledCount: 24, flowMode: 'chain', reverse: false, brightness: 1.0, colorOrder: 'inherit', enabled: true, zoneColor: '#10b981' },
+  ],
+  applyChainToAllModes: true,
   screenCaptureFps: 30,
   screenSmoothing: 0.35,
   fourSidedMonitor: false,
@@ -84,6 +91,7 @@ export function createDefaultSettings(): AppSettings {
     favoriteScenes: [...DEFAULT_SETTINGS.favoriteScenes],
     gradient: { ...DEFAULT_SETTINGS.gradient, stops: [...DEFAULT_SETTINGS.gradient.stops] },
     zones: DEFAULT_SETTINGS.zones.map((z) => ({ ...z })),
+    chainSegments: DEFAULT_SETTINGS.chainSegments.map((s) => ({ ...s })),
     whiteBalance: [...DEFAULT_SETTINGS.whiteBalance] as [number, number, number],
   };
 }
