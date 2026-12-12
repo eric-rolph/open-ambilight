@@ -208,7 +208,9 @@ function loadSettings(): AppSettings {
           : DEFAULT_CHAIN_SEGMENTS.map((s) => ({ ...s })),
       enabledScenes:
         Array.isArray(parsed?.enabledScenes) && parsed.enabledScenes.length > 0
-          ? parsed.enabledScenes
+          ? parsed.enabledScenes.length === 23
+            ? SCENE_METADATA.map((s) => s.id) // auto-include new soothing scenes for users upgrading from v2.1 All-23
+            : parsed.enabledScenes
           : [...DEFAULT_SETTINGS.enabledScenes],
       favoriteScenes: Array.isArray(parsed?.favoriteScenes)
         ? parsed.favoriteScenes
@@ -315,6 +317,7 @@ const crossfadeValue = document.getElementById('crossfadeValue')!;
 const playlistChecklist = document.getElementById('playlistChecklist')!;
 const playlistActiveCount = document.getElementById('playlistActiveCount')!;
 const plSelectAllBtn = document.getElementById('plSelectAllBtn')!;
+const plSelectSoothingBtn = document.getElementById('plSelectSoothingBtn')!;
 const plSelectGamesBtn = document.getElementById('plSelectGamesBtn')!;
 const plSelectAmbientBtn = document.getElementById('plSelectAmbientBtn')!;
 const plSelectFavsBtn = document.getElementById('plSelectFavsBtn')!;
@@ -1223,6 +1226,12 @@ function initUI(): void {
     renderPlaylistChecklist();
     saveSettings();
   });
+  plSelectSoothingBtn.addEventListener('click', () => {
+    settings.enabledScenes = SCENE_METADATA.filter((s) => s.category === 'soothing').map((s) => s.id);
+    rebuildPlaylistOrder();
+    renderPlaylistChecklist();
+    saveSettings();
+  });
   plSelectGamesBtn.addEventListener('click', () => {
     settings.enabledScenes = SCENE_METADATA.filter((s) => s.category === 'retro-game' || s.category === 'arcade-action').map(
       (s) => s.id
@@ -1232,9 +1241,9 @@ function initUI(): void {
     saveSettings();
   });
   plSelectAmbientBtn.addEventListener('click', () => {
-    settings.enabledScenes = SCENE_METADATA.filter((s) => s.category === 'ambient-flow' || s.category === 'cosmic-physics').map(
-      (s) => s.id
-    );
+    settings.enabledScenes = SCENE_METADATA.filter(
+      (s) => s.category === 'soothing' || s.category === 'ambient-flow' || s.category === 'cosmic-physics'
+    ).map((s) => s.id);
     rebuildPlaylistOrder();
     renderPlaylistChecklist();
     saveSettings();

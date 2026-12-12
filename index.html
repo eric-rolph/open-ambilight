@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#090a0f" />
     <meta name="description" content="Open Ambilight v2 - Universal addressable LED Studio for MSI Motherboard ARGB (WebHID), USB Adalight strips, and Android Wi-Fi control." />
     <link rel="manifest" href="./manifest.json" />
-    <title>Open Ambilight Studio | Universal ARGB &amp; 23-Scene Light Show</title>
+    <title>Open Ambilight Studio | Universal ARGB &amp; 35-Scene Light Show</title>
   </head>
   <body class="bg-[#090a0f] text-slate-100 min-h-screen flex flex-col">
     <!-- Top Navigation Bar -->
@@ -225,9 +225,10 @@
               </div>
             </div>
             <div class="pt-2 flex flex-wrap gap-2">
-              <button id="plSelectAllBtn" class="px-2.5 py-1 rounded-md text-xs bg-white/10 hover:bg-white/15 text-white cursor-pointer">All (23)</button>
+              <button id="plSelectAllBtn" class="px-2.5 py-1 rounded-md text-xs bg-white/10 hover:bg-white/15 text-white cursor-pointer">All (35)</button>
+              <button id="plSelectSoothingBtn" class="px-2.5 py-1 rounded-md text-xs bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 cursor-pointer">🌿 Soothing (12)</button>
               <button id="plSelectGamesBtn" class="px-2.5 py-1 rounded-md text-xs bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 cursor-pointer">Retro Games</button>
-              <button id="plSelectAmbientBtn" class="px-2.5 py-1 rounded-md text-xs bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 cursor-pointer">Chill Ambient</button>
+              <button id="plSelectAmbientBtn" class="px-2.5 py-1 rounded-md text-xs bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 cursor-pointer">All Chill &amp; Ambient</button>
               <button id="plSelectFavsBtn" class="px-2.5 py-1 rounded-md text-xs bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 cursor-pointer">★ Favorites Only</button>
             </div>
           </div>
@@ -235,7 +236,7 @@
           <div class="lg:col-span-3 bg-black/30 rounded-xl p-4 border border-white/5 space-y-3">
             <div class="flex items-center justify-between">
               <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Active Scenes in Rotation</h4>
-              <span id="playlistActiveCount" class="text-xs font-mono text-cyan-400">23 / 23 enabled</span>
+              <span id="playlistActiveCount" class="text-xs font-mono text-cyan-400">35 / 35 enabled</span>
             </div>
             <div id="playlistChecklist" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs max-h-52 overflow-y-auto pr-1"></div>
           </div>
@@ -246,24 +247,25 @@
       <section id="panelScene" class="mode-panel hidden glass-panel rounded-2xl p-5 sm:p-6 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 class="text-base font-bold text-white">23 Handcrafted Light Show Scenes</h3>
+            <h3 class="text-base font-bold text-white">35 Handcrafted Light Show &amp; Soothing Ambient Scenes</h3>
             <p class="text-xs text-slate-400">Click any scene to lock it live, or click ★ to save to Favorites.</p>
           </div>
           <input
             id="sceneSearchInput"
             type="text"
-            placeholder="Search scenes (e.g. Pac-Man, Mario, Lava)..."
-            class="bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 w-full sm:w-64"
+            placeholder="Search scenes (e.g. Pacifica, Candle, Pac-Man)..."
+            class="bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 w-full sm:w-72"
           />
         </div>
         <!-- Category Filter Pills -->
         <div class="flex flex-wrap items-center gap-1.5 text-xs font-medium">
-          <button data-cat="all" class="scene-filter px-3 py-1 rounded-md bg-cyan-500 text-black cursor-pointer">All (23)</button>
+          <button data-cat="all" class="scene-filter px-3 py-1 rounded-md bg-cyan-500 text-black cursor-pointer">All (35)</button>
+          <button data-cat="soothing" class="scene-filter px-3 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 cursor-pointer">🌿 Soothing (12)</button>
           <button data-cat="favorites" class="scene-filter px-3 py-1 rounded-md bg-white/5 hover:bg-white/10 text-amber-300 cursor-pointer">★ Favorites</button>
           <button data-cat="retro-game" class="scene-filter px-3 py-1 rounded-md bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer">Retro Games</button>
           <button data-cat="arcade-action" class="scene-filter px-3 py-1 rounded-md bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer">Action</button>
           <button data-cat="cosmic-physics" class="scene-filter px-3 py-1 rounded-md bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer">Physics</button>
-          <button data-cat="ambient-flow" class="scene-filter px-3 py-1 rounded-md bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer">Ambient</button>
+          <button data-cat="ambient-flow" class="scene-filter px-3 py-1 rounded-md bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer">Ambient Flow</button>
         </div>
         <div id="scenesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
       </section>

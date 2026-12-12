@@ -59,7 +59,7 @@ export interface UserProfile {
 export interface SceneMeta {
   id: string;
   name: string;
-  category: 'retro-game' | 'arcade-action' | 'cosmic-physics' | 'ambient-flow';
+  category: 'soothing' | 'retro-game' | 'arcade-action' | 'cosmic-physics' | 'ambient-flow';
   defaultDuration: number; // in seconds
   description: string;
   badge?: string;

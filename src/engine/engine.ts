@@ -1,5 +1,6 @@
 import { RGB, SceneMeta } from '../types';
 import { clamp01, hsvToRgb, blendFrames } from './math';
+import { renderSoothingScene, SOOTHING_SCENE_METADATA } from './soothingScenes';
 
 export const SCENE_METADATA: SceneMeta[] = [
   {
@@ -186,6 +187,7 @@ export const SCENE_METADATA: SceneMeta[] = [
     description: 'Relativistic starfield accelerating toward hyper-speed light warp with blue-shifted Doppler compression.',
     badge: 'Cosmic',
   },
+  ...SOOTHING_SCENE_METADATA,
 ];
 
 // Color definitions
@@ -260,7 +262,7 @@ export class AnimationEngine {
   }
 
   public setLedCount(count: number) {
-    this.numLeds = Math.max(20, Math.min(600, count));
+    this.numLeds = Math.max(10, Math.min(1000, count));
     this.initSimulations();
   }
 
@@ -350,6 +352,11 @@ export class AnimationEngine {
   public renderScene(sceneId: string, t: number): RGB[] {
     const dt = this.lastT === 0 ? 0.016 : Math.min(0.1, Math.max(0.001, t - this.lastT));
     this.lastT = t;
+
+    const soothingFrame = renderSoothingScene(sceneId, this.numLeds, t);
+    if (soothingFrame) {
+      return soothingFrame;
+    }
 
     switch (sceneId) {
       case 'nerf_duel': return this.renderNerfDuel(t, dt);
