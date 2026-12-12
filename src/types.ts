@@ -14,6 +14,8 @@ export type SerialProtocol = 'adalight' | 'tpm2';
 
 export type ColorOrder = 'RGB' | 'GRB' | 'BGR' | 'BRG' | 'RBG' | 'GBR' | 'GRBW' | 'RGBW';
 
+export type DimmingCurve = 'cie1931' | 'gamma' | 'linear';
+
 export type LedChipsetId = 'standard_rgb' | 'ws2812b' | 'sk6812_rgbw' | 'ws2811_12v' | 'ws2815' | 'apa102';
 
 export type MsiHeaderId = 'jargb1' | 'jargb2' | 'jargb3' | 'jaf';
@@ -59,7 +61,7 @@ export interface UserProfile {
 export interface SceneMeta {
   id: string;
   name: string;
-  category: 'soothing' | 'retro-game' | 'arcade-action' | 'cosmic-physics' | 'ambient-flow';
+  category: 'theatrical' | 'soothing' | 'retro-game' | 'arcade-action' | 'cosmic-physics' | 'ambient-flow';
   defaultDuration: number; // in seconds
   description: string;
   badge?: string;
@@ -76,7 +78,11 @@ export interface AppSettings {
   chipset: LedChipsetId;
   colorOrder: ColorOrder;
   applyGamma: boolean;
+  dimmingCurve: DimmingCurve;
   gammaValue: number; // 1.0 to 2.8
+  dimToWarm: boolean; // Disney/Broadway incandescent red-shift when dimming
+  spatialDither: boolean; // Sub-bit error diffusion for smooth low-end fades
+  kelvin: number; // 1800K to 9000K blackbody color temperature
   maxCurrentMa: number; // 0 = unlimited, else safe mA cap (e.g. 3000 for JARGB_V2)
   sceneDuration: number; // default per scene in playlist
   crossfadeDuration: number;

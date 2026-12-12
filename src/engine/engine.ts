@@ -1,6 +1,7 @@
 import { RGB, SceneMeta } from '../types';
 import { clamp01, hsvToRgb, blendFrames } from './math';
 import { renderSoothingScene, SOOTHING_SCENE_METADATA } from './soothingScenes';
+import { renderTheatricalScene, THEATRICAL_SCENE_METADATA } from './theatricalScenes';
 
 export const SCENE_METADATA: SceneMeta[] = [
   {
@@ -188,6 +189,7 @@ export const SCENE_METADATA: SceneMeta[] = [
     badge: 'Cosmic',
   },
   ...SOOTHING_SCENE_METADATA,
+  ...THEATRICAL_SCENE_METADATA,
 ];
 
 // Color definitions
@@ -356,6 +358,11 @@ export class AnimationEngine {
     const soothingFrame = renderSoothingScene(sceneId, this.numLeds, t);
     if (soothingFrame) {
       return soothingFrame;
+    }
+
+    const theatricalFrame = renderTheatricalScene(sceneId, this.numLeds, t);
+    if (theatricalFrame) {
+      return theatricalFrame;
     }
 
     switch (sceneId) {

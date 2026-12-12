@@ -1,4 +1,4 @@
-import { ChainSegment, ColorOrder, GradientConfig, LedChipsetId, MsiHeaderId, RGB, StripZone } from '../types';
+import { ChainSegment, ColorOrder, DimmingCurve, GradientConfig, LedChipsetId, MsiHeaderId, RGB, StripZone } from '../types';
 import { clamp01, gamma, hexToRgb, hsvToRgb } from '../engine/math';
 
 export interface FrameEncodeOptions {
@@ -6,11 +6,93 @@ export interface FrameEncodeOptions {
   colorOrder?: ColorOrder;
   perPixelColorOrders?: ColorOrder[];
   applyGamma?: boolean;
+  dimmingCurve?: DimmingCurve;
   gammaValue?: number;
+  dimToWarm?: boolean;
+  spatialDither?: boolean;
   maxCurrentMa?: number;
   whiteBalance?: [number, number, number];
   reverse?: boolean;
   startOffset?: number;
+}
+
+export interface TheatricalGelSwatch {
+  code: string;
+  name: string;
+  hex: string;
+  family: 'warm' | 'cool' | 'dramatic';
+}
+
+/**
+ * Curated Rosco & LEE Filters theatrical gel presets used in Broadway, cinema & themed environments.
+ */
+export const THEATRICAL_GEL_SWATCHES: readonly TheatricalGelSwatch[] = [
+  { code: 'R02', name: 'Bastard Amber', hex: '#FFB870', family: 'warm' },
+  { code: 'L204', name: 'Full CTO Tungsten', hex: '#FF9B42', family: 'warm' },
+  { code: 'L152', name: 'Pale Gold', hex: '#FFD88A', family: 'warm' },
+  { code: 'R36', name: 'Medium Pink', hex: '#FF7EB6', family: 'warm' },
+  { code: 'L194', name: 'Surprise Pink', hex: '#E680FF', family: 'dramatic' },
+  { code: 'R54', name: 'Special Lavender', hex: '#B4A7FF', family: 'cool' },
+  { code: 'L201', name: 'Full CTB Daylight', hex: '#A8D0FF', family: 'cool' },
+  { code: 'R65', name: 'Daylight Blue', hex: '#5EB6FF', family: 'cool' },
+  { code: 'L115', name: 'Peacock Blue', hex: '#00D4C8', family: 'cool' },
+  { code: 'L181', name: 'Congo Blue', hex: '#3B28FF', family: 'dramatic' },
+  { code: 'R26', name: 'Light Red', hex: '#FF2A3C', family: 'dramatic' },
+  { code: 'L139', name: 'Primary Green', hex: '#00C853', family: 'dramatic' },
+];
+
+/**
+ * CIE 1931 Lightness (L*) perceptual dimming curve.
+ * Maps perceptual input [0..1] to linear LED optical power [0..1] for butter-smooth low-end fades.
+ */
+export function cie1931Luminance(v: number): number {
+  const x = clamp01(v);
+  if (x <= 0.08) {
+    return x / 9.033;
+  }
+  return Math.pow((x + 0.16) / 1.16, 3);
+}
+
+/**
+ * Emulate incandescent tungsten "Dim-to-Warm" red-shift (Disney Imagineering / theatrical dimmers).
+ * As brightness drops below 1.0, progressively warms the spectrum toward candlelit amber (1800K).
+ */
+export function applyDimToWarm(r: number, g: number, b: number, brightness: number): RGB {
+  const dimFactor = clamp01(1.0 - brightness); // 0 at full bright, ~0.95 at 5% dim
+  const warmth = dimFactor * dimFactor;
+  const rGain = 1.0 + 0.08 * warmth;
+  const gGain = 1.0 - 0.34 * warmth;
+  const bGain = 1.0 - 0.68 * warmth;
+  return [clamp01(r * rGain), clamp01(g * gGain), clamp01(b * bGain)];
+}
+
+/**
+ * Convert Planckian blackbody color temperature in Kelvin (1800K - 9000K) to normalized RGB [0..1].
+ * Based on Tanner Helland's blackbody approximation widely used in architectural LED controllers.
+ */
+export function kelvinToRgb(kelvin: number): RGB {
+  const k = Math.max(1000, Math.min(12000, kelvin)) / 100;
+  let r: number;
+  let g: number;
+  let b: number;
+
+  if (k <= 66) {
+    r = 255;
+    g = 99.4708025861 * Math.log(k) - 161.1195681661;
+    b = k <= 19 ? 0 : 138.5177312231 * Math.log(k - 10) - 305.0447927307;
+  } else {
+    r = 329.698727446 * Math.pow(k - 60, -0.1332047592);
+    g = 288.1221695283 * Math.pow(k - 60, -0.0755148492);
+    b = 255;
+  }
+
+  return [clamp01(r / 255), clamp01(g / 255), clamp01(b / 255)];
+}
+
+export function kelvinToHex(kelvin: number): string {
+  const [r, g, b] = kelvinToRgb(kelvin);
+  const toHex = (v: number) => Math.round(clamp01(v) * 255).toString(16).padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
 export interface ChipsetPreset {
@@ -165,28 +247,58 @@ export function encodeRawRgbBytes(
 
   const ordered = remapStripPixels(pixels, options.reverse ?? false, options.startOffset ?? 0);
   const applyGamma = options.applyGamma ?? true;
+  const curve: DimmingCurve = options.dimmingCurve ?? (applyGamma ? 'gamma' : 'linear');
   const gammaExp = options.gammaValue ?? 2.2;
+  const useDimToWarm = Boolean(options.dimToWarm);
+  const useDither = Boolean(options.spatialDither);
   const wb: [number, number, number] = options.whiteBalance ?? [1, 1, 1];
   const powerScale = computePowerLimitScale(ordered, options.brightness, options.maxCurrentMa ?? 0, wb);
   const br = options.brightness * powerScale;
   const [wbR, wbG, wbB] = wb;
 
   const perPixelOrders = options.perPixelColorOrders;
+  let errR = 0;
+  let errG = 0;
+  let errB = 0;
   let offset = destOffset;
   for (let i = 0; i < numLeds; i++) {
     let r = ordered[i][0] * br * wbR;
     let g = ordered[i][1] * br * wbG;
     let b = ordered[i][2] * br * wbB;
 
-    if (applyGamma) {
+    if (useDimToWarm) {
+      [r, g, b] = applyDimToWarm(r, g, b, br);
+    }
+
+    if (curve === 'cie1931') {
+      r = cie1931Luminance(r);
+      g = cie1931Luminance(g);
+      b = cie1931Luminance(b);
+    } else if (curve === 'gamma') {
       r = gamma(r, gammaExp);
       g = gamma(g, gammaExp);
       b = gamma(b, gammaExp);
     }
 
-    const rb = Math.floor(clamp01(r) * 255);
-    const gb = Math.floor(clamp01(g) * 255);
-    const bb = Math.floor(clamp01(b) * 255);
+    let rb: number;
+    let gb: number;
+    let bb: number;
+    if (useDither) {
+      const rf = clamp01(r) * 255 + errR;
+      const gf = clamp01(g) * 255 + errG;
+      const bf = clamp01(b) * 255 + errB;
+      rb = Math.max(0, Math.min(255, Math.round(rf)));
+      gb = Math.max(0, Math.min(255, Math.round(gf)));
+      bb = Math.max(0, Math.min(255, Math.round(bf)));
+      // Carry 75% of sub-bit quantization error forward so dim gradients stay silky without oscillation
+      errR = (rf - rb) * 0.75;
+      errG = (gf - gb) * 0.75;
+      errB = (bf - bb) * 0.75;
+    } else {
+      rb = Math.floor(clamp01(r) * 255);
+      gb = Math.floor(clamp01(g) * 255);
+      bb = Math.floor(clamp01(b) * 255);
+    }
     const pxOrder: ColorOrder = perPixelOrders && i < perPixelOrders.length ? perPixelOrders[i] : colorOrder;
 
     if (bpp === 4) {

@@ -6,6 +6,7 @@ import {
   ChainSegment,
   ColorOrder,
   ConnectionStatus,
+  DimmingCurve,
   GradientMotion,
   HardwareBackend,
   LedChipsetId,
@@ -27,16 +28,19 @@ import { ScreenCaptureDriver } from './driver/screenCapture';
 import { AudioReactiveDriver } from './driver/audioReactive';
 import {
   applyChainTopology,
+  applyDimToWarm,
   buildPerPixelColorOrders,
   computePowerLimitScale,
   estimateFrameCurrentMa,
   getTotalChainLeds,
+  kelvinToHex,
   LED_CHIPSET_PRESETS,
   parseChainShorthand,
   remapStripPixels,
   renderChainZonesFrame,
   renderGradientFrame,
   renderHardwareTestFrame,
+  THEATRICAL_GEL_SWATCHES,
 } from './driver/protocol';
 import { AnimationEngine, SCENE_METADATA } from './engine/engine';
 import { VirtualStrip } from './components/VirtualStrip';
@@ -107,7 +111,11 @@ const DEFAULT_SETTINGS: AppSettings = {
   chipset: 'standard_rgb',
   colorOrder: 'RGB',
   applyGamma: true,
+  dimmingCurve: 'cie1931',
   gammaValue: 2.2,
+  dimToWarm: false,
+  spatialDither: true,
+  kelvin: 2700,
   maxCurrentMa: 3000,
   sceneDuration: 24,
   crossfadeDuration: 1.2,
@@ -208,8 +216,8 @@ function loadSettings(): AppSettings {
           : DEFAULT_CHAIN_SEGMENTS.map((s) => ({ ...s })),
       enabledScenes:
         Array.isArray(parsed?.enabledScenes) && parsed.enabledScenes.length > 0
-          ? parsed.enabledScenes.length === 23
-            ? SCENE_METADATA.map((s) => s.id) // auto-include new soothing scenes for users upgrading from v2.1 All-23
+          ? parsed.enabledScenes.length === 23 || parsed.enabledScenes.length === 35
+            ? SCENE_METADATA.map((s) => s.id) // auto-include new scenes when upgrading from previous All-scenes default
             : parsed.enabledScenes
           : [...DEFAULT_SETTINGS.enabledScenes],
       favoriteScenes: Array.isArray(parsed?.favoriteScenes)
@@ -317,6 +325,7 @@ const crossfadeValue = document.getElementById('crossfadeValue')!;
 const playlistChecklist = document.getElementById('playlistChecklist')!;
 const playlistActiveCount = document.getElementById('playlistActiveCount')!;
 const plSelectAllBtn = document.getElementById('plSelectAllBtn')!;
+const plSelectTheatricalBtn = document.getElementById('plSelectTheatricalBtn')!;
 const plSelectSoothingBtn = document.getElementById('plSelectSoothingBtn')!;
 const plSelectGamesBtn = document.getElementById('plSelectGamesBtn')!;
 const plSelectAmbientBtn = document.getElementById('plSelectAmbientBtn')!;
@@ -335,6 +344,9 @@ const gradientSpeedValue = document.getElementById('gradientSpeedValue')!;
 const gradientPresetsGrid = document.getElementById('gradientPresetsGrid')!;
 const solidColorInput = document.getElementById('solidColorInput') as HTMLInputElement;
 const solidHexInput = document.getElementById('solidHexInput') as HTMLInputElement;
+const kelvinInput = document.getElementById('kelvinInput') as HTMLInputElement;
+const kelvinLabel = document.getElementById('kelvinLabel')!;
+const gelSwatchesGrid = document.getElementById('gelSwatchesGrid')!;
 const moodPresetsGrid = document.getElementById('moodPresetsGrid')!;
 
 const applyChainAllToggle = document.getElementById('applyChainAllToggle') as HTMLInputElement;
@@ -377,9 +389,12 @@ const wledHostInput = document.getElementById('wledHostInput') as HTMLInputEleme
 const bridgeUrlInput = document.getElementById('bridgeUrlInput') as HTMLInputElement;
 const openRgbTargetRow = document.getElementById('openRgbTargetRow')!;
 const openRgbTargetSelect = document.getElementById('openRgbTargetSelect') as HTMLSelectElement;
+const dimmingCurveSelect = document.getElementById('dimmingCurveSelect') as HTMLSelectElement;
 const gammaToggle = document.getElementById('gammaToggle') as HTMLInputElement;
 const gammaValueInput = document.getElementById('gammaValueInput') as HTMLInputElement;
 const gammaValueLabel = document.getElementById('gammaValueLabel')!;
+const dimToWarmToggle = document.getElementById('dimToWarmToggle') as HTMLInputElement;
+const spatialDitherToggle = document.getElementById('spatialDitherToggle') as HTMLInputElement;
 const startOffsetInput = document.getElementById('startOffsetInput') as HTMLInputElement;
 const startOffsetValue = document.getElementById('startOffsetValue')!;
 const reverseStripToggle = document.getElementById('reverseStripToggle') as HTMLInputElement;
@@ -500,8 +515,13 @@ function syncAllControlsFromSettings(): void {
   wledHostInput.value = settings.wledHost;
   bridgeUrlInput.value = settings.bridgeUrl;
   gammaToggle.checked = settings.applyGamma;
+  dimmingCurveSelect.value = settings.dimmingCurve;
   gammaValueInput.value = String(settings.gammaValue);
   gammaValueLabel.textContent = settings.gammaValue.toFixed(1);
+  dimToWarmToggle.checked = settings.dimToWarm;
+  spatialDitherToggle.checked = settings.spatialDither;
+  kelvinInput.value = String(settings.kelvin);
+  kelvinLabel.textContent = formatKelvinLabel(settings.kelvin);
   sceneDurInput.value = String(settings.sceneDuration);
   sceneDurValue.textContent = `${settings.sceneDuration} seconds`;
   crossfadeInput.value = String(settings.crossfadeDuration);
@@ -1039,7 +1059,50 @@ function handleHardwareStatus(backend: HardwareBackend, status: ConnectionStatus
   }
 }
 
+function formatKelvinLabel(k: number): string {
+  if (k <= 2100) return `${k}K Candle`;
+  if (k <= 3000) return `${k}K Warm`;
+  if (k <= 4500) return `${k}K Neutral`;
+  if (k <= 6200) return `${k}K Daylight`;
+  return `${k}K Cool Sky`;
+}
+
 function initUI(): void {
+  // Rosco / LEE Theatrical Gel Swatchbook
+  gelSwatchesGrid.innerHTML = THEATRICAL_GEL_SWATCHES.map(
+    (gel) => `
+    <button data-hex="${gel.hex}" class="gel-btn p-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 flex items-center space-x-2 text-left cursor-pointer transition-all" title="${gel.code} ${gel.name}">
+      <span class="w-4 h-4 rounded border border-white/25 shadow-sm shrink-0" style="background-color: ${gel.hex}"></span>
+      <div class="min-w-0">
+        <div class="text-[10px] font-mono text-slate-400 leading-none">${gel.code}</div>
+        <div class="text-[11px] font-medium text-slate-200 truncate">${gel.name}</div>
+      </div>
+    </button>
+  `
+  ).join('');
+
+  document.querySelectorAll('.gel-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const hex = (e.currentTarget as HTMLElement).getAttribute('data-hex')!;
+      setSolidColor(hex);
+    });
+  });
+
+  // Kelvin Blackbody Slider & Quick Presets
+  const applyKelvin = (k: number) => {
+    settings.kelvin = Math.max(1800, Math.min(9000, k));
+    kelvinInput.value = String(settings.kelvin);
+    kelvinLabel.textContent = formatKelvinLabel(settings.kelvin);
+    setSolidColor(kelvinToHex(settings.kelvin));
+  };
+  kelvinInput.addEventListener('input', () => applyKelvin(parseInt(kelvinInput.value, 10) || 2700));
+  document.querySelectorAll('.kelvin-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const k = parseInt((e.currentTarget as HTMLElement).getAttribute('data-kelvin')!, 10);
+      applyKelvin(k);
+    });
+  });
+
   // Mood presets
   moodPresetsGrid.innerHTML = MOOD_PRESETS.map(
     (preset) => `
@@ -1226,6 +1289,12 @@ function initUI(): void {
     renderPlaylistChecklist();
     saveSettings();
   });
+  plSelectTheatricalBtn.addEventListener('click', () => {
+    settings.enabledScenes = SCENE_METADATA.filter((s) => s.category === 'theatrical').map((s) => s.id);
+    rebuildPlaylistOrder();
+    renderPlaylistChecklist();
+    saveSettings();
+  });
   plSelectSoothingBtn.addEventListener('click', () => {
     settings.enabledScenes = SCENE_METADATA.filter((s) => s.category === 'soothing').map((s) => s.id);
     rebuildPlaylistOrder();
@@ -1242,7 +1311,7 @@ function initUI(): void {
   });
   plSelectAmbientBtn.addEventListener('click', () => {
     settings.enabledScenes = SCENE_METADATA.filter(
-      (s) => s.category === 'soothing' || s.category === 'ambient-flow' || s.category === 'cosmic-physics'
+      (s) => s.category === 'theatrical' || s.category === 'soothing' || s.category === 'ambient-flow' || s.category === 'cosmic-physics'
     ).map((s) => s.id);
     rebuildPlaylistOrder();
     renderPlaylistChecklist();
@@ -1539,14 +1608,33 @@ function initUI(): void {
     await bridgeDriver.selectOpenRgbTarget(parseInt(dStr, 10), parseInt(zStr, 10));
   });
 
+  dimmingCurveSelect.addEventListener('change', () => {
+    settings.dimmingCurve = dimmingCurveSelect.value as DimmingCurve;
+    settings.applyGamma = settings.dimmingCurve !== 'linear';
+    gammaToggle.checked = settings.applyGamma;
+    saveSettings();
+  });
+
   gammaToggle.addEventListener('change', () => {
     settings.applyGamma = gammaToggle.checked;
+    settings.dimmingCurve = gammaToggle.checked ? 'gamma' : 'linear';
+    dimmingCurveSelect.value = settings.dimmingCurve;
     saveSettings();
   });
 
   gammaValueInput.addEventListener('input', () => {
     settings.gammaValue = parseFloat(gammaValueInput.value);
     gammaValueLabel.textContent = settings.gammaValue.toFixed(1);
+    saveSettings();
+  });
+
+  dimToWarmToggle.addEventListener('change', () => {
+    settings.dimToWarm = dimToWarmToggle.checked;
+    saveSettings();
+  });
+
+  spatialDitherToggle.addEventListener('change', () => {
+    settings.spatialDither = spatialDitherToggle.checked;
     saveSettings();
   });
 
@@ -1854,16 +1942,25 @@ function animate(now: number) {
     powerDrawBadge.textContent = pScale < 0.99 ? `⚡${estAmps}A (Cap)` : `~${estAmps}A`;
   }
 
-  const previewPixels = remapStripPixels(framePixels, settings.reverseStrip, settings.startOffset).map(
-    ([r, g, b]) => [r * settings.whiteBalance[0], g * settings.whiteBalance[1], b * settings.whiteBalance[2]] as RGB
-  );
+  const previewPixels = remapStripPixels(framePixels, settings.reverseStrip, settings.startOffset).map(([r, g, b]) => {
+    let pr = r * settings.whiteBalance[0];
+    let pg = g * settings.whiteBalance[1];
+    let pb = b * settings.whiteBalance[2];
+    if (settings.dimToWarm) {
+      [pr, pg, pb] = applyDimToWarm(pr, pg, pb, limitedBrightness);
+    }
+    return [pr, pg, pb] as RGB;
+  });
   virtualStrip.render(previewPixels, limitedBrightness);
 
-  // 2. Stream to Active Physical Hardware Backend (with per-segment mixed-chipset color orders when configured)
+  // 2. Stream to Active Physical Hardware Backend (with CIE 1931, Dim-to-Warm, Spatial Dithering & mixed-chipset orders)
   const perPixelColorOrders = buildPerPixelColorOrders(settings.chainSegments, settings.colorOrder);
   const hwOpts = {
     perPixelColorOrders,
+    dimmingCurve: settings.dimmingCurve,
     gammaValue: settings.gammaValue,
+    dimToWarm: settings.dimToWarm,
+    spatialDither: settings.spatialDither,
     maxCurrentMa: settings.maxCurrentMa,
     whiteBalance: settings.whiteBalance,
     reverse: settings.reverseStrip,

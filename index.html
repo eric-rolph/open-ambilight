@@ -7,7 +7,7 @@
     <meta name="theme-color" content="#090a0f" />
     <meta name="description" content="Open Ambilight v2 - Universal addressable LED Studio for MSI Motherboard ARGB (WebHID), USB Adalight strips, and Android Wi-Fi control." />
     <link rel="manifest" href="./manifest.json" />
-    <title>Open Ambilight Studio | Universal ARGB &amp; 35-Scene Light Show</title>
+    <title>Open Ambilight Studio | Universal ARGB &amp; 43-Scene Light Show</title>
   </head>
   <body class="bg-[#090a0f] text-slate-100 min-h-screen flex flex-col">
     <!-- Top Navigation Bar -->
@@ -25,7 +25,7 @@
                 Open Ambilight
               </span>
               <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/80 text-cyan-400 border border-cyan-800/50">
-                v2.1 Universal
+                v2.2 Pro Craft
               </span>
             </div>
             <p class="text-[11px] text-slate-400 hidden md:block">MSI &amp; ASUS WebHID &bull; OpenRGB &bull; WLED &bull; USB MCUs &bull; DDP / Art-Net / sACN</p>
@@ -225,10 +225,11 @@
               </div>
             </div>
             <div class="pt-2 flex flex-wrap gap-2">
-              <button id="plSelectAllBtn" class="px-2.5 py-1 rounded-md text-xs bg-white/10 hover:bg-white/15 text-white cursor-pointer">All (35)</button>
+              <button id="plSelectAllBtn" class="px-2.5 py-1 rounded-md text-xs bg-white/10 hover:bg-white/15 text-white cursor-pointer">All (43)</button>
+              <button id="plSelectTheatricalBtn" class="px-2.5 py-1 rounded-md text-xs bg-fuchsia-500/20 hover:bg-fuchsia-500/30 text-fuchsia-300 border border-fuchsia-500/40 cursor-pointer">🎭 Imagineering (8)</button>
               <button id="plSelectSoothingBtn" class="px-2.5 py-1 rounded-md text-xs bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 cursor-pointer">🌿 Soothing (12)</button>
               <button id="plSelectGamesBtn" class="px-2.5 py-1 rounded-md text-xs bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 cursor-pointer">Retro Games</button>
-              <button id="plSelectAmbientBtn" class="px-2.5 py-1 rounded-md text-xs bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 cursor-pointer">All Chill &amp; Ambient</button>
+              <button id="plSelectAmbientBtn" class="px-2.5 py-1 rounded-md text-xs bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 cursor-pointer">All Calm &amp; Stage</button>
               <button id="plSelectFavsBtn" class="px-2.5 py-1 rounded-md text-xs bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 cursor-pointer">★ Favorites Only</button>
             </div>
           </div>
@@ -236,7 +237,7 @@
           <div class="lg:col-span-3 bg-black/30 rounded-xl p-4 border border-white/5 space-y-3">
             <div class="flex items-center justify-between">
               <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Active Scenes in Rotation</h4>
-              <span id="playlistActiveCount" class="text-xs font-mono text-cyan-400">35 / 35 enabled</span>
+              <span id="playlistActiveCount" class="text-xs font-mono text-cyan-400">43 / 43 enabled</span>
             </div>
             <div id="playlistChecklist" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs max-h-52 overflow-y-auto pr-1"></div>
           </div>
@@ -247,19 +248,20 @@
       <section id="panelScene" class="mode-panel hidden glass-panel rounded-2xl p-5 sm:p-6 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 class="text-base font-bold text-white">35 Handcrafted Light Show &amp; Soothing Ambient Scenes</h3>
+            <h3 class="text-base font-bold text-white">43 Handcrafted Light Show, Imagineering &amp; Soothing Scenes</h3>
             <p class="text-xs text-slate-400">Click any scene to lock it live, or click ★ to save to Favorites.</p>
           </div>
           <input
             id="sceneSearchInput"
             type="text"
-            placeholder="Search scenes (e.g. Pacifica, Candle, Pac-Man)..."
+            placeholder="Search scenes (e.g. Main Street, Pacifica, Pac-Man)..."
             class="bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 w-full sm:w-72"
           />
         </div>
         <!-- Category Filter Pills -->
         <div class="flex flex-wrap items-center gap-1.5 text-xs font-medium">
-          <button data-cat="all" class="scene-filter px-3 py-1 rounded-md bg-cyan-500 text-black cursor-pointer">All (35)</button>
+          <button data-cat="all" class="scene-filter px-3 py-1 rounded-md bg-cyan-500 text-black cursor-pointer">All (43)</button>
+          <button data-cat="theatrical" class="scene-filter px-3 py-1 rounded-md bg-fuchsia-500/15 hover:bg-fuchsia-500/25 text-fuchsia-300 border border-fuchsia-500/30 cursor-pointer">🎭 Imagineering &amp; Stage (8)</button>
           <button data-cat="soothing" class="scene-filter px-3 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 cursor-pointer">🌿 Soothing (12)</button>
           <button data-cat="favorites" class="scene-filter px-3 py-1 rounded-md bg-white/5 hover:bg-white/10 text-amber-300 cursor-pointer">★ Favorites</button>
           <button data-cat="retro-game" class="scene-filter px-3 py-1 rounded-md bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer">Retro Games</button>
@@ -312,18 +314,43 @@
           </div>
         </div>
 
-        <!-- Solid Color & Mood Presets -->
+        <!-- Solid Color, Architectural Kelvin CCT & Mood Presets -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div class="space-y-3">
-            <label class="block text-xs font-mono text-slate-300">Solid Color Picker</label>
-            <div class="flex items-center space-x-3">
-              <input id="solidColorInput" type="color" value="#00e5ff" class="w-16 h-12 rounded cursor-pointer bg-transparent border-0" />
-              <input id="solidHexInput" type="text" value="#00E5FF" class="bg-black/40 border border-white/10 rounded px-3 py-2 font-mono text-sm uppercase text-cyan-400 focus:outline-none focus:border-cyan-400 w-28" />
+          <div class="space-y-4">
+            <div class="space-y-2">
+              <label class="block text-xs font-mono text-slate-300">Solid Color Picker</label>
+              <div class="flex items-center space-x-3">
+                <input id="solidColorInput" type="color" value="#00e5ff" class="w-16 h-12 rounded cursor-pointer bg-transparent border-0" />
+                <input id="solidHexInput" type="text" value="#00E5FF" class="bg-black/40 border border-white/10 rounded px-3 py-2 font-mono text-sm uppercase text-cyan-400 focus:outline-none focus:border-cyan-400 w-28" />
+              </div>
+            </div>
+
+            <!-- Blackbody Kelvin Color Temperature Slider -->
+            <div class="p-3 rounded-xl bg-black/35 border border-white/10 space-y-2">
+              <div class="flex justify-between text-xs font-mono">
+                <span class="text-amber-300">🌡️ Kelvin White (CCT)</span>
+                <span id="kelvinLabel" class="text-slate-200">2700K Warm</span>
+              </div>
+              <input id="kelvinInput" type="range" min="1800" max="9000" step="100" value="2700" class="w-full accent-amber-400 cursor-pointer" />
+              <div class="flex flex-wrap gap-1 text-[10px] font-mono">
+                <button data-kelvin="1900" class="kelvin-preset-btn px-1.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 cursor-pointer">1900K Candle</button>
+                <button data-kelvin="2700" class="kelvin-preset-btn px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer">2700K Lamp</button>
+                <button data-kelvin="4000" class="kelvin-preset-btn px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer">4000K Crisp</button>
+                <button data-kelvin="5600" class="kelvin-preset-btn px-1.5 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 cursor-pointer">5600K Sun</button>
+                <button data-kelvin="7500" class="kelvin-preset-btn px-1.5 py-0.5 rounded bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 cursor-pointer">7500K Sky</button>
+              </div>
             </div>
           </div>
-          <div class="md:col-span-2 space-y-2">
-            <label class="block text-xs font-mono text-slate-300">Quick Solid Mood Presets</label>
-            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2" id="moodPresetsGrid"></div>
+
+          <div class="md:col-span-2 space-y-4">
+            <div class="space-y-2">
+              <label class="block text-xs font-mono text-slate-300">🎭 Rosco / LEE Theatrical Gel Swatchbook</label>
+              <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2" id="gelSwatchesGrid"></div>
+            </div>
+            <div class="space-y-2">
+              <label class="block text-xs font-mono text-slate-300">Quick Solid Mood Presets</label>
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2" id="moodPresetsGrid"></div>
+            </div>
           </div>
         </div>
       </section>
@@ -633,15 +660,31 @@
 
         <div class="flex flex-wrap items-center justify-between pt-4 border-t border-white/5 gap-4 text-xs text-slate-400">
           <div class="flex flex-wrap items-center gap-4">
-            <label class="flex items-center space-x-2 cursor-pointer">
-              <input id="gammaToggle" type="checkbox" checked class="accent-cyan-400 rounded" />
-              <span>Gamma Correction</span>
-            </label>
             <div class="flex items-center space-x-2 font-mono">
-              <span class="text-slate-400">&gamma;</span>
-              <input id="gammaValueInput" type="range" min="1.0" max="2.8" step="0.1" value="2.2" class="w-20 accent-cyan-400 cursor-pointer" />
-              <span id="gammaValueLabel" class="text-cyan-300 w-7">2.2</span>
+              <span class="text-slate-300">Dimming Curve:</span>
+              <select id="dimmingCurveSelect" class="bg-black/50 border border-white/15 rounded px-2 py-1 text-xs text-cyan-300 cursor-pointer">
+                <option value="cie1931" selected>CIE 1931 Perceptual (Pro)</option>
+                <option value="gamma">Custom Gamma Curve</option>
+                <option value="linear">Linear (Raw)</option>
+              </select>
             </div>
+            <label class="hidden items-center space-x-2 cursor-pointer">
+              <input id="gammaToggle" type="checkbox" checked class="accent-cyan-400 rounded" />
+              <span>Gamma</span>
+            </label>
+            <div class="flex items-center space-x-2 font-mono" title="Used when Dimming Curve = Custom Gamma">
+              <span class="text-slate-400">&gamma;</span>
+              <input id="gammaValueInput" type="range" min="1.0" max="2.8" step="0.1" value="2.2" class="w-16 accent-cyan-400 cursor-pointer" />
+              <span id="gammaValueLabel" class="text-cyan-300 w-6">2.2</span>
+            </div>
+            <label class="flex items-center space-x-1.5 text-amber-200 cursor-pointer" title="Shifts light warmer toward 1800K candlelit tungsten as brightness dims">
+              <input id="dimToWarmToggle" type="checkbox" class="accent-amber-400 rounded" />
+              <span>🕯️ Dim-to-Warm</span>
+            </label>
+            <label class="flex items-center space-x-1.5 text-emerald-200 cursor-pointer" title="Error-diffusion dithering eliminates 8-bit stepping at low brightness">
+              <input id="spatialDitherToggle" type="checkbox" checked class="accent-emerald-400 rounded" />
+              <span>✨ Low-End Dither</span>
+            </label>
           </div>
           <div class="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-500">
             <a href="https://github.com/eric-rolph/open-ambilight/blob/main/firmware/open_ambilight_universal.ino" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:underline">
