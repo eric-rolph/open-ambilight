@@ -1,8 +1,10 @@
 {
-  "name": "Open Ambilight",
-  "short_name": "Ambilight",
-  "description": "Universal addressable LED controller and 23-scene light show suite.",
+  "id": "./",
+  "name": "Open Ambilight Studio",
+  "short_name": "Open Ambilight",
+  "description": "Offline-ready universal addressable LED controller for MSI & ASUS motherboards, USB microcontrollers, WLED, and mixed daisy-chain strips.",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#090a0f",
   "theme_color": "#00e5ff",

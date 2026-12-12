@@ -1876,3 +1876,37 @@ function animate(now: number) {
 
 initUI();
 requestAnimationFrame(animate);
+
+// Register Offline-First PWA Service Worker so the app works without internet after first visit
+if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
+  window.addEventListener('load', async () => {
+    try {
+      const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+      const cacheCurrentBundles = () => {
+        const urls: string[] = [window.location.href];
+        document.querySelectorAll('script[src], link[rel="stylesheet"][href]').forEach((el) => {
+          const raw = el.getAttribute('src') || el.getAttribute('href');
+          if (raw) {
+            try {
+              const abs = new URL(raw, window.location.href);
+              if (abs.origin === window.location.origin) urls.push(abs.href);
+            } catch {
+              // ignore invalid URL
+            }
+          }
+        });
+        const target = reg.active || navigator.serviceWorker.controller;
+        target?.postMessage({ type: 'CACHE_ASSETS', urls });
+        document.getElementById('offlineReadyBadge')?.classList.remove('hidden');
+      };
+
+      if (reg.active) {
+        cacheCurrentBundles();
+      } else {
+        navigator.serviceWorker.ready.then(cacheCurrentBundles);
+      }
+    } catch {
+      // ignore SW registration failure in restricted contexts
+    }
+  });
+}
