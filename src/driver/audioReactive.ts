@@ -9,6 +9,15 @@ export class AudioReactiveDriver {
   private isActive = false;
   private beatLevel = 0;
   private waveHistory: RGB[] = [];
+  private onStateChange?: (running: boolean) => void;
+
+  constructor(onStateChange?: (running: boolean) => void) {
+    this.onStateChange = onStateChange;
+  }
+
+  public setOnStateChange(callback?: (running: boolean) => void): void {
+    this.onStateChange = callback;
+  }
 
   private attachStream(stream: MediaStream): boolean {
     const audioTracks = stream.getAudioTracks();
@@ -25,8 +34,12 @@ export class AudioReactiveDriver {
     source.connect(this.analyser);
     this.dataArray = new Uint8Array(this.analyser.frequencyBinCount);
     this.waveHistory = [];
+    const wasActive = this.isActive;
     this.isActive = true;
     audioTracks[0].onended = () => this.stop();
+    if (!wasActive) {
+      this.onStateChange?.(true);
+    }
     return true;
   }
 
@@ -66,18 +79,25 @@ export class AudioReactiveDriver {
   }
 
   public stop(): void {
+    const wasActive = this.isActive;
     this.isActive = false;
     if (this.stream) {
-      this.stream.getTracks().forEach((track) => track.stop());
+      this.stream.getTracks().forEach((track) => {
+        track.onended = null;
+        track.stop();
+      });
       this.stream = null;
     }
     if (this.audioCtx) {
-      this.audioCtx.close();
+      void this.audioCtx.close().catch(() => {});
       this.audioCtx = null;
     }
     this.analyser = null;
     this.dataArray = null;
     this.waveHistory = [];
+    if (wasActive) {
+      this.onStateChange?.(false);
+    }
   }
 
   public getRunning(): boolean {
