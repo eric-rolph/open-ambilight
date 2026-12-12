@@ -18,7 +18,7 @@ export const MIN_WHITE_BALANCE = 0.4;
 export const MAX_WHITE_BALANCE = 1.0;
 
 export const VALID_MODES: readonly AppMode[] = ['playlist', 'scene', 'solid', 'zones', 'screen', 'audio'];
-export const VALID_COLOR_ORDERS: readonly AppSettings['colorOrder'][] = ['RGB', 'GRB', 'BGR'];
+export const VALID_COLOR_ORDERS: readonly AppSettings['colorOrder'][] = ['RGB', 'GRB', 'BGR', 'BRG', 'RBG', 'GBR', 'GRBW', 'RGBW'];
 export const VALID_AUDIO_STYLES: readonly AudioVisualizerStyle[] = ['spectrum', 'wave', 'vu'];
 export const VALID_PREVIEW_LAYOUTS: readonly PreviewLayout[] = ['strips', 'strip', 'monitor'];
 export const VALID_BAUD_RATES: readonly number[] = [115200, 230400, 500000, 921600];
@@ -35,8 +35,12 @@ export const DEFAULT_SETTINGS: Readonly<AppSettings> = {
   isPowerOn: true,
   animationSpeed: 1.0,
   baudRate: 115200,
+  serialProtocol: 'adalight',
+  chipset: 'standard_rgb',
   colorOrder: 'RGB',
   applyGamma: true,
+  gammaValue: 2.2,
+  maxCurrentMa: 3000,
   sceneDuration: 24,
   crossfadeDuration: 1.2,
   shufflePlaylist: false,
@@ -68,6 +72,8 @@ export const DEFAULT_SETTINGS: Readonly<AppSettings> = {
   whiteBalance: [1.0, 1.0, 1.0],
   hardwareBackend: 'webhid-msi',
   msiHeader: 'jargb1',
+  asusChannel: 0,
+  wledHost: '192.168.1.50',
   bridgeUrl: 'http://localhost:8080',
 };
 

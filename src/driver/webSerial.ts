@@ -1,5 +1,11 @@
-import { RGB, ConnectionStatus } from '../types';
-import { computeMinFrameIntervalMs, encodeAdalightFrame, FrameEncodeOptions } from './protocol';
+import { ColorOrder, ConnectionStatus, RGB, SerialProtocol } from '../types';
+import {
+  bytesPerPixel,
+  computeMinFrameIntervalMs,
+  encodeAdalightFrame,
+  encodeTpm2Frame,
+  FrameEncodeOptions,
+} from './protocol';
 
 export class WebSerialDriver {
   private port: any = null;
@@ -10,6 +16,7 @@ export class WebSerialDriver {
   private isReady = false;
   private lastSendTime = 0;
   private baudRate = 115200;
+  private protocol: SerialProtocol = 'adalight';
   private lastNumLeds = 150;
   private frameBuf: Uint8Array | null = null;
   private consecutiveErrors = 0;
@@ -42,7 +49,11 @@ export class WebSerialDriver {
     return this.txFps;
   }
 
-  public async connect(baudRate = 115200): Promise<boolean> {
+  public setProtocol(protocol: SerialProtocol): void {
+    this.protocol = protocol;
+  }
+
+  public async connect(baudRate = 115200, protocol: SerialProtocol = 'adalight'): Promise<boolean> {
     if (!this.isSupported()) {
       this.updateStatus('error', 'Web Serial API is not supported in this browser. Please use Chrome, Edge, or Opera on Windows, Linux, Mac, or Android with OTG.');
       return false;
@@ -50,6 +61,7 @@ export class WebSerialDriver {
 
     try {
       this.baudRate = baudRate;
+      this.protocol = protocol;
       this.consecutiveErrors = 0;
       this.updateStatus('connecting', 'Waiting for port selection...');
       this.port = await (navigator as any).serial.requestPort();
@@ -116,7 +128,7 @@ export class WebSerialDriver {
   public async sendFrame(
     pixels: RGB[],
     brightness: number,
-    colorOrder: 'RGB' | 'GRB' | 'BGR' = 'RGB',
+    colorOrder: ColorOrder = 'RGB',
     applyGamma = true,
     extra: Partial<FrameEncodeOptions> = {}
   ): Promise<void> {
@@ -131,25 +143,28 @@ export class WebSerialDriver {
     this.lastNumLeds = numLeds;
 
     // Dynamically pace frames to the serial link capacity (10 bits/byte in 8N1)
-    const minIntervalMs = computeMinFrameIntervalMs(numLeds, this.baudRate);
+    const minIntervalMs = computeMinFrameIntervalMs(numLeds, this.baudRate, bytesPerPixel(colorOrder));
     const now = performance.now();
     if (now - this.lastSendTime < minIntervalMs) {
       return;
     }
     this.lastSendTime = now;
 
-    this.frameBuf = encodeAdalightFrame(
-      pixels,
-      {
-        brightness,
-        colorOrder,
-        applyGamma,
-        whiteBalance: extra.whiteBalance,
-        reverse: extra.reverse,
-        startOffset: extra.startOffset,
-      },
-      this.frameBuf
-    );
+    const encOpts: FrameEncodeOptions = {
+      brightness,
+      colorOrder,
+      applyGamma,
+      gammaValue: extra.gammaValue,
+      maxCurrentMa: extra.maxCurrentMa,
+      whiteBalance: extra.whiteBalance,
+      reverse: extra.reverse,
+      startOffset: extra.startOffset,
+    };
+
+    this.frameBuf =
+      this.protocol === 'tpm2'
+        ? encodeTpm2Frame(pixels, encOpts, this.frameBuf)
+        : encodeAdalightFrame(pixels, encOpts, this.frameBuf);
     const buffer = this.frameBuf;
 
     try {

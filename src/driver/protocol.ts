@@ -1,21 +1,129 @@
-import { GradientConfig, MsiHeaderId, RGB, StripZone } from '../types';
+import { ColorOrder, GradientConfig, LedChipsetId, MsiHeaderId, RGB, StripZone } from '../types';
 import { clamp01, gamma, hexToRgb, hsvToRgb } from '../engine/math';
 
 export interface FrameEncodeOptions {
   brightness: number;
-  colorOrder?: 'RGB' | 'GRB' | 'BGR';
+  colorOrder?: ColorOrder;
   applyGamma?: boolean;
+  gammaValue?: number;
+  maxCurrentMa?: number;
   whiteBalance?: [number, number, number];
   reverse?: boolean;
   startOffset?: number;
+}
+
+export interface ChipsetPreset {
+  id: LedChipsetId;
+  label: string;
+  colorOrder: ColorOrder;
+  voltage: number;
+  maPerLedFullWhite: number;
+  notes: string;
+}
+
+export const LED_CHIPSET_PRESETS: readonly ChipsetPreset[] = [
+  {
+    id: 'standard_rgb',
+    label: 'Motherboard / OpenRGB / WLED (RGB)',
+    colorOrder: 'RGB',
+    voltage: 5,
+    maPerLedFullWhite: 50,
+    notes: 'MSI JARGB_V2, ASUS Aura, Gigabyte, ASRock, OpenRGB & WLED handle wire order internally.',
+  },
+  {
+    id: 'ws2812b',
+    label: 'WS2812B / NeoPixel / SK6812 RGB (GRB)',
+    colorOrder: 'GRB',
+    voltage: 5,
+    maPerLedFullWhite: 60,
+    notes: 'Most common 5V 3-pin addressable LED strip worldwide.',
+  },
+  {
+    id: 'sk6812_rgbw',
+    label: 'SK6812 RGBW / WS2814 (GRBW 4-Ch)',
+    colorOrder: 'GRBW',
+    voltage: 5,
+    maPerLedFullWhite: 80,
+    notes: 'Dedicated white diode with automatic RGB-to-RGBW white extraction.',
+  },
+  {
+    id: 'ws2811_12v',
+    label: 'WS2811 / UCS1903 12V Strip (BRG)',
+    colorOrder: 'BRG',
+    voltage: 12,
+    maPerLedFullWhite: 60,
+    notes: '12V addressable strips (often 3 LEDs per IC, BRG byte order).',
+  },
+  {
+    id: 'ws2815',
+    label: 'WS2813 / WS2815 Dual-Data Backup (GRB)',
+    colorOrder: 'GRB',
+    voltage: 12,
+    maPerLedFullWhite: 45,
+    notes: 'Breakpoint-continuous dual-signal strips (5V WS2813 / 12V WS2815).',
+  },
+  {
+    id: 'apa102',
+    label: 'APA102 / SK9822 / HD107S DotStar (BGR)',
+    colorOrder: 'BGR',
+    voltage: 5,
+    maPerLedFullWhite: 60,
+    notes: 'High-PWM-rate SPI clock+data strips (zero flicker on camera).',
+  },
+];
+
+export function isRgbwColorOrder(order: ColorOrder | undefined): boolean {
+  return order === 'GRBW' || order === 'RGBW';
+}
+
+export function bytesPerPixel(order: ColorOrder | undefined): 3 | 4 {
+  return isRgbwColorOrder(order) ? 4 : 3;
+}
+
+/**
+ * Estimate total strip current draw in milliamps (mA) for a frame at the given brightness.
+ * Assumes ~20mA per full channel (60mA full white for RGB, ~55mA with white extraction for RGBW) + ~1mA IC idle/LED.
+ */
+export function estimateFrameCurrentMa(
+  pixels: RGB[],
+  brightness: number,
+  whiteBalance: [number, number, number] = [1, 1, 1],
+  maPerChannel = 20
+): number {
+  const n = pixels.length;
+  if (n === 0) return 0;
+  let total = n * 1.0; // ~1mA quiescent IC current per LED
+  const [wbR, wbG, wbB] = whiteBalance;
+  for (let i = 0; i < n; i++) {
+    const r = clamp01(pixels[i][0] * brightness * wbR);
+    const g = clamp01(pixels[i][1] * brightness * wbG);
+    const b = clamp01(pixels[i][2] * brightness * wbB);
+    total += (r + g + b) * maPerChannel;
+  }
+  return Math.round(total);
+}
+
+/**
+ * Compute brightness scale factor [0..1] to stay safely under maxCurrentMa (0 = unlimited).
+ */
+export function computePowerLimitScale(
+  pixels: RGB[],
+  brightness: number,
+  maxCurrentMa: number,
+  whiteBalance: [number, number, number] = [1, 1, 1]
+): number {
+  if (!maxCurrentMa || maxCurrentMa <= 0) return 1.0;
+  const est = estimateFrameCurrentMa(pixels, brightness, whiteBalance);
+  if (est <= maxCurrentMa || est <= 0) return 1.0;
+  return Math.max(0.05, maxCurrentMa / est);
 }
 
 /**
  * Compute minimum inter-frame interval (ms) so serial writes never overrun the UART buffer
  * (8N1 = 10 bits per byte, plus 2 ms turnaround margin, capped at >= 16 ms / ~60 FPS).
  */
-export function computeMinFrameIntervalMs(numLeds: number, baudRate: number): number {
-  const totalBytes = 6 + Math.max(1, numLeds) * 3;
+export function computeMinFrameIntervalMs(numLeds: number, baudRate: number, bpp: 3 | 4 = 3): number {
+  const totalBytes = 6 + Math.max(1, numLeds) * bpp;
   const safeBaud = Math.max(9600, baudRate);
   return Math.max(16, Math.ceil(((totalBytes * 10) / safeBaud) * 1000) + 2);
 }
@@ -39,7 +147,8 @@ export function remapStripPixels(pixels: RGB[], reverse = false, startOffset = 0
 }
 
 /**
- * Encode RGB pixel floats [0..1] into packed 3-byte-per-LED Uint8Array.
+ * Encode RGB pixel floats [0..1] into packed 3-byte (RGB/GRB/BGR/BRG/RBG/GBR)
+ * or 4-byte (GRBW/RGBW with white extraction) Uint8Array.
  */
 export function encodeRawRgbBytes(
   pixels: RGB[],
@@ -48,14 +157,18 @@ export function encodeRawRgbBytes(
   destOffset = 0
 ): Uint8Array {
   const numLeds = pixels.length;
-  const needed = destOffset + numLeds * 3;
+  const colorOrder: ColorOrder = options.colorOrder ?? 'RGB';
+  const bpp = bytesPerPixel(colorOrder);
+  const needed = destOffset + numLeds * bpp;
   const buffer = reuseBuffer && reuseBuffer.length >= needed ? reuseBuffer : new Uint8Array(needed);
 
   const ordered = remapStripPixels(pixels, options.reverse ?? false, options.startOffset ?? 0);
-  const colorOrder = options.colorOrder ?? 'RGB';
   const applyGamma = options.applyGamma ?? true;
-  const [wbR, wbG, wbB] = options.whiteBalance ?? [1, 1, 1];
-  const br = options.brightness;
+  const gammaExp = options.gammaValue ?? 2.2;
+  const wb: [number, number, number] = options.whiteBalance ?? [1, 1, 1];
+  const powerScale = computePowerLimitScale(ordered, options.brightness, options.maxCurrentMa ?? 0, wb);
+  const br = options.brightness * powerScale;
+  const [wbR, wbG, wbB] = wb;
 
   let offset = destOffset;
   for (let i = 0; i < numLeds; i++) {
@@ -64,22 +177,51 @@ export function encodeRawRgbBytes(
     let b = ordered[i][2] * br * wbB;
 
     if (applyGamma) {
-      r = gamma(r, 2.2);
-      g = gamma(g, 2.2);
-      b = gamma(b, 2.2);
+      r = gamma(r, gammaExp);
+      g = gamma(g, gammaExp);
+      b = gamma(b, gammaExp);
     }
 
     const rb = Math.floor(clamp01(r) * 255);
     const gb = Math.floor(clamp01(g) * 255);
     const bb = Math.floor(clamp01(b) * 255);
 
-    if (colorOrder === 'GRB') {
+    if (colorOrder === 'GRBW' || colorOrder === 'RGBW') {
+      // Extract pure white component into dedicated W diode for SK6812 RGBW / WS2814
+      const wbByte = Math.min(rb, gb, bb);
+      const rRem = rb - wbByte;
+      const gRem = gb - wbByte;
+      const bRem = bb - wbByte;
+      if (colorOrder === 'GRBW') {
+        buffer[offset++] = gRem;
+        buffer[offset++] = rRem;
+        buffer[offset++] = bRem;
+        buffer[offset++] = wbByte;
+      } else {
+        buffer[offset++] = rRem;
+        buffer[offset++] = gRem;
+        buffer[offset++] = bRem;
+        buffer[offset++] = wbByte;
+      }
+    } else if (colorOrder === 'GRB') {
       buffer[offset++] = gb;
       buffer[offset++] = rb;
       buffer[offset++] = bb;
     } else if (colorOrder === 'BGR') {
       buffer[offset++] = bb;
       buffer[offset++] = gb;
+      buffer[offset++] = rb;
+    } else if (colorOrder === 'BRG') {
+      buffer[offset++] = bb;
+      buffer[offset++] = rb;
+      buffer[offset++] = gb;
+    } else if (colorOrder === 'RBG') {
+      buffer[offset++] = rb;
+      buffer[offset++] = bb;
+      buffer[offset++] = gb;
+    } else if (colorOrder === 'GBR') {
+      buffer[offset++] = gb;
+      buffer[offset++] = bb;
       buffer[offset++] = rb;
     } else {
       buffer[offset++] = rb;
@@ -92,11 +234,11 @@ export function encodeRawRgbBytes(
 }
 
 /**
- * Encode an RGB pixel frame into an Adalight serial packet:
+ * Encode an RGB/RGBW pixel frame into an Adalight serial packet:
  *   Bytes 0..2: 'A' (0x41), 'd' (0x64), 'a' (0x61)
  *   Bytes 3..4: (LED count - 1) big-endian uint16
  *   Byte  5:    hi ^ lo ^ 0x55 XOR checksum
- *   Bytes 6..:  3 * numLeds color bytes in requested colorOrder
+ *   Bytes 6..:  bpp * numLeds color bytes in requested colorOrder
  */
 export function encodeAdalightFrame(
   pixels: RGB[],
@@ -104,7 +246,8 @@ export function encodeAdalightFrame(
   reuseBuffer?: Uint8Array | null
 ): Uint8Array {
   const numLeds = pixels.length;
-  const totalBytes = 6 + numLeds * 3;
+  const bpp = bytesPerPixel(options.colorOrder);
+  const totalBytes = 6 + numLeds * bpp;
   const buffer = reuseBuffer && reuseBuffer.length === totalBytes ? reuseBuffer : new Uint8Array(totalBytes);
 
   const count = Math.max(0, numLeds - 1);
@@ -124,6 +267,34 @@ export function encodeAdalightFrame(
 }
 
 /**
+ * Encode a TPM2 serial protocol frame (widely supported by WLED USB, Glediator, Jinx!, FastLED):
+ *   Byte 0: 0xC9 (start byte)
+ *   Byte 1: 0xDA (data frame)
+ *   Bytes 2..3: payload length (big-endian uint16)
+ *   Bytes 4..4+len-1: color bytes
+ *   Last byte: 0x36 (end byte)
+ */
+export function encodeTpm2Frame(
+  pixels: RGB[],
+  options: FrameEncodeOptions,
+  reuseBuffer?: Uint8Array | null
+): Uint8Array {
+  const numLeds = pixels.length;
+  const bpp = bytesPerPixel(options.colorOrder);
+  const payloadLen = numLeds * bpp;
+  const totalBytes = 5 + payloadLen;
+  const buffer = reuseBuffer && reuseBuffer.length === totalBytes ? reuseBuffer : new Uint8Array(totalBytes);
+
+  buffer[0] = 0xc9;
+  buffer[1] = 0xda;
+  buffer[2] = (payloadLen >> 8) & 0xff;
+  buffer[3] = payloadLen & 0xff;
+  encodeRawRgbBytes(pixels, options, buffer, 4);
+  buffer[4 + payloadLen] = 0x36;
+  return buffer;
+}
+
+/**
  * Build the 289-byte payload for MSI Mystic Light 761-byte Report ID 0x50
  * (WebHID sendFeatureReport prepends Report ID 0x50 automatically -> 290 bytes total).
  */
@@ -134,11 +305,9 @@ export function encodeMsi761ConfigReport(hwLeds: number): Uint8Array {
     0x09, 0xff, 0x00, 0x00, 0x00, 0xff, 0x00, 0x00,
     0x00, 0xff, 0xff, 0xff, 0xff, 0x03, 0x15, count & 0xff,
   ];
-  // Rows 0..3: JARGB 1, JARGB 2, JARGB 3, JAF
   for (let row = 0; row < 4; row++) {
     payload.set(activeRow, row * 16);
   }
-  // Row 17: Select-all tail row
   const tailRow = [
     0x09, 0xff, 0x00, 0x00, 0x00, 0xff, 0x00, 0x00,
     0x00, 0xff, 0xff, 0xff, 0xff, 0x03, 0x95, 0x1e,
@@ -178,16 +347,69 @@ export function encodeMsi761FrameReport(
   const count = Math.max(1, Math.min(240, pixels.length));
   const [hdr0, hdr1] = getMsiHeaderBytes(headerId);
 
-  payload[0] = 0x09; // fixed1
-  payload[1] = hdr0; // 0x04 ARGB, 0x08 JAF
-  payload[2] = hdr1; // 0=JARGB1/JAF, 1=JARGB2, 2=JARGB3
-  payload[3] = 0x00; // fixed2
-  payload[4] = 0x00; // fixed3
-  payload[5] = count & 0xff; // LED count
+  payload[0] = 0x09;
+  payload[1] = hdr0;
+  payload[2] = hdr1;
+  payload[3] = 0x00;
+  payload[4] = 0x00;
+  payload[5] = count & 0xff;
 
   const slice = pixels.length > count ? pixels.slice(0, count) : pixels;
-  encodeRawRgbBytes(slice, options, payload, 6);
+  // MSI motherboard hardware expects 3-byte RGB per LED
+  const safeOrder: ColorOrder = isRgbwColorOrder(options.colorOrder) ? 'RGB' : (options.colorOrder ?? 'RGB');
+  encodeRawRgbBytes(slice, { ...options, colorOrder: safeOrder }, payload, 6);
   return payload;
+}
+
+/**
+ * Build chunked 64-byte Output Report payloads for ASUS Aura USB Motherboards (Report ID 0xEC).
+ * Matches OpenRGB AuraUSBController::SendDirect (20 LEDs/packet, 0x40 direct mode, 0x80 apply on final chunk).
+ */
+export function encodeAsusAuraDirectPackets(
+  pixels: RGB[],
+  channel: number,
+  options: FrameEncodeOptions
+): Uint8Array[] {
+  const safeOrder: ColorOrder = isRgbwColorOrder(options.colorOrder) ? 'RGB' : (options.colorOrder ?? 'RGB');
+  const rgbBytes = encodeRawRgbBytes(pixels, { ...options, colorOrder: safeOrder });
+  const totalLeds = pixels.length;
+  const LEDS_PER_PACKET = 20;
+  const packets: Uint8Array[] = [];
+
+  let configured = 0;
+  let command = channel & 0x0f;
+  let ledsOffset = 0;
+
+  while (configured < totalLeds) {
+    let chunkCount = LEDS_PER_PACKET;
+    if (configured + chunkCount >= totalLeds) {
+      command |= 0x80; // AURA_DIRECT_CMD_APPLY
+      chunkCount = totalLeds - configured;
+    }
+
+    const pkt = new Uint8Array(64); // Report ID 0xEC is passed separately to WebHID sendReport(0xEC, pkt)
+    pkt[0] = 0x40; // AURA_CONTROL_MODE_DIRECT
+    pkt[1] = command;
+    pkt[2] = ledsOffset & 0xff;
+    pkt[3] = chunkCount & 0xff;
+
+    for (let i = 0; i < chunkCount; i++) {
+      const src = (configured + i) * 3;
+      pkt[4 + i * 3 + 0] = rgbBytes[src];
+      pkt[4 + i * 3 + 1] = rgbBytes[src + 1];
+      pkt[4 + i * 3 + 2] = rgbBytes[src + 2];
+    }
+
+    packets.push(pkt);
+    configured += chunkCount;
+    ledsOffset += chunkCount;
+    if (configured > 255) {
+      command |= 0x10; // AURA_DIRECT_CMD_8BIT_OVERFLOW
+      ledsOffset = configured - 256;
+    }
+  }
+
+  return packets;
 }
 
 /**
@@ -314,7 +536,6 @@ export function samplePerimeterFromImageData(
     let x0 = 0, x1 = 0, y0 = 0, y1 = 0;
 
     if (!fourSides) {
-      // 3-sided: Left (up, 25%) -> Top (left-to-right, 50%) -> Right (down, 25%)
       if (fraction < 0.25) {
         const cy = Math.floor(ch - (fraction / 0.25) * ch);
         x0 = 0; x1 = zoneDepth;
@@ -329,7 +550,6 @@ export function samplePerimeterFromImageData(
         y0 = cy - halfSpan; y1 = cy + halfSpan;
       }
     } else {
-      // 4-sided: Left (20%) -> Top (30%) -> Right (20%) -> Bottom (30%)
       if (fraction < 0.2) {
         const cy = Math.floor(ch - (fraction / 0.2) * ch);
         x0 = 0; x1 = zoneDepth;

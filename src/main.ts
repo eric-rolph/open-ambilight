@@ -3,22 +3,30 @@ import {
   AppMode,
   AppSettings,
   AudioVisualizerStyle,
+  ColorOrder,
   ConnectionStatus,
   GradientMotion,
   HardwareBackend,
+  LedChipsetId,
   MsiHeaderId,
   PreviewLayout,
   RGB,
   SceneMeta,
+  SerialProtocol,
   StripZone,
   UserProfile,
 } from './types';
 import { WebSerialDriver } from './driver/webSerial';
 import { WebHidMsiDriver } from './driver/webHidMsi';
+import { WebHidAsusDriver } from './driver/webHidAsus';
+import { WledDriver } from './driver/wledDriver';
 import { BridgeClientDriver } from './driver/bridgeClient';
 import { ScreenCaptureDriver } from './driver/screenCapture';
 import { AudioReactiveDriver } from './driver/audioReactive';
 import {
+  computePowerLimitScale,
+  estimateFrameCurrentMa,
+  LED_CHIPSET_PRESETS,
   remapStripPixels,
   renderGradientFrame,
   renderHardwareTestFrame,
@@ -45,8 +53,12 @@ const DEFAULT_SETTINGS: AppSettings = {
   isPowerOn: true,
   animationSpeed: 1.0,
   baudRate: 115200,
+  serialProtocol: 'adalight',
+  chipset: 'standard_rgb',
   colorOrder: 'RGB',
   applyGamma: true,
+  gammaValue: 2.2,
+  maxCurrentMa: 3000,
   sceneDuration: 24,
   crossfadeDuration: 1.2,
   shufflePlaylist: false,
@@ -73,6 +85,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   whiteBalance: [1.0, 1.0, 1.0],
   hardwareBackend: 'webhid-msi',
   msiHeader: 'jargb1',
+  asusChannel: 0,
+  wledHost: '192.168.1.50',
   bridgeUrl:
     window.location.hostname &&
     window.location.hostname !== 'eric-rolph.github.io' &&
@@ -196,6 +210,8 @@ let shuffledOrder: SceneMeta[] = [];
 const engine = new AnimationEngine(settings.ledCount);
 const serialDriver = new WebSerialDriver((st, msg) => handleHardwareStatus('serial', st, msg));
 const webHidDriver = new WebHidMsiDriver((st, msg) => handleHardwareStatus('webhid-msi', st, msg));
+const asusHidDriver = new WebHidAsusDriver((st, msg) => handleHardwareStatus('webhid-asus', st, msg));
+const wledDriver = new WledDriver((st, msg) => handleHardwareStatus('wled', st, msg));
 const bridgeDriver = new BridgeClientDriver((st, msg) => handleHardwareStatus('bridge', st, msg));
 const screenDriver = new ScreenCaptureDriver();
 const audioDriver = new AudioReactiveDriver();
@@ -218,6 +234,7 @@ const hwTestBtn = document.getElementById('hwTestBtn') as HTMLButtonElement;
 const fpsBadge = document.getElementById('fpsBadge')!;
 const txFpsBadge = document.getElementById('txFpsBadge')!;
 const ledCountBadge = document.getElementById('ledCountBadge')!;
+const powerDrawBadge = document.getElementById('powerDrawBadge')!;
 const protocolBadge = document.getElementById('protocolBadge')!;
 
 const playlistProgressBar = document.getElementById('playlistProgressBar')!;
@@ -285,11 +302,20 @@ const importProfilesFile = document.getElementById('importProfilesFile') as HTML
 const profilesList = document.getElementById('profilesList')!;
 
 const ledCountInput = document.getElementById('ledCountInput') as HTMLInputElement;
+const chipsetSelect = document.getElementById('chipsetSelect') as HTMLSelectElement;
+const maxCurrentSelect = document.getElementById('maxCurrentSelect') as HTMLSelectElement;
 const msiHeaderSelect = document.getElementById('msiHeaderSelect') as HTMLSelectElement;
+const asusChannelSelect = document.getElementById('asusChannelSelect') as HTMLSelectElement;
+const serialProtocolSelect = document.getElementById('serialProtocolSelect') as HTMLSelectElement;
 const colorOrderSelect = document.getElementById('colorOrderSelect') as HTMLSelectElement;
 const baudRateSelect = document.getElementById('baudRateSelect') as HTMLSelectElement;
+const wledHostInput = document.getElementById('wledHostInput') as HTMLInputElement;
 const bridgeUrlInput = document.getElementById('bridgeUrlInput') as HTMLInputElement;
+const openRgbTargetRow = document.getElementById('openRgbTargetRow')!;
+const openRgbTargetSelect = document.getElementById('openRgbTargetSelect') as HTMLSelectElement;
 const gammaToggle = document.getElementById('gammaToggle') as HTMLInputElement;
+const gammaValueInput = document.getElementById('gammaValueInput') as HTMLInputElement;
+const gammaValueLabel = document.getElementById('gammaValueLabel')!;
 const startOffsetInput = document.getElementById('startOffsetInput') as HTMLInputElement;
 const startOffsetValue = document.getElementById('startOffsetValue')!;
 const reverseStripToggle = document.getElementById('reverseStripToggle') as HTMLInputElement;
@@ -313,29 +339,30 @@ function rebuildPlaylistOrder(): void {
   shuffledOrder = base;
 }
 
-function getActiveBackendStatus(): ConnectionStatus {
-  if (settings.hardwareBackend === 'webhid-msi') return webHidDriver.getStatus();
-  if (settings.hardwareBackend === 'bridge') return bridgeDriver.getStatus();
-  return serialDriver.getStatus();
-}
-
 function getAnyConnectedBackend(): HardwareBackend | null {
   if (webHidDriver.getStatus() === 'connected') return 'webhid-msi';
+  if (asusHidDriver.getStatus() === 'connected') return 'webhid-asus';
   if (serialDriver.getStatus() === 'connected') return 'serial';
+  if (wledDriver.getStatus() === 'connected') return 'wled';
   if (bridgeDriver.getStatus() === 'connected') return 'bridge';
   return null;
 }
 
 async function disconnectAllBackends(): Promise<void> {
   if (webHidDriver.getStatus() !== 'disconnected') await webHidDriver.disconnect();
+  if (asusHidDriver.getStatus() !== 'disconnected') await asusHidDriver.disconnect();
   if (serialDriver.getStatus() !== 'disconnected') await serialDriver.disconnect();
+  if (wledDriver.getStatus() !== 'disconnected') await wledDriver.disconnect();
   if (bridgeDriver.getStatus() !== 'disconnected') await bridgeDriver.disconnect();
+  openRgbTargetRow.classList.add('hidden');
 }
 
 function getConnectButtonLabel(backend: HardwareBackend): string {
   if (backend === 'webhid-msi') return 'Connect MSI ARGB';
+  if (backend === 'webhid-asus') return 'Connect ASUS Aura';
+  if (backend === 'wled') return 'Connect WLED';
   if (backend === 'bridge') return 'Connect Bridge';
-  return 'Connect USB Strip';
+  return 'Connect USB MCU';
 }
 
 function updateProtocolBadge(): void {
@@ -347,10 +374,15 @@ function updateProtocolBadge(): void {
       jaf: 'MSI JAF_1',
     };
     protocolBadge.textContent = names[settings.msiHeader];
+  } else if (settings.hardwareBackend === 'webhid-asus') {
+    protocolBadge.textContent = `ASUS Aura Ch${settings.asusChannel + 1}`;
+  } else if (settings.hardwareBackend === 'wled') {
+    const info = wledDriver.getDeviceInfo();
+    protocolBadge.textContent = info ? `WLED ${info.name}` : `WLED ${settings.wledHost}`;
   } else if (settings.hardwareBackend === 'bridge') {
-    protocolBadge.textContent = bridgeDriver.getBackendDetail() || 'Wi-Fi Bridge';
+    protocolBadge.textContent = bridgeDriver.getBackendDetail() || 'Universal Bridge';
   } else {
-    protocolBadge.textContent = `Adalight ${settings.baudRate}`;
+    protocolBadge.textContent = `${settings.serialProtocol.toUpperCase()} ${settings.baudRate}`;
   }
 }
 
@@ -392,12 +424,19 @@ function syncAllControlsFromSettings(): void {
   speedValue.textContent = `${settings.animationSpeed.toFixed(2).replace(/\.00$/, '.0')}x`;
   ledCountInput.value = String(settings.ledCount);
   ledCountBadge.textContent = `${settings.ledCount} LEDs`;
+  chipsetSelect.value = settings.chipset;
   colorOrderSelect.value = settings.colorOrder;
+  maxCurrentSelect.value = String(settings.maxCurrentMa);
+  serialProtocolSelect.value = settings.serialProtocol;
   baudRateSelect.value = String(settings.baudRate);
   backendSelect.value = settings.hardwareBackend;
   msiHeaderSelect.value = settings.msiHeader;
+  asusChannelSelect.value = String(settings.asusChannel);
+  wledHostInput.value = settings.wledHost;
   bridgeUrlInput.value = settings.bridgeUrl;
   gammaToggle.checked = settings.applyGamma;
+  gammaValueInput.value = String(settings.gammaValue);
+  gammaValueLabel.textContent = settings.gammaValue.toFixed(1);
   sceneDurInput.value = String(settings.sceneDuration);
   sceneDurValue.textContent = `${settings.sceneDuration} seconds`;
   crossfadeInput.value = String(settings.crossfadeDuration);
@@ -883,10 +922,38 @@ function initUI(): void {
     }
     if (settings.hardwareBackend === 'webhid-msi') {
       await webHidDriver.connect(settings.ledCount, settings.msiHeader);
+    } else if (settings.hardwareBackend === 'webhid-asus') {
+      await asusHidDriver.connect(settings.asusChannel);
+    } else if (settings.hardwareBackend === 'wled') {
+      const info = await wledDriver.connect(settings.wledHost);
+      if (info && info.ledCount > 0 && info.ledCount !== settings.ledCount) {
+        applyLedCount(info.ledCount);
+      }
+      if (info?.isRgbw && settings.colorOrder !== 'GRBW' && settings.colorOrder !== 'RGBW') {
+        settings.colorOrder = 'RGBW';
+        colorOrderSelect.value = 'RGBW';
+        saveSettings();
+      }
     } else if (settings.hardwareBackend === 'bridge') {
-      await bridgeDriver.connect(settings.bridgeUrl);
+      const ok = await bridgeDriver.connect(settings.bridgeUrl);
+      if (ok) {
+        const zones = await bridgeDriver.fetchOpenRgbDevices();
+        if (zones.length > 0) {
+          openRgbTargetRow.classList.remove('hidden');
+          openRgbTargetSelect.innerHTML =
+            '<option value="-1:-1">All Detected OpenRGB Devices</option>' +
+            zones
+              .map(
+                (z) =>
+                  `<option value="${z.deviceIndex}:${z.zoneIndex}">${z.deviceName} — ${z.zoneName} (${z.ledCount} LEDs)</option>`
+              )
+              .join('');
+        } else {
+          openRgbTargetRow.classList.add('hidden');
+        }
+      }
     } else {
-      await serialDriver.connect(settings.baudRate);
+      await serialDriver.connect(settings.baudRate, settings.serialProtocol);
     }
   });
 
@@ -1111,7 +1178,7 @@ function initUI(): void {
   });
 
   const applyLedCount = (count: number, segs?: number) => {
-    const clamped = Math.max(10, Math.min(600, count));
+    const clamped = Math.max(10, Math.min(1000, count));
     settings.ledCount = clamped;
     if (segs) {
       settings.stripSegments = segs;
@@ -1136,6 +1203,22 @@ function initUI(): void {
     applyLedCount(parseInt(ledCountInput.value, 10) || 96);
   });
 
+  chipsetSelect.addEventListener('change', () => {
+    const id = chipsetSelect.value as LedChipsetId;
+    settings.chipset = id;
+    const preset = LED_CHIPSET_PRESETS.find((p) => p.id === id);
+    if (preset) {
+      settings.colorOrder = preset.colorOrder;
+      colorOrderSelect.value = preset.colorOrder;
+    }
+    saveSettings();
+  });
+
+  maxCurrentSelect.addEventListener('change', () => {
+    settings.maxCurrentMa = parseInt(maxCurrentSelect.value, 10) || 0;
+    saveSettings();
+  });
+
   msiHeaderSelect.addEventListener('change', () => {
     settings.msiHeader = msiHeaderSelect.value as MsiHeaderId;
     webHidDriver.setHeader(settings.msiHeader);
@@ -1143,8 +1226,22 @@ function initUI(): void {
     saveSettings();
   });
 
+  asusChannelSelect.addEventListener('change', () => {
+    settings.asusChannel = parseInt(asusChannelSelect.value, 10) || 0;
+    asusHidDriver.setChannel(settings.asusChannel);
+    updateProtocolBadge();
+    saveSettings();
+  });
+
+  serialProtocolSelect.addEventListener('change', () => {
+    settings.serialProtocol = serialProtocolSelect.value as SerialProtocol;
+    serialDriver.setProtocol(settings.serialProtocol);
+    updateProtocolBadge();
+    saveSettings();
+  });
+
   colorOrderSelect.addEventListener('change', () => {
-    settings.colorOrder = colorOrderSelect.value as any;
+    settings.colorOrder = colorOrderSelect.value as ColorOrder;
     saveSettings();
   });
 
@@ -1154,13 +1251,30 @@ function initUI(): void {
     saveSettings();
   });
 
+  wledHostInput.addEventListener('change', () => {
+    settings.wledHost = wledHostInput.value.trim() || '192.168.1.50';
+    updateProtocolBadge();
+    saveSettings();
+  });
+
   bridgeUrlInput.addEventListener('change', () => {
     settings.bridgeUrl = bridgeUrlInput.value.trim() || 'http://localhost:8080';
     saveSettings();
   });
 
+  openRgbTargetSelect.addEventListener('change', async () => {
+    const [dStr, zStr] = openRgbTargetSelect.value.split(':');
+    await bridgeDriver.selectOpenRgbTarget(parseInt(dStr, 10), parseInt(zStr, 10));
+  });
+
   gammaToggle.addEventListener('change', () => {
     settings.applyGamma = gammaToggle.checked;
+    saveSettings();
+  });
+
+  gammaValueInput.addEventListener('input', () => {
+    settings.gammaValue = parseFloat(gammaValueInput.value);
+    gammaValueLabel.textContent = settings.gammaValue.toFixed(1);
     saveSettings();
   });
 
@@ -1383,7 +1497,9 @@ function animate(now: number) {
 
     const activeHw = getAnyConnectedBackend();
     if (activeHw === 'webhid-msi') txFpsBadge.textContent = `TX ${webHidDriver.getTxFps()} FPS`;
+    else if (activeHw === 'webhid-asus') txFpsBadge.textContent = `TX ${asusHidDriver.getTxFps()} FPS`;
     else if (activeHw === 'serial') txFpsBadge.textContent = `TX ${serialDriver.getTxFps()} FPS`;
+    else if (activeHw === 'wled') txFpsBadge.textContent = `TX ${wledDriver.getTxFps()} FPS`;
     else if (activeHw === 'bridge') txFpsBadge.textContent = `TX ${bridgeDriver.getTxFps()} FPS`;
   }
 
@@ -1447,14 +1563,24 @@ function animate(now: number) {
     framePixels = new Array<RGB>(settings.ledCount).fill([0, 0, 0]);
   }
 
-  // 1. Render to Virtual Simulator Canvas (exact match for direction, offset, white balance & brightness)
+  // 1. Power limiter estimate & Virtual Simulator Canvas
+  const pScale = computePowerLimitScale(framePixels, effectiveBrightness, settings.maxCurrentMa, settings.whiteBalance);
+  const limitedBrightness = effectiveBrightness * pScale;
+  if (frameCount === 1) {
+    const estMa = estimateFrameCurrentMa(framePixels, limitedBrightness, settings.whiteBalance);
+    const estAmps = (estMa / 1000).toFixed(2);
+    powerDrawBadge.textContent = pScale < 0.99 ? `⚡${estAmps}A (Cap)` : `~${estAmps}A`;
+  }
+
   const previewPixels = remapStripPixels(framePixels, settings.reverseStrip, settings.startOffset).map(
     ([r, g, b]) => [r * settings.whiteBalance[0], g * settings.whiteBalance[1], b * settings.whiteBalance[2]] as RGB
   );
-  virtualStrip.render(previewPixels, effectiveBrightness);
+  virtualStrip.render(previewPixels, limitedBrightness);
 
   // 2. Stream to Active Physical Hardware Backend
   const hwOpts = {
+    gammaValue: settings.gammaValue,
+    maxCurrentMa: settings.maxCurrentMa,
     whiteBalance: settings.whiteBalance,
     reverse: settings.reverseStrip,
     startOffset: settings.startOffset,
@@ -1462,8 +1588,12 @@ function animate(now: number) {
 
   if (webHidDriver.getStatus() === 'connected') {
     webHidDriver.sendFrame(framePixels, effectiveBrightness, settings.colorOrder, settings.applyGamma, hwOpts);
+  } else if (asusHidDriver.getStatus() === 'connected') {
+    asusHidDriver.sendFrame(framePixels, effectiveBrightness, settings.colorOrder, settings.applyGamma, hwOpts);
   } else if (serialDriver.getStatus() === 'connected') {
     serialDriver.sendFrame(framePixels, effectiveBrightness, settings.colorOrder, settings.applyGamma, hwOpts);
+  } else if (wledDriver.getStatus() === 'connected') {
+    wledDriver.sendFrame(framePixels, effectiveBrightness, settings.colorOrder, settings.applyGamma, hwOpts);
   } else if (bridgeDriver.getStatus() === 'connected') {
     bridgeDriver.sendFrame(framePixels, effectiveBrightness, settings.colorOrder, settings.applyGamma, hwOpts);
   }

@@ -1,4 +1,4 @@
-import { ConnectionStatus, MsiHeaderId, RGB } from '../types';
+import { ColorOrder, ConnectionStatus, MsiHeaderId, RGB } from '../types';
 import {
   encodeMsi761ConfigReport,
   encodeMsi761FrameReport,
@@ -167,7 +167,7 @@ export class WebHidMsiDriver {
   public async sendFrame(
     pixels: RGB[],
     brightness: number,
-    colorOrder: 'RGB' | 'GRB' | 'BGR' = 'RGB',
+    colorOrder: ColorOrder = 'RGB',
     applyGamma = true,
     extra: Partial<FrameEncodeOptions> = {}
   ): Promise<void> {
@@ -194,6 +194,8 @@ export class WebHidMsiDriver {
         brightness,
         colorOrder,
         applyGamma,
+        gammaValue: extra.gammaValue,
+        maxCurrentMa: extra.maxCurrentMa,
         whiteBalance: extra.whiteBalance,
         reverse: extra.reverse,
         startOffset: extra.startOffset,

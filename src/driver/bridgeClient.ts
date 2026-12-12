@@ -1,10 +1,12 @@
-import { ConnectionStatus, RGB } from '../types';
-import { encodeRawRgbBytes, FrameEncodeOptions } from './protocol';
+import { ColorOrder, ConnectionStatus, RGB } from '../types';
+import { encodeRawRgbBytes, FrameEncodeOptions, isRgbwColorOrder } from './protocol';
 
-export interface BridgeStatusInfo {
-  backend: string;
-  connected: boolean;
-  detail: string;
+export interface OpenRgbZoneOption {
+  deviceIndex: number;
+  deviceName: string;
+  zoneIndex: number;
+  zoneName: string;
+  ledCount: number;
 }
 
 /**
@@ -70,18 +72,32 @@ export class BridgeClientDriver {
         throw new Error(`Bridge responded with HTTP ${res.status}`);
       }
       const data = await res.json();
-      const active = Boolean(data.msi_connected || data.serial_connected);
+      const active = Boolean(
+        data.msi_connected ||
+        data.serial_connected ||
+        data.openrgb_connected ||
+        data.wled_udp_connected ||
+        data.ddp_connected ||
+        data.artnet_connected ||
+        data.sacn_connected
+      );
       if (!active) {
-        throw new Error('Bridge is online, but no hardware backend is attached (run bridge.py --msi-jargb 1 or --serial-port COMx).');
+        throw new Error(
+          'Bridge is online, but no hardware output is attached (start bridge.py with --msi-jargb, --openrgb, --serial-port, --wled-ip, --ddp-ip, --artnet-ip, or --sacn-ip).'
+        );
       }
 
-      if (data.msi_connected) {
-        this.backendDetail = `Bridge → MSI ${data.msi_header || 'JARGB_V2_1'}`;
-        this.minIntervalMs = 50; // MSI HID naturally blocks ~93ms
-      } else {
-        this.backendDetail = `Bridge → Serial ${data.serial_port}`;
-        this.minIntervalMs = 30;
-      }
+      const tags: string[] = [];
+      if (data.msi_connected) tags.push(`MSI ${data.msi_header || 'JARGB_V2_1'}`);
+      if (data.openrgb_connected) tags.push(`OpenRGB (${data.openrgb_target || 'All'})`);
+      if (data.serial_connected) tags.push(`Serial ${data.serial_port}`);
+      if (data.wled_udp_connected) tags.push(`WLED UDP ${data.wled_ip}`);
+      if (data.ddp_connected) tags.push(`DDP ${data.ddp_ip}`);
+      if (data.artnet_connected) tags.push(`Art-Net ${data.artnet_ip}`);
+      if (data.sacn_connected) tags.push(`sACN ${data.sacn_ip}`);
+
+      this.backendDetail = `Bridge → ${tags.join(' + ')}`;
+      this.minIntervalMs = data.msi_connected ? 50 : 18; // Up to ~55 FPS for UDP/DDP/Art-Net/sACN/OpenRGB!
 
       this.txCount = 0;
       this.lastTxFpsTime = performance.now();
@@ -115,10 +131,36 @@ export class BridgeClientDriver {
     this.updateStatus('disconnected', 'Disconnected');
   }
 
+  public async fetchOpenRgbDevices(): Promise<OpenRgbZoneOption[]> {
+    if (this.status !== 'connected') return [];
+    try {
+      const res = await fetch(`${this.baseUrl}/api/openrgb/devices`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data?.zones) ? data.zones : [];
+    } catch {
+      return [];
+    }
+  }
+
+  public async selectOpenRgbTarget(deviceIndex: number, zoneIndex: number): Promise<boolean> {
+    if (this.status !== 'connected') return false;
+    try {
+      const res = await fetch(`${this.baseUrl}/api/openrgb/select`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_index: deviceIndex, zone_index: zoneIndex }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
   public async sendFrame(
     pixels: RGB[],
     brightness: number,
-    colorOrder: 'RGB' | 'GRB' | 'BGR' = 'RGB',
+    colorOrder: ColorOrder = 'RGB',
     applyGamma = true,
     extra: Partial<FrameEncodeOptions> = {}
   ): Promise<void> {
@@ -132,12 +174,15 @@ export class BridgeClientDriver {
     }
     this.lastSendTime = now;
 
+    const bpp = isRgbwColorOrder(colorOrder) ? 4 : 3;
     this.rawBuf = encodeRawRgbBytes(
       pixels,
       {
         brightness,
         colorOrder,
         applyGamma,
+        gammaValue: extra.gammaValue,
+        maxCurrentMa: extra.maxCurrentMa,
         whiteBalance: extra.whiteBalance,
         reverse: extra.reverse,
         startOffset: extra.startOffset,
@@ -146,13 +191,16 @@ export class BridgeClientDriver {
       0
     );
 
-    const payload = this.rawBuf.slice(0, pixels.length * 3);
+    const payload = this.rawBuf.slice(0, pixels.length * bpp);
 
     try {
       this.isSending = true;
       const res = await fetch(`${this.baseUrl}/api/frame`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/octet-stream' },
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-Bytes-Per-Pixel': String(bpp),
+        },
         body: payload,
       });
       if (!res.ok) {

@@ -115,11 +115,30 @@ python bridge.py --serial-port COM5 --baud 115200
 
 ---
 
-## 🔌 Hardware Compatibility & Protocol
+## 🔌 Universal Hardware Compatibility Matrix (v2.1)
 
-* **Supported Microcontrollers:** Arduino Nano/Uno, ESP8266, ESP32, Raspberry Pi Pico, CH340 / CP2102 / FTDI USB-to-Serial bridges.
-* **Supported LED Chips:** WS2812B, WS2811, SK6812, APA102.
-* **Adalight Protocol:** 6-byte header `['A', 'd', 'a', hi, lo, chk]` where `chk = hi ^ lo ^ 0x55` at 115,200 baud (8N1).
+### 1. Addressable LED Chipsets & Pixel Formats
+* **All 6 RGB Byte Orders:** `RGB`, `GRB`, `BGR`, `BRG`, `RBG`, `GBR`
+* **4-Channel RGBW Strips:** `GRBW` and `RGBW` with automatic RGB → RGBW white extraction (`SK6812 RGBW`, `WS2814`, `TM1814`)
+* **Supported LED Chips:** `WS2812B` / `NeoPixel`, `SK6812` (RGB & RGBW), `WS2811` (12V `BRG`), `WS2813`, `WS2815` (12V dual-data), `APA102` / `SK9822` / `HD107S` (DotStar SPI), `UCS1903`
+* **Safety:** Built-in **Smart Current / Power Limiter** (500 mA USB 2.0 → 3,000 mA Motherboard Header → 10,000 mA External PSU) + live amperage estimate + adjustable Gamma (`1.0–2.8`).
+
+### 2. Motherboards & PC RGB Ecosystems
+| Motherboard / Brand | How to Connect | Zero-Install? |
+|---|---|---|
+| **MSI 800-Series** (X870 / X870E / B850 / B840 / Z890 / B860) | **WebHID** (`MSI Motherboard ARGB`) or `bridge.py --msi-jargb 1` | Yes (Chrome/Edge) |
+| **ASUS Aura USB** (ROG Strix / TUF / Prime / ProArt Z590–Z890, X570–X870, B550–B850) | **WebHID** (`ASUS Aura Motherboard`) or `bridge.py --openrgb` | Yes (Chrome/Edge) |
+| **Gigabyte RGB Fusion 2.0, ASRock Polychrome, Older MSI, EVGA, Biostar** | `bridge.py --openrgb` (with live Device/Zone picker in the Web UI!) | Via OpenRGB SDK |
+| **PC RGB Hubs & Peripherals** (Corsair iCUE, Razer Chroma ARGB, Lian Li, NZXT, Cooler Master, GPUs, RAM) | `bridge.py --openrgb` | Via OpenRGB SDK |
+
+### 3. Microcontrollers & Dedicated LED Controllers
+| Controller / Ecosystem | Protocol | Connection |
+|---|---|---|
+| **Arduino Uno / Nano / Mega, ESP32, ESP8266, RP2040 / Raspberry Pi Pico, Teensy, STM32** | **Adalight** & **TPM2** | **Web Serial** (direct USB / Android OTG) or `bridge.py --serial-port COMx --serial-protocol adalight\|tpm2` — flash [`firmware/open_ambilight_universal.ino`](./firmware/open_ambilight_universal.ino) |
+| **WLED** (ESP32, ESP8266, Athom, QuinLED Dig-Uno/Dig-Quad, Gledopto, MagWLED) | **HTTP JSON** & **60 FPS UDP DRGB/DNRGB/DRGBW** | **Direct Wi-Fi** (`WLED Wi-Fi Controller`) or `bridge.py --wled-ip <IP>` |
+| **QuinLED, Falcon, Kulp, FPP, xLights, ESPixelStick** | **DDP (UDP 4048)** | `bridge.py --ddp-ip <IP>` |
+| **PixLite, Advatek, Madrix, Commercial DMX Pixel Controllers** | **Art-Net 4 (UDP 6454)** | `bridge.py --artnet-ip <IP> --artnet-universe 0` |
+| **Falcon F16V4, Kulp, HolidayCoro, ESPixelStick, WLED** | **sACN / E1.31 (UDP 5568)** | `bridge.py --sacn-ip <IP> --sacn-universe 1` |
 
 ---
 

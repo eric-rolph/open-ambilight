@@ -8,7 +8,13 @@ export type PreviewLayout = 'strips' | 'monitor' | 'strip';
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
-export type HardwareBackend = 'webhid-msi' | 'serial' | 'bridge';
+export type HardwareBackend = 'webhid-msi' | 'webhid-asus' | 'serial' | 'wled' | 'bridge';
+
+export type SerialProtocol = 'adalight' | 'tpm2';
+
+export type ColorOrder = 'RGB' | 'GRB' | 'BGR' | 'BRG' | 'RBG' | 'GBR' | 'GRBW' | 'RGBW';
+
+export type LedChipsetId = 'standard_rgb' | 'ws2812b' | 'sk6812_rgbw' | 'ws2811_12v' | 'ws2815' | 'apa102';
 
 export type MsiHeaderId = 'jargb1' | 'jargb2' | 'jargb3' | 'jaf';
 
@@ -52,8 +58,12 @@ export interface AppSettings {
   isPowerOn: boolean;
   animationSpeed: number; // 0.25 to 2.5
   baudRate: number;
-  colorOrder: 'RGB' | 'GRB' | 'BGR';
+  serialProtocol: SerialProtocol;
+  chipset: LedChipsetId;
+  colorOrder: ColorOrder;
   applyGamma: boolean;
+  gammaValue: number; // 1.0 to 2.8
+  maxCurrentMa: number; // 0 = unlimited, else safe mA cap (e.g. 3000 for JARGB_V2)
   sceneDuration: number; // default per scene in playlist
   crossfadeDuration: number;
   shufflePlaylist: boolean;
@@ -75,5 +85,7 @@ export interface AppSettings {
   whiteBalance: [number, number, number];
   hardwareBackend: HardwareBackend;
   msiHeader: MsiHeaderId;
+  asusChannel: number; // 0, 1, 2 for ASUS Aura Gen2 ARGB headers
+  wledHost: string; // e.g. 192.168.1.50 or wled.local
   bridgeUrl: string;
 }

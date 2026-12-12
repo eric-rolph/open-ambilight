@@ -1,9 +1,14 @@
 """
-Open Ambilight v2.0 - Universal Wi-Fi & Local Hardware Bridge.
-Serves the built web UI (dist/) and forwards RGB frames posted to POST /api/frame
-directly to either:
-  1) MSI Mystic Light 761-byte Motherboard ARGB headers (JARGB_V2_1/2/3, JAF) via native HID
-  2) USB-attached Adalight Serial LED strips (Arduino / CH340) via pyserial
+Open Ambilight v2.1 - Universal Hardware & Network LED Bridge.
+Serves the built web UI (dist/) and forwards RGB/RGBW frames posted to POST /api/frame
+simultaneously to any combination of:
+  1) MSI Mystic Light 761-byte Motherboard ARGB (--msi-jargb 1|2|3|jaf)
+  2) Universal PC RGB via OpenRGB SDK (--openrgb) -> ASUS, Gigabyte, ASRock, MSI, Corsair, Razer, Lian Li, NZXT, GPUs, RAM
+  3) USB Serial Microcontrollers (--serial-port COMx --serial-protocol adalight|tpm2) -> Arduino, ESP32, ESP8266, RP2040, Teensy
+  4) WLED 60 FPS Realtime UDP (--wled-ip <IP>) -> DRGB / DNRGB / DRGBW on UDP 21324
+  5) DDP 60 FPS (--ddp-ip <IP>) -> Distributed Display Protocol on UDP 4048 (WLED, QuinLED, Falcon, Kulp, FPP, ESPixelStick)
+  6) Art-Net DMX 60 FPS (--artnet-ip <IP>) -> Multi-universe Art-Net 4 on UDP 6454 (PixLite, Advatek, Madrix, Stage/DMX)
+  7) sACN / E1.31 60 FPS (--sacn-ip <IP>) -> Multi-universe Streaming ACN on UDP 5568 (Falcon F16V4, HolidayCoro, ESPixelStick)
 """
 
 from __future__ import annotations
@@ -14,8 +19,10 @@ import http.server
 import json
 import os
 import socket
+import struct
 import threading
 import time
+import uuid
 from typing import Any
 
 
@@ -41,6 +48,21 @@ def get_local_ip() -> str:
     finally:
         s.close()
     return ip
+
+
+def strip_white_to_rgb(raw: bytes, bpp: int) -> bytes:
+    """Convert 4-byte RGBW/GRBW back to 3-byte RGB for 3-channel-only controllers."""
+    if bpp == 3:
+        return raw
+    out = bytearray((len(raw) // 4) * 3)
+    oi = 0
+    for i in range(0, len(raw) - 3, 4):
+        w = raw[i + 3]
+        out[oi] = min(255, raw[i] + w)
+        out[oi + 1] = min(255, raw[i + 1] + w)
+        out[oi + 2] = min(255, raw[i + 2] + w)
+        oi += 3
+    return bytes(out)
 
 
 class Msi761Bridge:
@@ -87,9 +109,7 @@ class Msi761Bridge:
                 continue
 
         if hid is None:
-            raise SystemExit(
-                "Could not locate hidapi DLL (pass --hidapi-dll <path-to-hidapi-hotplug.dll>)."
-            )
+            raise SystemExit("Could not locate hidapi DLL (pass --hidapi-dll <path-to-hidapi-hotplug.dll>).")
 
         hid.hid_init.restype = ctypes.c_int
         hid.hid_open.argtypes = [ctypes.c_ushort, ctypes.c_ushort, ctypes.c_wchar_p]
@@ -108,7 +128,6 @@ class Msi761Bridge:
         self._hid = hid
         self._dev = dev
 
-        # Read-enable + 0x50 configuration matching OpenRGB MSIMotherboard761Controller
         rbuf = (ctypes.c_ubyte * 290)()
         rbuf[0] = 0x50
         hid.hid_get_feature_report(dev, rbuf, 290)
@@ -146,8 +165,11 @@ class Msi761Bridge:
     def connected(self) -> bool:
         return self._dev is not None
 
-    def send_rgb_bytes(self, rgb_bytes: bytes) -> int:
-        if not self.connected or len(rgb_bytes) < 3 or len(rgb_bytes) % 3 != 0:
+    def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
+        if not self.connected:
+            return 0
+        rgb_bytes = strip_white_to_rgb(raw_bytes, bpp)
+        if len(rgb_bytes) < 3:
             return 0
         num_leds = min(240, len(rgb_bytes) // 3)
         payload = bytearray(rgb_bytes[: num_leds * 3])
@@ -176,37 +198,152 @@ class Msi761Bridge:
                 self._dev = None
 
 
-class SerialBridge:
-    """Thread-safe optional pyserial Adalight output bridge."""
+class OpenRgbBridge:
+    """Universal Motherboard & PC RGB Bridge via OpenRGB SDK (ASUS, Gigabyte, ASRock, MSI, Corsair, Razer, Lian Li, NZXT)."""
 
-    def __init__(self, port: str | None = None, baudrate: int = 115200) -> None:
+    def __init__(self, enabled: bool = False, host: str = "127.0.0.1", port: int = 6742,
+                 device_idx: int = -1, zone_idx: int = -1) -> None:
+        self._lock = threading.Lock()
+        self._cli: Any = None
+        self._rgb_color_cls: Any = None
+        self.device_idx = device_idx
+        self.zone_idx = zone_idx
+        self.target_label = "All Devices"
+        if not enabled:
+            return
+        try:
+            from openrgb import OpenRGBClient  # type: ignore[import-untyped]
+            from openrgb.utils import RGBColor  # type: ignore[import-untyped]
+        except ImportError as exc:
+            raise SystemExit("openrgb-python is required for --openrgb: pip install openrgb-python") from exc
+
+        self._cli = OpenRGBClient(address=host, port=port, name="OpenAmbilightBridge")
+        self._rgb_color_cls = RGBColor
+        for d in self._cli.devices:
+            try:
+                d.set_mode("Direct")
+            except Exception:
+                pass
+        self._update_label()
+
+    def _update_label(self) -> None:
+        if not self._cli:
+            self.target_label = ""
+            return
+        if 0 <= self.device_idx < len(self._cli.devices):
+            dev = self._cli.devices[self.device_idx]
+            if 0 <= self.zone_idx < len(dev.zones):
+                self.target_label = f"{dev.name} / {dev.zones[self.zone_idx].name}"
+            else:
+                self.target_label = dev.name
+        else:
+            self.target_label = f"All ({len(self._cli.devices)} devices)"
+
+    @property
+    def connected(self) -> bool:
+        return self._cli is not None
+
+    def list_zones(self) -> list[dict[str, Any]]:
+        if not self._cli:
+            return []
+        zones: list[dict[str, Any]] = []
+        with self._lock:
+            for d_idx, dev in enumerate(self._cli.devices):
+                for z_idx, z in enumerate(dev.zones):
+                    zones.append({
+                        "deviceIndex": d_idx,
+                        "deviceName": dev.name,
+                        "zoneIndex": z_idx,
+                        "zoneName": z.name,
+                        "ledCount": len(z.leds),
+                    })
+        return zones
+
+    def select_target(self, device_idx: int, zone_idx: int) -> None:
+        with self._lock:
+            self.device_idx = device_idx
+            self.zone_idx = zone_idx
+            self._update_label()
+
+    def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
+        if not self.connected:
+            return 0
+        rgb_bytes = strip_white_to_rgb(raw_bytes, bpp)
+        num_src = len(rgb_bytes) // 3
+        if num_src == 0:
+            return 0
+        RGBColor = self._rgb_color_cls
+        src_colors = [RGBColor(rgb_bytes[i * 3], rgb_bytes[i * 3 + 1], rgb_bytes[i * 3 + 2]) for i in range(num_src)]
+
+        def map_to_len(n: int) -> list[Any]:
+            if n <= 0:
+                return []
+            if n == num_src:
+                return src_colors
+            return [src_colors[min(num_src - 1, int(i * num_src / n))] for i in range(n)]
+
+        with self._lock:
+            try:
+                if 0 <= self.device_idx < len(self._cli.devices):
+                    dev = self._cli.devices[self.device_idx]
+                    if 0 <= self.zone_idx < len(dev.zones):
+                        z = dev.zones[self.zone_idx]
+                        if len(z.leds) > 0:
+                            z.set_colors(map_to_len(len(z.leds)), fast=True)
+                    elif len(dev.leds) > 0:
+                        dev.set_colors(map_to_len(len(dev.leds)), fast=True)
+                else:
+                    for dev in self._cli.devices:
+                        if len(dev.leds) > 0:
+                            dev.set_colors(map_to_len(len(dev.leds)), fast=True)
+            except Exception:
+                pass
+        return num_src
+
+    def close(self) -> None:
+        with self._lock:
+            if self._cli is not None:
+                try:
+                    self._cli.disconnect()
+                except Exception:
+                    pass
+                self._cli = None
+
+
+class SerialBridge:
+    """Thread-safe pyserial bridge supporting both Adalight and TPM2 protocols."""
+
+    def __init__(self, port: str | None = None, baudrate: int = 115200, protocol: str = "adalight") -> None:
         self.port_name = port
         self.baudrate = baudrate
+        self.protocol = protocol.lower()
         self._lock = threading.Lock()
         self._ser: Any = None
         if port:
             try:
                 import serial  # type: ignore[import-untyped]
             except ImportError as exc:
-                raise SystemExit(
-                    "pyserial is required when --serial-port is specified: pip install pyserial"
-                ) from exc
+                raise SystemExit("pyserial is required for --serial-port: pip install pyserial") from exc
             self._ser = serial.Serial(port, baudrate=baudrate, timeout=0.5)
-            time.sleep(1.8)  # Allow Arduino/CH340 bootloader reset
+            time.sleep(1.8)
 
     @property
     def connected(self) -> bool:
         return self._ser is not None and bool(getattr(self._ser, "is_open", False))
 
-    def send_rgb_bytes(self, rgb_bytes: bytes) -> int:
-        if not self.connected or len(rgb_bytes) < 3 or len(rgb_bytes) % 3 != 0:
+    def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
+        if not self.connected or len(raw_bytes) < bpp or len(raw_bytes) % bpp != 0:
             return 0
-        num_leds = len(rgb_bytes) // 3
-        count = num_leds - 1
-        hi = (count >> 8) & 0xFF
-        lo = count & 0xFF
-        chk = hi ^ lo ^ 0x55
-        packet = bytes([0x41, 0x64, 0x61, hi, lo, chk]) + rgb_bytes
+        num_leds = len(raw_bytes) // bpp
+        if self.protocol == "tpm2":
+            plen = len(raw_bytes)
+            packet = bytes([0xC9, 0xDA, (plen >> 8) & 0xFF, plen & 0xFF]) + raw_bytes + b"\x36"
+        else:
+            count = num_leds - 1
+            hi = (count >> 8) & 0xFF
+            lo = count & 0xFF
+            chk = hi ^ lo ^ 0x55
+            packet = bytes([0x41, 0x64, 0x61, hi, lo, chk]) + raw_bytes
         with self._lock:
             self._ser.write(packet)
         return num_leds
@@ -221,17 +358,214 @@ class SerialBridge:
                 self._ser = None
 
 
+class WledUdpBridge:
+    """60 FPS WLED Realtime UDP sender (DRGB / DNRGB / DRGBW on port 21324)."""
+
+    def __init__(self, ip: str | None = None, port: int = 21324, timeout_sec: int = 5) -> None:
+        self.ip = ip
+        self.port = port
+        self.timeout_sec = max(1, min(255, timeout_sec))
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if ip else None
+
+    @property
+    def connected(self) -> bool:
+        return self._sock is not None and bool(self.ip)
+
+    def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
+        if not self.connected or len(raw_bytes) < bpp:
+            return 0
+        num_leds = len(raw_bytes) // bpp
+        if bpp == 4 and num_leds <= 367:
+            # Protocol 3: DRGBW
+            pkt = bytes([3, self.timeout_sec]) + raw_bytes
+            self._sock.sendto(pkt, (self.ip, self.port))
+        elif bpp == 3 and num_leds <= 490:
+            # Protocol 2: DRGB
+            pkt = bytes([2, self.timeout_sec]) + raw_bytes
+            self._sock.sendto(pkt, (self.ip, self.port))
+        else:
+            # Protocol 4: DNRGB (multi-packet chunked for >490 LEDs)
+            rgb_bytes = strip_white_to_rgb(raw_bytes, bpp)
+            total = len(rgb_bytes) // 3
+            chunk_leds = 489
+            for start in range(0, total, chunk_leds):
+                end = min(total, start + chunk_leds)
+                hdr = bytes([4, self.timeout_sec, (start >> 8) & 0xFF, start & 0xFF])
+                self._sock.sendto(hdr + rgb_bytes[start * 3 : end * 3], (self.ip, self.port))
+        return num_leds
+
+    def close(self) -> None:
+        if self._sock:
+            self._sock.close()
+            self._sock = None
+
+
+class DdpBridge:
+    """60 FPS Distributed Display Protocol (DDP, UDP port 4048) — WLED, QuinLED, Falcon, Kulp, FPP, xLights."""
+
+    def __init__(self, ip: str | None = None, port: int = 4048) -> None:
+        self.ip = ip
+        self.port = port
+        self._seq = 1
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if ip else None
+
+    @property
+    def connected(self) -> bool:
+        return self._sock is not None and bool(self.ip)
+
+    def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
+        if not self.connected or len(raw_bytes) < bpp:
+            return 0
+        data_type = 0x1B if bpp == 4 else 0x0B  # RGBW 8-bit vs RGB 8-bit
+        max_payload = 1440  # Divisible by 3 and 4, fits standard 1500 MTU
+        total_len = len(raw_bytes)
+        for offset in range(0, total_len, max_payload):
+            chunk = raw_bytes[offset : offset + max_payload]
+            is_last = (offset + len(chunk)) >= total_len
+            flags = 0x41 if is_last else 0x40  # VER1 + PUSH on last packet
+            header = struct.pack("!BBBBIH", flags, self._seq & 0x0F, data_type, 1, offset, len(chunk))
+            self._sock.sendto(header + chunk, (self.ip, self.port))
+        self._seq = (self._seq % 15) + 1
+        return total_len // bpp
+
+    def close(self) -> None:
+        if self._sock:
+            self._sock.close()
+            self._sock = None
+
+
+class ArtNetBridge:
+    """60 FPS Art-Net 4 ArtDmx sender (UDP port 6454) with automatic multi-universe splitting."""
+
+    def __init__(self, ip: str | None = None, start_universe: int = 0, port: int = 6454) -> None:
+        self.ip = ip
+        self.start_universe = start_universe
+        self.port = port
+        self._seq = 1
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if ip else None
+
+    @property
+    def connected(self) -> bool:
+        return self._sock is not None and bool(self.ip)
+
+    def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
+        if not self.connected or len(raw_bytes) < bpp:
+            return 0
+        # 510 bytes/universe for RGB (170 LEDs), 512 bytes/universe for RGBW (128 LEDs)
+        per_uni = 512 if bpp == 4 else 510
+        uni = self.start_universe
+        for offset in range(0, len(raw_bytes), per_uni):
+            chunk = raw_bytes[offset : offset + per_uni]
+            if len(chunk) % 2 == 1:
+                chunk += b"\x00"
+            hdr = (
+                b"Art-Net\x00"
+                + struct.pack("<H", 0x5000)  # OpDmx
+                + struct.pack(">H", 14)      # ProtVer 14
+                + bytes([self._seq & 0xFF, 0])
+                + struct.pack("<H", uni)
+                + struct.pack(">H", len(chunk))
+            )
+            self._sock.sendto(hdr + chunk, (self.ip, self.port))
+            uni += 1
+        self._seq = (self._seq % 255) + 1
+        return len(raw_bytes) // bpp
+
+    def close(self) -> None:
+        if self._sock:
+            self._sock.close()
+            self._sock = None
+
+
+class SacnBridge:
+    """60 FPS Streaming ACN / E1.31 sender (UDP port 5568) with automatic multi-universe splitting."""
+
+    def __init__(self, ip: str | None = None, start_universe: int = 1, port: int = 5568) -> None:
+        self.ip = ip
+        self.start_universe = max(1, start_universe)
+        self.port = port
+        self._cid = uuid.uuid4().bytes
+        self._seq = 0
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if ip else None
+
+    @property
+    def connected(self) -> bool:
+        return self._sock is not None and bool(self.ip)
+
+    def _build_e131_packet(self, universe: int, dmx_data: bytes) -> bytes:
+        prop_count = 1 + len(dmx_data)  # Start code (0x00) + channel bytes
+        dmp_len = 10 + prop_count
+        framing_len = 77 + dmp_len
+        root_len = 22 + framing_len
+
+        root = (
+            struct.pack(">HH", 0x0010, 0x0000)
+            + b"ASC-E1.17\x00\x00\x00"
+            + struct.pack(">H", 0x7000 | root_len)
+            + struct.pack(">I", 0x00000004)
+            + self._cid
+        )
+        source_name = b"Open Ambilight Studio".ljust(64, b"\x00")
+        framing = (
+            struct.pack(">H", 0x7000 | framing_len)
+            + struct.pack(">I", 0x00000002)
+            + source_name
+            + struct.pack(">BHBHBB", 100, 0, self._seq & 0xFF, 0, (universe >> 8) & 0xFF, universe & 0xFF)
+        )
+        # Note: Framing universe is big-endian uint16 right after options byte
+        framing = (
+            struct.pack(">H", 0x7000 | framing_len)
+            + struct.pack(">I", 0x00000002)
+            + source_name
+            + struct.pack(">BHBBH", 100, 0, self._seq & 0xFF, 0, universe)
+        )
+        dmp = (
+            struct.pack(">H", 0x7000 | dmp_len)
+            + struct.pack(">BBHHH", 0x02, 0xA1, 0x0000, 0x0001, prop_count)
+            + b"\x00"
+            + dmx_data
+        )
+        return root + framing + dmp
+
+    def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
+        if not self.connected or len(raw_bytes) < bpp:
+            return 0
+        per_uni = 512 if bpp == 4 else 510
+        uni = self.start_universe
+        for offset in range(0, len(raw_bytes), per_uni):
+            chunk = raw_bytes[offset : offset + per_uni]
+            self._sock.sendto(self._build_e131_packet(uni, chunk), (self.ip, self.port))
+            uni += 1
+        self._seq = (self._seq + 1) & 0xFF
+        return len(raw_bytes) // bpp
+
+    def close(self) -> None:
+        if self._sock:
+            self._sock.close()
+            self._sock = None
+
+
 class ReusableThreadingHTTPServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = True
 
 
-def make_handler(dist_dir: str, serial_bridge: SerialBridge, msi_bridge: Msi761Bridge):
+def make_handler(
+    dist_dir: str,
+    serial_bridge: SerialBridge,
+    msi_bridge: Msi761Bridge,
+    openrgb_bridge: OpenRgbBridge,
+    wled_bridge: WledUdpBridge,
+    ddp_bridge: DdpBridge,
+    artnet_bridge: ArtNetBridge,
+    sacn_bridge: SacnBridge,
+):
+    outputs = [msi_bridge, openrgb_bridge, serial_bridge, wled_bridge, ddp_bridge, artnet_bridge, sacn_bridge]
+
     class AmbilightHandler(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=dist_dir, **kwargs)
 
         def log_message(self, format: str, *args: Any) -> None:
-            # Suppress noisy 11-30 FPS POST /api/frame access logs
             if args and isinstance(args[0], str) and "/api/frame" in args[0]:
                 return
             super().log_message(format, *args)
@@ -239,7 +573,7 @@ def make_handler(dist_dir: str, serial_bridge: SerialBridge, msi_bridge: Msi761B
         def _cors_headers(self) -> None:
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Bytes-Per-Pixel")
 
         def do_OPTIONS(self) -> None:
             self.send_response(204)
@@ -261,22 +595,50 @@ def make_handler(dist_dir: str, serial_bridge: SerialBridge, msi_bridge: Msi761B
                     {
                         "serial_connected": serial_bridge.connected,
                         "serial_port": serial_bridge.port_name,
+                        "serial_protocol": serial_bridge.protocol,
                         "baudrate": serial_bridge.baudrate,
                         "msi_connected": msi_bridge.connected,
                         "msi_header": msi_bridge.header_name,
                         "msi_leds": msi_bridge.hw_leds,
+                        "openrgb_connected": openrgb_bridge.connected,
+                        "openrgb_target": openrgb_bridge.target_label,
+                        "wled_udp_connected": wled_bridge.connected,
+                        "wled_ip": wled_bridge.ip,
+                        "ddp_connected": ddp_bridge.connected,
+                        "ddp_ip": ddp_bridge.ip,
+                        "artnet_connected": artnet_bridge.connected,
+                        "artnet_ip": artnet_bridge.ip,
+                        "sacn_connected": sacn_bridge.connected,
+                        "sacn_ip": sacn_bridge.ip,
                     }
                 )
+                return
+            if self.path == "/api/openrgb/devices":
+                self._send_json({"connected": openrgb_bridge.connected, "zones": openrgb_bridge.list_zones()})
                 return
             super().do_GET()
 
         def do_POST(self) -> None:
+            if self.path == "/api/openrgb/select":
+                if not openrgb_bridge.connected:
+                    self._send_json({"error": "OpenRGB bridge is not enabled"}, status=503)
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                    data = json.loads(self.rfile.read(length).decode("utf-8"))
+                    openrgb_bridge.select_target(int(data.get("device_index", -1)), int(data.get("zone_index", -1)))
+                    self._send_json({"ok": True, "target": openrgb_bridge.target_label})
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=400)
+                return
+
             if self.path != "/api/frame":
                 self._send_json({"error": "Not found"}, status=404)
                 return
-            if not serial_bridge.connected and not msi_bridge.connected:
+
+            if not any(out.connected for out in outputs):
                 self._send_json(
-                    {"error": "No hardware attached (start with --msi-jargb 1 or --serial-port COMx)"},
+                    {"error": "No hardware attached (pass --msi-jargb, --openrgb, --serial-port, --wled-ip, --ddp-ip, --artnet-ip, or --sacn-ip)"},
                     status=503,
                 )
                 return
@@ -286,22 +648,22 @@ def make_handler(dist_dir: str, serial_bridge: SerialBridge, msi_bridge: Msi761B
                     self._send_json({"error": "Invalid frame length"}, status=400)
                     return
                 raw = self.rfile.read(length)
+                bpp = 4 if self.headers.get("X-Bytes-Per-Pixel") == "4" else 3
                 ctype = (self.headers.get("Content-Type") or "").lower()
                 if "application/json" in ctype:
                     data = json.loads(raw.decode("utf-8"))
                     pixels = data.get("pixels") or []
                     rgb = bytearray()
                     for px in pixels:
-                        rgb.extend(max(0, min(255, int(c))) for c in px[:3])
-                    rgb_bytes = bytes(rgb)
+                        rgb.extend(max(0, min(255, int(c))) for c in px[:bpp])
+                    raw_bytes = bytes(rgb)
                 else:
-                    rgb_bytes = raw
+                    raw_bytes = raw
 
                 leds = 0
-                if msi_bridge.connected:
-                    leds = msi_bridge.send_rgb_bytes(rgb_bytes)
-                if serial_bridge.connected:
-                    leds = serial_bridge.send_rgb_bytes(rgb_bytes)
+                for out in outputs:
+                    if out.connected:
+                        leds = out.send_frame(raw_bytes, bpp=bpp)
                 self._send_json({"ok": True, "leds": leds})
             except Exception as exc:
                 self._send_json({"error": str(exc)}, status=400)
@@ -309,54 +671,76 @@ def make_handler(dist_dir: str, serial_bridge: SerialBridge, msi_bridge: Msi761B
     return AmbilightHandler
 
 
-def start_server(
-    port: int = 8080,
-    serial_port: str | None = None,
-    baudrate: int = 115200,
-    msi_jargb: str | None = None,
-    msi_leds: int = 96,
-    hidapi_dll: str | None = None,
-) -> None:
+def start_server(args: argparse.Namespace) -> None:
     dist_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist")
-    serial_bridge = SerialBridge(port=serial_port, baudrate=baudrate)
-    msi_bridge = Msi761Bridge(header=msi_jargb, hw_leds=msi_leds, hidapi_dll=hidapi_dll)
+    serial_bridge = SerialBridge(port=args.serial_port, baudrate=args.baud, protocol=args.serial_protocol)
+    msi_bridge = Msi761Bridge(header=args.msi_jargb, hw_leds=args.msi_leds, hidapi_dll=args.hidapi_dll)
+    openrgb_bridge = OpenRgbBridge(
+        enabled=args.openrgb,
+        host=args.openrgb_host,
+        port=args.openrgb_port,
+        device_idx=args.openrgb_device,
+        zone_idx=args.openrgb_zone,
+    )
+    wled_bridge = WledUdpBridge(ip=args.wled_ip)
+    ddp_bridge = DdpBridge(ip=args.ddp_ip)
+    artnet_bridge = ArtNetBridge(ip=args.artnet_ip, start_universe=args.artnet_universe)
+    sacn_bridge = SacnBridge(ip=args.sacn_ip, start_universe=args.sacn_universe)
+
     local_ip = get_local_ip()
-    print("=" * 64)
-    print("Open Ambilight v2.0 - Universal Wi-Fi & Motherboard ARGB Bridge")
-    print(f"Desktop URL:   http://localhost:{port}")
-    print(f"Phone/Android: http://{local_ip}:{port}")
+    print("=" * 68)
+    print("Open Ambilight v2.1 - Universal Hardware & Network LED Bridge")
+    print(f"Desktop URL:   http://localhost:{args.port}")
+    print(f"Phone/Android: http://{local_ip}:{args.port}")
     if msi_bridge.connected:
-        print(f"MSI ARGB HID:  {msi_bridge.header_name} ({msi_bridge.hw_leds} LEDs, 761-byte native)")
+        print(f"  [+] MSI ARGB HID:  {msi_bridge.header_name} ({msi_bridge.hw_leds} LEDs, 761-byte native)")
+    if openrgb_bridge.connected:
+        print(f"  [+] OpenRGB SDK:   {openrgb_bridge.target_label} ({len(openrgb_bridge.list_zones())} zones)")
     if serial_bridge.connected:
-        print(f"Serial Bridge: {serial_port} @ {baudrate} baud")
-    if not msi_bridge.connected and not serial_bridge.connected:
-        print("Hardware:      disabled (pass --msi-jargb 1 or --serial-port COMx)")
-    print("=" * 64)
-    handler = make_handler(dist_dir, serial_bridge, msi_bridge)
+        print(f"  [+] Serial MCU:    {args.serial_port} @ {args.baud} baud ({args.serial_protocol.upper()})")
+    if wled_bridge.connected:
+        print(f"  [+] WLED UDP:      {args.wled_ip}:21324 (60 FPS DRGB/DNRGB/DRGBW)")
+    if ddp_bridge.connected:
+        print(f"  [+] DDP Protocol:  {args.ddp_ip}:4048 (60 FPS)")
+    if artnet_bridge.connected:
+        print(f"  [+] Art-Net DMX:   {args.artnet_ip}:6454 (start universe {args.artnet_universe})")
+    if sacn_bridge.connected:
+        print(f"  [+] sACN / E1.31:  {args.sacn_ip}:5568 (start universe {args.sacn_universe})")
+    if not any(b.connected for b in [msi_bridge, openrgb_bridge, serial_bridge, wled_bridge, ddp_bridge, artnet_bridge, sacn_bridge]):
+        print("  [!] No hardware attached. Pass --msi-jargb 1, --openrgb, --serial-port COMx, --wled-ip, --ddp-ip, --artnet-ip, or --sacn-ip.")
+    print("=" * 68)
+
+    handler = make_handler(
+        dist_dir, serial_bridge, msi_bridge, openrgb_bridge, wled_bridge, ddp_bridge, artnet_bridge, sacn_bridge
+    )
     try:
-        with ReusableThreadingHTTPServer(("0.0.0.0", port), handler) as httpd:
+        with ReusableThreadingHTTPServer(("0.0.0.0", args.port), handler) as httpd:
             httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        msi_bridge.close()
-        serial_bridge.close()
+        for b in [msi_bridge, openrgb_bridge, serial_bridge, wled_bridge, ddp_bridge, artnet_bridge, sacn_bridge]:
+            b.close()
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Open Ambilight v2.0 Wi-Fi Server & Hardware Bridge")
-    parser.add_argument("--port", type=int, default=8080, help="HTTP port to listen on (default: 8080)")
-    parser.add_argument("--msi-jargb", default=None, help="Enable native MSI Mystic Light 761-byte HID (1, 2, 3, or jaf)")
-    parser.add_argument("--msi-leds", type=int, default=96, help="Initial MSI ARGB LED count (default: 96 for 4x24 kit)")
+    parser = argparse.ArgumentParser(description="Open Ambilight v2.1 Universal Hardware & Network LED Bridge")
+    parser.add_argument("--port", type=int, default=8080, help="HTTP server port (default: 8080)")
+    parser.add_argument("--msi-jargb", default=None, help="Native MSI Mystic Light 761-byte HID (1, 2, 3, or jaf)")
+    parser.add_argument("--msi-leds", type=int, default=96, help="Initial MSI ARGB LED count (default: 96)")
     parser.add_argument("--hidapi-dll", default=None, help="Optional explicit path to hidapi DLL")
-    parser.add_argument("--serial-port", default=None, help="Optional USB serial port (e.g. COM5 or /dev/ttyUSB0)")
+    parser.add_argument("--openrgb", action="store_true", help="Enable universal OpenRGB SDK output (ASUS/Gigabyte/ASRock/MSI/Corsair/Razer/etc.)")
+    parser.add_argument("--openrgb-host", default="127.0.0.1", help="OpenRGB SDK host (default: 127.0.0.1)")
+    parser.add_argument("--openrgb-port", type=int, default=6742, help="OpenRGB SDK port (default: 6742)")
+    parser.add_argument("--openrgb-device", type=int, default=-1, help="OpenRGB device index (-1 = all)")
+    parser.add_argument("--openrgb-zone", type=int, default=-1, help="OpenRGB zone index (-1 = whole device)")
+    parser.add_argument("--serial-port", default=None, help="USB serial port (e.g. COM5 or /dev/ttyUSB0)")
+    parser.add_argument("--serial-protocol", default="adalight", choices=["adalight", "tpm2"], help="Serial framing protocol (adalight or tpm2)")
     parser.add_argument("--baud", type=int, default=115200, help="Serial baud rate (default: 115200)")
-    args = parser.parse_args()
-    start_server(
-        port=args.port,
-        serial_port=args.serial_port,
-        baudrate=args.baud,
-        msi_jargb=args.msi_jargb,
-        msi_leds=args.msi_leds,
-        hidapi_dll=args.hidapi_dll,
-    )
+    parser.add_argument("--wled-ip", default=None, help="WLED controller IP for 60 FPS Realtime UDP (port 21324)")
+    parser.add_argument("--ddp-ip", default=None, help="DDP controller IP for 60 FPS UDP (port 4048)")
+    parser.add_argument("--artnet-ip", default=None, help="Art-Net DMX controller IP (port 6454)")
+    parser.add_argument("--artnet-universe", type=int, default=0, help="Art-Net starting universe (default: 0)")
+    parser.add_argument("--sacn-ip", default=None, help="sACN / E1.31 controller IP (port 5568)")
+    parser.add_argument("--sacn-universe", type=int, default=1, help="sACN starting universe (default: 1)")
+    start_server(parser.parse_args())

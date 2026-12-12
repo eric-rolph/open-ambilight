@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeMinFrameIntervalMs,
+  computePowerLimitScale,
   encodeAdalightFrame,
+  encodeAsusAuraDirectPackets,
   encodeMsi761ConfigReport,
   encodeMsi761FrameReport,
+  encodeRawRgbBytes,
+  encodeTpm2Frame,
+  estimateFrameCurrentMa,
   remapStripPixels,
   renderGradientFrame,
   renderHardwareTestFrame,
@@ -158,5 +163,60 @@ describe('MSI 761-byte WebHID reports, Gradients & Multi-Zone strips', () => {
     const testRed = renderHardwareTestFrame(96, 0.5);
     expect(testRed.pixels[0]).toEqual([1, 0, 0]);
     expect(testRed.label).toContain('Red');
+  });
+
+  it('supports BRG/RGBW/GRBW white extraction, TPM2 framing, ASUS Aura chunking & power limiter', () => {
+    // 1. RGBW white extraction: pure white [1,1,1] -> R=0, G=0, B=0, W=255
+    const grbw = encodeRawRgbBytes([[1, 1, 1], [1, 0.5, 0.25]], {
+      brightness: 1.0,
+      colorOrder: 'GRBW',
+      applyGamma: false,
+    });
+    expect(Array.from(grbw.slice(0, 4))).toEqual([0, 0, 0, 255]);
+    // [255, 127, 63] -> W=63, G=64, R=192, B=0
+    expect(grbw[7]).toBe(63);
+    expect(grbw[4]).toBe(64);
+    expect(grbw[5]).toBe(192);
+    expect(grbw[6]).toBe(0);
+
+    // 2. BRG byte order (12V WS2811)
+    const brg = encodeRawRgbBytes([[1, 0.5, 0.25]], {
+      brightness: 1.0,
+      colorOrder: 'BRG',
+      applyGamma: false,
+    });
+    expect(Array.from(brg)).toEqual([63, 255, 127]);
+
+    // 3. TPM2 serial frame: 0xC9 0xDA <lenHi> <lenLo> <payload> 0x36
+    const tpm2 = encodeTpm2Frame([[1, 0, 0], [0, 0, 1]], {
+      brightness: 1.0,
+      colorOrder: 'RGB',
+      applyGamma: false,
+    });
+    expect(tpm2[0]).toBe(0xc9);
+    expect(tpm2[1]).toBe(0xda);
+    expect(tpm2[2]).toBe(0x00);
+    expect(tpm2[3]).toBe(6);
+    expect(Array.from(tpm2.slice(4, 10))).toEqual([255, 0, 0, 0, 0, 255]);
+    expect(tpm2[10]).toBe(0x36);
+
+    // 4. ASUS Aura USB chunked 64-byte direct packets (45 LEDs -> 3 packets: 20 + 20 + 5 with 0x80 apply on last)
+    const auraPx = new Array<RGB>(45).fill([1, 0, 0]);
+    const pkts = encodeAsusAuraDirectPackets(auraPx, 1, { brightness: 1.0, applyGamma: false });
+    expect(pkts.length).toBe(3);
+    expect(pkts[0][0]).toBe(0x40);
+    expect(pkts[0][1]).toBe(0x01); // channel 1, no apply yet
+    expect(pkts[0][3]).toBe(20);
+    expect(pkts[2][1]).toBe(0x81); // channel 1 | 0x80 apply
+    expect(pkts[2][2]).toBe(40);   // offset 40
+    expect(pkts[2][3]).toBe(5);    // remaining 5 LEDs
+
+    // 5. Smart Current Limiter scales down brightness when exceeding mA cap
+    const brightWhite = new Array<RGB>(100).fill([1, 1, 1]);
+    const estMa = estimateFrameCurrentMa(brightWhite, 1.0);
+    expect(estMa).toBeGreaterThan(5000);
+    const scale = computePowerLimitScale(brightWhite, 1.0, 3000);
+    expect(scale).toBeLessThan(0.6);
+    expect(scale).toBeGreaterThan(0.4);
   });
 });

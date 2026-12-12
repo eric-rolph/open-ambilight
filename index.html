@@ -25,10 +25,10 @@
                 Open Ambilight
               </span>
               <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/80 text-cyan-400 border border-cyan-800/50">
-                v2.0 Studio
+                v2.1 Universal
               </span>
             </div>
-            <p class="text-[11px] text-slate-400 hidden md:block">Motherboard ARGB (WebHID) &bull; USB Adalight &bull; Android Wi-Fi</p>
+            <p class="text-[11px] text-slate-400 hidden md:block">MSI &amp; ASUS WebHID &bull; OpenRGB &bull; WLED &bull; USB MCUs &bull; DDP / Art-Net / sACN</p>
           </div>
         </div>
 
@@ -63,8 +63,10 @@
             title="Select Hardware Output Backend"
           >
             <option value="webhid-msi" class="bg-[#0f111a]">MSI Motherboard ARGB (WebHID)</option>
-            <option value="serial" class="bg-[#0f111a]">USB Serial Strip (Adalight)</option>
-            <option value="bridge" class="bg-[#0f111a]">Wi-Fi / Local Bridge</option>
+            <option value="webhid-asus" class="bg-[#0f111a]">ASUS Aura Motherboard (WebHID)</option>
+            <option value="serial" class="bg-[#0f111a]">USB Serial MCU (Adalight / TPM2)</option>
+            <option value="wled" class="bg-[#0f111a]">WLED Wi-Fi Controller (Direct)</option>
+            <option value="bridge" class="bg-[#0f111a]">Universal Bridge (OpenRGB / UDP / DMX)</option>
           </select>
 
           <!-- Connect Button -->
@@ -129,6 +131,7 @@
             <span class="px-2 py-1 bg-white/5 rounded border border-white/10" id="fpsBadge">60 FPS</span>
             <span class="px-2 py-1 bg-emerald-950/40 text-emerald-300 rounded border border-emerald-700/40 hidden" id="txFpsBadge">TX 0 FPS</span>
             <span class="px-2 py-1 bg-white/5 rounded border border-white/10" id="ledCountBadge">96 LEDs</span>
+            <span class="px-2 py-1 bg-white/5 rounded border border-white/10 hidden sm:inline" id="powerDrawBadge" title="Estimated strip current draw">~0.0A</span>
             <span class="px-2 py-1 bg-white/5 rounded border border-white/10 hidden md:inline" id="protocolBadge">MSI JARGB_V2_1</span>
           </div>
         </div>
@@ -447,13 +450,58 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <!-- LED Count -->
           <div>
             <label class="block text-xs font-mono text-slate-300 mb-1.5">Total LED Count</label>
-            <input id="ledCountInput" type="number" min="10" max="600" value="96" class="w-full bg-black/40 border border-white/10 rounded px-3 py-1.5 font-mono text-sm text-white focus:outline-none focus:border-cyan-400" />
+            <input id="ledCountInput" type="number" min="10" max="1000" value="96" class="w-full bg-black/40 border border-white/10 rounded px-3 py-1.5 font-mono text-sm text-white focus:outline-none focus:border-cyan-400" />
           </div>
 
+          <!-- LED Chipset Preset -->
+          <div>
+            <label class="block text-xs font-mono text-slate-300 mb-1.5">LED Chipset Type</label>
+            <select id="chipsetSelect" class="w-full bg-black/40 border border-white/10 rounded px-3 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-cyan-400 cursor-pointer">
+              <option value="standard_rgb" selected>Motherboard / OpenRGB / WLED (RGB)</option>
+              <option value="ws2812b">WS2812B / NeoPixel / SK6812 (GRB)</option>
+              <option value="sk6812_rgbw">SK6812 RGBW / WS2814 (GRBW 4-Ch)</option>
+              <option value="ws2811_12v">WS2811 / UCS1903 12V (BRG)</option>
+              <option value="ws2815">WS2813 / WS2815 Dual-Data (GRB)</option>
+              <option value="apa102">APA102 / SK9822 / HD107S (BGR)</option>
+            </select>
+          </div>
+
+          <!-- Color Order -->
+          <div>
+            <label class="block text-xs font-mono text-slate-300 mb-1.5">Wire Color Order (RGB / RGBW)</label>
+            <select id="colorOrderSelect" class="w-full bg-black/40 border border-white/10 rounded px-3 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-cyan-400 cursor-pointer">
+              <option value="RGB">RGB (Standard / MSI / OpenRGB)</option>
+              <option value="GRB">GRB (WS2812B / SK6812 / WS2815)</option>
+              <option value="BGR">BGR (APA102 / SK9822)</option>
+              <option value="BRG">BRG (12V WS2811 / UCS1903)</option>
+              <option value="RBG">RBG</option>
+              <option value="GBR">GBR</option>
+              <option value="GRBW">GRBW (4-Ch SK6812 RGBW)</option>
+              <option value="RGBW">RGBW (4-Ch White Channel)</option>
+            </select>
+          </div>
+
+          <!-- Smart Current / Power Limiter -->
+          <div>
+            <label class="block text-xs font-mono text-slate-300 mb-1.5">Power / Current Limiter</label>
+            <select id="maxCurrentSelect" class="w-full bg-black/40 border border-white/10 rounded px-3 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-cyan-400 cursor-pointer">
+              <option value="0">Unlimited (External PSU)</option>
+              <option value="500">500 mA (USB 2.0 Safe)</option>
+              <option value="900">900 mA (USB 3.0 Safe)</option>
+              <option value="2000">2,000 mA (2A Header / Adapter)</option>
+              <option value="3000" selected>3,000 mA (3A MSI JARGB_V2 Safe)</option>
+              <option value="5000">5,000 mA (5A Supply)</option>
+              <option value="10000">10,000 mA (10A Supply)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Controller & Motherboard Specific Settings -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 pt-4 border-t border-white/5">
           <!-- MSI ARGB Header -->
           <div>
             <label class="block text-xs font-mono text-slate-300 mb-1.5">MSI Motherboard Header</label>
@@ -465,32 +513,55 @@
             </select>
           </div>
 
-          <!-- Color Order -->
+          <!-- ASUS Aura Header -->
           <div>
-            <label class="block text-xs font-mono text-slate-300 mb-1.5">Color Order</label>
-            <select id="colorOrderSelect" class="w-full bg-black/40 border border-white/10 rounded px-3 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-cyan-400 cursor-pointer">
-              <option value="RGB">RGB (MSI / Standard)</option>
-              <option value="GRB">GRB (Raw WS2812B)</option>
-              <option value="BGR">BGR</option>
+            <label class="block text-xs font-mono text-slate-300 mb-1.5">ASUS Aura USB Header</label>
+            <select id="asusChannelSelect" class="w-full bg-black/40 border border-white/10 rounded px-3 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-cyan-400 cursor-pointer">
+              <option value="0" selected>ADD_GEN2_1 (Ch 1)</option>
+              <option value="1">ADD_GEN2_2 (Ch 2)</option>
+              <option value="2">ADD_GEN2_3 (Ch 3)</option>
             </select>
           </div>
 
-          <!-- Serial Baud Rate -->
-          <div>
-            <label class="block text-xs font-mono text-slate-300 mb-1.5">USB Serial Baud Rate</label>
-            <select id="baudRateSelect" class="w-full bg-black/40 border border-white/10 rounded px-3 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-cyan-400 cursor-pointer">
-              <option value="115200" selected>115,200 (Default)</option>
-              <option value="230400">230,400</option>
-              <option value="500000">500,000</option>
-              <option value="921600">921,600</option>
-            </select>
+          <!-- USB Serial Protocol & Baud -->
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs font-mono text-slate-300 mb-1.5">MCU Proto</label>
+              <select id="serialProtocolSelect" class="w-full bg-black/40 border border-white/10 rounded px-2 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-cyan-400 cursor-pointer">
+                <option value="adalight" selected>Adalight</option>
+                <option value="tpm2">TPM2</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-mono text-slate-300 mb-1.5">Baud</label>
+              <select id="baudRateSelect" class="w-full bg-black/40 border border-white/10 rounded px-2 py-1.5 font-mono text-xs text-white focus:outline-none focus:border-cyan-400 cursor-pointer">
+                <option value="115200" selected>115.2k</option>
+                <option value="230400">230.4k</option>
+                <option value="500000">500k</option>
+                <option value="921600">921.6k</option>
+              </select>
+            </div>
           </div>
 
-          <!-- Wi-Fi Bridge URL -->
+          <!-- WLED Wi-Fi Host -->
           <div>
-            <label class="block text-xs font-mono text-slate-300 mb-1.5">Wi-Fi Bridge URL</label>
+            <label class="block text-xs font-mono text-slate-300 mb-1.5">WLED Wi-Fi IP / Host</label>
+            <input id="wledHostInput" type="text" value="192.168.1.50" placeholder="192.168.1.50 or wled.local" class="w-full bg-black/40 border border-white/10 rounded px-2.5 py-1.5 font-mono text-xs text-fuchsia-300 focus:outline-none focus:border-fuchsia-400" />
+          </div>
+
+          <!-- Universal Bridge URL -->
+          <div>
+            <label class="block text-xs font-mono text-slate-300 mb-1.5">Bridge URL (OpenRGB/UDP)</label>
             <input id="bridgeUrlInput" type="text" value="http://localhost:8080" placeholder="http://192.168.1.x:8080" class="w-full bg-black/40 border border-white/10 rounded px-2.5 py-1.5 font-mono text-xs text-cyan-300 focus:outline-none focus:border-cyan-400" />
           </div>
+        </div>
+
+        <!-- OpenRGB Live Target Selector (shown when Bridge has OpenRGB enabled) -->
+        <div id="openRgbTargetRow" class="hidden pt-3 border-t border-white/5 flex flex-wrap items-center justify-between gap-3">
+          <div class="text-xs font-mono text-emerald-300">🖥️ OpenRGB Universal Motherboard / PC RGB Target:</div>
+          <select id="openRgbTargetSelect" class="bg-black/50 border border-emerald-500/40 rounded px-3 py-1.5 font-mono text-xs text-white cursor-pointer min-w-[260px]">
+            <option value="-1:-1">All Detected OpenRGB Devices</option>
+          </select>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 pt-4 border-t border-white/5">
@@ -530,13 +601,24 @@
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between pt-4 border-t border-white/5 gap-3 text-xs text-slate-400">
-          <label class="flex items-center space-x-2 cursor-pointer">
-            <input id="gammaToggle" type="checkbox" checked class="accent-cyan-400 rounded" />
-            <span>Perceptual Gamma 2.2 Correction (Deep blacks, crisp contrast)</span>
-          </label>
-          <div class="font-mono text-[11px] text-slate-500">
-            Shortcuts: [Space] Pause &bull; [&larr;/&rarr;] Prev/Next &bull; [P] Power &bull; [&uarr;/&darr;] Brightness
+        <div class="flex flex-wrap items-center justify-between pt-4 border-t border-white/5 gap-4 text-xs text-slate-400">
+          <div class="flex flex-wrap items-center gap-4">
+            <label class="flex items-center space-x-2 cursor-pointer">
+              <input id="gammaToggle" type="checkbox" checked class="accent-cyan-400 rounded" />
+              <span>Gamma Correction</span>
+            </label>
+            <div class="flex items-center space-x-2 font-mono">
+              <span class="text-slate-400">&gamma;</span>
+              <input id="gammaValueInput" type="range" min="1.0" max="2.8" step="0.1" value="2.2" class="w-20 accent-cyan-400 cursor-pointer" />
+              <span id="gammaValueLabel" class="text-cyan-300 w-7">2.2</span>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-500">
+            <a href="https://github.com/eric-rolph/open-ambilight/blob/main/firmware/open_ambilight_universal.ino" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:underline">
+              📥 Arduino / ESP32 / Pico Firmware
+            </a>
+            <span>&bull;</span>
+            <span>[Space] Pause &bull; [&larr;/&rarr;] Scene &bull; [P] Power &bull; [&uarr;/&darr;] Bright</span>
           </div>
         </div>
       </section>
