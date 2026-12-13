@@ -18,6 +18,8 @@ npm run build
 python scripts/launch_studio.py
 ```
 
+To use the Classic editor with Spotify Desktop on Windows, run `python scripts/launch_studio.py --classic --director`. The launcher opens [Classic Music Director](http://127.0.0.1:5191/classic.html#music) and requests local LM Studio support. Choose **Spotify** for desktop input. For a local model, expand **Fine-tune music & motion** and choose a local AI composer. Use `--classic` alone to open the 3D Designer.
+
 The launcher serves the built app at [127.0.0.1:5191](http://127.0.0.1:5191/) without starting a hardware bridge. For source development, use `npm run dev -- --host 127.0.0.1`. The Classic workspace is available from the project menu or `classic.html`.
 
 ### GPU stage

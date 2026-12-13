@@ -108,6 +108,12 @@ def start_local_model_server():
         print(f"Could not start local inference. Built-in direction is available. {exc}")
 
 
+def workspace_url(args):
+    if "--classic" in args:
+        return URL + "classic.html" + ("#music" if "--director" in args else "#designer")
+    return URL + ("#director" if "--director" in args else "")
+
+
 def main():
     with ExitStack() as stack:
         def serve(server):
@@ -138,7 +144,7 @@ def main():
         if ai_workspace:
             start_local_model_server()
         if "--no-browser" not in sys.argv:
-            webbrowser.open(URL + ("#director" if ai_workspace else ""))
+            webbrowser.open(workspace_url(sys.argv))
         if threading.active_count() > 1:
             print("Leave this window open while using Studio. Press Ctrl+C to stop.")
             try:
