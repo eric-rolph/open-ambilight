@@ -49,6 +49,17 @@ describe('local lighting revision', () => {
       },
     });
   });
+  it('keeps named house paths in preview when the model shortens their name', async () => {
+    const s = setup({ revision: { movement: 'fan', effect: 'fan', zoom: 6 } });
+    expect(await s.run('Make it glacial blue with a slow opening fan, zoom 6 degrees.')).toEqual({
+      movement: 'canopy',
+      zoom: 6,
+    });
+    const side = setup({ revision: { movement: 'sweep', effect: 'pulse' } });
+    expect(await side.run('House · Side sweep with pulse')).toEqual({ movement: 'rake', effect: 'pulse' });
+    await expect(side.run('Keep the opening fan')).rejects.toThrow(/single path/);
+    await expect(side.run('No opening fan or scissors.')).rejects.toThrow(/single path/);
+  });
   it('does not contact loopback from a hosted page or for an invalid selection', async () => {
     const s = setup({});
     await expect(s.run(' ')).rejects.toThrow(/1,600/);

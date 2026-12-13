@@ -1,4 +1,5 @@
 import { localRequest } from './director';
+import { housePaths, type HousePath } from './aerial';
 import type { Cue, Layer } from './model';
 import { validateRevision, type Revision } from './revision';
 
@@ -62,5 +63,21 @@ export async function suggestRevision(
   }
   signal.throwIfAborted();
   if (!result || typeof result !== 'object' || !('revision' in result)) throw Error(updateLauncher);
-  return validateRevision(result.revision);
+  const change = validateRevision(result.revision);
+  // A model can abbreviate "opening fan" to "fan", which would turn a
+  // preview formation into a motor command. Preserve unambiguous UI names.
+  const words = ' ' + brief.toLowerCase().replace(/[^a-z0-9']+/g, ' ') + ' ';
+  const named = (Object.keys(housePaths) as HousePath[]).filter((key) =>
+    words.includes(' ' + housePaths[key].split(' · ')[1].toLowerCase() + ' '),
+  );
+  const ambiguous =
+    /\b(no|not|never|don't|don t|without|except|avoid|remove|replace|instead|keep|from|leave|disable|stop|off|cancel|end|exclude|skip|preserve|unchanged|like|less)\b/.test(words);
+  if (named.length && (named.length > 1 || ambiguous) && change.movement)
+    throw Error('The movement request is ambiguous. Request a single path in positive terms.');
+  if (named.length === 1 && !ambiguous) {
+    change.movement = named[0];
+    if (named[0] === 'canopy' && change.effect === 'fan' && !words.includes(' fan effect '))
+      delete change.effect;
+  }
+  return change;
 }
