@@ -53,6 +53,79 @@ def color_request():
 
 @patch.object(ai, "_complete")
 class TestReferencePlan(unittest.TestCase):
+    def test_color_drop_and_brightest_picture_are_distinct(self, complete):
+        data = request("Open in midnight blue, build to gold on the drop, then return to blue.", 4)
+        data["mode"] = "color"
+        for frame, n in zip(data["frames"], (1, 3, 8, 12)):
+            frame.update(number=n, palette=["#111111", "#223344", "#eeffaa"])
+        data["frames"][1]["level"] = 93
+        marker = {"kind": "drop", "at": 21.055, "confidence": 0.92}
+        data["frames"][2]["music"] = marker
+        complete.return_value = {"f1": "midnight", "f3": "ice", "f8": "gold", "f12": "blue"}
+        out = ai.direct(data)["colors"]
+        self.assertEqual([(r["n"], r["choice"]) for r in out],
+                         [(1, "midnight"), (3, "ice"), (8, "gold"), (12, "blue")])
+        payload = complete.call_args.args[0]
+        self.assertEqual(json.loads(payload["messages"][1]["content"])["music"], {"f8": marker})
+        props = payload["response_format"]["json_schema"]["schema"]["properties"]
+        self.assertEqual(props["f8"]["enum"], ["gold"])
+        self.assertNotIn("gold", props["f3"]["enum"])
+        complete.return_value["f3"] = "gold"
+        with self.assertRaises(ai.ModelError):
+            ai.direct(data)
+        data["brief"] = "Open in midnight blue, build to gold at the brightest look, then return to blue."
+        complete.return_value["f8"] = "ice"
+        self.assertEqual(ai.direct(data)["colors"][1], {"n": 3, "choice": "gold"})
+        data["brief"] = "On the drop, use gold."
+        complete.return_value = {"f1": "keep", "f3": "keep", "f8": "gold", "f12": "keep"}
+        self.assertEqual(ai.direct(data)["colors"][2], {"n": 8, "choice": "gold"})
+        complete.return_value["f3"] = "white"
+        with self.assertRaises(ai.ModelError):
+            ai.direct(data)
+
+    def test_motion_only_changes_mapped_drops_and_keeps_frame_numbers(self, complete):
+        keep = "same same same same same"
+        data = request(count=4)
+        for frame, n in zip(data["frames"], (1, 3, 7, 14)):
+            frame["number"] = n
+            frame["current"]["style"] = "cross"
+        data["frames"][1]["music"] = {"kind": "drop", "at": 10.25, "confidence": 1}
+        data["frames"][2]["music"] = {"kind": "hit", "at": 12.5, "confidence": 0}
+        data["frames"][3]["music"] = {"kind": "drop", "at": 15, "confidence": 0.8}
+        complete.return_value = {
+            "f1": keep, "f3": "fan same set same same", "f7": keep, "f14": "fan same set same same",
+        }
+        for brief in ("On the drop use a fan, zoom 8", "drop fan zoom 8", "During the drops, fan zoom 8"):
+            data["brief"] = brief
+            out = ai.direct(data)["designs"]
+            self.assertEqual([(r["style"], r["zoom"]) for r in out],
+                             [("cross", 20), ("fan", 8), ("cross", 20), ("fan", 8)])
+            payload = complete.call_args.args[0]
+            body = json.loads(payload["messages"][1]["content"])
+            self.assertEqual(list(body["music"]), ["f3", "f7", "f14"])
+            self.assertEqual(body["music"]["f3"]["at"], 10.25)
+        complete.return_value["f1"] = "fan same same same same"
+        with self.assertRaises(ai.ModelError):
+            ai.direct(data)
+
+    def test_unmapped_drop_and_bad_music_are_rejected_before_the_model(self, complete):
+        for data in (request(), color_request()):
+            data["brief"] = "Gold on the drop"
+            data["frames"][0]["music"] = {"kind": "beat", "at": 3, "confidence": 0.9}
+            with self.assertRaisesRegex(ValueError, "Align a drop"):
+                ai.direct(data)
+            data["brief"] = "Reference"
+            event = {"kind": "drop", "at": 3, "confidence": 0.8}
+            for bad in (
+                None, [], {"kind": "drop"}, {**event, "kind": "artist"},
+                {**event, "filename": "private.wav"}, {**event, "at": float("nan")},
+                {**event, "at": 86401}, {**event, "confidence": True}, {**event, "confidence": 1.01},
+            ):
+                data["frames"][0]["music"] = bad
+                with self.assertRaisesRegex(ValueError, "music event"):
+                    ai.direct(data)
+        complete.assert_not_called()
+
     def test_palette_direction_tracks_original_frames_across_gaps(self, complete):
         complete.return_value = {"f16": "ice", "f2": "blue"}
         data = color_request()

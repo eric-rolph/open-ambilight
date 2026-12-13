@@ -1,8 +1,8 @@
 """Interpret an ordered set of reduced optical measurements as editable looks.
 
-The provider chooses only validated lighting parameters. Shot IDs and times
-stay with Studio. No source names, imagery or arbitrary tool calls cross this
-boundary. A camera edit is flagged as ambiguous evidence.
+The provider chooses only validated lighting parameters. Only ordered frame
+numbers, reduced observations, music markers and the operator's brief cross
+this boundary. A camera edit is flagged as ambiguous evidence.
 """
 
 import json
@@ -25,6 +25,15 @@ PERCENT = ("level", "peak", "area", "x", "y", "spread", "confidence")
 FIELDS = {"time", "cut", *PERCENT, "center", "angle", "color", "current"}
 NUMBERED_FIELDS = FIELDS | {"number"}
 COLOR_FIELDS = NUMBERED_FIELDS | {"palette"}
+MUSIC_KINDS = (
+    "intro", "groove", "build", "suspense", "drop", "breakdown",
+    "finale", "outro", "hit", "beat", "manual",
+)
+MUSIC_GUIDE = """
+The music map lists aligned frames by fN, with event kind, absolute show time
+at in seconds and confidence from 0 to 1. Use it to shape the approach and
+release. A drop belongs only to a frame marked drop. A visual peak means the
+brightest picture. Never infer a musical drop from exposure or a camera cut."""
 PALETTES = (
     "keep", "source", "amber", "ice", "rose", "lagoon", "violet", "ember",
     "sunset", "cyanAmber", "limePink", "rainbow", "white", "midnight", "gold",
@@ -101,7 +110,7 @@ def _validate(data, color):
     for f in frames:
         if (
             not isinstance(f, dict)
-            or set(f) != frame_fields
+            or set(f) - {"music"} != frame_fields
             or not _number(f["time"], 0, 86400)
             or f["time"] <= last
             or type(f["cut"]) is not bool
@@ -113,6 +122,16 @@ def _validate(data, color):
             or not _hex(f["color"])
         ):
             raise ValueError("Check frame order, color and optical measurements.")
+        if "music" in f:
+            marker = f["music"]
+            if (
+                not isinstance(marker, dict)
+                or set(marker) != {"kind", "at", "confidence"}
+                or marker["kind"] not in MUSIC_KINDS
+                or not _number(marker["at"], 0, 86400)
+                or not _number(marker["confidence"], 0, 1)
+            ):
+                raise ValueError("Check the music event, show time and confidence.")
         if numbered:
             if type(f["number"]) is not int or not number < f["number"] <= 16:
                 raise ValueError("Check the original frame numbers and order.")
@@ -137,15 +156,19 @@ def _validate(data, color):
 
 def _compact(data, color):
     rows = {}
+    music = {}
     for i, f in enumerate(data["frames"], 1):
         key = f"f{f.get('number', i)}"
         # A short, ordered row keeps the creative brief salient on small models.
         # The color planner needs no motion settings or fixture geometry.
         t = round(f["time"], 3)
-        rows[key] = (
-            [t, f["level"], f["area"], f["cut"], f["color"], f["palette"]]
-            if color else {**f, "time": t}
-        )
+        if color:
+            rows[key] = [t, f["level"], f["area"], f["cut"], f["color"], f["palette"]]
+        else:
+            rows[key] = {**f, "time": t}
+            rows[key].pop("music", None)
+        if "music" in f:
+            music[key] = f["music"]
     default = (
         "Build a color story around the measured hues, with a contrasting highlight and a return."
         if color
@@ -155,6 +178,7 @@ def _compact(data, color):
         {
             "genre": data["genre"],
             "frames": rows,
+            **({"music": music} if music else {}),
             "brief": data["brief"] or default,
         },
         ensure_ascii=False,
@@ -229,9 +253,24 @@ def _brightest(frames):
     return max(range(len(frames)), key=lambda i: (frames[i]["level"], frames[i]["area"]))
 
 
+# Recognize a musical noun while retaining ordinary instructions such as
+# "drop the gain". Only eligible, unlocked frames arrive from Studio.
+DROP = r"\bdrops?\b(?!\s+(?:the|my|all|by|it)\b)"
+
+
+def _drops(frames, text):
+    if not re.search(DROP, text):
+        return []
+    ids = [i for i, f in enumerate(frames) if f.get("music", {}).get("kind") == "drop"]
+    if not ids:
+        raise ValueError("Align a drop to an unlocked look in the selected range first.")
+    return ids
+
+
 def _selection(frames, brief):
     text = brief.lower()
     n = len(frames)
+    drops = _drops(frames, text)
     # A "peak" in a visual reference is the brightest *picture* in
     # the selected sequence. It need not be an audio drop.
     peak = _brightest(frames)
@@ -244,35 +283,52 @@ def _selection(frames, brief):
     positions = {f.get("number", i + 1): i for i, f in enumerate(frames)}
     if any(int(m) not in positions for m in re.findall(target, text)):
         raise ValueError("Choose an unlocked frame in the current selection.")
-    if re.search(r"\b(before|after|except|when|until|during|between)\b", text):
+    if re.search(r"\b(before|after|except|when|until|between)\b", text) or (
+        not drops and re.search(r"\bduring\b", text)
+    ):
         return [{} for _ in frames]
-    if not any(re.search(k, text) for k in (*anchors, target)) and not re.search(
+    if not drops and not any(re.search(k, text) for k in (*anchors, target)) and not re.search(
         r"\bthen\b", text
     ):
         return [_pins(text)] * n
     pins = [{} for _ in frames]
     gestures = r"\b(" + "|".join(STYLES) + r")s?\b"
     scoped = True
+    parts = []
     for part in re.split(r"[,;\n]|\.\s|\bthen\b", text):
         clause = part.strip(" .")
         if not clause:
             continue
-        ids = {i for k, i in anchors.items() if re.search(k, clause)}
-        ids.update(positions[int(m)] for m in re.findall(target, clause))
-        if len(ids) != 1 or re.search(r"\b(don't|not|avoid|never|without)\b", clause):
+        # Keep "on the drop use a fan, zoom 8" in the same scope.
+        if parts and re.search(DROP, parts[-1]) and not any(
+            re.search(k, clause) for k in (*anchors, target, DROP)
+        ):
+            parts[-1] += ", " + clause
+        else:
+            parts.append(clause)
+    for clause in parts:
+        on_drop = re.search(DROP, clause)
+        if on_drop:
+            ids = drops
+        else:
+            ids = {i for k, i in anchors.items() if re.search(k, clause)}
+            ids.update(positions[int(m)] for m in re.findall(target, clause))
+        if (not on_drop and len(ids) != 1) or re.search(r"\b(don't|not|avoid|never|without)\b", clause):
             scoped = False
             continue
-        i = ids.pop()
         controls = _pins(clause)
         styles = set(re.findall(gestures, clause))
         if len(styles) == 1:
             controls["style"] = styles.pop()
-        if not controls:
+        if on_drop and controls:
+            controls = {**dict.fromkeys(["style", *RANGES], "same"), **controls}
+        if not controls and not on_drop:
             scoped = False
-        pins[i].update(controls)
+        for i in ids:
+            pins[i].update(controls)
     if scoped:
-        for row in pins:
-            if not row:
+        for i, row in enumerate(pins):
+            if not row and i not in drops:
                 row.update(dict.fromkeys(["style", *RANGES], "same"))
     return pins
 
@@ -381,16 +437,20 @@ def _read(output, frames, patterns, error, pins):
 
 def _color_story(frames, keys, text, names):
     """Pin clear visual anchors. Intermediate color decisions remain creative."""
-    if not re.search(r"\b(?:brightest|peak)\b", text):
+    drops = _drops(frames, text)
+    if not drops and not re.search(r"\b(?:brightest|peak)\b", text):
         return {}
     peak = _brightest(frames)
     anchors = {
         "start": r"\b(?:open|opening|begin|start|first|intro)\b",
         "peak": r"\b(?:brightest|peak)\b",
+        "drop": DROP,
         "end": r"\b(?:close|ending|end|finish|last|finale?|return to)\b",
     }
     avoid = r"\b(?:not|no|never|avoid|without|except|until|before|after|past|don't|instead|rather)\b"
     chosen = {}
+    # Keep an introductory event phrase attached to its instruction.
+    text = re.sub(r"\b((?:on|at|during|for) (?:the |each |every )?(?:bass )?drops?),\s*", r"\1 ", text)
     for clause in re.split(r"[,;.\n]|\bthen\b", text):
         if re.search(avoid, clause):
             continue
@@ -403,7 +463,7 @@ def _color_story(frames, keys, text, names):
             if target in chosen:
                 return {}
             chosen[target] = colors.pop()
-    if "peak" not in chosen:
+    if "peak" not in chosen and "drop" not in chosen:
         return {}
     # At a boundary the measured peak takes precedence over a general motif.
     pins = {}
@@ -411,9 +471,18 @@ def _color_story(frames, keys, text, names):
         pins[keys[0]] = chosen["start"]
     if "end" in chosen:
         pins[keys[-1]] = chosen["end"]
-    pins[keys[peak]] = chosen["peak"]
+    if "peak" in chosen:
+        pins[keys[peak]] = chosen["peak"]
+    if "drop" in chosen:
+        for i in drops:
+            pins[keys[i]] = chosen["drop"]
     reserve = re.search(r"\b(?:reserve|only|build to|build up to|save)\b", text)
-    choices = [p for p in PALETTES if not reserve or p != chosen["peak"]]
+    choices = [
+        p for p in PALETTES
+        if p != chosen.get("drop") and not (reserve and p == chosen.get("peak"))
+    ]
+    if set(chosen) == {"drop"} and not re.search(r"[,;.\n]|\bthen\b", text):
+        choices = ["keep"]
     return {k: [pins[k]] if k in pins else choices for k in keys}
 
 
@@ -473,11 +542,14 @@ def suggest_reference(data, model, complete, model_error):
         "additionalProperties": False,
         "properties": properties,
     }
+    guide = COLOR_GUIDE if color else GUIDE
+    if any("music" in f for f in frames):
+        guide += MUSIC_GUIDE
     response = complete(
         {
             "model": model,
             "messages": [
-                {"role": "system", "content": COLOR_GUIDE if color else GUIDE},
+                {"role": "system", "content": guide},
                 {"role": "user", "content": _compact(data, color)},
             ],
             "response_format": {
