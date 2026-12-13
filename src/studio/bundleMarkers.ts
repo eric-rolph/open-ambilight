@@ -1,4 +1,5 @@
 import { frameDescription } from './framing';
+import { fixturePoint, localPoint } from './hanging';
 import { pathTargets } from './pathEdit';
 import { isHousePath } from './aerial';
 import { focusPathFrame } from './focusPath';
@@ -32,6 +33,52 @@ function csv(header: string, rows: (string | number)[][]) {
 }
 
 const fixed = (v: number) => +v.toFixed(6);
+
+/** Positions are fixture centers. Cable lengths are entered values, not calculated routes. */
+export function hangingPositionsCsv(show: Show, limit = Infinity): string | undefined {
+  if (!show.set?.some((p) => p.hung)) return '';
+  validateShow(show);
+  const index = new Map(show.fixtures.map((f, i) => [f.id, i]));
+  const rows = [
+    '\uFEFFPiece,Position,Position ID,Hang order,Fixture number,Fixture name,Fixture ID,Kind,Group,Enabled,Across m,Height m,Upstage m,Local X m,Local Y m,Local Z m,Universe,Channel,Circuit,Watts,Cable m',
+  ];
+  let size = rows[0].length + 2;
+  for (const [i, p] of show.set.entries()) {
+    if (!p.hung) continue;
+    for (const [slot, id] of p.hung.entries()) {
+      const j = index.get(id);
+      if (j === undefined)
+        throw Error('Repair missing fixtures on “' + p.name + '” before downloading the sheet.');
+      const f = show.fixtures[j];
+      const world = fixturePoint(f, show.venue);
+      const row = [
+        i + 1,
+        p.name,
+        p.id,
+        slot + 1,
+        j + 1,
+        f.name,
+        id,
+        f.kind,
+        f.group,
+        f.enabled ? 'Yes' : 'No',
+        ...world.map(fixed),
+        ...localPoint(p, world).map(fixed),
+        f.dmxUniverse,
+        f.dmxChannel,
+        f.circuit,
+        f.watts,
+        f.cable,
+      ]
+        .map(quote)
+        .join(',');
+      size += row.length + 2;
+      if (size > limit) return;
+      rows.push(row);
+    }
+  }
+  return rows.join('\r\n') + '\r\n';
+}
 
 /** Retain requested settings even when a call is skipped. A blocked mark has
  * no movement timestamps. An unresolved defined source keeps its stored ID. */

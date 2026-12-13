@@ -7,6 +7,7 @@ import {
   cuePartsCsv,
   marksCsv,
   focusPathsCsv,
+  hangingPositionsCsv,
   individualTimingCsv,
   effectsCsv,
   effectsVtt,
@@ -42,6 +43,7 @@ export {
   cuePartsCsv,
   marksCsv,
   focusPathsCsv,
+  hangingPositionsCsv,
   individualTimingCsv,
   effectsCsv,
   effectsVtt,
@@ -173,12 +175,18 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
     const timing = generate(show, room);
     const sheet = timing && strToU8(timing);
     if (sheet === undefined || sheet.length > room) {
-      notes.push('Omitted oversized ' + path + '. Use the cue and playback modules.', '');
+      notes.push('Omitted oversized ' + path + '. Use the original data in production.json.', '');
     } else if (sheet) {
       add(path, sheet);
       notes.push(...description, '');
     }
   }
+  worksheet(
+    'lighting/hanging-positions.csv',
+    hangingPositionsCsv,
+    'Hanging positions are in metres. Across, height and upstage use the front left as seen from the audience. Local XYZ uses the center and axes of the piece.',
+    'Hang order follows assignment order. Cable lengths and watts come from fixture records. Check these estimates after a move.',
+  );
   worksheet(
     'lighting/focus-paths.csv',
     focusPathsCsv,
