@@ -4,6 +4,8 @@ import { ShowEngine } from '../engine';
 import { createShow } from '../presets';
 import { filmStudy } from '../referenceStudies';
 import { compileStudy, sourceColors, type Study } from '../referenceScore';
+import { alignMusic } from '../referenceTiming';
+import { directReference } from '../referenceDirector';
 import { embedPassage } from '../referencePassages';
 import {
   brightest,
@@ -79,6 +81,40 @@ it('marks the same unlocked peak as the provider, including percentage ties', ()
       .filter((r) => r.name === 'Gold')
       .map((r) => r.index),
   ).toEqual([4]);
+});
+it('uses aligned drops for model and offline color and excludes locked or out of range marks', async () => {
+  const study = filmStudy('cabin'),
+    place = { start: 4, length: study.length };
+  const next = alignMusic(study, place, [{ kind: 'drop', confidence: 0.81, index: 3, at: 19.183 }]);
+  expect(brightest(next, 0, 6)).not.toBe(3);
+  const rows = colorSequence(next, 0, 6, 'drop', swatches);
+  expect(rows[2].name).toBe('Midnight');
+  expect(rows[3].name).toBe('Gold');
+  expect(() => colorSequence(next, 0, 2, 'drop', swatches)).toThrow(/Align/);
+  const request = respond({ colors: [{ n: 4, choice: 'gold' }] });
+  await directColors(next, 3, 3, 'gold on the drop', signal(), place);
+  expect(JSON.parse(String(request.mock.calls[0][1].body)).frames[0].music).toEqual({
+    kind: 'drop',
+    at: 19.183,
+    confidence: 0.81,
+  });
+  next.frames[3].locked = true;
+  expect(() => colorSequence(next, 0, 6, 'drop', swatches)).toThrow(/Align/);
+});
+it('retains unrelated cue notes if the AI changes only the reason string', async () => {
+  const study = filmStudy('cabin');
+  const d = study.frames[0].design;
+  respond({ designs: [{ ...d, n: 1, reason: 'Rewritten by provider' }] });
+  const result = await directReference(
+    'fan at the drop',
+    [study.frames[0]],
+    [d],
+    'concert',
+    signal(),
+    [1],
+    [{ kind: 'drop', confidence: 0.9, at: 1 }],
+  );
+  expect(result[0]).toEqual(d);
 });
 it('builds a peak, returns to the opening color, and supports single-cue harmonies', () => {
   const study = filmStudy('halo');

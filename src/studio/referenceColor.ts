@@ -1,3 +1,5 @@
+import { musicEvent } from './referenceTiming';
+import type { Placement } from './referenceScore';
 import { localRequest } from './directorRequest';
 import { referenceEvidence } from './referenceDirector';
 import { sourceColors, type Study } from './referenceScore';
@@ -52,7 +54,12 @@ export const colorNames = {
   keep: 'Keep palette',
 } satisfies Record<keyof typeof palettes | 'keep' | 'source' | 'rainbow', string>;
 export type ColorChoice = keyof typeof colorNames;
-export const sequences = { rise: 'Midnight to gold', tide: 'Ember to ice', rainbow: 'Rainbow sweep' };
+export const sequences = {
+  drop: 'Gold on the drop',
+  rise: 'Midnight to gold',
+  tide: 'Ember to ice',
+  rainbow: 'Rainbow sweep',
+};
 export type Recipe = ColorChoice | keyof typeof sequences | `harmony-${Rule}` | 'custom';
 export type ColorRow = { index: number; colors: Colors; name: string };
 
@@ -95,6 +102,24 @@ export function colorSequence(
 ): ColorRow[] {
   const indices = selectedLooks(study, from, to);
   if (!custom.every((c) => /^#[0-9a-f]{6}$/i.test(c))) throw Error('Check the selected colors.');
+  if (recipe === 'drop') {
+    const drops = indices.filter((i) => study.frames[i].music?.kind === 'drop');
+    if (!drops.length) throw Error('Align an unlocked look to a drop in Music first.');
+    return indices.map((index) => {
+      const distance = Math.min(...drops.map((i) => Math.abs(i - index)));
+      const choice: ColorChoice =
+        distance === 0
+          ? 'gold'
+          : drops.includes(index + 1)
+            ? 'midnight'
+            : distance === 1
+              ? 'sunset'
+              : distance === 2
+                ? 'violet'
+                : 'blue';
+      return resolveColors(study, index, choice);
+    });
+  }
   if (recipe === 'rise' || recipe === 'tide') {
     // The brightest picture is a visual anchor, not evidence of a musical drop.
     const peak = brightest(study, from, to);
@@ -126,6 +151,7 @@ export async function directColors(
   to: number,
   brief: string,
   signal: AbortSignal,
+  place: Placement = { start: 0, length: study.length },
 ): Promise<ColorRow[]> {
   const indices = selectedLooks(study, from, to);
   const selected = indices.map((i) => study.frames[i]);
@@ -136,6 +162,7 @@ export async function directColors(
     study.genre,
     signal,
     indices.map((i) => i + 1),
+    indices.map((i) => musicEvent(study, place, i)),
   );
   const frames = evidence.map((f, i) => ({ ...f, palette: [...selected[i].colors] }));
   const result = await localRequest(

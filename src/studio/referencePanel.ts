@@ -1053,6 +1053,7 @@ export function openReferenceStudio(
   const direction = directionControls({
     local,
     study: () => state.study,
+    place: () => state.place,
     chosen: () => chosen,
     act,
     run,

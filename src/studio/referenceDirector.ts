@@ -1,3 +1,4 @@
+import { musicLabels, type MusicEvent } from './referenceTiming';
 import { localRequest } from './directorRequest';
 import { validVisual, type Visual } from './referenceMetrics';
 
@@ -174,8 +175,8 @@ export function referenceEvidence(
   current: Design[],
   genre: Genre,
   signal: AbortSignal,
-
   numbers?: number[],
+  events?: (MusicEvent | undefined)[],
 ) {
   signal.throwIfAborted();
   if (typeof brief !== 'string' || brief.length > 1600)
@@ -189,11 +190,23 @@ export function referenceEvidence(
       numbers.some((n, i) => !Number.isInteger(n) || n < 1 || n > 16 || (i && n <= numbers[i - 1])))
   )
     throw Error('Keep the original look numbers in order.');
+  if (events && events.length !== shots.length) throw Error('Choose a matching music cue for each look.');
   return shots.map(({ time, visual: v, cut }, i) => {
+    const event = events?.[i];
+    if (
+      event !== undefined &&
+      (!event ||
+        !bounded(event.at, 0, 86400) ||
+        !bounded(event.confidence, 0, 1) ||
+        typeof event.kind !== 'string' ||
+        !Object.hasOwn(musicLabels, event.kind))
+    )
+      throw Error('Check the music marker before asking AI.');
     const d = current[i];
     if (!validControls(d)) throw Error('Review the current lighting controls before asking AI.');
     return {
       ...(numbers ? { number: numbers[i] } : {}),
+      ...(event ? { music: { kind: event.kind, at: event.at, confidence: event.confidence } } : {}),
       time,
       cut,
       level: pct(v.level),
@@ -218,13 +231,23 @@ export async function directReference(
   genre: Genre,
   signal: AbortSignal,
   numbers?: number[],
+  events?: (MusicEvent | undefined)[],
 ): Promise<Design[]> {
-  const frames = referenceEvidence(brief, shots, current, genre, signal, numbers);
+  const frames = referenceEvidence(brief, shots, current, genre, signal, numbers, events);
   const result = await localRequest(
     'direct',
     { task: 'reference', genre, brief: brief.trim(), frames },
     signal,
   );
   signal.throwIfAborted();
-  return readResult(result, shots.length);
+  return readResult(result, shots.length).map((d, i) => {
+    const c = current[i];
+    return d.style === c.style &&
+      d.gain === c.gain &&
+      d.zoom === c.zoom &&
+      d.travel === c.travel &&
+      d.fade === c.fade
+      ? c
+      : d;
+  });
 }

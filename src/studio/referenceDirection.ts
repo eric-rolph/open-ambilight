@@ -6,6 +6,8 @@ import {
   type ColorRow,
   type Recipe,
 } from './referenceColor';
+import { musicEvent } from './referenceTiming';
+import type { Placement } from './referenceScore';
 import { directReference, interpret, type Design } from './referenceDirector';
 import { styles, type Study, type StudyFrame } from './referenceScore';
 import { esc, pad } from './ui';
@@ -14,6 +16,7 @@ import type { Colors } from './model';
 type Controls = {
   local: boolean;
   study: () => Study;
+  place: () => Placement;
   chosen: () => number;
   act: (id: string, fn: () => void, event?: string) => void;
   run: (fn: (job: AbortSignal) => Promise<void>) => Promise<void>;
@@ -46,6 +49,7 @@ const paletteLabels = ['Body', 'Contrast', 'Accent'];
 export function directionControls({
   local,
   study,
+  place,
   chosen,
   act,
   run,
@@ -110,23 +114,30 @@ export function directionControls({
       harmony = rule.startsWith('harmony-');
     field('custom').hidden = !harmony && rule !== 'custom';
     for (const i of [1, 2]) field('custom-' + i).parentElement!.hidden = harmony;
-    const preview = n ? builtIn() : [];
+    const dropIds = range.flatMap((f, i) => (!f.locked && f.music?.kind === 'drop' ? [pad(a + i + 1)] : []));
+    if (dropIds.length) field('scope').textContent += ' · Drop ' + dropIds.join(', ');
+    const noDrop = rule === 'drop' && !dropIds.length;
+    button('color-plan').disabled = !n || noDrop;
+    const preview = n && !noDrop ? builtIn() : [];
     field('spectrum').innerHTML = range
       .map((f, i) => {
         const colors = preview.find((p) => p.index === a + i)?.colors ?? f.colors;
         return `<i style="background:${ramp(colors)}" class="${f.locked ? 'rf-protected' : ''}"></i>`;
       })
       .join('');
-    const note =
-      rule === 'rise' || rule === 'tide'
-        ? 'Build to the brightest picture and return to the opening palette.'
-        : rule === 'rainbow'
-          ? 'Advance the hue with each look in the score.'
-          : rule === 'source'
-            ? 'Use the original measurements for each fixture bank.'
-            : harmony
-              ? 'Change the base hue to rebuild the harmony.'
-              : 'Edit individual swatches in review.';
+    const note = noDrop
+      ? 'Choose Music and align a drop to a look in this range.'
+      : rule === 'drop'
+        ? 'Dip to midnight before each drop, hit gold, then ease back to blue.'
+        : rule === 'rise' || rule === 'tide'
+          ? 'Build to the brightest picture and return to the opening palette.'
+          : rule === 'rainbow'
+            ? 'Advance the hue with each look in the score.'
+            : rule === 'source'
+              ? 'Use the original measurements for each fixture bank.'
+              : harmony
+                ? 'Change the base hue to rebuild the harmony.'
+                : 'Edit individual swatches in review.';
     field('recipe-note').textContent = note + (study().genre === 'theatre' ? ' Theatre keys stay warm.' : '');
   }
   function range(a: number, b: number) {
@@ -204,6 +215,7 @@ export function directionControls({
           study().genre,
           job,
           ids.length === all.length ? undefined : ids.map((i) => i + 1),
+          ids.map((i) => musicEvent(study(), place(), i)),
         );
       } catch (e) {
         job.throwIfAborted();
@@ -263,7 +275,14 @@ export function directionControls({
   async function askColors(job: AbortSignal) {
     clear();
     status('Asking the configured model for a color progression…');
-    const rows = await directColors(study(), +first.value, +last.value, field('color-brief').value, job);
+    const rows = await directColors(
+      study(),
+      +first.value,
+      +last.value,
+      field('color-brief').value,
+      job,
+      place(),
+    );
     reviewColors(rows);
   }
   async function measure(job: AbortSignal) {
