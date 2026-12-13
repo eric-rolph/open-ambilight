@@ -1,0 +1,498 @@
+import {
+  blends,
+  cueAt,
+  effects,
+  groups,
+  moves,
+  patterns,
+  resolveMask,
+  signals,
+  uid,
+  type Cue,
+  type Layer,
+  type Show,
+} from './model';
+import { makeLayer } from './presets';
+import { changeLayer, parseRevision, section, validateRevision, type Revision } from './revision';
+import { sceneNames } from './score';
+import { harmony, hue, schemes, type Rule } from './harmony';
+
+type Result = { title: string; detail: string; cueIndex?: number; layerIndex?: number };
+type Selection = { value: string; quoted: boolean; rest: string };
+const number = String.raw`(?:\d+(?:\.\d+)?|\.\d+)`;
+const timing = String.raw`(?:\d+:[0-5]\d(?:\.\d+)?|${number}(?:\s*(?:seconds?|secs?|s|beats?|bars?))?)`;
+const decimal = new RegExp('^([+-]?)(' + number + ')(?:\\s*(seconds?|secs?|s|beats?|bars?))?$', 'i');
+const clock = /^([+-]?)(\d+):([0-5]\d(?:\.\d+)?)$/;
+const lower = (s: string) => s.toLowerCase().trim().replace(/\s+/g, ' ');
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+const copyName = (s: string) => s.slice(0, 251) + ' copy';
+
+function seconds(input: string, bpm: number, signed = false) {
+  const m = clock.exec(input),
+    d = decimal.exec(input);
+  const sign = m?.[1] ?? d?.[1];
+  if (sign === undefined || (!signed && sign))
+    throw Error('Use seconds, mm:ss.sss, beats or four-beat bars.');
+  const unit = d?.[3]?.toLowerCase() ?? '';
+  const scale = unit.startsWith('bar') ? 240 / bpm : unit.startsWith('beat') ? 60 / bpm : 1;
+  const value = m ? +m[2] * 60 + Number(m[3]) : Number(d![2]) * scale;
+  if (!Number.isFinite(value)) throw Error('Enter a finite time.');
+  return sign === '-' ? -value : value;
+}
+
+function text(raw: string, what: string, limit = 256) {
+  const s = raw.trim();
+  const value = s.startsWith('"') ? (/^"([^"]*)"$/.exec(s)?.[1] ?? '').trim() : s;
+  if (!value || value.length > limit || /[\x00-\x1f]/.test(value))
+    throw Error(
+      `Enter a ${what} of 1–${limit} characters.${s.startsWith('"') ? ' Check the quotation marks.' : ''}`,
+    );
+  return value;
+}
+
+function selector(input: string, what: string): Selection {
+  const m = /^(?:"([^"]+)"|([^"\s]+))\s+(.+)$/.exec(input);
+  if (!m) throw Error('Choose a ' + what + ' and an action.');
+  return { value: lower(m[1] ?? m[2]), quoted: m[1] !== undefined, rest: m[3].trim() };
+}
+
+function indices(s: Selection, total: number, active: number, what: string) {
+  if (s.quoted) return;
+  if (s.value === 'all') return Array.from({ length: total }, (_, i) => i);
+  if (s.value === 'current') {
+    if (!Number.isInteger(active) || active < 0 || active >= total)
+      throw Error('Choose a current ' + what + '.');
+    return [active];
+  }
+  const range = /^(\d+)(?:-(\d+))?$/.exec(s.value);
+  if (!range) {
+    if (/^[+.\d-]/.test(s.value)) throw Error('Choose a valid ' + what + ' number.');
+    return;
+  }
+  const first = +range[1],
+    last = +(range[2] ?? range[1]);
+  if (first < 1 || last < first || last > total)
+    throw Error(`Choose ${what} numbers from 1 to ${total} in ascending order.`);
+  return Array.from({ length: last - first + 1 }, (_, i) => first + i - 1);
+}
+
+function cueIndices(cues: Cue[], s: Selection, active: number) {
+  const byNumber = indices(s, cues.length, active, 'cue');
+  if (byNumber) return byNumber;
+  const aliases = new Set([s.value]);
+  if (!s.quoted)
+    for (const [id, label] of Object.entries(sceneNames)) {
+      if (id === s.value || label.toLowerCase() === s.value) {
+        aliases.add(id);
+        aliases.add(label.toLowerCase());
+      }
+    }
+  const matching = cues.flatMap((c, i) =>
+    aliases.has(lower(c.name)) || aliases.has(lower(section(c))) ? [i] : [],
+  );
+  if (!matching.length) throw Error('No cue or musical section matches this name.');
+  return matching;
+}
+
+function layerIndices(c: Cue, s: Selection, active: number) {
+  const byNumber = indices(s, c.layers.length, active, 'layer');
+  if (byNumber) return byNumber;
+  if (!s.quoted && s.value === 'lead') {
+    return [
+      Math.max(
+        0,
+        c.layers.findIndex((l) => /^(?:Lead|Gather)(?: ·|$)|^Hold the line$/i.test(l.name)),
+      ),
+    ];
+  }
+  if (!s.quoted && Object.hasOwn(groups, s.value))
+    return c.layers.flatMap((l, i) => (!l.mask && l.target === s.value ? [i] : []));
+  if (!s.quoted)
+    throw Error('Select a layer number, current, all, lead, a group or a name in double quotes.');
+  return c.layers.flatMap((l, i) => (lower(l.name) === s.value ? [i] : []));
+}
+
+function target(name: string): Layer['target'] {
+  const key = lower(name);
+  if (key !== 'all' && !Object.hasOwn(groups, key))
+    throw Error('Use all, truss, wings, center, floor, rim or ambient.');
+  return key as Layer['target'];
+}
+
+function copyCue(source: Cue, time: number, name: string) {
+  const c = structuredClone(source);
+  c.time = time;
+  c.name = name;
+  c.id = uid();
+  for (const l of c.layers) l.id = uid();
+  return c;
+}
+
+function checkTimes(cues: Cue[], duration: number) {
+  if (!cues.length || cues.length > 512) throw Error('Keep between one and 512 cues.');
+  if (cues[0].time !== 0) throw Error('The first cue must start at zero.');
+  for (let i = 0; i < cues.length; i++) {
+    const t = cues[i].time;
+    if (!Number.isFinite(t) || t < 0 || t >= duration) throw Error('Cue times must fall within the show.');
+    if (i && t - cues[i - 1].time < 1e-8)
+      throw Error('Use distinct start times without crossing another cue.');
+  }
+}
+
+function insert(show: Show, time: number, source?: Cue, name?: string): Result {
+  const origin = source ?? show.cues[cueAt(show.cues, time)];
+  const c = copyCue(origin, time, name || copyName(origin.name));
+  if (!source) {
+    c.fade = 0;
+    c.notes = '';
+  }
+  const cues = show.cues.slice();
+  const i = cueAt(cues, time) + 1;
+  cues.splice(i, 0, c);
+  checkTimes(cues, show.duration);
+  show.cues = cues;
+  return {
+    title: source ? 'Duplicate cue' : 'Insert cue',
+    detail: `Cue ${i + 1} · ${c.name} at ${time.toFixed(3)} s`,
+    cueIndex: i,
+    layerIndex: 0,
+  };
+}
+
+function subdivide(show: Show, interval: number): Result {
+  if (!(interval > 0) || Math.ceil(show.duration / interval - 1e-10) > 512)
+    throw Error('Use a positive interval that fits in 512 cues.');
+  const cues = show.cues.slice();
+  let first: Cue | undefined;
+  // Count from the downbeat to avoid rounding drift. Preserve all recorded
+  // entrances and split from the source score, not from earlier copies.
+  for (let i = 1; i * interval < show.duration - 1e-8; i++) {
+    const time = i * interval;
+    if (show.cues.some((c) => Math.abs(c.time - time) < 1e-8)) continue;
+    if (cues.length >= 512) throw Error('The grid plus existing cues exceeds 512 cues.');
+    const original = show.cues[cueAt(show.cues, time)];
+    const c = copyCue(original, time, 'Cue ' + (cues.length + 1));
+    c.fade = 0;
+    c.notes = '';
+    cues.push(c);
+    first ??= c;
+  }
+  if (!first) throw Error('No new cue boundaries fit this interval.');
+  cues.sort((a, b) => a.time - b.time);
+  checkTimes(cues, show.duration);
+  const n = cues.length - show.cues.length;
+  show.cues = cues;
+  return {
+    title: 'Insert cue boundaries',
+    detail: `${count(n, 'new cue')} · ${interval.toFixed(3)} s grid`,
+    cueIndex: cues.indexOf(first),
+    layerIndex: 0,
+  };
+}
+
+// Studio's prose parser deliberately ignores filler words. In a command list,
+// require every comma-delimited instruction to be meaningful before applying
+// any of it. An unrecognised suffix must not turn into a partial edit.
+const catalogs = { effect: effects, movement: moves, signal: signals, gobo: patterns, blend: blends };
+const lookup = (table: Record<string, string>, key: string) =>
+  Object.entries(table).find(
+    ([id, label]) => lower(id) === key || lower(label.replace('House · ', '')) === key,
+  )?.[0];
+const numericControl = new RegExp(
+  `^(?:(?:level|intensity|brightness|amount|reactivity|travel|phase|spread|speed) (?:to |at |of )?${number}(?:%| percent)?|(?:zoom|lens|beam angle) (?:to |at |of )?${number}(?:°| degrees?)?|(?:fade|crossfade) (?:to |at |of )?${number}(?:s| seconds?)?)$`,
+);
+const relative = new RegExp(
+  `^(?:(${number})%? )?(faster|slower|dimmer|darker|brighter)(?: by (${number})%?)?$`,
+);
+const shortcut =
+  /^(?:(?:double|half) speed|half brightness|wide beams|narrow beams|stationary|hold still|freeze|stop moving|no motion|pulsing|chase|spectrum ribbon|audio off)$/;
+
+function creative(instruction: string, layer: Layer): (selected: Layer) => Revision {
+  const parts = lower(instruction).split(/\s*,\s*(?:and\s+)?|\s+and\s+/);
+  const changes: Revision = {};
+  const palette: string[] = [];
+  let scheme: Rule | undefined;
+  function merge(item: Revision) {
+    for (const key of Object.keys(item))
+      if (Object.hasOwn(changes, key)) throw Error('Specify ' + key + ' only once per line.');
+    Object.assign(changes, item);
+  }
+  for (const part of parts) {
+    if (!part) throw Error('Complete each layer adjustment.');
+    const literal = /^(movement|effect|signal|gobo|blend) (.+)$/.exec(part);
+    if (literal) {
+      const key = literal[1] as keyof typeof catalogs;
+      const value = lookup(catalogs[key], literal[2]);
+      if (!value) throw Error('Unknown ' + key + '.');
+      merge({ [key]: value });
+      continue;
+    }
+    const scale = relative.exec(part);
+    if (scale) {
+      if (scale[1] && scale[3]) throw Error('Give one relative percentage.');
+      const multiplier =
+        1 + (Number(scale[1] ?? scale[3] ?? 25) * (/^(faster|brighter)$/.test(scale[2]) ? 1 : -1)) / 100;
+      merge(/^(faster|slower)$/.test(scale[2]) ? { speedFactor: multiplier } : { levelFactor: multiplier });
+      continue;
+    }
+    if (
+      numericControl.test(part) ||
+      shortcut.test(part) ||
+      part === 'hi hat' ||
+      /^(?:\d+(?:\.\d+)?)(?: ?(?:seconds?|s) fade|°| degrees?)$/.test(part) ||
+      Object.values(catalogs).some((c) => lookup(c, part))
+    ) {
+      merge(parseRevision(part, layer));
+      continue;
+    }
+    // Palette words use exactly the same color vocabulary as the editor.
+    const rule = lookup(schemes, part);
+    if (rule) {
+      if (scheme) throw Error('Choose one palette harmony.');
+      scheme = rule as Rule;
+      continue;
+    }
+    for (const word of part.split(' ')) {
+      if (!/^(?:[a-z]+|#[0-9a-f]{6})$/.test(word))
+        throw Error('Unrecognized layer adjustment. Separate changes with commas.');
+      const patch = parseRevision(word, layer);
+      if (!patch.colors || new Set(patch.colors).size !== 1)
+        throw Error('Separate palettes, movement and other changes with commas.');
+      palette.push(word);
+    }
+  }
+  if (palette.length > 3 || (scheme && palette.length > 1))
+    throw Error('Use up to three colors, or one base color and a harmony.');
+  if (palette.length || scheme) merge(parseRevision([...palette, scheme ?? ''].join(' '), layer));
+  const edit = validateRevision(changes);
+  // Parse long directions just once for large shows. A harmony without a
+  // specified base color still follows each selected layer's original hue.
+  return (selected) =>
+    scheme && !palette.length ? { ...edit, colors: harmony(hue(selected.colors[0]), scheme) } : edit;
+}
+
+function layers(show: Show, selected: number[], s: Selection, active: number): Result {
+  const cues = show.cues.slice();
+  const command = s.rest;
+  const rename = /^rename\s+(.+)$/i.exec(command);
+  const route = /^target\s+(.+)$/i.exec(command);
+  const fixture = /^fixtures?\s+(.+)$/i.exec(command);
+  const mask = fixture ? resolveMask(fixture[1], show.fixtures) : undefined;
+  const verb = lower(command);
+  const structural = ['duplicate', 'remove', 'up', 'down', 'mute', 'unmute'];
+  if (
+    !rename &&
+    !route &&
+    !fixture &&
+    !structural.includes(verb) &&
+    /^(?:rename|target|fixtures?|duplicate|remove|up|down|mute|unmute|delete|add|copy|move|layer)\b/i.test(
+      command,
+    )
+  )
+    throw Error('Check the layer action and its arguments.');
+  let total = 0,
+    changed = 0,
+    cleared = 0;
+  let cueIndex: number | undefined, layerIndex: number | undefined;
+  let title = 'Adjust layers';
+  let revision: ReturnType<typeof creative> | undefined;
+  for (const i of selected) {
+    const old = cues[i],
+      indexes = layerIndices(old, s, active);
+    if (!indexes.length) continue;
+    changed++;
+    total += indexes.length;
+    const updated = { ...old, layers: old.layers.slice() };
+    let first = indexes[0];
+    const list = updated.layers;
+    if (verb === 'duplicate') {
+      title = 'Duplicate layers';
+      if (list.length + indexes.length > 24) throw Error('A cue can contain up to 24 layers.');
+      for (const j of [...indexes].reverse()) {
+        const copy = structuredClone(list[j]);
+        copy.id = uid();
+        copy.name = copyName(copy.name);
+        list.splice(j + 1, 0, copy);
+      }
+      first++;
+    } else if (verb === 'remove') {
+      title = 'Remove layers';
+      if (list.length === indexes.length) throw Error('Keep at least one layer per cue.');
+      for (const j of [...indexes].reverse()) list.splice(j, 1);
+      first = Math.min(first, list.length - 1);
+    } else if (verb === 'up' || verb === 'down') {
+      title = 'Move layers ' + verb;
+      const delta = verb === 'up' ? -1 : 1;
+      const ordered = delta === 1 ? [...indexes].reverse() : indexes;
+      for (const j of ordered) {
+        if (!list[j + delta]) throw Error('A selected layer is already at this edge of the stack.');
+        [list[j], list[j + delta]] = [list[j + delta], list[j]];
+      }
+      first += delta;
+    } else
+      for (const j of indexes) {
+        const l = list[j];
+        if (rename) {
+          title = 'Rename layers';
+          list[j] = { ...l, name: text(rename[1], 'layer name') };
+        } else if (route) {
+          title = 'Change layer target';
+          const role = target(route[1]);
+          if (l.mask) cleared++;
+          list[j] = { ...l, target: role };
+          delete list[j].mask;
+        } else if (mask) {
+          title = 'Select fixtures';
+          list[j] = { ...l, mask: [...mask] };
+        } else if (verb === 'mute' || verb === 'unmute') {
+          title = verb === 'mute' ? 'Mute layers' : 'Unmute layers';
+          list[j] = { ...l, enabled: verb === 'unmute' };
+        } else {
+          revision ??= creative(command, l);
+          const edit = revision(l);
+          list[j] = changeLayer(l, edit);
+          if (edit.fade !== undefined) updated.fade = edit.fade;
+        }
+      }
+    cues[i] = updated;
+    cueIndex ??= i;
+    layerIndex ??= first;
+  }
+  if (!changed) throw Error('No layers match that selection.');
+  show.cues = cues;
+  const warning = cleared ? ` · Replaces ${count(cleared, 'fixture mask')} with ${route![1]}` : '';
+  return {
+    title,
+    detail: `${count(total, 'layer')} in ${count(changed, 'cue')} · ${command}${warning}`,
+    cueIndex,
+    layerIndex,
+  };
+}
+
+const focusPattern = new RegExp(
+  `^focus\\s+(?:fixtures?\\s+)?(.+?)\\s+(?:pan\\s+)?([+-]?${number})\\s+(?:tilt\\s+)?([+-]?${number})$`,
+  'i',
+);
+const insertion = new RegExp(`^(?:insert|add)\\s+cue\\s+at\\s+(${timing})(?:\\s+(.+))?$`, 'i');
+
+export function applyCueCommand(show: Show, line: string, active: number, layer: number): Result | undefined {
+  const input = line.trim();
+  if (!/^(?:(?:insert|add)\s+)?cues?\b/i.test(input)) return;
+  if (/[\x00-\x1f]/.test(input)) throw Error('Use one cue command per line.');
+  const insertAt = insertion.exec(input);
+  if (insertAt) {
+    const name = insertAt[2] ? text(insertAt[2], 'cue name') : 'Cue ' + (show.cues.length + 1);
+    return insert(show, seconds(insertAt[1], show.bpm), undefined, name);
+  }
+  const every = /^(?:insert|add)\s+cues\s+every\s+(.+)$/i.exec(input);
+  if (every) return subdivide(show, seconds(every[1], show.bpm));
+  if (!/^cues?\s+/i.test(input)) throw Error('Try insert cue at 0:30 Lights up.');
+  const selection = selector(input.replace(/^cues?\s+/i, ''), 'cue');
+  const selected = cueIndices(show.cues, selection, active);
+  const action = selection.rest;
+  const layerAction = /^layers?\s+(.+)$/i.exec(action);
+  if (layerAction) return layers(show, selected, selector(layerAction[1], 'layer'), layer);
+  const i = selected[0];
+  const copy = /^(?:duplicate|copy)\s+(?:(?:to|at)\s+)?(.+)$/i.exec(action);
+  if (copy) {
+    if (selected.length !== 1) throw Error('Choose one cue to duplicate.');
+    return insert(show, seconds(copy[1], show.bpm), show.cues[i]);
+  }
+  const n = count(selected.length, 'cue');
+  if (/^remove$/i.test(action)) {
+    if (i === 0) throw Error('The first cue anchors the show at zero.');
+    const deleted = new Set(selected);
+    show.cues = show.cues.filter((_, k) => !deleted.has(k));
+    return {
+      title: 'Remove cues',
+      detail: `${n} · ${show.cues.length} remain`,
+      cueIndex: Math.min(i, show.cues.length - 1),
+      layerIndex: 0,
+    };
+  }
+
+  // Stage replacements first. A bad time at the end of a range or an
+  // overflowing layer stack cannot leave earlier cues half edited.
+  const cues = show.cues.slice();
+  const words = /^(rename|note)\s+(.+)$/i.exec(action);
+  const add = /^add\s+layer\s+(\S+)(?:\s+(.+))?$/i.exec(action);
+  const focus = focusPattern.exec(action);
+  const clear = /^clear\s+focus(?:\s+(?:fixtures?\s+)?(.+))?$/i.exec(action);
+  const when = /^(move|shift|fade|hold)\s+(.+)$/i.exec(action);
+  let title: string;
+  let layerIndex: number | undefined;
+  if (words) {
+    const note = lower(words[1]) === 'note';
+    const value = text(words[2], note ? 'cue note' : 'cue name', note ? 4000 : 256);
+    title = note ? 'Set cue notes' : 'Rename cues';
+    for (const k of selected) cues[k] = { ...cues[k], [note ? 'notes' : 'name']: value };
+  } else if (add) {
+    const role = target(add[1]);
+    const name = add[2] ? text(add[2], 'layer name') : 'Color wash';
+    title = 'Add layer';
+    for (const k of selected) {
+      const c = cues[k];
+      if (c.layers.length >= 24) throw Error('A cue can contain up to 24 layers.');
+      const l = makeLayer({ name, target: role });
+      cues[k] = { ...c, layers: [l, ...c.layers] };
+    }
+    layerIndex = 0;
+  } else if (when) {
+    const op = lower(when[1]);
+    const raw = when[2].replace(
+      op === 'move' ? /^to\s+/i : op === 'shift' ? /^by\s+/i : op === 'hold' ? /^for\s+/i : /^to\s+/i,
+      '',
+    );
+    const value = seconds(raw, show.bpm, op === 'shift');
+    title = (
+      { move: 'Move cue', shift: 'Shift cues', fade: 'Set cue fades', hold: 'Set cue duration' } as const
+    )[op as 'move' | 'shift' | 'fade' | 'hold'];
+    if (op === 'fade') {
+      if (value > 120) throw Error('Use a fade of 0 to 120 seconds.');
+      for (const k of selected) cues[k] = { ...cues[k], fade: value };
+    } else if (op === 'hold') {
+      if (selected.length !== 1 || !cues[i + 1])
+        throw Error('Choose one cue before the final cue to set its duration.');
+      cues[i + 1] = { ...cues[i + 1], time: cues[i].time + value };
+    } else {
+      if (op === 'move' && selected.length !== 1) throw Error('Move one cue or shift a range.');
+      for (const k of selected) cues[k] = { ...cues[k], time: op === 'shift' ? cues[k].time + value : value };
+    }
+    checkTimes(cues, show.duration);
+  } else if (focus || clear) {
+    title = focus ? 'Record cue focus' : 'Clear cue focus';
+    const scope = lower((focus ?? clear)![1] ?? '');
+    if (focus && /\bpan\b/i.test(action) !== /\btilt\b/i.test(action))
+      throw Error('Use both pan and tilt labels for a focus.');
+    const ids = !scope
+      ? []
+      : scope === 'all' || Object.hasOwn(groups, scope)
+        ? show.fixtures.filter((f) => scope === 'all' || f.group === scope).map((f) => f.id)
+        : resolveMask(scope, show.fixtures);
+    if (scope && !ids.length) throw Error('No fixtures match this focus selection.');
+    const pan = Number(focus?.[2]),
+      tilt = Number(focus?.[3]);
+    if (focus && (Math.abs(pan) > 180 || Math.abs(tilt) > 90))
+      throw Error('Use pan within ±180° and tilt within ±90°.');
+    for (const k of selected) {
+      const updated = clear && !scope ? {} : { ...cues[k].focus };
+      for (const id of ids) {
+        if (clear) delete updated[id];
+        // Imported fixture IDs can be arbitrary strings, even "__proto__".
+        else
+          Object.defineProperty(updated, id, {
+            value: { pan, tilt },
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+      }
+      cues[k] = { ...cues[k], focus: updated };
+    }
+  } else
+    throw Error(
+      'Unknown cue action. Try rename, note, fade, hold, move, shift, duplicate, remove, focus, add layer or layer.',
+    );
+  show.cues = cues;
+  return { title, detail: `${n} · ${action}`, cueIndex: i, layerIndex };
+}

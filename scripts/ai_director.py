@@ -391,6 +391,12 @@ def _sketch(prompt):
 
 
 def direct(data):
+    if isinstance(data, dict) and data.get("task") == "plan":
+        if __package__:
+            from .show_plan import suggest_plan
+        else:
+            from show_plan import suggest_plan
+        return suggest_plan(data, MODEL, _complete, ModelError)
     if isinstance(data, dict) and data.get("task") == "revision":
         if __package__:
             from .creative_edit import suggest

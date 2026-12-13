@@ -17,6 +17,7 @@ export function project(s: Show, saved: boolean) {
     `${field('Project name', input('name', s.name, 'Project name'))}
     <p>${saved ? 'Edits save in this browser. Export a show to keep a separate copy.' : 'Browser storage is full. Export a copy before closing.'} Audio files and device access stay out of show files.</p>
     ${item('new', 'Plus', 'New show', 'LED strip, home, theatre or festival')}
+    ${item('assist', 'SquarePen', 'Show assistant', 'Plan cue, layer and rig edits · Ctrl / ⌘ + K')}
     ${item('conduct', 'Sparkles', 'Create a show from music', 'Load a song or listen to your PC')}
     ${item('example', 'Play', 'Watch Storm Prism Release', '11-cue demo with separate autosave')}
     ${item('open', 'FolderOpen', 'Open show', 'Studio JSON or a Classic profile backup')}
@@ -187,7 +188,12 @@ export function newShow() {
     slot.innerHTML = isStudy(key)
       ? field(
           'Fixture package',
-          select('studyMode', { generic: 'Generic preview', ...studyModes[key] }, 'generic', 'Fixture package'),
+          select(
+            'studyMode',
+            { generic: 'Generic preview', ...studyModes[key] },
+            'generic',
+            'Fixture package',
+          ),
         ) +
         `<p aria-live="polite" id="package-summary"></p>
         <p>House paths are visual only. DMX holds focus. <a href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/red-rocks.md" target="_blank" rel="noopener">Study notes & sources ↗</a></p>`
@@ -203,7 +209,11 @@ export function newShow() {
         const patch = buildPatch(rig.fixtures);
         const detail =
           id === 'generic'
-            ? { waves: 'Black Coffee · 2024', sandstone: 'Brandi Carlile · 2025', breakup: 'Lainey Wilson · 2023' }[study] + ' study'
+            ? {
+                waves: 'Black Coffee · 2024',
+                sandstone: 'Brandi Carlile · 2025',
+                breakup: 'Lainey Wilson · 2023',
+              }[study] + ' study'
             : id.includes('+jdc1-')
               ? 'JDC1 grouped plates · beam off'
               : id.startsWith('x4-')

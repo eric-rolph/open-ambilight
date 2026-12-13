@@ -1,0 +1,489 @@
+import {
+  groups,
+  roles,
+  fitToTrack,
+  validateShow,
+  type Show,
+  type Cue,
+  type Layer,
+  type Fixture,
+} from './model';
+import { buildPatch } from './patch';
+import { preflight } from './preflight';
+import { createShow, templates } from './presets';
+import {
+  activeRoles,
+  musicScore,
+  initialDirection,
+  orchestrate,
+  sceneNames,
+  styles,
+  type Style,
+} from './score';
+import type { SongMap, Moment, Scene } from './songScan';
+import { configureStudy } from './rockPatch';
+import { isStudy } from './rockPlots';
+import { applyCueCommand } from './cueCommands';
+import { applyRigCommand } from './rigCommands';
+import { localRequest } from './director';
+import { section } from './revision';
+
+export type Step = {
+  title: string;
+  detail: string;
+  cueIndex?: number;
+  layerIndex?: number;
+  fixtureIndex?: number;
+};
+export type PlanPosition = { cue: number; layer: number; fixture: number };
+export interface ShowPlan {
+  show: Show;
+  steps: (Step & { line: string })[];
+  position: PlanPosition;
+  changes: ReturnType<typeof changes>;
+  replaces: boolean;
+  checks: ReturnType<typeof preflight>;
+  universes: number;
+  pixels: number;
+}
+const number = (n: number) => Math.round(n * 1000) / 1000;
+export const maxSteps = 24;
+export const maxCommand = 240;
+const percent = (x: string) => {
+  if (!/^\d+(?:\.\d+)?%?$/.test(x) || parseFloat(x) > 100) throw Error('Set a level from 0% to 100%.');
+  return parseFloat(x) / 100;
+};
+function rescore(show: Show, name: string, map?: SongMap): Step {
+  if (!Object.hasOwn(styles, name)) throw Error('Choose a score style such as prism, chrome or velvet.');
+  const style = name as Style,
+    groups = activeRoles(show.fixtures);
+  if (!groups.length) throw Error('Enable a group of fixtures for the score first.');
+  const matching =
+    map?.moments.length === show.cues.length &&
+    show.cues.every((c, i) => Math.abs(c.time - map!.moments[i].time) < 0.01);
+  const infer = (cue: Cue, i: number): Moment => {
+    const tag = section(cue) + ' ' + cue.name;
+    const scene: Scene =
+      (Object.keys(sceneNames) as Scene[]).find((key) =>
+        new RegExp('\\b(' + key + '|' + sceneNames[key] + ')\\b', 'i').test(tag),
+      ) ??
+      (/rise/i.test(tag) ? 'build' : i === 0 ? 'intro' : i === show.cues.length - 1 ? 'finale' : 'groove');
+    const energy = Math.max(...cue.layers.map((l) => (l.enabled ? l.level : 0)));
+    return {
+      time: cue.time,
+      scene,
+      energy,
+      brightness: energy,
+      bass: energy * 0.7,
+      motif: i,
+      confidence: 0,
+      reason: 'Cue arrangement',
+    };
+  };
+  const moments = matching ? map!.moments : show.cues.map(infer);
+  const concept = musicScore(style, 0, show.bpm, moments, groups, matching ? map?.profile : undefined);
+  const counts = new Map<Scene, number>();
+  show.cues = show.cues.map((cue, i) => {
+    const m = moments[i],
+      prior = counts.get(m.scene) ?? 0;
+    counts.set(m.scene, prior + 1);
+    const fresh = orchestrate(m, concept, { ...initialDirection, style }, groups, prior);
+    return { ...cue, layers: fresh.layers };
+  });
+  return {
+    title: 'Replace every cue’s layers',
+    detail: styles[style] + ' · ' + (matching ? 'Analyzed song' : 'Existing cue structure'),
+  };
+}
+function showCommand(show: Show, line: string, map?: SongMap): Step | undefined {
+  const music = /^rescore\s+(\S+)$/i.exec(line);
+  if (music) return rescore(show, music[1].toLowerCase(), map);
+  let m = line.match(/^show name\s+(.+)$/i);
+  if (m) {
+    show.name = m[1];
+    return { title: 'Rename show', detail: show.name };
+  }
+  m = line.match(/^(bpm|tempo|master|duration|retime|scenic)\s+(\S+)$/i);
+  if (m) {
+    const [, key, arg] = m;
+    if (key.toLowerCase() === 'master') {
+      show.master = percent(arg);
+      return { title: 'Master intensity', detail: number(show.master * 100) + '%' };
+    }
+    if (key.toLowerCase() === 'scenic') {
+      if (!/^(on|off)$/i.test(arg)) throw Error('Choose scenic on or scenic off.');
+      show.scenic = arg.toLowerCase() === 'on';
+      return { title: 'Stage scenery', detail: arg };
+    }
+    const n = /^\d+(\.\d+)?$/.test(arg) ? Number(arg) : NaN;
+    if (/^(bpm|tempo)$/i.test(key)) {
+      if (!(n >= 40 && n <= 240)) throw Error('Choose a tempo between 40 and 240 BPM.');
+      show.bpm = n;
+      return { title: 'Set tempo', detail: n + ' BPM' };
+    }
+    if (!(n >= 1 && n <= 86400)) throw Error('Enter the duration in seconds, from 1 to 86400.');
+    if (key.toLowerCase() === 'retime') {
+      const factor = n / show.duration;
+      if (show.cues.some((c) => c.fade * factor > 120))
+        throw Error('A scaled fade would exceed 120 seconds.');
+      fitToTrack(show, n);
+      for (const cue of show.cues) cue.fade *= factor;
+      return { title: 'Scale cues and fades', detail: show.cues.length + ' cues over ' + n + ' s' };
+    }
+    if (n <= show.cues.at(-1)!.time)
+      throw Error('The last cue must start before the end. Use retime to scale the cues.');
+    show.duration = n;
+    return { title: 'Set end time', detail: n + ' s with original cue positions' };
+  }
+  m = line.match(/^group\s+(\w+)\s+(\S+)$/i);
+  if (m) {
+    const group = roles.find((r) => r === m![1].toLowerCase());
+    if (!group) throw Error('Use a fixture group such as truss, wings or floor.');
+    show.levels[group] = percent(m[2]);
+    return { title: groups[group] + ' intensity', detail: number(show.levels[group] * 100) + '%' };
+  }
+}
+
+type Row = { label: string; before: string; after: string };
+type Change = {
+  name: string;
+  fields: Row[];
+  cue?: number;
+  fixture?: number;
+  type: 'cue' | 'fixture' | 'show';
+};
+const showValue = (v: unknown) =>
+  v == null
+    ? '—'
+    : typeof v === 'number'
+      ? String(number(v))
+      : typeof v === 'boolean'
+        ? v
+          ? 'On'
+          : 'Off'
+        : String(v);
+const titles: Record<string, string> = {
+  time: 'Time (s)',
+  fade: 'Fade (s)',
+  bpm: 'BPM',
+  rotation: 'Rotation (°)',
+  ledCount: 'Pixels',
+  dmxUniverse: 'Universe',
+  dmxChannel: 'Address',
+  focusDistance: 'Lens focus',
+  duration: 'Duration (s)',
+  colors: 'Palette',
+  mask: 'Fixture selection',
+  signal: 'Audio',
+  gobo: 'Pattern',
+  zoom: 'Beam (°)',
+};
+function changes(base: Show, next: Show) {
+  const entries: Change[] = [];
+  const show: Change = { name: 'Show settings', type: 'show', fields: [] };
+  function add(entry: Change, label: string, before: unknown, after: unknown) {
+    if (before !== after) entry.fields.push({ label, before: showValue(before), after: showValue(after) });
+  }
+  function compare<T extends object>(entry: Change, a: T, b: T, prefix = '') {
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    for (const key of keys) {
+      const v = a[key as keyof T],
+        w = b[key as keyof T];
+      if (key === 'id' || typeof v === 'object' || typeof w === 'object') continue;
+      add(entry, prefix + (titles[key] ?? key[0].toUpperCase() + key.slice(1)), v, w);
+    }
+  }
+  compare(show, base, next);
+  compare(show, base.venue, next.venue, 'Venue · ');
+  for (const key of roles) add(show, groups[key], base.levels[key], next.levels[key]);
+  if (show.fields.length) entries.push(show);
+  const beforeNumbers = new Map(base.fixtures.map((f, i) => [f.id, i + 1]));
+  const afterNumbers = new Map(next.fixtures.map((f, i) => [f.id, i + 1]));
+  const ids = (a: string[] | undefined, n: Map<string, number>) =>
+    a?.map((id) => n.get(id) ?? '?').join(', ') ?? 'Group';
+  const summary = (l: Layer) =>
+    [l.target, l.effect, l.colors.join(' '), number(l.level * 100) + '%'].join(' · ');
+  function layerChanges(entry: Change, a: Cue, b: Cue) {
+    const old = new Map(a.layers.map((l, i) => [l.id, { l, i }]));
+    b.layers.forEach((layer, j) => {
+      const prev = old.get(layer.id);
+      const prefix = j + 1 + ' · ' + layer.name + ' / ';
+      if (!prev) return add(entry, prefix + 'New layer', null, summary(layer));
+      old.delete(layer.id);
+      compare(entry, prev.l, layer, prefix);
+      add(entry, prefix + 'Order', prev.i + 1, j + 1);
+      add(entry, prefix + 'Palette', prev.l.colors.join(' '), layer.colors.join(' '));
+      if (JSON.stringify(prev.l.mask) !== JSON.stringify(layer.mask))
+        add(entry, prefix + 'Fixtures', ids(prev.l.mask, beforeNumbers), ids(layer.mask, afterNumbers));
+    });
+    for (const { l } of old.values()) add(entry, 'Remove ' + l.name, summary(l), null);
+    for (const id of new Set([...Object.keys(a.focus), ...Object.keys(b.focus)])) {
+      const text = (c: Cue) =>
+        Object.hasOwn(c.focus, id) ? c.focus[id].pan + '°, ' + c.focus[id].tilt + '°' : 'Rig';
+      add(
+        entry,
+        'Focus · fixture ' + (afterNumbers.get(id) ?? beforeNumbers.get(id) ?? '?'),
+        text(a),
+        text(b),
+      );
+    }
+  }
+  const oldCues = new Map(base.cues.map((c) => [c.id, c]));
+  next.cues.forEach((cue, i) => {
+    const before = oldCues.get(cue.id);
+    const e: Change = { name: i + 1 + ' · ' + cue.name, cue: i, type: 'cue', fields: [] };
+    if (!before) add(e, 'Insert cue', null, number(cue.time) + ' s · ' + cue.layers.length + ' layers');
+    else {
+      oldCues.delete(cue.id);
+      compare(e, before, cue);
+      layerChanges(e, before, cue);
+    }
+    if (e.fields.length) entries.push(e);
+  });
+  for (const c of oldCues.values())
+    entries.push({
+      name: c.name,
+      type: 'cue',
+      fields: [{ label: 'Remove cue', before: number(c.time) + ' s', after: '—' }],
+    });
+  const old = new Map(base.fixtures.map((f) => [f.id, f]));
+  const mode = (f: Fixture) =>
+    f.personality ? [f.personality.name, f.personality.mode].join(' ') : f.profile;
+  next.fixtures.forEach((f, i) => {
+    const a = old.get(f.id);
+    const e: Change = { name: '#' + (i + 1) + ' · ' + f.name, type: 'fixture', fixture: i, fields: [] };
+    if (!a)
+      add(
+        e,
+        'Add ' + mode(f),
+        null,
+        'U' + f.dmxUniverse + ' / ' + f.dmxChannel + ' · ' + (f.enabled ? 'Enabled' : 'Muted'),
+      );
+    else {
+      old.delete(f.id);
+      compare(e, a, f);
+      add(e, 'Mode', mode(a), mode(f));
+      if (a.personality && f.personality && mode(a) === mode(f))
+        f.personality.channels.forEach((ch, j) =>
+          add(e, ch.name + ' · slot ' + (j + 1), a.personality!.channels[j]?.value, ch.value),
+        );
+    }
+    if (e.fields.length) entries.push(e);
+  });
+  for (const f of old.values())
+    entries.push({
+      name: f.name,
+      type: 'fixture',
+      fields: [{ label: 'Remove fixture', before: mode(f), after: '—' }],
+    });
+  return entries;
+}
+
+export function planSteps(text: string) {
+  if (/[\u007f\u0085\u2028\u2029]/.test(text)) throw Error('Use a line break between steps.');
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 1 || lines.length > maxSteps) throw Error('Use 1–24 steps, one per line.');
+  for (const line of lines) {
+    if (line.length > maxCommand || /[\x00-\x1f]/.test(line))
+      throw Error('Keep each command on one line of up to 240 characters.');
+  }
+  return lines;
+}
+function checkSelection(show: Show, pos: PlanPosition) {
+  if (!Number.isInteger(pos.cue) || !Number.isInteger(pos.layer) || !show.cues[pos.cue]?.layers[pos.layer])
+    throw Error('Select an existing cue and layer before planning.');
+}
+export function buildPlan(original: Show, pos: PlanPosition, text: string, map?: SongMap): ShowPlan {
+  checkSelection(original, pos);
+  const lines = planSteps(text);
+  let show = structuredClone(original);
+  let anchor = show.cues[pos.cue];
+  let ref = anchor.layers[pos.layer];
+  let focus: Cue | undefined, layer: Layer | undefined, fixture: Fixture | undefined;
+  let replaces = false;
+  const steps = lines.map((line, i) => {
+    try {
+      const start = /^start\s+(\S+)(?:\s+(\S+))?$/i.exec(line);
+      if (start) {
+        const [, template, id] = start;
+        if (i) throw Error('Start a new show on the first line only.');
+        if (!Object.hasOwn(templates, template)) throw Error('Choose an available show template.');
+        show = createShow(template);
+        if (id && !isStudy(template)) throw Error('Choose a Red Rocks study for a fixture package.');
+        if (id && isStudy(template)) show = configureStudy(show, template, id);
+        anchor = show.cues[0];
+        ref = anchor.layers[0];
+        replaces = true;
+        return { title: 'Replace show', detail: templates[template] + (id ? ' · ' + id : ''), line };
+      }
+      const cue = show.cues.findIndex((c) => c.id === anchor.id);
+      const j = show.cues[cue]?.layers.findIndex((l) => l.id === ref.id) ?? -1;
+      const step: Step | undefined =
+        showCommand(show, line, replaces ? undefined : map) ??
+        applyRigCommand(show, line) ??
+        applyCueCommand(show, line, cue, j);
+      if (!step) throw Error('Unknown command. Choose a recipe to see the syntax.');
+      if (step.cueIndex !== undefined) {
+        focus = show.cues[step.cueIndex];
+        layer = step.layerIndex === undefined ? undefined : focus?.layers[step.layerIndex];
+      }
+      if (step.fixtureIndex !== undefined) fixture = show.fixtures[step.fixtureIndex];
+      return { ...step, line };
+    } catch (e) {
+      throw Error('Step ' + (i + 1) + ' · ' + (e instanceof Error ? e.message : 'Check the command.'));
+    }
+  });
+  validateShow(show);
+  const patch = buildPatch(show.fixtures);
+  if (!patch.valid) throw Error(patch.errors[0] || 'Review the proposed patch.');
+  const diff = changes(original, show);
+  if (!diff.length) throw Error('These steps leave the show unchanged.');
+  const index = Math.max(
+    0,
+    show.cues.findIndex((c) => c.id === (focus ?? anchor).id),
+  );
+  const indexLayer = Math.max(
+    0,
+    show.cues[index].layers.findIndex((l) => l.id === (layer ?? ref).id),
+  );
+  return {
+    show,
+    steps,
+    changes: diff,
+    replaces,
+    checks: preflight(show, patch),
+    universes: patch.universes.length,
+    pixels: patch.pixels,
+    position: {
+      cue: index,
+      layer: indexLayer,
+      fixture: fixture ? show.fixtures.findIndex((f) => f.id === fixture?.id) : -1,
+    },
+  };
+}
+
+const clean = (s: string, len = 48) => s.replace(/[\x00-\x1f\u007f\u0085\u2028\u2029]+/g, ' ').slice(0, len);
+
+// Deliberately omit IDs, fixture addresses, notes, circuit data, media, and filenames.
+export function planContext(show: Show, pos: PlanPosition, draft = '') {
+  checkSelection(show, pos);
+  const first = show.cues[pos.cue],
+    focus = show.fixtures[pos.fixture];
+  const previous = draft.trim() ? '\nPrevious draft:\n' + planSteps(draft).join('\n') : '';
+  const rows = [
+    'All numbers start at 1. Current cue ' +
+      (pos.cue + 1) +
+      ' layer ' +
+      (pos.layer + 1) +
+      (focus ? ', selected fixture ' + (pos.fixture + 1) : '') +
+      '.',
+    'Show ' +
+      show.bpm +
+      ' BPM, ' +
+      number(show.duration) +
+      ' s, master ' +
+      number(show.master * 100) +
+      '%, ' +
+      show.cues.length +
+      ' cues, ' +
+      show.fixtures.length +
+      ' fixtures, venue ' +
+      [show.venue.width, show.venue.height, show.venue.depth].join('x') +
+      ' m.',
+  ];
+  const groups = roles
+    .map((role) => {
+      const list = show.fixtures.flatMap((f, i) => (f.group === role ? [i + 1] : []));
+      if (!list.length) return '';
+      const ranges: string[] = [];
+      for (let k = 0; k < list.length && ranges.length < 5; k++) {
+        const start = list[k];
+        while (list[k + 1] === list[k] + 1) k++;
+        ranges.push(start === list[k] ? String(start) : start + '-' + list[k]);
+      }
+      return role + ' (' + list.length + '): ' + ranges.join(',') + (ranges.length === 5 ? '…' : '');
+    })
+    .filter(Boolean);
+  rows.push('Fixture groups ' + groups.join(' / '));
+  if (focus)
+    rows.push(
+      'Selected ' + clean(focus.name) + ' ' + (focus.personality?.catalog ?? focus.kind) + ' ' + focus.group,
+    );
+  const layerInfo = (l: Layer, i: number) =>
+    'Layer ' +
+    (i + 1) +
+    ' ' +
+    clean(l.name, 30) +
+    ' ' +
+    (l.mask ? 'selection' : l.target) +
+    ' ' +
+    l.effect +
+    (l.movement ? ' ' + l.movement : '') +
+    ' ' +
+    l.colors.join(' ') +
+    ' ' +
+    number(l.level * 100) +
+    '% speed ' +
+    number(l.speed);
+  rows.push(
+    'Current ' + clean(first.name) + ' at ' + number(first.time) + ' s',
+    layerInfo(first.layers[pos.layer], pos.layer),
+  );
+  if (rows.join('\n').length + previous.length > 5880)
+    throw Error('This draft is too long for a follow-up. Edit the steps directly or apply them first.');
+  function push(line: string) {
+    if (rows.join('\n').length + previous.length + line.length + 1 > 6000) return false;
+    rows.push(line);
+    return true;
+  }
+  for (let i = 0; i < show.cues.length; i++) {
+    const c = show.cues[i],
+      tag = section(c);
+    if (
+      !push(
+        'Cue ' +
+          (i + 1) +
+          ' ' +
+          clean(c.name, 32) +
+          (tag !== c.name && Object.values<string>(sceneNames).includes(tag)
+            ? ' (' + clean(tag, 18) + ')'
+            : '') +
+          ' ' +
+          number(c.time) +
+          's ' +
+          c.layers.length +
+          ' layers',
+      )
+    )
+      break;
+  }
+  first.layers.forEach((layer, i) => {
+    if (i !== pos.layer) push(layerInfo(layer, i));
+  });
+  return rows.join('\n') + previous;
+}
+
+export async function suggestPlan(
+  brief: string,
+  show: Show,
+  pos: PlanPosition,
+  draft: string,
+  signal: AbortSignal,
+) {
+  const request = brief.trim();
+  if (!request || request.length > 1600) throw Error('Describe the changes in 1 to 1,600 characters.');
+  signal.throwIfAborted();
+  const context = planContext(show, pos, draft);
+  const reply = await localRequest('direct', { task: 'plan', brief: request, context }, signal);
+  signal.throwIfAborted();
+  if (
+    !Array.isArray(reply?.commands) ||
+    !reply.commands.length ||
+    !reply.commands.every((c: unknown) => typeof c === 'string' && c.trim().length > 0 && !/[\r\n]/.test(c))
+  )
+    throw Error('No plan returned. Check the local model and the Studio launcher.');
+  return planSteps(reply.commands.join('\n')).join('\n');
+}

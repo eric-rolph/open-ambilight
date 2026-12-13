@@ -38,6 +38,8 @@ import { PreviewPanel } from './gpu/panel';
 import { Stage, type View } from './stage';
 import { StudioAudio, isLauncher, type StudioSource } from './audio';
 import { aimAtPoint, isLamp } from './heads';
+import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
+import { openAssistant } from './assistantPanel';
 import { openPreflight } from './preflightPanel';
 import { reviewEdits } from './revisionPanel';
 import { ProfileDesk, reviewOutput } from './profileDesk';
@@ -117,7 +119,11 @@ const exampleType = options.get('show');
 const example =
   isStudy(exampleType) || exampleType === 'festival' || exampleType === 'strip' || exampleType === 'storm';
 const autoBenchmark = exampleType === 'festival' && options.get('bench') === '1';
-const projectKey = autoBenchmark ? storeKey + '-benchmark' : example ? storeKey + '-' + exampleType : storeKey;
+const projectKey = autoBenchmark
+  ? storeKey + '-benchmark'
+  : example
+    ? storeKey + '-' + exampleType
+    : storeKey;
 function boot() {
   try {
     const saved = localStorage.getItem(projectKey);
@@ -302,7 +308,7 @@ function header() {
     <button class="project" data-act="project" title="Show file"><span>${esc(s.name)}</span>${icon('ChevronDown', 14)}</button>
     <div class="row history">${btn('undo', 'Undo2', '', 'Undo (Ctrl+Z)', '', 'id="undo"')}${btn('redo', 'Redo2', '', 'Redo (Ctrl+Y)', '', 'id="redo"')}</div></div>
     <nav>${tabs.map(([act, i, label]) => btn(act, i, label, label, mode === act ? 'selected' : '')).join('')}</nav>
-    <div class="righttools">${btn('new', 'Plus', 'New show', 'Create a show', 'box quick-new')}${btn('help', 'CircleHelp', '', 'Quick guide (?)', 'help')}
+    <div class="righttools">${btn('assist', 'SquarePen', 'Assistant', 'Show assistant (Ctrl / ⌘ + K)', 'sa-trigger')}${btn('new', 'Plus', 'New show', 'Create a show', 'box quick-new')}${btn('help', 'CircleHelp', '', 'Quick guide (?)', 'help')}
     <button class="output ${connection ? 'armed' : ''}" data-act="outputs" title="Output routing"><i></i>${connection ? 'Live output' : connecting ? 'Connecting' : 'Preview'}${icon('ChevronDown', 14)}</button>
     ${btn('black', 'Power', blackout ? 'Restore' : 'Blackout', 'Blackout / restore (B)', 'black ' + (blackout ? 'on' : ''))}</div>`;
   historyButtons();
@@ -707,7 +713,10 @@ function update(el: HTMLInputElement, final: boolean) {
     value = clamp(+el.value, +el.min, +el.max);
     if (el.step === '1') value = Math.round(value);
     if (slider) {
-      el.style.setProperty('--pct', ((value - Number(el.min)) * 100) / (Number(el.max) - Number(el.min)) + '%');
+      el.style.setProperty(
+        '--pct',
+        ((value - Number(el.min)) * 100) / (Number(el.max) - Number(el.min)) + '%',
+      );
       const unit = el.dataset.unit;
       el.parentElement!.querySelector('output')!.textContent =
         String(unit === '%' ? Math.round(value * 100) : +value.toFixed(2)) + unit;
@@ -930,6 +939,141 @@ function refreshLiveLooks() {
   dirty = true;
 }
 const mediaTime = () => director?.timebase ?? (chase ? trackTime() : audio.time);
+let auditionPlan: ReturnType<typeof openAssistant> | undefined;
+let rehearsal:
+  | { engine: ShowEngine; show: Show; camera: string; demo?: Nightfall; frozen?: AudioAnalysisFrame }
+  | undefined;
+let originalCamera: Pick<Stage, 'view' | 'yaw' | 'elevation' | 'zoom' | 'plan'>;
+function assistantStage(now: number, t: number) {
+  const relative = director ? director.seconds / Math.max(1, director.duration) : t / s.duration;
+  const { show, at, index, fixture, camera, running } = auditionPlan!(now, relative);
+  if (!rehearsal || rehearsal.show !== show) {
+    const engine = new ShowEngine();
+    engine.prepare(show.fixtures);
+    scene.prepare(show.fixtures);
+    rehearsal = {
+      show,
+      engine,
+      camera: '',
+      demo: audio.source === 'demo' ? new Nightfall(Math.round(show.bpm)) : undefined,
+    };
+  }
+  if (camera !== rehearsal.camera) {
+    rehearsal.camera = camera;
+    if (camera === 'current') Object.assign(scene, originalCamera);
+    else if (camera === 'plan' || camera === 'plot' || camera === 'pixels') {
+      scene.view = camera === 'pixels' ? 'pixels' : 'plot';
+      scene.plan = camera === 'plan';
+    } else {
+      const { yaw, elevation, zoom } = cameraAngles[Number(camera)];
+      Object.assign(scene, { view: 'stage', yaw, elevation, zoom });
+    }
+  }
+  const target = show.cues[index];
+  const age = at - target.time;
+  if (running) rehearsal.frozen = undefined;
+  else rehearsal.frozen ??= structuredClone(analysis);
+  const music =
+    rehearsal.demo?.analysis((at * NIGHTFALL_LENGTH) / show.duration, audio.sensitivity) ??
+    rehearsal.frozen ??
+    analysis;
+  const f = rehearsal.engine.render({
+    show,
+    cue: target,
+    previous: show.cues[index - 1],
+    mix: target.fade ? clamp(age / target.fade) : 1,
+    time: at,
+    cueAge: age,
+    motionTime: running ? now / 1000 : undefined,
+    audio: music,
+    blackout,
+  });
+  scene.render(show, f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0);
+}
+function assist() {
+  notLive();
+  if (chase) throw Error('Stop timecode chase to rehearse edits.');
+  if (director?.pending) throw Error('Wait for the current score to finish.');
+  if (auditionPlan) return;
+  graphics.close();
+  const source = director;
+  const snapshot = source?.snapshot;
+  const show = snapshot
+    ? validateShow({
+        ...s,
+        cues: snapshot.cues,
+        duration: snapshot.duration,
+        bpm: clamp(source!.bpm, 40, 240),
+      })
+    : s;
+  const index = source ? cueAt(show.cues, source.seconds) : current;
+  const ref = source
+    ? Math.max(
+        0,
+        show.cues[index].layers.findIndex((l) => /^(Lead|Gather) ·/.test(l.name)),
+      )
+    : layerIndex;
+  const stamp = JSON.stringify(s);
+  const pos = { cue: index, layer: ref, fixture: s.fixtures.findIndex((f) => f.id === selected) };
+  const { view, yaw, elevation, zoom, plan: top } = scene;
+  originalCamera = { view, yaw, elevation, zoom, plan: top };
+  delete root.dataset.drawer;
+  auditionPlan = openAssistant({
+    show,
+    pos,
+    map: source?.map,
+    isDirector: !!source,
+    input:
+      audio.source === 'demo'
+        ? 'Demo cues use their own beat and energy. The song transport stays in place.'
+        : 'Loop uses the current audio input. Choose Follow to synchronize with playback.',
+    close() {
+      auditionPlan = undefined;
+      rehearsal = undefined;
+      Object.assign(scene, originalCamera);
+      scene.prepare(s.fixtures);
+      stageViews();
+      dirty = true;
+    },
+    apply(plan, position) {
+      notLive();
+      if (chase || source !== director || stamp !== JSON.stringify(s))
+        throw Error('The project changed during review. Reopen the assistant to use the current show.');
+      const next = validateShow(plan.show);
+      if (source) {
+        if (!plan.replaces && source.map && !source.scanIssue) audio.adoptGrid(next.bpm, source.map.offset);
+        audio.setLiveDuration(next.duration, source.seconds);
+      }
+      if (plan.replaces) {
+        resetScene();
+        originalCamera = { view: 'stage', yaw: 0, elevation: 7, zoom: 1, plan: false };
+      }
+      if (next.bpm !== show.bpm || plan.replaces) audio.setBpm(next.bpm);
+      previous = undefined;
+      follow = false;
+      cancelLaunch();
+      solo = undefined;
+      s = history.show = next;
+      current = position.cue;
+      layerIndex = position.layer;
+      selected = s.fixtures[position.fixture]?.id ?? '';
+      if (selected) opened.add(s.fixtures[position.fixture].group);
+      switchMode('design');
+      commit(true, true);
+      toast(
+        'Applied ' +
+          plan.steps.length +
+          ' step' +
+          (plan.steps.length === 1 ? '' : 's') +
+          ' · Holding ' +
+          cue().name +
+          '. Undo restores the saved show.',
+        4800,
+      );
+    },
+  });
+}
+
 let comparison: Cue | undefined;
 function refine() {
   notLive();
@@ -1312,6 +1456,8 @@ async function act(action: string) {
       return director?.design(true);
     case 'preflight':
       return openPreflight(s, patch, !locked() && !chase);
+    case 'assist':
+      return assist();
     case 'refine':
       return refine();
     case 'aiTake': {
@@ -1674,7 +1820,8 @@ document.addEventListener('click', (e) => {
   const el = e.target as HTMLElement;
   if (el === dialog) {
     const r = dialog.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+      dialog.close();
     return;
   }
   const action = el.closest<HTMLElement>('[data-act]')?.dataset.act;
@@ -1720,7 +1867,7 @@ document.addEventListener('keydown', (e) => {
   }
   const action =
     e.ctrlKey || e.metaKey
-      ? ({ z: e.shiftKey ? 'redo' : 'undo', y: 'redo', s: 'save' } as Record<string, string>)[
+      ? ({ k: 'assist', z: e.shiftKey ? 'redo' : 'undo', y: 'redo', s: 'save' } as Record<string, string>)[
           e.key.toLowerCase()
         ]
       : (
@@ -1909,6 +2056,12 @@ function tick(now: number) {
   if (queued && now >= queued.at) fire(queued.index, true);
   if (director) analysis = director.update(analysis, now, t);
   if (!director && follow && cueAt(s.cues, t) !== current) updateCurrent(cueAt(s.cues, t));
+  // A second engine auditions the temporary plan. Neither its frame nor its
+  // motor state is used by the monitor or a physical output.
+  if (auditionPlan) {
+    assistantStage(now, t);
+    return;
+  }
   if (deskInput.active) {
     const signal = byId('consoleSignal');
     if (signal && signal.textContent !== deskInput.status) signal.textContent = deskInput.status;
