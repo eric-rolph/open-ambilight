@@ -197,6 +197,7 @@ const groups: { name: string; items: Command[] }[] = [
         '',
         'preflight verify errors warnings',
       ],
+      ['followSpot', 'Scan', 'Followspot', 'Track performers or take by hand', '', 'tracking camera follow spot group performer operator hand real time'],
       ['motorAudit', 'Gauge', 'Motor rehearsal', 'Check pan and tilt at each cue', '', 'timing travel late arrival movers rehearsal lag speed settle'],
       [
         'packages',
@@ -322,11 +323,11 @@ function phaseGroups(key: Phase) {
     program: [
       ['01 · Create', 'models', 'conduct', 'assist', 'arc', 'reference'],
       ['02 · Refine', 'palettes', 'motion', 'balance', 'fx', 'media'],
-      ['03 · Rehearse', 'sync', 'timing', 'motorAudit', 'marks', 'stackEdit', 'setlist', 'changes'],
+      ['03 · Rehearse', 'sync', 'timing', 'motorAudit', 'followSpot', 'marks', 'stackEdit', 'setlist', 'changes'],
     ],
     prep: [
       ['01 · Check the rig', 'preflight', 'circuits', 'patchStudio', 'tour'],
-      ['02 · Rehearse', 'stackEdit', 'timing', 'motorAudit', 'marks', 'sync', 'setlist'],
+      ['02 · Rehearse', 'stackEdit', 'timing', 'motorAudit', 'followSpot', 'marks', 'sync', 'setlist'],
       ['03 · Handoff', 'independent', 'changes', 'files', 'packages'],
     ],
   };

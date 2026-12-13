@@ -105,6 +105,7 @@ import { openPackages } from './packagePanel';
 import { openSetEditor } from './scenicEditor';
 import { createPiece } from './scenic';
 import { openAssistant } from './assistantPanel';
+import { openFollow } from './followPanel';
 import { openPreflight } from './preflightPanel';
 import { reviewEdits } from './revisionPanel';
 import { ProfileDesk, reviewOutput } from './profileDesk';
@@ -195,6 +196,8 @@ const arcExample = exampleType === 'arc';
 const syncExample = exampleType === 'sync';
 const individualExample = exampleType === 'individual';
 const markExample = exampleType === 'marks';
+let followSpot: ReturnType<typeof openFollow> | undefined;
+const followExample = exampleType === 'followspot';
 const motorExample = exampleType === 'travel';
 const refExample = exampleType === 'reference' || motorExample;
 const film = filmKey(options.get('study'));
@@ -219,6 +222,7 @@ const setExample = exampleType === 'setlist';
 const paletteDemo = exampleType === 'palettes' || !!variation || setExample;
 const deskExample = exampleType === 'desk';
 const festival =
+  followExample ||
   beamExample ||
   arcExample ||
   motionStudy ||
@@ -270,6 +274,11 @@ function boot(study = false) {
   }
   if (syncExample)
     return syncStudy(stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show));
+  if (followExample) {
+    const rig = createShow('arena');
+    rig.fixtures.forEach((f,i) => (f.id = 'follow-demo-' + (i+1)));
+    return rig;
+  }
   if (motorsExample) return packageDemo(balanceDemo().show);
   if (motorExample) return travelStudy(packageDemo(balanceDemo().show));
   if (refExample) return film === 'play' ? createShow('theatre') : packageDemo(balanceDemo().show);
@@ -2728,6 +2737,7 @@ async function act(action: string) {
       'ltc',
       'timing',
       'motorAudit',
+      'followSpot',
       'marks',
       'reference',
       'balance',
@@ -2866,6 +2876,20 @@ async function act(action: string) {
     case 'fixtureTime': {
       const ids = selectedFixture() ? [selected] : layerSelection(s, active());
       return editProduction('timing', current, undefined, ids);
+    }
+    case 'followSpot': {
+      if (deskInput.active || media.active || connecting) throw Error('Finish connecting and stop media or console input first.');
+      const originalView = scene.view;
+      scene.view = 'stage';
+      followSpot = openFollow(s, {
+        pose: () => scene.gpu.active ? scene : undefined,
+        connected: locked,
+        canTake: () => mode === 'live' && dmx.connected && patch.valid && !deskInput.active && !media.active && !connecting,
+        blackout: () => blackout,
+        black: performBlackout,
+        close: () => { scene.view = originalView; followSpot = undefined; dirty = true; },
+      });
+      return;
     }
     case 'motorAudit':
       return editProduction('timing', undefined, undefined, undefined, true);
@@ -4108,6 +4132,7 @@ function tick(now: number) {
   }
   const executors = mode === 'live' && !deskInput.active ? playbacks.frame(t) : undefined;
   const moving = !!(
+    followSpot ||
     (!stack &&
       !director &&
       !follow &&
@@ -4228,6 +4253,7 @@ function tick(now: number) {
               ? calledAge + (now - fadeStart) / 1000
               : undefined),
       executors,
+      pickups: followSpot?.pickups(),
       motionTime: moving || (run && dmx.connected) ? now / 1000 : undefined,
       audio: analysis,
       blackout,
@@ -4305,7 +4331,10 @@ if (example) {
           );
   }
 }
-if (frameExample && options.get('edit') === '1' && !autoBenchmark) {
+if (followExample && !autoBenchmark) {
+  render();
+  safe(() => act('followSpot'));
+} else if (frameExample && options.get('edit') === '1' && !autoBenchmark) {
   render();
   safe(() => act('framing'));
 } else if (location.hash === '#director') switchMode('conduct');
