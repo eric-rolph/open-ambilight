@@ -161,6 +161,25 @@ export class BridgeClientDriver {
     }
   }
 
+  public async fetchNowPlaying(urlOverride?: string): Promise<{ playing: boolean; artist: string; track: string } | null> {
+    try {
+      const target = this.resolveTargetUrl(urlOverride);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 900);
+      const res = await fetch(`${target}/api/now-playing`, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (!res.ok) return null;
+      const data = await res.json();
+      return {
+        playing: Boolean(data.playing),
+        artist: typeof data.artist === 'string' ? data.artist : '',
+        track: typeof data.track === 'string' ? data.track : '',
+      };
+    } catch {
+      return null;
+    }
+  }
+
   public async fetchAudioSpectrum(
     urlOverride?: string
   ): Promise<{ active: boolean; device: string; error?: string; bins: number[] } | null> {
@@ -238,11 +257,14 @@ export class BridgeClientDriver {
         data.wled_udp_connected ||
         data.ddp_connected ||
         data.artnet_connected ||
-        data.sacn_connected
+        data.sacn_connected ||
+        data.govee_connected ||
+        data.lifx_connected ||
+        data.ha_connected
       );
       if (!active) {
         throw new Error(
-          'Bridge is online, but no hardware output is attached (start bridge.py with --msi-jargb, --openrgb, --serial-port, --wled-ip, --ddp-ip, --artnet-ip, or --sacn-ip).'
+          'Bridge is online, but no hardware output is attached (pass --msi-jargb, --openrgb, --serial-port, --wled-ip, --ddp-ip, --artnet-ip, --sacn-ip, --govee-ip, --lifx-ip, or --ha-url).'
         );
       }
 
@@ -254,6 +276,9 @@ export class BridgeClientDriver {
       if (data.ddp_connected) tags.push(`DDP ${data.ddp_ip}`);
       if (data.artnet_connected) tags.push(`Art-Net ${data.artnet_ip}`);
       if (data.sacn_connected) tags.push(`sACN ${data.sacn_ip}`);
+      if (data.govee_connected) tags.push(`Govee ${data.govee_ip}`);
+      if (data.lifx_connected) tags.push(`LIFX ${data.lifx_ip}`);
+      if (data.ha_connected) tags.push(`Home Assistant (${data.ha_entity})`);
 
       this.backendDetail = `Bridge → ${tags.join(' + ')}`;
       this.minIntervalMs = data.msi_connected ? 50 : 18; // Up to ~55 FPS for UDP/DDP/Art-Net/sACN/OpenRGB!

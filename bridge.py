@@ -20,6 +20,7 @@ Also exposes v3.0 Companion APIs (zero extra hardware required):
 from __future__ import annotations
 
 import argparse
+import colorsys
 import ctypes
 import http.server
 import json
@@ -30,6 +31,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import uuid
 from typing import Any
 
@@ -553,6 +555,196 @@ class SacnBridge:
             self._sock = None
 
 
+def _avg_rgb(raw_bytes: bytes, bpp: int = 3) -> tuple[int, int, int]:
+    rgb = strip_white_to_rgb(raw_bytes, bpp)
+    n = len(rgb) // 3
+    if n <= 0:
+        return (0, 0, 0)
+    r = sum(rgb[i * 3] for i in range(n)) // n
+    g = sum(rgb[i * 3 + 1] for i in range(n)) // n
+    b = sum(rgb[i * 3 + 2] for i in range(n)) // n
+    return (r, g, b)
+
+
+class GoveeLanBridge:
+    """Zero-cloud Govee LAN API driver (local UDP port 4003 for Govee strips, Glide, Floor Lamps & TV kits)."""
+
+    def __init__(self, ip: str | None = None, port: int = 4003) -> None:
+        self.ip = ip
+        self.port = port
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if ip else None
+        self._last_tx = 0.0
+
+    @property
+    def connected(self) -> bool:
+        return self._sock is not None and bool(self.ip)
+
+    def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
+        if not self.connected:
+            return 0
+        now = time.time()
+        if now - self._last_tx < 0.08:
+            return len(raw_bytes) // bpp
+        self._last_tx = now
+        r, g, b = _avg_rgb(raw_bytes, bpp)
+        pkt = json.dumps(
+            {"msg": {"cmd": "colorwc", "data": {"color": {"r": r, "g": g, "b": b}, "colorTemInKelvin": 0}}}
+        ).encode("utf-8")
+        try:
+            self._sock.sendto(pkt, (self.ip, self.port))
+        except Exception:
+            pass
+        return len(raw_bytes) // bpp
+
+    def close(self) -> None:
+        if self._sock:
+            self._sock.close()
+            self._sock = None
+
+
+class LifxLanBridge:
+    """Zero-dependency LIFX LAN binary UDP driver (port 56700 SetColor HSBK at up to 20 FPS)."""
+
+    def __init__(self, ip: str | None = None, port: int = 56700) -> None:
+        self.ip = ip
+        self.port = port
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if ip else None
+        self._seq = 0
+        self._last_tx = 0.0
+
+    @property
+    def connected(self) -> bool:
+        return self._sock is not None and bool(self.ip)
+
+    def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
+        if not self.connected:
+            return 0
+        now = time.time()
+        if now - self._last_tx < 0.05:
+            return len(raw_bytes) // bpp
+        self._last_tx = now
+        r, g, b = _avg_rgb(raw_bytes, bpp)
+        h, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
+        hue = int(h * 65535) & 0xFFFF
+        sat = int(s * 65535) & 0xFFFF
+        bri = int(v * 65535) & 0xFFFF
+        hdr = struct.pack(
+            "<HHI8s6sBBQHH",
+            49,
+            0x1400,
+            0x4F414D42,
+            b"\x00" * 8,
+            b"\x00" * 6,
+            0,
+            self._seq & 0xFF,
+            0,
+            102,
+            0,
+        )
+        payload = struct.pack("<BHHHHI", 0, hue, sat, bri, 3500, 60)
+        self._seq = (self._seq + 1) & 0xFF
+        try:
+            self._sock.sendto(hdr + payload, (self.ip, self.port))
+        except Exception:
+            pass
+        return len(raw_bytes) // bpp
+
+    def close(self) -> None:
+        if self._sock:
+            self._sock.close()
+            self._sock = None
+
+
+class HomeAssistantBridge:
+    """Universal Smart Home Bridge via Home Assistant REST API (Matter, Zigbee, Hue, HomeKit, Nanoleaf, Wiz, Kasa)."""
+
+    def __init__(self, url: str | None = None, token: str | None = None, entity_id: str | None = None) -> None:
+        self.url = (url or "").strip().rstrip("/")
+        self.token = (token or "").strip()
+        self.entity_id = (entity_id or "").strip()
+        self._last_tx = 0.0
+        self._in_flight = False
+
+    @property
+    def connected(self) -> bool:
+        return bool(self.url and self.token and self.entity_id)
+
+    def _post_async(self, r: int, g: int, b: int) -> None:
+        try:
+            bri = max(r, g, b)
+            body = json.dumps(
+                {
+                    "entity_id": self.entity_id,
+                    "rgb_color": [r, g, b],
+                    "brightness": max(1, bri),
+                    "transition": 0.22,
+                }
+            ).encode("utf-8")
+            req = urllib.request.Request(
+                f"{self.url}/api/services/light/turn_on",
+                data=body,
+                headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=1.2):
+                pass
+        except Exception:
+            pass
+        finally:
+            self._in_flight = False
+
+    def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
+        if not self.connected or self._in_flight:
+            return 0
+        now = time.time()
+        if now - self._last_tx < 0.25:
+            return len(raw_bytes) // bpp
+        self._last_tx = now
+        self._in_flight = True
+        r, g, b = _avg_rgb(raw_bytes, bpp)
+        threading.Thread(target=self._post_async, args=(r, g, b), daemon=True).start()
+        return len(raw_bytes) // bpp
+
+    def close(self) -> None:
+        pass
+
+
+def detect_spotify_now_playing() -> dict[str, Any]:
+    """Zero-dependency Windows Spotify Desktop window-title detector for AI Show Director."""
+    if sys.platform != "win32":
+        return {"playing": False, "artist": "", "track": ""}
+    found: list[str] = []
+    try:
+        user32 = ctypes.windll.user32
+        EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+        def cb(hwnd: int, _lparam: int) -> bool:
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length <= 0 or length > 260:
+                return True
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            title = buf.value
+            if " - " in title:
+                cls_buf = ctypes.create_unicode_buffer(64)
+                user32.GetClassNameW(hwnd, cls_buf, 64)
+                if cls_buf.value in ("Chrome_WidgetWin_0", "Chrome_WidgetWin_1"):
+                    if not any(b in title for b in ("Google Chrome", "Microsoft Edge", "Visual Studio", "Antigravity")):
+                        found.append(title)
+            return True
+
+        user32.EnumWindows(EnumWindowsProc(cb), 0)
+    except Exception:
+        pass
+
+    if found:
+        parts = found[0].split(" - ", 1)
+        return {"playing": True, "artist": parts[0].strip(), "track": parts[1].strip()}
+    return {"playing": False, "artist": "", "track": ""}
+
+
 class TelemetryPoller:
     """Zero-dependency background PC telemetry collector (CPU, RAM, NVIDIA GPU temp/load)."""
 
@@ -856,13 +1048,27 @@ def make_handler(
     ddp_bridge: DdpBridge,
     artnet_bridge: ArtNetBridge,
     sacn_bridge: SacnBridge,
+    govee_bridge: GoveeLanBridge,
+    lifx_bridge: LifxLanBridge,
+    ha_bridge: HomeAssistantBridge,
     telemetry: TelemetryPoller,
     state_store: BridgeStateStore,
     audio_capture: AudioSpectrumCapture,
     lan_url: str,
     port: int,
 ):
-    outputs = [msi_bridge, openrgb_bridge, serial_bridge, wled_bridge, ddp_bridge, artnet_bridge, sacn_bridge]
+    outputs = [
+        msi_bridge,
+        openrgb_bridge,
+        serial_bridge,
+        wled_bridge,
+        ddp_bridge,
+        artnet_bridge,
+        sacn_bridge,
+        govee_bridge,
+        lifx_bridge,
+        ha_bridge,
+    ]
 
     class AmbilightHandler(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
@@ -914,8 +1120,17 @@ def make_handler(
                         "artnet_ip": artnet_bridge.ip,
                         "sacn_connected": sacn_bridge.connected,
                         "sacn_ip": sacn_bridge.ip,
+                        "govee_connected": govee_bridge.connected,
+                        "govee_ip": govee_bridge.ip,
+                        "lifx_connected": lifx_bridge.connected,
+                        "lifx_ip": lifx_bridge.ip,
+                        "ha_connected": ha_bridge.connected,
+                        "ha_entity": ha_bridge.entity_id,
                     }
                 )
+                return
+            if self.path == "/api/now-playing":
+                self._send_json(detect_spotify_now_playing())
                 return
             if self.path == "/api/info":
                 self._send_json(
@@ -1035,6 +1250,9 @@ def start_server(args: argparse.Namespace) -> None:
     ddp_bridge = DdpBridge(ip=args.ddp_ip)
     artnet_bridge = ArtNetBridge(ip=args.artnet_ip, start_universe=args.artnet_universe)
     sacn_bridge = SacnBridge(ip=args.sacn_ip, start_universe=args.sacn_universe)
+    govee_bridge = GoveeLanBridge(ip=args.govee_ip)
+    lifx_bridge = LifxLanBridge(ip=args.lifx_ip)
+    ha_bridge = HomeAssistantBridge(url=args.ha_url, token=args.ha_token, entity_id=args.ha_entity)
 
     telemetry = TelemetryPoller(interval_sec=1.5)
     state_store = BridgeStateStore()
@@ -1042,28 +1260,36 @@ def start_server(args: argparse.Namespace) -> None:
     local_ip = get_local_ip()
     lan_url = f"http://{local_ip}:{args.port}"
     print("=" * 68)
-    print("Open Ambilight v3.3 - Universal Hardware, Telemetry & Audio Bridge")
+    print("Open Ambilight v4.0 - Universal Stage, Smart Home, Telemetry & Audio Bridge")
     print(f"Desktop URL:   http://localhost:{args.port}")
     print(f"Phone/Android: {lan_url}")
     print(f"Telemetry API: http://localhost:{args.port}/api/telemetry")
     print(f"PC Audio FFT:  http://localhost:{args.port}/api/audio")
+    print(f"Now Playing:   http://localhost:{args.port}/api/now-playing")
     print(f"Webhook Alert: POST http://localhost:{args.port}/api/alert")
     if msi_bridge.connected:
-        print(f"  [+] MSI ARGB HID:  {msi_bridge.header_name} ({msi_bridge.hw_leds} LEDs, 761-byte native)")
+        print(f"  [+] MSI ARGB HID:    {msi_bridge.header_name} ({msi_bridge.hw_leds} LEDs, 761-byte native)")
     if openrgb_bridge.connected:
-        print(f"  [+] OpenRGB SDK:   {openrgb_bridge.target_label} ({len(openrgb_bridge.list_zones())} zones)")
+        print(f"  [+] OpenRGB SDK:     {openrgb_bridge.target_label} ({len(openrgb_bridge.list_zones())} zones)")
     if serial_bridge.connected:
-        print(f"  [+] Serial MCU:    {args.serial_port} @ {args.baud} baud ({args.serial_protocol.upper()})")
+        print(f"  [+] Serial MCU:      {args.serial_port} @ {args.baud} baud ({args.serial_protocol.upper()})")
     if wled_bridge.connected:
-        print(f"  [+] WLED UDP:      {args.wled_ip}:21324 (60 FPS DRGB/DNRGB/DRGBW)")
+        print(f"  [+] WLED UDP:        {args.wled_ip}:21324 (60 FPS DRGB/DNRGB/DRGBW)")
     if ddp_bridge.connected:
-        print(f"  [+] DDP Protocol:  {args.ddp_ip}:4048 (60 FPS)")
+        print(f"  [+] DDP Protocol:    {args.ddp_ip}:4048 (60 FPS)")
     if artnet_bridge.connected:
-        print(f"  [+] Art-Net DMX:   {args.artnet_ip}:6454 (start universe {args.artnet_universe})")
+        print(f"  [+] Art-Net DMX:     {args.artnet_ip}:6454 (start universe {args.artnet_universe})")
     if sacn_bridge.connected:
-        print(f"  [+] sACN / E1.31:  {args.sacn_ip}:5568 (start universe {args.sacn_universe})")
-    if not any(b.connected for b in [msi_bridge, openrgb_bridge, serial_bridge, wled_bridge, ddp_bridge, artnet_bridge, sacn_bridge]):
-        print("  [i] Running in Telemetry + Webhook + 2-Way Sync mode (no hardware attached).")
+        print(f"  [+] sACN / E1.31:    {args.sacn_ip}:5568 (start universe {args.sacn_universe})")
+    if govee_bridge.connected:
+        print(f"  [+] Govee LAN UDP:   {args.govee_ip}:4003")
+    if lifx_bridge.connected:
+        print(f"  [+] LIFX LAN UDP:    {args.lifx_ip}:56700")
+    if ha_bridge.connected:
+        print(f"  [+] Home Assistant:  {args.ha_url} -> {args.ha_entity} (Matter/Zigbee/Hue/HomeKit)")
+    all_bridges = [msi_bridge, openrgb_bridge, serial_bridge, wled_bridge, ddp_bridge, artnet_bridge, sacn_bridge, govee_bridge, lifx_bridge, ha_bridge]
+    if not any(b.connected for b in all_bridges):
+        print("  [i] Running in Telemetry + Audio + Spotify + Webhook + 2-Way Sync mode (no hardware attached).")
     print("=" * 68)
 
     handler = make_handler(
@@ -1075,6 +1301,9 @@ def start_server(args: argparse.Namespace) -> None:
         ddp_bridge,
         artnet_bridge,
         sacn_bridge,
+        govee_bridge,
+        lifx_bridge,
+        ha_bridge,
         telemetry,
         state_store,
         audio_capture,
@@ -1089,12 +1318,12 @@ def start_server(args: argparse.Namespace) -> None:
     finally:
         telemetry.stop()
         audio_capture.close()
-        for b in [msi_bridge, openrgb_bridge, serial_bridge, wled_bridge, ddp_bridge, artnet_bridge, sacn_bridge]:
+        for b in all_bridges:
             b.close()
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Open Ambilight v3.3 Universal Hardware, Telemetry & Audio Bridge")
+    parser = argparse.ArgumentParser(description="Open Ambilight v4.0 Universal Stage, Smart Home, Telemetry & Audio Bridge")
     parser.add_argument("--port", type=int, default=8080, help="HTTP server port (default: 8080)")
     parser.add_argument("--audio-device", type=int, default=None, help="Optional sounddevice audio input/loopback index for /api/audio")
     parser.add_argument("--msi-jargb", default=None, help="Native MSI Mystic Light 761-byte HID (1, 2, 3, or jaf)")
@@ -1114,4 +1343,9 @@ if __name__ == "__main__":
     parser.add_argument("--artnet-universe", type=int, default=0, help="Art-Net starting universe (default: 0)")
     parser.add_argument("--sacn-ip", default=None, help="sACN / E1.31 controller IP (port 5568)")
     parser.add_argument("--sacn-universe", type=int, default=1, help="sACN starting universe (default: 1)")
+    parser.add_argument("--govee-ip", default=None, help="Govee LAN API device IP (local UDP port 4003)")
+    parser.add_argument("--lifx-ip", default=None, help="LIFX LAN bulb/strip IP (local UDP port 56700)")
+    parser.add_argument("--ha-url", default=None, help="Home Assistant base URL (e.g. http://homeassistant.local:8123)")
+    parser.add_argument("--ha-token", default=None, help="Home Assistant Long-Lived Access Token")
+    parser.add_argument("--ha-entity", default=None, help="Home Assistant light entity_id (e.g. light.living_room)")
     start_server(parser.parse_args())

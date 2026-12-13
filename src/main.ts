@@ -1,5 +1,7 @@
 import './style.css';
 import {
+  AiProviderKind,
+  AiShowCueSheet,
   AlertOverlay,
   AppMode,
   AppSettings,
@@ -30,6 +32,9 @@ import {
   ScheduleRule,
   SegmentFlowMode,
   SerialProtocol,
+  StageFixtureKind,
+  StageGroupRole,
+  StageOutputTarget,
   StripZone,
   UserProfile,
 } from './types';
@@ -79,8 +84,11 @@ import {
   ModularConcertEngine,
   mutateConcertLook,
 } from './engine/concertRig';
+import { createStagePreset, renderStageFixtures } from './engine/stageDesigner';
+import { generateAiShowCueSheet, selectActiveAiCue } from './engine/aiShowDirector';
 import { AnimationEngine, SCENE_METADATA } from './engine/engine';
 import { VirtualStrip } from './components/VirtualStrip';
+import { StageCanvas } from './components/StageCanvas';
 import { generateQrSvg } from './components/qrCode';
 import { hexToRgb, hsvToRgb } from './engine/math';
 
@@ -234,6 +242,20 @@ const DEFAULT_SETTINGS: AppSettings = {
     breakColor: '#10b981',
   },
   telemetryCpuStrips: 2,
+  uiMode: 'pro',
+  stageLayout: {
+    presetName: '5x24_desk',
+    useSpatialMapping: false,
+    fixtures: createStagePreset('5x24_desk'),
+  },
+  aiDirector: {
+    provider: 'offline',
+    cloudflareUrl: '',
+    apiKey: '',
+    ollamaUrl: 'http://localhost:11434',
+    ollamaModel: 'llama3.2',
+    autoDetectSpotify: false,
+  },
 };
 
 const MOOD_PRESETS = [
@@ -273,6 +295,11 @@ function cloneDefaultSettings(): AppSettings {
     painterPixels: [...DEFAULT_SETTINGS.painterPixels],
     pomodoro: { ...DEFAULT_SETTINGS.pomodoro },
     concertRig: { ...DEFAULT_SETTINGS.concertRig },
+    stageLayout: {
+      ...DEFAULT_SETTINGS.stageLayout,
+      fixtures: DEFAULT_SETTINGS.stageLayout.fixtures.map((f) => ({ ...f })),
+    },
+    aiDirector: { ...DEFAULT_SETTINGS.aiDirector },
   };
 }
 
@@ -329,6 +356,18 @@ function loadSettings(): AppSettings {
       concertRig: {
         ...DEFAULT_SETTINGS.concertRig,
         ...(parsed?.concertRig || {}),
+      },
+      stageLayout: {
+        ...DEFAULT_SETTINGS.stageLayout,
+        ...(parsed?.stageLayout || {}),
+        fixtures:
+          Array.isArray(parsed?.stageLayout?.fixtures) && parsed.stageLayout.fixtures.length > 0
+            ? parsed.stageLayout.fixtures
+            : createStagePreset('5x24_desk'),
+      },
+      aiDirector: {
+        ...DEFAULT_SETTINGS.aiDirector,
+        ...(parsed?.aiDirector || {}),
       },
     };
     return merged;
@@ -436,6 +475,14 @@ let twoWaySyncEnabled = false;
 let lastRemoteStateTs = 0;
 let suppressStatePush = false;
 
+// v4.0 Stage Designer & AI Show Director state
+let selectedStageFixtureId: string | null = settings.stageLayout.fixtures[0]?.id || null;
+let activeAiCueSheet: AiShowCueSheet | null = null;
+let aiCuePlaying = false;
+let aiCueStartMs = 0;
+let aiLastAppliedCueIdx = -1;
+let aiActiveStageGroups: StageGroupRole[] | null = null;
+
 // Drivers & Engines
 const engine = new AnimationEngine(settings.ledCount);
 const serialDriver = new WebSerialDriver((st, msg) => handleHardwareStatus('serial', st, msg));
@@ -452,7 +499,25 @@ const beatOverlayProcessor = new BeatOverlayProcessor();
 // DOM elements
 const container = document.getElementById('stripCanvasContainer')!;
 const virtualStrip = new VirtualStrip(container);
+const stageCanvasContainer = document.getElementById('stageCanvasContainer')!;
+const stageCanvas = new StageCanvas(
+  stageCanvasContainer,
+  (fid) => {
+    selectedStageFixtureId = fid;
+    renderStageInspector();
+  },
+  (fid, nx, ny) => {
+    const fix = settings.stageLayout.fixtures.find((f) => f.id === fid);
+    if (fix) {
+      fix.x = nx;
+      fix.y = ny;
+      renderStageInspector();
+      saveSettings();
+    }
+  }
+);
 
+const uiModeToggleBtn = document.getElementById('uiModeToggleBtn') as HTMLButtonElement;
 const powerBtn = document.getElementById('powerBtn') as HTMLButtonElement;
 const sleepTimerSelect = document.getElementById('sleepTimerSelect') as HTMLSelectElement;
 const sleepCountdownBadge = document.getElementById('sleepCountdownBadge')!;
@@ -622,6 +687,25 @@ const rigWashSelect = document.getElementById('rigWashSelect') as HTMLSelectElem
 const rigPhaserSelect = document.getElementById('rigPhaserSelect') as HTMLSelectElement;
 const rigAccentSelect = document.getElementById('rigAccentSelect') as HTMLSelectElement;
 const rigSymmetrySelect = document.getElementById('rigSymmetrySelect') as HTMLSelectElement;
+
+// v4.0 Stage Designer & AI Show Director DOM refs
+const stageSpatialMapToggle = document.getElementById('stageSpatialMapToggle') as HTMLInputElement;
+const stageUploadBackdropBtn = document.getElementById('stageUploadBackdropBtn')!;
+const stageClearBackdropBtn = document.getElementById('stageClearBackdropBtn')!;
+const stageBackdropFile = document.getElementById('stageBackdropFile') as HTMLInputElement;
+const stageInspectorContent = document.getElementById('stageInspectorContent')!;
+
+const aiCuePlayToggle = document.getElementById('aiCuePlayToggle') as HTMLInputElement;
+const aiTrackInput = document.getElementById('aiTrackInput') as HTMLInputElement;
+const aiArtistInput = document.getElementById('aiArtistInput') as HTMLInputElement;
+const aiProviderSelect = document.getElementById('aiProviderSelect') as HTMLSelectElement;
+const aiGenerateBtn = document.getElementById('aiGenerateBtn') as HTMLButtonElement;
+const aiDetectSpotifyBtn = document.getElementById('aiDetectSpotifyBtn') as HTMLButtonElement;
+const aiProviderConfigRow = document.getElementById('aiProviderConfigRow')!;
+const aiEndpointInput = document.getElementById('aiEndpointInput') as HTMLInputElement;
+const aiKeyOrModelInput = document.getElementById('aiKeyOrModelInput') as HTMLInputElement;
+const aiCueStatus = document.getElementById('aiCueStatus')!;
+const aiCueTimeline = document.getElementById('aiCueTimeline')!;
 
 const painterToolBrush = document.getElementById('painterToolBrush')!;
 const painterToolEraser = document.getElementById('painterToolEraser')!;
@@ -870,6 +954,11 @@ function syncAllControlsFromSettings(): void {
   renderScheduleRules();
   renderConcertRoutines();
   syncConcertRigUI();
+  stageSpatialMapToggle.checked = settings.stageLayout.useSpatialMapping;
+  aiProviderSelect.value = settings.aiDirector.provider;
+  syncAiProviderFields();
+  renderStageInspector();
+  applyUiMode(false);
   renderPhoneQr(settings.bridgeUrl);
   setMode(settings.activeMode, false);
 }
@@ -1305,6 +1394,7 @@ function setMode(mode: AppMode, persist = true): void {
     scene: 'panelScene',
     solid: 'panelSolid',
     zones: 'panelZones',
+    stage: 'panelStage',
     painter: 'panelPainter',
     telemetry: 'panelTelemetry',
     focus: 'panelFocus',
@@ -1316,11 +1406,224 @@ function setMode(mode: AppMode, persist = true): void {
   if (mode === 'painter') {
     ensurePainterPixelsLength();
   }
+  if (mode === 'stage') {
+    window.requestAnimationFrame(() => stageCanvas.resize());
+  }
 
   if (persist) {
     saveSettings();
     pushTwoWayState();
   }
+}
+
+// --- v4.0 Pro/Simple Mode, Stage Designer & AI Director Helpers ---
+
+function applyUiMode(persist = true): void {
+  const isSimple = settings.uiMode === 'simple';
+  uiModeToggleBtn.textContent = isSimple ? '✨ Simple Mode' : '🎛️ Pro Mode';
+  uiModeToggleBtn.className = isSimple
+    ? 'px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 transition-all cursor-pointer active:scale-95'
+    : 'px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/40 transition-all cursor-pointer active:scale-95';
+
+  document.querySelectorAll('.pro-only').forEach((el) => {
+    if (isSimple) el.classList.add('hidden');
+    else el.classList.remove('hidden');
+  });
+
+  if (isSimple && !['playlist', 'scene', 'solid', 'audio'].includes(settings.activeMode)) {
+    setMode('playlist', false);
+  }
+  if (persist) saveSettings();
+}
+
+function renderStageInspector(): void {
+  const fix = settings.stageLayout.fixtures.find((f) => f.id === selectedStageFixtureId);
+  stageCanvas.setSelectedId(fix ? fix.id : null);
+  if (!fix) {
+    const totalLeds = settings.stageLayout.fixtures.reduce((s, f) => s + (f.enabled ? f.ledCount : 0), 0);
+    stageInspectorContent.innerHTML = `<div class="space-y-2"><p class="text-slate-400">Click or drag any fixture on the 2D stage to inspect or reposition it.</p><div class="font-mono text-cyan-300">${settings.stageLayout.fixtures.length} fixtures &bull; ${totalLeds} active LEDs</div></div>`;
+    return;
+  }
+
+  const groups: StageGroupRole[] = ['center', 'wings', 'truss', 'floor', 'rim', 'ambient'];
+  const targets: Array<[StageOutputTarget, string]> = [
+    ['primary', 'Primary Strip (WebHID / USB)'],
+    ['wled', 'WLED Wi-Fi UDP'],
+    ['ddp', 'DDP 60 FPS'],
+    ['artnet', 'Art-Net DMX Stage'],
+    ['sacn', 'sACN / E1.31 Stage'],
+    ['govee', 'Govee LAN Smart Light'],
+    ['lifx', 'LIFX LAN Smart Light'],
+    ['ha', 'Home Assistant (Matter/Hue/Zigbee)'],
+  ];
+
+  stageInspectorContent.innerHTML = `
+    <div class="space-y-2.5 font-mono">
+      <div class="flex items-center justify-between gap-2">
+        <input id="fixNameInp" type="text" value="${fix.name}" class="flex-1 bg-black/50 border border-white/15 rounded px-2 py-1 text-white text-xs" />
+        <label class="flex items-center space-x-1 text-slate-300 cursor-pointer"><input id="fixOnCb" type="checkbox" ${fix.enabled ? 'checked' : ''} class="accent-cyan-400" /><span>ON</span></label>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-[10px] text-slate-400 mb-0.5">Group Role</label>
+          <select id="fixGroupSel" class="w-full bg-black/60 border border-white/15 rounded px-1.5 py-1 text-cyan-300">
+            ${groups.map((g) => `<option value="${g}" ${fix.group === g ? 'selected' : ''}>${g}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] text-slate-400 mb-0.5">LED Count</label>
+          <input id="fixLedsInp" type="number" min="1" max="300" value="${fix.ledCount}" class="w-full bg-black/60 border border-white/15 rounded px-2 py-1 text-white" />
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <div>
+          <label class="block text-[10px] text-slate-400 mb-0.5">Rotation (${fix.rotation}°)</label>
+          <input id="fixRotInp" type="range" min="-180" max="180" step="5" value="${fix.rotation}" class="w-full accent-cyan-400" />
+        </div>
+        <div>
+          <label class="block text-[10px] text-slate-400 mb-0.5">Size (${Math.round(fix.width * 100)}%)</label>
+          <input id="fixSizeInp" type="range" min="6" max="90" step="2" value="${Math.round(fix.width * 100)}" class="w-full accent-fuchsia-400" />
+        </div>
+      </div>
+      <div>
+        <label class="block text-[10px] text-slate-400 mb-0.5">Output Controller / Protocol</label>
+        <select id="fixTargetSel" class="w-full bg-black/60 border border-white/15 rounded px-1.5 py-1 text-emerald-300">
+          ${targets.map(([v, lbl]) => `<option value="${v}" ${fix.outputTarget === v ? 'selected' : ''}>${lbl}</option>`).join('')}
+        </select>
+      </div>
+      <div class="flex items-center justify-between pt-2 border-t border-white/10 text-[10px] text-slate-400">
+        <span>Pos (${Math.round(fix.x * 100)}%, ${Math.round(fix.y * 100)}%) &bull; ${fix.kind}</span>
+        ${
+          settings.stageLayout.fixtures.length > 1
+            ? `<button id="fixDelBtn" class="px-2 py-0.5 rounded bg-red-500/20 hover:bg-red-500/35 text-red-300 cursor-pointer">Delete</button>`
+            : ''
+        }
+      </div>
+    </div>
+  `;
+
+  document.getElementById('fixNameInp')?.addEventListener('change', (e) => {
+    fix.name = (e.currentTarget as HTMLInputElement).value.trim() || fix.name;
+    saveSettings();
+  });
+  document.getElementById('fixOnCb')?.addEventListener('change', (e) => {
+    fix.enabled = (e.currentTarget as HTMLInputElement).checked;
+    saveSettings();
+  });
+  document.getElementById('fixGroupSel')?.addEventListener('change', (e) => {
+    fix.group = (e.currentTarget as HTMLSelectElement).value as StageGroupRole;
+    saveSettings();
+  });
+  document.getElementById('fixLedsInp')?.addEventListener('change', (e) => {
+    fix.ledCount = Math.max(1, Math.min(300, parseInt((e.currentTarget as HTMLInputElement).value, 10) || 24));
+    saveSettings();
+  });
+  document.getElementById('fixRotInp')?.addEventListener('input', (e) => {
+    fix.rotation = parseInt((e.currentTarget as HTMLInputElement).value, 10) || 0;
+    renderStageInspector();
+    saveSettings();
+  });
+  document.getElementById('fixSizeInp')?.addEventListener('input', (e) => {
+    const val = (parseInt((e.currentTarget as HTMLInputElement).value, 10) || 30) / 100;
+    fix.width = val;
+    if (fix.kind === 'ring') fix.height = val;
+    renderStageInspector();
+    saveSettings();
+  });
+  document.getElementById('fixTargetSel')?.addEventListener('change', (e) => {
+    fix.outputTarget = (e.currentTarget as HTMLSelectElement).value as StageOutputTarget;
+    saveSettings();
+  });
+  document.getElementById('fixDelBtn')?.addEventListener('click', () => {
+    settings.stageLayout.fixtures = settings.stageLayout.fixtures.filter((f) => f.id !== fix.id);
+    selectedStageFixtureId = settings.stageLayout.fixtures[0]?.id || null;
+    renderStageInspector();
+    saveSettings();
+  });
+}
+
+function syncAiProviderFields(): void {
+  const p = settings.aiDirector.provider;
+  if (p === 'offline') {
+    aiProviderConfigRow.classList.add('hidden');
+    aiProviderConfigRow.classList.remove('grid');
+    return;
+  }
+  aiProviderConfigRow.classList.remove('hidden');
+  aiProviderConfigRow.classList.add('grid');
+  if (p === 'cloudflare') {
+    aiEndpointInput.classList.remove('hidden');
+    aiKeyOrModelInput.classList.add('hidden');
+    aiEndpointInput.value = settings.aiDirector.cloudflareUrl;
+    aiEndpointInput.placeholder = 'https://open-ambilight-ai-director.<you>.workers.dev';
+  } else if (p === 'ollama') {
+    aiEndpointInput.classList.remove('hidden');
+    aiKeyOrModelInput.classList.remove('hidden');
+    aiKeyOrModelInput.type = 'text';
+    aiEndpointInput.value = settings.aiDirector.ollamaUrl;
+    aiEndpointInput.placeholder = 'http://localhost:11434';
+    aiKeyOrModelInput.value = settings.aiDirector.ollamaModel;
+    aiKeyOrModelInput.placeholder = 'Ollama model (e.g. llama3.2 or qwen2.5:7b)';
+  } else {
+    aiEndpointInput.classList.add('hidden');
+    aiKeyOrModelInput.classList.remove('hidden');
+    aiKeyOrModelInput.type = 'password';
+    aiKeyOrModelInput.value = settings.aiDirector.apiKey;
+    aiKeyOrModelInput.placeholder = p === 'gemini' ? 'Paste free Google AI Studio API Key...' : 'Paste free Groq API Key...';
+  }
+}
+
+function applyAiCueIndex(sheet: AiShowCueSheet, idx: number): void {
+  const cue = sheet.cues[idx];
+  if (!cue) return;
+  aiLastAppliedCueIdx = idx;
+  modularConcertEngine.triggerCrossfade(prevGradedFrame);
+  settings.concertRig = {
+    ...settings.concertRig,
+    genre: sheet.genre,
+    palette: cue.palette || sheet.palette,
+    wash: cue.wash,
+    phaser: cue.phaser,
+    accent: cue.accent,
+    symmetry: cue.symmetry,
+  };
+  aiActiveStageGroups = cue.groups || null;
+  settings.audioStyle = 'redrocks';
+  audioStyleSelect.value = 'redrocks';
+  syncConcertRigUI();
+  renderAiCueTimeline();
+}
+
+function renderAiCueTimeline(): void {
+  if (!activeAiCueSheet) {
+    aiCueTimeline.innerHTML = '';
+    return;
+  }
+  const sheet = activeAiCueSheet;
+  aiCueTimeline.innerHTML = sheet.cues
+    .map((c, idx) => {
+      const mm = Math.floor(c.atSec / 60);
+      const ss = String(c.atSec % 60).padStart(2, '0');
+      const isActive = idx === aiLastAppliedCueIdx;
+      return `
+        <button data-ai-cue="${idx}" class="ai-cue-pill px-2.5 py-1 rounded-lg border text-left cursor-pointer transition-all ${
+          isActive
+            ? 'bg-fuchsia-500 text-black border-fuchsia-300 font-bold shadow-md shadow-fuchsia-500/20'
+            : 'bg-black/45 border-white/10 text-slate-300 hover:border-fuchsia-400/50'
+        }">
+          <div>${mm}:${ss} ${c.label}</div>
+          <div class="text-[9px] opacity-75">${c.phaser} &bull; ${c.groups ? c.groups.join(',') : 'ALL'}</div>
+        </button>
+      `;
+    })
+    .join('');
+
+  aiCueTimeline.querySelectorAll('.ai-cue-pill').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const idx = parseInt((e.currentTarget as HTMLElement).getAttribute('data-ai-cue')!, 10);
+      if (activeAiCueSheet) applyAiCueIndex(activeAiCueSheet, idx);
+    });
+  });
 }
 
 // --- v3.0 Feature Helpers ---
@@ -1813,6 +2116,12 @@ function initUI(): void {
       updateHwTestButton();
       setMode(mode);
     });
+  });
+
+  // Pro / Simple UI Mode Toggle
+  uiModeToggleBtn.addEventListener('click', () => {
+    settings.uiMode = settings.uiMode === 'pro' ? 'simple' : 'pro';
+    applyUiMode(true);
   });
 
   // Power toggle
@@ -3031,6 +3340,119 @@ function initUI(): void {
     if (twoWaySyncEnabled) pushTwoWayState();
   });
 
+  // 7. v4.0 2D Stage & Object Designer Listeners
+  stageSpatialMapToggle.addEventListener('change', () => {
+    settings.stageLayout.useSpatialMapping = stageSpatialMapToggle.checked;
+    saveSettings();
+  });
+  document.querySelectorAll('.stage-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const key = (e.currentTarget as HTMLElement).getAttribute('data-stage-preset')!;
+      settings.stageLayout.presetName = key;
+      settings.stageLayout.fixtures = createStagePreset(key);
+      selectedStageFixtureId = settings.stageLayout.fixtures[0]?.id || null;
+      renderStageInspector();
+      saveSettings();
+    });
+  });
+  document.querySelectorAll('.stage-add-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const kind = (e.currentTarget as HTMLElement).getAttribute('data-add-fix') as StageFixtureKind;
+      const idx = settings.stageLayout.fixtures.length + 1;
+      const id = `fix-${Date.now()}`;
+      settings.stageLayout.fixtures.push({
+        id,
+        name: `${kind.replace('_', ' ')} ${idx}`,
+        kind,
+        group: kind === 'moving_head' ? 'truss' : 'center',
+        ledCount: kind === 'moving_head' ? 1 : kind === 'matrix' ? 36 : 24,
+        x: 0.3 + ((idx * 0.13) % 0.45),
+        y: 0.25 + ((idx * 0.17) % 0.5),
+        width: kind === 'moving_head' ? 0.05 : 0.26,
+        height: kind === 'ring' || kind === 'matrix' ? 0.22 : 0.04,
+        rotation: 0,
+        outputTarget: 'primary',
+        dmxUniverse: 0,
+        dmxChannel: 1,
+        enabled: true,
+      });
+      selectedStageFixtureId = id;
+      renderStageInspector();
+      saveSettings();
+    });
+  });
+  stageUploadBackdropBtn.addEventListener('click', () => stageBackdropFile.click());
+  stageBackdropFile.addEventListener('change', () => {
+    const file = stageBackdropFile.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') stageCanvas.setBackdropDataUrl(reader.result);
+    };
+    reader.readAsDataURL(file);
+    stageBackdropFile.value = '';
+  });
+  stageClearBackdropBtn.addEventListener('click', () => stageCanvas.setBackdropDataUrl(null));
+
+  // 8. v4.0 AI Song-to-Cue-Sheet Show Director Listeners
+  aiProviderSelect.addEventListener('change', () => {
+    settings.aiDirector.provider = aiProviderSelect.value as AiProviderKind;
+    syncAiProviderFields();
+    saveSettings();
+  });
+  aiEndpointInput.addEventListener('change', () => {
+    if (settings.aiDirector.provider === 'cloudflare') {
+      settings.aiDirector.cloudflareUrl = aiEndpointInput.value.trim();
+    } else if (settings.aiDirector.provider === 'ollama') {
+      settings.aiDirector.ollamaUrl = aiEndpointInput.value.trim() || 'http://localhost:11434';
+    }
+    saveSettings();
+  });
+  aiKeyOrModelInput.addEventListener('change', () => {
+    if (settings.aiDirector.provider === 'ollama') {
+      settings.aiDirector.ollamaModel = aiKeyOrModelInput.value.trim() || 'llama3.2';
+    } else {
+      settings.aiDirector.apiKey = aiKeyOrModelInput.value.trim();
+    }
+    saveSettings();
+  });
+  aiCuePlayToggle.addEventListener('change', () => {
+    aiCuePlaying = aiCuePlayToggle.checked;
+    if (aiCuePlaying) aiCueStartMs = performance.now();
+    else aiActiveStageGroups = null;
+  });
+  const runAiGeneration = async (track: string, artist: string) => {
+    aiGenerateBtn.disabled = true;
+    aiGenerateBtn.textContent = 'Choreographing...';
+    aiCueStatus.textContent = `Designing custom light show for "${track}"...`;
+    try {
+      const { sheet, statusNote } = await generateAiShowCueSheet(track, artist, settings.aiDirector);
+      activeAiCueSheet = sheet;
+      aiCueStartMs = performance.now();
+      aiCuePlaying = true;
+      aiCuePlayToggle.checked = true;
+      aiCueStatus.textContent = `${statusNote} — "${sheet.storyArc}"`;
+      applyAiCueIndex(sheet, 0);
+    } finally {
+      aiGenerateBtn.disabled = false;
+      aiGenerateBtn.textContent = '✨ Generate Show';
+    }
+  };
+  aiGenerateBtn.addEventListener('click', () => {
+    void runAiGeneration(aiTrackInput.value || 'Red Rocks Live Set', aiArtistInput.value || '');
+  });
+  aiDetectSpotifyBtn.addEventListener('click', async () => {
+    const np = await bridgeDriver.fetchNowPlaying(settings.bridgeUrl);
+    if (!np || !np.playing) {
+      aiCueStatus.textContent =
+        'Spotify window not detected via bridge.py. Run "python bridge.py" while Spotify plays, or type any song title above!';
+      return;
+    }
+    aiTrackInput.value = np.track;
+    aiArtistInput.value = np.artist;
+    await runAiGeneration(np.track, np.artist);
+  });
+
   syncAllControlsFromSettings();
 
   // Attempt zero-click auto-reconnect & LAN QR discovery on startup
@@ -3298,6 +3720,36 @@ function animate(now: number) {
     activeSceneTitle.textContent = `🧩 Daisy-Chain Zones (${activeZ}/${settings.chainSegments.length} Active)`;
     playlistCurrentNum.textContent = `${settings.chainSegments.length} Mixed Segments`;
     playlistProgressBar.style.width = '100%';
+  } else if (settings.activeMode === 'stage') {
+    // Drive the 2D Stage Designer from live Red Rocks concert engine when audio is running, or current scene!
+    const baseStagePixels = audioAnalysis.active
+      ? modularConcertEngine.render(
+          settings.ledCount,
+          settings.concertRig,
+          audioAnalysis,
+          t,
+          settings.chainSegments.map((s) => s.ledCount)
+        ).pixels
+      : engine.renderScene(settings.selectedSceneId, t);
+    const stageRes = renderStageFixtures(
+      settings.stageLayout.fixtures,
+      baseStagePixels,
+      audioAnalysis,
+      settings.concertRig,
+      aiActiveStageGroups,
+      t
+    );
+    stageCanvas.render(stageRes.rendered, effectiveBrightness);
+    framePixels =
+      settings.stageLayout.useSpatialMapping && stageRes.primaryPixels.length > 0
+        ? stageRes.primaryPixels.slice(0, settings.ledCount)
+        : baseStagePixels;
+    if (framePixels.length < settings.ledCount) {
+      while (framePixels.length < settings.ledCount) framePixels.push([0, 0, 0]);
+    }
+    activeSceneTitle.textContent = `🏟️ 2D Stage Designer (${settings.stageLayout.fixtures.length} Fixtures)`;
+    playlistCurrentNum.textContent = settings.stageLayout.useSpatialMapping ? '2D Spatial Live' : '2D Pre-Viz';
+    playlistProgressBar.style.width = '100%';
   } else if (settings.activeMode === 'painter') {
     ensurePainterPixelsLength();
     framePixels = renderPainterFrame(
@@ -3338,6 +3790,18 @@ function animate(now: number) {
     playlistProgressBar.style.width = '100%';
   } else if (settings.activeMode === 'audio') {
     const segLengths = settings.chainSegments.map((s) => s.ledCount);
+    // Advance AI Song Cue Sheet Timeline if active!
+    if (aiCuePlaying && activeAiCueSheet) {
+      const elapsedSec = (now - aiCueStartMs) * 0.001;
+      const { cueIndex } = selectActiveAiCue(
+        activeAiCueSheet,
+        elapsedSec,
+        audioAnalysis.active ? audioAnalysis.songSection : undefined
+      );
+      if (cueIndex !== aiLastAppliedCueIdx) {
+        applyAiCueIndex(activeAiCueSheet, cueIndex);
+      }
+    }
     if (settings.audioStyle === 'redrocks') {
       const rigRes = modularConcertEngine.render(
         settings.ledCount,

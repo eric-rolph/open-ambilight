@@ -17,7 +17,7 @@ export const MAX_AUDIO_SENSITIVITY = 3.0;
 export const MIN_WHITE_BALANCE = 0.4;
 export const MAX_WHITE_BALANCE = 1.0;
 
-export const VALID_MODES: readonly AppMode[] = ['playlist', 'scene', 'solid', 'zones', 'painter', 'screen', 'audio', 'telemetry', 'focus'];
+export const VALID_MODES: readonly AppMode[] = ['playlist', 'scene', 'solid', 'zones', 'stage', 'painter', 'screen', 'audio', 'telemetry', 'focus'];
 export const VALID_COLOR_ORDERS: readonly AppSettings['colorOrder'][] = ['RGB', 'GRB', 'BGR', 'BRG', 'RBG', 'GBR', 'GRBW', 'RGBW'];
 export const VALID_AUDIO_STYLES: readonly AudioVisualizerStyle[] = ['redrocks', 'concert', 'spectrum', 'wave', 'vu', 'bands'];
 export const VALID_PREVIEW_LAYOUTS: readonly PreviewLayout[] = ['strips', 'strip', 'monitor'];
@@ -111,6 +111,20 @@ export const DEFAULT_SETTINGS: Readonly<AppSettings> = {
   painterPixels: [],
   pomodoro: { workMinutes: 25, breakMinutes: 5, workColor: '#38bdf8', breakColor: '#34d399' },
   telemetryCpuStrips: 2,
+  uiMode: 'pro',
+  stageLayout: {
+    presetName: '5x24_desk',
+    useSpatialMapping: false,
+    fixtures: [],
+  },
+  aiDirector: {
+    provider: 'offline',
+    cloudflareUrl: '',
+    apiKey: '',
+    ollamaUrl: 'http://localhost:11434',
+    ollamaModel: 'llama3.2',
+    autoDetectSpotify: false,
+  },
 };
 
 export function createDefaultSettings(): AppSettings {
@@ -127,6 +141,11 @@ export function createDefaultSettings(): AppSettings {
     painterPixels: [...DEFAULT_SETTINGS.painterPixels],
     pomodoro: { ...DEFAULT_SETTINGS.pomodoro },
     concertRig: { ...DEFAULT_SETTINGS.concertRig },
+    stageLayout: {
+      ...DEFAULT_SETTINGS.stageLayout,
+      fixtures: DEFAULT_SETTINGS.stageLayout.fixtures.map((f) => ({ ...f })),
+    },
+    aiDirector: { ...DEFAULT_SETTINGS.aiDirector },
   };
 }
 

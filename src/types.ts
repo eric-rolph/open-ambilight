@@ -1,6 +1,8 @@
 export type RGB = [number, number, number]; // 0.0 to 1.0
 
-export type AppMode = 'playlist' | 'scene' | 'solid' | 'zones' | 'painter' | 'screen' | 'audio' | 'telemetry' | 'focus';
+export type AppMode = 'playlist' | 'scene' | 'solid' | 'zones' | 'stage' | 'painter' | 'screen' | 'audio' | 'telemetry' | 'focus';
+
+export type UiExperienceMode = 'pro' | 'simple';
 
 export type AudioVisualizerStyle = 'redrocks' | 'concert' | 'spectrum' | 'wave' | 'vu' | 'bands';
 
@@ -226,6 +228,69 @@ export interface AlertOverlay {
   style: 'pulse' | 'flash' | 'wipe';
 }
 
+export type StageFixtureKind = 'strip' | 'ring' | 'matrix' | 'arch' | 'spot' | 'moving_head';
+
+export type StageGroupRole = 'center' | 'wings' | 'truss' | 'floor' | 'rim' | 'ambient';
+
+export type StageOutputTarget = 'primary' | 'wled' | 'ddp' | 'artnet' | 'sacn' | 'govee' | 'lifx' | 'ha';
+
+export interface StageFixture {
+  id: string;
+  name: string;
+  kind: StageFixtureKind;
+  group: StageGroupRole;
+  ledCount: number;
+  x: number; // 0..1 normalized stage X
+  y: number; // 0..1 normalized stage Y
+  width: number; // 0.04..0.9 normalized width/diameter
+  height: number; // 0.04..0.5 normalized height
+  rotation: number; // degrees -180..180
+  outputTarget: StageOutputTarget;
+  dmxUniverse: number;
+  dmxChannel: number;
+  enabled: boolean;
+}
+
+export interface StageLayoutConfig {
+  presetName: string;
+  useSpatialMapping: boolean;
+  fixtures: StageFixture[];
+}
+
+export type AiProviderKind = 'offline' | 'cloudflare' | 'gemini' | 'groq' | 'ollama';
+
+export interface AiCueStep {
+  atSec: number;
+  section: SongSection;
+  label: string;
+  palette?: ConcertPaletteId;
+  wash: ConcertWashId;
+  phaser: ConcertPhaserId;
+  accent: ConcertAccentId;
+  symmetry: MatricksSymmetryId;
+  groups?: StageGroupRole[];
+}
+
+export interface AiShowCueSheet {
+  trackTitle: string;
+  artist: string;
+  genre: MusicGenreProfile;
+  palette: ConcertPaletteId;
+  storyArc: string;
+  bpm: number;
+  cues: AiCueStep[];
+  source: AiProviderKind;
+}
+
+export interface AiDirectorConfig {
+  provider: AiProviderKind;
+  cloudflareUrl: string;
+  apiKey: string;
+  ollamaUrl: string;
+  ollamaModel: string;
+  autoDetectSpotify: boolean;
+}
+
 export interface UserProfile {
   id: string;
   name: string;
@@ -298,4 +363,7 @@ export interface AppSettings {
   painterPixels: string[];
   pomodoro: PomodoroConfig;
   telemetryCpuStrips: number; // how many strips mapped to CPU (rest to GPU)
+  uiMode: UiExperienceMode; // opens in 'pro' full-featured studio, toggleable to 'simple'
+  stageLayout: StageLayoutConfig;
+  aiDirector: AiDirectorConfig;
 }

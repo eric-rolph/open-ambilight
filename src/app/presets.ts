@@ -23,6 +23,7 @@ export const MODE_PANEL_IDS: Readonly<Record<AppMode, string>> = {
   scene: 'panelScene',
   solid: 'panelSolid',
   zones: 'panelZones',
+  stage: 'panelStage',
   painter: 'panelPainter',
   screen: 'panelScreen',
   audio: 'panelAudio',
