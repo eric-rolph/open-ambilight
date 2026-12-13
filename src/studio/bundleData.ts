@@ -258,7 +258,7 @@ function unpackRig(data: Rig): Fixture[] {
   const fixtures = data.fixtures.map((f) => {
     fields(
       f,
-      'id name kind group ledCount x y width height rotation outputTarget dmxUniverse dmxChannel enabled optic zoom focusDistance gobo depth watts circuit cable focus profile pan tilt profileIndex',
+      'id name kind group ledCount x y width height rotation outputTarget dmxUniverse dmxChannel enabled optic zoom focusDistance gobo depth watts circuit cable focus profile pan tilt profileIndex mvr',
     );
     const { profileIndex, ...rest } = f;
     if (profileIndex === undefined) return rest;

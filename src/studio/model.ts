@@ -40,6 +40,15 @@ export const moves = {
   ...housePaths,
 };
 export interface Fixture extends StageFixture {
+  /** Standard MVR fields. Studio identity and patch order are independent of plot labels. */
+  mvr?: {
+    sourceId: string;
+    fixtureId?: string;
+    fixtureIdNumeric?: number;
+    unitNumber?: number;
+    /** World-space U, V and W before any subsequent Studio roll edit. */
+    basis?: number[];
+  };
   personality?: Personality;
   optic?: 'batten' | 'hybrid';
   zoom?: number;
@@ -240,6 +249,35 @@ function optics(x: Fixture | Layer) {
     (x.gobo === undefined || (typeof x.gobo === 'string' && Object.hasOwn(patterns, x.gobo)))
   );
 }
+// Normalize axes before taking the determinant so unit scale is irrelevant.
+// Apply this test to both imported matrices and persisted project metadata.
+export function validMvrBasis(basis: number[]): boolean {
+  if (!Array.isArray(basis) || basis.length !== 9 || !basis.every(Number.isFinite)) return false;
+  const axes = [0, 3, 6].map((start) => {
+    const axis = basis.slice(start, start + 3);
+    const length = Math.hypot(...axis);
+    return axis.map((n) => n / length);
+  });
+  const [[a, b, c], [d, e, f], [g, h, i]] = axes;
+  const determinant = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  return Number.isFinite(determinant) && Math.abs(determinant) >= 1e-10;
+}
+function validMvrFields(m: NonNullable<Fixture['mvr']>) {
+  return (
+    m &&
+    typeof m === 'object' &&
+    !Array.isArray(m) &&
+    Object.keys(m).every((key) =>
+      ['sourceId', 'fixtureId', 'fixtureIdNumeric', 'unitNumber', 'basis'].includes(key),
+    ) &&
+    stringIn(m.sourceId, 128) &&
+    (m.fixtureId === undefined ||
+      (stringIn(m.fixtureId, 256, true) && !/[\ud800-\udfff\ufffe\uffff]/u.test(m.fixtureId))) &&
+    (m.fixtureIdNumeric === undefined || Number.isSafeInteger(m.fixtureIdNumeric)) &&
+    (m.unitNumber === undefined || Number.isSafeInteger(m.unitNumber)) &&
+    (m.basis === undefined || validMvrBasis(m.basis))
+  );
+}
 export function validateRig(fixtures: Fixture[], venue?: Venue) {
   if (venue?.backdrop !== undefined && !['stage', 'rock', 'black'].includes(venue.backdrop))
     throw Error('Choose a known stage background.');
@@ -276,6 +314,8 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
       !integer(f.ledCount, 1, ['head', 'dimmer'].includes(f.profile) ? 1 : 250000)
     )
       throw Error(`Check the name, dimensions, profile and address of fixture ${i + 1}.`);
+    if (f.mvr !== undefined && !validMvrFields(f.mvr))
+      throw Error('Check the MVR fixture identifiers or basis for ' + f.name + '.');
     if (f.personality !== undefined) {
       validatePersonality(f.personality);
       if (f.ledCount !== f.personality.cells || f.profile !== personalityProfile(f.personality))

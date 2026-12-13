@@ -12,7 +12,7 @@ import { v5 as uuidV5 } from 'uuid';
 import { buildPatch } from './patch';
 import { applyPersonality } from './personalities';
 import { mvrProfiles } from './mvrProfiles';
-import { roles, validateRig, type Fixture, type Venue } from './model';
+import { roles, validateRig, validMvrBasis, type Fixture, type Venue } from './model';
 
 const FILE = 'GeneralSceneDescription.xml';
 const PROVIDER = 'Open Ambilight';
@@ -20,6 +20,7 @@ const NS = 'bf19c2cd-4161-5d6d-90be-7c3bd26d0fe8';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_XML = 32 * 1024 * 1024;
 const RAD = Math.PI / 180;
+const round = (n: number) => Math.round(n * 1e12) / 1e12 + 0;
 
 function escapeXml(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -32,19 +33,69 @@ function stableUuid(id: string): string {
 
 type Extra = Omit<
   Fixture,
-  'name' | 'group' | 'x' | 'y' | 'depth' | 'rotation' | 'dmxUniverse' | 'dmxChannel'
->;
+  'name' | 'group' | 'x' | 'y' | 'depth' | 'rotation' | 'dmxUniverse' | 'dmxChannel' | 'mvr'
+> & { generatedNumber?: number };
 interface Metadata {
   venue: Venue;
   units: Record<string, Extra>;
 }
 
+function rollOf(basis: number[]) {
+  // If U points straight upstage, read roll from the projected W axis instead.
+  const angle =
+    basis[0] || basis[2] ? Math.atan2(-basis[2], basis[0]) : Math.atan2(basis[6], basis[8]);
+  return round(angle / RAD);
+}
+
+function rollBasis(roll: number, original?: number[]) {
+  const delta = original ? roll - rollOf(original) : roll;
+  if (original && !delta) return original;
+  const c = Math.cos(delta * RAD),
+    s = Math.sin(delta * RAD);
+  if (!original) return [c, 0, -s, 0, 1, 0, s, 0, c];
+  // Rotate the whole world-space frame about +Y without discarding pitch,
+  // yaw, scale or reflection. Translation always comes from Studio.
+  const basis = original.slice();
+  for (const j of [0, 3, 6]) {
+    basis[j] = c * original[j] + s * original[j + 2];
+    basis[j + 2] = -s * original[j] + c * original[j + 2];
+  }
+  if (!validMvrBasis(basis)) throw Error('MVR roll edit exceeds the supported transform range.');
+  return basis;
+}
+
+function plotLabels(f: Fixture) {
+  // A copied fixture inherits mount geometry, but never its source's ID.
+  const m = f.mvr;
+  if (
+    m?.sourceId === f.id &&
+    (m.fixtureId !== undefined || m.fixtureIdNumeric !== undefined || m.unitNumber !== undefined)
+  )
+    return m;
+}
+
 export function exportMvr(fixtures: readonly Fixture[], venue: Venue): Uint8Array<ArrayBuffer> {
   validateRig([...fixtures], venue);
   const units: Record<string, Extra> = {};
+  const reserved = new Set<number>();
+  for (const f of fixtures) {
+    const m = plotLabels(f);
+    if (!m) continue;
+    if (m.fixtureId && /^\d+$/.test(m.fixtureId.trim())) reserved.add(Number(m.fixtureId));
+    if (m.fixtureIdNumeric !== undefined) reserved.add(m.fixtureIdNumeric);
+    if (m.unitNumber !== undefined) reserved.add(m.unitNumber);
+  }
+  let next = 1;
   const children = fixtures.map((f, i) => {
     const uuid = stableUuid(f.id);
     if (units[uuid.toLowerCase()]) throw new Error('Two fixture IDs identify the same MVR object.');
+    const labels = plotLabels(f);
+    next = Math.max(next, i + 1);
+    while (reserved.has(next)) next++;
+    const generatedNumber = labels ? undefined : next++;
+    const fid = labels ? labels.fixtureId ?? '' : String(generatedNumber);
+    const numeric = labels ? labels.fixtureIdNumeric : generatedNumber;
+    const unit = labels ? labels.unitNumber : generatedNumber;
     const {
       id,
       kind,
@@ -62,6 +113,7 @@ export function exportMvr(fixtures: readonly Fixture[], venue: Venue): Uint8Arra
       outputTarget,
     } = f;
     units[uuid.toLowerCase()] = {
+      generatedNumber,
       personality: f.personality,
       optic: f.optic,
       zoom: f.zoom,
@@ -87,11 +139,11 @@ export function exportMvr(fixtures: readonly Fixture[], venue: Venue): Uint8Arra
     const x = (f.x - 0.5) * venue.width * 1000;
     const y = (f.depth - 0.5) * venue.depth * 1000;
     const z = (1 - f.y) * venue.height * 1000;
-    const c = Math.cos(f.rotation * RAD),
-      s = Math.sin(f.rotation * RAD);
-    const matrix = '{' + c + ',0,' + -s + '}{0,1,0}{' + s + ',0,' + c + '}{' + [x, y, z].join(',') + '}';
+    const basis = rollBasis(f.rotation, f.mvr?.basis);
+    const matrix = [basis.slice(0, 3), basis.slice(3, 6), basis.slice(6), [x, y, z]]
+      .map((row) => '{' + row.join(',') + '}')
+      .join('');
     const address = (f.dmxUniverse - 1) * 512 + f.dmxChannel;
-    const number = i + 1;
     return (
       '<Fixture uuid="' +
       uuid +
@@ -104,13 +156,11 @@ export function exportMvr(fixtures: readonly Fixture[], venue: Venue): Uint8Arra
       escapeXml(f.group) +
       '</Function>' +
       '<FixtureID>' +
-      number +
-      '</FixtureID><FixtureIDNumeric>' +
-      number +
-      '</FixtureIDNumeric>' +
-      '<UnitNumber>' +
-      number +
-      '</UnitNumber><Addresses><Address break="0">' +
+      escapeXml(fid) +
+      '</FixtureID>' +
+      (numeric === undefined ? '' : '<FixtureIDNumeric>' + numeric + '</FixtureIDNumeric>') +
+      (unit === undefined ? '' : '<UnitNumber>' + unit + '</UnitNumber>') +
+      '<Addresses><Address break="0">' +
       address +
       '</Address></Addresses></Fixture>'
     );
@@ -223,18 +273,44 @@ function transform(node: Element, parent: number[]): number[] {
     );
   });
   if (!world.every(Number.isFinite)) throw new Error('MVR transform exceeds the supported range.');
-  // A zero-length or collinear basis collapses every descendant on the
-  // same line or plane. Test normalized columns so unit scale is irrelevant.
-  const axes = [0, 3, 6].map((start) => {
-    const axis = world.slice(start, start + 3);
-    const length = Math.hypot(...axis);
-    return axis.map((n) => n / length);
-  });
-  const [[a, b, c], [d, e, f], [g, h, i]] = axes;
-  const determinant = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-10)
+  if (!validMvrBasis(world.slice(0, 9)))
     throw Error('Singular MVR transform. Check parent scale and basis vectors.');
   return world;
+}
+
+function plotFields(node: Element, world: number[], sourceId: string, generated?: number): Fixture['mvr'] {
+  function field(name: string) {
+    const fields = children(node, name);
+    if (!fields.length) return;
+    if (fields.length > 1 || children(fields[0]).length) throw Error('Expected a single MVR ' + name + '.');
+    return fields[0].textContent ?? '';
+  }
+  function integer(name: string) {
+    const value = field(name)?.trim();
+    if (value === undefined) return;
+    if (!/^-?\d{1,32}$/.test(value) || !Number.isSafeInteger(Number(value)))
+      throw Error('Invalid MVR ' + name + '. Expected a decimal integer.');
+    return Number(value);
+  }
+  const fixtureId = field('FixtureID');
+  const fixtureIdNumeric = integer('FixtureIDNumeric');
+  const unitNumber = integer('UnitNumber');
+  // Never let stale private metadata override standard XML edits by a CAD tool.
+  const automatic =
+    generated !== undefined &&
+    Number.isSafeInteger(generated) &&
+    generated > 0 &&
+    fixtureId === String(generated) &&
+    fixtureIdNumeric === generated &&
+    unitNumber === generated;
+  const m: NonNullable<Fixture['mvr']> = { sourceId };
+  if (!automatic && (fixtureId !== undefined || fixtureIdNumeric !== undefined || unitNumber !== undefined)) {
+    m.fixtureId = fixtureId ?? '';
+    if (fixtureIdNumeric !== undefined) m.fixtureIdNumeric = fixtureIdNumeric;
+    if (unitNumber !== undefined) m.unitNumber = unitNumber;
+  }
+  if (rollBasis(rollOf(world)).some((v, j) => v !== world[j])) m.basis = world.slice(0, 9);
+  if (m.fixtureId !== undefined || m.basis) return m;
 }
 
 function addressOf(node: Element, warnings: Set<string>, strict = false): [number, number] | undefined {
@@ -289,7 +365,6 @@ function generic(node: Element, id: string): Extra {
   };
 }
 
-const round = (n: number) => Math.round(n * 1e12) / 1e12 + 0;
 const fit = (original: number, size: number) => (size > original + 1e-9 ? Math.ceil(size) : original);
 
 export class MvrImportError extends Error {
@@ -446,11 +521,18 @@ function parseMvr(
       x: round(0.5 + m[9] / (venue.width * 1000)),
       depth: round(0.5 + m[10] / (venue.depth * 1000)),
       y: round(1 - (m[11] - floor) / (venue.height * 1000)),
-      rotation: round(Math.atan2(-m[2], m[0]) / RAD),
+      rotation: rollOf(m),
       dmxUniverse: address?.[0] ?? 1,
       dmxChannel: address?.[1] ?? 1,
       enabled: address ? extra.enabled : false,
     };
+    try {
+      const fields = plotFields(node, m, id, saved?.generatedNumber);
+      if (fields) fixture.mvr = fields;
+    } catch (error) {
+      if (!strict) throw error;
+      issue(label, error instanceof Error ? error.message : 'Invalid MVR identification.');
+    }
     if (!strict) return fixture;
     if (node.getAttribute('multipatch'))
       issue(label, 'Multipatch requires a shared fixture identity. Resolve it before import.');
@@ -458,9 +540,9 @@ function parseMvr(
       issue(label, 'Multiple GDTF assignments.');
     if (content(node, 'Focus') && focus === undefined) issue(label, 'Unresolved Focus reference.');
     if (!child(node, 'Matrix')) warnings.add('Fixtures without a Matrix inherit the parent origin.');
-    if (Math.abs(m[1]) + Math.abs(m[3]) + Math.abs(m[5]) + Math.abs(m[7]) > 1e-7)
+    if (fixture.mvr?.basis && rollBasis(fixture.rotation).some((v, j) => Math.abs(v - m[j]) > 1e-7))
       warnings.add(
-        'Studio retains position and planar roll. Review full 3D orientations in the source plot.',
+        'Studio previews planar roll. MVR export preserves the world-space mount axes and applies roll edits.',
       );
     if (address) {
       const at = address.join('.');

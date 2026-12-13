@@ -32,9 +32,10 @@ const COLUMNS = {
   gobo: 'Visual gobo',
   personality: 'Channel map (JSON)',
   optic: 'Strip optics',
+  mvr: 'MVR plot (JSON)',
 } satisfies Record<keyof Fixture, string>;
 const keys = Object.keys(COLUMNS) as (keyof Fixture)[];
-const optional = new Set<keyof Fixture>(['zoom', 'focusDistance', 'gobo', 'personality', 'optic']);
+const optional = new Set<keyof Fixture>(['zoom', 'focusDistance', 'gobo', 'personality', 'optic', 'mvr']);
 const numbers = new Set<keyof Fixture>([
   'ledCount',
   'dmxUniverse',
@@ -68,7 +69,7 @@ export function exportCsv(fixtures: readonly Fixture[]): string {
       i + 1,
       ...keys.map((key) => {
         if (f.personality && key === 'profile') return cell('custom/' + f.profile);
-        if (key === 'personality') return f.personality ? cell(JSON.stringify(f.personality)) : '';
+        if (key === 'personality' || key === 'mvr') return f[key] ? cell(JSON.stringify(f[key])) : '';
         return cell(f[key] ?? '');
       }),
     ].join(','),
@@ -153,11 +154,12 @@ export function parseRows(text: string): string[][] {
 }
 
 function parseCell(key: keyof Fixture, value: string, line: number) {
-  if (key === 'personality') {
+  if (key === 'personality' || key === 'mvr') {
     try {
       return JSON.parse(value);
     } catch {
-      throw Error('Invalid channel map JSON in row ' + line + '.');
+      const field = key === 'mvr' ? 'MVR plot' : 'channel map';
+      throw Error('Invalid ' + field + ' JSON in row ' + line + '.');
     }
   } else if (numbers.has(key)) {
     if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim()) && Number.isFinite(Number(value))) {

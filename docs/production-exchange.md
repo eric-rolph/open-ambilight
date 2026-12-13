@@ -80,7 +80,15 @@ Open **Show → Import & paperwork → Import MVR**. Studio checks the file befo
 - **Patch.** Supply a primary address on break 0. Studio checks the entire channel footprint, including gaps in a mode and disabled fixtures. For example, a five-channel mode at `1.004` occupies slots 4 through 8. A second fixture at `1.008` conflicts. Resolve multipatch and multiple breaks before importing.
 - **After import.** Embedded GDTF assignments start disabled. Check the channel map and each **Off** slot in [Patch Studio](patch-studio.md) against the actual mode. Verify focus, groups and rotation before enabling fixtures.
 
-The exchange covers fixture positions and planar roll. Studio may enlarge the venue or shift the floor to retain distances. It does not reproduce full 3D orientation, truss constraints or vendor meshes. MVR exports carry Studio metadata and the standard layout and address fields. They do not embed vendor GDTF files. Keep the source plot and original fixture files alongside a full Studio production archive.
+Studio previews fixture positions and planar roll. When you import an external plot, Studio retains each fixture’s original `FixtureID`, optional `FixtureIDNumeric` and `UnitNumber` through native saves, set lists, patch CSV and production archives. The UUID identifies the fixture. A unit label may occur on several fixtures. Duplicating a unit gives the copy a new identity and export number. Reordering the patch preserves imported numbers.
+
+The exporter flattens the mount axes into world space. Changing a fixture’s roll rotates those axes by the edit around the world Y axis. Check the original plot for pitch, yaw and hanging hardware. Studio may enlarge the venue or shift the floor to retain distances. Export does not recreate truss constraints, the original hierarchy, meshes, vendor GDTF files or their mode links. Keep the source plot and original fixture files alongside the Studio production archive.
+
+### Check a handoff
+
+Use a copy of the show. Open each revision separately. Match fixtures by UUID, then compare fixture numbers, universe and start address, modes, position and mount orientation with the authoring file. A matching fixture count can hide renumbered positions or an earlier revision of a patch. Review scenery-only MVRs in the authoring tool. Studio’s fixture importer leaves the current patch unchanged when there are no fixtures.
+
+For current [Eos and Augment3d workflows](https://support.etcconnect.com/ETC/Consoles/Augment3d/Where_is_the_latest_Vectorworks_Plugin_for_Augment3d%3F), use the original Vectorworks MVR with its model and profile data. In grandMA3, review an import using [Partial Show Read](https://help.malighting.com/grandMA3/2.5/HTML/sc_psr.html) in an offline copy with an empty programmer. Verify the receiving application’s patch before connecting hardware.
 
 See the [MVR fixture definition](https://github.com/mvrdevelopment/spec/blob/main/mvr-spec.md#node-definition-fixture) and [GDTF specification](https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md).
 
