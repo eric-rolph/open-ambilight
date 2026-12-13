@@ -560,6 +560,71 @@ STUDIO_MAX_HEADS = 8192
 STUDIO_MAX_BYTES = 8 + 514 * STUDIO_MAX_UNIVERSES + max(4 * STUDIO_MAX_HEADS, 64 * STUDIO_MAX_UNIVERSES)
 STUDIO_TIMEOUT = 2.5
 DARK = bytes(512)
+ATMOS_ROUTE = STUDIO_ROUTE + "/atmosphere"
+ATMOS_HEADER = 18  # One-use 16-byte nonce, output percent, fan percent.
+ATMOS_TTL = 0.20
+ATMOS_LIMIT = 1.0
+
+
+class ManualAtmosphere:
+    """One operator, one unit, one exclusive universe. No show data or saved levels."""
+
+    def __init__(self, spec: str, max_universe: int) -> None:
+        parts = spec.split(":")
+        if (len(parts) != 3 or parts[0] not in ("haze-2dx", "fog-1600")
+                or not all(value.isascii() and value.isdecimal() for value in parts[1:])):
+            raise ValueError("Use --studio-atmosphere haze-2dx:UNIVERSE:CHANNEL or fog-1600:UNIVERSE:CHANNEL")
+        self.kind = parts[0]
+        self.universe, self.channel = int(parts[1]), int(parts[2])
+        if not (1 <= self.universe <= max_universe and 1 <= self.channel <= (511 if self.hazer else 512)):
+            raise ValueError("Atmosphere address exceeds the available universes or fixture footprint")
+        self.nonce = b""
+        self.until = self.deadline = self.cooldown = 0.0
+        self.levels: bytes | None = None
+
+    @property
+    def hazer(self) -> bool:
+        return self.kind == "haze-2dx"
+
+    def describe(self) -> dict[str, Any]:
+        return {"kind": self.kind, "universe": self.universe, "channel": self.channel, "version": 1}
+
+    def renew(self, now: float) -> str:
+        self.nonce = uuid.uuid4().bytes
+        self.until = min(self.deadline, now + ATMOS_TTL)
+        return self.nonce.hex()
+
+    def begin(self, now: float) -> str:
+        if self.nonce or now < self.cooldown:
+            raise ValueError("Release the manual control and wait for the next press")
+        self.deadline = now + ATMOS_LIMIT
+        return self.renew(now)
+
+    def clear(self) -> None:
+        if self.levels is not None:
+            # Require an equal rest after even a short operator request.
+            self.cooldown = time.monotonic() + ATMOS_LIMIT
+        self.nonce = b""
+        self.levels = None
+
+    def slots(self, header: bytes, now: float) -> bytes:
+        if not self.nonce or now >= self.until or header[:16] != self.nonce or len(header) != ATMOS_HEADER:
+            raise PermissionError("Manual control expired. Release and review the unit again.")
+        level, fan = header[16:]
+        valid_fan = 1 <= fan <= 100 if self.hazer else fan == 0
+        if (not 1 <= level <= 25 or not valid_fan
+                or (self.levels is not None and header[16:] != self.levels)):
+            raise ValueError("Invalid manual level or attempted change during a hold")
+        self.levels = header[16:]
+        # CHAUVET DJ Hurricane Haze 2DX and Hurricane 1600 Rev. 2, p. 8.
+        # 0–5 has no function. Only the two explicitly documented modes are supported.
+        slots = bytearray(512)
+        offset = self.channel - 1
+        if self.hazer:
+            slots[offset] = 6 + (249 * fan + 50) // 100
+            offset += 1
+        slots[offset] = 6 + (249 * level + 50) // 100
+        return bytes(slots)
 
 
 def is_local_studio_request(peer: str, host: str, origin: str | None) -> bool:
@@ -635,7 +700,7 @@ def read_dmx_frame(raw: bytes, max_universe: int) -> tuple[dict[int, bytes], dic
 class StudioDmx:
     """One writer, fixed destinations from CLI, and a blackout watchdog."""
 
-    def __init__(self, artnet: ArtNetBridge, sacn: SacnBridge) -> None:
+    def __init__(self, artnet: ArtNetBridge, sacn: SacnBridge, atmosphere: str | None = None) -> None:
         self.artnet, self.sacn = artnet, sacn
         self.max_universe = 32768
         self.outputs = []
@@ -647,6 +712,9 @@ class StudioDmx:
             self.max_universe = min(self.max_universe, 64000 - sacn.start_universe)
         if not self.outputs or self.max_universe < 1 or artnet.start_universe < 0:
             raise ValueError("Use a valid Art-Net or sACN output for Studio")
+        if atmosphere is not None and len(self.outputs) != 1:
+            raise ValueError("Manual atmosphere requires exactly one Art-Net or sACN destination")
+        self.atmosphere = ManualAtmosphere(atmosphere, self.max_universe) if atmosphere is not None else None
         self._lock = threading.Lock()
         self._dark: dict[int, bytes] = {}
         self._token: str | None = None
@@ -667,22 +735,82 @@ class StudioDmx:
                     raise ValueError("Studio DMX already in use. Disconnect the other desk first.")
                 self._token = uuid.uuid4().hex
                 self._last_input = time.monotonic()
-                return {"ok": True, "version": 1, "holdMask": True, "token": self._token, "outputs": self.outputs,
-                        "maxUniverse": self.max_universe, "maxUniverses": STUDIO_MAX_UNIVERSES}
+                answer = {"ok": True, "version": 1, "holdMask": True, "token": self._token, "outputs": self.outputs,
+                          "maxUniverse": self.max_universe, "maxUniverses": STUDIO_MAX_UNIVERSES}
+                if self.atmosphere:
+                    answer["atmosphere"] = self.atmosphere.describe()
+                    answer["maxUniverses"] = STUDIO_MAX_UNIVERSES - 1
+                return answer
             if not self._token or token != self._token:
                 raise PermissionError("DMX session expired. Reconnect the desk.")
             if path == STUDIO_ROUTE + "/stop" and not body:
                 self._stop()
                 return {"ok": True}
-            if path != STUDIO_ROUTE:
-                raise ValueError("Invalid DMX request")
-            data, dark = read_dmx_frame(body, self.max_universe)
-            if self._dark and self._dark.keys() != data.keys():
-                raise ValueError("Disconnect before repatching")
-            self._dark = dark
-            self._transmit(data)
-            self._last_input = time.monotonic()
-            return {"ok": True, "universes": len(data)}
+            try:
+                return self._frame(path, body)
+            except (PermissionError, ValueError, OSError):
+                self._release()
+                raise
+
+    def _release(self) -> None:
+        unit = self.atmosphere
+        if unit and unit.nonce:
+            unit.clear()
+            # Release is independent of the next lighting frame.
+            failure = None
+            for _ in range(3):
+                try:
+                    self._transmit({unit.universe: DARK})
+                except OSError as exc:
+                    failure = exc
+            if failure:
+                raise failure
+
+    def _frame(self, path: str, body: bytes) -> dict[str, Any]:
+        unit = self.atmosphere
+        now = time.monotonic()
+        if unit and unit.nonce and now >= unit.until:
+            self._release()
+        header = b""
+        if unit and path == ATMOS_ROUTE + "/off" and not body:
+            self._release()
+            return {"ok": True}
+        if unit and path == ATMOS_ROUTE + "/lease" and not body:
+            if not self._dark or now - self._last_input >= ATMOS_TTL:
+                raise PermissionError("Manual control requires a current, collision-free lighting frame")
+            return {"ok": True, "lease": unit.begin(now)}
+        if unit and path == ATMOS_ROUTE + "/hold":
+            if len(body) <= ATMOS_HEADER:
+                raise ValueError("Incomplete manual frame")
+            header, body = body[:ATMOS_HEADER], body[ATMOS_HEADER:]
+        elif path != STUDIO_ROUTE:
+            raise ValueError("Invalid DMX request")
+        data, dark = read_dmx_frame(body, self.max_universe)
+        if unit:
+            if unit.universe in data:
+                raise ValueError(f"U{unit.universe} is reserved exclusively for manual atmosphere")
+            if len(data) >= STUDIO_MAX_UNIVERSES:
+                raise ValueError("Reserve one universe of bridge capacity for manual atmosphere")
+            if not header:
+                self._release()
+            dark = {unit.universe: DARK, **dark}
+        if self._dark and self._dark.keys() != dark.keys():
+            raise ValueError("Disconnect before repatching")
+        self._dark = dark
+        result = {"ok": True, "universes": len(data)}
+        if unit:
+            # Reserve the whole universe even with legacy clients. Place it
+            # first on the wire so a busy lighting patch cannot defer a stop.
+            slots = unit.slots(header, time.monotonic()) if header else DARK
+            data = {unit.universe: slots, **data}
+        self._transmit(data)
+        self._last_input = time.monotonic()
+        if unit and header:
+            if self._last_input >= unit.until:
+                self._release()
+            else:
+                result["lease"] = unit.renew(self._last_input)
+        return result
 
     def _transmit(self, data: dict[int, bytes], terminate: bool = False) -> None:
         # Bound each stream to 40 complete frames/s, including repeated blackouts.
@@ -690,8 +818,19 @@ class StudioDmx:
         if wait > 0:
             time.sleep(wait)
         self._last_send = time.monotonic()
+        unit = self.atmosphere
+        if unit and unit.nonce and self._last_send >= unit.until:
+            # The rate limiter can outlive the remaining lease.
+            unit.clear()
+            data[unit.universe] = DARK
         failure = None
         for u, slots in data.items():
+            if unit and unit.nonce and time.monotonic() >= unit.until:
+                # The lighting patch can span thousands of universes. Stop
+                # promptly if its send loop outlives the operator heartbeat.
+                self._release()
+                if u == unit.universe:
+                    slots = DARK
             if not terminate and self.artnet.connected:
                 try:
                     self.artnet.send_universe(self.artnet.start_universe + u - 1, slots)
@@ -707,6 +846,8 @@ class StudioDmx:
 
     def _stop(self) -> None:
         self._token = None
+        if self.atmosphere:
+            self.atmosphere.clear()
         dark, self._dark = self._dark, {}
         if not dark:
             return
@@ -730,6 +871,11 @@ class StudioDmx:
                     self._stop()
                 except OSError as exc:
                     print(f"Studio blackout failed: {exc}", file=sys.stderr)
+            elif self.atmosphere and self.atmosphere.nonce and time.monotonic() >= self.atmosphere.until:
+                try:
+                    self._release()
+                except OSError as exc:
+                    print(f"Atmosphere release failed: {exc}", file=sys.stderr)
 
 
 def _avg_rgb(raw_bytes: bytes, bpp: int = 3) -> tuple[int, int, int]:
@@ -1387,7 +1533,8 @@ def make_handler(
                     token = self.headers.get("X-Studio-Session")
                     if not token or self.headers.get_content_type() != "application/octet-stream":
                         raise PermissionError("Missing Studio DMX headers")
-                    if not 0 <= length <= STUDIO_MAX_BYTES or self.headers.get("Transfer-Encoding"):
+                    limit = STUDIO_MAX_BYTES + (ATMOS_HEADER if self.path == ATMOS_ROUTE + "/hold" else 0)
+                    if not 0 <= length <= limit or self.headers.get("Transfer-Encoding"):
                         raise ValueError("Invalid DMX body length")
                     self.connection.settimeout(2)
                     body = self.rfile.read(length)
@@ -1483,6 +1630,9 @@ def make_handler(
 
 
 def start_server(args: argparse.Namespace) -> None:
+    manual = getattr(args, "studio_atmosphere", None)
+    if manual is not None and not args.studio_dmx:
+        raise SystemExit("--studio-atmosphere requires --studio-dmx and a dedicated universe")
     if args.studio_dmx:
         if not (args.artnet_ip or args.sacn_ip):
             raise SystemExit("--studio-dmx requires --artnet-ip and/or --sacn-ip")
@@ -1511,7 +1661,14 @@ def start_server(args: argparse.Namespace) -> None:
     ddp_bridge = DdpBridge(ip=args.ddp_ip)
     artnet_bridge = ArtNetBridge(ip=args.artnet_ip, start_universe=args.artnet_universe)
     sacn_bridge = SacnBridge(ip=args.sacn_ip, start_universe=args.sacn_universe)
-    studio = StudioDmx(artnet_bridge, sacn_bridge) if args.studio_dmx else None
+    try:
+        studio = StudioDmx(artnet_bridge, sacn_bridge, manual) if args.studio_dmx else None
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    if manual is not None:
+        for stream in (artnet_bridge, sacn_bridge):
+            if stream.connected:
+                stream._sock.settimeout(0.02)
     govee_bridge = GoveeLanBridge(ip=args.govee_ip)
     lifx_bridge = LifxLanBridge(ip=args.lifx_ip)
     ha_bridge = HomeAssistantBridge(url=args.ha_url, token=args.ha_token, entity_id=args.ha_entity)
@@ -1578,7 +1735,7 @@ def start_server(args: argparse.Namespace) -> None:
     try:
         with ReusableThreadingHTTPServer(("0.0.0.0", args.port), handler) as httpd:
             httpd.studio = studio
-            httpd.serve_forever()
+            httpd.serve_forever(poll_interval=0.04 if manual is not None else 0.5)
     except KeyboardInterrupt:
         pass
     finally:
@@ -1609,6 +1766,8 @@ if __name__ == "__main__":
     parser.add_argument("--ddp-ip", default=None, help="DDP controller IP for 60 FPS UDP (port 4048)")
     parser.add_argument("--artnet-ip", default=None, help="Art-Net DMX controller IP (port 6454)")
     parser.add_argument("--studio-dmx", action="store_true", help="Reserve Art-Net/sACN for addressed Studio output from localhost")
+    parser.add_argument("--studio-atmosphere", metavar="MODE:UNIVERSE:CHANNEL",
+                        help="Opt in to manual haze-2dx or fog-1600 on one exclusive Studio universe")
     parser.add_argument("--artnet-universe", type=int, default=0, help="Art-Net starting universe (default: 0)")
     parser.add_argument("--sacn-ip", default=None, help="sACN / E1.31 controller IP (port 5568)")
     parser.add_argument("--sacn-universe", type=int, default=1, help="sACN starting universe (default: 1)")

@@ -1,5 +1,6 @@
 import type { Show } from '../model';
 import { rockFace } from '../sandstone';
+import { origin, triangles } from '../scenic';
 
 type V = [number, number, number];
 const tau = Math.PI * 2;
@@ -65,11 +66,11 @@ class Mesh {
     this.push(d, n, color, m);
     this.indices.push(i, i + 1, i + 2, i, i + 2, i + 3);
   }
-  facet(a: V, b: V, c: V, color: V) {
+  facet(a: V, b: V, c: V, color: V, material: Surface = Surface.Rock) {
     const n = unit(cross(sub(b, a), sub(c, a)));
-    const i = this.push(a, n, color, Surface.Rock);
-    this.push(b, n, color, Surface.Rock);
-    this.push(c, n, color, Surface.Rock);
+    const i = this.push(a, n, color, material);
+    this.push(b, n, color, material);
+    this.push(c, n, color, material);
     this.indices.push(i, i + 1, i + 2);
   }
   box(center: V, size: V, color: V, m: Surface = Surface.Hardware, angle = 0) {
@@ -742,6 +743,20 @@ export function buildScenery(show: Show): { vertices: Float32Array; indices: Uin
     rig(mesh, show, w, h, d);
     booth(mesh, w, h, d);
     crowd(mesh, w, h, d);
+  }
+  // User geometry remains visible on the bare deck. Convert elevation to
+  // the camera's downward Y and flip winding with the reflected axis.
+  if (show.set?.length) {
+    const fixtures = new Map(show.fixtures.map((f) => [f.id, f]));
+    const world = ([x, y, z]: V): V => [x, h - y, z];
+    for (const piece of show.set) {
+      const center = origin(piece, show.venue, fixtures);
+      if (!center) continue;
+      const color = rgb(parseInt(piece.color.slice(1), 16));
+      triangles(piece, center, (a, b, c, tint) => {
+        mesh.facet(world(a), world(c), world(b), mul(color, tint), Surface.Hardware);
+      });
+    }
   }
   return { vertices: mesh.data.subarray(0, mesh.count * 10), indices: new Uint32Array(mesh.indices) };
 }

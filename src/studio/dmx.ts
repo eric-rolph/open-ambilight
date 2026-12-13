@@ -1,4 +1,5 @@
 import { encodeDmx, type Aim, type Aims, type Colors, type Patch } from './patch';
+import { isAtmosphere, ManualAtmosphere } from './atmosphere';
 
 interface Session {
   endpoint: string;
@@ -6,6 +7,7 @@ interface Session {
   maxUniverse: number;
   maxUniverses: number;
   reviewedLayout?: string;
+  manual?: ManualAtmosphere;
 }
 
 function message(error: unknown): string {
@@ -21,7 +23,7 @@ async function post(url: string, token: string, body?: Uint8Array<ArrayBuffer>) 
       body,
       signal: AbortSignal.timeout(2000),
       redirect: 'error',
-      keepalive: url.endsWith('/stop'),
+      keepalive: url.endsWith('/stop') || url.endsWith('/atmosphere/off'),
     });
   } catch {
     throw new Error('DMX bridge unreachable. Check the local address and --studio-dmx option.');
@@ -53,6 +55,9 @@ export class DmxOutput {
 
   get connected(): boolean {
     return !!this.session;
+  }
+  get atmosphere() {
+    return this.session?.manual;
   }
   get fps(): number {
     return this.connected ? this.rate : 0;
@@ -99,13 +104,28 @@ export class DmxOutput {
         await post(endpoint + '/stop', data.token);
         throw new Error('Update the local Studio bridge for custom fixture modes.');
       }
-      this.session = {
+      if (
+        data.atmosphere !== undefined &&
+        (data.outputs.length !== 1 || !isAtmosphere(data.atmosphere, data.maxUniverse))
+      ) {
+        await post(endpoint + '/stop', data.token);
+        throw Error('Check the dedicated atmosphere configuration on the bridge.');
+      }
+      const session: Session = (this.session = {
         endpoint,
         token: data.token,
         maxUniverse: data.maxUniverse,
         maxUniverses: data.maxUniverses,
         reviewedLayout,
-      };
+      });
+      if (data.atmosphere)
+        session.manual = new ManualAtmosphere(
+          data.atmosphere,
+          (route, body) => post(endpoint + route, data.token, body),
+          (error) => {
+            if (this.session === session) this.fail('Manual release unconfirmed. ' + message(error));
+          },
+        );
       this.held.clear();
       this.layout = '';
       this.busy = this.dark = this.pendingBlackout = false;
@@ -118,9 +138,17 @@ export class DmxOutput {
     }
   }
 
-  send(patch: Patch, colors: Colors, blackout = false, aims?: Aims): void {
+  send(patch: Patch, colors: Colors, blackout = false, aims?: Aims, manualAllowed = false): void {
     const session = this.session;
     if (!session) return;
+    if (session.manual) {
+      session.manual.observe(!blackout && manualAllowed === true);
+      const u = session.manual.config.universe;
+      if (patch.universes.includes(u)) {
+        this.fail('U' + u + ' is reserved for manual atmosphere. Use a separate universe.');
+        return;
+      }
+    }
     if ((patch.requiresReview || session.reviewedLayout) && patch.layoutKey !== session.reviewedLayout) {
       this.fail('Review the current channel assignments and reconnect before sending custom modes.');
       return;
@@ -182,7 +210,7 @@ export class DmxOutput {
     }
     this.buffer = encodeDmx(patch, colors, blackout, this.held, this.buffer);
     this.busy = true;
-    void post(session.endpoint, session.token, this.buffer)
+    void (session.manual?.send(this.buffer) ?? post(session.endpoint, session.token, this.buffer))
       .then(() => {
         if (this.session !== session) return;
         this.busy = false;
@@ -214,6 +242,7 @@ export class DmxOutput {
     this.session = undefined;
     this.buffer = undefined;
     if (!session) return;
+    session.manual?.close();
     // The bridge invalidates this token before acknowledging the blackout. Any late
     // in-flight request cannot re-light the desk, even when the tab is unloading.
     try {

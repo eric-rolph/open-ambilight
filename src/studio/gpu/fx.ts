@@ -1,0 +1,199 @@
+import type { Show } from '../model';
+import { fxLevel, type EffectClip } from '../fx';
+import type { Camera } from './camera';
+import { attributes, Pass, type Target } from './gl';
+import volumeVertex from './fxVolume.vert?raw';
+import volumeFragment from './fxVolume.frag?raw';
+import detailVertex from './fxDetail.vert?raw';
+import detailFragment from './fxDetail.frag?raw';
+
+// One record per source. All trajectory, turbulence and projection work runs
+// on the GPU. There is no simulation history to reset on seek or loop.
+export const fxStride = 16;
+const kind = {
+  fog: 0,
+  haze: 1,
+  flame: 2,
+  jet: 3,
+  laser: 4,
+  spark: 5,
+  firework: 6,
+  confetti: 7,
+  snow: 8,
+  bubbles: 9,
+};
+const pattern = { fan: 0, cone: 1, sheet: 2, wave: 3, burst: 4 };
+const maxQuads = 384;
+const limits = [8, 48, 48, 64];
+const offsets = limits.map((_, i) => limits.slice(0, i).reduce((sum, n) => sum + n, 0));
+const budget = [4096, 6144, 12288, 18432];
+const lane = (k: number) => (k < 2 ? 0 : k < 4 ? 1 : k === 4 ? 2 : 3);
+
+export class FxPlan {
+  readonly data = new Float32Array((offsets[3] + limits[3]) * fxStride);
+  readonly counts = new Uint16Array(4);
+  private readonly demand = new Uint32Array(4);
+  private readonly seen = new Uint32Array(4);
+  first(group: number) {
+    return offsets[group] * fxStride;
+  }
+  rate(group: number, tier: number) {
+    if (group < 2) return 1;
+    if (group === 2) return 21; // up to 19 rays, a continuous veil and a source glow
+    return Math.min(maxQuads, Math.floor(budget[tier] / Math.max(1, this.counts[3])));
+  }
+  populate(show: Show, time: number | undefined, black: boolean) {
+    const { effects, venue, master } = show;
+    this.counts.fill(0);
+    if (black || !(master > 0) || !effects?.length || time === undefined || !Number.isFinite(time)) return 0;
+    this.demand.fill(0);
+    this.seen.fill(0);
+    for (const f of effects) {
+      if (fxLevel(f, time) > 0) this.demand[lane(kind[f.kind])] += f.count;
+    }
+    let total = 0;
+    for (const f of effects) {
+      const gain = master * fxLevel(f, time);
+      if (!(gain > 0)) continue;
+      const k = kind[f.kind],
+        group = lane(k);
+      // Thin overloaded families proportionally across the whole plot. In
+      // particular, don't lose all the sources on one side of a wide row.
+      const demand = this.demand[group];
+      const end = Math.round((this.seen[group] += f.count) * Math.min(1, limits[group] / demand));
+      const count = end - this.counts[group];
+      if (!count) continue;
+      const extent = Math.min(f.x, 1 - f.x) * f.spread;
+      const rgb = Number.parseInt(f.color.slice(1), 16);
+      const r = ((rgb >> 16) / 255) ** 2;
+      const g = (((rgb >> 8) & 255) / 255) ** 2;
+      const b = ((rgb & 255) / 255) ** 2;
+      const t = time - f.start;
+      // Fog banks overlap heavily. Limit optical density at close spacings
+      // while retaining the same source positions and timeline envelope.
+      const overlap = group === 0 ? count * (0.25 + f.spread * 0.52) : 1;
+      let j = this.first(group) + this.counts[group] * fxStride;
+      for (let i = 0; i < count; i++) {
+        const row = count > 1 ? (2 * i) / (count - 1) - 1 : 0;
+        const d = this.data;
+        d[j++] = (f.x + extent * row) * venue.width;
+        d[j++] = f.y * venue.height;
+        d[j++] = f.depth * venue.depth;
+        d[j++] = k;
+        d[j++] = r;
+        d[j++] = g;
+        d[j++] = b;
+        d[j++] = gain / Math.max(1, overlap);
+        d[j++] = t * f.speed;
+        d[j++] = f.spread;
+        d[j++] = f.volume;
+        d[j++] = sourceSeed(f, i);
+        d[j++] = pattern[f.pattern];
+        d[j++] = row;
+        d[j++] = t;
+        d[j++] = f.duration;
+      }
+      total += count;
+      this.counts[group] = end;
+    }
+    return total;
+  }
+}
+
+// Mix each source index into a stable phase without relying on frame time.
+function sourceSeed(f: EffectClip, index: number) {
+  let n = Math.imul(0x45d9f3b, f.seed ^ Math.imul(index + 1, 0x9e3779b9));
+  n = Math.imul(n ^ (n >>> 16), 0x45d9f3b);
+  return ((n ^ (n >>> 16)) & 65535) / 65536;
+}
+
+type GL = WebGL2RenderingContext;
+export class FxRenderer {
+  readonly plan = new FxPlan();
+  private readonly volume: Pass;
+  private readonly detail: Pass;
+  private readonly instances: WebGLBuffer;
+  private readonly indices: WebGLBuffer;
+  private readonly vaos: WebGLVertexArrayObject[] = [];
+
+  constructor(private gl: GL) {
+    this.volume = new Pass(gl, 'Stage atmosphere', volumeVertex, volumeFragment);
+    this.detail = new Pass(gl, 'Stage particles', detailVertex, detailFragment);
+    this.indices = gl.createBuffer()!;
+    this.instances = gl.createBuffer()!;
+    const triangles = new Uint16Array(maxQuads * 6);
+    for (let i = 0; i < maxQuads; i++) {
+      const j = i * 4;
+      triangles.set([j, j + 1, j + 2, j + 2, j + 1, j + 3], i * 6);
+    }
+    for (const start of offsets) {
+      const vao = attributes(gl, this.instances, [4, 4, 4, 4], 1);
+      for (let i = 0; i < 4; i++)
+        gl.vertexAttribPointer(i, 4, gl.FLOAT, false, fxStride * 4, start * fxStride * 4 + i * 16);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indices);
+      this.vaos.push(vao);
+    }
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, triangles, gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, this.plan.data.byteLength, gl.DYNAMIC_DRAW);
+    gl.bindVertexArray(null);
+  }
+
+  prepare(show: Show, time: number | undefined, black: boolean) {
+    if (!this.plan.populate(show, time, black)) return;
+    const { gl, plan } = this;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
+    for (let i = 0; i < 4; i++) {
+      const n = plan.counts[i];
+      if (n) gl.bufferSubData(gl.ARRAY_BUFFER, plan.first(i) * 4, plan.data, plan.first(i), n * fxStride);
+    }
+  }
+
+  // Dense material contributes scene-linear light and soft extinction before
+  // the reflection pass. Thin ribbons and individual flakes retain full scene
+  // resolution in the square-root encoded target immediately before bloom.
+  draw(
+    fine: boolean,
+    show: Show,
+    camera: Camera,
+    geometry: Target,
+    noise: WebGLTexture,
+    tier: number,
+    scale: number,
+    haze: number,
+    ambient: readonly number[],
+  ) {
+    const { gl, plan } = this;
+    const start = fine ? 2 : 0;
+    if (!plan.counts[start] && !plan.counts[start + 1]) return;
+    const pass = (fine ? this.detail : this.volume).use();
+    pass.camera(camera, show.venue, geometry.w, geometry.h);
+    pass.texture('uDepth', 0, geometry.textures[2]);
+    pass.texture('uNoise', 6, noise);
+    pass.float('uScale', scale);
+    if (fine) pass.float('uHaze', haze);
+    else {
+      gl.uniform3f(pass.u('uAmbient'), ambient[0], ambient[1], ambient[2]);
+      pass.int('uSteps', [4, 6, 8, 11][tier]);
+    }
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    for (let i = start; i < start + 2; i++) {
+      const count = plan.counts[i];
+      if (!count) continue;
+      const rate = plan.rate(i, tier);
+      if (fine) pass.float('uRate', rate);
+      gl.bindVertexArray(this.vaos[i]);
+      gl.drawElementsInstanced(gl.TRIANGLES, rate * 6, gl.UNSIGNED_SHORT, 0, count);
+    }
+    gl.bindVertexArray(null);
+    gl.disable(gl.BLEND);
+  }
+
+  destroy() {
+    this.volume.destroy();
+    this.detail.destroy();
+    this.gl.deleteBuffer(this.instances);
+    this.gl.deleteBuffer(this.indices);
+    for (const vao of this.vaos) this.gl.deleteVertexArray(vao);
+  }
+}

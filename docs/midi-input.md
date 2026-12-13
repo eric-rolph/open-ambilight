@@ -1,0 +1,26 @@
+# MIDI input in Studio
+
+In **Live**, open **MIDI input**, select the incoming port and choose one mode. Listening starts only after you select a mode. **Stop listening** releases the input. Leaving Live also stops it. Studio does not send MIDI in any of these modes.
+
+The two options under **Full Frame & Show Control** request separate System Exclusive (SysEx) permission. They require a browser with [Web MIDI and SysEx support](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/requestMIDIAccess). Regular notes, faders and quarter-frame chase use ordinary MIDI permission.
+
+## Following a timecode track
+
+Enter the show's start time in seconds. For a 25 fps show that starts at 01:00:00:00, enter 3600. A locate to 01:00:12:10 then lands 12.4 seconds into the show. The offset uses elapsed seconds, including drop-frame conversion.
+
+- **Follow timecode** reads forward quarter frames. Studio waits for all eight pieces before updating and accounts for the two frames spent transmitting them.
+- **Timecode + Full Frame locate** also accepts a full timecode position while the sender is stopped or seeking. Device ID 127 listens for broadcast locates only. An ID from 0 to 126 accepts both locates addressed to that ID and broadcasts. Quarter frames have no device ID, so use a dedicated port for each clock.
+
+A full position takes effect immediately, without a two-frame advance. **MTC locate** holds that position until the next complete position arrives. When running quarter frames disappear, **MTC stopped** holds the last confirmed time. Positions before the configured start and beyond the show end clamp to its bounds. Local file playback pauses during chase. If you need audio response, choose a live audio source before starting.
+
+Supported rates are 24, 25, 29.97 drop-frame and 30 non-drop. Reverse quarter-frame playback, SMPTE user bits and free-running extrapolation are unsupported. For message definitions, see the [MIDI Association timecode specification](https://midi.org/midi-time-code) and [Full Message field layout](https://www.somascape.org/midi/tech/spec.html).
+
+## Previewing a lighting GO
+
+Disconnect output, select the input port, then expand **Full Frame & Show Control**. Enter the console's destination device ID in decimal from 0 to 111. Leave **List** blank for a packet with no list. For an addressed cue list, enter its exact numeric label, such as 1.2. The limit is 24 characters. Choose **Preview MSC GO**. Stop listening before connecting an output.
+
+Studio recognizes only directed **General Lighting** and **Moving Lights** GO messages. It recalls a numbered cue in the current show using the same one-based numbering as the cue list. Cue 4 and cue 4.000 select the fourth cue. A list address must match exactly, including any leading or trailing zeros. A packet for list 1.20 does not match list 1.2.
+
+The preview ignores groups, broadcasts, all-equipment formats, GO without a number, fractional cues, out-of-range cues, paths and other commands including timed GO, stop, resume, macros and fader changes. Messages are ignored while a dialog is open, the document is hidden or output is active. No MSC message connects a device or enables output.
+
+See the [MIDI Association Show Control specification](https://midi.org/midi-show-control) and [MA Lighting's command and addressing reference](https://help.malighting.com/dot2/en/help/key_ht_usemidiandmsc.html) for the wider protocol. Studio's preview accepts the limited set above.

@@ -1,0 +1,108 @@
+# Production exchange
+
+Use the production ZIP for a complete handoff. Use individual JSON modules when another designer needs only the plot, a set, the power schedule, a cue range or the effects timeline. All conversions run locally. The package contains design data, including fixture names, addresses, cue notes and circuit labels. Review those fields before sharing. Audio, video, credentials and application preferences stay outside the package.
+
+## Opening and combining projects
+
+On import, check the summary, choose **Replace** or **Append**, then review the resulting plot and timing. The file keeps each fixture's authored visibility. Importing this data never connects a device. Check fixture modes, addressing and links before enabling output.
+
+| Module | Replace | Append |
+| --- | --- | --- |
+| Show | Restores the whole production | Import separate modules to combine productions |
+| Rig | Loads the venue, plot, fixture capabilities, power and set. Relinks existing cues | Keeps the destination venue. Adds fixtures and associated set pieces, assigning the incoming patch from the next unused universe by default |
+| Cues | Loads the selected stack from zero | Places its first cue at the chosen time, defaulting to the end of the show |
+| Effects | Loads the visual timeline including muted clips | Adds a timeline at the chosen time, retaining the initial silence and permitting overlaps |
+| Set | Loads scenery, including embedded mesh data | Adds pieces at their authored positions in metres |
+| Power | Updates the matched fixtures' circuit, load and cable fields only | Fills fixtures with an empty circuit. Existing assignments are kept |
+
+Cue and effects modules preserve elapsed seconds and the destination BPM. They extend the show if necessary. They leave a longer destination duration unchanged. A cue export includes both ends of a one-based range. The last cue holds until the next source cue or the end of the original show. The importer rejects a range containing an existing cue start. A single scene is a range with identical first and last cue numbers.
+
+**Example.** Cues 3 and 4 start at 12 and 18 seconds. Cue 5 starts at 23. Copying cues 3–4 creates an 11-second module. Appending at 90 seconds places the two cues at 90 and 96 seconds. It retains layer order, fades, masks, movement, colors, notes and recorded focus.
+
+Studio matches explicit references first by fixture ID, then by a unique name and kind. A matching group can break a tie. Two references may never collapse onto the same fixture. A missing or ambiguous target normally stops the import. Choosing to omit unmatched targets skips those power rows, focus records and anchored pieces and trims masks. An empty mask keeps selecting nothing. A group-based layer continues to follow that group on the new plot.
+
+Appended cues, layers and effects receive fresh IDs. Appending fixtures and set pieces changes colliding IDs and updates links. Imported channel maps are independent even if they were stored once. Repatching leaves the original address block alone on append. Preserving addresses rejects overlaps, including addresses of muted fixtures.
+
+## Files for other departments
+
+| Archive entry | Purpose |
+| --- | --- |
+| `production.json` | Authoritative versioned package. Studio reads this entry alone when opening the ZIP |
+| `show.json` | Native Studio recovery copy when the expanded show fits in 32 MiB |
+| `modules/*.json` | Independently importable rig, cues, effects, set and power |
+| `lighting/rig.mvr`, `lighting/patch.csv` | Lighting plot, patch and fixture schedule. Other desks may need their own fixture library mappings. The rig JSON preserves Studio channel roles and stationary options |
+| `lighting/cues.csv` | Stage manager's run sheet with fixture numbers matching the patch |
+| `scenery/set.obj`, `set.dxf`, `set.glb` | Geometry for CAD and 3D review when scenery exists. The set JSON retains editable pieces and fixture anchors |
+| `power/fixtures.csv`, `power/circuits.csv` | Per-fixture schedule and circuit totals. Includes muted fixtures. Watts and cable metres come from authored estimates |
+| `effects/timeline.csv` | All visual previews, including muted clips. Times use elapsed HH:MM:SS.mmm and numeric seconds |
+| `effects/previews.vtt` | [WebVTT](https://www.w3.org/TR/webvtt/) captions showing enabled preview names and intervals. Captions may overlap |
+| `effects/previews.otio` | Editable [OpenTimelineIO](https://opentimelineio.readthedocs.io/en/v0.18.1/tutorials/otio-serialized-schema.html) timeline with separate visual preview rows, lighting cue markers and Studio metadata |
+| `effects/markers.mid` | [Standard MIDI File](https://midi.org/standard-midi-files), format 0. A tempo map and IN/OUT text markers for each enabled preview. Uses 480 ticks per quarter and ASCII approximations of titles |
+
+Effect timing is relative to show zero. The CSV, caption track and marker file are planning aids only. The MIDI file contains only [tempo, marker and end-of-track meta events](https://www.personal.kent.edu/~sbirch/Music_Production/MP-II/MIDI/midi_file_format.htm). It contains no notes, channel messages, device commands, machine control or triggers. Muted clips remain editable in the JSON. Read `README.txt` in the archive for a file inventory and any omitted secondary exports. Edits to secondary files do not change the authoritative JSON.
+
+## Editing visual previews in OpenTimelineIO
+
+1. Choose **OpenTimelineIO** or extract `effects/previews.otio` from the production ZIP.
+2. Open the file with an OTIO editor that preserves custom metadata. Every visual effect is a named placeholder. Missing media is expected because Studio generates these images during playback.
+3. Move, rename, split, shorten or mute clips. Keep ordinary video and audio on separate tracks. Save a new `.otio` file.
+4. Choose **Import package**, open the edited file and inspect the proposed visual clip count. **Replace** updates visual previews only. **Append** retains existing previews and offsets the imported timeline. Lighting markers are references. Changes to those markers leave Studio's lighting cues untouched.
+
+The file follows the [OpenTimelineIO time range model](https://opentimelineio.readthedocs.io/en/v0.18.1/tutorials/time-ranges.html). Each FX row becomes a video track. Gaps set placement, including initial silence and padding to show end. Overlaps use separate tracks. The default rate is 30 frames per second, with fractional frame values preserving subframe starts. Imports read each value at its own rate. The sequence starts at elapsed zero regardless of external timecode origin.
+
+Clip duration, track trims and top-level stack trims determine the visible interval. Trimming restarts the preview simulation and retains its seed. Shortened clips keep their original fades in seconds unless the fades must shrink to fit. A positive [LinearTimeWarp](https://opentimelineio.readthedocs.io/en/v0.18.1/tutorials/otio-serialized-schema.html#lineartimewarp-1) multiplies animation speed. Set clip length separately. The resulting speed must remain within Studio's 0–4 range.
+
+Keep the `org.openambilight.studio` metadata on the timeline, tracks and clips. The `open-ambilight/otio-fx/1` metadata stores the source look, seed, clip ID and original list position. Copies receive new IDs on import. Studio ignores unrelated tracks and never loads linked media. Unsupported edits on an FX row, including transitions, nested sequences, freeze frames and reverse playback, stop import. Use a flat timeline under 32 MiB with at most 2,048 preview clips.
+
+The reference OpenTimelineIO 0.18.1 library was used to verify the interchange. This example opens the exported timeline, changes the first preview name and writes an edited copy.
+
+```python
+import opentimelineio as otio
+
+timeline = otio.adapters.read_from_file("previews.otio")
+clip = next(iter(timeline.find_clips()))
+clip.name = "First snowfall"
+otio.adapters.write_to_file(timeline, "review.otio")
+```
+
+## Version 1 contract
+
+The UTF-8 format identifier is `open-ambilight/production/1`. The TypeScript discriminated union in `src/studio/bundleData.ts` defines each module. The following standalone power schedule can be saved as a JSON file and imported against a matching fixture.
+
+```json
+{
+  "format": "open-ambilight/production/1",
+  "kind": "power",
+  "name": "Orchard tour",
+  "rows": [
+    {
+      "id": "front-left",
+      "name": "Front left",
+      "kind": "moving_head",
+      "group": "truss",
+      "circuit": "LX A",
+      "watts": 480,
+      "cable": 12
+    }
+  ]
+}
+```
+
+Rig and show fixtures use a zero-based `profileIndex` into `profiles` for custom modes. Each mode holds the channel map in wire order. Generic modes use the fixture's `profile` field. Fixture coordinates are fractions of the venue. Set coordinates use metres from the front-left corner of the deck, with positive X to the right, Y up and Z upstage. A set piece with `fixtureId` stores offsets from that fixture.
+
+Cue and set packages include minimal `refs` rows for explicit links. A cue module records `origin` in the original timeline, `duration` for the selected span and starts relative to zero. The effects module stores the complete authoring timebase and deterministic preview seeds.
+
+```ts
+import { exportBundle, parseBundle, importBundle } from './bundle';
+
+const json = exportBundle(source, 'cues', { first: 3, last: 4 });
+const warnings: string[] = [];
+const proposed = importBundle(destination, parseBundle(json), {
+  mode: 'append',
+  at: 90,
+  reconcile: 'strict',
+  warnings,
+});
+```
+
+The importer creates a new show and checks references, timeline, fixture maps and scene geometry before returning it. Input limits are 32 MiB per JSON document and 64 MiB per ZIP with up to 256 entries. The exporter limits the combined uncompressed files to 128 MiB. Rig modules allow up to 524,288 expanded custom channel slots. Split larger projects by module. Unknown versions and extra fields are rejected.

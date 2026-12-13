@@ -29,7 +29,8 @@ export function controls(audio: StudioAudio, s: Show, follow: boolean, mtc = '')
 export function timeline(s: Show, index: number) {
   const duration = s.duration;
   const step =
-    [1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200].find((v) => duration / v < 10) ?? 7200;
+    [1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200].find((v) => duration / v < 10) ??
+    7200;
   const ticks = Array.from(
     { length: Math.ceil(duration / step) },
     (_, i) => `<span style="left:${(i * step * 100) / duration}%">${clock(i * step)}</span>`,
@@ -40,10 +41,16 @@ export function timeline(s: Show, index: number) {
       return `<button class="clip ${index === i ? 'selected' : ''}" data-cue="${i}" data-act="cue:${i}" style="--ink:${inks[i % inks.length]};width:${((end - c.time) * 100) / duration}%" title="${esc(c.name)} · ${clock(c.time)}">${i ? `<i data-trim="${i}" title="Drag to retime · Shift snaps to beats"></i>` : ''}<span>${pad(i + 1)}</span> ${esc(c.name)}</button>`;
     })
     .join('');
+  const fx = s.effects
+    ?.map(
+      (c, i) =>
+        `<i title="FX ${i + 1} · ${esc(c.name)} · ${clock(c.start, true)}" style="left:${(100 * c.start) / duration}%;width:${(100 * c.duration) / duration}%;background:${c.color};opacity:${c.enabled ? 1 : 0.25};bottom:${(i % 2) * 3}px"></i>`,
+    )
+    .join('');
   return `<div class="tracks">
     <div class="row">${btn('cues', 'ListVideo', 'Cues', 'Open cue list')}${btn('addCue', 'Plus', '', 'Record cue here')}</div>
-    <div class="row">${btn('source', 'AudioWaveform', 'Audio', 'Select audio source')}${btn('loadAudio', 'FileMusic', '', 'Load audio file')}</div></div>
-    <div id="lanes"><div id="ruler" style="--step:${(step * 25) / duration}%">${ticks}</div><div class="clips">${clips}</div>
+    <div class="row">${btn('source', 'AudioWaveform', 'Audio', 'Select audio source')}${btn('loadAudio', 'FileMusic', '', 'Load audio file')}</div>${btn('fx', 'Waves', 'FX' + (s.effects?.length ? ' · ' + s.effects.length : ''), 'Effects timeline (E)', 'fx-track')}</div>
+    <div id="lanes"><div id="ruler" style="--step:${(step * 25) / duration}%">${ticks}${fx ? `<div class="fx-stripe">${fx}</div>` : ''}</div><div class="clips">${clips}</div>
     <canvas id="wave" aria-label="Music waveform, drag to seek"></canvas><div id="head"></div></div>`;
 }
 export class Wave {

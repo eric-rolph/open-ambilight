@@ -87,7 +87,7 @@ export function changeLayer(layer: Layer, change: Revision): Layer {
   return result;
 }
 
-const inks: Record<string, string> = {
+export const inks: Record<string, string> = {
   red: '#ff2027',
   crimson: '#ee0535',
   scarlet: '#ff2812',

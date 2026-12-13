@@ -114,7 +114,8 @@ function speaker(g: Ctx, p: Pt, u: number, dir: number) {
 // Preview a smaller rectangular sample of a large matrix. A straight stride
 // through the source buffer aliases rows and reverses alternate scan lines.
 function matrixIndex(f: Fixture, n: number) {
-  const columns = (size: number) => Math.max(2, Math.round(Math.sqrt(size * (f.width / Math.max(0.05, f.height)))));
+  const columns = (size: number) =>
+    Math.max(2, Math.round(Math.sqrt(size * (f.width / Math.max(0.05, f.height)))));
   const src = columns(f.ledCount),
     out = columns(n);
   const rows = Math.ceil(f.ledCount / src),
@@ -176,7 +177,13 @@ function tapeBoard(
         g.fillStyle = '#bc8350';
         for (const v of [-0.67, 0, 0.67]) {
           g.beginPath();
-          g.roundRect(left - scale * 0.067, half * v - scale * 0.058, scale * 0.134, scale * 0.116, scale * 0.04);
+          g.roundRect(
+            left - scale * 0.067,
+            half * v - scale * 0.058,
+            scale * 0.134,
+            scale * 0.116,
+            scale * 0.04,
+          );
           g.fill();
         }
         line(g, { x: left, y: -half }, { x: left, y: half }, '#110f1dcc', 1);
@@ -300,6 +307,8 @@ export class Stage {
       h = (this.h = canvas.clientHeight);
     if (!w || !h) return;
     const detail =
+      !show.effects?.length &&
+      !show.set?.length &&
       show.fixtures.length === 1 &&
       show.fixtures[0].kind === 'strip' &&
       (!show.scenic || show.venue.backdrop === 'black') &&
@@ -374,7 +383,8 @@ export class Stage {
       return { x: w * 0.5 + a * s, y: h * 0.484 + (Y * Math.cos(pitch) - b * Math.sin(pitch)) * s };
     };
     const scenic = show.scenic && show.venue.backdrop !== 'black';
-    const tape = show.fixtures.length === 1 && show.fixtures[0].kind === 'strip' ? show.fixtures[0] : undefined;
+    const tape =
+      show.fixtures.length === 1 && show.fixtures[0].kind === 'strip' ? show.fixtures[0] : undefined;
     if (tape && !scenic && show.venue.backdrop !== 'rock') {
       const pts = this.coords.get(tape.id)!.map((v) => P(v.x, v.y, tape.depth));
       return this.ribbon(tape, pts, frame.rgb.get(tape.id)!, tape.id === selected, () => {
@@ -598,14 +608,33 @@ export class Stage {
           g.restore();
         } else {
           for (let j = 0; j < 4; j++)
-            line(g, hand, { x: hand.x + r * (j - 1.5) * 0.35, y: hand.y - r * (0.64 + rnd() * 0.56) }, c, r * 0.16);
+            line(
+              g,
+              hand,
+              { x: hand.x + r * (j - 1.5) * 0.35, y: hand.y - r * (0.64 + rnd() * 0.56) },
+              c,
+              r * 0.16,
+            );
           if (rnd() < 0.28)
-            dot(g, { x: hand.x * 0.82 + elbow.x * 0.18, y: hand.y * 0.82 + elbow.y * 0.18 }, r * 0.24, '#af8ade');
+            dot(
+              g,
+              { x: hand.x * 0.82 + elbow.x * 0.18, y: hand.y * 0.82 + elbow.y * 0.18 },
+              r * 0.24,
+              '#af8ade',
+            );
         }
       }
     }
   }
-  private curve(pts: Pt[], f: Fixture, b: Uint8Array, selected: boolean, u: number, bloom: boolean, stride = 1) {
+  private curve(
+    pts: Pt[],
+    f: Fixture,
+    b: Uint8Array,
+    selected: boolean,
+    u: number,
+    bloom: boolean,
+    stride = 1,
+  ) {
     const g = this.g,
       n = pts.length;
     const pointMode = f.kind === 'matrix' || f.kind === 'pathway';
@@ -729,7 +758,8 @@ export class Stage {
         dot(g, p, 8, '#373c4a');
         dot(g, p, 5, color(b));
       } else {
-        if (f.kind !== 'matrix') for (let j = 1; j < pts.length; j++) line(g, pts[j - 1], pts[j], '#40465a', 5);
+        if (f.kind !== 'matrix')
+          for (let j = 1; j < pts.length; j++) line(g, pts[j - 1], pts[j], '#40465a', 5);
         this.curve(pts, f, b, selected === f.id, 1.35, false);
       }
       this.hits.push({ f, p });
@@ -824,7 +854,8 @@ export class Stage {
     }
     g.restore();
     const anchors = Math.min(n, Math.ceil(width / 12) + 1);
-    for (let i = 0; i < anchors; i++) this.hits.push({ f, p: point((i * (n - 1)) / Math.max(1, anchors - 1)) });
+    for (let i = 0; i < anchors; i++)
+      this.hits.push({ f, p: point((i * (n - 1)) / Math.max(1, anchors - 1)) });
     if (!inset) return;
     const size = Math.min(16, Math.max(4, 2 * Math.round(w / 131)));
     const start = clamp((this.probeIndex ?? Math.floor(n * 0.5)) - size / 2, 0, n - size);
@@ -873,7 +904,8 @@ export class Stage {
       const x = left + (i + 0.5) * pitch;
       this.hits.push({ f, p: { x, y } });
       g.fillStyle = '#cad2e7';
-      if (pitch >= String(start + size).length * 7 + 4) g.fillText(String(start + i + 1), x, y + pitch * 0.78);
+      if (pitch >= String(start + size).length * 7 + 4)
+        g.fillText(String(start + i + 1), x, y + pitch * 0.78);
     }
     g.restore();
     this.probe = (x, y) => {

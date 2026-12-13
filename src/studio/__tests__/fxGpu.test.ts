@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest';
+import { fxKinds, fxLimit, fxPatterns, makeFx, type EffectClip, type EffectKind } from '../fx';
+import { FxPlan, fxStride } from '../gpu/fx';
+import { createShow } from '../presets';
+
+function source(kind: EffectKind, patch: Partial<EffectClip> = {}): EffectClip {
+  return {
+    ...makeFx(kind, 2, 14, 120, 8),
+    count: 1,
+    seed: 4831,
+    intensity: 0.8,
+    fadeIn: 1,
+    fadeOut: 2,
+    ...patch,
+  };
+}
+
+function stage(...effects: EffectClip[]) {
+  const show = createShow('blank');
+  show.venue = { width: 32, height: 12, depth: 20, backdrop: 'black' };
+  show.master = 0.5;
+  show.effects = effects;
+  return show;
+}
+
+describe('GPU timeline source packing', () => {
+  it('projects an off-center row in metres and converts tint to linear RGB', () => {
+    const plan = new FxPlan();
+    const f = source('laser', {
+      count: 3,
+      x: 0.25,
+      y: 0.5,
+      depth: 0.75,
+      spread: 0.5,
+      speed: 1.5,
+      color: '#8040ff',
+      pattern: 'sheet',
+    });
+    const show = stage(f);
+    const original = structuredClone(show);
+    expect(plan.populate(show, 4, false)).toBe(3);
+    const j = plan.first(2);
+    const row = [0, 1, 2].map((i) => j + i * fxStride);
+    expect(row.map((a) => plan.data[a])).toEqual([4, 8, 12]);
+    expect(row.map((a) => plan.data[a + 13])).toEqual([-1, 0, 1]);
+    expect([...plan.data.slice(j + 1, j + 4)]).toEqual([6, 15, 4]);
+    expect(plan.data[j + 4]).toBeCloseTo((128 / 255) ** 2);
+    expect(plan.data[j + 5]).toBeCloseTo((64 / 255) ** 2);
+    expect(plan.data[j + 6]).toBe(1);
+    expect(plan.data[j + 8]).toBe(3);
+    expect(plan.data[j + 12]).toBe(fxPatterns.indexOf('sheet'));
+    expect(new Set(row.map((a) => plan.data[a + 11])).size).toBe(3);
+    expect(show).toEqual(original);
+  });
+
+  it('keeps single sources centered, rows on the plot and a zero-speed phase frozen', () => {
+    const plan = new FxPlan();
+    const show = stage(
+      source('spark', { x: 0.875, spread: 1, count: 3 }),
+      source('snow', { x: 0.5, spread: 1, speed: 0 }),
+    );
+    expect(plan.populate(show, 7, false)).toBe(4);
+    const j = plan.first(3);
+    expect([0, 1, 2, 3].map((i) => plan.data[j + i * fxStride])).toEqual([24, 28, 32, 16]);
+    expect(plan.data[j + 3 * fxStride + 8]).toBe(0);
+  });
+
+  it('uses the timeline envelope and master once and drops every stale instance on blackout or seek', () => {
+    const plan = new FxPlan();
+    const show = stage(source('flame'));
+    const gain = plan.first(1) + 7;
+    for (const [time, value] of [
+      [2.5, 0.2],
+      [4, 0.4],
+      [9.5, 0.1],
+    ]) {
+      expect(plan.populate(show, time, false)).toBe(1);
+      expect(plan.data[gain]).toBeCloseTo(value);
+    }
+    for (const t of [undefined, NaN, -1, 2, 10, 11]) {
+      expect(plan.populate(show, t, false)).toBe(0);
+      expect([...plan.counts]).toEqual([0, 0, 0, 0]);
+    }
+    expect(plan.populate(show, 4, true)).toBe(0);
+    show.master = 0;
+    expect(plan.populate(show, 4, false)).toBe(0);
+    show.master = 1;
+    show.effects![0].enabled = false;
+    expect(plan.populate(show, 4, false)).toBe(0);
+    delete show.effects;
+    expect(plan.populate(show, 4, false)).toBe(0);
+  });
+
+  it('separates all ten effects, keeps all five laser patterns and reproduces a frame after a jump', () => {
+    const plan = new FxPlan();
+    const show = stage(
+      ...(Object.keys(fxKinds) as EffectKind[]).map((k) => source(k)),
+      ...fxPatterns.map((pattern) => source('laser', { pattern })),
+    );
+    expect(plan.populate(show, 4, false)).toBe(15);
+    expect([...plan.counts]).toEqual([2, 2, 6, 5]);
+    const pattern = plan.first(2) + fxStride + 12;
+    expect(fxPatterns.map((_, i) => plan.data[pattern + i * fxStride])).toEqual([0, 1, 2, 3, 4]);
+    const first = plan.data.slice();
+    plan.populate(show, 7.5, false);
+    expect(plan.data).not.toEqual(first);
+    plan.populate(show, 4, false);
+    expect(plan.data).toEqual(first);
+  });
+
+  it('bounds simultaneous emitters and particle work even at the show clip limit', () => {
+    const kinds: EffectKind[] = ['haze', 'jet', 'laser', 'firework'];
+    const show = stage(
+      ...Array.from({ length: fxLimit }, (_, i) =>
+        source(kinds[i % kinds.length], { count: 32, id: String(i), spread: 1 }),
+      ),
+    );
+    const plan = new FxPlan();
+    expect(plan.populate(show, 5, false)).toBe(168);
+    expect([...plan.counts]).toEqual([8, 48, 48, 64]);
+    expect(plan.data.every(Number.isFinite)).toBe(true);
+    expect(plan.rate(3, 0) * plan.counts[3]).toBeLessThanOrEqual(4096);
+    expect(plan.rate(3, 3) * plan.counts[3]).toBeLessThanOrEqual(18432);
+    expect(plan.rate(2, 0)).toBe(21);
+    const row = stage(source('fog', { count: 32, spread: 1 }));
+    expect(plan.populate(row, 4, false)).toBe(8);
+    expect(plan.data[0]).toBe(0);
+    expect(plan.data[7 * fxStride]).toBe(32);
+  });
+});

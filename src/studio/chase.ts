@@ -6,19 +6,26 @@ import { clamp } from './model';
  * sender must never advance into a new cue on the strength of a local timer.
  */
 export class MidiChase {
-  private readonly reader = new MtcReader();
+  private readonly reader: MtcReader;
   private received = -Infinity;
   private rate = '';
+  private located = false;
   private time: number;
   constructor(
     readonly offset: number,
     fallback: number,
+    readonly locateId?: number,
   ) {
+    this.reader = new MtcReader(locateId ?? null);
     this.time = fallback;
   }
   receive(data: Uint8Array, now: number) {
+    // An earlier timestamp is stale, even though the sender may legitimately
+    // locate to an earlier timecode label.
+    if (now < this.received) return false;
     const frame = this.reader.push(data, now);
     if (!frame) return false;
+    this.located = data[0] === 0xf0;
     this.received = now;
     this.time = frame.seconds - this.offset;
     this.rate = frame.rate;
@@ -29,9 +36,9 @@ export class MidiChase {
   }
   label(now: number, duration: number) {
     if (!this.rate) return 'MTC waiting';
-    if (now - this.received > 250) return 'MTC stopped';
+    if (!this.located && now - this.received > 250) return 'MTC stopped';
     if (this.time < 0) return 'MTC pre-roll';
     if (this.time >= duration) return 'MTC end';
-    return 'MTC ' + this.rate;
+    return (this.located ? 'MTC locate ' : 'MTC ') + this.rate;
   }
 }

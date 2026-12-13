@@ -1,0 +1,146 @@
+import { validateEffects } from './fx';
+import { numberIn, type Show } from './model';
+
+function clips(show: Show) {
+  if (!numberIn(show.duration, 1, 86400) || !numberIn(show.bpm, 40, 240))
+    throw Error('Check duration and BPM.');
+  validateEffects(show.effects ?? [], show.duration);
+  return (show.effects ?? [])
+    .map((clip, i) => ({ clip, label: 'FX ' + (i + 1) }))
+    .sort((a, b) => a.clip.start - b.clip.start);
+}
+
+function csv(header: string, rows: (string | number)[][]) {
+  const quote = (v: string | number) => {
+    if (typeof v === 'number') return String(v);
+    const prefix = /^(?:'|\s*[=+\-@＝＋－＠]|\s*[\t\r\n])/u.test(v) ? "'" : '';
+    return '"' + prefix + v.replaceAll('"', '""') + '"';
+  };
+  return '\uFEFF' + [header, ...rows.map((row) => row.map(quote).join(',')), ''].join('\r\n');
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+function elapsed(ms: number) {
+  return (
+    [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60].map(pad).join(':') +
+    '.' +
+    String(ms % 1000).padStart(3, '0')
+  );
+}
+
+export function effectsCsv(show: Show): string {
+  return csv(
+    'ID,Clip,Visibility,Type,In,Out,In (s),Out (s),Length (s),Fade in (s),Fade out (s),Intensity,Volume,Spread,Speed,Color,X,Y,Depth,Count,Pattern,Seed',
+    clips(show).map(({ clip: c, label }) => [
+      label,
+      c.name,
+      c.enabled ? 'Preview' : 'Muted',
+      c.kind,
+      elapsed(Math.round(c.start * 1000)),
+      elapsed(Math.round((c.start + c.duration) * 1000)),
+      c.start,
+      c.start + c.duration,
+      c.duration,
+      c.fadeIn,
+      c.fadeOut,
+      c.intensity,
+      c.volume,
+      c.spread,
+      c.speed,
+      c.color,
+      c.x,
+      c.y,
+      c.depth,
+      c.count,
+      c.pattern,
+      c.seed,
+    ]),
+  );
+}
+
+export function powerCsv(show: Show): string {
+  return csv(
+    'Fixture No.,Fixture,Circuit,Load (W),Cable (m)',
+    show.fixtures.map((f, i) => [i + 1, f.name, f.circuit, f.watts, f.cable]),
+  );
+}
+
+export function circuitsCsv(show: Show): string {
+  // Keep empty rows distinct from any real circuit called "Unassigned".
+  const circuits = new Map<string, { count: number; watts: number; cable: number }>();
+  for (const f of show.fixtures) {
+    const row = circuits.get(f.circuit) ?? { count: 0, watts: 0, cable: 0 };
+    row.count++;
+    row.watts += f.watts;
+    row.cable += f.cable;
+    circuits.set(f.circuit, row);
+  }
+  return csv(
+    'Circuit,Fixtures,Load (W),Cable (m)',
+    Array.from(circuits, ([name, c]) => [name, c.count, c.watts, c.cable]),
+  );
+}
+
+/** Caption track. WebVTT allows overlapping cues here, unlike chapter tracks. */
+export function effectsVtt(show: Show): string {
+  let text = 'WEBVTT\n\n';
+  for (const { clip: c, label } of clips(show)) {
+    if (!c.enabled) continue;
+    const start = Math.round(c.start * 1000);
+    const end = Math.max(start + 1, Math.round((c.start + c.duration) * 1000));
+    const title = (label + ' · ' + c.name + ' (' + c.kind + ')')
+      .replace(/[\r\n]+/g, ' ')
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;');
+    text += elapsed(start) + ' --> ' + elapsed(end) + '\n' + title + '\n\n';
+  }
+  return text;
+}
+
+// Standard MIDI File variable-length quantities occupy one to four bytes.
+function variable(n: number) {
+  if (!Number.isInteger(n) || n < 0 || n > 0x0fffffff)
+    throw Error('Marker time is outside MIDI file limits.');
+  const bytes = [n & 127];
+  while ((n >>>= 7)) bytes.unshift(128 | (n & 127));
+  return bytes;
+}
+
+/** Format 0. Only Set Tempo, Marker and End-of-Track meta events, no MIDI messages. */
+export function effectsMidi(show: Show): Uint8Array<ArrayBuffer> {
+  const entries = clips(show);
+  const division = 480,
+    tempo = Math.round(60000000 / show.bpm);
+  const tick = (seconds: number) => Math.round((seconds * 1000000 * division) / tempo);
+  const track = [0, 255, 81, 3, tempo >>> 16, (tempo >>> 8) & 255, tempo & 255];
+  const markers = entries.flatMap(({ clip: c, label }) => {
+    if (!c.enabled) return [];
+    const title = label + ' ' + c.name + ' (' + c.kind + ')';
+    return [
+      { t: tick(c.start), title: 'IN ' + title },
+      { t: tick(c.start + c.duration), title: 'OUT ' + title },
+    ];
+  });
+  let previous = 0;
+  for (const m of markers.sort((a, b) => a.t - b.t)) {
+    const text = m.title
+      .normalize('NFKD')
+      .replace(/\p{Mark}/gu, '')
+      .replace(/[^\x20-\x7e]/gu, '?');
+    track.push(
+      ...variable(m.t - previous),
+      255,
+      6,
+      ...variable(text.length),
+      ...Array.from(text, (c) => c.charCodeAt(0)),
+    );
+    previous = m.t;
+  }
+  track.push(...variable(Math.max(0, tick(show.duration) - previous)), 255, 47, 0);
+  const output = new Uint8Array(22 + track.length);
+  output.set([77, 84, 104, 100, 0, 0, 0, 6, 0, 0, 0, 1, division >> 8, division & 255, 77, 84, 114, 107]);
+  new DataView(output.buffer).setUint32(18, track.length);
+  output.set(track, 22);
+  return output;
+}

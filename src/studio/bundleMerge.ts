@@ -1,0 +1,210 @@
+import { nativeShow, references, validateBundle, type FixtureRef, type ProductionBundle } from './bundleData';
+import { uid, validateShow, numberIn, type Show, type Cue, type Fixture } from './model';
+import { autoPatch, buildPatch } from './patch';
+import type { SetPiece } from './scenic';
+
+export interface BundleOptions {
+  mode?: 'append' | 'replace';
+  /** Absolute insertion time in seconds for an appended cue or effects module. */
+  at?: number;
+  reconcile?: 'strict' | 'omit';
+  /** Readdress imported fixtures only. Defaults to true on append. */
+  repatch?: boolean;
+  /** Receives notes after a successful transaction. */
+  warnings?: string[];
+}
+
+function matches(source: FixtureRef[], target: Fixture[], omit: boolean, warnings: string[]) {
+  const byId = new Map(target.map((f) => [f.id, f]));
+  const key = (f: FixtureRef) => f.kind + '/' + f.name.trim().normalize('NFC').toLowerCase();
+  // Null means more than one candidate. Repeated labels are common on walls
+  // and bars, so do not scan the whole family for every incoming fixture.
+  const byName = new Map<string, Fixture | null>();
+  const byGroup = new Map<string, Fixture | null>();
+  for (const f of target) {
+    const name = key(f);
+    const grouped = f.group + '/' + name;
+    byName.set(name, byName.has(name) ? null : f);
+    byGroup.set(grouped, byGroup.has(grouped) ? null : f);
+  }
+  const map = new Map<string, string>();
+  const owners = new Map<string, string>();
+  let skipped = 0,
+    renamed = 0;
+  for (const ref of source) {
+    const name = key(ref);
+    const dest = byId.get(ref.id) ?? byName.get(name) ?? byGroup.get(ref.group + '/' + name);
+    if (!dest) {
+      if (!omit)
+        throw Error(
+          (byName.has(name) ? 'Ambiguous fixture “' : 'Missing fixture “') +
+            ref.name +
+            '”. Match IDs or provide a unique name and kind.',
+        );
+      skipped++;
+      continue;
+    }
+    if (owners.has(dest.id))
+      throw Error(
+        'More than one imported fixture maps to “' + dest.name + '”. Give the fixtures distinct names.',
+      );
+    owners.set(dest.id, ref.id);
+    map.set(ref.id, dest.id);
+    if (dest.id !== ref.id) renamed++;
+  }
+  if (skipped) warnings.push('Omitted references to ' + skipped + ' unmatched fixtures.');
+  if (renamed) warnings.push('Matched ' + renamed + ' fixtures by name and kind.');
+  return map;
+}
+
+function remapCue(c: Cue, map: Map<string, string>, copy = false): Cue {
+  const layers = c.layers.map((layer) => {
+    const next = copy ? { ...layer, id: uid() } : layer;
+    // An empty array deliberately selects nothing. Never widen a lost mask to a group.
+    if (next.mask !== undefined) next.mask = next.mask.flatMap((id) => (map.has(id) ? [map.get(id)!] : []));
+    return next;
+  });
+  const focus = Object.fromEntries(
+    Object.entries(c.focus).flatMap(([id, aim]) => (map.has(id) ? [[map.get(id)!, aim]] : [])),
+  );
+  return { ...c, id: copy ? uid() : c.id, layers, focus };
+}
+
+function appendSet(
+  show: Show,
+  pieces: SetPiece[],
+  mapping: Map<string, string>,
+  append: boolean,
+  warnings: string[],
+) {
+  const result = append ? (show.set ?? []) : [];
+  const used = new Set(result.map((p) => p.id));
+  let omitted = 0;
+  for (const piece of pieces) {
+    if (piece.fixtureId !== undefined) {
+      const id = mapping.get(piece.fixtureId);
+      if (!id) {
+        omitted++;
+        continue;
+      }
+      piece.fixtureId = id;
+    }
+    if (used.has(piece.id)) piece.id = uid();
+    used.add(piece.id);
+    result.push(piece);
+  }
+  if (omitted) warnings.push('Skipped ' + omitted + ' pieces with no matching fixture anchor.');
+  show.set = result;
+}
+
+function checkPatch(fixtures: Fixture[]) {
+  const patch = buildPatch(fixtures);
+  if (!patch.valid) throw Error(patch.errors[0] + ' Check addresses or repatch the imported fixtures.');
+  return patch;
+}
+
+/** Pure transaction. Recheck the in-memory package, even when it came from readBundle(). */
+export function importBundle(show: Show, source: ProductionBundle, options: BundleOptions = {}): Show {
+  const { mode = 'replace', at, reconcile = 'strict', repatch } = options;
+  if (
+    !['replace', 'append'].includes(mode) ||
+    !['strict', 'omit'].includes(reconcile) ||
+    (repatch !== undefined && typeof repatch !== 'boolean')
+  )
+    throw Error('Check the production import options.');
+  const b = structuredClone(source);
+  const fixtures = validateBundle(b);
+  const warnings: string[] = [];
+  const omit = reconcile === 'omit',
+    append = mode === 'append';
+  if (at !== undefined && (!numberIn(at, 0, 86400) || !append || !['cues', 'effects'].includes(b.kind)))
+    throw Error('Use an insertion time when appending a cue stack or effects timeline.');
+  if (append && b.kind === 'show')
+    throw Error('A whole production replaces the show. Choose an individual module to append.');
+  const next = b.kind === 'show' ? nativeShow(b, fixtures) : structuredClone(show);
+  switch (b.kind) {
+    case 'show':
+    case 'rig': {
+      // Profiles are normalized in the file. Editing a wheel on one imported
+      // fixture must never affect another that used the same profile.
+      for (const f of fixtures) if (f.personality) f.personality = structuredClone(f.personality);
+      const destination = append ? next.fixtures : [];
+      const used = new Set(destination.map((f) => f.id));
+      const links = new Map<string, string>();
+      for (const f of fixtures) {
+        const old = f.id;
+        if (used.has(old)) f.id = uid();
+        used.add(f.id);
+        links.set(old, f.id);
+      }
+      let incoming = fixtures;
+      if ((repatch ?? append) && fixtures.length) {
+        const first = destination.length ? checkPatch(destination).universes.at(-1)! + 1 : 1;
+        incoming = autoPatch(fixtures, first);
+        warnings.push('Assigned imported fixtures starting at universe ' + first + '.');
+      }
+      if (!append && b.kind === 'rig') {
+        const refs = references(next.fixtures, next.cues);
+        const mapping = matches(refs, incoming, omit, warnings);
+        next.cues = next.cues.map((c) => remapCue(c, mapping));
+        next.venue = b.venue;
+        next.scenic = b.scenic;
+        if (b.set === undefined) delete next.set;
+      }
+      next.fixtures = [...destination, ...incoming];
+      if (b.set !== undefined) appendSet(next, b.set, links, append, warnings);
+      if (next.fixtures.length) checkPatch(next.fixtures);
+      break;
+    }
+    case 'power': {
+      const mapping = matches(b.rows, next.fixtures, omit, warnings);
+      const targets = new Map(next.fixtures.map((f) => [f.id, f]));
+      let skipped = 0;
+      for (const row of b.rows) {
+        const f = targets.get(mapping.get(row.id) ?? '');
+        if (!f) continue;
+        if (append && f.circuit.trim()) {
+          skipped++;
+          continue;
+        }
+        f.circuit = row.circuit;
+        f.watts = row.watts;
+        f.cable = row.cable;
+      }
+      if (skipped) warnings.push('Kept ' + skipped + ' fixtures with existing circuit assignments.');
+      break;
+    }
+    case 'set':
+      appendSet(next, b.set, matches(b.refs, next.fixtures, omit, warnings), append, warnings);
+      break;
+    case 'cues':
+    case 'effects': {
+      if (b.kind === 'effects' && !b.effects.length) {
+        if (!append) next.effects = [];
+        else warnings.push('The effects package is empty. The existing timeline remains unchanged.');
+        break;
+      }
+      const offset = append ? (at ?? next.duration) : 0;
+      const end = offset + b.duration;
+      if (end > 86400) throw Error('This insertion would extend the show beyond 24 hours.');
+      if (b.kind === 'cues') {
+        if (append && next.cues.some((c) => c.time >= offset && c.time < end))
+          throw Error('An existing cue starts in this range. Choose an empty interval or append at the end.');
+        const mapping = matches(b.refs, next.fixtures, omit, warnings);
+        const added = b.cues.map((c) => ({ ...remapCue(c, mapping, append), time: c.time + offset }));
+        next.cues = append ? [...next.cues, ...added].sort((a, b) => a.time - b.time) : added;
+      } else {
+        const added = b.effects.map((c) => ({ ...c, id: append ? uid() : c.id, start: c.start + offset }));
+        next.effects = append ? [...(next.effects ?? []), ...added] : added;
+      }
+      if (end > next.duration) warnings.push('Extended the show to ' + Number(end.toFixed(3)) + ' seconds.');
+      next.duration = Math.max(next.duration, end);
+      if (b.bpm !== next.bpm)
+        warnings.push('Kept the destination tempo. All imported times remain in seconds.');
+      break;
+    }
+  }
+  validateShow(next);
+  options.warnings?.push(...warnings);
+  return next;
+}

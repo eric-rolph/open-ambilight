@@ -108,6 +108,16 @@ def check(site, song):
         print("File scan", mapped["bpm"], "BPM,", len(mapped["cues"]), "cues, bass returns", hits)
         assert abs(mapped["bpm"] - BPM) < 1
         assert len(hits) == 2 and all(abs(a - b) < 0.08 for a, b in zip(hits, RELEASES))
+        button("design").click()
+        button("fx").click()
+        page.locator("#fx-score").click()
+        page.locator("#fx-apply").click()
+        expect(page.locator("#dialog")).to_be_hidden()
+        scored = page.evaluate("JSON.parse(localStorage.getItem('open-ambilight-studio-6'))")
+        assert scored["cues"] == mapped["cues"]
+        moments = [c["start"] for c in scored["effects"] if c["kind"] in ("jet", "flame", "spark", "laser")]
+        assert all(any(abs(t - hit) < 0.001 for t in moments) for hit in hits), (hits, moments)
+        print("Visual FX on both recorded hit times OK")
         assert not errors and not external, (errors, external)
         browser.close()
 

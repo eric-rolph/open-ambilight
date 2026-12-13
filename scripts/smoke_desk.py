@@ -193,8 +193,8 @@ with tempfile.TemporaryDirectory() as folder:
             p.evaluate("""() => {
                 const input = {id: 'mock', name: 'Test clock', state:'connected'};
                 const inputs = new Map([[input.id, input]]);
-                Object.defineProperty(navigator,'requestMIDIAccess',{value:async()=>({inputs})});
-                window.sendMidi = data => input.onmidimessage?.({data:Uint8Array.from(data)});
+                Object.defineProperty(navigator,'requestMIDIAccess',{value:async opts=>({inputs,sysexEnabled:!!opts?.sysex})});
+                window.sendMidi = data => input.onmidimessage?.({data:Uint8Array.from(data),timeStamp:performance.now()});
                 window.tc = seconds => {
                     const fields = [0,seconds,0,97]; // 30 fps, 01:00:ss:00
                     fields.forEach((v,i) => {
@@ -229,6 +229,23 @@ with tempfile.TemporaryDirectory() as folder:
                 p.wait_for_timeout(80)
                 delta=p.locator("#transport").evaluate("el=>el.scrollWidth-el.clientWidth")
                 assert delta<=1,(width,delta)
+            act("midi")
+            p.locator("#dialog details summary").click()
+            act("locate")
+            p.evaluate("sendMidi([240,127,127,1,1,97,0,49,0,247])")
+            expect(p.locator("#time")).to_have_text("00:49.00")
+            expect(p.locator("#mtc")).to_have_text("MTC locate 30")
+            expect(pop.locator("#cue")).to_contain_text("Drop")
+            act("midi")
+            el("mscId").fill("11")
+            el("mscList").fill("2")
+            act("msc")
+            p.evaluate("sendMidi([240,127,11,2,1,1,49,0,49,247])")
+            p.wait_for_timeout(140)
+            expect(pop.locator("#cue")).to_contain_text("Drop")
+            p.evaluate("sendMidi([240,127,11,2,1,1,49,0,50,247])")
+            expect(pop.locator("#cue")).to_contain_text("Intro")
+            print("MTC full-frame locate and directed MSC lighting GO preview OK")
             act("midi")
             act("listen")
             p.evaluate("sendMidi([144,37,127])")

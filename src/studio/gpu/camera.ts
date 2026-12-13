@@ -66,6 +66,18 @@ export function cameraFor(v: Venue, pose: Viewpoint, width: number, height: numb
       y: height * 0.484 + f * (x * down[0] + y * down[1] + z * down[2]),
     };
   }
-  return { vp, eye, right, down, forward, focal, near, far, project };
+  // Intersect a viewport ray with the selected upstage plane. Keep the same
+  // lens shift and CSS-pixel coordinates as project(), even on Retina displays.
+  function onDepth(px: number, py: number, depth: number) {
+    const u = (px - width * 0.5) / focal,
+      v = (py - height * 0.484) / focal;
+    const axis = (i: number) => forward[i] + u * right[i] + v * down[i];
+    const dz = axis(2);
+    if (Math.abs(dz) < 1e-7) return;
+    const t = (D * depth - eye[2]) / dz;
+    if (!Number.isFinite(t) || t < near || t > far) return;
+    return { x: (eye[0] + t * axis(0)) / W, y: (eye[1] + t * axis(1)) / H };
+  }
+  return { vp, eye, right, down, forward, focal, near, far, project, onDepth };
 }
 export type Camera = ReturnType<typeof cameraFor>;

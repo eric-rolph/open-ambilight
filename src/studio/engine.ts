@@ -15,10 +15,12 @@ type RenderLayer = Motion & {
   local: boolean;
 };
 export interface Frame {
+  fxTime?: number;
   rgb: Map<string, Uint8Array>;
   aim: Map<string, Aim>;
 }
 export interface Playback {
+  fxTime?: number;
   show: Show;
   cue: Cue;
   previous?: Cue;
@@ -115,7 +117,8 @@ function table(
         light = 0.5 + 0.5 * Math.cos(speed * 4 + u * tau * l.spread);
         break;
       case 'pixels':
-        light = 0.06 + 0.94 * Math.pow(0.5 + 0.5 * Math.cos(u * tau * 3 - speed * 6), 1 + (1 - l.spread) * 10);
+        light =
+          0.06 + 0.94 * Math.pow(0.5 + 0.5 * Math.cos(u * tau * 3 - speed * 6), 1 + (1 - l.spread) * 10);
         break;
       case 'spark':
         light = Math.pow(0.5 + 0.5 * Math.sin(i * 67.28 + speed * (2 + (i % 9))), 3 + (1 - l.spread) * 24);
@@ -232,6 +235,7 @@ export class ShowEngine {
   }
 
   render(p: Playback) {
+    this.frame.fxTime = p.fxTime ?? p.time;
     const { show, previous, cue, mix, time } = p;
     for (const l of this.tables.keys())
       if (!cue.layers.includes(l) && !previous?.layers.includes(l)) {
@@ -257,7 +261,10 @@ export class ShowEngine {
           return blendPose(f, from, aim, mix);
         };
         this.frame.aim.set(f.id, this.drives.get(f.id)!.update(pose(true), p.motionTime));
-        this.outputAim.set(f.id, this.outputDrives.get(f.id)!.update(motorPose(f, pose(false)), p.motionTime));
+        this.outputAim.set(
+          f.id,
+          this.outputDrives.get(f.id)!.update(motorPose(f, pose(false)), p.motionTime),
+        );
       }
       const { maps } = this.spatial.get(f.id)!;
       this.paint(layers, f, rgb, maps);

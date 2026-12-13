@@ -1,0 +1,284 @@
+import type { Fixture, Venue } from './model';
+
+// Metres from the front-left deck corner. Y is elevation, Z runs upstage.
+export type Point3 = [number, number, number];
+export const pieceNames = {
+  box: 'Platform',
+  panel: 'Wall',
+  house: 'House',
+  truss: 'Truss',
+  cylinder: 'Column',
+  stairs: 'Steps',
+  mesh: 'Imported mesh',
+};
+export type SetPiece = {
+  id: string;
+  name: string;
+  kind: keyof typeof pieceNames;
+  color: string;
+  x: number;
+  y: number;
+  z: number;
+  width: number;
+  height: number;
+  depth: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  fixtureId?: string;
+  mesh?: { vertices: number[]; indices: number[] };
+};
+export const maxTriangles = 24000;
+export const maxPieces = 256;
+export function origin(p: SetPiece, venue: Venue, fixtures: Map<string, Fixture>): Point3 | undefined {
+  if (p.fixtureId === undefined) return [p.x, p.y, p.z];
+  const f = fixtures.get(p.fixtureId);
+  if (f) return [p.x + f.x * venue.width, p.y + (1 - f.y) * venue.height, p.z + f.depth * venue.depth];
+}
+
+export function createPiece(kind: SetPiece['kind'], venue: Venue): SetPiece {
+  const sizes: Record<SetPiece['kind'], Point3> = {
+    box: [5, 0.6, 3],
+    panel: [4, 3, 0.12],
+    house: [7, 5, 5],
+    truss: [6, 0.36, 0.36],
+    cylinder: [0.5, 3, 0.5],
+    stairs: [2, 1.2, 2],
+    mesh: [1, 1, 1],
+  };
+  const [w, h, d] = sizes[kind];
+  const scale = Math.min(1, (0.9 * venue.width) / w, (0.9 * venue.height) / h, (0.9 * venue.depth) / d);
+  const width = w * scale,
+    height = h * scale,
+    depth = d * scale;
+  return {
+    id: crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36),
+    kind,
+    name: pieceNames[kind],
+    x: venue.width / 2,
+    y: kind === 'truss' ? venue.height * 0.8 : height / 2,
+    z: venue.depth / 2,
+    width,
+    height,
+    depth,
+    yaw: 0,
+    pitch: 0,
+    roll: 0,
+    color: kind === 'house' ? '#b1ab9e' : kind === 'truss' ? '#a4afc6' : '#777f99',
+  };
+}
+
+type Emit = (a: Point3, b: Point3, c: Point3, tint: number) => void;
+
+export function transform(p: SetPiece, center: Point3) {
+  const rad = Math.PI / 180;
+  const [sy, cy, sx, cx, sz, cz] = [
+    Math.sin(p.yaw * rad),
+    Math.cos(p.yaw * rad),
+    Math.sin(p.pitch * rad),
+    Math.cos(p.pitch * rad),
+    Math.sin(p.roll * rad),
+    Math.cos(p.roll * rad),
+  ];
+  return (x: number, y: number, z: number): Point3 => {
+    const a = cz * x - sz * y,
+      b = sz * x + cz * y,
+      c = sx * b + cx * z;
+    return [center[0] + cy * a + sy * c, center[1] + cx * b - sx * z, center[2] + cy * c - sy * a];
+  };
+}
+
+// One tessellator for preview, GPU scene and CAD files. Normals use the
+// numeric cross product here; the GPU and CAD adapters reverse winding.
+export function triangles(p: SetPiece, center: Point3, emit: Emit) {
+  const pos = transform(p, center);
+  const { width: w, height: h, depth: d } = p;
+  if (p.mesh) {
+    const { vertices: v, indices: i } = p.mesh;
+    const points: Point3[] = [];
+    for (let j = 0; j < v.length; j += 3) points.push(pos(w * v[j], h * v[j + 1], d * v[j + 2]));
+    for (let j = 0; j < i.length; j += 3) emit(points[i[j]], points[i[j + 1]], points[i[j + 2]], 1);
+    return;
+  }
+  const quad = (a: Point3, b: Point3, c: Point3, d: Point3, k = 1) => {
+    emit(a, b, c, k);
+    emit(a, c, d, k);
+  };
+  const box = (x: number, y: number, z: number, w: number, h: number, d: number, k = 1, rz = 0, ry = 0) => {
+    const co = Math.cos(rz),
+      si = Math.sin(rz),
+      ca = Math.cos(ry),
+      sa = Math.sin(ry);
+    const pt = (i: number, j: number, l: number) => {
+      const u = (i * w * co - j * h * si) / 2;
+      return pos(
+        x + u * ca - (l * d * sa) / 2,
+        y + (i * w * si + j * h * co) / 2,
+        z + u * sa + (l * d * ca) / 2,
+      );
+    };
+    const a = pt(-1, -1, -1),
+      b = pt(1, -1, -1),
+      c = pt(1, 1, -1),
+      e = pt(-1, 1, -1),
+      f = pt(-1, -1, 1),
+      g = pt(1, -1, 1),
+      i = pt(1, 1, 1),
+      j = pt(-1, 1, 1);
+    quad(a, e, c, b, k);
+    quad(f, g, i, j, k);
+    quad(a, b, g, f, k);
+    quad(e, j, i, c, k);
+    quad(a, f, j, e, k);
+    quad(b, c, i, g, k);
+  };
+  switch (p.kind) {
+    case 'truss': {
+      const t = Math.min(h, d, w) * 0.13,
+        len = w - t,
+        dh = h - t,
+        dd = d - t;
+      const n = Math.max(2, Math.min(16, 2 * Math.round(w / (2 * Math.max(h, d)))));
+      const dx = len / n;
+      for (const s of [-1, 1]) {
+        for (const j of [-1, 1]) box(0, (s * dh) / 2, (j * dd) / 2, w, t, t);
+        for (let i = 0; i < n; i++) {
+          const x = (i + 0.5) * dx - len / 2,
+            sign = i % 2 ? -1 : 1;
+          box(x, 0, (s * dd) / 2, Math.hypot(dx, dh), t * 0.52, t * 0.52, 0.8, sign * Math.atan2(dh, dx));
+          box(x, (s * dh) / 2, 0, Math.hypot(dx, dd), t * 0.52, t * 0.52, 0.8, 0, -sign * Math.atan2(dd, dx));
+        }
+        for (const e of [-1, 1]) {
+          box((e * len) / 2, 0, (s * dd) / 2, t, h, t);
+          box((e * len) / 2, (s * dh) / 2, 0, t, t, d);
+        }
+      }
+      break;
+    }
+    case 'house': {
+      const eave = 0.16 * h;
+      const t = 0.018 * Math.min(h, w, d);
+      box(0, -0.17 * h, t * 0.65, w, 0.66 * h, d - t * 1.3);
+      const roof = (z: number) => [pos(-w / 2, eave, z), pos(0, h / 2, z), pos(w / 2, eave, z)];
+      const [a, b, c] = roof(-d / 2),
+        [u, v, q] = roof(d / 2);
+      emit(a, b, c, 0.87);
+      emit(q, v, u, 0.87);
+      quad(a, u, v, b, 0.52);
+      quad(b, v, q, c, 0.52);
+      box(0, -0.285 * h, -d / 2 + t, 0.15 * w, 0.43 * h, t, 0.36);
+      for (const s of [-1, 1]) {
+        box(s * 0.29 * w, -0.16 * h, -d / 2 + t, 0.21 * w, 0.245 * h, t, 0.38);
+        box(s * 0.29 * w, -0.16 * h, -d / 2 + t / 2, 0.012 * w, 0.245 * h, t, 1);
+        box(s * 0.29 * w, -0.16 * h, -d / 2 + t / 2, 0.21 * w, 0.012 * h, t, 1);
+      }
+      break;
+    }
+    case 'stairs': {
+      const count = Math.max(3, Math.min(14, Math.round(h / 0.18)));
+      for (let i = 1; i <= count; i++) {
+        const rise = (h * i) / count;
+        box(0, (rise - h) / 2, d * ((i - 0.5) / count - 0.5), w, rise, d / count, i % 2 ? 0.9 : 1);
+      }
+      break;
+    }
+    case 'cylinder': {
+      const ring = (i: number, y: number) =>
+        pos((w / 2) * Math.cos((i * Math.PI) / 16), y, (d / 2) * Math.sin((i * Math.PI) / 16));
+      for (let i = 0; i < 32; i++) {
+        const a = ring(i, -h / 2),
+          b = ring(i, h / 2),
+          c = ring(i + 1, h / 2),
+          e = ring(i + 1, -h / 2);
+        quad(a, b, c, e);
+        emit(pos(0, h / 2, 0), c, b, 1);
+        emit(pos(0, -h / 2, 0), a, e, 1);
+      }
+      break;
+    }
+    default:
+      box(0, 0, 0, w, h, d);
+  }
+}
+
+const validText = (s: unknown, n: number) =>
+  typeof s === 'string' && s.length <= n && s.trim() && !/[\x00-\x1f\x7f]/.test(s);
+export function fitPiece(p: SetPiece, venue: Venue): SetPiece {
+  const min = [Infinity, Infinity, Infinity],
+    max = min.map((n) => -n);
+  triangles(p, [0, 0, 0], (a, b, c) => {
+    for (let i = 0; i < 3; i++) {
+      min[i] = Math.min(min[i], a[i], b[i], c[i]);
+      max[i] = Math.max(max[i], a[i], b[i], c[i]);
+    }
+  });
+  const s = Math.min(
+    1,
+    ...[venue.width, venue.height, venue.depth].map((d, i) => (0.9 * d) / Math.max(0.001, max[i] - min[i])),
+  );
+  const q = {
+    ...p,
+    x: (venue.width - (max[0] + min[0]) * s) / 2,
+    y: -min[1] * s,
+    z: (venue.depth - (max[2] + min[2]) * s) / 2,
+    width: Math.max(0.001, p.width * s),
+    height: Math.max(0.001, p.height * s),
+    depth: Math.max(0.001, p.depth * s),
+  };
+  delete q.fixtureId;
+  return q;
+}
+const range = (x: number, min: number, max: number) => Number.isFinite(x) && x >= min && x <= max;
+export function validateSet(pieces: SetPiece[], venue: Venue): void {
+  if (!Array.isArray(pieces) || pieces.length > maxPieces)
+    throw Error(`Use at most ${maxPieces} set pieces.`);
+  const seen = new Set<string>();
+  let count = 0,
+    vertices = 0;
+  for (const p of pieces) {
+    if (
+      !p ||
+      !validText(p.id, 128) ||
+      seen.has(p.id) ||
+      !validText(p.name, 128) ||
+      typeof p.kind !== 'string' ||
+      !Object.hasOwn(pieceNames, p.kind) ||
+      typeof p.color !== 'string' ||
+      !/^#[\da-f]{6}$/i.test(p.color) ||
+      (p.fixtureId !== undefined && !validText(p.fixtureId, 128))
+    )
+      throw Error('Check set piece names, colors and unique IDs.');
+    seen.add(p.id);
+    if (
+      ![p.x, p.y, p.z].every(
+        (x, i) => Math.abs(x) <= 1000 + [venue.width, venue.height, venue.depth][i] && Number.isFinite(x),
+      ) ||
+      ![p.width, p.height, p.depth].every((x) => range(x, 0.001, 1000)) ||
+      ![p.yaw, p.pitch, p.roll].every((x) => range(x, -360, 360))
+    )
+      throw Error('Check position, dimensions (0.001–1,000 m) and angles (±360°) for ' + p.name + '.');
+    if (p.kind === 'mesh') {
+      const v = p.mesh?.vertices,
+        i = p.mesh?.indices;
+      if (
+        !Array.isArray(v) ||
+        !Array.isArray(i) ||
+        v.length < 9 ||
+        v.length % 3 ||
+        i.length < 3 ||
+        i.length % 3 ||
+        (vertices += v.length / 3) > maxTriangles * 3 ||
+        (count += i.length / 3) > maxTriangles ||
+        !v.every((x) => range(x, -0.500001, 0.500001)) ||
+        !i.every((x) => Number.isInteger(x) && x >= 0 && x < v.length / 3)
+      )
+        throw Error('Invalid mesh or geometry exceeds 24,000 triangles.');
+    } else {
+      if (p.mesh !== undefined) throw Error('Only an imported mesh can carry custom vertices.');
+      triangles(p, [0, 0, 0], () => {
+        count++;
+      });
+    }
+    if (count > maxTriangles) throw Error('Reduce the set to 24,000 triangles.');
+  }
+}

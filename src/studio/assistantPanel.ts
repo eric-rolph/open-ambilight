@@ -13,6 +13,7 @@ type Config = {
   pos: PlanPosition;
   map?: SongMap;
   isDirector: boolean;
+  frozen?: boolean;
   input: string;
   apply: (plan: ShowPlan, pos: PlanPosition) => void;
   close: () => void;
@@ -34,14 +35,14 @@ function diffPage(changes: ShowPlan['changes'], page: number) {
     .map(
       (entry, i) => `<details class="sa-difference" ${i === 0 ? 'open' : ''}>
      <summary>${esc(entry.name)} <small>${entry.fields.length}</small></summary>
-     ${entry.cue !== undefined ? `<button type="button" class="sa-jump" data-peek="${entry.cue}">${icon('Play', 12)} Preview cue</button>` : ''}
+     ${entry.cue !== undefined ? `<button type="button" class="sa-jump" data-peek="${entry.cue}" data-moment="${entry.previewTime ?? ''}">${icon('Play', 12)} Preview ${entry.type === 'fx' ? 'clip' : 'cue'}</button>` : ''}
      ${entry.fields.map((f) => `<div><span>${esc(f.label)}</span><s>${colorStrip(f.before)}</s><b>${colorStrip(f.after)}</b></div>`).join('')}
      </details>`,
     )
     .join('');
 }
 
-export function openAssistant({ show, pos, map, isDirector, input, apply, close }: Config) {
+export function openAssistant({ show, pos, map, isDirector, frozen, input, apply, close }: Config) {
   const launcher = isLauncher(),
     recipes = assistantExamples(show, pos);
   const cue = show.cues[pos.cue],
@@ -109,12 +110,13 @@ export function openAssistant({ show, pos, map, isDirector, input, apply, close 
        <p><b>cue 2 add layer wings Highlights</b><br>New layers go on top. Layer actions include target, fixtures, rename, up, down, mute, unmute, duplicate and remove.</p>
        <p><b>fixtures 1-8 spread 10 90</b><br>Use a list, range, group or all. Positions are percentages. Also try tilt, zoom, group, rotation, name, watts, circuit, swap, patch or remove.</p>
        <p>Groups are truss, wings, center, floor, rim and ambient. Start a new plot with <b>start blank</b>. Rebuild every look with <b>rescore prism</b>.</p>
+       <p>FX are simulated. Try <b>fx score festival</b>, <b>fx add laser drop 4</b> or <b>fx last volume 75%</b>. Clip numbers match the FX timeline. Use seconds for timing.</p>
       </details>
      </div>
     </div>
     <div id="sa-error" role="alert" hidden></div>
     <div id="sa-review-area" hidden></div>
-    <div id="sa-info">${esc(input)} ${launcher ? 'The local model receives cue and layer names, selected fixture details and any steps you ask it to revise. Review targets, timing and values before applying.' : 'Quick commands work in this browser. The Windows launcher adds local AI and follow-up requests.'}</div>
+    <div id="sa-info">${esc(input)} ${launcher ? 'The local model receives cue and layer names, selected fixture details, visual effect parameters and any steps you ask it to revise. Review targets, timing and values before applying.' : 'Quick commands work in this browser. The Windows launcher adds local AI and follow-up requests.'}</div>
    </div>
    <div id="sa-protect" hidden><label id="sa-confirm"><input type="checkbox" id="sa-ack"><span id="sa-ack-text"></span></label>
     ${button('backup', 'Save original', 'Download', 'title="Download a copy of the original show as JSON" aria-label="Save original show"')}</div>
@@ -287,21 +289,25 @@ export function openAssistant({ show, pos, map, isDirector, input, apply, close 
       const result = buildPlan(show, pos, lines.value, map);
       plan = result;
       const critical =
-        result.replaces || result.steps.some((s) => /^(?:rescore |.*?\sremove$)/i.test(s.line));
+        result.replaces ||
+        (!!show.effects?.length && result.steps.some((s) => /^fx\s+(score|clear)\b/i.test(s.line))) ||
+        result.steps.some((s) => /^(?:rescore |.*?\sremove$)/i.test(s.line));
       const changed = (type: string) => result.changes.filter((e) => e.type === type).length;
       const checks = result.checks.filter((c) => c.severity !== 'info');
       const muted = result.show.fixtures.filter((f) => !f.enabled).length;
       const parts = [
         changed('cue') ? stepCount(changed('cue'), 'cue') : '',
         changed('fixture') ? stepCount(changed('fixture'), 'fixture') : '',
+        changed('fx') ? stepCount(changed('fx'), 'visual effect') : '',
         changed('show') ? 'Show settings' : '',
       ].filter(Boolean);
       area.innerHTML = `<div class="sa-field"><h3>Review changes</h3>${button('revise', 'Edit steps', 'SquarePen')}</div>
        <ol>${result.steps.map((step, i) => `<li><span>${i + 1}</span><div><b>${esc(step.title)}</b><p>${esc(step.detail)}</p></div><button type="button" data-edit-step="${i}" aria-label="Edit step ${i + 1}">${icon('PencilRuler', 14)}</button></li>`).join('')}</ol>
        <p class="sa-counts">${result.universes} universes · ${result.pixels.toLocaleString()} pixels${muted ? ' · ' + muted + ' muted' : ''}</p>
        ${result.steps.some((s) => /\b(canopy|lattice|rake|zipper|search(lights)?|wavefront|flyout|opening fan|scissors|side sweep|tilt wave|fly out|rescore)\b/i.test(s.line)) ? '<p class="sa-notice">House movements steer the preview only. DMX holds the programmed focus.</p>' : ''}
+       ${changed('fx') ? '<p class="sa-notice">Visual FX stay on the stage preview and cue sheets. No hardware commands.</p>' : ''}
        ${checks.length ? `<details class="sa-checks"><summary>Show check · ${checks.length} to review</summary>${checks.map((c) => `<p><b>${esc(c.title)}</b> ${esc(c.detail)}</p>`).join('')}</details>` : ''}
-       ${result.changes.length > 10 ? `<div class="sa-filters"><input id="sa-find" type="search" placeholder="Find a cue, fixture or field" aria-label="Filter changes"><select id="sa-type" aria-label="Type of change">${opts({ all: 'All changes', cue: 'Cues', fixture: 'Fixtures', show: 'Show settings' }, 'all')}</select></div>` : ''}
+       ${result.changes.length > 10 ? `<div class="sa-filters"><input id="sa-find" type="search" placeholder="Find a cue, fixture or field" aria-label="Filter changes"><select id="sa-type" aria-label="Type of change">${opts({ all: 'All changes', cue: 'Cues', fixture: 'Fixtures', fx: 'Visual effects', show: 'Show settings' }, 'all')}</select></div>` : ''}
        <div class="sa-key"><span>Control</span><span>Original</span><span>Proposed</span></div><div id="sa-diff"></div>
        ${result.changes.length > 10 ? `<div id="sa-pages">${button('prev', 'Previous')}<span id="sa-page"></span>${button('next', 'Next')}</div>` : ''}
        `;
@@ -313,7 +319,16 @@ export function openAssistant({ show, pos, map, isDirector, input, apply, close 
           : '<p>No matches. Clear the filter to see all changes.</p>';
         $('diff')
           .querySelectorAll<HTMLButtonElement>('[data-peek]')
-          .forEach((b) => (b.onclick = () => display(true, Number(b.dataset.peek))));
+          .forEach(
+            (b) =>
+              (b.onclick = () => {
+                display(true, Number(b.dataset.peek));
+                if (b.dataset.moment) {
+                  at = Number(b.dataset.moment);
+                  if (['plan', 'plot', 'pixels', 'current'].includes(camera.value)) camera.value = '0';
+                }
+              }),
+          );
         if (result.changes.length <= 10) return;
         $('pages').hidden = subset.length <= 10;
         $('page').textContent = pg + 1 + ' / ' + Math.ceil(subset.length / 10);
@@ -368,9 +383,11 @@ export function openAssistant({ show, pos, map, isDirector, input, apply, close 
       $('protect').hidden = !critical;
       $('ack-text').textContent = result.replaces
         ? 'Replace the current show'
-        : result.steps.some((s) => /^rescore /i.test(s.line))
-          ? 'Replace all cue layers'
-          : 'Confirm removals';
+        : result.steps.some((s) => /^fx\s+(score|clear)\b/i.test(s.line))
+          ? 'Replace visual effects and apply edits'
+          : result.steps.some((s) => /^rescore /i.test(s.line))
+            ? 'Replace all cue layers'
+            : 'Confirm removals';
       const consent = $<HTMLInputElement>('ack');
       applyBtn.disabled = critical;
       if (consent)
@@ -386,6 +403,11 @@ export function openAssistant({ show, pos, map, isDirector, input, apply, close 
       setExamples(false);
       area.hidden = false;
       display(true, result.position.cue);
+      const fxTime = result.steps.at(-1)?.previewTime;
+      if (fxTime !== undefined) {
+        at = clamp(fxTime, 0, result.show.duration);
+        if (['plan', 'plot', 'pixels', 'current'].includes(camera.value)) camera.value = '0';
+      }
       area.scrollIntoView({ block: 'start' });
     } catch (e) {
       clearPlan();
@@ -447,6 +469,7 @@ export function openAssistant({ show, pos, map, isDirector, input, apply, close 
     stamp = 0;
     transport();
   };
+  if (frozen) action('sync').hidden = true;
   action('sync').onclick = () => {
     sync = !sync;
     playing = true;

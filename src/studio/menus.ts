@@ -19,9 +19,13 @@ export function project(s: Show, saved: boolean) {
     ${item('new', 'Plus', 'New show', 'LED strip, home, theatre or festival')}
     ${item('assist', 'SquarePen', 'Show assistant', 'Plan cue, layer and rig edits · Ctrl / ⌘ + K')}
     ${item('conduct', 'Sparkles', 'Create a show from music', 'Load a song or listen to your PC')}
+    ${item('fx', 'Waves', 'Effects timeline', 'Score music, place effects and trim clips · E')}
+    ${item('buildSet', 'Box', 'Set designer', 'Primitives, attached models, OBJ, DXF and glTF')}
+    ${item('packages', 'FolderOpen', 'Production exchange', 'Show ZIP, rigs, scenes, FX, geometry and electrics')}
+    ${item('effectsExample', 'Play', 'Watch Sky bloom', '400 fixtures · FX and set demo with separate autosave')}
     ${item('example', 'Play', 'Watch Storm Prism Release', '11-cue demo with separate autosave')}
     ${item('open', 'FolderOpen', 'Open show', 'Studio JSON or a Classic profile backup')}
-    ${item('save', 'Download', 'Export show', 'Rig, cues, positions, music mappings and levels')}
+    ${item('save', 'Download', 'Export show', 'Rig, cues, set, effects, music mappings and levels')}
     ${item('preflight', 'Check', 'Show check', 'Review cue, fixture and patch issues before rehearsal')}
     ${item('files', 'FileText', 'Import & paperwork', 'MVR, patch CSV, cue sheet and print')}
     ${item('media', 'Clapperboard', 'Pixel mapping', 'Use a local image or video on the rig')}
@@ -35,6 +39,8 @@ export function files() {
   open(
     'Show paperwork',
     `<h3>Fixture exchange</h3><p>Import replaces the rig. You can undo it. MVR reads fixture positions and first addresses. Review imported profiles before use. Meshes and GDTF files are excluded.</p>
+    ${item('packages', 'FolderOpen', 'Production exchange', 'Modules, ZIP, CSV, MIDI markers and WebVTT')}
+    ${item('buildSet', 'Box', 'Set designer', 'Import or export OBJ, DXF and GLB')}
     ${item('profiles', 'Settings2', 'Fixture profiles', 'Import GDTF, Open Fixture Library JSON or a custom channel map')}
     ${item('importMvr', 'Upload', 'Import MVR')}
     ${item('exportMvr', 'Box', 'Export MVR')}
@@ -67,6 +73,7 @@ export function guide() {
     <h3>Shape a look</h3><p>Choose a layer to edit its palette and response to music. The top layer draws last. Drag layers to reorder. Use Target to pick a group or a range of fixture numbers. Hold keeps your current cue active while the music plays. Follow restores time-based changes.</p>
     <h3>Refine generated cues</h3><p>Choose Refine in Design or Refine &amp; keep in the Director. Choose a section and layers. Describe a palette, speed or movement, then review each change. Switch between Original and Proposed on stage, uncheck any changes to leave out and apply. Follow resumes the timeline.</p>
     <h3>Build a rig</h3><p>Choose a template from the show menu. Drag on the 3D view to orbit. Drag a fixture in Plot to move it, or hold Shift to snap. Use the view menu below the plot to edit depth from above. In Patch, resolve red rows before connecting a DMX bridge.</p>
+    <h3>Build a set and score effects</h3><p>Set adds editable objects or imports CAD meshes. FX opens the effects timeline. Score FX follows your cue structure. Drag clips to move, trim the edges, and choose Place to move a row in 3D. These effects stay in the visualizer. Production exchange shares modules and crew paperwork.</p>
     <h3>Run the show</h3><p>Live has manual cue pads and group faders. Preview opens physical outputs. Open Show check and rehearse offline before sending. Blackout leaves the clock running. Disconnect before closing this tab.</p>
     <div class="keys">${[
       ['Space', 'Play or pause'],
@@ -74,6 +81,7 @@ export function guide() {
       ['B', 'Blackout / restore'],
       ['T', 'Tap tempo'],
       ['F', 'Expand / restore stage'],
+      ['E', 'Effects timeline'],
       ['Ctrl + Z / Y', 'Undo / redo'],
       ['Ctrl + S', 'Export show'],
       ['?', 'Quick guide'],
@@ -279,6 +287,7 @@ export function output(o: StripOptions, dmx: boolean, connected: string, busy: b
     : dmx
       ? `${field('Local DMX bridge', input('out.bridgeUrl', o.bridgeUrl, 'Local bridge URL'))}
     <p>Start the updated bridge with <code>--studio-dmx</code> and a configured <code>--artnet-ip</code> or <code>--sacn-ip</code>. U1 maps to the starting universe on that output.</p>
+    <p>Manual fog or haze is optional on the local bridge. It needs a separate reserved universe. Reopen Live output for the operator panel. <a href="https://github.com/eric-rolph/open-ambilight/blob/main/STUDIO.md#output-paths" target="_blank" rel="noopener">Setup & limits ↗</a></p>
     <p>Generic head channels are pan coarse/fine, tilt coarse/fine, dimmer, red, green and blue. Verify personality, movement and addresses before sending.</p>
     ${err ? `<p class="warn">${esc(err)}</p>` : ''}`
       : `<div class="pair">${field('Physical LEDs', input('out.count', o.count, 'Physical LED count', 1, isHid ? 240 : o.backend === 'wled' ? 256 : 1000, 1))}

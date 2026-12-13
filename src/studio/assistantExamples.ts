@@ -60,6 +60,14 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
           ]
         : []),
     ],
+    FX: [
+      ['Festival score', 'fx score festival'],
+      ['Laser club', 'fx score club'],
+      ['Winter scene', 'fx score winter'],
+      ['Cinematic air', 'fx score cinema'],
+      ['Teal fan', 'fx add laser current 1\nfx last color #52ffdf\nfx last pattern fan'],
+      ['Gold spark', 'fx add spark current 1\nfx last intensity 65%'],
+    ],
     Show: [
       ['Cinematic', 'rescore nocturne'],
       ['Festival EDM', 'rescore prism'],

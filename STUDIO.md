@@ -12,6 +12,16 @@
 
 The festival, strip and Storm examples each have a separate autosave. The web composer does not require an account, an API key or a server on your PC. Classic retains its previous device and optional provider settings.
 
+## Build and exchange a production
+
+Start with [Sky bloom](https://eric-rolph.github.io/open-ambilight/?show=effects&at=41) or choose **Watch Sky bloom** in the show menu. The effects demo has a separate autosave.
+
+- **FX** opens the [visual effects timeline](docs/effects-timeline.md). Generate an arrangement from the current cue structure or song analysis, adjust a clip with the assistant, move sources on stage and drag the clip edges to trim.
+- **Set** opens the [3D set designer](docs/stage-geometry.md) for house and stage primitives, fixture-linked meshes, OBJ, ASCII DXF faces, GLB and embedded glTF input.
+- **Production exchange** opens the [package manager](docs/production-exchange.md) for ZIP recovery, reusable JSON modules, FX timeline interchange with OpenTimelineIO, CSV reports and advisory markers. **Open show** reads native Studio show JSON and Classic profiles.
+
+The single-strip magnifier switches to a GPU stage when the show includes effects or custom objects. FX and set meshes require WebGL 2 and will be absent from the Canvas 2D fallback.
+
 ## Watch Storm Prism Release
 
 [Start six seconds before the coral drop](https://eric-rolph.github.io/open-ambilight/?show=storm&at=39) or [jump to the final build](https://eric-rolph.github.io/open-ambilight/?show=storm&at=99). The speaker beside **Demo track** turns on the original Nightfall soundtrack. This 11-cue show came from the Detailed model with **Finale only** selected. It opens in Design so you can examine the movements and edit the layers without generating a different score.
@@ -106,6 +116,8 @@ Use **Pixel mapping** in the project menu or Live to choose an image or silent v
 
 ### Follow an external clock
 
+See [Full Frame locate and lighting GO preview](docs/midi-input.md) for the two opt-in SysEx modes. A full-frame locate holds at the specified position until the next clock message. Directed MSC GO recalls a numbered lighting cue in preview with output disconnected. The following instructions cover the standard quarter-frame mode.
+
 In **Live → MIDI input**, choose a device and either **Use notes and faders** or **Follow timecode**. In timecode mode, set the start in elapsed seconds. For a 30 fps show starting at 01:00:00:00, enter 3600. The first complete forward [MIDI Time Code](https://midi.org/midi-time-code) sequence positions the timeline. Studio accepts 24, 25, 29.97 drop-frame and 30 fps. Position updates arrive once every two frames. It does not predict the next cue between messages. A stopped sender holds the last timestamp and the transport displays **MTC stopped** after 250 ms. Pre-roll uses the first cue and times beyond the show use the last.
 
 Timecode drives cue changes, fades and effect timing. Local playback pauses and its audio signals are silent. To make layers respond to sound from the show, select a live audio input before enabling timecode. That input can keep affecting levels when the clock stops. GO holds a manual cue. Follow resumes at the current incoming position. Click the MTC indicator to change modes. Leaving Live releases the MIDI input. Check sync, the show offset and manual overrides in Preview before connecting hardware.
@@ -118,6 +130,7 @@ Timecode drives cue changes, fades and effect timing. Local playback pauses and 
 | Left / right | Previous or next cue |
 | B | Blackout or restore outside text editing |
 | T | Tap tempo |
+| E | Open effects timeline |
 | F | Expand or restore viewport |
 | Ctrl+Z / Ctrl+Y | Undo / redo while disconnected |
 | Ctrl+S | Export show |
@@ -139,6 +152,8 @@ Choose one protocol. **Preview → Preview an external console → Start preview
 The receiver handles ArtDmx and unsynchronized, non-preview sACN data with start code zero. It does not merge priorities, join multicast, support external sync packets or forward incoming frames to hardware.
 
 ## Output paths
+
+[Manual haze and fog](docs/manual-atmosphere.md) is an optional local bridge function for one supported machine on an exclusive universe. It requires a separate operator hold. Atmospheric clips, lasers, plumes, flame and other effects on the visual timeline never activate equipment.
 
 - **Strip output** samples the rig in sheet order across the physical count. Studio uses the existing MSI and ASUS HID drivers (up to 240 pixels), direct WLED (up to 256 with matching controller count), serial and strip bridge (up to 1,000). It uses available Classic calibration defaults on the same origin. The estimated strip current limit is separate from the patch's rated watts.
 - **Patched DMX** uses a local bridge with a single writer. Select an unused port if another companion is running. The original companion process must be restarted with the updated code or left alone while a separate process uses a different port. Use the appropriate controller destination only after reviewing the patch. Example command shapes follow.
@@ -177,6 +192,8 @@ The GPU path combines WebGL 2 rasterization and shader ray tracing. It intersect
 On a Windows PC with two graphics adapters and an AMD Vulkan driver, add `--amd-vulkan` to the Chrome check to filter drivers in the test process. Confirm the printed device ID belongs to the intended GPU. The check fails if the renderer does not identify itself as AMD Vulkan. This leaves normal browser profiles and system graphics preferences unchanged.
 
 ## Scope and checks
+
+Run `python scripts/smoke_production.py` against the local production build at port 5191 to exercise package recovery, FX placement, clip edits and CAD exchange in an isolated Chrome session.
 
 The show format permits 8,192 fixtures, 250,000 pixels, 512 cues and 24 layers per cue. Addressed output allows 4,096 occupied universes subject to the protocol's address range. The preview uses projected geometry and sampled LEDs. The engine computes spatial indices for all pixels and uses 512-sample effect tables. The desk is a single-writer system with a read-only operator window. It does not provide calibrated photometry, redundant consoles, multi-user editing, analog LTC decoding, reverse timecode or SysEx full-frame locate.
 

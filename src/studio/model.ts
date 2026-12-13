@@ -1,3 +1,5 @@
+import { type EffectClip, validateEffects, scaleEffects } from './fx';
+import { type SetPiece, validateSet } from './scenic';
 import { housePaths } from './aerial';
 import type { StageFixture, StageGroupRole, StageFixtureKind, ConcertPhaserId } from '../types';
 import { CONCERT_PHASERS } from '../engine/concertRig';
@@ -140,6 +142,8 @@ export interface Cue {
   focus: Record<string, { pan: number; tilt: number }>;
 }
 export interface Show {
+  effects?: EffectClip[];
+  set?: SetPiece[];
   format: 'open-ambilight/6';
   name: string;
   venue: Venue;
@@ -151,9 +155,11 @@ export interface Show {
   bpm: number;
   duration: number;
 }
-export const uid = () => crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36);
+export const uid = () =>
+  crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36);
 export const clamp = (v: number, min = 0, max = 1) => Math.max(min, Math.min(max, v));
-export const numberIn = (x: unknown, min: number, max: number) => typeof x === 'number' && x >= min && x <= max;
+export const numberIn = (x: unknown, min: number, max: number) =>
+  typeof x === 'number' && x >= min && x <= max;
 const integer = (x: number, min: number, max: number) => Number.isInteger(x) && numberIn(x, min, max);
 function stringIn(v: unknown, length = 256, optional = false) {
   return typeof v === 'string' && v.length <= length && (optional || v.trim()) && !/[\x00-\x1f]/.test(v);
@@ -226,6 +232,8 @@ export function validateShow(s: Show): Show {
   )
     throw Error('Choose a valid Open Ambilight Studio show.');
   validateRig(s.fixtures, s.venue);
+  if (s.effects !== undefined) validateEffects(s.effects, s.duration);
+  if (s.set !== undefined) validateSet(s.set, s.venue);
   const fixtureIds = new Set(s.fixtures.map((f) => f.id));
   const unique = (xs: { id: string }[]) =>
     xs.every((x) => stringIn(x.id, 128)) && new Set(xs.map((x) => x.id)).size === xs.length;
@@ -318,6 +326,7 @@ export function resolveMask(text: string, fixtures: Fixture[]) {
 export function fitToTrack(show: Show, duration: number) {
   if (!numberIn(duration, 1, 86400)) return;
   const scale = duration / show.duration;
+  if (show.effects) show.effects = scaleEffects(show.effects, scale);
   for (const c of show.cues) c.time = Math.min(duration - 1e-8, c.time * scale);
   show.duration = duration;
 }

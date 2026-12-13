@@ -5,7 +5,7 @@ Use **Ctrl+K** or **Cmd+K** in Studio, or choose **Show file > Show assistant**.
 ## Rehearse an edit
 
 1. Select a cue and layer before opening the assistant. Check the selection shown above the editor. With Director running, you start from a snapshot of its score at the current song position.
-2. Type one command per line or choose **Examples**. The **Looks**, **Timing**, **Rig** and **Show** tabs add editable steps. Clear the editor before choosing a replacement show.
+2. Type one command per line or choose **Examples**. The **Looks**, **Timing**, **Rig**, **FX** and **Show** tabs add editable steps. Clear the editor before choosing a replacement show.
 3. Choose **Preview steps** or press **Ctrl/Cmd+Enter** in the steps box. Switch between **Original** and **Proposed**. Pick a cue on the ribbon to loop it. Use **Follow** to track the song’s relative position, **Top plot** to check placement or **Pixels** to inspect a strip.
 4. Read **Review changes**. Check the field values, muted count, universe count and any **Show check** warnings. Use the pencil to correct a step and preview again. Each preview runs the full draft against the original show.
 5. For removals, a replacement show or a rescore, use **Save original** beside the confirmation to download the starting show if you want a separate copy. Review the plan and tick the box. **Apply changes** commits the plan as one edit and holds the previewed cue in Design. **Apply & keep** keeps the edited Director snapshot. **Undo** restores the previous saved show. **Cancel** discards the draft.
@@ -13,6 +13,8 @@ Use **Ctrl+K** or **Cmd+K** in Studio, or choose **Show file > Show assistant**.
 Use **Save** to download a text file or **Open** to review saved steps against the current show. **Previous** restores an earlier draft after opening, clearing or generating new steps. Fixture and cue numbers depend on the open show.
 
 On a large screen, drag the slider beside the cue name to inspect a moment with the preview paused. The demo uses the energy of the selected musical moment. Files and live sources use the current audio input. **Follow** synchronizes the preview with the playing track. Looping a cue leaves the audio transport alone.
+
+For [FX steps](effects-timeline.md), use `fx add laser drop 4` and `fx last color teal`. **Preview clip** jumps to its active interval. Use `fx score festival` to replace the effects draft. AI can request changes to the preview only. The local model sees summaries of up to 16 visual clips in addition to the cue context.
 
 ## Four plans to try
 

@@ -1,0 +1,128 @@
+import { strToU8, unzipSync, zipSync } from 'fflate';
+import { exportCsv, exportCueCsv, exportMvr } from './exchange';
+import { exportOBJ, exportDXF, exportGLB } from './scenicCad';
+import { effectsCsv, effectsVtt, effectsMidi, circuitsCsv, powerCsv } from './bundleMarkers';
+import { bundleSummary, exportBundle, parseBundle, maxJson, type ProductionBundle } from './bundleData';
+import type { Show } from './model';
+import { buildPatch } from './patch';
+import { exportOtio, importOtio } from './otio';
+
+export {
+  bundleFormat,
+  bundleSummary,
+  exportBundle,
+  parseBundle,
+  type BundleKind,
+  type ProductionBundle,
+  type CueRange,
+} from './bundleData';
+export { effectsCsv, effectsVtt, effectsMidi, circuitsCsv, powerCsv } from './bundleMarkers';
+export { importBundle, type BundleOptions } from './bundleMerge';
+
+const archiveLimit = 64 * 1024 * 1024;
+const main = 'production.json';
+
+/** Read only the versioned root. Never extract files or load linked assets. */
+export async function readBundle(file: Blob): Promise<ProductionBundle> {
+  if (file.size > archiveLimit) throw Error('Use a production archive of up to 64 MiB.');
+  const editorial = 'name' in file && typeof file.name === 'string' && /\.otio$/i.test(file.name);
+  if (editorial && file.size > maxJson) throw Error('Choose an OTIO timeline of up to 32 MiB.');
+  let bytes = new Uint8Array(await file.arrayBuffer());
+  if (editorial) return importOtio(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  if (bytes[0] === 80 && bytes[1] === 75) {
+    let count = 0,
+      size = 0;
+    const files = unzipSync(bytes, {
+      filter: (entry) => {
+        if (++count > 256) throw Error('Too many entries in the production archive.');
+        if (entry.name !== main) return false;
+        if (size) throw Error('Duplicate production.json in this archive.');
+        if (!entry.originalSize || entry.originalSize > maxJson || entry.size > maxJson + 65536)
+          throw Error('Check the size of production.json. Maximum 32 MiB.');
+        size = entry.originalSize;
+        return true;
+      },
+    });
+    if (!files[main] || files[main].length !== size)
+      throw Error('Choose a production ZIP containing production.json at its root.');
+    bytes = files[main];
+  }
+  if (bytes.length > maxJson) throw Error('The production JSON exceeds 32 MiB.');
+  return parseBundle(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+}
+
+/** Every path is constant and local. All secondary files derive from the same authoring state. */
+export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
+  const entries: Record<string, Uint8Array> = {};
+  let expanded = 0;
+  function add(path: string, data: string | Uint8Array) {
+    const bytes = typeof data === 'string' ? strToU8(data) : data;
+    expanded += bytes.length;
+    if (expanded > 128 * 1024 * 1024)
+      throw Error('The handoff exceeds 128 MiB uncompressed. Export individual modules instead.');
+    entries[path] = bytes;
+  }
+  const root = exportBundle(show, 'show');
+  add(main, root);
+  const summary = bundleSummary(parseBundle(root));
+  for (const kind of ['rig', 'power', 'cues', 'set', 'effects'] as const)
+    add('modules/' + kind + '.json', exportBundle(show, kind));
+  const notes = [
+    'Open Ambilight • Production handoff v1',
+    '',
+    summary,
+    '',
+    'Open the entire ZIP or production.json in Studio to restore this production.',
+    'Choose individual JSON files in modules/ for rig, cue stack, scenery, power or preview edits.',
+    'Keep this folder intact when sharing. Media and application preferences are not included.',
+    'Fixture numbers match lighting/patch.csv and the power schedule. Check patch assignments before use.',
+    'MVR transfers fixture layout and patch. Use the rig module for full Studio channel capabilities.',
+    'Electrical totals are author-entered fixture estimates. Cable lengths are in metres.',
+    'Effects are visual planning references. No machine control, firing data or device commands.',
+    'Times are elapsed from zero. CSV and OTIO include muted clips. WebVTT and MIDI track active previews.',
+    'Edit effects/previews.otio in an OTIO editor that retains Studio metadata. Import that file alone to update visual effects.',
+    'MIDI contains tempo, text markers and track end only. It uses the project BPM and a 480-tick quarter note.',
+    '',
+  ];
+  const native = JSON.stringify(show);
+  if (native.length <= maxJson && strToU8(native).length <= maxJson) add('show.json', native);
+  else notes.push('The expanded native show is too large for a second copy. Use production.json.');
+  if (show.fixtures.length) {
+    const patch = buildPatch(show.fixtures);
+    if (!patch.valid) notes.push('Patch needs reconciliation before use. ' + patch.errors[0]);
+    // Studio's patch CSV and MVR each have their own size limit. A large
+    // authoring package must remain recoverable without these convenience copies.
+    for (const [name, generate] of [
+      ['lighting/patch.csv', () => exportCsv(show.fixtures)],
+      ['lighting/rig.mvr', () => exportMvr(show.fixtures, show.venue)],
+    ] as const) {
+      let data: string | Uint8Array;
+      try {
+        data = generate();
+      } catch (e) {
+        if (!(e instanceof Error)) throw e;
+        notes.push('Omitted ' + name + '. ' + e.message);
+        continue;
+      }
+      add(name, data);
+    }
+  }
+  add('lighting/cues.csv', exportCueCsv(show));
+  add('power/fixtures.csv', powerCsv(show));
+  add('power/circuits.csv', circuitsCsv(show));
+  add('effects/timeline.csv', effectsCsv(show));
+  add('effects/previews.vtt', effectsVtt(show));
+  add('effects/markers.mid', effectsMidi(show));
+  add('effects/previews.otio', exportOtio(show));
+  if (show.set?.length) {
+    add('scenery/set.obj', exportOBJ(show));
+    add('scenery/set.dxf', exportDXF(show));
+    add('scenery/set.glb', new Uint8Array(exportGLB(show)));
+  }
+  notes.push('Files', '', ...Object.keys(entries).sort(), '');
+  add('README.txt', notes.join('\r\n'));
+  const archive = zipSync(entries, { level: 3 });
+  if (archive.length > archiveLimit)
+    throw Error('The ZIP exceeds 64 MiB. Export individual modules instead.');
+  return archive;
+}

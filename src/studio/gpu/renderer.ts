@@ -2,6 +2,7 @@ import type { Frame } from '../engine';
 import { type Show, type Fixture } from '../model';
 import { isLamp, axes, lens } from '../heads';
 import { buildScenery } from './scenery';
+import { FxRenderer } from './fx';
 import { hazeRange } from './haze';
 import { SheetPlan, Sheets } from './sheets';
 import { Emitters, emitVertex, emitFragment, headScale, lampRGB } from './emitters';
@@ -74,6 +75,7 @@ export class Renderer {
   private finish: Pass;
   private emitters: Emitters;
   private sheets?: Sheets;
+  private fx?: FxRenderer;
   private mesh: WebGLVertexArrayObject;
   private quads: WebGLVertexArrayObject;
   private points: WebGLBuffer;
@@ -87,6 +89,7 @@ export class Renderer {
   private data = new Float32Array(0);
   private surfaces?: Surfaces;
   private sceneryKey = '';
+  private scenerySet?: Show['set'];
   private dirty = true;
   details = 'WebGL 2';
   constructor(readonly gl: GL) {
@@ -251,9 +254,10 @@ export class Renderer {
     }
     const targets = this.surfaces!;
     const key = [v.width, v.height, v.depth, v.backdrop, show.scenic].join('/');
-    if (this.dirty || this.sceneryKey !== key) {
+    if (this.dirty || this.sceneryKey !== key || this.scenerySet !== show.set) {
       this.build(show);
       this.sceneryKey = key;
+      this.scenerySet = show.set;
     }
     const c = cameraFor(v, pose, w, h);
     const lamps = this.populate(show, frame, black);
@@ -357,6 +361,16 @@ export class Renderer {
       );
       gl.disable(gl.BLEND);
     }
+    const fx =
+      !black && show.master > 0 && show.effects?.length && frame.fxTime !== undefined
+        ? (this.fx ??= new FxRenderer(gl))
+        : undefined;
+    const ambient = [r / denom, g / denom, b / denom] as const;
+    const mist = haze ? settings.haze : 0;
+    if (fx) {
+      fx.prepare(show, frame.fxTime, black);
+      fx.draw(false, show, c, gb, this.noise, tier, targets.scale, mist, ambient);
+    }
     targets.resolved.bind();
     const resolve = this.composite.use();
     resolve.camera(c, v, w, h);
@@ -371,11 +385,12 @@ export class Renderer {
     resolve.float('uExposure', settings.exposure);
     resolve.float('uLightScale', targets.scale);
     resolve.float('uReflection', settings.reflection);
-    gl.uniform3f(resolve.u('uAmbient'), r / denom, g / denom, b / denom);
+    gl.uniform3f(resolve.u('uAmbient'), ...ambient);
     const spill = 3 / (255 * denom);
     gl.uniform3f(resolve.u('uSpillLeft'), lr * spill, lg * spill, lb * spill);
     gl.uniform3f(resolve.u('uSpillRight'), rr * spill, rg * spill, rb * spill);
     resolve.draw();
+    fx?.draw(true, show, c, gb, this.noise, tier, 0.5 * 2 ** (settings.exposure * 0.5), mist, ambient);
     if (settings.bloom && !black) {
       this.blur(targets.resolved, targets.small, 0.76, 0, 0.057);
       this.blur(targets.small, targets.near, 0, 0.76, 0);
@@ -409,6 +424,7 @@ export class Renderer {
   destroy() {
     const gl = this.gl;
     this.emitters.destroy();
+    this.fx?.destroy();
     this.sheets?.destroy();
     this.surfaces?.destroy();
     for (const p of [

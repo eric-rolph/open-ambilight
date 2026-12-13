@@ -31,6 +31,8 @@ import {
 } from './model';
 import { createShow, migrateClassic, fixture, makeLayer, palettes, fromSheet } from './presets';
 import { History, storeKey } from './history';
+import { parseMSC, validMSCList } from './msc';
+import { attachAtmosphere } from './atmospherePanel';
 import { MidiChase } from './chase';
 import { EMPTY_AUDIO_ANALYSIS } from '../driver/audioReactive';
 import { ShowEngine } from './engine';
@@ -39,6 +41,12 @@ import { Stage, type View } from './stage';
 import { StudioAudio, isLauncher, type StudioSource } from './audio';
 import { aimAtPoint, isLamp } from './heads';
 import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
+import { openFxPanel } from './fxPanel';
+import { scoreFx } from './fxScore';
+import { scaleEffects } from './fx';
+import { openPackages } from './packagePanel';
+import { openSetEditor } from './scenicEditor';
+import { createPiece } from './scenic';
 import { openAssistant } from './assistantPanel';
 import { openPreflight } from './preflightPanel';
 import { reviewEdits } from './revisionPanel';
@@ -116,11 +124,11 @@ function outputError(m: string) {
 // The worked example gets an independent autosave, including subsequent edits.
 const options = new URLSearchParams(location.search);
 const exampleType = options.get('show');
-const example =
-  isStudy(exampleType) || exampleType === 'festival' || exampleType === 'strip' || exampleType === 'storm';
-const autoBenchmark = exampleType === 'festival' && options.get('bench') === '1';
+const festival = exampleType === 'festival' || exampleType === 'effects';
+const example = isStudy(exampleType) || festival || exampleType === 'strip' || exampleType === 'storm';
+const autoBenchmark = festival && options.get('bench') === '1';
 const projectKey = autoBenchmark
-  ? storeKey + '-benchmark'
+  ? storeKey + '-benchmark-' + exampleType
   : example
     ? storeKey + '-' + exampleType
     : storeKey;
@@ -132,12 +140,45 @@ function boot() {
     toast('The previous show could not be loaded. Starting in preview.', 6000);
   }
   if (isStudy(exampleType)) return validateShow(createShow(exampleType));
-  if (exampleType === 'festival' || exampleType === 'strip') {
+  if (festival || exampleType === 'strip') {
     const rig = createShow(exampleType === 'strip' ? 'strip120' : 'amphitheatre');
     const groups = activeRoles(rig.fixtures);
     const map = demoMap(rig.duration, rig.bpm);
     const score = musicScore('prism', 0, rig.bpm, map.moments, groups);
     rig.cues = stageMap(map, score, { ...initialDirection, rainbow: 'finale' }, groups);
+    if (exampleType === 'effects') {
+      rig.name = 'Nightfall · Sky bloom';
+      rig.effects = scoreFx(rig, 'festival', map);
+      const v = rig.venue;
+      rig.set = [0.23, 0.77].flatMap((at, i) => {
+        const x = at * v.width,
+          side = i ? 'Right' : 'Left';
+        return [
+          {
+            ...createPiece('box', v),
+            name: side + ' riser',
+            x,
+            y: 0.42,
+            z: v.depth * 0.63,
+            width: v.width * 0.16,
+            height: 0.84,
+            depth: v.depth * 0.24,
+            color: '#3c4255',
+          },
+          {
+            ...createPiece('stairs', v),
+            name: side + ' steps',
+            x,
+            y: 0.42,
+            z: v.depth * 0.45,
+            width: v.width * 0.08,
+            height: 0.84,
+            depth: v.depth * 0.12,
+            color: '#606578',
+          },
+        ];
+      });
+    }
     return validateShow(rig);
   }
   return example ? validateShow(JSON.parse(storm)) : createShow();
@@ -194,6 +235,7 @@ const active = () => cue().layers[layerIndex]!;
 const selectedFixture = () => s.fixtures.find((f) => f.id === selected);
 const locked = () => Boolean(connection || connecting || deskInput.active);
 let chase: MidiChase | undefined;
+let msc: { device: number; list: string; since: number } | undefined;
 const trackTime = () => (chase ? chase.position(s.duration) : (audio.time / audio.duration) * s.duration);
 const playAt = (t: number) => audio.seek((t / s.duration) * audio.duration);
 const val = (key: string) => dialog.querySelector<HTMLInputElement>(`[data-key="${key}"]`)!.value;
@@ -324,7 +366,7 @@ function stageViews() {
   )
     .map(([v, i, name]) => btn('view:' + v, i, name, name, scene.view === v ? 'selected' : ''))
     .join('')}</div>
-    <div class="row tools">${scene.view === 'stage' ? btn('fog', 'Wind', '', 'Toggle haze', scene.fog ? 'active' : '') + btn('resetCamera', 'Scan', '', 'Reset camera') : ''}${deskInput.active ? '' : btn('expand', 'Expand', '', 'Expand stage (F)')}</div>`;
+    <div class="row tools">${deskInput.active ? '' : btn('fx', 'Waves', 'FX', 'Effects timeline (E)', 'fx-launch') + btn('buildSet', 'PencilRuler', 'Set', 'Set designer', 'fx-launch') + btn('packages', 'FolderOpen', '', 'Production exchange')}${scene.view === 'stage' ? btn('fog', 'Wind', '', 'Toggle haze', scene.fog ? 'active' : '') + btn('resetCamera', 'Scan', '', 'Reset camera') : ''}${deskInput.active ? '' : btn('expand', 'Expand', '', 'Expand stage (F)')}</div>`;
   byId('camera').innerHTML =
     `<div class="row">${scene.view === 'stage' ? btn('camera', 'Orbit', cameraAngles.find((a) => a.yaw === scene.yaw && a.elevation === scene.elevation)?.name ?? 'Orbit view', 'Choose camera') : scene.view === 'plot' ? btn('plan', 'PencilRuler', scene.plan ? 'Top plan' : 'Front elevation', 'Switch between front and top plots') : '<small>Patch order</small>'}</div>
     ${scene.view === 'stage' && !deskInput.active ? graphics.button() : '<span id="fps"></span>'}`;
@@ -604,6 +646,7 @@ async function changeSource(source: StudioSource, v?: File | string) {
 }
 function route() {
   menus.output(outputOptions, addressed, connection, connecting, patch.errors[0] || '');
+  if (dmx.connected) attachAtmosphere(dialog, dmx);
 }
 function closeConsole() {
   deskInput.stop();
@@ -634,6 +677,7 @@ async function previewConsole() {
   }
 }
 async function connect(verified = false) {
+  if (msc) throw Error('Stop the MSC preview in MIDI input before connecting an output.');
   if (locked()) return;
   if (!s.fixtures.length) throw Error('Add fixtures before connecting.');
   if (addressed && !menus.localOutputs()) throw Error('Open local Studio to send DMX.');
@@ -683,7 +727,21 @@ function performBlackout() {
 function send() {
   if (deskInput.active) return;
   if (strip.connected) strip.send(engine.frame, s.fixtures, blackout);
-  if (dmx.connected) dmx.send(patch, engine.frame.rgb, blackout, engine.outputAim);
+  if (dmx.connected) {
+    const manualAllowed =
+      !blackout &&
+      !director &&
+      !chase &&
+      !audio.playing &&
+      audio.source === 'demo' &&
+      !deskInput.active &&
+      !auditionPlan &&
+      s.master > 0 &&
+      !midiDevices.size &&
+      !media.active &&
+      !document.hidden;
+    dmx.send(patch, engine.frame.rgb, blackout, engine.outputAim, manualAllowed);
+  }
 }
 
 function fixtureChange(f: Fixture, k: string, v: unknown) {
@@ -860,6 +918,20 @@ let access: MIDIAccess | undefined;
 let availableMidi: MIDIInput[] = [];
 function midiEvent(e: MIDIMessageEvent) {
   if (!e.data || mode !== 'live') return;
+  if (msc) {
+    if (
+      locked() ||
+      dialog.open ||
+      document.hidden ||
+      !e.timeStamp ||
+      e.timeStamp < msc.since ||
+      performance.now() - e.timeStamp > 250
+    )
+      return;
+    const hit = parseMSC(e.data, msc.device, s.cues.length, msc.list);
+    if (hit) fire(hit.cue, true);
+    return;
+  }
   if (chase) {
     const now = performance.now();
     const stamp = e.timeStamp || now;
@@ -881,6 +953,7 @@ function midiEvent(e: MIDIMessageEvent) {
 function stopMidi() {
   midiDevices.forEach((input) => (input.onmidimessage = null));
   midiDevices.clear();
+  msc = undefined;
   if (chase) {
     if (audio.seekable) playAt(trackTime());
     else follow = false;
@@ -917,6 +990,15 @@ async function midi() {
       <p>Follow forward quarter frames for cues and motion. Select a live audio input first for music response. Local playback pauses. A stopped sender holds the last time. Leaving Live stops MIDI.</p>
       ${field('Show starts at (seconds)', input('mtcStart', chase?.offset ?? 0, 'Timecode start in seconds', 0, 86399.999, 0.001))}
       ${btn('chase', 'Radio', 'Follow timecode', 'Follow external MIDI timecode', 'box')}
+      <details ${chase?.locateId !== undefined || msc ? 'open' : ''}><summary>Full Frame &amp; Show Control</summary>
+       <p>These options request MIDI SysEx access. Use one input mode at a time.</p>
+       ${field('MTC device · 127 for broadcast only', input('locateId', chase?.locateId ?? 127, 'MTC device number', 0, 127, 1))}
+       ${btn('locate', 'Radio', 'Timecode + Full Frame locate', 'Follow MTC with Full Frame locate', 'box')}
+       <h3>MSC · preview only</h3>
+       <p>Recall numbered lighting GO cues by exact device and optional list. Disconnect output first. Leave the list empty for packets without a list.</p>
+       <div class="pair">${field('Device', input('mscId', msc?.device ?? 0, 'MSC device number', 0, 111, 1))}${field('List', input('mscList', msc?.list ?? '', 'MSC list'))}</div>
+       ${btn('msc', 'Eye', 'Preview MSC GO', 'Listen for numbered lighting GO cues', 'box')}
+      </details>
     `
         : '<p>No MIDI inputs detected.</p>'
     }
@@ -990,6 +1072,113 @@ function assistantStage(now: number, t: number) {
   });
   scene.render(show, f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0);
 }
+function editProduction(task: 'fx' | 'buildSet' | 'packages') {
+  notLive();
+  if (chase) throw Error('Stop timecode chase before editing the production.');
+  if (director?.pending) throw Error('Wait for the current score to finish.');
+  if (auditionPlan) return;
+  const source = director;
+  const snapshot = source?.snapshot;
+  const frozen = !!source?.live && !source.synced;
+  const base = snapshot
+    ? validateShow({
+        ...s,
+        ...snapshot,
+        bpm: clamp(source!.bpm, 40, 240),
+        effects: scaleEffects(s.effects, snapshot.duration / s.duration),
+      })
+    : s;
+  const stamp = JSON.stringify(s);
+  const at = source?.seconds ?? trackTime();
+  const apply = (next: Show, whole = false) => {
+    notLive();
+    if (chase || source !== director || stamp !== JSON.stringify(s))
+      throw Error('The project changed. Reopen the editor.');
+    validateShow(next);
+    if (whole) {
+      replace(next);
+      return;
+    }
+    if (source) {
+      if (source.map && !source.scanIssue) audio.adoptGrid(next.bpm, source.map.offset);
+      audio.setLiveDuration(next.duration, source.seconds);
+    }
+    previous = undefined;
+    solo = undefined;
+    cancelLaunch();
+    s = history.show = next;
+    follow = true;
+    current = cueAt(s.cues, trackTime());
+    layerIndex = 0;
+    selected = '';
+    if (task === 'packages') {
+      stopMidi();
+      looks.release(true);
+      opened.clear();
+    }
+    switchMode('design');
+    commit(true, true);
+    if (history.saved)
+      toast(
+        task === 'fx'
+          ? 'Effects timeline saved · preview only'
+          : task === 'buildSet'
+            ? 'Set saved'
+            : 'Package imported · review the patch before connecting',
+      );
+  };
+  if (task === 'packages') return openPackages(base, source ? cueAt(base.cues, at) : current, apply);
+  graphics.close();
+  delete root.dataset.drawer;
+  const { view, yaw, elevation, zoom, plan } = scene;
+  originalCamera = { view, yaw, elevation, zoom, plan };
+  const close = () => {
+    auditionPlan = undefined;
+    rehearsal = undefined;
+    Object.assign(scene, originalCamera);
+    scene.prepare(s.fixtures);
+    stageViews();
+    transport();
+    dirty = true;
+  };
+  if (task === 'fx') {
+    auditionPlan = openFxPanel(base, at, audio, source?.map, apply, close, frozen);
+  } else {
+    const initialAt = at;
+    let preview = base,
+      angle = '0';
+    auditionPlan = (_now, relative) => {
+      const at = clamp(frozen ? initialAt : relative * preview.duration, 0, preview.duration - 0.000001);
+      return {
+        show: preview,
+        at,
+        index: cueAt(preview.cues, at),
+        fixture: -1,
+        camera: angle,
+        running: !frozen && audio.playing,
+      };
+    };
+    try {
+      openSetEditor(
+        base,
+        (draft, camera) => {
+          preview = draft;
+          angle =
+            camera === 'current' && view === 'stage'
+              ? 'current'
+              : camera && camera !== 'current'
+                ? camera
+                : '0';
+        },
+        apply,
+        close,
+      );
+    } catch (e) {
+      close();
+      throw e;
+    }
+  }
+}
 function assist() {
   notLive();
   if (chase) throw Error('Stop timecode chase to rehearse edits.');
@@ -1002,6 +1191,7 @@ function assist() {
     ? validateShow({
         ...s,
         cues: snapshot.cues,
+        effects: scaleEffects(s.effects, snapshot.duration / s.duration),
         duration: snapshot.duration,
         bpm: clamp(source!.bpm, 40, 240),
       })
@@ -1023,10 +1213,13 @@ function assist() {
     pos,
     map: source?.map,
     isDirector: !!source,
+    frozen: !!source?.live && !source.synced,
     input:
-      audio.source === 'demo'
-        ? 'Demo cues use their own beat and energy. The song transport stays in place.'
-        : 'Loop uses the current audio input. Choose Follow to synchronize with playback.',
+      source?.live && !source.synced
+        ? 'Live snapshot through ' + clock(show.duration, true) + '. Apply keeps only this recorded interval.'
+        : audio.source === 'demo'
+          ? 'Demo cues use their own beat and energy. The song transport stays in place.'
+          : 'Loop uses the current audio input. Choose Follow to synchronize with playback.',
     close() {
       auditionPlan = undefined;
       rehearsal = undefined;
@@ -1104,7 +1297,13 @@ function refine() {
       notLive();
       const duration = snapshot?.duration ?? s.duration;
       const bpm = director ? clamp(director.bpm, 40, 240) : s.bpm;
-      const revised = validateShow({ ...s, cues: next, duration, bpm });
+      const revised = validateShow({
+        ...s,
+        cues: next,
+        duration,
+        bpm,
+        effects: scaleEffects(s.effects, duration / s.duration),
+      });
       if (director) {
         if (director.map && !director.scanIssue) audio.adoptGrid(bpm, director.map.offset);
         audio.setLiveDuration(duration, director.seconds);
@@ -1130,6 +1329,12 @@ async function act(action: string) {
     !['stopConsole', 'camera', 'angle', 'view', 'plan', 'fog', 'resetCamera', 'black', 'close'].includes(a)
   )
     return;
+  if (['fx', 'packages', 'buildSet', 'assist'].includes(a) && dialog.open) {
+    await new Promise<void>((resolve) => {
+      dialog.addEventListener('close', () => resolve(), { once: true });
+      dialog.close();
+    });
+  }
   const role = v as StageGroupRole;
   const f = selectedFixture();
   if (
@@ -1153,6 +1358,8 @@ async function act(action: string) {
       'black',
       'connect',
       'listen',
+      'locate',
+      'msc',
       'chase',
     ].includes(a)
   )
@@ -1160,6 +1367,10 @@ async function act(action: string) {
   switch (a) {
     case 'close':
       return;
+    case 'fx':
+    case 'packages':
+    case 'buildSet':
+      return editProduction(a);
     case 'design':
     case 'conduct':
     case 'patch':
@@ -1182,6 +1393,7 @@ async function act(action: string) {
       previous = undefined;
       audio.setLiveDuration(s.duration);
       current = follow ? cueAt(s.cues, trackTime()) : Math.min(current, s.cues.length - 1);
+      layerIndex = clamp(layerIndex, 0, s.cues[current].layers.length - 1);
       if (!selectedFixture()) selected = '';
       if (audio.source === 'demo') audio.setBpm(s.bpm);
       refreshPatch();
@@ -1251,6 +1463,9 @@ async function act(action: string) {
       toast(s.name + ' · ' + s.cues.length + ' editable cues');
       return;
     }
+    case 'effectsExample':
+      notLive();
+      return location.assign('./?show=effects&at=41');
     case 'example':
       notLive();
       return location.assign('./?show=storm&at=39');
@@ -1312,8 +1527,10 @@ async function act(action: string) {
     case 'midi':
       return midi();
     case 'chase':
+    case 'locate':
+    case 'msc':
     case 'listen': {
-      const device = availableMidi[Number(val('midiPort'))];
+      let device = availableMidi[Number(val('midiPort'))];
       if (
         mode !== 'live' ||
         !device ||
@@ -1322,15 +1539,48 @@ async function act(action: string) {
       )
         throw Error('Input disconnected. Reopen MIDI input.');
       const offset = Number(val('mtcStart'));
-      if (a === 'chase' && (!val('mtcStart') || !Number.isFinite(offset) || offset < 0 || offset >= 86400))
+      if (
+        (a === 'chase' || a === 'locate') &&
+        (!val('mtcStart') || !Number.isFinite(offset) || offset < 0 || offset >= 86400)
+      )
         throw Error('Enter a timecode start between 0 and 86399.999 seconds.');
       if (audio.loading) throw Error('Wait for the audio input to finish loading.');
+      const id = a === 'msc' ? val('mscId') : val('locateId');
+      const list = val('mscList').trim();
+      if (a === 'msc' || a === 'locate') {
+        const chosen = dialog.querySelector('[data-key="midiPort"]');
+        if (!/^\d+$/.test(id) || Number(id) > (a === 'msc' ? 111 : 127))
+          throw Error('Check the MIDI device number.');
+        if (a === 'msc') {
+          notLive();
+          if (!validMSCList(list)) throw Error('Use a numeric list such as 1.2 or leave it empty.');
+        }
+        const full = await navigator.requestMIDIAccess({ sysex: true });
+        if (
+          !dialog.open ||
+          !chosen?.isConnected ||
+          mode !== 'live' ||
+          availableMidi[Number(val('midiPort'))]?.id !== device.id
+        )
+          return;
+        if (!full.sysexEnabled) throw Error('SysEx access is required for this input mode.');
+        if (a === 'msc') notLive();
+        const connected = full.inputs.get(device.id);
+        if (!connected || connected.state === 'disconnected')
+          throw Error('MIDI input unavailable. Reopen the input menu.');
+        device = connected;
+      }
       const position = trackTime();
       stopMidi();
-      if (a === 'chase') {
+      if (a === 'msc') {
+        msc = { device: Number(id), list, since: performance.now() };
+        cancelLaunch();
+        hold();
+      }
+      if (a === 'chase' || a === 'locate') {
         cancelLaunch();
         if (audio.seekable) audio.pause();
-        chase = new MidiChase(offset, position);
+        chase = new MidiChase(offset, position, a === 'locate' ? Number(id) : undefined);
         follow = true;
         previous = undefined;
         dirty = true;
@@ -1466,7 +1716,13 @@ async function act(action: string) {
       if (director.pending) throw Error('Wait for the score to finish before keeping cues.');
       const { cues, duration } = director.snapshot;
       const bpm = clamp(director.bpm, 40, 240);
-      const next = validateShow({ ...s, cues, duration, bpm });
+      const next = validateShow({
+        ...s,
+        cues,
+        duration,
+        bpm,
+        effects: scaleEffects(s.effects, duration / s.duration),
+      });
       const position = director.seconds;
       if (director.map && !director.scanIssue) audio.adoptGrid(bpm, director.map.offset);
       endDirection();
@@ -1878,6 +2134,7 @@ document.addEventListener('keydown', (e) => {
             b: 'black',
             t: 'tap',
             f: 'expand',
+            e: 'fx',
             '?': 'help',
           } as Record<string, string>
         )[e.key.toLowerCase()];
@@ -2123,6 +2380,7 @@ function tick(now: number) {
       previous: comparison ? undefined : mode === 'live' && prev ? looks.overlay(prev) : prev,
       mix: comparison ? 1 : mix,
       time: director ? director.timebase : chase ? t : audio.time,
+      fxTime: director?.seconds ?? t,
       cueAge: director?.age,
       motionTime: audio.playing || chase ? now / 1000 : undefined,
       audio: analysis,
@@ -2165,7 +2423,7 @@ if (matchMedia('(prefers-reduced-motion: reduce)').matches) audio.pause();
 audio.setBpm(s.bpm);
 refreshPatch();
 if (example) {
-  if (isStudy(exampleType) || exampleType === 'festival') {
+  if (isStudy(exampleType) || festival) {
     const { yaw, elevation, zoom } = cameraAngles[exampleType === 'waves' ? 0 : 5];
     Object.assign(scene, { yaw, elevation, zoom });
   }

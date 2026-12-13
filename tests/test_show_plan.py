@@ -114,6 +114,45 @@ class ShowPlanTests(unittest.TestCase):
                 ai.direct(request(brief))
 
     @patch.object(ai, "_complete")
+    def test_visual_effects_timeline_drafts(self, complete):
+        for brief, commands in [
+            ("Add a teal laser fan at the drop for 4 seconds at 65% intensity.",
+             ["fx add laser drop 4", "fx last intensity 65%", "fx last pattern fan", "fx last color teal"]),
+            ("Give me a winter FX score", ["fx score winter"]),
+            ("FX add laser on the drop for eight seconds", ["fx add laser drop 8"]),
+            ("Add pyro previews for the finale", ["fx add flame finale 0.75"]),
+            ("Add bubbles at zero for 2.5 seconds", ["fx add bubbles 0 2.5"]),
+            ("Put confetti at the current point and make its color #ff0245",
+             ["fx add confetti current 3", "fx last color #ff0245"]),
+            ("FX 3 set start and duration to 3 and 5", ["fx 3 start 3", "fx 3 duration 5"]),
+            ("FX last fade in 1, fade out 2, speed 1.5, count 3 and seed 21",
+             ["fx last fadein 1", "fx last fadeout 2", "fx last speed 1.5", "fx last count 3", "fx last seed 21"]),
+            ("FX 4 x 35% y 10% depth 25% intensity 62% volume 45% spread 80%",
+             ["fx 4 x 35%", "fx 4 y 10%", "fx 4 depth 25%", "fx 4 intensity 62%", "fx 4 volume 45%", "fx 4 spread 80%"]),
+            ("Rename FX 3 Dawn and make the pattern a wave", ["fx 3 name Dawn", "fx 3 pattern wave"]),
+            ("Mute FX 1, unmute FX 2, remove FX 3", ["fx 1 mute", "fx 2 unmute", "fx 3 remove"]),
+            ("Start amphitheatre then FX score cinema", ["start amphitheatre", "fx score cinema"]),
+            ("Add snow in the intro and confetti for the finale", ["fx add snow intro 8", "fx add confetti finale 2"]),
+            ("Cue 2 layer 1 spark", ["cue 2 layer 1 spark"]),
+        ]:
+            with self.subTest(brief=brief):
+                complete.return_value = {"commands": commands}
+                self.assertEqual(ai.direct(request(brief)), {"commands": commands})
+        for kind in ("laser", "flame", "spark", "fog", "haze", "jet", "confetti", "snow", "bubbles", "firework"):
+            command = f"fx add {kind} 0 1"
+            complete.return_value = {"commands": [command]}
+            self.assertEqual(ai.direct(request(command))["commands"], [command])
+
+    @patch.object(ai, "_complete")
+    def test_preview_grammar_rejects_device_commands_and_invalid_durations(self, complete):
+        for command in ("fx add confetti 0 0", "fx add confetti -1 2", "fx add confetti 0 0.00",
+                        "fx add confetti drop 2\nfixtures all enable", "fx 1 trigger", "output on",
+                        "fx last arm", "fx last remove", "fx add laser 0 2"):
+            complete.return_value = {"commands": [command]}
+            with self.subTest(command=command), self.assertRaises(ai.ModelError):
+                ai.direct(request("Add confetti at the start"))
+
+    @patch.object(ai, "_complete")
     def test_accepts_twenty_four_draft_actions_but_never_a_device_verb(self, complete):
         lines = [f"cue {i} fade 1" for i in range(1, 25)]
         complete.return_value = {"commands": lines}

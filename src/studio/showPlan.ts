@@ -1,3 +1,4 @@
+import { fxCommand } from './fxScore';
 import {
   groups,
   roles,
@@ -29,6 +30,7 @@ import { localRequest } from './director';
 import { section } from './revision';
 
 export type Step = {
+  previewTime?: number;
   title: string;
   detail: string;
   cueIndex?: number;
@@ -147,10 +149,11 @@ function showCommand(show: Show, line: string, map?: SongMap): Step | undefined 
 type Row = { label: string; before: string; after: string };
 type Change = {
   name: string;
+  previewTime?: number;
   fields: Row[];
   cue?: number;
   fixture?: number;
-  type: 'cue' | 'fixture' | 'show';
+  type: 'cue' | 'fixture' | 'show' | 'fx';
 };
 const showValue = (v: unknown) =>
   v == null
@@ -276,6 +279,28 @@ function changes(base: Show, next: Show) {
       type: 'fixture',
       fields: [{ label: 'Remove fixture', before: mode(f), after: '—' }],
     });
+  const beforeFx = new Map(base.effects?.map((c) => [c.id, c]));
+  for (const [i, c] of (next.effects ?? []).entries()) {
+    const old = beforeFx.get(c.id);
+    const entry: Change = {
+      name: `FX ${i + 1} · ${c.name}`,
+      type: 'fx',
+      fields: [],
+      previewTime: c.start + Math.min(c.duration * 0.5, Math.max(0.15, c.fadeIn)),
+      cue: next.cues.findLastIndex((k) => k.time <= c.start),
+    };
+    compare(entry, old ?? {}, c);
+    if (entry.fields.length) entries.push(entry);
+    beforeFx.delete(c.id);
+  }
+  for (const c of beforeFx.values())
+    entries.push({
+      name: c.name,
+      type: 'fx',
+      fields: [
+        { label: 'Remove visual effect', before: c.kind + ' · ' + number(c.start) + ' s', after: '—' },
+      ],
+    });
   return entries;
 }
 
@@ -323,6 +348,7 @@ export function buildPlan(original: Show, pos: PlanPosition, text: string, map?:
       const j = show.cues[cue]?.layers.findIndex((l) => l.id === ref.id) ?? -1;
       const step: Step | undefined =
         showCommand(show, line, replaces ? undefined : map) ??
+        fxCommand(show, line, cue, replaces ? undefined : map) ??
         applyRigCommand(show, line) ??
         applyCueCommand(show, line, cue, j);
       if (!step) throw Error('Unknown command. Choose a recipe to see the syntax.');
@@ -438,6 +464,25 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     if (rows.join('\n').length + previous.length + line.length + 1 > 6000) return false;
     rows.push(line);
     return true;
+  }
+  if (show.effects?.length) {
+    push('Visual FX only, ' + show.effects.length + ' clips.');
+    for (const [n, c] of show.effects.slice(0, 16).entries())
+      push(
+        'FX ' +
+          (n + 1) +
+          ' ' +
+          c.kind +
+          ' at ' +
+          number(c.start) +
+          ' s for ' +
+          number(c.duration) +
+          ' s ' +
+          number(c.intensity * 100) +
+          '% ' +
+          c.color +
+          (c.enabled ? '' : ' muted'),
+      );
   }
   for (let i = 0; i < show.cues.length; i++) {
     const c = show.cues[i],
