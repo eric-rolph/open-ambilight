@@ -472,7 +472,7 @@ export function openChoreography(
     const context = phraseContext(draft, where(), selection());
     const controller = (job = new AbortController());
     btn('ask').textContent = 'Cancel';
-    say('Drafting a phrase on this PC…');
+    say('Drafting a phrase…');
     try {
       const response = await localRequest('direct', { task: 'plan', brief, context }, controller.signal);
       if (controller.signal.aborted || !alive()) return;

@@ -1,16 +1,20 @@
+import { session, routeResult } from './modelConnection';
 import { isLauncher } from './audio';
 export async function localRequest(route: 'track' | 'direct', body: object, abort: AbortSignal) {
   if (!isLauncher()) throw Error('Open Studio with the Windows launcher for the local model.');
   const signal = AbortSignal.any([abort, AbortSignal.timeout(route === 'direct' ? 150000 : 3300)]);
+  const current = route === 'direct' ? session() : undefined;
   const request = {
+    credentials: 'omit' as const,
+    redirect: 'error' as const,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Studio-Input': 'director' },
-    body: JSON.stringify(body),
+    body: JSON.stringify(current ? { route: current.route, input: body } : body),
     signal,
     cache: 'no-store' as const,
   };
   for (let attempt = 0; ; attempt++) {
-    const r = await fetch('http://127.0.0.1:5193/api/' + route, request);
+    const r = await fetch('http://127.0.0.1:5193/api/' + (current ? 'routed' : route), request);
     const data = await r.json();
     // A canceled score may still be finishing on the GPU. Only the current
     // request may wait for the slot. A new source cancels this timer too.
@@ -32,7 +36,7 @@ export async function localRequest(route: 'track' | 'direct', body: object, abor
       });
       continue;
     }
-    if (!r.ok || data?.error) throw Error(data?.error || 'Local model unavailable.');
-    return data;
+    if (!r.ok || data?.error) throw Error(data?.error || 'The selected model is unavailable.');
+    return current ? routeResult(current, data) : data;
   }
 }

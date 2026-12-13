@@ -316,3 +316,60 @@ dialog.show-menu {
     overflow: visible;
   }
 }
+dialog.show-menu .sm-phase {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  margin: 0 21px 12px;
+  flex: none;
+  & > div {
+    display: flex;
+    gap: 3px;
+    border-radius: 8px;
+    padding: 3px;
+    background: #13151d;
+    border: 1px solid #343644;
+  }
+  & button {
+    min-height: 29px;
+    font-size: 12px;
+    padding: 4px 11px;
+    color: #b0b4cc;
+  }
+  & button[aria-pressed='true'] {
+    background: #353247;
+    color: #ebe0ff;
+  }
+  & small {
+    color: #acc4ca;
+    font-size: 12px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  & .sm-patch-alert {
+    color: #ffb089;
+  }
+}
+@media (max-width: 760px) {
+  dialog.show-menu .sm-phase {
+    margin: 0 10px 10px;
+    & > div {
+      flex: 1;
+    }
+    & button {
+      flex: 1;
+      font-size: 11px;
+      padding: 3px;
+    }
+    & small,
+    & .sm-patch-alert {
+      display: none;
+    }
+  }
+}
+@media (max-height: 650px) {
+  dialog.show-menu .sm-phase {
+    margin-bottom: 5px;
+  }
+}

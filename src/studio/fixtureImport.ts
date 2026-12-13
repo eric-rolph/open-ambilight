@@ -135,6 +135,8 @@ function gdtfRole(attribute: string): ChannelRole {
  * A referenced geometry can contain the child beam to which channels are assigned. */
 function references(geometries: Element[], root: string) {
   const byName = new Map(geometries.map((el) => [attr(el, 'Name'), el]));
+  if (byName.size !== geometries.length) throw Error('Duplicate root geometry name.');
+  const members = new Set<string>();
   const groups = new Map<string, Array<{ base: number; key: string }>>();
   const start = byName.get(root);
   let budget = 8192;
@@ -154,13 +156,11 @@ function references(geometries: Element[], root: string) {
       if (!validCount(base)) throw Error('Invalid referenced channel offset.');
       const info = { base: base - 1, key: name || '#' + budget };
       const model = byName.get(target);
-      if (model) visit(model, depth + 1, info);
-      else {
-        if (!groups.has(target)) groups.set(target, []);
-        groups.get(target)!.push(info);
-      }
+      if (!model) throw Error('Unknown referenced geometry “' + label(target, 'unnamed') + '”.');
+      visit(model, depth + 1, info);
       return;
     }
+    if (name) members.add(name);
     if (instance && name) {
       if (!groups.has(name)) groups.set(name, []);
       groups.get(name)!.push(instance);
@@ -169,19 +169,23 @@ function references(geometries: Element[], root: string) {
   }
   if (start) visit(start, 0);
   else if (geometries.length) throw Error('The mode does not identify a root geometry.');
-  return groups;
+  return { groups, members };
 }
 
 function gdtfMode(fixture: Element, mode: Element): Personality {
   const geometry = attr(mode, 'Geometry');
-  const refs = references(children(child(fixture, 'Geometries')), geometry);
+  const { groups: refs, members } = references(children(child(fixture, 'Geometries')), geometry);
   const slots = new Map<number, Slot>();
   for (const node of children(child(mode, 'DMXChannels'), 'DMXChannel')) {
     const offset = attr(node, 'Offset');
     if (!offset || offset === 'None') continue; // virtual dimmer etc.
-    const offsets = offset.split(',').map((n) => Number(n.trim()));
+    const offsets = offset.split(',').map((n) => (/^\d+$/.test(n.trim()) ? Number(n.trim()) : NaN));
     if (offsets.length > 4 || !offsets.every(validCount)) throw Error('Invalid channel offset.');
     const target = attr(node, 'Geometry');
+    if (members.size && target && !members.has(target))
+      throw Error(
+        'Channel ' + offset + ' references an unknown geometry “' + label(target, 'unnamed') + '”.',
+      );
     const instances = refs.get(target);
     const address = attr(node, 'DMXBreak') || '1';
     if (address !== '1' && !(address === 'Overwrite' && instances))
@@ -227,7 +231,14 @@ function gdtfMode(fixture: Element, mode: Element): Personality {
   );
 }
 
-export function importGdtf(bytes: Uint8Array): Personality[] {
+export interface GdtfMode {
+  name: string;
+  profile?: Personality;
+  error?: string;
+}
+/** Report every declared mode, including unusable ones. MVR must resolve
+ * an exact mode name rather than picking the first usable fallback. */
+export function readGdtfModes(bytes: Uint8Array, budget?: { remaining: number }): GdtfMode[] {
   if (bytes.length > 128 * MiB) throw Error('The GDTF file exceeds 128 MiB.');
   let found = false;
   const xml = unzipSync(bytes, {
@@ -235,6 +246,8 @@ export function importGdtf(bytes: Uint8Array): Personality[] {
       if (entry.name !== 'description.xml') return false;
       if (found || entry.originalSize > 12 * MiB || entry.size > 12 * MiB)
         throw Error('Choose one GDTF description of at most 12 MiB.');
+      if (budget && (budget.remaining -= entry.originalSize) < 0)
+        throw Error('The linked GDTF descriptions exceed 32 MiB.');
       return (found = true);
     },
   })['description.xml'];
@@ -251,7 +264,33 @@ export function importGdtf(bytes: Uint8Array): Personality[] {
   ).documentElement;
   const fixture = child(root ?? undefined, 'FixtureType');
   if (root?.localName !== 'GDTF' || !fixture) throw Error('Choose a GDTF fixture description.');
-  return readModes(children(child(fixture, 'DMXModes'), 'DMXMode'), (mode) => gdtfMode(fixture, mode));
+  if (children(root, 'FixtureType').length !== 1 || children(fixture, 'DMXModes').length !== 1)
+    throw Error('Expected one fixture type and one DMX mode list.');
+  const modes = children(child(fixture, 'DMXModes'), 'DMXMode');
+  if (!modes.length || modes.length > MAX_MODES) throw Error('Choose a fixture file with 1–128 modes.');
+  return modes.map((mode) => {
+    const name = attr(mode, 'Name');
+    try {
+      if (!name || name.length > 128) throw Error('Supply a DMX mode name of 1–128 characters.');
+      if (children(mode, 'DMXChannels').length !== 1) throw Error('Expected one channel list.');
+      return { name, profile: gdtfMode(fixture, mode) };
+    } catch (err) {
+      return { name, error: err instanceof Error ? err.message : 'Unsupported fixture mode.' };
+    }
+  });
+}
+
+export function importGdtf(bytes: Uint8Array, skipped?: string[]): Personality[] {
+  const modes = readGdtfModes(bytes);
+  const failures = modes.flatMap((m, i) =>
+    m.error ? [label(m.name, 'Mode ' + (i + 1)) + ' · ' + m.error] : [],
+  );
+  const drafts = modes.flatMap((m) => (m.profile ? [m.profile] : []));
+  if (!drafts.length) throw Error('No supported single-universe modes. ' + failures.slice(0, 3).join(' '));
+  if (new Set(drafts.map((p) => p.mode)).size !== drafts.length)
+    throw Error('Duplicate DMX mode names. Give every supported mode a unique name.');
+  skipped?.push(...failures);
+  return drafts;
 }
 
 interface Capability {

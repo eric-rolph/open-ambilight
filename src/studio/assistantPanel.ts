@@ -1,3 +1,4 @@
+import { connectionLabel } from './modelConnection';
 import './assistant.css';
 import { isLauncher } from './audio';
 import { cameraAngles } from './gpu/camera';
@@ -105,7 +106,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     ${
       launcher
         ? `<div id="sa-model">
-     <div class="sa-field"><label for="sa-brief">Ask local AI</label><small>On this computer</small></div>
+     <div class="sa-field"><label for="sa-brief">Ask AI</label><small>${esc(connectionLabel())}</small></div>
      <textarea id="sa-brief" maxlength="1600" rows="3" placeholder="Add a cyan chase to the side towers for the last cue. Let it fade in over two beats."></textarea>
      <div class="sa-actions"><label><input type="checkbox" id="sa-followup" disabled>Revise these steps</label>${button('ask', 'Draft with AI', 'Sparkles', 'class="box"')}</div>
     </div>`
@@ -139,7 +140,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     </div>
     <div id="sa-error" role="alert" hidden></div>
     <div id="sa-review-area" hidden></div>
-    <div id="sa-info">${esc(input)} ${launcher ? 'The local model receives cue and layer names, selected fixture details, shared palette names and types, summaries of effects, playbacks and set pieces, and steps you ask it to revise. Review targets, timing and values before applying.' : 'Quick commands work in this browser. The Windows launcher adds local AI and follow-up requests.'}</div>
+    <div id="sa-info">${esc(input)} ${launcher ? 'The selected model receives cue and layer names, selected fixture details, shared palette names and types, summaries of effects, playbacks and set pieces, and steps you ask it to revise. Review targets, timing and values before applying.' : 'Quick commands work in this browser. The Windows launcher adds AI and follow-up requests.'}</div>
    </div>
    <div id="sa-protect" hidden><label id="sa-confirm"><input type="checkbox" id="sa-ack"><span id="sa-ack-text"></span></label>
     ${button('backup', 'Save original', 'Download', 'title="Download a copy of the original show as JSON" aria-label="Save original show"')}</div>
@@ -625,7 +626,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
       const task = (controller = new AbortController());
       ask.textContent = 'Stop drafting';
       review.disabled = true;
-      $('ready').textContent = 'Drafting locally…';
+      $('ready').textContent = 'Drafting with AI…';
       try {
         const text = await suggestPlan(
           brief.value,
@@ -643,7 +644,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
         if (task.signal.aborted) return;
         update();
         warning(
-          (e instanceof Error ? e.message : 'Local AI is unavailable.') +
+          (e instanceof Error ? e.message : 'AI is unavailable.') +
             ' You can still edit the steps directly.',
         );
       }

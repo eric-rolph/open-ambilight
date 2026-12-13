@@ -137,7 +137,7 @@ def main():
             try:
                 director = stack.enter_context(serve_director())
                 stack.callback(director.shutdown)
-                print("AI Director ready. Model requests stay on this PC.")
+                print("AI Director ready. LM Studio is the default. Other providers require selection in AI connections.")
             except OSError as exc:
                 print(f"AI Director unavailable. {exc}")
         ai_workspace = "--director" in sys.argv

@@ -144,7 +144,7 @@ export function openTour(
     <div class="tr-compose">
      <div class="tr-line"><h3>${icon(ai ? 'Sparkles' : 'Rows3')}${ai ? 'AI mapping' : 'Mapping commands'}</h3>${button('example', null, 'Example')}</div>
      <textarea id="tr-text" rows="3" maxlength="5800" aria-label="Mapping commands" spellcheck="false" placeholder="${ai ? 'Describe the assignment or enter commands…' : 'match spread&#10;clone 1 to 1-3'}"></textarea>
-     <div class="tr-line">${ai ? button('ask', 'Sparkles', 'Draft with AI', 'Draft mapping commands with local AI', 'box') : ''}${button('try', 'Play', 'Try edits', 'Apply commands to the draft only', 'box')}</div>
+     <div class="tr-line">${ai ? button('ask', 'Sparkles', 'Draft with AI', 'Draft mapping commands with AI', 'box') : ''}${button('try', 'Play', 'Try edits', 'Apply commands to the draft only', 'box')}</div>
      <small id="tr-response">One command per line. Pins override automatic matching.</small>
     </div>
    </div>
@@ -1014,7 +1014,7 @@ export function openTour(
         brief = input.value,
         token = version;
       btn('ask').disabled = true;
-      set('response', 'Drafting locally…');
+      set('response', 'Drafting with AI…');
       try {
         const lines = await suggestTour(brief, source, dest(), transfer.rules, signal);
         if (signal.aborted) return;

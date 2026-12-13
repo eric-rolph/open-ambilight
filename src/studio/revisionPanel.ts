@@ -98,7 +98,7 @@ export function reviewEdits(
   ${picker('rev-layer', 'Reference layer', Object.fromEntries(here.layers.map((l, i) => [i, l.name + ' · ' + (l.mask ? 'Selection' : l.target === 'all' ? 'All' : groups[l.target])])), String(initial))}
   <div class="pair">${picker('rev-time', 'Cues', scopeCues, 'current')}${picker('rev-which', 'Layers', scopeLayers, 'current')}</div>
   <div id="rev-count"></div>
-  ${launcher ? picker('rev-source', 'Interpret with', { local: 'Local AI · on this computer', browser: 'Quick commands · offline' }, 'local') : '<small>Quick commands · processed in this browser</small>'}
+  ${launcher ? picker('rev-source', 'Interpret with', { local: 'AI · Selected connection', browser: 'Quick commands · offline' }, 'local') : '<small>Quick commands · processed in this browser</small>'}
   <textarea id="rev-prompt" aria-label="Lighting changes" rows="3" maxlength="900" placeholder="Teal and amber. 20% brighter, half speed, 6° beams."></textarea>
   <div class="rev-chips">${samples.map(([name], i) => `<button type="button" data-example="${i}">${name}</button>`).join('')}</div>
   <button class="box" id="rev-build">${icon('Sparkles')} Review changes</button>

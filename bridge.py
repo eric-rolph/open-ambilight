@@ -17,6 +17,7 @@ Also exposes v3.0 Companion APIs (zero extra hardware required):
   - GET/POST /api/alert -> Webhook alert pulse overlay (Pomodoro, Discord, Home Assistant, CI/CD)
   - POST /api/studio/dmx[/open|/stop] -> addressed Art-Net/sACN, loopback only
     with --studio-dmx. This reserves those two outputs for Studio until restart.
+    --dmx-source-ip binds both UDP outputs to a specific local IPv4 address.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ import argparse
 import colorsys
 import ctypes
 import http.server
+import ipaddress
 import json
 import os
 import socket
@@ -447,15 +449,38 @@ class DdpBridge:
             self._sock = None
 
 
+def _dmx_socket(source_ip: str | None) -> socket.socket:
+    """Use the OS-selected route by default. An explicit source is mandatory once requested."""
+    if source_ip is None:
+        return socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        address = ipaddress.IPv4Address(source_ip)
+    except ValueError as exc:
+        raise ValueError("--dmx-source-ip requires a local unicast IPv4 address.") from exc
+    if address.packed[0] == 0 or address.is_multicast or address.is_reserved:
+        raise ValueError("--dmx-source-ip requires a local unicast IPv4 address.")
+    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        udp.bind((str(address), 0))
+        # Some operating systems select a multicast interface separately from
+        # the socket's source address. Keep both on the requested interface.
+        udp.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, address.packed)
+    except OSError as exc:
+        udp.close()
+        raise OSError(f"Cannot bind --dmx-source-ip {address}. Check the local adapter address. {exc}") from exc
+    return udp
+
+
 class ArtNetBridge:
     """60 FPS Art-Net 4 ArtDmx sender (UDP port 6454) with automatic multi-universe splitting."""
 
-    def __init__(self, ip: str | None = None, start_universe: int = 0, port: int = 6454) -> None:
+    def __init__(self, ip: str | None = None, start_universe: int = 0, port: int = 6454,
+                 *, source_ip: str | None = None) -> None:
         self.ip = ip
         self.start_universe = start_universe
         self.port = port
         self._sequences: dict[int, int] = {}
-        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if ip else None
+        self._sock = _dmx_socket(source_ip) if ip else None
 
     @property
     def connected(self) -> bool:
@@ -491,13 +516,14 @@ class ArtNetBridge:
 class SacnBridge:
     """60 FPS Streaming ACN / E1.31 sender (UDP port 5568) with automatic multi-universe splitting."""
 
-    def __init__(self, ip: str | None = None, start_universe: int = 1, port: int = 5568) -> None:
+    def __init__(self, ip: str | None = None, start_universe: int = 1, port: int = 5568,
+                 *, source_ip: str | None = None) -> None:
         self.ip = ip
         self.start_universe = max(1, start_universe)
         self.port = port
         self._cid = uuid.uuid4().bytes
         self._sequences: dict[int, int] = {}
-        self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if ip else None
+        self._sock = _dmx_socket(source_ip) if ip else None
 
     @property
     def connected(self) -> bool:
@@ -1629,6 +1655,22 @@ def make_handler(
     return AmbilightHandler
 
 
+def _dmx_outputs(args: argparse.Namespace) -> tuple[ArtNetBridge, SacnBridge]:
+    """Either initialize all requested senders or leave no DMX sockets open."""
+    source = getattr(args, "dmx_source_ip", None)
+    if source is not None and not (args.artnet_ip or args.sacn_ip):
+        raise SystemExit("--dmx-source-ip requires --artnet-ip or --sacn-ip.")
+    artnet = None
+    try:
+        artnet = ArtNetBridge(ip=args.artnet_ip, start_universe=args.artnet_universe, source_ip=source)
+        sacn = SacnBridge(ip=args.sacn_ip, start_universe=args.sacn_universe, source_ip=source)
+    except (OSError, ValueError) as exc:
+        if artnet is not None:
+            artnet.close()
+        raise SystemExit(f"Cannot initialize DMX output. {exc}") from exc
+    return artnet, sacn
+
+
 def start_server(args: argparse.Namespace) -> None:
     manual = getattr(args, "studio_atmosphere", None)
     if manual is not None and not args.studio_dmx:
@@ -1647,6 +1689,7 @@ def start_server(args: argparse.Namespace) -> None:
                 args.sacn_ip = socket.gethostbyname(args.sacn_ip)
         except OSError as exc:
             raise SystemExit(f"Cannot resolve Studio DMX destination: {exc}") from exc
+    artnet_bridge, sacn_bridge = _dmx_outputs(args)
     dist_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist")
     serial_bridge = SerialBridge(port=args.serial_port, baudrate=args.baud, protocol=args.serial_protocol)
     msi_bridge = Msi761Bridge(header=args.msi_jargb, hw_leds=args.msi_leds, hidapi_dll=args.hidapi_dll)
@@ -1659,11 +1702,11 @@ def start_server(args: argparse.Namespace) -> None:
     )
     wled_bridge = WledUdpBridge(ip=args.wled_ip)
     ddp_bridge = DdpBridge(ip=args.ddp_ip)
-    artnet_bridge = ArtNetBridge(ip=args.artnet_ip, start_universe=args.artnet_universe)
-    sacn_bridge = SacnBridge(ip=args.sacn_ip, start_universe=args.sacn_universe)
     try:
         studio = StudioDmx(artnet_bridge, sacn_bridge, manual) if args.studio_dmx else None
     except ValueError as exc:
+        artnet_bridge.close()
+        sacn_bridge.close()
         raise SystemExit(str(exc)) from exc
     if manual is not None:
         for stream in (artnet_bridge, sacn_bridge):
@@ -1696,6 +1739,8 @@ def start_server(args: argparse.Namespace) -> None:
         print(f"  [+] WLED UDP:        {args.wled_ip}:21324 (60 FPS DRGB/DNRGB/DRGBW)")
     if ddp_bridge.connected:
         print(f"  [+] DDP Protocol:    {args.ddp_ip}:4048 (60 FPS)")
+    if getattr(args, "dmx_source_ip", None):
+        print(f"  [+] DMX source IPv4: {args.dmx_source_ip}")
     if artnet_bridge.connected:
         print(f"  [+] Art-Net DMX:     {args.artnet_ip}:6454 (start universe {args.artnet_universe})")
     if sacn_bridge.connected:
@@ -1765,6 +1810,8 @@ if __name__ == "__main__":
     parser.add_argument("--wled-ip", default=None, help="WLED controller IP for 60 FPS Realtime UDP (port 21324)")
     parser.add_argument("--ddp-ip", default=None, help="DDP controller IP for 60 FPS UDP (port 4048)")
     parser.add_argument("--artnet-ip", default=None, help="Art-Net DMX controller IP (port 6454)")
+    parser.add_argument("--dmx-source-ip", metavar="IPV4",
+                        help="Bind Art-Net and sACN output to this local IPv4 address (default: OS selection)")
     parser.add_argument("--studio-dmx", action="store_true", help="Reserve Art-Net/sACN for addressed Studio output from localhost")
     parser.add_argument("--studio-atmosphere", metavar="MODE:UNIVERSE:CHANNEL",
                         help="Opt in to manual haze-2dx or fog-1600 on one exclusive Studio universe")

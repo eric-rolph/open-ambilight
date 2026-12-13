@@ -123,7 +123,7 @@ export function motionView(s: Show, local: boolean, listen: boolean, title: stri
  <small id="cm-trim-info" role="status"></small>
  </div>
  <div id="cm-ai-panel" hidden>
- ${local ? `<label>Direction<textarea id="cm-brief" rows="4" maxlength="1550" placeholder="Build a rising 16 beat phrase and narrow the zoom toward the drop"></textarea></label>${b('ask', 'Draft with AI', 'Sparkles', 'cm-ai-button')}<small>Local model · brief, timing, section and selection counts only</small>` : '<p>Use the Windows launcher to draft with local AI. You can edit the same commands here.</p>'}
+ ${local ? `<label>Direction<textarea id="cm-brief" rows="4" maxlength="1550" placeholder="Build a rising 16 beat phrase and narrow the zoom toward the drop"></textarea></label>${b('ask', 'Draft with AI', 'Sparkles', 'cm-ai-button')}<small>Selected model · brief, timing, section and selection counts only</small>` : '<p>Use the Windows launcher to draft with AI. You can edit the same commands here.</p>'}
  <label>Motion commands<textarea id="cm-lines" spellcheck="false" rows="6" placeholder="shape release 8 once 90&#10;curve level 100 85 50 75 100"></textarea></label>
  <div class="cm-action">${b('sample1', 'Build', 'Waves', 'cm-box') + b('sample2', 'Drop', 'Bolt', 'cm-box') + b('sample3', 'Strip', 'Sun', 'cm-box')}</div>
  ${b('run', 'Preview on selection', 'Play', 'cm-main')}

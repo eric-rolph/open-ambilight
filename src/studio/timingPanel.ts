@@ -524,7 +524,7 @@ export function openTiming(
     const task = (job = new AbortController());
     button('tm-run').disabled = true;
     button('tm-ask').textContent = 'Cancel';
-    say('Designing the transition on this PC…');
+    say('Designing the transition…');
     try {
       const response = await localRequest('direct', { task: 'plan', brief, context }, task.signal);
       if (task.signal.aborted || !active()) return;

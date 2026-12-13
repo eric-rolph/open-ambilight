@@ -1,3 +1,4 @@
+import { usesCloud, modelName, session, connectionLabel } from './modelConnection';
 import { arcColors, arcPalettes, arcShapes } from './arcLook';
 import { Director } from './director';
 import { isLauncher } from './audio';
@@ -30,7 +31,8 @@ export function board(d: Director) {
   byId('right').innerHTML =
     `<div class="bar"><h2>${icon('SlidersHorizontal')}Direction</h2>${btn('aiInfo', 'CircleHelp', '', 'About Show Director')}</div>
     <section class="props score-settings">
-      ${isLauncher() ? `<div class="dir-mode">${select('ai.quality', { quick: 'Quick · Qwen 2.5', deep: 'Detailed · Inkling', offline: 'Browser · no model' }, d.direction.quality, 'Local design model')}</div>` : ''}
+      <button data-act="models" class="mp-launch box ${usesCloud() ? 'mp-cloud' : ''}" title="${esc(isLauncher() ? connectionLabel() : 'Set up local and cloud models')}">${icon('Cpu', 15)}AI connections<span>${esc(isLauncher() ? (usesCloud() ? 'Cloud on' : modelName()) : 'Setup')}</span></button>
+      ${isLauncher() ? `<div class="dir-mode">${select('ai.quality', session() ? { quick: 'Quick · Selected model', deep: 'Detailed · Selected model', offline: 'Browser · no model' } : { quick: 'Quick · Qwen 2.5', deep: 'Detailed · Inkling', offline: 'Browser · no model' }, d.direction.quality, 'Design model')}</div>` : ''}
       ${field('Art direction', select('ai.style', styles, d.direction.style, 'Art direction'))}
       ${
         isLauncher()
@@ -164,7 +166,7 @@ export function refreshBoard(d: Director) {
   const engine = p.model
     ? p.model.split('/').pop()
     : d.live && d.automatic && !d.ready
-      ? 'Local AI · waiting for music'
+      ? 'AI · waiting for music'
       : 'Browser analysis · no AI model';
   const job = d.audio.loading ? 'Loading audio' : d.job;
   const explain = d.audio.loading
@@ -276,5 +278,5 @@ export function directorInfo() {
    <h3>Music file</h3><p>Pick a song on this computer. Studio analyzes its rhythm, tone and energy, then generates timed cues. Generate show creates a new variation with the same musical timing. Browser analysis uses no AI model and keeps the audio on this device.</p>
    <h3>PC audio</h3><p>In desktop Chrome or Edge, choose a music tab and enable tab audio. For desktop apps on Windows, choose Entire Screen and enable system audio. Studio discards video immediately. Check the meters and adjust Input gain. Each musical change is detected as it happens. Pause ends sharing.</p>
    <h3>Direct the show</h3><p>Choose Hold a look to override the current cue. Follow restores automatic changes. Hit drop fires the accent immediately. For timed audio, use the colored blocks to jump to a section.</p>
-   ${isLauncher() ? '<h3>Spotify Desktop</h3><p>Choose Spotify and play music in the Windows desktop app on this computer. Studio reads the frequency levels from Spotify. It does not start or stop Spotify playback. Keep cues and edit takes the performance into Song arc.</p><h3>Local model</h3><p>Music files use a section design followed by individual cue scoring. Choose Sections only to skip that pass. The Windows launcher talks to LM Studio on this computer. It sends the local model your brief, track label, musical measurements and fixture groups. Audio stays out of the prompt. While the model writes, the browser score keeps playing. With a Spotify clock, this session remembers detected and marked hits for the next play.</p>' : ''}`;
+   ${isLauncher() ? '<h3>Spotify Desktop</h3><p>Choose Spotify and play music in the Windows desktop app on this computer. Studio reads the frequency levels from Spotify. It does not start or stop Spotify playback. Keep cues and edit takes the performance into Song arc.</p><h3>AI connections</h3><p>Music files use a section design followed by individual cue scoring. Choose Sections only to skip that pass. The launcher defaults to LM Studio. AI connections can select a primary and fallback provider. Studio sends the selected model your brief, track label, musical measurements and fixture groups. Audio stays out of the prompt. While the model writes, the browser score keeps playing. With a Spotify clock, this session remembers detected and marked hits for the next play.</p>' : ''}`;
 }

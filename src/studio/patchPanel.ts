@@ -461,7 +461,7 @@ export function openPatchStudio(source: Show, save: (show: Show) => void, option
     const context = patchContext(snap.patch, need(), num('universe'), num('channel'));
     const request = (job = new AbortController());
     button('ask').textContent = 'Cancel draft';
-    status('Local model drafting commands…');
+    status('AI drafting commands…');
     try {
       const result = await localRequest('direct', { task: 'plan', brief, context }, request.signal);
       if (!active() || request.signal.aborted) return;

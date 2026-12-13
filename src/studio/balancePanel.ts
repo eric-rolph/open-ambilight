@@ -407,7 +407,7 @@ export function openBalance(
     cancel();
     field('lines').value = '';
     drag = '';
-    status(ai ? 'Local AI · review before applying' : 'Edit a line or try Example');
+    status(ai ? 'AI · review before applying' : 'Edit a line or try Example');
   }
   function preview(next: Show, info: string) {
     cancel();
@@ -784,7 +784,7 @@ export function openBalance(
         field('arc').value = 'custom';
         plot();
       }
-      status(ai ? 'Draft a story with local AI.' : 'Review the custom chapter hues.');
+      status(ai ? 'Draft a story with AI.' : 'Review the custom chapter hues.');
       return;
     }
     field('lines').value = command('gain 60 hue -25 saturation 125');
@@ -809,7 +809,7 @@ export function openBalance(
       const target = scope();
       const job = (request = new AbortController());
       button('ask').innerHTML = icon('CircleStop') + '<span>Stop</span>';
-      status('Drafting with local AI…');
+      status('Drafting with AI…');
       try {
         if (story) {
           const [first, last] = ranges();

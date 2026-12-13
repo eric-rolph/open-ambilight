@@ -108,7 +108,7 @@ export function psView(show: Show, songs: number | undefined, local: boolean) {
  <p>Blank fields stay unchanged. Edit cells individually in Equipment. Numbering follows fixture order.</p>
  </div>
  <div id="ps-ai" hidden>
- ${local ? `<label>Describe your edits<textarea id="ps-brief" rows="4" maxlength="1000" placeholder="Label Stage left and assign circuits LX every 8"></textarea></label>${b('ask', 'Draft with AI', 'Sparkles', 'ps-ai-button')}<p>Local model · receives your prompt, counts, groups, types and starting address.</p>` : '<p>Use the Windows launcher for local AI. Edit or run the same commands here.</p>'}
+ ${local ? `<label>Describe your edits<textarea id="ps-brief" rows="4" maxlength="1000" placeholder="Label Stage left and assign circuits LX every 8"></textarea></label>${b('ask', 'Draft with AI', 'Sparkles', 'ps-ai-button')}<p>Selected model · receives your prompt, counts, groups, types and starting address.</p>` : '<p>Use the Windows launcher for AI. Edit or run the same commands here.</p>'}
  <label>Editable commands<textarea id="ps-lines" rows="6" spellcheck="false" placeholder="label Stage left&#10;circuits LX every 8"></textarea></label>
  <div class="ps-examples">${b('sampleRoute', 'Space units') + b('sampleNotes', 'Label & circuit') + b('sampleMode', 'Rivale 42')}</div>
  ${b('run', 'Stage commands', 'Check', 'ps-main')}

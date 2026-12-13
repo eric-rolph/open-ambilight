@@ -3,7 +3,7 @@ import { housePaths, type HousePath } from './aerial';
 import type { Cue, Layer } from './model';
 import { validateRevision, type Revision } from './revision';
 
-const updateLauncher = 'Restart the updated Windows launcher to use local model edits.';
+const updateLauncher = 'Restart the updated Windows launcher to use AI edits.';
 
 /** Send a single example of the selected controls. Scope and application stay in the editor. */
 export async function suggestRevision(
@@ -58,7 +58,7 @@ export async function suggestRevision(
     if (error instanceof Error && error.message === 'Use up to 512 characters for track.')
       throw Error(updateLauncher);
     if (error instanceof TypeError || error instanceof SyntaxError)
-      throw Error('Could not reach the local Director. Restart the Windows launcher and check LM Studio.');
+      throw Error('Could not reach the local Director. Restart the Windows launcher and check AI connections.');
     throw error;
   }
   signal.throwIfAborted();

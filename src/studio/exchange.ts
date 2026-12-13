@@ -1,6 +1,6 @@
 import { type Fixture, type Show, validateRig, validateShow } from './model';
 import { cueDetails } from './paper';
-export { exportMvr, importMvr } from './mvr';
+export { exportMvr, importMvr, importMvrForStudio, MvrImportError } from './mvr';
 
 // Rig coordinates and dimensions are fractions of the venue, just like the plot.
 // Keep the columns explicit so a new control can't silently leak into paperwork.

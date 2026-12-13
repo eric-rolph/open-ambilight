@@ -146,8 +146,8 @@ export function openFxPanel(
  ${
    local
      ? `<textarea id="fx-brief" aria-label="Describe effects" rows="2" maxlength="1600" placeholder="Add a teal laser fan at the drop for 4 seconds"></textarea>
- ${button('ask', 'Draft with the local model', 'Sparkles', 'Draft with AI')}
- <p>The local model sees the brief, cue and layer names and a summary of the effects.</p>`
+ ${button('ask', 'Draft with the selected model', 'Sparkles', 'Draft with AI')}
+ <p>The selected model sees the brief, cue and layer names and a summary of the effects.</p>`
      : '<p>Use one step per line. Local Studio also accepts natural language with AI.</p>'
  }
  <textarea id="fx-steps" rows="4" maxlength="6000" spellcheck="false" aria-label="Effect commands" placeholder="fx add laser drop 4&#10;fx last color teal"></textarea>
@@ -580,7 +580,7 @@ export function openFxPanel(
         number ? 'FX ' + number : 'selected effect',
       );
       try {
-        note('Drafting locally…');
+        note('Drafting with AI…');
         const lines = await suggestPlan(text, draft, pos(), '', task.signal);
         if (task.signal.aborted) return;
         if (snapshot !== state()) throw Error('The timeline changed during drafting. Request a new draft.');

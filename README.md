@@ -30,7 +30,9 @@
 
 **New show** offers 17 starting rigs. Pick a music file for a timed performance or share PC audio to follow a live source. The hosted Show Director uses in-browser analysis. Choose **Keep these cues** to edit and export your show. The [production workflow guide](WORKFLOWS.md) describes patch exchange, venue rehearsals, live operation and current limits.
 
-Open [Show assistant](docs/show-assistant.md) with **Ctrl+K** or **⌘K**. Plan changes to the rig, colors, movement and timing, compare the two versions on stage, then apply the steps together. Every browser supports editable commands. The Windows launcher adds freeform requests and follow-ups through a local model. The [Red Rocks studies](docs/red-rocks.md) include editable plots, fixture packages and listening points.
+Open [Show assistant](docs/show-assistant.md) with **Ctrl+K** or **⌘K**. Plan changes to the rig, colors, movement and timing, compare the two versions on stage, then apply the steps together. Every browser supports editable commands. The Windows launcher adds freeform requests with [local or hosted models and a fallback](docs/ai-connections.md). The [Red Rocks studies](docs/red-rocks.md) include editable plots, fixture packages and listening points.
+
+Click the show name to choose **Design**, **Program** or **Live prep**. Review the [circuit schedule](docs/circuit-book.md), compare [rehearsal snapshots](docs/rehearsal-diff.md) and check the [production assessment](docs/production-readiness.md) against the needs of your venue.
 
 Design a show in layers, patch fixtures, prepare operator paperwork and run cues from one local workspace. **Nightfall** opens in Preview with a muted original rehearsal track. Click the speaker to listen. Use **Design**, **Show Director**, **Patch**, **Cues** and **Live** across the same show.
 

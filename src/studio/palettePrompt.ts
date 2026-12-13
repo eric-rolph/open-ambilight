@@ -83,7 +83,7 @@ export function bindPrompt(
       original = JSON.stringify(e.values);
       ask.textContent = 'Cancel';
       test.disabled = true;
-      reply.textContent = 'Drafting locally…';
+      reply.textContent = 'Drafting with AI…';
       try {
         const prefix = 'palette ' + number + ' ' + e.kind + ' ';
         const line = await suggestPlan(

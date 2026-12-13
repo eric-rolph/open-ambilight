@@ -1,5 +1,7 @@
 import { dialog, open, btn, icon, esc, input, type Icon } from './ui';
 import type { Show } from './model';
+import { buildPatch, type Patch } from './patch';
+import { clock } from './ui';
 import './showMenu.css';
 
 type Command = [
@@ -21,6 +23,14 @@ const groups: { name: string; items: Command[] }[] = [
         'Play a file or listen to your PC',
         '',
         'spotify sound ai director system audio loopback microphone song',
+      ],
+      [
+        'models',
+        'Cpu',
+        'AI connections',
+        'Choose models and fallback',
+        '',
+        'cloud local endpoint API providers tokens OpenAI Anthropic OpenRouter Gemini Ollama LM Studio',
       ],
       [
         'assist',
@@ -60,6 +70,14 @@ const groups: { name: string; items: Command[] }[] = [
   {
     name: 'Stage & patch',
     items: [
+      [
+        'circuits',
+        'Bolt',
+        'Circuit schedule',
+        'Group loads and cable by circuit',
+        '',
+        'watts cabling power planning budget assignments electrics',
+      ],
       [
         'buildSet',
         'Box',
@@ -106,6 +124,14 @@ const groups: { name: string; items: Command[] }[] = [
   {
     name: 'Run & exchange',
     items: [
+      [
+        'changes',
+        'History',
+        'Rehearsal changes',
+        'Compare against a show or ZIP',
+        '',
+        'rehearsal diff baseline revision snapshot changes audit compare handoff',
+      ],
       [
         'arc',
         'ChartSpline',
@@ -203,7 +229,72 @@ function action([id, glyph, title, detail, key, terms]: Command) {
   return `<button type="button" data-act="${id}" data-terms="${esc([title, detail, terms ?? '', key ?? ''].join(' ').toLowerCase())}" class="sm-entry" title="${esc(title + ' · ' + detail)}">
  ${icon(glyph, 17)}<span><b>${esc(title)}</b><small>${esc(detail)}</small></span>${key ? '<kbd>' + esc(key) + '</kbd>' : ''}</button>`;
 }
-export function project(s: Show, saved: boolean) {
+const workflow = {
+  all: 'All tools',
+  draft: 'Design',
+  program: 'Program',
+  prep: 'Live prep',
+};
+type Phase = keyof typeof workflow;
+function overview(s: Show, patch: Patch, key: Phase) {
+  const missing = s.fixtures.filter((f) => !f.circuit.trim() || !f.watts).length;
+  const manual = s.cues.filter((c) => !c.trigger).length;
+  const locked = s.cues.filter((c) => c.arc?.locked).length;
+  const scored = s.cues.filter((c) => c.arc).length;
+  const context: Record<Phase, string> = {
+    all:
+      s.fixtures.length +
+      ' fixtures · ' +
+      patch.pixels.toLocaleString() +
+      ' pixels · ' +
+      s.cues.length +
+      ' cues',
+    draft:
+      patch.universes.length +
+      ' universes · ' +
+      (missing ? missing + ' missing circuit or load' : 'All loads assigned'),
+    program: scored + ' of ' + s.cues.length + ' cues scored · ' + locked + ' locked · ' + clock(s.duration),
+    prep:
+      manual +
+      ' GO cues · ' +
+      (s.executors?.length ?? 0) +
+      ' playbacks · ' +
+      (s.take?.length ?? 0) +
+      ' recorded actions',
+  };
+  return context[key];
+}
+function phaseGroups(key: Phase) {
+  if (key === 'all') return groups;
+  const sets: Record<Exclude<Phase, 'all'>, string[][]> = {
+    draft: [
+      ['01 · Layout', 'venue', 'buildSet', 'files', 'legacy'],
+      ['02 · Lighting', 'profiles', 'patchStudio', 'circuits', 'tour'],
+      ['03 · Review', 'preflight', 'changes', 'packages'],
+    ],
+    program: [
+      ['01 · Create', 'models', 'conduct', 'assist', 'arc'],
+      ['02 · Refine', 'palettes', 'motion', 'balance', 'fx', 'media'],
+      ['03 · Rehearse', 'sync', 'timing', 'stackEdit', 'setlist', 'changes'],
+    ],
+    prep: [
+      ['01 · Check the rig', 'preflight', 'circuits', 'patchStudio', 'tour'],
+      ['02 · Rehearse', 'stackEdit', 'timing', 'sync', 'setlist'],
+      ['03 · Handoff', 'changes', 'files', 'packages'],
+    ],
+  };
+  const commands = new Map(groups.flatMap((g) => g.items.map((cmd) => [cmd[0], cmd] as const)));
+  return sets[key].map(([name, ...items]) => ({ name, items: items.map((id) => commands.get(id)!) }));
+}
+export function project(s: Show, saved: boolean, patch: Patch = buildPatch(s.fixtures)) {
+  let phase: Phase = 'all';
+  const entries = (p: Phase) =>
+    phaseGroups(p)
+      .map(
+        (g, i) =>
+          `<div class="sm-group sm-group-${i}"><h3>${esc(g.name)}</h3>${g.items.map(action).join('')}</div>`,
+      )
+      .join('');
   open(
     'Show file',
     `<div class="sm-file">
@@ -211,8 +302,18 @@ export function project(s: Show, saved: boolean) {
  ${btn('new', 'Plus', 'New show', 'New show', 'box') + btn('open', 'FolderOpen', 'Open show', 'Open a Studio show or Classic backup', 'box') + btn('save', 'Download', 'Export show', 'Export show', 'primary')}
  </div>
  <div class="sm-search">${icon('Search', 17)}<input type="search" autocomplete="off" aria-label="Find a tool or practice show" placeholder="Find a tool or practice show" spellcheck="false" maxlength="120"><small role="status"></small></div>
+ <div class="sm-phase">
+  <div role="group" aria-label="Show tools by workflow">${Object.entries(workflow)
+    .map(
+      ([key, name]) =>
+        `<button type="button" data-phase="${key}" aria-pressed="${key === phase}">${name}</button>`,
+    )
+    .join('')}</div>
+  <small id="sm-overview">${esc(overview(s, patch, phase))}</small>
+  ${!patch.valid ? btn('preflight', 'Triangle', 'Patch issues', 'Review patch issues', 'sm-patch-alert') : ''}
+ </div>
  <div class="sm-results">
- ${groups.map((g, i) => `<div class="sm-group sm-group-${i}"><h3>${esc(g.name)}</h3>${g.items.map(action).join('')}</div>`).join('')}
+ ${entries(phase)}
  <p class="sm-empty" hidden>No matches. Try “music”, “patch” or “strip”.</p>
  </div>
  <div class="sm-foot">${btn('classic', 'House', 'Open Classic') + btn('help', 'CircleHelp', 'Quick guide & shortcuts')}
@@ -222,7 +323,23 @@ export function project(s: Show, saved: boolean) {
   const search = dialog.querySelector<HTMLInputElement>('.sm-search input')!;
   const result = dialog.querySelector<HTMLElement>('.sm-results')!;
   const count = dialog.querySelector<HTMLElement>('.sm-search small')!;
-  const buttons = Array.from(result.querySelectorAll<HTMLButtonElement>('.sm-entry'));
+  const buttons = () => Array.from(result.querySelectorAll<HTMLButtonElement>('.sm-entry'));
+  const selectors = dialog.querySelectorAll<HTMLButtonElement>('[data-phase]');
+  const updatePhase = (p: Phase) => {
+    phase = p;
+    for (const control of selectors)
+      control.setAttribute('aria-pressed', String(control.dataset.phase === phase));
+    const display = dialog.querySelector('#sm-overview')!;
+    display.textContent = overview(s, patch, p);
+    for (const part of result.querySelectorAll('.sm-group')) part.remove();
+    result.insertAdjacentHTML('afterbegin', entries(p));
+  };
+  for (const control of selectors)
+    control.onclick = () => {
+      search.value = '';
+      updatePhase(control.dataset.phase as Phase);
+      filter();
+    };
   const empty = result.querySelector<HTMLElement>('.sm-empty')!;
   function filter() {
     const text = search.value.trim().toLowerCase(),
@@ -230,7 +347,8 @@ export function project(s: Show, saved: boolean) {
     if (text && !result.style.minHeight)
       result.style.minHeight = 'min(' + result.clientHeight + 'px,max(90px,93dvh - 261px))';
     if (!text) result.style.minHeight = '';
-    for (const b of buttons)
+    if (text && phase !== 'all') updatePhase('all');
+    for (const b of buttons())
       b.hidden = !words.every((w) =>
         w.length === 2
           ? b.dataset.terms!.split(/\s+/).some((t) => t.startsWith(w))
@@ -238,7 +356,7 @@ export function project(s: Show, saved: boolean) {
       );
     for (const g of result.querySelectorAll<HTMLElement>('.sm-group'))
       g.hidden = !g.querySelector('button:not([hidden])');
-    const n = buttons.filter((b) => !b.hidden).length;
+    const n = buttons().filter((b) => !b.hidden).length;
     empty.hidden = n !== 0;
     count.textContent = !text ? '' : n === 1 ? '1 match' : n + ' matches';
     result.classList.toggle('sm-filter', !!text);
@@ -253,7 +371,7 @@ export function project(s: Show, saved: boolean) {
       filter();
       return;
     }
-    const matches = buttons.filter((b) => !b.hidden);
+    const matches = buttons().filter((b) => !b.hidden);
     if (e.key === 'Enter' && search.value.trim() && matches.length === 1) {
       e.preventDefault();
       matches[0].click();
@@ -265,7 +383,7 @@ export function project(s: Show, saved: boolean) {
   result.onkeydown = (e) => {
     if (!(e.target instanceof HTMLButtonElement) || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
     e.preventDefault();
-    const matches = buttons.filter((b) => !b.hidden);
+    const matches = buttons().filter((b) => !b.hidden);
     const i = matches.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1);
     if (i < 0) search.focus();
     else matches[i]?.focus();

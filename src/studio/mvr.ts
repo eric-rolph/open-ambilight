@@ -9,6 +9,9 @@
 import { DOMParser, onWarningStopParsing, type Element } from '@xmldom/xmldom';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { v5 as uuidV5 } from 'uuid';
+import { buildPatch } from './patch';
+import { applyPersonality } from './personalities';
+import { mvrProfiles } from './mvrProfiles';
 import { roles, validateRig, type Fixture, type Venue } from './model';
 
 const FILE = 'GeneralSceneDescription.xml';
@@ -27,7 +30,10 @@ function stableUuid(id: string): string {
   return UUID.test(id) && /[1-9a-f]/i.test(id) ? id : uuidV5('fixture/' + id, NS);
 }
 
-type Extra = Omit<Fixture, 'name' | 'group' | 'x' | 'y' | 'depth' | 'rotation' | 'dmxUniverse' | 'dmxChannel'>;
+type Extra = Omit<
+  Fixture,
+  'name' | 'group' | 'x' | 'y' | 'depth' | 'rotation' | 'dmxUniverse' | 'dmxChannel'
+>;
 interface Metadata {
   venue: Venue;
   units: Record<string, Extra>;
@@ -187,13 +193,21 @@ function readMetadata(root: Element): Metadata | null {
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
 
 function transform(node: Element, parent: number[]): number[] {
-  const matrix = content(node, 'Matrix');
-  if (!matrix) return parent;
+  const fields = children(node, 'Matrix');
+  if (!fields.length) return parent; // An omitted optional matrix is identity.
+  if (fields.length !== 1 || children(fields[0]).length)
+    throw Error('Expected one Matrix with four numeric triples.');
+  const matrix = fields[0].textContent?.trim() ?? '';
   if (!/^(\{[^{}]+\}\s*){4}$/.test(matrix)) throw new Error('Malformed MVR transform.');
   const local: number[] = [];
   for (const [, triple] of matrix.matchAll(/\{([^{}]+)\}/g)) {
     const values = triple.split(',');
-    if (values.length !== 3 || values.some((v) => !v.trim() || !Number.isFinite(Number(v)))) {
+    if (
+      values.length !== 3 ||
+      values.some(
+        (v) => !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(v.trim()) || !Number.isFinite(Number(v)),
+      )
+    ) {
       throw new Error('Invalid coordinate in MVR transform.');
     }
     local.push(...values.map(Number));
@@ -209,16 +223,36 @@ function transform(node: Element, parent: number[]): number[] {
     );
   });
   if (!world.every(Number.isFinite)) throw new Error('MVR transform exceeds the supported range.');
+  // A zero-length or collinear basis collapses every descendant on the
+  // same line or plane. Test normalized columns so unit scale is irrelevant.
+  const axes = [0, 3, 6].map((start) => {
+    const axis = world.slice(start, start + 3);
+    const length = Math.hypot(...axis);
+    return axis.map((n) => n / length);
+  });
+  const [[a, b, c], [d, e, f], [g, h, i]] = axes;
+  const determinant = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-10)
+    throw Error('Singular MVR transform. Check parent scale and basis vectors.');
   return world;
 }
 
-function addressOf(node: Element, warnings: Set<string>): [number, number] | undefined {
+function addressOf(node: Element, warnings: Set<string>, strict = false): [number, number] | undefined {
   const addresses = children(child(node, 'Addresses'), 'Address');
+  if (strict) {
+    if (children(node, 'Addresses').length > 1) throw Error('Multiple address lists.');
+    if (addresses.length > 1) throw Error('Multiple DMX addresses or breaks. Use a single-break profile.');
+    const key = addresses[0]?.getAttribute('break');
+    if (key !== null && key !== undefined && !/^0+$/.test(key)) throw Error('Missing primary DMX break 0.');
+  }
   if (addresses.length > 1)
     warnings.add('Only the primary DMX address was imported for fixtures with multiple breaks.');
   const selected = addresses.find((a) => (a.getAttribute('break') ?? '0') === '0') ?? addresses[0];
   const addr = selected?.textContent?.trim();
-  if (!addr || addr === '0') return;
+  if (!addr || addr === '0') {
+    if (strict) throw Error('Missing DMX address. Assign an address in the source rig.');
+    return;
+  }
   if (/^\d+\.\d+$/.test(addr)) {
     const [u, c] = addr.split('.').map(Number);
     return [u, c];
@@ -258,18 +292,67 @@ function generic(node: Element, id: string): Extra {
 const round = (n: number) => Math.round(n * 1e12) / 1e12 + 0;
 const fit = (original: number, size: number) => (size > original + 1e-9 ? Math.ceil(size) : original);
 
-export function importMvr(
+export class MvrImportError extends Error {
+  readonly issues: string[];
+  constructor(issues: string[]) {
+    super(
+      'MVR import blocked · ' + issues[0] + (issues.length > 1 ? ' (' + (issues.length - 1) + ' more)' : ''),
+    );
+    this.issues = issues;
+  }
+}
+// Compatibility reader for inspection tools. External profiles remain
+// disabled placeholders here. Production imports must use importMvrForStudio.
+export function importMvr(bytes: Uint8Array, fallback: Venue) {
+  return parseMvr(bytes, fallback, false);
+}
+export function importMvrForStudio(bytes: Uint8Array, fallback: Venue) {
+  try {
+    return parseMvr(bytes, fallback, true);
+  } catch (error) {
+    if (error instanceof MvrImportError) throw error;
+    throw new MvrImportError([error instanceof Error ? error.message : 'Unreadable MVR file.']);
+  }
+}
+
+function parseMvr(
   bytes: Uint8Array,
   fallback: Venue,
+  strict: boolean,
 ): { fixtures: Fixture[]; venue: Venue; warnings: string[] } {
   const root = readScene(bytes);
   const metadata = readMetadata(root);
   const warnings = new Set<string>();
+  const issues: string[] = [];
+  const issue = (label: string, message: string) => {
+    issues.push(label + ' · ' + message.slice(0, 500));
+  };
+  const describe = (node: Element) =>
+    node.localName +
+    ' ' +
+    (
+      node.getAttribute('name') ||
+      content(node, 'FixtureID') ||
+      node.getAttribute('uuid') ||
+      '(unnamed)'
+    ).slice(0, 128);
+  const mapped = new Set<string>();
+  const starts = new Map<string, string>();
   const objects: { node: Element; world: number[] }[] = [];
   const focuses = new Map<string, string>();
   function visit(node: Element, parent: number[], depth: number) {
     if (depth > 64) throw new Error('The MVR scene contains too many nested groups.');
-    const world = transform(node, parent);
+    let world: number[];
+    try {
+      if (strict && child(node, 'ChildPosition'))
+        throw Error('ChildPosition depends on a parent geometry. Bake this attachment into world space.');
+      if (strict && children(node, 'ChildList').length > 1) throw Error('Ambiguous child hierarchy.');
+      world = transform(node, parent);
+    } catch (error) {
+      throw new Error(
+        describe(node) + ' · ' + (error instanceof Error ? error.message : 'Invalid MVR transform.'),
+      );
+    }
     if (node.localName === 'Fixture') {
       if (objects.length >= 8192) throw new Error('A rig may contain up to 8,192 fixtures.');
       objects.push({ node, world });
@@ -281,6 +364,11 @@ export function importMvr(
   }
   for (const layer of children(child(child(root, 'Scene'), 'Layers'), 'Layer')) visit(layer, IDENTITY, 0);
   if (!objects.length) throw new Error('No fixtures found in the MVR scene.');
+
+  if (strict && root.getElementsByTagNameNS('*', 'Fixture').length !== objects.length)
+    throw Error('Some fixtures have no valid Layer or ChildList parent. Repair the MVR hierarchy.');
+  const specs = new Set(objects.map(({ node }) => content(node, 'GDTFSpec')).filter(Boolean));
+  const findMode = strict ? mvrProfiles(bytes, specs) : undefined;
 
   // Preserve real distances. Expand the stage if foreign coordinates fall
   // outside it, rather than snapping an entire truss to the same edge.
@@ -303,19 +391,38 @@ export function importMvr(
     if (uuid && ids.has(key)) throw new Error('Duplicate fixture UUID in the MVR scene.');
     ids.add(key);
     // A vendor profile assignment invalidates the saved generic personality.
-    const saved = UUID.test(uuid) && !content(node, 'GDTFSpec') ? metadata?.units[key] : undefined;
-    if (!saved)
+    const spec = content(node, 'GDTFSpec'),
+      mode = content(node, 'GDTFMode');
+    const saved = UUID.test(uuid) && !spec && !mode ? metadata?.units[key] : undefined;
+    const label = '#' + (i + 1) + ' ' + describe(node);
+    if (!saved && !strict)
       warnings.add(
         'External fixtures are disabled. Check generic profiles and patch before enabling. GDTFs and meshes are omitted.',
       );
     const extra = saved ?? generic(node, uuid || uuidV5('import/' + i, NS));
-    const address = addressOf(node, warnings);
+    let address: [number, number] | undefined;
+    try {
+      address = addressOf(node, warnings, strict);
+      if (
+        address &&
+        (!Number.isInteger(address[0]) ||
+          address[0] < 1 ||
+          address[0] > 32768 ||
+          address[1] < 1 ||
+          address[1] > 512)
+      )
+        throw Error('DMX address ' + address.join('.') + ' exceeds the patch range.');
+    } catch (error) {
+      if (!strict) throw error;
+      issue(label, error instanceof Error ? error.message : 'Invalid address.');
+      address = undefined;
+    }
     if (!address) warnings.add('Unaddressed fixtures are disabled at 1.1. Repatch them before enabling.');
     const group = content(node, 'Function').toLowerCase() as Fixture['group'];
     const focus = focuses.get(content(node, 'Focus').toLowerCase());
     const { id, profile, kind, ledCount, width, height, pan, tilt, watts, circuit, cable, outputTarget } =
       extra;
-    return {
+    const fixture: Fixture = {
       personality: extra.personality,
       optic: extra.optic,
       zoom: extra.zoom,
@@ -344,7 +451,61 @@ export function importMvr(
       dmxChannel: address?.[1] ?? 1,
       enabled: address ? extra.enabled : false,
     };
+    if (!strict) return fixture;
+    if (node.getAttribute('multipatch'))
+      issue(label, 'Multipatch requires a shared fixture identity. Resolve it before import.');
+    if (children(node, 'GDTFSpec').length > 1 || children(node, 'GDTFMode').length > 1)
+      issue(label, 'Multiple GDTF assignments.');
+    if (content(node, 'Focus') && focus === undefined) issue(label, 'Unresolved Focus reference.');
+    if (!child(node, 'Matrix')) warnings.add('Fixtures without a Matrix inherit the parent origin.');
+    if (Math.abs(m[1]) + Math.abs(m[3]) + Math.abs(m[5]) + Math.abs(m[7]) > 1e-7)
+      warnings.add(
+        'Studio retains position and planar roll. Review full 3D orientations in the source plot.',
+      );
+    if (address) {
+      const at = address.join('.');
+      const earlier = starts.get(at);
+      if (earlier) issue(label, 'Duplicate DMX address ' + at + ' with ' + earlier + '.');
+      else starts.set(at, label);
+    }
+    if (saved) {
+      if (address) mapped.add(id);
+      return fixture;
+    }
+    try {
+      const p = findMode!(spec, mode);
+      const resolved = applyPersonality(fixture, p, false);
+      if (address) mapped.add(id);
+      warnings.add(
+        'Embedded GDTF profiles are disabled. Check each mode and channel against the fixture manual before enabling. Meshes are omitted.',
+      );
+      const off = p.channels.flatMap((c, j) => (c.role === 'off' ? [j + 1] : []));
+      if (off.length)
+        warnings.add(
+          p.name +
+            ' · ' +
+            p.mode +
+            ' · ' +
+            off.length +
+            ' off slots send zero (' +
+            off.slice(0, 12).join(', ') +
+            (off.length > 12 ? '…' : '') +
+            ').',
+        );
+      return resolved;
+    } catch (error) {
+      issue(label, error instanceof Error ? error.message : 'Could not map the selected GDTF mode.');
+      return fixture;
+    }
   });
+  if (strict) {
+    const patch = buildPatch(fixtures.filter((f) => mapped.has(f.id)));
+    for (const row of patch.rows)
+      for (const error of row.errors)
+        issue(row.fixture.name + ' · ' + row.fixture.dmxUniverse + '.' + row.fixture.dmxChannel, error);
+    if (!patch.valid && !issues.length) issues.push(...patch.errors);
+    if (issues.length) throw new MvrImportError(issues);
+  }
   validateRig(fixtures, venue);
   return { fixtures, venue, warnings: [...warnings] };
 }

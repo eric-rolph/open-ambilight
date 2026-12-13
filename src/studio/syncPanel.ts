@@ -619,7 +619,7 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
     try {
       let lines: string;
       if (local) {
-        say('Drafting on this PC…');
+        say('Drafting with AI…');
         const response = await localRequest(
           'direct',
           { task: 'plan', brief, context: syncBrief(draft, pick.ids, options()) },

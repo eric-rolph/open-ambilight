@@ -440,7 +440,7 @@ export class Director {
       await this.setConcept(cached, signal);
       return;
     }
-    this.job = develop ? 'Scoring the return' : 'Composing locally';
+    this.job = develop ? 'Scoring the return' : 'Composing with AI';
     this.redraw();
     const moments =
       this.map?.moments.slice(0, 90) ??
@@ -487,7 +487,7 @@ export class Director {
       this.job = '';
       this.problem =
         e instanceof TypeError
-          ? 'Open the Windows launcher for local AI.'
+          ? 'Open the Windows launcher for AI.'
           : String(e instanceof Error ? e.message : e).slice(0, 150);
       this.redraw();
     }

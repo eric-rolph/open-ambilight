@@ -59,7 +59,7 @@ For one song, select it and choose **Song arc** above the stage. Edit the graph,
 For a full pass, open **Assistant → Song arcs** and choose an **Art direction**. Try **Full spectrum** on the three-song rehearsal. Studio measures Copper sky and Glacial bloom separately and leaves the silent Interlude alone. Cue starts, fades, programmed layers and playbacks stay in place.
 
 - **Score set** uses browser rules and the chosen style.
-- **Score with AI** in the local launcher uses the style and the **Direction for local AI** brief. Try “Open in cool, narrow pools. Pull motion back before each drop. Save the widest gold hit for the last return.” Each song gets its own pass. The model receives cue measurements, timing and settings, with audio staying on this computer.
+- **Score with AI** in the local launcher uses the style and the **AI direction** brief from [AI connections](ai-connections.md). Try “Open in cool, narrow pools. Pull motion back before each drop. Save the widest gold hit for the last return.” Each song gets its own pass. The model receives cue measurements, timing and settings, with audio staying on this computer.
 
 Both modes skip songs marked **Skip**, silent clocks and locked cues. Kept layer colors carry through. Relink missing files under **Music** first. Cancelling or encountering an error leaves the whole set unchanged.
 

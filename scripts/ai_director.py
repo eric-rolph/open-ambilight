@@ -1,4 +1,4 @@
-"""Open Ambilight's local lighting director. No web services, credentials or audio capture."""
+"""Local-first lighting director with optional per-tab model connections."""
 import colorsys
 import hashlib
 import json
@@ -287,13 +287,13 @@ Format: "Quiet Resolve 0B1938 F2D499 93B882 mirror center 32 06"."""
 def _text(value, low, high):
     if (not isinstance(value, str) or not low <= len(value.strip()) <= high
             or re.search(r"[\x00-\x1f<>]|(.{1,10})\1{4,}", value)):
-        raise ModelError("The local model returned invalid design text. Check its loaded configuration.")
+        raise ModelError("The model returned invalid design text. Check its loaded configuration.")
     return value.strip()
 
 
 def parse_score(data, roles, model=MODEL):
     if not isinstance(data, dict) or set(data) != {"title", "story", *SCENES}:
-        raise ModelError("The local model did not produce the complete eight-scene score.")
+        raise ModelError("The model did not produce the complete eight-scene score.")
     title = _text(data["title"], 3, 60)
     story = _text(data["story"], 20, 230)
     looks = []
@@ -301,7 +301,7 @@ def parse_score(data, roles, model=MODEL):
         line = data[scene]
         match = re.fullmatch(look_pattern(roles), line) if isinstance(line, str) and len(line) <= 100 else None
         if not match or match[6] not in roles:
-            raise ModelError(f"The local model returned an invalid {scene} look.")
+            raise ModelError(f"The model returned an invalid {scene} look.")
         looks.append({
             "scene": scene, "name": _text(match[1], 5, 31), "colors": ["#" + match[i] for i in (2, 3, 4)],
             "effect": match[5], "lead": match[6], "level": int(match[7]) / 100, "speed": int(match[8]) / 10,
@@ -342,7 +342,7 @@ def _penalty(score, brief):
         repeated += 2
     if looks[4]["effect"] == looks[6]["effect"] or palettes[4] == palettes[6]:
         repeated += 3
-    if len(set(palettes)) < 5 or len({l["effect"] for l in looks}) < 4:
+    if len(set(palettes)) < 5 or len({look["effect"] for look in looks}) < 4:
         repeated += 3
     if not re.search(r"mono|gr[ae]y|white|neutral|desaturat", brief, re.I):
         def chromatic(color):
@@ -390,29 +390,31 @@ def _sketch(prompt):
             for s, (a, b, c) in zip(SCENES, shifts)]
 
 
-def direct(data):
+def direct(data, *, complete=None, override=None):
+    complete = complete or _complete
+    quick_model = override or MODEL
     if isinstance(data, dict) and data.get("task") == "arc":
         if __package__:
             from .arc_plan import suggest_arc
         else:
             from arc_plan import suggest_arc
-        return suggest_arc(data, MODEL, _complete, ModelError)
+        return suggest_arc(data, quick_model, complete, ModelError)
     if isinstance(data, dict) and data.get("task") == "plan":
         if __package__:
             from .show_plan import suggest_plan
         else:
             from show_plan import suggest_plan
-        return suggest_plan(data, MODEL, _complete, ModelError)
+        return suggest_plan(data, quick_model, complete, ModelError)
     if isinstance(data, dict) and data.get("task") == "revision":
         if __package__:
             from .creative_edit import suggest
         else:
             from creative_edit import suggest
-        return suggest(data, MODEL, _complete, ModelError)
+        return suggest(data, quick_model, complete, ModelError)
     prompt = evidence(data)
     roles = prompt["roles"]
     deep = data.get("deep", False)
-    model = DETAILED_MODEL if deep else MODEL
+    model = override or (DETAILED_MODEL if deep else MODEL)
     if not deep:
         prompt["sketch"] = _sketch(prompt)
     # Inkling consumes reasoning tokens even at the lowest effort. Reserve more
@@ -437,7 +439,7 @@ def direct(data):
             payload["messages"][1]["content"] = json.dumps(_revision(prompt), separators=(",", ":"), ensure_ascii=False)
             payload["response_format"]["json_schema"]["schema"] = score_schema(roles, revise=True)
         try:
-            candidate = _complete(payload)
+            candidate = complete(payload)
         except ModelError:
             if best is not None:
                 return best
@@ -487,7 +489,7 @@ class DirectorHandler(BaseHTTPRequestHandler):
 
     def _allowed(self):
         return (
-            self.path in ("/api/track", "/api/direct")
+            self.path in ("/api/track", "/api/direct", "/api/models", "/api/routed")
             and self.headers.get_all("Host") == [f"{HOST}:{PORT}"]
             and self.headers.get_all("Origin") == [ORIGIN]
             and "Transfer-Encoding" not in self.headers
@@ -513,13 +515,19 @@ class DirectorHandler(BaseHTTPRequestHandler):
             if data != {}:
                 return self._reply(400, {"error": "Send an empty JSON object to request the local track."})
             return self._reply(200, self.server.spotify.read())
+        if self.path == "/api/models":
+            try:
+                return self._reply(200, self.server.routes.configure(data))
+            except (ValueError, self.server.provider_error) as exc:
+                return self._reply(400, {"error": str(exc)})
         gate = self.server.generating
-        if isinstance(data, dict) and data.get("deep") is True and DETAILED_MODEL != MODEL:
+        if self.path == "/api/direct" and isinstance(data, dict) and data.get("deep") is True and DETAILED_MODEL != MODEL:
             gate = self.server.detail_gate
         if not gate.acquire(blocking=False):
             return self._reply(429, {"error": "The local director is still designing a score."})
         try:
-            result = direct(data)
+            result = (self.server.routes.request(data, direct, ModelError)
+                      if self.path == "/api/routed" else direct(data))
         except ValueError as exc:
             return self._reply(400, {"error": str(exc)})
         except ModelError as exc:
@@ -533,6 +541,12 @@ class DirectorServer(ThreadingHTTPServer):
     allow_reuse_address = False
 
     def __init__(self):
+        if __package__:
+            from .model_routes import RouteBook, api
+        else:
+            from model_routes import RouteBook, api
+        self.routes = RouteBook()
+        self.provider_error = api.ProviderError
         self.spotify = SpotifyTimeline()
         self.generating = threading.Lock()
         self.detail_gate = threading.Lock()
@@ -540,8 +554,10 @@ class DirectorServer(ThreadingHTTPServer):
 
     def service_actions(self):
         self.spotify.reap()
+        self.routes.reap()
 
     def server_close(self):
+        self.routes.clear()
         self.spotify.reap(force=True)
         super().server_close()
 

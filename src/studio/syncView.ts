@@ -87,7 +87,7 @@ export function syncView(s: Show, title: string, local: boolean, monitor: boolea
  <div id="tc-ai-panel" hidden>
  <label>Direction<textarea id="tc-brief" rows="3" maxlength="1400" placeholder="Move the drop two frames earlier"></textarea></label>
  ${b('tc-ask', local ? 'Draft with AI' : 'Draft commands', 'Sparkles', 'cm-ai-button')}
- <small>${local ? 'Local model · selection, sections, tempo, frame rate, origin and links.' : 'Built-in English phrases run in your browser. The local launcher adds model suggestions.'}</small>
+ <small>${local ? 'Selected model · selection, sections, tempo, frame rate, origin and links.' : 'Built-in English phrases run in your browser. The local launcher adds model suggestions.'}</small>
  <div class="tc-line">${b('tc-early', 'Early drop') + b('tc-delay', 'Late build') + b('tc-lock', 'On beat')}</div>
  <label>Cue commands<textarea id="tc-lines" rows="3" placeholder="shift selected -2 frames" spellcheck="false"></textarea></label>
  ${b('tc-run', 'Preview edits', 'Play', 'cm-main')}

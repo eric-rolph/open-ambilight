@@ -70,7 +70,9 @@ const label = (p: Personality) => [p.manufacturer, p.name, p.mode].join(' · ');
 const modesIn = (fixtures: Fixture[]) =>
   Array.from(
     new Map(
-      fixtures.flatMap((f) => (f.personality ? [[JSON.stringify(f.personality), f.personality] as const] : [])),
+      fixtures.flatMap((f) =>
+        f.personality ? [[JSON.stringify(f.personality), f.personality] as const] : [],
+      ),
     ).values(),
   );
 function controls(p: Personality) {
@@ -129,6 +131,50 @@ export function applyModeToSelection(
   const targets = new Set(ids);
   const modified = fixtures.map((f) => (targets.has(f.id) ? applyPersonality(f, p, enabled) : f));
   return repatch ? autoPatch(modified) : modified;
+}
+/** Both import entry points can already be inside a modal. Keep that
+ * editor intact and let the operator inspect every rejected mode. */
+function reviewGdtf(modes: Personality[], skipped: string[]) {
+  const review = document.createElement('dialog');
+  review.className = 'wide';
+  review.setAttribute('aria-label', 'Review GDTF import');
+  const rows = modes.map((p) => {
+    const off = p.channels.filter((c) => c.role === 'off').length;
+    return (
+      '<li>' +
+      esc(p.mode) +
+      ' · ' +
+      p.channels.length +
+      ' channels' +
+      (off ? ' · ' + off + ' off' : '') +
+      '</li>'
+    );
+  });
+  review.innerHTML = `<div class="bar"><h2>Review GDTF import</h2></div>
+  <section style="overflow-wrap:anywhere">
+   <h3>Unavailable modes · ${skipped.length}</h3>
+   <ul>${skipped.map((error) => '<li>' + esc(error) + '</li>').join('')}</ul>
+   <h3>Supported drafts · ${modes.length}</h3>
+   <ul>${rows.join('')}</ul>
+   <p>Only the supported drafts can open in the profile editor. Review the channel assignments before applying a mode. Off slots transmit zero.</p>
+   <div class="row wrap"><button type="button" class="box" autofocus>Cancel</button>
+   <button type="button" class="primary">Open supported drafts</button></div>
+  </section>`;
+  return new Promise<boolean>((resolve) => {
+    review.querySelector<HTMLButtonElement>('.box')!.onclick = () => review.close();
+    review.querySelector<HTMLButtonElement>('.primary')!.onclick = () => review.close('accept');
+    review.addEventListener('keydown', (event) => event.stopPropagation());
+    review.addEventListener(
+      'close',
+      () => {
+        review.remove();
+        resolve(review.returnValue === 'accept');
+      },
+      { once: true },
+    );
+    document.body.append(review);
+    review.showModal();
+  });
 }
 export class ProfileDesk {
   private modes: Personality[] = [];
@@ -244,7 +290,8 @@ export class ProfileDesk {
     const p = this.read(false),
       count = integer('slotCount', 512);
     p.channels = p.channels.slice(0, count);
-    while (p.channels.length < count) p.channels.push({ name: 'Slot ' + (p.channels.length + 1), role: 'off' });
+    while (p.channels.length < count)
+      p.channels.push({ name: 'Slot ' + (p.channels.length + 1), role: 'off' });
     this.draft = p;
     this.draw();
   }
@@ -256,7 +303,13 @@ export class ProfileDesk {
     const binary = file.name.toLowerCase().endsWith('.gdtf');
     if (file.size > (binary ? 128 : 8) * 1024 * 1024)
       throw Error('Choose a GDTF up to 128 MB or a profile JSON up to 8 MB.');
-    if (binary) return importGdtf(new Uint8Array(await file.arrayBuffer()));
+    if (binary) {
+      const skipped: string[] = [];
+      const modes = importGdtf(new Uint8Array(await file.arrayBuffer()), skipped);
+      if (skipped.length && !(await reviewGdtf(modes, skipped)))
+        throw Error('Import cancelled. Your channel maps are unchanged.');
+      return modes;
+    }
     const text = await file.text();
     const value = JSON.parse(text);
     if (value && Array.isArray(value.channels)) {

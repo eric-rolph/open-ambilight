@@ -13,6 +13,10 @@ Press **U**, choose **Show → Patch studio**, or open [Nightfall · Touring rig
 
 Use **Modes** to choose a fixture or import a GDTF or JSON profile. Check the channel list against the installed mode. **Compare with new modes** runs all three placement policies using the new channel widths. **Replace modes** mutes replacements by default and can repatch them with the current Route settings. Verify power, focus and movement before enabling fixtures.
 
+When a GDTF file contains both supported and unavailable modes, **Review GDTF import** lists the rejected modes and explains each problem. Choose **Cancel** to leave the current draft untouched, or **Open supported drafts** to inspect the available modes. The reader supports one DMX break with up to 512 slots. An **Off** slot sends zero. Check reserved channels, wheels, shutter settings and device-specific functions in the manufacturer’s map. Importing a profile does not connect to a fixture.
+
+For a complete plot, see [MVR import checks](production-exchange.md#mvr-import-checks). A plot needs its exact named modes. Studio will stop if one of them is unavailable.
+
 Use **Details** for batch labels and circuits, or **Equipment** for single cells. Changing a group can change which cues light a fixture. Rehearse the affected scenes.
 
 In **AI**, paste commands directly or use **Draft with AI** in the Windows launcher. Check the selection and editable commands before clicking **Stage commands**. This example numbers the side washes, groups them eight per circuit and routes from universe 12.

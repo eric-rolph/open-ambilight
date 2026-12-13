@@ -71,6 +71,19 @@ In **Edit recorded take**, adjust event times in seconds, playback slots, action
 
 Effect timing is relative to show zero. The CSV, caption track and marker file are planning aids only. The MIDI file contains only [tempo, marker and end-of-track meta events](https://www.personal.kent.edu/~sbirch/Music_Production/MP-II/MIDI/midi_file_format.htm). It contains no notes, channel messages, device commands, machine control or triggers. Muted clips remain editable in the JSON. Read `README.txt` in the archive for a file inventory and any omitted secondary exports. Edits to secondary files do not change the authoritative JSON.
 
+## MVR import checks
+
+Open **Show → Import & paperwork → Import MVR**. Studio checks the file before replacing the current rig. If **Resolve MVR conflicts** appears, choose **Save full report**, correct the source plot and import again. The working show stays unchanged.
+
+- **Fixture identity and modes.** An unchanged Studio fixture can use its stored profile. For external fixtures, include a GDTF archive at the root of the MVR. Set `GDTFSpec` to its filename with or without the `.gdtf` extension. Set `GDTFMode` to the exact mode name. Missing, ambiguous and unsupported assignments block import. A new external assignment supersedes the Studio profile.
+- **Placement.** Layer, group and fixture matrices compose in scene order. An omitted matrix inherits the parent space. An empty, malformed or singular matrix blocks import. Resolve broken references and bake animated `ChildPosition` attachments into world-space transforms in the authoring application.
+- **Patch.** Supply a primary address on break 0. Studio checks the entire channel footprint, including gaps in a mode and disabled fixtures. For example, a five-channel mode at `1.004` occupies slots 4 through 8. A second fixture at `1.008` conflicts. Resolve multipatch and multiple breaks before importing.
+- **After import.** Embedded GDTF assignments start disabled. Check the channel map and each **Off** slot in [Patch Studio](patch-studio.md) against the actual mode. Verify focus, groups and rotation before enabling fixtures.
+
+The exchange covers fixture positions and planar roll. Studio may enlarge the venue or shift the floor to retain distances. It does not reproduce full 3D orientation, truss constraints or vendor meshes. MVR exports carry Studio metadata and the standard layout and address fields. They do not embed vendor GDTF files. Keep the source plot and original fixture files alongside a full Studio production archive.
+
+See the [MVR fixture definition](https://github.com/mvrdevelopment/spec/blob/main/mvr-spec.md#node-definition-fixture) and [GDTF specification](https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md).
+
 ## Editing visual previews in OpenTimelineIO
 
 1. Choose **OpenTimelineIO** or extract `effects/previews.otio` from the production ZIP.

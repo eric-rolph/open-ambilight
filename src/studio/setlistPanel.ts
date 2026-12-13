@@ -1,3 +1,4 @@
+import { connectionLabel } from './modelConnection';
 import { openArc } from './arcPanel';
 import { visibleColors } from './arcColor';
 import { equalTreatment } from './arcPlan';
@@ -431,14 +432,14 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
      <small>Add .show.json or .production.zip files. Music stays local and needs relinking after reopening.</small></div>`;
     } else {
       q('inspect').innerHTML = `<div class="sl-group"><h3>Set assistant</h3>
-    ${launch && !plan ? `<label>Direction for local AI<textarea rows="3" id="sl-brief" maxlength="1600" placeholder="Score each song. Save rainbow for the biggest climax. Keep the opening dark and still.">${esc(brief)}</textarea></label>${button('ask', 'Draft commands', 'Sparkles', 'box', 'Draft editable set commands with local AI')}` : ''}
+    ${launch && !plan ? `<label>AI direction · ${esc(connectionLabel())}<textarea rows="3" id="sl-brief" maxlength="1600" placeholder="Score each song. Save rainbow for the biggest climax. Keep the opening dark and still.">${esc(brief)}</textarea></label>${button('ask', 'Draft commands', 'Sparkles', 'box', 'Draft editable set commands with AI')}` : ''}
     ${launch && plan && brief ? `<small>${esc(brief)}</small>` : ''}
     ${
       !plan
         ? `<div class="sl-score-arcs">
     <h3>Score from music</h3><small>Build a Song arc for each enabled recording. Locked cues, skipped songs and silent clocks stay as they are.</small>
     <label>Art direction<select id="sl-arc-style">${opts(arcStyles, arcStyle)}</select></label>
-    <div class="sl-row">${button('arcScore', 'Score set', 'Waves', 'box', 'Score enabled songs from music')}${launch ? button('arcAI', 'Score with AI', 'Sparkles', 'box', 'Score enabled songs with local AI and the brief above') : ''}</div>
+    <div class="sl-row">${button('arcScore', 'Score set', 'Waves', 'box', 'Score enabled songs from music')}${launch ? button('arcAI', 'Score with AI', 'Sparkles', 'box', 'Score enabled songs with AI and the brief above') : ''}</div>
     <small id="sl-progress" role="status"></small></div>`
         : ''
     }
@@ -462,7 +463,7 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
     ${
       plan.refined
         ? `<details class="sl-revisions" ${revising ? 'open' : ''}><summary>Revise draft</summary><small>Use song numbers from the proposed order.</small>
-      ${launch ? `<label>Ask local AI<textarea id="sl-revise-brief" rows="2" maxlength="1600" placeholder="Keep the lead layer colors in the first drop of song 2.">${esc(question)}</textarea></label>${button('reviseAI', 'Suggest changes', 'Sparkles', 'box')}` : ''}
+      ${launch ? `<label>Ask AI<textarea id="sl-revise-brief" rows="2" maxlength="1600" placeholder="Keep the lead layer colors in the first drop of song 2.">${esc(question)}</textarea></label>${button('reviseAI', 'Suggest changes', 'Sparkles', 'box')}` : ''}
       <label>Additional commands<textarea id="sl-additions" rows="3" spellcheck="false" placeholder="song 2 cue first-drop layer lead keep color">${esc(pending)}</textarea></label>
       ${button('revisePlan', 'Add to draft', 'Plus', 'box')}</details>`
         : ''
@@ -950,7 +951,7 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
       const additions = q('additions');
       if (additions.value.trim() && !confirm('Replace the pending additional commands?')) return;
       return work(async (signal) => {
-        note('Drafting changes locally…');
+        note('Drafting changes…');
         const suggestion = await suggestSetPlan(base, q('revise-brief').value, signal);
         signal.throwIfAborted();
         additions.value = suggestion;
@@ -1234,7 +1235,7 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
     if (a === 'review') return review();
     if (a === 'ask') {
       return work(async (signal) => {
-        note('Drafting locally…');
+        note('Drafting with AI…');
         const result = await suggestSetPlan(list, brief, signal);
         signal.throwIfAborted();
         steps = result;

@@ -1,3 +1,7 @@
+import { openCircuitBook } from './circuitBookPanel';
+import { openModels } from './modelPanel';
+import { recentModel } from './modelConnection';
+import { openChangeBook } from './changeBookPanel';
 import { editedColor, keepLayerColor } from './arcColor';
 import '@fontsource-variable/inter';
 import './studio.css';
@@ -106,7 +110,14 @@ import { ConsoleInput } from './consoleInput';
 import { DmxOutput } from './dmx';
 import { StripOutput, stripOptions } from './strip';
 import { autoPatch, buildPatch } from './patch';
-import { importCsv, importMvr, exportCsv, exportMvr, exportCueCsv } from './exchange';
+import {
+  importCsv,
+  importMvrForStudio,
+  MvrImportError,
+  exportCsv,
+  exportMvr,
+  exportCueCsv,
+} from './exchange';
 import { printPlan } from './paper';
 import {
   byId,
@@ -417,6 +428,20 @@ const playbacks = new PlaybackDesk({
       executor: x.slot,
       executorStep: step(),
     })),
+});
+window.addEventListener('studio-model-response', () => {
+  const result = recentModel();
+  if (!result?.fallback) return;
+  const message = 'Fallback in use · ' + result.used.provider + ' / ' + result.used.model;
+  const modal = Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]')).at(-1);
+  if (!modal) return toast(message, 6500);
+  modal.querySelector('.mp-notice')?.remove();
+  const notice = document.createElement('div');
+  notice.className = 'mp-notice';
+  notice.setAttribute('role', 'status');
+  notice.textContent = message;
+  modal.append(notice);
+  setTimeout(() => notice.remove(), 6500);
 });
 function previewDesk(fn: ReturnType<typeof openAssistant>) {
   graphics.close();
@@ -1068,7 +1093,27 @@ function load(type: string, accept: string) {
       }
       if (type === 'csv') replaceRig(importCsv(await f.text()));
       if (type === 'mvr') {
-        const data = importMvr(new Uint8Array(await f.arrayBuffer()), s.venue);
+        let data;
+        try {
+          data = importMvrForStudio(new Uint8Array(await f.arrayBuffer()), s.venue);
+        } catch (error) {
+          if (!(error instanceof MvrImportError)) throw error;
+          const issues = error.issues;
+          open(
+            'Resolve MVR conflicts',
+            `<p>The current rig is unchanged. Resolve the following ${issues.length} issues in the source and import again.</p>
+          <button type="button" class="box" id="mvrDownload">Save full report</button>
+          <ol>${issues
+            .slice(0, 50)
+            .map((issue) => '<li>' + esc(issue) + '</li>')
+            .join('')}</ol>
+          ${issues.length > 50 ? '<p>Showing the first 50 conflicts.</p>' : ''}`,
+            true,
+          );
+          byId('mvrDownload').onclick = () =>
+            download('MVR conflicts.txt', issues.join('\r\n'), 'text/plain');
+          return;
+        }
         notLive();
         replaceRig(data.fixtures, data.venue);
         if (data.warnings.length)
@@ -2521,6 +2566,9 @@ async function act(action: string) {
   if (
     [
       'tour',
+      'models',
+      'changes',
+      'circuits',
       'patchStudio',
       'motion',
       'arc',
@@ -2699,8 +2747,29 @@ async function act(action: string) {
       toast('Live looks stored in ' + name + '. Undo restores the cue.');
       return;
     }
+    case 'models':
+      notLive();
+      return openModels(() => {
+        if (director) board(director);
+      });
+    case 'circuits': {
+      if (locked() || mode === 'live' || director || chase || msc) return menus.circuits(s.fixtures);
+      const stamp = JSON.stringify(s);
+      openCircuitBook(s, (next) => {
+        notLive();
+        if (mode === 'live' || director || chase || msc || JSON.stringify(s) !== stamp)
+          throw Error('The show changed. Reopen Circuit schedule.');
+        s = history.show = validateShow(next);
+        previous = undefined;
+        commit(true, true);
+        toast('Circuit data updated · Undo to restore the previous fixture details.');
+      });
+      return;
+    }
+    case 'changes':
+      return openChangeBook(mode === 'live' ? playbacks.materialize() : s);
     case 'project':
-      return menus.project(s, history.saved);
+      return menus.project(s, history.saved, patch);
     case 'help':
       return menus.guide();
     case 'new':
@@ -3301,8 +3370,6 @@ async function act(action: string) {
       dialog.close();
       commit(true, true);
       return;
-    case 'circuits':
-      return menus.circuits(s.fixtures);
     case 'venue':
       return menus.venue(s);
     case 'prevPage':

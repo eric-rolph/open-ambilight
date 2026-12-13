@@ -31,7 +31,7 @@ With a running local model, choose **Recommend with AI**. Try “Keep the moving
 
 ## Match your own plot
 
-Pick a destination template or choose **Open rig** for a Studio show, a [rig or whole production package](production-exchange.md), a saved map, a Studio fixture CSV or an MVR file. CSV uses the source venue dimensions. MVR reads the supported layout and address subset. Verify fixture modes and scenery after import.
+Pick a destination template or choose **Open rig** for a Studio show, a [rig or whole production package](production-exchange.md), a saved map, a Studio fixture CSV or an MVR file. CSV uses the source venue dimensions. [MVR import checks](production-exchange.md#mvr-import-checks) run before a destination replaces the current transfer draft. Fix unmapped profiles, broken transforms and overlapping addresses in the source file. External GDTF fixtures start disabled. Verify modes, orientation and scenery before mapping cues.
 
 | Match fixtures | How automatic assignments work |
 | --- | --- |

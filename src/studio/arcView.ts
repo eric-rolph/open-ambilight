@@ -1,3 +1,4 @@
+import { connectionLabel } from './modelConnection';
 import { filterOptions } from './arcLayers';
 import { icon, esc, opts, pad, type Icon } from './ui';
 import { cameraAngles } from './gpu/camera';
@@ -76,10 +77,10 @@ export function arcView(
  <div id="arc-direct-panel" hidden>
  <div class="arc-row"><label>Art direction${list('style', 'Scoring style', arcStyles, 'festival')}</label>${b('compose', 'Score', 'Waves', 'cm-box', 'Score from music with browser rules')}</div>
  <p>Score uses the selected style and musical evidence for each unlocked cue.</p>
- <label>${local ? 'Direction for local AI' : 'Cue directions'}<textarea id="arc-brief" rows="4" maxlength="1600" placeholder="${local ? 'Keep the opening icy and still. Widen each return. Save gold for the final drop.' : 'First drop glacier strike 95%&#10;Finale gold width 100'}"></textarea></label>
+ <label>${local ? esc('AI · '+connectionLabel()) : 'Cue directions'}<textarea id="arc-brief" rows="4" maxlength="1600" placeholder="${local ? 'Keep the opening icy and still. Widen each return. Save gold for the final drop.' : 'First drop glacier strike 95%&#10;Finale gold width 100'}"></textarea></label>
  <div class="arc-row arc-prompts">${b('peaks', 'Two drops') + b('build', 'Build') + b('rainbow', 'Rainbow')}</div>
  ${b('ask', local ? 'Draft with AI' : 'Preview directions', 'Sparkles', 'cm-ai-button')}
- <small>${local ? 'The local model gets cue measurements and settings only, plus your brief. Review its choices before applying.' : 'Browser phrases work offline. For free-form requests use the local AI launcher.'}</small>
+ <small>${local ? 'The selected model gets cue measurements and settings only, plus your brief. Review its choices before applying.' : 'Browser phrases work offline. For free-form requests use the AI launcher.'}</small>
  <div class="arc-note" id="arc-summary" hidden><b id="arc-title"></b><p id="arc-story"></p></div>
  <details><summary>Examples and controls</summary><p>Choose Whole song for a full draft. Use This cue to change a single entrance. Try “Selected motion 40” or “Strongest hit rainbow strike”. Give a separate direction on each line. Click a cue to edit the result.</p></details>
  </div>

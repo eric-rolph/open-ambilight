@@ -126,7 +126,7 @@ Choose a palette from `source`, `ember`, `glacier`, `orchid`, `citrus`, `lagoon`
 
 Changing a layer color directly while an arc palette is active automatically keeps that layer’s color. Check **Color source** in the review. For a stored playback, try `executor 4 step 2 arc motion 35` or `executor 4 step all layer lead follow arc`. For a [set list](set-lists.md#score-existing-songs-and-refine-the-draft), prefix the cue command with a song selector, such as `song 1 cue first-drop arc glacier`.
 
-With **Ask local AI**, try “Protect the lead color on cue 9” or “Let the lead layer follow the song arc on the drops.” To adjust a single pending arc edit, choose **Revise these steps** and ask “Change the width to 45% instead.” The other controls and target carry over.
+With **Ask AI**, try “Protect the lead color on cue 9” or “Let the lead layer follow the song arc on the drops.” To adjust a single pending arc edit, choose **Revise these steps** and ask “Change the width to 45% instead.” The other controls and target carry over.
 
 ### Cues and layers
 
@@ -311,7 +311,7 @@ Use the piece number shown in [Set designer](stage-geometry.md) or `last` for P.
 
 ## Local AI and offline use
 
-Manual steps and examples run in Studio without a model. For **Ask local AI**, use the [Windows launcher with LM Studio](../STUDIO.md#local-model-setup). The default model is `qwen2.5-3b-instruct`. Describe the target and change in up to 1,600 characters, then choose **Draft with AI**. **Ctrl/Cmd+Enter** in the brief drafts a plan. **Revise these steps** includes your previous draft. The returned list replaces the editor contents and opens a preview. Save a draft first if you want to keep it.
+Manual steps and examples run in Studio without a model. For **Ask AI**, use the Windows launcher and choose [AI connections](ai-connections.md). The default model is `qwen2.5-3b-instruct`. Describe the target and change in up to 1,600 characters, then choose **Draft with AI**. **Ctrl/Cmd+Enter** in the brief drafts a plan. **Revise these steps** includes your previous draft. The returned list replaces the editor contents and opens a preview. Save a draft first if you want to keep it.
 
 The local service receives the brief and a summary of up to 6,000 characters including any requested draft. This can include cue and fixture names, timing, levels, colors, up to 16 shared palette names and types, up to eight playback summaries and up to ten set pieces with dimensions. The summary omits recorded gestures, internal IDs, mesh filenames and vertex data. Audio stays in Studio. AI drafting supports a subset of the commands. Studio validates both kinds of draft with the same planner. If a suggestion misses a detail or the model is unavailable, edit the lines directly.
 

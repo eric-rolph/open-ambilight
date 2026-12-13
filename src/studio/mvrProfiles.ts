@@ -1,0 +1,76 @@
+import { unzipSync } from 'fflate';
+import { readGdtfModes, type GdtfMode } from './fixtureImport';
+import { validatePersonality, type Personality } from './personalities';
+/** The enclosing MVR may contain hundreds of unrelated meshes, fixture
+ * descriptions and vendor files. Read only the named GDTFs; never look
+ * outside this archive or resolve a fixture name to a network resource. */
+export function mvrProfiles(bytes: Uint8Array, specs: Set<string>) {
+  const wanted = new Set<string>();
+  const filename = (spec: string) => (/\.gdtf$/i.test(spec) ? spec : spec + '.gdtf');
+  for (const spec of specs) {
+    if (spec.length > 512 || /[\\/\x00-\x1f]/.test(spec))
+      throw Error('Use a GDTF filename at the root of the MVR archive.');
+    wanted.add(filename(spec));
+  }
+  if (wanted.size > 256) throw Error('Reduce this rig to 256 distinct linked GDTF files.');
+  const seen = new Set<string>();
+  let size = 0;
+  const files = wanted.size
+    ? unzipSync(bytes, {
+        filter: (entry) => {
+          if (!wanted.has(entry.name)) return false;
+          if (seen.has(entry.name)) throw Error('Duplicate GDTF in MVR · ' + entry.name);
+          seen.add(entry.name);
+          size += entry.originalSize;
+          if (size > 64 * 1024 * 1024) throw Error('The linked GDTF archives exceed 64 MiB.');
+          return true;
+        },
+      })
+    : {};
+  const budget = { remaining: 32 * 1024 * 1024 };
+  const catalog = new Map<string, GdtfMode[] | string>();
+  const validated = new Map<GdtfMode, Personality>();
+  return (spec: string, mode: string): Personality => {
+    if (!spec)
+      throw Error(
+        mode
+          ? 'No GDTFSpec for “' + mode + '”.'
+          : 'No fixture profile. Assign a GDTFSpec and GDTFMode in the source rig.',
+      );
+    if (!mode) throw Error('Missing GDTFMode for “' + spec + '”.');
+    const name = filename(spec);
+    if (!seen.has(name)) throw Error('Missing embedded “' + name + '” for mode “' + mode + '”.');
+    let modes = catalog.get(name);
+    if (!modes) {
+      try {
+        modes = readGdtfModes(files[name], budget);
+      } catch (error) {
+        modes = name + ' · ' + (error instanceof Error ? error.message : 'Unreadable GDTF.');
+      }
+      catalog.set(name, modes);
+    }
+    if (typeof modes === 'string') throw Error(modes);
+    const matches = modes.filter((m) => m.name === mode);
+    if (!matches.length)
+      throw Error(
+        'Unknown GDTF mode “' +
+          mode +
+          '” in ' +
+          name +
+          '. Available modes include ' +
+          modes
+            .slice(0, 4)
+            .map((m) => m.name.slice(0, 128))
+            .join(', ') +
+          '.',
+      );
+    if (matches.length > 1) throw Error('Ambiguous GDTF mode “' + mode + '” in ' + name + '.');
+    const match = matches[0];
+    if (!match.profile) throw Error(name + ' · ' + mode + ' · ' + match.error);
+    if (!validated.has(match)) {
+      validatePersonality(match.profile);
+      validated.set(match, match.profile);
+    }
+    return validated.get(match)!;
+  };
+}

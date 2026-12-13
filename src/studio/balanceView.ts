@@ -99,8 +99,8 @@ export function balanceView(
   </div>
   <div class="bm-compose">
    <div class="bm-line"><h3>${icon(ai ? 'Sparkles' : 'SlidersHorizontal')}<span id="bm-heading">${ai ? 'Balance assistant' : 'Balance commands'}</span></h3>${btn('sample', null, 'Example')}</div>
-   ${ai ? `<div class="bm-request"><input id="bm-brief" aria-label="Request a balance edit" placeholder="Dim the wall, keep the heads…" maxlength="1600">${btn('ask', 'Sparkles', 'Draft', 'Draft with local AI')}</div>` : ''}
-   ${ai ? '' : '<small class="bm-note">The Windows launcher adds local AI drafts.</small>'}
+   ${ai ? `<div class="bm-request"><input id="bm-brief" aria-label="Request a balance edit" placeholder="Dim the wall, keep the heads…" maxlength="1600">${btn('ask', 'Sparkles', 'Draft', 'Draft with AI')}</div>` : ''}
+   ${ai ? '' : '<small class="bm-note">The Windows launcher adds AI drafts.</small>'}
    <textarea rows="2" id="bm-lines" aria-label="Editable balance commands" autocomplete="off" spellcheck="false"></textarea>
    <div class="bm-action"><span id="bm-status" role="status"></span>${btn('try', 'Play', 'Preview', 'Apply commands to the preview only')}</div>
   </div>

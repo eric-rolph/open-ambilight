@@ -556,7 +556,7 @@ export function openArc(
         task.signal,
         (n, total) => {
           el('ask').textContent = 'Cancel · ' + n + ' / ' + total;
-          say('Scoring on this computer. Pass ' + n + ' of ' + total + '.');
+          say('Scoring with AI · Pass ' + n + ' of ' + total + '.');
         },
       );
       if (!task.signal.aborted && ready()) changeShow(plan.show, plan);

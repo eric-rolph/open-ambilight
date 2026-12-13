@@ -944,6 +944,6 @@ export async function suggestPlan(
     !reply.commands.length ||
     !reply.commands.every((c: unknown) => typeof c === 'string' && c.trim().length > 0 && !/[\r\n]/.test(c))
   )
-    throw Error('No plan returned. Check the local model and the Studio launcher.');
+    throw Error('No plan returned. Check the selected model and the Studio launcher.');
   return planSteps(reply.commands.join('\n')).join('\n');
 }

@@ -2,6 +2,10 @@
 
 [Studio](https://eric-rolph.github.io/open-ambilight/) · [120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=strip&at=99) · [400-fixture festival](https://eric-rolph.github.io/open-ambilight/?show=festival&at=39) · [Classic](https://eric-rolph.github.io/open-ambilight-classic/) · [Professional workflows and limits](https://github.com/eric-rolph/open-ambilight/blob/main/WORKFLOWS.md)
 
+## Choose a workflow
+
+Click the show name for **All tools**, **Design**, **Program** or **Live prep**. Search by task across the entire menu. Use the [circuit schedule](docs/circuit-book.md) to edit planning data and [Rehearsal changes](docs/rehearsal-diff.md) to review the current show against an earlier snapshot. Review [production scope and acceptance checks](docs/production-readiness.md) before choosing which system runs the performance.
+
 ## Create your first show
 
 1. Choose **New show**, pick a template and name the show. The six cards are shortcuts. **All templates** also includes Halloween, a DJ booth, a 200,000-pixel wall and other rigs. **Start with** offers editable cues, a file, live sound or manual playback. Export your current project first to keep a separate copy.
@@ -57,7 +61,7 @@ The two links share a separate example autosave. Return to the [main workspace](
 Open [AI Director](http://127.0.0.1:5191/#director) or run `python scripts/launch_studio.py --director` after building the app. This command starts the local services and opens the music workspace. The show starts in Preview. Leave the launcher window open. The ordinary Studio launcher still opens Design.
 
 1. Start with Nightfall, choose **Demo track → Spotify Desktop**, or load a local file from the music row. For Nightfall, listen at 00:30, 00:45, 01:15 and 01:45. Watch how the stage contracts before the kick returns. The indicator above the stage counts down the last 16 beats to a mapped change.
-2. Pick **Quick** for a first pass with Qwen 2.5, **Detailed** for a slower pass with Inkling, or **Browser · no model** for local rules alone. The status under **Generate show** identifies the model that actually wrote the score. A built-in design plays while the first model response is pending. Changes of style or model automatically start a new interpretation.
+2. With the default connection, pick **Quick** for a first pass with Qwen 2.5, **Detailed** for a slower pass with Inkling, or **Browser · no model** for local rules alone. The status under **Generate show** identifies the model that actually wrote the score. A built-in design plays while the first model response is pending. Changes of style or model automatically start a new interpretation.
 3. Try this creative brief, then press **Generate show**. “Make a single violet thread climb the towers. Cut to almost nothing before the kick. Flood the floor with coral at the first drop. Save the rainbow for the final release.”
 4. Use **Harmony** to audition a whole-show color relationship. **Original** restores the generated choices. **Spectrum** can follow the story, force rainbow releases at both peaks, save the rainbow for a climax, or keep the design inside the palette. A track with no detected climax can finish without a rainbow. **Contrast** controls how far the quiet passages pull back. **Motion** adjusts speed.
 5. The story on the left shows eight possible looks. A song only uses those supported by the section map. Click a look to hold it. Click **Held** to follow the song again. Click the colored timeline blocks to seek within a file or Nightfall. **Hit drop** inserts a downbeat accent at the playhead. The Listening panel explains the current change and identifies the leading group.
@@ -69,7 +73,7 @@ A local song gets a full scan in a browser worker. The scanner examines the open
 
 Spotify Desktop and other live sources arrive in real time. On a first listen, the director needs to hear the change before it can react. It compares the current attack with the last several bars and listens for tension, loss of bass and release. When Windows supplies a Spotify title and transport position, the session can remember detected or marked drops and pull back just before those hits on a repeat. The ruler identifies the Spotify clock or elapsed input clock. A source without track metadata cannot identify repeats reliably. After a substantial build or drop, a live performance can receive another model pass based on the recent music. The active look keeps playing during the rewrite.
 
-Timing runs separately from inference. The local model writes a title, a story, and eight lighting instructions with palette, movement, focus group, level and speed. The stage engine gives the other groups answering patterns, negative space and separate responses to kick, snare, bass and high frequencies. Model requests contain the track label, artist brief, selected style, group names, tempo and compact measurements. Raw audio stays outside the prompt. The director does not read lyrics, access Spotify credentials or call a hosted model.
+Timing runs separately from inference. The selected model writes a title, a story, and eight lighting instructions with palette, movement, focus group, level and speed. The stage engine gives the other groups answering patterns, negative space and separate responses to kick, snare, bass and high frequencies. Model requests contain the track label, artist brief, selected style, group names, tempo and compact measurements. Raw audio stays outside the prompt. Director does not read lyrics or access Spotify credentials. A hosted model receives show data only after you choose a cloud connection.
 
 ### Edit the color and motion
 
@@ -77,9 +81,11 @@ In **Design**, press the layer's **Color palette** control. Drag the hue slider 
 
 ### Local model setup
 
+**AI Director → AI connections** lets you choose a local model, a cloud account and an optional fallback. [Configure model discovery, keys and privacy](docs/ai-connections.md). A selected connection applies to both Quick and Detailed. It also handles the other Studio assistants in this tab.
+
 The Windows AI shortcut runs the equivalent of `python scripts/launch_studio.py --director`. It checks for an existing LM Studio server and can start one bound to `127.0.0.1:1234`. The model server may remain running after you close Studio. Use LM Studio's server controls to stop it. Studio serves the Director companion at `127.0.0.1:5193` and accepts requests from `http://127.0.0.1:5191`. Use this address for model and Spotify access. The other Studio features work independently.
 
-Quick uses `qwen2.5-3b-instruct` and Detailed uses `thinkingmachines/inkling-2-mini` on this PC. If a model is unloaded and automatic loading is disabled, load it in LM Studio with an 8192-token context. If the server is unavailable, the status displays the problem. The built-in score, section detection and editing remain available. The model text is checked against a limited set of lighting controls before use. Review the results in Preview with the intended rig before sending.
+By default Quick uses `qwen2.5-3b-instruct` and Detailed uses `thinkingmachines/inkling-2-mini` on this PC. If a model is unloaded and automatic loading is disabled, load it in LM Studio with an 8192-token context. If the server is unavailable, the status displays the problem. The built-in score, section detection and editing remain available. The model text is checked against a limited set of lighting controls before use. Review the results in Preview with the intended rig before sending.
 
 ## Bring in your Antigravity work
 
@@ -112,7 +118,7 @@ For a fresh build on Windows, install Python with `psutil`, Visual Studio 2022 C
 
 Addresses use one-based universe and channel numbers. All fixture types share a single patch. **Auto patch** preserves order, reserves muted fixtures and skips a universe tail when a pixel or head cannot fit. Red rows are conflicting or invalid. Addressed transmission requires a valid patch. Disconnect before changing profiles, counts, addresses or the rig structure.
 
-**Paperwork** imports and exports fixture CSV and an [MVR 1.6](https://github.com/mvrdevelopment/spec/blob/main/mvr-spec.md) fixture subset. It also exports a cue and focus CSV and prints a numbered plot, patch, circuit and cue packet. Preserve IDs for round trips. MVR handles fixture positions, nested transforms and primary addresses. Studio adds its own metadata. Other tools may drop it. External fixtures start muted for profile review. Meshes, vendor personalities, GDTF files, additional address breaks and a full CAD model are outside this exchange. Use show JSON to keep the whole Studio project.
+**Paperwork** imports and exports fixture CSV and an [MVR 1.6](https://github.com/mvrdevelopment/spec/blob/main/mvr-spec.md) fixture subset. It also exports a cue and focus CSV and prints a numbered plot, patch, circuit and cue packet. Preserve IDs for round trips. MVR handles fixture positions, nested transforms and primary addresses. Studio adds its own metadata. Other tools may drop it. External fixtures need a matching supported mode in an embedded GDTF and start muted for review. Invalid addresses, unresolved modes and broken transforms block the operation. The [MVR review guide](docs/production-exchange.md) describes exclusions including meshes, multibreak and full CAD models. Use show JSON to keep the whole Studio project.
 
 ### Route a selection or a whole set
 
@@ -138,7 +144,7 @@ In the [Nightfall palette study](https://eric-rolph.github.io/open-ambilight/?sh
 
 ## Transfer a show to a visiting rig
 
-Open **Show → Rig transfer** or **Patch → Transfer rig** while disconnected. Choose **Open rig** to bring in a new destination. Try the [88-to-400 demo](https://eric-rolph.github.io/open-ambilight/?show=tour) first. Compare the matching methods, listen to a loop and review levels across cues and playback steps. The local model can rank measured alternatives against your brief. Each assignment remains editable. **Save map** creates a reusable file for **Set list → Rig map**. See [Rig transfer](docs/rig-transfer.md) for the guided rehearsal.
+Open **Show → Rig transfer** or **Patch → Transfer rig** while disconnected. Choose **Open rig** to bring in a new destination. Try the [88-to-400 demo](https://eric-rolph.github.io/open-ambilight/?show=tour) first. Compare the matching methods, listen to a loop and review levels across cues and playback steps. The selected model can rank measured alternatives against your brief. Each assignment remains editable. **Save map** creates a reusable file for **Set list → Rig map**. See [Rig transfer](docs/rig-transfer.md) for the guided rehearsal.
 
 ## Call a live show
 
@@ -206,6 +212,8 @@ Choose one protocol. **Preview → Preview an external console → Start preview
 The receiver handles ArtDmx and unsynchronized, non-preview sACN data with start code zero. It does not merge priorities, join multicast, support external sync packets or forward incoming frames to hardware.
 
 ## Output paths
+
+Use the optional [DMX source address](docs/show-network.md) to bind Art-Net and sACN sender sockets to a chosen local IPv4 address. Check actual routing on the rehearsal network.
 
 [Manual haze and fog](docs/manual-atmosphere.md) is an optional local bridge function for one supported machine on an exclusive universe. It requires a separate operator hold. Atmospheric clips, lasers, plumes, flame and other effects on the visual timeline never activate equipment.
 

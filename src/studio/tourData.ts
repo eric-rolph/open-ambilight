@@ -1,6 +1,6 @@
 import { validateBundle, exportBundle, maxJson, type ProductionBundle } from './bundleData';
 import { readBundle } from './bundle';
-import { importCsv, importMvr } from './exchange';
+import { importCsv, importMvrForStudio } from './exchange';
 import { groups, kinds, validateShow, type Show, type Fixture } from './model';
 import { createShow } from './presets';
 import { mapRig, type TourRules, type TourLink } from './tourMap';
@@ -240,7 +240,10 @@ export async function readTourFile(source: Show, file: File): Promise<Transfer> 
   const name = file.name.replace(/\.[^.]+$/, '').slice(0, 256) || 'Visiting rig';
   if (ext === 'zip') return freshTransfer(source, unpack(await readBundle(file)));
   if (ext === 'mvr') {
-    const { fixtures, venue, warnings } = importMvr(new Uint8Array(await file.arrayBuffer()), source.venue);
+    const { fixtures, venue, warnings } = importMvrForStudio(
+      new Uint8Array(await file.arrayBuffer()),
+      source.venue,
+    );
     return freshTransfer(source, { ...createShow('blank'), name, fixtures, venue }, [
       'MVR imports the supported fixture layout and address subset. Review real modes, focus and scenic elements.',
       ...warnings,

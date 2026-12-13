@@ -1,3 +1,4 @@
+import { session, usesCloud } from './modelConnection';
 import { measureDemo } from './arcDemo';
 import { arcStyles, type ArcStyle } from './arcDesign';
 import { arcPalettes } from './arcLook';
@@ -96,9 +97,10 @@ export async function buildArcBatch(
       signal.throwIfAborted();
       if (meters.length !== source.cues.length) throw Error('Song analysis incomplete.');
       let direction = arcStyles[style];
+      const engine = session() ? (usesCloud() ? 'Connected AI' : 'Local AI') : 'Local AI';
       if (mode === 'ai') {
         const result = await aiArc(source, meters, ids, style, brief, signal, (page, pages) =>
-          stage(`Local AI · ${page}/${pages}`),
+          stage(`${engine} · ${page}/${pages}`),
         );
         item.show = result.show;
         direction = result.title + ' · ' + result.story;
@@ -115,7 +117,7 @@ export async function buildArcBatch(
       steps[step] = [
         label,
         item.audio === 'demo' ? 'Nightfall' : 'Local recording',
-        mode === 'ai' ? 'Local AI' : 'Browser score',
+        mode === 'ai' ? engine : 'Browser score',
         count(changed.length, 'cue') + ' changed',
         locked && count(locked, 'locked cue') + ' skipped',
         pinned && count(pinned, 'layer color') + ' kept',
