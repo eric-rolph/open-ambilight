@@ -1,6 +1,6 @@
 # Open Ambilight Studio 6
 
-[Try Followspot in 3D](https://eric-rolph.github.io/open-ambilight/?show=followspot) · [Open the standalone desk](https://eric-rolph.github.io/open-ambilight/follow.html) · [Calibration and OSC](docs/followspot.md)
+[Try Followspot in 3D](https://eric-rolph.github.io/open-ambilight/?show=followspot) · [Open the standalone desk](https://eric-rolph.github.io/open-ambilight/follow.html) · [Download Followspot for Python 3.11+](https://eric-rolph.github.io/open-ambilight/Open-Ambilight-Followspot.zip) · [Calibration and OSC](docs/followspot.md)
 
 Try **Group 1 and 3**, switch to **3D rig**, then **Take by hand** to move the focus. Start with the sample or use a camera for on-device tracking. For a venue change, [edit a DXF ground plan](docs/stage-geometry.md), [direct set changes](docs/show-assistant.md) or [audition new looks](docs/choreography.md).
 

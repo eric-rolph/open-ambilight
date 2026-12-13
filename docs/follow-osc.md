@@ -4,7 +4,9 @@ Use the local Follow desk to send up to eight calibrated floor positions to an O
 
 ## Rehearse on this computer
 
-From the repository root, install the project dependencies with `npm ci` if needed. Build the app and start the loopback runner with Python 3.11 or newer.
+If you downloaded the [Followspot kit](https://eric-rolph.github.io/open-ambilight/Open-Ambilight-Followspot.zip), extract it and run `python scripts/follow_osc.py` from its folder. The kit already contains the built desk.
+
+To build from source, install the project dependencies with `npm ci` if needed. Build the app and start the loopback runner with Python 3.11 or newer.
 
 ```powershell
 npm run build
