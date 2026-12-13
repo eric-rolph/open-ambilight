@@ -1,5 +1,6 @@
 import { icon, esc, opts, type Icon } from './ui';
 import { cameraAngles } from './gpu/camera';
+import { views } from './referenceTrack';
 import { films } from './referenceStudies';
 import { curves, directions, styles } from './referenceScore';
 import type { Show } from './model';
@@ -33,7 +34,7 @@ export function refView(show: Show, ai: boolean) {
  </div>
  <div class="cm-side">
  <div class="cm-title"><label>Reference${pick('rf-study', 'Study', { ...filmOptions, local: 'Open local file…' }, 'cabin')}</label><div id="cm-description"></div></div>
- <div class="cm-tabs">${b('rf-look', 'Look') + b('rf-input', 'Source') + b('rf-ai', ai ? 'AI' : 'Direct', 'Sparkles') + b('rf-file', 'Score')}</div>
+ <div class="cm-tabs">${b('rf-look', 'Look') + b('rf-fades', 'Fades') + b('rf-input', 'Source') + b('rf-ai', ai ? 'AI' : 'Direct', 'Sparkles') + b('rf-file', 'Score')}</div>
  <div class="cm-scroll">
  <div id="rf-visual">
  <div class="rf-pair"><b id="rf-label"></b><a target="_blank" rel="noreferrer" id="rf-link">Watch ↗</a></div>
@@ -55,6 +56,24 @@ export function refView(show: Show, ai: boolean) {
  <small id="rf-arrival"></small>
  <p id="rf-reason"></p>
  <div class="rf-grid">${b('rf-reset', 'Reinterpret', 'RotateCcw', 'cm-box') + b('rf-remove', 'Remove', 'Trash2', 'cm-box')}</div>
+ </div>
+ <div id="rf-fades-view" hidden>
+ <div class="rf-pair"><b>Between cues</b><small id="rf-pos"></small></div>
+ <div id="rf-graph" aria-hidden="true"></div>
+ <div class="rf-pair rf-step">${b('rf-earlier', '', 'SkipBack', 'cm-box', 'Previous sample')}<input id="rf-point" type="range" min="0" step="1" aria-label="Reference sample">${b('rf-later', '', 'SkipForward', 'cm-box', 'Next sample')}</div>
+ <b id="rf-sample"></b>
+ <div class="rf-pair">${pick('rf-view', 'Camera view', views, 'stage')}${b('rf-add-key', 'Make key frame', undefined, 'cm-box')}</div>
+ <label class="rf-check"><input type="checkbox" id="rf-boundary">Camera change into sample</label>
+ <small id="rf-event"></small>
+ <div class="rf-grid">${b('rf-audit', 'Check fades', 'Gauge', 'cm-box') + b('rf-fit-fades', 'Fit fades', 'SlidersHorizontal', 'cm-main')}</div>
+ <div id="rf-comparison" hidden>
+ <small id="rf-total"></small><strong id="rf-evolution"></strong>
+ <small>Original → draft → fitted</small>
+ <p id="rf-updates"></p>
+ <div class="rf-pair"><b id="rf-here"></b>${b('rf-worst', 'Largest miss', undefined, 'cm-box')}</div>
+ </div>
+ <p id="rf-counts"></p>
+ <small>White ticks mark key frames. Amber marks camera changes. Check up to 60 samples. Fit tests timing and curves only within a continuous stage view between unlocked looks.</small>
  </div>
  <div id="rf-input-view" hidden>
  ${b('rf-upload', 'Open video or image', 'FolderOpen', 'cm-box') + file('media', 'video/*,image/png,image/jpeg,image/webp,image/avif,image/bmp')}

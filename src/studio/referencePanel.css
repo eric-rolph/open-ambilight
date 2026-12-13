@@ -105,7 +105,8 @@ body.cm-open.rf-open {
   & #rf-suggestions:empty {
     display: none;
   }
-  & .rf-check {
+  & label.rf-check {
+    flex-direction: row;
     display: flex;
     align-items: flex-start;
     gap: 8px;
@@ -352,5 +353,104 @@ body.cm-open.rf-open {
   }
   & #rf-visual > .rf-pair b {
     font-weight: 600;
+  }
+}
+
+.cm-dialog.rf-dialog {
+  & .cm-tabs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0;
+    padding-inline: 6px;
+  }
+  & .cm-tabs button {
+    padding-inline: 1px;
+    gap: 3px;
+    font-size: 12px;
+  }
+  & #rf-shape {
+    align-items: end;
+  }
+  & #rf-run-fade {
+    height: 34px;
+  }
+  & #rf-graph {
+    position: relative;
+    height: 55px;
+    display: flex;
+    align-items: end;
+    background: #0f1018;
+    border-radius: 4px;
+    padding-block: 7px;
+    cursor: pointer;
+  }
+  & #rf-graph i {
+    flex: 1;
+    height: var(--size);
+    background: var(--bar);
+    box-shadow: inset 1px 0 #11131d45;
+  }
+  & #rf-graph i:after {
+    content: '';
+    display: block;
+    position: relative;
+    top: -4px;
+  }
+  & #rf-graph .rf-anchor {
+    border-top: 2px solid #f2f5fb;
+  }
+  & #rf-graph .rf-break:after {
+    height: 4px;
+    background: #ffbe80;
+  }
+  & #rf-graph:after {
+    content: '';
+    position: absolute;
+    left: var(--cursor);
+    width: 2px;
+    inset-block: 0;
+    background: var(--cm-ink);
+    box-shadow: 0 0 4px #101010;
+  }
+  & #rf-view {
+    min-width: 0;
+    flex: 1;
+  }
+  & .rf-step button {
+    height: 28px;
+    min-height: 28px;
+  }
+  & #rf-point {
+    flex: 1;
+    accent-color: var(--cm-ink);
+    cursor: pointer;
+  }
+  & #rf-event:empty {
+    display: none;
+  }
+  & #rf-comparison {
+    display: grid;
+    gap: 6px;
+    border-top: var(--cm-line);
+    padding-top: 8px;
+  }
+  & #rf-comparison strong {
+    font-size: 16px;
+    color: var(--cm-ink);
+  }
+  & #rf-here {
+    font-size: 11px;
+  }
+  & #rf-add-key {
+    padding-inline: 7px;
+  }
+  & #rf-sample,
+  & #rf-updates {
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 1350px) {
+  .cm-dialog.rf-dialog .cm-tabs button svg {
+    display: none;
   }
 }

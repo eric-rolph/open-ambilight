@@ -215,7 +215,58 @@ with sync_playwright() as pw:
     assert project()["cues"] == revised["cues"]
     go("undo")
     assert project()["cues"][0]["name"] != "Broadway test cue"
+    load("cabin")
+    click("rf-fades")
+    print("stats", el("rf-counts").inner_text())
+    click("rf-fit-fades")
+    wait()
+    print("result", el("rf-evolution").inner_text())
+    click("rf-worst")
+    shot("flow")
+    click("rf-file")
+    first = read("rf-report", "continuity.json")
+    assert len(first["between"]) == 16
+    for f in first["between"]:
+        assert f["safe"] or f["draft"] == f["after"]
+    click("rf-fades")
+    el("rf-point").evaluate("""el=>{el.value=2;el.dispatchEvent(new Event('input'))}""")
+    click("rf-add-key")
+    assert el("rf-count").inner_text() == "8"
+    fill("rf-fade", 0.09)
+    el("rf-curve").select_option("smooth")
+    el("rf-wave").select_option("edges")
+    fill("rf-stagger", 40)
+    click("rf-run-fade")
+    p.wait_for_timeout(510)
+    assert el("cm-time").inner_text() == el("rf-arrival").inner_text().split(" · ")[-1]
+    show = read("cm-download")
+    transition = next(
+        c["transition"]
+        for c in show["cues"]
+        if c["name"] == el("rf-name").input_value()
+    )
+    assert transition["order"] == "edges" and transition["stagger"] == 0.4
+    click("rf-fades")
+    el("rf-view").select_option("detail")
+    click("rf-boundary")
+    click("rf-file")
+    score = read("rf-export")
+    assert (
+        score["study"]["points"][2]["cut"]
+        and score["study"]["points"][2]["view"] == "detail"
+    )
+    click("rf-fades")
+    p.set_viewport_size({"width": 375, "height": 812})
+    shot("flowmobile")
+    p.set_viewport_size({"width": 1540, "height": 960})
+
     load("towers")
+    click("rf-fades")
+    expect(el("rf-fit-fades")).to_be_disabled()
+    click("rf-audit")
+    wait()
+    click("rf-file")
+    assert len(read("rf-report")["between"]) == 9
     click("rf-fit")
     click("rf-stop")
     wait()

@@ -26,9 +26,21 @@ import {
   type ReferenceReader,
   type Crop,
 } from './referenceReader';
-import { editPoint, maxScoreSize, observations, replaceFrames, trackStudy } from './referenceTrack';
+import { pickShots, shotChanges } from './referenceShots';
+import { rehearse, type PassageReview } from './referenceRehearsal';
+import {
+  editPoint,
+  reviewTrack,
+  type SpanSample,
+  type Observation,
+  type View,
+  maxScoreSize,
+  observations,
+  replaceFrames,
+  trackStudy,
+} from './referenceTrack';
 import { capturePreview } from './referenceProbe';
-import { compareVisual, transitionGap, changes, type Visual, type Gap } from './referenceMetrics';
+import { compareVisual, transitionGap, type Visual, type Gap } from './referenceMetrics';
 import { fileProbe } from './fileProbe';
 import { serializeTourShow } from './tourShow';
 import './motionPanel.css';
@@ -89,7 +101,7 @@ export function openReferenceStudio(
   source: Show,
   from: number,
   apply: (show: Show, index: number) => void,
-  track: Track,
+  soundtrack: Track,
   first: Film = 'cabin',
   render?: { settings: import('./gpu/quality').Settings; change: (room: number) => void },
 ) {
@@ -97,8 +109,8 @@ export function openReferenceStudio(
   const controller = new AbortController(),
     { signal } = controller;
   const local = isLauncher();
-  const music = track.buffer
-    ? fileProbe(track.buffer, track.bpm, track.offset, track.sensitivity)
+  const music = soundtrack.buffer
+    ? fileProbe(soundtrack.buffer, soundtrack.bpm, soundtrack.offset, soundtrack.sensitivity)
     : undefined;
   let key: Film | undefined = first,
     reader: ReferenceReader | undefined;
@@ -214,23 +226,180 @@ export function openReferenceStudio(
         forced = undefined;
         busy(false);
         last = 0;
-        if (reader) jumpVideo(frame().source);
+        if (reader)
+          jumpVideo(
+            frames()[0].source + ((at - state.place.start) * state.study.length) / state.place.length,
+          );
       }
     }
   }
+  let pointIndex = 0,
+    track: SpanSample[] = [],
+    review: PassageReview | undefined;
+  const onFades = () => !el('rf-fades-view').hidden;
+  function timeline() {
+    track = reviewTrack(state.study, state.place);
+    const samples = track.filter((t) => t.key < 0);
+    const useful = samples.filter((t) => t.safe);
+    field('point').max = String(track.length - 1);
+    button('rf-audit').disabled = !samples.length || !!problem;
+    button('rf-fit-fades').disabled = !useful.length || !!problem;
+    el('rf-graph').innerHTML = track
+      .map((t) => {
+        const v = t.point.visual;
+        return `<i class="${t.point.cut ? 'rf-break ' : ''}${t.key >= 0 ? 'rf-anchor' : ''}" style="--bar:${v.colors[0]};--size:${8 + Math.sqrt(v.level) * 90}%"></i>`;
+      })
+      .join('');
+    say(
+      'rf-counts',
+      samples.length
+        ? useful.length + ' of ' + samples.length + ' intervening samples in continuous stage views.'
+        : 'No intervening frames. Scan more samples than looks or remove a key frame.',
+    );
+    const has = !!review?.rows.length;
+    el('rf-comparison').hidden = !has;
+    if (review && has) {
+      const rows = review.rows;
+      const avg = (key: 'original' | 'draft' | 'after') =>
+        (rows.reduce((s, r) => s + r[key], 0) / rows.length).toFixed(3);
+      say('rf-total', rows.length + ' samples · mean error');
+      say('rf-evolution', avg('original') + ' → ' + avg('draft') + ' → ' + avg('after'));
+      say(
+        'rf-updates',
+        review.updates.length
+          ? 'Adjusted ' + review.updates.map((j) => frames()[j].label).join(', ')
+          : 'No timing changes.',
+      );
+    }
+  }
+  function currentPoint() {
+    let j = track.findIndex((t) => t.at >= at);
+    if (j < 0) return track.length - 1;
+    return j && at - track[j - 1].at < track[j].at - at ? j - 1 : j;
+  }
+  function detail(j: number) {
+    if (!track[j] || !onFades()) return;
+    pointIndex = j;
+    const t = track[j],
+      p = t.point,
+      sourceAt = frames()[0].source + p.time;
+    const r = review?.rows.find((row) => row.index === j);
+    put('point', j);
+    put('view', p.view);
+    field('boundary').checked = p.cut;
+    field('boundary').disabled = !j;
+    button('rf-earlier').disabled = !j;
+    button('rf-later').disabled = j === track.length - 1;
+    button('rf-add-key').disabled =
+      t.key < 0 && (frames().length >= 16 || frames().some((f) => Math.abs(f.time - p.time) < 0.01));
+    say('rf-add-key', t.key >= 0 ? 'Edit key frame' : 'Make key frame');
+    say('rf-pos', j + 1 + ' / ' + track.length);
+    say('rf-sample', p.label);
+    say('rf-stamp', 'Source ' + clock(sourceAt, true));
+    say('rf-change', t.reason || 'Continuous');
+    el('rf-change').classList.toggle('rf-warn', p.cut || p.view !== 'stage');
+    say('rf-event', p.reason ?? (p.cut ? 'First observed frame after a camera change.' : ''));
+    say(
+      'rf-here',
+      r
+        ? 'Error ' + r.original.toFixed(3) + ' → ' + r.after.toFixed(3)
+        : t.key >= 0
+          ? 'Key frame ' + (t.key + 1)
+          : '',
+    );
+    if (key) el<HTMLAnchorElement>('rf-link').href = filmLink(key, sourceAt);
+    if (!reader) el('rf-map').innerHTML = map(p.visual);
+    metrics();
+    el('rf-graph').style.setProperty('--cursor', (100 * (j + 0.5)) / track.length + '%');
+  }
+  function inspectPoint(j: number) {
+    if (!track[j]) return;
+    seek(track[j].at);
+    detail(j);
+  }
+  function annotate(patch: Partial<Pick<Observation, 'view' | 'cut'>>) {
+    const j = pointIndex;
+    install({ ...state, study: editPoint(state.study, j, patch) });
+    inspectPoint(j);
+    status('Updated the camera notes. Recheck the passage after changing views.');
+  }
+  function promote() {
+    const t = track[pointIndex];
+    if (t.key >= 0) {
+      selectTab('look');
+      pick(t.key);
+      return;
+    }
+    const p = t.point;
+    if (
+      p.view !== 'stage' &&
+      !confirm('Create a lighting cue from this camera angle? It may omit much of the stage.')
+    )
+      return;
+    const f = makeStudy([p], state.study.genre, 'Pin', state.study.length, frames()[0].source).frames[0];
+    f.label = p.label.slice(0, 80);
+    const revised = replaceFrames(
+      state.study,
+      [...frames(), f].sort((a, b) => a.time - b.time),
+    );
+    const j = revised.frames.findIndex((x) => x.time === p.time);
+    revised.frames[j].design = interpret(revised.frames, revised.genre)[j];
+    install({ ...state, study: revised });
+    selectTab('look');
+    pick(j);
+    status('Added a key frame. The new look is editable.');
+  }
+  async function passage(fit: boolean, job: AbortSignal) {
+    const previous = pointIndex;
+    const result = await rehearse(
+      source,
+      draft,
+      state.study,
+      state.place,
+      fit,
+      async (show, t) => {
+        forced = { show, at: t };
+        return (await capturePreview(show, t, job)).visual;
+      },
+      status,
+      job,
+    );
+    job.throwIfAborted();
+    if (result.updates.length) install({ ...state, study: result.revised });
+    review = result;
+    timeline();
+    inspectPoint(previous);
+    metrics();
+    view(false);
+    status(
+      'Checked ' +
+        result.rows.length +
+        ' samples between cues. ' +
+        result.updates.length +
+        (result.updates.length === 1 ? ' fade' : ' fades') +
+        ' changed. Save the comparison in Score.',
+    );
+  }
+
   function selectTab(name: string) {
-    for (const id of ['look', 'input', 'ai', 'file']) {
+    for (const id of ['look', 'fades', 'input', 'ai', 'file']) {
       el('rf-' + id + '-view').hidden = id !== name;
       on('rf-' + id, id === name);
     }
     root.querySelector('.cm-scroll')!.scrollTop = 0;
     root.querySelector('.cm-side')!.scrollTop = 0;
+    if (state) {
+      filmInfo();
+      if (name === 'fades') detail(currentPoint());
+      else metrics();
+    }
   }
   function metrics() {
-    const result = report[chosen];
+    const sampled = onFades() ? track[pointIndex] : undefined;
+    const result = report[sampled?.key ?? chosen];
     const average = report.length ? report.reduce((n, r) => n + r.afterGap.loss, 0) / report.length : 0;
     say('rf-stat', result ? 'Mean error ' + average.toFixed(3) + ' · ' + result.renderer : '');
-    button('rf-report').disabled = !report.length;
+    button('rf-report').disabled = !report.length && !review?.rows.length;
     const proof = el('rf-evidence');
     proof.hidden = !result;
     if (result) {
@@ -255,7 +424,7 @@ export function openReferenceStudio(
       .map((k) => {
         const a = result?.baselineGap[k],
           b = result?.afterGap[k];
-        const target = frame().visual;
+        const target = sampled?.point.visual ?? frame().visual;
         const label =
           k === 'level'
             ? percent(target.level)
@@ -353,6 +522,7 @@ export function openReferenceStudio(
       if (yes && locate) node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     filmInfo();
+    if (onFades()) detail(currentPoint());
     metrics();
   }
   function draw() {
@@ -394,6 +564,7 @@ export function openReferenceStudio(
     );
     button('cm-save').title = el('rf-impact').textContent!;
     el('rf-impact').classList.toggle('rf-warn', !!problem);
+    timeline();
     pick(Math.min(chosen, frames().length - 1));
     busy(!!work);
   }
@@ -403,6 +574,7 @@ export function openReferenceStudio(
     el('rf-suggestions').replaceChildren();
     button('rf-accept').disabled = true;
     report = [];
+    review = undefined;
   }
   function install(revision: Revision, history = true) {
     const built = compileStudy(source, revision.study, revision.place);
@@ -769,14 +941,22 @@ export function openReferenceStudio(
       status('Reading local frames · ' + n + ' / ' + total),
     );
     job.throwIfAborted();
-    const events = changes(samples);
-    const indices = selectMoments(samples, count, field('cuts').checked);
+    const events = shotChanges(samples);
+    const indices = field('cuts').checked
+      ? pickShots(
+          samples,
+          events.map((e) => e.cut),
+          count,
+        )
+      : selectMoments(samples, count, false);
     const points = samples.map(({ visual, time }, i) => ({
       time: time - from,
       visual,
       view: 'stage' as const,
       label: 'Sample ' + (i + 1),
       cut: events[i].cut,
+      reason: events[i].reason,
+      confidence: events[i].confidence,
     }));
     const clips = indices.map((k, j) => ({
       visual: points[k].visual,
@@ -814,8 +994,15 @@ export function openReferenceStudio(
       .sort((a, b) => a.time - b.time);
     const j = revised.indexOf(f);
     f.design = interpret(revised, state.study.genre)[j];
+    const same = observations(state.study).find((p) => Math.abs(p.time - offset) <= 0.00001);
     const points = observations(state.study).filter((p) => Math.abs(p.time - offset) > 0.00001);
-    points.push({ time: offset, visual, label: f.label, view: 'stage', cut: false });
+    points.push({
+      time: offset,
+      visual,
+      label: f.label,
+      view: same?.view ?? 'stage',
+      cut: same?.cut ?? false,
+    });
     points.sort((a, b) => a.time - b.time);
     install({ ...state, study: trackStudy({ ...state.study, frames: revised }, points) });
     pick(j);
@@ -826,6 +1013,7 @@ export function openReferenceStudio(
     at = t;
     const j = schedule().findLastIndex((s) => s.go <= t);
     if (j >= 0 && j !== chosen) pick(j, false);
+    if (onFades()) detail(currentPoint());
     jumpVideo(frames()[0].source + ((t - state.place.start) * state.study.length) / state.place.length);
   }
   function save() {
@@ -867,6 +1055,7 @@ export function openReferenceStudio(
       () => {
         render.change(number('room') / 100);
         report = [];
+        review = undefined;
         resetAudition();
         draw();
         status('Ambient light saved for this device. Measure again for this view.');
@@ -887,6 +1076,7 @@ export function openReferenceStudio(
     'cm-camera',
     () => {
       report = [];
+      review = undefined;
       resetAudition();
       metrics();
       draw();
@@ -897,9 +1087,31 @@ export function openReferenceStudio(
   act('rf-measure', () => void run((job) => compare(false, job)));
   act('rf-fit', () => void run((job) => compare(true, job)));
   act('rf-stop', () => work?.abort());
-  for (const id of ['look', 'input', 'ai', 'file']) act('rf-' + id, () => selectTab(id));
+  for (const id of ['look', 'fades', 'input', 'ai', 'file']) act('rf-' + id, () => selectTab(id));
   for (const id of ['direct', 'wide', 'still']) act('rf-' + id, () => void run((job) => suggest(id, job)));
   act('rf-accept', accept);
+  el('rf-graph').addEventListener(
+    'click',
+    (event) => {
+      const rect = el('rf-graph').getBoundingClientRect();
+      if (!work && rect.width)
+        inspectPoint(
+          Math.min(track.length - 1, Math.floor(clamp((event.clientX - rect.x) / rect.width) * track.length)),
+        );
+    },
+    { signal },
+  );
+  act('rf-point', () => inspectPoint(Number(value('point'))), 'input');
+  act('rf-earlier', () => inspectPoint(pointIndex - 1));
+  act('rf-later', () => inspectPoint(pointIndex + 1));
+  act('rf-add-key', promote);
+  act('rf-view', () => annotate({ view: value('view') as View }), 'change');
+  act('rf-boundary', () => annotate({ cut: field('boundary').checked }), 'change');
+  act('rf-audit', () => void run((job) => passage(false, job)));
+  act('rf-fit-fades', () => void run((job) => passage(true, job)));
+  act('rf-worst', () => {
+    if (review?.rows.length) inspectPoint(review.rows.reduce((a, b) => (a.after > b.after ? a : b)).index);
+  });
   act('rf-review', () => void run(audition));
   act(
     'rf-cut',
@@ -993,6 +1205,8 @@ export function openReferenceStudio(
           settings: render?.settings,
           camera: el<HTMLSelectElement>('cm-camera').selectedOptions[0].text,
           frames: report,
+          between: review?.rows,
+          adjustedFades: review?.updates.map((i) => i + 1),
         },
         null,
         2,
@@ -1069,6 +1283,7 @@ export function openReferenceStudio(
       if (running) {
         const j = schedule().findLastIndex((s) => s.go <= at);
         if (j !== chosen && j >= 0) pick(j, false);
+        if (onFades() && pointIndex !== currentPoint()) detail(currentPoint());
         const v = playable(),
           dest = frames()[0].source + ((at - start) * state.study.length) / length;
         if (v && !v.seeking && Math.abs(v.currentTime - dest) > (playingVideo ? 0.22 : 0.07)) {

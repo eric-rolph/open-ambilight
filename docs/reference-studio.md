@@ -14,6 +14,22 @@
 8. **Score** places the passage at the selected cue by default. Change start and length to fit your song. The first look cuts in. Subsequent fades finish at the sampled instants when possible. Timed concert triggers measure seconds from the previous GO. Theatre cues wait for manual GO. Timeline playback always follows the show clock. Inspect transitions, playback triggers and marks outside the passage.
 9. Save a portable **.reference.json** to adapt the measurements and decisions to a different patch. The score omits show placement and media. Imported scores ignore external URLs. The top download button saves the complete **.show.json** with placement. **Apply** replaces the main cues in the stated interval after confirmation. The prior look resumes on a fresh cue clock when the passage ends inside a cue. FX and executors remain independent. Studio Undo restores the previous project.
 
+## Check the lighting between cues
+
+Open [Of The Trees 2024](https://eric-rolph.github.io/open-ambilight/?show=reference&study=cabin) and choose **Fades**. Click the brightness strip or move the sample slider. The vertical cursor shows the current observation. White ticks mark key frames. Amber ticks show the first observed frame after a camera change. The sampling intervals can vary, so use the source timestamp for exact placement.
+
+- **Check fades** compares the previous show and draft at up to 60 evenly distributed intervening moments. **Largest miss** locates the biggest remaining error, including changes of viewpoint. Choose **Score → Save comparison** to export the checked samples, exclusions and results.
+- Mark an incoming camera change or classify the view as stage, close-up, audience or aerial. A camera change anywhere between two looks prevents automatic timing changes across that gap, even after removing a key frame. For local files the scanner proposes possible boundaries from the image structure. View labels default to stage, so check cutaways before fitting.
+- **Fit fades** tries earlier or later starts, a cut and different fade curves on continuous stage views. Both endpoint looks must be unlocked. Each accepted change must improve the mean error by more than 0.002, avoid worsening any checked intervening sample by more than 0.010, and keep arrival error within 0.002. Review the movement and use Undo to reverse the pass. A single still, a score without intervening samples or a sequence of separate shots cannot establish how the original fade happened.
+- Use **Make key frame** to program a missed accent. In **Look**, set the duration, curve, direction and stagger, then **Play fade** to stop at the arrival. Direction follows physical position or fixture order and carries into the show as native transition settings. Increasing stagger leaves less travel time for the last fixture.
+- Local scores retain reduced measurements for the complete scan, including skipped frames. They carry no video. Scores from the first release can still be opened. Rescan the source to add intermediate observations to a legacy score.
+
+### Independent replay at other times
+
+The first release's auditioned show was also measured at 37 times between its programmed looks. These observations came from the same recordings and were excluded from fitting that version. Mean visual distance fell from 0.272 to 0.234, with 25 of 37 moments closer. Results were 12/16 for the 2024 cabin, 1/9 for the 2023 towers and 12/12 for LSZEE. The 2023 edit cuts away to the performer and audience repeatedly. The new camera annotations keep all nine in the comparison and exclude those intervals from automatic fade fitting. The first release comparison remains available above. Subsequent fitting on these samples makes them training examples for that edit.
+
+On the development recordings the automatic cut detector identified 8 of 9 marked concert intervals and 1 of 8 trailer intervals. These are interval checks against manually selected edits, with no test of the exact edit frame. Fast edits, darkness, sparse samples and camera motion make manual review important. Built-in studies use reviewed annotations.
+
 ## What the recordings show
 
 The concert players delivered 3,840-pixel-wide streams. The observations use selected displayed frames and a reduced image for measurement. Source times identify the published edit. They cannot establish original cue numbers, fixture addresses or the director's GO times.
