@@ -40,7 +40,7 @@ interface Metadata {
   units: Record<string, Extra>;
 }
 
-function rollOf(basis: number[]) {
+export function rollOf(basis: number[]) {
   // If U points straight upstage, read roll from the projected W axis instead.
   const angle = basis[0] || basis[2] ? Math.atan2(-basis[2], basis[0]) : Math.atan2(basis[6], basis[8]);
   return round(angle / RAD);

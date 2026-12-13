@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { exportMvr, importMvrForStudio } from '../mvr';
 import { reviseMvr } from '../mvrRevision';
+import { moveHung } from '../hanging';
+import { createPiece } from '../scenic';
+import { createShow } from '../presets';
 
 const scene = 'GeneralSceneDescription.xml';
 const venue = { width: 20, depth: 10, height: 8 };
@@ -124,6 +127,27 @@ describe('MVR source revisions', () => {
     expect(edited).toMatchObject({ x: 0.6, depth: 0.75, y: 0.25, rotation: 90 });
     const expected = [0, 0.6, -0.8, 0, -0.8, -0.6, -1, 0, 0];
     expected.forEach((n, j) => expect(edited.mvr!.basis![j]).toBeCloseTo(n, 11));
+  });
+
+  it('writes a position rotation inside the vendor hierarchy even when projected roll is unchanged', () => {
+    const { bytes, fixtures } = plot();
+    const f = fixtures[0];
+    const bar = {
+      ...createPiece('truss', venue),
+      x: f.x * venue.width,
+      y: (1 - f.y) * venue.height,
+      z: f.depth * venue.depth,
+      hung: [f.id],
+    };
+    const show = { ...createShow(), venue, fixtures, set: [bar] };
+    const turn = moveHung(show, [{ ...bar, yaw: 20 }]);
+    expect(turn.fixtures[0].rotation).toBe(f.rotation);
+    const result = reviseMvr(bytes, turn.fixtures, venue);
+    expect(result.changes).toEqual([{ number: 'L1', name: 'Lamp 1', position: '3D mount orientation' }]);
+    const [edited, other] = importMvrForStudio(result.bytes!, venue).fixtures;
+    expect(other).toEqual(fixtures[1]);
+    turn.fixtures[0].mvr!.basis!.forEach((v, i) => expect(edited.mvr!.basis![i]).toBeCloseTo(v, 10));
+    expect(reviseMvr(result.bytes!, turn.fixtures, venue).changes).toEqual([]);
   });
 
   it('updates an existing fixture matrix, name and patch once, leaving its sibling untouched', () => {

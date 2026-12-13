@@ -128,7 +128,13 @@ export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) 
     }
     const moved = position(f, venue, source.floor);
     const rotated = f.rotation !== before.rotation;
-    const goal = [...(rotated ? rollBasis(f.rotation, world.slice(0, 9)) : world.slice(0, 9)), ...moved];
+    const original = world.slice(0, 9);
+    const planar = rotated ? rollBasis(f.rotation, original) : original;
+    // A hanging position can turn all three mount axes without changing
+    // the front-view roll. Keep the source mount for ordinary plot edits.
+    const linked = f.mvr?.sourceId === f.id && f.mvr.basis;
+    const basis = linked ? rollBasis(f.rotation, linked) : planar;
+    const goal = [...basis, ...moved];
     expected.push(goal);
     if (different(goal, world)) {
       if (direct(node, 'ChildList')?.getElementsByTagName('*').length)
@@ -145,6 +151,7 @@ export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) 
       const parts = [];
       if (different(moved, world.slice(9))) parts.push(place(world) + ' → ' + place(goal));
       if (rotated) parts.push(+before.rotation.toFixed(4) + '° → ' + +f.rotation.toFixed(4) + '°');
+      if (different(basis, planar)) parts.push('3D mount orientation');
       change.position = parts.join(' · ');
     }
     if (change.position || change.patch || change.rename) changes.push(change);
