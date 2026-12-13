@@ -7,9 +7,28 @@ function captureError(error: unknown) {
     return 'Audio sharing was cancelled or blocked. ' + sharingHint;
   if (name === 'NotReadableError')
     return 'The system could not start capture. Check screen recording permissions or share a music tab.';
-  if (name === 'InvalidStateError')
-    return 'Open Studio in a foreground tab and click PC audio to start sharing.';
+  if (name === 'InvalidStateError') return 'Open Studio in a foreground tab and click PC audio to start sharing.';
   return 'This browser cannot share PC audio. ' + sharingHint;
+}
+
+// Switching to a shared music tab can throttle Studio's animation clock.
+// Request ordinary foreground playback in browsers with Conditional Focus.
+function keepStudioVisible() {
+  const Controller = (
+    globalThis as unknown as {
+      CaptureController?: new () => {
+        setFocusBehavior(behavior: 'no-focus-change'): void;
+      };
+    }
+  ).CaptureController;
+  if (!Controller) return {};
+  try {
+    const controller = new Controller();
+    controller.setFocusBehavior('no-focus-change');
+    return { controller };
+  } catch {
+    return {};
+  }
 }
 
 /** Audio-only analysis of a user-selected screen or tab. The stream is never played back. */
@@ -49,6 +68,7 @@ export class PCInput {
       );
       try {
         const options = {
+          ...keepStudioVisible(),
           audio: {
             echoCancellation: false,
             noiseSuppression: false,

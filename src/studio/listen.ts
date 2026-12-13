@@ -184,8 +184,30 @@ export class Listener {
       recent.energy > 0.14;
     const driving = body.bass > 0.42 * this.bassPeak && body.energy > 0.22;
     if (driving) this.lastBody = t;
+    // A gated kick can decay all the way to silence on every beat. Compare
+    // adjacent beat peaks and the multi-beat envelope before treating the
+    // short gap as negative space. Upper percussion alone is not a bass break.
+    const steadyKicks =
+      this.bpm > 0 &&
+      recent.peak > this.bassPeak * 0.8 &&
+      body.peak > this.bassPeak * 0.8 &&
+      (elapsed < beat * 8 || body.bass > before.bass * 0.72);
+    // A tab that loses focus can receive just one frame per second. A
+    // missing sample must never be interpreted as a quiet beat.
+    const continuous = !!last && t - last.time < 0.2 && recent.n >= 4 && body.n >= 10;
+    // A single pitched riser occupies very few high-frequency bins. Evaluate
+    // the increase above the song's own floor when the bass has cleared.
+    const exposedRise =
+      t - this.lastBody < 9 &&
+      sparse &&
+      body.peak < 0.55 * this.bassPeak &&
+      recent.brightness > 0.057 &&
+      recent.brightness > before.brightness + 0.033 &&
+      recent.energy > 0.11;
     const building =
-      (climbing || a.buildTension > 0.45) &&
+      continuous &&
+      (!steadyKicks || (climbing && recent.brightness > before.brightness + 0.09)) &&
+      (exposedRise || climbing || a.buildTension > 0.45) &&
       elapsed > 2.6 &&
       before.n > 8 &&
       (sparse || body.bass < before.bass * 0.93 || a.buildTension > 0.64);
@@ -201,7 +223,11 @@ export class Listener {
     const current = this.scene.scene;
     const release = t - this.lastLift < 3 || current === 'build' || current === 'suspense';
     const suckedOut =
-      gap.n >= 3 && gap.energy < Math.max(0.07, before.energy * 0.44) && gap.bass < this.bassPeak * 0.26;
+      continuous &&
+      !steadyKicks &&
+      gap.n >= 3 &&
+      gap.energy < Math.min(Math.max(0.07, before.energy * 0.44), recent.energy * 0.62) &&
+      gap.bass < this.bassPeak * 0.26;
     const liftBack = recent.bass < low * 0.52 && recent.peak < low * 0.82 && low - body.bass > 0.19;
     const strong = low >= Math.max(0.39, 0.79 * this.bassPeak) && energy > 0.29;
     // One kick on an established four-on-the-floor beat isn't a drop. Require
@@ -212,16 +238,13 @@ export class Listener {
       body.energy > 0.066 &&
       (t - this.lastBody < 18 || body.brightness > 0.16 || body.energy > 0.14);
     if (
+      continuous &&
       t - this.lastDrop > Math.max(6, beat * 14) &&
       strong &&
       (onset || low - gap.bass > 0.17) &&
       ((release && (suckedOut || liftBack || low > body.peak * 1.2)) ||
         (comeback && liftBack && energy > body.energy * 1.28) ||
-        (suckedOut &&
-          body.bass < low * 0.49 &&
-          body.energy > 0.17 &&
-          before.n > 15 &&
-          low > body.peak * 1.06))
+        (suckedOut && body.bass < low * 0.49 && body.energy > 0.17 && before.n > 15 && low > body.peak * 1.06))
     ) {
       this.tension = 0;
       return this.force(

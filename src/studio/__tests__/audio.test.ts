@@ -286,6 +286,23 @@ function screenInput() {
   return { audioTrack, videoTrack, stream, mediaDevices, close, resume, analyser };
 }
 describe('PC audio in a hosted browser', () => {
+  it('keeps the workspace in front where sharing supports conditional focus', async () => {
+    const { mediaDevices } = screenInput();
+    const focus = vi.fn();
+    vi.stubGlobal(
+      'CaptureController',
+      class {
+        setFocusBehavior = focus;
+      },
+    );
+    const audio = new StudioAudio(vi.fn());
+    expect(await audio.select('system')).toBe(true);
+    expect(focus).toHaveBeenCalledWith('no-focus-change');
+    expect(mediaDevices.getDisplayMedia).toHaveBeenCalledWith(
+      expect.objectContaining({ controller: expect.anything() }),
+    );
+    audio.dispose();
+  });
   it('requests audio in the user gesture, releases video, meters before AGC and stops on track loss', async () => {
     const advance = fakeClock();
     const { audioTrack, videoTrack, mediaDevices, close, resume, analyser } = screenInput();

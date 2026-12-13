@@ -52,16 +52,13 @@ function listen(source: Input, seconds: number, raw?: (a: AudioAnalysisFrame) =>
 }
 
 describe('live pulse estimation', () => {
-  it.each([82, 98, 120, 128, 136, 164])(
-    'recovers %i BPM through jitter and occasional missing attacks',
-    (bpm) => {
-      const onsets = Array.from({ length: 20 }, (_, i) => (i * 60) / bpm + 0.006 * Math.sin(i * 3.86)).filter(
-        (_, i) => i % 7 !== 3,
-      );
-      expect(Math.abs(pulse(onsets) - bpm)).toBeLessThanOrEqual(1);
-      expect(Math.abs(pulse(onsets.flatMap((t) => [t, t + 0.008])) - bpm)).toBeLessThanOrEqual(1);
-    },
-  );
+  it.each([82, 98, 120, 128, 136, 164])('recovers %i BPM through jitter and occasional missing attacks', (bpm) => {
+    const onsets = Array.from({ length: 20 }, (_, i) => (i * 60) / bpm + 0.006 * Math.sin(i * 3.86)).filter(
+      (_, i) => i % 7 !== 3,
+    );
+    expect(Math.abs(pulse(onsets) - bpm)).toBeLessThanOrEqual(1);
+    expect(Math.abs(pulse(onsets.flatMap((t) => [t, t + 0.008])) - bpm)).toBeLessThanOrEqual(1);
+  });
 
   it('withholds a tempo for short, coincident, and irregular unmetered input', () => {
     expect(pulse([])).toBe(0);
@@ -70,8 +67,8 @@ describe('live pulse estimation', () => {
     // Fixed irregular gaps. No repeatable beat grid.
     expect(
       pulse([
-        0.242, 0.738, 1.763, 2.416, 2.939, 3.598, 3.995, 5.092, 6.198, 6.763, 7.522, 8.632, 9.555, 10.557,
-        11.096, 11.551, 12.478, 12.89, 13.647,
+        0.242, 0.738, 1.763, 2.416, 2.939, 3.598, 3.995, 5.092, 6.198, 6.763, 7.522, 8.632, 9.555, 10.557, 11.096,
+        11.551, 12.478, 12.89, 13.647,
       ]),
     ).toBe(0);
   });
@@ -96,6 +93,45 @@ describe('causal live direction', () => {
     expect(events.some((e) => e.scene === 'build' || e.scene === 'suspense')).toBe(false);
     expect(events.filter((e) => e.scene === 'groove').length).toBeGreaterThanOrEqual(2);
     expect(listener.bpm).toBe(120);
+  });
+
+  it('keeps a regular kick under bright percussion out of the drop detector', () => {
+    // A short kick with a gated tail leaves a real gap before every new onset.
+    // Tension from syncopated upper percussion alone cannot make that gap a drop.
+    const loop: Input = (t) => {
+      const age = t % 0.5;
+      const hit = age < 0.22 ? Math.exp(-5 * age) : 0;
+      const a = levels(0.025 + 0.92 * hit, 0.045 + 0.73 * hit, 0.18 + 0.35 * Math.exp(-16 * (t % 0.25)));
+      a.buildTension = t % 8 > 3 ? 0.85 : 0.2;
+      return a;
+    };
+    const { events, drops } = listen(loop, 32);
+    expect(drops).toHaveLength(0);
+    expect(events.filter((m) => m.scene === 'suspense' || m.scene === 'build')).toHaveLength(0);
+  });
+
+  it('does not interpret missing frames from a throttled tab as a musical break', () => {
+    const listener = new Listener();
+    const events = [];
+    for (let t = 0; t < 24; t++) {
+      const level = t % 2 ? levels(0.05, 0.18, 0.18) : levels(0.96, 0.7, 0.2);
+      const result = listener.update(level, t);
+      if (result) events.push(result.scene);
+    }
+    expect(events).not.toContain('drop');
+    expect(events).not.toContain('finale');
+  });
+
+  it('recognizes a pitched riser over exposed midrange before the kick returns', () => {
+    const source = (t: number) =>
+      t < 8 || t >= 14
+        ? { ...pump(t), treble: 0.01 }
+        : t >= 13.55
+          ? silence
+          : levels(0.01, 0.16, 0.035 + 0.014 * (t - 8));
+    const { events, drops } = listen(source, 18);
+    expect(events.some((m) => m.scene === 'build' && m.time > 8 && m.time < 13.55)).toBe(true);
+    expect(drops.map((m) => m.time)).toEqual([14]);
   });
 
   it('never promotes regular, widely separated kick tails into drop cues', () => {
