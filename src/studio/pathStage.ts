@@ -1,4 +1,4 @@
-import { cameraFor, cameraAngles } from './gpu/camera';
+import { cameraFor, cameraAngles, type Viewpoint } from './gpu/camera';
 import { clamp, type Venue } from './model';
 import { type Point } from './heads';
 import { type FocusPath } from './focusPath';
@@ -9,7 +9,7 @@ import { pointSeries } from './pathGraphics';
 // grabs the edge of a handle rather than its centre.
 export function stageDrag(
   v: Venue,
-  angle: number,
+  angle: number | Viewpoint,
   w: number,
   h: number,
   start: Point,
@@ -17,7 +17,7 @@ export function stageDrag(
   dy: number,
   level: boolean,
 ) {
-  const c = cameraFor(v, cameraAngles[angle], w, h);
+  const c = cameraFor(v, typeof angle === 'number' ? cameraAngles[angle] : angle, w, h);
   const a = c.project(start.x, start.y, start.depth);
   if (!level) {
     const moved = c.onDepth(a.x + dx, a.y + dy, start.depth);

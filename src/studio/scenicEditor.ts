@@ -1,8 +1,18 @@
 import './scenic.css';
+import type { Viewpoint } from './gpu/camera';
+import { checkPosition, focusPlot } from './positionFocus';
+import type { Point3 } from './scenic';
 import { uid, validateShow, type Show } from './model';
 import { positionView, tools, fields } from './positionView';
 import { positionControls, sc as $ } from './positionControls';
-import { drawMounts, drawingView, type PositionView, pieceDrag, slideFixture } from './positionDrawing';
+import {
+  targetMark,
+  drawMounts,
+  drawingView,
+  type PositionView,
+  pieceDrag,
+  slideFixture,
+} from './positionDrawing';
 import { moveHung, moveMember, fixturePoint } from './hanging';
 import { dialog, download, esc } from './ui';
 import { createPiece, fitPiece, origin, pieceNames, triangles, validateSet, type SetPiece } from './scenic';
@@ -29,10 +39,13 @@ export function openSetEditor(
   preview: (draft: Show, camera?: string) => void,
   apply: (draft: Show) => void,
   close: () => void,
+  studio?: Viewpoint,
+  useStudio = false,
 ): void {
   dialog.className = 'set-editor';
   dialog.setAttribute('aria-label', 'Set designer');
   dialog.innerHTML = positionView(show);
+  if (studio) $<HTMLSelectElement>('camera').add(new Option('Studio view', 'current', false, useStudio));
   const canvas = dialog.querySelector('canvas')!,
     status = dialog.querySelector('output')!;
   const events = new AbortController(),
@@ -62,8 +75,23 @@ export function openSetEditor(
   const current = () => edit.set[edit.selected];
   const guides = dialog.querySelector<SVGSVGElement>('[data-sc=stage]')!;
   const markers = dialog.querySelector<SVGSVGElement>('[data-sc=lights]')!;
-  const perspective = () => ({ angle: +$('camera').value, w: guides.clientWidth, h: guides.clientHeight });
+  const perspective = () => ({
+    angle: studio && $('camera').value === 'current' ? studio : +$('camera').value,
+    w: guides.clientWidth,
+    h: guides.clientHeight,
+  });
+  let test = false;
+  let focusMark: Point3 = [
+    show.venue.width / 2,
+    Math.min(1.3, show.venue.height * 0.5),
+    show.venue.depth * 0.32,
+  ];
   const redraw = () => {
+    $('test').disabled = !current()?.hung?.length;
+    if ($('test').disabled) test = false;
+    $('test').setAttribute('aria-pressed', String(test));
+    $('test-result').hidden = !test;
+    canvas.classList.toggle('sc-target', test);
     const model = draft();
     plot = drawPlot(canvas, model, edit.selected, view, detail, drag?.plot);
     if (!guides.hasAttribute('hidden'))
@@ -76,6 +104,17 @@ export function openSetEditor(
       mounts.member(),
       mounts.assigning() ? mounts.picked() : undefined,
     );
+    if (test) {
+      targetMark(markers, model, { plot, view }, focusMark);
+      if (!guides.hasAttribute('hidden')) targetMark(guides, model, perspective(), focusMark);
+    }
+  };
+  const previewPlot = () => {
+    const s = draft();
+    if (!test) return preview(s, $('camera').value);
+    const check = checkPosition(s, edit.selected, focusMark);
+    $('test-result').textContent = check.aimed + ' / ' + check.total + ' aimed · Preview only';
+    preview(check.show, $('camera').value);
   };
   const refresh = () => {
     if (!frame)
@@ -85,7 +124,7 @@ export function openSetEditor(
         redraw();
         if (drag && time - lastPreview < 32) return;
         lastPreview = time;
-        preview(draft(), $('camera').value);
+        previewPlot();
       });
   };
   const observer = new ResizeObserver(redraw);
@@ -108,6 +147,13 @@ export function openSetEditor(
   );
   const info = () => {
     const count = current()?.hung?.length ?? 0;
+    if (test && count) {
+      $('hint').textContent = 'Click a mark to check aim · Front or Side sets height';
+      message(
+        'Focus check uses a temporary look. Click the drawing to place the mark. Cues and output stay unchanged.',
+      );
+      return;
+    }
     $('hint').textContent = count
       ? 'Drag a fixture along the bar · Drag the outline to move all'
       : 'Drag to move · Pull a square to resize';
@@ -202,7 +248,20 @@ export function openSetEditor(
   }
   function click(id: string) {
     const p = current();
+    if (id === 'test') {
+      test = !test;
+      detail = false;
+      if (test && mounts.assigning()) mounts.click('pick');
+      controls();
+      info();
+      return refresh();
+    }
     if (mounts.click(id)) {
+      if (mounts.assigning() && test) {
+        test = false;
+        info();
+        refresh();
+      }
       redraw();
       return;
     }
@@ -306,7 +365,7 @@ export function openSetEditor(
             edit = { ...edit, selected: +input.value };
             controls();
             info();
-            return redraw();
+            return refresh();
           case 'scenic':
           case 'camera':
             return refresh();
@@ -438,6 +497,10 @@ export function openSetEditor(
           (b) => x > b.x - 4 && x < b.x + b.w + 4 && y > b.y - 4 && y < b.y + b.h + 4,
         );
         const support = (e.target as Element).closest('[data-support]')?.getAttribute('data-support');
+        if (test && node === canvas && !bounds && !handle) {
+          focusMark = focusPlot(draft(), view, plot, focusMark, x, y, +$('snap').value);
+          return refresh();
+        }
         if (!camera && mounts.assigning()) {
           const project = drawingView(draft(), display);
           let best = 7,

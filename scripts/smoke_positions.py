@@ -59,6 +59,25 @@ def exercise(page, base, output, gpu):
         expect(page.locator("#stage-gpu")).to_be_visible()
     if output:
         page.screenshot(path=output / "positions.png")
+    sc("test").click()
+    expect(sc("test-result")).to_contain_text("24 / 24")
+    mark = sc("lights").locator('g[pointer-events="none"] text').last
+    start = mark.text_content()
+    drawing = page.locator("#dialog .sc-cut canvas")
+    bounds = drawing.bounding_box()
+    drawing.click(position={"x": bounds["width"] / 2 - 56, "y": bounds["height"] / 2})
+    expect(mark).not_to_have_text(start)
+    if output:
+        page.wait_for_timeout(300)
+        page.screenshot(path=output / "check-focus.png")
+    sc("selection").select_option("5")
+    expect(sc("test-result")).to_contain_text("8 / 8")
+    sc("selection").select_option("0")
+    expect(sc("test-result")).to_contain_text("24 / 24")
+    sc("test").click()
+    assert sheet() == original
+    print("Temporary check on the truss and side tower left the plot unchanged")
+
     sc("snap").select_option("0")
     center = sc("stage").locator("g[data-position=move] circle")
     drag(center, 0, 9)

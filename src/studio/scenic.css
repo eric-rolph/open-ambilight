@@ -582,3 +582,34 @@ body.fx-open #studio #stage:has(#stage-gpu[hidden])::before {
 .set-editor .sc-picks circle:hover {
   fill: #fee095;
 }
+
+.set-editor .sc-target {
+  cursor: crosshair;
+}
+.set-editor [data-sc='test-result'] {
+  background: #0f1422d9;
+  color: #ffda9b;
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+@media (max-width: 980px) {
+  .set-editor .sc-bar {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .set-editor [data-sc='test-result'] {
+    position: absolute;
+    left: 0;
+    top: 36px;
+  }
+}
+@media (max-width: 760px) {
+  .set-editor .sc-check {
+    position: absolute;
+    top: 38px;
+    height: 22px;
+  }
+  .set-editor .sc-bar:has([data-sc='test'][aria-pressed='true']) .sc-check {
+    display: none;
+  }
+}

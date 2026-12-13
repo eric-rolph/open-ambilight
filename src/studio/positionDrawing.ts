@@ -1,17 +1,22 @@
 import type { Show, Fixture } from './model';
 import { type Point3, type SetPiece, origin, transform } from './scenic';
-import { cameraAngles, cameraFor } from './gpu/camera';
+import { cameraAngles, cameraFor, type Viewpoint } from './gpu/camera';
 import { esc } from './ui';
 import { stageDrag } from './pathStage';
 import { fixturePoint, localPoint } from './hanging';
 import { type Plot, type View } from './scenicPlot';
 
-export type PositionView = { plot: Plot; view: View } | { angle: number; w: number; h: number };
+export type PositionView = { plot: Plot; view: View } | { angle: number | Viewpoint; w: number; h: number };
 type Screen = { x: number; y: number };
 export function drawingView(s: Show, view: PositionView) {
   const v = s.venue;
   if ('angle' in view) {
-    const c = cameraFor(v, cameraAngles[view.angle], view.w, view.h);
+    const c = cameraFor(
+      v,
+      typeof view.angle === 'number' ? cameraAngles[view.angle] : view.angle,
+      view.w,
+      view.h,
+    );
     return ([x, y, z]: Point3) => c.project(x / v.width, 1 - y / v.height, z / v.depth);
   }
   const { left, bottom, scale } = view.plot;
@@ -194,4 +199,18 @@ export function drawMounts(
   }
   svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
   svg.innerHTML = `<path d="${strokes.join('')}" fill="none" stroke="#85f5d9" opacity=".6" stroke-width="1" pointer-events="none"/>${controls.join('')}${top}`;
+}
+
+export function targetMark(svg: SVGSVGElement, s: Show, view: PositionView, point: Point3) {
+  const q = drawingView(s, view)(point);
+  const x = q.x.toFixed(2),
+    y = q.y.toFixed(2);
+  const shoot = 'angle' in view;
+  svg.insertAdjacentHTML(
+    'beforeend',
+    `<g pointer-events="none" transform="translate(${x} ${y})">
+ <g fill="none" stroke="#ffce7a" stroke-width="1.7"><circle r="10" fill="#39271861"/><path d="M-15 0H-5M15 0H5M0 -15V-5M0 15V5"/></g>
+ ${shoot ? '' : `<text x="0" y="${q.y > svg.clientHeight - 30 ? -21 : 26}" text-anchor="middle" font-size="11" fill="#ffda9b" stroke="#0c111b" stroke-width="3" paint-order="stroke">${point.map((n) => +n.toFixed(2)).join(' / ')} m</text>`}
+ </g>`,
+  );
 }

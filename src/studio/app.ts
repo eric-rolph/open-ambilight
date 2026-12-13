@@ -2295,6 +2295,8 @@ function editProduction(
         },
         apply,
         close,
+        view === 'stage' ? { yaw, elevation, zoom } : undefined,
+        !positionExample,
       );
     } catch (e) {
       close();

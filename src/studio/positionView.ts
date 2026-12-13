@@ -39,6 +39,7 @@ export function positionView(show: Show) {
     <svg data-sc="stage" aria-label="3D drawing. Drag the wireframe center to move the piece. Shift-drag to change depth."></svg>
     <div class="sc-bar">${b('guides', 'Eye', '', 'Show or hide 3D guides')}<select data-sc="camera" aria-label="3D camera">${opts(camera, '3')}</select>
       <label class="sc-check"><input data-sc="scenic" type="checkbox" ${show.scenic ? 'checked' : ''}>Stock stage</label>
+      ${b('test', 'Spotlight', 'Check focus', 'Preview the selected lights on a shared mark. Cues stay unchanged.')}<small data-sc="test-result" hidden></small>
     </div>
     <div class="sc-legend"><strong data-sc="title"></strong><span data-sc="xyz"></span></div>
   </div>
