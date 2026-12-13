@@ -38,22 +38,24 @@ function jsonResponse(payload, status = 200) {
 function buildPrompt(track, artist, mood, directive, compactness) {
   const cueCount = compactness === 'compact' ? 4 : compactness === 'rich' ? 6 : 5;
   const lines = [
-    `You are a headlining Red Rocks concert lighting designer choreographing the exact song "${track}" by "${artist}"${mood ? ` (${mood})` : ''}.`,
-    `Think about how THIS specific song actually sounds (its real tempo, signature synths/vocals/guitars, emotional contrast, build-ups, and drops) and design EXACTLY ${cueCount} cues (never more than ${cueCount}) covering breakdown, verse, build, and 2 distinct drop/climax looks with varied palettes, accents, and symmetries.`,
+    `You are a headlining Red Rocks & touring concert lighting designer choreographing the exact song "${track}" by "${artist}"${mood ? ` (${mood})` : ''}.`,
+    `Think deeply about THIS exact song's unique tempo, instruments, emotional contrast, build-ups, and drops. Invent a bespoke 3-hex color world (customPalette) unique to this song, pick expressive optical textures (sparkle/glitter/strobe/gate/bokeh), musical transitions (snap_cut or blackout_slam for drops, smooth_fade for breakdowns/verses, center_wipe for builds), and continuous DNA knobs (sparkle, strobe, contrast, speed, decay). Design EXACTLY ${cueCount} distinct cues (never more than ${cueCount}) covering breakdown, verse, build, and 2 distinct drop/climax looks.`,
   ];
   if (directive) {
     lines.push(`Director Style Directive: ${directive}`);
   }
   lines.push(
     `Return ONLY minified single-line valid JSON (no newlines, no markdown). Allowed IDs:`,
-    `genre: edm_redrocks|house_club|rock_metal|hiphop_trap|synthwave_pop|lofi_acoustic`,
+    `genre: edm_redrocks|house_club|dnb_dubstep|rock_metal|hiphop_trap|synthwave_pop|classical_cinematic|lofi_acoustic`,
     `palette: red_rocks|cyber_laser|odesza_gold|bass_temple|blood_tungsten|outrun_neon|arctic_beam|molten_solar|emerald_forest|royal_velvet|acoustic_hearth|festival_prism`,
     `wash: canyon_wash|bass_horizon|velvet_void|liquid_plasma|eq_5band|dual_stage|ember_glow|spectrum_curtain`,
-    `phaser: squeeze_fanout|melody_comet|truss_rocket|daft_matrix|odesza_drumline|laser_intersect|vocal_followspot|moving_lasers|kick_shockwave|bpm_chase|bass_clash|firework_bursts|color_bump|vocal_ribbons`,
+    `phaser: squeeze_fanout|melody_comet|truss_rocket|daft_matrix|odesza_drumline|laser_intersect|vocal_followspot|moving_lasers|kick_shockwave|bpm_chase|bass_clash|firework_bursts|color_bump|vocal_ribbons|disco_marquee|orchestral_swell|dnb_razor_scan|psychedelic_prism`,
     `accent: none|pyro_cannon|blinders|hihat_starlight|snare_strobe|rim_flash|strip_hop_strobe|prism_kick`,
+    `texture: none|champagne_glitter|fairy_twinkle|camera_pop_strobe|club_dual_strobe|hyper_strobe|stutter_gate|plasma_crackle|mirror_ball|meteor_rain|warm_bokeh|heartbeat_pulse`,
+    `transition: snap_cut|blackout_slam|center_wipe|smooth_fade`,
     `symmetry: linear|center_wings|dual_wings|per_strip|odd_even_strips|strip_cascade|ping_pong|center_out_strips`,
     `groups: center|wings|truss|floor|rim|ambient`,
-    `Schema: {"genre":"...","palette":"...","bpm":136,"storyArc":"1 vivid sentence describing this song's emotional lighting arc","cues":[{"atSec":0,"section":"breakdown|verse|build|drop","label":"Short Emotional Beat","palette":"...","wash":"...","phaser":"...","accent":"...","symmetry":"...","groups":["center"]}]} (EXACTLY ${cueCount} cues).`
+    `Schema: {"genre":"...","palette":"...","customPalette":["#hex1","#hex2","#hex3"],"bpm":136,"storyArc":"1 vivid sentence","cues":[{"atSec":0,"section":"breakdown|verse|build|drop","label":"Emotional Beat","customPalette":["#hex1","#hex2","#hex3"],"wash":"...","phaser":"...","accent":"...","texture":"...","symmetry":"...","transition":"...","sparkle":0.5,"strobe":0.6,"contrast":0.4,"speed":1.0,"decay":0.3,"groups":["center"]}]} (EXACTLY ${cueCount} cues).`
   );
   return lines.join('\n');
 }
@@ -167,7 +169,7 @@ export default {
       if (!track) return jsonResponse({ error: 'Missing track title' }, 400);
 
       const styleHash = (directive || mood || compactness).toLowerCase().slice(0, 40);
-      const cacheKey = `cue:v3:${track.toLowerCase()}::${artist.toLowerCase()}::${styleHash}`;
+      const cacheKey = `cue:v4:${track.toLowerCase()}::${artist.toLowerCase()}::${styleHash}`;
 
       // 1. Check Shared Global KV Cache first (0 Neurons!)
       if (env.CUE_CACHE && !forceRefresh && !customPrompt) {
@@ -178,7 +180,7 @@ export default {
       }
 
       // 2. Cache miss -> run compact fast Workers AI model with native JSON mode
-      const maxTokens = compactness === 'compact' ? 620 : compactness === 'rich' ? 1100 : 880;
+      const maxTokens = compactness === 'compact' ? 760 : compactness === 'rich' ? 1280 : 1020;
       const prompt = customPrompt || buildPrompt(track, artist, mood, directive, compactness);
 
       const aiRes = await env.AI.run(requestedModel, {

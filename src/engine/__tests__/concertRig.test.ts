@@ -7,6 +7,8 @@ import {
   CONCERT_PALETTES,
   CONCERT_PHASERS,
   CONCERT_SYMMETRIES,
+  CONCERT_TEXTURES,
+  CONCERT_TRANSITIONS,
   CONCERT_WASHES,
   getGenreProfile,
   ModularConcertEngine,
@@ -14,6 +16,7 @@ import {
   TOTAL_COMBINATIONS,
 } from '../concertRig';
 import { analyzeSpectrumBins, createAgcOnsetState } from '../../driver/audioReactive';
+import { mergePeakHoldPixels } from '../../driver/webHidMsi';
 import { AudioAnalysisFrame, ConcertRigConfig, RGB } from '../../types';
 
 const SAMPLE_DROP: AudioAnalysisFrame = {
@@ -36,13 +39,13 @@ const SAMPLE_DROP: AudioAnalysisFrame = {
   silenceSec: 0,
 };
 
-describe('Red Rocks / GrandMA3 5-Layer Modular Concert Engine', () => {
-  it('exposes 86,016 orthogonal combinations across 5 layers', () => {
-    expect(TOTAL_COMBINATIONS).toBe(12 * 8 * 14 * 8 * 8);
-    expect(TOTAL_COMBINATIONS).toBe(86016);
+describe('Red Rocks / GrandMA3 6-Layer Modular Concert Engine (v5.0)', () => {
+  it('exposes 1,327,104 orthogonal combinations across 6 layers', () => {
+    expect(TOTAL_COMBINATIONS).toBe(12 * 8 * 18 * 8 * 8 * 12);
+    expect(TOTAL_COMBINATIONS).toBe(1327104);
   });
 
-  it('renders valid normalized RGB pixels across every Wash, Phaser, Accent, Palette & MAtricks Symmetry', () => {
+  it('renders valid normalized RGB pixels across every Wash, Phaser, Accent, Texture, Palette & MAtricks Symmetry', () => {
     const engine = new ModularConcertEngine();
     const segs = [24, 24, 24, 24, 24];
     const baseCfg: ConcertRigConfig = {
@@ -51,6 +54,7 @@ describe('Red Rocks / GrandMA3 5-Layer Modular Concert Engine', () => {
       wash: 'canyon_wash',
       phaser: 'squeeze_fanout',
       accent: 'blinders',
+      texture: 'champagne_glitter',
       symmetry: 'center_wings',
       autoEvolve: false,
       evolveBeats: 16,
@@ -64,6 +68,7 @@ describe('Red Rocks / GrandMA3 5-Layer Modular Concert Engine', () => {
       CONCERT_WASHES.length,
       CONCERT_PHASERS.length,
       CONCERT_ACCENTS.length,
+      CONCERT_TEXTURES.length,
       CONCERT_SYMMETRIES.length
     );
     for (let k = 0; k < maxLen; k++) {
@@ -73,6 +78,7 @@ describe('Red Rocks / GrandMA3 5-Layer Modular Concert Engine', () => {
         wash: CONCERT_WASHES[k % CONCERT_WASHES.length].id,
         phaser: CONCERT_PHASERS[k % CONCERT_PHASERS.length].id,
         accent: CONCERT_ACCENTS[k % CONCERT_ACCENTS.length].id,
+        texture: CONCERT_TEXTURES[k % CONCERT_TEXTURES.length].id,
         symmetry: CONCERT_SYMMETRIES[k % CONCERT_SYMMETRIES.length].id,
       };
       const res = engine.render(120, cfg, SAMPLE_DROP, 1.0 + k * 0.25, segs);
@@ -122,7 +128,7 @@ describe('Red Rocks / GrandMA3 5-Layer Modular Concert Engine', () => {
       expect(cfg.accent).not.toBe('snare_strobe');
       expect(cfg.accent).not.toBe('blinders');
     }
-    expect(CONCERT_GENRES.length).toBe(7);
+    expect(CONCERT_GENRES.length).toBe(9);
   });
 
   it('supports live LD Blinder Hold and Blackout Hold punting overrides', () => {
@@ -228,5 +234,65 @@ describe('Red Rocks / GrandMA3 5-Layer Modular Concert Engine', () => {
     const out = engine.render(120, cfg, silent, 2.0, [24, 24, 24, 24, 24]);
     const totalLum = out.pixels.reduce((s, c) => s + c[0] + c[1] + c[2], 0);
     expect(totalLum).toBeGreaterThan(1.0);
+  });
+
+  it('supports all 4 musical transition styles (snap_cut, blackout_slam, center_wipe, smooth_fade) & bespoke AI hex palettes', () => {
+    expect(CONCERT_TRANSITIONS.map((tr) => tr.id)).toEqual([
+      'snap_cut',
+      'blackout_slam',
+      'center_wipe',
+      'smooth_fade',
+    ]);
+    const engine = new ModularConcertEngine();
+    const white: RGB[] = Array.from({ length: 24 }, () => [1, 1, 1] as RGB);
+    const cfg: ConcertRigConfig = {
+      genre: 'classical_cinematic',
+      palette: 'red_rocks',
+      customPalette: ['#00ff00', '#0000ff', '#ffff00'],
+      wash: 'canyon_wash',
+      phaser: 'orchestral_swell',
+      accent: 'none',
+      texture: 'fairy_twinkle',
+      symmetry: 'linear',
+      contrast: 0.35,
+      trailDecay: 0.5,
+      motionSpeed: 1.2,
+      autoEvolve: false,
+      evolveBeats: 16,
+      useSectionDirector: true,
+      negativeSpaceScaling: false,
+      pitchSynesthesia: false,
+    };
+
+    // Blackout slam immediately dims to ~4% for 115ms before full reveal
+    engine.triggerCrossfade(white, 'blackout_slam');
+    const slammed = engine.render(24, cfg, SAMPLE_DROP, 1.0);
+    expect(slammed.pixels[12][0]).toBeLessThan(0.1);
+    expect(slammed.pixels[12][1]).toBeLessThan(0.1);
+
+    // Snap cut shows bespoke green/blue palette immediately on frame 1 (zero white crossfade bleed!)
+    engine.triggerCrossfade(white, 'snap_cut');
+    const snapped = engine.render(24, cfg, SAMPLE_DROP, 1.3);
+    expect(snapped.pixels[12][1] + snapped.pixels[12][2]).toBeGreaterThan(0.2);
+
+    // Center wipe cleanly blends center new pixels before outer edges
+    engine.triggerCrossfade(white, 'center_wipe');
+    const wiped = engine.render(24, cfg, SAMPLE_DROP, 1.35);
+    expect(wiped.pixels).toHaveLength(24);
+  });
+
+  it('runs PLL Beat-Grid clock cleanly and peak-hold latches sharp transients for 10 FPS WebHID', () => {
+    const state = createAgcOnsetState();
+    const quiet = new Uint8Array(256).fill(20);
+    const f1 = analyzeSpectrumBins(quiet, 1.0, state, 100);
+    const f2 = analyzeSpectrumBins(quiet, 1.0, state, 350);
+    expect(f1.beatPhase).toBeGreaterThanOrEqual(0);
+    expect(f2.beatPhase).toBeGreaterThan(f1.beatPhase!);
+
+    const live: RGB[] = [[0.1, 0.1, 0.1], [0.2, 0.2, 0.2]];
+    const peak: RGB[] = [[1.0, 0.8, 0.2], [0.1, 0.1, 0.1]];
+    const merged = mergePeakHoldPixels(live, peak, 0.72);
+    expect(merged[0][0]).toBeGreaterThan(0.7); // sharp transient spike preserved!
+    expect(merged[1][0]).toBeCloseTo(0.2, 2); // dimmer peak never dims the live pixel!
   });
 });

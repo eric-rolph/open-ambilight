@@ -25,7 +25,7 @@
                 Open Ambilight
               </span>
               <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/80 text-cyan-400 border border-cyan-800/50">
-                v4.3 House, Holiday &amp; AI Studio
+                v5.0 Pro DSP &amp; Infinite AI
               </span>
             </div>
             <p class="text-[11px] text-slate-400 hidden md:block">Stage Pre-Viz &bull; AI Show Director &bull; WebHID &bull; WLED / DMX / sACN &bull; Govee / LIFX / Matter (HA)</p>
@@ -724,12 +724,12 @@
           </div>
         </div>
 
-        <!-- Red Rocks / GrandMA3 5-Layer Busking Console & Genre Show Director -->
+        <!-- Red Rocks / GrandMA3 6-Layer Busking Console & Genre Show Director -->
         <div class="pro-only p-4 rounded-xl bg-black/40 border border-cyan-500/25 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h4 class="text-xs font-bold uppercase tracking-wider text-cyan-300">⛰️ Red Rocks / GrandMA3 Modular Busking Console (86,016 Live Combos)</h4>
-              <p class="text-[11px] text-slate-400">Pick a Music Genre to auto-direct authentic palettes, washes, pitch-tracking comets, lasers, pyro &amp; MAtricks symmetries—or mix any 5 layers live!</p>
+              <h4 class="text-xs font-bold uppercase tracking-wider text-cyan-300">⛰️ Red Rocks / GrandMA3 6-Layer Console (1.3M+ Combos &times; Infinite AI DNA)</h4>
+              <p class="text-[11px] text-slate-400">PLL beat-grid locked across 9 genres with 12 optical Sparkle/Strobe textures, bespoke AI hex color worlds &amp; musical snap/blackout/wipe transitions!</p>
             </div>
             <div class="flex flex-wrap items-center gap-3 text-xs font-mono">
               <label class="flex items-center space-x-1.5 text-emerald-300 cursor-pointer" title="Automatically evolve layers smoothly on drops & every 16 beats">
@@ -773,13 +773,22 @@
                 🔀 Next MAtricks
               </button>
             </div>
-            <div id="activePaletteSwatches" class="flex items-center gap-1.5 font-mono text-[10px] text-slate-400"></div>
+            <div class="flex items-center gap-3">
+              <div id="pllBarMeter" class="flex items-center gap-1 px-2 py-1 rounded-lg bg-black/50 border border-white/10" title="Live PLL 4/4 Beat-Grid Bar Position">
+                <span class="text-[9px] font-mono text-slate-400 mr-0.5">BAR</span>
+                <span id="beatDot0" class="w-2 h-2 rounded-full bg-cyan-400/25 transition-all"></span>
+                <span id="beatDot1" class="w-2 h-2 rounded-full bg-cyan-400/25 transition-all"></span>
+                <span id="beatDot2" class="w-2 h-2 rounded-full bg-cyan-400/25 transition-all"></span>
+                <span id="beatDot3" class="w-2 h-2 rounded-full bg-cyan-400/25 transition-all"></span>
+              </div>
+              <div id="activePaletteSwatches" class="flex items-center gap-1.5 font-mono text-[10px] text-slate-400"></div>
+            </div>
           </div>
 
-          <!-- 5 Orthogonal GrandMA3 Layer Selectors -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs font-mono">
+          <!-- 6 Orthogonal GrandMA3 Layer Selectors + Musical Transition Style -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-2.5 text-xs font-mono">
             <div>
-              <label class="block text-[10px] text-slate-400 mb-1">1. Stage Palette (12)</label>
+              <label class="block text-[10px] text-slate-400 mb-1">1. Palette (12 / AI Hex)</label>
               <select id="rigPaletteSelect" class="w-full bg-black/60 border border-white/15 rounded-lg px-2 py-1.5 text-white cursor-pointer"></select>
             </div>
             <div>
@@ -787,7 +796,7 @@
               <select id="rigWashSelect" class="w-full bg-black/60 border border-white/15 rounded-lg px-2 py-1.5 text-white cursor-pointer"></select>
             </div>
             <div>
-              <label class="block text-[10px] text-slate-400 mb-1">3. Phaser Movement (14)</label>
+              <label class="block text-[10px] text-slate-400 mb-1">3. Phaser (18)</label>
               <select id="rigPhaserSelect" class="w-full bg-black/60 border border-white/15 rounded-lg px-2 py-1.5 text-white cursor-pointer"></select>
             </div>
             <div>
@@ -795,8 +804,16 @@
               <select id="rigAccentSelect" class="w-full bg-black/60 border border-white/15 rounded-lg px-2 py-1.5 text-white cursor-pointer"></select>
             </div>
             <div>
-              <label class="block text-[10px] text-slate-400 mb-1">5. MAtricks Symmetry (8)</label>
+              <label class="block text-[10px] text-fuchsia-300 mb-1">5. Texture / Strobe (12)</label>
+              <select id="rigTextureSelect" class="w-full bg-black/60 border border-fuchsia-500/35 rounded-lg px-2 py-1.5 text-fuchsia-200 cursor-pointer"></select>
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">6. MAtricks (8)</label>
               <select id="rigSymmetrySelect" class="w-full bg-black/60 border border-white/15 rounded-lg px-2 py-1.5 text-cyan-300 cursor-pointer"></select>
+            </div>
+            <div>
+              <label class="block text-[10px] text-amber-300 mb-1">Transition Style</label>
+              <select id="rigTransitionSelect" class="w-full bg-black/60 border border-amber-500/35 rounded-lg px-2 py-1.5 text-amber-200 cursor-pointer"></select>
             </div>
           </div>
         </div>

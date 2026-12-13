@@ -18,6 +18,9 @@ export const EMPTY_AUDIO_ANALYSIS: AudioAnalysisFrame = {
   dropImpact: 0,
   beatCount: 0,
   bpmEstimate: 120,
+  beatPhase: 0,
+  barBeat: 0,
+  barCount: 0,
   dominantPitch: 0.5,
   spectralCentroid: 0.4,
   silenceSec: 0,
@@ -51,7 +54,13 @@ export interface AgcOnsetState {
   beatCount: number;
   bpmEstimate: number;
   kickIntervals: number[];
+  // PLL Beat-Grid Clock & Section Hysteresis (v5.0 Touring DSP)
+  pllPhase: number; // 0..1 continuous phase-locked beat position
+  barBeat: number; // 0..3 beat in current 4/4 bar
+  barCount: number;
+  lastAnalyzeMs: number;
   section: AudioAnalysisFrame['songSection'];
+  sectionHoldUntilMs: number;
   dropHoldUntilMs: number;
   // Synesthesia pitch, timbre & inter-track afterglow
   smoothPitch: number;
@@ -86,7 +95,12 @@ export function createAgcOnsetState(): AgcOnsetState {
     beatCount: 0,
     bpmEstimate: 120,
     kickIntervals: [],
+    pllPhase: 0,
+    barBeat: 0,
+    barCount: 0,
+    lastAnalyzeMs: 0,
     section: 'verse',
+    sectionHoldUntilMs: 0,
     dropHoldUntilMs: 0,
     smoothPitch: 0.5,
     smoothCentroid: 0.4,
@@ -134,6 +148,18 @@ export function analyzeSpectrumBins(
 
   const rawMax = Math.max(rawSub, rawKick, rawSynth, rawVocal, rawAir);
 
+  // Advance PLL Beat-Grid Clock continuously (stays locked even during brief drum dropouts!)
+  const dtMs = state.lastAnalyzeMs > 0 ? Math.max(0, Math.min(120, nowMs - state.lastAnalyzeMs)) : 16.6;
+  state.lastAnalyzeMs = nowMs;
+  const beatPeriodMs = 60000 / Math.max(68, Math.min(180, state.bpmEstimate));
+  state.pllPhase += dtMs / beatPeriodMs;
+  if (state.pllPhase >= 1.0) {
+    const wraps = Math.floor(state.pllPhase);
+    state.pllPhase -= wraps;
+    state.barBeat = (state.barBeat + wraps) % 4;
+    if (state.barBeat === 0) state.barCount += wraps;
+  }
+
   // Noise floor gate so complete silence triggers smooth Track-End Afterglow
   if (rawMax < 0.015) {
     state.kickHold *= 0.78;
@@ -159,6 +185,9 @@ export function analyzeSpectrumBins(
       dropImpact: state.dropImpact,
       beatCount: state.beatCount,
       bpmEstimate: state.bpmEstimate,
+      beatPhase: state.pllPhase,
+      barBeat: state.barBeat,
+      barCount: state.barCount,
       dominantPitch: state.smoothPitch,
       spectralCentroid: state.smoothCentroid,
       silenceSec,
@@ -230,6 +259,13 @@ export function analyzeSpectrumBins(
     }
     state.beatCount++;
     state.lastKickMs = nowMs;
+    // PLL Phase Correction: pull beat clock gently toward exact downbeat (0.0) on each kick transient!
+    const phaseErr = state.pllPhase > 0.5 ? state.pllPhase - 1.0 : state.pllPhase;
+    state.pllPhase = (state.pllPhase - phaseErr * 0.45 + 1.0) % 1.0;
+    if (Math.abs(phaseErr) > 0.25 && phaseErr > 0) {
+      state.barBeat = (state.barBeat + 1) % 4;
+      if (state.barBeat === 0) state.barCount++;
+    }
   }
 
   let snareTrigger = 0;
@@ -273,17 +309,28 @@ export function analyzeSpectrumBins(
     state.dropImpact = 1.0;
     state.buildTension = 0;
     state.section = 'drop';
+    state.barBeat = 0; // Align musical bar 1 cleanly to the DROP downbeat!
+    state.pllPhase = 0;
     state.dropHoldUntilMs = nowMs + 4200;
+    state.sectionHoldUntilMs = nowMs + 2400;
   } else {
     state.dropImpact *= 0.94;
+    let candidateSection: AudioAnalysisFrame['songSection'];
     if (nowMs < state.dropHoldUntilMs && overall > 0.38) {
-      state.section = 'drop';
+      candidateSection = 'drop';
     } else if (state.buildTension > 0.3) {
-      state.section = 'build';
+      candidateSection = 'build';
     } else if (overall < Math.max(0.22, state.longEnergyAvg * 0.65)) {
-      state.section = 'breakdown';
+      candidateSection = 'breakdown';
     } else {
-      state.section = 'verse';
+      candidateSection = 'verse';
+    }
+    // Section Hysteresis: prevent jittery mid-bar flicker between non-drop sections!
+    if (candidateSection !== state.section) {
+      if (candidateSection === 'build' || nowMs >= state.sectionHoldUntilMs) {
+        state.section = candidateSection;
+        state.sectionHoldUntilMs = nowMs + 1400;
+      }
     }
   }
 
@@ -331,6 +378,9 @@ export function analyzeSpectrumBins(
     dropImpact: state.dropImpact,
     beatCount: state.beatCount,
     bpmEstimate: state.bpmEstimate,
+    beatPhase: state.pllPhase,
+    barBeat: state.barBeat,
+    barCount: state.barCount,
     dominantPitch: state.smoothPitch,
     spectralCentroid: state.smoothCentroid,
     silenceSec: 0,

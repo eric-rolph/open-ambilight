@@ -13,8 +13,10 @@ import {
   ConcertAccentId,
   ConcertPaletteId,
   ConcertPhaserId,
+  ConcertTextureId,
   ConcertWashId,
   ConnectionStatus,
+  CueTransitionStyle,
   CustomPattern,
   DimmingCurve,
   GradientMotion,
@@ -83,6 +85,8 @@ import {
   CONCERT_PALETTES,
   CONCERT_PHASERS,
   CONCERT_SYMMETRIES,
+  CONCERT_TEXTURES,
+  CONCERT_TRANSITIONS,
   CONCERT_WASHES,
   ModularConcertEngine,
   mutateConcertLook,
@@ -243,7 +247,14 @@ const DEFAULT_SETTINGS: AppSettings = {
     wash: 'canyon_wash',
     phaser: 'squeeze_fanout',
     accent: 'hihat_starlight',
+    texture: 'champagne_glitter',
     symmetry: 'center_wings',
+    transition: 'smooth_fade',
+    sparkleDensity: 0.5,
+    strobeIntensity: 0.55,
+    contrast: 0.25,
+    motionSpeed: 1.0,
+    trailDecay: 0.2,
     autoEvolve: true,
     evolveBeats: 16,
     useSectionDirector: true,
@@ -526,6 +537,8 @@ let activeAiCueSheet: AiShowCueSheet | null = null;
 let aiCuePlaying = false;
 let aiCueStartMs = 0;
 let aiLastAppliedCueIdx = -1;
+let aiPendingCueIdx: number | null = null;
+let aiPendingSinceMs = 0;
 let aiActiveStageGroups: StageGroupRole[] | null = null;
 let lastAutoSpotifyKey = '';
 let aiAutoFollowBusy = false;
@@ -734,7 +747,15 @@ const rigPaletteSelect = document.getElementById('rigPaletteSelect') as HTMLSele
 const rigWashSelect = document.getElementById('rigWashSelect') as HTMLSelectElement;
 const rigPhaserSelect = document.getElementById('rigPhaserSelect') as HTMLSelectElement;
 const rigAccentSelect = document.getElementById('rigAccentSelect') as HTMLSelectElement;
+const rigTextureSelect = document.getElementById('rigTextureSelect') as HTMLSelectElement;
 const rigSymmetrySelect = document.getElementById('rigSymmetrySelect') as HTMLSelectElement;
+const rigTransitionSelect = document.getElementById('rigTransitionSelect') as HTMLSelectElement;
+const beatDotEls = [
+  document.getElementById('beatDot0')!,
+  document.getElementById('beatDot1')!,
+  document.getElementById('beatDot2')!,
+  document.getElementById('beatDot3')!,
+];
 
 // v4.0/4.3 Stage, House & Holiday Pre-Viz Studio DOM refs
 const stageSourceHolidayBtn = document.getElementById('stageSourceHolidayBtn') as HTMLButtonElement;
@@ -1787,15 +1808,26 @@ function applyAiCueIndex(sheet: AiShowCueSheet, idx: number): void {
   const cue = sheet.cues[idx];
   if (!cue) return;
   aiLastAppliedCueIdx = idx;
-  modularConcertEngine.triggerCrossfade(prevGradedFrame);
+  aiPendingCueIdx = null;
+  const trans: CueTransitionStyle =
+    cue.transition || (cue.section === 'drop' ? 'blackout_slam' : cue.section === 'build' ? 'center_wipe' : 'smooth_fade');
+  modularConcertEngine.triggerCrossfade(prevGradedFrame, trans);
   settings.concertRig = {
     ...settings.concertRig,
     genre: sheet.genre,
     palette: cue.palette || sheet.palette,
+    customPalette: cue.customPalette || sheet.customPalette,
     wash: cue.wash,
     phaser: cue.phaser,
     accent: cue.accent,
+    texture: cue.texture || 'none',
     symmetry: cue.symmetry,
+    transition: trans,
+    sparkleDensity: cue.sparkleDensity ?? 0.5,
+    strobeIntensity: cue.strobeIntensity ?? 0.55,
+    contrast: cue.contrast ?? 0.3,
+    motionSpeed: cue.motionSpeed ?? 1.0,
+    trailDecay: cue.trailDecay ?? 0.25,
   };
   aiActiveStageGroups = cue.groups || null;
   settings.audioStyle = 'redrocks';
@@ -2069,14 +2101,20 @@ function syncConcertRigUI(): void {
   rigWashSelect.value = rig.wash;
   rigPhaserSelect.value = rig.phaser;
   rigAccentSelect.value = rig.accent;
+  rigTextureSelect.value = rig.texture || 'none';
   rigSymmetrySelect.value = rig.symmetry;
+  rigTransitionSelect.value = rig.transition || 'smooth_fade';
 
   const pal = CONCERT_PALETTES.find((p) => p.id === rig.palette) || CONCERT_PALETTES[0];
+  const sw1 = rig.customPalette?.[0] || pal.primary;
+  const sw2 = rig.customPalette?.[1] || pal.secondary;
+  const sw3 = rig.customPalette?.[2] || pal.accent;
+  const swLabel = rig.customPalette ? '✨ Bespoke AI Hex' : pal.name;
   activePaletteSwatches.innerHTML = `
-    <span class="w-3.5 h-3.5 rounded-full border border-white/30" style="background:${pal.primary}" title="Primary"></span>
-    <span class="w-3.5 h-3.5 rounded-full border border-white/30" style="background:${pal.secondary}" title="Secondary"></span>
-    <span class="w-3.5 h-3.5 rounded-full border border-white/30" style="background:${pal.accent}" title="Accent"></span>
-    <span class="ml-1 text-slate-300">${pal.name}</span>
+    <span class="w-3.5 h-3.5 rounded-full border border-white/30" style="background:${sw1}" title="Primary ${sw1}"></span>
+    <span class="w-3.5 h-3.5 rounded-full border border-white/30" style="background:${sw2}" title="Secondary ${sw2}"></span>
+    <span class="w-3.5 h-3.5 rounded-full border border-white/30" style="background:${sw3}" title="Accent ${sw3}"></span>
+    <span class="ml-1 text-slate-300">${swLabel}</span>
   `;
 
   genreDirectorPills.innerHTML = CONCERT_GENRES.map((g) => {
@@ -3045,12 +3083,14 @@ function initUI(): void {
     saveSettings();
   });
 
-  // Populate & wire Red Rocks / GrandMA3 5-Layer Busking Console
+  // Populate & wire Red Rocks / GrandMA3 6-Layer Busking Console
   rigPaletteSelect.innerHTML = CONCERT_PALETTES.map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
   rigWashSelect.innerHTML = CONCERT_WASHES.map((w) => `<option value="${w.id}">${w.name}</option>`).join('');
   rigPhaserSelect.innerHTML = CONCERT_PHASERS.map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
   rigAccentSelect.innerHTML = CONCERT_ACCENTS.map((a) => `<option value="${a.id}">${a.name}</option>`).join('');
+  rigTextureSelect.innerHTML = CONCERT_TEXTURES.map((tx) => `<option value="${tx.id}">${tx.name}</option>`).join('');
   rigSymmetrySelect.innerHTML = CONCERT_SYMMETRIES.map((s) => `<option value="${s.id}">${s.name}</option>`).join('');
+  rigTransitionSelect.innerHTML = CONCERT_TRANSITIONS.map((tr) => `<option value="${tr.id}">${tr.name}</option>`).join('');
 
   const ensureRedRocksActive = () => {
     if (settings.audioStyle !== 'redrocks') {
@@ -3078,14 +3118,15 @@ function initUI(): void {
   rigPaletteSelect.addEventListener('change', () => {
     ensureRedRocksActive();
     settings.concertRig.palette = rigPaletteSelect.value as ConcertPaletteId;
-    modularConcertEngine.triggerCrossfade(prevGradedFrame);
+    settings.concertRig.customPalette = undefined;
+    modularConcertEngine.triggerCrossfade(prevGradedFrame, settings.concertRig.transition || 'smooth_fade');
     syncConcertRigUI();
     saveSettings();
   });
   rigWashSelect.addEventListener('change', () => {
     ensureRedRocksActive();
     settings.concertRig.wash = rigWashSelect.value as ConcertWashId;
-    modularConcertEngine.triggerCrossfade(prevGradedFrame);
+    modularConcertEngine.triggerCrossfade(prevGradedFrame, settings.concertRig.transition || 'smooth_fade');
     saveSettings();
   });
   rigPhaserSelect.addEventListener('change', () => {
@@ -3098,9 +3139,18 @@ function initUI(): void {
     settings.concertRig.accent = rigAccentSelect.value as ConcertAccentId;
     saveSettings();
   });
+  rigTextureSelect.addEventListener('change', () => {
+    ensureRedRocksActive();
+    settings.concertRig.texture = rigTextureSelect.value as ConcertTextureId;
+    saveSettings();
+  });
   rigSymmetrySelect.addEventListener('change', () => {
     ensureRedRocksActive();
     settings.concertRig.symmetry = rigSymmetrySelect.value as MatricksSymmetryId;
+    saveSettings();
+  });
+  rigTransitionSelect.addEventListener('change', () => {
+    settings.concertRig.transition = rigTransitionSelect.value as CueTransitionStyle;
     saveSettings();
   });
 
@@ -4047,6 +4097,18 @@ function animate(now: number) {
       const [secLabel, secCls] = secStyles[audioAnalysis.songSection];
       songSectionBadge.textContent = secLabel;
       songSectionBadge.className = secCls;
+      const curBeat = audioAnalysis.barBeat ?? 0;
+      const bPhase = audioAnalysis.beatPhase ?? 0;
+      const pulseScale = 1 + Math.exp(-bPhase * 5.0) * 0.45;
+      for (let b = 0; b < 4; b++) {
+        const isHit = b === curBeat;
+        beatDotEls[b].style.backgroundColor = isHit
+          ? b === 0
+            ? '#f43f5e'
+            : '#22d3ee'
+          : 'rgba(148, 163, 184, 0.25)';
+        beatDotEls[b].style.transform = isHit ? `scale(${pulseScale})` : 'scale(1)';
+      }
     }
   }
 
@@ -4276,7 +4338,7 @@ function animate(now: number) {
     playlistProgressBar.style.width = '100%';
   } else if (settings.activeMode === 'audio') {
     const segLengths = settings.chainSegments.map((s) => s.ledCount);
-    // Advance AI Song Cue Sheet Timeline locked to live song sections (breakdown/verse/build/drop)!
+    // Advance AI Song Cue Sheet Timeline locked to live song sections with Bar-1 Phrase Quantization!
     let activeAiCueLabel = '';
     if (aiCuePlaying && activeAiCueSheet) {
       const elapsedSec = (now - aiCueStartMs) * 0.001;
@@ -4287,9 +4349,24 @@ function animate(now: number) {
         audioAnalysis.beatCount
       );
       if (cueIndex !== aiLastAppliedCueIdx) {
-        applyAiCueIndex(activeAiCueSheet, cueIndex);
+        const immediate =
+          !audioAnalysis.active ||
+          cue.section === 'drop' ||
+          cue.section === 'build' ||
+          (audioAnalysis.barBeat ?? 0) === 0;
+        if (immediate) {
+          applyAiCueIndex(activeAiCueSheet, cueIndex);
+        } else {
+          if (aiPendingCueIdx !== cueIndex) {
+            aiPendingCueIdx = cueIndex;
+            aiPendingSinceMs = now;
+          } else if (now - aiPendingSinceMs >= 850) {
+            applyAiCueIndex(activeAiCueSheet, cueIndex);
+          }
+        }
       }
-      activeAiCueLabel = `${cue.section.toUpperCase()}: ${cue.label}`;
+      const shownCue = activeAiCueSheet.cues[aiLastAppliedCueIdx] || cue;
+      activeAiCueLabel = `${shownCue.section.toUpperCase()}: ${shownCue.label}`;
     }
     if (settings.audioStyle === 'redrocks') {
       const effectiveRigCfg =

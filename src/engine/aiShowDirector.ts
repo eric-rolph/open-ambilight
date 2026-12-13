@@ -7,7 +7,9 @@ import {
   ConcertAccentId,
   ConcertPaletteId,
   ConcertPhaserId,
+  ConcertTextureId,
   ConcertWashId,
+  CueTransitionStyle,
   MatricksSymmetryId,
   MusicGenreProfile,
   SongSection,
@@ -19,16 +21,20 @@ import {
   CONCERT_PALETTES,
   CONCERT_PHASERS,
   CONCERT_SYMMETRIES,
+  CONCERT_TEXTURES,
+  CONCERT_TRANSITIONS,
   CONCERT_WASHES,
 } from './concertRig';
 
-const CUE_CACHE_KEY = 'open-ambilight-ai-cues-v2';
+const CUE_CACHE_KEY = 'open-ambilight-ai-cues-v3';
 const AI_VAULT_KEY = 'open-ambilight-ai-vault-v1';
 
 const VALID_PALETTES = new Set(CONCERT_PALETTES.map((p) => p.id));
 const VALID_WASHES = new Set(CONCERT_WASHES.map((w) => w.id));
 const VALID_PHASERS = new Set(CONCERT_PHASERS.map((p) => p.id));
 const VALID_ACCENTS = new Set(CONCERT_ACCENTS.map((a) => a.id));
+const VALID_TEXTURES = new Set(CONCERT_TEXTURES.map((tx) => tx.id));
+const VALID_TRANSITIONS = new Set(CONCERT_TRANSITIONS.map((tr) => tr.id));
 const VALID_SYMMETRIES = new Set(CONCERT_SYMMETRIES.map((s) => s.id));
 const VALID_GENRES = new Set(CONCERT_GENRES.map((g) => g.id));
 const VALID_SECTIONS = new Set<SongSection>(['breakdown', 'verse', 'build', 'drop']);
@@ -128,14 +134,16 @@ export const PROMPT_STYLE_PRESETS: readonly { label: string; directive: string }
 
 const SCHEMA_SNIPPET = [
   `Allowed IDs:`,
-  `genre: edm_redrocks|house_club|rock_metal|hiphop_trap|synthwave_pop|lofi_acoustic`,
+  `genre: edm_redrocks|house_club|dnb_dubstep|rock_metal|hiphop_trap|synthwave_pop|classical_cinematic|lofi_acoustic`,
   `palette: red_rocks|cyber_laser|odesza_gold|bass_temple|blood_tungsten|outrun_neon|arctic_beam|molten_solar|emerald_forest|royal_velvet|acoustic_hearth|festival_prism`,
   `wash: canyon_wash|bass_horizon|velvet_void|liquid_plasma|eq_5band|dual_stage|ember_glow|spectrum_curtain`,
-  `phaser: squeeze_fanout|melody_comet|truss_rocket|daft_matrix|odesza_drumline|laser_intersect|vocal_followspot|moving_lasers|kick_shockwave|bpm_chase|bass_clash|firework_bursts|color_bump|vocal_ribbons`,
+  `phaser: squeeze_fanout|melody_comet|truss_rocket|daft_matrix|odesza_drumline|laser_intersect|vocal_followspot|moving_lasers|kick_shockwave|bpm_chase|bass_clash|firework_bursts|color_bump|vocal_ribbons|disco_marquee|orchestral_swell|dnb_razor_scan|psychedelic_prism`,
   `accent: none|pyro_cannon|blinders|hihat_starlight|snare_strobe|rim_flash|strip_hop_strobe|prism_kick`,
+  `texture: none|champagne_glitter|fairy_twinkle|camera_pop_strobe|club_dual_strobe|hyper_strobe|stutter_gate|plasma_crackle|mirror_ball|meteor_rain|warm_bokeh|heartbeat_pulse`,
+  `transition: snap_cut|blackout_slam|center_wipe|smooth_fade`,
   `symmetry: linear|center_wings|dual_wings|per_strip|odd_even_strips|strip_cascade|ping_pong|center_out_strips`,
   `groups: center|wings|truss|floor|rim|ambient`,
-  `JSON schema: {"genre":"...","palette":"...","bpm":128,"storyArc":"1 vivid sentence describing this song's emotional lighting arc","cues":[{"atSec":0,"section":"breakdown|verse|build|drop","label":"Short Emotional Beat","palette":"...","wash":"...","phaser":"...","accent":"...","symmetry":"...","groups":["center"]}]}`,
+  `JSON schema: {"genre":"...","palette":"...","customPalette":["#primaryHex","#secondaryHex","#accentHex"],"bpm":128,"storyArc":"1 vivid sentence","cues":[{"atSec":0,"section":"breakdown|verse|build|drop","label":"Emotional Beat","customPalette":["#hex1","#hex2","#hex3"],"wash":"...","phaser":"...","accent":"...","texture":"...","symmetry":"...","transition":"...","sparkle":0.5,"strobe":0.5,"contrast":0.4,"speed":1.0,"decay":0.3,"groups":["center"]}]}`,
 ].join('\n');
 
 /**
@@ -240,7 +248,14 @@ function normalizeSection(raw: unknown, idx: number): SongSection {
   return idx === 0 ? 'breakdown' : 'verse';
 }
 
-function normalizeCueSheet(
+function sanitizeHexTriplet(raw: unknown): [string, string, string] | undefined {
+  if (!Array.isArray(raw) || raw.length < 3) return undefined;
+  const ok = raw.slice(0, 3).map((s) => (typeof s === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.trim()) ? s.trim().toLowerCase() : null));
+  if (ok.some((v) => v === null)) return undefined;
+  return [ok[0]!, ok[1]!, ok[2]!];
+}
+
+export function normalizeCueSheet(
   raw: any,
   trackTitle: string,
   artist: string,
@@ -248,11 +263,15 @@ function normalizeCueSheet(
 ): AiShowCueSheet {
   const genre: MusicGenreProfile = VALID_GENRES.has(raw?.genre) ? raw.genre : 'edm_redrocks';
   const palette: ConcertPaletteId = VALID_PALETTES.has(raw?.palette) ? raw.palette : 'red_rocks';
+  const customPalette = sanitizeHexTriplet(raw?.customPalette);
   const bpm = Math.max(65, Math.min(185, Math.round(Number(raw?.bpm) || 124)));
   const storyArc =
     typeof raw?.storyArc === 'string' && raw.storyArc.trim()
       ? raw.storyArc.trim().slice(0, 180)
       : `Dynamic concert choreography tailored for ${trackTitle}`;
+
+  const clampNum = (v: unknown, lo: number, hi: number): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : undefined;
 
   const rawCues: any[] = Array.isArray(raw?.cues) ? raw.cues : [];
   const cues: AiCueStep[] = rawCues
@@ -262,15 +281,36 @@ function normalizeCueSheet(
       const groups: StageGroupRole[] | undefined = Array.isArray(c?.groups)
         ? (c.groups.filter((g: any) => VALID_GROUPS.has(g)) as StageGroupRole[])
         : undefined;
+      const defaultTrans: CueTransitionStyle =
+        section === 'drop' ? 'blackout_slam' : section === 'build' ? 'center_wipe' : 'smooth_fade';
+      const sparkleDensity = clampNum(c?.sparkle ?? c?.sparkleDensity, 0, 1);
+      const strobeIntensity = clampNum(c?.strobe ?? c?.strobeIntensity, 0, 1);
+      let texture: ConcertTextureId = VALID_TEXTURES.has(c?.texture) ? (c.texture as ConcertTextureId) : 'none';
+      if (texture === 'none') {
+        if ((strobeIntensity ?? 0) >= 0.65 && (section === 'drop' || section === 'build')) {
+          texture = genre === 'dnb_dubstep' ? 'stutter_gate' : 'camera_pop_strobe';
+        } else if ((sparkleDensity ?? 0) >= 0.45) {
+          texture =
+            genre === 'classical_cinematic' || genre === 'lofi_acoustic' ? 'fairy_twinkle' : 'champagne_glitter';
+        }
+      }
       return {
         atSec: Math.max(0, Math.round(Number(c?.atSec ?? idx * 28))),
         section,
         label: typeof c?.label === 'string' ? c.label.slice(0, 28) : `Cue ${idx + 1}`,
         palette: VALID_PALETTES.has(c?.palette) ? (c.palette as ConcertPaletteId) : undefined,
+        customPalette: sanitizeHexTriplet(c?.customPalette),
         wash: VALID_WASHES.has(c?.wash) ? (c.wash as ConcertWashId) : 'canyon_wash',
         phaser: VALID_PHASERS.has(c?.phaser) ? (c.phaser as ConcertPhaserId) : 'squeeze_fanout',
         accent: VALID_ACCENTS.has(c?.accent) ? (c.accent as ConcertAccentId) : 'hihat_starlight',
+        texture,
         symmetry: VALID_SYMMETRIES.has(c?.symmetry) ? (c.symmetry as MatricksSymmetryId) : 'center_wings',
+        transition: VALID_TRANSITIONS.has(c?.transition) ? (c.transition as CueTransitionStyle) : defaultTrans,
+        sparkleDensity,
+        strobeIntensity,
+        contrast: clampNum(c?.contrast, 0, 1),
+        motionSpeed: clampNum(c?.speed ?? c?.motionSpeed, 0.25, 2.5),
+        trailDecay: clampNum(c?.decay ?? c?.trailDecay, 0, 0.92),
         groups: groups && groups.length > 0 ? groups : undefined,
       };
     })
@@ -280,7 +320,7 @@ function normalizeCueSheet(
     return buildOfflineCueSheet(trackTitle, artist);
   }
 
-  return { trackTitle, artist, genre, palette, storyArc, bpm, cues, source };
+  return { trackTitle, artist, genre, palette, customPalette, storyArc, bpm, cues, source };
 }
 
 function extractJsonObject(text: string): any {

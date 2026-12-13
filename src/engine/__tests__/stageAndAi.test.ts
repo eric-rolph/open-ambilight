@@ -4,6 +4,7 @@ import {
   AI_PROVIDER_CATALOG,
   buildCompactCuePrompt,
   buildOfflineCueSheet,
+  normalizeCueSheet,
   selectActiveAiCue,
 } from '../aiShowDirector';
 import {
@@ -60,11 +61,63 @@ describe('v4.0 2D Stage & Object Designer Engine', () => {
 });
 
 describe('v4.0 Ultra-Low-Token AI Song-to-Cue-Sheet Director', () => {
-  it('keeps prompt compact (~400 tokens) for free-tier AI quotas', () => {
+  it('keeps prompt compact (~500 tokens) for free-tier AI quotas', () => {
     const prompt = buildCompactCuePrompt('A Moment Apart', 'ODESZA');
-    expect(prompt.length).toBeLessThan(1900);
+    expect(prompt.length).toBeLessThan(2600);
     expect(prompt).toContain('A Moment Apart');
     expect(prompt).toContain('ODESZA');
+  });
+
+  it('normalizes bespoke AI hex palettes, continuous Lighting DNA, transitions & smart texture pairing', () => {
+    const sheet = normalizeCueSheet(
+      {
+        genre: 'classical_cinematic',
+        palette: 'arctic_beam',
+        customPalette: ['#FFC107', '#B2FFFC', '#4CAF50'],
+        bpm: 112,
+        storyArc: 'Cathedral build into golden apex',
+        cues: [
+          {
+            atSec: 0,
+            section: 'breakdown',
+            label: 'Intro',
+            wash: 'canyon_wash',
+            phaser: 'orchestral_swell',
+            accent: 'none',
+            texture: 'none',
+            symmetry: 'linear',
+            transition: 'smooth_fade',
+            sparkle: 0.65,
+            strobe: 0.0,
+            contrast: 0.7,
+            speed: 0.6,
+            decay: 0.75,
+          },
+          {
+            atSec: 40,
+            section: 'drop',
+            label: 'Apex',
+            wash: 'velvet_void',
+            phaser: 'dnb_razor_scan',
+            accent: 'blinders',
+            texture: 'none',
+            symmetry: 'center_wings',
+            transition: 'blackout_slam',
+            sparkle: 0.2,
+            strobe: 0.85,
+            speed: 1.5,
+          },
+        ],
+      },
+      'Time',
+      'Hans Zimmer',
+      'cloudflare'
+    );
+    expect(sheet.customPalette).toEqual(['#ffc107', '#b2fffc', '#4caf50']);
+    expect(sheet.cues[0].texture).toBe('fairy_twinkle'); // auto-paired from high sparkle!
+    expect(sheet.cues[0].transition).toBe('smooth_fade');
+    expect(sheet.cues[1].texture).toBe('camera_pop_strobe'); // auto-paired from high strobe on drop!
+    expect(sheet.cues[1].transition).toBe('blackout_slam');
   });
 
   it('builds genre-authentic cue sheets offline for Lo-Fi, Rock, House, ODESZA & EDM', () => {

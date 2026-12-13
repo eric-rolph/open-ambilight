@@ -4,7 +4,9 @@ import {
   ConcertPaletteId,
   ConcertPhaserId,
   ConcertRigConfig,
+  ConcertTextureId,
   ConcertWashId,
+  CueTransitionStyle,
   MatricksSymmetryId,
   MusicGenreProfile,
   RGB,
@@ -61,6 +63,32 @@ export const CONCERT_PHASERS: readonly { id: ConcertPhaserId; name: string }[] =
   { id: 'firework_bursts', name: 'Festival Firework Bursts' },
   { id: 'color_bump', name: 'MA3 Stepped Color Bump' },
   { id: 'vocal_ribbons', name: 'Floating Vocal Ribbons' },
+  { id: 'disco_marquee', name: '🪩 Disco / Funk 4-Step Marquee' },
+  { id: 'orchestral_swell', name: '🎻 Cinematic Orchestral Swell' },
+  { id: 'dnb_razor_scan', name: '🗡️ DnB / Dubstep Razor Scan' },
+  { id: 'psychedelic_prism', name: '🌀 Psychedelic Liquid Refraction' },
+];
+
+export const CONCERT_TEXTURES: readonly { id: ConcertTextureId; name: string }[] = [
+  { id: 'none', name: 'Clean (No Texture)' },
+  { id: 'champagne_glitter', name: '✨ Champagne Glitter Cascade' },
+  { id: 'fairy_twinkle', name: '🌟 Bioluminescent Fairy Twinkle' },
+  { id: 'camera_pop_strobe', name: '📸 Camera-Flash Pop Strobe' },
+  { id: 'club_dual_strobe', name: '🚨 Club Dual-Color Strobe' },
+  { id: 'hyper_strobe', name: '⚡ Hyper-Strobe Shutter Burst' },
+  { id: 'stutter_gate', name: '🔪 PLL 1/8th Stutter Gate' },
+  { id: 'plasma_crackle', name: '🌩️ Plasma Lightning Crackle' },
+  { id: 'mirror_ball', name: '🪩 Disco Mirror-Ball Glints' },
+  { id: 'meteor_rain', name: '☄️ Meteor Shower Trails' },
+  { id: 'warm_bokeh', name: '🕯️ Vinyl Warm Bokeh Orbs' },
+  { id: 'heartbeat_pulse', name: '💓 Double-Beat Heartbeat Strobe' },
+];
+
+export const CONCERT_TRANSITIONS: readonly { id: CueTransitionStyle; name: string }[] = [
+  { id: 'snap_cut', name: '⚡ Snap Cut (0ms Drop Hit)' },
+  { id: 'blackout_slam', name: '🌑 Blackout Slam (115ms)' },
+  { id: 'center_wipe', name: '↔️ Center-Out Curtain Wipe' },
+  { id: 'smooth_fade', name: '🎬 Smooth Cinema Dissolve' },
 ];
 
 export const CONCERT_ACCENTS: readonly { id: ConcertAccentId; name: string }[] = [
@@ -93,6 +121,7 @@ export interface GenreShowProfile {
   washes: ConcertWashId[];
   phasers: ConcertPhaserId[];
   accents: ConcertAccentId[];
+  textures: ConcertTextureId[];
   symmetries: MatricksSymmetryId[];
   allowDropVacuum: boolean;
   maxAccentGain: number;
@@ -102,11 +131,12 @@ export const CONCERT_GENRES: readonly GenreShowProfile[] = [
   {
     id: 'auto',
     name: '🧠 Auto Director',
-    shortDesc: 'Adapts palettes, energy & symmetries to any Spotify track live',
+    shortDesc: 'Adapts palettes, energy, textures & symmetries to any Spotify track live',
     palettes: CONCERT_PALETTES.map((p) => p.id),
     washes: CONCERT_WASHES.map((w) => w.id),
     phasers: CONCERT_PHASERS.map((p) => p.id),
     accents: CONCERT_ACCENTS.map((a) => a.id),
+    textures: CONCERT_TEXTURES.map((tx) => tx.id),
     symmetries: CONCERT_SYMMETRIES.map((s) => s.id),
     allowDropVacuum: true,
     maxAccentGain: 1.0,
@@ -114,35 +144,51 @@ export const CONCERT_GENRES: readonly GenreShowProfile[] = [
   {
     id: 'edm_redrocks',
     name: '⛰️ Red Rocks EDM',
-    shortDesc: 'Squeeze builds, truss rockets, interlocking lasers, pyro drops & wings',
+    shortDesc: 'Squeeze builds, truss rockets, interlocking lasers, pyro drops & glitters',
     palettes: ['red_rocks', 'cyber_laser', 'odesza_gold', 'bass_temple', 'arctic_beam', 'festival_prism'],
     washes: ['velvet_void', 'canyon_wash', 'bass_horizon', 'liquid_plasma', 'eq_5band'],
     phasers: ['squeeze_fanout', 'truss_rocket', 'laser_intersect', 'odesza_drumline', 'melody_comet', 'moving_lasers', 'kick_shockwave', 'bpm_chase', 'firework_bursts'],
     accents: ['pyro_cannon', 'blinders', 'snare_strobe', 'hihat_starlight', 'strip_hop_strobe', 'rim_flash'],
+    textures: ['champagne_glitter', 'camera_pop_strobe', 'hyper_strobe', 'plasma_crackle', 'meteor_rain', 'stutter_gate', 'none'],
     symmetries: ['center_wings', 'dual_wings', 'per_strip', 'odd_even_strips', 'strip_cascade', 'center_out_strips', 'ping_pong'],
     allowDropVacuum: true,
     maxAccentGain: 1.0,
   },
   {
     id: 'house_club',
-    name: '🎛️ House / Techno',
-    shortDesc: 'Daft Punk geometric blocks, 4-on-the-floor chases, lasers & ping-pong',
-    palettes: ['cyber_laser', 'outrun_neon', 'arctic_beam', 'bass_temple', 'royal_velvet'],
+    name: '🎛️ House / Techno / Disco',
+    shortDesc: 'Daft Punk matrices, disco mirror-ball, 4-step marquee, club strobes & ping-pong',
+    palettes: ['cyber_laser', 'outrun_neon', 'arctic_beam', 'bass_temple', 'royal_velvet', 'festival_prism'],
     washes: ['velvet_void', 'dual_stage', 'spectrum_curtain', 'eq_5band'],
-    phasers: ['daft_matrix', 'bpm_chase', 'laser_intersect', 'color_bump', 'moving_lasers', 'kick_shockwave', 'squeeze_fanout'],
+    phasers: ['daft_matrix', 'disco_marquee', 'bpm_chase', 'laser_intersect', 'color_bump', 'moving_lasers', 'kick_shockwave', 'squeeze_fanout'],
     accents: ['strip_hop_strobe', 'hihat_starlight', 'snare_strobe', 'prism_kick', 'rim_flash'],
+    textures: ['mirror_ball', 'club_dual_strobe', 'camera_pop_strobe', 'stutter_gate', 'champagne_glitter', 'none'],
     symmetries: ['dual_wings', 'odd_even_strips', 'ping_pong', 'strip_cascade', 'per_strip', 'center_wings'],
     allowDropVacuum: true,
     maxAccentGain: 0.95,
   },
   {
+    id: 'dnb_dubstep',
+    name: '🔊 DnB / Dubstep',
+    shortDesc: 'Razor scans, 1/8th stutter gates, hyper-strobes, plasma crackle & sub-bass slams',
+    palettes: ['bass_temple', 'cyber_laser', 'molten_solar', 'blood_tungsten', 'arctic_beam'],
+    washes: ['velvet_void', 'bass_horizon', 'eq_5band', 'liquid_plasma'],
+    phasers: ['dnb_razor_scan', 'bass_clash', 'truss_rocket', 'laser_intersect', 'daft_matrix', 'bpm_chase'],
+    accents: ['snare_strobe', 'strip_hop_strobe', 'pyro_cannon', 'blinders', 'rim_flash'],
+    textures: ['stutter_gate', 'hyper_strobe', 'plasma_crackle', 'club_dual_strobe', 'camera_pop_strobe'],
+    symmetries: ['dual_wings', 'odd_even_strips', 'center_out_strips', 'ping_pong', 'per_strip'],
+    allowDropVacuum: true,
+    maxAccentGain: 1.0,
+  },
+  {
     id: 'rock_metal',
     name: '🎸 Rock / Metal',
-    shortDesc: 'Raw tungsten blinders, pyro drops, crimson & steel, marching stomps',
+    shortDesc: 'Raw tungsten blinders, pyro drops, crimson & steel, lightning crackle & stomps',
     palettes: ['blood_tungsten', 'molten_solar', 'red_rocks', 'arctic_beam'],
     washes: ['ember_glow', 'velvet_void', 'dual_stage', 'bass_horizon'],
-    phasers: ['daft_matrix', 'color_bump', 'bass_clash', 'truss_rocket', 'moving_lasers', 'bpm_chase', 'melody_comet'],
+    phasers: ['daft_matrix', 'dnb_razor_scan', 'color_bump', 'bass_clash', 'truss_rocket', 'moving_lasers', 'bpm_chase', 'melody_comet'],
     accents: ['pyro_cannon', 'blinders', 'snare_strobe', 'rim_flash', 'strip_hop_strobe'],
+    textures: ['plasma_crackle', 'hyper_strobe', 'heartbeat_pulse', 'camera_pop_strobe', 'none'],
     symmetries: ['center_wings', 'odd_even_strips', 'center_out_strips', 'linear', 'per_strip'],
     allowDropVacuum: false,
     maxAccentGain: 1.0,
@@ -150,11 +196,12 @@ export const CONCERT_GENRES: readonly GenreShowProfile[] = [
   {
     id: 'hiphop_trap',
     name: '🎤 Hip-Hop / Trap',
-    shortDesc: 'Deep 808 floor booms, moody velvet contrast, vocal follow-spot & snare hits',
+    shortDesc: 'Deep 808 floor booms, moody velvet contrast, camera-pop strobes & heartbeat pulses',
     palettes: ['royal_velvet', 'odesza_gold', 'blood_tungsten', 'cyber_laser', 'red_rocks'],
     washes: ['velvet_void', 'bass_horizon', 'dual_stage', 'canyon_wash'],
     phasers: ['kick_shockwave', 'daft_matrix', 'vocal_followspot', 'color_bump', 'squeeze_fanout', 'bass_clash'],
     accents: ['rim_flash', 'snare_strobe', 'strip_hop_strobe', 'prism_kick', 'hihat_starlight'],
+    textures: ['camera_pop_strobe', 'heartbeat_pulse', 'stutter_gate', 'champagne_glitter', 'none'],
     symmetries: ['center_wings', 'ping_pong', 'odd_even_strips', 'center_out_strips', 'per_strip'],
     allowDropVacuum: true,
     maxAccentGain: 0.9,
@@ -162,23 +209,38 @@ export const CONCERT_GENRES: readonly GenreShowProfile[] = [
   {
     id: 'synthwave_pop',
     name: '🌆 Synthwave / Pop',
-    shortDesc: 'Pitch-tracking melody comet, ODESZA cadence, vocal follow-spot & pyro',
+    shortDesc: 'Pitch-tracking melody comet, mirror-ball sparkle, psychedelic refraction & pyro',
     palettes: ['outrun_neon', 'festival_prism', 'odesza_gold', 'royal_velvet', 'cyber_laser'],
     washes: ['liquid_plasma', 'spectrum_curtain', 'canyon_wash', 'bass_horizon', 'eq_5band'],
-    phasers: ['melody_comet', 'odesza_drumline', 'vocal_followspot', 'vocal_ribbons', 'firework_bursts', 'kick_shockwave', 'laser_intersect'],
+    phasers: ['melody_comet', 'psychedelic_prism', 'disco_marquee', 'odesza_drumline', 'vocal_followspot', 'vocal_ribbons', 'firework_bursts'],
     accents: ['pyro_cannon', 'hihat_starlight', 'prism_kick', 'blinders', 'rim_flash', 'none'],
+    textures: ['champagne_glitter', 'mirror_ball', 'meteor_rain', 'fairy_twinkle', 'none'],
     symmetries: ['center_wings', 'linear', 'center_out_strips', 'dual_wings', 'strip_cascade', 'ping_pong'],
     allowDropVacuum: false,
     maxAccentGain: 0.85,
   },
   {
+    id: 'classical_cinematic',
+    name: '🎻 Classical / Cinematic',
+    shortDesc: 'Sweeping orchestral swells, meteor trails, fairy-light twinkle & dramatic dissolves',
+    palettes: ['odesza_gold', 'arctic_beam', 'royal_velvet', 'acoustic_hearth', 'emerald_forest'],
+    washes: ['canyon_wash', 'spectrum_curtain', 'ember_glow', 'liquid_plasma'],
+    phasers: ['orchestral_swell', 'vocal_ribbons', 'melody_comet', 'vocal_followspot', 'psychedelic_prism'],
+    accents: ['none', 'hihat_starlight', 'blinders'],
+    textures: ['fairy_twinkle', 'meteor_rain', 'warm_bokeh', 'champagne_glitter', 'none'],
+    symmetries: ['center_wings', 'linear', 'center_out_strips', 'strip_cascade'],
+    allowDropVacuum: false,
+    maxAccentGain: 0.55,
+  },
+  {
     id: 'lofi_acoustic',
-    name: '🕯️ Lo-Fi / Acoustic',
-    shortDesc: 'Warm candlelit washes, vocal follow-spot & melody comet—zero harsh strobes',
+    name: '🕯️ Lo-Fi / Jazz / Acoustic',
+    shortDesc: 'Warm vinyl bokeh orbs, candlelit washes, fairy twinkle—zero harsh strobes',
     palettes: ['acoustic_hearth', 'odesza_gold', 'emerald_forest', 'red_rocks', 'royal_velvet'],
     washes: ['ember_glow', 'canyon_wash', 'liquid_plasma', 'spectrum_curtain'],
-    phasers: ['vocal_followspot', 'vocal_ribbons', 'melody_comet', 'kick_shockwave'],
+    phasers: ['vocal_followspot', 'orchestral_swell', 'vocal_ribbons', 'melody_comet', 'kick_shockwave'],
     accents: ['none', 'hihat_starlight'],
+    textures: ['warm_bokeh', 'fairy_twinkle', 'none'],
     symmetries: ['linear', 'center_wings', 'center_out_strips', 'strip_cascade'],
     allowDropVacuum: false,
     maxAccentGain: 0.35,
@@ -190,7 +252,8 @@ export const TOTAL_COMBINATIONS =
   CONCERT_WASHES.length *
   CONCERT_PHASERS.length *
   CONCERT_ACCENTS.length *
-  CONCERT_SYMMETRIES.length;
+  CONCERT_SYMMETRIES.length *
+  CONCERT_TEXTURES.length;
 
 function pickDifferent<T>(pool: readonly T[], current: T, rng: () => number): T {
   if (pool.length <= 1) return pool[0];
@@ -213,10 +276,12 @@ export function mutateConcertLook(
   const profile = getGenreProfile(current.genre);
   return {
     ...current,
+    customPalette: undefined,
     palette: pickDifferent(profile.palettes, current.palette, rng),
     wash: pickDifferent(profile.washes, current.wash, rng),
     phaser: pickDifferent(profile.phasers, current.phaser, rng),
     accent: pickDifferent(profile.accents, current.accent, rng),
+    texture: pickDifferent(profile.textures, current.texture || 'none', rng),
     symmetry: pickDifferent(profile.symmetries, current.symmetry, rng),
   };
 }
@@ -443,6 +508,9 @@ export class ModularConcertEngine {
   private preDropVacuumTimer = 0;
   private crossfadeSnapshot: RGB[] | null = null;
   private crossfadeAlpha = 1.0;
+  private crossfadeStyle: CueTransitionStyle = 'smooth_fade';
+  private blackoutSlamTimer = 0;
+  private trailFrame: RGB[] | null = null;
   private smoothVocals = 0;
   private smoothBass = 0;
   private pitchHistory: number[] = [];
@@ -462,7 +530,22 @@ export class ModularConcertEngine {
     this.blackoutHeld = held;
   }
 
-  public triggerCrossfade(prevFrame: RGB[] | null): void {
+  public triggerCrossfade(prevFrame: RGB[] | null, style: CueTransitionStyle = 'smooth_fade'): void {
+    this.crossfadeStyle = style;
+    if (style === 'snap_cut') {
+      // 0ms instantaneous beat-1 cut!
+      this.crossfadeSnapshot = null;
+      this.crossfadeAlpha = 1.0;
+      this.blackoutSlamTimer = 0;
+      return;
+    }
+    if (style === 'blackout_slam') {
+      // Signature arena impact: 115ms pitch-black vacuum slam -> instant full-power reveal!
+      this.crossfadeSnapshot = null;
+      this.crossfadeAlpha = 1.0;
+      this.blackoutSlamTimer = 0.115;
+      return;
+    }
     if (prevFrame && prevFrame.length > 0) {
       this.crossfadeSnapshot = prevFrame.map((p) => [p[0], p[1], p[2]] as RGB);
       this.crossfadeAlpha = 0.0;
@@ -740,6 +823,86 @@ export class ModularConcertEngine {
       return;
     }
 
+    if (phaser === 'disco_marquee') {
+      // Classic 4-step PLL beat-locked disco / funk marquee chaser!
+      const bPhase = a.beatPhase ?? ((t * (a.bpmEstimate / 60)) % 1);
+      const step4 = ((a.barBeat ?? a.beatCount) + Math.floor(bPhase * 2)) % 4;
+      const pulse = 0.55 + 0.45 * Math.exp(-bPhase * 4.5);
+      for (let i = 0; i < n; i++) {
+        const slot = Math.floor((i / Math.max(1, n)) * 16) % 4;
+        if (slot === step4) {
+          const col = slot % 2 === 0 ? c1 : c3;
+          pixels[i] = [
+            clamp01(pixels[i][0] + col[0] * pulse),
+            clamp01(pixels[i][1] + col[1] * pulse),
+            clamp01(pixels[i][2] + col[2] * pulse),
+          ];
+        } else if ((slot + 2) % 4 === step4) {
+          pixels[i] = [
+            clamp01(pixels[i][0] + c2[0] * pulse * 0.45),
+            clamp01(pixels[i][1] + c2[1] * pulse * 0.45),
+            clamp01(pixels[i][2] + c2[2] * pulse * 0.45),
+          ];
+        }
+      }
+      return;
+    }
+
+    if (phaser === 'orchestral_swell') {
+      // Silky cinematic wave swell that expands smoothly with harmonic loudness & pitch!
+      const swellWidth = 0.14 + this.smoothVocals * 0.34 + a.overall * 0.16;
+      const center = 0.5 + Math.sin(t * 0.45) * 0.12;
+      const amp = 0.42 + a.overall * 0.72;
+      for (let i = 0; i < n; i++) {
+        const u = n > 1 ? i / (n - 1) : 0.5;
+        const env = Math.exp(-Math.pow((u - center) / swellWidth, 2));
+        const shimmer = 0.78 + 0.22 * Math.sin(u * 9.0 - t * 1.4);
+        const col = u < center ? c1 : c2;
+        pixels[i] = [
+          clamp01(pixels[i][0] + (col[0] * 0.75 + c3[0] * 0.25) * env * amp * shimmer),
+          clamp01(pixels[i][1] + (col[1] * 0.75 + c3[1] * 0.25) * env * amp * shimmer),
+          clamp01(pixels[i][2] + (col[2] * 0.75 + c3[2] * 0.25) * env * amp * shimmer),
+        ];
+      }
+      return;
+    }
+
+    if (phaser === 'dnb_razor_scan') {
+      // High-velocity 1/8th-note PLL blade sweep for DnB, Dubstep & Metal!
+      const bPhase = a.beatPhase ?? ((t * (a.bpmEstimate / 60)) % 1);
+      const blade1 = (bPhase * 2) % 1;
+      const blade2 = 1 - blade1;
+      const amp = 0.75 + a.snareOnset * 0.55 + a.kickOnset * 0.45;
+      for (let i = 0; i < n; i++) {
+        const u = n > 1 ? i / (n - 1) : 0.5;
+        const h1 = Math.exp(-Math.pow((u - blade1) / 0.032, 2));
+        const h2 = Math.exp(-Math.pow((u - blade2) / 0.032, 2));
+        pixels[i] = [
+          clamp01(pixels[i][0] + (c1[0] * h1 + c3[0] * h2) * amp),
+          clamp01(pixels[i][1] + (c1[1] * h1 + c3[1] * h2) * amp),
+          clamp01(pixels[i][2] + (c1[2] * h1 + c3[2] * h2) * amp),
+        ];
+      }
+      return;
+    }
+
+    if (phaser === 'psychedelic_prism') {
+      // Hypnotic harmonic phase refraction flowing through the spectrum & palette!
+      const amp = 0.45 + a.overall * 0.65;
+      for (let i = 0; i < n; i++) {
+        const u = n > 1 ? i / (n - 1) : 0.5;
+        const wave = Math.sin(u * 10.0 - t * 1.6) * 0.5 + Math.cos(u * 6.0 + t * 1.1 + a.dominantPitch * 3.14) * 0.5;
+        const [pr, pg, pb] = hsvToRgb(((u * 0.6 + t * 0.14 + wave * 0.18) % 1 + 1) % 1, 0.92, 1.0);
+        const w = Math.max(0, wave) * amp;
+        pixels[i] = [
+          clamp01(pixels[i][0] + (pr * 0.65 + c1[0] * 0.35) * w),
+          clamp01(pixels[i][1] + (pg * 0.65 + c1[1] * 0.35) * w),
+          clamp01(pixels[i][2] + (pb * 0.65 + c1[2] * 0.35) * w),
+        ];
+      }
+      return;
+    }
+
     if (phaser === 'vocal_followspot') {
       // Intimate moving stage follow-spot tracking singer pitch & voice -> blooms a 5-strip halo on chorus/drop!
       const spotPos = 0.15 + clamp01(a.dominantPitch) * 0.7;
@@ -832,10 +995,10 @@ export class ModularConcertEngine {
     }
 
     if (phaser === 'bpm_chase') {
-      // Escalates 1/4 -> 1/8 -> 1/16 speed during build-ups just like a grandMA3 Speed Master!
-      const bps = a.bpmEstimate / 60;
+      // PLL Beat-Grid Locked: escalates 1/4 -> 1/8 -> 1/16 cleanly during build-ups!
+      const bPhase = a.beatPhase ?? ((t * (a.bpmEstimate / 60)) % 1);
       const mult = a.songSection === 'build' ? (a.buildTension > 0.65 ? 4 : 2) : a.songSection === 'drop' ? 2 : 1;
-      const head = (t * bps * mult * 0.5) % 1;
+      const head = (((a.barBeat ?? 0) + bPhase) * mult * 0.25) % 1;
       const numHeads = mult >= 2 ? 4 : 2;
       for (let i = 0; i < n; i++) {
         const u = n > 1 ? i / (n - 1) : 0;
@@ -1045,6 +1208,240 @@ export class ModularConcertEngine {
     }
   }
 
+  /**
+   * 6th Orthogonal Concert Layer: Dedicated Sparkle, Twinkle, Strobe, Glitter, Gate & Optical Textures!
+   * Synchronized tightly to the PLL Beat Grid & continuous AI Lighting DNA knobs.
+   */
+  private applyTexture(
+    pixels: RGB[],
+    texture: ConcertTextureId,
+    c1: RGB,
+    c2: RGB,
+    c3: RGB,
+    a: AudioAnalysisFrame,
+    t: number,
+    sparkleDensity: number,
+    strobeIntensity: number,
+    maxGain: number,
+    stripSegments?: number[]
+  ): void {
+    if (texture === 'none') return;
+    const n = pixels.length;
+    const bPhase = a.beatPhase ?? ((t * (a.bpmEstimate / 60)) % 1);
+    const spAmt = clamp01(sparkleDensity);
+    const stAmt = clamp01(strobeIntensity) * maxGain;
+
+    if (texture === 'champagne_glitter') {
+      // High-density shimmering champagne/diamond glitter that bursts on hi-hats & chorus energy
+      const thresh = 0.94 - spAmt * 0.14 - a.hihatOnset * 0.08;
+      for (let i = 0; i < n; i++) {
+        const s = Math.sin(i * 19.37 + Math.floor(t * 18) * 11.13);
+        if (s > thresh) {
+          const glint = ((s - thresh) / Math.max(0.05, 1 - thresh)) * (0.45 + spAmt * 0.55 + a.hihatOnset * 0.35);
+          pixels[i] = [
+            clamp01(pixels[i][0] + (c3[0] * 0.6 + 0.4) * glint),
+            clamp01(pixels[i][1] + (c3[1] * 0.6 + 0.4) * glint),
+            clamp01(pixels[i][2] + (c3[2] * 0.6 + 0.4) * glint),
+          ];
+        }
+      }
+      return;
+    }
+
+    if (texture === 'fairy_twinkle') {
+      // Gentle organic bioluminescent starlight twinkle for acoustic, orchestral & breakdowns
+      for (let i = 0; i < n; i++) {
+        const speed = 1.4 + ((i * 37) % 11) * 0.18;
+        const w = Math.pow(0.5 + 0.5 * Math.sin(t * speed + i * 2.13), 5) * (0.35 + spAmt * 0.65);
+        if (w > 0.04) {
+          pixels[i] = [
+            clamp01(pixels[i][0] + c3[0] * w),
+            clamp01(pixels[i][1] + c3[1] * w),
+            clamp01(pixels[i][2] + c3[2] * w),
+          ];
+        }
+      }
+      return;
+    }
+
+    if (texture === 'camera_pop_strobe') {
+      // Crisp paparazzi / arena white pixel flashes triggered on kicks, snares & hi-hats
+      const trigger = Math.max(a.snareOnset, a.kickOnset * 0.85, a.hihatOnset * 0.65);
+      if (trigger > 0.22 && stAmt > 0.05) {
+        const slot = Math.floor(t * 24);
+        const popProb = 0.06 + stAmt * 0.16 * trigger;
+        for (let i = 0; i < n; i++) {
+          const h = ((Math.sin(i * 91.7 + slot * 31.3) * 43758.5453) % 1 + 1) % 1;
+          if (h < popProb) {
+            const flash = clamp01(trigger * (0.65 + stAmt * 0.5));
+            pixels[i] = [
+              clamp01(pixels[i][0] + flash),
+              clamp01(pixels[i][1] + flash),
+              clamp01(pixels[i][2] + flash),
+            ];
+          }
+        }
+      }
+      return;
+    }
+
+    if (texture === 'club_dual_strobe') {
+      // Alternating 1/8th-note dual-color strobe across odd/even strips (pure club/rave energy!)
+      const eighth = Math.floor(bPhase * 2) % 2;
+      const pulse = Math.exp(-((bPhase * 2) % 1) * 5.0) * stAmt * (0.55 + a.overall * 0.65);
+      const segs = stripSegments && stripSegments.length > 1 ? stripSegments : [Math.floor(n / 2), n - Math.floor(n / 2)];
+      let off = 0;
+      for (let s = 0; s < segs.length && off < n; s++) {
+        const len = segs[s];
+        const col = s % 2 === eighth ? c1 : c3;
+        const boost = s % 2 === eighth ? pulse : pulse * 0.15;
+        for (let i = 0; i < len && off + i < n; i++) {
+          pixels[off + i] = [
+            clamp01(pixels[off + i][0] + col[0] * boost),
+            clamp01(pixels[off + i][1] + col[1] * boost),
+            clamp01(pixels[off + i][2] + col[2] * boost),
+          ];
+        }
+        off += len;
+      }
+      return;
+    }
+
+    if (texture === 'hyper_strobe') {
+      // Intense drop/build shutter strobe locked to 1/16th PLL beat divisions
+      const energy = a.songSection === 'drop' ? 1.0 : a.songSection === 'build' ? a.buildTension : a.snareOnset * 0.5;
+      if (energy > 0.35 && stAmt > 0.08) {
+        const gate = Math.floor(bPhase * 4) % 2 === 0;
+        const str = energy * stAmt * 0.85;
+        if (gate) {
+          for (let i = 0; i < n; i++) {
+            pixels[i] = [
+              clamp01(pixels[i][0] + c3[0] * str),
+              clamp01(pixels[i][1] + c3[1] * str),
+              clamp01(pixels[i][2] + c3[2] * str),
+            ];
+          }
+        } else {
+          const dim = 1 - str * 0.65;
+          for (let i = 0; i < n; i++) {
+            pixels[i] = [pixels[i][0] * dim, pixels[i][1] * dim, pixels[i][2] * dim];
+          }
+        }
+      }
+      return;
+    }
+
+    if (texture === 'stutter_gate') {
+      // Rhythmic trance/dubstep optical gate chopping brightness sharply on the PLL 1/8th beat!
+      const eighthPhase = (bPhase * 2) % 1;
+      const gateOpen = eighthPhase < 0.56 ? 1.0 : Math.max(0.12, 1.0 - stAmt * 0.85);
+      for (let i = 0; i < n; i++) {
+        pixels[i] = [pixels[i][0] * gateOpen, pixels[i][1] * gateOpen, pixels[i][2] * gateOpen];
+      }
+      return;
+    }
+
+    if (texture === 'plasma_crackle') {
+      // Jagged electric lightning arcs leaping across strips on snares & high energy
+      const energy = Math.max(a.snareOnset, a.dropImpact, a.treble * 0.65);
+      if (energy > 0.25) {
+        const arcCenter = ((Math.sin(Math.floor(t * 14) * 17.3) * 0.5 + 0.5) * 0.8) + 0.1;
+        const arcW = 0.06 + energy * 0.14;
+        const amp = energy * (0.55 + stAmt * 0.65);
+        for (let i = 0; i < n; i++) {
+          const u = n > 1 ? i / (n - 1) : 0.5;
+          const d = Math.abs(u - arcCenter);
+          if (d < arcW) {
+            const jag = Math.sin(i * 13.7 + t * 48) > 0.1 ? 1.0 : 0.2;
+            const w = (1 - d / arcW) * jag * amp;
+            pixels[i] = [
+              clamp01(pixels[i][0] + (c3[0] * 0.7 + 0.3) * w),
+              clamp01(pixels[i][1] + (c3[1] * 0.7 + 0.3) * w),
+              clamp01(pixels[i][2] + (c3[2] * 0.7 + 0.3) * w),
+            ];
+          }
+        }
+      }
+      return;
+    }
+
+    if (texture === 'mirror_ball') {
+      // Sweeping disco mirror-ball specular facets gliding smoothly in both directions
+      const count = 6;
+      const amp = 0.5 + spAmt * 0.55 + a.hihatOnset * 0.35;
+      for (let k = 0; k < count; k++) {
+        const dir = k % 2 === 0 ? 1 : -1;
+        const pos = (((t * (0.18 + k * 0.04) * dir + k / count) % 1) + 1) % 1;
+        const centerIdx = Math.floor(pos * (n - 1));
+        for (let d = -1; d <= 1; d++) {
+          const idx = centerIdx + d;
+          if (idx >= 0 && idx < n) {
+            const w = (d === 0 ? 1.0 : 0.35) * amp;
+            pixels[idx] = [
+              clamp01(pixels[idx][0] + (0.75 + c3[0] * 0.25) * w),
+              clamp01(pixels[idx][1] + (0.75 + c3[1] * 0.25) * w),
+              clamp01(pixels[idx][2] + (0.75 + c3[2] * 0.25) * w),
+            ];
+          }
+        }
+      }
+      return;
+    }
+
+    if (texture === 'meteor_rain') {
+      // 3 glowing shooting stars streaking cleanly with fading comet tails
+      const amp = 0.5 + spAmt * 0.5 + a.overall * 0.3;
+      for (let m = 0; m < 3; m++) {
+        const head = (t * (0.38 + m * 0.14) + m * 0.33) % 1.2;
+        for (let i = 0; i < n; i++) {
+          const u = n > 1 ? i / (n - 1) : 0.5;
+          const behind = head - u;
+          if (behind >= 0 && behind < 0.14) {
+            const tail = Math.pow(1 - behind / 0.14, 2.2) * amp;
+            const col = m === 1 ? c1 : c3;
+            pixels[i] = [
+              clamp01(pixels[i][0] + col[0] * tail),
+              clamp01(pixels[i][1] + col[1] * tail),
+              clamp01(pixels[i][2] + col[2] * tail),
+            ];
+          }
+        }
+      }
+      return;
+    }
+
+    if (texture === 'warm_bokeh') {
+      // Dreamy cinema bokeh orbs breathing gently for jazz, lo-fi & acoustic ballads
+      const amp = 0.3 + spAmt * 0.45 + a.mid * 0.25;
+      for (let i = 0; i < n; i++) {
+        const u = n > 1 ? i / (n - 1) : 0.5;
+        const orb1 = Math.exp(-Math.pow((u - (0.25 + 0.12 * Math.sin(t * 0.35))) / 0.09, 2));
+        const orb2 = Math.exp(-Math.pow((u - (0.72 + 0.14 * Math.cos(t * 0.28))) / 0.11, 2));
+        const w = (orb1 + orb2) * amp;
+        pixels[i] = [
+          clamp01(pixels[i][0] + (c1[0] * 0.5 + c3[0] * 0.5) * w),
+          clamp01(pixels[i][1] + (c1[1] * 0.5 + c3[1] * 0.5) * w),
+          clamp01(pixels[i][2] + (c1[2] * 0.5 + c3[2] * 0.5) * w),
+        ];
+      }
+      return;
+    }
+
+    if (texture === 'heartbeat_pulse') {
+      // Dramatic lub-dub double-pulse locked to the PLL beat grid!
+      const lub = Math.exp(-Math.pow((bPhase - 0.05) / 0.06, 2));
+      const dub = Math.exp(-Math.pow((bPhase - 0.28) / 0.055, 2)) * 0.72;
+      const beat = (lub + dub) * (0.4 + stAmt * 0.6);
+      for (let i = 0; i < n; i++) {
+        pixels[i] = [
+          clamp01(pixels[i][0] + (c1[0] * 0.65 + c2[0] * 0.35) * beat),
+          clamp01(pixels[i][1] + (c1[1] * 0.65 + c2[1] * 0.35) * beat),
+          clamp01(pixels[i][2] + (c1[2] * 0.65 + c2[2] * 0.35) * beat),
+        ];
+      }
+    }
+  }
+
   public render(
     numLeds: number,
     config: ConcertRigConfig,
@@ -1190,11 +1587,12 @@ export class ModularConcertEngine {
       if (ps.life <= 0 || ps.pos < -0.05 || ps.pos > 1.05) this.pyroSparks.splice(i, 1);
     }
 
-    // 5. Resolve palette (+ optional Pitch Synesthesia timbre bending) & Song-Section dynamics
+    // 5. Resolve palette (bespoke AI hex palette OR curated concert palette + Pitch Synesthesia)
     const pal = CONCERT_PALETTES.find((p) => p.id === activeConfig.palette) || CONCERT_PALETTES[0];
-    let c1 = hexToRgb(pal.primary);
-    let c2 = hexToRgb(pal.secondary);
-    const c3 = hexToRgb(pal.accent);
+    let c1 = hexToRgb(activeConfig.customPalette?.[0] || pal.primary);
+    let c2 = hexToRgb(activeConfig.customPalette?.[1] || pal.secondary);
+    const c3 = hexToRgb(activeConfig.customPalette?.[2] || pal.accent);
+    const motionTime = t * Math.max(0.25, Math.min(2.5, activeConfig.motionSpeed ?? 1.0));
     if (activeConfig.pitchSynesthesia) {
       // Subtle melodic timbre color shift: dark bass pulls cooler/deeper, bright leads lift warmer/radiant
       const shift = (analysis.spectralCentroid - 0.42) * 0.14;
@@ -1217,30 +1615,86 @@ export class ModularConcertEngine {
             ? 0.58
             : 0.82;
 
-    // 6. Compose 5 Layers: Wash -> Phaser -> MAtricks Symmetry -> Active Strip Scaling -> Accent
-    let frame = this.renderWash(activeConfig.wash, n, c1, c2, c3, analysis, t, sectionGain);
-    this.applyPhaser(frame, activeConfig.phaser, c1, c2, c3, analysis, t, activeConfig.useSectionDirector);
+    // 6. Compose 6 Orthogonal Layers: Wash -> Phaser -> MAtricks Symmetry -> Negative Space -> Accent -> Optical Texture/Strobe
+    let frame = this.renderWash(activeConfig.wash, n, c1, c2, c3, analysis, motionTime, sectionGain);
+    this.applyPhaser(frame, activeConfig.phaser, c1, c2, c3, analysis, motionTime, activeConfig.useSectionDirector);
     frame = applyMatricksSymmetry(frame, activeConfig.symmetry, stripSegments, analysis.beatCount);
     if (activeConfig.negativeSpaceScaling && activeConfig.useSectionDirector) {
       frame = applyNegativeSpaceScaling(frame, analysis.songSection, analysis.buildTension, stripSegments);
     }
-    this.applyAccent(frame, activeConfig.accent, c3, analysis, t, genreProfile.maxAccentGain, stripSegments);
+    this.applyAccent(frame, activeConfig.accent, c3, analysis, motionTime, genreProfile.maxAccentGain, stripSegments);
+    this.applyTexture(
+      frame,
+      activeConfig.texture || 'none',
+      c1,
+      c2,
+      c3,
+      analysis,
+      motionTime,
+      activeConfig.sparkleDensity ?? 0.5,
+      activeConfig.strobeIntensity ?? 0.55,
+      genreProfile.maxAccentGain,
+      stripSegments
+    );
 
-    // 7. Pre-Drop Micro-Blackout Vacuum (signature Red Rocks contrast trick!)
-    if (this.preDropVacuumTimer > 0) {
+    // 6.5 Continuous Lighting DNA Shaping: Contrast / Negative Space + Phosphor Trail Decay
+    const contrast = activeConfig.contrast ?? 0;
+    if (contrast > 0.05) {
+      const exp = 1.0 + contrast * 0.75;
+      for (let i = 0; i < n; i++) {
+        frame[i] = [Math.pow(frame[i][0], exp), Math.pow(frame[i][1], exp), Math.pow(frame[i][2], exp)];
+      }
+    }
+    const trailDecay = clamp01(activeConfig.trailDecay ?? 0);
+    if (trailDecay > 0.02) {
+      if (this.trailFrame && this.trailFrame.length === n) {
+        const keep = Math.pow(trailDecay, dt * 16);
+        for (let i = 0; i < n; i++) {
+          frame[i] = [
+            Math.max(frame[i][0], this.trailFrame[i][0] * keep),
+            Math.max(frame[i][1], this.trailFrame[i][1] * keep),
+            Math.max(frame[i][2], this.trailFrame[i][2] * keep),
+          ];
+        }
+      }
+      this.trailFrame = frame.map((p) => [p[0], p[1], p[2]]);
+    } else {
+      this.trailFrame = null;
+    }
+
+    // 7. Pre-Drop Micro-Blackout Vacuum OR Musical Blackout-Slam Transition!
+    if (this.blackoutSlamTimer > 0) {
+      this.blackoutSlamTimer = Math.max(0, this.blackoutSlamTimer - dt);
+      frame = frame.map(([r, g, b]) => [r * 0.04, g * 0.04, b * 0.04] as RGB);
+    } else if (this.preDropVacuumTimer > 0) {
       this.preDropVacuumTimer = Math.max(0, this.preDropVacuumTimer - dt);
       frame = frame.map(([r, g, b]) => [r * 0.08, g * 0.08, b * 0.08] as RGB);
     }
 
-    // 8. Smooth crossfade when Auto-Evolve or Mutate switches looks
+    // 8. Musical Cue Transitions (smooth_fade 2.2s cinema dissolve OR center_wipe 0.55s curtain reveal)
     if (this.crossfadeSnapshot && this.crossfadeSnapshot.length === n && this.crossfadeAlpha < 1.0) {
-      this.crossfadeAlpha = Math.min(1.0, this.crossfadeAlpha + dt * 1.1);
+      const rate = this.crossfadeStyle === 'center_wipe' ? 1.85 : 0.48;
+      this.crossfadeAlpha = Math.min(1.0, this.crossfadeAlpha + dt * rate);
       const aMix = this.crossfadeAlpha;
-      frame = frame.map((px, i) => [
-        this.crossfadeSnapshot![i][0] * (1 - aMix) + px[0] * aMix,
-        this.crossfadeSnapshot![i][1] * (1 - aMix) + px[1] * aMix,
-        this.crossfadeSnapshot![i][2] * (1 - aMix) + px[2] * aMix,
-      ]);
+      if (this.crossfadeStyle === 'center_wipe') {
+        const wipeHalf = aMix * 0.55;
+        frame = frame.map((px, i) => {
+          const u = n > 1 ? i / (n - 1) : 0.5;
+          const distFromCenter = Math.abs(u - 0.5);
+          const localMix = clamp01((wipeHalf - distFromCenter) / 0.09 + 0.5);
+          return [
+            this.crossfadeSnapshot![i][0] * (1 - localMix) + px[0] * localMix,
+            this.crossfadeSnapshot![i][1] * (1 - localMix) + px[1] * localMix,
+            this.crossfadeSnapshot![i][2] * (1 - localMix) + px[2] * localMix,
+          ];
+        });
+      } else {
+        frame = frame.map((px, i) => [
+          this.crossfadeSnapshot![i][0] * (1 - aMix) + px[0] * aMix,
+          this.crossfadeSnapshot![i][1] * (1 - aMix) + px[1] * aMix,
+          this.crossfadeSnapshot![i][2] * (1 - aMix) + px[2] * aMix,
+        ]);
+      }
       if (this.crossfadeAlpha >= 1.0) this.crossfadeSnapshot = null;
     }
 

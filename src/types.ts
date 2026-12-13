@@ -14,9 +14,11 @@ export type MusicGenreProfile =
   | 'auto'
   | 'edm_redrocks'
   | 'house_club'
+  | 'dnb_dubstep'
   | 'rock_metal'
   | 'hiphop_trap'
   | 'synthwave_pop'
+  | 'classical_cinematic'
   | 'lofi_acoustic';
 
 export type ConcertPaletteId =
@@ -57,7 +59,27 @@ export type ConcertPhaserId =
   | 'daft_matrix'
   | 'odesza_drumline'
   | 'laser_intersect'
-  | 'vocal_followspot';
+  | 'vocal_followspot'
+  | 'disco_marquee'
+  | 'orchestral_swell'
+  | 'dnb_razor_scan'
+  | 'psychedelic_prism';
+
+export type ConcertTextureId =
+  | 'none'
+  | 'champagne_glitter'
+  | 'fairy_twinkle'
+  | 'camera_pop_strobe'
+  | 'club_dual_strobe'
+  | 'hyper_strobe'
+  | 'stutter_gate'
+  | 'plasma_crackle'
+  | 'mirror_ball'
+  | 'meteor_rain'
+  | 'warm_bokeh'
+  | 'heartbeat_pulse';
+
+export type CueTransitionStyle = 'snap_cut' | 'blackout_slam' | 'smooth_fade' | 'center_wipe';
 
 export type ConcertAccentId =
   | 'none'
@@ -82,10 +104,18 @@ export type MatricksSymmetryId =
 export interface ConcertRigConfig {
   genre: MusicGenreProfile;
   palette: ConcertPaletteId;
+  customPalette?: [string, string, string]; // Bespoke song-specific hex palette [primary, secondary, accent]
   wash: ConcertWashId;
   phaser: ConcertPhaserId;
   accent: ConcertAccentId;
+  texture?: ConcertTextureId; // 6th orthogonal optical texture / sparkle / strobe layer
   symmetry: MatricksSymmetryId;
+  transition?: CueTransitionStyle; // Musical cue transition style (snap_cut, blackout_slam, smooth_fade, center_wipe)
+  sparkleDensity?: number; // 0..1 continuous Lighting DNA knob
+  strobeIntensity?: number; // 0..1 continuous Lighting DNA knob
+  contrast?: number; // 0..1 negative space / shadow contrast shaping
+  motionSpeed?: number; // 0.25..2.5 continuous phaser speed multiplier
+  trailDecay?: number; // 0..0.92 phosphor trail persistence (crisp vs dreamy)
   autoEvolve: boolean;
   evolveBeats: number; // e.g. 16 or 32 beats between automatic phrase evolutions
   useSectionDirector: boolean; // Verse -> Build Squeeze -> Micro-Blackout -> Drop Explosion
@@ -119,6 +149,9 @@ export interface AudioAnalysisFrame {
   dropImpact: number; // 0..1 explosive drop release decay
   beatCount: number; // cumulative detected beat counter
   bpmEstimate: number; // 70..175 estimated BPM
+  beatPhase?: number; // 0..1 PLL phase-locked beat grid position (0 = exact downbeat)
+  barBeat?: number; // 0..3 current beat within a 4/4 musical bar
+  barCount?: number; // cumulative 4-beat bar counter
   dominantPitch: number; // 0..1 log-scaled melodic peak frequency (130 Hz .. 3.2 kHz)
   spectralCentroid: number; // 0..1 overall timbre brightness (dark bass -> shimmering lead)
   silenceSec: number; // seconds of inter-track silence for smooth Track-End Afterglow
@@ -313,10 +346,18 @@ export interface AiCueStep {
   section: SongSection;
   label: string;
   palette?: ConcertPaletteId;
+  customPalette?: [string, string, string]; // Bespoke song-specific hex colors [primary, secondary, accent]
   wash: ConcertWashId;
   phaser: ConcertPhaserId;
   accent: ConcertAccentId;
+  texture?: ConcertTextureId;
   symmetry: MatricksSymmetryId;
+  transition?: CueTransitionStyle;
+  sparkleDensity?: number;
+  strobeIntensity?: number;
+  contrast?: number;
+  motionSpeed?: number;
+  trailDecay?: number;
   groups?: StageGroupRole[];
 }
 
@@ -325,6 +366,7 @@ export interface AiShowCueSheet {
   artist: string;
   genre: MusicGenreProfile;
   palette: ConcertPaletteId;
+  customPalette?: [string, string, string];
   storyArc: string;
   bpm: number;
   cues: AiCueStep[];

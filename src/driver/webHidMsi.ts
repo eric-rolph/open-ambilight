@@ -9,6 +9,26 @@ const MSI_VID = 0x0db0;
 const MSI_PID_761 = 0x0076;
 
 /**
+ * Pure Peak-Hold Transient Latching helper for lower-FPS hardware (e.g. 10 FPS MSI WebHID):
+ * blends live pixels with peak transient spikes latched while the previous HID packet was in flight,
+ * ensuring sharp kicks, snares, and camera-pop strobes are never dropped between USB reports!
+ */
+export function mergePeakHoldPixels(live: readonly RGB[], latchedPeak: readonly RGB[] | null, boostWeight = 0.72): RGB[] {
+  if (!latchedPeak || latchedPeak.length !== live.length) {
+    return live.map((p) => [p[0], p[1], p[2]]);
+  }
+  const w = Math.max(0, Math.min(1, boostWeight));
+  return live.map((p, i) => {
+    const pk = latchedPeak[i];
+    return [
+      Math.max(p[0], p[0] * (1 - w) + pk[0] * w),
+      Math.max(p[1], p[1] * (1 - w) + pk[1] * w),
+      Math.max(p[2], p[2] * (1 - w) + pk[2] * w),
+    ];
+  });
+}
+
+/**
  * Direct Browser WebHID Driver for MSI Mystic Light 761-byte Motherboards
  * (AMD X870 / B850 & Intel Z890 series — e.g. MSI MAG X870 TOMAHAWK WIFI).
  * Requires zero companion software in Chrome / Edge on Windows 11.
@@ -21,6 +41,7 @@ export class WebHidMsiDriver {
   private headerId: MsiHeaderId = 'jargb1';
   private configuredLedCount = 96;
   private frameBuf: Uint8Array | null = null;
+  private latchedPeakPixels: RGB[] | null = null;
   private consecutiveErrors = 0;
   private txCount = 0;
   private lastTxFpsTime = performance.now();
@@ -202,12 +223,33 @@ export class WebHidMsiDriver {
     applyGamma = true,
     extra: Partial<FrameEncodeOptions> = {}
   ): Promise<void> {
-    if (!this.device || this.status !== 'connected' || this.isWriting) {
+    if (!this.device || this.status !== 'connected') {
       return;
     }
 
     const numLeds = Math.min(240, pixels.length);
     if (numLeds <= 0) return;
+
+    // While a 100ms HID packet is in flight, peak-latch sharp transient spikes so beat punches aren't skipped!
+    if (this.isWriting) {
+      if (!this.latchedPeakPixels || this.latchedPeakPixels.length !== numLeds) {
+        this.latchedPeakPixels = pixels.slice(0, numLeds).map((p) => [p[0], p[1], p[2]]);
+      } else {
+        for (let i = 0; i < numLeds; i++) {
+          const p = pixels[i];
+          const lp = this.latchedPeakPixels[i];
+          if (p[0] > lp[0]) lp[0] = p[0];
+          if (p[1] > lp[1]) lp[1] = p[1];
+          if (p[2] > lp[2]) lp[2] = p[2];
+        }
+      }
+      return;
+    }
+
+    const txPixels = this.latchedPeakPixels
+      ? mergePeakHoldPixels(pixels.slice(0, numLeds), this.latchedPeakPixels, 0.72)
+      : pixels;
+    this.latchedPeakPixels = null;
 
     if (numLeds !== this.configuredLedCount) {
       this.configuredLedCount = numLeds;
@@ -219,7 +261,7 @@ export class WebHidMsiDriver {
     }
 
     this.frameBuf = encodeMsi761FrameReport(
-      pixels,
+      txPixels,
       this.headerId,
       {
         brightness,
