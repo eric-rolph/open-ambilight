@@ -25,7 +25,7 @@
                 Open Ambilight
               </span>
               <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/80 text-cyan-400 border border-cyan-800/50">
-                v4.0 Universal Stage &amp; AI
+                v4.2 Live Song AI
               </span>
             </div>
             <p class="text-[11px] text-slate-400 hidden md:block">Stage Pre-Viz &bull; AI Show Director &bull; WebHID &bull; WLED / DMX / sACN &bull; Govee / LIFX / Matter (HA)</p>
@@ -726,8 +726,12 @@
                 Credentials stay strictly in your browser&rsquo;s sticky local vault (never committed to GitHub, never lost on updates). Cached songs use <strong>0 tokens</strong>.
               </p>
             </div>
-            <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
-              <label class="flex items-center space-x-1.5 text-emerald-300 cursor-pointer">
+            <div class="flex flex-wrap items-center gap-3 text-xs font-mono">
+              <label class="flex items-center space-x-1.5 text-cyan-300 cursor-pointer" title="Automatically detect Spotify song changes via bridge.py and choreograph each new track hands-free">
+                <input id="aiAutoFollowSpotifyToggle" type="checkbox" checked class="accent-cyan-400 rounded" />
+                <span>🔄 Auto-Follow Spotify</span>
+              </label>
+              <label class="flex items-center space-x-1.5 text-emerald-300 cursor-pointer" title="Lock your lights to the AI's custom emotional cue sheet in sync with live audio sections">
                 <input id="aiCuePlayToggle" type="checkbox" class="accent-emerald-400 rounded" />
                 <span>▶ Follow Cue Timeline</span>
               </label>

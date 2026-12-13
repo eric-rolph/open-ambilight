@@ -54,9 +54,9 @@ describe('v4.0 2D Stage & Object Designer Engine', () => {
 });
 
 describe('v4.0 Ultra-Low-Token AI Song-to-Cue-Sheet Director', () => {
-  it('keeps prompt ultra-compact (~280-300 tokens) for free-tier AI quotas', () => {
+  it('keeps prompt compact (~400 tokens) for free-tier AI quotas', () => {
     const prompt = buildCompactCuePrompt('A Moment Apart', 'ODESZA');
-    expect(prompt.length).toBeLessThan(1300);
+    expect(prompt.length).toBeLessThan(1900);
     expect(prompt).toContain('A Moment Apart');
     expect(prompt).toContain('ODESZA');
   });
@@ -69,12 +69,22 @@ describe('v4.0 Ultra-Low-Token AI Song-to-Cue-Sheet Director', () => {
     expect(buildOfflineCueSheet('Bass Canyon', 'Excision').genre).toBe('edm_redrocks');
   });
 
-  it('selects cues by timeline elapsed seconds and jumps to DROP cue on live drop', () => {
+  it('selects cues by timeline when audio is idle, and locks directly to live song sections with 16-beat phrase rotation when active', () => {
     const sheet = buildOfflineCueSheet('A Moment Apart', 'ODESZA');
+    // Without live audio: steps by elapsed seconds
     expect(selectActiveAiCue(sheet, 5).cueIndex).toBe(0);
     expect(selectActiveAiCue(sheet, 40).cueIndex).toBe(1);
-    const liveDrop = selectActiveAiCue(sheet, 50, 'drop');
-    expect(liveDrop.cue.section).toBe('drop');
+
+    // With live audio: locks directly to matching breakdown/verse/build/drop cue regardless of timestamp
+    expect(selectActiveAiCue(sheet, 120, 'breakdown', 0).cue.section).toBe('breakdown');
+    expect(selectActiveAiCue(sheet, 5, 'verse', 0).cue.section).toBe('verse');
+    expect(selectActiveAiCue(sheet, 5, 'build', 0).cue.section).toBe('build');
+
+    const dropPhrase1 = selectActiveAiCue(sheet, 5, 'drop', 0);
+    const dropPhrase2 = selectActiveAiCue(sheet, 5, 'drop', 16);
+    expect(dropPhrase1.cue.section).toBe('drop');
+    expect(dropPhrase2.cue.section).toBe('drop');
+    expect(dropPhrase2.cueIndex).not.toBe(dropPhrase1.cueIndex);
   });
 
   it('supports flexible style directives, compactness budgets & custom prompt templates across 6 AI providers', () => {
@@ -83,7 +93,7 @@ describe('v4.0 Ultra-Low-Token AI Song-to-Cue-Sheet Director', () => {
 
     const withDir = buildCompactCuePrompt('Levels', 'Avicii', 'festival', 'Heavy lasers and pyro', 'rich');
     expect(withDir).toContain('Heavy lasers and pyro');
-    expect(withDir).toContain('6-7 cues');
+    expect(withDir).toContain('6 cues');
 
     const custom = buildCompactCuePrompt(
       'Strobe',

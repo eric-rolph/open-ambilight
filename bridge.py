@@ -710,13 +710,28 @@ class HomeAssistantBridge:
 
 
 def detect_spotify_now_playing() -> dict[str, Any]:
-    """Zero-dependency Windows Spotify Desktop window-title detector for AI Show Director."""
+    """Zero-dependency Windows Spotify.exe window-title detector for AI Show Director."""
     if sys.platform != "win32":
         return {"playing": False, "artist": "", "track": ""}
     found: list[str] = []
     try:
         user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
         EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+        def is_spotify_pid(pid: int) -> bool:
+            hproc = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+            if not hproc:
+                return False
+            try:
+                buf = ctypes.create_unicode_buffer(512)
+                size = ctypes.c_uint32(512)
+                if kernel32.QueryFullProcessImageNameW(hproc, 0, buf, ctypes.byref(size)):
+                    return buf.value.lower().endswith("\\spotify.exe")
+            finally:
+                kernel32.CloseHandle(hproc)
+            return False
 
         def cb(hwnd: int, _lparam: int) -> bool:
             if not user32.IsWindowVisible(hwnd):
@@ -724,15 +739,15 @@ def detect_spotify_now_playing() -> dict[str, Any]:
             length = user32.GetWindowTextLengthW(hwnd)
             if length <= 0 or length > 260:
                 return True
+            pid = ctypes.c_uint32(0)
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if not is_spotify_pid(pid.value):
+                return True
             buf = ctypes.create_unicode_buffer(length + 1)
             user32.GetWindowTextW(hwnd, buf, length + 1)
-            title = buf.value
-            if " - " in title:
-                cls_buf = ctypes.create_unicode_buffer(64)
-                user32.GetClassNameW(hwnd, cls_buf, 64)
-                if cls_buf.value in ("Chrome_WidgetWin_0", "Chrome_WidgetWin_1"):
-                    if not any(b in title for b in ("Google Chrome", "Microsoft Edge", "Visual Studio", "Antigravity")):
-                        found.append(title)
+            title = buf.value.strip()
+            if " - " in title and title.lower() not in ("spotify free", "spotify premium"):
+                found.append(title)
             return True
 
         user32.EnumWindows(EnumWindowsProc(cb), 0)

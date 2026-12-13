@@ -269,7 +269,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     styleDirective: '',
     compactness: 'balanced',
     customPromptTemplate: '',
-    autoDetectSpotify: false,
+    autoDetectSpotify: true,
   },
 };
 
@@ -385,6 +385,15 @@ function loadSettings(): AppSettings {
         ...(parsed?.aiDirector || {}),
       }),
     };
+    // One-time migration for v4.1 users (autoDetectSpotify had no UI toggle before v4.2)
+    try {
+      if (!localStorage.getItem('open-ambilight-v42-autofollow-init')) {
+        merged.aiDirector.autoDetectSpotify = true;
+        localStorage.setItem('open-ambilight-v42-autofollow-init', '1');
+      }
+    } catch {
+      // ignore storage errors
+    }
     return merged;
   } catch {
     const def = cloneDefaultSettings();
@@ -492,13 +501,16 @@ let twoWaySyncEnabled = false;
 let lastRemoteStateTs = 0;
 let suppressStatePush = false;
 
-// v4.0 Stage Designer & AI Show Director state
+// v4.0/4.2 Stage Designer & AI Show Director state
 let selectedStageFixtureId: string | null = settings.stageLayout.fixtures[0]?.id || null;
 let activeAiCueSheet: AiShowCueSheet | null = null;
 let aiCuePlaying = false;
 let aiCueStartMs = 0;
 let aiLastAppliedCueIdx = -1;
 let aiActiveStageGroups: StageGroupRole[] | null = null;
+let lastAutoSpotifyKey = '';
+let aiAutoFollowBusy = false;
+let spotifyPollTick = 0;
 
 // Drivers & Engines
 const engine = new AnimationEngine(settings.ledCount);
@@ -712,6 +724,7 @@ const stageClearBackdropBtn = document.getElementById('stageClearBackdropBtn')!;
 const stageBackdropFile = document.getElementById('stageBackdropFile') as HTMLInputElement;
 const stageInspectorContent = document.getElementById('stageInspectorContent')!;
 
+const aiAutoFollowSpotifyToggle = document.getElementById('aiAutoFollowSpotifyToggle') as HTMLInputElement;
 const aiCuePlayToggle = document.getElementById('aiCuePlayToggle') as HTMLInputElement;
 const aiTrackInput = document.getElementById('aiTrackInput') as HTMLInputElement;
 const aiArtistInput = document.getElementById('aiArtistInput') as HTMLInputElement;
@@ -1583,6 +1596,7 @@ function syncAiProviderFields(): void {
   }
 
   aiModelSuggestions.innerHTML = info.modelOptions.map((m) => `<option value="${m}"></option>`).join('');
+  aiAutoFollowSpotifyToggle.checked = settings.aiDirector.autoDetectSpotify;
   aiCompactnessSelect.value = ai.compactness || 'balanced';
   aiStyleDirectiveInput.value = ai.styleDirective || '';
   aiCustomPromptBox.value = ai.customPromptTemplate || '';
@@ -3551,9 +3565,12 @@ function initUI(): void {
     else aiActiveStageGroups = null;
   });
   const runAiGeneration = async (track: string, artist: string) => {
+    const cleanKey = `${artist.trim().toLowerCase()}::${track.trim().toLowerCase()}`;
+    lastAutoSpotifyKey = cleanKey;
+    aiAutoFollowBusy = true;
     aiGenerateBtn.disabled = true;
     aiGenerateBtn.textContent = 'Choreographing...';
-    aiCueStatus.textContent = `Designing custom light show for "${track}"...`;
+    aiCueStatus.textContent = `Designing custom emotional light show for "${artist ? `${artist} — ` : ''}${track}"...`;
     try {
       const { sheet, statusNote } = await generateAiShowCueSheet(track, artist, settings.aiDirector);
       activeAiCueSheet = sheet;
@@ -3561,12 +3578,38 @@ function initUI(): void {
       aiCuePlaying = true;
       aiCuePlayToggle.checked = true;
       aiCueStatus.textContent = `${statusNote} — "${sheet.storyArc}"`;
-      applyAiCueIndex(sheet, 0);
+      const liveSnap = audioDriver.getRunning() ? audioDriver.analyzeFrame(settings.audioSensitivity, 0.016) : null;
+      const { cueIndex } = selectActiveAiCue(
+        sheet,
+        0,
+        liveSnap?.active ? liveSnap.songSection : undefined,
+        liveSnap?.beatCount || 0
+      );
+      applyAiCueIndex(sheet, cueIndex);
     } finally {
+      aiAutoFollowBusy = false;
       aiGenerateBtn.disabled = false;
       aiGenerateBtn.textContent = '✨ Generate Show';
     }
   };
+  const pollSpotifyAutoFollow = async (forceCheck = false) => {
+    if (aiAutoFollowBusy) return;
+    if (!forceCheck && !settings.aiDirector.autoDetectSpotify) return;
+    const np = await bridgeDriver.fetchNowPlaying(settings.bridgeUrl);
+    if (!np || !np.playing || !np.track) return;
+    const key = `${(np.artist || '').trim().toLowerCase()}::${np.track.trim().toLowerCase()}`;
+    if (!forceCheck && key === lastAutoSpotifyKey) return;
+    aiTrackInput.value = np.track;
+    aiArtistInput.value = np.artist || '';
+    await runAiGeneration(np.track, np.artist || '');
+  };
+  aiAutoFollowSpotifyToggle.addEventListener('change', () => {
+    settings.aiDirector.autoDetectSpotify = aiAutoFollowSpotifyToggle.checked;
+    persistAi();
+    if (settings.aiDirector.autoDetectSpotify) {
+      void pollSpotifyAutoFollow(false);
+    }
+  });
   aiGenerateBtn.addEventListener('click', () => {
     void runAiGeneration(aiTrackInput.value || 'Red Rocks Live Set', aiArtistInput.value || '');
   });
@@ -3584,9 +3627,12 @@ function initUI(): void {
 
   syncAllControlsFromSettings();
 
-  // Attempt zero-click auto-reconnect & LAN QR discovery on startup
+  // Attempt zero-click auto-reconnect, LAN QR discovery & immediate Spotify Auto-Follow check on startup
   void attemptAutoReconnect();
   void detectLanQr();
+  if (settings.aiDirector.autoDetectSpotify && (settings.activeMode === 'audio' || settings.activeMode === 'stage')) {
+    window.setTimeout(() => void pollSpotifyAutoFollow(false), 1200);
+  }
 
   // Background 1.5s loop: Scheduler clock, Telemetry poll, Webhook Alert poll & 2-Way Sync
   window.setInterval(async () => {
@@ -3629,6 +3675,16 @@ function initUI(): void {
       telGpuLoadVal.textContent = `${Math.round(telemetrySnapshot.gpuLoad)}%`;
       telRamVal.textContent = `${Math.round(telemetrySnapshot.ramLoad)}%`;
       telGpuNameVal.textContent = telemetrySnapshot.gpuName;
+    }
+
+    // Continuous Auto-Follow Spotify (polls every ~3s when in Music Reactive or Stage mode)
+    spotifyPollTick = (spotifyPollTick + 1) % 2;
+    if (
+      spotifyPollTick === 0 &&
+      settings.aiDirector.autoDetectSpotify &&
+      (settings.activeMode === 'audio' || settings.activeMode === 'stage')
+    ) {
+      void pollSpotifyAutoFollow(false);
     }
 
     // Poll Webhook Alerts + 2-Way Phone Sync if bridge or sync active
@@ -3850,11 +3906,25 @@ function animate(now: number) {
     playlistCurrentNum.textContent = `${settings.chainSegments.length} Mixed Segments`;
     playlistProgressBar.style.width = '100%';
   } else if (settings.activeMode === 'stage') {
+    if (aiCuePlaying && activeAiCueSheet) {
+      const elapsedSec = (now - aiCueStartMs) * 0.001;
+      const { cueIndex } = selectActiveAiCue(
+        activeAiCueSheet,
+        elapsedSec,
+        audioAnalysis.active ? audioAnalysis.songSection : undefined,
+        audioAnalysis.beatCount
+      );
+      if (cueIndex !== aiLastAppliedCueIdx) {
+        applyAiCueIndex(activeAiCueSheet, cueIndex);
+      }
+    }
     // Drive the 2D Stage Designer from live Red Rocks concert engine when audio is running, or current scene!
+    const effectiveRigCfg =
+      aiCuePlaying && activeAiCueSheet ? { ...settings.concertRig, autoEvolve: false } : settings.concertRig;
     const baseStagePixels = audioAnalysis.active
       ? modularConcertEngine.render(
           settings.ledCount,
-          settings.concertRig,
+          effectiveRigCfg,
           audioAnalysis,
           t,
           settings.chainSegments.map((s) => s.ledCount)
@@ -3919,28 +3989,33 @@ function animate(now: number) {
     playlistProgressBar.style.width = '100%';
   } else if (settings.activeMode === 'audio') {
     const segLengths = settings.chainSegments.map((s) => s.ledCount);
-    // Advance AI Song Cue Sheet Timeline if active!
+    // Advance AI Song Cue Sheet Timeline locked to live song sections (breakdown/verse/build/drop)!
+    let activeAiCueLabel = '';
     if (aiCuePlaying && activeAiCueSheet) {
       const elapsedSec = (now - aiCueStartMs) * 0.001;
-      const { cueIndex } = selectActiveAiCue(
+      const { cue, cueIndex } = selectActiveAiCue(
         activeAiCueSheet,
         elapsedSec,
-        audioAnalysis.active ? audioAnalysis.songSection : undefined
+        audioAnalysis.active ? audioAnalysis.songSection : undefined,
+        audioAnalysis.beatCount
       );
       if (cueIndex !== aiLastAppliedCueIdx) {
         applyAiCueIndex(activeAiCueSheet, cueIndex);
       }
+      activeAiCueLabel = `${cue.section.toUpperCase()}: ${cue.label}`;
     }
     if (settings.audioStyle === 'redrocks') {
+      const effectiveRigCfg =
+        aiCuePlaying && activeAiCueSheet ? { ...settings.concertRig, autoEvolve: false } : settings.concertRig;
       const rigRes = modularConcertEngine.render(
         settings.ledCount,
-        settings.concertRig,
+        effectiveRigCfg,
         audioAnalysis,
         t,
         segLengths
       );
       framePixels = rigRes.pixels;
-      if (rigRes.mutatedConfig) {
+      if (rigRes.mutatedConfig && !(aiCuePlaying && activeAiCueSheet)) {
         modularConcertEngine.triggerCrossfade(prevGradedFrame);
         settings.concertRig = rigRes.mutatedConfig;
         syncConcertRigUI();
@@ -3949,8 +4024,16 @@ function animate(now: number) {
       const palMeta = CONCERT_PALETTES.find((p) => p.id === settings.concertRig.palette) || CONCERT_PALETTES[0];
       const phMeta = CONCERT_PHASERS.find((p) => p.id === settings.concertRig.phaser) || CONCERT_PHASERS[0];
       const symMeta = CONCERT_SYMMETRIES.find((s) => s.id === settings.concertRig.symmetry) || CONCERT_SYMMETRIES[0];
-      activeSceneTitle.textContent = `⛰️ ${palMeta.name} • ${phMeta.name}`;
-      playlistCurrentNum.textContent = `${symMeta.name} • ${audioAnalysis.bpmEstimate} BPM`;
+      if (aiCuePlaying && activeAiCueSheet && activeAiCueLabel) {
+        const songName = activeAiCueSheet.artist
+          ? `${activeAiCueSheet.artist} — ${activeAiCueSheet.trackTitle}`
+          : activeAiCueSheet.trackTitle;
+        activeSceneTitle.textContent = `🤖 ${songName} • [${activeAiCueLabel}]`;
+        playlistCurrentNum.textContent = `${palMeta.name} • ${phMeta.name} • ${audioAnalysis.bpmEstimate} BPM`;
+      } else {
+        activeSceneTitle.textContent = `⛰️ ${palMeta.name} • ${phMeta.name}`;
+        playlistCurrentNum.textContent = `${symMeta.name} • ${audioAnalysis.bpmEstimate} BPM`;
+      }
       playlistProgressBar.style.width = `${Math.round(audioAnalysis.overall * 100)}%`;
     } else if (settings.audioStyle === 'concert') {
       const concertRes = concertMusicEngine.render(

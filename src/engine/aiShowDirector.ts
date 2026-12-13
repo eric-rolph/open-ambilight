@@ -22,7 +22,7 @@ import {
   CONCERT_WASHES,
 } from './concertRig';
 
-const CUE_CACHE_KEY = 'open-ambilight-ai-cues-v1';
+const CUE_CACHE_KEY = 'open-ambilight-ai-cues-v2';
 const AI_VAULT_KEY = 'open-ambilight-ai-vault-v1';
 
 const VALID_PALETTES = new Set(CONCERT_PALETTES.map((p) => p.id));
@@ -135,7 +135,7 @@ const SCHEMA_SNIPPET = [
   `accent: none|pyro_cannon|blinders|hihat_starlight|snare_strobe|rim_flash|strip_hop_strobe|prism_kick`,
   `symmetry: linear|center_wings|dual_wings|per_strip|odd_even_strips|strip_cascade|ping_pong|center_out_strips`,
   `groups: center|wings|truss|floor|rim|ambient`,
-  `JSON schema: {"genre":"...","palette":"...","bpm":128,"storyArc":"1 sentence","cues":[{"atSec":0,"section":"breakdown|verse|build|drop","label":"Intro","wash":"...","phaser":"...","accent":"...","symmetry":"...","groups":["center"]}]}`,
+  `JSON schema: {"genre":"...","palette":"...","bpm":128,"storyArc":"1 vivid sentence describing this song's emotional lighting arc","cues":[{"atSec":0,"section":"breakdown|verse|build|drop","label":"Short Emotional Beat","palette":"...","wash":"...","phaser":"...","accent":"...","symmetry":"...","groups":["center"]}]}`,
 ].join('\n');
 
 /**
@@ -216,12 +216,14 @@ export function buildCompactCuePrompt(
       .replace(/\{\{schema\}\}/gi, SCHEMA_SNIPPET);
   }
 
-  const cueCount = compactness === 'compact' ? '4 cues' : compactness === 'rich' ? '6-7 cues' : '5-6 cues';
+  const cueCount = compactness === 'compact' ? '4 cues' : compactness === 'rich' ? '6 cues' : '5 cues';
   const lines = [
-    `You are a Red Rocks concert lighting designer. Return ONLY minified single-line JSON (no markdown) for "${track}" by "${artist}"${moodHint ? ` (${moodHint})` : ''}.`,
+    `You are a headlining Red Rocks concert lighting designer choreographing the exact song "${track}" by "${artist}"${moodHint ? ` (${moodHint})` : ''}.`,
+    `Think about how THIS specific song actually sounds (its real tempo, signature synths/vocals/guitars, emotional contrast, build-ups, and drops) and design distinct looks for breakdown, verse, build, and drop sections (include at least 1 breakdown, 1 verse, 1 build, and 2 distinct drop/climax looks with realistic song timestamps and varied palettes, accents, and symmetries—never repeat the exact same look).`,
+    `Return ONLY minified single-line valid JSON (no newlines, no markdown).`,
   ];
   if (directive.trim()) {
-    lines.push(`Style Directive: ${directive.trim()}`);
+    lines.push(`Director Style Directive: ${directive.trim()}`);
   }
   lines.push(`${SCHEMA_SNIPPET} (${cueCount}).`);
   return lines.join('\n');
@@ -601,7 +603,8 @@ export async function generateAiShowCueSheet(
 export function selectActiveAiCue(
   sheet: AiShowCueSheet,
   elapsedSec: number,
-  liveSection?: SongSection
+  liveSection?: SongSection,
+  beatCount = 0
 ): { cue: AiCueStep; cueIndex: number } {
   const cues = sheet.cues;
   if (cues.length === 0) {
@@ -619,9 +622,20 @@ export function selectActiveAiCue(
     };
   }
 
-  if (liveSection === 'drop') {
-    const dropIdx = cues.findIndex((c) => c.section === 'drop' && c.atSec >= elapsedSec - 40);
-    if (dropIdx !== -1) return { cue: cues[dropIdx], cueIndex: dropIdx };
+  // When live audio analysis is running, lock directly onto the AI's custom look for the
+  // currently heard song section (breakdown / verse / build / drop) — even if you joined mid-song!
+  // If the AI choreographed multiple distinct looks for that section (e.g. Drop 1 vs Drop 2),
+  // rotate cleanly on 16-beat musical phrases.
+  if (liveSection) {
+    const matchingIndices: number[] = [];
+    for (let i = 0; i < cues.length; i++) {
+      if (cues[i].section === liveSection) matchingIndices.push(i);
+    }
+    if (matchingIndices.length > 0) {
+      const phraseSlot = Math.floor(Math.max(0, beatCount) / 16) % matchingIndices.length;
+      const chosenIdx = matchingIndices[phraseSlot];
+      return { cue: cues[chosenIdx], cueIndex: chosenIdx };
+    }
   }
 
   let idx = 0;

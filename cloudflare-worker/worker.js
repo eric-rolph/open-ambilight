@@ -36,15 +36,16 @@ function jsonResponse(payload, status = 200) {
 }
 
 function buildPrompt(track, artist, mood, directive, compactness) {
-  const cueRange = compactness === 'compact' ? '4 cues' : compactness === 'rich' ? '6-7 cues' : '5-6 cues';
+  const cueCount = compactness === 'compact' ? 4 : compactness === 'rich' ? 6 : 5;
   const lines = [
-    `You are a Red Rocks concert lighting designer. Return ONLY minified single-line valid JSON (no newlines, no markdown) for "${track}" by "${artist}"${mood ? ` (${mood})` : ''}.`,
+    `You are a headlining Red Rocks concert lighting designer choreographing the exact song "${track}" by "${artist}"${mood ? ` (${mood})` : ''}.`,
+    `Think about how THIS specific song actually sounds (its real tempo, signature synths/vocals/guitars, emotional contrast, build-ups, and drops) and design EXACTLY ${cueCount} cues (never more than ${cueCount}) covering breakdown, verse, build, and 2 distinct drop/climax looks with varied palettes, accents, and symmetries.`,
   ];
   if (directive) {
     lines.push(`Director Style Directive: ${directive}`);
   }
   lines.push(
-    `Allowed IDs:`,
+    `Return ONLY minified single-line valid JSON (no newlines, no markdown). Allowed IDs:`,
     `genre: edm_redrocks|house_club|rock_metal|hiphop_trap|synthwave_pop|lofi_acoustic`,
     `palette: red_rocks|cyber_laser|odesza_gold|bass_temple|blood_tungsten|outrun_neon|arctic_beam|molten_solar|emerald_forest|royal_velvet|acoustic_hearth|festival_prism`,
     `wash: canyon_wash|bass_horizon|velvet_void|liquid_plasma|eq_5band|dual_stage|ember_glow|spectrum_curtain`,
@@ -52,9 +53,33 @@ function buildPrompt(track, artist, mood, directive, compactness) {
     `accent: none|pyro_cannon|blinders|hihat_starlight|snare_strobe|rim_flash|strip_hop_strobe|prism_kick`,
     `symmetry: linear|center_wings|dual_wings|per_strip|odd_even_strips|strip_cascade|ping_pong|center_out_strips`,
     `groups: center|wings|truss|floor|rim|ambient`,
-    `Schema: {"genre":"...","palette":"...","bpm":128,"storyArc":"1 sentence","cues":[{"atSec":0,"section":"breakdown|verse|build|drop","label":"Intro","wash":"...","phaser":"...","accent":"...","symmetry":"...","groups":["center"]}]} (${cueRange}).`
+    `Schema: {"genre":"...","palette":"...","bpm":136,"storyArc":"1 vivid sentence describing this song's emotional lighting arc","cues":[{"atSec":0,"section":"breakdown|verse|build|drop","label":"Short Emotional Beat","palette":"...","wash":"...","phaser":"...","accent":"...","symmetry":"...","groups":["center"]}]} (EXACTLY ${cueCount} cues).`
   );
   return lines.join('\n');
+}
+
+function parseJsonSafe(rawText) {
+  const cleaned = String(rawText || '').replace(/```json|```/gi, '').trim();
+  const s = cleaned.indexOf('{');
+  if (s === -1) throw new Error('Model returned non-JSON cue sheet');
+  const slice = cleaned.slice(s);
+  const e = slice.lastIndexOf('}');
+  if (e > 0) {
+    try {
+      return JSON.parse(slice.slice(0, e + 1));
+    } catch {
+      // Fall through to truncation recovery below
+    }
+  }
+  // Truncation recovery: salvage all complete cue objects before the cutoff
+  const cuesIdx = slice.indexOf('"cues"');
+  if (cuesIdx !== -1) {
+    const lastCompleteCueEnd = slice.lastIndexOf('},{');
+    if (lastCompleteCueEnd > cuesIdx) {
+      return JSON.parse(slice.slice(0, lastCompleteCueEnd + 1) + ']}');
+    }
+  }
+  throw new Error('Model returned malformed JSON cue sheet');
 }
 
 export default {
@@ -93,7 +118,7 @@ export default {
       if (!track) return jsonResponse({ error: 'Missing track title' }, 400);
 
       const styleHash = (directive || mood || compactness).toLowerCase().slice(0, 40);
-      const cacheKey = `cue:v2:${track.toLowerCase()}::${artist.toLowerCase()}::${styleHash}`;
+      const cacheKey = `cue:v3:${track.toLowerCase()}::${artist.toLowerCase()}::${styleHash}`;
 
       // 1. Check Shared Global KV Cache first (0 Neurons!)
       if (env.CUE_CACHE && !forceRefresh && !customPrompt) {
@@ -104,7 +129,7 @@ export default {
       }
 
       // 2. Cache miss -> run compact fast Workers AI model with native JSON mode
-      const maxTokens = compactness === 'compact' ? 480 : compactness === 'rich' ? 880 : 680;
+      const maxTokens = compactness === 'compact' ? 620 : compactness === 'rich' ? 1100 : 880;
       const prompt = customPrompt || buildPrompt(track, artist, mood, directive, compactness);
 
       const aiRes = await env.AI.run(requestedModel, {
@@ -118,18 +143,7 @@ export default {
       });
 
       const rawVal = aiRes?.response;
-      let cueSheet;
-      if (rawVal && typeof rawVal === 'object') {
-        cueSheet = rawVal;
-      } else {
-        const rawText = String(rawVal || '').replace(/```json|```/gi, '').trim();
-        const s = rawText.indexOf('{');
-        const e = rawText.lastIndexOf('}');
-        if (s === -1 || e <= s) {
-          return jsonResponse({ error: 'Model returned non-JSON cue sheet' }, 502);
-        }
-        cueSheet = JSON.parse(rawText.slice(s, e + 1));
-      }
+      const cueSheet = rawVal && typeof rawVal === 'object' ? rawVal : parseJsonSafe(rawVal);
 
       // 3. Store in KV for 180 days so future replays cost 0 Neurons!
       if (env.CUE_CACHE && !customPrompt) {
