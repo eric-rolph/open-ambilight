@@ -11,6 +11,7 @@ import {
   groups,
 } from './model';
 import { harmony, hue, schemes, type Rule } from './harmony';
+import { editedColor } from './arcColor';
 
 export type Revision = Partial<
   Pick<
@@ -268,6 +269,7 @@ export function reviseCues(cues: Cue[], selection: ReturnType<typeof targets>, e
     const old = cues[i];
     if (next[i] === old) next[i] = { ...old, layers: [...old.layers], fade: patch.fade ?? old.fade };
     next[i].layers[j] = changeLayer(old.layers[j], patch);
+    if (patch.colors || patch.effect === 'rainbow') editedColor(next[i], next[i].layers[j]);
   }
   return next;
 }

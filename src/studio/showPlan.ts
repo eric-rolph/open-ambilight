@@ -38,6 +38,8 @@ import { labels as timingLabels, orders as timingOrders } from './timingDesk';
 import { applyRigCommand } from './rigCommands';
 import { localRequest } from './director';
 import { section } from './revision';
+import { arcPalettes, arcShapes, neutralArc } from './arcLook';
+import { alterArc, arcOf } from './arcPlan';
 
 export type Step = {
   executor?: number;
@@ -100,16 +102,37 @@ function rescore(show: Show, name: string, map?: SongMap): Step {
   const moments = matching ? map!.moments : show.cues.map(infer);
   const concept = musicScore(style, 0, show.bpm, moments, groups, matching ? map?.profile : undefined);
   const counts = new Map<Scene, number>();
+  const recolor: number[] = [];
+  let locked = 0,
+    pins = 0;
   show.cues = show.cues.map((cue, i) => {
     const m = moments[i],
       prior = counts.get(m.scene) ?? 0;
     counts.set(m.scene, prior + 1);
+    if (cue.arc?.locked) {
+      locked++;
+      return cue;
+    }
+    if (cue.arc && cue.arc.palette !== 'source') recolor.push(i);
+    pins += cue.layers.filter((l) => l.keepColor).length;
     const fresh = orchestrate(m, concept, { ...initialDirection, style }, groups, prior);
     return { ...cue, layers: fresh.layers };
   });
+  if (locked === show.cues.length) throw Error('All cues are locked. Use arc unlock before rescoring.');
+  // Reveal the fresh orchestrated colors without discarding the hand-tuned
+  // envelope, level or movement on the existing song timeline.
+  if (recolor.length) show.cues = alterArc(show, recolor, { palette: 'source' }).cues;
   return {
-    title: 'Replace every cue’s layers',
-    detail: styles[style] + ' · ' + (matching ? 'Analyzed song' : 'Existing cue structure'),
+    title: locked ? 'Replace unlocked cues’ layers' : 'Replace every cue’s layers',
+    detail:
+      styles[style] +
+      ' · ' +
+      (matching ? 'Analyzed song' : 'Existing cue structure') +
+      (recolor.length
+        ? ' · Reset arc palette to Source on ' + recolor.length + (recolor.length === 1 ? ' cue' : ' cues')
+        : '') +
+      (pins ? ' · Replaces ' + pins + ' pinned layer' + (pins === 1 ? '' : 's') : '') +
+      (locked ? ' · skipped ' + locked + ' locked cue' + (locked === 1 ? '' : 's') : ''),
   };
 }
 function showCommand(show: Show, line: string, map?: SongMap): Step | undefined {
@@ -228,7 +251,14 @@ function changes(base: Show, next: Show) {
     for (const key of keys) {
       const v = a[key as keyof T],
         w = b[key as keyof T];
-      if (key === 'id' || key === 'fixtureId' || typeof v === 'object' || typeof w === 'object') continue;
+      if (
+        key === 'id' ||
+        key === 'fixtureId' ||
+        key === 'keepColor' ||
+        typeof v === 'object' ||
+        typeof w === 'object'
+      )
+        continue;
       add(entry, prefix + (titles[key] ?? key[0].toUpperCase() + key.slice(1)), v, w);
     }
   }
@@ -298,7 +328,21 @@ function changes(base: Show, next: Show) {
     if (entry.fields.length) entries.push(entry);
   }
   const summary = (l: Layer) =>
-    [l.target, l.effect, l.colors.join(' '), number(l.level * 100) + '%'].join(' · ');
+    [l.target, l.effect, l.colors.join(' '), number(l.level * 100) + '%'].join(' · ') +
+    (l.keepColor ? ' · Keep layer color' : '');
+  function arcChanges(entry: Change, from?: Cue, to?: Cue, prefix = '') {
+    if (!from?.arc && !to?.arc) return;
+    const a = from?.arc ?? neutralArc(),
+      b = to?.arc ?? neutralArc();
+    const label = prefix + 'Song arc · ';
+    add(entry, label + 'Palette', arcPalettes[a.palette], arcPalettes[b.palette]);
+    add(entry, label + 'Shape', arcShapes[a.shape], arcShapes[b.shape]);
+    add(entry, label + 'Level', a.level + '%', b.level + '%');
+    add(entry, label + 'Motion', a.motion + '%', b.motion + '%');
+    add(entry, label + 'Width', a.width + '%', b.width + '%');
+    add(entry, label + 'Locked', !!a.locked, !!b.locked);
+    add(entry, label + 'Reason', a.reason, b.reason);
+  }
   function balanceChanges(entry: Change, from?: Cue, to?: Cue, prefix = '') {
     if (!from?.balance && !to?.balance) return;
     const grade = (v?: BalanceGrade) =>
@@ -333,6 +377,12 @@ function changes(base: Show, next: Show) {
       if (!prev) return add(entry, prefix + 'New layer', null, summary(layer));
       old.delete(layer.id);
       compare(entry, prev.l, layer, prefix);
+      add(
+        entry,
+        prefix + 'Color source',
+        prev.l.keepColor ? 'Keep layer color' : 'Follow arc',
+        layer.keepColor ? 'Keep layer color' : 'Follow arc',
+      );
       add(entry, prefix + 'Order', prev.i + 1, j + 1);
       add(entry, prefix + 'Palette', prev.l.colors.join(' '), layer.colors.join(' '));
       add(entry, prefix + 'Point X Y Z (m)', point(prev.l, base), point(layer, next));
@@ -381,6 +431,7 @@ function changes(base: Show, next: Show) {
     if (e.fields.length > oldRows || (before && before.fade !== cue.fade))
       e.previewTime = timingPreview(next, i);
     balanceChanges(e, before, cue);
+    arcChanges(e, before, cue);
     if (before?.trigger || cue.trigger)
       add(
         e,
@@ -503,7 +554,7 @@ function changes(base: Show, next: Show) {
         l.name,
         l.enabled ? mask : 'Muted · ' + mask,
         l.effect,
-        l.colors.join(' '),
+        l.colors.join(' ') + (l.keepColor ? ' · Keep layer color' : ''),
         number(l.level * 100) + '%',
         number(l.speed) + '×',
         l.blend,
@@ -547,11 +598,12 @@ function changes(base: Show, next: Show) {
         compare(entry, from, to, title + ' / ');
         layerChanges(entry, from, to, title + ' / ');
       }
-      const beforeBalance = entry.fields.length;
+      const beforeModifiers = entry.fields.length;
       balanceChanges(entry, from, to, title + ' / ');
+      arcChanges(entry, from, to, title + ' / ');
       if (
         to &&
-        (entry.fields.length !== beforeBalance || (from?.id === to.id && rowCount !== entry.fields.length))
+        (entry.fields.length !== beforeModifiers || (from?.id === to.id && rowCount !== entry.fields.length))
       )
         entry.executorStep ??= i + 1;
     }
@@ -755,6 +807,10 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     rows.push(
       'Selected ' + clean(focus.name) + ' ' + (focus.personality?.catalog ?? focus.kind) + ' ' + focus.group,
     );
+  const arcInfo = (cue: Cue) => {
+    const a = arcOf(cue);
+    return `arc ${a.palette} ${a.shape} level ${a.level} motion ${a.motion} width ${a.width}${a.locked ? ' locked' : ''}`;
+  };
   const layerInfo = (l: Layer, i: number) =>
     'Layer ' +
     (i + 1) +
@@ -770,9 +826,11 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     ' ' +
     number(l.level * 100) +
     '% speed ' +
-    number(l.speed);
+    number(l.speed) +
+    (l.keepColor ? ' keep color' : ' follow arc');
   rows.push(
     'Current ' + clean(first.name) + ' at ' + number(first.time) + ' s',
+    'Current ' + arcInfo(first),
     layerInfo(first.layers[pos.layer], pos.layer),
   );
   if (rows.join('\n').length + previous.length > 5880)
@@ -856,7 +914,8 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
           's ' +
           c.layers.length +
           ' layers' +
-          (c.trigger ? ' · Stack ' + triggerLabel(c.trigger) : ''),
+          (c.trigger ? ' · Stack ' + triggerLabel(c.trigger) : '') +
+          (c.arc ? ' · ' + arcInfo(c) : ''),
       )
     )
       break;

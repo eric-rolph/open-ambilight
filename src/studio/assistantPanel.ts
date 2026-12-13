@@ -2,6 +2,7 @@ import './assistant.css';
 import { isLauncher } from './audio';
 import { cameraAngles } from './gpu/camera';
 import { clamp, cueAt, type Show } from './model';
+import { gradientOf } from './arcGraph';
 import type { SongMap } from './songScan';
 import { assistantExamples } from './assistantExamples';
 import { buildPlan, needsConfirmation, suggestPlan, type PlanPosition, type ShowPlan } from './showPlan';
@@ -267,9 +268,8 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     $('ribbon').innerHTML =
       visible.cues
         .map((c, i) => {
-          const colors = c.layers.find((l) => l.enabled)?.colors ?? ['#252638', '#292b38', '#292b38'];
           const end = visible.cues[i + 1]?.time ?? visible.duration;
-          return `<button type="button" data-jump="${i}" title="${esc(c.name)} · ${clock(c.time, true)}" aria-label="${esc(c.name)}" style="flex-grow:${end - c.time};background:linear-gradient(110deg,${colors.join(',')})"><span>${i + 1}</span></button>`;
+          return `<button type="button" data-jump="${i}" title="${esc(c.name)} · ${clock(c.time, true)}" aria-label="${esc(c.name)}" style="flex-grow:${end - c.time};background:${gradientOf(c)}"><span>${i + 1}</span></button>`;
         })
         .join('') + '<i></i>';
     $('ribbon')

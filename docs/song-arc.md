@@ -2,6 +2,8 @@
 
 Press **A** in Studio with outputs disconnected and timecode stopped. Song arc shapes the light, movement, width and color of existing cues. The cue starts, fades and original layers stay in place.
 
+Choose **Strongest hit** to jump to the highest-ranked drop or finale. Studio ranks energy, bass, attack density and rise with weights of 4, 3, 2 and 1. Ties favor the later cue. Without recorded measurements this uses cue estimates. A request such as “Save rainbow for the biggest climax” ranks only finales when the show has them. This is a cue choice. The Music tab’s Hit control locates an attack within that cue.
+
 ## Score your own track
 
 In the Windows launcher, open **AI Director** and choose **Quick**. Enter a short brief such as “Keep the opening icy and still. Widen each return. Save gold for the final drop.” Choose **Music file**. When the analysis finishes, the Director starts with a section design and uses the local model to score the individual cues. **Model scope → Sections only** skips the second pass. Detailed mode uses the detailed model for sections and the quick model for individual cues.
@@ -32,6 +34,16 @@ Choose **Direct** on the website or **AI** in the local launcher. Pick an art di
 | Palette | Recolors the cue. **Source** restores its layer colors. **Reset** removes the arc from unlocked cues in scope. |
 
 Choose **Light**, **Motion** or **Width** above the graph. Drag vertically to adjust one cue. **Draw** changes every unlocked cue the stroke crosses, even outside a previous selection. One stroke takes one undo. For a timed gradient within a selection, use **Edit → Ramp across cues**. Drag the music lane to seek, use the wheel to zoom and drag **Overview** to pan.
+
+## Keep the lead in its own colors
+
+Suppose the first drop turns the stage blue and the lead should stay amber. Select the drop, set **Palette → Glacier**, then open **Layers**. Each row compares the programmed swatches on the left with the draft on the right.
+
+- Choose **Keep color** on the amber layer. It keeps its own swatches or linked color palette through future scores. Light, envelope, motion and width still apply. Choose **Follow arc** to let the cue palette color it again.
+- For several cues, choose **Drops & finales**, then **Across the selection → Lead layer in each cue → Keep colors**. Check the editable count. You can also target linked color palettes, fixture groups or layers with picked fixtures.
+- Use the cue lock once the entire arc is right. Scoring, drawing and the **Layers** tab skip locked cues. Unlock one cue beside its name to revise it. Direct layer edits in Studio remain available.
+
+Changing a layer’s swatches or linked color palette while a cue palette is active automatically keeps that layer’s color. **Source** and **Reset** preserve the keep/follow choices for your next palette. Multiply masks and dark rests keep their programmed behavior.
 
 ## Give directions
 
@@ -71,4 +83,8 @@ For a local track, open [Show Director](https://eric-rolph.github.io/open-ambili
 
 **Apply** saves the draft to the project. Project **Undo** restores the prior show. The top download saves a complete `.show.json` draft. Keep the audio file separately.
 
-Under **Music**, **Cue sheet** exports measurements and settings as CSV. **Save arc** exports only the arc and timing references. **Open** requires identical song length and cue starts and updates only selected, unlocked cues. Use **Preview recorded playbacks** to check how separate playback actions affect the result.
+Under **Music**, **Cue sheet** exports measurements and settings as CSV. **Save arc** downloads a `.arc.json` file for the whole song. **Open** accepts up to 24 MiB and requires the same duration, cue count and cue starts. Only selected, unlocked cues receive the saved settings and locks.
+
+New files restore both **Keep color** and **Follow arc**. Where the file specifies kept layers, their cue needs the same layer IDs in the same order. The receiving show supplies the swatches and palette links. Older files without color choices leave the receiving layers’ settings alone.
+
+In a [set list](set-lists.md#score-existing-songs-and-refine-the-draft), **Save to set** changes the selected entry. During a proposal, **Update draft** returns your edit for review before **Apply to set**. Use **Preview recorded playbacks** to check how separate playback actions affect the result.

@@ -1,4 +1,5 @@
 import { clamp, cueAt, type Show } from './model';
+import { visibleColors } from './arcColor';
 import type { SongMap, Scene } from './songScan';
 import { section, inks } from './revision';
 import { sceneNames } from './score';
@@ -26,10 +27,11 @@ export function fxSections(show: Show, map?: SongMap) {
             ? 'finale'
             : 'groove');
     const energy = clamp(moment?.energy ?? Math.max(0, ...c.layers.map((l) => (l.enabled ? l.level : 0))));
+    const accent = c.layers.findLast((l) => l.enabled);
     return {
       scene,
       energy,
-      accent: c.layers.filter((l) => l.enabled).at(-1)?.colors[1] ?? '#70ddff',
+      accent: accent ? visibleColors(c, accent)[1] : '#70ddff',
       start: c.time,
       end: show.cues[i + 1]?.time ?? show.duration,
     };

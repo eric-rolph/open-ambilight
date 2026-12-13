@@ -2,7 +2,7 @@ import { kelvinToHex } from '../driver/protocol';
 import { localRequest } from './director';
 import { type Show, uid } from './model';
 import { inks } from './revision';
-import { creative, matchingCues, parseCueTrigger } from './cueCommands';
+import { creative, cueEdit, dropPassage, matchingCues, parseCueTrigger } from './cueCommands';
 import { sceneNames } from './score';
 import { maxSetItems, validateSet, type SetItem, type SetList } from './setlist';
 import { buildPlan, maxCommand, maxSteps, planSteps } from './showPlan';
@@ -76,7 +76,7 @@ function design(show: Show, edit: string): string {
     return 'palette ' + (index + 1) + ' color ' + colors(palette[2]);
   }
   const cue =
-    /^cue\s+("[^"]+"|[\w-]+)\s+(?:layer\s+("[^"]+"|[\w-]+)\s+(.+)|fade\s+(\d+(?:\.\d+)?)|(trigger\s+.+))$/i.exec(
+    /^cue\s+("[^"]+"|[\w-]+)\s+(?:layer\s+("[^"]+"|[\w-]+)\s+(.+)|fade\s+(\d+(?:\.\d+)?)|(trigger\s+.+)|(arc\s+.+))$/i.exec(
       edit,
     );
   if (!cue || key(cue[1]) === 'current' || (cue[2] && key(cue[2]) === 'current'))
@@ -87,6 +87,8 @@ function design(show: Show, edit: string): string {
     parseCueTrigger(cue[5]);
     return prefix + cue[5];
   }
+  if (cue[6]) return prefix + cue[6];
+  if (/^(?:keep\s+colou?r|follow\s+arc)$/i.test(cue[3])) return prefix + 'layer ' + cue[2] + ' ' + cue[3];
   const look = cue[3]
     .replace(/^(?:colou?r|temperature|temp)\s+/i, '')
     .replace(/\b\d{4,5}k\b/gi, (kelvin) => colors(kelvin));
@@ -167,12 +169,17 @@ function editList(list: SetList, line: string, moments: Map<string, SetMoment>):
     }
     return summary + ' · ' + (end ? 'At end → ' + key(end[1]) : action);
   }
-  const section = /^cue\s+([a-z]+)\s+/i.exec(action)?.[1].toLowerCase();
+  const section = /^cue\s+([a-z-]+)\s+/i.exec(action)?.[1].toLowerCase();
   const musical =
-    section && Object.entries(sceneNames).some(([id, name]) => section === id || section === key(name));
+    section &&
+    (dropPassage(section) ||
+      Object.entries(sceneNames).some(([id, name]) => section === id || section === key(name)));
   const absent: number[] = [];
+  const protectedSongs: number[] = [];
   let firstManual = false;
   let count = 0,
+    locked = 0,
+    pinned = 0,
     detached = 0;
   for (const i of positions) {
     const song = items[i];
@@ -189,10 +196,21 @@ function editList(list: SetList, line: string, moments: Map<string, SetMoment>):
         absent.push(i + 1);
         continue;
       }
+      if (/^cue\s/i.test(command)) {
+        const edit = cueEdit(song.show.cues, command, 0);
+        locked += edit.locked;
+        if (edit.locked === edit.selected.length) {
+          protectedSongs.push(i + 1);
+          continue;
+        }
+      }
       const plan = buildPlan(song.show, { cue: 0, layer: 0, fixture: -1 }, command);
       song.show = plan.show;
       for (const change of plan.changes) {
         if (change.type === 'cue' && change.cue !== undefined) {
+          pinned += change.fields.filter(
+            (f) => f.label.endsWith('Color source') && f.after === 'Keep layer color',
+          ).length;
           if (change.cue === 0 && song.show.cues[0].trigger && /\btrigger\s+/i.test(action))
             firstManual = true;
           const moment = { song: song.id, cue: change.cue };
@@ -220,6 +238,8 @@ function editList(list: SetList, line: string, moments: Map<string, SetMoment>):
     }
   }
   if (absent.length === positions.length) throw Error('No selected song has a ' + section + ' section.');
+  if (absent.length + protectedSongs.length === positions.length)
+    throw Error('All matching cues are locked. Use arc unlock to edit them.');
   return (
     summary +
     ' · ' +
@@ -229,6 +249,9 @@ function editList(list: SetList, line: string, moments: Map<string, SetMoment>):
     ' changed' +
     (firstManual ? ' · Cue 1 still requires manual GO.' : '') +
     (absent.length ? ' · no ' + section + ' in ' + absent.join(', ') : '') +
+    (locked ? ' · skipped ' + locked + ' locked cue' + (locked === 1 ? '' : 's') : '') +
+    (protectedSongs.length ? ' · fully locked in ' + protectedSongs.join(', ') : '') +
+    (pinned ? ' · Keep layer color on ' + pinned + ' layer' + (pinned === 1 ? '' : 's') : '') +
     (detached ? ' · detach ' + detached + ' palette link' + (detached === 1 ? '' : 's') : '')
   );
 }
@@ -248,22 +271,30 @@ export function buildSetPlan(
     }
   });
   validateSet(list);
-  if (
+  const review = reviewSetChanges(base, list, [...moments.values()]);
+  if (review.unchanged) throw Error('These steps leave the set list unchanged.');
+  return { list, steps, moments: review.moments };
+}
+export function reviewSetChanges(base: SetList, list: SetList, moments: SetMoment[]) {
+  const unchanged =
     list.name === base.name &&
     list.items.length === base.items.length &&
     list.items.every(
       (item, index) =>
-        item.id === base.items[index].id && JSON.stringify(item) === JSON.stringify(base.items[index]),
-    )
-  )
-    throw Error('These steps leave the set list unchanged.');
+        item === base.items[index] ||
+        (item.id === base.items[index].id && JSON.stringify(item) === JSON.stringify(base.items[index])),
+    );
   const originals = new Map(base.items.map((it) => [it.id, it.show]));
   const changed = new Map(list.items.map((it) => [it.id, it.show]));
-  const visible = [...moments.values()].filter(
-    ({ song, cue }) =>
-      JSON.stringify(originals.get(song)?.cues[cue]) !== JSON.stringify(changed.get(song)?.cues[cue]),
-  );
-  return { list, steps, moments: visible };
+  const unique = new Map(moments.map((m) => [JSON.stringify([m.song, m.cue]), m]));
+  return {
+    unchanged,
+    moments: [...unique.values()].filter(({ song, cue }) => {
+      const current = changed.get(song)?.cues[cue],
+        prior = originals.get(song)?.cues[cue];
+      return current && current !== prior && JSON.stringify(current) !== JSON.stringify(prior);
+    }),
+  };
 }
 
 function context(list: SetList) {

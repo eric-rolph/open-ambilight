@@ -346,6 +346,7 @@ def exercise(browser, strip):
     data = json.loads(raw)
     assert data == {
         "format": "open-ambilight/arc/1",
+        "layerColors": True,
         "duration": final["duration"],
         "cues": [{"start": q["time"], "arc": q.get("arc")} for q in final["cues"]],
     }

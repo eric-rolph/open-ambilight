@@ -1,3 +1,8 @@
+import { openArc } from './arcPanel';
+import { visibleColors } from './arcColor';
+import { equalTreatment } from './arcPlan';
+import { arcStyles, type ArcStyle } from './arcDesign';
+import { buildArcBatch } from './arcBatch';
 import { isLauncher, StudioAudio } from './audio';
 import { cameraAngles } from './gpu/camera';
 import { clock, dialog, download, esc, icon, opts, pad, type Icon } from './ui';
@@ -9,8 +14,8 @@ import { preflight } from './preflight';
 import { readBundle, importBundle } from './bundle';
 import { styles, type Style } from './score';
 import { lead } from './paletteDesk';
-import { scoreFile } from './setlistScore';
-import { buildSetPlan, suggestSetPlan } from './setlistPlan';
+import { cancellable, scoreFile } from './setlistScore';
+import { buildSetPlan, suggestSetPlan, reviewSetChanges } from './setlistPlan';
 import { alignSetRig } from './setRig';
 import { reviewSetTour, type SetTourReview } from './tourSet';
 import { stories, storySteps } from './setStories';
@@ -50,7 +55,7 @@ const button = (key: string, label: string, sym?: Icon, cls = '', hint = label) 
   `<button type="button" class="${cls}" data-sl="${esc(key)}" title="${esc(hint)}" aria-label="${esc(hint)}">${sym ? icon(sym, 15) : ''}${esc(label)}</button>`;
 const lookup = (k: string) => dialog.querySelector<HTMLInputElement>('#sl-' + k)!;
 const cmd = (k: string) => dialog.querySelector<HTMLButtonElement>('[data-sl="' + k + '"]')!;
-const parts = (s: Show) => s.cues.map((c) => c.layers[lead(c)].colors);
+const parts = (s: Show) => s.cues.map((c) => visibleColors(c, c.layers[lead(c)]));
 const source = (it: SetItem) =>
   it.audio === 'demo'
     ? 'Nightfall'
@@ -70,9 +75,16 @@ function drops(s: Show) {
 export function openSetlist(h: ListHost, original: SetList, start = 0) {
   let list = original,
     index = clamp(start, 0, Math.max(0, list.items.length - 1));
-  let plan: (ReturnType<typeof buildSetPlan> & { transfer?: SetTourReview }) | undefined,
+  let plan:
+      | (ReturnType<typeof buildSetPlan> & {
+          transfer?: SetTourReview;
+          refined?: boolean;
+          unchanged?: boolean;
+        })
+      | undefined,
     proposed = true;
   let reviewing = 0;
+  let arcStyle: ArcStyle = 'festival';
   let report: SetCheck | undefined;
   let rigSource = -1;
   const scoreBase = () => list.items[rigSource]?.show ?? h.base;
@@ -110,7 +122,13 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
   const previewTake = () => replayTakes && !plan && !!selected()?.show.take?.length;
   const show = () => selected()?.show ?? h.base;
   const total = () => show().duration;
-  const state = () => ({ list, index });
+  function savedIndex() {
+    if (!plan) return index;
+    const id = selected()?.id;
+    const saved = list.items.findIndex((item) => item.id === id);
+    return saved >= 0 ? saved : clamp(index, 0, Math.max(0, list.items.length - 1));
+  }
+  const state = () => ({ list, index: savedIndex() });
   const q = lookup;
   const launch = isLauncher();
   const stopDeck = () => {
@@ -140,7 +158,7 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
   <div class="sl-add">${button('score', 'Score music', 'Sparkles', 'box')}${button('addShows', 'Add shows', 'Upload', 'box', 'Add Studio shows or production ZIPs')}
   ${button('transfer', 'Rig map', 'Layers', 'box', 'Rig map · Review a saved Tour-map.json across enabled songs')}</div>
  </div>
- <div class="sl-view"><span id="sl-title-song"></span><select id="sl-camera" aria-label="Preview camera">${opts({ ...Object.fromEntries(cameraAngles.map((x, i) => [i, x.name])), pixels: 'Pixels', plan: 'Plan' }, camera)}</select></div>
+ <div class="sl-view"><span id="sl-title-song"></span>${button('arc', 'Song arc', 'ChartSpline', 'box', 'Edit this song’s arc')}<select id="sl-camera" aria-label="Preview camera">${opts({ ...Object.fromEntries(cameraAngles.map((x, i) => [i, x.name])), pixels: 'Pixels', plan: 'Plan' }, camera)}</select></div>
  <div class="sl-stage"><div class="sl-chip" id="sl-caption"></div><div id="sl-view-tag"></div></div>
  <div class="sl-time">
   <div class="sl-play">${button('play', '', 'Play', '', 'Play or pause preview')}<b id="sl-now"></b><input type="range" step=".001" min="0" max="1" id="sl-seek" aria-label="Preview position"><span id="sl-duration"></span>${button('listen', '', 'Volume2', 'box', 'Listen to this track')}</div>
@@ -188,6 +206,13 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
     q('title').disabled = !!plan || !!job;
     cmd('transfer').disabled = !!plan || !!job || !list.items.some((item) => !item.skip);
     cmd('cancel').hidden = !job;
+    cmd('arc').disabled = !!job || !!plan?.transfer || !it || (!!plan && !proposed);
+    cmd('arc').title =
+      plan && !proposed
+        ? 'Switch to Proposed to edit this song'
+        : plan
+          ? 'Refine this song in the draft'
+          : 'Edit this song in the set';
     cmd('listen').disabled =
       !!job || !!plan?.transfer || !it || it.audio === 'clock' || (it.audio === 'file' && !attached(it));
     cmd('listen').innerHTML = icon(audio && !audio.muted ? 'VolumeX' : 'Volume2', 16);
@@ -209,6 +234,13 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
         !!job ||
         (!!plan && ['score', 'details', 'checks'].includes(b.dataset.sl!)) ||
         (!!plan?.transfer && b.dataset.sl === 'ai');
+    }
+    if (plan && cmd('apply')) {
+      cmd('apply').disabled = !!plan.unchanged;
+      if (plan.refined) {
+        cmd('revisePlan').disabled = !proposed;
+        if (launch) cmd('reviseAI').disabled = !proposed;
+      }
     }
     const toggle = cmd('takes');
     if (toggle) {
@@ -278,6 +310,12 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
   let checkList: SetList | undefined,
     issue = '';
   function inspect() {
+    // The inspector is replaced even for a simple cue comparison. Preserve
+    // unsubmitted work across navigation in the same combined proposal.
+    const pending = q('additions')?.value ?? '';
+    const question = q('revise-brief')?.value ?? '';
+    const revising = dialog.querySelector<HTMLDetailsElement>('.sl-revisions')?.open;
+
     const it = selected(),
       s = show();
     if (plan?.transfer) {
@@ -393,10 +431,24 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
      <small>Add .show.json or .production.zip files. Music stays local and needs relinking after reopening.</small></div>`;
     } else {
       q('inspect').innerHTML = `<div class="sl-group"><h3>Set assistant</h3>
-    ${launch && !plan ? `<label>Ask local AI<textarea rows="3" id="sl-brief" maxlength="1600" placeholder="Give the drops in every song violet and gold, opening fan, kick.">${esc(brief)}</textarea></label>${button('ask', 'Draft with AI', 'Sparkles', 'box')}` : ''}
+    ${launch && !plan ? `<label>Direction for local AI<textarea rows="3" id="sl-brief" maxlength="1600" placeholder="Score each song. Save rainbow for the biggest climax. Keep the opening dark and still.">${esc(brief)}</textarea></label>${button('ask', 'Draft commands', 'Sparkles', 'box', 'Draft editable set commands with local AI')}` : ''}
     ${launch && plan && brief ? `<small>${esc(brief)}</small>` : ''}
+    ${
+      !plan
+        ? `<div class="sl-score-arcs">
+    <h3>Score from music</h3><small>Build a Song arc for each enabled recording. Locked cues, skipped songs and silent clocks stay as they are.</small>
+    <label>Art direction<select id="sl-arc-style">${opts(arcStyles, arcStyle)}</select></label>
+    <div class="sl-row">${button('arcScore', 'Score set', 'Waves', 'box', 'Score enabled songs from music')}${launch ? button('arcAI', 'Score with AI', 'Sparkles', 'box', 'Score enabled songs with local AI and the brief above') : ''}</div>
+    <small id="sl-progress" role="status"></small></div>`
+        : ''
+    }
+    ${
+      plan?.refined
+        ? `<small>${plan.unchanged ? 'This draft matches the saved set. Add changes or discard it.' : !proposed ? 'Viewing the original set. Switch to Proposed to make edits.' : 'Reviewing a combined draft. Open Song arc above the stage to adjust any track.'}</small>`
+        : `
     <label>Editable commands<textarea rows="5" id="sl-steps" spellcheck="false" placeholder="song 1 name Opening&#10;song all end hold">${esc(steps)}</textarea></label>
-    <div class="sl-row">${button('clear', 'Clear')}${button('review', 'Preview steps', 'Eye', 'box')}</div>
+    <div class="sl-row">${button('clear', 'Clear')}${button('review', 'Preview steps', 'Eye', 'box')}</div>`
+    }
     ${
       plan
         ? `<div class="sl-row">${button('before', 'Original', undefined, !proposed ? 'box' : '')}${button('after', 'Proposed', undefined, proposed ? 'box' : '')}</div>
@@ -406,14 +458,22 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
     ${button('prevMoment', '‹', undefined, 'box', 'Previous edited cue')}<span>Edited cue ${reviewing + 1} of ${plan.moments.length}</span>${button('nextMoment', '›', undefined, 'box', 'Next edited cue')}</div>`
         : ''
     }
-    <ol id="sl-review">${plan.steps.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>
-    <div class="sl-row sl-apply">${button('apply', 'Apply to set', 'Check', 'primary')}${button('discard', 'Discard preview')}</div>`
+    <div class="sl-row sl-apply">${button('apply', 'Apply to set', 'Check', 'primary')}${button('discard', 'Discard preview')}</div>
+    ${
+      plan.refined
+        ? `<details class="sl-revisions" ${revising ? 'open' : ''}><summary>Revise draft</summary><small>Use song numbers from the proposed order.</small>
+      ${launch ? `<label>Ask local AI<textarea id="sl-revise-brief" rows="2" maxlength="1600" placeholder="Keep the lead layer colors in the first drop of song 2.">${esc(question)}</textarea></label>${button('reviseAI', 'Suggest changes', 'Sparkles', 'box')}` : ''}
+      <label>Additional commands<textarea id="sl-additions" rows="3" spellcheck="false" placeholder="song 2 cue first-drop layer lead keep color">${esc(pending)}</textarea></label>
+      ${button('revisePlan', 'Add to draft', 'Plus', 'box')}</details>`
+        : ''
+    }
+    <ol id="sl-review">${plan.steps.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>`
         : `<small>Song numbers follow each edit. Shared colors and direct layer edits are reviewed before applying.</small>
     <h3>Musical stories</h3>
     <small>Preview across matching sections in all songs, including skipped entries.</small>
     ${stories.map((story, i) => `<button type="button" data-sl="story:${i}" class="box sl-story"><b>${esc(story.name)}</b><small>${esc(story.detail)}</small></button>`).join('')}
     <h3>Quick commands</h3>
-    ${['song last move 1', 'song 1 duplicate as Encore', 'song 1 end next', 'song all cue 1 layer lead teal and amber'].map((t, i) => button('recipe:' + i, t, undefined, 'box sl-recipe')).join('')}`
+    ${['song last move 1', 'song 1 duplicate as Encore', 'song 1 end next', 'song all cue 1 layer lead teal and amber', 'song all cue first-drop arc glacier strike level 96 motion 85 width 72', 'song all cue last-drop arc rainbow', 'song 1 cue 1 layer lead keep color'].map((t, i) => button('recipe:' + i, t, undefined, 'box sl-recipe')).join('')}`
     }
     </div>`;
     }
@@ -637,6 +697,109 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
     }
     note(items.length + ' added' + (failures.length ? ' · ' + failures.join(' · ') : ''), !!failures.length);
   }
+  let nested: ReturnType<typeof openArc> | undefined;
+  function reviseProposal(result: ReturnType<typeof buildSetPlan>) {
+    if (!plan || plan.transfer) return;
+    const { moments, unchanged } = reviewSetChanges(list, result.list, [...plan.moments, ...result.moments]);
+    plan = { list: result.list, steps: [...plan.steps, ...result.steps], moments, refined: true, unchanged };
+    proposed = true;
+    reviewing = Math.min(reviewing, Math.max(0, moments.length - 1));
+  }
+  async function openSong(it: SetItem, signal: AbortSignal) {
+    if (nested || plan?.transfer || (!proposed && plan)) return;
+    const base = visible(),
+      entry = index,
+      previous = plan;
+    playing = false;
+    stopDeck();
+    const player = new StudioAudio();
+    const missing = it.audio === 'file' && !attached(it);
+    const stable = () =>
+      active() && visible() === base && index === entry && selected() === it && previous === plan;
+    try {
+      if (it.audio === 'file' && !missing) {
+        note('Preparing ' + it.name + '…');
+        signal.addEventListener('abort', () => player.dispose(), { once: true });
+        await cancellable(prepareItem(it, player), signal);
+      }
+      signal.throwIfAborted();
+      if (!stable()) return;
+      const arcWindow = document.createElement('dialog');
+      document.body.append(arcWindow);
+      const resume = () => {
+        nested = undefined;
+        arcWindow.remove();
+        dialog.style.visibility = '';
+        dialog.inert = false;
+        if (!active()) return;
+        document.body.classList.add('sl-open');
+        buttons();
+        cmd('arc').focus({ preventScroll: true });
+      };
+      dialog.style.visibility = 'hidden';
+      dialog.inert = true;
+      document.body.classList.remove('sl-open');
+      note('');
+      try {
+        nested = openArc(
+          it.show,
+          cueAt(it.show.cues, age),
+          (next, position) => {
+            if (!stable() || job) throw Error('This song has changed. Reopen it from the set list.');
+            const items = base.items.slice();
+            items[entry] = { ...it, show: next };
+            const updated = { ...base, items };
+            validateSet(updated);
+            if (plan) {
+              const moments = next.cues.flatMap((c, cue) =>
+                equalTreatment(c, it.show.cues[cue]) ? [] : [{ song: it.id, cue }],
+              );
+              reviseProposal({
+                list: updated,
+                steps: [
+                  it.name +
+                    ' · Song arc · ' +
+                    moments.length +
+                    (moments.length === 1 ? ' cue revised' : ' cues revised'),
+                ],
+                moments,
+              });
+            } else commit(updated, entry, false);
+            reset(false);
+            age = position;
+            draw(true);
+            note(
+              plan
+                ? 'Draft updated. Compare against Original before applying.'
+                : 'Song arc saved to this set. Undo restores the previous version.',
+            );
+          },
+          {
+            buffer: player.fileBuffer,
+            peaks: missing || it.audio === 'clock' ? new Float32Array() : player.peaks,
+            title: it.name,
+            bpm: it.show.bpm,
+            offset: it.offset,
+            sensitivity: 1,
+            demo: it.audio === 'demo',
+            example: false,
+            director: false,
+            brief: '',
+            destination: plan ? 'Update draft' : 'Save to set',
+            missing,
+          },
+          arcWindow,
+        );
+        arcWindow.addEventListener('close', resume, { once: true });
+      } catch (error) {
+        document.body.classList.remove('cm-open', 'arc-open');
+        resume();
+        throw error;
+      }
+    } finally {
+      player.dispose();
+    }
+  }
   async function work(task: (signal: AbortSignal) => Promise<void>) {
     if (job || !active()) return;
     const controller = (job = new AbortController());
@@ -708,8 +871,8 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
       if (k === 'steps') steps = v;
       else brief = v;
       if (plan) {
+        index = savedIndex();
         plan = undefined;
-        index = clamp(index, 0, Math.max(0, list.items.length - 1));
         reset(false);
         songs();
         timeline();
@@ -725,6 +888,10 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
       return;
     }
     if (ev.type !== 'change') return;
+    if (k === 'arc-style') {
+      arcStyle = v as ArcStyle;
+      return;
+    }
     if (k === 'camera') {
       camera = v;
       return;
@@ -763,14 +930,90 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
   }
   async function handle(key: string) {
     const [a, b] = key.split(':');
+    if (nested) return;
     if (a === 'close') {
-      if (!job || confirm('Cancel the pending task and close the set list?')) dialog.close();
+      if (
+        job
+          ? confirm('Cancel the pending task and close the set list?')
+          : !plan?.refined || confirm('Discard the proposed changes to this set?')
+      )
+        dialog.close();
       return;
     }
     if (a === 'cancel') return cancel();
     if (job) return;
     const it = selected();
     note('');
+    if (a === 'arc' && it) return work((signal) => openSong(it, signal));
+    if (a === 'reviseAI' && plan?.refined && launch) {
+      const base = plan.list;
+      const additions = q('additions');
+      if (additions.value.trim() && !confirm('Replace the pending additional commands?')) return;
+      return work(async (signal) => {
+        note('Drafting changes locally…');
+        const suggestion = await suggestSetPlan(base, q('revise-brief').value, signal);
+        signal.throwIfAborted();
+        additions.value = suggestion;
+        note('Review the additional commands before adding them to the draft.');
+      });
+    }
+    if (a === 'revisePlan' && plan?.refined) {
+      const result = buildSetPlan(plan.list, q('additions').value);
+      const keep = it?.id;
+      reviseProposal(result);
+      q('additions').value = '';
+      if (q('revise-brief')) q('revise-brief').value = '';
+      const first = result.moments[0];
+      const position = first
+        ? plan.moments.findIndex((m) => m.song === first.song && m.cue === first.cue)
+        : -1;
+      if (position >= 0) {
+        jumpMoment(position);
+      } else {
+        index = Math.max(
+          0,
+          result.list.items.findIndex((x) => x.id === keep),
+        );
+        reset();
+      }
+      draw(true);
+      note('Revised draft. The saved set is unchanged.');
+      return;
+    }
+    if ((a === 'arcScore' || a === 'arcAI') && !plan && tab === 'ai') {
+      const useAI = a === 'arcAI';
+      if (useAI && !launch) return;
+      if (
+        steps.trim() &&
+        !confirm('Include the editable commands after scoring? Cancel to review the commands first.')
+      )
+        return;
+      playing = false;
+      stopDeck();
+      return work(async (signal) => {
+        const progress = (text: string) => {
+          if (signal.aborted || !active()) return;
+          note(text);
+          if (q('progress')) q('progress').textContent = text;
+        };
+        const result = await buildArcBatch(
+          list,
+          { style: arcStyle, mode: useAI ? 'ai' : 'browser', brief: useAI ? brief : undefined },
+          signal,
+          progress,
+        );
+        signal.throwIfAborted();
+        const edits = steps.trim() ? buildSetPlan(result.list, steps) : undefined;
+        plan = { ...result, refined: true };
+        if (edits) reviseProposal(edits);
+        proposed = true;
+        if (plan.moments.length) jumpMoment(0);
+        else reset();
+        draw(true);
+        q('inspect').scrollTop = 0;
+        note('Review the scored set. Open Song arc for detailed edits.');
+      });
+    }
     if (a === 'song') {
       index = +b;
       reset();
@@ -805,7 +1048,7 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
         const player = new StudioAudio(warn);
         signal.addEventListener('abort', () => player.dispose(), { once: true });
         try {
-          await prepareItem(it, player);
+          await cancellable(prepareItem(it, player), signal);
           signal.throwIfAborted();
           player.seek((age / total()) * player.duration);
           player.loop = true;
@@ -834,26 +1077,39 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
     }
     if (a === 'before' || a === 'after') {
       const at = age;
-      proposed = a === 'after';
-      const kept = visible().items.findIndex((song) => song.id === it?.id);
-      index = kept >= 0 ? kept : clamp(index, 0, Math.max(0, visible().items.length - 1));
+      const after = a === 'after';
+      const kept = (after && plan ? plan.list : list).items.findIndex((song) => song.id === it?.id);
+      if (kept < 0) {
+        note(
+          after ? 'This song was removed from the proposal.' : 'New song · there is no original to compare.',
+        );
+        return;
+      }
+      proposed = after;
+      index = kept;
       reset();
-      if (kept >= 0) {
-        age = at;
-        playing = false;
-      } else note('New song · there is no original at this position.');
+      age = at;
+      playing = false;
       draw(true);
       return;
     }
     if (a === 'discard' || a === 'clear') {
       if (a === 'clear') steps = brief = '';
+      index = savedIndex();
       plan = undefined;
-      index = clamp(index, 0, Math.max(0, list.items.length - 1));
       reset();
       draw();
       return;
     }
-    if (a === 'apply' && plan) {
+    if (a === 'apply' && plan && !plan.unchanged) {
+      if (
+        plan.refined &&
+        (q('additions').value.trim() || q('revise-brief')?.value.trim()) &&
+        !confirm(
+          'Apply the current draft without the unfinished revision? The unsubmitted text will be discarded.',
+        )
+      )
+        return;
       const at = age;
       const mapping = plan.transfer;
       const kept = plan.list.items.findIndex((song) => song.id === it?.id);
@@ -1036,7 +1292,7 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
         const player = new StudioAudio();
         signal.addEventListener('abort', () => player.dispose(), { once: true });
         try {
-          await prepareItem(it, player);
+          await cancellable(prepareItem(it, player), signal);
           signal.throwIfAborted();
           h.start(list, index, player, a === 'run', a === 'run' && replayTakes);
           job = undefined;
@@ -1098,6 +1354,11 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
       if (!e.repeat) cmd(k === 'y' || e.shiftKey ? 'redo' : 'undo').click();
     }
   };
+  const cancelDialog = (e: Event) => {
+    e.preventDefault();
+    void handle('close');
+  };
+  dialog.addEventListener('cancel', cancelDialog);
   dialog.addEventListener('keydown', keys);
   dialog.addEventListener('click', onclick);
   dialog.addEventListener('input', input);
@@ -1108,7 +1369,8 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
       job?.abort();
       stopDeck();
       retainSetFiles(list);
-      h.save(list, clamp(index, 0, Math.max(0, list.items.length - 1)));
+      h.save(list, savedIndex());
+      dialog.removeEventListener('cancel', cancelDialog);
       dialog.removeEventListener('keydown', keys);
       dialog.removeEventListener('click', onclick);
       dialog.removeEventListener('input', input);
@@ -1129,6 +1391,7 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
     warn('Could not open local storage. Download a set with Save before leaving.');
   }
   return (now: number) => {
+    if (nested) return nested(now);
     const s = show();
     const music = audio?.tick() ?? (selected()?.audio !== 'demo' ? EMPTY_AUDIO_ANALYSIS : undefined);
     if (audio) age = (audio.time / audio.duration) * s.duration;

@@ -1,8 +1,11 @@
 import { byId, esc, icon, dialog, pad, clock } from './ui';
 import { validateShow, clamp, type Show } from './model';
 import { cameraAngles } from './gpu/camera';
+import { swatches } from './arcGraph';
+import { followsArcColor } from './arcColor';
 import {
   allUses,
+  applyPalette,
   linkLayer,
   unlinkLayer,
   makeEntry,
@@ -231,6 +234,7 @@ export function openLibrary(
         warn('');
         invalidate();
         syncLibrary(draft);
+        if (e.kind === 'color' && loc.layer.links?.color !== e.id) preview = 'try';
         if (final) {
           checkpoint();
           list();
@@ -288,7 +292,7 @@ export function openLibrary(
     y.innerHTML = choices
       .map((cue, i) => {
         const linked = e && cue.layers.some((l) => l.links?.[e.kind] === e.id);
-        return `<button type="button" data-lib="cue:${i}" style="--ink:${cue.layers[lead(cue)].colors[1]}" class="${linked ? 'lp-latch' : ''}" aria-pressed="${first === i}" title="${esc(cue.name)}">${pad(i + 1)} · ${esc(cue.name)}</button>`;
+        return `<button type="button" data-lib="cue:${i}" style="--ink:${swatches(cue)[1]}" class="${linked ? 'lp-latch' : ''}" aria-pressed="${first === i}" title="${esc(cue.name)}">${pad(i + 1)} · ${esc(cue.name)}</button>`;
       })
       .join('');
     y.scrollLeft = offset;
@@ -330,7 +334,9 @@ export function openLibrary(
     const caution =
       loc.executor && !loc.executor.motion && ['point', 'beam', 'move'].includes(e.kind)
         ? ' · Movement off on playback'
-        : '';
+        : e.kind === 'color' && scope.pool === 'one' && linked && followsArcColor(loc.cue, loc.layer)
+          ? ' · Follows arc'
+          : '';
     box.innerHTML = `<small title="${esc(info + caution)}">${esc(info)}${overwrites ? ' · Replace ' + overwrites : ''}${caution}</small>
      <div class="lp-row lp-end">${linked ? tap('unlink', 'Unlink and keep current values', undefined, 'Unlink ' + linked, 'box') : ''}
      ${n ? tap('link', 'Link ' + n + ' layers', 'Layers', 'Link ' + n, 'primary') : ''}</div>`;
@@ -481,8 +487,8 @@ export function openLibrary(
     }
     if (key === 'link' || key === 'unlink') {
       const dest = destinations(draft, loc, e, scope);
-      for (const { layer: l } of dest) {
-        if (key === 'link') linkLayer(l, e);
+      for (const { cue, layer: l } of dest) {
+        if (key === 'link') applyPalette(cue, l, e);
         else if (l.links?.[e.kind] === e.id) unlinkLayer(l, e.kind);
       }
       return changed();
@@ -607,7 +613,7 @@ export function openLibrary(
     if (trial) return trial;
     const loc = focus(),
       copy = structuredClone(loc.cue);
-    linkLayer(copy.layers[layer], e);
+    applyPalette(copy, copy.layers[layer], e);
     trial = { ...draft };
     if (slot)
       trial.executors = draft.executors?.map((x) =>

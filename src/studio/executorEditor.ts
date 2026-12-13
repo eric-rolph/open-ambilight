@@ -3,6 +3,8 @@ import { makeLayer, palettes } from './presets';
 import { byId, dialog, esc, icon, open, opts, pad, type Icon } from './ui';
 import { makeExecutor, snapshot, replacePage } from './executorDesign';
 import { modes, mixes, type Executor } from './executors';
+import { editedColor, keepLayerColor } from './arcColor';
+import { colorStatus } from './arcLayers';
 
 const control = (
   id: string,
@@ -46,9 +48,24 @@ export function programSlot(
   const showError = (msg: unknown) => {
     byId('pe-error').textContent = msg instanceof Error ? msg.message : String(msg);
   };
+  // Leave the native color picker open while reflecting the live preview.
+  const refreshColor = () => {
+    const c = x.steps[step],
+      l = c.layers[layer];
+    const row = byId('pe-color');
+    row.hidden = !c.arc && !l.keepColor;
+    if (row.hidden) return;
+    row.querySelector('span')!.innerHTML = colorStatus(c, l);
+    const button = row.querySelector('button')!;
+    button.textContent = l.keepColor ? 'Follow arc' : 'Keep color';
+    button.title = l.keepColor
+      ? 'Let Song arc change this layer’s colors'
+      : 'Use layer colors through future palette changes';
+  };
   const draw = () => {
     const c = x.steps[step],
       l = c.layers[layer];
+    const palette = palettes.findIndex((p) => p.colors.every((v, i) => v === l.colors[i]));
     const title = stored ? 'Save playback' : 'Store playback';
     box.innerHTML = `<div class="pe-foot"><button class="primary" type="submit">${icon('Check')}${title}</button>
    <span>Preview only</span>${stored ? action('delete', 'Delete playback', 'Trash2') : ''}</div><div id="pe-error" role="alert"></div>
@@ -71,7 +88,8 @@ export function programSlot(
      ${control('l.level', 'Level (%)', Math.round(l.level * 100))}${control('l.speed', 'Speed (×)', l.speed, undefined, 0, 4, 0.001)}
      ${control('l.signal', 'Music input', l.signal, signals)}${control('l.amount', 'Response (%)', Math.round(l.amount * 100))}
      ${control('l.blend', 'Layer blend', l.blend, blends)}${control('l.spread', 'Spread (%)', Math.round(l.spread * 100))}
-     ${control('palette', 'Palette', '', { ...Object.fromEntries(palettes.map((p, i) => [i, p.name])), '': 'Custom' })}
+     <div id="pe-color"><span></span><button type="button" class="box" data-do="keepColor"></button></div>
+     ${control('palette', 'Layer colors', palette < 0 ? '' : palette, { ...Object.fromEntries(palettes.map((p, i) => [i, p.name])), '': 'Custom' })}
      <div class="pe-swatches">${l.colors.map((v, i) => `<input data-p="ink.${i}" aria-label="Color ${i + 1}" type="color" value="${v}">`).join('')}</div>
      ${x.motion ? control('l.movement', 'Movement', l.movement ?? 'auto', moves) + control('l.travel', 'Travel (%)', Math.round((l.travel ?? 0.6) * 100)) + control('l.zoom', 'Beam angle (°)', l.zoom ?? 12, undefined, 2, 60) + control('l.gobo', 'Gobo', l.gobo ?? 'open', patterns) : ''}
     </div>
@@ -81,6 +99,7 @@ export function programSlot(
        <div class="pe-mask">${s.fixtures.map((f, i) => (l.target === 'all' || f.group === l.target || l.mask?.includes(f.id) ? check('mask.' + i, esc(f.name), !!l.mask?.includes(f.id)) : '')).join('')}</div></details>
     <div class="pe-fields">${control('copy', 'Also store a copy', copy, { 0: 'No copy', ...free })}</div>
     <p>GO advances manual stacks. Launching a playback in an exclusive group fades out the others in that group. Step fades apply within the stack. Saving stops all running playbacks.</p>`;
+    refreshColor();
   };
   const validate = () => box.reportValidity();
   box.oninput = (e) => {
@@ -115,6 +134,7 @@ export function programSlot(
     if (key === 'palette') {
       if (input.value) {
         l.colors = [...palettes[Number(input.value)].colors];
+        editedColor(c, l);
         draw();
       }
       return;
@@ -128,6 +148,8 @@ export function programSlot(
     }
     if (owner === 'ink') {
       l.colors[Number(k)] = input.value;
+      editedColor(c, l);
+      refreshColor();
       box.querySelector<HTMLSelectElement>('[data-p=palette]')!.value = '';
       return;
     }
@@ -139,6 +161,8 @@ export function programSlot(
           ? Number(input.value) / (['level', 'amount', 'travel', 'spread'].includes(k) ? 100 : 1)
           : input.value;
     Object.assign(obj, { [k]: v });
+    if (k === 'effect' && v === 'rainbow') editedColor(c, l);
+    if (key === 'l.effect' || key === 'l.blend') refreshColor();
     if (k === 'target') delete l.mask;
     if (k === 'mode') animate = false;
     if (['mode', 'motion', 'target'].includes(k)) draw();
@@ -160,6 +184,10 @@ export function programSlot(
       }
       const c = x.steps[step],
         l = c.layers[layer];
+      if (a === 'keepColor') {
+        keepLayerColor(c, l, !l.keepColor);
+        return refreshColor();
+      }
       if (a === 'unmask') delete l.mask;
       if (a === 'new' || a === 'duplicate') {
         if (c.layers.length >= 24) throw Error('This step has 24 layers already.');

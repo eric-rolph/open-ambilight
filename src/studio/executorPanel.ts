@@ -1,4 +1,5 @@
 import { clamp, type Show, type Cue } from './model';
+import { visibleColors } from './arcColor';
 import { byId, esc, icon, clock, pad, dialog, toast, type Icon } from './ui';
 import { generatePage } from './executorDesign';
 import { PlaybackRack, TakeRecorder, type EventType } from './executorRuntime';
@@ -36,7 +37,8 @@ function tile(slot: number, x?: Executor) {
   const index = `<kbd>${n}</kbd>`;
   if (!x)
     return `<div class="pb-empty" data-slot="${slot}">${button('edit', 'Program playback ' + slot, 'Plus', index + 'Store cue')}</div>`;
-  const col = x.steps[0].layers[0].colors;
+  const first = x.steps[0];
+  const col = visibleColors(first, first.layers.find((l) => l.enabled) ?? first.layers[0]);
   return `<div class="pb-channel" style="--ink:${col[1]};--a:${col[0]};--b:${col[2]}" data-slot="${slot}">
  <button data-pb="edit" aria-label="Edit playback ${slot}" title="Edit ${esc(x.name)}">${index}<strong>${esc(x.name)}</strong>${icon('Ellipsis', 14)}</button>
  <div class="pb-info"><span>${modes[x.mode]}</span><small></small></div>

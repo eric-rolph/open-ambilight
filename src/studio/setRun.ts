@@ -3,21 +3,11 @@ import type { SetItem, SetList } from './setlist';
 import { setCompatibility } from './setRig';
 import { btn, clock, esc, opts, pad } from './ui';
 import type { Show } from './model';
-import { fileKey, reference } from './audioIdentity';
+import { attached } from './audioIdentity';
 
-export { fileKey, reference, setCompatibility };
-export const filesForSet = new Map<string, File>();
-export function attached(item: SetItem) {
-  if (!item.file) return;
-  const key = fileKey(item.file);
-  const file = filesForSet.get(key);
-  return file && fileKey(file) === key ? file : undefined;
-}
-export function retainSetFiles(...lists: SetList[]) {
-  const used = new Set<string>();
-  for (const list of lists) for (const { file } of list.items) if (file) used.add(fileKey(file));
-  for (const key of filesForSet.keys()) if (!used.has(key)) filesForSet.delete(key);
-}
+export { attached, fileKey, filesForSet, reference, retainSetFiles } from './audioIdentity';
+export { setCompatibility };
+
 export function nextIn(list: SetList, index: number) {
   return list.items.findIndex((item, k) => k > index && !item.skip);
 }

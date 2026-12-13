@@ -1,5 +1,6 @@
 import './fx.css';
 import { clamp, cueAt, type Show } from './model';
+import { visibleColors } from './arcColor';
 import { isLauncher } from './audio';
 import { buildPlan, suggestPlan, planSteps } from './showPlan';
 import type { StudioAudio } from './audio';
@@ -267,10 +268,11 @@ export function openFxPanel(
         ).join('')}"/></svg>`
       : '';
     const cues = draft.cues
-      .map(
-        (c, i) =>
-          `<b style="left:${pct(c.time)};width:${pct((draft.cues[i + 1]?.time ?? duration) - c.time)};--color:${c.layers[0].colors[0]}" title="${esc(c.name)}">${i + 1} · ${esc(c.name)}</b>`,
-      )
+      .map((c, i) => {
+        const active = c.layers.find((l) => l.enabled);
+        const color = active ? visibleColors(c, active)[0] : '#252638';
+        return `<b style="left:${pct(c.time)};width:${pct((draft.cues[i + 1]?.time ?? duration) - c.time)};--color:${color}" title="${esc(c.name)}">${i + 1} · ${esc(c.name)}</b>`;
+      })
       .join('');
     let html = `<div class="fx-lane fx-axis"><span>${round(draft.bpm)} BPM</span><div id="fx-axis">${wave}${marks}${cues}</div></div>`;
     const order = Object.keys(fxKinds) as EffectKind[];

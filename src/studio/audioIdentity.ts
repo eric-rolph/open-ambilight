@@ -1,4 +1,4 @@
-import type { SetItem } from './setlist';
+import type { SetItem, SetList } from './setlist';
 
 /** Portable metadata only. No audio, filesystem paths or device identifiers. */
 export type AudioReference = { name: string; size: number; sha256?: string; localId?: string };
@@ -27,6 +27,20 @@ export function reference(file: File): AudioReference {
 export function fileKey(ref: AudioReference) {
   const stamp = identity.get(ref as File) ?? ref;
   return JSON.stringify([ref.name, ref.size, stamp.sha256, stamp.localId]);
+}
+
+/** Session-only recording links, shared by offline analysis and the set decks. */
+export const filesForSet = new Map<string, File>();
+export function attached(item: SetItem) {
+  if (!item.file) return;
+  const key = fileKey(item.file);
+  const file = filesForSet.get(key);
+  return file && fileKey(file) === key ? file : undefined;
+}
+export function retainSetFiles(...lists: SetList[]) {
+  const used = new Set<string>();
+  for (const list of lists) for (const { file } of list.items) if (file) used.add(fileKey(file));
+  for (const key of filesForSet.keys()) if (!used.has(key)) filesForSet.delete(key);
 }
 
 /** Run before decodeAudioData detaches the bytes. A caller doing a bulk

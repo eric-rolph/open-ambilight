@@ -1,4 +1,4 @@
-import { dialog as root, icon, esc, clock, pad, download } from './ui';
+import { dialog as studioDialog, icon, esc, clock, pad, download } from './ui';
 import { clamp, cueAt, validateShow, type Show } from './model';
 import { isLauncher } from './audio';
 import { TourMonitor, canMonitor } from './tourMonitor';
@@ -10,10 +10,14 @@ import { NIGHTFALL_LENGTH } from './nightfall';
 import { arcFallback, scanArc } from './arcMusic';
 import { arcPalettes, arcShapes, type ArcLook, type ArcPalette, type ArcShape } from './arcLook';
 import { dimensions, arcStyles, type Dimension, type ArcStyle } from './arcDesign';
+import { layerRows, matchingLayers } from './arcLayers';
 import { arcView } from './arcView';
 import {
   arcOf,
-  equalArc,
+  equalTreatment,
+  locateAccents,
+  maxArcBytes,
+  layerTreatment,
   arcTargets,
   arcEnd,
   setLocks,
@@ -45,8 +49,10 @@ type Track = {
   example: boolean;
   director: boolean;
   brief: string;
+  destination?: string;
+  missing?: boolean;
 };
-type Page = 'adjust' | 'direct' | 'music';
+type Page = 'adjust' | 'direct' | 'music' | 'layers';
 type State = {
   s: Show;
   focus: number;
@@ -82,7 +88,13 @@ const tags = {
   outro: 'Afterglow',
   other: 'Cue',
 };
-export function openArc(source: Show, index: number, apply: (s: Show, at: number) => void, track: Track) {
+export function openArc(
+  source: Show,
+  index: number,
+  apply: (s: Show, at: number) => void,
+  track: Track,
+  root: HTMLDialogElement = studioDialog,
+) {
   const local = isLauncher(),
     length = source.duration,
     monitor = new TourMonitor(track.bpm, length, track.buffer);
@@ -185,6 +197,13 @@ export function openArc(source: Show, index: number, apply: (s: Show, at: number
   root.setAttribute('aria-label', 'Song arc');
   document.body.classList.add('cm-open', 'arc-open');
   root.innerHTML = arcView(source, index, local, canListen, name, !!track.buffer);
+  if (track.destination) {
+    const button = cm('save');
+    button.innerHTML = icon('Check', 15) + esc(track.destination);
+    button.title = track.destination;
+    button.setAttribute('aria-label', track.destination);
+    root.querySelector('.cm-show')!.textContent = track.title;
+  }
   const basename = track.buffer ? name.replace(/\.[^.]+$/, '') + ' · ' + source.name : source.name;
   const graph = new ArcGraph(
     get<HTMLCanvasElement>('arc-graph'),
@@ -284,12 +303,13 @@ export function openArc(source: Show, index: number, apply: (s: Show, at: number
   }
   function viewPage(k: Page) {
     page = k;
-    for (const t of ['adjust', 'direct', 'music']) {
+    for (const t of ['adjust', 'direct', 'layers', 'music']) {
       press(el(t), t === page);
       el(t + '-panel').hidden = t !== page;
     }
     root.querySelector('.cm-scroll')!.scrollTop = 0;
     if (k === 'adjust') shape();
+    if (k === 'layers') renderLayers();
   }
   function shape() {
     plotShape(get('arc-shape-chart'), current(), (span() * draft.bpm) / 60);
@@ -305,7 +325,7 @@ export function openArc(source: Show, index: number, apply: (s: Show, at: number
         return `<button type="button" data-arc-index="${j}" title="${esc(title)}" aria-pressed="${active}" class="${marked.size < draft.cues.length && marked.has(j) ? 'arc-selected' : ''}">
  <small>${pad(j + 1)}</small><i style="background:${gradientOf(q)}"></i><span><b>${esc(q.name)}</b>
  <small>${clock(q.time)} · ${arcPalettes[a.palette]}</small></span>
- ${a.locked ? icon('LockKeyhole', 14) : !equalArc(q.arc, source.cues[j].arc) ? '<em aria-label="Changed"></em>' : '<small>' + a.level + '%</small>'}</button>`;
+ ${a.locked ? icon('LockKeyhole', 14) : !equalTreatment(q, source.cues[j]) ? '<em aria-label="Changed"></em>' : '<small>' + a.level + '%</small>'}</button>`;
       })
       .join('');
   }
@@ -362,11 +382,25 @@ export function openArc(source: Show, index: number, apply: (s: Show, at: number
       .join('');
     shape();
   }
+  function targets() {
+    return matchingLayers(draft, selected(), val('layer-target'));
+  }
+  function renderLayers() {
+    const rows = targets(),
+      kept = rows.filter((l) => l.kept).length;
+    el('layer-list').innerHTML = layerRows(draft, focus);
+    text(
+      el('layer-count'),
+      kept + ' kept · ' + (rows.length - kept) + ' following · ' + rows.length + ' editable',
+    );
+    el('keep').disabled = kept === rows.length;
+    el('follow').disabled = !kept;
+  }
   function render(follow = false) {
     if (!ready()) return;
     const ids = selected(),
       open = ids.filter((i) => !draft.cues[i].arc?.locked).length;
-    const changes = draft.cues.filter((c, i) => !equalArc(c.arc, source.cues[i].arc)).length;
+    const changes = draft.cues.filter((c, i) => !equalTreatment(c, source.cues[i])).length;
     text(cm('tally'), changes ? changes + (changes === 1 ? ' cue edited' : ' cues edited') : '');
     cm('save').disabled = !changes && !track.director;
     cm('undo').disabled = !back.length;
@@ -397,6 +431,7 @@ export function openArc(source: Show, index: number, apply: (s: Show, at: number
     text(el('story'), story);
     rail();
     controls();
+    if (page === 'layers') renderLayers();
     draw();
     evidence();
     if (follow && cm('rail').clientWidth)
@@ -405,7 +440,7 @@ export function openArc(source: Show, index: number, apply: (s: Show, at: number
         ?.scrollIntoView({ block: 'nearest' });
   }
   function remember(state: State) {
-    if (draft === state.s || draft.cues.every((q, i) => equalArc(q.arc, state.s.cues[i].arc))) return;
+    if (draft === state.s || draft.cues.every((q, i) => equalTreatment(q, state.s.cues[i]))) return;
     back.push(state);
     if (back.length > 60) back.shift();
     next.length = 0;
@@ -443,7 +478,7 @@ export function openArc(source: Show, index: number, apply: (s: Show, at: number
     finishFader();
     cancel();
     const state = take();
-    const n = s.cues.filter((q, i) => !equalArc(q.arc, draft.cues[i].arc)).length;
+    const n = s.cues.filter((q, i) => !equalTreatment(q, draft.cues[i])).length;
     draft = s;
     title = summary?.title ?? '';
     story = summary?.story ?? '';
@@ -477,6 +512,8 @@ export function openArc(source: Show, index: number, apply: (s: Show, at: number
     const a = k === 'range' && scope === 'range' ? read('first') - 1 : focus,
       b = k === 'range' && scope === 'range' ? read('last') - 1 : focus;
     try {
+      if (k === 'strongest' && analyzing)
+        throw Error('Choose Strongest hit once the recording finishes analysis.');
       const ids = arcTargets(draft, meters, focus, k, a, b);
       if (!ids.length || (k === 'returns' && ids.length < 2))
         throw Error('No matching cues. Choose a different scope.');
@@ -487,6 +524,10 @@ export function openArc(source: Show, index: number, apply: (s: Show, at: number
       scope = k;
       first = a;
       last = b;
+      if (k === 'strongest')
+        say(
+          'Cue ' + pad(focus + 1) + ' · Ranked across drops and finales by energy, bass, attacks and rise.',
+        );
     } finally {
       render(true);
     }
@@ -501,7 +542,7 @@ export function openArc(source: Show, index: number, apply: (s: Show, at: number
     const brief = val('brief'),
       ids = selected();
     if (!local) {
-      changeShow(directArc(draft, ids, brief));
+      changeShow(directArc(draft, ids, locateAccents(draft, meters, brief)));
       return;
     }
     const task = (job = new AbortController());
@@ -557,7 +598,7 @@ export function openArc(source: Show, index: number, apply: (s: Show, at: number
     pause();
     if (val('loop') !== 'song') seek(windowAt().a);
   });
-  for (const k of ['direct', 'music', 'adjust'] as const) bind(k, () => viewPage(k));
+  for (const k of ['direct', 'music', 'adjust', 'layers'] as const) bind(k, () => viewPage(k));
   bind('lock', () => changeShow(setLocks(draft, [focus], !current().locked)));
   bind('protect', () => {
     const ids = selected();
@@ -569,6 +610,27 @@ export function openArc(source: Show, index: number, apply: (s: Show, at: number
       ),
     );
   });
+  change('layer-target', renderLayers);
+  for (const key of ['keep', 'follow']) {
+    bind(key, () =>
+      changeShow(
+        layerTreatment(
+          draft,
+          targets().map((l) => ({ ...l, keep: key === 'keep' })),
+        ),
+      ),
+    );
+  }
+  el('layer-list').onclick = (e) =>
+    attempt(() => {
+      const row = (e.target as Element).closest<HTMLElement>('[data-arc-layer]');
+      if (!row) return;
+      const j = Number(row.dataset.arcLayer);
+      changeShow(layerTreatment(draft, [{ i: focus, j, keep: !draft.cues[focus].layers[j].keepColor }]));
+      el('layer-list')
+        .querySelector<HTMLElement>('[data-arc-layer="' + j + '"]')
+        ?.focus({ preventScroll: true });
+    });
   bind('reset', () => changeShow(changeArc(draft, selected(), () => undefined)));
   bind('ramp-go', () =>
     changeShow(gradient(draft, selected(), val('ramp-key') as Dimension, read('from'), read('to'))),
@@ -658,7 +720,7 @@ export function openArc(source: Show, index: number, apply: (s: Show, at: number
     const file = el('json').files?.[0];
     el('json').value = '';
     if (!file) return;
-    if (file.size > 1024 * 1024) throw Error('Choose an arc under 1 MiB.');
+    if (file.size > maxArcBytes) throw Error('Choose an arc up to 24 MiB.');
     cancel();
     const token = ++readTicket;
     void file
@@ -933,14 +995,15 @@ export function openArc(source: Show, index: number, apply: (s: Show, at: number
   transport();
   resize.observe(graph.canvas);
   say('Drag a cue vertically · Shift-click to select a range · Draw to shape a phrase');
+  if (track.missing) say('Cue estimates only. Relink this song in Set list to analyze its recording.');
   if (analyzing) {
     const progress = (f: number) => {
       if (ready() && !back.length && !drag && !pending)
         say('Reading ' + (demoScan ? 'Nightfall' : 'the recording') + ' · ' + Math.round(f * 100) + '%');
     };
     const analysis = track.buffer
-      ? scanArc(track.buffer, source, signal, progress)
-      : measureDemo(source, track.bpm, signal, progress);
+      ? scanArc(track.buffer, { ...source, beatOffset: track.offset }, signal, progress)
+      : measureDemo({ ...source, beatOffset: 0 }, track.bpm, signal, progress);
     void analysis
       .then((rows) => {
         if (!ready()) return;

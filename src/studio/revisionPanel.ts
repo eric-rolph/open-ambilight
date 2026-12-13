@@ -13,6 +13,7 @@ import {
   type Revision,
 } from './revision';
 import { isHousePath } from './aerial';
+import { visibleColors } from './arcColor';
 
 const samples = [
   ['Glacial fan', 'Ice, blue and violet. Opening fan, 5° beams, travel 85%.'],
@@ -173,28 +174,35 @@ export function reviewEdits(
     let current = affected.includes(start) ? start : affected[0];
     proposal = proposed;
     let after = true;
-    let changed = false;
     const entries = Object.keys(edit).map((k) =>
       k === 'speedFactor' ? 'speed' : k === 'levelFactor' ? 'level' : k,
     ) as (keyof Revision)[];
     const diff = (i: number, j: number) => {
       const before = cues[i],
         next = proposed[i];
-      const get = (c: Cue, k: keyof Revision) => (k === 'fade' ? c.fade : c.layers[j][k as keyof Layer]);
-      return entries
+      const get = (c: Cue, k: keyof Revision) => {
+        if (k === 'fade') return c.fade;
+        if (k === 'colors') return visibleColors(c, c.layers[j]);
+        return c.layers[j][k as keyof Layer];
+      };
+      const kept = !before.layers[j].keepColor && next.layers[j].keepColor;
+      const source = kept
+        ? '<div><span>Color</span><b>Follow arc</b><span>→</span><b>Keep color</b></div>'
+        : '';
+      const fields = entries
         .map((k) => {
           const a = get(before, k),
             b = get(next, k);
           if (JSON.stringify(a) === JSON.stringify(b)) return '';
-          changed = true;
           return `<div><span>${caption[k]}</span><b>${display(k, a)}</b><span>→</span><b>${display(k, b)}</b></div>`;
         })
         .join('');
+      return source + fields;
     };
     const edits = rows
       .map(({ cueIndex: i, layerIndex: j }) => ({ i, j, markup: diff(i, j) }))
       .filter((x) => x.markup);
-    if (!changed) {
+    if (!edits.length) {
       report('These controls already match. Try another look.');
       proposal = undefined;
       return;
@@ -239,7 +247,8 @@ export function reviewEdits(
     if (!prompt || !rows.length) return report('Choose layers and enter a change or try one of the examples.');
     const first = rows.find((r) => r.cueIndex === start) ?? rows[0];
     const cue = cues[first.cueIndex],
-      layer = cue.layers[first.layerIndex];
+      reference = cue.layers[first.layerIndex],
+      layer = { ...reference, colors: visibleColors(cue, reference) };
     const task = (controller = new AbortController());
     generate.disabled = true;
     generate.textContent = 'Preparing changes…';

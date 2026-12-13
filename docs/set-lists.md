@@ -52,7 +52,31 @@ Choose a camera, **Plan** or **Pixels**. Select a cue on the ribbon, jump to a m
 
 Use **Edit in Studio** for detailed work. Confirm to replace the working project with a paused copy of the selected song. To bring the edits back, reopen the set list, choose that entry and select **Replace with Studio show**. This replaces its score and audio choice while keeping its set title, operator notes, skip setting and end action.
 
-### Give the set a musical arc
+## Score existing songs and refine the draft
+
+For one song, select it and choose **Song arc** above the stage. Edit the graph, lock a finished entrance or use **Layers → Keep color** to preserve a lead color. **Save to set** updates that entry directly. The Studio project stays as it was.
+
+For a full pass, open **Assistant → Song arcs** and choose an **Art direction**. Try **Full spectrum** on the three-song rehearsal. Studio measures Copper sky and Glacial bloom separately and leaves the silent Interlude alone. Cue starts, fades, programmed layers and playbacks stay in place.
+
+- **Score set** uses browser rules and the chosen style.
+- **Score with AI** in the local launcher uses the style and the **Direction for local AI** brief. Try “Open in cool, narrow pools. Pull motion back before each drop. Save the widest gold hit for the last return.” Each song gets its own pass. The model receives cue measurements, timing and settings, with audio staying on this computer.
+
+Both modes skip songs marked **Skip**, silent clocks and locked cues. Kept layer colors carry through. Relink missing files under **Music** first. Cancelling or encountering an error leaves the whole set unchanged.
+
+1. Step through **Edited cue** and compare **Original** with **Proposed** at the same moment.
+2. On **Proposed**, select a song and open [Song arc](song-arc.md). For example, narrow the first drop to 72% width. Choose **Update draft** to return to the proposal.
+3. Open **Revise draft**. Paste the commands below into **Additional commands**, or use the launcher to ask “Keep the lead layer colors in the first drop of song 1” and choose **Suggest changes**. Review the lines and choose **Add to draft**.
+4. Compare again, then choose **Apply to set** or **Discard preview**. One **Undo** restores the entire previous set.
+
+```text
+song 1 cue first-drop layer lead keep color
+song 3 cue last-drop arc gold strike level 98 width 100
+song 3 cue last-drop arc lock
+```
+
+**Score set** and **Score with AI** follow the enabled running order. An explicit `song all` command includes skipped entries. Use `song 1,3` to target just the two musical numbers above. See [Song arc commands](show-assistant.md#song-arc-and-layer-colors) for selectors and locks.
+
+### Design matching sections with commands
 
 In **Assistant**, try **Violet surge**, **Northern lights** or **Ember to gold**. These recipes work offline. Each previews a series of editable commands. Try the lead layer on the first drop, a restrained suspension or a wider finale. The commands keep each song’s own timings. A group edit aimed at a musical section passes over any songs without that section and lists their positions. A missing named cue or layer still stops the draft.
 
@@ -67,7 +91,7 @@ The local AI also accepts requests like “Give the drops in every song violet a
 
 ### Edit several songs together
 
-Open **Assistant**, enter one command per line and choose **Preview steps**. When cues change, Studio pauses on the first edit. Step through the changes with the arrows next to **Edited cue**. **Original** and **Proposed** keep the same timestamp and song when you reorder the set. New copies have no original of their own. To finish, choose **Apply to set** or **Discard preview**. A failed step leaves the list unchanged. One set-list Undo reverses an applied batch.
+Open **Assistant**. In the launcher, **Draft commands** translates your brief into editable lines. For manual edits, enter one command per line and choose **Preview steps**. When cues change, Studio pauses on the first edit. Step through the changes with the arrows next to **Edited cue**. **Original** and **Proposed** keep the same timestamp and song when you reorder the set. New copies have no original of their own. To finish, choose **Apply to set** or **Discard preview**. A failed step leaves the list unchanged. One set-list Undo reverses an applied batch.
 
 ```text
 setlist name Evening show
@@ -89,7 +113,7 @@ song all cue 2 fade 0.5
 
 BPM edits change the tempo setting and leave cue times in place. Kelvin values from 1000K to 12000K produce approximate RGB colors. Direct layer edits detach any shared controls they change. To revise linked looks instead, try `song all palette "Arctic" color teal and amber`. Each targeted song must have a [shared color palette](shared-palettes.md) named Arctic. Each song resolves the name independently, even if the palettes have different numbers.
 
-The Windows launcher also offers **Draft with AI**. Try “Move the last song to the start” or “Give cue 1 of song 2 a sunset mood.” The local planner receives the request, song count, a bounded list of song titles and shared color palette names. Audio, operator notes and file references stay out of the request. The assistant drafts edits only. It cannot start playback or connect outputs.
+The Windows launcher also offers **Draft with AI** for targeted commands. Try “Move the last song to the start” or “Set the song arc on the drops in all songs to glacier with a strike, 96% light, 85% motion, 72% width.” The command planner receives the request, song count, a bounded list of song titles and shared color palette names. Audio, operator notes and file references stay out of the request. The assistant drafts edits only. It cannot start playback or connect outputs.
 
 ## Save, transfer and relink
 

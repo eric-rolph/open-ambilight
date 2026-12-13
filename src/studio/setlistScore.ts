@@ -159,7 +159,7 @@ export function scoreSong(base: Show, map: SongMap, name: string, options: Setli
 
 // Web Audio decoding has no AbortSignal argument. Reject promptly on cancel
 // and discard late results. The analysis worker handles its own termination.
-function cancellable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+export function cancellable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const stop = () => reject(signal.reason ?? new DOMException('Cancelled', 'AbortError'));
     if (signal.aborted) stop();
@@ -168,22 +168,14 @@ function cancellable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-/** Decode one local file, without requesting an audio sink or playing anything. */
-export async function scoreFile(
-  base: Show,
+/** Decode without opening an audio sink. Callers retain only the analysis
+ * and let the decoded audio go before moving to the next song. */
+export async function decodeScoreAudio(
   file: File,
-  options: SetlistScoreOptions,
   signal: AbortSignal,
-  progress?: (text: string) => void,
-): Promise<{ show: Show; offset: number }> {
-  function stage(text: string) {
-    signal.throwIfAborted();
-    progress?.(text);
-    signal.throwIfAborted();
-  }
+  stage: (text: string) => void,
+): Promise<AudioBuffer> {
   signal.throwIfAborted();
-  const settings = { ...options };
-  plan(base, settings);
   if (!file.size) throw Error('The file is empty. Choose a local audio recording.');
   stage('Reading local file');
   let data: ArrayBuffer;
@@ -210,6 +202,25 @@ export async function scoreFile(
   }
   signal.throwIfAborted();
   if (!numberIn(audio.duration, 1, 7200)) throw Error('Choose a song between one second and two hours long.');
+  return audio;
+}
+
+export async function scoreFile(
+  base: Show,
+  file: File,
+  options: SetlistScoreOptions,
+  signal: AbortSignal,
+  progress?: (text: string) => void,
+): Promise<{ show: Show; offset: number }> {
+  function stage(text: string) {
+    signal.throwIfAborted();
+    progress?.(text);
+    signal.throwIfAborted();
+  }
+  signal.throwIfAborted();
+  const settings = { ...options };
+  plan(base, settings);
+  const audio = await decodeScoreAudio(file, signal, stage);
   stage('Finding the beat, sections and repeated phrases');
   let map: SongMap;
   try {

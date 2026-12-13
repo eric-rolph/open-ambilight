@@ -1,17 +1,23 @@
 import { clamp, type Show, type Cue } from './model';
 import type { ArcEvidence } from './arcMusic';
 import { arcEnd, arcOf } from './arcPlan';
-import { arcColors, arcLevel, type ArcLook } from './arcLook';
+import { arcLevel, type ArcLook } from './arcLook';
+import { followsArcColor, visibleColors } from './arcColor';
 import { percent, type Dimension } from './arcDesign';
 import { pad, clock } from './ui';
 import type { Zoom } from './syncGraph';
 import { leadOf } from './figures';
 
 export function swatches(c: Cue) {
-  const p = arcOf(c).palette;
-  return p === 'rainbow'
-    ? ['#fb336f', '#ff9945', '#ffe678', '#58f2cd', '#3baeff', '#b96cff']
-    : (arcColors(p) ?? c.layers[leadOf(c)]?.colors ?? ['#69788f', '#97b8d0', '#b9bdff']);
+  const lead = c.layers[leadOf(c)];
+  const layer = lead?.enabled ? lead : c.layers.find((l) => l.enabled);
+  if (!layer) return ['#000000', '#000000', '#000000'];
+  const follows = followsArcColor(c, layer);
+  const rainbow = follows ? c.arc?.palette === 'rainbow' : layer.effect === 'rainbow';
+  if (rainbow && (follows || layer.colors[0] !== '#000000'))
+    return ['#fb336f', '#ff9945', '#ffe678', '#58f2cd', '#3baeff', '#b96cff'];
+  if (!follows && (layer.effect === 'solid' || rainbow)) return Array<string>(3).fill(layer.colors[0]);
+  return visibleColors(c, layer);
 }
 export function gradientOf(c: Cue) {
   return 'linear-gradient(110deg,' + swatches(c).join(',') + ')';

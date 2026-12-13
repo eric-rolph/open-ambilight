@@ -3,7 +3,7 @@ import {
   attributes,
   validateLibrary,
   libraryKinds,
-  linkLayer,
+  applyPalette,
   makeEntry,
   maxLibrary,
   syncLibrary,
@@ -200,7 +200,7 @@ export function libraryCommand(show: Show, line: string, cue: number, layer: num
     for (const target of targets) {
       const prior = target.layer.links?.[entry.kind];
       if (prior && prior !== entry.id) replaced++;
-      linkLayer(target.layer, entry);
+      applyPalette(target.cue, target.layer, entry);
     }
     return {
       title,

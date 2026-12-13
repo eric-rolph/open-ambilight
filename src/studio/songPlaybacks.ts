@@ -1,4 +1,5 @@
 import { clamp, validateShow, type Colors, type Cue, type Layer, type Show } from './model';
+import { visibleColors } from './arcColor';
 import { makeLayer } from './presets';
 import { makeExecutor, replacePage } from './executorDesign';
 import { maxPages, pageSize, validateExecutors, type Executor, type TakeEvent } from './executors';
@@ -40,7 +41,9 @@ function passage(c: Cue, index: number, stack: Cue[]) {
           : lead.effect === 'impact'
             ? 'drop'
             : 'groove');
-  return { time: c.time, scene, energy, lead };
+  // A generated playback has its own layer stack. Bake in this cue's visible
+  // palette while the source role and any kept color are still known.
+  return { time: c.time, scene, energy, lead: { ...lead, colors: visibleColors(c, lead) } };
 }
 type Passage = ReturnType<typeof passage>;
 

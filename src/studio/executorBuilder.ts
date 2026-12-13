@@ -1,5 +1,6 @@
 import { byId, clock, esc, dialog, icon, open, opts, pad } from './ui';
 import { clamp, cueAt, type Show } from './model';
+import { visibleColors } from './arcColor';
 import { generatePage, replacePage, deskStyles, type DeskStyle } from './executorDesign';
 import { type Executor, type TakeEvent, modes } from './executors';
 import { designSongPage } from './songPlaybacks';
@@ -105,8 +106,9 @@ export function openBuilder(
       plan.classList.toggle('pb-song', take);
       plan.innerHTML = xs
         .map((x) => {
-          const layer = x.steps[0].layers.find((l) => l.enabled) ?? x.steps[0].layers[0];
-          return `<button type="button" data-pick="${x.slot}" style="--ink:${layer.colors[1]};--a:${layer.colors[0]};--b:${layer.colors[2]}">
+          const first = x.steps[0];
+          const colors = visibleColors(first, first.layers.find((l) => l.enabled) ?? first.layers[0]);
+          return `<button type="button" data-pick="${x.slot}" style="--ink:${colors[1]};--a:${colors[0]};--b:${colors[2]}">
        <small>${pad(x.slot)}</small><b>${esc(x.name)}</b>${draft ? `<span>${ribbon(s, x, draft.take)}</span>` : `<em>${modes[x.mode]}</em>`}
     </button>`;
         })

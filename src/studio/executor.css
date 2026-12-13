@@ -377,6 +377,18 @@ body:has(.playback-editor[open])
   background: transparent;
   padding: 0;
 }
+#pe-color:not([hidden]),
+#pe-color > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+}
+#pe-color {
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
 #pb-editor h3 {
   border-top: 1px solid var(--line);
   padding-top: 15px;

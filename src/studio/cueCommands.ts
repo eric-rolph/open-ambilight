@@ -19,6 +19,9 @@ import { changeLayer, parseRevision, section, validateRevision, type Revision } 
 import { sceneNames } from './score';
 import { harmony, hue, schemes, type Rule } from './harmony';
 import { editTiming } from './timingPlan';
+import { editedColor, keepLayerColor } from './arcColor';
+import { changeArc, setLocks } from './arcPlan';
+import { arcScope, directArc } from './arcWords';
 
 type Result = { title: string; detail: string; cueIndex?: number; layerIndex?: number; previewTime?: number };
 type Selection = { value: string; quoted: boolean; rest: string };
@@ -87,7 +90,15 @@ function cueIndices(cues: Cue[], s: Selection, active: number) {
   return matching;
 }
 
+export const dropPassage = (value: string) => /^(?:first|second|last)-drop$/.test(value);
+
 export function matchingCues(cues: Cue[], s: Pick<Selection, 'value' | 'quoted'>) {
+  if (!s.quoted && dropPassage(s.value))
+    return arcScope(
+      cues,
+      cues.map((_, i) => i),
+      s.value.replace('-', ' '),
+    );
   const aliases = new Set([s.value]);
   if (!s.quoted)
     for (const [id, label] of Object.entries(sceneNames)) {
@@ -97,6 +108,18 @@ export function matchingCues(cues: Cue[], s: Pick<Selection, 'value' | 'quoted'>
       }
     }
   return cues.flatMap((c, i) => (aliases.has(lower(c.name)) || aliases.has(lower(section(c))) ? [i] : []));
+}
+
+// The set list uses this same resolution before broadcasting an edit. An
+// entirely protected song must not prevent edits to its unlocked neighbors.
+export function cueEdit(cues: Cue[], input: string, active: number) {
+  const selection = selector(input.replace(/^cues?\s+/i, ''), 'cue');
+  const selected = cueIndices(cues, selection, active);
+  const action = selection.rest;
+  const arc = /^arc\s+(.+)$/i.exec(action)?.[1];
+  const locking = arc !== undefined && /^(?:lock|unlock)$/i.test(arc);
+  const locked = arc && !locking ? selected.filter((i) => cues[i].arc?.locked).length : 0;
+  return { selected, action, arc, locking, locked };
 }
 
 function layerIndices(c: Cue, s: Selection, active: number) {
@@ -314,6 +337,7 @@ function layers(show: Show, selected: number[], s: Selection, active: number): R
     throw Error('Check the layer action and its arguments.');
   let total = 0,
     changed = 0,
+    pinned = 0,
     cleared = 0;
   let cueIndex: number | undefined, layerIndex: number | undefined;
   let title = 'Adjust layers';
@@ -369,10 +393,19 @@ function layers(show: Show, selected: number[], s: Selection, active: number): R
         } else if (verb === 'mute' || verb === 'unmute') {
           title = verb === 'mute' ? 'Mute layers' : 'Unmute layers';
           list[j] = { ...l, enabled: verb === 'unmute' };
+        } else if (/^keep colou?r$/.test(verb) || verb === 'follow arc') {
+          const keep = verb !== 'follow arc';
+          title = keep ? 'Keep layer color' : 'Follow Song arc';
+          list[j] = { ...l };
+          keepLayerColor(updated, list[j], keep);
         } else {
           revision ??= creative(command, l);
           const edit = revision(l);
           list[j] = changeLayer(l, edit);
+          if (edit.colors || edit.effect === 'rainbow') {
+            editedColor(updated, list[j]);
+            if (!l.keepColor && list[j].keepColor) pinned++;
+          }
           if (edit.fade !== undefined) updated.fade = edit.fade;
         }
       }
@@ -385,7 +418,9 @@ function layers(show: Show, selected: number[], s: Selection, active: number): R
   const warning = cleared ? ` · Replaces ${count(cleared, 'fixture mask')} with ${route![1]}` : '';
   return {
     title,
-    detail: `${count(total, 'layer')} in ${count(changed, 'cue')} · ${command}${warning}`,
+    detail:
+      `${count(total, 'layer')} in ${count(changed, 'cue')} · ${command}${warning}` +
+      (pinned ? ' · Keep layer color on ' + count(pinned, 'layer') : ''),
     cueIndex,
     layerIndex,
   };
@@ -443,9 +478,27 @@ export function applyCueCommand(show: Show, line: string, active: number, layer:
   const every = /^(?:insert|add)\s+cues\s+every\s+(.+)$/i.exec(input);
   if (every) return subdivide(show, seconds(every[1], show.bpm));
   if (!/^cues?\s+/i.test(input)) throw Error('Try insert cue at 0:30 Lights up.');
-  const selection = selector(input.replace(/^cues?\s+/i, ''), 'cue');
-  const selected = cueIndices(show.cues, selection, active);
-  const action = selection.rest;
+  const { selected, action, arc, locking, locked } = cueEdit(show.cues, input, active);
+  if (arc) {
+    const value = lower(arc);
+    if (/\.\s+[a-z]/.test(value)) throw Error('Use one arc direction per command.');
+    const next = locking
+      ? setLocks(show, selected, value === 'lock')
+      : value === 'reset'
+        ? changeArc(show, selected, () => undefined)
+        : directArc(show, selected, 'selected ' + value);
+    const changed = selected.filter((i) => next.cues[i] !== show.cues[i]);
+    show.cues = next.cues;
+    return {
+      title: 'Edit Song arc',
+      detail:
+        count(changed.length, 'cue') +
+        ' · ' +
+        value +
+        (locked ? ' · skipped ' + count(locked, 'locked cue') : ''),
+      cueIndex: changed[0] ?? selected[0],
+    };
+  }
   const layerAction = /^layers?\s+(.+)$/i.exec(action);
   if (layerAction) return layers(show, selected, selector(layerAction[1], 'layer'), layer);
   const i = selected[0];

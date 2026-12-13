@@ -3,7 +3,7 @@ import { ModularConcertEngine } from '../engine/concertRig';
 import { hexToRgb, hsvToRgb } from '../engine/math';
 import { rgbToHsv } from '../driver/postProcess';
 import { computeFixtureLedCoords } from '../engine/stageDesigner';
-import { clamp, type Cue, type Layer, type Show, type Fixture, type Colors } from './model';
+import { clamp, type Cue, type Layer, type Show, type Fixture } from './model';
 import { motionTable, project, samples, type Maps, type Motion } from './motion';
 import { blendPose, HeadDrive, rankHeads, targetPose, lens, type Aim } from './heads';
 import { zoomRange } from './touring';
@@ -12,6 +12,7 @@ import { mixExecutor } from './executorMix';
 import { BalanceImage, neutralGrade, type CueBalance } from './balance';
 import { resolveChoreography, sampleChoreography } from './choreography';
 import { arcColors, arcLevel } from './arcLook';
+import { arcLayerColors } from './arcColor';
 import { fixtureTiming, transitionPixels, type Transition } from './transition';
 import type { Recall } from './cueStack';
 
@@ -211,24 +212,6 @@ function table(
 
 function applies(row: RenderLayer, f: Fixture) {
   return row.mask ? row.mask.has(f.id) : row.layer.target === 'all' || row.layer.target === f.group;
-}
-
-// A layer keeps its original engine, mask, blend and motor path. Rotate the
-// three palette roles across layers before resolving any keyed hue offsets.
-function arcLayer(l: Layer, colors: Colors, cue: Cue): Layer {
-  // A black cue can be an intentional rest. Leave masks and dark swatches
-  // intact, including a solid whose two unused swatches contain colors.
-  if (
-    l.blend === 'multiply' ||
-    l.colors.every((c) => c === '#000000') ||
-    ((l.effect === 'solid' || l.effect === 'rainbow') && l.colors[0] === '#000000')
-  )
-    return l;
-  const k = cue.layers.indexOf(l) % 3;
-  const palette = l.colors.map((c, i) =>
-    c === '#000000' && l.effect !== 'solid' ? c : colors[(i + k) % 3],
-  ) as Colors;
-  return { ...l, colors: palette };
 }
 
 function finishPalette(row: RenderLayer, rainbow: boolean, time: number, singleStrip: boolean) {
@@ -589,9 +572,10 @@ export class ShowEngine {
           overBlack: new Uint8Array(samples * 3),
         });
         if (l.effect === 'concert') entry.concert ??= new ModularConcertEngine();
-        const source = colors ? arcLayer(l, colors, cue) : l;
+        const mapped = colors && arcLayerColors(cue, l, colors);
+        const source = mapped ? { ...l, colors: mapped } : l;
         const row = table(source, audio, p.time, age, entry, bpm, pace, all.length === 1);
-        if (source !== l) finishPalette(row, arc!.palette === 'rainbow', p.time, singleStrip);
+        if (mapped) finishPalette(row, arc!.palette === 'rainbow', p.time, singleStrip);
         // Every blend except Multiply has the same result over a black
         // background. Quantize it once per sample instead of once per LED.
         if (l.blend === 'multiply') row.overBlack.fill(0);

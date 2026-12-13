@@ -1,3 +1,5 @@
+import { gradientOf } from './arcGraph';
+import { arcPalettes } from './arcLook';
 import { byId, btn, clock, esc, icon, range, pad } from './ui';
 import type { StudioAudio } from './audio';
 import type { Show } from './model';
@@ -25,6 +27,7 @@ export function controls(audio: StudioAudio, s: Show, follow: boolean, mtc = '')
     <button type="button" data-act="sync" class="time show-clock" title="Timecode Studio · Y" aria-label="Timecode Studio"><b id="time">00:00.00</b><small> / ${clock(s.duration)}</small>${s.timecode ? '<span id="sync-clock"></span>' : ''}</button>
     <div class="row tempo">${btn('tempo', null, Math.round(audio.bpm || s.bpm) + ' BPM', 'Edit tempo', '', 'id="bpm"')}${btn('tap', null, 'Tap', 'Tap tempo (T)', 'box')}</div>
     ${btn('follow', follow ? 'ListMusic' : 'CircleStop', follow ? 'Follow' : 'Hold', follow ? 'Follow track cues. Click to hold this cue.' : 'Manual cue. Click to follow track.', 'mode ' + (follow ? 'active' : ''))}
+    ${btn('arc', 'ChartSpline', 'Song arc', 'Edit Song arc · A', 'box arc-open-button')}
     <div class="master">${icon('Sun')}${range('master', s.master, 'Master')}</div>`;
 }
 export function timeline(s: Show, index: number, audio?: StudioAudio) {
@@ -41,7 +44,9 @@ export function timeline(s: Show, index: number, audio?: StudioAudio) {
   const clips = s.cues
     .map((c, i) => {
       const end = s.cues[i + 1]?.time ?? duration;
-      return `<button class="clip ${index === i ? 'selected' : ''}" data-cue="${i}" data-act="cue:${i}" style="--ink:${inks[i % inks.length]};width:${((end - c.time) * 100) / duration}%" title="${esc(c.name)} · ${clock(c.time)}${c.fade && c.transition ? ' · Split timing · I' : ''}">${c.fade && c.transition ? `<em class="tm-ribbon" style="width:${Math.min(100, (c.fade * 100) / (end - c.time))}%"></em>` : ''}${i ? `<i data-trim="${i}" title="Drag to retime · Shift snaps to beats"></i>` : ''}<span>${pad(i + 1)}</span> ${esc(c.name)}</button>`;
+      const scored = c.arc || c.layers.some((l) => l.keepColor);
+      const palette = scored ? gradientOf(c) : '';
+      return `<button class="clip ${index === i ? 'selected' : ''}" data-cue="${i}" data-act="cue:${i}" style="--ink:${inks[i % inks.length]};${palette ? '--arc-stripe:' + palette + ';' : ''}width:${((end - c.time) * 100) / duration}%" title="${esc(c.name)} · ${clock(c.time)}${c.arc ? ' · ' + arcPalettes[c.arc.palette] : ''}${c.fade && c.transition ? ' · Split timing · I' : ''}">${c.fade && c.transition ? `<em class="tm-ribbon" style="width:${Math.min(100, (c.fade * 100) / (end - c.time))}%"></em>` : ''}${i ? `<i data-trim="${i}" title="Drag to retime · Shift snaps to beats"></i>` : ''}<span>${pad(i + 1)}</span> ${esc(c.name)}</button>`;
     })
     .join('');
   const fx = s.effects

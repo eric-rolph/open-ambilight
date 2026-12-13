@@ -85,7 +85,7 @@ Replace uppercase placeholders with your values. `C`, `L` and `F` stand for a cu
 
 | Selection | Accepted forms |
 | --- | --- |
-| Cue | A number, `2-4`, `current`, `all`, a section such as `drop` or a name such as `"Night tide"`. Names and sections may match several cues. |
+| Cue | A number, `2-4`, `current`, `all`, a section such as `drop`, a passage such as `first-drop` or a name such as `"Night tide"`. Names and sections may match several cues. |
 | Layer | A number, range, `current`, `all`, quoted name, group or `lead`. Lead falls back to layer 1. Group matching skips layers with individual fixture masks. |
 | Fixtures | A number, `1,3-5`, a group or `all`. Use numbers only for a layer mask. |
 | Groups | `truss`, `wings`, `center`, `floor`, `rim`, `ambient`. |
@@ -95,12 +95,38 @@ Replace uppercase placeholders with your values. `C`, `L` and `F` stand for a cu
 | Command | Result |
 | --- | --- |
 | `start TEMPLATE` | First line only. Try `arena`, `strip120`, `theatre`, `amphitheatre`, `winter` or `blank`. Add fixtures to a blank show. The Show tab includes [Red Rocks studies](red-rocks.md) with fixture packages. |
-| `rescore STYLE` | Replaces all cue layers while keeping cue starts, fades and focus. Requires an enabled fixture group. Uses matching song analysis when available, otherwise the cue arrangement. |
+| `rescore STYLE` | Replaces layers on unlocked cues, including layers with kept colors. Resets their arc palette to Source and preserves light, envelope, motion, width, cue starts, fades and focus. Requires an enabled fixture group. Uses matching song analysis when available, otherwise the cue arrangement. |
 | `show name TEXT`, `bpm N`, `master N%`, `group GROUP N%` | Set the show name, tempo from 40 to 240 BPM or levels from 0 to 100%. |
 | `duration SECONDS`, `retime SECONDS` | Duration changes only the end. Retime scales cue starts and fades together. Use 1 to 86,400 seconds. |
 | `venue WIDTH HEIGHT DEPTH BACKDROP`, `scenic on` | Dimensions in metres from 1 to 1,000. Optional backdrop is `stage`, `rock` or `black`. Scenery accepts `on` or `off`. |
 
 Score styles are `prism`, `nocturne`, `inferno`, `chrome`, `lagoon`, `candy`, `velvet` and `ice`.
+
+### Song arc and layer colors
+
+Use `arc` to shape programmed layers in place. Try this on a song with two drops. Choose **Preview steps**, then check the first entrance and the final return under **Review changes**.
+
+```text
+cue first-drop arc glacier strike level 96 motion 85 width 72
+cue first-drop layer lead keep color
+cue last-drop arc gold strike width 100
+cue last-drop arc lock
+```
+
+`first-drop`, `second-drop` and `last-drop` count contiguous passages of drops and finales. On a song with just one passage, first and last select the same cues. Use `drop` or `finale` to target those sections separately.
+
+| Command | Result |
+| --- | --- |
+| `cue C arc glacier strike level 96 motion 85 width 72` | Set any combination of palette, envelope, light, motion and width. Use whole percentages from 0 to 100. Omitted controls keep their values. |
+| `cue C arc lock`, `cue C arc unlock` | Protect or release the arc. Arc adjustments, reset and rescoring skip locked cues. Direct layer commands remain available. |
+| `cue C arc source`, `cue C arc reset` | Source reveals the layers’ programmed colors. Reset removes the whole arc. Both preserve each layer’s color choice. |
+| `cue C layer L keep color`, `cue C layer L follow arc` | Keep the layer’s own swatches or linked palette, or let the arc palette recolor it. Both retain its palette link and the cue’s light, motion and width controls. |
+
+Choose a palette from `source`, `ember`, `glacier`, `orchid`, `citrus`, `lagoon`, `rose`, `gold`, `prism`, `moon`, `jade`, `ultraviolet` and `rainbow`. Envelopes are `steady`, `rise`, `fall`, `strike`, `swell`, `echo` and `breathe`.
+
+Changing a layer color directly while an arc palette is active automatically keeps that layer’s color. Check **Color source** in the review. For a stored playback, try `executor 4 step 2 arc motion 35` or `executor 4 step all layer lead follow arc`. For a [set list](set-lists.md#score-existing-songs-and-refine-the-draft), prefix the cue command with a song selector, such as `song 1 cue first-drop arc glacier`.
+
+With **Ask local AI**, try “Protect the lead color on cue 9” or “Let the lead layer follow the song arc on the drops.” To adjust a single pending arc edit, choose **Revise these steps** and ask “Change the width to 45% instead.” The other controls and target carry over.
 
 ### Cues and layers
 

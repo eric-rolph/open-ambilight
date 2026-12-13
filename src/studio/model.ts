@@ -122,6 +122,10 @@ export const signals = {
 export const blends = { normal: 'Normal', add: 'Add', screen: 'Screen', multiply: 'Multiply' };
 export type Colors = [string, string, string];
 export interface Layer {
+  /** Preserve this layer's own or linked color under Song arc palettes. */
+  keepColor?: boolean;
+  /** A live look, including after recording, occupies no Song arc palette position. */
+  liveOverlay?: boolean;
   choreography?: Choreography;
   links?: LibraryLinks;
   point?: Point;
@@ -349,6 +353,8 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
       if (l.choreography !== undefined) validateChoreography(l.choreography);
       if (
         !optics(l) ||
+        (l.keepColor !== undefined && typeof l.keepColor !== 'boolean') ||
+        (l.liveOverlay !== undefined && typeof l.liveOverlay !== 'boolean') ||
         (l.point !== undefined && !validPoint(l.point)) ||
         (l.phase !== undefined && !numberIn(l.phase, 0, 1)) ||
         (l.travel !== undefined && !numberIn(l.travel, 0, 1)) ||

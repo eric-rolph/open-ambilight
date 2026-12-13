@@ -203,9 +203,8 @@ function executorCommand(
   else if (verb === 'exclusive' && /^[0-8]$/.test(args)) e.exclusive = +args;
   else if (verb === 'motion' && (arg === 'on' || arg === 'off')) e.motion = arg === 'on';
   else if (verb === 'step') {
-    const match = /^([1-9]\d*|all)\s+((?:layers?|rename|fade|focus|clear\s+focus|add\s+layer)\b.+)$/i.exec(
-      args,
-    );
+    const match =
+      /^([1-9]\d*|all)\s+((?:layers?|arc|rename|fade|focus|clear\s+focus|add\s+layer)\b.+)$/i.exec(args);
     if (!match) throw Error('Try executor 2 step 1 layer lead teal, half speed.');
     const target = match[1].toLowerCase();
     if (target !== 'all') step = ordinal(target, e.steps.length, 'step');

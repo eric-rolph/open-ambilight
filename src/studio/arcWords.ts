@@ -1,6 +1,6 @@
 import { arcPalettes, arcShapes, type ArcLook, type ArcPalette, type ArcShape } from './arcLook';
 import { alterArc, sectionOf } from './arcPlan';
-import type { Show } from './model';
+import type { Show, Cue } from './model';
 const colors: Record<string, ArcPalette> = {
   blue: 'glacier',
   ice: 'glacier',
@@ -15,14 +15,14 @@ const colors: Record<string, ArcPalette> = {
   pink: 'rose',
   original: 'source',
 };
-function scope(s: Show, ids: number[], input: string) {
+export function arcScope(cues: Cue[], ids: number[], input: string) {
   const x = input.replace(/^(?:the )?/, '').trim();
   if (x === 'selected' || x === 'selection' || x === 'current' || !x) return ids;
   const span = /^(?:cues? )?(\d+)(?:[ -](?:(?:to|through) )?(\d+))?$/.exec(x);
   if (span) {
     const from = +span[1],
       to = +(span[2] ?? span[1]);
-    if (from < 1 || from > to || to > s.cues.length) throw Error('Check the cue range.');
+    if (from < 1 || from > to || to > cues.length) throw Error('Check the cue range.');
     return ids.filter((i) => i + 1 >= from && i + 1 <= to);
   }
   const section =
@@ -32,7 +32,7 @@ function scope(s: Show, ids: number[], input: string) {
   if (!section && x !== 'all') throw Error('Choose a musical section, cue number, all or selected.');
   const role = section?.[2],
     word = section?.[1];
-  const matches = s.cues.flatMap((c, i) => {
+  const matches = cues.flatMap((c, i) => {
     const tag = sectionOf(c);
     const yes =
       !role ||
@@ -71,7 +71,11 @@ function instruction(s: Show, ids: number[], line: string) {
     /^(?:(?:the )?(?:(?:first|second|last|final|all) )?(?:the )?(?:opening|intro|groove|drop|build|peak|break|breakdown|suspense|finale|outro)s?|(?:the )?(?:first|second|last|final) cue|(?:cues? )?\d+(?:(?:-| (?:to|through) )\d+)?|(?:the )?(?:all|selected|current|selection)(?: cues?)?)\b/.exec(
       text,
     )?.[0] ?? '';
-  const target = scope(s, ids, address.replace(/^(?:the )?(all|selected|current|selection) cues?$/, '$1'));
+  const target = arcScope(
+    s.cues,
+    ids,
+    address.replace(/^(?:the )?(all|selected|current|selection) cues?$/, '$1'),
+  );
   if (!target.length) throw Error('That request has no matching cues in the chosen scope.');
   const words = text
     .slice(address.length)

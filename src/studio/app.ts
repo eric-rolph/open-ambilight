@@ -1,3 +1,4 @@
+import { editedColor, keepLayerColor } from './arcColor';
 import '@fontsource-variable/inter';
 import './studio.css';
 import './director.css';
@@ -1302,9 +1303,11 @@ function update(el: HTMLInputElement, final: boolean) {
         else if (k === 'zoom') active().zoom = +value;
         else active().gobo = value;
       } else Object.assign(active(), { [k]: value });
+      if (k === 'effect' && value === 'rainbow') editedColor(cue(), active());
       break;
     case 'color':
       active().colors[+k] = value;
+      editedColor(cue(), active());
       break;
     case 'preview':
       graphics.change(k, value, final);
@@ -1398,14 +1401,7 @@ function update(el: HTMLInputElement, final: boolean) {
   }
   dirty = true;
   if (final) {
-    const isTrack = slider || el.type === 'color';
-    commit(!isTrack, rig);
-    if (el.type === 'color') {
-      const chip = byId('left').querySelector<HTMLElement>('.chosen .chip');
-      chip?.style.setProperty(['--a', '--b', '--c'][+k], value);
-      const name = byId('right').querySelector('[data-act="palette"]');
-      if (name) name.innerHTML = 'Custom ' + icon('ChevronDown', 13);
-    }
+    commit(!slider, rig);
   }
 }
 const midiDevices = new Map<string, MIDIInput>();
@@ -3324,6 +3320,11 @@ async function act(action: string) {
       dirty = true;
       if (innerWidth <= 860) root.dataset.drawer = 'right';
       return;
+    case 'keepColor':
+      hold();
+      keepLayerColor(cue(), active(), !active().keepColor);
+      commit();
+      return;
     case 'layerOptions':
       hold();
       return menus.editLayer(active());
@@ -3388,12 +3389,14 @@ async function act(action: string) {
     case 'harmony':
       hold();
       active().colors = harmony(Number(byId<HTMLInputElement>('hue').value), v as Rule);
+      editedColor(cue(), active());
       commit();
       return;
     case 'palette':
       hold();
       if (!v) return menus.choosePalette(active().colors[0]);
       active().colors = [...palettes[i].colors];
+      editedColor(cue(), active());
       commit();
       return;
   }

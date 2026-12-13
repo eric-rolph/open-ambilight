@@ -1,3 +1,4 @@
+import { visibleColors } from './arcColor';
 import {
   createElement,
   Activity,
@@ -283,7 +284,7 @@ export function clock(t: number, decimal = false) {
     (decimal ? '.' + pad(Math.floor(x * 100) % 100) : '')
   );
 }
-export const cueColor = (cue: Cue) => cue.layers.at(-1)!.colors[1];
+export const cueColor = (cue: Cue) => visibleColors(cue, cue.layers.at(-1)!)[1];
 export function download(name: string, content: BlobPart, mime = 'application/json') {
   const link = document.createElement('a');
   const url = URL.createObjectURL(new Blob([content], { type: mime }));

@@ -1,4 +1,5 @@
 import { moves, patterns, signals, uid, numberIn, type Show, type Layer, type Cue } from './model';
+import { editedColor } from './arcColor';
 import type { Point } from './heads';
 import type { Executor } from './executors';
 
@@ -160,6 +161,13 @@ export function linkLayer(l: Layer, entry: LibraryEntry) {
   }
   l.links = { ...l.links, [entry.kind]: entry.id };
 }
+/** User-selected links and changes to a linked palette take precedence over
+ * the arc. Snapshotting, seeding and collecting identical values use linkLayer. */
+export function applyPalette(cue: Cue, layer: Layer, entry: LibraryEntry) {
+  if (layer.links?.[entry.kind] === entry.id && samePalette(layer, entry)) return;
+  linkLayer(layer, entry);
+  if (entry.kind === 'color') editedColor(cue, layer);
+}
 export function unlinkLayer(l: Layer, kind: LibraryKind) {
   if (!l.links) return;
   const links = { ...l.links };
@@ -169,12 +177,12 @@ export function unlinkLayer(l: Layer, kind: LibraryKind) {
 }
 export function syncLibrary(s: Show) {
   const map = new Map(s.library?.map((e) => [e.id, e]));
-  for (const { layer } of allUses(s)) {
+  for (const { cue, layer } of allUses(s)) {
     if (!layer.links) continue;
     for (const [key, id] of Object.entries(layer.links)) {
       const entry = map.get(id);
       if (!entry || entry.kind !== key) throw Error('Missing or mismatched palette on ' + layer.name + '.');
-      if (!samePalette(layer, entry)) linkLayer(layer, entry);
+      applyPalette(cue, layer, entry);
     }
   }
 }

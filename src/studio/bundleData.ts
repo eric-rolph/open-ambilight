@@ -313,7 +313,7 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
     for (const l of c.layers) {
       fields(
         l,
-        'id name enabled target mask effect colors level speed spread signal amount blend phaser movement travel phase zoom gobo links point choreography',
+        'id name enabled target mask effect colors keepColor liveOverlay level speed spread signal amount blend phaser movement travel phase zoom gobo links point choreography',
       );
       if (l.point !== undefined) fields(l.point, 'x y depth');
       if (l.links !== undefined) fields(l.links, 'color move beam level group point');

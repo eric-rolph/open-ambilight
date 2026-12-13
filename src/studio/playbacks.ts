@@ -54,9 +54,13 @@ export class LiveLooks {
     const next = {
       ...this.current,
       ...changes,
+      liveOverlay: true,
       target: this.target,
       name: 'Live · ' + (this.target === 'all' ? 'Full rig' : groups[this.target]),
     };
+    // One live look can span several cues, including a fade from Source to
+    // a colored arc. Keep a deliberate color choice across both sides.
+    if (changes.colors || changes.effect === 'rainbow') next.keepColor = true;
     this.overrides.set(this.target, next);
     this.invalidate();
   }

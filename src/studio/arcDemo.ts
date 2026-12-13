@@ -33,7 +33,7 @@ export async function measureDemo(
     }
     function fail() {
       close();
-      reject(Error('Could not render Nightfall. Using cue estimates.'));
+      reject(Error('Could not render Nightfall.'));
     }
     const timeout = setTimeout(fail, 30000);
     signal.addEventListener('abort', abort, { once: true });

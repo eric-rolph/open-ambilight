@@ -1,3 +1,4 @@
+import { keepLayerColor } from './arcColor';
 import { type Show, type Cue } from './model';
 import type { ArcEvidence } from './arcMusic';
 import { neutralArc, validateArc, type ArcLook } from './arcLook';
@@ -29,11 +30,41 @@ export const arcScopes = {
   range: 'Cue range',
   same: 'Same section',
   peaks: 'Drops & finales',
+  strongest: 'Strongest hit',
   builds: 'Builds',
   quiet: 'Breaks & pauses',
   returns: 'Related phrases',
 };
 export type ArcScope = keyof typeof arcScopes;
+// Rank once across the whole song. Adjacent batches and partial selections
+// must identify the same accent, even if its cue is locked or out of scope.
+export function strongestHit(s: Show, meters: ArcEvidence[], climax = false) {
+  const parts = s.cues.map(sectionOf);
+  const finale = climax && parts.includes('finale');
+  let winner = -1,
+    best = -Infinity;
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i] !== 'finale' && (finale || parts[i] !== 'drop')) continue;
+    const e = meters[i];
+    if (!e) continue;
+    const weight = 4 * e.energy + 3 * e.bass + 2 * e.attacks + e.rise;
+    if (weight >= best) {
+      winner = i;
+      best = weight;
+    }
+  }
+  return winner;
+}
+export function locateAccents(s: Show, meters: ArcEvidence[], brief: string) {
+  return brief.replace(
+    /\b(?:the\s+)?(?:strongest|biggest|loudest|hardest|largest)\s+(drop|peak|hit|climax|finale)\b/gi,
+    (_, word: string) => {
+      const i = strongestHit(s, meters, /^(climax|finale)$/i.test(word));
+      if (i < 0) throw Error('No drop or finale found. Choose a numbered cue for the accent.');
+      return 'cue ' + (i + 1);
+    },
+  );
+}
 export function arcTargets(
   s: Show,
   meters: ArcEvidence[],
@@ -44,6 +75,10 @@ export function arcTargets(
 ) {
   if (!s.cues[at]) throw Error('Select an existing cue.');
   if (scope === 'one') return [at];
+  if (scope === 'strongest') {
+    const i = strongestHit(s, meters);
+    return i < 0 ? [] : [i];
+  }
   if (
     scope === 'range' &&
     (!Number.isInteger(first) ||
@@ -291,6 +326,7 @@ export async function aiArc(
   const targets = [...new Set(ids)].sort((a, b) => a - b).filter((i) => !s.cues[i].arc?.locked);
   if (!targets.length) throw Error('Choose at least one unlocked cue.');
   if (!brief.trim() || brief.length > 1600) throw Error('Describe the change in up to 1,600 characters.');
+  const direction = locateAccents(s, meters, brief);
   let show = s,
     title = '',
     story = '';
@@ -303,7 +339,7 @@ export async function aiArc(
       {
         task: 'arc',
         style,
-        brief,
+        brief: direction,
         bpm: s.bpm,
         duration: s.duration,
         cues: context(show, meters, current),
@@ -325,19 +361,45 @@ export async function aiArc(
   }
   return { show, title, story };
 }
-export function writeArc(s: Show) {
-  return JSON.stringify(
-    {
-      format: 'open-ambilight/arc/1',
-      duration: s.duration,
-      cues: s.cues.map((c) => ({ start: c.time, arc: c.arc ?? null })),
-    },
-    null,
-    2,
+export function equalTreatment(a: Cue, b: Cue) {
+  return (
+    a === b ||
+    (equalArc(a.arc, b.arc) &&
+      a.layers.length === b.layers.length &&
+      a.layers.every((layer, i) => !!layer.keepColor === !!b.layers[i].keepColor))
   );
 }
+export function layerTreatment(s: Show, edits: { i: number; j: number; keep: boolean }[]) {
+  const cues = s.cues.slice();
+  let changed = false;
+  for (const { i, j, keep } of edits) {
+    const c = cues[i];
+    if (!c?.layers[j]) throw Error('Select an existing layer.');
+    if (c.arc?.locked || !!c.layers[j].keepColor === keep) continue;
+    if (c === s.cues[i]) cues[i] = { ...c, layers: c.layers.slice() };
+    const l = { ...c.layers[j] };
+    keepLayerColor(c, l, keep);
+    cues[i].layers[j] = l;
+    changed = true;
+  }
+  return changed ? { ...s, cues } : s;
+}
+export const maxArcBytes = 24 * 1024 * 1024;
+export function writeArc(s: Show) {
+  return JSON.stringify({
+    format: 'open-ambilight/arc/1',
+    duration: s.duration,
+    layerColors: true,
+    cues: s.cues.map((c) => ({
+      start: c.time,
+      arc: c.arc ?? null,
+      ...(c.layers.some((l) => l.keepColor) ? { layers: c.layers.map((l) => [l.id, !!l.keepColor]) } : {}),
+    })),
+  });
+}
 export function loadArc(s: Show, raw: string, ids: number[]) {
-  if (raw.length > 1024 * 1024) throw Error('Use a Song arc file under 1 MiB.');
+  if (raw.length > maxArcBytes || new TextEncoder().encode(raw).length > maxArcBytes)
+    throw Error('Use a Song arc file up to 24 MiB.');
   const data = JSON.parse(raw);
   if (
     data?.format !== 'open-ambilight/arc/1' ||
@@ -346,11 +408,38 @@ export function loadArc(s: Show, raw: string, ids: number[]) {
     data.duration !== s.duration
   )
     throw Error('This arc needs the same cue times and song length.');
+  if (data.layerColors !== undefined && data.layerColors !== true)
+    throw Error('Invalid layer color settings.');
+  const edits: { i: number; j: number; keep: boolean }[] = [];
+  const selected = new Set(ids);
   for (const [i, row] of data.cues.entries()) {
     if (!row || row.start !== s.cues[i].time) throw Error('Cue ' + (i + 1) + ' has a different start.');
     if (row.arc !== null) validateArc(row.arc);
+    if (row.layers !== undefined) {
+      const layers = s.cues[i].layers;
+      if (
+        !data.layerColors ||
+        !Array.isArray(row.layers) ||
+        row.layers.length !== layers.length ||
+        layers.some((l, j) => {
+          const pair = row.layers[j];
+          return (
+            !Array.isArray(pair) || pair.length !== 2 || pair[0] !== l.id || typeof pair[1] !== 'boolean'
+          );
+        })
+      )
+        throw Error('Cue ' + (i + 1) + ' needs matching layer IDs and order for its color settings.');
+    }
+    // Old files changed only the arc. A new file can explicitly restore Follow arc.
+    if (data.layerColors && selected.has(i))
+      s.cues[i].layers.forEach((_, j) => edits.push({ i, j, keep: row.layers?.[j][1] ?? false }));
   }
-  return changeArc(s, ids, (a, i) => (a.locked ? a : (data.cues[i].arc ?? undefined)), true);
+  return changeArc(
+    layerTreatment(s, edits),
+    ids,
+    (a, i) => (a.locked ? a : (data.cues[i].arc ?? undefined)),
+    true,
+  );
 }
 export function sheetArc(s: Show, meters: ArcEvidence[], mode: string) {
   const rows = arcRows(

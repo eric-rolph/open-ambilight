@@ -60,6 +60,10 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
           key +
           ' Twin tracers\ncue current layer 1 effect tracer, cyan, pink, signal kick, blend add',
       ],
+      ['Glacier strike', 'cue current arc glacier strike level 96 motion 85 width 72'],
+      show.cues[pos.cue].layers[pos.layer]?.keepColor
+        ? ['Follow Song arc', layer + 'follow arc']
+        : ['Keep layer colors', layer + 'keep color'],
       ['Hold the lead', 'cue current layer lead movement hold, zoom 18, level 90%'],
       [
         'Final release',

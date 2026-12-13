@@ -1,3 +1,4 @@
+import { filterOptions } from './arcLayers';
 import { icon, esc, opts, pad, type Icon } from './ui';
 import { cameraAngles } from './gpu/camera';
 import { arcStyles, dimensions } from './arcDesign';
@@ -50,7 +51,7 @@ export function arcView(
  <div class="arc-row">${list('scope', 'Editing scope', arcScopes, 'one')}<span id="arc-count"></span></div>
  <div id="arc-range" class="arc-row" hidden><span>From</span>${num('first', 'First cue', 1, s.cues.length)}<span>to</span>${num('last', 'Last cue', 1, s.cues.length)}</div>
  </div>
- <div class="cm-tabs">${b('adjust', 'Edit', 'SlidersHorizontal', '') + b('direct', local ? 'AI' : 'Direct', 'Sparkles', '') + b('music', 'Music', 'AudioLines', '')}</div>
+ <div class="cm-tabs">${b('adjust', 'Edit', 'SlidersHorizontal', '') + b('direct', local ? 'AI' : 'Direct', 'Sparkles', '') + b('layers', 'Layers', 'Layers', '') + b('music', 'Music', 'AudioLines', '')}</div>
  <div class="cm-scroll"><div id="arc-warning" role="alert" hidden></div>
  <div id="arc-adjust-panel">
  <div class="arc-note"><b id="arc-scene"></b><p id="arc-why"></p></div>
@@ -80,7 +81,14 @@ export function arcView(
  ${b('ask', local ? 'Draft with AI' : 'Preview directions', 'Sparkles', 'cm-ai-button')}
  <small>${local ? 'The local model gets cue measurements and settings only, plus your brief. Review its choices before applying.' : 'Browser phrases work offline. For free-form requests use the local AI launcher.'}</small>
  <div class="arc-note" id="arc-summary" hidden><b id="arc-title"></b><p id="arc-story"></p></div>
- <details><summary>Examples and controls</summary><p>Choose Whole song for a full draft. Use This cue to change a single entrance. Try “Selected motion 40” or “Last drop rainbow strike”. Give a separate direction on each line. Click a cue to edit the result.</p></details>
+ <details><summary>Examples and controls</summary><p>Choose Whole song for a full draft. Use This cue to change a single entrance. Try “Selected motion 40” or “Strongest hit rainbow strike”. Give a separate direction on each line. Click a cue to edit the result.</p></details>
+ </div>
+ <div id="arc-layers-panel" hidden>
+ <p>Keep a layer’s own colors while Song arc shapes its light and movement. Follow arc restores palette changes.</p>
+ <label>Across the selection<select id="arc-layer-target">${filterOptions(s)}</select></label>
+ <div class="arc-row">${b('keep', 'Keep colors') + b('follow', 'Follow arc')}</div>
+ <small id="arc-layer-count"></small>
+ <div id="arc-layer-list"></div>
  </div>
  <div id="arc-music-panel" hidden>
  <div class="arc-note"><b id="arc-evidence"></b><p id="arc-reason"></p></div>

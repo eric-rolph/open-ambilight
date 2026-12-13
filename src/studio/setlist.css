@@ -335,6 +335,33 @@ body.sl-open {
   border-bottom: var(--sl-line);
 }
 #sl-title-song {
+  flex: 1;
+  min-width: 0;
+}
+.sl-dialog .sl-view [data-sl='arc'] {
+  flex: none;
+  min-height: 30px;
+  padding: 4px 9px;
+  font-size: 12px;
+  color: var(--sl-ink, #7de5d3);
+}
+.sl-dialog .sl-score-arcs,
+.sl-dialog .sl-revisions[open] {
+  display: grid;
+  gap: 8px;
+  padding-block: 12px;
+  border-block: var(--sl-line);
+}
+.sl-dialog .sl-score-arcs h3 {
+  margin: 0;
+}
+.sl-dialog .sl-score-arcs [role='status']:empty {
+  display: none;
+}
+.sl-dialog .sl-revisions[open] > * {
+  margin-top: 8px;
+}
+#sl-title-song {
   font-size: 13px;
   font-weight: 600;
   white-space: pre;

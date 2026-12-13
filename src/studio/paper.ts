@@ -16,6 +16,7 @@ import {
   type Show,
 } from './model';
 import { buildPatch } from './patch';
+import { visibleColors } from './arcColor';
 
 const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const num = (n: number) => fmt.format(n);
@@ -75,7 +76,7 @@ export function cueDetails(show: Show) {
       length: Number(((show.cues[index + 1]?.time ?? show.duration) - cue.time).toFixed(6)),
       layers,
       focus,
-      palettes: active.map((l) => l.colors),
+      palettes: active.map((l) => visibleColors(cue, l)),
     };
   });
 }

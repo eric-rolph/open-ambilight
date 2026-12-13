@@ -1,3 +1,4 @@
+import { colorInspector, colorStyle } from './arcLayers';
 import './inspectorTools.css';
 import {
   roles,
@@ -46,7 +47,7 @@ export function layers(c: Cue, index: number) {
           i,
         ) => `<div class="layer row ${i === index ? 'chosen' : ''} ${l.enabled ? '' : 'dim'}" draggable="true" data-drag="${i}">
       <button data-act="layer:${i}" title="Edit ${esc(l.name)}" class="item">
-        <span class="chip ${l.effect}" style="--a:${l.colors[0]};--b:${l.colors[1]};--c:${l.colors[2]}"></span>
+        <span class="chip ${l.effect}" style="${colorStyle(c, l)}"></span>
         <span><strong>${esc(l.name)}</strong><small>${l.mask ? l.mask.length + ' selected' : l.target === 'all' ? 'All fixtures' : groups[l.target]}</small></span>
       </button>${btn('toggleLayer:' + i, l.enabled ? 'Eye' : 'EyeOff', '', (l.enabled ? 'Hide ' : 'Show ') + l.name)}</div>`,
       )
@@ -99,7 +100,8 @@ export function layerPanel(l: Layer, idx: number, c: Cue, library: Show['library
        ${linked.map(({ entry, i }) => btn('palettes:' + i, null, entry.name, 'Edit linked ' + entry.kind + ' · ' + entry.name, 'lp-name-tag')).join('')}
        ${l.point ? btn('clearMark', 'X', 'Clear focus', 'Clear layer focus mark', 'lp-name-tag') : ''}
       </div>
-      <div class="labelrow">Color palette <button class="text" data-act="palette">${palette < 0 ? 'Custom' : esc(palettes[palette].name)} ${icon('ChevronDown', 13)}</button></div>
+      ${colorInspector(c, l)}
+      <div class="labelrow">${c.arc || l.keepColor ? 'Layer colors' : 'Color palette'} <button class="text" data-act="palette">${palette < 0 ? 'Custom' : esc(palettes[palette].name)} ${icon('ChevronDown', 13)}</button></div>
       <div class="swatches">${l.colors.map((v, i) => `<input type="color" aria-label="Color ${i + 1}" data-key="color.${i}" value="${v}">`).join('')}${btn('palette', 'Grid2x2', '', 'Choose palette', 'box')}</div>
       ${range('layer.level', l.level, 'Intensity')}
       ${l.effect !== 'solid' ? range('layer.speed', l.speed, 'Speed', 4, '×', 0, 0.05) + range('layer.spread', l.spread, 'Spread') : ''}
