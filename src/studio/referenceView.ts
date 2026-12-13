@@ -105,10 +105,13 @@ export function refView(show: Show, ai: boolean) {
  <label>Playback${pick('rf-genre', 'Playback', { concert: 'Concert · timed changes', theatre: 'Theatre · manual GO' }, 'concert')}</label>
  <div class="rf-grid">${num('start', 'Start (s)') + num('length', 'Length (s)', 0.05)}</div>
  <p id="rf-impact"></p>
- <p>Applying replaces main cues inside the passage. The previous look resumes at the end, with a new clock. Review follow times, marks and overlaps. FX and executors stay separate.</p>
+ <p class="rf-warn" id="rf-replace" hidden></p>
+ <p id="rf-mode"></p>
+ ${b('rf-copy', 'Make a copy', 'Copy', 'cm-box')}
+ <label class="rf-check"><input type="checkbox" id="rf-embed" checked>Keep editable score in show</label>
  <div class="rf-grid">${b('rf-export', 'Save score', 'Download', 'cm-box') + b('rf-import', 'Open score', 'FolderOpen', 'cm-box') + file('json', '.json')}</div>
  ${b('rf-report', 'Save comparison', 'FileText', 'cm-box')}
- <p>Scores contain colors, measurements, source times and edits. Reopen a score to adapt it to another patch. Save the complete show for playback.</p>
+ <p>Scores include measurements, titles and edits. Media stays on this device. Open Reference on a saved cue to keep editing.</p>
  </div>
  </div></div>
  <div class="cm-dock rf-dock">

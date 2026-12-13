@@ -14,6 +14,16 @@
 8. **Score** places the passage at the selected cue by default. Change start and length to fit your song. The first look cuts in. Subsequent fades finish at the sampled instants when possible. Timed concert triggers measure seconds from the previous GO. Theatre cues wait for manual GO. Timeline playback always follows the show clock. Inspect transitions, playback triggers and marks outside the passage.
 9. Save a portable **.reference.json** to adapt the measurements and decisions to a different patch. The score omits show placement and media. Imported scores ignore external URLs. The top download button saves the complete **.show.json** with placement. **Apply** replaces the main cues in the stated interval after confirmation. The prior look resumes on a fresh cue clock when the passage ends inside a cue. FX and executors remain independent. Studio Undo restores the previous project.
 
+## Reopen and revise an applied passage
+
+Leave **Score → Keep editable score in show** checked. **Apply** and **Download draft show** keep the frame measurements, locks, camera annotations, edited looks and timing with the cues. Save the project after applying. The file contains titles and labels that you should review before sharing. There is no embedded video, audio, API configuration or chat history in the score.
+
+1. Open the saved show, select a cue from the passage and choose **Program → Reference**. The corresponding look opens. Use **Saved in this show** in the Reference menu to switch passages. The original file is only needed for fresh measurements.
+2. Revise a look manually or audition AI changes, then apply. Unchanged Studio values stay in place. Moving a fade preserves the cue ID. If both editors changed the same property, or someone removed or retimed cues in Studio, the editor reports a conflict. Cancel to keep the current show or choose **Score → Make a copy** to place a rebuilt version.
+3. Check the copy's range before applying. It replaces main cues and removes saved scores that overlap the new passage. To remove just this score from a copy of the show, clear **Keep editable score in show** and download the draft. Other passages stay editable.
+
+Full production ZIPs and set lists retain the scores. Individual modules omit them. Older shows with only compiled cues still play. Use **Open score** with a previously saved **.reference.json** to restore the original measurements for those projects.
+
 ## Check the lighting between cues
 
 Open [Of The Trees 2024](https://eric-rolph.github.io/open-ambilight/?show=reference&study=cabin) and choose **Fades**. Click the brightness strip or move the sample slider. The vertical cursor shows the current observation. White ticks mark key frames. Amber ticks show the first observed frame after a camera change. The sampling intervals can vary, so use the source timestamp for exact placement.

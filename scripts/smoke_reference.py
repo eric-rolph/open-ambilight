@@ -212,9 +212,63 @@ with sync_playwright() as pw:
     revised = read("cm-download")
     click("cm-save")
     expect(el("dialog")).to_be_hidden()
-    assert project()["cues"] == revised["cues"]
+    def reopen_score():
+        go("project")
+        p.locator('[data-phase="program"]').click()
+        go("reference")
+        expect(el("rf-study")).to_have_value("saved-0")
+        click("rf-file")
+        expect(el("rf-start")).to_be_disabled()
+        expect(el("rf-copy")).to_be_visible()
+        assert read("rf-export") == saved
+
+    applied = project()
+    assert applied["cues"] == revised["cues"]
+    assert applied["referencePassages"] == revised["referencePassages"]
+    reopen_score()
+    assert read("cm-download") == applied
+    click("cm-close")
     go("undo")
     assert project()["cues"][0]["name"] != "Broadway test cue"
+
+    # Simulate a native edit between projects. Verify the score, stable cue
+    # identities, the operator's notes and a lock survive the next AI pass.
+    revised["cues"][0]["notes"] = "Check followspot pickup"
+    go("project")
+    with p.expect_file_chooser() as files:
+        go("open")
+    files.value.set_files(
+        dict(name="revival.show.json", mimeType="application/json", buffer=json.dumps(revised).encode())
+    )
+    p.wait_for_timeout(400)
+    if el("dialog").is_visible():
+        p.keyboard.press("Escape")
+    reopen_score()
+    assert read("cm-download")["cues"] == revised["cues"]
+    shot("reopen")
+    click("rf-ai")
+    click("rf-still")
+    wait()
+    assert p.locator("[data-proposal]").count() == len(frames) - 1
+    p.locator("[data-proposal]").first.check()
+    click("rf-accept")
+    expect(el("rf-name")).to_be_visible()
+    fill("rf-name", "Revised after reopening")
+    updated = read("cm-download")
+    assert updated["cues"][0] == revised["cues"][0]
+    assert [c["id"] for c in updated["cues"]] == [c["id"] for c in revised["cues"]]
+    assert updated["cues"][1]["name"] == "Revised after reopening"
+    click("rf-file")
+    click("rf-embed")
+    assert "referencePassages" not in read("cm-download")
+    expect(el("rf-replace")).to_be_visible()
+    click("rf-embed")
+    click("rf-copy")
+    expect(el("rf-start")).to_be_enabled()
+    el("rf-study").select_option("saved-0")
+    assert read("cm-download")["cues"] == revised["cues"]
+    click("cm-close")
+    print("Embedded score, native file reload, AI revision, lock and operator edit passed.")
     load("cabin")
     click("rf-fades")
     print("stats", el("rf-counts").inner_text())

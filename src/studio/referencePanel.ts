@@ -42,6 +42,8 @@ import {
 import { capturePreview } from './referenceProbe';
 import { compareVisual, transitionGap, type Visual, type Gap } from './referenceMetrics';
 import { fileProbe } from './fileProbe';
+import { embedPassage, overlaps, cuesInside, type ReferencePassage } from './referencePassages';
+import { ReferenceConflict, type LinkedPassage } from './referenceMerge';
 import { serializeTourShow } from './tourShow';
 import './motionPanel.css';
 import './referencePanel.css';
@@ -112,6 +114,9 @@ export function openReferenceStudio(
   const music = soundtrack.buffer
     ? fileProbe(soundtrack.buffer, soundtrack.bpm, soundtrack.offset, soundtrack.sensitivity)
     : undefined;
+  const saved = source.referencePassages ?? [];
+  let linked: LinkedPassage | undefined;
+  const selectedStudy = () => (linked ? 'saved-' + saved.indexOf(linked.passage) : (key ?? 'measured'));
   let key: Film | undefined = first,
     reader: ReferenceReader | undefined;
   let state: Revision,
@@ -150,6 +155,7 @@ export function openReferenceStudio(
         try {
           fn();
         } catch (e) {
+          if (e instanceof ReferenceConflict) draw();
           error(e);
         }
       },
@@ -548,11 +554,27 @@ export function openReferenceStudio(
     put('start', start);
     put('length', length);
     put('genre', state.study.genre);
-    const old = source.cues.filter((q) => q.time >= start && q.time < start + length);
+    field('start').disabled = field('length').disabled = !!linked;
+    button('rf-copy').hidden = !linked;
+    const old = cuesInside(source, state.place);
+    const replacing = saved.filter(
+      (p) => overlaps(p, state.place) && (!field('embed').checked || p !== linked?.passage),
+    ).length;
+    say(
+      'rf-replace',
+      replacing ? 'This will remove ' + replacing + ' saved ' + (replacing === 1 ? 'score.' : 'scores.') : '',
+    );
+    el('rf-replace').hidden = !replacing;
+    say(
+      'rf-mode',
+      linked
+        ? 'Edits update the saved passage. Studio changes to other fields are kept. Make a copy to move or rebuild these looks.'
+        : 'Applying replaces main cues in this range. The previous look resumes at the end. Review marks and follow times.',
+    );
     say(
       'rf-impact',
       problem ||
-        'Replace ' +
+        (linked ? 'Update ' : 'Replace ') +
           old.length +
           ' main cues with ' +
           frames().length +
@@ -577,7 +599,7 @@ export function openReferenceStudio(
     review = undefined;
   }
   function install(revision: Revision, history = true) {
-    const built = compileStudy(source, revision.study, revision.place);
+    const built = compileStudy(source, revision.study, revision.place, linked);
     if (history) {
       prev.push(state);
       if (prev.length > 36) prev.shift();
@@ -607,7 +629,12 @@ export function openReferenceStudio(
     busy(false);
     status(redo ? 'Edit restored.' : 'Edit undone.');
   }
-  function load(s: Study, film?: Film, media?: ReferenceReader) {
+  function reopen(p: ReferencePassage) {
+    const study = readStudy(p.score);
+    const film = p.film && Object.hasOwn(films, p.film) ? (p.film as Film) : undefined;
+    load(study, film, undefined, p);
+  }
+  function load(s: Study, film?: Film, media?: ReferenceReader, passage?: ReferencePassage) {
     const length = +Math.min(s.length, source.duration).toFixed(5);
     const start = +clamp(source.cues[from]?.time ?? 0, 0, source.duration - length).toFixed(5);
     if (reader !== media) {
@@ -616,17 +643,26 @@ export function openReferenceStudio(
       el('rf-movie').replaceChildren(...(reader ? [reader.element] : []));
     }
     key = film;
+    linked = passage ? { passage, study: s } : undefined;
+    field('embed').checked = true;
     const select = el<HTMLSelectElement>('rf-study');
     select.querySelector('[value="measured"]')?.remove();
-    if (!key) select.add(new Option(s.title, 'measured'));
-    select.value = key ?? 'measured';
+    if (!key && !linked) select.add(new Option(s.title, 'measured'));
+    select.value = selectedStudy();
     prev.length = next.length = 0;
-    chosen = 0;
+    chosen = passage ? Math.max(0, passage.ids.indexOf(source.cues[from]?.id)) : 0;
     dirty = false;
-    state = { study: s, place: { start, length } };
+    state = {
+      study: s,
+      place: passage ? { start: passage.start, length: passage.length } : { start, length },
+    };
     try {
       install(state, false);
-      status('Select a look to edit. Measure compares the original and draft at each frame.');
+      status(
+        linked
+          ? 'Saved score reopened. Edit a look here or use AI to propose changes.'
+          : 'Select a look to edit. Measure compares the original and draft at each frame.',
+      );
     } catch (e) {
       problem = message(e);
       draft = source;
@@ -700,12 +736,21 @@ export function openReferenceStudio(
       let afterGap = draftGap;
       if (fit && !f.locked && f.design.style !== 'blackout' && f.design.gain && draftGap.loss >= 0.006) {
         async function testFrame(proposal: StudyFrame) {
-          const trial = { ...draft, cues: draft.cues.slice() },
-            i = cueAt(trial.cues, t);
-          trial.cues[i] = {
-            ...trial.cues[i],
-            ...paintReference(source, proposal, state.study.genre),
-          };
+          let trial: Show;
+          if (linked) {
+            const frames = revised.slice();
+            frames[j] = proposal;
+            try {
+              trial = compileStudy(source, { ...state.study, frames }, state.place, linked);
+            } catch (e) {
+              if (e instanceof ReferenceConflict) return;
+              throw e;
+            }
+          } else {
+            trial = { ...draft, cues: draft.cues.slice() };
+            const i = cueAt(trial.cues, t);
+            trial.cues[i] = { ...trial.cues[i], ...paintReference(source, proposal, state.study.genre) };
+          }
           const test = await shot(trial, t);
           const gap = compareVisual(target, test.visual);
           if (gap.loss + 0.0005 < afterGap.loss) {
@@ -833,7 +878,7 @@ export function openReferenceStudio(
   }
   async function audition(job: AbortSignal) {
     if (!proposed) return;
-    const trial = compileStudy(source, { ...state.study, frames: proposed }, state.place);
+    const trial = compileStudy(source, { ...state.study, frames: proposed }, state.place, linked);
     const times = schedule();
     const checks: Array<{ j: number; before: number; after: number }> = [];
     const shot = async (show: Show, t: number) => {
@@ -1016,14 +1061,15 @@ export function openReferenceStudio(
     if (onFades()) detail(currentPoint());
     jumpVideo(frames()[0].source + ((t - state.place.start) * state.study.length) / state.place.length);
   }
+  function projectDraft() {
+    const show = embedPassage(draft, state.study, state.place, key, field('embed').checked);
+    return { show, json: serializeTourShow(show) };
+  }
   function save() {
-    const text = el('rf-impact').textContent!;
-    serializeTourShow(draft);
-    if (
-      !confirm(text + ' The original look resumes at the end if time remains. Undo is available in Studio.')
-    )
-      return;
-    apply(draft, cueAt(draft.cues, time()));
+    const text = [el('rf-impact').textContent, el('rf-replace').textContent].filter(Boolean).join(' ');
+    const { show } = projectDraft();
+    if (!confirm(text + ' Undo is available in Studio.')) return;
+    apply(show, cueAt(show.cues, time()));
     root.close();
   }
   function close() {
@@ -1038,7 +1084,42 @@ export function openReferenceStudio(
   act('cm-save', save);
   act('cm-undo', () => goBack(false));
   act('cm-redo', () => goBack(true));
-  act('cm-download', () => download(draft.name + '.show.json', serializeTourShow(draft)));
+  act('cm-download', () => download(draft.name + '.show.json', projectDraft().json));
+  act(
+    'rf-embed',
+    () => {
+      dirty = true;
+      draw();
+    },
+    'change',
+  );
+  act('rf-copy', () => {
+    if (!linked) return;
+    const { start, length } = state.place;
+    const after = +(start + length).toFixed(5);
+    const where =
+      after + length <= source.duration ? after : start >= length ? +(start - length).toFixed(5) : 0;
+    const proposal = {
+      study: state.study,
+      place: { start: where, length: Math.min(length, source.duration) },
+    };
+    linked = undefined;
+    if (!key) el<HTMLSelectElement>('rf-study').add(new Option(state.study.title, 'measured'));
+    put('study', selectedStudy());
+    prev.length = next.length = 0;
+    dirty = true;
+    state = proposal;
+    try {
+      install(proposal, false);
+      status('Choose placement for this copy. Check which cues it will replace.');
+    } catch (e) {
+      draft = source;
+      problem = message(e);
+      invalidate();
+      draw();
+      error(e);
+    }
+  });
   act('cm-prev', () => pick(chosen - 1));
   act('cm-next', () => pick(chosen + 1));
   act('cm-play', () => resume(!running));
@@ -1171,7 +1252,8 @@ export function openReferenceStudio(
     'rf-study',
     () => {
       const option = value('study');
-      put('study', key ?? 'measured');
+      put('study', selectedStudy());
+      if (option.startsWith('saved-') && canReplace()) return reopen(saved[Number(option.slice(6))]);
       if (option === 'local') field('media').click();
       else if (Object.hasOwn(films, option) && canReplace()) load(filmStudy(option as Film), option as Film);
     },
@@ -1262,8 +1344,20 @@ export function openReferenceStudio(
   root.showModal();
   try {
     selectTab('look');
-    load(filmStudy(first), first);
-    if (first === 'cabin' && !problem) pick(5);
+    if (saved.length) {
+      const group = document.createElement('optgroup');
+      group.label = 'Saved in this show';
+      saved.forEach((p, i) =>
+        group.append(new Option(clock(p.start, true) + ' · ' + readStudy(p.score).title, 'saved-' + i)),
+      );
+      el('rf-study').prepend(group);
+    }
+    const passage = saved.find((p) => p.ids.includes(source.cues[from]?.id));
+    if (passage) reopen(passage);
+    else {
+      load(filmStudy(first), first);
+      if (first === 'cabin' && !problem) pick(5);
+    }
   } catch (e) {
     root.close();
     throw e;
