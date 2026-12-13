@@ -1,0 +1,1916 @@
+import '@fontsource-variable/inter';
+import './studio.css';
+import './director.css';
+import { harmony, type Rule } from './harmony';
+import { Director } from './director';
+import { board, refreshBoard, directorInfo, updateMeter } from './directorPanel';
+import { chapters, activeRoles, demoMap, initialDirection, musicScore, stageMap } from './score';
+import storm from './storm.show.json?raw';
+import type { StageGroupRole, StageFixtureKind, AudioAnalysisFrame } from '../types';
+import { buildOfflineCueSheet } from '../engine/aiShowDirector';
+import {
+  type Fixture,
+  type Show,
+  type Venue,
+  fixtureNumbers,
+  resolveMask,
+  mergeRig,
+  fitToTrack,
+  type Cue,
+  type Layer,
+  roles,
+  effects,
+  kinds,
+  clamp,
+  cueAt,
+  uid,
+  validateShow,
+} from './model';
+import { createShow, migrateClassic, fixture, makeLayer, palettes, fromSheet } from './presets';
+import { History, storeKey } from './history';
+import { MidiChase } from './chase';
+import { EMPTY_AUDIO_ANALYSIS } from '../driver/audioReactive';
+import { ShowEngine } from './engine';
+import { Stage, type View } from './stage';
+import { StudioAudio, isLauncher, type StudioSource } from './audio';
+import { aimAtPoint, isLamp } from './heads';
+import { ProfileDesk, reviewOutput } from './profileDesk';
+import './production.css';
+import { LiveLooks } from './playbacks';
+import { MediaDeck } from './media';
+const looks = new LiveLooks();
+const media = new MediaDeck(
+  (msg) => toast(msg, 6000),
+  () => {
+    dirty = true;
+  },
+);
+const profileDesk = new ProfileDesk();
+let editNumber = 0;
+let pendingLayout = '';
+import { ConsoleInput } from './consoleInput';
+import { DmxOutput } from './dmx';
+import { StripOutput, stripOptions } from './strip';
+import { autoPatch, buildPatch } from './patch';
+import { importCsv, importMvr, exportCsv, exportMvr, exportCueCsv } from './exchange';
+import { printPlan } from './paper';
+import {
+  byId,
+  esc,
+  btn,
+  input,
+  field,
+  select,
+  icon,
+  clock,
+  pad,
+  toast,
+  dialog,
+  open,
+  download,
+  type Icon,
+} from './ui';
+import { controls, timeline, Wave } from './timeline';
+import * as panel from './panels';
+import { arrangeToMusic } from './phrases';
+import { type Launch, launchDelay, CueMonitor } from './desk';
+import * as menus from './menus';
+
+const root = byId('studio');
+const scene = new Stage(byId<HTMLCanvasElement>('scene'));
+const audio = new StudioAudio((m) => toast(m, 6000));
+const engine = new ShowEngine();
+const wave = new Wave();
+const monitor = new CueMonitor();
+const deskInput = new ConsoleInput((msg) => {
+  closeConsole();
+  toast(msg, 7000);
+});
+let launch: Launch = 'now';
+let queued: { index: number; at: number } | undefined;
+let analysis = audio.tick();
+const strip = new StripOutput(outputError);
+const dmx = new DmxOutput(outputError);
+const outputOptions = stripOptions();
+let addressed = false,
+  connecting = false,
+  connection = '';
+function outputError(m: string) {
+  if (!strip.connected && !dmx.connected) connection = '';
+  toast(m, 7000);
+  header();
+}
+// The worked example gets an independent autosave, including subsequent edits.
+const options = new URLSearchParams(location.search);
+const exampleType = options.get('show');
+const example = exampleType === 'festival' || exampleType === 'strip' || exampleType === 'storm';
+const projectKey = example ? storeKey + '-' + exampleType : storeKey;
+function boot() {
+  try {
+    const saved = localStorage.getItem(projectKey);
+    if (saved) return validateShow(JSON.parse(saved));
+  } catch {
+    toast('The previous show could not be loaded. Starting in preview.', 6000);
+  }
+  if (exampleType === 'festival' || exampleType === 'strip') {
+    const rig = createShow(exampleType === 'strip' ? 'strip120' : 'amphitheatre');
+    const groups = activeRoles(rig.fixtures);
+    const map = demoMap(rig.duration, rig.bpm);
+    const score = musicScore('prism', 0, rig.bpm, map.moments, groups);
+    rig.cues = stageMap(map, score, { ...initialDirection, rainbow: 'finale' }, groups);
+    return validateShow(rig);
+  }
+  return example ? validateShow(JSON.parse(storm)) : createShow();
+}
+const history = new History(boot(), projectKey);
+let s = history.show;
+if (s.fixtures.length === 1 && s.fixtures[0].kind === 'strip' && s.fixtures[0].ledCount === 120)
+  outputOptions.count = 120;
+let patch = buildPatch(s.fixtures);
+let mode: 'design' | 'conduct' | 'patch' | 'cues' | 'live' = 'design';
+let director: Director | undefined;
+let prefs: Pick<Director, 'direction' | 'automatic' | 'brief' | 'variation'> | undefined;
+function endDirection() {
+  if (!director) return;
+  const { direction, brief, automatic, variation } = director;
+  prefs = { direction, brief, automatic, variation };
+  director.dispose();
+  director = undefined;
+  byId('onAir')?.remove();
+}
+function beginDirection() {
+  endDirection();
+  director = new Director(
+    audio,
+    s,
+    () => {
+      if (!director || mode !== 'conduct') return;
+      dirty = true;
+      refreshBoard(director);
+      const label = director.held ? 'Held' : 'Follow';
+      const button = document.querySelector<HTMLButtonElement>('[data-act="follow"]');
+      if (button && button.textContent?.trim() !== label) transport();
+    },
+    prefs,
+  );
+}
+let selected = '',
+  layerIndex = 0,
+  current = 0,
+  follow = true,
+  blackout = false,
+  solo: StageGroupRole | undefined;
+let previous: Cue | undefined,
+  fadeStart = 0,
+  expanded = false;
+let query = '',
+  page = 0,
+  rigQuery = '';
+let lastPlay = true,
+  dirty = true;
+const opened = new Set<string>();
+const cue = () => s.cues[current]!;
+const active = () => cue().layers[layerIndex]!;
+const selectedFixture = () => s.fixtures.find((f) => f.id === selected);
+const locked = () => Boolean(connection || connecting || deskInput.active);
+let chase: MidiChase | undefined;
+const trackTime = () => (chase ? chase.position(s.duration) : (audio.time / audio.duration) * s.duration);
+const playAt = (t: number) => audio.seek((t / s.duration) * audio.duration);
+const val = (key: string) => dialog.querySelector<HTMLInputElement>(`[data-key="${key}"]`)!.value;
+function safe(action: () => unknown) {
+  try {
+    Promise.resolve(action()).catch(failed);
+  } catch (e) {
+    failed(e);
+  }
+}
+function failed(e: unknown) {
+  toast(e, 6200);
+  if (dialog.open) {
+    const p = document.createElement('p');
+    p.className = 'warn';
+    p.textContent = e instanceof Error ? e.message : String(e);
+    dialog.querySelector('.warn')?.remove();
+    dialog.querySelector('section')?.append(p);
+  }
+}
+function notLive() {
+  if (locked()) throw Error('Disconnect the output before changing the rig or replacing the show.');
+}
+function resetScene() {
+  endDirection();
+  stopMidi();
+  looks.release(true);
+  media.clear();
+  media.target = 'all';
+  media.opacity = 0.8;
+  queued = undefined;
+  selected = '';
+  layerIndex = 0;
+  previous = undefined;
+  solo = undefined;
+  page = 0;
+  query = '';
+  rigQuery = '';
+  opened.clear();
+}
+function refreshPatch() {
+  patch = buildPatch(s.fixtures);
+  engine.prepare(s.fixtures);
+  scene.prepare(s.fixtures);
+  dirty = true;
+}
+function historyButtons() {
+  const u = byId<HTMLButtonElement>('undo'),
+    r = byId<HTMLButtonElement>('redo');
+  if (u) u.disabled = !history.undoable || locked();
+  if (r) r.disabled = !history.redoable || locked();
+}
+function commit(redraw = true, rig = false) {
+  try {
+    history.commit();
+    if (!history.saved) toast('Browser save failed. Export your show before closing.', 6000);
+  } catch (e) {
+    s = history.show;
+    current = clamp(current, 0, s.cues.length - 1);
+    refreshPatch();
+    render();
+    throw e;
+  }
+  audio.setLiveDuration(s.duration);
+  if (rig) refreshPatch();
+  dirty = true;
+  if (redraw) render();
+  else historyButtons();
+}
+function replace(next: Show) {
+  notLive();
+  s = history.show = validateShow(next);
+  resetScene();
+  follow = true;
+  current = 0;
+  if (audio.seekable) audio.seek(0);
+  audio.setBpm(s.bpm);
+  mode = 'design';
+  scene.reset();
+  scene.view = 'stage';
+  commit(true, true);
+}
+function replaceRig(list: Fixture[], venue: Venue = s.venue) {
+  notLive();
+  s = history.show = mergeRig(s, list, venue);
+  resetScene();
+  mode = 'patch';
+  commit(true, true);
+}
+function lockRig() {
+  const inputs =
+    'input[data-key$=".dmxUniverse"], input[data-key$=".dmxChannel"], input[data-key$=".ledCount"], select[data-key$=".profile"], select[data-key="fixture.kind"]';
+  document.querySelectorAll<HTMLInputElement>(inputs).forEach((el) => (el.disabled = locked()));
+}
+function header() {
+  if (deskInput.active) {
+    byId('top').innerHTML =
+      `<div class="consoleTitle"><strong>Console preview</strong><span id="consoleSignal">${esc(deskInput.status)}</span></div>
+    <div class="row">${btn('black', 'Power', blackout ? 'Restore' : 'Blackout', 'Dim preview only', 'black ' + (blackout ? 'on' : ''))}
+    ${btn('stopConsole', 'X', 'Exit', 'Exit console preview (Esc)', 'box')}</div>`;
+    return;
+  }
+  const tabs: [typeof mode, Icon, string][] = [
+    ['design', 'PencilRuler', 'Design'],
+    ['conduct', 'Sparkles', isLauncher() ? 'AI Director' : 'Show Director'],
+    ['patch', 'Grid2x2', 'Patch'],
+    ['cues', 'ListVideo', 'Cues'],
+    ['live', 'Radio', 'Live'],
+  ];
+  byId('top').innerHTML =
+    `<div class="identity"><button data-act="project" class="logo" title="Show menu"><img src="./studio.svg" alt=""><strong>Open Ambilight</strong></button>
+    <button class="project" data-act="project" title="Show file"><span>${esc(s.name)}</span>${icon('ChevronDown', 14)}</button>
+    <div class="row history">${btn('undo', 'Undo2', '', 'Undo (Ctrl+Z)', '', 'id="undo"')}${btn('redo', 'Redo2', '', 'Redo (Ctrl+Y)', '', 'id="redo"')}</div></div>
+    <nav>${tabs.map(([act, i, label]) => btn(act, i, label, label, mode === act ? 'selected' : '')).join('')}</nav>
+    <div class="righttools">${btn('new', 'Plus', 'New show', 'Create a show', 'box quick-new')}${btn('help', 'CircleHelp', '', 'Quick guide (?)', 'help')}
+    <button class="output ${connection ? 'armed' : ''}" data-act="outputs" title="Output routing"><i></i>${connection ? 'Live output' : connecting ? 'Connecting' : 'Preview'}${icon('ChevronDown', 14)}</button>
+    ${btn('black', 'Power', blackout ? 'Restore' : 'Blackout', 'Blackout / restore (B)', 'black ' + (blackout ? 'on' : ''))}</div>`;
+  historyButtons();
+  lockRig();
+}
+function stageViews() {
+  byId('views').innerHTML = `<div class="segment">${(
+    [
+      ['stage', 'Box', '3D stage'],
+      ['plot', 'PencilRuler', 'Plot'],
+      ['pixels', 'Grid3x3', 'Pixels'],
+    ] as const
+  )
+    .map(([v, i, name]) => btn('view:' + v, i, name, name, scene.view === v ? 'selected' : ''))
+    .join('')}</div>
+    <div class="row tools">${scene.view === 'stage' ? btn('fog', 'Wind', '', 'Toggle haze', scene.fog ? 'active' : '') + btn('resetCamera', 'Scan', '', 'Reset camera') : ''}${deskInput.active ? '' : btn('expand', 'Expand', '', 'Expand stage (F)')}</div>`;
+  byId('camera').innerHTML =
+    `<div class="row">${scene.view === 'stage' ? btn('camera', 'Orbit', scene.yaw === 0 && scene.elevation === 7 ? 'Front view' : 'Orbit view', 'Choose camera') : scene.view === 'plot' ? btn('plan', 'PencilRuler', scene.plan ? 'Top plan' : 'Front elevation', 'Switch between front and top plots') : '<small>Patch order</small>'}</div>
+    <span id="fps"></span>`;
+  byId('stage').classList.toggle('dark', blackout);
+  dirty = true;
+}
+function inspectors() {
+  if (mode === 'conduct' && director) board(director);
+  else if (mode === 'design') {
+    const f = selectedFixture();
+    const left = byId('left'),
+      right = byId('right');
+    const top = left.scrollTop;
+    left.innerHTML = panel.layers(cue(), f ? -1 : layerIndex) + panel.rigPanel(s, selected, opened, rigQuery);
+    left.scrollTop = top;
+    right.innerHTML = f ? panel.fixturePanel(f, cue()) : panel.layerPanel(active(), layerIndex, cue());
+  } else if (mode === 'live') {
+    const { left, right } = panel.live(s, current, solo, launch, looks);
+    byId('left').innerHTML = left;
+    byId('right').innerHTML = right;
+    liveText();
+  }
+  lockRig();
+}
+function liveText() {
+  if (mode === 'live') {
+    byId('liveCue').textContent = pad(current + 1) + '  ' + cue().name;
+    byId('liveNotes').textContent = cue().notes || 'No operator notes.';
+  }
+}
+function sheet() {
+  const el = byId('sheet'),
+    table = el.querySelector('.table'),
+    x = table?.scrollLeft ?? 0,
+    y = table?.scrollTop ?? 0;
+  el.innerHTML =
+    mode === 'patch' ? panel.patchSheet(s, patch, query, page) : mode === 'cues' ? panel.cueSheet(s, current) : '';
+  el.querySelector('.table')?.scroll(x, y);
+  lockRig();
+}
+function transport() {
+  lastPlay = audio.playing;
+  byId('transport').innerHTML = controls(
+    audio,
+    s,
+    director ? !director.held : follow,
+    chase?.label(performance.now(), s.duration),
+  );
+  if (director) {
+    const btn = byId('transport').querySelector<HTMLButtonElement>('[data-act="follow"]')!;
+    btn.title = director.held ? 'Resume automatic direction' : 'Hold this look';
+    btn.setAttribute('aria-label', btn.title);
+    btn.innerHTML = icon(director.held ? 'Pause' : 'Sparkles') + (director.held ? 'Held' : 'Follow');
+    const total = byId('transport').querySelector<HTMLElement>('.time small')!;
+    total.textContent = director.live ? ' · Live' : ' / ' + clock(director.duration);
+    if (director.live) byId('transport').querySelector('[data-act="loop"]')?.remove();
+  }
+}
+function status() {
+  byId('status').innerHTML =
+    `<div class="row">${btn('patch', 'Box', s.fixtures.length + (s.fixtures.length === 1 ? ' fixture' : ' fixtures'), 'Open patch')}<span>${patch.pixels.toLocaleString()} ${patch.pixels === 1 ? 'pixel' : 'pixels'}</span>
+    <span>${patch.universes.length} ${patch.universes.length === 1 ? 'universe' : 'universes'}</span>${!patch.valid ? btn('patch', 'CircleHelp', 'Check patch', patch.errors[0], 'warn') : ''}</div>
+    <div class="row">${media.active ? btn('media', 'Clapperboard', 'Media', 'Pixel mapping', 'active') : ''}<span id="sync"></span><span id="saving">${history.saved ? (example ? 'Example autosave' : 'Local autosave') : 'Save failed'}</span>${btn('files', 'FileText', 'Paperwork', 'Import, export and print')}</div>`;
+}
+function render() {
+  layerIndex = clamp(layerIndex, 0, cue().layers.length - 1);
+  root.dataset.mode = mode;
+  root.classList.toggle('expanded', expanded);
+  header();
+  stageViews();
+  inspectors();
+  sheet();
+  transport();
+  status();
+  byId('mobile').innerHTML =
+    btn('left', 'PanelLeft', mode === 'conduct' ? 'Story' : mode === 'live' ? 'Playback' : 'Layers & rig') +
+    btn('closePanels', 'Box', 'Stage') +
+    btn('right', 'PanelRight', mode === 'conduct' ? 'Direction' : mode === 'live' ? 'Faders' : 'Inspector');
+  if (!director) byId('timeline').innerHTML = timeline(s, current);
+  dirty = true;
+}
+function switchMode(next: typeof mode) {
+  if (next !== mode) {
+    if (mode === 'live') {
+      stopMidi();
+      looks.release(true);
+    }
+    if (mode === 'conduct') {
+      endDirection();
+      previous = undefined;
+    }
+    if (next === 'conduct') {
+      previous = undefined;
+      selected = '';
+      scene.view = 'stage';
+      beginDirection();
+    }
+    solo = undefined;
+    cancelLaunch();
+  }
+  if (next === 'design' || next === 'live') page = 0;
+  mode = next;
+  expanded = false;
+  delete root.dataset.drawer;
+  render();
+}
+function updateCurrent(index: number) {
+  current = clamp(index, 0, s.cues.length - 1);
+  layerIndex = clamp(layerIndex, 0, cue().layers.length - 1);
+  if (mode === 'design') inspectors();
+  document
+    .querySelectorAll<HTMLElement>('[data-cue]')
+    .forEach((el) => el.classList.toggle('selected', Number(el.dataset.cue) === current));
+  liveText();
+  dirty = true;
+}
+function cancelLaunch() {
+  queued = undefined;
+  document.querySelectorAll('.queued').forEach((el) => el.classList.remove('queued'));
+}
+function trigger(index: number) {
+  const delay = launchDelay(launch, analysis, audio.bpm);
+  if (mode !== 'live' || delay === 0 || !audio.playing) return fire(index, true);
+  const cancel = queued?.index === index;
+  cancelLaunch();
+  if (cancel) return;
+  hold();
+  queued = { index, at: performance.now() + delay };
+  document.querySelector(`.pad[data-cue="${index}"]`)?.classList.add('queued');
+}
+function fire(index: number, manual = false) {
+  cancelLaunch();
+  const target = clamp(index, 0, s.cues.length - 1);
+  if (chase) manual = true;
+  previous = manual ? cue() : undefined;
+  fadeStart = performance.now();
+  // Keep round trips through the track duration on the selected side of a cue boundary.
+  if (!manual && audio.seekable) playAt(Math.min(s.duration, s.cues[target].time + 1e-7));
+  follow = !manual && audio.seekable;
+  updateCurrent(target);
+  transport();
+}
+function hold() {
+  if (follow) {
+    follow = false;
+    previous = undefined;
+    transport();
+  }
+}
+function addCue() {
+  const t = Math.round(trackTime() * 100) / 100;
+  if (t >= s.duration || s.cues.some((c) => Math.abs(t - c.time) < 0.08))
+    throw Error('Move the playhead to an empty time first.');
+  const next = structuredClone(cue());
+  next.id = uid();
+  next.name = 'Cue ' + pad(s.cues.length + 1);
+  next.time = t;
+  s.cues.push(next);
+  s.cues.sort((a, b) => a.time - b.time);
+  current = s.cues.indexOf(next);
+  previous = undefined;
+  commit();
+  toast('Look captured at ' + clock(t, true));
+}
+function removeCue(i: number) {
+  if (s.cues.length < 2) return;
+  s.cues.splice(i, 1);
+  s.cues[0].time = 0;
+  current = cueAt(s.cues, trackTime());
+  previous = undefined;
+  commit();
+}
+function order(from: number, to: number) {
+  if (to < 0 || to >= cue().layers.length || to === from) return;
+  hold();
+  cue().layers.splice(to, 0, ...cue().layers.splice(from, 1));
+  layerIndex = to;
+  selected = '';
+  commit();
+}
+function selectFixture(f: Fixture) {
+  selected = f.id;
+  opened.add(f.group);
+  if (mode !== 'design') switchMode('design');
+  else inspectors();
+  dirty = true;
+}
+function addFixtures(list: Fixture[]) {
+  notLive();
+  const last = patch.rows.reduce((end, r) => Math.max(end, (r.endUniverse - 1) * 512 + r.endChannel), 0);
+  const added = autoPatch(list, Math.floor(last / 512) + 1, (last % 512) + 1);
+  s.fixtures.push(...added);
+  if (mode !== 'patch') {
+    scene.view = 'plot';
+    selected = added[0].id;
+    opened.add(added[0].group);
+  }
+  commit(true, true);
+}
+function load(type: string, accept: string) {
+  const file = byId<HTMLInputElement>('importFile');
+  file.value = '';
+  file.accept = accept;
+  file.onchange = () =>
+    safe(async () => {
+      const f = file.files?.[0];
+      if (!f) return;
+      if (type === 'media') {
+        await media.open(f);
+        dirty = true;
+        status();
+        toast('Mapping ' + media.title + ' · session only');
+        return;
+      }
+      if (type === 'profile') {
+        notLive();
+        const modes = await profileDesk.parse(f);
+        notLive();
+        if (!modes.length) throw Error('No usable modes were found in this fixture file.');
+        profileDesk.start(s, editNumber, modes);
+        return;
+      }
+      if (type === 'audio') {
+        await changeSource('file', f);
+        return;
+      }
+      notLive();
+      if (f.size > (type === 'mvr' ? 128 : 16) * 1024 * 1024) throw Error('This file exceeds the import limit.');
+      if (type === 'show') {
+        const data = JSON.parse(await f.text());
+        if (data?.version === 2 && data.settings) {
+          replace(migrateClassic(data.settings));
+          toast('Classic stage loaded. Review the new sequential patch.');
+        } else replace(data);
+      }
+      if (type === 'csv') replaceRig(importCsv(await f.text()));
+      if (type === 'mvr') {
+        const data = importMvr(new Uint8Array(await f.arrayBuffer()), s.venue);
+        notLive();
+        replaceRig(data.fixtures, data.venue);
+        if (data.warnings.length)
+          open(
+            'Review imported rig',
+            data.warnings
+              .slice(0, 12)
+              .map((w) => `<p>${esc(w)}</p>`)
+              .join(''),
+          );
+      }
+    });
+  file.click();
+}
+async function changeSource(source: StudioSource, v?: File | string) {
+  if (chase) throw Error('Stop MIDI timecode before changing the audio source.');
+  if (source === 'file') toast('Decoding music and building waveform…');
+  if (!(await audio.select(source, v))) {
+    transport();
+    return;
+  }
+  if (source === 'demo') audio.setBpm(s.bpm);
+  if (audio.seekable) fitToTrack(s, audio.duration);
+  else audio.setLiveDuration(s.duration);
+  current = 0;
+  previous = undefined;
+  follow = true;
+  if (director) beginDirection();
+  else if (!locked() && source !== 'demo' && mode !== 'live') switchMode('conduct');
+  commit();
+  toast('Using ' + audio.title);
+}
+function route() {
+  menus.output(outputOptions, addressed, connection, connecting, patch.errors[0] || '');
+}
+function closeConsole() {
+  deskInput.stop();
+  root.classList.remove('monitoring');
+  previous = undefined;
+  render();
+}
+async function previewConsole() {
+  notLive();
+  if (!isLauncher()) throw Error('Open local Studio to preview a desk.');
+  if (!patch.valid || !s.fixtures.length) throw Error(patch.errors[0] || 'Patch some fixtures first.');
+  if (audio.loading) throw Error('Wait for the audio source to finish loading.');
+  dialog.close();
+  try {
+    const starting = deskInput.start();
+    root.classList.add('monitoring');
+    render();
+    await starting;
+    if (!deskInput.active) return;
+    scene.view = 'stage';
+    stageViews();
+    toast('Monitoring only. Output disabled. Press Esc to return.');
+  } catch (e) {
+    closeConsole();
+    throw Error(
+      'Console input unavailable. Check the local receiver. ' + (e instanceof Error ? e.message : String(e)),
+    );
+  }
+}
+async function connect(verified = false) {
+  if (locked()) return;
+  if (!s.fixtures.length) throw Error('Add fixtures before connecting.');
+  if (addressed && !menus.localOutputs()) throw Error('Open local Studio to send DMX.');
+  if (addressed && !patch.valid) throw Error(patch.errors[0]);
+  if (addressed && patch.requiresReview) {
+    if (!verified || patch.layoutKey !== pendingLayout) {
+      pendingLayout = patch.layoutKey;
+      return reviewOutput(s);
+    }
+    if (!dialog.querySelector<HTMLInputElement>('#verifiedModes')?.checked)
+      throw Error('Review the fixture modes and check the confirmation box first.');
+    pendingLayout = '';
+  }
+  connecting = true;
+  dialog.close();
+  header();
+  try {
+    connection = addressed
+      ? await dmx.connect(outputOptions.bridgeUrl, patch.requiresReview ? patch.layoutKey : undefined)
+      : await strip.connect({ ...outputOptions });
+    toast('Output connected · ' + connection);
+  } finally {
+    connecting = false;
+    header();
+  }
+}
+async function disconnect() {
+  connecting = true;
+  try {
+    await Promise.all([dmx.disconnect(), strip.disconnect()]);
+  } finally {
+    connection = '';
+    connecting = false;
+    header();
+  }
+}
+function performBlackout() {
+  blackout = !blackout;
+  dirty = true;
+  header();
+  stageViews();
+  if (blackout) {
+    cancelLaunch();
+    send();
+  }
+}
+function send() {
+  if (deskInput.active) return;
+  if (strip.connected) strip.send(engine.frame, s.fixtures, blackout);
+  if (dmx.connected) dmx.send(patch, engine.frame.rgb, blackout, engine.frame.aim);
+}
+
+function fixtureChange(f: Fixture, k: string, v: unknown) {
+  if (['profile', 'kind', 'ledCount', 'dmxUniverse', 'dmxChannel'].includes(k)) notLive();
+  if (f.personality && ['kind', 'profile', 'ledCount'].includes(k))
+    throw Error('Edit the fixture mode or revert to a generic profile first.');
+  if (k === 'profile' && v === 'head') f.kind = 'moving_head';
+  if (k === 'kind' && v === 'moving_head') f.profile = 'head';
+  else if (k === 'kind' && f.profile === 'head') f.profile = 'rgb';
+  Object.assign(f, { [k]: v });
+  if (['head', 'dimmer'].includes(f.profile)) f.ledCount = 1;
+}
+function update(el: HTMLInputElement, final: boolean) {
+  if (deskInput.active) return;
+  const key = el.dataset.key!;
+  const [part, k, col] = key.split('.');
+  const slider = el.type === 'range';
+  if (!final && !slider && el.type !== 'color' && key !== 'search' && key !== 'ai.brief') return;
+  let value: any = el.value;
+  if (el.type === 'number' || slider) {
+    if (!el.value || !Number.isFinite(+el.value)) {
+      render();
+      throw Error('Enter a number.');
+    }
+    value = clamp(+el.value, +el.min, +el.max);
+    if (el.step === '1') value = Math.round(value);
+    if (slider) {
+      el.style.setProperty('--pct', ((value - Number(el.min)) * 100) / (Number(el.max) - Number(el.min)) + '%');
+      const unit = el.dataset.unit;
+      el.parentElement!.querySelector('output')!.textContent =
+        String(unit === '%' ? Math.round(value * 100) : +value.toFixed(2)) + unit;
+    } else el.value = String(value);
+  }
+  if (el.type === 'checkbox') value = el.checked;
+  const f = selectedFixture();
+  let rig = false;
+  switch (part) {
+    case 'ai':
+      if (!director) return;
+      if (k === 'brief') {
+        director.brief = String(value).slice(0, 1000);
+        return;
+      }
+      Object.assign(director.direction, { [k]: value });
+      if (k === 'style' || k === 'quality') director.styleChanged();
+      else director.rebuild();
+      return;
+    case 'layer':
+      if (k === 'target') {
+        if (value === 'mask') {
+          el.value = active().target;
+          return maskDialog();
+        }
+        delete active().mask;
+      }
+      if (k === 'zoom' || k === 'gobo') {
+        if (value === 'inherit') delete active()[k];
+        else if (k === 'zoom') active().zoom = +value;
+        else active().gobo = value;
+      } else Object.assign(active(), { [k]: value });
+      break;
+    case 'color':
+      active().colors[+k] = value;
+      break;
+    case 'media':
+      if (k === 'opacity') media.opacity = +value;
+      if (k === 'target') media.target = value;
+      dirty = true;
+      return;
+    case 'busk':
+      if (k === 'target') looks.setTarget(value);
+      else looks.edit({ [k]: value });
+      dirty = true;
+      if (final) refreshLiveLooks();
+      return;
+    case 'master':
+      s.master = value;
+      break;
+    case 'levels':
+      s.levels[k as StageGroupRole] = value;
+      break;
+    case 'aim': {
+      if (!f) return;
+      const target = Object.hasOwn(cue().focus, f.id) ? cue().focus[f.id] : f;
+      Object.assign(target, { [k]: value });
+      break;
+    }
+    case 'fixture':
+      if (!f) return;
+      fixtureChange(f, k, value);
+      rig = true;
+      break;
+    case 'patch':
+      fixtureChange(s.fixtures[+k], col, value);
+      rig = true;
+      break;
+    case 'cue': {
+      const currentId = cue().id;
+      Object.assign(s.cues[+k], { [col]: value });
+      if (col === 'time') s.cues.sort((a, b) => a.time - b.time);
+      current = s.cues.findIndex((c) => c.id === currentId);
+      break;
+    }
+    case 'search': {
+      page = 0;
+      query = value;
+      const pos = el.selectionStart;
+      sheet();
+      const next = document.querySelector<HTMLInputElement>('[data-key="search"]')!;
+      next.focus();
+      next.setSelectionRange(pos, pos);
+      return;
+    }
+    case 'name':
+      s.name = value;
+      break;
+    case 'venue':
+      Object.assign(s.venue, { [k]: value });
+      break;
+    case 'scenic':
+      s.scenic = value;
+      break;
+    case 'launch':
+      launch = value;
+      cancelLaunch();
+      return;
+    case 'sensitivity':
+      audio.sensitivity = value;
+      dirty = true;
+      return;
+    case 'kind':
+      dialog.querySelector<HTMLInputElement>('[data-key="pixels"]')!.value = ['spot', 'moving_head'].includes(value)
+        ? '1'
+        : value === 'matrix'
+          ? '256'
+          : '24';
+      return;
+    case 'device':
+      addressed = value === 'dmx';
+      if (!addressed) outputOptions.backend = value;
+      route();
+      return;
+    case 'out':
+      Object.assign(outputOptions, { [k]: value });
+      return;
+    default:
+      return;
+  }
+  dirty = true;
+  if (final) {
+    const isTrack = slider || el.type === 'color';
+    commit(!isTrack, rig);
+    if (el.type === 'color') {
+      const chip = byId('left').querySelector<HTMLElement>('.chosen .chip');
+      chip?.style.setProperty(['--a', '--b', '--c'][+k], value);
+      const name = byId('right').querySelector('[data-act="palette"]');
+      if (name) name.innerHTML = 'Custom ' + icon('ChevronDown', 13);
+    }
+  }
+}
+const midiDevices = new Map<string, MIDIInput>();
+let access: MIDIAccess | undefined;
+let availableMidi: MIDIInput[] = [];
+function midiEvent(e: MIDIMessageEvent) {
+  if (!e.data || mode !== 'live') return;
+  if (chase) {
+    const now = performance.now();
+    const stamp = e.timeStamp || now;
+    if (now - stamp <= 250 && chase.receive(e.data, stamp)) dirty = true;
+    return;
+  }
+  if (dialog.open) return;
+  const [status, n, v] = e.data;
+  if ((status & 240) === 144 && v > 0 && n >= 36 && n - 36 < s.cues.length) trigger(n - 36);
+  if ((status & 240) === 176) {
+    if (n === 7) s.master = v / 127;
+    else if (n >= 20 && n <= 25) s.levels[roles[n - 20]] = v / 127;
+    else return;
+    dirty = true;
+    transport();
+    inspectors();
+  }
+}
+function stopMidi() {
+  midiDevices.forEach((input) => (input.onmidimessage = null));
+  midiDevices.clear();
+  if (chase) {
+    if (audio.seekable) playAt(trackTime());
+    else follow = false;
+    chase = undefined;
+    dirty = true;
+  }
+}
+async function midi() {
+  if (!navigator.requestMIDIAccess) throw Error('Web MIDI is unavailable in this browser.');
+  access ??= await navigator.requestMIDIAccess();
+  if (mode !== 'live') return;
+  const list = Array.from(access.inputs.values());
+  availableMidi = list;
+  open(
+    'MIDI input',
+    `<p>While in Live, notes 36 and up recall cues. CC 7 sets master and CC 20–25 control group levels in fixture tree order.</p>
+    ${
+      list.length
+        ? `
+      ${field(
+        'Device',
+        select(
+          'midiPort',
+          Object.fromEntries(list.map((device, i) => [i, device.name || 'Input ' + (i + 1)])),
+          Math.max(
+            0,
+            list.findIndex((d) => midiDevices.has(d.id)),
+          ),
+          'MIDI device',
+        ),
+      )}
+      ${btn('listen', 'Keyboard', 'Use notes and faders', 'Use notes and faders', 'box')}
+      <h3>MIDI timecode</h3>
+      <p>Follow forward quarter frames for cues and motion. Select a live audio input first for music response. Local playback pauses. A stopped sender holds the last time. Leaving Live stops MIDI.</p>
+      ${field('Show starts at (seconds)', input('mtcStart', chase?.offset ?? 0, 'Timecode start in seconds', 0, 86399.999, 0.001))}
+      ${btn('chase', 'Radio', 'Follow timecode', 'Follow external MIDI timecode', 'box')}
+    `
+        : '<p>No MIDI inputs detected.</p>'
+    }
+    ${btn('stopMidi', 'CircleOff', 'Stop listening', 'Stop MIDI', 'box')}`,
+  );
+}
+function maskDialog() {
+  hold();
+  if (!s.fixtures.length) throw Error('Add fixtures before making a selection.');
+  const text = active().mask ? fixtureNumbers(active().mask!, s.fixtures) : '';
+  open(
+    'Layer selection',
+    `<p>Enter numbers from the patch sheet. Combine single fixtures and ranges, such as 1, 4-8. Your selection follows fixture IDs through patch edits.</p>
+    <input type="text" aria-label="Fixture numbers" data-key="maskInput" value="${text}" placeholder="1, 4-8">
+    ${btn('applyMask', 'Check', 'Apply selection', 'Apply selection', 'primary')}`,
+  );
+}
+function refreshLiveLooks() {
+  if (mode === 'live') byId('busk').innerHTML = panel.busk(s, looks);
+  dirty = true;
+}
+const mediaTime = () => director?.timebase ?? (chase ? trackTime() : audio.time);
+async function act(action: string) {
+  const [a, v] = action.split(':'),
+    i = Number(v);
+  if (
+    deskInput.active &&
+    !['stopConsole', 'camera', 'angle', 'view', 'plan', 'fog', 'resetCamera', 'black', 'close'].includes(a)
+  )
+    return;
+  const role = v as StageGroupRole;
+  const f = selectedFixture();
+  if (
+    dialog.open &&
+    ![
+      'applyProfile',
+      'resizeSlots',
+      'readProfile',
+      'saveProfile',
+      'verifiedConnect',
+      'aimApply',
+      'applyMask',
+      'createFixtures',
+      'createLayer',
+      'create',
+      'applyTempo',
+      'applyFind',
+      'applyDirector',
+      'openBridge',
+      'repatch',
+      'black',
+      'connect',
+      'listen',
+      'chase',
+    ].includes(a)
+  )
+    dialog.close();
+  switch (a) {
+    case 'close':
+      return;
+    case 'design':
+    case 'conduct':
+    case 'patch':
+    case 'cues':
+    case 'live':
+      return switchMode(a);
+    case 'left':
+    case 'right':
+      root.dataset.drawer = root.dataset.drawer === a ? '' : a;
+      return;
+    case 'closePanels':
+      delete root.dataset.drawer;
+      return;
+    case 'undo':
+    case 'redo':
+      notLive();
+      history.move(a === 'redo');
+      s = history.show;
+      if (director) beginDirection();
+      previous = undefined;
+      audio.setLiveDuration(s.duration);
+      current = follow ? cueAt(s.cues, trackTime()) : Math.min(current, s.cues.length - 1);
+      if (!selectedFixture()) selected = '';
+      if (audio.source === 'demo') audio.setBpm(s.bpm);
+      refreshPatch();
+      render();
+      return;
+    case 'media':
+      return menus.mediaMenu(media, s);
+    case 'mediaLoad':
+      return load(
+        'media',
+        'video/mp4,video/webm,video/quicktime,video/ogg,image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif',
+      );
+    case 'mediaStop':
+      media.clear();
+      status();
+      return;
+    case 'mediaRestart':
+      media.restart(mediaTime());
+      return;
+    case 'buskColor':
+      looks.edit({ colors: [...palettes[i].colors] });
+      return refreshLiveLooks();
+    case 'releaseLook':
+      looks.release();
+      return refreshLiveLooks();
+    case 'releaseAll':
+      looks.release(true);
+      return refreshLiveLooks();
+    case 'recordLook': {
+      const name = cue().name;
+      looks.record(cue());
+      hold();
+      commit();
+      toast('Live looks stored in ' + name + '. Undo restores the cue.');
+      return;
+    }
+    case 'project':
+      return menus.project(s, history.saved);
+    case 'help':
+      return menus.guide();
+    case 'new':
+      notLive();
+      return menus.newShow();
+    case 'create': {
+      notLive();
+      const t = val('template'),
+        start = val('starting'),
+        customName = val('showName').trim();
+      const next = createShow(t);
+      if (customName) next.name = customName;
+      if (audio.source === 'file') fitToTrack(next, audio.duration);
+      dialog.close();
+      replace(next);
+      if (t === 'strip120' || t === 'desk' || t === 'four') outputOptions.count = t === 'four' ? 96 : 120;
+      if (start === 'live') {
+        switchMode('live');
+        hold();
+      } else if (start === 'director') switchMode('conduct');
+      else if (start === 'system' || start === 'spotify') return changeSource(start);
+      else if (start === 'file') return load('audio', 'audio/*,.flac,.wav,.mp3,.m4a,.ogg');
+      toast(s.name + ' · ' + s.cues.length + ' editable cues');
+      return;
+    }
+    case 'example':
+      notLive();
+      return location.assign('./?show=storm&at=39');
+    case 'classic':
+      notLive();
+      location.assign(location.hostname === 'eric-rolph.github.io' ? '/open-ambilight-classic/' : './classic.html');
+      return;
+    case 'legacy': {
+      notLive();
+      const saved = JSON.parse(localStorage.getItem('open-ambilight-settings-v2') || '{}');
+      replace(migrateClassic(saved));
+      toast('Classic stage loaded. Review the new sequential patch.');
+      return;
+    }
+    case 'open':
+      notLive();
+      return load('show', '.json');
+    case 'save':
+      download(s.name + '.show.json', JSON.stringify(s, null, 2));
+      return;
+    case 'files':
+      return menus.files();
+    case 'report':
+      notLive();
+      return printPlan(s);
+    case 'exportCsv':
+      download(s.name + ' patch.csv', exportCsv(s.fixtures), 'text/csv');
+      return;
+    case 'cueCsv':
+      download(s.name + ' cues.csv', exportCueCsv(s), 'text/csv');
+      return;
+    case 'importCsv':
+      notLive();
+      return load('csv', '.csv');
+    case 'exportMvr':
+      download(s.name + '.mvr', exportMvr(s.fixtures, s.venue), 'application/zip');
+      return;
+    case 'importMvr':
+      notLive();
+      return load('mvr', '.mvr');
+    case 'consoleOptions':
+      return menus.consoleOptions();
+    case 'startConsole':
+      return previewConsole();
+    case 'stopConsole':
+      return closeConsole();
+    case 'outputs':
+      return route();
+    case 'verifiedConnect':
+      return connect(true);
+    case 'connect':
+      return connect();
+    case 'disconnect':
+      return disconnect();
+    case 'black':
+      return performBlackout();
+    case 'midi':
+      return midi();
+    case 'chase':
+    case 'listen': {
+      const device = availableMidi[Number(val('midiPort'))];
+      if (mode !== 'live' || !device || device.state === 'disconnected' || access?.inputs.get(device.id) !== device)
+        throw Error('Input disconnected. Reopen MIDI input.');
+      const offset = Number(val('mtcStart'));
+      if (a === 'chase' && (!val('mtcStart') || !Number.isFinite(offset) || offset < 0 || offset >= 86400))
+        throw Error('Enter a timecode start between 0 and 86399.999 seconds.');
+      if (audio.loading) throw Error('Wait for the audio input to finish loading.');
+      const position = trackTime();
+      stopMidi();
+      if (a === 'chase') {
+        cancelLaunch();
+        if (audio.seekable) audio.pause();
+        chase = new MidiChase(offset, position);
+        follow = true;
+        previous = undefined;
+        dirty = true;
+      }
+      transport();
+      midiDevices.set(device.id, device);
+      device.onmidimessage = midiEvent;
+      dialog.close();
+      toast('Listening to ' + device.name);
+      return;
+    }
+    case 'stopMidi':
+      stopMidi();
+      transport();
+      toast('MIDI input off');
+      return;
+    case 'source':
+      if (chase) return midi();
+      return v ? changeSource(v as StudioSource) : menus.music(audio);
+    case 'bridgeAudio':
+      return open(
+        'Bridge input',
+        `${field('Local bridge URL', input('audioUrl', outputOptions.bridgeUrl, 'Bridge URL'))}
+      <p>Starting the bridge input can open the PC’s default microphone. The companion bridge can keep capturing until its process exits.</p>${btn('openBridge', 'Radio', 'Start bridge input', 'Start bridge input', 'primary')}`,
+      );
+    case 'openBridge': {
+      const url = val('audioUrl');
+      dialog.close();
+      return changeSource('bridge', url);
+    }
+    case 'loadAudio':
+      if (chase) return midi();
+      return load('audio', 'audio/*');
+    case 'play':
+      if (chase) return toast('MIDI timecode controls playback. Use MIDI input to stop listening.');
+      cancelLaunch();
+      if (audio.playing) audio.pause();
+      else await audio.play();
+      transport();
+      dirty = true;
+      return;
+    case 'muteAudio':
+      audio.setMuted(!audio.muted);
+      transport();
+      return;
+    case 'loop':
+      audio.loop = !audio.loop;
+      transport();
+      return;
+    case 'tempo':
+      return open(
+        'Tempo',
+        `${field('Beats per minute', input('tempo', Math.round(audio.bpm || s.bpm), 'Beats per minute', 40, 240, 1))}
+      <div class="row">${audio.source === 'demo' ? '' : btn('tempoAuto', 'Activity', 'Detect from audio', 'Detect tempo', 'box')}${btn('applyTempo', 'Check', 'Set tempo', 'Set tempo', 'primary')}</div>`,
+      );
+    case 'tempoAuto':
+      audio.setBpm(0);
+      return;
+    case 'applyTempo':
+      audio.setBpm(clamp(+val('tempo'), 40, 240));
+      s.bpm = audio.bpm;
+      dialog.close();
+      commit();
+      return;
+    case 'tap':
+      audio.tap();
+      if (audio.manualTempo) {
+        s.bpm = audio.bpm;
+        commit(false);
+      }
+      return;
+    case 'follow':
+      if (director) return director.toggleHold();
+      cancelLaunch();
+      follow = !follow;
+      previous = undefined;
+      transport();
+      dirty = true;
+      return;
+    case 'cue':
+      return fire(i);
+    case 'go':
+      return trigger(i);
+    case 'monitor':
+      return monitor.open();
+    case 'editCue':
+      fire(i);
+      hold();
+      selected = '';
+      switchMode('design');
+      return;
+    case 'back':
+    case 'next': {
+      if (director) {
+        const delta = a === 'next' ? 1 : -1;
+        if (director.mapped) return director.seek(director.pointer + delta);
+        return director.trigger(
+          chapters[(chapters.indexOf(director.active.scene) + delta + chapters.length) % chapters.length],
+        );
+      }
+      const j = (current + s.cues.length + (a === 'next' ? 1 : -1)) % s.cues.length;
+      return mode === 'live' ? trigger(j) : fire(j, !follow);
+    }
+    case 'deleteCue':
+      return removeCue(i);
+    case 'addCue':
+      addCue();
+      hold();
+      return;
+    case 'aiInfo':
+      return open(isLauncher() ? 'AI Director' : 'Show Director', directorInfo());
+    case 'aiScene':
+      director?.trigger(chapters[i]);
+      delete root.dataset.drawer;
+      return;
+    case 'aiHit':
+      director?.trigger('drop', false);
+      delete root.dataset.drawer;
+      return;
+    case 'aiSeek':
+      return director?.seek(i);
+    case 'aiWrite':
+      return director?.design(true);
+    case 'aiTake': {
+      if (!director) return;
+      notLive();
+      if (director.pending) throw Error('Wait for the score to finish before keeping cues.');
+      const { cues, duration } = director.snapshot;
+      const bpm = clamp(director.bpm, 40, 240);
+      const next = validateShow({ ...s, cues, duration, bpm });
+      const position = director.seconds;
+      if (director.map && !director.scanIssue) audio.adoptGrid(bpm, director.map.offset);
+      endDirection();
+      s = history.show = next;
+      audio.setLiveDuration(duration, position);
+      follow = true;
+      current = cueAt(s.cues, trackTime());
+      previous = undefined;
+      layerIndex = 0;
+      switchMode('cues');
+      commit();
+      toast(cues.length + ' editable cues saved. Undo restores the previous score.');
+      return;
+    }
+    case 'director':
+      return open(
+        'Auto arrange',
+        `${btn('conduct', 'Sparkles', isLauncher() ? 'Open AI Director' : 'Open Show Director', 'Design a song-specific show', 'box')}
+        <p>Use ${isLauncher() ? 'AI Director' : 'Show Director'} for a custom story, drop detection and live music. For a quick arrangement here, pick a preset or keep your looks. Music timing follows energy changes on a grid starting at zero.</p>
+      ${field('Style', select('style', { edm: 'Festival', house: 'House', lofi: 'Acoustic', rock: 'Rock', synthwave: 'Synthwave', keep: 'Keep my looks' }, 'edm', 'Style'))}
+      ${field('Timing', select('timing', { music: 'Music · energy and beats', planned: 'Original positions' }, audio.peaks.length ? 'music' : 'planned', 'Timing'))}
+      ${field('Beat grid (BPM)', input('grid', Math.round(audio.bpm || s.bpm), 'Grid BPM', 40, 240, 1))}
+      ${btn('applyDirector', 'Sparkles', 'Replace cues', 'Replace cues', 'primary')}`,
+      );
+    case 'applyDirector': {
+      const keep = val('style') === 'keep';
+      const cues = keep ? s.cues : fromSheet(buildOfflineCueSheet(val('style')), s.duration);
+      s.cues = val('timing') === 'music' ? arrangeToMusic(cues, audio.peaks, s.duration, +val('grid')) : cues;
+      dialog.close();
+      current = cueAt(s.cues, trackTime());
+      previous = undefined;
+      layerIndex = 0;
+      follow = true;
+      commit();
+      return;
+    }
+    case 'view':
+      scene.view = v as View;
+      stageViews();
+      return;
+    case 'fog':
+      scene.fog = !scene.fog;
+      stageViews();
+      return;
+    case 'plan':
+      scene.plan = !scene.plan;
+      stageViews();
+      return;
+    case 'camera':
+      return open(
+        'Stage camera',
+        `<div class="choices">${['Front view', 'Stage left', 'Stage right', 'Balcony'].map((label, j) => btn('angle:' + j, 'Orbit', label, label, 'box')).join('')}</div>`,
+      );
+    case 'angle':
+      scene.reset();
+      scene.yaw = [0, -32, 32, 0][i];
+      scene.elevation = i === 3 ? 28 : 7;
+      stageViews();
+      return;
+    case 'resetCamera':
+      scene.reset();
+      stageViews();
+      return;
+    case 'expand':
+      if (mode === 'design' || mode === 'live' || mode === 'conduct') {
+        expanded = !expanded;
+        root.classList.toggle('expanded', expanded);
+        delete root.dataset.drawer;
+        dirty = true;
+      }
+      return;
+    case 'find':
+      return open(
+        'Find fixtures',
+        field('Name', input('filter', rigQuery, 'Filter name')) +
+          btn('applyFind', 'Search', 'Filter tree') +
+          btn('clearFind', 'X', 'Clear'),
+      );
+    case 'applyFind':
+      rigQuery = val('filter');
+      dialog.close();
+      inspectors();
+      return;
+    case 'clearFind':
+      rigQuery = '';
+      inspectors();
+      return;
+    case 'mute': {
+      const group = s.fixtures.filter((f) => f.group === role);
+      const on = !group.some((f) => f.enabled);
+      group.forEach((f) => (f.enabled = on));
+      commit();
+      return;
+    }
+    case 'solo':
+      solo = solo === role ? undefined : role;
+      inspectors();
+      dirty = true;
+      return;
+    case 'resetLevels':
+      for (const r of roles) s.levels[r] = 1;
+      solo = undefined;
+      commit();
+      return;
+    case 'toggleFixture':
+      s.fixtures[i].enabled = !s.fixtures[i].enabled;
+      commit();
+      return;
+    case 'fixture':
+      return selectFixture(s.fixtures[i]);
+    case 'clearFixture':
+      selected = '';
+      inspectors();
+      dirty = true;
+      return;
+    case 'focusPoint': {
+      if (!f) return;
+      hold();
+      const { width: w, height: h, depth: d } = s.venue;
+      return open(
+        'Focus on a point',
+        `<p>Choose a target in meters. Measure from the left edge, the floor and the front of the stage.</p>
+         <div class="trio">${field('From left', input('pointX', w / 2, 'Left in meters', 0, w))}${field('Height', input('pointY', Math.min(h, 1.6), 'Height in meters', 0, h))}${field('Upstage', input('pointZ', d * 0.42, 'Depth in meters', 0, d))}</div>
+         ${field('Apply to', select('aimScope', { one: f.name, group: 'All heads and spots in this group', all: 'All heads and spots' }, 'one', 'Focus selection'))}
+         ${field('Store in', select('aimStore', { cue: 'Current cue · ' + cue().name, rig: 'Rig default' }, 'cue', 'Focus scope'))}
+         <p>Travel is limited by fixture orientation. Use Hold focus in Movement &amp; optics for a static special.</p>
+         ${btn('aimApply', 'Scan', 'Set focus', 'Set focus', 'primary')}`,
+      );
+    }
+    case 'aimApply': {
+      if (!f) return;
+      const { width: w, height: h, depth: d } = s.venue;
+      const target = { x: +val('pointX') / w, y: 1 - +val('pointY') / h, depth: +val('pointZ') / d };
+      if (Object.values(target).some((x) => !Number.isFinite(x) || x < 0 || x > 1))
+        throw Error('Enter a point within the venue.');
+      const scope = val('aimScope');
+      const stored = { ...cue().focus };
+      for (const light of s.fixtures.filter(
+        (l) => isLamp(l) && (scope === 'all' || (scope === 'group' && l.group === f.group) || l.id === f.id),
+      )) {
+        const point = aimAtPoint(light, s.venue, target);
+        if (val('aimStore') === 'cue')
+          Object.defineProperty(stored, light.id, {
+            value: point,
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          });
+        else Object.assign(light, point);
+      }
+      cue().focus = stored;
+      dialog.close();
+      commit();
+      return;
+    }
+    case 'profiles':
+      notLive();
+      editNumber = Number.isInteger(i) ? i + 1 : mode === 'design' && f ? s.fixtures.indexOf(f) + 1 : 0;
+      return profileDesk.start(s, editNumber);
+    case 'readProfile':
+      notLive();
+      return load('profile', '.gdtf,.json');
+    case 'resizeSlots':
+      return profileDesk.resize();
+    case 'saveProfile':
+      return profileDesk.save();
+    case 'applyProfile': {
+      notLive();
+      const fixtures = profileDesk.apply(s);
+      const next = validateShow({ ...s, fixtures });
+      dialog.close();
+      s = history.show = next;
+      if (mode !== 'design' || !editNumber) switchMode('patch');
+      commit(true, true);
+      toast(patch.errors[0] || 'Fixture mode applied. Check addressing and enabled states before output.');
+      return;
+    }
+    case 'basicProfile':
+      if (f) {
+        notLive();
+        delete f.personality;
+        f.enabled = false;
+        if (f.profile === 'head') f.ledCount = 1;
+        commit(true, true);
+      }
+      return;
+    case 'focus': {
+      if (!f) return;
+      hold();
+      if (Object.hasOwn(cue().focus, f.id)) delete cue().focus[f.id];
+      else cue().focus = { ...cue().focus, [f.id]: { pan: f.pan, tilt: f.tilt } };
+      commit();
+      return;
+    }
+    case 'duplicateFixture':
+      if (f) addFixtures([{ ...f, id: uid(), x: clamp(f.x + 0.04), name: f.name + ' copy' }]);
+      return;
+    case 'removeFixture':
+      if (f) {
+        notLive();
+        s.fixtures.splice(s.fixtures.indexOf(f), 1);
+        for (const c of s.cues) {
+          delete c.focus[f.id];
+          for (const l of c.layers) if (l.mask) l.mask = l.mask.filter((id) => id !== f.id);
+        }
+        selected = '';
+        commit(true, true);
+      }
+      return;
+    case 'addFixture':
+      notLive();
+      return menus.addFixture();
+    case 'createFixtures': {
+      const kind = val('kind') as StageFixtureKind,
+        g = val('group') as StageGroupRole;
+      const n = clamp(Math.floor(+val('quantity')), 1, 8192),
+        pixels = kind === 'moving_head' ? 1 : clamp(Math.round(+val('pixels')), 1, 250000);
+      if (n * pixels + patch.pixels > 250000 || n + s.fixtures.length > 8192)
+        throw Error('Reduce quantity to fit 8,192 fixtures and 250,000 pixels.');
+      dialog.close();
+      addFixtures(
+        Array.from({ length: n }, (_, j) =>
+          fixture(kind, g, (j + 0.5) / n, g === 'floor' ? 0.93 : g === 'truss' ? 0.12 : 0.5, 0.5, {
+            name: kinds[kind] + ' ' + (s.fixtures.length + j + 1),
+            ledCount: pixels,
+            width: Math.min(0.32, 0.85 / n),
+          }),
+        ),
+      );
+      return;
+    }
+    case 'auto':
+      notLive();
+      return open(
+        'Auto patch',
+        `<p>Reassign all fixtures in sheet order. Disabled fixtures keep their space.</p><div class="pair">
+      ${field('Start universe', input('startU', 1, 'Start universe', 1, 32768, 1))}${field('Start channel', input('startC', 1, 'Start channel', 1, 512, 1))}</div>${btn('repatch', 'Cable', 'Assign addresses', 'Assign addresses', 'primary')}`,
+      );
+    case 'repatch':
+      notLive();
+      s.fixtures = autoPatch(s.fixtures, +val('startU'), +val('startC'));
+      dialog.close();
+      commit(true, true);
+      return;
+    case 'circuits':
+      return menus.circuits(s.fixtures);
+    case 'venue':
+      return menus.venue(s);
+    case 'prevPage':
+      page = Math.max(page - 1, 0);
+      sheet();
+      return;
+    case 'nextPage':
+      page++;
+      sheet();
+      return;
+    case 'layer':
+      layerIndex = i;
+      selected = '';
+      inspectors();
+      dirty = true;
+      if (innerWidth <= 860) root.dataset.drawer = 'right';
+      return;
+    case 'layerOptions':
+      hold();
+      return menus.editLayer(active());
+    case 'isolate': {
+      if (!f) return;
+      hold();
+      cue().layers.unshift(makeLayer({ name: f.name.slice(0, 240) + ' wash', mask: [f.id], signal: 'off' }));
+      selected = '';
+      layerIndex = 0;
+      commit();
+      return;
+    }
+    case 'mask':
+      return maskDialog();
+    case 'applyMask':
+      active().mask = resolveMask(val('maskInput'), s.fixtures);
+      dialog.close();
+      commit();
+      return;
+    case 'addLayer':
+      hold();
+      return menus.addLayer();
+    case 'createLayer': {
+      const effect = val('newEffect') as Layer['effect'];
+      const layer = makeLayer({
+        effect,
+        name: effects[effect],
+        target: val('target') as Layer['target'],
+        blend: 'screen',
+      });
+      dialog.close();
+      cue().layers.unshift(layer);
+      layerIndex = 0;
+      selected = '';
+      commit();
+      return;
+    }
+    case 'toggleLayer':
+      hold();
+      cue().layers[i].enabled = !cue().layers[i].enabled;
+      commit();
+      return;
+    case 'duplicateLayer':
+      hold();
+      cue().layers.splice(layerIndex, 0, {
+        ...structuredClone(active()),
+        id: uid(),
+        name: active().name + ' copy',
+      });
+      commit();
+      return;
+    case 'removeLayer':
+      if (cue().layers.length === 1) throw Error('Keep at least one layer.');
+      hold();
+      cue().layers.splice(layerIndex, 1);
+      commit();
+      return;
+    case 'moveUp':
+      return order(layerIndex, layerIndex - 1);
+    case 'moveDown':
+      return order(layerIndex, layerIndex + 1);
+    case 'harmony':
+      hold();
+      active().colors = harmony(Number(byId<HTMLInputElement>('hue').value), v as Rule);
+      commit();
+      return;
+    case 'palette':
+      hold();
+      if (!v) return menus.choosePalette(active().colors[0]);
+      active().colors = [...palettes[i].colors];
+      commit();
+      return;
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const el = e.target as HTMLElement;
+  if (el === dialog) {
+    const r = dialog.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+    return;
+  }
+  const action = el.closest<HTMLElement>('[data-act]')?.dataset.act;
+  if (!action) return;
+  if (action.startsWith('expand:')) {
+    const k = action.slice(7);
+    if (opened.has(k)) opened.delete(k);
+    else opened.add(k);
+    inspectors();
+    return;
+  }
+  safe(() => act(action));
+});
+for (const name of ['input', 'change'])
+  document.addEventListener(name, (e) => {
+    const el = e.target as HTMLInputElement;
+    if (el.dataset.key) safe(() => update(el, name === 'change'));
+  });
+document.addEventListener('focusin', (e) => {
+  const key = (e.target as HTMLElement).dataset.key ?? '';
+  if (/^(layer\.|color\.|aim\.|fixture\.)/.test(key)) hold();
+});
+document.addEventListener('keydown', (e) => {
+  if (
+    e.target instanceof HTMLElement &&
+    e.target.matches('input,textarea,select,[contenteditable]') &&
+    !(
+      e.key.toLowerCase() === 'b' &&
+      e.target.matches('input[type=range],input[type=checkbox],input[type=number],input[type=color]')
+    )
+  )
+    return;
+  if (dialog.open && e.key.toLowerCase() !== 'b') return;
+  if (e.key === 'Escape') {
+    if (deskInput.active) return closeConsole();
+    if (expanded) {
+      expanded = false;
+      render();
+    }
+    delete root.dataset.drawer;
+    return;
+  }
+  const action =
+    e.ctrlKey || e.metaKey
+      ? ({ z: e.shiftKey ? 'redo' : 'undo', y: 'redo', s: 'save' } as Record<string, string>)[e.key.toLowerCase()]
+      : (
+          {
+            ' ': 'play',
+            arrowleft: 'back',
+            arrowright: 'next',
+            b: 'black',
+            t: 'tap',
+            f: 'expand',
+            '?': 'help',
+          } as Record<string, string>
+        )[e.key.toLowerCase()];
+  if (action && !e.altKey) {
+    e.preventDefault();
+    if (!e.repeat) safe(() => act(action));
+  }
+});
+let dragged = -1;
+byId('left').addEventListener('dragstart', (e) => {
+  const row = (e.target as HTMLElement).closest<HTMLElement>('[data-drag]');
+  if (row) {
+    hold();
+    dragged = Number(row.dataset.drag);
+    e.dataTransfer?.setData('text/plain', String(dragged));
+  }
+});
+byId('left').addEventListener('dragover', (e) => {
+  if (dragged >= 0) e.preventDefault();
+});
+byId('left').addEventListener('drop', (e) => {
+  e.preventDefault();
+  const row = (e.target as HTMLElement).closest<HTMLElement>('[data-drag]');
+  if (row && dragged >= 0) safe(() => order(dragged, Number(row.dataset.drag)));
+});
+byId('left').addEventListener('dragend', () => (dragged = -1));
+let drag: { x: number; y: number; f?: Fixture; yaw: number; elevation: number; moved: boolean } | undefined;
+const canvas = scene.canvas;
+canvas.onpointerdown = (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  drag = {
+    x: e.offsetX,
+    y: e.offsetY,
+    f: scene.pick(e.offsetX, e.offsetY),
+    yaw: scene.yaw,
+    elevation: scene.elevation,
+    moved: false,
+  };
+};
+canvas.onpointermove = (e) => {
+  if (!drag) return;
+  const dx = e.offsetX - drag.x,
+    dy = e.offsetY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+  drag.moved = true;
+  if (!deskInput.active && scene.view === 'plot' && drag.f && mode === 'design') {
+    Object.assign(drag.f, scene.position(e.offsetX, e.offsetY, e.shiftKey));
+    scene.prepare(s.fixtures);
+    dirty = true;
+  }
+  if (scene.view === 'stage') {
+    scene.yaw = clamp(drag.yaw + dx * 0.22, -75, 75);
+    scene.elevation = clamp(drag.elevation - dy * 0.2, -10, 65);
+    dirty = true;
+  }
+};
+canvas.onpointerup = canvas.onpointercancel = () => {
+  if (!drag) return;
+  if (deskInput.active) {
+    drag = undefined;
+    return;
+  }
+  if (drag.f && mode === 'design' && (!drag.moved || scene.view === 'plot')) {
+    selectFixture(drag.f);
+    if (drag.moved) safe(() => commit(true, true));
+  } else if (!drag.moved) {
+    selected = '';
+    inspectors();
+  }
+  drag = undefined;
+  stageViews();
+};
+canvas.onwheel = (e) => {
+  if (scene.view !== 'stage') return;
+  e.preventDefault();
+  scene.zoom = clamp(scene.zoom * Math.exp(-e.deltaY * 0.001), 0.4, 2.8);
+  dirty = true;
+};
+function scrub(e: PointerEvent) {
+  if (!audio.seekable || chase) return;
+  cancelLaunch();
+  const rect = byId('lanes').getBoundingClientRect();
+  const t = clamp((e.clientX - rect.left) / rect.width, 0, 0.999999) * s.duration;
+  playAt(t);
+  if (director?.held) director.toggleHold();
+  if (!follow) {
+    follow = true;
+    previous = undefined;
+    transport();
+  }
+  dirty = true;
+}
+const tl = byId('timeline');
+let trim: { idx: number; time: number } | undefined;
+tl.onpointerdown = (e) => {
+  const grip = (e.target as HTMLElement).closest<HTMLElement>('[data-trim]');
+  if (grip) {
+    const idx = Number(grip.dataset.trim);
+    trim = { idx, time: s.cues[idx].time };
+    tl.setPointerCapture(e.pointerId);
+    return;
+  }
+  if ((e.target as HTMLElement).closest('#ruler,#wave')) {
+    if (!audio.seekable || chase) {
+      toast('Live inputs cannot seek. Use cue pads to recall looks.');
+      return;
+    }
+    tl.setPointerCapture(e.pointerId);
+    scrub(e);
+  }
+};
+tl.onpointermove = (e) => {
+  if (!tl.hasPointerCapture(e.pointerId)) return;
+  if (!trim) return scrub(e);
+  const { idx } = trim;
+  const lanes = byId('lanes'),
+    r = lanes.getBoundingClientRect();
+  const t = ((e.clientX - r.left) * s.duration) / r.width;
+  const step = e.shiftKey ? 60 / (audio.bpm || s.bpm) : 0.01;
+  const prev = s.cues[idx - 1].time,
+    next = s.cues[idx + 1]?.time ?? s.duration;
+  if (next - prev < 0.1) return;
+  trim.time = clamp(Math.round(t / step) * step, prev + 0.05, next - 0.05);
+  const clips = lanes.querySelectorAll<HTMLElement>('.clip');
+  clips[idx - 1].style.width = ((trim.time - prev) * 100) / s.duration + '%';
+  clips[idx].style.width = ((next - trim.time) * 100) / s.duration + '%';
+  clips[idx].textContent = clock(trim.time, true);
+};
+tl.onpointerup = () => {
+  if (!trim) return;
+  if (s.cues[trim.idx]) s.cues[trim.idx].time = trim.time;
+  trim = undefined;
+  safe(() => commit());
+};
+tl.onpointercancel = () => {
+  trim = undefined;
+  byId('timeline').innerHTML = timeline(s, current);
+};
+new ResizeObserver(() => (dirty = true)).observe(canvas);
+let frames = 0,
+  lastSecond = performance.now(),
+  lastTick = 0,
+  fps = 0;
+function meters(a: AudioAnalysisFrame) {
+  const vu = byId('vu');
+  if (vu)
+    Array.from(vu.children).forEach((el, i) => {
+      const x = a.bands5[Math.floor(i / 3)] * (i % 3 === 1 ? 1 : 0.67);
+      (el as HTMLElement).style.height = Math.max(2, Math.round(17 * x)) + 'px';
+    });
+}
+function tick(now: number) {
+  requestAnimationFrame(tick);
+  if (now - lastTick < 14 && !dirty) return;
+  lastTick = now;
+  const t = trackTime();
+  analysis = chase && audio.seekable ? EMPTY_AUDIO_ANALYSIS : audio.tick(director?.live);
+  const mtcLabel = chase?.label(now, s.duration);
+  if (mtcLabel) {
+    const badge = byId('mtc');
+    if (badge && badge.textContent !== mtcLabel) badge.textContent = mtcLabel;
+  }
+  if (queued && now >= queued.at) fire(queued.index, true);
+  if (director) analysis = director.update(analysis, now, t);
+  if (!director && follow && cueAt(s.cues, t) !== current) updateCurrent(cueAt(s.cues, t));
+  if (deskInput.active) {
+    const signal = byId('consoleSignal');
+    if (signal && signal.textContent !== deskInput.status) signal.textContent = deskInput.status;
+    monitor.update(
+      now,
+      { ...s, cues: [{ ...cue(), name: 'Console input', notes: deskInput.status, time: 0, fade: 0 }] },
+      0,
+      0,
+      true,
+      blackout,
+      undefined,
+      'Read-only preview',
+    );
+  } else if (director) {
+    const plan = director.cues;
+    const extra = plan.length && !director.held ? plan : [director.cue];
+    monitor.update(
+      now,
+      { ...s, cues: extra, duration: director.duration },
+      extra === plan ? director.pointer : 0,
+      director.seconds,
+      !director.held,
+      blackout,
+      undefined,
+      director.held ? 'Held' : isLauncher() ? 'AI Director' : 'Show Director',
+    );
+  } else monitor.update(now, s, current, t, follow, blackout, queued?.index, mtcLabel);
+  const target = director?.cue ?? (mode === 'live' ? looks.overlay(cue()) : cue());
+  // Paused recall previews the selected look. Seeking into a fade still shows the in-between frame.
+  const pausedAtCue = !chase && !audio.playing && Math.abs(t - target.time) < 1e-6;
+  const prev = director ? director.previous : follow ? (pausedAtCue ? undefined : s.cues[current - 1]) : previous;
+  const mix = director
+    ? director.mix
+    : prev && target.fade
+      ? clamp((follow ? t - target.time : (now - fadeStart) / 1000) / target.fade)
+      : 1;
+  if (deskInput.active) {
+    const frame = deskInput.preview(patch, s, blackout, solo);
+    scene.render(s, frame, '', blackout);
+    frames++;
+    dirty = false;
+  } else if (
+    dirty ||
+    audio.playing ||
+    chase ||
+    previous ||
+    director?.previous ||
+    (media.active && lastPlay !== audio.playing)
+  ) {
+    const frame = engine.render({
+      show: s,
+      cue: target,
+      previous: mode === 'live' && prev ? looks.overlay(prev) : prev,
+      mix,
+      time: director ? director.timebase : chase ? t : audio.time,
+      cueAge: director?.age,
+      motionTime: audio.playing || chase ? now / 1000 : undefined,
+      audio: analysis,
+      blackout,
+      solo,
+    });
+    if (media.active) media.apply(frame, s, mediaTime(), audio.playing || !!chase, blackout, solo);
+    if (mode === 'design' || mode === 'live' || mode === 'conduct') scene.render(s, frame, selected, blackout);
+    dirty = false;
+    frames++;
+    if (mix === 1) previous = undefined;
+  }
+  send();
+  if (lastPlay !== audio.playing) transport();
+  if (director) updateMeter(director, analysis);
+  byId('time').textContent = clock(director?.seconds ?? t, true);
+  byId('head').style.left = clamp(t / s.duration) * 100 + '%';
+  wave.draw(audio, analysis, now);
+  meters(analysis);
+  if (now - lastSecond >= 750) {
+    fps = Math.round((frames * 1000) / (now - lastSecond));
+    lastSecond = now;
+    frames = 0;
+    byId('fps').textContent = audio.playing || chase || deskInput.active ? fps + ' fps' : 'Paused';
+    byId('bpm').textContent = Math.round(director?.bpm || audio.bpm || s.bpm) + ' BPM';
+    byId('sync').textContent = connection
+      ? connection + ' · ' + (dmx.connected ? dmx.fps : strip.fps) + ' fps'
+      : audio.loading
+        ? 'Loading audio…'
+        : mtcLabel && audio.seekable
+          ? 'External timecode'
+          : !audio.seekable
+            ? audio.inputStatus
+            : audio.title + ' · ' + (audio.source === 'demo' ? 'Demo' : audio.source);
+  }
+}
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) audio.pause();
+audio.setBpm(s.bpm);
+refreshPatch();
+if (example) {
+  const at = Number(options.get('at'));
+  if (at > 0 && at < s.duration) {
+    playAt(at);
+    current = cueAt(s.cues, at);
+  }
+}
+if (location.hash === '#director') switchMode('conduct');
+else render();
+requestAnimationFrame(tick);
+window.addEventListener('pagehide', () => {
+  endDirection();
+  media.clear();
+  audio.dispose();
+  stopMidi();
+  monitor.close();
+  deskInput.stop();
+  if (locked()) void disconnect();
+});
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker
+    .register('./sw.js')
+    .then(() => navigator.serviceWorker.ready)
+    .then((reg) => {
+      const urls = performance
+        .getEntriesByType('resource')
+        .map((r) => r.name)
+        .filter((u) => u.startsWith(location.origin + '/') && /\.(js|css|woff2|svg)$/.test(u));
+      reg.active?.postMessage({ type: 'CACHE_ASSETS', urls });
+    })
+    .catch(() => {});
+}

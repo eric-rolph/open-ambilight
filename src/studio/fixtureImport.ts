@@ -1,0 +1,464 @@
+/**
+ * Read one-universe mode drafts without loading thumbnails, meshes, macros or device defaults.
+ * https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md
+ * https://github.com/OpenLightingProject/open-fixture-library/blob/master/docs/fixture-format.md
+ */
+import { DOMParser, onWarningStopParsing, type Element } from '@xmldom/xmldom';
+import { unzipSync } from 'fflate';
+import type { Channel, ChannelRole, Personality } from './personalities';
+
+const MiB = 1024 * 1024;
+const MAX_MODES = 128;
+const validCount = (n: number) => Number.isInteger(n) && n >= 1 && n <= 512;
+function label(text: unknown, fallback: string): string {
+  return (
+    (typeof text === 'string'
+      ? text
+          .replace(/[\x00-\x1f]/g, ' ')
+          .trim()
+          .slice(0, 128)
+      : '') || fallback
+  );
+}
+
+interface Slot extends Channel {
+  pixel?: string;
+  /** Physical range for pan / tilt. */
+  travel?: number;
+}
+const intensity = (role: ChannelRole) => ['red', 'green', 'blue', 'white', 'dimmer'].includes(role);
+const fineRole = (role: ChannelRole): ChannelRole =>
+  role === 'pan' ? 'panFine' : role === 'tilt' ? 'tiltFine' : 'off';
+const blank = (): Slot => ({ name: 'Unused', role: 'off' });
+
+function draft(manufacturer: string, name: string, mode: string, slots: Slot[]): Personality {
+  if (!validCount(slots.length)) throw Error('This mode must have a footprint of 1–512 slots.');
+  const counts = new Map<ChannelRole, number>();
+  for (const { role } of slots) counts.set(role, (counts.get(role) ?? 0) + 1);
+  const repeating = new Set(
+    slots.filter((s) => s.pixel && intensity(s.role) && counts.get(s.role)! > 1).map((s) => s.pixel),
+  );
+  const seen = new Map<ChannelRole, number>();
+  const cells = new Map<string, number>();
+  let panRange = 540,
+    tiltRange = 270;
+  const channels: Channel[] = slots.map(({ name, role, pixel, travel }) => {
+    if (travel !== undefined && travel >= 1 && travel <= 2160) {
+      if (role === 'pan') panRange = travel;
+      if (role === 'tilt') tiltRange = travel;
+    }
+    const ch: Channel = { name, role };
+    if (intensity(role)) {
+      const index = (seen.get(role) ?? 0) + 1;
+      seen.set(role, index);
+      // Inline bars can list complete RGB cells, or all reds, then greens, then blues.
+      const key = pixel && repeating.has(pixel) ? pixel : !pixel && counts.get(role)! > 1 ? '#' + index : '';
+      if (key) {
+        if (!cells.has(key)) cells.set(key, cells.size + 1);
+        ch.cell = cells.get(key);
+      }
+    }
+    return ch;
+  });
+  return { manufacturer, name, mode, cells: Math.max(1, cells.size), panRange, tiltRange, channels };
+}
+
+function readModes<T>(modes: T[], read: (m: T) => Personality): Personality[] {
+  if (!modes.length || modes.length > MAX_MODES) throw Error('Choose a fixture file with 1–128 modes.');
+  const drafts: Personality[] = [];
+  let issue = '';
+  for (const mode of modes) {
+    try {
+      drafts.push(read(mode));
+    } catch (error) {
+      // A multi-break or >512-slot extended mode must not hide a supported basic mode.
+      issue ||= error instanceof Error ? error.message : 'Unsupported fixture mode.';
+    }
+  }
+  if (!drafts.length) throw Error('No supported single-universe modes. ' + issue);
+  return drafts;
+}
+
+function children(node: Element | undefined, tag?: string) {
+  const result: Element[] = [];
+  for (let n = node?.firstChild; n; n = n.nextSibling) {
+    if (n.nodeType === 1 && (!tag || (n as Element).localName === tag)) result.push(n as Element);
+  }
+  return result;
+}
+const child = (node: Element | undefined, tag: string) => children(node, tag)[0];
+const attr = (node: Element | undefined, key: string) => node?.getAttribute(key)?.trim() ?? '';
+
+function gdtfRole(attribute: string): ChannelRole {
+  switch (attribute) {
+    case 'Pan':
+      return 'pan';
+    case 'Tilt':
+      return 'tilt';
+    case 'Dimmer':
+      return 'dimmer';
+    case 'ColorAdd_R':
+      return 'red';
+    case 'ColorAdd_G':
+      return 'green';
+    case 'ColorAdd_B':
+      return 'blue';
+    case 'ColorAdd_W':
+      return 'white';
+    case 'ColorSub_C':
+      return 'cyan';
+    case 'ColorSub_M':
+      return 'magenta';
+    case 'ColorSub_Y':
+      return 'yellow';
+    case 'Zoom':
+      return 'zoom';
+    case 'Focus':
+    case 'Focus1':
+      return 'focus';
+    default:
+      if (/^Gobo\d+$/.test(attribute)) return 'gobo';
+      if (/^Color\d+$/.test(attribute)) return 'wheel';
+      return 'off';
+  }
+}
+
+/** One-level geometry references are common for repeated pixels on bars and washes.
+ * A referenced geometry can contain the child beam to which channels are assigned. */
+function references(geometries: Element[], root: string) {
+  const byName = new Map(geometries.map((el) => [attr(el, 'Name'), el]));
+  const groups = new Map<string, Array<{ base: number; key: string }>>();
+  const start = byName.get(root);
+  let budget = 8192;
+  function visit(el: Element, depth: number, instance?: { base: number; key: string }) {
+    if (--budget < 0 || depth > 64) throw Error('Geometry tree too complex.');
+    const name = attr(el, 'Name');
+    if (el.localName === 'GeometryReference') {
+      const target = attr(el, 'Geometry');
+      if (instance || !target) throw Error('Unresolved or nested geometry reference.');
+      const breaks = children(el, 'Break');
+      if (breaks.length > 1 || (attr(breaks[0], 'DMXBreak') || '1') !== '1')
+        throw Error('Multiple DMX breaks are not supported.');
+      // GDTF DMXAddress permits either an absolute integer or Universe.Address.
+      // Only universe one is valid inside the single-break footprint.
+      const offset = attr(breaks[0], 'DMXOffset') || '1';
+      const base = Number(/^(?:0*1\.)?(\d+)$/.exec(offset)?.[1]);
+      if (!validCount(base)) throw Error('Invalid referenced channel offset.');
+      const info = { base: base - 1, key: name || '#' + budget };
+      const model = byName.get(target);
+      if (model) visit(model, depth + 1, info);
+      else {
+        if (!groups.has(target)) groups.set(target, []);
+        groups.get(target)!.push(info);
+      }
+      return;
+    }
+    if (instance && name) {
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name)!.push(instance);
+    }
+    for (const part of children(el)) visit(part, depth + 1, instance);
+  }
+  if (start) visit(start, 0);
+  else if (geometries.length) throw Error('The mode does not identify a root geometry.');
+  return groups;
+}
+
+function gdtfMode(fixture: Element, mode: Element): Personality {
+  const geometry = attr(mode, 'Geometry');
+  const refs = references(children(child(fixture, 'Geometries')), geometry);
+  const slots = new Map<number, Slot>();
+  for (const node of children(child(mode, 'DMXChannels'), 'DMXChannel')) {
+    const offset = attr(node, 'Offset');
+    if (!offset || offset === 'None') continue; // virtual dimmer etc.
+    const offsets = offset.split(',').map((n) => Number(n.trim()));
+    if (offsets.length > 4 || !offsets.every(validCount)) throw Error('Invalid channel offset.');
+    const target = attr(node, 'Geometry');
+    const instances = refs.get(target);
+    const address = attr(node, 'DMXBreak') || '1';
+    if (address !== '1' && !(address === 'Overwrite' && instances))
+      throw Error('Multiple DMX breaks or unresolved geometry reference.');
+    const logical = children(node, 'LogicalChannel');
+    const functions = children(logical[0], 'ChannelFunction');
+    const attribute = attr(logical[0], 'Attribute') || attr(functions[0], 'Attribute');
+    const fn = functions[0];
+    // Never map a range that switches attributes or depends on another channel.
+    let role = gdtfRole(attribute);
+    if (
+      logical.length !== 1 ||
+      functions.some(
+        (f) => attr(f, 'ModeMaster') || (attr(f, 'Attribute') && attr(f, 'Attribute') !== attribute),
+      )
+    )
+      role = 'off';
+    if (functions.length > 1 && role !== 'gobo' && role !== 'wheel') role = 'off';
+    const from = attr(fn, 'PhysicalFrom'),
+      to = attr(fn, 'PhysicalTo');
+    const travel = from && to ? Math.abs(Number(to) - Number(from)) : undefined;
+    for (const { base, key } of instances ?? [{ base: 0, key: target === geometry ? '' : target }]) {
+      offsets.forEach((offset, i) => {
+        const index = offset + base;
+        if (!validCount(index) || slots.has(index))
+          throw Error('Conflicting offsets or mode larger than one universe.');
+        const detail = (i ? (i === 1 ? ' fine' : ' byte ' + (i + 1)) : '') + (key ? ' · ' + key : '');
+        const name = label((attribute || attr(fn, 'Name') || 'Reserved') + detail, 'Reserved');
+        slots.set(index, {
+          name,
+          role: i === 0 ? role : i === 1 ? fineRole(role) : 'off',
+          pixel: key,
+          travel,
+        });
+      });
+    }
+  }
+  return draft(
+    label(attr(fixture, 'Manufacturer'), 'Unknown'),
+    label(attr(fixture, 'Name') || attr(fixture, 'LongName'), 'GDTF fixture'),
+    label(attr(mode, 'Name'), 'DMX mode'),
+    Array.from({ length: Math.max(0, ...slots.keys()) }, (_, i) => slots.get(i + 1) ?? blank()),
+  );
+}
+
+export function importGdtf(bytes: Uint8Array): Personality[] {
+  if (bytes.length > 128 * MiB) throw Error('The GDTF file exceeds 128 MiB.');
+  let found = false;
+  const xml = unzipSync(bytes, {
+    filter: (entry) => {
+      if (entry.name !== 'description.xml') return false;
+      if (found || entry.originalSize > 12 * MiB || entry.size > 12 * MiB)
+        throw Error('Choose one GDTF description of at most 12 MiB.');
+      return (found = true);
+    },
+  })['description.xml'];
+  if (!xml?.length) throw Error('No description.xml in this GDTF archive.');
+  const source = new TextDecoder('utf-8', { fatal: true }).decode(xml);
+  if (/<!\s*(DOCTYPE|ENTITY)\b/i.test(source))
+    throw Error('Document type and entity declarations are not supported.');
+  let tags = 0;
+  for (let i = source.indexOf('<'); i !== -1; i = source.indexOf('<', i + 1))
+    if (++tags > 220000) throw Error('GDTF description too complex.');
+  const root = new DOMParser({ locator: false, onError: onWarningStopParsing }).parseFromString(
+    source,
+    'application/xml',
+  ).documentElement;
+  const fixture = child(root ?? undefined, 'FixtureType');
+  if (root?.localName !== 'GDTF' || !fixture) throw Error('Choose a GDTF fixture description.');
+  return readModes(children(child(fixture, 'DMXModes'), 'DMXMode'), (mode) => gdtfMode(fixture, mode));
+}
+
+interface Capability {
+  type?: string;
+  color?: string;
+  wheel?: string;
+  angleStart?: string;
+  angleEnd?: string;
+  switchChannels?: unknown;
+}
+interface Definition {
+  name?: string;
+  capability?: Capability;
+  capabilities?: Capability[];
+  fineChannelAliases?: string[];
+}
+interface Matrix {
+  pixelCount?: number[];
+  pixelKeys?: (string | null)[][][];
+  pixelGroups?: Record<string, unknown>;
+}
+interface MatrixInsert {
+  insert: 'matrixChannels';
+  repeatFor: string | string[];
+  channelOrder: 'perPixel' | 'perChannel';
+  templateChannels: Array<string | null>;
+}
+interface Ofl {
+  name: string;
+  manufacturer?: { name?: string } | string;
+  availableChannels?: Record<string, Definition>;
+  templateChannels?: Record<string, Definition>;
+  matrix?: Matrix;
+  modes: { name: string; channels: (string | null | MatrixInsert)[] }[];
+}
+
+function oflRole(name: string, definition: Definition): ChannelRole {
+  const caps = definition.capability ? [definition.capability] : definition.capabilities;
+  if (!Array.isArray(caps) || !caps.length || caps.some((c) => !c || c.switchChannels)) return 'off';
+  if (caps.every((c) => c.type === 'WheelSlot')) {
+    const wheel = name + ' ' + label(caps[0].wheel, '');
+    return /gobo/i.test(wheel) ? 'gobo' : /colou?r/i.test(wheel) ? 'wheel' : 'off';
+  }
+  if (caps.length !== 1) return 'off';
+  const cap = caps[0];
+  switch (cap.type) {
+    case 'Intensity':
+      return 'dimmer';
+    case 'Pan':
+      return 'pan';
+    case 'Tilt':
+      return 'tilt';
+    case 'Zoom':
+      return 'zoom';
+    case 'Focus':
+      return 'focus';
+    case 'ColorIntensity':
+      return cap.color && ['Red', 'Green', 'Blue', 'White', 'Cyan', 'Magenta', 'Yellow'].includes(cap.color)
+        ? (cap.color.toLowerCase() as ChannelRole)
+        : 'off';
+    default:
+      return 'off';
+  }
+}
+
+function oflTable(channels: Record<string, Definition> = {}) {
+  const table = new Map<string, Slot>();
+  if (typeof channels !== 'object' || !channels || Array.isArray(channels))
+    throw Error('Invalid OFL channel list.');
+  for (const [key, def] of Object.entries(channels)) {
+    const name = label(def?.name, key);
+    const role = oflRole(name, def ?? {});
+    const cap = def?.capability ?? def?.capabilities?.[0];
+    const angle = (v: unknown) => (typeof v === 'string' && v.endsWith('deg') ? Number(v.slice(0, -3)) : NaN);
+    const travel = Math.abs(angle(cap?.angleEnd) - angle(cap?.angleStart));
+    if (table.has(key)) throw Error('Ambiguous channel alias.');
+    table.set(key, { name: label(name, 'Reserved'), role, travel });
+    def?.fineChannelAliases?.forEach((alias, i) => {
+      if (table.has(alias)) throw Error('Ambiguous fine channel alias.');
+      table.set(alias, { name: label(alias, 'Fine'), role: i === 0 ? fineRole(role) : 'off' });
+    });
+  }
+  return table;
+}
+
+function pixelOrder(matrix: Matrix, order: MatrixInsert['repeatFor']): string[] {
+  if (Array.isArray(order)) {
+    if (
+      !validCount(order.length) ||
+      order.some((k) => typeof k !== 'string' || !k.length) ||
+      new Set(order).size !== order.length
+    )
+      throw Error('Check the pixel order.');
+    return order;
+  }
+  if (order === 'eachPixelGroup') return Object.keys(matrix.pixelGroups ?? {});
+  const pixels: { key: string; position: number[] }[] = [];
+  if (matrix.pixelKeys) {
+    matrix.pixelKeys.forEach((layer, z) =>
+      layer.forEach((row, y) =>
+        row.forEach((key, x) => {
+          if (key !== null) pixels.push({ key, position: [x, y, z] });
+        }),
+      ),
+    );
+  } else {
+    const dims = matrix.pixelCount;
+    if (
+      !Array.isArray(dims) ||
+      dims.length !== 3 ||
+      !dims.every(validCount) ||
+      dims[0] * dims[1] * dims[2] > 512
+    )
+      throw Error('Check the matrix dimensions.');
+    for (let z = 1; z <= dims[2]; z++)
+      for (let y = 1; y <= dims[1]; y++)
+        for (let x = 1; x <= dims[0]; x++) {
+          const position = [x, y, z];
+          const axes = position.filter((_, i) => dims[i] > 1);
+          const key = axes.length > 1 ? '(' + axes.join(', ') + ')' : String(axes[0] ?? 1);
+          pixels.push({ key, position });
+        }
+  }
+  if (!validCount(pixels.length) || new Set(pixels.map((p) => p.key)).size !== pixels.length)
+    throw Error('Check the matrix pixel keys.');
+  if (order === 'eachPixelABC') pixels.sort((a, b) => a.key.localeCompare(b.key, 'en', { numeric: true }));
+  else {
+    if (!/^eachPixel(XYZ|XZY|YXZ|YZX|ZXY|ZYX)$/.test(order)) throw Error('Unsupported matrix order.');
+    const axes = order
+      .slice(-3)
+      .split('')
+      .reverse()
+      .map((a) => 'XYZ'.indexOf(a));
+    pixels.sort((a, b) => {
+      for (const k of axes) if (a.position[k] !== b.position[k]) return a.position[k] - b.position[k];
+      return 0;
+    });
+  }
+  return pixels.map((p) => p.key);
+}
+
+export function importOfl(json: string): Personality[] {
+  if (json.length > 8 * MiB) throw Error('The OFL JSON exceeds 8 MiB.');
+  const fixture: Ofl = JSON.parse(json.replace(/^\uFEFF/, ''));
+  if (!Array.isArray(fixture?.modes) || (!fixture.availableChannels && !fixture.templateChannels))
+    throw Error('Choose one Open Fixture Library fixture JSON file.');
+  const manufacturer = label(
+    typeof fixture.manufacturer === 'string' ? fixture.manufacturer : fixture.manufacturer?.name,
+    'OFL',
+  );
+  const available = oflTable(fixture.availableChannels);
+  const templates = oflTable(fixture.templateChannels);
+  // OFL also permits a mode to spell out individual resolved keys alongside
+  // regular channels. Explicit available-channel overrides have precedence.
+  const resolved = new Map<string, Slot>();
+  if (templates.size && fixture.matrix) {
+    const pixels = [
+      ...pixelOrder(fixture.matrix, 'eachPixelXYZ'),
+      ...Object.keys(fixture.matrix.pixelGroups ?? {}),
+    ];
+    if (pixels.length * templates.size > 65536) throw Error('The OFL template table is too large.');
+    for (const [template, spec] of templates) {
+      if (!template.includes('$pixelKey')) continue;
+      for (const pixel of pixels) {
+        if (typeof pixel !== 'string' || !pixel.length || pixel.length > 128 || template.length > 256)
+          throw Error('Check OFL template and pixel names.');
+        const key = template.replaceAll('$pixelKey', () => pixel);
+        const ch = available.get(key) ?? spec;
+        resolved.set(key, {
+          ...ch,
+          name: label(
+            ch.name.replaceAll('$pixelKey', () => pixel),
+            'Reserved',
+          ),
+          pixel,
+        });
+      }
+    }
+  }
+  return readModes(fixture.modes, (mode) => {
+    if (!Array.isArray(mode?.channels) || !validCount(mode.channels.length))
+      throw Error('Invalid OFL mode length.');
+    const slots: Slot[] = [];
+    const add = (key: string | null, pixel?: string) => {
+      if (slots.length >= 512) throw Error('This mode exceeds 512 slots.');
+      if (key === null) return slots.push(blank());
+      if (typeof key !== 'string') throw Error('Invalid channel key.');
+      const fullKey = pixel ? key.replaceAll('$pixelKey', () => pixel) : key;
+      const spec = resolved.get(fullKey) ??
+        available.get(fullKey) ??
+        (pixel ? templates.get(key) : undefined) ?? { name: key, role: 'off' };
+      const name = pixel ? spec.name.replaceAll('$pixelKey', () => pixel) : spec.name;
+      slots.push({ ...spec, name: label(name, 'Reserved'), pixel: pixel || spec.pixel });
+    };
+    for (const key of mode.channels) {
+      if (key === null || typeof key === 'string') {
+        add(key as string | null);
+        continue;
+      }
+      if (
+        !key ||
+        key.insert !== 'matrixChannels' ||
+        !Array.isArray(key.templateChannels) ||
+        !validCount(key.templateChannels.length)
+      )
+        throw Error('Unknown matrix insert.');
+      const pixels = pixelOrder(fixture.matrix ?? {}, key.repeatFor);
+      if (!validCount(pixels.length) || pixels.length * key.templateChannels.length + slots.length > 512)
+        throw Error('The matrix mode must fit in 1–512 slots.');
+      if (key.channelOrder === 'perPixel') {
+        for (const pixel of pixels) for (const ch of key.templateChannels) add(ch, pixel);
+      } else if (key.channelOrder === 'perChannel') {
+        for (const ch of key.templateChannels) for (const pixel of pixels) add(ch, pixel);
+      } else throw Error('Unknown matrix channel order.');
+    }
+    return draft(manufacturer, label(fixture.name, 'OFL fixture'), label(mode.name, 'DMX mode'), slots);
+  });
+}

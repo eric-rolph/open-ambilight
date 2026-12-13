@@ -15,6 +15,8 @@ Also exposes v3.0 Companion APIs (zero extra hardware required):
   - GET  /api/info      -> LAN URL for Phone Remote QR Code
   - GET/POST /api/state -> 2-way Desktop <-> Phone state synchronization
   - GET/POST /api/alert -> Webhook alert pulse overlay (Pomodoro, Discord, Home Assistant, CI/CD)
+  - POST /api/studio/dmx[/open|/stop] -> addressed Art-Net/sACN, loopback only
+    with --studio-dmx. This reserves those two outputs for Studio until restart.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ import sys
 import threading
 import time
 import urllib.request
+from urllib.parse import urlsplit
 import uuid
 from typing import Any
 
@@ -451,12 +454,19 @@ class ArtNetBridge:
         self.ip = ip
         self.start_universe = start_universe
         self.port = port
-        self._seq = 1
+        self._sequences: dict[int, int] = {}
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if ip else None
 
     @property
     def connected(self) -> bool:
         return self._sock is not None and bool(self.ip)
+
+    def send_universe(self, universe: int, data: bytes) -> None:
+        seq = self._sequences.get(universe, 1)
+        header = b"Art-Net\x00" + struct.pack("<H", 0x5000) + struct.pack(">HBB", 14, seq, 0)
+        header += struct.pack("<H", universe) + struct.pack(">H", len(data))
+        self._sock.sendto(header + data, (self.ip, self.port))
+        self._sequences[universe] = (seq % 255) + 1
 
     def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
         if not self.connected or len(raw_bytes) < bpp:
@@ -468,17 +478,8 @@ class ArtNetBridge:
             chunk = raw_bytes[offset : offset + per_uni]
             if len(chunk) % 2 == 1:
                 chunk += b"\x00"
-            hdr = (
-                b"Art-Net\x00"
-                + struct.pack("<H", 0x5000)  # OpDmx
-                + struct.pack(">H", 14)      # ProtVer 14
-                + bytes([self._seq & 0xFF, 0])
-                + struct.pack("<H", uni)
-                + struct.pack(">H", len(chunk))
-            )
-            self._sock.sendto(hdr + chunk, (self.ip, self.port))
+            self.send_universe(uni, chunk)
             uni += 1
-        self._seq = (self._seq % 255) + 1
         return len(raw_bytes) // bpp
 
     def close(self) -> None:
@@ -495,14 +496,14 @@ class SacnBridge:
         self.start_universe = max(1, start_universe)
         self.port = port
         self._cid = uuid.uuid4().bytes
-        self._seq = 0
+        self._sequences: dict[int, int] = {}
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if ip else None
 
     @property
     def connected(self) -> bool:
         return self._sock is not None and bool(self.ip)
 
-    def _build_e131_packet(self, universe: int, dmx_data: bytes) -> bytes:
+    def _build_e131_packet(self, universe: int, dmx_data: bytes, terminate: bool = False) -> bytes:
         prop_count = 1 + len(dmx_data)  # Start code (0x00) + channel bytes
         dmp_len = 10 + prop_count
         framing_len = 77 + dmp_len
@@ -516,18 +517,12 @@ class SacnBridge:
             + self._cid
         )
         source_name = b"Open Ambilight Studio".ljust(64, b"\x00")
+        sequence = self._sequences.get(universe, 0)
         framing = (
             struct.pack(">H", 0x7000 | framing_len)
             + struct.pack(">I", 0x00000002)
             + source_name
-            + struct.pack(">BHBHBB", 100, 0, self._seq & 0xFF, 0, (universe >> 8) & 0xFF, universe & 0xFF)
-        )
-        # Note: Framing universe is big-endian uint16 right after options byte
-        framing = (
-            struct.pack(">H", 0x7000 | framing_len)
-            + struct.pack(">I", 0x00000002)
-            + source_name
-            + struct.pack(">BHBBH", 100, 0, self._seq & 0xFF, 0, universe)
+            + struct.pack(">BHBBH", 100, 0, sequence, 0x40 if terminate else 0, universe)
         )
         dmp = (
             struct.pack(">H", 0x7000 | dmp_len)
@@ -537,6 +532,11 @@ class SacnBridge:
         )
         return root + framing + dmp
 
+    def send_universe(self, universe: int, data: bytes, terminate: bool = False) -> None:
+        packet = self._build_e131_packet(universe, data, terminate)
+        self._sock.sendto(packet, (self.ip, self.port))
+        self._sequences[universe] = (self._sequences.get(universe, 0) + 1) & 0xFF
+
     def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
         if not self.connected or len(raw_bytes) < bpp:
             return 0
@@ -544,15 +544,192 @@ class SacnBridge:
         uni = self.start_universe
         for offset in range(0, len(raw_bytes), per_uni):
             chunk = raw_bytes[offset : offset + per_uni]
-            self._sock.sendto(self._build_e131_packet(uni, chunk), (self.ip, self.port))
+            self.send_universe(uni, chunk)
             uni += 1
-        self._seq = (self._seq + 1) & 0xFF
         return len(raw_bytes) // bpp
 
     def close(self) -> None:
         if self._sock:
             self._sock.close()
             self._sock = None
+
+
+STUDIO_ROUTE = "/api/studio/dmx"
+STUDIO_MAX_UNIVERSES = 4096
+STUDIO_MAX_HEADS = 8192
+STUDIO_MAX_BYTES = 8 + 514 * STUDIO_MAX_UNIVERSES + max(4 * STUDIO_MAX_HEADS, 64 * STUDIO_MAX_UNIVERSES)
+STUDIO_TIMEOUT = 2.5
+DARK = bytes(512)
+
+
+def is_local_studio_request(peer: str, host: str, origin: str | None) -> bool:
+    """Check both ends plus browser origin, independent of the LAN companion API."""
+    local = ("localhost", "127.0.0.1", "::1")
+    if peer not in ("127.0.0.1", "::1"):
+        return False
+    try:
+        for value in ["http://" + host] + ([origin] if origin is not None else []):
+            parsed = urlsplit(value)
+            if (parsed.scheme not in ("http", "https") or parsed.hostname not in local
+                    or parsed.username is not None or parsed.path or parsed.query or parsed.fragment):
+                return False
+        return True
+    except ValueError:
+        return False
+
+
+def read_dmx_frame(raw: bytes, max_universe: int) -> tuple[dict[int, bytes], dict[int, bytes]]:
+    """Validate the entire OAD1 or OAD2 packet before sending any slot. See src/studio/patch.ts."""
+    if len(raw) < 8 or raw[:4] not in (b"OAD1", b"OAD2"):
+        raise ValueError("Expected an OAD1 or OAD2 frame")
+    masked = raw[:4] == b"OAD2"
+    count, heads = struct.unpack_from(">HH", raw, 4)
+    directory = 8 + count * 514
+    if (not 1 <= count <= STUDIO_MAX_UNIVERSES or heads > STUDIO_MAX_HEADS or (masked and heads)
+            or len(raw) != directory + (count * 64 if masked else heads * 4)):
+        raise ValueError("Invalid DMX frame size")
+    data: dict[int, bytes] = {}
+    previous = 0
+    for offset in range(8, directory, 514):
+        universe, = struct.unpack_from(">H", raw, offset)
+        if not previous < universe <= max_universe:
+            raise ValueError("Universe out of range or not strictly increasing")
+        previous = universe
+        data[universe] = raw[offset + 2:offset + 514]
+
+    # Preserve reviewed mechanical channels on loss of input. A mask can only
+    # retain a live value, never introduce a different value on disconnect.
+    dark = dict.fromkeys(data, DARK)
+    if masked:
+        for i, (universe, slots) in enumerate(data.items()):
+            offset = directory + 64 * i
+            bits = int.from_bytes(raw[offset:offset + 64], "little")
+            if not bits:
+                continue
+            held = bytearray(512)
+            while bits:
+                slot = (bits & -bits).bit_length() - 1
+                held[slot] = slots[slot]
+                bits &= bits - 1
+            dark[universe] = bytes(held)
+    elif heads:
+        universes = list(data)
+        aiming: dict[int, bytearray] = {}
+        occupied: dict[int, int] = {}
+        for offset in range(directory, len(raw), 4):
+            record, slot = struct.unpack_from(">HH", raw, offset)
+            if record >= count or slot > 504:
+                raise ValueError("Invalid moving head address")
+            u = universes[record]
+            mask = 255 << slot
+            if occupied.get(u, 0) & mask:
+                raise ValueError("Overlapping moving heads")
+            occupied[u] = occupied.get(u, 0) | mask
+            if u not in aiming:
+                aiming[u] = bytearray(512)
+            aiming[u][slot:slot + 4] = data[u][slot:slot + 4]
+        dark.update({u: bytes(slots) for u, slots in aiming.items()})
+    return data, dark
+
+
+class StudioDmx:
+    """One writer, fixed destinations from CLI, and a blackout watchdog."""
+
+    def __init__(self, artnet: ArtNetBridge, sacn: SacnBridge) -> None:
+        self.artnet, self.sacn = artnet, sacn
+        self.max_universe = 32768
+        self.outputs = []
+        if artnet.connected:
+            self.outputs.append("Art-Net")
+            self.max_universe = min(self.max_universe, 32768 - artnet.start_universe)
+        if sacn.connected:
+            self.outputs.append("sACN")
+            self.max_universe = min(self.max_universe, 64000 - sacn.start_universe)
+        if not self.outputs or self.max_universe < 1 or artnet.start_universe < 0:
+            raise ValueError("Use a valid Art-Net or sACN output for Studio")
+        self._lock = threading.Lock()
+        self._dark: dict[int, bytes] = {}
+        self._token: str | None = None
+        self._last_input = self._last_send = 0.0
+        self._closed = False
+
+    def request(self, path: str, token: str, body: bytes) -> dict[str, Any]:
+        with self._lock:
+            if self._closed:
+                raise ValueError("Bridge is shutting down")
+            # Reject a delayed frame even between the server's periodic expiry checks.
+            if self._token and time.monotonic() - self._last_input >= STUDIO_TIMEOUT:
+                self._stop()
+            if path == STUDIO_ROUTE + "/open":
+                if token != "open" or body:
+                    raise ValueError("Invalid Studio handshake")
+                if self._token:
+                    raise ValueError("Studio DMX already in use. Disconnect the other desk first.")
+                self._token = uuid.uuid4().hex
+                self._last_input = time.monotonic()
+                return {"ok": True, "version": 1, "holdMask": True, "token": self._token, "outputs": self.outputs,
+                        "maxUniverse": self.max_universe, "maxUniverses": STUDIO_MAX_UNIVERSES}
+            if not self._token or token != self._token:
+                raise PermissionError("DMX session expired. Reconnect the desk.")
+            if path == STUDIO_ROUTE + "/stop" and not body:
+                self._stop()
+                return {"ok": True}
+            if path != STUDIO_ROUTE:
+                raise ValueError("Invalid DMX request")
+            data, dark = read_dmx_frame(body, self.max_universe)
+            if self._dark and self._dark.keys() != data.keys():
+                raise ValueError("Disconnect before repatching")
+            self._dark = dark
+            self._transmit(data)
+            self._last_input = time.monotonic()
+            return {"ok": True, "universes": len(data)}
+
+    def _transmit(self, data: dict[int, bytes], terminate: bool = False) -> None:
+        # Bound each stream to 40 complete frames/s, including repeated blackouts.
+        wait = self._last_send + 0.025 - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        self._last_send = time.monotonic()
+        failure = None
+        for u, slots in data.items():
+            if not terminate and self.artnet.connected:
+                try:
+                    self.artnet.send_universe(self.artnet.start_universe + u - 1, slots)
+                except OSError as exc:
+                    failure = exc
+            if self.sacn.connected:
+                try:
+                    self.sacn.send_universe(self.sacn.start_universe + u - 1, slots, terminate)
+                except OSError as exc:
+                    failure = exc
+        if failure:
+            raise failure
+
+    def _stop(self) -> None:
+        self._token = None
+        dark, self._dark = self._dark, {}
+        if not dark:
+            return
+        failure = None
+        # E1.31 receivers ignore levels in termination packets. First send real
+        # dark data redundantly, then three termination packets on each stream.
+        for step in range(6 if self.sacn.connected else 3):
+            try:
+                self._transmit(dark, terminate=step >= 3)
+            except OSError as exc:
+                failure = exc
+        if failure:
+            raise failure
+
+    def expire(self, closing: bool = False) -> None:
+        with self._lock:
+            if closing:
+                self._closed = True
+            if self._token and (closing or time.monotonic() - self._last_input >= STUDIO_TIMEOUT):
+                try:
+                    self._stop()
+                except OSError as exc:
+                    print(f"Studio blackout failed: {exc}", file=sys.stderr)
 
 
 def _avg_rgb(raw_bytes: bytes, bpp: int = 3) -> tuple[int, int, int]:
@@ -1052,6 +1229,12 @@ class AudioSpectrumCapture:
 
 class ReusableThreadingHTTPServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = True
+    studio: StudioDmx | None = None
+
+    def service_actions(self) -> None:
+        super().service_actions()
+        if self.studio is not None:
+            self.studio.expire()
 
 
 def make_handler(
@@ -1071,6 +1254,7 @@ def make_handler(
     audio_capture: AudioSpectrumCapture,
     lan_url: str,
     port: int,
+    studio: StudioDmx | None = None,
 ):
     outputs = [
         msi_bridge,
@@ -1078,8 +1262,8 @@ def make_handler(
         serial_bridge,
         wled_bridge,
         ddp_bridge,
-        artnet_bridge,
-        sacn_bridge,
+        # Keep legacy /api/frame from overwriting an addressed desk patch.
+        *([artnet_bridge, sacn_bridge] if studio is None else []),
         govee_bridge,
         lifx_bridge,
         ha_bridge,
@@ -1091,16 +1275,33 @@ def make_handler(
 
         def log_message(self, format: str, *args: Any) -> None:
             if args and isinstance(args[0], str):
-                if any(p in args[0] for p in ("/api/frame", "/api/telemetry", "/api/state", "/api/alert", "/api/audio")):
+                if any(p in args[0] for p in ("/api/frame", "/api/telemetry", "/api/state", "/api/alert", "/api/audio", STUDIO_ROUTE)):
                     return
             super().log_message(format, *args)
 
+        def _local_studio(self) -> bool:
+            return is_local_studio_request(
+                self.client_address[0], self.headers.get("Host", ""), self.headers.get("Origin"),
+            )
+
         def _cors_headers(self) -> None:
+            if self.path.startswith(STUDIO_ROUTE):
+                self.send_header("Cache-Control", "no-store")
+                if self._local_studio() and self.headers.get("Origin"):
+                    self.send_header("Access-Control-Allow-Origin", self.headers["Origin"])
+                    self.send_header("Vary", "Origin")
+                    self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+                    self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Studio-Session")
+                    self.send_header("Access-Control-Max-Age", "600")
+                return
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Bytes-Per-Pixel")
 
         def do_OPTIONS(self) -> None:
+            if self.path.startswith(STUDIO_ROUTE) and not self._local_studio():
+                self.send_error(403)
+                return
             self.send_response(204)
             self._cors_headers()
             self.end_headers()
@@ -1131,9 +1332,9 @@ def make_handler(
                         "wled_ip": wled_bridge.ip,
                         "ddp_connected": ddp_bridge.connected,
                         "ddp_ip": ddp_bridge.ip,
-                        "artnet_connected": artnet_bridge.connected,
+                        "artnet_connected": studio is None and artnet_bridge.connected,
                         "artnet_ip": artnet_bridge.ip,
-                        "sacn_connected": sacn_bridge.connected,
+                        "sacn_connected": studio is None and sacn_bridge.connected,
                         "sacn_ip": sacn_bridge.ip,
                         "govee_connected": govee_bridge.connected,
                         "govee_ip": govee_bridge.ip,
@@ -1174,6 +1375,34 @@ def make_handler(
             super().do_GET()
 
         def do_POST(self) -> None:
+            if self.path.startswith(STUDIO_ROUTE):
+                if not self._local_studio():
+                    self._send_json({"error": "Studio DMX requires a local page and bridge"}, 403)
+                    return
+                if studio is None:
+                    self._send_json({"error": "Start the bridge with --studio-dmx and --artnet-ip or --sacn-ip."}, 503)
+                    return
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                    token = self.headers.get("X-Studio-Session")
+                    if not token or self.headers.get_content_type() != "application/octet-stream":
+                        raise PermissionError("Missing Studio DMX headers")
+                    if not 0 <= length <= STUDIO_MAX_BYTES or self.headers.get("Transfer-Encoding"):
+                        raise ValueError("Invalid DMX body length")
+                    self.connection.settimeout(2)
+                    body = self.rfile.read(length)
+                    if len(body) != length:
+                        raise ValueError("Incomplete DMX body")
+                    result = studio.request(self.path, token, body)
+                except PermissionError as exc:
+                    self._send_json({"error": str(exc)}, 403)
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, 400)
+                except OSError as exc:
+                    self._send_json({"error": str(exc)}, 502)
+                else:
+                    self._send_json(result)
+                return
             if self.path == "/api/state":
                 try:
                     length = int(self.headers.get("Content-Length") or 0)
@@ -1216,6 +1445,9 @@ def make_handler(
                 return
 
             if not any(out.connected for out in outputs):
+                if studio is not None:
+                    self._send_json({"error": "Art-Net and sACN are reserved for Studio DMX."}, status=503)
+                    return
                 self._send_json(
                     {"error": "No hardware attached (pass --msi-jargb, --openrgb, --serial-port, --wled-ip, --ddp-ip, --artnet-ip, or --sacn-ip)"},
                     status=503,
@@ -1251,6 +1483,20 @@ def make_handler(
 
 
 def start_server(args: argparse.Namespace) -> None:
+    if args.studio_dmx:
+        if not (args.artnet_ip or args.sacn_ip):
+            raise SystemExit("--studio-dmx requires --artnet-ip and/or --sacn-ip")
+        if not 0 <= args.artnet_universe < 32768 or not 1 <= args.sacn_universe <= 63999:
+            raise SystemExit("Invalid universe. Use 0–32767 for Art-Net or 1–63999 for sACN.")
+        # Pin CLI targets once. A resolver delay inside the per-universe send loop
+        # would stall both the frame and its blackout watchdog.
+        try:
+            if args.artnet_ip:
+                args.artnet_ip = socket.gethostbyname(args.artnet_ip)
+            if args.sacn_ip:
+                args.sacn_ip = socket.gethostbyname(args.sacn_ip)
+        except OSError as exc:
+            raise SystemExit(f"Cannot resolve Studio DMX destination: {exc}") from exc
     dist_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist")
     serial_bridge = SerialBridge(port=args.serial_port, baudrate=args.baud, protocol=args.serial_protocol)
     msi_bridge = Msi761Bridge(header=args.msi_jargb, hw_leds=args.msi_leds, hidapi_dll=args.hidapi_dll)
@@ -1265,6 +1511,7 @@ def start_server(args: argparse.Namespace) -> None:
     ddp_bridge = DdpBridge(ip=args.ddp_ip)
     artnet_bridge = ArtNetBridge(ip=args.artnet_ip, start_universe=args.artnet_universe)
     sacn_bridge = SacnBridge(ip=args.sacn_ip, start_universe=args.sacn_universe)
+    studio = StudioDmx(artnet_bridge, sacn_bridge) if args.studio_dmx else None
     govee_bridge = GoveeLanBridge(ip=args.govee_ip)
     lifx_bridge = LifxLanBridge(ip=args.lifx_ip)
     ha_bridge = HomeAssistantBridge(url=args.ha_url, token=args.ha_token, entity_id=args.ha_entity)
@@ -1296,6 +1543,8 @@ def start_server(args: argparse.Namespace) -> None:
         print(f"  [+] Art-Net DMX:     {args.artnet_ip}:6454 (start universe {args.artnet_universe})")
     if sacn_bridge.connected:
         print(f"  [+] sACN / E1.31:    {args.sacn_ip}:5568 (start universe {args.sacn_universe})")
+    if studio:
+        print("  [+] Art-Net/sACN reserved for Studio DMX on localhost. Disconnect before repatching.")
     if govee_bridge.connected:
         print(f"  [+] Govee LAN UDP:   {args.govee_ip}:4003")
     if lifx_bridge.connected:
@@ -1324,13 +1573,17 @@ def start_server(args: argparse.Namespace) -> None:
         audio_capture,
         lan_url,
         args.port,
+        studio,
     )
     try:
         with ReusableThreadingHTTPServer(("0.0.0.0", args.port), handler) as httpd:
+            httpd.studio = studio
             httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if studio:
+            studio.expire(closing=True)
         telemetry.stop()
         audio_capture.close()
         for b in all_bridges:
@@ -1355,6 +1608,7 @@ if __name__ == "__main__":
     parser.add_argument("--wled-ip", default=None, help="WLED controller IP for 60 FPS Realtime UDP (port 21324)")
     parser.add_argument("--ddp-ip", default=None, help="DDP controller IP for 60 FPS UDP (port 4048)")
     parser.add_argument("--artnet-ip", default=None, help="Art-Net DMX controller IP (port 6454)")
+    parser.add_argument("--studio-dmx", action="store_true", help="Reserve Art-Net/sACN for addressed Studio output from localhost")
     parser.add_argument("--artnet-universe", type=int, default=0, help="Art-Net starting universe (default: 0)")
     parser.add_argument("--sacn-ip", default=None, help="sACN / E1.31 controller IP (port 5568)")
     parser.add_argument("--sacn-universe", type=int, default=1, help="sACN starting universe (default: 1)")

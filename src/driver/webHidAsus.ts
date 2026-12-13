@@ -159,7 +159,8 @@ export class WebHidAsusDriver {
     brightness: number,
     colorOrder: ColorOrder = 'RGB',
     applyGamma = true,
-    extra: Partial<FrameEncodeOptions> = {}
+    extra: Partial<FrameEncodeOptions> = {},
+    immediate = false
   ): Promise<void> {
     if (!this.device || this.status !== 'connected' || this.isWriting || pixels.length === 0) {
       return;
@@ -195,8 +196,9 @@ export class WebHidAsusDriver {
         this.txCount = 0;
         this.lastTxFpsTime = now;
       }
-    } catch {
+    } catch (error) {
       this.consecutiveErrors++;
+      if (immediate) throw error;
       if (this.consecutiveErrors >= 5) {
         this.isWriting = false;
         await this.disconnect();

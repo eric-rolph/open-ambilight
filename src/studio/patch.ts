@@ -1,0 +1,431 @@
+import type { Fixture } from './model';
+import { holdRoles, personalityProfile, validatePersonality, type Personality } from './personalities';
+
+export const MAX_UNIVERSE = 32768;
+const MAX_PIXELS = 250000;
+const MAX_FIXTURES = 8192;
+const CHANNELS = { rgb: 3, rgbw: 4, dimmer: 1, head: 8 } as const;
+const RECORD_SIZE = 514;
+const HEADER_SIZE = 8;
+
+interface Span {
+  universe: number;
+  channel: number;
+  count: number;
+  offset: number;
+}
+
+export interface PatchRow {
+  id: string;
+  channels: number;
+  endUniverse: number;
+  endChannel: number;
+  errors: string[];
+  fixture: Fixture;
+  spans: Span[];
+  custom?: CustomMode;
+}
+interface CustomMode {
+  mode: Personality;
+  hold: boolean;
+  /** Index 0 is master. Other indices correspond to one-based cells. */
+  dimmers: Uint8Array;
+  whites: Uint8Array;
+}
+
+export interface Patch {
+  valid: boolean;
+  errors: string[];
+  rows: PatchRow[];
+  universes: number[];
+  channels: number;
+  pixels: number;
+  layoutKey: string;
+  headCount: number;
+  requiresReview: boolean;
+  holdMask?: Uint8Array;
+}
+
+export type Aim = { pan: number; tilt: number; zoom?: number; focusDistance?: number };
+export type Aims = ReadonlyMap<string, Aim>;
+export type Colors = ReadonlyMap<string, Uint8Array>;
+
+function channelWidth(f: Fixture): number {
+  if (f.personality !== undefined) {
+    const n = f.personality?.channels?.length;
+    return validInteger(n, 512) ? n : 0;
+  }
+  return Object.hasOwn(CHANNELS, f.profile) ? CHANNELS[f.profile] : 0;
+}
+
+function validInteger(n: number, max: number): boolean {
+  return Number.isInteger(n) && n >= 1 && n <= max;
+}
+
+/** A pixel or head is indivisible. Pad an incomplete tail of a universe with zeroes. */
+function split(universe: number, channel: number, count: number, width: number): Span[] {
+  const spans: Span[] = [];
+  while (count > 0) {
+    const fit = Math.floor((513 - channel) / width);
+    if (fit > 0) {
+      const n = Math.min(count, fit);
+      spans.push({ universe, channel, count: n, offset: 0 });
+      count -= n;
+    }
+    universe++;
+    channel = 1;
+  }
+  return spans;
+}
+
+/** Returns a new patch in fixture order. Disabled fixtures keep their allocation. */
+export function autoPatch(fixtures: readonly Fixture[], universe = 1, channel = 1): Fixture[] {
+  if (!validInteger(universe, MAX_UNIVERSE) || !validInteger(channel, 512)) {
+    throw new RangeError('Use universe 1–32768 and channel 1–512.');
+  }
+  return fixtures.map((f) => {
+    const width = channelWidth(f);
+    if (!width || !validInteger(f.ledCount, MAX_PIXELS)) {
+      return { ...f, dmxUniverse: universe, dmxChannel: channel };
+    }
+    const spans = split(universe, channel, f.personality ? 1 : f.ledCount, width);
+    const last = spans[spans.length - 1];
+    universe = last.universe;
+    channel = last.channel + last.count * width;
+    if (channel > 512) {
+      universe++;
+      channel = 1;
+    }
+    return { ...f, dmxUniverse: spans[0].universe, dmxChannel: spans[0].channel };
+  });
+}
+
+/** Compile once per edit. Each span has a byte offset into the final packed frame. */
+export function buildPatch(fixtures: readonly Fixture[]): Patch {
+  const ids = new Map<string, PatchRow>();
+  const occupied = new Set<number>();
+  const intervals: { row: PatchRow; start: number; end: number }[] = [];
+  const errors: string[] = [];
+  let channels = 0,
+    pixels = 0,
+    headCount = 0;
+  if (fixtures.length === 0) errors.push('Add a fixture to patch the show.');
+  if (fixtures.length > MAX_FIXTURES) errors.push('A patch supports up to 8,192 fixtures.');
+
+  const rows = fixtures.map((f, index): PatchRow => {
+    const width = channelWidth(f);
+    const { dmxUniverse: u, dmxChannel: c, ledCount: count } = f;
+    const row: PatchRow = {
+      id: f.id,
+      channels: 0,
+      endUniverse: u,
+      endChannel: c,
+      errors: [],
+      fixture: f,
+      spans: [],
+    };
+    const duplicate = ids.get(f.id);
+    if (!f.id) row.errors.push('Missing fixture ID.');
+    if (duplicate) {
+      if (!duplicate.errors.includes('Duplicate ID.')) duplicate.errors.push('Duplicate ID.');
+      row.errors.push('Duplicate ID.');
+    } else ids.set(f.id, row);
+    if (f.personality !== undefined) {
+      try {
+        validatePersonality(f.personality);
+        if (f.personality.cells !== count || f.profile !== personalityProfile(f.personality))
+          throw Error('Reapply this mode to match its profile and cell count.');
+        // Freeze the reviewed assignments into this patch, independent of editor drafts.
+        const mode = structuredClone(f.personality);
+        const dimmers = new Uint8Array(count + 1);
+        const whites = new Uint8Array(count + 1);
+        for (const ch of mode.channels) {
+          if (ch.role === 'dimmer') dimmers[ch.cell ?? 0] = 1;
+          if (ch.role === 'white') whites[ch.cell ?? 0] = 1;
+        }
+        const hold = mode.channels.some((ch) => holdRoles.has(ch.role));
+        row.custom = { mode, hold, dimmers, whites };
+        if (hold) headCount++;
+      } catch (error) {
+        row.errors.push(error instanceof Error ? error.message : 'Check the channel mapping.');
+      }
+    } else if (!width) row.errors.push('Unknown channel profile.');
+    if (!validInteger(count, MAX_PIXELS)) row.errors.push('Use 1–250,000 pixels.');
+    else {
+      row.channels = width * (f.personality ? 1 : count);
+      channels += row.channels;
+      pixels += count;
+    }
+    if (!f.personality && f.profile === 'head') {
+      headCount++;
+      if (count !== 1) row.errors.push('An 8-channel head must have one pixel.');
+    }
+    if (f.profile === 'dimmer' && count !== 1) row.errors.push('A dimmer must have one pixel.');
+    if (!validInteger(u, MAX_UNIVERSE)) row.errors.push('Use universe 1–32768.');
+    if (!validInteger(c, 512)) row.errors.push('Use channel 1–512.');
+    else if (c + width > 513)
+      row.errors.push(
+        f.personality
+          ? 'The full fixture mode must fit in one universe.'
+          : 'The first pixel must fit in this universe.',
+      );
+    if (row.errors.length || pixels > MAX_PIXELS || index >= MAX_FIXTURES) return row;
+
+    row.spans = split(u, c, f.personality ? 1 : count, width);
+    const last = row.spans[row.spans.length - 1];
+    row.endUniverse = last.universe;
+    row.endChannel = last.channel + width * last.count - 1;
+    if (row.endUniverse > MAX_UNIVERSE) {
+      row.errors.push('Address exceeds universe 32768.');
+      row.spans = [];
+      return row;
+    }
+    for (const span of row.spans) {
+      occupied.add(span.universe);
+      const start = (span.universe - 1) * 512 + span.channel - 1;
+      intervals.push({ row, start, end: start + span.count * width });
+    }
+    return row;
+  });
+  if (pixels > MAX_PIXELS) errors.push('A patch supports up to 250,000 pixels.');
+
+  // The interval with the furthest end catches nested as well as adjacent overlaps.
+  intervals.sort((a, b) => a.start - b.start);
+  let previous: (typeof intervals)[number] | undefined;
+  for (const part of intervals) {
+    if (previous && part.start < previous.end) {
+      const location = `Overlap at ${1 + Math.floor(part.start / 512)}.${1 + (part.start % 512)}.`;
+      if (!part.row.errors.length) part.row.errors.push(location);
+      if (!previous.row.errors.length) previous.row.errors.push(location);
+    }
+    if (!previous || previous.end < part.end) previous = part;
+  }
+  const universes = Array.from(occupied).sort((a, b) => a - b);
+  const offsets = new Map(universes.map((u, i) => [u, HEADER_SIZE + i * RECORD_SIZE + 2]));
+  rows.forEach((row, i) => {
+    for (const span of row.spans) span.offset = offsets.get(span.universe)! + span.channel - 1;
+    for (const error of row.errors) errors.push(`Fixture ${i + 1} · ${error}`);
+  });
+  const requiresReview = fixtures.some((f) => f.personality !== undefined);
+  const holdMask = requiresReview && !errors.length ? makeHoldMask(rows, universes.length) : undefined;
+  const layoutKey = JSON.stringify(
+    rows.map(({ fixture: f, custom }) => [
+      f.id,
+      f.profile,
+      f.ledCount,
+      f.dmxUniverse,
+      f.dmxChannel,
+      custom?.mode,
+    ]),
+  );
+  return {
+    valid: !errors.length,
+    errors,
+    rows,
+    universes,
+    channels,
+    pixels,
+    layoutKey,
+    headCount,
+    requiresReview,
+    holdMask,
+  };
+}
+
+/** OAD2 stores one bit per slot, least significant bit first, for holding
+ * mechanical channels on disconnect. No color, dimmer or arbitrary fixed slots. */
+function makeHoldMask(rows: PatchRow[], count: number): Uint8Array {
+  const mask = new Uint8Array(count * 64);
+  for (const { fixture, custom, spans } of rows) {
+    if (!custom?.hold && fixture.profile !== 'head') continue;
+    const { channel, offset } = spans[0];
+    const base = Math.floor((offset - HEADER_SIZE) / RECORD_SIZE) * 512 + channel - 1;
+    const n = custom ? custom.mode.channels.length : 4;
+    for (let i = 0; i < n; i++) {
+      if (!custom || holdRoles.has(custom.mode.channels[i].role))
+        mask[(base + i) >> 3] |= 1 << ((base + i) & 7);
+    }
+  }
+  return mask;
+}
+
+function angle(value: number, range: number): number {
+  const unit = Number.isFinite(value) ? Math.max(-1, Math.min(1, value / range)) : 0;
+  return Math.round((unit + 1) * 32767.5);
+}
+
+const byte = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255);
+
+function writeCustom(frame: Uint8Array, offset: number, custom: CustomMode, aim: Aim, rgb?: Uint8Array) {
+  const { mode, dimmers, whites } = custom;
+  const pan = angle(aim.pan, mode.panRange / 2);
+  const tilt = angle(aim.tilt, mode.tiltRange / 2);
+  let red = 0,
+    green = 0,
+    blue = 0;
+  if (rgb)
+    for (let i = 0; i < rgb.length; i += 3) {
+      red = Math.max(red, rgb[i]);
+      green = Math.max(green, rgb[i + 1]);
+      blue = Math.max(blue, rgb[i + 2]);
+    }
+  const master = Math.max(red, green, blue);
+  for (const ch of mode.channels) {
+    const slot = offset++;
+    // Wheel positions are manufacturer-specific and may share ranges with macros.
+    // Never infer their bytes from a generic visual gobo or from an RGB triplet.
+    switch (ch.role) {
+      case 'off':
+        continue;
+      case 'pan':
+        frame[slot] = pan >> 8;
+        continue;
+      case 'panFine':
+        frame[slot] = pan & 255;
+        continue;
+      case 'tilt':
+        frame[slot] = tilt >> 8;
+        continue;
+      case 'tiltFine':
+        frame[slot] = tilt & 255;
+        continue;
+      case 'zoom':
+        frame[slot] = byte(((aim.zoom ?? 2) - 2) / 58);
+        continue;
+      case 'focus':
+        frame[slot] = byte(aim.focusDistance ?? 0);
+        continue;
+      case 'gobo':
+      case 'wheel':
+        frame[slot] = ch.value ?? 0;
+        continue;
+      case 'fixed':
+        frame[slot] = rgb ? (ch.value ?? 0) : 0;
+        continue;
+    }
+    if (!rgb || !master) continue;
+    const cell = ch.cell ?? 0;
+    const src = (cell - 1) * 3;
+    const r = cell ? rgb[src] : red;
+    const g = cell ? rgb[src + 1] : green;
+    const b = cell ? rgb[src + 2] : blue;
+    const peak = Math.max(r, g, b);
+    // Compensate for master and cell dimmers so brightness is applied exactly once.
+    if (ch.role === 'dimmer') {
+      frame[slot] = cell && dimmers[0] ? Math.round((255 * peak) / master) : peak;
+      continue;
+    }
+    const divisor = cell && dimmers[cell] ? peak : dimmers[0] ? master : 255;
+    if (!divisor) continue;
+    const white = whites[cell] ? Math.min(r, g, b) : 0;
+    switch (ch.role) {
+      case 'red':
+        frame[slot] = byte((r - white) / divisor);
+        break;
+      case 'green':
+        frame[slot] = byte((g - white) / divisor);
+        break;
+      case 'blue':
+        frame[slot] = byte((b - white) / divisor);
+        break;
+      case 'white':
+        frame[slot] = byte(white / divisor);
+        break;
+      case 'cyan':
+        frame[slot] = byte(1 - r / divisor);
+        break;
+      case 'magenta':
+        frame[slot] = byte(1 - g / divisor);
+        break;
+      case 'yellow':
+        frame[slot] = byte(1 - b / divisor);
+        break;
+    }
+  }
+}
+
+/**
+ * OAD1, u16 universe count, u16 head count. Each record is u16 one-based universe
+ * then 512 slots. The trailing head directory gives zero-based record and slot
+ * indices (two u16s) so the bridge can preserve aim during a loss of control.
+ * OAD2 leaves the final header field at zero and appends a 64-byte hold
+ * mask per universe instead of the head directory. See bridge.read_dmx_frame.
+ * All integers are big-endian. Reuse the previous buffer only after fetch copies it.
+ */
+export function encodeDmx(
+  patch: Patch,
+  colors: Colors,
+  blackout = false,
+  aims?: Aims,
+  reuse?: Uint8Array<ArrayBuffer>,
+): Uint8Array<ArrayBuffer> {
+  if (!patch.valid) throw new Error(patch.errors[0]);
+  const directory = HEADER_SIZE + patch.universes.length * RECORD_SIZE;
+  const size = directory + (patch.holdMask?.length ?? patch.headCount * 4);
+  const frame = reuse?.length === size ? reuse.fill(0) : new Uint8Array(size);
+  const view = new DataView(frame.buffer, frame.byteOffset, frame.length);
+  view.setUint32(0, patch.holdMask ? 0x4f414432 : 0x4f414431);
+  view.setUint16(4, patch.universes.length);
+  if (patch.holdMask) frame.set(patch.holdMask, directory);
+  else view.setUint16(6, patch.headCount);
+  patch.universes.forEach((u, i) => view.setUint16(HEADER_SIZE + i * RECORD_SIZE, u));
+
+  let entry = directory;
+  for (const { fixture, spans, id, custom } of patch.rows) {
+    const rgb = colors.get(id);
+    const live = !blackout && fixture.enabled && rgb && rgb.length === fixture.ledCount * 3;
+    if (custom) {
+      if (fixture.enabled || aims?.has(id))
+        writeCustom(frame, spans[0].offset, custom, aims?.get(id) ?? fixture, live ? rgb : undefined);
+      continue;
+    }
+    if (fixture.profile === 'head') {
+      const { channel, offset } = spans[0];
+      if (!patch.holdMask) {
+        view.setUint16(entry, Math.floor((offset - HEADER_SIZE) / RECORD_SIZE));
+        view.setUint16(entry + 2, channel - 1);
+        entry += 4;
+      }
+      // Newly imported, unverified heads start muted with zeroes in every slot.
+      // A previously active head retains its last aim in DmxOutput while muted.
+      if (!fixture.enabled && !aims?.has(id)) continue;
+      const aim = aims?.get(id) ?? fixture;
+      view.setUint16(offset, angle(aim.pan, 180));
+      view.setUint16(offset + 2, angle(aim.tilt, 90));
+      if (live) {
+        const dimmer = Math.max(rgb[0], rgb[1], rgb[2]);
+        frame[offset + 4] = dimmer;
+        if (dimmer) {
+          for (let i = 0; i < 3; i++) frame[offset + 5 + i] = Math.round((rgb[i] * 255) / dimmer);
+        }
+      }
+      continue;
+    }
+    if (!live) continue;
+    let src = 0;
+    for (const span of spans) {
+      let dest = span.offset;
+      const end = src + span.count * 3;
+      if (fixture.profile === 'rgb') {
+        frame.set(rgb.subarray(src, end), dest);
+        src = end;
+        continue;
+      }
+      while (src < end) {
+        const r = rgb[src++],
+          g = rgb[src++],
+          b = rgb[src++];
+        if (fixture.profile === 'dimmer') {
+          frame[dest++] = Math.max(r, g, b);
+        } else {
+          const white = Math.min(r, g, b);
+          frame[dest++] = r - white;
+          frame[dest++] = g - white;
+          frame[dest++] = b - white;
+          frame[dest++] = white;
+        }
+      }
+    }
+  }
+  return frame;
+}

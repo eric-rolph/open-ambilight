@@ -1,0 +1,551 @@
+import {
+  analyzeSpectrumBins,
+  AudioReactiveDriver,
+  createAgcOnsetState,
+  EMPTY_AUDIO_ANALYSIS,
+} from '../driver/audioReactive';
+import { BridgeClientDriver } from '../driver/bridgeClient';
+import type { AudioAnalysisFrame } from '../types';
+import { DEMO_RATE, NIGHTFALL_LENGTH, Nightfall } from './nightfall';
+import { PCInput } from './pcAudio';
+
+export type StudioSource = 'demo' | 'file' | 'mic' | 'system' | 'bridge' | 'spotify';
+export const isLauncher = () => globalThis.location?.origin === 'http://127.0.0.1:5191';
+
+const PEAK_COUNT = 1024;
+const titles = {
+  demo: 'Nightfall',
+  file: 'Local track',
+  mic: 'Microphone',
+  system: 'PC audio',
+  bridge: 'Bridge input',
+  spotify: 'Spotify Desktop',
+};
+const now = () => performance.now() / 1000;
+
+// The silent demo never creates an AudioContext. Its overview follows the score envelopes.
+function scorePeaks(score: Nightfall): Float32Array {
+  return Float32Array.from({ length: PEAK_COUNT }, (_, i) => {
+    const a = score.analysis((i * NIGHTFALL_LENGTH) / PEAK_COUNT, 1);
+    return Math.min(1, 0.04 + a.overall * 0.8 + a.kickOnset * 0.21 + a.bands5[0] * 0.15);
+  });
+}
+
+// Preserve peaks across every channel, even if stereo inputs are out of phase.
+// Periodically yield to keep drawing and cue output responsive during a large import.
+async function filePeaks(buffer: AudioBuffer, cancelled: () => boolean): Promise<Float32Array> {
+  const peaks = new Float32Array(PEAK_COUNT);
+  let max = 0,
+    since = performance.now();
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const channel = buffer.getChannelData(c);
+    for (let i = 0; i < PEAK_COUNT; i++) {
+      const from = Math.floor((i * channel.length) / PEAK_COUNT);
+      const end = Math.max(from + 1, Math.floor(((i + 1) * channel.length) / PEAK_COUNT));
+      let peak = peaks[i];
+      for (let j = from; j < end; j++) peak = Math.max(peak, Math.abs(channel[j]));
+      peaks[i] = peak;
+      max = Math.max(max, peak);
+      if (performance.now() - since > 8) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        if (cancelled()) return peaks;
+        since = performance.now();
+      }
+    }
+  }
+  if (max > 0) for (let i = 0; i < peaks.length; i++) peaks[i] /= max;
+  return peaks;
+}
+
+function openContext() {
+  if (typeof AudioContext === 'undefined') throw new Error('Audio playback requires Web Audio support.');
+  return new AudioContext();
+}
+
+/** Playback output is downstream of the FFT, so muting monitors never cuts the light show. */
+class Playback {
+  readonly gain: GainNode;
+  readonly analyser: AnalyserNode;
+  readonly spectrum = new Uint8Array(256);
+  buffer?: AudioBuffer;
+  node?: AudioBufferSourceNode;
+
+  constructor(readonly context: AudioContext) {
+    this.analyser = context.createAnalyser();
+    this.analyser.fftSize = this.spectrum.length * 2;
+    this.analyser.smoothingTimeConstant = 0.5;
+    this.gain = context.createGain();
+    this.analyser.connect(this.gain).connect(context.destination);
+  }
+
+  start(offset: number, loop: boolean, muted: boolean) {
+    this.stop();
+    if (!this.buffer) return;
+    this.node = this.context.createBufferSource();
+    this.node.buffer = this.buffer;
+    this.node.loop = loop;
+    this.gain.gain.cancelScheduledValues(this.context.currentTime);
+    this.gain.gain.value = muted ? 0 : 1;
+    this.node.connect(this.analyser);
+    this.node.start(0, offset);
+  }
+
+  stop() {
+    this.node?.stop();
+    this.node?.disconnect();
+    this.node = undefined;
+  }
+
+  close() {
+    this.stop();
+    void this.context.close().catch(() => {});
+  }
+}
+
+/** One transport for rehearsal, local tracks and live FFT feeds. All public times are seconds. */
+export class StudioAudio {
+  private score = new Nightfall();
+  private mix?: Worker;
+  private playback?: Playback;
+  private driver?: AudioReactiveDriver;
+  private pc?: PCInput;
+  private heardAt = -Infinity;
+  private readonly bridge = new BridgeClientDriver();
+  private bridgeUrl = 'http://localhost:8080';
+  private nextPoll = 0;
+  private bridgeLastSeen = 0;
+  // Uncompressed dynamics for the director, before the level follower normalizes quiet passages.
+  meter?: ArrayLike<number>;
+  get inputStatus() {
+    if (this.seekable) return this.title;
+    const label = titles[this.source];
+    if (!this.playing) return label + ' · Paused';
+    if (this.pc?.interrupted) return label + ' · Sharing muted';
+    return label + (performance.now() - this.heardAt > 1250 ? ' · Waiting for sound' : ' · Listening');
+  }
+  get fileBuffer() {
+    return this.source === 'file' ? this.playback?.buffer : undefined;
+  }
+
+  private revision = 0;
+  private agc = createAgcOnsetState();
+  private last = EMPTY_AUDIO_ANALYSIS;
+  private position = 0;
+  private length = NIGHTFALL_LENGTH;
+  private started = now();
+  private repeat = true;
+  private override = 0;
+  private beatOffset = 0;
+  private taps: number[] = [];
+
+  source: StudioSource = 'demo';
+  title = titles.demo;
+  peaks: Float32Array = scorePeaks(this.score);
+  sensitivity = 1;
+  playing = true;
+  muted = true;
+  loading = false;
+
+  constructor(private readonly onError: (message: string) => void = () => {}) {}
+
+  get seekable() {
+    return this.source === 'demo' || this.source === 'file';
+  }
+  get duration() {
+    return this.length;
+  }
+
+  setLiveDuration(seconds: number, position?: number) {
+    if (
+      this.seekable ||
+      (seconds === this.length && position === undefined) ||
+      !Number.isFinite(seconds) ||
+      seconds < 1
+    )
+      return;
+    this.position =
+      position === undefined ? this.time % seconds : Math.min(seconds - 0.001, Math.max(0, position));
+    this.started = this.clock();
+    this.length = seconds;
+  }
+  get bpm() {
+    return this.source === 'demo' ? this.score.bpm : this.override || this.last.bpmEstimate;
+  }
+  get manualTempo() {
+    return this.source === 'demo' || !!this.override;
+  }
+  get loop() {
+    return this.repeat;
+  }
+  set loop(enabled: boolean) {
+    this.position = this.time;
+    this.started = this.clock();
+    this.repeat = enabled;
+    if (this.playback?.node) this.playback.node.loop = enabled;
+  }
+
+  private clock() {
+    // Buffered music uses the DAC-bound audio clock. Silent and captured sources use monotonic time.
+    return this.playback?.node ? this.playback.context.currentTime : now();
+  }
+
+  get time() {
+    if (!this.playing) return this.position;
+    const t = this.position + Math.max(0, this.clock() - this.started);
+    return this.repeat ? t % this.duration : Math.min(t, this.duration);
+  }
+
+  /** Select a new source atomically. Older pickers and decodes cannot replace a newer selection. */
+  async select(source: StudioSource, input?: File | string): Promise<boolean> {
+    return this.open(source, input, false);
+  }
+
+  private async spectrum(source: StudioSource, url: string, opening = false) {
+    if (!isLauncher()) return null;
+    if (source !== 'spotify') return this.bridge.fetchAudioSpectrum(url);
+    try {
+      const response = await fetch('http://127.0.0.1:5192/api/spotify', {
+        method: 'POST',
+        headers: { 'X-Studio-Input': 'spotify' },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(opening ? 6500 : 500),
+      });
+      if (!response.ok) return null;
+      const result = await response.json();
+      if (!Array.isArray(result.bins)) return null;
+      return {
+        active: result.active === true,
+        bins: result.bins as number[],
+        device: titles.spotify,
+        error: String(result.error || ''),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private async open(
+    source: StudioSource,
+    input: File | string | undefined,
+    resume: boolean,
+  ): Promise<boolean> {
+    const request = ++this.revision;
+    const stale = () => request !== this.revision;
+    this.loading = true;
+    let playback: Playback | undefined;
+    let driver: AudioReactiveDriver | undefined;
+    let pc: PCInput | undefined;
+    let title = titles[source];
+    let peaks: Float32Array = new Float32Array();
+    const bridgeUrl = typeof input === 'string' && input.trim() ? input.trim() : this.bridgeUrl;
+    try {
+      if (source === 'file') {
+        if (!input || typeof input === 'string') throw new Error('Choose a local audio file first.');
+        playback = new Playback(openContext());
+        // Resume in the initiating gesture, before the asynchronous file read and decode.
+        await playback.context.resume();
+        if (stale()) return false;
+        const data = await input.arrayBuffer();
+        if (stale()) return false;
+        try {
+          playback.buffer = await playback.context.decodeAudioData(data);
+        } catch {
+          throw new Error(
+            'Could not decode this track. Try a WAV, MP3 or another browser-supported audio format.',
+          );
+        }
+        if (stale()) return false;
+        if (playback.buffer.duration < 1 || playback.buffer.duration > 86400)
+          throw Error('Select a track between one second and 24 hours long.');
+        peaks = await filePeaks(playback.buffer, stale);
+        title = input.name;
+      } else if (source === 'demo') {
+        peaks = scorePeaks(this.score);
+      } else if (source === 'system') {
+        pc = await PCInput.open();
+      } else {
+        driver = new AudioReactiveDriver();
+        if (source === 'bridge' || source === 'spotify') {
+          if (!isLauncher())
+            throw Error('This input needs the Windows launcher. Use PC audio to share music here.');
+          const probe = await this.spectrum(source, bridgeUrl, true);
+          if (source === 'spotify' && !probe)
+            throw Error('Use the Studio Windows launcher to enable Spotify Desktop input.');
+          if (!probe?.active || probe.bins.length !== 256)
+            throw new Error(probe?.error || 'No audio received. Check the bridge address and input.');
+          title = probe.device || title;
+          driver.startBridgeAudio();
+          driver.feedBridgeBins(probe.bins);
+        } else {
+          if (source !== 'mic' || !(await driver.start()))
+            throw Error(driver.getLastError() || 'Unsupported music source.');
+        }
+      }
+      if (stale()) return false;
+      this.release();
+      this.source = source;
+      this.heardAt = -Infinity;
+      this.pc = pc;
+      pc = undefined;
+      this.meter = undefined;
+      this.title = title;
+      this.peaks = peaks;
+      this.length = playback?.buffer?.duration ?? (resume ? this.length : NIGHTFALL_LENGTH);
+      this.playback = playback;
+      this.driver = driver;
+      playback = undefined;
+      driver = undefined;
+      if (source === 'bridge' || source === 'spotify') {
+        this.bridgeUrl = bridgeUrl;
+        this.nextPoll = this.bridgeLastSeen = performance.now();
+      }
+      if (!resume) {
+        this.override = this.beatOffset = this.position = 0;
+        this.taps = [];
+      }
+      this.muted = source !== 'file';
+      this.last = EMPTY_AUDIO_ANALYSIS;
+      this.agc = createAgcOnsetState();
+      this.start();
+      return true;
+    } catch (error) {
+      if (!stale()) this.onError(error instanceof Error ? error.message : 'Audio input unavailable.');
+      return false;
+    } finally {
+      driver?.stop();
+      pc?.close();
+      playback?.close();
+      if (!stale()) this.loading = false;
+    }
+  }
+
+  private start() {
+    if (this.position >= this.duration) this.position = 0;
+    this.playback?.start(this.position, this.repeat, this.muted);
+    this.started = this.clock();
+    this.playing = true;
+  }
+
+  async play() {
+    if (this.playing || this.loading) return;
+    if (!this.seekable) return this.open(this.source, this.bridgeUrl, true);
+    if (this.playback && this.playback.context.state !== 'running') {
+      const request = this.revision;
+      try {
+        await this.playback.context.resume();
+      } catch {
+        if (request === this.revision) this.onError('Playback blocked. Allow audio and try again.');
+        return;
+      }
+      if (request !== this.revision) return;
+    }
+    this.start();
+  }
+
+  pause() {
+    this.revision++;
+    this.loading = false;
+    this.position = this.time;
+    this.playing = false;
+    this.playback?.stop();
+    this.driver?.stop();
+    this.driver = undefined;
+    this.pc?.close();
+    this.pc = undefined;
+    this.meter = undefined;
+    if (!this.seekable) this.last = EMPTY_AUDIO_ANALYSIS;
+  }
+
+  seek(seconds: number) {
+    if (!this.seekable || !Number.isFinite(seconds)) return;
+    this.position = Math.min(this.duration, Math.max(0, seconds));
+    this.agc = createAgcOnsetState();
+    this.last = EMPTY_AUDIO_ANALYSIS;
+    if (!this.playing) return;
+    if (this.position === this.duration && !this.repeat) {
+      this.started = this.clock();
+      this.pause();
+    } else {
+      this.start();
+    }
+  }
+
+  private mixDemo() {
+    const output = this.playback!;
+    this.mix?.terminate();
+    const worker = new Worker(new URL('./nightfall.worker.ts', import.meta.url), { type: 'module' });
+    this.mix = worker;
+    worker.onmessage = ({ data }: MessageEvent<Float32Array[]>) => {
+      if (worker !== this.mix) return;
+      worker.terminate();
+      this.mix = undefined;
+      output.buffer = output.context.createBuffer(2, data[0].length, DEMO_RATE);
+      data.forEach((channel, i) => output.buffer!.getChannelData(i).set(channel));
+      this.position = this.time;
+      if (this.playing) this.start();
+    };
+    worker.onerror = () => {
+      if (worker !== this.mix) return;
+      worker.terminate();
+      this.mix = undefined;
+      this.muted = true;
+      this.onError('The demo could not be mixed. Silent rehearsal is still available.');
+    };
+    worker.postMessage(this.score.bpm);
+  }
+
+  setMuted(muted: boolean) {
+    if (!this.seekable || muted === this.muted) return;
+    try {
+      if (!this.playback) this.playback = new Playback(openContext());
+      const output = this.playback;
+      if (!muted && output.context.state !== 'running') {
+        void output.context.resume().catch(() => {
+          if (output !== this.playback) return;
+          this.setMuted(true);
+          this.onError('Allow audio playback in this tab to listen.');
+        });
+      }
+      if (!muted && !output.buffer && !this.mix) this.mixDemo();
+      output.gain.gain.setTargetAtTime(muted ? 0 : 1, output.context.currentTime, 0.008);
+      this.muted = muted;
+    } catch {
+      this.onError('Unable to enable playback in this browser.');
+    }
+  }
+
+  /** A scanned beat grid has its own pickup and often a fractional rate. Preserve a manual correction. */
+  adoptGrid(bpm: number, offset: number) {
+    if (this.source !== 'file' || this.manualTempo || !Number.isFinite(offset) || !(bpm >= 40 && bpm <= 240))
+      return;
+    this.override = bpm;
+    this.beatOffset = offset;
+  }
+
+  setBpm(value: number) {
+    if (!Number.isFinite(value)) return;
+    const bpm = value <= 0 ? 128 : Math.min(240, Math.max(40, Math.round(value)));
+    if (this.source !== 'demo') {
+      this.override = value > 0 ? bpm : 0;
+      this.beatOffset = 0;
+      return;
+    }
+    if (this.score.bpm === bpm) return;
+    this.position = this.time;
+    this.playback?.stop();
+    this.started = this.clock();
+    this.score = new Nightfall(bpm);
+    this.peaks = scorePeaks(this.score);
+    if (this.playback) {
+      this.playback.buffer = undefined;
+      this.mix?.terminate();
+      this.mix = undefined;
+      if (!this.muted) this.mixDemo();
+    }
+  }
+
+  tap() {
+    const ms = performance.now();
+    const gap = ms - (this.taps.at(-1) ?? -Infinity);
+    if (gap > 1500) this.taps = [];
+    if (gap < 250) return this.bpm;
+    this.taps.push(ms);
+    if (this.taps.length > 7) this.taps.shift();
+    if (this.taps.length > 1) {
+      const intervals = this.taps
+        .slice(1)
+        .map((v, i) => v - this.taps[i])
+        .sort((a, b) => a - b);
+      const middle = intervals.length / 2;
+      const median = (intervals[Math.floor(middle)] + intervals[Math.ceil(middle) - 1]) / 2;
+      this.setBpm(60000 / median);
+      if (this.source !== 'demo') this.beatOffset = this.time % (60 / this.bpm);
+    }
+    return this.bpm;
+  }
+
+  private pollBridge(driver: AudioReactiveDriver, ms: number) {
+    if (ms - this.bridgeLastSeen > 1500) {
+      this.pause();
+      this.last = EMPTY_AUDIO_ANALYSIS;
+      this.onError(
+        this.source === 'spotify'
+          ? 'Spotify input stopped. Check desktop playback and press Play to reconnect.'
+          : 'Bridge audio stopped. Check the PC input and press Play to reconnect.',
+      );
+      return;
+    }
+    if (ms < this.nextPoll) return;
+    this.nextPoll = Infinity;
+    void this.spectrum(this.source, this.bridgeUrl).then((result) => {
+      if (driver !== this.driver) return;
+      this.nextPoll = ms + (this.source === 'spotify' ? 18 : 33);
+      if (result?.active && result.bins.length === 256) {
+        this.bridgeLastSeen = performance.now();
+        if (this.source === 'spotify') this.meter = result.bins;
+        driver.feedBridgeBins(result.bins);
+      }
+    });
+  }
+
+  tick(continuousLive = false): AudioAnalysisFrame {
+    const time = this.time;
+    if (this.playing && !this.repeat && time >= this.duration && (!continuousLive || this.seekable))
+      this.pause();
+    if (this.source === 'demo') return this.score.analysis(time, this.sensitivity);
+    if (!this.playing) return this.last;
+    const ms = performance.now();
+    if (this.pc) {
+      if (!this.pc.running) {
+        this.pause();
+        this.onError('PC audio sharing ended. Press Play to share again.');
+        return this.last;
+      }
+      const bins = this.pc.sample(this.sensitivity);
+      this.meter = bins;
+      this.last = analyzeSpectrumBins(bins, 1, this.agc, ms);
+    } else if (this.driver) {
+      if (!this.driver.getRunning()) {
+        this.pause();
+        this.last = EMPTY_AUDIO_ANALYSIS;
+        this.onError('Audio sharing ended. Press Play to reconnect.');
+        return this.last;
+      }
+      if (this.source === 'bridge' || this.source === 'spotify') this.pollBridge(this.driver, ms);
+      if (!this.driver) return this.last;
+      this.last = this.driver.analyzeFrame(this.sensitivity, ms);
+    } else if (this.playback) {
+      this.playback.analyser.getByteFrequencyData(this.playback.spectrum);
+      this.last = analyzeSpectrumBins(this.playback.spectrum, this.sensitivity, this.agc, ms);
+    }
+    if (!this.seekable && this.last.overall > 0.015) this.heardAt = ms;
+    if (this.override) {
+      const beat = Math.max(0, ((time - this.beatOffset) * this.override) / 60);
+      this.last = {
+        ...this.last,
+        bpmEstimate: this.override,
+        beatCount: Math.floor(beat),
+        beatPhase: beat % 1,
+        barBeat: Math.floor(beat) % 4,
+        barCount: Math.floor(beat / 4),
+      };
+    }
+    return this.last;
+  }
+
+  private release() {
+    this.pc?.close();
+    this.pc = undefined;
+    this.mix?.terminate();
+    this.mix = undefined;
+    this.driver?.stop();
+    this.driver = undefined;
+    this.playback?.close();
+    this.playback = undefined;
+  }
+
+  dispose() {
+    this.pause();
+    this.release();
+  }
+}

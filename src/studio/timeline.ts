@@ -1,0 +1,94 @@
+import { byId, btn, clock, esc, icon, range, pad } from './ui';
+import type { StudioAudio } from './audio';
+import type { Show } from './model';
+import type { AudioAnalysisFrame } from '../types';
+const inks = ['#b596ff', '#69aaff', '#53d8cb', '#ff80b1', '#b28eff', '#f5ae65', '#66caff'];
+export function controls(audio: StudioAudio, s: Show, follow: boolean, mtc = '') {
+  const play = mtc
+    ? btn('midi', null, mtc, 'Manage MIDI timecode', 'box active', 'id="mtc"')
+    : btn(
+        'play',
+        audio.playing ? 'Pause' : 'Play',
+        '',
+        audio.playing ? 'Pause (Space)' : 'Play (Space)',
+        'primary',
+        'id="play"',
+      );
+
+  return `<div class="source">${btn('source', 'AudioLines', mtc && audio.seekable ? 'Timecode only' : audio.source === 'demo' ? 'Demo track' : audio.title, 'Choose audio source', 'audio')}
+    ${btn('muteAudio', audio.muted ? 'VolumeX' : 'Volume2', '', audio.muted ? 'Enable monitor audio' : 'Mute monitor audio', '', audio.seekable && !mtc ? '' : 'disabled')}</div>
+    <div class="row transport">
+    ${btn('back', 'SkipBack', '', 'Previous cue (Left)')}${play}
+    ${btn('next', 'SkipForward', '', 'Next cue (Right)')}${mtc ? '' : btn('loop', 'Repeat2', '', 'Loop', audio.loop ? 'active' : '')}
+    </div>
+    <div class="time"><b id="time">00:00.00</b><small> / ${clock(s.duration)}</small></div>
+    <div class="row tempo">${btn('tempo', null, Math.round(audio.bpm || s.bpm) + ' BPM', 'Edit tempo', '', 'id="bpm"')}${btn('tap', null, 'Tap', 'Tap tempo (T)', 'box')}</div>
+    ${btn('follow', follow ? 'ListMusic' : 'CircleStop', follow ? 'Follow' : 'Hold', follow ? 'Follow track cues. Click to hold this cue.' : 'Manual cue. Click to follow track.', 'mode ' + (follow ? 'active' : ''))}
+    <div class="master">${icon('Sun')}${range('master', s.master, 'Master')}</div>`;
+}
+export function timeline(s: Show, index: number) {
+  const duration = s.duration;
+  const step =
+    [1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200].find((v) => duration / v < 10) ?? 7200;
+  const ticks = Array.from(
+    { length: Math.ceil(duration / step) },
+    (_, i) => `<span style="left:${(i * step * 100) / duration}%">${clock(i * step)}</span>`,
+  ).join('');
+  const clips = s.cues
+    .map((c, i) => {
+      const end = s.cues[i + 1]?.time ?? duration;
+      return `<button class="clip ${index === i ? 'selected' : ''}" data-cue="${i}" data-act="cue:${i}" style="--ink:${inks[i % inks.length]};width:${((end - c.time) * 100) / duration}%" title="${esc(c.name)} · ${clock(c.time)}">${i ? `<i data-trim="${i}" title="Drag to retime · Shift snaps to beats"></i>` : ''}<span>${pad(i + 1)}</span> ${esc(c.name)}</button>`;
+    })
+    .join('');
+  return `<div class="tracks">
+    <div class="row">${btn('cues', 'ListVideo', 'Cues', 'Open cue list')}${btn('addCue', 'Plus', '', 'Record cue here')}</div>
+    <div class="row">${btn('source', 'AudioWaveform', 'Audio', 'Select audio source')}${btn('loadAudio', 'FileMusic', '', 'Load audio file')}</div></div>
+    <div id="lanes"><div id="ruler" style="--step:${(step * 25) / duration}%">${ticks}</div><div class="clips">${clips}</div>
+    <canvas id="wave" aria-label="Music waveform, drag to seek"></canvas><div id="head"></div></div>`;
+}
+export class Wave {
+  private live = new Float32Array(512);
+  private lastMs = 0;
+  private data?: Float32Array;
+  draw(audio: StudioAudio, a: AudioAnalysisFrame, ms: number) {
+    const canvas = byId<HTMLCanvasElement>('wave');
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight;
+    if (!w || !h) return;
+    const resize = canvas.width !== 2 * w || canvas.height !== 2 * h;
+    const live = !audio.peaks.length;
+    if (!resize && (live ? ms - this.lastMs < 60 : this.data === audio.peaks)) return;
+    if (resize) {
+      canvas.width = 2 * w;
+      canvas.height = 2 * h;
+    }
+    if (live) {
+      this.live.copyWithin(0, 1);
+      this.live[511] = a.overall;
+    }
+    this.lastMs = ms;
+    this.data = audio.peaks;
+    const peaks = live ? this.live : audio.peaks,
+      g = canvas.getContext('2d')!;
+    g.setTransform(2, 0, 0, 2, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const n = Math.floor(w / 2.4);
+    const gradient = g.createLinearGradient(0, 0, 0, h);
+    gradient.addColorStop(0, '#7558ad');
+    gradient.addColorStop(0.5, '#c3a6ff');
+    gradient.addColorStop(1, '#674ca4');
+    g.fillStyle = gradient;
+    for (let i = 0; i < n; i++) {
+      const start = Math.floor((i * peaks.length) / n);
+      const end = Math.max(start + 1, Math.floor(((i + 1) * peaks.length) / n));
+      let peak = 0,
+        squares = 0;
+      for (let j = start; j < end; j++) {
+        peak = Math.max(peak, peaks[j]);
+        squares += peaks[j] ** 2;
+      }
+      const y = Math.max(1, (peak * 0.57 + Math.sqrt(squares / (end - start)) * 0.43) * h * 0.92);
+      g.fillRect((w * i) / n, (h - y) * 0.5, 1.65, y);
+    }
+  }
+}

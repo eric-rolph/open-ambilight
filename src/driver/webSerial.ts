@@ -18,6 +18,7 @@ export class WebSerialDriver {
   private baudRate = 115200;
   private protocol: SerialProtocol = 'adalight';
   private lastNumLeds = 150;
+  private lastColorOrder: ColorOrder = 'RGB';
   private frameBuf: Uint8Array | null = null;
   private consecutiveErrors = 0;
   private txCount = 0;
@@ -119,21 +120,17 @@ export class WebSerialDriver {
     }
     try {
       if (this.writer) {
+        const writer = this.writer;
         try {
-          // Send blackout frame matching the active strip length so LEDs do not remain frozen
-          const numLeds = Math.max(1, this.lastNumLeds);
-          const count = numLeds - 1;
-          const blackBuf = new Uint8Array(6 + numLeds * 3);
-          blackBuf[0] = 0x41;
-          blackBuf[1] = 0x64;
-          blackBuf[2] = 0x61;
-          blackBuf[3] = (count >> 8) & 0xff;
-          blackBuf[4] = count & 0xff;
-          blackBuf[5] = ((count >> 8) & 0xff) ^ (count & 0xff) ^ 0x55;
-          await this.writer.write(blackBuf);
-          await this.writer.close();
+          // A TPM2 or RGBW receiver cannot decode a fixed 3-byte Adalight blackout.
+          const dark = new Array<RGB>(this.lastNumLeds).fill([0, 0, 0]);
+          const encode = this.protocol === 'tpm2' ? encodeTpm2Frame : encodeAdalightFrame;
+          await writer.write(encode(dark, { brightness: 0, colorOrder: this.lastColorOrder }));
+          await writer.close();
         } catch {
           // ignore stream close errors
+        } finally {
+          writer.releaseLock?.();
         }
         this.writer = null;
       }
@@ -155,7 +152,8 @@ export class WebSerialDriver {
     brightness: number,
     colorOrder: ColorOrder = 'RGB',
     applyGamma = true,
-    extra: Partial<FrameEncodeOptions> = {}
+    extra: Partial<FrameEncodeOptions> = {},
+    immediate = false
   ): Promise<void> {
     if (!this.writer || this.status !== 'connected' || !this.isReady || this.isWriting) {
       return;
@@ -166,11 +164,12 @@ export class WebSerialDriver {
       return;
     }
     this.lastNumLeds = numLeds;
+    this.lastColorOrder = colorOrder;
 
     // Dynamically pace frames to the serial link capacity (10 bits/byte in 8N1)
     const minIntervalMs = computeMinFrameIntervalMs(numLeds, this.baudRate, bytesPerPixel(colorOrder));
     const now = performance.now();
-    if (now - this.lastSendTime < minIntervalMs) {
+    if (!immediate && now - this.lastSendTime < minIntervalMs) {
       return;
     }
     this.lastSendTime = now;
@@ -209,6 +208,7 @@ export class WebSerialDriver {
       }
     } catch (err: any) {
       this.consecutiveErrors++;
+      if (immediate) throw err;
       console.warn('Serial write dropped frame:', err);
       const isFatal =
         err?.name === 'NetworkError' ||

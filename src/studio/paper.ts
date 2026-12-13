@@ -1,0 +1,420 @@
+import { computeFixtureLedCoords } from '../engine/stageDesigner';
+import {
+  fixtureNumbers,
+  effects,
+  groups,
+  kinds,
+  moves,
+  patterns,
+  profiles,
+  roles,
+  signals,
+  summarize,
+  validateShow,
+  type Fixture,
+  type Show,
+} from './model';
+import { buildPatch } from './patch';
+
+const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const num = (n: number) => fmt.format(n);
+const esc = (value: unknown) =>
+  String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+const two = (n: number) => String(n).padStart(2, '0');
+const ink = {
+  truss: '#214d95',
+  wings: '#803b81',
+  center: '#254255',
+  rim: '#b04b17',
+  floor: '#087665',
+  ambient: '#68628b',
+};
+
+function timecode(seconds: number) {
+  const ms = Math.round(seconds * 1000);
+  const base = [Math.floor(ms / 3600000), Math.floor(ms / 60000) % 60, Math.floor(ms / 1000) % 60]
+    .map(two)
+    .join(':');
+  return ms % 1000 ? `${base}.${String(ms % 1000).padStart(3, '0')}` : base;
+}
+
+/** Both run sheets use the same plot numbers, cue durations and recorded focus values. */
+export function cueDetails(show: Show) {
+  const numbers = new Map(show.fixtures.map((f, i) => [f.id, i + 1]));
+  return show.cues.map((cue, index) => {
+    const active = cue.layers.filter((layer) => layer.enabled);
+    const layers = active.map((l) => {
+      const target = l.mask
+        ? 'Fixtures ' + (fixtureNumbers(l.mask, show.fixtures) || 'none')
+        : l.target === 'all'
+          ? 'All'
+          : groups[l.target];
+      const trigger = l.signal === 'off' ? '' : ` / ${signals[l.signal]} ${num(l.amount * 100)}%`;
+      const motion = l.movement ? ' / ' + moves[l.movement] : '';
+      const optic =
+        (l.zoom === undefined ? '' : ' / ' + num(l.zoom) + '°') +
+        (l.gobo ? ' / Preview ' + patterns[l.gobo] : '');
+      return `${l.name} / ${target} / ${effects[l.effect]} ${num(l.level * 100)}%${trigger}${motion}${optic}`;
+    });
+    const focus = Object.entries(cue.focus).flatMap(([id, aim]) => {
+      const n = numbers.get(id);
+      return n ? [`#${n}  ${num(aim.pan)}° / ${num(aim.tilt)}°`] : [];
+    });
+    return {
+      cue,
+      number: index + 1,
+      start: timecode(cue.time),
+      length: Number(((show.cues[index + 1]?.time ?? show.duration) - cue.time).toFixed(6)),
+      layers,
+      focus,
+      palettes: active.map((l) => l.colors),
+    };
+  });
+}
+
+const css = `
+#oa-paper { display:none }
+@media print {
+  @page {
+    size:landscape;
+    margin:11mm 12mm 14mm;
+    @bottom-left {content:"Open Ambilight    /    Lighting plan";font:8pt "Segoe UI",sans-serif;color:#45546d}
+    @bottom-right {content:counter(page) "  /  " counter(pages);font:8pt "Segoe UI",sans-serif;color:#45546d}
+  }
+  html,body {display:block!important;height:auto!important;width:auto!important;overflow:visible!important;
+    margin:0!important;padding:0!important;background:white!important}
+  body > :not(#oa-paper) {display:none!important}
+  #oa-paper {display:block;color:#19273e;background:white;font:9pt/1.28 "Inter Variable","Segoe UI",sans-serif;
+    font-variant-numeric:tabular-nums;print-color-adjust:exact;-webkit-print-color-adjust:exact;overflow-wrap:anywhere}
+  #oa-paper * {box-sizing:border-box;letter-spacing:normal}
+  #oa-paper .oa-p-sheet + .oa-p-sheet {break-before:page}
+  #oa-paper .oa-p-topline {display:flex;align-items:center;gap:4mm;padding:0 0 3mm;border-bottom:1.5pt solid #273959;break-after:avoid}
+  #oa-paper .oa-p-title {flex:1;font-size:17pt;line-height:1.1;font-weight:730}
+  #oa-paper .oa-p-meta {max-width:57%;text-align:right;font-size:8pt;color:#49586f}
+  #oa-paper .oa-p-meta strong {font-size:10pt;color:#273959}
+  #oa-paper .oa-p-legend {display:flex;align-items:center;justify-content:center;gap:6mm;font-size:8.5pt}
+  #oa-paper .oa-p-dot {display:inline-block;width:2.5mm;height:2.5mm;border-radius:100%;margin-right:1.4mm;border:.3pt solid #5558}
+  #oa-paper .oa-p-specs {display:flex;justify-content:space-between;gap:4mm;padding:2.6mm 0;color:#45546d;font-size:9pt;break-after:avoid}
+  #oa-paper .oa-p-plot {display:block;width:100%;height:125mm;margin:1mm 0 1.5mm}
+  #oa-paper .oa-p-caption {margin:3mm 0 1.5mm;font-size:8.5pt;color:#45546d;break-after:avoid}
+  #oa-paper .oa-p-alert {color:#8b2d0a;font-weight:700}
+  #oa-paper .oa-p-notes {white-space:pre-wrap}
+  #oa-paper table {width:100%;border-collapse:collapse;text-align:left;font:8.5pt/1.28 "Inter Variable","Segoe UI",sans-serif;
+    font-variant-numeric:tabular-nums}
+  #oa-paper th,#oa-paper td {padding:1.45mm 1.6mm;text-align:left;vertical-align:top;border:0;border-bottom:.4pt solid #cdd5df}
+  #oa-paper th {color:#263954;background:#eaf0f8;font-weight:650}
+  #oa-paper .oa-p-angles th:first-child {width:10mm}
+  #oa-paper .oa-p-angles th:nth-child(2) {width:33mm}
+  #oa-paper .oa-p-angles span {display:inline-block;min-width:42mm;white-space:nowrap;padding:1mm 3mm 1mm 0}
+  #oa-paper .oa-p-n {text-align:right;white-space:nowrap}
+  #oa-paper .oa-p-tag {color:#214d95;font-weight:680}
+  #oa-paper .oa-p-palette {display:inline-block;margin-right:1.6mm;white-space:nowrap}
+  #oa-paper .oa-p-palette i {display:inline-block;vertical-align:middle;width:4mm;height:2.4mm;border:.25pt solid #45546d55}
+  #oa-paper tr {break-inside:avoid}
+  #oa-paper thead {display:table-header-group}
+  #oa-paper .oa-p-muted {color:#5d6b80}
+  #oa-paper .oa-p-block {margin-top:6mm;font-size:12pt;font-weight:680;break-after:avoid}
+}
+`;
+
+type Point = { x: number; y: number };
+const pt = (p: Point) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+
+// Search adjacent lanes before moving a label farther away. A leader makes
+// stacked fixtures and coincident anchors legible in a front projection.
+function labelPosition(origin: Point, used: Point[]) {
+  for (let r = 0; r < 8; r++) {
+    for (let j = -r; j <= r; j++) {
+      for (const side of [-1, 1]) {
+        const x = Math.max(42, Math.min(1158, origin.x + 45 * j));
+        const y = Math.max(12, Math.min(483, origin.y + side * (23 + 23 * (r - Math.abs(j)))));
+        if (!used.some((p) => Math.abs(p.x - x) < 44 && Math.abs(p.y - y) < 21)) return { x, y };
+      }
+    }
+  }
+  return origin;
+}
+
+function elevation(show: Show, first: number, last: number) {
+  const { width, height } = show.venue;
+  const scale = Math.min(1070 / width, 404 / height);
+  const left = 600 - (width * scale) / 2,
+    base = 247 + (height * scale) / 2;
+  const project = (p: Point) => ({ x: left + p.x * width * scale, y: base - (1 - p.y) * height * scale });
+  const step = Math.max(1, Math.ceil(50 / scale));
+  let grid = '',
+    shapes = '',
+    leaders = '',
+    labels = '';
+  const used: Point[] = [];
+  for (let i = 0; i <= width; i += step) {
+    const x = left + i * scale;
+    grid += `<path d="M${x} ${base}v-${height * scale}"/><text x="${x}" y="${base + 54}">${i} m</text>`;
+  }
+  for (let i = 0; i <= height; i += step) {
+    const y = base - i * scale;
+    grid += `<path d="M${left} ${y}h${width * scale}"/><text x="${left - 32}" y="${y + 5}">${i} m</text>`;
+  }
+  for (let i = first; i < last; i++) {
+    const f = show.fixtures[i],
+      color = ink[f.group];
+    const points = computeFixtureLedCoords(f).map(project);
+    const anchor =
+      f.kind === 'ring'
+        ? points[Math.floor((points.length * ((i - first) % 3)) / 3)]
+        : f.kind === 'arch'
+          ? points[Math.floor(points.length / 2)]
+          : f.kind === 'window'
+            ? points[0]
+            : project(f);
+    const shape =
+      points.length === 1
+        ? `<circle r="6" fill="white"/>${f.kind === 'moving_head' ? '<path d="M-10 -3v8q10 11 20 0v-8M0 11v5"/>' : ''}`
+        : '';
+    shapes += `<g stroke="${color}" stroke-width="${shape ? 2.4 : 3.6}" fill="none" ${f.enabled ? '' : 'stroke-dasharray="3 3"'}>`;
+    if (shape) {
+      shapes += `<g transform="translate(${pt(anchor)})">${shape}</g>`;
+    } else if (f.kind === 'matrix') {
+      const box = [
+        [-0.5, -0.5],
+        [0.5, -0.5],
+        [0.5, 0.5],
+        [-0.5, 0.5],
+      ].map(([dx, dy]) => {
+        const a = (f.rotation * Math.PI) / 180;
+        return pt(
+          project({
+            x: f.x + dx * f.width * Math.cos(a) - dy * f.height * Math.sin(a),
+            y: f.y + dx * f.width * Math.sin(a) + dy * f.height * Math.cos(a),
+          }),
+        );
+      });
+      shapes += `<polygon points="${box.join(' ')}" fill="url(#oa-paper-hatch-${first})"/>`;
+    } else {
+      const close = ['ring', 'window'].includes(f.kind) ? 'Z' : '';
+      shapes += `<path d="M${points.map(pt).join(' ')}${close}"/>`;
+    }
+    shapes += '</g>';
+    const label = labelPosition(anchor, used);
+    used.push(label);
+    const w = i > 998 ? 40 : i > 98 ? 32 : 24;
+    leaders += `<path d="M${pt(anchor)}L${pt(label)}" stroke="${color}" stroke-width="1.2"/>`;
+    labels += `<g transform="translate(${pt(label)})"><rect x="${-w / 2}" y="-10" width="${w}" height="19" rx="4"
+      fill="white" stroke="${color}" stroke-width="1.2"/><text y="4" fill="${color}">${i + 1}</text></g>`;
+  }
+  return `<svg class="oa-p-plot" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 514" text-anchor="middle" font-size="14">
+    <defs><pattern id="oa-paper-hatch-${first}" patternUnits="userSpaceOnUse" width="12" height="12"><path d="M0 0l12 12M12 0L0 12" stroke="#c8d1e0"/></pattern></defs>
+    <g stroke="#d4dbe7" fill="#52647b" stroke-width=".3">${grid}</g>
+    <rect x="${left}" y="${base - height * scale}" width="${width * scale}" height="${height * scale}" fill="none" stroke="#8495ad"/>
+    <path d="M${left} ${base}h${width * scale}" stroke="#273959" stroke-width="2"/>
+    ${shapes}${leaders}<g font-size="13" font-weight="650">${labels}</g></svg>`;
+}
+
+const no = (value: string | number) => `<td class="oa-p-n">${value}</td>`;
+const tag = (n: number) => `<td class="oa-p-tag">${n}</td>`;
+const label = (f: Fixture) =>
+  `<td>${esc(f.name)}${f.enabled ? '' : ' <span class="oa-p-muted">(off)</span>'}</td>`;
+const addr = (u: number, c: number) => `${u}.${String(c).padStart(3, '0')}`;
+function table(headers: string[], rows: string[]) {
+  const cells = headers.map((name) =>
+    name.startsWith('#') ? `<th class="oa-p-n">${name.slice(1)}</th>` : `<th>${name}</th>`,
+  );
+  return `<table><thead><tr>${cells.join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+}
+
+function plan(show: Show): string {
+  validateShow(show);
+  const patch = buildPatch(show.fixtures);
+  const { circuits, watts, cable } = summarize(show.fixtures);
+  const { width, height, depth } = show.venue;
+  const date = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+  const head = (title: string) => `<div class="oa-p-topline"><div class="oa-p-title">${title}</div>
+    <div class="oa-p-meta"><strong>${esc(show.name)}</strong><br/>Open Ambilight &nbsp; / &nbsp; ${date}</div></div>`;
+  const specs = (items: string[]) =>
+    `<div class="oa-p-specs">${items.map((item) => `<span>${item}</span>`).join('')}</div>`;
+  const sheets: string[] = [];
+  const total = show.fixtures.length;
+  const batch = 80;
+  for (let i = 0; i < Math.max(total, 1); i += batch) {
+    const last = Math.min(total, i + batch);
+    const range = total > batch ? ` &nbsp; / &nbsp; Fixtures ${i + 1}–${last}` : '';
+    const legend = roles
+      .filter((r) => show.fixtures.slice(i, last).some((f) => f.group === r))
+      .map(
+        (r) =>
+          `<span><i class="oa-p-dot" style="background:${ink[r]}"></i>${groups[r]} ${num(show.levels[r] * 100)}%</span>`,
+      )
+      .join('');
+    sheets.push(
+      head('Front elevation' + range) +
+        specs([
+          `${num(width)} m wide × ${num(height)} m high × ${num(depth)} m deep`,
+          `${num(total)} fixtures`,
+          `${num(patch.pixels)} pixels`,
+          `${num(patch.universes.length)} universes`,
+          patch.valid
+            ? 'No patch conflicts'
+            : `<strong class="oa-p-alert">${patch.errors.length} patch issues</strong>`,
+        ]) +
+        elevation(show, i, last) +
+        `<div class="oa-p-legend">${legend}</div>
+      <div class="oa-p-caption">Audience view. Read distances from the left edge and floor. Dashed symbols show disabled fixtures. Numbers match the patch schedule.</div>`,
+    );
+  }
+
+  const patchRows = patch.rows.map(({ fixture: f, endUniverse, endChannel, errors }, i) => {
+    const end = errors.length ? 'Check' : addr(endUniverse, endChannel);
+    const error = errors.length ? `<div class="oa-p-alert">${esc(errors.join(' '))}</div>` : '';
+    const position = [f.x * width, f.depth * depth, (1 - f.y) * height].map(num).join(' / ');
+    const mode = f.personality;
+    const profile = mode
+      ? `${mode.manufacturer} ${mode.name} · ${mode.mode} (${mode.channels.length} ch)`
+      : profiles[f.profile];
+    return `<tr>${tag(i + 1)}${label(f)}<td>${kinds[f.kind]}${error}</td><td>${esc(profile)}</td>${no(num(f.ledCount))}
+      ${no(addr(f.dmxUniverse, f.dmxChannel))}${no(end)}<td>${esc(f.circuit) || '—'}</td>
+      ${no(num(f.watts))}${no(num(f.cable))}${no(position)}</tr>`;
+  });
+  if (total) {
+    sheets.push(
+      head('Patch schedule') +
+        specs([
+          `${num(patch.channels)} channels`,
+          'One-based universe.channel',
+          'Position in meters from the left edge, front and floor',
+        ]) +
+        table(
+          [
+            'No.',
+            'Fixture',
+            'Type',
+            'Profile',
+            '#Pixels',
+            '#Start',
+            '#End',
+            'Circuit',
+            '#Watts',
+            '#Cable m',
+            '#Left / Depth / Height',
+          ],
+          patchRows,
+        ),
+    );
+  }
+
+  const modes = new Map<string, { mode: NonNullable<Fixture['personality']>; ids: string[] }>();
+  for (const { id, personality: mode } of show.fixtures) {
+    if (!mode) continue;
+    const key = JSON.stringify(mode);
+    if (!modes.has(key)) modes.set(key, { mode, ids: [] });
+    modes.get(key)!.ids.push(id);
+  }
+  for (const { mode, ids } of modes.values()) {
+    const rows = mode.channels.map((ch, i) => {
+      const raw = ['off', 'fixed', 'gobo', 'wheel'].includes(ch.role);
+      return `<tr>${tag(i + 1)}<td>${esc(ch.name)}</td><td>${esc(ch.role)}</td>${no(ch.cell ? num(ch.cell) : '—')}${no(raw ? num(ch.value ?? 0) : '—')}</tr>`;
+    });
+    sheets.push(
+      head('Channel assignments') +
+        specs([
+          esc(mode.manufacturer + ' ' + mode.name + ' · ' + mode.mode),
+          num(mode.channels.length) + ' slots',
+          'Fixtures ' + fixtureNumbers(ids, show.fixtures),
+        ]) +
+        '<div class="oa-p-caption">Offsets begin at 1. Confirm every assignment against the installed mode. Off sends 0. Fixed values clear on blackout. Wheel and gobo use the listed DMX values independently of the preview.</div>' +
+        table(['Slot', 'Channel', 'Assignment', '#Cell', '#Raw value'], rows),
+    );
+  }
+  const loads = Array.from(
+    circuits,
+    ([name, c]) => `<tr><td>${esc(name)}</td>${no(num(c.count))}${no(num(c.watts))}${no(num(c.cable))}</tr>`,
+  );
+  loads.push(
+    `<tr><td><strong>All circuits</strong></td>${no(num(total))}${no(num(watts))}${no(num(cable))}</tr>`,
+  );
+  const focus = show.fixtures.flatMap((f, i) => {
+    if (f.kind !== 'moving_head' && f.kind !== 'spot' && f.profile !== 'head' && !f.focus) return [];
+    return [
+      `<tr>${tag(i + 1)}${label(f)}<td>${groups[f.group]}</td>${no(num(f.pan) + '°')}${no(num(f.tilt) + '°')}
+      ${no(f.zoom === undefined ? '—' : num(f.zoom) + '°')}${no(f.focusDistance === undefined ? '—' : num(100 * f.focusDistance) + '%')}
+      <td>${esc(f.focus) || '—'}</td></tr>`,
+    ];
+  });
+  if (total) {
+    sheets.push(
+      head('Circuits and focus') +
+        '<div class="oa-p-caption">Planning totals include disabled fixtures. Template ratings and lengths are examples. Check each entry against the installed rig.</div>' +
+        table(['Circuit', '#Fixtures', '#Entered watts', '#Cable m'], loads) +
+        (focus.length
+          ? '<div class="oa-p-block">Base focus</div><div class="oa-p-caption">Recorded cues can override these angles. Live movement effects apply after cue focus.</div>' +
+            table(['No.', 'Fixture', 'Group', '#Pan', '#Tilt', '#Zoom', '#Lens focus', 'Focus note'], focus)
+          : ''),
+    );
+  }
+
+  const details = cueDetails(show);
+  const cueRows = details.map(({ number, cue, start, length, palettes, layers }) => {
+    const swatches = palettes
+      .map(
+        (cols) =>
+          `<span class="oa-p-palette">${cols.map((c) => `<i style="background:${esc(c)}"></i>`).join('')}</span>`,
+      )
+      .join('');
+    return `<tr>${tag(number)}${no(start)}<td><strong>${esc(cue.name)}</strong><br/>${swatches}</td>${no(num(length))}${no(num(cue.fade))}
+      <td>${layers.map(esc).join('<br/>') || 'No active layers'}</td><td class="oa-p-notes">${esc(cue.notes) || '—'}</td></tr>`;
+  });
+  const targets = details.flatMap(({ number, cue, focus }) => {
+    const lines: string[] = [];
+    for (let i = 0; i < focus.length; i += 16) {
+      const angles = focus.slice(i, i + 16).map((a) => `<span>${esc(a)}</span>`);
+      lines.push(`<tr>${tag(number)}<td>${esc(cue.name)}</td><td>${angles.join('')}</td></tr>`);
+    }
+    return lines;
+  });
+  sheets.push(
+    head('Cue sheet') +
+      specs([
+        `${show.cues.length} cues`,
+        `${timecode(show.duration)} running time`,
+        `${num(show.bpm)} BPM`,
+        `Grand master ${num(show.master * 100)}%`,
+      ]) +
+      table(
+        ['Cue', '#Start', 'Look', '#Length s', '#Fade s', 'Active layers and sound input', 'Notes'],
+        cueRows,
+      ) +
+      (targets.length
+        ? '<div class="oa-p-block">Recorded focus</div><div class="oa-p-caption">Angles are pan / tilt by fixture number. Other fixtures use their base focus.</div>' +
+          '<div class="oa-p-angles">' +
+          table(['Cue', 'Look', 'Fixture angles'], targets) +
+          '</div>'
+        : ''),
+  );
+  return `<style>${css}</style>` + sheets.map((body) => `<div class="oa-p-sheet">${body}</div>`).join('');
+}
+
+let previous: (() => void) | undefined;
+export function printPlan(show: Show): void {
+  previous?.();
+  const root = document.createElement('div');
+  root.id = 'oa-paper';
+  root.innerHTML = plan(show);
+  document.body.append(root);
+  const cleanup = () => {
+    window.removeEventListener('afterprint', cleanup);
+    root.remove();
+    previous = undefined;
+  };
+  previous = cleanup;
+  window.addEventListener('afterprint', cleanup);
+  try {
+    window.print();
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+}

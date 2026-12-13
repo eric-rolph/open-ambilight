@@ -1,10 +1,13 @@
 /* Open Ambilight Offline-First Service Worker */
-const CACHE_NAME = 'open-ambilight-offline-v15';
-const CORE_SHELL = ['./', './index.html', './manifest.json', './assets/favicon.svg', './favicon.svg'];
+// A changed bundle list updates this worker, including the optional audio mixer.
+self.studioAssets = [];
+try { importScripts('./studio-precache.js'); } catch { /* source-only development */ }
+const CACHE_NAME = 'open-ambilight-offline-v17';
+const CORE_SHELL = ['./', './index.html', './classic.html', './studio.svg', './manifest.json', './assets/favicon.svg', './favicon.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_SHELL).catch(() => undefined))
+    caches.open(CACHE_NAME).then((cache) => cache.addAll([...CORE_SHELL, ...self.studioAssets]))
   );
   self.skipWaiting();
 });
@@ -61,7 +64,10 @@ self.addEventListener('fetch', (event) => {
         return networkRes;
       })
       .catch(async () => {
-        const cached = await caches.match(req);
+        // Vite serves static bundles with Vary: Origin. Precache requests lack the
+        // module loader's Origin header. Only ignore Vary for local build assets.
+        const asset = url.pathname.startsWith(new URL('./assets/', self.location.href).pathname);
+        const cached = await caches.match(req, { ignoreVary: asset });
         if (cached) return cached;
         if (req.mode === 'navigate') {
           const fallback = (await caches.match('./index.html')) || (await caches.match('./'));

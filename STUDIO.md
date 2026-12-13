@@ -1,0 +1,168 @@
+# Open Ambilight Studio 6
+
+[Studio](https://eric-rolph.github.io/open-ambilight/) · [120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=strip&at=99) · [400-fixture festival](https://eric-rolph.github.io/open-ambilight/?show=festival&at=39) · [Classic](https://eric-rolph.github.io/open-ambilight-classic/) · [Professional workflows and limits](https://github.com/eric-rolph/open-ambilight/blob/main/WORKFLOWS.md)
+
+## Create your first show
+
+1. Choose **New show**, pick a template and name the show. The six cards are shortcuts. **All templates** also includes Halloween, a DJ booth, a 200,000-pixel wall and other rigs. **Start with** offers editable cues, a file, live sound or manual playback. Export your current project first to keep a separate copy.
+2. On the web use [Show Director](https://eric-rolph.github.io/open-ambilight/#director). **Music file** scans the track and creates a timed show. **PC audio** listens live. In the [browser sharing dialog](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia), choose a music tab with tab audio enabled or, where available, the entire screen with system audio enabled. For Spotify Desktop, use the latter or the local Windows input below. Studio analyzes audio only. If the meter is flat, check the sharing source and input gain.
+3. Try **Art direction → Prism**, **Spectrum → Finale only**, then **Generate show** to audition a variation. The browser composer uses measured musical features and rules. Local AI also accepts a creative brief. **Hit drop** marks a missed accent. A local file allows advance timing. A live source can react only to sound already heard.
+4. Choose **Keep these cues** before leaving Director. Use **Cues** to check names, times and fades. Use **Design** to shape color, movement and focus. Save a portable copy from the show menu with **Export show**. The web and local sites have separate browser storage.
+5. Stay in Preview while rehearsing. Use the local launcher for model inference, Spotify process capture and network DMX. WebHID and Web Serial require a supported browser, a matching device and permission. Browser restrictions can prevent a hosted page from reaching a local Wi-Fi endpoint.
+
+The festival, strip and Storm examples each have a separate autosave. The web composer does not require an account, an API key or a server on your PC. Classic retains its previous device and optional provider settings.
+
+## Watch Storm Prism Release
+
+[Start six seconds before the coral drop](https://eric-rolph.github.io/open-ambilight/?show=storm&at=39) or [jump to the final build](https://eric-rolph.github.io/open-ambilight/?show=storm&at=99). The speaker beside **Demo track** turns on the original Nightfall soundtrack. This 11-cue show came from the Detailed model with **Finale only** selected. It opens in Design so you can examine the movements and edit the layers without generating a different score.
+
+The two links share a separate example autosave. Return to the [main workspace](https://eric-rolph.github.io/open-ambilight/) for your usual project. To reset the example, use **Open show** within the example and choose a clean copy of [storm.show.json](https://github.com/eric-rolph/open-ambilight/blob/main/src/studio/storm.show.json). Opening the same file in the main workspace replaces its current cue list and rig, so export that show first if you want a separate copy.
+
+## Take a first pass through Nightfall
+
+1. Open [Studio on this PC](http://127.0.0.1:5191/). The first show is **Nightfall**, a two-minute rehearsal with 48 fixtures and seven cues. It starts in Preview with the sound muted. Click the speaker beside **Demo track** to hear the score.
+2. Click **Beam sweep**. Try **Color palette**, then drag **Response** and switch **Source** from Bass to Kick. A layer edit holds the current cue. Use **Follow** to return to timed changes.
+3. Click **Plot** and drag a fixture. Shift snaps to the grid. Toggle **Front elevation** at the lower left of the viewport to place the fixture in depth. Drag in **3D stage** to orbit and use the wheel to zoom.
+4. For a desk setup, open the show name and choose **New show**. The two desktop templates have four or five strips of 24 pixels each. Other templates include a DJ booth, house, living room, 200,000-pixel wall and empty venue.
+5. Open **Preview** to see output options. **Connect & send** is the action that starts a physical output. Stay in Preview to try the software offline.
+
+## Direct a song with AI
+
+Open [AI Director](http://127.0.0.1:5191/#director) or run `python scripts/launch_studio.py --director` after building the app. This command starts the local services and opens the music workspace. The show starts in Preview. Leave the launcher window open. The ordinary Studio launcher still opens Design.
+
+1. Start with Nightfall, choose **Demo track → Spotify Desktop**, or load a local file from the music row. For Nightfall, listen at 00:30, 00:45, 01:15 and 01:45. Watch how the stage contracts before the kick returns. The indicator above the stage counts down the last 16 beats to a mapped change.
+2. Pick **Quick** for a first pass with Qwen 2.5, **Detailed** for a slower pass with Inkling, or **Browser · no model** for local rules alone. The status under **Generate show** identifies the model that actually wrote the score. A built-in design plays while the first model response is pending. Changes of style or model automatically start a new interpretation.
+3. Try this creative brief, then press **Generate show**. “Make a single violet thread climb the towers. Cut to almost nothing before the kick. Flood the floor with coral at the first drop. Save the rainbow for the final release.”
+4. Use **Harmony** to audition a whole-show color relationship. **Original** restores the generated choices. **Spectrum** can follow the story, force rainbow releases at both peaks, save the rainbow for a climax, or keep the design inside the palette. A track with no detected climax can finish without a rainbow. **Contrast** controls how far the quiet passages pull back. **Motion** adjusts speed.
+5. The story on the left shows eight possible looks. A song only uses those supported by the section map. Click a look to hold it. Click **Held** to follow the song again. Click the colored timeline blocks to seek within a file or Nightfall. **Hit drop** inserts a downbeat accent at the playhead. The Listening panel explains the current change and identifies the leading group.
+6. **Keep these cues** copies the performance into Cues for editing, with colors, fades, groups, layers and notes. If necessary, disconnect physical output before replacing the cue list. Undo restores the prior list. Export a show JSON from the project menu for a separate copy. Leaving AI Director without keeping the score returns to the normal cue list. The live session history and creative brief are temporary.
+
+### What the director knows
+
+A local song gets a full scan in a browser worker. The scanner examines the opening pickup, tempo, attacks, bass, upper-frequency activity and recurring musical patterns. It can mark the rise and moment of quiet before a bass return. A second strong return can become the climax. The scan uses up to two hours of decoded audio and up to 90 section boundaries. Nightfall has a prepared musical map. Drop calls are estimates. Review them by ear, particularly for syncopation, tempo changes and sparse music.
+
+Spotify Desktop and other live sources arrive in real time. On a first listen, the director needs to hear the change before it can react. It compares the current attack with the last several bars and listens for tension, loss of bass and release. When Windows supplies a Spotify title and transport position, the session can remember detected or marked drops and pull back just before those hits on a repeat. The ruler identifies the Spotify clock or elapsed input clock. A source without track metadata cannot identify repeats reliably. After a substantial build or drop, a live performance can receive another model pass based on the recent music. The active look keeps playing during the rewrite.
+
+Timing runs separately from inference. The local model writes a title, a story, and eight lighting instructions with palette, movement, focus group, level and speed. The stage engine gives the other groups answering patterns, negative space and separate responses to kick, snare, bass and high frequencies. Model requests contain the track label, artist brief, selected style, group names, tempo and compact measurements. Raw audio stays outside the prompt. The director does not read lyrics, access Spotify credentials or call a hosted model.
+
+### Edit the color and motion
+
+In **Design**, press the layer's **Color palette** control. Drag the hue slider and audition the eight generated relationships, or filter the 126 palettes in the library. The layer editor offers nine additional motions including rainbow ribbons, aurora veils, beam fans, comets, mirrored chases, spirals, constellations, tunnels and an impact wave. To follow a recurring musical idea, retain one hue across cues and change which side of the rig responds.
+
+### Local model setup
+
+The Windows AI shortcut runs the equivalent of `python scripts/launch_studio.py --director`. It checks for an existing LM Studio server and can start one bound to `127.0.0.1:1234`. The model server may remain running after you close Studio. Use LM Studio's server controls to stop it. Studio serves the Director companion at `127.0.0.1:5193` and accepts requests from `http://127.0.0.1:5191`. Use this address for model and Spotify access. The other Studio features work independently.
+
+Quick uses `qwen2.5-3b-instruct` and Detailed uses `thinkingmachines/inkling-2-mini` on this PC. If a model is unloaded and automatic loading is disabled, load it in LM Studio with an 8192-token context. If the server is unavailable, the status displays the problem. The built-in score, section detection and editing remain available. The model text is checked against a limited set of lighting controls before use. Review the results in Preview with the intended rig before sending.
+
+## Bring in your Antigravity work
+
+Open the show name and choose **Bring in Classic stage** for a saved stage from the same browser, host and port. If your previous work is on a different local address, use the profile export in Classic there, then open its JSON backup via **Open show** in Studio.
+
+Studio reads the active stage, master brightness, concert motion and palette. It generates a new sequential patch. Check the addresses before sending. Credentials and bridge endpoints stay out of the migrated show. A Classic profile backup may contain private settings, so keep the original file local. The **Open Classic** menu item retains access to the strip painter, screen mirroring, AI director, Spotify features, scheduling, holiday designs, telemetry and device calibration. Classic retains its own auto-reconnect preference.
+
+Studio keeps one current show in browser storage. Export a show JSON to keep separate versions. Undo and redo are in memory for the current session. Audio files, MIDI permissions and connections are session-only. Reload the same music file to restore its waveform. The demo plays across the saved timeline until then.
+
+## Spotify Desktop on Windows
+
+Start Spotify Desktop on this PC, play music here, and launch Studio with the Windows launcher. Choose **Demo track → Spotify Desktop**. The lower status line reads **Spotify Desktop · Listening** when it receives music. The Music mapping bars show the incoming bands. Bass drives the overhead beams, kick attacks drive the rings and treble drives the pixel chase in Nightfall. Use the source menu to adjust input gain. The tempo display is a live estimate. Tap **T** on the beat if needed.
+
+The Windows helper processes only Spotify’s application audio using [Windows process loopback](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/). It passes 256 frequency levels to Studio locally. It never selects the microphone, saves the track or changes speaker volume. The normal cue list runs on Studio’s own clock. AI Director can use Spotify’s position while that workspace is active. Hold a look to stay on it while its layers keep reacting. Pausing in Studio stops its requests. The helper exits within about three seconds after the last listening tab pauses, closes or changes sources. Spotify continues playing.
+
+For a fresh build on Windows, install Python with `psutil`, Visual Studio 2022 C++ build tools and Windows SDK 10.0.26100.0. Run `.\scripts\build_spotify.ps1` and `python scripts/launch_studio.py` from the project after the web build. Studio uses `127.0.0.1:5191`, with the optional local spectrum endpoint at `127.0.0.1:5192`. The lighting bridge is separate.
+
+## Compose to music
+
+- **Demo track** opens the source menu. Select a local song, mic, tab or system audio, or companion bridge input. The local track starts audibly. Select audio sharing in the browser picker for tab capture. If using the bridge input, the PC default input can remain active until the companion process exits.
+- The bottom layer draws first. Drag layers to reorder. Use **Target** for all fixtures, a group or specific fixture numbers such as `1, 4-8`. A selection follows the fixture IDs when you repatch. The eye toggles a layer or fixture without removing it.
+- **Music mapping** changes effect strength with the chosen signal. **Off** keeps the selected intensity. **Response** controls how far that intensity can fall between hits. The concert effect exposes motions from the existing concert engine.
+- Drag the waveform to seek. Select a cue block to recall its start. Drag its left edge to retime it. Shift snaps to beats. **Record cue** copies the current look at the playhead. Edit times, fades and operator notes under **Cues**.
+- **Auto arrange** can keep your existing looks or replace them with an offline style. Music timing scores sustained changes in the waveform and suggests positions on a steady beat grid starting at zero. Check pickups, changing tempos and fades by ear. Use the tempo button or tap **T** to adjust the grid.
+- To store a focus override, select a moving head, click **Store in** for the current cue and adjust pan and tilt. **Use rig focus** removes that override. Active sweeps can add movement on top of the stored aim.
+
+## Patch and exchange
+
+**Patch** is an editable worksheet. It shares data with the plot, renderer and reports. Click the power total for the circuit breakdown. Ratings and cable lengths are entered estimates. Replace example values before using the packet for planning.
+
+Addresses use one-based universe and channel numbers. All fixture types share a single patch. **Auto patch** preserves order, reserves muted fixtures and skips a universe tail when a pixel or head cannot fit. Red rows are conflicting or invalid. Addressed transmission requires a valid patch. Disconnect before changing profiles, counts, addresses or the rig structure.
+
+**Paperwork** imports and exports fixture CSV and an [MVR 1.6](https://github.com/mvrdevelopment/spec/blob/main/mvr-spec.md) fixture subset. It also exports a cue and focus CSV and prints a numbered plot, patch, circuit and cue packet. Preserve IDs for round trips. MVR handles fixture positions, nested transforms and primary addresses. Studio adds its own metadata. Other tools may drop it. External fixtures start muted for profile review. Meshes, vendor personalities, GDTF files, additional address breaks and a full CAD model are outside this exchange. Use show JSON to keep the whole Studio project.
+
+### Switch to a commercial fixture mode
+
+Open **Patch → Fixture profiles** or use the settings button on a fixture row. Choose a generic mode, import a manufacturer's GDTF file, import an Open Fixture Library JSON file or reload a Studio mode. Pick the exact mode and check all slots. Use **Set slots** to change the footprint. A profile covers one DMX break within a single 512-slot universe. Generic strip and matrix fixtures can span universes.
+
+Apply the mode to existing numbers such as `1-12, 15` to keep their IDs, group memberships, positions and cue references. Check whether the new footprint needs a repatch. Save a reviewed mode separately for reuse. Imported modes are drafts. Supported roles include intensity, RGBW, CMY, individual cells, coarse and fine pan and tilt, zoom and focus. Color wheels, gobo wheels and other fixed slots require explicit values. Preview patterns are illustrative. Real fixture families can have several incompatible modes and channel functions. No automatic shutter, reset, effects macro or lamp-control sequencing is assumed.
+
+In **Design**, select a head and choose **Aim at point**. Enter coordinates in metres and store the point on one head, its group or the rig. Use a layer's **Movement & optics** controls for paths, travel, phase and beam shape. The simulation approximates pan and tilt acceleration. Check real orientation, available travel and optics separately.
+
+## Operate the show
+
+Use **Live looks** under the cue pads to change colors, pattern, movement, speed and intensity for one group or the full rig. Group looks can be layered over a full-rig change. **Clear** releases one group. **Release** removes every temporary look. **Store** copies the active layers into the current cue. Leaving Live clears unrecorded looks. A cue can hold up to 24 layers.
+
+Use **Pixel mapping** in the project menu or Live to choose an image or silent video. The image fills the plot. Select all fixtures or a group and adjust opacity. Videos loop on the show clock. Clear the mapping to return to the programmed cues. Media is local to the session and must be reloaded separately.
+
+**Live** has cue pads, GO, group faders, solo and a second-window cue monitor. Immediate, next beat and next bar are available for manual launches. Tap a queued pad again to cancel. Manual launches hold the look without seeking the track. **Follow** returns to the timeline. MIDI is opt-in while the Live view is open. Notes starting at 36 select cues. CC 7 controls master. CC 20–25 follow the six group roles in fixture tree order.
+
+### Follow an external clock
+
+In **Live → MIDI input**, choose a device and either **Use notes and faders** or **Follow timecode**. In timecode mode, set the start in elapsed seconds. For a 30 fps show starting at 01:00:00:00, enter 3600. The first complete forward [MIDI Time Code](https://midi.org/midi-time-code) sequence positions the timeline. Studio accepts 24, 25, 29.97 drop-frame and 30 fps. Position updates arrive once every two frames. It does not predict the next cue between messages. A stopped sender holds the last timestamp and the transport displays **MTC stopped** after 250 ms. Pre-roll uses the first cue and times beyond the show use the last.
+
+Timecode drives cue changes, fades and effect timing. Local playback pauses and its audio signals are silent. To make layers respond to sound from the show, select a live audio input before enabling timecode. That input can keep affecting levels when the clock stops. GO holds a manual cue. Follow resumes at the current incoming position. Click the MTC indicator to change modes. Leaving Live releases the MIDI input. Check sync, the show offset and manual overrides in Preview before connecting hardware.
+
+### Keyboard shortcuts
+
+| Key | Action |
+| --- | --- |
+| Space | Play or pause |
+| Left / right | Previous or next cue |
+| B | Blackout or restore outside text editing |
+| T | Tap tempo |
+| F | Expand or restore viewport |
+| Ctrl+Z / Ctrl+Y | Undo / redo while disconnected |
+| Ctrl+S | Export show |
+| ? | Quick guide |
+
+Blackout keeps the clock running. Disconnect explicitly before closing the tab. Keep the desk visible during playback because browsers may throttle background animation.
+
+### Preview an external desk
+
+Run the local launcher at `http://127.0.0.1:5191`. With lighting outputs disconnected, match the desk patch and start the optional receiver in another terminal. Substitute the receiving computer's lighting-network address and the desk's address.
+
+```text
+python scripts/console_input.py --protocol artnet --interface PC_IPV4 --source DESK_IPV4
+python scripts/console_input.py --protocol sacn --interface PC_IPV4 --source DESK_IPV4
+```
+
+Choose one protocol. **Preview → Preview an external console → Start preview** opens a read-only view. The receiver accepts unicast from one configured IPv4 sender. Use `--start-universe` to remap the first incoming universe. The default is 0 for Art-Net or 1 for sACN. Up to 4,096 mapped universes are accepted. The browser polls a local endpoint on port 5194. Missing or expired data goes dark after at most 2.5 seconds of recorded age. Fixture mute, master, group levels and solo still apply. The visual blackout affects Studio alone. Press **Esc** to exit and stop the receiver separately with **Ctrl+C**.
+
+The receiver handles ArtDmx and unsynchronized, non-preview sACN data with start code zero. It does not merge priorities, join multicast, support external sync packets or forward incoming frames to hardware.
+
+## Output paths
+
+- **Strip output** samples the rig in sheet order across the physical count. Studio uses the existing MSI and ASUS HID drivers (up to 240 pixels), direct WLED (up to 256 with matching controller count), serial and strip bridge (up to 1,000). It uses available Classic calibration defaults on the same origin. The estimated strip current limit is separate from the patch's rated watts.
+- **Patched DMX** uses a local bridge with a single writer. Select an unused port if another companion is running. The original companion process must be restarted with the updated code or left alone while a separate process uses a different port. Use the appropriate controller destination only after reviewing the patch. Example command shapes follow.
+
+```text
+python bridge.py --port 8091 --studio-dmx --artnet-ip CONTROLLER_IP
+python bridge.py --port 8091 --studio-dmx --sacn-ip CONTROLLER_IP
+```
+
+Set the Studio bridge address to `http://127.0.0.1:8091` for these examples. The addressed route accepts local clients only. The bridge's existing companion surfaces retain their existing network behavior. The [Art-Net](https://art-net.org.uk/art-net-specification/) and [sACN](https://tsp.esta.org/tsp/documents/docs/ANSI_E1-31-2018.pdf) routes map U1 to their configured start universe, defaulting to 0 and 1 respectively. If both protocols are configured, they carry the same patch. No per-fixture destination routing is implied by imported target labels.
+
+| Generic profile | Channels |
+| --- | --- |
+| RGB | Red, green, blue |
+| RGBW | Red, green, blue, extracted white |
+| Dimmer | Maximum RGB component |
+| Head | Pan coarse/fine, tilt coarse/fine, dimmer, red, green, blue |
+
+The generic head maps pan over ±180° and tilt over ±90°. Verify personality and travel against the real device. Custom modes require explicit channel review before each connection. Confirm every fixed value and the behavior of each slot at zero. A blackout requests zero light levels while retaining the last transmitted position. The bridge also sends dark frames on explicit disconnection or about 2.5 seconds without desk input. No browser process can guarantee a physical blackout if hardware, software or the link fails.
+
+## Scope and checks
+
+The show format permits 8,192 fixtures, 250,000 pixels, 512 cues and 24 layers per cue. Addressed output allows 4,096 occupied universes subject to the protocol's address range. The preview uses projected geometry and sampled LEDs. The engine computes spatial indices for all pixels and uses 512-sample effect tables. The desk is a single-writer system with a read-only operator window. It does not provide calibrated photometry, redundant consoles, multi-user editing, analog LTC decoding, reverse timecode or SysEx full-frame locate.
+
+Use `npm run build` to build Studio and Classic, `npm test` for TypeScript tests, `python -m unittest discover -s tests` for bridge and local companion checks, and `npm run bench:studio` for the CPU-only benchmark. With the built app running locally, Chrome and Python Playwright installed, `python scripts/smoke_desk.py http://127.0.0.1:5191/` exercises a browser and a temporary loopback bridge with both UDP sockets replaced by in-memory sinks. It also checks simulated MIDI notes and timecode. The benchmark includes music analysis, rendering and DMX packing. It excludes browser painting and hardware transmission.
+
+Run `python scripts/launch_studio.py` to serve the built app locally or `npm run dev -- --host 127.0.0.1` to work on the TypeScript sources.

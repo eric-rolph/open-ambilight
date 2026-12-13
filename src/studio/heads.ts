@@ -1,0 +1,303 @@
+import type { AudioAnalysisFrame } from '../types';
+import { clamp, type Cue, type Fixture, type Layer, type Venue } from './model';
+import type { Motion } from './motion';
+
+export interface Point {
+  x: number;
+  y: number;
+  depth: number;
+}
+export interface Aim {
+  pan: number;
+  tilt: number;
+  zoom?: number;
+  focusDistance?: number;
+  gobo?: Fixture['gobo'];
+  rotation?: number;
+}
+export type HeadLayer = Motion & { layer: Layer; amount: number; mask?: Set<string> };
+const rad = Math.PI / 180;
+const tau = Math.PI * 2;
+const mount = (f: Fixture) => (f.group === 'floor' ? -1 : 1);
+export const isLamp = (f: Fixture) => f.kind === 'moving_head' || f.kind === 'spot';
+export const lens = (f: Fixture) => f.zoom ?? (f.kind === 'spot' ? 22 : 7.5);
+
+// World coordinates have +Y down and +depth upstage. Pan rotates the yoke around
+// vertical. Signed tilt tips the barrel off its mount axis towards or away from the audience.
+export function axes(f: Fixture, aim: Aim) {
+  const p = aim.pan * rad,
+    t = aim.tilt * rad;
+  const sp = Math.sin(p),
+    cp = Math.cos(p),
+    st = Math.sin(t),
+    ct = Math.cos(t);
+  return {
+    ray: { x: sp * st, y: mount(f) * ct, depth: -cp * st },
+    right: { x: cp, y: 0, depth: sp },
+    up: { x: sp * ct, y: -mount(f) * st, depth: -cp * ct },
+  };
+}
+
+export function aimAtPoint(f: Fixture, v: Venue, point: Point): { pan: number; tilt: number } {
+  const dx = (point.x - f.x) * v.width;
+  const dy = (point.y - f.y) * v.height * mount(f);
+  const dz = (point.depth - f.depth) * v.depth;
+  const radius = Math.hypot(dx, dz);
+  if (radius < 1e-8) return { pan: f.pan, tilt: dy >= 0 ? 0 : 90 };
+  let pan = Math.atan2(dx, -dz) / rad;
+  let tilt = Math.atan2(radius, Math.max(0, dy)) / rad;
+  // Same line of sight using the other side of the yoke. Avoid winding a full turn.
+  if (Math.abs(pan) > 90) {
+    pan -= Math.sign(pan) * 180;
+    tilt = -tilt;
+  }
+  return { pan, tilt };
+}
+
+export function along(p: Point, v: Venue, direction: Point, meters: number): Point {
+  return {
+    x: p.x + (direction.x * meters) / v.width,
+    y: p.y + (direction.y * meters) / v.height,
+    depth: p.depth + (direction.depth * meters) / v.depth,
+  };
+}
+
+interface Rank {
+  side: number;
+  index: number;
+  fraction: number;
+}
+// Pairs are ordered from center out on each flying bar or wing. Repatching a row
+// never changes the sequence; mirrored fixtures share the same point in the phrase.
+export function rankHeads(fixtures: Fixture[]) {
+  const groups = new Map<string, Fixture[]>();
+  const ranks = new Map<string, Rank>();
+  for (const f of fixtures) {
+    if (!isLamp(f)) continue;
+    const key = f.group + (f.x < 0.5 ? 'L' : 'R');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(f);
+  }
+  for (const group of groups.values()) {
+    group.sort((a, b) => Math.abs(a.x - 0.5) - Math.abs(b.x - 0.5) || a.y - b.y || a.depth - b.depth);
+    group.forEach((f, index) =>
+      ranks.set(f.id, {
+        side: f.x < 0.5 ? -1 : 1,
+        index,
+        fraction: index / Math.max(1, group.length - 1),
+      }),
+    );
+  }
+  return ranks;
+}
+
+function pathFor(layer: Layer, f: Fixture) {
+  if (layer.movement && layer.movement !== 'auto') return layer.movement;
+  switch (layer.effect) {
+    case 'solid':
+      return 'hold';
+    case 'fan':
+      return 'fan';
+    case 'vortex':
+    case 'tunnel':
+      return 'figure8';
+    case 'mirror':
+    case 'impact':
+      return 'cross';
+    case 'sweep':
+    case 'pixels':
+      return 'wave';
+    case 'rainbow':
+    case 'concert':
+    case 'cascade':
+      return 'ballyhoo';
+    case 'aurora':
+    case 'constellation':
+      return 'circle';
+    default:
+      return f.group === 'floor' ? 'circle' : f.group === 'wings' ? 'cross' : 'wave';
+  }
+}
+
+export function targetPose(
+  f: Fixture,
+  v: Venue,
+  rank: Rank,
+  cue: Cue,
+  layers: HeadLayer[],
+  time: number,
+  audio: AudioAnalysisFrame,
+): Aim {
+  const saved = Object.hasOwn(cue.focus, f.id);
+  const base = saved ? cue.focus[f.id] : f;
+  const out: Aim = { pan: base.pan, tilt: base.tilt };
+  let chosen: HeadLayer | undefined,
+    priority = 0;
+  // An explicit movement cue always wins. Within automatic looks a dedicated
+  // group/fixture layer wins over an all-rig wash. The top layer breaks ties.
+  for (const row of layers) {
+    const l = row.layer;
+    if (!l.level || !(row.mask ? row.mask.has(f.id) : l.target === 'all' || l.target === f.group)) continue;
+    const score = (l.movement && l.movement !== 'auto' ? 8 : 0) + (row.mask ? 4 : l.target !== 'all' ? 2 : 1);
+    if (score >= priority) {
+      chosen = row;
+      priority = score;
+    }
+    if (l.zoom !== undefined) out.zoom = l.zoom;
+    if (l.gobo !== undefined) out.gobo = l.gobo;
+  }
+  if (out.zoom === undefined && f.zoom !== undefined) out.zoom = f.zoom;
+  if (out.gobo === undefined && f.gobo !== undefined) out.gobo = f.gobo;
+  if (f.focusDistance !== undefined) out.focusDistance = f.focusDistance;
+  if (!chosen) return out;
+  const l = chosen.layer;
+  const path = pathFor(l, f);
+  const { side, fraction, index } = rank;
+  const phase = l.phase ?? 0.55;
+  const travel = l.travel ?? 0.65;
+  const rate = l.speed / (1 + Math.max(0, l.speed - 1) * 0.19);
+  const response = audio.active && l.signal !== 'off' ? l.amount : 0;
+  const phrase =
+    0.16 * response * Math.sin((audio.beatPhase ?? 0) * tau) + 0.52 * audio.buildTension * response;
+  const clock = time * 0.93 * rate + phrase * Math.min(1, rate);
+  const theta = clock + tau * fraction * phase;
+  if (out.gobo && out.gobo !== 'open') out.rotation = side * (0.27 * rate * time + phase * fraction * tau);
+  if (path === 'hold' || travel === 0) return out;
+  // A recorded static focus remains a precise target until motion is explicitly
+  // programmed. Preserve the legacy static sweep and fan phaser poses.
+  if (l.effect === 'sweep' && !l.movement && !l.speed) {
+    out.pan = clamp(out.pan + l.spread * chosen.amount * 22 * Math.sin(f.x * 7), -180, 180);
+    return out;
+  }
+  if (saved && (!l.movement || l.movement === 'auto')) return out;
+  if (chosen.fan && !l.movement && l.phase === undefined && l.travel === undefined && layers.length === 1) {
+    out.pan = clamp(out.pan + (f.x * 2 - 1) * chosen.fan.pan, -180, 180);
+    out.tilt = clamp(out.tilt + chosen.fan.tilt, -90, 90);
+    return out;
+  }
+
+  // Trace paths on a physical plane in the venue. Yoke rotation and tilt must
+  // change together to preserve spacing as the heads sweep across the deck.
+  const floor = mount(f) < 0;
+  const towardBack = base.tilt < 0 || (floor && base.tilt === 0);
+  const room = towardBack ? 1 - f.depth : f.depth;
+  const opening = 0.48 + 0.52 * l.spread;
+  const pulse = 0.5 + 0.5 * Math.sin(theta);
+  let x = f.x,
+    depth = 0.52,
+    height = floor ? 0.06 : 1;
+  switch (path) {
+    case 'circle':
+    case 'figure8': {
+      const loop = path === 'figure8';
+      x = 0.5 + (f.x - 0.5) * 0.52 + side * opening * (loop ? 0.32 : 0.21) * Math.sin(theta);
+      depth = 0.53 + 0.39 * Math.cos(theta * (loop ? 2 : 1));
+      break;
+    }
+    case 'ballyhoo': {
+      const orbit = theta * 1.21 + phase * index * 2.4;
+      x = 0.5 + side * opening * (0.35 * Math.sin(orbit) + 0.13 * Math.sin(2.17 * orbit));
+      depth = 0.54 + 0.4 * Math.cos(1.37 * orbit);
+      height = floor ? 0.12 + 0.46 * pulse : f.y + (1 - f.y) * (0.63 + 0.37 * Math.cos(orbit) ** 2);
+      break;
+    }
+    case 'cross': {
+      x = 0.5 + side * opening * (0.46 * Math.cos(theta) - 0.11);
+      depth = 0.56 + 0.31 * Math.sin(theta);
+      height = floor ? 0.11 : Math.min(1, f.y + 0.23 + 0.78 * pulse);
+      break;
+    }
+    case 'fan': {
+      const fan = 0.5 + 0.5 * Math.sin(clock + phase * fraction * 1.2);
+      x = 0.5 + (f.x - 0.5) * (2.72 * fan - 1.04) * opening;
+      depth = 0.14 + 0.75 * fan;
+      break;
+    }
+    case 'wave':
+    case 'sweep': {
+      const wave = clock + tau * phase * (f.x + f.y * 0.28);
+      const angle = path === 'sweep' ? clock + phase * fraction * 0.38 : wave;
+      x = 0.5 + (f.x - 0.5) * 0.54 + opening * 0.38 * Math.sin(angle);
+      depth = 0.52 + 0.36 * Math.cos(angle);
+      break;
+    }
+  }
+  // Preserve a non-zero depth offset through the pivot. This avoids the
+  // pan singularity of a beam passing directly through vertical.
+  const rockWash = v.backdrop === 'rock' && base.tilt < -40 && (!l.movement || l.movement === 'auto');
+  // The steeply back-aimed wash bank skims the two rock faces. Keep the
+  // deck and aerial banks independent, and allow explicit paths to override.
+  const goal = aimAtPoint(
+    f,
+    v,
+    rockWash
+      ? {
+          x: 0.5 + side * (0.42 - 0.072 * fraction + 0.079 * Math.sin(theta * 1.35)),
+          y: floor ? 0.09 + 0.31 * fraction + 0.13 * Math.cos(theta) : f.y + (1 - f.y) * (0.062 + 0.23 * pulse),
+          depth: 1,
+        }
+      : {
+          x,
+          y: height,
+          depth: f.depth + (towardBack ? 1 : -1) * Math.max(0.1, room) * depth,
+        },
+  );
+  const mix = travel * (0.64 + 0.36 * l.level);
+  out.pan = clamp(base.pan + (goal.pan - base.pan) * mix, -180, 180);
+  out.tilt = clamp(base.tilt + (goal.tilt - base.tilt) * mix, -90, 90);
+  if (out.zoom === undefined) {
+    const wide = l.effect === 'aurora' || l.effect === 'wash';
+    const width = f.kind === 'spot' ? 22 : wide ? 12 : 6.5;
+    out.zoom = clamp(width * (0.72 + 0.61 * pulse) * (1 - audio.buildTension * response * 0.24), 2, 60);
+  }
+  return out;
+}
+
+export function blendPose(f: Fixture, from: Aim, to: Aim, mix: number): Aim {
+  const at = (a: number, b: number) => a * (1 - mix) + b * mix;
+  const result: Aim = {
+    pan: at(from.pan, to.pan),
+    tilt: at(from.tilt, to.tilt),
+  };
+  if (from.zoom !== undefined || to.zoom !== undefined)
+    result.zoom = at(from.zoom ?? lens(f), to.zoom ?? lens(f));
+  if (f.focusDistance !== undefined) result.focusDistance = f.focusDistance;
+  const pattern = mix < 0.5 ? from : to;
+  if (pattern.gobo) result.gobo = pattern.gobo;
+  if (pattern.rotation !== undefined) result.rotation = pattern.rotation;
+  return result;
+}
+
+// A bounded critically damped response approximates the yoke's inertia without
+// allowing a large frame delta to teleport a head. Paused inspection remains exact.
+export class HeadDrive {
+  private panRate = 0;
+  private tiltRate = 0;
+  private clock?: number;
+  constructor(private position: Aim) {}
+
+  update(goal: Aim, now: number | undefined) {
+    const prior = this.clock;
+    this.clock = now;
+    if (prior === undefined || now === undefined) {
+      this.panRate = this.tiltRate = 0;
+      return (this.position = goal);
+    }
+    const old = this.position;
+    let dt = clamp(now - prior, 0, 0.1);
+    const next = { ...goal, pan: old.pan, tilt: old.tilt };
+    if (old.zoom !== undefined && goal.zoom !== undefined)
+      next.zoom = old.zoom + (goal.zoom - old.zoom) * (1 - Math.exp(-dt * 11));
+    while (dt > 0) {
+      const h = Math.min(dt, 1 / 120);
+      const ap = (goal.pan - next.pan) * 196 - this.panRate * 28;
+      const at = (goal.tilt - next.tilt) * 225 - this.tiltRate * 30;
+      this.panRate = clamp(this.panRate + clamp(ap, -830, 830) * h, -155, 155);
+      this.tiltRate = clamp(this.tiltRate + clamp(at, -630, 630) * h, -115, 115);
+      next.pan = clamp(next.pan + this.panRate * h, -180, 180);
+      next.tilt = clamp(next.tilt + this.tiltRate * h, -90, 90);
+      dt -= h;
+    }
+    return (this.position = next);
+  }
+}

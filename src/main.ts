@@ -4058,7 +4058,8 @@ let simulatedTime = 0;
 function animate(now: number) {
   requestAnimationFrame(animate);
 
-  const delta = Math.min(0.1, (now - lastNow) * 0.001);
+  // The first animation frame can predate module initialization.
+  const delta = Math.max(0, Math.min(0.1, (now - lastNow) * 0.001));
   lastNow = now;
 
   // Sample live AGC audio analysis once per frame (used by Concert Show + Beat Overlay FX + live meters)

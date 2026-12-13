@@ -198,7 +198,10 @@ export function computePowerLimitScale(
   if (!maxCurrentMa || maxCurrentMa <= 0) return 1.0;
   const est = estimateFrameCurrentMa(pixels, brightness, whiteBalance);
   if (est <= maxCurrentMa || est <= 0) return 1.0;
-  return Math.max(0.05, maxCurrentMa / est);
+  // The estimated idle load stays constant even at zero brightness. A minimum
+  // brightness floor would defeat a low budget on a long strip.
+  const idle = pixels.length;
+  return maxCurrentMa <= idle ? 0 : (maxCurrentMa - idle) / (est - idle);
 }
 
 /**

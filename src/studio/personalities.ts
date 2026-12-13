@@ -1,0 +1,119 @@
+import type { Fixture } from './model';
+export { importGdtf, importOfl } from './fixtureImport';
+
+/** One explicit entry per occupied DMX byte, in wire order. Off means transmit zero. */
+export const channelRoles = [
+  'off',
+  'dimmer',
+  'red',
+  'green',
+  'blue',
+  'white',
+  'cyan',
+  'magenta',
+  'yellow',
+  'pan',
+  'panFine',
+  'tilt',
+  'tiltFine',
+  'zoom',
+  'focus',
+  'gobo',
+  'wheel',
+  'fixed',
+] as const;
+export type ChannelRole = (typeof channelRoles)[number];
+
+export interface Channel {
+  name: string;
+  role: ChannelRole;
+  /** Cells are one-based. No cell means a master channel. */
+  cell?: number;
+  /** Literal DMX byte for a manually reviewed fixed, wheel or gobo assignment. */
+  value?: number;
+}
+
+export interface Personality {
+  manufacturer: string;
+  name: string;
+  mode: string;
+  cells: number;
+  /** Full travel, in degrees, centred at 50% DMX. */
+  panRange: number;
+  tiltRange: number;
+  channels: Channel[];
+}
+
+export const cellRoles = new Set<ChannelRole>(['dimmer', 'red', 'green', 'blue', 'white']);
+export const holdRoles = new Set<ChannelRole>([
+  'pan',
+  'panFine',
+  'tilt',
+  'tiltFine',
+  'zoom',
+  'focus',
+  'wheel',
+  'gobo',
+]);
+const rawRoles = new Set<ChannelRole>(['fixed', 'gobo', 'wheel']);
+const validLabel = (name: string) =>
+  typeof name === 'string' && !!name.trim() && name.length <= 128 && !/[\x00-\x1f]/.test(name);
+const integer = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
+
+/** Validate after edits and again on show, patch and CSV load. Imported drafts can require edits. */
+export function validatePersonality(p: Personality): void {
+  if (!p || ![p.manufacturer, p.name, p.mode].every(validLabel))
+    throw Error('Use a manufacturer, fixture and mode name of 1–128 characters each.');
+  if (!integer(p.cells, 1, 512) || !Array.isArray(p.channels) || !integer(p.channels.length, 1, 512))
+    throw Error('Use 1–512 cells and 1–512 channels in one universe.');
+  if (![p.panRange, p.tiltRange].every((n) => Number.isFinite(n) && n >= 1 && n <= 2160))
+    throw Error('Enter full pan and tilt travel between 1° and 2,160°.');
+  const roles = new Set<ChannelRole>();
+  const cells = new Set<number>();
+  const assigned = new Set<string>();
+  for (let i = 0; i < p.channels.length; i++) {
+    const ch = p.channels[i];
+    if (!ch || !validLabel(ch.name) || !channelRoles.includes(ch.role))
+      throw Error(`Check the channel name and role at slot ${i + 1}.`);
+    if (ch.cell !== undefined && (!cellRoles.has(ch.role) || !integer(ch.cell, 1, p.cells)))
+      throw Error(`Check the cell number at slot ${i + 1}.`);
+    if (ch.value !== undefined && (!rawRoles.has(ch.role) || !integer(ch.value, 0, 255)))
+      throw Error(`Use a fixed, wheel or gobo value from 0–255 at slot ${i + 1}.`);
+    if (ch.role === 'fixed' && ch.value === undefined)
+      throw Error(`Enter the reviewed fixed value at slot ${i + 1}.`);
+    const key = ch.role + '/' + (ch.cell ?? 0);
+    if (!rawRoles.has(ch.role) && ch.role !== 'off' && assigned.has(key))
+      throw Error(`Duplicate ${ch.role} at slot ${i + 1}. Check the cell assignment.`);
+    assigned.add(key);
+    roles.add(ch.role);
+    if (ch.cell) cells.add(ch.cell);
+  }
+  if (p.cells > 1 && cells.size !== p.cells) throw Error('Map at least one light channel for every cell.');
+  for (const axis of ['pan', 'tilt'] as const)
+    if (roles.has(`${axis}Fine`) && !roles.has(axis)) throw Error(`Map the coarse ${axis} channel first.`);
+  if (![...cellRoles].some((r) => roles.has(r)))
+    throw Error('Map intensity or a light color before applying this mode.');
+  if (roles.has('cyan') || roles.has('magenta') || roles.has('yellow')) {
+    if (!assigned.has('dimmer/0')) throw Error('Subtractive CMY needs a master dimmer for blackout.');
+  }
+}
+
+export function personalityProfile(p: Personality): Fixture['profile'] {
+  if (p.cells === 1 && p.channels.some((c) => c.role === 'pan' || c.role === 'tilt')) return 'head';
+  if (p.channels.some((c) => c.role === 'white')) return 'rgbw';
+  if (
+    p.cells === 1 &&
+    p.channels.every((c) => !['red', 'green', 'blue', 'cyan', 'magenta', 'yellow'].includes(c.role))
+  )
+    return 'dimmer';
+  return 'rgb';
+}
+
+/** Preserve plot identity, cue references, addressing and group. Newly assigned devices start muted. */
+export function applyPersonality(f: Fixture, p: Personality, enabled = false): Fixture {
+  validatePersonality(p);
+  const profile = personalityProfile(p);
+  const moving = p.channels.some((c) => c.role === 'pan' || c.role === 'tilt');
+  const kind = moving ? 'moving_head' : p.cells > 1 ? (f.kind === 'matrix' ? 'matrix' : 'strip') : 'spot';
+  return { ...f, kind, enabled, profile, ledCount: p.cells, personality: structuredClone(p) };
+}

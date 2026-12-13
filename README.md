@@ -1,4 +1,26 @@
-# ⚡ Open Ambilight v2.0 Studio
+# Open Ambilight Studio 6
+
+[Open Studio](https://eric-rolph.github.io/open-ambilight/) · [Create a show from music](https://eric-rolph.github.io/open-ambilight/#director) · [Try 120 LEDs](https://eric-rolph.github.io/open-ambilight/?show=strip&at=99) · [Try 400 fixtures](https://eric-rolph.github.io/open-ambilight/?show=festival&at=39) · [Classic](https://eric-rolph.github.io/open-ambilight-classic/)
+
+**New show** offers 14 starting rigs. Pick a music file for a timed performance or share PC audio to follow a live source. The hosted Show Director uses in-browser analysis. Choose **Keep these cues** to edit and export your show. The [production workflow guide](WORKFLOWS.md) describes patch exchange, venue rehearsals, live operation and current limits.
+
+Design a show in layers, patch fixtures, prepare operator paperwork and run cues from one local workspace. **Nightfall** opens in Preview with a muted original rehearsal track. Click the speaker to listen. Use **Design**, **Show Director**, **Patch**, **Cues** and **Live** across the same show.
+
+[AI Director](http://127.0.0.1:5191/#director) scans local songs, follows live music including Spotify Desktop on Windows and composes editable, layered cues. Run `python scripts/launch_studio.py --director` to open it with local LM Studio support. The [director guide](STUDIO.md#direct-a-song-with-ai) covers model setup, color harmonies, manual accents, preview and timing limitations.
+
+Read the [Studio guide](STUDIO.md) for desktop and venue templates, Classic imports, layer selection, beat and bar launches, MIDI mapping, MVR exchange, output setup and offline tests.
+
+```sh
+npm ci
+npm run build
+python scripts/launch_studio.py
+```
+
+The launcher serves the built app at [127.0.0.1:5191](http://127.0.0.1:5191/) without starting a hardware bridge. For source development, use `npm run dev -- --host 127.0.0.1`. The Classic workspace is available from the project menu or `classic.html`.
+
+## Classic strip controller
+
+The original setup and hardware reference below describes the Classic workspace. Its output modes and limits differ from Studio.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![WebHID API](https://img.shields.io/badge/WebHID-MSI%20Mystic%20Light-00e5ff.svg)](https://developer.mozilla.org/en-US/docs/Web/API/WebHID_API)
@@ -9,7 +31,7 @@
 
 > **Universal in-browser addressable LED Studio for MSI Motherboard ARGB (`JARGB_V2`), USB Adalight strips, Screen Mirroring, Music Visualizer, Multi-Zone Strip Painter, and 23-Scene Light Show — Windows 11 to Android OS.**
 
-🔗 **Live Web App:** [https://eric-rolph.github.io/open-ambilight/](https://eric-rolph.github.io/open-ambilight/)
+🔗 **Live Web App:** [https://eric-rolph.github.io/open-ambilight-classic/](https://eric-rolph.github.io/open-ambilight-classic/)
 
 ---
 
@@ -81,7 +103,7 @@ Every scene is rendered in real-time with sub-pixel physics, collision dynamics,
 ## 🚀 Quick Start
 
 ### Option A: Use the Web App (No Install)
-1. Open **[https://eric-rolph.github.io/open-ambilight/](https://eric-rolph.github.io/open-ambilight/)** in Chrome or Edge.
+1. Open **[https://eric-rolph.github.io/open-ambilight-classic/](https://eric-rolph.github.io/open-ambilight-classic/)** in Chrome or Edge.
 2. Plug your Ambilight USB kit into your PC or Android OTG adapter.
 3. Click **"Connect USB Strip"** in the top-right corner.
 4. Select your device's COM port (e.g., `USB-SERIAL CH340` or `Arduino`).

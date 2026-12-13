@@ -1,0 +1,334 @@
+import type { StageFixture, StageGroupRole, StageFixtureKind, ConcertPhaserId } from '../types';
+import { CONCERT_PHASERS } from '../engine/concertRig';
+
+import { type Personality, validatePersonality, personalityProfile } from './personalities';
+
+export const patterns = {
+  open: 'Open beam',
+  iris: 'Iris',
+  prism: 'Prism',
+  bars: 'Linear bars',
+  petals: 'Petals',
+  dots: 'Dots',
+};
+export const moves = {
+  auto: 'Follow effect',
+  hold: 'Hold focus',
+  fan: 'Fan',
+  circle: 'Circle',
+  figure8: 'Figure eight',
+  ballyhoo: 'Ballyhoo',
+  sweep: 'Sweep',
+  wave: 'Wave',
+  cross: 'Cross',
+};
+export interface Fixture extends StageFixture {
+  personality?: Personality;
+  zoom?: number;
+  focusDistance?: number;
+  gobo?: keyof typeof patterns;
+  depth: number;
+  watts: number;
+  circuit: string;
+  cable: number;
+  focus: string;
+  profile: 'rgb' | 'rgbw' | 'dimmer' | 'head';
+  pan: number;
+  tilt: number;
+}
+export interface Venue {
+  backdrop?: 'stage' | 'rock' | 'black';
+  width: number;
+  height: number;
+  depth: number;
+}
+export const roles = ['truss', 'wings', 'center', 'floor', 'rim', 'ambient'] as const;
+export const groups: Record<StageGroupRole, string> = {
+  truss: 'Overhead',
+  wings: 'Side towers',
+  center: 'Center stage',
+  floor: 'Footlights',
+  rim: 'Backline',
+  ambient: 'Ambient',
+};
+export const kinds: Record<StageFixtureKind, string> = {
+  strip: 'LED strip',
+  moving_head: 'Moving head',
+  spot: 'Spot',
+  ring: 'Ring',
+  matrix: 'Matrix',
+  arch: 'Arch',
+  gable: 'Roof peak',
+  window: 'Window frame',
+  tree: 'Tree',
+  pathway: 'Path',
+};
+export const profiles = { rgb: 'RGB', rgbw: 'RGBW', dimmer: 'Dimmer', head: 'Head · 8 ch' };
+export const effects = {
+  wash: 'Gradient wash',
+  pulse: 'Pulse',
+  sweep: 'Sweep',
+  pixels: 'Pixel chase',
+  solid: 'Solid color',
+  spark: 'Shimmer',
+  concert: 'Concert engine',
+  sound: 'Spectrum',
+  radial: 'Ripples',
+  rainbow: 'Rainbow ribbon',
+  aurora: 'Aurora veils',
+  tunnel: 'Light tunnel',
+  fan: 'Beam fan',
+  cascade: 'Comet cascade',
+  mirror: 'Mirror chase',
+  vortex: 'Spiral vortex',
+  constellation: 'Constellation',
+  impact: 'Impact wave',
+};
+export const signals = {
+  bass: 'Bass',
+  mid: 'Mids',
+  treble: 'Treble',
+  kickOnset: 'Kick',
+  snareOnset: 'Snare',
+  hihatOnset: 'Hi-hat',
+  overall: 'Volume',
+  buildTension: 'Build',
+  dropImpact: 'Drop',
+  off: 'Off',
+};
+export const blends = { normal: 'Normal', add: 'Add', screen: 'Screen', multiply: 'Multiply' };
+export type Colors = [string, string, string];
+export interface Layer {
+  movement?: keyof typeof moves;
+  travel?: number;
+  phase?: number;
+  zoom?: number;
+  gobo?: keyof typeof patterns;
+  id: string;
+  name: string;
+  enabled: boolean;
+  target: StageGroupRole | 'all';
+  mask?: string[];
+  effect: keyof typeof effects;
+  colors: Colors;
+  level: number;
+  speed: number;
+  spread: number;
+  signal: keyof typeof signals;
+  amount: number;
+  blend: keyof typeof blends;
+  phaser: ConcertPhaserId;
+}
+export interface Cue {
+  id: string;
+  name: string;
+  time: number;
+  fade: number;
+  notes: string;
+  layers: Layer[];
+  focus: Record<string, { pan: number; tilt: number }>;
+}
+export interface Show {
+  format: 'open-ambilight/6';
+  name: string;
+  venue: Venue;
+  fixtures: Fixture[];
+  scenic: boolean;
+  cues: Cue[];
+  levels: Record<StageGroupRole, number>;
+  master: number;
+  bpm: number;
+  duration: number;
+}
+export const uid = () => crypto.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36);
+export const clamp = (v: number, min = 0, max = 1) => Math.max(min, Math.min(max, v));
+export const numberIn = (x: unknown, min: number, max: number) => typeof x === 'number' && x >= min && x <= max;
+const integer = (x: number, min: number, max: number) => Number.isInteger(x) && numberIn(x, min, max);
+function stringIn(v: unknown, length = 256, optional = false) {
+  return typeof v === 'string' && v.length <= length && (optional || v.trim()) && !/[\x00-\x1f]/.test(v);
+}
+function optics(x: Fixture | Layer) {
+  return (
+    (x.zoom === undefined || numberIn(x.zoom, 2, 60)) &&
+    (x.gobo === undefined || (typeof x.gobo === 'string' && Object.hasOwn(patterns, x.gobo)))
+  );
+}
+export function validateRig(fixtures: Fixture[], venue?: Venue) {
+  if (venue?.backdrop !== undefined && !['stage', 'rock', 'black'].includes(venue.backdrop))
+    throw Error('Choose a known stage background.');
+  if (venue && ![venue.width, venue.height, venue.depth].every((n) => numberIn(n, 1, 1000)))
+    throw Error('Venue dimensions must be 1–1,000 m.');
+  if (!Array.isArray(fixtures) || fixtures.length > 8192) throw Error('Use up to 8,192 fixtures per show.');
+  let pixels = 0;
+  const ids = new Set<string>();
+  fixtures.forEach((f, i) => {
+    if (
+      !f ||
+      !optics(f) ||
+      (f.focusDistance !== undefined && !numberIn(f.focusDistance, 0, 1)) ||
+      !stringIn(f.id, 128) ||
+      ids.has(f.id) ||
+      !stringIn(f.name) ||
+      !stringIn(f.focus, 256, true) ||
+      !stringIn(f.circuit, 256, true) ||
+      typeof f.kind !== 'string' ||
+      !Object.hasOwn(kinds, f.kind) ||
+      !roles.includes(f.group) ||
+      typeof f.profile !== 'string' ||
+      !Object.hasOwn(profiles, f.profile) ||
+      typeof f.enabled !== 'boolean' ||
+      !['primary', 'wled', 'ddp', 'artnet', 'sacn', 'govee', 'lifx', 'ha'].includes(f.outputTarget) ||
+      ![f.x, f.y, f.depth].every((n) => numberIn(n, 0, 1)) ||
+      ![f.width, f.height].every((n) => numberIn(n, 0.001, 1)) ||
+      ![f.rotation, f.pan].every((n) => numberIn(n, -180, 180)) ||
+      !numberIn(f.tilt, -90, 90) ||
+      ![f.watts, f.cable].every((n) => numberIn(n, 0, 100000)) ||
+      !integer(f.dmxUniverse, 1, 32768) ||
+      !integer(f.dmxChannel, 1, 512) ||
+      !integer(f.ledCount, 1, ['head', 'dimmer'].includes(f.profile) ? 1 : 250000)
+    )
+      throw Error(`Check the name, dimensions, profile and address of fixture ${i + 1}.`);
+    if (f.personality !== undefined) {
+      validatePersonality(f.personality);
+      if (f.ledCount !== f.personality.cells || f.profile !== personalityProfile(f.personality))
+        throw Error('Check the patched mode for ' + f.name + '.');
+    }
+    ids.add(f.id);
+    pixels += f.ledCount;
+  });
+  if (pixels > 250000) throw Error('Use up to 250,000 pixels per show.');
+}
+export function validateShow(s: Show): Show {
+  if (
+    s?.format !== 'open-ambilight/6' ||
+    !s.venue ||
+    !stringIn(s.name) ||
+    typeof s.scenic !== 'boolean' ||
+    !roles.every((r) => numberIn(s.levels?.[r], 0, 1)) ||
+    !numberIn(s.master, 0, 1) ||
+    !numberIn(s.bpm, 40, 240) ||
+    !numberIn(s.duration, 1, 86400) ||
+    !Array.isArray(s.cues) ||
+    !s.cues.length ||
+    s.cues.length > 512
+  )
+    throw Error('Choose a valid Open Ambilight Studio show.');
+  validateRig(s.fixtures, s.venue);
+  const fixtureIds = new Set(s.fixtures.map((f) => f.id));
+  const unique = (xs: { id: string }[]) =>
+    xs.every((x) => stringIn(x.id, 128)) && new Set(xs.map((x) => x.id)).size === xs.length;
+  if (!unique(s.cues)) throw Error('Duplicate or invalid cue ID.');
+  s.cues.forEach((c, i) => {
+    if (
+      !stringIn(c.name) ||
+      !numberIn(c.time, 0, s.duration) ||
+      (i === 0 ? c.time !== 0 : c.time >= s.duration || c.time <= s.cues[i - 1].time) ||
+      !numberIn(c.fade, 0, 120) ||
+      typeof c.notes !== 'string' ||
+      c.notes.length > 4000 ||
+      !c.focus ||
+      typeof c.focus !== 'object' ||
+      Array.isArray(c.focus) ||
+      !Object.values(c.focus).every((a) => a && numberIn(a.pan, -180, 180) && numberIn(a.tilt, -90, 90)) ||
+      !Array.isArray(c.layers) ||
+      !c.layers.length ||
+      c.layers.length > 24 ||
+      !unique(c.layers)
+    )
+      throw Error(`Check cue ${i + 1}. Cues need unique start times and 1–24 layers.`);
+    for (const l of c.layers) {
+      if (
+        !optics(l) ||
+        (l.phase !== undefined && !numberIn(l.phase, 0, 1)) ||
+        (l.travel !== undefined && !numberIn(l.travel, 0, 1)) ||
+        (l.movement !== undefined && (typeof l.movement !== 'string' || !Object.hasOwn(moves, l.movement))) ||
+        !stringIn(l.name) ||
+        typeof l.enabled !== 'boolean' ||
+        !(l.target === 'all' || roles.includes(l.target)) ||
+        (l.mask !== undefined &&
+          (!Array.isArray(l.mask) ||
+            l.mask.length > s.fixtures.length ||
+            !l.mask.every((id) => fixtureIds.has(id)) ||
+            new Set(l.mask).size !== l.mask.length)) ||
+        ![l.effect, l.signal, l.blend].every((v) => typeof v === 'string') ||
+        !Object.hasOwn(effects, l.effect) ||
+        !Object.hasOwn(signals, l.signal) ||
+        !Object.hasOwn(blends, l.blend) ||
+        !CONCERT_PHASERS.some((p) => p.id === l.phaser) ||
+        !Array.isArray(l.colors) ||
+        l.colors.length !== 3 ||
+        !l.colors.every((v) => typeof v === 'string' && /^#[\da-f]{6}$/i.test(v)) ||
+        ![l.amount, l.level, l.spread].every((v) => numberIn(v, 0, 1)) ||
+        !numberIn(l.speed, 0, 4)
+      )
+        throw Error(`Check the layers in cue ${i + 1}.`);
+    }
+  });
+  return s;
+}
+
+// Replacing a patch should keep recorded focus for fixtures that retained their IDs.
+export function mergeRig(s: Show, list: Fixture[], venue = s.venue): Show {
+  validateRig(list, venue);
+  const ids = new Set(list.map((f) => f.id));
+  const scenic = s.scenic && s.fixtures.some((f) => ids.has(f.id));
+  const cues = s.cues.map((c) => ({
+    ...c,
+    layers: c.layers.map((l) => (l.mask ? { ...l, mask: l.mask.filter((id) => ids.has(id)) } : l)),
+    focus: Object.fromEntries(Object.entries(c.focus).filter(([id]) => ids.has(id))),
+  }));
+  return { ...s, fixtures: list, venue, scenic, cues };
+}
+export function fixtureNumbers(mask: string[], fixtures: Fixture[]) {
+  const ids = new Set(mask),
+    ranges: string[] = [];
+  for (let i = 0; i < fixtures.length; i++) {
+    if (!ids.has(fixtures[i].id)) continue;
+    const first = i + 1;
+    while (i + 1 < fixtures.length && ids.has(fixtures[i + 1].id)) i++;
+    ranges.push(first === i + 1 ? String(first) : first + '-' + (i + 1));
+  }
+  return ranges.join(', ');
+}
+export function resolveMask(text: string, fixtures: Fixture[]) {
+  const ids = new Set<string>();
+  for (const token of text.split(',')) {
+    const range = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(token);
+    if (!range) throw Error('Enter fixture numbers or ranges, such as 1, 4-8.');
+    const a = +range[1],
+      b = +(range[2] ?? range[1]);
+    if (a < 1 || a > b || b > fixtures.length)
+      throw Error('Choose an ascending range from 1 to ' + fixtures.length + '.');
+    for (let i = a; i <= b; i++) ids.add(fixtures[i - 1].id);
+  }
+  return [...ids];
+}
+export function fitToTrack(show: Show, duration: number) {
+  if (!numberIn(duration, 1, 86400)) return;
+  const scale = duration / show.duration;
+  for (const c of show.cues) c.time = Math.min(duration - 1e-8, c.time * scale);
+  show.duration = duration;
+}
+
+export function cueAt(cues: Cue[], t: number) {
+  return Math.max(
+    0,
+    cues.findLastIndex((c) => c.time <= t),
+  );
+}
+export function summarize(fixtures: Fixture[]) {
+  const circuits = new Map<string, { watts: number; cable: number; count: number }>();
+  let watts = 0,
+    cable = 0;
+  for (const f of fixtures) {
+    const k = f.circuit || 'Unassigned';
+    const row = circuits.get(k) ?? { watts: 0, cable: 0, count: 0 };
+    row.watts += f.watts;
+    row.cable += f.cable;
+    row.count++;
+    circuits.set(k, row);
+    watts += f.watts;
+    cable += f.cable;
+  }
+  return { watts, cable, circuits };
+}

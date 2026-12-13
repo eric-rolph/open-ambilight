@@ -1,0 +1,249 @@
+import {
+  roles,
+  groups,
+  profiles,
+  moves,
+  patterns,
+  effects,
+  signals,
+  blends,
+  kinds,
+  summarize,
+  type Show,
+  type Fixture,
+  type Layer,
+  type Cue,
+} from './model';
+import { launchModes, type Launch } from './desk';
+import { palettes } from './presets';
+import { type LiveLooks, buskColors, buskEffects } from './playbacks';
+import { CONCERT_PHASERS } from '../engine/concertRig';
+import type { StageGroupRole } from '../types';
+import type { Patch } from './patch';
+import { esc, btn, field, icon, input, select, range, groupIcons, kindIcons, clock, pad, cueColor } from './ui';
+
+export function layers(c: Cue, index: number) {
+  return `<div class="bar"><h2>${icon('Layers')}Layers</h2><div class="row">${btn('media', 'Clapperboard', '', 'Pixel mapping · video or image')}${btn('addLayer', 'Plus', '', 'Add layer')}</div></div>
+    <div class="stack">${c.layers
+      .map(
+        (
+          l,
+          i,
+        ) => `<div class="layer row ${i === index ? 'chosen' : ''} ${l.enabled ? '' : 'dim'}" draggable="true" data-drag="${i}">
+      <button data-act="layer:${i}" title="Edit ${esc(l.name)}" class="item">
+        <span class="chip ${l.effect}" style="--a:${l.colors[0]};--b:${l.colors[1]};--c:${l.colors[2]}"></span>
+        <span><strong>${esc(l.name)}</strong><small>${l.mask ? l.mask.length + ' selected' : l.target === 'all' ? 'All fixtures' : groups[l.target]}</small></span>
+      </button>${btn('toggleLayer:' + i, l.enabled ? 'Eye' : 'EyeOff', '', (l.enabled ? 'Hide ' : 'Show ') + l.name)}</div>`,
+      )
+      .join('')}</div>`;
+}
+export function rigPanel(show: Show, selected: string, expanded: Set<string>, filter = '') {
+  return `<div class="bar"><h2>${icon('Box')}Fixtures <small>${show.fixtures.length}</small></h2><div class="row">${btn('find', 'Search', '', 'Find a fixture')}${btn('addFixture', 'Plus', '', 'Add fixtures')}</div></div>
+    <div class="tree">${
+      roles
+        .map((r) => {
+          const list = show.fixtures
+            .map((f, i) => ({ f, i }))
+            .filter((e) => e.f.group === r && e.f.name.toLowerCase().includes(filter.toLowerCase()));
+          if (!list.length) return '';
+          const on = list.some((e) => e.f.enabled),
+            open = expanded.has(r) || filter !== '';
+          return `<div class="group row ${on ? '' : 'dim'}">
+        <button class="item" data-act="expand:${r}" aria-expanded="${open}">${icon(open ? 'ChevronDown' : 'ChevronRight', 13)}${icon(groupIcons[r])}
+        <span>${groups[r]}</span><small>${list.length}</small></button>${btn('mute:' + r, on ? 'Eye' : 'EyeOff', '', (on ? 'Mute ' : 'Enable ') + groups[r])}</div>
+        ${
+          open
+            ? list
+                .slice(0, 150)
+                .map(
+                  ({ f, i }) =>
+                    `<div class="fixture row ${selected === f.id ? 'chosen' : ''} ${f.enabled ? '' : 'dim'}"><button class="item" data-act="fixture:${i}">${icon(kindIcons[f.kind], 14)}<span>${esc(f.name)}</span></button>${btn('toggleFixture:' + i, f.enabled ? 'Eye' : 'EyeOff', '', 'Toggle ' + f.name)}</div>`,
+                )
+                .join('') + (list.length > 150 ? '<p>Showing 150. Narrow the search or open Patch.</p>' : '')
+            : ''
+        }`;
+        })
+        .join('') || '<p>Add a fixture or try another search.</p>'
+    }</div>`;
+}
+
+const phasers = Object.fromEntries(CONCERT_PHASERS.map((p) => [p.id, p.name.replace(/^[^a-zA-Z0-9]+/, '')]));
+export function layerPanel(l: Layer, idx: number, c: Cue) {
+  const palette = palettes.findIndex((p) => p.colors.join() === l.colors.join());
+  return `<div class="bar"><h2>${icon('SlidersHorizontal')}Inspector</h2>${btn('layerOptions', 'Ellipsis', '', 'Layer options')}</div>
+    <div class="props">
+      <div class="heading">${icon('Waves', 18)}${input('layer.name', l.name, 'Layer name')}</div>
+      <div class="pair">${field('Effect', select('layer.effect', effects, l.effect, 'Effect'))}${field('Target', select('layer.target', { all: 'All fixtures', ...groups, mask: 'Pick fixtures…' }, l.mask ? 'mask' : l.target, 'Target'))}</div>
+      ${l.mask ? btn('mask', 'MousePointer2', 'Edit selection · ' + l.mask.length, 'Choose specific fixtures', 'box') : ''}
+      ${l.effect === 'concert' ? field('Motion', select('layer.phaser', phasers, l.phaser, 'Concert motion')) : ''}
+      <div class="labelrow">Color palette <button class="text" data-act="palette">${palette < 0 ? 'Custom' : esc(palettes[palette].name)} ${icon('ChevronDown', 13)}</button></div>
+      <div class="swatches">${l.colors.map((v, i) => `<input type="color" aria-label="Color ${i + 1}" data-key="color.${i}" value="${v}">`).join('')}${btn('palette', 'Grid2x2', '', 'Choose palette', 'box')}</div>
+      ${range('layer.level', l.level, 'Intensity')}
+      ${l.effect !== 'solid' ? range('layer.speed', l.speed, 'Speed', 4, '×', 0, 0.05) + range('layer.spread', l.spread, 'Spread') : ''}
+      <div class="labelrow">Blend mode ${select('layer.blend', blends, l.blend, 'Blend mode')}</div>
+    </div>
+    <details class="optics" ${(l.movement && l.movement !== 'auto') || l.gobo || l.zoom ? 'open' : ''}>
+      <summary>${icon('Spotlight')} Movement & optics</summary>
+      <div class="props">
+        ${field('Path', select('layer.movement', moves, l.movement ?? 'auto', 'Movement path'))}
+        ${range('layer.travel', l.travel ?? 0.65, 'Travel')}
+        ${range('layer.phase', l.phase ?? 0.55, 'Phase spread')}
+        <div class="pair">${field('Pattern', select('layer.gobo', { inherit: 'Use rig', ...patterns }, l.gobo ?? 'inherit', 'Preview gobo'))}${field('Beam angle', select('layer.zoom', { inherit: 'Use rig', 3: '3° · Beam', 6: '6°', 10: '10°', 15: '15°', 20: '20°', 30: '30°', 45: '45°', 60: '60° · Wash', ...(l.zoom ? { [l.zoom]: l.zoom + '°' } : {}) }, l.zoom ?? 'inherit', 'Zoom angle'))}</div>
+        <small>Targets moving fixtures. Patterns are visual guides. Physical wheels use the reviewed channel map.</small>
+      </div>
+    </details>
+    <div class="props modulation">
+      <div class="labelrow"><h3>${icon('AudioLines')}Music mapping</h3><div id="vu" aria-label="Audio spectrum">${'<i></i>'.repeat(15)}</div></div>
+      <div class="labelrow">Source ${select('layer.signal', signals, l.signal, 'Audio mapping source')}</div>
+      ${l.signal !== 'off' ? range('layer.amount', l.amount, 'Response') : ''}
+    </div>
+    <div class="props foot">${btn('moveUp', 'ArrowUp', '', 'Move layer up', '', idx === 0 ? 'disabled' : '')}
+      ${btn('moveDown', 'ArrowDown', '', 'Move layer down', '', idx === c.layers.length - 1 ? 'disabled' : '')}
+      ${btn('duplicateLayer', 'Copy', 'Duplicate')}${btn('removeLayer', 'Trash2', '', 'Delete layer', '', c.layers.length === 1 ? 'disabled' : '')}</div>`;
+}
+
+export function fixturePanel(f: Fixture, c: Cue) {
+  const aim = Object.hasOwn(c.focus, f.id) ? c.focus[f.id] : f;
+  const beam = f.kind === 'moving_head' || f.kind === 'spot';
+  const fieldN = (key: keyof Fixture, label: string, min = 0, max = 1, step = 0.001) =>
+    field(label, input('fixture.' + key, f[key] as number, label, min, max, step));
+  return `<div class="bar"><h2>${icon(kindIcons[f.kind])}Fixture</h2>${btn('clearFixture', 'X', '', 'Back to layer')}</div>
+    <div class="props">
+      <div class="heading">${input('fixture.name', f.name, 'Fixture name')}</div>
+      <div class="pair">${field('Type', select('fixture.kind', kinds, f.kind, 'Fixture type'))}${field('Group', select('fixture.group', groups, f.group, 'Fixture group'))}</div>
+      <div class="trio">${fieldN('x', 'Left') + fieldN('y', 'Top') + fieldN('depth', 'Depth')}</div>
+      ${beam ? '' : `<div class="trio">${fieldN('width', 'Width', 0.001) + fieldN('height', 'Height', 0.001) + fieldN('rotation', 'Rotate °', -180, 180, 1)}</div>`}
+      <small>Positions and sizes are fractions of the venue. Drag in Plot to move.</small>
+      ${
+        beam
+          ? `<h3>${icon('Scan')}Focus</h3>
+      ${range('aim.pan', aim.pan, 'Pan', 180, '°', -180, 1)}
+      ${range('aim.tilt', aim.tilt, 'Tilt', 90, '°', -90, 1)}
+      ${btn('focusPoint', 'Scan', 'Aim at point', 'Focus this fixture or its group by stage coordinates', 'box')}
+      ${range('fixture.zoom', f.zoom ?? (f.kind === 'spot' ? 20 : 9), 'Beam angle', 60, '°', 2, 1)}
+      ${range('fixture.focusDistance', f.focusDistance ?? 0.5, 'Lens focus')}
+      ${field('Preview pattern', select('fixture.gobo', patterns, f.gobo ?? 'open', 'Fixture gobo'))}
+      ${btn('focus', aim === f ? 'Save' : 'RotateCcw', aim === f ? 'Store in ' + c.name : 'Use rig focus', 'Toggle per-cue focus', 'box')}`
+          : ''
+      }
+      ${field('Focus notes', input('fixture.focus', f.focus, 'Focus notes'))}
+      ${btn('isolate', 'Layers', 'Add layer for this fixture', 'Create a layer for this fixture', 'box')}
+    </div>
+    <div class="props"><h3>${icon('Cable')}Patch</h3>
+      ${btn('profiles', 'Settings2', f.personality ? 'Edit fixture mode' : 'Swap fixture profile', 'Edit or import a fixture mode', 'box')}
+      ${f.personality ? `<small>${esc(f.personality.manufacturer)} · ${esc(f.personality.name)} · ${esc(f.personality.mode)} · ${f.personality.channels.length} ch</small>${btn('basicProfile', 'RotateCcw', 'Revert to generic', 'Use a generic profile', 'box')}` : `<div class="pair">${field('Profile', select('fixture.profile', profiles, f.profile, 'DMX profile'))}${fieldN('ledCount', 'Pixels', 1, 250000, 1)}</div>`}
+      <label class="check"><input type="checkbox" data-key="fixture.enabled" ${f.enabled ? 'checked' : ''}>Enabled</label>
+      <div class="pair">${fieldN('dmxUniverse', 'Universe', 1, 32768, 1)}${fieldN('dmxChannel', 'Channel', 1, 512, 1)}</div>
+      <div class="row">${btn('duplicateFixture', 'Copy', 'Duplicate', 'Duplicate fixture', 'box')}${btn('removeFixture', 'Trash2', 'Delete', 'Delete fixture', 'box')}</div>
+    </div>`;
+}
+export function patchSheet(s: Show, p: Patch, query: string, page: number) {
+  const { watts, cable, circuits } = summarize(s.fixtures);
+  const rows = p.rows
+    .map((r, i) => ({ r, i }))
+    .filter(({ r }) =>
+      [
+        r.fixture.name,
+        r.fixture.circuit,
+        groups[r.fixture.group],
+        r.fixture.profile,
+        r.fixture.personality?.name,
+        r.fixture.personality?.manufacturer,
+        r.fixture.personality?.mode,
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.toLowerCase()),
+    );
+  const pages = Math.max(1, Math.ceil(rows.length / 100));
+  const err = p.errors[0];
+  return `<div class="sheetheader">
+    <div class="row"><h1>Patch</h1>${btn('addFixture', 'Plus', 'Add fixtures', '', 'box')}${btn('profiles', 'Settings2', 'Profiles', 'GDTF, OFL and custom fixture profiles', 'box')}${btn('auto', 'Cable', 'Auto patch', 'Readdress in order', 'box')}
+    ${btn('venue', 'PencilRuler', 'Venue', 'Venue settings', 'box')}${btn('files', 'FileText', 'Paperwork', 'Import, export and print', 'box')}</div>
+    <div class="metrics"><span>${p.pixels.toLocaleString()} pixels</span><span>${p.channels.toLocaleString()} channels</span><span>${p.universes.length} universes</span>
+    <button data-act="circuits">${icon('Zap')}${watts.toLocaleString()} W · ${circuits.size} circuits · ${+cable.toFixed(1)} m cable ${icon('ChevronRight', 13)}</button></div>
+    <div class="row wrap">${input('search', query, 'Search fixtures, groups or circuits').replace('type="text"', 'placeholder="Filter fixtures or circuits" type="search"')}
+    <span class="${err ? 'warn' : 'ok'}">${esc(err || 'No patch conflicts')}</span>
+    ${pages > 1 ? btn('prevPage', 'ChevronRight', '', 'Previous fixtures', 'reverse', page ? '' : 'disabled') + `${page + 1} / ${pages}` + btn('nextPage', 'ChevronRight', '', 'Next fixtures', '', page >= pages - 1 ? 'disabled' : '') : ''}</div>
+    </div>
+    <div class="table"><table><thead><tr>${['#', 'Fixture', 'Group', 'Profile', 'Pixels', 'Universe', 'Channel', 'End', 'Circuit', 'Watts', 'Cable (m)', 'Focus notes', ''].map((t) => `<th>${t}</th>`).join('')}</tr></thead>
+    <tbody>${rows
+      .slice(page * 100, page * 100 + 100)
+      .map(({ r, i }) => {
+        const f = r.fixture,
+          k = 'patch.' + i + '.';
+        const col = (key: keyof Fixture, min = 0, max = 100000, step = 1) =>
+          `<td>${input(k + key, f[key] as number | string, f.name + ' ' + key, min, max, step)}</td>`;
+        return `<tr class="${r.errors.length ? 'bad' : ''}" title="${esc(r.errors.join(' '))}">
+      <td>${i + 1}</td>${col('name')}<td>${select(k + 'group', groups, f.group, 'Group')}</td><td><div class="row">${f.personality ? '' : select(k + 'profile', profiles, f.profile, 'Profile')}${btn('profiles:' + i, 'Settings2', f.personality ? f.personality.name + ' · ' + f.personality.mode : '', 'Profile for ' + f.name, 'profile-link')}</div></td>${f.personality ? `<td>${f.ledCount} ${btn('toggleFixture:' + i, f.enabled ? 'Eye' : 'EyeOff', '', f.enabled ? 'Mute' : 'Enable')}</td>` : col('ledCount', 1, 250000)}${col('dmxUniverse', 1, 32768)}${col('dmxChannel', 1, 512)}<td>${r.endUniverse}.${r.endChannel}</td>${col('circuit')}${col('watts', 0, 100000, 0.01)}${col('cable', 0, 100000, 0.01)}${col('focus')}
+      <td>${btn('fixture:' + i, 'PencilRuler', '', 'Edit ' + f.name)}</td></tr>`;
+      })
+      .join('')}</tbody></table>${rows.length ? '' : '<p>No matching fixtures.</p>'}</div>`;
+}
+export function cueSheet(s: Show, index: number) {
+  return `<div class="sheetheader"><div class="row"><h1>Cue list</h1>${btn('addCue', 'Plus', 'Record cue', 'Record a copy at the playhead', 'primary')}
+    ${btn('conduct', 'Music2', 'Show Director', 'Generate from a song', 'box')}${btn('director', 'Sparkles', 'Auto arrange', 'Create cues using the offline director', 'box')}${btn('cueCsv', 'Download', 'Cue sheet', 'Export cue list CSV', 'box')}</div>
+    <p>Times are in seconds. Each cue holds an editable layer stack and optional focus positions. Select a cue to rehearse it.</p></div>
+    <div class="table"><table class="cues"><thead><tr>${['Cue', 'Name', 'Start (s)', 'Fade (s)', 'Look', 'Focus', 'Operator / followspot notes', ''].map((s) => `<th>${s}</th>`).join('')}</tr></thead>
+    <tbody>${s.cues
+      .map(
+        (
+          c,
+          i,
+        ) => `<tr data-cue="${i}" class="${index === i ? 'selected' : ''}"><td>${btn('cue:' + i, 'Play', pad(i + 1), 'Recall ' + c.name)}</td>
+      <td>${input('cue.' + i + '.name', c.name, 'Cue name')}</td>
+      <td>${i ? input('cue.' + i + '.time', c.time, 'Start time', 0, s.duration, 0.001) : '0.00'}</td>
+      <td>${input('cue.' + i + '.fade', c.fade, 'Fade', 0, 120, 0.01)}</td>
+      <td><button data-act="editCue:${i}"><i style="background:${cueColor(c)}"></i>${c.layers.length} layers ${icon('SquarePen', 13)}</button></td>
+      <td>${Object.keys(c.focus).length} stored</td>
+      <td><textarea rows="2" data-key="cue.${i}.notes" aria-label="Operator notes" maxlength="4000">${esc(c.notes)}</textarea></td>
+      <td>${btn('deleteCue:' + i, 'Trash2', '', 'Delete ' + c.name, '', s.cues.length === 1 ? 'disabled' : '')}</td></tr>`,
+      )
+      .join('')}</tbody></table></div>`;
+}
+
+export function busk(s: Show, looks: LiveLooks) {
+  const l = looks.current;
+  const options = Object.fromEntries(
+    roles.filter((r) => s.fixtures.some((f) => f.group === r)).map((g) => [g, groups[g]]),
+  );
+  return `<div class="labelrow"><h3>${icon('SlidersHorizontal')}Live looks</h3>
+  ${btn('releaseAll', 'RotateCcw', 'Release' + (looks.count ? ' · ' + looks.count : ''), 'Release all live looks', 'text', !looks.count ? 'disabled' : '')}</div>
+  ${select('busk.target', { all: 'Full rig', ...options }, looks.target, 'Live target')}
+  <div class="busk-swatches">${buskColors
+    .map((i) => {
+      const p = palettes[i];
+      const active = looks.on && p.colors.join() === l.colors.join();
+      return `<button aria-label="${esc(p.name)}" title="${esc(p.name)}" aria-pressed="${active}" data-act="buskColor:${i}" style="background:linear-gradient(120deg,${p.colors.join(',')})"></button>`;
+    })
+    .join('')}</div>
+  <div class="pair">${field('Pattern', select('busk.effect', buskEffects, l.effect, 'Live pattern'))}${field('Path', select('busk.movement', moves, l.movement ?? 'auto', 'Live path'))}</div>
+  ${range('busk.speed', l.speed, 'Speed', 4, '×', 0, 0.05)}
+  ${range('busk.level', l.level, 'Intensity')}
+  <div class="row">${btn('releaseLook', 'X', 'Clear', 'Release selected live look', 'box', looks.on ? '' : 'disabled')}${btn('recordLook', 'Save', 'Store', 'Store live looks in current cue', 'box', looks.count ? '' : 'disabled')}</div>`;
+}
+export function live(s: Show, index: number, solo: StageGroupRole | undefined, launch: Launch, looks: LiveLooks) {
+  const pads = s.cues
+    .map(
+      (c, i) =>
+        `<button class="pad ${index === i ? 'selected' : ''}" data-cue="${i}" data-act="go:${i}" style="--ink:${cueColor(c)}"><small>${pad(i + 1)} · ${clock(c.time)}</small>${esc(c.name)}</button>`,
+    )
+    .join('');
+  const faders = roles
+    .filter((r) => s.fixtures.some((f) => f.group === r))
+    .map(
+      (r) =>
+        `<div class="fader">${range('levels.' + r, s.levels[r], groups[r])}${btn('solo:' + r, 'Headphones', '', 'Solo ' + groups[r], solo === r ? 'active' : '')}</div>`,
+    )
+    .join('');
+  return {
+    left: `<div class="bar"><h2>${icon('ListVideo')}Playback</h2></div><div class="props"><div class="row">
+    ${btn('back', 'SkipBack', '', 'Previous cue', 'box')}${btn('next', 'Play', 'Go', 'Go to next cue', 'primary go')}</div>
+    ${field('Launch cues', select('launch', launchModes, launch, 'Launch cues'))}<small>GO holds a cue. Use Follow to resume timed playback.</small><div class="pads">${pads}</div></div><div class="props" id="busk">${busk(s, looks)}</div>`,
+    right: `<div class="bar"><h2>${icon('SlidersHorizontal')}Group levels</h2>${btn('resetLevels', 'RotateCcw', '', 'Reset group levels')}</div><div class="props">${faders}</div>
+      <div class="props"><h3>${icon('Music2')}Now playing</h3><strong id="liveCue"></strong><p id="liveNotes"></p>
+      ${btn('media', 'Clapperboard', 'Pixel mapping', 'Video or image overlay', 'box')}
+      ${btn('monitor', 'Monitor', 'Cue monitor', 'Open a second window for operators', 'box')}
+      ${btn('midi', 'Keyboard', 'MIDI input', 'Map MIDI keyboard and faders', 'box')}</div>`,
+  };
+}

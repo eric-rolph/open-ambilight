@@ -2,15 +2,15 @@
   "id": "./",
   "name": "Open Ambilight Studio",
   "short_name": "Open Ambilight",
-  "description": "Offline-ready universal addressable LED controller for MSI & ASUS motherboards, USB microcontrollers, WLED, and mixed daisy-chain strips.",
+  "description": "Design music-driven lighting shows, patch fixtures and run cues with Open Ambilight.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#090a0f",
-  "theme_color": "#00e5ff",
+  "background_color": "#101116",
+  "theme_color": "#191a21",
   "icons": [
     {
-      "src": "./assets/favicon.svg",
+      "src": "./studio.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"

@@ -25,6 +25,7 @@ export class WledDriver {
   private lastTxFpsTime = performance.now();
   private txFps = 0;
   private deviceInfo: WledDeviceInfo | null = null;
+  private gatePower = false;
   private rawBuf: Uint8Array | null = null;
 
   constructor(onStatusChange?: (status: ConnectionStatus, message?: string) => void) {
@@ -50,8 +51,9 @@ export class WledDriver {
     return trimmed;
   }
 
-  public async connect(host: string): Promise<WledDeviceInfo | null> {
+  public async connect(host: string, expectedCount?: number): Promise<WledDeviceInfo | null> {
     this.baseUrl = this.normalizeHost(host);
+    this.gatePower = expectedCount !== undefined;
     this.consecutiveErrors = 0;
     this.updateStatus('connecting', `Connecting to WLED at ${this.baseUrl}...`);
 
@@ -63,18 +65,29 @@ export class WledDriver {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const info = await res.json();
 
-      const ledCount = Number(info?.leds?.count) || 60;
+      const reportedCount = Number(info?.leds?.count);
+      if (this.gatePower && (!Number.isInteger(reportedCount) || reportedCount < 1)) {
+        throw new Error('No valid WLED pixel count was reported.');
+      }
+      const ledCount = reportedCount || 60;
       const isRgbw = Boolean(info?.leds?.rgbw);
       const name = String(info?.name || 'WLED');
       const version = String(info?.ver || '');
+      if (this.gatePower && ledCount !== expectedCount) {
+        throw new Error(`Controller reports ${ledCount} LEDs. Match the configured strip length or use the bridge for a longer strip.`);
+      }
       this.deviceInfo = { name, ledCount, isRgbw, version };
 
-      // Turn WLED on at full brightness (we apply brightness/gamma in pixel payload)
-      await fetch(`${this.baseUrl}/json/state`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ on: true, bri: 255, transition: 0 }),
-      });
+      // Studio arms with the first rendered frame so a stale preset cannot flash before blackout.
+      if (!this.gatePower) {
+        const state = await fetch(`${this.baseUrl}/json/state`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ on: true, bri: 255, transition: 0 }),
+          signal: AbortSignal.timeout(3500),
+        });
+        if (!state.ok) throw new Error(`HTTP ${state.status}`);
+      }
 
       this.txCount = 0;
       this.lastTxFpsTime = performance.now();
@@ -102,7 +115,9 @@ export class WledDriver {
         await fetch(`${this.baseUrl}/json/state`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ on: false }),
+          body: JSON.stringify({ on: false, transition: 0 }),
+          signal: AbortSignal.timeout(1800),
+          keepalive: true,
         });
       } catch {
         // ignore
@@ -117,14 +132,15 @@ export class WledDriver {
     brightness: number,
     colorOrder: ColorOrder = 'RGB',
     applyGamma = true,
-    extra: Partial<FrameEncodeOptions> = {}
+    extra: Partial<FrameEncodeOptions> = {},
+    immediate = false
   ): Promise<void> {
     if (this.status !== 'connected' || this.isSending || pixels.length === 0) {
       return;
     }
 
     const now = performance.now();
-    if (now - this.lastSendTime < this.minIntervalMs) return;
+    if (!immediate && now - this.lastSendTime < this.minIntervalMs) return;
     this.lastSendTime = now;
 
     // WLED JSON API always accepts RGB (or RGBW) hex strings and handles physical pin order internally
@@ -172,7 +188,12 @@ export class WledDriver {
       const res = await fetch(`${this.baseUrl}/json/state`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ seg: [{ id: 0, i: hexArray }] }),
+        body: JSON.stringify({
+          ...(this.gatePower ? (brightness > 0 ? { on: true, bri: 255, transition: 0 } : { on: false, transition: 0 }) : {}),
+          seg: [{ id: 0, i: hexArray }],
+        }),
+        signal: AbortSignal.timeout(1800),
+        keepalive: immediate && brightness === 0,
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       this.consecutiveErrors = 0;
@@ -183,8 +204,9 @@ export class WledDriver {
         this.txCount = 0;
         this.lastTxFpsTime = tNow;
       }
-    } catch {
+    } catch (error) {
       this.consecutiveErrors++;
+      if (immediate) throw error;
       if (this.consecutiveErrors >= 8) {
         this.isSending = false;
         this.updateStatus('disconnected', 'WLED connection lost');

@@ -38,6 +38,8 @@ export class BridgeClientDriver {
   private consecutiveErrors = 0;
   private lastSendTime = 0;
   private minIntervalMs = 33;
+  private frameLength = 96 * 3;
+  private frameBpp = 3;
   private txCount = 0;
   private lastTxFpsTime = performance.now();
   private txFps = 0;
@@ -305,8 +307,10 @@ export class BridgeClientDriver {
       try {
         await fetch(`${this.baseUrl}/api/frame`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/octet-stream' },
-          body: new Uint8Array(96 * 3),
+          headers: { 'Content-Type': 'application/octet-stream', 'X-Bytes-Per-Pixel': String(this.frameBpp) },
+          body: new Uint8Array(this.frameLength),
+          keepalive: true,
+          signal: AbortSignal.timeout(1800),
         });
       } catch {
         // ignore blackout error
@@ -346,14 +350,15 @@ export class BridgeClientDriver {
     brightness: number,
     colorOrder: ColorOrder = 'RGB',
     applyGamma = true,
-    extra: Partial<FrameEncodeOptions> = {}
+    extra: Partial<FrameEncodeOptions> = {},
+    immediate = false
   ): Promise<void> {
     if (this.status !== 'connected' || this.isSending || pixels.length === 0) {
       return;
     }
 
     const now = performance.now();
-    if (now - this.lastSendTime < this.minIntervalMs) {
+    if (!immediate && now - this.lastSendTime < this.minIntervalMs) {
       return;
     }
     this.lastSendTime = now;
@@ -380,6 +385,8 @@ export class BridgeClientDriver {
     );
 
     const payload = this.rawBuf.slice(0, pixels.length * bpp);
+    this.frameLength = payload.length;
+    this.frameBpp = bpp;
 
     try {
       this.isSending = true;
@@ -390,6 +397,8 @@ export class BridgeClientDriver {
           'X-Bytes-Per-Pixel': String(bpp),
         },
         body: payload,
+        signal: AbortSignal.timeout(1800),
+        keepalive: immediate && brightness === 0,
       });
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`);
@@ -402,8 +411,9 @@ export class BridgeClientDriver {
         this.txCount = 0;
         this.lastTxFpsTime = tNow;
       }
-    } catch {
+    } catch (error) {
       this.consecutiveErrors++;
+      if (immediate) throw error;
       if (this.consecutiveErrors >= 8) {
         this.isSending = false;
         this.updateStatus('disconnected', 'Bridge connection lost');

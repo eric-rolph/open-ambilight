@@ -1,0 +1,273 @@
+/** Read-only console preview. Keep this frame isolated from ShowEngine and the output transports. */
+import type { StageGroupRole } from '../types';
+import type { Frame } from './engine';
+import type { Aim } from './heads';
+import type { Fixture, Show } from './model';
+import type { Patch } from './patch';
+import type { ChannelRole, Personality } from './personalities';
+
+const URL = 'http://127.0.0.1:5194/api/console';
+const TTL = 2500;
+interface Snapshot {
+  protocol: 'Art-Net' | 'sACN';
+  start: number;
+  records: Map<number, { slots: Uint8Array; expires: number }>;
+}
+
+export function decodeConsole(bytes: Uint8Array, now: number): Snapshot {
+  const invalid = new Error('Invalid console preview data.');
+  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  if (bytes.length < 10 || data.getUint32(0) !== 0x4f414331 || bytes[4] > 1 || bytes[5] !== 0) throw invalid;
+  const protocol = bytes[4] ? 'sACN' : 'Art-Net';
+  const start = data.getUint16(6),
+    count = data.getUint16(8);
+  const max = bytes[4] ? 63999 : 32767;
+  if (count > 4096 || start < bytes[4] || start > max) throw invalid;
+  const records: Snapshot['records'] = new Map();
+  let i = 10;
+  for (let n = 0; n < count; n++) {
+    if (i + 6 > bytes.length) throw invalid;
+    const universe = data.getUint16(i),
+      age = data.getUint16(i + 2),
+      length = data.getUint16(i + 4);
+    i += 6;
+    if (
+      universe < 1 ||
+      universe > 32768 ||
+      universe + start - 1 > max ||
+      records.has(universe) ||
+      length > 512 ||
+      age >= TTL ||
+      i + length > bytes.length
+    )
+      throw invalid;
+    records.set(universe, { slots: bytes.subarray(i, i + length), expires: now + TTL - age });
+    i += length;
+  }
+  if (i !== bytes.length) throw invalid;
+  return { protocol, start, records };
+}
+
+const angle = (coarse: number, fine: number | undefined, travel: number) =>
+  ((fine === undefined ? coarse / 255 : (coarse * 256 + fine) / 65535) - 0.5) * travel;
+const scale = (value: number, gain: number) => Math.round(Math.min(255, value) * gain);
+type Assignment = Partial<Record<ChannelRole, number>>;
+const cache = new WeakMap<Personality, Assignment[]>();
+
+function assignments(mode: Personality): Assignment[] {
+  const found = cache.get(mode);
+  if (found) return found;
+  const map: Assignment[] = Array.from({ length: mode.cells + 1 }, () => ({}));
+  mode.channels.forEach((ch, i) => {
+    map[ch.cell ?? 0][ch.role] = i;
+  });
+  cache.set(mode, map);
+  return map;
+}
+
+function customMode(
+  mode: Personality,
+  slots: Uint8Array,
+  base: number,
+  rgb: Uint8Array,
+  aim: Aim,
+  gain: number,
+) {
+  // One mode may not span universes. Never invent a missing control byte.
+  if (base + mode.channels.length > slots.length) return;
+  const channels = assignments(mode),
+    global = channels[0];
+  const read = (i: number | undefined, fallback = 0) => (i === undefined ? fallback : slots[base + i]);
+  if (global.pan !== undefined)
+    aim.pan = angle(
+      read(global.pan),
+      global.panFine === undefined ? undefined : read(global.panFine),
+      mode.panRange,
+    );
+  if (global.tilt !== undefined)
+    aim.tilt = angle(
+      read(global.tilt),
+      global.tiltFine === undefined ? undefined : read(global.tiltFine),
+      mode.tiltRange,
+    );
+  if (global.zoom !== undefined) aim.zoom = 2 + (58 * read(global.zoom)) / 255;
+  if (global.focus !== undefined) aim.focusDistance = read(global.focus) / 255;
+  const master = (gain * read(global.dimmer, 255)) / 255;
+  const cmy = global.cyan !== undefined || global.magenta !== undefined || global.yellow !== undefined;
+  for (let cell = 1, i = 0; cell <= mode.cells; cell++, i += 3) {
+    const local = channels[cell];
+    const brightness = (master * read(local.dimmer, 255)) / 255;
+    const r = local.red ?? global.red,
+      g = local.green ?? global.green,
+      b = local.blue ?? global.blue;
+    const w = local.white ?? global.white;
+    const white = read(w);
+    const mono = r === undefined && g === undefined && b === undefined && w === undefined;
+    const fallback = mono ? 255 : 0;
+    rgb[i] = scale((cmy ? 255 - read(global.cyan) : read(r, fallback)) + white, brightness);
+    rgb[i + 1] = scale((cmy ? 255 - read(global.magenta) : read(g, fallback)) + white, brightness);
+    rgb[i + 2] = scale((cmy ? 255 - read(global.yellow) : read(b, fallback)) + white, brightness);
+  }
+}
+
+function generic(
+  f: Fixture,
+  slots: Uint8Array,
+  base: number,
+  rgb: Uint8Array,
+  aim: Aim,
+  gain: number,
+  dest: number,
+  count: number,
+) {
+  if (f.profile === 'head') {
+    if (base + 8 > slots.length) return;
+    aim.pan = angle(slots[base], slots[base + 1], 360);
+    aim.tilt = angle(slots[base + 2], slots[base + 3], 180);
+    const dim = (gain * slots[base + 4]) / 255;
+    for (let k = 0; k < 3; k++) rgb[k] = scale(slots[base + 5 + k], dim);
+    return;
+  }
+  if (f.profile === 'dimmer') {
+    if (base < slots.length) rgb.fill(scale(slots[base], gain));
+    return;
+  }
+  const width = f.profile === 'rgbw' ? 4 : 3;
+  count = Math.min(count, Math.floor((slots.length - base) / width));
+  if (count <= 0) return;
+  if (width === 3 && gain === 1) {
+    rgb.set(slots.subarray(base, base + count * 3), dest);
+    return;
+  }
+  for (let n = 0; n < count; n++, base += width, dest += 3) {
+    const white = width === 4 ? slots[base + 3] : 0;
+    rgb[dest] = scale(slots[base] + white, gain);
+    rgb[dest + 1] = scale(slots[base + 1] + white, gain);
+    rgb[dest + 2] = scale(slots[base + 2] + white, gain);
+  }
+}
+
+/** Always paint into a separate preview frame. Missing universes and expired streams go dark. */
+export function paintConsole(
+  frame: Frame,
+  snapshot: Snapshot | undefined,
+  now: number,
+  patch: Patch,
+  show: Show,
+  blackout = false,
+  solo?: StageGroupRole,
+): Frame {
+  if (!patch.valid) throw Error(patch.errors[0]);
+  for (const { id, fixture: f, spans, custom } of patch.rows) {
+    let rgb = frame.rgb.get(id);
+    if (!rgb || rgb.length !== 3 * f.ledCount) frame.rgb.set(id, (rgb = new Uint8Array(3 * f.ledCount)));
+    else rgb.fill(0);
+    const aim = frame.aim.get(id) ?? { pan: f.pan, tilt: f.tilt };
+    aim.pan = f.pan;
+    aim.tilt = f.tilt;
+    aim.zoom = f.zoom;
+    aim.focusDistance = f.focusDistance;
+    aim.gobo = f.gobo;
+    frame.aim.set(id, aim);
+    if (!snapshot || blackout || !f.enabled || (solo && solo !== f.group)) continue;
+    const gain = show.master * show.levels[f.group];
+    let dest = 0;
+    for (const span of spans) {
+      const record = snapshot.records.get(span.universe);
+      if (record && record.expires > now) {
+        if (custom) customMode(custom.mode, record.slots, span.channel - 1, rgb, aim, gain);
+        else generic(f, record.slots, span.channel - 1, rgb, aim, gain, dest, span.count);
+      }
+      dest += span.count * 3;
+    }
+  }
+  return frame;
+}
+
+export class ConsoleInput {
+  private running = false;
+  private generation = 0;
+  private timer?: ReturnType<typeof setTimeout>;
+  private snapshot?: Snapshot;
+  private frame: Frame = { rgb: new Map(), aim: new Map() };
+  private lastPatch?: Patch;
+
+  constructor(private readonly onError: (message: string) => void) {}
+
+  get active() {
+    return this.running;
+  }
+  get status() {
+    if (!this.running) return 'Console preview off';
+    const data = this.snapshot;
+    if (!data) return 'Connecting to console preview…';
+    let count = 0;
+    const now = performance.now();
+    for (const record of data.records.values()) if (record.expires > now) count++;
+    return (
+      `${data.protocol} ${data.start} → U1 · ` +
+      (count ? `${count} live universe${count === 1 ? '' : 's'}` : 'Waiting for console')
+    );
+  }
+
+  async start(): Promise<void> {
+    if (this.running) throw Error('Console preview is already active.');
+    this.running = true;
+    const generation = ++this.generation;
+    try {
+      await this.read(generation);
+    } catch (error) {
+      if (generation === this.generation) {
+        this.stop();
+        throw error;
+      }
+    }
+  }
+
+  private async read(generation: number): Promise<void> {
+    let bytes: ArrayBuffer;
+    const start = performance.now();
+    try {
+      const response = await fetch(URL, {
+        method: 'POST',
+        headers: { 'X-Studio-Input': 'console' },
+        redirect: 'error',
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: AbortSignal.timeout(1500),
+      });
+      if (!response.ok) throw Error();
+      bytes = await response.arrayBuffer();
+    } catch {
+      throw Error('Start the local console receiver on 127.0.0.1:5194 and open Studio on 127.0.0.1:5191.');
+    }
+    if (generation !== this.generation) return;
+    this.snapshot = decodeConsole(new Uint8Array(bytes), start);
+    this.timer = setTimeout(() => {
+      void this.read(generation).catch((error) => {
+        if (generation !== this.generation) return;
+        this.stop();
+        this.onError(error instanceof Error ? error.message : 'Console preview stopped.');
+      });
+    }, 33);
+  }
+
+  preview(patch: Patch, show: Show, blackout = false, solo?: StageGroupRole): Frame {
+    if (this.lastPatch !== patch) {
+      this.frame.rgb.clear();
+      this.frame.aim.clear();
+      this.lastPatch = patch;
+    }
+    return paintConsole(this.frame, this.snapshot, performance.now(), patch, show, blackout, solo);
+  }
+
+  stop(): void {
+    this.generation++;
+    this.running = false;
+    clearTimeout(this.timer);
+    this.snapshot = undefined;
+    this.frame.rgb.clear();
+    this.frame.aim.clear();
+    this.lastPatch = undefined;
+  }
+}

@@ -1,0 +1,276 @@
+import { along, axes, lens, type Aim, type Point } from './heads';
+import { clamp, type Fixture, type Venue } from './model';
+import { rockFace } from './sandstone';
+
+type Pt = { x: number; y: number };
+type Ctx = CanvasRenderingContext2D;
+export type Camera = (x: number, y: number, z: number) => Pt;
+export type Lamp = { f: Fixture; p: Pt; b: Uint8Array; aim: Aim };
+const tau = Math.PI * 2;
+
+export function traceBeam(f: Fixture, v: Venue, aim: Aim) {
+  const { ray, right, up } = axes(f, aim);
+  const diagonal = Math.hypot(v.width, v.height, v.depth);
+  let distance = Math.min(diagonal, Math.max(v.height * 1.55, v.depth * 0.93));
+  let surface: 'y' | 'depth' | undefined;
+  // The deck and backdrop are bounded surfaces. Beams leaving the room through
+  // the audience side or the sky fade in haze without an artificial end spot.
+  if (ray.y > 1e-6) {
+    const d = ((1 - f.y) * v.height) / ray.y;
+    const p = along(f, v, ray, d);
+    if (p.x >= 0 && p.x <= 1 && p.depth >= 0 && p.depth <= 1) {
+      distance = d;
+      surface = 'y';
+    }
+  }
+  if (ray.depth > 1e-6) {
+    const d = ((1 - f.depth) * v.depth) / ray.depth;
+    const p = along(f, v, ray, d);
+    const rock = v.backdrop === 'rock';
+    const inside = rock ? p.x >= -0.6 && p.x <= 1.6 && p.y >= rockFace(p.x) : p.x >= 0 && p.x <= 1 && p.y >= 0;
+    if ((!surface || d < distance) && inside && p.y <= 1) {
+      distance = d;
+      surface = 'depth';
+    }
+  }
+  const end = along(f, v, ray, distance);
+  const zoom = aim.zoom ?? lens(f);
+  const radius = 0.055 + distance * Math.tan((Math.PI * zoom) / 360);
+  const defocus =
+    aim.focusDistance === undefined ? 0 : clamp(Math.abs(distance / diagonal - aim.focusDistance) * 4);
+  return { end, radius, distance, ray, right, up, surface, zoom, defocus };
+}
+type Trace = ReturnType<typeof traceBeam>;
+
+function pattern(g: Ctx, gobo: Aim['gobo']) {
+  g.beginPath();
+  if (gobo === 'iris') {
+    for (const r of [0.97, 0.83, 0.63, 0.58, 0.36]) {
+      g.moveTo(r, 0);
+      g.arc(0, 0, r, 0, tau);
+    }
+    g.fill('evenodd');
+    return;
+  }
+  if (gobo === 'bars') {
+    for (let i = -3; i <= 3; i++) {
+      const h = Math.sqrt(1 - (i * 0.275) ** 2);
+      g.rect(i * 0.275 - 0.074, -h, 0.148, h * 2);
+    }
+  } else if (gobo === 'dots') {
+    for (let row = 0; row < 3; row++) {
+      const n = 1 + row * 7;
+      for (let j = 0; j < n; j++) {
+        const a = (j * tau) / n + row * 0.63;
+        const x = Math.cos(a) * row * 0.43,
+          y = Math.sin(a) * row * 0.43;
+        g.moveTo(x + 0.091, y);
+        g.arc(x, y, 0.091, 0, tau);
+      }
+    }
+  } else {
+    const petals = gobo === 'petals';
+    const count = petals ? 8 : 5;
+    for (let i = 0; i < count; i++) {
+      const a = (i * tau) / count;
+      const x = 0.58 * Math.cos(a),
+        y = 0.58 * Math.sin(a);
+      const r = petals ? 0.41 : 0.31;
+      g.moveTo(x + r * Math.cos(a), y + r * Math.sin(a));
+      g.ellipse(x, y, r, petals ? 0.118 : 0.31, a, 0, tau);
+    }
+    g.moveTo(0.115, 0);
+    g.arc(0, 0, 0.115, 0, tau);
+  }
+  g.fill();
+}
+
+// Project the two axes of the beam's cross-section onto the tangent plane at
+// the hit point. This gives an elliptical footprint at oblique incidence and
+// preserves the gobo orientation as the yoke moves and the camera orbits.
+function footprint(
+  g: Ctx,
+  P: Camera,
+  v: Venue,
+  q: Pt,
+  aim: Aim,
+  color: string,
+  raycast: Trace,
+  clip: Path2D,
+  exposure: number,
+) {
+  const { ray, right, up, radius, surface, end, defocus } = raycast;
+  if (!surface) return;
+  const axis = (d: Point) => {
+    const k = d[surface] / Math.max(0.22, ray[surface]);
+    const offset = { x: d.x - k * ray.x, y: d.y - k * ray.y, depth: d.depth - k * ray.depth };
+    offset[surface] = 0;
+    const p = along(end, v, offset, radius * (1 + 0.21 * defocus));
+    const s = P(p.x, p.y, p.depth);
+    return { x: s.x - q.x, y: s.y - q.y };
+  };
+  const a = axis(right),
+    b = axis(up);
+  if (Math.abs(a.x * b.y - a.y * b.x) < 0.15) return;
+  g.save();
+  g.clip(clip);
+  g.transform(a.x, a.y, b.x, b.y, q.x, q.y);
+  const hasGobo = aim.gobo && aim.gobo !== 'open';
+  const strength = Math.min(1, exposure * (hasGobo ? 2.5 : 1)) * Math.sqrt(ray[surface]);
+  const halo = g.createRadialGradient(0, 0, 0, 0, 0, 1.5);
+  halo.addColorStop(0, color);
+  halo.addColorStop(0.48 - 0.23 * defocus, color);
+  halo.addColorStop(0.81 + 0.18 * defocus, 'transparent');
+  g.fillStyle = halo;
+  g.globalAlpha = strength * (hasGobo ? 0.18 + defocus * 0.34 : 0.82 - defocus * 0.37);
+  g.fillRect(-1.5, -1.5, 3, 3);
+  g.fillStyle = color;
+  g.globalAlpha = strength * (hasGobo ? 0.94 : 0.34) * (1 - defocus);
+  if (hasGobo) {
+    if (aim.rotation) g.rotate(aim.rotation);
+    pattern(g, aim.gobo);
+  } else {
+    g.beginPath();
+    g.arc(0, 0, 0.94, 0, tau);
+    g.fill();
+  }
+  g.restore();
+}
+
+function shaft(
+  g: Ctx,
+  P: Camera,
+  v: Venue,
+  p: Pt,
+  q: Pt,
+  aim: Aim,
+  color: string,
+  trace: Trace,
+  u: number,
+  exposure: number,
+  dense: boolean,
+) {
+  const { right, up, end, radius, zoom, surface } = trace;
+  const dx = q.x - p.x,
+    dy = q.y - p.y,
+    len = Math.hypot(dx, dy);
+  if (len < 1) return;
+  const cross = (d: Point) => {
+    const m = along(end, v, d, Math.min(radius, 1));
+    const r = P(m.x, m.y, m.depth);
+    return ((r.x - q.x) * dy - (r.y - q.y) * dx) / len;
+  };
+  const w = Math.max(u, Math.hypot(cross(right), cross(up)) * Math.max(1, radius));
+  const source = u * 2.5;
+  g.save();
+  g.translate(p.x, p.y);
+  g.rotate(Math.atan2(dy, dx));
+  const grad = g.createLinearGradient(0, 0, surface ? len * 1.31 : len, 0);
+  grad.addColorStop(0, color);
+  grad.addColorStop(0.1, color);
+  grad.addColorStop(1, 'transparent');
+  g.fillStyle = grad;
+  const strength = exposure * clamp(Math.sqrt(10 / zoom), 0.43, 1.12);
+  const draw = (a: number, b: number, opacity: number) => {
+    g.globalAlpha = Math.min(1, opacity * strength);
+    g.beginPath();
+    g.moveTo(0, source * a);
+    g.lineTo(len, w * a);
+    g.lineTo(len, w * b);
+    g.lineTo(0, source * b);
+    g.fill();
+  };
+  if (!dense) draw(-1.52, 1.52, 0.07);
+  draw(-1, 1, dense ? 0.38 : 0.25);
+  draw(-0.66, 0.66, 0.23);
+  if (!dense) {
+    draw(-0.37, 0.37, 0.17);
+    draw(-0.16, 0.16, 0.11);
+  }
+  if (aim.gobo && aim.gobo !== 'open') {
+    for (let j = 0; j < 4; j++) {
+      const offset = 0.8 * Math.sin((aim.rotation ?? 0) + (j * tau) / 4);
+      draw(offset - 0.062, offset + 0.062, 0.23);
+    }
+  }
+  g.restore();
+}
+
+function hardware(g: Ctx, f: Fixture, p: Pt, q: Pt, color: string, lit: boolean, u: number, dense: boolean) {
+  const r = u * (dense ? 3.6 : 6.1);
+  const sign = f.group === 'floor' ? -1 : 1;
+  g.save();
+  g.translate(p.x, p.y);
+  g.fillStyle = '#060710';
+  g.strokeStyle = '#40455d';
+  g.lineWidth = 0.62;
+  if (f.kind === 'moving_head' && !dense) {
+    g.fillRect(-1.24 * r, -1.83 * r * sign, 2.48 * r, 0.6 * r * sign);
+    g.beginPath();
+    g.moveTo(-r, 0);
+    g.lineTo(-r, -1.35 * r * sign);
+    g.lineTo(r, -1.35 * r * sign);
+    g.lineTo(r, 0);
+    g.lineWidth = 0.39 * r;
+    g.stroke();
+    g.lineWidth = 0.68;
+  }
+  g.rotate(Math.atan2(q.y - p.y, q.x - p.x));
+  g.beginPath();
+  g.roundRect(-r, -r * 0.94, 2.36 * r, r * 1.88, r * 0.45);
+  g.fill();
+  g.stroke();
+  g.fillStyle = lit ? color : '#212335';
+  g.beginPath();
+  g.ellipse(r * 0.98, 0, r * 0.53, r * 0.79, 0, 0, tau);
+  g.fill();
+  if (lit) {
+    g.translate(r * 0.98, 0);
+    g.globalCompositeOperation = 'lighter';
+    const size = (dense ? 4.2 : 7.8) * r;
+    const flare = g.createRadialGradient(0, 0, 0, 0, 0, size);
+    flare.addColorStop(0, color);
+    flare.addColorStop(1, 'transparent');
+    g.fillStyle = flare;
+    g.globalAlpha = dense ? 0.7 : 0.95;
+    g.fillRect(-size, -size, 2 * size, 2 * size);
+    if (!dense) {
+      g.rotate(-Math.atan2(q.y - p.y, q.x - p.x));
+      g.scale(1.55, 0.052);
+      g.fillRect(-size, -size, 2 * size, 2 * size);
+    }
+  }
+  g.restore();
+}
+
+export function lightRig(
+  g: Ctx,
+  P: Camera,
+  v: Venue,
+  lamps: Lamp[],
+  u: number,
+  fog: boolean,
+  black: boolean,
+  deck: Path2D,
+  wall: Path2D,
+) {
+  const dense = lamps.length > 80;
+  const exposure = clamp((36 / Math.max(1, lamps.length)) ** 0.86, 0.075, 1);
+  const spots = lamps.map(({ f, p, b, aim }) => {
+    const trace = traceBeam(f, v, aim);
+    const { end } = trace;
+    const q = P(end.x, end.y, end.depth);
+    const lit = !black && b[0] + b[1] + b[2] > 2;
+    const color = 'rgb(' + b[0] + ',' + b[1] + ',' + b[2] + ')';
+    return { f, p, q, aim, trace, lit, color };
+  });
+  g.save();
+  g.globalCompositeOperation = 'lighter';
+  for (const { p, q, aim, trace, lit, color } of spots) {
+    if (!lit) continue;
+    if (trace.surface) footprint(g, P, v, q, aim, color, trace, trace.surface === 'y' ? deck : wall, exposure);
+    if (fog) shaft(g, P, v, p, q, aim, color, trace, u, exposure, dense);
+  }
+  g.restore();
+  for (const { f, p, q, color, lit } of spots) hardware(g, f, p, q, color, lit, u, dense);
+}
