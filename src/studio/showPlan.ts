@@ -2,6 +2,8 @@ import { fxCommand } from './fxScore';
 import { balanceZones, inZone, type BalanceGrade, type BalanceZone } from './balance';
 import { applyBalanceCommand } from './balancePlan';
 import { productionCommand } from './productionCommands';
+import { isPositionRequest, setFocus, suggestSet } from './setDirection';
+import { maxCommand, planSteps } from './planSteps';
 import { libraryCommand, paletteBrief, resolvePaletteName } from './libraryCommands';
 import { allUses, detachEdits, libraryKinds, type LibraryEntry, type LibraryKind } from './library';
 import type { Executor } from './executors';
@@ -71,8 +73,7 @@ export interface ShowPlan {
 }
 const number = (n: number) => Math.round(n * 1000) / 1000;
 const zones = Object.keys(balanceZones) as BalanceZone[];
-export const maxSteps = 24;
-export const maxCommand = 240;
+export { maxSteps, maxCommand, planSteps } from './planSteps';
 const percent = (x: string) => {
   if (!/^\d+(?:\.\d+)?%?$/.test(x) || parseFloat(x) > 100) throw Error('Set a level from 0% to 100%.');
   return parseFloat(x) / 100;
@@ -681,6 +682,13 @@ function changes(base: Show, next: Show) {
           }
         : {};
     add(entry, 'Anchor', anchorName(before, beforeNumbers), anchorName(after, afterNumbers));
+    if (before?.hung || after?.hung)
+      add(
+        entry,
+        'Attached fixtures',
+        before?.hung && ids(before.hung, beforeNumbers),
+        after?.hung && ids(after.hung, afterNumbers),
+      );
     compare(entry, props(before), props(after));
     if (entry.fields.length) entries.push(entry);
   }
@@ -769,20 +777,6 @@ function changes(base: Show, next: Show) {
     if (entry.fields.length) entries.push(entry);
   }
   return entries;
-}
-
-export function planSteps(text: string) {
-  if (/[\u007f\u0085\u2028\u2029]/.test(text)) throw Error('Use a line break between steps.');
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (lines.length < 1 || lines.length > maxSteps) throw Error('Use 1–24 steps, one per line.');
-  for (const line of lines) {
-    if (line.length > maxCommand || /[\x00-\x1f]/.test(line))
-      throw Error('Keep each command on one line of up to 240 characters.');
-  }
-  return lines;
 }
 
 export function needsConfirmation(show: Show, plan: ShowPlan) {
@@ -1119,7 +1113,7 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     push(`Set: ${show.set.length} pieces. Metres from front left, Y up, Z back.`);
     for (const [index, p] of show.set.slice(0, 10).entries())
       push(
-        `Piece ${index + 1} ${p.kind} ${p.kind === 'mesh' ? '' : clean(p.name, 20)} at ${[p.x, p.y, p.z].map(number).join(' ')} size ${[p.width, p.height, p.depth].map(number).join(' ')} ${p.color}${p.fixtureId ? ' fixture offsets' : ''}`,
+        `Piece ${index + 1} ${p.kind} ${p.kind === 'mesh' ? '' : clean(p.name, 20)} at ${[p.x, p.y, p.z].map(number).join(' ')} size ${[p.width, p.height, p.depth].map(number).join(' ')} ${p.color}${p.fixtureId ? ' fixture offsets' : ''}${p.hung ? ' carries ' + p.hung.length + ' fixtures' : ''}`,
       );
   }
   if (show.effects?.length) {
@@ -1180,6 +1174,18 @@ export async function suggestPlan(
   const request = paletteBrief(brief.trim(), show);
   if (!request || request.length > 1600) throw Error('Describe the changes in 1 to 1,600 characters.');
   signal.throwIfAborted();
+  if (
+    isPositionRequest(request) ||
+    (/^set \S+ (?:hang|link|member|detach)\b/im.test(draft) &&
+      /^(?:move|slide|shift|nudge|raise|lift|lower|position|rotate|widen|tilt) (?:it|that|fixture \d+)\b/i.test(
+        request,
+      ))
+  ) {
+    const current = draft.trim() ? buildPlan(show, pos, draft).show : show;
+    const steps = await suggestSet(current, setFocus(current, draft), request, signal);
+    signal.throwIfAborted();
+    return planSteps([draft, ...steps].join('\n')).join('\n');
+  }
   const context = planContext(show, pos, draft);
   return requestCommands(request, context, signal);
 }

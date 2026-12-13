@@ -1,9 +1,10 @@
 import { localRequest } from './director';
-import type { Show } from './model';
+import { resolveMask, type Show } from './model';
+import { hungOffset } from './hanging';
 import { productionCommand } from './productionCommands';
 import { inks } from './revision';
 import { origin, triangles, type Point3, type SetPiece } from './scenic';
-import { planSteps } from './showPlan';
+import { planSteps } from './planSteps';
 
 const shapes: Record<string, SetPiece['kind']> = {
   box: 'box',
@@ -60,7 +61,99 @@ const tripleSize = new RegExp(
   `^(?:to )?(${length})\\s*(?:by|x|×)\\s*(${length})\\s*(?:by|x|×)\\s*(${length})$`,
 );
 const editHelp = 'Try “Add a truss”, “Move it up 50 cm”, “Make it 8 m wide” or “Align it to the back”.';
-const clauses = /(?:,\s*|\s+)(?:and then |then |and )/i;
+const clauses = new RegExp(
+  `(?:,\\s*|\\s+)(?:and then |then |and (?!(?:a |an )?(?:${length} )?(?:inset|drop)\\b))`,
+  'i',
+);
+const numbered = new RegExp(
+  `^(?:the )?(${shape}) (#?\\d+)(?= |$)(?! (?:mm|cm|meters?|metres?|m|ft|feet|foot|inches?|in|degrees?|deg|wide|high|tall|deep)\\b)`,
+  'i',
+);
+const fixtureAction =
+  /^(hang|space|distribute|link|attach|detach|unlink) (?:the )?(?:(?:fixtures?|lights?|heads?) |(?=all\b))(all|#?\d+(?:\s*[-–,]\s*#?\d+)*)(?= |$)/i;
+const hangingControl = new RegExp(
+  `^(?:with |a |an |and )*(?:(inset|drop) (?:of )?(${length})|(${length}) (inset|drop))(?= |$)`,
+  'i',
+);
+const memberAction =
+  /^(move|slide|shift|nudge|raise|lift|lower|position) (?:the )?(?:fixture|light|head) #?(\d+) (.+)$/i;
+
+// Parse destinations and distances before asking for an aesthetic interpretation.
+// Never let an incomplete "on ..." clause silently target the selected piece.
+function fixtureEdit(clause: string) {
+  const m = clause.match(fixtureAction);
+  if (!m) return;
+  const verb = /^(detach|unlink)$/i.test(m[1]) ? 'detach' : /^(link|attach)$/i.test(m[1]) ? 'link' : 'hang';
+  const range = m[2].replace(/[ #]/g, '').replace(/–/g, '-').toLowerCase();
+  const tail = clause.slice(m[0].length).trim();
+  const named = tail.match(/^(?:onto|on|along|across|from|to) (.+)$/i);
+  const target = named?.[1] ?? `it ${tail}`.trim();
+  return { verb, range, target };
+}
+function layout(args: string) {
+  let rest = args;
+  const options = new Map<string, number>();
+  while (rest) {
+    const match = rest.match(hangingControl);
+    if (!match) throw Error('Try “Hang fixtures 1-8 on it with 30 cm inset and 0.5 m drop”.');
+    const field = match[1] || match[4];
+    if (options.has(field)) throw Error(`Only give one ${field} distance.`);
+    options.set(field, distance(match[2] || match[3]));
+    rest = rest.slice(match[0].length).trim();
+  }
+  return ['inset', 'drop']
+    .map((k) => (options.has(k) ? ' ' + k + ' ' + vector([options.get(k)!]) : ''))
+    .join('');
+}
+
+export function applySetSteps(show: Show, steps: string[]): Show {
+  const draft = { ...show };
+  for (const line of steps) {
+    if (!/^set /i.test(line)) throw Error('Use only set edits in the designer.');
+    productionCommand(draft, line, 0);
+  }
+  return draft;
+}
+// Resolve fixture placement separately from fixture creation and patch edits.
+export function isPositionRequest(brief: string) {
+  const request = brief.trim().replace(/^(?:please |can you |could you )/i, '');
+  return (
+    (fixtureAction.test(request) &&
+      (/^(?:hang|detach|unlink|attach) /i.test(request) ||
+        /\b(?:on|onto|across|from|along|to) (?:the )?(?:truss|piece|wall|house|it)\b/i.test(request))) ||
+    /^(?:raise|lower|move|rotate|lift|widen|narrow|tilt|turn) (?:the )?(?:truss|piece) #?\d+\b/i.test(
+      request,
+    ) ||
+    /^(?:build|add|create|make)\b.+\b(?:truss|house|wall)\b.+\b(?:hang|link|attach) (?:fixtures?|lights?|heads?)\b/i.test(
+      request,
+    )
+  );
+}
+function identify(show: Show, selected: number, target: string) {
+  const numberedPiece = target.match(numbered);
+  const obj = numberedPiece ? null : target.match(objectPattern);
+  let i = selected;
+  if (numberedPiece) {
+    i = +numberedPiece[2].replace('#', '') - 1;
+    if (show.set?.[i]?.kind !== shapes[numberedPiece[1].toLowerCase()])
+      throw Error('Check the piece number and kind in the set list.');
+  } else if (obj?.[1]) i = +obj[1] - 1;
+  else if (obj?.[2] || obj?.[3]) {
+    const matches = (show.set ?? [])
+      .map((p, n) => ({ p, n }))
+      .filter(({ p }) =>
+        obj[2] ? p.name.toLowerCase() === obj[2].toLowerCase() : p.kind === shapes[obj[3].toLowerCase()],
+      );
+    if (!matches.length) throw Error('That piece was not found in the draft. Check its name or number.');
+    if (matches.length === 1) i = matches[0].n;
+    else if (!matches.some((m) => m.n === i) || !/^that |^this |^selected /i.test(obj[0]))
+      throw Error('Several pieces match. Select one and say “it” or specify a piece number.');
+  } else if (obj?.[0].toLowerCase().startsWith('the last piece')) i = (show.set?.length ?? 0) - 1;
+  const p = show.set?.[i];
+  if (!p) throw Error('Choose a set piece, specify its number or add one first.');
+  const match = numberedPiece ?? obj;
+  return { index: i, p, named: !!match, raw: target.slice(match?.[0].length ?? 0).trim() };
+}
 function numericWords(text: string) {
   const numbers = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
   return text.replace(
@@ -130,38 +223,44 @@ export function directSet(source: Show, selected: number, prompt: string) {
       }
       continue;
     }
+    const attachment = fixtureEdit(clause);
+    const member = clause.match(memberAction);
     const [verb, ...words] = clause.split(' ');
-    let action = verb.toLowerCase();
-    const obj = words.join(' ').match(objectPattern);
-    if (obj?.[1]) i = +obj[1] - 1;
-    else if (obj?.[2] || obj?.[3]) {
-      const matches = (show.set ?? [])
-        .map((p, n) => ({ p, n }))
-        .filter(({ p }) =>
-          obj[2] ? p.name.toLowerCase() === obj[2].toLowerCase() : p.kind === shapes[obj[3].toLowerCase()],
-        );
-      if (!matches.length) throw Error('That piece was not found in the draft. Check its name or number.');
-      if (matches.length === 1) i = matches[0].n;
-      else if (!matches.some((m) => m.n === i) || !/^that |^this |^selected /i.test(obj[0]))
-        throw Error('Several pieces match. Select one and say “it” or specify a piece number.');
-    } else if (obj?.[0].toLowerCase().startsWith('the last piece')) i = (show.set?.length ?? 0) - 1;
-    const p = show.set?.[i];
-    if (!p) throw Error('Choose a set piece, specify its number or add one first.');
-    const raw = words.join(' ').slice(obj?.[0].length ?? 0);
+    let action = attachment?.verb ?? verb.toLowerCase();
+    const target = attachment?.target ?? (member ? 'it ' + member[3] : words.join(' '));
+    const { index, p, raw, named } = identify(show, i, target);
+    i = index;
     let args = numericWords(raw.toLowerCase());
+    if (attachment) {
+      if (!named || (args && action !== 'hang')) throw Error('Choose a piece by number, name or “it”.');
+      emit(`${i + 1} ${action} ${attachment.range}${layout(args)}`);
+      continue;
+    }
     if (action === 'align' && /^(?:to|with) piece #?\d+$/.test(args)) args = 'center ' + args;
     if (/^(widen|narrow)$/.test(action)) {
       args += action === 'widen' ? ' wider' : ' narrower';
       action = 'make';
     }
     const edit = (line: string) => emit(`${i + 1} ${line}`);
-    const move = (dx: number, dy: number, dz: number) =>
-      edit('position ' + vector([p.x + dx, p.y + dy, p.z + dz]));
+    const move = (dx: number, dy: number, dz: number) => {
+      if (!member) return edit('position ' + vector([p.x + dx, p.y + dy, p.z + dz]));
+      const f = show.fixtures[+member[2] - 1];
+      if (!f || !p.hung?.includes(f.id)) throw Error('Choose a fixture on the selected piece.');
+      const [x, y, z] = hungOffset(show, i, f.id);
+      edit(`member ${member[2]} ` + vector([x + dx, y + dy, z + dz]));
+    };
     const ground =
       (/^(ground|deck)$/.test(action) && !args) ||
       (/^(put|place|move|rest|lower)$/.test(action) && /^(?:on|to) (?:the )?(deck|floor|ground)$/.test(args));
     const absolute = args.match(coordinates);
-    if (absolute && /^(move|put|place|position)$/.test(action)) {
+    if (member && absolute) {
+      edit(`member ${member[2]} ` + vector([+absolute[1], +absolute[2], +absolute[3]]));
+    } else if (
+      member &&
+      (ground || (!moveFirst.test(args) && !moveLast.test(args) && !/^(raise|lift|lower)$/.test(action)))
+    ) {
+      throw Error('Give a distance along the local axes, such as “Move fixture 2 left 30 cm”.');
+    } else if (absolute && /^(move|put|place|position)$/.test(action)) {
       const center = origin(p, show.venue, new Map(show.fixtures.map((f) => [f.id, f])));
       if (!center) throw Error('Choose a valid anchor before positioning this piece.');
       move(+absolute[1] - center[0], +absolute[2] - center[1], +absolute[3] - center[2]);
@@ -336,16 +435,81 @@ function preciseEdits(show: Show, index: number, prompt: string) {
   return result;
 }
 
+// The model can choose only between measured layouts on this support.
+// Membership, patch addresses, geometry and exact distances stay local.
+async function styledHang(show: Show, selected: number, prompt: string, signal: AbortSignal) {
+  const request = fixtureEdit(prompt);
+  if (request?.verb !== 'hang') return;
+  const { index, p, named, raw } = identify(show, selected, request.target);
+  const style = raw.match(/^for (.+)$/i);
+  if (!named || !style) return;
+  if (/\b(?:then|except|excluding|inset|drop)\b|\d/i.test(style[1]))
+    throw Error('Describe a look after “for”. Give exact dimensions or other edits separately.');
+  const ids = request.range === 'all' ? (p.hung ?? []) : resolveMask(request.range, show.fixtures);
+  const layouts: { inset: number; drop: number }[] = [];
+  const steps: string[] = [];
+  let error: unknown;
+  // A literal width or height direction constrains the proposal. Smaller
+  // models can otherwise suggest an intimate cluster for an explicitly wide line.
+  const tight = /\b(?:tight|tight-knit|compact|narrow|clustered)\b/i.test(style[1]);
+  const wide = /\b(?:wide|broad|full[- ]width)\b/i.test(style[1]);
+  const low = /\blow[- ]hanging\b/i.test(style[1]);
+  const high = /\bhigh[- ]hanging\b/i.test(style[1]);
+  const widths = tight === wide ? [0.04, 0.15, 0.3] : tight ? [0.3] : [0.04];
+  const depths = low === high ? [0.2, 0.5, 1] : low ? [1] : [0.2];
+  for (const fraction of ids.length === 1 ? [0] : widths) {
+    const inset = +(fraction * p.width).toFixed(6);
+    for (const drop of depths) {
+      const line = `set ${index + 1} hang ${request.range} inset ${inset} drop ${drop}`;
+      try {
+        applySetSteps(show, [line]);
+        layouts.push({ inset, drop });
+        steps.push(line);
+      } catch (e) {
+        error = e;
+      }
+    }
+  }
+  if (!steps.length) throw error;
+  if (steps.length === 1) return planSteps(steps[0]);
+  const context = 'Hanging v1\n' + JSON.stringify({ width: p.width, count: ids.length, layouts });
+  const reply = await localRequest('direct', { task: 'plan', brief: style[1], context }, signal);
+  signal.throwIfAborted();
+  const indexOfChoice = reply?.layout;
+  if (!Number.isInteger(indexOfChoice) || !steps[indexOfChoice - 1] || Object.keys(reply).length !== 1)
+    throw Error('The model did not choose an available layout. Give an inset and drop instead.');
+  return planSteps(steps[indexOfChoice - 1]);
+}
+
 export async function suggestSet(show: Show, index: number, prompt: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (!prompt.trim() || prompt.length > 800) throw Error('Describe the change in 1 to 800 characters.');
+  const request = prompt
+    .trim()
+    .replace(/[.!?]+$/, '')
+    .replace(/^(?:please |can you |could you )/i, '');
+  if (fixtureAction.test(request)) {
+    const layout = await styledHang(show, index, request, signal);
+    signal.throwIfAborted();
+    return layout ?? directSet(show, index, request);
+  }
+  if (
+    memberAction.test(request) ||
+    /\b(?:hang|link|attach|detach|space|distribute) (?:fixtures?|lights?|heads?)\b/i.test(request)
+  )
+    return directSet(show, index, request);
+  if (isPositionRequest(request)) return directSet(show, index, request);
   const p = show.set?.[index];
   if (!p) throw Error('Select a piece first. Use “Add a truss” with Preview edit to create one.');
-  if (!prompt.trim() || prompt.length > 800) throw Error('Describe the change in 1 to 800 characters.');
+  // Resolve explicit numbers and exact moves without estimating a new absolute
+  // position or letting a response change the selected fixture list.
+  if (p.hung && /\d/.test(request)) return directSet(show, index, request);
   const n = index + 1;
   const scope = editScope(prompt);
   const precise = preciseEdits(show, index, prompt);
   const brief = `Edit only set piece ${n}. ${scope.instruction} Keep unspecified values. ${prompt.trim()}`;
   const context = `Stage width height depth ${vector([show.venue.width, show.venue.height, show.venue.depth])} m. X right Y up Z back.
-Piece ${n} ${p.kind} ${p.fixtureId ? 'fixture-relative offset' : 'center'} ${vector([p.x, p.y, p.z])}, size ${vector([p.width, p.height, p.depth])}, rotation yaw pitch roll ${vector([p.yaw, p.pitch, p.roll])} degrees, color ${p.color}.`;
+Piece ${n} ${p.kind} ${p.fixtureId ? 'fixture-relative offset' : 'center'} ${vector([p.x, p.y, p.z])}, size ${vector([p.width, p.height, p.depth])}, rotation yaw pitch roll ${vector([p.yaw, p.pitch, p.roll])} degrees, color ${p.color}.${p.hung ? ' Carries ' + p.hung.length + ' fixtures. Keep the position inside the stage.' : ''}`;
   signal.throwIfAborted();
   const reply = await localRequest('direct', { task: 'plan', brief, context }, signal);
   signal.throwIfAborted();

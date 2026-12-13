@@ -1741,6 +1741,60 @@ def _cue_timing_rules(brief, context):
     return rules
 
 
+def _select_hang(data, model, complete, model_error):
+    """Each layout has already passed the editor's geometric bounds check."""
+    try:
+        scope = json.loads(data["context"].partition("\n")[2])
+    except (ValueError, RecursionError):
+        raise ValueError("Check the hanging position summary.") from None
+
+    def distance(n):
+        return type(n) in (int, float) and 0 <= n <= 1000
+
+    if (not isinstance(scope, dict) or set(scope) != {"width", "count", "layouts"} or
+            not distance(scope["width"]) or not scope["width"] or
+            type(scope["count"]) is not int or not 1 <= scope["count"] <= 8192 or
+            not isinstance(scope["layouts"], list) or not 1 <= len(scope["layouts"]) <= 9):
+        raise ValueError("Check position width, fixture count and available layouts.")
+    # Semantic labels let smaller models match coverage to intent without
+    # having to remember the arbitrary row number of a numeric option.
+    labels = []
+    for choice in scope["layouts"]:
+        if (not isinstance(choice, dict) or set(choice) != {"inset", "drop"} or
+                not all(map(distance, choice.values())) or choice["inset"] * 2 >= scope["width"]):
+            raise ValueError("Check the proposed fixture layout.")
+        spread = scope["width"] - choice["inset"] * 2 if scope["count"] > 1 else 0
+        span = spread / scope["width"]
+        width = ("solo" if scope["count"] == 1 else
+                 "cluster" if span < .5 else "wide" if span > .8 else "balanced")
+        height = "high" if choice["drop"] < .3 else "middle" if choice["drop"] < .8 else "low"
+        label = f"{width}-{height}"
+        if label in labels:
+            raise ValueError("Two layouts share a label. Supply one per span and height.")
+        labels.append(label)
+    schema = {"type": "object", "additionalProperties": False, "required": ["layout"],
+              "properties": {"layout": {"type": "string", "enum": labels}}}
+    response = complete({
+        "model": model,
+        "messages": [
+            {"role": "system", "content": "Choose a lighting layout to fit the brief. "
+             "A large stage, ensemble or dance party usually needs wide coverage. "
+             "An intimate solo or acoustic number needs a cluster. High positions keep the lamps close "
+             "to the support, low positions suspend them farther below. Use middle for other requests. "
+             "Available layouts: " + ", ".join(labels)},
+            {"role": "user", "content": data["brief"]},
+        ],
+        "response_format": {"type": "json_schema", "json_schema": {
+            "name": "lighting_position", "strict": True, "schema": schema,
+        }},
+        "reasoning_effort": "none", "temperature": .1, "max_tokens": 128, "stream": False,
+    })
+    if (not isinstance(response, dict) or set(response) != {"layout"} or
+            response["layout"] not in labels):
+        raise model_error("The model did not select one available fixture layout.")
+    return {"layout": labels.index(response["layout"]) + 1}
+
+
 def suggest_plan(data, model, complete, model_error):
     if set(data) != {"task", "brief", "context"} or data["task"] != "plan":
         raise ValueError("Supply only a show summary and the requested edit.")
@@ -1762,6 +1816,8 @@ def suggest_plan(data, model, complete, model_error):
         else:
             from timing_plan import suggest_timing
         return suggest_timing(data, model, complete, model_error)
+    if data["context"].startswith("Hanging v1\n"):
+        return _select_hang(data, model, complete, model_error)
     if data["context"].startswith("Focus path v1\n"):
         if __package__:
             from .path_plan import suggest_path

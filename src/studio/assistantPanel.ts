@@ -164,6 +164,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
        <p><b>desk festival page 2</b> programs slots 9–16. <b>executor 3 stack 1-4</b> copies four cues. Try <b>executor 3 step 2 layer lead teal</b>. Programming never launches a playback.</p>
        <p>Use <b>palette color store Arctic</b> to save the selected colors. Add <b>palette last link cue 1 layer lead</b> to share them. A direct layer edit unlinks only the controls you change.</p>
        <p><b>set add house</b> adds a piece. Use <b>set last size 7 5 4</b> and <b>set last position 9 2.5 6</b>. Metres from the front left, Y up and Z towards the back.</p>
+       <p><b>set 1 hang 1-8 inset 0.5 drop 0.3</b> spaces lights along piece 1. Use <b>set 1 link 1-8</b> to keep their positions or <b>set 1 detach all</b> to release them.</p>
       </details>
      </div>
     </div>
@@ -612,12 +613,22 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     if (launcher) action('direct-ai').disabled = !p;
     const numbers = (...values: number[]) => values.map(v => +v.toFixed(3)).join(' × ');
     $('geometry').textContent = p
-      ? `${p.kind} · ${numbers(p.width, p.height, p.depth)} m (W × H × D)\n${p.fixtureId ? 'Fixture offset' : 'Center'} · ${numbers(p.x, p.y, p.z)} m (X × Y × Z)`
+      ? `${p.kind} · ${numbers(p.width, p.height, p.depth)} m (W × H × D)\n${p.fixtureId ? 'Fixture offset' : 'Center'} · ${numbers(p.x, p.y, p.z)} m (X × Y × Z)${p.hung ? ' · Attached lights ' + p.hung.length : ''}`
       : pending ? 'Preview your edited steps below to update the set.'
       : `Stage · ${numbers(staged.venue.width, staged.venue.height, staged.venue.depth)} m. Add a piece or select one to adjust.`;
     const starters = p
       ? [['Raise', 'Move it up another 0.5 m'], ['Resize', 'Make it 1 m wider'], ['Center', 'Center it'], ['Ground', 'Ground it'], ['Copy', 'Duplicate it then move it 2 m right']]
       : [['Truss', 'Add an 8 m truss'], ['Riser', 'Add a riser then resize it to 4 by 0.5 by 3 m'], ['Wall', 'Add a wall then align it to the back'], ['House', 'Add a house then fit it to the stage']];
+    if (p?.hung) starters.unshift(['Detach', 'Detach all from it']);
+    if (p && !p.fixtureId && staged.fixtures.length) {
+      const members = new Set(p.hung);
+      const used = new Set(pieces.flatMap((part) => part.hung ?? []));
+      const lights = staged.fixtures.flatMap((f,i) => (p.hung ? members.has(f.id) : !used.has(f.id)) ? [i+1] : []);
+      const scope = p.hung ? 'all' : 'fixtures ' + lights.slice(0, 6).join(',');
+      if (lights.length) starters.unshift(
+        [p.hung ? 'Space' : 'Hang', 'Hang ' + scope + ' on it with ' + Math.min(0.5, +(p.width * 0.1).toFixed(3)) + ' m inset and 0.5 m drop'],
+      );
+    }
     $('starts').replaceChildren(...starters.map(([label, prompt]) => {
       const chip = document.createElement('button');
       chip.type = 'button';

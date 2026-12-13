@@ -2,7 +2,8 @@ import { applyCueCommand } from './cueCommands';
 import { generatePage, makeExecutor, type DeskStyle } from './executorDesign';
 import type { Executor, TakeEvent } from './executors';
 import { designSongPage } from './songPlaybacks';
-import { uid, type Show } from './model';
+import { resolveMask, uid, type Show } from './model';
+import { hang, moveHung, moveMember } from './hanging';
 import { inks } from './revision';
 import { createPiece, fitPiece, origin, pieceNames, triangles, validateSet, type SetPiece } from './scenic';
 
@@ -34,6 +35,32 @@ function label(raw: string) {
   if (!raw.trim() || raw.length > 128) throw Error('Use a name of 1–128 characters.');
   return raw;
 }
+
+function hangCommand(show: Show, index: number, verb: string, args: string): ProductionStep {
+  const piece = show.set![index];
+  const place = verb === 'hang';
+  const match = args.match(/^([0-9,-]+|all)(?: inset ([.\d]+))?(?: drop ([.\d]+))?$/i);
+  if (!match || (!place && (match[2] || match[3])))
+    throw Error('Use hang 1-8 inset 0.5 drop 0.3, link 2,4 or detach 1-3. Distances are metres.');
+  const selection = match[1].toLowerCase();
+  // "all" only ever refers to members of this position, never to the entire patch.
+  const ids = selection === 'all' ? (piece.hung ?? []) : resolveMask(selection, show.fixtures);
+  if (!ids.length) throw Error('Choose fixture numbers to hang on this piece first.');
+  if (verb === 'detach' && ids.some((id) => !piece.hung?.includes(id)))
+    throw Error('Only detach fixtures hanging on this piece.');
+  const inset = match[2] ? value(match[2], 0, 1000) : 0.5;
+  const drop = match[3] ? value(match[3], 0, 1000) : 0.5;
+  const mode = place ? 'line' : verb === 'link' ? 'link' : 'detach';
+  const next = hang(show, index, ids, mode, inset, drop);
+  show.set = next.set;
+  show.fixtures = next.fixtures;
+  return {
+    title: `${place ? 'Hang' : mode === 'link' ? 'Link' : 'Detach'} ${ids.length} fixture${ids.length === 1 ? '' : 's'}`,
+    detail: piece.name + (place ? ` · ${inset} m inset · ${drop} m drop` : ' · keep current positions'),
+    scene: true,
+  };
+}
+
 function setCommand(show: Show, selector: string, verb: string, args: string): ProductionStep {
   const next = show.set?.slice() ?? [];
   let index = next.length;
@@ -54,6 +81,18 @@ function setCommand(show: Show, selector: string, verb: string, args: string): P
     return { title: 'Clear set', detail: next.length + ' pieces', destructive: true, scene: true };
   } else {
     index = ordinal(selector === 'last' ? String(next.length) : selector, next.length, 'piece') - 1;
+    if (verb === 'hang' || verb === 'link' || verb === 'detach') return hangCommand(show, index, verb, args);
+    if (verb === 'member') {
+      const [number, ...values] = args.split(' ');
+      const id = show.fixtures[ordinal(number, show.fixtures.length, 'fixture') - 1].id;
+      const [x, y, z] = triple(values.join(' '), -2000, 2000);
+      show.fixtures = moveMember(show, index, id, [x, y, z]).fixtures;
+      return {
+        title: 'Move fixture ' + number,
+        detail: next[index].name + ' · local X Y Z ' + values.join(' ') + ' m',
+        scene: true,
+      };
+    }
     const p = (next[index] = { ...next[index] });
     const anchor = () => origin(p, show.venue, new Map(show.fixtures.map((f) => [f.id, f])));
     detail = verb + ' ' + args;
@@ -71,6 +110,7 @@ function setCommand(show: Show, selector: string, verb: string, args: string): P
         [p.x, p.y, p.z] = pos;
         delete p.fixtureId;
       } else {
+        if (p.hung) throw Error('Detach this piece’s fixtures before anchoring it to another fixture.');
         const f =
           show.fixtures[ordinal(args.replace(/^fixture\s+/i, ''), show.fixtures.length, 'fixture') - 1];
         p.fixtureId = f.id;
@@ -98,6 +138,7 @@ function setCommand(show: Show, selector: string, verb: string, args: string): P
         name: p.name.slice(0, 123) + ' copy',
         x: p.x + Math.max(0.2, p.width * 0.16),
       });
+      delete next[index].hung;
       title = 'Duplicate set piece';
       detail = 'Copy of ' + p.name;
     } else if (verb === 'remove' && !args) {
@@ -108,7 +149,9 @@ function setCommand(show: Show, selector: string, verb: string, args: string): P
     } else throw Error('Choose a piece edit such as position, size, rotation, color, anchor, fit or remove.');
   }
   validateSet(next, show.venue);
-  show.set = next;
+  const moved = moveHung(show, next);
+  show.set = moved.set;
+  show.fixtures = moved.fixtures;
   return {
     title: title + ' ' + (index + 1),
     detail: !destructive ? next[index].name + ' · ' + detail : detail,
