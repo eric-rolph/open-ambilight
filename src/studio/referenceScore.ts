@@ -264,19 +264,42 @@ export function frameTimes(study: Study, place: Placement) {
   });
 }
 
-function renderCues(show: Show, study: Study, times: ReturnType<typeof frameTimes>, removed: Cue[]) {
+/** Keep a separate identity table per draft. Source time identifies the look,
+ * and the patch mask identifies its layer, even when its fade moves the GO. */
+export function referenceCompiler(source: Show) {
+  const ids = new Map<string, string>();
+  function identify(key: string, seed: string) {
+    const value = ids.get(key) ?? seed;
+    ids.set(key, value);
+    return value;
+  }
+  return (study: Study, place: Placement, link?: LinkedPassage) =>
+    buildStudy(source, study, place, link, identify);
+}
+type Identify = (key: string, seed: string) => string;
+function renderCues(
+  show: Show,
+  study: Study,
+  times: ReturnType<typeof frameTimes>,
+  removed: Cue[],
+  identify?: Identify,
+) {
   return study.frames.map((frame, j): Cue => {
     const { go, fade } = times[j];
     const transition = fade ? referenceTransition(frame.shape) : undefined;
     const shared = removed.find((c) => Math.abs(c.time - go) < 0.000001);
     const delta = j ? round(go - times[j - 1].go) : 0;
     const auto = study.genre === 'concert' && delta >= 0.05 && delta <= 7200;
+    const paint = paintReference(show, frame, study.genre);
+    if (identify)
+      for (const layer of paint.layers)
+        layer.id = identify(JSON.stringify([frame.time, layer.target, layer.mask]), layer.id);
     return {
-      ...paintReference(show, frame, study.genre),
+      ...paint,
       ...(transition ? { transition } : {}),
       time: go,
       fade,
-      id: shared?.id ?? uid(),
+      id: shared?.id ?? identify?.('look-' + frame.time, uid()) ?? uid(),
       name: frame.label,
       notes:
         'Reference ' +
@@ -290,6 +313,15 @@ function renderCues(show: Show, study: Study, times: ReturnType<typeof frameTime
 }
 
 export function compileStudy(show: Show, study: Study, place: Placement, link?: LinkedPassage): Show {
+  return buildStudy(show, study, place, link);
+}
+function buildStudy(
+  show: Show,
+  study: Study,
+  place: Placement,
+  link?: LinkedPassage,
+  identify?: Identify,
+): Show {
   const end = round(place.start + place.length);
   if (!(place.start >= 0 && place.length >= 0.05 && end <= show.duration + 1e-6))
     throw Error('Choose a passage inside the show.');
@@ -300,7 +332,8 @@ export function compileStudy(show: Show, study: Study, place: Placement, link?: 
   const removed = show.cues.filter((c) => c.time >= place.start && c.time < end);
   if (removed.some((c) => c.arc?.locked))
     throw Error('A locked Song arc cue is inside the passage. Move the passage or unlock it in Song arc.');
-  let generated = renderCues(show, study, times, removed);
+  // New frames in a linked score must never borrow an existing cue's ID.
+  let generated = renderCues(show, study, times, link ? [] : removed, identify);
   if (link) {
     const before = renderCues(show, link.study, frameTimes(link.study, link.passage), removed);
     generated = mergePassage(link, study, place, removed, before, generated);
@@ -317,7 +350,7 @@ export function compileStudy(show: Show, study: Study, place: Placement, link?: 
     const previous = show.cues[cueAt(show.cues, end)];
     const restore: Cue = {
       ...structuredClone(previous),
-      id: uid(),
+      id: identify?.('resume', uid()) ?? uid(),
       name: 'Resume · ' + previous.name.slice(0, 62),
       time: end,
       fade: 0,

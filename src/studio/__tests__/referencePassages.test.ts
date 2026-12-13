@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { createShow } from '../presets';
 import { validateShow } from '../model';
 import { embedPassage, cuesInside } from '../referencePassages';
-import { compileStudy, readStudy } from '../referenceScore';
+import { compileStudy, readStudy, referenceCompiler } from '../referenceScore';
 import { filmStudy, films, type Film } from '../referenceStudies';
 
 function sample(key: Film = 'cabin') {
@@ -21,6 +21,23 @@ it.each(Object.keys(films) as Film[])('reopens %s without changing a native cue 
   const { show, rebuild, link } = sample(key);
   expect(link.passage.score).not.toContain('https:');
   expect(rebuild()).toEqual(show);
+});
+it('reuses cue, layer and resume identities through previews and history within one draft', () => {
+  const base = createShow('theatre'),
+    place = { start: 1, length: 24 };
+  const study = filmStudy('cabin'),
+    compile = referenceCompiler(base);
+  const original = compile(study, place);
+  const revised = structuredClone(study);
+  revised.frames[3].design.fade = 0.12;
+  revised.frames[2].colors = ['#000011', '#cc5522', '#77bbcc'];
+  const next = compile(revised, place);
+  expect(next.cues.map((c) => [c.id, ...c.layers.map((l) => l.id)])).toEqual(
+    original.cues.map((c) => [c.id, ...c.layers.map((l) => l.id)]),
+  );
+  expect(compile(study, place)).toEqual(original);
+  expect(compile(revised, place)).toEqual(next);
+  expect(referenceCompiler(base)(study, place).cues[1].id).not.toBe(original.cues[1].id);
 });
 it('keeps operator edits and identities when changing a label and palette', () => {
   const { show, live, study, rebuild, place } = sample();

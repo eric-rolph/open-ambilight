@@ -7,7 +7,7 @@ import { directionControls } from './referenceDirection';
 import { interpret, type Design } from './referenceDirector';
 import {
   makeStudy,
-  compileStudy,
+  referenceCompiler,
   paintReference,
   frameTimes,
   readStudy,
@@ -116,6 +116,7 @@ export function openReferenceStudio(
     ? fileProbe(soundtrack.buffer, soundtrack.bpm, soundtrack.offset, soundtrack.sensitivity)
     : undefined;
   const saved = source.referencePassages ?? [];
+  let compile: ReturnType<typeof referenceCompiler>;
   let linked: LinkedPassage | undefined;
   const selectedStudy = () => (linked ? 'saved-' + saved.indexOf(linked.passage) : (key ?? 'measured'));
   let key: Film | undefined = first,
@@ -222,7 +223,7 @@ export function openReferenceStudio(
     }
     const study = { ...state.study, frames };
     try {
-      offer = { study, show: compileStudy(source, study, state.place, linked) };
+      offer = { study, show: compile(study, state.place, linked) };
       view(false, true);
       if (focus !== undefined) pick(focus);
     } catch (e) {
@@ -648,7 +649,7 @@ export function openReferenceStudio(
     review = undefined;
   }
   function install(revision: Revision, history = true) {
-    const built = compileStudy(source, revision.study, revision.place, linked);
+    const built = compile(revision.study, revision.place, linked);
     if (history) {
       prev.push(state);
       if (prev.length > 36) prev.shift();
@@ -692,6 +693,7 @@ export function openReferenceStudio(
       el('rf-movie').replaceChildren(...(reader ? [reader.element] : []));
     }
     key = film;
+    compile = referenceCompiler(source);
     linked = passage ? { passage, study: s } : undefined;
     field('embed').checked = true;
     const select = el<HTMLSelectElement>('rf-study');
@@ -793,7 +795,7 @@ export function openReferenceStudio(
             const frames = revised.slice();
             frames[j] = proposal;
             try {
-              trial = compileStudy(source, { ...state.study, frames }, state.place, linked);
+              trial = compile({ ...state.study, frames }, state.place, linked);
             } catch (e) {
               if (e instanceof ReferenceConflict) return;
               throw e;
@@ -864,7 +866,7 @@ export function openReferenceStudio(
     );
   }
   async function audition(proposed: StudyFrame[], indices: number[], job: AbortSignal) {
-    const trial = compileStudy(source, { ...state.study, frames: proposed }, state.place, linked);
+    const trial = compile({ ...state.study, frames: proposed }, state.place, linked);
     const times = schedule();
     const checks: Array<{ j: number; before: number; after: number }> = [];
     const shot = async (show: Show, t: number) => {
@@ -1087,6 +1089,7 @@ export function openReferenceStudio(
       place: { start: where, length: Math.min(length, source.duration) },
     };
     linked = undefined;
+    compile = referenceCompiler(source);
     if (!key) el<HTMLSelectElement>('rf-study').add(new Option(state.study.title, 'measured'));
     put('study', selectedStudy());
     prev.length = next.length = 0;

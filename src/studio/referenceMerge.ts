@@ -1,4 +1,4 @@
-import { uid, type Cue, type Layer } from './model';
+import type { Cue, Layer } from './model';
 import type { Study, Placement } from './referenceScore';
 import type { ReferencePassage } from './referencePassages';
 
@@ -75,6 +75,6 @@ export function mergePassage(
   }
   return next.map((cue, i) => {
     const index = original.frames.findIndex((f) => f.time === study.frames[i].time);
-    return index < 0 ? { ...cue, id: uid() } : mergeCue(live[index], before[index], cue);
+    return index < 0 ? cue : mergeCue(live[index], before[index], cue);
   });
 }

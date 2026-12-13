@@ -432,12 +432,14 @@ with sync_playwright() as pw:
         "(e)=>{e.value='#46fdb1';e.dispatchEvent(new Event('input',{bubbles:true}))}"
     )
     expect(p.locator("[data-audition]")).to_have_count(0)
+    checked = read("cm-download")
     click("rf-accept")
     expect(el("rf-name")).to_be_visible()
     click("rf-file")
     score = read("rf-export")["study"]["frames"]
     updated = read("cm-download")
     before = json.loads(original["referencePassages"][0]["score"])["study"]["frames"]
+    assert updated == checked
     assert score[4]["colors"][0] == "#46fdb1"
     for i, (a, edited) in enumerate(zip(before, score)):
         if i in (1, 4):
@@ -446,15 +448,9 @@ with sync_playwright() as pw:
         else:
             assert a == edited
     click("cm-undo")
-    assert (
-        original["referencePassages"][0]["score"]
-        == read("cm-download")["referencePassages"][0]["score"]
-    )
+    assert read("cm-download") == original
     click("cm-redo")
-    assert (
-        updated["referencePassages"][0]["score"]
-        == read("cm-download")["referencePassages"][0]["score"]
-    )
+    assert read("cm-download") == updated
     click("rf-look")
     click("rf-ai")
     before_suggestions = read("cm-download")
@@ -472,6 +468,12 @@ with sync_playwright() as pw:
     click("rf-dismiss")
     expect(el("rf-try")).to_be_hidden()
     assert read("cm-download") == before_suggestions
+    p.set_viewport_size({"width": 1540, "height": 960})
+    click("rf-color-plan")
+    applying = read("cm-download")
+    click("cm-save")
+    expect(el("dialog")).to_be_hidden()
+    assert project()["cues"] == applying["cues"]
     assert not errors
     print("Color direction passed")
     b.close()
