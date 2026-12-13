@@ -1,7 +1,15 @@
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { exportCsv, exportCueCsv, exportMvr } from './exchange';
 import { exportOBJ, exportDXF, exportGLB } from './scenicCad';
-import { effectsCsv, effectsVtt, effectsMidi, circuitsCsv, powerCsv, playbacksCsv } from './bundleMarkers';
+import {
+  effectsCsv,
+  effectsVtt,
+  effectsMidi,
+  circuitsCsv,
+  powerCsv,
+  playbacksCsv,
+  libraryCsv,
+} from './bundleMarkers';
 import {
   bundleSummary,
   exportBundle,
@@ -23,7 +31,15 @@ export {
   type ProductionBundle,
   type CueRange,
 } from './bundleData';
-export { effectsCsv, effectsVtt, effectsMidi, circuitsCsv, powerCsv, playbacksCsv } from './bundleMarkers';
+export {
+  effectsCsv,
+  effectsVtt,
+  effectsMidi,
+  circuitsCsv,
+  powerCsv,
+  playbacksCsv,
+  libraryCsv,
+} from './bundleMarkers';
 export { importBundle, type BundleOptions } from './bundleMerge';
 
 const archiveLimit = 64 * 1024 * 1024;
@@ -74,7 +90,7 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
   const recovery = parseBundle(root);
   if (recovery.kind !== 'show') throw Error('Expected a whole production.');
   const summary = bundleSummary(recovery);
-  for (const kind of ['rig', 'power', 'cues', 'set', 'effects', 'playbacks'] as const)
+  for (const kind of ['rig', 'power', 'cues', 'set', 'effects', 'playbacks', 'library'] as const)
     add('modules/' + kind + '.json', exportBundle(show, kind));
   const notes = [
     'Open Ambilight • Production handoff v1',
@@ -82,7 +98,8 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
     summary,
     '',
     'Open the entire ZIP or production.json in Studio to restore this production.',
-    'Choose individual JSON files in modules/ for rig, cue stack, playback bank, scenery, power or preview edits.',
+    'Choose individual JSON files in modules/ for rig, cue stack, palettes, playback bank, scenery, power or preview edits.',
+    'The palette sheet shows saved values and links. Cue and playback modules include their linked palettes.',
     'The playback sheet lists slots, steps and fixture targets. Recorded takes stay idle until replay is enabled manually in Preview.',
     'Keep this folder intact when sharing. Media and application preferences are not included.',
     'Fixture numbers match lighting/patch.csv and the power schedule. Check patch assignments before use.',
@@ -119,6 +136,7 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
   }
   add('lighting/cues.csv', exportCueCsv(show));
   add('lighting/playbacks.csv', playbacksCsv(show));
+  add('lighting/library.csv', libraryCsv(show));
   add('power/fixtures.csv', powerCsv(show));
   add('power/circuits.csv', circuitsCsv(show));
   add('effects/timeline.csv', effectsCsv(show));

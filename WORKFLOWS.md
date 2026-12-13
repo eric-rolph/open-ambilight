@@ -8,6 +8,12 @@
 - **A school play.** Choose **New show → Theatre → Live playback**. Start with a warm front light and a separate special. In Design, select a moving head and use **Aim at point** to save a cue focus. Choose **Hold focus** if the layer has a movement path. Name the cue after the line, add operator notes in **Cues**, then rehearse GO and the separate cue monitor. Export the show and print a packet for the booth.
 - **An outdoor music show.** In the [festival rehearsal](https://eric-rolph.github.io/open-ambilight/?show=festival&at=39), compare the contraction just before 00:45 with the release at 01:45. Watch the side towers and the back wall separately. Audition the song in Director. Correct a missed hit, keep the score, then use **Live looks** to contrast the sides with the overhead rig. Store the result on the active cue. Export a copy before exchanging a real venue patch.
 
+## Moving the show to another room
+
+[MA Lighting's preset documentation](https://help.malighting.com/grandMA3/2.5/HTML/presets.html) describes how presets supply reusable values to cues. In Studio, [shared palettes](docs/shared-palettes.md) link one family of layer settings to cues and playback steps. Studio does not read a native MA show file or implement MA's per-fixture selective preset data.
+
+After remapping fixtures, inspect the group list by ID. Reposition any focus marks against the new deck and check reach from each intended fixture. Review both timeline cues and playback steps, including slots with movement off. Look for local exceptions before assuming every chorus was updated. Export a production archive and keep the original show separately.
+
 ## Where Studio fits
 
 Each row links to a reference workflow. The center column is a way to try it today. The last column describes work that still needs another tool or a production check. These links do not indicate certification or vendor endorsements.

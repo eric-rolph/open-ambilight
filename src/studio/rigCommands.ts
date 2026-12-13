@@ -187,7 +187,11 @@ function remove(show: Show, indices: number[]): Change {
   verify(show, fixtures, show.venue, cues);
   // Stored playback masks must stay empty if all members disappear.
   // Keep the stricter timeline mask guard above for direct cue edits.
-  if (show.executors) show.executors = mergeRig(show, fixtures).executors;
+  if (show.executors || show.library) {
+    const trimmed = mergeRig(show, fixtures);
+    if (show.executors) show.executors = trimmed.executors;
+    if (show.library) show.library = trimmed.library;
+  }
   show.fixtures = fixtures;
   show.cues = cues;
   return {

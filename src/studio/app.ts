@@ -44,6 +44,9 @@ import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
 import { openFxPanel } from './fxPanel';
 import { scoreFx } from './fxScore';
 import { PlaybackDesk } from './executorPanel';
+import { detachEdits, trimLibrary, unlinkLayer } from './library';
+import { seedLibrary, lead as leadIndex } from './paletteDesk';
+import { openLibrary } from './libraryPanel';
 import { designSongPage } from './songPlaybacks';
 import { generatePage } from './executorDesign';
 import { scaleTake } from './executors';
@@ -129,8 +132,9 @@ function outputError(m: string) {
 // The worked example gets an independent autosave, including subsequent edits.
 const options = new URLSearchParams(location.search);
 const exampleType = options.get('show');
+const paletteDemo = exampleType === 'palettes';
 const deskExample = exampleType === 'desk';
-const festival = deskExample || exampleType === 'festival' || exampleType === 'effects';
+const festival = paletteDemo || deskExample || exampleType === 'festival' || exampleType === 'effects';
 const example = isStudy(exampleType) || festival || exampleType === 'strip' || exampleType === 'storm';
 const autoBenchmark = festival && options.get('bench') === '1';
 const projectKey = autoBenchmark
@@ -152,7 +156,7 @@ function boot() {
     const map = demoMap(rig.duration, rig.bpm);
     const score = musicScore('prism', 0, rig.bpm, map.moments, groups);
     rig.cues = stageMap(map, score, { ...initialDirection, rainbow: 'finale' }, groups);
-    if (exampleType === 'effects' || deskExample) {
+    if (paletteDemo || exampleType === 'effects' || deskExample) {
       rig.name = 'Nightfall · Sky bloom';
       rig.effects = scoreFx(rig, 'festival', map);
       const v = rig.venue;
@@ -185,7 +189,7 @@ function boot() {
         ];
       });
     }
-    if (deskExample) {
+    if (deskExample || paletteDemo) {
       rig.name = 'Nightfall · Live desk';
       rig.executors = (['festival', 'club', 'theatre', 'winter'] as const).flatMap((style, i) =>
         generatePage(rig, style, i + 1),
@@ -193,6 +197,10 @@ function boot() {
       const page = designSongPage(rig, 5);
       rig.executors.push(...page.executors);
       rig.take = page.take;
+      if (paletteDemo) {
+        rig.name = 'Nightfall · Color study';
+        seedLibrary(rig);
+      }
     }
     return validateShow(rig);
   }
@@ -288,6 +296,7 @@ const playbacks = new PlaybackDesk({
   },
   save: (next) => {
     notLive();
+    detachEdits(next);
     s = history.show = validateShow(next);
     commit();
   },
@@ -376,7 +385,17 @@ function historyButtons() {
 }
 function commit(redraw = true, rig = false) {
   try {
+    const detached = detachEdits(s);
     history.commit();
+    if (detached && !redraw && mode === 'design') inspectors();
+    if (detached)
+      toast(
+        'Edited locally · ' +
+          detached +
+          ' palette ' +
+          (detached === 1 ? 'link' : 'links') +
+          ' removed. Undo to restore.',
+      );
     if (!history.saved) toast('Browser save failed. Export your show before closing.', 6000);
   } catch (e) {
     s = history.show;
@@ -469,7 +488,9 @@ function inspectors() {
     const top = left.scrollTop;
     left.innerHTML = panel.layers(cue(), f ? -1 : layerIndex) + panel.rigPanel(s, selected, opened, rigQuery);
     left.scrollTop = top;
-    right.innerHTML = f ? panel.fixturePanel(f, cue()) : panel.layerPanel(active(), layerIndex, cue());
+    right.innerHTML = f
+      ? panel.fixturePanel(f, cue())
+      : panel.layerPanel(active(), layerIndex, cue(), s.library);
   } else if (mode === 'live') {
     const { left, right } = panel.live(s, current, solo, launch, looks);
     byId('left').innerHTML = left;
@@ -1210,12 +1231,34 @@ function assistantStage(now: number, t: number) {
   });
   scene.render(show, f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0);
 }
-function editProduction(task: 'fx' | 'buildSet' | 'packages') {
+function editProduction(task: 'fx' | 'buildSet' | 'packages' | 'palettes', paletteIndex?: number) {
   notLive();
   if (chase) throw Error('Stop timecode chase before editing the production.');
   if (director?.pending) throw Error('Wait for the current score to finish.');
   if (auditionPlan) return;
   const source = director;
+  if (task === 'palettes' && source?.live) {
+    open(
+      'Keep the live cues before editing',
+      `<p>Director keeps listening while you decide. Keeping the current score ends Director and saves the cues heard so far as an editable timeline. You can undo this step separately from your palette edits.</p>
+    <p>${esc(source.track || audio.title)} · ${clock(source.seconds, true)}</p>
+    ${btn('close', 'X', 'Keep listening', 'Stay in Director', 'box')} ${btn('palettesTake', 'Layers', 'Keep cues and edit', 'Keep cues and edit palettes', 'primary')}`,
+    );
+    const take = dialog.querySelector<HTMLButtonElement>('[data-act=palettesTake]')!;
+    const track = source.track;
+    take.onclick = (event) => {
+      event.stopPropagation();
+      safe(async () => {
+        if (source !== director || source.track !== track)
+          throw Error('The track changed. Reopen Shared palettes for the new track.');
+        await act('aiTake');
+        if (!director) await act('palettes');
+      });
+    };
+    return;
+  }
+  const track = source?.track;
+  const lock = source?.synced;
   const snapshot = source?.snapshot;
   const frozen = !!source?.live && !source.synced;
   const base = snapshot
@@ -1233,8 +1276,14 @@ function editProduction(task: 'fx' | 'buildSet' | 'packages') {
   const at = source?.seconds ?? trackTime();
   const apply = (next: Show, whole = false) => {
     notLive();
-    if (chase || source !== director || stamp !== JSON.stringify(s))
-      throw Error('The project changed. Reopen the editor.');
+    if (
+      chase ||
+      source !== director ||
+      source?.track !== track ||
+      source?.synced !== lock ||
+      stamp !== JSON.stringify(s)
+    )
+      throw Error('The project or track changed. Reopen the editor.');
     validateShow(next);
     if (whole) {
       replace(next);
@@ -1261,13 +1310,49 @@ function editProduction(task: 'fx' | 'buildSet' | 'packages') {
     commit(true, true);
     if (history.saved)
       toast(
-        task === 'fx'
-          ? 'Effects timeline saved · preview only'
-          : task === 'buildSet'
-            ? 'Set saved'
-            : 'Package imported · review the patch before connecting',
+        task === 'palettes'
+          ? 'Saved palettes with Director cues'
+          : task === 'fx'
+            ? 'Effects timeline saved · preview only'
+            : task === 'buildSet'
+              ? 'Set saved'
+              : 'Package imported · review the patch before connecting',
       );
   };
+  if (task === 'palettes') {
+    const idx = source ? cueAt(base.cues, at) : current;
+    const initial = paletteIndex === undefined ? undefined : base.library?.[paletteIndex]?.id;
+    previewDesk(
+      openLibrary(
+        base,
+        idx,
+        source ? leadIndex(base.cues[idx]) : layerIndex,
+        initial,
+        (next, j, layer, slot) => {
+          if (source) {
+            apply(next);
+            return;
+          }
+          notLive();
+          if (chase || stamp !== JSON.stringify(s))
+            throw Error('The project changed. Reopen the palette library.');
+          s = history.show = validateShow(next);
+          previous = undefined;
+          cancelLaunch();
+          solo = undefined;
+          selected = '';
+          follow = false;
+          current = j;
+          layerIndex = slot ? 0 : layer;
+          if (slot) playbacks.focusSlot(slot);
+          switchMode(slot ? 'live' : 'design');
+          commit();
+          if (history.saved) toast('Palettes applied · Undo restores all links and looks.');
+        },
+      ),
+    );
+    return;
+  }
   if (task === 'packages') return openPackages(base, source ? cueAt(base.cues, at) : current, apply);
   graphics.close();
   delete root.dataset.drawer;
@@ -1327,6 +1412,8 @@ function assist() {
   if (auditionPlan) return;
   graphics.close();
   const source = director;
+  const track = source?.track;
+  const lock = source?.synced;
   const snapshot = source?.snapshot;
   const show = snapshot
     ? validateShow({
@@ -1374,7 +1461,13 @@ function assist() {
     },
     apply(plan, position) {
       notLive();
-      if (chase || source !== director || stamp !== JSON.stringify(s))
+      if (
+        chase ||
+        source !== director ||
+        source?.track !== track ||
+        source?.synced !== lock ||
+        stamp !== JSON.stringify(s)
+      )
         throw Error('The project changed during review. Reopen the assistant to use the current show.');
       const next = validateShow(plan.show);
       if (source) {
@@ -1445,6 +1538,7 @@ function refine() {
       notLive();
       const duration = snapshot?.duration ?? s.duration;
       const bpm = director ? clamp(director.bpm, 40, 240) : s.bpm;
+      detachEdits({ cues: next, library: s.library });
       const revised = validateShow({
         ...s,
         cues: next,
@@ -1507,7 +1601,7 @@ async function act(action: string) {
     !['stopConsole', 'camera', 'angle', 'view', 'plan', 'fog', 'resetCamera', 'black', 'close'].includes(a)
   )
     return;
-  if (['fx', 'packages', 'buildSet', 'assist'].includes(a) && dialog.open) {
+  if (['fx', 'packages', 'buildSet', 'assist', 'palettes'].includes(a) && dialog.open) {
     await new Promise<void>((resolve) => {
       dialog.addEventListener('close', () => resolve(), { once: true });
       dialog.close();
@@ -1518,6 +1612,7 @@ async function act(action: string) {
   if (
     dialog.open &&
     ![
+      'aiTake',
       'applyProfile',
       'resizeSlots',
       'readProfile',
@@ -1544,6 +1639,14 @@ async function act(action: string) {
   )
     dialog.close();
   switch (a) {
+    case 'palettes':
+      return editProduction('palettes', v ? i : undefined);
+    case 'clearMark':
+      hold();
+      unlinkLayer(active(), 'point');
+      delete active().point;
+      commit();
+      return;
     case 'playbackToggle':
       return playbacks.toggle();
     case 'close':
@@ -1644,6 +1747,9 @@ async function act(action: string) {
       toast(s.name + ' · ' + s.cues.length + ' editable cues');
       return;
     }
+    case 'paletteDemo':
+      notLive();
+      return location.assign('./?show=palettes&at=45.3');
     case 'deskExample':
       notLive();
       return location.assign('./?show=desk&at=41');
@@ -2132,6 +2238,7 @@ async function act(action: string) {
       if (f) {
         notLive();
         s.fixtures.splice(s.fixtures.indexOf(f), 1);
+        if (s.library) s.library = trimLibrary(s.library, new Set(s.fixtures.map((f) => f.id)));
         for (const c of [...s.cues, ...(s.executors ?? []).flatMap((x) => x.steps)]) {
           delete c.focus[f.id];
           for (const l of c.layers) if (l.mask) l.mask = l.mask.filter((id) => id !== f.id);
@@ -2345,6 +2452,7 @@ document.addEventListener('keydown', (e) => {
             b: 'black',
             t: 'tap',
             f: 'expand',
+            p: 'palettes',
             e: 'fx',
             '?': 'help',
           } as Record<string, string>
@@ -2653,7 +2761,11 @@ if (example) {
   }
 }
 if (location.hash === '#director') switchMode('conduct');
-else if (deskExample) switchMode('live');
+else if (paletteDemo && !autoBenchmark) {
+  layerIndex = leadIndex(cue());
+  render();
+  safe(() => editProduction('palettes'));
+} else if (deskExample) switchMode('live');
 else render();
 if (autoBenchmark) graphics.start(audio.playing);
 requestAnimationFrame(tick);

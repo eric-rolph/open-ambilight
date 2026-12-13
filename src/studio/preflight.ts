@@ -1,5 +1,6 @@
-import { groups, type Layer, type Show } from './model';
+import { groups, type Cue, type Layer, type Show } from './model';
 import { isHousePath } from './aerial';
+import { movementPriority, pointAim } from './heads';
 import { PlaybackRack } from './executorRuntime';
 import type { Patch } from './patch';
 
@@ -25,6 +26,20 @@ const emits = (layer: Layer) =>
     (layer.effect === 'solid' || layer.effect === 'rainbow' ? layer.colors.slice(0, 1) : layer.colors).some(
       (color) => color !== '#000000',
     ));
+
+/** A playback's Drive movement switch gates focus and optics as well as the
+ * yoke path. Color animation can still use a linked movement palette's speed. */
+export function motionPaletteLinks(step: Cue) {
+  const ids = new Set<string>();
+  for (const layer of step.layers) {
+    if (!layer.enabled || !layer.level || !layer.links) continue;
+    for (const kind of ['point', 'beam', 'move'] as const) {
+      const id = layer.links[kind];
+      if (id) ids.add(id);
+    }
+  }
+  return ids;
+}
 
 /** Static inspection of an existing desk state. Never renders, opens a transport or mutates the show. */
 export function preflight(s: Show, patch: Patch): PreflightItem[] {
@@ -161,6 +176,57 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
     return reachable;
   }
 
+  function checkPoints(cue: Cue, label: string, cueIndex?: number) {
+    const layers = cue.layers.filter((l) => l.enabled && l.level > 0);
+    if (!layers.some((l) => l.point)) return;
+    // Match the engine's winner for each active fixture. A masked layer
+    // outranks a group and the first layer in the stack wins ties.
+    const ranked = layers
+      .map((l) => ({ l, mask: l.mask ? new Set(l.mask) : undefined, priority: movementPriority(l) }))
+      .sort((a, b) => b.priority - a.priority);
+    const missed: number[] = [],
+      individual: number[] = [],
+      preview: number[] = [];
+    for (const [i, f] of s.fixtures.entries()) {
+      if (!active(f)) continue;
+      const layer = ranked.find(({ l, mask }) =>
+        mask ? mask.has(f.id) : l.target === 'all' || l.target === f.group,
+      )?.l;
+      if (!layer?.point) continue;
+      if (isHousePath(layer.movement)) preview.push(i);
+      else if (Object.hasOwn(cue.focus, f.id)) individual.push(i);
+      else if (!pointAim(f, s.venue, layer.point)) missed.push(i);
+    }
+    const where = cueIndex === undefined ? {} : { cueIndex };
+    if (missed.length)
+      add(
+        'review',
+        'Unreachable focus point',
+        label +
+          ' · ' +
+          numbers(missed) +
+          ' cannot aim at the stored point. Check the mount direction, target height and pan/tilt capability. The point applies no movement.',
+        where,
+      );
+    if (individual.length)
+      add(
+        'info',
+        'Individual focus takes precedence',
+        label + ' · ' + numbers(individual) + ' use recorded pan and tilt instead of the shared point.',
+        where,
+      );
+    if (preview.length)
+      add(
+        'info',
+        'House path overrides the focus point',
+        label +
+          ' · ' +
+          numbers(preview) +
+          ' keep their programmed stage aim on physical output. The stored point is inactive during this path.',
+        where,
+      );
+  }
+
   let potential = 0;
   const house: number[] = [],
     dark: number[] = [],
@@ -208,6 +274,7 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
       );
     if (Object.keys(cue.focus).some((id) => !ids.has(id)))
       add('review', 'Missing focus fixture', name + ' references a fixture outside this rig.', { cueIndex });
+    checkPoints(cue, name, cueIndex);
     if (preview) house.push(cueIndex);
     if (!source) dark.push(cueIndex);
     else {
@@ -245,9 +312,23 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
         ' keep their stage focus on physical output. Verify that focus independently.',
       { cueIndex: house[0] },
     );
+  const paletteNames = new Map(s.library?.map((e) => [e.id, e.name]));
   for (const x of s.executors ?? []) {
     for (const [index, step] of x.steps.entries()) {
       const label = 'Slot ' + x.slot + ' · Step ' + (index + 1) + ' · ' + step.name;
+      if (x.motion) checkPoints(step, label);
+      else {
+        const linked = motionPaletteLinks(step);
+        if (linked.size)
+          add(
+            'review',
+            'Playback motion is off',
+            label +
+              ' · ' +
+              examples([...linked].map((id) => paletteNames.get(id) ?? 'Linked palette')) +
+              ' · Drive movement is off. This step cannot override aim, zoom or gobo. Color animation still runs.',
+          );
+      }
       const missing: string[] = [],
         inactive: string[] = [];
       let aerial = false;

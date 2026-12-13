@@ -112,6 +112,23 @@ function layerIndices(c: Cue, s: Selection, active: number) {
   return c.layers.flatMap((l, i) => (lower(l.name) === s.value ? [i] : []));
 }
 
+// Shared palettes must select the same cue and layer indices as ordinary edits.
+export function selectedLayers(cues: Cue[], cue: string, layer: string, active: number, current: number) {
+  const key = (text: string): Selection => ({
+    value: lower(text.replace(/^"|"$/g, '')),
+    quoted: text.startsWith('"'),
+    rest: '',
+  });
+  const scope = key(layer);
+  return cueIndices(cues, key(cue), active).flatMap((i) =>
+    layerIndices(cues[i], scope, current).map((index) => ({
+      cue: cues[i],
+      index,
+      layer: cues[i].layers[index],
+    })),
+  );
+}
+
 function target(name: string): Layer['target'] {
   const key = lower(name);
   if (key !== 'all' && !Object.hasOwn(groups, key))
@@ -207,7 +224,7 @@ const relative = new RegExp(
 const shortcut =
   /^(?:(?:double|half) speed|half brightness|wide beams|narrow beams|stationary|hold still|freeze|stop moving|no motion|pulsing|chase|spectrum ribbon|audio off)$/;
 
-function creative(instruction: string, layer: Layer): (selected: Layer) => Revision {
+export function creative(instruction: string, layer: Layer): (selected: Layer) => Revision {
   const parts = lower(instruction).split(/\s*,\s*(?:and\s+)?|\s+and\s+/);
   const changes: Revision = {};
   const palette: string[] = [];

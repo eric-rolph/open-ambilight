@@ -13,6 +13,53 @@ const first = { cue: 0, layer: 0, fixture: -1 };
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Show assistant preview and approval', () => {
+  it('warns about linked optics against the final draft without enabling playback motion', () => {
+    const s = createShow();
+    const draft = (suffix = '') =>
+      buildPlan(
+        s,
+        first,
+        'executor 4 stack 1-3\npalette point store Key\npalette last link executor 4 step 2 layer 1' + suffix,
+      );
+    const p = draft();
+    expect(p.steps[2].detail).toContain('Motion off on slot 4');
+    expect(draft('\npalette "Key" point up 1').steps[3].detail).toContain('Motion off on slot 4');
+    expect(p.steps[1].detail).not.toContain('Motion off');
+    expect(p.checks.some((c) => c.title === 'Playback motion is off')).toBe(true);
+    expect(p.show.executors![0].motion).toBe(false);
+    expect(s.executors).toBeUndefined();
+    for (const suffix of ['executor 4 motion on', 'palette 1 unlink', 'executor 4 cue 3']) {
+      const resolved = draft('\n' + suffix);
+      expect(resolved.steps[2].detail).not.toContain('Motion off');
+      expect(resolved.checks.some((c) => c.title === 'Playback motion is off')).toBe(false);
+    }
+  });
+  it('tracks copied masters and cross-slot edits by ID despite renumbering', () => {
+    const s = createShow();
+    const plan = buildPlan(
+      s,
+      first,
+      [
+        'palette color store Blue',
+        'palette beam store Lens',
+        'palette last link cue 1 layer 1',
+        'executor 3 cue 1',
+        'executor 6 cue 1',
+        'executor 8 cue 1',
+        'executor 8 motion on',
+        'palette 1 link executor 3 step 1 layer 1',
+        'palette 2 beam zoom 4',
+        'palette 1 remove',
+      ].join('\n'),
+    );
+    expect(plan.steps[3].detail).toContain('Motion off on slot 3');
+    expect(plan.steps[4].detail).toContain('Motion off on slot 6');
+    expect(plan.steps[5].detail).not.toContain('Motion off');
+    expect(plan.steps[7].detail).not.toContain('Motion off');
+    expect(plan.steps[8].detail).toContain('Motion off on slots 3, 6.');
+    const update = buildPlan(plan.show, first, 'executor 8 motion off');
+    expect(update.steps[0].detail).toContain('Motion off on slot 8');
+  });
   it('runs each advertised recipe on a fresh arena through the real planner', () => {
     const show = createShow();
     const untouched = structuredClone(show);

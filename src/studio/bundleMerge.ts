@@ -3,6 +3,7 @@ import { uid, validateShow, numberIn, type Show, type Cue, type Fixture } from '
 import { autoPatch, buildPatch } from './patch';
 import { maxPages, pageSize } from './executors';
 import type { SetPiece } from './scenic';
+import { mergeLibrary, remapGroups, remapMask } from './bundleLibrary';
 
 export interface BundleOptions {
   mode?: 'append' | 'replace';
@@ -58,11 +59,20 @@ function matches(source: FixtureRef[], target: Fixture[], omit: boolean, warning
   return map;
 }
 
-function remapCue(c: Cue, map: Map<string, string>, copy = false): Cue {
+function remapCue(c: Cue, map: Map<string, string>, copy = false, palettes?: Map<string, string>): Cue {
   const layers = c.layers.map((layer) => {
     const next = { ...layer, id: copy ? uid() : layer.id };
     // An empty array deliberately selects nothing. Never widen a lost mask to a group.
-    if (next.mask !== undefined) next.mask = next.mask.flatMap((id) => (map.has(id) ? [map.get(id)!] : []));
+    if (next.mask !== undefined) next.mask = remapMask(next.mask, map);
+    if (next.links && palettes) {
+      next.links = Object.fromEntries(
+        Object.entries(next.links).map(([kind, id]) => {
+          const target = palettes.get(id);
+          if (!target) throw Error('Missing linked palette for ' + next.name + '.');
+          return [kind, target];
+        }),
+      );
+    }
     return next;
   });
   const focus = Object.fromEntries(
@@ -89,6 +99,7 @@ function mergePlaybacks(
     return;
   }
   const mapping = matches(bank.refs, show.fixtures, omit, warnings);
+  const palettes = mergeLibrary(show, bank.library, mapping, 'attach', warnings);
   const occupied = new Set(existing.map((x) => x.slot));
   // Reserve every available original slot before relocating collisions. Moving
   // slot 1 must not silently displace an incoming playback assigned to slot 2.
@@ -120,7 +131,7 @@ function mergePlaybacks(
       ...x,
       id,
       slot: slots.get(x.slot) ?? x.slot,
-      steps: x.steps.map((step) => remapCue(step, mapping, append)),
+      steps: x.steps.map((step) => remapCue(step, mapping, append, palettes)),
     };
   });
   show.executors = [...existing, ...incoming];
@@ -216,8 +227,9 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
       }
       if (!append && b.kind === 'rig') {
         const steps = next.executors?.flatMap((x) => x.steps) ?? [];
-        const refs = references(next.fixtures, [...next.cues, ...steps]);
+        const refs = references(next.fixtures, [...next.cues, ...steps], [], next.library);
         const mapping = matches(refs, incoming, omit, warnings);
+        if (next.library) next.library = remapGroups(next.library, mapping);
         next.cues = next.cues.map((c) => remapCue(c, mapping));
         for (const x of next.executors ?? []) x.steps = x.steps.map((step) => remapCue(step, mapping));
         next.venue = b.venue;
@@ -231,6 +243,15 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
     }
     case 'playbacks':
       mergePlaybacks(next, b, append, omit, warnings);
+      break;
+    case 'library':
+      mergeLibrary(
+        next,
+        b.library,
+        matches(b.refs, next.fixtures, omit, warnings),
+        append ? 'copy' : 'update',
+        warnings,
+      );
       break;
     case 'power': {
       const mapping = matches(b.rows, next.fixtures, omit, warnings);
@@ -267,7 +288,11 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
         if (append && next.cues.some((c) => c.time >= offset && c.time < end))
           throw Error('An existing cue starts in this range. Choose an empty interval or append at the end.');
         const mapping = matches(b.refs, next.fixtures, omit, warnings);
-        const added = b.cues.map((c) => ({ ...remapCue(c, mapping, append), time: c.time + offset }));
+        const palettes = mergeLibrary(next, b.library, mapping, 'attach', warnings);
+        const added = b.cues.map((c) => ({
+          ...remapCue(c, mapping, append, palettes),
+          time: c.time + offset,
+        }));
         next.cues = append ? [...next.cues, ...added].sort((a, b) => a.time - b.time) : added;
       } else {
         const added = b.effects.map((c) => ({ ...c, id: append ? uid() : c.id, start: c.start + offset }));

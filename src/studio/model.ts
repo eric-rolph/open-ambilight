@@ -1,3 +1,5 @@
+import { validateLibrary, trimLibrary, validPoint, type LibraryEntry, type LibraryLinks } from './library';
+import type { Point } from './heads';
 import { validateExecutors, scaleTake, type Executor, type TakeEvent } from './executors';
 import { type EffectClip, validateEffects, scaleEffects } from './fx';
 import { type SetPiece, validateSet } from './scenic';
@@ -113,6 +115,8 @@ export const signals = {
 export const blends = { normal: 'Normal', add: 'Add', screen: 'Screen', multiply: 'Multiply' };
 export type Colors = [string, string, string];
 export interface Layer {
+  links?: LibraryLinks;
+  point?: Point;
   movement?: keyof typeof moves;
   travel?: number;
   phase?: number;
@@ -143,6 +147,7 @@ export interface Cue {
   focus: Record<string, { pan: number; tilt: number }>;
 }
 export interface Show {
+  library?: LibraryEntry[];
   executors?: Executor[];
   take?: TakeEvent[];
   effects?: EffectClip[];
@@ -239,6 +244,7 @@ export function validateShow(s: Show): Show {
   if (s.set !== undefined) validateSet(s.set, s.venue);
   validateCueStack(s);
   if (s.executors !== undefined || s.take !== undefined) validateExecutors(s);
+  validateLibrary(s);
   return s;
 }
 
@@ -268,6 +274,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     for (const l of c.layers) {
       if (
         !optics(l) ||
+        (l.point !== undefined && !validPoint(l.point)) ||
         (l.phase !== undefined && !numberIn(l.phase, 0, 1)) ||
         (l.travel !== undefined && !numberIn(l.travel, 0, 1)) ||
         (l.movement !== undefined && (typeof l.movement !== 'string' || !Object.hasOwn(moves, l.movement))) ||
@@ -309,7 +316,15 @@ export function mergeRig(s: Show, list: Fixture[], venue = s.venue): Show {
   const updates = s.executors
     ? { executors: s.executors.map((x) => ({ ...x, steps: x.steps.map(trim) })) }
     : {};
-  return { ...s, fixtures: list, venue, scenic, cues, ...updates };
+  return {
+    ...s,
+    fixtures: list,
+    venue,
+    scenic,
+    cues,
+    ...(s.library ? { library: trimLibrary(s.library, ids) } : {}),
+    ...updates,
+  };
 }
 export function fixtureNumbers(mask: string[], fixtures: Fixture[]) {
   const ids = new Set(mask),

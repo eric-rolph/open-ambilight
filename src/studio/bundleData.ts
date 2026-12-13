@@ -15,6 +15,7 @@ import { validatePersonality, type Personality } from './personalities';
 import { validateEffects, type EffectClip } from './fx';
 import { validateSet, type SetPiece } from './scenic';
 import { validateExecutors, maxPages, pageSize, maxTake, type Executor, type TakeEvent } from './executors';
+import { maxLibrary, validateLibrary, type LibraryEntry } from './library';
 
 export const bundleFormat = 'open-ambilight/production/1';
 export const maxJson = 32 * 1024 * 1024;
@@ -39,13 +40,24 @@ export type ProductionBundle = Base &
         master: number;
         levels: Show['levels'];
         effects?: EffectClip[];
+        library?: LibraryEntry[];
         executors?: Executor[];
         take?: TakeEvent[];
       } & Rig)
     | ({ kind: 'rig' } & Rig)
-    | { kind: 'cues'; refs: FixtureRef[]; origin: number; duration: number; bpm: number; cues: Cue[] }
+    | { kind: 'library'; refs: FixtureRef[]; library: LibraryEntry[] }
+    | {
+        kind: 'cues';
+        refs: FixtureRef[];
+        origin: number;
+        duration: number;
+        bpm: number;
+        cues: Cue[];
+        library?: LibraryEntry[];
+      }
     | {
         kind: 'playbacks';
+        library?: LibraryEntry[];
         refs: FixtureRef[];
         duration: number;
         bpm: number;
@@ -74,20 +86,33 @@ function packRig(show: Show): Rig {
   return { fixtures, profiles, venue, scenic, set };
 }
 
-export function references(fixtures: Fixture[], cues: Cue[] = [], set: SetPiece[] = []): FixtureRef[] {
+export function references(
+  fixtures: Fixture[],
+  cues: Cue[] = [],
+  set: SetPiece[] = [],
+  library: LibraryEntry[] = [],
+): FixtureRef[] {
   const used = new Set<string>();
   for (const c of cues) {
     for (const id of Object.keys(c.focus)) used.add(id);
     for (const layer of c.layers) for (const id of layer.mask ?? []) used.add(id);
   }
   for (const p of set) if (p.fixtureId) used.add(p.fixtureId);
+  for (const entry of library) for (const id of entry.values.mask ?? []) used.add(id);
   return fixtures
     .filter((f) => used.has(f.id))
     .map(({ id, name, kind, group }) => ({ id, name, kind, group }));
 }
 
+function dependencies(library: LibraryEntry[] | undefined, cues: Cue[]) {
+  const ids = new Set<string>();
+  for (const cue of cues)
+    for (const l of cue.layers) for (const id of Object.values(l.links ?? {})) ids.add(id);
+  return ids.size ? library?.filter((entry) => ids.has(entry.id)) : undefined;
+}
+
 function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBundle {
-  const { name, venue, duration, bpm, cues, effects, set, master, levels, executors, take } =
+  const { name, venue, duration, bpm, cues, effects, set, master, levels, executors, take, library } =
     validateShow(show);
   const base: Base = { format: bundleFormat, name };
   if (range && kind !== 'cues') throw Error('Choose a cue stack to export a cue range.');
@@ -105,6 +130,7 @@ function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBund
         effects,
         executors,
         take,
+        library,
       };
     case 'rig':
       return { ...base, kind, ...packRig(show) };
@@ -112,7 +138,10 @@ function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBund
       return { ...base, kind, venue, set: set ?? [], refs: references(show.fixtures, [], set) };
     case 'effects':
       return { ...base, kind, duration, bpm, effects: effects ?? [] };
-    case 'playbacks':
+    case 'library':
+      return { ...base, kind, library: library ?? [], refs: references(show.fixtures, [], [], library) };
+    case 'playbacks': {
+      const steps = executors?.flatMap((x) => x.steps) ?? [];
       return {
         ...base,
         kind,
@@ -120,11 +149,10 @@ function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBund
         bpm,
         executors: executors ?? [],
         take,
-        refs: references(
-          show.fixtures,
-          executors?.flatMap((x) => x.steps),
-        ),
+        library: dependencies(library, steps),
+        refs: references(show.fixtures, steps),
       };
+    }
     case 'power':
       return {
         ...base,
@@ -159,6 +187,7 @@ function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBund
         origin,
         duration: span,
         cues: selected,
+        library: dependencies(library, selected),
         refs: references(show.fixtures, selected),
       };
     }
@@ -277,8 +306,10 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
     for (const l of c.layers) {
       fields(
         l,
-        'id name enabled target mask effect colors level speed spread signal amount blend phaser movement travel phase zoom gobo',
+        'id name enabled target mask effect colors level speed spread signal amount blend phaser movement travel phase zoom gobo links point',
       );
+      if (l.point !== undefined) fields(l.point, 'x y depth');
+      if (l.links !== undefined) fields(l.links, 'color move beam level group point');
       if (l.mask !== undefined) {
         list(l.mask, known.size);
         if (new Set(l.mask).size !== l.mask.length || l.mask.some((id) => !known.has(id)))
@@ -305,6 +336,26 @@ function checkPlaybackFields(bank: Pick<Show, 'executors' | 'take'>, known: Set<
   }
 }
 
+function checkLibraryFields(library: LibraryEntry[] | undefined) {
+  if (library === undefined) return;
+  list(library, maxLibrary);
+  for (const entry of library) {
+    fields(entry, 'id name kind values');
+    fields(
+      entry.values,
+      'colors movement speed travel phase zoom gobo level signal amount target mask point',
+    );
+    if (entry.values.point !== undefined) fields(entry.values.point, 'x y depth');
+  }
+}
+
+function checkAttached(library: LibraryEntry[] | undefined, fixtures: FixtureRef[], cues: Cue[]) {
+  checkLibraryFields(library);
+  validateLibrary({ library, fixtures, cues });
+  if (library && library.length !== (dependencies(library, cues)?.length ?? 0))
+    throw Error('A cue or playback package may contain only linked palettes.');
+}
+
 export function validateBundle(b: ProductionBundle): Fixture[] {
   if (!b || b.format !== bundleFormat || !text(b.name, 256))
     throw Error('Choose an Open Ambilight production package, version 1.');
@@ -316,7 +367,7 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
         b,
         common +
           rigFields +
-          (b.kind === 'show' ? ' cues duration bpm master levels effects executors take' : ''),
+          (b.kind === 'show' ? ' cues duration bpm master levels effects executors take library' : ''),
       );
       const fixtures = unpackRig(b),
         known = ids(fixtures);
@@ -326,6 +377,7 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
         if (b.effects !== undefined) checkEffects(b.effects, b.duration);
         checkCueFields(b.cues, known);
         checkPlaybackFields(b, known);
+        checkLibraryFields(b.library);
         validateShow(nativeShow(b, fixtures));
       }
       return fixtures;
@@ -343,8 +395,15 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
       validateRig([], b.venue);
       checkSet(b.set, b.venue, checkRefs(b.refs));
       break;
+    case 'library':
+      fields(b, common + 'refs library');
+      checkRefs(b.refs);
+      if (b.library === undefined) throw Error('Missing palette library.');
+      checkLibraryFields(b.library);
+      validateLibrary({ fixtures: b.refs, library: b.library, cues: [] });
+      break;
     case 'cues':
-      fields(b, common + 'refs origin duration bpm cues');
+      fields(b, common + 'refs origin duration bpm cues library');
       if (
         !numberIn(b.duration, 0, 86400) ||
         !numberIn(b.bpm, 40, 240) ||
@@ -355,9 +414,10 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
         throw Error('Invalid cue range timing.');
       checkCueFields(b.cues, checkRefs(b.refs));
       validateCueStack({ fixtures: b.refs, duration: b.duration, cues: b.cues });
+      checkAttached(b.library, b.refs, b.cues);
       break;
     case 'playbacks':
-      fields(b, common + 'refs duration bpm executors take');
+      fields(b, common + 'refs duration bpm executors take library');
       if (!numberIn(b.duration, 1, 86400) || !numberIn(b.bpm, 40, 240))
         throw Error('Invalid playback timeline.');
       if (b.executors === undefined) throw Error('Missing playback list.');
@@ -369,6 +429,11 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
         executors: b.executors,
         take: b.take,
       });
+      checkAttached(
+        b.library,
+        b.refs,
+        b.executors.flatMap((x) => x.steps),
+      );
       break;
     case 'effects':
       fields(b, common + 'duration bpm effects');
@@ -383,7 +448,8 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
 }
 
 export function nativeShow(b: Extract<ProductionBundle, { kind: 'show' }>, fixtures: Fixture[]): Show {
-  const { name, venue, scenic, duration, bpm, master, levels, cues, effects, set, executors, take } = b;
+  const { name, venue, scenic, duration, bpm, master, levels, cues, effects, set, executors, take, library } =
+    b;
   return {
     format: 'open-ambilight/6',
     name,
@@ -399,6 +465,7 @@ export function nativeShow(b: Extract<ProductionBundle, { kind: 'show' }>, fixtu
     ...(set === undefined ? {} : { set }),
     ...(executors === undefined ? {} : { executors }),
     ...(take === undefined ? {} : { take }),
+    ...(library === undefined ? {} : { library }),
   };
 }
 
@@ -426,8 +493,16 @@ export function parseBundle(json: string): ProductionBundle {
 export function bundleSummary(b: ProductionBundle): string {
   const fixtures = validateBundle(b);
   const seconds = (n: number) => Number(n.toFixed(3)) + ' s';
+  const paletteCount = (n: number) => (n === 1 ? '1 palette' : n + ' palettes');
   let stats: string;
   switch (b.kind) {
+    case 'library':
+      stats =
+        paletteCount(b.library.length) +
+        ' · ' +
+        b.refs.length +
+        (b.refs.length === 1 ? ' linked fixture' : ' linked fixtures');
+      break;
     case 'playbacks':
       stats =
         b.executors.length +
@@ -489,5 +564,7 @@ export function bundleSummary(b: ProductionBundle): string {
           ' previews · ' +
           seconds(b.duration);
   }
+  if ((b.kind === 'show' || b.kind === 'cues' || b.kind === 'playbacks') && b.library?.length)
+    stats += ' · ' + paletteCount(b.library.length);
   return b.name + ' · ' + stats;
 }

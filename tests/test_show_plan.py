@@ -293,3 +293,70 @@ class ShowPlanTests(unittest.TestCase):
             with self.subTest(extra=extra), self.assertRaises(ai.ModelError):
                 complete.return_value = {"commands": ["set add house", extra]}
                 ai.direct(request(brief))
+
+    @patch.object(ai, "_complete")
+    def test_shared_palette_commands_are_restricted_to_named_actions(self, complete):
+        for brief, command in [
+            ("Store a color palette named Arctic from cue 2 layer 1", "palette color store Arctic from cue 2 layer 1"),
+            ("Link palette 1 to cues 1 through 4 layer lead", "palette 1 link cue 1-4 layer lead"),
+            ("Link palette 2 to executor 4 step all layer 1", "palette 2 link executor 4 step all layer 1"),
+            ("Set shared palette 01 color to teal and amber", "palette 1 color teal and amber"),
+            ("Set shared palette 1 color to teal and amber", "palette 1 color teal and amber"),
+            ("Change palette 1 movement to opening fan and half speed", "palette 1 move opening fan, half speed"),
+            ("Set palette 1 beam zoom 6 and gobo bars", "palette 1 beam zoom 6, gobo bars"),
+            ("Set palette 4 intensity to 60%", "palette 4 level 60%"),
+            ("Set palette 2 group to fixtures 2-5,8", "palette 2 group fixtures 2-5,8"),
+            ("Set palette 1 color triadic using teal", "palette 1 color teal, triadic"),
+            ("Set palette 6 level 85%, signal kick, amount 60%", "palette 6 level 85%, signal kick, amount 60%"),
+            ("Set palette 6 intensity to 85% on the kick at 60%", "palette 6 level 85%, signal kick, amount 60%"),
+            ("Move palette 08 downstage by 1.5 metres", "palette 8 point downstage 1.5"),
+            ("Set palette 8 point 2 meters left", "palette 8 point left 2"),
+            ("Change palette 3 point to 12 0 6", "palette 3 point 12 0 6"),
+            ("Update palette 3 from cue 1 layer 2", "palette 3 update from cue 1 layer 2"),
+            ("Duplicate palette 2", "palette 2 duplicate"),
+            ("Rename palette 3 to Cool Face", "palette 3 name Cool Face"),
+            ("Unlink palette 2", "palette 2 unlink"),
+            ("Unlink palette 2 from cue 3 layer 2", "palette 2 unlink cue 3 layer 2"),
+            ("Remove palette 2", "palette 2 remove"),
+        ]:
+            with self.subTest(brief=brief):
+                complete.return_value = {"commands": [command]}
+                self.assertEqual(ai.direct(request(brief)), complete.return_value)
+                schema = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]["properties"]["commands"]
+                self.assertTrue(re.fullmatch(schema["items"]["pattern"], command))
+                self.assertEqual(schema["maxItems"], 1)
+
+    @patch.object(ai, "_complete")
+    def test_no_cross_target_or_unqualified_shared_edits(self, complete):
+        for brief, line in [
+            ("Remove palette 1", "palette 2 remove"),
+            ("Store a color palette named Sky", "palette beam store Sky"),
+            ("Set shared palette 1 to teal and amber", "palette 1 color red"),
+            ("Link palette 1 to cue 1-3 layer lead", "palette 1 link cue all layer lead"),
+            ("Link palette 1 to executor 4 step 2 layer 1", "palette 1 link executor 4 step 4 layer 1"),
+            ("Link palette 1 to executor 4 step 2 layer 1", "palette 1 link executor 4 step 2 layer 2"),
+            ("Unlink palette 1 from cue 3 layer lead", "palette 1 unlink"),
+            ("Rename palette 1 to Ocean", "palette 1 remove"),
+            ("Link palette 2 to executor 4 step all layer lead", "executor 4 go"),
+            ("Change palette 2 beam zoom to 8", "cue 1 layer lead zoom 8"),
+        ]:
+            with self.subTest(brief=brief), self.assertRaises(ai.ModelError):
+                complete.return_value = {"commands": [line]}
+                ai.direct(request(brief))
+        complete.reset_mock()
+        for brief in ("Do not remove palette 1", "Link palette 0 to cue 2 layer 1", "Remove palette 257",
+                      "Link palette 3 to executor 66 step 3 layer 1", "Link palette 1 to cue 0 layer 1"):
+            with self.subTest(brief=brief), self.assertRaises(ValueError):
+                ai.direct(request(brief))
+        complete.assert_not_called()
+
+    @patch.object(ai, "_complete")
+    def test_store_always_precedes_linking_last_and_cannot_be_omitted(self, complete):
+        brief = "Store a shared color palette called Arctic and link it to the lead layer of every cue"
+        commands = ["palette color store Arctic", "palette last link cue all layer lead"]
+        complete.return_value = {"commands": commands[::-1]}
+        self.assertEqual(ai.direct(request(brief)), {"commands": commands})
+        for fragment in commands:
+            with self.subTest(fragment=fragment), self.assertRaises(ai.ModelError):
+                complete.return_value = {"commands": [fragment]}
+                ai.direct(request(brief))

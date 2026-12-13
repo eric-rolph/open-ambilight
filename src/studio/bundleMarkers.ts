@@ -1,6 +1,7 @@
 import { validateEffects } from './fx';
 import { fixtureNumbers, numberIn, validateShow, type Show } from './model';
 import { modes, mixes, pageSize } from './executors';
+import { allUses, libraryKinds, type LibraryEntry } from './library';
 
 function clips(show: Show) {
   if (!numberIn(show.duration, 1, 86400) || !numberIn(show.bpm, 40, 240))
@@ -18,6 +19,63 @@ function csv(header: string, rows: (string | number)[][]) {
     return '"' + prefix + v.replaceAll('"', '""') + '"';
   };
   return '\uFEFF' + [header, ...rows.map((row) => row.map(quote).join(',')), ''].join('\r\n');
+}
+
+/** Resolved references use the fixture numbers in the patch sheet. */
+export function libraryCsv(show: Show): string {
+  validateShow(show);
+  const entries = show.library ?? [];
+  const usage = new Map(
+    entries.map((entry) => [entry.id, { cues: new Set<number>(), steps: new Set<string>(), count: 0 }]),
+  );
+  const cueNumbers = new Map(show.cues.map((cue, i) => [cue, i + 1]));
+  for (const { layer, cue, executor, step } of allUses(show)) {
+    for (const id of Object.values(layer.links ?? {})) {
+      const u = usage.get(id)!;
+      u.count++;
+      // The prefix prevents spreadsheet software from treating 1/2 as a date.
+      if (executor) u.steps.add('Slot ' + executor.slot + ' step ' + (step! + 1));
+      else u.cues.add(cueNumbers.get(cue)!);
+    }
+  }
+  const pct = (n: number) => Number((n * 100).toFixed(3)) + '%';
+  function describe({ kind, values: v }: LibraryEntry) {
+    switch (kind) {
+      case 'group':
+        return v.mask!.length ? 'Fixtures ' + fixtureNumbers(v.mask!, show.fixtures) : 'No fixtures';
+      case 'color':
+        return v.colors!.join(' · ');
+      case 'move':
+        return [
+          v.movement ?? 'Default movement',
+          'Speed ' + v.speed,
+          v.travel === undefined ? '' : 'Travel ' + pct(v.travel),
+          v.phase === undefined ? '' : 'Phase ' + pct(v.phase),
+        ]
+          .filter(Boolean)
+          .join(' · ');
+      case 'level':
+        return [pct(v.level!), v.signal, 'Amount ' + pct(v.amount!)].join(' · ');
+      case 'point':
+        return 'X ' + pct(v.point!.x) + ' · Y ' + pct(v.point!.y) + ' · Depth ' + pct(v.point!.depth);
+      case 'beam':
+        return [v.zoom === undefined ? 'Default zoom' : v.zoom + '°', v.gobo ?? 'Default gobo'].join(' · ');
+    }
+  }
+  return csv(
+    'Palette,Type,Settings,Linked layers,Cues,Playback steps',
+    entries.map((e) => {
+      const u = usage.get(e.id)!;
+      return [
+        e.name,
+        libraryKinds[e.kind],
+        describe(e),
+        u.count,
+        [...u.cues].join(', '),
+        [...u.steps].join(', '),
+      ];
+    }),
+  );
 }
 
 /** Passive crew sheet. Include counts for recorded takes, never an event stream. */

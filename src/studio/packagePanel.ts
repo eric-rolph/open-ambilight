@@ -11,6 +11,7 @@ import {
   effectsMidi,
   powerCsv,
   playbacksCsv,
+  libraryCsv,
   circuitsCsv,
   bundleSummary,
   type BundleKind,
@@ -21,13 +22,25 @@ const labels: Record<BundleKind, string> = {
   show: 'Whole production',
   rig: 'Rig, profiles & set',
   cues: 'Scenes & cue stack',
+  library: 'Palette library',
   playbacks: 'Playbacks & take',
   effects: 'Visual effects',
   set: 'Stage geometry',
   power: 'Electrics',
 };
+const count = (items: unknown[] | undefined, noun: string) =>
+  `${items?.length ?? 0} ${noun}${items?.length === 1 ? '' : 's'}`;
 const desc = (s: Show) =>
-  `${s.fixtures.length} fixtures · ${s.cues.length} cues · ${s.executors?.length ?? 0} playbacks · ${s.take?.length ?? 0} recorded events · ${s.effects?.length ?? 0} FX · ${s.set?.length ?? 0} objects · ${+s.duration.toFixed(2)} s`;
+  [
+    count(s.fixtures, 'fixture'),
+    count(s.cues, 'cue'),
+    count(s.library, 'palette'),
+    count(s.executors, 'playback'),
+    count(s.take, 'recorded event'),
+    (s.effects?.length ?? 0) + ' FX',
+    count(s.set, 'object'),
+    +s.duration.toFixed(2) + ' s',
+  ].join(' · ');
 export function openPackages(s: Show, selected: number, apply: (draft: Show, whole: boolean) => void) {
   const numeric = (id: string, n: number, max: number) =>
     `<input id="pkg-${id}" type="number" min="1" max="${max}" step="1" value="${n}">`;
@@ -44,7 +57,8 @@ export function openPackages(s: Show, selected: number, apply: (draft: Show, who
  <div class="pkg-row"><select id="pkg-kind" aria-label="Module type">${opts(labels, 'rig')}</select>${btn('save', 'Save JSON')}</div>
  <div id="pkg-range" hidden><div class="pkg-row">${field('First cue', numeric('first', selected + 1, s.cues.length))}${field('Last cue', numeric('last', selected + 1, s.cues.length))}</div><p>Use the same number twice to export a single scene.</p></div>
  <div id="pkg-take-row" hidden><label><input id="pkg-include-take" type="checkbox" checked> Include recorded take (${s.take?.length ?? 0} events)</label></div>
- <h3>Playbacks</h3><div class="pkg-row">${btn('playback-csv', 'Playback CSV')}</div>
+ <h3>Playbacks &amp; palettes</h3><div class="pkg-row">${btn('playback-csv', 'Playback CSV')}${btn('library-csv', 'Palette CSV')}</div>
+ <p>Cues and playbacks carry their linked palettes. Choose Palette library above to export every entry.</p>
  <p>Print slots, steps and fixture targets for the crew. To copy the bank, export Playbacks &amp; take above. Recordings stay idle until you enable replay in Preview.</p>
  <h3>Special effects</h3><p>Visual references and timeline markers only. No device commands or MIDI notes.</p>
  <div class="pkg-row">${btn('csv', 'FX CSV')}${btn('vtt', 'WebVTT')}${btn('midi', 'MIDI markers')}${btn('otio', 'OpenTimelineIO')}</div><p>Use Import package to bring a Studio .otio edit back into the timeline. Preserve Studio clip metadata.</p>
@@ -75,6 +89,7 @@ export function openPackages(s: Show, selected: number, apply: (draft: Show, who
   handle('archive', () => download(s.name + '.production.zip', productionZip(s), 'application/zip'));
   handle('csv', () => download(s.name + '.fx.csv', effectsCsv(s), 'text/csv'));
   handle('playback-csv', () => download(s.name + '.playbacks.csv', playbacksCsv(s), 'text/csv'));
+  handle('library-csv', () => download(s.name + '.library.csv', libraryCsv(s), 'text/csv'));
   handle('otio', () => download(s.name + '.otio', exportOtio(s), 'application/json'));
   handle('midi', () => download(s.name + '.fx.mid', effectsMidi(s), 'audio/midi'));
   handle('vtt', () => download(s.name + '.fx.vtt', effectsVtt(s), 'text/vtt'));
@@ -102,13 +117,16 @@ export function openPackages(s: Show, selected: number, apply: (draft: Show, who
     const mode =
       k === 'power'
         ? { replace: 'Update matches', append: 'Fill blank circuits' }
-        : { replace: 'Replace ' + labels[k].toLowerCase(), append: 'Append' };
+        : k === 'library'
+          ? { append: 'Append independent copies', replace: 'Update matching IDs' }
+          : { replace: 'Replace ' + labels[k].toLowerCase(), append: 'Append' };
     review.hidden = false;
     review.innerHTML = `<h3>Review · ${labels[k]}</h3><strong>${esc(b.name)}</strong><p>${esc(bundleSummary(b))}</p>
-  ${k === 'show' ? '<p>This will replace the entire project and clear local media routing.</p>' : `<div class="pkg-row"><select aria-label="Import mode" id="pkg-mode">${opts(mode, 'replace')}</select>${timed ? `<label id="pkg-at-row" hidden>Start · s <input type="number" step=".001" id="pkg-at" min="0" max="86400" value="${s.duration}"></label>` : ''}</div>`}
+  ${k === 'show' ? '<p>This will replace the entire project and clear local media routing.</p>' : `<div class="pkg-row"><select aria-label="Import mode" id="pkg-mode">${opts(mode, k === 'library' ? 'append' : 'replace')}</select>${timed ? `<label id="pkg-at-row" hidden>Start · s <input type="number" step=".001" id="pkg-at" min="0" max="86400" value="${s.duration}"></label>` : ''}</div>`}
+  ${k === 'library' ? '<p>Append leaves existing links unchanged. Update changes linked cues and playback steps wherever the palette ID and type match. Both modes keep unrelated entries.</p>' : ''}
   ${k === 'playbacks' ? '<p>Replace clears the current bank and recording. Append keeps existing playbacks and places conflicts in free slots. Recorded times stay in seconds from zero.</p>' : ''}
   ${b.kind === 'playbacks' && b.take?.length ? '<label><input type="checkbox" id="pkg-with-take" checked> Import recorded take</label>' : ''}
-  ${['rig', 'power', 'set', 'cues', 'playbacks'].includes(k) ? '<label><input type="checkbox" id="pkg-omit"> Skip unresolved fixture references</label>' : ''}
+  ${['rig', 'power', 'set', 'cues', 'playbacks', 'library'].includes(k) ? '<label><input type="checkbox" id="pkg-omit"> Skip unresolved fixture references</label>' : ''}
   ${['show', 'rig'].includes(k) ? '<label><input type="checkbox" id="pkg-patch"> Repatch imported fixtures</label>' : ''}
   <p id="pkg-result" role="status"></p>
   <button type="button" class="primary" id="pkg-apply">${icon('Check')} Apply import</button>`;

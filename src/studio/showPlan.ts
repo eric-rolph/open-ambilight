@@ -1,5 +1,7 @@
 import { fxCommand } from './fxScore';
 import { productionCommand } from './productionCommands';
+import { libraryCommand, paletteBrief, resolvePaletteName } from './libraryCommands';
+import { allUses, detachEdits, libraryKinds, type LibraryEntry, type LibraryKind } from './library';
 import type { Executor } from './executors';
 import type { SetPiece } from './scenic';
 import {
@@ -13,7 +15,7 @@ import {
   type Fixture,
 } from './model';
 import { buildPatch } from './patch';
-import { preflight } from './preflight';
+import { motionPaletteLinks, preflight } from './preflight';
 import { createShow, templates } from './presets';
 import {
   activeRoles,
@@ -157,11 +159,12 @@ type Row = { label: string; before: string; after: string };
 type Change = {
   name: string;
   executor?: number;
+  executorStep?: number;
   previewTime?: number;
   fields: Row[];
   cue?: number;
   fixture?: number;
-  type: 'cue' | 'fixture' | 'show' | 'fx' | 'set' | 'executor';
+  type: 'cue' | 'fixture' | 'show' | 'fx' | 'set' | 'executor' | 'palette';
 };
 const showValue = (v: unknown) =>
   v == null
@@ -212,6 +215,63 @@ function changes(base: Show, next: Show) {
   const afterNumbers = new Map(next.fixtures.map((f, i) => [f.id, i + 1]));
   const ids = (a: string[] | undefined, n: Map<string, number>) =>
     a ? a.map((id) => n.get(id) ?? '?').join(', ') || '∅' : 'Group';
+  function palettes(s: Show) {
+    type Info = {
+      index: number;
+      entry: LibraryEntry;
+      count: number;
+      cue?: number;
+      executor?: number;
+      executorStep?: number;
+    };
+    const map = new Map<string, Info>(
+      s.library?.map((entry, index) => [entry.id, { entry, index, count: 0 }]),
+    );
+    if (map.size)
+      for (const use of allUses(s)) {
+        if (!use.layer.links) continue;
+        for (const id of Object.values(use.layer.links)) {
+          const found = map.get(id);
+          if (!found || found.count++ > 0) continue;
+          if (use.executor) {
+            found.executor = use.executor.slot;
+            found.executorStep = use.step! + 1;
+          } else found.cue = s.cues.indexOf(use.cue);
+        }
+      }
+    return map;
+  }
+  const oldPalettes = palettes(base),
+    nextPalettes = palettes(next);
+  const point = (v: Partial<Layer> | undefined, s: Show) =>
+    v?.point &&
+    [v.point.x * s.venue.width, (1 - v.point.y) * s.venue.height, v.point.depth * s.venue.depth]
+      .map(number)
+      .join(' ');
+  for (const id of new Set([...nextPalettes.keys(), ...oldPalettes.keys()])) {
+    const a = oldPalettes.get(id),
+      b = nextPalettes.get(id);
+    const item = (b ?? a)!;
+    const entry: Change = {
+      name: 'Palette ' + (item.index + 1) + ' · ' + item.entry.name,
+      type: 'palette',
+      fields: [],
+      cue: b?.cue,
+      executor: b?.executor,
+      executorStep: b?.executorStep,
+    };
+    const v = a?.entry.values,
+      w = b?.entry.values;
+    add(entry, a && b ? 'Name' : a ? 'Remove palette' : 'Add palette', a?.entry.name, b?.entry.name);
+    add(entry, 'Type', a && libraryKinds[a.entry.kind], b && libraryKinds[b.entry.kind]);
+    add(entry, 'Linked layers', a?.count, b?.count);
+    compare(entry, v ?? {}, w ?? {});
+    add(entry, 'Colors', v?.colors?.join(' '), w?.colors?.join(' '));
+    add(entry, 'Point X Y Z (m)', point(v, base), point(w, next));
+    if (v?.mask || w?.mask)
+      add(entry, 'Fixtures', v && ids(v.mask, beforeNumbers), w && ids(w.mask, afterNumbers));
+    if (entry.fields.length) entries.push(entry);
+  }
   const summary = (l: Layer) =>
     [l.target, l.effect, l.colors.join(' '), number(l.level * 100) + '%'].join(' · ');
   function layerChanges(entry: Change, a: Cue, b: Cue, context = '') {
@@ -224,6 +284,22 @@ function changes(base: Show, next: Show) {
       compare(entry, prev.l, layer, prefix);
       add(entry, prefix + 'Order', prev.i + 1, j + 1);
       add(entry, prefix + 'Palette', prev.l.colors.join(' '), layer.colors.join(' '));
+      add(entry, prefix + 'Point X Y Z (m)', point(prev.l, base), point(layer, next));
+      if (prev.l.links || layer.links) {
+        for (const kind of Object.keys(libraryKinds) as LibraryKind[]) {
+          const before = prev.l.links?.[kind],
+            after = layer.links?.[kind];
+          if (before === after) continue;
+          const previous = before && oldPalettes.get(before),
+            current = after && nextPalettes.get(after);
+          add(
+            entry,
+            prefix + libraryKinds[kind] + ' link',
+            previous ? previous.index + 1 + ' · ' + previous.entry.name : 'Local',
+            current ? current.index + 1 + ' · ' + current.entry.name : 'Local',
+          );
+        }
+      }
       if (JSON.stringify(prev.l.mask) !== JSON.stringify(layer.mask))
         add(entry, prefix + 'Fixtures', ids(prev.l.mask, beforeNumbers), ids(layer.mask, afterNumbers));
     });
@@ -404,8 +480,10 @@ function changes(base: Show, next: Show) {
       if (!from || !to || from.id !== to.id || replaces) {
         add(entry, title, stepSummary(from, beforeNumbers), stepSummary(to, afterNumbers));
       } else {
+        const rowCount = entry.fields.length;
         compare(entry, from, to, title + ' / ');
         layerChanges(entry, from, to, title + ' / ');
+        if (rowCount !== entry.fields.length) entry.executorStep ??= i + 1;
       }
     }
     if (entry.fields.length) entries.push(entry);
@@ -449,6 +527,9 @@ export function buildPlan(original: Show, pos: PlanPosition, text: string, map?:
   let anchor = show.cues[pos.cue];
   let ref = anchor.layers[pos.layer];
   let focus: Cue | undefined, layer: Layer | undefined, fixture: Fixture | undefined;
+  // Resolve the relevant objects as each line runs, then warn against the
+  // final draft. Later commands can replace a slot, unlink or enable motion.
+  const checkMotion = new Map<number, { master?: string; playback?: string }>();
   let replaces = false;
   const steps = lines.map((line, i) => {
     try {
@@ -467,13 +548,32 @@ export function buildPlan(original: Show, pos: PlanPosition, text: string, map?:
       }
       const cue = show.cues.findIndex((c) => c.id === anchor.id);
       const j = show.cues[cue]?.layers.findIndex((l) => l.id === ref.id) ?? -1;
+      const resolved = resolvePaletteName(show, line);
+      const palette = libraryCommand(show, resolved, cue, j);
       const step: Step | undefined =
+        palette ??
         showCommand(show, line, replaces ? undefined : map) ??
         productionCommand(show, line, cue) ??
         fxCommand(show, line, cue, replaces ? undefined : map) ??
         applyRigCommand(show, line) ??
         applyCueCommand(show, line, cue, j);
       if (!step) throw Error('Unknown command. Choose a recipe to see the syntax.');
+      const masterEdit =
+        palette &&
+        /^palette\s+(\d+|last)\s+((?:re)?link\s+executor|move|beam|point|update)\b/i.exec(resolved);
+      if (masterEdit) {
+        const entry = show.library?.at(masterEdit[1].toLowerCase() === 'last' ? -1 : +masterEdit[1] - 1);
+        const direct = /link/i.test(masterEdit[2]);
+        const playback = direct ? show.executors?.find((x) => x.slot === step.executor)?.id : undefined;
+        if (entry && (!direct || playback)) checkMotion.set(i, { master: entry.id, playback });
+      } else if (step.executor && /^executor\s+\d+\s+(?:cue|stack|motion\s+off)\b/i.test(line)) {
+        const playback = show.executors?.find((x) => x.slot === step.executor);
+        if (playback) checkMotion.set(i, { playback: playback.id });
+      }
+      if (!palette) {
+        const count = detachEdits(show);
+        if (count) step.detail += ' · detach ' + count + ' palette link' + (count === 1 ? '' : 's');
+      }
       if (step.cueIndex !== undefined) {
         focus = show.cues[step.cueIndex];
         layer = step.layerIndex === undefined ? undefined : focus?.layers[step.layerIndex];
@@ -484,7 +584,32 @@ export function buildPlan(original: Show, pos: PlanPosition, text: string, map?:
       throw Error('Step ' + (i + 1) + ' · ' + (e instanceof Error ? e.message : 'Check the command.'));
     }
   });
+  detachEdits(show);
   validateShow(show);
+  if (checkMotion.size) {
+    const inactive = (show.executors ?? [])
+      .filter((x) => !x.motion)
+      .map((x) => ({
+        id: x.id,
+        slot: x.slot,
+        links: x.steps.map(motionPaletteLinks),
+      }));
+    for (const [i, { master, playback }] of checkMotion) {
+      const slots = inactive
+        .filter(
+          (x) =>
+            (!playback || playback === x.id) &&
+            x.links.some((ids) => (master ? ids.has(master) : ids.size > 0)),
+        )
+        .map((x) => x.slot);
+      if (slots.length)
+        steps[i].detail +=
+          ' · Motion off on slot' +
+          (slots.length === 1 ? ' ' : 's ') +
+          slots.join(', ') +
+          '. Linked aim and beam controls are inactive.';
+    }
+  }
   const patch = buildPatch(show.fixtures);
   if (!patch.valid) throw Error(patch.errors[0] || 'Review the proposed patch.');
   const diff = changes(original, show);
@@ -587,6 +712,11 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     rows.push(line);
     return true;
   }
+  if (show.library?.length) {
+    push('Shared palettes: ' + show.library.length + '. Use palette NUMBER or last.');
+    for (const [i, entry] of show.library.slice(0, 16).entries())
+      push('Palette ' + (i + 1) + ' ' + entry.kind + ' ' + clean(entry.name, 32));
+  }
   if (show.executors?.length) {
     push(`Desk: ${show.executors.length} programmed slots. Use absolute slot numbers.`);
     for (const e of show.executors.slice(0, 8))
@@ -654,7 +784,7 @@ export async function suggestPlan(
   draft: string,
   signal: AbortSignal,
 ) {
-  const request = brief.trim();
+  const request = paletteBrief(brief.trim(), show);
   if (!request || request.length > 1600) throw Error('Describe the changes in 1 to 1,600 characters.');
   signal.throwIfAborted();
   const context = planContext(show, pos, draft);

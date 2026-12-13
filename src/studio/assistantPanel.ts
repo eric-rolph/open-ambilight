@@ -45,7 +45,7 @@ function diffPage(changes: ShowPlan['changes'], page: number) {
     .map(
       (entry, i) => `<details class="sa-difference" ${i === 0 ? 'open' : ''}>
      <summary>${esc(entry.name)} <small>${entry.fields.length}</small></summary>
-     ${entry.executor ? `<button type="button" class="sa-jump" data-slot="${entry.executor}">${icon('Play', 12)} Preview executor ${entry.executor}</button>` : ''}
+     ${entry.executor ? `<button type="button" class="sa-jump" data-slot="${entry.executor}" data-step="${entry.executorStep ?? ''}">${icon('Play', 12)} Preview executor ${entry.executor}</button>` : ''}
      ${entry.type === 'set' ? `<button type="button" class="sa-jump" data-stage>${icon('Box', 12)} Preview set</button>` : ''}
      ${entry.cue !== undefined ? `<button type="button" class="sa-jump" data-peek="${entry.cue}" data-moment="${entry.previewTime ?? ''}">${icon('Play', 12)} Preview ${entry.type === 'fx' ? 'clip' : 'cue'}</button>` : ''}
      ${entry.fields.map((f) => `<div><span>${esc(f.label)}</span><s>${colorStrip(f.before)}</s><b>${colorStrip(f.after)}</b></div>`).join('')}
@@ -124,13 +124,14 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
        <p>Groups are truss, wings, center, floor, rim and ambient. Start a new plot with <b>start blank</b>. Rebuild every look with <b>rescore prism</b>.</p>
        <p>FX are simulated. Try <b>fx score festival</b>, <b>fx add laser drop 4</b> or <b>fx last volume 75%</b>. Clip numbers match the FX timeline. Use seconds for timing.</p>
        <p><b>desk festival page 2</b> programs slots 9–16. <b>executor 3 stack 1-4</b> copies four cues. Try <b>executor 3 step 2 layer lead teal</b>. Programming never launches a playback.</p>
+       <p>Use <b>palette color store Arctic</b> to save the selected colors. Add <b>palette last link cue 1 layer lead</b> to share them. A direct layer edit unlinks only the controls you change.</p>
        <p><b>set add house</b> adds a piece. Use <b>set last size 7 5 4</b> and <b>set last position 9 2.5 6</b>. Metres from the front left, Y up and Z towards the back.</p>
       </details>
      </div>
     </div>
     <div id="sa-error" role="alert" hidden></div>
     <div id="sa-review-area" hidden></div>
-    <div id="sa-info">${esc(input)} ${launcher ? 'The local model receives cue and layer names, selected fixture details, summaries of effects, playbacks and set pieces, and steps you ask it to revise. Review targets, timing and values before applying.' : 'Quick commands work in this browser. The Windows launcher adds local AI and follow-up requests.'}</div>
+    <div id="sa-info">${esc(input)} ${launcher ? 'The local model receives cue and layer names, selected fixture details, shared palette names and types, summaries of effects, playbacks and set pieces, and steps you ask it to revise. Review targets, timing and values before applying.' : 'Quick commands work in this browser. The Windows launcher adds local AI and follow-up requests.'}</div>
    </div>
    <div id="sa-protect" hidden><label id="sa-confirm"><input type="checkbox" id="sa-ack"><span id="sa-ack-text"></span></label>
     ${button('backup', 'Save original', 'Download', 'title="Download a copy of the original show as JSON" aria-label="Save original show"')}</div>
@@ -343,24 +344,26 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
         changed('fixture') ? stepCount(changed('fixture'), 'fixture') : '',
         changed('fx') ? stepCount(changed('fx'), 'visual effect') : '',
         changed('executor') ? stepCount(changed('executor'), 'executor') : '',
+        changed('palette') ? stepCount(changed('palette'), 'palette') : '',
         changed('set') ? stepCount(changed('set'), 'piece') : '',
         changed('show') ? 'Show settings' : '',
       ].filter(Boolean);
       area.innerHTML = `<div class="sa-field"><h3>Review changes</h3>${button('revise', 'Edit steps', 'SquarePen')}</div>
        ${
-         changed('executor')
-           ? `<p class="sa-notice">Preview a stored playback over the cue. Applying programs the desk without launching it.</p>
+         changed('executor') || result.steps.some((s) => s.executor) || result.changes.some((c) => c.executor)
+           ? `<p class="sa-notice">Preview a stored playback over the cue. Applying edits never launches it.</p>
        <div class="sa-actions"><select style="flex:1" id="sa-slot" aria-label="Preview executor"><option value="">Cue only</option>${result.show.take?.length ? '<option value="-1">Full take</option>' : ''}${opts(Object.fromEntries((result.show.executors ?? []).map((x) => [x.slot, `${x.slot} · ${x.name}`])), '')}</select>
        <select style="flex:1" id="sa-step" aria-label="Playback step" hidden></select></div>`
            : ''
        }
+       ${changed('palette') ? '<p class="sa-notice">Palette edits propagate to linked cue and playback layers. Unlinking keeps the current values.</p>' : ''}
        ${changed('set') ? '<p class="sa-notice">Set pieces use metres. Position is the center or, for attached pieces, the offset from a fixture.</p>' : ''}
        <ol>${result.steps.map((step, i) => `<li><span>${i + 1}</span><div><b>${esc(step.title)}</b><p>${esc(step.detail)}</p></div><button type="button" data-edit-step="${i}" aria-label="Edit step ${i + 1}">${icon('PencilRuler', 14)}</button></li>`).join('')}</ol>
        <p class="sa-counts">${result.universes} universes · ${result.pixels.toLocaleString()} pixels${muted ? ' · ' + muted + ' muted' : ''}</p>
        ${result.steps.some((s) => /\b(canopy|lattice|rake|zipper|search(lights)?|wavefront|flyout|opening fan|scissors|side sweep|tilt wave|fly out|rescore)\b/i.test(s.line)) ? '<p class="sa-notice">House movements steer the preview only. DMX holds the programmed focus.</p>' : ''}
        ${changed('fx') ? '<p class="sa-notice">Visual FX stay on the stage preview and cue sheets. No hardware commands.</p>' : ''}
        ${checks.length ? `<details class="sa-checks"><summary>Show check · ${checks.length} to review</summary>${checks.map((c) => `<p><b>${esc(c.title)}</b> ${esc(c.detail)}</p>`).join('')}</details>` : ''}
-       ${result.changes.length > 10 ? `<div class="sa-filters"><input id="sa-find" type="search" placeholder="Find a name or field" aria-label="Filter changes"><select id="sa-type" aria-label="Type of change">${opts({ all: 'All changes', cue: 'Cues', fixture: 'Fixtures', fx: 'Visual effects', executor: 'Executors', set: 'Set pieces', show: 'Show settings' }, 'all')}</select></div>` : ''}
+       ${result.changes.length > 10 ? `<div class="sa-filters"><input id="sa-find" type="search" placeholder="Find a name or field" aria-label="Filter changes"><select id="sa-type" aria-label="Type of change">${opts({ all: 'All changes', cue: 'Cues', fixture: 'Fixtures', fx: 'Visual effects', executor: 'Executors', palette: 'Palettes', set: 'Set pieces', show: 'Show settings' }, 'all')}</select></div>` : ''}
        <div class="sa-key"><span>Control</span><span>Original</span><span>Proposed</span></div><div id="sa-diff"></div>
        ${result.changes.length > 10 ? `<div id="sa-pages">${button('prev', 'Previous')}<span id="sa-page"></span>${button('next', 'Next')}</div>` : ''}
        `;
@@ -396,7 +399,11 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
           );
         $('diff')
           .querySelectorAll<HTMLButtonElement>('[data-slot]')
-          .forEach((b) => (b.onclick = () => previewExecutor(Number(b.dataset.slot))));
+          .forEach(
+            (b) =>
+              (b.onclick = () =>
+                previewExecutor(Number(b.dataset.slot), Number(b.dataset.step) || undefined)),
+          );
         $('diff')
           .querySelectorAll<HTMLButtonElement>('[data-stage]')
           .forEach(

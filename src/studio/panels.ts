@@ -81,7 +81,10 @@ export function rigPanel(show: Show, selected: string, expanded: Set<string>, fi
 }
 
 const phasers = Object.fromEntries(CONCERT_PHASERS.map((p) => [p.id, p.name.replace(/^[^a-zA-Z0-9]+/, '')]));
-export function layerPanel(l: Layer, idx: number, c: Cue) {
+export function layerPanel(l: Layer, idx: number, c: Cue, library: Show['library'] = []) {
+  const linked = library
+    .map((entry, i) => ({ entry, i }))
+    .filter(({ entry }) => l.links?.[entry.kind] === entry.id);
   const palette = palettes.findIndex((p) => p.colors.join() === l.colors.join());
   return `<div class="bar"><h2>${icon('SlidersHorizontal')}Inspector</h2><div class="row">${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'revise')}${btn('layerOptions', 'Ellipsis', '', 'Layer options')}</div></div>
     <div class="props">
@@ -89,6 +92,11 @@ export function layerPanel(l: Layer, idx: number, c: Cue) {
       <div class="pair">${field('Effect', select('layer.effect', effects, l.effect, 'Effect'))}${field('Target', select('layer.target', { all: 'All fixtures', ...groups, mask: 'Pick fixtures…' }, l.mask ? 'mask' : l.target, 'Target'))}</div>
       ${l.mask ? btn('mask', 'MousePointer2', 'Edit selection · ' + l.mask.length, 'Choose specific fixtures', 'box') : ''}
       ${l.effect === 'concert' ? field('Motion', select('layer.phaser', phasers, l.phaser, 'Concert motion')) : ''}
+      <div class="lp-links">
+       ${btn('palettes', 'Layers', linked.length ? 'Palettes · ' + linked.length : 'Shared palettes', 'Open shared palettes (P)', 'lp-open-link')}
+       ${linked.map(({ entry, i }) => btn('palettes:' + i, null, entry.name, 'Edit linked ' + entry.kind + ' · ' + entry.name, 'lp-name-tag')).join('')}
+       ${l.point ? btn('clearMark', 'X', 'Clear focus', 'Clear layer focus mark', 'lp-name-tag') : ''}
+      </div>
       <div class="labelrow">Color palette <button class="text" data-act="palette">${palette < 0 ? 'Custom' : esc(palettes[palette].name)} ${icon('ChevronDown', 13)}</button></div>
       <div class="swatches">${l.colors.map((v, i) => `<input type="color" aria-label="Color ${i + 1}" data-key="color.${i}" value="${v}">`).join('')}${btn('palette', 'Grid2x2', '', 'Choose palette', 'box')}</div>
       ${range('layer.level', l.level, 'Intensity')}
@@ -267,7 +275,7 @@ export function live(
     ${btn('back', 'SkipBack', '', 'Previous cue', 'box')}${btn('next', 'Play', 'Go', 'Go to next cue', 'primary go')}</div>
     ${field('Launch cues', select('launch', launchModes, launch, 'Launch cues'))}<small>GO holds a cue. Use Follow to resume timed playback.</small><button class="box" id="pb-view" data-act="playbackToggle">Show timeline</button><div class="pads">${pads}</div></div><div class="props" id="busk">${busk(s, looks)}</div>`,
     right: `<div class="bar"><h2>${icon('SlidersHorizontal')}Group levels</h2>${btn('resetLevels', 'RotateCcw', '', 'Reset group levels')}</div><div class="props">${faders}</div>
-      <div class="props"><h3>${icon('Music2')}Now playing</h3><strong id="liveCue"></strong><p id="liveNotes"></p>
+      <div class="props">${btn('palettes', 'Layers', 'Shared palettes', 'Shared palettes (P)', 'box')}<h3>${icon('Music2')}Now playing</h3><strong id="liveCue"></strong><p id="liveNotes"></p>
       ${btn('media', 'Clapperboard', 'Pixel mapping', 'Video or image overlay', 'box')}
       ${btn('monitor', 'Monitor', 'Cue monitor', 'Open a second window for operators', 'box')}
       ${btn('midi', 'Keyboard', 'MIDI input', 'Map MIDI keyboard and faders', 'box')}</div>`,

@@ -5,6 +5,7 @@ import { touringModes } from '../touring';
 import { buildPatch } from '../patch';
 import { preflight } from '../preflight';
 import { makeExecutor } from '../executorDesign';
+import { linkLayer, makeEntry } from '../library';
 
 function simple() {
   const s = createShow('strip120');
@@ -94,6 +95,71 @@ describe('offline show preflight', () => {
     expect(info()).toMatchObject({ severity: 'info', detail: expect.stringMatching(/Slot 7 .*Step 1/) });
     x.steps[0].layers[0].mask = [];
     expect(info()).toBeUndefined();
+  });
+  it.each(['point', 'beam', 'move'] as const)(
+    'flags linked %s controls only on affected motion-off steps',
+    (kind) => {
+      const s = simple();
+      const x = makeExecutor(9, [s.cues[0], s.cues[0]]);
+      s.executors = [x];
+      const first = x.steps[0].layers[0],
+        second = x.steps[1].layers[0];
+      const color = makeEntry(s, 'color', 'Ocean', first);
+      const palette = makeEntry(s, kind, 'Key light', makeLayer({ zoom: 8, movement: 'circle' }));
+      s.library = [color, palette];
+      linkLayer(first, color);
+      linkLayer(second, palette);
+      linkLayer(s.cues[0].layers[0], palette);
+      const original = structuredClone(s);
+      const warnings = () => check(s).filter((i) => i.title === 'Playback motion is off');
+      expect(warnings()).toMatchObject([
+        { severity: 'review', detail: expect.stringMatching(/Slot 9 .*Step 2 .*Key light.*Drive movement/) },
+      ]);
+      expect(warnings()[0].detail).not.toContain(palette.id);
+      expect(s).toEqual(original);
+      second.enabled = false;
+      expect(warnings()).toEqual([]);
+      second.enabled = true;
+      x.motion = true;
+      expect(warnings()).toEqual([]);
+    },
+  );
+  it('reviews shared points only on the winning layer, including moving playback steps', () => {
+    const s = simple();
+    const f = fixture('moving_head', 'truss', 0.2, 0.25, 0.7, { dmxUniverse: 2 });
+    s.fixtures.push(f);
+    const cue = s.cues[0],
+      layer = cue.layers[0];
+    layer.target = 'truss';
+    layer.point = { x: 0.2, y: 0.1, depth: 0.3 };
+    const issues = () =>
+      check(s).filter(
+        (i) => i.title === 'Unreachable focus point' || i.title === 'Individual focus takes precedence',
+      );
+    expect(issues()).toMatchObject([
+      { severity: 'review', cueIndex: 0, detail: expect.stringContaining('#2') },
+    ]);
+    cue.layers.push(makeLayer({ mask: [f.id], movement: 'hold' }));
+    expect(issues()).toEqual([]);
+    cue.layers.pop();
+    const x = makeExecutor(5, [cue, cue]);
+    s.executors = [x];
+    cue.focus[f.id] = { pan: 5, tilt: 10 };
+    expect(issues()).toMatchObject([{ severity: 'info', cueIndex: 0 }]);
+    x.motion = true;
+    x.steps[1].focus[f.id] = { pan: 2, tilt: -10 };
+    expect(issues()).toMatchObject([
+      { severity: 'review', detail: expect.stringMatching(/Slot 5 .*Step 1/) },
+      { severity: 'info', cueIndex: 0 },
+      { severity: 'info', detail: expect.stringMatching(/Slot 5 .*Step 2/) },
+    ]);
+    layer.movement = 'canopy';
+    expect(check(s).find((i) => i.title.includes('House path overrides'))).toMatchObject({
+      severity: 'info',
+      cueIndex: 0,
+    });
+    f.enabled = false;
+    expect(issues()).toEqual([]);
   });
   it('reviews a bump still held at show end and honors a release at the final timestamp', () => {
     const s = simple();

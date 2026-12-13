@@ -106,6 +106,12 @@ Apply the mode to existing numbers such as `1-12, 15` to keep their IDs, group m
 
 In **Design**, select a head and choose **Aim at point**. Enter coordinates in metres and store the point on one head, its group or the rig. Use a layer's **Movement & optics** controls for paths, travel, phase and beam shape. The simulation approximates pan and tilt acceleration. Check real orientation, available travel and optics separately.
 
+## Revise a show with shared palettes
+
+Press **P** for [Shared palettes](docs/shared-palettes.md). Choose **Collect repeats** to link matching settings, or store a single layer's color, movement, intensity, beam, group or focus. Compare the draft with the original at a paused frame. Applying the draft saves one undo step. Editing a linked layer in Design makes an exception for the changed settings.
+
+In the [Nightfall palette study](https://eric-rolph.github.io/open-ambilight/?show=palettes&at=45.3), select **Vocal mark** and jump to **Q01** under **Linked layers**. Drag the mark to a new position and inspect **Q08**. You can also type `downstage 1.5` in **Quick edit**. The Windows launcher adds **Draft with AI**. Review each suggestion before choosing **Try edit**.
+
 ## Operate the show
 
 [Try the five-page live desk](https://eric-rolph.github.io/open-ambilight/?show=desk&at=41) and press **Replay**. Scrub to 00:45 and 01:45 to compare the two peaks. Follow the [Live playbacks guide](docs/live-playbacks.md) to copy cues into stacks, program faders, design a song pass and edit individual events. Programming and recording require disconnected outputs. Replay stays in Preview.
@@ -135,6 +141,7 @@ Timecode drives cue changes, fades and effect timing. Local playback pauses and 
 | B | Blackout or restore outside text editing |
 | T | Tap tempo |
 | E | Open effects timeline |
+| P | Open shared palettes |
 | F | Expand or restore viewport |
 | Ctrl+Z / Ctrl+Y | Undo / redo while disconnected |
 | Ctrl+S | Export show |
@@ -196,6 +203,8 @@ The GPU path combines WebGL 2 rasterization and shader ray tracing. It intersect
 On a Windows PC with two graphics adapters and an AMD Vulkan driver, add `--amd-vulkan` to the Chrome check to filter drivers in the test process. Confirm the printed device ID belongs to the intended GPU. The check fails if the renderer does not identify itself as AMD Vulkan. This leaves normal browser profiles and system graphics preferences unchanged.
 
 ## Scope and checks
+
+With the production build served locally on port 5191, run `python scripts/smoke_library.py` for the palette editor. This checks both rig sizes, named commands, independent previews, linked focus, override and undo, playback stacks, phone layout and ZIP recovery. It uses a fresh Chrome session without hardware.
 
 Run `python scripts/smoke_production.py` against the local production build at port 5191 to exercise package recovery, FX placement, clip edits and CAD exchange in an isolated Chrome session.
 

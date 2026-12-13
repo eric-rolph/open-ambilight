@@ -15,6 +15,23 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
   const slot =
     Array.from({ length: 64 }, (_, i) => i + 1).find((i) => !show.executors?.some((e) => e.slot === i)) ?? 1;
   const bank = 'executor ' + slot + ' ';
+  function shared(kind: string, name: string, edit: string, scope = 'cue current layer current') {
+    const names = new Set(show.library?.filter((e) => e.kind === kind).map((e) => e.name.toLowerCase()));
+    let title = name;
+    for (let i = 2; names.has(title.toLowerCase()); i++) title = name + ' ' + i;
+    return (
+      'palette ' +
+      kind +
+      ' store ' +
+      title +
+      '\npalette last ' +
+      kind +
+      ' ' +
+      edit +
+      '\npalette last link ' +
+      scope
+    );
+  }
   return {
     Looks: [
       ['Ice fan', layer + 'ice, blue, violet, opening fan, zoom 5, travel 85%'],
@@ -35,6 +52,14 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
           show.cues.length +
           ' fade 0.2',
       ],
+    ],
+    Palettes: [
+      ['Shared lead colors', shared('color', 'Glacier', 'ice and teal and navy', 'cue all layer lead')],
+      ['Shared fan', shared('move', 'Skyline', 'opening fan, half speed')],
+      ['Shared intensity', shared('level', 'Heartbeat', '85%, signal kick, amount 60%')],
+      ['Shared beam', shared('beam', 'Sharp', 'zoom 6, gobo open')],
+      ['Center focus', shared('point', 'Downstage', [m(w / 2), 0, m(d * 0.15)].join(' '))],
+      ...(show.fixtures.length ? [['Fixture group', shared('group', 'Accent', selection)]] : []),
     ],
     Timing: [
       ['Insert cue', 'insert cue at ' + newAt + ' Accent'],

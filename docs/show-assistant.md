@@ -110,6 +110,48 @@ Use seconds, `0:14.5`, `2 beats` or `8 bars`. A bar has four beats. Set BPM befo
 
 For a look, replace `ACTION` with comma-separated changes such as `cyan, violet, effect aurora, movement wave, travel 70%, signal bass, blend screen`. Use each control once. Choose up to three named or hex colors, or one base color and a harmony. Put structural changes on separate lines.
 
+### Share palettes across cues and playbacks
+
+Choose **Examples → Palettes** for a working starting point. A palette holds one family of settings. Link it to any number of cue layers and playback steps. Changing the palette updates those layers together. All other settings stay local.
+
+Try this on Arena. It captures two cues in slot 4, stores colors from the selected layer, links four lead layers and both playback steps, then updates them together.
+
+```text
+executor 4 stack 1-2
+palette color store Arctic
+palette last link cue 1-4 layer lead
+palette last link executor 4 step all layer 1
+palette last color teal and amber
+```
+
+You can target a unique name in double quotes. In the [palette study](https://eric-rolph.github.io/open-ambilight/?show=palettes&at=45.3), try `palette "Vocal mark" point downstage 1.5` or `palette "Electric horizon" color teal, triadic`. [Shared palettes](shared-palettes.md) also has an editor for single-palette AI suggestions.
+
+Use the displayed palette number or `last`, which means the final entry in the list after the preceding command. A show holds 256 entries. Names are unique within a family, ignore letter case, and can have up to 96 characters. Storing makes a separate copy. Link the source too if it should follow later changes.
+
+| Command | Behavior |
+| --- | --- |
+| `palette color store Arctic` | Capture the current layer. Substitute `move`, `beam`, `level`, `group` or `point` for a different family. |
+| `palette beam store Key from cue 2 layer lead` | Store settings from exactly one layer. A source such as `from executor 4 step 2 layer 1` also works. |
+| `palette 1 update from cue 3 layer 1` | Recapture that family and propagate the values to all linked layers. |
+| `palette 1 link cue drop layer lead` | Apply to every matching section. Use a number, range, `current`, `all`, or a name in double quotes for cues. Use the same layer selectors as ordinary cue edits. |
+| `palette 1 link executor 4 step all layer 1` | Apply to all steps, a numbered step or an ascending range. A new link replaces the previous link for that family. |
+| `palette 1 unlink cue 2 layer 1`, `palette 1 unlink` | Freeze current settings on just the selected layers or on all uses of this palette. |
+| `palette 1 name Glacier`, `palette 1 duplicate Twilight` | Rename the original or create an independent, unlinked copy. A duplicate name is optional. |
+| `palette 1 remove` | Remove the palette, leaving current values on its layers. Review and confirm before applying. |
+
+Match the command to the family of the numbered palette. These examples assume six separate entries.
+
+| Example | Shared controls |
+| --- | --- |
+| `palette 1 color teal and amber` | Up to three colors or a color harmony. |
+| `palette 2 move opening fan, half speed, travel 80%` | Movement, speed, travel and phase. |
+| `palette 3 beam zoom 12, gobo bars` | Beam angle and gobo. |
+| `palette 4 level 85%, signal kick, amount 60%` | Level, audio signal and response amount. |
+| `palette 5 group fixtures 1-4,7` | Explicit fixture selection. Storing a role captures its current members. |
+| `palette 6 point 12 0 6` | X, Y, Z in metres inside the venue, from front left. Y measures height above the deck and Z increases toward the back. A layer without a point starts at deck center. |
+
+For a local variation, edit the layer directly. For example, `cue 2 layer lead violet` detaches its color link when the color changes. Its beam, movement and other links stay intact. The review lists the changed links and the affected cues and playback steps. Select a preview to check the result before applying.
+
 ### Rig and patch
 
 Use `add COUNT KIND GROUP`. Choose `moving_head`, `spot`, `strip`, `matrix`, `ring`, `arch`, `gable`, `window`, `tree` or `pathway`. Append a pixel count for generic pixel fixtures. A [touring profile](touring-fixtures.md) ID can replace the kind and supplies its own count.
@@ -196,7 +238,9 @@ Use the piece number shown in [Set designer](stage-geometry.md) or `last` for P.
 
 Manual steps and examples run in Studio without a model. For **Ask local AI**, use the [Windows launcher with LM Studio](../STUDIO.md#local-model-setup). The default model is `qwen2.5-3b-instruct`. Describe the target and change in up to 1,600 characters, then choose **Draft with AI**. **Ctrl/Cmd+Enter** in the brief drafts a plan. **Revise these steps** includes your previous draft. The returned list replaces the editor contents and opens a preview. Save a draft first if you want to keep it.
 
-The local service receives the brief and a summary of up to 6,000 characters including any requested draft. This can include cue and fixture names, timing, levels, colors, up to eight playback summaries and up to ten set pieces with dimensions. The summary omits recorded gestures, internal IDs, mesh filenames and vertex data. Audio stays in Studio. AI drafting supports a subset of the commands. Studio validates both kinds of draft with the same planner. If a suggestion misses a detail or the model is unavailable, edit the lines directly.
+The local service receives the brief and a summary of up to 6,000 characters including any requested draft. This can include cue and fixture names, timing, levels, colors, up to 16 shared palette names and types, up to eight playback summaries and up to ten set pieces with dimensions. The summary omits recorded gestures, internal IDs, mesh filenames and vertex data. Audio stays in Studio. AI drafting supports a subset of the commands. Studio validates both kinds of draft with the same planner. If a suggestion misses a detail or the model is unavailable, edit the lines directly.
+
+For shared edits, specify the palette number and the target. Try “Store a color palette named Arctic from cue 2 layer 1”, “Link palette 1 to executor 4 step all layer 1” or “Set palette 1 to teal and amber”.
 
 ## Limits and output checks
 

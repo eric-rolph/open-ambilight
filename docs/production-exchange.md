@@ -1,6 +1,6 @@
 # Production exchange
 
-Use the production ZIP for a complete handoff. Use individual JSON modules when another designer needs only the plot, a set, the power schedule, a cue range, the playback bank or the effects timeline. All conversions run locally. The package contains design data, including fixture names, addresses, cue notes, recorded playback events and circuit labels. Review those fields before sharing. Audio, video, credentials and application preferences stay outside the package.
+Use the production ZIP for a complete handoff. Use individual JSON modules when another designer needs only the plot, a set, the power schedule, a palette library, a cue range, the playback bank or the effects timeline. All conversions run locally. The package contains design data, including fixture names, addresses, palette names and settings, cue notes, recorded playback events and circuit labels. Review those fields before sharing. Audio, video, credentials and application preferences stay outside the package.
 
 ## Opening and combining projects
 
@@ -9,7 +9,8 @@ On import, check the summary, choose **Replace** or **Append**, then review the 
 | Module | Replace | Append |
 | --- | --- | --- |
 | Show | Restores the whole production | Import separate modules to combine productions |
-| Rig | Loads the venue, plot, fixture capabilities, power and set. Relinks existing cues and playback steps | Keeps the destination venue. Adds fixtures and associated set pieces, assigning the incoming patch from the next unused universe by default |
+| Rig | Loads the venue, plot, fixture capabilities, power and set. Relinks existing cues, playback steps and saved group palettes | Keeps the destination venue. Adds fixtures and associated set pieces, assigning the incoming patch from the next unused universe by default |
+| Palette library | **Update matching IDs** refreshes linked layers when palette IDs and types match. Other entries stay available | **Append independent copies** adds palettes without changing existing layers |
 | Cues | Loads the selected stack from zero | Places its first cue at the chosen time, defaulting to the end of the show |
 | Playbacks | Replaces the bank and clears the previous take. Loads the incoming recording if selected | Places playbacks in free slots and merges the selected recording with the current take |
 | Effects | Loads the visual timeline including muted clips | Adds a timeline at the chosen time, retaining the initial silence and permitting overlaps |
@@ -24,6 +25,18 @@ Studio matches explicit references first by fixture ID, then by a unique name an
 
 Appended cues, layers and effects receive fresh IDs. Appending fixtures and set pieces changes colliding IDs and updates links. Imported channel maps are independent even if they were stored once. Repatching leaves the original address block alone on append. Preserving addresses rejects overlaps, including addresses of muted fixtures.
 
+## Sharing palettes
+
+Choose **Palette library** and **Save JSON** for all saved colors, movements, beams, intensity settings, fixture groups and focus points. The complete show and ZIP also keep every palette. To send one scene, export its cue range instead. A cue range or playback bank automatically includes just its linked palettes. Each layer carries both the link and the current values. Studio rejects missing links or mismatched values.
+
+For a new project, load the rig first, then the library and the cue or playback modules. A free palette ID is preserved. Cues and playback steps reuse a destination palette only when its ID, type, name and settings all match after fixture remapping. Otherwise Studio adds a separate entry and points the imported layers to it. This rule also applies when replacing a cue stack or playback bank.
+
+For example, imagine both projects use a color palette called **Ice** with the same ID. The visiting designer changed its colors. Importing their cues keeps the original **Ice** and links the new cues to **Ice (2)**. To deliberately revise your own linked layers, import their library and choose **Update matching IDs**. Review the affected cue and playback layer counts before applying. The default **Append independent copies** keeps existing links untouched.
+
+The library holds 256 entries. Names are unique within each type, ignoring case. The importer adds numbered suffixes to resolve conflicts within the 96-character name limit. It stops before applying a merge that would exceed capacity. Group palettes carry explicit fixture selections. When replacing a rig, Studio also remaps groups that have no linked layers. Skipping every unresolved member leaves that group empty.
+
+Choose **Palette CSV** to see saved values, linked layer counts, cue numbers and playback slots and steps. Fixture numbers match the patch sheet. Focus coordinates are percentages of the stage dimensions.
+
 ## Playback banks and recorded takes
 
 Choose **Playbacks & take** in **Production exchange** to save all playback slots and their step snapshots independently of the main cue stack. Clear **Include recorded take** to share only the bank. When importing this module, clear **Import recorded take** to leave the incoming events behind. Whole productions and production ZIPs always carry the recording when one exists. Importing a recording never starts it. Enable replay manually in Preview.
@@ -32,7 +45,7 @@ Choose **Playbacks & take** in **Production exchange** to save all playback slot
 
 Recorded events keep elapsed seconds from show zero. Existing events at the same time run first, followed by incoming events in recorded order. A late event extends the destination show as needed. Beat-based chases use the destination tempo. Explicit masks and recorded focus use the same matching rules as main cues. When all references are omitted, the mask stays empty.
 
-The `playbacks` JSON module carries `refs`, `duration`, `bpm`, `executors` and an optional `take`. Slots run from 1 through 64 across eight pages. Each playback holds 1–32 steps with local times starting at zero. A bank holds up to 256 steps in total. A take contains up to 8,192 time-ordered events. Each event stores `at` in seconds, an `executor` ID and an `action` of `go`, `off`, `bump`, `release` or `level`. Only `level` stores a `value` from 0 to 1. The importer checks the combined limits before applying any changes.
+The `playbacks` JSON module carries `refs`, `duration`, `bpm`, `executors` and optional `take` and `library` arrays. Slots run from 1 through 64 across eight pages. Each playback holds 1–32 steps with local times starting at zero. A bank holds up to 256 steps in total. A take contains up to 8,192 time-ordered events. Each event stores `at` in seconds, an `executor` ID and an `action` of `go`, `off`, `bump`, `release` or `level`. Only `level` stores a `value` from 0 to 1. The importer checks the combined limits before applying any changes.
 
 Choose **Playback CSV** for the crew. Print in landscape with wrapped text, fitting columns to one page wide. Each row describes a step. The event count applies to the whole playback and repeats on each row. The sheet omits the event stream.
 
@@ -44,9 +57,10 @@ In **Edit recorded take**, adjust event times in seconds, playback slots, action
 | --- | --- |
 | `production.json` | Authoritative versioned package. Studio reads this entry alone when opening the ZIP |
 | `show.json` | Native Studio recovery copy when the expanded show fits in 32 MiB |
-| `modules/*.json` | Independently importable rig, cues, playbacks, effects, set and power |
+| `modules/*.json` | Independently importable rig, cues, playbacks, library, effects, set and power |
 | `lighting/rig.mvr`, `lighting/patch.csv` | Lighting plot, patch and fixture schedule. Other desks may need their own fixture library mappings. The rig JSON preserves Studio channel roles and stationary options |
 | `lighting/cues.csv` | Stage manager's run sheet with fixture numbers matching the patch |
+| `lighting/library.csv` | Saved palettes with values and the cue or playback layers that use them |
 | `lighting/playbacks.csv` | Playback sheet ordered by slot and step with levels, timing, layer targets, recorded focus and crew notes |
 | `scenery/set.obj`, `set.dxf`, `set.glb` | Geometry for CAD and 3D review when scenery exists. The set JSON retains editable pieces and fixture anchors |
 | `power/fixtures.csv`, `power/circuits.csv` | Per-fixture schedule and circuit totals. Includes muted fixtures. Watts and cable metres come from authored estimates |
@@ -106,7 +120,7 @@ The UTF-8 format identifier is `open-ambilight/production/1`. The TypeScript dis
 
 Rig and show fixtures use a zero-based `profileIndex` into `profiles` for custom modes. Each mode holds the channel map in wire order. Generic modes use the fixture's `profile` field. Fixture coordinates are fractions of the venue. Set coordinates use metres from the front-left corner of the deck, with positive X to the right, Y up and Z upstage. A set piece with `fixtureId` stores offsets from that fixture.
 
-Cue, playback and set packages include minimal `refs` rows for explicit links. A cue module records `origin` in the original timeline, `duration` for the selected span and starts relative to zero. The effects module stores the complete authoring timebase and deterministic preview seeds.
+Cue, playback, library and set packages include minimal `refs` rows for explicit links. A cue module records `origin` in the original timeline, `duration` for the selected span and starts relative to zero. The effects module stores the complete authoring timebase and deterministic preview seeds. Each `library` entry has an `id`, `name`, `kind` and `values`. A layer's `links` object maps attribute families to entry IDs. Valid families are `color`, `move`, `beam`, `level`, `group` and `point`.
 
 ```ts
 import { exportBundle, parseBundle, importBundle } from './bundle';

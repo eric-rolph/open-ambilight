@@ -55,6 +55,46 @@ export function aimAtPoint(f: Fixture, v: Venue, point: Point): { pan: number; t
   return { pan, tilt };
 }
 
+const panLimit = (f: Fixture) => Math.min(180, (f.personality?.panRange ?? 360) / 2);
+const tiltLimit = (f: Fixture) => Math.min(90, (f.personality?.tiltRange ?? 180) / 2);
+
+/** A stored focus must actually intersect the target. Do not project an
+ * impossible target onto the nearest motor stop or the mount horizon. */
+export function pointAim(f: Fixture, v: Venue, p: Point): Aim | undefined {
+  if (
+    !f.enabled ||
+    !isLamp(f) ||
+    f.optic ||
+    !(p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1 && p.depth >= 0 && p.depth <= 1)
+  )
+    return;
+  const mode = f.personality;
+  if (mode && (!mode.channels.some((c) => c.role === 'pan') || !mode.channels.some((c) => c.role === 'tilt')))
+    return;
+  const dy = (p.y - f.y) * mount(f) * v.height;
+  if (dy < 0 || Math.hypot((p.x - f.x) * v.width, dy, (p.depth - f.depth) * v.depth) < 1e-6) return;
+  const aim = aimAtPoint(f, v, p);
+  if (Math.abs(aim.pan) <= panLimit(f) && Math.abs(aim.tilt) <= tiltLimit(f)) return aim;
+}
+
+// Stay on the same side of the yoke for the whole figure. Re-solving the
+// shortest pan independently at each sample can flip the barrel 180° as the
+// target crosses the depth of its fixture. A directly vertical key stays put.
+function orbitPoint(f: Fixture, v: Venue, p: Point, anchor: Aim, x: number, z: number, travel: number): Aim {
+  const dx = (p.x - f.x) * v.width,
+    dz = (p.depth - f.depth) * v.depth;
+  const radius = travel * Math.min(0.45 * Math.hypot(dx, dz), 0.21 * Math.min(v.width, v.depth));
+  if (radius < 1e-6) return anchor;
+  const ux = dx + clamp(radius * clamp(x, -1, 1), -p.x * v.width, (1 - p.x) * v.width);
+  const uz = dz + clamp(radius * clamp(z, -1, 1), -p.depth * v.depth, (1 - p.depth) * v.depth);
+  const turn = Math.atan2(dx * uz - dz * ux, dx * ux + dz * uz) / rad;
+  const tilt =
+    (Math.sign(anchor.tilt) * Math.atan2(Math.hypot(ux, uz), Math.abs(p.y - f.y) * v.height)) / rad;
+  const panMax = panLimit(f),
+    tiltMax = tiltLimit(f);
+  return { pan: clamp(anchor.pan + turn, -panMax, panMax), tilt: clamp(tilt, -tiltMax, tiltMax) };
+}
+
 export function along(p: Point, v: Venue, direction: Point, meters: number): Point {
   return {
     x: p.x + (direction.x * meters) / v.width,
@@ -120,6 +160,11 @@ function pathFor(layer: Layer, f: Fixture) {
   }
 }
 
+export function movementPriority(l: Layer) {
+  const explicit = l.point || (l.movement && l.movement !== 'auto');
+  return (explicit ? 8 : 0) + (l.mask ? 4 : l.target !== 'all' ? 2 : 1);
+}
+
 export function targetPose(
   f: Fixture,
   v: Venue,
@@ -140,7 +185,7 @@ export function targetPose(
   for (const row of layers) {
     const l = row.layer;
     if (!l.level || !(row.mask ? row.mask.has(f.id) : l.target === 'all' || l.target === f.group)) continue;
-    const score = (l.movement && l.movement !== 'auto' ? 8 : 0) + (row.mask ? 4 : l.target !== 'all' ? 2 : 1);
+    const score = movementPriority(l);
     if (score >= priority) {
       chosen = row;
       priority = score;
@@ -155,6 +200,15 @@ export function targetPose(
     return f.optic === 'hybrid' ? { pan: f.pan, tilt: f.tilt, zoom: f.zoom ?? 42 } : out;
   const l = chosen.layer;
   const path = pathFor(l, f);
+  // House choreography is always a separate preview, never a physical
+  // position command. An individual cue focus overrides the shared point.
+  const point = l.point && !isHousePath(path) ? l.point : undefined;
+  const anchor = point && !saved ? pointAim(f, v, point) : undefined;
+  if (point && !anchor) return out;
+  if (anchor) {
+    Object.assign(out, anchor);
+    if (!l.movement || l.movement === 'auto') return out;
+  }
   const { side, fraction, index } = rank;
   const phase = l.phase ?? 0.55;
   const travel = l.travel ?? 0.65;
@@ -225,12 +279,16 @@ export function targetPose(
   const room = towardBack ? 1 - f.depth : f.depth;
   const opening = 0.48 + 0.52 * l.spread;
   const pulse = 0.5 + 0.5 * Math.sin(theta);
+  let center = 0.5,
+    back = 0.5;
   let x = f.x,
     depth = 0.52,
     height = floor ? 0.06 : 1;
   switch (path) {
     case 'pendulum':
-      x = 0.5 + side * (0.14 + 0.28 * fraction) + 0.22 * opening * Math.sin(clock);
+      center = 0.5 + side * (0.14 + 0.28 * fraction);
+      back = 0.495;
+      x = center + 0.22 * opening * Math.sin(clock);
       depth = 0.22 + 0.55 * (0.5 + 0.5 * Math.cos(2 * clock));
       break;
     case 'diamond': {
@@ -249,24 +307,31 @@ export function targetPose(
     case 'circle':
     case 'figure8': {
       const loop = path === 'figure8';
-      x = 0.5 + (f.x - 0.5) * 0.52 + side * opening * (loop ? 0.32 : 0.21) * Math.sin(theta);
-      depth = 0.53 + 0.39 * Math.cos(theta * (loop ? 2 : 1));
+      center = 0.5 + (f.x - 0.5) * 0.52;
+      back = 0.53;
+      x = center + side * opening * (loop ? 0.32 : 0.21) * Math.sin(theta);
+      depth = back + 0.39 * Math.cos(theta * (loop ? 2 : 1));
       break;
     }
     case 'ballyhoo': {
       const orbit = theta * 1.21 + phase * index * 2.4;
       x = 0.5 + side * opening * (0.35 * Math.sin(orbit) + 0.13 * Math.sin(2.17 * orbit));
-      depth = 0.54 + 0.4 * Math.cos(1.37 * orbit);
+      back = 0.54;
+      depth = back + 0.4 * Math.cos(1.37 * orbit);
       height = floor ? 0.12 + 0.46 * pulse : f.y + (1 - f.y) * (0.63 + 0.37 * Math.cos(orbit) ** 2);
       break;
     }
     case 'cross': {
+      center = 0.5 - side * opening * 0.11;
+      back = 0.56;
       x = 0.5 + side * opening * (0.46 * Math.cos(theta) - 0.11);
-      depth = 0.56 + 0.31 * Math.sin(theta);
+      depth = back + 0.31 * Math.sin(theta);
       height = floor ? 0.11 : Math.min(1, f.y + 0.23 + 0.78 * pulse);
       break;
     }
     case 'fan': {
+      center = 0.5 + (f.x - 0.5) * 0.32 * opening;
+      back = 0.515;
       const fan = 0.5 + 0.5 * Math.sin(clock + phase * fraction * 1.2);
       x = 0.5 + (f.x - 0.5) * (2.72 * fan - 1.04) * opening;
       depth = 0.14 + 0.75 * fan;
@@ -276,10 +341,18 @@ export function targetPose(
     case 'sweep': {
       const wave = clock + tau * phase * (f.x + f.y * 0.28);
       const angle = path === 'sweep' ? clock + phase * fraction * 0.38 : wave;
-      x = 0.5 + (f.x - 0.5) * 0.54 + opening * 0.38 * Math.sin(angle);
-      depth = 0.52 + 0.36 * Math.cos(angle);
+      center = 0.5 + (f.x - 0.5) * 0.54;
+      back = 0.52;
+      x = center + opening * 0.38 * Math.sin(angle);
+      depth = back + 0.36 * Math.cos(angle);
       break;
     }
+  }
+  if (point && anchor) {
+    // Remove the stage-wide bank offsets, leaving a local path in metres
+    // at the stored height. Scale travel about the point.
+    const offset = orbitPoint(f, v, point, anchor, (x - center) * 2.3, (depth - back) * 2.3, travel);
+    return { ...out, ...offset };
   }
   // Preserve a non-zero depth offset through the pivot. This avoids the
   // pan singularity of a beam passing directly through vertical.
@@ -292,7 +365,9 @@ export function targetPose(
     rockWash
       ? {
           x: 0.5 + side * (0.42 - 0.072 * fraction + 0.079 * Math.sin(theta * 1.35)),
-          y: floor ? 0.09 + 0.31 * fraction + 0.13 * Math.cos(theta) : f.y + (1 - f.y) * (0.062 + 0.23 * pulse),
+          y: floor
+            ? 0.09 + 0.31 * fraction + 0.13 * Math.cos(theta)
+            : f.y + (1 - f.y) * (0.062 + 0.23 * pulse),
           depth: 1,
         }
       : {
