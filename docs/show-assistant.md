@@ -18,7 +18,7 @@ For a second venue open **Show → Rig transfer**. Under **Compare**, ask the lo
 4. Read **Review changes**. Check the field values, muted count, universe count and any **Show check** warnings. Use the pencil to correct a step and preview again. Each preview runs the full draft against the original show.
 5. For removals, a replacement show or a rescore, use **Save original** beside the confirmation to download the starting show if you want a separate copy. Review the plan and tick the box. **Apply changes** commits the plan as one edit and holds the previewed cue in Design. **Apply & keep** keeps the edited Director snapshot. **Undo** restores the previous saved show. **Cancel** discards the draft.
 
-Use **Save** to download a text file or **Open** to review saved steps against the current show. **Previous** restores an earlier draft after opening, clearing or generating new steps. Fixture and cue numbers depend on the open show.
+Use **Save** to download a text file or **Open** to review saved steps against the current show. **Undo** and **Redo** beside **Editable steps** move between drafts during this session. Fixture and cue numbers depend on the open show.
 
 On a large screen, drag the slider beside the cue name to inspect a moment with the preview paused. The demo uses the energy of the selected musical moment. Files and live sources use the current audio input. **Follow** synchronizes the preview with the playing track. Looping a cue leaves the audio transport alone.
 
@@ -310,7 +310,22 @@ Replacing a populated page or recapturing an occupied slot also discards its rec
 
 ### Build a set
 
-Use **Examples → Set** or give a short brief such as “Add a vertical truss and duplicate it.” Choose **Preview set** to see the result in 3D. These coordinates are in **metres**, with Y increasing upward from the deck, unlike the percentage coordinates in fixture commands. Z increases towards the back. Positions refer to piece centers.
+Open **Set directions** in the assistant. Choose a suggestion or type a short direction and use **Preview edit** or **Ctrl/Cmd+Enter**. Try these four requests in order, previewing each one.
+
+1. “Add an 8 m truss named Front”
+2. “Move that truss up another 0.5 m”
+3. “Make it 1 m wider and paint it violet”
+4. “Duplicate it then rotate it 90 degrees around Z and ground it”
+
+The selection follows the latest edit. Select another piece from the menu, use a piece number or quote a unique name. Try “Raise piece 2 by 30 cm” or “Move \"Front\" downstage 2 feet”. Left and right follow the front view. **Center** lines up the horizontal and depth extents. “Align it to the back” uses the stage edge. “Align its top with piece 2” matches the highest rendered points, including rotations and fixture offsets. For imported scenery, load the mesh in [Set designer](stage-geometry.md) first.
+
+“Resize it to 4 by 0.5 by 3 m” sets width, height and depth. Grounded pieces stay on the deck when resized. Unmarked measurements are metres. The local parser also accepts mm, cm, feet and inches. Use **Undo & revise** to replace a whole request, or type “undo” or “redo” with **Preview edit**. You can edit the generated steps directly. Use **Preview steps** after manual changes before continuing. The draft holds up to 24 steps, including earlier cue or fixture edits.
+
+With the Windows launcher, **Ask AI** in **Set directions** works on one selected piece. Try “Make it violet and widen by one metre for a dance track”. This request shares your text, the stage dimensions and the selected piece’s type, position, dimensions, rotation and color. Mesh names and vertices stay local. Studio calculates recognized measurements locally and checks the model’s proposed changes against the selected controls. For creation, use **Preview edit** or close **Set directions** to use the general AI brief.
+
+Choose **Review**, inspect **Original** and **Proposed**, and check dimensions and clearances before applying. The preview describes scenery only. It does not certify rigging, structural loads or safe clearances.
+
+Use **Examples → Set → Overhead truss** for a starting point scaled to the current stage. Choose **Preview set** to see the result in 3D. For an exact center, try “Place it at 4, 5, 6 m” in **Set directions**. These coordinates are in **metres** from the front left, with Y increasing upward from the deck and Z increasing towards the back. Studio converts this stage position to fixture offsets for attached pieces.
 
 ```text
 scenic off

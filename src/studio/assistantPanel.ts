@@ -8,6 +8,7 @@ import { cueDuration } from './transition';
 import { gradientOf } from './arcGraph';
 import type { SongMap } from './songScan';
 import { assistantExamples } from './assistantExamples';
+import { directSet, setFocus, suggestSet } from './setDirection';
 import { buildPlan, needsConfirmation, suggestPlan, type PlanPosition, type ShowPlan } from './showPlan';
 import { clock, dialog, download, esc, icon, opts, type Icon } from './ui';
 
@@ -105,6 +106,23 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
    <div class="sa-scroll">
     <div class="sa-reference"><span>${isDirector ? 'Director snapshot' : 'Editing'} · ${clock(cue.time, true)}</span><strong>${esc(context)}</strong>
      ${selected ? `<small>Fixture ${pos.fixture + 1} · ${esc(selected.name)}</small>` : ''}</div>
+    <details id="sa-set">
+     <summary>${icon('Box', 15)}Set directions <small>Build &amp; adjust in 3D</small></summary>
+     <div class="sa-field"><label for="sa-piece">Set piece</label>
+       <select id="sa-piece" aria-describedby="sa-geometry"></select></div>
+     <div id="sa-geometry" aria-live="polite"></div>
+     <div id="sa-starts"></div>
+     <label for="sa-direct">What should change?</label>
+     <textarea id="sa-direct" maxlength="800" rows="2" placeholder="Add an 8 m truss then move it up 50 cm"></textarea>
+     <div class="sa-actions">
+      ${button('direct-edit', 'Preview edit', 'Eye', 'class="box" title="Preview locally (' + ctrl + ' + Enter)"')}
+      ${launcher ? button('direct-ai', 'Ask AI', 'Sparkles', 'title="Ask the selected model to revise this piece"') : ''}
+      ${button('direct-review', 'Review', undefined, 'hidden')}
+     </div>
+     <div id="sa-turn" role="status"></div>
+     <div id="sa-last" hidden><small></small>${button('reword', 'Undo & revise', 'Undo2', 'title="Undo this direction and edit the original wording"')}</div>
+     ${launcher ? `<small>${esc(connectionLabel())} · Ask AI shares your request, stage dimensions and selected geometry. Preview edit works offline.</small>` : ''}
+    </details>
     ${
       launcher
         ? `<div id="sa-model">
@@ -115,8 +133,8 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
         : ''
     }
     <div id="sa-compose">
-     <div class="sa-field"><label for="sa-lines">${launcher ? 'Editable steps' : 'Program the show'}</label>
-       <div class="row">${button('restore', 'Previous', 'Undo2', 'title="Restore previous draft" hidden')}${button('clear', 'Clear')}</div></div>
+     <div class="sa-field"><label for="sa-lines">Editable steps</label>
+       <div class="row">${button('restore', 'Undo', 'Undo2', 'title="Restore previous draft" hidden')}${button('redo', 'Redo', 'Redo2', 'title="Restore next draft" hidden')}${button('clear', 'Clear')}</div></div>
      <textarea id="sa-lines" rows="4" spellcheck="false" aria-label="Show steps" placeholder="cue current layer current ice, violet, opening fan&#10;cue current fade 0.3"></textarea>
      <div class="sa-hint">One step per line. Numbers count from 1 after each step.</div>
      <div class="sa-actions">
@@ -163,14 +181,29 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
   const lines = $<HTMLTextAreaElement>('lines'),
     brief = $<HTMLTextAreaElement>('brief');
   const followup = $<HTMLInputElement>('followup');
-  const drafts: string[] = [];
-  function setDraft(text: string) {
-    if (lines.value.trim() && text !== lines.value) {
-      drafts.push(lines.value);
-      if (drafts.length > 24) drafts.shift();
-    }
+  type Direction = { prompt: string; index: number; ai: boolean };
+  type Draft = { text: string; request?: Direction };
+  let lastRequest: Direction | undefined;
+  const drafts: Draft[] = [], future: Draft[] = [];
+  const set = $<HTMLDetailsElement>('set'), piece = $<HTMLSelectElement>('piece'),
+    direction = $<HTMLTextAreaElement>('direct');
+  function historyButtons() {
     action('restore').hidden = !drafts.length;
+    action('redo').hidden = !future.length;
+    $('last').hidden = !lastRequest;
+    if (lastRequest)
+      $('last').querySelector('small')!.textContent = (lastRequest.ai ? 'AI · ' : 'Local · ') + lastRequest.prompt;
+  }
+  function saveDraft() {
+    drafts.push({ text: lines.value, request: lastRequest });
+    if (drafts.length > 24) drafts.shift();
+    future.length = 0;
+  }
+  function setDraft(text: string, request?: Direction) {
+    if (text !== lines.value) saveDraft();
+    lastRequest = request;
     lines.value = text;
+    historyButtons();
   }
   const applyBtn = action('apply'),
     review = action('review'),
@@ -319,14 +352,18 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     controller?.abort();
     controller = undefined;
     if (launcher) action('ask').innerHTML = icon('Sparkles') + 'Draft with AI';
+    if (launcher) action('direct-ai').innerHTML = icon('Sparkles') + 'Ask AI';
+    action('direct-review').hidden = true;
+    $('turn').textContent = '';
     clearPlan();
+    if (set.open) refreshSet();
   }
   function append(text: string) {
     if (lines.value.trim() && text.startsWith('start ')) {
       warning('Clear the steps first to start a new show.');
       return;
     }
-    lines.value = [lines.value.trim(), text].filter(Boolean).join('\n');
+    setDraft([lines.value.trim(), text].filter(Boolean).join('\n'));
     update();
     lines.focus({ preventScroll: true });
     lines.scrollTop = lines.scrollHeight;
@@ -348,11 +385,13 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
       .forEach((b, i) => (b.onclick = () => append(items[i][1])));
   }
 
-  function previewPlan() {
+  function previewPlan(prepared?: ShowPlan) {
     update();
     try {
-      const result = buildPlan(show, pos, lines.value, map);
+      const result = prepared ?? buildPlan(show, pos, lines.value, map);
       plan = result;
+      if (set.open) refreshSet();
+      action('direct-review').hidden = false;
       const critical = needsConfirmation(show, result);
       const changed = (type: string) => result.changes.filter((e) => e.type === type).length;
       const checks = result.checks.filter((c) => c.severity !== 'info');
@@ -519,7 +558,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
         at = clamp(fxTime, 0, result.show.duration);
         if (['plan', 'plot', 'pixels', 'current'].includes(camera.value)) camera.value = '0';
       }
-      area.scrollIntoView({ block: 'start' });
+      (prepared && set.open ? set : area).scrollIntoView({ block: 'start' });
     } catch (e) {
       clearPlan();
       warning(e instanceof Error ? e.message : 'Check the step order.');
@@ -534,12 +573,147 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
   };
   dialog.addEventListener('close', cleanup, { once: true });
   action('exit').onclick = action('cancel').onclick = closePanel;
-  action('restore').onclick = () => {
-    if (!drafts.length) return;
-    lines.value = drafts.pop()!;
-    action('restore').hidden = !drafts.length;
-    previewPlan();
+  function recall(from: Draft[], to: Draft[]) {
+    if (!from.length) return;
+    to.push({ text: lines.value, request: lastRequest });
+    const restored = from.pop()!;
+    lines.value = restored.text;
+    lastRequest = restored.request;
+    historyButtons();
+    if (lines.value.trim()) previewPlan();
+    else update();
+    if (set.open) set.scrollIntoView({ block: 'start' });
+  }
+  action('restore').onclick = () => recall(drafts, future);
+  action('redo').onclick = () => recall(future, drafts);
+  action('reword').onclick = () => {
+    const prior = lastRequest;
+    if (!prior) return;
+    recall(drafts, future);
+    refreshSet(prior.index);
+    direction.value = prior.prompt;
+    direction.focus();
+    direction.select();
   };
+  function refreshSet(index?: number) {
+    const staged = plan?.show ?? show;
+    const pending = !plan && !!lines.value.trim();
+    const pieces = pending ? [] : staged.set ?? [];
+    const n = index ?? setFocus(staged, lines.value);
+    const p = pieces[n];
+    piece.replaceChildren(
+      new Option(pending ? 'Preview steps first' : pieces.length ? 'Choose a piece' : 'Empty set', '-1'),
+      ...pieces.map((item, k) => new Option(k + 1 + ' · ' + item.name, String(k))),
+    );
+    piece.value = String(p ? n : -1);
+    piece.disabled = !pieces.length;
+    action('direct-edit').disabled = pending;
+    if (launcher) action('direct-ai').disabled = !p;
+    const numbers = (...values: number[]) => values.map(v => +v.toFixed(3)).join(' × ');
+    $('geometry').textContent = p
+      ? `${p.kind} · ${numbers(p.width, p.height, p.depth)} m (W × H × D)\n${p.fixtureId ? 'Fixture offset' : 'Center'} · ${numbers(p.x, p.y, p.z)} m (X × Y × Z)`
+      : pending ? 'Preview your edited steps below to update the set.'
+      : `Stage · ${numbers(staged.venue.width, staged.venue.height, staged.venue.depth)} m. Add a piece or select one to adjust.`;
+    const starters = p
+      ? [['Raise', 'Move it up another 0.5 m'], ['Resize', 'Make it 1 m wider'], ['Center', 'Center it'], ['Ground', 'Ground it'], ['Copy', 'Duplicate it then move it 2 m right']]
+      : [['Truss', 'Add an 8 m truss'], ['Riser', 'Add a riser then resize it to 4 by 0.5 by 3 m'], ['Wall', 'Add a wall then align it to the back'], ['House', 'Add a house then fit it to the stage']];
+    $('starts').replaceChildren(...starters.map(([label, prompt]) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.textContent = label;
+      chip.title = prompt;
+      chip.disabled = pending;
+      chip.onclick = () => {
+        cancelDirection();
+        direction.value = prompt;
+        direction.focus();
+        direction.select();
+      };
+      return chip;
+    }));
+    direction.placeholder = p ? 'Move that piece up another 0.5 m' : 'Add an 8 m truss then move it up 50 cm';
+  }
+  function turn(message: string, error = false) {
+    $('turn').textContent = message;
+    $('turn').classList.toggle('sa-failed', error);
+  }
+  function cancelDirection() {
+    controller?.abort();
+    controller = undefined;
+    turn('');
+    if (launcher) action('direct-ai').innerHTML = icon('Sparkles') + 'Ask AI';
+  }
+  async function direct(ai: boolean) {
+    if (controller) {
+      cancelDirection();
+      if (ai) return;
+    }
+    const prompt = direction.value.trim();
+    if (!prompt) {
+      direction.focus();
+      return turn('Describe the edit or choose a suggestion above.', true);
+    }
+    if (/^(undo|redo)( (?:that|it|last edit))?$/i.test(prompt)) {
+      const undo = /^undo/i.test(prompt);
+      if (!(undo ? drafts : future).length) return turn('No more drafts in that direction.');
+      direction.value = '';
+      action(undo ? 'restore' : 'redo').click();
+      return;
+    }
+    const base = plan?.show ?? show;
+    const task = (controller = new AbortController());
+    const wasDisabled = applyBtn.disabled;
+    if (ai) {
+      action('direct-ai').textContent = 'Stop drafting';
+      applyBtn.disabled = true;
+      task.signal.addEventListener('abort', () => { applyBtn.disabled = wasDisabled; }, { once: true });
+      turn('Drafting with the selected model…');
+    }
+    try {
+      const commands = ai ? await suggestSet(base, +piece.value, prompt, task.signal)
+        : directSet(base, +piece.value, prompt);
+      if (task.signal.aborted || !dialog.open) return;
+      const text = [lines.value.trimEnd(), ...commands].filter(Boolean).join('\n');
+      const result = buildPlan(show, pos, text, map);
+      setDraft(text, { prompt, index: +piece.value, ai });
+      if (followup) followup.checked = true;
+      previewPlan(result);
+      direction.value = '';
+      direction.focus({ preventScroll: true });
+      lines.scrollTop = lines.scrollHeight;
+      turn(`Previewing ${stepCount(commands.length, 'new step')}. Continue or review the draft.`);
+    } catch (e) {
+      if (task.signal.aborted) return;
+      cancelDirection();
+      turn(e instanceof Error ? e.message : 'Check your direction.', true);
+    }
+  }
+  set.ontoggle = () => {
+    if (controller) {
+      if (set.open) update();
+      else cancelDirection();
+    }
+    if (launcher) $('model').hidden = set.open;
+    if (set.open) {
+      refreshSet();
+      stageView();
+      direction.focus({ preventScroll: true });
+    }
+  };
+  piece.onchange = () => {
+    cancelDirection();
+    refreshSet(+piece.value);
+  };
+  direction.oninput = cancelDirection;
+  direction.onkeydown = (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      action('direct-edit').click();
+    }
+  };
+  action('direct-edit').onclick = () => direct(false);
+  action('direct-review').onclick = () => area.scrollIntoView({ block: 'start' });
+  if (launcher) action('direct-ai').onclick = () => direct(true);
   const file = $<HTMLInputElement>('file');
   action('open').onclick = () => {
     file.value = '';
@@ -599,16 +773,22 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     refreshIndex(index);
   };
   dialog.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((b, i) => (b.onclick = () => tab(i)));
-  lines.oninput = update;
+  lines.onbeforeinput = () => { if (plan) saveDraft(); };
+  lines.oninput = () => {
+    lastRequest = undefined;
+    future.length = 0;
+    historyButtons();
+    update();
+  };
   lines.onkeydown = (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
       previewPlan();
     }
   };
-  review.onclick = previewPlan;
+  review.onclick = () => previewPlan();
   applyBtn.onclick = () => {
-    if (!plan || applyBtn.disabled || !dialog.open) return;
+    if (!plan || controller || applyBtn.disabled || !dialog.open) return;
     try {
       const index = proposed ? current : cueAt(plan.show.cues, at);
       const indexLayer = index === plan.position.cue ? plan.position.layer : 0;

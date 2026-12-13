@@ -228,6 +228,12 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
       ],
     ],
     Set: [
+      [
+        'Overhead truss',
+        `set add truss Front
+set last size ${m(w * 0.72)} 0.36 0.36
+set last position ${m(w * 0.5)} ${m(h * 0.76)} ${m(d * 0.22)}`,
+      ],
       ['House', 'scenic off\nset add house Main house\nset last fit'],
       [
         'Riser and steps',
