@@ -6,6 +6,7 @@ import {
   balanceCsv,
   cuePartsCsv,
   marksCsv,
+  focusPathsCsv,
   individualTimingCsv,
   effectsCsv,
   effectsVtt,
@@ -40,6 +41,7 @@ export {
   balanceCsv,
   cuePartsCsv,
   marksCsv,
+  focusPathsCsv,
   individualTimingCsv,
   effectsCsv,
   effectsVtt,
@@ -177,6 +179,12 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
       notes.push(...description, '');
     }
   }
+  worksheet(
+    'lighting/focus-paths.csv',
+    focusPathsCsv,
+    'Focus paths use metres from the front left as viewed from the audience. Time is seconds after GO. Fixture numbers list assigned heads after individual focus and higher path overrides.',
+    'Unreachable at key checks the mark itself. Rehearse all intervening moves, any early GO and the actual fixture response.',
+  );
   worksheet(
     'lighting/marks.csv',
     marksCsv,

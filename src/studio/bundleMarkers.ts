@@ -1,4 +1,7 @@
 import { frameDescription } from './framing';
+import { pathTargets } from './pathEdit';
+import { isHousePath } from './aerial';
+import { focusPathFrame } from './focusPath';
 import { validateEffects } from './fx';
 import { fixtureNumbers, numberIn, validateShow, type Cue, type Show } from './model';
 import { modes, mixes, pageSize, type Executor } from './executors';
@@ -442,4 +445,80 @@ export function effectsMidi(show: Show): Uint8Array<ArrayBuffer> {
   new DataView(output.buffer).setUint32(18, track.length);
   output.set(track, 22);
   return output;
+}
+
+/** Each entry refers to the plot as currently drawn. Timecode and live GO
+ * share the same local offsets. Fixture numbers follow the patch CSV. */
+export function focusPathsCsv(show: Show, limit = Infinity): string | undefined {
+  validateShow(show);
+  const rows = [
+    '\uFEFFCue,Playback slot,Step,Look,Layer,Layer name,State,Fixture numbers,Individual focus,Higher paths,Key,From GO s,Timeline s,Across m,Height m,Upstage m,To next key,Unreachable at key',
+  ];
+  const v = show.venue;
+  let size = rows[0].length + 2;
+  function collect(cues: Cue[], playback?: Executor) {
+    const section = { ...show, cues };
+    for (const [i, cue] of cues.entries()) {
+      for (const [j, layer] of cue.layers.entries()) {
+        const path = layer.focusPath;
+        if (!path) continue;
+        const state =
+          !layer.enabled || !layer.level
+            ? 'Layer off'
+            : !path.active
+              ? 'Inactive'
+              : isHousePath(layer.movement)
+                ? 'House override'
+                : playback && !playback.motion
+                  ? 'Motion off'
+                  : 'Active';
+        const { available, pinned, covered } = pathTargets(section, { cue: i, layer: j });
+        const list = (heads: typeof available) =>
+          fixtureNumbers(
+            heads.map((f) => f.id),
+            show.fixtures,
+          );
+        const base = [
+          playback ? '' : i + 1,
+          playback?.slot ?? '',
+          playback ? i + 1 : '',
+          cue.name,
+          j + 1,
+          layer.name,
+          state,
+          list(available),
+          list(pinned),
+          covered,
+        ]
+          .map(quote)
+          .join(',');
+        for (const [k, key] of path.keys.entries()) {
+          const solve = focusPathFrame(path, key.time);
+          const missed = available.filter((f) => !solve(f, v));
+          const line =
+            base +
+            ',' +
+            [
+              k + 1,
+              fixed(key.time),
+              playback ? '' : fixed(cue.time + key.time),
+              fixed(key.x * v.width),
+              fixed((1 - key.y) * v.height),
+              fixed(key.depth * v.depth),
+              k < path.keys.length - 1 ? key.curve : 'End',
+              missed.length ? list(missed) : '',
+            ]
+              .map(quote)
+              .join(',');
+          size += line.length + 2;
+          if (size > limit) return false;
+          rows.push(line);
+        }
+      }
+    }
+    return true;
+  }
+  if (!collect(show.cues)) return;
+  for (const x of show.executors ?? []) if (!collect(x.steps, x)) return;
+  return rows.length > 1 ? rows.join('\r\n') + '\r\n' : '';
 }

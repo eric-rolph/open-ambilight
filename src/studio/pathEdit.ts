@@ -149,3 +149,86 @@ export function dragKeyTime(path: FocusPath, index: number, seconds: number) {
   const b = index + 1 === path.keys.length ? 3600 : path.keys[index + 1].time - 0.010001;
   return b > a ? clamp(rounded(seconds), a, b) : path.keys[index].time;
 }
+
+// The festival opening puts six widely spaced specials on the crossing.
+// The rest of the truss carries the musical look so it stays visible during
+// a path edit. Isolated to the built-in 400-fixture example.
+export function festivalPaths(rig: Show) {
+  const truss = rig.fixtures.filter((f) => f.group === 'truss' && eligible(f));
+  if (truss.length !== 96) throw Error('Choose the festival patch for this study.');
+  const mask = [3, 11, 20, 75, 84, 92].map((i) => truss[i].id);
+  rig.name = 'Nightfall · The crossing';
+  const c = rig.cues[0];
+  c.name = 'Walk on';
+  // The generic festival opening fades up from darkness. This cue is a
+  // rehearsal for the full crossing, including the first entrance.
+  delete c.arc;
+  delete c.balance;
+  c.fade = 0;
+  c.layers = [
+    makeLayer({
+      name: 'Vocal special',
+      mask,
+      target: 'truss',
+      movement: 'hold',
+      effect: 'solid',
+      signal: 'off',
+      zoom: 7,
+      level: 1,
+      colors: ['#ffecbc', '#f6c082', '#fff9df'],
+    }),
+    makeLayer({
+      name: 'Indigo fan',
+      target: 'truss',
+      effect: 'wash',
+      amount: 0.12,
+      movement: 'fan',
+      travel: 0.72,
+      level: 0.83,
+      speed: 0.48,
+      zoom: 4.5,
+      colors: ['#6375fc', '#ac6cf4', '#5075ff'],
+    }),
+    makeLayer({
+      name: 'Copper wings',
+      target: 'wings',
+      effect: 'wash',
+      movement: 'wave',
+      travel: 0.48,
+      speed: 0.48,
+      zoom: 6,
+      amount: 0.13,
+      level: 0.98,
+      colors: ['#f78b44', '#fa4275', '#ffd48b'],
+    }),
+    makeLayer({
+      name: 'Rim light',
+      target: 'rim',
+      effect: 'cascade',
+      signal: 'treble',
+      amount: 0.1,
+      level: 0.92,
+      colors: ['#63c6ff', '#3150dd', '#bb76ff'],
+    }),
+    makeLayer({
+      name: 'Embers',
+      target: 'center',
+      effect: 'constellation',
+      signal: 'off',
+      speed: 0.46,
+      level: 0.77,
+      colors: ['#ffb476', '#d34832', '#7755d5'],
+    }),
+    makeLayer({
+      name: 'Sandstone',
+      target: 'floor',
+      effect: 'wash',
+      movement: 'hold',
+      amount: 0.1,
+      level: 0.85,
+      speed: 0.44,
+      colors: ['#7854fa', '#3648ff', '#c351ff'],
+    }),
+  ];
+  return rig;
+}

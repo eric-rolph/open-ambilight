@@ -1,0 +1,38 @@
+import { expect, it } from 'vitest';
+import { unzipSync, strFromU8 } from 'fflate';
+import { productionZip, focusPathsCsv, readBundle } from '../bundle';
+import { makePath } from '../pathDirector';
+import { makeExecutor } from '../executorDesign';
+import { createShow } from '../presets';
+import { festivalPaths, replacePath } from '../pathEdit';
+import { parseRows } from '../exchange';
+import { validateShow } from '../model';
+
+it('carries normalized marks and a metre-based cue sheet through production exchange', async () => {
+  const rig = festivalPaths(createShow('amphitheatre'));
+  expect(rig.fixtures).toHaveLength(400);
+  expect(focusPathsCsv(rig)).toBe('');
+  const path = makePath('arc', { venue: rig.venue, bpm: 128, duration: 7.5 });
+  const s = validateShow(replacePath(rig, { cue: 0, layer: 0 }, path));
+  s.cues[0].layers[0].name = '=1+2';
+  s.cues[0].focus[s.fixtures[3].id] = { pan: 12, tilt: 18 };
+  s.executors = [makeExecutor(8, [s.cues[0]])];
+  const csv = focusPathsCsv(s)!;
+  expect(csv).toContain('"\'=1+2"');
+  const rows = parseRows(csv);
+  expect(rows.length).toBe(11);
+  expect(rows[1].slice(6, 11)).toEqual(['Active', '12, 21, 76, 85, 93', '4', '0', '1']);
+  expect(rows[1].slice(11, 17)).toEqual(['0', '0', '7.2', '1.3', '7.56', 'smooth']);
+  expect(rows[5][16]).toBe('End');
+  expect(rows[6].slice(0, 3)).toEqual(['', '8', '1']);
+  expect(rows[6][6]).toBe('Motion off');
+  expect(rows[6][12]).toBe('');
+  expect(focusPathsCsv(s, 200)).toBeUndefined();
+  const bytes = productionZip(s);
+  const entries = unzipSync(bytes);
+  expect(strFromU8(entries['lighting/focus-paths.csv'])).toBe(csv.replace(/^\uFEFF/, ''));
+  const restored = await readBundle(new Blob([bytes]));
+  if (restored.kind !== 'show') throw Error('Expected a full show');
+  expect(restored.cues[0].layers[0].focusPath).toEqual(path);
+  expect(restored.executors![0].steps[0].layers[0].focusPath).toEqual(path);
+});
