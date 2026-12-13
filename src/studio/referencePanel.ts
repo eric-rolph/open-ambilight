@@ -3,7 +3,8 @@ import { clamp, cueAt, type Show } from './model';
 import { isLauncher } from './audio';
 import { refView } from './referenceView';
 import { filmLink, filmStudy, films, type Film } from './referenceStudies';
-import { interpret, directReference, type Design } from './referenceDirector';
+import { directionControls } from './referenceDirection';
+import { interpret, type Design } from './referenceDirector';
 import {
   makeStudy,
   compileStudy,
@@ -129,8 +130,7 @@ export function openReferenceStudio(
     epoch = 0,
     last = 0;
   let work: AbortController | undefined, forced: { show: Show; at: number } | undefined;
-  let proposed: StudyFrame[] | undefined,
-    problem = '',
+  let problem = '',
     dirty = false;
   let playingVideo = false;
   const prev: Revision[] = [],
@@ -607,10 +607,7 @@ export function openReferenceStudio(
     busy(!!work);
   }
   function invalidate() {
-    proposed = undefined;
-    resetAudition();
-    el('rf-suggestions').replaceChildren();
-    button('rf-accept').disabled = true;
+    direction.refresh();
     report = [];
     review = undefined;
   }
@@ -689,6 +686,7 @@ export function openReferenceStudio(
       selectTab('file');
       error(e);
     }
+    direction.refresh(true);
   }
   function edit() {
     const style = value('style') as Design['style'];
@@ -829,73 +827,7 @@ export function openReferenceStudio(
         ' closer than original. Each value shows original → draft error. Lower is closer.',
     );
   }
-  const describe = (d: Design) =>
-    styles[d.style] +
-    ' · ' +
-    fmt(d.gain) +
-    '× · ' +
-    fmt(d.zoom) +
-    '° · ' +
-    percent(d.travel) +
-    ' · ' +
-    fmt(d.fade) +
-    ' s';
-  async function suggest(kind: string, job: AbortSignal) {
-    const all = frames(),
-      open = all.filter((f) => !f.locked);
-    if (!open.length) throw Error('Unlock a look to revise it.');
-    let plan: Design[],
-      note = '';
-    proposed = undefined;
-    resetAudition();
-    button('rf-accept').disabled = true;
-    el('rf-suggestions').replaceChildren();
-    if (kind === 'direct' && local) {
-      status('Asking the configured model to revise ' + open.length + ' looks…');
-      try {
-        plan = await directReference(
-          value('brief'),
-          open,
-          open.map((f) => f.design),
-          state.study.genre,
-          job,
-        );
-      } catch (e) {
-        job.throwIfAborted();
-        note = 'AI unavailable. Showing built-in interpretation without the brief. ' + message(e);
-        plan = interpret(all, state.study.genre).filter((_, i) => !all[i].locked);
-      }
-    } else if (kind === 'direct') plan = interpret(all, state.study.genre).filter((_, i) => !all[i].locked);
-    else
-      plan = open.map(({ design: d }) =>
-        kind === 'still'
-          ? { ...d, travel: d.travel * 0.5, reason: 'Reduce movement by half.' }
-          : { ...d, zoom: Math.max(2, Math.round(d.zoom * 0.65)), reason: 'Narrow the beam.' },
-      );
-    job.throwIfAborted();
-    let k = 0;
-    proposed = all.map((f) => (f.locked ? f : { ...f, design: plan[k++] }));
-    el('rf-suggestions').innerHTML =
-      (note ? `<p class="rf-warn">${esc(note)}</p>` : '') +
-      proposed
-        .map((f, j) =>
-          f.locked
-            ? ''
-            : `<label class="rf-check"><input type="checkbox" data-proposal="${j}" checked><span><b>${esc(f.label)}</b><small>${describe(all[j].design)}</small><strong>${describe(f.design)}</strong><small>${esc(f.design.reason)}</small></span></label>`,
-        )
-        .join('');
-    button('rf-accept').disabled = false;
-    resetAudition();
-    el('rf-audition').scrollIntoView({ block: 'start' });
-    status(note || 'Choose revisions to preview. Each row shows the current and proposed settings.', !!note);
-  }
-  function resetAudition() {
-    el('rf-audition').hidden = !proposed;
-    say('rf-verdict', 'Compare rendered frames and select closer matches.');
-    for (const badge of root.querySelectorAll<HTMLElement>('[data-audition]')) badge.remove();
-  }
-  async function audition(job: AbortSignal) {
-    if (!proposed) return;
+  async function audition(proposed: StudyFrame[], indices: number[], job: AbortSignal) {
     const trial = compileStudy(source, { ...state.study, frames: proposed }, state.place, linked);
     const times = schedule();
     const checks: Array<{ j: number; before: number; after: number }> = [];
@@ -903,44 +835,15 @@ export function openReferenceStudio(
       forced = { show, at: t };
       return (await capturePreview(show, t, job)).visual;
     };
-    for (const [j, f] of proposed.entries()) {
-      if (f.locked) continue;
+    for (const j of indices) {
+      const f = proposed[j];
       status('Auditioning · ' + f.label);
       const t = times[j].at;
       const before = compareVisual(f.visual, await shot(draft, t)).loss;
       const after = compareVisual(f.visual, await shot(trial, t)).loss;
       checks.push({ j, before, after });
     }
-    job.throwIfAborted();
-    resetAudition();
-    let improved = 0;
-    for (const { j, before, after } of checks) {
-      const box = root.querySelector<HTMLInputElement>('[data-proposal="' + j + '"]')!;
-      const keep = after + 0.003 < before;
-      if (keep) improved++;
-      box.checked = keep;
-      const badge = document.createElement('strong');
-      badge.setAttribute('data-audition', String(j));
-      badge.classList.toggle('rf-warn', !keep);
-      badge.textContent = 'Error ' + before.toFixed(3) + ' → ' + after.toFixed(3);
-      box.nextElementSibling!.append(badge);
-    }
-    const summary = improved + ' of ' + checks.length + ' selected. Review movement and timing separately.';
-    say('rf-verdict', summary);
-    status(summary);
-    el('rf-audition').scrollIntoView({ block: 'start' });
-  }
-  function accept() {
-    if (!proposed) return;
-    const selected = Array.from(root.querySelectorAll<HTMLInputElement>('[data-proposal]:checked'), (node) =>
-      Number(node.dataset.proposal),
-    );
-    if (!selected.length) throw Error('Select at least one suggestion.');
-    const f = frames().map((f, j) => (selected.includes(j) && !f.locked ? proposed![j] : f));
-    install({ ...state, study: { ...state.study, frames: f } });
-    selectTab('look');
-    pick(selected[0]);
-    status('Previewing ' + selected.length + ' revisions. Undo restores all of them.');
+    return checks;
   }
   function cropBox() {
     const c = crop();
@@ -1097,7 +1000,20 @@ export function openReferenceStudio(
   root.setAttribute('aria-label', 'Reference studio');
   document.body.classList.add('cm-open', 'rf-open');
   root.innerHTML = refView(source, local);
-  if (!local) field('brief').closest('label')!.hidden = true;
+  const direction = directionControls({
+    local,
+    study: () => state.study,
+    chosen: () => chosen,
+    act,
+    run,
+    status,
+    audition,
+    accept: (frames, index) => {
+      install({ ...state, study: { ...state.study, frames } });
+      selectTab('look');
+      pick(index);
+    },
+  });
   act('cm-close', close);
   act('cm-save', save);
   act('cm-undo', () => goBack(false));
@@ -1155,7 +1071,7 @@ export function openReferenceStudio(
         render.change(number('room') / 100);
         report = [];
         review = undefined;
-        resetAudition();
+        direction.resetAudition();
         draw();
         status('Ambient light saved for this device. Measure again for this view.');
       },
@@ -1176,7 +1092,7 @@ export function openReferenceStudio(
     () => {
       report = [];
       review = undefined;
-      resetAudition();
+      direction.resetAudition();
       metrics();
       draw();
       status('Camera changed. Measure again for this view.');
@@ -1187,8 +1103,6 @@ export function openReferenceStudio(
   act('rf-fit', () => void run((job) => compare(true, job)));
   act('rf-stop', () => work?.abort());
   for (const id of ['look', 'fades', 'input', 'ai', 'file']) act('rf-' + id, () => selectTab(id));
-  for (const id of ['direct', 'wide', 'still']) act('rf-' + id, () => void run((job) => suggest(id, job)));
-  act('rf-accept', accept);
   el('rf-graph').addEventListener(
     'click',
     (event) => {
@@ -1211,7 +1125,6 @@ export function openReferenceStudio(
   act('rf-worst', () => {
     if (review?.rows.length) inspectPoint(review.rows.reduce((a, b) => (a.after > b.after ? a : b)).index);
   });
-  act('rf-review', () => void run(audition));
   act(
     'rf-cut',
     () => {

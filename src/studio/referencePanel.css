@@ -133,6 +133,73 @@ body.cm-open.rf-open {
     color: var(--cm-ink);
     font-weight: 550;
   }
+  & .rf-tools {
+    display: grid;
+    gap: 10px;
+  }
+  & .rf-modes {
+    border: var(--cm-line);
+    background: #10111c;
+    border-radius: 8px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 3px;
+  }
+  & .rf-modes button[aria-pressed='true'] {
+    background: #2c3d41;
+    color: var(--cm-ink);
+  }
+  & #rf-ai-view .rf-pair button {
+    min-height: 26px;
+    font-size: 11.5px;
+    padding: 3px 9px;
+  }
+  & #rf-scope {
+    margin-top: -6px;
+  }
+  & #rf-spectrum {
+    display: flex;
+    gap: 2px;
+    overflow: hidden;
+    border-radius: 5px;
+    background: #191925;
+  }
+  & #rf-spectrum i {
+    flex: 1;
+    height: 27px;
+  }
+  & #rf-spectrum .rf-protected {
+    opacity: 0.23;
+  }
+  & .rf-change-palette {
+    display: grid;
+    align-items: center;
+    gap: 8px;
+    grid-template-columns: 28% 14px 1fr;
+    color: var(--cm-mute);
+    margin: 6px 0 0 24px;
+  }
+  & .rf-change-palette i {
+    height: 16px;
+    border-radius: 3px;
+  }
+  & .rf-change-palette .rf-palette {
+    gap: 3px;
+  }
+  & .rf-change-palette input[type='color'] {
+    min-height: 30px;
+  }
+  & #rf-audition {
+    position: sticky;
+    top: -1px;
+    background: #1b1c2a;
+    padding: 8px 0;
+    z-index: 2;
+  }
+  & #rf-audition button {
+    padding: 0 6px;
+  }
+  & #rf-color-brief,
   & #rf-brief {
     resize: vertical;
   }

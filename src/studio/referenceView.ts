@@ -1,5 +1,7 @@
 import { icon, esc, opts, type Icon } from './ui';
 import { cameraAngles } from './gpu/camera';
+import { colorNames, sequences } from './referenceColor';
+import { schemes } from './harmony';
 import { views } from './referenceTrack';
 import { films } from './referenceStudies';
 import { curves, directions, styles } from './referenceScore';
@@ -93,14 +95,30 @@ export function refView(show: Show, ai: boolean) {
  <p>Frames stay in your browser. A crop can exclude a screen, audience or letterbox. Screen content, camera angle and exposure can change the reading. Review possible cuts before applying.</p>
  </div>
  <div id="rf-ai-view" hidden>
- <label>Direction<textarea id="rf-brief" maxlength="1000" rows="4" placeholder="Use a tighter fan at the peak. Hold the first and last looks."></textarea></label>
+ <div class="rf-modes" role="group" aria-label="Edit controls">
+ ${b('rf-motion-mode', 'Light & motion') + b('rf-color-mode', 'Color', 'Paintbrush')}</div>
+ <div class="rf-pair"><b>Looks</b><span class="cm-flex"></span>${b('rf-current', 'Current', undefined, 'cm-box') + b('rf-all', 'All', undefined, 'cm-box')}</div>
+ <div class="rf-grid"><label>From<select id="rf-first"></select></label><label>Through<select id="rf-last"></select></label></div>
+ <small id="rf-scope"></small>
+ <div id="rf-motion-tools" class="rf-tools">
+ <label ${ai ? '' : 'hidden'}>Direction<textarea id="rf-brief" maxlength="1000" rows="3" placeholder="Use a tighter fan at the peak. Hold the first and last looks."></textarea></label>
  <div class="rf-grid">${b('rf-still', 'Reduce motion', undefined, 'cm-box') + b('rf-wide', 'Tighter beams', undefined, 'cm-box')}</div>
  ${b('rf-direct', ai ? 'Ask AI to revise' : 'Interpret frames', 'Sparkles', 'cm-main')}
- <p>${ai ? 'Send your brief, compact visual measurements and current settings to the configured model. No images, audio or file names.' : 'Use the built-in visual interpreter for the sequence. Run the Windows launcher for freeform model requests.'}</p>
- <div id="rf-audition" hidden>${b('rf-review', 'Audition suggestions', 'Gauge', 'cm-box')}<small id="rf-verdict">Compare rendered frames and select closer matches.</small></div>
+ </div>
+ <div id="rf-color-tools" class="rf-tools" hidden>
+ ${ai ? `<label>Color direction<textarea id="rf-color-brief" maxlength="1000" rows="3" placeholder="Open in midnight blue, build to gold at the brightest look, then return to blue."></textarea></label>${b('rf-color-ai', 'Ask AI for colors', 'Sparkles', 'cm-main')}` : ''}
+ <label>${ai ? 'Or choose a palette' : 'Color progression'}<select id="rf-recipe">
+ <optgroup label="Sequences">${opts(sequences, 'rise')}</optgroup>
+ <optgroup label="Build from a hue">${opts(Object.fromEntries(Object.entries(schemes).map(([k, v]) => ['harmony-' + k, v])), '')}</optgroup>
+ <optgroup label="Palettes"><option value="custom">Custom palette</option>${opts(Object.fromEntries(Object.entries(colorNames).filter(([k]) => k !== 'keep' && k !== 'rainbow')), '')}</optgroup></select></label>
+ <div class="rf-palette" id="rf-custom" hidden>${['Base', 'Contrast', 'Accent'].map((label, i) => `<label>${label}<input type="color" id="rf-custom-${i}" value="${['#415fff', '#ff684f', '#ffe18e'][i]}"></label>`).join('')}</div>
+ <div id="rf-spectrum" aria-hidden="true"></div>
+ <small id="rf-recipe-note"></small>
+ ${b('rf-color-plan', 'Review colors', 'Paintbrush', ai ? 'cm-box' : 'cm-main')}
+ </div>
+ <small>${ai ? 'Only your brief, measurements, look numbers and settings go to the configured model.' : 'Built-in tools work offline. Use the local launcher to direct a model with a written brief.'}</small>
+ <div id="rf-audition" hidden><div class="rf-grid">${b('rf-review', 'Audition', 'Gauge', 'cm-box', 'Measure suggestions against reference') + b('rf-accept', 'Preview changes', 'Play', 'cm-main')}</div><small id="rf-verdict"></small></div>
  <div id="rf-suggestions"></div>
- ${b('rf-accept', 'Preview changes', 'Play', 'cm-box')}
- <small>Lock individual looks in the Look tab to keep them unchanged.</small>
  </div>
  <div id="rf-file-view" hidden>
  <div id="rf-evidence" hidden></div>

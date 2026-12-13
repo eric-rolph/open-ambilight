@@ -212,6 +212,7 @@ with sync_playwright() as pw:
     revised = read("cm-download")
     click("cm-save")
     expect(el("dialog")).to_be_hidden()
+
     def reopen_score():
         go("project")
         p.locator('[data-phase="program"]').click()
@@ -238,7 +239,11 @@ with sync_playwright() as pw:
     with p.expect_file_chooser() as files:
         go("open")
     files.value.set_files(
-        dict(name="revival.show.json", mimeType="application/json", buffer=json.dumps(revised).encode())
+        dict(
+            name="revival.show.json",
+            mimeType="application/json",
+            buffer=json.dumps(revised).encode(),
+        )
     )
     p.wait_for_timeout(400)
     if el("dialog").is_visible():
@@ -268,7 +273,9 @@ with sync_playwright() as pw:
     el("rf-study").select_option("saved-0")
     assert read("cm-download")["cues"] == revised["cues"]
     click("cm-close")
-    print("Embedded score, native file reload, AI revision, lock and operator edit passed.")
+    print(
+        "Embedded score, native file reload, AI revision, lock and operator edit passed."
+    )
     load("cabin")
     click("rf-fades")
     print("stats", el("rf-counts").inner_text())
@@ -362,5 +369,84 @@ with sync_playwright() as pw:
     wait()
     assert el("rf-count").inner_text() == "1"
     assert not errors
+    p.set_viewport_size({"width": 1540, "height": 960})
+    load("cabin")
+    p.locator('#cm-rail [data-rf="2"]').click()
+    click("rf-lock")
+    original = read("cm-download")
+    click("rf-ai")
+    click("rf-color-mode")
+    click("rf-current")
+    expect(el("rf-color-plan")).to_be_disabled()
+    click("rf-all")
+    el("rf-first").select_option("1")
+    el("rf-last").select_option("4")
+    expect(el("rf-scope")).to_have_text("3 editable looks · 1 locked")
+    el("rf-recipe").select_option("rainbow")
+    shot("color-panel")
+    if "--model" in sys.argv:
+        expect(el("rf-color-ai")).to_be_visible()
+        el("rf-color-brief").fill("Look 2 blue, look 4 amber, look 5 gold")
+        with p.expect_response(
+            "http://127.0.0.1:5193/api/direct", timeout=165000
+        ) as result:
+            click("rf-color-ai")
+        wait(170)
+        assert result.value.ok
+        data = result.value.json()
+        assert [(v["n"], v["choice"]) for v in data["colors"]] == [
+            (2, "blue"),
+            (4, "amber"),
+            (5, "gold"),
+        ]
+        print("Model choices", data["colors"])
+    else:
+        click("rf-color-plan")
+    expect(p.locator("[data-proposal]")).to_have_count(3)
+    expect(p.locator('[data-proposal="2"]')).to_have_count(0)
+    p.locator('[data-proposal="3"]').uncheck()
+    shot("color-review")
+    click("rf-review")
+    wait()
+    expect(p.locator("[data-audition]")).to_have_count(3)
+    expect(p.locator("[data-proposal]:checked")).to_have_count(2)
+    p.locator('[data-swatch="4-0"]').evaluate(
+        "(e)=>{e.value='#46fdb1';e.dispatchEvent(new Event('input',{bubbles:true}))}"
+    )
+    expect(p.locator("[data-audition]")).to_have_count(0)
+    click("rf-accept")
+    expect(el("rf-name")).to_be_visible()
+    click("rf-file")
+    score = read("rf-export")["study"]["frames"]
+    updated = read("cm-download")
+    before = json.loads(original["referencePassages"][0]["score"])["study"]["frames"]
+    assert score[4]["colors"][0] == "#46fdb1"
+    for i, (a, edited) in enumerate(zip(before, score)):
+        if i in (1, 4):
+            assert a["colors"] != edited["colors"]
+            assert {**a, "colors": edited["colors"]} == edited
+        else:
+            assert a == edited
+    click("cm-undo")
+    assert (
+        original["referencePassages"][0]["score"]
+        == read("cm-download")["referencePassages"][0]["score"]
+    )
+    click("cm-redo")
+    assert (
+        updated["referencePassages"][0]["score"]
+        == read("cm-download")["referencePassages"][0]["score"]
+    )
+    click("rf-look")
+    click("rf-ai")
+    for width, height in [(920, 760), (375, 812), (320, 690)]:
+        p.set_viewport_size({"width": width, "height": height})
+        p.wait_for_timeout(160)
+        shot("color-" + str(width))
+        for selector in [".cm-side", ".cm-scroll", "#rf-ai-view"]:
+            delta = p.locator(selector).evaluate("e=>e.scrollWidth-e.clientWidth")
+            assert delta <= 1, (width, selector, delta)
+    assert not errors
+    print("Color direction passed")
     b.close()
     print("Reference score, fitting, history, local frame import and layouts passed.")
