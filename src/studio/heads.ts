@@ -6,6 +6,7 @@ import { blendFraming, type Framing } from './framing';
 import { beamDefaults } from './beamControl';
 import { zoomRange } from './touring';
 import type { PoseTiming } from './transition';
+import { canAimAt, focusPathFrame, panLimit, pathMover, tiltLimit } from './focusPath';
 
 export interface Point {
   x: number;
@@ -24,7 +25,12 @@ export interface Aim {
   gobo?: Fixture['gobo'];
   rotation?: number;
 }
-export type HeadLayer = Motion & { layer: Layer; amount: number; mask?: Set<string> };
+export type HeadLayer = Motion & {
+  layer: Layer;
+  amount: number;
+  mask?: Set<string>;
+  pathAim?: ReturnType<typeof focusPathFrame>;
+};
 const rad = Math.PI / 180;
 const tau = Math.PI * 2;
 const panSpeed = 155;
@@ -66,8 +72,6 @@ export function aimAtPoint(f: Fixture, v: Venue, point: Point): { pan: number; t
   return { pan, tilt };
 }
 
-const panLimit = (f: Fixture) => Math.min(180, (f.personality?.panRange ?? 360) / 2);
-const tiltLimit = (f: Fixture) => Math.min(90, (f.personality?.tiltRange ?? 180) / 2);
 function zoomLimit(f: Fixture, value: number) {
   if (!f.personality?.catalog) return value;
   const [a, b] = zoomRange(f.personality);
@@ -77,18 +81,7 @@ function zoomLimit(f: Fixture, value: number) {
 /** A stored focus must actually intersect the target. Do not project an
  * impossible target onto the nearest motor stop or the mount horizon. */
 export function pointAim(f: Fixture, v: Venue, p: Point): Aim | undefined {
-  if (
-    !f.enabled ||
-    !isLamp(f) ||
-    f.optic ||
-    !(p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1 && p.depth >= 0 && p.depth <= 1)
-  )
-    return;
-  const mode = f.personality;
-  if (mode && (!mode.channels.some((c) => c.role === 'pan') || !mode.channels.some((c) => c.role === 'tilt')))
-    return;
-  const dy = (p.y - f.y) * mount(f) * v.height;
-  if (dy < 0 || Math.hypot((p.x - f.x) * v.width, dy, (p.depth - f.depth) * v.depth) < 1e-6) return;
+  if (!canAimAt(f, v, p)) return;
   const aim = aimAtPoint(f, v, p);
   if (Math.abs(aim.pan) <= panLimit(f) && Math.abs(aim.tilt) <= tiltLimit(f)) return aim;
 }
@@ -176,7 +169,9 @@ function pathFor(layer: Layer, f: Fixture) {
   }
 }
 
-export function movementPriority(l: Layer) {
+const pathPriority = 16;
+export function movementPriority(l: Layer, canFollow = true) {
+  if (canFollow && l.focusPath?.active && !isHousePath(l.movement)) return pathPriority;
   const explicit = l.point || (l.movement && l.movement !== 'auto');
   return (explicit ? 8 : 0) + (l.mask ? 4 : l.target !== 'all' ? 2 : 1);
 }
@@ -197,12 +192,12 @@ export function targetPose(
   let chosen: HeadLayer | undefined,
     priority = 0,
     keyedZoom = false;
-  // An explicit movement cue always wins. Within automatic looks a dedicated
-  // group/fixture layer wins over an all-rig wash. The top layer breaks ties.
+  // An active focus path on a compatible head has first priority. Otherwise
+  // explicit motion wins, followed by masked and grouped automatic looks.
   for (const row of layers) {
     const l = row.layer;
     if (!l.level || !(row.mask ? row.mask.has(f.id) : l.target === 'all' || l.target === f.group)) continue;
-    const score = movementPriority(l);
+    const score = movementPriority(l, !l.focusPath?.active || pathMover(f));
     if (score >= priority) {
       chosen = row;
       priority = score;
@@ -237,6 +232,14 @@ export function targetPose(
     return f.optic === 'hybrid' ? { pan: f.pan, tilt: f.tilt, zoom: f.zoom ?? 42 } : out;
   const l = chosen.layer;
   const path = pathFor(l, f);
+  if (priority === pathPriority) {
+    if (!saved) {
+      const solve = chosen.pathAim ?? focusPathFrame(l.focusPath!, time - cue.time);
+      const aim = solve(f, v);
+      if (aim) Object.assign(out, aim);
+    }
+    return out;
+  }
   // House choreography is always a separate preview, never a physical
   // position command. An individual cue focus overrides the shared point.
   const point = l.point && !isHousePath(path) ? l.point : undefined;

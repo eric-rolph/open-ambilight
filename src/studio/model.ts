@@ -3,6 +3,7 @@ import { validateRates } from './fixtureRates';
 import { validFraming, type Framing } from './framing';
 import { validateLibrary, trimLibrary, validPoint, type LibraryEntry, type LibraryLinks } from './library';
 import type { Point } from './heads';
+import { validateFocusPath, type FocusPath } from './focusPath';
 import { validateChoreography, type Choreography } from './choreography';
 import { validateTransition, type Transition } from './transition';
 import { validateMarks, type Mark } from './marks';
@@ -150,6 +151,8 @@ export interface Layer {
   choreography?: Choreography;
   links?: LibraryLinks;
   point?: Point;
+  /** Explicit stage positions in seconds from the cue GO. */
+  focusPath?: FocusPath;
   movement?: keyof typeof moves;
   travel?: number;
   phase?: number;
@@ -415,6 +418,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
       throw Error(`Check cue ${i + 1}. Cues need unique start times and 1–24 layers.`);
     for (const l of c.layers) {
       if (l.choreography !== undefined) validateChoreography(l.choreography);
+      if (l.focusPath !== undefined) validateFocusPath(l.focusPath);
       if (
         !optics(l) ||
         (l.keepColor !== undefined && typeof l.keepColor !== 'boolean') ||

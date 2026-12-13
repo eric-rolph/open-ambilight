@@ -1,6 +1,7 @@
 import { groups, type Cue, type Layer, type Show } from './model';
 import { isHousePath } from './aerial';
 import { movementPriority, pointAim } from './heads';
+import { focusPathFrame, pathMover } from './focusPath';
 import { PlaybackRack } from './executorRuntime';
 import { inZone, type BalanceZone } from './balance';
 import type { Patch } from './patch';
@@ -216,26 +217,103 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
 
   function checkPoints(cue: Cue, label: string, cueIndex?: number) {
     const layers = cue.layers.filter((l) => l.enabled && l.level > 0);
-    if (!layers.some((l) => l.point)) return;
+    if (!layers.some((l) => l.point || l.focusPath?.active)) return;
     // Match the engine's winner for each active fixture. A masked layer
     // outranks a group and the first layer in the stack wins ties.
-    const ranked = layers
-      .map((l) => ({ l, mask: l.mask ? new Set(l.mask) : undefined, priority: movementPriority(l) }))
-      .sort((a, b) => b.priority - a.priority);
+    const rows = layers.map((l) => ({ l, mask: l.mask ? new Set(l.mask) : undefined }));
+    const rank = (canFollow: boolean) =>
+      rows.slice().sort((a, b) => movementPriority(b.l, canFollow) - movementPriority(a.l, canFollow));
+    const ranked = rank(true);
     const missed: number[] = [],
       individual: number[] = [],
       preview: number[] = [];
+    const where = cueIndex === undefined ? {} : { cueIndex };
+    const paths = ranked.filter(({ l }) => l.focusPath?.active);
+    const other = paths.length ? rank(false) : ranked;
+    const pathHeads = new Map(paths.map(({ l }) => [l, [] as number[]]));
+    const shadowed: number[] = [];
     for (const [i, f] of s.fixtures.entries()) {
       if (!active(f)) continue;
-      const layer = ranked.find(({ l, mask }) =>
+      const canFollow = paths.length && pathMover(f);
+      const layer = (canFollow ? ranked : other).find(({ l, mask }) =>
         mask ? mask.has(f.id) : l.target === 'all' || l.target === f.group,
       )?.l;
+      if (canFollow && layer?.focusPath?.active && !isHousePath(layer.movement)) {
+        if (Object.hasOwn(cue.focus, f.id)) individual.push(i);
+        else pathHeads.get(layer)!.push(i);
+        if (
+          paths.some(
+            ({ l, mask }) =>
+              l !== layer &&
+              !isHousePath(l.movement) &&
+              (mask ? mask.has(f.id) : l.target === 'all' || l.target === f.group),
+          )
+        )
+          shadowed.push(i);
+        continue;
+      }
       if (!layer?.point) continue;
       if (isHousePath(layer.movement)) preview.push(i);
       else if (Object.hasOwn(cue.focus, f.id)) individual.push(i);
       else if (!pointAim(f, s.venue, layer.point)) missed.push(i);
     }
-    const where = cueIndex === undefined ? {} : { cueIndex };
+    for (const [l, heads] of pathHeads) {
+      const path = l.focusPath!;
+      const context = label + ' · ' + l.name;
+      if (isHousePath(l.movement)) {
+        add(
+          'info',
+          'House movement overrides the focus path',
+          context + ' · Choose a stage movement to use the path. House movement stays in the preview.',
+          where,
+        );
+        continue;
+      }
+      if (!heads.length) {
+        add(
+          'review',
+          'Focus path has no available heads',
+          context + ' · Check pan and tilt controls, the mask, mutes, individual focus and higher layers.',
+          where,
+        );
+        continue;
+      }
+      if (cueIndex !== undefined) {
+        const available = (s.cues[cueIndex + 1]?.time ?? s.duration) - cue.time;
+        if (path.keys.at(-1)!.time > available + 1e-6)
+          add(
+            'review',
+            'Focus path extends past the cue',
+            context + ' · The timeline advances before the final mark. Check the cue length or fit the path.',
+            where,
+          );
+      }
+      // Sample the authored keys and the interior of each move. A reach review
+      // cannot establish tracking accuracy or mechanical settling in a venue.
+      const samples = path.keys.flatMap((k, i) => {
+        const next = path.keys[i + 1];
+        const times = next && k.curve !== 'hold' ? [k.time, (k.time + next.time) / 2] : [k.time];
+        return times.map((t) => focusPathFrame(path, t));
+      });
+      const unavailable = heads.filter((i) => samples.some((solve) => !solve(s.fixtures[i], s.venue)));
+      if (unavailable.length)
+        add(
+          'review',
+          'Unreachable focus path',
+          context +
+            ' · ' +
+            numbers(unavailable) +
+            ' cannot reach at least one sampled position. Check height, mounting and motor ranges.',
+          { ...where, fixtureIndex: unavailable[0] },
+        );
+    }
+    if (shadowed.length)
+      add(
+        'review',
+        'Overlapping focus paths',
+        label + ' · ' + numbers(shadowed) + ' follow the topmost active path. Check masks and layer order.',
+        where,
+      );
     if (missed.length)
       add(
         'review',
@@ -250,7 +328,7 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
       add(
         'info',
         'Individual focus takes precedence',
-        label + ' · ' + numbers(individual) + ' use recorded pan and tilt instead of the shared point.',
+        label + ' · ' + numbers(individual) + ' use recorded pan and tilt instead of the shared focus.',
         where,
       );
     if (preview.length)
@@ -420,13 +498,18 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
       if (x.motion) checkPoints(step, label);
       else {
         const linked = motionPaletteLinks(step);
-        if (linked.size)
+        const paths = step.layers.filter((l) => l.enabled && l.level > 0 && l.focusPath?.active);
+        if (linked.size || paths.length)
           add(
             'review',
             'Playback motion is off',
             label +
               ' · ' +
-              examples([...linked].map((id) => paletteNames.get(id) ?? 'Linked palette')) +
+              examples(
+                [...linked]
+                  .map((id) => paletteNames.get(id) ?? 'Linked palette')
+                  .concat(paths.map((l) => 'Focus path · ' + l.name)),
+              ) +
               ' · Drive movement is off. This step cannot override aim, zoom or gobo. Color animation still runs.',
           );
       }

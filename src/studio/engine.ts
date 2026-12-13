@@ -19,10 +19,12 @@ import { arcLayerColors } from './arcColor';
 import { compilePartClocks, fixtureTiming, transitionPixels, type Transition } from './transition';
 import type { Recall } from './cueStack';
 import { MarkRuntime } from './markRuntime';
+import { focusPathFrame } from './focusPath';
 
 const tau = Math.PI * 2;
 type RenderLayer = Motion & {
   layer: Layer;
+  pathAim?: ReturnType<typeof focusPathFrame>;
   mask?: Set<string>;
   lut: Float32Array;
   overBlack: Uint8Array;
@@ -602,6 +604,7 @@ export class ShowEngine {
         const mapped = colors && arcLayerColors(cue, l, colors);
         const source = mapped ? { ...l, colors: mapped } : l;
         const row = table(source, audio, p.time, age, entry, bpm, pace, all.length === 1);
+        if (source.focusPath?.active) row.pathAim = focusPathFrame(source.focusPath, age);
         if (mapped) finishPalette(row, arc!.palette === 'rainbow', p.time, singleStrip);
         // Every blend except Multiply has the same result over a black
         // background. Quantize it once per sample instead of once per LED.
@@ -720,6 +723,15 @@ export class ShowEngine {
     const landAt = transition?.landPosition
       ? time + Math.max(0, cue.fade - (p.cueAge ?? Math.max(0, time - cue.time)))
       : time;
+    const landing =
+      landAt > time && layers.rows.some((row) => row.pathAim)
+        ? {
+            ...layers,
+            rows: layers.rows.map((row) =>
+              row.pathAim ? { ...row, pathAim: focusPathFrame(row.layer.focusPath!, cue.fade) } : row,
+            ),
+          }
+        : layers;
     const buses = this.compileExecutors(p, bpm);
     const marks = this.markFrame(p, bpm, skipped && recall?.origin);
     // A recorded live look is now part of the cue. Only transient overlays
@@ -753,7 +765,7 @@ export class ShowEngine {
         if (!rank) return;
         const aim = arcPose(f, show, rank, cue, layers, time, p.audio, preview);
         if (landAt > time && timing?.row?.position) {
-          const target = arcPose(f, show, rank, cue, layers, landAt, p.audio, preview);
+          const target = arcPose(f, show, rank, cue, landing, landAt, p.audio, preview);
           aim.pan = target.pan;
           aim.tilt = target.tilt;
         }
