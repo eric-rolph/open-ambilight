@@ -1,6 +1,7 @@
 import { bundleFormat, maxJson, validateBundle, type ProductionBundle } from './bundleData';
 import { fxKinds, fxLimit, retimeFx, validateEffects, type EffectClip, type EffectKind } from './fx';
 import { uid, validateShow, numberIn, type Show } from './model';
+import { cueDuration } from './transition';
 
 // v0.18 OTIO JSON schemas. An edit may change ordinary OTIO fields, but the
 // application metadata remains the immutable source for each simulated look.
@@ -86,7 +87,24 @@ export function exportOtio(show: Show, rate = 30): string {
     marked_range: range(cue.time, 0),
     color: 'BLUE',
     comment: '',
-    metadata: { [namespace]: { number: i + 1, fade: cue.fade, trigger: cue.trigger } },
+    metadata: {
+      [namespace]: {
+        number: i + 1,
+        fade: cue.fade,
+        trigger: cue.trigger,
+        ...(cue.transition?.parts
+          ? {
+              transitionDuration: cueDuration(cue),
+              parts: cue.transition.parts.map(({ number, name, delay, duration }) => ({
+                number,
+                name,
+                delay,
+                duration,
+              })),
+            }
+          : {}),
+      },
+    },
   }));
   const text = JSON.stringify({
     OTIO_SCHEMA: 'Timeline.1',

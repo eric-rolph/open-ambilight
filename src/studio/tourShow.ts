@@ -14,6 +14,7 @@ import type { BalanceZone } from './balance';
 import { remapFixtureTiming } from './fixtureTimingRefs';
 import { laneBounds } from './timingDesk';
 import { lanes, type Transition } from './transition';
+import { leafLanes, partOwners } from './partClocks';
 
 export interface TourResult {
   show: Show;
@@ -88,6 +89,7 @@ function transferBudget(source: Show, destination: Show, links: TourLink[], sele
     for (const [id, row] of Object.entries(cue.transition?.individual ?? {})) {
       reserveTiming(fixture.get(id)! + copies.get(id)! * JSON.stringify(row).length);
     }
+    for (const part of cue.transition?.parts ?? []) reserve(sizeOf(part.fixtures));
     for (const layer of cue.layers) {
       if (layer.mask !== undefined) reserve(sizeOf(layer.mask));
       else if (selection === 'fixtures') reserve(groups.get(layer.target) ?? 0);
@@ -219,6 +221,7 @@ export function applyTour(
     timingMembership = findings(),
     individualLost = findings(),
     individualDerived = findings(),
+    partLost = findings(),
     levelChanges = findings(),
     emptyGroups = findings(),
     partial = findings(),
@@ -279,10 +282,13 @@ export function applyTour(
       cue,
       (id) => mapped.get(id)!,
       (id) => individualLost.add(label + ' · ' + src.get(id)!.name),
+      (id, part) =>
+        partLost.add(label + ' · Part ' + part.number + ' ' + part.name + ' · ' + src.get(id)!.name),
     );
     const windows = cue.transition?.groups;
     if (!windows) return;
     const transition: Transition = { ...cue.transition };
+    const owners = selection === 'fixtures' ? partOwners(transition) : undefined;
     for (const { from, targets, diverted } of timingRoutes) {
       if (!windows[from]) continue;
       if (!targets.length) timingLost.add(label + ' · ' + groups[from]);
@@ -309,20 +315,31 @@ export function applyTour(
           if (span.start === window.start && span.end === window.end) continue;
           const indices = matches.get(from)!.get(to);
           if (!indices?.length) continue;
-          const local = { ...cue, transition: { ...transition, groups: { [to]: span } } };
+          const local = { ...cue, transition: { ...transition, parts: undefined, groups: { [to]: span } } };
           for (const index of indices) {
             const f = show.fixtures[index];
-            const rows = (transition.individual ??= {});
+            const rows = transition.individual ?? {};
             const before = Object.hasOwn(rows, f.id) ? rows[f.id] : undefined;
             if (lanes.every((key) => before?.[key])) continue;
             const row = { ...before };
+            let derived = false;
             for (const key of lanes) {
               if (row[key]) continue;
-              const lane = laneBounds(show, local, key, index);
-              // Normalize the last ulp in staggered calculations at 100%.
-              row[key] = { ...lane, start: Math.min(1, lane.start), end: Math.min(1, lane.end) };
+              // A parent override would also retime a child in a separate
+              // part. In that case freeze only the unassigned siblings.
+              const leaves = leafLanes(key);
+              const free = leaves.filter((k) => !owners?.get(f.id)?.[k]);
+              for (const attr of free.length === leaves.length ? [key] : free) {
+                if (row[attr]) continue;
+                const lane = laneBounds(show, local, attr, index);
+                // Normalize the last ulp in staggered calculations at 100%.
+                row[attr] = { ...lane, start: Math.min(1, lane.start), end: Math.min(1, lane.end) };
+                derived = true;
+              }
             }
+            if (!derived) continue;
             reserveDerived(f.id, before, row);
+            transition.individual = rows;
             rows[f.id] = row;
             individualDerived.add(where + ' · ' + f.name);
           }
@@ -486,6 +503,10 @@ export function applyTour(
   timingLost.report(warnings, 'Removed group timing with no destination assignment');
   timingMembership.report(warnings, 'Review timing on changed group assignments');
   individualLost.report(warnings, 'Removed individual timing with no destination assignment');
+  partLost.report(
+    warnings,
+    'Removed cue part members with no destination assignment. Empty parts are dropped. Check Follow timing',
+  );
   individualDerived.report(
     warnings,
     'Preserved merged group timing as individual overrides. Recheck after changing groups or stagger',

@@ -125,6 +125,14 @@ describe('Crew paperwork', () => {
     expect(p.root.innerHTML).not.toContain('<Custom>');
     p.finish();
   });
+  it('keeps matrix elevations vector-only without a rasterizable pattern per panel', () => {
+    const p = fakePrinter();
+    printPlan(createShow('wall'));
+    expect(p.root.innerHTML).toContain('<polygon points=');
+    expect(p.root.innerHTML).not.toContain('<pattern');
+    expect(p.root.innerHTML).not.toContain('NaN');
+    p.finish();
+  });
   it('flags overlapping fixtures by address and removes the print view if the print dialog fails', () => {
     const p = fakePrinter();
     const show = sample();

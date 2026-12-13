@@ -1,3 +1,4 @@
+import { cueDuration } from './transition';
 import { triggerLabel, validateShow, validateTrigger, type Cue, type CueTrigger, type Show } from './model';
 import type { CueStack } from './cueStack';
 import { stackRecipes, designStack } from './stackRecipes';
@@ -233,7 +234,7 @@ export function openStackEditor(
         : t?.kind === 'beats'
           ? (60 * t.value) / draft.bpm
           : t?.kind === 'follow' && prev
-            ? prev.fade + t.value
+            ? cueDuration(prev) + t.value
             : 0;
     const unit = Number(offset.toFixed(2)) + ' s';
     q('hint').textContent = !idx
@@ -253,8 +254,16 @@ export function openStackEditor(
             ' starts' +
             (t.kind === 'beats' ? ' at ' + draft.bpm + ' BPM' : '') +
             '.' +
-            (offset < prev.fade ? ' This interrupts its fade.' : '');
+            (offset < cueDuration(prev) ? ' This interrupts its fade.' : '');
     q('display').textContent = c.name;
+    if (c.transition?.parts)
+      q('hint').textContent +=
+        ' This cue includes ' +
+        c.transition.parts.length +
+        (c.transition.parts.length === 1 ? ' part' : ' parts') +
+        ' and completes at ' +
+        Number(cueDuration(c).toFixed(3)) +
+        ' s.';
   }
   function mode() {
     const k = field('kind').value as Kind;
@@ -274,7 +283,7 @@ export function openStackEditor(
     idx = i;
     age = 0;
     const c = now();
-    if (!running) age = c.fade;
+    if (!running) age = cueDuration(c);
     mark(q('list'), 'data-edit', idx, 'cs-editing', true);
     field('name').value = c.name;
     field('fade').value = String(c.fade);
@@ -466,10 +475,10 @@ export function openStackEditor(
   all();
   return (stamp: number) => {
     const c = now();
-    age = running ? Math.max(0, (stamp - start) / 1000) % Math.max(6, c.fade + 3) : Math.max(age, 0);
+    age = running ? Math.max(0, (stamp - start) / 1000) % Math.max(6, cueDuration(c) + 3) : Math.max(age, 0);
     write(
       'ce-stat',
-      (running ? '' : 'Paused · ') + (age < c.fade ? 'Fading · ' : 'Look · ') + age.toFixed(1) + ' s',
+      (running ? '' : 'Paused · ') + (age < cueDuration(c) ? 'Fading · ' : 'Look · ') + age.toFixed(1) + ' s',
     );
     return { show: draft, index: idx, at: c.time + age, fixture: -1, camera, running };
   };

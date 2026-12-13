@@ -10,6 +10,7 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
   const selection = 'fixtures ' + first + (last > first ? '-' + last : '');
   const layer = 'cue current layer current ';
   const next = show.cues[pos.cue + 1]?.time ?? show.duration;
+  const part = show.cues[pos.cue].transition?.parts?.[0];
   const mid = (show.cues[pos.cue].time + next) / 2;
   const newAt = parseFloat(mid.toFixed(4));
   const key = show.fixtures.length ? show.fixtures[first - 1]?.group : 'all';
@@ -91,6 +92,19 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
       ...(show.fixtures.length ? [['Fixture group', shared('group', 'Accent', selection)]] : []),
     ],
     Timing: [
+      ...(show.fixtures.length
+        ? [
+            ['Score cue parts', 'cue current timing part score'],
+            part
+              ? part.duration
+                ? ['Quicker part ' + part.number, 'cue current timing part ' + part.number + ' stretch 75']
+                : [
+                    'Retime part ' + part.number,
+                    'cue current timing part ' + part.number + ' time 1b 4b smooth',
+                  ]
+              : ['Delayed color', 'cue current timing part 1 all color 1b 2b smooth name Color arrival'],
+          ]
+        : []),
       ...(show.fixtures.length
         ? [
             [

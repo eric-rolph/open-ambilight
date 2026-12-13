@@ -1,4 +1,5 @@
-import { type DetailLane } from './transition';
+import { mountParts } from './partsPanel';
+import { cueDuration, type DetailLane } from './transition';
 import { banks, editIndividuals, timingSource, type Bank } from './individualTime';
 import { mountIndividual } from './individualPanel';
 import { dialog as root, clock, pad, icon, download } from './ui';
@@ -14,6 +15,8 @@ import { draftTiming } from './timingEnglish';
 import { editTiming } from './timingPlan';
 import {
   laneBounds,
+  laneClock,
+  wallWindow,
   lanes,
   shiftSpan,
   readRow,
@@ -49,8 +52,8 @@ import './motionPanel.css';
 import './timingPanel.css';
 
 type Track = { buffer?: AudioBuffer; bpm: number; offset: number; sensitivity: number; title: string };
-const panels = ['look', 'fx', 'ai', 'file'] as const;
-const views = ['attributes', 'groups', 'individual', 'trace'] as const;
+const panels = ['look', 'fx', 'parts', 'ai', 'file'] as const;
+const views = ['attributes', 'groups', 'individual', 'parallel', 'trace'] as const;
 type View = (typeof views)[number];
 type Part = 'start' | 'end' | 'move';
 export function openTiming(
@@ -58,7 +61,7 @@ export function openTiming(
   index: number,
   apply: (show: Show, i: number) => void,
   track: Track,
-  startIndividual: boolean | number[] = false,
+  startIndividual: boolean | number[] | 'parts' = false,
 ) {
   if (!source.fixtures.length) throw Error('Add fixtures first.');
   const monitor = new TourMonitor(source.bpm, source.duration, track.buffer);
@@ -73,6 +76,7 @@ export function openTiming(
     row: Row = 'up',
     clipboard: TimingFile | undefined;
   const q = () => draft.cues[i];
+  const duration = () => cueDuration(q());
   const back: Show[] = [],
     next: Show[] = [];
   let original = false,
@@ -155,7 +159,9 @@ export function openTiming(
         ? source.duration
         : Math.min(
             t + available(draft, i),
-            t + Math.max(0.15, q().fade || (mode === 'fade' ? 0.5 : 0)) + (mode === 'fade' ? 0 : 1.5 * beat),
+            t +
+              Math.max(0.15, duration() || (mode === 'fade' ? 0.5 : 0)) +
+              (mode === 'fade' ? 0 : 1.5 * beat),
           );
     return { a, b, span: b - a };
   };
@@ -169,7 +175,10 @@ export function openTiming(
   }
   function sync() {
     const { a, b, span } = limit();
-    at = clamp(at, a, Math.max(a, b - 1e-7));
+    // A paused inspection must reach a snap on the final frame of a part.
+    // Stop short only at an actual cut to the next cue or while looping.
+    const margin = running || b >= q().time + available(draft, i) ? 1e-7 : 0;
+    at = clamp(at, a, Math.max(a, b - margin));
     epoch = performance.now() - (at - a) * 1000;
     const off = () => {
       audible = false;
@@ -207,9 +216,12 @@ export function openTiming(
   }
   function seek(ratio: number) {
     running = false;
-    at = q().time + Math.min(Math.max(0, available(draft, i) - 1e-7), clamp(ratio) * q().fade);
+    at = q().time + Math.min(Math.max(0, available(draft, i) - 1e-7), clamp(ratio) * duration());
     sync();
     stamp = 0;
+  }
+  function seekSeconds(seconds: number) {
+    seek(seconds / Math.max(1e-8, duration()));
   }
   function feedback(text = '') {
     el('tm-feedback').hidden = !text;
@@ -257,8 +269,8 @@ export function openTiming(
     el('cm-rail')
       .querySelectorAll<HTMLElement>('[data-tcue]')
       .forEach((r) => r.classList.toggle('tm-target', picked.size > 1 && picked.has(+r.dataset.tcue!)));
-    const interrupted = ids.filter((k) => draft.cues[k].fade > available(draft, k) + 1e-6).length;
-    const cuts = ids.filter((k) => draft.cues[k].fade === 0).length;
+    const interrupted = ids.filter((k) => cueDuration(draft.cues[k]) > available(draft, k) + 1e-6).length;
+    const cuts = ids.filter((k) => cueDuration(draft.cues[k]) === 0).length;
     const note = !ids.length
       ? 'Check the first and last cue.'
       : !picked.has(i)
@@ -294,8 +306,16 @@ export function openTiming(
     button('cm-next').disabled = i === source.cues.length - 1;
   }
   const display = () => val(tab === 'trace' ? 'tm-measure' : 'tm-display');
-  const unitAmount = (cue = q()) =>
-    display() === 'percent' ? 100 : cue.fade / (display() === 'beats' ? beat : 1);
+  const clockFor = (cue = q(), n = individual.ordinal) => laneClock(cue, source.fixtures[n].id, ownLane());
+  const rowSeconds = (cue = q(), ordinal?: number) =>
+    tab === 'individual' ? clockFor(cue, ordinal).duration : tab === 'trace' ? cueDuration(cue) : cue.fade;
+  const unitAmount = (cue = q(), ordinal?: number) =>
+    display() === 'percent' ? 100 : rowSeconds(cue, ordinal) / (display() === 'beats' ? beat : 1);
+  const chartSeconds = () => (individualMode() ? duration() : q().fade);
+  function seekLane(ratio: number) {
+    const clock = tab === 'individual' ? clockFor() : undefined;
+    seekSeconds((clock?.delay ?? 0) + ratio * (clock?.duration ?? chartSeconds()));
+  }
   const unitLabel = () => (display() === 'percent' ? '%' : display() === 'beats' ? ' b' : ' s');
   const individualMode = () => tab === 'individual' || tab === 'trace';
   const lanesShown = (): readonly Row[] =>
@@ -304,11 +324,23 @@ export function openTiming(
   function trace(k: Row): Window {
     if (!individualMode() || !isLane(k)) return readRow(q().transition, k);
     if (tab === 'individual') return laneBounds(source, q(), k, individual.ordinal);
-    return laneBounds(source, q(), k, +val('tm-fixture'), +val('tm-pixel') - 1);
+    const ordinal = +val('tm-fixture');
+    return wallWindow(
+      q(),
+      source.fixtures[ordinal].id,
+      k,
+      laneBounds(source, q(), k, ordinal, +val('tm-pixel') - 1),
+    );
   }
   const nodes = new Map<Row, HTMLElement>();
   const spans = new Map<Row, Window>();
   function draw() {
+    if (tab === 'parallel') {
+      parts.refresh();
+      if (!el('tm-ai-panel').hidden) refreshRequest();
+      stamp = 0;
+      return;
+    }
     const probe = el('it-live');
     probe.hidden = !individualMode();
     if (individualMode()) {
@@ -316,7 +348,12 @@ export function openTiming(
       probe.dataset.pixel = String(tab === 'trace' ? +val('tm-pixel') - 1 : 0);
     }
     for (const [key, node] of nodes) {
-      const w = trace(key);
+      const local = trace(key);
+      const w =
+        tab === 'individual' && isLane(key)
+          ? wallWindow(q(), source.fixtures[individual.ordinal].id, key, local)
+          : local;
+      const amount = display() === 'percent' ? 100 : chartSeconds() / (display() === 'beats' ? beat : 1);
       spans.set(key, w);
       if (individualMode() && isLane(key)) {
         const id = source.fixtures[tab === 'trace' ? +val('tm-fixture') : individual.ordinal].id;
@@ -331,9 +368,9 @@ export function openTiming(
       track.title =
         nameOf(key) +
         ' · ' +
-        fmt(w.start * unitAmount()) +
+        fmt(w.start * amount) +
         ' – ' +
-        fmt(w.end * unitAmount()) +
+        fmt(w.end * amount) +
         unitLabel() +
         (isLane(key) ? ' · ' + easeNames[w.ease] : '');
     }
@@ -344,12 +381,12 @@ export function openTiming(
       const w = spans.get(row)!;
       const value = (n: number) => tiny(n * unitAmount());
       const readout =
-        w.ease === 'hold' || w.start === w.end || !q().fade
+        w.ease === 'hold' || w.start === w.end || !duration()
           ? 'Snap ' + value(w.end)
           : value(w.start) + ' – ' + value(w.end);
-      set('tm-reading', q().fade ? readout + unitLabel() : 'Cut');
+      set('tm-reading', duration() ? readout + unitLabel() : 'Cut');
       el('tm-reading').style.color = inkOf(row);
-      el('tm-reading').title = nameOf(row) + ' · ' + (q().fade ? readout + unitLabel() : 'Cut');
+      el('tm-reading').title = nameOf(row) + ' · ' + (duration() ? readout + unitLabel() : 'Cut');
     }
     stamp = 0;
   }
@@ -357,7 +394,11 @@ export function openTiming(
     const w = trace(row),
       units = unitAmount();
     el('tm-label').style.color = inkOf(row);
-    set('tm-label', nameOf(row));
+    const part = tab === 'individual' ? clockFor().part : undefined;
+    set('tm-label', (part ? 'P' + part.number + ' · ' : '') + nameOf(row));
+    el('tm-label').title = part
+      ? 'Times relative to ' + part.name + ' at ' + fmt(part.delay) + ' s'
+      : 'Times relative to GO';
     for (const k of ['start', 'end'] as const) {
       const id = 'tm-' + k;
       input(id).max = fmt(units);
@@ -374,7 +415,11 @@ export function openTiming(
     );
   }
   function ruler() {
-    const amount = unitAmount();
+    if (tab === 'parallel') {
+      parts.ruler();
+      return;
+    }
+    const amount = display() === 'percent' ? 100 : chartSeconds() / (display() === 'beats' ? beat : 1);
     const steps = el('tm-axis').clientWidth > 530 ? 8 : 4;
     const scale = el('tm-scale');
     scale.innerHTML = Array.from(
@@ -395,8 +440,7 @@ export function openTiming(
       (phraseTag(q()) ? phraseTag(q()) + ' · ' : '') +
         tiny(available(draft, i)) +
         ' s in cue · ' +
-        tiny(n / beat) +
-        ' beat fade',
+        (t?.parts ? tiny(duration()) + ' s total' : tiny(n / beat) + ' beat fade'),
     );
     for (const b of root.querySelectorAll<HTMLButtonElement>('[data-beats]'))
       b.setAttribute('aria-pressed', String(Math.abs(n / beat - Number(b.dataset.beats)) < 0.00001));
@@ -406,6 +450,7 @@ export function openTiming(
     set(
       'tm-hint',
       helpFor(kind) +
+        (t?.parts ? ' Parts use independent clocks. Classic clears them.' : '') +
         (t?.individual
           ? ' Individual timing takes priority on ' +
             Object.keys(t.individual).length +
@@ -445,8 +490,12 @@ export function openTiming(
     tab = mode;
     el('it-bank-wrap').hidden = !individualMode();
     root.classList.toggle('it-details', individualMode());
-    if (mode === 'individual') switchTab('fx');
-    else if (!el('tm-fx-panel').hidden) switchTab('look');
+    root.classList.toggle('pt-view', mode === 'parallel');
+    el('pt-chart').hidden = el('pt-foot').hidden = mode !== 'parallel';
+    el('tm-schedule').hidden = mode === 'parallel';
+    if (mode === 'parallel') switchTab('parts');
+    else if (mode === 'individual') switchTab('fx');
+    else if (!el('tm-fx-panel').hidden || !el('tm-parts-panel').hidden) switchTab('look');
     if (!lanesShown().includes(row)) row = lanesShown()[0];
     el('it-id').hidden = !individualMode();
     for (const k of views) pressed('tm-' + k, mode === k);
@@ -458,7 +507,7 @@ export function openTiming(
       .join('');
     box.querySelectorAll<HTMLElement>('[data-row]').forEach((n) => nodes.set(n.dataset.row as Row, n));
     box.classList.toggle('tm-trace', mode === 'trace');
-    el('tm-fields').hidden = mode === 'trace';
+    el('tm-fields').hidden = mode === 'trace' || mode === 'parallel';
     el('tm-inspect').hidden = mode !== 'trace';
     input('tm-measure').closest('label')!.hidden = el('tm-reading').hidden = mode !== 'trace';
     input('tm-snap').closest('label')!.hidden = mode === 'trace';
@@ -494,7 +543,7 @@ export function openTiming(
     remember(old);
     compare(false);
     refresh();
-    if (old.cues[i].fade !== q().fade) sync();
+    if (cueDuration(old.cues[i]) !== duration()) sync();
     say(s === old ? 'No timing changes in this selection.' : message);
   }
   function history(redo: boolean) {
@@ -509,7 +558,7 @@ export function openTiming(
     sync();
     say(redo ? 'Timing edit restored.' : 'Timing edit undone.');
   }
-  function changeRow(fn: (w: Window, cue: Show['cues'][number]) => Window | undefined) {
+  function changeRow(fn: (w: Window, cue: Show['cues'][number], ordinal?: number) => Window | undefined) {
     freezeSong();
     if (tab === 'individual') {
       revise(
@@ -527,7 +576,7 @@ export function openTiming(
     freezeSong();
     revise(
       modifyTiming(draft, selected(), (t) => t, value),
-      'Updated fade length. The bars keep their proportions.',
+      'Updated base fade. Independent parts retain their times.',
     );
   }
   function run(text: string) {
@@ -542,7 +591,11 @@ export function openTiming(
       view('individual');
       return;
     }
-    if (id === 'look' && tab === 'individual') view('attributes');
+    if (id === 'parts' && tab !== 'parallel') {
+      view('parallel');
+      return;
+    }
+    if (id === 'look' && (tab === 'individual' || tab === 'parallel')) view('attributes');
     if (id === 'ai') refreshRequest();
     for (const k of panels) {
       pressed('tm-' + k, k === id);
@@ -636,6 +689,39 @@ export function openTiming(
       draw();
     },
   });
+  const parts = mountParts(root, source, {
+    draft: () => draft,
+    index: () => i,
+    indices: selected,
+    picked: () => individual.selection,
+    revise,
+    fail,
+    seek: seekSeconds,
+    preview: (s) => {
+      draft = s;
+      compare(false);
+    },
+    stop: () => {
+      stopJob();
+      freezeSong();
+    },
+    focus: () => {
+      if (el('tm-parts-panel').hidden) switchTab('parts');
+    },
+    open: (indices, key) => {
+      individual.select(indices, false);
+      put(
+        'it-bank',
+        banks.levels.some((k) => k === key)
+          ? 'levels'
+          : banks.position.some((k) => k === key)
+            ? 'position'
+            : 'optics',
+      );
+      row = key;
+      view('individual');
+    },
+  });
   function refreshRequest() {
     const selection = selectionText();
     set('it-request-label', selection ? 'Selection · ' + selection : 'Choose fixtures for a targeted edit.');
@@ -643,7 +729,15 @@ export function openTiming(
   }
   function selectionText() {
     const range =
-      tab === 'trace' ? String(+val('tm-fixture') + 1) : tab === 'individual' ? individual.numbers : '';
+      tab === 'parallel'
+        ? parts.selected()
+          ? input('pt-range').value.replaceAll(' ', '')
+          : ''
+        : tab === 'trace'
+          ? String(+val('tm-fixture') + 1)
+          : tab === 'individual'
+            ? individual.numbers
+            : '';
     return range && range.length <= 160 ? range : undefined;
   }
   change('it-bank', () => {
@@ -654,6 +748,17 @@ export function openTiming(
   bind('it-edit', () => {
     individual.select([+val('tm-fixture')], false);
     view('individual');
+  });
+  bind('pt-example', () => {
+    const p = tab === 'parallel' ? parts.selected() : q().transition?.parts?.[0];
+    stopJob();
+    put('tm-brief', '');
+    put(
+      'tm-lines',
+      p ? 'part ' + p.number + ' time 1b 4b smooth' : 'part 1 all color 1b 3b smooth name Color reply',
+    );
+    feedback('Delay and duration are in beats. Check the selected cues before previewing.');
+    button('tm-run').disabled = false;
   });
   bind('it-example', () => {
     const range = selectionText();
@@ -697,6 +802,10 @@ export function openTiming(
   for (const k of views) bind('tm-' + k, () => view(k));
   bind('tm-run', () => {
     run(val('tm-lines'));
+    if (/^(?:part)\s/im.test(val('tm-lines')) && tab !== 'parallel') {
+      view('parallel');
+      switchTab('ai');
+    }
     feedback('Preview updated. Use Original and Draft to compare.');
   });
   bind('tm-ask', () => {
@@ -711,7 +820,7 @@ export function openTiming(
     button('tm-paste').disabled = false;
     set(
       'tm-clipboard',
-      'Copied ' + q().name + ' · ' + tiny(q().fade) + ' s. Select the destination and paste.',
+      'Copied ' + q().name + ' · ' + tiny(duration()) + ' s. Select the destination and paste.',
     );
   });
   button('tm-paste').disabled = true;
@@ -747,7 +856,7 @@ export function openTiming(
         if (!active() || request !== token) return;
         clipboard = readTiming(raw, new Set(source.fixtures.map((f) => f.id)));
         button('tm-paste').disabled = false;
-        set('tm-clipboard', f.name + ' · ' + tiny(clipboard.fade) + ' s');
+        set('tm-clipboard', f.name + ' · ' + tiny(cueDuration(clipboard)) + ' s');
         say('Timing loaded. Paste onto your selection.');
       })
       .catch(fail);
@@ -783,6 +892,7 @@ export function openTiming(
       stopJob();
       scope();
       if (tab === 'individual') individual.refresh();
+      if (tab === 'parallel') parts.refresh();
     });
   change('tm-length', () =>
     changeTime(Math.min(120, read('tm-length') * (val('tm-unit') === 'seconds' ? 1 : beat))),
@@ -831,13 +941,17 @@ export function openTiming(
       const scale = unitAmount();
       if (!scale) throw Error('Set a fade length to work in time units.');
       const amount = read('tm-' + k);
-      changeRow((w, cue) => {
-        const total = unitAmount(cue);
+      changeRow((w, cue, ordinal) => {
+        if (tab === 'individual' && clockFor(cue, ordinal).split && display() !== 'percent')
+          throw Error('This family spans multiple clocks. Choose a specific attribute or use %.');
+        const total = unitAmount(cue, ordinal);
         if (!total || amount > total + 0.00005)
-          throw Error('This time must fit every selected fade. Choose % or edit a smaller selection.');
+          throw Error(
+            'This time must fit every selected fade or part. Choose % or edit a smaller selection.',
+          );
         return { ...w, [k]: round(clamp(amount / total)) };
       });
-      seek(amount / scale);
+      seekLane(amount / scale);
     });
   bind('tm-reset', () => changeRow(() => undefined));
   function pick(lane: Row) {
@@ -901,6 +1015,11 @@ export function openTiming(
     'keydown',
     (e) => {
       e.stopPropagation();
+      if (parts.dragging) {
+        e.preventDefault();
+        if (e.key === 'Escape') parts.cancel();
+        return;
+      }
       if (drag) {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -919,7 +1038,7 @@ export function openTiming(
         e.preventDefault();
         const sign = e.key === 'ArrowLeft' ? -1 : 1;
         if (e.shiftKey) choose(i + sign);
-        else seek((at - q().time) / Math.max(q().fade, 1e-6) + sign * 0.025);
+        else seek((at - q().time) / Math.max(duration(), 1e-6) + sign * 0.025);
       }
     },
     { signal },
@@ -927,7 +1046,7 @@ export function openTiming(
   function step() {
     const k = val('tm-snap');
     return k === 'quarter' || k === 'beat'
-      ? Math.min(1, (beat * (k === 'quarter' ? 0.25 : 1)) / Math.max(0.000001, q().fade))
+      ? Math.min(1, (beat * (k === 'quarter' ? 0.25 : 1)) / Math.max(0.000001, rowSeconds()))
       : +k;
   }
   rows.addEventListener(
@@ -946,7 +1065,7 @@ export function openTiming(
         freeze();
         const spot = (e.clientX - box.x) / box.width;
         if (!part || tab === 'trace') {
-          seek(spot);
+          seekSeconds(spot * chartSeconds());
           return;
         }
         const indices = selected();
@@ -966,7 +1085,7 @@ export function openTiming(
         };
         rows.setPointerCapture(e.pointerId);
         rows.classList.add('tm-drag');
-        seek(spot);
+        seekSeconds(spot * chartSeconds());
       }),
     { signal },
   );
@@ -976,7 +1095,8 @@ export function openTiming(
       if (!drag || e.pointerId !== drag.pid) return;
       const state = drag;
       if (!state.move && Math.abs(e.clientX - state.x) < 2) return;
-      const delta = (state.move = (e.clientX - state.x) / state.w);
+      const scale = tab === 'individual' ? duration() / Math.max(1e-6, rowSeconds()) : 1;
+      const delta = (state.move = (scale * (e.clientX - state.x)) / state.w);
       const grid = step();
       try {
         let n = 0;
@@ -989,7 +1109,7 @@ export function openTiming(
                 writeRow(t, row, shiftSpan(state.part, state.windows[n++], delta, grid)),
               );
         const w = trace(row);
-        seek(state.part === 'move' ? (w.start + w.end) / 2 : w[state.part]);
+        seekLane(state.part === 'move' ? (w.start + w.end) / 2 : w[state.part]);
         draw();
         fields();
         say(
@@ -1034,7 +1154,7 @@ export function openTiming(
   rows.addEventListener('pointercancel', () => finish(true), { signal });
   el('tm-scale').onclick = (e) => {
     const box = el('tm-scale').getBoundingClientRect();
-    seek((e.clientX - box.x) / box.width);
+    seekSeconds(((e.clientX - box.x) / box.width) * chartSeconds());
   };
   const resize = new ResizeObserver(() => {
     if (!active()) return;
@@ -1057,7 +1177,10 @@ export function openTiming(
     { once: true },
   );
   root.showModal();
-  if (startIndividual) {
+  if (startIndividual === 'parts') {
+    put('tm-snap', 'quarter');
+    view('parallel');
+  } else if (startIndividual) {
     if (Array.isArray(startIndividual)) individual.select(startIndividual, false);
     const mainBank = source.fixtures.length === 1 || Array.isArray(startIndividual);
     put('it-bank', mainBank ? 'levels' : 'position');
@@ -1071,10 +1194,13 @@ export function openTiming(
   refresh(true);
   sync();
   resize.observe(el('tm-axis'));
+  resize.observe(el('pt-axis'));
   say(
-    startIndividual
-      ? 'Dashed bars inherit timing. Drag a bar to override the selected fixtures.'
-      : 'Drag a bar to move it · Choose Fixtures for individual timing',
+    startIndividual === 'parts'
+      ? 'Drag a part or its edges · Open Fine timing to edit individual fixtures.'
+      : startIndividual
+        ? 'Dashed bars inherit timing. Drag a bar to override the selected fixtures.'
+        : 'Drag a bar to move it · Choose Fixtures for individual timing',
   );
   return (now: number) => {
     const { a, span } = limit();
@@ -1090,7 +1216,9 @@ export function openTiming(
     if (!stamp || now - stamp >= 32) {
       stamp = now;
       const local = at - q().time,
-        ratio = q().fade ? local / q().fade : local >= 0 ? 1 : 0;
+        ratio = duration() ? local / duration() : local >= 0 ? 1 : 0;
+      const progressRatio = chartSeconds() ? local / chartSeconds() : local >= 0 ? 1 : 0;
+      if (tab === 'parallel') parts.tick(local);
       set('cm-time', clock(at, true));
       put('cm-scrub', clamp((at - a) / span));
       set('cm-playing', pad(n + 1) + ' / ' + pad(source.cues.length));
@@ -1105,14 +1233,14 @@ export function openTiming(
           (local < 0 ? '−' : '') +
           Math.abs(local).toFixed(2) +
           ' / ' +
-          tiny(q().fade) +
+          tiny(duration()) +
           ' s',
       );
       if (tab === 'individual') individual.tick(ratio);
-      hand.style.left = clamp(ratio) * 100 + '%';
+      hand.style.left = clamp(progressRatio) * 100 + '%';
       for (const [key, w] of spans) {
         const text = nodes.get(key)!.querySelector<HTMLElement>('.tm-value')!;
-        const value = Math.round(progress(w, ratio) * 100) + '%';
+        const value = Math.round(progress(w, progressRatio) * 100) + '%';
         if (text.textContent !== value) text.textContent = value;
       }
       const order = t?.order ?? 'together',
@@ -1127,7 +1255,14 @@ export function openTiming(
       show: original ? source : draft,
       index: n,
       at,
-      fixture: tab === 'trace' ? +val('tm-fixture') : tab === 'individual' ? individual.ordinal : -1,
+      fixture:
+        tab === 'parallel'
+          ? parts.fixture
+          : tab === 'trace'
+            ? +val('tm-fixture')
+            : tab === 'individual'
+              ? individual.ordinal
+              : -1,
       camera: val('cm-camera'),
       running,
       demo: !music,

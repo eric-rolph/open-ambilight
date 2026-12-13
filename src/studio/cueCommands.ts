@@ -27,6 +27,7 @@ import {
 import { sceneNames } from './score';
 import { harmony, hue, schemes, type Rule } from './harmony';
 import { editTiming } from './timingPlan';
+import { cueDuration } from './transition';
 import { editedColor, keepLayerColor } from './arcColor';
 import { changeArc, setLocks } from './arcPlan';
 import { arcScope, directArc } from './arcWords';
@@ -181,6 +182,17 @@ function copyCue(source: Cue, time: number, name: string) {
   return c;
 }
 
+/** A fresh boundary starts with the look fully present. Duplicating a cue
+ * explicitly keeps the independent part clocks. */
+function cut(c: Cue) {
+  c.fade = 0;
+  c.notes = '';
+  if (c.transition?.parts) {
+    delete c.transition.parts;
+    if (!Object.keys(c.transition).length) delete c.transition;
+  }
+}
+
 function checkTimes(cues: Cue[], duration: number) {
   if (!cues.length || cues.length > 512) throw Error('Keep between one and 512 cues.');
   if (cues[0].time !== 0) throw Error('The first cue must start at zero.');
@@ -195,10 +207,7 @@ function checkTimes(cues: Cue[], duration: number) {
 function insert(show: Show, time: number, source?: Cue, name?: string): Result {
   const origin = source ?? show.cues[cueAt(show.cues, time)];
   const c = copyCue(origin, time, name || copyName(origin.name));
-  if (!source) {
-    c.fade = 0;
-    c.notes = '';
-  }
+  if (!source) cut(c);
   const cues = show.cues.slice();
   const i = cueAt(cues, time) + 1;
   cues.splice(i, 0, c);
@@ -225,8 +234,7 @@ function subdivide(show: Show, interval: number): Result {
     if (cues.length >= 512) throw Error('The grid plus existing cues exceeds 512 cues.');
     const original = show.cues[cueAt(show.cues, time)];
     const c = copyCue(original, time, 'Cue ' + (cues.length + 1));
-    c.fade = 0;
-    c.notes = '';
+    cut(c);
     cues.push(c);
     first ??= c;
   }
@@ -469,11 +477,21 @@ export function parseCueTrigger(action: string): Cue['trigger'] {
 }
 
 /** Audition the incoming move while it is visible, even if a later cue cuts it short. */
-export function timingPreview(show: Show, index: number) {
+export function timingPreview(show: Show, index: number, partNumber?: number) {
   const cue = show.cues[index];
-  if (!index || !cue.fade) return;
+  const duration = cueDuration(cue);
+  if (!index || !duration) return;
   const available = (show.cues[index + 1]?.time ?? show.duration) - cue.time;
-  return cue.time + Math.min(cue.fade, available) / 2;
+  const part = cue.transition?.parts?.find((p) => p.number === partNumber);
+  if (part && part.delay < available) {
+    const end = Math.min(available, part.delay + part.duration);
+    // A held or zero-length part has no intermediate values. Show the
+    // destination just past the snap without landing on the next cue.
+    if (end < available && (!part.duration || part.ease === 'hold'))
+      return cue.time + end + Math.min(0.01, (available - end) / 2);
+    return cue.time + (part.delay + end) / 2;
+  }
+  return cue.time + Math.min(duration, available) / 2;
 }
 
 export function applyCueCommand(show: Show, line: string, active: number, layer: number): Result | undefined {
@@ -520,15 +538,24 @@ export function applyCueCommand(show: Show, line: string, active: number, layer:
   const n = count(selected.length, 'cue');
   const transition = /^timing\s+(.+)$/i.exec(action);
   if (transition) {
-    const command = lower(transition[1]);
+    const command = transition[1].trim();
+    const part = /^part\s+(\d+)\s+/i.exec(command);
     const edited = editTiming(show, selected, command);
     show.cues = edited.cues;
-    const cuts = selected.filter((k) => !show.cues[k].fade).length;
+    const cuts = selected.filter((k) => !cueDuration(show.cues[k])).length;
+    const interrupted = selected.filter(
+      (k) =>
+        k > 0 &&
+        cueDuration(show.cues[k]) > (show.cues[k + 1]?.time ?? show.duration) - show.cues[k].time + 1e-6,
+    ).length;
     return {
       title: 'Set cue timing',
-      detail: `${n} · ${command}` + (cuts ? ' · ' + count(cuts, 'cut') : ''),
+      detail:
+        `${n} · ${command}` +
+        (cuts ? ' · ' + count(cuts, 'cut') : '') +
+        (interrupted ? ' · ' + interrupted + ' interrupted on timeline' : ''),
       cueIndex: i,
-      previewTime: timingPreview(show, i),
+      previewTime: timingPreview(show, i, part ? Number(part[1]) : undefined),
     };
   }
   if (/^trigger\b/i.test(action)) {

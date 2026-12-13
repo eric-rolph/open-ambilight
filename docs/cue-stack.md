@@ -82,6 +82,10 @@ In **Live**, choose **Cue stack** above the cue pads. Select a row, or type its 
 
 Use **Looks** for temporary live overrides and return to **Cue list** for standby selection. Exit the stack with the close button to return to the pads. To brief the crew, choose **Paperwork** → **Export cues & focus CSV**. The **Live stack** column lists each incoming rule beside the original timeline positions and notes. Use **Export show** to keep an editable copy.
 
+### Call a multipart cue
+
+[Program cue parts](cue-timing.md#program-multipart-cues) in Cue timing. Follow counts from the end of the base fade or the last part, whichever finishes later. **Finish fade** completes all parts, including delayed snaps. A time link still counts from GO. The fade field edits the base only. Select **Transition timing** to inspect the parts and use `cue 4 timing part 1 time 1s 3s` to retime an existing part without changing its fixture list.
+
 ### Interrupt a fade
 
 Use **I** outside Live to [program cue timing](cue-timing.md). In Live, **G** is GO. If a manual or stack GO interrupts an unfinished recall, the next fade starts at the last mixed color and position targets. The interrupted look freezes while the new one develops. Independent playback layers and master controls remain separate. A rapid double call before the intervening cue has rendered uses the starting look. This behavior applies to recalls. Scrubbing and song playback still derive the previous look from the timeline.

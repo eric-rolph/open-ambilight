@@ -1,3 +1,4 @@
+import { cueDuration } from './transition';
 import { gradientOf } from './arcGraph';
 import { arcPalettes } from './arcLook';
 import { byId, btn, clock, esc, icon, range, pad } from './ui';
@@ -46,7 +47,9 @@ export function timeline(s: Show, index: number, audio?: StudioAudio) {
       const end = s.cues[i + 1]?.time ?? duration;
       const scored = c.arc || c.layers.some((l) => l.keepColor);
       const palette = scored ? gradientOf(c) : '';
-      return `<button class="clip ${index === i ? 'selected' : ''}" data-cue="${i}" data-act="cue:${i}" style="--ink:${inks[i % inks.length]};${palette ? '--arc-stripe:' + palette + ';' : ''}width:${((end - c.time) * 100) / duration}%" title="${esc(c.name)} · ${clock(c.time)}${c.arc ? ' · ' + arcPalettes[c.arc.palette] : ''}${c.fade && c.transition ? ' · Split timing · I' : ''}">${c.fade && c.transition ? `<em class="tm-ribbon" style="width:${Math.min(100, (c.fade * 100) / (end - c.time))}%"></em>` : ''}${i ? `<i data-trim="${i}" title="Drag to retime · Shift snaps to beats"></i>` : ''}<span>${pad(i + 1)}</span> ${esc(c.name)}</button>`;
+      const transitionTime = cueDuration(c);
+      const timingHint = c.transition?.parts ? ' · ' + c.transition.parts.length + ' timed parts · I' : ' · Split timing · I';
+      return `<button class="clip ${index === i ? 'selected' : ''}" data-cue="${i}" data-act="cue:${i}" style="--ink:${inks[i % inks.length]};${palette ? '--arc-stripe:' + palette + ';' : ''}width:${((end - c.time) * 100) / duration}%" title="${esc(c.name)} · ${clock(c.time)}${c.arc ? ' · ' + arcPalettes[c.arc.palette] : ''}${transitionTime && c.transition ? timingHint : ''}">${transitionTime && c.transition ? `<em class="tm-ribbon" style="width:${Math.min(100, (transitionTime * 100) / (end - c.time))}%"></em>` : ''}${i ? `<i data-trim="${i}" title="Drag to retime · Shift snaps to beats"></i>` : ''}<span>${pad(i + 1)}</span> ${esc(c.name)}</button>`;
     })
     .join('');
   const fx = s.effects

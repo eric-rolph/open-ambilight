@@ -1,5 +1,6 @@
 import { type Fixture, type Show, validateRig, validateShow } from './model';
 import { cueDetails } from './paper';
+import { cueDuration } from './transition';
 export { exportMvr, importMvr, importMvrForStudio, MvrImportError } from './mvr';
 
 // Rig coordinates and dimensions are fractions of the venue, just like the plot.
@@ -98,6 +99,7 @@ export function exportCsv(fixtures: readonly Fixture[]): string {
 /** Cue report for the stage manager. Fixture numbers refer to the patch sheet. */
 export function exportCueCsv(show: Show): string {
   validateShow(show);
+  const multipart = show.cues.some((cue) => cue.transition?.parts);
   const rows = cueDetails(show).map(({ number, start, length, cue, layers, palettes, focus, stackTrigger }) =>
     [
       show.name,
@@ -112,6 +114,14 @@ export function exportCueCsv(show: Show): string {
       layers.join('\n'),
       palettes.map((colors) => colors.join(' ')).join('\n'),
       focus.join('\n'),
+      ...(multipart
+        ? [
+            Number(cueDuration(cue).toFixed(6)),
+            (cue.transition?.parts ?? [])
+              .map((p) => '#' + p.number + ' ' + p.name + ' · ' + p.delay + ' s + ' + p.duration + ' s')
+              .join('\n'),
+          ]
+        : []),
       cue.notes,
       stackTrigger,
     ]
@@ -119,7 +129,9 @@ export function exportCueCsv(show: Show): string {
       .join(','),
   );
   const header =
-    'Show,Cue,Look,Start,Start (s),Length (s),Fade (s),BPM,Master (%),Active layers,Palettes,Recorded focus (No. pan / tilt),Notes,Live stack';
+    'Show,Cue,Look,Start,Start (s),Length (s),Fade (s),BPM,Master (%),Active layers,Palettes,Recorded focus (No. pan / tilt),' +
+    (multipart ? 'Transition (s),Cue parts (delay + duration),' : '') +
+    'Notes,Live stack';
   return '\uFEFF' + [header, ...rows, ''].join('\r\n');
 }
 

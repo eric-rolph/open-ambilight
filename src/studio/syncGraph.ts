@@ -1,3 +1,4 @@
+import { cueDuration } from './transition';
 import {syncTakeIndices} from './syncEdit';
 import {clamp,type Show} from './model';
 import {fps} from './timecode';
@@ -233,7 +234,7 @@ export class SyncGraph{
  c.fillRect(left,a,Math.max(1,size-1),d);
  c.fillStyle=ink+'35';c.fillRect(left,a,Math.max(1,size-1),d);
  c.fillStyle=ink;c.fillRect(left,a,Math.max(1,size-1),3);
- const f=s.cues[e.index].fade;
+ const f=cueDuration(s.cues[e.index]);
  if(f&&x(e.at+f)>left){c.fillStyle='#ffffff39';c.fillRect(left,a+d-3,Math.min(size-1,x(e.at+f)-left),3);}
  if(active){c.strokeStyle='#a4f6e6';c.lineWidth=1.5;c.strokeRect(left+.75,a+.75,Math.max(1,size-2),d-1.5);c.lineWidth=1;}
  c.font='600 12px Inter, sans-serif';c.fillStyle=active?'#e9fffb':'#f1f1f7';

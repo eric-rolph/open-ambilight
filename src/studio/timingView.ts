@@ -1,7 +1,7 @@
 import { icon, esc, pad, clock, opts, type Icon } from './ui';
 import { roles, groups, type Show } from './model';
 import { orders, available, lanes, inks, readRow, nameOf, inkOf, isLane, type Row } from './timingDesk';
-import type { Window } from './transition';
+import { cueDuration, detailLanes, type Window } from './transition';
 import { presets, preset } from './timingPlan';
 import { cameraAngles } from './gpu/camera';
 import { colorBand, phraseTag } from './motionView';
@@ -16,7 +16,7 @@ export const fmt = (v: number) => String(+v.toFixed(4));
 export const tiny = (v: number) => String(+v.toFixed(2));
 export const easeNames = { linear: 'Linear', smooth: 'Smooth', in: 'Ease in', out: 'Ease out', hold: 'Hold' };
 const hints = {
-  classic: 'Restore a single linear crossfade and clear individual timing',
+  classic: 'Restore a single linear crossfade and clear parts and individual timing',
   drift: 'Glide through color before reaching full intensity',
   sweep: 'Move first, then brighten from left to right',
   split: 'Bring both edges toward the middle',
@@ -29,15 +29,16 @@ const hints = {
 export function listRows(s: Show, i: number, source: Show) {
   return s.cues
     .map((q, j) => {
-      const cut = q.fade === 0;
+      const duration = cueDuration(q);
+      const cut = duration === 0;
       const touched =
         q !== source.cues[j] &&
         JSON.stringify([q.fade, q.transition]) !==
           JSON.stringify([source.cues[j].fade, source.cues[j].transition]);
-      const long = q.fade > available(s, j) + 1e-5;
+      const long = duration > available(s, j) + 1e-5;
       return `<button data-tcue="${j}" aria-pressed="${i === j}" title="${esc(q.name + ' · ' + q.notes)}" class="${long ? 'tm-long' : ''}">
  <small>${pad(j + 1)}</small><i style="background:${colorBand(q.layers[0])}"></i>
- <span><b>${esc(q.name)}</b><small>${clock(q.time, true)} · ${cut ? 'Cut' : tiny(q.fade) + ' s'}${q.transition && !cut ? ' · ' + presetLabel(q.transition) : ''}</small></span>${touched ? '<em aria-label="Edited"></em>' : long ? icon('Triangle', 13) : q.transition ? icon('AudioLines', 15) : ''}</button>`;
+ <span><b>${esc(q.name)}</b><small>${clock(q.time, true)} · ${cut ? 'Cut' : tiny(duration) + ' s'}${q.transition && !cut ? ' · ' + presetLabel(q.transition) : ''}</small></span>${touched ? '<em aria-label="Edited"></em>' : long ? icon('Triangle', 13) : q.transition ? icon('AudioLines', 15) : ''}</button>`;
     })
     .join('');
 }
@@ -73,12 +74,12 @@ export function timingView(s: Show, local: boolean, listen: boolean, title: stri
  </div>
  <div class="cm-side">
  <div class="cm-title"><label>Incoming cue${select('tm-current', 'Incoming cue', Object.fromEntries(phrase), '0')}</label><div id="cm-description"></div></div>
- <div class="cm-tabs">${b('tm-look', 'Design', 'SlidersHorizontal') + b('tm-fx', 'Fixtures', 'Spotlight') + b('tm-ai', local ? 'AI' : 'Direct', 'Sparkles') + b('tm-file', 'Share', 'FolderOpen')}</div>
+ <div class="cm-tabs">${b('tm-look', 'Design', 'SlidersHorizontal') + b('tm-fx', 'Fixtures', 'Spotlight') + b('tm-parts', 'Parts', 'Layers') + b('tm-ai', local ? 'AI' : 'Direct', 'Sparkles') + b('tm-file', 'Share', 'FolderOpen')}</div>
  <div class="cm-scroll">
  <div class="tm-common">
  <div class="tm-targets"><label>Edit${select('tm-batch', 'Which cues to change', { cue: 'This cue', section: 'Same section', phrase: 'Same phrase', range: 'Cue range', song: 'All cues' }, 'cue')}</label><span id="tm-count"></span></div>
  <div class="cm-pair" id="tm-range" hidden><label>First cue${num('tm-first', 'First cue', s.cues.length, 1, '1')}</label><label>Last cue${num('tm-last', 'Last cue', s.cues.length, 1, '1')}</label></div>
- <div class="cm-pair"><label>Fade time${num('tm-length', 'Fade time', 480)}</label>
+ <div class="cm-pair"><label>Base fade${num('tm-length', 'Base fade time', 480)}</label>
  <label>Units${select('tm-unit', 'Fade units', { seconds: 'Seconds', beats: 'Beats' }, 'seconds')}</label></div>
  <div class="tm-lengths">${['Cut', '1 beat', '2 beats', '4 beats', '8 beats'].map((v, n) => `<button type="button" data-beats="${n ? 2 ** (n - 1) : 0}">${v}</button>`).join('')}</div>
  <div role="status" id="tm-notice" hidden></div>
@@ -113,22 +114,42 @@ export function timingView(s: Show, local: boolean, listen: boolean, title: stri
  <small id="it-fan-note"></small></div>
  ${b('it-clear', 'Clear selected fixture timing', 'RotateCcw', 'cm-box')}
  </div>
+ <div id="tm-parts-panel" hidden>
+ <div class="pt-actions">${b('pt-add', 'Add part', 'Plus', 'cm-box') + b('pt-score', 'Score parts', 'Sparkles', 'cm-box', 'Replace parts on the selected cues using the music')}</div>
+ <small id="pt-empty">All parts start from one GO. Add one for a delayed color change or score parts from the music.</small>
+ <div id="pt-edit" hidden>
+ <div class="pt-name"><label>No.${num('pt-no', 'Part number', 99, 1, '1')}</label><label>Part name<input id="pt-name" maxlength="64" autocomplete="off"></label></div>
+ <div class="cm-pair"><label><span id="pt-dt">Delay</span>${num('pt-delay', 'Part delay')}</label><label><span id="pt-ft">Fade</span>${num('pt-duration', 'Part duration')}</label></div>
+ <div class="pt-time">${select('pt-ease', 'Part curve', easeNames, 'smooth')}<span id="pt-end"></span></div>
+ <div class="pt-line"><b>Attributes</b><small id="pt-amount"></small></div>
+ <div id="pt-keys">${detailLanes.map((k) => `<button data-pt-key="${k}" style="--tone:${inkOf(k)}" type="button">${nameOf(k)}</button>`).join('')}</div>
+ <div class="pt-line"><label for="pt-range">Fixture numbers</label><small id="pt-count"></small></div>
+ <input id="pt-range" type="text" autocomplete="off" placeholder="1-6, 10" spellcheck="false">
+ <div class="pt-actions">${select('pt-group', 'Assign fixtures by group', { manual: 'Choose group…', all: 'All fixtures', picked: 'Fixture selection', ...groups }, 'manual') + b('pt-open', 'Fine timing', 'Spotlight', 'cm-box', 'Edit this part’s individual fixtures')}</div>
+ <small id="pt-help"></small>
+ ${b('pt-release', 'Clear fine timing', 'RotateCcw', 'cm-box', 'Remove individual windows only for the fixtures and attributes in this part')}
+ <div class="pt-actions">${b('pt-split', 'Split bank', 'Layers', 'cm-box', 'Move the second half of these fixtures into a new part') + b('pt-delete', 'Remove', 'Trash2', 'cm-box', 'Remove this part from the selected cues')}</div>
+ </div>
+ <small id="pt-score-help">Score parts replaces the parts on each selected cue. Individual edits stay inside their assigned parts.</small>
+ </div>
  <div id="tm-ai-panel" hidden>
  <label>Direction<textarea rows="2" id="tm-brief" placeholder="Move first, then bring up intensity over two seconds." maxlength="1550"></textarea></label>
  ${b('tm-ask', local ? 'Draft with AI' : 'Draft commands', 'Sparkles', 'cm-ai-button')}
- ${local ? '<small>Model input · direction, section, tempo, cue count, timing and fixture numbers</small>' : '<small>Built-in phrases work offline. Try “Delay color until 60 percent, snap the beam at 75 percent”. Freeform AI runs in the local launcher.</small>'}
+ ${local ? '<small>Model input · direction, section, tempo, cue count, timing, part names and fixture numbers</small>' : '<small>Built-in phrases work offline. Try “Delay color until 60 percent, snap the beam at 75 percent”. Freeform AI runs in the local launcher.</small>'}
  <p id="tm-feedback" role="status" hidden></p>
  <div class="cm-action">${b('tm-move', 'Move first', undefined, 'cm-box') + b('tm-rise', 'Build', undefined, 'cm-box') + b('tm-fan', 'Fan out', undefined, 'cm-box')}</div>
  <div class="it-request"><small id="it-request-label"></small>${b('it-example', 'Use selection', undefined, 'cm-box', 'Draft a fixture command for the selection')}</div>
+ ${b('pt-example', 'Retime a part', 'Layers', 'cm-box', 'Prepare a part timing example for the current cue')}
  <label>Timing commands<textarea id="tm-lines" rows="5" spellcheck="false" placeholder="fade 4 beats&#10;wave left 40&#10;lane up 50 100 smooth"></textarea></label>
  ${b('tm-run', 'Preview on selection', 'Play', 'cm-main')}
  <details><summary>Command reference</summary><p>Place preset first to replace timing. Use classic, drift, sweep, split, bloom, chase, snap, settle or score. Omit it to keep other lanes.</p><p>fade 4 beats or fade 2 seconds. wave left 40 starts on the left with 40% stagger. Orders include ${Object.keys(orders).join(', ')}.</p>
- <p>fixture 1-6 iris 20 70 smooth runs the iris from 20% to 70% of the entire fade. Enter seconds or beats as 0.1s 0.4s or 0b 1b. Use up, down, color, position, beam, pan, tilt, zoom, iris, frost, framing or gobo. Use fixture 2 pan clear to release pan, or fixture 2 all clear to release every row. Use fixture 1-6 pan score for musical timing. For a wave, fixture 1-6 pan fan left 45 spreads starts across 45% of the fade. Classic clears individual timing too.</p>
+ <p>fixture 1-6 iris 20 70 smooth runs the iris from 20% to 70% of the entire fade. Enter seconds or beats as 0.1s 0.4s or 0b 1b. Use up, down, color, position, beam, pan, tilt, zoom, iris, frost, framing or gobo. Use fixture 2 pan clear to release pan, or fixture 2 all clear to release every row. Use fixture 1-6 pan score for musical timing. For a wave, fixture 1-6 pan fan left 45 spreads starts across 45% of the fade. Individual windows use the assigned part’s duration when present. Classic clears parts and individual timing.</p>
+ <p>part 1 1-6 pan,tilt 0.5s 4s smooth name Cross stage creates or replaces part 1. Use a group or all in place of fixture numbers. Each fixture attribute can belong to only one part. Use part 1 time 1s 3s to change its delay and duration. Use part 1 clear to remove it. Use part score to replace parts using the music.</p>
  <p>lane position 0 60 smooth sets the start and end percentages. Lanes are up, down, color, position and beam. Use linear, smooth, in, out or hold. group wings 20 90 sets the span for a group. Groups include ${roles.join(', ')}.</p></details>
  </div>
  <div id="tm-file-panel" hidden>
  <h3>Reuse a transition</h3>
- <p>Copy the current cue’s fade, stagger, groups, lanes and individual windows. Individual windows require the same fixture IDs. Paste onto the selected cues. Pasting keeps the duration in seconds.</p>
+ <p>Copy the current cue’s fade, stagger, groups, parts, lanes and individual windows. Parts and individual windows require the same fixture IDs. Paste onto the selected cues. Pasting keeps the duration in seconds.</p>
  <div class="cm-action">${b('tm-copy', 'Copy', 'Copy', 'cm-box') + b('tm-paste', 'Paste', 'Layers', 'cm-box')}</div>
  ${b('tm-export', 'Save timing file', 'Download', 'cm-box') + b('tm-import', 'Open timing file', 'FolderOpen', 'cm-box')}<input hidden id="tm-upload" type="file" accept=".json">
  <p id="tm-clipboard"></p>
@@ -136,10 +157,12 @@ export function timingView(s: Show, local: boolean, listen: boolean, title: stri
  ${b('tm-csv', 'Timing sheet · CSV', 'FileText', 'cm-box')}
  </div></div></div>
  <div class="cm-dock tm-dock">
- <div class="tm-modes"><div class="cm-segment">${b('tm-attributes', 'Attributes') + b('tm-groups', 'Groups') + b('tm-individual', 'Fixtures') + b('tm-trace', 'Inspect')}</div><div id="it-bank-wrap" hidden>${select('it-bank', 'Fixture timing lanes', { levels: 'Main', position: 'Position', optics: 'Beam' }, 'levels')}<span id="it-id"></span></div><span id="tm-elapsed"></span><span class="cm-flex"></span>
+ <div class="tm-modes"><div class="cm-segment">${b('tm-attributes', 'Attributes') + b('tm-groups', 'Groups') + b('tm-individual', 'Fixtures') + b('tm-parallel', 'Parts') + b('tm-trace', 'Inspect')}</div><div id="it-bank-wrap" hidden>${select('it-bank', 'Fixture timing lanes', { levels: 'Main', position: 'Position', optics: 'Beam' }, 'levels')}<span id="it-id"></span></div><span id="tm-elapsed"></span><span class="cm-flex"></span>
  <span id="tm-reading" hidden></span><label hidden>Units${select('tm-measure', 'Inspect units', { seconds: 'Sec', beats: 'Beats', percent: '%' }, 'seconds')}</label>
  <label>Snap${select('tm-snap', 'Snap when dragging', { '0': 'Free', '.01': '1%', '.05': '5%', '.1': '10%', quarter: '¼ beat', beat: '1 beat' }, '.05')}</label>
  </div>
+ <div id="pt-chart" hidden><div id="pt-axis"><div id="pt-scale"></div><i id="pt-hand"></i><i id="pt-limit" hidden></i></div><div id="pt-rows"></div></div>
+ <div id="pt-foot" hidden><b id="pt-tag"></b><span id="pt-summary"></span><span class="cm-flex"></span>${b('pt-seek', 'Start', 'SkipBack', 'cm-box', 'Seek to part start') + b('pt-finish', 'End', 'SkipForward', 'cm-box', 'Seek to part end')}</div>
  <div class="tm-schedule" id="tm-schedule"><div id="tm-axis"><div id="tm-scale"></div><i id="tm-hand"></i></div><div id="tm-rows"></div></div>
  <div class="tm-exact" id="tm-fields"><b id="tm-label"></b>
  <label>Start${num('tm-start', 'Start', 480)}</label><label>End${num('tm-end', 'End', 480)}</label>
@@ -175,6 +198,7 @@ const matches = new Map(
 export const identify = (t: Plan) => matches.get(signature(t));
 function presetLabel(t: Plan) {
   const id = identify(t);
+  if (t?.parts) return t.parts.length + (t.parts.length === 1 ? ' part' : ' parts');
   if (t?.individual) return Object.keys(t.individual).length + ' timed';
   return id ? presets[id] : 'Custom';
 }

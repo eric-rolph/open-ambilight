@@ -1688,13 +1688,16 @@ def _balance_grammar(brief, context):
 def _cue_timing_rules(brief, context):
     """Reuse Direct's strict timing rules. A cue selector and a fixture
     selector belong to different spaces and neither may be changed by AI."""
-    timing = re.search(r"\btiming (?:fixtures?|wave|lane|group|preset|fade)\b", brief, re.I)
+    timing = re.search(r"\btiming (?:fixtures?|wave|lane|group|preset|fade|part)\b", brief, re.I)
+    multipart = re.search(r"(?:^|[\n;] *)(?:please )?(?:(?:(?:on|for) )?cues? #?" + CUE +
+                          r",? )?(?:(?:add|create|set|use|make|clear|remove|retime|rename) )?(?:cue )?part (?:\d+|all|score)\b"
+                          r"|\b(?:score|design|compose|remove|clear) (?:all |the )?(?:cue )?parts\b", brief, re.I)
     natural = (re.search(r"\bfixtures?\b", brief, re.I) and
                re.search(r"\b(?:snap|delay|finish|fan)\b.*\b(?:at|until|by)\b|\btiming\b|"
                          r"\bscore (?:pan|tilt|zoom|iris|frost|framing|gobo|position|colou?r|beam|up|down)\b|"
                          r"\b(?:pan|tilt|zoom|iris|frost|framing|gobo|position|colou?r|beam|up|down) "
                          r"from [0-9.]+(?:%|s|b)? to [0-9.]+(?:%|s|b)", brief, re.I))
-    if not (timing or natural):
+    if not (timing or natural or multipart):
         return
     if __package__:
         from .timing_plan import _rules
@@ -1704,13 +1707,16 @@ def _cue_timing_rules(brief, context):
     show = re.search(r"(?:^|\n)Show ([0-9]+(?:\.[0-9]+)?) BPM, [^\n]*?, (\d{1,3}) cues, (\d{1,4}) fixtures, venue ", context)
     if show:
         summary.update(bpm=float(show[1]), fixtures=int(show[3]))
+    groups = re.search(r"(?:^|\n)Fixture groups ([^\n]*)", context)
+    if groups:
+        summary["groups"] = re.findall(r"\b" + GROUP + r" \(\d+\)", groups[1])
     selected = re.match(r"All numbers start at 1\. Current cue \d+ layer \d+, selected fixture (\d+)\.", context)
     if selected:
         summary["selection"] = selected[1]
     rules = []
     old = context.partition("\nPrevious draft:\n")[2]
     for line in old.splitlines():
-        if not re.fullmatch(CUE_PREFIX + r"timing [a-z0-9 ,.%-]+", line):
+        if not re.fullmatch(CUE_PREFIX + r"timing (?:[a-z0-9 ,.%-]+|part [\w ,.&'()-]+)", line):
             raise ValueError("Start a separate cue timing draft or add a command line.")
         rules.append(_literal_pattern(line))
     for line in re.split(r"[\n;]", brief.strip().rstrip(".!?")):
@@ -1793,7 +1799,9 @@ def suggest_plan(data, model, complete, model_error):
         prompt = ("Return the cue timing edits below, exactly once in order. Preserve each cue, "
                   "fixture selection and both endpoints. For alternatives in parentheses choose one "
                   "easing appropriate to the requested mood. Use smooth for a soft arrival and out "
-                  "to move early. Individual times are fractions of the full cue fade.\n" +
+                  "to move early. Choose a stretch percentage for the song section. Higher is slower. "
+                  "Individual timing runs within its assigned part or the base fade. "
+                  "Part times are delay then duration. Never change a part number, name or units.\n" +
                   "\n".join(set_rules).replace("[.]", "."))
     elif (set_rules := show_arc_rules(data["brief"], data["context"], MAX_ACTIONS)):
         arc = True

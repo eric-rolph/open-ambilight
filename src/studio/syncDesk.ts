@@ -1,3 +1,4 @@
+import { cueDuration } from './transition';
 import { type Show, clamp, validateShow } from './model';
 import { validateEffects, fxKinds } from './fx';
 import { validateExecutors } from './executors';
@@ -63,7 +64,7 @@ export function events(s: Show, kind: Kind): Strip[] {
       end: s.cues[index + 1]?.time ?? s.duration,
       label: c.name,
       color: cueInk(c),
-      hint: c.fade ? stamp(c.fade) + ' s fade' : 'Cut',
+      hint: cueDuration(c) ? stamp(cueDuration(c)) + ' s fade' : 'Cut',
       enabled: true,
     }));
   if (kind === 'fx')

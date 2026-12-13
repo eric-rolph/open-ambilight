@@ -229,6 +229,7 @@ describe('Timing transfers and edits', () => {
           count: 2,
           fixtures: s.fixtures.length,
           scene: 'drop',
+          groups: [...new Set(s.fixtures.map((f) => f.group))],
           fade: s.cues[1].fade,
           order: 'edges',
           stagger: 37.5,

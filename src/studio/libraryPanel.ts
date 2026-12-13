@@ -1,3 +1,4 @@
+import { cueDuration } from './transition';
 import { byId, esc, icon, dialog, pad, clock } from './ui';
 import { validateShow, clamp, type Show } from './model';
 import { cameraAngles } from './gpu/camera';
@@ -135,7 +136,7 @@ export function openLibrary(
   });
   function resetTime() {
     const { len } = times();
-    age = Math.min(len * 0.45, draft.cues[index].fade + 0.45);
+    age = Math.min(len * 0.45, cueDuration(draft.cues[index]) + 0.45);
     last = 0;
   }
   resetTime();

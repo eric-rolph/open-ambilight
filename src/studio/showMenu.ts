@@ -219,6 +219,7 @@ const groups: { name: string; items: Command[] }[] = [
         'demo story analysis music lighting',
       ],
       ['syncDemo', 'AudioWaveform', 'Timecode', 'Line up the drop', '', 'ltc clock'],
+      ['partsDemo','Rows3','After the downbeat','Multipart cues','','demo music cue part delay follow fade independent timing'],
       ['individualDemo','Spotlight','Crossing beams','Fixture timing','','demo individual discreet discrete timing fade fixture pan tilt'],
       ['timingDemo', 'Rows3', 'Fades', 'Festival cue timing', '', 'demo fade timing'],
       [

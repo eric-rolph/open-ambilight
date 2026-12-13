@@ -2,7 +2,8 @@ import { frameDescription } from './framing';
 import { validateEffects } from './fx';
 import { fixtureNumbers, numberIn, validateShow, type Cue, type Show } from './model';
 import { modes, mixes, pageSize, type Executor } from './executors';
-import { detailLanes } from './transition';
+import { cueDuration, detailLanes } from './transition';
+import { individualClocks, partOwners, partRows, stepScale } from './partClocks';
 import { allUses, libraryKinds, type LibraryEntry } from './library';
 import { balanceZones } from './balance';
 import { balanceRows } from './bundleBalance';
@@ -25,24 +26,62 @@ function csv(header: string, rows: (string | number)[][]) {
   return '\uFEFF' + [header, ...rows.map((row) => row.map(quote).join(',')), ''].join('\r\n');
 }
 
+const fixed = (v: number) => +v.toFixed(6);
+
+/** Preserve the editable times as well as the actual windows after chase compression. */
+export function cuePartsCsv(show: Show, limit = Infinity): string | undefined {
+  validateShow(show);
+  const rows = [
+    '\uFEFFCue,Playback slot,Step,Look,Part,Part name,Fixture numbers,Attributes,Easing,Base fade s,Stored delay s,Stored duration s,Window start s,Window duration s,Window end s,Transition end s',
+  ];
+  let size = rows[0].length + 2;
+  for (const { number, slot, cue, part, scale, fixtures } of partRows(show)) {
+    const row = [
+      slot === undefined ? number : '',
+      slot ?? '',
+      slot === undefined ? '' : number,
+      cue.name,
+      part.number,
+      part.name,
+      fixtures,
+      part.lanes.join(', '),
+      part.ease,
+      fixed(cue.fade),
+      fixed(part.delay),
+      fixed(part.duration),
+      fixed(scale * part.delay),
+      fixed(scale * part.duration),
+      fixed(scale * (part.delay + part.duration)),
+      fixed(scale * cueDuration(cue)),
+    ]
+      .map(quote)
+      .join(',');
+    size += row.length + 2;
+    if (size > limit) return;
+    rows.push(row);
+  }
+  return rows.length > 1 ? rows.join('\r\n') + '\r\n' : '';
+}
+
 /** Only authored overrides. Times apply on an incoming fade, not on an initial GO.
  * A chase step cannot fade longer than its beat span. */
 export function individualTimingCsv(show: Show, limit = Infinity): string | undefined {
   validateShow(show);
   const numbers = new Map(show.fixtures.map((f, i) => [f.id, i + 1]));
+  const multipart =
+    show.cues.some((c) => c.transition?.parts) ||
+    show.executors?.some((x) => x.steps.some((c) => c.transition?.parts));
   const rows = [
-    '\uFEFFCue,Playback slot,Step,Name,Fixture number,Fixture ID,Fixture name,Attribute,Easing,Start %,End %,Fade s,Delay s,Duration s',
+    '\uFEFFCue,Playback slot,Step,Name,Fixture number,Fixture ID,Fixture name,Attribute,Easing,Start %,End %,Fade s,Delay s,Duration s' +
+      (multipart ? ',Part,Applies to,Window start s' : ''),
   ];
-  let size = 0;
-  const fixed = (v: number) => +v.toFixed(6);
+  let size = rows[0].length + 2;
   function collect(cues: Cue[], playback?: Executor) {
     for (const [i, cue] of cues.entries()) {
       const timing = cue.transition?.individual;
       if (!timing) continue;
-      const fade =
-        !playback || playback.mode === 'manual'
-          ? cue.fade
-          : Math.min(cue.fade, (60 * playback.beat) / show.bpm);
+      const owners = partOwners(cue.transition);
+      const scale = stepScale(cue, show.bpm, playback);
       const ids = Object.keys(timing).sort((a, b) => numbers.get(a)! - numbers.get(b)!);
       for (const id of ids) {
         const n = numbers.get(id)!;
@@ -50,27 +89,37 @@ export function individualTimingCsv(show: Show, limit = Infinity): string | unde
           const w = timing[id][key];
           if (!w) continue;
           const start = w.ease === 'hold' ? w.end : w.start;
-          const row = [
-            playback ? '' : i + 1,
-            playback?.slot ?? '',
-            playback ? i + 1 : '',
-            cue.name,
-            n,
-            id,
-            show.fixtures[n - 1].name,
-            key,
-            w.ease,
-            fixed(100 * w.start),
-            fixed(100 * w.end),
-            fixed(fade),
-            fixed(fade * start),
-            fixed(fade * (w.end - start)),
-          ]
-            .map(quote)
-            .join(',');
-          size += row.length + 2;
-          if (size > limit) return false;
-          rows.push(row);
+          const clocks = individualClocks(cue, id, key, owners);
+          // Preserve a fully overridden family on the sheet as stored data.
+          // Its child rows alone carry the effective timing.
+          if (!clocks.length) clocks.push({ delay: 0, duration: cue.fade, lanes: [] });
+          for (const { part, delay, duration, lanes } of clocks) {
+            const fade = scale * duration;
+            const row = [
+              playback ? '' : i + 1,
+              playback?.slot ?? '',
+              playback ? i + 1 : '',
+              cue.name,
+              n,
+              id,
+              show.fixtures[n - 1].name,
+              key,
+              w.ease,
+              fixed(100 * w.start),
+              fixed(100 * w.end),
+              fixed(fade),
+              lanes.length || !multipart ? fixed(scale * delay + fade * start) : '',
+              lanes.length || !multipart ? fixed(fade * (w.end - start)) : '',
+              ...(multipart
+                ? [part?.number ?? '', lanes.join(', ') || 'Overridden', fixed(scale * delay)]
+                : []),
+            ]
+              .map(quote)
+              .join(',');
+            size += row.length + 2;
+            if (size > limit) return false;
+            rows.push(row);
+          }
         }
       }
     }
@@ -171,8 +220,10 @@ export function playbacksCsv(show: Show): string {
   for (const { executor } of show.take ?? []) counts.set(executor, (counts.get(executor) ?? 0) + 1);
   const numbers = new Map(show.fixtures.map((fixture, i) => [fixture.id, i + 1]));
   const bank = [...(show.executors ?? [])].sort((a, b) => a.slot - b.slot);
+  const multipart = bank.some((x) => x.steps.some((c) => c.transition?.parts));
   return csv(
-    'Page,Slot,Playback,Mode,Beats per step,Level (%),Attack (s),Release (s),Blend,Motion,Exclusive group,Step,Scene,Layer targets,Focus (pan / tilt),Notes,Take events per playback',
+    'Page,Slot,Playback,Mode,Beats per step,Level (%),Attack (s),Release (s),Blend,Motion,Exclusive group,Step,Scene,Layer targets,Focus (pan / tilt),Notes,Take events per playback' +
+      (multipart ? ',Cue parts,Stored transition s,Step transition s' : ''),
     bank.flatMap((x) =>
       x.steps.map((cue, i) => [
         Math.ceil(x.slot / pageSize),
@@ -204,6 +255,13 @@ export function playbacksCsv(show: Show): string {
           .join(' | '),
         cue.notes,
         counts.get(x.id) ?? 0,
+        ...(multipart
+          ? [
+              cue.transition?.parts?.length ?? 0,
+              fixed(cueDuration(cue)),
+              fixed(cueDuration(cue) * stepScale(cue, show.bpm, x)),
+            ]
+          : []),
       ]),
     ),
   );

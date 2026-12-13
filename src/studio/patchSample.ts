@@ -2,6 +2,7 @@ import { ShowEngine } from './engine';
 import { clamp, validateShow, type Show } from './model';
 import { NIGHTFALL_LENGTH, Nightfall } from './nightfall';
 import { buildPatch, encodeDmx, MAX_UNIVERSE, type Patch } from './patch';
+import { cueDuration } from './transition';
 
 /** An offline timeline sample with the same demo analysis as Studio's cue
  * previews. No live overrides, recorded playbacks or prior motor history. */
@@ -33,6 +34,7 @@ export function previewCue(
   const end = show.cues[cueIndex + 1]?.time ?? show.duration;
   const cueAge = (end - cue.time) * fraction,
     time = cue.time + cueAge;
+  const duration = cueDuration(cue);
   const song = new Nightfall(Math.round(show.bpm));
   const engine = new ShowEngine();
   engine.prepare(show.fixtures);
@@ -42,7 +44,7 @@ export function previewCue(
     previous,
     time,
     cueAge,
-    mix: previous && cue.fade ? clamp(cueAge / cue.fade) : 1,
+    mix: previous && duration ? clamp(cueAge / duration) : 1,
     audio: song.analysis((time * NIGHTFALL_LENGTH) / show.duration, 1),
     // Blackout means cutting the sampled frame, retaining its current aim.
     blackout: false,

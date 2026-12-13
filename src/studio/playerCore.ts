@@ -4,6 +4,7 @@ import { ShowEngine, type Frame } from './engine';
 import { PlaybackRack } from './executorRuntime';
 import { clamp, cueAt, validateShow, type Show } from './model';
 import { buildPatch, type Patch } from './patch';
+import { cueDuration } from './transition';
 
 export type PlayerMode = 'timeline' | 'stack';
 type State = 'ready' | 'playing' | 'paused' | 'ended' | 'stopped';
@@ -65,7 +66,8 @@ export class PlayerCore {
   private mix(i: number) {
     if (this.stack) return this.stack.mix;
     const cue = this.show.cues[i];
-    return i && cue.fade ? clamp((this.timeline - cue.time) / cue.fade) : 1;
+    const duration = cueDuration(cue);
+    return i && duration ? clamp((this.timeline - cue.time) / duration) : 1;
   }
 
   status() {

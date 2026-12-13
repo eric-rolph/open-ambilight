@@ -4,6 +4,8 @@ import { movementPriority, pointAim } from './heads';
 import { PlaybackRack } from './executorRuntime';
 import { inZone, type BalanceZone } from './balance';
 import type { Patch } from './patch';
+import { cueDuration } from './transition';
+import { stepScale } from './partClocks';
 
 export interface PreflightItem {
   severity: 'error' | 'review' | 'info';
@@ -272,6 +274,7 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
     const name = '#' + (cueIndex + 1) + ' · ' + cue.name;
     const next = s.cues[cueIndex + 1];
     const available = (next?.time ?? s.duration) - cue.time;
+    const duration = cueDuration(cue);
     const trigger = cue.trigger;
     if (trigger && !cueIndex)
       add(
@@ -283,17 +286,27 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
     else if (trigger?.kind === 'hit') liveHits.push(cueIndex);
     else if (trigger?.kind === 'time' || trigger?.kind === 'beats') {
       const delay = trigger.kind === 'time' ? trigger.value : (trigger.value * 60) / s.bpm;
-      if (delay + 1e-6 < s.cues[cueIndex - 1].fade) interrupted.push(cueIndex);
+      if (delay + 1e-6 < cueDuration(s.cues[cueIndex - 1])) interrupted.push(cueIndex);
     }
     if (available <= 0 || (cueIndex === 0 && cue.time !== 0))
       add('error', 'Cue timing is invalid', name + ' · Check the start time and cue order.', { cueIndex });
-    else if (cue.fade > available + 1e-6)
+    else if (duration > available + 1e-6) {
+      const late = cue.transition?.parts
+        ?.filter((p) => p.delay + p.duration > available + 1e-6)
+        .map((p) => 'Part ' + p.number + ' ' + p.name);
       add(
         'review',
         'Fade extends past ' + (next ? 'the next cue' : 'the show end'),
-        name + ' · ' + cue.fade + ' s fade with ' + Number(available.toFixed(3)) + ' s available.',
+        name +
+          ' · ' +
+          Number(duration.toFixed(6)) +
+          ' s fade with ' +
+          Number(available.toFixed(3)) +
+          ' s available.' +
+          (late?.length ? ' Check ' + examples(late) + '.' : ''),
         { cueIndex },
       );
+    }
     const missing: string[] = [],
       inactive: string[] = [];
     let source = false,
@@ -356,7 +369,7 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
         s.bpm +
         ' BPM, ' +
         numbers(interrupted) +
-        ' can start before the previous fade ends. Use Follow to wait for completion.',
+        ' can start before the previous fade or its parts end. Use Follow to wait for completion.',
       { cueIndex: interrupted[0] },
     );
   if (liveHits.length)
@@ -385,9 +398,22 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
       { cueIndex: house[0] },
     );
   const paletteNames = new Map(s.library?.map((e) => [e.id, e.name]));
+  const compressed: string[] = [];
+  const idleParts: string[] = [];
   for (const x of s.executors ?? []) {
     for (const [index, step] of x.steps.entries()) {
       const label = 'Slot ' + x.slot + ' · Step ' + (index + 1) + ' · ' + step.name;
+      if (step.transition?.parts) {
+        const scale = stepScale(step, s.bpm, x);
+        if (scale < 1 - 1e-6) compressed.push(label + ' (' + Number((scale * 100).toFixed(2)) + '%)');
+        if (
+          !x.motion &&
+          step.transition.parts.some((p) =>
+            p.lanes.some((lane) => lane !== 'color' && lane !== 'up' && lane !== 'down'),
+          )
+        )
+          idleParts.push(label);
+      }
       if (x.motion) checkPoints(step, label);
       else {
         const linked = motionPaletteLinks(step);
@@ -433,6 +459,22 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
         );
     }
   }
+  if (compressed.length)
+    add(
+      'review',
+      'Chase compresses cue parts',
+      examples(compressed) +
+        '. Part delays and durations scale together to fit the step at ' +
+        s.bpm +
+        ' BPM.',
+    );
+  if (idleParts.length)
+    add(
+      'review',
+      'Playback parts with motion off',
+      examples(idleParts) +
+        '. Position and beam parts still occupy time. Enable Drive movement to use those attributes.',
+    );
   if (s.take?.length) {
     const rack = new PlaybackRack();
     rack.read(s, s.duration);

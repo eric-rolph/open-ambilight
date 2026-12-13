@@ -1,6 +1,9 @@
 import type { StageGroupRole } from '../types';
-import { clamp, groups, roles, type Show, type Cue, validateShow } from './model';
+import { individualClocks, leafLanes, partOwners } from './partClocks';
+import { clamp, groups, fixtureNumbers, roles, type Show, type Cue, validateShow } from './model';
 import {
+  cueDuration,
+  partFor,
   type Transition,
   type Wave,
   type Lane,
@@ -11,7 +14,7 @@ import {
   waveRank,
   validateTransition,
 } from './transition';
-import { scoreTiming, preset, timingBudget } from './timingPlan';
+import { scoreTiming, preset, partBrief, timingBudget } from './timingPlan';
 import { roleFor } from './figures';
 import { section } from './revision';
 import { motionExample } from './motionEdit';
@@ -123,7 +126,7 @@ export function readTiming(raw: string, fixtureIds?: ReadonlySet<string>): Timin
   )
     throw Error('Choose a Studio timing file.');
   validateTransition(obj.transition, fixtureIds);
-  if (!obj.transition.individual && raw.length > 16384)
+  if (!obj.transition.individual && !obj.transition.parts && raw.length > 16384)
     throw Error('A shared timing file must fit in 16 KiB.');
   return obj;
 }
@@ -145,7 +148,7 @@ export function modifyTiming(
     const next = fn(q.transition ?? {}, q);
     validateTransition(
       next,
-      next.individual ? (fixtureIds ??= new Set(show.fixtures.map((f) => f.id))) : undefined,
+      next.individual || next.parts ? (fixtureIds ??= new Set(show.fixtures.map((f) => f.id))) : undefined,
     );
     const serialized = JSON.stringify(next);
     account?.({ ...q, fade: fade ?? q.fade, transition: Object.keys(next).length ? next : undefined });
@@ -180,6 +183,8 @@ export function timingBrief(s: Show, i: number, ids: number[], selection?: strin
       fixtures: s.fixtures.length,
       ...(selection && selection.length <= 160 ? { selection } : {}),
       scene: roleFor(q),
+      groups: [...new Set(s.fixtures.map((f) => f.group))],
+      parts: partBrief(t, s.fixtures),
       fade: q.fade,
       order: t?.order ?? 'together',
       stagger: round((t?.stagger ?? 0) * 100),
@@ -240,7 +245,22 @@ function schedule(t: Transition | undefined, lane: Lane, group: StageGroupRole, 
 export function laneBounds(show: Show, q: Cue, key: DetailLane, ordinal: number, pixel = 0): Window {
   const own = individualWindow(q.transition, show.fixtures[ordinal].id, key);
   if (own) return { ...own };
+  const part = partFor(q.transition, show.fixtures[ordinal].id, key);
   const lane = familyOf(key);
+  if (part) {
+    const order = q.transition?.order ?? 'together';
+    const wave =
+      show.fixtures.length === 1 &&
+      show.fixtures[0].kind === 'strip' &&
+      show.fixtures[0].ledCount > 1 &&
+      order !== 'together' &&
+      lane !== 'beam' &&
+      lane !== 'position'
+        ? (q.transition?.stagger ?? 0)
+        : 0;
+    const start = wave * fixtureRank(show, order, ordinal, lane, pixel);
+    return { start, end: start + 1 - wave, ease: part.ease };
+  }
   const order = q.transition?.order ?? 'together';
   return schedule(
     q.transition,
@@ -248,6 +268,23 @@ export function laneBounds(show: Show, q: Cue, key: DetailLane, ordinal: number,
     show.fixtures[ordinal].group,
     fixtureRank(show, order, ordinal, lane, pixel),
   );
+}
+
+export function laneClock(q: Cue, id: string, key: DetailLane) {
+  const part = partFor(q.transition, id, key);
+  const split =
+    !!q.transition?.parts && !part && leafLanes(key).some((child) => !!partFor(q.transition, id, child));
+  return { part, delay: part?.delay ?? 0, duration: part?.duration ?? q.fade, split };
+}
+
+/** Convert a fixture's local window into fractions of the whole incoming cue,
+ * so the Inspect ruler, live meter and selection graph share the same GO. */
+export function wallWindow(q: Cue, id: string, key: DetailLane, w: Window): Window {
+  if (!q.transition?.parts) return w;
+  const { delay, duration } = laneClock(q, id, key);
+  const span = cueDuration(q);
+  const at = (n: number) => (span ? clamp((delay + duration * n) / span) : 0);
+  return { start: at(w.start), end: at(w.end), ease: w.ease };
 }
 
 /** Cache actual occupied extrema by order. Preserve original ordinals across muted fixtures.
@@ -271,7 +308,8 @@ export function timingCsv(show: Show) {
   const header =
     'Cue,Name,Start s,Fade s,Before next s,Group,Attribute,Easing,Wave,Stagger %,Earliest delay s,Duration s,Latest end s';
   const ordinal = new Map(show.fixtures.map((f, k) => [f.id, k]));
-  const individual = show.cues.some((q) => q.transition?.individual);
+  const multipart = show.cues.some((q) => q.transition?.parts);
+  const individual = multipart || show.cues.some((q) => q.transition?.individual);
   const rows = [header + (individual ? ',Source,Fixture,Fixture name' : '')];
   const cache = new Map<Wave, ReturnType<typeof occupied>>();
   show.cues.forEach((q, i) => {
@@ -311,6 +349,32 @@ export function timingCsv(show: Show) {
         );
       }
     }
+    for (const part of t?.parts ?? []) {
+      const delay = part.delay + (part.ease === 'hold' ? part.duration : 0);
+      rows.push(
+        [
+          i + 1,
+          q.name,
+          q.time,
+          q.fade,
+          available(show, i),
+          part.name,
+          part.lanes.map(nameOf).join(' + '),
+          part.ease,
+          show.fixtures.length === 1 ? orders[order] : 'Together',
+          show.fixtures.length === 1 ? offset * 100 : 0,
+          delay,
+          part.ease === 'hold' ? 0 : part.duration,
+          part.delay + part.duration,
+          'Part ' + part.number,
+          fixtureNumbers(part.fixtures, show.fixtures),
+          '',
+        ]
+          .map(safe)
+          .join(','),
+      );
+    }
+    const owners = partOwners(t);
     for (const [id, values] of Object.entries(t?.individual ?? {})) {
       const n = ordinal.get(id);
       if (n === undefined) throw Error('Timing fixture missing from this patch.');
@@ -319,28 +383,33 @@ export function timingCsv(show: Show) {
         const v = values[key];
         if (!v) continue;
         const start = v.ease === 'hold' ? v.end : v.start;
-        rows.push(
-          [
-            i + 1,
-            q.name,
-            q.time,
-            q.fade,
-            available(show, i),
-            groups[f.group],
-            detailNames[key],
-            v.ease,
-            'Individual',
-            0,
-            start * q.fade,
-            (v.end - start) * q.fade,
-            v.end * q.fade,
-            f.enabled ? 'Override' : 'Override · muted',
-            n + 1,
-            f.name,
-          ]
-            .map(safe)
-            .join(','),
-        );
+        const assignments = t?.parts
+          ? individualClocks(q, id, key, owners)
+          : [{ delay: 0, duration: q.fade, lanes: [key], part: undefined }];
+        for (const clock of assignments)
+          rows.push(
+            [
+              i + 1,
+              q.name,
+              q.time,
+              q.fade,
+              available(show, i),
+              groups[f.group],
+              clock.lanes.map(nameOf).join(' + '),
+              v.ease,
+              'Individual',
+              0,
+              clock.delay + start * clock.duration,
+              (v.end - start) * clock.duration,
+              clock.delay + v.end * clock.duration,
+              (f.enabled ? 'Override' : 'Override · muted') +
+                (clock.part ? ' · Part ' + clock.part.number : ''),
+              n + 1,
+              f.name,
+            ]
+              .map(safe)
+              .join(','),
+          );
       }
     }
   });

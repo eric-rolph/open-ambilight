@@ -12,10 +12,56 @@ Open [Crossing lines on 400 fixtures](https://eric-rolph.github.io/open-ambiligh
 
 Space pauses and resumes. Left and right step through the fade in 2.5% increments. Shift with either arrow changes cue. Escape cancels an active drag. To hear the transition against an imported track, relink the recording first. Nightfall uses a generated test signal.
 
+## Program multipart cues
+
+Open [After the downbeat on 400 fixtures](https://eric-rolph.github.io/open-ambilight/?show=parts&cue=4) or [Color tide on a 120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=parts&cue=4&rig=strip). Both use the Nightfall rehearsal track. In Studio press **I** and choose **Parts** to work on your own show.
+
+**One GO starts every part.** Each part owns a set of attributes on specific fixtures. Studio keeps the destination values in the existing cue. The part decides when those values change. The shaded **Base fade** row covers everything left unassigned. The overall transition lasts until the base fade and every part have finished. A zero base fade still lets a delayed part run.
+
+### Rehearse the handoff
+
+Pause cue 4 and set **Fade only** and **Units → Beats**. The base fade ends at beat 2. On the concert rig, the 96 overhead heads cross for eight beats. Their irises start opening at beat 4 and finish by beat 10. Select **Open iris** and use **Start** and **End** to check the selected fixture’s actual preview values. The percentage on a part row shows its clock. A fixture can reach its target earlier.
+
+| Cue 4 at 128 BPM | Time from GO | What to check |
+| --- | ---: | --- |
+| Base fade finishes | 0.9375 s | The part rows are still running. |
+| Iris starts | 1.875 s | The first fixture still reads 25% in this preview. |
+| Middle of the transition | 2.34375 s | The first iris reads 75%. Other heads have different delays. |
+| Longest part finishes | 4.6875 s | Follow starts counting its 2.8125 s wait. |
+| Cue 5 | 7.5 s | The stack takes the next cue. |
+
+On the strip, **Color tide** starts after one beat and lasts seven. Its 20–78% individual color window runs from 1.125 to 3.028125 seconds after GO. Brightening and dimming each have their own part. **Fine timing** opens the selected fixtures on the first attribute in the part. The ruler shows the whole cue. Start and End fields use offsets inside that part. **Inspect** shows absolute times from GO for an individual fixture or pixel.
+
+### Build and revise
+
+1. Select **Add part**. Studio chooses an available attribute and captures the unassigned fixtures. Set a name, number, attributes and fixture numbers. Use **Choose group** to capture the current members, or select **Fixture selection** to use the fixtures you last selected in the timing desk. Patch numbers can include ranges, such as `1-6,10`.
+2. Drag a bar to delay the entire change. Drag either end to trim it. Escape cancels the drag. Choose a snap grid or enter exact **Delay** and **Fade** values. Each accepts 0–120 seconds or its equivalent in beats. A zero duration snaps after the delay. Hold waits until the end of the part. The ruler shows the next timeline boundary as a dashed vertical line when it falls inside the view.
+3. Use **Split bank** to put the second half in patch order into a new part. Change its time without changing the first half. The split keeps the same curves, destination values and fine timing. **Remove** returns the selected part’s attributes to the base clock.
+4. **Edit** can target several cues. Editing a part changes that part number in each selected cue. A missing part or conflicting assignment rejects the batch. Add and split find an unused number across the selection. Compare **Original** with **Draft** before **Apply**.
+
+A fixture attribute can belong to only one part. Position includes pan and tilt. Beam includes zoom, iris, frost, framing and gobo. Choose specific attributes to give them different clocks. A part replaces shared group and lane timing for the assigned attributes. A solo strip retains pixel stagger on unedited color and level rows. Individual timing takes precedence inside the part. **Clear fine timing** releases just those overrides, preserving siblings on other clocks. This workflow uses the [Eos multipart assignment rule](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/12_Cues_and_Cue_Lists/10_Multipart_Cues/Multipart_Cues.htm) and the [grandMA3 Follow convention](https://help.malighting.com/grandMA3/2.1/HTML/cue_sequence_sheet.html). Studio supports part numbers 1–99.
+
+### Score and direct the parts
+
+**Score parts** replaces part assignments across the selected cues. The built-in scorer uses section tags, phrase identity, tempo, available time and captured dynamics when present. It favors a fast level and color hit on drops with a longer movement, a short pullback before the drop and longer openings through a breakdown. It preserves cue values, individual overrides and base fade. Review the result against the recording. A mistagged drop or unchanged target can still miss the moment.
+
+In **Direct** or **AI**, try “Make part 3 slower”, “Retime part 1 after 1 second over 3 seconds” or “Rename part 2 to Indigo Reply”. A model can choose the amount of a qualitative change. Review the proposed commands before previewing them. **Retime a part** fills in a command you can edit. These lines work in the cue timing editor. In Show Assistant or Cue stack, prefix each line with `cue 4 timing `.
+
+```text
+part 5 1-6 frost 1b 4b smooth name Soft edge
+part 5 time 0.5s 2s
+part 5 stretch 150
+part 5 rename Diffusion
+```
+
+The first line creates or replaces part 5. The next sets its delay and duration in seconds. Stretch changes only duration to 150% of its previous value. Use `part 5 clear` to remove one part, `part all clear` to remove all parts or `part score` to replace them from the music. The local model receives a summary of up to twelve current parts. Exact commands can address all 99 numbers.
+
+**Live behavior.** Follow waits for the longest transition. Time, beat, audio and manual GO can interrupt a part. Finish fade finishes all parts immediately. Timeline playback uses the scheduled song positions. Manual playback steps use the stored seconds. Timed chases compress the whole transition to fit the step. Changing the base fade leaves part clocks unchanged.
+
 ## Three clocks to keep apart
 
 - **GO** or a song time starts a cue. Live triggers and follows are described in the [cue stack guide](cue-stack.md). The first cue opens directly on the song timeline.
-- **Fade time** limits the transition into that cue. **Cut** keeps a hard entrance even if a timing plan is stored. A subsequent timeline cue can interrupt a long fade. The editor flags this and leaves cue positions intact. Resizing the fade preserves its proportions.
+- **Base fade** sets the duration for unassigned attributes. **Cut** makes those changes instant. Parts have independent durations. A subsequent timeline cue can interrupt a long fade. The editor flags this and leaves cue positions intact. Resizing the fade preserves its proportions.
 - **Movement during the look** is edited in [Choreography](choreography.md) with **J**. A short position fade can hand off to a long movement.
 
 **Edit** selects one cue, the same section type, a recognized returning phrase, a cue range or the full song. Check the highlighted cues before editing. The selected bar shows the current cue. Dragging moves the corresponding bars by a relative amount. Entering an endpoint in seconds or beats sets that point on each selected fade's local ruler. The edit must fit all selected fades. A percent edit keeps its proportion even on cuts. Beat entries use the current project BPM and are saved as time or proportions.
@@ -46,9 +92,9 @@ Open [Crossing beams](https://eric-rolph.github.io/open-ambilight/?show=individu
 3. Choose **Main**, **Position** or **Beam** above the ruler. Drag an edge, drag an entire bar or enter the start and end. A filled square indicates an individual edit. A half-filled square means the value follows an individual family. A hollow square and dashed bar indicate inherited shared timing.
 4. **Match row** copies the selected fixture's current window to the other selected fixtures in each receiving cue. **Clear row** releases just this attribute. **Clear selected fixture timing** releases all local rows on those fixtures in the selected cues. Undo works inside the draft. Apply records the whole draft in one project edit.
 
-As in the [grandMA3 timing hierarchy](https://help.malighting.com/grandMA3/2.3/HTML/cue_timing.html), a specific setting takes priority. Studio resolves pan and tilt individually first, then Position. Zoom, iris, frost, framing and gobo fall back to Beam. Fade up, fade down and color have their own rows. Every individual window is absolute within the full incoming fade. It bypasses group and stagger offsets for that attribute only. Other attributes continue following the shared timing. On a single strip, an individual color override syncs the pixel color transition while unedited level waves still travel along the strip.
+As in the [grandMA3 timing hierarchy](https://help.malighting.com/grandMA3/2.3/HTML/cue_timing.html), a specific setting takes priority. Studio resolves pan and tilt individually first, then Position. Zoom, iris, frost, framing and gobo fall back to Beam. Fade up, fade down and color have their own rows. Each individual window runs inside its assigned part or the base fade. It bypasses group and stagger offsets for that attribute only. Other attributes continue following the shared timing. On a single strip, an individual color override syncs the pixel color transition while unedited level waves still travel along the strip.
 
-**Fan row** spreads start times across the selected bank. A 45% spread on a two-second fade starts the last change at 0.90 s and gives each fixture 1.10 s to change. At 100% each fixture snaps. Direction follows the selected positions or patch order. Choose Fixture order when selected lights share a position. The fan uses each fixture’s easing and the entire fade. A hold curve snaps at the end of its window.
+**Fan row** spreads start times across the selected bank. A 45% spread on a two-second fade starts the last change at 0.90 s and gives each fixture 1.10 s to change. At 100% each fixture snaps. Direction follows the selected positions or patch order. Choose Fixture order when selected lights share a position. The fan uses each fixture’s easing and the duration of its assigned part or base fade. A hold curve snaps at the end of its window.
 
 **Score row** writes only the selected attribute. It uses the section, phrase, BPM, lead layer and available analysis of a kept live performance. An intro opens out, a build closes inward and the drop snaps together. Repeated phrases keep a common sweep direction. The scoring works locally. It keeps each cue's duration, so a cut still snaps and a long move can still be interrupted. Score a selection containing real value changes. A timing edit alone cannot introduce an iris change, move an unchanged focus or add support for an unmapped attribute.
 
@@ -62,13 +108,13 @@ fixture 4 color 0b 1b out
 fixture 4 framing 70 70 hold
 ```
 
-In Show Assistant or the stack editor use `cue 4 timing fixture 1-6 pan fan left 45`. Endpoints use percentages unless both have an `s` or `b` suffix. Fixed times must fit every receiving fade. Use `fixture 4 tilt clear` for a single row or `fixture 4 all clear` for that fixture. Other presets keep individual overrides. **Classic** clears them. Very large multi-cue edits must fit the 16 MiB project limit.
+In Show Assistant or the stack editor use `cue 4 timing fixture 1-6 pan fan left 45`. Endpoints use percentages unless both have an `s` or `b` suffix. Fixed times must fit every receiving part or base fade. When a family spans several part clocks, use percentages or edit a specific attribute. Use `fixture 4 tilt clear` for a single row or `fixture 4 all clear` for that fixture. Other presets keep individual overrides. **Classic** clears them. Very large multi-cue edits must fit the 16 MiB project limit.
 
 ## Draft from the music or a direction
 
-**Score cue** uses the arrangement and keeps the existing fade duration. The song scorer uses the section, recurring phrase and lead movement speed. Builds can pull inward, breakdowns drift, and repeated hooks reuse a direction. Drops, suspense and finales receive no additional stagger by default. A preset replaces timing windows for each selected cue. **Classic** removes them. It leaves the cue content and duration alone.
+**Score cue** uses the arrangement and keeps the existing fade duration. The song scorer uses the section, recurring phrase and lead movement speed. Builds can pull inward, breakdowns drift, and repeated hooks reuse a direction. Drops, suspense and finales receive no additional stagger by default. A preset replaces timing windows for each selected cue. **Classic** clears shared windows, individual timing and parts. It preserves cue values and the base fade.
 
-On the site, **Direct** recognizes a limited set of English phrases in the browser. Try “Move first, then bring up intensity over two seconds” or “Delay color until 60 percent, snap the beam at 75 percent”. With the [local AI launcher](../STUDIO.md#direct-a-song-with-ai), **AI → Draft with AI** can interpret a broader direction. It receives the text, section, tempo, selection count, current fade and wave settings. The timing request contains no audio. Both paths produce editable commands. Choose the target cues in **Edit**, then choose **Preview on selection** and inspect the result before applying.
+On the site, **Direct** recognizes a limited set of English phrases in the browser. Try “Move first, then bring up intensity over two seconds” or “Delay color until 60 percent, snap the beam at 75 percent”. With the [local AI launcher](../STUDIO.md#direct-a-song-with-ai), **AI → Draft with AI** can interpret a broader direction. It receives the text, section, tempo, selection count, current fade, wave settings, group names, selected fixture numbers and summaries of up to twelve parts including names. The timing request contains no audio. Both paths produce editable commands. Choose the target cues in **Edit**, then choose **Preview on selection** and inspect the result before applying.
 
 To build pressure twice before a returning drop, select a build, choose **Same section**, and enter the following commands.
 
@@ -83,10 +129,10 @@ Put a preset first when replacing the existing windows. Omit that line to keep u
 
 ## Hand off a transition
 
-Under **Share**, copy a cue and paste onto the selection, or save a `.timing.json` file. Opening a file loads the clipboard. Paste replaces its duration in seconds and normalized windows in the draft. The schema is `open-ambilight/timing/1` with a `fade` from 0 to 120 seconds and a `transition` object. The optional `transition.individual` map uses stable fixture IDs. A file containing local windows needs matching IDs. For a different rig, use [rig transfer](rig-transfer.md). The file contains no fixture definitions, sound or output connection settings.
+Under **Share**, copy a cue and paste onto the selection, or save a `.timing.json` file. Opening a file loads the clipboard. Paste replaces its duration in seconds and normalized windows in the draft. The schema is `open-ambilight/timing/1` with a `fade` from 0 to 120 seconds and a `transition` object. The optional `transition.individual` map uses stable fixture IDs. The optional `transition.parts` array stores each part’s number, name, fixtures, lanes, delay, duration and easing. Parts and individual windows require matching IDs. For a different rig, use [rig transfer](rig-transfer.md). The file contains no fixture definitions, sound or output connection settings.
 
 **Timing sheet · CSV** lists each active group's five lanes per cue. Delays are relative to GO, durations are per fixture and latest end is the last programmed endpoint in the group. The sheet uses actual occupied positions, ignores muted fixtures, and reports a hold as zero duration at the snap point. For the first cue, it lists the stored recall timing. Compare **Before next s** against **Latest end s** to find interrupted transitions.
 
-When the show contains individual settings, the group rows describe the shared defaults. Additional rows list each override, including muted fixtures labeled as such. In a production archive, `lighting/individual-timing.csv` also covers stored playback steps.
+When the show contains parts or individual settings, the group rows describe the shared defaults. Part rows give absolute windows and captured fixture numbers. Additional rows list each override, including muted fixtures labeled as such. In a production archive, `lighting/cue-parts.csv` and `lighting/individual-timing.csv` also cover stored playback steps.
 
-These twelve controls share the incoming fade duration. Studio does not yet cover every raw console attribute, independently extended cue part, tracking or marking behavior. The CSV is for review. It cannot be loaded as a native desk show. Verify modes, routing, physical travel and timing in a separate venue rehearsal. Effects previews do not authorize operation of laser or pyrotechnic equipment.
+Parts time twelve controls. Studio still lacks full cue tracking, marking and arbitrary raw console attribute timing. The CSV is for review. It cannot be loaded as a native desk show. Verify modes, routing, physical travel and timing in a separate venue rehearsal. Effects previews do not authorize operation of laser or pyrotechnic equipment.

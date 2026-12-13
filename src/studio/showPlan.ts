@@ -33,7 +33,8 @@ import type { SongMap, Moment, Scene } from './songScan';
 import { configureStudy } from './rockPatch';
 import { isStudy } from './rockPlots';
 import { applyCueCommand, timingPreview } from './cueCommands';
-import { detailLanes, lanes, type DetailLane, type Transition, type Window } from './transition';
+import { cueDuration, detailLanes, lanes, type DetailLane, type Transition, type Window } from './transition';
+import { partBrief } from './timingPlan';
 import { labels as timingLabels, orders as timingOrders } from './timingDesk';
 import { applyRigCommand } from './rigCommands';
 import { localRequest } from './director';
@@ -165,10 +166,27 @@ function showCommand(show: Show, line: string, map?: SongMap): Step | undefined 
     if (!(n >= 1 && n <= 86400)) throw Error('Enter the duration in seconds, from 1 to 86400.');
     if (key.toLowerCase() === 'retime') {
       const factor = n / show.duration;
-      if (show.cues.some((c) => c.fade * factor > 120))
-        throw Error('A scaled fade would exceed 120 seconds.');
+      if (
+        show.cues.some(
+          (c) =>
+            c.fade * factor > 120 ||
+            c.transition?.parts?.some((p) => p.delay * factor > 120 || p.duration * factor > 120),
+        )
+      )
+        throw Error('A scaled fade or part time would exceed 120 seconds.');
       fitToTrack(show, n);
-      for (const cue of show.cues) cue.fade *= factor;
+      for (const cue of show.cues) {
+        cue.fade *= factor;
+        if (cue.transition?.parts)
+          cue.transition = {
+            ...cue.transition,
+            parts: cue.transition.parts.map((p) => ({
+              ...p,
+              delay: p.delay * factor,
+              duration: p.duration * factor,
+            })),
+          };
+      }
       return { title: 'Scale cues and fades', detail: show.cues.length + ' cues over ' + n + ' s' };
     }
     if (n <= show.cues.at(-1)!.time)
@@ -238,6 +256,17 @@ const details: Record<DetailLane, string> = {
   gobo: 'Gobo',
 };
 
+function rangesOf(targets: number[]) {
+  targets.sort((a, b) => a - b);
+  const ranges: string[] = [];
+  for (let i = 0; i < targets.length; i++) {
+    const n = targets[i];
+    while (targets[i + 1] === targets[i] + 1) i++;
+    ranges.push(targets[i] === n ? String(n) : n + '–' + targets[i]);
+  }
+  return ranges.join(', ');
+}
+
 // Group identical before/after changes into patch ranges. A bulk edit on
 // 400 heads should be as easy for an operator to check as a single spot.
 function individualChanges(
@@ -269,22 +298,19 @@ function individualChanges(
     }
   }
   for (const { lane, before, after, targets } of grouped.values()) {
-    targets.sort((a, b) => a - b);
-    const ranges: string[] = [];
-    for (let i = 0; i < targets.length; i++) {
-      const n = targets[i];
-      while (targets[i + 1] === targets[i] + 1) i++;
-      ranges.push(targets[i] === n ? String(n) : n + '–' + targets[i]);
-    }
     add(
-      (targets.length === 1 ? 'Fixture ' : 'Fixtures ') + ranges.join(', ') + ' · ' + details[lane],
+      (targets.length === 1 ? 'Fixture ' : 'Fixtures ') + rangesOf(targets) + ' · ' + details[lane],
       before,
       after,
     );
   }
 }
 /** Shared by the stack editor and the Show Assistant's before/after review. */
-export function timingSummary(t?: Transition, ordinals?: ReadonlyMap<string, number> | null) {
+export function timingSummary(
+  t?: Transition,
+  ordinals?: ReadonlyMap<string, number> | null,
+  individual = true,
+) {
   const rows = new Map<string, string>();
   if (!t) return rows;
   if (t.order !== undefined || t.stagger !== undefined)
@@ -297,7 +323,23 @@ export function timingSummary(t?: Transition, ordinals?: ReadonlyMap<string, num
     const w = t.groups?.[role];
     if (w) rows.set(groups[role], span(w));
   }
-  if (ordinals !== null)
+  for (const p of t.parts ?? []) {
+    const targets = p.fixtures.map((id) => ordinals?.get(id));
+    const patch = targets.every((n) => n !== undefined) ? rangesOf(targets) : p.fixtures.join(', ');
+    const sec = (v: number) => Number(v.toFixed(6)) + ' s';
+    rows.set(
+      'Part ' + p.number,
+      [
+        p.name,
+        (targets.length === 1 ? 'Fixture ' : 'Fixtures ') + patch,
+        p.lanes.map((k) => details[k]).join(' + '),
+        sec(p.delay) + ' delay',
+        sec(p.duration) + ' fade',
+        p.ease,
+      ].join(' · '),
+    );
+  }
+  if (ordinals !== null && individual)
     individualChanges(undefined, t, ordinals, (label, _, value) => rows.set(label, value!));
   return rows;
 }
@@ -434,13 +476,15 @@ function changes(base: Show, next: Show) {
   }
   function timingChanges(entry: Change, a: Transition | undefined, b: Transition | undefined, prefix = '') {
     if (!a && !b) return;
-    const before = timingSummary(a, null);
-    const after = timingSummary(b, null);
+    const before = timingSummary(a, beforeNumbers, false);
+    const after = timingSummary(b, afterNumbers, false);
     for (const key of new Set([...before.keys(), ...after.keys()]))
       add(entry, prefix + 'Timing · ' + key, before.get(key), after.get(key));
     individualChanges(a, b, timingNumbers, (label, from, to) =>
       add(entry, prefix + 'Timing · ' + label, from, to),
     );
+    const changed = b?.parts?.filter((p) => before.get('Part ' + p.number) !== after.get('Part ' + p.number));
+    return changed?.length === 1 ? changed[0].number : undefined;
   }
   function layerChanges(entry: Change, a: Cue, b: Cue, context = '') {
     const old = new Map(a.layers.map((l, i) => [l.id, { l, i }]));
@@ -521,9 +565,11 @@ function changes(base: Show, next: Show) {
       layerChanges(e, before, cue);
     }
     const oldRows = e.fields.length;
-    timingChanges(e, before?.transition, cue.transition);
+    const previewPart = timingChanges(e, before?.transition, cue.transition);
+    if (before?.transition?.parts || cue.transition?.parts)
+      add(e, 'Complete after (s)', before && cueDuration(before), cueDuration(cue));
     if (e.fields.length > oldRows || (before && before.fade !== cue.fade))
-      e.previewTime = timingPreview(next, i);
+      e.previewTime = timingPreview(next, i, previewPart);
     balanceChanges(e, before, cue);
     arcChanges(e, before, cue);
     if (before?.trigger || cue.trigger)
@@ -695,7 +741,12 @@ function changes(base: Show, next: Show) {
         layerChanges(entry, from, to, title + ' / ');
       }
       const beforeModifiers = entry.fields.length;
-      if (from?.transition?.individual || to?.transition?.individual)
+      if (
+        from?.transition?.individual ||
+        to?.transition?.individual ||
+        from?.transition?.parts ||
+        to?.transition?.parts
+      )
         timingChanges(entry, from?.transition, to?.transition, title + ' / ');
       balanceChanges(entry, from, to, title + ' / ');
       arcChanges(entry, from, to, title + ' / ');
@@ -965,6 +1016,40 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     if (rows.join('\n').length + previous.length + line.length + 1 > 6000) return false;
     rows.push(line);
     return true;
+  }
+  const parts = partBrief(first.transition, show.fixtures);
+  if (parts) {
+    push(
+      'Current cue parts ' +
+        first.transition!.parts!.length +
+        ' · base ' +
+        number(first.fade) +
+        ' s · complete ' +
+        number(cueDuration(first)) +
+        ' s',
+    );
+    for (const p of parts) {
+      const scope = p.patch ? 'fixtures ' + p.patch : p.count + ' fixtures';
+      if (
+        !push(
+          'Part ' +
+            p.number +
+            ' ' +
+            clean(p.name) +
+            ' · ' +
+            scope +
+            ' · ' +
+            p.lanes.join(',') +
+            ' · ' +
+            number(p.delay) +
+            ' s delay · ' +
+            number(p.duration) +
+            ' s fade · ' +
+            p.ease,
+        )
+      )
+        break;
+    }
   }
   const available = zones.filter((zone) => show.fixtures.some((f) => inZone(f, zone)));
   if (available.length) push('Balance zones: ' + available.join(', '));

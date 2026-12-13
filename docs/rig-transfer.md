@@ -42,7 +42,11 @@ Pick a destination template or choose **Open rig** for a Studio show, a [rig or 
 
 [Cue timing](cue-timing.md) travels with both the main cues and playback steps. Individual overrides follow fixture matches in either transfer mode. Cloning one special to four heads gives each its own editable copy. Skipping the special drops its individual settings and adds a warning.
 
+Named cue parts also follow the fixture matches in both modes. A part that originally addressed one special now controls all four clones together. Reassign fixtures in **Cue timing** to give a clone its own delay or duration. Individual percentages still run inside the assigned part. Skipping the last member removes the part. Check the next **Follow** and any timed chase steps because the transition can finish earlier.
+
 With **Follow destination groups**, redirected banks share the destination's group window. Review any warning about conflicting or widened windows. With **Follow fixture matches**, Studio preserves differences between merged banks by adding individual overrides to the fixtures that would otherwise change. The calculation uses each destination fixture's position and patch order for stagger. Existing individual edits retain priority, including a pan delay within a position fade.
+
+If pan belongs to a part and tilt follows the bank, a merge changes only tilt's individual timing. This preserves the part's original pan timing. Review **Cue parts** in the printed plan or the [production worksheets](production-exchange.md#reviewing-cue-parts-and-individual-timing) to confirm the new assignments.
 
 For example, suppose overheads rise in the first half of a cue and side lights in the second. Map both to a single side bank using **Follow fixture matches**. The side bank keeps its later window. The former overheads get their earlier times as individual settings. Those settings follow changes in total cue fade length. Later group or stagger edits bypass those settings until you clear them. Inspect the resulting timing before applying the transfer.
 

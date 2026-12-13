@@ -14,10 +14,13 @@ import {
   triggerLabel,
   validateShow,
   type Fixture,
+  type Cue,
   type Show,
 } from './model';
 import { buildPatch } from './patch';
 import { visibleColors } from './arcColor';
+import { cueDuration, type CuePart } from './transition';
+import { partRows } from './partClocks';
 
 const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const num = (n: number) => fmt.format(n);
@@ -115,7 +118,10 @@ const css = `
   #oa-paper table {width:100%;border-collapse:collapse;text-align:left;font:8.5pt/1.28 "Inter Variable","Segoe UI",sans-serif;
     font-variant-numeric:tabular-nums}
   #oa-paper th,#oa-paper td {padding:1.45mm 1.6mm;text-align:left;vertical-align:top;border:0;border-bottom:.4pt solid #cdd5df}
-  #oa-paper th {color:#263954;background:#eaf0f8;font-weight:650}
+  #oa-paper th {color:#263954;background:#eaf0f8;font-weight:650;overflow-wrap:normal}
+  #oa-paper .oa-p-parts td {padding-block:1.1mm}
+  #oa-paper .oa-p-parts svg {display:block;width:32mm;height:3.4mm}
+  #oa-paper .oa-p-parts tr.oa-p-change td {border-top:1pt solid #8091ac}
   #oa-paper .oa-p-angles th:first-child {width:10mm}
   #oa-paper .oa-p-angles th:nth-child(2) {width:33mm}
   #oa-paper .oa-p-angles span {display:inline-block;min-width:42mm;white-space:nowrap;padding:1mm 3mm 1mm 0}
@@ -132,6 +138,24 @@ const css = `
 
 type Point = { x: number; y: number };
 const pt = (p: Point) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+
+// Repeated SVG patterns can embed a separate bitmap per panel in a printed
+// PDF. Draw a sparse, rotation-aware matrix grid using vector line segments.
+function matrixGlyph(box: Point[]) {
+  const [a, b, c, d] = box;
+  const hatch = (from: Point, to: Point, opposite: Point) => {
+    const dx = to.x - from.x,
+      dy = to.y - from.y;
+    const count = Math.min(24, Math.max(2, Math.ceil(Math.hypot(dx, dy) / 12)));
+    let path = '';
+    for (let i = 1; i < count; i++) {
+      const at = (p: Point) => pt({ x: p.x + (dx * i) / count, y: p.y + (dy * i) / count });
+      path += 'M' + at(from) + 'L' + at(opposite);
+    }
+    return path;
+  };
+  return `<path stroke="#b2bed0" stroke-width="1" d="${hatch(a, b, d)}${hatch(b, c, a)}"/><polygon points="${box.map(pt).join(' ')}"/>`;
+}
 
 // Search adjacent lanes before moving a label farther away. A leader makes
 // stacked fixtures and coincident anchors legible in a front projection.
@@ -195,14 +219,12 @@ function elevation(show: Show, first: number, last: number) {
         [-0.5, 0.5],
       ].map(([dx, dy]) => {
         const a = (f.rotation * Math.PI) / 180;
-        return pt(
-          project({
-            x: f.x + dx * f.width * Math.cos(a) - dy * f.height * Math.sin(a),
-            y: f.y + dx * f.width * Math.sin(a) + dy * f.height * Math.cos(a),
-          }),
-        );
+        return project({
+          x: f.x + dx * f.width * Math.cos(a) - dy * f.height * Math.sin(a),
+          y: f.y + dx * f.width * Math.sin(a) + dy * f.height * Math.cos(a),
+        });
       });
-      shapes += `<polygon points="${box.join(' ')}" fill="url(#oa-paper-hatch-${first})"/>`;
+      shapes += matrixGlyph(box);
     } else {
       const close = ['ring', 'window'].includes(f.kind) ? 'Z' : '';
       shapes += `<path d="M${points.map(pt).join(' ')}${close}"/>`;
@@ -216,7 +238,6 @@ function elevation(show: Show, first: number, last: number) {
       fill="white" stroke="${color}" stroke-width="1.2"/><text y="4" fill="${color}">${i + 1}</text></g>`;
   }
   return `<svg class="oa-p-plot" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 514" text-anchor="middle" font-size="14">
-    <defs><pattern id="oa-paper-hatch-${first}" patternUnits="userSpaceOnUse" width="12" height="12"><path d="M0 0l12 12M12 0L0 12" stroke="#c8d1e0"/></pattern></defs>
     <g stroke="#d4dbe7" fill="#52647b" stroke-width=".3">${grid}</g>
     <rect x="${left}" y="${base - height * scale}" width="${width * scale}" height="${height * scale}" fill="none" stroke="#8495ad"/>
     <path d="M${left} ${base}h${width * scale}" stroke="#273959" stroke-width="2"/>
@@ -233,6 +254,28 @@ function table(headers: string[], rows: string[]) {
     name.startsWith('#') ? `<th class="oa-p-n">${name.slice(1)}</th>` : `<th>${name}</th>`,
   );
   return `<table><thead><tr>${cells.join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+}
+
+function partBar(cue: Cue, part: CuePart) {
+  const span = cueDuration(cue);
+  const x = (value: number) => (span ? Number(((120 * value) / span).toFixed(3)) : 0);
+  const start = x(part.delay),
+    end = x(part.delay + part.duration);
+  const color = part.lanes.includes('color')
+    ? '#843a8d'
+    : part.lanes.includes('up')
+      ? '#097365'
+      : part.lanes.includes('down')
+        ? '#ae4620'
+        : part.lanes.some((l) => l === 'position' || l === 'pan' || l === 'tilt')
+          ? '#2556a2'
+          : '#916318';
+  const shape =
+    part.duration === 0 || part.ease === 'hold'
+      ? `<path fill="${color}" d="M${end} 1l4 5-4 5-4-5z"/>`
+      : `<rect x="${start}" y="3" width="${Math.max(1, end - start)}" height="6" fill="${color}"/>`;
+  return `<svg viewBox="-4 0 128 12" aria-hidden="true"><path stroke="#d1dbea" stroke-width="2" d="M0 6h120"/>
+    ${shape}<path stroke="#243c62" d="M${x(cue.fade)} 0v12"/></svg>`;
 }
 
 function plan(show: Show): string {
@@ -365,6 +408,8 @@ function plan(show: Show): string {
   }
 
   const details = cueDetails(show);
+  const multipart = details.some(({ cue }) => cue.transition?.parts);
+  const seconds = (n: number) => Number(n.toFixed(4));
   const cueRows = details.map(({ number, cue, start, length, palettes, layers, stackTrigger }) => {
     const swatches = palettes
       .map(
@@ -372,7 +417,7 @@ function plan(show: Show): string {
           `<span class="oa-p-palette">${cols.map((c) => `<i style="background:${esc(c)}"></i>`).join('')}</span>`,
       )
       .join('');
-    return `<tr>${tag(number)}${no(start)}<td><strong>${esc(cue.name)}</strong><br/>${swatches}</td>${no(num(length))}${no(num(cue.fade))}
+    return `<tr>${tag(number)}${no(start)}<td><strong>${esc(cue.name)}</strong><br/>${swatches}</td>${no(num(length))}${no(seconds(cue.fade))}${multipart ? no(seconds(cueDuration(cue))) : ''}
       <td>${esc(stackTrigger)}</td><td>${layers.map(esc).join('<br/>') || 'No active layers'}</td><td class="oa-p-notes">${esc(cue.notes) || '—'}</td></tr>`;
   });
   const targets = details.flatMap(({ number, cue, focus }) => {
@@ -391,7 +436,7 @@ function plan(show: Show): string {
         `${num(show.bpm)} BPM`,
         `Grand master ${num(show.master * 100)}%`,
       ]) +
-      '<div class="oa-p-caption">Start and length follow the track. In Live stack, call the first cue with GO. Time and beats count from the previous GO. Follow waits for its fade to finish. Audio triggers need a fresh rise to the threshold.</div>' +
+      '<div class="oa-p-caption">Start and length follow the track. In Live stack, call the first cue with GO. Time and beats count from the previous GO. Follow waits for the base fade and all parts to finish. Audio triggers need a fresh rise to the threshold.</div>' +
       table(
         [
           'Cue',
@@ -399,6 +444,7 @@ function plan(show: Show): string {
           'Look',
           '#Length s',
           '#Fade s',
+          ...(multipart ? ['#Finish s'] : []),
           'Live stack',
           'Active layers and sound input',
           'Notes',
@@ -412,6 +458,41 @@ function plan(show: Show): string {
           '</div>'
         : ''),
   );
+  let previousSource = '';
+  const parts = Array.from(partRows(show), ({ slot, number, cue, part, fixtures, scale }) => {
+    const source = slot === undefined ? 'Cue ' + number : 'Slot ' + slot + ' · Step ' + number;
+    const change = previousSource !== source ? ' class="oa-p-change"' : '';
+    previousSource = source;
+    const start = seconds(scale * part.delay);
+    const duration = seconds(scale * part.duration);
+    const finish = seconds(scale * (part.delay + part.duration));
+    return `<tr${change}><td><strong>${source}</strong> · ${esc(cue.name)}</td>${tag(part.number)}<td>${esc(part.name)}</td>
+      <td>${fixtures}</td><td>${esc(part.lanes.join(', '))}</td><td>${esc(part.ease)}</td>
+      <td>${partBar(cue, part)}</td>${no(start)}${no(duration)}${no(finish)}</tr>`;
+  });
+  if (parts.length)
+    sheets.push(
+      head('Cue parts') +
+        specs([parts.length + (parts.length === 1 ? ' part' : ' parts'), num(show.bpm) + ' BPM']) +
+        '<div class="oa-p-caption">Each scale runs from GO to the end of the transition. Ticks mark base fades. Diamonds mark snaps. Chase windows fit the step at this tempo. See the production ZIP for individual overrides.</div>' +
+        '<div class="oa-p-parts">' +
+        table(
+          [
+            'Look',
+            'Part',
+            'Name',
+            'Fixtures',
+            'Attributes',
+            'Curve',
+            'From GO',
+            '#Start s',
+            '#Window s',
+            '#End s',
+          ],
+          parts,
+        ) +
+        '</div>',
+    );
   return `<style>${css}</style>` + sheets.map((body) => `<div class="oa-p-sheet">${body}</div>`).join('');
 }
 

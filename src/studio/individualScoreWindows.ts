@@ -1,4 +1,5 @@
 import { leadOf, roleFor } from './figures';
+import { partOwners } from './partClocks';
 import { fanRanks } from './timingFan';
 import { clamp, type Cue, type Show } from './model';
 
@@ -22,7 +23,7 @@ const spans: Record<DetailLane, [number, number]> = {
   up: [0.28, 1],
 };
 
-function score(cue: Cue, index: number, bpm: number, lane: DetailLane) {
+function score(cue: Cue, index: number, bpm: number, lane: DetailLane, seconds = cue.fade) {
   const scene = roleFor(cue),
     live = cue.live;
   const beat = 60 / bpm;
@@ -80,7 +81,7 @@ function score(cue: Cue, index: number, bpm: number, lane: DetailLane) {
   // Cap the travel between heads in beats. A sustained fade should not
   // separate two sides of a stage by many bars.
   const travel = hold ? 0 : soft ? 0.1 + 0.18 * pulse : build ? 0.38 + 0.27 * pulse : 0.18 + 0.34 * pulse;
-  const spread = Math.min((end - start) * travel, cue.fade > 0 ? ((soft ? 2 : 1) * beat) / cue.fade : 1);
+  const spread = Math.min((end - start) * travel, seconds > 0 ? ((soft ? 2 : 1) * beat) / seconds : 1);
   return { order, start, end, spread, ease };
 }
 
@@ -89,11 +90,19 @@ function score(cue: Cue, index: number, bpm: number, lane: DetailLane) {
 export function scoreWindows(s: Pick<Show, 'fixtures' | 'bpm'>, selection: number[], lane: DetailLane) {
   const ranks = new Map<Wave, Map<number, number>>();
   let last: Cue | undefined;
-  let part: ReturnType<typeof score>;
+  let owners: ReturnType<typeof partOwners>;
+  const clocks = new Map<number, ReturnType<typeof score>>();
   return (cue: Cue, index: number, ordinal: number): Window => {
     if (cue !== last) {
-      part = score(cue, index, s.bpm, lane);
+      clocks.clear();
+      owners = partOwners(cue.transition);
       last = cue;
+    }
+    const seconds = owners?.get(s.fixtures[ordinal].id)?.[lane]?.duration ?? cue.fade;
+    let part = clocks.get(seconds);
+    if (!part) {
+      part = score(cue, index, s.bpm, lane, seconds);
+      clocks.set(seconds, part);
       if (!ranks.has(part.order)) ranks.set(part.order, fanRanks(s, selection, part.order));
     }
     const delay = ranks.get(part.order)!.get(ordinal)! * part.spread;

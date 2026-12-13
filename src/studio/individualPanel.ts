@@ -9,7 +9,7 @@ import {
   editIndividuals,
 } from './individualTime';
 import { type DetailLane, type Wave, type Window } from './transition';
-import { nameOf, laneBounds, inkOf } from './timingDesk';
+import { nameOf, laneBounds, laneClock, wallWindow, inkOf } from './timingDesk';
 import { tiny } from './timingView';
 import './individualPanel.css';
 
@@ -117,6 +117,7 @@ export function mountIndividual(root: HTMLElement, source: Show, h: Hooks) {
     );
   });
   const spread = () => +input('spread').value / 100;
+  const clock = () => laneClock(h.cue(), fixtures[ordinal].id, h.lane());
   function fanLabel() {
     const n = spread();
     set('offset', Math.round(n * 100) + '% spread');
@@ -124,10 +125,10 @@ export function mountIndividual(root: HTMLElement, source: Show, h: Hooks) {
     set(
       'fan-note',
       'Last start at ' +
-        tiny(n * h.cue().fade) +
+        tiny(clock().delay + n * clock().duration) +
         ' s. ' +
-        (n === 1 ? 'Each change snaps.' : 'Each change lasts ' + tiny((1 - n) * h.cue().fade) + ' s.') +
-        ' Uses the full fade.',
+        (n === 1 ? 'Each change snaps.' : 'Each change lasts ' + tiny((1 - n) * clock().duration) + ' s.') +
+        (clock().part ? ' Shown for part ' + clock().part!.number + '.' : ' Uses the base fade.'),
     );
   }
   input('spread').oninput = fanLabel;
@@ -158,8 +159,11 @@ export function mountIndividual(root: HTMLElement, source: Show, h: Hooks) {
   );
   const label = (w: Window) =>
     w.start === w.end || w.ease === 'hold'
-      ? 'Snap ' + tiny(w.end * h.cue().fade) + ' s'
-      : tiny(w.start * h.cue().fade) + '–' + tiny(w.end * h.cue().fade) + ' s';
+      ? 'Snap ' + tiny(clock().delay + w.end * clock().duration) + ' s'
+      : tiny(clock().delay + w.start * clock().duration) +
+        '–' +
+        tiny(clock().delay + w.end * clock().duration) +
+        ' s';
   function refresh() {
     const q = h.cue(),
       f = fixtures[ordinal],
@@ -178,17 +182,27 @@ export function mountIndividual(root: HTMLElement, source: Show, h: Hooks) {
       if (q.transition?.individual && Object.hasOwn(q.transition.individual, id)) hasRows = true;
       if (Math.abs(w.start - next.start) > 1e-7 || Math.abs(w.end - next.end) > 1e-7 || w.ease !== next.ease)
         distinct = true;
-      return next;
+      return wallWindow(q, id, lane, next);
     });
     set('id', '#' + (ordinal + 1) + (selection.length > 1 ? ' / ' + selection.length : ''));
     set('lane', nameOf(lane) + ' · ' + label(w));
-    set('source', own);
+    const active = clock();
+    set('source', active.part ? 'P' + active.part.number + ' · ' + own : own);
     set('low', '#' + (selection[0] + 1));
     set('high', '#' + (selection.at(-1)! + 1));
     const noMotor = f.kind !== 'moving_head' && f.kind !== 'spot' && !['up', 'down', 'color'].includes(lane);
     set(
       'note',
-      (f.enabled ? '' : 'Muted · ') +
+      (active.split
+        ? 'Parts use different clocks. Edit each attribute for exact times. '
+        : active.part
+          ? 'Times below the ruler start from part ' +
+            active.part.number +
+            ' at ' +
+            tiny(active.delay) +
+            ' s. '
+          : '') +
+        (f.enabled ? '' : 'Muted · ') +
         groups[f.group] +
         ' · ' +
         overrides +

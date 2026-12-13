@@ -1,3 +1,5 @@
+import { partStudy } from './partStudy';
+import { cueDuration } from './transition';
 import { readTimingProbe } from './timingProbe';
 import { individualStudy } from './individualTime';
 import { copyFixtureTiming, removeFixtureTiming } from './fixtureTimingRefs';
@@ -184,7 +186,8 @@ const variation =
 const arcExample = exampleType === 'arc';
 const syncExample = exampleType === 'sync';
 const individualExample = exampleType === 'individual';
-const timingExample = exampleType === 'timing' || individualExample;
+const partExample = exampleType === 'parts';
+const timingExample = exampleType === 'timing' || individualExample || partExample;
 const motionStudy = exampleType === 'motion';
 const frameExample = exampleType === 'framing';
 const beamExample = exampleType === 'beams' || frameExample;
@@ -245,7 +248,7 @@ function boot(study = false) {
   if (syncExample)
     return syncStudy(stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show));
   if (timingExample)
-    return (individualExample ? individualStudy : timingStudy)(
+    return (partExample ? partStudy : individualExample ? individualStudy : timingStudy)(
       stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show),
     );
   if (motionStudy)
@@ -1018,7 +1021,7 @@ function fire(index: number, manual = false) {
   const recalled = !follow && calledCue === cue().id;
   calledAge = recalled ? (timestamp - fadeStart) / 1000 : Math.max(0, trackTime() - cue().time);
   manualRecall = manual
-    ? nextRecall(recalled && calledAge < cue().fade ? manualRecall : undefined, current, calledAge)
+    ? nextRecall(recalled && calledAge < cueDuration(cue()) ? manualRecall : undefined, current, calledAge)
     : undefined;
   fadeStart = timestamp;
   calledCue = manual ? s.cues[target].id : '';
@@ -1755,6 +1758,7 @@ function assistantStage(now: number, t: number) {
   }
   const target = show.cues[index];
   const age = at - target.time;
+  const fade = cueDuration(target);
   if (running) rehearsal.frozen = undefined;
   else rehearsal.frozen ??= structuredClone(analysis);
   const music =
@@ -1787,7 +1791,7 @@ function assistantStage(now: number, t: number) {
     cue: isolatedStep ? { ...target, layers: [], focus: {} } : target,
     previous: isolatedStep || (balancedPreview && !followMusic) ? undefined : show.cues[index - 1],
     fxTime: isolatedStep ? -1 : at,
-    mix: !isolatedStep && (!balancedPreview || followMusic) && target.fade ? clamp(age / target.fade) : 1,
+    mix: !isolatedStep && (!balancedPreview || followMusic) && fade ? clamp(age / fade) : 1,
     time: at,
     cueAge: age,
     motionTime: running ? now / 1000 : undefined,
@@ -2073,7 +2077,7 @@ function editProduction(
             }
           },
           trackSettings,
-          targets ?? individualExample,
+          targets ?? (individualExample || (base.cues[selectedIndex].transition?.parts ? 'parts' : false)),
         ),
       );
     }
@@ -2758,6 +2762,9 @@ async function act(action: string) {
       return location.assign('./?show=sync&cue=9');
     case 'sync':
       return editProduction('sync');
+    case 'partsDemo':
+      notLive();
+      return location.assign('./?show=parts&cue=4');
     case 'individualDemo':
       notLive();
       return location.assign('./?show=individual&cue=4');
@@ -4037,12 +4044,13 @@ function tick(now: number) {
           ? undefined
           : s.cues[current - 1]
         : previous;
+  const transitionSeconds = cueDuration(target);
   const mix = stack
     ? stack.mix
     : director
       ? director.mix
-      : prev && target.fade
-        ? clamp((follow ? t - target.time : (now - fadeStart) / 1000) / target.fade)
+      : prev && transitionSeconds
+        ? clamp((follow ? t - target.time : (now - fadeStart) / 1000) / transitionSeconds)
         : 1;
   if (deskInput.active) {
     const frame = deskInput.preview(patch, s, blackout, solo);

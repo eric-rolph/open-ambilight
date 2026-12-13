@@ -1,3 +1,4 @@
+import { cueDuration } from './transition';
 import { uid, validateShow, type Colors, type Cue, type CueTrigger, type Layer, type Show } from './model';
 import { createShow, makeLayer } from './presets';
 import { linkLayer, makeEntry } from './library';
@@ -74,18 +75,18 @@ function interval(
 
 function incoming(id: string, current: Cue, prev: Cue, bpm: number): CueTrigger | undefined {
   const gap = current.time - prev.time;
-  if (id === 'time' || id === 'beats') return interval(id, gap, prev.fade, bpm);
+  if (id === 'time' || id === 'beats') return interval(id, gap, cueDuration(prev), bpm);
   if (id === 'manual' || call.test(current.name.trim()) || call.test(section(current).trim())) return;
   if (hold.test(prev.name.trim()) || hold.test(section(prev).trim())) return;
   if (id === 'theatre') {
     // An operator can lengthen a spoken scene indefinitely. Link only short
     // changes where the earlier fade can actually finish before the new look.
-    if (gap <= 12 && gap - prev.fade <= 4) return interval('follow', gap, prev.fade, bpm);
+    if (gap <= 12 && gap - cueDuration(prev) <= 4) return interval('follow', gap, cueDuration(prev), bpm);
     return;
   }
   const here = chapter(current),
     before = chapter(prev);
-  const beats = interval('beats', gap, prev.fade, bpm);
+  const beats = interval('beats', gap, cueDuration(prev), bpm);
   if (id === 'band') {
     if (here && here !== 'pickup' && (here !== before || here === 'drop')) return;
     return beats && beats.value <= 32 ? beats : undefined;
@@ -322,7 +323,7 @@ export function createStackDemo(rig: 'sandstone' | 'amphitheatre' | 'strip120' =
       time = (beat * 60) / show.bpm;
     const cue: Cue = { id: uid(), name, time, fade, notes: tag + ' · ' + notes, focus: {}, layers };
     if (link === 'hit') cue.trigger = { kind: 'hit', signal: 'kick', value: 55 };
-    else if (link !== 'go' && prev) cue.trigger = interval(link, time - prev.time, prev.fade, show.bpm);
+    else if (link !== 'go' && prev) cue.trigger = interval(link, time - prev.time, cueDuration(prev), show.bpm);
     if (rig !== 'sandstone') pixelScore(beat, cue);
     show.cues.push(cue);
   }

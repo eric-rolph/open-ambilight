@@ -1,7 +1,7 @@
 .tm-dialog.cm-dialog[open] {
   & .cm-tabs {
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr 1fr;
+    grid-template-columns: 1fr 1.1fr 1fr 1fr 1fr;
     padding-inline: 6px;
   }
   & .cm-tabs button {

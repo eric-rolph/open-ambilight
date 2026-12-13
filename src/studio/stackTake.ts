@@ -1,3 +1,4 @@
+import { cueDuration } from './transition';
 import { triggerLabel, validateShow, type Show } from './model';
 
 export type StackAction = 'go' | 'auto' | 'back' | 'midi';
@@ -26,11 +27,11 @@ function capturePlan(source: Show) {
     name,
     bpm,
     duration,
-    cues: cues.map(({ id, name, time, fade, trigger, notes }, index) => ({
+    cues: cues.map(({ id, name, time, fade, transition, trigger, notes }, index) => ({
       id,
       name,
       time,
-      fade,
+      fade: cueDuration({fade, transition}),
       notes,
       trigger: index ? triggerLabel(trigger) : 'GO',
     })),

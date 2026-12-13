@@ -20,6 +20,7 @@ import {
   type Transfer,
 } from './tourData';
 import { createShow } from './presets';
+import { cueDuration } from './transition';
 import { groups, roles, fixtureNumbers, resolveMask, type Show, type Fixture } from './model';
 import { byId, esc, icon, opts, pad, clock, dialog, download, cueColor, type Icon } from './ui';
 import { autoPatch, buildPatch } from './patch';
@@ -831,7 +832,8 @@ export function openTour(
     soundIcon();
   }
   function resetPreview() {
-    age = playing ? 0 : Math.min(duration() * 0.65, (source.cues[index]?.fade ?? 0) + 0.25);
+    const cue = source.cues[index];
+    age = playing ? 0 : Math.min(duration() * 0.65, (cue ? cueDuration(cue) : 0) + 0.25);
     start = performance.now() - age * 1000;
     syncSound();
     showPreview();

@@ -1,7 +1,9 @@
 import { leadOf, roleFor } from './figures';
 import { timingFan } from './timingFan';
 import { scoreWindows } from './individualScoreWindows';
-import { resolveMask, roles, type Cue, type Show } from './model';
+import { scoreParts } from './partScore';
+import { leafLanes } from './partClocks';
+import { fixtureNumbers, resolveMask, roles, type Cue, type Show } from './model';
 import {
   detailLanes,
   individualWindow,
@@ -9,6 +11,7 @@ import {
   lanes,
   validateTransition,
   waves,
+  type CuePart,
   type DetailLane,
   type Lane,
   type Transition,
@@ -158,14 +161,143 @@ type IndividualEdit = {
   unit?: 's' | 'b' | '%';
   calculate?: (id: string, ease: Window['ease'], cue: Cue, index: number) => Window;
 };
-type Plan = { replace?: Preset | 'score'; fade?: number; patch: Transition; edits: IndividualEdit[] };
+/** Keep IDs, addresses and unrelated cue content out of the model's context.
+ * Send the fixture count when a sparse patch cannot be described briefly. */
+export function partBrief(t: Transition | undefined, fixtures: Show['fixtures']) {
+  if (!t?.parts?.length) return;
+  return t.parts.slice(0, 12).map((p) => {
+    const patch = fixtureNumbers(p.fixtures, fixtures).replace(/ /g, '');
+    return {
+      number: p.number,
+      name: p.name.replace(/[\ud800-\udfff]/gu, '\ufffd'),
+      count: p.fixtures.length,
+      ...(patch && patch.length <= 96 ? { patch } : {}),
+      lanes: p.lanes,
+      delay: p.delay,
+      duration: p.duration,
+      ease: p.ease,
+    };
+  });
+}
+
+type PartEdit = {
+  number: number | 'all';
+  update?: (prior: CuePart | undefined, index: number) => CuePart;
+};
+const patchNumbers = /^[1-9]\d*(?:-[1-9]\d*)?(?:,[1-9]\d*(?:-[1-9]\d*)?)*$/;
+function parsePart(
+  raw: string,
+  fixtures: Show['fixtures'],
+  bpm: number,
+  number: (value: string) => number,
+  error: (why: string) => Error,
+): PartEdit {
+  const fields = raw.trim().split(/\s+/);
+  const [, target, action, ...args] = fields.map((word) => word.toLowerCase());
+  if (target === 'all' && action === 'clear' && !args.length) return { number: 'all' };
+  if (!/^[1-9]\d?$/.test(target)) throw error('Choose part 1–99, or use part all clear.');
+  const n = +target;
+  if (action === 'clear' && !args.length) return { number: n };
+  const existing = (p: CuePart | undefined, i: number) => {
+    if (!p) throw error('Cue ' + (i + 1) + ' has no part ' + n + '.');
+    return p;
+  };
+  function label(from: number) {
+    const name = fields.slice(from).join(' ');
+    if (!name || name.length > 64 || /[;\x00-\x1f]/.test(name))
+      throw error('Name the part with 1–64 characters. Put each command on a new line.');
+    return name;
+  }
+  if (action === 'rename') {
+    const name = label(3);
+    return { number: n, update: (p, i) => ({ ...existing(p, i), name }) };
+  }
+  if (action === 'stretch') {
+    const amount = number(args[0]?.replace(/%$/, '') ?? '');
+    const ease = args[1] as Window['ease'] | undefined;
+    if (amount <= 0 || amount > 1000 || args.length > 2 || (ease && !eases.includes(ease)))
+      throw error('Use a duration above 0% up to 1000%, optionally followed by an easing.');
+    return {
+      number: n,
+      update: (p, i) => {
+        const part = existing(p, i);
+        const duration = (part.duration * amount) / 100;
+        if (!duration || duration > 120)
+          throw error('Cue ' + (i + 1) + ' · Set a nonzero part time up to 120 seconds.');
+        return { ...part, duration, ...(ease && { ease }) };
+      },
+    };
+  }
+  const retime = action === 'time';
+  const sec = (token: string) => {
+    const value = number(token.replace(/[sb]$/, ''));
+    const seconds = token.endsWith('b') ? (value * 60) / bpm : value;
+    if (!Number.isFinite(seconds) || seconds < 0 || seconds > 120)
+      throw error('Keep each part delay and duration within 120 seconds.');
+    return seconds;
+  };
+  const times = retime ? args : args.slice(1);
+  if (times.length < 2) throw error('Use part 1 1-6 pan,tilt 0.5s 4s smooth or part 1 time 1b 4b.');
+  const delay = sec(times[0]),
+    duration = sec(times[1]);
+  const curve = times[2] as Window['ease'] | undefined;
+  const ease = curve && eases.includes(curve) ? curve : undefined;
+  const tail = ease ? 3 : 2;
+  if (times.length > tail && (retime || times[tail] !== 'name'))
+    throw error('Use linear, smooth, in, out or hold for easing. Put a part label after name.');
+  if (retime)
+    return { number: n, update: (p, i) => ({ ...existing(p, i), delay, duration, ...(ease && { ease }) }) };
+  const name = times.length > tail ? label(5 + tail) : undefined;
+  const lanes = args[0].split(',') as DetailLane[];
+  if (lanes.some((k) => !detailLanes.includes(k)))
+    throw error('Use a comma-separated attribute list, such as pan,tilt or color,up.');
+  let ids: string[];
+  if (action === 'all' || roles.some((r) => r === action)) {
+    ids = fixtures.flatMap((f) => (action === 'all' || f.group === action ? [f.id] : []));
+  } else if (patchNumbers.test(action)) {
+    ids = resolveMask(action, fixtures);
+  } else throw error('Choose all, a group such as truss, or patch numbers such as 1-6,8.');
+  if (!ids.length) throw error('No fixtures match this part. Select a populated group or patch numbers.');
+  return {
+    number: n,
+    update: (p) => ({
+      number: n,
+      name: name ?? p?.name ?? 'Part ' + n,
+      fixtures: ids,
+      lanes,
+      delay,
+      duration,
+      ease: ease ?? p?.ease ?? 'smooth',
+    }),
+  };
+}
+
+function applyParts(next: Transition, parts: PartEdit[], index: number) {
+  if (!parts.length) return;
+  const rows = new Map(next.parts?.map((p) => [p.number, p]));
+  for (const edit of parts) {
+    if (edit.number === 'all') rows.clear();
+    else if (edit.update) rows.set(edit.number, edit.update(rows.get(edit.number), index));
+    else rows.delete(edit.number);
+  }
+  if (rows.size) next.parts = [...rows.values()].sort((a, b) => a.number - b.number);
+  else delete next.parts;
+}
+type Plan = {
+  replace?: Preset | 'score';
+  fade?: number;
+  patch: Transition;
+  edits: IndividualEdit[];
+  parts: PartEdit[];
+  scoreParts?: boolean;
+};
 function parseTiming(text: string, { bpm, fixtures }: Show): Plan {
-  const plan: Plan = { patch: {}, edits: [] };
+  const plan: Plan = { patch: {}, edits: [], parts: [] };
   const touched = new Map<string, Set<string>>();
   const seen = new Set<string>();
   for (const [i, raw] of text.split(/\r?\n/).entries()) {
     if (!raw.trim()) continue;
-    const words = raw.trim().split(/\s+/);
+    const words = raw.trim().toLowerCase().split(/\s+/);
     const [op, target, a, b, ease] = words;
     const error = (why: string) => Error('Timing line ' + (i + 1) + ' · ' + why);
     const number = (s: string) => {
@@ -173,7 +305,7 @@ function parseTiming(text: string, { bpm, fixtures }: Show): Plan {
         throw error('Use a nonnegative number with up to four decimal places.');
       return +s;
     };
-    const key = op === 'group' || op === 'lane' ? op + ' ' + target : op;
+    const key = op === 'group' || op === 'lane' || op === 'part' ? op + ' ' + target : op;
     if (op !== 'fixture' && seen.has(key)) throw error('Use ' + key + ' only once.');
     if (op === 'preset') {
       if (seen.size || words.length !== 2 || !(target === 'score' || Object.hasOwn(presets, target)))
@@ -187,13 +319,17 @@ function parseTiming(text: string, { bpm, fixtures }: Show): Plan {
       const seconds = a === 'beats' ? (value * 60) / bpm : value;
       if (seconds > 120) throw error('Keep the fade within 120 seconds.');
       plan.fade = seconds;
+    } else if (op === 'part') {
+      if ((target === 'all' || target === 'score') && (plan.parts.length || plan.scoreParts))
+        throw error('Start with part score or part all clear before individual part edits.');
+      if (target === 'score' && words.length === 2) plan.scoreParts = true;
+      else plan.parts.push(parsePart(raw, fixtures, bpm, number, error));
     } else if (op === 'fixture') {
       const field = a as DetailLane;
       const clear = words.length === 4 && b === 'clear';
       if (!detailLanes.includes(field) && !(clear && a === 'all'))
         throw error('Choose an attribute, or use all clear.');
-      if (!/^[1-9]\d*(?:-[1-9]\d*)?(?:,[1-9]\d*(?:-[1-9]\d*)?)*$/.test(target))
-        throw error('Choose patch numbers, for example 1-4,8.');
+      if (!patchNumbers.test(target)) throw error('Choose patch numbers, for example 1-4,8.');
       let ids: string[];
       try {
         ids = resolveMask(target, fixtures);
@@ -266,7 +402,7 @@ function parseTiming(text: string, { bpm, fixtures }: Show): Plan {
           throw error('Check the lane, range and easing.');
         plan.patch[name] = lane(start, end, curve);
       }
-    } else throw error('Use preset, fade, wave, lane, group or fixture.');
+    } else throw error('Use preset, fade, wave, lane, group, fixture or part.');
     seen.add(key);
   }
   if (!seen.size) throw Error('Enter a timing command.');
@@ -275,6 +411,7 @@ function parseTiming(text: string, { bpm, fixtures }: Show): Plan {
 
 function same(a: Transition, b: Transition) {
   return (
+    (a.parts === b.parts || JSON.stringify(a.parts) === JSON.stringify(b.parts)) &&
     (a.individual === b.individual || JSON.stringify(a.individual) === JSON.stringify(b.individual)) &&
     a.order === b.order &&
     a.stagger === b.stagger &&
@@ -289,40 +426,61 @@ function same(a: Transition, b: Transition) {
  * Fixture IDs, never ordinal numbers, are persisted in a transition. */
 function applyIndividuals(next: Transition, edits: IndividualEdit[], cue: Cue, bpm: number, index: number) {
   if (!edits.length) return;
-  const seconds = cue.fade;
   const result = { ...next.individual };
+  // Compile affected clocks once for the entire patch. A fan can span
+  // multiple parts and the base fade in the same cue.
+  const clocks = new Map<string, Partial<Record<DetailLane, CuePart>>>();
+  for (const p of next.parts ?? []) {
+    for (const id of p.fixtures) {
+      const row = clocks.get(id) ?? {};
+      for (const lane of p.lanes) {
+        row[lane] = p;
+        if (lane === 'position' || lane === 'beam') for (const child of leafLanes(lane)) row[child] = p;
+      }
+      clocks.set(id, row);
+    }
+  }
   // A following fan inherits any family edit earlier in this same draft.
   const pending = { individual: result };
   for (const edit of edits) {
-    let window: Window | undefined;
-    if (edit.span) {
-      const width = edit.unit === 'b' ? (seconds * bpm) / 60 : edit.unit === 's' ? seconds : 100;
-      if (width <= 0 || edit.span.end > width + 1e-10)
-        throw Error(
-          'Timing line ' +
-            edit.line +
-            ' · Set both endpoints inside the fade on cue ' +
-            (index + 1) +
-            '. Use percentages for a cut.',
-        );
-      window = {
-        start: Math.min(1, edit.span.start / width),
-        end: Math.min(1, edit.span.end / width),
-        ease: edit.span.ease,
-      };
-    }
     for (const id of edit.ids) {
       const row = Object.hasOwn(result, id) ? { ...result[id] } : {};
       if (edit.lane === 'all') delete result[id];
       else {
+        const local = clocks.get(id);
+        const part = local?.[edit.lane];
         if (edit.calculate) {
           const key = edit.lane;
           const family =
             lanes.find((k) => k === key) ?? (key === 'pan' || key === 'tilt' ? 'position' : 'beam');
-          const ease = individualWindow(pending, id, key)?.ease ?? next[family]?.ease ?? 'linear';
+          const ease =
+            individualWindow(pending, id, key)?.ease ?? part?.ease ?? next[family]?.ease ?? 'linear';
           row[key] = edit.calculate(id, ease, cue, index);
-        } else if (window) row[edit.lane] = { ...window };
-        else delete row[edit.lane];
+        } else if (edit.span) {
+          if (
+            edit.unit !== '%' &&
+            (edit.lane === 'position' || edit.lane === 'beam') &&
+            leafLanes(edit.lane).some((child) => local?.[child] !== part)
+          )
+            throw Error('This family spans different part clocks. Use percentages or time one attribute.');
+          const seconds = part?.duration ?? cue.fade;
+          const width = edit.unit === 'b' ? (seconds * bpm) / 60 : edit.unit === 's' ? seconds : 100;
+          if (width <= 0 || edit.span.end > width + 1e-10)
+            throw Error(
+              'Timing line ' +
+                edit.line +
+                ' · Set both endpoints inside the ' +
+                (part ? 'duration of part ' + part.number : 'fade') +
+                ' on cue ' +
+                (index + 1) +
+                '. Use percentages for a cut.',
+            );
+          row[edit.lane] = {
+            start: Math.min(1, edit.span.start / width),
+            end: Math.min(1, edit.span.end / width),
+            ease: edit.span.ease,
+          };
+        } else delete row[edit.lane];
         if (Object.keys(row).length)
           Object.defineProperty(result, id, {
             value: row,
@@ -365,9 +523,12 @@ export function timingBudget(show: Show, ids: Iterable<number>) {
 /** Parse once, then copy only affected cues. Preserve explicit cuts and
  * unrelated timing banks unless the operator requested a replacement. */
 export function editTiming(show: Show, indices: number[], text: string): Show {
-  const { replace, fade, patch, edits } = parseTiming(text, show);
+  const { replace, fade, patch, edits, parts, scoreParts: score } = parseTiming(text, show);
   if (!indices.length) throw Error('Select a cue to edit.');
-  const account = edits.some((edit) => edit.span || edit.calculate) ? timingBudget(show, indices) : undefined;
+  const account =
+    parts.length || score || edits.some((edit) => edit.span || edit.calculate)
+      ? timingBudget(show, indices)
+      : undefined;
   let cues: Cue[] | undefined;
   for (const i of new Set(indices)) {
     const cue = show.cues[i];
@@ -376,9 +537,12 @@ export function editTiming(show: Show, indices: number[], text: string): Show {
     const base = replace === 'score' ? scoreTiming(cue, i) : replace ? preset(replace) : current;
     const next = { ...base, ...patch };
     if (replace && replace !== 'classic' && current.individual) next.individual = current.individual;
+    if (replace && replace !== 'classic' && current.parts) next.parts = current.parts;
     if (patch.groups) next.groups = { ...base.groups, ...patch.groups };
     const seconds = fade ?? cue.fade;
-    applyIndividuals(next, edits, cue.fade === seconds ? cue : { ...cue, fade: seconds }, show.bpm, i);
+    if (score) next.parts = scoreParts(show, i);
+    applyParts(next, parts, i);
+    applyIndividuals(next, edits, { ...cue, fade: seconds, transition: next }, show.bpm, i);
     validateTransition(next);
     account?.({ ...cue, fade: seconds, transition: next });
     const changed = !same(current, next);

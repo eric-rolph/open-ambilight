@@ -192,8 +192,11 @@ function remove(show: Show, indices: number[]): Change {
       ids,
     ),
   );
-  for (const cue of show.cues)
+  for (const cue of show.cues) {
     for (const id of Object.keys(cue.transition?.individual ?? {})) if (removed.has(id)) refs++;
+    for (const part of cue.transition?.parts ?? [])
+      for (const id of part.fixtures) if (removed.has(id)) refs++;
+  }
   verify(show, fixtures, show.venue, cues);
   // Stored playback masks must stay empty if all members disappear.
   // Keep the stricter timeline mask guard above for direct cue edits.

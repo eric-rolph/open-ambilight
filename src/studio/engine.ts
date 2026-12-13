@@ -14,7 +14,7 @@ import { BalanceImage, neutralGrade, type CueBalance } from './balance';
 import { resolveChoreography, sampleChoreography } from './choreography';
 import { arcColors, arcLevel } from './arcLook';
 import { arcLayerColors } from './arcColor';
-import { fixtureTiming, transitionPixels, type Transition } from './transition';
+import { compilePartClocks, fixtureTiming, transitionPixels, type Transition } from './transition';
 import type { Recall } from './cueStack';
 
 const tau = Math.PI * 2;
@@ -37,6 +37,7 @@ type CompiledExecutor = {
   layers: CompiledLook;
   prev?: CompiledLook;
   transition?: Transition;
+  parts?: ReturnType<typeof compilePartClocks>;
   incoming: number;
   outgoing: number;
 };
@@ -619,6 +620,7 @@ export class ShowEngine {
       buses.push({
         frame,
         transition,
+        parts: transition && compilePartClocks(transition, mix, frame.cue.fade),
         layers: mix > 0 || transition ? this.compile(frame, p.audio, bpm, p.show, false, true) : { rows: [] },
         prev: frame.previous && mix < 1 ? this.compile(frame, p.audio, bpm, p.show, true, true) : undefined,
         // A timed step needs both full images, even for snap keys on GO.
@@ -654,6 +656,7 @@ export class ShowEngine {
     const prev =
       fading && !this.recalls.frozen ? this.compile(outgoing, p.audio, bpm, show, true) : undefined;
     const transition = fading ? (cue.transition ?? (recall ? linearFade : undefined)) : undefined;
+    const parts = transition && compilePartClocks(transition, mix, cue.fade);
     const buses = this.compileExecutors(p, bpm);
     const graded = layers.balance || prev?.balance || layers.aperture || prev?.aperture;
     // Reuse room for the largest fixture, regardless of bus count or rig size.
@@ -673,7 +676,7 @@ export class ShowEngine {
       const rank = this.ranks.get(f.id);
       const held = recall && this.recalls.outgoing(f.id);
       const capture = recall && this.recalls.capture(f);
-      const timing = transition && fixtureTiming(transition, mix, f, ordinal, count);
+      const timing = transition && fixtureTiming(transition, mix, f, ordinal, count, parts);
       const pose = (preview: boolean) => {
         if (!rank) return;
         const aim = arcPose(f, show, rank, cue, layers, time, p.audio, preview);
@@ -720,11 +723,11 @@ export class ShowEngine {
         if (buses) beginMix(dest, rgb, prev ? this.temp : undefined, mix);
       }
       if (buses) {
-        for (const { frame, layers, prev, incoming, outgoing, transition } of buses) {
+        for (const { frame, layers, prev, incoming, outgoing, transition, parts } of buses) {
           const to = incoming && this.paint(layers, f, this.stacked, maps, this.front) ? incoming : 0;
           const from = outgoing && prev && this.paint(prev, f, this.temp, maps, this.back) ? outgoing : 0;
           if (!to && !from) continue;
-          const step = transition && fixtureTiming(transition, clamp(frame.mix), f, ordinal, count);
+          const step = transition && fixtureTiming(transition, clamp(frame.mix), f, ordinal, count, parts);
           if (step) {
             // Outside a step's mask, fade back to the lower bus. Multiplying
             // by white and adding or taking HTP with black are transparent.

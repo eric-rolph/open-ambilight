@@ -100,6 +100,7 @@ export function references(
   for (const c of cues) {
     for (const id of Object.keys(c.focus)) used.add(id);
     for (const id of Object.keys(c.transition?.individual ?? {})) used.add(id);
+    for (const part of c.transition?.parts ?? []) for (const id of part.fixtures) used.add(id);
     for (const layer of c.layers) for (const id of layer.mask ?? []) used.add(id);
   }
   for (const p of set) if (p.fixtureId) used.add(p.fixtureId);

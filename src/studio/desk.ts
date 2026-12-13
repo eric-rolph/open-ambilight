@@ -1,3 +1,4 @@
+import { cueDuration } from './transition';
 import type { SetRun } from './setRun';
 import type { CueStack } from './cueStack';
 import type { AudioAnalysisFrame } from '../types';
@@ -115,7 +116,7 @@ export class CueMonitor {
           'state',
           (follow ? externalClock || 'Following track' : 'Manual hold') +
             ' · ' +
-            c.fade.toFixed(2) +
+            cueDuration(c).toFixed(2) +
             ' s fade',
         );
         label('standby', n || !run ? 'Next cue' : 'Standby song');

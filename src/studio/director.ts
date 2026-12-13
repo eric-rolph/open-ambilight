@@ -1,5 +1,6 @@
 import type { AudioAnalysisFrame, StageGroupRole } from '../types';
 import { clamp, cueAt, type Cue, type Show } from './model';
+import { cueDuration } from './transition';
 import { type Moment, type Scene, type SongMap, scanTrack, envelopeMap } from './songScan';
 import { arrangeMap } from './motif';
 import { playerMap } from './playerMap';
@@ -609,7 +610,7 @@ export class Director {
     if (this.live && !this.held && this.rows.includes(m)) this.recorded.set(m, this.cue);
     this.age = Math.max(0, this.seconds - m.time);
     this.fadeAge = 0;
-    this.fade = fade ?? this.cue.fade;
+    this.fade = fade ?? cueDuration(this.cue);
     if (!record && this.age > 1) this.fade = Math.min(0.52, this.fade);
     if (record) {
       this.occurrence++;

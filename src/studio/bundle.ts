@@ -4,6 +4,7 @@ import { exportOBJ, exportDXF, exportGLB } from './scenicCad';
 import { balanceRows } from './bundleBalance';
 import {
   balanceCsv,
+  cuePartsCsv,
   individualTimingCsv,
   effectsCsv,
   effectsVtt,
@@ -36,6 +37,8 @@ export {
 } from './bundleData';
 export {
   balanceCsv,
+  cuePartsCsv,
+  individualTimingCsv,
   effectsCsv,
   effectsVtt,
   effectsMidi,
@@ -159,21 +162,31 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
     add('scenery/set.dxf', exportDXF(show));
     add('scenery/set.glb', new Uint8Array(exportGLB(show)));
   }
-  // This optional worksheet can repeat long names for every parameter. Leave
+  // Optional worksheets can repeat long names for every parameter. Leave
   // space for the README without displacing the recoverable JSON modules.
-  const room = Math.max(0, Math.min(maxJson, 128 * 1024 * 1024 - expanded - 8192));
-  const timing = individualTimingCsv(show, room);
-  const sheet = timing && strToU8(timing);
-  if (sheet === undefined || sheet.length > room) {
-    notes.push('Individual timing is too large for a worksheet. Use the cue and playback modules.', '');
-  } else if (sheet) {
-    add('lighting/individual-timing.csv', sheet);
-    notes.push(
-      'Individual timing lists overrides for incoming fades. They bypass group delays and stagger for the indicated attributes. Individual parameters take priority over their position or beam family.',
-      'Delay and duration use the project tempo and effective chase fade. Hold snaps at the end. An initial GO with no prior step has no incoming fade.',
-      '',
-    );
+  function worksheet(path: string, generate: typeof cuePartsCsv, ...description: string[]) {
+    const room = Math.max(0, Math.min(maxJson, 128 * 1024 * 1024 - expanded - 8192));
+    const timing = generate(show, room);
+    const sheet = timing && strToU8(timing);
+    if (sheet === undefined || sheet.length > room) {
+      notes.push('Omitted oversized ' + path + '. Use the cue and playback modules.', '');
+    } else if (sheet) {
+      add(path, sheet);
+      notes.push(...description, '');
+    }
   }
+  worksheet(
+    'lighting/cue-parts.csv',
+    cuePartsCsv,
+    'Parts share a GO. Stored times are in seconds. Window and transition times include chase compression at project BPM.',
+    'Follow waits for the base fade and all parts. Hold snaps at the window end. An initial GO with no prior step has no incoming fade.',
+  );
+  worksheet(
+    'lighting/individual-timing.csv',
+    individualTimingCsv,
+    'Individual timing bypasses group delays and stagger. Start and end percentages use the assigned part window or the base fade. A family can affect multiple windows.',
+    'Delay is measured from GO and includes the part offset. Hold snaps at the end. Chase times use project BPM. An initial GO with no prior step has no incoming fade.',
+  );
   notes.push('Files', '', ...Object.keys(entries).sort(), '');
   add('README.txt', notes.join('\r\n'));
   const archive = zipSync(entries, { level: 3 });

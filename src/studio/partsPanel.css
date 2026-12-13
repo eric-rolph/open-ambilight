@@ -1,0 +1,290 @@
+.tm-dialog.cm-dialog[open] {
+  & .cm-side .cm-tabs {
+    gap: 0;
+  }
+  & .cm-tabs button svg {
+    display: none;
+  }
+  & #tm-parts-panel,
+  & #pt-edit {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  & #pt-edit :is(input, select) {
+    min-height: 31px;
+    font-size: 12.5px;
+  }
+  & .pt-name,
+  & .pt-actions,
+  & .pt-time {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: end;
+  }
+  & .pt-name {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  & .pt-time {
+    align-items: center;
+  }
+  & #pt-end {
+    text-align: right;
+    color: var(--cm-ink);
+    font-size: 12px;
+  }
+  & .pt-actions button {
+    min-height: 32px;
+    padding-inline: 4px;
+    gap: 5px;
+  }
+  & #pt-add,
+  & #pt-open {
+    color: var(--cm-ink);
+  }
+  & #pt-score {
+    color: var(--cm-violet);
+  }
+  & #pt-delete {
+    color: #ffb7a3;
+  }
+  & #pt-score-help {
+    border-top: var(--cm-line);
+    padding-top: 10px;
+  }
+  & .pt-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 5px;
+    font-size: 12px;
+  }
+  & .pt-line small {
+    color: var(--cm-ink);
+  }
+  & #pt-keys {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+  & #pt-keys button {
+    font-size: 11.5px;
+    padding: 0 3px;
+    min-height: 28px;
+    border: var(--cm-line);
+    background: #20222e;
+    color: #c3c5d9;
+  }
+  & #pt-keys button:hover {
+    color: var(--tone);
+    border-color: var(--tone);
+  }
+  & #pt-keys button[aria-pressed='true'] {
+    color: var(--tone);
+    border-color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 18%, transparent);
+  }
+  & #pt-keys button[aria-pressed='true']::before {
+    content: '';
+    background: var(--tone);
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+  }
+  & #pt-chart {
+    --tm-key: clamp(134px, 14vw, 228px);
+    --tm-value: 46px;
+    display: grid;
+    grid-template-rows: 18px minmax(0, 1fr);
+    min-height: 0;
+    position: relative;
+    user-select: none;
+  }
+  & #pt-axis {
+    position: absolute;
+    inset: 0 var(--tm-value) 0 var(--tm-key);
+    pointer-events: none;
+    z-index: 3;
+  }
+  & #pt-hand,
+  & #pt-limit {
+    position: absolute;
+    top: 17px;
+    bottom: 0;
+    width: 1px;
+    background: #ffffffbf;
+  }
+  & #pt-hand::before {
+    content: '';
+    position: absolute;
+    left: -4px;
+    border: 4.5px solid transparent;
+    border-top: 6px solid white;
+  }
+  & #pt-limit {
+    background: none;
+    border-left: 2px dashed #fdb090;
+  }
+  & #pt-scale {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    pointer-events: auto;
+    cursor: crosshair;
+    color: #bec1d6;
+    line-height: 16px;
+  }
+  & #pt-scale span {
+    display: flex;
+    white-space: nowrap;
+    width: 0;
+    justify-content: center;
+  }
+  & #pt-scale span:first-child {
+    color: var(--cm-ink);
+    font-weight: 650;
+  }
+  & #pt-rows {
+    grid-row: 2;
+    display: grid;
+    align-content: start;
+    min-height: 0;
+    gap: 3px;
+    grid-auto-rows: clamp(21px, calc((100% - 12px) / 5), 42px);
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  & #pt-rows .tm-name {
+    gap: 9px;
+    font-size: 12px;
+    min-width: 0;
+  }
+  & #pt-rows .tm-name b {
+    color: var(--tone);
+    font-size: 11px;
+    min-width: 15px;
+  }
+  & #pt-rows .tm-name span {
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  & #pt-rows [data-pt='0'] :is(.tm-bar, i) {
+    pointer-events: none;
+  }
+  & #pt-rows [data-pt='0'] .tm-bar {
+    opacity: 0.7;
+    background: repeating-linear-gradient(-45deg, #959fb938 0 4px, transparent 4px 7px);
+  }
+  & #pt-rows [data-pt='0'] :is(i, .tm-bar svg) {
+    display: none;
+  }
+  & #pt-rows .tm-value {
+    font-size: 11px;
+  }
+  & #pt-foot {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 10px;
+    font-size: 12px;
+    color: #c9cade;
+  }
+  & #pt-foot b {
+    white-space: nowrap;
+  }
+  & #pt-summary {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  & #pt-foot button {
+    min-height: 28px;
+    padding-inline: 8px;
+  }
+  &.pt-view .tm-lengths {
+    display: none;
+  }
+  &.pt-view .cm-scroll > .tm-common {
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+  }
+  &.pt-view .tm-modes #tm-elapsed {
+    display: block;
+  }
+}
+@media (max-width: 940px) {
+  .tm-dialog.cm-dialog[open] {
+    & .tm-modes .cm-segment button {
+      padding-inline: 4px;
+      font-size: 10.5px;
+    }
+    &.it-details .tm-modes {
+      gap: 3px;
+    }
+    &.it-details .tm-modes #it-bank {
+      width: 68px;
+      padding-inline: 3px;
+    }
+    &.it-details .tm-modes label {
+      width: 65px;
+    }
+    &.pt-view .tm-modes #tm-elapsed {
+      display: none;
+    }
+  }
+}
+@media (max-width: 730px) {
+  .tm-dialog.cm-dialog[open] {
+    & #pt-chart {
+      --tm-key: clamp(98px, 25vw, 140px);
+      --tm-value: 34px;
+    }
+    & #pt-rows .tm-name {
+      font-size: 11px;
+      gap: 3px;
+      padding-inline: 2px;
+    }
+    & #pt-rows .tm-value,
+    & #pt-rows .tm-name b,
+    & #pt-scale {
+      font-size: 10px;
+    }
+    & #pt-foot {
+      gap: 6px;
+      font-size: 11px;
+    }
+    & #pt-foot button {
+      font-size: 11px;
+      padding-inline: 6px;
+    }
+    & #pt-foot button svg {
+      display: none;
+    }
+    & #tm-parts-panel {
+      gap: 8px;
+    }
+  }
+}
+@media (max-width: 500px), (min-width: 731px) and (max-width: 860px) {
+  .tm-dialog.cm-dialog.it-details[open] .tm-modes .cm-segment #tm-parallel {
+    display: none;
+  }
+}
+@media (max-width: 394px) {
+  .tm-dialog.cm-dialog[open] .tm-modes .cm-segment button {
+    font-size: 10px;
+    padding-inline: 2px;
+  }
+  .tm-dialog.cm-dialog[open] .tm-modes label {
+    width: 60px;
+  }
+  .tm-dialog.cm-dialog[open] .tm-modes #tm-snap {
+    padding-inline: 2px;
+  }
+}
+@media (max-height: 720px) {
+  .tm-dialog.cm-dialog[open] #pt-rows {
+    grid-auto-rows: clamp(21px, calc((100% - 12px) / 5), 25px);
+  }
+}

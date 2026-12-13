@@ -25,13 +25,19 @@ Studio matches explicit references first by fixture ID, then by a unique name an
 
 Appended cues, layers and effects receive fresh IDs. Appending fixtures and set pieces changes colliding IDs and updates links. Imported channel maps are independent even if they were stored once. Repatching leaves the original address block alone on append. Preserving addresses rejects overlaps, including addresses of muted fixtures.
 
-## Reviewing individual timing
+## Reviewing cue parts and individual timing
 
-An override is a fixture reference even when the layer follows a whole group. Studio relinks it in cue and playback imports, rig replacement and set list alignment. Repatching keeps the same fixture ID. Duplicating a fixture in Design gives the copy its own timing settings. A duplicate still needs an assignment to any layer with a fixed selection.
+A part or an override references specific fixtures even when the layer follows a whole group. Studio relinks these assignments in cue and playback imports, rig replacement and set list alignment. Repatching keeps the same fixture ID. Duplicating a fixture in Design includes the new ID in each matching part and copies its individual overrides. A duplicate still needs an assignment to any layer with a fixed selection.
+
+Look for `lighting/cue-parts.csv` when a cue or playback step has parts. Find the cue number, or the playback slot and step. **Fixture numbers** match the patch sheet. **Stored delay** and **Stored duration** are the editable seconds. **Window start**, **Window duration** and **Window end** give the times used at the saved tempo. **Transition end** includes the base fade and every part. A Live stack **Follow** waits until this point before counting its own delay. If you omit an unmatched fixture during import, Studio trims that part. Removing the last member drops the part and can move a Follow earlier.
+
+The printed **Cue parts** sheet compares each window against the whole transition, with a tick at the end of the base fade. The main cue sheet distinguishes **Fade** from **Finish** in seconds. The OTIO cue markers include part names and stored times for reference. Import the JSON or ZIP to restore the lighting data.
 
 When a production contains [individual timing](cue-timing.md), look for `lighting/individual-timing.csv` in the ZIP. Rows identify a cue or a playback slot and step, the fixture number from the patch, its ID and the overridden attribute. A specific parameter takes precedence over the broader family. For example, a pan override leaves tilt on the position window.
 
-Start and end percentages follow the incoming fade. Delay and duration show the corresponding seconds at the saved tempo. A **Hold** snaps at the end of its window and has zero duration. For an automatic chase, the incoming fade is limited to one step. A first GO with no preceding step does not use a crossfade. Use the JSON modules to restore the original settings. If the worksheet is too large, the ZIP's README identifies the omission.
+Start and end percentages follow the assigned part window or the base fade. **Delay** measures seconds from GO, including the part offset. **Duration** shows the time spent changing. A **Hold** snaps at the end of its window and has zero movement duration. If one family spans different windows, read one row per clock and check **Applies to**. An **Overridden** family is stored for future edits while its individual attributes take precedence.
+
+For example, set a two-second base fade. Give pan a three-second part starting one second after GO and leave tilt on the base fade. An individual Position window from 25% to 75% moves pan from 1.75 to 3.25 seconds and tilt from 0.5 to 1.5 seconds. Follow waits four seconds. A one-beat chase at 120 BPM scales all these times to fit the half-second step. A playback's first GO without a preceding step has no crossfade. If a worksheet is too large, the ZIP's README identifies the omission.
 
 ## Sharing palettes
 
@@ -68,6 +74,8 @@ In **Edit recorded take**, adjust event times in seconds, playback slots, action
 | `modules/*.json` | Independently importable rig, cues, playbacks, library, effects, set and power |
 | `lighting/rig.mvr`, `lighting/patch.csv` | Lighting plot, patch and fixture schedule. Other desks may need their own fixture library mappings. The rig JSON preserves Studio channel roles and stationary options |
 | `lighting/cues.csv` | Stage manager's run sheet with fixture numbers matching the patch |
+| `lighting/cue-parts.csv` | Named parts, fixture numbers, attributes and stored and effective timing for cues and playback steps, when present |
+| `lighting/individual-timing.csv` | Fixture overrides, including their part offsets and actual windows, when present |
 | `lighting/library.csv` | Saved palettes with values and the cue or playback layers that use them |
 | `lighting/playbacks.csv` | Playback sheet ordered by slot and step with levels, timing, layer targets, recorded focus and crew notes |
 | `scenery/set.obj`, `set.dxf`, `set.glb` | Geometry for CAD and 3D review when scenery exists. The set JSON retains editable pieces and fixture anchors |

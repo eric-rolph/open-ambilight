@@ -13,13 +13,49 @@ type Span = { start: number; end: number };
 export type Window = Span & { ease: (typeof eases)[number] };
 export type IndividualTiming = Partial<Record<DetailLane, Window>>;
 export type PoseTiming = Record<Exclude<DetailLane, Lane>, number>;
+export type CuePart = {
+  number: number;
+  name: string;
+  fixtures: string[];
+  lanes: DetailLane[];
+  delay: number;
+  duration: number;
+  ease: Window['ease'];
+};
 export type Transition = Partial<Record<Lane, Window>> & {
   order?: Wave;
   stagger?: number;
   groups?: Partial<Record<StageGroupRole, Span>>;
-  /** Indexed by stable fixture ID. Each window is a fraction of the whole incoming fade. */
+  /** Fractions of the assigned part, or of the base fade for unassigned lanes. */
   individual?: Record<string, IndividualTiming>;
+  /** Independently delayed changes, measured from the same GO as the base fade. */
+  parts?: CuePart[];
 };
+
+export function cueDuration(cue: { fade: number; transition?: Transition }): number {
+  let duration = cue.fade;
+  if (cue.transition?.parts)
+    for (const part of cue.transition.parts) duration = Math.max(duration, part.delay + part.duration);
+  return duration;
+}
+
+const families: Partial<Record<DetailLane, 'position' | 'beam'>> = {
+  pan: 'position',
+  tilt: 'position',
+  zoom: 'beam',
+  iris: 'beam',
+  frost: 'beam',
+  framing: 'beam',
+  gobo: 'beam',
+};
+
+/** For one-off desk and paperwork lookups. Live rendering indexes the patch once per frame. */
+export function partFor(t: Transition | undefined, id: string, lane: DetailLane): CuePart | undefined {
+  const family = families[lane];
+  return t?.parts?.find(
+    (p) => (p.lanes.includes(lane) || (family && p.lanes.includes(family))) && p.fixtures.includes(id),
+  );
+}
 
 function overrides(t: Transition | undefined, id: string) {
   return t?.individual && Object.hasOwn(t.individual, id) ? t.individual[id] : undefined;
@@ -32,18 +68,7 @@ export function individualWindow(
   lane: DetailLane,
 ): Window | undefined {
   const row = overrides(t, id);
-  if (!row || row[lane]) return row?.[lane];
-  switch (lane) {
-    case 'pan':
-    case 'tilt':
-      return row.position;
-    case 'zoom':
-    case 'iris':
-    case 'frost':
-    case 'framing':
-    case 'gobo':
-      return row.beam;
-  }
+  return row?.[lane] ?? (families[lane] && row?.[families[lane]]);
 }
 
 function data(value: unknown): Record<string, unknown> {
@@ -70,6 +95,81 @@ function checkSpan(input: unknown, lane: boolean) {
     throw Error('Transition windows need ordered start and end values from 0 to 1 and a valid lane easing.');
 }
 
+function validFixtureId(id: unknown, fixtureIds?: ReadonlySet<string>): id is string {
+  return (
+    typeof id === 'string' &&
+    !!id.trim() &&
+    id.length <= 128 &&
+    !/[\x00-\x1f]/.test(id) &&
+    !Object.hasOwn(Object.prototype, id) &&
+    (!fixtureIds || fixtureIds.has(id))
+  );
+}
+
+function partList(input: unknown, max: number, field: string): unknown[] {
+  if (
+    !Array.isArray(input) ||
+    Object.getPrototypeOf(input) !== Array.prototype ||
+    !input.length ||
+    input.length > max ||
+    Reflect.ownKeys(input).length !== input.length + 1
+  )
+    throw Error('A transition needs a list of 1–' + max + ' ' + field + '.');
+  for (let j = 0; j < input.length; j++) {
+    const item = Object.getOwnPropertyDescriptor(input, j);
+    if (!item?.enumerable || !('value' in item))
+      throw Error('Use plain entries for transition ' + field + '.');
+  }
+  return input;
+}
+
+// Each set bit represents a concrete attribute. Family assignments own all
+// their children, even when one child has a shorter individual window.
+const attributes = new Map(
+  detailLanes.map((lane) => [
+    lane,
+    detailLanes.reduce((bits, key, i) => bits | (key === lane || families[key] === lane ? 1 << i : 0), 0),
+  ]),
+);
+const seconds = (v: unknown) => typeof v === 'number' && v >= 0 && v <= 120;
+function validateParts(input: unknown, fixtureIds?: ReadonlySet<string>) {
+  const numbers = new Set<number>();
+  const assigned = new Map<string, number>();
+  for (const item of partList(input, 99, 'cue parts')) {
+    const p = data(item);
+    if (
+      Object.keys(p).length !== 7 ||
+      !seconds(p.delay) ||
+      !seconds(p.duration) ||
+      !eases.some((ease) => p.ease === ease)
+    )
+      throw Error('Use transition part delays and durations of 0–120 seconds and a valid easing.');
+    const n = p.number;
+    if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 99 || numbers.has(n))
+      throw Error('Use a unique transition part number from 1 to 99.');
+    numbers.add(n);
+    if (typeof p.name !== 'string' || !p.name.trim() || p.name.length > 64 || /[\x00-\x1f\x7f]/.test(p.name))
+      throw Error('Name transition part ' + n + ' using 1–64 printable characters.');
+    let bits = 0;
+    for (const key of partList(p.lanes, detailLanes.length, 'part attributes')) {
+      const mask = attributes.get(key as DetailLane);
+      if (!mask || bits & mask)
+        throw Error(
+          'Choose distinct transition attributes in part ' + n + '. Families include their children.',
+        );
+      bits |= mask;
+    }
+    for (const id of partList(p.fixtures, 8192, 'part fixtures')) {
+      if (!validFixtureId(id, fixtureIds))
+        throw Error('Transition part ' + n + ' needs existing fixture IDs.');
+      const previous = assigned.get(id) ?? 0;
+      if (bits & previous)
+        throw Error('Transition part ' + n + ' repeats a fixture attribute. Assign each attribute once.');
+      assigned.set(id, previous | bits);
+    }
+  }
+}
+
 export function validateTransition(
   input: unknown,
   fixtureIds?: ReadonlySet<string>,
@@ -84,18 +184,13 @@ export function validateTransition(
         if (!Object.hasOwn(groups, name)) throw Error('Choose an existing fixture group for the transition.');
         checkSpan(span, false);
       }
-    } else if (key === 'individual') {
+    } else if (key === 'parts') validateParts(value, fixtureIds);
+    else if (key === 'individual') {
       const rows = Object.entries(data(value));
       if (!rows.length || rows.length > 8192)
         throw Error('Select 1–8,192 fixtures for individual transition timing.');
       for (const [id, row] of rows) {
-        if (
-          !id.trim() ||
-          id.length > 128 ||
-          /[\x00-\x1f]/.test(id) ||
-          Object.hasOwn(Object.prototype, id) ||
-          (fixtureIds && !fixtureIds.has(id))
-        )
+        if (!validFixtureId(id, fixtureIds))
           throw Error('Individual transition timing needs an existing fixture ID.');
         const fields = Object.entries(data(row));
         if (!fields.length) throw Error('Choose at least one individual transition lane.');
@@ -110,11 +205,11 @@ export function validateTransition(
 }
 
 const unit = (value: number) => Math.max(0, Math.min(1, value));
-export function progress(window: Window | undefined, mix: number): number {
+export function progress(window: Window | undefined, mix: number, tolerance = Number.EPSILON * 16): number {
   if (!window) return unit(mix);
   // Decimal group and stagger arithmetic can leave a hard edge a few ulps
   // short. A snap should fire on this frame rather than one frame later.
-  if (mix >= window.end - Number.EPSILON * 16) return 1;
+  if (mix >= window.end - tolerance) return 1;
   if (mix <= window.start || window.ease === 'hold') return 0;
   const t = (mix - window.start) / (window.end - window.start);
   switch (window.ease) {
@@ -156,7 +251,52 @@ function staggered(at: number, amount: number, rank: number) {
   return (at - amount * rank) / (1 - amount);
 }
 
-export function fixtureTiming(plan: Transition, mix: number, f: Fixture, ordinal: number, count: number) {
+type PartClock = { at: number; window: Window; tolerance: number };
+type LaneClocks = Partial<Record<DetailLane, PartClock>>;
+type PartClocks = { base: number; rows: Map<string, LaneClocks> };
+
+/** Build once per look per frame. The editor can change lists and timing in
+ * place, so never reuse assignments from another frame or playback step. */
+export function compilePartClocks(plan: Transition, mix: number, fade: number): PartClocks | undefined {
+  if (!plan.parts) return;
+  const elapsed = mix * cueDuration({ fade, transition: plan });
+  const rows = new Map<string, LaneClocks>();
+  // Subtracting cue times near the end of a long timeline loses a few ps.
+  // Keep pre-delay negative to hold even an individual snap at 0%.
+  const epsilon = 1e-10;
+  for (const p of plan.parts) {
+    const age = elapsed - p.delay;
+    const clock = {
+      at: age < -epsilon ? -1 : age >= p.duration - epsilon ? 1 : Math.max(0, age / p.duration),
+      // Carry the same time tolerance through normalization for snaps inside a part.
+      tolerance: p.duration ? Math.min(1e-7, epsilon / p.duration) : 0,
+      window: { start: 0, end: 1, ease: p.ease },
+    };
+    for (const id of p.fixtures) {
+      let row = rows.get(id);
+      if (!row) rows.set(id, (row = {}));
+      for (const lane of p.lanes) row[lane] = clock;
+    }
+  }
+  return { base: elapsed >= fade - epsilon ? 1 : unit(elapsed / fade), rows };
+}
+
+function partProgress(clock: PartClock, window?: Window) {
+  return progress(window ?? clock.window, clock.at, clock.tolerance);
+}
+
+export function fixtureTiming(
+  plan: Transition,
+  mix: number,
+  f: Fixture,
+  ordinal: number,
+  count: number,
+  clocks?: PartClocks | number,
+) {
+  const parts = typeof clocks === 'number' ? compilePartClocks(plan, mix, clocks) : clocks;
+  if (plan.parts && !parts) throw Error('Include the base fade when sampling multipart transitions.');
+  if (parts) mix = parts.base;
+  const row = parts?.rows.get(f.id);
   const span = plan.groups?.[f.group];
   const group = !span
     ? mix
@@ -171,22 +311,38 @@ export function fixtureTiming(plan: Transition, mix: number, f: Fixture, ordinal
   const rank = count === 1 ? 0 : waveRank(order, f.x, ordinal / (count - 1));
   const local = staggered(group, stagger, rank);
   const individual = overrides(plan, f.id);
-  const position = individual?.position ? progress(individual.position, mix) : progress(plan.position, local);
-  const beam = individual?.beam ? progress(individual.beam, mix) : progress(plan.beam, local);
-  // Evaluate once per fixture. The same clocks drive preview and output.
-  const detail: PoseTiming | undefined = individual && {
-    pan: individual.pan ? progress(individual.pan, mix) : position,
-    tilt: individual.tilt ? progress(individual.tilt, mix) : position,
-    zoom: individual.zoom ? progress(individual.zoom, mix) : beam,
-    iris: individual.iris ? progress(individual.iris, mix) : beam,
-    frost: individual.frost ? progress(individual.frost, mix) : beam,
-    framing: individual.framing ? progress(individual.framing, mix) : beam,
-    gobo: individual.gobo ? progress(individual.gobo, mix) : beam,
+  const position = row?.position
+    ? partProgress(row.position, individual?.position)
+    : individual?.position
+      ? progress(individual.position, mix)
+      : progress(plan.position, local);
+  const beam = row?.beam
+    ? partProgress(row.beam, individual?.beam)
+    : individual?.beam
+      ? progress(individual.beam, mix)
+      : progress(plan.beam, local);
+  // A child in a part may inherit a more specific individual family timing.
+  // A child with its own individual window runs it inside the parent's part.
+  const axis = (key: keyof PoseTiming, family: 'position' | 'beam', fallback: number) => {
+    const own = individual?.[key];
+    if (row?.[key]) return partProgress(row[key], own ?? individual?.[family]);
+    if (!own) return fallback;
+    return row?.[family] ? partProgress(row[family], own) : progress(own, mix);
+  };
+  const detail: PoseTiming | undefined = (individual || row) && {
+    pan: axis('pan', 'position', position),
+    tilt: axis('tilt', 'position', position),
+    zoom: axis('zoom', 'beam', beam),
+    iris: axis('iris', 'beam', beam),
+    frost: axis('frost', 'beam', beam),
+    framing: axis('framing', 'beam', beam),
+    gobo: axis('gobo', 'beam', beam),
   };
   return {
     plan,
     mix,
     individual,
+    row,
     detail,
     order,
     stagger,
@@ -220,20 +376,31 @@ export function transitionPixels(
     dest.fill(0, 0, count * 3);
     return;
   }
-  const { plan, pixels, local, order, stagger, individual, mix } = timing;
-  const spatial = pixels && local >= 0 && local < 1;
-  const up = individual?.up ? progress(individual.up, mix) : progress(plan.up, local),
-    down = individual?.down ? progress(individual.down, mix) : progress(plan.down, local),
-    hue = individual?.color ? progress(individual.color, mix) : progress(plan.color, local);
+  const { plan, pixels, local, order, stagger, individual, mix, row } = timing;
+  const upAt = row?.up?.at ?? (individual?.up ? mix : local);
+  const downAt = row?.down?.at ?? (individual?.down ? mix : local);
+  const colorAt = row?.color?.at ?? (individual?.color ? mix : local);
+  const upWindow = individual?.up ?? row?.up?.window ?? plan.up;
+  const downWindow = individual?.down ?? row?.down?.window ?? plan.down;
+  const colorWindow = individual?.color ?? row?.color?.window ?? plan.color;
+  const spatialUp = pixels && !individual?.up && upAt >= 0 && upAt < 1;
+  const spatialDown = pixels && !individual?.down && downAt >= 0 && downAt < 1;
+  const spatialColor = pixels && !individual?.color && colorAt >= 0 && colorAt < 1;
+  const up = progress(upWindow, upAt, row?.up?.tolerance),
+    down = progress(downWindow, downAt, row?.down?.tolerance),
+    hue = progress(colorWindow, colorAt, row?.color?.tolerance);
+  const upEdge = spatialUp && row?.up ? row.up.tolerance / (1 - stagger) : undefined;
+  const downEdge = spatialDown && row?.down ? row.down.tolerance / (1 - stagger) : undefined;
+  const colorEdge = spatialColor && row?.color ? row.color.tolerance / (1 - stagger) : undefined;
   if (!current || !previous) {
     const image = (current ?? previous)!;
     let weight = current ? up : 1 - down;
-    const travel = spatial && !(current ? individual?.up : individual?.down);
+    const travel = current ? spatialUp : spatialDown;
     for (let i = 0, j = 0; i < count; i++, j += 3) {
       if (travel) {
         const u = i / (count - 1);
-        const at = staggered(local, stagger, waveRank(order, u, u));
-        weight = current ? progress(plan.up, at) : 1 - progress(plan.down, at);
+        const at = staggered(current ? upAt : downAt, stagger, waveRank(order, u, u));
+        weight = current ? progress(upWindow, at, upEdge) : 1 - progress(downWindow, at, downEdge);
       }
       const k = image.indices ? image.indices[i] : j;
       for (let c = 0; c < 3; c++) {
@@ -253,17 +420,18 @@ export function transitionPixels(
     plan.up ||
     plan.down ||
     plan.color ||
+    row?.color ||
+    row?.up ||
+    row?.down ||
     (!together && (individual?.up || individual?.down || individual?.color))
   );
-  const spatialColor = spatial && !individual?.color;
-  const spatialUp = spatial && !individual?.up;
-  const spatialDown = spatial && !individual?.down;
+  const spatial = spatialColor || spatialUp || spatialDown;
   const from = previous.bytes,
     to = current.bytes;
   for (let i = 0, j = 0; i < count; i++, j += 3) {
     const u = spatial ? i / (count - 1) : 0;
-    const at = spatial ? staggered(local, stagger, waveRank(order, u, u)) : local;
-    const color = spatialColor ? progress(plan.color, at) : hue;
+    const rank = spatial ? waveRank(order, u, u) : 0;
+    const color = spatialColor ? progress(colorWindow, staggered(colorAt, stagger, rank), colorEdge) : hue;
     const a = previous.indices ? previous.indices[i] : j;
     const b = current.indices ? current.indices[i] : j;
     if (!split) {
@@ -278,10 +446,10 @@ export function transitionPixels(
     const rising = newPeak > oldPeak;
     const level = rising
       ? spatialUp
-        ? progress(plan.up, at)
+        ? progress(upWindow, staggered(upAt, stagger, rank), upEdge)
         : up
       : spatialDown
-        ? progress(plan.down, at)
+        ? progress(downWindow, staggered(downAt, stagger, rank), downEdge)
         : down;
     if (level === color && (level === 0 || level === 1)) {
       const image = level ? to : from;

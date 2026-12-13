@@ -1,3 +1,4 @@
+import { cueDuration } from './transition';
 import { dialog as studioDialog, icon, esc, clock, pad, download } from './ui';
 import { clamp, cueAt, validateShow, type Show } from './model';
 import { isLauncher } from './audio';
@@ -159,7 +160,7 @@ export function openArc(
     const c = source.cues[i],
       duration = arcEnd(source, i) - c.time;
     const hit = ['drop', 'finale'].includes(sectionOf(c));
-    return c.time + Math.min(duration * 0.55, hit ? 0.58 : Math.max(0.85, c.fade + 0.2, duration * 0.48));
+    return c.time + Math.min(duration * 0.55, hit ? 0.58 : Math.max(0.85, cueDuration(c) + 0.2, duration * 0.48));
   }
   function say(message: string, warn = false) {
     text(cm('status'), message);

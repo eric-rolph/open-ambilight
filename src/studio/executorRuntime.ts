@@ -1,6 +1,7 @@
 import type { Executor, ExecutorFrame, TakeEvent } from './executors';
 import { maxTake } from './executors';
 import { clamp, type Show } from './model';
+import { cueDuration } from './transition';
 export type EventType = TakeEvent['action'];
 type Run = {
   x: Executor;
@@ -49,7 +50,9 @@ function frame(r: Run, t: number, level: number, bpm: number): ExecutorFrame {
   const { step, prior, age } = indexAt(r, t, bpm);
   const x = r.x,
     cue = x.steps[step];
-  const fade = x.mode === 'manual' ? cue.fade : Math.min(cue.fade, span(x, bpm));
+  // A timed chase scales the whole cue together so every part fits its beat.
+  const duration = cueDuration(cue);
+  const fade = x.mode === 'manual' ? duration : Math.min(duration, span(x, bpm));
   return {
     cue,
     previous: prior === undefined ? undefined : x.steps[prior],

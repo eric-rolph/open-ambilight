@@ -1,3 +1,4 @@
+import { cueDuration } from './transition';
 import { connectionLabel } from './modelConnection';
 import { openArc } from './arcPanel';
 import { visibleColors } from './arcColor';
@@ -836,7 +837,7 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
     const s = show(),
       c = s.cues[moment.cue];
     const end = s.cues[moment.cue + 1]?.time ?? s.duration;
-    age = c.time + Math.min((end - c.time) * 0.8, Math.max(0.7, c.fade + 0.05));
+    age = c.time + Math.min((end - c.time) * 0.8, Math.max(0.7, cueDuration(c) + 0.05));
   }
   function review() {
     const result = buildSetPlan(list, steps);

@@ -6,6 +6,7 @@ import type { SetPiece } from './scenic';
 import { mergeLibrary, remapGroups, remapMask } from './bundleLibrary';
 import { reviewBalance } from './bundleBalance';
 import { remapFixtureTiming } from './fixtureTimingRefs';
+import { cueDuration } from './transition';
 
 export interface BundleOptions {
   mode?: 'append' | 'replace';
@@ -61,6 +62,33 @@ function matches(source: FixtureRef[], target: Fixture[], omit: boolean, warning
   return map;
 }
 
+function reviewPartLinks(cues: Cue[], mapping: Map<string, string>, warnings: string[]) {
+  let lost = 0;
+  let empty = 0;
+  let earlier = 0;
+  for (const cue of cues) {
+    if (!cue.transition?.parts) continue;
+    let end = cue.fade;
+    for (const part of cue.transition.parts) {
+      let active = false;
+      for (const id of part.fixtures) {
+        if (mapping.has(id)) active = true;
+        else lost++;
+      }
+      if (active) end = Math.max(end, part.delay + part.duration);
+      else empty++;
+    }
+    if (end < cueDuration(cue)) earlier++;
+  }
+  if (lost)
+    warnings.push(
+      'Unmatched cue part assignments removed · ' +
+        lost +
+        (empty ? '. Empty parts removed · ' + empty : '') +
+        (earlier ? '. Shorter transitions · ' + earlier + '. Review Follow and chase timing.' : '.'),
+    );
+}
+
 export function remapCue(
   c: Cue,
   map: Map<string, string>,
@@ -108,6 +136,12 @@ function mergePlaybacks(
     return;
   }
   const mapping = matches(bank.refs, show.fixtures, omit, warnings);
+  if (mapping.size < bank.refs.length)
+    reviewPartLinks(
+      bank.executors.flatMap((x) => x.steps),
+      mapping,
+      warnings,
+    );
   const palettes = mergeLibrary(show, bank.library, mapping, 'attach', warnings);
   const occupied = new Set(existing.map((x) => x.slot));
   // Reserve every available original slot before relocating collisions. Moving
@@ -240,6 +274,7 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
         const steps = next.executors?.flatMap((x) => x.steps) ?? [];
         const refs = references(next.fixtures, [...next.cues, ...steps], [], next.library);
         const mapping = matches(refs, incoming, omit, warnings);
+        if (mapping.size < refs.length) reviewPartLinks([...next.cues, ...steps], mapping, warnings);
         routes = mapping;
         if (next.library) next.library = remapGroups(next.library, mapping);
         next.cues = next.cues.map((c) => remapCue(c, mapping));
@@ -306,6 +341,7 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
         if (append && next.cues.some((c) => c.time >= offset && c.time < end))
           throw Error('An existing cue starts in this range. Choose an empty interval or append at the end.');
         const mapping = matches(b.refs, next.fixtures, omit, warnings);
+        if (mapping.size < b.refs.length) reviewPartLinks(b.cues, mapping, warnings);
         const palettes = mergeLibrary(next, b.library, mapping, 'attach', warnings);
         const added = b.cues.map((c) => ({
           ...remapCue(c, mapping, append, palettes),

@@ -1,5 +1,6 @@
 /** Offline timing phrases. Match every clause and emit only canonical desk commands. */
 import { presets } from './timingPlan';
+import { roles } from './model';
 import { detailLanes, eases, lanes, type Lane, type Wave } from './transition';
 import type { StageGroupRole } from '../types';
 
@@ -127,22 +128,128 @@ function fixturePhrase(
   return true;
 }
 
-export function draftTiming(text: string, selection?: string): string {
-  if (text.length > 1600 || !text.trim()) throw Error('Describe a timing change in 1–1,600 characters.');
-  const input = text
+/** Parse whole part requests before comma/and splitting. Both a patch
+ * selection and a lane list can contain commas. Labels retain their case. */
+function partPhrase(line: string, selection?: string): [string, string] | undefined {
+  const raw = line
     .trim()
-    .toLowerCase()
     .replace(/[.!?]$/, '')
     .replace(/[ \t]+/g, ' ')
-    .replace(/\bcentre\b/g, 'center')
-    .replace(/\bpan and tilt\b/g, 'pan tilt')
-    .replace(/\bzoom and gobo\b/g, 'zoom gobo')
-    .replace(/\bfirst,? (?:and )?then\b/g, 'first then')
-    .replace(/(\d), +(?=\d)/g, '$1,')
-    .replace(/\b((?:on|for) (?:fixtures? #?[\d,-]+|(?:the )?selected fixtures?)), /g, '$1 ')
-    .replace(/, (?=(?:smooth|linear|hold|(?:ease )?in|(?:ease )?out)(?:$|[,;\n]))/g, ' ')
-    .replace(/\b(\w+)-(?=beats?\b|seconds?\b)/g, '$1 ')
-    .replace(/(\d) *(?:%|percent\b)/g, '$1%');
+    .replace(/^please /i, '');
+  let words = raw.toLowerCase().replace(/^(?:set|use|create|add) /, '');
+  if (/^(?:part score|(?:score|design|compose) (?:the )?(?:cue )?parts)$/.test(words))
+    return ['part', 'score'];
+  if (/^(?:(?:clear|remove) (?:all )?(?:cue )?parts|part all clear)$/.test(words))
+    return ['part all', 'clear'];
+  const clear = /^(?:clear|remove) (?:cue )?part ([1-9]\d?)$/.exec(words);
+  if (clear) return ['part ' + clear[1], 'clear'];
+  const rename = /^(?:rename (?:cue )?part ([1-9]\d?)(?: to)?|part ([1-9]\d?) rename) (.+)$/i.exec(raw);
+  if (rename) return ['part ' + (rename[1] ?? rename[2]), 'rename ' + rename[3]];
+  const mood = /^make (?:cue )?part ([1-9]\d?) (.+)$/.exec(words);
+  if (mood) {
+    const directions = new Map([
+      ['slower', '150'],
+      ['faster', '75'],
+      ['twice as fast', '50'],
+      ['half as long', '50'],
+      ['twice as long', '200'],
+      ['gentler', '150 smooth'],
+      ['softer', '125 smooth'],
+      ['snappier', '50 out'],
+      ['punchier', '60 out'],
+      ['more dramatic', '125 in'],
+    ]);
+    const change = directions.get(mood[2]);
+    if (!change) throw Error('Try “Make part 1 slower” or “Make part 1 twice as fast”.');
+    return ['part ' + mood[1], 'stretch ' + change];
+  }
+  const stretch = /^part ([1-9]\d?) stretch (\S+?)(?:%| percent)?( (?:smooth|linear|in|out|hold))?$/.exec(
+    words,
+  );
+  if (stretch) {
+    const value = amount(stretch[2], 1000, 'a duration percentage');
+    if (!value) throw Error('Stretch by a positive percentage.');
+    return ['part ' + stretch[1], 'stretch ' + value + (stretch[3] ?? '')];
+  }
+  const prefix = /^(retime )?(?:cue )?part ([1-9]\d?)[,:]? (.+)$/.exec(words);
+  if (!prefix) return;
+  const key = 'part ' + prefix[2];
+  words = prefix[3];
+  if (words === 'clear' && !prefix[1]) return [key, 'clear'];
+  const label = / (?:named?|called) (.+)$/i.exec(raw);
+  if (label) words = words.slice(0, -label[0].length);
+  words = words
+    .replace(/(\w)(?: |-)?(?:seconds?|secs?)\b/g, '$1s')
+    .replace(/(\w)(?: |-)?beats?\b/g, '$1b')
+    .replace(/(\d), +(?=\d)/g, '$1,');
+  const curve = / (?:ease )?(smooth|linear|in|out|hold)$/.exec(words);
+  if (curve) words = words.slice(0, curve.index);
+  const invalid = () => Error('Try “Part 1 pan on selected fixtures after 1 second over 4 seconds”.');
+  const time = (token: string) => {
+    const u = /[sb]$/.exec(token)?.[0] ?? '';
+    return amount(token.replace(/[sb]$/, ''), u === 'b' ? 480 : 120, 'a part time') + u;
+  };
+  const retime = prefix[1] || words.startsWith('time ');
+  if (retime && label) throw invalid();
+  let scope = 'time';
+  if (!retime) {
+    const prose = /^(.+?) (?:on|for) (.+?) ((?:after|delay|over|for) .+)$/.exec(words);
+    const literal = /^(\S+) (\S+) (.+)$/.exec(words);
+    if (!prose && !literal) throw invalid();
+    const target = (prose?.[2] ?? literal![1]).replace(/^the /, '');
+    const field = (prose?.[1] ?? literal![2]).replace(/\bpan and tilt\b/g, 'position');
+    const patch = /^selected fixtures?$/.test(target)
+      ? selection?.replace(/\s/g, '')
+      : /^all(?: fixtures)?$/.test(target)
+        ? 'all'
+        : (lookup(names, target) ?? target.replace(/^fixtures? #?/, ''));
+    if (
+      !patch ||
+      !(
+        patch === 'all' ||
+        roles.some((r) => r === patch) ||
+        /^[1-9]\d*(?:-[1-9]\d*)?(?:,[1-9]\d*(?:-[1-9]\d*)?)*$/.test(patch)
+      )
+    )
+      throw Error('Select fixtures, name a group or give a list of patch numbers.');
+    const fields = field.split(/, *| and /).map((k) => lookup(names, k) ?? k);
+    if (fields.some((k) => !detailLanes.some((d) => d === k))) throw invalid();
+    scope = patch + ' ' + fields.join(',');
+    words = (prose ?? literal)![3];
+  } else words = words.replace(/^time /, '');
+  const times = /^(?:after |delay )?(\S+) (?:(?:over|for|fade|duration) )?(\S+)$/.exec(
+    words.replace(/^(over|for) /, '0s $1 '),
+  );
+  if (!times?.[1]) throw invalid();
+  return [
+    key,
+    scope +
+      ' ' +
+      time(times[1]) +
+      ' ' +
+      time(times[2]) +
+      (curve ? ' ' + curve[1] : retime ? '' : ' smooth') +
+      (label ? ' name ' + label[1] : ''),
+  ];
+}
+
+export function draftTiming(text: string, selection?: string): string {
+  if (text.length > 1600 || !text.trim()) throw Error('Describe a timing change in 1–1,600 characters.');
+  const ordinary = (line: string) =>
+    line
+      .trim()
+      .toLowerCase()
+      .replace(/[.!?]$/, '')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\bcentre\b/g, 'center')
+      .replace(/\bpan and tilt\b/g, 'pan tilt')
+      .replace(/\bzoom and gobo\b/g, 'zoom gobo')
+      .replace(/\bfirst,? (?:and )?then\b/g, 'first then')
+      .replace(/(\d), +(?=\d)/g, '$1,')
+      .replace(/\b((?:on|for) (?:fixtures? #?[\d,-]+|(?:the )?selected fixtures?)), /g, '$1 ')
+      .replace(/, (?=(?:smooth|linear|hold|(?:ease )?in|(?:ease )?out)(?:$|[,;\n]))/g, ' ')
+      .replace(/\b(\w+)-(?=beats?\b|seconds?\b)/g, '$1 ')
+      .replace(/(\d) *(?:%|percent\b)/g, '$1%');
   const commands = new Map<string, string>();
   function add(key: string, value: string) {
     if (commands.has(key)) throw Error('Set ' + key + ' only once per draft.');
@@ -266,8 +373,21 @@ export function draftTiming(text: string, selection?: string): string {
         '”. Try “Delay color until 60%” or “Fade over two beats”.',
     );
   }
-  for (const clause of input.split(/(?:,(?!\d)|;)+ *(?:and |then )?|\r?\n| and |(?<!\bfirst) then /))
-    parse(clause);
+  const lines = text
+    .trim()
+    .split(
+      /[\n;]+ *(?:and |then )?|(?:, | and )(?=(?:please )?(?:(?:set|add|create|retime|clear) )?(?:cue )?part \d)/i,
+    );
+  for (const line of lines) {
+    if (/\bparts?\b/i.test(line)) {
+      const part = partPhrase(line, selection);
+      if (!part) throw Error('Name a part number from 1 to 99 or try “Score cue parts”.');
+      add(...part);
+      continue;
+    }
+    for (const clause of ordinary(line).split(/(?:,(?!\d))+ *(?:and |then )?| and |(?<!\bfirst) then /))
+      parse(clause);
+  }
   // A preset resets existing timing. Apply it before any requested overrides.
   const preset = commands.get('preset');
   commands.delete('preset');
