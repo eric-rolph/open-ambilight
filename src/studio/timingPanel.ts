@@ -1,3 +1,4 @@
+import { motorRequest } from './motorRequest';
 import { mountMotors } from './motorPanel';
 import { hasMotor } from './fixtureRates';
 import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
@@ -636,6 +637,14 @@ export function openTiming(
     }
     const brief = val('tm-brief');
     if (!brief) throw Error('Describe a timing change.');
+    const plan = motorRequest(brief, draft.cues.length, i, selected);
+    if (plan) {
+      if (button('tm-travel').hidden) throw Error('Enable a motorized fixture first.');
+      feedback();
+      motors.request(plan);
+      view('travel');
+      return;
+    }
     freezeSong();
     const showDraft = (text: string) => {
       editTiming(draft, selected(), text);
@@ -1289,7 +1298,7 @@ export function openTiming(
       set('cm-name', draft.cues[n].name);
       set(
         'tm-stamp',
-        local < 0 ? 'Before GO' : ratio >= 1 ? 'Complete' : Math.floor(clamp(ratio) * 100) + '%',
+        local < 0 ? 'Before GO' : ratio >= 1 - 1e-10 ? 'Complete' : Math.floor(clamp(ratio) * 100) + '%',
       );
       set(
         'tm-elapsed',

@@ -139,6 +139,7 @@ export function timingView(s: Show, local: boolean, listen: boolean, title: stri
  <div id="tm-ai-panel" hidden>
  <label>Direction<textarea rows="2" id="tm-brief" placeholder="Move first, then bring up intensity over two seconds." maxlength="1550"></textarea></label>
  ${b('tm-ask', local ? 'Draft with AI' : 'Draft commands', 'Sparkles', 'cm-ai-button')}
+ ${motors ? '<small>Try “Check motors across the whole show” or “Fix late movers in cues 3–5”. These requests run locally and open a simulation for review.</small>' : ''}
  ${local ? '<small>Model input · direction, section, tempo, cue count, timing, part names and fixture numbers</small>' : '<small>Built-in phrases work offline. Try “Delay color until 60 percent, snap the beam at 75 percent”. Freeform AI runs in the local launcher.</small>'}
  <p id="tm-feedback" role="status" hidden></p>
  <div class="cm-action">${b('tm-move', 'Move first', undefined, 'cm-box') + b('tm-rise', 'Build', undefined, 'cm-box') + b('tm-fan', 'Fan out', undefined, 'cm-box')}</div>

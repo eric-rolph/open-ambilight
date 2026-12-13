@@ -6,7 +6,7 @@ import type { TravelCheck } from './referenceTravel';
 export const mtSide = `<div id="mt-side" hidden>
   <div class="mt-flex"><b>Motor rehearsal</b><span id="mt-state" data-state="idle" role="status">Ready</span></div>
   <div class="mt-flex"><select id="mt-scope" aria-label="Motor rehearsal scope">
-    <option value="all">Whole show</option><option value="range">Cue range</option></select>
+    <option value="all">Whole show</option><option value="range">Cue range</option><option value="selection" hidden>Selected cues</option></select>
     <button type="button" id="mt-run" class="cm-box">Recheck</button>
     <button type="button" id="mt-csv" class="cm-box" title="Download motor report · CSV" aria-label="Download motor report">${icon('Download', 15)} CSV</button>
   </div>

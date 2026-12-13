@@ -212,6 +212,22 @@ def run(site, path, amd):
         if out:
             (out / "motors-before.csv").write_text(report, encoding="utf-8")
         if not path:
+            el("mt-inspect").click()
+            expect(el("tm-trace")).to_have_attribute("aria-pressed", "true")
+            el("tm-ai").click()
+            el("tm-brief").fill("Fix late movers in cues 3–5")
+            el("tm-ask").click()
+            wait_for("proposal")
+            expect(cues).to_have_count(3)
+            expect(el("mt-from")).to_have_value("3")
+            expect(el("mt-to")).to_have_value("5")
+            el("mt-discard").click()
+            assert draft() == before
+            el("mt-scope").select_option("all")
+            el("mt-run").click()
+            wait_for("ready")
+            expect(cues).to_have_count(len(before["cues"]) - 1)
+            print("Inspect, scoped motor direction and discard passed.")
             el("mt-fit").click()
             wait_for("proposal")
             expect(el("mt-accept")).to_be_enabled()
@@ -229,6 +245,9 @@ def run(site, path, amd):
                 (out / "motors-comparison.csv").write_text(comparison, encoding="utf-8")
         page.set_viewport_size(MOBILE)
         snapshot("motors-mobile")
+        assert el("tm-travel").evaluate(
+            "(e) => e.getBoundingClientRect().right <= e.parentNode.getBoundingClientRect().right + 1"
+        )
         page.set_viewport_size(DESKTOP)
         if path:
             assert draft() == before

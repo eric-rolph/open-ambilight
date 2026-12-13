@@ -1,3 +1,4 @@
+import type { MotorRequest } from './motorRequest';
 import type { Show } from './model';
 import type { TravelProbe } from './referenceTravel';
 import { showTravel, showTravelCsv, type ShowTravelRow } from './showTravel';
@@ -45,6 +46,8 @@ export function mountMotors(root: HTMLElement, ctx: Desk) {
   const proposed = () => proposal?.rows.find((r) => r.index === ctx.index());
   const results = () => proposal?.rows ?? rows;
   const checking = () => !!job;
+  let requested: MotorRequest | undefined;
+  let selection: number[] = [];
   const length = draft.cues.length;
   inp('from').max = inp('to').max = inp('to').value = String(length);
   const list = el('list'),
@@ -198,7 +201,10 @@ export function mountMotors(root: HTMLElement, ctx: Desk) {
         b = range ? inp('to').valueAsNumber : length;
       if (!Number.isInteger(a) || !Number.isInteger(b) || a < 2 || b > length || b < a)
         throw Error('Enter an increasing range from cue 2 to ' + length + '.');
-      const ids = Array.from({ length: b - a + 1 }, (_, i) => a + i - 1);
+      const ids =
+        inp('scope').value === 'selection'
+          ? selection
+          : Array.from({ length: b - a + 1 }, (_, i) => a + i - 1);
       const sample = (s: Show) =>
         showTravel(s, ids, signal, ctx.probe, (n, total) => {
           progress.max = total;
@@ -305,6 +311,9 @@ export function mountMotors(root: HTMLElement, ctx: Desk) {
     }
   };
   return {
+    request(plan: MotorRequest) {
+      requested = plan;
+    },
     open(on: boolean) {
       if (on === visibleTab) return;
       visibleTab = on;
@@ -316,6 +325,27 @@ export function mountMotors(root: HTMLElement, ctx: Desk) {
         return;
       }
       ctx.freeze();
+      if (requested) {
+        const plan = requested;
+        requested = undefined;
+        reset();
+        selection = plan.indices;
+        const first = selection[0] + 1,
+          last = selection[selection.length - 1] + 1;
+        const subset = last - first + 1 !== selection.length;
+        const option = inp('scope').querySelector<HTMLOptionElement>('[value=selection]')!;
+        option.hidden = !subset;
+        option.textContent = selection.length + ' selected cues';
+        inp('scope').value = subset ? 'selection' : selection.length === length - 1 ? 'all' : 'range';
+        inp('from').value = String(first);
+        inp('to').value = String(last);
+        void check().then(() => {
+          if (!plan.fit || !active() || !rows.length || job || proposal || draft !== ctx.draft()) return;
+          if (rows.some((r) => r.issues)) void check(true);
+          else ctx.say('No flagged motors in the checked cues.');
+        });
+        return;
+      }
       if (draft !== ctx.draft()) reset();
       ctx.compare(!!proposal);
       if (!rows.length) void check();
