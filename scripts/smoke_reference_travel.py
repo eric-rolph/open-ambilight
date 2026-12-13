@@ -1,5 +1,6 @@
 """Check position lead, musical arrivals and undo in muted Chrome.
 
+Omit --show for the built-in 400-fixture Nightfall rehearsal.
 Generate the input with REFERENCE_RESULTS set when running smoke_reference_music.py.
 Run python scripts/smoke_reference_travel.py --show path/to/Landing.show.json
 with Stereo test.wav alongside the show. Use --amd to require Radeon Vulkan.
@@ -106,22 +107,46 @@ def check(site, path, amd):
             if out:
                 page.screenshot(path=str(out / (name + ".png")))
 
-        page.goto(site, timeout=45000)
-        action("project")
-        upload("open", path)
-        expect(page.locator(".clip[data-cue='3']").first).to_contain_text(
-            drop(json.loads(path.read_text(encoding="utf-8-sig")))[1]["name"]
-        )
-        if page.locator("#dialog").is_visible():
-            page.keyboard.press("Escape")
-        action("cues")
-        audio = path.with_name("Stereo test.wav")
-        upload("loadAudio", audio)
-        expect(page.locator("body")).to_contain_text(audio.name, timeout=30000)
-        action("project")
-        page.locator('[data-phase="program"]').click()
-        action("reference")
-        expect(page.locator("#rf-study")).to_have_value("saved-0")
+        if path:
+            page.goto(site, timeout=45000)
+            action("project")
+            upload("open", path)
+            expect(page.locator(".clip[data-cue='3']").first).to_contain_text(
+                drop(json.loads(path.read_text(encoding="utf-8-sig")))[1]["name"]
+            )
+            if page.locator("#dialog").is_visible():
+                page.keyboard.press("Escape")
+            action("cues")
+            audio = path.with_name("Stereo test.wav")
+            upload("loadAudio", audio)
+            expect(page.locator("body")).to_contain_text(audio.name, timeout=30000)
+            action("project")
+            page.locator('[data-phase="program"]').click()
+            action("reference")
+            expect(page.locator("#rf-study")).to_have_value("saved-0")
+        else:
+            page.goto(site + "?show=reference&study=cabin", timeout=45000)
+            expect(page.locator("#rf-study")).to_have_value("cabin")
+            assert len(draft()["fixtures"]) == 400
+            page.locator("#rf-file").click()
+            page.locator("#rf-start").fill("30")
+            page.locator("#rf-start").press("Tab")
+            page.locator("#rf-music").click()
+            page.locator("#rf-scan-song").click()
+            event = page.locator('#rf-song-bars [data-scene="drop"]').first
+            event.click()
+            assert float(page.locator("#rf-event-time").input_value()) == 45
+            page.locator("#rf-land-look").select_option("3")
+            page.locator("#rf-align").click()
+            page.locator("#rf-ai").click()
+            page.locator("#rf-motion-mode").click()
+            page.locator("#rf-score-drops").click()
+            page.locator("#rf-accept").click()
+            page.locator("#rf-ai").click()
+            page.locator("#rf-color-mode").click()
+            page.locator("#rf-recipe").select_option("drop")
+            page.locator("#rf-color-plan").click()
+            page.locator("#rf-accept").click()
         if amd:
             renderer = page.evaluate("""() => {
                 const gl = document.querySelector('#stage-gpu').getContext('webgl2');
@@ -140,14 +165,38 @@ def check(site, path, amd):
         keep = page.locator("#rf-keep-travel")
         expect(keep).to_be_visible(timeout=90000)
         expect(keep).to_be_enabled(timeout=90000)
+        print(page.locator("#rf-travel-status").inner_text())
+        assert page.locator(".cm-tabs").evaluate(
+            "(e)=>new Set([...e.children].map(n=>n.offsetTop)).size===1 && e.scrollWidth<=e.clientWidth+1"
+        )
         shot("travel-proposal")
         page.set_viewport_size({"width": 390, "height": 820})
         fourth.scroll_into_view_if_needed()
+        assert page.locator(".cm-tabs").evaluate(
+            "(e)=>new Set([...e.children].map(n=>n.offsetTop)).size===1 && e.scrollWidth<=e.clientWidth+1"
+        )
         shot("travel-mobile")
         page.set_viewport_size(desktop)
         report = download("#rf-travel-csv")
         header, *rows = csv.reader(io.StringIO(report))
         assert rows and len(header) > 1 and all(len(row) == len(header) for row in rows)
+        checks = list(csv.DictReader(io.StringIO(report)))
+
+        def peak(which):
+            return max(
+                max(
+                    float(r[k])
+                    for k in ("Simulated pan error deg", "Simulated tilt error deg")
+                )
+                for r in checks
+                if r["Version"] == which and r["Look"] == "4"
+            )
+
+        print(
+            f"Look 4 simulated peak error {peak('Draft'):.3f} → {peak('Proposal'):.3f} degrees"
+        )
+        assert peak("Proposal") < peak("Draft")
+        assert len(checks) == (28 if path else 192) * 6 * 2
         keep.click()
         after = draft()
         verify(before, after)
@@ -166,7 +215,9 @@ def check(site, path, amd):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("url", nargs="?", default="http://localhost:5191/")
-    parser.add_argument("--show", required=True, type=Path)
+    parser.add_argument("--show", type=Path)
     parser.add_argument("--amd", action="store_true")
     args = parser.parse_args()
-    check(args.url.rstrip("/") + "/", args.show.resolve(), args.amd)
+    check(
+        args.url.rstrip("/") + "/", args.show.resolve() if args.show else None, args.amd
+    )

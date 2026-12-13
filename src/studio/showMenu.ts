@@ -244,6 +244,7 @@ const groups: { name: string; items: Command[] }[] = [
         '',
         'demo reference studio ai theater the outsiders',
       ],
+      ['travelDemo', 'Gauge', 'Motor rehearsal', 'Land 192 motors on a drop', '', 'demo travel pan tilt music arrival lead'],
       ['marksDemo', 'Spotlight', 'A change of focus', 'Rehearse moves in black', '', 'demo auto mark mib cue position beam'],
       ['partsDemo','Rows3','After the downbeat','Multipart cues','','demo music cue part delay follow fade independent timing'],
       ['individualDemo','Spotlight','Crossing beams','Fixture timing','','demo individual discreet discrete timing fade fixture pan tilt'],

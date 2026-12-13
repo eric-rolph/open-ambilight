@@ -176,51 +176,60 @@ export function travelPanel({
     overview();
     refresh();
   }
-  act(
-    'rf-check-travel',
-    () =>
-      void run(async (signal) => {
-        const { study, place } = state();
-        if (study.frames.length < 2) throw Error('Add another look to rehearse travel.');
-        status('Rehearsing the main timeline with the patched axes…');
-        const result = await checkTravel(draft(), study, place, signal, probe);
-        signal.throwIfAborted();
-        patchWarning = buildPatch(result.show.fixtures).valid
-          ? ''
-          : 'Patch conflicts · verify assignments before output. ';
-        check = result;
-        show();
-        const rows = result.landings.slice(1);
-        const worst = rows.reduce((a, r) =>
-          r.issues > a.issues || (r.issues === a.issues && r.lag > a.lag) ? r : a,
-        );
-        if (!selected()) locate(worst.index);
-        status('Travel check complete. Estimates exclude live overrides and physical feedback.');
-      }),
-  );
-  act(
-    'rf-propose-travel',
-    () =>
-      void run(async (signal) => {
-        if (!check) return;
-        const scope = field('travel-scope').value;
-        const ids = check.landings
-          .filter((r) =>
-            scope === 'here'
-              ? r.index === selected()
-              : scope === 'drops'
-                ? check!.study.frames[r.index].music?.kind === 'drop'
-                : true,
-          )
-          .map((r) => r.index);
-        status('Testing earlier moves against the same light arrivals…');
-        const result = await fitTravel(check, state().place, ids, compile, signal, probe);
-        signal.throwIfAborted();
-        show(result);
-        locate(selected());
-        status('Earlier position parts are in Proposal. Keep to add them to the draft.');
-      }),
-  );
+  async function inspect(signal: AbortSignal) {
+    const { study, place } = state();
+    if (study.frames.length < 2) throw Error('Add another look to rehearse travel.');
+    status('Rehearsing the main timeline with the patched axes…');
+    const result = await checkTravel(draft(), study, place, signal, probe);
+    signal.throwIfAborted();
+    patchWarning = buildPatch(result.show.fixtures).valid
+      ? ''
+      : 'Patch conflicts · verify assignments before output. ';
+    check = result;
+    show();
+    const rows = result.landings.slice(1);
+    const worst = rows.reduce((a, r) =>
+      r.issues > a.issues || (r.issues === a.issues && r.lag > a.lag) ? r : a,
+    );
+    if (!selected()) locate(worst.index);
+    status('Travel check complete. Estimates exclude live overrides and physical feedback.');
+  }
+  async function propose(signal: AbortSignal) {
+    if (!check) return;
+    const scope = field('travel-scope').value;
+    const ids = check.landings
+      .filter((r) =>
+        scope === 'here'
+          ? r.index === selected()
+          : scope === 'drops'
+            ? check!.study.frames[r.index].music?.kind === 'drop'
+            : true,
+      )
+      .map((r) => r.index);
+    status('Testing earlier moves against the same light arrivals…');
+    const result = await fitTravel(check, state().place, ids, compile, signal, probe);
+    signal.throwIfAborted();
+    show(result);
+    locate(selected());
+    status('Earlier position parts are in Proposal. Keep to add them to the draft.');
+  }
+  act('rf-check-travel', () => void run(inspect));
+  act('rf-propose-travel', () => void run(propose));
+  const example = () =>
+    void run(async (signal) => {
+      await inspect(signal);
+      signal.throwIfAborted();
+      if (
+        check?.landings.some(
+          (r) =>
+            r.index &&
+            r.issues &&
+            !check!.study.frames[r.index].motor &&
+            !check!.study.frames[r.index].locked,
+        )
+      )
+        await propose(signal);
+    });
   act('rf-keep-travel', () => {
     if (!proposal) return;
     const next = proposal;
@@ -254,10 +263,10 @@ export function travelPanel({
       place,
     );
     const { go, at } = times[selected()];
-    play(Math.max(place.start, go - 0.6), Math.min(place.start + place.length, at + 0.35));
+    play(Math.max(place.start, Math.min(go - 0.6, at - 2)), Math.min(place.start + place.length, at + 1.2));
   });
   act('rf-travel-csv', () => {
     if (check) download('Motor rehearsal.csv', travelCsv(check, proposal), 'text/csv');
   });
-  return { refresh, wipe, proposal: () => proposal };
+  return { refresh, wipe, example, proposal: () => proposal };
 }

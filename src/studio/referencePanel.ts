@@ -112,6 +112,7 @@ export function openReferenceStudio(
   soundtrack: ReferenceSong,
   first: Film = 'cabin',
   render?: { settings: import('./gpu/quality').Settings; change: (room: number) => void },
+  initialTab: 'look' | 'travel' = 'look',
 ) {
   if (!source.fixtures.some((f) => f.enabled)) throw Error('Enable fixtures to study a reference.');
   const controller = new AbortController(),
@@ -194,6 +195,12 @@ export function openReferenceStudio(
     toggle.title = canListen ? 'Monitor the song in Reference studio' : 'Load audio in Studio to listen';
     toggle.innerHTML = icon(listening ? 'Volume2' : 'VolumeX', 15) + (listening ? ' Mute' : ' Listen');
     on('rf-listen', listening);
+    const speaker = button('rf-speaker');
+    speaker.hidden = !canListen;
+    speaker.innerHTML = icon(listening ? 'Volume2' : 'VolumeX', 15);
+    speaker.title = listening ? 'Mute song' : 'Listen during Play move';
+    speaker.setAttribute('aria-label', speaker.title);
+    on('rf-speaker', listening);
   }
   function syncVideo(force = false) {
     const v = playable();
@@ -1178,6 +1185,14 @@ export function openReferenceStudio(
     view: (proposal) => view(false, proposal),
   });
   listen(false);
+  act('rf-speaker', () => {
+    listen(!listening);
+    if (running) {
+      const stop = stopAfter;
+      resume(true);
+      stopAfter = stop;
+    }
+  });
   act('rf-listen', () => {
     listen(!listening);
     resume(listening || running);
@@ -1461,8 +1476,13 @@ export function openReferenceStudio(
       el('rf-study').prepend(group);
     }
     const passage = saved.find((p) => p.ids.includes(source.cues[from]?.id));
-    if (passage) reopen(passage);
-    else {
+    if (passage) {
+      reopen(passage);
+      if (!problem && initialTab === 'travel') {
+        selectTab('motors');
+        travelDesk.example();
+      }
+    } else {
       load(filmStudy(first), first);
       if (first === 'cabin' && !problem) pick(5);
     }

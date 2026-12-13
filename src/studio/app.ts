@@ -3,6 +3,7 @@ import { checkMeasuredMode, motorTargets, rateKeys, setMotorRates, type MotorRat
 import { openReferenceStudio } from './referencePanel';
 import { readReferencePreview } from './referenceProbe';
 import { filmKey } from './referenceStudies';
+import { travelStudy } from './travelExample';
 import { openMarks, readMarkProbe } from './markPanel';
 import { markStudy } from './markStudy';
 import { partStudy } from './partStudy';
@@ -194,7 +195,8 @@ const arcExample = exampleType === 'arc';
 const syncExample = exampleType === 'sync';
 const individualExample = exampleType === 'individual';
 const markExample = exampleType === 'marks';
-const refExample = exampleType === 'reference';
+const motorExample = exampleType === 'travel';
+const refExample = exampleType === 'reference' || motorExample;
 const film = filmKey(options.get('study'));
 const partExample = exampleType === 'parts';
 const timingExample = exampleType === 'timing' || individualExample || partExample;
@@ -267,6 +269,7 @@ function boot(study = false) {
   }
   if (syncExample)
     return syncStudy(stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show));
+  if (motorExample) return travelStudy(packageDemo(balanceDemo().show));
   if (refExample) return film === 'play' ? createShow('theatre') : packageDemo(balanceDemo().show);
   if (markExample)
     return markStudy(options.get('rig') === 'theatre' ? createStackDemo() : packageDemo(balanceDemo().show));
@@ -2122,14 +2125,15 @@ function editProduction(
           render();
         }
       };
-      if (task === 'reference') return previewDesk(openReferenceStudio(base, index, save, {
+      if (task === 'reference') return previewDesk(openReferenceStudio(base, selectedIndex, save, {
         ...trackSettings,
         demo: audio.source === 'demo' && !audio.silentClock,
         grid: songGrid(base, audio),
         manualTempo: audio.manualTempo,
         map: source?.scanIssue ? undefined : source?.map,
         bins: audio.playerTrack?.bins,
-      }, film, { settings: scene.gpu.settings, change: (room) => graphics.change('room', room, true) }));
+      }, film, { settings: scene.gpu.settings, change: (room) => graphics.change('room', room, true) },
+      motorExample && paletteIndex !== undefined ? 'travel' : 'look'));
       if (task === 'marks') return previewDesk(openMarks(base, selectedIndex, save, trackSettings, targets));
       return previewDesk(
         openTiming(
@@ -2826,6 +2830,9 @@ async function act(action: string) {
       return location.assign('./?show=sync&cue=9');
     case 'sync':
       return editProduction('sync');
+    case 'travelDemo':
+      notLive();
+      return location.assign('./?show=travel');
     case 'referenceDemo':
       notLive();
       return location.assign('./?show=reference&study=' + filmKey(v));
@@ -4308,7 +4315,8 @@ else if (arcExample && !autoBenchmark) {
   safe(() => editProduction('sync', current));
 } else if (refExample && !autoBenchmark) {
   render();
-  safe(() => editProduction('reference'));
+  const drop = motorExample ? s.cues.findIndex(q => q.id === s.referencePassages?.[0]?.ids[3]) : -1;
+  safe(() => editProduction('reference', drop >= 0 ? drop : undefined));
 } else if ((markExample || timingExample) && !autoBenchmark) {
   render();
   const requested = Number(options.get('cue') ?? 4) - 1;

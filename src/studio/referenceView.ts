@@ -97,7 +97,7 @@ export function refView(show: Show, ai: boolean) {
  <small>Unlocked looks stretch between markers. Fades finish on the marker. Theatre cues still wait for GO. Try “Gold on the drop” in ${ai ? 'AI' : 'Direct'} → Color.</small>
  </div>
  <div id="rf-motors-view" hidden>
- <div class="rf-pair"><b>Motor rehearsal</b>${b('rf-travel-csv', 'CSV', 'Download', 'cm-box', 'Download all fixture checks')}</div>
+ <div class="rf-pair"><b>Motor rehearsal</b><span class="cm-flex"></span>${b('rf-speaker', '', 'VolumeX', 'cm-box', 'Listen during Play move') + b('rf-travel-csv', 'CSV', 'Download', 'cm-box', 'Download all fixture checks')}</div>
  <small id="rf-travel-status">Check pan and tilt on the main timeline. The opening look sets the starting pose.</small>
  <div class="rf-grid">${b('rf-check-travel', 'Check travel', 'Gauge', 'cm-box') + b('rf-play-travel', 'Play move', 'Play', 'cm-box')}</div>
  <div id="rf-travel-stat"></div>
