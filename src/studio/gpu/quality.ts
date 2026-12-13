@@ -56,6 +56,20 @@ export function resolution(width: number, height: number, ratio: number, tier: n
     h = Math.max(1, Math.floor(height * scale));
   return { w, h, lw: Math.max(1, Math.round(w * quality.light)), lh: Math.max(1, Math.round(h * quality.light)) };
 }
+// Budget the number of potential beam intersections separately from scene
+// detail. Plan for the whole patch so a dark breakdown cannot cause a huge
+// burst of pixel work when every head opens at the drop.
+export function rayBudget(lw: number, lh: number, tier: number, lamps: number, adaptive: boolean) {
+  const samples = tiers[tier].samples;
+  if (!adaptive || lamps <= 64) return { lw, lh, samples };
+  const area = ([114000, 155000, 215000, 340000][tier] * 192) / lamps;
+  const scale = Math.min(1, Math.sqrt(Math.max(84000, area) / (lw * lh)));
+  return {
+    lw: Math.max(1, Math.round(lw * scale)),
+    lh: Math.max(1, Math.round(lh * scale)),
+    samples: lamps >= 128 ? Math.max(1, samples - 1) : samples,
+  };
+}
 // Use sustained frame intervals, not the CPU time needed to submit a WebGL draw.
 // Ignore suspension and avoid oscillating around 59.94 Hz displays.
 export class AdaptiveQuality {
@@ -63,6 +77,7 @@ export class AdaptiveQuality {
   private stamp = 0;
   private elapsed = 0;
   private late = 0;
+  private severe = 0;
   private frames = 0;
   private fast = 0;
   private cooldown = 0;
@@ -70,7 +85,7 @@ export class AdaptiveQuality {
   private settleUntil = 0;
   private previous: Quality = 'auto';
   reset() {
-    this.stamp = this.elapsed = this.late = this.frames = this.fast = 0;
+    this.stamp = this.elapsed = this.late = this.severe = this.frames = this.fast = 0;
     this.cooldown = 0;
     this.retryDelay = 8;
     this.settleUntil = 0;
@@ -92,10 +107,13 @@ export class AdaptiveQuality {
     this.elapsed += dt;
     this.frames++;
     if (dt > 20) this.late++;
-    if (this.elapsed >= 900) {
+    if (dt > 32) this.severe++;
+    // A sudden lighting hit can double the frame time. Respond before a
+    // complete averaging window if several frames miss by a whole refresh.
+    if (this.elapsed >= 900 || this.severe >= 3) {
       const previous = this.tier;
       const mean = this.elapsed / this.frames;
-      if (mean > 17.05 || (this.late >= 3 && this.late > this.frames * 0.055)) {
+      if (this.severe >= 3 || mean > 17.05 || (this.late >= 3 && this.late > this.frames * 0.025)) {
         if (this.tier > 0) {
           this.tier--;
           this.cooldown = this.retryDelay;
@@ -114,7 +132,7 @@ export class AdaptiveQuality {
       } else this.fast = 0;
       // Exclude the render-target reallocation that follows a tier change.
       if (this.tier !== previous) this.settleUntil = now + 180;
-      this.elapsed = this.frames = this.late = 0;
+      this.elapsed = this.frames = this.late = this.severe = 0;
     }
     return this.tier;
   }

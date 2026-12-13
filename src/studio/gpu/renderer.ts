@@ -3,7 +3,7 @@ import { type Show, type Fixture } from '../model';
 import { isLamp, axes, lens } from '../heads';
 import { buildScenery } from './scenery';
 import { Emitters, emitVertex, emitFragment, headScale, lampRGB } from './emitters';
-import { AdaptiveQuality, resolution, tiers, type Settings } from './quality';
+import { AdaptiveQuality, resolution, rayBudget, tiers, type Settings } from './quality';
 import { cameraFor, type Viewpoint } from './camera';
 import { attributes, Pass, Target, fullscreen, randomTexture } from './gl';
 import venueVS from './venue.vert?raw';
@@ -151,7 +151,11 @@ export class Renderer {
       const size = headScale(f, W, H);
       const height = Math.min(f.y * H, H - size * (f.group === 'floor' ? 0.387 : 0.275));
       const radius = 0.116 * size;
-      const distance = Math.min(diag, Math.max(H * 1.68, D * 1.14));
+      // Keep the last visible fringe, including haze in the pit below the
+      // deck. Pixels beyond the bottom of the venue cannot catch a beam.
+      const lowerBound = ray.y - tangent * Math.sqrt(Math.max(0, 1 - ray.y * ray.y));
+      const groundLimit = lowerBound > 0 ? (H * 1.21 - height + radius) / lowerBound : Infinity;
+      const distance = Math.min(diag, Math.max(H * 1.68, D * 1.14), groundLimit);
       data[j++] = f.x * W + ray.x * size * 0.235;
       data[j++] = height + ray.y * size * 0.235;
       data[j++] = f.depth * D + ray.depth * size * 0.235;
@@ -205,12 +209,21 @@ export class Renderer {
     const v = show.venue;
     const tier = this.quality.sample(now, settings.quality);
     const t = tiers[tier];
-    const { w, h, lw, lh } = resolution(width, height, ratio, tier, this.maxSize);
+    const size = resolution(width, height, ratio, tier, this.maxSize);
+    const { w, h } = size;
+    const { lw, lh, samples } = rayBudget(size.lw, size.lh, tier, this.lamps.length, settings.quality === 'auto');
     const old = this.surfaces;
     if (!old || w !== old.w || h !== old.h || lw !== old.lw || lh !== old.lh) {
       old?.destroy();
-      gl.canvas.width = w;
-      gl.canvas.height = h;
+      // Keep a stable presentation surface. Resizing a composited WebGL canvas
+      // between frames can leave a transparent layer on WebKit even when the
+      // backing buffer is valid. The scene, projection and ray targets still
+      // track the current CSS viewport and adapt independently.
+      if (!old) {
+        const display = resolution(width, height, ratio, 3, this.maxSize);
+        gl.canvas.width = display.w;
+        gl.canvas.height = display.h;
+      }
       this.surfaces = new Surfaces(gl, w, h, lw, lh, this.float);
       this.details = `WebGL 2 · ${t.label} · ${w}×${h} · rays ${lw}×${lh} · ${this.surfaces.scale === 1 ? 'HDR' : 'LDR'}`;
     }
@@ -262,7 +275,7 @@ export class Renderer {
       lights.float('uTime', ((now || performance.now()) / 1000) % 8192);
       lights.float('uHaze', haze ? settings.haze : 0);
       lights.int('uScenic', show.scenic && v.backdrop !== 'black' ? 1 : 0);
-      lights.int('uSamples', t.samples);
+      lights.int('uSamples', samples);
       gl.bindVertexArray(this.quads);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lamps);
       if (settings.bloom > 0) {
@@ -296,7 +309,15 @@ export class Renderer {
       this.blur(targets.near, targets.tiny, 1.23, 0, 0);
       this.blur(targets.tiny, targets.far, 0, 1.23, 0);
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const dw = gl.canvas.width,
+      dh = gl.canvas.height;
+    const scaleOutput = dw !== w || dh !== h;
+    if (scaleOutput) {
+      // Lighting has finished reading the geometry. Reuse the color texture for
+      // the tone-mapped frame, keeping postprocessing at scene resolution.
+      gl.bindFramebuffer(gl.FRAMEBUFFER, gb.fbo);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+    } else gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, w, h);
     const pass = this.finish.use();
     pass.texture('uImage', 0, targets.resolved.color);
@@ -305,6 +326,12 @@ export class Renderer {
     pass.float('uBloom', black ? 0 : settings.bloom);
     gl.uniform2f(pass.u('uResolution'), w, h);
     pass.draw();
+    if (scaleOutput) {
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+      gl.blitFramebuffer(0, 0, w, h, 0, 0, dw, dh, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    }
   }
   destroy() {
     const gl = this.gl;

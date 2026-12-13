@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cameraFor } from '../gpu/camera';
-import { AdaptiveQuality, defaults, preferences, remember, resolution, statistics, tiers } from '../gpu/quality';
+import {
+  AdaptiveQuality,
+  defaults,
+  preferences,
+  rayBudget,
+  remember,
+  resolution,
+  statistics,
+  tiers,
+} from '../gpu/quality';
 
 const venue = { width: 48, height: 17, depth: 28 };
 
@@ -83,6 +92,16 @@ describe('GPU visual budgets', () => {
     expect(resolution(320, 240, 1, 0)).toEqual({ w: 320, h: 240, lw: 160, lh: 120 });
   });
 
+  it('bounds the light pass on dense shows while fixed quality preserves full detail', () => {
+    expect(rayBudget(800, 600, 2, 192, false)).toEqual({ lw: 800, lh: 600, samples: 3 });
+    expect(rayBudget(800, 600, 2, 32, true)).toEqual({ lw: 800, lh: 600, samples: 3 });
+    const { lw, lh, samples } = rayBudget(800, 600, 2, 192, true);
+    expect(lw * lh).toBeLessThan(216000);
+    expect(lw / lh).toBeCloseTo(4 / 3, 2);
+    expect(samples).toBe(2);
+    expect(rayBudget(100, 50, 0, 8192, true)).toEqual({ lw: 100, lh: 50, samples: 1 });
+  });
+
   it('ignores initial timestamps and suspensions without oscillating on 59.94 Hz playback', () => {
     const quality = new AdaptiveQuality();
     let now = 189;
@@ -124,6 +143,13 @@ describe('GPU visual budgets', () => {
     expect(quality.tier).toBe(1);
     for (let i = 0; i < 1100; i++) quality.sample((now += 1000 / 60), 'auto');
     expect(quality.tier).toBe(2);
+  });
+
+  it('responds to a sharp sustained drop before the usual sample window', () => {
+    const quality = new AdaptiveQuality();
+    for (const t of [1000, 1040, 1090]) expect(quality.sample(t, 'auto')).toBe(2);
+    expect(quality.sample(1130, 'auto')).toBe(1);
+    expect(quality.sample(1200, 'auto')).toBe(1);
   });
 
   it('detects clusters of dropped frames even with a fast mean and respects fixed modes', () => {

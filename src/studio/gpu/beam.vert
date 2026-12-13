@@ -18,8 +18,11 @@ void main() {
     vec2 side=length(b-a)>.01?normalize(b-a):vec2(1.,0.);
     vec2 crossAxis=vec2(-side.y,side.x);
     // Bound the off-axis perspective ellipse by its bounding sphere.
-    float width0=2.+(uFocal+length(a))*r0/max(start.w-r0,.01);
-    float width1=2.+(uFocal+length(b))*r1/max(end.w-r1,.01);
+    // Combine the radial and depth components as orthogonal offsets.
+    // The projection centre is displaced by 1.6% for the audience framing.
+    vec2 centre=vec2(0.,.016*uResolution.y);
+    float width0=2.+length(vec3(a-centre,uFocal))*r0/max(start.w-r0,.01);
+    float width1=2.+length(vec3(b-centre,uFocal))*r1/max(end.w-r1,.01);
     float span=length(b-a);
     float startSide=min(-width0,span-width1);
     float endSide=max(width0,span+width1);

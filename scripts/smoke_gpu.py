@@ -3,6 +3,7 @@
 Run after npm run build with Python Playwright and Chrome or Playwright WebKit.
     python scripts/smoke_gpu.py --viewport 1500x940 --seconds 4
     python scripts/smoke_gpu.py --screenshots work/stage --min-fps 50
+    python scripts/smoke_gpu.py --amd-vulkan --viewport 1280x800 --dpr 2
     python scripts/smoke_gpu.py --browser webkit --viewport 1280x800 --dpr 2
     python scripts/smoke_gpu.py --baseline
 
@@ -13,6 +14,7 @@ All samples use isolated profiles, loopback-only assets and muted rehearsal musi
 """
 
 import argparse
+import os
 from base64 import b64encode
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -158,6 +160,9 @@ def run_show(browser, site, name, query, args):
         print(f"{name}: {renderer} ({kind}; "
               f"{'stage' if info['stage'] else 'capability probe only'})", flush=True)
         require(info["stage"] or args.baseline, "No WebGL2 stage. Use --baseline for a legacy build.")
+        if args.amd_vulkan:
+            require("amd" in renderer.lower() and "vulkan" in renderer.lower() and not software,
+                    "Expected an AMD Vulkan device, cannot attribute the sample to AMD")
         if args.require_nvidia:
             require("nvidia" in renderer.lower() and not software, "Expected an NVIDIA renderer")
 
@@ -223,9 +228,14 @@ def main():
     parser.add_argument("--warmup", type=float, default=5.1, help="Unmeasured seconds before each sample")
     parser.add_argument("--screenshots", type=Path, metavar="DIR", help="Save stage-only and full PNGs")
     parser.add_argument("--baseline", action="store_true", help="Permit a legacy 2D canvas or missing counter")
-    parser.add_argument("--require-nvidia", action="store_true")
+    devices = parser.add_mutually_exclusive_group()
+    devices.add_argument("--require-nvidia", action="store_true")
+    devices.add_argument("--amd-vulkan", action="store_true",
+                         help="Use only the AMD Vulkan driver in this isolated Windows Chrome process")
     parser.add_argument("--min-fps", type=float, default=0)
     args = parser.parse_args()
+    if args.amd_vulkan and (os.name != "nt" or args.browser != "chrome"):
+        parser.error("AMD Vulkan selection requires Windows Chrome.")
     if not 0 < args.dpr <= 4:
         parser.error("DPR must be positive and at most 4.")
     if not all(map(isfinite, (args.seconds, args.warmup, args.min_fps))) or (
@@ -239,8 +249,17 @@ def main():
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, sync_playwright() as pw:
         Thread(target=server.serve_forever, daemon=True).start()
         try:
-            browser = (pw.webkit.launch(headless=True) if args.browser == "webkit"
-                       else pw.chromium.launch(channel="chrome", headless=True))
+            if args.amd_vulkan:
+                browser = pw.chromium.launch(
+                    channel="chrome", headless=True,
+                    args=["--enable-gpu", "--disable-software-rasterizer",
+                          "--force-low-power-gpu", "--use-angle=vulkan"],
+                    env={**os.environ, "VK_LOADER_DRIVERS_SELECT": "*amd-vulkan64.json"},
+                )
+            elif args.browser == "webkit":
+                browser = pw.webkit.launch(headless=True)
+            else:
+                browser = pw.chromium.launch(channel="chrome", headless=True)
             print(f"{args.browser} {browser.version}, viewport "
                   f"{args.viewport['width']}x{args.viewport['height']} DPR {args.dpr:g}")
             try:
