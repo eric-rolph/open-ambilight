@@ -88,6 +88,8 @@ function itemSummary(v: Ref) {
     return `${l.effect} · ${percent(l.level)} · ${l.colors.join(' / ')}`;
   }
   if ('slot' in v) return 'Playback ' + v.slot;
+  if ('hung' in v && Array.isArray(v.hung) && 'kind' in v)
+    return String(v.kind) + ' · ' + v.hung.length + ' hanging fixtures';
   if ('kind' in v) return String(v.kind) + ('start' in v ? ' · ' + seconds(Number(v.start)) : '');
   return v.name;
 }
@@ -278,6 +280,16 @@ export function compareRehearsals(earlier: Show, current: Show): ChangeReport {
   fields({ ...show, item: 'Timecode markers' }, earlier.timecode?.markers, current.timecode?.markers);
   const oldPatch = buildPatch(earlier.fixtures),
     newPatch = buildPatch(current.fixtures);
+  type Position = { id: string; name: string; slot: number };
+  const positions = (s: Show) => {
+    const map = new Map<string, Position>();
+    for (const p of s.set ?? [])
+      p.hung?.forEach((id, i) => map.set(id, { id: p.id, name: p.name, slot: i + 1 }));
+    return map;
+  };
+  const oldPositions = positions(earlier),
+    newPositions = positions(current);
+  const position = (p: Position | undefined) => (p ? p.name + ' · #' + p.slot : 'Detached');
   report.issues = newPatch.errors;
   paired(
     'Rig',
@@ -309,6 +321,7 @@ export function compareRehearsals(earlier: Show, current: Show): ChangeReport {
         Object.fromEntries(routing.map((k) => [k, b[k as keyof Fixture]])),
       );
       changed(item, 'Position X / elevation / depth', point(a, earlier), point(b, current), xyz);
+      changed(item, 'Hanging position', oldPositions.get(a.id), newPositions.get(b.id), position);
       changed(
         item,
         'Size W / H',
@@ -335,7 +348,14 @@ export function compareRehearsals(earlier: Show, current: Show): ChangeReport {
   const previousRig = rig(earlier),
     nextRig = rig(current);
   paired('Set', 'Piece', earlier.set ?? [], current.set ?? [], ({ before: a, after: b, item }) => {
-    fields(item, a, b, ['id']);
+    fields(item, a, b, ['id', 'hung']);
+    changed(item, 'Hanging fixtures', a.hung?.length ?? 0, b.hung?.length ?? 0);
+    changed(
+      item,
+      'Missing hanging fixture IDs',
+      (a.hung ?? []).filter((id) => !previousRig.has(id)),
+      (b.hung ?? []).filter((id) => !nextRig.has(id)),
+    );
     if (a.fixtureId || b.fixtureId) {
       const location = (v: number[] | undefined) => (v ? xyz(v) : 'Unresolved fixture');
       changed(

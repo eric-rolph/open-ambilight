@@ -26,6 +26,8 @@ export type SetPiece = {
   pitch: number;
   roll: number;
   fixtureId?: string;
+  /** Fixture IDs carried by this venue-relative piece, in hang order. */
+  hung?: string[];
   mesh?: { vertices: number[]; indices: number[] };
 };
 export const maxTriangles = 24000;
@@ -233,6 +235,7 @@ export function validateSet(pieces: SetPiece[], venue: Venue): void {
   if (!Array.isArray(pieces) || pieces.length > maxPieces)
     throw Error(`Use at most ${maxPieces} set pieces.`);
   const seen = new Set<string>();
+  const hung = new Set<string>();
   let count = 0,
     vertices = 0;
   for (const p of pieces) {
@@ -249,6 +252,16 @@ export function validateSet(pieces: SetPiece[], venue: Venue): void {
     )
       throw Error('Check set piece names, colors and unique IDs.');
     seen.add(p.id);
+    if (p.hung !== undefined) {
+      if (p.fixtureId !== undefined) throw Error('A fixture-relative piece cannot carry fixtures.');
+      if (!Array.isArray(p.hung) || !p.hung.length || p.hung.length + hung.size > 8192)
+        throw Error('Use a nonempty list of up to 8,192 hanging fixtures across the set.');
+      for (const id of p.hung) {
+        if (!validText(id, 128) || hung.has(id))
+          throw Error('Use each hanging fixture ID only once across the set.');
+        hung.add(id);
+      }
+    }
     if (
       ![p.x, p.y, p.z].every(
         (x, i) => Math.abs(x) <= 1000 + [venue.width, venue.height, venue.depth][i] && Number.isFinite(x),

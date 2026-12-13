@@ -56,10 +56,10 @@ export function alignSetRig(list: SetList): SetList {
     for (const playback of show.executors ?? [])
       playback.steps = playback.steps.map((step) => remapCue(step, mapping));
     if (show.library) show.library = remapGroups(show.library, mapping);
-    if (show.set)
-      show.set = show.set.map((piece) =>
-        piece.fixtureId === undefined ? piece : { ...piece, fixtureId: mapping.get(piece.fixtureId)! },
-      );
+    for (const piece of show.set ?? []) {
+      if (piece.fixtureId !== undefined) piece.fixtureId = mapping.get(piece.fixtureId)!;
+      if (piece.hung) piece.hung = piece.hung.map((id) => mapping.get(id)!);
+    }
     return next;
   });
   const aligned = validateSet({ ...list, items });

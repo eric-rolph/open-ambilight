@@ -234,6 +234,7 @@ function appendSet(
 ) {
   const result = append ? (show.set ?? []) : [];
   const used = new Set(result.map((p) => p.id));
+  const owners = new Map(result.flatMap((p) => (p.hung ?? []).map((id) => [id, p.name] as const)));
   let omitted = 0;
   for (const piece of pieces) {
     if (piece.fixtureId !== undefined) {
@@ -243,6 +244,20 @@ function appendSet(
         continue;
       }
       piece.fixtureId = id;
+    }
+    if (piece.hung) {
+      const ids = remapMask(piece.hung, mapping);
+      for (const id of ids)
+        if (owners.has(id))
+          throw Error(
+            '“' +
+              piece.name +
+              '” includes a fixture already hanging on “' +
+              owners.get(id) +
+              '”. Detach it first or replace the set.',
+          );
+      if (ids.length) piece.hung = ids;
+      else delete piece.hung;
     }
     if (used.has(piece.id)) piece.id = uid();
     used.add(piece.id);
@@ -355,6 +370,10 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
     }
     case 'set':
       appendSet(next, b.set, matches(b.refs, next.fixtures, omit, warnings), append, warnings);
+      if (b.set.some((p) => p.hung))
+        warnings.push(
+          'Kept fixture positions in this rig. Check offsets on the imported set or import the rig to use its fixture positions.',
+        );
       break;
     case 'cues':
     case 'effects': {

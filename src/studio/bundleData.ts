@@ -105,7 +105,10 @@ export function references(
     for (const part of c.transition?.parts ?? []) for (const id of part.fixtures) used.add(id);
     for (const layer of c.layers) for (const id of layer.mask ?? []) used.add(id);
   }
-  for (const p of set) if (p.fixtureId) used.add(p.fixtureId);
+  for (const p of set) {
+    if (p.fixtureId) used.add(p.fixtureId);
+    for (const id of p.hung ?? []) used.add(id);
+  }
   for (const entry of library) for (const id of entry.values.mask ?? []) used.add(id);
   return fixtures
     .filter((f) => used.has(f.id))
@@ -284,10 +287,12 @@ function unpackRig(data: Rig): Fixture[] {
 function checkSet(set: SetPiece[], venue: Venue, known: Set<string>) {
   validateSet(set, venue);
   for (const p of set) {
-    fields(p, 'id name kind color x y z width height depth yaw pitch roll fixtureId mesh');
+    fields(p, 'id name kind color x y z width height depth yaw pitch roll fixtureId hung mesh');
     if (p.mesh) fields(p.mesh, 'vertices indices');
     if (p.fixtureId !== undefined && !known.has(p.fixtureId))
       throw Error('A set piece refers to an unknown fixture.');
+    if (p.hung?.some((id) => !known.has(id)))
+      throw Error('Unknown hanging fixture on “' + p.name + '”. Repair the links in Set designer.');
   }
 }
 function checkEffects(clips: EffectClip[], duration: number) {

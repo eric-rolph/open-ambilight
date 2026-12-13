@@ -65,6 +65,18 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
     noTilt: number[] = [],
     incomplete: number[] = [];
   const ids = new Map(s.fixtures.map((f) => [f.id, f]));
+  const brokenLinks: string[] = [];
+  for (const p of s.set ?? []) {
+    const missing = (p.hung ?? []).filter((id) => !ids.has(id)).length;
+    if (missing) brokenLinks.push(p.name + ' (' + missing + ' missing)');
+    if (p.fixtureId !== undefined && !ids.has(p.fixtureId)) brokenLinks.push(p.name + ' (missing anchor)');
+  }
+  if (brokenLinks.length)
+    add(
+      'review',
+      'Set pieces have missing fixtures',
+      examples(brokenLinks) + '. Repair or detach the links in Set designer before exporting the production.',
+    );
   const active = (f: Show['fixtures'][number]) => f.enabled && s.levels[f.group] > 0;
   const present = new Set(s.fixtures.map((f) => f.group));
   const litGroups = new Set(s.fixtures.filter(active).map((f) => f.group));

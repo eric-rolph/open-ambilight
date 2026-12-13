@@ -232,7 +232,8 @@ export function applyTour(
     levelChanges = findings(),
     emptyGroups = findings(),
     partial = findings(),
-    unresolved = findings();
+    unresolved = findings(),
+    missingHangs = findings();
   const sameSize =
     source.venue.width === show.venue.width &&
     source.venue.height === show.venue.height &&
@@ -489,8 +490,10 @@ export function applyTour(
   show.cues = show.cues.map((c, i) => transform(c, 'Cue ' + (i + 1)));
   for (const x of show.executors ?? [])
     x.steps = x.steps.map((c, i) => transform(c, 'Playback ' + x.slot + ' / step ' + (i + 1)));
-  for (const piece of show.set ?? [])
+  for (const piece of show.set ?? []) {
     if (piece.fixtureId !== undefined && !dst.has(piece.fixtureId)) unresolved.add(piece.name);
+    if (piece.hung?.some((id) => !dst.has(id))) missingHangs.add(piece.name);
+  }
 
   const unmatched = links.filter((l) => l.reason === 'unmapped').length;
   const skipped = links.filter((l) => l.reason === 'skip').length;
@@ -544,6 +547,7 @@ export function applyTour(
   emptyGroups.report(warnings, 'Empty shared groups');
   partial.report(warnings, 'Layers or groups that lost part of their selection');
   unresolved.report(warnings, 'Hidden set pieces with missing fixture anchors');
+  missingHangs.report(warnings, 'Destination set pieces with missing hanging fixtures');
   if (lostFocus)
     warnings.push(
       (aim === 'clear' ? 'Cleared recorded pan and tilt' : 'Review removed pan and tilt positions') +
