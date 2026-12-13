@@ -119,6 +119,7 @@ export function refView(show: Show, ai: boolean) {
  <div id="rf-motion-tools" class="rf-tools">
  <label ${ai ? '' : 'hidden'}>Direction<textarea id="rf-brief" maxlength="1000" rows="3" placeholder="Use a tighter fan at the peak. Hold the first and last looks."></textarea></label>
  <div class="rf-grid">${b('rf-still', 'Reduce motion', undefined, 'cm-box') + b('rf-wide', 'Tighter beams', undefined, 'cm-box')}</div>
+ ${b('rf-score-drops', 'Stage the drop', 'Sparkles', 'cm-box', 'Preview a pickup, bass return and release on existing looks')}
  ${b('rf-direct', ai ? 'Ask AI to revise' : 'Interpret frames', 'Sparkles', 'cm-main')}
  </div>
  <div id="rf-color-tools" class="rf-tools" hidden>

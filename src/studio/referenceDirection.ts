@@ -6,6 +6,7 @@ import {
   type ColorRow,
   type Recipe,
 } from './referenceColor';
+import { dropMotion } from './referenceMotion';
 import { musicEvent } from './referenceTiming';
 import type { Placement } from './referenceScore';
 import { directReference, interpret, type Design } from './referenceDirector';
@@ -17,6 +18,7 @@ type Controls = {
   local: boolean;
   study: () => Study;
   place: () => Placement;
+  beat: () => number;
   chosen: () => number;
   act: (id: string, fn: () => void, event?: string) => void;
   run: (fn: (job: AbortSignal) => Promise<void>) => Promise<void>;
@@ -50,6 +52,7 @@ export function directionControls({
   local,
   study,
   place,
+  beat,
   chosen,
   act,
   run,
@@ -59,6 +62,8 @@ export function directionControls({
   tryOffer,
 }: Controls) {
   let color = false;
+  let scoringDrops = false;
+  const expressive = () => color || scoringDrops;
   const first = field('first'),
     last = field('last'),
     list = field('suggestions');
@@ -67,12 +72,13 @@ export function directionControls({
   function resetAudition() {
     field('audition').hidden = !proposal.size;
     field('verdict').classList.remove('rf-warn');
-    field('verdict').textContent = color
+    field('verdict').textContent = expressive()
       ? 'Compare with the recording. Your selections stay checked.'
       : 'Audition selects closer matches to the recording.';
     for (const badge of list.querySelectorAll('[data-audition]')) badge.remove();
   }
   function clear() {
+    scoringDrops = false;
     proposal.clear();
     tryOffer();
     list.replaceChildren();
@@ -109,13 +115,14 @@ export function directionControls({
       const node = button(id);
       if (node) node.disabled = !n;
     }
+    const dropIds = range.flatMap((f, i) => (!f.locked && f.music?.kind === 'drop' ? [pad(a + i + 1)] : []));
+    if (dropIds.length) field('scope').textContent += ' · Drop ' + dropIds.join(', ');
+    button('score-drops').hidden = !dropIds.length;
     if (!color) return;
     const rule = recipe(),
       harmony = rule.startsWith('harmony-');
     field('custom').hidden = !harmony && rule !== 'custom';
     for (const i of [1, 2]) field('custom-' + i).parentElement!.hidden = harmony;
-    const dropIds = range.flatMap((f, i) => (!f.locked && f.music?.kind === 'drop' ? [pad(a + i + 1)] : []));
-    if (dropIds.length) field('scope').textContent += ' · Drop ' + dropIds.join(', ');
     const noDrop = rule === 'drop' && !dropIds.length;
     button('color-plan').disabled = !n || noDrop;
     const preview = n && !noDrop ? builtIn() : [];
@@ -233,6 +240,10 @@ export function directionControls({
           : { ...d, zoom: Math.max(2, Math.round(d.zoom * 0.65)), reason: 'Narrow the beam.' },
       );
     job.throwIfAborted();
+    motionRows(ids, plan, note);
+  }
+  function motionRows(ids: number[], plan: Design[], note = '') {
+    const all = study().frames;
     const html = ids
       .map((j, i) => {
         const f = all[j],
@@ -287,7 +298,7 @@ export function directionControls({
   }
   async function measure(job: AbortSignal) {
     if (!proposal.size) return;
-    const indices = color ? boxes() : [...proposal.keys()];
+    const indices = expressive() ? boxes() : [...proposal.keys()];
     if (!indices.length) throw Error('Select a look to audition.');
     const checks = await audition(projected(indices), indices, job);
     job.throwIfAborted();
@@ -297,19 +308,20 @@ export function directionControls({
       const box = list.querySelector<HTMLInputElement>('[data-proposal="' + j + '"]')!;
       const keep = after + 0.003 < before;
       if (keep) improved++;
-      // A creative palette can intentionally depart from the recording.
-      if (!color) box.checked = keep;
+      // A music-driven gesture or palette can intentionally differ from the recording.
+      if (!expressive()) box.checked = keep;
       const badge = document.createElement('strong');
       badge.setAttribute('data-audition', String(j));
-      badge.classList.toggle('rf-warn', !keep && !color);
-      badge.textContent = (color ? 'Distance ' : 'Error ') + before.toFixed(3) + ' → ' + after.toFixed(3);
+      badge.classList.toggle('rf-warn', !keep && !expressive());
+      badge.textContent =
+        (expressive() ? 'Distance ' : 'Error ') + before.toFixed(3) + ' → ' + after.toFixed(3);
       box.nextElementSibling!.append(badge);
     }
     const summary =
       improved +
       ' of ' +
       checks.length +
-      (color
+      (expressive()
         ? ' closer to source. Selections unchanged.'
         : ' selected. Review movement and timing separately.');
     field('verdict').textContent = summary;
@@ -331,6 +343,13 @@ export function directionControls({
   act('rf-dismiss', () => {
     clear();
     status('Suggestions dismissed. The draft is unchanged.');
+  });
+  act('rf-score-drops', () => {
+    const plan = dropMotion(study(), place(), selectedLooks(study(), +first.value, +last.value), beat());
+    clear();
+    scoringDrops = true;
+    motionRows([...plan.keys()], [...plan.values()]);
+    status('Play the proposal to check the return. Uncheck any changes to keep the original movement.');
   });
   act('rf-review', () => void run(measure));
   for (const id of ['direct', 'wide', 'still']) act('rf-' + id, () => void run((job) => suggest(id, job)));

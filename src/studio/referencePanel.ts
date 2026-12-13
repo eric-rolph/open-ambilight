@@ -1100,6 +1100,7 @@ export function openReferenceStudio(
     local,
     study: () => state.study,
     place: () => state.place,
+    beat: () => musicDesk.beat(),
     chosen: () => chosen,
     act,
     run,

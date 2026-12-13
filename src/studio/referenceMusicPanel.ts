@@ -262,6 +262,7 @@ export function musicPanel({
   });
   const head = get('songhead');
   return {
+    beat: () => grid.step,
     refresh,
     position: (at: number) => {
       if (events.length) head.style.left = (at / duration) * 100 + '%';

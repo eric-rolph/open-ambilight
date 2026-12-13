@@ -196,15 +196,31 @@ def check(site, model):
         assert looks[3]["music"] == frame["music"]
         assert looks[3]["arrival"] == frame["arrival"]
         assert looks[3]["colors"] != frame["colors"]
+        el("rf-ai").click()
+        el("rf-motion-mode").click()
+        el("rf-score-drops").click()
+        expect(page.locator('[data-proposal="3"]')).to_be_checked()
+        el("rf-accept").click()
+        staged = draft()
+        passage = staged["referencePassages"][0]
+        staged_frame = json.loads(passage["score"])["study"]["frames"][3]
+        assert staged_frame["colors"] == looks[3]["colors"]
+        assert staged_frame["design"]["style"] == "cross"
+        hit = next(c for c in staged["cues"] if c["id"] == passage["ids"][3])
+        assert any(layer.get("movement") == "cross" for layer in hit["layers"])
+        assert abs(hit["time"] + hit["fade"] - arrival) < 0.00001
+        el("cm-undo").click()
+        assert draft() == colored
+        el("cm-redo").click()
+        assert draft() == staged
+        print("Staged drop crosses the beams on time and preserves the palette.")
         el("rf-music").click()
         page.locator('#rf-song-links [data-marker="3"]').click()
         expect(el("rf-land-look")).to_have_value("3")
         expect(el("rf-event-kind")).to_have_value("drop")
         if out:
             (out / TITLE).write_bytes(song)
-            (out / "Landing.show.json").write_text(
-                json.dumps(colored), encoding="utf-8"
-            )
+            (out / "Landing.show.json").write_text(json.dumps(staged), encoding="utf-8")
             el("rf-music").click()
             page.wait_for_timeout(400)
             page.screenshot(path=str(out / "music.png"))
