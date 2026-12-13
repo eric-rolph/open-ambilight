@@ -154,6 +154,7 @@ export class SongAnalyzer {
     // Require both a strong attack and a sustained return of rhythm. Reject single
     // hits, quiet material, the first sound after count-in and arbitrary crescendos.
     const drops: Point[] = [];
+    const firstKick = attacks.find((a) => a.kick > 0.24 && a.weight >= 0.2)?.i ?? n;
     if (peak > 0.035 && lowPeak > 0.024 && lowPeak > 0.2 * peak) {
       for (let j = 0; j < attacks.length; j++) {
         const { i, kick, weight } = attacks[j];
@@ -173,7 +174,19 @@ export class SongAnalyzer {
         }
         const contrast = (after - before) / Math.max(0.1, after);
         if (repeats < 2 || (contrast < 0.33 && lift < 0.16)) continue;
-        const rising = h(i - 4 * beat, i - beat) - h(i - 10 * beat, i - 6 * beat);
+        // A steady melodic intro followed by the first drum groove can have
+        // almost perfect bass contrast. Compare equal, fully observed windows
+        // for a rise or roll, or accept a real pause just before the impact.
+        const span = Math.min(3 * beat, (i - beat) / 2);
+        const edge = i - beat;
+        const rise = h(edge - span, edge) - h(edge - 2 * span, edge - span);
+        if (i - firstKick < beat && lift < 0.22 && rise < 0.14) {
+          const roll = (pulse(edge - span, edge) - pulse(edge - 2 * span, edge - span)) * beat;
+          const pre = e(i - 3 * beat, i - beat);
+          const hush = e(i - 0.5 * beat, i);
+          if (roll < 0.17 && !(pre > 0.07 && hush < pre * 0.68)) continue;
+        }
+        const rising = i < 10 * beat ? rise : h(i - 4 * beat, i - beat) - h(i - 10 * beat, i - 6 * beat);
         const confidence = clamp(
           0.24 * kick +
             0.31 * contrast +

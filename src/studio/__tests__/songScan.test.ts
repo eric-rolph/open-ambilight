@@ -23,7 +23,8 @@ function dance(bpm: number) {
         (big ? 0.84 : 0.35) *
         Math.sin(2 * Math.PI * (57 * phase + 0.85 * (1 - Math.exp(-130 * phase)))) *
         Math.exp(-phase * 14);
-    if (build) signal += ((0.15 * (k - 20)) / 11) * Math.sin(t * 2 * Math.PI * 3083) * Math.exp(-((k * 4) % 1) * 4);
+    if (build)
+      signal += ((0.15 * (k - 20)) / 11) * Math.sin(t * 2 * Math.PI * 3083) * Math.exp(-((k * 4) % 1) * 4);
     pcm[i] = signal;
   }
   return pcm;
@@ -65,6 +66,38 @@ describe('PCM music analysis', () => {
     }
   });
 
+  it.each([
+    [8, false],
+    [8, true],
+    [16, false],
+    [16, true],
+  ] as const)('classifies beat %i as first groove or prepared drop (build = %s)', (entry, prepared) => {
+    const beat = 60 / 138,
+      start = 0.242;
+    const pcm = new Float32Array(Math.floor((start + 48 * beat) * rate));
+    for (let i = 0; i < pcm.length; i++) {
+      const t = i / rate - start;
+      if (t < 0) continue;
+      const b = t / beat,
+        phase = (b % 1) * beat;
+      let a = 0.12 * Math.sin(2 * Math.PI * t * 587);
+      if (prepared && b < entry) a += 0.18 * (b / entry) * Math.sin(2 * Math.PI * t * 3121);
+      if ((b >= entry && b < 24) || b >= 32)
+        a +=
+          (b >= 32 ? 0.8 : 0.64) *
+          Math.sin(2 * Math.PI * (54 * phase + 0.8 * (1 - Math.exp(-120 * phase)))) *
+          Math.exp(-phase * 13);
+      if ((prepared && b >= entry - 1 && b < entry) || (b >= 31 && b < 32)) a = 0;
+      pcm[i] = a;
+    }
+    const { moments } = analyze(pcm);
+    const drops = moments.filter((m) => m.scene === 'drop');
+    expect(drops).toHaveLength(prepared ? 2 : 1);
+    expect(Math.abs(drops.at(-1)!.time - (start + 32 * beat))).toBeLessThan(0.025);
+    expect(moments.find((m) => Math.abs(m.time - (start + entry * beat)) < 0.03)?.scene).toBe(
+      prepared ? 'drop' : 'groove',
+    );
+  });
   it('does not invent drops for quiet dynamics, an isolated hit, a brief clip or silence', () => {
     const quiet = dance(120).map((v) => 0.01 * v);
     const isolated = new Float32Array(rate * 24);
