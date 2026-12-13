@@ -206,6 +206,8 @@ export function compareRehearsals(earlier: Show, current: Show): ChangeReport {
           )
             return seconds(v);
           if (key === 'watts') return number(v) + ' W';
+          if (key === 'panRate' || key === 'tiltRate') return number(v) + '°/s';
+          if (key === 'settleSeconds') return seconds(v);
           if (
             key === 'cable' ||
             (it.area === 'Set' && ['x', 'y', 'z', 'width', 'height', 'depth'].includes(key))

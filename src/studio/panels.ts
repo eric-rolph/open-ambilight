@@ -1,4 +1,5 @@
 import { markable } from './marks';
+import { hasRates, motorTargets, type MotorRates } from './fixtureRates';
 import { beamInspector } from './beamInspector';
 import { colorInspector, colorStyle } from './arcLayers';
 import './inspectorTools.css';
@@ -143,8 +144,36 @@ export function layerPanel(
       ${btn('duplicateLayer', 'Copy', 'Duplicate')}${btn('removeLayer', 'Trash2', '', 'Delete layer', '', c.layers.length === 1 ? 'disabled' : '')}</div>`;
 }
 
+function rateAxes(f: Fixture) {
+  const controls = (role: 'pan' | 'tilt') => f.personality
+    ? f.personality.channels.some((ch) => ch.role === role)
+    : f.profile === 'head' || (role === 'tilt' && !!f.optic);
+  return { pan: controls('pan'), tilt: controls('tilt') };
+}
+export function motorTiming(f: Fixture, fixtures: Fixture[]) {
+  const axes = rateAxes(f);
+  const measure = (key: keyof MotorRates, label: string) => {
+    const settle = key === 'settleSeconds';
+    return field(label, `<input type="number" id="motor-${key}" aria-label="${label}" min="${settle ? 0 : 0.01}" max="${settle ? 60 : 3600}" step="any" value="${f[key] ?? ''}" placeholder="Unknown">`);
+  };
+  const options: Record<string, string> = { one: f.name + ' only' };
+  const group = motorTargets(fixtures, f, 'group').length;
+  const rig = motorTargets(fixtures, f, 'rig').length;
+  if (group > 1) options.group = 'Matching in ' + groups[f.group] + ' (' + group + ')';
+  if (rig > group) options.rig = 'Matching across rig (' + rig + ')';
+  return `<p>Enter the angular speed measured on this fixture and the time it takes to settle after moving. These values inform rehearsal estimates. They do not change motor output.</p>
+    <div class="${axes.pan && axes.tilt ? 'trio' : 'pair'}">
+    ${axes.pan || f.panRate !== undefined ? measure('panRate', 'Pan °/s') : ''}
+    ${axes.tilt || f.tiltRate !== undefined ? measure('tiltRate', 'Tilt °/s') : ''}
+    ${measure('settleSeconds', 'Settle (s)')}</div>
+    ${field('Apply to', select('motorScope', options, 'one', 'Motor timing selection'))}
+    <small>Blank fields leave existing values intact. Matching uses the patched mode, including muted fixtures. Check that generic fixtures are the same model before applying as a group.</small>
+    <div class="pair">${btn('motorClear', 'RotateCcw', 'Clear measurements', 'Clear measurements', 'box') + btn('motorApply', 'Check', 'Apply timing', 'Apply timing', 'primary')}</div>`;
+}
+
 export function fixturePanel(f: Fixture, c: Cue) {
   const aim = Object.hasOwn(c.focus, f.id) ? c.focus[f.id] : f;
+  const axes = rateAxes(f);
   const beam = f.kind === 'moving_head' || f.kind === 'spot';
   const fieldN = (key: keyof Fixture, label: string, min = 0, max = 1, step = 0.001) =>
     field(label, input('fixture.' + key, f[key] as number, label, min, max, step));
@@ -174,6 +203,8 @@ export function fixturePanel(f: Fixture, c: Cue) {
             : ''
       }
       ${field('Focus notes', input('fixture.focus', f.focus, 'Focus notes'))}
+      ${axes.pan || axes.tilt || hasRates(f) ? btn('motorTiming', 'Gauge', 'Motor timing', 'Motor timing', 'box') : ''}
+      ${hasRates(f) ? `<small>${[f.panRate !== undefined && 'Pan ' + f.panRate + '°/s', f.tiltRate !== undefined && 'Tilt ' + f.tiltRate + '°/s', f.settleSeconds !== undefined && 'Settle ' + f.settleSeconds + ' s'].filter(Boolean).join(' · ')}</small>` : ''}
       ${btn('fixtureTime', 'Rows3', 'Fixture timing', 'Edit this fixture’s incoming cue timing', 'box')}
       ${markable(f) ? btn('fixtureMark', 'Spotlight', 'Move in black', 'Prepare this fixture while dark', 'box') : ''}
       ${btn('isolate', 'Layers', 'Add layer for this fixture', 'Create a layer for this fixture', 'box')}

@@ -38,6 +38,9 @@ const COLUMNS = {
   iris: 'Iris diameter (0-1)',
   frost: 'Frost diffusion (0-1)',
   framing: 'Framing (JSON)',
+  panRate: 'Pan rate (deg/s)',
+  tiltRate: 'Tilt rate (deg/s)',
+  settleSeconds: 'Settle time (s)',
 } satisfies Record<keyof Fixture, string>;
 const keys = Object.keys(COLUMNS) as (keyof Fixture)[];
 const optional = new Set<keyof Fixture>([
@@ -50,8 +53,14 @@ const optional = new Set<keyof Fixture>([
   'iris',
   'frost',
   'framing',
+  'panRate',
+  'tiltRate',
+  'settleSeconds',
 ]);
 const numbers = new Set<keyof Fixture>([
+  'panRate',
+  'tiltRate',
+  'settleSeconds',
   'ledCount',
   'dmxUniverse',
   'dmxChannel',

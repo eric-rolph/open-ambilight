@@ -1,4 +1,5 @@
 import { serializeTourShow } from './tourShow';
+import { checkMeasuredMode, motorTargets, rateKeys, setMotorRates, type MotorRates } from './fixtureRates';
 import { openReferenceStudio } from './referencePanel';
 import { readReferencePreview } from './referenceProbe';
 import { filmKey } from './referenceStudies';
@@ -1384,12 +1385,20 @@ function fixtureChange(f: Fixture, k: string, v: unknown) {
   if (['profile', 'kind', 'ledCount', 'dmxUniverse', 'dmxChannel', 'optic'].includes(k)) notLive();
   if (f.personality && ['kind', 'profile', 'ledCount', 'optic'].includes(k))
     throw Error('Edit the fixture mode or revert to a generic profile first.');
-  if (k === 'profile' && v === 'head') f.kind = 'moving_head';
-  if (k === 'kind' && v === 'moving_head') f.profile = 'head';
-  else if (k === 'kind' && f.profile === 'head') f.profile = 'rgb';
-  Object.assign(f, { [k]: v });
-  if (f.kind !== 'strip' || (k === 'optic' && v === 'none')) delete f.optic;
-  if (['head', 'dimmer'].includes(f.profile)) f.ledCount = 1;
+  const next = { ...f, [k]: v };
+  if (k === 'profile' && v === 'head') next.kind = 'moving_head';
+  if (k === 'kind' && v === 'moving_head') next.profile = 'head';
+  else if (k === 'kind' && f.profile === 'head') next.profile = 'rgb';
+  if (next.kind !== 'strip' || (k === 'optic' && v === 'none')) delete next.optic;
+  if (['head', 'dimmer'].includes(next.profile)) next.ledCount = 1;
+  try {
+    checkMeasuredMode(f, next);
+  } catch (error) {
+    render();
+    throw error;
+  }
+  Object.assign(f, next);
+  if (!next.optic) delete f.optic;
 }
 function update(el: HTMLInputElement, final: boolean) {
   if (deskInput.active) return;
@@ -2741,6 +2750,8 @@ async function act(action: string) {
       'saveProfile',
       'verifiedConnect',
       'aimApply',
+      'motorApply',
+      'motorClear',
       'applyMask',
       'createFixtures',
       'createLayer',
@@ -3429,6 +3440,32 @@ async function act(action: string) {
       inspectors();
       dirty = true;
       return;
+    case 'motorTiming':
+      if (f) return open('Motor timing · ' + f.name, panel.motorTiming(f, s.fixtures));
+      return;
+    case 'motorApply':
+    case 'motorClear': {
+      if (!f) return;
+      notLive();
+      const targets = motorTargets(s.fixtures, f, val('motorScope'));
+      const clear = a === 'motorClear';
+      const values: MotorRates = {};
+      if (!clear) {
+        for (const key of rateKeys) {
+          const input = dialog.querySelector<HTMLInputElement>('#motor-' + key);
+          if (!input) continue;
+          if (!input.reportValidity()) return;
+          if (input.value !== '') values[key] = input.valueAsNumber;
+        }
+      }
+      const label = targets.length === 1 ? f.name : targets.length + ' matching fixtures';
+      if ((clear || targets.length > 1) && !confirm((clear ? 'Clear measurements for ' : 'Apply the entered motor timing to ') + label + '? Undo is available.')) return;
+      setMotorRates(targets, clear ? null : values);
+      dialog.close();
+      commit();
+      toast((clear ? 'Cleared motor timing · ' : 'Saved motor timing · ') + label);
+      return;
+    }
     case 'focusPoint': {
       if (!f) return;
       hold();
@@ -3494,6 +3531,7 @@ async function act(action: string) {
     case 'basicProfile':
       if (f) {
         notLive();
+        checkMeasuredMode(f, { ...f, personality: undefined });
         delete f.personality;
         f.enabled = false;
         if (f.profile === 'head') f.ledCount = 1;

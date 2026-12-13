@@ -1,4 +1,5 @@
 import { validatePassages, type ReferencePassage } from './referencePassages';
+import { validateRates } from './fixtureRates';
 import { validFraming, type Framing } from './framing';
 import { validateLibrary, trimLibrary, validPoint, type LibraryEntry, type LibraryLinks } from './library';
 import type { Point } from './heads';
@@ -67,6 +68,10 @@ export interface Fixture extends StageFixture {
   cable: number;
   focus: string;
   profile: 'rgb' | 'rgbw' | 'dimmer' | 'head';
+  /** Measured rehearsal data. Missing axes are unmeasured. Never used to drive motors. */
+  panRate?: number;
+  tiltRate?: number;
+  settleSeconds?: number;
   pan: number;
   tilt: number;
 }
@@ -330,6 +335,7 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
       !integer(f.ledCount, 1, ['head', 'dimmer'].includes(f.profile) ? 1 : 250000)
     )
       throw Error(`Check the name, dimensions, profile and address of fixture ${i + 1}.`);
+    validateRates(f, f.name);
     if (f.mvr !== undefined && !validMvrFields(f.mvr))
       throw Error('Check the MVR fixture identifiers or basis for ' + f.name + '.');
     if (f.personality !== undefined) {

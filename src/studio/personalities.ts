@@ -1,4 +1,5 @@
 import type { Fixture } from './model';
+import { checkMeasuredMode } from './fixtureRates';
 import { frameRoles, isFrameRole, validFrameRange, checkFrameLayout } from './gdtfFrame';
 import { checkTouring, touringChart } from './touring';
 export { importGdtf, importOfl } from './fixtureImport';
@@ -200,5 +201,6 @@ export function applyPersonality(f: Fixture, p: Personality, enabled = false): F
   };
   if (stripOptic) applied.optic = stripOptic;
   else if (kind !== 'strip') delete applied.optic;
+  checkMeasuredMode(f, applied);
   return applied;
 }

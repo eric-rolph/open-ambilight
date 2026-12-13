@@ -10,6 +10,7 @@ import {
   type Venue,
 } from './model';
 import { autoPatch, buildPatch, MAX_UNIVERSE } from './patch';
+import { checkMeasuredMode } from './fixtureRates';
 import { applyPersonality, type Personality } from './personalities';
 import { fixture } from './presets';
 import { editFrame, readFrameClause, type Revision } from './revision';
@@ -411,6 +412,7 @@ function edit(fixtures: Fixture[], action: string, values: string[], text: strin
         throw Error('Choose batten, hybrid or none.');
       fixtures.forEach((f) => {
         if (f.kind !== 'strip' || f.personality) throw Error('Only generic strips accept a preview optic.');
+        checkMeasuredMode(f, { ...f, optic: value === 'none' ? undefined : value });
         if (value === 'none') delete f.optic;
         else f.optic = value;
       });
