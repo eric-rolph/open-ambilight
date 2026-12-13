@@ -232,6 +232,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   wledHost: '192.168.1.50',
   bridgeUrl:
     window.location.hostname &&
+    !(window.location.port === '5191' && ['127.0.0.1', 'localhost', '[::1]'].includes(window.location.hostname)) &&
     window.location.hostname !== 'eric-rolph.github.io' &&
     !window.location.hostname.endsWith('.github.io')
       ? window.location.origin
@@ -868,7 +869,7 @@ const scheduleRulesList = document.getElementById('scheduleRulesList')!;
 const autoReconnectToggle = document.getElementById('autoReconnectToggle') as HTMLInputElement;
 const phoneQrContainer = document.getElementById('phoneQrContainer')!;
 const phoneQrUrlText = document.getElementById('phoneQrUrlText')!;
-const refreshQrBtn = document.getElementById('refreshQrBtn')!;
+const refreshQrBtn = document.getElementById('refreshQrBtn') as HTMLButtonElement;
 const twoWaySyncToggle = document.getElementById('twoWaySyncToggle') as HTMLInputElement;
 
 function rebuildPlaylistOrder(): void {
@@ -1072,7 +1073,7 @@ function syncAllControlsFromSettings(): void {
   syncAiProviderFields();
   renderStageInspector();
   applyUiMode(false);
-  renderPhoneQr(settings.bridgeUrl);
+  resetPhoneQr();
   setMode(settings.activeMode, false);
 }
 
@@ -2182,22 +2183,40 @@ function renderConcertRoutines(): void {
   });
 }
 
-function renderPhoneQr(url: string): void {
-  const safeUrl = (url || settings.bridgeUrl || 'http://localhost:8080').trim();
-  phoneQrUrlText.textContent = safeUrl;
-  try {
-    phoneQrContainer.innerHTML = generateQrSvg(safeUrl, 86);
-  } catch {
-    phoneQrContainer.textContent = 'QR';
-  }
+let phoneRequest = 0;
+
+function resetPhoneQr(message = 'Waiting for LAN address'): void {
+  phoneRequest++;
+  refreshQrBtn.disabled = false;
+  phoneQrContainer.replaceChildren();
+  phoneQrContainer.hidden = true;
+  phoneQrUrlText.textContent = message;
 }
 
 async function detectLanQr(): Promise<void> {
-  const info = await bridgeDriver.fetchBridgeInfo(settings.bridgeUrl);
-  if (info?.lanUrl) {
-    renderPhoneQr(info.lanUrl);
-  } else {
-    renderPhoneQr(settings.bridgeUrl);
+  resetPhoneQr('Finding phone address…');
+  const request = phoneRequest;
+  const bridge = settings.bridgeUrl;
+  refreshQrBtn.disabled = true;
+  try {
+    const info = await bridgeDriver.fetchBridgeInfo(bridge);
+    if (request !== phoneRequest || bridge !== settings.bridgeUrl) return;
+    if (!info?.lanUrl) {
+      resetPhoneQr('Bridge unavailable. Check its address and browser permissions.');
+      return;
+    }
+    // A phone would resolve a desktop loopback address to itself.
+    const url = new URL(info.lanUrl);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+        /^(?:localhost\.?$|127\.|0\.0\.0\.0$|\[::1?\]$)/i.test(url.hostname))
+      throw Error('The bridge needs a LAN address.');
+    phoneQrContainer.innerHTML = generateQrSvg(url.origin, 86);
+    phoneQrContainer.hidden = false;
+    phoneQrUrlText.textContent = url.origin;
+  } catch {
+    if (request === phoneRequest) resetPhoneQr('No phone address found. Check the bridge network.');
+  } finally {
+    if (request === phoneRequest) refreshQrBtn.disabled = false;
   }
 }
 
@@ -2805,6 +2824,7 @@ function initUI(): void {
 
   bridgeUrlInput.addEventListener('change', () => {
     settings.bridgeUrl = bridgeUrlInput.value.trim() || 'http://localhost:8080';
+    resetPhoneQr();
     saveSettings();
   });
 
@@ -3938,9 +3958,8 @@ function initUI(): void {
 
   syncAllControlsFromSettings();
 
-  // Attempt zero-click auto-reconnect, LAN QR discovery & immediate Spotify Auto-Follow check on startup
+  // Phone pairing is requested explicitly in Outputs. Only resume opted-in services.
   void attemptAutoReconnect();
-  void detectLanQr();
   if (settings.aiDirector.autoDetectSpotify && (settings.activeMode === 'audio' || settings.activeMode === 'stage')) {
     window.setTimeout(() => void pollSpotifyAutoFollow(false), 1200);
   }
