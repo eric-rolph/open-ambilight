@@ -1,0 +1,81 @@
+.cm-dialog:has(#cm-looks-panel) {
+  & .cm-tabs button {
+    padding-inline: 3px;
+  }
+  & .cm-tabs button svg {
+    display: none;
+  }
+  & #cm-looks-panel .cl-style {
+    display: grid;
+    gap: 6px;
+  }
+  & #cm-look-strip {
+    height: 14px;
+    border-radius: 4px;
+  }
+  & #cm-looks-panel .cl-sequence {
+    display: flex;
+    justify-content: space-between;
+    color: var(--cm-mute);
+    font-size: 11px;
+  }
+  & #cm-look-note {
+    margin: 0;
+    line-height: 1.45;
+  }
+  & #cm-look-swatches {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  & #cm-look-swatches input {
+    width: 100%;
+    min-height: 32px;
+    padding: 2px;
+    cursor: pointer;
+  }
+  & #cm-look-link-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+  & #cm-look-local {
+    margin: 0;
+    width: 16px;
+    min-height: 16px;
+    height: 16px;
+    accent-color: var(--cm-ink);
+  }
+  & .cl-actions {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+    gap: 8px;
+  }
+  & .cl-actions button {
+    padding-inline: 3px;
+    min-height: 38px;
+  }
+  & #cm-look-sample {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px;
+    background: var(--cm-canvas);
+    border: var(--cm-line);
+    border-radius: 6px;
+  }
+  & #cm-look-sample span {
+    display: grid;
+    gap: 3px;
+  }
+  & #cm-look-sample svg {
+    width: 32%;
+    height: 30px;
+    color: var(--cm-ink);
+  }
+  & #cm-look-advice.cm-warn {
+    color: #ffd395;
+  }
+}

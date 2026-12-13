@@ -12,6 +12,15 @@ Open the [400-fixture stage](https://eric-rolph.github.io/open-ambilight/?show=m
 
 When no text or number control has focus, Space pauses or plays, left and right step between keys, and Shift with left or right changes cue. Ctrl or Cmd with Z undoes a draft edit. Shift with that combination redoes it.
 
+## Try a show style
+
+1. Open **Motion → Looks**. Choose **Live · Bass concert** on the stage or **Holiday · Snow garden** on the strip. **Select song leads** targets one lead layer per cue without changing the draft. Use the **Cues** and **Layers** menus to narrow the selection.
+2. Leave **Follow cue sections** selected for a sequence of different patterns. Looks reads section labels such as Build or Drop. For unlabelled cues it uses opening and closing positions and changes in light level. You can also pick a single pattern like **Fine sparkle** and choose **Fit cue** for one pass.
+3. Pick a style palette, keep existing colors or click the three swatches to mix your own. **Replace linked colors locally** lets the selection use new colors while other uses of the shared palette stay linked. Leave it unchecked to preserve all color links.
+4. Click **Try in draft** and compare **Original** and **Draft**. Adjust the resulting curves in **Keys**, **Trim** or **AI**. Undo and redo are available before **Apply**. A second look replaces the pattern and keys on the new selection. Cue timing, fixture patch and shared library stay intact.
+
+Looks skips locked cues, saved reference passages, marked cues, live overlays, disabled or dark layers and multiply layers. Review existing movements and transitions in the full show. **Double strobe accent** is a manual single-cue option with two intensity peaks per trigger. It has no shutter command and is excluded from automatic styles. Cue loop repeats the preview.
+
 ## Follow a real recording
 
 Open [Director](https://eric-rolph.github.io/open-ambilight/#director) and select a music file. **Keep these cues** opens an editable project. **L → Score music** can also analyze a group of recordings on the same rig. A file lets the scanner examine future events. A live PC feed can only react to events it has heard. Keep the recorded live cues before opening Choreography.

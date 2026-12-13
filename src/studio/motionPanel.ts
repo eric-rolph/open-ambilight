@@ -45,6 +45,8 @@ import {
 } from './motionView';
 import { drawCurve, sparkline, overview, waveform } from './motionGraph';
 import './motionPanel.css';
+import { looksPanel } from './showLooksPanel';
+import { sameLook } from './showLooks';
 
 type Track = {
   buffer?: AudioBuffer;
@@ -54,7 +56,7 @@ type Track = {
   sensitivity: number;
   title: string;
 };
-const modes = ['shape', 'key', 'trim', 'ai'] as const;
+const modes = ['shape', 'looks', 'key', 'trim', 'ai'] as const;
 type Mode = (typeof modes)[number];
 export function openChoreography(
   source: Show,
@@ -141,11 +143,7 @@ export function openChoreography(
     s.cues.reduce(
       (n, c, k) =>
         c !== source.cues[k]
-          ? n +
-            c.layers.filter(
-              (l, j) =>
-                JSON.stringify(l.choreography) !== JSON.stringify(source.cues[k].layers[j].choreography),
-            ).length
+          ? n + c.layers.filter((l, j) => !sameLook(l, source.cues[k].layers[j])).length
           : n,
       0,
     );
@@ -304,6 +302,7 @@ export function openChoreography(
       q(name + '-panel').hidden = k !== name;
     }
     q('selection').hidden = k === 'key';
+    refreshLooks();
     root.querySelector('.cm-scroll')!.scrollTop = 0;
     inspector();
   }
@@ -325,6 +324,7 @@ export function openChoreography(
   }
   function refresh(scroll = false) {
     rail();
+    refreshLooks();
     set('trim-info', '');
     changed();
     scope();
@@ -518,6 +518,28 @@ export function openChoreography(
     music ? track.title : 'Nightfall test signal',
   );
   q('track').innerHTML = overview(source, track.peaks);
+  const refreshLooks = looksPanel({
+    root,
+    show: () => draft,
+    index: where,
+    selection,
+    apply: (show, message) => {
+      axis = 'level';
+      key = 0;
+      revise(show, message);
+      at = c().time;
+      sync();
+    },
+    leads: () => {
+      j = leadOf(c());
+      key = 0;
+      put('group', 'song');
+      put('bank', 'lead');
+      refresh();
+      say('Lead layers selected across the song. Choose Try in draft to preview.');
+    },
+    attempt,
+  });
   put('first', i + 1);
   put('last', i + 1);
   for (const el of root.querySelectorAll<HTMLButtonElement>('[data-shape]')) {

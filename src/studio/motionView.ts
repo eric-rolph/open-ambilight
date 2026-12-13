@@ -71,7 +71,7 @@ export function motionView(s: Show, local: boolean, listen: boolean, title: stri
  </div>
  <div class="cm-side">
  <div class="cm-title"><label>Selected layer<select id="cm-layers"></select></label><div id="cm-description"></div></div>
- <div class="cm-tabs">${b('shape', 'Compose', 'Waves') + b('key', 'Keys', 'PencilRuler') + b('trim', 'Trim', 'SlidersHorizontal') + b('ai', 'AI', 'Sparkles')}</div>
+ <div class="cm-tabs">${b('shape', 'Compose', 'Waves') + b('looks', 'Looks') + b('key', 'Keys', 'PencilRuler') + b('trim', 'Trim', 'SlidersHorizontal') + b('ai', 'AI', 'Sparkles')}</div>
  <div class="cm-scroll">
  <div id="cm-selection">
  <div class="cm-pair"><label>Cues${select('group', 'Cue scope', { current: 'This cue', same: 'Same section', phrase: 'Same phrase', song: 'Whole song', range: 'Range' }, 'current')}</label>
@@ -90,6 +90,7 @@ export function motionView(s: Show, local: boolean, listen: boolean, title: stri
  <div class="cm-action">${b('export', 'Save shape', 'Download', 'cm-box') + b('import', 'Open shape', 'Upload', 'cm-box')}<input id="cm-file" type="file" accept=".json" hidden></div>
  <small>Copy and paste use the current scope. Save a shape as JSON for another show.</small>
  </div>
+ <div id="cm-looks-panel" hidden></div>
  <div id="cm-key-panel" hidden>
  <div class="cm-pair">${num('beats', 'Length · beats', 0.125, 1024)}<label>Playback${select('repeat', 'Phrase playback', { loop: 'Loop', once: 'Play once' }, 'loop')}</label></div>
  <div class="cm-action cm-step">${b('prevkey', '', 'ChevronRight', 'cm-flip', 'Previous key')}<b id="cm-position"></b>${b('nextkey', '', 'ChevronRight', '', 'Next key') + b('remove', '', 'Trash2', '', 'Remove key')}</div>
