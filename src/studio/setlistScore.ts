@@ -1,6 +1,7 @@
 import { numberIn, validateShow, type Show } from './model';
 import { scanTrack, type SongMap } from './songScan';
-import { identifyAudio } from './audioIdentity';
+import { arrangeMap } from './motif';
+import { identifyAudio, reference } from './audioIdentity';
 import {
   activeRoles,
   initialDirection,
@@ -75,6 +76,7 @@ function checkAnalysis(map: SongMap) {
       ![m.energy, m.bass, m.brightness, m.confidence].every(unit) ||
       !Number.isSafeInteger(m.motif) ||
       m.motif < 0 ||
+      (m.phrase !== undefined && (!Number.isSafeInteger(m.phrase) || m.phrase < 0)) ||
       typeof m.reason !== 'string'
     )
       throw Error(
@@ -102,6 +104,7 @@ function songSeed(name: string, map: SongMap, variation: number) {
 export function scoreSong(base: Show, map: SongMap, name: string, options: SetlistScoreOptions): Show {
   const { groups, page } = plan(base, options);
   checkAnalysis(map);
+  map = arrangeMap(map);
   const title =
     name
       .replace(/[\x00-\x1f]/g, ' ')
@@ -118,8 +121,15 @@ export function scoreSong(base: Show, map: SongMap, name: string, options: Setli
   );
   // Disconnect draft objects from the base and sibling songs. Copy neither
   // the old cues nor their orphaned takes, especially for large setlists.
-  const { cues: oldCues, effects: oldEffects, take: oldTake, ...rig } = base;
-  const show: Show = { ...structuredClone(rig), name: title, bpm: map.bpm, duration: map.duration, cues };
+  const { cues: oldCues, effects: oldEffects, take: oldTake, beatSha256: oldRecording, ...rig } = base;
+  const show: Show = {
+    ...structuredClone(rig),
+    name: title,
+    bpm: map.bpm,
+    beatOffset: map.offset,
+    duration: map.duration,
+    cues,
+  };
   if (options.fx) {
     show.effects = scoreFx(show, atmospheres[options.style], map);
     for (const clip of show.effects) clip.seed = (clip.seed + seed * 337) % 65536;
@@ -203,5 +213,7 @@ export async function scoreFile(
   }
   stage('Scoring ' + map.moments.length + ' sections at ' + map.bpm + ' BPM');
   const show = scoreSong(base, map, file.name.replace(/\.[^.]+$/, ''), settings);
+  const sha = reference(file).sha256;
+  if (sha) show.beatSha256 = sha;
   return { show, offset: map.offset };
 }

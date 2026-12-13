@@ -2,6 +2,8 @@ import { clamp, effects, roles, type Layer, type Cue, type Colors, type Fixture,
 import type { StageGroupRole } from '../types';
 import { makeLayer } from './presets';
 import { harmony, hue, pigment, shift, type Rule } from './harmony';
+import { leadOf, scoreFigure } from './figures';
+import { motifParts } from './motif';
 import type { Scene, Moment, SongMap } from './songScan';
 
 export const sceneNames = {
@@ -291,6 +293,8 @@ export function orchestrate(
   dir: Direction,
   available: StageGroupRole[],
   repeat = 0,
+  length = 8,
+  family?: number,
 ): Cue {
   const scene = m.scene;
   const look = grade(concept.looks[chapters.indexOf(scene)], dir);
@@ -430,7 +434,17 @@ export function orchestrate(
     if (primary === 'rainbow' || scriptedRainbow) {
       // A dark shadow color should never obscure the payoff. Keep its hue
       // and let the master, signal and cue envelope determine brightness.
-      put('Spectrum release', 'all', 'rainbow', [pigment(hue(a)), b, c], 0.7, 0.65, 'overall', 0.35, 'normal');
+      put(
+        'Spectrum release',
+        'all',
+        'rainbow',
+        [pigment(hue(a)), b, c],
+        0.7,
+        0.65,
+        'overall',
+        0.35,
+        'normal',
+      );
     }
     put('High sparks', 'all', 'constellation', [c, c, b], 0.73, 0.91, 'hihatOnset', 0.87, 'add');
   } else if (lift) {
@@ -501,6 +515,16 @@ export function orchestrate(
       }
     }
   }
+  // Live entrances use a short musical phrase until the next detected cue.
+  // A scanned song can use the exact measured distance to the next event.
+  if (dir.motion > 0) {
+    layers.forEach((layer) => {
+      const lead = /^(Lead|Gather) ·/.test(layer.name);
+      if (layer.name === 'Shadow' || layer.name === 'High sparks') return;
+      const depth = clamp((0.48 + dir.contrast * 0.45) * Math.min(1, dir.motion));
+      layer.choreography = scoreFigure(layer, scene, length, lead, family ?? repeat, depth);
+    });
+  }
   return {
     name: look.name,
     time: m.time,
@@ -513,10 +537,36 @@ export function orchestrate(
 }
 export function stageMap(map: SongMap, concept: Concept, dir: Direction, available: StageGroupRole[]) {
   const counts = new Map<string, number>();
+  const phrases = motifParts(map),
+    identities = new Map<number, string>();
   return map.moments.map((m, i) => {
     const count = counts.get(m.scene) ?? 0;
     counts.set(m.scene, count + 1);
-    const cue = orchestrate(m, concept, dir, available, count);
+    const phrase = phrases[i];
+    const length = (((map.moments[i + 1]?.time ?? map.duration) - m.time) * map.bpm) / 60;
+    const cue = orchestrate(m, concept, dir, available, phrase?.visit ?? count, length, phrase?.family);
+    if (phrase) {
+      cue.phraseFamily = phrase.family;
+      const lead = cue.layers[leadOf(cue)];
+      const first = identities.get(phrase.family) ?? shift(lead.colors[1], (phrase.family * 67) % 360);
+      identities.set(phrase.family, first);
+      lead.colors[1] = first;
+      // Carry one recognizable accent into the new orchestration and let
+      // the model keep its two remaining colors for this particular scene.
+      const tag =
+        String.fromCharCode(65 + (phrase.family % 26)) +
+        (phrase.family >= 26 ? String(1 + Math.floor(phrase.family / 26)) : '');
+      const continuation =
+        i > 0 && phrases[i - 1]?.family === phrase.family && phrases[i - 1]?.visit === phrase.visit;
+      cue.notes +=
+        '\nPhrase ' +
+        tag +
+        (continuation
+          ? ' · Continuation'
+          : phrase.visit
+            ? ' · Return ' + phrase.visit + ' from cue ' + (phrase.first + 1)
+            : ' · First statement');
+    }
     cue.fade = Math.min(cue.fade, ((map.moments[i + 1]?.time ?? map.duration) - m.time) * 0.6);
     return cue;
   });

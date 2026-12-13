@@ -62,6 +62,9 @@ import { generatePage } from './executorDesign';
 import { scaleTake } from './executors';
 import { PlaybackRack, auditionExecutor, isolatedExecutor } from './executorRuntime';
 import { scaleEffects } from './fx';
+import { songGrid, snapBeat, restoreSongGrid, savedTiming, matchesRecording } from './songTiming';
+import { openChoreography } from './motionPanel';
+import { motionExample } from './motionEdit';
 import { openPatchStudio } from './patchPanel';
 import { packageDemo } from './patchDesk';
 import { openBalance } from './balancePanel';
@@ -149,12 +152,13 @@ const options = new URLSearchParams(location.search);
 const exampleType = options.get('show');
 const variation =
   exampleType === 'copper' || exampleType === 'glacial' ? nightfallStudies[exampleType] : undefined;
+const motionStudy = exampleType === 'motion';
 const patchExample = exampleType === 'patch';
 const balanceExample = exampleType === 'balance';
 const tourExample = exampleType === 'tour';
 const stackExample = exampleType === 'stack';
 const stackRig =
-  (stackExample || balanceExample) && options.get('rig') === 'strip'
+  (stackExample || balanceExample || motionStudy) && options.get('rig') === 'strip'
     ? 'strip120'
     : stackExample && options.get('rig') === 'festival'
       ? 'amphitheatre'
@@ -163,6 +167,7 @@ const setExample = exampleType === 'setlist';
 const paletteDemo = exampleType === 'palettes' || !!variation || setExample;
 const deskExample = exampleType === 'desk';
 const festival =
+  motionStudy ||
   patchExample ||
   balanceExample ||
   tourExample ||
@@ -185,6 +190,10 @@ function boot(study = false) {
   } catch {
     toast('The previous show could not be loaded. Starting in preview.', 6000);
   }
+  if (motionStudy)
+    return motionExample(
+      stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show),
+    );
   if (patchExample) return packageDemo(balanceDemo().show);
   if (balanceExample) return stackRig === 'strip120' ? createStackDemo('strip120') : balanceDemo().show;
   if (tourExample) return createStackDemo();
@@ -292,6 +301,8 @@ let selected = '',
   solo: StageGroupRole | undefined;
 let previous: Cue | undefined,
   fadeStart = 0,
+  calledAge = 0,
+  calledCue = '',
   expanded = false;
 let query = '',
   page = 0,
@@ -478,7 +489,7 @@ function replace(next: Show) {
   follow = true;
   current = 0;
   if (audio.seekable) audio.seek(0);
-  audio.setBpm(s.bpm);
+  if (!restoreSongGrid(s, audio)) audio.setBpm(audio.source === 'file' && s.beatSha256 ? 0 : s.bpm);
   mode = 'design';
   scene.reset();
   scene.view = 'stage';
@@ -651,7 +662,7 @@ function render() {
     btn('left', 'PanelLeft', mode === 'conduct' ? 'Story' : mode === 'live' ? 'Playback' : 'Layers & rig') +
     btn('closePanels', 'Box', 'Stage') +
     btn('right', 'PanelRight', mode === 'conduct' ? 'Direction' : mode === 'live' ? 'Faders' : 'Inspector');
-  if (!director) byId('timeline').innerHTML = timeline(s, current);
+  if (!director) byId('timeline').innerHTML = timeline(s, current, audio);
   playbacks.render();
   dirty = true;
 }
@@ -904,7 +915,13 @@ function fire(index: number, manual = false) {
   const target = clamp(index, 0, s.cues.length - 1);
   if (chase) manual = true;
   previous = manual ? cue() : undefined;
-  fadeStart = performance.now();
+  const timestamp = performance.now();
+  calledAge =
+    !follow && calledCue === cue().id
+      ? (timestamp - fadeStart) / 1000
+      : Math.max(0, trackTime() - cue().time);
+  fadeStart = timestamp;
+  calledCue = manual ? s.cues[target].id : '';
   // Keep round trips through the track duration on the selected side of a cue boundary.
   if (!manual && audio.seekable) playAt(Math.min(s.duration, s.cues[target].time + 1e-7));
   follow = !manual && audio.seekable;
@@ -1040,16 +1057,23 @@ async function changeSource(source: StudioSource, v?: File | string) {
   const restartStack = !!stack;
   if (stack) exitStack();
   if (source === 'demo') audio.setBpm(s.bpm);
-  if (audio.seekable) fitToTrack(s, audio.duration);
-  else audio.setLiveDuration(s.duration);
+  const reattached = matchesRecording(s, audio);
+  if (reattached) {
+    restoreSongGrid(s, audio);
+  } else {
+    delete s.beatOffset;
+    delete s.beatSha256;
+    if (audio.seekable) fitToTrack(s, audio.duration);
+    else audio.setLiveDuration(s.duration);
+  }
   current = 0;
   previous = undefined;
   follow = true;
   if (director) beginDirection();
-  else if (!locked() && source !== 'demo' && mode !== 'live') switchMode('conduct');
+  else if (!reattached && !locked() && source !== 'demo' && mode !== 'live') switchMode('conduct');
   commit();
   if (restartStack) startStack(0);
-  toast('Using ' + audio.title);
+  toast((reattached ? 'Recording matched · Kept the saved timing for ' : 'Using ') + audio.title);
 }
 function route() {
   menus.output(outputOptions, addressed, connection, connecting, patch.errors[0] || '');
@@ -1579,7 +1603,7 @@ function assistantStage(now: number, t: number) {
   if (balancedPreview && running) rendered(now);
 }
 function editProduction(
-  task: 'patchStudio' | 'balance' | 'tour' | 'fx' | 'buildSet' | 'packages' | 'palettes',
+  task: 'motion' | 'patchStudio' | 'balance' | 'tour' | 'fx' | 'buildSet' | 'packages' | 'palettes',
   paletteIndex?: number,
 ) {
   notLive();
@@ -1588,7 +1612,7 @@ function editProduction(
   if (auditionPlan) return;
   const source = director;
   if (
-    (task === 'tour' || task === 'patchStudio' || task === 'balance') &&
+    (task === 'tour' || task === 'motion' || task === 'patchStudio' || task === 'balance') &&
     (source?.live || msc || audio.loading)
   )
     throw Error('Finish loading audio, keep the live cues and stop MIDI Show Control before editing.');
@@ -1620,6 +1644,7 @@ function editProduction(
     ? validateShow({
         ...s,
         ...snapshot,
+        ...savedTiming(audio, source?.map?.offset),
         bpm: clamp(source!.bpm, 40, 240),
         effects: scaleEffects(s.effects, snapshot.duration / s.duration),
         take: scaleTake(s.take, snapshot.duration / s.duration, snapshot.duration),
@@ -1665,19 +1690,21 @@ function editProduction(
     commit(true, true);
     if (history.saved)
       toast(
-        task === 'patchStudio'
-          ? 'Patch applied · Review before connecting. Undo restores the original rig.'
-          : task === 'balance'
-            ? 'Cue balance saved · Undo restores the previous looks'
-            : task === 'tour'
-              ? 'Rig transferred · review the patch and focus before connecting. Undo restores the source.'
-              : task === 'palettes'
-                ? 'Saved palettes with Director cues'
-                : task === 'fx'
-                  ? 'Effects timeline saved · preview only'
-                  : task === 'buildSet'
-                    ? 'Set saved'
-                    : 'Package imported · review the patch before connecting',
+        task === 'motion'
+          ? 'Choreography saved · Undo restores the previous score'
+          : task === 'patchStudio'
+            ? 'Patch applied · Review before connecting. Undo restores the original rig.'
+            : task === 'balance'
+              ? 'Cue balance saved · Undo restores the previous looks'
+              : task === 'tour'
+                ? 'Rig transferred · review the patch and focus before connecting. Undo restores the source.'
+                : task === 'palettes'
+                  ? 'Saved palettes with Director cues'
+                  : task === 'fx'
+                    ? 'Effects timeline saved · preview only'
+                    : task === 'buildSet'
+                      ? 'Set saved'
+                      : 'Package imported · review the patch before connecting',
       );
   };
   if (task === 'palettes') {
@@ -1714,17 +1741,39 @@ function editProduction(
     );
     return;
   }
-  if (task === 'tour' || task === 'patchStudio' || task === 'balance') {
+  if (task === 'tour' || task === 'motion' || task === 'patchStudio' || task === 'balance') {
     if (audio.seekable) audio.pause();
     if (task === 'patchStudio') return openPatchStudio(base, (next) => apply(next));
     const trackSettings = {
       buffer: audio.fileBuffer,
+      peaks: audio.peaks,
       bpm: audio.manualTempo && audio.bpm ? audio.bpm : base.bpm,
       offset: source?.map?.offset ?? audio.gridOffset,
       sensitivity: audio.sensitivity,
       title: audio.title,
     };
     const index = source ? cueAt(base.cues, at) : current;
+    if (task === 'motion') {
+      const selectedIndex = paletteIndex !== undefined && base.cues[paletteIndex] ? paletteIndex : index;
+      return previewDesk(
+        openChoreography(
+          base,
+          selectedIndex,
+          source || paletteIndex !== undefined ? undefined : layerIndex,
+          (next, i, j) => {
+            apply(next);
+            if (!audio.playing && audio.seekable) {
+              playAt(next.cues[i].time);
+              audio.pause();
+              current = i;
+              layerIndex = j;
+              render();
+            }
+          },
+          trackSettings,
+        ),
+      );
+    }
     if (task === 'tour') previewDesk(openTour(base, index, (next) => apply(next), trackSettings));
     else {
       const ref =
@@ -1823,6 +1872,7 @@ function assist() {
     ? validateShow({
         ...s,
         cues: snapshot.cues,
+        ...savedTiming(audio, source?.map?.offset),
         effects: scaleEffects(s.effects, snapshot.duration / s.duration),
         take: scaleTake(s.take, snapshot.duration / s.duration, snapshot.duration),
         duration: snapshot.duration,
@@ -1882,7 +1932,8 @@ function assist() {
         resetScene();
         originalCamera = { view: 'stage', yaw: 0, elevation: 7, zoom: 1, plan: false };
       }
-      if (next.bpm !== show.bpm || plan.replaces) audio.setBpm(next.bpm);
+      if ((next.bpm !== show.bpm || plan.replaces) && !restoreSongGrid(next, audio))
+        audio.setBpm(audio.source === 'file' && next.beatSha256 ? 0 : next.bpm);
       previous = undefined;
       follow = false;
       cancelLaunch();
@@ -1946,6 +1997,7 @@ function refine() {
       const revised = validateShow({
         ...s,
         cues: next,
+        ...(director ? savedTiming(audio, director.map?.offset) : {}),
         duration,
         bpm,
         effects: scaleEffects(s.effects, duration / s.duration),
@@ -2060,8 +2112,12 @@ async function editList() {
             else {
               pausedAudio.dispose();
               audio = player;
-              replace(structuredClone(list.items[i].show));
-              if (player.pickedFile) player.restoreGrid(s.bpm, list.items[i].offset);
+              const editShow = structuredClone(list.items[i].show);
+              if (player.pickedFile) {
+                editShow.beatOffset = list.items[i].offset;
+                editShow.beatSha256 = reference(player.pickedFile).sha256;
+              }
+              replace(editShow);
               toast('Opened in Design · use Replace with Studio show to update the set.');
             }
           },
@@ -2258,6 +2314,7 @@ async function act(action: string) {
     [
       'tour',
       'patchStudio',
+      'motion',
       'balance',
       'stackEdit',
       'setlist',
@@ -2337,9 +2394,14 @@ async function act(action: string) {
       return playbacks.toggle();
     case 'close':
       return;
+    case 'motionDemo':
+    case 'stripMotionDemo':
+      notLive();
+      return location.assign('./?show=motion&cue=9' + (a === 'stripMotionDemo' ? '&rig=strip' : ''));
     case 'tourDemo':
       notLive();
       return location.assign('./?show=tour');
+    case 'motion':
     case 'patchStudio':
     case 'balance':
     case 'tour':
@@ -2361,8 +2423,9 @@ async function act(action: string) {
       delete root.dataset.drawer;
       return;
     case 'undo':
-    case 'redo':
+    case 'redo': {
       notLive();
+      const hadGrid = s.beatOffset !== undefined;
       history.move(a === 'redo');
       s = history.show;
       if (director) beginDirection();
@@ -2372,9 +2435,12 @@ async function act(action: string) {
       layerIndex = clamp(layerIndex, 0, s.cues[current].layers.length - 1);
       if (!selectedFixture()) selected = '';
       if (audio.source === 'demo') audio.setBpm(s.bpm);
+      else if (!restoreSongGrid(s, audio) && audio.source === 'file' && (hadGrid || s.beatSha256))
+        audio.setBpm(0);
       refreshPatch();
       render();
       return;
+    }
     case 'media':
       return menus.mediaMenu(media, s);
     case 'mediaLoad':
@@ -2633,10 +2699,16 @@ async function act(action: string) {
       );
     case 'tempoAuto':
       audio.setBpm(0);
+      if (s.beatOffset !== undefined) {
+        delete s.beatOffset;
+        delete s.beatSha256;
+        commit();
+      }
       return;
     case 'applyTempo':
       audio.setBpm(clamp(+val('tempo'), 40, 240));
       s.bpm = audio.bpm;
+      Object.assign(s, savedTiming(audio));
       dialog.close();
       commit();
       return;
@@ -2644,7 +2716,9 @@ async function act(action: string) {
       audio.tap();
       if (audio.manualTempo) {
         s.bpm = audio.bpm;
+        Object.assign(s, savedTiming(audio));
         commit(false);
+        if (!director) byId('timeline').innerHTML = timeline(s, current, audio);
       }
       return;
     case 'follow':
@@ -2725,6 +2799,7 @@ async function act(action: string) {
         ...s,
         cues,
         duration,
+        ...savedTiming(audio, director.map?.offset),
         bpm,
         effects: scaleEffects(s.effects, duration / s.duration),
         take: scaleTake(s.take, duration / s.duration, duration),
@@ -3199,6 +3274,7 @@ document.addEventListener('keydown', (e) => {
             p: 'palettes',
             m: 'balance',
             u: 'patchStudio',
+            j: 'motion',
             e: 'fx',
             '?': 'help',
           } as Record<string, string>
@@ -3319,11 +3395,11 @@ tl.onpointermove = (e) => {
   const lanes = byId('lanes'),
     r = lanes.getBoundingClientRect();
   const t = ((e.clientX - r.left) * s.duration) / r.width;
-  const step = e.shiftKey ? 60 / (audio.bpm || s.bpm) : 0.01;
+  const snapped = e.shiftKey ? snapBeat(t, songGrid(s, audio)) : Math.round(t * 100) / 100;
   const prev = s.cues[idx - 1].time,
     next = s.cues[idx + 1]?.time ?? s.duration;
   if (next - prev < 0.1) return;
-  trim.time = clamp(Math.round(t / step) * step, prev + 0.05, next - 0.05);
+  trim.time = clamp(snapped, prev + 0.05, next - 0.05);
   const clips = lanes.querySelectorAll<HTMLElement>('.clip');
   clips[idx - 1].style.width = ((trim.time - prev) * 100) / s.duration + '%';
   clips[idx].style.width = ((next - trim.time) * 100) / s.duration + '%';
@@ -3337,7 +3413,7 @@ tl.onpointerup = () => {
 };
 tl.onpointercancel = () => {
   trim = undefined;
-  byId('timeline').innerHTML = timeline(s, current);
+  byId('timeline').innerHTML = timeline(s, current, audio);
 };
 new ResizeObserver(() => (dirty = true)).observe(canvas);
 let frames = 0,
@@ -3408,7 +3484,13 @@ function tick(now: number) {
     return;
   }
   const executors = mode === 'live' && !deskInput.active ? playbacks.frame(t) : undefined;
-  const moving = !!(audio.playing || chase || executors?.length || (stack?.started && !stack.paused));
+  const moving = !!(
+    (!stack && !director && !follow && calledCue === cue().id && cue().layers.some((l) => l.choreography)) ||
+    audio.playing ||
+    chase ||
+    executors?.length ||
+    (stack?.started && !stack.paused)
+  );
   if (deskInput.active) {
     const signal = byId('consoleSignal');
     if (signal && signal.textContent !== deskInput.status) signal.textContent = deskInput.status;
@@ -3494,8 +3576,24 @@ function tick(now: number) {
           ? target.time + stack.age
           : -1
         : (director?.seconds ?? t),
-      cueAge: stack?.age ?? director?.age,
-      previousAge: stack?.previousAge,
+      choreographyBpm: director?.bpm,
+      cueAge:
+        stack?.age ??
+        director?.age ??
+        (!follow && calledCue === target.id
+          ? (now - fadeStart) / 1000
+          : follow
+            ? Math.max(0, t - target.time)
+            : undefined),
+      previousAge:
+        stack?.previousAge ??
+        (prev && director
+          ? Math.max(0, director.seconds - prev.time)
+          : prev && follow
+            ? Math.max(0, t - prev.time)
+            : !director && !follow && calledCue === target.id
+              ? calledAge + (now - fadeStart) / 1000
+              : undefined),
       executors,
       motionTime: moving || (run && dmx.connected) ? now / 1000 : undefined,
       audio: analysis,
@@ -3549,7 +3647,11 @@ if (example) {
   }
 }
 if (location.hash === '#director') switchMode('conduct');
-else if (patchExample && !autoBenchmark) {
+else if (motionStudy && !autoBenchmark) {
+  render();
+  const requested = Number(options.get('cue') ?? 9) - 1;
+  safe(() => editProduction('motion', Number.isInteger(requested) && s.cues[requested] ? requested : 0));
+} else if (patchExample && !autoBenchmark) {
   render();
   safe(() => editProduction('patchStudio'));
 } else if (balanceExample && !autoBenchmark) {

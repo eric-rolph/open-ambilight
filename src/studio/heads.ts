@@ -2,6 +2,7 @@ import type { AudioAnalysisFrame } from '../types';
 import { clamp, type Cue, type Fixture, type Layer, type Venue } from './model';
 import { aerialPose, isHousePath } from './aerial';
 import type { Motion } from './motion';
+import { zoomRange } from './touring';
 
 export interface Point {
   x: number;
@@ -57,6 +58,11 @@ export function aimAtPoint(f: Fixture, v: Venue, point: Point): { pan: number; t
 
 const panLimit = (f: Fixture) => Math.min(180, (f.personality?.panRange ?? 360) / 2);
 const tiltLimit = (f: Fixture) => Math.min(90, (f.personality?.tiltRange ?? 180) / 2);
+function zoomLimit(f: Fixture, value: number) {
+  if (!f.personality?.catalog) return value;
+  const [a, b] = zoomRange(f.personality);
+  return clamp(value, Math.min(a, b), Math.max(a, b));
+}
 
 /** A stored focus must actually intersect the target. Do not project an
  * impossible target onto the nearest motor stop or the mount horizon. */
@@ -179,7 +185,8 @@ export function targetPose(
   const base = saved ? cue.focus[f.id] : f;
   const out: Aim = { pan: base.pan, tilt: base.tilt };
   let chosen: HeadLayer | undefined,
-    priority = 0;
+    priority = 0,
+    keyedZoom = false;
   // An explicit movement cue always wins. Within automatic looks a dedicated
   // group/fixture layer wins over an all-rig wash. The top layer breaks ties.
   for (const row of layers) {
@@ -190,10 +197,23 @@ export function targetPose(
       chosen = row;
       priority = score;
     }
-    if (l.zoom !== undefined) out.zoom = l.zoom;
+    if (l.zoom !== undefined) {
+      out.zoom = l.zoom;
+      keyedZoom = row.turns !== undefined;
+    }
     if (l.gobo !== undefined) out.gobo = l.gobo;
   }
   if (out.zoom === undefined && f.zoom !== undefined) out.zoom = f.zoom;
+  const keyed = chosen?.turns !== undefined;
+  if ((keyedZoom || keyed) && out.zoom !== undefined) out.zoom = zoomLimit(f, out.zoom);
+  // Even a zero travel key or a held focus must stay inside the replacement
+  // head's travel. A batten's motor uses its own mounting axis below.
+  if (keyed && f.personality && !f.optic) {
+    const pan = panLimit(f),
+      tilt = tiltLimit(f);
+    out.pan = clamp(out.pan, -pan, pan);
+    out.tilt = clamp(out.tilt, -tilt, tilt);
+  }
   if (out.gobo === undefined && f.gobo !== undefined) out.gobo = f.gobo;
   if (f.focusDistance !== undefined) out.focusDistance = f.focusDistance;
   if (!chosen || f.optic === 'hybrid')
@@ -216,12 +236,15 @@ export function targetPose(
   const response = audio.active && l.signal !== 'off' ? l.amount : 0;
   const phrase =
     0.16 * response * Math.sin((audio.beatPhase ?? 0) * tau) + 0.52 * audio.buildTension * response;
-  const clock = time * 0.93 * rate + phrase * Math.min(1, rate);
+  // A musical path uses a complete figure, even when its natural oscillator
+  // periods are incommensurable. It has no dependence on global elapsed time.
+  const clock = keyed ? tau * chosen.turns! : time * 0.93 * rate + phrase * Math.min(1, rate);
   const theta = clock + tau * fraction * phase;
-  if (out.gobo && out.gobo !== 'open') out.rotation = side * (0.27 * rate * time + phase * fraction * tau);
+  if (out.gobo && out.gobo !== 'open')
+    out.rotation = side * ((keyed ? clock : 0.27 * rate * time) + phase * fraction * tau);
   if (path === 'hold' || travel === 0) return out;
   // Older static sweeps store their row offset on top of the recorded focus.
-  if (l.effect === 'sweep' && !l.movement && !l.speed) {
+  if (!keyed && l.effect === 'sweep' && !l.movement && !l.speed) {
     out.pan = clamp(out.pan + l.spread * chosen.amount * 22 * Math.sin(f.x * 7), -180, 180);
     return out;
   }
@@ -230,7 +253,7 @@ export function targetPose(
     // Never steer the stage key or sandstone specials out to the crowd.
     // The physical yoke holds the programmed focus, including during fades.
     if (!preview || saved || f.focus === 'Key light' || base.tilt < -40 || f.kind === 'spot') {
-      return { ...out, pan: base.pan, tilt: base.tilt, zoom: l.zoom ?? f.zoom };
+      return keyed ? out : { ...out, zoom: l.zoom ?? f.zoom };
     }
     const fly = aerialPose(
       path,
@@ -238,13 +261,28 @@ export function targetPose(
       f.depth,
       mount(f) < 0,
       f.optic === 'batten',
-      clock,
+      keyed && path === 'flyout'
+        ? clock / 1.4
+        : keyed && path === 'search'
+          ? Math.PI * (1 - Math.cos(clock))
+          : clock,
       travel,
       l.spread,
       phase,
       f.rotation,
     );
-    return { ...out, ...fly, zoom: l.zoom ?? fly.zoom };
+    const aerial = {
+      ...out,
+      ...fly,
+      zoom: keyed ? (l.zoom !== undefined ? out.zoom : zoomLimit(f, fly.zoom)) : (l.zoom ?? fly.zoom),
+    };
+    if (keyed && travel < 0.35) {
+      // Enter and leave the house preview from the programmed look, without
+      // snapping to the base elevation of an already airborne fan.
+      const weight = travel / 0.35;
+      return blendPose(f, out, aerial, weight * weight * (3 - 2 * weight));
+    }
+    return aerial;
   }
   if (f.optic === 'batten') {
     const stroke =
@@ -262,9 +300,14 @@ export function targetPose(
                   ? (2 / Math.PI) * Math.asin(0.98 * Math.sin(theta))
                   : Math.sin(theta);
     const deflection = stroke * travel * (12 + 30 * l.spread);
+    const range = tiltLimit(f);
     if (Math.abs(Math.sin(f.rotation * rad)) > 0.707)
-      return { ...out, pan: clamp(base.pan + deflection, -180, 180), tilt: base.tilt };
-    return { ...out, pan: 0, tilt: clamp(base.tilt + deflection, -90, 90) };
+      return {
+        ...out,
+        pan: clamp(base.pan + deflection, keyed ? -range : -180, keyed ? range : 180),
+        tilt: base.tilt,
+      };
+    return { ...out, pan: 0, tilt: clamp(base.tilt + deflection, keyed ? -range : -90, keyed ? range : 90) };
   }
   if (chosen.fan && !l.movement && l.phase === undefined && l.travel === undefined && layers.length === 1) {
     out.pan = clamp(out.pan + (f.x * 2 - 1) * chosen.fan.pan, -180, 180);
@@ -299,9 +342,9 @@ export function targetPose(
       break;
     }
     case 'corkscrew': {
-      const radius = 0.06 + 0.39 * (0.5 + 0.5 * Math.cos(theta * 0.4));
-      x = 0.5 + side * opening * radius * Math.sin(theta * 1.75);
-      depth = 0.5 + radius * Math.cos(theta * 1.75);
+      const radius = 0.06 + 0.39 * (0.5 + 0.5 * Math.cos(theta * (keyed ? 1 : 0.4)));
+      x = 0.5 + side * opening * radius * Math.sin(theta * (keyed ? 2 : 1.75));
+      depth = 0.5 + radius * Math.cos(theta * (keyed ? 2 : 1.75));
       break;
     }
     case 'circle':
@@ -314,10 +357,10 @@ export function targetPose(
       break;
     }
     case 'ballyhoo': {
-      const orbit = theta * 1.21 + phase * index * 2.4;
-      x = 0.5 + side * opening * (0.35 * Math.sin(orbit) + 0.13 * Math.sin(2.17 * orbit));
+      const orbit = theta * (keyed ? 1 : 1.21) + phase * index * 2.4;
+      x = 0.5 + side * opening * (0.35 * Math.sin(orbit) + 0.13 * Math.sin((keyed ? 3 : 2.17) * orbit));
       back = 0.54;
-      depth = back + 0.4 * Math.cos(1.37 * orbit);
+      depth = back + 0.4 * Math.cos((keyed ? 2 : 1.37) * orbit);
       height = floor ? 0.12 + 0.46 * pulse : f.y + (1 - f.y) * (0.63 + 0.37 * Math.cos(orbit) ** 2);
       break;
     }
@@ -364,7 +407,7 @@ export function targetPose(
     v,
     rockWash
       ? {
-          x: 0.5 + side * (0.42 - 0.072 * fraction + 0.079 * Math.sin(theta * 1.35)),
+          x: 0.5 + side * (0.42 - 0.072 * fraction + 0.079 * Math.sin(theta * (keyed ? 1 : 1.35))),
           y: floor
             ? 0.09 + 0.31 * fraction + 0.13 * Math.cos(theta)
             : f.y + (1 - f.y) * (0.062 + 0.23 * pulse),
@@ -377,12 +420,19 @@ export function targetPose(
         },
   );
   const mix = travel * (0.64 + 0.36 * l.level);
-  out.pan = clamp(base.pan + (goal.pan - base.pan) * mix, -180, 180);
-  out.tilt = clamp(base.tilt + (goal.tilt - base.tilt) * mix, -90, 90);
+  const maxPan = keyed ? panLimit(f) : 180,
+    maxTilt = keyed ? tiltLimit(f) : 90;
+  out.pan = clamp(base.pan + (goal.pan - base.pan) * mix, -maxPan, maxPan);
+  out.tilt = clamp(base.tilt + (goal.tilt - base.tilt) * mix, -maxTilt, maxTilt);
   if (out.zoom === undefined) {
     const wide = l.effect === 'aurora' || l.effect === 'wash';
     const width = f.kind === 'spot' ? 22 : wide ? 12 : 6.5;
-    out.zoom = clamp(width * (0.72 + 0.61 * pulse) * (1 - audio.buildTension * response * 0.24), 2, 60);
+    out.zoom = clamp(
+      width * (0.72 + 0.61 * pulse) * (keyed ? 1 : 1 - audio.buildTension * response * 0.24),
+      2,
+      60,
+    );
+    if (keyed) out.zoom = zoomLimit(f, out.zoom);
   }
   return out;
 }

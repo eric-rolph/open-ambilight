@@ -1,6 +1,7 @@
 import type { AudioAnalysisFrame, StageGroupRole } from '../types';
 import { clamp, cueAt, type Cue, type Show } from './model';
 import { type Moment, type Scene, type SongMap, scanTrack, envelopeMap } from './songScan';
+import { arrangeMap } from './motif';
 import { Listener, moment } from './listen';
 import {
   activeRoles,
@@ -229,13 +230,7 @@ export class Director {
       this.scanIssue = 'Detailed scan unavailable. Cues follow changes in waveform volume.';
     }
     if (signal.aborted) return;
-    const hits = result.moments.filter((m) => m.scene === 'drop');
-    if (hits.length > 1) {
-      const last = hits.at(-1)!;
-      last.scene = 'finale';
-      last.reason = 'Final bass return · transform the opening motif.';
-    }
-    this.map = result;
+    this.map = arrangeMap(result);
     this.duration = result.duration;
     this.seconds = this.audio.time;
     this.concept = this.browserScore();
@@ -332,7 +327,7 @@ export class Director {
       this.direction.quality,
       this.available,
       this.variation,
-      this.map?.moments.map((m) => [m.scene, Math.round(m.time * 10)]),
+      this.map?.moments.map((m) => [m.scene, m.time, m.phrase, m.motif, m.energy, m.bass, m.brightness]),
     ]);
   }
   async design(fresh = false, develop = false) {

@@ -151,7 +151,11 @@ def run_show(browser, site, name, query, args):
     page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
     try:
         page.goto(site + query)
-        if name == "touring":
+        if name == "motion":
+            page.locator('#cm-close').click()
+            page.locator('dialog.cm-dialog').wait_for(state="hidden")
+            page.locator('[data-act="play"]:visible').first.click()
+        elif name == "touring":
             page.locator('[data-ps="close"]').click()
             page.locator("dialog.ps-dialog").wait_for(state="hidden")
             # Opening Patch studio pauses the transport while the plot is edited.
@@ -184,12 +188,12 @@ def run_show(browser, site, name, query, args):
                 clips = page.locator("#lanes .clip")
                 # The final touring cue lasts less than the default warmup.
                 # Use the wide second drop clip to avoid a short clip's trim handle.
-                (clips.nth(17) if name == "touring" else clips.last).click()
+                (clips.nth(17) if name in ("touring", "motion") else clips.last).click()
             data = page.evaluate(MEASURE, {"seconds": args.seconds, "warmup": args.warmup})
             label = f"{name}-{phase}"
             require(data["startTime"] != data["endTime"] and data["reported"], f"{label}: playback stalled")
             require(data["cue"] and data["cue"] != first_cue, f"{label}: expected a different active cue")
-            if name == "touring" and args.warmup == 5.1:
+            if name in ("touring", "motion") and args.warmup == 5.1:
                 target = "Electric dawn" if phase == "opening" else "Gold release"
                 require(data["cue"].startswith(target), f"Expected {target}, found {data['cue']}")
             frames, elapsed = data["frames"], data["elapsed"]
@@ -238,7 +242,9 @@ def main():
     parser.add_argument("--seconds", type=float, default=3.5, help="Measurement period per cue")
     parser.add_argument("--warmup", type=float, default=5.1, help="Unmeasured seconds before each sample")
     parser.add_argument("--screenshots", type=Path, metavar="DIR", help="Save stage-only and full PNGs")
-    parser.add_argument("--touring", action="store_true", help="Benchmark the 400-fixture touring patch only")
+    scenes = parser.add_mutually_exclusive_group()
+    scenes.add_argument("--motion", action="store_true", help="Benchmark the 400-fixture choreography show")
+    scenes.add_argument("--touring", action="store_true", help="Benchmark the 400-fixture touring patch only")
     parser.add_argument("--baseline", action="store_true", help="Permit a legacy 2D canvas or missing counter")
     devices = parser.add_mutually_exclusive_group()
     devices.add_argument("--require-nvidia", action="store_true")
@@ -276,6 +282,8 @@ def main():
                   f"{args.viewport['width']}x{args.viewport['height']} DPR {args.dpr:g}")
             try:
                 shows = (("touring", "?show=patch&at=40"),) if args.touring else SHOWS
+                if args.motion:
+                    shows = (("motion", "?show=motion&at=40"),)
                 for name, query in shows:
                     run_show(browser, f"http://127.0.0.1:{server.server_port}/", name, query, args)
             finally:

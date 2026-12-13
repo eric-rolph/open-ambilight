@@ -1,0 +1,240 @@
+import { dialog, open, btn, icon, esc, input, type Icon } from './ui';
+import type { Show } from './model';
+import './showMenu.css';
+
+type Command = [
+  action: string,
+  glyph: Icon,
+  title: string,
+  description: string,
+  shortcut?: string,
+  keywords?: string,
+];
+const groups: { name: string; items: Command[] }[] = [
+  {
+    name: 'Music & design',
+    items: [
+      [
+        'conduct',
+        'Sparkles',
+        'Create a show from music',
+        'Play a file or listen to your PC',
+        '',
+        'spotify sound ai director system audio loopback microphone song',
+      ],
+      [
+        'assist',
+        'SquarePen',
+        'Show assistant',
+        'Revise cues, layers and rigs',
+        globalThis.navigator?.platform?.startsWith('Mac') ? '⌘ K' : 'Ctrl K',
+        'prompt ai command',
+      ],
+      [
+        'motion',
+        'Activity',
+        'Choreography',
+        'Draw or direct movement to the beat',
+        'J',
+        'motion animate automation phrases keyframes key curves trim ai',
+      ],
+      [
+        'balance',
+        'Gauge',
+        'Cue balance',
+        'Grade color and level by zone',
+        'M',
+        'colour palettes intensity brightness',
+      ],
+      [
+        'palettes',
+        'Layers',
+        'Shared palettes',
+        'Link color, focus and movement',
+        'P',
+        'aim beam intensity group',
+      ],
+      ['fx', 'Waves', 'Effects timeline', 'Score and trim simulated effects', 'E', 'fx fog haze lasers pyro'],
+    ],
+  },
+  {
+    name: 'Stage & patch',
+    items: [
+      [
+        'buildSet',
+        'Box',
+        'Set designer',
+        'Build in 3D or import geometry',
+        '',
+        'obj glb gltf dxf cad venue set pieces',
+      ],
+      [
+        'venue',
+        'PencilRuler',
+        'Venue settings',
+        'Size the space and review loads',
+        '',
+        'power dimensions electrics cable',
+      ],
+      [
+        'profiles',
+        'Settings2',
+        'Fixture profiles',
+        'Import GDTF, OFL or custom modes',
+        '',
+        'open fixture library personality lights',
+      ],
+      [
+        'patchStudio',
+        'Grid2x2',
+        'Patch studio',
+        'Address fixtures and edit modes',
+        'U',
+        'dmx universe routing worksheet',
+      ],
+      ['tour', 'Cable', 'Rig transfer', 'Fit this show to another rig', '', 'remap clone adapt'],
+      [
+        'media',
+        'Clapperboard',
+        'Pixel mapping',
+        'Map an image or video to lights',
+        '',
+        'media led matrix strip',
+      ],
+    ],
+  },
+  {
+    name: 'Run & exchange',
+    items: [
+      [
+        'stackEdit',
+        'ListVideo',
+        'Cue stack',
+        'Program triggers and rehearse GO',
+        '',
+        'live follow timing audio hits',
+      ],
+      [
+        'setlist',
+        'ListMusic',
+        'Set list',
+        'Score songs and plan changeovers',
+        'L',
+        'setlist playlists rehearsal music',
+      ],
+      [
+        'preflight',
+        'Check',
+        'Show check',
+        'Review cue and patch issues',
+        '',
+        'preflight verify errors warnings',
+      ],
+      [
+        'packages',
+        'FolderOpen',
+        'Production exchange',
+        'Swap shows, rigs, scenes and effects',
+        '',
+        'packages zip electrics recovery modules import export',
+      ],
+      [
+        'files',
+        'FileText',
+        'Import & paperwork',
+        'MVR, patch CSV and cue sheets',
+        '',
+        'print paperwork export',
+      ],
+      ['legacy', 'History', 'Bring in Classic stage', 'Import your saved concert layout', '', 'migrate'],
+    ],
+  },
+  {
+    name: 'Practice shows',
+    items: [
+      ['motionDemo', 'Activity', 'Festival drop', '400 fixtures', '', 'demo choreography stage'],
+      ['stripMotionDemo', 'Waves', '120 LEDs', 'Ribbon', '', 'demo led strip home'],
+      ['tourDemo', 'ArrowRight', 'Rig tour', '88 to 400 fixtures', '', 'demo clone'],
+      ['stackDemo', 'ListVideo', 'Call a show', 'Curtain call', '', 'demo cue stack live go'],
+      ['setDemo', 'ListMusic', 'Full set', '3 numbers', '', 'demo setlist nightfall standby'],
+      ['paletteDemo', 'Aperture', 'Palettes', 'Nightfall', '', 'demo palette'],
+      ['deskExample', 'SlidersHorizontal', 'Live desk', '5 playback pages', '', 'demo playback busk 400'],
+      ['effectsExample', 'Play', 'Sky bloom', 'FX and set', '', 'demo effect 400'],
+      ['example', 'Play', 'Storm Prism', 'Release · 11 cues', '', 'demo'],
+    ],
+  },
+];
+
+function action([id, glyph, title, detail, key, terms]: Command) {
+  return `<button type="button" data-act="${id}" data-terms="${esc([title, detail, terms ?? '', key ?? ''].join(' ').toLowerCase())}" class="sm-entry" title="${esc(title + ' · ' + detail)}">
+ ${icon(glyph, 17)}<span><b>${esc(title)}</b><small>${esc(detail)}</small></span>${key ? '<kbd>' + esc(key) + '</kbd>' : ''}</button>`;
+}
+export function project(s: Show, saved: boolean) {
+  open(
+    'Show file',
+    `<div class="sm-file">
+ <label>${icon('PencilRuler', 15)}${input('name', s.name, 'Project name')}</label>
+ ${btn('new', 'Plus', 'New show', 'New show', 'box') + btn('open', 'FolderOpen', 'Open show', 'Open a Studio show or Classic backup', 'box') + btn('save', 'Download', 'Export show', 'Export show', 'primary')}
+ </div>
+ <div class="sm-search">${icon('Search', 17)}<input type="search" autocomplete="off" aria-label="Find a tool or practice show" placeholder="Find a tool or practice show" spellcheck="false" maxlength="120"><small role="status"></small></div>
+ <div class="sm-results">
+ ${groups.map((g, i) => `<div class="sm-group sm-group-${i}"><h3>${esc(g.name)}</h3>${g.items.map(action).join('')}</div>`).join('')}
+ <p class="sm-empty" hidden>No matches. Try “music”, “patch” or “strip”.</p>
+ </div>
+ <div class="sm-foot">${btn('classic', 'House', 'Open Classic') + btn('help', 'CircleHelp', 'Quick guide & shortcuts')}
+ <small class="${saved ? '' : 'sm-warning'}">${saved ? 'Autosaved locally. Exports exclude audio and device access.' : 'Storage full. Export before closing.'}</small></div>`,
+  );
+  dialog.className = 'show-menu';
+  const search = dialog.querySelector<HTMLInputElement>('.sm-search input')!;
+  const result = dialog.querySelector<HTMLElement>('.sm-results')!;
+  const count = dialog.querySelector<HTMLElement>('.sm-search small')!;
+  const buttons = Array.from(result.querySelectorAll<HTMLButtonElement>('.sm-entry'));
+  const empty = result.querySelector<HTMLElement>('.sm-empty')!;
+  function filter() {
+    const text = search.value.trim().toLowerCase(),
+      words = text.split(/\s+/);
+    if (text && !result.style.minHeight)
+      result.style.minHeight = 'min(' + result.clientHeight + 'px,max(90px,93dvh - 261px))';
+    if (!text) result.style.minHeight = '';
+    for (const b of buttons)
+      b.hidden = !words.every((w) =>
+        w.length === 2
+          ? b.dataset.terms!.split(/\s+/).some((t) => t.startsWith(w))
+          : b.dataset.terms!.includes(w),
+      );
+    for (const g of result.querySelectorAll<HTMLElement>('.sm-group'))
+      g.hidden = !g.querySelector('button:not([hidden])');
+    const n = buttons.filter((b) => !b.hidden).length;
+    empty.hidden = n !== 0;
+    count.textContent = !text ? '' : n === 1 ? '1 match' : n + ' matches';
+    result.classList.toggle('sm-filter', !!text);
+    result.scrollTop = 0;
+  }
+  search.oninput = filter;
+  search.onkeydown = (e) => {
+    if (e.isComposing) return;
+    if (e.key === 'Escape' && search.value) {
+      e.preventDefault();
+      search.value = '';
+      filter();
+      return;
+    }
+    const matches = buttons.filter((b) => !b.hidden);
+    if (e.key === 'Enter' && search.value.trim() && matches.length === 1) {
+      e.preventDefault();
+      matches[0].click();
+    } else if (e.key === 'ArrowDown' && matches.length) {
+      e.preventDefault();
+      matches[0].focus();
+    }
+  };
+  result.onkeydown = (e) => {
+    if (!(e.target instanceof HTMLButtonElement) || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+    e.preventDefault();
+    const matches = buttons.filter((b) => !b.hidden);
+    const i = matches.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1);
+    if (i < 0) search.focus();
+    else matches[i]?.focus();
+  };
+  if (matchMedia('(pointer:fine)').matches) search.focus({ preventScroll: true });
+}

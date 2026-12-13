@@ -1,10 +1,12 @@
 import { validateLibrary, trimLibrary, validPoint, type LibraryEntry, type LibraryLinks } from './library';
 import type { Point } from './heads';
+import { validateChoreography, type Choreography } from './choreography';
 import { validateExecutors, scaleTake, type Executor, type TakeEvent } from './executors';
 import { validateBalance, type CueBalance } from './balance';
 import { type EffectClip, validateEffects, scaleEffects } from './fx';
 import { type SetPiece, validateSet } from './scenic';
 import { housePaths } from './aerial';
+import { scaledPickup } from './songTiming';
 import type { StageFixture, StageGroupRole, StageFixtureKind, ConcertPhaserId } from '../types';
 import { CONCERT_PHASERS } from '../engine/concertRig';
 
@@ -116,6 +118,7 @@ export const signals = {
 export const blends = { normal: 'Normal', add: 'Add', screen: 'Screen', multiply: 'Multiply' };
 export type Colors = [string, string, string];
 export interface Layer {
+  choreography?: Choreography;
   links?: LibraryLinks;
   point?: Point;
   movement?: keyof typeof moves;
@@ -176,6 +179,8 @@ export function triggerLabel(t?: CueTrigger) {
 }
 
 export interface Cue {
+  /** Song-specific match across repeated phrases. Remains stable when notes change. */
+  phraseFamily?: number;
   trigger?: CueTrigger;
   balance?: CueBalance;
   id: string;
@@ -201,6 +206,10 @@ export interface Show {
   levels: Record<StageGroupRole, number>;
   master: number;
   bpm: number;
+  /** Seconds to the beat grid origin. This does not trim the audio. */
+  beatOffset?: number;
+  /** Optional digest of the encoded file, for verifying the saved beat grid. */
+  beatSha256?: string;
   duration: number;
 }
 export const uid = () =>
@@ -273,6 +282,11 @@ export function validateShow(s: Show): Show {
     !roles.every((r) => numberIn(s.levels?.[r], 0, 1)) ||
     !numberIn(s.master, 0, 1) ||
     !numberIn(s.bpm, 40, 240) ||
+    (s.beatOffset !== undefined && !numberIn(s.beatOffset, 0, 1.5)) ||
+    (s.beatSha256 !== undefined &&
+      (s.beatOffset === undefined ||
+        typeof s.beatSha256 !== 'string' ||
+        !/^[a-f0-9]{64}$/.test(s.beatSha256))) ||
     !numberIn(s.duration, 1, 86400) ||
     !Array.isArray(s.cues) ||
     !s.cues.length ||
@@ -297,6 +311,11 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     if (c.trigger !== undefined) validateTrigger(c.trigger);
     if (c.balance !== undefined) validateBalance(c.balance);
     if (
+      c.phraseFamily !== undefined &&
+      (!Number.isSafeInteger(c.phraseFamily) || c.phraseFamily < 0 || c.phraseFamily > 65535)
+    )
+      throw Error('Invalid phrase family on cue ' + (i + 1) + '.');
+    if (
       !stringIn(c.name) ||
       !numberIn(c.time, 0, s.duration) ||
       (i === 0 ? c.time !== 0 : c.time >= s.duration || c.time <= s.cues[i - 1].time) ||
@@ -314,6 +333,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     )
       throw Error(`Check cue ${i + 1}. Cues need unique start times and 1–24 layers.`);
     for (const l of c.layers) {
+      if (l.choreography !== undefined) validateChoreography(l.choreography);
       if (
         !optics(l) ||
         (l.point !== undefined && !validPoint(l.point)) ||
@@ -395,6 +415,7 @@ export function resolveMask(text: string, fixtures: Fixture[]) {
 export function fitToTrack(show: Show, duration: number) {
   if (!numberIn(duration, 1, 86400)) return;
   const scale = duration / show.duration;
+  if (show.beatOffset !== undefined) show.beatOffset = scaledPickup(show.beatOffset, scale, show.bpm);
   if (show.effects) show.effects = scaleEffects(show.effects, scale);
   if (show.take) show.take = scaleTake(show.take, scale, duration);
   for (const c of show.cues) c.time = Math.min(duration - 1e-8, c.time * scale);

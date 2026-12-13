@@ -1,5 +1,7 @@
 # Open Ambilight Studio 6
 
+[Choreograph a festival drop](https://eric-rolph.github.io/open-ambilight/?show=motion&cue=9) or [try the same score on 120 pixels](https://eric-rolph.github.io/open-ambilight/?show=motion&rig=strip&cue=9). Press **J** to [edit movement on the beat](docs/choreography.md). Pick a returning phrase, compare the draft with the original and trim the movement across every repeat.
+
 [Inspect a 400-fixture touring patch](https://eric-rolph.github.io/open-ambilight/?show=patch). Click **DMX** and choose cue 9 to inspect the simulated output. Press **U** from any unlocked show to [route selected fixtures, edit profiles and merge crew worksheets](docs/patch-studio.md). Apply a reviewed patch to an entire set from **Set list → Check**.
 
 [Recolor the festival drop](https://eric-rolph.github.io/open-ambilight/?show=balance&cue=9) or [try a 120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=balance&rig=strip&cue=9). Choose **Color story → Prism → Preview story**, then **Follow** to play through the song. Press **M** in a show to [compare levels and edit cues](docs/cue-balance.md) by fixture type and stage position.

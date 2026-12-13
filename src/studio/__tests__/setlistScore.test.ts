@@ -31,12 +31,16 @@ describe('batch song composition', () => {
   it('replaces timed tracks, keeps the plot and linked bank independent and uses the measured attacks', () => {
     const s = template(),
       map = music();
+    s.beatOffset = 0.2;
+    s.beatSha256 = 'a'.repeat(64);
     const before = structuredClone({ s, map });
     const a = scoreSong(s, map, 'Song A', settings),
       b = scoreSong(s, map, 'Song B', settings);
     expect(a.name).toBe('Song A');
     expect(a.duration).toBe(map.duration);
     expect(a.bpm).toBe(map.bpm);
+    expect(a.beatOffset).toBe(map.offset);
+    expect(a.beatSha256).toBeUndefined();
     expect(a.cues.map((c) => c.time)).toEqual(map.moments.map((m) => m.time));
     expect(a.cues[5].notes).toContain(map.moments[5].reason);
     expect(a.cues[5].fade).toBe(0);
@@ -168,6 +172,7 @@ describe('silent local decoding and scanning', () => {
       progress.push(t),
     );
     expect(reference(input).sha256).toHaveLength(64);
+    expect(result.show.beatSha256).toBe(reference(input).sha256);
     expect(read).toHaveBeenCalledOnce();
     expect(result.show.name).toBe('Live.2026');
     expect(result.show.duration).toBe(duration);

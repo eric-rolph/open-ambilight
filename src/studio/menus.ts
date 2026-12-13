@@ -11,41 +11,7 @@ const item = (act: string, i: Icon, title: string, sub = '') =>
   `<button type="button" class="menuitem" data-act="${esc(act)}">${icon(i, 19)}<span>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${icon('ChevronRight', 14)}</button>`;
 const submit = (act: string, label: string, i: Icon = 'Check') =>
   `<div class="end">${btn(act, i, label, label, 'primary')}</div>`;
-export function project(s: Show, saved: boolean) {
-  open(
-    'Show file',
-    `${field('Project name', input('name', s.name, 'Project name'))}
-    <p>${saved ? 'Edits save in this browser. Export a show to keep a separate copy.' : 'Browser storage is full. Export a copy before closing.'} Audio files and device access stay out of show files.</p>
-    ${item('new', 'Plus', 'New show', 'LED strip, home, theatre or festival')}
-    ${item('assist', 'SquarePen', 'Show assistant', 'Plan cue, layer and rig edits · Ctrl / ⌘ + K')}
-    ${item('conduct', 'Sparkles', 'Create a show from music', 'Load a song or listen to your PC')}
-    ${item('stackEdit', 'ListVideo', 'Cue stack', 'Program GO, follows, beat counts and audio hits')}
-    ${item('balance', 'Gauge', 'Cue balance', 'Compare levels and adjust color by zone · M')}
-    ${item('setlist', 'ListMusic', 'Set list', 'Score songs, prepare the running order and rehearse · L')}
-    ${item('palettes', 'Layers', 'Shared palettes', 'Link color, movement, beam, intensity, groups and focus · P')}
-    ${item('fx', 'Waves', 'Effects timeline', 'Score music, place effects and trim clips · E')}
-    ${item('buildSet', 'Box', 'Set designer', 'Primitives, attached models, OBJ, DXF and glTF')}
-    ${item('patchStudio', 'Grid2x2', 'Patch studio', 'U · Map universes, swap modes and review a worksheet')}
-    ${item('tour', 'Cable', 'Rig transfer', 'Clone your show to a new rig and check the changes')}
-    ${item('packages', 'FolderOpen', 'Production exchange', 'Show ZIP, rigs, scenes, FX, geometry and electrics')}
-    ${item('tourDemo', 'ArrowRight', 'Try a touring rig', 'Adapt an 88-fixture show to a festival stage')}
-    ${item('stackDemo', 'Play', 'Call a show', 'Curtain call · GO, timed follows and kick returns')}
-    ${item('setDemo', 'ListVideo', 'Rehearse a full set', 'Nightfall · three numbers, standby and GO')}
-    ${item('paletteDemo', 'Aperture', 'Explore linked palettes', 'Nightfall · shared cue and playback settings')}
-    ${item('deskExample', 'SlidersHorizontal', 'Rehearse live desk', '400 fixtures · five playback pages and a song take')}
-    ${item('effectsExample', 'Play', 'Watch Sky bloom', '400 fixtures · FX and set demo with separate autosave')}
-    ${item('example', 'Play', 'Watch Storm Prism Release', '11-cue demo with separate autosave')}
-    ${item('open', 'FolderOpen', 'Open show', 'Studio JSON or a Classic profile backup')}
-    ${item('save', 'Download', 'Export show', 'Rig, cues, set, effects, music mappings and levels')}
-    ${item('preflight', 'Check', 'Show check', 'Review cue, fixture and patch issues before rehearsal')}
-    ${item('files', 'FileText', 'Import & paperwork', 'MVR, patch CSV, cue sheet and print')}
-    ${item('media', 'Clapperboard', 'Pixel mapping', 'Use a local image or video on the rig')}
-    ${item('venue', 'PencilRuler', 'Venue settings')}
-    ${item('legacy', 'History', 'Bring in Classic stage', 'Load the saved stage and add a concert layer')}
-    ${item('classic', 'House', 'Open Classic', 'Strip painter, screen capture, AI director and device settings')}
-    ${item('help', 'CircleHelp', 'Quick guide & shortcuts')}`,
-  );
-}
+export { project } from './showMenu';
 export function files() {
   open(
     'Show paperwork',
@@ -83,6 +49,7 @@ export function guide() {
     `<h3>Rehearse a song</h3><p>The demo starts muted. Click the speaker to listen, or choose your own track under Demo track. Drag across its waveform to scrub. Each colored block holds a separate look. Drag its left edge to retime it. Hold Shift to snap to beats.</p>
     <h3>Shape a look</h3><p>Choose a layer to edit its palette and response to music. The top layer draws last. Drag layers to reorder. Use Target to pick a group or a range of fixture numbers. Hold keeps your current cue active while the music plays. Follow restores time-based changes.</p>
     <h3>Refine generated cues</h3><p>Choose Refine in Design or Refine &amp; keep in the Director. Choose a section and layers. Describe a palette, speed or movement, then review each change. Switch between Original and Proposed on stage, uncheck any changes to leave out and apply. Follow resumes the timeline.</p>
+    <h3>Choreograph a phrase</h3><p>Click Motion in Layers to loop a cue, shape each beat and compare a draft on stage. Choose Same phrase to adjust returning hooks. Trim preserves your key times. Apply commits the complete draft as one change.</p>
     <h3>Build a rig</h3><p>Choose a template from the show menu. Drag on the 3D view to orbit. Drag a fixture in Plot to move it, or hold Shift to snap. Use the view menu below the plot to edit depth from above. In Patch, resolve red rows before connecting a DMX bridge.</p>
     <h3>Build a set and score effects</h3><p>Set adds editable objects or imports CAD meshes. FX opens the effects timeline. Score FX follows your cue structure. Drag clips to move, trim the edges, and choose Place to move a row in 3D. These effects stay in the visualizer. Production exchange shares modules and crew paperwork.</p>
     <h3>Run the show</h3><p>Live has manual cue pads and group faders. Preview opens physical outputs. Open Show check and rehearse offline before sending. Blackout leaves the clock running. Disconnect before closing this tab.</p>
@@ -92,6 +59,10 @@ export function guide() {
       ['B', 'Blackout / restore'],
       ['T', 'Tap tempo'],
       ['F', 'Expand / restore stage'],
+      ['Ctrl / ⌘ + K', 'Show assistant'],
+      ['J', 'Choreography'],
+      ['M', 'Cue balance'],
+      ['U', 'Patch studio'],
       ['E', 'Effects timeline'],
       ['L', 'Set list'],
       ['P', 'Shared palettes'],

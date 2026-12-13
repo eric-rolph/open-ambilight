@@ -8,6 +8,7 @@ import { blendPose, HeadDrive, rankHeads, targetPose, type Aim } from './heads';
 import type { ExecutorFrame } from './executors';
 import { mixExecutor } from './executorMix';
 import { BalanceImage, type CueBalance } from './balance';
+import { resolveChoreography } from './choreography';
 
 const tau = Math.PI * 2;
 type RenderLayer = Motion & {
@@ -18,7 +19,8 @@ type RenderLayer = Motion & {
   amount: number;
   local: boolean;
 };
-type Cache = { lut: Float32Array; overBlack: Uint8Array; concert?: ModularConcertEngine; stamp: number };
+type Cache = { lut: Float32Array; overBlack: Uint8Array; concert?: ModularConcertEngine };
+type Tables = { entries: Cache[]; used: number; stamp: number };
 type Projection = Maps & { local: Uint16Array };
 type Clock = Pick<Playback, 'cue' | 'previous' | 'time' | 'cueAge'> & { previousAge?: number };
 type CompiledExecutor = {
@@ -35,13 +37,15 @@ export interface Frame {
 }
 export interface Playback {
   fxTime?: number;
-  /** Low priority first. Each executor owns its layer objects and local clock. */
+  /** Low priority first. Each executor runs on its own local clock. */
   executors?: readonly ExecutorFrame[];
   show: Show;
   cue: Cue;
   previous?: Cue;
   mix: number;
   time: number;
+  /** Scanned/live Director tempo while auditioning an uncommitted score. */
+  choreographyBpm?: number;
   /** Seconds since live recall, independent of the timeline position. */
   cueAge?: number;
   previousAge?: number;
@@ -52,12 +56,23 @@ export interface Playback {
   solo?: StageGroupRole;
 }
 
-function table(l: Layer, a: AudioAnalysisFrame, t: number, age: number, cache: Cache): RenderLayer {
+function table(
+  source: Layer,
+  a: AudioAnalysisFrame,
+  t: number,
+  age: number,
+  cache: Cache,
+  bpm: number,
+): RenderLayer {
+  const score = source.choreography ? resolveChoreography(source, (age * bpm) / 60) : undefined;
+  const l = score?.layer ?? source;
+  const turns = score?.turns;
+  const angle = turns === undefined ? undefined : tau * turns;
   const { lut, overBlack, concert: engine } = cache;
   const power = l.signal === 'off' ? 1 : clamp(a[l.signal]);
-  const amount = l.level * (1 - l.amount * (1 - power));
-  const motion = motionTable(l, a, t, age, lut);
-  if (motion) return { layer: l, lut, overBlack, amount, local: false, ...motion };
+  const amount = l.level * (1 - l.amount * (1 - power)) * (score?.level ?? 1);
+  const motion = motionTable(l, a, t, age, lut, score);
+  if (motion) return { layer: l, lut, overBlack, amount, local: false, ...motion, turns };
   const speed = t * l.speed;
   const local = ['pixels', 'pulse', 'spark', 'concert', 'radial', 'sound', 'marquee', 'tracer'].includes(
     l.effect,
@@ -82,64 +97,74 @@ function table(l: Layer, a: AudioAnalysisFrame, t: number, age: number, cache: C
       contrast: l.spread,
     },
     a,
-    t,
+    // The modular phaser also keeps live onset and particle histories.
+    // Feed it phrase-local seconds without discarding that ongoing state.
+    score ? (score.progress * source.choreography!.beats * 60) / bpm : t,
   ).pixels;
   for (let i = 0; i < samples; i++) {
     const u = i / (samples - 1);
-    const wave = Math.sin(speed * 1.1 + u * tau);
+    const wave = Math.sin((angle ?? speed * 1.1) + u * tau);
     let v = clamp(0.5 + (u - 0.5) * (0.6 + l.spread) + 0.11 * wave);
     let light = 1;
     switch (l.effect) {
       case 'curtain': {
-        const x = u * (3 + 4 * l.spread) - speed * 0.4;
+        const x = u * (3 + 4 * l.spread) - (turns ?? speed * 0.4);
         light = 0.025 + 0.975 * (0.5 + 0.5 * Math.cos(tau * x)) ** 3;
-        v = 0.5 + 0.5 * Math.sin(2.3 * x);
+        v = 0.5 + 0.5 * Math.sin((turns === undefined ? 2.3 : tau) * x);
         break;
       }
       case 'blocks': {
         const cell = Math.floor(u * (4 + Math.round(11 * l.spread)));
-        const phase = speed * 0.62 + cell;
+        const phase = (turns === undefined ? speed * 0.62 : 3 * turns) + cell;
         const slice = Math.floor(phase);
         v = (slice % 3) * 0.5;
         light = 0.34 + 0.66 * Math.sin(Math.PI * (phase - slice)) ** 2;
         break;
       }
       case 'tracer': {
-        const d = Math.abs(2 * u - 1) - (0.5 + 0.5 * Math.cos(speed * 2.1));
+        const d = Math.abs(2 * u - 1) - (0.5 + 0.5 * Math.cos(angle ?? speed * 2.1));
         light = Math.exp(-d * d * (52 + 360 * (1 - l.spread)));
         v = clamp(0.5 - d * 3);
         break;
       }
       case 'marquee': {
         const bulb = Math.floor(u * (8 + Math.round(l.spread * 28)));
-        const angle = (bulb * tau) / 4 - speed * 2.8;
-        light = 0.02 + 0.98 * (0.5 + 0.5 * Math.cos(angle)) ** 3;
+        const step = (bulb * tau) / 4 - (angle ?? speed * 2.8);
+        light = 0.02 + 0.98 * (0.5 + 0.5 * Math.cos(step)) ** 3;
         v = (bulb % 3) / 2;
         break;
       }
       case 'blinders':
-        light = (0.5 + 0.5 * Math.cos(speed * 2.2 - Math.abs(u - 0.5) * l.spread * 4)) ** 3;
+        light = (0.5 + 0.5 * Math.cos((angle ?? speed * 2.2) - Math.abs(u - 0.5) * l.spread * 4)) ** 3;
         v = 0.65 * light;
         break;
       case 'solid':
         v = 0;
         break;
       case 'pulse':
-        light = 0.5 + 0.5 * Math.cos(speed * 4 + u * tau * l.spread);
+        light = 0.5 + 0.5 * Math.cos((angle ?? speed * 4) + u * tau * l.spread);
         break;
       case 'pixels':
         light =
-          0.06 + 0.94 * Math.pow(0.5 + 0.5 * Math.cos(u * tau * 3 - speed * 6), 1 + (1 - l.spread) * 10);
+          0.06 +
+          0.94 * Math.pow(0.5 + 0.5 * Math.cos(u * tau * 3 - (angle ?? speed * 6)), 1 + (1 - l.spread) * 10);
         break;
       case 'spark':
-        light = Math.pow(0.5 + 0.5 * Math.sin(i * 67.28 + speed * (2 + (i % 9))), 3 + (1 - l.spread) * 24);
+        light = Math.pow(
+          0.5 + 0.5 * Math.sin(i * 67.28 + (angle ?? speed) * (2 + (i % 9))),
+          3 + (1 - l.spread) * 24,
+        );
         break;
       case 'radial':
         light =
-          0.12 + 0.88 * Math.pow(0.5 + 0.5 * Math.cos((u - 0.5) * tau * (2 + 6 * l.spread) - speed * 4), 4);
+          0.12 +
+          0.88 *
+            Math.pow(0.5 + 0.5 * Math.cos((u - 0.5) * tau * (2 + 6 * l.spread) - (angle ?? speed * 4)), 4);
         break;
       case 'sweep':
-        light = 0.48 + 0.52 * Math.pow(0.5 + 0.5 * Math.sin(speed * 1.4 - u * tau), 1 + (1 - l.spread) * 5);
+        light =
+          0.48 +
+          0.52 * Math.pow(0.5 + 0.5 * Math.sin((angle ?? speed * 1.4) - u * tau), 1 + (1 - l.spread) * 5);
         break;
       case 'sound':
         light = clamp((a.bands5[Math.min(4, Math.floor(u * 5))] - ((u * 5) % 1)) * 8 * l.spread + 0.2);
@@ -150,7 +175,7 @@ function table(l: Layer, a: AudioAnalysisFrame, t: number, age: number, cache: C
     for (let k = 0; k < 3; k++)
       lut[i * 3 + k] = concert ? concert[i][k] : light * (c[base][k] * (1 - f) + c[base + 1][k] * f);
   }
-  return { layer: l, lut, overBlack, amount, local, field: 'stage' };
+  return { layer: l, lut, overBlack, amount, local, field: 'stage', turns };
 }
 
 function applies(row: RenderLayer, f: Fixture) {
@@ -265,8 +290,7 @@ function motorPose(f: Fixture, aim: Aim): Aim {
 export class ShowEngine {
   readonly frame: Frame = { rgb: new Map(), aim: new Map() };
   private spatial = new Map<string, { geometry: string; maps: Projection }>();
-  private tables = new Map<Layer, Cache>();
-  private outgoing = new WeakMap<Layer, Cache>();
+  private tables = new Map<Layer, Tables>();
   private stamp = 0;
   private masks = new WeakMap<string[], Set<string>>();
   private ranks = rankHeads([]);
@@ -317,25 +341,29 @@ export class ShowEngine {
     }
   }
 
-  private compile(p: Clock, audio: AudioAnalysisFrame, outgoing = false) {
+  private compile(p: Clock, audio: AudioAnalysisFrame, bpm: number, outgoing = false) {
     const cue = outgoing ? p.previous! : p.cue;
     const age = Math.max(0, (outgoing ? p.previousAge : p.cueAge) ?? p.time - cue.time);
     return cue.layers
       .filter((l) => l.enabled)
       .reverse()
       .map((l) => {
-        // A Director transition or a single-step loop can reuse the same layer.
-        // Its outgoing impact must stay independent of the newly triggered wave.
-        const cache =
-          l.effect === 'impact' && outgoing && p.cue.layers.includes(l) ? this.outgoing : this.tables;
-        let entry = cache.get(l);
-        if (!entry) {
-          entry = { lut: new Float32Array(samples * 3), overBlack: new Uint8Array(samples * 3), stamp: 0 };
-          cache.set(l, entry);
+        // Main, outgoing and executor looks can share the same snapshot, each
+        // sampled at a different age. Keep one table per simultaneous read.
+        let tables = this.tables.get(l);
+        if (!tables) {
+          tables = { entries: [], used: 0, stamp: this.stamp };
+          this.tables.set(l, tables);
+        } else if (tables.stamp !== this.stamp) {
+          tables.used = 0;
+          tables.stamp = this.stamp;
         }
-        entry.stamp = this.stamp;
+        const entry = (tables.entries[tables.used++] ??= {
+          lut: new Float32Array(samples * 3),
+          overBlack: new Uint8Array(samples * 3),
+        });
         if (l.effect === 'concert') entry.concert ??= new ModularConcertEngine();
-        const row = table(l, audio, p.time, age, entry);
+        const row = table(l, audio, p.time, age, entry, bpm);
         // Every blend except Multiply has the same result over a black
         // background. Quantize it once per sample instead of once per LED.
         if (l.blend === 'multiply') row.overBlack.fill(0);
@@ -350,7 +378,7 @@ export class ShowEngine {
       });
   }
 
-  private compileExecutors(p: Playback) {
+  private compileExecutors(p: Playback, bpm: number) {
     if (!p.executors?.length || p.blackout || !p.show.master) return;
     const buses: CompiledExecutor[] = [];
     for (const frame of p.executors) {
@@ -367,8 +395,8 @@ export class ShowEngine {
       const mix = frame.previous ? clamp(frame.mix) : 1;
       buses.push({
         frame,
-        layers: mix > 0 ? this.compile(frame, p.audio) : [],
-        prev: frame.previous && mix < 1 ? this.compile(frame, p.audio, true) : undefined,
+        layers: mix > 0 ? this.compile(frame, p.audio, bpm) : [],
+        prev: frame.previous && mix < 1 ? this.compile(frame, p.audio, bpm, true) : undefined,
         incoming: level * mix,
         outgoing: level * (1 - mix),
       });
@@ -382,9 +410,13 @@ export class ShowEngine {
     this.frame.fxTime = p.fxTime ?? p.time;
     const { show, previous, cue, mix, time } = p;
     this.stamp++;
-    const layers = this.compile(p, p.audio);
-    const prev = previous && mix < 1 ? this.compile(p, p.audio, true) : undefined;
-    const buses = this.compileExecutors(p);
+    const bpm =
+      p.choreographyBpm && Number.isFinite(p.choreographyBpm) && p.choreographyBpm > 0
+        ? p.choreographyBpm
+        : show.bpm;
+    const layers = this.compile(p, p.audio, bpm);
+    const prev = previous && mix < 1 ? this.compile(p, p.audio, bpm, true) : undefined;
+    const buses = this.compileExecutors(p, bpm);
     const graded = cue.balance || (prev && previous?.balance);
     // Reuse room for the largest fixture, regardless of bus count or rig size.
     if (buses && this.mixBuffer.length < this.temp.length)

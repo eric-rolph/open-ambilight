@@ -1862,6 +1862,10 @@ code {
 .clip i:hover {
   background: #ffffff55;
 }
+/* Leave a click target beside the trim handle on short pickup cues. */
+.clips .clip i[data-trim] {
+  max-width: 35%;
+}
 @media (min-width: 741px) {
   .clip {
     padding-inline: 0;

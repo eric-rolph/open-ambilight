@@ -12,6 +12,10 @@
 
 The festival, strip and Storm examples each have a separate autosave. The web composer does not require an account, an API key or a server on your PC. Classic retains its previous device and optional provider settings.
 
+## Choreograph a song
+
+Press **J** or click **Motion** beside Layers. Choose **Compose** to score a section, **Keys** to draw curves, **Trim** to adjust your hand edits and **AI** to draft commands. Switch to **Transition** to hear a build land on the drop. The [choreography guide](docs/choreography.md) covers repeated hooks, timing, local AI, exchange and the six automation lanes.
+
 ## Build and exchange a production
 
 Start with [Sky bloom](https://eric-rolph.github.io/open-ambilight/?show=effects&at=41) or choose **Watch Sky bloom** in the show menu. The effects demo has a separate autosave.

@@ -9,6 +9,8 @@ export interface Moment {
   confidence: number;
   reason: string;
   motif: number;
+  /** Ordered phrase ID from a measured scan. Unavailable for live or fallback moments. */
+  phrase?: number;
 }
 
 export interface SongMap {

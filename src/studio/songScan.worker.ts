@@ -6,6 +6,166 @@ const noteWindow = Float64Array.from({ length: 256 }, (_, i) => 0.5 - 0.5 * Math
 type Attack = { i: number; weight: number; kick: number };
 type Point = { i: number; scene: Scene; confidence: number; reason: string };
 
+type Beat = { note: number; rhythm: number; chroma?: Float32Array };
+type Phrase = Beat[];
+
+/** A compact beat sequence instead of a bag of notes. Prefer the sustained
+ * part of each beat over its drum transient. Retain a sixteenth-note attack
+ * pattern for percussive passages that lack reliable pitch evidence. */
+function beatSequence(
+  origin: number,
+  beat: number,
+  energy: Float32Array,
+  pitch: Float32Array,
+  tone: Float32Array,
+  attacks: Attack[],
+): Beat[] {
+  const beats: Beat[] = [];
+  const notes = new Float64Array(12);
+  for (let x = origin; x + beat * 0.9 <= energy.length; x += beat) {
+    notes.fill(0);
+    const from = Math.max(0, Math.round(x + 0.14 * beat)),
+      to = Math.round(x + 0.9 * beat);
+    let sum = 0,
+      best = 0,
+      note = -1;
+    for (let j = from; j < to; j++) {
+      const mass = energy[j] * tone[j];
+      const level = (notes[pitch[j]] += mass);
+      sum += mass;
+      if (level > best) {
+        best = level;
+        note = pitch[j];
+      }
+    }
+    // No stable note when broadband energy, ambiguous chords or silence
+    // dominate. A kick's decaying overtones alone should not form a hook.
+    if (best < 0.045 * (to - from) || best < 0.61 * sum) note = -1;
+    // Keep a normalized pitch-class profile when several overlapping
+    // voices obscure the dominant note. A new accent or octave doubling
+    // should not turn a returning melody into a different drum figure.
+    const norm = best >= 0.045 * (to - from) ? Math.hypot(...notes) : 0;
+    const chroma = norm ? Float32Array.from(notes, (v) => v / norm) : undefined;
+    beats.push({ note, rhythm: 0, chroma });
+  }
+  for (const hit of attacks) {
+    if (hit.weight < 0.115) continue;
+    const k = Math.round(((hit.i - origin) * 4) / beat);
+    const cell = beats[Math.floor(k / 4)];
+    if (cell) cell.rhythm |= 1 << ((k % 4) + (hit.kick > 0.21 ? 4 : 0));
+  }
+  return beats;
+}
+
+/** Evidence for a new loop requires two settled repetitions on each side
+ * of its entrance. This rejects fills, isolated notes and ordinary motion
+ * within a phrase. It does not create a drop or override a measured attack. */
+function loopChanges(beats: Beat[], origin: number, beat: number): Point[] {
+  const changes: Point[] = [];
+  for (const key of ['note', 'rhythm'] as const) {
+    for (const span of [4, 8]) {
+      const mismatch = (a: number, b: number) => {
+        let count = 0;
+        for (let j = 0; j < span; j++) {
+          const x = beats[a + j][key],
+            y = beats[b + j][key];
+          if (x < 0 || y < 0) return -1;
+          if (x !== y) count++;
+        }
+        return count;
+      };
+      for (let i = 2 * span; i + 2 * span <= beats.length; i++) {
+        if (mismatch(i - 2 * span, i - span) !== 0 || mismatch(i, i + span) !== 0) continue;
+        const distance = mismatch(i - span, i);
+        if (distance < span * 0.5) continue;
+        if (key === 'rhythm') {
+          // A drum part disappearing is a break, not a new drum loop.
+          let before = 0,
+            after = 0;
+          for (let j = 0; j < span; j++) {
+            if (beats[i - span + j].rhythm) before++;
+            if (beats[i + j].rhythm) after++;
+          }
+          if (Math.min(before, after) < span / 2) continue;
+        }
+        // A shared opening note can leave several equally plausible
+        // offsets. Prefer a bar line when the beat grid supports it.
+        const bar = i % 4 === 0;
+        changes.push({
+          i: Math.round(origin + beat * i),
+          scene: 'groove',
+          reason: key === 'note' ? 'Recurring melody changes' : 'Repeated drum figure changes',
+          confidence: 0.56 + (0.2 * distance) / span + (bar ? 0.05 : 0),
+        });
+      }
+    }
+  }
+  return changes;
+}
+
+function similarity(a: Float32Array, b: Float32Array) {
+  let dot = 0;
+  for (let i = 0; i < 12; i++) dot += a[i] * b[i];
+  return dot;
+}
+
+function hasMelody(phrase: Phrase, length: number) {
+  let first: Float32Array | undefined,
+    count = 0,
+    movement = false;
+  for (let i = 0; i < length; i++) {
+    const profile = phrase[i].chroma;
+    if (!profile) continue;
+    count++;
+    first ??= profile;
+    if (similarity(first, profile) < 0.72) movement = true;
+  }
+  return movement && count >= length * 0.75;
+}
+
+/** A pitch-led hook can return with a louder rhythm underneath. Require
+ * precision across notes and enough variation in a drums-only figure to
+ * avoid labelling a metronome as a sequence of hooks. */
+function phraseAt(beats: Beat[], start: number, available: number): Phrase | undefined {
+  const size = Math.min(8, beats.length - start, Math.floor(available + 0.08));
+  if (start < 0 || size < 4) return;
+  const phrase = beats.slice(start, start + size);
+  if (hasMelody(phrase, size)) return phrase;
+  const pitched = phrase.filter((v) => v.note >= 0);
+  if (pitched.length >= 0.75 * size && new Set(pitched.map((v) => v.note)).size > 1) return phrase;
+  if (new Set(phrase.map((v) => v.rhythm)).size > 1 && phrase.filter((v) => v.rhythm).length >= size / 2)
+    return phrase.map((v) => ({ note: -1, rhythm: v.rhythm }));
+  if (pitched.length >= 0.75 * size) return phrase;
+}
+
+function samePhrase(a: Phrase, b: Phrase) {
+  const length = Math.min(a.length, b.length);
+  if (hasMelody(a, length) && hasMelody(b, length)) {
+    let sum = 0,
+      match = 0,
+      observed = 0;
+    for (let i = 0; i < length; i++) {
+      const x = a[i].chroma,
+        y = b[i].chroma;
+      if (!x || !y) continue;
+      const s = similarity(x, y);
+      sum += s;
+      if (s >= 0.7) match++;
+      observed++;
+    }
+    // Preserve order. Sharing a chord or the same collection of notes
+    // is weak evidence when the accents land on different beats.
+    return match >= length * 0.75 && sum >= 0.9 * observed;
+  }
+  const melodic = a.some((x) => x.note >= 0);
+  if (melodic !== b.some((x) => x.note >= 0)) return false;
+  const n = Math.min(a.length, b.length);
+  let matches = 0;
+  for (let j = 0; j < n; j++)
+    if (melodic ? a[j].note >= 0 && a[j].note === b[j].note : a[j].rhythm === b[j].rhythm) matches++;
+  return matches >= n * 0.875;
+}
+
 // One pass over the source. Only compact 10 ms envelopes and a tonal sketch survive each chunk.
 export class SongAnalyzer {
   private readonly hop: number;
@@ -150,6 +310,10 @@ export class SongAnalyzer {
     const pulse = average(punches);
     const grid = estimateGrid(attacks, hz);
     const beat = (hz * 60) / grid.bpm;
+    // Near zero, rounding of a detected attack can put the estimated
+    // phase just below a full beat. Include that first audible beat.
+    const origin = grid.offset * hz - (grid.offset * hz > beat * 0.95 ? beat : 0);
+    const beats = beatSequence(origin, beat, energy, pitch, tone, attacks);
 
     // Require both a strong attack and a sustained return of rhythm. Reject single
     // hits, quiet material, the first sound after count-in and arbitrary crescendos.
@@ -262,7 +426,7 @@ export class SongAnalyzer {
           : 'breakdown'
         : build
           ? 'build'
-          : i > n * 0.78 && e(i, z) > 0.44
+          : !drops.length && i > n * 0.78 && e(i, z) > 0.44 && delta > 0.2 && attackDelta > 0.12
             ? 'finale'
             : 'groove';
       const reason = receding
@@ -278,7 +442,14 @@ export class SongAnalyzer {
                 : 'Change in musical texture';
       candidates.push({ i, scene, reason, confidence: clamp(0.2 + novelty * 0.74) });
     }
-    candidates.sort((a, b) => b.confidence - a.confidence);
+    for (const point of loopChanges(beats, origin, beat)) {
+      const i = point.i;
+      if (Math.min(e(i - 4 * beat, i), e(i, i + 4 * beat)) < 0.07) continue;
+      // Give a clear change in level or bass to the structural classifier.
+      const change = e(i, i + 4 * beat) - e(i - 4 * beat, i) + b(i, i + 4 * beat) - b(i - 4 * beat, i);
+      if (Math.abs(change) <= 0.1) candidates.push(point);
+    }
+    candidates.sort((a, b) => b.confidence - a.confidence || a.i - b.i);
     const space = Math.max(4 * beat, n / 115);
     for (const point of candidates) {
       if (points.length >= 86) break;
@@ -286,7 +457,7 @@ export class SongAnalyzer {
     }
     // Give sustained sections room to evolve, without inventing a drop on quieter material.
     const stride = Math.max(32, 4 * Math.ceil(n / (4 * 45 * beat))) * beat;
-    for (let x = grid.offset * hz + stride / 2; x < n - 4 * beat && points.length < 90; x += stride) {
+    for (let x = origin + stride / 2; x < n - 4 * beat && points.length < 90; x += stride) {
       if (!spaced(x, 8 * beat) || e(x, x + 4 * beat) < 0.07) continue;
       const melodic = tonal(x, x + 4 * beat) > 0.38;
       points.push({
@@ -299,6 +470,7 @@ export class SongAnalyzer {
 
     points.sort((a, b) => a.i - b.i);
     const motifs: number[][] = [];
+    const sequences: (Phrase | undefined)[] = [];
     const moments = points.map<Moment>(({ i, scene, confidence, reason }, index) => {
       const end = Math.min(points[index + 1]?.i ?? n, i + 8 * beat);
       const energy = e(i, end),
@@ -313,9 +485,15 @@ export class SongAnalyzer {
         sum += mass;
       }
       features.push(...notes.map((p) => p / Math.max(1, sum)));
+      const start = Math.max(0, Math.round((i - origin) / beat));
+      const phrase = phraseAt(beats, start, (end - origin) / beat - start);
       let motif = -1,
         distance = 0.26;
       motifs.forEach((f, m) => {
+        if (phrase || sequences[m]) {
+          if (motif < 0 && phrase && sequences[m] && samePhrase(phrase, sequences[m])) motif = m;
+          return;
+        }
         let d = 0;
         for (let j = 0; j < f.length; j++) d += (f[j] - features[j]) ** 2 * (j < 5 ? 1 : 0.65);
         if (d < distance) {
@@ -323,8 +501,21 @@ export class SongAnalyzer {
           motif = m;
         }
       });
-      if (motif < 0) motif = motifs.push(features) - 1;
-      return { time: i / hz, scene, confidence, reason, energy, brightness, bass: low, motif };
+      if (motif < 0) {
+        motif = motifs.push(features) - 1;
+        sequences.push(phrase);
+      }
+      return {
+        time: i / hz,
+        scene,
+        confidence,
+        reason,
+        energy,
+        brightness,
+        bass: low,
+        motif,
+        ...(phrase ? { phrase: motif } : {}),
+      };
     });
     const weights = new Float64Array(12);
     for (let i = 0; i < n; i++) weights[pitch[i]] += tone[i] * energy[i];
@@ -367,6 +558,16 @@ function estimateGrid(attacks: Attack[], hz: number) {
       bpm = b;
       best = value;
     }
+  }
+  // At high tempos the histogram can favor every other kick when the
+  // real interval lands between two 10 ms bins. Verify a faster pulse
+  // against consecutive low-frequency attacks before refining the phase.
+  if (kicks.length >= 8 && bpm * 2 <= 184.1) {
+    const half = (30 * hz) / bpm;
+    let steady = 0;
+    for (let i = 1; i < kicks.length; i++)
+      if (Math.abs((kicks[i].i - kicks[i - 1].i) / half - 1) < 0.1) steady++;
+    if (steady >= 0.75 * (kicks.length - 1)) bpm *= 2;
   }
   const coarse = bpm;
   let strength = 0,

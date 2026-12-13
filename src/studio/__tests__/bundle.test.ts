@@ -10,6 +10,8 @@ import {
   type BundleKind,
   type ProductionBundle,
 } from '../bundle';
+import { createSetItem, emptySet, parseSet, serializeSet } from '../setlist';
+import { makeFigure } from '../figures';
 import { type Show, validateShow } from '../model';
 import { createShow, fixture } from '../presets';
 import { applyPersonality } from '../personalities';
@@ -51,6 +53,21 @@ function production() {
 }
 
 describe('portable production modules', () => {
+  it('preserves audio identity, repeated phrases and keys in a show, a cue stack and a set list', () => {
+    const s = production();
+    s.beatOffset = 0.19;
+    s.beatSha256 = 'abc3'.repeat(16);
+    s.cues[0].phraseFamily = 0;
+    const l = s.cues[0].layers[0];
+    l.choreography = makeFigure(l, 'release', 12.25);
+    expect(importBundle(createShow('blank'), bundle(s, 'show'))).toEqual(s);
+    expect(bundle(s, 'cues')).toMatchObject({ cues: s.cues });
+    const list = { ...emptySet(), items: [createSetItem(s)] };
+    expect(parseSet(serializeSet(list)).items[0].show).toEqual(s);
+    const raw = JSON.parse(exportBundle(s, 'show'));
+    raw.cues[0].layers[0].choreography.keys[0].pan = 999;
+    expect(() => parseBundle(JSON.stringify(raw))).toThrow(/key fields/);
+  });
   it('normalizes repeated capability maps, restores all six authoring domains and detaches shared identity', () => {
     const s = production();
     const packet = bundle(s, 'show');

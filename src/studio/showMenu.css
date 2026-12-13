@@ -1,0 +1,318 @@
+dialog.show-menu {
+  width: min(1000px, 95vw);
+  max-height: min(93dvh, 890px);
+  overflow: hidden;
+  --sm-line: 1px solid #333544;
+  & [hidden] {
+    display: none !important;
+  }
+  & .bar {
+    height: 48px;
+  }
+  & section {
+    padding: 0;
+    gap: 0;
+    max-height: calc(min(93dvh, 890px) - 51px);
+  }
+  & .sm-file,
+  & .sm-foot,
+  & .sm-search {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    flex-shrink: 0;
+  }
+  & .sm-file {
+    padding: 16px 21px 12px;
+  }
+  & .sm-file label {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    position: relative;
+    min-width: 0;
+  }
+  & .sm-file label svg {
+    position: absolute;
+    left: 11px;
+    color: #aaaac2;
+  }
+  & .sm-file input {
+    width: 100%;
+    height: 36px;
+    padding-left: 35px;
+    font-weight: 600;
+  }
+  & .sm-file button {
+    height: 36px;
+  }
+  & .sm-search {
+    background: #13151d;
+    padding: 0 13px;
+    border-radius: 8px;
+    border: 1px solid #414352;
+    margin: 0 21px 14px;
+    color: #b2b4c6;
+  }
+  & .sm-search:focus-within {
+    border-color: #a48be0;
+  }
+  & .sm-search input {
+    flex: 1;
+    min-width: 0;
+    color: #f0effa;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+    background: none;
+    outline: none;
+    height: 36px;
+  }
+  & .sm-search input::placeholder {
+    color: #999db2;
+  }
+  & .sm-results {
+    background: #181922;
+    border-top: var(--sm-line);
+    overflow: auto;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-content: start;
+    gap: 17px 20px;
+    padding: 18px 15px;
+    scrollbar-width: thin;
+  }
+  & .sm-group {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  & .sm-group h3 {
+    margin: 0 7px 6px;
+    font-size: 12px;
+    color: #cab5fa;
+    font-weight: 600;
+  }
+  & .sm-entry {
+    width: 100%;
+    height: auto;
+    min-height: 52px;
+    justify-content: flex-start;
+    gap: 11px;
+    background: transparent;
+    border-radius: 7px;
+    color: #c0b5e2;
+    text-align: left;
+    padding: 7px;
+  }
+  & .sm-entry:hover,
+  & .sm-entry:focus-visible {
+    background: #2d2c3d;
+    color: #eee8ff;
+  }
+  & .sm-entry > svg {
+    flex-shrink: 0;
+  }
+  & .sm-entry > span {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    white-space: normal;
+  }
+  & .sm-entry b {
+    font-size: 13px;
+    font-weight: 560;
+    color: #f4f3fc;
+    line-height: 1.3;
+  }
+  & .sm-entry small {
+    font-size: 11.5px;
+    line-height: 1.35;
+    font-weight: 425;
+    color: #adb0c5;
+  }
+  & .sm-group-1 h3,
+  & .sm-group-1 .sm-entry svg {
+    color: #86dbcd;
+  }
+  & .sm-group-2 h3,
+  & .sm-group-2 .sm-entry svg {
+    color: #a6bafa;
+  }
+  & .sm-entry kbd {
+    background: #252632;
+    border: 1px solid #404252;
+    font-size: 10.5px;
+    padding: 3px 6px;
+    flex-shrink: 0;
+    margin-left: auto;
+    font-weight: 500;
+    color: #c5c7de;
+    min-width: 21px;
+    text-align: center;
+    border-radius: 4px;
+  }
+  & .sm-group-3 {
+    grid-column: 1/-1;
+    display: flex;
+    flex-flow: row wrap;
+    gap: 7px;
+    padding: 14px 7px 0;
+    border-top: var(--sm-line);
+  }
+  & .sm-group-3 h3 {
+    width: 100%;
+    margin: 0 0 3px;
+    color: #c9cbdb;
+  }
+  & .sm-group-3 .sm-entry {
+    width: auto;
+    min-height: 31px;
+    padding: 5px 7px;
+    gap: 6px;
+    background: #21232f;
+    border: 1px solid #373949;
+    color: #a6a6c1;
+  }
+  & .sm-group-3 .sm-entry b {
+    font-size: 11.5px;
+    color: #d2d4e5;
+  }
+  & .sm-group-3 .sm-entry svg {
+    width: 14px;
+  }
+  & .sm-group-3 .sm-entry:hover,
+  & .sm-group-3 .sm-entry:focus-visible {
+    border-color: #a48be0;
+    background: #2d2c3d;
+  }
+  & .sm-group-3 .sm-entry small {
+    display: none;
+  }
+  & .sm-filter .sm-group-3 {
+    border: none;
+    padding-top: 0;
+  }
+  & .sm-filter .sm-group-3 .sm-entry small {
+    display: block;
+  }
+  & .sm-filter .sm-group-3 .sm-entry {
+    padding: 8px 12px;
+  }
+  & .sm-filter {
+    max-height: calc(93dvh - 245px);
+  }
+  & .sm-empty {
+    grid-column: 1/-1;
+    padding: 30px;
+    text-align: center;
+  }
+  & .sm-foot {
+    border-top: var(--sm-line);
+    padding: 8px 13px;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  & .sm-foot button {
+    height: 32px;
+    color: #c4c5df;
+    font-size: 12px;
+  }
+  & .sm-foot small {
+    margin-left: auto;
+    font-size: 11.5px;
+    color: #a1a5ba;
+    padding: 0 5px;
+  }
+  & .sm-foot .sm-warning {
+    color: #ffd29d;
+  }
+}
+@media (max-width: 925px) {
+  dialog.show-menu {
+    & .sm-results {
+      gap: 14px 6px;
+    }
+    & .sm-entry kbd {
+      display: none;
+    }
+    & .sm-entry small {
+      font-size: 11px;
+    }
+    & .sm-foot small {
+      font-size: 10.5px;
+    }
+  }
+}
+@media (max-width: 760px) {
+  dialog.show-menu {
+    & .sm-results {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      padding: 12px;
+    }
+    & .sm-file {
+      flex-wrap: wrap;
+      gap: 5px;
+      padding: 9px 12px;
+    }
+    & .sm-file button {
+      font-size: 12px;
+      padding: 5px 10px;
+      flex: 1;
+    }
+    & .sm-file label {
+      flex-basis: 100%;
+    }
+    & .sm-search {
+      margin: 0 12px 9px;
+    }
+    & .sm-foot {
+      padding: 5px 10px;
+    }
+    & .sm-foot small {
+      width: 100%;
+      margin: 0;
+      padding: 2px 5px 5px;
+    }
+  }
+}
+@media (max-width: 530px) {
+  dialog.show-menu {
+    & .sm-results {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & .sm-file button {
+      padding: 4px;
+      gap: 4px;
+    }
+    & .sm-file button svg {
+      width: 14px;
+    }
+    & .sm-foot button {
+      font-size: 11.5px;
+      padding: 0 5px;
+    }
+    & .sm-entry kbd {
+      display: block;
+    }
+    & .sm-entry small {
+      font-size: 11.5px;
+    }
+    & .sm-entry {
+      min-height: 42px;
+    }
+  }
+}
+@media (max-height: 520px) {
+  dialog.show-menu {
+    overflow: auto;
+  }
+  dialog.show-menu section {
+    max-height: none;
+  }
+  dialog.show-menu .sm-results {
+    overflow: visible;
+  }
+}

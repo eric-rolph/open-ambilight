@@ -1,0 +1,46 @@
+/* A docked panel can be narrower than the same panel in a phone drawer.
+   Keep the action targets intact when switching to compact labels. */
+.bar:is(.inspector-tools, .layer-tools) {
+  container: tools / inline-size;
+  padding-inline: 12px 8px;
+  gap: 4px;
+}
+.bar:is(.inspector-tools, .layer-tools) button {
+  flex: none;
+  min-width: 29px;
+  min-height: 30px;
+  padding-inline: 5px;
+  gap: 5px;
+}
+@container tools (width < 311px) {
+  .inspector-tools:has(.row) h2 svg {
+    display: none;
+  }
+}
+@container tools (258px <= width < 280px) {
+  .inspector-tools [data-act='stackEdit'] svg {
+    display: none;
+  }
+}
+@container tools (width < 258px) {
+  .bar.inspector-tools [data-act='stackEdit'] {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@container tools (width < 226px) {
+  .bar.inspector-tools [data-act='refine'] {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@container tools (width < 215px) {
+  .layer-tools h2 svg {
+    display: none;
+  }
+}
+@container tools (width < 186px) {
+  .layer-tools [data-act='motion'] svg {
+    display: none;
+  }
+}

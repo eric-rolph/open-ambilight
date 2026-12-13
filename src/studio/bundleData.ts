@@ -38,6 +38,8 @@ export type ProductionBundle = Base &
         cues: Cue[];
         duration: number;
         bpm: number;
+        beatOffset?: number;
+        beatSha256?: string;
         master: number;
         levels: Show['levels'];
         effects?: EffectClip[];
@@ -125,6 +127,8 @@ function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBund
         ...packRig(show),
         duration,
         bpm,
+        beatOffset: show.beatOffset,
+        beatSha256: show.beatSha256,
         cues,
         master,
         levels,
@@ -294,7 +298,7 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
   list(cues, 512);
   if (!cues.length) throw Error('Include at least one cue in each stack.');
   for (const c of cues) {
-    fields(c, 'id name time fade notes layers focus trigger balance');
+    fields(c, 'id name time fade notes layers focus trigger balance phraseFamily');
     list(c.layers, 24);
     if (!c.focus || typeof c.focus !== 'object' || Array.isArray(c.focus))
       throw Error('Check recorded focus.');
@@ -307,7 +311,7 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
     for (const l of c.layers) {
       fields(
         l,
-        'id name enabled target mask effect colors level speed spread signal amount blend phaser movement travel phase zoom gobo links point',
+        'id name enabled target mask effect colors level speed spread signal amount blend phaser movement travel phase zoom gobo links point choreography',
       );
       if (l.point !== undefined) fields(l.point, 'x y depth');
       if (l.links !== undefined) fields(l.links, 'color move beam level group point');
@@ -368,7 +372,9 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
         b,
         common +
           rigFields +
-          (b.kind === 'show' ? ' cues duration bpm master levels effects executors take library' : ''),
+          (b.kind === 'show'
+            ? ' cues duration bpm beatOffset beatSha256 master levels effects executors take library'
+            : ''),
       );
       const fixtures = unpackRig(b),
         known = ids(fixtures);
@@ -458,6 +464,8 @@ export function nativeShow(b: Extract<ProductionBundle, { kind: 'show' }>, fixtu
     scenic,
     duration,
     bpm,
+    ...(b.beatOffset === undefined ? {} : { beatOffset: b.beatOffset }),
+    ...(b.beatSha256 === undefined ? {} : { beatSha256: b.beatSha256 }),
     master,
     levels,
     cues,

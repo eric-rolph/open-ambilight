@@ -26,6 +26,8 @@ const projections = {
 export type Field = 'stage' | (typeof projections)[keyof typeof projections];
 export type Maps = Record<Field, Uint16Array>;
 export interface Motion {
+  /** Whole revolutions since the start of a keyframed figure. */
+  turns?: number;
   field: Field;
   fan?: { pan: number; tilt: number };
 }
@@ -81,10 +83,14 @@ export function motionTable(
   time: number,
   age: number,
   lut: Float32Array,
+  score?: { turns: number; progress: number },
 ): Motion | undefined {
   const { effect, speed, spread } = layer;
   if (!Object.hasOwn(projections, effect)) return;
   const row: Motion = { field: projections[effect as keyof typeof projections] };
+  // Choreographed layers complete whole cycles. Keep the original free-running
+  // periods for unscored looks. Audio still modulates the intensity.
+  const turns = score?.turns;
   const colors = layer.colors.map(hexToRgb);
   const response = audio.active && layer.signal !== 'off' ? layer.amount : 0;
   const beat = Math.sin(tau * (audio.beatPhase ?? 0)) * response;
@@ -92,7 +98,7 @@ export function motionTable(
   const kick = audio.kickOnset * response;
   const build = audio.buildTension * response;
   const t = ((time + beat * 0.045 + kick * 0.024) * speed) / (1 + Math.max(0, speed - 1) * 0.24);
-  const rise = wave(t * 0.18 + 0.5 + build * 0.13);
+  const rise = wave((turns ?? t * 0.18) + 0.5 + build * 0.13);
   if (effect === 'fan') {
     // Give each side a mirrored azimuth. Both sides lift together on the rise.
     row.fan = {
@@ -107,8 +113,8 @@ export function motionTable(
       light = 0;
     switch (effect) {
       case 'rainbow': {
-        const hue = anchor + u * (1 + 0.7 * spread + 0.12 * build + 0.06 * air) - 0.135 * t;
-        const ribbon = wave(u * 2 - t * 0.34);
+        const hue = anchor + u * (1 + 0.7 * spread + 0.12 * build + 0.06 * air) - (turns ?? 0.135 * t);
+        const ribbon = wave(u * 2 - (turns === undefined ? t * 0.34 : 2 * turns));
         const rgb = hsvToRgb(hue, Math.max(0.86, saturation), value * (0.78 + 0.22 * ribbon));
         lut[3 * i] = rgb[0];
         lut[3 * i + 1] = rgb[1];
@@ -116,42 +122,44 @@ export function motionTable(
         continue;
       }
       case 'aurora': {
-        const fold = Math.sin(tau * u * 1.7 + t * 0.67);
-        const silk = wave(u * (1.3 + spread) - 0.13 * t + fold * 0.15);
-        const veil = wave(u * 3.45 + 0.19 * t - fold * 0.16 + 0.09 * audio.mid * response);
-        pigment = 0.55 * wave(1.35 * u + 0.085 * t) + 0.45 * veil;
+        const fold = Math.sin(tau * u * 1.7 + (turns === undefined ? t * 0.67 : tau * turns));
+        const silk = wave(u * (1.3 + spread) - (turns ?? 0.13 * t) + fold * 0.15);
+        const veil = wave(
+          u * 3.45 + (turns === undefined ? 0.19 * t : 2 * turns) - fold * 0.16 + 0.09 * audio.mid * response,
+        );
+        pigment = 0.55 * wave(1.35 * u + (turns ?? 0.085 * t)) + 0.45 * veil;
         light = 0.13 + 0.49 * silk + 0.38 * veil ** 3;
         break;
       }
       case 'tunnel': {
-        const phase = u * (1.9 + spread * 2.5) - 0.61 * t;
+        const phase = u * (1.9 + spread * 2.5) - (turns === undefined ? 0.61 * t : 2 * turns);
         const ridge = wave(phase);
         const rim = wave(phase - 0.22);
-        pigment = wave(phase * 0.48 - u * 0.28);
+        pigment = wave(phase * (turns === undefined ? 0.48 : 0.5) - u * 0.28);
         light = 0.065 + 0.78 * ridge ** 4 + (0.19 + 0.14 * kick) * rim ** 6;
         break;
       }
       case 'fan': {
         const side = Math.abs(2 * u - 1);
         const bars = wave(side * (2.65 + 1.4 * spread - 1.22 * rise) - rise * 0.34);
-        pigment = clamp(0.09 + side * 0.82 + 0.16 * Math.sin(1.6 * t));
+        pigment = clamp(0.09 + side * 0.82 + 0.16 * Math.sin(turns === undefined ? 1.6 * t : tau * turns));
         light = 0.1 + 0.77 * bars ** 2 + 0.13 * rise;
         break;
       }
       case 'cascade': {
         // The narrow leading edge and trailing gradient move down and across the plot.
-        const distance = fract(0.71 * t - u * (1.6 + 1.45 * spread) + 0.5) - 0.5;
+        const distance = fract((turns ?? 0.71 * t) - u * (1.6 + 1.45 * spread) + 0.5) - 0.5;
         const tail = bell(distance, distance < 0 ? 0.054 : 0.17 + 0.1 * spread);
         pigment = clamp(1 - Math.abs(distance) * 3.9);
         light = 0.045 + 0.955 * tail;
         break;
       }
       case 'mirror': {
-        const lead = wave(0.32 * t);
+        const lead = wave(turns === undefined ? 0.32 * t : 2 * turns);
         const left = u < 0.5;
         const distance = Math.abs(2 * u - 1);
         const call = left ? lead : 1 - lead;
-        const envelope = left ? wave(0.16 * t) : 1 - wave(0.16 * t);
+        const envelope = left ? wave(turns ?? 0.16 * t) : 1 - wave(turns ?? 0.16 * t);
         const echo = bell(distance - call, 0.12 + spread * 0.23);
         pigment = left ? 0.38 * distance : 1 - 0.38 * distance;
         light = 0.05 + (0.32 + 0.63 * envelope) * echo;
@@ -159,7 +167,7 @@ export function motionTable(
       }
       case 'vortex': {
         // Integer arm count keeps both ends of the polar seam identical.
-        const angle = u - 0.21 * t;
+        const angle = u - (turns ?? 0.21 * t);
         const arm = wave(3 * angle + Math.sin(tau * angle) * 0.16);
         pigment = wave(angle);
         light = 0.075 + 0.925 * arm ** (1.6 + 3.8 * (1 - spread));
@@ -167,19 +175,23 @@ export function motionTable(
       }
       case 'constellation': {
         const seed = fract(67.13 * u);
-        const twinkle = wave(u + (0.24 + seed * 0.19) * t);
+        const twinkle = wave(
+          u + (turns === undefined ? (0.24 + seed * 0.19) * t : turns * (1 + Math.floor(seed * 3))),
+        );
         pigment = fract(13.3 * u + seed);
         light = 0.022 + (0.54 + 0.43 * air) * twinkle ** (25 - 14 * spread - 4 * air);
         break;
       }
       case 'impact': {
         // One traveling wave per cue. Its tail blends into low-energy kick ripples.
-        const progress = clamp(age);
+        const progress = score
+          ? clamp(score.progress * Math.max(1, layer.choreography!.beats / 2))
+          : clamp(age);
         const radius = progress * (1.35 - 0.27 * progress);
         const delta = u - radius;
         const crest = bell(delta, (delta < 0 ? 0.14 : 0.065) + spread * 0.07);
         const front = crest * clamp((1 - progress) * 4);
-        const ripples = wave(u * (1.5 + spread) - 0.49 * t);
+        const ripples = wave(u * (1.5 + spread) - (turns ?? 0.49 * t));
         pigment = clamp(0.16 + 0.31 * ripples + 0.57 * front);
         light = 0.045 + (0.17 + 0.39 * kick) * ripples ** 3 + 0.95 * front;
         break;

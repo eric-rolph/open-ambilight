@@ -1,3 +1,4 @@
+import './inspectorTools.css';
 import {
   roles,
   groups,
@@ -37,7 +38,7 @@ import {
 } from './ui';
 
 export function layers(c: Cue, index: number) {
-  return `<div class="bar"><h2>${icon('Layers')}Layers</h2><div class="row">${btn('media', 'Clapperboard', '', 'Pixel mapping · video or image')}${btn('addLayer', 'Plus', '', 'Add layer')}</div></div>
+  return `<div class="bar layer-tools"><h2>${icon('Layers')}Layers</h2><div class="row">${btn('motion', 'Activity', 'Motion', 'Choreography · J', 'box')}${btn('media', 'Clapperboard', '', 'Pixel mapping · video or image')}${btn('addLayer', 'Plus', '', 'Add layer')}</div></div>
     <div class="stack">${c.layers
       .map(
         (
@@ -87,7 +88,7 @@ export function layerPanel(l: Layer, idx: number, c: Cue, library: Show['library
     .map((entry, i) => ({ entry, i }))
     .filter(({ entry }) => l.links?.[entry.kind] === entry.id);
   const palette = palettes.findIndex((p) => p.colors.join() === l.colors.join());
-  return `<div class="bar"><h2>${icon('SlidersHorizontal')}Inspector</h2><div class="row">${btn('stackEdit', 'ListVideo', 'Cue stack', 'Edit incoming triggers and rehearse', 'box')}${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'revise')}${btn('balance', 'Gauge', '', 'Cue balance · M')}${btn('layerOptions', 'Ellipsis', '', 'Layer options')}</div></div>
+  return `<div class="bar inspector-tools"><h2>${icon('SlidersHorizontal')}Inspector</h2><div class="row">${btn('stackEdit', 'ListVideo', 'Cue stack', 'Cue stack · Edit incoming triggers and rehearse', 'box')}${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'revise')}${btn('balance', 'Gauge', '', 'Cue balance · M')}${btn('layerOptions', 'Ellipsis', '', 'Layer options')}</div></div>
     <div class="props">
       <div class="heading">${icon('Waves', 18)}${input('layer.name', l.name, 'Layer name')}</div>
       <div class="pair">${field('Effect', select('layer.effect', effects, l.effect, 'Effect'))}${field('Target', select('layer.target', { all: 'All fixtures', ...groups, mask: 'Pick fixtures…' }, l.mask ? 'mask' : l.target, 'Target'))}</div>
@@ -130,7 +131,7 @@ export function fixturePanel(f: Fixture, c: Cue) {
   const beam = f.kind === 'moving_head' || f.kind === 'spot';
   const fieldN = (key: keyof Fixture, label: string, min = 0, max = 1, step = 0.001) =>
     field(label, input('fixture.' + key, f[key] as number, label, min, max, step));
-  return `<div class="bar"><h2>${icon(kindIcons[f.kind])}Fixture</h2>${btn('clearFixture', 'X', '', 'Back to layer')}</div>
+  return `<div class="bar inspector-tools"><h2>${icon(kindIcons[f.kind])}Fixture</h2>${btn('clearFixture', 'X', '', 'Back to layer')}</div>
     <div class="props">
       <div class="heading">${input('fixture.name', f.name, 'Fixture name')}</div>
       <div class="pair">${field('Type', select('fixture.kind', kinds, f.kind, 'Fixture type'))}${field('Group', select('fixture.group', groups, f.group, 'Fixture group'))}</div>

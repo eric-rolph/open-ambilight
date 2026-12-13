@@ -1,6 +1,7 @@
 import { byId, btn, clock, esc, icon, range, pad } from './ui';
 import type { StudioAudio } from './audio';
 import type { Show } from './model';
+import { beatTicks, songGrid } from './songTiming';
 import type { AudioAnalysisFrame } from '../types';
 const inks = ['#b596ff', '#69aaff', '#53d8cb', '#ff80b1', '#b28eff', '#f5ae65', '#66caff'];
 export function controls(audio: StudioAudio, s: Show, follow: boolean, mtc = '') {
@@ -26,8 +27,10 @@ export function controls(audio: StudioAudio, s: Show, follow: boolean, mtc = '')
     ${btn('follow', follow ? 'ListMusic' : 'CircleStop', follow ? 'Follow' : 'Hold', follow ? 'Follow track cues. Click to hold this cue.' : 'Manual cue. Click to follow track.', 'mode ' + (follow ? 'active' : ''))}
     <div class="master">${icon('Sun')}${range('master', s.master, 'Master')}</div>`;
 }
-export function timeline(s: Show, index: number) {
+export function timeline(s: Show, index: number, audio?: StudioAudio) {
   const duration = s.duration;
+  const grid = songGrid(s, audio);
+  const gridHint = `Beat grid · ${Number((60 / grid.step).toFixed(2))} BPM · ${Math.round(grid.offset * 1000)} ms pickup · Shift-drag a cue edge to snap`;
   const step =
     [1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200].find((v) => duration / v < 10) ??
     7200;
@@ -51,12 +54,13 @@ export function timeline(s: Show, index: number) {
     <div class="row">${btn('cues', 'ListVideo', 'Cues', 'Open cue list')}${btn('addCue', 'Plus', '', 'Record cue here')}</div>
     <div class="row">${btn('source', 'AudioWaveform', 'Audio', 'Select audio source')}${btn('loadAudio', 'FileMusic', '', 'Load audio file')}</div>${btn('fx', 'Waves', 'FX' + (s.effects?.length ? ' · ' + s.effects.length : ''), 'Effects timeline (E)', 'fx-track')}</div>
     <div id="lanes"><div id="ruler" style="--step:${(step * 25) / duration}%">${ticks}${fx ? `<div class="fx-stripe">${fx}</div>` : ''}</div><div class="clips">${clips}</div>
-    <canvas id="wave" aria-label="Music waveform, drag to seek"></canvas><div id="head"></div></div>`;
+    <canvas id="wave" aria-label="Music waveform, drag to seek" title="${gridHint}" data-duration="${duration}" data-offset="${grid.offset}" data-step="${grid.step}"></canvas><div id="head"></div></div>`;
 }
 export class Wave {
   private live = new Float32Array(512);
   private lastMs = 0;
   private data?: Float32Array;
+  private surface?: HTMLCanvasElement;
   draw(audio: StudioAudio, a: AudioAnalysisFrame, ms: number) {
     const canvas = byId<HTMLCanvasElement>('wave');
     const w = canvas.clientWidth,
@@ -64,7 +68,9 @@ export class Wave {
     if (!w || !h) return;
     const resize = canvas.width !== 2 * w || canvas.height !== 2 * h;
     const live = !audio.peaks.length;
-    if (!resize && (live ? ms - this.lastMs < 60 : this.data === audio.peaks)) return;
+    if (!resize && this.surface === canvas && (live ? ms - this.lastMs < 60 : this.data === audio.peaks))
+      return;
+    this.surface = canvas;
     if (resize) {
       canvas.width = 2 * w;
       canvas.height = 2 * h;
@@ -96,6 +102,15 @@ export class Wave {
       }
       const y = Math.max(1, (peak * 0.57 + Math.sqrt(squares / (end - start)) * 0.43) * h * 0.92);
       g.fillRect((w * i) / n, (h - y) * 0.5, 1.65, y);
+    }
+    // The rolling live window has no fixed origin. Its current right edge
+    // represents "now", independent of the saved song's duration.
+    if (live || !canvas.dataset.step) return;
+    const grid = { offset: Number(canvas.dataset.offset), step: Number(canvas.dataset.step) };
+    for (const { x, major } of beatTicks(grid, Number(canvas.dataset.duration), w)) {
+      const length = major ? 7 : 3;
+      g.fillStyle = major ? '#94e5ce' : '#93a6c9';
+      g.fillRect(Math.round(2 * x) / 2, h - length, major ? 1.5 : 1, length);
     }
   }
 }
