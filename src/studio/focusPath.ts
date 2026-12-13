@@ -44,7 +44,7 @@ export function validateFocusPath(value: unknown): asserts value is FocusPath {
 // Monotone piecewise cubic Hermite tangents. Stop at changes of direction,
 // flat intervals, holds and the ends. Preserve momentum through intermediate
 // marks, including when the surrounding time intervals differ.
-function tangent(a: FocusKey, b: FocusKey, c: FocusKey, axis: keyof Point) {
+export function tangent(a: FocusKey, b: FocusKey, c: FocusKey, axis: keyof Point) {
   if (!a || !c || a.curve !== 'smooth' || b.curve !== 'smooth') return 0;
   const left = b.time - a.time,
     right = c.time - b.time;

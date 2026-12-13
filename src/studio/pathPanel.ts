@@ -5,6 +5,7 @@ import { canMonitor, TourMonitor } from './tourMonitor';
 import { clamp, validateShow, fixtureNumbers, type Show } from './model';
 import { dialog as root, pad, icon, download, opts } from './ui';
 import { type FocusPath, type FocusKey, sampleFocusPath, focusPathFrame } from './focusPath';
+import { deckPeak, fitPace } from './pathPace';
 import { askPath, directPath, makePath, type PathPreset } from './pathDirector';
 import {
   type PathCapture,
@@ -195,6 +196,8 @@ export function openPaths(
     drawStage();
     drawPlan(svg('map'), v, view, drawn, key, targets.available);
     const peak = drawStrip(svg('strip'), v, drawn, key, drag?.span ?? scale(), span(), bpm);
+    const pace = deckPeak(drawn, v);
+    set('deck-peak', Number.isFinite(pace) ? 'Deck peak ' + pace.toFixed(2) + ' m/s' : 'Instant cut');
     set('speed', peak === undefined ? '' : 'Peak ' + peak.toFixed(1) + ' m/s');
     marker();
   }
@@ -503,6 +506,21 @@ export function openPaths(
   input('pick').onchange = () => pick(+input('pick').value);
   bind('prev', () => pick(key - 1));
   bind('next', () => pick(key + 1));
+  for (const method of ['route', 'time'] as const) {
+    bind('pace-' + method, () => {
+      const pace = input('pace').valueAsNumber;
+      const next = fitPace(drawn, v, pace, method);
+      if (next === drawn) return say('This route is already within the chosen pace.');
+      change(
+        next,
+        method === 'route'
+          ? 'Route shortened around its center. Cue timing and heights kept.'
+          : endOf(next) > span() + 0.00001
+            ? 'Timing stretched beyond the next cue. Undo and shorten the route to keep the cue length.'
+            : 'Timing stretched. All positions kept.',
+      );
+    });
+  }
   bind('fit', () => change(fitPath(drawn, span()), 'Path scaled to this cue.'));
   bind('insert', () => insert());
   bind('remove', () => change(removePathKey(drawn, key), 'Key removed.', key, true));

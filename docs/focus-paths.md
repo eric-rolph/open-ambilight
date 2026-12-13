@@ -12,6 +12,17 @@ In Studio, click the project name and choose **Program → Refine → Focus path
 4. Choose how to leave the selected mark. **Smooth** eases through changes of direction. **Linear** travels at a constant speed to the next mark. **Hold & cut** waits and then changes the target abruptly. The simulated motor still has travel limits.
 5. Compare **Original** and **Draft** with the full rig visible. **Isolate** only changes this preview. You can copy the path to another cue or layer, undo individual edits, or **Cancel** the entire draft. **Apply** writes the changes together.
 
+## Match the performer’s pace
+
+A path drafted as percentages can cover too much ground on a larger deck. **Deck peak** measures the fastest horizontal travel between marks in metres per second. It includes changes of direction on smooth curves. Vertical motion contributes to the separate speed trace. A hold followed by a jump across the stage is an instant cut. Change that segment to Smooth or Linear before fitting a pace.
+
+Enter the maximum horizontal pace you want. The initial 1.8 m/s is an editable rehearsal example. Measure your actual blocking.
+
+- **Shorten route** pulls marks toward the center of their bounding rectangle. Use this to keep the music, pauses and heights intact. The start and end marks may move.
+- **Stretch time** preserves every location and lengthens all intervals proportionally. Check for an overrun past the next cue. **Fit cue** can increase the pace again.
+
+Both controls change the current draft once. Recheck after moving a mark, retiming or changing venue. For one festival rehearsal, the first AI draft reached 11.98 m/s on a 48 × 28 m deck. Shortening it to a peak of 1.8 m/s preserved the 16 beats and a 1.5 s pause.
+
 ## Direct movement
 
 Enter one of these instructions in the direction field or choose a path preset.
@@ -19,6 +30,8 @@ Enter one of these instructions in the direction field or choose a path preset.
 | Instruction | Result |
 | --- | --- |
 | `Move key 2 upstage 1 m` | Adjust one mark in stage coordinates |
+| `Walk at 1.8 m/s` | Shorten the route to keep the horizontal pace within 1.8 m/s |
+| `Stretch to 1.5 m/s` | Extend the timing if needed while keeping the marks |
 | `Over 8 beats` | Scale timing to a musical phrase |
 | `Mirror` | Reflect the route across the stage |
 | `Trace 10/20 50/80 90/20` | Draw three points using percentages across and upstage |

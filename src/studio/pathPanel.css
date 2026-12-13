@@ -608,3 +608,30 @@ body.fp-open dialog.fp-dialog::backdrop {
     padding-inline: 6px;
   }
 }
+
+.fp-dialog .fp-pace {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: var(--fp-border);
+}
+.fp-dialog .fp-pace input#fp-pace {
+  width: 62px;
+  height: 28px;
+  padding: 0 5px;
+}
+.fp-dialog .fp-pace button {
+  flex: 1;
+  font-size: 12px;
+  padding-inline: 4px;
+}
+.fp-dialog .fp-pace small {
+  white-space: nowrap;
+  color: var(--fp-teal);
+}
+@media (max-width: 1120px) {
+  .fp-dialog .fp-pace .fp-line {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+}

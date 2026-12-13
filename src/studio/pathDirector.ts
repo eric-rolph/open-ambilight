@@ -1,3 +1,4 @@
+import { fitPace } from './pathPace';
 import { localRequest } from './directorRequest';
 import { validateFocusPath, type FocusPath, type FocusKey } from './focusPath';
 import type { Venue } from './model';
@@ -176,6 +177,11 @@ function applyLine(path: FocusPath, raw: string, ctx: PathContext): FocusPath {
     }
     throw new UnknownDirection('Try “Key 2 upstage 1 m” or “Key 2 at 4 beats”.');
   }
+  const pace =
+    /^(walk|pace|stretch|limit speed)(?: (?:at|to))? (\d*\.?\d+) ?(?:m\/s|mps|met(?:res|ers) per second)$/.exec(
+      command,
+    );
+  if (pace) return fitPace(path, v, Number(pace[2]), pace[1] === 'stretch' ? 'time' : 'route');
   const preset = Object.keys(pathPresets).find(
     (k) => command === k || pathPresets[k as PathPreset].toLowerCase() === command,
   );

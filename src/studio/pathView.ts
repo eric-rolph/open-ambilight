@@ -36,7 +36,12 @@ export function pathView(s: Show, ai: boolean, listen: boolean) {
   <section><div class="fp-line"><h3>Movement</h3><div class="fp-space"></div>
   <label class="fp-check"><input id="fp-enabled" type="checkbox">Active</label></div>
   <div class="fp-line">${select('preset', 'Path preset', { choose: 'Choose a path…', ...pathPresets }, 'choose')}${button('fit', 'Fit cue', 'Expand', 'Scale this path to the cue duration')}</div>
-  <p id="fp-details"></p></section>
+  <p id="fp-details"></p>
+  <div class="fp-pace">
+    <div class="fp-line"><label for="fp-pace">Pace · m/s</label><input id="fp-pace" type="number" min="0.01" step="0.01" value="1.8">
+      <span class="fp-space"></span><small id="fp-deck-peak" title="Peak horizontal speed, excluding changes in height"></small></div>
+    <div class="fp-line">${button('pace-route', 'Shorten route', undefined, 'Limit peak deck speed by bringing marks closer together. Keep all key times.') + button('pace-time', 'Stretch time', undefined, 'Keep the positions and slow down the route. Check the cue duration.')}</div>
+  </div></section>
   <section><div class="fp-line"><h3>Key</h3>
   <div class="fp-space"></div>${button('prev', '', 'ChevronDown', 'Previous key')}<select id="fp-pick" aria-label="Selected key"></select>
   ${button('next', '', 'ChevronRight', 'Next key') + button('remove', '', 'Trash2', 'Delete selected key')}</div>

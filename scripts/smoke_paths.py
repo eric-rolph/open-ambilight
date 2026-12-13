@@ -136,6 +136,28 @@ def exercise(page, base, output, gpu):
     expect(f("rig")).to_contain_text("6 moving heads")
     expect(f("measure")).to_contain_text("48 × 28 m")
     print("Festival", f("rig").inner_text(), f("check").inner_text())
+    original, _ = export()
+    f("pace-route").click()
+    expect(f("deck-peak")).to_contain_text("1.80 m/s")
+    short, _ = export()
+    assert [k["time"] for k in original["keys"]] == [k["time"] for k in short["keys"]]
+    assert short["keys"][0]["x"] > original["keys"][0]["x"]
+    f("undo").click()
+    assert export()[0] == original
+    f("pace").fill("1.6")
+    f("pace-time").click()
+    expect(f("deck-peak")).to_contain_text("1.60 m/s")
+    expect(f("status")).to_contain_text("beyond")
+    extended, _ = export()
+    assert extended["keys"][-1]["time"] > original["keys"][-1]["time"]
+    for a, b in zip(original["keys"], extended["keys"]):
+        assert (a["x"], a["depth"], a["y"]) == (b["x"], b["depth"], b["y"])
+    f("undo").click()
+    f("brief").fill("Walk at 1.8 m/s")
+    f("brief").press("Enter")
+    expect(f("deck-peak")).to_contain_text("1.80 m/s")
+    assert export()[0] == short
+    print("Walking pace, location-preserving retime and undo passed")
     if output:
         page.wait_for_timeout(1000)
         page.screenshot(path=output / "festival-path.png")
