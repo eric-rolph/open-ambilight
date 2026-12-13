@@ -189,6 +189,20 @@
 .set-editor details .sc-flex {
   justify-content: space-between;
 }
+.set-editor .sc-ground-fields {
+  margin-top: 8px;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.25fr;
+  gap: 6px;
+}
+.set-editor .sc-ground-fields label {
+  min-width: 0;
+}
+.set-editor .sc-ground-fields input {
+  display: block;
+  width: 100%;
+  margin-top: 3px;
+}
 @media (max-width: 520px) {
   #dialog.set-editor[open] {
     margin: auto auto 5px;

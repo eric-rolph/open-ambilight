@@ -97,14 +97,26 @@ function parseDxf(text: string, face: Face) {
 }
 
 export type CadOptions = { unit?: number; keepPosition?: boolean };
+export function cadScale(unit = 1) {
+  if (![1, 0.001, 0.01, 0.3048, 0.0254].includes(unit))
+    throw Error('Choose metres, millimetres, centimetres, feet or inches.');
+  return unit;
+}
+export function readCadText(data: ArrayBuffer) {
+  if (!data.byteLength || data.byteLength > maxCadBytes)
+    throw Error('Choose a nonempty CAD file up to 12 MiB.');
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(data);
+  let records = 0;
+  for (let i = 0; i < text.length; i++)
+    if (text.charCodeAt(i) === 10 && ++records > 720000) throw Error('Too many CAD records.');
+  return text;
+}
 export function importCAD(name: string, data: ArrayBuffer, venue: Venue, options: CadOptions = {}): SetPiece {
   if (!data.byteLength || data.byteLength > maxCadBytes)
     throw Error('Choose a nonempty CAD file up to 12 MiB.');
   const ext = name.split('.').at(-1)?.toLowerCase();
   const gltf = ext === 'glb' || ext === 'gltf';
-  const scale = gltf ? 1 : (options.unit ?? 1);
-  if (![1, 0.001, 0.01, 0.3048, 0.0254].includes(scale))
-    throw Error('Choose metres, millimetres, centimetres, feet or inches.');
+  const scale = gltf ? 1 : cadScale(options.unit);
   const min = [Infinity, Infinity, Infinity],
     max = min.map((n) => -n);
   const vertices: number[] = [],
@@ -137,10 +149,7 @@ export function importCAD(name: string, data: ArrayBuffer, venue: Venue, options
   };
   if (gltf) readGLTF(data, ext === 'glb', face);
   else {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(data);
-    let records = 0;
-    for (let i = 0; i < text.length; i++)
-      if (text.charCodeAt(i) === 10 && ++records > 720000) throw Error('Too many CAD records.');
+    const text = readCadText(data);
     if (ext === 'obj') parseObj(text, face);
     else if (ext === 'dxf') parseDxf(text, face);
     else throw Error('Choose an OBJ, ASCII DXF, GLB or embedded glTF file.');

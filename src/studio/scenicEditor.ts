@@ -4,6 +4,7 @@ import { cameraAngles } from './gpu/camera';
 import { dialog, download, esc, icon, opts, type Icon } from './ui';
 import { createPiece, fitPiece, origin, pieceNames, triangles, validateSet, type SetPiece } from './scenic';
 import { exportDXF, exportGLB, exportOBJ, importCAD, maxCadBytes } from './scenicCad';
+import { importGroundPlan } from './scenicGround';
 import { dragged, drawPlot, views, type Plot, type View } from './scenicPlot';
 
 const tools = {
@@ -67,7 +68,17 @@ export function openSetEditor(
      ${button('fit', 'Maximize', '', 'Center on deck and shrink to fit venue')}${button('deck', 'ArrowDown', '', 'Rest on deck')}${button('copy', 'Copy', '', 'Duplicate piece')}${button('remove', 'Trash2', '', 'Remove piece')}</div>
    <div data-sc="inspector"></div>
    <details data-sc="cad"><summary>${icon('FolderOpen', 16)} CAD import &amp; export <small>OBJ · DXF · GLB</small></summary>
-      <p>Use OBJ faces, ASCII DXF 3DFACE, GLB or embedded glTF 2.0. Each file becomes one mesh. Up to 12 MiB and 24,000 triangles.</p>
+      <label class="sc-flex sc-fill">Import as<select data-sc="mode"><option value="mesh">3D mesh</option><option value="ground">Ground plan · DXF</option></select></label>
+      <p data-sc="mesh-help">Use OBJ faces, ASCII DXF 3DFACE, GLB or embedded glTF 2.0. Each file becomes one mesh. Up to 12 MiB and 24,000 triangles.</p>
+      <div data-sc="ground" hidden>
+        <p>Turn straight LINE and LWPOLYLINE segments into editable walls. Use a low height for floor guides. One piece per segment, up to 256 pieces in the set.</p>
+        <div class="sc-ground-fields">
+          <label>Height · m<input type="number" data-sc="height" value="2.4" min="0.001" max="1000" step="any"></label>
+          <label>Thickness · m<input type="number" data-sc="thickness" value="0.12" min="0.001" max="1000" step="any"></label>
+          <label>Layer name<input data-sc="layer" type="text" placeholder="All layers"></label>
+        </div>
+        <p>Set source units below. Leave Keep coordinates off to center the entire plan on the deck.</p>
+      </div>
       <div class="sc-flex">
        <select data-sc="unit" aria-label="OBJ or DXF source units">${opts({ 1: 'Metres', 0.01: 'Centimetres', 0.001: 'Millimetres', 0.3048: 'Feet', 0.0254: 'Inches' }, 1)}</select>
        <label class="sc-check"><input data-sc="position" type="checkbox"> Keep coordinates</label>
@@ -288,14 +299,49 @@ export function openSetEditor(
           case 'scenic':
           case 'camera':
             return refresh();
+          case 'mode': {
+            const ground = input.value === 'ground';
+            $('mesh-help').hidden = ground;
+            $('ground').hidden = !ground;
+            const units = $<HTMLSelectElement>('unit');
+            if (ground) units.add(new Option('DXF units or metres', 'auto', false, true), 0);
+            else units.querySelector('option[value="auto"]')?.remove();
+            $('file').accept = ground ? '.dxf' : '.obj,.dxf,.glb,.gltf';
+            $('import').scrollIntoView({ block: 'nearest' });
+            return;
+          }
           case 'file': {
             const file = input.files?.[0];
             input.value = '';
             if (!file) return;
             if (file.size > maxCadBytes) throw Error('Choose a CAD file up to 12 MiB.');
-            const options = { unit: +$('unit').value, keepPosition: $('position').checked };
+            const units = $('unit').value;
+            const options = { unit: units === 'auto' ? undefined : +units, keepPosition: $('position').checked };
+            const ground = $('mode').value === 'ground' && {
+              height: $('height').valueAsNumber,
+              thickness: $('thickness').valueAsNumber,
+              layer: $('layer').value,
+            };
             const data = await file.arrayBuffer();
             if (!active) return;
+            if (ground) {
+              const result = importGroundPlan(file.name, data, show.venue, {
+                ...options,
+                ...ground,
+                existing: edit.set,
+              });
+              detail = false;
+              view = 'plan';
+              replace({ set: [...edit.set, ...result.pieces], selected: edit.set.length });
+              $('cad').removeAttribute('open');
+              canvas.scrollIntoView({ block: 'nearest' });
+              const report = [`${result.pieces.length} wall${result.pieces.length === 1 ? '' : 's'}`];
+              if (result.sourceUnits) report.push(result.sourceUnits);
+              if (result.outside) report.push('Extends outside venue');
+              if (result.skipped) report.push('Skipped ' + result.reasons);
+              message(report.join(' · '), result.outside || !!result.skipped);
+              return;
+            }
             const piece = importCAD(file.name, data, show.venue, options);
             add(piece);
             $('cad').removeAttribute('open');
