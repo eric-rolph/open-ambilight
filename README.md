@@ -1,5 +1,7 @@
 # Open Ambilight Studio 6
 
+[Rehearse Nightfall · Live set](https://eric-rolph.github.io/open-ambilight/?show=setlist&at=45.3). Compare two arrangements of the same track with a silent changeover between them. Press **L** in Studio to [build a set list](docs/set-lists.md) from music files or saved shows.
+
 [Try shared palettes](https://eric-rolph.github.io/open-ambilight/?show=palettes&at=45.3). Change **Electric horizon** across two musical peaks and two playback slots, or drag **Vocal mark** to refocus eight moving heads. Press **P** in any Studio show to [build a palette library](docs/shared-palettes.md).
 
 [Open Studio](https://eric-rolph.github.io/open-ambilight/) · [Create a show from music](https://eric-rolph.github.io/open-ambilight/#director) · [Try 120 LEDs](https://eric-rolph.github.io/open-ambilight/?show=strip&at=99) · [Try 400 fixtures](https://eric-rolph.github.io/open-ambilight/?show=festival&at=39) · [Classic](https://eric-rolph.github.io/open-ambilight-classic/)

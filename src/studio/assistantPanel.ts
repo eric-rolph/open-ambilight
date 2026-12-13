@@ -17,6 +17,8 @@ type Preview = {
   executor?: number;
   executorStep?: number;
   replayTake?: boolean;
+  music?: import('../types').AudioAnalysisFrame;
+  demo?: boolean;
 };
 type Config = {
   show: Show;

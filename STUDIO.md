@@ -112,6 +112,12 @@ Press **P** for [Shared palettes](docs/shared-palettes.md). Choose **Collect rep
 
 In the [Nightfall palette study](https://eric-rolph.github.io/open-ambilight/?show=palettes&at=45.3), select **Vocal mark** and jump to **Q01** under **Linked layers**. Drag the mark to a new position and inspect **Q08**. You can also type `downstage 1.5` in **Quick edit**. The Windows launcher adds **Draft with AI**. Review each suggestion before choosing **Try edit**.
 
+## Rehearse a set list
+
+Press **L** for **Show → Set list**. To rehearse with the [Nightfall · Live set demo](https://eric-rolph.github.io/open-ambilight/?show=setlist&at=45.3), select **Copper sky** and choose **Load in Live**. Open **Cue monitor** in a second window and press Play in Studio. On the last cue, the monitor shows the standby song.
+
+Once **Interlude** is ready under **Up next**, press **Shift+Enter** for **GO song**. The silent changeover lasts 18 seconds before **Auto next** starts **Glacial bloom**. Choose **Exit set** to return to the previous project, paused. The [set list guide](docs/set-lists.md) covers scoring music, relinking audio and checking rig compatibility.
+
 ## Operate the show
 
 [Try the five-page live desk](https://eric-rolph.github.io/open-ambilight/?show=desk&at=41) and press **Replay**. Scrub to 00:45 and 01:45 to compare the two peaks. Follow the [Live playbacks guide](docs/live-playbacks.md) to copy cues into stacks, program faders, design a song pass and edit individual events. Programming and recording require disconnected outputs. Replay stays in Preview.
@@ -142,6 +148,8 @@ Timecode drives cue changes, fades and effect timing. Local playback pauses and 
 | T | Tap tempo |
 | E | Open effects timeline |
 | P | Open shared palettes |
+| L | Open set list |
+| Shift+Enter | GO song in a live set. Starts the ready standby song immediately. |
 | F | Expand or restore viewport |
 | Ctrl+Z / Ctrl+Y | Undo / redo while disconnected |
 | Ctrl+S | Export show |

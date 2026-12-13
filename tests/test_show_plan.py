@@ -85,6 +85,41 @@ class ShowPlanTests(unittest.TestCase):
                 self.assertEqual(ai.direct(request(brief)), {"commands": lines})
 
     @patch.object(ai, "_complete")
+    def test_explicit_layer_names_are_data_even_when_they_match_an_effect_or_group(self, complete):
+        original = 'cue "First drop" layer "Wash" target center'
+        for brief, line in [
+            ('Cue "First drop" layer "Wash" target center', original),
+            ('Set cue "First drop" layer "Wash" target to the center group.', original),
+            ('Please change cue “First drop” layer “Wash” to target centre.', original),
+            ('Cue "Floor FX" layer "Center (B)" target wings', 'cue "Floor FX" layer "Center (B)" target wings'),
+            ('Cue "1" layer "all" target truss', 'cue "1" layer "all" target truss'),
+            ('Cue "First drop" layer 2 mute', 'cue "First drop" layer 2 mute'),
+            ('Cue 2 layer "Wash" to amber and teal, half speed', 'cue 2 layer "Wash" amber and teal, half speed'),
+            ('Cue 1-3 layer wings target center', 'cue 1-3 layer wings target center'),
+        ]:
+            with self.subTest(brief=brief):
+                complete.return_value = {"commands": [line]}
+                self.assertEqual(ai.direct(request(brief)), complete.return_value)
+                schema = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]["properties"]["commands"]
+                self.assertEqual(schema["maxItems"], 1)
+                self.assertTrue(re.fullmatch(schema["items"]["pattern"], json.dumps(line)[1:-1]))
+                self.assertFalse(re.fullmatch(schema["items"]["pattern"], "cue 1 layer center wash"))
+        for draft in [
+            ['cue 1 layer center wash'], ['cue 1 layer "Wash" target center'],
+            ['cue "First drop" layer all target center'], ['cue "First drop" layer "Wash" target wings'],
+            ['cue "First drop" layer "Wash" wash'], [json.dumps(original)[1:-1]], [original, original],
+            [original, "master 100%"], [original + "\nmaster 100%"],
+        ]:
+            with self.subTest(draft=draft), self.assertRaises(ai.ModelError):
+                complete.return_value = {"commands": draft}
+                ai.direct(request(original))
+        complete.reset_mock()
+        for target in ("target", "target blue", "target to uplights", "target center; master 100%"):
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                ai.direct(request('Cue "First drop" layer "Wash" ' + target))
+        complete.assert_not_called()
+
+    @patch.object(ai, "_complete")
     def test_untrusted_results_never_execute_or_fall_back_to_a_score(self, complete):
         for bad in [None, [], {}, {"commands": []}, {"commands": "bpm 80"}, {"commands": [1]},
                     {"commands": ["bpm 128"], "run": True}, {"commands": ["bpm 128"] * 25},
@@ -360,3 +395,173 @@ class ShowPlanTests(unittest.TestCase):
             with self.subTest(fragment=fragment), self.assertRaises(ai.ModelError):
                 complete.return_value = {"commands": [fragment]}
                 ai.direct(request(brief))
+
+
+class SetListPlanTests(unittest.TestCase):
+    context = 'Setlist v1\n' + json.dumps({
+        "count": 3, "names": ["Overture", "Long night", "Closing song"], "palettes": ["Arctic", "Ice Blue"]
+    })
+
+    @patch.object(ai, "_complete")
+    def test_order_metadata_and_lighting_commands(self, complete):
+        for brief, line in [
+            ("Move the last song to the start.", "song last move first"),
+            ("Move song 3 to position 1", "song 3 move 1"),
+            ('Move song "Long night" to the top', 'song "Long night" move first'),
+            ("Swap songs 1 and 3", "song 1 swap 3"),
+            ("Duplicate song 2 as Encore", "song 2 duplicate as Encore"),
+            ("Skip the second song", "song 2 skip"),
+            ("Skip songs 1 and 3", "song 1,3 skip"),
+            ("Restore song 2", "song 2 restore"),
+            ("Set all songs to hold at the end", "song all end hold"),
+            ("Automatically advance songs 1 through 2", "song 1-2 end next"),
+            ("Rename the set list to Festival", "setlist name Festival"),
+            ("Rename song 2 to Bridge", "song 2 name Bridge"),
+            ("Add a note to song 1 Fade house", "song 1 notes Fade house"),
+            ("Clear notes for song 2", "song 2 clear notes"),
+            ("Set every song to 122.5 BPM", "song all bpm 122.5"),
+            ("Set cue 1 layer lead to teal and amber across every song", "song all cue 1 layer lead teal and amber"),
+            ("Make the first cue of every song 3200K", "song all cue 1 layer lead 3200K"),
+            ("Make the drop cues in songs 1-3 blue at half speed", "song 1-3 cue drop layer lead blue, half speed"),
+            ("Set cue 3 fade to 0.5 in song 2", "song 2 cue 3 fade 0.5"),
+            ("Give cue 1 of song 2 a dreamy mood", "song 2 cue 1 layer lead ice and violet"),
+            ("Set the Arctic palette to teal and amber in every song", 'song all palette "Arctic" color teal and amber'),
+            ('Give palette "Ice Blue" in songs 1-2 a sunset mood', 'song 1-2 palette "Ice Blue" color amber and rose'),
+        ]:
+            with self.subTest(brief=brief):
+                complete.return_value = {"commands": [line]}
+                self.assertEqual(ai.direct(request(brief, self.context)), complete.return_value)
+                schema = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]["properties"]["commands"]
+                self.assertEqual(schema["maxItems"], 1)
+                self.assertTrue(re.fullmatch(schema["items"]["pattern"], json.dumps(line)[1:-1]))
+
+    @patch.object(ai, "_complete")
+    def test_compose_cue_layers_for_song_sections(self, complete):
+        for brief, line in [
+            ("Give the drops in every song violet and gold, opening fan, kick",
+             "song all cue drop layer lead violet and gold, opening fan, kick"),
+            ("Use a rainbow and a tilt wave for the climax of every song",
+             "song all cue finale layer lead rainbow, tilt wave"),
+            ("Make the breakdown in every song dreamy, half speed",
+             "song all cue breakdown layer lead violet and ice, half speed"),
+            ("Put teal, triadic, pulse on the first cue of song 3", "song 3 cue 1 layer lead teal, triadic, pulse"),
+            ("Use #112233, split complementary, gobo dots on the suspension in songs 1-2",
+             "song 1-2 cue suspense layer lead #112233, split complementary, gobo dots"),
+            ("On song 2 give the wings layers in the builds a pixel chase and half brightness",
+             "song 2 cue build layer wings pixel chase, half brightness"),
+            ("In every song make the outro hold still, blue, audio off",
+             "song all cue outro layer lead blue, hold still, audio off"),
+            ("Put a wash on the finales in song 3", "song 3 cue finale layer lead wash"),
+            ("Make the climaxes of every song level 60%, zoom 12.5, gobo bars, amount 35%, hi hat",
+             "song all cue finale layer lead level 60%, zoom 12.5, gobo bars, amount 35%, hi hat"),
+            ('Put teal on cue 1 layer 2 of song "Build 7 and then Gold"',
+             'song "Build 7 and then Gold" cue 1 layer 2 teal'),
+            ('Use opening fan on the breakdowns in song "Cue 2 Layer 3 Violet and Pulse"',
+             'song "Cue 2 Layer 3 Violet and Pulse" cue breakdown layer lead opening fan'),
+            ("Put song 2 first", "song 2 move first"),
+        ]:
+            with self.subTest(brief=brief):
+                complete.return_value = {"commands": [line]}
+                self.assertEqual(ai.direct(request(brief, self.context)), complete.return_value)
+                schema = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]["properties"]["commands"]
+                self.assertEqual(schema["maxItems"], 1)
+                self.assertTrue(re.fullmatch(schema["items"]["pattern"], json.dumps(line)[1:-1]))
+                self.assertFalse(re.fullmatch(schema["items"]["pattern"], "song 3 move first"))
+                self.assertFalse(re.fullmatch(schema["items"]["pattern"], "song all cue all layer all remove"))
+
+    @patch.object(ai, "_complete")
+    def test_creative_changes_cannot_retarget_songs_or_add_extra_operations(self, complete):
+        for brief in [
+            "Put teal on the drops and finales in song 3",
+            "Put a rainbow and a tilt wave on song 3",
+            "Skip song 3 with teal on the drop",
+            "Put red and teal, triadic on the drops in every song",
+            "Use pulse on the drops and trigger playback in every song",
+            'Make the first cue in song 3 layer "Wash" blue',
+            'Give song "Unclosed a rainbow on the drops',
+            'Give song "Drop violet" a pulse',
+            "Make the Arctic palette pulse for song 1",
+            "Set the drops in every song to teal; song all skip",
+        ]:
+            with self.subTest(brief=brief), self.assertRaises(ValueError):
+                ai.direct(request(brief, self.context))
+        complete.assert_not_called()
+        brief = "Make the breakdown in every song dreamy, half speed"
+        for wrong in ["song all cue all layer lead blue, half speed", "song all cue breakdown layer 1 red, half speed",
+                      "song all cue breakdown layer lead white and black, half speed",
+                      "song all cue breakdown layer lead red and green, half speed",
+                      "song all cue breakdown layer lead red", "song all cue breakdown layer lead ice, double speed",
+                      "song all cue breakdown layer lead ice, half speed, pulse", "song all skip", "song 1 move 2"]:
+            with self.subTest(line=wrong), self.assertRaises(ai.ModelError):
+                complete.return_value = {"commands": [wrong]}
+                ai.direct(request(brief, self.context))
+
+    @patch.object(ai, "HTTPConnection")
+    def test_quoted_names_are_constrained_on_wire_and_validated_after_decoding(self, connect):
+        context = 'Setlist v1\n' + json.dumps({
+            "count": 3, "names": ["Copper sky", "Interlude", "Glacial bloom"], "palettes": ["Electric horizon"]
+        })
+        conn = connect.return_value
+        for brief, line in [
+            ("Set the Electric horizon palette to teal and amber in every song",
+             'song all palette "Electric horizon" color teal and amber'),
+            ('Skip song "Interlude"', 'song "Interlude" skip'),
+            ('Set palette "Electric horizon" to 3200K in song "Copper sky"',
+             'song "Copper sky" palette "Electric horizon" color 3200K'),
+            (r'Skip song "Day\Night (2.0)"', r'song "Day\Night (2.0)" skip'),
+        ]:
+            with self.subTest(brief=brief):
+                def reply(command):
+                    packet = {"choices": [{"message": {"content": json.dumps({"commands": [command]})}}]}
+                    conn.getresponse.return_value = SimpleNamespace(status=200, read=lambda n: json.dumps(packet).encode())
+                reply(line)
+                self.assertEqual(ai.direct(request(brief, context)), {"commands": [line]})
+                sent = json.loads(conn.request.call_args.args[2])
+                pattern = sent["response_format"]["json_schema"]["schema"]["properties"]["commands"]["items"]["pattern"]
+                wire = json.dumps(line)[1:-1]
+                self.assertTrue(re.fullmatch(pattern, wire))
+                self.assertFalse(re.fullmatch(pattern, line))
+                for bad in (wire, line.replace('"', ''), line.replace('"', '"edited ', 1)):
+                    reply(bad)
+                    with self.assertRaises(ai.ModelError):
+                        ai.direct(request(brief, context))
+
+    @patch.object(ai, "_complete")
+    def test_batch_order_and_scope_must_match_the_request(self, complete):
+        brief = "Move song 3 to position 1 then skip song 2"
+        lines = ["song 3 move 1", "song 2 skip"]
+        complete.return_value = {"commands": lines}
+        self.assertEqual(ai.direct(request(brief, self.context)), complete.return_value)
+        for draft in [lines[::-1], lines[:1], [lines[0], lines[0]], [lines[0], 'song all skip'], lines + ['play']]:
+            with self.subTest(draft=draft), self.assertRaises(ai.ModelError):
+                complete.return_value = {"commands": draft}
+                ai.direct(request(brief, self.context))
+
+    @patch.object(ai, "_complete")
+    def test_quoted_targets_follow_reordered_and_renamed_songs(self, complete):
+        brief = 'Move song 3 to position 1 then skip song "Long night"'
+        commands = ["song 3 move 1", 'song "Long night" skip']
+        complete.return_value = {"commands": commands}
+        self.assertEqual(ai.direct(request(brief, self.context)), complete.return_value)
+        complete.return_value = {"commands": ["song 3 move 1", "song 2 skip"]}
+        with self.assertRaises(ai.ModelError):
+            ai.direct(request(brief, self.context))
+        brief = 'Rename song 1 to Opener 2026 then skip song "Opener 2026"'
+        complete.return_value = {"commands": ["song 1 name Opener 2026", 'song "Opener 2026" skip']}
+        self.assertEqual(ai.direct(request(brief, self.context)), complete.return_value)
+
+    @patch.object(ai, "_complete")
+    def test_no_show_or_hardware_fallback_from_set_list_intent(self, complete):
+        for brief in ("Start song 1", "Play song 2", "Trigger cue 1 for song 1", "Send DMX on song 2",
+                      "Remove song 2", "Change song 2 patch", "Do not skip song 1", "Skip song 0", "Skip song 129",
+                      "Set layer 0 of cue 1 in song 1 to teal", "Set song 1 to 300 BPM", "Skip song 2; master 100%"):
+            with self.subTest(brief=brief), self.assertRaises(ValueError):
+                ai.direct(request(brief, self.context))
+        for invalid in ("{}", "[]", "!", '{"count":1,"names":[],"palettes":[],"draft":["master 100%"]}'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                ai.direct(request("Skip song 1", "Setlist v1\n" + invalid))
+        complete.assert_not_called()
+        for line in ["song all skip", "song 1 skip\nsong 2 skip", "song 1 end next", "executor 1 go", "master 100%"]:
+            with self.subTest(line=line), self.assertRaises(ai.ModelError):
+                complete.return_value = {"commands": [line]}
+                ai.direct(request("Skip song 1", self.context))

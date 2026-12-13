@@ -72,7 +72,7 @@ export function openPreflight(s: Show, p: Patch, allowCueJump = true) {
     <div style="min-width:0;overflow-wrap:anywhere"><h3>${esc(s.name)}</h3><p>${esc(summary)}</p></div>
     <button type="button" class="box" id="preflightExport" title="Save full report as text">${icon('Download')} Export</button></div>
     <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">${counts}</div>
-    ${allowCueJump ? '' : '<small>Editing links are hidden while output or timecode is active.</small>'}
+    ${allowCueJump ? '' : '<small>Editing links are hidden during a set, active output or timecode chase.</small>'}
     ${body}`,
     true,
   );

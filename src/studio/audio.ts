@@ -8,6 +8,7 @@ import { BridgeClientDriver } from '../driver/bridgeClient';
 import type { AudioAnalysisFrame } from '../types';
 import { DEMO_RATE, NIGHTFALL_LENGTH, Nightfall } from './nightfall';
 import { PCInput } from './pcAudio';
+import { identifyAudio } from './audioIdentity';
 
 export type StudioSource = 'demo' | 'file' | 'mic' | 'system' | 'bridge' | 'spotify';
 export const isLauncher = () => globalThis.location?.origin === 'http://127.0.0.1:5191';
@@ -62,6 +63,26 @@ function openContext() {
   return new AudioContext();
 }
 
+// An automatic transition may not have a fresh activation. Some browsers keep
+// resume() pending until the next gesture. Hand control back to GO instead of
+// starting the discarded attempt later or waiting forever in the standby state.
+async function resumeForPlay(context: AudioContext) {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const started = await Promise.race([
+      context.resume().then(() => context.state === 'running'),
+      new Promise<boolean>((resolve) => {
+        timeout = setTimeout(() => resolve(false), 2000);
+      }),
+    ]);
+    return started;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 /** Playback output is downstream of the FFT, so muting monitors never cuts the light show. */
 class Playback {
   readonly gain: GainNode;
@@ -105,6 +126,14 @@ class Playback {
 /** One transport for rehearsal, local tracks and live FFT feeds. All public times are seconds. */
 export class StudioAudio {
   private score = new Nightfall();
+  private clockTrack = false;
+  private picked?: File;
+  get pickedFile() {
+    return this.picked;
+  }
+  get silentClock() {
+    return this.clockTrack;
+  }
   private mix?: Worker;
   private playback?: Playback;
   private driver?: AudioReactiveDriver;
@@ -122,6 +151,15 @@ export class StudioAudio {
     if (!this.playing) return label + ' · Paused';
     if (this.pc?.interrupted) return label + ' · Sharing muted';
     return label + (performance.now() - this.heardAt > 1250 ? ' · Waiting for sound' : ' · Listening');
+  }
+  get gridOffset() {
+    return this.beatOffset;
+  }
+  restoreGrid(bpm: number, offset: number) {
+    if (this.source === 'file') {
+      this.override = 0;
+      this.adoptGrid(bpm, offset);
+    }
   }
   get fileBuffer() {
     return this.source === 'file' ? this.playback?.buffer : undefined;
@@ -169,6 +207,7 @@ export class StudioAudio {
     this.length = seconds;
   }
   get bpm() {
+    if (this.clockTrack) return this.override;
     return this.source === 'demo' ? this.score.bpm : this.override || this.last.bpmEstimate;
   }
   get manualTempo() {
@@ -247,6 +286,8 @@ export class StudioAudio {
         if (stale()) return false;
         const data = await input.arrayBuffer();
         if (stale()) return false;
+        await identifyAudio(input, data);
+        if (stale()) return false;
         try {
           playback.buffer = await playback.context.decodeAudioData(data);
         } catch {
@@ -284,6 +325,8 @@ export class StudioAudio {
       if (stale()) return false;
       this.release();
       this.source = source;
+      this.clockTrack = false;
+      this.picked = source === 'file' && typeof input === 'object' ? input : undefined;
       this.heardAt = -Infinity;
       this.pc = pc;
       pc = undefined;
@@ -319,6 +362,66 @@ export class StudioAudio {
     }
   }
 
+  /** Prepare a detached deck. Decoding never starts a monitor or changes the main transport. */
+  async standby(
+    source: 'demo' | 'file' | 'clock',
+    duration: number,
+    bpm: number,
+    offset: number,
+    file?: File,
+  ) {
+    this.pause();
+    this.release();
+    this.repeat = false;
+    this.position = 0;
+    this.muted = true;
+    this.clockTrack = source === 'clock';
+    this.picked = undefined;
+    this.source = source === 'file' ? 'file' : 'demo';
+    this.title = source === 'clock' ? 'Show clock' : titles[source];
+    this.override = this.beatOffset = 0;
+    this.taps = [];
+    this.last = EMPTY_AUDIO_ANALYSIS;
+    this.agc = createAgcOnsetState();
+    this.peaks = new Float32Array();
+    if (source === 'file') {
+      if (!file) throw Error('Relink this song to a music file.');
+      const revision = this.revision;
+      const output = new Playback(openContext());
+      this.playback = output;
+      this.loading = true;
+      try {
+        const data = await file.arrayBuffer();
+        if (this.revision !== revision) throw Error('Cancelled');
+        await identifyAudio(file, data);
+        if (this.revision !== revision) throw Error('Cancelled');
+        output.buffer = await output.context.decodeAudioData(data);
+        if (this.revision !== revision) throw Error('Cancelled');
+        if (Math.abs(output.buffer.duration - duration) > 0.1)
+          throw Error(
+            'Audio length differs from the cue list. Relink the original music or generate a new score.',
+          );
+        const peaks = await filePeaks(output.buffer, () => this.revision !== revision);
+        if (this.revision !== revision) throw Error('Cancelled');
+        this.peaks = peaks;
+        this.length = output.buffer.duration;
+        this.picked = file;
+        this.title = file.name;
+        this.adoptGrid(bpm, offset);
+      } catch (error) {
+        if (this.playback === output) this.release();
+        throw error;
+      } finally {
+        if (this.revision === revision) this.loading = false;
+      }
+    } else {
+      this.setBpm(bpm);
+      this.length = this.clockTrack ? duration : NIGHTFALL_LENGTH;
+      if (this.clockTrack) this.beatOffset = Number.isFinite(offset) ? offset : 0;
+      else this.peaks = scorePeaks(this.score);
+    }
+  }
+
   private start() {
     if (this.position >= this.duration) this.position = 0;
     this.playback?.start(this.position, this.repeat, this.muted);
@@ -327,17 +430,16 @@ export class StudioAudio {
   }
 
   async play() {
-    if (this.playing || this.loading) return;
+    if (this.playing || this.loading || (this.source === 'file' && !this.fileBuffer)) return;
     if (!this.seekable) return this.open(this.source, this.bridgeUrl, true);
     if (this.playback && this.playback.context.state !== 'running') {
       const request = this.revision;
-      try {
-        await this.playback.context.resume();
-      } catch {
-        if (request === this.revision) this.onError('Playback blocked. Allow audio and try again.');
+      const resumed = await resumeForPlay(this.playback.context);
+      if (request !== this.revision || this.playing) return;
+      if (!resumed) {
+        this.onError('Playback blocked. Allow audio in this tab and press Play or GO again.');
         return;
       }
-      if (request !== this.revision) return;
     }
     this.start();
   }
@@ -395,7 +497,13 @@ export class StudioAudio {
   }
 
   setMuted(muted: boolean) {
-    if (!this.seekable || muted === this.muted) return;
+    if (
+      this.clockTrack ||
+      !this.seekable ||
+      muted === this.muted ||
+      (this.source === 'file' && !this.fileBuffer)
+    )
+      return;
     try {
       if (!this.playback) this.playback = new Playback(openContext());
       const output = this.playback;
@@ -424,6 +532,11 @@ export class StudioAudio {
 
   setBpm(value: number) {
     if (!Number.isFinite(value)) return;
+    if (this.clockTrack) {
+      this.override = value <= 0 ? 128 : Math.min(240, Math.max(40, value));
+      this.beatOffset = 0;
+      return;
+    }
     const bpm = value <= 0 ? 128 : Math.min(240, Math.max(40, Math.round(value)));
     if (this.source !== 'demo') {
       this.override = value > 0 ? bpm : 0;
@@ -459,7 +572,7 @@ export class StudioAudio {
       const middle = intervals.length / 2;
       const median = (intervals[Math.floor(middle)] + intervals[Math.ceil(middle) - 1]) / 2;
       this.setBpm(60000 / median);
-      if (this.source !== 'demo') this.beatOffset = this.time % (60 / this.bpm);
+      if (this.clockTrack || this.source !== 'demo') this.beatOffset = this.time % (60 / this.bpm);
     }
     return this.bpm;
   }
@@ -492,6 +605,7 @@ export class StudioAudio {
     const time = this.time;
     if (this.playing && !this.repeat && time >= this.duration && (!continuousLive || this.seekable))
       this.pause();
+    if (this.clockTrack) return this.grid(EMPTY_AUDIO_ANALYSIS, time);
     if (this.source === 'demo') return this.score.analysis(time, this.sensitivity);
     if (!this.playing) return this.last;
     const ms = performance.now();
@@ -519,18 +633,20 @@ export class StudioAudio {
       this.last = analyzeSpectrumBins(this.playback.spectrum, this.sensitivity, this.agc, ms);
     }
     if (!this.seekable && this.last.overall > 0.015) this.heardAt = ms;
-    if (this.override) {
-      const beat = Math.max(0, ((time - this.beatOffset) * this.override) / 60);
-      this.last = {
-        ...this.last,
-        bpmEstimate: this.override,
-        beatCount: Math.floor(beat),
-        beatPhase: beat % 1,
-        barBeat: Math.floor(beat) % 4,
-        barCount: Math.floor(beat / 4),
-      };
-    }
+    if (this.override) this.last = this.grid(this.last, time);
     return this.last;
+  }
+
+  private grid(frame: AudioAnalysisFrame, time: number): AudioAnalysisFrame {
+    const beat = Math.max(0, ((time - this.beatOffset) * this.override) / 60);
+    return {
+      ...frame,
+      bpmEstimate: this.override,
+      beatCount: Math.floor(beat),
+      beatPhase: beat % 1,
+      barBeat: Math.floor(beat) % 4,
+      barCount: Math.floor(beat / 4),
+    };
   }
 
   private release() {
@@ -547,5 +663,6 @@ export class StudioAudio {
   dispose() {
     this.pause();
     this.release();
+    this.picked = undefined;
   }
 }

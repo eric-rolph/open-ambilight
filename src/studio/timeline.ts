@@ -15,8 +15,8 @@ export function controls(audio: StudioAudio, s: Show, follow: boolean, mtc = '')
         'id="play"',
       );
 
-  return `<div class="source">${btn('source', 'AudioLines', mtc && audio.seekable ? 'Timecode only' : audio.source === 'demo' ? 'Demo track' : audio.title, 'Choose audio source', 'audio')}
-    ${btn('muteAudio', audio.muted ? 'VolumeX' : 'Volume2', '', audio.muted ? 'Enable monitor audio' : 'Mute monitor audio', '', audio.seekable && !mtc ? '' : 'disabled')}</div>
+  return `<div class="source">${btn('source', 'AudioLines', mtc && audio.seekable ? 'Timecode only' : audio.source === 'demo' && !audio.silentClock ? 'Demo track' : audio.title, 'Choose audio source', 'audio')}
+    ${btn('muteAudio', audio.muted ? 'VolumeX' : 'Volume2', '', audio.muted ? 'Enable monitor audio' : 'Mute monitor audio', '', audio.seekable && !audio.silentClock && !mtc ? '' : 'disabled')}</div>
     <div class="row transport">
     ${btn('back', 'SkipBack', '', 'Previous cue (Left)')}${play}
     ${btn('next', 'SkipForward', '', 'Next cue (Right)')}${mtc ? '' : btn('loop', 'Repeat2', '', 'Loop', audio.loop ? 'active' : '')}

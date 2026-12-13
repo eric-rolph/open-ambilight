@@ -19,10 +19,12 @@ export function project(s: Show, saved: boolean) {
     ${item('new', 'Plus', 'New show', 'LED strip, home, theatre or festival')}
     ${item('assist', 'SquarePen', 'Show assistant', 'Plan cue, layer and rig edits · Ctrl / ⌘ + K')}
     ${item('conduct', 'Sparkles', 'Create a show from music', 'Load a song or listen to your PC')}
+    ${item('setlist', 'ListMusic', 'Set list', 'Score songs, prepare the running order and rehearse · L')}
     ${item('palettes', 'Layers', 'Shared palettes', 'Link color, movement, beam, intensity, groups and focus · P')}
     ${item('fx', 'Waves', 'Effects timeline', 'Score music, place effects and trim clips · E')}
     ${item('buildSet', 'Box', 'Set designer', 'Primitives, attached models, OBJ, DXF and glTF')}
     ${item('packages', 'FolderOpen', 'Production exchange', 'Show ZIP, rigs, scenes, FX, geometry and electrics')}
+    ${item('setDemo', 'ListVideo', 'Rehearse a full set', 'Nightfall · three numbers, standby and GO')}
     ${item('paletteDemo', 'Aperture', 'Explore linked palettes', 'Nightfall · shared cue and playback settings')}
     ${item('deskExample', 'SlidersHorizontal', 'Rehearse live desk', '400 fixtures · five playback pages and a song take')}
     ${item('effectsExample', 'Play', 'Watch Sky bloom', '400 fixtures · FX and set demo with separate autosave')}
@@ -85,6 +87,7 @@ export function guide() {
       ['T', 'Tap tempo'],
       ['F', 'Expand / restore stage'],
       ['E', 'Effects timeline'],
+      ['L', 'Set list'],
       ['P', 'Shared palettes'],
       ['1–8', 'Live playback GO · Shift to hold full · Esc to release'],
       ['Ctrl + Z / Y', 'Undo / redo'],

@@ -59,7 +59,7 @@ function matches(source: FixtureRef[], target: Fixture[], omit: boolean, warning
   return map;
 }
 
-function remapCue(c: Cue, map: Map<string, string>, copy = false, palettes?: Map<string, string>): Cue {
+export function remapCue(c: Cue, map: Map<string, string>, copy = false, palettes?: Map<string, string>): Cue {
   const layers = c.layers.map((layer) => {
     const next = { ...layer, id: copy ? uid() : layer.id };
     // An empty array deliberately selects nothing. Never widen a lost mask to a group.

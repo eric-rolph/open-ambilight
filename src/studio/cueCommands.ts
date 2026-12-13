@@ -79,6 +79,12 @@ function indices(s: Selection, total: number, active: number, what: string) {
 function cueIndices(cues: Cue[], s: Selection, active: number) {
   const byNumber = indices(s, cues.length, active, 'cue');
   if (byNumber) return byNumber;
+  const matching = matchingCues(cues, s);
+  if (!matching.length) throw Error('No cue or musical section matches this name.');
+  return matching;
+}
+
+export function matchingCues(cues: Cue[], s: Pick<Selection, 'value' | 'quoted'>) {
   const aliases = new Set([s.value]);
   if (!s.quoted)
     for (const [id, label] of Object.entries(sceneNames)) {
@@ -87,11 +93,7 @@ function cueIndices(cues: Cue[], s: Selection, active: number) {
         aliases.add(label.toLowerCase());
       }
     }
-  const matching = cues.flatMap((c, i) =>
-    aliases.has(lower(c.name)) || aliases.has(lower(section(c))) ? [i] : [],
-  );
-  if (!matching.length) throw Error('No cue or musical section matches this name.');
-  return matching;
+  return cues.flatMap((c, i) => (aliases.has(lower(c.name)) || aliases.has(lower(section(c))) ? [i] : []));
 }
 
 function layerIndices(c: Cue, s: Selection, active: number) {

@@ -1,3 +1,4 @@
+import type { SetRun } from './setRun';
 import type { AudioAnalysisFrame } from '../types';
 import type { Show } from './model';
 import { clock, pad } from './ui';
@@ -40,7 +41,7 @@ export class CueMonitor {
     );
     w.document.body.innerHTML = `<header><span id="show"></span><b id="black" hidden>Blackout</b><span id="clock"></span></header>
     <section><span id="state"></span><h1 id="cue"></h1><p id="notes"></p></section><div id="progress"><div id="fill"></div></div>
-    <section><footer><span>Next cue</span><span id="until"></span></footer><h2 id="next"></h2><p id="nextNotes"></p></section>`;
+    <section><footer><span id="standby">Next cue</span><span id="until"></span></footer><h2 id="next"></h2><p id="nextNotes"></p></section>`;
   }
   update(
     now: number,
@@ -51,6 +52,7 @@ export class CueMonitor {
     black: boolean,
     queued?: number,
     externalClock = '',
+    run?: SetRun,
   ) {
     const w = this.window;
     if (!w || w.closed || now - this.last < 55) return;
@@ -63,21 +65,54 @@ export class CueMonitor {
       };
       const c = s.cues[i],
         j = queued ?? i + 1,
-        n = s.cues[j];
-      label('show', s.name);
+        n = s.cues.at(j);
+      const nextSong = n ? undefined : run?.nextItem;
+      label(
+        'show',
+        run ? pad(run.index + 1) + ' / ' + pad(run.list.items.length) + '  ·  ' + run.item.name : s.name,
+      );
       label('clock', clock(t, true));
       label('cue', pad(i + 1) + '  ' + c.name);
-      label('notes', c.notes);
+      label('notes', [run?.item.notes, c.notes].filter(Boolean).join('\n'));
       label(
         'state',
         (follow ? externalClock || 'Following track' : 'Manual hold') + ' · ' + c.fade.toFixed(2) + ' s fade',
       );
-      label('next', n ? pad(j + 1) + '  ' + n.name : 'End of cue list');
-      label('nextNotes', n?.notes ?? '');
-      label('until', queued != null ? 'Queued' : n && follow ? clock(Math.max(0, n.time - t)) : '');
+      label('standby', n || !run ? 'Next cue' : 'Standby song');
+      label(
+        'next',
+        n
+          ? pad(j + 1) + '  ' + n.name
+          : nextSong
+            ? pad(run!.standby + 1) + '  ' + nextSong.name
+            : run
+              ? 'End of set'
+              : 'End of cue list',
+      );
+      label('nextNotes', n?.notes ?? (nextSong ? nextSong.notes : ''));
+      const handoff =
+        nextSong &&
+        run &&
+        (externalClock
+          ? 'MIDI hold'
+          : run.transition === 'Auto next' && (!follow || black || document.hidden)
+            ? 'Manual GO'
+            : run.transition);
+      label(
+        'until',
+        queued != null
+          ? 'Queued'
+          : n && follow
+            ? clock(Math.max(0, n.time - t))
+            : handoff
+              ? handoff +
+                (handoff === 'Auto next' ? ' · ' + clock(Math.ceil(Math.max(0, s.duration - t))) : '')
+              : '',
+      );
       doc.getElementById('black')!.hidden = !black;
       doc.getElementById('fill')!.style.width =
-        (follow ? Math.min(1, Math.max(0, (t - c.time) / ((n?.time ?? s.duration) - c.time))) * 100 : 100) + '%';
+        (follow ? Math.min(1, Math.max(0, (t - c.time) / ((n?.time ?? s.duration) - c.time))) * 100 : 100) +
+        '%';
     } catch {
       this.window = null;
     }
