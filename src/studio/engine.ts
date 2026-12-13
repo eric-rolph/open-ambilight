@@ -6,6 +6,7 @@ import { EMPTY_AUDIO_ANALYSIS } from '../driver/audioReactive';
 import { computeFixtureLedCoords } from '../engine/stageDesigner';
 import { clamp, type Cue, type Layer, type Show, type Fixture } from './model';
 import { motionTable, project, samples, type Maps, type Motion } from './motion';
+import { overlayPickup, type Pickup } from './followRoute';
 import { blendPose, HeadDrive, rankHeads, targetPose, lens, type Aim } from './heads';
 import { beamDefaults, fitBeam } from './beamControl';
 import { zoomRange } from './touring';
@@ -49,6 +50,7 @@ export interface Frame {
   aim: Map<string, Aim>;
 }
 export interface Playback {
+  pickups?: ReadonlyMap<string,Pickup>;
   fxTime?: number;
   /** Live media and uncommitted previews can replace the main desk's output. */
   suppressMarks?: boolean;
@@ -850,6 +852,13 @@ export class ShowEngine {
       }
       if (preview && physical) {
         marks?.apply(ordinal, f, rgb, preview, physical, overridden);
+        const pickup = p.pickups?.get(f.id);
+        if (pickup) {
+          // Keep the underlying recalled look intact for a clean operator release.
+          preview = { ...preview };
+          physical = { ...physical };
+          overlayPickup(f,pickup,rgb,preview,physical);
+        }
         if (f.personality) {
           fitBeam(f.personality, preview);
           fitBeam(f.personality, physical);
