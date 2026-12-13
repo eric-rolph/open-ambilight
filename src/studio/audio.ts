@@ -241,8 +241,21 @@ export class StudioAudio {
   }
 
   get time() {
+    return this.positionAt(this.clock());
+  }
+
+  // Only the silent demonstration runs on the display clock. A delayed
+  // callback must not stretch a sweep and then rush its next frame. Once
+  // playback starts the audio context remains the timing authority.
+  frameTime(timestampMs: number) {
+    return this.source === 'demo' && !this.silentClock && !this.playback?.node
+      ? this.positionAt(timestampMs / 1000)
+      : this.time;
+  }
+
+  private positionAt(seconds: number) {
     if (!this.playing) return this.position;
-    const t = this.position + Math.max(0, this.clock() - this.started);
+    const t = this.position + Math.max(0, seconds - this.started);
     return this.repeat ? t % this.duration : Math.min(t, this.duration);
   }
 
@@ -668,8 +681,7 @@ export class StudioAudio {
     });
   }
 
-  tick(continuousLive = false): AudioAnalysisFrame {
-    const time = this.time;
+  tick(continuousLive = false, time = this.time): AudioAnalysisFrame {
     if (this.playing && !this.repeat && time >= this.duration && (!continuousLive || this.seekable))
       this.pause();
     if (this.clockTrack) {

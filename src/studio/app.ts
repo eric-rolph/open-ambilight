@@ -4097,9 +4097,10 @@ function tick(now: number) {
     mode === 'cues'
   )
     graphics.idle();
-  const t = trackTime();
+  const frameTime = audio.frameTime(now);
+  const t = chase ? chase.position(s.duration) : (frameTime / audio.duration) * s.duration;
   const wasPlaying = audio.playing;
-  analysis = chase && audio.seekable ? EMPTY_AUDIO_ANALYSIS : audio.tick(director?.live);
+  analysis = chase && audio.seekable ? EMPTY_AUDIO_ANALYSIS : audio.tick(director?.live, frameTime);
   run?.tick(wasPlaying, t);
   if (stack) {
     if (stackBlocked()) {
@@ -4221,7 +4222,7 @@ function tick(now: number) {
       cue: comparison ?? target,
       previous: comparison ? undefined : mode === 'live' && prev ? looks.overlay(prev) : prev,
       mix: comparison ? 1 : mix,
-      time: stack ? stack.time : director ? director.timebase : chase ? t : audio.time,
+      time: stack ? stack.time : director ? director.timebase : chase ? t : frameTime,
       // Clip time is scoped to the called cue. A long hold must never
       // leak the next section's simulated effects into the current look.
       fxTime: stack

@@ -50,6 +50,29 @@ function fakePlayback() {
 }
 
 describe('Nightfall rehearsal', () => {
+  it('uses one frame timestamp for silent demo motion, levels and beat regardless of callback delay', () => {
+    const advance = fakeClock();
+    const audio = new StudioAudio();
+    const demo = new Nightfall(128);
+    for (const t of [1 / 60, 2 / 60, 3 / 60]) {
+      advance(0.025);
+      expect(audio.frameTime(t * 1000)).toBeCloseTo(t, 9);
+      expect(audio.tick(false, audio.frameTime(t * 1000))).toEqual(demo.analysis(t, 1));
+    }
+    audio.seek(7.5);
+    expect(audio.frameTime(70)).toBe(7.5);
+    audio.pause();
+    expect(audio.frameTime(2000)).toBe(7.5);
+  });
+  it('keeps buffered files on their audio clock even when the display clock differs', async () => {
+    const advance = fakeClock(),
+      { file } = fakePlayback(),
+      audio = new StudioAudio();
+    await audio.select('file', file);
+    await audio.play();
+    advance(1.5);
+    expect(audio.frameTime(4800)).toBeCloseTo(1.5);
+  });
   it('matches cue boundaries and dynamics, including both builds and drop downbeats', () => {
     const score = new Nightfall(128);
     const frame = (time: number) => score.analysis(time, 1);
