@@ -27,7 +27,21 @@ function preview(patch: ReturnType<typeof buildPatch>, slots: Uint8Array) {
 describe('touring profiles', () => {
   it('validates every allowed choice, reserves exact mode footprints and keeps new assignments muted', () => {
     const profiles = touringModes();
-    expect(profiles.map((p) => p.channels.length)).toEqual([43, 68, 42, 65, 15, 1, 4, 88, 89]);
+    expect(new Set(profiles.map((p) => p.catalog)).size).toBe(profiles.length);
+    expect(Object.fromEntries(profiles.map((p) => [p.catalog, p.channels.length]))).toMatchObject({
+      'lucius-43': 43,
+      'lucius-68': 68,
+      'rivale-42': 42,
+      'rivale-65': 65,
+      'rogue-r2x-wash-15': 15,
+      'strike-array-4-1': 1,
+      'strike-array-4-4': 4,
+      'x4-bar-20-88': 88,
+      'x4-bar-20-89': 89,
+      'jdc1-easy-11': 11,
+      'vl3600-49': 49,
+      'vl3600-54': 54,
+    });
     for (const p of profiles) {
       validatePersonality(JSON.parse(JSON.stringify(p)));
       const chart = touringChart(p)!;
@@ -51,8 +65,9 @@ describe('touring profiles', () => {
       });
       expect(encodeDmx(patch, colors).slice(10, 522).some(Boolean)).toBe(false);
     }
+    const lucius = mode('lucius-68');
     const rig = autoPatch(
-      Array.from({ length: 400 }, (_, i) => applyPersonality({ ...stage(), id: String(i) }, profiles[1])),
+      Array.from({ length: 400 }, (_, i) => applyPersonality({ ...stage(), id: String(i) }, lucius)),
     );
     const patch = buildPatch(rig);
     expect(patch.valid).toBe(true);
@@ -247,7 +262,31 @@ describe('touring profiles', () => {
       expect(() => validatePersonality(p)).toThrow();
     },
   );
-  it.each(['strike-array-4-4', 'x4-bar-20-88', 'x4-bar-20-89'])(
+  it('uses grouped RGBW plates and holds only tilt on the JDC1 Mode 6 chart', () => {
+    const p = mode('jdc1-easy-11');
+    const f = applyPersonality({ ...stage(), tilt: 46.25, pan: -123 }, p, true);
+    expect(f).toMatchObject({ kind: 'strip', optic: 'hybrid', ledCount: 1 });
+    const patch = buildPatch([f]);
+    const rgb = new Map([['f', Uint8Array.of(150, 65, 30)]]);
+    const slots = encodeDmx(patch, rgb).slice(10, 21);
+    expect([...slots]).toEqual([191, 255, 0, 0, 0, 0, 0, 120, 35, 0, 30]);
+    const result = preview(patch, slots);
+    expect(result.aim.get('f')!.tilt).toBeCloseTo(46.25, 2);
+    expect(result.rgb.get('f')).toEqual(rgb.get('f'));
+    expect([...encodeDmx(patch, rgb, true).slice(10, 21)]).toEqual([191, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    expect([...patch.holdMask!]).toEqual([3, ...Array(63).fill(0)]);
+    for (const level of [0, 1, 127, 255]) {
+      const monochrome = new Map([['f', Uint8Array.of(level, level, level)]]);
+      expect([...encodeDmx(patch, monochrome).slice(12, 21)]).toEqual([0, 0, 0, 0, 0, 0, 0, 0, level]);
+    }
+    for (let i = 2; i < 7; i++) {
+      const changed = structuredClone(p);
+      changed.channels[i] = { ...changed.channels[i], role: 'fixed', value: 255 };
+      expect(() => validatePersonality(changed)).toThrow(/Factory assignment/);
+    }
+    expect(buildPatch([{ ...f, dmxChannel: 503 }]).valid).toBe(false);
+  });
+  it.each(['strike-array-4-4', 'x4-bar-20-88', 'x4-bar-20-89', 'jdc1-easy-11'])(
     'preserves physical strip optics on %s through CSV and MVR',
     (id) => {
       const f = applyPersonality({ ...stage(), rotation: 90 }, mode(id), true);

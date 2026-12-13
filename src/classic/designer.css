@@ -19,7 +19,88 @@
   flex-wrap: wrap;
 }
 #designer .d-head {
+  position: relative;
   margin-block: 10px;
+}
+#designer .d-studies {
+  position: static;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+#designer .d-studies summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  border: 1px solid #33726b;
+  background: #143432;
+  padding: 5px 9px;
+  font-size: 12px;
+  border-radius: 7px;
+  height: 32px;
+}
+#designer .d-studies summary::-webkit-details-marker {
+  display: none;
+}
+#designer .d-studies nav {
+  box-sizing: border-box;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 15;
+  width: min(100%, 346px);
+  max-height: min(65dvh, 390px);
+  overflow: auto;
+  border-radius: 12px;
+  padding: 14px;
+  background: #121c28;
+  border: 1px solid #385168;
+  box-shadow: 0 12px 30px #0008;
+}
+#designer .d-studies nav strong {
+  font-size: 14px;
+  color: #eff6fc;
+}
+#designer .d-studies nav p {
+  margin: 6px 0;
+  color: #b1c0d3;
+  line-height: 1.45;
+}
+#designer .d-studies nav div {
+  border-top: 1px solid #354152;
+}
+#designer .d-studies a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 4px;
+  gap: 6px;
+  color: #eef5ff;
+  font-size: 13px;
+  text-decoration: none;
+  min-height: 42px;
+  border-radius: 5px;
+}
+#designer .d-studies a span:last-child {
+  color: var(--mint);
+  white-space: nowrap;
+  font-size: 11px;
+}
+#designer .d-studies a.d-resume {
+  font-size: 11px;
+  color: #bdcee1;
+  padding-top: 2px;
+  min-height: 32px;
+}
+#designer .d-studies a:hover,
+#designer .d-studies summary:hover {
+  background: #203745;
+}
+#designer .d-studies :is(a, summary):focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 1px;
 }
 #designer :is(button, input:not([type='checkbox']), select) {
   display: inline-flex;

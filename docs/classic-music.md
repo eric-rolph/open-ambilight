@@ -2,6 +2,12 @@
 
 Choose **LED strip** to use the configured strip length. Choose **Designer** to animate your current fixture layout. In Designer, select **Music director** as the lighting source. Only fixtures assigned to **Primary strip** feed the strip preview and output. Classic still controls power, brightness and hardware connections.
 
+## Play a seven-cue study
+
+In **Designer**, choose **Play studies** beside **New layout**. Select **Linear waves**, **Sandstone** or **Profile texture**. Each opens a new tab with its matching Red Rocks layout, seven cues and a silent beat. The original tab keeps your project and any unsaved cue changes. Use the transport to pause or seek, then choose **Edit cues** to change the score or attach a song.
+
+Each new rehearsal keeps layout edits in that tab. Before closing, choose **Export** in Designer for the layout and **Save show** in Music Director for the cue sheet. If **Reopen saved layout** appears, it opens a previously saved study workspace with the original seven cues. Use **Import** in Music Director to restore an edited score. **New layout** only changes geometry.
+
 ## Score a song
 
 1. Select **Open song** for a local audio file, or **Demo** for a two-minute rehearsal. The demo starts muted. Use the speaker button to hear it.

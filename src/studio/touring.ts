@@ -1,4 +1,5 @@
 /** Local chart references. A show stores a copy and its ID, never source URLs or ranges. */
+import { vl3600, vl3600Chart } from './vl3600';
 import type { Channel, ChannelRole, Personality } from './personalities';
 
 interface Chart {
@@ -301,6 +302,41 @@ register(array(1), strike);
 register(array(4), { ...strike, stripOptic: 'hybrid' });
 register(x4Bar(false), glp(false));
 register(x4Bar(true), glp(true));
+// GLP JDC1, Channel Index v4.0 pp. 33–36. Easy has no Plate shutter.
+// Keep the central Beam dark and its entire control block inactive.
+register(
+  {
+    catalog: 'jdc1-easy-11',
+    manufacturer: 'GLP',
+    name: 'JDC1',
+    mode: 'Mode 6 · Easy 11 ch',
+    cells: 1,
+    panRange: 1,
+    tiltRange: 185,
+    channels: [
+      ch('Tilt', 'tilt'),
+      ch('Tilt fine', 'tiltFine'),
+      ch('Beam intensity'),
+      ch('Beam duration'),
+      ch('Beam rate'),
+      ch('Beam shutter'),
+      ch('Special / control'),
+      ch('Plates red', 'red'),
+      ch('Plates green', 'green'),
+      ch('Plates blue', 'blue'),
+      ch('Plates white', 'white'),
+    ],
+  },
+  {
+    url: 'https://glp.de/files/products/jdc1-product-data/JDC1_DMX_Channel_Index_EN_V.4.0_Rev.20191023.pdf#page=33',
+    manual: 'https://glp.de/files/products/jdc1-product-data/GLP_JDC1_User_Manual_EN_Rev20240830-01.pdf#page=60',
+    note: 'Mode 6 Easy only · Both RGBW plates share one color. Verify 185° tilt travel and direction. The center beam stays off. Check that Dimmer Flash is disabled on the unit.',
+    stripOptic: 'hybrid',
+  },
+);
+
+register(vl3600(false), vl3600Chart);
+register(vl3600(true), vl3600Chart);
 
 export function touringModes(): Personality[] {
   return Array.from(catalog.values(), ({ template }) => structuredClone(template));

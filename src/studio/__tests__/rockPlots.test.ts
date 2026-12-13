@@ -50,7 +50,13 @@ describe('Red Rocks production studies', () => {
         expect(patch.requiresReview).toBe(true);
         expect(patch.valid).toBe(true);
         expect(show.fixtures.map((f) => f.id)).toEqual(raw.fixtures.map((f) => f.id));
-        expect(show.fixtures.filter((f) => f.personality?.catalog === option)).toHaveLength(
+        const [main, accent = 'strike-array-4-4'] = option.split('+');
+        if (id === 'waves') {
+          const panels = show.fixtures.filter((f) => f.optic === 'hybrid');
+          expect(panels).toHaveLength(12);
+          expect(panels.every((f) => f.personality?.catalog === accent)).toBe(true);
+        }
+        expect(show.fixtures.filter((f) => f.personality?.catalog === main)).toHaveLength(
           id === 'waves' ? 120 : raw.fixtures.length,
         );
         expect(raw.fixtures.some((f) => f.personality)).toBe(false);
@@ -103,6 +109,18 @@ describe('Red Rocks production studies', () => {
     cue.focus[head.id] = { pan: head.pan, tilt: head.tilt };
     for (let i = 0; i < 36; i++) sample(1);
     expect(sample(1).tilt).toBeCloseTo(head.tilt, 2);
+  });
+  it('keeps the single JDC1 motor on the operator tilt while the vertical bars chase', () => {
+    const show = configureStudy(createShow('waves'), 'waves', 'x4-bar-20-89+jdc1-easy-11');
+    const engine = new ShowEngine();
+    const panel = show.fixtures.find((f) => f.optic === 'hybrid')!;
+    panel.tilt = -33;
+    engine.prepare(show.fixtures);
+    for (const cue of show.cues) {
+      const frame = engine.render({ show, cue, mix: 1, time: cue.time + 1, audio, blackout: false });
+      expect(frame.aim.get(panel.id)?.tilt).toBeCloseTo(-33);
+      expect(engine.outputAim.get(panel.id)?.tilt).toBeCloseTo(-33);
+    }
   });
   it('rotates the tilt axis with the bar and reverses the inverted mount', () => {
     const show = createShow('waves'),

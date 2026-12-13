@@ -1,4 +1,4 @@
-import { isStudy } from '../studio/rockPlots';
+import { isStudy, studies } from '../studio/rockPlots';
 import { aerialPose, housePaths, isHousePath } from '../studio/aerial';
 import type { World } from './world';
 import {
@@ -37,9 +37,13 @@ import { hexToRgb } from '../engine/math';
 import { decorate } from './shell';
 import './designer.css';
 
-const demoId = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('show') : null;
+const query = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
+const demoId = query.get('show');
 export const study = isStudy(demoId) ? demoId : null;
-const storage = 'open-ambilight.classic.design.1' + (study ? '.' + study : '');
+const rehearsal = !!study && query.get('rehearsal') === '1';
+const workspace = 'open-ambilight.classic.design.1';
+const storage = workspace + (study ? '.' + study : '') + (rehearsal ? '.rehearsal' : '');
+const storageArea = () => (rehearsal ? sessionStorage : localStorage);
 export const escapeText = (v: unknown) =>
   String(v)
     .replace(/&/g, '&amp;')
@@ -59,6 +63,36 @@ const profileList = Object.fromEntries(
 );
 const action = (cmd: string, icon: string, label: string, compact = false) =>
   `<button data-do="${cmd}" title="${label}" aria-label="${label}"><i data-icon="${icon}"></i>${compact ? '' : label}</button>`;
+function studyMenu() {
+  const links = Object.entries(studies)
+    .map(([id, name]) => {
+      const label = escapeText(name.split(' · ').at(-1));
+      const url = '?show=' + encodeURIComponent(id);
+      let saved = false;
+      try {
+        saved = !!localStorage.getItem(workspace + '.' + id);
+      } catch {
+        /* A fresh rehearsal still works without storage. */
+      }
+      return `<div><a target="_blank" rel="noopener" href="${url}&amp;rehearsal=1#designer"
+      aria-label="Play ${label} with seven cues in a new tab"><span>${label}</span><span>7 cues ↗</span></a>
+      ${
+        saved
+          ? `<a target="_blank" rel="noopener" class="d-resume" href="${url}#designer"
+       aria-label="Open saved ${label} layout with the original seven cues in a new tab">Reopen saved layout ↗</a>`
+          : ''
+      }</div>`;
+    })
+    .join('');
+  return `<details class="d-studies" id="d-studies">
+    <summary><i data-icon="music"></i>Play studies</summary>
+    <nav aria-label="Red Rocks studies"><strong>Red Rocks studies</strong>
+      <p>Start a silent rehearsal in a new tab. Your work stays here.</p>
+      ${links}
+      <p>Export layout and cue edits before closing a rehearsal tab.</p>
+    </nav>
+  </details>`;
+}
 const field = (id: string, name: string, value: number, min = -5000, max = 5000, step = 'any') =>
   `<label>${name}<input type="number" step="${step}" min="${min}" max="${max}" data-edit="${id}" value="${+value.toFixed(3)}"></label>`;
 const choose = (id: string, name: string, list: Record<string, string>, value: string) =>
@@ -120,19 +154,25 @@ export class Designer {
     return this.source;
   }
   constructor(private hooks: Hooks) {
-    let error = '';
+    let message = '';
     try {
-      const data = localStorage.getItem(storage);
+      const data = storageArea().getItem(storage);
       this.model = data ? importScene(data) : createScene(study ?? 'house');
+      if (study && data)
+        message =
+          'Reopened the saved layout with the original seven cues. Use Import in Music Director for saved cue edits.';
+      else if (rehearsal)
+        message = 'Seven-cue rehearsal · Export your layout and save your show before closing this tab.';
     } catch {
-      this.model = createScene('house');
-      error = 'Could not load the saved scene. Save a new copy as JSON before closing.';
+      this.model = createScene(study ?? 'house');
+      message = 'Could not load the saved scene. Save a new copy as JSON before closing.';
     }
     this.host.innerHTML = `
       <div class="d-head">
         <div class="d-tools">
           <input id="project-name" aria-label="Project name" maxlength="100">
           <select id="template" aria-label="New layout"><option value="">New layout…</option>${options(templates)}</select>
+          ${studyMenu()}
           ${action('open', 'open', 'Import')}${action('save', 'download', 'Export')}
           <input id="design-file" type="file" accept=".json,.geojson,application/json" hidden>
         </div>
@@ -183,6 +223,24 @@ export class Designer {
         <p>Fixture models and power values are planning estimates. The primary strip receives the combined show when connected. Other output targets are patch notes for export. Choose Outputs to configure hardware.</p></details>
       </div>`;
     decorate(this.host);
+    const menu = $<HTMLDetailsElement>('d-studies');
+    menu.addEventListener('focusout', (event) => {
+      if (event.relatedTarget instanceof Node && !menu.contains(event.relatedTarget)) menu.open = false;
+    });
+    menu.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && menu.open) {
+        event.preventDefault();
+        event.stopPropagation();
+        menu.open = false;
+        menu.querySelector('summary')?.focus();
+      }
+    });
+    menu.addEventListener('click', (e) => {
+      if ((e.target as Element).closest('a')) menu.open = false;
+    });
+    this.host.addEventListener('pointerdown', (e) => {
+      if (!menu.contains(e.target as Node)) menu.open = false;
+    });
     this.host.addEventListener('click', (event) => {
       const button = (event.target as Element).closest<HTMLButtonElement>('button');
       if (button?.dataset.do) this.command(button.dataset.do, button);
@@ -230,7 +288,8 @@ export class Designer {
     });
     this.defaultTools(this.model);
     this.refresh();
-    if (error) this.notice(error);
+    if (rehearsal) $('stored').textContent = 'Rehearsal tab · export to keep';
+    if (message) this.notice(message);
   }
   async show(on: boolean) {
     this.active = on;
@@ -310,8 +369,8 @@ export class Designer {
   }
   private save() {
     try {
-      localStorage.setItem(storage, exportScene(this.model));
-      $('stored').textContent = 'Saved locally';
+      storageArea().setItem(storage, exportScene(this.model));
+      $('stored').textContent = rehearsal ? 'Saved in this tab · export to keep' : 'Saved locally';
     } catch {
       $('stored').textContent = 'Storage full · export JSON';
     }
@@ -370,7 +429,9 @@ export class Designer {
         y: Math.min(1, Math.max(0, 1 - p.y / this.model.height)),
       }));
       fixture.mount = {
-        ...(n.light!.profile === 'batten' || n.light!.profile === 'hybrid' ? { optic: n.light!.profile } : {}),
+        ...(n.light!.profile === 'batten' || n.light!.profile === 'hybrid'
+          ? { optic: n.light!.profile }
+          : {}),
         pan: n.light!.pan,
         tilt: n.light!.tilt,
         zoom: n.light!.zoom,
@@ -675,7 +736,9 @@ export class Designer {
           snapLight(this.model, node.id, n.id);
           if (node.points.length)
             updateNode(this.model, node.id, {
-              light: { ledCount: Math.max(2, Math.round(pathLength(node.points) / profiles[profile].spacing)) },
+              light: {
+                ledCount: Math.max(2, Math.round(pathLength(node.points) / profiles[profile].spacing)),
+              },
             });
         }
         this.selected = node.id;

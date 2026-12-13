@@ -61,6 +61,14 @@ describe('Batten and hybrid optical sheets', () => {
     }
     expect(buildScenery(show).indices.length / 3).toBeLessThan(85000);
   });
+  it('keeps the physical width of a one-zone panel in the visualizer', () => {
+    const f = { ...bar(1, 0), optic: 'hybrid' as const };
+    const plan = new SheetPlan([f], new Map([[f.id, computeFixtureLedCoords(f)]]));
+    expect(plan.populate(venue, { rgb: new Map([[f.id, Uint8Array.of(40, 60, 120)]]), aim: new Map() })).toBe(1);
+    expect(plan.data[3]).toBeCloseTo((venue.width * f.width) / 2);
+    expect(plan.data[8]).toBeCloseTo(1);
+    expect(plan.data[14]).toBe(1);
+  });
   it('follows the actual projected endpoints and preserves all 20 independent cell colors', () => {
     const f = bar(),
       path = computeFixtureLedCoords(f);

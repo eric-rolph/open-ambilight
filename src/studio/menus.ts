@@ -1,8 +1,9 @@
-import { studyModes } from './rockPatch';
+import { configureStudy, studyModes } from './rockPatch';
+import { buildPatch } from './patch';
 import { isStudy } from './rockPlots';
 import { type Show, type Layer, type Fixture, summarize, groups, effects, kinds } from './model';
 import { schemes, harmony, hue, type Rule } from './harmony';
-import { palettes, templates } from './presets';
+import { createShow, palettes, templates } from './presets';
 import { dialog, btn, esc, field, icon, input, open, select, range, type Icon } from './ui';
 import { type StudioAudio, isLauncher } from './audio';
 import type { StripOptions } from './strip';
@@ -188,8 +189,33 @@ export function newShow() {
           'Fixture package',
           select('studyMode', { generic: 'Generic preview', ...studyModes[key] }, 'generic', 'Fixture package'),
         ) +
-        `<p>${key === 'waves' ? 'STRIKE white cells substitute for the hybrid panels. ' : key === 'breakup' ? 'Lucius substitutes for the touring profile. ' : ''}House paths are visual only. DMX holds focus. <a href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/red-rocks.md" target="_blank" rel="noopener">Study notes & sources ↗</a></p>`
+        `<p aria-live="polite" id="package-summary"></p>
+        <p>House paths are visual only. DMX holds focus. <a href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/red-rocks.md" target="_blank" rel="noopener">Study notes & sources ↗</a></p>`
       : '';
+    if (isStudy(key)) {
+      const picker = slot.querySelector<HTMLSelectElement>('[data-key=studyMode]')!;
+      const summary = slot.querySelector<HTMLElement>('#package-summary')!;
+      const study = key;
+      const generic = createShow(study);
+      function describe() {
+        const id = picker.value;
+        const rig = id === 'generic' ? generic : configureStudy(generic, study, id);
+        const patch = buildPatch(rig.fixtures);
+        const detail =
+          id === 'generic'
+            ? { waves: 'Black Coffee · 2024', sandstone: 'Brandi Carlile · 2025', breakup: 'Lainey Wilson · 2023' }[study] + ' study'
+            : id.includes('+jdc1-')
+              ? 'JDC1 grouped plates · beam off'
+              : id.startsWith('x4-')
+                ? 'STRIKE white cells replace JDC1 panels'
+                : id.startsWith('lucius-')
+                  ? 'Lucius replaces VL3600'
+                  : 'Review fixture mode before output';
+        summary.textContent = `${patch.universes.length} ${patch.universes.length === 1 ? 'universe' : 'universes'} · ${patch.channels.toLocaleString()} channels · ${detail}`;
+      }
+      picker.onchange = describe;
+      describe();
+    }
     dialog.querySelectorAll<HTMLButtonElement>('[data-template]').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.template === list.value));
       b.onclick = () => {

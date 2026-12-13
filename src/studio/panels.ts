@@ -117,7 +117,11 @@ export function fixturePanel(f: Fixture, c: Cue) {
       ${f.kind === 'strip' && !f.personality ? field('Strip optics', select('fixture.optic', { none: 'Pixels only', batten: 'Tilting batten', hybrid: 'Hybrid panel' }, f.optic ?? 'none', 'Strip optics')) : ''}
       <small>Positions and sizes are fractions of the venue. Drag in Plot to move.</small>
       ${
-        beam || f.optic
+        f.optic === 'hybrid'
+          ? `<h3>${icon('Scan')}Panel angle</h3>
+      ${range('fixture.tilt', f.tilt, 'Rig tilt', 90, '°', -90, 1)}
+      <small>${f.personality?.channels.some((ch) => ch.role === 'tilt') ? 'Controls the motor. Applies across all cues.' : 'Visual tilt only. This patch has no tilt motor.'}</small>`
+          : beam || f.optic
           ? `<h3>${icon('Scan')}Focus</h3>
       ${range('aim.pan', aim.pan, 'Pan', 180, '°', -180, 1)}
       ${range('aim.tilt', aim.tilt, 'Tilt', 90, '°', -90, 1)}

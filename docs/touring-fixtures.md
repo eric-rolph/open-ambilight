@@ -8,11 +8,13 @@ Choose **Add new fixtures** or **Swap listed fixtures**. For a swap, enter the f
 
 | Fixture and chart | Mode | Movement settings on the fixture | Studio control |
 | --- | --- | --- | --- |
+| [Vari-Lite VL3600 Profile IP](https://vari-lite.s3.eu-west-1.amazonaws.com/graphics/technical/documents/vl3600-profile-ip-dmx.pdf) | 16-bit 49 or Extended 54 | Verify 540° pan and 270° tilt | Dimmer, pan, tilt, focus, approximate zoom, CMY and stationary optics. See [mode notes](vl3600.md). |
 | [Elation Proteus Lucius](https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf) | Standard 43 or Extended 68 | Select 540° pan and verify 250° tilt | Pan, tilt, zoom, focus, dimmer, CMY and stationary optics |
 | [Ayrton Rivale Profile V117](https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf) | Standard 42 or Extended 65 | Select 540° pan and 270° tilt | Pan, tilt, zoom, focus, dimmer, CMY and stationary optics |
 | [CHAUVET Professional Rogue R2X Wash rev. 5](https://chauvetprofessional.com/wp-content/uploads/2019/10/Rogue_R2X_Wash_DMX_Chart_Rev5.pdf) | 15CH | Select 540° pan and 230° tilt | Pan, tilt, dimmer, RGBW and zoom for one wash |
 | [CHAUVET Professional STRIKE Array 4 rev. 3](https://chauvetprofessional.com/wp-content/uploads/2021/02/STRIKE_Array_4_DMX_Chart_Rev3.pdf) | 1 Ch or 4 Ch | Fixed position | One white intensity or four independent white intensities in channel order |
 | [GLP impression X4 Bar 20 v1.8](https://glp.de/files/products/impression-x4-bar-20-product-data/impression_X4_Bar_20_User_Manual_v1.8_EN.pdf#page=23) | SPix 88 or SPixH 89 | Tilt only, 210° travel, normal zoom direction | 20 independent RGBW cells, shared zoom and master dimmer |
+| [GLP JDC1 DMX Channel Index v4.0](https://glp.de/files/products/jdc1-product-data/JDC1_DMX_Channel_Index_EN_V.4.0_Rev.20191023.pdf#page=33) | Mode 6 · Easy 11 ch | Tilt only, 185° travel | Grouped RGBW plates with the center beam off |
 
 Use these as operator-selected profiles. A stage study or fixture label alone does not identify the installed equipment or its firmware. Compare the actual model and revision with the linked chart before using any profile.
 
@@ -35,14 +37,22 @@ The [GLP manual, sections 5.6 and 5.7](https://glp.de/files/products/impression-
 
 Check pixel order against [GLP's orientation diagram](https://glp.de/files/products/impression-x4-bar-20-product-data/impression_X4_Bar_20_User_Manual_v1.8_EN.pdf#page=27). The bar has one physical motor. For upright bars Studio assumes the center of motor travel corresponds to zero preview pan. At +90° roll, positive motor tilt points toward the right as seen from the audience. At −90° the sign reverses. This is a mounting assumption. Verify the orientation and neutral position for each installation. Studio limits the outgoing upright sweep to ±90° and applies the inverse transform in console preview.
 
+## GLP JDC1 steady panel control
+
+Select **Mode 6 · Easy** on the fixture and verify that Dimmer Flash is disabled. Confirm firmware and tilt direction against the [JDC1 user manual, revision 20240830-01, pages 60–63](https://glp.de/files/products/jdc1-product-data/GLP_JDC1_User_Manual_EN_Rev20240830-01.pdf#page=60). The preview treats the two plates as one hybrid panel with a shared color. Use the fixture tilt setting to position the panel. There is no pan motor.
+
+The [GLP channel index, pages 33–36](https://glp.de/files/products/jdc1-product-data/JDC1_DMX_Channel_Index_EN_V.4.0_Rev.20191023.pdf#page=33) assigns tilt to slots 1–2 and grouped RGBW to 8–11. Studio sends zero on slots 3–7, including the center beam intensity and control channel. It moves the common RGB component to the plate white channel. During blackout the two tilt bytes hold their last position and all other bytes clear.
+
+Easy mode has no plate shutter. Studio exposes no JDC1 flash, effect, central beam or independent pixel controls. The [other GLP modes](https://glp.de/files/products/jdc1-product-data/GLP_JDC1_User_Manual_EN_Rev20240830-01.pdf#page=13) assign different functions to these slots. Never substitute a pixel mode for this 11-channel patch.
+
 ## Review and blackout
 
 The local DMX connection is a separate step. Confirm the patch, addresses, fixture menus, every fixed value and the movement area before enabling output. The review lists Studio universe and slot ranges. Check how the bridge maps Studio universe 1 to each physical output. Each occupied universe sends all 512 slots, including zero on unassigned slots. Confirm that the desk has exclusive control of the affected universes.
 
 Removing or changing a fixture assignment or changing the mounting roll of a moving bar requires a fresh review. Muted moving fixtures cannot establish initial positions. Review them before connecting or remove them from the output patch. During a session the desk retains the last motor position for a muted mover. If the renderer produces an invalid motor or lens position, the desk stops output.
 
-The only live shutter values are steady open at 50 for Lucius, 15 for Rivale, 22 for Rogue and 255 for X4 Bar 20. Blackout closes the shutter and clears dimmer and color levels. The output holds established pan, tilt, zoom, focus and stationary optics through blackout. Console input is preview only. It displays movement and lens values, and shows light only for documented steady-open shutter ranges. No pulse or strobe simulation is generated.
+The steady shutter values are 50 for Lucius, 15 for Rivale, 22 for Rogue, 255 for X4 Bar 20 and 0 for VL3600. Blackout clears dimmer and color levels. On the VL3600 the shutter remains open at zero. JDC1 plates in Easy mode have no separate shutter. The output holds established pan, tilt, zoom, focus and stationary optics through blackout. Console input is preview only. It displays movement and lens values, and shows light only for documented steady-open shutter ranges. No pulse or strobe simulation is generated.
 
-The built-in maps leave device control, reset, rotating effects, macro and reserved channels at zero. They provide no audience programming, lasers or pyrotechnics. Other GDTF and Open Fixture Library imports are editable drafts that need their own review. A channel marked **Off** transmits zero, so check the meaning of zero in the correct manual.
+The built-in maps leave device control, reset, macro and reserved channels at zero. The VL3600 holds its rotary indices at the midpoint and uses the documented extended timing defaults. Other GDTF and Open Fixture Library imports are editable drafts that need their own review. A channel marked **Off** transmits zero, so check the meaning of zero in the correct manual.
 
 Run `npx --no-install vitest run src/studio/__tests__/touring.test.ts` for the local tests. They compare encoded bytes, hold masks and in-memory console previews without opening a bridge or sending to fixtures.

@@ -27,7 +27,13 @@ export class SheetPlan {
     for (const f of fixtures) {
       if (f.kind !== 'strip' || !f.optic) continue;
       const path = coords.get(f.id);
-      this.rows.push({ f, first: path?.[0] ?? f, last: path?.at(-1) ?? f });
+      if (f.ledCount === 1) {
+        // A grouped panel still emits across its entire housing.
+        const a = (f.rotation * Math.PI) / 180;
+        const dx = Math.cos(a) * f.width * 0.5;
+        const dy = Math.sin(a) * f.width * 0.5;
+        this.rows.push({ f, first: { x: f.x - dx, y: f.y - dy }, last: { x: f.x + dx, y: f.y + dy } });
+      } else this.rows.push({ f, first: path?.[0] ?? f, last: path?.at(-1) ?? f });
     }
     this.height = Math.ceil(this.rows.length / PER_ROW);
     this.data = new Float32Array(STRIDE * this.rows.length);
