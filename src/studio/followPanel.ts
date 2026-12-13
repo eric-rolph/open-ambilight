@@ -15,6 +15,8 @@ import { startVision } from './followVision';
 import { readFollow, saveFollow, oscSession, direction } from './followSession';
 import { followView } from './followView';
 import { makePlot, trackInk, label } from './followPlot';
+import { FollowCapture, pathJSON, recordPoint, type PathTake } from './followCapture';
+import { sampleFocusPath, type FocusPath } from './focusPath';
 import './follow.css';
 
 type Studio = {
@@ -24,6 +26,7 @@ type Studio = {
   blackout: () => boolean;
   black: () => void;
   close: () => void;
+  editPath?: (path: FocusPath, ids: string[]) => void;
 };
 type Input = 'demo' | 'camera' | 'file';
 const cornersText = ['far left', 'far right', 'near right', 'near left'];
@@ -64,6 +67,7 @@ export function openFollow(s: Show, studio?: Studio) {
     matrix: ReturnType<typeof calibrate> | undefined;
   let points: Detection[] | undefined,
     latency = 0,
+    fileTime = 0,
     seenAt = 0,
     epoch = 0;
   let manual = false,
@@ -83,6 +87,12 @@ export function openFollow(s: Show, studio?: Studio) {
     osc: ReturnType<typeof oscSession> | undefined;
   let screenW = 0,
     screenH = 0;
+  let recording: FollowCapture | undefined,
+    take: PathTake | undefined,
+    takeNote = '',
+    takeHeads: string[] = [],
+    nextPath: (() => void) | undefined;
+  let checkingOutput = !studio && ['localhost', '127.0.0.1'].includes(location.hostname);
   const screen = el('screen');
   const active = () => root.open && !signal.aborted;
   function updateScreen() {
@@ -108,6 +118,7 @@ export function openFollow(s: Show, studio?: Studio) {
     input('confirm').checked = false;
   }
   function resetTargets() {
+    finishCapture('Source or floor changed.');
     tracker.reset();
     points = undefined;
     tracks = [];
@@ -185,6 +196,7 @@ export function openFollow(s: Show, studio?: Studio) {
       .join('');
   }
   function select(idsNext: number[]) {
+    if (recording) return say('Stop recording before selecting different performers.');
     if (idsNext.length > 8) {
       say('Choose up to eight performers.');
       return;
@@ -218,6 +230,7 @@ export function openFollow(s: Show, studio?: Studio) {
     say('Click the floor corners as seen from the audience. Start at the far left.');
   }
   function videoFailure(reason: string) {
+    if (!manual) finishCapture('Tracking stopped.');
     // If the picture fails during a take, the tracker watchdog holds then
     // fades the assigned lights. Keep ownership until the operator releases.
     stopVision?.();
@@ -267,9 +280,10 @@ export function openFollow(s: Show, studio?: Studio) {
         () => {
           if (version === generation) set('source', (file?.name ?? 'Camera') + ' · local pose tracking');
         },
-        (feet, age) => {
+        (feet, age, mediaTime) => {
           if (version !== generation || !active()) return;
           latency = age;
+          fileTime = mediaTime;
           seenAt = performance.now();
           if (!matrix) return;
           points = feet.flatMap((p) => {
@@ -321,8 +335,118 @@ export function openFollow(s: Show, studio?: Studio) {
   function available() {
     const inputOK = source === 'camera' && !!matrix && !!stream?.active && !!stopVision;
     return (
-      (manual || inputOK) && !document.hidden && (studio ? studio.canTake() && !!assigned.length : !!oscHost)
+      !recording &&
+      (manual || inputOK) &&
+      !document.hidden &&
+      (studio ? studio.canTake() && !!assigned.length : !!oscHost)
     );
+  }
+  const outputBusy = () => !!(live || checkingOutput || studio?.connected() || oscHost);
+  const pickupPoint = () => recordPoint(setup.mode, manual, ids, tracks, targets);
+  const observed = () => !manual && source !== 'demo';
+  function captureClock() {
+    if (manual) return performance.now() / 1000;
+    if (source === 'demo') return clock;
+    if (source === 'file') return fileTime;
+    return (seenAt - latency) / 1000;
+  }
+  function captureIssue() {
+    if (checkingOutput) return 'Checking output…';
+    if (outputBusy()) return 'Disconnect output to record a rehearsal.';
+    if (document.hidden) return 'Window hidden.';
+    if (!manual && setup.mode === 'split') return 'Choose Solo, Group or Take by hand.';
+    if (!manual && paused) return 'Resume playback to record.';
+    if (muted || !setup.level) return 'Fade in and raise the cue level first.';
+    if (observed() && (!matrix || !stopVision)) return 'Start tracking and mark the floor first.';
+    if (!pickupPoint())
+      return manual ? 'Move inside the allowed floor.' : 'Select visible performers inside the floor.';
+    return '';
+  }
+  function captureUI() {
+    const issue = captureIssue();
+    button('record').disabled = !recording && !!issue;
+    pressed('record', !!recording);
+    set('record', recording ? 'Stop path' : 'Record path');
+    button('record-cancel').hidden = !recording;
+    button('record-timer').hidden = !recording;
+    if (recording) set('record-timer', 'Stop · ' + recording.duration.toFixed(1) + ' s');
+    el('capture-actions').hidden = !!take;
+    el('take-info').hidden = !take;
+    el('path-actions').hidden = !take;
+    if (studio) {
+      button('path-edit').hidden = !studio.editPath;
+      button('path-edit').disabled = outputBusy() || !takeHeads.length;
+    }
+    set(
+      'path-note',
+      take
+        ? takeNote
+        : recording
+          ? 'Recording aim only. Stops on tracking loss.'
+          : issue || 'Capture aim and timing for a cue. No video is saved.',
+    );
+  }
+  function showTake(result: PathTake) {
+    const { path, maxError } = result;
+    const duration = path.keys[path.keys.length - 1].time;
+    set('path-duration', duration.toFixed(2) + ' s · ' + path.keys.length + ' keys');
+    set('path-error', (maxError < 0.01 ? '<1' : Math.ceil(100 * maxError)) + ' cm max deviation');
+    el('path-error').classList.toggle('fs-loose', maxError > 0.2);
+    const svg = el('take-info').querySelector('svg')!;
+    const xs = path.keys.map((k) => k.x * venue.width);
+    const zs = path.keys.map((k) => k.depth * venue.depth);
+    const cx = (Math.max(...xs) + Math.min(...xs)) / 2;
+    const cz = (Math.max(...zs) + Math.min(...zs)) / 2;
+    const scale = Math.min(
+      86 / (Math.max(...xs) - Math.min(...xs)),
+      44 / (Math.max(...zs) - Math.min(...zs)),
+      200,
+    );
+    const line = Array.from({ length: 193 }, (_, i) => {
+      const p = sampleFocusPath(path, (duration * i) / 192);
+      return [
+        (47 + (p.x * venue.width - cx) * scale).toFixed(2),
+        (26 - (p.depth * venue.depth - cz) * scale).toFixed(2),
+      ];
+    });
+    svg.querySelector('path')!.setAttribute('d', 'M' + line.join('L'));
+    svg.querySelectorAll('circle').forEach((node, i) => {
+      const xy = line[i ? line.length - 1 : 0];
+      node.setAttribute('cx', xy[0]);
+      node.setAttribute('cy', xy[1]);
+    });
+  }
+  function finishCapture(reason = '') {
+    if (!recording) return;
+    const current = recording;
+    recording = undefined;
+    if (!active()) return;
+    try {
+      take = current.finish();
+      showTake(take);
+      takeNote =
+        (reason ? reason + ' Kept up to the last valid position. ' : '') +
+        (studio?.editPath && takeHeads.length
+          ? 'Edit or download before closing.'
+          : 'Download before closing.');
+      say('Path ready. ' + takeNote);
+    } catch (e) {
+      say([reason, e instanceof Error ? e.message : String(e)].filter(Boolean).join(' '));
+    }
+    controls();
+  }
+  function recordFrame(fresh: boolean, elapsed: number) {
+    if (!recording) return;
+    if (outputBusy() || document.hidden) return finishCapture('Rehearsal interrupted.');
+    if (elapsed > 0.25) return finishCapture('Gap in the recording.');
+    const point = pickupPoint();
+    if (!point) return finishCapture('Target lost.');
+    if (observed() && !fresh) return;
+    try {
+      recording.add(captureClock(), point);
+    } catch (e) {
+      finishCapture(e instanceof Error ? e.message : String(e));
+    }
   }
   function controls() {
     const ready = available();
@@ -344,14 +468,21 @@ export function openFollow(s: Show, studio?: Studio) {
     button('arm').disabled =
       !ready || live || !input('confirm').checked || !targets.some((q) => q.gain > 0) || !!black;
     button('release').disabled = !live;
-    for (const id of ['demo', 'camera', 'file', 'load', 'calibrate', 'assign', 'stop'])
-      button(id).disabled = live;
+    captureUI();
+    const locked = !!recording || live;
+    for (const id of ['demo', 'camera', 'file', 'load', 'calibrate', 'assign']) button(id).disabled = locked;
+    button('stop').disabled = live;
+    for (const id of ['hand', 'single', 'group', 'split', 'clear', 'all', 'mute', 'pause'])
+      button(id).disabled = !!recording;
+    el('tracks').inert = !!recording;
+    input('inset').disabled = !!recording;
+    input('level').disabled = !!recording;
     if (!studio) {
-      input('width').disabled = live;
-      input('depth').disabled = live;
+      input('width').disabled = locked;
+      input('depth').disabled = locked;
     }
-    input('patch').disabled = live;
-    if (el('bank').inert !== live) el('bank').inert = live;
+    input('patch').disabled = locked;
+    if (el('bank').inert !== locked) el('bank').inert = locked;
     const guide = el('guide');
     guide.hidden = !(view === 'feed' && !matrix && video.readyState >= 2);
     if (!guide.hidden)
@@ -363,7 +494,9 @@ export function openFollow(s: Show, studio?: Studio) {
   function frame(now: number) {
     if (!active()) return;
     raf = requestAnimationFrame(frame);
-    const dt = Math.max(0, Math.min(0.1, (now - previous) / 1000));
+    const elapsed = Math.max(0, (now - previous) / 1000);
+    const fresh = !!points;
+    const dt = Math.min(0.1, elapsed);
     previous = now;
     if (source === 'demo') {
       if (!paused) clock += dt;
@@ -385,7 +518,8 @@ export function openFollow(s: Show, studio?: Studio) {
       if (
         screenW &&
         video.videoWidth &&
-        (Math.abs(screenW - video.videoWidth) > tolerance || Math.abs(screenH - video.videoHeight) > tolerance)
+        (Math.abs(screenW - video.videoWidth) > tolerance ||
+          Math.abs(screenH - video.videoHeight) > tolerance)
       ) {
         screenW = video.videoWidth;
         screenH = video.videoHeight;
@@ -404,6 +538,7 @@ export function openFollow(s: Show, studio?: Studio) {
     const persons = manual ? [{ ...hand, id: 0, confidence: 1, gain: 1, status: 'active' as const }] : tracks;
     const picked = manual ? [0] : ids;
     targets = solveFocus(venue, persons, picked, effective);
+    recordFrame(fresh, elapsed);
     pickups = routeFocus(s, assigned, targets, effective, pickups);
     if (live && !manual && source !== 'camera') release();
     if (live && osc) osc.output(now, targets, setup.height);
@@ -500,6 +635,37 @@ export function openFollow(s: Show, studio?: Studio) {
     drag = false;
   };
   for (const id of ['plan', 'feed', 'stage']) if (el(id)) bind(id, () => show(id));
+  bind('record', () => {
+    if (recording) return finishCapture();
+    const issue = captureIssue();
+    if (issue || take) return say(issue || 'Download or discard the previous path first.');
+    takeHeads = assigned.map((i) => fixtures[i].id);
+    input('confirm').checked = false;
+    recording = new FollowCapture(venue, captureClock(), pickupPoint()!);
+    say('Recording aim and timing. Choose Stop path when the move ends.');
+  });
+  bind('record-timer', () => finishCapture());
+  bind('record-cancel', () => {
+    recording = undefined;
+    takeHeads = [];
+    say('Recording cancelled.');
+  });
+  bind('path-export', () => {
+    if (take) download('Followspot.path.json', pathJSON(take));
+  });
+  bind('path-discard', () => {
+    take = undefined;
+    takeHeads = [];
+    say('Recorded path discarded.');
+  });
+  if (studio)
+    bind('path-edit', () => {
+      const edit = studio.editPath;
+      if (!edit || !take || !takeHeads.length || outputBusy() || document.hidden) return;
+      const { path } = take;
+      nextPath = () => edit(path, takeHeads);
+      root.close();
+    });
   bind('demo', () => {
     epoch = 0;
     useDemo();
@@ -513,7 +679,7 @@ export function openFollow(s: Show, studio?: Studio) {
   input('upload').onchange = () => {
     const file = input('upload').files?.[0];
     input('upload').value = '';
-    if (file && !live) void useVideo('file', file);
+    if (file && !live && !recording) void useVideo('file', file);
   };
   bind('calibrate', prepareFloor);
   bind('pause', () => {
@@ -528,6 +694,7 @@ export function openFollow(s: Show, studio?: Studio) {
     paused = true;
     modeUI();
     say('Video ended. Press Play to replay and choose new tracks.');
+    if (!manual) finishCapture();
   };
   bind('hand', () => {
     if (!manual && targets[0]?.gain) hand = { x: targets[0].point.x, y: targets[0].point.depth };
@@ -578,7 +745,7 @@ export function openFollow(s: Show, studio?: Studio) {
     say(assigned.length + ' heads assigned.');
   });
   el('bank').onchange = (e) => {
-    if (live) return;
+    if (live || recording) return;
     const field = e.target as HTMLInputElement,
       n = Number(field.dataset.head);
     if (!patch.includes(n)) return;
@@ -590,7 +757,7 @@ export function openFollow(s: Show, studio?: Studio) {
     for (const key of ['width', 'depth'] as const)
       input(key).onchange = () => {
         const field = input(key);
-        if (!live && field.checkValidity() && Number.isFinite(field.valueAsNumber)) {
+        if (!live && !recording && field.checkValidity() && Number.isFinite(field.valueAsNumber)) {
           venue[key] = field.valueAsNumber;
           input('confirm').checked = false;
         }
@@ -601,6 +768,8 @@ export function openFollow(s: Show, studio?: Studio) {
     try {
       const line = input('prompt').value;
       const edit = direction(line, visible());
+      if (recording && (edit.ids || edit.key === 'level'))
+        throw Error('Stop recording before changing performers or level.');
       if (edit.ids) {
         if (handOnly()) throw Error('Release live control before changing the tracking source.');
         setup.mode = edit.mode;
@@ -624,11 +793,11 @@ export function openFollow(s: Show, studio?: Studio) {
   input('setup').onchange = async () => {
     const file = input('setup').files?.[0];
     input('setup').value = '';
-    if (!file || live) return;
+    if (!file || live || recording) return;
     try {
       if (file.size > 350000) throw Error('Setup file too large.');
       const data = readFollow(await file.text(), fixtures, studio ? venue : undefined);
-      if (!active() || live) return;
+      if (!active() || live || recording) return;
       epoch = 0;
       release();
       assigned = data.assigned;
@@ -688,7 +857,7 @@ export function openFollow(s: Show, studio?: Studio) {
   if (studio) {
     bind('black', studio.black);
     bind('close', () => root.close());
-  } else if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
+  } else if (checkingOutput) {
     void fetch('/api/follow/status', { signal, cache: 'no-store' })
       .then((r) => r.json())
       .then((data) => {
@@ -698,7 +867,10 @@ export function openFollow(s: Show, studio?: Studio) {
         }
         if (data.active && typeof data.destination === 'string') oscHost = data.destination;
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        checkingOutput = false;
+      });
   }
   function shutdown() {
     if (signal.aborted) return;
@@ -712,6 +884,7 @@ export function openFollow(s: Show, studio?: Studio) {
     root.removeAttribute('aria-label');
     root.replaceChildren();
     studio?.close();
+    if (nextPath) queueMicrotask(nextPath);
   }
   root.addEventListener(
     'cancel',
@@ -719,7 +892,8 @@ export function openFollow(s: Show, studio?: Studio) {
       if (!studio) {
         e.preventDefault();
         release();
-        say('Control released.');
+        if (recording) finishCapture();
+        else say('Control released.');
       }
     },
     { signal },
@@ -730,6 +904,7 @@ export function openFollow(s: Show, studio?: Studio) {
     () => {
       if (document.hidden) {
         release();
+        finishCapture('Window hidden.');
         resetTargets();
         say('Window hidden. Control released. Recheck pickups before taking control.');
       }

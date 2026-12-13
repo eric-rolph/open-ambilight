@@ -14,7 +14,7 @@ export function followView(name: string, standalone: boolean) {
  <div class="fs-monitor"><div class="fs-row"><div class="fs-tabs">${b('plan', 'Stage plan') + b('feed', 'Video') + (standalone ? '' : b('stage', '3D rig'))}</div>
  <div class="fs-space"></div><span id="fs-metrics"></span>${b('pause', '', 'Pause', 'Pause sample')}</div>
  <div id="fs-screen"><canvas id="fs-canvas" aria-label="Followspot map. Click performers or drag a manual focus."></canvas><video muted playsinline hidden id="fs-video"></video>
- <div id="fs-guide" hidden></div></div>
+ <div id="fs-guide" hidden></div><button type="button" id="fs-record-timer" aria-label="Stop path recording" hidden></button></div>
  <div class="fs-row fs-legend"><span id="fs-dimensions"></span><div class="fs-space"></div><span id="fs-result"></span></div></div>
  <div class="fs-pick">
  <div class="fs-row"><strong>Performers</strong><span id="fs-count"></span><div class="fs-space"></div>${b('all', 'Select all') + b('clear', 'Clear')}</div>
@@ -33,6 +33,20 @@ export function followView(name: string, standalone: boolean) {
  <div class="fs-tabs">${b('single', 'Solo') + b('split', 'Split') + b('group', 'Group')}</div>
  <p id="fs-behavior"></p>
  <div class="fs-row" id="fs-operator">${b('hand', 'Take by hand', 'Move') + b('mute', 'Fade out', 'Aperture')}</div>
+ <div id="fs-capture">
+ <div class="fs-row" id="fs-capture-actions">
+ <button type="button" id="fs-record" disabled>Record path</button>
+ <button type="button" id="fs-record-cancel" hidden>Cancel</button>
+ </div>
+ <div id="fs-take-info" hidden><svg viewBox="0 0 94 52" aria-label="Recorded path detail viewed from above" role="img"><path/><circle r="2.5"/><circle r="2.5"/></svg>
+ <div><strong id="fs-path-duration"></strong><small id="fs-path-error" title="Largest distance from a saved sample to the smoothed path at the same time"></small></div></div>
+ <div id="fs-path-actions" class="fs-row" hidden>
+ ${standalone ? '' : b('path-edit', 'Edit path', 'ChartSpline', 'Edit path in Studio')}
+ ${b('path-export', standalone ? 'Download path' : 'JSON', 'Download', 'Download path JSON')}
+ ${b('path-discard', '', 'Trash2', 'Discard recorded path')}
+ </div>
+ <p id="fs-path-note" role="status"></p>
+ </div>
  ${slider('height', 'Aim height', 0, 5, 0.05, 1.3)}
  ${slider('diameter', 'Beam diameter', 0.5, 8, 0.1, 2.4)}
  ${slider('level', 'Cue level limit', 0, 100, 1, 100)}

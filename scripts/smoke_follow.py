@@ -35,11 +35,31 @@ def test_view(page, base, standalone, photo, output):
     def field(key):
         return page.locator("#fs-" + key)
 
+    def read_take():
+        with page.expect_download() as saved:
+            field("path-export").click()
+        payload = json.loads(saved.value.path().read_text())
+        assert set(payload) == {"format", "path"}
+        assert payload["format"] == "open-ambilight/focus-path/1"
+        path = payload["path"]
+        assert set(path) == {"active", "keys"} and path["active"]
+        keys = path["keys"]
+        assert 2 <= len(keys) <= 128
+        assert keys[0]["time"] == 0 and keys[-1]["time"] >= 0.25
+        for i, key in enumerate(keys):
+            assert set(key) == {"time", "x", "depth", "y", "curve"}
+            assert key["curve"] == "smooth"
+            assert all(0 <= key[axis] <= 1 for axis in ("x", "y", "depth"))
+            if i:
+                assert key["time"] > keys[i - 1]["time"]
+        return keys
+
     page.goto(
         base + ("follow.html" if standalone else "?show=followspot"), timeout=45000
     )
     expect(page.locator("[data-person]")).to_have_count(3)
     expect(field("arm")).to_be_disabled()
+    expect(field("record")).to_be_disabled()
     field("prompt").fill("Group 1 and 3")
     field("prompt").press("Enter")
     expect(field("group")).to_have_attribute("aria-pressed", "true")
@@ -59,6 +79,10 @@ def test_view(page, base, standalone, photo, output):
     field("hand").click()
     field("canvas").click()
     expect(field("hand")).to_have_attribute("aria-pressed", "true")
+    field("record").click()
+    expect(field("record-timer")).to_be_visible()
+    field("record-cancel").click()
+    expect(field("path-export")).to_be_hidden()
     field("mute").click()
     expect(field("result")).to_contain_text("0 /")
     field("mute").click()
@@ -80,14 +104,36 @@ def test_view(page, base, standalone, photo, output):
         page.wait_for_timeout(440)
         if output:
             page.screenshot(path=output / "follow-3d.png")
-        field("close").click()
+    field("group").click()
+    field("record").click()
+    expect(field("assign")).to_be_disabled()
+    expect(field("hand")).to_be_disabled()
+    expect(field("arm")).to_be_disabled()
+    field("prompt").fill("Follow 2")
+    field("prompt").press("Enter")
+    expect(field("status")).to_contain_text("Stop recording")
+    page.wait_for_timeout(1100)
+    field("record-timer").click()
+    keys = read_take()
+    assert any(k["x"] != keys[0]["x"] for k in keys[1:])
+    if not standalone:
+        field("path-edit").click()
+        expect(page.locator("#fp-layer option:checked")).to_contain_text(
+            "Followspot path"
+        )
+        expect(page.locator("#fp-rig")).to_contain_text("6 moving heads")
+        page.locator("#fp-apply").click()
         expect(page.locator("#dialog")).to_be_hidden()
         page.locator('[data-act="project"]:visible').first.click()
         page.locator('[data-phase="all"]').click()
         page.locator('[data-act="followSpot"]').click()
         expect(field("air")).to_have_text("Preview")
         field("close").click()
-    elif photo:
+    else:
+        field("path-discard").click()
+        expect(field("path-export")).to_be_hidden()
+    if standalone and photo:
+        field("single").click()
         field("camera").click()
         page.wait_for_function("document.querySelector('#fs-video').readyState>=2")
         expect(field("status")).to_contain_text("Click the floor corners")
@@ -108,8 +154,12 @@ def test_view(page, base, standalone, photo, output):
         page.locator("[data-person]").first.click()
         expect(field("result")).to_contain_text("6 / 6")
         print("Synthetic feed", field("metrics").inner_text())
+        field("record").click()
+        page.wait_for_timeout(900)
         page.evaluate("clearInterval(window.draw)")
         expect(field("result")).to_contain_text("0 /")
+        expect(field("path-note")).to_contain_text("Target lost.")
+        read_take()
         field("stop").click()
         assert page.evaluate('window.fake.getTracks().every(t=>t.readyState==="ended")')
         print(

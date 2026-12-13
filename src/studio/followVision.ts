@@ -3,12 +3,13 @@ import type { Detection } from './followMath';
 export function startVision(
   video: HTMLVideoElement,
   ready: () => void,
-  receive: (feet: Detection[], latency: number) => void,
+  receive: (feet: Detection[], latency: number, mediaTime: number) => void,
   fail: (message: string) => void,
 ) {
   const worker = new Worker(new URL('./followVision.worker.ts', import.meta.url));
   let active = true,
     busy = true,
+    mediaTime = 0,
     raf = 0;
   let watchdog = setTimeout(() => error('Vision startup timed out. Check the model connection.'), 45000);
   function stop() {
@@ -32,16 +33,19 @@ export function startVision(
     if (data.ready) ready();
     else if (data.feet) {
       const age = Math.max(0, performance.now() - data.time);
-      receive(age > 350 ? [] : data.feet, age);
+      receive(age > 350 ? [] : data.feet, age, mediaTime);
     }
   };
   worker.postMessage({ start: true });
   // At most one in-flight capture. Never queue stale pictures behind inference.
-  async function pump(t: number) {
+  async function pump(t: number, frame: VideoFrameCallbackMetadata) {
     if (!active) return;
     raf = video.requestVideoFrameCallback(pump);
     if (busy || document.hidden || video.readyState < 2 || video.paused) return;
     busy = true;
+    // Associate the result with its source frame, even when inference
+    // takes longer than the next frame interval.
+    mediaTime = frame.mediaTime;
     watchdog = setTimeout(() => error('Camera analysis stalled. Restart the source.'), 6000);
     try {
       const scale = Math.min(1, 960 / video.videoWidth);
