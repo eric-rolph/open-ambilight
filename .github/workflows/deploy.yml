@@ -38,6 +38,9 @@ jobs:
       - name: Run Unit Tests
         run: npm test
 
+      - name: Test player continuity
+        run: node --test scripts/test_player_host.mjs
+
       - name: Build Web App
         run: npm run build
 

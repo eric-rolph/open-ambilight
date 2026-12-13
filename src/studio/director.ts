@@ -2,6 +2,7 @@ import type { AudioAnalysisFrame, StageGroupRole } from '../types';
 import { clamp, cueAt, type Cue, type Show } from './model';
 import { type Moment, type Scene, type SongMap, scanTrack, envelopeMap } from './songScan';
 import { arrangeMap } from './motif';
+import { playerMap } from './playerMap';
 import { Listener, moment } from './listen';
 import {
   activeRoles,
@@ -276,7 +277,31 @@ export class Director {
     this.concept = builtIn(this.direction.style, this.variation);
     this.cue = orchestrate(this.active, this.concept, this.direction, this.available);
     if (audio.source === 'demo') {
-      this.map = demoMap(show.duration, audio.bpm);
+      this.map = audio.playerTrack?.bins
+        ? arrangeMap(playerMap(audio.playerTrack.bins, audio.duration, audio.bpm, audio.gridOffset))
+        : audio.silentClock
+          ? {
+              duration: show.duration,
+              bpm: audio.bpm,
+              offset: audio.gridOffset,
+              moments: show.cues.map((c, i) => {
+                const level = c.layers.reduce((v, l) => (l.enabled ? Math.max(v, l.level) : v), 0);
+                return moment(
+                  i === 0
+                    ? 'intro'
+                    : i === show.cues.length - 1
+                      ? 'outro'
+                      : level < 0.35
+                        ? 'breakdown'
+                        : 'groove',
+                  c.time,
+                  'Show clock · existing cue ' + (i + 1) + ' · ' + c.name,
+                  level,
+                  0,
+                );
+              }),
+            }
+          : demoMap(show.duration, audio.bpm);
       this.concept = this.browserScore();
       this.rebuild();
       // Leave time to choose a real recording before reserving the model for a demo.

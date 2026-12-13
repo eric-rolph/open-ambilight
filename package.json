@@ -6,8 +6,9 @@
   "scripts": {
     "dev": "vite",
     "test": "vitest run",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && node scripts/buildPlayer.mjs",
     "preview": "vite preview",
+    "player": "node scripts/player.mjs",
     "bench:studio": "jiti scripts/bench.ts"
   },
   "devDependencies": {

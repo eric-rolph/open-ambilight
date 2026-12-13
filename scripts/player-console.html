@@ -1,0 +1,829 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Playback • Open Ambilight</title>
+<style>
+:root{
+  color-scheme:dark;
+  --base:#101116; --desk:#191a21; --line:#313440; --muted:#b0b5c6;
+  --go:#71e2ca; --next:#beaaff; --alert:#ff929e; --armed:#ffc787;
+  font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;
+  color:#edf0f9; background:var(--base);
+}
+*{box-sizing:border-box}
+body,h1,h2,p,dl,dd,ol{margin:0}
+body{padding-bottom:22px}
+[hidden]{display:none!important}
+h1,h2{line-height:1.25;letter-spacing:-.025em}
+h1{font-size:19px;font-weight:630}
+h2{font-size:16px;font-weight:620}
+small,dt,footer,.note{font-size:13px;color:var(--muted)}
+a{color:var(--next)}
+#review{color:var(--armed)}
+button,input{font:inherit;cursor:pointer;touch-action:manipulation}
+button{
+  background:#2a2c37; border:1px solid #383b49; color:#f2f4fc;
+  min-height:40px; border-radius:7px; padding:6px 14px; font-weight:600;
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; white-space:nowrap;
+}
+button:hover:enabled{filter:brightness(1.18)}
+button:active:enabled{filter:brightness(.93)}
+button:disabled,input:disabled{cursor:default;opacity:.42}
+:focus-visible{outline:2px solid #eddbff;outline-offset:3px}
+svg{width:18px;height:18px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.truncate{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+.line{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.wrap{width:min(96%,1380px);margin:auto}
+header{position:sticky;top:0;z-index:3;background:#181920;border-bottom:1px solid var(--line)}
+header .wrap{min-height:72px;display:grid;grid-template-columns:auto minmax(0,1fr) auto auto auto;align-items:center;gap:20px}
+.mark{width:34px;height:34px;color:var(--next)}
+#link,#output{font-weight:600;font-size:13px}
+#link:before,#status:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin:0 7px 2px 0}
+#link{color:var(--muted)}
+.online #link{color:var(--go)}
+.offline #link{color:var(--alert)}
+#output{border:1px solid #434757;color:#ced2e2;padding:5px 11px;border-radius:5px}
+#output.armed{background:#342a20;color:var(--armed);border-color:#745634}
+#blackout,.danger{background:#3a222b;color:#ffbec6;border-color:#83404c}
+#blackout{min-height:44px;font-size:15px}
+#restore{background:#ffc787;color:#3a260f;border-color:transparent}
+#notice,#fault,#closed,#black,#issue{padding:10px 14px;background:#38232c;border:1px solid #763843;border-radius:7px;margin-top:12px;color:#ffd9dc;overflow-wrap:anywhere}
+#closed{background:#222533;border-color:#41455a;color:#edf0f9}
+#notice{border-color:#875c32;color:#ffe1b9;background:#3b2b20}
+#issue button{min-height:30px;font-size:13px}
+.desk{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(360px,1fr);gap:16px;padding:18px 0}
+section{background:var(--desk);border:1px solid var(--line);border-radius:12px;min-width:0}
+.control{display:flex;flex-direction:column}
+.control>div,.control>dl,.events{padding:16px 22px}
+.control>div+div,.control>dl{border-top:1px solid var(--line)}
+#status{color:var(--go);font-weight:620}
+#mode{font-weight:620}
+#status{text-align:right}
+.readout{
+  background:linear-gradient(108deg,#1a282d,#191b23 80%);flex:1;
+  display:flex;flex-direction:column;justify-content:center;gap:6px;
+}
+.offline .readout,.dark .readout{background:#211e26}
+.offline #status,.dark #status,.dark #nowNumber{color:var(--armed)}
+.clock{font-size:clamp(34px,4.8vw,65px);font-weight:540;letter-spacing:-.04em;line-height:1.14}
+.time{align-items:baseline}
+#nowNumber{color:var(--go);font-size:15px;font-weight:620}
+#now{font-weight:620;font-size:clamp(21px,2.5vw,34px);line-height:1.25;letter-spacing:-.026em}
+#now,#next{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#fadeRail{height:5px;border-radius:3px;background:#353a48;overflow:hidden}
+#fade{height:100%;background:var(--go);transform-origin:left;transform:scaleX(0)}
+.preview{margin:7px 0 0}
+.preview figcaption{font-size:13px;color:#d2d8e7;flex-wrap:wrap;gap:2px 7px;margin-bottom:5px}
+#lights{color:#ccd5df}
+#samples{
+  display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:1px;
+  height:clamp(22px,3.5vh,34px);background:#0b0c10;
+  border-radius:5px;overflow:hidden;outline:1px solid #424652;
+}
+#samples.empty{outline-style:dashed;background:#191a21}
+.next{display:grid;gap:3px}
+.next .line{color:var(--next);font-weight:600}
+#next{font-size:20px;font-weight:540}
+#detail{overflow-wrap:anywhere;color:#c1c6d6;min-height:1.4em}
+.transport{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:9px}
+.stack .transport{grid-template-columns:minmax(0,1fr) auto auto auto auto}
+.transport button{min-height:54px}
+.transport #go:disabled{background:#213937;color:#8fb6ad;opacity:1}
+#go{font-size:20px;letter-spacing:.025em;background:var(--go);color:#102d27;border-color:transparent;font-weight:730}
+#stop{background:transparent;color:var(--alert);border-color:#5a3841}
+.metrics{display:flex;flex-wrap:wrap;gap:8px 15px;justify-content:space-between}
+dd{font-size:18px;font-weight:600}
+dd.warn{color:var(--armed)}
+.rack{display:flex;flex-direction:column;min-height:0}
+.rack>div:first-child{padding:16px 17px;min-height:52px}
+#follow{border:0;min-height:30px;font-size:13px;padding:4px 8px}
+#follow[aria-pressed="true"]{background:#2a263d;color:var(--next)}
+#scrub{padding:0 18px 8px}
+.track{position:relative;margin:5px 0}
+#seek{width:100%;height:30px;margin:0;display:block;accent-color:var(--next)}
+#ticks{position:absolute;inset:auto 8px 0;pointer-events:none;height:6px;overflow:hidden}
+#ticks i{position:absolute;width:1px;background:#82889d;height:6px}
+#headings,.cue{display:grid;grid-template-columns:41px minmax(0,1fr) 84px 57px;gap:6px;text-align:left;align-items:center;padding:0 16px}
+#headings{border-block:1px solid var(--line);min-height:32px;font-size:12px;color:var(--muted);background:#15161d}
+#headings :nth-child(n+3),.cue :nth-child(n+3){text-align:right}
+#list{height:0;contain:size;flex:1 1 0px;min-height:172px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#474b5c transparent}
+.cue{border:0;min-height:43px;border-radius:0;width:100%;background:transparent;border-bottom:1px solid #2a2b34;color:var(--muted);font-weight:460;font-size:13px}
+.cue :nth-child(2){font-size:14px;color:#e7eaf4;font-weight:550}
+.cue:focus-visible,.cue[aria-pressed="true"]:focus-visible{outline:2px solid #fff;outline-offset:-3px}
+.cue:hover:enabled{background:#242631}
+.cue.current,.cue.current:hover{background:#1a3435;color:var(--go);box-shadow:inset 3px 0 var(--go)}
+.cue.target,.cue.target:hover{background:#2a243d;color:var(--next);box-shadow:inset 3px 0 var(--next)}
+.cue.current :nth-child(2),.cue.target :nth-child(2){color:inherit}
+.cue[aria-pressed="true"]{outline:1px solid #dfd4ff;outline-offset:-2px}
+.cue:disabled{opacity:1}
+#selection{border-top:1px solid var(--line);padding:13px 16px;min-height:70px}
+#selection div{flex:1;min-width:0}
+#target{font-weight:570}
+#apply{color:#221736;background:var(--next)}
+#clear{padding:0 9px;background:none;border:0;color:var(--muted)}
+.events{display:grid;grid-template-columns:minmax(215px,2fr) minmax(0,3fr);gap:20px}
+.events h2{margin-bottom:9px}
+#monitor{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;margin-top:12px}
+#monitor button{min-height:33px;font-size:13px;padding:5px 10px}
+#soundState{overflow-wrap:anywhere;color:var(--muted);font-size:13px;flex-basis:100%}
+#volume{accent-color:var(--go);width:92px;vertical-align:middle}
+.events p{overflow-wrap:anywhere}
+#digest{margin-top:8px;cursor:pointer}
+#fullHash{user-select:all}
+#events{list-style:none;overflow-y:auto;max-height:130px;padding:0;scrollbar-width:thin}
+#events li{padding:4px 6px 4px 0;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+#events li:first-child{color:var(--go)}
+footer{padding-top:14px}
+dialog{width:min(390px,94%);border-radius:11px;background:var(--desk);border:1px solid #565a6c;padding:22px;color:#edf0f9}
+dialog::backdrop{background:#070810bb}
+dialog p{margin:12px 0 20px;color:#c9cddd}
+dialog .line{justify-content:end}
+@media(min-width:1040px) and (min-height:790px){
+  .desk{min-height:min(66vh,800px)}
+  .control>div{padding:20px 24px}
+}
+@media(min-width:755px) and (max-height:795px){
+  header .wrap{min-height:60px}
+  .desk{padding:12px 0}
+  .control>div,.control>dl{padding-block:11px}
+  .readout{gap:4px}
+  .clock{font-size:clamp(32px,4.3vw,56px)}
+  .next{gap:1px}
+}
+@media(max-width:1130px){
+  .transport button{padding-inline:10px;min-height:49px}
+  .stack .transport{grid-template-columns:1fr 1fr 1fr}
+  .stack #go{grid-column:span 2}
+}
+@media(max-width:910px){
+  .wrap{width:96%}
+  .control>div,.control>dl,.events{padding:12px 14px}
+  #headings,.cue{grid-template-columns:33px minmax(0,1fr) 78px 54px;padding-inline:12px}
+  .desk{gap:10px;grid-template-columns:minmax(0,1fr) minmax(330px,1fr)}
+  header .wrap{gap:10px}
+  .metrics>div{width:45%}
+}
+@media(max-width:754px){
+  header .wrap{grid-template-columns:minmax(0,1fr) auto auto;gap:6px 12px;padding:8px 0}
+  header .mark,header .identity small{display:none}
+  header .identity{grid-column:1/3}
+  h1{font-size:17px}
+  #output{font-size:12px;justify-self:start;padding:2px 7px}
+  #link{font-size:12px}
+  #safety{grid-row:1/3;grid-column:3}
+  #blackout,#restore{font-size:14px;padding-inline:10px}
+  .desk,.events{display:flex;flex-direction:column;padding-block:10px}
+  .readout{gap:4px}
+  .control>div,.control>dl{padding:11px 14px}
+  #list{height:260px;flex:none}
+  .metrics{gap:6px}
+  .metrics>div{width:auto}
+  dd{font-size:15px}
+  dt{font-size:12px}
+  .clock{font-size:37px}
+  .wrap{width:95%}
+  .stack .transport button{min-height:44px}
+  .events{gap:14px}
+}
+@media(max-width:460px){
+  .transport button{padding-inline:6px;gap:4px;font-size:13px}
+  .transport button:not(#go) svg,#blackout svg,#restore svg{display:none}
+  #headings,.cue{grid-template-columns:28px minmax(0,1fr) 76px 50px;gap:4px;padding-inline:9px}
+  .cue :nth-child(n+3){font-size:12px}
+  .metrics{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px 4px}
+  .metrics dt{font-size:11px}
+  .preview figcaption{font-size:12px}
+  #mode{font-size:14px}
+  #status{font-size:13px}
+  #samples{height:22px}
+  .metrics>div:nth-child(3){grid-column:1/3;grid-row:2}
+  .metrics #pool{grid-column:3;grid-row:1}
+  .metrics>div{display:flex;flex-direction:column-reverse}
+  #selection{padding:10px;gap:5px}
+  #selection button{padding-inline:7px}
+  #link{font-size:11px}
+  #output{font-size:11px}
+  #nowNumber{font-size:13px}
+  header .wrap{gap:4px}
+  .clock{font-size:32px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M3 20 10 5l6 16L22 8l7 17M4 26h15" stroke-width="2.8"/></svg>
+    <div class="identity"><small>Open Ambilight playback</small><h1 class="truncate" id="name">Connecting to player…</h1></div>
+    <span id="output">Checking output</span>
+    <span id="link" role="status">Connecting</span>
+    <div id="safety">
+      <button id="blackout" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 20 20 4"/></svg>Blackout</button>
+      <button id="restore" hidden disabled>Restore light</button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <p id="notice" hidden role="alert"></p>
+  <p id="fault" hidden role="alert"></p>
+  <p id="black" hidden role="status">Blackout is active. The player clock is frozen.</p>
+  <p id="closed" hidden><span id="stopMessage">Playback stopped.</span> <a href="/" id="reopen" hidden>Open another package</a></p>
+  <div class="line" id="issue" role="alert" hidden><span id="error"></span><button id="dismiss">Dismiss</button></div>
+  <div class="desk">
+    <section class="control" aria-label="Playback">
+      <div class="line"><h2 id="mode">Playback</h2><span id="status">Waiting</span></div>
+      <div class="readout">
+        <div class="line time"><time id="clock" class="clock">00:00.0</time><small id="elapsed"></small></div>
+        <div id="nowNumber">Current cue</div>
+        <div id="now" aria-live="polite">Waiting for show…</div>
+        <div class="line note"><span id="age">Cue time</span><span id="mix"></span></div>
+        <div id="fadeRail" role="progressbar" aria-label="Fade" aria-valuemin="0" aria-valuemax="100"><div id="fade"></div></div>
+        <figure class="preview" title="Samples across patched pixels in fixture order. Physical output and beam coverage are not measured.">
+          <figcaption class="line"><span>Rendered preview</span><span id="lights">Waiting for frame</span></figcaption>
+          <div id="samples" class="empty" aria-hidden="true"></div>
+        </figure>
+      </div>
+      <div class="next">
+        <div class="line"><span id="nextNumber">Up next</span><span id="remaining"></span></div>
+        <div id="next">—</div>
+        <p class="note" id="detail"></p>
+      </div>
+      <div class="transport">
+        <button id="go" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4 20 12 6 20Z" fill="currentColor"/></svg>GO</button>
+        <button id="pause" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke-width="4"/></svg>Pause</button>
+        <button id="resume" hidden disabled>Resume</button>
+        <button id="back" disabled hidden>Back</button>
+        <button id="hold" disabled hidden>Hold</button>
+        <button id="stop" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" fill="currentColor"/></svg>Stop</button>
+      </div>
+      <dl class="metrics">
+        <div><dt>Frame rate</dt><dd id="fps">—</dd></div>
+        <div><dt>Frames</dt><dd id="frames">—</dd></div>
+        <div><dt>Missed deadlines</dt><dd id="missed" title="Frame deadlines missed by the player scheduler">—</dd></div>
+        <div id="pool" hidden><dt>Renderers</dt><dd id="workers">—</dd></div>
+        <div><dt>Compute p95</dt><dd id="p95" title="95th percentile of frame computation time">—</dd></div>
+      </dl>
+    </section>
+    <section class="rack" aria-label="Cue list">
+      <div class="line"><h2 id="count">Cue list</h2><button id="follow" aria-pressed="true" disabled>Follow cue</button></div>
+      <div id="scrub" hidden>
+        <div class="line note"><label for="seek">Timeline position</label><output id="at" for="seek" aria-live="off"></output></div>
+        <div class="track"><input type="range" id="seek" min="0" max="1" value="0" step="0.01" disabled><div id="ticks"></div></div>
+      </div>
+      <div id="headings"><span>Cue</span><span>Name</span><span>Start</span><span>Fade</span></div>
+      <div id="list" role="group" aria-label="Select a cue. Use arrows to move between cues."></div>
+      <div id="selection" class="line">
+        <div><div id="target" class="truncate">Select a cue</div><small id="hint"></small></div>
+        <button id="clear" hidden>Clear</button>
+        <button id="apply" disabled>Seek</button>
+      </div>
+    </section>
+  </div>
+  <section class="events">
+    <div>
+      <h2>Show file</h2>
+      <p id="patch"></p>
+      <p id="route"></p><p id="traffic" class="note"></p>
+      <p id="review"></p>
+      <p class="note" id="audio"></p>
+      <div hidden id="monitor" role="group" aria-label="Rehearsal audio">
+        <input type="file" id="song" hidden accept="audio/*">
+        <button id="attach">Link original song</button>
+        <label id="soundLevel" hidden>Volume <input id="volume" type="range" min="0" max="100" value="15"></label>
+        <button id="unlink" hidden>Unlink</button>
+        <div id="soundState" role="status">Listen in this tab only</div>
+      </div>
+      <details><summary id="digest" class="note"></summary><p class="note" id="fullHash"></p></details>
+    </div>
+    <div><h2>Player log</h2><ol id="events" tabindex="0" aria-label="Player log, newest first"></ol></div>
+  </section>
+  <footer>Closing this tab stops local monitor audio. Lighting continues while the player process is open.</footer>
+</main>
+<dialog id="confirm" aria-labelledby="question" aria-describedby="explain">
+  <h2 id="question"></h2><p id="explain"></p>
+  <div class="line"><button id="cancel" autofocus>Cancel</button><button id="accept">Confirm</button></div>
+</dialog>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const set = (id, text) => {
+  if ($(id).textContent !== String(text)) $(id).textContent = String(text);
+};
+const clock = seconds => {
+  const n = Math.max(0, Math.floor(seconds * 10 + 1e-6));
+  return String(Math.floor(n / 600)).padStart(2, '0') + ':' +
+    String(Math.floor(n / 10) % 60).padStart(2, '0') + '.' + n % 10;
+};
+const precise = seconds => {
+  const n = Math.max(0, Math.round(seconds * 100));
+  return String(Math.floor(n / 6000)).padStart(2, '0') + ':' +
+    String(Math.floor(n / 100) % 60).padStart(2, '0') + '.' + String(n % 100).padStart(2,'0');
+};
+const label = n => n > 0 ? 'Cue ' + n : 'Waiting for GO';
+const key = '__PLAYER_KEY__';
+let show, state, timer, lastLog, pending, selected, request = 0;
+let connected = false, follow = true, dragging = false, sending = false;
+const rows = [];
+
+// This optional cue monitor follows the desk. It never drives the show clock,
+// sends audio to the host, or opens a device when the player owns a DMX lease.
+const monitor = (() => {
+  let context, gain, buffer, node, origin, serial = 0;
+  function silence() {
+    if (node) {
+      node.stop();
+      node.disconnect();
+      node = undefined;
+    }
+    if (buffer) set('soundState','Ready · follows GO');
+  }
+  function clear() {
+    ++serial;
+    silence();
+    buffer = undefined;
+    if (context) void context.close().catch(()=>{});
+    context = gain = undefined;
+    $('soundLevel').hidden = $('unlink').hidden = true;
+    $('attach').hidden = false;
+    set('soundState','Listen in this tab only');
+  }
+  $('unlink').onclick = clear;
+  $('volume').oninput = () => {
+    if (gain) gain.gain.setTargetAtTime(Number($('volume').value)/100,context.currentTime,0.01);
+  };
+  $('attach').onclick = () => {
+    $('song').value = '';
+    $('song').click();
+  };
+  $('song').onchange = async () => {
+    const file = $('song').files[0];
+    if (!file || !show.recording || !connected || state.state === 'stopped') return;
+    clear();
+    const id = serial;
+    try {
+      if (file.size>256*1024*1024 || state.duration>1800) throw Error('For long recordings, use a separate audio player.');
+      $('attach').hidden = true;
+      $('unlink').hidden = false;
+      set('soundState','Checking recording…');
+      context = new AudioContext();
+      const device = context;
+      await device.resume();
+      if (serial !== id) return;
+      const bytes = await file.arrayBuffer();
+      if (serial !== id) return;
+      const sha = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+      if (serial !== id) return;
+      const hash = Array.from(sha,n=>n.toString(16).padStart(2,'0')).join('');
+      if (hash !== show.recording) throw Error('File mismatch. Choose the original recording.');
+      const decoded = await device.decodeAudioData(bytes);
+      if (serial !== id) return;
+      if (Math.abs(decoded.duration-state.duration)>.13) throw Error('Song and show lengths differ.');
+      gain = device.createGain();
+      gain.gain.value = Number($('volume').value)/100;
+      gain.connect(device.destination);
+      buffer = decoded;
+      $('soundLevel').hidden = false;
+      $('attach').hidden = true;
+      set('soundState','Ready · follows GO');
+      if (!sending) schedule(0);
+    } catch(error) {
+      if (serial !== id) return;
+      clear();
+      set('soundState',error.message || 'Unable to open this song.');
+    }
+  };
+  function followClock(s) {
+    $('monitor').hidden = !show?.recording || !!s?.bridge || s?.state === 'stopped';
+    if ($('monitor').hidden) { if (context) clear(); return; }
+    $('attach').disabled = !connected;
+    if (!buffer) return;
+    if (!connected || !s || s.state !== 'playing' || s.blackout) return silence();
+    if (context.state !== 'running') {
+      clear();
+      set('soundState','Audio interrupted. Relink the song.');
+      return;
+    }
+    const t = context.currentTime;
+    const at = s.time + Math.min(.25,s.sampleAge || 0) + (context.baseLatency || 0) + (context.outputLatency || 0);
+    if (at>=buffer.duration) return silence();
+    if (node && Math.abs(t - origin - at) < 0.065) return;
+    silence();
+    node = context.createBufferSource();
+    node.buffer = buffer;
+    node.connect(gain);
+    origin = t - at;
+    node.start(0, at);
+    set('soundState','Playing · this tab only');
+  }
+  addEventListener('pagehide',clear);
+  return { followClock, silence };
+})();
+
+async function api(path, body) {
+  const headers = {'X-Player-Key':key};
+  const options = {headers, redirect:'error', cache:'no-store', mode:'same-origin',
+    signal:AbortSignal.timeout(body ? 3500 : 1900)};
+  if (body) {
+    headers['Content-Type'] = 'application/json';
+    options.method = 'POST';
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch('/api/' + path, options);
+  const data = await response.json();
+  if (!response.ok) {
+    const error = Error(data.error || 'Request rejected.');
+    error.rejected = true;
+    throw error;
+  }
+  return data;
+}
+
+function trackFocus(index) {
+  const first = $('list').querySelector('[tabindex="0"]');
+  if (first) first.tabIndex = -1;
+  rows[index].tabIndex = 0;
+}
+function buildList() {
+  set('name', show.name);
+  $('name').title = show.name;
+  document.title = show.name + ' • Open Ambilight playback';
+  set('count', 'Cue list (' + show.cues.length + ')');
+  set('patch', show.fixtures + ' fixtures across ' + show.universes.length +
+    (show.universes.length === 1 ? ' universe' : ' universes'));
+  $('patch').title = 'Universes ' + show.universes.join(', ');
+  set('review', show.review ? 'Review fixture modes before using this patch.' : '');
+  $('review').hidden = !show.review;
+  const source = {clock:'Show clock', nightfall:'Nightfall', recording:'Recording analysis'};
+  set('audio', Object.hasOwn(source,show.audio) ? source[show.audio] : show.audio || 'No recording');
+  set('digest', 'Package ' + show.digest.slice(0,16));
+  set('fullHash', show.digest);
+  const fragment = document.createDocumentFragment();
+  for (const [i, cue] of show.cues.entries()) {
+    const row = document.createElement('button');
+    row.className = 'cue';
+    row.tabIndex = i ? -1 : 0;
+    row.title = cue.name;
+    row.setAttribute('aria-pressed', 'false');
+    row.setAttribute('aria-label', label(i+1) + ', ' + cue.name + ', at ' + precise(cue.time) + ', fade ' + cue.fade + ' seconds');
+    for (const value of [i+1, cue.name, precise(cue.time), Number(cue.fade.toFixed(2)) + ' s']) {
+      const cell = document.createElement('span');
+      cell.className = 'truncate';
+      cell.textContent = value;
+      row.append(cell);
+    }
+    row.onclick = () => {
+      trackFocus(i);
+      if (state?.state !== 'stopped') choose(i, cue.time);
+    };
+    row.onkeydown = event => {
+      const jump = {ArrowUp:i-1, ArrowDown:i+1, Home:0, End:rows.length-1}[event.key];
+      if (jump === undefined) return;
+      event.preventDefault();
+      const to = Math.max(0, Math.min(rows.length-1, jump));
+      trackFocus(to);
+      rows[to].focus({preventScroll:true});
+      center(rows[to]);
+    };
+    rows.push(row);
+    fragment.append(row);
+  }
+  $('list').append(fragment);
+  $('follow').disabled = false;
+}
+function center(row) {
+  if (!row) return;
+  const list = $('list');
+  const height = row.offsetHeight;
+  list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top -
+    Math.floor((list.clientHeight - height) / (2 * height)) * height;
+}
+function setFollow(value) {
+  follow = value;
+  $('follow').setAttribute('aria-pressed',String(value));
+  if (value && state) center(rows[(state.cue || state.next)-1]);
+}
+$('follow').onclick = () => setFollow(!follow);
+for (const name of ['wheel','touchmove']) $('list').addEventListener(name, () => setFollow(false), {passive:true});
+
+function selectRow(old, next, role) {
+  if (old === next) return;
+  const a = rows[old-1], b = rows[next-1];
+  if (a) a.classList.remove(role);
+  if (b) b.classList.add(role);
+  if (role === 'current') {
+    if (a) a.removeAttribute('aria-current');
+    if (b) b.setAttribute('aria-current','step');
+  }
+}
+function choose(i, time) {
+  if (selected) rows[selected.index].setAttribute('aria-pressed','false');
+  selected = i == null ? undefined : {index:i, time};
+  if (selected) rows[i].setAttribute('aria-pressed','true');
+  controls();
+}
+$('seek').onpointerdown = () => { dragging = true; };
+for (const name of ['pointerup','pointercancel']) window.addEventListener(name, () => { dragging = false; });
+$('seek').oninput = () => {
+  const t = Number($('seek').value);
+  choose(Math.max(0, show.cues.findLastIndex(c => c.time <= t)), t);
+};
+$('clear').onclick = () => choose();
+
+function controls() {
+  if (!state) return;
+  const stack = state.mode === 'stack';
+  const stopped = state.state === 'stopped';
+  const paused = state.state === 'paused';
+  const playing = state.state === 'playing';
+  const unavailable = stopped || !connected || sending;
+  const frozen = unavailable || state.manualBlackout || !!state.fault;
+  const stopDisabled = stopped || !connected || sending === 'stop';
+  $('stop').disabled = stopDisabled;
+  $('blackout').hidden = state.manualBlackout && !stopped && sending !== 'restore';
+  $('blackout').disabled = stopDisabled || sending === 'blackout';
+  $('restore').hidden = !$('blackout').hidden;
+  $('restore').disabled = unavailable || !!state.fault;
+  $('go').disabled = frozen || (stack ? !state.next : paused || playing || state.state === 'ended' || state.time >= state.duration);
+  $('back').hidden = $('hold').hidden = !stack;
+  $('back').disabled = frozen || state.cue <= 1 || state.state === 'ready';
+  $('hold').disabled = frozen || !state.automatic;
+  $('pause').hidden = paused;
+  $('pause').disabled = frozen || !playing;
+  $('resume').hidden = !paused;
+  $('resume').disabled = frozen || !paused;
+  $('scrub').hidden = stack;
+  $('seek').disabled = frozen;
+  if (!stack && !dragging) {
+    const t = selected?.time ?? state.time;
+    $('seek').value = t;
+    set('at', precise(t) + ' / ' + precise(state.duration));
+  } else if (dragging && selected) set('at', precise(selected.time) + ' / ' + precise(state.duration));
+  $('clear').hidden = !selected;
+  $('apply').disabled = frozen || !selected;
+  set('apply', stack ? 'Set standby' : 'Seek');
+  if (selected) {
+    const cue = show.cues[selected.index];
+    set('target',label(selected.index+1) + '  ' + cue.name);
+    set('hint', stack ? (state.automatic ? 'Cancels pending auto advance' : 'Plays on the next GO') :
+      (playing ? 'Jump during playback to ' : 'Jump to ') + precise(selected.time));
+  } else {
+    set('target',stopped ? 'Show stopped' : 'Select a cue');
+    set('hint',stopped ? 'Read only' : stack ? 'Choose the next GO' : 'Or move the timeline slider');
+  }
+  $('accept').disabled = pending === 'stop' ? stopDisabled : unavailable;
+}
+// The player supplies RGB samples in patch order. Never imply a live frame
+// when the link is down, or hold a previous look during blackout.
+const pixels = Array.from({length:60}, () => document.createElement('i'));
+function preview(s) {
+  const dark = s?.blackout || s?.state === 'stopped';
+  const colors = s?.monitor;
+  const valid = Array.isArray(colors) && colors.length === pixels.length &&
+    colors.every(color => /^#[0-9a-f]{6}$/i.test(color));
+  const strip = $('samples');
+  if (!dark && !valid) {
+    if (strip.childElementCount) strip.replaceChildren();
+    strip.classList.add('empty');
+    set('lights', s ? 'Awaiting samples' : 'No signal');
+    return;
+  }
+  if (!strip.childElementCount) strip.append(...pixels);
+  strip.classList.remove('empty');
+  for (let i = 0; i < pixels.length; i++) {
+    const color = dark ? '#000000' : colors[i];
+    if (pixels[i].dataset.hex !== color) {
+      pixels[i].style.backgroundColor = color;
+      pixels[i].dataset.hex = color;
+      pixels[i].title = 'Sample ' + (i + 1) + '  ' + color;
+    }
+  }
+  const lit = dark ? 0 : s.lit;
+  set('lights', Number.isInteger(lit) ? lit + ' / ' + show.fixtures + ' lit' : 'Fixture order');
+}
+function render(s) {
+  const before = state;
+  const stack = s.mode === 'stack';
+  const stopped = s.state === 'stopped';
+  if (!before) {
+    if (!stack) {
+      $('seek').max = s.duration;
+      for (const cue of show.cues) {
+        const tick = document.createElement('i');
+        tick.style.left = (100*cue.time / Math.max(s.duration,.001)) + '%';
+        $('ticks').append(tick);
+      }
+    }
+    document.body.classList.toggle('stack',stack);
+
+  }
+  connected = true;
+  state = s;
+  try { monitor.followClock(s); }
+  catch { monitor.silence(); set('soundState','Monitor unavailable. Unlink and reconnect the song.'); }
+  document.body.classList.add('online');
+  document.body.classList.remove('offline');
+  document.body.classList.toggle('dark',s.blackout);
+  set('mode', stack ? 'Cue stack' : s.detail?.startsWith('Timeline') ? s.detail : 'Timeline');
+  set('link','Connected');
+  $('notice').hidden = true;
+  $('black').hidden = !s.manualBlackout || stopped;
+  $('closed').hidden = !stopped;
+  $('reopen').hidden = !stopped || !s.reload;
+  if (stopped) set('stopMessage',s.releasePending ? 'Stopping the show. Waiting for bridge release.' :
+    s.reload ? 'Playback stopped.' : 'Playback stopped. Restart the player to repeat this show.');
+  $('fault').hidden = !s.fault;
+  set('fault', s.fault || '');
+  const bridge = s.bridge != null;
+  $('output').classList.toggle('armed',bridge && !stopped);
+  set('output', s.fault && bridge ? 'Bridge fault' : s.releasePending ? 'Releasing' :
+    stopped ? 'Stopped' : !bridge ? 'Rehearsal' : s.outputActive ? 'Bridge active' : 'Bridge armed');
+  set('route',bridge ? s.bridge : 'No hardware output');
+  $('traffic').hidden = !bridge || s.sent == null;
+  if (bridge) set('traffic','Bridge frames sent ' + (s.sent ?? 0).toLocaleString() +
+    ' • Skipped ' + (s.skipped ?? 0).toLocaleString());
+  set('status', s.manualBlackout ? 'Clock frozen • Blackout' :
+    s.state[0].toUpperCase() + s.state.slice(1) + (s.blackout ? ' • Blackout' : ''));
+  set('clock',clock(s.time));
+  set('elapsed', stack ? 'Stack time' : 'of ' + precise(s.duration));
+  const waiting = stack && s.state === 'ready';
+  set('nowNumber',waiting ? 'Ready for GO' : label(s.cue));
+  set('now',waiting ? 'Standing by' : (show.cues[s.cue-1]?.name ?? 'Stopped'));
+  set('age','Cue time ' + clock(s.age));
+  preview(s);
+  const mix = Math.round(100*s.mix);
+  set('mix', 'Fade ' + mix + '%');
+  $('fade').style.transform = 'scaleX(' + s.mix + ')';
+  $('fadeRail').setAttribute('aria-valuenow', mix);
+  $('now').title = $('now').textContent;
+  set('nextNumber',s.next ? (stack ? 'Standby ' : 'Next cue ') + s.next : 'Up next');
+  set('next',show.cues[s.next-1]?.name ?? 'No further cues');
+  $('next').title = $('next').textContent;
+  const until = s.remaining ?? (stack ? null : show.cues[s.next-1]?.time - s.time);
+  set('remaining',stopped || !s.next ? '' : until != null ?
+    (stack && s.automatic ? 'Auto in ' : 'In ') + clock(until) : s.automatic ? 'Automatic' : 'On GO');
+  set('detail',stack ? s.detail : s.state === 'ended' ? 'Seek to replay the timeline.' :
+    s.next ? 'Starts at ' + precise(show.cues[s.next-1].time) : '');
+  selectRow(before?.cue,s.cue,'current');
+  selectRow(before?.next,s.next,'target');
+  if (follow && (!before || before.cue !== s.cue) && !$('list').contains(document.activeElement)) {
+    const i = (s.cue || s.next)-1;
+    center(rows[i]);
+    if (rows[i]) trackFocus(i);
+  }
+  set('fps',s.fps.toFixed(1) + ' / ' + show.rate);
+  set('frames',s.frames.toLocaleString());
+  set('missed',s.missed.toLocaleString());
+  $('missed').classList.toggle('warn',s.missed>0);
+  set('p95',s.p95.toFixed(2) + ' ms');
+  $('p95').classList.toggle('warn',s.p95 >= 1000/show.rate);
+  $('pool').hidden = s.renderers == null;
+  if (s.renderers != null) {
+    const total = s.redundant ? 2 : 1;
+    set('workers',s.renderers + ' / ' + total);
+    $('workers').classList.toggle('warn',!stopped && s.renderers<total);
+  }
+  const log = JSON.stringify(s.log);
+  if (log !== lastLog) {
+    lastLog = log;
+    const lines = s.log.length ? [...s.log].reverse() : ['No events yet.'];
+    $('events').replaceChildren(...lines.map(text => {
+      const li = document.createElement('li');
+      li.textContent = text;
+      return li;
+    }));
+  }
+  if (pending && (stopped || pending === 'restore' && !s.manualBlackout)) $('confirm').close();
+  if (stopped && selected) choose();
+  controls();
+}
+function offline(error) {
+  connected = false;
+  monitor.followClock();
+  preview();
+  document.body.classList.remove('online');
+  document.body.classList.add('offline');
+  if (pending) $('confirm').close();
+  $('black').hidden = $('closed').hidden = $('fault').hidden = true;
+  set('link','Offline');
+  set('status','Last known state');
+  set('output','Output unknown');
+  $('output').classList.remove('armed');
+  set('notice','Player connection lost. Playback may continue. Check the player terminal. ' +
+    (error.rejected ? error.message + ' Reopen the player link.' : 'Retrying…'));
+  $('notice').hidden = false;
+  controls();
+}
+function schedule(delay = 250) {
+  clearTimeout(timer);
+  timer = setTimeout(poll,delay);
+}
+async function poll() {
+  if (sending) return;
+  const id = ++request;
+  try {
+    if (!show) {
+      const data = await api('show');
+      if (id !== request) return;
+      show = data;
+      buildList();
+    }
+    const s = await api('state');
+    if (id === request) render(s);
+  } catch (error) {
+    if (id === request) offline(error);
+  } finally {
+    if (id === request && !(state?.state === 'stopped' && state.reload)) {
+      schedule(!connected ? 1100 : state?.state === 'stopped' ? 750 : 250);
+    }
+  }
+}
+
+async function send(action, value) {
+  if (!connected || !state || state.state === 'stopped') return;
+  // Stop and blackout can preempt a pending GO. Only the newest reply owns the desk.
+  if (sending && action !== 'stop' && action !== 'blackout') return;
+  clearTimeout(timer);
+  const id = ++request;
+  sending = action;
+  if (['pause','blackout','stop'].includes(action)) monitor.silence();
+  const previousFocus = document.activeElement;
+  controls();
+  $('issue').hidden = true;
+  const target = selected;
+  try {
+    const s = await api('command',{action, value, revision:state.revision, cue:state.cue});
+    if (id !== request) return;
+    if ((action === 'seek' || action === 'load') && target === selected) choose();
+    render(s);
+  } catch (error) {
+    if (id !== request) return;
+    if (!error.rejected) offline(error);
+    set('error',error.rejected ? error.message : 'Command unconfirmed. Check the player before trying again.');
+    $('issue').hidden = false;
+  } finally {
+    if (id !== request) return;
+    sending = false;
+    controls();
+    if (document.activeElement === document.body && previousFocus instanceof HTMLButtonElement &&
+        !previousFocus.disabled && !previousFocus.hidden && connected) {
+      previousFocus.focus({preventScroll:true});
+    }
+    if (state?.state !== 'stopped' || !state.reload) schedule(0);
+  }
+}
+$('dismiss').onclick = () => { $('issue').hidden = true; };
+for (const action of ['go','pause','resume','back','hold','blackout']) {
+  $(action).onclick = () => send(action);
+}
+$('apply').onclick = () => {
+  if (!selected) return;
+  if (state.mode === 'stack') send('load', selected.index+1);
+  else send('seek', selected.time);
+};
+function ask(action) {
+  const stop = action === 'stop';
+  pending = action;
+  set('question',stop ? 'Stop this show?' : 'Restore lighting?');
+  set('explain',stop ? 'Stop ends this playback session. You will need to load the show again to run it.' :
+    (state.state === 'playing' ? 'The clock and lighting will resume. Check the current cue before restoring.' :
+     state.state === 'paused' ? 'Lighting will return to the paused cue. The clock will stay paused.' :
+     'The player will remain dark until playback starts.'));
+  set('accept',stop ? 'Stop show' : 'Restore light');
+  $('accept').classList.toggle('danger', stop);
+  controls();
+  $('confirm').showModal();
+}
+$('stop').onclick = () => ask('stop');
+$('restore').onclick = () => ask('restore');
+$('cancel').onclick = () => $('confirm').close();
+$('confirm').onclose = () => { pending = undefined; };
+$('accept').onclick = () => {
+  const action = pending;
+  $('confirm').close();
+  if (action) send(action);
+};
+document.addEventListener('keydown',event => {
+  if (event.repeat && (event.key === 'Enter' || event.key === ' ') && event.target.closest('button')) {
+    event.preventDefault();
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !sending && state?.state !== 'stopped') {
+    connected = false;
+    document.body.classList.remove('online');
+    set('link','Checking link');
+    if (pending) $('confirm').close();
+    controls();
+    schedule(0);
+  }
+});
+window.addEventListener('resize', () => {
+  if (state && follow && !$('list').contains(document.activeElement)) center(rows[(state.cue || state.next)-1]);
+});
+poll();
+</script>
+</body>
+</html>

@@ -47,12 +47,17 @@ export function keepBeatOffset(
 
 /** StudioAudio has already hashed the bytes before decoding. Use only that
  * digest to reattach a recording. Never persist paths, labels or local IDs. */
-export function savedTiming(audio: Source, scanned?: number): Pick<Show, 'beatOffset' | 'beatSha256'> {
+export function savedTiming(
+  audio: Source & Partial<Pick<StudioAudio, 'playerTrack'>>,
+  scanned?: number,
+): Pick<Show, 'beatOffset' | 'beatSha256'> {
   const beatOffset = keepBeatOffset(audio, scanned);
   const beatSha256 =
     beatOffset !== undefined && audio.source === 'file' && audio.pickedFile
       ? reference(audio.pickedFile).sha256
-      : undefined;
+      : beatOffset !== undefined && audio.playerTrack?.bins
+        ? audio.playerTrack.beatSha256
+        : undefined;
   return { beatOffset, beatSha256 };
 }
 

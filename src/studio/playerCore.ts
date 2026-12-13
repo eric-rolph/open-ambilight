@@ -1,0 +1,242 @@
+import type { AudioAnalysisFrame } from '../types';
+import { CueStack } from './cueStack';
+import { ShowEngine, type Frame } from './engine';
+import { PlaybackRack } from './executorRuntime';
+import { clamp, cueAt, validateShow, type Show } from './model';
+import { buildPatch, type Patch } from './patch';
+
+export type PlayerMode = 'timeline' | 'stack';
+type State = 'ready' | 'playing' | 'paused' | 'ended' | 'stopped';
+
+/**
+ * One detached show, driven only by a monotonic host clock (milliseconds).
+ * Track time, elapsed stack time and audio probe positions are in seconds.
+ * Frames are borrowed until the next tick. The caller owns all transport I/O.
+ */
+export class PlayerCore {
+  readonly patch: Patch;
+  private readonly show: Show;
+  private readonly engine = new ShowEngine();
+  private readonly stack?: CueStack;
+  private readonly take?: PlaybackRack;
+  // The 3D preview has its own yoke positions (including audience looks).
+  // Only the physical aim map can cross the player boundary.
+  private readonly output: Frame = { rgb: this.engine.frame.rgb, aim: this.engine.outputAim };
+  private readonly dark: Frame = { rgb: new Map(), aim: this.engine.outputAim, fxTime: -1 };
+  private state: State = 'ready';
+  private manualBlackout = false;
+  private lastMs = 0;
+  private originMs = 0;
+  private timeline = 0;
+  private motionMs = 0;
+  private dirty = true;
+
+  constructor(
+    show: Show,
+    readonly mode: PlayerMode,
+    private readonly audioAt: (seconds: number) => AudioAnalysisFrame,
+  ) {
+    if (mode !== 'timeline' && mode !== 'stack') throw Error('Choose timeline or stack playback.');
+    this.show = validateShow(structuredClone(show));
+    this.patch = buildPatch(this.show.fixtures);
+    if (!this.patch.valid) throw Error('Invalid player patch. ' + this.patch.errors[0]);
+    if (mode === 'stack') {
+      this.stack = new CueStack(this.show.cues);
+      this.stack.tick(0, this.show.bpm); // Prime beat countdowns before the first GO.
+    } else if (this.show.take?.length) this.take = new PlaybackRack();
+    this.engine.prepare(this.show.fixtures);
+    for (const [id, rgb] of this.output.rgb) this.dark.rgb.set(id, new Uint8Array(rgb.length));
+  }
+
+  private get blackout() {
+    return (
+      this.manualBlackout || this.state === 'ready' || this.state === 'ended' || this.state === 'stopped'
+    );
+  }
+
+  private get time() {
+    return this.stack?.time ?? this.timeline;
+  }
+
+  private get current() {
+    return this.stack?.current ?? cueAt(this.show.cues, this.timeline);
+  }
+
+  private mix(i: number) {
+    if (this.stack) return this.stack.mix;
+    const cue = this.show.cues[i];
+    return i && cue.fade ? clamp((this.timeline - cue.time) / cue.fade) : 1;
+  }
+
+  status() {
+    const i = this.current;
+    const cue = this.show.cues[i];
+    const done = this.state === 'stopped' || this.state === 'ended';
+    const next = this.stack?.next ?? i + 1;
+    const standby = !done && this.show.cues[next];
+    return {
+      state: this.state,
+      mode: this.mode,
+      cue: i + 1,
+      name: cue.name,
+      next: standby ? next + 1 : 0,
+      time: this.time,
+      duration: this.show.duration,
+      age: this.stack?.age ?? this.timeline - cue.time,
+      mix: this.mix(i),
+      automatic: !done && !!this.stack?.automatic,
+      remaining: !standby ? null : this.stack ? this.stack.remaining : standby.time - this.timeline,
+      detail: done
+        ? this.state
+        : (this.stack?.status ?? (this.take ? 'Timeline with recorded take' : 'Timeline')),
+      blackout: this.blackout,
+      manualBlackout: this.manualBlackout,
+    };
+  }
+
+  private checkClock(nowMs: number) {
+    if (!Number.isFinite(nowMs) || nowMs < this.lastMs)
+      throw Error('Player timestamps must be finite, nonnegative and monotonic.');
+  }
+
+  // The running timeline uses an absolute anchor, so dropped frames never
+  // stretch a song. The motor clock excludes paused time and does not seek.
+  private advance(nowMs: number, sample = false) {
+    if (this.state !== 'playing' || this.manualBlackout || nowMs === this.lastMs) return;
+    const delta = nowMs - this.lastMs;
+    let audio: AudioAnalysisFrame | undefined;
+    if (this.stack) {
+      if (sample) audio = this.audioAt(this.stack.time + delta / 1000);
+      this.stack.tick(nowMs, this.show.bpm, audio);
+      if (this.stack.paused) {
+        // CueStack deliberately suspends automatic calls after a long stall.
+        this.state = 'paused';
+        return;
+      }
+    } else {
+      this.timeline = Math.min(this.show.duration, (nowMs - this.originMs) / 1000);
+      if (this.timeline >= this.show.duration) this.state = 'ended';
+    }
+    this.motionMs += delta;
+    this.dirty = true;
+    return audio;
+  }
+
+  private start(nowMs: number) {
+    if (this.stack) this.stack.resume(nowMs);
+    else {
+      if (this.timeline >= this.show.duration) throw Error('Seek before the end of the timeline to play.');
+      this.originMs = nowMs - this.timeline * 1000;
+    }
+    this.state = 'playing';
+  }
+
+  command(action: string, nowMs: number, value?: number) {
+    this.checkClock(nowMs);
+    if (this.state === 'stopped') throw Error('Player stopped. Start a new player.');
+    if (action !== 'seek' && action !== 'load' && value !== undefined)
+      throw Error('Only seek and load take a value.');
+    if (this.manualBlackout && !['blackout', 'restore', 'stop'].includes(action))
+      throw Error('Restore the blackout before changing playback.');
+    const stack = this.stack;
+    switch (action) {
+      case 'stop':
+        this.state = 'stopped';
+        this.manualBlackout = false;
+        break;
+      case 'blackout':
+        this.advance(nowMs);
+        if (stack?.started) stack.pause();
+        this.manualBlackout = true;
+        break;
+      case 'restore':
+        if (!this.manualBlackout) throw Error('No manual blackout to restore.');
+        if (this.state === 'playing') this.start(nowMs);
+        this.manualBlackout = false;
+        break;
+      case 'pause':
+        if (this.state !== 'playing') throw Error('Pause requires active playback.');
+        this.advance(nowMs);
+        stack?.pause();
+        if (this.state === 'playing') this.state = 'paused';
+        break;
+      case 'resume':
+        if (this.state !== 'paused') throw Error('Resume requires paused playback.');
+        this.start(nowMs);
+        break;
+      case 'seek':
+        if (stack) throw Error('Seek is only available on the timeline.');
+        if (value === undefined || !Number.isFinite(value) || value < 0 || value > this.show.duration)
+          throw Error('Seek to a time within the show in seconds.');
+        if (this.state === 'playing') this.motionMs += nowMs - this.lastMs;
+        if (this.state === 'ended') this.state = 'ready';
+        if (this.state === 'playing' && value === this.show.duration) this.state = 'ended';
+        this.timeline = value;
+        this.originMs = nowMs - value * 1000;
+        this.dirty = true;
+        break;
+      case 'load':
+        if (!stack) throw Error('Load is only available in stack mode.');
+        if (value === undefined || !Number.isInteger(value) || !stack.load(value - 1))
+          throw Error('Load a cue number from 1 to ' + this.show.cues.length + '.');
+        // Cancel the previous automatic trigger before advancing the clock.
+        this.advance(nowMs);
+        break;
+      case 'hold':
+        if (!stack?.hold()) throw Error('Hold requires a pending automatic stack cue.');
+        this.advance(nowMs);
+        break;
+      case 'back':
+      case 'go':
+        if (!stack) {
+          if (action === 'back') throw Error('Back is only available in stack mode.');
+          if (this.state === 'playing') throw Error('Timeline is already playing.');
+          this.start(nowMs);
+          break;
+        }
+        // CueStack samples the outgoing age itself. Ticking first could call
+        // an automatic cue and then skip it on the same manual GO.
+        if (action === 'back' ? !stack.back(nowMs) : !stack.go(nowMs))
+          throw Error(action === 'back' ? 'No previous stack cue.' : 'No next stack cue. Load a cue first.');
+        if (this.state === 'playing') this.motionMs += nowMs - this.lastMs;
+        this.state = 'playing';
+        this.dirty = true;
+        break;
+      default:
+        throw Error('Unknown player command.');
+    }
+    this.lastMs = nowMs;
+  }
+
+  tick(nowMs: number): Frame {
+    this.checkClock(nowMs);
+    const sample = this.advance(nowMs, true);
+    this.lastMs = nowMs;
+    if (this.blackout) return this.dark;
+    if (!this.dirty) return this.output;
+    const { show, stack, time } = this;
+    const i = this.current;
+    const cue = show.cues[i];
+    const previous = show.cues[stack?.previous ?? i - 1];
+    const age = stack?.age ?? time - cue.time;
+    const fxTime = stack ? cue.time + age : time;
+    const frame = this.engine.render({
+      show,
+      cue,
+      time,
+      cueAge: age,
+      previous,
+      previousAge: stack?.previousAge ?? (previous ? time - previous.time : undefined),
+      mix: this.mix(i),
+      recall: stack?.recall,
+      motionTime: this.motionMs / 1000,
+      audio: sample ?? this.audioAt(time),
+      blackout: false,
+      executors: this.take?.read(show, time),
+      fxTime: stack && fxTime >= (show.cues[i + 1]?.time ?? show.duration) ? -1 : fxTime,
+    });
+    this.output.fxTime = frame.fxTime;
+    this.dirty = false;
+    return this.output;
+  }
+}

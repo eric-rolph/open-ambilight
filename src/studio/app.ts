@@ -550,10 +550,12 @@ function commit(redraw = true, rig = false) {
   if (redraw) render();
   else historyButtons();
 }
-function replace(next: Show) {
+function replace(next: Show, player?: Awaited<ReturnType<typeof import('./playerPackage').unpackPlayer>>) {
   notLive();
   s = history.show = validateShow(next);
   resetScene();
+  if (player) audio.usePlayerTrack(player.plan, player.bins);
+  else audio.clearPlayerTrack();
   follow = true;
   current = 0;
   if (audio.seekable) audio.seek(0);
@@ -792,7 +794,9 @@ function stackBlocked() {
 function withMusic() {
   return !!(
     stack &&
-    ((stackExample && audio.source === 'demo') || (calls.recording && audio.seekable)) &&
+    ((stackExample && audio.source === 'demo') ||
+      !!audio.playerTrack?.bins ||
+      (calls.recording && audio.seekable)) &&
     !run &&
     !stack.started &&
     !audio.playing &&
@@ -1082,6 +1086,22 @@ function load(type: string, accept: string) {
         return;
       }
       notLive();
+      if (type === 'show' && /\.oap$/i.test(f.name)) {
+        const start = editNumber;
+        const { unpackPlayer, PLAYER_LIMIT } = await import('./playerPackage');
+        if (f.size > PLAYER_LIMIT) throw Error('This file exceeds the player import limit.');
+        const player = await unpackPlayer(new Uint8Array(await f.arrayBuffer()));
+        if (editNumber !== start || run || chase || auditionPlan || calls.recording || playbacks.rehearsing)
+          throw Error('The session changed. Finish playback or editing before opening the snapshot.');
+        replace(player.plan.show, player);
+        toast(
+          player.plan.audio === 'recording'
+            ? 'Editable show and music analysis loaded. Relink the original track to hear audio.'
+            : 'Editable player snapshot loaded. Save another player file after editing.',
+          5500,
+        );
+        return;
+      }
       if (f.size > (type === 'mvr' ? 128 : 16) * 1024 * 1024)
         throw Error('This file exceeds the import limit.');
       if (type === 'show') {
@@ -2154,9 +2174,11 @@ function assist() {
     input:
       source?.live && !source.synced
         ? 'Live snapshot through ' + clock(show.duration, true) + '. Apply keeps only this recorded interval.'
-        : audio.source === 'demo'
-          ? 'Demo cues use their own beat and energy. The song transport stays in place.'
-          : 'Loop uses the current audio input. Choose Follow to synchronize with playback.',
+        : audio.playerTrack?.bins
+          ? 'Choose Follow to preview against the saved recording analysis. Relink the song to hear it.'
+          : audio.source === 'demo'
+            ? 'Demo cues use their own beat and energy. The song transport stays in place.'
+            : 'Loop uses the current audio input. Choose Follow to synchronize with playback.',
     close() {
       auditionPlan = undefined;
       rehearsal = undefined;
@@ -2566,6 +2588,7 @@ async function act(action: string) {
   if (
     [
       'tour',
+      'independent',
       'models',
       'changes',
       'circuits',
@@ -2828,7 +2851,7 @@ async function act(action: string) {
     }
     case 'open':
       notLive();
-      return load('show', '.json');
+      return load('show', '.json,.oap');
     case 'save':
       download(s.name + '.show.json', JSON.stringify(mode === 'live' ? playbacks.materialize() : s, null, 2));
       return;
@@ -3088,6 +3111,12 @@ async function act(action: string) {
       return director?.stopScoring();
     case 'aiWrite':
       return director?.design(true);
+    case 'independent': {
+      notLive();
+      const { openPlayerPanel } = await import('./playerPanel');
+      notLive();
+      return openPlayerPanel(mode === 'live' ? playbacks.materialize() : s, audio);
+    }
     case 'preflight':
       return openPreflight(
         mode === 'live' ? playbacks.materialize() : s,
@@ -3780,7 +3809,11 @@ function tick(now: number) {
     if (stackBlocked()) {
       if (stack.started && !stack.paused) stack.pause();
     } else if (
-      stack.tick(now, audio.bpm || s.bpm, audio.playing && !audio.silentClock ? analysis : undefined)
+      stack.tick(
+        now,
+        audio.bpm || s.bpm,
+        audio.playing && (!audio.silentClock || audio.playerTrack?.bins) ? analysis : undefined,
+      )
     ) {
       updateCurrent(stack.current);
       calls.log(stack.current, t, 'auto');
@@ -3958,7 +3991,9 @@ function tick(now: number) {
           ? 'External timecode'
           : !audio.seekable
             ? audio.inputStatus
-            : audio.title + ' · ' + (audio.source === 'demo' ? 'Demo' : audio.source);
+            : audio.silentClock
+              ? audio.title + ' · Silent'
+              : audio.title + ' · ' + (audio.source === 'demo' ? 'Demo' : audio.source);
   }
 }
 if (matchMedia('(prefers-reduced-motion: reduce)').matches) audio.pause();

@@ -9,6 +9,8 @@ import type { AudioAnalysisFrame } from '../types';
 import { DEMO_RATE, NIGHTFALL_LENGTH, Nightfall } from './nightfall';
 import { PCInput } from './pcAudio';
 import { identifyAudio } from './audioIdentity';
+import type { PlayerPlan } from './playerPackage';
+import { createPlayerProbe, PLAYER_AUDIO_BINS } from './playerAudio';
 
 export type StudioSource = 'demo' | 'file' | 'mic' | 'system' | 'bridge' | 'spotify';
 export const isLauncher = () => globalThis.location?.origin === 'http://127.0.0.1:5191';
@@ -127,6 +129,16 @@ class Playback {
 export class StudioAudio {
   private score = new Nightfall();
   private clockTrack = false;
+  private snapshot?: {
+    mode: PlayerPlan['mode'];
+    beatSha256?: string;
+    bins?: Uint8Array;
+    gain: number;
+    sample?: ReturnType<typeof createPlayerProbe>;
+  };
+  get playerTrack() {
+    return this.snapshot;
+  }
   private picked?: File;
   get pickedFile() {
     return this.picked;
@@ -362,6 +374,61 @@ export class StudioAudio {
     }
   }
 
+  /** A checked player snapshot has no monitor audio. Keep its spectrum in this
+   * session so the timeline and Director can use it through successive edits. */
+  usePlayerTrack({ show, mode, audio, sensitivity }: PlayerPlan, bins: Uint8Array) {
+    const recording = audio === 'recording';
+    const sample = recording ? createPlayerProbe(bins, sensitivity) : undefined;
+    this.pause();
+    this.release();
+    this.picked = undefined;
+    this.source = 'demo';
+    this.muted = true;
+    this.clockTrack = audio !== 'nightfall';
+    this.title = recording ? 'Recorded analysis' : this.clockTrack ? 'Show clock' : titles.demo;
+    this.position = 0;
+    this.repeat = false;
+    this.length = this.clockTrack ? show.duration : NIGHTFALL_LENGTH;
+    this.last = EMPTY_AUDIO_ANALYSIS;
+    this.taps = [];
+    this.sensitivity = sensitivity;
+    this.override = 0;
+    this.setBpm(show.bpm);
+    this.beatOffset = show.beatOffset ?? 0;
+    this.snapshot = {
+      mode,
+      beatSha256: show.beatSha256,
+      bins: recording ? bins : undefined,
+      gain: sensitivity,
+      sample,
+    };
+    this.peaks = this.clockTrack ? new Float32Array(PEAK_COUNT) : scorePeaks(this.score);
+    if (recording) {
+      // Draw a summary of the spectrum in the ruler. Bound the cost even for multi-hour files.
+      const frames = bins.length / PLAYER_AUDIO_BINS;
+      const stride = Math.max(1, Math.floor(frames / (PEAK_COUNT * 16)));
+      for (let i = 0; i < frames; i += stride) {
+        let energy = 0;
+        const start = i * PLAYER_AUDIO_BINS;
+        for (let k = 0; k < 64; k++) energy += bins[start + k] ** 2;
+        const x = Math.floor((i * PEAK_COUNT) / frames);
+        this.peaks[x] = Math.max(this.peaks[x], Math.sqrt(energy / 64) / 255);
+      }
+    }
+  }
+
+  clearPlayerTrack() {
+    if (!this.snapshot) return;
+    this.pause();
+    this.release();
+    this.clockTrack = false;
+    this.position = this.override = this.beatOffset = 0;
+    this.title = titles.demo;
+    this.length = NIGHTFALL_LENGTH;
+    this.peaks = scorePeaks(this.score);
+    this.muted = true;
+  }
+
   /** Prepare a detached deck. Decoding never starts a monitor or changes the main transport. */
   async standby(
     source: 'demo' | 'file' | 'clock',
@@ -534,7 +601,7 @@ export class StudioAudio {
     if (!Number.isFinite(value)) return;
     if (this.clockTrack) {
       this.override = value <= 0 ? 128 : Math.min(240, Math.max(40, value));
-      this.beatOffset = 0;
+      if (!this.snapshot) this.beatOffset = 0;
       return;
     }
     const bpm = value <= 0 ? 128 : Math.min(240, Math.max(40, Math.round(value)));
@@ -605,7 +672,14 @@ export class StudioAudio {
     const time = this.time;
     if (this.playing && !this.repeat && time >= this.duration && (!continuousLive || this.seekable))
       this.pause();
-    if (this.clockTrack) return this.grid(EMPTY_AUDIO_ANALYSIS, time);
+    if (this.clockTrack) {
+      const track = this.snapshot;
+      if (track?.bins && track.gain !== this.sensitivity) {
+        track.sample = createPlayerProbe(track.bins, this.sensitivity);
+        track.gain = this.sensitivity;
+      }
+      return this.grid(track?.sample?.(time) ?? EMPTY_AUDIO_ANALYSIS, time);
+    }
     if (this.source === 'demo') return this.score.analysis(time, this.sensitivity);
     if (!this.playing) return this.last;
     const ms = performance.now();
@@ -650,6 +724,7 @@ export class StudioAudio {
   }
 
   private release() {
+    this.snapshot = undefined;
     this.pc?.close();
     this.pc = undefined;
     this.mix?.terminate();

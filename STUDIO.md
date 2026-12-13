@@ -6,6 +6,10 @@
 
 Click the show name for **All tools**, **Design**, **Program** or **Live prep**. Search by task across the entire menu. Use the [circuit schedule](docs/circuit-book.md) to edit planning data and [Rehearsal changes](docs/rehearsal-diff.md) to review the current show against an earlier snapshot. Review [production scope and acceptance checks](docs/production-readiness.md) before choosing which system runs the performance.
 
+## Run a rehearsal outside the editor
+
+Choose **Live prep → Independent player**. Save the timeline or GO stack as a `.oap` file, then load it in the [local player](docs/independent-player.md). Link the original song for monitor audio during rehearsal. Reopen the player file with **Open show** in Studio to revise the design or try another Director pass.
+
 ## Create your first show
 
 1. Choose **New show**, pick a template and name the show. The six cards are shortcuts. **All templates** also includes Halloween, a DJ booth, a 200,000-pixel wall and other rigs. **Start with** offers editable cues, a file, live sound or manual playback. Export your current project first to keep a separate copy.

@@ -1,0 +1,432 @@
+import { Worker } from 'node:worker_threads';
+import { createWriteStream, mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID, createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { unpackPlayer, PLAYER_RATE, buildPatch } from './playerRuntime.mjs';
+import { PlayerBridge } from './playerBridge.mjs';
+
+const period = 1000 / PLAYER_RATE;
+const audioLabel = { recording: 'Recording analysis', clock: 'Show clock', nightfall: 'Nightfall analysis' };
+const message = (e) => String(e?.message || e).slice(0, 300);
+
+export class PlayerHost {
+  workers = new Set();
+  results = new Map();
+  seq = 0;
+  revision = 0;
+  frames = 0;
+  missed = 0;
+  fps = 0;
+  times = [];
+  log = [];
+  cutoff = 0;
+  lastCount = 0;
+  fault = null;
+  active = false;
+  closing = false;
+  closed = false;
+
+  static async create(input, options = {}) {
+    const { plan, bins, digest } = await unpackPlayer(input);
+    const { show } = plan,
+      patch = buildPatch(show.fixtures);
+    const host = new PlayerHost();
+    host.info = {
+      digest,
+      name: show.name,
+      audio: audioLabel[plan.audio],
+      recording: plan.audio === 'recording' && !options.bridge ? show.beatSha256 : undefined,
+      rate: PLAYER_RATE,
+      fixtures: show.fixtures.length,
+      universes: patch.universes,
+      review: patch.requiresReview,
+      cues: show.cues.map(({ name, time, fade }) => ({ name, time, fade })),
+    };
+    if (options.bridge) {
+      if (options.review !== digest)
+        throw Error('Review this exact snapshot first. Supply its complete SHA-256 with --review.');
+      host.bridge = new PlayerBridge(options.bridge, patch);
+    }
+    host.reload = !!options.reload;
+    host.redundant = !options.single;
+    host.journal = options.journal;
+    try {
+      if (!host.journal) {
+        const folder = join(homedir(), '.open-ambilight', 'player');
+        mkdirSync(folder, { recursive: true, mode: 0o700 });
+        host.journal = join(
+          folder,
+          new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID() + '.jsonl',
+        );
+      }
+      host.out = createWriteStream(host.journal, { flags: 'wx', mode: 0o600 });
+      await once(host.out, 'open');
+      host.out.on('error', (e) => void host.stop('Journal failure. ' + message(e)));
+      host.note('Snapshot verified', {
+        version: 1,
+        digest,
+        mode: plan.mode,
+        rate: PLAYER_RATE,
+        output: options.bridge || null,
+      });
+      // Never transfer the same backing store to both workers. Each owns a
+      // separate parsed show, analyzer, executor rack and motion state.
+      const ready = Array.from({ length: host.redundant ? 2 : 1 }, (_, i) => host.spawn(i + 1, plan, bins));
+      await Promise.all(ready);
+      if (host.closing) throw Error(host.fault || 'Player closed while loading.');
+      await new Promise((resolve, reject) => {
+        host.initial = { resolve, reject };
+        host.dispatch();
+      });
+      if (host.closing) throw Error(host.fault || 'Player closed on initial render.');
+      host.note('Ready for GO');
+      return host;
+    } catch (e) {
+      await host.stop(message(e));
+      throw e;
+    }
+  }
+
+  note(text, fields = {}) {
+    const now = new Date().toISOString();
+    const entry = {
+      at: now,
+      event: text,
+      seq: this.seq,
+      revision: this.revision,
+      cue: this.current?.cue,
+      time: this.current?.time,
+      state: this.current?.state,
+      ...fields,
+    };
+    if (this.out && !this.out.destroyed && !this.out.writableEnded)
+      this.out.write(JSON.stringify(entry) + '\n');
+    if (text !== 'Clock') {
+      this.log.push(now.slice(11, 19) + ' UTC  ' + text);
+      if (this.log.length > 12) this.log.shift();
+    }
+  }
+
+  spawn(id, plan, bins) {
+    const worker = new Worker(new URL('./playerWorker.mjs', import.meta.url), { workerData: { plan, bins } });
+    const renderer = { id, worker, last: 0 };
+    this.workers.add(renderer);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error('Renderer start timed out.')), 30000);
+      const lost = (reason) => {
+        clearTimeout(timer);
+        if (!renderer.ready) reject(Error(reason));
+        this.drop(renderer, reason);
+      };
+      worker.once('error', (e) => lost(message(e)));
+      worker.once('exit', (code) => lost('Renderer exited (' + code + ').'));
+      worker.on('message', (response) => {
+        if (response.ready) {
+          clearTimeout(timer);
+          renderer.ready = true;
+          resolve();
+        } else if (!this.closing && this.workers.has(renderer)) {
+          try {
+            this.receive(renderer, response);
+          } catch (e) {
+            void this.stop(message(e));
+          }
+        }
+      });
+    });
+  }
+
+  drop(w, reason) {
+    if (!this.workers.delete(w)) return;
+    void w.worker.terminate();
+    if (this.closing) return;
+    this.note('Renderer ' + w.id + ' lost. ' + reason);
+    if (!this.workers.size) void this.stop('No renderer available.');
+    else
+      for (const [seq, row] of this.results) {
+        if (!row.completed && row.candidate && [...this.workers].every((x) => x.last >= seq))
+          this.commit(seq, row);
+      }
+  }
+
+  status() {
+    const sorted = this.times.slice().sort((a, b) => a - b);
+    return {
+      ...this.current,
+      sampleAge: this.frameTime === undefined ? 0 : (performance.now() - this.frameTime) / 1000,
+      ...(this.closing
+        ? {
+            state: 'stopped',
+            blackout: true,
+            manualBlackout: false,
+            next: 0,
+            automatic: false,
+            lit: 0,
+            monitor: Array(60).fill('#000000'),
+          }
+        : {}),
+      revision: this.revision,
+      frames: this.frames,
+      missed: this.missed,
+      fps: this.active ? this.fps : 0,
+      p95: +(sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)] || 0).toFixed(2),
+      renderers: this.workers.size,
+      redundant: this.redundant,
+      bridge: this.bridge ? this.bridge.outputs || 'Bridge selected' : null,
+      sent: this.bridge?.sent || 0,
+      skipped: this.bridge?.skipped || 0,
+      outputActive: !!this.bridge?.token,
+      releasePending: !!this.releasing,
+      reload: this.reload && this.closed,
+      fault: this.fault,
+      log: this.log,
+    };
+  }
+
+  // Absolute clock. Never run a catch-up burst after a missed deadline.
+  schedule() {
+    if (this.closing || !this.active) return;
+    const wake = () => {
+      if (this.closing || !this.active) return;
+      const late = performance.now() - this.deadline;
+      if (late < -0.25) {
+        this.timer = setTimeout(wake, Math.max(1, late * -1));
+        return;
+      }
+      const skipped = Math.max(0, Math.floor(late / period));
+      this.deadline += period * (skipped + 1);
+      this.missed += skipped;
+      if (late > 500) return void this.stop('Supervisor stalled. Check playback timing.');
+      const pending = this.results.get(this.seq);
+      if (pending && !pending.completed && pending.candidate && performance.now() - pending.t >= 100) {
+        for (const w of this.workers) if (w.last < this.seq) this.drop(w, 'No response within 100 ms.');
+        if (this.closing || !this.active) return;
+      }
+      if (this.results.get(this.seq)?.completed === false) this.missed++;
+      else this.dispatch();
+      this.schedule();
+    };
+    this.timer = setTimeout(wake, Math.max(1, this.deadline - performance.now()));
+  }
+
+  dispatch() {
+    const seq = ++this.seq;
+    const job = this.waiting;
+    this.waiting = undefined;
+    if (job && !job.urgent && (job.revision !== this.revision || job.cue !== this.current.cue)) {
+      job.reject(Error('Cue changed. Check the current cue and try again.'));
+    } else if (job) this.executing = job;
+    const command = this.executing?.command;
+    const t = performance.now();
+    const row = { completed: false, t, command, expiresAt: t + (this.initial ? 5000 : 250) };
+    this.results.set(seq, row);
+    row.guard = setTimeout(
+      () => {
+        if (!row.completed) void this.stop('No renderer delivered a frame within the deadline.');
+      },
+      this.initial ? 5000 : 250,
+    );
+    for (const w of this.workers) w.worker.postMessage({ seq, t, command });
+  }
+
+  receive(w, { seq, status, packet, error, elapsed }) {
+    const row = this.results.get(seq);
+    if (!row || w.last + 1 !== seq) throw Error('Renderer sequence error.');
+    w.last = seq;
+    if (!row.candidate) {
+      row.candidate = { status, packet, error, elapsed };
+      row.state = JSON.stringify([status, error]);
+    } else {
+      const primary = row.candidate.packet;
+      if (
+        row.state !== JSON.stringify([status, error]) ||
+        !Buffer.from(primary.buffer, primary.byteOffset, primary.length).equals(packet)
+      )
+        return void this.stop('Renderers disagree on frame ' + seq + '. Check the show before restarting.');
+      row.candidate.elapsed = Math.max(elapsed, row.candidate.elapsed);
+    }
+    if ([...this.workers].every((x) => x.last >= seq)) this.commit(seq, row);
+  }
+
+  commit(seq, row) {
+    if (this.closing || row.completed) return;
+    if (performance.now() >= row.expiresAt)
+      return void this.stop('Expired renderer result. Playback stopped.');
+    clearTimeout(row.guard);
+    row.completed = true;
+    this.results.delete(seq);
+    const { status, packet, error, elapsed } = row.candidate;
+    const changed = this.current?.cue !== status.cue;
+    this.current = status;
+    this.frameTime = row.t;
+    if (this.initial) {
+      this.initial.resolve();
+      this.initial = undefined;
+    } else {
+      this.frames++;
+      this.times.push(elapsed);
+      if (this.times.length > 200) this.times.shift();
+      const job = this.executing;
+      this.executing = undefined;
+      if (job && !error) {
+        this.revision++;
+        this.note(
+          'Operator · ' +
+            row.command.action +
+            (row.command.value === undefined ? '' : ' ' + row.command.value),
+          { command: row.command, clock: row.t },
+        );
+      } else if (changed) {
+        this.revision++;
+        this.note('Cue ' + status.cue + ' · ' + status.name, { clock: row.t });
+      }
+      if (status.state === 'ended' || status.state === 'ready') {
+        this.active = false;
+        clearTimeout(this.timer);
+        if (this.bridge?.token) void this.release();
+        if (status.state === 'ended') this.note('End of timeline');
+      } else if (this.bridge?.token && (status.blackout || !this.waiting?.urgent)) {
+        this.bridge.send(
+          packet,
+          status.blackout,
+          (e) => void this.stop('Bridge failure. ' + message(e)),
+          row.expiresAt,
+        );
+      }
+      if (row.t >= this.cutoff) {
+        this.fps = +((1000 * (this.frames - this.lastCount)) / (row.t - this.cutoff + 1000)).toFixed(1);
+        this.lastCount = this.frames;
+        this.cutoff = row.t + 1000;
+        this.note('Clock', {
+          clock: row.t,
+          frames: this.frames,
+          missed: this.missed,
+          frameSha256: createHash('sha256').update(packet).digest('hex'),
+          sent: this.bridge?.sent || 0,
+          skipped: this.bridge?.skipped || 0,
+        });
+      }
+      if (job) {
+        if (error) job.reject(Error(error));
+        else job.resolve(this.status());
+      }
+    }
+    // A transition to Ready or Ended can coincide with an urgent command.
+    // Neither the transport clock nor the monitor poll should be needed to complete it.
+    if (!this.active && this.waiting && !this.closing) this.dispatch();
+  }
+
+  async command(input) {
+    if (!input || typeof input.action !== 'string') throw Error('Choose a player command.');
+    const { action, value, revision, cue } = input;
+    if (
+      !['go', 'back', 'load', 'hold', 'seek', 'pause', 'resume', 'stop', 'blackout', 'restore'].includes(
+        action,
+      )
+    )
+      throw Error('Unknown player command.');
+    if (
+      action === 'load'
+        ? !Number.isInteger(value) || value < 1 || value > this.info.cues.length
+        : action === 'seek'
+          ? !Number.isFinite(value) || value < 0 || value > this.current.duration
+          : value !== undefined
+    )
+      throw Error('Invalid player command value.');
+    const urgent = action === 'blackout' || action === 'stop';
+    if (action === 'stop') {
+      await this.stop();
+      return this.status();
+    }
+    if (this.closing) throw Error('Player stopped.');
+    if (!urgent && (revision !== this.revision || cue !== this.current.cue))
+      throw Error('Cue changed. Check the current cue and try again.');
+    if (urgent && this.bridge) this.bridge.pending = undefined;
+    if (this.waiting || this.executing || this.opening || this.releasing) {
+      if (!urgent) throw Error('Another player command is pending.');
+      if (this.opening) {
+        await this.stop('Blackout during connection.');
+        return this.status();
+      }
+      if (this.waiting) this.waiting.reject(Error('Canceled by blackout.'));
+    }
+    if (this.bridge && action === 'go' && !this.bridge.token) {
+      if (
+        this.current.manualBlackout ||
+        (this.current.mode === 'timeline' && this.current.time >= this.current.duration)
+      )
+        throw Error('Restore the player and seek before the end before GO.');
+      this.opening = this.bridge.open();
+      try {
+        await this.opening;
+        if (this.closing) throw Error('Canceled during connection.');
+        this.note('Connected to ' + this.bridge.outputs);
+      } catch (e) {
+        this.opening = undefined;
+        if (!this.closing) await this.stop('Connection failed. ' + message(e));
+        throw e;
+      } finally {
+        this.opening = undefined;
+      }
+    }
+    return new Promise((resolve, reject) => {
+      this.waiting = { command: { action, value }, revision, cue, urgent, resolve, reject };
+      if (!this.active && !this.executing) {
+        this.active = true;
+        const now = performance.now();
+        this.deadline = now + period;
+        this.cutoff = now + 1000;
+        this.lastCount = this.frames + 1;
+        this.fps = 0;
+        this.dispatch();
+        this.schedule();
+      }
+    });
+  }
+
+  async release() {
+    if (!this.bridge) return;
+    if (this.releasing) return this.releasing;
+    this.releasing = this.bridge.close().then(
+      () => {
+        this.note('Bridge released');
+      },
+      (e) => {
+        this.fault = 'Blackout unconfirmed. ' + message(e);
+        this.note(this.fault);
+      },
+    );
+    await this.releasing;
+    this.releasing = undefined;
+    if (this.fault && !this.closing) void this.stop(this.fault);
+  }
+
+  stop(fault = null) {
+    if (this.closing) return this.done;
+    this.closing = true;
+    this.active = false;
+    clearTimeout(this.timer);
+    this.fault = fault;
+    this.revision++;
+    for (const action of [this.initial, this.waiting, this.executing])
+      action?.reject(Error(fault || 'Player stopped.'));
+    this.initial = this.waiting = this.executing = undefined;
+    for (const r of this.results.values()) clearTimeout(r.guard);
+    this.results.clear();
+    for (const w of this.workers) this.drop(w, 'Stopped');
+    this.done = (async () => {
+      if (this.opening) await this.opening.catch(() => {});
+      if (this.bridge?.token || this.releasing) await this.release();
+      this.note(this.fault || 'Stopped', {
+        frames: this.frames,
+        missed: this.missed,
+        sent: this.bridge?.sent || 0,
+      });
+      this.closed = true;
+      this.out?.end();
+    })();
+    return this.done;
+  }
+}

@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Open a show · Studio player</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:#101116;color:#eff2fa;font:16px/1.55 "Segoe UI",system-ui,sans-serif;padding:24px}main{width:min(540px,100%);min-width:0}header{border-bottom:1px solid #393a49;padding-bottom:18px;color:#bfb6ff;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}header span{color:#72dece}h1{font-size:clamp(32px,5vw,43px);letter-spacing:-1.2px;line-height:1.12;margin:30px 0 14px}p{color:#b9c1d5;margin:8px 0 19px}button{border:0;background:#b2a5ff;color:#1b1334;font:inherit;font-weight:650;border-radius:8px;padding:12px 20px;cursor:pointer}button:disabled{opacity:.6}#note{color:#ffbd93;overflow-wrap:anywhere}small{color:#a5aec2}a{color:#b9b2fc}
+</style></head><body><main><header><b>Open Ambilight / Player</b><span>Rehearsal only</span></header><h1>Open a lighting show</h1><p>In Studio, click the show name and choose <strong>Live prep → Independent player</strong>. Save a player file or send the show directly from local Studio.</p>
+<input id="file" type="file" accept=".oap" hidden><button id="open">Choose a player file (.oap)</button>
+<p role="status" id="note"></p><small>Lighting runs in a separate process. Song analysis travels with the show. Link the original song in the desk for optional rehearsal audio. Keep the player process open until the show ends.</small>
+</main><script>
+const file=document.querySelector('#file'),button=document.querySelector('#open'),note=document.querySelector('#note')
+button.onclick=()=>file.click()
+file.onchange=async()=>{
+ const f=file.files[0];if(!f)return
+ button.disabled=true;note.textContent='Checking the show and starting the renderers…'
+ try{
+ const res=await fetch('/api/load',{method:'POST',redirect:'error',body:f,headers:{'X-Player-Key':'__PLAYER_KEY__','Content-Type':'application/octet-stream'}})
+ if(!res.ok)throw Error((await res.json()).error)
+ location.reload()
+ }catch(e){note.textContent=e.message+' Reload this page to check the current player.';file.value='';button.disabled=false}
+}
+</script></body></html>
