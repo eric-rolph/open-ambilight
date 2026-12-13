@@ -2113,7 +2113,13 @@ function editProduction(
           render();
         }
       };
-      if (task === 'reference') return previewDesk(openReferenceStudio(base, index, save, trackSettings, film, { settings: scene.gpu.settings, change: (room) => graphics.change('room', room, true) }));
+      if (task === 'reference') return previewDesk(openReferenceStudio(base, index, save, {
+        ...trackSettings,
+        demo: audio.source === 'demo' && !audio.silentClock,
+        grid: songGrid(base, audio),
+        map: source?.scanIssue ? undefined : source?.map,
+        bins: audio.playerTrack?.bins,
+      }, film, { settings: scene.gpu.settings, change: (room) => graphics.change('room', room, true) }));
       if (task === 'marks') return previewDesk(openMarks(base, selectedIndex, save, trackSettings, targets));
       return previewDesk(
         openTiming(

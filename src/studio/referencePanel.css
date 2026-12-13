@@ -445,7 +445,7 @@ body.cm-open.rf-open {
 .cm-dialog.rf-dialog {
   & .cm-tabs {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 0;
     padding-inline: 6px;
   }
@@ -453,6 +453,60 @@ body.cm-open.rf-open {
     padding-inline: 1px;
     gap: 3px;
     font-size: 12px;
+  }
+  & #rf-track-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & #rf-listen {
+    flex-shrink: 0;
+  }
+  & #rf-song-graph {
+    position: relative;
+    height: 60px;
+    background: repeating-linear-gradient(90deg, #ffffff0a 0 1px, transparent 1px 10%), var(--cm-canvas);
+    border-bottom: var(--cm-line);
+  }
+  & #rf-song-window {
+    position: absolute;
+    inset-block: 0;
+    background: #7de5d310;
+    border-inline: 1px solid #7de5d373;
+  }
+  & #rf-song-bars button {
+    position: absolute;
+    bottom: 0;
+    transform: translateX(-50%);
+    background: #787d9f;
+    width: 7px;
+    min-height: 6px;
+    border: none;
+    padding: 0;
+    border-radius: 3px 3px 0 0;
+  }
+  & #rf-song-bars button[data-scene='drop'] {
+    background: #ffbd75;
+  }
+  & #rf-song-bars button[data-scene='build'] {
+    background: var(--cm-violet);
+  }
+  & #rf-song-bars button:is(:hover, [aria-pressed='true']) {
+    z-index: 1;
+    background: var(--cm-ink);
+    box-shadow: 0 0 8px #7de5d365;
+  }
+  & #rf-song-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  & #rf-song-links:empty {
+    display: none;
+  }
+  & #rf-song-links b,
+  & #rf-music-delta {
+    color: var(--cm-ink);
   }
   & #rf-shape {
     align-items: end;

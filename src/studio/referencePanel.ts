@@ -42,6 +42,10 @@ import {
 } from './referenceTrack';
 import { capturePreview } from './referenceProbe';
 import { compareVisual, transitionGap, type Visual, type Gap } from './referenceMetrics';
+import { musicPanel } from './referenceMusicPanel';
+import type { ReferenceSong } from './referenceSong';
+import { alignMusic, musicLabels, sampleTime, videoClock } from './referenceTiming';
+import { canMonitor, TourMonitor } from './tourMonitor';
 import { fileProbe } from './fileProbe';
 import { embedPassage, overlaps, cuesInside, type ReferencePassage } from './referencePassages';
 import { ReferenceConflict, type LinkedPassage } from './referenceMerge';
@@ -49,7 +53,6 @@ import { serializeTourShow } from './tourShow';
 import './motionPanel.css';
 import './referencePanel.css';
 
-type Track = { buffer?: AudioBuffer; bpm: number; offset: number; sensitivity: number };
 type Revision = { study: Study; place: Placement };
 type Result = {
   source: number;
@@ -104,7 +107,7 @@ export function openReferenceStudio(
   source: Show,
   from: number,
   apply: (show: Show, index: number) => void,
-  soundtrack: Track,
+  soundtrack: ReferenceSong,
   first: Film = 'cabin',
   render?: { settings: import('./gpu/quality').Settings; change: (room: number) => void },
 ) {
@@ -176,26 +179,68 @@ export function openReferenceStudio(
     });
   }
   let stopAfter: number | undefined;
+  const canListen =
+    !!(soundtrack.buffer || soundtrack.demo) && canMonitor(source.duration, soundtrack.buffer);
+  const monitor = new TourMonitor(source.bpm, source.duration, soundtrack.buffer);
+  let listening = false,
+    preparing = false;
+  function listen(yes: boolean) {
+    listening = canListen && yes;
+    const toggle = button('rf-listen');
+    toggle.disabled = !canListen;
+    toggle.title = canListen ? 'Monitor the song in Reference studio' : 'Load audio in Studio to listen';
+    toggle.innerHTML = icon(listening ? 'Volume2' : 'VolumeX', 15) + (listening ? ' Mute' : ' Listen');
+    on('rf-listen', listening);
+  }
+  function syncVideo(force = false) {
+    const v = playable();
+    if (!v) return;
+    const { time, rate } = videoClock(state.study, state.place, at);
+    const smooth = rate >= 0.25 && rate <= 4;
+    if (!smooth && playingVideo) {
+      v.pause();
+      playingVideo = false;
+    }
+    if (smooth && v.playbackRate !== rate) v.playbackRate = rate;
+    if (force || (!v.seeking && Math.abs(v.currentTime - time) > (smooth ? 0.09 : 0.045)))
+      v.currentTime = time;
+    if (smooth && (!playingVideo || v.paused)) {
+      playingVideo = true;
+      void v.play().catch(() => {
+        playingVideo = false;
+      });
+    }
+  }
+  function beginPlayback() {
+    preparing = false;
+    if (!running) return;
+    const { start, length } = state.place;
+    epoch = performance.now() - (at - start) * 1000;
+    if (listening) monitor.loop(start, length, at - start);
+    syncVideo(true);
+  }
   function resume(yes: boolean) {
     stopAfter = undefined;
     running = yes;
-    epoch = performance.now() - (at - state.place.start) * 1000;
     last = 0;
     button('cm-play').innerHTML = icon(yes ? 'Pause' : 'Play');
-    const v = playable();
-    if (!yes) {
-      v?.pause();
-      playingVideo = false;
-    } else if (v) {
-      const rate = state.study.length / state.place.length;
-      if (rate >= 0.25 && rate <= 4) {
-        v.playbackRate = rate;
-        v.currentTime = frames()[0].source + (at - state.place.start) * rate;
-        playingVideo = true;
-        void v.play().catch(() => {
-          playingVideo = false;
-        });
-      }
+    monitor.cancel();
+    preparing = false;
+    playable()?.pause();
+    playingVideo = false;
+    if (!yes) return;
+    if (!listening) return beginPlayback();
+    preparing = true;
+    const failed = () => {
+      monitor.cancel();
+      listen(false);
+      status('Song preview unavailable. Continuing with the lighting preview.', true);
+      beginPlayback();
+    };
+    try {
+      monitor.prepare(beginPlayback, failed);
+    } catch {
+      failed();
     }
   }
   let offer: { study: Study; show: Show } | undefined;
@@ -261,10 +306,7 @@ export function openReferenceStudio(
         forced = undefined;
         busy(false);
         last = 0;
-        if (reader)
-          jumpVideo(
-            frames()[0].source + ((at - state.place.start) * state.study.length) / state.place.length,
-          );
+        if (reader) jumpVideo(videoClock(state.study, state.place, at).time);
       }
     }
   }
@@ -372,6 +414,7 @@ export function openReferenceStudio(
     )
       return;
     const f = makeStudy([p], state.study.genre, 'Pin', state.study.length, frames()[0].source).frames[0];
+    if (frames().some((row) => row.arrival !== undefined)) f.arrival = sampleTime(state.study, f.time);
     f.label = p.label.slice(0, 80);
     const revised = replaceFrames(
       state.study,
@@ -417,16 +460,17 @@ export function openReferenceStudio(
   }
 
   function selectTab(name: string) {
-    for (const id of ['look', 'fades', 'input', 'ai', 'file']) {
+    for (const id of ['look', 'fades', 'music', 'input', 'ai', 'file']) {
       el('rf-' + id + '-view').hidden = id !== name;
       on('rf-' + id, id === name);
     }
-    el('rf-visual').hidden = name === 'ai';
+    el('rf-visual').hidden = name === 'ai' || name === 'music';
     view(original, name === 'ai' && !!offer);
     root.querySelector('.cm-scroll')!.scrollTop = 0;
     root.querySelector('.cm-side')!.scrollTop = 0;
     if (state) {
       filmInfo();
+      if (name === 'music') musicDesk.refresh();
       if (name === 'fades') detail(currentPoint());
       else metrics();
     }
@@ -566,7 +610,7 @@ export function openReferenceStudio(
     say('rf-reason', d.reason);
     on('rf-lock', f.locked);
     say('rf-lock', f.locked ? 'Locked' : 'Lock');
-    button('rf-remove').disabled = frames().length < 2 || !j;
+    button('rf-remove').disabled = frames().length < 2 || !j || f.locked;
     button('cm-prev').disabled = !j;
     button('cm-next').disabled = j === frames().length - 1;
     for (const node of root.querySelectorAll<HTMLButtonElement>('[data-rf]')) {
@@ -575,6 +619,7 @@ export function openReferenceStudio(
       if (yes && locate) node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     filmInfo();
+    if (locate && !el('rf-music-view').hidden) musicDesk.refresh();
     if (onFades()) detail(currentPoint());
     metrics();
   }
@@ -584,7 +629,7 @@ export function openReferenceStudio(
     el('cm-rail').innerHTML = rows
       .map(
         (f, j) =>
-          `<button type="button" data-rf="${j}"><small>${pad(j + 1)}</small><i style="background:linear-gradient(${f.colors.join(',')})"></i><span><b>${esc(f.label)}</b><small>${clock(times[j].at, true)} · ${styles[f.design.style]}</small></span>${f.locked ? '●' : f.cut ? icon('Triangle', 13) : ''}</button>`,
+          `<button type="button" data-rf="${j}"><small>${pad(j + 1)}</small><i style="background:linear-gradient(${f.colors.join(',')})"></i><span><b>${esc(f.label)}</b><small>${clock(times[j].at, true)} · ${f.music ? musicLabels[f.music.kind] + ' · ' : ''}${styles[f.design.style]}</small></span>${f.locked ? '●' : f.cut ? icon('Triangle', 13) : ''}</button>`,
       )
       .join('');
     el('rf-tiles').innerHTML = rows
@@ -992,6 +1037,7 @@ export function openReferenceStudio(
     const visual = readVisual(v, crop());
     const f = makeStudy([{ time: 0, visual, cut: false }], state.study.genre, 'Pin', 4, when).frames[0];
     f.time = offset;
+    if (frames().some((row) => row.arrival !== undefined)) f.arrival = sampleTime(state.study, f.time);
     f.label = 'Pin · ' + clock(when, true);
     const revised = frames()
       .concat(f)
@@ -1018,7 +1064,7 @@ export function openReferenceStudio(
     const j = schedule().findLastIndex((s) => s.go <= t);
     if (j >= 0 && j !== chosen) pick(j, false);
     if (onFades()) detail(currentPoint());
-    jumpVideo(frames()[0].source + ((t - state.place.start) * state.study.length) / state.place.length);
+    jumpVideo(videoClock(state.study, state.place, t).time);
   }
   function projectDraft() {
     const selected = showingOffer ? offer : undefined;
@@ -1065,6 +1111,32 @@ export function openReferenceStudio(
       selectTab('look');
       pick(index);
     },
+  });
+  const musicDesk = musicPanel({
+    track: soundtrack,
+    duration: source.duration,
+    bpm: source.bpm,
+    state: () => state,
+    current: () => chosen,
+    linked: () => !!linked,
+    act,
+    run,
+    status,
+    update: (study, place, index) => {
+      install({ study, place });
+      pick(index);
+    },
+    play: (from, to) => {
+      seek(from);
+      listen(true);
+      resume(true);
+      stopAfter = to;
+    },
+  });
+  listen(false);
+  act('rf-listen', () => {
+    listen(!listening);
+    resume(listening || running);
   });
   act('cm-close', close);
   act('cm-save', save);
@@ -1160,7 +1232,7 @@ export function openReferenceStudio(
       void run((job) => compare(fit, job));
     });
   act('rf-stop', () => work?.abort());
-  for (const id of ['look', 'fades', 'input', 'ai', 'file']) act('rf-' + id, () => selectTab(id));
+  for (const id of ['look', 'fades', 'music', 'input', 'ai', 'file']) act('rf-' + id, () => selectTab(id));
   el('rf-graph').addEventListener(
     'click',
     (event) => {
@@ -1214,14 +1286,15 @@ export function openReferenceStudio(
     act('rf-' + id, edit, 'change');
   act('rf-lock', () => change({ locked: !frame().locked }));
   act('rf-remove', () => {
-    if (chosen)
-      install({
-        ...state,
-        study: replaceFrames(
-          state.study,
-          frames().filter((_, i) => i !== chosen),
-        ),
-      });
+    if (!chosen || frame().locked) return;
+    const study = frame().music ? alignMusic(state.study, state.place, [], [chosen]) : state.study;
+    install({
+      ...state,
+      study: replaceFrames(
+        study,
+        study.frames.filter((_, i) => i !== chosen),
+      ),
+    });
   });
   act('rf-reset', () => change({ design: interpret(frames(), state.study.genre)[chosen] }));
   for (const id of ['open', 'upload']) act('rf-' + id, () => field('media').click());
@@ -1322,6 +1395,7 @@ export function openReferenceStudio(
     () => {
       controller.abort();
       work?.abort();
+      monitor.close();
       reader?.close();
       document.body.classList.remove('cm-open', 'rf-open');
       root.removeAttribute('aria-label');
@@ -1353,8 +1427,8 @@ export function openReferenceStudio(
   }
   return (now: number) => {
     const { start, length } = state.place;
-    if (running) {
-      const passed = Math.max(0, (now - epoch) / 1000);
+    if (running && !preparing) {
+      const passed = monitor.seconds() ?? Math.max(0, (now - epoch) / 1000);
       if (stopAfter !== undefined && start + passed >= stopAfter) seek(stopAfter);
       else at = start + (passed % length);
     }
@@ -1364,19 +1438,11 @@ export function openReferenceStudio(
       index = cueAt(show.cues, t);
     if (!last || now - last >= 40) {
       last = now;
-      if (running) {
+      if (running && !preparing) {
         const j = schedule().findLastIndex((s) => s.go <= at);
         if (j !== chosen && j >= 0) pick(j, false);
         if (onFades() && pointIndex !== currentPoint()) detail(currentPoint());
-        const v = playable(),
-          dest = frames()[0].source + ((at - start) * state.study.length) / length;
-        if (v && !v.seeking && Math.abs(v.currentTime - dest) > (playingVideo ? 0.22 : 0.07)) {
-          v.currentTime = dest;
-          if (playingVideo && v.paused)
-            void v.play().catch(() => {
-              playingVideo = false;
-            });
-        }
+        syncVideo();
       }
       el<HTMLInputElement>('cm-scrub').value = String(clamp((at - start) / length));
       say('cm-time', clock(t, true));
@@ -1399,9 +1465,9 @@ export function openReferenceStudio(
       index,
       fixture: -1,
       camera: el<HTMLSelectElement>('cm-camera').value,
-      running: running && !forced,
-      demo: !music,
-      music: music?.(t),
+      running: running && !preparing && !forced,
+      demo: soundtrack.demo,
+      music: music?.((t * (soundtrack.buffer?.duration ?? source.duration)) / source.duration),
       balancedPreview: true,
       followMusic: true,
     };

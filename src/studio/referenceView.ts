@@ -39,7 +39,7 @@ export function refView(show: Show, ai: boolean) {
  </div>
  <div class="cm-side">
  <div class="cm-title"><label>Reference${pick('rf-study', 'Study', { ...filmOptions, local: 'Open local file…' }, 'cabin')}</label><div id="cm-description"></div></div>
- <div class="cm-tabs">${b('rf-look', 'Look') + b('rf-fades', 'Fades') + b('rf-input', 'Source') + b('rf-ai', ai ? 'AI' : 'Direct', 'Sparkles') + b('rf-file', 'Score')}</div>
+ <div class="cm-tabs">${b('rf-look', 'Look') + b('rf-fades', 'Fades') + b('rf-music', 'Music') + b('rf-input', 'Source') + b('rf-ai', ai ? 'AI' : 'Direct', 'Sparkles') + b('rf-file', 'Score')}</div>
  <div class="cm-scroll">
  <div id="rf-visual">
  <div class="rf-pair"><b id="rf-label"></b><a target="_blank" rel="noreferrer" id="rf-link">Watch ↗</a></div>
@@ -79,6 +79,22 @@ export function refView(show: Show, ai: boolean) {
  </div>
  <p id="rf-counts"></p>
  <small>White ticks mark key frames. Amber marks camera changes. Check up to 60 samples. Fit tests timing and curves only within a continuous stage view between unlocked looks.</small>
+ </div>
+ <div id="rf-music-view" hidden>
+ <div class="rf-pair"><b id="rf-track-title"></b>${b('rf-listen', 'Listen', 'VolumeX', 'cm-box', 'Monitor the song in Reference studio')}</div>
+ <div class="rf-grid">${b('rf-scan-song', 'Scan song', 'Gauge', 'cm-box') + b('rf-auto-song', 'Auto align', 'Sparkles', 'cm-box', 'Match strong musical events to unlocked looks')}</div>
+ <div id="rf-song-graph" hidden><i id="rf-song-window"></i><div id="rf-song-bars"></div></div>
+ <small id="rf-song-summary"></small>
+ <label>Song event${pick('rf-landmark', 'Song event', {})}</label>
+ <small id="rf-music-note"></small>
+ <div class="rf-grid">${num('event-time', 'Show time (s)', 0, show.duration)}<label>Marker${pick('rf-event-kind', 'Marker type', {})}</label>
+ ${b('rf-grid-beat', 'Snap to beat', undefined, 'cm-box') + b('rf-hear-hit', 'Play around', 'Play', 'cm-box', 'Preview two seconds on each side of the marker')}</div>
+ <label>Look to land here${pick('rf-land-look', 'Look to align', {})}</label>
+ <small id="rf-music-delta"></small>
+ ${b('rf-move-pass', 'Move passage here', undefined, 'cm-box')}
+ <div class="rf-grid">${b('rf-align', 'Align look', 'Check', 'cm-main') + b('rf-release', 'Remove marker', undefined, 'cm-box')}</div>
+ <div id="rf-song-links"></div>
+ <small>Unlocked looks stretch between markers. Fades finish on the marker. Theatre cues still wait for GO. Try “Gold on the drop” in ${ai ? 'AI' : 'Direct'} → Color.</small>
  </div>
  <div id="rf-input-view" hidden>
  ${b('rf-upload', 'Open video or image', 'FolderOpen', 'cm-box') + file('media', 'video/*,image/png,image/jpeg,image/webp,image/avif,image/bmp')}
