@@ -1,0 +1,322 @@
+import type { Frame } from '../engine';
+import { type Show, type Fixture } from '../model';
+import { isLamp, axes, lens } from '../heads';
+import { buildScenery } from './scenery';
+import { Emitters, emitVertex, emitFragment, headScale, lampRGB } from './emitters';
+import { AdaptiveQuality, resolution, tiers, type Settings } from './quality';
+import { cameraFor, type Viewpoint } from './camera';
+import { attributes, Pass, Target, fullscreen, randomTexture } from './gl';
+import venueVS from './venue.vert?raw';
+import venueFS from './venue.frag?raw';
+import beamVS from './beam.vert?raw';
+import beamFS from './beam.frag?raw';
+import flareVS from './flare.vert?raw';
+import flareFS from './flare.frag?raw';
+import resolveFS from './resolve.frag?raw';
+import postFS from './post.frag?raw';
+import finishFS from './finish.frag?raw';
+
+type GL = WebGL2RenderingContext;
+const pattern = { open: 0, iris: 1, bars: 2, dots: 3, petals: 4, prism: 5 };
+const stride = 18;
+
+class Surfaces {
+  scene: Target;
+  cones: Target;
+  resolved: Target;
+  near: Target;
+  far: Target;
+  small: Target;
+  tiny: Target;
+  scale: number;
+  constructor(
+    gl: GL,
+    readonly w: number,
+    readonly h: number,
+    readonly lw: number,
+    readonly lh: number,
+    float: boolean,
+  ) {
+    this.scene = new Target(gl, w, h, 'geometry');
+    try {
+      this.cones = new Target(gl, lw, lh, float ? 'hdr' : 'rgba');
+      this.scale = float ? 1 : 0.34;
+    } catch {
+      this.cones = new Target(gl, lw, lh, 'rgba');
+      this.scale = 0.34;
+    }
+    this.resolved = new Target(gl, w, h, 'rgba');
+    const down = (n: number) => new Target(gl, Math.ceil(w / n), Math.ceil(h / n), 'rgba');
+    this.small = down(3);
+    this.near = down(3);
+    this.tiny = down(11);
+    this.far = down(11);
+  }
+  destroy() {
+    for (const t of [this.scene, this.cones, this.resolved, this.near, this.far, this.small, this.tiny])
+      t.destroy();
+  }
+}
+
+/** Deferred forward light volumes. The show engine is authoritative. The renderer
+ * reads the same Frame that leaves the desk and never changes output bytes. */
+export class Renderer {
+  private quality = new AdaptiveQuality();
+  private venue: Pass;
+  private fixtures: Pass;
+  private lighting: Pass;
+  private flares: Pass;
+  private composite: Pass;
+  private post: Pass;
+  private finish: Pass;
+  private emitters: Emitters;
+  private mesh: WebGLVertexArrayObject;
+  private quads: WebGLVertexArrayObject;
+  private points: WebGLBuffer;
+  private triangles: WebGLBuffer;
+  private buffer: WebGLBuffer;
+  private noise: WebGLTexture;
+  private float: boolean;
+  private maxSize: number;
+  private count = 0;
+  private lamps: Fixture[] = [];
+  private data = new Float32Array(0);
+  private surfaces?: Surfaces;
+  private sceneryKey = '';
+  private dirty = true;
+  details = 'WebGL 2';
+  constructor(readonly gl: GL) {
+    this.float = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+    this.maxSize = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+    this.venue = new Pass(gl, 'Venue', venueVS, venueFS);
+    this.fixtures = new Pass(gl, 'Emitters', emitVertex, emitFragment);
+    this.lighting = new Pass(gl, 'Rays', beamVS, beamFS);
+    this.flares = new Pass(gl, 'Lens', flareVS, flareFS);
+    this.composite = new Pass(gl, 'Reflection', fullscreen, resolveFS);
+    this.post = new Pass(gl, 'Bloom', fullscreen, postFS);
+    this.finish = new Pass(gl, 'Resolve', fullscreen, finishFS);
+    this.noise = randomTexture(gl);
+    this.points = gl.createBuffer()!;
+    this.triangles = gl.createBuffer()!;
+    this.mesh = attributes(gl, this.points, [3, 3, 3, 1]);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triangles);
+    this.buffer = gl.createBuffer()!;
+    this.quads = attributes(gl, this.buffer, [4, 4, 4, 4, 2], 1);
+    this.emitters = new Emitters(gl);
+    gl.bindVertexArray(null);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.DITHER);
+    gl.clearColor(0, 0, 0, 0);
+  }
+  prepare(
+    fixtures: Fixture[],
+    coords: Map<string, { x: number; y: number }[]>,
+    matrixPixels: Map<string, Uint32Array>,
+  ) {
+    this.lamps = fixtures.filter(isLamp);
+    this.data = new Float32Array(stride * this.lamps.length);
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.buffer);
+    this.gl.bufferData(this.gl.ARRAY_BUFFER, this.data.byteLength, this.gl.DYNAMIC_DRAW);
+    this.emitters.prepare(fixtures, coords, matrixPixels);
+    this.dirty = true;
+    this.quality.reset();
+  }
+  private build(show: Show) {
+    const gl = this.gl;
+    const { vertices, indices } = buildScenery(show);
+    gl.bindVertexArray(this.mesh);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.points);
+    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triangles);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+    this.count = indices.length;
+    this.dirty = false;
+  }
+  private populate(show: Show, frame: Frame, black: boolean) {
+    if (black) return 0;
+    const { width: W, height: H, depth: D } = show.venue;
+    const data = this.data;
+    const gain = Math.min(1, Math.pow(27 / Math.max(1, this.lamps.length), 0.56));
+    const diag = Math.hypot(W, H, D);
+    let j = 0;
+    for (const f of this.lamps) {
+      const b = frame.rgb.get(f.id);
+      if (!f.enabled || !lampRGB(b, data, j + 8)) continue;
+      const aim = frame.aim.get(f.id) ?? f;
+      const { ray, right, up } = axes(f, aim);
+      const a = aim.rotation ?? 0,
+        c = Math.cos(a),
+        s = Math.sin(a);
+      const tangent = Math.tan(((aim.zoom ?? lens(f)) * Math.PI) / 360);
+      const size = headScale(f, W, H);
+      const height = Math.min(f.y * H, H - size * (f.group === 'floor' ? 0.387 : 0.275));
+      const radius = 0.116 * size;
+      const distance = Math.min(diag, Math.max(H * 1.68, D * 1.14));
+      data[j++] = f.x * W + ray.x * size * 0.235;
+      data[j++] = height + ray.y * size * 0.235;
+      data[j++] = f.depth * D + ray.depth * size * 0.235;
+      data[j++] = radius;
+      data[j++] = ray.x;
+      data[j++] = ray.y;
+      data[j++] = ray.depth;
+      data[j++] = tangent;
+      for (let i = 0; i < 3; i++, j++) data[j] *= data[j];
+      data[j++] = distance;
+      data[j++] = c * right.x + s * up.x;
+      data[j++] = c * right.y + s * up.y;
+      data[j++] = c * right.depth + s * up.depth;
+      data[j++] = pattern[aim.gobo ?? 'open'];
+      const deck = ray.y > 0 ? ((1 - f.y) * H) / ray.y : Infinity;
+      const rear = ray.depth > 0 ? ((1 - f.depth) * D) / ray.depth : Infinity;
+      data[j++] =
+        aim.focusDistance === undefined
+          ? 0
+          : Math.min(1, Math.abs(Math.min(deck, rear, distance) / diag - aim.focusDistance) * 3.2);
+      data[j++] = gain * (f.kind === 'spot' ? 0.84 : 1);
+    }
+    if (j) {
+      const gl = this.gl;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, j);
+    }
+    return j / stride;
+  }
+  private blur(src: Target, out: Target, x: number, y: number, cut: number) {
+    out.bind();
+    const pass = this.post.use();
+    pass.texture('uSource', 0, src.color);
+    pass.float('uCut', cut);
+    this.gl.uniform2f(pass.u('uStep'), x / out.w, y / out.h);
+    pass.draw();
+  }
+  draw(
+    show: Show,
+    frame: Frame,
+    black: boolean,
+    pose: Viewpoint,
+    settings: Settings,
+    width: number,
+    height: number,
+    ratio: number,
+    haze: boolean,
+    now: number,
+  ) {
+    const gl = this.gl;
+    const v = show.venue;
+    const tier = this.quality.sample(now, settings.quality);
+    const t = tiers[tier];
+    const { w, h, lw, lh } = resolution(width, height, ratio, tier, this.maxSize);
+    const old = this.surfaces;
+    if (!old || w !== old.w || h !== old.h || lw !== old.lw || lh !== old.lh) {
+      old?.destroy();
+      gl.canvas.width = w;
+      gl.canvas.height = h;
+      this.surfaces = new Surfaces(gl, w, h, lw, lh, this.float);
+      this.details = `WebGL 2 · ${t.label} · ${w}×${h} · rays ${lw}×${lh} · ${this.surfaces.scale === 1 ? 'HDR' : 'LDR'}`;
+    }
+    const targets = this.surfaces!;
+    const key = [v.width, v.height, v.depth, v.backdrop, show.scenic].join('/');
+    if (this.dirty || this.sceneryKey !== key) {
+      this.build(show);
+      this.sceneryKey = key;
+    }
+    const c = cameraFor(v, pose, w, h);
+    const lamps = this.populate(show, frame, black);
+    let r = 0,
+      g = 0,
+      b = 0;
+    if (!black)
+      for (const f of show.fixtures) {
+        const rgb = frame.rgb.get(f.id);
+        if (!rgb) continue;
+        const at = Math.floor(rgb.length / 6) * 3;
+        r += rgb[at];
+        g += rgb[at + 1];
+        b += rgb[at + 2];
+      }
+    const denom = Math.max(1, show.fixtures.length) * 255;
+    const gb = targets.scene;
+    gb.bind();
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const world = this.venue.use();
+    world.camera(c, v, w, h);
+    world.texture('uNoise', 6, this.noise);
+    gl.bindVertexArray(this.mesh);
+    gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_INT, 0);
+    this.fixtures.use().camera(c, v, w, h);
+    this.emitters.draw(show, frame, this.fixtures.program, black);
+    gl.disable(gl.DEPTH_TEST);
+    targets.cones.bind();
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (lamps) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      const lights = this.lighting.use();
+      lights.camera(c, v, w, h);
+      lights.texture('uDepth', 0, gb.textures[2]);
+      lights.texture('uGeometry', 1, gb.textures[1]);
+      lights.texture('uNoise', 6, this.noise);
+      lights.float('uLightScale', targets.scale);
+      lights.float('uTime', ((now || performance.now()) / 1000) % 8192);
+      lights.float('uHaze', haze ? settings.haze : 0);
+      lights.int('uScenic', show.scenic && v.backdrop !== 'black' ? 1 : 0);
+      lights.int('uSamples', t.samples);
+      gl.bindVertexArray(this.quads);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lamps);
+      if (settings.bloom > 0) {
+        const flare = this.flares.use();
+        flare.camera(c, v, w, h);
+        flare.texture('uDepth', 0, gb.textures[2]);
+        flare.float('uStrength', settings.bloom * targets.scale);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lamps);
+      }
+      gl.disable(gl.BLEND);
+    }
+    targets.resolved.bind();
+    const resolve = this.composite.use();
+    resolve.camera(c, v, w, h);
+    resolve.texture('uBase', 0, gb.color);
+    resolve.texture('uGeometry', 1, gb.textures[1]);
+    resolve.texture('uDepth', 2, gb.textures[2]);
+    resolve.texture('uLight', 3, targets.cones.color);
+    resolve.texture('uNoise', 6, this.noise);
+    resolve.int('uBlack', black ? 1 : 0);
+    resolve.int('uRock', v.backdrop === 'rock' ? 1 : 0);
+    resolve.int('uSteps', t.steps);
+    resolve.float('uExposure', settings.exposure);
+    resolve.float('uLightScale', targets.scale);
+    resolve.float('uReflection', settings.reflection);
+    gl.uniform3f(resolve.u('uAmbient'), r / denom, g / denom, b / denom);
+    resolve.draw();
+    if (settings.bloom && !black) {
+      this.blur(targets.resolved, targets.small, 0.76, 0, 0.057);
+      this.blur(targets.small, targets.near, 0, 0.76, 0);
+      this.blur(targets.near, targets.tiny, 1.23, 0, 0);
+      this.blur(targets.tiny, targets.far, 0, 1.23, 0);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, w, h);
+    const pass = this.finish.use();
+    pass.texture('uImage', 0, targets.resolved.color);
+    pass.texture('uNearGlow', 1, targets.near.color);
+    pass.texture('uFarGlow', 2, targets.far.color);
+    pass.float('uBloom', black ? 0 : settings.bloom);
+    gl.uniform2f(pass.u('uResolution'), w, h);
+    pass.draw();
+  }
+  destroy() {
+    const gl = this.gl;
+    this.emitters.destroy();
+    this.surfaces?.destroy();
+    for (const p of [this.venue, this.fixtures, this.lighting, this.flares, this.composite, this.post, this.finish])
+      p.destroy();
+    gl.deleteTexture(this.noise);
+    gl.deleteVertexArray(this.mesh);
+    gl.deleteVertexArray(this.quads);
+    gl.deleteBuffer(this.buffer);
+    gl.deleteBuffer(this.points);
+    gl.deleteBuffer(this.triangles);
+  }
+}

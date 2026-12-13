@@ -18,6 +18,10 @@ python scripts/launch_studio.py
 
 The launcher serves the built app at [127.0.0.1:5191](http://127.0.0.1:5191/) without starting a hardware bridge. For source development, use `npm run dev -- --host 127.0.0.1`. The Classic workspace is available from the project menu or `classic.html`.
 
+### GPU stage
+
+[Watch the outdoor finale](https://eric-rolph.github.io/open-ambilight/?show=festival&at=101) or [run the 400-fixture frame test](https://eric-rolph.github.io/open-ambilight/?show=festival&at=100&bench=1). Click the frame-rate badge to adjust quality, exposure, haze, bloom and reflections. Adaptive quality targets 60 fps. The [rendering guide](STUDIO.md#gpu-stage-and-frame-test) explains the WebGL 2 ray tracing, quality limits and test results.
+
 ## Classic strip controller
 
 The original setup and hardware reference below describes the Classic workspace. Its output modes and limits differ from Studio.

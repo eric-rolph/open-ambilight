@@ -1,0 +1,131 @@
+in vec2 uv;
+out vec4 pixel;
+uniform sampler2D uBase,uGeometry,uDepth,uLight;
+uniform bool uRock,uBlack;
+uniform vec3 uAmbient;
+uniform int uSteps;
+uniform float uExposure,uLightScale,uReflection;
+
+vec3 sky(vec3 d){
+    vec3 color=mix(vec3(.0017,.002,.006),vec3(.013,.016,.043),sat(.68+d.y*1.7));
+    if(uRock){
+        vec2 s=vec2(atan(d.x,d.z),d.y)*850.;
+        vec2 p=floor(s);
+        float h=fract(52.982*fract(dot(p,vec2(.06711,.00583))));
+        color+=smoothstep(.993,1.,h)*(1.-smoothstep(.03,.49,length(fract(s)-.5)))*.32;
+        float high=noise2(s*.011);
+        color+=vec3(.025,.008,.019)*sq(high);
+    }
+    return uRock ? color*.59 : color*.21;
+}
+
+// Trace one glossy reflection along the deck's reflected view ray in the
+// current depth image. No history buffer, so cuts and blackouts cannot ghost.
+vec3 deckReflection(vec3 pos,vec3 d,vec3 normal) {
+    vec3 dir=reflect(d,normal);
+    if(dir.y>=-.001)return vec3(0.);
+    float reach=max(uSize.z,uSize.y)*1.32;
+    float dist=.025;
+    vec2 p=uv;
+    float prev=0.;
+    float visibility=0.;
+    for(int i=0;i<18;++i){
+        if(i>=uSteps)break;
+        prev=dist;
+        dist=reach*sq((float(i)+1.)/float(uSteps));
+        vec4 clip=uVP*vec4(pos+dir*dist,1.);
+        p=clip.xy*(.5/clip.w)+.5;
+        if(min(p.x,p.y)<.001||max(p.x,p.y)>.999)break;
+        float sceneZ=viewDepth(textureLod(uDepth,p,0.).r);
+        if(clip.w>sceneZ+.018){
+            // Reject depth discontinuities from objects in front of the ray.
+            if(clip.w-sceneZ>max(dist-prev,.08)*1.7)break;
+            for(int j=0;j<3;++j){
+                float mid=.5*(prev+dist);
+                clip=uVP*vec4(pos+dir*mid,1.);
+                p=clip.xy*(.5/clip.w)+.5;
+                if(clip.w>viewDepth(textureLod(uDepth,p,0.).r)) dist=mid; else prev=mid;
+            }
+            visibility=1.-smoothstep(.42,1.28,dist/reach);
+            break;
+        }
+    }
+    if(visibility<=0.)return vec3(0.);
+    vec3 light=textureLod(uLight,p,0.).rgb/uLightScale;
+    vec3 tint=textureLod(uBase,p,0.).rgb;
+    float m=textureLod(uGeometry,p,0.).a;
+    if(m*255.>7.5) {
+        // Smear bright reflected diodes along the brushed deck.
+        vec2 offset=vec2(1.,2.)*(.5+dist/reach)/uResolution;
+        tint=.50*tint+.25*(textureLod(uBase,p+offset,0.).rgb+textureLod(uBase,p-offset,0.).rgb);
+    }
+    float wetness=.71+.29*noise2(pos.xz*vec2(28.,3.));
+    return (light*.76+tint*tint*(m*255.>7.5?.84:.075))*visibility*wetness*pow(1.-abs(d.y),3.);
+}
+
+// Six short horizons around contact points on the deck and hardware.
+// Reconstruct in metres to give contact shading the same size at every zoom.
+float contact(vec3 pos,vec3 normal,float depth){
+    float radius=clamp(.047*uSize.y,.18,.62);
+    vec2 delta=vec2(1.,0.)*min(13.,radius*uFocal/depth);
+    float covered=0.;
+    for(int i=0;i<6;i++){
+        vec2 coord=uv+delta*(.24+.123*float(i))/uResolution;
+        vec3 point=uEye+viewVector(coord)*viewDepth(textureLod(uDepth,coord,0.).r);
+        vec3 diff=point-pos;
+        float len2=dot(diff,diff);
+        float cosine=(dot(normal,diff)-.007)*inversesqrt(len2+.0001);
+        covered+=sat(cosine)*sat(1.-len2/(radius*radius));
+        delta=mat2(-.73737,.67549,-.67549,-.73737)*delta;
+    }
+    return 1.-min(.58,covered*.33);
+}
+
+void main() {
+    vec3 ray=viewVector(uv);
+    vec3 d=normalize(ray);
+    float z=texture(uDepth,uv).r;
+    vec4 info=texture(uGeometry,uv);
+    int m=int(info.w*255.+.5);
+    vec3 n=normalize(info.xyz*2.-1.);
+    vec3 pos=uEye+viewDepth(z)*ray;
+    vec3 albedo=texture(uBase,uv).rgb;
+    vec3 diffuse=albedo*albedo;
+    vec3 c;
+    vec3 light=texture(uLight,uv).rgb/uLightScale;
+    float trim=sat(1.-abs(dot(d,n)));
+    float key=sat(dot(n,vec3(.375,-.71,-.59)));
+    if(m==0)c=sky(d);
+    else if(m==1){
+        c=diffuse*(.15+trim*.44)*vec3(.67,.79,1.25);
+        c+=uAmbient*trim*.035;
+        if(!uBlack&&uSteps>0&&uReflection>.001)c+=uReflection*deckReflection(pos,d,n);
+    }else if(m==2){
+        float h=sat(pos.y/uSize.y);
+        float moon=.046+.14*key+.12*sq(trim);
+        c=diffuse*moon*(1.-.62*h)+vec3(.003,.004,.013)*(.6+key);
+        c+=.08*(.43+key)*uAmbient*albedo;
+        light*=.53+albedo*.76;
+    }else if(m==3||m==6){
+        c=diffuse*(.055+.20*key+.36*sq(trim))*vec3(.55,.75,1.16);
+        c+=uAmbient*(.008+.052*pow(trim,4.));
+        c+=vec3(.021,.026,.038)*pow(sat(dot(reflect(d,n),vec3(-.64,-.68,.35))),16.);
+        if(m==6)light*=.24;
+    }else if(m==4){
+        c=diffuse*(.42+.34*key)+uAmbient*(.008+.024*key);
+    }else if(m==5){
+        float rim=sq(trim)*(.12+.88*sat(-n.y));
+        c=diffuse*.34+vec3(.001,.001,.002)+uAmbient*(.001+rim*.29);
+        light*=.15;
+    }else if(m==7)c=diffuse*(uBlack?.03:.55);
+    else c=diffuse*(uBlack?0.:m==9?6.1:2.35)+vec3(.0015);
+    if(uSteps>=12 && (m==1||m==3||m==6)){
+        float visibility=contact(pos,n,viewDepth(z));
+        c*=visibility;
+        light*=mix(1.,visibility,.56);
+    }
+    c+=light;
+    // Square-root encoded scene radiance retains the toe and bright headroom
+    // in an RGBA8 target on devices without filterable floating-point buffers.
+    pixel=vec4(sqrt(clamp(c*exp2(uExposure)*.25,0.,1.)),1.);
+}

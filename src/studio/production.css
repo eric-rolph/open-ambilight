@@ -185,7 +185,7 @@
   gap: 7px;
 }
 .busk-swatches button {
-  display:block;
+  display: block;
   min-width: 0;
   height: 26px;
   border: 1px solid #ffffff26;
@@ -201,7 +201,7 @@
   flex: 1;
 }
 .pads {
-  max-height: clamp(110px,calc(100dvh - 850px),240px);
+  max-height: clamp(110px, calc(100dvh - 850px), 240px);
   overflow: auto;
   padding: 2px;
   scrollbar-width: thin;
@@ -217,15 +217,20 @@
 }
 #studio[data-mode='live'] .pad {
   padding-block: 6px;
-  min-height:48px;
+  min-height: 48px;
   gap: 2px;
 }
 #studio[data-mode='live'] #left .props {
-  padding-block:12px;
+  padding-block: 12px;
 }
-#studio[data-mode='live'] #left .pads { gap:6px; }
+#studio[data-mode='live'] #left .pads {
+  gap: 6px;
+}
 @media (max-height: 820px) {
-  #studio[data-mode='live'] #left .props { padding-block:10px; gap:8px; }
+  #studio[data-mode='live'] #left .props {
+    padding-block: 10px;
+    gap: 8px;
+  }
 }
 
 #studio.monitoring {
@@ -261,4 +266,111 @@
 }
 #dialog a {
   color: #c3afff;
+}
+
+#stage {
+  overflow: clip;
+}
+#stage-gpu {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#gpu-selection {
+  position: absolute;
+  border: 1.5px dashed #e4d8ff;
+  pointer-events: none;
+  border-radius: 4px;
+}
+#stage :is(#stage-gpu, #gpu-selection)[hidden] {
+  display: none;
+}
+
+#camera .graphics {
+  display: inline-flex;
+  background: #121420d9;
+  border: 1px solid #ffffff22;
+  backdrop-filter: blur(8px);
+  color: #c9d1e6;
+  height: 30px;
+  min-width: 0;
+}
+#camera .graphics svg {
+  color: #95e8da;
+}
+#camera .graphics:hover,
+#camera .graphics[aria-expanded='true'] {
+  background: #282739;
+  border-color: #ad96ee88;
+}
+#camera .graphics:after {
+  display: none;
+}
+#camera .graphics #fps {
+  color: #e3eafb;
+  margin-left: 2px;
+  border-left: 1px solid #ffffff2b;
+  padding-left: 8px;
+  min-width: 48px;
+}
+#camera.testing #fps {
+  color: #8af7da;
+}
+#render-options {
+  position: absolute;
+  right: 15px;
+  bottom: 52px;
+  width: min(285px, calc(100% - 30px));
+  max-height: calc(100% - 66px);
+  overflow: auto;
+  background: #171821f7;
+  color: #eff1fb;
+  border: 1px solid #ffffff29;
+  border-radius: 12px;
+  box-shadow: 0 20px 50px #0009;
+  backdrop-filter: blur(14px);
+  z-index: 5;
+}
+#render-options[hidden],
+#render-options [hidden] {
+  display: none;
+}
+#render-options .options-body,
+#render-options .preview-controls {
+  display: grid;
+  gap: 15px;
+}
+#render-options .options-body {
+  padding: 14px 16px;
+}
+#render-options #gpu-status {
+  color: #8ae5d4;
+  font-size: 11px;
+}
+#render-options #gpu-tip {
+  font-size: 11px;
+  line-height: 1.4;
+}
+.test-values {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  align-items: baseline;
+  color: #c7b3ff;
+}
+.test-values b {
+  font-size: 18px;
+}
+.test-values small,
+.test-values button {
+  grid-column: 1/-1;
+  justify-self: start;
+}
+@media (max-width: 400px), (min-width: 861px) and (max-width: 925px) {
+  #gpu-label {
+    display: none;
+  }
 }

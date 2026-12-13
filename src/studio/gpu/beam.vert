@@ -1,0 +1,38 @@
+// Rasterize only the projected support of each cone. Four vertices per lamp.
+layout(location=0) in vec4 source; // world origin, aperture
+layout(location=1) in vec4 direction; // unit axis, tan(half angle)
+layout(location=2) in vec4 power; // linear RGB, range in metres
+layout(location=3) in vec4 tangent; // gobo orientation, texture index
+layout(location=4) in vec2 optics; // lens defocus, normalized fixture gain
+flat out vec4 src,axis,flux,pattern;
+flat out vec2 lens;
+out vec2 uv;
+void main() {
+    src=source;axis=direction;flux=power;pattern=tangent;lens=optics;
+    vec4 start=uVP*vec4(source.xyz,1.);
+    vec4 end=uVP*vec4(source.xyz+direction.xyz*power.w,1.);
+    float r0=source.w;
+    float r1=r0+direction.w*power.w;
+    vec2 a=start.xy/start.w*uResolution*.5;
+    vec2 b=end.xy/max(.01,end.w)*uResolution*.5;
+    vec2 side=length(b-a)>.01?normalize(b-a):vec2(1.,0.);
+    vec2 crossAxis=vec2(-side.y,side.x);
+    // Bound the off-axis perspective ellipse by its bounding sphere.
+    float width0=2.+(uFocal+length(a))*r0/max(start.w-r0,.01);
+    float width1=2.+(uFocal+length(b))*r1/max(end.w-r1,.01);
+    float span=length(b-a);
+    float startSide=min(-width0,span-width1);
+    float endSide=max(width0,span+width1);
+    vec2 corner=vec2(float(gl_VertexID&1),float(gl_VertexID>>1));
+    float x=mix(startSide,endSide,corner.x);
+    // Tangents to two enclosing circles bound their convex hull.
+    float y=max(width0,width1);
+    if(span>abs(width1-width0)*1.08){
+        float slope=(width1-width0)/span;
+        y=(width0+slope*x)*inversesqrt(1.-slope*slope);
+    }
+    vec2 ndc=(a+side*x+crossAxis*y*(2.*corner.y-1.))*2./uResolution;
+    if(end.w<=r1 || start.w<=r0)ndc=corner*2.-1.;
+    uv=.5+.5*ndc;
+    gl_Position=vec4(ndc,0.,1.);
+}

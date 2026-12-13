@@ -1,3 +1,5 @@
+import { Viewport } from './gpu/viewport';
+import { cameraFor } from './gpu/camera';
 import { computeFixtureLedCoords } from '../engine/stageDesigner';
 import { clamp, type Fixture, type Show } from './model';
 import type { Frame } from './engine';
@@ -112,8 +114,7 @@ function speaker(g: Ctx, p: Pt, u: number, dir: number) {
 // Preview a smaller rectangular sample of a large matrix. A straight stride
 // through the source buffer aliases rows and reverses alternate scan lines.
 function matrixIndex(f: Fixture, n: number) {
-  const columns = (size: number) =>
-    Math.max(2, Math.round(Math.sqrt(size * (f.width / Math.max(0.05, f.height)))));
+  const columns = (size: number) => Math.max(2, Math.round(Math.sqrt(size * (f.width / Math.max(0.05, f.height)))));
   const src = columns(f.ledCount),
     out = columns(n);
   const rows = Math.ceil(f.ledCount / src),
@@ -175,13 +176,7 @@ function tapeBoard(
         g.fillStyle = '#bc8350';
         for (const v of [-0.67, 0, 0.67]) {
           g.beginPath();
-          g.roundRect(
-            left - scale * 0.067,
-            half * v - scale * 0.058,
-            scale * 0.134,
-            scale * 0.116,
-            scale * 0.04,
-          );
+          g.roundRect(left - scale * 0.067, half * v - scale * 0.058, scale * 0.134, scale * 0.116, scale * 0.04);
           g.fill();
         }
         line(g, { x: left, y: -half }, { x: left, y: half }, '#110f1dcc', 1);
@@ -233,6 +228,9 @@ export class Stage {
   zoom = 1;
   fog = true;
   plan = false;
+  get viewportSize() {
+    return this.w && this.h ? this.w + '×' + this.h : '';
+  }
   private w = 0;
   private h = 0;
   private g: Ctx;
@@ -245,7 +243,13 @@ export class Stage {
   private coords = new Map<string, Pt[]>();
   private matrixPixels = new Map<string, Uint32Array>();
   private plot = { x: 0, y: 0, w: 1, h: 1 };
-  constructor(public canvas: HTMLCanvasElement) {
+  readonly gpu: Viewport;
+  private hitKey = '';
+  constructor(
+    public canvas: HTMLCanvasElement,
+    invalidate: () => void = () => {},
+  ) {
+    this.gpu = new Viewport(canvas, invalidate);
     this.g = canvas.getContext('2d', { alpha: false })!;
     canvas.addEventListener('pointermove', (e) => {
       if (!e.buttons) this.probe?.(e.offsetX, e.offsetY);
@@ -257,6 +261,8 @@ export class Stage {
     this.zoom = 1;
   }
   prepare(fixtures: Fixture[]) {
+    this.gpu.prepare();
+    this.hitKey = '';
     this.probeIndex = undefined;
     this.probe = undefined;
     this.coords.clear();
@@ -287,12 +293,58 @@ export class Stage {
       v = n((y - this.plot.y) / this.plot.h);
     return this.plan ? { x: u, depth: 1 - v } : { x: u, y: v };
   }
-  render(show: Show, frame: Frame, selected: string, black: boolean) {
+  render(show: Show, frame: Frame, selected: string, black: boolean, now = performance.now()) {
     const g = this.g,
       canvas = this.canvas;
     const w = (this.w = canvas.clientWidth),
       h = (this.h = canvas.clientHeight);
     if (!w || !h) return;
+    const detail =
+      show.fixtures.length === 1 &&
+      show.fixtures[0].kind === 'strip' &&
+      (!show.scenic || show.venue.backdrop === 'black') &&
+      show.venue.backdrop !== 'rock';
+    if (
+      this.view === 'stage' &&
+      !detail &&
+      this.gpu.render(
+        show,
+        frame,
+        black || !show.master,
+        this,
+        w,
+        h,
+        window.devicePixelRatio || 1,
+        this.fog,
+        now,
+        this.coords,
+        this.matrixPixels,
+      )
+    ) {
+      this.probe = undefined;
+      const v = show.venue;
+      const key = [w, h, this.zoom, this.yaw, this.elevation, v.width, v.height, v.depth, selected].join('/');
+      if (this.hitKey !== key) {
+        const { project } = cameraFor(v, this, w, h);
+        this.hits = [];
+        for (const f of show.fixtures) {
+          if (isLamp(f)) {
+            this.hits.push({ f, p: project(f.x, f.y, f.depth) });
+            continue;
+          }
+          const coords = this.coords.get(f.id)!;
+          for (let i = 0; i < coords.length; i += Math.max(1, Math.floor(coords.length / 36))) {
+            const pt = coords[i];
+            this.hits.push({ f, p: project(pt.x, pt.y, f.depth) });
+          }
+        }
+        this.gpu.outline(selected ? this.hits.filter((h) => h.f.id === selected).map((h) => h.p) : []);
+        this.hitKey = key;
+      }
+      return;
+    }
+    this.hitKey = '';
+    this.gpu.fallback(detail ? 'Strip magnifier · Canvas 2D' : 'Canvas 2D');
     const ratio = Math.min(window.devicePixelRatio || 1, 1.75);
     if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
       canvas.width = Math.round(w * ratio);
@@ -546,33 +598,14 @@ export class Stage {
           g.restore();
         } else {
           for (let j = 0; j < 4; j++)
-            line(
-              g,
-              hand,
-              { x: hand.x + r * (j - 1.5) * 0.35, y: hand.y - r * (0.64 + rnd() * 0.56) },
-              c,
-              r * 0.16,
-            );
+            line(g, hand, { x: hand.x + r * (j - 1.5) * 0.35, y: hand.y - r * (0.64 + rnd() * 0.56) }, c, r * 0.16);
           if (rnd() < 0.28)
-            dot(
-              g,
-              { x: hand.x * 0.82 + elbow.x * 0.18, y: hand.y * 0.82 + elbow.y * 0.18 },
-              r * 0.24,
-              '#af8ade',
-            );
+            dot(g, { x: hand.x * 0.82 + elbow.x * 0.18, y: hand.y * 0.82 + elbow.y * 0.18 }, r * 0.24, '#af8ade');
         }
       }
     }
   }
-  private curve(
-    pts: Pt[],
-    f: Fixture,
-    b: Uint8Array,
-    selected: boolean,
-    u: number,
-    bloom: boolean,
-    stride = 1,
-  ) {
+  private curve(pts: Pt[], f: Fixture, b: Uint8Array, selected: boolean, u: number, bloom: boolean, stride = 1) {
     const g = this.g,
       n = pts.length;
     const pointMode = f.kind === 'matrix' || f.kind === 'pathway';

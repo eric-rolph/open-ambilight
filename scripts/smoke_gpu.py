@@ -1,0 +1,256 @@
+"""Headless browser regression and performance check for the built stage.
+
+Run after npm run build with Python Playwright and Chrome or Playwright WebKit.
+    python scripts/smoke_gpu.py --viewport 1500x940 --seconds 4
+    python scripts/smoke_gpu.py --screenshots work/stage --min-fps 50
+    python scripts/smoke_gpu.py --browser webkit --viewport 1280x800 --dpr 2
+    python scripts/smoke_gpu.py --baseline
+
+Measure each cue separately after warmup. Render FPS counts Studio stage
+render submissions, distinct from browser animation callbacks or physical monitor
+scanout. Baseline mode permits earlier builds without GPU and frame telemetry.
+All samples use isolated profiles, loopback-only assets and muted rehearsal music.
+"""
+
+import argparse
+from base64 import b64encode
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from math import ceil, isfinite
+from pathlib import Path
+from statistics import fmean
+from threading import Thread
+
+from playwright.sync_api import sync_playwright
+
+DIST = Path(__file__).resolve().parents[1] / "dist"
+SHOWS = (("default", ""), ("festival", "?show=festival&at=39"))
+
+# Retrieve the stage's own context, if present. A separate capability probe
+# is only useful for benchmarking the older Canvas 2D build.
+RENDERER = """() => {
+  const stage = document.querySelector('#stage-gpu');
+  const probe = stage || document.createElement('canvas');
+  const gl = probe.getContext('webgl2', {powerPreference:'high-performance'});
+  if (!gl || gl.isContextLost()) return {stage:false, renderer:'WebGL2 unavailable'};
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  const renderer = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+  return {stage:!!stage, renderer, size:[gl.drawingBufferWidth, gl.drawingBufferHeight]};
+}"""
+
+# One in-page loop avoids round-trip latency and leaves screenshots, layout
+# queries and readbacks outside the measurement window.
+MEASURE = """({warmup, seconds}) => new Promise((resolve, reject) => {
+  const ready = performance.now() + warmup*1000;
+  const limit = setTimeout(() => reject(Error('Animation timed out')), (warmup+seconds+15)*1000);
+  const raf = [], render = [], reported = [];
+  let start, last, firstCount, lastCount, lastRender, nextReport, startTime, cue;
+  function sample(now) {
+    if (now < ready) return requestAnimationFrame(sample);
+    const badge = document.querySelector('#fps');
+    const count = Number(badge.dataset.frames);
+    if (start === undefined) {
+      start = lastRender = nextReport = now;
+      firstCount = lastCount = count;
+      startTime = document.querySelector('#time').textContent;
+      cue = document.querySelector('#lanes .clip.selected')?.title;
+    } else {
+      raf.push(now-last);
+      if (count < lastCount) return reject(Error('Stage counter reset during playback'));
+      if (count > lastCount) {
+        render.push(now-lastRender);
+        lastRender=now;
+        lastCount=count;
+      }
+    }
+    if (now >= nextReport) {
+      const fps = parseFloat(badge.textContent);
+      if (Number.isFinite(fps)) reported.push(fps);
+      nextReport += 750;
+    }
+    last=now;
+    if (now-start < seconds*1000) return requestAnimationFrame(sample);
+    clearTimeout(limit);
+    resolve({raf,render,reported,cue,startTime,endTime:document.querySelector('#time').textContent,
+      title:badge.title, elapsed:(now-start)/1000,
+      frames:Number.isFinite(count-firstCount) ? count-firstCount : null});
+  }
+  requestAnimationFrame(sample);
+})"""
+
+# Decode a screenshot of the composited surface, never the drawing buffer.
+# WebGL normally clears its back buffer as soon as the frame is presented.
+PIXELS = """async (png) => {
+  const image = new Image();
+  image.src = 'data:image/png;base64,'+png;
+  await image.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width=160; canvas.height=96;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(image,0,0,160,96);
+  const rgba = ctx.getImageData(0,0,160,96).data;
+  const rgb = [];
+  for (let i=0;i<rgba.length;i+=4) rgb.push(rgba[i],rgba[i+1],rgba[i+2]);
+  return rgb;
+}"""
+
+
+class QuietServer(SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def p95(samples):
+    return sorted(samples)[ceil(0.95 * len(samples)) - 1]
+
+
+def picture(page, name, gpu, directory):
+    bounds = page.locator("#scene").bounding_box()
+    require(bounds and bounds["width"] > 80 and bounds["height"] > 60, "Stage is hidden")
+    # Keep the transparent interaction overlay, labels and FPS badge out of
+    # the pixel check. Even a stalled black WebGL canvas can have lively UI.
+    layer = "#stage-gpu" if gpu else "#scene"
+    png = page.screenshot(clip=bounds, style=f"#stage > :not({layer}) {{ visibility:hidden !important }}")
+    if directory:
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / f"{name}-stage.png").write_bytes(png)
+        page.screenshot(path=directory / f"{name}.png")
+    pixels = page.evaluate(PIXELS, b64encode(png).decode("ascii"))
+    peak = [max(pixels[i:i + 3]) for i in range(0, len(pixels), 3)]
+    lit = sum(value >= 45 for value in peak) / len(peak)
+    spread = max(max(pixels[c::3]) - min(pixels[c::3]) for c in range(3))
+    require(lit > 0.002 and spread >= 32, f"{name}: blank or flat stage")
+    return pixels, lit
+
+
+def run_show(browser, site, name, query, args):
+    context = browser.new_context(
+        viewport=args.viewport, device_scale_factor=args.dpr, reduced_motion="no-preference",
+        service_workers="block",
+    )
+    errors = []
+
+    def local_only(route):
+        if route.request.url.startswith(site):
+            route.continue_()
+        else:
+            errors.append("Unexpected network request outside the test server")
+            route.abort()
+
+    context.route("**/*", local_only)
+    page = context.new_page()
+    page.set_default_timeout(12000)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+    try:
+        page.goto(site + query)
+        page.wait_for_selector("#fps", state="attached")
+        page.wait_for_function("() => /[0-9]+ fps/.test(document.querySelector('#fps').textContent)")
+        info = page.evaluate(RENDERER)
+        renderer = info["renderer"]
+        software = any(token in renderer.lower() for token in ("swiftshader", "llvmpipe", "software", "warp"))
+        kind = "software" if software else "unavailable" if not info.get("size") else "device"
+        print(f"{name}: {renderer} ({kind}; "
+              f"{'stage' if info['stage'] else 'capability probe only'})", flush=True)
+        require(info["stage"] or args.baseline, "No WebGL2 stage. Use --baseline for a legacy build.")
+        if args.require_nvidia:
+            require("nvidia" in renderer.lower() and not software, "Expected an NVIDIA renderer")
+
+        if name == "festival" and not args.baseline:
+            # Rebuild the rock geometry on repeated navigation in one tab.
+            for path in ("", query, "", query):
+                page.goto(site + path)
+                page.locator("#stage-gpu").wait_for(state="visible")
+                page.wait_for_function("() => +document.querySelector('#fps').dataset.frames >= 3")
+            page.wait_for_function("() => /[0-9]+ fps/.test(document.querySelector('#fps').textContent)")
+        first = first_cue = None
+        for phase in ("opening", "finale"):
+            if phase == "finale":
+                page.locator("#lanes .clip").last.click()
+            data = page.evaluate(MEASURE, {"seconds": args.seconds, "warmup": args.warmup})
+            label = f"{name}-{phase}"
+            require(data["startTime"] != data["endTime"] and data["reported"], f"{label}: playback stalled")
+            require(data["cue"] and data["cue"] != first_cue, f"{label}: expected a different active cue")
+            frames, elapsed = data["frames"], data["elapsed"]
+            app = fmean(data["reported"])
+            counts = "render count unavailable"
+            if frames is not None:
+                require(frames > 1 and len(data["render"]) == frames, f"{label}: invalid render counter")
+                fps = frames / elapsed
+                counts = f"{frames} renders, {fps:.1f} fps, render p95 {p95(data['render']):.2f} ms"
+            else:
+                require(args.baseline, "Missing #fps data-frames telemetry")
+                fps = app
+            image, lit = picture(page, label, info["stage"], args.screenshots)
+            cue = data["cue"].replace(" · ", " / ")
+            title = data["title"].replace(" · ", " / ").replace("×", "x")
+            print(f"  {cue} ({data['startTime']}-{data['endTime']}): {counts}; "
+                  f"app {app:.1f} fps, RAF {len(data['raf'])/elapsed:.1f} Hz, "
+                  f"RAF p95 {p95(data['raf']):.2f} ms, lit {lit:.1%}. {title}", flush=True)
+            require(fps >= args.min_fps, f"{label}: below {args.min_fps} fps")
+            if first is None:
+                first, first_cue = image, data["cue"]
+            else:
+                change = fmean(abs(a-b) for a,b in zip(first,image))
+                require(change > 0.5, f"{name}: stage looks frozen across cue changes")
+        require(not errors, f"{name}: {errors[:4]}")
+    finally:
+        context.close()
+
+
+def viewport(value):
+    try:
+        w, h = map(int, value.lower().split("x"))
+        if w > 0 and h > 0:
+            return {"width": w, "height": h}
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError("Use a viewport such as 1500x940")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--browser", choices=["chrome", "webkit"], default="chrome",
+                        help="Use installed Chrome or Playwright WebKit")
+    parser.add_argument("--viewport", type=viewport, default="1500x940")
+    parser.add_argument("--dpr", type=float, default=1, help="Device pixel ratio, e.g. 2 on a Retina display")
+    parser.add_argument("--seconds", type=float, default=3.5, help="Measurement period per cue")
+    parser.add_argument("--warmup", type=float, default=5.1, help="Unmeasured seconds before each sample")
+    parser.add_argument("--screenshots", type=Path, metavar="DIR", help="Save stage-only and full PNGs")
+    parser.add_argument("--baseline", action="store_true", help="Permit a legacy 2D canvas or missing counter")
+    parser.add_argument("--require-nvidia", action="store_true")
+    parser.add_argument("--min-fps", type=float, default=0)
+    args = parser.parse_args()
+    if not 0 < args.dpr <= 4:
+        parser.error("DPR must be positive and at most 4.")
+    if not all(map(isfinite, (args.seconds, args.warmup, args.min_fps))) or (
+        args.seconds < 0.5 or args.warmup < 0 or args.min_fps < 0
+    ):
+        parser.error("Use at least 0.5 seconds, nonnegative warmup and a nonnegative FPS floor.")
+    if not (DIST / "index.html").is_file():
+        parser.error("Run npm run build first.")
+
+    handler = partial(QuietServer, directory=str(DIST))
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, sync_playwright() as pw:
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            browser = (pw.webkit.launch(headless=True) if args.browser == "webkit"
+                       else pw.chromium.launch(channel="chrome", headless=True))
+            print(f"{args.browser} {browser.version}, viewport "
+                  f"{args.viewport['width']}x{args.viewport['height']} DPR {args.dpr:g}")
+            try:
+                for name, query in SHOWS:
+                    run_show(browser, f"http://127.0.0.1:{server.server_port}/", name, query, args)
+            finally:
+                browser.close()
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

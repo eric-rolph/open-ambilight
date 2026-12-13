@@ -31,6 +31,7 @@ import { History, storeKey } from './history';
 import { MidiChase } from './chase';
 import { EMPTY_AUDIO_ANALYSIS } from '../driver/audioReactive';
 import { ShowEngine } from './engine';
+import { PreviewPanel } from './gpu/panel';
 import { Stage, type View } from './stage';
 import { StudioAudio, isLauncher, type StudioSource } from './audio';
 import { aimAtPoint, isLamp } from './heads';
@@ -77,7 +78,12 @@ import { type Launch, launchDelay, CueMonitor } from './desk';
 import * as menus from './menus';
 
 const root = byId('studio');
-const scene = new Stage(byId<HTMLCanvasElement>('scene'));
+const scene = new Stage(byId<HTMLCanvasElement>('scene'), () => {
+  dirty = true;
+});
+const graphics = new PreviewPanel(scene, () => {
+  dirty = true;
+});
 const audio = new StudioAudio((m) => toast(m, 6000));
 const engine = new ShowEngine();
 const wave = new Wave();
@@ -104,7 +110,8 @@ function outputError(m: string) {
 const options = new URLSearchParams(location.search);
 const exampleType = options.get('show');
 const example = exampleType === 'festival' || exampleType === 'strip' || exampleType === 'storm';
-const projectKey = example ? storeKey + '-' + exampleType : storeKey;
+const autoBenchmark = exampleType === 'festival' && options.get('bench') === '1';
+const projectKey = autoBenchmark ? storeKey + '-benchmark' : example ? storeKey + '-' + exampleType : storeKey;
 function boot() {
   try {
     const saved = localStorage.getItem(projectKey);
@@ -307,7 +314,8 @@ function stageViews() {
     <div class="row tools">${scene.view === 'stage' ? btn('fog', 'Wind', '', 'Toggle haze', scene.fog ? 'active' : '') + btn('resetCamera', 'Scan', '', 'Reset camera') : ''}${deskInput.active ? '' : btn('expand', 'Expand', '', 'Expand stage (F)')}</div>`;
   byId('camera').innerHTML =
     `<div class="row">${scene.view === 'stage' ? btn('camera', 'Orbit', scene.yaw === 0 && scene.elevation === 7 ? 'Front view' : 'Orbit view', 'Choose camera') : scene.view === 'plot' ? btn('plan', 'PencilRuler', scene.plan ? 'Top plan' : 'Front elevation', 'Switch between front and top plots') : '<small>Patch order</small>'}</div>
-    <span id="fps"></span>`;
+    ${scene.view === 'stage' && !deskInput.active ? graphics.button() : '<span id="fps"></span>'}`;
+  if (scene.view !== 'stage' || deskInput.active) graphics.close();
   byId('stage').classList.toggle('dark', blackout);
   dirty = true;
 }
@@ -387,6 +395,7 @@ function render() {
   dirty = true;
 }
 function switchMode(next: typeof mode) {
+  graphics.close();
   if (next !== mode) {
     if (mode === 'live') {
       stopMidi();
@@ -721,6 +730,10 @@ function update(el: HTMLInputElement, final: boolean) {
     case 'color':
       active().colors[+k] = value;
       break;
+    case 'preview':
+      graphics.change(k, value, final);
+      if (final && k === 'haze') stageViews();
+      return;
     case 'media':
       if (k === 'opacity') media.opacity = +value;
       if (k === 'target') media.target = value;
@@ -1267,8 +1280,18 @@ async function act(action: string) {
       scene.view = v as View;
       stageViews();
       return;
+    case 'graphics':
+      return graphics.toggle();
+    case 'previewReset':
+      graphics.reset();
+      stageViews();
+      return;
+    case 'bench':
+      return graphics.start(!!(audio.playing || chase));
+    case 'benchSave':
+      return graphics.save();
     case 'fog':
-      scene.fog = !scene.fog;
+      graphics.toggleHaze();
       stageViews();
       return;
     case 'plan':
@@ -1604,6 +1627,7 @@ document.addEventListener('keydown', (e) => {
     return;
   if (dialog.open && e.key.toLowerCase() !== 'b') return;
   if (e.key === 'Escape') {
+    if (graphics.close()) return;
     if (deskInput.active) return closeConsole();
     if (expanded) {
       expanded = false;
@@ -1764,7 +1788,6 @@ tl.onpointercancel = () => {
 new ResizeObserver(() => (dirty = true)).observe(canvas);
 let frames = 0,
   lastSecond = performance.now(),
-  lastTick = 0,
   fps = 0;
 function meters(a: AudioAnalysisFrame) {
   const vu = byId('vu');
@@ -1774,10 +1797,24 @@ function meters(a: AudioAnalysisFrame) {
       (el as HTMLElement).style.height = Math.max(2, Math.round(17 * x)) + 'px';
     });
 }
+let totalFrames = 0;
+function rendered(now: number) {
+  if (!scene.viewportSize) {
+    graphics.idle();
+    return;
+  }
+  frames++;
+  graphics.update(
+    now,
+    ++totalFrames,
+    !!(audio.playing || chase || deskInput.active),
+    s.fixtures.length,
+    patch.pixels,
+  );
+}
 function tick(now: number) {
   requestAnimationFrame(tick);
-  if (now - lastTick < 14 && !dirty) return;
-  lastTick = now;
+  if ((!audio.playing && !chase && !deskInput.active) || mode === 'patch' || mode === 'cues') graphics.idle();
   const t = trackTime();
   analysis = chase && audio.seekable ? EMPTY_AUDIO_ANALYSIS : audio.tick(director?.live);
   const mtcLabel = chase?.label(now, s.duration);
@@ -1826,8 +1863,8 @@ function tick(now: number) {
       : 1;
   if (deskInput.active) {
     const frame = deskInput.preview(patch, s, blackout, solo);
-    scene.render(s, frame, '', blackout);
-    frames++;
+    scene.render(s, frame, '', blackout, now);
+    rendered(now);
     dirty = false;
   } else if (
     dirty ||
@@ -1850,9 +1887,11 @@ function tick(now: number) {
       solo,
     });
     if (media.active) media.apply(frame, s, mediaTime(), audio.playing || !!chase, blackout, solo);
-    if (mode === 'design' || mode === 'live' || mode === 'conduct') scene.render(s, frame, selected, blackout);
+    if (mode === 'design' || mode === 'live' || mode === 'conduct') {
+      scene.render(s, frame, selected, blackout, audio.playing || chase ? now : 0);
+      rendered(now);
+    }
     dirty = false;
-    frames++;
     if (mix === 1) previous = undefined;
   }
   send();
@@ -1866,7 +1905,7 @@ function tick(now: number) {
     fps = Math.round((frames * 1000) / (now - lastSecond));
     lastSecond = now;
     frames = 0;
-    byId('fps').textContent = audio.playing || chase || deskInput.active ? fps + ' fps' : 'Paused';
+    graphics.rate(audio.playing || chase || deskInput.active ? fps + ' fps' : 'Paused');
     byId('bpm').textContent = Math.round(director?.bpm || audio.bpm || s.bpm) + ' BPM';
     byId('sync').textContent = connection
       ? connection + ' · ' + (dmx.connected ? dmx.fps : strip.fps) + ' fps'
@@ -1891,15 +1930,24 @@ if (example) {
 }
 if (location.hash === '#director') switchMode('conduct');
 else render();
+if (autoBenchmark) graphics.start(audio.playing);
 requestAnimationFrame(tick);
-window.addEventListener('pagehide', () => {
+window.addEventListener('pagehide', (event) => {
   endDirection();
   media.clear();
-  audio.dispose();
+  if (event.persisted && audio.seekable) audio.pause();
+  else audio.dispose();
   stopMidi();
   monitor.close();
   deskInput.stop();
+  scene.gpu.destroy();
   if (locked()) void disconnect();
+});
+window.addEventListener('pageshow', (event) => {
+  if (!event.persisted) return;
+  root.classList.remove('monitoring');
+  if (mode === 'conduct') beginDirection();
+  render();
 });
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   void navigator.serviceWorker
