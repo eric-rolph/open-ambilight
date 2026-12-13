@@ -87,6 +87,12 @@ export function readStudy(text: string): Study {
       !str(d.reason, 500) ||
       !bounded(d.gain, 2) ||
       !bounded(d.fade, 10) ||
+      (f.motor !== undefined &&
+        (!j ||
+          !f.motor ||
+          !bounded(f.motor.duration, 120, 0.01) ||
+          !bounded(f.motor.settle, 60) ||
+          f.motor.duration + f.motor.settle > 120)) ||
       (f.contrast !== undefined && !bounded(f.contrast, 3)) ||
       (f.shape !== undefined &&
         (!f.shape ||
@@ -114,6 +120,7 @@ export function readStudy(text: string): Study {
       ...(f.arrival !== undefined ? { arrival: f.arrival } : {}),
       ...(f.music ? { music: { kind: f.music.kind, confidence: f.music.confidence } } : {}),
       ...(f.contrast !== undefined ? { contrast: f.contrast } : {}),
+      ...(f.motor ? { motor: { duration: f.motor.duration, settle: f.motor.settle } } : {}),
       ...(f.shape ? { shape: { curve: f.shape.curve, wave: f.shape.wave, stagger: f.shape.stagger } } : {}),
       design: { style, reason, gain, fade, travel, zoom },
     };

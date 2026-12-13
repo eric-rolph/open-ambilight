@@ -115,6 +115,8 @@ export function alignMusic(
   const revised = { ...study, frames };
   const old = frameTimes(study, place),
     next = frameTimes(revised, place);
+  if (frames.some((f, i) => f.motor && round(f.motor.duration + f.motor.settle) > next[i].fade))
+    throw Error('This timing would shorten a motor move. Adjust it in Travel first.');
   if (frames.some((f, i) => f.locked && (old[i].go !== next[i].go || old[i].fade !== next[i].fade)))
     throw Error('This would change a locked fade. Leave more time before it.');
   return revised;
@@ -124,15 +126,24 @@ export function alignMusic(
  * insertion point. The next cue cannot start before the previous sample. */
 export function frameTimes(study: Study, place: Placement) {
   const scale = place.length / study.length;
+  // Keep adjacent light clocks independent of a motor's earlier GO.
   let priorGo = place.start;
+  let priorActual = place.start;
   const timed = study.genre === 'concert' && study.frames.some((f) => f.arrival !== undefined);
   return study.frames.map((f, j) => {
     const at = round(place.start + arrival(f) * scale);
     const gap = j ? (arrival(f) - arrival(study.frames[j - 1])) * scale : 0;
     const bound = timed ? Math.min(gap - 0.025, at - priorGo - 0.05) : gap - 0.025;
-    const fade = round(Math.min(f.design.fade, Math.max(0, bound)));
+    const lightFade = round(Math.min(f.design.fade, Math.max(0, bound)));
+    priorGo = round(at - lightFade);
+    let fade = lightFade;
+    if (f.motor) {
+      const minimum = study.genre === 'concert' ? 0.05 : 0.01;
+      const room = round(Math.max(0, Math.min(gap - 0.025, at - priorActual - minimum)));
+      fade = Math.max(lightFade, Math.min(room, round(f.motor.duration + f.motor.settle)));
+    }
     const go = round(at - fade);
-    priorGo = go;
-    return { at, go, fade };
+    priorActual = go;
+    return { at, go, fade, ...(f.motor ? { lightFade } : {}) };
   });
 }

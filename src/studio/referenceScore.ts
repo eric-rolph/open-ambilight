@@ -41,6 +41,8 @@ export type StudyFrame = Shot & {
   /** Destination in score seconds. Source sample time remains immutable. */
   arrival?: number;
   music?: MusicMark;
+  /** Native position cue part, measured backwards from the light arrival. */
+  motor?: { duration: number; settle: number };
   label: string;
   source: number;
   design: Design;
@@ -271,6 +273,27 @@ export function referenceCompiler(source: Show) {
     buildStudy(source, study, place, link, identify);
 }
 type Identify = (key: string, seed: string) => string;
+function motorTransition(show: Show, frame: StudyFrame, total: number, lightFade: number): Transition {
+  const { duration, settle } = frame.motor!;
+  const delay = round(total - duration - settle);
+  if (delay < 0)
+    throw Error(
+      'Motor timing for “' + frame.label + '” no longer fits. Shorten the move or lengthen the passage.',
+    );
+  // The group clock keeps the whole existing optical fade, including its
+  // easing and spatial stagger. The position part uses its own GO clock.
+  const transition = referenceTransition(frame.shape) ?? {};
+  if (total > lightFade) {
+    const start = 1 - lightFade / total;
+    transition.groups = Object.fromEntries(roles.map((role) => [role, { start, end: 1 }]));
+  }
+  const fixtures = show.fixtures.filter((f) => head(f) || f.optic === 'batten').map((f) => f.id);
+  if (fixtures.length)
+    transition.parts = [
+      { number: 1, name: 'Motor lead', fixtures, lanes: ['position'], delay, duration, ease: 'linear' },
+    ];
+  return transition;
+}
 function renderCues(
   show: Show,
   study: Study,
@@ -280,7 +303,11 @@ function renderCues(
 ) {
   return study.frames.map((frame, j): Cue => {
     const { go, fade } = times[j];
-    const transition = fade ? referenceTransition(frame.shape) : undefined;
+    const transition = frame.motor
+      ? motorTransition(show, frame, fade, times[j].lightFade ?? fade)
+      : fade
+        ? referenceTransition(frame.shape)
+        : undefined;
     const shared = removed.find((c) => Math.abs(c.time - go) < 0.000001);
     const delta = j ? round(go - times[j - 1].go) : 0;
     const auto = study.genre === 'concert' && delta >= 0.05 && delta <= 7200;

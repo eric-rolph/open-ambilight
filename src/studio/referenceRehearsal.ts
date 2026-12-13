@@ -65,6 +65,9 @@ export async function rehearse(
         time = times[j],
         i = cueAt(draft.cues, time.at),
         base = draft.cues[i];
+      // A dedicated position part and a native lane override must survive
+      // rehearsal. A single-fade trial cannot represent their clocks.
+      if (f.motor || base.transition?.parts?.length || base.transition?.individual) continue;
       const end = await distance(draft, time.at, f.visual);
       let best = band.reduce((n, r) => n + r.draft, 0);
       const trials = options(f, time.at - times[j - 1].at, base.trigger?.kind === 'time' ? 0.05 : 0.025);
