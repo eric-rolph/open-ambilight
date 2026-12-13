@@ -25,7 +25,7 @@
                 Open Ambilight
               </span>
               <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/80 text-cyan-400 border border-cyan-800/50">
-                v3.1 Concert Sync
+                v3.2 Red Rocks Studio
               </span>
             </div>
             <p class="text-[11px] text-slate-400 hidden md:block">MSI &amp; ASUS WebHID &bull; OpenRGB &bull; WLED &bull; USB MCUs &bull; DDP / Art-Net / sACN</p>
@@ -508,7 +508,11 @@
               Auto-gain (AGC) Kick, Snare &amp; Hi-Hat onset detection + 8 handcrafted concert routines tailored for your 5&times;24 strips.
             </p>
           </div>
-          <span id="audioSourceBadge" class="px-2.5 py-1 rounded-full text-xs font-mono bg-white/5 text-slate-400 border border-white/10">Audio Off</span>
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="songSectionBadge" class="px-2.5 py-1 rounded-full text-xs font-mono bg-indigo-950/70 text-indigo-300 border border-indigo-700/50">VERSE</span>
+            <span id="bpmBadge" class="px-2.5 py-1 rounded-full text-xs font-mono bg-white/5 text-cyan-300 border border-white/10">120 BPM</span>
+            <span id="audioSourceBadge" class="px-2.5 py-1 rounded-full text-xs font-mono bg-white/5 text-slate-400 border border-white/10">Audio Off</span>
+          </div>
         </div>
 
         <div class="p-5 rounded-xl border border-dashed border-white/20 bg-black/25 space-y-4">
@@ -544,7 +548,8 @@
             <div>
               <label class="block text-xs font-mono text-slate-300 mb-1">Visualizer Mode</label>
               <select id="audioStyleSelect" class="w-full bg-black/50 border border-white/10 rounded px-3 py-1.5 font-mono text-xs text-white cursor-pointer">
-                <option value="concert" selected>🎸 Concert Music Show (8 Routines)</option>
+                <option value="redrocks" selected>⛰️ Red Rocks / MA3 Modular Show (32,256 Combos)</option>
+                <option value="concert">🎸 8 Preset Concert Routines</option>
                 <option value="bands">5-Band Per-Strip EQ (Sub-Bass &rarr; Treble)</option>
                 <option value="spectrum">Dual Spectrum + Bass Flash</option>
                 <option value="wave">Traveling Bass Shockwave</option>
@@ -557,6 +562,75 @@
                 <span id="audioSensValue">1.0x</span>
               </div>
               <input id="audioSensInput" type="range" min="0.2" max="3.0" step="0.1" value="1.0" class="w-full accent-fuchsia-400 cursor-pointer" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Red Rocks / GrandMA3 5-Layer Busking Console & Genre Show Director -->
+        <div class="p-4 rounded-xl bg-black/40 border border-cyan-500/25 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 class="text-xs font-bold uppercase tracking-wider text-cyan-300">⛰️ Red Rocks / GrandMA3 Modular Busking Console (32,256 Live Combos)</h4>
+              <p class="text-[11px] text-slate-400">Pick a Music Genre to auto-direct authentic palettes, washes, lasers, blinders &amp; MAtricks symmetries—or mix any 5 layers live!</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 text-xs font-mono">
+              <label class="flex items-center space-x-1.5 text-emerald-300 cursor-pointer" title="Automatically evolve layers smoothly on drops & every 16 beats">
+                <input id="rigAutoEvolveToggle" type="checkbox" checked class="accent-emerald-400 rounded" />
+                <span>🔄 Auto-Evolve</span>
+              </label>
+              <label class="flex items-center space-x-1.5 text-amber-300 cursor-pointer" title="Verse -> Build Squeeze -> Pre-Drop Micro-Blackout -> Drop Explosion">
+                <input id="rigSectionDirectorToggle" type="checkbox" checked class="accent-amber-400 rounded" />
+                <span>📈 Drop Director</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Genre Show Director Pills -->
+          <div id="genreDirectorPills" class="flex flex-wrap gap-1.5 text-xs"></div>
+
+          <!-- Live LD Punting Buttons -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="puntBlinderBtn" class="px-3.5 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/35 active:bg-amber-300 active:text-black text-amber-200 border border-amber-400/50 font-bold cursor-pointer select-none" title="Press & hold (or key B) for audience blinder flash">
+                ⚡ Hold Blinder [B]
+              </button>
+              <button id="puntBlackoutBtn" class="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-black text-slate-200 border border-white/20 font-bold cursor-pointer select-none" title="Press & hold right before a drop, release on beat 1!">
+                🌑 Hold Blackout
+              </button>
+              <button id="puntMutateBtn" class="px-3.5 py-1.5 rounded-lg bg-fuchsia-500/25 hover:bg-fuchsia-500/40 text-fuchsia-200 border border-fuchsia-400/50 font-bold cursor-pointer" title="Roll a fresh genre-matched 5-layer look (key M)">
+                🎲 Mutate Look [M]
+              </button>
+              <button id="puntNextPaletteBtn" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer">
+                🎨 Next Palette
+              </button>
+              <button id="puntNextSymmetryBtn" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer">
+                🔀 Next MAtricks
+              </button>
+            </div>
+            <div id="activePaletteSwatches" class="flex items-center gap-1.5 font-mono text-[10px] text-slate-400"></div>
+          </div>
+
+          <!-- 5 Orthogonal GrandMA3 Layer Selectors -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs font-mono">
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">1. Stage Palette (12)</label>
+              <select id="rigPaletteSelect" class="w-full bg-black/60 border border-white/15 rounded-lg px-2 py-1.5 text-white cursor-pointer"></select>
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">2. Base Wash (8)</label>
+              <select id="rigWashSelect" class="w-full bg-black/60 border border-white/15 rounded-lg px-2 py-1.5 text-white cursor-pointer"></select>
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">3. Phaser Movement (8)</label>
+              <select id="rigPhaserSelect" class="w-full bg-black/60 border border-white/15 rounded-lg px-2 py-1.5 text-white cursor-pointer"></select>
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">4. Accent / Strobe (7)</label>
+              <select id="rigAccentSelect" class="w-full bg-black/60 border border-white/15 rounded-lg px-2 py-1.5 text-white cursor-pointer"></select>
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">5. MAtricks Symmetry (6)</label>
+              <select id="rigSymmetrySelect" class="w-full bg-black/60 border border-white/15 rounded-lg px-2 py-1.5 text-cyan-300 cursor-pointer"></select>
             </div>
           </div>
         </div>
@@ -1030,7 +1104,7 @@
     <!-- Footer -->
     <footer class="border-t border-white/5 py-5 text-center text-xs text-slate-500">
       <p>
-        Open Ambilight v3.1 Concert Sync Studio &bull; MIT License &bull; WebHID, Web Serial, WLED, OpenRGB &amp; Offline PWA
+        Open Ambilight v3.2 Red Rocks Concert Studio &bull; MIT License &bull; WebHID, Web Serial, WLED, OpenRGB &amp; Offline PWA
         <span id="offlineReadyBadge" class="hidden ml-2 px-2 py-0.5 rounded-full bg-emerald-950/60 text-emerald-400 border border-emerald-800/50 font-mono text-[10px]">⚡ Offline Ready</span>
       </p>
     </footer>

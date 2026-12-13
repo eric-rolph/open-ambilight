@@ -7,13 +7,19 @@ import {
   BeatOverlayMode,
   ChainSegment,
   ColorOrder,
+  ConcertAccentId,
+  ConcertPaletteId,
+  ConcertPhaserId,
+  ConcertWashId,
   ConnectionStatus,
   CustomPattern,
   DimmingCurve,
   GradientMotion,
   HardwareBackend,
   LedChipsetId,
+  MatricksSymmetryId,
   MsiHeaderId,
+  MusicGenreProfile,
   MusicRoutineId,
   PainterMotion,
   PcTelemetrySnapshot,
@@ -63,6 +69,16 @@ import {
   renderTelemetryFrame,
 } from './engine/focusMode';
 import { BeatOverlayProcessor, ConcertMusicEngine, MUSIC_ROUTINES } from './engine/musicShow';
+import {
+  CONCERT_ACCENTS,
+  CONCERT_GENRES,
+  CONCERT_PALETTES,
+  CONCERT_PHASERS,
+  CONCERT_SYMMETRIES,
+  CONCERT_WASHES,
+  ModularConcertEngine,
+  mutateConcertLook,
+} from './engine/concertRig';
 import { AnimationEngine, SCENE_METADATA } from './engine/engine';
 import { VirtualStrip } from './components/VirtualStrip';
 import { generateQrSvg } from './components/qrCode';
@@ -169,7 +185,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   screenSmoothing: 0.35,
   fourSidedMonitor: false,
   audioSensitivity: 1.0,
-  audioStyle: 'concert',
+  audioStyle: 'redrocks',
   previewLayout: 'strips',
   reverseStrip: false,
   startOffset: 0,
@@ -193,6 +209,17 @@ const DEFAULT_SETTINGS: AppSettings = {
   beatPulseOverlay: false,
   beatOverlayMode: 'pump',
   musicRoutine: 'auto',
+  concertRig: {
+    genre: 'auto',
+    palette: 'red_rocks',
+    wash: 'canyon_wash',
+    phaser: 'squeeze_fanout',
+    accent: 'hihat_starlight',
+    symmetry: 'center_wings',
+    autoEvolve: true,
+    evolveBeats: 16,
+    useSectionDirector: true,
+  },
   scheduleEnabled: false,
   scheduleRules: DEFAULT_SCHEDULE_RULES.map((r) => ({ ...r })),
   painterMotion: 'static',
@@ -243,6 +270,7 @@ function cloneDefaultSettings(): AppSettings {
     scheduleRules: DEFAULT_SCHEDULE_RULES.map((r) => ({ ...r })),
     painterPixels: [...DEFAULT_SETTINGS.painterPixels],
     pomodoro: { ...DEFAULT_SETTINGS.pomodoro },
+    concertRig: { ...DEFAULT_SETTINGS.concertRig },
   };
 }
 
@@ -295,6 +323,10 @@ function loadSettings(): AppSettings {
       pomodoro: {
         ...DEFAULT_SETTINGS.pomodoro,
         ...(parsed?.pomodoro || {}),
+      },
+      concertRig: {
+        ...DEFAULT_SETTINGS.concertRig,
+        ...(parsed?.concertRig || {}),
       },
     };
     return merged;
@@ -412,6 +444,7 @@ const bridgeDriver = new BridgeClientDriver((st, msg) => handleHardwareStatus('b
 const screenDriver = new ScreenCaptureDriver();
 const audioDriver = new AudioReactiveDriver();
 const concertMusicEngine = new ConcertMusicEngine();
+const modularConcertEngine = new ModularConcertEngine();
 const beatOverlayProcessor = new BeatOverlayProcessor();
 
 // DOM elements
@@ -553,6 +586,8 @@ const dotSnare = document.getElementById('dotSnare')!;
 const dotAir = document.getElementById('dotAir')!;
 
 const audioSourceBadge = document.getElementById('audioSourceBadge')!;
+const songSectionBadge = document.getElementById('songSectionBadge')!;
+const bpmBadge = document.getElementById('bpmBadge')!;
 const meterKickPct = document.getElementById('meterKickPct')!;
 const meterKickBar = document.getElementById('meterKickBar')!;
 const meterSnarePct = document.getElementById('meterSnarePct')!;
@@ -561,6 +596,22 @@ const meterAirPct = document.getElementById('meterAirPct')!;
 const meterAirBar = document.getElementById('meterAirBar')!;
 const musicAutoRotateBtn = document.getElementById('musicAutoRotateBtn') as HTMLButtonElement;
 const concertRoutinesGrid = document.getElementById('concertRoutinesGrid')!;
+
+// Red Rocks / GrandMA3 Busking Console DOM refs
+const rigAutoEvolveToggle = document.getElementById('rigAutoEvolveToggle') as HTMLInputElement;
+const rigSectionDirectorToggle = document.getElementById('rigSectionDirectorToggle') as HTMLInputElement;
+const genreDirectorPills = document.getElementById('genreDirectorPills')!;
+const puntBlinderBtn = document.getElementById('puntBlinderBtn') as HTMLButtonElement;
+const puntBlackoutBtn = document.getElementById('puntBlackoutBtn') as HTMLButtonElement;
+const puntMutateBtn = document.getElementById('puntMutateBtn') as HTMLButtonElement;
+const puntNextPaletteBtn = document.getElementById('puntNextPaletteBtn') as HTMLButtonElement;
+const puntNextSymmetryBtn = document.getElementById('puntNextSymmetryBtn') as HTMLButtonElement;
+const activePaletteSwatches = document.getElementById('activePaletteSwatches')!;
+const rigPaletteSelect = document.getElementById('rigPaletteSelect') as HTMLSelectElement;
+const rigWashSelect = document.getElementById('rigWashSelect') as HTMLSelectElement;
+const rigPhaserSelect = document.getElementById('rigPhaserSelect') as HTMLSelectElement;
+const rigAccentSelect = document.getElementById('rigAccentSelect') as HTMLSelectElement;
+const rigSymmetrySelect = document.getElementById('rigSymmetrySelect') as HTMLSelectElement;
 
 const painterToolBrush = document.getElementById('painterToolBrush')!;
 const painterToolEraser = document.getElementById('painterToolEraser')!;
@@ -808,6 +859,7 @@ function syncAllControlsFromSettings(): void {
   renderCustomPatternsList();
   renderScheduleRules();
   renderConcertRoutines();
+  syncConcertRigUI();
   renderPhoneQr(settings.bridgeUrl);
   setMode(settings.activeMode, false);
 }
@@ -1482,6 +1534,49 @@ function executeScheduleRule(rule: ScheduleRule): void {
     }
   }
   saveSettings();
+}
+
+function syncConcertRigUI(): void {
+  const rig = settings.concertRig;
+  rigAutoEvolveToggle.checked = rig.autoEvolve;
+  rigSectionDirectorToggle.checked = rig.useSectionDirector;
+  rigPaletteSelect.value = rig.palette;
+  rigWashSelect.value = rig.wash;
+  rigPhaserSelect.value = rig.phaser;
+  rigAccentSelect.value = rig.accent;
+  rigSymmetrySelect.value = rig.symmetry;
+
+  const pal = CONCERT_PALETTES.find((p) => p.id === rig.palette) || CONCERT_PALETTES[0];
+  activePaletteSwatches.innerHTML = `
+    <span class="w-3.5 h-3.5 rounded-full border border-white/30" style="background:${pal.primary}" title="Primary"></span>
+    <span class="w-3.5 h-3.5 rounded-full border border-white/30" style="background:${pal.secondary}" title="Secondary"></span>
+    <span class="w-3.5 h-3.5 rounded-full border border-white/30" style="background:${pal.accent}" title="Accent"></span>
+    <span class="ml-1 text-slate-300">${pal.name}</span>
+  `;
+
+  genreDirectorPills.innerHTML = CONCERT_GENRES.map((g) => {
+    const active = g.id === rig.genre;
+    return `
+      <button data-genre-id="${g.id}" class="genre-pill px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+        active
+          ? 'bg-cyan-500 text-black font-bold shadow-md shadow-cyan-500/20'
+          : 'bg-white/5 hover:bg-white/15 text-slate-300 border border-white/10'
+      }" title="${g.shortDesc}">${g.name}</button>
+    `;
+  }).join('');
+
+  genreDirectorPills.querySelectorAll('.genre-pill').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const id = (e.currentTarget as HTMLElement).getAttribute('data-genre-id') as MusicGenreProfile;
+      settings.concertRig.genre = id;
+      settings.concertRig = mutateConcertLook(settings.concertRig);
+      settings.audioStyle = 'redrocks';
+      audioStyleSelect.value = 'redrocks';
+      modularConcertEngine.triggerCrossfade(prevGradedFrame);
+      syncConcertRigUI();
+      saveSettings();
+    });
+  });
 }
 
 function renderConcertRoutines(): void {
@@ -2318,6 +2413,93 @@ function initUI(): void {
     renderConcertRoutines();
     saveSettings();
   });
+
+  // Populate & wire Red Rocks / GrandMA3 5-Layer Busking Console
+  rigPaletteSelect.innerHTML = CONCERT_PALETTES.map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
+  rigWashSelect.innerHTML = CONCERT_WASHES.map((w) => `<option value="${w.id}">${w.name}</option>`).join('');
+  rigPhaserSelect.innerHTML = CONCERT_PHASERS.map((p) => `<option value="${p.id}">${p.name}</option>`).join('');
+  rigAccentSelect.innerHTML = CONCERT_ACCENTS.map((a) => `<option value="${a.id}">${a.name}</option>`).join('');
+  rigSymmetrySelect.innerHTML = CONCERT_SYMMETRIES.map((s) => `<option value="${s.id}">${s.name}</option>`).join('');
+
+  const ensureRedRocksActive = () => {
+    if (settings.audioStyle !== 'redrocks') {
+      settings.audioStyle = 'redrocks';
+      audioStyleSelect.value = 'redrocks';
+    }
+  };
+
+  rigAutoEvolveToggle.addEventListener('change', () => {
+    settings.concertRig.autoEvolve = rigAutoEvolveToggle.checked;
+    saveSettings();
+  });
+  rigSectionDirectorToggle.addEventListener('change', () => {
+    settings.concertRig.useSectionDirector = rigSectionDirectorToggle.checked;
+    saveSettings();
+  });
+  rigPaletteSelect.addEventListener('change', () => {
+    ensureRedRocksActive();
+    settings.concertRig.palette = rigPaletteSelect.value as ConcertPaletteId;
+    modularConcertEngine.triggerCrossfade(prevGradedFrame);
+    syncConcertRigUI();
+    saveSettings();
+  });
+  rigWashSelect.addEventListener('change', () => {
+    ensureRedRocksActive();
+    settings.concertRig.wash = rigWashSelect.value as ConcertWashId;
+    modularConcertEngine.triggerCrossfade(prevGradedFrame);
+    saveSettings();
+  });
+  rigPhaserSelect.addEventListener('change', () => {
+    ensureRedRocksActive();
+    settings.concertRig.phaser = rigPhaserSelect.value as ConcertPhaserId;
+    saveSettings();
+  });
+  rigAccentSelect.addEventListener('change', () => {
+    ensureRedRocksActive();
+    settings.concertRig.accent = rigAccentSelect.value as ConcertAccentId;
+    saveSettings();
+  });
+  rigSymmetrySelect.addEventListener('change', () => {
+    ensureRedRocksActive();
+    settings.concertRig.symmetry = rigSymmetrySelect.value as MatricksSymmetryId;
+    saveSettings();
+  });
+
+  // Live LD Punting Buttons (Press & Hold Blinder / Blackout, Mutate, Quick Cycles)
+  puntBlinderBtn.addEventListener('pointerdown', () => modularConcertEngine.setBlinderHeld(true));
+  const releaseBlinder = () => modularConcertEngine.setBlinderHeld(false);
+  puntBlinderBtn.addEventListener('pointerup', releaseBlinder);
+  puntBlinderBtn.addEventListener('pointerleave', releaseBlinder);
+  puntBlinderBtn.addEventListener('pointercancel', releaseBlinder);
+
+  puntBlackoutBtn.addEventListener('pointerdown', () => modularConcertEngine.setBlackoutHeld(true));
+  const releaseBlackout = () => modularConcertEngine.setBlackoutHeld(false);
+  puntBlackoutBtn.addEventListener('pointerup', releaseBlackout);
+  puntBlackoutBtn.addEventListener('pointerleave', releaseBlackout);
+  puntBlackoutBtn.addEventListener('pointercancel', releaseBlackout);
+
+  puntMutateBtn.addEventListener('click', () => {
+    ensureRedRocksActive();
+    modularConcertEngine.triggerCrossfade(prevGradedFrame);
+    settings.concertRig = mutateConcertLook(settings.concertRig);
+    syncConcertRigUI();
+    saveSettings();
+  });
+  puntNextPaletteBtn.addEventListener('click', () => {
+    ensureRedRocksActive();
+    const idx = CONCERT_PALETTES.findIndex((p) => p.id === settings.concertRig.palette);
+    settings.concertRig.palette = CONCERT_PALETTES[(idx + 1) % CONCERT_PALETTES.length].id;
+    modularConcertEngine.triggerCrossfade(prevGradedFrame);
+    syncConcertRigUI();
+    saveSettings();
+  });
+  puntNextSymmetryBtn.addEventListener('click', () => {
+    ensureRedRocksActive();
+    const idx = CONCERT_SYMMETRIES.findIndex((s) => s.id === settings.concertRig.symmetry);
+    settings.concertRig.symmetry = CONCERT_SYMMETRIES[(idx + 1) % CONCERT_SYMMETRIES.length].id;
+    syncConcertRigUI();
+    saveSettings();
+  });
   audioSensInput.addEventListener('input', () => {
     settings.audioSensitivity = parseFloat(audioSensInput.value);
     audioSensValue.textContent = `${settings.audioSensitivity.toFixed(1)}x`;
@@ -2386,6 +2568,10 @@ function initUI(): void {
       stepScene(-1);
     } else if (e.key === 'p' || e.key === 'P') {
       powerBtn.click();
+    } else if ((e.key === 'b' || e.key === 'B') && settings.activeMode === 'audio') {
+      modularConcertEngine.setBlinderHeld(true);
+    } else if ((e.key === 'm' || e.key === 'M') && settings.activeMode === 'audio') {
+      puntMutateBtn.click();
     } else if (e.code === 'ArrowUp') {
       e.preventDefault();
       const next = Math.min(100, Math.round(settings.brightness * 100) + 5);
@@ -2396,6 +2582,11 @@ function initUI(): void {
       const next = Math.max(5, Math.round(settings.brightness * 100) - 5);
       brightnessInput.value = String(next);
       brightnessInput.dispatchEvent(new Event('input'));
+    }
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'b' || e.key === 'B') {
+      modularConcertEngine.setBlinderHeld(false);
     }
   });
 
@@ -2822,6 +3013,16 @@ function animate(now: number) {
       meterSnareBar.style.width = `${sPct}%`;
       meterAirPct.textContent = `${aPct}%`;
       meterAirBar.style.width = `${aPct}%`;
+      bpmBadge.textContent = `${audioAnalysis.bpmEstimate} BPM`;
+      const secStyles: Record<typeof audioAnalysis.songSection, [string, string]> = {
+        drop: ['🔥 DROP!', 'px-2.5 py-1 rounded-full text-xs font-mono bg-rose-500/30 text-rose-200 border border-rose-400/60 font-bold'],
+        build: ['⚡ BUILD-UP', 'px-2.5 py-1 rounded-full text-xs font-mono bg-amber-500/25 text-amber-200 border border-amber-400/50'],
+        verse: ['🎵 VERSE', 'px-2.5 py-1 rounded-full text-xs font-mono bg-indigo-950/70 text-indigo-300 border border-indigo-700/50'],
+        breakdown: ['🌙 BREAKDOWN', 'px-2.5 py-1 rounded-full text-xs font-mono bg-slate-800/80 text-slate-300 border border-white/15'],
+      };
+      const [secLabel, secCls] = secStyles[audioAnalysis.songSection];
+      songSectionBadge.textContent = secLabel;
+      songSectionBadge.className = secCls;
     }
   }
 
@@ -2988,7 +3189,28 @@ function animate(now: number) {
     playlistProgressBar.style.width = '100%';
   } else if (settings.activeMode === 'audio') {
     const segLengths = settings.chainSegments.map((s) => s.ledCount);
-    if (settings.audioStyle === 'concert') {
+    if (settings.audioStyle === 'redrocks') {
+      const rigRes = modularConcertEngine.render(
+        settings.ledCount,
+        settings.concertRig,
+        audioAnalysis,
+        t,
+        segLengths
+      );
+      framePixels = rigRes.pixels;
+      if (rigRes.mutatedConfig) {
+        modularConcertEngine.triggerCrossfade(prevGradedFrame);
+        settings.concertRig = rigRes.mutatedConfig;
+        syncConcertRigUI();
+        saveSettings();
+      }
+      const palMeta = CONCERT_PALETTES.find((p) => p.id === settings.concertRig.palette) || CONCERT_PALETTES[0];
+      const phMeta = CONCERT_PHASERS.find((p) => p.id === settings.concertRig.phaser) || CONCERT_PHASERS[0];
+      const symMeta = CONCERT_SYMMETRIES.find((s) => s.id === settings.concertRig.symmetry) || CONCERT_SYMMETRIES[0];
+      activeSceneTitle.textContent = `⛰️ ${palMeta.name} • ${phMeta.name}`;
+      playlistCurrentNum.textContent = `${symMeta.name} • ${audioAnalysis.bpmEstimate} BPM`;
+      playlistProgressBar.style.width = `${Math.round(audioAnalysis.overall * 100)}%`;
+    } else if (settings.audioStyle === 'concert') {
       const concertRes = concertMusicEngine.render(
         settings.ledCount,
         settings.musicRoutine,

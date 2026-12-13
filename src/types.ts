@@ -2,9 +2,83 @@ export type RGB = [number, number, number]; // 0.0 to 1.0
 
 export type AppMode = 'playlist' | 'scene' | 'solid' | 'zones' | 'painter' | 'screen' | 'audio' | 'telemetry' | 'focus';
 
-export type AudioVisualizerStyle = 'concert' | 'spectrum' | 'wave' | 'vu' | 'bands';
+export type AudioVisualizerStyle = 'redrocks' | 'concert' | 'spectrum' | 'wave' | 'vu' | 'bands';
 
 export type BeatOverlayMode = 'pump' | 'kinetic' | 'shockwave' | 'sparkle';
+
+export type SongSection = 'breakdown' | 'verse' | 'build' | 'drop';
+
+export type MusicGenreProfile =
+  | 'auto'
+  | 'edm_redrocks'
+  | 'house_club'
+  | 'rock_metal'
+  | 'hiphop_trap'
+  | 'synthwave_pop'
+  | 'lofi_acoustic';
+
+export type ConcertPaletteId =
+  | 'red_rocks'
+  | 'cyber_laser'
+  | 'odesza_gold'
+  | 'bass_temple'
+  | 'blood_tungsten'
+  | 'outrun_neon'
+  | 'arctic_beam'
+  | 'molten_solar'
+  | 'emerald_forest'
+  | 'royal_velvet'
+  | 'acoustic_hearth'
+  | 'festival_prism';
+
+export type ConcertWashId =
+  | 'canyon_wash'
+  | 'bass_horizon'
+  | 'velvet_void'
+  | 'liquid_plasma'
+  | 'eq_5band'
+  | 'dual_stage'
+  | 'ember_glow'
+  | 'spectrum_curtain';
+
+export type ConcertPhaserId =
+  | 'moving_lasers'
+  | 'kick_shockwave'
+  | 'squeeze_fanout'
+  | 'bpm_chase'
+  | 'bass_clash'
+  | 'firework_bursts'
+  | 'color_bump'
+  | 'vocal_ribbons';
+
+export type ConcertAccentId =
+  | 'none'
+  | 'blinders'
+  | 'hihat_starlight'
+  | 'snare_strobe'
+  | 'rim_flash'
+  | 'strip_hop_strobe'
+  | 'prism_kick';
+
+export type MatricksSymmetryId =
+  | 'linear'
+  | 'center_wings'
+  | 'dual_wings'
+  | 'per_strip'
+  | 'odd_even_strips'
+  | 'strip_cascade';
+
+export interface ConcertRigConfig {
+  genre: MusicGenreProfile;
+  palette: ConcertPaletteId;
+  wash: ConcertWashId;
+  phaser: ConcertPhaserId;
+  accent: ConcertAccentId;
+  symmetry: MatricksSymmetryId;
+  autoEvolve: boolean;
+  evolveBeats: number; // e.g. 16 or 32 beats between automatic phrase evolutions
+  useSectionDirector: boolean; // Verse -> Build Squeeze -> Micro-Blackout -> Drop Explosion
+}
 
 export type MusicRoutineId =
   | 'auto'
@@ -27,6 +101,11 @@ export interface AudioAnalysisFrame {
   snareOnset: number; // 0..1 sharp snare/clap transient
   hihatOnset: number; // 0..1 sharp hi-hat/sparkle transient
   overall: number; // 0..1 overall loudness
+  songSection: SongSection;
+  buildTension: number; // 0..1 rising pre-drop tension
+  dropImpact: number; // 0..1 explosive drop release decay
+  beatCount: number; // cumulative detected beat counter
+  bpmEstimate: number; // 70..175 estimated BPM
 }
 
 export type PreviewLayout = 'strips' | 'monitor' | 'strip';
@@ -197,6 +276,7 @@ export interface AppSettings {
   beatPulseOverlay: boolean;
   beatOverlayMode: BeatOverlayMode;
   musicRoutine: MusicRoutineId;
+  concertRig: ConcertRigConfig;
   scheduleEnabled: boolean;
   scheduleRules: ScheduleRule[];
   painterMotion: PainterMotion;

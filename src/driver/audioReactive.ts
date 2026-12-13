@@ -13,6 +13,11 @@ export const EMPTY_AUDIO_ANALYSIS: AudioAnalysisFrame = {
   snareOnset: 0,
   hihatOnset: 0,
   overall: 0,
+  songSection: 'breakdown',
+  buildTension: 0,
+  dropImpact: 0,
+  beatCount: 0,
+  bpmEstimate: 120,
 };
 
 export interface AgcOnsetState {
@@ -28,6 +33,16 @@ export interface AgcOnsetState {
   hihatHold: number;
   lastKickMs: number;
   lastSnareMs: number;
+  // Musical phrase & song-section tracking
+  longEnergyAvg: number;
+  shortEnergyAvg: number;
+  buildTension: number;
+  dropImpact: number;
+  beatCount: number;
+  bpmEstimate: number;
+  kickIntervals: number[];
+  section: AudioAnalysisFrame['songSection'];
+  dropHoldUntilMs: number;
 }
 
 export function createAgcOnsetState(): AgcOnsetState {
@@ -44,6 +59,15 @@ export function createAgcOnsetState(): AgcOnsetState {
     hihatHold: 0,
     lastKickMs: -1000,
     lastSnareMs: -1000,
+    longEnergyAvg: 0.25,
+    shortEnergyAvg: 0.25,
+    buildTension: 0,
+    dropImpact: 0,
+    beatCount: 0,
+    bpmEstimate: 120,
+    kickIntervals: [],
+    section: 'verse',
+    dropHoldUntilMs: 0,
   };
 }
 
@@ -97,6 +121,9 @@ export function analyzeSpectrumBins(
     state.kickHold *= 0.78;
     state.snareHold *= 0.78;
     state.hihatHold *= 0.78;
+    state.buildTension *= 0.9;
+    state.dropImpact *= 0.85;
+    state.section = 'breakdown';
     return {
       active: true,
       bass: 0,
@@ -107,6 +134,11 @@ export function analyzeSpectrumBins(
       snareOnset: state.snareHold,
       hihatOnset: state.hihatHold,
       overall: 0,
+      songSection: 'breakdown',
+      buildTension: state.buildTension,
+      dropImpact: state.dropImpact,
+      beatCount: state.beatCount,
+      bpmEstimate: state.bpmEstimate,
     };
   }
 
@@ -133,8 +165,17 @@ export function analyzeSpectrumBins(
   state.prevTreble = treble;
 
   let kickTrigger = 0;
-  if (bass > state.bassAvg * 1.18 + 0.05 && bassFlux > 0.04 && nowMs - state.lastKickMs > 120) {
+  if (bass > state.bassAvg * 1.18 + 0.05 && bassFlux > 0.04 && nowMs - state.lastKickMs > 160) {
     kickTrigger = clamp01((bass - state.bassAvg) * 2.2 + bassFlux * 2.0);
+    const interval = nowMs - state.lastKickMs;
+    if (interval >= 320 && interval <= 950) {
+      state.kickIntervals.push(interval);
+      if (state.kickIntervals.length > 8) state.kickIntervals.shift();
+      const avgMs = state.kickIntervals.reduce((a, b) => a + b, 0) / state.kickIntervals.length;
+      const rawBpm = 60000 / avgMs;
+      state.bpmEstimate = Math.round(state.bpmEstimate * 0.75 + Math.max(70, Math.min(175, rawBpm)) * 0.25);
+    }
+    state.beatCount++;
     state.lastKickMs = nowMs;
   }
 
@@ -154,6 +195,41 @@ export function analyzeSpectrumBins(
   state.snareHold = Math.max(snareTrigger, state.snareHold * 0.82);
   state.hihatHold = Math.max(hihatTrigger, state.hihatHold * 0.78);
 
+  const overall = clamp01(bass * 0.45 + mid * 0.35 + treble * 0.2);
+
+  // Song-Section Director: tracks slow (4s) vs fast (0.3s) energy + rising upper-mid tension -> DROP!
+  state.longEnergyAvg = state.longEnergyAvg * 0.992 + overall * 0.008;
+  state.shortEnergyAvg = state.shortEnergyAvg * 0.88 + overall * 0.12;
+
+  const isRisingMidTreble = mid + treble > bass * 1.15 && (snareTrigger > 0.25 || hihatTrigger > 0.25);
+  if (isRisingMidTreble && state.shortEnergyAvg >= state.longEnergyAvg * 0.85) {
+    state.buildTension = clamp01(state.buildTension + 0.045);
+  } else if (overall > state.longEnergyAvg * 1.15 && bass < 0.45) {
+    state.buildTension = clamp01(state.buildTension + 0.02);
+  } else {
+    state.buildTension = Math.max(0, state.buildTension - 0.015);
+  }
+
+  // Detect a massive DROP: sudden bass explosion after build tension OR huge jump over rolling average
+  const bassSurge = bass > 0.65 && (kickTrigger > 0.45 || state.shortEnergyAvg > state.longEnergyAvg * 1.32);
+  if (bassSurge && (state.buildTension > 0.28 || state.shortEnergyAvg > state.longEnergyAvg * 1.38)) {
+    state.dropImpact = 1.0;
+    state.buildTension = 0;
+    state.section = 'drop';
+    state.dropHoldUntilMs = nowMs + 4200;
+  } else {
+    state.dropImpact *= 0.94;
+    if (nowMs < state.dropHoldUntilMs && overall > 0.42) {
+      state.section = 'drop';
+    } else if (state.buildTension > 0.35) {
+      state.section = 'build';
+    } else if (overall < Math.max(0.24, state.longEnergyAvg * 0.65)) {
+      state.section = 'breakdown';
+    } else {
+      state.section = 'verse';
+    }
+  }
+
   return {
     active: true,
     bass,
@@ -163,7 +239,12 @@ export function analyzeSpectrumBins(
     kickOnset: clamp01(state.kickHold),
     snareOnset: clamp01(state.snareHold),
     hihatOnset: clamp01(state.hihatHold),
-    overall: clamp01(bass * 0.45 + mid * 0.35 + treble * 0.2),
+    overall,
+    songSection: state.section,
+    buildTension: state.buildTension,
+    dropImpact: state.dropImpact,
+    beatCount: state.beatCount,
+    bpmEstimate: state.bpmEstimate,
   };
 }
 

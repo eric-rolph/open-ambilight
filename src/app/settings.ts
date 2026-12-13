@@ -19,7 +19,7 @@ export const MAX_WHITE_BALANCE = 1.0;
 
 export const VALID_MODES: readonly AppMode[] = ['playlist', 'scene', 'solid', 'zones', 'painter', 'screen', 'audio', 'telemetry', 'focus'];
 export const VALID_COLOR_ORDERS: readonly AppSettings['colorOrder'][] = ['RGB', 'GRB', 'BGR', 'BRG', 'RBG', 'GBR', 'GRBW', 'RGBW'];
-export const VALID_AUDIO_STYLES: readonly AudioVisualizerStyle[] = ['concert', 'spectrum', 'wave', 'vu', 'bands'];
+export const VALID_AUDIO_STYLES: readonly AudioVisualizerStyle[] = ['redrocks', 'concert', 'spectrum', 'wave', 'vu', 'bands'];
 export const VALID_PREVIEW_LAYOUTS: readonly PreviewLayout[] = ['strips', 'strip', 'monitor'];
 export const VALID_BAUD_RATES: readonly number[] = [115200, 230400, 500000, 921600];
 
@@ -91,6 +91,17 @@ export const DEFAULT_SETTINGS: Readonly<AppSettings> = {
   beatPulseOverlay: false,
   beatOverlayMode: 'pump',
   musicRoutine: 'auto',
+  concertRig: {
+    genre: 'auto',
+    palette: 'red_rocks',
+    wash: 'canyon_wash',
+    phaser: 'squeeze_fanout',
+    accent: 'hihat_starlight',
+    symmetry: 'center_wings',
+    autoEvolve: true,
+    evolveBeats: 16,
+    useSectionDirector: true,
+  },
   scheduleEnabled: false,
   scheduleRules: [],
   painterMotion: 'static',
@@ -113,6 +124,7 @@ export function createDefaultSettings(): AppSettings {
     scheduleRules: DEFAULT_SETTINGS.scheduleRules.map((r) => ({ ...r })),
     painterPixels: [...DEFAULT_SETTINGS.painterPixels],
     pomodoro: { ...DEFAULT_SETTINGS.pomodoro },
+    concertRig: { ...DEFAULT_SETTINGS.concertRig },
   };
 }
 

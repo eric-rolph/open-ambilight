@@ -53,6 +53,11 @@ describe('8-Routine Concert Music Light Show', () => {
     snareOnset: 0.72,
     hihatOnset: 0.65,
     overall: 0.82,
+    songSection: 'drop',
+    buildTension: 0,
+    dropImpact: 0.8,
+    beatCount: 8,
+    bpmEstimate: 128,
   };
 
   it('renders valid normalized RGB frames across all 8 concert routines for 5x24 strips', () => {
@@ -93,6 +98,11 @@ describe('BeatOverlayProcessor (4 Beat FX Modes)', () => {
     snareOnset: 0.75,
     hihatOnset: 0.8,
     overall: 0.75,
+    songSection: 'drop',
+    buildTension: 0,
+    dropImpact: 0.6,
+    beatCount: 4,
+    bpmEstimate: 126,
   };
 
   it('pumps brightness in pump mode', () => {
