@@ -1,3 +1,4 @@
+import { serializeTourShow } from './tourShow';
 import { connectionLabel } from './modelConnection';
 import './assistant.css';
 import { isLauncher } from './audio';
@@ -567,7 +568,13 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     lines.focus();
     if (followup) followup.checked = false;
   };
-  action('backup').onclick = () => download(show.name + '.show.json', JSON.stringify(show, null, 2));
+  action('backup').onclick = () => {
+    try {
+      download(show.name + '.show.json', serializeTourShow(show));
+    } catch (e) {
+      warning(e instanceof Error ? e.message : String(e));
+    }
+  };
   action('download').onclick = () =>
     download(show.name + '.steps.txt', lines.value, 'text/plain;charset=utf-8');
   action('recipes').onclick = () => setExamples(Boolean($('examples').hidden));

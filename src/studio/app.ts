@@ -1,3 +1,4 @@
+import { serializeTourShow } from './tourShow';
 import { openReferenceStudio } from './referencePanel';
 import { readReferencePreview } from './referenceProbe';
 import { filmKey } from './referenceStudies';
@@ -2996,7 +2997,7 @@ async function act(action: string) {
       notLive();
       return load('show', '.json,.oap');
     case 'save':
-      download(s.name + '.show.json', JSON.stringify(mode === 'live' ? playbacks.materialize() : s, null, 2));
+      download(s.name + '.show.json', serializeTourShow(mode === 'live' ? playbacks.materialize() : s));
       return;
     case 'files':
       return menus.files();

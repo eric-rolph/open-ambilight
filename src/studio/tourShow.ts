@@ -36,7 +36,7 @@ export function serializeTourShow(show: Show): string {
   const text = JSON.stringify(show);
   if (text.length > maxShowBytes || encoder.encode(text).length > maxShowBytes)
     throw new TourSizeError(
-      'This transfer exceeds the 16 MiB show limit. Choose Follow destination groups for unmasked layers, pin fewer destinations or split the show.',
+      'This file exceeds the 16 MiB show limit. Split the show, reduce fixture masks or save the Reference score separately.',
     );
   return text;
 }
