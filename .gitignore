@@ -25,3 +25,7 @@ dist-ssr
 
 __pycache__/
 *.pyc
+.env.local
+.env.*.local
+cloudflare-worker/wrangler.local.toml
+cloudflare-worker/.wrangler/

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { computeFixtureLedCoords, createStagePreset, renderStageFixtures } from '../stageDesigner';
-import { buildCompactCuePrompt, buildOfflineCueSheet, selectActiveAiCue } from '../aiShowDirector';
+import {
+  AI_PROVIDER_CATALOG,
+  buildCompactCuePrompt,
+  buildOfflineCueSheet,
+  selectActiveAiCue,
+} from '../aiShowDirector';
 import { EMPTY_AUDIO_ANALYSIS } from '../../driver/audioReactive';
 import { ConcertRigConfig, RGB } from '../../types';
 
@@ -70,5 +75,24 @@ describe('v4.0 Ultra-Low-Token AI Song-to-Cue-Sheet Director', () => {
     expect(selectActiveAiCue(sheet, 40).cueIndex).toBe(1);
     const liveDrop = selectActiveAiCue(sheet, 50, 'drop');
     expect(liveDrop.cue.section).toBe('drop');
+  });
+
+  it('supports flexible style directives, compactness budgets & custom prompt templates across 6 AI providers', () => {
+    expect(AI_PROVIDER_CATALOG[0].id).toBe('cloudflare');
+    expect(AI_PROVIDER_CATALOG.map((p) => p.id)).toContain('openai_compat');
+
+    const withDir = buildCompactCuePrompt('Levels', 'Avicii', 'festival', 'Heavy lasers and pyro', 'rich');
+    expect(withDir).toContain('Heavy lasers and pyro');
+    expect(withDir).toContain('6-7 cues');
+
+    const custom = buildCompactCuePrompt(
+      'Strobe',
+      'Deadmau5',
+      '',
+      'Slow build',
+      'compact',
+      'CUSTOM {{track}} by {{artist}} | {{directive}}'
+    );
+    expect(custom).toBe('CUSTOM Strobe by Deadmau5 | Slow build');
   });
 });

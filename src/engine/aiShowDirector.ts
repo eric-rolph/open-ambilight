@@ -1,4 +1,5 @@
 import {
+  AiCompactness,
   AiCueStep,
   AiDirectorConfig,
   AiProviderKind,
@@ -22,6 +23,7 @@ import {
 } from './concertRig';
 
 const CUE_CACHE_KEY = 'open-ambilight-ai-cues-v1';
+const AI_VAULT_KEY = 'open-ambilight-ai-vault-v1';
 
 const VALID_PALETTES = new Set(CONCERT_PALETTES.map((p) => p.id));
 const VALID_WASHES = new Set(CONCERT_WASHES.map((w) => w.id));
@@ -32,23 +34,208 @@ const VALID_GENRES = new Set(CONCERT_GENRES.map((g) => g.id));
 const VALID_SECTIONS = new Set<SongSection>(['breakdown', 'verse', 'build', 'drop']);
 const VALID_GROUPS = new Set<StageGroupRole>(['center', 'wings', 'truss', 'floor', 'rim', 'ambient']);
 
+export interface AiProviderInfo {
+  id: AiProviderKind;
+  name: string;
+  freeTierSummary: string;
+  setupUrl: string;
+  defaultModel: string;
+  modelOptions: string[];
+}
+
+export const AI_PROVIDER_CATALOG: readonly AiProviderInfo[] = [
+  {
+    id: 'cloudflare',
+    name: '☁️ Cloudflare Workers AI + KV (Default)',
+    freeTierSummary: '10,000 free Neurons/day + 100k KV cache reads/day (0 Neurons on cached songs!)',
+    setupUrl: 'https://dash.cloudflare.com/?to=/:account/ai/workers-ai',
+    defaultModel: '@cf/meta/llama-3.1-8b-instruct-fast',
+    modelOptions: [
+      '@cf/meta/llama-3.1-8b-instruct-fast',
+      '@cf/meta/llama-3.2-3b-instruct',
+      '@cf/meta/llama-3.1-8b-instruct',
+      '@cf/qwen/qwen2.5-coder-32b-instruct',
+    ],
+  },
+  {
+    id: 'gemini',
+    name: '💎 Google Gemini API (AI Studio Free)',
+    freeTierSummary: 'Free Google AI Studio key ($0, no credit card) — Flash & Flash-Lite models',
+    setupUrl: 'https://aistudio.google.com/apikey',
+    defaultModel: 'gemini-2.0-flash-lite',
+    modelOptions: ['gemini-2.0-flash-lite', 'gemini-2.0-flash', 'gemini-2.5-flash'],
+  },
+  {
+    id: 'groq',
+    name: '⚡ Groq Cloud (Free Ultra-Fast)',
+    freeTierSummary: 'Free tier (~30 RPM, ~200k tokens/day) — sub-second Llama inference',
+    setupUrl: 'https://console.groq.com/keys',
+    defaultModel: 'llama-3.1-8b-instant',
+    modelOptions: ['llama-3.1-8b-instant', 'llama-3.3-70b-versatile', 'gemma2-9b-it'],
+  },
+  {
+    id: 'openai_compat',
+    name: '🌐 OpenRouter / Any OpenAI-Compatible API',
+    freeTierSummary: 'Connect OpenRouter (:free models), Mistral, Together, DeepSeek, LM Studio, or vLLM',
+    setupUrl: 'https://openrouter.ai/keys',
+    defaultModel: 'meta-llama/llama-3.3-70b-instruct:free',
+    modelOptions: [
+      'meta-llama/llama-3.3-70b-instruct:free',
+      'google/gemma-3-27b-it:free',
+      'mistralai/mistral-small-3.1-24b-instruct:free',
+    ],
+  },
+  {
+    id: 'ollama',
+    name: '🖥️ Local Ollama (Unlimited $0 Offline GPU)',
+    freeTierSummary: '100% private & unlimited on your own GPU (http://localhost:11434)',
+    setupUrl: 'https://ollama.com/download',
+    defaultModel: 'llama3.2',
+    modelOptions: ['llama3.2', 'qwen2.5:7b', 'gemma3:4b', 'mistral'],
+  },
+  {
+    id: 'offline',
+    name: '✨ Offline Smart Director (0 Tokens)',
+    freeTierSummary: 'Instant built-in genre & song-arc heuristic choreographer with zero network needed',
+    setupUrl: '',
+    defaultModel: 'built-in',
+    modelOptions: ['built-in'],
+  },
+];
+
+export const PROMPT_STYLE_PRESETS: readonly { label: string; directive: string }[] = [
+  {
+    label: '⛰️ Red Rocks Epic',
+    directive: 'Use dramatic negative space in verses, build squeeze tension, and unleash lasers + pyro on drops.',
+  },
+  {
+    label: '🌌 ODESZA Cinematic',
+    directive: 'Warm golden swells, vocal follow-spot, drumline cadence, and wide center-wings halos.',
+  },
+  {
+    label: '🤖 Daft Punk Minimal',
+    directive: 'Crisp velvet void contrast, geometric matrix snaps, interlocking lasers, and ping-pong strips.',
+  },
+  {
+    label: '🕯️ Cozy Acoustic',
+    directive: 'Zero harsh strobes; gentle candlelight washes, vocal ribbons, and soft pitch-tracking melody comet.',
+  },
+  {
+    label: '🔥 Max Rave Chaos',
+    directive: 'High-energy blinders, strip-hop strobes, escalating BPM chases, and dual-wings symmetry.',
+  },
+];
+
+const SCHEMA_SNIPPET = [
+  `Allowed IDs:`,
+  `genre: edm_redrocks|house_club|rock_metal|hiphop_trap|synthwave_pop|lofi_acoustic`,
+  `palette: red_rocks|cyber_laser|odesza_gold|bass_temple|blood_tungsten|outrun_neon|arctic_beam|molten_solar|emerald_forest|royal_velvet|acoustic_hearth|festival_prism`,
+  `wash: canyon_wash|bass_horizon|velvet_void|liquid_plasma|eq_5band|dual_stage|ember_glow|spectrum_curtain`,
+  `phaser: squeeze_fanout|melody_comet|truss_rocket|daft_matrix|odesza_drumline|laser_intersect|vocal_followspot|moving_lasers|kick_shockwave|bpm_chase|bass_clash|firework_bursts|color_bump|vocal_ribbons`,
+  `accent: none|pyro_cannon|blinders|hihat_starlight|snare_strobe|rim_flash|strip_hop_strobe|prism_kick`,
+  `symmetry: linear|center_wings|dual_wings|per_strip|odd_even_strips|strip_cascade|ping_pong|center_out_strips`,
+  `groups: center|wings|truss|floor|rim|ambient`,
+  `JSON schema: {"genre":"...","palette":"...","bpm":128,"storyArc":"1 sentence","cues":[{"atSec":0,"section":"breakdown|verse|build|drop","label":"Intro","wash":"...","phaser":"...","accent":"...","symmetry":"...","groups":["center"]}]}`,
+].join('\n');
+
 /**
- * Builds an ultra-compact (~150-token) prompt so Cloudflare Workers AI (10k Neurons/day),
- * Gemini Flash-Lite, Groq, or Ollama returns a full choreographed song light show in ~250 tokens!
+ * Sticky local AI credential vault: survives app updates, setting migrations, and profile loads
+ * so you never have to re-enter your private Cloudflare Worker URL or free API keys!
+ * Also reads gitignored local env default (VITE_DEFAULT_CLOUDFLARE_URL) on private local builds.
  */
-export function buildCompactCuePrompt(track: string, artist: string, moodHint = ''): string {
-  return [
-    `You are a Red Rocks concert lighting designer. Return ONLY compact JSON (no markdown) for "${track}" by "${artist}"${moodHint ? ` (${moodHint})` : ''}.`,
-    `Allowed IDs:`,
-    `genre: edm_redrocks|house_club|rock_metal|hiphop_trap|synthwave_pop|lofi_acoustic`,
-    `palette: red_rocks|cyber_laser|odesza_gold|bass_temple|blood_tungsten|outrun_neon|arctic_beam|molten_solar|emerald_forest|royal_velvet|acoustic_hearth|festival_prism`,
-    `wash: canyon_wash|bass_horizon|velvet_void|liquid_plasma|eq_5band|dual_stage|ember_glow|spectrum_curtain`,
-    `phaser: squeeze_fanout|melody_comet|truss_rocket|daft_matrix|odesza_drumline|laser_intersect|vocal_followspot|moving_lasers|kick_shockwave|bpm_chase|bass_clash|firework_bursts|color_bump|vocal_ribbons`,
-    `accent: none|pyro_cannon|blinders|hihat_starlight|snare_strobe|rim_flash|strip_hop_strobe|prism_kick`,
-    `symmetry: linear|center_wings|dual_wings|per_strip|odd_even_strips|strip_cascade|ping_pong|center_out_strips`,
-    `groups: center|wings|truss|floor|rim|ambient`,
-    `JSON schema: {"genre":"...","palette":"...","bpm":128,"storyArc":"1 sentence","cues":[{"atSec":0,"section":"breakdown|verse|build|drop","label":"Intro","wash":"...","phaser":"...","accent":"...","symmetry":"...","groups":["center"]}]} (5-6 cues across song).`,
-  ].join('\n');
+export function loadStickyAiVault(base: AiDirectorConfig): AiDirectorConfig {
+  const envCfUrl =
+    typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_DEFAULT_CLOUDFLARE_URL
+      ? String((import.meta as any).env.VITE_DEFAULT_CLOUDFLARE_URL).trim()
+      : '';
+
+  let stored: Partial<AiDirectorConfig> = {};
+  try {
+    const raw = localStorage.getItem(AI_VAULT_KEY);
+    if (raw) stored = JSON.parse(raw);
+  } catch {
+    stored = {};
+  }
+
+  // Support 1-click private bookmark/pairing via URL hash (#pair_cf=https://...) — hashes never leave the browser!
+  let hashCfUrl = '';
+  try {
+    if (typeof window !== 'undefined' && window.location.hash.includes('pair_cf=')) {
+      const m = /pair_cf=([^&]+)/.exec(window.location.hash);
+      if (m) {
+        hashCfUrl = decodeURIComponent(m[1]).trim();
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  const merged: AiDirectorConfig = {
+    ...base,
+    ...stored,
+    cloudflareUrl: hashCfUrl || stored.cloudflareUrl || base.cloudflareUrl || envCfUrl,
+  };
+
+  if (hashCfUrl) {
+    merged.provider = 'cloudflare';
+    saveStickyAiVault(merged);
+  }
+  return merged;
+}
+
+export function saveStickyAiVault(config: AiDirectorConfig): void {
+  try {
+    localStorage.setItem(AI_VAULT_KEY, JSON.stringify(config));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Flexible adaptive prompt builder:
+ *  - Adapts cue count & detail to token budget (`compact` | `balanced` | `rich`)
+ *  - Injects live user style directives
+ *  - Supports full custom prompt templates (`{{track}}`, `{{artist}}`, `{{mood}}`, `{{directive}}`, `{{schema}}`)
+ */
+export function buildCompactCuePrompt(
+  track: string,
+  artist: string,
+  moodHint = '',
+  directive = '',
+  compactness: AiCompactness = 'balanced',
+  customTemplate = ''
+): string {
+  const cleanTemplate = customTemplate.trim();
+  if (cleanTemplate) {
+    return cleanTemplate
+      .replace(/\{\{track\}\}/gi, track)
+      .replace(/\{\{artist\}\}/gi, artist || 'Unknown Artist')
+      .replace(/\{\{mood\}\}/gi, moodHint || 'concert')
+      .replace(/\{\{directive\}\}/gi, directive || 'balanced dynamic arc')
+      .replace(/\{\{schema\}\}/gi, SCHEMA_SNIPPET);
+  }
+
+  const cueCount = compactness === 'compact' ? '4 cues' : compactness === 'rich' ? '6-7 cues' : '5-6 cues';
+  const lines = [
+    `You are a Red Rocks concert lighting designer. Return ONLY minified single-line JSON (no markdown) for "${track}" by "${artist}"${moodHint ? ` (${moodHint})` : ''}.`,
+  ];
+  if (directive.trim()) {
+    lines.push(`Style Directive: ${directive.trim()}`);
+  }
+  lines.push(`${SCHEMA_SNIPPET} (${cueCount}).`);
+  return lines.join('\n');
+}
+
+function normalizeSection(raw: unknown, idx: number): SongSection {
+  if (typeof raw === 'string') {
+    const lower = raw.toLowerCase();
+    if (VALID_SECTIONS.has(lower as SongSection)) return lower as SongSection;
+    if (lower.includes('intro') || lower.includes('outro') || lower.includes('bridge')) return 'breakdown';
+    if (lower.includes('chorus') || lower.includes('climax') || lower.includes('peak')) return 'drop';
+    if (lower.includes('pre') || lower.includes('riser')) return 'build';
+  }
+  return idx === 0 ? 'breakdown' : 'verse';
 }
 
 function normalizeCueSheet(
@@ -69,12 +256,12 @@ function normalizeCueSheet(
   const cues: AiCueStep[] = rawCues
     .slice(0, 10)
     .map((c, idx) => {
-      const section: SongSection = VALID_SECTIONS.has(c?.section) ? c.section : idx === 0 ? 'breakdown' : 'verse';
+      const section = normalizeSection(c?.section, idx);
       const groups: StageGroupRole[] | undefined = Array.isArray(c?.groups)
         ? (c.groups.filter((g: any) => VALID_GROUPS.has(g)) as StageGroupRole[])
         : undefined;
       return {
-        atSec: Math.max(0, Math.round(Number(c?.atSec ?? idx * 32))),
+        atSec: Math.max(0, Math.round(Number(c?.atSec ?? idx * 28))),
         section,
         label: typeof c?.label === 'string' ? c.label.slice(0, 28) : `Cue ${idx + 1}`,
         palette: VALID_PALETTES.has(c?.palette) ? (c.palette as ConcertPaletteId) : undefined,
@@ -104,9 +291,6 @@ function extractJsonObject(text: string): any {
   return JSON.parse(cleaned.slice(start, end + 1));
 }
 
-/**
- * Zero-token offline song-aware Show Director (instant fallback & zero-key testing).
- */
 export function buildOfflineCueSheet(trackTitle: string, artist = '', moodHint = ''): AiShowCueSheet {
   const q = `${trackTitle} ${artist} ${moodHint}`.toLowerCase();
 
@@ -186,7 +370,6 @@ export function buildOfflineCueSheet(trackTitle: string, artist = '', moodHint =
     };
   }
 
-  // Default: Red Rocks EDM / Bass Showpiece
   return {
     trackTitle,
     artist,
@@ -205,39 +388,67 @@ export function buildOfflineCueSheet(trackTitle: string, artist = '', moodHint =
   };
 }
 
-function getCacheKey(track: string, artist: string): string {
-  return `${track.trim().toLowerCase()}::${artist.trim().toLowerCase()}`;
+function getCacheKey(track: string, artist: string, directive = ''): string {
+  return `${track.trim().toLowerCase()}::${artist.trim().toLowerCase()}::${directive.trim().toLowerCase().slice(0, 32)}`;
 }
 
-function readCachedCue(track: string, artist: string): AiShowCueSheet | null {
+function readCachedCue(track: string, artist: string, directive = ''): AiShowCueSheet | null {
   try {
     const raw = localStorage.getItem(CUE_CACHE_KEY);
     if (!raw) return null;
     const map = JSON.parse(raw);
-    return map[getCacheKey(track, artist)] || null;
+    return map[getCacheKey(track, artist, directive)] || null;
   } catch {
     return null;
   }
 }
 
-function writeCachedCue(sheet: AiShowCueSheet): void {
+function writeCachedCue(sheet: AiShowCueSheet, directive = ''): void {
   try {
     const raw = localStorage.getItem(CUE_CACHE_KEY);
     const map = raw ? JSON.parse(raw) : {};
-    map[getCacheKey(sheet.trackTitle, sheet.artist)] = sheet;
-    // Keep last 40 song cue sheets locally so replays cost 0 tokens!
+    map[getCacheKey(sheet.trackTitle, sheet.artist, directive)] = sheet;
     const keys = Object.keys(map);
-    if (keys.length > 40) delete map[keys[0]];
+    if (keys.length > 50) delete map[keys[0]];
     localStorage.setItem(CUE_CACHE_KEY, JSON.stringify(map));
   } catch {
     // ignore storage errors
   }
 }
 
-/**
- * Generates (or retrieves from cache) a compact ~250-token AI Song Show Cue Sheet
- * across Cloudflare Workers AI, Google Gemini Flash, Groq, Local Ollama, or Offline Smart fallback.
- */
+export async function testAiProviderConnection(config: AiDirectorConfig): Promise<{ ok: boolean; message: string }> {
+  try {
+    if (config.provider === 'offline') {
+      return { ok: true, message: '✓ Offline Smart Director ready (0 tokens, works without internet)' };
+    }
+    if (config.provider === 'cloudflare') {
+      const url = config.cloudflareUrl.trim().replace(/\/+$/, '');
+      if (!url) return { ok: false, message: 'Paste your private Cloudflare Worker URL (e.g. https://...workers.dev)' };
+      const res = await fetch(`${url}/health`);
+      if (!res.ok) return { ok: false, message: `Worker responded HTTP ${res.status}` };
+      const data = await res.json();
+      return {
+        ok: Boolean(data?.ok),
+        message: `✓ Cloudflare Worker Online • KV Cache ${data?.kvBound ? 'Bound (0-Neuron replays!)' : 'Off'}`,
+      };
+    }
+    if (config.provider === 'ollama') {
+      const base = (config.ollamaUrl || 'http://localhost:11434').trim().replace(/\/+$/, '');
+      const res = await fetch(`${base}/api/tags`);
+      if (!res.ok) return { ok: false, message: `Ollama HTTP ${res.status}` };
+      const data = await res.json();
+      const count = Array.isArray(data?.models) ? data.models.length : 0;
+      return { ok: true, message: `✓ Local Ollama Online (${count} local model${count === 1 ? '' : 's'} ready)` };
+    }
+    if (!config.apiKey.trim()) {
+      return { ok: false, message: `Paste your free ${config.provider.toUpperCase()} API key to connect.` };
+    }
+    return { ok: true, message: `✓ API key saved locally in browser vault (never uploaded to GitHub)` };
+  } catch (err: any) {
+    return { ok: false, message: `Connection failed: ${err?.message || 'unreachable'}` };
+  }
+}
+
 export async function generateAiShowCueSheet(
   trackTitle: string,
   artist: string,
@@ -247,81 +458,112 @@ export async function generateAiShowCueSheet(
 ): Promise<{ sheet: AiShowCueSheet; statusNote: string }> {
   const cleanTrack = trackTitle.trim() || 'Live EDM Set';
   const cleanArtist = artist.trim();
+  const directive = config.styleDirective || '';
 
-  if (!forceRefresh) {
-    const cached = readCachedCue(cleanTrack, cleanArtist);
+  if (!forceRefresh && !config.customPromptTemplate.trim()) {
+    const cached = readCachedCue(cleanTrack, cleanArtist, directive);
     if (cached && (config.provider === 'offline' || cached.source === config.provider)) {
-      return { sheet: cached, statusNote: `⚡ Loaded from local cache (0 tokens used!)` };
+      return { sheet: cached, statusNote: `⚡ Loaded from browser cache (0 tokens used!)` };
     }
   }
 
   if (config.provider === 'offline') {
-    const sheet = buildOfflineCueSheet(cleanTrack, cleanArtist, moodHint);
-    writeCachedCue(sheet);
+    const sheet = buildOfflineCueSheet(cleanTrack, cleanArtist, `${moodHint} ${directive}`);
+    writeCachedCue(sheet, directive);
     return { sheet, statusNote: '✨ Generated locally (0 tokens, Offline Smart Director)' };
   }
 
-  const prompt = buildCompactCuePrompt(cleanTrack, cleanArtist, moodHint);
+  const prompt = buildCompactCuePrompt(
+    cleanTrack,
+    cleanArtist,
+    moodHint,
+    directive,
+    config.compactness,
+    config.customPromptTemplate
+  );
+  const maxTokens = config.compactness === 'compact' ? 480 : config.compactness === 'rich' ? 880 : 680;
 
   try {
     if (config.provider === 'cloudflare') {
       const url = config.cloudflareUrl.trim().replace(/\/+$/, '');
-      if (!url) throw new Error('Enter your deployed Cloudflare Worker URL first');
+      if (!url) throw new Error('No Cloudflare Worker URL configured yet — paste your private Worker URL or pick another free provider');
       const res = await fetch(`${url}/api/cue`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ track: cleanTrack, artist: cleanArtist, mood: moodHint }),
+        body: JSON.stringify({
+          track: cleanTrack,
+          artist: cleanArtist,
+          mood: moodHint,
+          directive,
+          compactness: config.compactness,
+          model: config.cloudflareModel || '@cf/meta/llama-3.1-8b-instruct-fast',
+          customPrompt: config.customPromptTemplate.trim() ? prompt : '',
+          forceRefresh,
+        }),
       });
       if (!res.ok) throw new Error(`Cloudflare Worker HTTP ${res.status}`);
       const data = await res.json();
       const sheet = normalizeCueSheet(data.cueSheet || data, cleanTrack, cleanArtist, 'cloudflare');
-      writeCachedCue(sheet);
-      const hitMsg = data.cached ? '☁️ Cloudflare KV Cache HIT (0 Neurons!)' : '☁️ Generated via Cloudflare Workers AI (~25 Neurons)';
+      writeCachedCue(sheet, directive);
+      const hitMsg = data.cached
+        ? '☁️ Cloudflare KV Cache HIT (0 Neurons!)'
+        : `☁️ Choreographed via Cloudflare Workers AI (${data.model || 'Llama-3.1-8B'})`;
       return { sheet, statusNote: hitMsg };
     }
 
     if (config.provider === 'gemini') {
       const key = config.apiKey.trim();
-      if (!key) throw new Error('Paste your free Google AI Studio Gemini API key first');
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-lite:generateContent?key=${encodeURIComponent(key)}`;
+      if (!key) throw new Error('Paste your free Google AI Studio API key first');
+      const model = (config.customModel || 'gemini-2.0-flash-lite').trim();
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { maxOutputTokens: 360, temperature: 0.6 },
+          generationConfig: { maxOutputTokens: maxTokens, temperature: 0.5, responseMimeType: 'application/json' },
         }),
       });
       if (!res.ok) throw new Error(`Gemini API HTTP ${res.status}`);
       const data = await res.json();
       const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
       const sheet = normalizeCueSheet(extractJsonObject(text), cleanTrack, cleanArtist, 'gemini');
-      writeCachedCue(sheet);
-      return { sheet, statusNote: '✨ Choreographed by Google Gemini Flash-Lite (~300 tokens)' };
+      writeCachedCue(sheet, directive);
+      return { sheet, statusNote: `💎 Choreographed by Google ${model}` };
     }
 
-    if (config.provider === 'groq') {
+    if (config.provider === 'groq' || config.provider === 'openai_compat') {
       const key = config.apiKey.trim();
-      if (!key) throw new Error('Paste your free Groq API key first');
-      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      if (!key) throw new Error(`Paste your free ${config.provider === 'groq' ? 'Groq' : 'OpenRouter/OpenAI'} API key first`);
+      const baseUrl =
+        config.provider === 'groq'
+          ? 'https://api.groq.com/openai/v1'
+          : (config.customBaseUrl || 'https://openrouter.ai/api/v1').trim().replace(/\/+$/, '');
+      const model =
+        config.customModel.trim() ||
+        (config.provider === 'groq' ? 'llama-3.1-8b-instant' : 'meta-llama/llama-3.3-70b-instruct:free');
+      const res = await fetch(`${baseUrl}/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${key}`,
         },
         body: JSON.stringify({
-          model: 'llama-3.1-8b-instant',
-          messages: [{ role: 'user', content: prompt }],
-          max_tokens: 340,
-          temperature: 0.6,
+          model,
+          messages: [
+            { role: 'system', content: 'Return strictly valid minified JSON matching the requested schema.' },
+            { role: 'user', content: prompt },
+          ],
+          max_tokens: maxTokens,
+          temperature: 0.5,
         }),
       });
-      if (!res.ok) throw new Error(`Groq API HTTP ${res.status}`);
+      if (!res.ok) throw new Error(`${config.provider === 'groq' ? 'Groq' : 'API'} HTTP ${res.status}`);
       const data = await res.json();
       const text = data?.choices?.[0]?.message?.content || '';
-      const sheet = normalizeCueSheet(extractJsonObject(text), cleanTrack, cleanArtist, 'groq');
-      writeCachedCue(sheet);
-      return { sheet, statusNote: '⚡ Choreographed by Groq Llama-3.1-8B (~300 tokens)' };
+      const sheet = normalizeCueSheet(extractJsonObject(text), cleanTrack, cleanArtist, config.provider);
+      writeCachedCue(sheet, directive);
+      return { sheet, statusNote: `⚡ Choreographed by ${model}` };
     }
 
     if (config.provider === 'ollama') {
@@ -333,6 +575,7 @@ export async function generateAiShowCueSheet(
         body: JSON.stringify({
           model,
           stream: false,
+          format: 'json',
           messages: [{ role: 'user', content: prompt }],
         }),
       });
@@ -340,25 +583,21 @@ export async function generateAiShowCueSheet(
       const data = await res.json();
       const text = data?.message?.content || '';
       const sheet = normalizeCueSheet(extractJsonObject(text), cleanTrack, cleanArtist, 'ollama');
-      writeCachedCue(sheet);
+      writeCachedCue(sheet, directive);
       return { sheet, statusNote: `🖥️ Choreographed locally via Ollama (${model}, $0 unlimited!)` };
     }
   } catch (err: any) {
-    const fallback = buildOfflineCueSheet(cleanTrack, cleanArtist, moodHint);
+    const fallback = buildOfflineCueSheet(cleanTrack, cleanArtist, `${moodHint} ${directive}`);
     return {
       sheet: fallback,
       statusNote: `⚠️ ${err?.message || 'AI request failed'} — smoothly fell back to Offline Smart Director`,
     };
   }
 
-  const fallback = buildOfflineCueSheet(cleanTrack, cleanArtist, moodHint);
+  const fallback = buildOfflineCueSheet(cleanTrack, cleanArtist, `${moodHint} ${directive}`);
   return { sheet: fallback, statusNote: '✨ Offline Smart Director' };
 }
 
-/**
- * Selects the active cue from an AI Show Cue Sheet using elapsed playback time
- * and real-time audio section awareness (if a DROP hits early, jumps cleanly to the drop cue!).
- */
 export function selectActiveAiCue(
   sheet: AiShowCueSheet,
   elapsedSec: number,
@@ -380,7 +619,6 @@ export function selectActiveAiCue(
     };
   }
 
-  // If live audio detects an explosive DROP right now, prefer the matching drop cue!
   if (liveSection === 'drop') {
     const dropIdx = cues.findIndex((c) => c.section === 'drop' && c.atSec >= elapsedSec - 40);
     if (dropIdx !== -1) return { cue: cues[dropIdx], cueIndex: dropIdx };

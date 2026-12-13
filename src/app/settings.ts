@@ -118,11 +118,17 @@ export const DEFAULT_SETTINGS: Readonly<AppSettings> = {
     fixtures: [],
   },
   aiDirector: {
-    provider: 'offline',
+    provider: 'cloudflare',
     cloudflareUrl: '',
+    cloudflareModel: '@cf/meta/llama-3.1-8b-instruct-fast',
     apiKey: '',
+    customBaseUrl: 'https://openrouter.ai/api/v1',
+    customModel: 'gemini-2.0-flash-lite',
     ollamaUrl: 'http://localhost:11434',
     ollamaModel: 'llama3.2',
+    styleDirective: '',
+    compactness: 'balanced',
+    customPromptTemplate: '',
     autoDetectSpotify: false,
   },
 };

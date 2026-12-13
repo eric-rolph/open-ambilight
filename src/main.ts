@@ -1,5 +1,6 @@
 import './style.css';
 import {
+  AiCompactness,
   AiProviderKind,
   AiShowCueSheet,
   AlertOverlay,
@@ -85,7 +86,15 @@ import {
   mutateConcertLook,
 } from './engine/concertRig';
 import { createStagePreset, renderStageFixtures } from './engine/stageDesigner';
-import { generateAiShowCueSheet, selectActiveAiCue } from './engine/aiShowDirector';
+import {
+  AI_PROVIDER_CATALOG,
+  generateAiShowCueSheet,
+  loadStickyAiVault,
+  PROMPT_STYLE_PRESETS,
+  saveStickyAiVault,
+  selectActiveAiCue,
+  testAiProviderConnection,
+} from './engine/aiShowDirector';
 import { AnimationEngine, SCENE_METADATA } from './engine/engine';
 import { VirtualStrip } from './components/VirtualStrip';
 import { StageCanvas } from './components/StageCanvas';
@@ -249,11 +258,17 @@ const DEFAULT_SETTINGS: AppSettings = {
     fixtures: createStagePreset('5x24_desk'),
   },
   aiDirector: {
-    provider: 'offline',
+    provider: 'cloudflare',
     cloudflareUrl: '',
+    cloudflareModel: '@cf/meta/llama-3.1-8b-instruct-fast',
     apiKey: '',
+    customBaseUrl: 'https://openrouter.ai/api/v1',
+    customModel: 'gemini-2.0-flash-lite',
     ollamaUrl: 'http://localhost:11434',
     ollamaModel: 'llama3.2',
+    styleDirective: '',
+    compactness: 'balanced',
+    customPromptTemplate: '',
     autoDetectSpotify: false,
   },
 };
@@ -365,14 +380,16 @@ function loadSettings(): AppSettings {
             ? parsed.stageLayout.fixtures
             : createStagePreset('5x24_desk'),
       },
-      aiDirector: {
+      aiDirector: loadStickyAiVault({
         ...DEFAULT_SETTINGS.aiDirector,
         ...(parsed?.aiDirector || {}),
-      },
+      }),
     };
     return merged;
   } catch {
-    return cloneDefaultSettings();
+    const def = cloneDefaultSettings();
+    def.aiDirector = loadStickyAiVault(def.aiDirector);
+    return def;
   }
 }
 
@@ -702,8 +719,19 @@ const aiProviderSelect = document.getElementById('aiProviderSelect') as HTMLSele
 const aiGenerateBtn = document.getElementById('aiGenerateBtn') as HTMLButtonElement;
 const aiDetectSpotifyBtn = document.getElementById('aiDetectSpotifyBtn') as HTMLButtonElement;
 const aiProviderConfigRow = document.getElementById('aiProviderConfigRow')!;
+const aiProviderFreeNote = document.getElementById('aiProviderFreeNote')!;
+const aiSetupLink = document.getElementById('aiSetupLink') as HTMLAnchorElement;
+const aiTestConnBtn = document.getElementById('aiTestConnBtn') as HTMLButtonElement;
+const aiCopyPairLinkBtn = document.getElementById('aiCopyPairLinkBtn') as HTMLButtonElement;
 const aiEndpointInput = document.getElementById('aiEndpointInput') as HTMLInputElement;
 const aiKeyOrModelInput = document.getElementById('aiKeyOrModelInput') as HTMLInputElement;
+const aiModelInput = document.getElementById('aiModelInput') as HTMLInputElement;
+const aiModelSuggestions = document.getElementById('aiModelSuggestions')!;
+const aiStylePresetsBox = document.getElementById('aiStylePresetsBox')!;
+const aiCompactnessSelect = document.getElementById('aiCompactnessSelect') as HTMLSelectElement;
+const aiTogglePromptEditBtn = document.getElementById('aiTogglePromptEditBtn') as HTMLButtonElement;
+const aiStyleDirectiveInput = document.getElementById('aiStyleDirectiveInput') as HTMLInputElement;
+const aiCustomPromptBox = document.getElementById('aiCustomPromptBox') as HTMLTextAreaElement;
 const aiCueStatus = document.getElementById('aiCueStatus')!;
 const aiCueTimeline = document.getElementById('aiCueTimeline')!;
 
@@ -1543,33 +1571,67 @@ function renderStageInspector(): void {
 }
 
 function syncAiProviderFields(): void {
-  const p = settings.aiDirector.provider;
-  if (p === 'offline') {
+  const ai = settings.aiDirector;
+  const info = AI_PROVIDER_CATALOG.find((x) => x.id === ai.provider) || AI_PROVIDER_CATALOG[0];
+
+  aiProviderFreeNote.textContent = info.freeTierSummary;
+  if (info.setupUrl) {
+    aiSetupLink.href = info.setupUrl;
+    aiSetupLink.classList.remove('hidden');
+  } else {
+    aiSetupLink.classList.add('hidden');
+  }
+
+  aiModelSuggestions.innerHTML = info.modelOptions.map((m) => `<option value="${m}"></option>`).join('');
+  aiCompactnessSelect.value = ai.compactness || 'balanced';
+  aiStyleDirectiveInput.value = ai.styleDirective || '';
+  aiCustomPromptBox.value = ai.customPromptTemplate || '';
+
+  if (ai.provider === 'offline') {
     aiProviderConfigRow.classList.add('hidden');
-    aiProviderConfigRow.classList.remove('grid');
     return;
   }
   aiProviderConfigRow.classList.remove('hidden');
-  aiProviderConfigRow.classList.add('grid');
-  if (p === 'cloudflare') {
+
+  const showCopyPair = ai.provider === 'cloudflare' && Boolean(ai.cloudflareUrl.trim());
+  aiCopyPairLinkBtn.classList.toggle('hidden', !showCopyPair);
+
+  if (ai.provider === 'cloudflare') {
     aiEndpointInput.classList.remove('hidden');
     aiKeyOrModelInput.classList.add('hidden');
-    aiEndpointInput.value = settings.aiDirector.cloudflareUrl;
-    aiEndpointInput.placeholder = 'https://open-ambilight-ai-director.<you>.workers.dev';
-  } else if (p === 'ollama') {
+    aiModelInput.classList.remove('hidden');
+    aiEndpointInput.value = ai.cloudflareUrl;
+    aiEndpointInput.placeholder = 'Private Cloudflare Worker URL (https://...workers.dev)';
+    aiModelInput.value = ai.cloudflareModel || info.defaultModel;
+    aiModelInput.placeholder = '@cf/meta/llama-3.1-8b-instruct-fast';
+  } else if (ai.provider === 'ollama') {
+    aiEndpointInput.classList.remove('hidden');
+    aiKeyOrModelInput.classList.add('hidden');
+    aiModelInput.classList.remove('hidden');
+    aiEndpointInput.value = ai.ollamaUrl || 'http://localhost:11434';
+    aiEndpointInput.placeholder = 'http://localhost:11434';
+    aiModelInput.value = ai.ollamaModel || info.defaultModel;
+    aiModelInput.placeholder = 'llama3.2';
+  } else if (ai.provider === 'openai_compat') {
     aiEndpointInput.classList.remove('hidden');
     aiKeyOrModelInput.classList.remove('hidden');
-    aiKeyOrModelInput.type = 'text';
-    aiEndpointInput.value = settings.aiDirector.ollamaUrl;
-    aiEndpointInput.placeholder = 'http://localhost:11434';
-    aiKeyOrModelInput.value = settings.aiDirector.ollamaModel;
-    aiKeyOrModelInput.placeholder = 'Ollama model (e.g. llama3.2 or qwen2.5:7b)';
+    aiModelInput.classList.remove('hidden');
+    aiEndpointInput.value = ai.customBaseUrl || 'https://openrouter.ai/api/v1';
+    aiEndpointInput.placeholder = 'OpenAI-Compatible Base URL (https://openrouter.ai/api/v1)';
+    aiKeyOrModelInput.value = ai.apiKey;
+    aiKeyOrModelInput.placeholder = 'API Key (OpenRouter / Mistral / DeepSeek / LM Studio)';
+    aiModelInput.value = ai.customModel || info.defaultModel;
+    aiModelInput.placeholder = info.defaultModel;
   } else {
+    // gemini or groq
     aiEndpointInput.classList.add('hidden');
     aiKeyOrModelInput.classList.remove('hidden');
-    aiKeyOrModelInput.type = 'password';
-    aiKeyOrModelInput.value = settings.aiDirector.apiKey;
-    aiKeyOrModelInput.placeholder = p === 'gemini' ? 'Paste free Google AI Studio API Key...' : 'Paste free Groq API Key...';
+    aiModelInput.classList.remove('hidden');
+    aiKeyOrModelInput.value = ai.apiKey;
+    aiKeyOrModelInput.placeholder =
+      ai.provider === 'gemini' ? 'Paste free Google AI Studio API Key...' : 'Paste free Groq API Key...';
+    aiModelInput.value = ai.customModel || info.defaultModel;
+    aiModelInput.placeholder = info.defaultModel;
   }
 }
 
@@ -3394,27 +3456,94 @@ function initUI(): void {
   });
   stageClearBackdropBtn.addEventListener('click', () => stageCanvas.setBackdropDataUrl(null));
 
-  // 8. v4.0 AI Song-to-Cue-Sheet Show Director Listeners
-  aiProviderSelect.addEventListener('change', () => {
-    settings.aiDirector.provider = aiProviderSelect.value as AiProviderKind;
-    syncAiProviderFields();
+  // 8. v4.0/4.1 AI Song-to-Cue-Sheet Show Director Listeners (with sticky vault + flexible prompting)
+  const persistAi = () => {
+    saveStickyAiVault(settings.aiDirector);
     saveSettings();
+  };
+
+  aiStylePresetsBox.innerHTML = PROMPT_STYLE_PRESETS.map(
+    (p, idx) =>
+      `<button data-style-preset="${idx}" class="ai-style-chip px-2 py-0.5 rounded bg-white/5 hover:bg-fuchsia-500/20 text-slate-300 hover:text-fuchsia-200 border border-white/10 text-[11px] cursor-pointer">${p.label}</button>`
+  ).join('');
+  aiStylePresetsBox.querySelectorAll('.ai-style-chip').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const idx = parseInt((e.currentTarget as HTMLElement).getAttribute('data-style-preset')!, 10);
+      settings.aiDirector.styleDirective = PROMPT_STYLE_PRESETS[idx].directive;
+      aiStyleDirectiveInput.value = settings.aiDirector.styleDirective;
+      persistAi();
+    });
+  });
+
+  aiProviderSelect.addEventListener('change', () => {
+    const nextProv = aiProviderSelect.value as AiProviderKind;
+    settings.aiDirector.provider = nextProv;
+    const info = AI_PROVIDER_CATALOG.find((x) => x.id === nextProv);
+    if (info && (nextProv === 'gemini' || nextProv === 'groq' || nextProv === 'openai_compat')) {
+      settings.aiDirector.customModel = info.defaultModel;
+    }
+    syncAiProviderFields();
+    persistAi();
   });
   aiEndpointInput.addEventListener('change', () => {
+    const val = aiEndpointInput.value.trim();
     if (settings.aiDirector.provider === 'cloudflare') {
-      settings.aiDirector.cloudflareUrl = aiEndpointInput.value.trim();
+      settings.aiDirector.cloudflareUrl = val;
     } else if (settings.aiDirector.provider === 'ollama') {
-      settings.aiDirector.ollamaUrl = aiEndpointInput.value.trim() || 'http://localhost:11434';
+      settings.aiDirector.ollamaUrl = val || 'http://localhost:11434';
+    } else if (settings.aiDirector.provider === 'openai_compat') {
+      settings.aiDirector.customBaseUrl = val || 'https://openrouter.ai/api/v1';
     }
-    saveSettings();
+    syncAiProviderFields();
+    persistAi();
   });
   aiKeyOrModelInput.addEventListener('change', () => {
-    if (settings.aiDirector.provider === 'ollama') {
-      settings.aiDirector.ollamaModel = aiKeyOrModelInput.value.trim() || 'llama3.2';
+    settings.aiDirector.apiKey = aiKeyOrModelInput.value.trim();
+    persistAi();
+  });
+  aiModelInput.addEventListener('change', () => {
+    const val = aiModelInput.value.trim();
+    if (settings.aiDirector.provider === 'cloudflare') {
+      settings.aiDirector.cloudflareModel = val || '@cf/meta/llama-3.1-8b-instruct-fast';
+    } else if (settings.aiDirector.provider === 'ollama') {
+      settings.aiDirector.ollamaModel = val || 'llama3.2';
     } else {
-      settings.aiDirector.apiKey = aiKeyOrModelInput.value.trim();
+      settings.aiDirector.customModel = val;
     }
-    saveSettings();
+    persistAi();
+  });
+  aiCompactnessSelect.addEventListener('change', () => {
+    settings.aiDirector.compactness = aiCompactnessSelect.value as AiCompactness;
+    persistAi();
+  });
+  aiStyleDirectiveInput.addEventListener('change', () => {
+    settings.aiDirector.styleDirective = aiStyleDirectiveInput.value.trim();
+    persistAi();
+  });
+  aiCustomPromptBox.addEventListener('change', () => {
+    settings.aiDirector.customPromptTemplate = aiCustomPromptBox.value;
+    persistAi();
+  });
+  aiTogglePromptEditBtn.addEventListener('click', () => {
+    aiCustomPromptBox.classList.toggle('hidden');
+  });
+  aiTestConnBtn.addEventListener('click', async () => {
+    aiTestConnBtn.textContent = 'Testing...';
+    const res = await testAiProviderConnection(settings.aiDirector);
+    aiCueStatus.textContent = res.message;
+    aiTestConnBtn.textContent = '🔌 Test Connection';
+  });
+  aiCopyPairLinkBtn.addEventListener('click', async () => {
+    const cfUrl = settings.aiDirector.cloudflareUrl.trim();
+    if (!cfUrl) return;
+    const base = `${window.location.origin}${window.location.pathname}`;
+    const pairLink = `${base}#pair_cf=${encodeURIComponent(cfUrl)}`;
+    try {
+      await navigator.clipboard.writeText(pairLink);
+      aiCueStatus.textContent = '🔗 Private Pair Link copied! Open it once on any browser/phone to save your Worker permanently (never sent to GitHub).';
+    } catch {
+      aiCueStatus.textContent = `Private Pair Link: ${pairLink}`;
+    }
   });
   aiCuePlayToggle.addEventListener('change', () => {
     aiCuePlaying = aiCuePlayToggle.checked;

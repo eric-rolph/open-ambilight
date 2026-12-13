@@ -257,7 +257,9 @@ export interface StageLayoutConfig {
   fixtures: StageFixture[];
 }
 
-export type AiProviderKind = 'offline' | 'cloudflare' | 'gemini' | 'groq' | 'ollama';
+export type AiProviderKind = 'cloudflare' | 'gemini' | 'groq' | 'openai_compat' | 'ollama' | 'offline';
+
+export type AiCompactness = 'compact' | 'balanced' | 'rich';
 
 export interface AiCueStep {
   atSec: number;
@@ -285,9 +287,15 @@ export interface AiShowCueSheet {
 export interface AiDirectorConfig {
   provider: AiProviderKind;
   cloudflareUrl: string;
+  cloudflareModel: string;
   apiKey: string;
+  customBaseUrl: string;
+  customModel: string;
   ollamaUrl: string;
   ollamaModel: string;
+  styleDirective: string;
+  compactness: AiCompactness;
+  customPromptTemplate: string;
   autoDetectSpotify: boolean;
 }
 

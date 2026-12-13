@@ -721,26 +721,30 @@
         <div class="pro-only p-4 rounded-xl bg-gradient-to-br from-indigo-950/40 via-black/45 to-fuchsia-950/35 border border-fuchsia-500/30 space-y-3.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h4 class="text-xs font-bold uppercase tracking-wider text-fuchsia-300">🤖 AI Song-to-Cue-Sheet Show Director (Ultra-Low Token + Free Tier Ready)</h4>
+              <h4 class="text-xs font-bold uppercase tracking-wider text-fuchsia-300">🤖 AI Song-to-Cue-Sheet Show Director (Cloudflare Default &bull; Multi-AI &bull; Adaptive Prompting)</h4>
               <p class="text-[11px] text-slate-400">
-                Turns ~250 tokens into a full song-aware light show with section transitions &amp; Stage Group choreography—cached locally (0 tokens on replay!).
+                Credentials stay strictly in your browser&rsquo;s sticky local vault (never committed to GitHub, never lost on updates). Cached songs use <strong>0 tokens</strong>.
               </p>
             </div>
-            <label class="flex items-center space-x-1.5 text-xs font-mono text-emerald-300 cursor-pointer">
-              <input id="aiCuePlayToggle" type="checkbox" class="accent-emerald-400 rounded" />
-              <span>▶ Follow Cue Timeline</span>
-            </label>
+            <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
+              <label class="flex items-center space-x-1.5 text-emerald-300 cursor-pointer">
+                <input id="aiCuePlayToggle" type="checkbox" class="accent-emerald-400 rounded" />
+                <span>▶ Follow Cue Timeline</span>
+              </label>
+            </div>
           </div>
 
+          <!-- Song Input + Provider Selector + Generate -->
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
             <input id="aiTrackInput" type="text" placeholder="Song title (e.g. A Moment Apart)" class="bg-black/50 border border-white/15 rounded-lg px-2.5 py-1.5 text-white placeholder-slate-500 focus:outline-none focus:border-fuchsia-400" />
             <input id="aiArtistInput" type="text" placeholder="Artist (e.g. ODESZA)" class="bg-black/50 border border-white/15 rounded-lg px-2.5 py-1.5 text-white placeholder-slate-500 focus:outline-none focus:border-fuchsia-400" />
             <select id="aiProviderSelect" class="bg-black/60 border border-white/15 rounded-lg px-2.5 py-1.5 font-mono text-white cursor-pointer">
+              <option value="cloudflare" selected>☁️ Cloudflare Workers AI + KV (Default)</option>
+              <option value="gemini">💎 Google Gemini API (AI Studio Free)</option>
+              <option value="groq">⚡ Groq Cloud (Free Ultra-Fast)</option>
+              <option value="openai_compat">🌐 OpenRouter / OpenAI-Compatible</option>
+              <option value="ollama">🖥️ Local Ollama (Unlimited GPU)</option>
               <option value="offline">✨ Offline Smart Director (0 Tokens)</option>
-              <option value="cloudflare">☁️ Cloudflare Worker AI + KV (10k/day Free)</option>
-              <option value="gemini">💎 Google Gemini Flash-Lite (Free Key)</option>
-              <option value="groq">⚡ Groq Llama-3.1-8B (Free Key, 0.3s)</option>
-              <option value="ollama">🖥️ Local Ollama (Unlimited Free GPU)</option>
             </select>
             <div class="flex items-center gap-1.5">
               <button id="aiGenerateBtn" class="flex-1 px-3 py-1.5 rounded-lg bg-fuchsia-500 hover:bg-fuchsia-400 text-black font-bold cursor-pointer">✨ Generate Show</button>
@@ -748,9 +752,40 @@
             </div>
           </div>
 
-          <div id="aiProviderConfigRow" class="hidden grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs font-mono">
-            <input id="aiEndpointInput" type="text" placeholder="Cloudflare Worker URL or Ollama URL (http://localhost:11434)" class="bg-black/50 border border-white/15 rounded-lg px-2.5 py-1.5 text-cyan-300" />
-            <input id="aiKeyOrModelInput" type="password" placeholder="Free API Key (Gemini / Groq) or Ollama Model (llama3.2)" class="bg-black/50 border border-white/15 rounded-lg px-2.5 py-1.5 text-amber-300" />
+          <!-- Provider Account Connection & Model Selector -->
+          <div id="aiProviderConfigRow" class="p-3 rounded-lg bg-black/35 border border-white/10 space-y-2.5 text-xs font-mono">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span id="aiProviderFreeNote" class="text-slate-300">10,000 free Neurons/day + 100k KV cache reads/day</span>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <a id="aiSetupLink" href="https://dash.cloudflare.com/?to=/:account/ai/workers-ai" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30">🔑 Free Account / Key</a>
+                <button id="aiTestConnBtn" class="px-2 py-0.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 cursor-pointer">🔌 Test Connection</button>
+                <button id="aiCopyPairLinkBtn" class="px-2 py-0.5 rounded bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-200 border border-indigo-400/30 cursor-pointer" title="Copy a private #hash link (never sent to GitHub) to pair your browser/phone in 1 click">🔗 Pair Link</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input id="aiEndpointInput" type="text" placeholder="Private Cloudflare Worker URL (https://...workers.dev)" class="bg-black/60 border border-white/15 rounded-lg px-2.5 py-1.5 text-cyan-300" />
+              <input id="aiKeyOrModelInput" type="password" placeholder="Free API Key (saved locally in browser vault only)" class="bg-black/60 border border-white/15 rounded-lg px-2.5 py-1.5 text-amber-300" />
+              <input id="aiModelInput" list="aiModelSuggestions" type="text" placeholder="Model ID (editable on the fly)" class="bg-black/60 border border-white/15 rounded-lg px-2.5 py-1.5 text-fuchsia-300" />
+              <datalist id="aiModelSuggestions"></datalist>
+            </div>
+          </div>
+
+          <!-- Flexible On-the-Fly Prompting Controls -->
+          <div class="space-y-2 text-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div id="aiStylePresetsBox" class="flex flex-wrap items-center gap-1.5"></div>
+              <div class="flex items-center gap-2 font-mono text-[11px]">
+                <span class="text-slate-400">Budget:</span>
+                <select id="aiCompactnessSelect" class="bg-black/60 border border-white/15 rounded px-2 py-0.5 text-slate-200 cursor-pointer">
+                  <option value="compact">Compact (4 cues)</option>
+                  <option value="balanced" selected>Balanced (5-6 cues)</option>
+                  <option value="rich">Rich Arc (6-7 cues)</option>
+                </select>
+                <button id="aiTogglePromptEditBtn" class="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-slate-300 cursor-pointer">✏️ Prompt Template</button>
+              </div>
+            </div>
+            <input id="aiStyleDirectiveInput" type="text" placeholder="Custom Director Style Directive (e.g. 'Slow dreamy purple intro, intense white strobe drop, heavy negative space')..." class="w-full bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-fuchsia-400" />
+            <textarea id="aiCustomPromptBox" rows="3" class="hidden w-full bg-black/70 border border-fuchsia-500/30 rounded-lg p-2.5 font-mono text-[11px] text-slate-200 focus:outline-none" placeholder="Optional custom prompt template supporting {{track}}, {{artist}}, {{mood}}, {{directive}}, {{schema}} (leave blank for auto-adaptive prompt)..."></textarea>
           </div>
 
           <div id="aiCueStatus" class="text-[11px] font-mono text-slate-400">Enter a song or click 🎵 Spotify to choreograph a custom light show.</div>
