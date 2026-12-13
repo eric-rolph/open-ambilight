@@ -1,7 +1,7 @@
 import { icon, esc, opts, type Icon } from './ui';
 import { cameraAngles } from './gpu/camera';
 import { films } from './referenceStudies';
-import { styles } from './referenceScore';
+import { curves, directions, styles } from './referenceScore';
 import type { Show } from './model';
 
 const b = (id: string, text: string, glyph?: Icon, cls = '', hint = text) =>
@@ -46,6 +46,13 @@ export function refView(show: Show, ai: boolean) {
  <label>Gesture${pick('rf-style', 'Gesture', styles, 'hold')}</label>
  <div class="rf-palette">${['Body', 'Contrast', 'Accent'].map((k, i) => `<label>${k}<input type="color" id="rf-color${i}"></label>`).join('')}</div>
  <div class="rf-grid">${num('gain', 'Intensity ×', 0, 2, 1) + num('zoom', 'Zoom °', 2, 60, 15) + num('travel', 'Travel %', 0, 100) + num('fade', 'Fade in (s)', 0, 10) + num('contrast', 'Map contrast', 0, 3, 1)}</div>
+ <div class="rf-grid" id="rf-shape">
+ <label>Curve${pick('rf-curve', 'Fade curve', curves, 'linear')}</label>
+ <label>Direction${pick('rf-wave', 'Fade direction', directions, 'together')}</label>
+ ${num('stagger', 'Stagger %', 0, 90, 35)}
+ ${b('rf-run-fade', 'Play fade', 'Play', 'cm-box')}
+ </div>
+ <small id="rf-arrival"></small>
  <p id="rf-reason"></p>
  <div class="rf-grid">${b('rf-reset', 'Reinterpret', 'RotateCcw', 'cm-box') + b('rf-remove', 'Remove', 'Trash2', 'cm-box')}</div>
  </div>

@@ -391,3 +391,46 @@ describe('Fixture coverage and preview refinement', () => {
     expect(alternatives(f, actual)).toEqual([]);
   });
 });
+
+describe('Editable transitions from the reference', () => {
+  it('lands on the sample with the same shaped timing in the real show and the saved score', () => {
+    const study = sample(),
+      place = { start: 0, length: 6 };
+    const shape = { curve: 'smooth' as const, wave: 'edges' as const, stagger: 0.61 };
+    study.frames[1].shape = shape;
+    study.frames[1].design.fade = 1.3;
+    study.frames[0].shape = shape;
+    const restored = readStudy(saveStudy(study));
+    expect(restored.frames[1].shape).toEqual(shape);
+    const show = compileStudy(createShow('strip120'), restored, place);
+    const q = show.cues[1];
+    expect(show.cues[0].transition).toBeUndefined();
+    expect(q.time + q.fade).toBeCloseTo(2);
+    expect(q.transition).toMatchObject({
+      order: 'edges',
+      stagger: 0.61,
+      up: { start: 0, end: 1, ease: 'smooth' },
+      color: { ease: 'smooth' },
+      position: { ease: 'smooth' },
+    });
+    expect(show.cues[2].transition).toBeUndefined();
+  });
+  it('rejects malformed motion plans and keeps linear cues compatible', () => {
+    const study = sample();
+    study.frames[1].shape = { curve: 'linear', wave: 'together', stagger: 0.4 };
+    expect(
+      compileStudy(createShow('theatre'), study, { start: 0, length: 6 }).cues[1].transition,
+    ).toBeUndefined();
+    for (const bad of [
+      { curve: 'constructor' },
+      { wave: 'toString' },
+      { stagger: 1 },
+      { wave: ['left'] },
+      { curve: 'elastic' },
+    ]) {
+      const d = JSON.parse(saveStudy(study));
+      Object.assign(d.study.frames[1].shape, bad);
+      expect(() => readStudy(JSON.stringify(d))).toThrow();
+    }
+  });
+});

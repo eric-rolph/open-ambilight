@@ -15,6 +15,38 @@ import { makeLayer } from './presets';
 import { interpret, type Shot, type Design } from './referenceDirector';
 import { compareVisual, validVisual, type Visual } from './referenceMetrics';
 import { aimAtPoint } from './heads';
+import type { Wave, Transition, Window } from './transition';
+
+export type FadeShape = { curve: Window['ease']; wave: Wave; stagger: number };
+export const curves: Record<FadeShape['curve'], string> = {
+  linear: 'Linear',
+  smooth: 'Smooth',
+  in: 'Ease in',
+  out: 'Ease out',
+  hold: 'Hold to end',
+};
+export const directions: Record<Wave, string> = {
+  together: 'Together',
+  left: 'Left to right',
+  right: 'Right to left',
+  center: 'Center out',
+  edges: 'Edges in',
+  forward: 'Patch order',
+  reverse: 'Reverse patch',
+};
+export function referenceTransition(shape?: FadeShape): Transition | undefined {
+  if (!shape || (shape.curve === 'linear' && (shape.wave === 'together' || !shape.stagger))) return;
+  const lane = () => ({ start: 0, end: 1, ease: shape.curve });
+  return {
+    order: shape.wave,
+    stagger: shape.wave === 'together' ? 0 : shape.stagger,
+    up: lane(),
+    down: lane(),
+    position: lane(),
+    beam: lane(),
+    color: lane(),
+  };
+}
 
 export const styles: Record<Design['style'], string> = {
   hold: 'Still wash',
@@ -34,6 +66,7 @@ export type StudyFrame = Shot & {
   source: number;
   design: Design;
   contrast?: number;
+  shape?: FadeShape;
   colors: Colors;
   locked: boolean;
 };
@@ -118,6 +151,13 @@ export function readStudy(text: string): Study {
       !bounded(d.gain, 2) ||
       !bounded(d.fade, 10) ||
       (f.contrast !== undefined && !bounded(f.contrast, 3)) ||
+      (f.shape !== undefined &&
+        (!f.shape ||
+          typeof f.shape.curve !== 'string' ||
+          !Object.hasOwn(curves, f.shape.curve) ||
+          typeof f.shape.wave !== 'string' ||
+          !Object.hasOwn(directions, f.shape.wave) ||
+          !bounded(f.shape.stagger, 0.9))) ||
       !bounded(d.travel, 1) ||
       !bounded(d.zoom, 60, 2)
     )
@@ -134,6 +174,7 @@ export function readStudy(text: string): Study {
       visual,
       colors,
       ...(f.contrast !== undefined ? { contrast: f.contrast } : {}),
+      ...(f.shape ? { shape: { curve: f.shape.curve, wave: f.shape.wave, stagger: f.shape.stagger } } : {}),
       design: { style, reason, gain, fade, travel, zoom },
     };
   });
@@ -329,11 +370,13 @@ export function compileStudy(show: Show, study: Study, place: Placement): Show {
     throw Error('A locked Song arc cue is inside the passage. Move the passage or unlock it in Song arc.');
   const generated = study.frames.map((frame, j): Cue => {
     const { go, fade } = times[j];
+    const transition = fade ? referenceTransition(frame.shape) : undefined;
     const shared = removed.find((c) => Math.abs(c.time - go) < 0.000001);
     const delta = j ? round(go - times[j - 1].go) : 0;
     const auto = study.genre === 'concert' && delta >= 0.05 && delta <= 7200;
     return {
       ...paintReference(show, frame, study.genre),
+      ...(transition ? { transition } : {}),
       time: go,
       fade,
       id: shared?.id ?? uid(),

@@ -15,6 +15,7 @@ import {
   alternatives,
   type Study,
   type StudyFrame,
+  type FadeShape,
   type Placement,
 } from './referenceScore';
 import {
@@ -154,7 +155,9 @@ export function openReferenceStudio(
       if (e?.name !== 'AbortError') error(e);
     });
   }
+  let stopAfter: number | undefined;
   function resume(yes: boolean) {
+    stopAfter = undefined;
     running = yes;
     epoch = performance.now() - (at - state.place.start) * 1000;
     last = 0;
@@ -315,6 +318,27 @@ export function openReferenceStudio(
     put('contrast', f.contrast ?? 1);
     put('travel', fmt(d.travel * 100));
     put('fade', d.fade);
+    put('curve', f.shape?.curve ?? 'linear');
+    put('wave', f.shape?.wave ?? 'together');
+    put('stagger', fmt((f.shape?.stagger ?? 0.35) * 100));
+    field('fade').disabled = !j;
+    el('rf-shape').hidden = !j;
+    const timing = schedule()[j];
+    field('stagger').disabled = value('wave') === 'together';
+    button('rf-run-fade').disabled = !timing.fade;
+    say(
+      'rf-arrival',
+      !j
+        ? 'The opening look starts immediately.'
+        : timing.fade
+          ? 'GO ' +
+            clock(timing.go, true) +
+            ' · ' +
+            fmt(timing.fade) +
+            ' s to full · ' +
+            clock(timing.at, true)
+          : 'Cut at ' + clock(timing.at, true),
+    );
     f.colors.forEach((c, i) => put('color' + i, c));
     say('rf-reason', d.reason);
     on('rf-lock', f.locked);
@@ -459,6 +483,13 @@ export function openReferenceStudio(
       d.travel = 0.4;
     change({
       design: d,
+      shape: chosen
+        ? {
+            curve: value('curve') as FadeShape['curve'],
+            wave: value('wave') as FadeShape['wave'],
+            stagger: number('stagger') / 100,
+          }
+        : undefined,
       contrast: number('contrast'),
       colors: [value('color0'), value('color1'), value('color2')],
       label: value('name') || frame().label,
@@ -832,6 +863,12 @@ export function openReferenceStudio(
     );
   }
   act('rf-locate', () => pick(chosen));
+  act('rf-run-fade', () => {
+    const m = schedule()[chosen];
+    seek(m.go);
+    resume(true);
+    stopAfter = m.at;
+  });
   act('cm-before', () => view(true));
   act('cm-after', () => view(false));
   act(
@@ -861,6 +898,9 @@ export function openReferenceStudio(
     'zoom',
     'travel',
     'fade',
+    'curve',
+    'wave',
+    'stagger',
     'color0',
     'color1',
     'color2',
@@ -986,7 +1026,11 @@ export function openReferenceStudio(
   }
   return (now: number) => {
     const { start, length } = state.place;
-    if (running) at = start + (Math.max(0, (now - epoch) / 1000) % length);
+    if (running) {
+      const passed = Math.max(0, (now - epoch) / 1000);
+      if (stopAfter !== undefined && start + passed >= stopAfter) seek(stopAfter);
+      else at = start + (passed % length);
+    }
     const show = forced?.show ?? (original ? source : draft),
       t = forced?.at ?? at,
       index = cueAt(show.cues, t);
