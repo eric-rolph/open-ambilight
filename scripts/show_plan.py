@@ -1075,6 +1075,220 @@ def _setlist_grammar(brief, context):
     return rules, prompt
 
 
+TOUR = "Tour v1\n"
+TOUR_CHOICES = "Tour choices v1\n"
+
+
+def _tour_choices(brief, context):
+    """Only permit choosing an existing, measured draft by one-based index."""
+    try:
+        options = json.loads(context[len(TOUR_CHOICES):])
+    except (ValueError, RecursionError):
+        raise ValueError("Invalid touring comparison.") from None
+    if not isinstance(options, list) or not 2 <= len(options) <= 8:
+        raise ValueError("Compare two to eight different mappings.")
+    metrics = {"matched", "assigned", "types", "motion", "changes", "unused", "lost", "looks"}
+    for row in options:
+        if (not isinstance(row, dict) or set(row) != metrics | {"mode", "donor", "error", "quiet"}
+                or row["mode"] not in ("identity", "spatial", "spread", "capability")
+                or not isinstance(row["donor"], str)
+                or (row["donor"] and not re.fullmatch(GROUP, row["donor"]))
+                or any(type(row[key]) is not int or not 0 <= row[key] <= 8192 for key in metrics)
+                or any(type(row[k]) not in (int, float) or not 0 <= row[k] <= 100 for k in ("error", "quiet"))
+                or not 0 < row["looks"] == options[0]["looks"]
+                or not row["lost"] <= row["changes"] <= row["looks"]
+                or max(row["motion"], row["types"]) > row["matched"]):
+            raise ValueError("Invalid touring comparison.")
+    # Preserve the designer's explicit constraints before asking the model
+    # to weigh e.g. output on dark passages against full-song similarity.
+    allowed = list(range(1, len(options) + 1))
+    for key, direction, pattern in [
+        ("lost", min, r".*"),
+        ("motion", max, r"\b(?:keep|retain|preserve|protect|prioriti[zs]e) (?:all |my |the |our )*(?:movers|moving heads|motion)\b"),
+        ("assigned", max, r"\b(?:use|cover|fill|light) (?:the |our )?(?:(?:(?:full|whole|entire) )?(?:stage|rig)|(?:all|every) (?:lights?|fixtures?))\b"),
+        ("types", min, r"\b(?:avoid|prevent|minimi[zs]e|no) (?:type changes|type swaps|fixture swaps|changed types)\b"),
+    ]:
+        if re.search(pattern, brief, re.I):
+            best = direction(options[i - 1][key] for i in allowed)
+            allowed = [i for i in allowed if options[i - 1][key] == best]
+    prompt = (
+        "Choose one measured lighting rig mapping for the designer's brief. "
+        "Return one command 'option N' using its one-based index. Respect the brief. "
+        "Never favor a lost look if another otherwise similar choice preserves all looks. "
+        "Maximize motion for moving heads, assigned for coverage, matched for original sources. "
+        "Minimize types for swaps, unused for dark fixtures, changes for flagged looks, "
+        "lost for accidental blackouts and error for average pixel level deviation in percentage points. "
+        "Minimize quiet to preserve dim moments. It is the deviation on the quietest quarter of looks. "
+        "Donor is the group copied to spare fixtures, if any. Option 1 is the current draft if listed. "
+        "Use ONLY this table of measurements.\n" +
+        "\n".join("option " + str(i) + " " + json.dumps(row) for i, row in enumerate(options, 1) if i in allowed)
+    )
+    return [r"option [" + "".join(map(str, allowed)) + "]"], prompt
+
+_TOUR_GROUPS = {
+    "truss": "truss", "overhead": "truss", "overhead truss": "truss",
+    "wings": "wings", "side towers": "wings", "sides": "wings",
+    "center": "center", "centre": "center", "center stage": "center", "centre stage": "center",
+    "floor": "floor", "footlights": "floor", "floor lights": "floor",
+    "rim": "rim", "backline": "rim", "ambient": "ambient",
+}
+
+
+def _tour_selection(raw, count, *, destination=False):
+    """Produce explicit one-based numbers in user order and their compact spelling."""
+    side = "destination|new" if destination else "source|old"
+    text = re.sub(r"^(?:the )?(?:(?:" + side + r") )?(?:fixtures?|lights?) ", "", raw)
+    text = re.sub(r" (?:through|thru) ", "-", text)
+    text = re.sub(r",? and ", ",", text)
+    seen, parts = {}, []
+    for token in text.split(","):
+        bounds = re.fullmatch(r"#?([1-9]\d{0,3})(?: *- *#?([1-9]\d{0,3}))?", token.strip())
+        if not bounds:
+            raise ValueError("Choose fixture numbers or ranges such as 1,3-5.")
+        a, b = int(bounds[1]), int(bounds[2] or bounds[1])
+        if a > b or b > count:
+            raise ValueError(f"Use ascending fixture ranges from 1 to {count}.")
+        for i in range(a, b + 1):
+            if i in seen:
+                raise ValueError("Specify each fixture only once in a selection.")
+            seen[i] = None
+        parts.append(str(a) if a == b else f"{a}-{b}")
+    return seen.keys(), ",".join(parts)
+
+
+def _tour_line(raw, data):
+    text = re.sub(r" +", " ", raw.strip().rstrip(".!").lower())
+    text = text.removeprefix("please ").strip()
+    if re.fullmatch(r"(?:clear|reset|remove) (?:all )?(?:mapping )?overrides", text):
+        return "clear overrides"
+    mode = re.fullmatch(r"(?:match(?: by)?|use|switch to|set (?:the )?match(?:ing)? mode to) "
+                        r"(identity|spatial|spread|capability)(?: match(?:ing)?| mode)?", text)
+    if mode:
+        return "match " + mode[1]
+    if re.fullmatch(r"spread (?:the |my )?(?:rig|lights|fixtures) (?:across|over) "
+                    r"(?:all )?(?:matching|compatible) (?:destination )?(?:fixtures|lights)", text):
+        return "match spread"
+    if re.fullmatch(r"match (?:the )?(?:fixtures )?by (?:position|location|proximity)", text):
+        return "match spatial"
+    if re.fullmatch(r"match (?:the )?(?:fixtures )?by (?:capability|capabilities|(?:fixture )?types?|function)", text):
+        return "match capability"
+    if re.fullmatch(r"match (?:the )?(?:fixtures )?by (?:ids?|names?|identity)(?: and names?)?", text):
+        return "match identity"
+
+    def role(value, key):
+        name = re.sub(r"^(?:the )?(?:group )?", "", value).removesuffix(" group")
+        group = _TOUR_GROUPS.get(name)
+        if group not in data[key]:
+            side = "source" if key == "sourceGroups" else "destination"
+            raise ValueError(f"Choose a group present in the {side} rig.")
+        return group
+
+    fill = re.fullmatch(r"fill (?:the )?(.+?) (?:from|with|using) (.+)", text)
+    if fill:
+        # Unlike "map A to B", fill names the destination first. Never
+        # broaden an absent or unrecognized destination group to all.
+        destination = re.sub(r"^(?:remaining|unmatched|unassigned) ", "", fill[1])
+        destination = re.sub(r" (?:fixtures|lights)$", "", destination)
+        if re.fullmatch(r"all(?: (?:remaining|unassigned|unmatched|destination))?", destination):
+            destination = "all"
+        else:
+            destination = role(destination, "destinationGroups")
+        donor = role(re.sub(r" (?:fixtures|lights)$", "", fill[2]), "sourceGroups")
+        return "fill " + destination + " from " + donor
+    mapping = re.fullmatch(r"(?:map|remap|assign) (.+?) (?:to|onto) (.+)", text)
+    reset = re.fullmatch(r"reset (?:the )?(?:mapping for )?(.+?)(?: mapping)?", text)
+    if reset:
+        return "map " + role(reset[1], "sourceGroups") + " to reset"
+    if mapping and not re.search(r"\d", mapping[1]):
+        name = role(mapping[1], "sourceGroups")
+        target = mapping[2]
+        if target not in ("none", "reset"):
+            target = role(target, "destinationGroups")
+        return "map " + name + " to " + target
+    clone = re.fullmatch(r"(?:clone|pin|copy|map|assign) (.+?) (?:to|onto) (.+)", text)
+    if clone:
+        src, left = _tour_selection(clone[1], data["source"])
+        dst, right = _tour_selection(clone[2], data["destination"], destination=True)
+        if len(src) != 1 and len(src) != len(dst):
+            raise ValueError("Use one source or give equal source and destination counts.")
+        return "clone " + left + " to " + right
+    edit = re.fullmatch(r"(skip|omit|release|unpin) (.+)", text)
+    if edit:
+        verb = "skip" if edit[1] in ("skip", "omit") else "release"
+        return verb + " " + _tour_selection(edit[2].replace(" to ", " through "), data["source"])[1]
+    raise ValueError("Describe a touring match, group map, fill, clone, skip, release or clear overrides.")
+
+
+def _tour_grammar(brief, context):
+    try:
+        data = json.loads(context[len(TOUR):])
+    except (ValueError, RecursionError):
+        raise ValueError("Invalid touring rig summary.") from None
+    if (not isinstance(data, dict)
+            or set(data) != {"source", "destination", "mode", "sourceGroups", "destinationGroups"}
+            or data["mode"] not in ("identity", "spatial", "spread", "capability")):
+        raise ValueError("Invalid touring rig summary.")
+    for side in ("source", "destination"):
+        count, groups = data[side], data[side + "Groups"]
+        if (type(count) is not int or not 1 <= count <= 8192 or not isinstance(groups, list)
+                or not 1 <= len(groups) <= min(6, count)
+                or not all(isinstance(r, str) and re.fullmatch(GROUP, r) for r in groups)
+                or len(set(groups)) != len(groups)):
+            raise ValueError("Invalid touring rig summary.")
+    clauses = re.split(r"[\r\n]+|,?\s+(?:and )?then\s+|(?:,\s*|,?\s+and\s+)"
+                       r"(?=(?:please )?(?:clone|pin|copy|map|remap|assign|fill|skip|omit|release|unpin|match|"
+                       r"use|switch|spread|clear|reset|remove)\b)", brief, flags=re.I)
+    if not 1 <= len(clauses) <= MAX_ACTIONS:
+        raise ValueError("Use at most 24 touring edits.")
+    lines = [_tour_line(clause, data) for clause in clauses]
+    if any(len(line) > MAX_LINE for line in lines):
+        raise ValueError("Keep each mapping command within 240 characters.")
+    # Check conflicts among the requested overrides only. Existing pins and
+    # fixture identities remain in the browser, which validates the whole map.
+    mode, mappings, assigned, owners = None, set(), set(), {}
+    for line in lines:
+        words = line.split()
+        if words[0] == "match":
+            if mode and mode != words[1]:
+                raise ValueError("Choose one match mode.")
+            mode = words[1]
+        elif words[0] == "clear":
+            mappings.clear()
+            assigned.clear()
+            owners.clear()
+        elif words[0] == "fill":
+            # Only Studio has the active pins and geometry to compute vacancies.
+            continue
+        elif words[0] == "map":
+            if words[3] == "reset":
+                mappings.discard(words[1])
+            elif words[1] in mappings:
+                raise ValueError("Map each source group once or reset it first.")
+            else:
+                mappings.add(words[1])
+        else:
+            sources, _ = _tour_selection(words[1], data["source"])
+            if words[0] == "release":
+                assigned.difference_update(sources)
+                owners = {k: v for k, v in owners.items() if v not in sources}
+                continue
+            if assigned.intersection(sources):
+                raise ValueError("Assign each source fixture once or release it first.")
+            assigned.update(sources)
+            if words[0] == "clone":
+                targets, _ = _tour_selection(words[3], data["destination"])
+                if targets & owners.keys():
+                    raise ValueError("Assign each destination fixture only once.")
+                if len(sources) == 1:
+                    owners.update(dict.fromkeys(targets, next(iter(sources))))
+                else:
+                    owners.update(zip(targets, sources))
+    prompt = ("Draft fixture mapping rules for review. Return one commands array in the exact order below. "
+              "Keep all source and destination numbers, group names and modes exactly as specified. "
+              "No playback or hardware operations.\n" + "\n".join(lines))
+    return [_literal_pattern(line) for line in lines], prompt
+
+
 def suggest_plan(data, model, complete, model_error):
     if set(data) != {"task", "brief", "context"} or data["task"] != "plan":
         raise ValueError("Supply only a show summary and the requested edit.")
@@ -1085,8 +1299,11 @@ def suggest_plan(data, model, complete, model_error):
                  r"(?:executor|playback|slot) #?[0-9]+ (?:trigger|launch|fire|play|start|stop|bump|go|flash|run|recall))\b", data["brief"], re.I):
         raise ValueError("Use the show assistant for design edits only. Outputs remain under manual control.")
     set_rules = None
-    if data["context"].startswith(SETLIST):
-        set_rules, prompt = _setlist_grammar(data["brief"].strip(), data["context"])
+    comparing = data["context"].startswith(TOUR_CHOICES)
+    touring = comparing or data["context"].startswith(TOUR)
+    if touring or data["context"].startswith(SETLIST):
+        grammar = _tour_choices if comparing else _tour_grammar if touring else _setlist_grammar
+        set_rules, prompt = grammar(data["brief"].strip(), data["context"])
         pattern = "^" + choices(*set_rules) + "$"
         size, literal, new_bank = len(set_rules), None, None
     else:
@@ -1129,6 +1346,8 @@ def suggest_plan(data, model, complete, model_error):
         if len(commands) != size or not all(
                 isinstance(c, str) and len(c) <= MAX_LINE and re.fullmatch(rule, c)
                 for rule, c in zip(set_rules, commands)):
+            if touring:
+                raise model_error("The draft changed a touring rule or its target. Try one mapping at a time.")
             raise model_error("The draft missed a set list edit or changed its target. Try one edit at a time.")
         return {"commands": commands}
     for command in commands:

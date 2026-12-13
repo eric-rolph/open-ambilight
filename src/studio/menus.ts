@@ -24,7 +24,9 @@ export function project(s: Show, saved: boolean) {
     ${item('palettes', 'Layers', 'Shared palettes', 'Link color, movement, beam, intensity, groups and focus · P')}
     ${item('fx', 'Waves', 'Effects timeline', 'Score music, place effects and trim clips · E')}
     ${item('buildSet', 'Box', 'Set designer', 'Primitives, attached models, OBJ, DXF and glTF')}
+    ${item('tour', 'Cable', 'Rig transfer', 'Clone your show to a new rig and check the changes')}
     ${item('packages', 'FolderOpen', 'Production exchange', 'Show ZIP, rigs, scenes, FX, geometry and electrics')}
+    ${item('tourDemo', 'ArrowRight', 'Try a touring rig', 'Adapt an 88-fixture show to a festival stage')}
     ${item('stackDemo', 'Play', 'Call a show', 'Curtain call · GO, timed follows and kick returns')}
     ${item('setDemo', 'ListVideo', 'Rehearse a full set', 'Nightfall · three numbers, standby and GO')}
     ${item('paletteDemo', 'Aperture', 'Explore linked palettes', 'Nightfall · shared cue and playback settings')}

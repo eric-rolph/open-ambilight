@@ -479,6 +479,127 @@ class ShowPlanTests(unittest.TestCase):
                 ai.direct(request(brief))
 
 
+class TourPlanTests(unittest.TestCase):
+    summary = {"source": 48, "destination": 400, "mode": "spatial",
+               "sourceGroups": ["truss", "floor", "center", "rim"],
+               "destinationGroups": ["wings", "center", "floor", "ambient"]}
+    context = "Tour v1\n" + json.dumps(summary)
+
+    @patch.object(ai, "_complete")
+    def test_compare_only_measured_touring_choices(self, complete):
+        row = dict(mode="spread", donor="", matched=88, assigned=272, types=32,
+                   motion=56, changes=19, unused=128, lost=0, looks=20, error=4.8, quiet=2.4)
+        alt = dict(row, mode="capability", donor="rim", assigned=400)
+        def compare(rows):
+            return ai.direct(request("Fill the stage", "Tour choices v1\n" + json.dumps(rows)))
+        complete.return_value = {"commands": ["option 2"]}
+        self.assertEqual(compare([row, alt]), complete.return_value)
+        self.assertIn("option 2", complete.call_args.args[0]["messages"][0]["content"])
+        for cmd in ("option 1", "option 3", "option 0", "clone 1 to 2", "option 1\noption 2"):
+            complete.return_value = {"commands": [cmd]}
+            with self.assertRaises(ai.ModelError):
+                compare([row, alt])
+        complete.return_value = {"commands": ["option 1"]}
+        want = request("Keep all my moving heads and use the full stage",
+                       "Tour choices v1\n" + json.dumps([dict(row, motion=88), alt]))
+        self.assertEqual(ai.direct(want), complete.return_value)
+        complete.return_value = {"commands": ["option 2"]}
+        with self.assertRaises(ai.ModelError):
+            ai.direct(want)
+        complete.reset_mock()
+        for bad in ([row], [row] * 9, [row, dict(alt, error=float("nan"))],
+                    [row, dict(alt, extra="pin")], [row, dict(alt, donor="fake")],
+                    [row, dict(alt, lost=22)], [row, dict(alt, looks=30)],
+                    [row, dict(alt, motion=True)], [row, dict(alt, mode="all")]):
+            with self.assertRaises(ValueError):
+                compare(bad)
+        complete.assert_not_called()
+
+    @patch.object(ai, "_complete")
+    def test_touring_rules_use_exact_order_and_resolve_display_names(self, complete):
+        for brief, lines in [
+            ("Clone fixture 1 to fixtures 5 through 8", ["clone 1 to 5-8"]),
+            ("Map overhead to side towers", ["map truss to wings"]),
+            ("Fill center stage from backline", ["fill center from rim"]),
+            ("Fill all from truss", ["fill all from truss"]),
+            ("Fill all unassigned fixtures using overhead", ["fill all from truss"]),
+            ("Please fill the remaining side towers from the backline", ["fill wings from rim"]),
+            ("Clone fixture 1 to fixtures 5 through 8 and fill center stage from backline",
+             ["clone 1 to 5-8", "fill center from rim"]),
+            ("Map overhead to side towers then fill all from footlights",
+             ["map truss to wings", "fill all from floor"]),
+            ("Spread the rig across all matching fixtures", ["match spread"]),
+            ("Use spatial matching, then clone fixtures 2 through 4 to fixtures 8 through 10",
+             ["match spatial", "clone 2-4 to 8-10"]),
+            ("Map footlights to none then skip fixtures 7 to 9", ["map floor to none", "skip 7-9"]),
+            ("Release fixtures 1 through 3", ["release 1-3"]),
+            ("Reset the mapping for floor", ["map floor to reset"]),
+            ("Match fixtures by capability", ["match capability"]),
+            ("Match by fixture type", ["match capability"]),
+            ("Clear all overrides and match by name", ["clear overrides", "match identity"]),
+            ("Map truss to wings, clone 3 to 7-9 and skip 1-2", ["map truss to wings", "clone 3 to 7-9", "skip 1-2"]),
+            ("Clone fixtures 3,1 to 8,7 then release 3 then clone 4 to 8", ["clone 3,1 to 8,7", "release 3", "clone 4 to 8"]),
+            ("Pin source fixture #48 onto destination fixture #400", ["clone 48 to 400"]),
+            ("Map backline to center stage and unpin fixtures 8 and 9", ["map rim to center", "release 8,9"]),
+        ]:
+            with self.subTest(brief=brief):
+                complete.return_value = {"commands": lines}
+                self.assertEqual(ai.direct(request(brief, self.context)), {"commands": lines})
+                schema = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]["properties"]["commands"]
+                self.assertEqual(schema["minItems"], len(lines))
+                self.assertEqual(schema["maxItems"], len(lines))
+                for line in lines:
+                    self.assertTrue(re.fullmatch(schema["items"]["pattern"], line))
+                self.assertFalse(re.fullmatch(schema["items"]["pattern"], "fixtures all patch auto"))
+
+    @patch.object(ai, "_complete")
+    def test_rejects_out_of_rig_assignments_conflicts_and_unrelated_commands(self, complete):
+        for brief in [
+            "Clone fixture 1 to fixture 401", "clone 49 to 1", "clone 1-3 to 6-7", "clone 1 to 3,3",
+            "clone 2,2 to 3,5", "clone 0 to 2", "clone 3-1 to 6-8", "skip fixtures 4,",
+            "Map side towers to footlights", "Map center stage to overhead", "Map unknown to wings",
+            "Fill truss from center", "Fill center from side towers", "Fill all from all",
+            "Fill center from none", "Fill from backline", "Fill unknown fixtures from overhead",
+            "Fill all from truss and send output", "Fill center from backline; skip 1",
+            "Clone destination fixture 3 to source fixture 1", "Map 2 to missing", "clear all",
+            "Clone 1 to 4 then clone 2 to 4", "clone 1 to 2 then skip 1", "map truss to wings then map truss to center",
+            "Clone 3,1 to 8,7 then release 3 then clone 4 to 7", "Match spatial and match spread",
+            "Send a DMX packet", "clone 2 to 8 and trigger cue 1", "Start a new show", "Set master to 100%",
+            "patch fixtures 1-2 auto", "Clone 1 to 2; skip 3", "release executor 1", "clone 1 to 2 and enable output",
+            "clear overrides\n" * 25,
+        ]:
+            with self.subTest(brief=brief), self.assertRaises(ValueError):
+                ai.direct(request(brief, self.context))
+        for bad in [None, {}, {**self.summary, "source": True}, {**self.summary, "destination": 8193},
+                    {**self.summary, "mode": "patch"}, {**self.summary, "sourceGroups": ["truss", "truss"]},
+                    {**self.summary, "destinationGroups": ["bogus"]}, {**self.summary, "pins": {"id": []}}]:
+            with self.subTest(summary=bad), self.assertRaises(ValueError):
+                ai.direct(request("match identity", "Tour v1\n" + json.dumps(bad)))
+        complete.assert_not_called()
+
+    @patch.object(ai, "_complete")
+    def test_tour_fill_cannot_be_widened_reversed_or_run_before_explicit_assignments(self, complete):
+        brief = "Clone fixture 1 to fixtures 5 through 8 then fill center stage from backline"
+        clone = "clone 1 to 5-8"
+        for draft in [["fill center from rim", clone], [clone, "fill all from rim"],
+                      [clone, "fill rim from center"], [clone, "fill center from truss"],
+                      [clone, "map rim to center"], [clone, "fill center from rim\nclear overrides"]]:
+            complete.return_value = {"commands": draft}
+            with self.subTest(draft=draft), self.assertRaises(ai.ModelError):
+                ai.direct(request(brief, self.context))
+
+    @patch.object(ai, "_complete")
+    def test_touring_model_cannot_reorder_or_retarget_operations(self, complete):
+        brief = "Map overhead to side towers then clone 1 to 3-6"
+        group, clone = "map truss to wings", "clone 1 to 3-6"
+        for draft in [[clone, group], [group], [group, clone, clone], [group, group],
+                      [group, "clone 2 to 3-6"], [group, "clone 1 to 3-7"], ["map truss to none", clone],
+                      [group, "clear overrides"], [group, clone + "\nrelease 1"], [group, "output on"]]:
+            complete.return_value = {"commands": draft}
+            with self.subTest(draft=draft), self.assertRaises(ai.ModelError):
+                ai.direct(request(brief, self.context))
+
+
 class SetListPlanTests(unittest.TestCase):
     context = 'Setlist v1\n' + json.dumps({
         "count": 3, "names": ["Overture", "Long night", "Closing song"], "palettes": ["Arctic", "Ice Blue"]

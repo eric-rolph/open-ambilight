@@ -282,7 +282,8 @@ body.sl-open {
 }
 .sl-add {
   border-top: var(--sl-line);
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px;
   padding: 14px;
 }
@@ -293,6 +294,31 @@ body.sl-open {
 }
 .sl-add [data-sl='score'] {
   color: #cfbaff;
+}
+.sl-add [data-sl='transfer'] {
+  grid-column: 1/-1;
+  color: #9ee8dd;
+}
+#sl-transfer {
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.sl-map-counts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12px;
+  color: #bbc1d4;
+}
+.sl-map-counts b {
+  text-align: right;
+  color: #d2c2ff;
+  font-variant-numeric: tabular-nums;
+}
+#sl-transfer #sl-review {
+  max-height: min(21vh, 170px);
+  margin-top: 6px;
 }
 .sl-blank {
   text-align: center;

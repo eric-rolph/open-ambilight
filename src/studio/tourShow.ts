@@ -1,0 +1,379 @@
+import {
+  groups,
+  roles,
+  validateRig,
+  validateShow,
+  type Cue,
+  type Fixture,
+  type Layer,
+  type Show,
+} from './model';
+import { mapRig, type TourLink, type TourRules } from './tourMap';
+
+export interface TourResult {
+  show: Show;
+  links: TourLink[];
+  warnings: string[];
+  lostFocus: number;
+  emptyLayers: number;
+  unassigned: string[];
+}
+
+const maxShowBytes = 16 * 1024 * 1024;
+const encoder = new TextEncoder();
+export class TourSizeError extends Error {}
+
+/** Use the same UTF-8 size limit as Studio's single-show reader, including
+ * the final exported title. Pretty-printing can add many MiB to large rigs. */
+export function serializeTourShow(show: Show): string {
+  const text = JSON.stringify(show);
+  if (text.length > maxShowBytes || encoder.encode(text).length > maxShowBytes)
+    throw new TourSizeError(
+      'This transfer exceeds the 16 MiB show limit. Choose Follow destination groups for unmasked layers, pin fewer destinations or split the show.',
+    );
+  return text;
+}
+
+// The same one-to-many assignment may occur in every layer, playback and
+// palette. Count its serialized IDs once, then sum by source fixture and role
+// before allocating any expanded masks. This is a lower bound, so a transfer
+// that fits the actual file limit is never rejected by the estimate.
+function transferBudget(source: Show, destination: Show, links: TourLink[], selection: 'roles' | 'fixtures') {
+  let room = maxShowBytes;
+  const entryBytes = new Map<string, number>();
+  for (const f of destination.fixtures) {
+    room -= encoder.encode(JSON.stringify(f)).length;
+    if (room < 0)
+      throw new TourSizeError('Destination fixtures exceed 16 MiB. Choose a smaller rig or split the patch.');
+    // The separator also accounts for one bracket on a single-element mask.
+    entryBytes.set(f.id, encoder.encode(JSON.stringify(f.id)).length + 1);
+  }
+  const groups = new Map<Layer['target'], number>();
+  const fixture = new Map<string, number>();
+  for (const [i, link] of links.entries()) {
+    const role = source.fixtures[i].group;
+    const size = link.targets.reduce((n, id) => n + entryBytes.get(id)!, 0);
+    fixture.set(link.source, size);
+    groups.set(role, (groups.get(role) ?? 0) + size);
+    groups.set('all', (groups.get('all') ?? 0) + size);
+  }
+  const sizeOf = (ids: string[]) => ids.reduce((n, id) => n + (fixture.get(id) ?? 0), 0);
+  const reserve = (bytes: number) => {
+    room -= bytes;
+    if (room < 0)
+      throw new TourSizeError(
+        'Expanding fixture masks would exceed the 16 MiB show limit. ' +
+          (selection === 'fixtures'
+            ? 'Choose Follow destination groups for unmasked layers, pin fewer destinations or split the show.'
+            : 'Explicit masks and shared groups still store individual IDs. Pin fewer destinations or split the show.'),
+      );
+  };
+  for (const group of source.library ?? []) if (group.kind === 'group') reserve(sizeOf(group.values.mask!));
+  for (const cue of [...source.cues, ...(source.executors ?? []).flatMap((x) => x.steps)])
+    for (const layer of cue.layers) {
+      if (layer.mask !== undefined) reserve(sizeOf(layer.mask));
+      else if (selection === 'fixtures') reserve(groups.get(layer.target) ?? 0);
+    }
+
+  // Only charge poses that actually survive the mount/range checks.
+  return (id: string, poseBytes: number) => {
+    room -= entryBytes.get(id)! + poseBytes;
+    if (room < 0)
+      throw new TourSizeError(
+        'Stored positions would exceed the 16 MiB show limit. Clear stored angles, pin fewer destinations or split the show.',
+      );
+  };
+}
+
+// Permit an address or circuit change without assuming a re-hung or swapped
+// fixture can use the old yoke angles. Labels do not establish identity.
+function sameMount(a: Fixture, b: Fixture) {
+  if (
+    a.id !== b.id ||
+    a.kind !== b.kind ||
+    a.profile !== b.profile ||
+    a.optic !== b.optic ||
+    a.group !== b.group ||
+    a.ledCount !== b.ledCount ||
+    a.width !== b.width ||
+    a.height !== b.height ||
+    a.rotation !== b.rotation ||
+    a.x !== b.x ||
+    a.y !== b.y ||
+    a.depth !== b.depth ||
+    a.pan !== b.pan ||
+    a.tilt !== b.tilt
+  )
+    return false;
+  const x = a.personality,
+    y = b.personality;
+  if (!x || !y) return !x && !y;
+  return (
+    x.catalog === y.catalog &&
+    x.manufacturer === y.manufacturer &&
+    x.name === y.name &&
+    x.mode === y.mode &&
+    x.panRange === y.panRange &&
+    x.tiltRange === y.tiltRange &&
+    x.channels.length === y.channels.length &&
+    x.channels.every((ch, i) => ch.role === y.channels[i].role)
+  );
+}
+
+function mover(f: Fixture) {
+  if (f.kind !== 'moving_head' || f.profile !== 'head') return false;
+  const p = f.personality;
+  return !p || (p.channels.some((c) => c.role === 'pan') && p.channels.some((c) => c.role === 'tilt'));
+}
+
+function members(fixtures: Fixture[]) {
+  const map = new Map<Layer['target'], string[]>([['all', fixtures.map((f) => f.id)]]);
+  for (const role of roles) map.set(role, []);
+  for (const f of fixtures) map.get(f.group)!.push(f.id);
+  return map;
+}
+
+// Keep the review useful on large shows without generating thousands of rows.
+function findings() {
+  let count = 0;
+  const examples: string[] = [];
+  return {
+    get count() {
+      return count;
+    },
+    add(where: string) {
+      count++;
+      if (examples.length < 3) examples.push(where);
+    },
+    report(warnings: string[], label: string) {
+      if (count)
+        warnings.push(
+          label + ' (' + count + ') · ' + examples.join(' · ') + (count > examples.length ? ' …' : ''),
+        );
+    },
+  };
+}
+
+/** Apply only the venue and rig from the destination. In roles mode unmasked
+ * groups remain live queries, so they can include unassigned fixtures and
+ * ignore per-fixture pins. Fixtures mode freezes the mapped source members. */
+export function applyTour(
+  source: Show,
+  destination: Show,
+  rules: TourRules,
+  aim: 'same' | 'copy' | 'clear' = 'same',
+  selection: 'roles' | 'fixtures' = 'roles',
+): TourResult {
+  if (!['same', 'copy', 'clear'].includes(aim) || !['roles', 'fixtures'].includes(selection))
+    throw Error('Choose a focus and layer selection policy.');
+  validateShow(source);
+  if (!destination?.venue) throw Error('Choose a destination venue.');
+  validateRig(destination.fixtures, destination.venue);
+  const links: TourLink[] = structuredClone(mapRig(source.fixtures, destination.fixtures, rules));
+  const reserveFocus = transferBudget(source, destination, links, selection);
+  const mapped = new Map(links.map((l) => [l.source, l.targets]));
+  const assigned = new Set(links.flatMap((l) => l.targets));
+  const show: Show = structuredClone({
+    ...source,
+    fixtures: destination.fixtures,
+    venue: destination.venue,
+    scenic: destination.scenic,
+    set: destination.set,
+  });
+  if (destination.set === undefined) delete show.set;
+  const src = new Map(source.fixtures.map((f) => [f.id, f]));
+  const dst = new Map(show.fixtures.map((f) => [f.id, f]));
+  const before = members(source.fixtures),
+    after = members(show.fixtures);
+  const unassigned = after.get('all')!.filter((id) => !assigned.has(id));
+  const warnings: string[] = [];
+  const empty = findings(),
+    disabled = findings(),
+    merged = findings(),
+    levelChanges = findings(),
+    emptyGroups = findings(),
+    partial = findings(),
+    unresolved = findings();
+  const sameSize =
+    source.venue.width === show.venue.width &&
+    source.venue.height === show.venue.height &&
+    source.venue.depth === show.venue.depth;
+  const unchanged = new Set<string>();
+  for (const [id, f] of src) {
+    const other = dst.get(id);
+    if (sameSize && other && sameMount(f, other)) unchanged.add(id);
+    // The venue supplies fixture enables, but group faders belong to the song.
+    // Even a frozen mask can gain or lose light after a change of group.
+    const from = f.enabled ? source.levels[f.group] : 0;
+    for (const target of mapped.get(id)!) {
+      const to = dst.get(target)!;
+      const level = to.enabled ? show.levels[to.group] : 0;
+      if (from !== level)
+        levelChanges.add(
+          f.name + ' → ' + to.name + ' (' + Math.round(from * 100) + '% → ' + Math.round(level * 100) + '%)',
+        );
+    }
+  }
+
+  function expand(ids: string[], where: string) {
+    const mask: string[] = [];
+    let missing = false;
+    for (const id of ids) {
+      const targets = mapped.get(id);
+      if (!targets?.length) missing = true;
+      else for (const target of targets) mask.push(target);
+    }
+    if (missing && mask.length) partial.add(where);
+    return mask;
+  }
+
+  for (const entry of show.library ?? []) {
+    if (entry.kind !== 'group') continue;
+    const mask = expand(entry.values.mask!, 'Group ' + entry.name);
+    entry.values = { target: 'all', mask };
+    if (!mask.length) emptyGroups.add(entry.name);
+  }
+
+  let lostFocus = 0,
+    copied = 0,
+    partialFocus = 0,
+    dynamic = false,
+    hasPoints = false;
+  function focus(cue: Cue): Cue['focus'] {
+    const out: [string, Cue['focus'][string]][] = [];
+    for (const [id, pose] of Object.entries(cue.focus)) {
+      const f = src.get(id),
+        targets = mapped.get(id) ?? [];
+      let kept = 0,
+        poseBytes = 0;
+      for (const target of targets) {
+        const to = dst.get(target)!;
+        if (aim === 'clear' || !f) continue;
+        if (aim === 'same' && (target !== id || !unchanged.has(id))) continue;
+        if (aim === 'copy') {
+          if (
+            !mover(f) ||
+            !mover(to) ||
+            Math.abs(pose.pan) * 2 > (to.personality?.panRange ?? 360) ||
+            Math.abs(pose.tilt) * 2 > (to.personality?.tiltRange ?? 180)
+          )
+            continue;
+          copied++;
+        }
+        // Numeric pan/tilt JSON contains only ASCII, including its punctuation.
+        poseBytes ||= JSON.stringify({ pan: pose.pan, tilt: pose.tilt }).length;
+        reserveFocus(target, poseBytes);
+        out.push([target, { pan: pose.pan, tilt: pose.tilt }]);
+        kept++;
+      }
+      if (!kept) lostFocus++;
+      else if (kept < targets.length) partialFocus += targets.length - kept;
+    }
+    // Fixture IDs are imported strings, including potential object keys.
+    return Object.fromEntries(out);
+  }
+  const dynamicGroups = new Map<Fixture['group'], Fixture['group']>();
+  function transform(cue: Cue, label: string): Cue {
+    const routes = new Map<Fixture['group'], Set<Fixture['group']>>();
+    const layers = cue.layers.map((layer, index) => {
+      const l = { ...layer };
+      const where = label + ' / layer ' + (index + 1) + ' ' + l.name;
+      if (l.mask !== undefined) l.mask = expand(l.mask, where);
+      else if (selection === 'fixtures') l.mask = expand(before.get(l.target)!, where);
+      else {
+        if (l.target !== 'all' && Object.hasOwn(rules.roles, l.target)) {
+          const role = rules.roles[l.target];
+          if (role === null) l.mask = [];
+          else if (role !== undefined) l.target = role;
+        }
+        if (!l.mask) dynamic = true;
+      }
+      const ids = l.mask ?? after.get(l.target)!;
+      if (!ids.length)
+        empty.add(
+          where + (l.mask ? ' (empty mask)' : ' (' + (l.target === 'all' ? 'all' : groups[l.target]) + ')'),
+        );
+      else if (l.enabled && !ids.some((id) => dst.get(id)!.enabled)) disabled.add(where);
+      // Deliberate repeats within a group and "all" layers already overlapped
+      // in the source. Only flag newly merged, active group selectors.
+      if (l.enabled && ids.length && !l.mask && layer.target !== 'all' && l.target !== 'all') {
+        dynamicGroups.set(layer.target, l.target);
+        if (!routes.has(l.target)) routes.set(l.target, new Set());
+        routes.get(l.target)!.add(layer.target);
+      }
+      if (l.point) hasPoints = true;
+      return l;
+    });
+    for (const [to, from] of routes)
+      if (from.size > 1)
+        merged.add(label + ' · ' + [...from].map((r) => groups[r]).join(' + ') + ' → ' + groups[to]);
+    return { ...cue, layers, focus: focus(cue) };
+  }
+  show.cues = show.cues.map((c, i) => transform(c, 'Cue ' + (i + 1)));
+  for (const x of show.executors ?? [])
+    x.steps = x.steps.map((c, i) => transform(c, 'Playback ' + x.slot + ' / step ' + (i + 1)));
+  for (const piece of show.set ?? [])
+    if (piece.fixtureId !== undefined && !dst.has(piece.fixtureId)) unresolved.add(piece.name);
+
+  const unmatched = links.filter((l) => l.reason === 'unmapped').length;
+  const skipped = links.filter((l) => l.reason === 'skip').length;
+  if (unmatched) warnings.push('Source fixtures with no destination match (' + unmatched + ').');
+  if (skipped) warnings.push('Skipped source fixtures (' + skipped + ').');
+  if (unassigned.length)
+    warnings.push('Destination fixtures with no source assignment (' + unassigned.length + ').');
+  merged.report(
+    warnings,
+    'Merged group layers now share the same lights. Choose Follow fixture matches to keep selections separate',
+  );
+  // One target belongs to at most one source. Equal counts and membership
+  // suffice, even for a spread. Check once per role, never once per cue.
+  const different: string[] = [];
+  for (const [from, to] of dynamicGroups) {
+    const targets = before.get(from)!.flatMap((id) => mapped.get(id)!);
+    if (targets.length !== after.get(to)!.length || targets.some((id) => dst.get(id)!.group !== to))
+      different.push(groups[from]);
+  }
+  if (different.length)
+    warnings.push(
+      'Dynamic group layers select different lights from the fixture matches for ' +
+        different.join(', ') +
+        '. Choose Follow fixture matches to honor assignments, pins and skips.',
+    );
+  else if (dynamic && (Object.keys(rules.pins).length || unassigned.length || skipped || unmatched))
+    warnings.push(
+      'Dynamic group and all-fixture layers follow the destination groups. They can include unassigned fixtures and do not follow individual pins or skips. Choose Follow fixture matches to honor assignments.',
+    );
+  levelChanges.report(warnings, 'Mapped fixture levels change with group faders or enable states');
+  empty.report(warnings, 'Layers with no destination fixtures');
+  disabled.report(warnings, 'Layers targeting only disabled fixtures');
+  emptyGroups.report(warnings, 'Empty shared groups');
+  partial.report(warnings, 'Layers or groups that lost part of their selection');
+  unresolved.report(warnings, 'Hidden set pieces with missing fixture anchors');
+  if (lostFocus)
+    warnings.push(
+      (aim === 'clear' ? 'Cleared recorded pan and tilt' : 'Review removed pan and tilt positions') +
+        ' (' +
+        lostFocus +
+        ').',
+    );
+  if (partialFocus)
+    warnings.push('Recorded focus omitted on additional destinations (' + partialFocus + ').');
+  if (copied)
+    warnings.push(
+      'Copied raw pan and tilt positions (' +
+        copied +
+        ') without correcting for the new mount. Check each position in preview before use.',
+    );
+  if (
+    hasPoints &&
+    (unchanged.size !== src.size ||
+      unassigned.length ||
+      links.some((l) => l.targets.length !== 1 || l.targets[0] !== l.source))
+  )
+    warnings.push(
+      'Normalized focus points were preserved. Check their reach and alignment in the new venue.',
+    );
+  validateShow(show);
+  serializeTourShow(show);
+  return { show, links, warnings, lostFocus, emptyLayers: empty.count, unassigned };
+}

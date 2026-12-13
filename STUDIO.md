@@ -112,6 +112,10 @@ Press **P** for [Shared palettes](docs/shared-palettes.md). Choose **Collect rep
 
 In the [Nightfall palette study](https://eric-rolph.github.io/open-ambilight/?show=palettes&at=45.3), select **Vocal mark** and jump to **Q01** under **Linked layers**. Drag the mark to a new position and inspect **Q08**. You can also type `downstage 1.5` in **Quick edit**. The Windows launcher adds **Draft with AI**. Review each suggestion before choosing **Try edit**.
 
+## Transfer a show to a visiting rig
+
+Open **Show → Rig transfer** or **Patch → Transfer rig** while disconnected. Choose **Open rig** to bring in a new destination. Try the [88-to-400 demo](https://eric-rolph.github.io/open-ambilight/?show=tour) first. Compare the matching methods, listen to a loop and review levels across cues and playback steps. The local model can rank measured alternatives against your brief. Each assignment remains editable. **Save map** creates a reusable file for **Set list → Rig map**. See [Rig transfer](docs/rig-transfer.md) for the guided rehearsal.
+
 ## Call a live show
 
 Try [Nightfall · Curtain call](https://eric-rolph.github.io/open-ambilight/?show=stack). Choose **GO + play** and watch the countdown. Call **Piano solo** at 1:15 and **Bows** at 1:58. The two kick cues wait for a fresh audio hit. **G** takes the standby cue and **H** pauses the stack. **Space** controls the soundtrack independently. Use **Track** to exit the stack and follow the timeline.
@@ -217,6 +221,8 @@ The GPU path combines WebGL 2 rasterization and shader ray tracing. It intersect
 On a Windows PC with two graphics adapters and an AMD Vulkan driver, add `--amd-vulkan` to the Chrome check to filter drivers in the test process. Confirm the printed device ID belongs to the intended GPU. The check fails if the renderer does not identify itself as AMD Vulkan. This leaves normal browser profiles and system graphics preferences unchanged.
 
 ## Scope and checks
+
+With the production build on port 5191, use `python scripts/smoke_tour.py` and `python scripts/smoke_tour_set.py` to test saved maps, mobile layouts, set-wide edits, file analysis and undo. These scripts use muted, isolated Chrome.
 
 With the production build served locally on port 5191, run `python scripts/smoke_library.py` for the palette editor. This checks both rig sizes, named commands, independent previews, linked focus, override and undo, playback stacks, phone layout and ZIP recovery. It uses a fresh Chrome session without hardware.
 

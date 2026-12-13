@@ -62,6 +62,7 @@ import { generatePage } from './executorDesign';
 import { scaleTake } from './executors';
 import { PlaybackRack, auditionExecutor } from './executorRuntime';
 import { scaleEffects } from './fx';
+import { openTour } from './tourPanel';
 import { openPackages } from './packagePanel';
 import { openSetEditor } from './scenicEditor';
 import { createPiece } from './scenic';
@@ -144,6 +145,7 @@ const options = new URLSearchParams(location.search);
 const exampleType = options.get('show');
 const variation =
   exampleType === 'copper' || exampleType === 'glacial' ? nightfallStudies[exampleType] : undefined;
+const tourExample = exampleType === 'tour';
 const stackExample = exampleType === 'stack';
 const stackRig =
   stackExample && options.get('rig') === 'strip'
@@ -155,7 +157,12 @@ const setExample = exampleType === 'setlist';
 const paletteDemo = exampleType === 'palettes' || !!variation || setExample;
 const deskExample = exampleType === 'desk';
 const festival =
-  stackExample || paletteDemo || deskExample || exampleType === 'festival' || exampleType === 'effects';
+  tourExample ||
+  stackExample ||
+  paletteDemo ||
+  deskExample ||
+  exampleType === 'festival' ||
+  exampleType === 'effects';
 const example = isStudy(exampleType) || festival || exampleType === 'strip' || exampleType === 'storm';
 const autoBenchmark = festival && options.get('bench') === '1';
 const projectKey = autoBenchmark
@@ -170,6 +177,7 @@ function boot(study = false) {
   } catch {
     toast('The previous show could not be loaded. Starting in preview.', 6000);
   }
+  if (tourExample) return createStackDemo();
   if (stackExample) return createStackDemo(stackRig);
   if (isStudy(exampleType)) return validateShow(createShow(exampleType));
   if (festival || exampleType === 'strip') {
@@ -1476,6 +1484,7 @@ function assistantStage(now: number, t: number) {
     running,
     executor,
     executorStep,
+    isolatedStep,
     replayTake,
     music: previewMusic,
     demo: demoPreview,
@@ -1527,15 +1536,16 @@ function assistantStage(now: number, t: number) {
             auditionExecutor(
               bus,
               show.bpm,
-              running ? (now - (rehearsal.started ?? now)) / 1000 : at,
+              isolatedStep ? at : running ? (now - (rehearsal.started ?? now)) / 1000 : at,
               executorStep,
             ),
           ]
         : undefined,
     show,
-    cue: target,
-    previous: show.cues[index - 1],
-    mix: target.fade ? clamp(age / target.fade) : 1,
+    cue: isolatedStep ? { ...target, layers: [], focus: {} } : target,
+    previous: isolatedStep ? undefined : show.cues[index - 1],
+    fxTime: isolatedStep ? -1 : at,
+    mix: !isolatedStep && target.fade ? clamp(age / target.fade) : 1,
     time: at,
     cueAge: age,
     motionTime: running ? now / 1000 : undefined,
@@ -1544,12 +1554,14 @@ function assistantStage(now: number, t: number) {
   });
   scene.render(show, f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0);
 }
-function editProduction(task: 'fx' | 'buildSet' | 'packages' | 'palettes', paletteIndex?: number) {
+function editProduction(task: 'tour' | 'fx' | 'buildSet' | 'packages' | 'palettes', paletteIndex?: number) {
   notLive();
   if (chase) throw Error('Stop timecode chase before editing the production.');
   if (director?.pending) throw Error('Wait for the current score to finish.');
   if (auditionPlan) return;
   const source = director;
+  if (task === 'tour' && (source?.live || msc || audio.loading))
+    throw Error('Keep the live cues first and stop MIDI Show Control before transferring the rig.');
   if (task === 'palettes' && source?.live) {
     open(
       'Keep the live cues before editing',
@@ -1614,7 +1626,7 @@ function editProduction(task: 'fx' | 'buildSet' | 'packages' | 'palettes', palet
     current = cueAt(s.cues, trackTime());
     layerIndex = 0;
     selected = '';
-    if (task === 'packages') {
+    if (task === 'packages' || task === 'tour') {
       stopMidi();
       looks.release(true);
       opened.clear();
@@ -1623,13 +1635,15 @@ function editProduction(task: 'fx' | 'buildSet' | 'packages' | 'palettes', palet
     commit(true, true);
     if (history.saved)
       toast(
-        task === 'palettes'
-          ? 'Saved palettes with Director cues'
-          : task === 'fx'
-            ? 'Effects timeline saved · preview only'
-            : task === 'buildSet'
-              ? 'Set saved'
-              : 'Package imported · review the patch before connecting',
+        task === 'tour'
+          ? 'Rig transferred · review the patch and focus before connecting. Undo restores the source.'
+          : task === 'palettes'
+            ? 'Saved palettes with Director cues'
+            : task === 'fx'
+              ? 'Effects timeline saved · preview only'
+              : task === 'buildSet'
+                ? 'Set saved'
+                : 'Package imported · review the patch before connecting',
       );
   };
   if (task === 'palettes') {
@@ -1663,6 +1677,19 @@ function editProduction(task: 'fx' | 'buildSet' | 'packages' | 'palettes', palet
           if (history.saved) toast('Palettes applied · Undo restores all links and looks.');
         },
       ),
+    );
+    return;
+  }
+  if (task === 'tour') {
+    if (audio.seekable) audio.pause();
+    previewDesk(
+      openTour(base, source ? cueAt(base.cues, at) : current, (next) => apply(next), {
+        buffer: audio.fileBuffer,
+        bpm: audio.manualTempo && audio.bpm ? audio.bpm : base.bpm,
+        offset: source?.map?.offset ?? audio.gridOffset,
+        sensitivity: audio.sensitivity,
+        title: audio.title,
+      }),
     );
     return;
   }
@@ -2164,7 +2191,7 @@ async function act(action: string) {
   )
     return;
   if (
-    ['stackEdit', 'setlist', 'fx', 'packages', 'buildSet', 'assist', 'palettes'].includes(a) &&
+    ['tour', 'stackEdit', 'setlist', 'fx', 'packages', 'buildSet', 'assist', 'palettes'].includes(a) &&
     dialog.open
   ) {
     await new Promise<void>((resolve) => {
@@ -2235,6 +2262,10 @@ async function act(action: string) {
       return playbacks.toggle();
     case 'close':
       return;
+    case 'tourDemo':
+      notLive();
+      return location.assign('./?show=tour');
+    case 'tour':
     case 'fx':
     case 'packages':
     case 'buildSet':
@@ -3439,7 +3470,10 @@ if (example) {
   }
 }
 if (location.hash === '#director') switchMode('conduct');
-else if (stackExample && !autoBenchmark) {
+else if (tourExample && !autoBenchmark) {
+  render();
+  safe(() => editProduction('tour'));
+} else if (stackExample && !autoBenchmark) {
   audio.pause();
   startStack();
 } else if (setExample && !autoBenchmark) {

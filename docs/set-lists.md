@@ -29,6 +29,17 @@ Music scoring analyzes beats, sections, drops and repeated phrases locally. Use 
 
 Drag a song or use **Move earlier** and **Move later**. Use **Duplicate** to try a second arrangement. Under **Song**, edit the title, add operator notes and choose **Play** or **Skip**. Skipped songs stay in the list and drop out of the running time and standby order. Choose **Hold last cue** for a spoken introduction or an uncertain changeover. Choose **Auto next** for an uninterrupted sequence.
 
+## Move the set to another rig
+
+1. Open a Studio show with the same source plot as the songs. In **Show → Rig transfer**, choose the destination, check the assignments and select **Save map** to download `Tour-map.json`.
+2. Press **L**. Under **Running order**, choose **Rig map** and select the file. On a phone, open **Order** first.
+3. Review unmatched fixtures, layers without targets and removed focus positions. Select songs in the running order and switch between **Original** and **Proposed** at the same cue. Skipped songs keep their original rigs, so a spare can use a different plot.
+4. Choose **Discard** to leave the set unchanged or **Apply rig map** to update all enabled songs together. One **Undo** restores the previous rigs. Save a new copy of the set and run **Check → Check all songs**.
+
+The transfer keeps song order, media links, offsets, notes, cue timing and playback takes. Every enabled song must match the source fixture order, names, types, groups, pixel counts, positions and modes. Studio checks that the assignments agree and the resulting set shares a valid patch, master and group levels. If a song fails, the whole set stays unchanged.
+
+The map does not carry permission to copy recorded angles to different mounts. Check focus on the new stage before connecting output. Loading a map starts neither music nor output.
+
 ## Preview and revise
 
 Choose a camera, **Plan** or **Pixels**. Select a cue on the ribbon, jump to a marked drop or climax, or drag the time slider. Scrubbing pauses the preview. The speaker loads and plays the selected recording from the preview position. Until then, a file-backed song previews cue timing without live analysis of its recording. The silent clock has no music input. Review **Song → Show checks** for patch and cue issues.

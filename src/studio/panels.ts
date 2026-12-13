@@ -186,7 +186,7 @@ export function patchSheet(s: Show, p: Patch, query: string, page: number) {
   const pages = Math.max(1, Math.ceil(rows.length / 100));
   const err = p.errors[0];
   return `<div class="sheetheader">
-    <div class="row"><h1>Patch</h1>${btn('addFixture', 'Plus', 'Add fixtures', '', 'box')}${btn('profiles', 'Settings2', 'Profiles', 'GDTF, OFL and custom fixture profiles', 'box')}${btn('auto', 'Cable', 'Auto patch', 'Readdress in order', 'box')}
+    <div class="row"><h1>Patch</h1>${btn('addFixture', 'Plus', 'Add fixtures', '', 'box')}${btn('tour', 'ArrowRight', 'Transfer rig', 'Map the show to a different lighting rig', 'box')}${btn('profiles', 'Settings2', 'Profiles', 'GDTF, OFL and custom fixture profiles', 'box')}${btn('auto', 'Cable', 'Auto patch', 'Readdress in order', 'box')}
     ${btn('preflight', 'Check', 'Show check', 'Show check', 'box')}${btn('venue', 'PencilRuler', 'Venue', 'Venue settings', 'box')}${btn('files', 'FileText', 'Paperwork', 'Import, export and print', 'box')}</div>
     <div class="metrics"><span>${p.pixels.toLocaleString()} pixels</span><span>${p.channels.toLocaleString()} channels</span><span>${p.universes.length} universes</span>
     <button data-act="circuits">${icon('Zap')}${watts.toLocaleString()} W · ${circuits.size} circuits · ${+cable.toFixed(1)} m cable ${icon('ChevronRight', 13)}</button></div>

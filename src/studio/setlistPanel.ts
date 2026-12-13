@@ -10,6 +10,7 @@ import { lead } from './paletteDesk';
 import { scoreFile } from './setlistScore';
 import { buildSetPlan, suggestSetPlan } from './setlistPlan';
 import { alignSetRig } from './setRig';
+import { reviewSetTour, type SetTourReview } from './tourSet';
 import { stories, storySteps } from './setStories';
 import { writeSet } from './setlistStore';
 import {
@@ -67,7 +68,7 @@ function drops(s: Show) {
 export function openSetlist(h: ListHost, original: SetList, start = 0) {
   let list = original,
     index = clamp(start, 0, Math.max(0, list.items.length - 1));
-  let plan: ReturnType<typeof buildSetPlan> | undefined,
+  let plan: (ReturnType<typeof buildSetPlan> & { transfer?: SetTourReview }) | undefined,
     proposed = true;
   let reviewing = 0;
   let report: SetCheck | undefined;
@@ -122,7 +123,8 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
  <div class="sl-bank">
   <div class="sl-heading"><div><h3>Running order</h3><small id="sl-total"></small></div>${button('add', 'Current', 'Plus', 'box', 'Add a copy of the current Studio show')}</div>
   <div id="sl-songs"></div>
-  <div class="sl-add">${button('score', 'Score music', 'Sparkles', 'box')}${button('addShows', 'Add shows', 'Upload', 'box', 'Add Studio shows or production ZIPs')}</div>
+  <div class="sl-add">${button('score', 'Score music', 'Sparkles', 'box')}${button('addShows', 'Add shows', 'Upload', 'box', 'Add Studio shows or production ZIPs')}
+  ${button('transfer', 'Rig map', 'Layers', 'box', 'Rig map · Review a saved Tour-map.json across enabled songs')}</div>
  </div>
  <div class="sl-view"><span id="sl-title-song"></span><select id="sl-camera" aria-label="Preview camera">${opts({ ...Object.fromEntries(cameraAngles.map((x, i) => [i, x.name])), pixels: 'Pixels', plan: 'Plan' }, camera)}</select></div>
  <div class="sl-stage"><div class="sl-chip" id="sl-caption"></div><div id="sl-view-tag"></div></div>
@@ -149,7 +151,18 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
   }
   function buttons() {
     const it = selected();
-    for (const key of ['export', 'csv', 'undo', 'redo', 'studio', 'run', 'add', 'addShows', 'import']) {
+    for (const key of [
+      'export',
+      'csv',
+      'undo',
+      'redo',
+      'studio',
+      'run',
+      'add',
+      'addShows',
+      'score',
+      'import',
+    ]) {
       cmd(key).disabled =
         !!job ||
         !!plan ||
@@ -159,8 +172,10 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
         (key === 'run' && !!it?.skip);
     }
     q('title').disabled = !!plan || !!job;
+    cmd('transfer').disabled = !!plan || !!job || !list.items.some((item) => !item.skip);
     cmd('cancel').hidden = !job;
-    cmd('listen').disabled = !!job || !it || it.audio === 'clock' || (it.audio === 'file' && !attached(it));
+    cmd('listen').disabled =
+      !!job || !!plan?.transfer || !it || it.audio === 'clock' || (it.audio === 'file' && !attached(it));
     cmd('listen').innerHTML = icon(audio && !audio.muted ? 'VolumeX' : 'Volume2', 16);
     cmd('listen').title = audio && !audio.muted ? 'Mute preview' : 'Listen to this track';
     cmd('play').innerHTML = icon(playing ? 'Pause' : 'Play', 15);
@@ -176,7 +191,10 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
                 : tab),
         ),
       );
-      b.disabled = !!job || (!!plan && ['score', 'details', 'checks'].includes(b.dataset.sl!));
+      b.disabled =
+        !!job ||
+        (!!plan && ['score', 'details', 'checks'].includes(b.dataset.sl!)) ||
+        (!!plan?.transfer && b.dataset.sl === 'ai');
     }
     q('view-tag').textContent = plan
       ? proposed
@@ -237,6 +255,31 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
   function inspect() {
     const it = selected(),
       s = show();
+    if (plan?.transfer) {
+      const t = plan.transfer;
+      q('inspect').innerHTML = `<div id="sl-transfer" class="sl-group">
+        <h3>Review rig map</h3>
+        <strong>${esc(t.destination)}</strong>
+        <small>${t.enabled} enabled · ${t.skipped} skipped · ${t.cues} cues · ${t.playbacks} playbacks</small>
+        <div class="sl-row">${button('before', 'Original', undefined, !proposed ? 'box' : '')}${button('after', 'Proposed', undefined, proposed ? 'box' : '')}</div>
+        <small>${it?.skip ? 'Skipped song · original rig retained.' : 'Song ' + pad(index + 1) + ' · ' + s.fixtures.length + ' fixtures in preview.'} Select another song to compare.</small>
+        <div class="sl-map-counts"><b>${t.matched} / ${t.sources}</b> source fixtures matched
+        <b>${t.assigned} / ${t.fixtures}</b> destination fixtures assigned
+        <b>${t.emptyLayers}</b> layers without targets
+        <b>${t.lostFocus}</b> recorded positions removed</div>
+        <small>${t.selection === 'fixtures' ? 'Layer selections are locked to mapped fixtures.' : 'Dynamic groups can include fixtures outside the map.'}
+        ${t.aim === 'clear' ? 'Recorded angles will be cleared.' : 'Only unchanged fixtures and mounts keep recorded angles.'}</small>
+        ${
+          t.warnings.length
+            ? `<details open><summary class="sl-warning">${t.warnings.length} to review</summary>
+        <ul id="sl-review">${t.warnings.map((w) => '<li>' + esc(w) + '</li>').join('')}</ul></details>`
+            : '<small class="sl-ready">Enabled songs share a valid patch.</small>'
+        }
+        <small>Skipped songs keep their original rigs. Music, timing and order stay unchanged. Check focus and routing before connecting.</small>
+        <div class="sl-row sl-apply">${button('apply', 'Apply rig map', 'Check', 'primary')}${button('discard', 'Discard')}</div>
+      </div>`;
+      return;
+    }
     if (checkList !== list) {
       checkList = list;
       issue = setCompatibility(list);
@@ -408,7 +451,7 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
   function choose(key: string) {
     const multi = ['addShows', 'music', 'relink'].includes(key);
     const accept =
-      key === 'import'
+      key === 'import' || key === 'transfer'
         ? '.json'
         : key === 'addShows'
           ? '.json,.zip'
@@ -423,6 +466,26 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
   async function fileRead(key: string, files: File[], signal: AbortSignal) {
     const first = files[0];
     if (!first) return;
+    if (key === 'transfer') {
+      stopDeck();
+      playing = false;
+      note('Reading rig map…');
+      const transfer = await reviewSetTour(list, first, signal, (n, count) =>
+        note('Checking song ' + n + ' of ' + count + '…'),
+      );
+      signal.throwIfAborted();
+      if (!active()) return;
+      plan = { list: transfer.list, steps: [], moments: [], transfer };
+      proposed = true;
+      if (list.items[index].skip) index = list.items.findIndex((item) => !item.skip);
+      tab = 'song';
+      pane();
+      reset();
+      draw(true);
+      q('inspect').scrollTop = 0;
+      note('Review the rig map. Your set has not changed.');
+      return;
+    }
     if (key === 'import') {
       if (first.size > maxSetBytes) throw Error('Choose a set file up to 64 MiB.');
       const next = parseSet(await first.text());
@@ -753,12 +816,17 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
     }
     if (a === 'apply' && plan) {
       const at = age;
+      const mapping = plan.transfer;
       const kept = plan.list.items.findIndex((song) => song.id === it?.id);
       commit(plan.list, kept >= 0 ? kept : index);
       if (kept >= 0) age = at;
-      steps = brief = '';
+      if (!mapping) steps = brief = '';
       inspect();
-      note('Applied to set · Undo restores all songs.');
+      note(
+        mapping
+          ? 'Rig map applied to enabled songs. Undo restores the original rigs.'
+          : 'Applied to set · Undo restores all songs.',
+      );
       return;
     }
     if (plan) return;
@@ -877,7 +945,7 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
         commit({ ...list, items: list.items.filter((x) => x !== it) });
       return;
     }
-    if (['music', 'link', 'relink', 'addShows', 'import'].includes(a)) return choose(a);
+    if (['music', 'link', 'relink', 'addShows', 'import', 'transfer'].includes(a)) return choose(a);
     if (a === 'csv') return download(list.name + '.csv', setCsv(list), 'text/csv;charset=utf-8');
     if (a === 'export') return download(list.name + '.setlist.json', serializeSet(list));
     if ((a === 'run' || a === 'studio') && it) {
