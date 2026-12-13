@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY_AUDIO_ANALYSIS } from '../../driver/audioReactive';
 import { ShowEngine, type Playback } from '../engine';
+import { Nightfall } from '../nightfall';
 import { aimAtPoint, along, axes, HeadDrive, isLamp, type Aim } from '../heads';
 import { traceBeam } from '../optics';
 import { fixture, createShow, makeLayer } from '../presets';
@@ -89,6 +90,53 @@ describe('physical focus and lens', () => {
 });
 
 describe('motion programs and dynamics', () => {
+  it('runs the full Nightfall intro without beat reversals or over-speed pan through the pivot', () => {
+    const { show, run } = player();
+    const score = new Nightfall(show.bpm);
+    const heads = show.fixtures.filter((f) => f.kind === 'moving_head' && f.group === 'truss');
+    const last = heads.map(() => ({ pan: 0, tilt: 0, dp: 0, dt: 0 }));
+    let reversals = 0,
+      peak = 0,
+      path = 0;
+    for (let tick = 0; tick < show.cues[1].time * 60; tick++) {
+      const time = tick / 60;
+      // Omit motionTime to catch target jumps before drive smoothing masks them.
+      const frame = run(time, { audio: score.analysis(time, 1) });
+      heads.forEach((head, i) => {
+        const { pan, tilt } = frame.aim.get(head.id)!;
+        const prior = last[i],
+          dp = pan - prior.pan,
+          dt = tilt - prior.tilt;
+        if (tick) {
+          if (tick > 1 && dp * prior.dp + dt * prior.dt < 0) reversals++;
+          peak = Math.max(peak, Math.abs(dp) * 60);
+          path += Math.hypot(dp, dt);
+        }
+        last[i] = { pan, tilt, dp, dt };
+      });
+    }
+    expect(reversals).toBe(0);
+    expect(peak).toBeLessThanOrEqual(155);
+    expect(path / heads.length).toBeGreaterThan(300);
+  });
+
+  it.each([60, 128, 175, 240])('gives the rake a forward speed accent without reversing at %i BPM', (bpm) => {
+    const { show, cue, pose } = player();
+    const f = show.fixtures[0];
+    cue.layers = [makeLayer({ movement: 'rake', speed: 0.3, amount: 1, signal: 'bass' })];
+    const pan = Array.from({ length: 33 }, (_, i) => {
+      const t = ((i / 32) * 60) / bpm;
+      return pose(f, t, {
+        audio: { ...EMPTY_AUDIO_ANALYSIS, active: true, beatPhase: i / 32, bpmEstimate: bpm },
+      }).pan;
+    });
+    const mean = (pan[32] - pan[0]) / 32;
+    const speeds = pan.slice(1).map((p, i) => p - pan[i]);
+    expect(Math.min(...speeds)).toBeGreaterThan(mean * 0.68);
+    expect(Math.max(...speeds)).toBeLessThan(mean * 1.32);
+    expect(speeds[0]).toBeGreaterThan(speeds[16]);
+    expect(pan[32]).toBeCloseTo(pose(f, 60 / bpm).pan, 8);
+  });
   it.each(['arena', 'amphitheatre', 'theatre'])(
     'animates a substantial part of the %s from its first cue',
     (name) => {

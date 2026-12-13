@@ -27,6 +27,9 @@ export interface Aim {
 export type HeadLayer = Motion & { layer: Layer; amount: number; mask?: Set<string> };
 const rad = Math.PI / 180;
 const tau = Math.PI * 2;
+const panSpeed = 155;
+const pathSpeed = 0.93;
+const beatAccent = 0.2;
 const mount = (f: Fixture) => (f.group === 'floor' ? -1 : 1);
 export const isLamp = (f: Fixture) => f.kind === 'moving_head' || f.kind === 'spot';
 export const lens = (f: Fixture) => f.zoom ?? (f.kind === 'spot' ? 22 : 7.5);
@@ -247,12 +250,17 @@ export function targetPose(
   const phase = l.phase ?? 0.55;
   const travel = l.travel ?? 0.65;
   const rate = l.speed / (1 + Math.max(0, l.speed - 1) * 0.19);
-  const response = audio.active && l.signal !== 'off' ? l.amount : 0;
-  const phrase =
-    0.16 * response * Math.sin((audio.beatPhase ?? 0) * tau) + 0.52 * audio.buildTension * response;
+  const reactivity = l.signal === 'off' ? 0 : l.amount;
+  const response = audio.active ? reactivity : 0;
+  // Differentiate the phase offset to get its speed contribution. Dividing
+  // by beat frequency keeps an accent within 20% of the path speed even at
+  // fast tempos. A fixed radian offset made the yoke reverse on every beat.
+  const beatSpeed = tau * Math.max(1, (audio.bpmEstimate || 120) / 60);
+  const accent = (pathSpeed * beatAccent * Math.sin((audio.beatPhase ?? 0) * tau)) / beatSpeed;
+  const phrase = (accent + 0.52 * audio.buildTension) * response;
   // A musical path uses a complete figure, even when its natural oscillator
   // periods are incommensurable. It has no dependence on global elapsed time.
-  const clock = keyed ? tau * chosen.turns! : time * 0.93 * rate + phrase * Math.min(1, rate);
+  const clock = keyed ? tau * chosen.turns! : time * pathSpeed * rate + phrase * Math.min(1, rate);
   const theta = clock + tau * fraction * phase;
   if (out.gobo && out.gobo !== 'open')
     out.rotation = side * ((keyed ? clock : 0.27 * rate * time) + phase * fraction * tau);
@@ -335,6 +343,7 @@ export function targetPose(
   const towardBack = base.tilt < 0 || (floor && base.tilt === 0);
   const room = towardBack ? 1 - f.depth : f.depth;
   const opening = 0.48 + 0.52 * l.spread;
+  const mix = travel * (0.64 + 0.36 * l.level);
   const pulse = 0.5 + 0.5 * Math.sin(theta);
   let center = 0.5,
     back = 0.5;
@@ -400,8 +409,21 @@ export function targetPose(
       const angle = path === 'sweep' ? clock + phase * fraction * 0.38 : wave;
       center = 0.5 + (f.x - 0.5) * 0.54;
       back = 0.52;
-      x = center + opening * 0.38 * Math.sin(angle);
-      depth = back + 0.36 * Math.cos(angle);
+      const width = opening * 0.38;
+      x = center + width * Math.sin(angle);
+      const turn = Math.cos(angle);
+      depth = back + 0.36 * turn;
+      if (!keyed && (!l.movement || l.movement === 'auto')) {
+        // Near vertical, pan speed is lateral speed divided by horizontal
+        // throw. Keep the automatic wave on an ellipse wide enough for the
+        // simulated yoke to track the centre crossing. Leave the far edge,
+        // explicit paths, stored focuses and programmed keys untouched.
+        // Size from the programmed mix so a silent frame cannot shift the path.
+        const speed = pathSpeed * (rate + beatAccent * reactivity * Math.min(1, rate));
+        const throwM = (width * v.width * speed * mix) / (panSpeed * rad);
+        const near = clamp(throwM / (Math.max(0.1, room) * v.depth), 0.16, 0.88);
+        depth += (near - 0.16) * (0.5 - 0.5 * turn);
+      }
       break;
     }
   }
@@ -433,7 +455,6 @@ export function targetPose(
           depth: f.depth + (towardBack ? 1 : -1) * Math.max(0.1, room) * depth,
         },
   );
-  const mix = travel * (0.64 + 0.36 * l.level);
   const maxPan = keyed ? panLimit(f) : 180,
     maxTilt = keyed ? tiltLimit(f) : 90;
   out.pan = clamp(base.pan + (goal.pan - base.pan) * mix, -maxPan, maxPan);
@@ -512,7 +533,7 @@ export class HeadDrive {
       const h = Math.min(dt, 1 / 120);
       const ap = (goal.pan - next.pan) * 196 - this.panRate * 28;
       const at = (goal.tilt - next.tilt) * 225 - this.tiltRate * 30;
-      this.panRate = clamp(this.panRate + clamp(ap, -830, 830) * h, -155, 155);
+      this.panRate = clamp(this.panRate + clamp(ap, -830, 830) * h, -panSpeed, panSpeed);
       this.tiltRate = clamp(this.tiltRate + clamp(at, -630, 630) * h, -115, 115);
       next.pan = clamp(next.pan + this.panRate * h, -180, 180);
       next.tilt = clamp(next.tilt + this.tiltRate * h, -90, 90);
