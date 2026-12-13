@@ -660,7 +660,10 @@ export function openPaths(
             : d.kind === 'place'
               ? point
               : { time: dragKeyTime(d.path, key, snap(time)) };
-        if (!delta) return;
+        if (!delta) {
+          if (e.shiftKey) say('Choose Balcony or use Plan to change depth at this height.', true);
+          return;
+        }
         const next = editPathKey(d.path, key, delta);
         draft = replacePath(d.base.draft, where, next);
         drawn = next;

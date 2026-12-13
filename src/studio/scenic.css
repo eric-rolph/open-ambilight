@@ -1,65 +1,159 @@
-#dialog.set-editor[open] {
-  background: var(--panel);
-  border-color: #504f62;
-  width: min(394px, 97vw);
-  height: fit-content;
-  max-height: calc(100dvh - 22px);
-  margin: auto 11px auto auto;
+body:has(#dialog.set-editor[open]) {
+  --sc-head: 56px;
+  --sc-aside: clamp(348px, 27vw, 416px);
+  --sc-draw: clamp(178px, 35dvh, 460px);
+  --sc-help: 33px;
+  --sc-ask: 60px;
+  --sc-below: calc(var(--sc-help) + var(--sc-ask) + var(--sc-draw));
+  --sc-line: 1px solid #32394a;
+  --sc-bg: #141924;
+  --sc-ink: #7ce9d4;
+}
+body:has(#dialog.set-editor[open]) #studio {
+  display: block;
+  background: #0b101a;
+}
+body:has(#dialog.set-editor[open]) #studio main {
+  display: block;
+  position: absolute;
+  inset: var(--sc-head) var(--sc-aside) var(--sc-below) 0;
+}
+body:has(#dialog.set-editor[open]) #studio #stage {
   display: flex;
-  flex-direction: column;
+  position: absolute;
+  inset: 0;
+  height: auto;
+}
+body:has(#dialog.set-editor[open])
+  #studio
+  :is(
+    aside,
+    #views,
+    #camera,
+    #top,
+    #mobile,
+    #timeline,
+    #transport,
+    #status,
+    #sheet,
+    #onAir,
+    #playbacks,
+    #pb-hud
+  ) {
+  display: none !important;
+}
+#dialog.set-editor[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--sc-aside);
+  grid-template-rows: var(--sc-head) minmax(0, 1fr) var(--sc-draw) var(--sc-ask) var(--sc-help);
+  grid-template-areas: 'head head' 'stage side' 'plot side' 'direct side' 'status status';
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
   overflow: hidden;
-  box-shadow: 0 12px 66px #03061393;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  color: #eef2ff;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
 }
 #dialog.set-editor::backdrop {
-  background: #06081a17;
+  background: transparent;
   backdrop-filter: none;
 }
 #dialog.set-editor [hidden] {
-  display: none;
+  display: none !important;
 }
-.set-editor :is(header, footer),
-.set-editor :is(header, footer) > div,
-.set-editor .sc-flex,
-.set-editor summary {
+.set-editor
+  :is(
+    header,
+    footer,
+    .sc-flex,
+    .sc-tools,
+    .sc-actions,
+    .sc-tabs,
+    summary,
+    .sc-summary,
+    .sc-legend,
+    .sc-bar,
+    h2
+  ) {
   display: flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
 }
-.set-editor :is(header, footer) {
+#dialog.set-editor :is(header, section, footer, form) {
+  background: var(--sc-bg);
+  padding: 10px 14px;
+  margin: 0;
+}
+#dialog.set-editor header {
+  grid-area: head;
+  border-bottom: var(--sc-line);
   justify-content: space-between;
-  padding: 9px 14px;
 }
-.set-editor header {
-  border-bottom: 1px solid var(--line);
+#dialog.set-editor h2 {
+  font-size: 16px;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  margin: 0;
 }
-.set-editor header h2 {
-  font-size: 15px;
+.set-editor :is(h2, summary, .sc-tools, form) svg {
+  color: var(--sc-ink);
+  flex: none;
 }
-.set-editor header h2 svg,
-.set-editor summary svg {
-  color: var(--violet);
+#dialog.set-editor button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0 8px;
+  height: 32px;
+  color: #dbe3f5;
+  background: #202635;
+  border: 1px solid #343b4d;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 550;
+  letter-spacing: normal;
+  white-space: nowrap;
 }
-.set-editor footer {
-  border-top: 1px solid var(--line);
+#dialog.set-editor button:hover:enabled {
+  border-color: #8995b0;
+  background: #2a3347;
 }
-.set-editor footer output {
-  font-size: 11px;
-  color: var(--muted);
-  overflow-wrap: anywhere;
+#dialog.set-editor button[aria-pressed='true'] {
+  color: var(--sc-ink);
+  background: #163638;
+  border-color: #44776c;
 }
-.set-editor footer output.sc-error {
-  color: #ffb4aa;
+#dialog.set-editor :is([data-sc='apply'], [data-sc='direct']) {
+  color: #0b2528;
+  background: var(--sc-ink);
+  font-weight: 650;
+  padding-inline: 12px;
 }
-.set-editor [data-sc='apply'] {
-  background: var(--violet);
-  color: #1b1434;
-  font-weight: 700;
+#dialog.set-editor :is([data-sc='apply'], [data-sc='direct']):hover {
+  background: #a2fff0;
 }
-#dialog.set-editor section {
-  min-height: 0;
-  overflow: auto;
-  padding: 12px 14px;
-  gap: 10px;
+#dialog.set-editor button:disabled {
+  opacity: 0.44;
+}
+#dialog.set-editor :is(input, button, select):focus-visible {
+  outline: 2px solid #8feada;
+  outline-offset: 0;
 }
 .set-editor :is(label, p, small) {
   font-size: 11px;
@@ -100,54 +194,203 @@
   height: 30px;
   text-overflow: ellipsis;
 }
-.set-editor .sc-tools,
-.set-editor .sc-values {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
+
+#dialog.set-editor :is(input:not([type='checkbox']), select) {
+  background: #0c111b;
+  border: 1px solid #374052;
+  border-radius: 5px;
+  min-width: 0;
+  max-width: 100%;
+  height: 32px;
+  line-height: 1.4;
 }
-.set-editor .sc-tools button,
-.set-editor details button {
-  border: 1px solid #363946;
-  background: #232631;
-  color: var(--text);
+.set-editor :is(.sc-summary, .sc-legend, .sc-handoff, .sc-assign > .sc-flex) {
+  justify-content: space-between;
 }
-.set-editor .sc-tools button:hover,
-.set-editor details button:hover {
-  border-color: #8d7bb9;
-  background: #333147;
-}
-.set-editor .sc-tools button svg {
-  color: #b4a2e3;
-}
-.set-editor .sc-plot {
-  background: #11141c;
-  border: 1px solid #343744;
-  border-radius: 9px;
+.set-editor .sc-preview {
+  position: relative;
+  grid-area: stage;
   overflow: hidden;
 }
+.set-editor .sc-bar {
+  position: absolute;
+  top: 9px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+}
+.set-editor .sc-check {
+  background: #101622db;
+  color: #dbe3f5;
+  border-radius: 6px;
+  height: 30px;
+  padding: 0 8px;
+}
+.set-editor .sc-check input {
+  margin: 0;
+}
+.set-editor .sc-legend {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: linear-gradient(transparent, #04080ed9);
+  padding: 18px 14px 9px;
+  pointer-events: none;
+  font-size: 12px;
+  white-space: pre;
+}
+.set-editor .sc-legend strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--sc-ink);
+}
+.set-editor .sc-legend span {
+  font-size: 11px;
+}
+.set-editor .sc-plot {
+  grid-area: plot;
+  background: #0c121e;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: 44px minmax(0, 1fr);
+  border-block: var(--sc-line);
+}
 .set-editor .sc-plot .sc-flex {
-  padding: 5px 6px;
-  gap: 3px;
-  border-bottom: 1px solid #303340;
+  padding-inline: 12px;
+  gap: 4px;
+  background: #141924;
+}
+.set-editor .sc-plot small {
+  margin-left: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 .set-editor [data-sc='snap'] {
   margin-left: auto;
-  max-width: 82px;
 }
-.set-editor [aria-pressed='true'] {
-  color: var(--cyan);
-  background: #153c40;
+.set-editor .sc-cut {
+  position: relative;
+}
+.set-editor :is(canvas, [data-sc='stage'], [data-sc='lights']) {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  touch-action: none;
 }
 .set-editor canvas {
-  width: 100%;
-  height: clamp(140px, 23dvh, 245px);
-  touch-action: none;
   cursor: move;
-  display: block;
 }
-.set-editor .sc-plot + small {
-  margin-top: -5px;
+.set-editor :is([data-sc='stage'], [data-sc='lights']) {
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+}
+.set-editor :is([data-member], [data-position]) {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+.set-editor [data-member] text {
+  font-size: 10px;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke-width: 3;
+  stroke: #0c121e;
+  pointer-events: none;
+}
+.set-editor [data-member]:hover circle:last-of-type {
+  fill: #fff;
+}
+#dialog.set-editor section {
+  grid-area: side;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 15px 16px;
+  border-left: var(--sc-line);
+}
+.set-editor section > * {
+  flex: none;
+}
+.set-editor :is(.sc-tabs, .sc-assign .sc-flex, .sc-handoff) {
+  gap: 5px;
+}
+.set-editor .sc-tabs button {
+  flex: 1;
+}
+.set-editor :is([data-sc='hang'], [data-sc='piece'], [data-sc='adjust'], .sc-assign) {
+  display: grid;
+  gap: 11px;
+}
+.set-editor :is([data-sc='adjust'], .sc-assign, .sc-handoff) {
+  border-top: var(--sc-line);
+  padding-top: 12px;
+}
+.set-editor :is([data-sc='inventory'], .sc-summary span) {
+  font-size: 12px;
+  color: #adb9d1;
+}
+.set-editor .sc-summary strong {
+  font-size: 14px;
+  color: var(--sc-ink);
+}
+.set-editor .sc-values {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.set-editor .sc-assign .sc-values {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.set-editor [data-sc='numbers'] {
+  display: block;
+  width: 100%;
+  margin-top: 2px;
+}
+#dialog.set-editor h3 {
+  font-size: 13px;
+  letter-spacing: normal;
+  text-transform: none;
+  margin: 0;
+}
+#dialog.set-editor .sc-assign button {
+  font-size: 11px;
+  padding-inline: 6px;
+}
+#dialog.set-editor [data-sc='line'] {
+  color: var(--sc-ink);
+}
+#dialog.set-editor form {
+  grid-area: direct;
+  gap: 10px;
+}
+#dialog.set-editor form :is(input, button) {
+  height: 36px;
+}
+#dialog.set-editor footer {
+  grid-area: status;
+  border-top: var(--sc-line);
+  justify-content: space-between;
+  padding: 4px 14px;
+}
+.set-editor output {
+  color: #b6c5de;
+  font-size: 11px;
+  max-height: 100%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.set-editor footer small {
+  white-space: nowrap;
+}
+.set-editor output.sc-error {
+  color: #ffb4aa;
 }
 .set-editor [data-sc='inspector'] {
   display: grid;
@@ -203,49 +446,104 @@
   width: 100%;
   margin-top: 3px;
 }
-@media (max-width: 520px) {
-  #dialog.set-editor[open] {
-    margin: auto auto 5px;
-    max-height: 74dvh;
+
+@media (max-width: 1040px) {
+  .set-editor .sc-tools {
+    gap: 4px;
   }
-  #dialog.set-editor section {
-    padding-inline: 9px;
+  #dialog.set-editor .sc-tools button {
+    font-size: 11px;
+    gap: 4px;
+    padding-inline: 5px;
   }
-  .set-editor .sc-tools button,
-  .set-editor .sc-plot button {
-    padding-inline: 4px;
-    gap: 5px;
+  .set-editor .sc-tools svg {
+    display: none;
   }
-}
-/* Reserve an unobscured camera view while the orthographic drawing owns input. */
-body:has(#dialog.set-editor[open]) #studio {
-  display: block;
-  background: #0a0b10;
-}
-body:has(#dialog.set-editor[open]) #studio main {
-  display: block;
-  position: absolute;
-  inset: 0 405px 0 0;
-}
-body:has(#dialog.set-editor[open]) #studio #stage {
-  display: flex;
-  position: absolute;
-  inset: 0;
-  height: auto;
-}
-body:has(#dialog.set-editor[open])
-  #studio
-  :is(aside, #views, #camera, #top, #mobile, #timeline, #transport, #status, #sheet, #onAir) {
-  display: none;
+  .set-editor .sc-plot small {
+    display: none;
+  }
 }
 @media (max-width: 840px) {
-  #dialog.set-editor[open] {
-    margin: auto auto 5px;
-    width: min(560px, 97vw);
-    max-height: 64dvh;
+  body:has(#dialog.set-editor[open]) {
+    --sc-aside: 314px;
+    --sc-head: 90px;
   }
-  body:has(#dialog.set-editor[open]) #studio main {
-    inset: 0 0 calc(64dvh + 5px);
+  #dialog.set-editor header {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px 10px;
+  }
+  .set-editor .sc-tools {
+    order: 3;
+    width: 100%;
+    overflow: auto;
+  }
+  .set-editor .sc-tools button {
+    flex: 1;
+  }
+  #dialog.set-editor section {
+    padding: 10px;
+    gap: 9px;
+  }
+  .set-editor .sc-plot .sc-flex {
+    padding-inline: 5px;
+    gap: 2px;
+  }
+  #dialog.set-editor .sc-plot button {
+    padding-inline: 5px;
+    font-size: 11px;
+  }
+  .set-editor .sc-assign .sc-flex {
+    flex-wrap: wrap;
+  }
+  .set-editor .sc-legend span {
+    font-size: 10px;
+  }
+}
+@media (max-width: 650px) {
+  body:has(#dialog.set-editor[open]) {
+    --sc-aside: 0px;
+    --sc-phone: clamp(120px, 25dvh, 275px);
+    --sc-draw: clamp(135px, 24dvh, 230px);
+    --sc-ask: 48px;
+    --sc-help: 38px;
+    --sc-below: calc(100dvh - var(--sc-head) - var(--sc-phone));
+  }
+  #dialog.set-editor[open] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--sc-head) var(--sc-phone) var(--sc-draw) minmax(0, 1fr) var(--sc-ask) var(
+        --sc-help
+      );
+    grid-template-areas: 'head' 'stage' 'plot' 'side' 'direct' 'status';
+  }
+  #dialog.set-editor header {
+    padding: 5px 7px;
+  }
+  #dialog.set-editor h2 {
+    font-size: 13px;
+  }
+  .set-editor :is(.sc-tools, .sc-actions) {
+    gap: 3px;
+  }
+  #dialog.set-editor :is(.sc-actions, .sc-tools) button {
+    font-size: 11px;
+    padding-inline: 5px;
+  }
+  #dialog.set-editor form {
+    padding: 4px 9px;
+  }
+  #dialog.set-editor footer {
+    padding: 2px 8px;
+  }
+  .set-editor :is(footer small, h2 svg) {
+    display: none;
+  }
+  .set-editor .sc-legend {
+    padding: 4px 8px;
+  }
+  .set-editor .sc-bar {
+    top: 4px;
+    left: 6px;
   }
 }
 body:has(#dialog.set-editor[open]) #studio #stage:has(#stage-gpu[hidden])::before,
@@ -264,4 +562,23 @@ body.fx-open #studio #stage:has(#stage-gpu[hidden])::before {
   line-height: 1.5;
   border-radius: 6px;
   z-index: 3;
+}
+
+.set-editor [data-support] {
+  pointer-events: stroke;
+  cursor: grab;
+}
+.set-editor [data-support]:hover {
+  stroke: #8dffe98c;
+  stroke-width: 5;
+}
+.set-editor .sc-picks circle {
+  pointer-events: all;
+  cursor: crosshair;
+}
+.set-editor .sc-cut:has(.sc-picks) canvas {
+  cursor: crosshair;
+}
+.set-editor .sc-picks circle:hover {
+  fill: #fee095;
 }

@@ -105,6 +105,7 @@ import { balanceDemo, balanceReference } from './balanceTools';
 import { openTour } from './tourPanel';
 import { openPackages } from './packagePanel';
 import { openSetEditor } from './scenicEditor';
+import { positionStudy } from './positionStudy';
 import { createPiece } from './scenic';
 import { openAssistant } from './assistantPanel';
 import { openFollow } from './followPanel';
@@ -201,6 +202,7 @@ const markExample = exampleType === 'marks';
 let followSpot: ReturnType<typeof openFollow> | undefined;
 const followExample = exampleType === 'followspot';
 const pathExample = exampleType === 'paths';
+const positionExample = exampleType === 'positions';
 const motorExample = exampleType === 'travel';
 const refExample = exampleType === 'reference' || motorExample;
 const film = filmKey(options.get('study'));
@@ -226,6 +228,7 @@ const paletteDemo = exampleType === 'palettes' || !!variation || setExample;
 const deskExample = exampleType === 'desk';
 const festival =
   followExample ||
+  positionExample ||
   pathExample ||
   beamExample ||
   arcExample ||
@@ -251,7 +254,7 @@ const projectKey = autoBenchmark
       '-' +
       exampleType +
       (refExample ? '-' + film : '') +
-      (markExample && options.get('rig') === 'theatre'
+      ((markExample || positionExample) && options.get('rig') === 'theatre'
         ? '-theatre'
         : stackRig === 'sandstone'
           ? ''
@@ -283,6 +286,7 @@ function boot(study = false) {
   }
   if (syncExample)
     return syncStudy(stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show));
+  if (positionExample) return positionStudy(options.get('rig') === 'theatre');
   if (pathExample && options.get('rig') !== 'festival') return createShow('arena');
   if (followExample) {
     const rig = createShow('arena');
@@ -4378,7 +4382,10 @@ if (example) {
           );
   }
 }
-if (pathExample && !autoBenchmark) {
+if (positionExample && !autoBenchmark) {
+  render();
+  safe(() => editProduction('buildSet'));
+} else if (pathExample && !autoBenchmark) {
   render();
   const requested = Number(options.get('cue') ?? 1) - 1;
   safe(() => editProduction('paths', Number.isInteger(requested) && s.cues[requested] ? requested : 0));

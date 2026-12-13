@@ -1,38 +1,23 @@
 import './scenic.css';
-import { uid, type Show } from './model';
-import { cameraAngles } from './gpu/camera';
-import { dialog, download, esc, icon, opts, type Icon } from './ui';
+import { uid, validateShow, type Show } from './model';
+import { positionView, tools, fields } from './positionView';
+import { positionControls, sc as $ } from './positionControls';
+import { drawMounts, drawingView, type PositionView, pieceDrag, slideFixture } from './positionDrawing';
+import { moveHung, moveMember, fixturePoint } from './hanging';
+import { dialog, download, esc } from './ui';
 import { createPiece, fitPiece, origin, pieceNames, triangles, validateSet, type SetPiece } from './scenic';
 import { exportDXF, exportGLB, exportOBJ, importCAD, maxCadBytes } from './scenicCad';
 import { importGroundPlan } from './scenicGround';
 import { dragged, drawPlot, views, type Plot, type View } from './scenicPlot';
 
-const tools = {
-  box: 'Box',
-  panel: 'RectangleHorizontal',
-  house: 'House',
-  truss: 'Grid3x3',
-  cylinder: 'Circle',
-  stairs: 'Layers',
-} satisfies Record<string, Icon>;
-const fields = {
-  x: 'X',
-  y: 'Y',
-  z: 'Z',
-  width: 'Width',
-  height: 'Height',
-  depth: 'Depth',
-  yaw: 'Yaw',
-  pitch: 'Pitch',
-  roll: 'Roll',
-};
-const button = (id: string, i: Icon | null, label: string, title = label) =>
-  `<button type="button" data-sc="${id}" title="${esc(title)}" aria-label="${esc(title)}">${i ? icon(i, 15) : ''}${esc(label)}</button>`;
-type Edit = { set: SetPiece[]; selected: number };
+type Edit = { set: SetPiece[]; selected: number; fixtures: Show['fixtures'] };
 type Drag = {
   id: number;
   start: Edit;
   plot: Plot;
+  mount?: number;
+  view: PositionView;
+  flat: boolean;
   handle?: Plot['handles'][number];
   x: number;
   y: number;
@@ -45,70 +30,52 @@ export function openSetEditor(
   apply: (draft: Show) => void,
   close: () => void,
 ): void {
-  const fx = new Map(show.fixtures.map((f) => [f.id, f]));
-  const camera = Object.fromEntries(cameraAngles.map((a, i) => [i, a.name]));
   dialog.className = 'set-editor';
   dialog.setAttribute('aria-label', 'Set designer');
-  dialog.innerHTML = `<header><h2>${icon('PencilRuler', 18)} Set designer</h2>
-     <div>${button('undo', 'Undo2', '', 'Undo edit')}${button('redo', 'Redo2', '', 'Redo edit')}${button('close', 'X', '', 'Cancel and close')}</div></header>
-  <section>
-   <div class="sc-flex"><label class="sc-fill">3D camera<select data-sc="camera">${opts({ ...camera, current: 'Studio view' }, 'current')}</select></label>
-   <label class="sc-check"><input data-sc="scenic" type="checkbox" ${show.scenic ? 'checked' : ''}> Show stock stage</label></div>
-   <div class="sc-tools">${(Object.keys(tools) as (keyof typeof tools)[]).map((t) => button('add-' + t, tools[t], pieceNames[t], 'Add ' + pieceNames[t].toLowerCase())).join('')}</div>
-   <div class="sc-plot">
-    <div class="sc-flex">${Object.entries(views)
-      .map(([id, name]) => button('view-' + id, null, name))
-      .join('')}
-     ${button('detail', 'Scan', '', 'Fit selection')}
-     <select data-sc="snap" aria-label="Grid snap">${opts({ '0': 'Free', 0.01: '1 cm', 0.1: '10 cm', 0.5: '50 cm', 1: '1 m' }, 0.1)}</select></div>
-    <canvas aria-label="Set drawing. Drag a shape to move it and its square handles to resize. Use the numeric fields for keyboard editing."></canvas>
-   </div>
-   <small>Drag to move · Pull a square to resize · All dimensions in metres</small>
-   <div class="sc-flex"><select class="sc-fill" data-sc="selection" aria-label="Selected piece"></select>
-     ${button('fit', 'Maximize', '', 'Center on deck and shrink to fit venue')}${button('deck', 'ArrowDown', '', 'Rest on deck')}${button('copy', 'Copy', '', 'Duplicate piece')}${button('remove', 'Trash2', '', 'Remove piece')}</div>
-   <div data-sc="inspector"></div>
-   <details data-sc="cad"><summary>${icon('FolderOpen', 16)} CAD import &amp; export <small>OBJ · DXF · GLB</small></summary>
-      <label class="sc-flex sc-fill">Import as<select data-sc="mode"><option value="mesh">3D mesh</option><option value="ground">Ground plan · DXF</option></select></label>
-      <p data-sc="mesh-help">Use OBJ faces, ASCII DXF 3DFACE, GLB or embedded glTF 2.0. Each file becomes one mesh. Up to 12 MiB and 24,000 triangles.</p>
-      <div data-sc="ground" hidden>
-        <p>Turn straight LINE and LWPOLYLINE segments into editable walls. Use a low height for floor guides. One piece per segment, up to 256 pieces in the set.</p>
-        <div class="sc-ground-fields">
-          <label>Height · m<input type="number" data-sc="height" value="2.4" min="0.001" max="1000" step="any"></label>
-          <label>Thickness · m<input type="number" data-sc="thickness" value="0.12" min="0.001" max="1000" step="any"></label>
-          <label>Layer name<input data-sc="layer" type="text" placeholder="All layers"></label>
-        </div>
-        <p>Set source units below. Leave Keep coordinates off to center the entire plan on the deck.</p>
-      </div>
-      <div class="sc-flex">
-       <select data-sc="unit" aria-label="OBJ or DXF source units">${opts({ 1: 'Metres', 0.01: 'Centimetres', 0.001: 'Millimetres', 0.3048: 'Feet', 0.0254: 'Inches' }, 1)}</select>
-       <label class="sc-check"><input data-sc="position" type="checkbox"> Keep coordinates</label>
-      </div>
-      <div class="sc-flex">${button('import', 'Upload', 'Import')}<input type="file" hidden accept=".obj,.dxf,.glb,.gltf" data-sc="file">
-       <select aria-label="Export format" data-sc="format">${opts({ obj: 'OBJ', dxf: 'DXF', glb: 'GLB' }, 'obj')}</select>
-       ${button('export', 'Download', 'Export set')}</div>
-   </details>
-  </section>
-  <footer><output role="status"></output><div>${button('cancel', null, 'Cancel')}${button('apply', 'Check', 'Apply set')}</div></footer>`;
-  const $ = <T extends HTMLElement = HTMLInputElement>(key: string) =>
-    dialog.querySelector<T>(`[data-sc="${key}"]`)!;
+  dialog.innerHTML = positionView(show);
   const canvas = dialog.querySelector('canvas')!,
     status = dialog.querySelector('output')!;
   const events = new AbortController(),
     listen = { signal: events.signal };
-  let edit: Edit = { set: show.set ?? [], selected: show.set?.length ? show.set.length - 1 : -1 };
+  const first = show.set?.findIndex((p) => p.hung) ?? -1;
+  let edit: Edit = {
+    fixtures: show.fixtures,
+    set: show.set ?? [],
+    selected: first >= 0 ? first : (show.set?.length ?? 0) - 1,
+  };
   const past: Edit[] = [],
     future: Edit[] = [];
-  let view: View = 'front',
+  let view: View = first >= 0 ? 'plan' : 'front',
     detail = false,
     plot: Plot,
     drag: Drag | undefined,
     frame = 0,
     active = true,
     lastPreview = 0;
-  const draft = (): Show => ({ ...show, scenic: $('scenic').checked, set: edit.set });
+  const draft = (from = edit): Show => ({
+    ...show,
+    fixtures: from.fixtures,
+    scenic: $('scenic').checked,
+    set: from.set,
+  });
+  const fixtureMap = (from = edit) => new Map(from.fixtures.map((f) => [f.id, f]));
   const current = () => edit.set[edit.selected];
+  const guides = dialog.querySelector<SVGSVGElement>('[data-sc=stage]')!;
+  const markers = dialog.querySelector<SVGSVGElement>('[data-sc=lights]')!;
+  const perspective = () => ({ angle: +$('camera').value, w: guides.clientWidth, h: guides.clientHeight });
   const redraw = () => {
-    plot = drawPlot(canvas, draft(), edit.selected, view, detail, drag?.plot);
+    const model = draft();
+    plot = drawPlot(canvas, model, edit.selected, view, detail, drag?.plot);
+    if (!guides.hasAttribute('hidden'))
+      drawMounts(guides, model, edit.selected, perspective(), mounts.member());
+    drawMounts(
+      markers,
+      model,
+      edit.selected,
+      { plot, view },
+      mounts.member(),
+      mounts.assigning() ? mounts.picked() : undefined,
+    );
   };
   const refresh = () => {
     if (!frame)
@@ -116,7 +83,7 @@ export function openSetEditor(
         frame = 0;
         if (!active) return;
         redraw();
-        if (drag && time - lastPreview < 68) return;
+        if (drag && time - lastPreview < 32) return;
         lastPreview = time;
         preview(draft(), $('camera').value);
       });
@@ -126,12 +93,34 @@ export function openSetEditor(
     status.textContent = msg instanceof Error ? msg.message : String(msg);
     status.classList.toggle('sc-error', error);
   };
-  const info = () =>
+  const mounts = positionControls(
+    draft,
+    () => edit.selected,
+    (s, i, id) => {
+      replace({ fixtures: s.fixtures, set: s.set ?? [], selected: i });
+      if (id) {
+        mounts.focus(id);
+        redraw();
+      }
+    },
+    message,
+    listen.signal,
+  );
+  const info = () => {
+    const count = current()?.hung?.length ?? 0;
+    $('hint').textContent = count
+      ? 'Drag a fixture along the bar · Drag the outline to move all'
+      : 'Drag to move · Pull a square to resize';
     message(
-      `${edit.set.length} piece${edit.set.length === 1 ? '' : 's'} · ${show.venue.width} × ${show.venue.height} × ${show.venue.depth} m venue`,
+      count
+        ? 'Drag the center in 3D. Shift-drag along the deck. Check individual focus and cable lengths after a move.'
+        : 'Add a piece or select one in the drawing. Open Fixtures to attach lights.',
     );
+  };
   function controls(keepFields = false) {
     const p = current();
+    mounts.refresh();
+    $('guides').setAttribute('aria-pressed', String(!guides.hasAttribute('hidden')));
     $('undo').disabled = !past.length;
     $('redo').disabled = !future.length;
     for (const b of ['fit', 'copy', 'remove', 'deck', 'detail', 'export']) $(b).disabled = !p;
@@ -156,8 +145,8 @@ export function openSetEditor(
         '<p>Start with a platform or house, or import a mesh below. Turn off the stock stage for a bare deck.</p>';
       return;
     }
-    const missing = p.fixtureId !== undefined && !fx.has(p.fixtureId);
-    const options = show.fixtures
+    const missing = p.fixtureId !== undefined && !fixtureMap().has(p.fixtureId);
+    const options = edit.fixtures
       .map(
         (f, i) =>
           `<option value="${i}" ${p.fixtureId === f.id ? 'selected' : ''}>#${i + 1} ${esc(f.name)}</option>`,
@@ -171,7 +160,7 @@ export function openSetEditor(
            `<label>${title}${i < 3 && p.fixtureId ? ' offset' : i > 5 ? ' °' : ''}<input type="number" data-field="${k}" step="${i > 5 ? 1 : 0.1}" value="${+p[k as keyof typeof fields].toFixed(4)}"></label>`,
        )
        .join('')}</div>
-     <label class="sc-flex">Anchor<select data-sc="fixture" class="sc-fill"><option value="-1">Venue</option>
+     <label class="sc-flex">Anchor<select ${p.hung ? 'disabled title="Detach lights before changing the anchor"' : ''} data-sc="fixture" class="sc-fill"><option value="-1">Venue</option>
        ${missing ? '<option selected disabled>Missing fixture · choose anchor</option>' : ''}${options}</select></label>`;
   }
   function render(keepFields = false) {
@@ -182,24 +171,26 @@ export function openSetEditor(
   }
   function replace(next: Edit, before = edit, keepFields = false) {
     validateSet(next.set, show.venue);
+    mounts.cancel();
     past.push(before);
     if (past.length > 30) past.shift();
     future.length = 0;
     edit = next;
     render(keepFields);
   }
-  const modify = (piece: SetPiece, from = edit): Edit => ({
-    selected: from.selected,
-    set: from.set.with(from.selected, piece),
-  });
+  const modify = (piece: SetPiece, from = edit): Edit => {
+    const set = from.set.with(from.selected, piece);
+    validateSet(set, show.venue);
+    return { selected: from.selected, set, fixtures: moveHung(draft(from), set).fixtures };
+  };
   function add(p: SetPiece) {
     detail = false;
-    replace({ set: [...edit.set, p], selected: edit.set.length });
+    replace({ ...edit, set: [...edit.set, p], selected: edit.set.length });
   }
   function finish(save = false) {
     if (!active) return;
     const result = draft();
-    if (save) validateSet(result.set!, result.venue);
+    if (save) validateShow(result);
     active = false;
     events.abort();
     observer.disconnect();
@@ -211,6 +202,16 @@ export function openSetEditor(
   }
   function click(id: string) {
     const p = current();
+    if (mounts.click(id)) {
+      redraw();
+      return;
+    }
+    if (id === 'guides') {
+      guides.toggleAttribute('hidden');
+      controls();
+      redraw();
+      return;
+    }
     if (id.startsWith('add-')) return add(createPiece(id.slice(4) as keyof typeof tools, show.venue));
     if (id.startsWith('view-')) {
       view = id.slice(5) as View;
@@ -228,6 +229,7 @@ export function openSetEditor(
       case 'redo': {
         const [from, to] = id === 'undo' ? [past, future] : [future, past];
         if (!from.length) return;
+        mounts.cancel();
         to.push(edit);
         edit = from.pop()!;
         return render();
@@ -239,20 +241,24 @@ export function openSetEditor(
       case 'fit':
         detail = false;
         return replace(modify(fitPiece(p, show.venue)));
-      case 'copy':
+      case 'copy': {
+        const copy = { ...p };
+        delete copy.hung;
         return add({
-          ...p,
+          ...copy,
           id: uid(),
           name: p.name.slice(0, 122) + ' copy',
           x: p.x + Math.max(0.2, p.width * 0.16),
         });
+      }
       case 'remove':
         return replace({
+          ...edit,
           set: edit.set.filter((_, i) => i !== edit.selected),
           selected: Math.min(edit.selected, edit.set.length - 2),
         });
       case 'deck': {
-        const center = origin(p, show.venue, fx);
+        const center = origin(p, show.venue, fixtureMap());
         if (!center) throw Error('Select an anchor first.');
         let floor = Infinity;
         triangles(p, center, (a, b, c) => (floor = Math.min(floor, a[1], b[1], c[1])));
@@ -289,9 +295,14 @@ export function openSetEditor(
       const key = input.dataset.field as keyof typeof fields;
       const p = current();
       try {
+        if (mounts.change(input.dataset.sc || '')) {
+          redraw();
+          return;
+        }
         if (key) return replace(modify({ ...p, [key]: input.valueAsNumber }), edit, true);
         switch (input.dataset.sc) {
           case 'selection':
+            mounts.cancel();
             edit = { ...edit, selected: +input.value };
             controls();
             info();
@@ -316,7 +327,10 @@ export function openSetEditor(
             if (!file) return;
             if (file.size > maxCadBytes) throw Error('Choose a CAD file up to 12 MiB.');
             const units = $('unit').value;
-            const options = { unit: units === 'auto' ? undefined : +units, keepPosition: $('position').checked };
+            const options = {
+              unit: units === 'auto' ? undefined : +units,
+              keepPosition: $('position').checked,
+            };
             const ground = $('mode').value === 'ground' && {
               height: $('height').valueAsNumber,
               thickness: $('thickness').valueAsNumber,
@@ -332,7 +346,7 @@ export function openSetEditor(
               });
               detail = false;
               view = 'plan';
-              replace({ set: [...edit.set, ...result.pieces], selected: edit.set.length });
+              replace({ ...edit, set: [...edit.set, ...result.pieces], selected: edit.set.length });
               $('cad').removeAttribute('open');
               canvas.scrollIntoView({ block: 'nearest' });
               const report = [`${result.pieces.length} wall${result.pieces.length === 1 ? '' : 's'}`];
@@ -361,9 +375,9 @@ export function openSetEditor(
             return;
           }
           case 'fixture': {
-            const f = show.fixtures[+input.value];
+            const f = edit.fixtures[+input.value];
             if (f) return replace(modify({ ...p, fixtureId: f.id, x: 0, y: 0, z: 0 }));
-            const [x, y, z] = origin(p, show.venue, fx) ?? [
+            const [x, y, z] = origin(p, show.venue, fixtureMap()) ?? [
               show.venue.width / 2,
               p.height / 2,
               show.venue.depth / 2,
@@ -390,7 +404,7 @@ export function openSetEditor(
     'keydown',
     (event) => {
       if (event.target instanceof HTMLInputElement) {
-        if (event.key === 'Enter' && event.target.matches('[data-field],[data-sc=name]')) {
+        if (event.key === 'Enter' && event.target.matches('[data-field],[data-sc=name],[data-sc^=offset-]')) {
           event.preventDefault();
           event.target.blur();
         }
@@ -405,73 +419,125 @@ export function openSetEditor(
     },
     listen,
   );
-  const pointer = (e: PointerEvent) => {
-    const r = canvas.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  };
-  canvas.addEventListener(
-    'pointerdown',
-    (e) => {
-      if (e.button !== 0 || drag) return;
-      const { x, y } = pointer(e);
-      const handle = plot.handles.find((t) => Math.hypot(t.x - x, t.y - y) < 10);
-      const target = handle
-        ? edit.selected
-        : plot.bounds.find((b) => x > b.x - 4 && x < b.x + b.w + 4 && y > b.y - 4 && y < b.y + b.h + 4)
-            ?.index;
-      if (target === undefined) return;
-      canvas.setPointerCapture(e.pointerId);
-      edit = { ...edit, selected: target };
-      drag = { x, y, id: e.pointerId, start: edit, plot, handle, moved: false };
-      controls();
-      redraw();
-    },
-    listen,
-  );
-  canvas.addEventListener(
-    'pointermove',
-    (e) => {
+  for (const node of [canvas, guides, markers] as Element[]) {
+    node.addEventListener(
+      'pointerdown',
+      (ev) => {
+        const e = ev as PointerEvent;
+        if (e.button !== 0 || drag) return;
+        const r = node.getBoundingClientRect(),
+          x = e.clientX - r.left,
+          y = e.clientY - r.top;
+        const camera = node === guides;
+        const display: PositionView = camera ? perspective() : { plot, view };
+        const selection = (e.target as Element).closest('[data-member]')?.getAttribute('data-member');
+        const mount = selection ? +selection : undefined;
+        const handle =
+          node === canvas ? plot.handles.find((t) => Math.hypot(t.x - x, t.y - y) < 9) : undefined;
+        const bounds = plot.bounds.find(
+          (b) => x > b.x - 4 && x < b.x + b.w + 4 && y > b.y - 4 && y < b.y + b.h + 4,
+        );
+        const support = (e.target as Element).closest('[data-support]')?.getAttribute('data-support');
+        if (!camera && mounts.assigning()) {
+          const project = drawingView(draft(), display);
+          let best = 7,
+            hit = '';
+          for (const f of edit.fixtures) {
+            const pt = project(fixturePoint(f, show.venue));
+            const d = Math.hypot(pt.x - x, pt.y - y);
+            if (d < best) {
+              best = d;
+              hit = f.id;
+            }
+          }
+          if (hit) {
+            try {
+              mounts.pick(hit);
+              redraw();
+              message('Selection updated. Link in place or space evenly.');
+            } catch (err) {
+              message(err, true);
+            }
+            return;
+          }
+          return;
+        }
+        const target = support != null ? +support : handle || node !== canvas ? edit.selected : bounds?.index;
+        if (target === undefined || target < 0) return;
+        mounts.cancel();
+        node.setPointerCapture(e.pointerId);
+        edit = { ...edit, selected: target };
+        if (mount !== undefined) mounts.focus(edit.fixtures[mount].id);
+        drag = {
+          x: e.clientX,
+          y: e.clientY,
+          id: e.pointerId,
+          start: edit,
+          plot,
+          handle,
+          moved: false,
+          mount,
+          view: display,
+          flat: e.shiftKey,
+        };
+        controls();
+        info();
+        redraw();
+      },
+      listen,
+    );
+    node.addEventListener(
+      'pointermove',
+      (ev) => {
+        const e = ev as PointerEvent;
+        if (!drag || drag.id !== e.pointerId) return;
+        const dx = e.clientX - drag.x,
+          dy = e.clientY - drag.y;
+        if (!drag.moved && Math.hypot(dx, dy) < 2) return;
+        const { start, view: projection, mount } = drag;
+        const s = draft(start),
+          p = start.set[start.selected],
+          snap = +$('snap').value;
+        try {
+          if (mount !== undefined) {
+            const f = s.fixtures[mount];
+            const offset = slideFixture(s, p, f, projection, dx, dy, snap);
+            edit = { ...start, fixtures: moveMember(s, start.selected, f.id, offset).fixtures };
+          } else {
+            const q =
+              'angle' in projection
+                ? pieceDrag(s, p, origin(p, s.venue, fixtureMap(start))!, projection, dx, dy, drag.flat, snap)
+                : dragged(p, view, drag.plot.scale, dx, dy, snap, drag.handle);
+            edit = modify(q, start);
+            for (const input of dialog.querySelectorAll<HTMLInputElement>('[data-field]'))
+              input.value = String(+q[input.dataset.field as keyof typeof fields].toFixed(4));
+          }
+          drag.moved = true;
+          mounts.offsets();
+          if (status.classList.contains('sc-error')) info();
+          refresh();
+        } catch (err) {
+          message(err, true);
+        }
+      },
+      listen,
+    );
+    const stop = (ev: Event) => {
+      const e = ev as PointerEvent;
       if (!drag || e.pointerId !== drag.id) return;
-      const { x, y } = pointer(e);
-      const dx = x - drag.x,
-        dy = y - drag.y;
-      if (!drag.moved && Math.hypot(dx, dy) < 2) return;
-      const p = dragged(
-        drag.start.set[drag.start.selected],
-        view,
-        drag.plot.scale,
-        dx,
-        dy,
-        +$('snap').value,
-        drag.handle,
-      );
-      const next = modify(p, drag.start);
-      try {
-        validateSet(next.set, show.venue);
-      } catch (e) {
-        message(e, true);
-        return;
+      const d = drag;
+      drag = undefined;
+      const issue = status.classList.contains('sc-error') ? status.textContent : '';
+      if (d.moved && e.type === 'pointerup') replace(edit, d.start);
+      else {
+        edit = d.start;
+        render();
       }
-      edit = next;
-      drag.moved = true;
-      for (const input of dialog.querySelectorAll<HTMLInputElement>('[data-field]'))
-        input.value = String(+p[input.dataset.field as keyof typeof fields].toFixed(4));
-      refresh();
-    },
-    listen,
-  );
-  const stop = (e: PointerEvent) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    const d = drag;
-    drag = undefined;
-    if (d.moved && e.type === 'pointerup') replace(edit, d.start);
-    else {
-      edit = d.start;
-      render();
-    }
-  };
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
-    canvas.addEventListener(type, stop, listen);
+      if (issue) message(issue, true);
+    };
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+      node.addEventListener(type, stop, listen);
+  }
   dialog.addEventListener(
     'cancel',
     (e) => {
@@ -489,5 +555,6 @@ export function openSetEditor(
   );
   if (!dialog.open) dialog.showModal();
   observer.observe(canvas);
+  observer.observe(guides);
   render();
 }

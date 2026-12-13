@@ -26,7 +26,11 @@ export function stageDrag(
   const x = (a.x + dx - w * 0.5) / c.focal,
     y = (a.y + dy - h * 0.484) / c.focal;
   const ray = (i: number) => c.forward[i] + x * c.right[i] + y * c.down[i];
-  const distance = (start.y * v.height - c.eye[1]) / ray(1);
+  // When the camera is nearly level with the mark, a one-pixel motion can
+  // send it the full depth of the venue. Require an elevated view instead.
+  const rise = start.y * v.height - c.eye[1];
+  if (Math.abs(rise) < 0.01 * Math.max(v.width, v.depth, v.height)) return;
+  const distance = rise / ray(1);
   if (!Number.isFinite(distance) || distance < c.near || distance > c.far) return;
   return {
     x: clamp((c.eye[0] + ray(0) * distance) / v.width),

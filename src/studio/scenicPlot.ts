@@ -59,20 +59,34 @@ export function drawPlot(
   const pieces = show.set ?? [],
     p = pieces[selected],
     c = p && origin(p, show.venue, fx);
-  const radius = p ? Math.max(p.width, p.height, p.depth) : 1;
   const focus = detail && c;
-  const scale =
-    hold?.scale ??
-    Math.max(
-      0.001,
-      focus ? (Math.min(w, h) * 0.72) / radius : Math.min((w - 44) / dims[u], (h - 44) / dims[v]),
-    );
+  // Fit the selected local box in this projection. Include the lamps, even
+  // when an imported line was linked in place outside its support's bounds.
+  let spanX = dims[u],
+    spanY = dims[v];
+  if (focus && !hold) {
+    const axis = transform(p, focus);
+    spanX = spanY = 0.1;
+    const include = (q: Point3) => {
+      spanX = Math.max(spanX, Math.abs(q[u] - focus[u]) * 2);
+      spanY = Math.max(spanY, Math.abs(q[v] - focus[v]) * 2);
+    };
+    for (const a of [-0.5, 0.5])
+      for (const b of [-0.5, 0.5])
+        for (const r of [-0.5, 0.5]) include(axis(a * p.width, b * p.height, r * p.depth));
+    for (const id of p.hung ?? []) {
+      const f = fx.get(id);
+      if (f) include([f.x * dims[0], (1 - f.y) * dims[1], f.depth * dims[2]]);
+    }
+  }
+  const scale = hold?.scale ?? Math.max(0.001, Math.min((w - 50) / spanX, (h - 54) / spanY));
   const left = hold?.left ?? w / 2 - scale * (focus ? focus[u] : dims[u] / 2);
   const bottom = hold?.bottom ?? h / 2 + scale * (focus ? focus[v] : dims[v] / 2);
   const plot: Plot = { left, bottom, scale, handles: [], bounds: [] };
   const x = (q: Point3) => left + q[u] * scale,
     y = (q: Point3) => bottom - q[v] * scale;
-  const step = 10 ** Math.ceil(Math.log10(9 / scale));
+  const base = 10 ** Math.floor(Math.log10(22 / scale));
+  const step = +(base * ([1, 2, 5, 10].find((f) => base * f * scale >= 22) ?? 10)).toPrecision(5);
   ctx.strokeStyle = '#202631';
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -134,6 +148,35 @@ export function drawPlot(
     ctx.strokeStyle = index === selected ? '#78ede0' : '#95a4c373';
     if (index === selected || width < 2 || height < 2) ctx.strokeRect(minX, minY, width, height);
     plot.bounds.unshift({ x: minX, y: minY, w: width, h: height, index });
+  }
+  if (!focus && left > 123) {
+    let lastY = -Infinity;
+    const bars = plot.bounds
+      .filter((b) => pieces[b.index].hung?.length && b.w > b.h && b.y > 4 && b.y < h - 24)
+      .sort((a, b) => a.y - b.y);
+    for (const b of bars) {
+      const y = b.y + b.h / 2;
+      if (y - lastY < 17) continue;
+      lastY = y;
+      const name = pieces[b.index].name;
+      ctx.strokeStyle = b.index === selected ? '#61b5a3' : '#475166';
+      ctx.beginPath();
+      ctx.moveTo(left - 10, y);
+      ctx.lineTo(b.x - 12, y);
+      ctx.stroke();
+      ctx.fillStyle = b.index === selected ? '#79edda' : '#a7b7ce';
+      ctx.font = '12px "Segoe UI",sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(name, left - 17, y + 4, Math.min(160, left - 24));
+      plot.bounds.push({
+        x: left - Math.min(172, left - 6),
+        y: y - 6,
+        w: Math.min(172, left - 6) - 10,
+        h: 12,
+        index: b.index,
+      });
+    }
+    ctx.textAlign = 'left';
   }
   if (c) {
     const axis = transform(p, c);
