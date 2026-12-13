@@ -101,12 +101,13 @@ function schedule(times: Landing[], duration: number) {
  * of the show engine, then integrate a separate yoke for the arrival error.
  * Rates describe the patch, while HeadDrive models Studio's output smoothing.
  * No encoder quantization, live overrides, transport or hardware I/O. */
-export async function travelAudit(
+export async function travelBatches(
   show: Show,
   times: Landing[],
   signal: AbortSignal,
+  complete: (index: number, rows: TravelRow[]) => void,
   probe?: (t: number) => AudioAnalysisFrame,
-): Promise<TravelRow[]> {
+): Promise<void> {
   signal.throwIfAborted();
   const motors: Motor[] = [];
   show.fixtures.forEach((f, i) => {
@@ -114,11 +115,17 @@ export async function travelAudit(
     const m = motor(f, i);
     if (m) motors.push(m);
   });
-  if (!motors.length || !times.length) return [];
+  if (!times.length) return;
+  if (!motors.length) {
+    for (let i = 0; i < times.length; i++) {
+      complete(i, []);
+      signal.throwIfAborted();
+    }
+    return;
+  }
   const stops = schedule(times, show.duration);
   const arrivals = stops.filter((s) => s.ends.length);
   const starts: Start[][] = [];
-  const result: TravelRow[][] = [];
   const engine = new ShowEngine();
   // Keep the entire patch, including disabled fixtures, for transition order,
   // rank, masks, dark-move eligibility and the batten mounting transform.
@@ -173,10 +180,34 @@ export async function travelAudit(
       }
     }
     for (const i of stop.starts) starts[i] = motors.map(({ pan, tilt }) => ({ pan, tilt, time: stop.time }));
-    for (const i of stop.ends)
-      result[i] = motors.map((m, j) => row(m, starts[i][j], i, times[i].at - times[i].go));
+    for (const i of stop.ends) {
+      signal.throwIfAborted();
+      const rows = motors.map((m, j) => row(m, starts[i][j], i, times[i].at - times[i].go));
+      // The caller can aggregate each arrival without retaining another
+      // show-sized matrix of motor starts or raw travel samples.
+      starts[i] = [];
+      complete(i, rows);
+    }
     if (stop.ends.length) next++;
   }
   signal.throwIfAborted();
+}
+
+export async function travelAudit(
+  show: Show,
+  times: Landing[],
+  signal: AbortSignal,
+  probe?: (t: number) => AudioAnalysisFrame,
+): Promise<TravelRow[]> {
+  const result: TravelRow[][] = [];
+  await travelBatches(
+    show,
+    times,
+    signal,
+    (index, rows) => {
+      result[index] = rows;
+    },
+    probe,
+  );
   return result.flat();
 }

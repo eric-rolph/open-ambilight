@@ -1,7 +1,7 @@
 import type { AudioAnalysisFrame } from '../types';
 import { cueAt, type Show } from './model';
 import { frameTimes, type Study, type Placement } from './referenceScore';
-import { travelAudit, type TravelRow } from './travelAudit';
+import { travelBatches, type TravelRow } from './travelAudit';
 import { csv } from './tourData';
 import { cueDuration } from './transition';
 import { laneBounds, wallWindow } from './timingDesk';
@@ -39,14 +39,31 @@ export async function checkTravel(
     const q = show.cues[cueAt(show.cues, t.at)];
     return { at: t.at, go: q.time };
   });
-  const rows = await travelAudit(show, times, signal, probe);
-  const groups: TravelCheck[][] = times.map(() => []);
+  const landings: Landing[] = [];
+  await travelBatches(
+    show,
+    times,
+    signal,
+    (i, rows) => {
+      landings[i] = assessLanding(show, { ...times[i], index: i }, rows);
+    },
+    probe,
+  );
+  return { landings, show, study };
+}
+
+/** Use the native desk clocks for both show and reference reports. A caller's
+ * row index can be a source look number or a sparse cue selection. */
+export function assessLanding(
+  show: Show,
+  t: Pick<Landing, 'go' | 'at' | 'index'>,
+  rows: TravelRow[],
+): Landing {
+  const cue = show.cues[cueAt(show.cues, t.at)];
+  const span = cueDuration(cue);
+  const checks: TravelCheck[] = [];
   for (const r of rows) {
     const f = show.fixtures[r.fixture];
-    // Read the compiled native clocks. Studio edits can override the
-    // source score with delays, separate pan/tilt parts or a group wave.
-    const cue = show.cues[cueAt(show.cues, times[r.index].at)];
-    const span = cueDuration(cue);
     let late = 0,
       window = r.available;
     for (const axis of ['pan', 'tilt'] as const) {
@@ -65,32 +82,28 @@ export async function checkTravel(
       );
     }
     const lag = Math.max(r.panError, r.tiltError);
-    groups[r.index].push({
+    checks.push({
       ...r,
+      index: t.index,
       window,
       late,
       lag,
       issue: r.clipped || lag > angleTolerance || late > 0.00001,
     });
   }
-  const landings = times.map((t, index) => {
-    const checks = groups[index];
-    checks.sort(
-      (a, b) =>
-        Number(b.clipped) - Number(a.clipped) || b.late - a.late || b.lag - a.lag || a.fixture - b.fixture,
-    );
-    return {
-      ...t,
-      index,
-      checks,
-      lag: peak(checks, (c) => c.lag),
-      late: peak(checks, (c) => c.late),
-      issues: checks.filter((c) => c.issue).length,
-      clipped: checks.filter((c) => c.clipped).length,
-      measured: checks.filter((c) => c.measured).length,
-    };
-  });
-  return { landings, show, study };
+  checks.sort(
+    (a, b) =>
+      Number(b.clipped) - Number(a.clipped) || b.late - a.late || b.lag - a.lag || a.fixture - b.fixture,
+  );
+  return {
+    ...t,
+    checks,
+    lag: peak(checks, (c) => c.lag),
+    late: peak(checks, (c) => c.late),
+    issues: checks.filter((c) => c.issue).length,
+    clipped: checks.filter((c) => c.clipped).length,
+    measured: checks.filter((c) => c.measured).length,
+  };
 }
 
 export function withMotor(study: Study, index: number, motor?: { duration: number; settle: number }) {
@@ -175,68 +188,71 @@ export async function fitTravel(
   }
   return result;
 }
-export function travelCsv(draft: Rehearsal, proposal?: Rehearsal) {
-  const data: (string | number)[][] = [
-    [
-      'Version',
-      'Look',
-      'Name',
-      'Fixture',
-      'Fixture ID',
-      'Fixture name',
-      'Universe',
-      'Address',
-      'GO s',
-      'Arrival s',
-      'Pan from deg',
-      'Pan to deg',
-      'Tilt from deg',
-      'Tilt to deg',
-      'Pan deg/s',
-      'Tilt deg/s',
-      'Settle s',
-      'Timing basis',
-      'Travel window s',
-      'Rate minimum s',
-      'Short s',
-      'Simulated pan error deg',
-      'Simulated tilt error deg',
-      'Clipped',
-      'Review',
-    ],
+export const travelColumns = [
+  'Version',
+  'Look',
+  'Name',
+  'Fixture',
+  'Fixture ID',
+  'Fixture name',
+  'Universe',
+  'Address',
+  'GO s',
+  'Arrival s',
+  'Pan from deg',
+  'Pan to deg',
+  'Tilt from deg',
+  'Tilt to deg',
+  'Pan deg/s',
+  'Tilt deg/s',
+  'Settle s',
+  'Timing basis',
+  'Travel window s',
+  'Rate minimum s',
+  'Short s',
+  'Simulated pan error deg',
+  'Simulated tilt error deg',
+  'Clipped',
+  'Review',
+];
+export function travelFields(show: Show, row: Landing, r: TravelCheck) {
+  const f = show.fixtures[r.fixture];
+  return [
+    r.fixture + 1,
+    f.id,
+    f.name,
+    f.dmxUniverse,
+    f.dmxChannel,
+    row.go,
+    row.at,
+    round(r.startPan),
+    round(r.targetPan),
+    round(r.startTilt),
+    round(r.targetTilt),
+    f.panRate ?? '',
+    f.tiltRate ?? '',
+    f.settleSeconds ?? '',
+    r.measured ? 'Entered' : 'Estimated',
+    round(r.window),
+    round(r.rateSeconds),
+    round(r.late),
+    round(r.panError),
+    round(r.tiltError),
+    r.clipped ? 'Yes' : 'No',
+    r.issue ? 'Yes' : '',
   ];
+}
+export function travelCsv(draft: Rehearsal, proposal?: Rehearsal) {
+  const data: (string | number)[][] = [travelColumns];
   for (const result of proposal ? [draft, proposal] : [draft]) {
     for (const row of result.landings.slice(1))
-      for (const r of row.checks) {
-        const f = result.show.fixtures[r.fixture];
+      for (const r of row.checks)
         data.push([
           result === draft ? 'Draft' : 'Proposal',
           row.index + 1,
           result.study.frames[row.index].label,
-          r.fixture + 1,
-          f.id,
-          f.name,
-          f.dmxUniverse,
-          f.dmxChannel,
-          row.go,
-          row.at,
-          round(r.startPan),
-          round(r.targetPan),
-          round(r.startTilt),
-          round(r.targetTilt),
-          f.panRate ?? '',
-          f.tiltRate ?? '',
-          f.settleSeconds ?? '',
-          r.measured ? 'Entered' : 'Estimated',
-          round(r.window),
-          round(r.rateSeconds),
-          round(r.late),
-          round(r.panError),
-          round(r.tiltError),
-          r.clipped ? 'Yes' : 'No',
-          r.issue ? 'Yes' : '',
+          ...travelFields(result.show, row, r),
         ]);
-      }
   }
   return csv(data);
 }
