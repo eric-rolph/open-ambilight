@@ -1,3 +1,6 @@
+import { mountMotors } from './motorPanel';
+import { hasMotor } from './fixtureRates';
+import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
 import { mountParts } from './partsPanel';
 import { cueDuration, type DetailLane } from './transition';
 import { banks, editIndividuals, timingSource, type Bank } from './individualTime';
@@ -53,7 +56,7 @@ import './timingPanel.css';
 
 type Track = { buffer?: AudioBuffer; bpm: number; offset: number; sensitivity: number; title: string };
 const panels = ['look', 'fx', 'parts', 'ai', 'file'] as const;
-const views = ['attributes', 'groups', 'individual', 'parallel', 'trace'] as const;
+const views = ['attributes', 'groups', 'individual', 'parallel', 'trace', 'travel'] as const;
 type View = (typeof views)[number];
 type Part = 'start' | 'end' | 'move';
 export function openTiming(
@@ -61,7 +64,7 @@ export function openTiming(
   index: number,
   apply: (show: Show, i: number) => void,
   track: Track,
-  startIndividual: boolean | number[] | 'parts' = false,
+  startIndividual: boolean | number[] | 'parts' | 'travel' = false,
 ) {
   if (!source.fixtures.length) throw Error('Add fixtures first.');
   const monitor = new TourMonitor(source.bpm, source.duration, track.buffer);
@@ -79,7 +82,8 @@ export function openTiming(
   const duration = () => cueDuration(q());
   const back: Show[] = [],
     next: Show[] = [];
-  let original = false,
+  let motorPreview = false,
+    original = false,
     running = true,
     audible = false,
     at = q().time,
@@ -298,7 +302,7 @@ export function openTiming(
         ),
       0,
     );
-    button('cm-save').disabled = !n;
+    button('cm-save').disabled = !n || motorPreview;
     set('cm-tally', n ? n + (n === 1 ? ' cue changed' : ' cues changed') : '');
     button('cm-undo').disabled = !back.length;
     button('cm-redo').disabled = !next.length;
@@ -335,6 +339,11 @@ export function openTiming(
   const nodes = new Map<Row, HTMLElement>();
   const spans = new Map<Row, Window>();
   function draw() {
+    if (tab === 'travel') {
+      motors.refresh();
+      stamp = 0;
+      return;
+    }
     if (tab === 'parallel') {
       parts.refresh();
       if (!el('tm-ai-panel').hidden) refreshRequest();
@@ -487,12 +496,27 @@ export function openTiming(
   }
   function view(mode: View) {
     stopJob();
+    const returning = tab === 'travel' && mode !== 'travel';
     tab = mode;
+    const travel = mode === 'travel';
+    root.classList.toggle('mt-view', travel);
+    root.querySelector<HTMLElement>('.tm-common')!.hidden = travel;
+    if (travel) {
+      stopJob();
+      for (const k of panels) {
+        pressed('tm-' + k, false);
+        el('tm-' + k + '-panel').hidden = true;
+      }
+      root.querySelector('.cm-scroll')!.scrollTop = 0;
+      el('it-live').hidden = true;
+    }
+    motors.open(travel);
+    if (returning && mode !== 'parallel' && mode !== 'individual') switchTab('look');
     el('it-bank-wrap').hidden = !individualMode();
     root.classList.toggle('it-details', individualMode());
     root.classList.toggle('pt-view', mode === 'parallel');
     el('pt-chart').hidden = el('pt-foot').hidden = mode !== 'parallel';
-    el('tm-schedule').hidden = mode === 'parallel';
+    el('tm-schedule').hidden = travel || mode === 'parallel';
     if (mode === 'parallel') switchTab('parts');
     else if (mode === 'individual') switchTab('fx');
     else if (!el('tm-fx-panel').hidden || !el('tm-parts-panel').hidden) switchTab('look');
@@ -507,10 +531,10 @@ export function openTiming(
       .join('');
     box.querySelectorAll<HTMLElement>('[data-row]').forEach((n) => nodes.set(n.dataset.row as Row, n));
     box.classList.toggle('tm-trace', mode === 'trace');
-    el('tm-fields').hidden = mode === 'trace' || mode === 'parallel';
+    el('tm-fields').hidden = travel || mode === 'trace' || mode === 'parallel';
     el('tm-inspect').hidden = mode !== 'trace';
     input('tm-measure').closest('label')!.hidden = el('tm-reading').hidden = mode !== 'trace';
-    input('tm-snap').closest('label')!.hidden = mode === 'trace';
+    input('tm-snap').closest('label')!.hidden = travel || mode === 'trace';
     updateFixture();
     fields();
     ruler();
@@ -587,6 +611,7 @@ export function openTiming(
     );
   }
   function switchTab(id: (typeof panels)[number]) {
+    if (tab === 'travel') view('attributes');
     if (id === 'fx' && tab !== 'individual') {
       view('individual');
       return;
@@ -722,6 +747,41 @@ export function openTiming(
       view('individual');
     },
   });
+  const demo = music ? undefined : new Nightfall(Math.round(source.bpm));
+  const motors = mountMotors(root, {
+    signal,
+    draft: () => draft,
+    index: () => i,
+    probe: music ?? ((t) => demo!.analysis((t * NIGHTFALL_LENGTH) / source.duration, 1)),
+    freeze,
+    jump: (n, t) => {
+      freeze();
+      choose(n);
+      seekSeconds(t);
+    },
+    inspect: (n) => {
+      put('tm-fixture', n);
+      put('it-bank', 'position');
+      row = 'pan';
+      view('trace');
+    },
+    revise,
+    compare: (preview) => {
+      motorPreview = preview;
+      set('cm-before', preview ? 'Draft' : 'Original');
+      set('cm-after', preview ? 'Proposal' : 'Draft');
+      for (const id of ['cm-before', 'cm-after']) {
+        button(id).setAttribute('aria-label', el(id).textContent!);
+        button(id).title = el(id).textContent!;
+      }
+      compare(false);
+      stats();
+    },
+    say,
+  });
+  button('tm-travel').hidden =
+    !source.fixtures.some((f) => f.enabled && hasMotor(f)) && startIndividual !== 'travel';
+  bind('tm-rehearse', () => view('travel'));
   function refreshRequest() {
     const selection = selectionText();
     set('it-request-label', selection ? 'Selection · ' + selection : 'Choose fixtures for a targeted edit.');
@@ -773,7 +833,7 @@ export function openTiming(
   const wave = Array.from(el('tm-wave').children) as HTMLElement[];
   const hand = el('tm-hand');
   function close() {
-    if ((!button('cm-save').disabled || job) && !confirm('Discard the timing draft?')) return;
+    if ((!button('cm-save').disabled || motorPreview || job) && !confirm('Discard the timing draft?')) return;
     root.close();
   }
   bind('cm-close', close);
@@ -1177,7 +1237,9 @@ export function openTiming(
     { once: true },
   );
   root.showModal();
-  if (startIndividual === 'parts') {
+  if (startIndividual === 'travel') {
+    view('travel');
+  } else if (startIndividual === 'parts') {
     put('tm-snap', 'quarter');
     view('parallel');
   } else if (startIndividual) {
@@ -1196,11 +1258,13 @@ export function openTiming(
   resize.observe(el('tm-axis'));
   resize.observe(el('pt-axis'));
   say(
-    startIndividual === 'parts'
-      ? 'Drag a part or its edges · Open Fine timing to edit individual fixtures.'
-      : startIndividual
-        ? 'Dashed bars inherit timing. Drag a bar to override the selected fixtures.'
-        : 'Drag a bar to move it · Choose Fixtures for individual timing',
+    startIndividual === 'travel'
+      ? 'Check the draft at every arrival. Select a fixture to inspect its timing.'
+      : startIndividual === 'parts'
+        ? 'Drag a part or its edges · Open Fine timing to edit individual fixtures.'
+        : startIndividual
+          ? 'Dashed bars inherit timing. Drag a bar to override the selected fixtures.'
+          : 'Drag a bar to move it · Choose Fixtures for individual timing',
   );
   return (now: number) => {
     const { a, span } = limit();
@@ -1252,7 +1316,7 @@ export function openTiming(
       });
     }
     return {
-      show: original ? source : draft,
+      show: motorPreview ? (original ? draft : (motors.preview() ?? draft)) : original ? source : draft,
       index: n,
       at,
       fixture:

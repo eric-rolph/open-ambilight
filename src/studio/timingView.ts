@@ -1,3 +1,5 @@
+import { mtDock, mtSide } from './motorView';
+import { hasMotor } from './fixtureRates';
 import { icon, esc, pad, clock, opts, type Icon } from './ui';
 import { roles, groups, type Show } from './model';
 import { orders, available, lanes, inks, readRow, nameOf, inkOf, isLane, type Row } from './timingDesk';
@@ -49,6 +51,7 @@ export function timingView(s: Show, local: boolean, listen: boolean, title: stri
     plan: 'Top plot',
     pixels: 'Pixels',
   };
+  const motors = s.fixtures.some((f) => f.enabled && hasMotor(f));
   const demos = { ...presets, score: 'Score cue' };
   const phrase = s.cues.map((q, i) => [
     i,
@@ -76,6 +79,7 @@ export function timingView(s: Show, local: boolean, listen: boolean, title: stri
  <div class="cm-title"><label>Incoming cue${select('tm-current', 'Incoming cue', Object.fromEntries(phrase), '0')}</label><div id="cm-description"></div></div>
  <div class="cm-tabs">${b('tm-look', 'Design', 'SlidersHorizontal') + b('tm-fx', 'Fixtures', 'Spotlight') + b('tm-parts', 'Parts', 'Layers') + b('tm-ai', local ? 'AI' : 'Direct', 'Sparkles') + b('tm-file', 'Share', 'FolderOpen')}</div>
  <div class="cm-scroll">
+ ${mtSide}
  <div class="tm-common">
  <div class="tm-targets"><label>Edit${select('tm-batch', 'Which cues to change', { cue: 'This cue', section: 'Same section', phrase: 'Same phrase', range: 'Cue range', song: 'All cues' }, 'cue')}</label><span id="tm-count"></span></div>
  <div class="cm-pair" id="tm-range" hidden><label>First cue${num('tm-first', 'First cue', s.cues.length, 1, '1')}</label><label>Last cue${num('tm-last', 'Last cue', s.cues.length, 1, '1')}</label></div>
@@ -142,6 +146,7 @@ export function timingView(s: Show, local: boolean, listen: boolean, title: stri
  ${b('pt-example', 'Retime a part', 'Layers', 'cm-box', 'Prepare a part timing example for the current cue')}
  <label>Timing commands<textarea id="tm-lines" rows="5" spellcheck="false" placeholder="fade 4 beats&#10;wave left 40&#10;lane up 50 100 smooth"></textarea></label>
  ${b('tm-run', 'Preview on selection', 'Play', 'cm-main')}
+ ${motors ? b('tm-rehearse', 'Check draft motor timing', 'Gauge', 'cm-box') : ''}
  <details><summary>Command reference</summary><p>Place preset first to replace timing. Use classic, drift, sweep, split, bloom, chase, snap, settle or score. Omit it to keep other lanes.</p><p>fade 4 beats or fade 2 seconds. wave left 40 starts on the left with 40% stagger. Orders include ${Object.keys(orders).join(', ')}.</p>
  <p>fixture 1-6 iris 20 70 smooth runs the iris from 20% to 70% of the entire fade. Enter seconds or beats as 0.1s 0.4s or 0b 1b. Use up, down, color, position, beam, pan, tilt, zoom, iris, frost, framing or gobo. Use fixture 2 pan clear to release pan, or fixture 2 all clear to release every row. Use fixture 1-6 pan score for musical timing. For a wave, fixture 1-6 pan fan left 45 spreads starts across 45% of the fade. Individual windows use the assigned part’s duration when present. Classic clears parts and individual timing.</p>
  <p>part 1 1-6 pan,tilt 0.5s 4s smooth name Cross stage creates or replaces part 1. Use a group or all in place of fixture numbers. Each fixture attribute can belong to only one part. Use part 1 time 1s 3s to change its delay and duration. Use part 1 clear to remove it. Use part score to replace parts using the music.</p>
@@ -157,10 +162,11 @@ export function timingView(s: Show, local: boolean, listen: boolean, title: stri
  ${b('tm-csv', 'Timing sheet · CSV', 'FileText', 'cm-box')}
  </div></div></div>
  <div class="cm-dock tm-dock">
- <div class="tm-modes"><div class="cm-segment">${b('tm-attributes', 'Attributes') + b('tm-groups', 'Groups') + b('tm-individual', 'Fixtures') + b('tm-parallel', 'Parts') + b('tm-trace', 'Inspect')}</div><div id="it-bank-wrap" hidden>${select('it-bank', 'Fixture timing lanes', { levels: 'Main', position: 'Position', optics: 'Beam' }, 'levels')}<span id="it-id"></span></div><span id="tm-elapsed"></span><span class="cm-flex"></span>
+ <div class="tm-modes"><div class="cm-segment">${b('tm-attributes', 'Attributes') + b('tm-groups', 'Groups') + b('tm-individual', 'Fixtures') + b('tm-parallel', 'Parts') + b('tm-trace', 'Inspect') + b('tm-travel', 'Motors', undefined, '', 'Check motor arrivals across the draft')}</div><div id="it-bank-wrap" hidden>${select('it-bank', 'Fixture timing lanes', { levels: 'Main', position: 'Position', optics: 'Beam' }, 'levels')}<span id="it-id"></span></div><span id="tm-elapsed"></span><span class="cm-flex"></span>
  <span id="tm-reading" hidden></span><label hidden>Units${select('tm-measure', 'Inspect units', { seconds: 'Sec', beats: 'Beats', percent: '%' }, 'seconds')}</label>
  <label>Snap${select('tm-snap', 'Snap when dragging', { '0': 'Free', '.01': '1%', '.05': '5%', '.1': '10%', quarter: '¼ beat', beat: '1 beat' }, '.05')}</label>
  </div>
+ ${mtDock}
  <div id="pt-chart" hidden><div id="pt-axis"><div id="pt-scale"></div><i id="pt-hand"></i><i id="pt-limit" hidden></i></div><div id="pt-rows"></div></div>
  <div id="pt-foot" hidden><b id="pt-tag"></b><span id="pt-summary"></span><span class="cm-flex"></span>${b('pt-seek', 'Start', 'SkipBack', 'cm-box', 'Seek to part start') + b('pt-finish', 'End', 'SkipForward', 'cm-box', 'Seek to part end')}</div>
  <div class="tm-schedule" id="tm-schedule"><div id="tm-axis"><div id="tm-scale"></div><i id="tm-hand"></i></div><div id="tm-rows"></div></div>

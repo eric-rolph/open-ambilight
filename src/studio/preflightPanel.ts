@@ -1,3 +1,4 @@
+import { hasMotor } from './fixtureRates';
 import { preflight, type PreflightItem } from './preflight';
 import type { Show } from './model';
 import type { Patch } from './patch';
@@ -73,6 +74,19 @@ export function openPreflight(s: Show, p: Patch, allowCueJump = true) {
     <button type="button" class="box" id="preflightExport" title="Save full report as text">${icon('Download')} Export</button></div>
     <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">${counts}</div>
     ${allowCueJump ? '' : '<small>Editing links are hidden during a set, active output or timecode chase.</small>'}
+    ${
+      allowCueJump && s.cues.length > 1 && s.fixtures.some((f) => f.enabled && hasMotor(f))
+        ? '<div class="row">' +
+          btn(
+            'motorAudit',
+            'Gauge',
+            'Rehearse motors',
+            'Simulate movement across the whole cue list',
+            'box',
+          ) +
+          '<small>Check pan, tilt and settling time across the show.</small></div>'
+        : ''
+    }
     ${body}`,
     true,
   );

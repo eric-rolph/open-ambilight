@@ -199,7 +199,8 @@ const motorExample = exampleType === 'travel';
 const refExample = exampleType === 'reference' || motorExample;
 const film = filmKey(options.get('study'));
 const partExample = exampleType === 'parts';
-const timingExample = exampleType === 'timing' || individualExample || partExample;
+const motorsExample = exampleType === 'motors';
+const timingExample = exampleType === 'timing' || individualExample || partExample || motorsExample;
 const motionStudy = exampleType === 'motion';
 const frameExample = exampleType === 'framing';
 const beamExample = exampleType === 'beams' || frameExample;
@@ -269,6 +270,7 @@ function boot(study = false) {
   }
   if (syncExample)
     return syncStudy(stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show));
+  if (motorsExample) return packageDemo(balanceDemo().show);
   if (motorExample) return travelStudy(packageDemo(balanceDemo().show));
   if (refExample) return film === 'play' ? createShow('theatre') : packageDemo(balanceDemo().show);
   if (markExample)
@@ -1874,6 +1876,7 @@ function editProduction(
   paletteIndex?: number,
   initialOptic?: 'iris' | 'frost',
   timingIds?: string[],
+  checkMotors = false,
 ) {
   notLive();
   if (chase) throw Error('Stop timecode chase before editing the production.');
@@ -2141,7 +2144,7 @@ function editProduction(
           selectedIndex,
           save,
           trackSettings,
-          targets ?? (individualExample || (base.cues[selectedIndex].transition?.parts ? 'parts' : false)),
+          checkMotors ? 'travel' : targets ?? (individualExample || (base.cues[selectedIndex].transition?.parts ? 'parts' : false)),
         ),
       );
     }
@@ -2724,6 +2727,7 @@ async function act(action: string) {
       'sync',
       'ltc',
       'timing',
+      'motorAudit',
       'marks',
       'reference',
       'balance',
@@ -2863,6 +2867,8 @@ async function act(action: string) {
       const ids = selectedFixture() ? [selected] : layerSelection(s, active());
       return editProduction('timing', current, undefined, ids);
     }
+    case 'motorAudit':
+      return editProduction('timing', undefined, undefined, undefined, true);
     case 'timing':
       return editProduction('timing', v ? i : undefined);
     case 'motion':
@@ -4324,6 +4330,9 @@ else if (arcExample && !autoBenchmark) {
     editProduction(
       markExample ? 'marks' : 'timing',
       Number.isInteger(requested) && s.cues[requested] ? requested : 0,
+      undefined,
+      undefined,
+      motorsExample,
     ),
   );
 } else if (motionStudy && !autoBenchmark) {

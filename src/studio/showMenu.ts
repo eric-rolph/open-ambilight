@@ -197,6 +197,7 @@ const groups: { name: string; items: Command[] }[] = [
         '',
         'preflight verify errors warnings',
       ],
+      ['motorAudit', 'Gauge', 'Motor rehearsal', 'Check pan and tilt at each cue', '', 'timing travel late arrival movers rehearsal lag speed settle'],
       [
         'packages',
         'FolderOpen',
@@ -316,16 +317,16 @@ function phaseGroups(key: Phase) {
     draft: [
       ['01 · Layout', 'venue', 'buildSet', 'files', 'legacy'],
       ['02 · Lighting', 'profiles', 'patchStudio', 'circuits', 'tour'],
-      ['03 · Review', 'preflight', 'changes', 'packages'],
+      ['03 · Review', 'preflight', 'motorAudit', 'changes', 'packages'],
     ],
     program: [
       ['01 · Create', 'models', 'conduct', 'assist', 'arc', 'reference'],
       ['02 · Refine', 'palettes', 'motion', 'balance', 'fx', 'media'],
-      ['03 · Rehearse', 'sync', 'timing', 'marks', 'stackEdit', 'setlist', 'changes'],
+      ['03 · Rehearse', 'sync', 'timing', 'motorAudit', 'marks', 'stackEdit', 'setlist', 'changes'],
     ],
     prep: [
       ['01 · Check the rig', 'preflight', 'circuits', 'patchStudio', 'tour'],
-      ['02 · Rehearse', 'stackEdit', 'timing', 'marks', 'sync', 'setlist'],
+      ['02 · Rehearse', 'stackEdit', 'timing', 'motorAudit', 'marks', 'sync', 'setlist'],
       ['03 · Handoff', 'independent', 'changes', 'files', 'packages'],
     ],
   };
