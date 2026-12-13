@@ -170,6 +170,9 @@ function pathFor(layer: Layer, f: Fixture) {
 }
 
 const pathPriority = 16;
+// Keep tracking intent out of saved aims. A cue fade, mark or live pickup
+// that replaces the target loses the association and uses normal damping.
+const tracking = new WeakMap<Aim, NonNullable<Layer['focusPath']>>();
 export function movementPriority(l: Layer, canFollow = true) {
   if (canFollow && l.focusPath?.active && !isHousePath(l.movement)) return pathPriority;
   const explicit = l.point || (l.movement && l.movement !== 'auto');
@@ -236,7 +239,10 @@ export function targetPose(
     if (!saved) {
       const solve = chosen.pathAim ?? focusPathFrame(l.focusPath!, time - cue.time);
       const aim = solve(f, v);
-      if (aim) Object.assign(out, aim);
+      if (aim) {
+        Object.assign(out, aim);
+        tracking.set(out, l.focusPath!);
+      }
     }
     return out;
   }
@@ -518,11 +524,26 @@ export class HeadDrive {
   private panRate = 0;
   private tiltRate = 0;
   private clock?: number;
+  private priorPath?: Layer['focusPath'];
+  private priorPan = 0;
+  private priorTilt = 0;
   constructor(private position: Aim) {}
 
   update(goal: Aim, now: number | undefined) {
     const prior = this.clock;
     this.clock = now;
+    // Follow the velocity of a continuous recorded move. Damping against
+    // zero velocity trails a walking performer even at constant speed.
+    // A seek, hard cut, new path or paused frame starts without a lead.
+    const path = tracking.get(goal);
+    const elapsed = (now ?? 0) - (prior ?? 0);
+    const continuous = path && path === this.priorPath && elapsed > 1e-5 && elapsed <= 0.1;
+    const vp = continuous ? (goal.pan - this.priorPan) / elapsed : 0;
+    const vt = continuous ? (goal.tilt - this.priorTilt) / elapsed : 0;
+    const follow = continuous && Math.abs(vp) <= panSpeed && Math.abs(vt) <= 115;
+    this.priorPan = goal.pan;
+    this.priorTilt = goal.tilt;
+    this.priorPath = path;
     if (prior === undefined || now === undefined) {
       this.panRate = this.tiltRate = 0;
       return (this.position = goal);
@@ -534,8 +555,10 @@ export class HeadDrive {
       next.zoom = old.zoom + (goal.zoom - old.zoom) * (1 - Math.exp(-dt * 11));
     while (dt > 0) {
       const h = Math.min(dt, 1 / 120);
-      const ap = (goal.pan - next.pan) * 196 - this.panRate * 28;
-      const at = (goal.tilt - next.tilt) * 225 - this.tiltRate * 30;
+      const ap =
+        (goal.pan - next.pan - (follow ? vp * dt : 0)) * 196 + ((follow ? vp : 0) - this.panRate) * 28;
+      const at =
+        (goal.tilt - next.tilt - (follow ? vt * dt : 0)) * 225 + ((follow ? vt : 0) - this.tiltRate) * 30;
       this.panRate = clamp(this.panRate + clamp(ap, -830, 830) * h, -panSpeed, panSpeed);
       this.tiltRate = clamp(this.tiltRate + clamp(at, -630, 630) * h, -115, 115);
       next.pan = clamp(next.pan + this.panRate * h, -180, 180);
