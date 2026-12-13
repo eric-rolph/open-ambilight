@@ -6,6 +6,7 @@
 import { DOMParser, onWarningStopParsing, type Element } from '@xmldom/xmldom';
 import { unzipSync } from 'fflate';
 import { gdtfOptics, incompatibleOptics } from './gdtfOptics';
+import { gdtfFrame } from './gdtfFrame';
 import type { Channel, ChannelRole, Personality } from './personalities';
 
 const MiB = 1024 * 1024;
@@ -211,6 +212,7 @@ function gdtfMode(fixture: Element, mode: Element, incompatible: ReadonlySet<str
   const slots = new Map<number, Slot>();
   const channels = children(child(mode, 'DMXChannels'), 'DMXChannel');
   const optics = gdtfOptics(mode, channels, incompatible);
+  const framing = refs.has('Head') ? undefined : gdtfFrame(fixture, mode, channels, incompatible);
   for (const node of channels) {
     const offset = attr(node, 'Offset');
     if (!offset || offset === 'None') continue; // virtual dimmer etc.
@@ -254,6 +256,7 @@ function gdtfMode(fixture: Element, mode: Element, incompatible: ReadonlySet<str
           name,
           role: i === 0 ? role : i === 1 ? fineRole(role) : 'off',
           ...(!instances ? optics.get(node) : undefined),
+          ...framing?.get(node),
           pixel: key,
           sourceKey: String(index),
           fineOf: i === 1 ? String(offsets[0] + base) : undefined,

@@ -1,8 +1,11 @@
 import './revision.css';
 import { isLauncher } from './audio';
 import { suggestRevision } from './creativeEdit';
+import { attributes } from './library';
+import { sameFrame } from './framing';
 import {
   type Cue,
+  type Fixture,
   type Layer,
   type Colors,
   effects,
@@ -15,6 +18,8 @@ import {
 import { dialog, open, opts, esc, icon, field, clock } from './ui';
 import {
   parseRevision,
+  layerFrames,
+  framingChanges,
   validateRevision,
   targets,
   reviseCues,
@@ -31,6 +36,7 @@ const samples = [
   ['Pull back', '30% dimmer, half speed, hold focus.'],
   ['Iris reveal', 'Iris 100%, frost 0%, fade 1.2s.'],
   ['Diffuse wash', 'Frost 70%, zoom 30, fade 2s.'],
+  ['Portrait cut', 'Frame portrait, blade top 18%, frame rotate -8°, fade 1.5s.'],
   ['Tilt wall', 'Crimson and red, tilt curtain, tilt wave, phase 70%.'],
 ];
 const caption: Record<keyof Revision, string> = {
@@ -49,6 +55,7 @@ const caption: Record<keyof Revision, string> = {
   iris: 'Iris diameter',
   frost: 'Frost diffusion',
   gobo: 'Gobo',
+  framing: 'Framing blades',
   fade: 'Cue fade',
   levelFactor: 'Intensity',
   speedFactor: 'Speed',
@@ -75,6 +82,7 @@ function display(prop: keyof Revision, value: unknown) {
 
 export function reviewEdits(
   cues: Cue[],
+  fixtures: Fixture[],
   start: number,
   initial: number,
   audition: (c?: Cue) => void,
@@ -184,7 +192,13 @@ export function reviewEdits(
     review(edit, rows, true);
   }
   function review(edit: Revision, rows: ReturnType<typeof pick>, scroll: boolean) {
-    const proposed = reviseCues(cues, rows, edit);
+    let proposed: Cue[];
+    try {
+      proposed = reviseCues(cues, rows, edit, fixtures);
+    } catch (e) {
+      report(e instanceof Error ? e.message : 'Check the selected layers.');
+      return;
+    }
     const affected = Array.from(new Set(rows.map((r) => r.cueIndex)));
     let current = affected.includes(start) ? start : affected[0];
     proposal = proposed;
@@ -206,6 +220,13 @@ export function reviewEdits(
         : '';
       const fields = entries
         .map((k) => {
+          if (k === 'framing')
+            return framingChanges(before.layers[j].framing, next.layers[j].framing)
+              .map(
+                (row) =>
+                  `<div><span>${row.label}</span><b>${row.before}</b><span>→</span><b>${row.after}</b></div>`,
+              )
+              .join('');
           const a = get(before, k),
             b = get(next, k);
           if (
@@ -217,7 +238,18 @@ export function reviewEdits(
           return `<div><span>${caption[k]}</span><b>${display(k, a)}</b><span>→</span><b>${display(k, b)}</b></div>`;
         })
         .join('');
-      return source + fields;
+      const oldLayer = before.layers[j],
+        newLayer = next.layers[j];
+      const detachBeam =
+        oldLayer.links?.beam &&
+        attributes.beam.some((k) =>
+          k === 'framing' ? !sameFrame(oldLayer.framing, newLayer.framing) : oldLayer[k] !== newLayer[k],
+        );
+      return (
+        source +
+        fields +
+        (detachBeam ? '<div><span>Beam palette</span><b>Linked</b><span>→</span><b>Detached</b></div>' : '')
+      );
     };
     const edits = rows
       .map(({ cueIndex: i, layerIndex: j }) => ({ i, j, markup: diff(i, j) }))
@@ -281,7 +313,11 @@ export function reviewEdits(
     const first = rows.find((r) => r.cueIndex === start) ?? rows[0];
     const cue = cues[first.cueIndex],
       reference = cue.layers[first.layerIndex],
-      layer = { ...reference, colors: visibleColors(cue, reference) };
+      layer = {
+        ...reference,
+        colors: visibleColors(cue, reference),
+        framing: layerFrames(fixtures)(reference) ?? undefined,
+      };
     const task = (controller = new AbortController());
     generate.disabled = true;
     generate.textContent = 'Preparing changes…';

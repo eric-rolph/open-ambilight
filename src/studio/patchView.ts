@@ -138,7 +138,7 @@ export function psModel(p: Personality | 'package') {
   const chart = touringChart(p);
   return `<div class="ps-model"><small>${esc(p.manufacturer)}</small><b>${esc(p.name)}</b><p>${esc(p.mode)} · ${p.channels.length} channels · ${p.cells} cell${p.cells === 1 ? '' : 's'}</p>
  ${chart ? `<a href="${esc(chart.url)}" target="_blank" rel="noopener noreferrer">Manufacturer chart ↗</a>` : 'Review imported channel mapping'}
- <details><summary>Channels</summary>${p.channels.map((ch, i) => `<span>${i + 1} · ${esc(ch.name)}<b>${esc(ch.role)}${ch.range ? ' ' + ch.range[0] + '–' + ch.range[1] + ' (' + Math.round(ch.range[2] * 100) + '→' + Math.round(ch.range[3] * 100) + '%)' : ch.value === undefined ? '' : ' ' + ch.value}</b></span>`).join('')}</details></div>`;
+ <details><summary>Channels</summary>${p.channels.map((ch, i) => `<span>${i + 1} · ${esc(ch.name)}<b>${esc(ch.role)}${ch.range ? ' ' + ch.range[0] + '–' + ch.range[1] + ' (' + (ch.role.endsWith('Rot') ? ch.range[2] + '→' + ch.range[3] + '°)' : Math.round(ch.range[2] * 100) + '→' + Math.round(ch.range[3] * 100) + '%)') : ch.value === undefined ? '' : ' ' + ch.value}</b></span>`).join('')}</details></div>`;
 }
 export function psCell(i: number, key: string, label: string, value: string | number) {
   const attr = `data-ps-cell="${i}:${key}" aria-label="${esc(label)} · ${i + 1}"`;

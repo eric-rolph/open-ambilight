@@ -1,3 +1,4 @@
+import { isFrameRole } from './gdtfFrame';
 import { type Fixture, groups, resolveMask, type Show } from './model';
 import { btn, dialog, download, esc, field, input, open, select } from './ui';
 import {
@@ -42,6 +43,15 @@ const names: Record<ChannelRole, string> = {
   focusFine: 'Focus fine',
   iris: 'Iris diameter',
   frost: 'Frost',
+  blade1: 'Top cut',
+  blade2: 'Right cut',
+  blade3: 'Bottom cut',
+  blade4: 'Left cut',
+  blade1Rot: 'Top angle',
+  blade2Rot: 'Right angle',
+  blade3Rot: 'Bottom angle',
+  blade4Rot: 'Left angle',
+  shaperRot: 'Frame rotation',
   shutterOpen: 'Steady shutter',
   optic: 'Held optic',
   wheel: 'Color wheel',
@@ -50,7 +60,8 @@ const names: Record<ChannelRole, string> = {
 };
 // Keep imported range proofs tied to their original slot. The editor can unmap
 // a channel but cannot transfer a different fixture's shutter decision to it.
-const verified = (role: ChannelRole) => role === 'iris' || role === 'frost' || role === 'shutterOpen';
+const verified = (role: ChannelRole) =>
+  isFrameRole(role) || role === 'iris' || role === 'frost' || role === 'shutterOpen';
 const options = Object.fromEntries(
   channelRoles.filter((r) => r !== 'optic' && !verified(r)).map((r) => [r, names[r]]),
 );
@@ -58,6 +69,7 @@ function opticalLabel(ch: Personality['channels'][number]) {
   if (ch.role === 'shutterOpen') return 'Open ' + ch.value;
   if (!ch.range) return '—';
   const [start, end, from, to] = ch.range;
+  if (ch.role.endsWith('Rot')) return start + '–' + end + '<br>' + from + '→' + to + '°';
   return start + '–' + end + '<br>' + Math.round(from * 100) + '→' + Math.round(to * 100) + '%';
 }
 const literal = (r: ChannelRole) => ['fixed', 'gobo', 'wheel', 'optic'].includes(r);
@@ -215,7 +227,7 @@ export class ProfileDesk {
      <div class="pair">${field('Action', select('profileAction', { ...(s.fixtures.length ? { replace: 'Swap listed fixtures' } : {}), add: 'Add new fixtures' }, number ? 'replace' : 'add', 'Action'))}
      <div id="modeTarget"></div></div>
      <label class="check"><input id="profileEnable" type="checkbox">Enable these fixtures now. DMX output requires a separate review and connection.</label>
-     <p>Check every slot against the fixture manual. Imported mappings are drafts. Off sends zero. Steady shutters use the open byte only while lit. Iris and frost show the allowed byte range and physical endpoints. Wheels stay at fixed positions.</p>
+     <p>Check every slot against the fixture manual. Imported mappings are drafts. Off sends zero. Steady shutters use the open byte only while lit. Iris, frost and framing show the allowed byte range and physical endpoints. Wheels stay at fixed positions.</p>
      ${btn('applyProfile', 'Check', 'Apply profile', 'Apply profile', 'primary')}`,
       true,
     );
@@ -251,6 +263,7 @@ export class ProfileDesk {
        <div class="trio">${field('Cells', input('pCells', p.cells, 'Individually controlled cells', 1, 512, 1))}${field('Full pan °', input('pPan', p.panRange, 'Full pan travel', 1, 2160))}${field('Full tilt °', input('pTilt', p.tiltRange, 'Full tilt travel', 1, 2160))}</div>
        <div class="row">${input('slotCount', p.channels.length, 'Channel count', 1, 512, 1)}${btn('resizeSlots', 'Rows3', 'Set slots', 'Set DMX footprint', 'box')}<small>Cell 0 controls all cells</small></div>
        <div class="slot"><small>#</small><small>Channel</small><small>Mapping</small><small>Cell / byte</small></div>
+       ${p.channels.some((ch) => ch.role === 'shaperRot') ? '<p>Check top, right, bottom and left on the installed head. Confirm STANDARD framing mode. Blade collisions are not simulated.</p>' : p.channels.some((ch) => ch.role === 'off' && /^(Blade[1-4](?:A|B|Rot)|ShaperRot)\b/.test(ch.name)) ? '<p>Unverified framing layout. Unmapped channels send zero. Confirm how the head responds before enabling it.</p>' : ''}
        <div class="slots">${controls(p)}</div>`;
     body.querySelectorAll<HTMLSelectElement>('[data-key^="slotRole."]').forEach(
       (el, i) =>

@@ -4,7 +4,7 @@ import { computeFixtureLedCoords } from '../engine/stageDesigner';
 import { clamp, type Fixture, type Show } from './model';
 import type { Frame } from './engine';
 import { isLamp } from './heads';
-import { lightRig, traceBeam, type Lamp } from './optics';
+import { frameGate, lightRig, traceBeam, type Lamp } from './optics';
 import { backdropPath, sandstone } from './sandstone';
 
 type Pt = { x: number; y: number };
@@ -509,7 +509,7 @@ export class Stage {
           green = 0,
           blue = 0;
         for (const { b, aim } of lamps) {
-          const throughput = clamp(aim.iris ?? 1) ** 2;
+          const throughput = clamp(aim.iris ?? 1) ** 2 * (frameGate(aim.framing)?.area ?? 1);
           red += b[0] * throughput;
           green += b[1] * throughput;
           blue += b[2] * throughput;

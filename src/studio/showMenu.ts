@@ -228,6 +228,7 @@ const groups: { name: string; items: Command[] }[] = [
         '',
         'demo touring beam aperture diffusion curve',
       ],
+      ['frameDemo', 'Maximize', 'Cut light', 'Beam framing', '', 'demo blade framing shutter shape'],
       ['motionDemo', 'Activity', 'Festival drop', '400 fixtures', '', 'demo choreography stage'],
       ['stripMotionDemo', 'Waves', '120 LEDs', 'Ribbon', '', 'demo led strip home'],
       ['tourDemo', 'ArrowRight', 'Rig tour', '88 to 400 fixtures', '', 'demo clone'],

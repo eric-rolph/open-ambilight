@@ -1,6 +1,7 @@
 import {
   clamp,
   type Cue,
+  type Fixture,
   type Layer,
   type Colors,
   effects,
@@ -12,6 +13,159 @@ import {
 } from './model';
 import { harmony, hue, schemes, type Rule } from './harmony';
 import { editedColor } from './arcColor';
+import { bladeNames, framePresets, framePreset, sameFrame, validateFraming, type Framing } from './framing';
+
+type BladeEdits = [number | null, number | null, number | null, number | null];
+type FrameEdit = {
+  preset?: keyof typeof framePresets;
+  cuts?: BladeEdits;
+  angles?: BladeEdits;
+  rotation?: number;
+};
+const blades = bladeNames.map((name) => name.toLowerCase());
+const unset = (): BladeEdits => [null, null, null, null];
+
+/** Resolve a layer's inherited shape once per fixture group for a multi-cue edit.
+ * Null means different heads would lose distinct cuts in a single layer override.
+ * Unassigned heads match an explicitly open head. Non-beam fixtures play no part. */
+export function layerFrames(fixtures: Fixture[]) {
+  const groups = new Map<Layer['target'], Framing | null | undefined>();
+  let byId: Map<string, Fixture> | undefined;
+  const open = framePreset('open');
+  return (layer: Layer) => {
+    if (layer.framing) return layer.framing;
+    const { mask, target } = layer;
+    if (!mask && groups.has(target)) return groups.get(target);
+    if (mask) byId ??= new Map(fixtures.map((f) => [f.id, f]));
+    let base: Framing | null | undefined;
+    for (const f of mask ? mask.map((id) => byId!.get(id)) : fixtures) {
+      if (
+        !f ||
+        (f.kind !== 'moving_head' && f.kind !== 'spot') ||
+        (!mask && target !== 'all' && f.group !== target)
+      )
+        continue;
+      const shape = f.framing ?? open;
+      if (base && !sameFrame(base, shape)) {
+        base = null;
+        break;
+      }
+      base = shape;
+    }
+    if (base === open) base = undefined;
+    if (!mask) groups.set(target, base);
+    return base;
+  };
+}
+
+// Preserve unrelated blades independently on each target, including when
+// the first layer in a multi-cue edit has a very different underlying shape.
+export function editFrame(current: Framing | undefined, edit: FrameEdit): Framing {
+  const frame = structuredClone(edit.preset ? framePreset(edit.preset) : (current ?? framePreset('open')));
+  for (const key of ['cuts', 'angles'] as const) {
+    for (let i = 0; i < 4; i++) frame[key][i] = edit[key]?.[i] ?? frame[key][i];
+  }
+  frame.rotation = edit.rotation ?? frame.rotation;
+  validateFraming(frame);
+  return frame;
+}
+
+function frameEdit(value: unknown): FrameEdit {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Object.getPrototypeOf(value) !== Object.prototype ||
+    !Object.keys(value).length
+  )
+    throw Error('Choose a framing preset, blade cut, angle or frame rotation.');
+  const edit: FrameEdit = {};
+  for (const [key, v] of Object.entries(value)) {
+    if (key === 'preset' && typeof v === 'string' && Object.hasOwn(framePresets, v)) {
+      edit.preset = v as keyof typeof framePresets;
+    } else if (key === 'rotation' && typeof v === 'number' && Math.abs(v) <= 90) {
+      edit.rotation = v;
+    } else if (
+      (key === 'cuts' || key === 'angles') &&
+      Array.isArray(v) &&
+      v.length === 4 &&
+      Array.from(v).every((n) => n === null || (typeof n === 'number' && Number.isFinite(n))) &&
+      v.some((n) => n !== null)
+    ) {
+      edit[key] = [...v] as BladeEdits;
+    } else throw Error('Check the framing controls. Use four blades and a rotation from −90° to 90°.');
+  }
+  editFrame(undefined, edit);
+  return edit;
+}
+
+/** One comma-delimited framing operation. Nulls carry through existing blade values. */
+export function readFrameClause(part: string, revision: Revision) {
+  if (!/\b(frame|framing|blade)\b/.test(part)) return false;
+  const text = part
+    .replace(/^(?:please |set |the )+/, '')
+    .replace(/^framing /, 'frame ')
+    .replace(/^(top|right|bottom|left) blade /, 'blade $1 ')
+    .replace(/^rotate (?:the )?frame /, 'frame rotate ');
+  const edit = (revision.framing ??= {});
+  const repeated = () => {
+    throw Error('Specify each blade control only once per line.');
+  };
+  const preset = /^frame (?:preset )?([a-z]+)$/.exec(text);
+  if (preset && Object.hasOwn(framePresets, preset[1])) {
+    if (edit.preset) repeated();
+    edit.preset = preset[1] as keyof typeof framePresets;
+    return true;
+  }
+  const angle = (v: string) => {
+    if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:°| degrees?)?$/.test(v))
+      throw Error('Enter blade angles and frame rotation in degrees.');
+    return parseFloat(v);
+  };
+  const cut = (v: string) => {
+    if (!/^(?:\d+(?:\.\d+)?|\.\d+)(?:%| percent)?$/.test(v)) throw Error('Enter blade cuts from 0 to 100%.');
+    return parseFloat(v) / 100;
+  };
+  const rotation = /^frame (?:rotate|rotation) (?:to )?(.+)$/.exec(text);
+  if (rotation) {
+    if (edit.rotation !== undefined) repeated();
+    edit.rotation = angle(rotation[1]);
+    return true;
+  }
+  const bulk = /^frame (cuts|angles) (.+)$/.exec(text);
+  if (bulk) {
+    const key = bulk[1] as 'cuts' | 'angles';
+    if (edit[key]) repeated();
+    const slots = bulk[2].split(' ');
+    if (slots.length !== 4) throw Error('Use four values in top, right, bottom, left order.');
+    edit[key] = slots.map(key === 'cuts' ? cut : angle) as BladeEdits;
+    return true;
+  }
+  const single = /^(?:frame|blade) (top|right|bottom|left) (?:(angle|cut) )?(?:to |at )?(.+)$/.exec(text);
+  if (!single) throw Error('Try frame portrait, blade top 20%, blade right angle -10 or frame rotate 15.');
+  const index = blades.indexOf(single[1]);
+  const key = single[2] === 'angle' ? 'angles' : 'cuts';
+  const slots = (edit[key] ??= unset());
+  if (slots[index] !== null) repeated();
+  slots[index] = (key === 'cuts' ? cut : angle)(single[3]);
+  return true;
+}
+
+export function framingChanges(before?: Framing, after?: Framing) {
+  const rows: { label: string; before: string; after: string }[] = [];
+  const deg = (value: number) => +value.toFixed(3) + '°';
+  for (const i of blades.keys()) {
+    if (before?.cuts[i] === after?.cuts[i] && before?.angles[i] === after?.angles[i]) continue;
+    const show = (v?: Framing) => (v ? +(100 * v.cuts[i]).toFixed(3) + '% · ' + deg(v.angles[i]) : 'Inherit');
+    rows.push({ label: bladeNames[i] + ' blade', before: show(before), after: show(after) });
+  }
+  if (before?.rotation !== after?.rotation)
+    rows.push({
+      label: 'Frame rotation',
+      before: before ? deg(before.rotation) : 'Inherit',
+      after: after ? deg(after.rotation) : 'Inherit',
+    });
+  return rows;
+}
 
 export type Revision = Partial<
   Pick<
@@ -33,6 +187,7 @@ export type Revision = Partial<
     | 'gobo'
   >
 > & {
+  framing?: FrameEdit;
   fade?: number;
   speedFactor?: number;
   levelFactor?: number;
@@ -62,6 +217,10 @@ export function validateRevision(candidate: unknown): Revision {
     throw Error('No changes found. Try a palette, pattern or movement.');
   const edit: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(candidate)) {
+    if (key === 'framing') {
+      edit.framing = frameEdit(value);
+      continue;
+    }
     if (key === 'colors') {
       if (
         !Array.isArray(value) ||
@@ -89,9 +248,28 @@ export function validateRevision(candidate: unknown): Revision {
     throw Error('Choose an absolute value or a relative adjustment for each control.');
   return edit as Revision;
 }
-export function changeLayer(layer: Layer, change: Revision): Layer {
-  const { levelFactor, speedFactor, fade, ...overrides } = validateRevision(change);
+export function changeLayer(
+  layer: Layer,
+  change: Revision,
+  resolveFrame?: ReturnType<typeof layerFrames>,
+): Layer {
+  const { levelFactor, speedFactor, fade, framing, ...overrides } = validateRevision(change);
   const result = { ...layer, ...overrides };
+  if (framing) {
+    const complete =
+      framing.preset ||
+      (framing.rotation !== undefined &&
+        framing.cuts?.every((v) => v !== null) &&
+        framing.angles?.every((v) => v !== null));
+    const base = complete ? undefined : (layer.framing ?? resolveFrame?.(layer));
+    if (base === null)
+      throw Error(
+        'Mixed framing on ' +
+          layer.name +
+          '. Select matching heads or specify a preset such as frame portrait, or all cuts, angles and rotation.',
+      );
+    result.framing = editFrame(base, framing);
+  }
   const keys = layer.choreography?.keys;
   // An absolute beam edit replaces that single lane, including when the
   // requested value equals its existing base. Preserve the other keyframes.
@@ -167,7 +345,7 @@ function choose<T extends Record<string, string>>(s: string, list: T) {
 // The browser understands an explicit vocabulary. Unrecognized phrases never
 // call a remote service and the resulting property list always goes to review.
 export function parseRevision(text: string, layer: Layer): Revision {
-  const raw = text
+  let raw = text
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ')
@@ -184,8 +362,17 @@ export function parseRevision(text: string, layer: Layer): Revision {
     )
   )
     throw Error('Enter positive values for lighting controls.');
-  const s = clean(raw.replace(/\.(?=\s|$)/g, ' '));
   const edit: Revision = {};
+  // Remove full framing clauses before interpreting diamond as a movement,
+  // open as a gobo, or a signed blade angle as a lens zoom.
+  if (/\b(frame|framing|blade)\b/.test(raw)) {
+    raw = raw
+      .replace(/\.(?=\s|$)/g, ',')
+      .split(/\s*[,;]\s*(?:and )?| and /)
+      .filter((part) => !readFrameClause(part, edit))
+      .join(', ');
+  }
+  const s = clean(raw.replace(/\.(?=\s|$)/g, ' '));
   const colors = s
     .split(' ')
     .map((w) => (Object.hasOwn(inks, w) ? inks[w] : /^#[a-f0-9]{6}$/.test(w) ? w : ''))
@@ -312,14 +499,20 @@ export function targets(cues: Cue[], idx: number, layer: number, scope: Scope) {
   return result;
 }
 
-export function reviseCues(cues: Cue[], selection: ReturnType<typeof targets>, edit: Revision): Cue[] {
+export function reviseCues(
+  cues: Cue[],
+  selection: ReturnType<typeof targets>,
+  edit: Revision,
+  fixtures: Fixture[] = [],
+): Cue[] {
   const patch = validateRevision(edit);
   if (!selection.length) throw Error('No layers match this selection.');
   const next = cues.slice();
+  const resolveFrame = patch.framing && layerFrames(fixtures);
   for (const { cueIndex: i, layerIndex: j } of selection) {
     const old = cues[i];
     if (next[i] === old) next[i] = { ...old, layers: [...old.layers], fade: patch.fade ?? old.fade };
-    next[i].layers[j] = changeLayer(old.layers[j], patch);
+    next[i].layers[j] = changeLayer(old.layers[j], patch, resolveFrame);
     if (patch.colors || patch.effect === 'rainbow') editedColor(next[i], next[i].layers[j]);
   }
   return next;

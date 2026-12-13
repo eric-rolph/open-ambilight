@@ -20,6 +20,33 @@ REQUEST = {"task": "revision", "brief": "25% dimmer on snare. Keep speed and pal
 
 class CreativeEditTests(unittest.TestCase):
     @patch.object(ai, "_complete")
+    def test_sparse_blade_edits_keep_the_other_cuts_and_angles_unset(self, complete):
+        frame = dict(cuts=[.2, .3, .1, .3], angles=[0, 1, 2, 3], rotation=-10)
+        data = dict(REQUEST, current=dict(CURRENT, framing=frame), brief="Tilt left blade -8 and cut it in 25%")
+        complete.return_value = {"changes": ["blade left angle -8", "blade left 25%"]}
+        self.assertEqual(ai.direct(data)["revision"], {"framing": {
+            "cuts": [None, None, None, .25], "angles": [None, None, None, -8],
+        }})
+        self.assertIn(json.dumps(frame, separators=(",", ":")), complete.call_args.args[0]["messages"][0]["content"])
+        complete.return_value = {"changes": ["frame box", "frame cuts 0 32.5 100 25", "frame angles 30 -30 10 0",
+                                             "frame rotate -90"]}
+        self.assertEqual(ai.direct(data)["revision"], {"framing": {
+            "preset": "box", "cuts": [0, .325, 1, .25], "angles": [30, -30, 10, 0], "rotation": -90,
+        }})
+        for commands in (["frame cuts 10 15 20"], ["blade left 101%"], ["blade right angle 31"],
+                         ["frame rotate -91"], ["frame open", "frame slit"], ["blade top 0", "blade top 1"],
+                         ["frame cuts 10 20 30 40", "blade left 10%"], ["frame rotate -1", "frame rotate 2"]):
+            complete.return_value = {"changes": commands}
+            with self.subTest(commands=commands), self.assertRaises(ai.ModelError):
+                ai.direct(data)
+        complete.reset_mock()
+        for bad in (dict(frame, name="untrusted"), dict(frame, cuts=[None] * 4), dict(frame, rotation=False),
+                    dict(frame, angles=[30, 30, 31, 0]), dict(frame, cuts=[.3, .1, .5])):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                ai.direct(dict(data, current=dict(CURRENT, framing=bad)))
+        complete.assert_not_called()
+
+    @patch.object(ai, "_complete")
     def test_normalized_aperture_and_diffusion(self, complete):
         data = dict(REQUEST, current=dict(CURRENT, iris=.25, frost=.4), brief="Iris to 75%, frost to 0%")
         complete.return_value = {"changes": ["iris 0.75", "frost 0"]}

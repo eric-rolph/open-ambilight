@@ -1,12 +1,58 @@
 import { along, axes, lens, type Aim, type Point } from './heads';
 import { clamp, type Fixture, type Venue } from './model';
 import { rockFace } from './sandstone';
+import { frameArea, framePlanes, framePolygon, sameFrame, type Framing } from './framing';
 
 type Pt = { x: number; y: number };
 type Ctx = CanvasRenderingContext2D;
 export type Camera = (x: number, y: number, z: number) => Pt;
 export type Lamp = { f: Fixture; p: Pt; b: Uint8Array; aim: Aim };
 const tau = Math.PI * 2;
+
+export interface FrameGate {
+  polygon: Pt[];
+  planes: ReturnType<typeof framePlanes>;
+  /** Fraction of the projected disk that remains open. */
+  area: number;
+}
+type CachedGate = { saved: Framing; gate: FrameGate };
+const gates = new WeakMap<Framing, CachedGate>();
+let lastGate: CachedGate | undefined;
+
+/** Shared by the lens, spill, projected image and shafts. A cue can target
+ * hundreds of fixtures. Reuse its shape but detect in-place editor changes. */
+export function frameGate(framing?: Framing): FrameGate | undefined {
+  if (!framing) return;
+  const { cuts, angles, rotation } = framing;
+  if (!(cuts[0] || cuts[1] || cuts[2] || cuts[3])) return;
+  const cached = gates.get(framing);
+  if (cached && sameFrame(framing, cached.saved)) return cached.gate;
+  // Beam fades can produce equal but freshly allocated values per head.
+  if (lastGate && sameFrame(framing, lastGate.saved)) {
+    gates.set(framing, lastGate);
+    return lastGate.gate;
+  }
+  const planes = framePlanes(framing).filter((p) => p.limit < 1);
+  const polygon = framePolygon(framing);
+  const area = frameArea(framing, polygon);
+  const gate = { polygon, planes, area: area < 1e-8 ? 0 : area };
+  lastGate = { saved: { cuts: [...cuts], angles: [...angles], rotation }, gate };
+  gates.set(framing, lastGate);
+  return gate;
+}
+
+/** Store blade planes in the fixed optical basis. The gobo rotates downstream
+ * and has its own basis. Missing planes have a positive margin everywhere. */
+export function writeFramePlanes(buf: Float32Array, at: number, gate: FrameGate, right: Point, up: Point) {
+  for (let i = 0; i < 4; i++) {
+    const p = gate.planes[i];
+    buf[at++] = p ? p.x * right.x + p.y * up.x : 0;
+    buf[at++] = p ? p.x * right.y + p.y * up.y : 0;
+    buf[at++] = p ? p.x * right.depth + p.y * up.depth : 0;
+    buf[at++] = p ? p.limit : 1;
+  }
+  return at;
+}
 
 /** Common preview model for a variable iris followed by a diffusion filter.
  * The iris crops the image at the gate. Frost scatters it into a wider cone
@@ -42,7 +88,9 @@ export function traceBeam(f: Fixture, v: Venue, aim: Aim) {
     const d = ((1 - f.depth) * v.depth) / ray.depth;
     const p = along(f, v, ray, d);
     const rock = v.backdrop === 'rock';
-    const inside = rock ? p.x >= -0.6 && p.x <= 1.6 && p.y >= rockFace(p.x) : p.x >= 0 && p.x <= 1 && p.y >= 0;
+    const inside = rock
+      ? p.x >= -0.6 && p.x <= 1.6 && p.y >= rockFace(p.x)
+      : p.x >= 0 && p.x <= 1 && p.y >= 0;
     if ((!surface || d < distance) && inside && p.y <= 1) {
       distance = d;
       surface = 'depth';
@@ -54,7 +102,8 @@ export function traceBeam(f: Fixture, v: Venue, aim: Aim) {
   const radius = 0.055 * iris + distance * tangent;
   const defocus =
     aim.focusDistance === undefined ? 0 : clamp(Math.abs(distance / diagonal - aim.focusDistance) * 4);
-  return { end, radius, distance, ray, right, up, surface, zoom, defocus, iris, frost, gain };
+  const gate = frameGate(aim.framing);
+  return { end, radius, distance, ray, right, up, surface, zoom, defocus, iris, frost, gain, gate };
 }
 type Trace = ReturnType<typeof traceBeam>;
 
@@ -132,6 +181,14 @@ function footprint(
   g.save();
   g.clip(clip);
   g.transform(a.x, a.y, b.x, b.y, q.x, q.y);
+  if (raycast.gate) {
+    const { polygon } = raycast.gate;
+    g.beginPath();
+    g.moveTo(polygon[0].x, polygon[0].y);
+    for (let i = 1; i < polygon.length; i++) g.lineTo(polygon[i].x, polygon[i].y);
+    g.closePath();
+    g.clip();
+  }
   const hasGobo = aim.gobo && aim.gobo !== 'open';
   const strength = Math.min(1, exposure * (hasGobo ? 2.5 : 1)) * Math.sqrt(ray[surface]) * gain;
   const halo = g.createRadialGradient(0, 0, 0, 0, 0, 1.5);
@@ -177,7 +234,25 @@ function shaft(
     const r = P(m.x, m.y, m.depth);
     return ((r.x - q.x) * dy - (r.y - q.y) * dx) / len;
   };
-  const w = Math.max(u, Math.hypot(cross(right), cross(up)) * Math.max(1, radius));
+  const rx = -cross(right),
+    ry = -cross(up);
+  const projected = Math.hypot(rx, ry);
+  const w = Math.max(u, projected * Math.max(1, radius));
+  // View each gate edge-on along the camera's line of sight. Its projected
+  // support clips the shaft, and its average chord scales scattered light.
+  let lo = -Infinity,
+    hi = Infinity,
+    density = 1;
+  if (trace.gate && projected > 1e-8) {
+    lo = 1;
+    hi = -1;
+    for (const p of trace.gate.polygon) {
+      const side = (p.x * rx + p.y * ry) / projected;
+      lo = Math.min(lo, side);
+      hi = Math.max(hi, side);
+    }
+    density = Math.min(1, (2 * trace.gate.area) / Math.max(1e-8, hi - lo));
+  }
   const source = u * 2.5 * trace.iris;
   g.save();
   g.translate(p.x, p.y);
@@ -187,8 +262,13 @@ function shaft(
   grad.addColorStop(0.1, color);
   grad.addColorStop(1, 'transparent');
   g.fillStyle = grad;
-  const strength = exposure * clamp(Math.sqrt(10 / zoom), 0.43, 1.12) * trace.gain;
+  const strength = exposure * clamp(Math.sqrt(10 / zoom), 0.43, 1.12) * trace.gain * density;
   const draw = (a: number, b: number, opacity: number) => {
+    if (trace.gate) {
+      a = Math.max(a, lo);
+      b = Math.min(b, hi);
+      if (a >= b) return;
+    }
     g.globalAlpha = Math.min(1, opacity * strength);
     g.beginPath();
     g.moveTo(0, source * a);
@@ -278,19 +358,19 @@ export function lightRig(
     const trace = traceBeam(f, v, aim);
     const { end } = trace;
     const q = P(end.x, end.y, end.depth);
-    const lit = !black && trace.iris > 0 && b[0] + b[1] + b[2] > 2;
+    const clear = trace.iris * Math.sqrt(trace.gate?.area ?? 1);
+    const lit = !black && clear > 0 && b[0] + b[1] + b[2] > 2;
     const color = 'rgb(' + b[0] + ',' + b[1] + ',' + b[2] + ')';
     const lensColor =
-      trace.iris === 1
-        ? color
-        : 'rgb(' + b[0] * trace.iris + ',' + b[1] * trace.iris + ',' + b[2] * trace.iris + ')';
+      clear === 1 ? color : 'rgb(' + b[0] * clear + ',' + b[1] * clear + ',' + b[2] * clear + ')';
     return { f, p, q, aim, trace, lit, color, lensColor };
   });
   g.save();
   g.globalCompositeOperation = 'lighter';
   for (const { p, q, aim, trace, lit, color } of spots) {
     if (!lit) continue;
-    if (trace.surface) footprint(g, P, v, q, aim, color, trace, trace.surface === 'y' ? deck : wall, exposure);
+    if (trace.surface)
+      footprint(g, P, v, q, aim, color, trace, trace.surface === 'y' ? deck : wall, exposure);
     if (fog) shaft(g, P, v, p, q, aim, color, trace, u, exposure, dense);
   }
   g.restore();

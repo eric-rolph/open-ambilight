@@ -12,6 +12,7 @@ import {
 import { autoPatch, buildPatch, MAX_UNIVERSE } from './patch';
 import { applyPersonality, type Personality } from './personalities';
 import { fixture } from './presets';
+import { editFrame, readFrameClause, type Revision } from './revision';
 import { touringChart, touringModes } from './touring';
 
 type Group = Fixture['group'];
@@ -273,6 +274,17 @@ const adjustments = {
 
 function edit(fixtures: Fixture[], action: string, values: string[], text: string) {
   const n = fixtures.length;
+  if (action === 'frame' || action === 'framing' || action === 'blade') {
+    const revision: Revision = {};
+    for (const clause of (action + ' ' + lower(text)).split(/\s*,\s*(?:and\s+)?|\s+and\s+/)) {
+      if (!readFrameClause(clause, revision)) throw Error('Use frame and blade controls only.');
+    }
+    for (const f of fixtures) {
+      if (f.kind !== 'moving_head' && f.kind !== 'spot') throw Error(f.name + ' is not a beam fixture.');
+      f.framing = editFrame(f.framing, revision.framing!);
+    }
+    return 'Framing · ' + action + ' ' + text;
+  }
   if (
     action === 'aperture' ||
     action === 'diffusion' ||

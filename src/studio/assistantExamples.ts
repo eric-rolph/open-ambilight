@@ -5,6 +5,7 @@ import { type Show } from './model';
 
 export function assistantExamples(show: Show, pos: PlanPosition) {
   const first = show.fixtures[pos.fixture] ? pos.fixture + 1 : 1;
+  const beam = show.fixtures.findIndex((f) => f.kind === 'moving_head' || f.kind === 'spot') + 1;
   const last = Math.min(show.fixtures.length, first + 7);
   const selection = 'fixtures ' + first + (last > first ? '-' + last : '');
   const layer = 'cue current layer current ';
@@ -55,6 +56,8 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
       ['Amber on kick', layer + 'amber, gold, effect pulse, signal kick, level 85%'],
       ['Iris reveal', layer + 'iris 100%, frost 0%\ncue current fade 1.2'],
       ['Diffuse wash', layer + 'frost 70%, zoom 30'],
+      ['Portrait special', layer + 'frame portrait, blade top 18%, frame rotate -8'],
+      ['Angled window', layer + 'frame cuts 14 23 14 23, frame angles 0 -10 0 10'],
       ['Slow build', layer + '20% dimmer, half speed, teal, indigo'],
       [
         'Add a chase',
@@ -82,6 +85,7 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
       ['Shared lead colors', shared('color', 'Glacier', 'ice and teal and navy', 'cue all layer lead')],
       ['Shared fan', shared('move', 'Skyline', 'opening fan, half speed')],
       ['Shared intensity', shared('level', 'Heartbeat', '85%, signal kick, amount 60%')],
+      ['Shared letterbox', shared('beam', 'Letterbox', 'frame letterbox, frost 10%')],
       ['Shared beam', shared('beam', 'Sharp', 'zoom 6, gobo open')],
       ['Center focus', shared('point', 'Downstage', [m(w / 2), 0, m(d * 0.15)].join(' '))],
       ...(show.fixtures.length ? [['Fixture group', shared('group', 'Accent', selection)]] : []),
@@ -100,6 +104,7 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
       ['120 LEDs', 'add 1 strip center 120'],
       ['Rivale row', 'add 8 rivale-42 wings'],
       ['Stage size', 'venue 24 10 14 stage'],
+      ...(beam ? [['Frame a spot', 'fixtures ' + beam + ' frame box, blade left angle 12']] : []),
       ...(show.fixtures.length
         ? [
             ['Move', selection + ' position 35 25 70'],

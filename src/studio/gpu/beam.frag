@@ -6,6 +6,35 @@ uniform float uLightScale,uHaze,uTime;
 uniform int uSamples;
 out vec4 outColor;
 
+#ifdef FRAMING
+flat in mat4 blades;
+
+// A blade's straight edge at the gate projects as an oblique plane through
+// the cone. Clip the ray before sampling haze so thin openings survive even
+// at a single integration step. Keep the penumbra for soft focus or frost.
+bool frameSegment(vec3 q,vec3 d,inout vec2 hit){
+    vec4 start=blades*vec4(q,1.);
+    vec4 rate=blades*vec4(d,0.);
+    // Clip both ends in parallel. A near-parallel ray can only be rejected
+    // if both of its endpoints lie outside the same half-space.
+    vec4 near=start+rate*hit.x;
+    vec4 far=start+rate*hit.y;
+    if(any(lessThan(max(near,far),vec4(0.))))return false;
+    vec4 t=-start/mix(rate,vec4(1.),equal(rate,vec4(0.)));
+    vec4 lo=mix(vec4(hit.x),t,lessThan(near,vec4(0.)));
+    vec4 hi=mix(vec4(hit.y),t,lessThan(far,vec4(0.)));
+    hit.x=max(max(lo.x,lo.y),max(lo.z,lo.w));
+    hit.y=min(min(hi.x,hi.y),min(hi.z,hi.w));
+    return hit.y>hit.x;
+}
+
+float frameMask(vec3 p,float radius,float feather){
+    vec4 margins=blades*vec4(p,1.);
+    float edge=min(min(margins.x,margins.y),min(margins.z,margins.w));
+    return smoothstep(0.,max(.00002,2.*radius*feather),edge);
+}
+#endif
+
 // Clip the primary ray to the frustum's two end caps and solve the quadratic
 // |perp(p)|^2 - (aperture + tan(theta)*axial(p))^2 <= 0. The local origin is
 // the point nearest the bulb to keep precision on narrow long-throw optics.
@@ -72,6 +101,10 @@ void main(){
     vec3 nearest=v+d*offset;
     vec2 hit;
     if(!segment(nearest,d,offset,farHit,hit))discard;
+#ifdef FRAMING
+    float feather=.008+.13*lens.x+.21*lens.z;
+    if(!frameSegment(nearest,d,hit))discard;
+#endif
     float width=hit.y-hit.x;
     float value=0.;
     float nearSurface=farHit-offset;
@@ -87,6 +120,9 @@ void main(){
         float spread=1./(1.+sq(z*.86/uSize.y)*.87+.15*r*r);
         float softness=mix(lens.x,1.,lens.z);
         float disk=(1.-smoothstep(.66-.5*softness,1.,norm2))*(1.-.33*norm2);
+#ifdef FRAMING
+        disk*=frameMask(samplePoint,r,feather);
+#endif
         float spec=pow(sat(dot(reflect(axis.xyz,n),-d)),type==1?22.:8.);
         float bounce=mix(.18,1.,ndl)+spec*(type==1?1.4:.28);
         float gain=type==1?.64:type==2?1.18:type==5?.07:type>=8?.02:.34;
@@ -116,6 +152,9 @@ void main(){
             // finite integration volume ends in otherwise empty air.
             float tail=1.-smoothstep(.67,1.,h/flux.w);
             float shape=mix(1.,transmission(p,h,mix(.38,1.,lens.z)),.59);
+#ifdef FRAMING
+            shape*=frameMask(p,radius,feather);
+#endif
             float core=profile*mix(.10+.9*sq(profile)*profile,.35+.65*profile,lens.z);
             radiance+=core*shape*tail*falloff*localStep/max(.07,radius);
         }

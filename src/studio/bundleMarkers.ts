@@ -1,3 +1,4 @@
+import { frameDescription } from './framing';
 import { validateEffects } from './fx';
 import { fixtureNumbers, numberIn, validateShow, type Show } from './model';
 import { modes, mixes, pageSize } from './executors';
@@ -82,6 +83,7 @@ export function libraryCsv(show: Show): string {
         return [
           v.zoom === undefined ? 'Default zoom' : v.zoom + '°',
           v.gobo ?? 'Default gobo',
+          v.framing ? 'Frame ' + frameDescription(v.framing) : '',
           v.iris === undefined ? '' : 'Iris ' + Math.round(v.iris * 100) + '%',
           v.frost === undefined ? '' : 'Frost ' + Math.round(v.frost * 100) + '%',
         ]

@@ -1,7 +1,7 @@
 import type { Frame } from '../engine';
 import { clamp, type Show, type Fixture } from '../model';
 import { isLamp, axes, lens } from '../heads';
-import { beamEnvelope } from '../optics';
+import { beamEnvelope, frameGate, writeFramePlanes } from '../optics';
 import { buildScenery } from './scenery';
 import { FxRenderer } from './fx';
 import { hazeRange } from './haze';
@@ -23,7 +23,46 @@ import finishFS from './finish.frag?raw';
 
 type GL = WebGL2RenderingContext;
 const pattern = { open: 0, iris: 1, bars: 2, dots: 3, petals: 4, prism: 5 };
-const stride = 19;
+
+// Keep the extra four plane attributes and ray clipping out of the common
+// unframed path. A mixed rig draws at most two batches of beam volumes.
+class BeamBatch {
+  readonly lighting: Pass;
+  readonly quads: WebGLVertexArrayObject;
+  readonly buffer: WebGLBuffer;
+  readonly stride: number;
+  data = new Float32Array(0);
+  used = 0;
+  constructor(
+    private readonly gl: GL,
+    framed = false,
+    capacity = 0,
+  ) {
+    const flag = framed ? '#define FRAMING\n' : '';
+    this.lighting = new Pass(gl, 'Rays', flag + beamVS, flag + visibility + '\n' + beamFS);
+    const layout = framed ? [4, 4, 4, 4, 4, 4, 4, 4, 4] : [4, 4, 4, 4, 3];
+    this.stride = layout.reduce((n, k) => n + k, 0);
+    this.buffer = gl.createBuffer()!;
+    this.quads = attributes(gl, this.buffer, layout, 1);
+    gl.bindVertexArray(null);
+    if (capacity) this.prepare(capacity);
+  }
+  prepare(capacity: number) {
+    this.data = new Float32Array(this.stride * capacity);
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.buffer);
+    this.gl.bufferData(this.gl.ARRAY_BUFFER, this.data.byteLength, this.gl.DYNAMIC_DRAW);
+  }
+  upload() {
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data, 0, this.used);
+  }
+  destroy() {
+    this.lighting.destroy();
+    this.gl.deleteVertexArray(this.quads);
+    this.gl.deleteBuffer(this.buffer);
+  }
+}
 
 class Surfaces {
   scene: Target;
@@ -69,7 +108,7 @@ export class Renderer {
   private quality = new AdaptiveQuality();
   private venue: Pass;
   private fixtures: Pass;
-  private lighting: Pass;
+  private beams: BeamBatch[];
   private flares: Pass;
   private composite: Pass;
   private post: Pass;
@@ -78,16 +117,13 @@ export class Renderer {
   private sheets?: Sheets;
   private fx?: FxRenderer;
   private mesh: WebGLVertexArrayObject;
-  private quads: WebGLVertexArrayObject;
   private points: WebGLBuffer;
   private triangles: WebGLBuffer;
-  private buffer: WebGLBuffer;
   private noise: WebGLTexture;
   private float: boolean;
   private maxSize: number;
   private count = 0;
   private lamps: Fixture[] = [];
-  private data = new Float32Array(0);
   private surfaces?: Surfaces;
   private sceneryKey = '';
   private scenerySet?: Show['set'];
@@ -104,7 +140,7 @@ export class Renderer {
     );
     this.venue = new Pass(gl, 'Venue', venueVS, venueFS);
     this.fixtures = new Pass(gl, 'Emitters', emitVertex, emitFragment);
-    this.lighting = new Pass(gl, 'Rays', beamVS, visibility + '\n' + beamFS);
+    this.beams = [new BeamBatch(gl)];
     this.flares = new Pass(gl, 'Lens', flareVS, flareFS);
     this.composite = new Pass(gl, 'Reflection', fullscreen, resolveFS);
     this.post = new Pass(gl, 'Bloom', fullscreen, postFS);
@@ -114,8 +150,6 @@ export class Renderer {
     this.triangles = gl.createBuffer()!;
     this.mesh = attributes(gl, this.points, [3, 3, 3, 1]);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triangles);
-    this.buffer = gl.createBuffer()!;
-    this.quads = attributes(gl, this.buffer, [4, 4, 4, 4, 3], 1);
     this.emitters = new Emitters(gl);
     gl.bindVertexArray(null);
     gl.disable(gl.CULL_FACE);
@@ -128,9 +162,7 @@ export class Renderer {
     matrixPixels: Map<string, Uint32Array>,
   ) {
     this.lamps = fixtures.filter(isLamp);
-    this.data = new Float32Array(stride * this.lamps.length);
-    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.buffer);
-    this.gl.bufferData(this.gl.ARRAY_BUFFER, this.data.byteLength, this.gl.DYNAMIC_DRAW);
+    for (const batch of this.beams) batch.prepare(this.lamps.length);
     this.emitters.prepare(fixtures, coords, matrixPixels);
     const strips = new SheetPlan(fixtures, coords);
     if (!strips.rows.length) {
@@ -153,16 +185,23 @@ export class Renderer {
     this.dirty = false;
   }
   private populate(show: Show, frame: Frame, black: boolean) {
-    if (black) return 0;
+    for (const batch of this.beams) batch.used = 0;
+    if (black) return;
     const { width: W, height: H, depth: D } = show.venue;
-    const data = this.data;
     const gain = Math.min(1, Math.pow(27 / Math.max(1, this.lamps.length), 0.56));
     const diag = Math.hypot(W, H, D);
-    let j = 0;
     for (const f of this.lamps) {
       const b = frame.rgb.get(f.id);
-      if (!f.enabled || !lampRGB(b, data, j + 8)) continue;
+      if (!f.enabled || !b) continue;
       const aim = frame.aim.get(f.id) ?? f;
+      const gate = frameGate(aim.framing);
+      if (gate && !gate.area) continue;
+      const batch = gate
+        ? (this.beams[1] ??= new BeamBatch(this.gl, true, this.lamps.length))
+        : this.beams[0];
+      const data = batch.data;
+      let j = batch.used;
+      if (!lampRGB(b, data, j + 8)) continue;
       const envelope = beamEnvelope(aim, aim.zoom ?? lens(f));
       if (!envelope.iris) continue;
       const { ray, right, up } = axes(f, aim);
@@ -201,13 +240,12 @@ export class Renderer {
           : Math.min(1, Math.abs(Math.min(deck, rear, distance) / diag - aim.focusDistance) * 3.2);
       data[j++] = gain * (f.kind === 'spot' ? 0.84 : 1);
       data[j++] = envelope.frost;
+      if (gate) {
+        data[j++] = gate.area;
+        j = writeFramePlanes(data, j, gate, right, up);
+      }
+      batch.used = j;
     }
-    if (j) {
-      const gl = this.gl;
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, j);
-    }
-    return j / stride;
   }
   private blur(src: Target, out: Target, x: number, y: number, cut: number) {
     out.bind();
@@ -265,7 +303,7 @@ export class Renderer {
       this.scenerySet = show.set;
     }
     const c = cameraFor(v, pose, w, h);
-    const lamps = this.populate(show, frame, black);
+    this.populate(show, frame, black);
     let r = 0,
       g = 0,
       b = 0;
@@ -300,7 +338,8 @@ export class Renderer {
         blue /= samples;
         // Light reflected back into the room follows the open gate area.
         if (isLamp(f)) {
-          const throughput = clamp((frame.aim.get(f.id) ?? f).iris ?? 1) ** 2;
+          const aim = frame.aim.get(f.id) ?? f;
+          const throughput = clamp(aim.iris ?? 1) ** 2 * (frameGate(aim.framing)?.area ?? 1);
           red *= throughput;
           green *= throughput;
           blue *= throughput;
@@ -333,10 +372,13 @@ export class Renderer {
     gl.disable(gl.DEPTH_TEST);
     targets.cones.bind();
     gl.clear(gl.COLOR_BUFFER_BIT);
-    if (lamps) {
+    for (const batch of this.beams) {
+      if (!batch.used) continue;
+      batch.upload();
+      const lamps = batch.used / batch.stride;
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
-      const lights = this.lighting.use();
+      const lights = batch.lighting.use();
       lights.camera(c, v, w, h);
       lights.texture('uDepth', 0, gb.textures[2]);
       lights.texture('uGeometry', 1, gb.textures[1]);
@@ -346,7 +388,7 @@ export class Renderer {
       lights.float('uHaze', haze ? settings.haze : 0);
       lights.int('uScenic', show.scenic && v.backdrop !== 'black' ? 1 : 0);
       lights.int('uSamples', samples);
-      gl.bindVertexArray(this.quads);
+      gl.bindVertexArray(batch.quads);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lamps);
       if (settings.bloom > 0) {
         const flare = this.flares.use();
@@ -439,20 +481,11 @@ export class Renderer {
     this.fx?.destroy();
     this.sheets?.destroy();
     this.surfaces?.destroy();
-    for (const p of [
-      this.venue,
-      this.fixtures,
-      this.lighting,
-      this.flares,
-      this.composite,
-      this.post,
-      this.finish,
-    ])
+    for (const batch of this.beams) batch.destroy();
+    for (const p of [this.venue, this.fixtures, this.flares, this.composite, this.post, this.finish])
       p.destroy();
     gl.deleteTexture(this.noise);
     gl.deleteVertexArray(this.mesh);
-    gl.deleteVertexArray(this.quads);
-    gl.deleteBuffer(this.buffer);
     gl.deleteBuffer(this.points);
     gl.deleteBuffer(this.triangles);
   }

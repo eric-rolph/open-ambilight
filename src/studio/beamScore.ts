@@ -1,3 +1,4 @@
+import { framePreset, type FramePreset } from './framing';
 import type { Moment } from './songScan';
 import { clamp, type Layer } from './model';
 
@@ -6,6 +7,59 @@ export const beamStyles = {
   phrases: 'Draw phrase curves',
   rig: 'Keep fixture settings',
 };
+export const framingStyles = {
+  rig: 'Keep fixture settings',
+  theatre: 'Theatre · isolate and reveal',
+  facets: 'Concert · angular cuts',
+};
+
+/** Opt in to a framing part separately from iris/frost. A drop opens the
+ * overhead bank in one cue, while the side light can answer at an angle. */
+export function scoreFrames(
+  layers: Layer[],
+  moment: Moment,
+  style: keyof typeof framingStyles,
+  contrast: number,
+  visit: number,
+) {
+  if (style === 'rig') return;
+  const { scene, brightness, bass, energy, motif } = moment;
+  const stage = style === 'theatre';
+  const shapes: Record<Moment['scene'], FramePreset> = {
+    intro: stage ? 'portrait' : 'letterbox',
+    groove: stage ? 'box' : visit % 2 ? 'trapezoid' : 'diamond',
+    build: stage ? 'letterbox' : 'trapezoid',
+    suspense: stage ? 'portrait' : 'slit',
+    drop: 'open',
+    breakdown: stage ? 'portrait' : 'box',
+    finale: 'open',
+    outro: stage ? 'portrait' : 'letterbox',
+  };
+  const seen = new Set<string>();
+  for (let i = layers.length - 1; i >= 0; i--) {
+    const l = layers[i];
+    if (!l.enabled || !l.level || l.target === 'all' || seen.has(l.target)) continue;
+    if (
+      !l.choreography &&
+      layers.some((other) => other.target === l.target && other.enabled && other.level && other.choreography)
+    )
+      continue;
+    seen.add(l.target);
+    const side = l.target === 'wings';
+    const answer = !stage && scene === 'drop' && side;
+    const frame = framePreset(answer ? 'diamond' : shapes[scene]);
+    const sign = (side ? -1 : 1) * ((motif + visit) % 2 ? -1 : 1);
+    if (scene === 'build') {
+      const cut = Math.round(100 * (0.2 + 0.16 * clamp(energy * contrast))) / 100;
+      frame.cuts[0] = frame.cuts[2] = cut;
+    }
+    if (!stage && ['build', 'groove', 'breakdown', 'intro', 'suspense'].includes(scene)) {
+      const tilt = Math.round(contrast * (5 + 20 * clamp(0.5 + brightness - bass)));
+      frame.rotation = sign * (frame.rotation || tilt);
+    }
+    l.framing = frame;
+  }
+}
 const percent = (n: number) => Math.round(clamp(n) * 100) / 100;
 
 /** Score only the first optical voice for a bank. An all-rig shadow or

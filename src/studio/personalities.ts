@@ -1,4 +1,5 @@
 import type { Fixture } from './model';
+import { frameRoles, isFrameRole, validFrameRange, checkFrameLayout } from './gdtfFrame';
 import { checkTouring, touringChart } from './touring';
 export { importGdtf, importOfl } from './fixtureImport';
 
@@ -32,6 +33,7 @@ export const channelRoles = [
   'iris',
   'frost',
   'shutterOpen',
+  ...frameRoles,
   'gobo',
   'wheel',
   'optic',
@@ -46,7 +48,7 @@ export interface Channel {
   cell?: number;
   /** Literal DMX byte for a reviewed fixed value or stationary optic. */
   value?: number;
-  /** One continuous optical function. DMX endpoints followed by normalized physical endpoints. */
+  /** DMX endpoints followed by physical endpoints (normalized travel or signed degrees). */
   range?: [number, number, number, number];
 }
 
@@ -86,6 +88,7 @@ export const holdRoles = new Set<ChannelRole>([
   'focusFine',
   'iris',
   'frost',
+  ...frameRoles,
   'optic',
   'wheel',
   'gobo',
@@ -112,7 +115,9 @@ export function validatePersonality(p: Personality): void {
       throw Error(`Check the channel name and role at slot ${i + 1}.`);
     if (ch.cell !== undefined && (!cellRoles.has(ch.role) || !integer(ch.cell, 1, p.cells)))
       throw Error(`Check the cell number at slot ${i + 1}.`);
-    if (ch.role === 'iris' || ch.role === 'frost') {
+    if (isFrameRole(ch.role)) {
+      if (!validFrameRange(ch.role, ch.range)) throw Error(`Check framing travel at slot ${i + 1}.`);
+    } else if (ch.role === 'iris' || ch.role === 'frost') {
       const v = ch.range;
       if (
         !Array.isArray(v) ||
@@ -138,6 +143,11 @@ export function validatePersonality(p: Personality): void {
     assigned.add(key);
     roles.add(ch.role);
     if (ch.cell) cells.add(ch.cell);
+  }
+  if (frameRoles.some((r) => roles.has(r))) {
+    if (!frameRoles.every((r) => roles.has(r)))
+      throw Error('Framing needs four blade positions, four angles and frame rotation.');
+    checkFrameLayout(p);
   }
   if (p.cells > 1 && cells.size !== p.cells) throw Error('Map at least one light channel for every cell.');
   for (const { role, cell } of p.channels) {

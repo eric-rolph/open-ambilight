@@ -22,6 +22,34 @@ function reject(show: Show, line: string, pattern?: RegExp) {
 
 describe('reviewable offline rig commands', () => {
   afterEach(() => vi.unstubAllGlobals());
+  it('changes fixture defaults independently and rejects mixed unsupported selections atomically', () => {
+    const s = plan(
+      'add 2 moving_head truss',
+      'add 1 strip floor 120',
+      'fixtures 1 frame trapezoid',
+      'fixtures 2 frame diamond',
+      'fixtures 1-2 blade top 0%, blade bottom angle -12',
+    );
+    expect(s.fixtures[0].framing).toEqual({
+      cuts: [0, 0.245, 0.18, 0.245],
+      angles: [0, -14, -12, 14],
+      rotation: 0,
+    });
+    expect(s.fixtures[1].framing).toEqual({
+      cuts: [0, 0.18, 0.18, 0.18],
+      angles: [0, 0, -12, 0],
+      rotation: 45,
+    });
+    for (const command of [
+      'fixtures all frame box',
+      'fixtures 1 frame box, iris 50%',
+      'fixtures 1 frame cuts 1 2 3',
+      'fixtures 1 blade left angle -31',
+      'fixtures 2 frame rotate 90.1',
+      'fixtures 2 frame rotate 20, frame rotate 10',
+    ])
+      reject(s, command);
+  });
   it('supports each catalog mode, keeps factory assignments muted and appends after a padded universe', () => {
     const ids = touringModes().map((p) => p.catalog!);
     const s = plan(

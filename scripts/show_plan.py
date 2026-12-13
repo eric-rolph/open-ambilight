@@ -3,8 +3,10 @@ import json
 import re
 
 if __package__:
+    from .creative_edit import FRAMING, FRAME_HELP
     from .arc_commands import arc_rule, requests_arc, show_arc_rules
 else:
+    from creative_edit import FRAMING, FRAME_HELP
     from arc_commands import arc_rule, requests_arc, show_arc_rules
 
 MAX_ACTIONS = 24
@@ -33,6 +35,7 @@ COLOR = ("(red|crimson|scarlet|orange|amber|gold|yellow|lime|green|emerald|teal|
          "blue|navy|indigo|violet|purple|pink|magenta|rose|peach|white|black|#[0-9A-Fa-f]{6})")
 OPTICS = r"(iris|frost|diffusion) (100|[0-9]{1,2}([.][0-9]{1,3})?)%"
 LOOK = choices(
+    FRAMING,
     COLOR + "( and " + COLOR + "){0,2}",
     "analogous", "complementary", "split complementary", "triadic", "jewel tones", "pastels", "monochromatic",
     "wash", "pulse", "sweep", "pixels", "pixel chase", "solid", "spark", "concert", "sound", "radial",
@@ -46,6 +49,7 @@ LOOK = choices(
     "(" + NUMBER + "% )?(faster|slower|brighter|dimmer)",
 )
 RIG = "fixtures " + FIXTURES + " "
+FIXTURE_FRAME = RIG + FRAMING + "(, " + FRAMING + ")*"
 CUE_PREFIX = "cue " + CUE + " "
 LAYER_PREFIX = CUE_PREFIX + "layer " + LAYER + " "
 START = ("start (blank|strip120|winter|theatre|arena|amphitheatre|waves|sandstone|breakup)"
@@ -80,6 +84,7 @@ RULES = [
     ("pan|aim", RIG + "pan " + SIGNED, "fixtures F pan DEGREES"),
     ("tilt|aim", RIG + "tilt " + SIGNED, "fixtures F tilt DEGREES (down is negative)"),
     ("zoom", RIG + "zoom " + NUMBER, "fixtures F zoom DEGREES"),
+    ("frame|framing|blades?|shutters?", FIXTURE_FRAME, "fixtures F frame box, blade left 25%, frame rotate -10"),
     ("iris|aperture|frost|diffusion", RIG + OPTICS, "fixtures F iris 80% or fixtures F frost 20%"),
     ("focus", RIG + "focus " + NUMBER, "fixtures F focus PERCENT"),
     ("watt|watts|power", RIG + "watts " + NUMBER, "fixtures F watts N"),
@@ -456,8 +461,8 @@ def _palette_grammar(brief, previous):
             ("move", "movement|move|speed|travel|fan|circle|wave|phase",
              "opening fan|scissors|tilt wave|fly out|circle|wave|figure eight|half speed|double speed|"
              "hold still|(speed|phase|travel) " + NUMBER + "%?"),
-            ("beam", "beam|zoom|gobo|iris|frost|diffusion",
-             "zoom " + NUMBER + "|gobo (open|iris|prism|bars|petals|dots)|" + OPTICS),
+            ("beam", "beam|zoom|gobo|iris|frost|diffusion|frame|framing|blades?|shutters?",
+             "zoom " + NUMBER + "|gobo (open|iris|prism|bars|petals|dots)|" + OPTICS + "|" + FRAMING),
             ("level", "level|intensity|brightness|amount|signal",
              NUMBER + "%|signal (kick|snare|bass|treble|off)|amount " + NUMBER + "%"),
         ]:
@@ -610,6 +615,9 @@ def _show_edits(brief, context):
             raise ValueError("Add a trigger as a command line or start a separate trigger draft.")
         return "^" + _literal_pattern(stack) + "$", "Return only this saved cue setting:\n" + stack, 1, None
     if not previous:
+        command = brief.strip().rstrip(".!").strip().lower()
+        if re.fullmatch(FIXTURE_FRAME, command):
+            return "^" + _literal_pattern(command) + "$", "Return this exact fixture edit:\n" + command, 1, None
         exact = _single_layer_command(brief)
         if exact:
             return "^" + _literal_pattern(exact) + "$", "Return only this exact layer command:\n" + exact, 1, None
@@ -652,7 +660,10 @@ def _show_edits(brief, context):
     cue = wants("cues?|section|intro|drop|breakdown|build|outro|groove|finale|suspense|fade|shift|bars?|beats?")
     layer = wants("layers?|lead|mask|target|mute|unmute")
     look = wants(COLOR + "|color|colour|palette|look|kick|snare|bass|speed|slower|faster|fan|pulse|chase|"
-                 "effect|dimmer|brighter|movement|glow|aurora|dreamy|mood|wash|wave|circle|half speed|gobo|pulse|iris|frost|diffusion")
+                 "effect|dimmer|brighter|movement|glow|aurora|dreamy|mood|wash|wave|circle|half speed|gobo|pulse|iris|frost|diffusion|frame|framing|blades?|shutters?")
+    fixture_frame = rig and not (cue or layer) and wants("frame|framing|blades?|shutters?")
+    if fixture_frame:
+        look = False
     if layer:
         look = look or wants("level|amount|phase|spread|travel|zoom|blend|brightness|reactivity")
     # A new bank is after the existing fixtures, with indices based on
@@ -678,6 +689,9 @@ def _show_edits(brief, context):
         if fx and pattern.startswith("insert") and not wants("insert cue|add cue|new cue"):
             continue
         if pattern.startswith("group ") and (layer or cue or wants("master")) and not wants(GROUP + "|group"):
+            continue
+        # Rotating the shutter assembly is independent of tilting a complete fixture.
+        if fixture_frame and trigger in ("rotate|rotation", "tilt|aim"):
             continue
         if pattern.startswith(RIG) and (not rig or (cue and wants("focus|aim"))):
             continue
@@ -729,7 +743,7 @@ def _show_edits(brief, context):
             creative = creative.replace(LAYER_PREFIX, scope + " ", 1)
         elif not cue and not layer and not wants("all|every|each|drops|truss|wings|floor|center|ambient|rim"):
             creative = creative.replace(LAYER_PREFIX, "cue current layer current ", 1)
-            if (not look or wants("look|mood|dreamy")) and not wants(LOOK + "|level|speed|zoom|travel|amount|spread|phase|iris|frost|diffusion"):
+            if (not look or wants("look|mood|dreamy")) and not wants(LOOK + "|level|speed|zoom|travel|amount|spread|phase|iris|frost|diffusion|frame|framing|blades?|shutters?"):
                 # For mood-only requests, use one palette, effect and motion.
                 creative = ("cue current layer current " + COLOR + "( and " + COLOR + "){0,2}, "
                             "(wash|solid|aurora|cascade|pulse|constellation|spark|sweep|radial|mirror|vortex), "
@@ -1741,6 +1755,8 @@ def suggest_plan(data, model, complete, model_error):
         pattern = "^" + choices(*(_literal_pattern(c) for c in expected)) + "$"
         prompt = ("Only the requested edits, in the order listed. Return the commands array exactly once. "
                   "Do not change any name, color or value.\n" + "\n".join(expected))
+    if re.search(r"\b(frame|framing|blades?|shutters?)\b", data["brief"], re.I):
+        prompt += "\n" + FRAME_HELP
     messages = _messages(prompt, data["brief"].strip(), "" if balancing else data["context"].strip(),
                          include_summary=arc and "|" in pattern)
     if new_bank:

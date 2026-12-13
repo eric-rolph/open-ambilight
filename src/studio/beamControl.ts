@@ -1,4 +1,6 @@
-import type { Personality } from './personalities';
+import type { Channel, Personality } from './personalities';
+import { framePreset } from './framing';
+import { frameByte, framePosition, frameRoles, isFrameRole } from './gdtfFrame';
 import { touringChart } from './touring';
 import type { Aim } from './heads';
 
@@ -11,12 +13,15 @@ export interface BeamMap {
   range?: [number, number, number, number];
 }
 const cache = new WeakMap<Personality, BeamMap[]>();
+const frameRanges = new WeakMap<Personality, NonNullable<Channel['range']>[]>();
 export function beamControls(mode: Personality) {
   const cached = cache.get(mode);
   if (cached) return cached;
   const maps: BeamMap[] = [];
+  const ranges: NonNullable<Channel['range']>[] = [];
   const options = touringChart(mode)?.options;
   mode.channels.forEach((ch, slot) => {
+    if (ch.range && isFrameRole(ch.role)) ranges[frameRoles.indexOf(ch.role)] = ch.range;
     if ((ch.role === 'iris' || ch.role === 'frost') && ch.range)
       maps.push({ key: ch.role, slot, range: ch.range });
     if (ch.role !== 'optic' || !options?.[ch.name]) return;
@@ -28,6 +33,7 @@ export function beamControls(mode: Personality) {
     if (ch.name === 'Iris') stops.reverse();
     if (stops.length >= 2) maps.push({ key: ch.name === 'Iris' ? 'iris' : 'frost', slot, stops });
   });
+  if (frameRoles.every((_, i) => ranges[i])) frameRanges.set(mode, ranges);
   cache.set(mode, maps);
   return maps;
 }
@@ -65,6 +71,22 @@ export function fitBeam(mode: Personality, aim: Aim) {
   for (const map of beamControls(mode)) {
     const n = aim[map.key];
     if (n !== undefined) aim[map.key] = beamLevel(map, beamByte(map, n));
+  }
+  const authored = aim.framing;
+  const ranges = authored && frameRanges.get(mode);
+  if (authored && ranges) {
+    // Poses can still reference a cue or fixture directly. Never quantize the
+    // author's values in place, or another fixture can inherit the wrong limits.
+    const fitted = framePreset('open');
+    for (let i = 0; i < frameRoles.length; i++) {
+      const role = frameRoles[i],
+        range = ranges[i];
+      const n = framePosition(role, range, frameByte(role, range, authored));
+      if (i < 4) fitted.cuts[i] = n;
+      else if (i < 8) fitted.angles[i - 4] = n;
+      else fitted.rotation = n;
+    }
+    aim.framing = fitted;
   }
   return aim;
 }

@@ -1,6 +1,7 @@
 import { clamp, type Fixture, type Show } from '../model';
 import type { Frame } from '../engine';
 import { axes, isLamp } from '../heads';
+import { frameGate } from '../optics';
 
 type Point = { x: number; y: number };
 type Vec = [number, number, number];
@@ -570,7 +571,8 @@ export class Emitters {
         instances[at++] = ray.y;
         instances[at++] = ray.depth;
         const rgb = dark || !f.enabled ? undefined : frame.rgb.get(f.id);
-        lampRGB(rgb, instances, at, aim.iris);
+        const gate = frameGate(aim.framing);
+        lampRGB(rgb, instances, at, gate ? (aim.iris ?? 1) * Math.sqrt(gate.area) : aim.iris);
         at += 3;
       }
       gl.bindVertexArray(this.lampVAO);

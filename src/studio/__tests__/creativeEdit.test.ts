@@ -49,6 +49,22 @@ describe('local lighting revision', () => {
       },
     });
   });
+  it('sends current framing, accepts a sparse blade correction and catches movement or pattern mixups', async () => {
+    const revision = { framing: { angles: [null, null, null, -8] } };
+    const s = setup({ revision });
+    s.context.layer.framing = { cuts: [0, 0.13, 0, 0.3], angles: [0, -3, 0, 3], rotation: 15 };
+    expect(await s.run('Change the left blade angle to -8 degrees')).toEqual(revision);
+    expect(JSON.parse(String(s.request.mock.calls[0][1].body)).current.framing).toEqual(
+      s.context.layer.framing,
+    );
+    await expect(
+      setup({ revision: { framing: { rotation: -91 } } }).run('Frame rotate -20'),
+    ).rejects.toThrow();
+    await expect(setup({ revision: { movement: 'diamond' } }).run('Frame diamond')).rejects.toThrow(
+      /diamond motion/,
+    );
+    await expect(setup({ revision: { gobo: 'open' } }).run('Frame open')).rejects.toThrow(/clearing a gobo/);
+  });
   it('accepts a sparse optic adjustment and rejects unintended ring gobos', async () => {
     const s = setup({ revision: { iris: 0.4, frost: 0 } });
     s.context.layer.iris = 1;

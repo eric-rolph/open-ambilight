@@ -1,3 +1,4 @@
+import { validFraming, type Framing } from './framing';
 import { validateLibrary, trimLibrary, validPoint, type LibraryEntry, type LibraryLinks } from './library';
 import type { Point } from './heads';
 import { validateChoreography, type Choreography } from './choreography';
@@ -54,6 +55,7 @@ export interface Fixture extends StageFixture {
   zoom?: number;
   iris?: number;
   frost?: number;
+  framing?: Framing;
   focusDistance?: number;
   gobo?: keyof typeof patterns;
   depth: number;
@@ -146,6 +148,7 @@ export interface Layer {
   zoom?: number;
   iris?: number;
   frost?: number;
+  framing?: Framing;
   gobo?: keyof typeof patterns;
   id: string;
   name: string;
@@ -249,6 +252,7 @@ function stringIn(v: unknown, length = 256, optional = false) {
 }
 function optics(x: Fixture | Layer) {
   return (
+    (x.framing === undefined || validFraming(x.framing)) &&
     (x.iris === undefined || numberIn(x.iris, 0, 1)) &&
     (x.frost === undefined || numberIn(x.frost, 0, 1)) &&
     (x.zoom === undefined || numberIn(x.zoom, 2, 60)) &&

@@ -1,10 +1,97 @@
 import { it, describe, expect } from 'vitest';
-import { createShow, makeLayer } from '../presets';
+import { createShow, fixture, makeLayer } from '../presets';
 import { changeLayer, parseRevision, targets, reviseCues, validateRevision } from '../revision';
 import { validateShow } from '../model';
+import { framePreset } from '../framing';
 
 describe('reviewable creative changes', () => {
   const l = makeLayer({ speed: 2, level: 0.8 });
+  it('keeps shaping independent of movement, gobo, aperture, diffusion and lens zoom', () => {
+    const layer = { ...l, framing: framePreset('trapezoid'), iris: 0.6, frost: 0.1 };
+    const revision = parseRevision(
+      'Frame diamond, blade top 18%, blade right angle -5°, frame rotate -12°, fade 1.5s.',
+      layer,
+    );
+    expect(revision).toEqual({
+      framing: {
+        preset: 'diamond',
+        cuts: [0.18, null, null, null],
+        angles: [null, -5, null, null],
+        rotation: -12,
+      },
+      fade: 1.5,
+    });
+    expect(changeLayer(layer, revision)).toEqual({
+      ...layer,
+      framing: { ...framePreset('diamond'), angles: [0, -5, 0, 0], rotation: -12 },
+    });
+    expect(parseRevision('frame open', layer)).toEqual({ framing: { preset: 'open' } });
+    expect(
+      parseRevision('Frame cuts 0 32.5 100 25, frame angles 30 -30 10 0, frame rotate -90', layer),
+    ).toEqual({ framing: { cuts: [0, 0.325, 1, 0.25], angles: [30, -30, 10, 0], rotation: -90 } });
+    expect(
+      changeLayer(layer, parseRevision('Left blade 28% and rotate the frame to 15 degrees.', layer)).framing,
+    ).toEqual({ ...layer.framing, cuts: [0.18, 0.245, 0.18, 0.28], rotation: 15 });
+    expect(layer.framing).toEqual(framePreset('trapezoid'));
+  });
+  it('refines from fixture defaults for each group or mask, without aliasing inherited controls', () => {
+    const s = createShow('blank');
+    const a = fixture('spot', 'truss'),
+      b = fixture('moving_head', 'wings'),
+      strip = fixture('strip', 'truss');
+    const fixtures = [a, b, strip];
+    a.framing = framePreset('diamond');
+    b.framing = framePreset('trapezoid');
+    s.cues[0].layers = [
+      makeLayer({ target: 'truss' }),
+      makeLayer({ target: 'truss', mask: [b.id, strip.id] }),
+    ];
+    const original = structuredClone(s.cues);
+    const rows = targets(s.cues, 0, 0, { cues: 'current', layers: 'all' });
+    const edit = parseRevision('blade left 25%', l);
+    const changed = reviseCues(s.cues, rows, edit, fixtures)[0].layers;
+    expect(changed[0].framing).toEqual({ ...a.framing, cuts: [0.18, 0.18, 0.18, 0.25] });
+    expect(changed[1].framing).toEqual({ ...b.framing, cuts: [0.18, 0.245, 0.18, 0.25] });
+    expect(changed[1].framing?.angles).not.toBe(b.framing.angles);
+    expect(s.cues).toEqual(original);
+    expect(a.framing).toEqual(framePreset('diamond'));
+    expect(b.framing).toEqual(framePreset('trapezoid'));
+    s.cues[0].layers[1].mask = [a.id, b.id];
+    expect(() => reviseCues(s.cues, rows, edit, fixtures)).toThrow(/mixed framing/i);
+    expect(s.cues[0].layers[0].framing).toBeUndefined();
+    delete a.framing;
+    b.framing = framePreset('open');
+    expect(reviseCues(s.cues, rows, edit, fixtures)[0].layers[1].framing?.cuts).toEqual([0, 0, 0, 0.25]);
+  });
+  it('rejects incomplete shapes, ambiguous duplicates and out-of-range edits', () => {
+    for (const text of [
+      'frame unknown',
+      'frame cuts 10 20 30',
+      'frame angles 0 31 0 0',
+      'blade top -5%',
+      'blade right 101',
+      'frame rotate 91',
+      'blade top angle 30%',
+      'frame box, frame slit',
+      'blade right 10, blade right 12',
+      'frame cuts 0 10 10 10, blade left 22',
+      'frame rotate 1, frame rotate 2',
+    ])
+      expect(() => parseRevision(text, l), text).toThrow();
+    for (const framing of [
+      {},
+      null,
+      { preset: 'constructor' },
+      { rotation: Infinity },
+      { cuts: [0, 0, 0, 1.1] },
+      { cuts: new Array(4) },
+      { angles: [null, null, null, null] },
+      { angles: [0, 0, NaN, null] },
+      { cuts: [0, 0, 0] },
+      { target: 'all' },
+    ])
+      expect(() => validateRevision({ framing })).toThrow();
+  });
   it('separates iris diameter and ring gobos while parsing diffusion and fades', () => {
     expect(parseRevision('Open the iris to 80%, diffusion 23.5%, fade 1.2s.', l)).toEqual({
       iris: 0.8,

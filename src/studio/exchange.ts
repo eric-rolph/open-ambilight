@@ -35,6 +35,7 @@ const COLUMNS = {
   mvr: 'MVR plot (JSON)',
   iris: 'Iris diameter (0-1)',
   frost: 'Frost diffusion (0-1)',
+  framing: 'Framing (JSON)',
 } satisfies Record<keyof Fixture, string>;
 const keys = Object.keys(COLUMNS) as (keyof Fixture)[];
 const optional = new Set<keyof Fixture>([
@@ -46,6 +47,7 @@ const optional = new Set<keyof Fixture>([
   'mvr',
   'iris',
   'frost',
+  'framing',
 ]);
 const numbers = new Set<keyof Fixture>([
   'ledCount',
@@ -82,7 +84,7 @@ export function exportCsv(fixtures: readonly Fixture[]): string {
       i + 1,
       ...keys.map((key) => {
         if (f.personality && key === 'profile') return cell('custom/' + f.profile);
-        if (key === 'personality' || key === 'mvr') return f[key] ? cell(JSON.stringify(f[key])) : '';
+        if (key === 'personality' || key === 'mvr' || key === 'framing') return f[key] ? cell(JSON.stringify(f[key])) : '';
         return cell(f[key] ?? '');
       }),
     ].join(','),
@@ -167,11 +169,11 @@ export function parseRows(text: string): string[][] {
 }
 
 function parseCell(key: keyof Fixture, value: string, line: number) {
-  if (key === 'personality' || key === 'mvr') {
+  if (key === 'personality' || key === 'mvr' || key === 'framing') {
     try {
       return JSON.parse(value);
     } catch {
-      const field = key === 'mvr' ? 'MVR plot' : 'channel map';
+      const field = key === 'mvr' ? 'MVR plot' : key === 'framing' ? 'framing' : 'channel map';
       throw Error('Invalid ' + field + ' JSON in row ' + line + '.');
     }
   } else if (numbers.has(key)) {

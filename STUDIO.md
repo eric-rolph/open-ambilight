@@ -32,6 +32,18 @@ Press **Y** with outputs disconnected to open [Timecode Studio](docs/timecode-st
 
 Press **I** in an unlocked show, or choose the bars beside a fade in **Cues**. Select an incoming cue, choose **4 beats** and try **Sweep** or **Bloom**. Drag a bar to move a change, then use **Inspect** for the time on an individual fixture or pixel. Use **Direct** on the website or **AI** with the local launcher for an editable draft. [Cue timing](docs/cue-timing.md) covers controls, score decisions, file exchange, crew sheets and limitations.
 
+## Frame a performer or scenery
+
+Open [Nightfall · Cut light](https://eric-rolph.github.io/open-ambilight/?show=framing&at=18&edit=1) to edit 96 overhead beams in a 400-fixture rehearsal. The example has its own save. Its framing is simulated. Use **Design → Movement & optics → Frame beam** on a moving head, spot or cue layer in your own show.
+
+1. Pick a shape or drag a numbered blade. The projection runs clockwise from the top. Type the insertion percentage and angle for each blade or rotate the entire opening. The displayed percentage measures the open area of the lens before iris and frost.
+2. Play or scrub the current cue. **Original** switches the stage back to the saved cut for comparison. **Reset** restores the starting edit. **Open** explicitly retracts all blades. **Use rig** lets the fixtures provide their individual settings.
+3. **Apply** records one change. Undo restores the earlier cut. A local change to a linked beam detaches that layer. Use **Palettes** to edit every linked use instead. Other active layers later in the stack can override the cut.
+
+In **Show Director → Framing**, **Theatre** alternates isolated portraits and wider reveals. **Concert** angles opposing banks and opens the overhead beams on the drop. Both write ordinary cue values and use the beam fade. Director keeps existing fixture settings unless you choose a framing style.
+
+In **Assistant**, try `cue current layer 1 frame portrait, blade top 18%, frame rotate -8` on a layer targeting spots. In **Refine**, try `frame cuts 10 25 10 25` and `frame angles 0 -8 0 8`. Values follow top, right, bottom, left. Review the changes before applying them. See [profile limits and orientation](docs/patch-studio.md#framing-shutters).
+
 ## Shape a beam on the beat
 
 Open [Nightfall · Open sky](https://eric-rolph.github.io/open-ambilight/?show=beams&at=38) for a 400-fixture rehearsal. Start at 38 seconds. The overhead beams contract through the build, the rig pulls back at 44.77 seconds, then the beams open on the 45-second downbeat. This example has its own browser save.

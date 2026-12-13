@@ -1,3 +1,4 @@
+import { sameFrame, validFraming } from './framing';
 import { moves, patterns, signals, uid, numberIn, type Show, type Layer, type Cue } from './model';
 import { editedColor } from './arcColor';
 import type { Point } from './heads';
@@ -26,7 +27,7 @@ export const attributes = {
   color: ['colors'],
   move: ['movement', 'speed', 'travel', 'phase'],
   level: ['level', 'signal', 'amount'],
-  beam: ['zoom', 'gobo', 'iris', 'frost'],
+  beam: ['zoom', 'gobo', 'iris', 'frost', 'framing'],
   group: ['target', 'mask'],
   point: ['point'],
 } as const satisfies Record<LibraryKind, readonly (keyof Layer)[]>;
@@ -62,6 +63,7 @@ function validateValues(entry: LibraryEntry, fixtureIds: Set<string>) {
     case 'beam':
       return (
         (v.iris === undefined || numberIn(v.iris, 0, 1)) &&
+        (v.framing === undefined || validFraming(v.framing)) &&
         (v.frost === undefined || numberIn(v.frost, 0, 1)) &&
         (v.zoom === undefined || numberIn(v.zoom, 2, 60)) &&
         (v.gobo === undefined || token(v.gobo, patterns))
@@ -91,6 +93,7 @@ export function usesOf(s: Pick<LibrarySource, 'cues' | 'executors'>, id: string)
 }
 function equal(a: unknown, b: unknown) {
   if (a === b) return true;
+  if (validFraming(a) && validFraming(b)) return sameFrame(a,b);
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => v === b[i]);
   return validPoint(a) && validPoint(b) && a.x === b.x && a.y === b.y && a.depth === b.depth;
 }

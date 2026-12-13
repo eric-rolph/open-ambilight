@@ -258,7 +258,7 @@ function unpackRig(data: Rig): Fixture[] {
   const fixtures = data.fixtures.map((f) => {
     fields(
       f,
-      'id name kind group ledCount x y width height rotation outputTarget dmxUniverse dmxChannel enabled optic zoom iris frost focusDistance gobo depth watts circuit cable focus profile pan tilt profileIndex mvr',
+      'id name kind group ledCount x y width height rotation outputTarget dmxUniverse dmxChannel enabled optic zoom iris frost framing focusDistance gobo depth watts circuit cable focus profile pan tilt profileIndex mvr',
     );
     const { profileIndex, ...rest } = f;
     if (profileIndex === undefined) return rest;
@@ -313,7 +313,7 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
     for (const l of c.layers) {
       fields(
         l,
-        'id name enabled target mask effect colors keepColor liveOverlay level speed spread signal amount blend phaser movement travel phase zoom iris frost gobo links point choreography',
+        'id name enabled target mask effect colors keepColor liveOverlay level speed spread signal amount blend phaser movement travel phase zoom iris frost framing gobo links point choreography',
       );
       if (l.point !== undefined) fields(l.point, 'x y depth');
       if (l.links !== undefined) fields(l.links, 'color move beam level group point');
@@ -350,7 +350,7 @@ function checkLibraryFields(library: LibraryEntry[] | undefined) {
     fields(entry, 'id name kind values');
     fields(
       entry.values,
-      'colors movement speed travel phase zoom iris frost gobo level signal amount target mask point',
+      'colors movement speed travel phase zoom iris frost framing gobo level signal amount target mask point',
     );
     if (entry.values.point !== undefined) fields(entry.values.point, 'x y depth');
   }

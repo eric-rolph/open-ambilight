@@ -118,6 +118,7 @@ export function exportMvr(fixtures: readonly Fixture[], venue: Venue): Uint8Arra
       zoom: f.zoom,
       iris: f.iris,
       frost: f.frost,
+      framing: f.framing,
       focusDistance: f.focusDistance,
       gobo: f.gobo,
       id,
@@ -526,6 +527,7 @@ function parseMvr(
       zoom: extra.zoom,
       iris: extra.iris,
       frost: extra.frost,
+      framing: extra.framing,
       focusDistance: extra.focusDistance,
       gobo: extra.gobo,
       id,
@@ -586,6 +588,14 @@ function parseMvr(
       warnings.add(
         'Embedded GDTF profiles are disabled. Check each mode and channel against the fixture manual before enabling. Meshes stay in the source file. Use Update MVR plot to keep them in a revised copy.',
       );
+      if (p.channels.some((ch) => ch.role === 'shaperRot'))
+        warnings.add(
+          'MAC Ultra Performance uses the manual’s top, right, bottom, left order. Verify orientation, firmware and STANDARD framing mode. Preview does not model blade collisions.',
+        );
+      if (p.channels.some((ch) => ch.role === 'off' && /^(Blade[1-4](?:A|B|Rot)|ShaperRot)\b/.test(ch.name)))
+        warnings.add(
+          'Unverified framing layout. Blade and rotation channels left Off. Verify zero values on the console.',
+        );
       const off = p.channels.flatMap((c, j) => (c.role === 'off' ? [j + 1] : []));
       if (off.length)
         warnings.add(

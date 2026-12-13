@@ -1,3 +1,4 @@
+import { frameDescription } from './framing';
 import { computeFixtureLedCoords } from '../engine/stageDesigner';
 import {
   fixtureNumbers,
@@ -62,6 +63,7 @@ export function cueDetails(show: Show) {
         (l.zoom === undefined ? '' : ' / ' + num(l.zoom) + '°') +
         (l.iris === undefined ? '' : ' / Iris ' + num(l.iris * 100) + '%') +
         (l.frost === undefined ? '' : ' / Frost ' + num(l.frost * 100) + '%') +
+        (l.framing ? ' / Frame ' + frameDescription(l.framing) : '') +
         (l.gobo ? ' / Preview ' + patterns[l.gobo] : '');
       return `${l.name} / ${target} / ${effects[l.effect]} ${num(l.level * 100)}%${trigger}${motion}${optic}`;
     });

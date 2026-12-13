@@ -4,10 +4,24 @@ layout(location=1) in vec4 direction; // unit axis, tan(half angle)
 layout(location=2) in vec4 power; // linear RGB, range in metres
 layout(location=3) in vec4 tangent; // gobo orientation, texture index
 layout(location=4) in vec3 optics; // lens defocus, normalized fixture gain, frost
+#ifdef FRAMING
+layout(location=5) in mat4 shutterPlanes;
+flat out mat4 blades;
+#endif
 flat out vec4 src,axis,flux,pattern;
 flat out vec3 lens;
 out vec2 uv;
 void main() {
+#ifdef FRAMING
+    // Precompute all four horizon equations in world space once per corner.
+    // A homogeneous point then yields four signed distances in one multiply.
+    float feather=.008+.13*optics.x+.21*optics.z;
+    mat4 local=transpose(shutterPlanes);
+    vec4 extent=local[3]+feather;
+    vec3 slope=direction.xyz*direction.w;
+    blades=mat4(extent*slope.x-local[0],extent*slope.y-local[1],
+                extent*slope.z-local[2],extent*source.w);
+#endif
     src=source;axis=direction;flux=power;pattern=tangent;lens=optics;
     vec4 start=uVP*vec4(source.xyz,1.);
     vec4 end=uVP*vec4(source.xyz+direction.xyz*power.w,1.);

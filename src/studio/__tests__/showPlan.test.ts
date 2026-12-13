@@ -13,6 +13,98 @@ const first = { cue: 0, layer: 0, fixture: -1 };
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Show assistant preview and approval', () => {
+  it('reviews only the changed blades on a multi-layer edit without copying the first frame', () => {
+    const source = createShow();
+    const s = buildPlan(source, first, 'cue 1 layer 1 frame trapezoid\ncue 2 layer 1 frame diamond').show;
+    const plan = buildPlan(s, first, 'cue 1-2 layer 1 blade top 0%, blade left angle -2');
+    expect(plan.changes).toHaveLength(2);
+    expect(plan.changes[0].fields.map((f) => [f.before, f.after])).toEqual([
+      ['18% · 0°', '0% · 0°'],
+      ['24.5% · 14°', '24.5% · -2°'],
+    ]);
+    expect(plan.show.cues[1].layers[0].framing).toEqual({
+      cuts: [0, 0.18, 0.18, 0.18],
+      angles: [0, 0, 0, -2],
+      rotation: 45,
+    });
+    expect(s.cues[0].layers[0].framing?.angles[3]).toBe(14);
+    expect(source.cues[0].layers[0].framing).toBeUndefined();
+    expect(() => buildPlan(s, first, 'cue 1-2 layer 1 blade top 2%, blade left angle -31')).toThrow();
+  });
+  it('starts from a shared rig shape on layers and executor steps, and refuses partial edits of mixed defaults', () => {
+    const s = buildPlan(
+      createShow('blank'),
+      first,
+      [
+        'add 2 moving_head truss',
+        'fixtures truss frame diamond',
+        'cue 1 layer 1 target truss',
+        'executor 2 cue 1',
+      ].join('\n'),
+    ).show;
+    const p = buildPlan(
+      s,
+      first,
+      'cue 1 layer 1 blade left 25%\nexecutor 2 step 1 layer 1 blade right angle -4',
+    ).show;
+    const base = s.fixtures[0].framing;
+    expect(p.cues[0].layers[0].framing).toEqual({ ...base, cuts: [0.18, 0.18, 0.18, 0.25] });
+    expect(p.executors![0].steps[0].layers[0].framing).toEqual({ ...base, angles: [0, -4, 0, 0] });
+    const mixed = buildPlan(s, first, 'fixtures 2 frame letterbox').show;
+    for (const command of [
+      'blade left 25%',
+      'frame rotate 0',
+      'frame cuts 10 20 10 20',
+      'frame cuts 10 20 10 20, frame angles 0 0 0 0',
+    ])
+      expect(() => buildPlan(mixed, first, 'cue 1 layer 1 ' + command)).toThrow(/mixed framing/i);
+    const explicit = buildPlan(
+      mixed,
+      first,
+      'cue 1 layer 1 frame cuts 10 20 10 20, frame angles 0 -8 0 8, frame rotate 0',
+    ).show;
+    expect(explicit.cues[0].layers[0].framing).toEqual({
+      cuts: [0.1, 0.2, 0.1, 0.2],
+      angles: [0, -8, 0, 8],
+      rotation: 0,
+    });
+    const preset = buildPlan(mixed, first, 'cue 1 layer 1 frame portrait, blade top 10%').show;
+    expect(preset.cues[0].layers[0].framing?.cuts).toEqual([0.1, 0.31, 0.09, 0.31]);
+    expect(
+      buildPlan(preset, first, 'cue 1 layer 1 blade left 15%').show.cues[0].layers[0].framing?.cuts,
+    ).toEqual([0.1, 0.31, 0.09, 0.15]);
+    expect(mixed.cues[0].layers[0].framing).toBeUndefined();
+  });
+  it('reviews fixture defaults and linked beam changes in palettes, cues and stored steps', () => {
+    const s = buildPlan(
+      createShow('blank'),
+      first,
+      [
+        'add 2 moving_head truss',
+        'fixtures 1 frame box',
+        'cue 1 layer 1 frame portrait',
+        'executor 2 cue 1',
+        'palette beam store Special',
+        'palette last link cue 1 layer 1',
+        'palette last link executor 2 step 1 layer 1',
+      ].join('\n'),
+    ).show;
+    const p = buildPlan(s, first, 'fixtures 1 blade top 3%\npalette last beam blade left 10%');
+    const context = planContext(p.show, { ...first, fixture: 0 });
+    expect(context).toContain('frame cuts 3 17 17 17, frame angles 0 0 0 0, frame rotate 0');
+    expect(context).toContain('Palette 1 beam Special frame cuts 9 31 9 10');
+    const touched = p.changes.map((c) => [c.type, c.fields.map((f) => f.after)]);
+    expect(touched).toEqual(
+      expect.arrayContaining([
+        ['fixture', ['3% · 0°']],
+        ['palette', ['10% · 0°']],
+        ['cue', ['10% · 0°']],
+        ['executor', ['10% · 0°']],
+      ]),
+    );
+    expect(p.show.cues[0].layers[0].framing?.cuts[3]).toBe(0.1);
+    expect(s.cues[0].layers[0].framing?.cuts[3]).toBe(0.31);
+  });
   it('reviews aperture and diffusion as percentages without changing the gobo', () => {
     const s = createShow();
     s.cues[0].layers[0].gobo = 'dots';

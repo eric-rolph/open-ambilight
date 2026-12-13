@@ -15,7 +15,15 @@ import {
   type Show,
 } from './model';
 import { makeLayer } from './presets';
-import { changeLayer, parseRevision, section, validateRevision, type Revision } from './revision';
+import {
+  changeLayer,
+  layerFrames,
+  parseRevision,
+  readFrameClause,
+  section,
+  validateRevision,
+  type Revision,
+} from './revision';
 import { sceneNames } from './score';
 import { harmony, hue, schemes, type Rule } from './harmony';
 import { editTiming } from './timingPlan';
@@ -264,6 +272,7 @@ export function creative(instruction: string, layer: Layer): (selected: Layer) =
   }
   for (const part of parts) {
     if (!part) throw Error('Complete each layer adjustment.');
+    if (readFrameClause(part, changes)) continue;
     const literal = /^(movement|effect|signal|gobo|blend) (.+)$/.exec(part);
     if (literal) {
       const key = literal[1] as keyof typeof catalogs;
@@ -342,6 +351,7 @@ function layers(show: Show, selected: number[], s: Selection, active: number): R
   let cueIndex: number | undefined, layerIndex: number | undefined;
   let title = 'Adjust layers';
   let revision: ReturnType<typeof creative> | undefined;
+  const resolveFrame = layerFrames(show.fixtures);
   for (const i of selected) {
     const old = cues[i],
       indexes = layerIndices(old, s, active);
@@ -401,7 +411,7 @@ function layers(show: Show, selected: number[], s: Selection, active: number): R
         } else {
           revision ??= creative(command, l);
           const edit = revision(l);
-          list[j] = changeLayer(l, edit);
+          list[j] = changeLayer(l, edit, resolveFrame);
           if (edit.colors || edit.effect === 'rainbow') {
             editedColor(updated, list[j]);
             if (!l.keepColor && list[j].keepColor) pinned++;

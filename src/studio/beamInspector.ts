@@ -1,3 +1,4 @@
+import { frameName } from './framing';
 import { sampleChoreography } from './choreography';
 import { beamControls, beamLevel } from './beamControl';
 import type { Fixture, Layer } from './model';
@@ -6,7 +7,7 @@ import './beamInspector.css';
 
 type Role = 'iris' | 'frost';
 const fallback = (key: Role) => (key === 'iris' ? 1 : 0);
-function selectedHeads(fixtures: Fixture[], layer?: Layer) {
+export function selectedHeads(fixtures: Fixture[], layer?: Layer) {
   const mask = layer?.mask && new Set(layer.mask);
   return fixtures.filter(
     (f) =>
@@ -113,7 +114,11 @@ export function beamInspector(fixtures: Fixture[], layer?: Layer) {
       <small><span>${inherited ? (defaults[key].size > 1 ? 'Mixed · ' : layer ? 'Rig · ' : 'Mode · ') : ''}</span>${description}</small>
     </div>`;
   };
-  return `<div class="beam-shape"><div class="beam-sample" aria-hidden="true" style="--aperture:${source.iris ?? (defaults.iris.size === 1 ? [...defaults.iris][0] : 1)};--diffusion:${source.frost ?? (defaults.frost.size === 1 ? [...defaults.frost][0] : 0)}"></div><div>${one('iris', 'Iris diameter')}${one('frost', 'Frost')}</div></div>`;
+  const framing = source.framing ?? targets[0].framing;
+  const frameText = framing ? frameName(framing) : 'Open';
+  const mapped = targets.filter((f) => f.personality?.channels.some((ch) => ch.role === 'shaperRot')).length;
+  const edit = `<button class="bf-open-editor" type="button" data-act="framing" title="Edit framing shutters">${icon('Maximize', 15)} Frame beam <strong>${source.framing ? '' : layer ? 'Rig · ' : 'Mode · '}${frameText}</strong></button><small class="bf-coverage">${mapped ? mapped + ' of ' + targets.length + ' heads mapped' : 'Framing preview only'}</small>`;
+  return `<div class="beam-shape"><div class="beam-sample" aria-hidden="true" style="--aperture:${source.iris ?? (defaults.iris.size === 1 ? [...defaults.iris][0] : 1)};--diffusion:${source.frost ?? (defaults.frost.size === 1 ? [...defaults.frost][0] : 0)}"></div><div>${one('iris', 'Iris diameter')}${one('frost', 'Frost')}</div></div>${edit}`;
 }
 export function refreshBeam(el: HTMLInputElement, key: string, value: number) {
   const row = el.closest<HTMLElement>('.beam-row');

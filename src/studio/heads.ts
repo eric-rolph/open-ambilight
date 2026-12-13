@@ -2,6 +2,7 @@ import type { AudioAnalysisFrame } from '../types';
 import { clamp, type Cue, type Fixture, type Layer, type Venue } from './model';
 import { aerialPose, isHousePath } from './aerial';
 import type { Motion } from './motion';
+import { blendFraming, type Framing } from './framing';
 import { beamDefaults } from './beamControl';
 import { zoomRange } from './touring';
 
@@ -18,6 +19,7 @@ export interface Aim {
   /** Clear aperture and diffusion are normalized independently of the zoom lens. */
   iris?: number;
   frost?: number;
+  framing?: Framing;
   gobo?: Fixture['gobo'];
   rotation?: number;
 }
@@ -208,9 +210,11 @@ export function targetPose(
     if (l.gobo !== undefined) out.gobo = l.gobo;
     if (l.iris !== undefined) out.iris = l.iris;
     if (l.frost !== undefined) out.frost = l.frost;
+    if (l.framing !== undefined) out.framing = l.framing;
   }
   if (out.iris === undefined && f.iris !== undefined) out.iris = f.iris;
   if (out.frost === undefined && f.frost !== undefined) out.frost = f.frost;
+  if (!out.framing && f.framing) out.framing = f.framing;
   if (f.personality?.catalog) beamDefaults(f.personality, out);
   if (out.zoom === undefined && f.zoom !== undefined) out.zoom = f.zoom;
   const keyed = chosen?.turns !== undefined;
@@ -454,6 +458,8 @@ export function blendPose(f: Fixture, from: Aim, to: Aim, mix: number, beam = mi
   };
   if (from.zoom !== undefined || to.zoom !== undefined)
     result.zoom = (from.zoom ?? lens(f)) * (1 - beam) + (to.zoom ?? lens(f)) * beam;
+  if (from.framing || to.framing)
+    result.framing = blendFraming(from.framing ?? f.framing, to.framing ?? f.framing, beam);
   if (from.iris !== undefined || to.iris !== undefined)
     result.iris = (from.iris ?? f.iris ?? 1) * (1 - beam) + (to.iris ?? f.iris ?? 1) * beam;
   if (from.frost !== undefined || to.frost !== undefined)

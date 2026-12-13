@@ -1,3 +1,4 @@
+import { validFraming } from './framing';
 import { EMPTY_AUDIO_ANALYSIS } from '../driver/audioReactive';
 import { PlayerCore } from './playerCore';
 import { createPlayerProbe } from './playerAudio';
@@ -82,6 +83,7 @@ export class PlayerRenderer {
     const status = player.status();
     for (const a of frame.aim.values())
       if (
+        (a.framing !== undefined && !validFraming(a.framing)) ||
         ![a.pan, a.tilt, a.zoom ?? 0, a.focusDistance ?? 0, a.iris ?? 1, a.frost ?? 0].every(Number.isFinite)
       )
         throw Error('Non-finite motor target. Playback stopped.');

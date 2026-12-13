@@ -1,4 +1,4 @@
-import { scoreBeams, type beamStyles } from './beamScore';
+import { scoreBeams, scoreFrames, type framingStyles, type beamStyles } from './beamScore';
 import { clamp, effects, roles, type Layer, type Cue, type Colors, type Fixture, uid } from './model';
 import type { StageGroupRole } from '../types';
 import { performMoment } from './arcDesign';
@@ -265,6 +265,7 @@ export type Direction = {
   quality: 'quick' | 'deep' | 'offline';
   articulation?: 'song' | 'sections';
   beams?: keyof typeof beamStyles;
+  framing?: keyof typeof framingStyles;
   contrast: number;
   motion: number;
   rainbow: 'story' | 'peaks' | 'finale' | 'none';
@@ -543,6 +544,7 @@ export function orchestrate(
     });
   }
   scoreBeams(layers, m, dir.beams ?? 'rig', dir.contrast, repeat);
+  scoreFrames(layers, m, dir.framing ?? 'rig', dir.contrast, repeat);
   const cue: Cue = {
     arc: performMoment(m, repeat, length, dir.contrast),
     name: look.name,

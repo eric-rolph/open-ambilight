@@ -2,6 +2,8 @@
 import type { StageGroupRole } from '../types';
 import type { Frame } from './engine';
 import type { Aim } from './heads';
+import { framePreset } from './framing';
+import { cuts, angles, framePosition, type FrameRole } from './gdtfFrame';
 import type { Fixture, Show } from './model';
 import type { Patch } from './patch';
 import type { ChannelRole, Personality } from './personalities';
@@ -110,6 +112,20 @@ function customMode(
     const level = beamLevel(map, read(map.slot));
     if (level !== undefined) aim[map.key] = level;
   }
+  // Read only complete assignments, even with a closed light shutter.
+  if (global.shaperRot !== undefined) {
+    const frame = framePreset('open');
+    const position = (role: FrameRole) => {
+      const i = global[role]!;
+      return framePosition(role, mode.channels[i].range!, read(i));
+    };
+    for (let i = 0; i < 4; i++) {
+      frame.cuts[i] = position(cuts[i]);
+      frame.angles[i] = position(angles[i]);
+    }
+    frame.rotation = position('shaperRot');
+    aim.framing = frame;
+  }
   // A profile provides one verified open byte. Do not infer effects from other values.
   if (
     global.shutterOpen !== undefined &&
@@ -205,6 +221,7 @@ export function paintConsole(
     aim.zoom = f.zoom;
     aim.iris = f.iris;
     aim.frost = f.frost;
+    aim.framing = f.framing;
     aim.focusDistance = f.focusDistance;
     aim.gobo = f.gobo;
     frame.aim.set(id, aim);

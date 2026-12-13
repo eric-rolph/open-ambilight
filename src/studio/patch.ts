@@ -1,5 +1,7 @@
 import { beamControls, beamByte, type BeamMap } from './beamControl';
 import type { Fixture } from './model';
+import type { Framing } from './framing';
+import { frameByte, isFrameRole } from './gdtfFrame';
 import { holdRoles, personalityProfile, validatePersonality, type Personality } from './personalities';
 import { touringChart, zoomRange } from './touring';
 
@@ -58,6 +60,7 @@ export type Aim = {
   focusDistance?: number;
   iris?: number;
   frost?: number;
+  framing?: Framing;
 };
 export type Aims = ReadonlyMap<string, Aim>;
 export type Colors = ReadonlyMap<string, Uint8Array>;
@@ -292,7 +295,14 @@ function writeUnit(frame: Uint8Array, slot: number, fine: number, value: number)
   }
 }
 
-function writeCustom(frame: Uint8Array, offset: number, custom: CustomMode, aim: Aim, rgb?: Uint8Array) {
+function writeCustom(
+  frame: Uint8Array,
+  offset: number,
+  custom: CustomMode,
+  aim: Aim,
+  rgb?: Uint8Array,
+  framing?: Framing,
+) {
   const { mode, dimmers, whites, fineOffsets } = custom;
   const pan = angle(aim.pan, mode.panRange / 2);
   const tilt = angle(aim.tilt, mode.tiltRange / 2);
@@ -313,6 +323,10 @@ function writeCustom(frame: Uint8Array, offset: number, custom: CustomMode, aim:
     const ch = mode.channels[i];
     const slot = offset + i;
     const fine = fineOffsets[i];
+    if (ch.range && isFrameRole(ch.role)) {
+      frame[slot] = frameByte(ch.role, ch.range, framing);
+      continue;
+    }
     // Wheel positions are manufacturer-specific and may share ranges with macros.
     // Never infer their bytes from a generic visual gobo or from an RGB triplet.
     switch (ch.role) {
@@ -431,8 +445,17 @@ export function encodeDmx(
     const rgb = colors.get(id);
     const live = !blackout && fixture.enabled && rgb && rgb.length === fixture.ledCount * 3;
     if (custom) {
-      if (fixture.enabled || aims?.has(id))
-        writeCustom(frame, spans[0].offset, custom, aims?.get(id) ?? fixture, live ? rgb : undefined);
+      if (fixture.enabled || aims?.has(id)) {
+        const aim = aims?.get(id) ?? fixture;
+        writeCustom(
+          frame,
+          spans[0].offset,
+          custom,
+          aim,
+          live ? rgb : undefined,
+          aim.framing ?? fixture.framing,
+        );
+      }
       continue;
     }
     if (fixture.profile === 'head') {

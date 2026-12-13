@@ -33,6 +33,7 @@ export async function suggestRevision(
     zoom,
     iris,
     frost,
+    framing,
     gobo,
   } = layer;
   const current = {
@@ -50,6 +51,7 @@ export async function suggestRevision(
     zoom,
     iris,
     frost,
+    framing,
     gobo,
     fade: cue.fade,
   };
@@ -62,7 +64,9 @@ export async function suggestRevision(
     if (error instanceof Error && error.message === 'Use up to 512 characters for track.')
       throw Error(updateLauncher);
     if (error instanceof TypeError || error instanceof SyntaxError)
-      throw Error('Could not reach the local Director. Restart the Windows launcher and check AI connections.');
+      throw Error(
+        'Could not reach the local Director. Restart the Windows launcher and check AI connections.',
+      );
     throw error;
   }
   signal.throwIfAborted();
@@ -72,6 +76,12 @@ export async function suggestRevision(
   // two controls independent even when a provider ignores the examples.
   if (change.gobo === 'iris' && !/\b(?:gobo|pattern|rings?)\b/i.test(brief))
     throw Error('The model suggested a ring pattern. Use iris with a percentage for beam diameter.');
+  if (/\b(?:frame|framing|blades?|shutters?)\b/i.test(brief)) {
+    if (change.movement === 'diamond' && !/\b(?:move|motion|movement|path)\b/i.test(brief))
+      throw Error('The model suggested diamond motion. Use frame diamond to shape the beam.');
+    if (change.gobo === 'open' && !/\b(?:gobo|pattern)\b/i.test(brief))
+      throw Error('The model suggested clearing a gobo. Use frame open to withdraw the blades.');
+  }
   // A model can abbreviate "opening fan" to "fan", which would turn a
   // preview formation into a motor command. Preserve unambiguous UI names.
   const words = ' ' + brief.toLowerCase().replace(/[^a-z0-9']+/g, ' ') + ' ';
@@ -79,7 +89,9 @@ export async function suggestRevision(
     words.includes(' ' + housePaths[key].split(' · ')[1].toLowerCase() + ' '),
   );
   const ambiguous =
-    /\b(no|not|never|don't|don t|without|except|avoid|remove|replace|instead|keep|from|leave|disable|stop|off|cancel|end|exclude|skip|preserve|unchanged|like|less)\b/.test(words);
+    /\b(no|not|never|don't|don t|without|except|avoid|remove|replace|instead|keep|from|leave|disable|stop|off|cancel|end|exclude|skip|preserve|unchanged|like|less)\b/.test(
+      words,
+    );
   if (named.length && (named.length > 1 || ambiguous) && change.movement)
     throw Error('The movement request is ambiguous. Request a single path in positive terms.');
   if (named.length === 1 && !ambiguous) {

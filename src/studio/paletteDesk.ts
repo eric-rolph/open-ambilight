@@ -132,7 +132,8 @@ export function collect(s: Show, filter: LibraryKind | 'all' = 'all', limit = 36
           l.zoom === undefined &&
           !l.gobo &&
           l.iris === undefined &&
-          l.frost === undefined) ||
+          l.frost === undefined &&
+          l.framing === undefined) ||
         (kind === 'move' && !l.movement && l.speed === 1 && l.travel === undefined && l.phase === undefined)
       )
         continue;

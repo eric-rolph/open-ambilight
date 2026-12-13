@@ -1,3 +1,4 @@
+import { openFraming } from './framePanel';
 import { refreshBeam, refreshBeamCurve } from './beamInspector';
 import { openCircuitBook } from './circuitBookPanel';
 import { openModels } from './modelPanel';
@@ -181,7 +182,8 @@ const arcExample = exampleType === 'arc';
 const syncExample = exampleType === 'sync';
 const timingExample = exampleType === 'timing';
 const motionStudy = exampleType === 'motion';
-const beamExample = exampleType === 'beams';
+const frameExample = exampleType === 'framing';
+const beamExample = exampleType === 'beams' || frameExample;
 const patchExample = exampleType === 'patch';
 const balanceExample = exampleType === 'balance';
 const tourExample = exampleType === 'tour';
@@ -262,12 +264,17 @@ function boot(study = false) {
     rig.cues = stageMap(
       map,
       score,
-      { ...initialDirection, rainbow: 'finale', beams: beamExample ? 'phrases' : initialDirection.beams },
+      {
+        ...initialDirection,
+        rainbow: 'finale',
+        beams: beamExample ? 'phrases' : initialDirection.beams,
+        framing: frameExample ? 'facets' : 'rig',
+      },
       groups,
     );
     if (beamExample) {
       const demo = packageDemo(rig);
-      demo.name = 'Nightfall · Open sky';
+      demo.name = frameExample ? 'Nightfall · Cut light' : 'Nightfall · Open sky';
       return validateShow(demo);
     }
     if (paletteDemo || exampleType === 'effects' || deskExample) {
@@ -2289,6 +2296,7 @@ function refine() {
   delete root.dataset.drawer;
   reviewEdits(
     cues,
+    s.fixtures,
     index,
     layer,
     (c) => {
@@ -2710,6 +2718,9 @@ async function act(action: string) {
       return playbacks.toggle();
     case 'close':
       return;
+    case 'frameDemo':
+      notLive();
+      return location.assign('./?show=framing&at=18&edit=1');
     case 'beamDemo':
       notLive();
       return location.assign('./?show=beams&at=38');
@@ -3541,6 +3552,38 @@ async function act(action: string) {
       toast('Curve replaced by a fixed value. Undo to restore it.');
       return;
     }
+    case 'framing': {
+      notLive();
+      if (chase || msc || director || audio.loading || stack || auditionPlan || mode !== 'design')
+        throw Error('Open Design with a saved cue and stop external sync before editing framing.');
+      const target = selectedFixture();
+      const item = target ?? active();
+      const stamp = JSON.stringify(s);
+      const top = byId('right').scrollTop;
+      if (audio.seekable) audio.pause();
+      previewDesk(
+        openFraming(
+          s,
+          current,
+          layerIndex,
+          target ? s.fixtures.indexOf(target) : -1,
+          trackTime(),
+          (frame) => {
+            notLive();
+            if (stamp !== JSON.stringify(s) || item !== (selectedFixture() ?? active()))
+              throw Error('The show changed. Reopen framing.');
+            hold();
+            if (frame) item.framing = frame;
+            else delete item.framing;
+            commit(true, !!target);
+            const details = byId('right').querySelector<HTMLDetailsElement>('details.optics');
+            if (details) details.open = true;
+            byId('right').scrollTop = top;
+          },
+        ),
+      );
+      return;
+    }
     case 'inheritOptic': {
       if (v !== 'iris' && v !== 'frost') return;
       const f = selectedFixture();
@@ -4103,7 +4146,10 @@ if (example) {
           );
   }
 }
-if (location.hash === '#director') switchMode('conduct');
+if (frameExample && options.get('edit') === '1' && !autoBenchmark) {
+  render();
+  safe(() => act('framing'));
+} else if (location.hash === '#director') switchMode('conduct');
 else if (arcExample && !autoBenchmark) {
   render();
   const requested = Number(options.get('cue') ?? 9) - 1;

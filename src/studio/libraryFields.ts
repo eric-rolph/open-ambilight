@@ -1,3 +1,4 @@
+import { frameName, frameSettings, chooseFraming } from './framing';
 import {
   groups,
   moves,
@@ -72,7 +73,8 @@ export function detail(e: LibraryEntry, s: Show) {
         ' · ' +
         (v.gobo ? patterns[v.gobo] : 'Rig pattern') +
         (v.iris === undefined ? '' : ' · Iris ' + Math.round(v.iris * 100) + '%') +
-        (v.frost === undefined ? '' : ' · Frost ' + Math.round(v.frost * 100) + '%')
+        (v.frost === undefined ? '' : ' · Frost ' + Math.round(v.frost * 100) + '%') +
+        (v.framing ? ' · ' + frameName(v.framing) : '')
       );
   }
 }
@@ -102,7 +104,7 @@ export function libraryFields(s: Show, e: LibraryEntry, l: Layer) {
         '<small>Explicit paths move around a focus mark. House paths stay in the visualizer.</small>'
       );
     case 'beam':
-      return `<label class="lp-check"><input type="checkbox" id="lp-inherit" ${v.zoom === undefined ? 'checked' : ''}>Use fixture angle</label>${range('zoom', 'Angle', v.zoom ?? 12, 60, '°', 0.1, 2)}${select('gobo', 'Pattern', { inherit: 'Use fixture pattern', ...patterns }, v.gobo ?? 'inherit')}${(['iris', 'frost'] as const).map((k) => `<label class="lp-check"><input type="checkbox" id="lp-rig-${k}" ${v[k] === undefined ? 'checked' : ''}>Use fixture ${k}</label>${range(k, k === 'iris' ? 'Iris diameter' : 'Frost', v[k] ?? (k === 'iris' ? 1 : 0))}`).join('')}<small>Only mapped channels affect DMX. Check the fixture mode for physical limits.</small>`;
+      return `<label class="lp-check"><input type="checkbox" id="lp-inherit" ${v.zoom === undefined ? 'checked' : ''}>Use fixture angle</label>${range('zoom', 'Angle', v.zoom ?? 12, 60, '°', 0.1, 2)}${select('gobo', 'Pattern', { inherit: 'Use fixture pattern', ...patterns }, v.gobo ?? 'inherit')}${(['iris', 'frost'] as const).map((k) => `<label class="lp-check"><input type="checkbox" id="lp-rig-${k}" ${v[k] === undefined ? 'checked' : ''}>Use fixture ${k}</label>${range(k, k === 'iris' ? 'Iris diameter' : 'Frost', v[k] ?? (k === 'iris' ? 1 : 0))}`).join('')}${select('framing', 'Framing', frameSettings(v.framing).options, frameSettings(v.framing).key)}<small>Only mapped channels affect DMX. Check the fixture mode for physical limits.</small>`;
     case 'group':
       return `<label class="lp-field">Fixture numbers<textarea id="lp-mask" placeholder="1-8, 17, 25" rows="2">${esc(fixtureNumbers(v.mask!, s.fixtures))}</textarea></label>
       <div class="lp-row">${tap('readMask', 'Select these fixtures', 'Check', 'Set list', 'box')}${tap('emptyMask', 'Clear all members', 'CircleOff', 'None')}</div>
@@ -311,6 +313,9 @@ export function bindFields(
       else ids.delete(id);
       v.mask = [...ids];
       if (final) members();
+    } else if (key === 'framing') {
+      chooseFraming(v, el.value);
+      el.querySelector('option[value=custom]')?.remove();
     } else if (key === 'gobo' && el.value === 'inherit') delete v.gobo;
     else if (key === 'inherit') {
       if (el.checked) delete v.zoom;

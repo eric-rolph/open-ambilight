@@ -9,6 +9,24 @@ Press **U**, choose **Show → Patch studio**, or open [Nightfall · Touring rig
 3. Choose **Serpentine** to alternate direction across rows. **Pack in sequence** advances from the previous end. **Keep valid starts** preserves usable addresses from the selected start onward. **Fill gaps first** lets smaller units use earlier openings. Set a gap, cap starts per universe or set a last universe if needed. **Compare placements** shows how many selected addresses would move and how many universes the full plot would occupy. Click a row to load that policy, then **Route selection** to stage it.
 4. Use **Locate** to inspect the first selected fixture. Check individual channels on the map. Choose **Review** to see the before and after values in **Changes**. Resolve **Patch issues**, then **Apply patch**. Draft undo and redo let you compare alternatives before applying.
 
+## Framing shutters
+
+The verified import is Martin Professional MAC Ultra Performance, Basic 48, GDTF 1.2 revision 16 March 2023. Studio checks the fixture identity, mode structure, physical functions and ranges together. A similarly named blade in another file does not qualify. Import the original source in a separate project to evaluate new assignments. Previously saved channel maps stay as saved.
+
+The [Martin manual, revision H, pages 10, 22 and 29–30](https://adn.harmanpro.com/site_elements/resources/26375_1772527739/MAC%20Ultra%20Performance%20-%20User%2C%20Safety%20and%20Installation%20Manual_H_original.pdf#page=29) shows the projected orientation. The sample GDTF numbers the blades differently. For this exact mode Studio follows the manufacturer's order.
+
+| Channels | Projected control |
+| --- | --- |
+| 29–30 | Top insertion and angle |
+| 31–32 | Right insertion and angle |
+| 33–34 | Bottom insertion and angle |
+| 35–36 | Left insertion and angle |
+| 37 | Entire assembly, up to 83° either way |
+
+Verify the installed firmware, mounting orientation, mode and patch before enabling any fixture. The preview assumes STANDARD travel. LEGACY limits insertion. Mechanical collision handling, speed, focus and optical losses can change the physical result. The editor permits ±90° for a general design. Mapped preview and output follow the supported range and byte resolution. The mask represents the projected aperture. It is not a photometric measurement.
+
+**Preview only** means there is no corresponding physical control for that parameter. Unmapped slots send zero, which can be a valid position on a real fixture. Confirm those values against the installed mode. The Studio project and its own MVR extension retain fixture defaults. Standard MVR interchange does not transfer the Studio cue stack.
+
 ## Review beam controls
 
 A previously saved show keeps its channel assignments. To evaluate new mappings, open a separate copy and import the original GDTF or MVR again. Review the mode before enabling it. An **Off** slot stays at zero. Confirm the fixture manual, firmware, mode, shutter and blackout before any live use.

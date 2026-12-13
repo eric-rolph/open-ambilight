@@ -1,3 +1,4 @@
+import { validFraming } from './framing';
 import { encodeDmx, type Aim, type Aims, type Colors, type Patch } from './patch';
 import { isAtmosphere, ManualAtmosphere } from './atmosphere';
 
@@ -195,6 +196,7 @@ export class DmxOutput {
         const zoom = target.zoom ?? fixture.zoom;
         const iris = target.iris ?? fixture.iris,
           frost = target.frost ?? fixture.frost;
+        const framing = target.framing ?? fixture.framing;
         const focusDistance = target.focusDistance ?? fixture.focusDistance;
         // Treat an invalid renderer value as a failed frame. Converting NaN to a byte
         // would command a lens endpoint, even when the dimmer is closed.
@@ -202,6 +204,7 @@ export class DmxOutput {
           !Number.isFinite(pan) ||
           !Number.isFinite(tilt) ||
           (zoom !== undefined && !Number.isFinite(zoom)) ||
+          (framing !== undefined && !validFraming(framing)) ||
           (iris !== undefined && !(iris >= 0 && iris <= 1)) ||
           (frost !== undefined && !(frost >= 0 && frost <= 1)) ||
           (focusDistance !== undefined && !Number.isFinite(focusDistance))
@@ -209,7 +212,15 @@ export class DmxOutput {
           this.fail('Invalid position for “' + (fixture.name || id) + '”. Output stopped.');
           return;
         }
-        this.held.set(id, { pan, tilt, zoom, focusDistance, iris, frost });
+        this.held.set(id, {
+          pan,
+          tilt,
+          zoom,
+          focusDistance,
+          iris,
+          frost,
+          framing: framing && structuredClone(framing),
+        });
       }
     }
     this.buffer = encodeDmx(patch, colors, blackout, this.held, this.buffer);

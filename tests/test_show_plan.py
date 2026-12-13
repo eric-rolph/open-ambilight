@@ -23,6 +23,26 @@ def request(brief, context=SUMMARY):
 
 class ShowPlanTests(unittest.TestCase):
     @patch.object(ai, "_complete")
+    def test_four_blade_framing_and_shared_beam_commands(self, complete):
+        brief = "cue drop layer lead frame portrait, blade left 15%, blade left angle -10, frame rotate -12"
+        for command in (brief, "palette 1 beam frame cuts 12 0 30 10, frame angles 10 0 -10 0",
+                        "executor 2 step 1 layer lead frame letterbox", "fixtures 1-2 frame box, blade left angle -8"):
+            complete.return_value = {"commands": [command]}
+            self.assertEqual(ai.direct(request(command))["commands"], [command])
+            self.assertIn("top right bottom left", complete.call_args.args[0]["messages"][0]["content"])
+        complete.return_value = {"commands": ["fixtures 1 frame rotate -18"]}
+        self.assertEqual(ai.direct(request("Rotate the frame of fixture 1 to -18 degrees"))["commands"],
+                         ["fixtures 1 frame rotate -18"])
+        for wrong in ("fixtures 1 rotation -18", "cue current layer lead frame rotate -18"):
+            complete.return_value = {"commands": [wrong]}
+            with self.assertRaises(ai.ModelError):
+                ai.direct(request("Rotate the frame of fixture 1 to -18 degrees"))
+        for wrong in ("frame box", "frame rotate 91", "blade right 101%", "blade top angle -31"):
+            complete.return_value = {"commands": ["cue drop layer lead " + wrong]}
+            with self.assertRaises(ai.ModelError):
+                ai.direct(request(brief))
+
+    @patch.object(ai, "_complete")
     def test_aperture_and_frost_are_independent_from_the_ring_gobo(self, complete):
         brief = "cue drop layer lead iris 85%, frost 15%"
         complete.return_value = {"commands": [brief]}

@@ -56,6 +56,7 @@ export function previewCue(
       aim.zoom ??= f.zoom;
       aim.iris ??= f.iris;
       aim.frost ??= f.frost;
+      aim.framing ??= f.framing;
       aim.focusDistance ??= f.focusDistance;
     }
   }

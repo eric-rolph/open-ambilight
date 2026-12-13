@@ -37,7 +37,8 @@ import { lanes, type Transition } from './transition';
 import { labels as timingLabels, orders as timingOrders } from './timingDesk';
 import { applyRigCommand } from './rigCommands';
 import { localRequest } from './director';
-import { section } from './revision';
+import { framingChanges, section } from './revision';
+import { frameDescription } from './framing';
 import { arcPalettes, arcShapes, neutralArc } from './arcLook';
 import { alterArc, arcOf } from './arcPlan';
 
@@ -253,6 +254,11 @@ function changes(base: Show, next: Show) {
     for (const key of keys) {
       const v = a[key as keyof T],
         w = b[key as keyof T];
+      if (key === 'framing') {
+        for (const row of framingChanges((a as Partial<Layer>).framing, (b as Partial<Layer>).framing))
+          add(entry, prefix + row.label, row.before, row.after);
+        continue;
+      }
       if (
         key === 'id' ||
         key === 'fixtureId' ||
@@ -378,7 +384,12 @@ function changes(base: Show, next: Show) {
     b.layers.forEach((layer, j) => {
       const prev = old.get(layer.id);
       const prefix = context + (j + 1) + ' · ' + layer.name + ' / ';
-      if (!prev) return add(entry, prefix + 'New layer', null, summary(layer));
+      if (!prev) {
+        add(entry, prefix + 'New layer', null, summary(layer));
+        for (const row of framingChanges(undefined, layer.framing))
+          add(entry, prefix + row.label, row.before, row.after);
+        return;
+      }
       old.delete(layer.id);
       compare(entry, prev.l, layer, prefix);
       for (const key of ['iris', 'frost'] as const) {
@@ -435,8 +446,13 @@ function changes(base: Show, next: Show) {
   next.cues.forEach((cue, i) => {
     const before = oldCues.get(cue.id);
     const e: Change = { name: i + 1 + ' · ' + cue.name, cue: i, type: 'cue', fields: [] };
-    if (!before) add(e, 'Insert cue', null, number(cue.time) + ' s · ' + cue.layers.length + ' layers');
-    else {
+    if (!before) {
+      add(e, 'Insert cue', null, number(cue.time) + ' s · ' + cue.layers.length + ' layers');
+      cue.layers.forEach((l, j) => {
+        for (const row of framingChanges(undefined, l.framing))
+          add(e, j + 1 + ' · ' + l.name + ' / ' + row.label, row.before, row.after);
+      });
+    } else {
       oldCues.delete(cue.id);
       compare(e, before, cue);
       layerChanges(e, before, cue);
@@ -468,14 +484,15 @@ function changes(base: Show, next: Show) {
   next.fixtures.forEach((f, i) => {
     const a = old.get(f.id);
     const e: Change = { name: '#' + (i + 1) + ' · ' + f.name, type: 'fixture', fixture: i, fields: [] };
-    if (!a)
+    if (!a) {
+      for (const row of framingChanges(undefined, f.framing)) add(e, row.label, row.before, row.after);
       add(
         e,
         'Add ' + mode(f),
         null,
         'U' + f.dmxUniverse + ' / ' + f.dmxChannel + ' · ' + (f.enabled ? 'Enabled' : 'Muted'),
       );
-    else {
+    } else {
       old.delete(f.id);
       compare(e, a, f);
       add(e, 'Mode', mode(a), mode(f));
@@ -575,6 +592,7 @@ function changes(base: Show, next: Show) {
         l.blend,
         l.signal,
         l.movement,
+        l.framing && frameDescription(l.framing),
       ]
         .filter(Boolean)
         .join(' · ');
@@ -817,10 +835,25 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
       return role + ' (' + list.length + '): ' + ranges.join(',') + (ranges.length === 5 ? '…' : '');
     })
     .filter(Boolean);
+  const frameInfo = (frame: Layer['framing']) =>
+    frame
+      ? ' frame cuts ' +
+        frame.cuts.map((n) => number(n * 100)).join(' ') +
+        ', frame angles ' +
+        frame.angles.map(number).join(' ') +
+        ', frame rotate ' +
+        number(frame.rotation)
+      : '';
   rows.push('Fixture groups ' + groups.join(' / '));
   if (focus)
     rows.push(
-      'Selected ' + clean(focus.name) + ' ' + (focus.personality?.catalog ?? focus.kind) + ' ' + focus.group,
+      'Selected ' +
+        clean(focus.name) +
+        ' ' +
+        (focus.personality?.catalog ?? focus.kind) +
+        ' ' +
+        focus.group +
+        frameInfo(focus.framing),
     );
   const arcInfo = (cue: Cue) => {
     const a = arcOf(cue);
@@ -842,7 +875,8 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     number(l.level * 100) +
     '% speed ' +
     number(l.speed) +
-    (l.keepColor ? ' keep color' : ' follow arc');
+    (l.keepColor ? ' keep color' : ' follow arc') +
+    frameInfo(l.framing);
   rows.push(
     'Current ' + clean(first.name) + ' at ' + number(first.time) + ' s',
     'Current ' + arcInfo(first),
@@ -877,7 +911,15 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
   if (show.library?.length) {
     push('Shared palettes: ' + show.library.length + '. Use palette NUMBER or last.');
     for (const [i, entry] of show.library.slice(0, 16).entries())
-      push('Palette ' + (i + 1) + ' ' + entry.kind + ' ' + clean(entry.name, 32));
+      push(
+        'Palette ' +
+          (i + 1) +
+          ' ' +
+          entry.kind +
+          ' ' +
+          clean(entry.name, 32) +
+          frameInfo(entry.values.framing),
+      );
   }
   if (show.executors?.length) {
     push(`Desk: ${show.executors.length} programmed slots. Use absolute slot numbers.`);
