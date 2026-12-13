@@ -42,6 +42,8 @@ import {
 } from './referenceTrack';
 import { capturePreview } from './referenceProbe';
 import { compareVisual, transitionGap, type Visual, type Gap } from './referenceMetrics';
+import { travelPanel } from './referenceTravelPanel';
+import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
 import { musicPanel } from './referenceMusicPanel';
 import type { ReferenceSong } from './referenceSong';
 import { alignMusic, musicLabels, sampleTime, videoClock } from './referenceTiming';
@@ -141,7 +143,8 @@ export function openReferenceStudio(
     next: Revision[] = [];
   const frames = () => state.study.frames;
   const frame = () => frames()[chosen];
-  const schedule = () => frameTimes((showingOffer ? offer?.study : undefined) ?? state.study, state.place);
+  const schedule = () =>
+    frameTimes((showingOffer ? offered()?.study : undefined) ?? state.study, state.place);
   const time = () => schedule()[chosen].at;
   const status = (msg: string, warn = false) => {
     say('cm-status', msg);
@@ -245,15 +248,17 @@ export function openReferenceStudio(
   }
   let offer: { study: Study; show: Show } | undefined;
   let showingOffer = false;
+  const offered = () =>
+    !el('rf-motors-view').hidden ? travelDesk.proposal() : el('rf-ai-view').hidden ? undefined : offer;
   function view(before: boolean, preview = false) {
     const wasShowing = showingOffer;
     original = before;
-    showingOffer = !!offer && preview && !before;
+    showingOffer = !!offered() && preview && !before;
     if (state && (wasShowing || showingOffer)) drawRail();
     on('cm-before', before);
     on('cm-after', !before && !showingOffer);
     on('rf-try', showingOffer);
-    button('rf-try').hidden = !offer || el('rf-ai-view').hidden;
+    button('rf-try').hidden = !offered();
     button('cm-download').title = showingOffer ? 'Download proposed show' : 'Download draft show';
     button('cm-save').title = showingOffer
       ? 'Apply the checked proposals to the project'
@@ -279,7 +284,7 @@ export function openReferenceStudio(
   function busy(active: boolean) {
     root.classList.toggle('rf-working', active);
     for (const node of root.querySelectorAll<HTMLElement>(
-      '.cm-scroll,.cm-tabs,.cm-title,.cm-stage-bar,.cm-transport,.cm-bank,#rf-tiles',
+      '.cm-scroll,.cm-tabs,.cm-title,.cm-stage-bar,.cm-transport,.cm-bank,#rf-tiles,#rf-travel-data',
     ))
       node.inert = active;
     for (const id of ['rf-measure', 'rf-fit', 'cm-download', 'cm-save'])
@@ -460,17 +465,22 @@ export function openReferenceStudio(
   }
 
   function selectTab(name: string) {
-    for (const id of ['look', 'fades', 'music', 'input', 'ai', 'file']) {
+    for (const id of ['look', 'fades', 'music', 'motors', 'input', 'ai', 'file']) {
       el('rf-' + id + '-view').hidden = id !== name;
       on('rf-' + id, id === name);
     }
-    el('rf-visual').hidden = name === 'ai' || name === 'music';
-    view(original, name === 'ai' && !!offer);
+    const motors = name === 'motors';
+    el('rf-visual').hidden = name === 'ai' || name === 'music' || motors;
+    root.querySelector('.rf-dock')!.classList.toggle('rf-motor-dock', motors);
+    say('rf-dock-title', motors ? 'Motor rehearsal · worst axis miss' : 'Visual comparison');
+    el('rf-travel-data').hidden = !motors;
+    view(original, !!offered());
     root.querySelector('.cm-scroll')!.scrollTop = 0;
     root.querySelector('.cm-side')!.scrollTop = 0;
     if (state) {
       filmInfo();
       if (name === 'music') musicDesk.refresh();
+      if (motors) travelDesk.refresh();
       if (name === 'fades') detail(currentPoint());
       else metrics();
     }
@@ -597,14 +607,21 @@ export function openReferenceStudio(
       'rf-arrival',
       !j
         ? 'The opening look starts immediately.'
-        : timing.fade
-          ? 'GO ' +
+        : f.motor
+          ? 'Motor GO ' +
             clock(timing.go, true) +
-            ' · ' +
-            fmt(timing.fade) +
-            ' s to full · ' +
+            ' · Light ' +
+            clock(timing.at - timing.lightFade!, true) +
+            ' → ' +
             clock(timing.at, true)
-          : 'Cut at ' + clock(timing.at, true),
+          : timing.fade
+            ? 'GO ' +
+              clock(timing.go, true) +
+              ' · ' +
+              fmt(timing.fade) +
+              ' s to full · ' +
+              clock(timing.at, true)
+            : 'Cut at ' + clock(timing.at, true),
     );
     f.colors.forEach((c, i) => put('color' + i, c));
     say('rf-reason', d.reason);
@@ -620,11 +637,12 @@ export function openReferenceStudio(
     }
     filmInfo();
     if (locate && !el('rf-music-view').hidden) musicDesk.refresh();
+    if (locate || !el('rf-motors-view').hidden) travelDesk.refresh();
     if (onFades()) detail(currentPoint());
     metrics();
   }
   function drawRail() {
-    const rows = (showingOffer ? offer?.study.frames : undefined) ?? frames();
+    const rows = (showingOffer ? offered()?.study.frames : undefined) ?? frames();
     const times = schedule();
     el('cm-rail').innerHTML = rows
       .map(
@@ -689,6 +707,7 @@ export function openReferenceStudio(
     busy(!!work);
   }
   function invalidate() {
+    travelDesk.wipe();
     direction.refresh();
     report = [];
     review = undefined;
@@ -1067,7 +1086,7 @@ export function openReferenceStudio(
     jumpVideo(videoClock(state.study, state.place, t).time);
   }
   function projectDraft() {
-    const selected = showingOffer ? offer : undefined;
+    const selected = showingOffer ? offered() : undefined;
     const show = embedPassage(
       selected?.show ?? draft,
       selected?.study ?? state.study,
@@ -1134,6 +1153,29 @@ export function openReferenceStudio(
       resume(true);
       stopAfter = to;
     },
+  });
+  const nightfall = soundtrack.demo ? new Nightfall(Math.round(source.bpm)) : undefined;
+  const travelDesk = travelPanel({
+    state: () => state,
+    draft: () => draft,
+    selected: () => chosen,
+    locate: (index) => pick(index),
+    act,
+    run,
+    status,
+    probe: music
+      ? (t) => music((t * (soundtrack.buffer?.duration ?? source.duration)) / source.duration)
+      : nightfall
+        ? (t) => nightfall.analysis((t * NIGHTFALL_LENGTH) / source.duration, 1)
+        : undefined,
+    update: (study) => install({ ...state, study }),
+    compile: (study) => compile(study, state.place, linked),
+    play: (from, to) => {
+      seek(from);
+      resume(true);
+      stopAfter = to;
+    },
+    view: (proposal) => view(false, proposal),
   });
   listen(false);
   act('rf-listen', () => {
@@ -1234,7 +1276,8 @@ export function openReferenceStudio(
       void run((job) => compare(fit, job));
     });
   act('rf-stop', () => work?.abort());
-  for (const id of ['look', 'fades', 'music', 'input', 'ai', 'file']) act('rf-' + id, () => selectTab(id));
+  for (const id of ['look', 'fades', 'music', 'motors', 'input', 'ai', 'file'])
+    act('rf-' + id, () => selectTab(id));
   el('rf-graph').addEventListener(
     'click',
     (event) => {
@@ -1434,7 +1477,7 @@ export function openReferenceStudio(
       if (stopAfter !== undefined && start + passed >= stopAfter) seek(stopAfter);
       else at = start + (passed % length);
     }
-    const selected = showingOffer ? offer : undefined;
+    const selected = showingOffer ? offered() : undefined;
     const show = forced?.show ?? (original ? source : (selected?.show ?? draft)),
       t = forced?.at ?? at,
       index = cueAt(show.cues, t);

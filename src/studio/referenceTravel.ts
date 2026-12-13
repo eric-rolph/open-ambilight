@@ -3,7 +3,8 @@ import { cueAt, type Show } from './model';
 import { frameTimes, type Study, type Placement } from './referenceScore';
 import { travelAudit, type TravelRow } from './travelAudit';
 import { csv } from './tourData';
-import { waveRank } from './transition';
+import { cueDuration } from './transition';
+import { laneBounds, wallWindow } from './timingDesk';
 
 export type TravelCheck = TravelRow & { late: number; lag: number; window: number; issue: boolean };
 export type Landing = {
@@ -42,17 +43,27 @@ export async function checkTravel(
   const groups: TravelCheck[][] = times.map(() => []);
   for (const r of rows) {
     const f = show.fixtures[r.fixture];
-    const frame = study.frames[r.index];
-    const part = frame.motor;
-    const shape = frame.shape;
-    const stagger =
-      shape && shape.wave !== 'together' && show.fixtures.length > 1
-        ? shape.stagger * waveRank(shape.wave, f.x, r.fixture / (show.fixtures.length - 1))
-        : 0;
-    const window = part ? part.duration : r.available * (shape?.curve === 'hold' ? 0 : 1 - stagger);
-    const late = part
-      ? Math.max(0, r.rateSeconds - window, r.required - window - part.settle)
-      : Math.max(0, r.required - window);
+    // Read the compiled native clocks. Studio edits can override the
+    // source score with delays, separate pan/tilt parts or a group wave.
+    const cue = show.cues[cueAt(show.cues, times[r.index].at)];
+    const span = cueDuration(cue);
+    let late = 0,
+      window = r.available;
+    for (const axis of ['pan', 'tilt'] as const) {
+      if (!r[axis]) continue;
+      const w = wallWindow(cue, f.id, axis, laneBounds(show, cue, axis, r.fixture));
+      const start = span * (w.ease === 'hold' ? w.end : w.start);
+      const available = Math.max(0, Math.min(span * w.end, r.available) - start);
+      const rate = axis === 'pan' ? (f.panRate ?? 155) : (f.tiltRate ?? 115);
+      const required = Math.abs(r[axis]) / rate;
+      window = Math.min(window, available);
+      late = Math.max(
+        late,
+        required - available,
+        required + r.settle - (r.available - start),
+        w.end * span - r.available,
+      );
+    }
     const lag = Math.max(r.panError, r.tiltError);
     groups[r.index].push({
       ...r,

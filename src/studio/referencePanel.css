@@ -445,7 +445,7 @@ body.cm-open.rf-open {
 .cm-dialog.rf-dialog {
   & .cm-tabs {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: 0.9fr 1fr 1.02fr 1.03fr 1.16fr 1.02fr 1fr;
     gap: 0;
     padding-inline: 6px;
   }
@@ -453,6 +453,145 @@ body.cm-open.rf-open {
     padding-inline: 1px;
     gap: 3px;
     font-size: 12px;
+  }
+  & .cm-tabs button svg {
+    display: none;
+  }
+  & .rf-motor-dock .rf-head b {
+    display: block;
+    font-size: 12px;
+  }
+  & #rf-travel-data p {
+    color: var(--cm-mute);
+    font-size: 12px;
+    align-self: center;
+    margin: auto;
+    max-width: 40ch;
+    text-align: center;
+    line-height: 1.5;
+  }
+  & #rf-motors-view .rf-grid {
+    align-items: end;
+  }
+  & #rf-travel-name {
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  & #rf-travel-at {
+    flex: none;
+  }
+  & #rf-travel-choice {
+    display: grid;
+    gap: 7px;
+    background: #1d3135;
+    border-radius: 6px;
+    padding: 9px;
+  }
+  & #rf-travel-choice small {
+    color: #b0f3e5;
+  }
+  & #rf-travel-stat {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  & #rf-travel-stat:empty,
+  & #rf-travel-list:empty {
+    display: none;
+  }
+  & #rf-travel-stat div {
+    display: grid;
+    gap: 6px;
+    padding: 8px;
+    border: var(--cm-line);
+    border-radius: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  & #rf-travel-stat strong {
+    font-size: 15px;
+  }
+  & #rf-travel-list {
+    display: grid;
+    gap: 7px;
+    max-height: 215px;
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  & #rf-travel-list article {
+    border-top: var(--cm-line);
+    padding-top: 7px;
+    display: grid;
+    gap: 3px;
+  }
+  & .rf-review {
+    color: #ffc382;
+  }
+  & .rf-clear {
+    color: var(--cm-ink);
+  }
+  & .rf-dock.rf-motor-dock {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  & .rf-motor-dock :is(#rf-tiles, #rf-results, #rf-measure, #rf-fit, #rf-stat) {
+    display: none;
+  }
+  & #rf-travel-data {
+    display: flex;
+    overflow: auto;
+    min-height: 0;
+    scrollbar-width: thin;
+    gap: 6px;
+    padding: 2px 1px;
+  }
+  & #rf-travel-data button {
+    display: grid;
+    grid-template-rows: auto minmax(4px, 1fr) auto auto;
+    align-items: center;
+    gap: 4px;
+    flex: 1 0 114px;
+    justify-items: stretch;
+    justify-content: stretch;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    text-align: left;
+    padding: 8px 9px;
+    background: #20212e;
+    border: 1px solid #363846;
+    font-variant-numeric: tabular-nums;
+  }
+  & #rf-travel-data button[aria-pressed='true'] {
+    background: #303044;
+    border-color: var(--cm-violet);
+  }
+  & #rf-travel-data .rf-motor-graph {
+    display: flex;
+    align-items: end;
+    height: 100%;
+    gap: 6px;
+    overflow: hidden;
+  }
+  & .rf-motor-graph i {
+    display: block;
+    flex: 1;
+    background: #de9d60;
+    border-radius: 2px 2px 0 0;
+    min-height: 2px;
+  }
+  & .rf-motor-graph i:last-child {
+    background: #62cfbc;
+  }
+  & .rf-motor-graph i.rf-high:last-child {
+    background: #de9d60;
+  }
+  & #rf-travel-data b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & #rf-travel-data small {
+    font-size: 11px;
+    color: var(--cm-mute);
   }
   & #rf-track-title {
     overflow: hidden;
@@ -605,8 +744,9 @@ body.cm-open.rf-open {
     overflow-wrap: anywhere;
   }
 }
-@media (max-width: 1350px) {
-  .cm-dialog.rf-dialog .cm-tabs button svg {
-    display: none;
+@media (max-width: 1320px) {
+  .cm-dialog.rf-dialog .cm-tabs button {
+    font-size: 11px;
+    padding-inline: 0;
   }
 }

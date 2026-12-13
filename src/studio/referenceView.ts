@@ -39,7 +39,7 @@ export function refView(show: Show, ai: boolean) {
  </div>
  <div class="cm-side">
  <div class="cm-title"><label>Reference${pick('rf-study', 'Study', { ...filmOptions, local: 'Open local file…' }, 'cabin')}</label><div id="cm-description"></div></div>
- <div class="cm-tabs">${b('rf-look', 'Look') + b('rf-fades', 'Fades') + b('rf-music', 'Music') + b('rf-input', 'Source') + b('rf-ai', ai ? 'AI' : 'Direct', 'Sparkles') + b('rf-file', 'Score')}</div>
+ <div class="cm-tabs">${b('rf-look', 'Look') + b('rf-fades', 'Fades') + b('rf-music', 'Music') + b('rf-motors', 'Travel') + b('rf-input', 'Source') + b('rf-ai', ai ? 'AI' : 'Direct', 'Sparkles') + b('rf-file', 'Score')}</div>
  <div class="cm-scroll">
  <div id="rf-visual">
  <div class="rf-pair"><b id="rf-label"></b><a target="_blank" rel="noreferrer" id="rf-link">Watch ↗</a></div>
@@ -95,6 +95,25 @@ export function refView(show: Show, ai: boolean) {
  <div class="rf-grid">${b('rf-align', 'Align look', 'Check', 'cm-main') + b('rf-release', 'Remove marker', undefined, 'cm-box')}</div>
  <div id="rf-song-links"></div>
  <small>Unlocked looks stretch between markers. Fades finish on the marker. Theatre cues still wait for GO. Try “Gold on the drop” in ${ai ? 'AI' : 'Direct'} → Color.</small>
+ </div>
+ <div id="rf-motors-view" hidden>
+ <div class="rf-pair"><b>Motor rehearsal</b>${b('rf-travel-csv', 'CSV', 'Download', 'cm-box', 'Download all fixture checks')}</div>
+ <small id="rf-travel-status">Check pan and tilt on the main timeline. The opening look sets the starting pose.</small>
+ <div class="rf-grid">${b('rf-check-travel', 'Check travel', 'Gauge', 'cm-box') + b('rf-play-travel', 'Play move', 'Play', 'cm-box')}</div>
+ <div id="rf-travel-stat"></div>
+ <div class="rf-grid" id="rf-travel-actions"><label>Fit scope${pick('rf-travel-scope', 'Travel scope', { all: 'All looks', here: 'This look', drops: 'Drops' }, 'all')}</label>
+ ${b('rf-propose-travel', 'Fit moves', 'SlidersHorizontal', 'cm-main')}</div>
+ <div id="rf-travel-choice" hidden>
+ <small id="rf-travel-note"></small>
+ <div class="rf-grid">${b('rf-keep-travel', 'Keep moves', 'Check', 'cm-main') + b('rf-drop-travel', 'Discard', undefined, 'cm-box')}</div>
+ </div>
+ <div class="rf-pair"><b id="rf-travel-name"></b><small id="rf-travel-at"></small></div>
+ <small id="rf-travel-go"></small>
+ <div class="rf-grid" id="rf-manual-move">${num('motor-time', 'Move (s)', 0.01, 120, 1) + num('motor-settle', 'Settle (s)', 0, 60, 0.4)}
+ ${b('rf-put-motor', 'Set move', undefined, 'cm-box') + b('rf-free-motor', 'Use fade', undefined, 'cm-box')}</div>
+ <small>Pan and tilt can move in view. Color and intensity keep their original timing. Use Move in black for dark changes.</small>
+ <div id="rf-travel-list"></div>
+ <small>Estimates use entered fixture rates or 155°/s pan and 115°/s tilt. The simulated drive runs separately. Verify on the rig.</small>
  </div>
  <div id="rf-input-view" hidden>
  ${b('rf-upload', 'Open video or image', 'FolderOpen', 'cm-box') + file('media', 'video/*,image/png,image/jpeg,image/webp,image/avif,image/bmp')}
@@ -153,11 +172,12 @@ export function refView(show: Show, ai: boolean) {
  </div>
  </div></div>
  <div class="cm-dock rf-dock">
- <div class="rf-pair rf-head"><b>Visual comparison</b><span id="rf-stat"></span><span class="cm-flex"></span>
+ <div class="rf-pair rf-head"><b id="rf-dock-title">Visual comparison</b><span id="rf-stat"></span><span class="cm-flex"></span>
  ${b('rf-measure', 'Measure', 'Gauge', 'cm-box', 'Compare all frames with the original and draft') + b('rf-fit', 'Fit draft', 'SlidersHorizontal', 'cm-main', 'Test intensity, zoom and map contrast against the rendered stage') + b('rf-stop', 'Stop', 'X', 'cm-box')}
  </div>
  <div id="rf-tiles"></div>
  <div id="rf-results"></div>
+ <div id="rf-travel-data" hidden></div>
  </div>
  <div class="cm-status"><span id="cm-status" role="status"></span><small>Isolated preview · no output</small></div>`;
 }
