@@ -1,3 +1,5 @@
+import { footage } from './referenceContinuityData';
+import { trackStudy } from './referenceTrack';
 import { references } from './referenceData';
 import { makeStudy, type Study } from './referenceScore';
 
@@ -57,7 +59,14 @@ export function filmStudy(key: Film): Study {
     f.label = clips[i].label;
     f.source = clips[i].at;
   });
-  return study;
+  const points = footage[key].map(({ source, view, cut, label, visual }) => ({
+    time: +(source - origin).toFixed(3),
+    view,
+    cut,
+    label,
+    visual: visual ?? clips.find((f) => f.at === source)!.visual,
+  }));
+  return trackStudy(study, points);
 }
 export function filmLink(key: Film, at: number) {
   const id = films[key].id;

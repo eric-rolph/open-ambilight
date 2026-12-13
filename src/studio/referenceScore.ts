@@ -15,6 +15,7 @@ import { makeLayer } from './presets';
 import { interpret, type Shot, type Design } from './referenceDirector';
 import { compareVisual, validVisual, type Visual } from './referenceMetrics';
 import { aimAtPoint } from './heads';
+import { maxScoreSize, readObservations, trackStudy, type Observation } from './referenceTrack';
 import type { Wave, Transition, Window } from './transition';
 
 export type FadeShape = { curve: Window['ease']; wave: Wave; stagger: number };
@@ -70,7 +71,14 @@ export type StudyFrame = Shot & {
   colors: Colors;
   locked: boolean;
 };
-export type Study = { title: string; url?: string; genre: Genre; frames: StudyFrame[]; length: number };
+export type Study = {
+  points?: Observation[];
+  title: string;
+  url?: string;
+  genre: Genre;
+  frames: StudyFrame[];
+  length: number;
+};
 export type Placement = { start: number; length: number };
 const round = (n: number) => +n.toFixed(5);
 const tint = (color: string) => {
@@ -108,7 +116,7 @@ export function makeStudy(shots: Shot[], genre: Genre, title: string, length: nu
 }
 
 export function readStudy(text: string): Study {
-  if (text.length > 150000) throw Error('Use a Reference score under 150 KB.');
+  if (text.length > maxScoreSize) throw Error('Use a Reference score under 2 MB.');
   const json = JSON.parse(text);
   const bounded = (x: unknown, max: number, min = 0) =>
     typeof x === 'number' && Number.isFinite(x) && x >= min && x <= max;
@@ -117,6 +125,7 @@ export function readStudy(text: string): Study {
     throw Error('Invalid Reference score. Check timing, colors and measured frames.');
   };
   const s = json?.study as Study;
+  if (!s?.points && text.length > 150000) throw Error('Use a Reference score under 150 KB without samples.');
   if (
     json?.format !== 'open-ambilight/reference/1' ||
     !s ||
@@ -179,10 +188,12 @@ export function readStudy(text: string): Study {
     };
   });
   // Never restore a local object URL, player state or arbitrary remote link.
-  return { title: s.title, length: s.length, genre: s.genre, frames };
+  const study = { title: s.title, length: s.length, genre: s.genre, frames };
+  if (s.points === undefined) return study;
+  return trackStudy(study, readObservations(s.points, s.length));
 }
 export const saveStudy = (study: Study) =>
-  JSON.stringify({ format: 'open-ambilight/reference/1', study }, null, 2);
+  JSON.stringify({ format: 'open-ambilight/reference/1', study }, null, study.points ? 0 : 2);
 
 const head = (f: Fixture) => f.kind === 'moving_head' || f.kind === 'spot';
 const third = (x: number) => (x < 0.36 ? 0 : x > 0.64 ? 2 : 1);

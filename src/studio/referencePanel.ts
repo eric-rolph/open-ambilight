@@ -26,6 +26,7 @@ import {
   type ReferenceReader,
   type Crop,
 } from './referenceReader';
+import { editPoint, maxScoreSize, observations, replaceFrames, trackStudy } from './referenceTrack';
 import { capturePreview } from './referenceProbe';
 import { compareVisual, transitionGap, changes, type Visual, type Gap } from './referenceMetrics';
 import { fileProbe } from './fileProbe';
@@ -770,12 +771,20 @@ export function openReferenceStudio(
     job.throwIfAborted();
     const events = changes(samples);
     const indices = selectMoments(samples, count, field('cuts').checked);
-    const clips = indices.map((k) => ({
-      visual: samples[k].visual,
-      time: samples[k].time - from,
-      cut: events[k].cut,
+    const points = samples.map(({ visual, time }, i) => ({
+      time: time - from,
+      visual,
+      view: 'stage' as const,
+      label: 'Sample ' + (i + 1),
+      cut: events[i].cut,
     }));
-    load(makeStudy(clips, state.study.genre, state.study.title, to - from || 4, from), undefined, reader);
+    const clips = indices.map((k, j) => ({
+      visual: points[k].visual,
+      time: points[k].time,
+      cut: j > 0 && points.slice(indices[j - 1] + 1, k + 1).some((p) => p.cut),
+    }));
+    const study = makeStudy(clips, state.study.genre, state.study.title, to - from || 4, from);
+    load(trackStudy(study, points), undefined, reader);
     status(
       'Read ' +
         samples.length +
@@ -805,7 +814,10 @@ export function openReferenceStudio(
       .sort((a, b) => a.time - b.time);
     const j = revised.indexOf(f);
     f.design = interpret(revised, state.study.genre)[j];
-    install({ ...state, study: { ...state.study, frames: revised } });
+    const points = observations(state.study).filter((p) => Math.abs(p.time - offset) > 0.00001);
+    points.push({ time: offset, visual, label: f.label, view: 'stage', cut: false });
+    points.sort((a, b) => a.time - b.time);
+    install({ ...state, study: trackStudy({ ...state.study, frames: revised }, points) });
     pick(j);
     status('Pinned the visible frame.');
   }
@@ -889,7 +901,19 @@ export function openReferenceStudio(
   for (const id of ['direct', 'wide', 'still']) act('rf-' + id, () => void run((job) => suggest(id, job)));
   act('rf-accept', accept);
   act('rf-review', () => void run(audition));
-  act('rf-cut', () => change({ cut: field('cut').checked }), 'change');
+  act(
+    'rf-cut',
+    () => {
+      const points = observations(state.study);
+      const index = points.findIndex((p) => Math.abs(p.time - frame().time) < 0.00001);
+      if (index < 0) return change({ cut: field('cut').checked });
+      const next = editPoint(state.study, index, { cut: field('cut').checked });
+      install({ ...state, study: next });
+      if (next.frames[chosen].cut && !next.points![index].cut)
+        status('An earlier camera change also crosses this transition.');
+    },
+    'change',
+  );
   for (const id of [
     'name',
     'style',
@@ -909,7 +933,13 @@ export function openReferenceStudio(
   act('rf-lock', () => change({ locked: !frame().locked }));
   act('rf-remove', () => {
     if (chosen)
-      install({ ...state, study: { ...state.study, frames: frames().filter((_, i) => i !== chosen) } });
+      install({
+        ...state,
+        study: replaceFrames(
+          state.study,
+          frames().filter((_, i) => i !== chosen),
+        ),
+      });
   });
   act('rf-reset', () => change({ design: interpret(frames(), state.study.genre)[chosen] }));
   for (const id of ['open', 'upload']) act('rf-' + id, () => field('media').click());
@@ -977,7 +1007,7 @@ export function openReferenceStudio(
       put('json', '');
       if (file && canReplace())
         void run(async (job) => {
-          if (file.size > 150000) throw Error('Use a score under 150 KB.');
+          if (file.size > maxScoreSize) throw Error('Use a score under 2 MB.');
           const opened = readStudy(await file.text());
           job.throwIfAborted();
           load(opened);
