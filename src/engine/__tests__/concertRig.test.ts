@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyMatricksSymmetry,
+  applyNegativeSpaceScaling,
   CONCERT_ACCENTS,
   CONCERT_GENRES,
   CONCERT_PALETTES,
@@ -30,12 +31,15 @@ const SAMPLE_DROP: AudioAnalysisFrame = {
   dropImpact: 0.9,
   beatCount: 16,
   bpmEstimate: 128,
+  dominantPitch: 0.65,
+  spectralCentroid: 0.6,
+  silenceSec: 0,
 };
 
 describe('Red Rocks / GrandMA3 5-Layer Modular Concert Engine', () => {
-  it('exposes 32,256 orthogonal combinations across 5 layers', () => {
-    expect(TOTAL_COMBINATIONS).toBe(12 * 8 * 8 * 7 * 6);
-    expect(TOTAL_COMBINATIONS).toBe(32256);
+  it('exposes 86,016 orthogonal combinations across 5 layers', () => {
+    expect(TOTAL_COMBINATIONS).toBe(12 * 8 * 14 * 8 * 8);
+    expect(TOTAL_COMBINATIONS).toBe(86016);
   });
 
   it('renders valid normalized RGB pixels across every Wash, Phaser, Accent, Palette & MAtricks Symmetry', () => {
@@ -51,6 +55,8 @@ describe('Red Rocks / GrandMA3 5-Layer Modular Concert Engine', () => {
       autoEvolve: false,
       evolveBeats: 16,
       useSectionDirector: true,
+      negativeSpaceScaling: true,
+      pitchSynesthesia: true,
     };
 
     const maxLen = Math.max(
@@ -102,6 +108,8 @@ describe('Red Rocks / GrandMA3 5-Layer Modular Concert Engine', () => {
       autoEvolve: true,
       evolveBeats: 16,
       useSectionDirector: true,
+      negativeSpaceScaling: true,
+      pitchSynesthesia: true,
     };
 
     for (let i = 0; i < 20; i++) {
@@ -129,6 +137,8 @@ describe('Red Rocks / GrandMA3 5-Layer Modular Concert Engine', () => {
       autoEvolve: false,
       evolveBeats: 16,
       useSectionDirector: true,
+      negativeSpaceScaling: true,
+      pitchSynesthesia: true,
     };
 
     engine.setBlackoutHeld(true);
@@ -161,5 +171,62 @@ describe('Red Rocks / GrandMA3 5-Layer Modular Concert Engine', () => {
     expect(hit.songSection).toBe('drop');
     expect(hit.dropImpact).toBeGreaterThan(0.8);
     expect(hit.beatCount).toBeGreaterThan(0);
+  });
+
+  it('tracks melodic dominantPitch higher when high notes play vs low notes', () => {
+    const lowState = createAgcOnsetState();
+    const lowBins = new Uint8Array(256).fill(4);
+    lowBins[4] = 220;
+    let lowFrame = analyzeSpectrumBins(lowBins, 1.0, lowState, 100);
+    for (let i = 0; i < 8; i++) lowFrame = analyzeSpectrumBins(lowBins, 1.0, lowState, 120 + i * 20);
+
+    const highState = createAgcOnsetState();
+    const highBins = new Uint8Array(256).fill(4);
+    highBins[60] = 220;
+    let highFrame = analyzeSpectrumBins(highBins, 1.0, highState, 100);
+    for (let i = 0; i < 8; i++) highFrame = analyzeSpectrumBins(highBins, 1.0, highState, 120 + i * 20);
+
+    expect(highFrame.dominantPitch).toBeGreaterThan(lowFrame.dominantPitch + 0.35);
+  });
+
+  it('applies Negative Space Active Strip Scaling (1 center strip in breakdown -> all 5 in drop)', () => {
+    const fullWhite: RGB[] = Array.from({ length: 120 }, () => [1, 1, 1] as RGB);
+    const segs = [24, 24, 24, 24, 24];
+    const brk = applyNegativeSpaceScaling(fullWhite, 'breakdown', 0, segs);
+    // Center strip (Strip 3, LED #60) stays 100%, outer strip (Strip 1, LED #0) dims to ~9%
+    expect(brk[60][0]).toBeCloseTo(1.0, 2);
+    expect(brk[0][0]).toBeLessThan(0.15);
+
+    const drop = applyNegativeSpaceScaling(fullWhite, 'drop', 0, segs);
+    expect(drop[0][0]).toBeCloseTo(1.0, 2);
+    expect(drop[60][0]).toBeCloseTo(1.0, 2);
+  });
+
+  it('renders smooth Track-End Afterglow embers during inter-track silence', () => {
+    const engine = new ModularConcertEngine();
+    const cfg: ConcertRigConfig = {
+      genre: 'edm_redrocks',
+      palette: 'red_rocks',
+      wash: 'canyon_wash',
+      phaser: 'melody_comet',
+      accent: 'pyro_cannon',
+      symmetry: 'center_out_strips',
+      autoEvolve: false,
+      evolveBeats: 16,
+      useSectionDirector: true,
+      negativeSpaceScaling: true,
+      pitchSynesthesia: true,
+    };
+    const silent: AudioAnalysisFrame = {
+      ...SAMPLE_DROP,
+      bass: 0,
+      mid: 0,
+      treble: 0,
+      overall: 0,
+      silenceSec: 1.5,
+    };
+    const out = engine.render(120, cfg, silent, 2.0, [24, 24, 24, 24, 24]);
+    const totalLum = out.pixels.reduce((s, c) => s + c[0] + c[1] + c[2], 0);
+    expect(totalLum).toBeGreaterThan(1.0);
   });
 });

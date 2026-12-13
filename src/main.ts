@@ -219,6 +219,8 @@ const DEFAULT_SETTINGS: AppSettings = {
     autoEvolve: true,
     evolveBeats: 16,
     useSectionDirector: true,
+    negativeSpaceScaling: true,
+    pitchSynesthesia: true,
   },
   scheduleEnabled: false,
   scheduleRules: DEFAULT_SCHEDULE_RULES.map((r) => ({ ...r })),
@@ -588,6 +590,7 @@ const dotSnare = document.getElementById('dotSnare')!;
 const dotAir = document.getElementById('dotAir')!;
 
 const toggleDemoAudioBtn = document.getElementById('toggleDemoAudioBtn') as HTMLButtonElement;
+const toggleBridgeAudioBtn = document.getElementById('toggleBridgeAudioBtn') as HTMLButtonElement;
 const audioSourceBadge = document.getElementById('audioSourceBadge')!;
 const songSectionBadge = document.getElementById('songSectionBadge')!;
 const bpmBadge = document.getElementById('bpmBadge')!;
@@ -597,12 +600,16 @@ const meterSnarePct = document.getElementById('meterSnarePct')!;
 const meterSnareBar = document.getElementById('meterSnareBar')!;
 const meterAirPct = document.getElementById('meterAirPct')!;
 const meterAirBar = document.getElementById('meterAirBar')!;
+const meterPitchPct = document.getElementById('meterPitchPct')!;
+const meterPitchBar = document.getElementById('meterPitchBar')!;
 const musicAutoRotateBtn = document.getElementById('musicAutoRotateBtn') as HTMLButtonElement;
 const concertRoutinesGrid = document.getElementById('concertRoutinesGrid')!;
 
 // Red Rocks / GrandMA3 Busking Console DOM refs
 const rigAutoEvolveToggle = document.getElementById('rigAutoEvolveToggle') as HTMLInputElement;
 const rigSectionDirectorToggle = document.getElementById('rigSectionDirectorToggle') as HTMLInputElement;
+const rigNegativeSpaceToggle = document.getElementById('rigNegativeSpaceToggle') as HTMLInputElement;
+const rigPitchSynesthesiaToggle = document.getElementById('rigPitchSynesthesiaToggle') as HTMLInputElement;
 const genreDirectorPills = document.getElementById('genreDirectorPills')!;
 const puntBlinderBtn = document.getElementById('puntBlinderBtn') as HTMLButtonElement;
 const puntBlackoutBtn = document.getElementById('puntBlackoutBtn') as HTMLButtonElement;
@@ -1543,6 +1550,8 @@ function syncConcertRigUI(): void {
   const rig = settings.concertRig;
   rigAutoEvolveToggle.checked = rig.autoEvolve;
   rigSectionDirectorToggle.checked = rig.useSectionDirector;
+  rigNegativeSpaceToggle.checked = rig.negativeSpaceScaling;
+  rigPitchSynesthesiaToggle.checked = rig.pitchSynesthesia;
   rigPaletteSelect.value = rig.palette;
   rigWashSelect.value = rig.wash;
   rigPhaserSelect.value = rig.phaser;
@@ -2378,6 +2387,12 @@ function initUI(): void {
         ? 'px-5 py-2.5 rounded-lg font-semibold bg-red-500 hover:bg-red-400 text-white transition-all cursor-pointer shadow-lg shadow-red-500/20'
         : 'px-5 py-2.5 rounded-lg font-semibold bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-500/40 transition-all cursor-pointer';
 
+    toggleBridgeAudioBtn.textContent = active && src === 'bridge' ? '⏹ Stop Bridge Audio' : '🔌 Bridge PC Audio';
+    toggleBridgeAudioBtn.className =
+      active && src === 'bridge'
+        ? 'px-5 py-2.5 rounded-lg font-semibold bg-red-500 hover:bg-red-400 text-white transition-all cursor-pointer shadow-lg shadow-red-500/20'
+        : 'px-5 py-2.5 rounded-lg font-semibold bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-500/40 transition-all cursor-pointer';
+
     beatCaptureSystemBtn.textContent =
       active && src === 'system'
         ? '⏹ Stop PC Audio'
@@ -2399,9 +2414,11 @@ function initUI(): void {
       audioSourceBadge.textContent =
         src === 'system'
           ? '● Live PC / Spotify Audio'
-          : src === 'demo'
-            ? '● 128 BPM Beat Sim'
-            : '● Live Microphone';
+          : src === 'bridge'
+            ? '● Bridge Digital PC Audio'
+            : src === 'demo'
+              ? '● 128 BPM Beat Sim'
+              : '● Live Microphone';
       audioSourceBadge.className =
         'px-2.5 py-1 rounded-full text-xs font-mono bg-emerald-950/70 text-emerald-300 border border-emerald-600/50';
       beatMetersBox.classList.remove('hidden');
@@ -2448,6 +2465,54 @@ function initUI(): void {
     }
     syncAudioButtons();
   });
+
+  let bridgeAudioTimer: number | null = null;
+  let bridgeAudioInFlight = false;
+  const stopBridgeAudioPoll = () => {
+    if (bridgeAudioTimer !== null) {
+      window.clearInterval(bridgeAudioTimer);
+      bridgeAudioTimer = null;
+    }
+    bridgeAudioInFlight = false;
+  };
+  toggleBridgeAudioBtn.addEventListener('click', async () => {
+    if (audioDriver.getRunning() && audioDriver.getSourceKind() === 'bridge') {
+      stopBridgeAudioPoll();
+      audioDriver.stop();
+      showAudioStatus('');
+      syncAudioButtons();
+      return;
+    }
+    const probe = await bridgeDriver.fetchAudioSpectrum(settings.bridgeUrl);
+    if (!probe || !probe.active) {
+      showAudioStatus(
+        probe?.error ||
+          `Bridge PC Audio unreachable at ${settings.bridgeUrl}. Start "python bridge.py" on your PC (works alongside direct WebHID!).`
+      );
+      return;
+    }
+    audioDriver.startBridgeAudio();
+    audioDriver.feedBridgeBins(probe.bins);
+    showAudioStatus(`🔌 Pure Bridge PC Audio connected: ${probe.device}`, true);
+    stopBridgeAudioPoll();
+    bridgeAudioTimer = window.setInterval(async () => {
+      if (audioDriver.getSourceKind() !== 'bridge') {
+        stopBridgeAudioPoll();
+        return;
+      }
+      if (bridgeAudioInFlight) return;
+      bridgeAudioInFlight = true;
+      try {
+        const res = await bridgeDriver.fetchAudioSpectrum(settings.bridgeUrl);
+        if (res?.active && res.bins.length > 0) {
+          audioDriver.feedBridgeBins(res.bins);
+        }
+      } finally {
+        bridgeAudioInFlight = false;
+      }
+    }, 33);
+    syncAudioButtons();
+  });
   musicAutoRotateBtn.addEventListener('click', () => {
     settings.musicRoutine = 'auto';
     settings.audioStyle = 'concert';
@@ -2481,6 +2546,14 @@ function initUI(): void {
   });
   rigSectionDirectorToggle.addEventListener('change', () => {
     settings.concertRig.useSectionDirector = rigSectionDirectorToggle.checked;
+    saveSettings();
+  });
+  rigNegativeSpaceToggle.addEventListener('change', () => {
+    settings.concertRig.negativeSpaceScaling = rigNegativeSpaceToggle.checked;
+    saveSettings();
+  });
+  rigPitchSynesthesiaToggle.addEventListener('change', () => {
+    settings.concertRig.pitchSynesthesia = rigPitchSynesthesiaToggle.checked;
     saveSettings();
   });
   rigPaletteSelect.addEventListener('change', () => {
@@ -3086,6 +3159,9 @@ function animate(now: number) {
       meterSnareBar.style.width = `${sPct}%`;
       meterAirPct.textContent = `${aPct}%`;
       meterAirBar.style.width = `${aPct}%`;
+      const pPct = Math.round(audioAnalysis.dominantPitch * 100);
+      meterPitchPct.textContent = `${pPct}%`;
+      meterPitchBar.style.width = `${pPct}%`;
       bpmBadge.textContent = `${audioAnalysis.bpmEstimate} BPM`;
       const secStyles: Record<typeof audioAnalysis.songSection, [string, string]> = {
         drop: ['🔥 DROP!', 'px-2.5 py-1 rounded-full text-xs font-mono bg-rose-500/30 text-rose-200 border border-rose-400/60 font-bold'],

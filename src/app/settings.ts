@@ -101,6 +101,8 @@ export const DEFAULT_SETTINGS: Readonly<AppSettings> = {
     autoEvolve: true,
     evolveBeats: 16,
     useSectionDirector: true,
+    negativeSpaceScaling: true,
+    pitchSynesthesia: true,
   },
   scheduleEnabled: false,
   scheduleRules: [],

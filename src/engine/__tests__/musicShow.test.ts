@@ -79,6 +79,9 @@ describe('8-Routine Concert Music Light Show', () => {
     dropImpact: 0.8,
     beatCount: 8,
     bpmEstimate: 128,
+    dominantPitch: 0.65,
+    spectralCentroid: 0.55,
+    silenceSec: 0,
   };
 
   it('renders valid normalized RGB frames across all 8 concert routines for 5x24 strips', () => {
@@ -124,6 +127,9 @@ describe('BeatOverlayProcessor (4 Beat FX Modes)', () => {
     dropImpact: 0.6,
     beatCount: 4,
     bpmEstimate: 126,
+    dominantPitch: 0.5,
+    spectralCentroid: 0.5,
+    silenceSec: 0,
   };
 
   it('pumps brightness in pump mode', () => {

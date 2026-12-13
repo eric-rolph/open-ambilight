@@ -1,7 +1,7 @@
 import { AudioAnalysisFrame, AudioVisualizerStyle, RGB } from '../types';
 import { clamp01, hsvToRgb } from '../engine/math';
 
-export type AudioSourceKind = 'none' | 'mic' | 'system' | 'demo';
+export type AudioSourceKind = 'none' | 'mic' | 'system' | 'demo' | 'bridge';
 
 export const EMPTY_AUDIO_ANALYSIS: AudioAnalysisFrame = {
   active: false,
@@ -18,6 +18,9 @@ export const EMPTY_AUDIO_ANALYSIS: AudioAnalysisFrame = {
   dropImpact: 0,
   beatCount: 0,
   bpmEstimate: 120,
+  dominantPitch: 0.5,
+  spectralCentroid: 0.4,
+  silenceSec: 0,
 };
 
 export interface AgcOnsetState {
@@ -50,6 +53,10 @@ export interface AgcOnsetState {
   kickIntervals: number[];
   section: AudioAnalysisFrame['songSection'];
   dropHoldUntilMs: number;
+  // Synesthesia pitch, timbre & inter-track afterglow
+  smoothPitch: number;
+  smoothCentroid: number;
+  silenceStartMs: number | null;
 }
 
 export function createAgcOnsetState(): AgcOnsetState {
@@ -81,6 +88,9 @@ export function createAgcOnsetState(): AgcOnsetState {
     kickIntervals: [],
     section: 'verse',
     dropHoldUntilMs: 0,
+    smoothPitch: 0.5,
+    smoothCentroid: 0.4,
+    silenceStartMs: null,
   };
 }
 
@@ -124,7 +134,7 @@ export function analyzeSpectrumBins(
 
   const rawMax = Math.max(rawSub, rawKick, rawSynth, rawVocal, rawAir);
 
-  // Noise floor gate so complete silence stays dark
+  // Noise floor gate so complete silence triggers smooth Track-End Afterglow
   if (rawMax < 0.015) {
     state.kickHold *= 0.78;
     state.snareHold *= 0.78;
@@ -132,6 +142,8 @@ export function analyzeSpectrumBins(
     state.buildTension *= 0.9;
     state.dropImpact *= 0.85;
     state.section = 'breakdown';
+    if (state.silenceStartMs === null) state.silenceStartMs = nowMs;
+    const silenceSec = Math.max(0, (nowMs - state.silenceStartMs) * 0.001);
     return {
       active: true,
       bass: 0,
@@ -147,8 +159,12 @@ export function analyzeSpectrumBins(
       dropImpact: state.dropImpact,
       beatCount: state.beatCount,
       bpmEstimate: state.bpmEstimate,
+      dominantPitch: state.smoothPitch,
+      spectralCentroid: state.smoothCentroid,
+      silenceSec,
     };
   }
+  state.silenceStartMs = null;
 
   // Adaptive per-band noise floor tracker (drops fast to valleys, creeps slowly up to steady room hum)
   // This strips out constant mic/PC-fan low-end rumble so beats actually pump 0% -> 100%!
@@ -271,6 +287,35 @@ export function analyzeSpectrumBins(
     }
   }
 
+  // Pitch-Tracking Synesthesia: dominant melodic peak (log-scaled 170Hz..3.2kHz) + spectral centroid!
+  const melLo = Math.max(2, idx(3));
+  const melHi = Math.min(n - 1, Math.max(melLo + 4, idx(76)));
+  let peakBin = melLo;
+  let peakVal = 0;
+  let weightedSum = 0;
+  let magSum = 0;
+  const centHi = Math.min(n, Math.max(melHi, idx(140)));
+  for (let b = 1; b < centHi; b++) {
+    const v = (bins[b] || 0) / 255;
+    weightedSum += b * v;
+    magSum += v;
+    if (b >= melLo && b <= melHi) {
+      // Gently weight upper harmonics slightly lower so fundamental synth/vocal note wins
+      const score = v * (1.0 - ((b - melLo) / Math.max(1, melHi - melLo)) * 0.22);
+      if (score > peakVal) {
+        peakVal = score;
+        peakBin = b;
+      }
+    }
+  }
+  if (peakVal > 0.06) {
+    const logPos =
+      (Math.log2(peakBin) - Math.log2(melLo)) / Math.max(0.1, Math.log2(melHi) - Math.log2(melLo));
+    state.smoothPitch = state.smoothPitch * 0.78 + clamp01(logPos) * 0.22;
+  }
+  const rawCent = magSum > 0.02 ? weightedSum / (magSum * Math.max(1, centHi * 0.55)) : 0.4;
+  state.smoothCentroid = state.smoothCentroid * 0.85 + clamp01(rawCent) * 0.15;
+
   return {
     active: true,
     bass,
@@ -286,6 +331,9 @@ export function analyzeSpectrumBins(
     dropImpact: state.dropImpact,
     beatCount: state.beatCount,
     bpmEstimate: state.bpmEstimate,
+    dominantPitch: state.smoothPitch,
+    spectralCentroid: state.smoothCentroid,
+    silenceSec: 0,
   };
 }
 
@@ -464,6 +512,29 @@ export class AudioReactiveDriver {
     return true;
   }
 
+  /**
+   * Enable zero-popup pure digital PC audio streamed from bridge.py GET /api/audio.
+   */
+  public startBridgeAudio(): boolean {
+    this.stop();
+    this.demoBins = new Uint8Array(256);
+    this.dataArray = this.demoBins;
+    this.agcState = createAgcOnsetState();
+    this.sourceKind = 'bridge';
+    this.isActive = true;
+    this.lastError = '';
+    this.onStateChange?.(true, 'bridge');
+    return true;
+  }
+
+  public feedBridgeBins(bins: number[]): void {
+    if (this.sourceKind !== 'bridge' || !this.demoBins || bins.length === 0) return;
+    const len = Math.min(this.demoBins.length, bins.length);
+    for (let i = 0; i < len; i++) {
+      this.demoBins[i] = Math.max(0, Math.min(255, Math.round(bins[i])));
+    }
+  }
+
   private fillDemoSpectrum(nowMs: number): void {
     if (!this.demoBins) return;
     const t = nowMs * 0.001;
@@ -541,6 +612,8 @@ export class AudioReactiveDriver {
     }
     if (this.sourceKind === 'demo') {
       this.fillDemoSpectrum(nowMs);
+    } else if (this.sourceKind === 'bridge') {
+      // dataArray already populated by feedBridgeBins()
     } else if (this.analyser) {
       (this.analyser as any).getByteFrequencyData(this.dataArray);
     } else {

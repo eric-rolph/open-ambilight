@@ -733,6 +733,116 @@ class BridgeStateStore:
             }
 
 
+class AudioSpectrumCapture:
+    """Zero-popup PC audio 256-bin FFT streamer (uses sounddevice + numpy when available)."""
+
+    def __init__(self, device_idx: int | None = None) -> None:
+        self._lock = threading.Lock()
+        self._device_idx = device_idx
+        self._stream: Any = None
+        self._active = False
+        self._device_name = "Not started"
+        self._error = ""
+        self._bins: list[int] = [0] * 256
+        self._started_once = False
+
+    def ensure_started(self) -> bool:
+        with self._lock:
+            if self._active:
+                return True
+            if self._started_once and self._error:
+                return False
+            self._started_once = True
+        try:
+            import numpy as np  # type: ignore[import-untyped]
+            import sounddevice as sd  # type: ignore[import-untyped]
+        except Exception:
+            with self._lock:
+                self._error = "Install sounddevice & numpy for Bridge PC Audio: pip install sounddevice numpy"
+            return False
+
+        try:
+            devices = sd.query_devices()
+            chosen = self._device_idx
+            if chosen is None:
+                # Prefer pure digital loopback / Stereo Mix / VB-Cable if present on Windows
+                keywords = ("stereo mix", "loopback", "what u hear", "cable output", "wave out")
+                for idx, d in enumerate(devices):
+                    if d.get("max_input_channels", 0) > 0:
+                        name_l = str(d.get("name", "")).lower()
+                        if any(k in name_l for k in keywords):
+                            chosen = idx
+                            break
+                if chosen is None:
+                    default_in = sd.default.device[0]
+                    chosen = int(default_in) if default_in is not None and default_in >= 0 else None
+
+            if chosen is None:
+                with self._lock:
+                    self._error = "No Windows audio input/loopback device found."
+                return False
+
+            dev_info = sd.query_devices(chosen)
+            sr = int(dev_info.get("default_samplerate", 44100) or 44100)
+            ch = min(2, max(1, int(dev_info.get("max_input_channels", 1))))
+            window = np.hanning(512).astype(np.float32)
+
+            def callback(indata: Any, frames: int, _time_info: Any, _status: Any) -> None:
+                if frames < 512:
+                    return
+                mono = indata[:512, 0] if ch == 1 else indata[:512].mean(axis=1)
+                spec = np.abs(np.fft.rfft(mono * window))[:256]
+                # Match Web Audio AnalyserNode dB mapping (-90dB..0dB -> 0..255)
+                db = 20.0 * np.log10(spec / 16.0 + 1e-6)
+                norm = np.clip((db + 75.0) / 75.0, 0.0, 1.0)
+                bins_u8 = (norm * 255.0).astype(np.uint8).tolist()
+                with self._lock:
+                    self._bins = bins_u8
+
+            stream = sd.InputStream(
+                device=chosen,
+                channels=ch,
+                samplerate=sr,
+                blocksize=512,
+                dtype="float32",
+                callback=callback,
+            )
+            stream.start()
+            with self._lock:
+                self._stream = stream
+                self._active = True
+                self._device_name = str(dev_info.get("name", f"Device #{chosen}"))
+                self._error = ""
+            return True
+        except Exception as exc:
+            with self._lock:
+                self._error = f"Audio capture error: {exc}"
+                self._active = False
+            return False
+
+    def get_payload(self) -> dict[str, Any]:
+        if not self._active:
+            self.ensure_started()
+        with self._lock:
+            return {
+                "active": self._active,
+                "device": self._device_name,
+                "error": self._error,
+                "bins": list(self._bins),
+            }
+
+    def close(self) -> None:
+        with self._lock:
+            if self._stream is not None:
+                try:
+                    self._stream.stop()
+                    self._stream.close()
+                except Exception:
+                    pass
+                self._stream = None
+            self._active = False
+
+
 class ReusableThreadingHTTPServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = True
 
@@ -748,6 +858,7 @@ def make_handler(
     sacn_bridge: SacnBridge,
     telemetry: TelemetryPoller,
     state_store: BridgeStateStore,
+    audio_capture: AudioSpectrumCapture,
     lan_url: str,
     port: int,
 ):
@@ -759,7 +870,7 @@ def make_handler(
 
         def log_message(self, format: str, *args: Any) -> None:
             if args and isinstance(args[0], str):
-                if any(p in args[0] for p in ("/api/frame", "/api/telemetry", "/api/state", "/api/alert")):
+                if any(p in args[0] for p in ("/api/frame", "/api/telemetry", "/api/state", "/api/alert", "/api/audio")):
                     return
             super().log_message(format, *args)
 
@@ -823,6 +934,9 @@ def make_handler(
                 return
             if self.path == "/api/alert":
                 self._send_json(state_store.get_active_alert())
+                return
+            if self.path == "/api/audio":
+                self._send_json(audio_capture.get_payload())
                 return
             if self.path == "/api/openrgb/devices":
                 self._send_json({"connected": openrgb_bridge.connected, "zones": openrgb_bridge.list_zones()})
@@ -924,13 +1038,15 @@ def start_server(args: argparse.Namespace) -> None:
 
     telemetry = TelemetryPoller(interval_sec=1.5)
     state_store = BridgeStateStore()
+    audio_capture = AudioSpectrumCapture(device_idx=args.audio_device)
     local_ip = get_local_ip()
     lan_url = f"http://{local_ip}:{args.port}"
     print("=" * 68)
-    print("Open Ambilight v3.0 - Universal Hardware, Telemetry & Network Bridge")
+    print("Open Ambilight v3.3 - Universal Hardware, Telemetry & Audio Bridge")
     print(f"Desktop URL:   http://localhost:{args.port}")
     print(f"Phone/Android: {lan_url}")
     print(f"Telemetry API: http://localhost:{args.port}/api/telemetry")
+    print(f"PC Audio FFT:  http://localhost:{args.port}/api/audio")
     print(f"Webhook Alert: POST http://localhost:{args.port}/api/alert")
     if msi_bridge.connected:
         print(f"  [+] MSI ARGB HID:  {msi_bridge.header_name} ({msi_bridge.hw_leds} LEDs, 761-byte native)")
@@ -961,6 +1077,7 @@ def start_server(args: argparse.Namespace) -> None:
         sacn_bridge,
         telemetry,
         state_store,
+        audio_capture,
         lan_url,
         args.port,
     )
@@ -971,13 +1088,15 @@ def start_server(args: argparse.Namespace) -> None:
         pass
     finally:
         telemetry.stop()
+        audio_capture.close()
         for b in [msi_bridge, openrgb_bridge, serial_bridge, wled_bridge, ddp_bridge, artnet_bridge, sacn_bridge]:
             b.close()
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Open Ambilight v3.0 Universal Hardware, Telemetry & Network LED Bridge")
+    parser = argparse.ArgumentParser(description="Open Ambilight v3.3 Universal Hardware, Telemetry & Audio Bridge")
     parser.add_argument("--port", type=int, default=8080, help="HTTP server port (default: 8080)")
+    parser.add_argument("--audio-device", type=int, default=None, help="Optional sounddevice audio input/loopback index for /api/audio")
     parser.add_argument("--msi-jargb", default=None, help="Native MSI Mystic Light 761-byte HID (1, 2, 3, or jaf)")
     parser.add_argument("--msi-leds", type=int, default=120, help="Initial MSI ARGB LED count (default: 120)")
     parser.add_argument("--hidapi-dll", default=None, help="Optional explicit path to hidapi DLL")

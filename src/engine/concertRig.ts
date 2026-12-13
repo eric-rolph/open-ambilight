@@ -48,6 +48,12 @@ export const CONCERT_WASHES: readonly { id: ConcertWashId; name: string }[] = [
 
 export const CONCERT_PHASERS: readonly { id: ConcertPhaserId; name: string }[] = [
   { id: 'squeeze_fanout', name: 'Red Rocks Squeeze & Fan-Out' },
+  { id: 'melody_comet', name: '🎹 Pitch-Tracking Melody Comet' },
+  { id: 'truss_rocket', name: '🚀 5-Truss Rocket Climb' },
+  { id: 'daft_matrix', name: '🤖 Daft Punk / Justice Matrix' },
+  { id: 'odesza_drumline', name: '🥁 ODESZA Drumline Cadence' },
+  { id: 'laser_intersect', name: '✨ Interlocking Laser Fans' },
+  { id: 'vocal_followspot', name: '🎤 Vocal Follow-Spot & Halo' },
   { id: 'moving_lasers', name: 'Moving-Head DMX Lasers' },
   { id: 'kick_shockwave', name: 'Kick Shockwave Rings' },
   { id: 'bpm_chase', name: 'BPM Escalating Chase (1/4→1/16)' },
@@ -59,6 +65,7 @@ export const CONCERT_PHASERS: readonly { id: ConcertPhaserId; name: string }[] =
 
 export const CONCERT_ACCENTS: readonly { id: ConcertAccentId; name: string }[] = [
   { id: 'none', name: 'Clean (No Strobe)' },
+  { id: 'pyro_cannon', name: '🔥 Drop Pyro & Confetti Cannon' },
   { id: 'blinders', name: 'Audience Blinders' },
   { id: 'hihat_starlight', name: 'Hi-Hat Starlight' },
   { id: 'snare_strobe', name: 'Snare Shutter Strobe' },
@@ -74,6 +81,8 @@ export const CONCERT_SYMMETRIES: readonly { id: MatricksSymmetryId; name: string
   { id: 'per_strip', name: 'Per-Strip Sync (×5)' },
   { id: 'odd_even_strips', name: 'Odd/Even Strips Flip' },
   { id: 'strip_cascade', name: '5-Strip Waterfall Cascade' },
+  { id: 'ping_pong', name: '🏓 Stereo Ping-Pong Bounce' },
+  { id: 'center_out_strips', name: '💥 Center-Out 5-Strip Bloom' },
 ];
 
 export interface GenreShowProfile {
@@ -105,72 +114,72 @@ export const CONCERT_GENRES: readonly GenreShowProfile[] = [
   {
     id: 'edm_redrocks',
     name: '⛰️ Red Rocks EDM',
-    shortDesc: 'Squeeze builds, micro-blackout drops, lasers, blinders & wings',
+    shortDesc: 'Squeeze builds, truss rockets, interlocking lasers, pyro drops & wings',
     palettes: ['red_rocks', 'cyber_laser', 'odesza_gold', 'bass_temple', 'arctic_beam', 'festival_prism'],
     washes: ['velvet_void', 'canyon_wash', 'bass_horizon', 'liquid_plasma', 'eq_5band'],
-    phasers: ['squeeze_fanout', 'moving_lasers', 'kick_shockwave', 'bpm_chase', 'bass_clash', 'firework_bursts'],
-    accents: ['blinders', 'snare_strobe', 'hihat_starlight', 'strip_hop_strobe', 'rim_flash'],
-    symmetries: ['center_wings', 'dual_wings', 'per_strip', 'odd_even_strips', 'strip_cascade'],
+    phasers: ['squeeze_fanout', 'truss_rocket', 'laser_intersect', 'odesza_drumline', 'melody_comet', 'moving_lasers', 'kick_shockwave', 'bpm_chase', 'firework_bursts'],
+    accents: ['pyro_cannon', 'blinders', 'snare_strobe', 'hihat_starlight', 'strip_hop_strobe', 'rim_flash'],
+    symmetries: ['center_wings', 'dual_wings', 'per_strip', 'odd_even_strips', 'strip_cascade', 'center_out_strips', 'ping_pong'],
     allowDropVacuum: true,
     maxAccentGain: 1.0,
   },
   {
     id: 'house_club',
     name: '🎛️ House / Techno',
-    shortDesc: 'Hypnotic 4-on-the-floor chases, strip-hops & clean mono bursts',
+    shortDesc: 'Daft Punk geometric blocks, 4-on-the-floor chases, lasers & ping-pong',
     palettes: ['cyber_laser', 'outrun_neon', 'arctic_beam', 'bass_temple', 'royal_velvet'],
     washes: ['velvet_void', 'dual_stage', 'spectrum_curtain', 'eq_5band'],
-    phasers: ['bpm_chase', 'color_bump', 'moving_lasers', 'kick_shockwave', 'squeeze_fanout'],
+    phasers: ['daft_matrix', 'bpm_chase', 'laser_intersect', 'color_bump', 'moving_lasers', 'kick_shockwave', 'squeeze_fanout'],
     accents: ['strip_hop_strobe', 'hihat_starlight', 'snare_strobe', 'prism_kick', 'rim_flash'],
-    symmetries: ['dual_wings', 'odd_even_strips', 'strip_cascade', 'per_strip', 'center_wings'],
+    symmetries: ['dual_wings', 'odd_even_strips', 'ping_pong', 'strip_cascade', 'per_strip', 'center_wings'],
     allowDropVacuum: true,
     maxAccentGain: 0.95,
   },
   {
     id: 'rock_metal',
     name: '🎸 Rock / Metal',
-    shortDesc: 'Raw tungsten blinders, crimson & steel, aggressive shutter stomps',
+    shortDesc: 'Raw tungsten blinders, pyro drops, crimson & steel, marching stomps',
     palettes: ['blood_tungsten', 'molten_solar', 'red_rocks', 'arctic_beam'],
     washes: ['ember_glow', 'velvet_void', 'dual_stage', 'bass_horizon'],
-    phasers: ['color_bump', 'bass_clash', 'moving_lasers', 'bpm_chase', 'squeeze_fanout'],
-    accents: ['blinders', 'snare_strobe', 'rim_flash', 'strip_hop_strobe'],
-    symmetries: ['center_wings', 'odd_even_strips', 'linear', 'per_strip'],
+    phasers: ['daft_matrix', 'color_bump', 'bass_clash', 'truss_rocket', 'moving_lasers', 'bpm_chase', 'melody_comet'],
+    accents: ['pyro_cannon', 'blinders', 'snare_strobe', 'rim_flash', 'strip_hop_strobe'],
+    symmetries: ['center_wings', 'odd_even_strips', 'center_out_strips', 'linear', 'per_strip'],
     allowDropVacuum: false,
     maxAccentGain: 1.0,
   },
   {
     id: 'hiphop_trap',
     name: '🎤 Hip-Hop / Trap',
-    shortDesc: 'Deep 808 floor booms, moody velvet contrast & sharp snare hits',
+    shortDesc: 'Deep 808 floor booms, moody velvet contrast, vocal follow-spot & snare hits',
     palettes: ['royal_velvet', 'odesza_gold', 'blood_tungsten', 'cyber_laser', 'red_rocks'],
     washes: ['velvet_void', 'bass_horizon', 'dual_stage', 'canyon_wash'],
-    phasers: ['kick_shockwave', 'color_bump', 'squeeze_fanout', 'bass_clash', 'bpm_chase'],
+    phasers: ['kick_shockwave', 'daft_matrix', 'vocal_followspot', 'color_bump', 'squeeze_fanout', 'bass_clash'],
     accents: ['rim_flash', 'snare_strobe', 'strip_hop_strobe', 'prism_kick', 'hihat_starlight'],
-    symmetries: ['center_wings', 'odd_even_strips', 'strip_cascade', 'per_strip'],
+    symmetries: ['center_wings', 'ping_pong', 'odd_even_strips', 'center_out_strips', 'per_strip'],
     allowDropVacuum: true,
     maxAccentGain: 0.9,
   },
   {
     id: 'synthwave_pop',
     name: '🌆 Synthwave / Pop',
-    shortDesc: 'Outrun magenta/cyan horizons, vocal ribbons & joyful fireworks',
+    shortDesc: 'Pitch-tracking melody comet, ODESZA cadence, vocal follow-spot & pyro',
     palettes: ['outrun_neon', 'festival_prism', 'odesza_gold', 'royal_velvet', 'cyber_laser'],
     washes: ['liquid_plasma', 'spectrum_curtain', 'canyon_wash', 'bass_horizon', 'eq_5band'],
-    phasers: ['vocal_ribbons', 'firework_bursts', 'kick_shockwave', 'moving_lasers', 'color_bump'],
-    accents: ['hihat_starlight', 'prism_kick', 'blinders', 'rim_flash', 'none'],
-    symmetries: ['center_wings', 'linear', 'dual_wings', 'strip_cascade', 'per_strip'],
+    phasers: ['melody_comet', 'odesza_drumline', 'vocal_followspot', 'vocal_ribbons', 'firework_bursts', 'kick_shockwave', 'laser_intersect'],
+    accents: ['pyro_cannon', 'hihat_starlight', 'prism_kick', 'blinders', 'rim_flash', 'none'],
+    symmetries: ['center_wings', 'linear', 'center_out_strips', 'dual_wings', 'strip_cascade', 'ping_pong'],
     allowDropVacuum: false,
     maxAccentGain: 0.85,
   },
   {
     id: 'lofi_acoustic',
     name: '🕯️ Lo-Fi / Acoustic',
-    shortDesc: 'Warm candlelit washes & silky vocal ribbons—zero harsh strobing',
+    shortDesc: 'Warm candlelit washes, vocal follow-spot & melody comet—zero harsh strobes',
     palettes: ['acoustic_hearth', 'odesza_gold', 'emerald_forest', 'red_rocks', 'royal_velvet'],
     washes: ['ember_glow', 'canyon_wash', 'liquid_plasma', 'spectrum_curtain'],
-    phasers: ['vocal_ribbons', 'kick_shockwave', 'firework_bursts'],
+    phasers: ['vocal_followspot', 'vocal_ribbons', 'melody_comet', 'kick_shockwave'],
     accents: ['none', 'hihat_starlight'],
-    symmetries: ['linear', 'center_wings', 'strip_cascade'],
+    symmetries: ['linear', 'center_wings', 'center_out_strips', 'strip_cascade'],
     allowDropVacuum: false,
     maxAccentGain: 0.35,
   },
@@ -286,6 +295,45 @@ export function applyMatricksSymmetry(
     return out;
   }
 
+  if (symmetry === 'ping_pong') {
+    // Stereo antiphonal bounce: center strip anchors groove while outer strips bounce left <-> right on beats!
+    const bounceRight = beatCount % 2 === 1;
+    const midStrip = Math.floor(segs.length / 2);
+    let offset = 0;
+    for (let s = 0; s < segs.length; s++) {
+      const len = Math.max(1, segs[s]);
+      const isLeft = s < midStrip;
+      const isRight = s > midStrip;
+      const dim =
+        s === midStrip ? 0.92 : (bounceRight && isRight) || (!bounceRight && isLeft) ? 1.0 : 0.22;
+      for (let i = 0; i < len && offset + i < n; i++) {
+        const srcIdx = Math.min(n - 1, Math.floor((i / Math.max(1, len - 1)) * (n - 1)));
+        const px = source[srcIdx];
+        out[offset + i] = [px[0] * dim, px[1] * dim, px[2] * dim];
+      }
+      offset += len;
+    }
+    return out;
+  }
+
+  if (symmetry === 'center_out_strips') {
+    // Waves bloom outward from center strip (Strip 3) -> Strips 2 & 4 -> outer Strips 1 & 5!
+    const midStrip = (segs.length - 1) / 2;
+    let offset = 0;
+    for (let s = 0; s < segs.length; s++) {
+      const len = Math.max(1, segs[s]);
+      const distFromCenter = Math.abs(s - midStrip);
+      const shift = Math.floor((distFromCenter * n) / Math.max(1, segs.length * 1.4));
+      for (let i = 0; i < len && offset + i < n; i++) {
+        const baseIdx = Math.floor((i / Math.max(1, len - 1)) * (n - 1));
+        const srcIdx = (baseIdx - shift + n * 2) % n;
+        out[offset + i] = source[srcIdx];
+      }
+      offset += len;
+    }
+    return out;
+  }
+
   // strip_cascade: waterfall phase delay from Strip 1 -> Strip 5
   let offset = 0;
   for (let s = 0; s < segs.length; s++) {
@@ -295,6 +343,69 @@ export function applyMatricksSymmetry(
       const baseIdx = Math.floor((i / Math.max(1, len - 1)) * (n - 1));
       const srcIdx = (baseIdx - shift + n * 2) % n;
       out[offset + i] = source[srcIdx];
+    }
+    offset += len;
+  }
+  return out;
+}
+
+/**
+ * Active Strip Scaling (Concert Negative Space):
+ * Holds darkness during quiet sections so the Drop / Chorus feels 3x more massive!
+ *  - breakdown: Only center strip breathes at full light; outer strips drop to 10% velvet darkness
+ *  - verse:     Inner 3 strips active; outer strips subtly frame at 32%
+ *  - build:     5-tier rocket launch tower unlocking Strip 1 -> 5 as buildTension climbs
+ *  - drop:      ALL strips at 100% arena impact!
+ */
+export function applyNegativeSpaceScaling(
+  pixels: RGB[],
+  section: AudioAnalysisFrame['songSection'],
+  buildTension: number,
+  stripSegments?: number[]
+): RGB[] {
+  if (section === 'drop') return pixels;
+  const n = pixels.length;
+  const segs =
+    stripSegments && stripSegments.length >= 2 && stripSegments.reduce((a, b) => a + b, 0) === n
+      ? stripSegments
+      : [n];
+
+  const out: RGB[] = new Array(n);
+  const numSegs = segs.length;
+  const mid = (numSegs - 1) / 2;
+
+  if (numSegs === 1) {
+    // Single continuous strip: focus center window on breakdown/verse
+    const halfWin = section === 'breakdown' ? 0.22 : section === 'build' ? 0.25 + buildTension * 0.25 : 0.38;
+    for (let i = 0; i < n; i++) {
+      const u = n > 1 ? i / (n - 1) : 0.5;
+      const d = Math.abs(u - 0.5);
+      const mask = d <= halfWin ? 1.0 : section === 'breakdown' ? 0.12 : 0.35;
+      out[i] = [pixels[i][0] * mask, pixels[i][1] * mask, pixels[i][2] * mask];
+    }
+    return out;
+  }
+
+  let offset = 0;
+  for (let s = 0; s < numSegs; s++) {
+    const len = Math.max(1, segs[s]);
+    const distCenter = Math.abs(s - mid);
+    let mask = 1.0;
+
+    if (section === 'breakdown') {
+      mask = distCenter < 0.6 ? 1.0 : distCenter < 1.6 ? 0.24 : 0.09;
+    } else if (section === 'verse') {
+      mask = distCenter < 1.3 ? 1.0 : 0.34;
+    } else if (section === 'build') {
+      // Unlock Strip 1 -> Strip 5 sequentially as buildTension rises 0 -> 1!
+      const tierFrac = (s + 0.5) / numSegs;
+      const unlocked = clamp01((buildTension + 0.22 - tierFrac) * 4.0);
+      mask = 0.16 + 0.84 * unlocked;
+    }
+
+    for (let i = 0; i < len && offset + i < n; i++) {
+      const p = pixels[offset + i];
+      out[offset + i] = [p[0] * mask, p[1] * mask, p[2] * mask];
     }
     offset += len;
   }
@@ -334,6 +445,8 @@ export class ModularConcertEngine {
   private crossfadeAlpha = 1.0;
   private smoothVocals = 0;
   private smoothBass = 0;
+  private pitchHistory: number[] = [];
+  private pyroSparks: FireworkParticle[] = [];
 
   // Live LD Punting Overrides
   private blinderHeld = false;
@@ -495,6 +608,156 @@ export class ModularConcertEngine {
     useSectionDirector: boolean
   ): void {
     const n = pixels.length;
+
+    if (phaser === 'melody_comet') {
+      // Pitch-Tracking Synesthesia: glowing melodic comet + silky comet trail climbing/falling with real pitch!
+      const pitchPos = clamp01(a.dominantPitch);
+      const energy = 0.35 + a.mid * 0.55 + a.treble * 0.35;
+      const trailLen = this.pitchHistory.length;
+      for (let hIdx = 0; hIdx < trailLen; hIdx++) {
+        const ageFrac = hIdx / Math.max(1, trailLen);
+        const pos = this.pitchHistory[hIdx];
+        const center = pos * (n - 1);
+        const width = 1.6 + ageFrac * 3.0;
+        const fade = Math.pow(1 - ageFrac, 1.7) * energy;
+        const lo = Math.max(0, Math.floor(center - width * 2));
+        const hi = Math.min(n - 1, Math.ceil(center + width * 2));
+        const col = ageFrac < 0.2 ? c3 : ageFrac < 0.6 ? c1 : c2;
+        for (let i = lo; i <= hi; i++) {
+          const w = Math.exp(-Math.pow((i - center) / width, 2)) * fade;
+          pixels[i] = [
+            clamp01(pixels[i][0] + col[0] * w),
+            clamp01(pixels[i][1] + col[1] * w),
+            clamp01(pixels[i][2] + col[2] * w),
+          ];
+        }
+      }
+      // Bright diamond head at exact live pitch
+      const head = pitchPos * (n - 1);
+      for (let i = Math.max(0, Math.floor(head - 3)); i <= Math.min(n - 1, Math.ceil(head + 3)); i++) {
+        const w = Math.exp(-Math.pow((i - head) / 1.4, 2)) * clamp01(energy * 1.1);
+        pixels[i] = [
+          clamp01(pixels[i][0] + c3[0] * w),
+          clamp01(pixels[i][1] + c3[1] * w),
+          clamp01(pixels[i][2] + c3[2] * w),
+        ];
+      }
+      return;
+    }
+
+    if (phaser === 'truss_rocket') {
+      // 5-Truss Rocket Climb: fires tiered energy pulses climbing Strip 1 -> 5 synced to BPM & exploding at summit!
+      const bps = a.bpmEstimate / 60;
+      const climb = (t * bps * 0.5) % 1; // 0..1 climbs full rig every 2 beats
+      const summitFlare = climb > 0.85 ? (climb - 0.85) / 0.15 : 0;
+      const amp = 0.45 + a.kickOnset * 0.55 + a.buildTension * 0.35;
+      for (let i = 0; i < n; i++) {
+        const u = n > 1 ? i / (n - 1) : 0;
+        const behind = climb - u;
+        const tail = behind >= 0 && behind < 0.28 ? Math.pow(1 - behind / 0.28, 1.8) : 0;
+        const head = Math.exp(-Math.pow((u - climb) / 0.032, 2));
+        const topBoom = summitFlare * Math.exp(-Math.pow((1 - u) / 0.22, 2));
+        const v = (tail * 0.65 + head * 1.1) * amp;
+        pixels[i] = [
+          clamp01(pixels[i][0] + c1[0] * v + c3[0] * (head * 0.5 + topBoom)),
+          clamp01(pixels[i][1] + c1[1] * v + c3[1] * (head * 0.5 + topBoom)),
+          clamp01(pixels[i][2] + c1[2] * v + c3[2] * (head * 0.5 + topBoom)),
+        ];
+      }
+      return;
+    }
+
+    if (phaser === 'daft_matrix') {
+      // Daft Punk / Justice crisp geometric block architecture snapping on every quarter-note beat!
+      const step = a.beatCount % 4;
+      const snap = 0.32 + a.kickOnset * 0.68 + a.snareOnset * 0.45;
+      for (let i = 0; i < n; i++) {
+        const u = n > 1 ? i / (n - 1) : 0;
+        let lit = false;
+        let useAccent = false;
+        if (step === 0) {
+          lit = u < 0.5;
+        } else if (step === 1) {
+          lit = u >= 0.5;
+          useAccent = true;
+        } else if (step === 2) {
+          lit = Math.floor(u * 6) % 2 === 0;
+        } else {
+          lit = u > 0.22 && u < 0.78;
+          useAccent = Math.abs(u - 0.5) < 0.12;
+        }
+        if (lit) {
+          const col = useAccent ? c3 : c1;
+          pixels[i] = [
+            clamp01(pixels[i][0] + col[0] * snap),
+            clamp01(pixels[i][1] + col[1] * snap),
+            clamp01(pixels[i][2] + col[2] * snap),
+          ];
+        }
+      }
+      return;
+    }
+
+    if (phaser === 'odesza_drumline') {
+      // ODESZA Marching Drumline: tight golden/white percussion blocks marching across strips + brass chorus bloom!
+      const cadenceStep = a.beatCount % 5;
+      const hit = 0.25 + a.kickOnset * 0.8 + a.snareOnset * 0.65;
+      const chorusSwell = a.songSection === 'drop' ? 0.55 : a.mid * 0.3;
+      for (let i = 0; i < n; i++) {
+        const u = n > 1 ? i / (n - 1) : 0;
+        const zone = Math.min(4, Math.floor(u * 5));
+        const active = zone === cadenceStep || zone === (cadenceStep + 2) % 5;
+        const march = active ? hit : 0;
+        const brass = Math.sin(u * Math.PI) * chorusSwell;
+        pixels[i] = [
+          clamp01(pixels[i][0] + c1[0] * march + c3[0] * (march * 0.4 + brass)),
+          clamp01(pixels[i][1] + c1[1] * march + c3[1] * (march * 0.4 + brass)),
+          clamp01(pixels[i][2] + c1[2] * march + c3[2] * (march * 0.4 + brass)),
+        ];
+      }
+      return;
+    }
+
+    if (phaser === 'laser_intersect') {
+      // Counter-rotating overhead Red Rocks laser fans that flare blinding white wherever two beams intersect!
+      const b1 = 0.5 + 0.45 * Math.sin(this.laserPhase * 0.95);
+      const b2 = 0.5 - 0.45 * Math.sin(this.laserPhase * 1.18 + 0.6);
+      const b3 = 0.5 + 0.44 * Math.cos(this.laserPhase * 0.72 + 1.9);
+      const amp = 0.55 + a.overall * 0.5;
+      for (let i = 0; i < n; i++) {
+        const u = n > 1 ? i / (n - 1) : 0.5;
+        const w1 = Math.exp(-Math.pow((u - b1) / 0.026, 2));
+        const w2 = Math.exp(-Math.pow((u - b2) / 0.026, 2));
+        const w3 = Math.exp(-Math.pow((u - b3) / 0.026, 2));
+        // Intersection flare wherever 2+ beams cross!
+        const cross = clamp01((w1 * w2 + w2 * w3 + w1 * w3) * 2.8);
+        pixels[i] = [
+          clamp01(pixels[i][0] + (c1[0] * w1 + c2[0] * w2 + c1[0] * w3) * amp + c3[0] * cross),
+          clamp01(pixels[i][1] + (c1[1] * w1 + c2[1] * w2 + c1[1] * w3) * amp + c3[1] * cross),
+          clamp01(pixels[i][2] + (c1[2] * w1 + c2[2] * w2 + c1[2] * w3) * amp + c3[2] * cross),
+        ];
+      }
+      return;
+    }
+
+    if (phaser === 'vocal_followspot') {
+      // Intimate moving stage follow-spot tracking singer pitch & voice -> blooms a 5-strip halo on chorus/drop!
+      const spotPos = 0.15 + clamp01(a.dominantPitch) * 0.7;
+      const spotWidth = a.songSection === 'drop' ? 0.24 : 0.065 + this.smoothVocals * 0.06;
+      const spotAmp = 0.45 + this.smoothVocals * 0.65;
+      const haloAmp = a.songSection === 'drop' ? 0.55 + a.dropImpact * 0.4 : a.overall * 0.15;
+      for (let i = 0; i < n; i++) {
+        const u = n > 1 ? i / (n - 1) : 0.5;
+        const spot = Math.exp(-Math.pow((u - spotPos) / spotWidth, 2)) * spotAmp;
+        const halo = Math.exp(-Math.pow((u - spotPos) / 0.34, 2)) * haloAmp;
+        pixels[i] = [
+          clamp01(pixels[i][0] + c3[0] * spot + c1[0] * halo),
+          clamp01(pixels[i][1] + c3[1] * spot + c1[1] * halo),
+          clamp01(pixels[i][2] + c3[2] * spot + c1[2] * halo),
+        ];
+      }
+      return;
+    }
 
     if (phaser === 'squeeze_fanout') {
       // Iconic Red Rocks technique: tighten inward during builds, explode wall-to-wall on drops!
@@ -673,6 +936,27 @@ export class ModularConcertEngine {
     if (accent === 'none' || maxGain <= 0.01) return;
     const n = pixels.length;
 
+    if (accent === 'pyro_cannon') {
+      // Warm-gold pyrotechnic sparks & festival confetti fired on DROP impacts & big kicks!
+      for (let s = 0; s < this.pyroSparks.length; s++) {
+        const sp = this.pyroSparks[s];
+        const center = sp.pos * (n - 1);
+        const lo = Math.max(0, Math.floor(center - 2));
+        const hi = Math.min(n - 1, Math.ceil(center + 2));
+        const col: RGB = sp.useAccent ? c3 : [1.0, 0.72, 0.18]; // molten pyro gold
+        const amp = sp.life * maxGain;
+        for (let i = lo; i <= hi; i++) {
+          const w = Math.exp(-Math.pow((i - center) / 1.15, 2)) * amp;
+          pixels[i] = [
+            clamp01(pixels[i][0] + col[0] * w),
+            clamp01(pixels[i][1] + col[1] * w),
+            clamp01(pixels[i][2] + col[2] * w),
+          ];
+        }
+      }
+      return;
+    }
+
     if (accent === 'blinders') {
       const hit = Math.max(a.dropImpact * 0.95, a.kickOnset > 0.6 ? a.kickOnset * 0.55 : 0) * maxGain;
       if (hit < 0.03) return;
@@ -800,6 +1084,26 @@ export class ModularConcertEngine {
       return { pixels: out, mutatedConfig: null };
     }
 
+    // 2.5 Track-End Afterglow: between Spotify songs, dissolve gently into warm drifting starlight/embers!
+    if (analysis.silenceSec > 0.25) {
+      const pal = CONCERT_PALETTES.find((p) => p.id === config.palette) || CONCERT_PALETTES[0];
+      const c1 = hexToRgb(pal.primary);
+      const c3 = hexToRgb(pal.accent);
+      const fadeOut = Math.max(0.18, Math.exp(-Math.max(0, analysis.silenceSec - 0.25) * 0.28));
+      const out: RGB[] = new Array(n);
+      for (let i = 0; i < n; i++) {
+        const u = n > 1 ? i / (n - 1) : 0.5;
+        const ember = Math.pow(0.5 + 0.5 * Math.sin(u * 11.0 + t * 0.55 + i * 0.37), 4);
+        const glow = (0.06 + ember * 0.32) * fadeOut;
+        out[i] = [
+          clamp01((c1[0] * 0.65 + c3[0] * 0.35) * glow),
+          clamp01((c1[1] * 0.65 + c3[1] * 0.35) * glow),
+          clamp01((c1[2] * 0.65 + c3[2] * 0.35) * glow),
+        ];
+      }
+      return { pixels: out, mutatedConfig: null };
+    }
+
     // 3. Auto-Evolve Director: mutate look cleanly on Drops or every N beats!
     const justDropped = analysis.songSection === 'drop' && this.prevSection !== 'drop';
     if (justDropped && config.useSectionDirector && genreProfile.allowDropVacuum) {
@@ -861,11 +1165,47 @@ export class ModularConcertEngine {
       if (this.sparks[i].life <= 0) this.sparks.splice(i, 1);
     }
 
-    // 5. Resolve palette & Song-Section dynamics
+    // Track pitch history for Melody Comet tail
+    this.pitchHistory.unshift(clamp01(analysis.dominantPitch));
+    if (this.pitchHistory.length > 14) this.pitchHistory.pop();
+
+    // Launch Pyro & Confetti Cannon bursts on DROP impact or big kick accents!
+    if ((justDropped || (analysis.dropImpact > 0.72 && kickRising)) && this.pyroSparks.length < 56) {
+      const burstCount = justDropped ? 20 : 8;
+      for (let k = 0; k < burstCount; k++) {
+        const fromLeft = k % 2 === 0;
+        this.pyroSparks.push({
+          pos: fromLeft ? 0.04 : 0.96,
+          vel: (fromLeft ? 1 : -1) * (0.25 + ((k + 1) / burstCount) * 0.65),
+          life: 1.0,
+          useAccent: k % 3 === 0,
+        });
+      }
+    }
+    for (let i = this.pyroSparks.length - 1; i >= 0; i--) {
+      const ps = this.pyroSparks[i];
+      ps.pos += ps.vel * dt;
+      ps.vel *= Math.pow(0.45, dt);
+      ps.life -= dt * 0.85;
+      if (ps.life <= 0 || ps.pos < -0.05 || ps.pos > 1.05) this.pyroSparks.splice(i, 1);
+    }
+
+    // 5. Resolve palette (+ optional Pitch Synesthesia timbre bending) & Song-Section dynamics
     const pal = CONCERT_PALETTES.find((p) => p.id === activeConfig.palette) || CONCERT_PALETTES[0];
-    const c1 = hexToRgb(pal.primary);
-    const c2 = hexToRgb(pal.secondary);
+    let c1 = hexToRgb(pal.primary);
+    let c2 = hexToRgb(pal.secondary);
     const c3 = hexToRgb(pal.accent);
+    if (activeConfig.pitchSynesthesia) {
+      // Subtle melodic timbre color shift: dark bass pulls cooler/deeper, bright leads lift warmer/radiant
+      const shift = (analysis.spectralCentroid - 0.42) * 0.14;
+      const bend = (rgb: RGB): RGB => {
+        const [h, s, v] = rgbToHsv(rgb[0], rgb[1], rgb[2]);
+        const nh = (h + shift + 1) % 1;
+        return hsvToRgb(nh, s, v);
+      };
+      c1 = bend(c1);
+      c2 = bend(c2);
+    }
 
     const sectionGain = !activeConfig.useSectionDirector
       ? 1.0
@@ -877,10 +1217,13 @@ export class ModularConcertEngine {
             ? 0.58
             : 0.82;
 
-    // 6. Compose 5 Layers: Wash -> Phaser -> MAtricks Symmetry -> Accent
+    // 6. Compose 5 Layers: Wash -> Phaser -> MAtricks Symmetry -> Active Strip Scaling -> Accent
     let frame = this.renderWash(activeConfig.wash, n, c1, c2, c3, analysis, t, sectionGain);
     this.applyPhaser(frame, activeConfig.phaser, c1, c2, c3, analysis, t, activeConfig.useSectionDirector);
     frame = applyMatricksSymmetry(frame, activeConfig.symmetry, stripSegments, analysis.beatCount);
+    if (activeConfig.negativeSpaceScaling && activeConfig.useSectionDirector) {
+      frame = applyNegativeSpaceScaling(frame, analysis.songSection, analysis.buildTension, stripSegments);
+    }
     this.applyAccent(frame, activeConfig.accent, c3, analysis, t, genreProfile.maxAccentGain, stripSegments);
 
     // 7. Pre-Drop Micro-Blackout Vacuum (signature Red Rocks contrast trick!)

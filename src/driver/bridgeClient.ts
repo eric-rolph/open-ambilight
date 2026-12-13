@@ -161,6 +161,28 @@ export class BridgeClientDriver {
     }
   }
 
+  public async fetchAudioSpectrum(
+    urlOverride?: string
+  ): Promise<{ active: boolean; device: string; error?: string; bins: number[] } | null> {
+    try {
+      const target = this.resolveTargetUrl(urlOverride);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 500);
+      const res = await fetch(`${target}/api/audio`, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (!res.ok) return null;
+      const data = await res.json();
+      return {
+        active: Boolean(data.active),
+        device: typeof data.device === 'string' ? data.device : 'PC Audio',
+        error: typeof data.error === 'string' ? data.error : undefined,
+        bins: Array.isArray(data.bins) ? data.bins : [],
+      };
+    } catch {
+      return null;
+    }
+  }
+
   public async sendAlert(
     color: string,
     durationMs = 2500,

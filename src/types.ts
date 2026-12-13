@@ -42,14 +42,20 @@ export type ConcertWashId =
   | 'spectrum_curtain';
 
 export type ConcertPhaserId =
+  | 'squeeze_fanout'
   | 'moving_lasers'
   | 'kick_shockwave'
-  | 'squeeze_fanout'
   | 'bpm_chase'
   | 'bass_clash'
   | 'firework_bursts'
   | 'color_bump'
-  | 'vocal_ribbons';
+  | 'vocal_ribbons'
+  | 'melody_comet'
+  | 'truss_rocket'
+  | 'daft_matrix'
+  | 'odesza_drumline'
+  | 'laser_intersect'
+  | 'vocal_followspot';
 
 export type ConcertAccentId =
   | 'none'
@@ -58,7 +64,8 @@ export type ConcertAccentId =
   | 'snare_strobe'
   | 'rim_flash'
   | 'strip_hop_strobe'
-  | 'prism_kick';
+  | 'prism_kick'
+  | 'pyro_cannon';
 
 export type MatricksSymmetryId =
   | 'linear'
@@ -66,7 +73,9 @@ export type MatricksSymmetryId =
   | 'dual_wings'
   | 'per_strip'
   | 'odd_even_strips'
-  | 'strip_cascade';
+  | 'strip_cascade'
+  | 'ping_pong'
+  | 'center_out_strips';
 
 export interface ConcertRigConfig {
   genre: MusicGenreProfile;
@@ -78,6 +87,8 @@ export interface ConcertRigConfig {
   autoEvolve: boolean;
   evolveBeats: number; // e.g. 16 or 32 beats between automatic phrase evolutions
   useSectionDirector: boolean; // Verse -> Build Squeeze -> Micro-Blackout -> Drop Explosion
+  negativeSpaceScaling: boolean; // Active Strip Scaling: 1 strip breakdown -> 5-tier build -> all 5 drop
+  pitchSynesthesia: boolean; // Bend palette timbre with melodic spectral centroid
 }
 
 export type MusicRoutineId =
@@ -106,6 +117,9 @@ export interface AudioAnalysisFrame {
   dropImpact: number; // 0..1 explosive drop release decay
   beatCount: number; // cumulative detected beat counter
   bpmEstimate: number; // 70..175 estimated BPM
+  dominantPitch: number; // 0..1 log-scaled melodic peak frequency (130 Hz .. 3.2 kHz)
+  spectralCentroid: number; // 0..1 overall timbre brightness (dark bass -> shimmering lead)
+  silenceSec: number; // seconds of inter-track silence for smooth Track-End Afterglow
 }
 
 export type PreviewLayout = 'strips' | 'monitor' | 'strip';
