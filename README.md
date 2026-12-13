@@ -1,5 +1,9 @@
 # Open Ambilight Studio 6
 
+[Try Followspot in 3D](https://eric-rolph.github.io/open-ambilight/?show=followspot) · [Open the standalone desk](https://eric-rolph.github.io/open-ambilight/follow.html) · [Calibration and OSC](docs/followspot.md)
+
+Try **Group 1 and 3**, switch to **3D rig**, then **Take by hand** to move the focus. Start with the sample or use a camera for on-device tracking. For a venue change, [edit a DXF ground plan](docs/stage-geometry.md), [direct set changes](docs/show-assistant.md) or [audition new looks](docs/choreography.md).
+
 [Study a Red Rocks show](https://eric-rolph.github.io/open-ambilight/?show=reference&study=cabin) · [Try a Broadway scene](https://eric-rolph.github.io/open-ambilight/?show=reference&study=play) · [Compare the 42 measured frames](https://eric-rolph.github.io/open-ambilight/reference-review.html)
 
 Open **Program → Create → [Reference studio](docs/reference-studio.md)** to turn a local clip into editable cues. Measure the rendered stage, audition proposals and refine the draft. The [study notes](docs/reference-studio.md#rehearsal-results-and-limits) explain the AI comparison and where the results still differ from the recordings.

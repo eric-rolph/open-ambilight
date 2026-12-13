@@ -58,7 +58,11 @@ export function startVision(
       error('Cannot read this video frame. Try another source.');
     }
   }
-  if(!video.requestVideoFrameCallback){worker.terminate();clearTimeout(watchdog);throw Error('Use a browser with video frame callbacks.')}
+  if (!video.requestVideoFrameCallback) {
+    worker.terminate();
+    clearTimeout(watchdog);
+    throw Error('Use a browser with video frame callbacks.');
+  }
   raf = video.requestVideoFrameCallback(pump);
   return stop;
 }

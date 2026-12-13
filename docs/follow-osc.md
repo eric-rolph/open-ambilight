@@ -20,7 +20,7 @@ python scripts/follow_osc.py --osc-host 127.0.0.1 --osc-port 9000
 ```
 
 1. Verify the [configured destination](http://127.0.0.1:5198/api/follow/status). The runner resolves the host once when it starts. Browser clients cannot change it.
-2. Use **Take by hand** for a manual check. With **Camera**, map the four stage corners in order, starting at upstage left and continuing through upstage right, downstage right and downstage left. Check the stage dimensions and the direction of each axis. Recalibrate if the camera moves.
+2. Use **Take by hand** for a manual check. With **Camera**, map the four stage corners in order, as seen from the audience, starting at the far left and continuing through far right, near right and near left. Check the stage dimensions and the direction of each axis. Recalibrate if the camera moves.
 3. Select the target. Under **Live output**, check **I verified the stage and routing** only after checking those settings, then select **Take control**. Confirm the expected slot and values on the monitor. Select **Release** and verify a final gain of zero.
 4. For an external receiver, replace the loopback destination with its unicast host and UDP port. Only outgoing OSC crosses the network. Keep the HTTP desk on the local machine and use a trusted network.
 

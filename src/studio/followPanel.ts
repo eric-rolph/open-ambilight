@@ -378,7 +378,15 @@ export function openFollow(s: Show, studio?: Studio) {
         epoch = 1;
       }
     } else {
-      if (screenW && video.videoWidth && (screenW !== video.videoWidth || screenH !== video.videoHeight)) {
+      // Chrome can round odd video dimensions down to an even number for the
+      // first frames. The floor map uses normalized coordinates. Keep the
+      // original baseline so repeated small changes still trigger a reset.
+      const tolerance = live ? 0 : 1;
+      if (
+        screenW &&
+        video.videoWidth &&
+        (Math.abs(screenW - video.videoWidth) > tolerance || Math.abs(screenH - video.videoHeight) > tolerance)
+      ) {
         screenW = video.videoWidth;
         screenH = video.videoHeight;
         if (live) {
@@ -658,6 +666,15 @@ export function openFollow(s: Show, studio?: Studio) {
         release();
         say('OSC relay unavailable. Control released.');
       });
+    if (source === 'camera' && screenW && video.videoWidth) {
+      if (Math.abs(screenW - video.videoWidth) > 1 || Math.abs(screenH - video.videoHeight) > 1) {
+        release();
+        prepareFloor();
+        return;
+      }
+      screenW = video.videoWidth;
+      screenH = video.videoHeight;
+    }
     live = true;
     button('cut').hidden = false;
     say('Live control. Release restores the underlying cue. Fade out keeps the current position.');
@@ -675,6 +692,10 @@ export function openFollow(s: Show, studio?: Studio) {
     void fetch('/api/follow/status', { signal, cache: 'no-store' })
       .then((r) => r.json())
       .then((data) => {
+        const studioLink = root.querySelector<HTMLAnchorElement>('.fs-bar a');
+        if (studioLink && typeof data.active === 'boolean') {
+          studioLink.href = 'https://eric-rolph.github.io/open-ambilight/';
+        }
         if (data.active && typeof data.destination === 'string') oscHost = data.destination;
       })
       .catch(() => {});
