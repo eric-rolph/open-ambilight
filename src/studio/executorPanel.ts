@@ -1,0 +1,502 @@
+import { clamp, type Show, type Cue } from './model';
+import { byId, esc, icon, clock, pad, dialog, toast, type Icon } from './ui';
+import { generatePage } from './executorDesign';
+import { PlaybackRack, TakeRecorder, type EventType } from './executorRuntime';
+import { type Executor, type ExecutorFrame, modes } from './executors';
+import { openBuilder, type PagePreview } from './executorBuilder';
+import { programSlot } from './executorEditor';
+import { openTakeEditor } from './takeEditor';
+import './executor.css';
+
+type Host = {
+  show: () => Show;
+  cue: () => Cue;
+  time: () => number;
+  seek: (t: number) => void;
+  start: () => Promise<void>;
+  live: () => boolean;
+  available: () => boolean;
+  editable: () => void;
+  followable: () => boolean;
+  delay: () => number;
+  dirty: () => void;
+  save: (s: Show) => void;
+  previewPage: (preview: PagePreview) => void;
+  audition: (draft: Show, x: Executor, step: () => number | undefined) => void;
+};
+const now = () => performance.now() / 1000;
+const percent = (level: number) => Math.round(100 * level) + '%';
+const button = (a: string, title: string, i?: Icon, label = '', cls = '') =>
+  `<button type="button" class="${cls}" data-pb="${a}" title="${esc(title)}" aria-label="${esc(title)}">${i ? icon(i, 14) : ''}${label}</button>`;
+function tile(slot: number, x?: Executor) {
+  const n = ((slot - 1) % 8) + 1;
+  const index = `<kbd>${n}</kbd>`;
+  if (!x)
+    return `<div class="pb-empty" data-slot="${slot}">${button('edit', 'Program playback ' + slot, 'Plus', index + 'Store cue')}</div>`;
+  const col = x.steps[0].layers[0].colors;
+  return `<div class="pb-channel" style="--ink:${col[1]};--a:${col[0]};--b:${col[2]}" data-slot="${slot}">
+ <button data-pb="edit" aria-label="Edit playback ${slot}" title="Edit ${esc(x.name)}">${index}<strong>${esc(x.name)}</strong>${icon('Ellipsis', 14)}</button>
+ <div class="pb-info"><span>${modes[x.mode]}</span><small></small></div>
+ <div class="pb-meter"><i></i></div>
+ <label><input type="range" min="0" max="1" step="0.01" value="${x.level}" aria-label="Playback ${slot} level"><output>${percent(x.level)}</output></label>
+ <div class="pb-pads">${button('go', `GO ${x.name} (${n})`, undefined, 'GO')}${button('flash', `Hold for full · Shift + ${n}`, 'Zap')}${button('off', 'Release ' + x.name, 'CircleStop')}</div></div>`;
+}
+
+/** Manual gestures have a wall clock. Takes use show time for repeatable seeks. */
+export class PlaybackDesk {
+  private row = document.createElement('div');
+  private hud = document.createElement('div');
+  private rack = new PlaybackRack();
+  private source?: Show;
+  private starter?: Executor[];
+  private page = 1;
+  private returnPage = 1;
+  private hidden = false;
+  private replay = false;
+  private rec?: TakeRecorder;
+  private eventTime = 0;
+  private paintAt = -1;
+  private grips = new Map<string, Executor>();
+
+  private lastPlaying = false;
+  private saving = false;
+  get rehearsing() {
+    return !!this.rec || this.replay || this.saving;
+  }
+  get recording() {
+    return !!this.rec;
+  }
+  get running() {
+    return this.rack.occupied || this.rehearsing;
+  }
+  constructor(private h: Host) {
+    const el = this.row;
+    this.hud.id = 'pb-hud';
+    this.hud.hidden = true;
+    byId('stage').append(this.hud);
+    this.hud.innerHTML = `<button type="button" title="Stop replay" aria-label="Stop replay">${icon('CircleStop', 15)}Replay</button><input aria-label="Seek recorded take" type="range" step=".01" min="0"><output></output>`;
+    this.hud.querySelector('button')!.onclick = () => this.stopReplay();
+    this.hud.querySelector('input')!.oninput = (e) => {
+      if (this.replay) {
+        this.eventTime = (e.target as HTMLInputElement).valueAsNumber;
+        this.h.seek(this.eventTime);
+      }
+    };
+    el.id = 'playbacks';
+    el.hidden = true;
+    byId('timeline').after(el);
+    el.addEventListener('click', (e) => {
+      const a = (e.target as HTMLElement).closest<HTMLElement>('[data-pb]');
+      if (!a) return;
+      const id = Number(a.closest<HTMLElement>('[data-slot]')?.dataset.slot);
+      if (a.dataset.pb === 'flash' && e.detail === 0) {
+        this.press('assist', id);
+        window.setTimeout(() => this.lift('assist'), 250);
+      } else this.action(a.dataset.pb!, id, e.shiftKey).catch(toastError);
+    });
+    el.addEventListener('change', (e) => {
+      if ((e.target as HTMLElement).id === 'pb-pages') {
+        this.page = Number((e.target as HTMLSelectElement).value);
+        this.render();
+      }
+    });
+    el.addEventListener('input', (e) => {
+      const a = e.target as HTMLInputElement;
+      const x = this.slot(Number(a.closest<HTMLElement>('[data-slot]')?.dataset.slot));
+      if (x) this.perform(x, 'level', a.valueAsNumber);
+    });
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const a = (e.target as HTMLElement).closest<HTMLElement>('[data-pb=flash]');
+      if (a) {
+        a.setPointerCapture(e.pointerId);
+        this.press('ptr' + e.pointerId, Number(a.closest<HTMLElement>('[data-slot]')?.dataset.slot));
+      }
+    });
+    for (const key of ['pointerup', 'pointercancel', 'lostpointercapture'])
+      el.addEventListener(key, (e) => this.lift('ptr' + (e as PointerEvent).pointerId));
+    window.addEventListener('blur', () => this.releaseHeld());
+    window.addEventListener('keyup', (e) => this.lift(e.code));
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.releaseHeld();
+        this.rack.cancel();
+      }
+    });
+  }
+  private get list() {
+    const s = this.h.show();
+    if (s.executors) return s.executors;
+    return (this.starter ??= generatePage(
+      s,
+      /theatre|theater/i.test(s.name)
+        ? 'theatre'
+        : /house|winter|holiday/i.test(s.name)
+          ? 'winter'
+          : s.fixtures.length < 8
+            ? 'club'
+            : 'festival',
+      1,
+    ));
+  }
+  focusSlot(slot: number) {
+    this.hidden = false;
+    this.page = Math.ceil(slot / 8);
+  }
+  materialize(): Show {
+    return { ...this.h.show(), executors: this.list };
+  }
+  private slot(n: number) {
+    return this.list.find((x) => x.slot === n);
+  }
+  private nth(n: number) {
+    return (this.page - 1) * 8 + n;
+  }
+  private save = (s: Show) => {
+    this.reset();
+    this.h.save(s);
+  };
+  reset() {
+    this.hud.hidden = true;
+    this.rack.reset();
+    this.grips.clear();
+    this.rec = undefined;
+    this.replay = false;
+    this.starter = undefined;
+    this.source = undefined;
+    this.h.dirty();
+  }
+  leave() {
+    if (this.rec) this.finish();
+    this.reset();
+    this.hidden = false;
+    this.page = 1;
+  }
+  blackout() {
+    this.rack.cancel();
+    this.releaseHeld();
+  }
+  toggle() {
+    if (this.rehearsing) throw Error('Stop the recording or replay first.');
+    this.hidden = !this.hidden;
+    this.render();
+  }
+  updateToggle() {
+    const toggle = byId('pb-view');
+    if (toggle) toggle.textContent = this.hidden ? 'Show playbacks' : 'Show timeline';
+  }
+  render() {
+    this.releaseHeld();
+    const h = this.h,
+      s = h.show(),
+      el = this.row;
+    if (s !== this.source) {
+      this.reset();
+      this.source = s;
+    }
+    const show = h.live() && !this.hidden;
+    el.hidden = !show;
+    this.hud.hidden = !this.replay || !show;
+    this.hud.querySelector('input')!.max = String(Math.max(0, s.duration - 0.01));
+    byId('studio').classList.toggle('has-playbacks', show);
+    this.updateToggle();
+    if (!show) return;
+    el.innerHTML = `<div class="pb-sidebar">
+    <div>${button('prev', 'Previous playback page', 'ChevronRight')}<select id="pb-pages" aria-label="Playback page">${Array.from(
+      { length: 8 },
+      (_, i) => {
+        const xs = this.list.filter((x) => Math.ceil(x.slot / 8) === i + 1);
+        return `<option value="${i + 1}" ${i + 1 === this.page ? 'selected' : ''}>${i + 1 === this.page ? 'Page ' + pad(this.page) + ' / 8' : pad(i + 1) + ' · ' + esc(xs[0]?.name.slice(0, 21) ?? 'Empty')}</option>`;
+      },
+    ).join('')}</select>${button('next', 'Next playback page', 'ChevronRight')}</div>
+    <div>${button('build', 'Design a playback page', 'LayoutGrid', 'Build page')}${button('sheet', 'Edit recorded events', 'ListVideo')}</div>
+    <div>${button('record', 'Record playback actions', 'Circle', 'Rec')}${button('replay', 'Replay from here · Shift to restart', 'Play', 'Replay')}</div>
+    <div>${button('clear', 'Release all pages (Esc)', 'CircleOff', 'Release all')}<small id="pb-count"></small></div>
+  </div><div class="pb-bank">${Array.from({ length: 8 }, (_, i) => tile(this.nth(i + 1), this.slot(this.nth(i + 1)))).join('')}</div>`;
+    this.paint(this.rehearsing ? h.time() : now(), true);
+  }
+  private paint(t: number, force = false) {
+    const el = this.row;
+    if (el.hidden || (!force && performance.now() < this.paintAt + 50)) return;
+    this.paintAt = performance.now();
+    const s = this.h.show();
+    const rec = el.querySelector<HTMLButtonElement>('[data-pb=record]')!;
+    const rep = el.querySelector<HTMLButtonElement>('[data-pb=replay]')!;
+    const toggle = (b: HTMLButtonElement, on: boolean, title: string, i: Icon, label: string) => {
+      if (b.classList.contains('pb-active') !== on) {
+        b.classList.toggle('pb-active', on);
+        b.innerHTML = icon(on ? 'CircleStop' : i, 14) + (on ? 'Stop' : label);
+        b.title = on ? 'Stop ' + title : title;
+        b.setAttribute('aria-label', b.title);
+      }
+    };
+    toggle(rec, !!this.rec, 'recording', 'Circle', 'Rec');
+    toggle(rep, this.replay, 'replay', 'Play', 'Replay');
+    rec.disabled = this.replay;
+    rep.disabled = !!this.rec || !s.take?.length;
+    const count = byId('pb-count');
+    count.textContent = this.rec ? this.rec.events.length + ' rec' : this.rack.count + ' on';
+    if (this.replay) {
+      const range = this.hud.querySelector('input')!;
+      range.value = String(t);
+      range.style.setProperty('--pct', percent(t / s.duration));
+      this.hud.querySelector('output')!.textContent = clock(t, true);
+    }
+    count.title = 'Across all pages · ' + this.rack.queued + ' queued';
+    el.classList.toggle('pb-read', this.replay);
+    for (const tile of el.querySelectorAll<HTMLElement>('.pb-channel')) {
+      const x = this.slot(Number(tile.dataset.slot));
+      if (!x) continue;
+      const v = this.rack.status(x, t, s.bpm);
+      const level = tile.querySelector('input')!;
+      level.style.setProperty('--pct', percent(v.level));
+      if (Math.abs(level.valueAsNumber - v.level) > 0.0001) level.value = String(v.level);
+      const info = tile.querySelector('.pb-info span')!;
+      const status = v.queued
+        ? 'Queued'
+        : v.tail
+          ? 'Fading'
+          : v.bump
+            ? 'Bump'
+            : v.on
+              ? x.mode === 'manual'
+                ? 'Active'
+                : modes[x.mode]
+              : modes[x.mode];
+      const update = (target: Element, text: string) => {
+        if (target.textContent !== text) target.textContent = text;
+      };
+      update(info, status);
+      update(tile.querySelector('output')!, percent(v.level));
+      update(
+        tile.querySelector('small')!,
+        x.steps.length > 1
+          ? v.step + 1 + ' / ' + x.steps.length
+          : x.motion
+            ? 'Move'
+            : x.blend === 'htp'
+              ? 'HTP'
+              : x.mode !== 'manual'
+                ? x.beat + ' bt'
+                : '',
+      );
+      tile.classList.toggle('pb-on', v.on || v.tail || v.bump);
+      tile.classList.toggle('pb-queued', v.queued);
+      tile.classList.toggle('pb-held', v.bump);
+      tile.style.setProperty('--level', v.output.toFixed(3));
+      tile.style.setProperty('--beat', String(v.progress));
+      tile.querySelector('[data-pb=go]')!.setAttribute('aria-pressed', String(v.on));
+    }
+  }
+  private log(x: Executor, a: EventType, v?: number, t = this.h.time()) {
+    if (!this.rec) return;
+    try {
+      this.rec.append(clamp(t, 0, this.h.show().duration), x, a, v);
+    } catch (e) {
+      const rec = this.rec;
+      this.rec = undefined;
+      queueMicrotask(() => {
+        this.store(rec);
+        toast(e);
+      });
+    }
+  }
+  private perform(x: Executor, a: EventType, value?: number) {
+    if (this.replay || (a !== 'release' && (!this.h.live() || !this.h.available()))) return;
+    const delay = a === 'go' ? this.h.delay() : 0;
+    const t = this.rec ? this.h.time() : now();
+    if (delay > 0) this.rack.queue(x, t + delay / 1000);
+    else {
+      this.rack.advance(t, this.h.show().bpm, this.fired);
+      this.rack.change(x, a, t, this.h.show().bpm, value);
+      this.log(x, a, value, t);
+    }
+    this.paint(t, true);
+    this.h.dirty();
+  }
+  private fired = (x: Executor, t: number) => this.log(x, 'go', undefined, t);
+  private press(id: string, n: number) {
+    const x = this.slot(n);
+    if (!x || this.grips.has(id) || this.replay) return;
+    this.grips.set(id, x);
+    this.perform(x, 'bump');
+  }
+  private lift(id: string) {
+    const x = this.grips.get(id);
+    this.grips.delete(id);
+    if (x && ![...this.grips.values()].includes(x)) this.perform(x, 'release');
+  }
+  releaseHeld() {
+    for (const id of [...this.grips.keys()]) this.lift(id);
+  }
+  /** MIDI notes operate on the visible page. Releases remember the original slot. */
+  midi(data: Uint8Array, channel: number) {
+    const [status, n, v] = data,
+      op = status & 240;
+    if ((status & 15) + 1 !== channel || data.length !== 3) return;
+    const note = op === 144 || op === 128;
+    const number = note ? n - 36 : n - 20;
+    if (note && number >= 8 && number < 16 && (op === 128 || !v)) {
+      this.lift('m' + n);
+      return;
+    }
+    if (dialog.open || document.hidden || this.hidden || (!v && note)) return;
+    const x = this.slot(this.nth((number % 8) + 1));
+    if (number < 0 || !x) return;
+    if (op === 176 && number < 8) this.perform(x, 'level', v / 127);
+    if (op !== 144) return;
+    if (number < 8) this.perform(x, 'go');
+    else if (number < 16) this.press('m' + n, x.slot);
+    else if (number < 24) this.perform(x, 'off');
+  }
+  key(e: KeyboardEvent) {
+    if (!this.h.live() || e.ctrlKey || e.altKey || e.metaKey || !this.h.available()) return false;
+    if (e.key === 'Escape' && this.running) {
+      if (!e.repeat) this.clear();
+      return true;
+    }
+    if (this.hidden || !/^Digit[1-8]$/.test(e.code)) return false;
+    if (!e.repeat) {
+      const n = this.nth(Number(e.code.slice(-1))),
+        x = this.slot(n);
+      if (e.shiftKey) this.press(e.code, n);
+      else if (x) this.perform(x, 'go');
+    }
+    return true;
+  }
+  private clear() {
+    if (this.replay) {
+      this.stopReplay();
+      return;
+    }
+    this.rack.cancel();
+    this.releaseHeld();
+    this.paint(this.rec ? this.h.time() : now(), true);
+    for (const x of this.rack.active()) this.perform(x, 'off');
+  }
+  private stopReplay() {
+    this.replay = false;
+    this.page = this.returnPage;
+    this.rack.reset();
+    this.h.dirty();
+    this.render();
+  }
+  private finish(end = this.h.time()) {
+    const rec = this.rec;
+    if (!rec) return;
+    this.rec = undefined;
+    const at = clamp(Math.max(rec.events.at(-1)?.at ?? 0, end), 0, this.h.show().duration);
+    for (const x of this.rack.active()) if (rec.events.length < 8192) rec.append(at, x, 'off');
+    this.store(rec);
+  }
+  private store(rec: TakeRecorder) {
+    if (rec.events.length) {
+      this.save({ ...this.materialize(), take: rec.events });
+      toast(rec.events.length + ' actions saved · Replay to rehearse or edit the event list.');
+    } else {
+      this.rack.reset();
+      this.render();
+      toast('No actions recorded. The show is unchanged.');
+    }
+  }
+  private async run(replay: boolean, restart: boolean) {
+    const h = this.h,
+      s = h.show();
+    h.editable();
+    if (!h.followable())
+      throw Error('Select the demo or an audio file and stop external timecode to rehearse.');
+    if (this.rehearsing) return;
+    if (replay && !s.take?.length) return;
+    if (!replay && s.take?.length && !confirm('Replace the recorded take when you stop? Undo restores it.'))
+      return;
+    if (replay) {
+      this.returnPage = this.page;
+      const at = h.time();
+      if (restart || at < s.take![0].at || at >= s.take!.at(-1)!.at - 0.5)
+        h.seek(Math.max(0, s.take![0].at - 0.5));
+    }
+    this.saving = true;
+    try {
+      await h.start();
+    } finally {
+      this.saving = false;
+    }
+    if (!h.live() || h.show() !== s || !h.followable()) return;
+    h.editable();
+    this.releaseHeld();
+    this.rack.reset();
+    if (replay) {
+      this.replay = true;
+      this.eventTime = h.time();
+      const x = s.executors?.find((x) => x.id === s.take?.[0].executor);
+      if (x) this.focusSlot(x.slot);
+    } else {
+      this.eventTime = h.time();
+      this.rec = new TakeRecorder(this.eventTime);
+    }
+    this.render();
+    h.dirty();
+    toast(
+      replay
+        ? 'Preview · Press Stop or Esc to exit replay.'
+        : 'Recording playbacks only · Use keys 1–8 for GO, Shift + number to hold full.',
+    );
+  }
+  private async action(a: string, n: number, restart: boolean) {
+    if (!this.h.live()) return;
+    if (a === 'prev' || a === 'next') {
+      this.page = ((this.page + (a === 'prev' ? 6 : 8)) % 8) + 1;
+      this.render();
+      return;
+    }
+    if (a === 'clear') return this.clear();
+    if (a === 'go' || a === 'off') {
+      const x = this.slot(n);
+      if (x) this.perform(x, a);
+      return;
+    }
+    if (a === 'flash') return;
+    if (a === 'record' && this.rec) return this.finish();
+    if (a === 'replay' && this.replay) return this.stopReplay();
+    if (this.rehearsing) throw Error('Stop the recording or replay before editing.');
+    if (a === 'record' || a === 'replay') return this.run(a === 'replay', restart);
+    this.h.editable();
+    this.releaseHeld();
+    const s = this.materialize();
+    if (a === 'sheet') return openTakeEditor(s, this.save, this.h.seek);
+    if (a === 'edit') return programSlot(s, n, this.h.cue(), this.save, this.h.audition);
+    if (a === 'build') return openBuilder(s, this.page, this.save, this.h.time, this.h.previewPage);
+  }
+  frame(at: number): ExecutorFrame[] | undefined {
+    if (this.rec && at >= this.h.show().duration) {
+      this.finish(at);
+      return;
+    }
+    if (this.rec && at + 0.02 < this.eventTime) {
+      this.finish(this.eventTime);
+      return;
+    }
+    if (this.rec) this.eventTime = at;
+    const t = this.replay || this.rec ? at : now();
+    if (
+      this.replay &&
+      (at >= this.h.show().duration ||
+        (at + 0.02 < this.eventTime && at < 0.25 && this.eventTime > this.h.show().duration - 0.5))
+    ) {
+      this.stopReplay();
+      return;
+    }
+    if (this.replay) this.eventTime = at;
+    if (!this.running && !this.lastPlaying) return;
+    const frames = this.replay
+      ? this.rack.read(this.h.show(), at)
+      : this.rack.advance(t, this.h.show().bpm, this.fired);
+    this.paint(t, !this.running);
+    this.lastPlaying = this.running;
+    this.h.dirty();
+    return frames;
+  }
+}
+function toastError(e: unknown) {
+  toast(e, 5200);
+}

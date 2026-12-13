@@ -20,7 +20,20 @@ import { type LiveLooks, buskColors, buskEffects } from './playbacks';
 import { CONCERT_PHASERS } from '../engine/concertRig';
 import type { StageGroupRole } from '../types';
 import type { Patch } from './patch';
-import { esc, btn, field, icon, input, select, range, groupIcons, kindIcons, clock, pad, cueColor } from './ui';
+import {
+  esc,
+  btn,
+  field,
+  icon,
+  input,
+  select,
+  range,
+  groupIcons,
+  kindIcons,
+  clock,
+  pad,
+  cueColor,
+} from './ui';
 
 export function layers(c: Cue, index: number) {
   return `<div class="bar"><h2>${icon('Layers')}Layers</h2><div class="row">${btn('media', 'Clapperboard', '', 'Pixel mapping · video or image')}${btn('addLayer', 'Plus', '', 'Add layer')}</div></div>
@@ -122,7 +135,7 @@ export function fixturePanel(f: Fixture, c: Cue) {
       ${range('fixture.tilt', f.tilt, 'Rig tilt', 90, '°', -90, 1)}
       <small>${f.personality?.channels.some((ch) => ch.role === 'tilt') ? 'Controls the motor. Applies across all cues.' : 'Visual tilt only. This patch has no tilt motor.'}</small>`
           : beam || f.optic
-          ? `<h3>${icon('Scan')}Focus</h3>
+            ? `<h3>${icon('Scan')}Focus</h3>
       ${range('aim.pan', aim.pan, 'Pan', 180, '°', -180, 1)}
       ${range('aim.tilt', aim.tilt, 'Tilt', 90, '°', -90, 1)}
       ${btn('focusPoint', 'Scan', 'Aim at point', 'Focus this fixture or its group by stage coordinates', 'box')}
@@ -130,7 +143,7 @@ export function fixturePanel(f: Fixture, c: Cue) {
       ${range('fixture.focusDistance', f.focusDistance ?? 0.5, 'Lens focus')}
       ${field('Preview pattern', select('fixture.gobo', patterns, f.gobo ?? 'open', 'Fixture gobo'))}
       ${btn('focus', aim === f ? 'Save' : 'RotateCcw', aim === f ? 'Store in ' + c.name : 'Use rig focus', 'Toggle per-cue focus', 'box')}`
-          : ''
+            : ''
       }
       ${field('Focus notes', input('fixture.focus', f.focus, 'Focus notes'))}
       ${btn('isolate', 'Layers', 'Add layer for this fixture', 'Create a layer for this fixture', 'box')}
@@ -252,7 +265,7 @@ export function live(
   return {
     left: `<div class="bar"><h2>${icon('ListVideo')}Playback</h2>${btn('preflight', 'Check', 'Show check', 'Show check', 'revise')}</div><div class="props"><div class="row">
     ${btn('back', 'SkipBack', '', 'Previous cue', 'box')}${btn('next', 'Play', 'Go', 'Go to next cue', 'primary go')}</div>
-    ${field('Launch cues', select('launch', launchModes, launch, 'Launch cues'))}<small>GO holds a cue. Use Follow to resume timed playback.</small><div class="pads">${pads}</div></div><div class="props" id="busk">${busk(s, looks)}</div>`,
+    ${field('Launch cues', select('launch', launchModes, launch, 'Launch cues'))}<small>GO holds a cue. Use Follow to resume timed playback.</small><button class="box" id="pb-view" data-act="playbackToggle">Show timeline</button><div class="pads">${pads}</div></div><div class="props" id="busk">${busk(s, looks)}</div>`,
     right: `<div class="bar"><h2>${icon('SlidersHorizontal')}Group levels</h2>${btn('resetLevels', 'RotateCcw', '', 'Reset group levels')}</div><div class="props">${faders}</div>
       <div class="props"><h3>${icon('Music2')}Now playing</h3><strong id="liveCue"></strong><p id="liveNotes"></p>
       ${btn('media', 'Clapperboard', 'Pixel mapping', 'Video or image overlay', 'box')}

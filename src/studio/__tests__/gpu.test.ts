@@ -48,7 +48,8 @@ describe('Camera projection and picking', () => {
         // Undo the shader's near/far transformation and its off-centre projection.
         const distance = (near * far) / (far - depth * (far - near));
         for (let k = 0; k < 3; k++) {
-          const ray = forward[k] + (((u - 0.5) * w) / focal) * right[k] - (((v - 0.516) * h) / focal) * down[k];
+          const ray =
+            forward[k] + (((u - 0.5) * w) / focal) * right[k] - (((v - 0.516) * h) / focal) * down[k];
           expect(eye[k] + distance * ray).toBeCloseTo(world[k], 3);
         }
       }
@@ -145,6 +146,14 @@ describe('GPU visual budgets', () => {
     expect(quality.tier).toBe(2);
   });
 
+  it('reserves frame time when short misses are hidden by a fast mean', () => {
+    const quality = new AdaptiveQuality();
+    let t = 1000;
+    quality.sample(t, 'auto');
+    for (let i = 0; i < 110; i++) quality.sample((t += i % 10 === 0 ? 18.5 : 8.2), 'auto');
+    expect(quality.tier).toBe(1);
+  });
+
   it('responds to a sharp sustained drop before the usual sample window', () => {
     const quality = new AdaptiveQuality();
     for (const t of [1000, 1040, 1090]) expect(quality.sample(t, 'auto')).toBe(2);
@@ -168,7 +177,16 @@ describe('GPU visual budgets', () => {
   });
 
   it('reports elapsed-time fps and nearest-rank percentiles without reordering the samples', () => {
-    expect(statistics([])).toEqual({ fps: 0, p50: 0, p95: 0, p99: 0, worst: 0, overBudget: 0, late: 0, frames: 0 });
+    expect(statistics([])).toEqual({
+      fps: 0,
+      p50: 0,
+      p95: 0,
+      p99: 0,
+      worst: 0,
+      overBudget: 0,
+      late: 0,
+      frames: 0,
+    });
     const samples = Array.from({ length: 21 }, (_, i) => 21 - i);
     expect(statistics(samples)).toEqual({
       fps: 1000 / 11,

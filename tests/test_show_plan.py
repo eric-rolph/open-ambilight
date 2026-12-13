@@ -161,3 +161,135 @@ class ShowPlanTests(unittest.TestCase):
         pattern = schema["properties"]["commands"]["items"]["pattern"]
         self.assertIsNone(re.fullmatch(pattern, "fixtures all enable"))
         self.assertIsNone(re.fullmatch(pattern, "start blank"))
+
+    @patch.object(ai, "_complete")
+    def test_programming_and_geometry_drafts_only(self, complete):
+        for brief, commands in [
+            ("Program a festival desk on page 3", ["desk festival page 3"]),
+            ("desk winter", ["desk winter"]),
+            ("Make a club playback page", ["desk club"]),
+            ("Start arena then create a theatre desk", ["start arena", "desk theatre"]),
+            ("Use cue 2 on executor 1, loop a stack of cues 1-4 on executor 2 every 2 beats",
+             ["executor 1 cue 2", "executor 2 stack 1-4", "executor 2 mode loop", "executor 2 beat 2"]),
+            ("Set playback 4 to 65% level, attack 0.2, release 1 and blend htp",
+             ["executor 4 level 65%", "executor 4 attack 0.2", "executor 4 release 1", "executor 4 blend htp"]),
+            ("Give slot 8 exclusive group 2 and motion on", ["executor 8 exclusive 2", "executor 8 motion on"]),
+            ("Name executor 5 Nightfall", ["executor 5 name Nightfall"]),
+            ("Remove executor 12", ["executor 12 remove"]),
+            ("Executor 2 step 3 layer lead ice and gold, half speed",
+             ["executor 2 step 3 layer lead ice and gold, half speed"]),
+            ("On playback 6 step all mute layer 2", ["executor 6 step all layer 2 mute"]),
+            ("Add an amber house 6 wide 4 high 5 deep. Place at 9 2 6.",
+             ["set add house", "set last size 6 4 5", "set last position 9 2 6", "set last color amber"]),
+            ("Add a vertical truss and duplicate it", ["set add truss", "set last rotation 0 0 90", "set last duplicate"]),
+            ("Anchor piece 3 to fixture 7, offset 0 0.25 0", ["set 3 anchor fixture 7", "set 3 position 0 0.25 0"]),
+            ("Duplicate piece 1 then position the last at 2 3 4", ["set 1 duplicate", "set last position 2 3 4"]),
+            ("Remove set piece 3", ["set 3 remove"]),
+            ("Build a platform and add steps", ["set add box", "set add stairs"]),
+            ("Add a wall and attach a cylinder to fixture 8", ["set add panel", "set add cylinder", "set last anchor fixture 8"]),
+            ("Create a festival desk and add a house", ["desk festival", "set add house"]),
+            ("Add a truss and a house", ["set add truss", "set add house"]),
+            ("desk festival page 2\nexecutor 17 stack 1-4\nexecutor 17 name Four corners\n"
+             "executor 17 mode loop\nexecutor 17 beat 2\nexecutor 17 level 75%\nexecutor 17 blend htp\n"
+             "executor 17 step 2 layer lead teal and amber, half speed",
+             ["desk festival page 2", "executor 17 stack 1-4", "executor 17 name Four corners",
+              "executor 17 mode loop", "executor 17 beat 2", "executor 17 level 75%", "executor 17 blend htp",
+              "executor 17 step 2 layer lead teal and amber, half speed"]),
+        ]:
+            with self.subTest(brief=brief):
+                complete.return_value = {"commands": commands}
+                self.assertEqual(ai.direct(request(brief)), {"commands": commands})
+
+    @patch.object(ai, "_complete")
+    def test_song_page_requires_explicit_song_request_and_correct_destination(self, complete):
+        for brief in ("Design a playback page for this song on page 5", "Design a song desk page 5",
+                      "Program desk song page 5"):
+            with self.subTest(brief=brief):
+                complete.return_value = {"commands": ["desk song page 5"]}
+                self.assertEqual(ai.direct(request(brief)), complete.return_value)
+                schema = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]["properties"]["commands"]
+                self.assertEqual(schema["maxItems"], 1)
+                self.assertFalse(re.fullmatch(schema["items"]["pattern"], "desk song page 1"))
+                self.assertFalse(re.fullmatch(schema["items"]["pattern"], "desk winter page 5"))
+        for brief in ("Design a playback page 5", "Design a winter desk page 5 for this song"):
+            with self.subTest(brief=brief), self.assertRaises(ai.ModelError):
+                ai.direct(request(brief))
+
+    @patch.object(ai, "_complete")
+    def test_playback_and_set_scope_are_constrained(self, complete):
+        for brief, command in [
+            ("Executor 1 level 60%", "executor 2 level 60%"),
+            ("Executor 1 level 60%", "executor 1 remove"),
+            ("Executor 1 level 60%", "executor 1 go"),
+            ("Program a theatre desk page 3", "desk theatre page 1"),
+            ("Program a theatre desk page 3", "desk winter page 3"),
+            ("Executor 1 step 3 layer lead teal", "executor 1 step 2 layer lead teal"),
+            ("Executor 1 step 3 layer lead teal", "executor 1 step 3 layer all teal"),
+            ("Executor 1 step 3 layer lead teal", "cue 3 layer lead teal"),
+            ("Make a blue house", "set clear"),
+            ("Make a blue house", "set add cylinder"),
+            ("Add a house", "set last position 0 0 0\nmaster 100%"),
+            ("Set piece 5 size 1 2 3", "set 3 size 1 2 3"),
+            ("Duplicate piece 1", "set 1 remove"),
+            ("Remove executor 2", "executor 2 release"),
+        ]:
+            with self.subTest(brief=brief, command=command), self.assertRaises(ai.ModelError):
+                complete.return_value = {"commands": [command]}
+                ai.direct(request(brief))
+
+    @patch.object(ai, "_complete")
+    def test_refuses_control_and_out_of_bounds_targets_before_model_inference(self, complete):
+        for brief in ("Go executor 1", "trigger playback 9", "fire slot 2", "executor 3 flash hardware",
+                      "Start executor 1", "Executor 1 go", "Desk winter page 9", "Design a song desk page 0", "executor 65 cue 1",
+                      "executor 3 step 33 layer lead red"):
+            with self.subTest(brief=brief), self.assertRaises(ValueError):
+                ai.direct(request(brief))
+        complete.assert_not_called()
+
+    @patch.object(ai, "_complete")
+    def test_geometry_followup_preserves_original_draft_without_triggering_timeline_changes(self, complete):
+        previous = "\nPrevious draft:\nset add house\nset last color teal"
+        complete.return_value = {"commands": ["set add house", "set last color gold"]}
+        result = ai.direct(request("Actually use gold", SUMMARY + previous))
+        self.assertEqual(result["commands"][-1], "set last color gold")
+        self.assertIn(previous.strip(), complete.call_args.args[0]["messages"][-1]["content"])
+
+    @patch.object(ai, "_complete")
+    def test_repairs_split_palettes_missing_values_and_out_of_order_stack(self, complete):
+        target = "executor 4 step 2 layer 1 "
+        brief = "Change executor 4 step 2 layer 1 to teal and amber at half speed."
+        for fragments in (["half speed", "#0080ff", "#ff6177"], ["half speed"], ["teal and amber"]):
+            with self.subTest(fragments=fragments):
+                complete.return_value = {"commands": [target + part for part in fragments]}
+                line = target + "teal and amber, half speed"
+                self.assertEqual(ai.direct(request(brief)), {"commands": [line]})
+                schema = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]["properties"]["commands"]
+                self.assertEqual(schema["maxItems"], 1)
+                self.assertTrue(re.fullmatch(schema["items"]["pattern"], line))
+                self.assertFalse(re.fullmatch(schema["items"]["pattern"], target + "#0080ff"))
+
+        stack = ["executor 17 stack 1-4", "executor 17 mode loop"]
+        for commands in (stack[::-1], stack[:1], stack[1:]):
+            complete.return_value = {"commands": commands}
+            self.assertEqual(ai.direct(request("Make executor 17 loop through cues 1 to 4.")), {"commands": stack})
+
+        complete.return_value = {"commands": ["executor 3 level 65%", "executor 3 cue 2"]}
+        self.assertEqual(ai.direct(request("Set executor 3 level 65% and copy cue 2"))["commands"],
+                         ["executor 3 cue 2", "executor 3 level 65%"])
+
+    @patch.object(ai, "_complete")
+    def test_house_uses_defaults_without_copying_dimensions_from_reference(self, complete):
+        brief = "Add a house to the set named Main building."
+        complete.return_value = {"commands": ["set add house 1", "set last position 11.04 0.42 17.64",
+                                              "set last size 7.68 0.84 6.72", "set last name Main building"]}
+        context = SUMMARY + "\nPiece 1 box at 11.04 0.42 17.64"
+        self.assertEqual(ai.direct(request(brief, context)), {"commands": ["set add house Main building"]})
+        payload = complete.call_args.args[0]
+        self.assertNotIn("11.04", payload["messages"][-1]["content"])
+        pattern = payload["response_format"]["json_schema"]["schema"]["properties"]["commands"]["items"]["pattern"]
+        self.assertNotIn("position", pattern)
+        self.assertNotIn("size", pattern)
+        for extra in ["set 1 position 1 2 3", "set last size 1 2 3\nmaster 100%", "set clear", "executor 1 go"]:
+            with self.subTest(extra=extra), self.assertRaises(ai.ModelError):
+                complete.return_value = {"commands": ["set add house", extra]}
+                ai.direct(request(brief))

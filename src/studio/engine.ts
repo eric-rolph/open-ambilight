@@ -5,14 +5,27 @@ import { computeFixtureLedCoords } from '../engine/stageDesigner';
 import { clamp, type Cue, type Layer, type Show, type Fixture } from './model';
 import { motionTable, project, samples, type Maps, type Motion } from './motion';
 import { blendPose, HeadDrive, rankHeads, targetPose, type Aim } from './heads';
+import type { ExecutorFrame } from './executors';
+import { mixExecutor, type ExecutorImage } from './executorMix';
 
 const tau = Math.PI * 2;
 type RenderLayer = Motion & {
   layer: Layer;
   mask?: Set<string>;
   lut: Float32Array;
+  overBlack: Uint8Array;
   amount: number;
   local: boolean;
+};
+type Cache = { lut: Float32Array; overBlack: Uint8Array; concert?: ModularConcertEngine; stamp: number };
+type Projection = Maps & { local: Uint16Array };
+type Clock = Pick<Playback, 'cue' | 'previous' | 'time' | 'cueAge'> & { previousAge?: number };
+type CompiledExecutor = {
+  frame: ExecutorFrame;
+  layers: RenderLayer[];
+  prev?: RenderLayer[];
+  incoming: number;
+  outgoing: number;
 };
 export interface Frame {
   fxTime?: number;
@@ -21,6 +34,8 @@ export interface Frame {
 }
 export interface Playback {
   fxTime?: number;
+  /** Low priority first. Each executor owns its layer objects and local clock. */
+  executors?: readonly ExecutorFrame[];
   show: Show;
   cue: Cue;
   previous?: Cue;
@@ -35,24 +50,18 @@ export interface Playback {
   solo?: StageGroupRole;
 }
 
-function table(
-  l: Layer,
-  a: AudioAnalysisFrame,
-  t: number,
-  age: number,
-  lut: Float32Array,
-  engine?: ModularConcertEngine,
-): RenderLayer {
+function table(l: Layer, a: AudioAnalysisFrame, t: number, age: number, cache: Cache): RenderLayer {
+  const { lut, overBlack, concert: engine } = cache;
   const power = l.signal === 'off' ? 1 : clamp(a[l.signal]);
   const amount = l.level * (1 - l.amount * (1 - power));
   const motion = motionTable(l, a, t, age, lut);
-  if (motion) return { layer: l, lut, amount, local: false, ...motion };
+  if (motion) return { layer: l, lut, overBlack, amount, local: false, ...motion };
   const speed = t * l.speed;
   const local = ['pixels', 'pulse', 'spark', 'concert', 'radial', 'sound', 'marquee', 'tracer'].includes(
     l.effect,
   );
   const c = l.colors.map(hexToRgb);
-  const concert = engine?.render(
+  const concert = (l.effect === 'concert' ? engine : undefined)?.render(
     samples,
     {
       genre: 'auto',
@@ -139,11 +148,71 @@ function table(
     for (let k = 0; k < 3; k++)
       lut[i * 3 + k] = concert ? concert[i][k] : light * (c[base][k] * (1 - f) + c[base + 1][k] * f);
   }
-  return { layer: l, lut, amount, local, field: 'stage' };
+  return { layer: l, lut, overBlack, amount, local, field: 'stage' };
 }
 
 function applies(row: RenderLayer, f: Fixture) {
   return row.mask ? row.mask.has(f.id) : row.layer.target === 'all' || row.layer.target === f.group;
+}
+
+function projection(...args: Parameters<typeof project>): Projection {
+  const maps = project(...args);
+  const n = maps.stage.length;
+  if (n <= 1) return { ...maps, local: maps.stage };
+  const local = new Uint16Array(n);
+  const step = (samples - 1) / (n - 1);
+  for (let i = 0; i < n; i++) local[i] = Math.round(i * step) * 3;
+  return { ...maps, local };
+}
+
+function copyLayer(out: Uint8Array, row: RenderLayer, maps: Projection) {
+  const indices = row.local ? maps.local : maps[row.field];
+  const pixels = row.overBlack;
+  for (let i = 0, j = 0; i < indices.length; i++, j += 3) {
+    const at = indices[i];
+    out[j] = pixels[at];
+    out[j + 1] = pixels[at + 1];
+    out[j + 2] = pixels[at + 2];
+  }
+}
+
+function compositeLayer(out: Uint8Array, row: RenderLayer, maps: Projection) {
+  const { layer, lut, local, amount } = row;
+  const indices = local ? maps.local : maps[row.field];
+  const mode = layer.blend;
+  for (let i = 0; i < indices.length; i++) {
+    const at = indices[i];
+    for (let k = 0; k < 3; k++) {
+      const j = i * 3 + k,
+        v = lut[at + k] * amount,
+        base = out[j];
+      const x =
+        mode === 'normal'
+          ? base * (1 - amount) + 255 * v
+          : mode === 'screen'
+            ? base + (255 - base) * v
+            : mode === 'add'
+              ? base + 255 * v
+              : base * (1 - amount + v);
+      out[j] = Math.min(255, Math.round(x));
+    }
+  }
+}
+
+// Keep full-resolution loops independent of the fixture and motion dispatch.
+// A float accumulator lets a long chain of fractional faders round only once.
+function beginMix(dest: Float64Array, rgb: Uint8Array, prev: Uint8Array | undefined, mix: number) {
+  if (!prev) return dest.set(rgb);
+  for (let j = 0; j < rgb.length; j++) dest[j] = prev[j] * (1 - mix) + rgb[j] * mix;
+}
+
+function finishMix(rgb: Uint8Array, source: Float64Array, gain: number) {
+  for (let j = 0; j < rgb.length; j++) rgb[j] = Math.round(gain * source[j]);
+}
+
+function finishBase(rgb: Uint8Array, prev: Uint8Array | undefined, mix: number, gain: number) {
+  for (let j = 0; j < rgb.length; j++)
+    rgb[j] = Math.round(gain * (prev ? prev[j] * (1 - mix) + rgb[j] * mix : rgb[j]));
 }
 
 function motorPose(f: Fixture, aim: Aim): Aim {
@@ -157,11 +226,11 @@ function motorPose(f: Fixture, aim: Aim): Aim {
 // from small lookup tables, reusing one RGB buffer per fixture.
 export class ShowEngine {
   readonly frame: Frame = { rgb: new Map(), aim: new Map() };
-  private spatial = new Map<string, { geometry: string; maps: Maps }>();
-  private tables = new Map<Layer, Float32Array>();
-  private outgoing = new WeakMap<Layer, Float32Array>();
+  private spatial = new Map<string, { geometry: string; maps: Projection }>();
+  private tables = new Map<Layer, Cache>();
+  private outgoing = new WeakMap<Layer, Cache>();
+  private stamp = 0;
   private masks = new WeakMap<string[], Set<string>>();
-  private concerts = new Map<Layer, ModularConcertEngine>();
   private ranks = rankHeads([]);
   private drives = new Map<string, HeadDrive>();
   // A separate drive prevents a preview yoke's momentum leaking into a
@@ -169,6 +238,10 @@ export class ShowEngine {
   readonly outputAim = new Map<string, Aim>();
   private outputDrives = new Map<string, HeadDrive>();
   private temp = new Uint8Array(0);
+  private mixBuffer = new Float64Array(0);
+  private stacked = new Uint8Array(0);
+  private front: ExecutorImage = { bytes: this.temp };
+  private back: ExecutorImage = { bytes: this.temp };
 
   prepare(fixtures: Fixture[], projections?: ReadonlyMap<string, { x: number; y: number }[]>) {
     const old = this.spatial;
@@ -196,36 +269,41 @@ export class ShowEngine {
       const saved = old.get(f.id);
       const path = projections?.get(f.id);
       if (path?.length === f.ledCount)
-        this.spatial.set(f.id, { geometry: 'custom', maps: project(path, false, false) });
+        this.spatial.set(f.id, { geometry: 'custom', maps: projection(path, false, false) });
       else if (saved?.geometry === geometry) this.spatial.set(f.id, saved);
       else {
         const coords = computeFixtureLedCoords(f, f.ledCount);
-        this.spatial.set(f.id, { geometry, maps: project(coords, stripDesk, single) });
+        this.spatial.set(f.id, { geometry, maps: projection(coords, stripDesk, single) });
       }
       if (this.temp.length < f.ledCount * 3) this.temp = new Uint8Array(f.ledCount * 3);
     }
   }
 
-  private compile(cue: Cue, p: Playback) {
-    const age = Math.max(0, cue === p.cue && p.cueAge !== undefined ? p.cueAge : p.time - cue.time);
+  private compile(p: Clock, audio: AudioAnalysisFrame, outgoing = false) {
+    const cue = outgoing ? p.previous! : p.cue;
+    const age = Math.max(0, (outgoing ? p.previousAge : p.cueAge) ?? p.time - cue.time);
     return cue.layers
       .filter((l) => l.enabled)
       .reverse()
       .map((l) => {
-        // A director may reuse a layer object on both sides of a transition.
-        // Keep its outgoing impact envelope separate from a newly triggered wave.
+        // A Director transition or a single-step loop can reuse the same layer.
+        // Its outgoing impact must stay independent of the newly triggered wave.
         const cache =
-          l.effect === 'impact' && cue !== p.cue && p.cue.layers.includes(l) ? this.outgoing : this.tables;
-        if (!cache.has(l)) cache.set(l, new Float32Array(samples * 3));
-        if (l.effect === 'concert' && !this.concerts.has(l)) this.concerts.set(l, new ModularConcertEngine());
-        const row = table(
-          l,
-          p.audio,
-          p.time,
-          age,
-          cache.get(l)!,
-          l.effect === 'concert' ? this.concerts.get(l) : undefined,
-        );
+          l.effect === 'impact' && outgoing && p.cue.layers.includes(l) ? this.outgoing : this.tables;
+        let entry = cache.get(l);
+        if (!entry) {
+          entry = { lut: new Float32Array(samples * 3), overBlack: new Uint8Array(samples * 3), stamp: 0 };
+          cache.set(l, entry);
+        }
+        entry.stamp = this.stamp;
+        if (l.effect === 'concert') entry.concert ??= new ModularConcertEngine();
+        const row = table(l, audio, p.time, age, entry);
+        // Every blend except Multiply has the same result over a black
+        // background. Quantize it once per sample instead of once per LED.
+        if (l.blend === 'multiply') row.overBlack.fill(0);
+        else
+          for (let j = 0; j < row.overBlack.length; j++)
+            row.overBlack[j] = Math.min(255, Math.round(255 * (row.lut[j] * row.amount)));
         if (l.mask) {
           if (!this.masks.has(l.mask)) this.masks.set(l.mask, new Set(l.mask));
           row.mask = this.masks.get(l.mask);
@@ -234,16 +312,46 @@ export class ShowEngine {
       });
   }
 
+  private compileExecutors(p: Playback) {
+    if (!p.executors?.length || p.blackout || !p.show.master) return;
+    const buses: CompiledExecutor[] = [];
+    for (const frame of p.executors) {
+      if (
+        !(frame.level > 0) ||
+        !Number.isFinite(frame.level) ||
+        !Number.isFinite(frame.mix) ||
+        !Number.isFinite(frame.time) ||
+        !Number.isFinite(frame.cueAge) ||
+        (frame.previousAge !== undefined && !Number.isFinite(frame.previousAge))
+      )
+        continue;
+      const level = clamp(frame.level);
+      const mix = frame.previous ? clamp(frame.mix) : 1;
+      buses.push({
+        frame,
+        layers: mix > 0 ? this.compile(frame, p.audio) : [],
+        prev: frame.previous && mix < 1 ? this.compile(frame, p.audio, true) : undefined,
+        incoming: level * mix,
+        outgoing: level * (1 - mix),
+      });
+    }
+    if (!buses.length) return;
+    if (this.mixBuffer.length < this.temp.length) {
+      // Reuse room for the largest fixture, regardless of bus count or rig size.
+      this.mixBuffer = new Float64Array(this.temp.length);
+      this.stacked = new Uint8Array(this.temp.length);
+    }
+    return buses;
+  }
+
   render(p: Playback) {
     this.frame.fxTime = p.fxTime ?? p.time;
     const { show, previous, cue, mix, time } = p;
-    for (const l of this.tables.keys())
-      if (!cue.layers.includes(l) && !previous?.layers.includes(l)) {
-        this.tables.delete(l);
-        this.concerts.delete(l);
-      }
-    const layers = this.compile(cue, p);
-    const prev = previous && mix < 1 ? this.compile(previous, p) : undefined;
+    this.stamp++;
+    const layers = this.compile(p, p.audio);
+    const prev = previous && mix < 1 ? this.compile(p, p.audio, true) : undefined;
+    const buses = this.compileExecutors(p);
+    for (const [l, entry] of this.tables) if (entry.stamp !== this.stamp) this.tables.delete(l);
     for (const f of show.fixtures) {
       const rgb = this.frame.rgb.get(f.id)!;
       const intensity =
@@ -253,54 +361,75 @@ export class ShowEngine {
         continue;
       }
       const rank = this.ranks.get(f.id);
-      if (rank) {
-        const pose = (preview: boolean) => {
-          const aim = targetPose(f, show.venue, rank, cue, layers, time, p.audio, preview);
-          if (!prev || !previous) return aim;
-          const from = targetPose(f, show.venue, rank, previous, prev, time, p.audio, preview);
-          return blendPose(f, from, aim, mix);
-        };
-        this.frame.aim.set(f.id, this.drives.get(f.id)!.update(pose(true), p.motionTime));
-        this.outputAim.set(
-          f.id,
-          this.outputDrives.get(f.id)!.update(motorPose(f, pose(false)), p.motionTime),
-        );
-      }
+      const pose = (preview: boolean) => {
+        if (!rank) return;
+        const aim = targetPose(f, show.venue, rank, cue, layers, time, p.audio, preview);
+        if (!prev || !previous) return aim;
+        const from = targetPose(f, show.venue, rank, previous, prev, time, p.audio, preview);
+        return blendPose(f, from, aim, mix);
+      };
+      let preview = pose(true),
+        physical = pose(false);
       const { maps } = this.spatial.get(f.id)!;
-      this.paint(layers, f, rgb, maps);
-      if (prev) this.paint(prev, f, this.temp, maps);
-      for (let j = 0; j < rgb.length; j++)
-        rgb[j] = Math.round(intensity * (prev ? this.temp[j] * (1 - mix) + rgb[j] * mix : rgb[j]));
+      if (!this.paint(layers, f, rgb, maps)) rgb.fill(0);
+      if (prev && !this.paint(prev, f, this.temp, maps)) this.temp.fill(0, 0, rgb.length);
+      if (buses) {
+        const dest = this.mixBuffer;
+        beginMix(dest, rgb, prev ? this.temp : undefined, mix);
+        for (const { frame, layers, prev, incoming, outgoing } of buses) {
+          const to = incoming && this.paint(layers, f, this.stacked, maps, this.front) ? incoming : 0;
+          const from = outgoing && prev && this.paint(prev, f, this.temp, maps, this.back) ? outgoing : 0;
+          if (!to && !from) continue;
+          mixExecutor(dest, rgb.length, frame.blend, this.front, this.back, to, from);
+          if (frame.motion && rank && preview && physical) {
+            // Resolve both paths against their own lower-priority targets.
+            // The final motor drive runs once, after all motion faders.
+            const move = (base: Aim, visual: boolean) => {
+              const a = from
+                ? targetPose(f, show.venue, rank, frame.previous!, prev!, frame.time, p.audio, visual)
+                : undefined;
+              const b = to
+                ? targetPose(f, show.venue, rank, frame.cue, layers, frame.time, p.audio, visual)
+                : undefined;
+              const target = a && b ? blendPose(f, a, b, frame.mix) : (a ?? b)!;
+              return to + from === 1 ? target : blendPose(f, base, target, to + from);
+            };
+            preview = move(preview, true);
+            physical = move(physical, false);
+          }
+        }
+        finishMix(rgb, dest, intensity);
+      } else if (prev || intensity !== 1) {
+        finishBase(rgb, prev ? this.temp : undefined, mix, intensity);
+      }
+      if (preview && physical) {
+        this.frame.aim.set(f.id, this.drives.get(f.id)!.update(preview, p.motionTime));
+        this.outputAim.set(f.id, this.outputDrives.get(f.id)!.update(motorPose(f, physical), p.motionTime));
+      }
     }
     return this.frame;
   }
-  private paint(layers: RenderLayer[], f: Fixture, out: Uint8Array, maps: Maps) {
-    const n = maps.stage.length;
-    out.fill(0, 0, n * 3);
+  private paint(layers: RenderLayer[], f: Fixture, out: Uint8Array, maps: Projection, image?: ExecutorImage) {
+    let bottom: RenderLayer | undefined;
+    let stacked = false;
     for (const row of layers) {
       if (!applies(row, f)) continue;
-      const { layer, lut, local, amount } = row;
-      const indices = maps[row.field];
-      const step = (samples - 1) / Math.max(1, n - 1);
-      const mode = layer.blend;
-      for (let i = 0; i < n; i++) {
-        const at = local && n > 1 ? Math.round(i * step) * 3 : indices[i];
-        for (let k = 0; k < 3; k++) {
-          const j = i * 3 + k,
-            v = lut[at + k] * amount,
-            base = out[j];
-          const x =
-            mode === 'normal'
-              ? base * (1 - amount) + 255 * v
-              : mode === 'screen'
-                ? base + (255 - base) * v
-                : mode === 'add'
-                  ? base + 255 * v
-                  : base * (1 - amount + v);
-          out[j] = Math.min(255, Math.round(x));
-        }
+      if (!bottom) {
+        bottom = row;
+        continue;
       }
+      if (!stacked) {
+        copyLayer(out, bottom, maps);
+        stacked = true;
+      }
+      compositeLayer(out, row, maps);
     }
+    if (!bottom) return false;
+    if (image) {
+      image.bytes = stacked ? out : bottom.overBlack;
+      image.indices = stacked ? undefined : bottom.local ? maps.local : maps[bottom.field];
+    } else if (!stacked) copyLayer(out, bottom, maps);
+    return true;
   }
 }
 

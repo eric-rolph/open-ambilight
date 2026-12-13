@@ -108,6 +108,10 @@ In **Design**, select a head and choose **Aim at point**. Enter coordinates in m
 
 ## Operate the show
 
+[Try the five-page live desk](https://eric-rolph.github.io/open-ambilight/?show=desk&at=41) and press **Replay**. Scrub to 00:45 and 01:45 to compare the two peaks. Follow the [Live playbacks guide](docs/live-playbacks.md) to copy cues into stacks, program faders, design a song pass and edit individual events. Programming and recording require disconnected outputs. Replay stays in Preview.
+
+With the built app running, `python scripts/smoke_playbacks.py` checks the desk, step and song previews, both rig sizes, event editing, snapshots, undo, reload and the production archive in an isolated browser.
+
 Use **Live looks** under the cue pads to change colors, pattern, movement, speed and intensity for one group or the full rig. Group looks can be layered over a full-rig change. **Clear** releases one group. **Release** removes every temporary look. **Store** copies the active layers into the current cue. Leaving Live clears unrecorded looks. A cue can hold up to 24 layers.
 
 Use **Pixel mapping** in the project menu or Live to choose an image or silent video. The image fills the plot. Select all fixtures or a group and adjust opacity. Videos loop on the show clock. Clear the mapping to return to the programmed cues. Media is local to the session and must be reloaded separately.

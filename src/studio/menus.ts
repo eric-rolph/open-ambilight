@@ -22,6 +22,7 @@ export function project(s: Show, saved: boolean) {
     ${item('fx', 'Waves', 'Effects timeline', 'Score music, place effects and trim clips · E')}
     ${item('buildSet', 'Box', 'Set designer', 'Primitives, attached models, OBJ, DXF and glTF')}
     ${item('packages', 'FolderOpen', 'Production exchange', 'Show ZIP, rigs, scenes, FX, geometry and electrics')}
+    ${item('deskExample', 'SlidersHorizontal', 'Rehearse live desk', '400 fixtures · five playback pages and a song take')}
     ${item('effectsExample', 'Play', 'Watch Sky bloom', '400 fixtures · FX and set demo with separate autosave')}
     ${item('example', 'Play', 'Watch Storm Prism Release', '11-cue demo with separate autosave')}
     ${item('open', 'FolderOpen', 'Open show', 'Studio JSON or a Classic profile backup')}
@@ -82,6 +83,7 @@ export function guide() {
       ['T', 'Tap tempo'],
       ['F', 'Expand / restore stage'],
       ['E', 'Effects timeline'],
+      ['1–8', 'Live playback GO · Shift to hold full · Esc to release'],
       ['Ctrl + Z / Y', 'Undo / redo'],
       ['Ctrl + S', 'Export show'],
       ['?', 'Quick guide'],

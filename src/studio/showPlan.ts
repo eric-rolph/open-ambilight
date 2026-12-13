@@ -1,4 +1,7 @@
 import { fxCommand } from './fxScore';
+import { productionCommand } from './productionCommands';
+import type { Executor } from './executors';
+import type { SetPiece } from './scenic';
 import {
   groups,
   roles,
@@ -30,6 +33,10 @@ import { localRequest } from './director';
 import { section } from './revision';
 
 export type Step = {
+  executor?: number;
+  executorStep?: number;
+  scene?: boolean;
+  destructive?: boolean;
   previewTime?: number;
   title: string;
   detail: string;
@@ -149,11 +156,12 @@ function showCommand(show: Show, line: string, map?: SongMap): Step | undefined 
 type Row = { label: string; before: string; after: string };
 type Change = {
   name: string;
+  executor?: number;
   previewTime?: number;
   fields: Row[];
   cue?: number;
   fixture?: number;
-  type: 'cue' | 'fixture' | 'show' | 'fx';
+  type: 'cue' | 'fixture' | 'show' | 'fx' | 'set' | 'executor';
 };
 const showValue = (v: unknown) =>
   v == null
@@ -192,7 +200,7 @@ function changes(base: Show, next: Show) {
     for (const key of keys) {
       const v = a[key as keyof T],
         w = b[key as keyof T];
-      if (key === 'id' || typeof v === 'object' || typeof w === 'object') continue;
+      if (key === 'id' || key === 'fixtureId' || typeof v === 'object' || typeof w === 'object') continue;
       add(entry, prefix + (titles[key] ?? key[0].toUpperCase() + key.slice(1)), v, w);
     }
   }
@@ -203,14 +211,14 @@ function changes(base: Show, next: Show) {
   const beforeNumbers = new Map(base.fixtures.map((f, i) => [f.id, i + 1]));
   const afterNumbers = new Map(next.fixtures.map((f, i) => [f.id, i + 1]));
   const ids = (a: string[] | undefined, n: Map<string, number>) =>
-    a?.map((id) => n.get(id) ?? '?').join(', ') ?? 'Group';
+    a ? a.map((id) => n.get(id) ?? '?').join(', ') || '∅' : 'Group';
   const summary = (l: Layer) =>
     [l.target, l.effect, l.colors.join(' '), number(l.level * 100) + '%'].join(' · ');
-  function layerChanges(entry: Change, a: Cue, b: Cue) {
+  function layerChanges(entry: Change, a: Cue, b: Cue, context = '') {
     const old = new Map(a.layers.map((l, i) => [l.id, { l, i }]));
     b.layers.forEach((layer, j) => {
       const prev = old.get(layer.id);
-      const prefix = j + 1 + ' · ' + layer.name + ' / ';
+      const prefix = context + (j + 1) + ' · ' + layer.name + ' / ';
       if (!prev) return add(entry, prefix + 'New layer', null, summary(layer));
       old.delete(layer.id);
       compare(entry, prev.l, layer, prefix);
@@ -219,13 +227,13 @@ function changes(base: Show, next: Show) {
       if (JSON.stringify(prev.l.mask) !== JSON.stringify(layer.mask))
         add(entry, prefix + 'Fixtures', ids(prev.l.mask, beforeNumbers), ids(layer.mask, afterNumbers));
     });
-    for (const { l } of old.values()) add(entry, 'Remove ' + l.name, summary(l), null);
+    for (const { l } of old.values()) add(entry, context + 'Remove ' + l.name, summary(l), null);
     for (const id of new Set([...Object.keys(a.focus), ...Object.keys(b.focus)])) {
       const text = (c: Cue) =>
         Object.hasOwn(c.focus, id) ? c.focus[id].pan + '°, ' + c.focus[id].tilt + '°' : 'Rig';
       add(
         entry,
-        'Focus · fixture ' + (afterNumbers.get(id) ?? beforeNumbers.get(id) ?? '?'),
+        context + 'Focus · fixture ' + (afterNumbers.get(id) ?? beforeNumbers.get(id) ?? '?'),
         text(a),
         text(b),
       );
@@ -301,6 +309,107 @@ function changes(base: Show, next: Show) {
         { label: 'Remove visual effect', before: c.kind + ' · ' + number(c.start) + ' s', after: '—' },
       ],
     });
+  const anchorName = (p: SetPiece | undefined, numbers: Map<string, number>) =>
+    !p
+      ? undefined
+      : !p.fixtureId
+        ? 'Venue'
+        : numbers.has(p.fixtureId)
+          ? 'Fixture ' + numbers.get(p.fixtureId)
+          : 'Missing fixture';
+  const pieces = new Map(base.set?.map((p, i) => [p.id, { p, i }]));
+  function pieceChange(before: SetPiece | undefined, after: SetPiece | undefined, index: number) {
+    const p = (after ?? before)!;
+    const entry: Change = { type: 'set', name: `Piece ${index + 1} · ${p.name}`, fields: [] };
+    const props = (p?: SetPiece) =>
+      p
+        ? {
+            name: p.name,
+            kind: p.kind,
+            color: p.color,
+            'X (m)': p.x,
+            'Y (m)': p.y,
+            'Z (m)': p.z,
+            'Width (m)': p.width,
+            'Height (m)': p.height,
+            'Depth (m)': p.depth,
+            'Yaw (°)': p.yaw,
+            'Pitch (°)': p.pitch,
+            'Roll (°)': p.roll,
+            triangles: p.mesh ? p.mesh.indices.length / 3 : undefined,
+          }
+        : {};
+    add(entry, 'Anchor', anchorName(before, beforeNumbers), anchorName(after, afterNumbers));
+    compare(entry, props(before), props(after));
+    if (entry.fields.length) entries.push(entry);
+  }
+  next.set?.forEach((p, i) => {
+    pieceChange(pieces.get(p.id)?.p, p, i);
+    pieces.delete(p.id);
+  });
+  for (const { p, i } of pieces.values()) pieceChange(p, undefined, i);
+
+  const oldSlots = new Map(base.executors?.map((e) => [e.slot, e]));
+  const newSlots = new Map(next.executors?.map((e) => [e.slot, e]));
+  const events = (show: Show, e?: Executor) =>
+    e ? (show.take?.filter((event) => event.executor === e.id).map((event) => event.at) ?? []) : [];
+  const stepSummary = (c: Cue | undefined, numbers: Map<string, number>) => {
+    if (!c) return;
+    const aim = Object.keys(c.focus).length;
+    const layers = c.layers.map((l) => {
+      const mask = l.mask
+        ? 'Fixtures ' + (l.mask.length > 24 ? l.mask.length + ' selected' : ids(l.mask, numbers))
+        : l.target;
+      return [
+        l.name,
+        l.enabled ? mask : 'Muted · ' + mask,
+        l.effect,
+        l.colors.join(' '),
+        number(l.level * 100) + '%',
+        number(l.speed) + '×',
+        l.blend,
+        l.signal,
+        l.movement,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    });
+    return [c.name, number(c.fade) + ' s fade', ...(aim ? [aim + ' focus overrides'] : []), ...layers].join(
+      ' / ',
+    );
+  };
+  for (const slot of [...new Set([...oldSlots.keys(), ...newSlots.keys()])].sort((a, b) => a - b)) {
+    const a = oldSlots.get(slot),
+      b = newSlots.get(slot);
+    const entry: Change = {
+      type: 'executor',
+      executor: b?.slot,
+      name: `Executor ${slot} · ${(b ?? a)!.name}`,
+      fields: [],
+    };
+    const replaces = a && b && a.id !== b.id;
+    if (replaces) add(entry, 'Program', 'Existing', 'Replaced');
+    compare(entry, a ?? {}, b ?? {});
+    const before = events(base, a),
+      after = events(next, b);
+    add(entry, 'Recorded events', before.length, after.length);
+    if (before.length === after.length) {
+      const shifted = before.filter((t, i) => t !== after[i]).length;
+      if (shifted) add(entry, 'Retimed events', 0, shifted);
+    }
+    for (let i = 0; i < Math.max(a?.steps.length ?? 0, b?.steps.length ?? 0); i++) {
+      const from = a?.steps[i],
+        to = b?.steps[i],
+        title = 'Step ' + (i + 1);
+      if (!from || !to || from.id !== to.id || replaces) {
+        add(entry, title, stepSummary(from, beforeNumbers), stepSummary(to, afterNumbers));
+      } else {
+        compare(entry, from, to, title + ' / ');
+        layerChanges(entry, from, to, title + ' / ');
+      }
+    }
+    if (entry.fields.length) entries.push(entry);
+  }
   return entries;
 }
 
@@ -316,6 +425,18 @@ export function planSteps(text: string) {
       throw Error('Keep each command on one line of up to 240 characters.');
   }
   return lines;
+}
+
+export function needsConfirmation(show: Show, plan: ShowPlan) {
+  return (
+    plan.replaces ||
+    plan.steps.some(
+      (s) =>
+        s.destructive ||
+        (!!show.effects?.length && /^fx\s+(score|clear)\b/i.test(s.line)) ||
+        /^(?:rescore\s|.*?\sremove$)/i.test(s.line),
+    )
+  );
 }
 function checkSelection(show: Show, pos: PlanPosition) {
   if (!Number.isInteger(pos.cue) || !Number.isInteger(pos.layer) || !show.cues[pos.cue]?.layers[pos.layer])
@@ -348,6 +469,7 @@ export function buildPlan(original: Show, pos: PlanPosition, text: string, map?:
       const j = show.cues[cue]?.layers.findIndex((l) => l.id === ref.id) ?? -1;
       const step: Step | undefined =
         showCommand(show, line, replaces ? undefined : map) ??
+        productionCommand(show, line, cue) ??
         fxCommand(show, line, cue, replaces ? undefined : map) ??
         applyRigCommand(show, line) ??
         applyCueCommand(show, line, cue, j);
@@ -464,6 +586,20 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     if (rows.join('\n').length + previous.length + line.length + 1 > 6000) return false;
     rows.push(line);
     return true;
+  }
+  if (show.executors?.length) {
+    push(`Desk: ${show.executors.length} programmed slots. Use absolute slot numbers.`);
+    for (const e of show.executors.slice(0, 8))
+      push(
+        `Executor ${e.slot} ${clean(e.name, 22)} · ${e.steps.length} steps ${e.mode} ${e.beat} beats ${number(e.level * 100)}% ${e.blend}`,
+      );
+  }
+  if (show.set?.length) {
+    push(`Set: ${show.set.length} pieces. Metres from front left, Y up, Z back.`);
+    for (const [index, p] of show.set.slice(0, 10).entries())
+      push(
+        `Piece ${index + 1} ${p.kind} ${p.kind === 'mesh' ? '' : clean(p.name, 20)} at ${[p.x, p.y, p.z].map(number).join(' ')} size ${[p.width, p.height, p.depth].map(number).join(' ')} ${p.color}${p.fixtureId ? ' fixture offsets' : ''}`,
+      );
   }
   if (show.effects?.length) {
     push('Visual FX only, ' + show.effects.length + ' clips.');

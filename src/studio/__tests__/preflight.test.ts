@@ -4,6 +4,7 @@ import { applyPersonality } from '../personalities';
 import { touringModes } from '../touring';
 import { buildPatch } from '../patch';
 import { preflight } from '../preflight';
+import { makeExecutor } from '../executorDesign';
 
 function simple() {
   const s = createShow('strip120');
@@ -32,7 +33,11 @@ describe('offline show preflight', () => {
     const head = fixture('moving_head', 'truss', 0.4, 0.2, 0.4, { enabled: false });
     s.fixtures.push(head, applyPersonality(fixture('spot', 'truss'), touringModes()[0]));
     const issues = check(s);
-    expect(issues[0]).toMatchObject({ title: 'Overlapping DMX addresses', severity: 'error', fixtureIndex: 0 });
+    expect(issues[0]).toMatchObject({
+      title: 'Overlapping DMX addresses',
+      severity: 'error',
+      fixtureIndex: 0,
+    });
     expect(issues.find((i) => i.title.includes('Muted movers'))?.detail).toContain('#2, #3');
     expect(issues.find((i) => i.title === 'Generic fixture modes')?.fixtureIndex).toBe(1);
     const previous = buildPatch(s.fixtures);
@@ -56,6 +61,53 @@ describe('offline show preflight', () => {
     l.mask = [s.fixtures[0].id];
     s.levels.center = 0;
     expect(check(s).some((i) => i.title === 'Inactive layer targets')).toBe(true);
+  });
+  it('identifies slot and step for missing or inactive playback targets while honoring masks', () => {
+    const s = simple();
+    const x = makeExecutor(19, [s.cues[0], s.cues[0]]);
+    s.executors = [x];
+    const first = x.steps[0].layers[0],
+      second = x.steps[1].layers[0];
+    first.target = 'wings';
+    second.mask = [];
+    const reviews = () => check(s).filter((item) => item.title === 'Unreachable playback targets');
+    expect(reviews()).toMatchObject([
+      { severity: 'review', detail: expect.stringMatching(/Slot 19 .*Step 1 .*Missing group/) },
+      { severity: 'review', detail: expect.stringMatching(/Slot 19 .*Step 2 .*empty mask/) },
+    ]);
+    first.mask = [s.fixtures[0].id];
+    second.colors[0] = '#000000';
+    expect(reviews()).toHaveLength(0);
+    s.levels.center = 0;
+    expect(reviews()).toMatchObject([{ detail: expect.stringContaining('Inactive targets') }]);
+    first.level = 0;
+    expect(reviews()).toHaveLength(0);
+  });
+  it('reports house paths only when motion is enabled on a reachable playback step', () => {
+    const s = simple();
+    const x = makeExecutor(7, s.cues);
+    s.executors = [x];
+    x.steps[0].layers[0].movement = 'canopy';
+    const info = () => check(s).find((i) => i.title.includes('Playback house'));
+    expect(info()).toBeUndefined();
+    x.motion = true;
+    expect(info()).toMatchObject({ severity: 'info', detail: expect.stringMatching(/Slot 7 .*Step 1/) });
+    x.steps[0].layers[0].mask = [];
+    expect(info()).toBeUndefined();
+  });
+  it('reviews a bump still held at show end and honors a release at the final timestamp', () => {
+    const s = simple();
+    const x = makeExecutor(27, s.cues);
+    s.executors = [x];
+    s.take = [{ at: 2, executor: x.id, action: 'bump' }];
+    const before = structuredClone(s);
+    const held = () => check(s).find((i) => i.title.includes('Bump held'));
+    expect(held()).toMatchObject({ severity: 'review', detail: expect.stringContaining('Slot 27') });
+    expect(s).toEqual(before);
+    s.take.push({ at: s.duration, executor: x.id, action: 'release' });
+    expect(held()).toBeUndefined();
+    s.take.push({ at: s.duration, executor: x.id, action: 'go' });
+    expect(held()).toBeUndefined();
   });
   it('distinguishes no source, audio dependence and a dark cue with a clipped fade', () => {
     const s = simple();

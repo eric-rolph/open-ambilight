@@ -10,6 +10,11 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
   const mid = (show.cues[pos.cue].time + next) / 2;
   const newAt = parseFloat(mid.toFixed(4));
   const key = show.fixtures.length ? show.fixtures[first - 1]?.group : 'all';
+  const { width: w, height: h, depth: d } = show.venue;
+  const m = (x: number) => +x.toFixed(3);
+  const slot =
+    Array.from({ length: 64 }, (_, i) => i + 1).find((i) => !show.executors?.some((e) => e.slot === i)) ?? 1;
+  const bank = 'executor ' + slot + ' ';
   return {
     Looks: [
       ['Ice fan', layer + 'ice, blue, violet, opening fan, zoom 5, travel 85%'],
@@ -67,6 +72,75 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
       ['Cinematic air', 'fx score cinema'],
       ['Teal fan', 'fx add laser current 1\nfx last color #52ffdf\nfx last pattern fan'],
       ['Gold spark', 'fx add spark current 1\nfx last intensity 65%'],
+    ],
+    Desk: [
+      ['Festival page', 'desk festival'],
+      ['Club page', 'desk club'],
+      ['Theatre page', 'desk theatre'],
+      ['Winter page', 'desk winter'],
+      ['Capture this cue', bank + 'cue current\n' + bank + 'name Accent\n' + bank + 'level 75%'],
+      [
+        'Two-beat loop',
+        bank +
+          'stack 1-' +
+          Math.min(4, show.cues.length) +
+          '\n' +
+          bank +
+          'mode loop\n' +
+          bank +
+          'beat 2\n' +
+          bank +
+          'blend htp',
+      ],
+      [
+        'Kick accent',
+        bank +
+          'cue current\n' +
+          bank +
+          'mode once\n' +
+          bank +
+          'step 1 layer lead amber, effect pulse, signal kick',
+      ],
+    ],
+    Set: [
+      ['House', 'scenic off\nset add house Main house\nset last fit'],
+      [
+        'Riser and steps',
+        `set add box Riser
+set last size ${m(w * 0.38)} ${m(h * 0.09)} ${m(d * 0.35)}
+set last position ${m(w * 0.5)} ${m(h * 0.045)} ${m(d * 0.62)}
+set add stairs Access
+set last size ${m(w * 0.13)} ${m(h * 0.09)} ${m(d * 0.18)}
+set last position ${m(w * 0.5)} ${m(h * 0.045)} ${m(d * 0.355)}`,
+      ],
+      [
+        'Twin towers',
+        `set add truss Tower
+set last size ${m(h * 0.75)} 0.32 0.32
+set last rotation 0 0 90
+set last position ${m(w * 0.14)} ${m(h * 0.375)} ${m(d * 0.8)}
+set last duplicate
+set last position ${m(w * 0.86)} ${m(h * 0.375)} ${m(d * 0.8)}`,
+      ],
+      [
+        'Backdrop',
+        `set add panel Upstage wall
+set last size ${m(w * 0.72)} ${m(h * 0.64)} 0.1
+set last position ${m(w * 0.5)} ${m(h * 0.32)} ${m(d * 0.95)}
+set last color #50426f`,
+      ],
+      ...(show.fixtures.length
+        ? [
+            [
+              'Fixture housing',
+              `set add cylinder Housing
+set last size 0.28 0.33 0.28
+set last anchor fixture ${first}
+set last position 0 0.25 0
+set last color #393d48`,
+            ],
+          ]
+        : []),
     ],
     Show: [
       ['Cinematic', 'rescore nocturne'],

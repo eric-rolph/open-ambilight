@@ -1,4 +1,4 @@
-"""Browser smoke test against localhost, with in-memory replacements for both DMX sockets."""
+"""Local browser smoke test with in-memory DMX sockets and synthetic MIDI input."""
 
 import io, sys, threading, tempfile, time, zipfile
 from pathlib import Path
@@ -195,6 +195,7 @@ with tempfile.TemporaryDirectory() as folder:
                 const inputs = new Map([[input.id, input]]);
                 Object.defineProperty(navigator,'requestMIDIAccess',{value:async opts=>({inputs,sysexEnabled:!!opts?.sysex})});
                 window.sendMidi = data => input.onmidimessage?.({data:Uint8Array.from(data),timeStamp:performance.now()});
+                window.midiAttached = () => typeof input.onmidimessage === 'function';
                 window.tc = seconds => {
                     const fields = [0,seconds,0,97]; // 30 fps, 01:00:ss:00
                     fields.forEach((v,i) => {
@@ -246,6 +247,68 @@ with tempfile.TemporaryDirectory() as folder:
             p.evaluate("sendMidi([240,127,11,2,1,1,49,0,50,247])")
             expect(pop.locator("#cue")).to_contain_text("Intro")
             print("MTC full-frame locate and directed MSC lighting GO preview OK")
+
+            # On page one, channel 10 should address playback 2 without
+            # recalling cue 2 or touching the master / adjacent playback.
+            bank = p.locator("#playbacks")
+            expect(bank).to_be_visible()
+            slot = bank.locator('.pb-channel[data-slot="2"]')
+            go = slot.locator('[data-pb="go"]')
+            pad = bank.locator('.pb-channel[data-slot="2"].pb-held')
+            adjacent = bank.locator('.pb-channel[data-slot="1"] output')
+            initial_level = slot.locator("output").inner_text()
+            adjacent_level = adjacent.inner_text()
+            master = el("master").input_value()
+            previous_launch = el("launch").input_value()
+            el("launch").select_option("now")
+            act("midi")
+            el("playbackChannel").fill("10")
+            act("playbackMidi")
+
+            def midi(*messages):
+                p.evaluate("messages => messages.forEach(window.sendMidi)", messages)
+
+            midi([0x90, 37, 127], [0xB0, 21, 0], [0x90, 45, 127])
+            expect(go).to_have_attribute("aria-pressed", "false")
+            expect(slot.locator("output")).to_have_text(initial_level)
+            expect(pad).to_have_count(0)
+            midi([0xB9, 21, 0])
+            expect(slot.locator("output")).to_have_text("0%")
+            midi([0x99, 37, 127], [0xB9, 21, 32], [0xB9, 7, 0])
+            expect(go).to_have_attribute("aria-pressed", "true")
+            expect(slot.locator("output")).to_have_text("25%")
+            expect(slot.locator("input")).to_have_value("0.25")
+            expect(adjacent).to_have_text(adjacent_level)
+            expect(el("master")).to_have_value(master)
+            expect(pop.locator("#cue")).to_contain_text("Intro")
+            midi([0x99, 53, 127])
+            expect(go).to_have_attribute("aria-pressed", "false")
+            expect(bank.locator("#pb-count")).to_have_text("0 on")
+
+            # Note Off and velocity-zero Note On both release a held bump.
+            for release in ([0x89, 45, 64], [0x99, 45, 0]):
+                midi([0x99, 45, 127], [0x80, 45, 0])
+                expect(pad).to_have_count(1)
+                expect(slot.locator(".pb-info span")).to_have_text("Bump")
+                assert slot.evaluate("el => Number(el.style.getPropertyValue('--level'))") == 1
+                midi(release)
+                expect(pad).to_have_count(0)
+                expect(slot.locator("output")).to_have_text("25%")
+
+            midi([0x99, 45, 127])
+            expect(pad).to_have_count(1)
+            act("midi")
+            act("stopMidi")
+            assert not p.evaluate("midiAttached()")
+            expect(pad).to_have_count(0)
+            midi([0x99, 37, 127], [0xB9, 21, 127], [0x99, 45, 127])
+            expect(go).to_have_attribute("aria-pressed", "false")
+            expect(slot.locator("output")).to_have_text("25%")
+            expect(pad).to_have_count(0)
+            expect(pop.locator("#cue")).to_contain_text("Intro")
+            el("launch").select_option(previous_launch)
+            print("Playback MIDI channel isolation, GO, fader, off, bump releases and stop OK")
+
             act("midi")
             act("listen")
             p.evaluate("sendMidi([144,37,127])")

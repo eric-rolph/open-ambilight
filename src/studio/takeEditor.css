@@ -1,0 +1,210 @@
+dialog.wide:has(.take-editor) {
+  width: min(860px, 96vw);
+}
+.take-editor {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.take-editor [hidden] {
+  display: none !important;
+}
+.take-tools,
+.take-tools label,
+.take-grid td > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.take-tools {
+  flex-wrap: wrap;
+}
+.take-spacer {
+  flex: 1;
+}
+.take-editor :is(select, input[type='number']) {
+  padding: 6px 7px;
+  height: 32px;
+  font-size: 12px;
+}
+.take-editor :is(input, button, select):disabled {
+  opacity: 0.44;
+  cursor: default;
+}
+.take-editor input[type='checkbox'] {
+  accent-color: var(--cyan);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+  vertical-align: middle;
+}
+.take-editor .take-tools input {
+  width: 86px;
+}
+.take-help,
+#take-count,
+.take-grid th {
+  color: var(--muted);
+}
+.take-help {
+  line-height: 1.55;
+}
+#take-prev svg {
+  transform: rotate(180deg);
+}
+.take-grid {
+  overflow: auto;
+  max-height: clamp(154px, 48dvh, 555px);
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--well);
+}
+.take-grid table {
+  width: 100%;
+  min-width: 626px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+}
+.take-grid td,
+.take-grid th {
+  padding: 5px 4px;
+}
+.take-grid thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #242632;
+  font-weight: 600;
+}
+.take-grid th:first-child {
+  width: 35px;
+  text-align: center;
+}
+.take-grid thead th:nth-child(2) {
+  width: 43px;
+}
+.take-grid th:nth-child(3) {
+  width: 113px;
+}
+.take-grid th:nth-child(5) {
+  width: 96px;
+}
+.take-grid th:nth-child(6) {
+  width: 81px;
+}
+.take-grid th:nth-child(7) {
+  width: 105px;
+  text-align: center;
+}
+.take-grid tbody th {
+  font-weight: 400;
+}
+.take-grid tbody td:first-child {
+  text-align: center;
+}
+.take-grid tbody tr:not(:last-child) > * {
+  border-bottom: 1px solid #ffffff0b;
+}
+.take-grid tbody tr:has(:checked) {
+  background: #63d7ce14;
+}
+.take-grid tbody tr:focus-within {
+  background: #b49aff12;
+}
+.take-grid :is(input[type='number'], select) {
+  width: 100%;
+  scroll-margin-top: 44px;
+  text-overflow: ellipsis;
+}
+.take-grid td > div {
+  gap: 2px;
+  justify-content: center;
+}
+.take-grid input:invalid {
+  border-color: var(--red);
+}
+.take-grid button[data-tool='remove']:hover,
+.take-editor .take-error {
+  color: var(--red);
+}
+.take-end {
+  justify-content: flex-end;
+}
+#take-notice {
+  flex: 1;
+  min-width: 132px;
+}
+#take-notice:not(.take-error) {
+  color: var(--cyan);
+}
+@media (max-width: 740px) {
+  .take-editor {
+    gap: 9px;
+  }
+  .take-editor .take-tools {
+    gap: 5px;
+  }
+  .take-editor .take-tools .take-spacer {
+    display: none;
+  }
+  .take-editor .take-grid {
+    max-height: 43dvh;
+  }
+  .take-grid table,
+  .take-grid tbody,
+  .take-grid thead {
+    display: block;
+    min-width: 0;
+  }
+  .take-grid thead tr,
+  .take-grid tbody tr {
+    display: grid;
+    grid-template-columns: 29px 55px minmax(65px, 1fr) minmax(98px, 1.5fr);
+    align-items: center;
+  }
+  .take-grid thead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #242632;
+  }
+  .take-grid tr > th:nth-child(n) {
+    width: auto;
+  }
+  .take-grid tr > *:nth-child(n + 5) {
+    grid-row: 2;
+  }
+  .take-grid tr > *:nth-child(5) {
+    grid-column: 1/3;
+  }
+  .take-grid tr > *:nth-child(6) {
+    grid-column: 3;
+  }
+  .take-grid tr > *:nth-child(7) {
+    grid-column: 4;
+  }
+  .take-grid tr > td[colspan] {
+    grid-column: 1/-1;
+  }
+  .take-grid tbody tr:not(:last-child) > * {
+    border: 0;
+  }
+  .take-grid tbody tr:not(:last-child) {
+    border-bottom: 1px solid var(--line);
+  }
+  .take-grid tbody tr > *,
+  .take-grid thead tr > * {
+    padding: 4px 2px;
+  }
+  .take-grid :is(input[type='number'], select) {
+    padding: 5px 3px;
+    scroll-margin-top: 66px;
+  }
+  .take-grid td > div {
+    justify-content: space-evenly;
+  }
+}

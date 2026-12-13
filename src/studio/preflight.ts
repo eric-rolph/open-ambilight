@@ -1,5 +1,6 @@
 import { groups, type Layer, type Show } from './model';
 import { isHousePath } from './aerial';
+import { PlaybackRack } from './executorRuntime';
 import type { Patch } from './patch';
 
 export interface PreflightItem {
@@ -136,6 +137,30 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
     add('review', 'Master level is zero', 'All programmed light is suppressed. Confirm the starting level.');
   if (!s.cues.length) add('error', 'No cues', 'Add a cue to program the show.');
 
+  function reachableTarget(l: Layer, missing: string[], inactive: string[]) {
+    // A mask replaces the group. Even an explicitly empty mask is authoritative.
+    let reachable = false;
+    if (l.mask !== undefined) {
+      let unknown = 0;
+      for (const id of l.mask) {
+        const f = ids.get(id);
+        if (!f) unknown++;
+        else if (active(f)) reachable = true;
+      }
+      if (!l.mask.length) missing.push(l.name + ' (empty mask)');
+      else if (unknown) missing.push(l.name + ' (' + unknown + ' missing from mask)');
+      else if (!reachable) inactive.push(l.name + ' (mask)');
+    } else {
+      const target = l.target;
+      const label = target === 'all' ? 'all fixtures' : groups[target];
+      const exists = target === 'all' ? s.fixtures.length > 0 : present.has(target);
+      reachable = target === 'all' ? litGroups.size > 0 : litGroups.has(target);
+      if (!exists) missing.push(l.name + ' (' + label + ')');
+      else if (!reachable) inactive.push(l.name + ' (' + label + ')');
+    }
+    return reachable;
+  }
+
   let potential = 0;
   const house: number[] = [],
     dark: number[] = [],
@@ -160,27 +185,7 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
       preview = false;
     for (const l of cue.layers) {
       if (!l.enabled || l.level <= 0) continue;
-      // A mask replaces the group. Even an explicitly empty mask is authoritative.
-      let reachable = false;
-      if (l.mask !== undefined) {
-        let unknown = 0;
-        for (const id of l.mask) {
-          const f = ids.get(id);
-          if (!f) unknown++;
-          else if (active(f)) reachable = true;
-        }
-        if (!l.mask.length) missing.push(l.name + ' (empty mask)');
-        else if (unknown) missing.push(l.name + ' (' + unknown + ' missing from mask)');
-        else if (!reachable) inactive.push(l.name + ' (mask)');
-      } else {
-        const target = l.target;
-        const label = target === 'all' ? 'all fixtures' : groups[target];
-        const exists = target === 'all' ? s.fixtures.length > 0 : present.has(target);
-        reachable = target === 'all' ? litGroups.size > 0 : litGroups.has(target);
-        if (!exists) missing.push(l.name + ' (' + label + ')');
-        else if (!reachable) inactive.push(l.name + ' (' + label + ')');
-      }
-      if (!reachable) continue;
+      if (!reachableTarget(l, missing, inactive)) continue;
       if (isHousePath(l.movement)) preview = true;
       if (emits(l)) {
         source = true;
@@ -235,9 +240,56 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
     add(
       'info',
       'House movements are preview only',
-      'Cues ' + numbers(house) + ' keep their stage focus on physical output. Verify that focus independently.',
+      'Cues ' +
+        numbers(house) +
+        ' keep their stage focus on physical output. Verify that focus independently.',
       { cueIndex: house[0] },
     );
+  for (const x of s.executors ?? []) {
+    for (const [index, step] of x.steps.entries()) {
+      const label = 'Slot ' + x.slot + ' · Step ' + (index + 1) + ' · ' + step.name;
+      const missing: string[] = [],
+        inactive: string[] = [];
+      let aerial = false;
+      for (const l of step.layers) {
+        // A playback may deliberately store a blackout or a dark transition.
+        if (!l.enabled || l.level <= 0 || !emits(l)) continue;
+        if (reachableTarget(l, missing, inactive) && x.motion && isHousePath(l.movement)) aerial = true;
+      }
+      if (missing.length || inactive.length)
+        add(
+          'review',
+          'Unreachable playback targets',
+          [
+            label,
+            missing.length ? 'Missing group or mask · ' + examples(missing) : '',
+            inactive.length
+              ? 'Inactive targets · ' + examples(inactive) + '. Check mutes and group levels.'
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' · '),
+        );
+      if (aerial)
+        add(
+          'info',
+          'Playback house movement is preview only',
+          label + ' keeps its stage focus on physical output. Verify that focus independently.',
+        );
+    }
+  }
+  if (s.take?.length) {
+    const rack = new PlaybackRack();
+    rack.read(s, s.duration);
+    const held = rack.held();
+    if (held.length)
+      add(
+        'review',
+        'Full-level Bump held at the end of the take',
+        held.map((x) => 'Slot ' + x.slot + ' · ' + x.name).join(', ') +
+          '. Check the recording for missing Release events.',
+      );
+  }
   add(
     'review',
     'Confirm the venue setup',
@@ -251,7 +303,7 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
   add(
     'info',
     'Scope of this check',
-    'Current cues and patch only. Live overrides, actual light levels, audio, network capacity and connected equipment are untested.',
+    'Checks the patch, cues, programmed playback targets and held bumps at the end of the recorded take. Live overrides, actual light levels, audio, network capacity and connected equipment are untested.',
   );
   const priority = { error: 0, review: 1, info: 2 };
   return items.sort((a, b) => priority[a.severity] - priority[b.severity]);

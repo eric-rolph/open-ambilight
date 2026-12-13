@@ -1,6 +1,7 @@
 import { nativeShow, references, validateBundle, type FixtureRef, type ProductionBundle } from './bundleData';
 import { uid, validateShow, numberIn, type Show, type Cue, type Fixture } from './model';
 import { autoPatch, buildPatch } from './patch';
+import { maxPages, pageSize } from './executors';
 import type { SetPiece } from './scenic';
 
 export interface BundleOptions {
@@ -59,7 +60,7 @@ function matches(source: FixtureRef[], target: Fixture[], omit: boolean, warning
 
 function remapCue(c: Cue, map: Map<string, string>, copy = false): Cue {
   const layers = c.layers.map((layer) => {
-    const next = copy ? { ...layer, id: uid() } : layer;
+    const next = { ...layer, id: copy ? uid() : layer.id };
     // An empty array deliberately selects nothing. Never widen a lost mask to a group.
     if (next.mask !== undefined) next.mask = next.mask.flatMap((id) => (map.has(id) ? [map.get(id)!] : []));
     return next;
@@ -68,6 +69,76 @@ function remapCue(c: Cue, map: Map<string, string>, copy = false): Cue {
     Object.entries(c.focus).flatMap(([id, aim]) => (map.has(id) ? [[map.get(id)!, aim]] : [])),
   );
   return { ...c, id: copy ? uid() : c.id, layers, focus };
+}
+
+function mergePlaybacks(
+  show: Show,
+  bank: Extract<ProductionBundle, { kind: 'playbacks' }>,
+  append: boolean,
+  omit: boolean,
+  warnings: string[],
+) {
+  const existing = append ? (show.executors ?? []) : [];
+  const capacity = maxPages * pageSize;
+  if (existing.length + bank.executors.length > capacity)
+    throw Error(
+      'Only ' + (capacity - existing.length) + ' free playback slots. Replace the bank or free more slots.',
+    );
+  if (!bank.executors.length && append) {
+    warnings.push('The imported playback bank is empty. No playbacks will change.');
+    return;
+  }
+  const mapping = matches(bank.refs, show.fixtures, omit, warnings);
+  const occupied = new Set(existing.map((x) => x.slot));
+  // Reserve every available original slot before relocating collisions. Moving
+  // slot 1 must not silently displace an incoming playback assigned to slot 2.
+  const reserved = new Set(bank.executors.map((x) => x.slot));
+  const slots = new Map<number, number>();
+  let first = 1;
+  for (const slot of [...reserved].sort((a, b) => a - b)) {
+    if (!occupied.has(slot)) continue;
+    while (occupied.has(first) || reserved.has(first)) first++;
+    slots.set(slot, first++);
+  }
+  if (slots.size)
+    warnings.push(
+      'Moved playback slots ' + Array.from(slots, ([from, to]) => from + ' → ' + to).join(', ') + '.',
+    );
+  const groups = new Set(existing.map((x) => x.exclusive).filter(Boolean));
+  const shared = new Set(bank.executors.map((x) => x.exclusive).filter((n) => groups.has(n)));
+  if (shared.size)
+    warnings.push(
+      'Shared exclusive groups ' +
+        [...shared].join(', ') +
+        '. Starting a playback in a group can release another in that group.',
+    );
+  const ids = new Map<string, string>();
+  const incoming = bank.executors.map((x) => {
+    const id = append ? uid() : x.id;
+    ids.set(x.id, id);
+    return {
+      ...x,
+      id,
+      slot: slots.get(x.slot) ?? x.slot,
+      steps: x.steps.map((step) => remapCue(step, mapping, append)),
+    };
+  });
+  show.executors = [...existing, ...incoming];
+  if (!append) delete show.take;
+  if (bank.take !== undefined) {
+    const added = bank.take.map((event) => ({ ...event, executor: ids.get(event.executor)! }));
+    // Stable order at tied timestamps is significant, e.g. a level then GO.
+    show.take = [...(show.take ?? []), ...added].sort((a, b) => a.at - b.at);
+    const end = show.take.at(-1)?.at ?? 0;
+    if (end > show.duration) {
+      show.duration = end;
+      warnings.push('Extended the show to ' + Number(end.toFixed(3)) + ' seconds for the recorded take.');
+    }
+  }
+  if (show.bpm !== bank.bpm && incoming.some((x) => x.mode !== 'manual'))
+    warnings.push(
+      'Chases follow the destination tempo of ' + show.bpm + ' BPM. Recorded times stay in seconds.',
+    );
 }
 
 function appendSet(
@@ -144,9 +215,11 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
         warnings.push('Assigned imported fixtures starting at universe ' + first + '.');
       }
       if (!append && b.kind === 'rig') {
-        const refs = references(next.fixtures, next.cues);
+        const steps = next.executors?.flatMap((x) => x.steps) ?? [];
+        const refs = references(next.fixtures, [...next.cues, ...steps]);
         const mapping = matches(refs, incoming, omit, warnings);
         next.cues = next.cues.map((c) => remapCue(c, mapping));
+        for (const x of next.executors ?? []) x.steps = x.steps.map((step) => remapCue(step, mapping));
         next.venue = b.venue;
         next.scenic = b.scenic;
         if (b.set === undefined) delete next.set;
@@ -156,6 +229,9 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
       if (next.fixtures.length) checkPatch(next.fixtures);
       break;
     }
+    case 'playbacks':
+      mergePlaybacks(next, b, append, omit, warnings);
+      break;
     case 'power': {
       const mapping = matches(b.rows, next.fixtures, omit, warnings);
       const targets = new Map(next.fixtures.map((f) => [f.id, f]));

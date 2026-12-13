@@ -4,10 +4,20 @@ import { cameraAngles } from './gpu/camera';
 import { clamp, cueAt, type Show } from './model';
 import type { SongMap } from './songScan';
 import { assistantExamples } from './assistantExamples';
-import { buildPlan, suggestPlan, type PlanPosition, type ShowPlan } from './showPlan';
+import { buildPlan, needsConfirmation, suggestPlan, type PlanPosition, type ShowPlan } from './showPlan';
 import { clock, dialog, download, esc, icon, opts, type Icon } from './ui';
 
-type Preview = { show: Show; at: number; index: number; camera: string; fixture: number; running: boolean };
+type Preview = {
+  show: Show;
+  at: number;
+  index: number;
+  camera: string;
+  fixture: number;
+  running: boolean;
+  executor?: number;
+  executorStep?: number;
+  replayTake?: boolean;
+};
 type Config = {
   show: Show;
   pos: PlanPosition;
@@ -35,6 +45,8 @@ function diffPage(changes: ShowPlan['changes'], page: number) {
     .map(
       (entry, i) => `<details class="sa-difference" ${i === 0 ? 'open' : ''}>
      <summary>${esc(entry.name)} <small>${entry.fields.length}</small></summary>
+     ${entry.executor ? `<button type="button" class="sa-jump" data-slot="${entry.executor}">${icon('Play', 12)} Preview executor ${entry.executor}</button>` : ''}
+     ${entry.type === 'set' ? `<button type="button" class="sa-jump" data-stage>${icon('Box', 12)} Preview set</button>` : ''}
      ${entry.cue !== undefined ? `<button type="button" class="sa-jump" data-peek="${entry.cue}" data-moment="${entry.previewTime ?? ''}">${icon('Play', 12)} Preview ${entry.type === 'fx' ? 'clip' : 'cue'}</button>` : ''}
      ${entry.fields.map((f) => `<div><span>${esc(f.label)}</span><s>${colorStrip(f.before)}</s><b>${colorStrip(f.after)}</b></div>`).join('')}
      </details>`,
@@ -102,7 +114,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
       ${button('recipes', 'Examples', 'ListMusic', 'aria-expanded="true"')}
       ${button('review', 'Preview steps', 'Eye', 'class="box" title="Preview changes (' + ctrl + ' + Enter)"')}
      </div>
-     <div id="sa-examples"><div class="sa-tabs">${panels.map(([name], i) => `<button type="button" data-kind="${i}">${name}</button>`).join('')}</div><div id="sa-presets"></div>
+     <div id="sa-examples"><div class="sa-tabs" style="flex-wrap:wrap">${panels.map(([name], i) => `<button type="button" data-kind="${i}">${name}</button>`).join('')}</div><div id="sa-presets"></div>
       <details class="sa-help"><summary>Command guide</summary>
        <p>Choose an example to add a line, then edit the numbers and names. Step numbers refer to the updated show. <b>current</b> follows your original selection.</p>
        <p><b>cue 2 layer 1 teal, gold, half speed</b><br>Use a cue number, 2-4, current, all or a section such as drop. Choose layers by number, group, current, all or lead.</p>
@@ -111,12 +123,14 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
        <p><b>fixtures 1-8 spread 10 90</b><br>Use a list, range, group or all. Positions are percentages. Also try tilt, zoom, group, rotation, name, watts, circuit, swap, patch or remove.</p>
        <p>Groups are truss, wings, center, floor, rim and ambient. Start a new plot with <b>start blank</b>. Rebuild every look with <b>rescore prism</b>.</p>
        <p>FX are simulated. Try <b>fx score festival</b>, <b>fx add laser drop 4</b> or <b>fx last volume 75%</b>. Clip numbers match the FX timeline. Use seconds for timing.</p>
+       <p><b>desk festival page 2</b> programs slots 9–16. <b>executor 3 stack 1-4</b> copies four cues. Try <b>executor 3 step 2 layer lead teal</b>. Programming never launches a playback.</p>
+       <p><b>set add house</b> adds a piece. Use <b>set last size 7 5 4</b> and <b>set last position 9 2.5 6</b>. Metres from the front left, Y up and Z towards the back.</p>
       </details>
      </div>
     </div>
     <div id="sa-error" role="alert" hidden></div>
     <div id="sa-review-area" hidden></div>
-    <div id="sa-info">${esc(input)} ${launcher ? 'The local model receives cue and layer names, selected fixture details, visual effect parameters and any steps you ask it to revise. Review targets, timing and values before applying.' : 'Quick commands work in this browser. The Windows launcher adds local AI and follow-up requests.'}</div>
+    <div id="sa-info">${esc(input)} ${launcher ? 'The local model receives cue and layer names, selected fixture details, summaries of effects, playbacks and set pieces, and steps you ask it to revise. Review targets, timing and values before applying.' : 'Quick commands work in this browser. The Windows launcher adds local AI and follow-up requests.'}</div>
    </div>
    <div id="sa-protect" hidden><label id="sa-confirm"><input type="checkbox" id="sa-ack"><span id="sa-ack-text"></span></label>
     ${button('backup', 'Save original', 'Download', 'title="Download a copy of the original show as JSON" aria-label="Save original show"')}</div>
@@ -152,6 +166,37 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
   let current = -1,
     visible = show,
     lastTime = 0;
+  let executor: number | undefined, executorStep: number | undefined;
+  let requestedSlot: number | undefined, requestedStep: number | undefined;
+  const stageView = () => {
+    if (['plan', 'plot', 'pixels', 'current'].includes(camera.value)) camera.value = '1';
+  };
+  function audition(slot?: number, step?: number) {
+    requestedSlot = slot;
+    requestedStep = step;
+    const x = visible.executors?.find((e) => e.slot === slot);
+    executor = x?.slot;
+    executorStep = x && step && x.steps[step - 1] ? step : undefined;
+    const slots = $<HTMLSelectElement>('slot'),
+      steps = $<HTMLSelectElement>('step');
+    if (slots && steps) {
+      slots.value = String(slot ?? '');
+      steps.hidden = !x || x.steps.length <= 1;
+      steps.innerHTML = opts(
+        Object.fromEntries((x?.steps ?? []).map((s, i) => [i + 1, `${i + 1} · ${s.name}`])),
+        executorStep ?? '',
+      );
+      steps.insertAdjacentHTML('afterbegin', '<option value="">Sequence</option>');
+      steps.value = String(executorStep ?? '');
+    }
+    $('state').textContent =
+      (proposed ? 'Proposed' : 'Original') +
+      (slot === -1
+        ? ' · Full take'
+        : executor
+          ? ' · Executor ' + executor + (executorStep ? ' / ' + executorStep : '')
+          : '');
+  }
   const scroll = dialog.querySelector<HTMLElement>('.sa-scroll')!;
   const scrub = $<HTMLInputElement>('scrub');
   scrub.oninput = () => {
@@ -195,7 +240,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
   function display(after: boolean, index?: number) {
     proposed = !!plan && after;
     visible = proposed ? plan!.show : show;
-    $('state').textContent = proposed ? 'Proposed' : 'Original';
+    audition(requestedSlot, requestedStep);
     $('state').classList.toggle('proposed', proposed);
     $('show').textContent = visible.name;
     $('size').textContent =
@@ -236,6 +281,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
   }
   function clearPlan() {
     plan = undefined;
+    requestedSlot = requestedStep = executor = executorStep = undefined;
     applyBtn.disabled = true;
     $('protect').hidden = true;
     $<HTMLInputElement>('ack').checked = false;
@@ -288,10 +334,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     try {
       const result = buildPlan(show, pos, lines.value, map);
       plan = result;
-      const critical =
-        result.replaces ||
-        (!!show.effects?.length && result.steps.some((s) => /^fx\s+(score|clear)\b/i.test(s.line))) ||
-        result.steps.some((s) => /^(?:rescore |.*?\sremove$)/i.test(s.line));
+      const critical = needsConfirmation(show, result);
       const changed = (type: string) => result.changes.filter((e) => e.type === type).length;
       const checks = result.checks.filter((c) => c.severity !== 'info');
       const muted = result.show.fixtures.filter((f) => !f.enabled).length;
@@ -299,19 +342,40 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
         changed('cue') ? stepCount(changed('cue'), 'cue') : '',
         changed('fixture') ? stepCount(changed('fixture'), 'fixture') : '',
         changed('fx') ? stepCount(changed('fx'), 'visual effect') : '',
+        changed('executor') ? stepCount(changed('executor'), 'executor') : '',
+        changed('set') ? stepCount(changed('set'), 'piece') : '',
         changed('show') ? 'Show settings' : '',
       ].filter(Boolean);
       area.innerHTML = `<div class="sa-field"><h3>Review changes</h3>${button('revise', 'Edit steps', 'SquarePen')}</div>
+       ${
+         changed('executor')
+           ? `<p class="sa-notice">Preview a stored playback over the cue. Applying programs the desk without launching it.</p>
+       <div class="sa-actions"><select style="flex:1" id="sa-slot" aria-label="Preview executor"><option value="">Cue only</option>${result.show.take?.length ? '<option value="-1">Full take</option>' : ''}${opts(Object.fromEntries((result.show.executors ?? []).map((x) => [x.slot, `${x.slot} · ${x.name}`])), '')}</select>
+       <select style="flex:1" id="sa-step" aria-label="Playback step" hidden></select></div>`
+           : ''
+       }
+       ${changed('set') ? '<p class="sa-notice">Set pieces use metres. Position is the center or, for attached pieces, the offset from a fixture.</p>' : ''}
        <ol>${result.steps.map((step, i) => `<li><span>${i + 1}</span><div><b>${esc(step.title)}</b><p>${esc(step.detail)}</p></div><button type="button" data-edit-step="${i}" aria-label="Edit step ${i + 1}">${icon('PencilRuler', 14)}</button></li>`).join('')}</ol>
        <p class="sa-counts">${result.universes} universes · ${result.pixels.toLocaleString()} pixels${muted ? ' · ' + muted + ' muted' : ''}</p>
        ${result.steps.some((s) => /\b(canopy|lattice|rake|zipper|search(lights)?|wavefront|flyout|opening fan|scissors|side sweep|tilt wave|fly out|rescore)\b/i.test(s.line)) ? '<p class="sa-notice">House movements steer the preview only. DMX holds the programmed focus.</p>' : ''}
        ${changed('fx') ? '<p class="sa-notice">Visual FX stay on the stage preview and cue sheets. No hardware commands.</p>' : ''}
        ${checks.length ? `<details class="sa-checks"><summary>Show check · ${checks.length} to review</summary>${checks.map((c) => `<p><b>${esc(c.title)}</b> ${esc(c.detail)}</p>`).join('')}</details>` : ''}
-       ${result.changes.length > 10 ? `<div class="sa-filters"><input id="sa-find" type="search" placeholder="Find a cue, fixture or field" aria-label="Filter changes"><select id="sa-type" aria-label="Type of change">${opts({ all: 'All changes', cue: 'Cues', fixture: 'Fixtures', fx: 'Visual effects', show: 'Show settings' }, 'all')}</select></div>` : ''}
+       ${result.changes.length > 10 ? `<div class="sa-filters"><input id="sa-find" type="search" placeholder="Find a name or field" aria-label="Filter changes"><select id="sa-type" aria-label="Type of change">${opts({ all: 'All changes', cue: 'Cues', fixture: 'Fixtures', fx: 'Visual effects', executor: 'Executors', set: 'Set pieces', show: 'Show settings' }, 'all')}</select></div>` : ''}
        <div class="sa-key"><span>Control</span><span>Original</span><span>Proposed</span></div><div id="sa-diff"></div>
        ${result.changes.length > 10 ? `<div id="sa-pages">${button('prev', 'Previous')}<span id="sa-page"></span>${button('next', 'Next')}</div>` : ''}
        `;
       let pg = 0;
+      const previewExecutor = (slot?: number, step?: number) => {
+        if (!proposed) display(true);
+        if (slot) stageView();
+        audition(slot, step);
+      };
+      const choose = $<HTMLSelectElement>('slot'),
+        stepPick = $<HTMLSelectElement>('step');
+      if (choose) {
+        choose.onchange = () => previewExecutor(+choose.value || undefined);
+        stepPick.onchange = () => previewExecutor(+choose.value || undefined, +stepPick.value || undefined);
+      }
       let subset = result.changes;
       const page = () => {
         $('diff').innerHTML = subset.length
@@ -322,11 +386,24 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
           .forEach(
             (b) =>
               (b.onclick = () => {
+                audition();
                 display(true, Number(b.dataset.peek));
                 if (b.dataset.moment) {
                   at = Number(b.dataset.moment);
                   if (['plan', 'plot', 'pixels', 'current'].includes(camera.value)) camera.value = '0';
                 }
+              }),
+          );
+        $('diff')
+          .querySelectorAll<HTMLButtonElement>('[data-slot]')
+          .forEach((b) => (b.onclick = () => previewExecutor(Number(b.dataset.slot))));
+        $('diff')
+          .querySelectorAll<HTMLButtonElement>('[data-stage]')
+          .forEach(
+            (b) =>
+              (b.onclick = () => {
+                previewExecutor();
+                stageView();
               }),
           );
         if (result.changes.length <= 10) return;
@@ -381,13 +458,18 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
         .querySelectorAll<HTMLButtonElement>('[data-edit-step]')
         .forEach((b, i) => (b.onclick = () => edit(i)));
       $('protect').hidden = !critical;
+      const deletedEvents = (show.take?.length ?? 0) - (result.show.take?.length ?? 0);
       $('ack-text').textContent = result.replaces
         ? 'Replace the current show'
-        : result.steps.some((s) => /^fx\s+(score|clear)\b/i.test(s.line))
-          ? 'Replace visual effects and apply edits'
-          : result.steps.some((s) => /^rescore /i.test(s.line))
-            ? 'Replace all cue layers'
-            : 'Confirm removals';
+        : result.steps.some((s) => s.destructive)
+          ? deletedEvents > 0
+            ? 'Apply edits and discard ' + stepCount(deletedEvents, 'recorded event')
+            : 'Confirm replacements and removals'
+          : result.steps.some((s) => /^fx\s+(score|clear)\b/i.test(s.line))
+            ? 'Replace visual effects and apply edits'
+            : result.steps.some((s) => /^rescore /i.test(s.line))
+              ? 'Replace all cue layers'
+              : 'Confirm removals';
       const consent = $<HTMLInputElement>('ack');
       applyBtn.disabled = critical;
       if (consent)
@@ -403,6 +485,10 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
       setExamples(false);
       area.hidden = false;
       display(true, result.position.cue);
+      if (changed('set')) stageView();
+      const suggestion = result.steps.at(-1);
+      if (suggestion?.line.match(/^desk\s+song\b/i)) previewExecutor(-1);
+      else if (suggestion?.executor) previewExecutor(suggestion.executor, suggestion.executorStep);
       const fxTime = result.steps.at(-1)?.previewTime;
       if (fxTime !== undefined) {
         at = clamp(fxTime, 0, result.show.duration);
@@ -589,6 +675,9 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
       camera: camera.value,
       fixture: proposed ? plan!.position.fixture : pos.fixture,
       running: playing,
+      executor,
+      executorStep,
+      replayTake: requestedSlot === -1,
     };
   };
 }

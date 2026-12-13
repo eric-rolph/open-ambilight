@@ -5,7 +5,7 @@ Use **Ctrl+K** or **Cmd+K** in Studio, or choose **Show file > Show assistant**.
 ## Rehearse an edit
 
 1. Select a cue and layer before opening the assistant. Check the selection shown above the editor. With Director running, you start from a snapshot of its score at the current song position.
-2. Type one command per line or choose **Examples**. The **Looks**, **Timing**, **Rig**, **FX** and **Show** tabs add editable steps. Clear the editor before choosing a replacement show.
+2. Type one command per line or choose **Examples**. The **Looks**, **Timing**, **Rig**, **FX**, **Desk**, **Set** and **Show** tabs add editable steps. Clear the editor before choosing a replacement show.
 3. Choose **Preview steps** or press **Ctrl/Cmd+Enter** in the steps box. Switch between **Original** and **Proposed**. Pick a cue on the ribbon to loop it. Use **Follow** to track the song’s relative position, **Top plot** to check placement or **Pixels** to inspect a strip.
 4. Read **Review changes**. Check the field values, muted count, universe count and any **Show check** warnings. Use the pencil to correct a step and preview again. Each preview runs the full draft against the original show.
 5. For removals, a replacement show or a rescore, use **Save original** beside the confirmation to download the starting show if you want a separate copy. Review the plan and tick the box. **Apply changes** commits the plan as one edit and holds the previewed cue in Design. **Apply & keep** keeps the edited Director snapshot. **Undo** restores the previous saved show. **Cancel** discards the draft.
@@ -125,11 +125,78 @@ Start each edit with `fixtures F` and one action.
 | `group GROUP`, `name TEXT`, `circuit TEXT`, `watts N`, `cable N`, `remove` | Assign groups, labels and power details or remove fixtures. Cable length is in metres. Retarget any layer whose mask would become empty first. |
 | `patch UNIVERSE CHANNEL`, `patch auto`, `swap PROFILE` | Start the selection at universe 1–32,768 and channel 1–512, append it after unselected fixtures or change mode. A swap can repack the selection. Unselected addresses stay fixed. |
 
+### Program a playback desk
+
+Use **Examples → Desk** to program a page of eight playbacks. Each playback occupies an executor slot. The assistant stores independent copies of timeline cues. Editing the timeline later leaves those stored looks intact. To capture a revised look, copy it into a slot again.
+
+Try these steps on the Arena template. They put a festival page in slots 9–16 and program a loop on slot 17. The color change belongs to step 2 of that playback.
+
+```text
+desk festival page 2
+executor 17 stack 1-4
+executor 17 name Four corners
+executor 17 mode loop
+executor 17 beat 2
+executor 17 level 75%
+executor 17 blend htp
+executor 17 step 2 layer lead teal and amber, half speed
+```
+
+Choose **Preview executor** in a change or use the review dropdowns to compare a stored step with the timeline. Choose **Sequence** to see the programmed mode or **Cue only** to remove the overlay. **Apply** saves the programming. It does not launch playbacks, connect outputs or trigger equipment.
+
+To design playbacks for the current song, enter `desk song page 5` or ask the local assistant “Design a playback page for this song on page 5.” Studio drafts eight playbacks in slots 33–40 and a timed series of gestures for those new playbacks. The assistant can preview the full take or a single stored step. See [Live playbacks](live-playbacks.md) for rehearsal controls.
+
+**A song page replaces the entire saved take**, including events for playbacks on other pages. Those other playbacks stay in place. Review the counts of discarded and new events. Studio asks for confirmation if any recorded events exist or any slot on the chosen page is occupied. Undo restores both the previous page and the previous take.
+
+| Command | Behavior |
+| --- | --- |
+| `desk festival`, `desk club page 3` | Program page 1 by default. Choose `festival`, `club`, `theatre` or `winter` and page 1–8. |
+| `desk song page 5` | Design eight song playbacks on page 1–8 and replace the whole saved take. Defaults to page 1. |
+| `executor N cue current`, `executor N cue 3` | Copy a single cue into absolute slot N from 1 to 64. |
+| `executor N stack 2-5`, `executor N stack 2,5,2` | Copy an ascending range or ordered list. Repeated cues become independent steps. Limit 32 steps per playback and 256 across the desk. |
+| `executor N name TEXT`, `executor N mode loop` | Modes are `manual`, `loop` and `once`. |
+| `executor N beat 0.5`, `executor N level 65%` | Set 0.125–64 beats per step and a level from 0% to 100%. |
+| `executor N attack 0.2`, `executor N release 1` | Both times are in seconds, 0–30. |
+| `executor N blend add`, `executor N motion on`, `executor N exclusive 2` | Blend accepts `htp`, `add`, `replace` or `multiply`. Motion accepts `on` or `off`. Exclusive groups are 1–8, with 0 for none. |
+| `executor N step 2 layer lead cyan, slower` | Use a step number or `all`. Layer edits use the same controls as cue layers. Select by number, group, `lead`, `all` or name. |
+| `executor N step 1 add layer wings Accent`, `executor N step all fade 0.2` | Edit the stored steps. Step names and focus edits also work. |
+| `executor N remove` | Delete the stored playback and any recorded events linked to it. |
+
+Replacing a populated page or recapturing an occupied slot also discards its recorded events. Check **Recorded events** before confirming. Changes to levels, settings or existing steps preserve playback identity and recordings. Removing a fixture trims its links from stored playbacks. A fully emptied mask remains empty.
+
+### Build a set
+
+Use **Examples → Set** or give a short brief such as “Add a vertical truss and duplicate it.” Choose **Preview set** to see the result in 3D. These coordinates are in **metres**, with Y increasing upward from the deck, unlike the percentage coordinates in fixture commands. Z increases towards the back. Positions refer to piece centers.
+
+```text
+scenic off
+set add house Main building
+set last size 8 5 4
+set last position 7 2.5 5
+set last color #afa095
+set add truss Tower
+set last size 6 0.3 0.3
+set last rotation 0 0 90
+set last position 15 3 5
+set last deck
+```
+
+Use the piece number shown in [Set designer](stage-geometry.md) or `last` for P. Numbers update after each step. `set add KIND [NAME]` accepts `house`, `panel`, `box`, `truss`, `cylinder` or `stairs`. Import custom meshes in Set designer first.
+
+| Command | Behavior |
+| --- | --- |
+| `set P position X Y Z`, `set P size WIDTH HEIGHT DEPTH` | Place or resize the piece. Each dimension accepts 0.001–1,000 m. |
+| `set P rotation YAW PITCH ROLL`, `set P color teal` | Enter angles in degrees from −360 to 360. Use a color name or `#RRGGBB`. |
+| `set P anchor fixture 2`, `set P anchor venue` | Attach at a fixture center, resetting offsets to zero. Subsequent positions are offsets. Detach with `venue` to retain the world position. |
+| `set P deck`, `set P fit` | Rest on the deck, or center an unattached piece and shrink it to fit. |
+| `set P name TEXT`, `set P duplicate` | Rename or append a separate offset copy. |
+| `set P remove`, `set clear` | Remove a piece or clear custom scenery. Review the confirmation before applying. |
+
 ## Local AI and offline use
 
 Manual steps and examples run in Studio without a model. For **Ask local AI**, use the [Windows launcher with LM Studio](../STUDIO.md#local-model-setup). The default model is `qwen2.5-3b-instruct`. Describe the target and change in up to 1,600 characters, then choose **Draft with AI**. **Ctrl/Cmd+Enter** in the brief drafts a plan. **Revise these steps** includes your previous draft. The returned list replaces the editor contents and opens a preview. Save a draft first if you want to keep it.
 
-The local service receives the brief and a summary of up to 6,000 characters including any requested draft. This can include cue and fixture names, timing, levels and colors. Audio stays in Studio. AI drafting supports a subset of the commands. Studio validates both kinds of draft with the same planner. If a suggestion misses a detail or the model is unavailable, edit the lines directly.
+The local service receives the brief and a summary of up to 6,000 characters including any requested draft. This can include cue and fixture names, timing, levels, colors, up to eight playback summaries and up to ten set pieces with dimensions. The summary omits recorded gestures, internal IDs, mesh filenames and vertex data. Audio stays in Studio. AI drafting supports a subset of the commands. Studio validates both kinds of draft with the same planner. If a suggestion misses a detail or the model is unavailable, edit the lines directly.
 
 ## Limits and output checks
 

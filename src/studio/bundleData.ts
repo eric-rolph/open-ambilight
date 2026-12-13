@@ -3,6 +3,7 @@ import {
   numberIn,
   roles,
   summarize,
+  validateCueStack,
   validateRig,
   validateShow,
   type Cue,
@@ -13,6 +14,7 @@ import {
 import { validatePersonality, type Personality } from './personalities';
 import { validateEffects, type EffectClip } from './fx';
 import { validateSet, type SetPiece } from './scenic';
+import { validateExecutors, maxPages, pageSize, maxTake, type Executor, type TakeEvent } from './executors';
 
 export const bundleFormat = 'open-ambilight/production/1';
 export const maxJson = 32 * 1024 * 1024;
@@ -37,9 +39,19 @@ export type ProductionBundle = Base &
         master: number;
         levels: Show['levels'];
         effects?: EffectClip[];
+        executors?: Executor[];
+        take?: TakeEvent[];
       } & Rig)
     | ({ kind: 'rig' } & Rig)
     | { kind: 'cues'; refs: FixtureRef[]; origin: number; duration: number; bpm: number; cues: Cue[] }
+    | {
+        kind: 'playbacks';
+        refs: FixtureRef[];
+        duration: number;
+        bpm: number;
+        executors: Executor[];
+        take?: TakeEvent[];
+      }
     | { kind: 'effects'; duration: number; bpm: number; effects: EffectClip[] }
     | { kind: 'set'; venue: Venue; set: SetPiece[]; refs: FixtureRef[] }
     | { kind: 'power'; rows: Load[] }
@@ -75,18 +87,44 @@ export function references(fixtures: Fixture[], cues: Cue[] = [], set: SetPiece[
 }
 
 function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBundle {
-  const { name, venue, duration, bpm, cues, effects, set, master, levels } = validateShow(show);
+  const { name, venue, duration, bpm, cues, effects, set, master, levels, executors, take } =
+    validateShow(show);
   const base: Base = { format: bundleFormat, name };
   if (range && kind !== 'cues') throw Error('Choose a cue stack to export a cue range.');
   switch (kind) {
     case 'show':
-      return { ...base, kind, ...packRig(show), duration, bpm, cues, master, levels, effects };
+      return {
+        ...base,
+        kind,
+        ...packRig(show),
+        duration,
+        bpm,
+        cues,
+        master,
+        levels,
+        effects,
+        executors,
+        take,
+      };
     case 'rig':
       return { ...base, kind, ...packRig(show) };
     case 'set':
       return { ...base, kind, venue, set: set ?? [], refs: references(show.fixtures, [], set) };
     case 'effects':
       return { ...base, kind, duration, bpm, effects: effects ?? [] };
+    case 'playbacks':
+      return {
+        ...base,
+        kind,
+        duration,
+        bpm,
+        executors: executors ?? [],
+        take,
+        refs: references(
+          show.fixtures,
+          executors?.flatMap((x) => x.steps),
+        ),
+      };
     case 'power':
       return {
         ...base,
@@ -220,8 +258,11 @@ function checkEffects(clips: EffectClip[], duration: number) {
     );
 }
 
-function checkCues(cues: Cue[], known: Set<string>, duration: number, bpm: number) {
+// Validate the wire fields and explicit target references. Native cue validation
+// checks the look, local step times and ranges independently of the main stack.
+function checkCueFields(cues: Cue[], known: Set<string>) {
   list(cues, 512);
+  if (!cues.length) throw Error('Include at least one cue in each stack.');
   for (const c of cues) {
     fields(c, 'id name time fade notes layers focus');
     list(c.layers, 24);
@@ -233,7 +274,6 @@ function checkCues(cues: Cue[], known: Set<string>, duration: number, bpm: numbe
       if (!numberIn(aim.pan, -180, 180) || !numberIn(aim.tilt, -90, 90))
         throw Error('Invalid recorded focus angle.');
     }
-    if (c.time >= duration) throw Error('A cue starts outside the package.');
     for (const l of c.layers) {
       fields(
         l,
@@ -246,20 +286,23 @@ function checkCues(cues: Cue[], known: Set<string>, duration: number, bpm: numbe
       }
     }
   }
-  // The standalone stack has reference rows rather than a patch. Masks have
-  // been checked above. Use Studio's native checks for all other layer values.
-  validateShow({
-    format: 'open-ambilight/6',
-    name: 'Stack',
-    fixtures: [],
-    venue: { width: 1, height: 1, depth: 1 },
-    scenic: false,
-    bpm,
-    master: 1,
-    duration: Math.max(1, duration),
-    levels: { ambient: 1, truss: 1, wings: 1, center: 1, rim: 1, floor: 1 },
-    cues: cues.map((c) => ({ ...c, focus: {}, layers: c.layers.map((l) => ({ ...l, mask: undefined })) })),
-  });
+}
+
+function checkPlaybackFields(bank: Pick<Show, 'executors' | 'take'>, known: Set<string>) {
+  if (bank.executors !== undefined) {
+    list(bank.executors, maxPages * pageSize);
+    let total = 0;
+    for (const x of bank.executors) {
+      fields(x, 'id slot name steps mode beat level attack release blend motion exclusive');
+      list(x.steps, 32);
+      if ((total += x.steps.length) > 256) throw Error('Use up to 256 steps across all playbacks.');
+      checkCueFields(x.steps, known);
+    }
+  }
+  if (bank.take !== undefined) {
+    list(bank.take, maxTake);
+    for (const event of bank.take) fields(event, 'at executor action value');
+  }
 }
 
 export function validateBundle(b: ProductionBundle): Fixture[] {
@@ -269,14 +312,20 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
   switch (b.kind) {
     case 'rig':
     case 'show': {
-      fields(b, common + rigFields + (b.kind === 'show' ? ' cues duration bpm master levels effects' : ''));
+      fields(
+        b,
+        common +
+          rigFields +
+          (b.kind === 'show' ? ' cues duration bpm master levels effects executors take' : ''),
+      );
       const fixtures = unpackRig(b),
         known = ids(fixtures);
       if (b.set !== undefined) checkSet(b.set, b.venue, known);
       if (b.kind === 'show') {
         fields(b.levels, roles.join(' '));
         if (b.effects !== undefined) checkEffects(b.effects, b.duration);
-        checkCues(b.cues, known, b.duration, b.bpm);
+        checkCueFields(b.cues, known);
+        checkPlaybackFields(b, known);
         validateShow(nativeShow(b, fixtures));
       }
       return fixtures;
@@ -298,12 +347,28 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
       fields(b, common + 'refs origin duration bpm cues');
       if (
         !numberIn(b.duration, 0, 86400) ||
+        !numberIn(b.bpm, 40, 240) ||
         !b.duration ||
         !numberIn(b.origin, 0, 86400) ||
         b.origin + b.duration > 86400 + 1e-8
       )
         throw Error('Invalid cue range timing.');
-      checkCues(b.cues, checkRefs(b.refs), b.duration, b.bpm);
+      checkCueFields(b.cues, checkRefs(b.refs));
+      validateCueStack({ fixtures: b.refs, duration: b.duration, cues: b.cues });
+      break;
+    case 'playbacks':
+      fields(b, common + 'refs duration bpm executors take');
+      if (!numberIn(b.duration, 1, 86400) || !numberIn(b.bpm, 40, 240))
+        throw Error('Invalid playback timeline.');
+      if (b.executors === undefined) throw Error('Missing playback list.');
+      checkPlaybackFields(b, checkRefs(b.refs));
+      validateExecutors({
+        fixtures: b.refs,
+        duration: b.duration,
+        bpm: b.bpm,
+        executors: b.executors,
+        take: b.take,
+      });
       break;
     case 'effects':
       fields(b, common + 'duration bpm effects');
@@ -318,7 +383,7 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
 }
 
 export function nativeShow(b: Extract<ProductionBundle, { kind: 'show' }>, fixtures: Fixture[]): Show {
-  const { name, venue, scenic, duration, bpm, master, levels, cues, effects, set } = b;
+  const { name, venue, scenic, duration, bpm, master, levels, cues, effects, set, executors, take } = b;
   return {
     format: 'open-ambilight/6',
     name,
@@ -332,6 +397,8 @@ export function nativeShow(b: Extract<ProductionBundle, { kind: 'show' }>, fixtu
     fixtures,
     ...(effects === undefined ? {} : { effects }),
     ...(set === undefined ? {} : { set }),
+    ...(executors === undefined ? {} : { executors }),
+    ...(take === undefined ? {} : { take }),
   };
 }
 
@@ -361,6 +428,17 @@ export function bundleSummary(b: ProductionBundle): string {
   const seconds = (n: number) => Number(n.toFixed(3)) + ' s';
   let stats: string;
   switch (b.kind) {
+    case 'playbacks':
+      stats =
+        b.executors.length +
+        ' playbacks · ' +
+        b.executors.reduce((n, x) => n + x.steps.length, 0) +
+        ' steps · ' +
+        (b.take?.length ?? 0) +
+        ' recorded events · ' +
+        b.bpm +
+        ' BPM';
+      break;
     case 'power':
       stats =
         b.rows.length +
@@ -403,6 +481,10 @@ export function bundleSummary(b: ProductionBundle): string {
           ' · ' +
           b.cues.length +
           ' cues · ' +
+          (b.executors?.length ?? 0) +
+          ' playbacks · ' +
+          (b.take?.length ?? 0) +
+          ' recorded events · ' +
           (b.effects?.length ?? 0) +
           ' previews · ' +
           seconds(b.duration);

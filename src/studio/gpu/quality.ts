@@ -54,7 +54,12 @@ export function resolution(width: number, height: number, ratio: number, tier: n
   );
   const w = Math.max(1, Math.floor(width * scale)),
     h = Math.max(1, Math.floor(height * scale));
-  return { w, h, lw: Math.max(1, Math.round(w * quality.light)), lh: Math.max(1, Math.round(h * quality.light)) };
+  return {
+    w,
+    h,
+    lw: Math.max(1, Math.round(w * quality.light)),
+    lh: Math.max(1, Math.round(h * quality.light)),
+  };
 }
 // Budget the number of potential beam intersections separately from scene
 // detail. Plan for the whole patch so a dark breakdown cannot cause a huge
@@ -77,6 +82,7 @@ export class AdaptiveQuality {
   private stamp = 0;
   private elapsed = 0;
   private late = 0;
+  private missed = 0;
   private severe = 0;
   private frames = 0;
   private fast = 0;
@@ -85,7 +91,7 @@ export class AdaptiveQuality {
   private settleUntil = 0;
   private previous: Quality = 'auto';
   reset() {
-    this.stamp = this.elapsed = this.late = this.severe = this.frames = this.fast = 0;
+    this.stamp = this.elapsed = this.late = this.missed = this.severe = this.frames = this.fast = 0;
     this.cooldown = 0;
     this.retryDelay = 8;
     this.settleUntil = 0;
@@ -106,6 +112,7 @@ export class AdaptiveQuality {
     if (now < this.settleUntil || dt > 220 || dt < 2) return this.tier;
     this.elapsed += dt;
     this.frames++;
+    if (dt > 17) this.missed++;
     if (dt > 20) this.late++;
     if (dt > 32) this.severe++;
     // A sudden lighting hit can double the frame time. Respond before a
@@ -113,7 +120,10 @@ export class AdaptiveQuality {
     if (this.elapsed >= 900 || this.severe >= 3) {
       const previous = this.tier;
       const mean = this.elapsed / this.frames;
-      if (this.severe >= 3 || mean > 17.05 || (this.late >= 3 && this.late > this.frames * 0.025)) {
+      // Keep repeated small misses visible even on a 120+ Hz display where the
+      // mean can be very low. Leave room for fractional-refresh timestamps.
+      const uneven = this.missed >= 4 && this.missed > this.frames * 0.05;
+      if (uneven || this.severe >= 3 || mean > 17.05 || (this.late >= 3 && this.late > this.frames * 0.025)) {
         if (this.tier > 0) {
           this.tier--;
           this.cooldown = this.retryDelay;
@@ -122,7 +132,7 @@ export class AdaptiveQuality {
         this.fast = 0;
       } else if (this.cooldown > 0) {
         this.cooldown--;
-      } else if ((mean < 13.8 || (this.tier < 2 && mean < 16.87)) && this.late <= 1) {
+      } else if ((mean < 13.8 || (this.tier < 2 && mean < 16.87)) && this.late <= 1 && this.missed <= 2) {
         // Recover from transient load on refresh-limited displays. Cinema
         // needs measured headroom. Delay repeat upgrades on weaker devices.
         if (++this.fast >= 4) {
@@ -132,7 +142,7 @@ export class AdaptiveQuality {
       } else this.fast = 0;
       // Exclude the render-target reallocation that follows a tier change.
       if (this.tier !== previous) this.settleUntil = now + 180;
-      this.elapsed = this.frames = this.late = this.severe = 0;
+      this.elapsed = this.frames = this.late = this.missed = this.severe = 0;
     }
     return this.tier;
   }

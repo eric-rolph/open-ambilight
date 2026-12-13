@@ -1,3 +1,4 @@
+import { validateExecutors, scaleTake, type Executor, type TakeEvent } from './executors';
 import { type EffectClip, validateEffects, scaleEffects } from './fx';
 import { type SetPiece, validateSet } from './scenic';
 import { housePaths } from './aerial';
@@ -142,6 +143,8 @@ export interface Cue {
   focus: Record<string, { pan: number; tilt: number }>;
 }
 export interface Show {
+  executors?: Executor[];
+  take?: TakeEvent[];
   effects?: EffectClip[];
   set?: SetPiece[];
   format: 'open-ambilight/6';
@@ -234,6 +237,12 @@ export function validateShow(s: Show): Show {
   validateRig(s.fixtures, s.venue);
   if (s.effects !== undefined) validateEffects(s.effects, s.duration);
   if (s.set !== undefined) validateSet(s.set, s.venue);
+  validateCueStack(s);
+  if (s.executors !== undefined || s.take !== undefined) validateExecutors(s);
+  return s;
+}
+
+export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; duration: number }) {
   const fixtureIds = new Set(s.fixtures.map((f) => f.id));
   const unique = (xs: { id: string }[]) =>
     xs.every((x) => stringIn(x.id, 128)) && new Set(xs.map((x) => x.id)).size === xs.length;
@@ -284,7 +293,6 @@ export function validateShow(s: Show): Show {
         throw Error(`Check the layers in cue ${i + 1}.`);
     }
   });
-  return s;
 }
 
 // Replacing a patch should keep recorded focus for fixtures that retained their IDs.
@@ -292,12 +300,16 @@ export function mergeRig(s: Show, list: Fixture[], venue = s.venue): Show {
   validateRig(list, venue);
   const ids = new Set(list.map((f) => f.id));
   const scenic = s.scenic && s.fixtures.some((f) => ids.has(f.id));
-  const cues = s.cues.map((c) => ({
+  const trim = (c: Cue) => ({
     ...c,
     layers: c.layers.map((l) => (l.mask ? { ...l, mask: l.mask.filter((id) => ids.has(id)) } : l)),
     focus: Object.fromEntries(Object.entries(c.focus).filter(([id]) => ids.has(id))),
-  }));
-  return { ...s, fixtures: list, venue, scenic, cues };
+  });
+  const cues = s.cues.map(trim);
+  const updates = s.executors
+    ? { executors: s.executors.map((x) => ({ ...x, steps: x.steps.map(trim) })) }
+    : {};
+  return { ...s, fixtures: list, venue, scenic, cues, ...updates };
 }
 export function fixtureNumbers(mask: string[], fixtures: Fixture[]) {
   const ids = new Set(mask),
@@ -327,6 +339,7 @@ export function fitToTrack(show: Show, duration: number) {
   if (!numberIn(duration, 1, 86400)) return;
   const scale = duration / show.duration;
   if (show.effects) show.effects = scaleEffects(show.effects, scale);
+  if (show.take) show.take = scaleTake(show.take, scale, duration);
   for (const c of show.cues) c.time = Math.min(duration - 1e-8, c.time * scale);
   show.duration = duration;
 }

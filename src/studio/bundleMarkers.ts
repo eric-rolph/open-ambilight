@@ -1,5 +1,6 @@
 import { validateEffects } from './fx';
-import { numberIn, type Show } from './model';
+import { fixtureNumbers, numberIn, validateShow, type Show } from './model';
+import { modes, mixes, pageSize } from './executors';
 
 function clips(show: Show) {
   if (!numberIn(show.duration, 1, 86400) || !numberIn(show.bpm, 40, 240))
@@ -17,6 +18,51 @@ function csv(header: string, rows: (string | number)[][]) {
     return '"' + prefix + v.replaceAll('"', '""') + '"';
   };
   return '\uFEFF' + [header, ...rows.map((row) => row.map(quote).join(',')), ''].join('\r\n');
+}
+
+/** Passive crew sheet. Include counts for recorded takes, never an event stream. */
+export function playbacksCsv(show: Show): string {
+  validateShow(show);
+  const counts = new Map<string, number>();
+  for (const { executor } of show.take ?? []) counts.set(executor, (counts.get(executor) ?? 0) + 1);
+  const numbers = new Map(show.fixtures.map((fixture, i) => [fixture.id, i + 1]));
+  const bank = [...(show.executors ?? [])].sort((a, b) => a.slot - b.slot);
+  return csv(
+    'Page,Slot,Playback,Mode,Beats per step,Level (%),Attack (s),Release (s),Blend,Motion,Exclusive group,Step,Scene,Layer targets,Focus (pan / tilt),Notes,Take events per playback',
+    bank.flatMap((x) =>
+      x.steps.map((cue, i) => [
+        Math.ceil(x.slot / pageSize),
+        x.slot,
+        x.name,
+        modes[x.mode],
+        x.mode === 'manual' ? '' : x.beat,
+        Number((x.level * 100).toFixed(3)),
+        x.attack,
+        x.release,
+        mixes[x.blend],
+        x.motion ? 'Yes' : 'No',
+        x.exclusive || '',
+        i + 1,
+        cue.name,
+        cue.layers
+          .map((layer) => {
+            const target =
+              layer.mask === undefined
+                ? layer.target
+                : layer.mask.length
+                  ? '#' + fixtureNumbers(layer.mask, show.fixtures)
+                  : 'none';
+            return (layer.enabled ? '' : '[Muted] ') + layer.name + ' → ' + target;
+          })
+          .join(' | '),
+        Object.entries(cue.focus)
+          .map(([id, aim]) => '#' + numbers.get(id) + ' ' + aim.pan + '° / ' + aim.tilt + '°')
+          .join(' | '),
+        cue.notes,
+        counts.get(x.id) ?? 0,
+      ]),
+    ),
+  );
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');

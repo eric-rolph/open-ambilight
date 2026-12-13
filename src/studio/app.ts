@@ -43,6 +43,11 @@ import { aimAtPoint, isLamp } from './heads';
 import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
 import { openFxPanel } from './fxPanel';
 import { scoreFx } from './fxScore';
+import { PlaybackDesk } from './executorPanel';
+import { designSongPage } from './songPlaybacks';
+import { generatePage } from './executorDesign';
+import { scaleTake } from './executors';
+import { PlaybackRack, auditionExecutor } from './executorRuntime';
 import { scaleEffects } from './fx';
 import { openPackages } from './packagePanel';
 import { openSetEditor } from './scenicEditor';
@@ -124,7 +129,8 @@ function outputError(m: string) {
 // The worked example gets an independent autosave, including subsequent edits.
 const options = new URLSearchParams(location.search);
 const exampleType = options.get('show');
-const festival = exampleType === 'festival' || exampleType === 'effects';
+const deskExample = exampleType === 'desk';
+const festival = deskExample || exampleType === 'festival' || exampleType === 'effects';
 const example = isStudy(exampleType) || festival || exampleType === 'strip' || exampleType === 'storm';
 const autoBenchmark = festival && options.get('bench') === '1';
 const projectKey = autoBenchmark
@@ -146,7 +152,7 @@ function boot() {
     const map = demoMap(rig.duration, rig.bpm);
     const score = musicScore('prism', 0, rig.bpm, map.moments, groups);
     rig.cues = stageMap(map, score, { ...initialDirection, rainbow: 'finale' }, groups);
-    if (exampleType === 'effects') {
+    if (exampleType === 'effects' || deskExample) {
       rig.name = 'Nightfall · Sky bloom';
       rig.effects = scoreFx(rig, 'festival', map);
       const v = rig.venue;
@@ -178,6 +184,15 @@ function boot() {
           },
         ];
       });
+    }
+    if (deskExample) {
+      rig.name = 'Nightfall · Live desk';
+      rig.executors = (['festival', 'club', 'theatre', 'winter'] as const).flatMap((style, i) =>
+        generatePage(rig, style, i + 1),
+      );
+      const page = designSongPage(rig, 5);
+      rig.executors.push(...page.executors);
+      rig.take = page.take;
     }
     return validateShow(rig);
   }
@@ -239,6 +254,76 @@ let msc: { device: number; list: string; since: number } | undefined;
 const trackTime = () => (chase ? chase.position(s.duration) : (audio.time / audio.duration) * s.duration);
 const playAt = (t: number) => audio.seek((t / s.duration) * audio.duration);
 const val = (key: string) => dialog.querySelector<HTMLInputElement>(`[data-key="${key}"]`)!.value;
+const playbacks = new PlaybackDesk({
+  show: () => s,
+  cue: () => looks.overlay(cue()),
+  time: trackTime,
+  live: () => mode === 'live' && !deskInput.active,
+  available: () => !deskInput.active && !auditionPlan,
+  followable: () => audio.seekable && !chase && !audio.loading,
+  editable: () => {
+    notLive();
+    if (chase || auditionPlan) throw Error('Close the preview and stop timecode before editing.');
+  },
+  seek: (t) => {
+    if (audio.seekable) {
+      playAt(t);
+      dirty = true;
+    }
+  },
+  start: async () => {
+    cancelLaunch();
+    follow = true;
+    previous = undefined;
+    looks.release(true);
+    solo = undefined;
+    await audio.play();
+    if (!audio.playing) throw Error('Start audio playback and try again.');
+    inspectors();
+    transport();
+  },
+  delay: () => (audio.playing ? launchDelay(launch, analysis, audio.bpm) : 0),
+  dirty: () => {
+    dirty = true;
+  },
+  save: (next) => {
+    notLive();
+    s = history.show = validateShow(next);
+    commit();
+  },
+  previewPage: (fn) => previewDesk(() => ({ ...fn(), fixture: -1, camera: 'current' })),
+  audition: (draft, x, step) =>
+    previewDesk(() => ({
+      show: draft,
+      index: current,
+      at: trackTime(),
+      fixture: -1,
+      running: true,
+      camera: 'current',
+      executor: x.slot,
+      executorStep: step(),
+    })),
+});
+function previewDesk(fn: ReturnType<typeof openAssistant>) {
+  graphics.close();
+  delete root.dataset.drawer;
+  const { view, yaw, elevation, zoom, plan } = scene;
+  originalCamera = { view, yaw, elevation, zoom, plan };
+  auditionPlan = fn;
+  dialog.addEventListener(
+    'close',
+    () => {
+      auditionPlan = undefined;
+      rehearsal = undefined;
+      scene.prepare(s.fixtures);
+      Object.assign(scene, originalCamera);
+      stageViews();
+      transport();
+      dirty = true;
+    },
+    { once: true },
+  );
+}
 function safe(action: () => unknown) {
   try {
     Promise.resolve(action()).catch(failed);
@@ -260,6 +345,7 @@ function notLive() {
   if (locked()) throw Error('Disconnect the output before changing the rig or replacing the show.');
 }
 function resetScene() {
+  playbacks.leave();
   endDirection();
   stopMidi();
   looks.release(true);
@@ -388,6 +474,7 @@ function inspectors() {
     const { left, right } = panel.live(s, current, solo, launch, looks);
     byId('left').innerHTML = left;
     byId('right').innerHTML = right;
+    playbacks.updateToggle();
     liveText();
   }
   lockRig();
@@ -451,12 +538,14 @@ function render() {
     btn('closePanels', 'Box', 'Stage') +
     btn('right', 'PanelRight', mode === 'conduct' ? 'Direction' : mode === 'live' ? 'Faders' : 'Inspector');
   if (!director) byId('timeline').innerHTML = timeline(s, current);
+  playbacks.render();
   dirty = true;
 }
 function switchMode(next: typeof mode) {
   graphics.close();
   if (next !== mode) {
     if (mode === 'live') {
+      playbacks.leave();
       stopMidi();
       looks.release(true);
     }
@@ -655,12 +744,14 @@ function closeConsole() {
   render();
 }
 async function previewConsole() {
+  if (playbacks.rehearsing) throw Error('Finish the rehearsal first.');
   notLive();
   if (!isLauncher()) throw Error('Open local Studio to preview a desk.');
   if (!patch.valid || !s.fixtures.length) throw Error(patch.errors[0] || 'Patch some fixtures first.');
   if (audio.loading) throw Error('Wait for the audio source to finish loading.');
   dialog.close();
   try {
+    playbacks.reset();
     const starting = deskInput.start();
     root.classList.add('monitoring');
     render();
@@ -677,6 +768,8 @@ async function previewConsole() {
   }
 }
 async function connect(verified = false) {
+  if (playbacks.running) throw Error('Stop recording or replay and release all playbacks before connecting.');
+  if (auditionPlan) throw Error('Finish the preview before connecting.');
   if (msc) throw Error('Stop the MSC preview in MIDI input before connecting an output.');
   if (locked()) return;
   if (!s.fixtures.length) throw Error('Add fixtures before connecting.');
@@ -720,6 +813,7 @@ function performBlackout() {
   header();
   stageViews();
   if (blackout) {
+    playbacks.blackout();
     cancelLaunch();
     send();
   }
@@ -736,6 +830,7 @@ function send() {
       audio.source === 'demo' &&
       !deskInput.active &&
       !auditionPlan &&
+      !playbacks.running &&
       s.master > 0 &&
       !midiDevices.size &&
       !media.active &&
@@ -916,8 +1011,13 @@ function update(el: HTMLInputElement, final: boolean) {
 const midiDevices = new Map<string, MIDIInput>();
 let access: MIDIAccess | undefined;
 let availableMidi: MIDIInput[] = [];
+let playbackChannel = 0;
 function midiEvent(e: MIDIMessageEvent) {
   if (!e.data || mode !== 'live') return;
+  if (playbackChannel) {
+    playbacks.midi(e.data, playbackChannel);
+    return;
+  }
   if (msc) {
     if (
       locked() ||
@@ -951,7 +1051,12 @@ function midiEvent(e: MIDIMessageEvent) {
   }
 }
 function stopMidi() {
-  midiDevices.forEach((input) => (input.onmidimessage = null));
+  if (playbackChannel) playbacks.releaseHeld();
+  playbackChannel = 0;
+  midiDevices.forEach((input) => {
+    input.onmidimessage = null;
+    input.onstatechange = null;
+  });
   midiDevices.clear();
   msc = undefined;
   if (chase) {
@@ -986,6 +1091,10 @@ async function midi() {
         ),
       )}
       ${btn('listen', 'Keyboard', 'Use notes and faders', 'Use notes and faders', 'box')}
+      <h3>Playback page</h3>
+      <p>On the visible page, notes 36–43 launch, 44–51 hold full and 52–59 release. CC 20–27 set playback levels. Choose a dedicated MIDI channel.</p>
+      ${field('Channel', input('playbackChannel', playbackChannel || 1, 'Playback MIDI channel', 1, 16, 1))}
+      ${btn('playbackMidi', 'SlidersHorizontal', 'Use playback controls', 'Use playback controls', 'box')}
       <h3>MIDI timecode</h3>
       <p>Follow forward quarter frames for cues and motion. Select a live audio input first for music response. Local playback pauses. A stopped sender holds the last time. Leaving Live stops MIDI.</p>
       ${field('Show starts at (seconds)', input('mtcStart', chase?.offset ?? 0, 'Timecode start in seconds', 0, 86399.999, 0.001))}
@@ -1023,12 +1132,24 @@ function refreshLiveLooks() {
 const mediaTime = () => director?.timebase ?? (chase ? trackTime() : audio.time);
 let auditionPlan: ReturnType<typeof openAssistant> | undefined;
 let rehearsal:
-  | { engine: ShowEngine; show: Show; camera: string; demo?: Nightfall; frozen?: AudioAnalysisFrame }
+  | {
+      engine: ShowEngine;
+      show: Show;
+      camera: string;
+      started?: number;
+      slot?: number;
+      recording?: PlaybackRack;
+      demo?: Nightfall;
+      frozen?: AudioAnalysisFrame;
+    }
   | undefined;
 let originalCamera: Pick<Stage, 'view' | 'yaw' | 'elevation' | 'zoom' | 'plan'>;
 function assistantStage(now: number, t: number) {
   const relative = director ? director.seconds / Math.max(1, director.duration) : t / s.duration;
-  const { show, at, index, fixture, camera, running } = auditionPlan!(now, relative);
+  const { show, at, index, fixture, camera, running, executor, executorStep, replayTake } = auditionPlan!(
+    now,
+    relative,
+  );
   if (!rehearsal || rehearsal.show !== show) {
     const engine = new ShowEngine();
     engine.prepare(show.fixtures);
@@ -1059,7 +1180,24 @@ function assistantStage(now: number, t: number) {
     rehearsal.demo?.analysis((at * NIGHTFALL_LENGTH) / show.duration, audio.sensitivity) ??
     rehearsal.frozen ??
     analysis;
+  const bus = executor && show.executors?.find((x) => x.slot === executor);
+  if (rehearsal.slot !== executor) {
+    rehearsal.slot = executor;
+    rehearsal.started = now;
+  }
   const f = rehearsal.engine.render({
+    executors: replayTake
+      ? (rehearsal.recording ??= new PlaybackRack()).read(show, at)
+      : bus
+        ? [
+            auditionExecutor(
+              bus,
+              show.bpm,
+              running ? (now - (rehearsal.started ?? now)) / 1000 : at,
+              executorStep,
+            ),
+          ]
+        : undefined,
     show,
     cue: target,
     previous: show.cues[index - 1],
@@ -1086,8 +1224,11 @@ function editProduction(task: 'fx' | 'buildSet' | 'packages') {
         ...snapshot,
         bpm: clamp(source!.bpm, 40, 240),
         effects: scaleEffects(s.effects, snapshot.duration / s.duration),
+        take: scaleTake(s.take, snapshot.duration / s.duration, snapshot.duration),
       })
-    : s;
+    : mode === 'live'
+      ? playbacks.materialize()
+      : s;
   const stamp = JSON.stringify(s);
   const at = source?.seconds ?? trackTime();
   const apply = (next: Show, whole = false) => {
@@ -1192,10 +1333,13 @@ function assist() {
         ...s,
         cues: snapshot.cues,
         effects: scaleEffects(s.effects, snapshot.duration / s.duration),
+        take: scaleTake(s.take, snapshot.duration / s.duration, snapshot.duration),
         duration: snapshot.duration,
         bpm: clamp(source!.bpm, 40, 240),
       })
-    : s;
+    : mode === 'live'
+      ? playbacks.materialize()
+      : s;
   const index = source ? cueAt(show.cues, source.seconds) : current;
   const ref = source
     ? Math.max(
@@ -1251,7 +1395,11 @@ function assist() {
       layerIndex = position.layer;
       selected = s.fixtures[position.fixture]?.id ?? '';
       if (selected) opened.add(s.fixtures[position.fixture].group);
-      switchMode('design');
+      const programmed = plan.steps.findLast((step) => step.executor)?.executor;
+      if (programmed) {
+        playbacks.focusSlot(programmed);
+        switchMode('live');
+      } else switchMode('design');
       commit(true, true);
       toast(
         'Applied ' +
@@ -1303,6 +1451,7 @@ function refine() {
         duration,
         bpm,
         effects: scaleEffects(s.effects, duration / s.duration),
+        take: scaleTake(s.take, duration / s.duration, duration),
       });
       if (director) {
         if (director.map && !director.scanIssue) audio.adoptGrid(bpm, director.map.offset);
@@ -1324,6 +1473,35 @@ function refine() {
 async function act(action: string) {
   const [a, v] = action.split(':'),
     i = Number(v);
+  if (playbacks.rehearsing) {
+    const controls = [
+      'black',
+      'fog',
+      'camera',
+      'view',
+      'plan',
+      'resetCamera',
+      'angle',
+      'expand',
+      'right',
+      'left',
+      'closePanels',
+      'close',
+      'play',
+      'muteAudio',
+      'loop',
+      'monitor',
+      'stopMidi',
+    ];
+    if (playbacks.recording)
+      controls.push('go', 'next', 'back', 'follow', 'hold', 'releaseAll', 'releaseLook', 'buskColor');
+    if (!controls.includes(a))
+      throw Error(
+        playbacks.recording
+          ? 'Stop recording before changing shows, modes or inputs.'
+          : 'Stop replay or press Esc before changing the show.',
+      );
+  }
   if (
     deskInput.active &&
     !['stopConsole', 'camera', 'angle', 'view', 'plan', 'fog', 'resetCamera', 'black', 'close'].includes(a)
@@ -1358,6 +1536,7 @@ async function act(action: string) {
       'black',
       'connect',
       'listen',
+      'playbackMidi',
       'locate',
       'msc',
       'chase',
@@ -1365,6 +1544,8 @@ async function act(action: string) {
   )
     dialog.close();
   switch (a) {
+    case 'playbackToggle':
+      return playbacks.toggle();
     case 'close':
       return;
     case 'fx':
@@ -1463,6 +1644,9 @@ async function act(action: string) {
       toast(s.name + ' · ' + s.cues.length + ' editable cues');
       return;
     }
+    case 'deskExample':
+      notLive();
+      return location.assign('./?show=desk&at=41');
     case 'effectsExample':
       notLive();
       return location.assign('./?show=effects&at=41');
@@ -1486,7 +1670,7 @@ async function act(action: string) {
       notLive();
       return load('show', '.json');
     case 'save':
-      download(s.name + '.show.json', JSON.stringify(s, null, 2));
+      download(s.name + '.show.json', JSON.stringify(mode === 'live' ? playbacks.materialize() : s, null, 2));
       return;
     case 'files':
       return menus.files();
@@ -1529,6 +1713,7 @@ async function act(action: string) {
     case 'chase':
     case 'locate':
     case 'msc':
+    case 'playbackMidi':
     case 'listen': {
       let device = availableMidi[Number(val('midiPort'))];
       if (
@@ -1538,6 +1723,9 @@ async function act(action: string) {
         access?.inputs.get(device.id) !== device
       )
         throw Error('Input disconnected. Reopen MIDI input.');
+      const channel = Number(val('playbackChannel'));
+      if (a === 'playbackMidi' && (!Number.isInteger(channel) || channel < 1 || channel > 16))
+        throw Error('Choose MIDI channel 1–16.');
       const offset = Number(val('mtcStart'));
       if (
         (a === 'chase' || a === 'locate') &&
@@ -1572,6 +1760,7 @@ async function act(action: string) {
       }
       const position = trackTime();
       stopMidi();
+      if (a === 'playbackMidi') playbackChannel = channel;
       if (a === 'msc') {
         msc = { device: Number(id), list, since: performance.now() };
         cancelLaunch();
@@ -1588,6 +1777,13 @@ async function act(action: string) {
       transport();
       midiDevices.set(device.id, device);
       device.onmidimessage = midiEvent;
+      device.onstatechange = () => {
+        if (device.state === 'disconnected' && midiDevices.get(device.id) === device) {
+          stopMidi();
+          transport();
+          toast('MIDI input disconnected.');
+        }
+      };
       dialog.close();
       toast('Listening to ' + device.name);
       return;
@@ -1705,7 +1901,7 @@ async function act(action: string) {
     case 'aiWrite':
       return director?.design(true);
     case 'preflight':
-      return openPreflight(s, patch, !locked() && !chase);
+      return openPreflight(mode === 'live' ? playbacks.materialize() : s, patch, !locked() && !chase);
     case 'assist':
       return assist();
     case 'refine':
@@ -1722,6 +1918,7 @@ async function act(action: string) {
         duration,
         bpm,
         effects: scaleEffects(s.effects, duration / s.duration),
+        take: scaleTake(s.take, duration / s.duration, duration),
       });
       const position = director.seconds;
       if (director.map && !director.scanIssue) audio.adoptGrid(bpm, director.map.offset);
@@ -1935,7 +2132,7 @@ async function act(action: string) {
       if (f) {
         notLive();
         s.fixtures.splice(s.fixtures.indexOf(f), 1);
-        for (const c of s.cues) {
+        for (const c of [...s.cues, ...(s.executors ?? []).flatMap((x) => x.steps)]) {
           delete c.focus[f.id];
           for (const l of c.layers) if (l.mask) l.mask = l.mask.filter((id) => id !== f.id);
         }
@@ -2102,6 +2299,16 @@ document.addEventListener('focusin', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (
+    !dialog.open &&
+    e.target instanceof HTMLInputElement &&
+    e.target.type === 'range' &&
+    e.target.closest('#playbacks, #pb-hud') &&
+    playbacks.key(e)
+  ) {
+    e.preventDefault();
+    return;
+  }
+  if (
     e.target instanceof HTMLElement &&
     e.target.matches('input,textarea,select,[contenteditable]') &&
     !(
@@ -2111,6 +2318,10 @@ document.addEventListener('keydown', (e) => {
   )
     return;
   if (dialog.open && e.key.toLowerCase() !== 'b') return;
+  if (playbacks.key(e)) {
+    e.preventDefault();
+    return;
+  }
   if (e.key === 'Escape') {
     if (graphics.close()) return;
     if (deskInput.active) return closeConsole();
@@ -2295,14 +2506,19 @@ function rendered(now: number) {
   graphics.update(
     now,
     ++totalFrames,
-    !!(audio.playing || chase || deskInput.active),
+    !!(audio.playing || chase || deskInput.active || playbacks.running),
     s.fixtures.length,
     patch.pixels,
   );
 }
 function tick(now: number) {
   requestAnimationFrame(tick);
-  if ((!audio.playing && !chase && !deskInput.active) || mode === 'patch' || mode === 'cues') graphics.idle();
+  if (
+    (!audio.playing && !chase && !deskInput.active && !playbacks.running) ||
+    mode === 'patch' ||
+    mode === 'cues'
+  )
+    graphics.idle();
   const t = trackTime();
   analysis = chase && audio.seekable ? EMPTY_AUDIO_ANALYSIS : audio.tick(director?.live);
   const mtcLabel = chase?.label(now, s.duration);
@@ -2319,6 +2535,8 @@ function tick(now: number) {
     assistantStage(now, t);
     return;
   }
+  const executors = mode === 'live' && !deskInput.active ? playbacks.frame(t) : undefined;
+  const moving = !!(audio.playing || chase || executors?.length);
   if (deskInput.active) {
     const signal = byId('consoleSignal');
     if (signal && signal.textContent !== deskInput.status) signal.textContent = deskInput.status;
@@ -2382,14 +2600,15 @@ function tick(now: number) {
       time: director ? director.timebase : chase ? t : audio.time,
       fxTime: director?.seconds ?? t,
       cueAge: director?.age,
-      motionTime: audio.playing || chase ? now / 1000 : undefined,
+      executors,
+      motionTime: moving ? now / 1000 : undefined,
       audio: analysis,
       blackout,
       solo,
     });
     if (media.active) media.apply(frame, s, mediaTime(), audio.playing || !!chase, blackout, solo);
     if (mode === 'design' || mode === 'live' || mode === 'conduct') {
-      scene.render(s, frame, selected, blackout, audio.playing || chase ? now : 0);
+      scene.render(s, frame, selected, blackout, moving ? now : 0);
       rendered(now);
     }
     dirty = false;
@@ -2406,7 +2625,7 @@ function tick(now: number) {
     fps = Math.round((frames * 1000) / (now - lastSecond));
     lastSecond = now;
     frames = 0;
-    graphics.rate(audio.playing || chase || deskInput.active ? fps + ' fps' : 'Paused');
+    graphics.rate(audio.playing || chase || deskInput.active || playbacks.running ? fps + ' fps' : 'Paused');
     byId('bpm').textContent = Math.round(director?.bpm || audio.bpm || s.bpm) + ' BPM';
     byId('sync').textContent = connection
       ? connection + ' · ' + (dmx.connected ? dmx.fps : strip.fps) + ' fps'
@@ -2434,10 +2653,12 @@ if (example) {
   }
 }
 if (location.hash === '#director') switchMode('conduct');
+else if (deskExample) switchMode('live');
 else render();
 if (autoBenchmark) graphics.start(audio.playing);
 requestAnimationFrame(tick);
 window.addEventListener('pagehide', (event) => {
+  playbacks.leave();
   endDirection();
   media.clear();
   if (event.persisted && audio.seekable) audio.pause();

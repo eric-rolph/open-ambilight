@@ -1,0 +1,258 @@
+import type { Executor, ExecutorFrame, TakeEvent } from './executors';
+import { maxTake } from './executors';
+import { clamp, type Show } from './model';
+export type EventType = TakeEvent['action'];
+type Run = {
+  x: Executor;
+  born: number;
+  step: number;
+  since: number;
+  prior?: number;
+  priorSince?: number;
+  latched: boolean;
+  pressed: boolean;
+  origin: number;
+  off?: { at: number; from: number };
+};
+export interface PlaybackStatus {
+  level: number;
+  output: number;
+  step: number;
+  progress: number;
+  on: boolean;
+  tail: boolean;
+  bump: boolean;
+  queued: boolean;
+}
+const span = (x: Executor, bpm: number) => (60 * x.beat) / bpm;
+const ramp = (dt: number, len: number) => (len ? clamp(dt / len) : 1);
+const strength = (r: Run, t: number, level: number) => {
+  if (r.off) return r.off.from * (1 - ramp(t - r.off.at, r.x.release));
+  if (r.pressed) return 1;
+  return level * (r.origin + (1 - r.origin) * ramp(t - r.born, r.x.attack));
+};
+function indexAt(r: Run, t: number, bpm: number) {
+  const n = r.x.steps.length;
+  if (r.x.mode === 'manual')
+    return { step: r.step, prior: r.prior, age: Math.max(0, t - r.since), progress: 0 };
+  const len = span(r.x, bpm);
+  const pos = Math.max(0, ((r.off?.at ?? t) - r.born) / len);
+  const k = Math.min(r.x.mode === 'once' ? n - 1 : Infinity, Math.floor(pos + 1e-8));
+  return {
+    step: k % n,
+    prior: k ? (k - 1) % n : undefined,
+    age: Math.max(0, t - r.born - k * len),
+    progress: clamp(pos - k),
+  };
+}
+function frame(r: Run, t: number, level: number, bpm: number): ExecutorFrame {
+  const { step, prior, age } = indexAt(r, t, bpm);
+  const x = r.x,
+    cue = x.steps[step];
+  const fade = x.mode === 'manual' ? cue.fade : Math.min(cue.fade, span(x, bpm));
+  return {
+    cue,
+    previous: prior === undefined ? undefined : x.steps[prior],
+    mix: prior === undefined ? 1 : ramp(age, fade),
+    level: strength(r, t, level),
+    time: Math.max(0, t - r.born),
+    cueAge: age,
+    previousAge: x.mode === 'manual' ? t - (r.priorSince ?? r.since) : age + span(x, bpm),
+    blend: x.blend,
+    motion: x.motion,
+  };
+}
+export function auditionExecutor(x: Executor, bpm: number, t: number, which?: number): ExecutorFrame {
+  const exact = which !== undefined || x.mode === 'manual';
+  const index = clamp((which ?? 1) - 1, 0, x.steps.length - 1);
+  if (exact)
+    return {
+      cue: x.steps[index],
+      mix: 1,
+      level: x.level,
+      time: t,
+      cueAge: t,
+      blend: x.blend,
+      motion: x.motion,
+    };
+  const d = x.steps.length * span(x, bpm);
+  const r: Run = { x, step: 0, born: 0, since: 0, origin: 1, pressed: false, latched: true };
+  return frame(r, x.mode === 'once' ? t % d : t, x.level, bpm);
+}
+/** All times in seconds. Manual performance and deterministic replay share the same mixer. */
+export class PlaybackRack {
+  private runs = new Map<string, Run>();
+  private levels = new Map<string, number>();
+  private waiting = new Map<string, { x: Executor; at: number }>();
+  private cursor = 0;
+  private last = -1;
+  private source?: TakeEvent[];
+  private seen?: Executor[];
+  private tempo = 0;
+  get occupied() {
+    return this.runs.size > 0 || this.waiting.size > 0;
+  }
+  get count() {
+    return this.runs.size;
+  }
+  get queued() {
+    return this.waiting.size;
+  }
+  level(x: Executor) {
+    return this.levels.get(x.id) ?? x.level;
+  }
+  status(x: Executor, t: number, bpm: number): PlaybackStatus {
+    const r = this.runs.get(x.id);
+    const level = this.level(x);
+    const step = r ? indexAt(r, t, bpm) : { step: 0, progress: 0 };
+    return {
+      level,
+      step: step.step,
+      progress: step.progress,
+      on: !!r?.latched,
+      tail: !!r?.off,
+      bump: !!r?.pressed,
+      queued: this.waiting.has(x.id),
+      output: r ? strength(r, t, level) : 0,
+    };
+  }
+  reset() {
+    this.runs.clear();
+    this.waiting.clear();
+    this.levels.clear();
+    this.source = this.seen = undefined;
+    this.cursor = 0;
+    this.last = -1;
+    this.tempo = 0;
+  }
+  queue(x: Executor, at: number) {
+    if (this.waiting.delete(x.id)) return false;
+    this.waiting.set(x.id, { x, at });
+    return true;
+  }
+  cancel() {
+    this.waiting.clear();
+  }
+  private end(r: Run, t: number) {
+    if (r.off) return;
+    const from = strength(r, t, this.level(r.x));
+    r.pressed = r.latched = false;
+    if (!from || !r.x.release) this.runs.delete(r.x.id);
+    else r.off = { at: t, from };
+  }
+  private expire(t: number, bpm: number) {
+    for (const r of this.runs.values()) {
+      if (!r.off && r.x.mode === 'once' && !r.pressed) {
+        const end = r.born + span(r.x, bpm) * r.x.steps.length;
+        if (t >= end) this.end(r, end);
+      }
+      if (r.off && r.off.at + r.x.release <= t) this.runs.delete(r.x.id);
+    }
+  }
+  change(x: Executor, action: EventType, t: number, bpm: number, value?: number) {
+    this.expire(t, bpm);
+    const prior = this.runs.get(x.id);
+    if (action === 'level') {
+      if (!Number.isFinite(value)) return;
+      this.levels.set(x.id, clamp(value!));
+      return;
+    }
+    if (action === 'off') {
+      this.waiting.delete(x.id);
+      if (prior) this.end(prior, t);
+      return;
+    }
+    if (action === 'release') {
+      if (!prior?.pressed) return;
+      if (!prior.latched) this.end(prior, t);
+      else {
+        prior.pressed = false;
+        if (x.mode === 'once' && t >= prior.born + span(x, bpm) * x.steps.length) this.end(prior, t);
+      }
+      return;
+    }
+    if (action === 'bump' && prior && !prior.off) {
+      prior.pressed = true;
+      return;
+    }
+    if (action === 'go') {
+      this.waiting.delete(x.id);
+      if (x.exclusive)
+        for (const r of this.runs.values()) {
+          if (r.x.id !== x.id && r.x.exclusive === x.exclusive) this.end(r, t);
+        }
+    }
+    let r: Run;
+    if (prior && !prior.off && x.mode === 'manual' && action === 'go') {
+      r = prior;
+      if (r.latched) {
+        r.priorSince = r.since;
+        r.prior = x.steps.length > 1 ? r.step : undefined;
+        r.step = (r.step + 1) % x.steps.length;
+      }
+      r.since = t;
+      r.latched = true;
+    } else {
+      const level = this.level(x);
+      r = {
+        x,
+        step: 0,
+        born: t,
+        since: t,
+        origin: prior && level ? clamp(strength(prior, t, level) / level) : 0,
+        pressed: action === 'bump',
+        latched: action === 'go',
+      };
+    }
+    // Recalled lanes take priority over previously launched replace and motion lanes.
+    this.runs.delete(x.id);
+    this.runs.set(x.id, r);
+  }
+  held() {
+    return [...this.runs.values()].filter((r) => r.pressed).map((r) => r.x);
+  }
+  active() {
+    return [...this.runs.values()].filter((r) => !r.off).map((r) => r.x);
+  }
+  advance(t: number, bpm: number, onGo?: (x: Executor, at: number) => void) {
+    for (const item of [...this.waiting.values()].filter((v) => v.at <= t).sort((a, b) => a.at - b.at)) {
+      this.change(item.x, 'go', item.at, bpm);
+      onGo?.(item.x, item.at);
+    }
+    this.expire(t, bpm);
+    return [...this.runs.values()].map((r) => frame(r, t, this.level(r.x), bpm));
+  }
+  /** Rebuild on seek, wrap or edits. No commands are issued to devices. */
+  read(s: Show, t: number) {
+    if (this.source !== s.take || this.seen !== s.executors || t < this.last || this.tempo !== s.bpm) {
+      this.reset();
+      this.source = s.take;
+      this.seen = s.executors;
+      this.tempo = s.bpm;
+    }
+    this.last = t;
+    while (this.source && this.cursor < this.source.length && this.source[this.cursor].at <= t) {
+      const e = this.source[this.cursor++];
+      const x = this.seen?.find((x) => x.id === e.executor);
+      if (x) this.change(x, e.action, e.at, s.bpm, e.value);
+    }
+    return this.advance(t, s.bpm);
+  }
+}
+
+export class TakeRecorder {
+  readonly events: TakeEvent[] = [];
+  constructor(readonly start: number) {}
+  append(at: number, x: Executor, action: EventType, value?: number) {
+    if (!Number.isFinite(at) || at < 0) return;
+    const last = this.events.at(-1);
+    const stamp = Math.max(last?.at ?? 0, at);
+    const event = { at: stamp, executor: x.id, action, ...(action === 'level' ? { value } : {}) };
+    if (action === 'level' && last?.action === action && last.executor === x.id && stamp - last.at < 0.025) {
+      last.value = value;
+      return;
+    }
+    if (this.events.length >= maxTake) throw Error('Recording full. The first 8,192 actions were kept.');
+    this.events.push(event);
+  }
+}

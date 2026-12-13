@@ -4,6 +4,8 @@
 
 [Classic 3D Designer](https://eric-rolph.github.io/open-ambilight-classic/#designer) includes editable homes, stages, GeoJSON footprints, LED paths and [portable scene files](docs/classic-scene-format.md). [Classic Music Director](docs/classic-music.md) brings the Studio cue engine to individual strips and 3D layouts.
 
+[Open the live desk](https://eric-rolph.github.io/open-ambilight/?show=desk&at=41) and press **Replay** to rehearse the first drop. Eight playbacks follow Nightfall’s score through 83 editable actions. Use the [playback guide](docs/live-playbacks.md) to layer your own chases, control them with MIDI and record a pass on a strip or a full rig.
+
 [Rehearse Sky bloom](https://eric-rolph.github.io/open-ambilight/?show=effects&at=41) with 400 fixtures and a [multitrack effects timeline](docs/effects-timeline.md). Press **E** to score, place and trim visual effects. Choose **Set** to [build a stage or load a mesh](docs/stage-geometry.md). **Production exchange** [shares a complete ZIP or separate rigs, scenes, effects, geometry and power schedules](docs/production-exchange.md).
 
 **New show** offers 17 starting rigs. Pick a music file for a timed performance or share PC audio to follow a live source. The hosted Show Director uses in-browser analysis. Choose **Keep these cues** to edit and export your show. The [production workflow guide](WORKFLOWS.md) describes patch exchange, venue rehearsals, live operation and current limits.

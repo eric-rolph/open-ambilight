@@ -1,0 +1,213 @@
+import { effects, groups, moves, patterns, signals, uid, blends, type Show, type Cue } from './model';
+import { makeLayer, palettes } from './presets';
+import { byId, dialog, esc, icon, open, opts, pad, type Icon } from './ui';
+import { makeExecutor, snapshot, replacePage } from './executorDesign';
+import { modes, mixes, type Executor } from './executors';
+
+const control = (
+  id: string,
+  label: string,
+  value: string | number,
+  map?: Record<string, string>,
+  min = 0,
+  max = 100,
+  step = 0.01,
+) =>
+  `<label>${esc(label)}${map ? `<select data-p="${id}">${opts(map, value)}</select>` : `<input data-p="${id}" ${typeof value === 'string' ? 'type="text" maxlength="128"' : `type="number" min="${min}" max="${max}" step="${step === 1 ? 1 : 'any'}"`} value="${esc(typeof value === 'number' ? Number(value.toFixed(4)) : value)}" required>`}</label>`;
+const action = (id: string, label: string, i: Icon, text = '') =>
+  `<button type="button" data-do="${id}" title="${esc(label)}" aria-label="${esc(label)}">${icon(i, 15)}${esc(text)}</button>`;
+const check = (id: string, name: string, value: boolean) =>
+  `<label class="pe-check"><input data-p="${id}" type="checkbox" ${value ? 'checked' : ''}>${name}</label>`;
+const names = (values: { name: string }[]) =>
+  Object.fromEntries(values.map((v, i) => [i, pad(i + 1) + ' · ' + v.name]));
+export function programSlot(
+  s: Show,
+  n: number,
+  current: Cue,
+  save: (next: Show) => void,
+  audition: (draft: Show, x: Executor, step: () => number | undefined) => void,
+) {
+  const stored = s.executors?.find((x) => x.slot === n);
+  const x = stored ? structuredClone(stored) : makeExecutor(n, [current]);
+  const draft = { ...s, executors: [...(s.executors ?? []).filter((a) => a.slot !== n), x] };
+  let step = 0,
+    layer = 0,
+    cue = 'now',
+    animate = false,
+    copy = 0;
+  open('Playback ' + pad(n) + ' · Page ' + Math.ceil(n / 8), '<form id="pb-editor"></form>');
+  dialog.classList.add('playback-editor');
+  const box = byId<HTMLFormElement>('pb-editor');
+  const free = Object.fromEntries(
+    Array.from({ length: 64 }, (_, i) => i + 1)
+      .filter((id) => !draft.executors.some((e) => e.slot === id))
+      .map((id) => [id, 'P' + Math.ceil(id / 8) + ' · ' + pad(id)]),
+  );
+  const showError = (msg: unknown) => {
+    byId('pe-error').textContent = msg instanceof Error ? msg.message : String(msg);
+  };
+  const draw = () => {
+    const c = x.steps[step],
+      l = c.layers[layer];
+    const title = stored ? 'Save playback' : 'Store playback';
+    box.innerHTML = `<div class="pe-foot"><button class="primary" type="submit">${icon('Check')}${title}</button>
+   <span>Preview only</span>${stored ? action('delete', 'Delete playback', 'Trash2') : ''}</div><div id="pe-error" role="alert"></div>
+    <div class="pe-fields">
+     ${control('x.name', 'Name', x.name)}${control('x.blend', 'Mix with stage', x.blend, mixes)}
+     ${control('x.mode', 'Step through', x.mode, modes)}${x.mode === 'manual' ? control('x.level', 'Start level (%)', Math.round(x.level * 100)) : control('x.beat', 'Beats per step', x.beat, undefined, 0.125, 64, 0.001)}
+    </div>
+    <div class="pe-fields pe-three">${control('x.attack', 'Fade in (s)', x.attack, undefined, 0, 30, 0.001)}${control('x.release', 'Fade out (s)', x.release, undefined, 0, 30, 0.001)}
+     ${x.mode === 'manual' ? control('x.exclusive', 'Exclusive', x.exclusive, { 0: 'Off', ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, 'Group ' + (i + 1)])) }) : control('x.level', 'Start level (%)', Math.round(x.level * 100))}
+    </div>
+    <div class="pe-fields">${check('x.motion', 'Drive movement', x.motion)}${x.mode === 'manual' ? '' : control('x.exclusive', 'Exclusive group · 0 off', x.exclusive, undefined, 0, 8, 1)}</div>
+    <h3>Stack · ${x.steps.length} / 32 ${x.mode === 'manual' ? '' : check('animate', 'Run in preview', animate)}</h3>
+    <div class="pe-tools">${control('step', 'Selected step', step, names(x.steps))}${action('up', 'Move step earlier', 'ArrowUp')}${action('down', 'Move step later', 'ArrowDown')}${action('drop', 'Remove step', 'Trash2')}</div>
+    <div class="pe-tools">${control('cue', 'Capture from', cue, { now: 'Current cue + live looks', ...names(s.cues) })}${action('add', 'Add cue to stack', 'Plus', 'Add')}${action('replace', 'Replace step with this cue', 'Repeat2')}</div>
+    <div class="pe-fields">${control('c.name', 'Step name', c.name)}${control('c.fade', 'Step fade (s)', c.fade, undefined, 0, 120, 0.001)}</div>
+    <h3>Step ${step + 1} · Layers ${check('l.enabled', 'Enabled', l.enabled)}</h3>
+    <div class="pe-tools">${control('layer', 'Edit layer', layer, names(c.layers))}${action('new', 'New layer', 'Plus')}${action('duplicate', 'Duplicate layer', 'Copy')}${action('remove', 'Remove layer', 'Trash2')}</div>
+    <div class="pe-fields">
+     ${control('l.target', 'Fixture group', l.target, { all: 'All fixtures', ...groups })}${control('l.effect', 'Effect', l.effect, effects)}
+     ${control('l.level', 'Level (%)', Math.round(l.level * 100))}${control('l.speed', 'Speed (×)', l.speed, undefined, 0, 4, 0.001)}
+     ${control('l.signal', 'Music input', l.signal, signals)}${control('l.amount', 'Response (%)', Math.round(l.amount * 100))}
+     ${control('l.blend', 'Layer blend', l.blend, blends)}${control('l.spread', 'Spread (%)', Math.round(l.spread * 100))}
+     ${control('palette', 'Palette', '', { ...Object.fromEntries(palettes.map((p, i) => [i, p.name])), '': 'Custom' })}
+     <div class="pe-swatches">${l.colors.map((v, i) => `<input data-p="ink.${i}" aria-label="Color ${i + 1}" type="color" value="${v}">`).join('')}</div>
+     ${x.motion ? control('l.movement', 'Movement', l.movement ?? 'auto', moves) + control('l.travel', 'Travel (%)', Math.round((l.travel ?? 0.6) * 100)) + control('l.zoom', 'Beam angle (°)', l.zoom ?? 12, undefined, 2, 60) + control('l.gobo', 'Gobo', l.gobo ?? 'open', patterns) : ''}
+    </div>
+    <details><summary>Fixture selection · ${l.mask ? l.mask.length + ' selected' : 'Whole group'}</summary>
+       <p>Choose any subset of the target group. Group changes clear this selection.</p>
+       ${action('unmask', 'Clear the selection filter', 'RotateCcw', 'Use whole group')}
+       <div class="pe-mask">${s.fixtures.map((f, i) => (l.target === 'all' || f.group === l.target || l.mask?.includes(f.id) ? check('mask.' + i, esc(f.name), !!l.mask?.includes(f.id)) : '')).join('')}</div></details>
+    <div class="pe-fields">${control('copy', 'Also store a copy', copy, { 0: 'No copy', ...free })}</div>
+    <p>GO advances manual stacks. Launching a playback in an exclusive group fades out the others in that group. Step fades apply within the stack. Saving stops all running playbacks.</p>`;
+  };
+  const validate = () => box.reportValidity();
+  box.oninput = (e) => {
+    const input = e.target as HTMLInputElement;
+    const key = input.dataset.p;
+    if (!key || !input.validity.valid) return;
+    const [owner, k] = key.split('.');
+    const c = x.steps[step],
+      l = c.layers[layer];
+    if (key === 'step') {
+      layer = 0;
+      step = Number(input.value);
+      animate = false;
+      return draw();
+    }
+    if (key === 'layer') {
+      layer = Number(input.value);
+      return draw();
+    }
+    if (key === 'cue') {
+      cue = input.value;
+      return;
+    }
+    if (key === 'animate') {
+      animate = input.checked;
+      return;
+    }
+    if (key === 'copy') {
+      copy = Number(input.value);
+      return;
+    }
+    if (key === 'palette') {
+      if (input.value) {
+        l.colors = [...palettes[Number(input.value)].colors];
+        draw();
+      }
+      return;
+    }
+    if (owner === 'mask') {
+      const id = s.fixtures[Number(k)].id;
+      l.mask = input.checked ? [...(l.mask ?? []), id] : l.mask?.filter((item) => item !== id);
+      box.querySelector('summary')!.textContent =
+        'Fixture selection · ' + (l.mask?.length ?? 0) + ' selected';
+      return;
+    }
+    if (owner === 'ink') {
+      l.colors[Number(k)] = input.value;
+      box.querySelector<HTMLSelectElement>('[data-p=palette]')!.value = '';
+      return;
+    }
+    const obj = owner === 'x' ? x : owner === 'c' ? c : l;
+    const v =
+      input.type === 'checkbox'
+        ? input.checked
+        : input.type === 'number' || k === 'exclusive'
+          ? Number(input.value) / (['level', 'amount', 'travel', 'spread'].includes(k) ? 100 : 1)
+          : input.value;
+    Object.assign(obj, { [k]: v });
+    if (k === 'target') delete l.mask;
+    if (k === 'mode') animate = false;
+    if (['mode', 'motion', 'target'].includes(k)) draw();
+  };
+  box.onclick = (e) => {
+    const a = (e.target as HTMLElement).closest<HTMLElement>('[data-do]')?.dataset.do;
+    if (!a) return;
+    try {
+      if (a === 'delete') {
+        const count = s.take?.filter((e) => e.executor === x.id).length ?? 0;
+        if (!confirm('Remove ' + x.name + (count ? ' and ' + count + ' recorded actions' : '') + '?')) return;
+        save({
+          ...s,
+          executors: s.executors!.filter((v) => v.slot !== n),
+          take: s.take?.filter((e) => e.executor !== x.id),
+        });
+        dialog.close();
+        return;
+      }
+      const c = x.steps[step],
+        l = c.layers[layer];
+      if (a === 'unmask') delete l.mask;
+      if (a === 'new' || a === 'duplicate') {
+        if (c.layers.length >= 24) throw Error('This step has 24 layers already.');
+        c.layers.push(a === 'new' ? makeLayer() : { ...structuredClone(l), id: uid() });
+        layer = c.layers.length - 1;
+      }
+      if (a === 'remove') {
+        if (c.layers.length <= 1) throw Error('Keep at least one layer.');
+        c.layers.splice(layer, 1);
+        layer = Math.max(0, layer - 1);
+      }
+      if (a === 'up' || a === 'down') {
+        const dest = step + (a === 'up' ? -1 : 1);
+        if (!x.steps[dest]) return;
+        x.steps.splice(dest, 0, ...x.steps.splice(step, 1));
+        step = dest;
+      }
+      if (a === 'drop') {
+        if (x.steps.length <= 1) throw Error('Keep at least one step.');
+        x.steps.splice(step, 1);
+        step = Math.max(0, step - 1);
+        layer = 0;
+      }
+      if (a === 'add' || a === 'replace') {
+        if (a === 'add' && x.steps.length >= 32) throw Error('Each playback holds up to 32 steps.');
+        if (a === 'add') step = x.steps.length;
+        x.steps[step] = snapshot(cue === 'now' ? current : s.cues[Number(cue)], step);
+        layer = 0;
+      }
+      x.steps.forEach((v, i) => (v.time = i));
+      animate = false;
+      draw();
+    } catch (e) {
+      showError(e);
+    }
+  };
+  box.onsubmit = (e) => {
+    e.preventDefault();
+    if (!validate()) return;
+    try {
+      const items = [x];
+      if (copy) items.push({ ...x, id: uid(), slot: copy, steps: x.steps.map(snapshot) });
+      save(replacePage(s, items));
+      dialog.close();
+    } catch (e) {
+      showError(e);
+    }
+  };
+  draw();
+  audition(draft, x, () => (animate ? undefined : step + 1));
+}
