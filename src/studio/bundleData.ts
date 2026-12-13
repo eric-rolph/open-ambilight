@@ -40,6 +40,7 @@ export type ProductionBundle = Base &
         bpm: number;
         beatOffset?: number;
         beatSha256?: string;
+        timecode?: Show['timecode'];
         master: number;
         levels: Show['levels'];
         effects?: EffectClip[];
@@ -129,6 +130,7 @@ function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBund
         bpm,
         beatOffset: show.beatOffset,
         beatSha256: show.beatSha256,
+        ...(show.timecode ? { timecode: structuredClone(show.timecode) } : {}),
         cues,
         master,
         levels,
@@ -373,7 +375,7 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
         common +
           rigFields +
           (b.kind === 'show'
-            ? ' cues duration bpm beatOffset beatSha256 master levels effects executors take library'
+            ? ' cues duration bpm beatOffset beatSha256 timecode master levels effects executors take library'
             : ''),
       );
       const fixtures = unpackRig(b),
@@ -465,6 +467,7 @@ export function nativeShow(b: Extract<ProductionBundle, { kind: 'show' }>, fixtu
     duration,
     bpm,
     ...(b.beatOffset === undefined ? {} : { beatOffset: b.beatOffset }),
+    ...(b.timecode === undefined ? {} : { timecode: structuredClone(b.timecode) }),
     ...(b.beatSha256 === undefined ? {} : { beatSha256: b.beatSha256 }),
     master,
     levels,

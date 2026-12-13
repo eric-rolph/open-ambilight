@@ -280,6 +280,7 @@ export function live(
       <div class="props">${btn('palettes', 'Layers', 'Shared palettes', 'Shared palettes (P)', 'box')}<h3>${icon('Music2')}Now playing</h3><strong id="liveCue"></strong><p id="liveNotes"></p>
       ${btn('media', 'Clapperboard', 'Pixel mapping', 'Video or image overlay', 'box')}
       ${btn('monitor', 'Monitor', 'Cue monitor', 'Open a second window for operators', 'box')}
-      ${btn('midi', 'Keyboard', 'MIDI input', 'Map MIDI keyboard and faders', 'box')}</div>`,
+      ${btn('midi', 'Keyboard', 'MIDI input', 'Map MIDI keyboard and faders', 'box')}
+      ${btn('ltc', 'AudioWaveform', 'LTC input', 'Follow line-level audio timecode', 'box')}</div>`,
   };
 }

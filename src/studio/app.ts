@@ -38,6 +38,12 @@ import { History, storeKey } from './history';
 import { parseMSC, validMSCList } from './msc';
 import { attachAtmosphere } from './atmospherePanel';
 import { MidiChase } from './chase';
+import { LtcInput } from './ltcInput';
+import { openLtcPanel } from './ltcPanel';
+import { openSync } from './syncPanel';
+import { syncStudy } from './syncDesk';
+import { fps as codeFps } from './timecode';
+import { atCode, scaleClock } from './syncClock';
 import { EMPTY_AUDIO_ANALYSIS } from '../driver/audioReactive';
 import { ShowEngine } from './engine';
 import { PreviewPanel } from './gpu/panel';
@@ -154,6 +160,7 @@ const options = new URLSearchParams(location.search);
 const exampleType = options.get('show');
 const variation =
   exampleType === 'copper' || exampleType === 'glacial' ? nightfallStudies[exampleType] : undefined;
+const syncExample = exampleType === 'sync';
 const timingExample = exampleType === 'timing';
 const motionStudy = exampleType === 'motion';
 const patchExample = exampleType === 'patch';
@@ -161,7 +168,8 @@ const balanceExample = exampleType === 'balance';
 const tourExample = exampleType === 'tour';
 const stackExample = exampleType === 'stack';
 const stackRig =
-  (stackExample || balanceExample || motionStudy || timingExample) && options.get('rig') === 'strip'
+  (stackExample || balanceExample || motionStudy || timingExample || syncExample) &&
+  options.get('rig') === 'strip'
     ? 'strip120'
     : stackExample && options.get('rig') === 'festival'
       ? 'amphitheatre'
@@ -171,6 +179,7 @@ const paletteDemo = exampleType === 'palettes' || !!variation || setExample;
 const deskExample = exampleType === 'desk';
 const festival =
   motionStudy ||
+  syncExample ||
   timingExample ||
   patchExample ||
   balanceExample ||
@@ -194,6 +203,8 @@ function boot(study = false) {
   } catch {
     toast('The previous show could not be loaded. Starting in preview.', 6000);
   }
+  if (syncExample)
+    return syncStudy(stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show));
   if (timingExample)
     return timingStudy(
       stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show),
@@ -326,7 +337,7 @@ const locked = () => Boolean(connection || connecting || deskInput.active);
 let stack: CueStack | undefined;
 let run: SetRun | undefined;
 const calls = new StackCapture();
-let chase: MidiChase | undefined;
+let chase: MidiChase | LtcInput | undefined;
 let msc: { device: number; list: string; since: number } | undefined;
 const trackTime = () => (chase ? chase.position(s.duration) : (audio.time / audio.duration) * s.duration);
 const playAt = (t: number) => audio.seek((t / s.duration) * audio.duration);
@@ -399,6 +410,8 @@ function previewDesk(fn: ReturnType<typeof openAssistant>) {
     'close',
     () => {
       auditionPlan = undefined;
+      lastSecond = performance.now();
+      frames = 0;
       rehearsal = undefined;
       scene.prepare(s.fixtures);
       Object.assign(scene, originalCamera);
@@ -1055,7 +1068,7 @@ function load(type: string, accept: string) {
 async function changeSource(source: StudioSource, v?: File | string) {
   if (stack && (calls.recording || locked()))
     throw Error('Stop recording and disconnect output before changing the stack audio.');
-  if (chase) throw Error('Stop MIDI timecode before changing the audio source.');
+  if (chase) throw Error('Stop timecode before changing the audio source.');
   if (source === 'file') toast('Decoding music and building waveform…');
   const opening = audio.select(source, v);
   // Source selection can wait on decoding or a browser permission prompt.
@@ -1405,7 +1418,7 @@ function midiEvent(e: MIDIMessageEvent) {
   if (chase) {
     const now = performance.now();
     const stamp = e.timeStamp || now;
-    if (now - stamp <= 250 && chase.receive(e.data, stamp)) dirty = true;
+    if (chase instanceof MidiChase && now - stamp <= 250 && chase.receive(e.data, stamp)) dirty = true;
     return;
   }
   if (dialog.open) return;
@@ -1440,12 +1453,57 @@ function stopMidi() {
   midiDevices.clear();
   msc = undefined;
   if (chase) {
-    if (audio.seekable) playAt(trackTime());
-    else follow = false;
-    chase = undefined;
-    dirty = true;
+    try {
+      if (audio.seekable) playAt(trackTime());
+      else follow = false;
+    } finally {
+      if (chase instanceof LtcInput) chase.close();
+      chase = undefined;
+      dirty = true;
+    }
   }
   if (run && external) header();
+}
+function ltc() {
+  const check = () => {
+    if (
+      mode !== 'live' ||
+      deskInput.active ||
+      stack ||
+      audio.loading ||
+      playbacks.rehearsing ||
+      connecting ||
+      auditionPlan
+    )
+      throw Error('Open Live and finish the current operation before using LTC input.');
+  };
+  check();
+  const show = s;
+  openLtcPanel({
+    input: chase instanceof LtcInput ? chase : undefined,
+    initial: s.timecode,
+    position: trackTime,
+    duration: () => s.duration,
+    follow: (source: LtcInput) => {
+      check();
+      if (show !== s) throw Error('Show changed. Reopen LTC input.');
+      stopMidi();
+      cancelLaunch();
+      if (audio.seekable) audio.pause();
+      chase = source;
+      follow = true;
+      previous = undefined;
+      dirty = true;
+      transport();
+      if (run) header();
+    },
+    stop: () => {
+      if (chase instanceof LtcInput) {
+        stopMidi();
+        transport();
+      }
+    },
+  });
 }
 async function midi() {
   if (!navigator.requestMIDIAccess) throw Error('Web MIDI is unavailable in this browser.');
@@ -1478,7 +1536,7 @@ async function midi() {
       ${btn('playbackMidi', 'SlidersHorizontal', 'Use playback controls', 'Use playback controls', 'box')}
       <h3>MIDI timecode</h3>
       <p>Follow forward quarter frames for cues and motion. Select a live audio input first for music response. Local playback pauses. A stopped sender holds the last time. Leaving Live stops MIDI.</p>
-      ${field('Show starts at (seconds)', input('mtcStart', chase?.offset ?? 0, 'Timecode start in seconds', 0, 86399.999, 0.001))}
+      ${field('Show starts at (seconds)', input('mtcStart', chase?.offset ?? (s.timecode ? Math.round((s.timecode.origin / codeFps(s.timecode.rate)) * 1000) / 1000 : 0), 'Timecode start in seconds', 0, 86399.999, 0.001))}
       ${btn('chase', 'Radio', 'Follow timecode', 'Follow external MIDI timecode', 'box')}
       <details ${chase?.locateId !== undefined || msc ? 'open' : ''}><summary>Full Frame &amp; Show Control</summary>
        <p>These options request MIDI SysEx access. Use one input mode at a time.</p>
@@ -1492,7 +1550,8 @@ async function midi() {
     `
         : '<p>No MIDI inputs detected.</p>'
     }
-    ${btn('stopMidi', 'CircleOff', 'Stop listening', 'Stop MIDI', 'box')}`,
+    ${btn('ltc', 'AudioWaveform', 'LTC input', 'Follow an audio timecode source', 'box')}
+    ${btn('stopMidi', 'CircleOff', 'Stop listening', 'Stop MIDI or LTC', 'box')}`,
   );
 }
 function maskDialog() {
@@ -1613,11 +1672,33 @@ function assistantStage(now: number, t: number) {
     blackout,
   });
   scene.render(show, f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0);
-  if (balancedPreview && running) rendered(now);
+  if (balancedPreview && running) {
+    rendered(now);
+    if (now - lastSecond >= 750) {
+      const rate = Math.round((frames * 1000) / (now - lastSecond)) + ' fps';
+      graphics.rate(rate);
+      const tag = document.getElementById('tc-preview-fps');
+      if (tag) tag.textContent = 'Preview ' + rate;
+      lastSecond = now;
+      frames = 0;
+    }
+  } else {
+    lastSecond = now;
+    frames = 0;
+  }
 }
 function editProduction(
   task:
-    'timing' | 'motion' | 'patchStudio' | 'balance' | 'tour' | 'fx' | 'buildSet' | 'packages' | 'palettes',
+    | 'sync'
+    | 'timing'
+    | 'motion'
+    | 'patchStudio'
+    | 'balance'
+    | 'tour'
+    | 'fx'
+    | 'buildSet'
+    | 'packages'
+    | 'palettes',
   paletteIndex?: number,
 ) {
   notLive();
@@ -1628,6 +1709,7 @@ function editProduction(
   if (
     (task === 'tour' ||
       task === 'motion' ||
+      task === 'sync' ||
       task === 'timing' ||
       task === 'patchStudio' ||
       task === 'balance') &&
@@ -1664,6 +1746,9 @@ function editProduction(
         ...snapshot,
         ...savedTiming(audio, source?.map?.offset),
         bpm: clamp(source!.bpm, 40, 240),
+        ...(s.timecode
+          ? { timecode: scaleClock(s.timecode, snapshot.duration / s.duration, snapshot.duration) }
+          : {}),
         effects: scaleEffects(s.effects, snapshot.duration / s.duration),
         take: scaleTake(s.take, snapshot.duration / s.duration, snapshot.duration),
       })
@@ -1708,23 +1793,25 @@ function editProduction(
     commit(true, true);
     if (history.saved)
       toast(
-        task === 'timing'
-          ? 'Cue timing saved · Undo restores the previous fades'
-          : task === 'motion'
-            ? 'Choreography saved · Undo restores the previous score'
-            : task === 'patchStudio'
-              ? 'Patch applied · Review before connecting. Undo restores the original rig.'
-              : task === 'balance'
-                ? 'Cue balance saved · Undo restores the previous looks'
-                : task === 'tour'
-                  ? 'Rig transferred · review the patch and focus before connecting. Undo restores the source.'
-                  : task === 'palettes'
-                    ? 'Saved palettes with Director cues'
-                    : task === 'fx'
-                      ? 'Effects timeline saved · preview only'
-                      : task === 'buildSet'
-                        ? 'Set saved'
-                        : 'Package imported · review the patch before connecting',
+        task === 'sync'
+          ? 'Timeline saved · Undo restores the previous show'
+          : task === 'timing'
+            ? 'Cue timing saved · Undo restores the previous fades'
+            : task === 'motion'
+              ? 'Choreography saved · Undo restores the previous score'
+              : task === 'patchStudio'
+                ? 'Patch applied · Review before connecting. Undo restores the original rig.'
+                : task === 'balance'
+                  ? 'Cue balance saved · Undo restores the previous looks'
+                  : task === 'tour'
+                    ? 'Rig transferred · review the patch and focus before connecting. Undo restores the source.'
+                    : task === 'palettes'
+                      ? 'Saved palettes with Director cues'
+                      : task === 'fx'
+                        ? 'Effects timeline saved · preview only'
+                        : task === 'buildSet'
+                          ? 'Set saved'
+                          : 'Package imported · review the patch before connecting',
       );
   };
   if (task === 'palettes') {
@@ -1764,6 +1851,7 @@ function editProduction(
   if (
     task === 'tour' ||
     task === 'motion' ||
+    task === 'sync' ||
     task === 'timing' ||
     task === 'patchStudio' ||
     task === 'balance'
@@ -1779,6 +1867,30 @@ function editProduction(
       title: audio.title,
     };
     const index = source ? cueAt(base.cues, at) : current;
+    if (task === 'sync') {
+      return previewDesk(
+        openSync(
+          base,
+          index,
+          (next, position) => {
+            apply(next);
+            if (!audio.playing && audio.seekable) {
+              playAt(Math.min(next.duration, position));
+              audio.pause();
+              current = cueAt(next.cues, position);
+              layerIndex = 0;
+              render();
+            }
+          },
+          {
+            ...trackSettings,
+            example: paletteIndex !== undefined,
+            demo: audio.source === 'demo' && !audio.silentClock,
+            grid: songGrid(base, audio),
+          },
+        ),
+      );
+    }
     if (task === 'timing') {
       const selectedIndex = paletteIndex !== undefined && base.cues[paletteIndex] ? paletteIndex : index;
       return previewDesk(
@@ -1919,6 +2031,9 @@ function assist() {
         ...s,
         cues: snapshot.cues,
         ...savedTiming(audio, source?.map?.offset),
+        ...(s.timecode
+          ? { timecode: scaleClock(s.timecode, snapshot.duration / s.duration, snapshot.duration) }
+          : {}),
         effects: scaleEffects(s.effects, snapshot.duration / s.duration),
         take: scaleTake(s.take, snapshot.duration / s.duration, snapshot.duration),
         duration: snapshot.duration,
@@ -2046,6 +2161,7 @@ function refine() {
         ...(director ? savedTiming(audio, director.map?.offset) : {}),
         duration,
         bpm,
+        ...(s.timecode ? { timecode: scaleClock(s.timecode, duration / s.duration, duration) } : {}),
         effects: scaleEffects(s.effects, duration / s.duration),
         take: scaleTake(s.take, duration / s.duration, duration),
       });
@@ -2193,7 +2309,7 @@ function startRun(list: SetList, index: number, player: StudioAudio, replayTakes
       if (run === session) header();
     },
     canGo: (it, automatic) => {
-      if (chase || msc) return 'Stop MIDI timecode or Show Control before changing songs.';
+      if (chase || msc) return 'Stop timecode or Show Control before changing songs.';
       if (run !== session || connecting || dialog.open || playbacks.rehearsing || deskInput.active)
         return 'Song held. Finish the current operation before GO.';
       if (automatic && (!follow || queued || blackout || document.hidden))
@@ -2261,7 +2377,7 @@ function startRun(list: SetList, index: number, player: StudioAudio, replayTakes
   if (session.issue) report(session.issue + ' Set limited to Preview.');
 }
 const runActions = new Set(
-  'stackStart stackLocate stackHold stackFinish stackLoad stackExit stackLooks stackRate stackPause runGo runExit black outputs connect verifiedConnect disconnect close follow back next go cue play muteAudio camera angle fog view plan resetCamera expand graphics previewReset bench benchSave help monitor playbackToggle stopMidi midi playbackMidi listen chase locate msc left right closePanels launch solo resetLevels buskColor releaseLook releaseAll preflight'.split(
+  'stackStart stackLocate stackHold stackFinish stackLoad stackExit stackLooks stackRate stackPause runGo runExit black outputs connect verifiedConnect disconnect close follow back next go cue play muteAudio camera angle fog view plan resetCamera expand graphics previewReset bench benchSave help monitor playbackToggle stopMidi ltc midi playbackMidi listen chase locate msc left right closePanels launch solo resetLevels buskColor releaseLook releaseAll preflight'.split(
     ' ',
   ),
 );
@@ -2295,7 +2411,7 @@ async function act(action: string) {
     )
       return callStack(a === 'cue' ? 'stackLoad' : a, v === undefined ? undefined : i);
     if (
-      ['chase', 'locate', 'msc'].includes(a) ||
+      ['chase', 'locate', 'msc', 'ltc'].includes(a) ||
       (!runActions.has(a) &&
         ![
           'design',
@@ -2361,6 +2477,8 @@ async function act(action: string) {
       'tour',
       'patchStudio',
       'motion',
+      'sync',
+      'ltc',
       'timing',
       'balance',
       'stackEdit',
@@ -2448,6 +2566,11 @@ async function act(action: string) {
     case 'tourDemo':
       notLive();
       return location.assign('./?show=tour');
+    case 'syncDemo':
+      notLive();
+      return location.assign('./?show=sync&cue=9');
+    case 'sync':
+      return editProduction('sync');
     case 'timingDemo':
       notLive();
       return location.assign('./?show=timing&cue=4');
@@ -2624,6 +2747,8 @@ async function act(action: string) {
       return disconnect();
     case 'black':
       return performBlackout();
+    case 'ltc':
+      return ltc();
     case 'midi':
       return midi();
     case 'chase':
@@ -2708,10 +2833,10 @@ async function act(action: string) {
     case 'stopMidi':
       stopMidi();
       transport();
-      toast('MIDI input off');
+      toast('External input off');
       return;
     case 'source':
-      if (chase) return midi();
+      if (chase) return chase instanceof LtcInput ? ltc() : midi();
       return v ? changeSource(v as StudioSource) : menus.music(audio);
     case 'bridgeAudio':
       return open(
@@ -2725,10 +2850,15 @@ async function act(action: string) {
       return changeSource('bridge', url);
     }
     case 'loadAudio':
-      if (chase) return midi();
+      if (chase) return chase instanceof LtcInput ? ltc() : midi();
       return load('audio', 'audio/*');
     case 'play':
-      if (chase) return toast('MIDI timecode controls playback. Use MIDI input to stop listening.');
+      if (chase)
+        return toast(
+          chase instanceof LtcInput
+            ? 'LTC controls playback. Use LTC input to stop listening.'
+            : 'MIDI timecode controls playback. Use MIDI input to stop listening.',
+        );
       cancelLaunch();
       if (audio.playing) audio.pause();
       else await audio.play();
@@ -2853,6 +2983,7 @@ async function act(action: string) {
         duration,
         ...savedTiming(audio, director.map?.offset),
         bpm,
+        ...(s.timecode ? { timecode: scaleClock(s.timecode, duration / s.duration, duration) } : {}),
         effects: scaleEffects(s.effects, duration / s.duration),
         take: scaleTake(s.take, duration / s.duration, duration),
       });
@@ -3328,6 +3459,7 @@ document.addEventListener('keydown', (e) => {
             u: 'patchStudio',
             j: 'motion',
             i: 'timing',
+            y: 'sync',
             e: 'fx',
             '?': 'help',
           } as Record<string, string>
@@ -3669,6 +3801,13 @@ function tick(now: number) {
   if (lastPlay !== audio.playing) transport();
   if (director) updateMeter(director, analysis);
   byId('time').textContent = clock(director?.seconds ?? t, true);
+  if (s.timecode && !director) {
+    const code = document.getElementById('sync-clock');
+    if (code) {
+      const value = atCode(s.timecode, t);
+      if (code.textContent !== value) code.textContent = value;
+    }
+  }
   byId('head').style.left = clamp(t / s.duration) * 100 + '%';
   wave.draw(audio, analysis, now);
   meters(analysis);
@@ -3704,7 +3843,12 @@ if (example) {
   }
 }
 if (location.hash === '#director') switchMode('conduct');
-else if (timingExample && !autoBenchmark) {
+else if (syncExample && !autoBenchmark) {
+  render();
+  const requested = Number(options.get('cue') ?? 9) - 1;
+  if (Number.isInteger(requested) && s.cues[requested]) current = requested;
+  safe(() => editProduction('sync', current));
+} else if (timingExample && !autoBenchmark) {
   render();
   const requested = Number(options.get('cue') ?? 4) - 1;
   safe(() => editProduction('timing', Number.isInteger(requested) && s.cues[requested] ? requested : 0));

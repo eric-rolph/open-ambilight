@@ -6,12 +6,14 @@ The two options under **Full Frame & Show Control** request separate System Excl
 
 ## Following a timecode track
 
-Enter the show's start time in seconds. For a 25 fps show that starts at 01:00:00:00, enter 3600. A locate to 01:00:12:10 then lands 12.4 seconds into the show. The offset uses elapsed seconds, including drop-frame conversion.
+For linear timecode on an audio channel, choose **Live → LTC input**. The [Timecode Studio guide](timecode-studio.md) covers audio input, reverse LTC, WAV files and cue alignment. Use one clock at a time.
+
+For MIDI timecode, check **Show starts at (seconds)**. Studio suggests the saved show clock converted to elapsed seconds, including drop-frame conversion. Without a saved clock the field starts at zero. For a 25 fps show starting at `01:00:00:00`, enter `3600`. A locate to `01:00:12:10` then lands 12.4 seconds into the show.
 
 - **Follow timecode** reads forward quarter frames. Studio waits for all eight pieces before updating and accounts for the two frames spent transmitting them.
 - **Timecode + Full Frame locate** also accepts a full timecode position while the sender is stopped or seeking. Device ID 127 listens for broadcast locates only. An ID from 0 to 126 accepts both locates addressed to that ID and broadcasts. Quarter frames have no device ID, so use a dedicated port for each clock.
 
-A full position takes effect immediately, without a two-frame advance. **MTC locate** holds that position until the next complete position arrives. When running quarter frames disappear, **MTC stopped** holds the last confirmed time. Positions before the configured start and beyond the show end clamp to its bounds. Local file playback pauses during chase. If you need audio response, choose a live audio source before starting.
+A full position takes effect immediately, without a two-frame advance. **MTC locate** holds that position until the next complete position arrives. When running quarter frames disappear, the timeline holds the last confirmed time and displays **MTC stopped** after 250 ms. Positions before the configured start and beyond the show end clamp to its bounds. Local file playback pauses during chase. If you need audio response, choose a live audio source before starting.
 
 Supported rates are 24, 25, 29.97 drop-frame and 30 non-drop. Reverse quarter-frame playback, SMPTE user bits and free-running extrapolation are unsupported. For message definitions, see the [MIDI Association timecode specification](https://midi.org/midi-time-code) and [Full Message field layout](https://www.somascape.org/midi/tech/spec.html).
 

@@ -107,6 +107,14 @@ const groups: { name: string; items: Command[] }[] = [
     name: 'Run & exchange',
     items: [
       [
+        'sync',
+        'AudioWaveform',
+        'Timecode Studio',
+        'Align cues, effects and playback actions',
+        'Y',
+        'timecode ltc smpte audio shift markers frames sync',
+      ],
+      [
         'timing',
         'Rows3',
         'Cue timing',
@@ -160,6 +168,7 @@ const groups: { name: string; items: Command[] }[] = [
   {
     name: 'Practice shows',
     items: [
+      ['syncDemo', 'AudioWaveform', 'Timecode', 'Line up the drop', '', 'ltc clock'],
       ['timingDemo', 'Rows3', 'Fades', 'Festival cue timing', '', 'demo fade timing'],
       ['motionDemo', 'Activity', 'Festival drop', '400 fixtures', '', 'demo choreography stage'],
       ['stripMotionDemo', 'Waves', '120 LEDs', 'Ribbon', '', 'demo led strip home'],

@@ -62,6 +62,7 @@ export function guide() {
       ['Ctrl / ⌘ + K', 'Show assistant'],
       ['J', 'Choreography'],
       ['I', 'Cue timing'],
+      ['Y', 'Timecode Studio'],
       ['G / H', 'Live stack · GO / Hold'],
       ['M', 'Cue balance'],
       ['U', 'Patch studio'],

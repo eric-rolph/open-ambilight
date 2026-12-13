@@ -86,6 +86,7 @@ import {
   RectangleHorizontal,
   Grid3x3,
   TreePine,
+  ArrowLeft,
   ArrowRight,
   Keyboard,
   CircleStop,
@@ -183,6 +184,7 @@ const icons = {
   RectangleHorizontal,
   Grid3x3,
   TreePine,
+  ArrowLeft,
   ArrowRight,
   Keyboard,
   CircleStop,
@@ -217,7 +219,8 @@ export function icon(i: Icon, size = 16) {
   if (!cache.has(key))
     cache.set(
       key,
-      createElement(icons[i], { width: size, height: size, 'stroke-width': 1.75, 'aria-hidden': 'true' }).outerHTML,
+      createElement(icons[i], { width: size, height: size, 'stroke-width': 1.75, 'aria-hidden': 'true' })
+        .outerHTML,
     );
   return cache.get(key)!;
 }
@@ -234,16 +237,31 @@ export const btn = (a: string, i: Icon | null, label = '', title = label, cls = 
 export const opts = (map: Record<string, string>, v: string | number) =>
   Object.entries(map)
     .map(
-      ([key, name]) => `<option value="${esc(key)}" ${String(v) === key ? 'selected' : ''}>${esc(name)}</option>`,
+      ([key, name]) =>
+        `<option value="${esc(key)}" ${String(v) === key ? 'selected' : ''}>${esc(name)}</option>`,
     )
     .join('');
-export const select = (key: string, map: Record<string, string>, v: string | number, title: string, cls = '') =>
+export const select = (
+  key: string,
+  map: Record<string, string>,
+  v: string | number,
+  title: string,
+  cls = '',
+) =>
   `<select class="${cls}" data-key="${key}" aria-label="${esc(title)}" title="${esc(title)}">${opts(map, v)}</select>`;
 export const field = (label: string, control: string) =>
   `<label class="field"><span>${esc(label)}</span>${control}</label>`;
 export const input = (key: string, v: number | string, label: string, min = 0, max = 100000, step = 0.01) =>
   `<input aria-label="${esc(label)}" data-key="${esc(key)}" value="${esc(v)}" ${typeof v === 'number' ? `type="number" min="${min}" max="${max}" step="${step}"` : 'type="text" maxlength="256"'}>`;
-export const range = (key: string, value: number, label: string, max = 1, unit = '%', min = 0, step = 0.01) => {
+export const range = (
+  key: string,
+  value: number,
+  label: string,
+  max = 1,
+  unit = '%',
+  min = 0,
+  step = 0.01,
+) => {
   const text = unit === '%' ? Math.round(value * 100) : +value.toFixed(2);
   return `<label class="slider"><span>${label}</span><output>${text}${unit}</output><input aria-label="${esc(label)}" type="range" data-key="${key}" min="${min}" max="${max}" step="${step}" value="${value}" data-unit="${unit}" style="--pct:${((value - min) * 100) / (max - min)}%"></label>`;
 };
@@ -251,7 +269,10 @@ export const pad = (n: number) => String(n).padStart(2, '0');
 export function clock(t: number, decimal = false) {
   const x = Math.max(0, t);
   return (
-    pad(Math.floor(x / 60)) + ':' + pad(Math.floor(x) % 60) + (decimal ? '.' + pad(Math.floor(x * 100) % 100) : '')
+    pad(Math.floor(x / 60)) +
+    ':' +
+    pad(Math.floor(x) % 60) +
+    (decimal ? '.' + pad(Math.floor(x * 100) % 100) : '')
   );
 }
 export const cueColor = (cue: Cue) => cue.layers.at(-1)!.colors[1];

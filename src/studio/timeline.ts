@@ -6,7 +6,7 @@ import type { AudioAnalysisFrame } from '../types';
 const inks = ['#b596ff', '#69aaff', '#53d8cb', '#ff80b1', '#b28eff', '#f5ae65', '#66caff'];
 export function controls(audio: StudioAudio, s: Show, follow: boolean, mtc = '') {
   const play = mtc
-    ? btn('midi', null, mtc, 'Manage MIDI timecode', 'box active', 'id="mtc"')
+    ? btn(mtc.startsWith('LTC') ? 'ltc' : 'midi', null, mtc, 'Manage timecode', 'box active', 'id="mtc"')
     : btn(
         'play',
         audio.playing ? 'Pause' : 'Play',
@@ -22,7 +22,7 @@ export function controls(audio: StudioAudio, s: Show, follow: boolean, mtc = '')
     ${btn('back', 'SkipBack', '', 'Previous cue (Left)')}${play}
     ${btn('next', 'SkipForward', '', 'Next cue (Right)')}${mtc ? '' : btn('loop', 'Repeat2', '', 'Loop', audio.loop ? 'active' : '')}
     </div>
-    <div class="time"><b id="time">00:00.00</b><small> / ${clock(s.duration)}</small></div>
+    <button type="button" data-act="sync" class="time show-clock" title="Timecode Studio · Y" aria-label="Timecode Studio"><b id="time">00:00.00</b><small> / ${clock(s.duration)}</small>${s.timecode ? '<span id="sync-clock"></span>' : ''}</button>
     <div class="row tempo">${btn('tempo', null, Math.round(audio.bpm || s.bpm) + ' BPM', 'Edit tempo', '', 'id="bpm"')}${btn('tap', null, 'Tap', 'Tap tempo (T)', 'box')}</div>
     ${btn('follow', follow ? 'ListMusic' : 'CircleStop', follow ? 'Follow' : 'Hold', follow ? 'Follow track cues. Click to hold this cue.' : 'Manual cue. Click to follow track.', 'mode ' + (follow ? 'active' : ''))}
     <div class="master">${icon('Sun')}${range('master', s.master, 'Master')}</div>`;
@@ -53,7 +53,7 @@ export function timeline(s: Show, index: number, audio?: StudioAudio) {
   return `<div class="tracks">
     <div class="row">${btn('cues', 'ListVideo', 'Cues', 'Open cue list')}${btn('addCue', 'Plus', '', 'Record cue here')}</div>
     <div class="row">${btn('source', 'AudioWaveform', 'Audio', 'Select audio source')}${btn('loadAudio', 'FileMusic', '', 'Load audio file')}</div>${btn('fx', 'Waves', 'FX' + (s.effects?.length ? ' · ' + s.effects.length : ''), 'Effects timeline (E)', 'fx-track')}</div>
-    <div id="lanes"><div id="ruler" style="--step:${(step * 25) / duration}%">${ticks}${fx ? `<div class="fx-stripe">${fx}</div>` : ''}</div><div class="clips">${clips}</div>
+    <div id="lanes"><div id="ruler" style="--step:${(step * 25) / duration}%">${ticks}${s.timecode?.markers.map((m) => `<i class="sync-flag" style="left:${(m.at * 100) / duration}%;border-top-color:${m.color}" title="${esc(m.name)}"></i>`).join('') ?? ''}${fx ? `<div class="fx-stripe">${fx}</div>` : ''}</div><div class="clips">${clips}</div>
     <canvas id="wave" aria-label="Music waveform, drag to seek" title="${gridHint}" data-duration="${duration}" data-offset="${grid.offset}" data-step="${grid.step}"></canvas><div id="head"></div></div>`;
 }
 export class Wave {

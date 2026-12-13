@@ -1,0 +1,160 @@
+dialog.ltc-input {
+  width: min(510px, 94vw);
+  background: var(--panel);
+}
+.ltc-input .bar h2,
+.ltc-input .ltc-actions,
+.ltc-input .ltc-top,
+.ltc-input .ltc-bottom {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.ltc-input .bar h2 svg {
+  color: var(--cyan);
+}
+.ltc-input .ltc-actions,
+.ltc-input .ltc-top,
+.ltc-input .ltc-bottom {
+  justify-content: space-between;
+}
+.ltc-input .ltc-reader {
+  padding: 15px 17px;
+  border: 1px solid #3a3c4c;
+  background: #101118;
+  border-radius: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.ltc-input .ltc-top,
+.ltc-input .ltc-bottom {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ltc-input .ltc-top {
+  letter-spacing: 0.03em;
+}
+.ltc-input .ltc-badge {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+}
+.ltc-input .ltc-badge::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.ltc-input :is([data-state='locked'], [data-state='reverse']) .ltc-badge {
+  color: var(--cyan);
+}
+.ltc-input :is([data-state='waiting'], [data-state='locking'], [data-state='held']) .ltc-badge,
+.ltc-input #ltc-note.ltc-warn {
+  color: #ffbc80;
+}
+#ltc-code {
+  text-align: center;
+  font:
+    600 clamp(28px, 8.6vw, 46px)/1.5 ui-monospace,
+    'SFMono-Regular',
+    Consolas,
+    monospace;
+  letter-spacing: 0.018em;
+  margin: 2px 0 5px;
+}
+#ltc-time {
+  color: var(--text);
+  margin-left: 3px;
+}
+.ltc-input .ltc-meter {
+  margin-top: 12px;
+  height: 4px;
+  background: #2a2d39;
+  border-radius: 6px;
+  overflow: hidden;
+}
+#ltc-meter {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--cyan);
+}
+.ltc-input fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+}
+.ltc-input .ltc-pair,
+.ltc-input .ltc-settings {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1fr 118px;
+}
+.ltc-input .ltc-settings {
+  grid-template-columns: 1fr 1.25fr 0.9fr;
+}
+.ltc-input label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  font-size: 12px;
+  color: #c9cad8;
+}
+.ltc-input select,
+.ltc-input input {
+  width: 100%;
+  height: 37px;
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.ltc-input fieldset:disabled {
+  opacity: 1;
+}
+.ltc-input fieldset:disabled :is(select, input) {
+  opacity: 0.85;
+}
+#ltc-origin {
+  font-family: ui-monospace, Consolas, monospace;
+}
+#ltc-note,
+.ltc-input fieldset p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+#ltc-note {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  min-height: 48px;
+}
+#ltc-stop {
+  margin-left: auto;
+  color: #ffb9bf;
+}
+.ltc-input button[hidden] {
+  display: none;
+}
+@media (max-width: 480px) {
+  .ltc-input section {
+    padding: 13px;
+    gap: 12px;
+  }
+  .ltc-input .ltc-pair {
+    grid-template-columns: 1fr 96px;
+  }
+  .ltc-input .ltc-settings {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ltc-input .ltc-settings label:last-child {
+    grid-column: 1 / -1;
+  }
+  .ltc-input .ltc-actions button {
+    padding: 9px;
+  }
+}

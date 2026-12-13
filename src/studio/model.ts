@@ -7,6 +7,7 @@ import { validateBalance, type CueBalance } from './balance';
 import { type EffectClip, validateEffects, scaleEffects } from './fx';
 import { type SetPiece, validateSet } from './scenic';
 import { housePaths } from './aerial';
+import { validateClock, scaleClock, type ClockSettings } from './syncClock';
 import { scaledPickup } from './songTiming';
 import type { StageFixture, StageGroupRole, StageFixtureKind, ConcertPhaserId } from '../types';
 import { CONCERT_PHASERS } from '../engine/concertRig';
@@ -194,6 +195,7 @@ export interface Cue {
   focus: Record<string, { pan: number; tilt: number }>;
 }
 export interface Show {
+  timecode?: ClockSettings;
   library?: LibraryEntry[];
   executors?: Executor[];
   take?: TakeEvent[];
@@ -295,6 +297,7 @@ export function validateShow(s: Show): Show {
     s.cues.length > 512
   )
     throw Error('Choose a valid Open Ambilight Studio show.');
+  if (s.timecode !== undefined) validateClock(s.timecode, s.duration);
   validateRig(s.fixtures, s.venue);
   if (s.effects !== undefined) validateEffects(s.effects, s.duration);
   if (s.set !== undefined) validateSet(s.set, s.venue);
@@ -419,6 +422,7 @@ export function fitToTrack(show: Show, duration: number) {
   if (!numberIn(duration, 1, 86400)) return;
   const scale = duration / show.duration;
   if (show.beatOffset !== undefined) show.beatOffset = scaledPickup(show.beatOffset, scale, show.bpm);
+  if (show.timecode) show.timecode = scaleClock(show.timecode, scale, duration);
   if (show.effects) show.effects = scaleEffects(show.effects, scale);
   if (show.take) show.take = scaleTake(show.take, scale, duration);
   for (const c of show.cues) c.time = Math.min(duration - 1e-8, c.time * scale);

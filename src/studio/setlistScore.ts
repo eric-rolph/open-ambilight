@@ -121,12 +121,20 @@ export function scoreSong(base: Show, map: SongMap, name: string, options: Setli
   );
   // Disconnect draft objects from the base and sibling songs. Copy neither
   // the old cues nor their orphaned takes, especially for large setlists.
-  const { cues: oldCues, effects: oldEffects, take: oldTake, beatSha256: oldRecording, ...rig } = base;
+  const {
+    cues: oldCues,
+    effects: oldEffects,
+    take: oldTake,
+    beatSha256: oldRecording,
+    timecode: oldClock,
+    ...rig
+  } = base;
   const show: Show = {
     ...structuredClone(rig),
     name: title,
     bpm: map.bpm,
     beatOffset: map.offset,
+    ...(oldClock ? { timecode: { ...oldClock, markers: [] } } : {}),
     duration: map.duration,
     cues,
   };

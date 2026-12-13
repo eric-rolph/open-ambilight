@@ -12,6 +12,10 @@
 
 The festival, strip and Storm examples each have a separate autosave. The web composer does not require an account, an API key or a server on your PC. Classic retains its previous device and optional provider settings.
 
+## Align the show with the music
+
+Press **Y** with outputs disconnected to open [Timecode Studio](docs/timecode-studio.md). Try the [festival](https://eric-rolph.github.io/open-ambilight/?show=sync&cue=9) or [strip](https://eric-rolph.github.io/open-ambilight/?show=sync&rig=strip&cue=9) rehearsal. In **Clock**, choose **Mark sections**. Select a cue, nudge it two frames early and loop **Around hit**. Use **Edit → To marker** to return to the nearest reference. Compare **Original** with **Draft** before applying. The clock map, positions and markers travel with the complete show and set list.
+
 ## Time a transition
 
 Press **I** in an unlocked show, or choose the bars beside a fade in **Cues**. Select an incoming cue, choose **4 beats** and try **Sweep** or **Bloom**. Drag a bar to move a change, then use **Inspect** for the time on an individual fixture or pixel. Use **Direct** on the website or **AI** with the local launcher for an editable draft. [Cue timing](docs/cue-timing.md) covers controls, score decisions, file exchange, crew sheets and limitations.
@@ -146,7 +150,7 @@ Once **Interlude** is ready under **Up next**, press **Shift+Enter** for **GO so
 
 ## Operate the show
 
-[Try the five-page live desk](https://eric-rolph.github.io/open-ambilight/?show=desk&at=41) and press **Replay**. Scrub to 00:45 and 01:45 to compare the two peaks. Follow the [Live playbacks guide](docs/live-playbacks.md) to copy cues into stacks, program faders, design a song pass and edit individual events. Programming and recording require disconnected outputs. Replay stays in Preview.
+[Try the five-page live desk](https://eric-rolph.github.io/open-ambilight/?show=desk&at=41) and press **Replay**. Scrub to `00:45` and `01:45` to compare the two peaks. Follow the [Live playbacks guide](docs/live-playbacks.md) to copy cues into stacks, program faders, design a song pass and edit individual events. Programming and recording require disconnected outputs. Rehearse recorded actions separately in Timecode Studio or opt into replay for the current [set list](docs/set-lists.md) session.
 
 With the built app running, `python scripts/smoke_playbacks.py` checks the desk, step and song previews, both rig sizes, event editing, snapshots, undo, reload and the production archive in an isolated browser.
 
@@ -158,11 +162,11 @@ Use **Pixel mapping** in the project menu or Live to choose an image or silent v
 
 ### Follow an external clock
 
-See [Full Frame locate and lighting GO preview](docs/midi-input.md) for the two opt-in SysEx modes. A full-frame locate holds at the specified position until the next clock message. Directed MSC GO recalls a numbered lighting cue in preview with output disconnected. The following instructions cover the standard quarter-frame mode.
+For an audio timecode line, choose **Live → LTC input**. Match the device, channel, frame rate and show start, then choose **Follow LTC**. Studio reads forward and reverse linear timecode. Closing the panel leaves it running. **Stop LTC** releases the input. The [Timecode Studio guide](docs/timecode-studio.md) covers WAV inspection, export, trim and signal loss.
 
-In **Live → MIDI input**, choose a device and either **Use notes and faders** or **Follow timecode**. In timecode mode, set the start in elapsed seconds. For a 30 fps show starting at 01:00:00:00, enter 3600. The first complete forward [MIDI Time Code](https://midi.org/midi-time-code) sequence positions the timeline. Studio accepts 24, 25, 29.97 drop-frame and 30 fps. Position updates arrive once every two frames. It does not predict the next cue between messages. A stopped sender holds the last timestamp and the transport displays **MTC stopped** after 250 ms. Pre-roll uses the first cue and times beyond the show use the last.
+For [MIDI Time Code](https://midi.org/midi-time-code), choose **Live → MIDI input**, select the port and check the show start in elapsed seconds. **Follow timecode** reads complete forward quarter-frame sequences at 24, 25, 29.97 drop-frame or 30 fps. Position updates arrive once every two frames. The [MIDI guide](docs/midi-input.md) covers optional Full Frame locate and the separate lighting GO preview.
 
-Timecode drives cue changes, fades and effect timing. Local playback pauses and its audio signals are silent. To make layers respond to sound from the show, select a live audio input before enabling timecode. That input can keep affecting levels when the clock stops. GO holds a manual cue. Follow resumes at the current incoming position. Click the MTC indicator to change modes. Leaving Live releases the MIDI input. Check sync, the show offset and manual overrides in Preview before connecting hardware.
+Both clocks drive cue changes, fades and effects. Local music pauses. Choose a separate live music input beforehand for audio response. Losing the clock holds the last confirmed position, but live sound can still change levels. **GO** holds a manual cue. **Follow** resumes at the incoming position. Leaving Live releases the input. Test the show start, signal loss and manual overrides in Preview before connecting hardware.
 
 ### Keyboard shortcuts
 
@@ -244,7 +248,7 @@ With the production build served locally on port 5191, run `python scripts/smoke
 
 Run `python scripts/smoke_production.py` against the local production build at port 5191 to exercise package recovery, FX placement, clip edits and CAD exchange in an isolated Chrome session.
 
-The show format permits 8,192 fixtures, 250,000 pixels, 512 cues and 24 layers per cue. Addressed output allows 4,096 occupied universes subject to the protocol's address range. The preview uses projected geometry and sampled LEDs. The engine computes spatial indices for all pixels and uses 512-sample effect tables. The desk is a single-writer system with a read-only operator window. It does not provide calibrated photometry, redundant consoles, multi-user editing, analog LTC decoding, reverse timecode or SysEx full-frame locate.
+The show format permits 8,192 fixtures, 250,000 pixels, 512 cues and 24 layers per cue. Addressed output allows 4,096 occupied universes subject to the protocol's address range. The preview uses projected geometry and sampled LEDs. The engine computes spatial indices for all pixels and uses 512-sample effect tables. The desk is a single-writer system with a read-only operator window. It does not provide calibrated photometry, redundant consoles, multi-user editing, video genlock or reverse MIDI quarter-frame chase. Measure timing on the target hardware.
 
 Use `npm run build` to build Studio and Classic, `npm test` for TypeScript tests, `python -m unittest discover -s tests` for bridge and local companion checks, and `npm run bench:studio` for the CPU-only benchmark. With the built app running locally, Chrome and Python Playwright installed, `python scripts/smoke_desk.py http://127.0.0.1:5191/` exercises a browser and a temporary loopback bridge with both UDP sockets replaced by in-memory sinks. It also checks simulated MIDI notes and timecode. The benchmark includes music analysis, rendering and DMX packing. It excludes browser painting and hardware transmission.
 
