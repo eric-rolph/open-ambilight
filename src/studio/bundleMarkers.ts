@@ -2,6 +2,8 @@ import { validateEffects } from './fx';
 import { fixtureNumbers, numberIn, validateShow, type Show } from './model';
 import { modes, mixes, pageSize } from './executors';
 import { allUses, libraryKinds, type LibraryEntry } from './library';
+import { balanceZones } from './balance';
+import { balanceRows } from './bundleBalance';
 
 function clips(show: Show) {
   if (!numberIn(show.duration, 1, 86400) || !numberIn(show.bpm, 40, 240))
@@ -19,6 +21,24 @@ function csv(header: string, rows: (string | number)[][]) {
     return '"' + prefix + v.replaceAll('"', '""') + '"';
   };
   return '\uFEFF' + [header, ...rows.map((row) => row.map(quote).join(',')), ''].join('\r\n');
+}
+
+/** Stored adjustments only. A zone is evaluated against the current rig on playback. */
+export function balanceCsv(show: Show): string {
+  validateShow(show);
+  return csv(
+    'Cue,Playback slot,Step,Name,Zone,Gain (x),Saturation (x),Hue (degrees)',
+    Array.from(balanceRows(show), ({ number, slot, cue, zone, grade }) => [
+      slot === undefined ? number : '',
+      slot ?? '',
+      slot === undefined ? '' : number,
+      cue.name,
+      balanceZones[zone],
+      grade.gain,
+      grade.saturation,
+      grade.hue,
+    ]),
+  );
 }
 
 /** Resolved references use the fixture numbers in the patch sheet. */

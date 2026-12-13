@@ -1,7 +1,9 @@
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { exportCsv, exportCueCsv, exportMvr } from './exchange';
 import { exportOBJ, exportDXF, exportGLB } from './scenicCad';
+import { balanceRows } from './bundleBalance';
 import {
+  balanceCsv,
   effectsCsv,
   effectsVtt,
   effectsMidi,
@@ -32,6 +34,7 @@ export {
   type CueRange,
 } from './bundleData';
 export {
+  balanceCsv,
   effectsCsv,
   effectsVtt,
   effectsMidi,
@@ -136,6 +139,13 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
   }
   add('lighting/cues.csv', exportCueCsv(show));
   add('lighting/playbacks.csv', playbacksCsv(show));
+  if (!balanceRows(show).next().done) {
+    add('lighting/balance.csv', balanceCsv(show));
+    notes.push(
+      'The balance sheet lists saved cue and playback step adjustments. Zones follow the destination rig independently of layer selections.',
+      '',
+    );
+  }
   add('lighting/library.csv', libraryCsv(show));
   add('power/fixtures.csv', powerCsv(show));
   add('power/circuits.csv', circuitsCsv(show));

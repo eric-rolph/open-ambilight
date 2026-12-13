@@ -2,6 +2,7 @@ import { groups, type Cue, type Layer, type Show } from './model';
 import { isHousePath } from './aerial';
 import { movementPriority, pointAim } from './heads';
 import { PlaybackRack } from './executorRuntime';
+import { inZone, type BalanceZone } from './balance';
 import type { Patch } from './patch';
 
 export interface PreflightItem {
@@ -152,15 +153,43 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
     add('review', 'Master level is zero', 'All programmed light is suppressed. Confirm the starting level.');
   if (!s.cues.length) add('error', 'No cues', 'Add a cue to program the show.');
 
-  function reachableTarget(l: Layer, missing: string[], inactive: string[]) {
+  // Zero balance gain removes color only. The same lamp can still move, so
+  // keep mechanical reach and house-path checks independent of light output.
+  function colorTargets(cue: Cue) {
+    const balance = cue.balance;
+    if (!balance) return;
+    const muted = (Object.keys(balance) as BalanceZone[]).filter((zone) => balance[zone]?.gain === 0);
+    if (!muted.length) return;
+    const fixtures = new Set<string>();
+    const groups = new Set<Show['fixtures'][number]['group']>();
+    if (!muted.includes('all')) {
+      for (const f of s.fixtures) {
+        if (!active(f) || muted.some((z) => inZone(f, z))) continue;
+        fixtures.add(f.id);
+        groups.add(f.group);
+      }
+    }
+    return { fixtures, groups };
+  }
+
+  function reachableTarget(
+    l: Layer,
+    missing: string[],
+    inactive: string[],
+    color: ReturnType<typeof colorTargets>,
+  ) {
     // A mask replaces the group. Even an explicitly empty mask is authoritative.
-    let reachable = false;
+    let reachable = false,
+      hasColor = !color;
     if (l.mask !== undefined) {
       let unknown = 0;
       for (const id of l.mask) {
         const f = ids.get(id);
         if (!f) unknown++;
-        else if (active(f)) reachable = true;
+        else if (active(f)) {
+          reachable = true;
+          if (!hasColor && color?.fixtures.has(id)) hasColor = true;
+        }
       }
       if (!l.mask.length) missing.push(l.name + ' (empty mask)');
       else if (unknown) missing.push(l.name + ' (' + unknown + ' missing from mask)');
@@ -170,10 +199,16 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
       const label = target === 'all' ? 'all fixtures' : groups[target];
       const exists = target === 'all' ? s.fixtures.length > 0 : present.has(target);
       reachable = target === 'all' ? litGroups.size > 0 : litGroups.has(target);
+      if (color) hasColor = target === 'all' ? color.groups.size > 0 : color.groups.has(target);
       if (!exists) missing.push(l.name + ' (' + label + ')');
       else if (!reachable) inactive.push(l.name + ' (' + label + ')');
     }
-    return reachable;
+    if (!reachable) return;
+    if (!hasColor) {
+      if (emits(l)) inactive.push(l.name + ' (zero balance gain)');
+      return 'dark';
+    }
+    return 'available';
   }
 
   function checkPoints(cue: Cue, label: string, cueIndex?: number) {
@@ -264,11 +299,13 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
     let source = false,
       independent = false,
       preview = false;
+    const color = colorTargets(cue);
     for (const l of cue.layers) {
       if (!l.enabled || l.level <= 0) continue;
-      if (!reachableTarget(l, missing, inactive)) continue;
+      const status = reachableTarget(l, missing, inactive, color);
+      if (!status) continue;
       if (isHousePath(l.movement)) preview = true;
-      if (emits(l)) {
+      if (status === 'available' && emits(l)) {
         source = true;
         if (l.signal === 'off' || l.amount < 1) independent = true;
       }
@@ -284,7 +321,7 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
       add(
         'review',
         'Inactive layer targets',
-        name + ' · ' + examples(inactive) + '. Check mutes and group levels.',
+        name + ' · ' + examples(inactive) + '. Check mutes, group levels and cue balance.',
         { cueIndex },
       );
     if (Object.keys(cue.focus).some((id) => !ids.has(id)))
@@ -301,7 +338,7 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
     add(
       'review',
       'No lit cues found',
-      'No enabled layer can supply color to an active fixture. Check targets, levels, colors and blend modes.',
+      'No enabled layer can supply color to an active fixture. Check targets, levels, cue balance, colors and blend modes.',
       { cueIndex: 0 },
     );
   else if (dark.length)
@@ -367,10 +404,12 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
       const missing: string[] = [],
         inactive: string[] = [];
       let aerial = false;
+      const color = colorTargets(step);
       for (const l of step.layers) {
         // A playback may deliberately store a blackout or a dark transition.
         if (!l.enabled || l.level <= 0 || !emits(l)) continue;
-        if (reachableTarget(l, missing, inactive) && x.motion && isHousePath(l.movement)) aerial = true;
+        if (reachableTarget(l, missing, inactive, color) && x.motion && isHousePath(l.movement))
+          aerial = true;
       }
       if (missing.length || inactive.length)
         add(
@@ -380,7 +419,7 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
             label,
             missing.length ? 'Missing group or mask · ' + examples(missing) : '',
             inactive.length
-              ? 'Inactive targets · ' + examples(inactive) + '. Check mutes and group levels.'
+              ? 'Inactive targets · ' + examples(inactive) + '. Check mutes, group levels and cue balance.'
               : '',
           ]
             .filter(Boolean)

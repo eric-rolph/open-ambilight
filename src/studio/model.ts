@@ -1,6 +1,7 @@
 import { validateLibrary, trimLibrary, validPoint, type LibraryEntry, type LibraryLinks } from './library';
 import type { Point } from './heads';
 import { validateExecutors, scaleTake, type Executor, type TakeEvent } from './executors';
+import { validateBalance, type CueBalance } from './balance';
 import { type EffectClip, validateEffects, scaleEffects } from './fx';
 import { type SetPiece, validateSet } from './scenic';
 import { housePaths } from './aerial';
@@ -176,6 +177,7 @@ export function triggerLabel(t?: CueTrigger) {
 
 export interface Cue {
   trigger?: CueTrigger;
+  balance?: CueBalance;
   id: string;
   name: string;
   time: number;
@@ -293,6 +295,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
   if (!unique(s.cues)) throw Error('Duplicate or invalid cue ID.');
   s.cues.forEach((c, i) => {
     if (c.trigger !== undefined) validateTrigger(c.trigger);
+    if (c.balance !== undefined) validateBalance(c.balance);
     if (
       !stringIn(c.name) ||
       !numberIn(c.time, 0, s.duration) ||

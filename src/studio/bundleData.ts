@@ -16,6 +16,7 @@ import { validateEffects, type EffectClip } from './fx';
 import { validateSet, type SetPiece } from './scenic';
 import { validateExecutors, maxPages, pageSize, maxTake, type Executor, type TakeEvent } from './executors';
 import { maxLibrary, validateLibrary, type LibraryEntry } from './library';
+import { balanceRows } from './bundleBalance';
 
 export const bundleFormat = 'open-ambilight/production/1';
 export const maxJson = 32 * 1024 * 1024;
@@ -293,7 +294,7 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
   list(cues, 512);
   if (!cues.length) throw Error('Include at least one cue in each stack.');
   for (const c of cues) {
-    fields(c, 'id name time fade notes layers focus trigger');
+    fields(c, 'id name time fade notes layers focus trigger balance');
     list(c.layers, 24);
     if (!c.focus || typeof c.focus !== 'object' || Array.isArray(c.focus))
       throw Error('Check recorded focus.');
@@ -564,7 +565,10 @@ export function bundleSummary(b: ProductionBundle): string {
           ' previews · ' +
           seconds(b.duration);
   }
-  if ((b.kind === 'show' || b.kind === 'cues' || b.kind === 'playbacks') && b.library?.length)
-    stats += ' · ' + paletteCount(b.library.length);
+  if (b.kind === 'show' || b.kind === 'cues' || b.kind === 'playbacks') {
+    if (b.library?.length) stats += ' · ' + paletteCount(b.library.length);
+    const count = Array.from(balanceRows(b)).length;
+    if (count) stats += ' · ' + count + (count === 1 ? ' balance adjustment' : ' balance adjustments');
+  }
   return b.name + ' · ' + stats;
 }

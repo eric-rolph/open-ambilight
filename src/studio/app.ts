@@ -60,8 +60,10 @@ import { openLibrary } from './libraryPanel';
 import { designSongPage } from './songPlaybacks';
 import { generatePage } from './executorDesign';
 import { scaleTake } from './executors';
-import { PlaybackRack, auditionExecutor } from './executorRuntime';
+import { PlaybackRack, auditionExecutor, isolatedExecutor } from './executorRuntime';
 import { scaleEffects } from './fx';
+import { openBalance } from './balancePanel';
+import { balanceDemo, balanceReference } from './balanceTools';
 import { openTour } from './tourPanel';
 import { openPackages } from './packagePanel';
 import { openSetEditor } from './scenicEditor';
@@ -145,10 +147,11 @@ const options = new URLSearchParams(location.search);
 const exampleType = options.get('show');
 const variation =
   exampleType === 'copper' || exampleType === 'glacial' ? nightfallStudies[exampleType] : undefined;
+const balanceExample = exampleType === 'balance';
 const tourExample = exampleType === 'tour';
 const stackExample = exampleType === 'stack';
 const stackRig =
-  stackExample && options.get('rig') === 'strip'
+  (stackExample || balanceExample) && options.get('rig') === 'strip'
     ? 'strip120'
     : stackExample && options.get('rig') === 'festival'
       ? 'amphitheatre'
@@ -157,6 +160,7 @@ const setExample = exampleType === 'setlist';
 const paletteDemo = exampleType === 'palettes' || !!variation || setExample;
 const deskExample = exampleType === 'desk';
 const festival =
+  balanceExample ||
   tourExample ||
   stackExample ||
   paletteDemo ||
@@ -177,6 +181,7 @@ function boot(study = false) {
   } catch {
     toast('The previous show could not be loaded. Starting in preview.', 6000);
   }
+  if (balanceExample) return stackRig === 'strip120' ? createStackDemo('strip120') : balanceDemo().show;
   if (tourExample) return createStackDemo();
   if (stackExample) return createStackDemo(stackRig);
   if (isStudy(exampleType)) return validateShow(createShow(exampleType));
@@ -1490,10 +1495,15 @@ function assistantStage(now: number, t: number) {
     executor,
     executorStep,
     isolatedStep,
+    balancedPreview,
+    followMusic,
     replayTake,
     music: previewMusic,
     demo: demoPreview,
   } = auditionPlan!(now, relative);
+  // A balance edit changes only grade objects. Keep the scene buffers and the
+  // motors' positions between adjacent fader events on the same patch.
+  if (balancedPreview && rehearsal && rehearsal.show.fixtures === show.fixtures) rehearsal.show = show;
   if (!rehearsal || rehearsal.show !== show) {
     const engine = new ShowEngine();
     engine.prepare(show.fixtures);
@@ -1525,7 +1535,10 @@ function assistantStage(now: number, t: number) {
   else rehearsal.frozen ??= structuredClone(analysis);
   const music =
     previewMusic ??
-    rehearsal.demo?.analysis((at * NIGHTFALL_LENGTH) / show.duration, audio.sensitivity) ??
+    rehearsal.demo?.analysis(
+      (at * NIGHTFALL_LENGTH) / show.duration,
+      balancedPreview ? 1 : audio.sensitivity,
+    ) ??
     rehearsal.frozen ??
     analysis;
   const bus = executor && show.executors?.find((x) => x.slot === executor);
@@ -1538,7 +1551,7 @@ function assistantStage(now: number, t: number) {
       ? (rehearsal.recording ??= new PlaybackRack()).read(show, at)
       : bus
         ? [
-            auditionExecutor(
+            (isolatedStep ? isolatedExecutor : auditionExecutor)(
               bus,
               show.bpm,
               isolatedStep ? at : running ? (now - (rehearsal.started ?? now)) / 1000 : at,
@@ -1548,9 +1561,9 @@ function assistantStage(now: number, t: number) {
         : undefined,
     show,
     cue: isolatedStep ? { ...target, layers: [], focus: {} } : target,
-    previous: isolatedStep ? undefined : show.cues[index - 1],
+    previous: isolatedStep || (balancedPreview && !followMusic) ? undefined : show.cues[index - 1],
     fxTime: isolatedStep ? -1 : at,
-    mix: !isolatedStep && target.fade ? clamp(age / target.fade) : 1,
+    mix: !isolatedStep && (!balancedPreview || followMusic) && target.fade ? clamp(age / target.fade) : 1,
     time: at,
     cueAge: age,
     motionTime: running ? now / 1000 : undefined,
@@ -1558,15 +1571,19 @@ function assistantStage(now: number, t: number) {
     blackout,
   });
   scene.render(show, f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0);
+  if (balancedPreview && running) rendered(now);
 }
-function editProduction(task: 'tour' | 'fx' | 'buildSet' | 'packages' | 'palettes', paletteIndex?: number) {
+function editProduction(
+  task: 'balance' | 'tour' | 'fx' | 'buildSet' | 'packages' | 'palettes',
+  paletteIndex?: number,
+) {
   notLive();
   if (chase) throw Error('Stop timecode chase before editing the production.');
   if (director?.pending) throw Error('Wait for the current score to finish.');
   if (auditionPlan) return;
   const source = director;
-  if (task === 'tour' && (source?.live || msc || audio.loading))
-    throw Error('Keep the live cues first and stop MIDI Show Control before transferring the rig.');
+  if ((task === 'tour' || task === 'balance') && (source?.live || msc || audio.loading))
+    throw Error('Finish loading audio, keep the live cues and stop MIDI Show Control before editing.');
   if (task === 'palettes' && source?.live) {
     open(
       'Keep the live cues before editing',
@@ -1640,15 +1657,17 @@ function editProduction(task: 'tour' | 'fx' | 'buildSet' | 'packages' | 'palette
     commit(true, true);
     if (history.saved)
       toast(
-        task === 'tour'
-          ? 'Rig transferred · review the patch and focus before connecting. Undo restores the source.'
-          : task === 'palettes'
-            ? 'Saved palettes with Director cues'
-            : task === 'fx'
-              ? 'Effects timeline saved · preview only'
-              : task === 'buildSet'
-                ? 'Set saved'
-                : 'Package imported · review the patch before connecting',
+        task === 'balance'
+          ? 'Cue balance saved · Undo restores the previous looks'
+          : task === 'tour'
+            ? 'Rig transferred · review the patch and focus before connecting. Undo restores the source.'
+            : task === 'palettes'
+              ? 'Saved palettes with Director cues'
+              : task === 'fx'
+                ? 'Effects timeline saved · preview only'
+                : task === 'buildSet'
+                  ? 'Set saved'
+                  : 'Package imported · review the patch before connecting',
       );
   };
   if (task === 'palettes') {
@@ -1685,17 +1704,46 @@ function editProduction(task: 'tour' | 'fx' | 'buildSet' | 'packages' | 'palette
     );
     return;
   }
-  if (task === 'tour') {
+  if (task === 'tour' || task === 'balance') {
     if (audio.seekable) audio.pause();
-    previewDesk(
-      openTour(base, source ? cueAt(base.cues, at) : current, (next) => apply(next), {
-        buffer: audio.fileBuffer,
-        bpm: audio.manualTempo && audio.bpm ? audio.bpm : base.bpm,
-        offset: source?.map?.offset ?? audio.gridOffset,
-        sensitivity: audio.sensitivity,
-        title: audio.title,
-      }),
-    );
+    const trackSettings = {
+      buffer: audio.fileBuffer,
+      bpm: audio.manualTempo && audio.bpm ? audio.bpm : base.bpm,
+      offset: source?.map?.offset ?? audio.gridOffset,
+      sensitivity: audio.sensitivity,
+      title: audio.title,
+    };
+    const index = source ? cueAt(base.cues, at) : current;
+    if (task === 'tour') previewDesk(openTour(base, index, (next) => apply(next), trackSettings));
+    else {
+      const ref =
+        balanceExample && base.name === 'Nightfall · Stage balance' ? balanceReference() : undefined;
+      const reference =
+        ref &&
+        base.duration === ref.duration &&
+        base.cues.length === ref.cues.length &&
+        base.cues.every((c, i) => c.name === ref.cues[i].name && c.time === ref.cues[i].time) &&
+        (base.executors ?? []).every((x) =>
+          ref.executors?.some((e) => e.slot === x.slot && e.steps.length === x.steps.length),
+        )
+          ? ref
+          : undefined;
+      previewDesk(
+        openBalance(
+          base,
+          {
+            cue:
+              paletteIndex !== undefined &&
+              (reference || (stackRig === 'strip120' && base.cues[paletteIndex]))
+                ? paletteIndex
+                : index,
+          },
+          (next) => apply(next),
+          trackSettings,
+          { reference },
+        ),
+      );
+    }
     return;
   }
   if (task === 'packages') return openPackages(base, source ? cueAt(base.cues, at) : current, apply);
@@ -2196,7 +2244,9 @@ async function act(action: string) {
   )
     return;
   if (
-    ['tour', 'stackEdit', 'setlist', 'fx', 'packages', 'buildSet', 'assist', 'palettes'].includes(a) &&
+    ['tour', 'balance', 'stackEdit', 'setlist', 'fx', 'packages', 'buildSet', 'assist', 'palettes'].includes(
+      a,
+    ) &&
     dialog.open
   ) {
     await new Promise<void>((resolve) => {
@@ -2270,6 +2320,7 @@ async function act(action: string) {
     case 'tourDemo':
       notLive();
       return location.assign('./?show=tour');
+    case 'balance':
     case 'tour':
     case 'fx':
     case 'packages':
@@ -3125,6 +3176,7 @@ document.addEventListener('keydown', (e) => {
             f: 'expand',
             l: 'setlist',
             p: 'palettes',
+            m: 'balance',
             e: 'fx',
             '?': 'help',
           } as Record<string, string>
@@ -3475,7 +3527,11 @@ if (example) {
   }
 }
 if (location.hash === '#director') switchMode('conduct');
-else if (tourExample && !autoBenchmark) {
+else if (balanceExample && !autoBenchmark) {
+  render();
+  const requested = Number(options.get('cue')) - 1;
+  safe(() => editProduction('balance', Number.isInteger(requested) && s.cues[requested] ? requested : 16));
+} else if (tourExample && !autoBenchmark) {
   render();
   safe(() => editProduction('tour'));
 } else if (stackExample && !autoBenchmark) {

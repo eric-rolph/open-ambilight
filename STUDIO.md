@@ -106,6 +106,10 @@ Apply the mode to existing numbers such as `1-12, 15` to keep their IDs, group m
 
 In **Design**, select a head and choose **Aim at point**. Enter coordinates in metres and store the point on one head, its group or the rig. Use a layer's **Movement & optics** controls for paths, travel, phase and beam shape. The simulation approximates pan and tilt acceleration. Check real orientation, available travel and optics separately.
 
+## Balance a look and score its colors
+
+Use **Show file → Cue balance** or **M**. Compare a cue with the previous draft, measure individual fixtures and adjust the entire rig, a position, or a fixture family. Select a playback to edit an isolated step. **Color story** creates a progression across a song or range and leaves every adjustment editable. **Follow** auditions the fades. The Windows AI launcher can suggest zone changes from the measured signal. See the [cue balance guide](docs/cue-balance.md) for examples and the 88-to-400 fixture comparison.
+
 ## Revise a show with shared palettes
 
 Press **P** for [Shared palettes](docs/shared-palettes.md). Choose **Collect repeats** to link matching settings, or store a single layer's color, movement, intensity, beam, group or focus. Compare the draft with the original at a paused frame. Applying the draft saves one undo step. Editing a linked layer in Design makes an exception for the changed settings.

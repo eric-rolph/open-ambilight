@@ -20,6 +20,7 @@ export function project(s: Show, saved: boolean) {
     ${item('assist', 'SquarePen', 'Show assistant', 'Plan cue, layer and rig edits · Ctrl / ⌘ + K')}
     ${item('conduct', 'Sparkles', 'Create a show from music', 'Load a song or listen to your PC')}
     ${item('stackEdit', 'ListVideo', 'Cue stack', 'Program GO, follows, beat counts and audio hits')}
+    ${item('balance', 'Gauge', 'Cue balance', 'Compare levels and adjust color by zone · M')}
     ${item('setlist', 'ListMusic', 'Set list', 'Score songs, prepare the running order and rehearse · L')}
     ${item('palettes', 'Layers', 'Shared palettes', 'Link color, movement, beam, intensity, groups and focus · P')}
     ${item('fx', 'Waves', 'Effects timeline', 'Score music, place effects and trim clips · E')}

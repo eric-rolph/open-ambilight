@@ -1,5 +1,7 @@
 # Open Ambilight Studio 6
 
+[Recolor the festival drop](https://eric-rolph.github.io/open-ambilight/?show=balance&cue=9) or [try a 120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=balance&rig=strip&cue=9). Choose **Color story → Prism → Preview story**, then **Follow** to play through the song. Press **M** in a show to [compare levels and edit cues](docs/cue-balance.md) by fixture type and stage position.
+
 [Move Nightfall from 88 to 400 fixtures](https://eric-rolph.github.io/open-ambilight/?show=tour). Open **Compare**, try **Capability + Backline** and use **Review rig** to hear and inspect each look. Save the map for a whole set. The [rig transfer guide](docs/rig-transfer.md) covers fixture matching, manual edits, local AI recommendations and cue checks.
 
 [Call Nightfall · Curtain call](https://eric-rolph.github.io/open-ambilight/?show=stack) with **GO + play**. Let a fresh kick take the drop. Call the piano break at 1:15 and the bows at 1:58. [Program a cue stack](docs/cue-stack.md), record a rehearsal and use the called times on your timeline. Try the same score on a [120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=stack&rig=strip) or [400-fixture festival rig](https://eric-rolph.github.io/open-ambilight/?show=stack&rig=festival).

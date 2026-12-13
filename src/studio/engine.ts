@@ -6,7 +6,8 @@ import { clamp, type Cue, type Layer, type Show, type Fixture } from './model';
 import { motionTable, project, samples, type Maps, type Motion } from './motion';
 import { blendPose, HeadDrive, rankHeads, targetPose, type Aim } from './heads';
 import type { ExecutorFrame } from './executors';
-import { mixExecutor, type ExecutorImage } from './executorMix';
+import { mixExecutor } from './executorMix';
+import { BalanceImage, type CueBalance } from './balance';
 
 const tau = Math.PI * 2;
 type RenderLayer = Motion & {
@@ -43,7 +44,7 @@ export interface Playback {
   time: number;
   /** Seconds since live recall, independent of the timeline position. */
   cueAge?: number;
-  previousAge?:number;
+  previousAge?: number;
   /** Monotonic seconds during playback. Omit for instantaneous focus inspection. */
   motionTime?: number;
   audio: AudioAnalysisFrame;
@@ -180,24 +181,29 @@ function copyLayer(out: Uint8Array, row: RenderLayer, maps: Projection) {
 function compositeLayer(out: Uint8Array, row: RenderLayer, maps: Projection) {
   const { layer, lut, local, amount } = row;
   const indices = local ? maps.local : maps[row.field];
+  // Decode the mode once per layer. Each LED shares an index for all three
+  // channels. Retain the existing quantization between successive layers.
   const mode = layer.blend;
-  for (let i = 0; i < indices.length; i++) {
+  const op = mode === 'normal' ? 0 : mode === 'screen' ? 1 : mode === 'add' ? 2 : 3;
+  const keep = 1 - amount;
+  for (let i = 0, j = 0; i < indices.length; i++, j += 3) {
     const at = indices[i];
-    for (let k = 0; k < 3; k++) {
-      const j = i * 3 + k,
-        v = lut[at + k] * amount,
-        base = out[j];
-      const x =
-        mode === 'normal'
-          ? base * (1 - amount) + 255 * v
-          : mode === 'screen'
-            ? base + (255 - base) * v
-            : mode === 'add'
-              ? base + 255 * v
-              : base * (1 - amount + v);
-      out[j] = Math.min(255, Math.round(x));
-    }
+    out[j] = channel(op, out[j], keep, lut[at] * amount);
+    out[j + 1] = channel(op, out[j + 1], keep, lut[at + 1] * amount);
+    out[j + 2] = channel(op, out[j + 2], keep, lut[at + 2] * amount);
   }
+}
+
+function channel(op: number, base: number, keep: number, value: number) {
+  const x =
+    op === 0
+      ? base * keep + 255 * value
+      : op === 1
+        ? base + (255 - base) * value
+        : op === 2
+          ? base + 255 * value
+          : base * (keep + value);
+  return Math.min(255, Math.round(x));
 }
 
 // Keep full-resolution loops independent of the fixture and motion dispatch.
@@ -208,7 +214,38 @@ function beginMix(dest: Float64Array, rgb: Uint8Array, prev: Uint8Array | undefi
 }
 
 function finishMix(rgb: Uint8Array, source: Float64Array, gain: number) {
-  for (let j = 0; j < rgb.length; j++) rgb[j] = Math.round(gain * source[j]);
+  for (let j = 0; j < rgb.length; j++) rgb[j] = Math.min(255, Math.round(gain * source[j]));
+}
+
+// With no executors, write the transition and final intensity directly.
+// A wall-sized intermediate buffer and a second full pass aren't needed.
+function finishGraded(
+  rgb: Uint8Array,
+  front: BalanceImage,
+  back: BalanceImage,
+  to: number,
+  from: number,
+  gain: number,
+) {
+  if (!to && !from) return rgb.fill(0);
+  const first = to ? front : back;
+  const src = first.bytes,
+    map = first.indices;
+  const old = back.bytes,
+    oldMap = back.indices;
+  const weight = to || from;
+  const both = to && from;
+  if (!map && (!both || !oldMap)) {
+    for (let j = 0; j < rgb.length; j++)
+      rgb[j] = Math.min(255, Math.round(gain * (src[j] * weight + (both ? old[j] * from : 0))));
+    return;
+  }
+  for (let i = 0, j = 0; j < rgb.length; i++, j += 3) {
+    const a = map ? map[i] : j;
+    const b = both && oldMap ? oldMap[i] : j;
+    for (let k = 0; k < 3; k++)
+      rgb[j + k] = Math.min(255, Math.round(gain * (src[a + k] * weight + (both ? old[b + k] * from : 0))));
+  }
 }
 
 function finishBase(rgb: Uint8Array, prev: Uint8Array | undefined, mix: number, gain: number) {
@@ -241,8 +278,8 @@ export class ShowEngine {
   private temp = new Uint8Array(0);
   private mixBuffer = new Float64Array(0);
   private stacked = new Uint8Array(0);
-  private front: ExecutorImage = { bytes: this.temp };
-  private back: ExecutorImage = { bytes: this.temp };
+  private front = new BalanceImage();
+  private back = new BalanceImage();
 
   prepare(fixtures: Fixture[], projections?: ReadonlyMap<string, { x: number; y: number }[]>) {
     const old = this.spatial;
@@ -337,11 +374,7 @@ export class ShowEngine {
       });
     }
     if (!buses.length) return;
-    if (this.mixBuffer.length < this.temp.length) {
-      // Reuse room for the largest fixture, regardless of bus count or rig size.
-      this.mixBuffer = new Float64Array(this.temp.length);
-      this.stacked = new Uint8Array(this.temp.length);
-    }
+    if (this.stacked.length < this.temp.length) this.stacked = new Uint8Array(this.temp.length);
     return buses;
   }
 
@@ -352,6 +385,10 @@ export class ShowEngine {
     const layers = this.compile(p, p.audio);
     const prev = previous && mix < 1 ? this.compile(p, p.audio, true) : undefined;
     const buses = this.compileExecutors(p);
+    const graded = cue.balance || (prev && previous?.balance);
+    // Reuse room for the largest fixture, regardless of bus count or rig size.
+    if (buses && this.mixBuffer.length < this.temp.length)
+      this.mixBuffer = new Float64Array(this.temp.length);
     for (const [l, entry] of this.tables) if (entry.stamp !== this.stamp) this.tables.delete(l);
     for (const f of show.fixtures) {
       const rgb = this.frame.rgb.get(f.id)!;
@@ -372,14 +409,33 @@ export class ShowEngine {
       let preview = pose(true),
         physical = pose(false);
       const { maps } = this.spatial.get(f.id)!;
-      if (!this.paint(layers, f, rgb, maps)) rgb.fill(0);
-      if (prev && !this.paint(prev, f, this.temp, maps)) this.temp.fill(0, 0, rgb.length);
+      const dest = this.mixBuffer;
+      if (graded) {
+        // Apply both grades to complete looks before the cue transition.
+        // Missing layers fade to black on the main bus, unlike a transparent
+        // playback. Both scratch images can be reused as soon as this is mixed.
+        const weight = prev ? mix : 1;
+        const to = weight && this.paint(layers, f, rgb, maps, this.front, cue.balance) ? weight : 0;
+        const from = prev && this.paint(prev, f, this.temp, maps, this.back, previous?.balance) ? 1 - mix : 0;
+        if (buses) {
+          if (to + from < 1) dest.fill(0, 0, rgb.length);
+          if (to || from) mixExecutor(dest, rgb.length, 'replace', this.front, this.back, to, from);
+        } else finishGraded(rgb, this.front, this.back, to, from, intensity);
+      } else {
+        if (!this.paint(layers, f, rgb, maps)) rgb.fill(0);
+        if (prev && !this.paint(prev, f, this.temp, maps)) this.temp.fill(0, 0, rgb.length);
+        if (buses) beginMix(dest, rgb, prev ? this.temp : undefined, mix);
+      }
       if (buses) {
-        const dest = this.mixBuffer;
-        beginMix(dest, rgb, prev ? this.temp : undefined, mix);
         for (const { frame, layers, prev, incoming, outgoing } of buses) {
-          const to = incoming && this.paint(layers, f, this.stacked, maps, this.front) ? incoming : 0;
-          const from = outgoing && prev && this.paint(prev, f, this.temp, maps, this.back) ? outgoing : 0;
+          const to =
+            incoming && this.paint(layers, f, this.stacked, maps, this.front, frame.cue.balance)
+              ? incoming
+              : 0;
+          const from =
+            outgoing && prev && this.paint(prev, f, this.temp, maps, this.back, frame.previous?.balance)
+              ? outgoing
+              : 0;
           if (!to && !from) continue;
           mixExecutor(dest, rgb.length, frame.blend, this.front, this.back, to, from);
           if (frame.motion && rank && preview && physical) {
@@ -400,7 +456,7 @@ export class ShowEngine {
           }
         }
         finishMix(rgb, dest, intensity);
-      } else if (prev || intensity !== 1) {
+      } else if (!graded && (prev || intensity !== 1)) {
         finishBase(rgb, prev ? this.temp : undefined, mix, intensity);
       }
       if (preview && physical) {
@@ -410,7 +466,14 @@ export class ShowEngine {
     }
     return this.frame;
   }
-  private paint(layers: RenderLayer[], f: Fixture, out: Uint8Array, maps: Projection, image?: ExecutorImage) {
+  private paint(
+    layers: RenderLayer[],
+    f: Fixture,
+    out: Uint8Array,
+    maps: Projection,
+    image?: BalanceImage,
+    balance?: CueBalance,
+  ) {
     let bottom: RenderLayer | undefined;
     let stacked = false;
     for (const row of layers) {
@@ -427,8 +490,12 @@ export class ShowEngine {
     }
     if (!bottom) return false;
     if (image) {
-      image.bytes = stacked ? out : bottom.overBlack;
-      image.indices = stacked ? undefined : bottom.local ? maps.local : maps[bottom.field];
+      image.set(
+        f,
+        stacked ? out : bottom.overBlack,
+        stacked ? undefined : bottom.local ? maps.local : maps[bottom.field],
+        balance,
+      );
     } else if (!stacked) copyLayer(out, bottom, maps);
     return true;
   }

@@ -1,4 +1,6 @@
 import { fxCommand } from './fxScore';
+import { balanceZones, inZone, type BalanceGrade, type BalanceZone } from './balance';
+import { applyBalanceCommand } from './balancePlan';
 import { productionCommand } from './productionCommands';
 import { libraryCommand, paletteBrief, resolvePaletteName } from './libraryCommands';
 import { allUses, detachEdits, libraryKinds, type LibraryEntry, type LibraryKind } from './library';
@@ -59,6 +61,7 @@ export interface ShowPlan {
   pixels: number;
 }
 const number = (n: number) => Math.round(n * 1000) / 1000;
+const zones = Object.keys(balanceZones) as BalanceZone[];
 export const maxSteps = 24;
 export const maxCommand = 240;
 const percent = (x: string) => {
@@ -275,6 +278,25 @@ function changes(base: Show, next: Show) {
   }
   const summary = (l: Layer) =>
     [l.target, l.effect, l.colors.join(' '), number(l.level * 100) + '%'].join(' · ');
+  function balanceChanges(entry: Change, from?: Cue, to?: Cue, prefix = '') {
+    if (!from?.balance && !to?.balance) return;
+    const grade = (v?: BalanceGrade) =>
+      v
+        ? 'Gain ' +
+          number(v.gain * 100) +
+          '% · Saturation ' +
+          number(v.saturation * 100) +
+          '% · Hue ' +
+          number(v.hue) +
+          '°'
+        : 'Neutral';
+    for (const zone of zones) {
+      const before = from?.balance?.[zone],
+        after = to?.balance?.[zone];
+      if (before || after)
+        add(entry, prefix + 'Balance · ' + balanceZones[zone], grade(before), grade(after));
+    }
+  }
   function layerChanges(entry: Change, a: Cue, b: Cue, context = '') {
     const old = new Map(a.layers.map((l, i) => [l.id, { l, i }]));
     b.layers.forEach((layer, j) => {
@@ -326,6 +348,7 @@ function changes(base: Show, next: Show) {
       compare(e, before, cue);
       layerChanges(e, before, cue);
     }
+    balanceChanges(e, before, cue);
     if (before?.trigger || cue.trigger)
       add(
         e,
@@ -485,14 +508,20 @@ function changes(base: Show, next: Show) {
       const from = a?.steps[i],
         to = b?.steps[i],
         title = 'Step ' + (i + 1);
+      const rowCount = entry.fields.length;
       if (!from || !to || from.id !== to.id || replaces) {
         add(entry, title, stepSummary(from, beforeNumbers), stepSummary(to, afterNumbers));
       } else {
-        const rowCount = entry.fields.length;
         compare(entry, from, to, title + ' / ');
         layerChanges(entry, from, to, title + ' / ');
-        if (rowCount !== entry.fields.length) entry.executorStep ??= i + 1;
       }
+      const beforeBalance = entry.fields.length;
+      balanceChanges(entry, from, to, title + ' / ');
+      if (
+        to &&
+        (entry.fields.length !== beforeBalance || (from?.id === to.id && rowCount !== entry.fields.length))
+      )
+        entry.executorStep ??= i + 1;
     }
     if (entry.fields.length) entries.push(entry);
   }
@@ -560,6 +589,7 @@ export function buildPlan(original: Show, pos: PlanPosition, text: string, map?:
       const palette = libraryCommand(show, resolved, cue, j);
       const step: Step | undefined =
         palette ??
+        applyBalanceCommand(show, line, cue) ??
         showCommand(show, line, replaces ? undefined : map) ??
         productionCommand(show, line, cue) ??
         fxCommand(show, line, cue, replaces ? undefined : map) ??
@@ -719,6 +749,25 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     if (rows.join('\n').length + previous.length + line.length + 1 > 6000) return false;
     rows.push(line);
     return true;
+  }
+  const available = zones.filter((zone) => show.fixtures.some((f) => inZone(f, zone)));
+  if (available.length) push('Balance zones: ' + available.join(', '));
+  if (first.balance) {
+    const settings = available.flatMap((zone) => {
+      const v = first.balance?.[zone];
+      return v
+        ? [
+            zone +
+              ' gain ' +
+              number(v.gain * 100) +
+              ' saturation ' +
+              number(v.saturation * 100) +
+              ' hue ' +
+              number(v.hue),
+          ]
+        : [];
+    });
+    if (settings.length) push('Current balance: ' + settings.join(' / '));
   }
   if (show.library?.length) {
     push('Shared palettes: ' + show.library.length + '. Use palette NUMBER or last.');

@@ -5,11 +5,11 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import ai_director as ai
-
 
 SUMMARY = ("All numbers start at 1. Current cue 2 layer 1, selected fixture 3.\n"
            "Show 120 BPM, 180 s, master 80%, 4 cues, 14 fixtures, venue 34x14x20 m.\n"
@@ -306,9 +306,9 @@ class ShowPlanTests(unittest.TestCase):
             ("Add a wall and attach a cylinder to fixture 8", ["set add panel", "set add cylinder", "set last anchor fixture 8"]),
             ("Create a festival desk and add a house", ["desk festival", "set add house"]),
             ("Add a truss and a house", ["set add truss", "set add house"]),
-            ("desk festival page 2\nexecutor 17 stack 1-4\nexecutor 17 name Four corners\n"
+            (("desk festival page 2\nexecutor 17 stack 1-4\nexecutor 17 name Four corners\n"
              "executor 17 mode loop\nexecutor 17 beat 2\nexecutor 17 level 75%\nexecutor 17 blend htp\n"
-             "executor 17 step 2 layer lead teal and amber, half speed",
+             "executor 17 step 2 layer lead teal and amber, half speed"),
              ["desk festival page 2", "executor 17 stack 1-4", "executor 17 name Four corners",
               "executor 17 mode loop", "executor 17 beat 2", "executor 17 level 75%", "executor 17 blend htp",
               "executor 17 step 2 layer lead teal and amber, half speed"]),
@@ -479,16 +479,207 @@ class ShowPlanTests(unittest.TestCase):
                 ai.direct(request(brief))
 
 
+class BalancePlanTests(unittest.TestCase):
+    wall: ClassVar = {"zone": "matrix", "count": 128, "lit": 128, "level": 35, "share": 80, "clip": 2, "gain": 100, "hue": 0, "saturation": 100}
+    rows: ClassVar = [wall, dict(wall, zone="strip", hue=10, share=12), dict(wall, zone="heads", share=8)]
+    show = (SUMMARY + "\nBalance zones: all, truss, wings, heads, moving, pixels, matrix, strip"
+            "\nCurrent balance: moving gain 70 saturation 100 hue 8 / pixels gain 100 saturation 125 hue 0")
+
+    def balance(self, brief, **overrides):
+        context = {"target": "cue 17", "zone": "matrix", "zones": self.rows}
+        context.update(overrides)
+        return ai.direct(request(brief, "Balance v1\n" + json.dumps(context)))
+
+    @patch.object(ai, "_complete")
+    def test_temperature_rotations_use_actual_tint_and_prior_grade(self, complete):
+        brief = "Give the video wall a richer, cooler tone without changing its brightness."
+        rows = [dict(self.wall, tint=30, hue=20)]
+        complete.return_value = {"commands": ["balance cue 17 matrix hue -160 saturation 124"]}
+        self.assertEqual(self.balance(brief, zones=rows), complete.return_value)
+        for bad in ("hue -25 saturation 124", "hue -160 saturation 80", "gain 95", "hue 175"):
+            complete.return_value = {"commands": ["balance cue 17 matrix " + bad]}
+            with self.assertRaises(ai.ModelError):
+                self.balance(brief, zones=rows)
+        for bad in (-1, 360, "red", True):
+            with self.assertRaises(ValueError):
+                self.balance(brief, zones=[dict(self.wall, tint=bad)])
+
+    @patch.object(ai, "_complete")
+    def test_protection_constrains_both_fields_and_overlapping_zones(self, complete):
+        for brief, allowed, forbidden in [
+            ("Keep the singer clear. Give the video wall a richer, cooler tone without changing its brightness.",
+             "matrix hue 160 saturation 132", ["matrix gain 95", "heads hue 15", "strip saturation 112"]),
+            ("Make the strips softer and leave the heads alone. Keep the color.",
+             "strip gain 55", ["strip hue 25", "strip saturation 85", "heads gain 40"]),
+            ("Warm up the wall but leave its saturation unchanged",
+             "matrix hue 10", ["matrix saturation 10", "matrix saturation 120 hue 10"]),
+        ]:
+            with self.subTest(brief=brief):
+                complete.return_value = {"commands": ["balance cue 17 " + allowed]}
+                self.assertEqual(self.balance(brief), complete.return_value)
+                for wrong in forbidden:
+                    complete.return_value = {"commands": ["balance cue 17 " + wrong]}
+                    with self.assertRaises(ai.ModelError):
+                        self.balance(brief)
+        with self.assertRaises(ValueError):
+            self.balance("Keep the pixels, dim the wall to 10%")
+
+    @patch.object(ai, "_complete")
+    def test_exact_measured_grade_requests_cannot_change_value_scope_or_zone(self, complete):
+        for target, brief, suffix in [
+            ("cue 17", "Keep the heads, dim the wall to 20%", "matrix gain 20"),
+            ("cue 1-4", "Take 30 degrees of hue off the strips", "strip hue -20"),
+            ("cue all", "Set gain to 0%", "matrix gain 0"),
+            ("playback 4 step 2", "Set the wall saturation to 200%", "matrix saturation 200"),
+            ("playback 4 step 1-3", "Set the wall saturation to 200%", "matrix saturation 200"),
+            ("playback 64 step 32", "Set the heads hue to -180 degrees", "heads hue -180"),
+            ("playback 4 step all", "Reset the wall", "matrix reset"),
+            ("cue 512", "balance cue 512 matrix gain 30 hue -20 saturation 80",
+             "matrix gain 30 hue -20 saturation 80"),
+        ]:
+            with self.subTest(brief=brief):
+                cmd = "balance " + target + " " + suffix
+                complete.return_value = {"commands": [cmd]}
+                self.assertEqual(self.balance(brief, target=target), complete.return_value)
+                payload = complete.call_args.args[0]
+                schema = payload["response_format"]["json_schema"]["schema"]["properties"]["commands"]
+                self.assertEqual(schema["maxItems"], 1)
+                self.assertTrue(re.fullmatch(schema["items"]["pattern"], cmd))
+                self.assertFalse(re.fullmatch(schema["items"]["pattern"], cmd + " hue 40"))
+        for invalid in ("balance cue 17 matrix gain 19", "balance cue 17 heads gain 20",
+                        "balance cue all matrix gain 20", "balance cue 17 matrix gain 20 hue -45"):
+            complete.return_value = {"commands": [invalid]}
+            with self.subTest(invalid=invalid), self.assertRaises(ai.ModelError):
+                self.balance("Keep the heads, dim the wall to 20%")
+
+    @patch.object(ai, "_complete")
+    def test_measured_creative_balance_uses_the_model_with_bounded_edits(self, complete):
+        brief = "Keep the singer clear, make the background less intense and richly saturated"
+        output = ["balance cue 17 matrix gain 72 saturation 130", "balance cue 17 strip saturation 115 hue 5"]
+        complete.return_value = {"commands": output}
+        self.assertEqual(self.balance(brief), complete.return_value)
+        payload = complete.call_args.args[0]
+        system = payload["messages"][0]["content"]
+        self.assertIn('"share":80', system)
+        self.assertIn('"clip":2', system)
+        self.assertIn(brief, payload["messages"][-1]["content"])
+        schema = payload["response_format"]["json_schema"]["schema"]["properties"]["commands"]
+        self.assertEqual((schema["minItems"], schema["maxItems"]), (1, 2))
+        pattern = schema["items"]["pattern"]
+        self.assertFalse(re.fullmatch(pattern, "balance cue 17 heads gain 50"))
+        for suffix in ("gain 0", "hue -180", "gain 200 hue 180 saturation 0", "hue 0 gain 100",
+                       "saturation 193 gain 75 hue -70"):
+            self.assertTrue(re.fullmatch(pattern, "balance cue 17 matrix " + suffix))
+        for command in ("balance cue 1 matrix gain 25", "balance cue 17 all gain 50",
+                        "balance cue 17 matrix gain 20 gain 60", "balance cue 17 matrix gain 201",
+                        "balance cue 17 matrix saturation -5", "balance cue 17 matrix hue -181",
+                        "balance cue 17 matrix reset", "balance cue 17 matrix gain 12.5",
+                        "balance cue 17 matrix gain 0\nmaster 0%", "playback 4 go", "cue 17 remove"):
+            with self.subTest(command=command), self.assertRaises(ai.ModelError):
+                self.assertFalse(re.fullmatch(pattern, command))
+                complete.return_value = {"commands": [command]}
+                self.balance(brief)
+        complete.return_value = {"commands": [output[0], "balance cue 17 matrix hue 10"]}
+        with self.assertRaises(ai.ModelError):
+            self.balance(brief)
+        complete.return_value = {"commands": ["balance cue 17 heads gain 110"]}
+        with self.assertRaises(ai.ModelError):
+            self.balance("Keep the heads, soften the rest")
+
+    @patch.object(ai, "_complete")
+    def test_refuses_malformed_measurements_and_unsafe_edits_before_decoding(self, complete):
+        for target in ("cue 0", "cue 513", "cue 7-4", "cue 3\nmaster 99%", "playback 0 step 3",
+                       "playback 65 step all", "playback 1 step 33", "playback 4 step 0", "playback 4 step 3-1",
+                       "playback 4 step 0-3", "playback 4 step 1-33", "playback 4 step 1-3\ncue 1"):
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                self.balance("Soften the wall", target=target)
+        for bad in ({"zone": "ambient"}, {"extra": 4}, {"zones": []}, {"zones": [self.wall, self.wall]},
+                    {"zones": "matrix"}, {"zones": [None]}, {"zones": [{"zone": "matrix"}]}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.balance("Soften the wall", **bad)
+        for field, value in (("count", 8193), ("count", 0), ("lit", 129), ("lit", -1), ("level", True),
+                             ("level", 23.5), ("share", 101), ("clip", "2"), ("gain", 201), ("hue", 181),
+                             ("saturation", -1), ("zone", "unknown"), ("name", "private scene")):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.balance("Soften the wall", zones=[dict(self.wall, **{field: value})])
+        for brief in ("Set gain to 201%", "Set hue to 181", "Set gain to 20 degrees", "Set hue to 10%",
+                      "Dim the spots to 10%", "balance cue 15 heads reset", "Set saturation to -25%",
+                      "Activate lighting", "Launch playback 4", "Send MIDI", "Patch the fixtures"):
+            with self.subTest(brief=brief), self.assertRaises(ValueError):
+                self.balance(brief)
+        complete.assert_not_called()
+
+    @patch.object(ai, "_complete")
+    def test_general_assistant_preserves_balance_scope_and_whole_integer_grades(self, complete):
+        for brief, command in [
+            ("Balance cue 2 truss gain 85 saturation 110 hue -12",
+             "balance cue 2 truss gain 85 saturation 110 hue -12"),
+            ("balance playback 5 step 1-2 moving gain 90%", "balance playback 5 step 1-2 moving gain 90"),
+            ("Set the wall gain to 25% on cues 2 through 4", "balance cue 2-4 matrix gain 25"),
+            ("Dim all strips to 15% in every drop", "balance cue drop strip gain 15"),
+            ("Keep the heads, dim the wall to 20%", "balance cue current matrix gain 20"),
+            ("Set hue to -15 on overhead for all cues", "balance cue all truss hue -15"),
+            ("Set the hue of strips to 30 degrees for this cue", "balance cue current strip hue 30"),
+            ("Set gain to 10% across all steps of playback 7", "balance playback 7 step all all gain 10"),
+            ("Set the strip saturation to 140% in playback 2 steps 1 through 3",
+             "balance playback 2 step 1-3 strip saturation 140"),
+            ("Reset balance on the wall for the current cue", "balance cue current matrix reset"),
+            ("balance cue climax all reset", "balance cue climax all reset"),
+        ]:
+            with self.subTest(brief=brief):
+                complete.return_value = {"commands": [command]}
+                self.assertEqual(ai.direct(request(brief, self.show)), complete.return_value)
+                schema = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]["properties"]["commands"]
+                self.assertEqual(schema["maxItems"], 1)
+                pattern = schema["items"]["pattern"]
+                for unrelated in ("master 25%", "group truss 25%", "cue 2 layer 1 level 25%", "executor 2 level 25%"):
+                    self.assertFalse(re.fullmatch(pattern, unrelated))
+
+    @patch.object(ai, "_complete")
+    def test_general_assistant_combines_edits_and_uses_selected_balance_on_a_correction(self, complete):
+        commands = ["balance cue 2 matrix gain 35", "bpm 145"]
+        complete.return_value = {"commands": commands}
+        result = ai.direct(request("Balance cue 2 matrix gain 35 then set BPM to 145", self.show))
+        self.assertEqual(result, complete.return_value)
+        complete.return_value = {"commands": ["balance cue 3 matrix gain 50"]}
+        context = self.show + "\nPrevious draft:\nbalance cue 3 matrix gain 30"
+        self.assertEqual(ai.direct(request("Make it 50%", context)), complete.return_value)
+        complete.return_value = {"commands": ["balance cue drop pixels gain 82 saturation 135"]}
+        self.assertEqual(ai.direct(request("Balance all drops for richer pixels", self.show)), complete.return_value)
+        self.assertIn("moving gain 70 saturation 100 hue 8", complete.call_args.args[0]["messages"][0]["content"])
+        for wrong in ("balance cue 1 pixels gain 82", "balance cue drop all gain 82", "master 82%",
+                      "balance cue drop pixels gain 82 gain 80", "balance cue drop pixels gain 300"):
+            complete.return_value = {"commands": [wrong]}
+            with self.subTest(wrong=wrong), self.assertRaises(ai.ModelError):
+                ai.direct(request("Balance all drops for richer pixels", self.show))
+
+    @patch.object(ai, "_complete")
+    def test_general_balance_rejects_missing_zones_invalid_grades_and_unsafe_scopes(self, complete):
+        for brief in ("balance cue 2 madeup gain 70", "balance cue 2 spots gain 70",
+                      "balance cue 0 strip gain 75", "balance cue 4-2 strip gain 80",
+                      "balance cue 2 strip gain 80.5", "balance cue 2 strip gain 201",
+                      "balance cue 2 strip gain 10 gain 30", "balance cue 2 strip reset hue 30",
+                      "balance playback 2 step 4-1 strip saturation 50", "balance playback 2 step 1-33 strip gain 40",
+                      "balance playback 65 step 1-2 strip gain 80", "balance playback 6 strip hue 5",
+                      "balance playback 3 step 1 strip hue 5 then launch playback 3"):
+            with self.subTest(brief=brief), self.assertRaises(ValueError):
+                ai.direct(request(brief, self.show))
+        for context in (SUMMARY, SUMMARY + "\nBalance zones: all, invented", SUMMARY + "\nBalance zones: all, all"):
+            with self.subTest(context=context), self.assertRaises(ValueError):
+                ai.direct(request("balance cue current all gain 20", context))
+        complete.assert_not_called()
+
+
 class TourPlanTests(unittest.TestCase):
-    summary = {"source": 48, "destination": 400, "mode": "spatial",
+    summary: ClassVar = {"source": 48, "destination": 400, "mode": "spatial",
                "sourceGroups": ["truss", "floor", "center", "rim"],
                "destinationGroups": ["wings", "center", "floor", "ambient"]}
     context = "Tour v1\n" + json.dumps(summary)
 
     @patch.object(ai, "_complete")
     def test_compare_only_measured_touring_choices(self, complete):
-        row = dict(mode="spread", donor="", matched=88, assigned=272, types=32,
-                   motion=56, changes=19, unused=128, lost=0, looks=20, error=4.8, quiet=2.4)
+        row = {"mode": "spread", "donor": "", "matched": 88, "assigned": 272, "types": 32,
+                   "motion": 56, "changes": 19, "unused": 128, "lost": 0, "looks": 20, "error": 4.8, "quiet": 2.4}
         alt = dict(row, mode="capability", donor="rim", assigned=400)
         def compare(rows):
             return ai.direct(request("Fill the stage", "Tour choices v1\n" + json.dumps(rows)))

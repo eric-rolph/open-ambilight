@@ -79,6 +79,16 @@ export function auditionExecutor(x: Executor, bpm: number, t: number, which?: nu
   const r: Run = { x, step: 0, born: 0, since: 0, origin: 1, pressed: false, latched: true };
   return frame(r, x.mode === 'once' ? t % d : t, x.level, bpm);
 }
+
+/** Inspect one step over an empty stage. Multiply would absorb every color
+ * against black, so display its filter color at the stored fader level.
+ * Live auditions and the playback rack retain the programmed blend. */
+export function isolatedExecutor(x: Executor, bpm: number, time: number, step = 1): ExecutorFrame {
+  const image = auditionExecutor(x, bpm, time, step);
+  if (image.blend === 'multiply') image.blend = 'replace';
+  return image;
+}
+
 /** All times in seconds. Manual performance and deterministic replay share the same mixer. */
 export class PlaybackRack {
   private runs = new Map<string, Run>();

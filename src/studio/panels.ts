@@ -87,7 +87,7 @@ export function layerPanel(l: Layer, idx: number, c: Cue, library: Show['library
     .map((entry, i) => ({ entry, i }))
     .filter(({ entry }) => l.links?.[entry.kind] === entry.id);
   const palette = palettes.findIndex((p) => p.colors.join() === l.colors.join());
-  return `<div class="bar"><h2>${icon('SlidersHorizontal')}Inspector</h2><div class="row">${btn('stackEdit', 'ListVideo', 'Cue stack', 'Edit incoming triggers and rehearse', 'box')}${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'revise')}${btn('layerOptions', 'Ellipsis', '', 'Layer options')}</div></div>
+  return `<div class="bar"><h2>${icon('SlidersHorizontal')}Inspector</h2><div class="row">${btn('stackEdit', 'ListVideo', 'Cue stack', 'Edit incoming triggers and rehearse', 'box')}${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'revise')}${btn('balance', 'Gauge', '', 'Cue balance · M')}${btn('layerOptions', 'Ellipsis', '', 'Layer options')}</div></div>
     <div class="props">
       <div class="heading">${icon('Waves', 18)}${input('layer.name', l.name, 'Layer name')}</div>
       <div class="pair">${field('Effect', select('layer.effect', effects, l.effect, 'Effect'))}${field('Target', select('layer.target', { all: 'All fixtures', ...groups, mask: 'Pick fixtures…' }, l.mask ? 'mask' : l.target, 'Target'))}</div>
@@ -210,7 +210,7 @@ export function patchSheet(s: Show, p: Patch, query: string, page: number) {
 }
 export function cueSheet(s: Show, index: number) {
   return `<div class="sheetheader"><div class="row"><h1>Cue list</h1>${btn('addCue', 'Plus', 'Record cue', 'Record a copy at the playhead', 'primary')}
-    ${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'box')}${btn('conduct', 'Music2', 'Show Director', 'Generate from a song', 'box')}${btn('director', 'Sparkles', 'Auto arrange', 'Create cues using the offline director', 'box')}${btn('cueCsv', 'Download', 'Cue sheet', 'Export cue list CSV', 'box')}</div>
+    ${btn('balance', 'Gauge', 'Cue balance', 'Adjust colors and brightness by zone · M', 'box')}${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'box')}${btn('conduct', 'Music2', 'Show Director', 'Generate from a song', 'box')}${btn('director', 'Sparkles', 'Auto arrange', 'Create cues using the offline director', 'box')}${btn('cueCsv', 'Download', 'Cue sheet', 'Export cue list CSV', 'box')}</div>
     <p>Times are in seconds. Each cue holds an editable layer stack and optional focus positions. Select a cue to rehearse it.</p></div>
     <div class="table"><table class="cues"><thead><tr>${['Cue', 'Name', 'Start (s)', 'Fade (s)', 'Live trigger', 'Look', 'Focus', 'Operator / followspot notes', ''].map((s) => `<th>${s}</th>`).join('')}</tr></thead>
     <tbody>${s.cues

@@ -1,6 +1,6 @@
 import type { AudioAnalysisFrame } from '../types';
 import { type Cue, type Show } from './model';
-import { auditionExecutor } from './executorRuntime';
+import { isolatedExecutor } from './executorRuntime';
 import { isLamp } from './heads';
 import { ShowEngine } from './engine';
 import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
@@ -41,7 +41,15 @@ export function cueChecks(source: Show, dest: Show, music?: Probe) {
     const y = dest.executors?.[i];
     if (y)
       x.steps.forEach((c, step) =>
-        locations.push({ cue: 0, c, d: y.steps[step], time: 0, length: 4, slot: x.slot, step }),
+        locations.push({
+          cue: 0,
+          c,
+          d: y.steps[step],
+          time: 0,
+          length: Math.min(4, source.duration),
+          slot: x.slot,
+          step,
+        }),
       );
   }
   function probe(
@@ -70,7 +78,7 @@ export function cueChecks(source: Show, dest: Show, music?: Probe) {
         time,
         cueAge: time - start,
         blackout: false,
-        executors: x ? [auditionExecutor(x, s.bpm, time, step! + 1)] : undefined,
+        executors: x ? [isolatedExecutor(x, s.bpm, time, step! + 1)] : undefined,
         audio: music?.(time) ?? song.analysis((time * NIGHTFALL_LENGTH) / s.duration, 1),
       });
       for (const [id, bytes] of frame.rgb) {

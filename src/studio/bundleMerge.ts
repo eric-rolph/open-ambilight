@@ -4,6 +4,7 @@ import { autoPatch, buildPatch } from './patch';
 import { maxPages, pageSize } from './executors';
 import type { SetPiece } from './scenic';
 import { mergeLibrary, remapGroups, remapMask } from './bundleLibrary';
+import { reviewBalance } from './bundleBalance';
 
 export interface BundleOptions {
   mode?: 'append' | 'replace';
@@ -135,6 +136,7 @@ function mergePlaybacks(
     };
   });
   show.executors = [...existing, ...incoming];
+  reviewBalance({ executors: incoming }, show.fixtures, warnings);
   if (!append) delete show.take;
   if (bank.take !== undefined) {
     const added = bank.take.map((event) => ({ ...event, executor: ids.get(event.executor)! }));
@@ -225,10 +227,12 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
         incoming = autoPatch(fixtures, first);
         warnings.push('Assigned imported fixtures starting at universe ' + first + '.');
       }
+      let routes: Map<string, string> | undefined;
       if (!append && b.kind === 'rig') {
         const steps = next.executors?.flatMap((x) => x.steps) ?? [];
         const refs = references(next.fixtures, [...next.cues, ...steps], [], next.library);
         const mapping = matches(refs, incoming, omit, warnings);
+        routes = mapping;
         if (next.library) next.library = remapGroups(next.library, mapping);
         next.cues = next.cues.map((c) => remapCue(c, mapping));
         for (const x of next.executors ?? []) x.steps = x.steps.map((step) => remapCue(step, mapping));
@@ -237,6 +241,12 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
         if (b.set === undefined) delete next.set;
       }
       next.fixtures = [...destination, ...incoming];
+      if (b.kind === 'rig') {
+        reviewBalance(next, next.fixtures, warnings, {
+          fixtures: show.fixtures,
+          targets: (id) => [routes?.get(id) ?? id],
+        });
+      }
       if (b.set !== undefined) appendSet(next, b.set, links, append, warnings);
       if (next.fixtures.length) checkPatch(next.fixtures);
       break;
@@ -294,6 +304,7 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
           time: c.time + offset,
         }));
         next.cues = append ? [...next.cues, ...added].sort((a, b) => a.time - b.time) : added;
+        reviewBalance({ cues: added }, next.fixtures, warnings);
       } else {
         const added = b.effects.map((c) => ({ ...c, id: append ? uid() : c.id, start: c.start + offset }));
         next.effects = append ? [...(next.effects ?? []), ...added] : added;

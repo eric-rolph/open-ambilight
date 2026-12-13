@@ -9,6 +9,8 @@ import {
   type Show,
 } from './model';
 import { mapRig, type TourLink, type TourRules } from './tourMap';
+import { reviewBalance } from './bundleBalance';
+import type { BalanceZone } from './balance';
 
 export interface TourResult {
   show: Show;
@@ -273,6 +275,7 @@ export function applyTour(
     return Object.fromEntries(out);
   }
   const dynamicGroups = new Map<Fixture['group'], Fixture['group']>();
+  const redirected = new Set<BalanceZone>();
   function transform(cue: Cue, label: string): Cue {
     const routes = new Map<Fixture['group'], Set<Fixture['group']>>();
     const layers = cue.layers.map((layer, index) => {
@@ -283,6 +286,12 @@ export function applyTour(
       else {
         if (l.target !== 'all' && Object.hasOwn(rules.roles, l.target)) {
           const role = rules.roles[l.target];
+          // Pins can preserve every fixture route while an unmasked layer
+          // changes groups. Its cue's balance remains on the original zone.
+          if (l.enabled && role !== undefined && role !== l.target && cue.balance) {
+            if (cue.balance[l.target]) redirected.add(l.target);
+            if (role && cue.balance[role]) redirected.add(role);
+          }
           if (role === null) l.mask = [];
           else if (role !== undefined) l.target = role;
         }
@@ -321,6 +330,11 @@ export function applyTour(
   if (skipped) warnings.push('Skipped source fixtures (' + skipped + ').');
   if (unassigned.length)
     warnings.push('Destination fixtures with no source assignment (' + unassigned.length + ').');
+  reviewBalance(show, show.fixtures, warnings, {
+    fixtures: source.fixtures,
+    targets: (id) => mapped.get(id)!,
+    redirected,
+  });
   merged.report(
     warnings,
     'Merged group layers now share the same lights. Choose Follow fixture matches to keep selections separate',

@@ -1,3 +1,5 @@
+import { openBalance } from './balancePanel';
+import { cueFor, withBalances } from './balancePlan';
 import { TourChoices } from './tourChoicePanel';
 import { TourMonitor, canMonitor } from './tourMonitor';
 import { fileProbe } from './fileProbe';
@@ -85,7 +87,9 @@ export function openTour(
     tab: Page = 'match',
     selected = 0,
     index = initial,
-    selectedStep: CheckRow | undefined;
+    selectedStep: Pick<CheckRow, 'cue' | 'slot' | 'step' | 'name'> | undefined;
+  let balancePreview: ReturnType<typeof openBalance> | undefined;
+  let program = source;
   let graph = false;
   let from = false,
     top = false,
@@ -94,13 +98,13 @@ export function openTour(
     age = 0;
   const sizeNote =
     'Fixture selections would exceed 16 MiB. This draft follows destination groups. Check which lights receive group layers before applying.';
-  function propose(t: Transfer, allowGroups = false) {
+  function propose(t: Transfer, allowGroups = false, score = program) {
     try {
-      return { transfer: t, result: applyTour(source, t.destination, t.rules, t.aim, t.selection) };
+      return { transfer: t, result: applyTour(score, t.destination, t.rules, t.aim, t.selection) };
     } catch (e) {
       if (!allowGroups || t.saved || t.selection !== 'fixtures' || !(e instanceof TourSizeError)) throw e;
       const transfer: Transfer = { ...t, selection: 'roles', notes: [...t.notes, sizeNote] };
-      return { transfer, result: applyTour(source, t.destination, t.rules, t.aim, transfer.selection) };
+      return { transfer, result: applyTour(score, t.destination, t.rules, t.aim, transfer.selection) };
     }
   }
   let { transfer, result } = propose(freshTransfer(source, createShow(first)), true);
@@ -114,7 +118,7 @@ export function openTour(
     page = 0,
     firstTarget = -1;
   const limit = 60;
-  const stack: { transfer: Transfer; preset: string }[] = [];
+  const stack: { transfer: Transfer; preset: string; program: Show }[] = [];
   const links = () => result.links;
   const src = source.fixtures;
   const dest = () => transfer.destination;
@@ -365,11 +369,11 @@ export function openTour(
     draw();
     showPreview();
   }
-  function applyDraft(input: Transfer, key = preset, remember = true, newRig = false) {
-    const { transfer: next, result: candidate } = propose(input, newRig);
+  function applyDraft(input: Transfer, key = preset, remember = true, newRig = false, score = program) {
+    const { transfer: next, result: candidate } = propose(input, newRig, score);
     const check = buildPatch(candidate.show.fixtures);
     if (remember) {
-      stack.push({ transfer, preset });
+      stack.push({ transfer, preset, program });
       if (stack.length > 24) stack.shift();
     }
     choices.reset();
@@ -380,6 +384,7 @@ export function openTour(
     clips = undefined;
     const changed = dest() !== next.destination;
     if (newRig) tab = 'match';
+    program = score;
     transfer = next;
     result = candidate;
     patch = check;
@@ -461,7 +466,7 @@ export function openTour(
     if (tab === 'match') assign(panel);
     if (tab === 'rules') routes(panel);
     if (tab === 'compare')
-      choices.open(panel, source, transfer, (option) =>
+      choices.open(panel, program, transfer, (option) =>
         attempt(() => {
           change(option.commands);
           field('text').value = option.commands;
@@ -644,10 +649,12 @@ export function openTour(
     <div class="tr-line tr-section"><h3>Render check</h3>${button('scan', scan ? 'CircleStop' : 'Play', scan ? 'Stop' : clips ? 'Run again' : 'Run check', 'Compare light output in each cue and playback step', 'box')}</div>
     <p id="tr-progress">${scan ? 'Rendering…' : clips ? clips.rows.length + ' looks checked · ' + changed.length + ' changes to review · ' + unused.length + ' fixtures never lit' : 'Sample each look three times. Check for lost light before saving.'}</p>
     <p class="tr-signal">${icon('Music2', 13)} ${esc(soundtrack)}${music ? ' · sampled from file' : ''}</p>
+    ${scan ? '' : button('balance', 'Gauge', 'Balance look', 'Adjust this look on the destination rig', 'box')}
+    ${program === source ? '' : '<p>Cue balance edits are in the show. Map files only save fixture assignments.</p>'}
     ${
       clips
         ? `<div class="tr-checklist">${clips.rows.map((r, i) => `<button data-check="${i}" class="${r.change ? 'tr-change' : ''}" title="${esc(r.name + ' · ' + r.before.lit + ' to ' + r.after.lit + ' lit fixtures')}"><span>${r.slot ? 'P' + r.slot + '.' + (r.step! + 1) : pad(r.cue + 1)} ${esc(r.name)}</span><b>${r.before.lit} → ${r.after.lit}</b>${r.change ? `<small>${r.change}</small>` : ''}</button>`).join('')}</div>
-    <small>Lit fixtures, original → destination. Select a row to inspect the look. Levels use simulated RGB values. Playback steps are isolated at the stored fader level.</small>
+    <small>Lit fixtures, original → destination. Select a row to inspect the look. Levels use simulated RGB values. Playback steps are isolated at the stored fader level. Multiply previews show the filter color over black using Replace.</small>
     ${unused.length ? '<p>Never lit · ' + unused.slice(0, 15).join(', ') + (unused.length > 15 ? '…' : '') + '</p>' : ''}
     ${button('audit', 'Download', 'Check CSV', 'Download the cue and playback check', 'box')}`
         : ''
@@ -681,6 +688,36 @@ export function openTour(
       }
       void check();
     });
+    if (!scan)
+      control('balance', () => {
+        const opening = version;
+        let kept = false;
+        balancePreview = openBalance(
+          result.show,
+          selectedStep ?? { cue: index },
+          (edited) => {
+            if (opening !== version) throw Error('The rig changed. Reopen Cue balance.');
+            applyDraft(transfer, preset, true, false, withBalances(source, edited));
+            kept = true;
+          },
+          track,
+          {
+            reference: source,
+            onClose: (look) => {
+              balancePreview = undefined;
+              if (signal.aborted) return;
+              if (opening === version || kept) {
+                selectedStep = look.slot ? { ...look, name: cueFor(result.show, look).name } : undefined;
+                index = look.cue;
+                from = false;
+                resetPreview();
+                if (kept) void check();
+              }
+            },
+          },
+        );
+        monitor.cancel();
+      });
     if (clips) control('audit', () => download('Rig-check.csv', auditCsv(clips!), 'text/csv;charset=utf-8'));
     panel.querySelectorAll<HTMLButtonElement>('[data-check]').forEach(
       (el) =>
@@ -901,7 +938,7 @@ export function openTour(
   control('undo', () => {
     const prev = stack.at(-1);
     if (!prev) return;
-    applyDraft(prev.transfer, prev.preset, false);
+    applyDraft(prev.transfer, prev.preset, false, false, prev.program);
     stack.pop();
     btn('undo').disabled = !stack.length;
   });
@@ -1053,6 +1090,7 @@ export function openTour(
   refresh();
   resize.observe(q('map'));
   return (stamp: number) => {
+    if (balancePreview) return balancePreview(stamp);
     const length = duration();
     if (playing) age = (monitor.seconds() ?? Math.max(0, (stamp - start) / 1000)) % Math.max(0.0001, length);
     const ratio = Math.min(1, age / length);

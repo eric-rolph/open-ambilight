@@ -114,6 +114,31 @@ Use seconds, `0:14.5`, `2 beats` or `8 bars`. A bar has four beats. Set BPM befo
 
 For a look, replace `ACTION` with comma-separated changes such as `cyan, violet, effect aurora, movement wave, travel 70%, signal bass, blend screen`. Use each control once. Choose up to three named or hex colors, or one base color and a harmony. Put structural changes on separate lines.
 
+### Balance a cue or playback step
+
+Choose **Examples → Balance** to adjust brightness or color across a group of fixtures. The available examples follow your rig. Adjustments stay with the cue or playback step and leave its layers, linked palettes and patch intact.
+
+On a festival stage, try reducing the video wall while keeping the moving heads vivid. The last two lines copy three cues into slot 5 and soften the opening step of that playback.
+
+```text
+balance cue 1-3 matrix gain 65 saturation 90
+balance cue 1-3 moving saturation 115 hue -12
+executor 5 stack 1-3
+balance playback 5 step 1 all gain 80
+```
+
+| Target | Choices |
+| --- | --- |
+| Cue | A number, range, `current`, `all` or a section such as `drop` or `finale`. |
+| Playback | An occupied slot followed by `step` and a number, range or `all`. |
+| Zone | `all`, a group from the selection table, `heads`, `pixels`, `moving`, `spots`, `matrix`, `strip` or `other`. The zone must contain fixtures. |
+
+Use whole percentages from 0 to 200 for `gain` and `saturation`, and whole degrees from −180 to 180 for `hue`. Specify each setting once in any order. Omitted settings stay unchanged. For example, `balance cue drop heads gain 75` leaves hue and saturation alone.
+
+Overlapping zones combine. A moving head on the overhead truss receives adjustments for `all`, `truss`, `heads` and `moving`. Gains and saturations multiply, and hue offsets add. Use `balance cue 2 truss reset` to clear only the overhead adjustment on cue 2. Resetting the `all` zone leaves the other zones intact.
+
+When transferring a show, these zones follow the destination fixture groups and types, even when layers follow individual fixture matches. Check the transfer warnings and compare the same cue on both plots.
+
 ### Call a live sequence
 
 Each incoming cue has one [Live stack trigger](cue-stack.md). The same commands work in **Cue stack** and **Show assistant**. In a set list, specify the song first with the usual song prefix.

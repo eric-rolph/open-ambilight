@@ -2,7 +2,14 @@ import type { ExecutorFrame } from './executors';
 
 // Single-layer looks can sample the spatial LUT directly. Stacked looks are
 // already composited into a contiguous RGB buffer for this fixture.
-export type ExecutorImage = { bytes: Uint8Array; indices?: Uint16Array };
+export type ExecutorImage = { bytes: Uint8Array | Float64Array; indices?: Uint16Array };
+
+// Add normally saturates at full scale before master. A graded look can
+// carry extra headroom through a subsequent fader. Preserve that headroom
+// on either operand so adding a black or dim layer never reduces a channel.
+function additive(base: number, overlay: number) {
+  return Math.min(Math.max(255, base, overlay), base + overlay);
+}
 
 /** Both gains include the fader and transition. An absent endpoint is
  * transparent, so a changing target returns to the lower-priority look.
@@ -43,9 +50,9 @@ export function mixExecutor(
       dest[j + 1] = Math.max(dest[j + 1], g);
       dest[j + 2] = Math.max(dest[j + 2], b);
     } else if (op === 1) {
-      dest[j] = Math.min(255, dest[j] + r);
-      dest[j + 1] = Math.min(255, dest[j + 1] + g);
-      dest[j + 2] = Math.min(255, dest[j + 2] + b);
+      dest[j] = additive(dest[j], r);
+      dest[j + 1] = additive(dest[j + 1], g);
+      dest[j + 2] = additive(dest[j + 2], b);
     } else if (op === 2) {
       dest[j] = dest[j] * keep + r;
       dest[j + 1] = dest[j + 1] * keep + g;

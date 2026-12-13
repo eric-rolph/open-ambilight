@@ -1,4 +1,5 @@
 import { studyRecipes } from './nightfallStudies';
+import { balanceZones, inZone, type BalanceZone } from './balance';
 import { type PlanPosition } from './showPlan';
 import { type Show } from './model';
 
@@ -16,6 +17,21 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
   const slot =
     Array.from({ length: 64 }, (_, i) => i + 1).find((i) => !show.executors?.some((e) => e.slot === i)) ?? 1;
   const bank = 'executor ' + slot + ' ';
+  const balance: string[][] = [];
+  if (show.fixtures.length) {
+    balance.push(['Soften this cue', 'balance cue current all gain 85 saturation 90']);
+    balance.push([balanceZones[key] + ' tint', 'balance cue current ' + key + ' hue -12 saturation 115']);
+    const has = (zone: BalanceZone) => show.fixtures.some((f) => inZone(f, zone));
+    if (has('heads')) balance.push(['Ease the heads', 'balance cue all heads gain 75']);
+    if (has('pixels')) balance.push(['Richer pixels', 'balance cue current pixels saturation 125']);
+    if (has('heads') && has('pixels'))
+      balance.push([
+        'Bring out beams',
+        'balance cue current pixels gain 65\nbalance cue current heads gain 115',
+      ]);
+    const x = show.executors?.[0];
+    if (x) balance.push(['Playback ' + x.slot, 'balance playback ' + x.slot + ' step all all gain 80']);
+  }
   function shared(kind: string, name: string, edit: string, scope = 'cue current layer current') {
     const names = new Set(show.library?.filter((e) => e.kind === kind).map((e) => e.name.toLowerCase()));
     let title = name;
@@ -54,6 +70,7 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
           ' fade 0.2',
       ],
     ],
+    ...(balance.length ? { Balance: balance } : {}),
     Palettes: [
       ...studyRecipes(show),
       ['Shared lead colors', shared('color', 'Glacier', 'ice and teal and navy', 'cue all layer lead')],

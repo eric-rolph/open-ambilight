@@ -2,7 +2,6 @@
 import json
 import re
 
-
 MAX_ACTIONS = 24
 MAX_LINE = 240
 GROUP = "(truss|wings|center|floor|rim|ambient)"
@@ -337,7 +336,7 @@ def _palette_grammar(brief, previous):
         return
     if any(n != "last" and (not n.isdigit() or n.startswith("0") or len(n) > 3 or int(n) > 256) for n in numbers):
         raise ValueError("Choose a palette from 1 to 256, or last.")
-    if re.search(r"\b(?:never|without|except|don't|do not|avoid)\b", brief, re.I):
+    if re.search(r"\b(?:never|without|except|don't|do not|avoid)\b", brief, re.IGNORECASE):
         raise ValueError("Specify only the palettes and layers to change.")
     kinds = {"color": "colou?rs?", "move": "move|movement|motion", "level": "level|intensity",
              "beam": "beam|optics", "point": "point|focus", "group": "group"}
@@ -413,7 +412,7 @@ def _palette_grammar(brief, previous):
     if creating:
         # Restrict the label so it cannot absorb a follow-on link command.
         name = re.search(r'\b(?:named|called|as|palette \w+ store)\s+["\x27]?([^\n",]+?)'
-                         r'(?:["\x27]?(?:\s+(?:from|and|then|to)\s+|,|[.!]?$))', brief, re.I)
+                         r'(?:["\x27]?(?:\s+(?:from|and|then|to)\s+|,|[.!]?$))', brief, re.IGNORECASE)
         title = name[1].strip() if name else ""
         label = _literal_pattern(title) if re.fullmatch(LABEL, title) else LABEL
         source = (" from " + scope) if wants("from") and not link and wants("cue|executor|slot|playback|layer") else ""
@@ -471,7 +470,7 @@ def _single_layer_command(brief):
     named = r'"[^";\x00-\x1f\u0085\u2028\u2029]{1,96}"'
     command = re.fullmatch(
         r"(?:please )?(?:(?:on|set|change|update|make) )?cue +(?P<cue>" + named + "|" + CUE + r") +"
-        r"layer +(?P<layer>" + named + "|" + LAYER + r") +(?P<edit>.+)", text, re.I)
+        r"layer +(?P<layer>" + named + "|" + LAYER + r") +(?P<edit>.+)", text, re.IGNORECASE)
     if not command:
         return
     def selector(value):
@@ -499,7 +498,7 @@ def _stack_command(brief, *, in_set=False):
     text = brief.strip().rstrip(".!").strip().replace("“", '"').replace("”", '"')
     # Normalize ranges only outside quoted cue names.
     text = re.sub(r'"[^"]*"|\bcues #?(\d+) (?:through|to) #?(\d+)\b',
-                  lambda m: m[0] if not m[1] else "cue " + m[1] + "-" + m[2], text, flags=re.I)
+                  lambda m: m[0] if not m[1] else "cue " + m[1] + "-" + m[2], text, flags=re.IGNORECASE)
     names = re.sub(r'"[^"]*"', '', text.lower())
     intent = re.search(r"\b(?:triggers?|follow|go|wait|after (?=\d)|hit (?:kick|snare|hat|bass))\b", names)
     if re.search(r"\b(?:go|fire|launch|trigger|play|run|start|recall) (?:the )?(?:next |previous )?cue\b", names):
@@ -516,16 +515,16 @@ def _stack_command(brief, *, in_set=False):
     if intent and not re.match(r"^(?:please )?(?:clear|reset)\b", names):
         trailing = re.fullmatch(
             r"(?:please )?(?:(?:use|set|apply|add|configure|require) )?(?P<condition>.+?) "
-            r"(?:for|before|on|to) (?:the )?(?P<scope>" + scope + ")", text, re.I)
+            r"(?:for|before|on|to) (?:the )?(?P<scope>" + scope + ")", text, re.IGNORECASE)
         leading = re.fullmatch(
-            r"(?:please )?(?:for|on|before) (?:the )?(?P<scope>" + scope + r"),? (?:use )?(?P<condition>.+)", text, re.I)
+            r"(?:please )?(?:for|on|before) (?:the )?(?P<scope>" + scope + r"),? (?:use )?(?P<condition>.+)", text, re.IGNORECASE)
         addressed = trailing or leading
         if addressed:
             text = "set " + addressed["scope"] + " " + addressed["condition"]
     target = re.fullmatch(
         r"(?:please )?(?:(?P<verb>set|change|make|have|give|program|configure|reset|clear) )?(?:the )?"
         r"(?P<field>(?:stack )?trigger (?:for|of|on) (?:the )?)?" + scope +
-        r"(?:['’]s)?(?: +(?P<action>.+))?", text, re.I)
+        r"(?:['’]s)?(?: +(?P<action>.+))?", text, re.IGNORECASE)
     if target:
         selector = target["cue"] or target["section"] or "all"
         if not selector.startswith('"'):
@@ -587,6 +586,13 @@ def _stack_command(brief, *, in_set=False):
 
 
 def _grammar(brief, context):
+    balance = _show_balance(brief, context)
+    if balance:
+        return balance
+    return _show_edits(brief, context)
+
+
+def _show_edits(brief, context):
     previous = context.partition("\nPrevious draft:\n")[2]
     stack = _stack_command(brief)
     if stack:
@@ -744,11 +750,11 @@ def _literal_edit(brief, context):
     name = re.fullmatch(r"(?:please )?(?:add|create|insert|place|build|make) (?:a |an |one )?"
                         r"(?P<kind>house|home|truss|panel|wall|box|cylinder|platform|stairs)"
                         r"(?: (?:to|on|in) (?:the )?(?:set|stage))?"
-                        r"(?: (?:named|called) [\"']?(?P<label>" + LABEL + r")[\"']?)?", text, re.I)
+                        r"(?: (?:named|called) [\"']?(?P<label>" + LABEL + r")[\"']?)?", text, re.IGNORECASE)
     if name:
         kind = {"home": "house", "platform": "box", "wall": "panel"}.get(name["kind"].lower(), name["kind"].lower())
         title = (name["label"] or "").rstrip("'").strip()
-        if re.search(r"\b(?:and|then|with|at|size|rotate|position|width|depth|height)\b", title, re.I):
+        if re.search(r"\b(?:and|then|with|at|size|rotate|position|width|depth|height)\b", title, re.IGNORECASE):
             return None
         base = "set add " + kind
         line = base + (" " + title if title else "")
@@ -763,7 +769,7 @@ def _literal_edit(brief, context):
     target = r"(?:executor|playback|slot) #?(?P<slot>" + SLOT + ")"
     stack = re.fullmatch(r"(?:please )?(?:(?:make|set|program|have) )?" + target +
                          r" (?:to )?loop (?:through |over )?cues? (?P<start>" + INDEX + r")"
-                         r"(?:\s*[-–]\s*| (?:to|through) )(?P<end>" + INDEX + ")", text, re.I)
+                         r"(?:\s*[-–]\s*| (?:to|through) )(?P<end>" + INDEX + ")", text, re.IGNORECASE)
     if stack:
         prefix = "executor " + stack["slot"] + " "
         commands = [prefix + "stack " + stack["start"] + "-" + stack["end"], prefix + "mode loop"]
@@ -772,7 +778,7 @@ def _literal_edit(brief, context):
     look = re.fullmatch(r"(?:please )?(?:(?:change|set|make|update) )?" + target +
                         r" step (?P<step>" + STEP + r") layer (?P<layer>lead|all|" + GROUP + "|" + INDEX + ")"
                         r"(?: to)? (?P<palette>" + COLOR + r"(?:(?:,\s*(?:and )?| and )" + COLOR + r"){0,2})"
-                        r"(?:(?:,\s*| (?:at |and |with )?)(?P<speed>half|double) speed)?", text, re.I)
+                        r"(?:(?:,\s*| (?:at |and |with )?)(?P<speed>half|double) speed)?", text, re.IGNORECASE)
     if look:
         prefix = f"executor {look['slot']} step {look['step'].lower()} layer {look['layer'].lower()} "
         colors = re.findall(COLOR, look["palette"].lower())
@@ -821,7 +827,7 @@ def _messages(prompt, brief, context):
     # tends to copy fixture and cue numbers from large unrelated cue lists.
     summary, _, draft = context.partition("\nPrevious draft:\n")
     reference = ""
-    if re.search(r'\b(selected|current|first|second|last|same|matching|next|previous|pieces?)\b|"', brief, re.I):
+    if re.search(r'\b(selected|current|first|second|last|same|matching|next|previous|pieces?)\b|"', brief, re.IGNORECASE):
         reference = "Reference:\n" + summary + "\n"
     if draft:
         reference += "Previous draft:\n" + draft + "\n"
@@ -861,8 +867,8 @@ def _setlist_line(raw, context):
     text = raw.strip().rstrip(".!").strip().replace("“", '"').replace("”", '"')
     if text.count('"') % 2:
         raise ValueError("Close each quoted name.")
-    if re.match(r"(?:please )?(?:move|put|place|reorder)\b", text, re.I):
-        text = re.sub(r"\b(?:at|to) (?:the )?(?:start|front)(?: of (?:the )?set ?list)?$", "to first", text, flags=re.I)
+    if re.match(r"(?:please )?(?:move|put|place|reorder)\b", text, re.IGNORECASE):
+        text = re.sub(r"\b(?:at|to) (?:the )?(?:start|front)(?: of (?:the )?set ?list)?$", "to first", text, flags=re.IGNORECASE)
     low = text.lower()
     if (not low or re.search(r"\b(?:except|without|never|don't|do not|art[- ]?net|dmx|send|"
                              r"executor|playback|fixture|blackout|connect|output|patch|record|launch|"
@@ -875,9 +881,9 @@ def _setlist_line(raw, context):
             raise ValueError("Give one short name or note.")
         return _literal_pattern(title)
 
-    title = re.fullmatch(r"(?:please )?(?:rename|name|call) (?:the |my |this )?set *list (?:to |as )?(.+)", text, re.I)
+    title = re.fullmatch(r"(?:please )?(?:rename|name|call) (?:the |my |this )?set *list (?:to |as )?(.+)", text, re.IGNORECASE)
     if not title:
-        title = re.fullmatch(r"set *list (?:name|rename) (.+)", text, re.I)
+        title = re.fullmatch(r"set *list (?:name|rename) (.+)", text, re.IGNORECASE)
     if title:
         return "setlist name " + label(title[1])
     lower = re.sub(r"\b(songs|tracks|entries|cues) (\d+) (?:to|through) (\d+)\b", r"\1 \2-\3", low)
@@ -903,7 +909,7 @@ def _setlist_line(raw, context):
     if by_title:
         # Preserve the title in the command. Only Studio knows the order and
         # unique names after preceding moves, copies or renames in this batch.
-        original = re.search(r'\b(?:song|track|entry)\s+"([^"]+)"', text, re.I)
+        original = re.search(r'\b(?:song|track|entry)\s+"([^"]+)"', text, re.IGNORECASE)
         if not original or original[1].lower() != scope[1:-1]:
             raise ValueError("Choose a song by number or a single quoted title.")
         text = text.replace(original[0], "song", 1)
@@ -923,21 +929,21 @@ def _setlist_line(raw, context):
 
     if re.search(r"\b(?:clear|erase) (?:the )?notes?\b|\bclear notes?$", low):
         return prefix + "clear notes"
-    note = re.search(r"\bnotes?\s*(?:for|to|on)\s+(?:song|track) #?\d+\s*[:,-]?\s+(.+)$", text, re.I)
+    note = re.search(r"\bnotes?\s*(?:for|to|on)\s+(?:song|track) #?\d+\s*[:,-]?\s+(.+)$", text, re.IGNORECASE)
     if not note:
-        note = re.search(r"\bnotes?(?:\s+(?:to|as|saying))?\s*[:,-]?\s+(.+)$", text, re.I)
+        note = re.search(r"\bnotes?(?:\s+(?:to|as|saying))?\s*[:,-]?\s+(.+)$", text, re.IGNORECASE)
     if note:
         return prefix + "notes " + label(note[1])
     rename = re.search(r"\b(?:rename|name|call)\s+(?:the )?(?:(?:song|track) #?(?:\d+|first|last)|"
-                       r"(?:first|last|second|third) (?:song|track))\s+(?:to |as )?(.+)$", text, re.I)
+                       r"(?:first|last|second|third) (?:song|track))\s+(?:to |as )?(.+)$", text, re.IGNORECASE)
     if not rename:
-        rename = re.fullmatch(r"(?:song|track) #?(?:\d+|first|last) (?:name|rename) (.+)", text, re.I)
+        rename = re.fullmatch(r"(?:song|track) #?(?:\d+|first|last) (?:name|rename) (.+)", text, re.IGNORECASE)
     if rename:
         one()
         return prefix + "name " + label(rename[1])
     if re.search(r"\b(?:duplicate|copy|clone)\b", low):
         one()
-        title = re.search(r"\b(?:as|named|called) (.+)$", text, re.I)
+        title = re.search(r"\b(?:as|named|called) (.+)$", text, re.IGNORECASE)
         return prefix + "duplicate" + (" as " + label(title[1]) if title else "")
     if re.search(r"\b(?:swap|switch places)\b", low):
         pair = re.search(r"(\d+) (?:and|with) (?:(?:song|track) )?([1-9]\d{0,2})$", low)
@@ -976,7 +982,7 @@ def _setlist_line(raw, context):
             raise ValueError("Use a tempo between 40 and 240 BPM.")
         return prefix + "bpm " + _literal_pattern(value)
 
-    palette = re.search(r'\bpalette\s+"([^"]+)"|"([^"]+)"\s+palette\b', text, re.I)
+    palette = re.search(r'\bpalette\s+"([^"]+)"|"([^"]+)"\s+palette\b', text, re.IGNORECASE)
     if palette or re.search(r"\bpalette\b", low):
         if palette:
             name = palette[1] or palette[2]
@@ -1059,7 +1065,7 @@ def _setlist_grammar(brief, context):
     brief = brief.replace("“", '"').replace("”", '"')
     clauses, start = [], 0
     for split in re.finditer(r'"[^"\r\n]*"|[\r\n]+|,\s*then\s+|\s+(?:and )?then\s+|'
-                             r'\s+and\s+(?=skip |restore |duplicate |move |rename |set )', brief, re.I):
+                             r'\s+and\s+(?=skip |restore |duplicate |move |rename |set )', brief, re.IGNORECASE):
         if not split[0].startswith('"'):
             clauses.append(brief[start:split.start()])
             start = split.end()
@@ -1108,7 +1114,7 @@ def _tour_choices(brief, context):
         ("assigned", max, r"\b(?:use|cover|fill|light) (?:the |our )?(?:(?:(?:full|whole|entire) )?(?:stage|rig)|(?:all|every) (?:lights?|fixtures?))\b"),
         ("types", min, r"\b(?:avoid|prevent|minimi[zs]e|no) (?:type changes|type swaps|fixture swaps|changed types)\b"),
     ]:
-        if re.search(pattern, brief, re.I):
+        if re.search(pattern, brief, re.IGNORECASE):
             best = direction(options[i - 1][key] for i in allowed)
             allowed = [i for i in allowed if options[i - 1][key] == best]
     prompt = (
@@ -1237,7 +1243,7 @@ def _tour_grammar(brief, context):
             raise ValueError("Invalid touring rig summary.")
     clauses = re.split(r"[\r\n]+|,?\s+(?:and )?then\s+|(?:,\s*|,?\s+and\s+)"
                        r"(?=(?:please )?(?:clone|pin|copy|map|remap|assign|fill|skip|omit|release|unpin|match|"
-                       r"use|switch|spread|clear|reset|remove)\b)", brief, flags=re.I)
+                       r"use|switch|spread|clear|reset|remove)\b)", brief, flags=re.IGNORECASE)
     if not 1 <= len(clauses) <= MAX_ACTIONS:
         raise ValueError("Use at most 24 touring edits.")
     lines = [_tour_line(clause, data) for clause in clauses]
@@ -1289,6 +1295,360 @@ def _tour_grammar(brief, context):
     return [_literal_pattern(line) for line in lines], prompt
 
 
+BALANCE = "Balance v1\n"
+_BALANCE_NAMES = {
+    **_TOUR_GROUPS, "all": "all", "all fixtures": "all", "heads": "heads", "all heads": "heads",
+    "pixels": "pixels", "all pixels": "pixels", "moving": "moving", "moving heads": "moving",
+    "movers": "moving", "spots": "spots", "static spots": "spots", "matrix": "matrix",
+    "matrices": "matrix", "wall": "matrix", "walls": "matrix", "video wall": "matrix",
+    "led wall": "matrix", "strip": "strip", "strips": "strip", "battens": "strip",
+    "led strips": "strip", "other": "other", "other pixels": "other",
+}
+_PERCENT = "(0|[1-9][0-9]?|1[0-9][0-9]|200)"
+_HUE = "(0|-?([1-9][0-9]?|1[0-7][0-9]|180))"
+
+
+def _grade_fields(a, b, c):
+    # One to three distinct adjustments, in the same orders the editor accepts.
+    return a + "( " + choices(b + "( " + c + ")?", c + "( " + b + ")?") + ")?"
+
+
+_GAIN, _COLOR, _SAT = "gain " + _PERCENT, "hue " + _HUE, "saturation " + _PERCENT
+_GRADE = choices(_grade_fields(_GAIN, _COLOR, _SAT), _grade_fields(_COLOR, _GAIN, _SAT),
+                 _grade_fields(_SAT, _GAIN, _COLOR))
+
+
+def _balance_target(target):
+    cue = re.fullmatch(r"cue ([1-9][0-9]{0,2})(?:-([1-9][0-9]{0,2}))?", target)
+    step = re.fullmatch(r"playback ([1-9][0-9]?) step (all|[1-9][0-9]?(?:-[1-9][0-9]?)?)", target)
+    if target == "cue all" or (cue and int(cue[1]) <= int(cue[2] or cue[1]) <= 512):
+        return True
+    if step and int(step[1]) <= 64:
+        bounds = step[2].split("-")
+        return step[2] == "all" or 1 <= int(bounds[0]) <= int(bounds[-1]) <= 32
+    return False
+
+
+_SCENES = "intro|opening|groove|build|suspense|suspension|drop|breakdown|finale|climax|outro|afterglow"
+_BALANCE_ZONE = r"\b(?:" + "|".join(sorted(_BALANCE_NAMES, key=len, reverse=True)) + r")\b"
+_BALANCE_INTENT = (r"\b(?:balance|saturation|hue|gain|grade)\b|"
+                   r"\b(?:dim|lower|reduce|boost|raise|brighten|set) (?:the |all )?"
+                   r"(?:(?:video |led )?walls?|matri(?:x|ces)|(?:led )?strips?|pixels?|heads|moving heads|spots)"
+                   r" (?:down |up )?(?:to |at )?[0-9]+\s*(?:%|percent\b)")
+
+
+def _balance_line(text, zones, previous):
+    """Restrict the general assistant to the requested look, available zones and valid grades."""
+    text = re.sub(r"\s+", " ", text.lower().strip().rstrip(".!")).removeprefix("please ")
+    text = re.sub(r"^(?:keep|leave|preserve) .+?(?:, | and | but )(?=dim|lower|reduce|boost|raise|set|brighten)",
+                  "", text)
+    typed = re.fullmatch(r"balance (cue \S+|playback \S+ step \S+) (\S+) ((?:gain|hue|saturation|reset)\b.*)", text)
+    if typed:
+        if typed[2] not in zones:
+            raise ValueError("Choose a balance zone available in this rig.")
+        values = re.sub(r"((?:gain|saturation) [0-9]+)%", r"\1", typed[3])
+        values = re.sub(r"(?<=hue )\+", "", values).replace(" and ", " ").replace(", ", " ")
+        if values != "reset" and not re.fullmatch(_GRADE, values):
+            raise ValueError("Use each balance control once with an integer in range, or reset alone.")
+    text = re.sub(r"\b(cues|steps) ([0-9]+) (?:to|through|thru) ([0-9]+)\b", r"\1 \2-\3", text)
+    text = re.sub(r"\b(all|every|each) (?:the )?(cues|cue)\b", "cue all", text)
+    text = re.sub(r"\b(current|selected|this) cue\b", "cue current", text)
+    text = re.sub(r"\b(?:all |every |each )?(" + _SCENES + r")s? cues?\b", r"cue \1", text)
+    text = re.sub(r"\b(?:all|every|each) steps? (?:of|on|in) (?:playback|executor|slot) #?(\d+)\b",
+                  r"playback \1 step all", text)
+    text = re.sub(r"\bsteps? ([0-9]+(?:-[0-9]+)?) (?:of|on|in) (?:playback|executor|slot) #?(\d+)\b",
+                  r"playback \2 step \1", text)
+    scope = re.search(r"\b(?:playback|executor|slot) #?([0-9]+) steps? (all|[0-9]+(?:-[0-9]+)?)\b", text)
+    if scope:
+        target = f"playback {scope[1]} step {scope[2]}"
+    elif re.search(r"\b(?:playback|executor|slot|step)s?\b", text):
+        raise ValueError("Specify an absolute playback slot and step number, range or all.")
+    else:
+        scope = re.search(r"\bcues? #?(current|all|[0-9]+(?:-[0-9]+)?|" + _SCENES + r")\b", text)
+        if not scope:
+            scope = re.search(r"\b(?:all |each |every )?(" + _SCENES + r")s?\b", text)
+        target = "cue " + scope[1] if scope else previous[0] if previous else "cue current"
+    if not (_balance_target(target) or re.fullmatch(r"cue (current|" + _SCENES + ")", target)):
+        raise ValueError("Choose an existing cue or playback step range.")
+    if scope:
+        text = text[:scope.start()] + text[scope.end():]
+    text = re.sub(" +", " ", text.strip())
+    if re.search(r"\b(?:cue|playback|step)s?\b", text):
+        raise ValueError("Specify one balance scope per edit.")
+    names = list(dict.fromkeys(_BALANCE_NAMES[z] for z in re.findall(_BALANCE_ZONE, text)))
+    if len(names) > 1 and "all" in names:
+        names.remove("all")
+    if any(z not in zones for z in names):
+        raise ValueError("Choose a balance zone available in this rig.")
+    if not names:
+        names = [previous[1]] if previous else ["all"] if "all" in zones else zones
+    zone = names[0] if len(names) == 1 else choices(*names)
+    prefix = "balance " + target + " "
+    reset = re.search(r"\b(reset|clear|neutral|restore defaults?)\b", text)
+    fields = re.findall(r"\b(gain|hue|saturation)\b", text)
+    # Canonical commands and direct absolute numbers keep their exact values.
+    numbers = re.findall(r"\b(gain|hue|saturation) (?:to |at )?([+-]?[0-9]+)(?![.0-9])", text)
+    if not numbers and len(fields) <= 1:
+        amount = re.search(r"\b(?:to|at) ([+-]?[0-9]+)(?![.0-9])", text)
+        if not amount:
+            amount = re.search(r"(?<![.0-9])([0-9]+)\s*(?:%|percent\b)", text)
+        if amount:
+            numbers = [(fields[0] if fields else "gain", amount[1])]
+    if reset:
+        if fields or len(names) != 1:
+            raise ValueError("Reset one named balance zone at a time, without adjustments.")
+        grade = "reset"
+    elif numbers:
+        grade = " ".join(key + " " + str(int(n)) for key, n in numbers)
+        if len(numbers) < len(fields) or not re.fullmatch(_GRADE, grade):
+            raise ValueError("Use each balance control once. Gain and saturation are 0–200, hue is −180 to 180.")
+    elif re.search(r"\d+\.\d+", text) or re.match(r"balance \S+ (?:gain|hue|saturation) [+-]?\d", text):
+        raise ValueError("Use whole numbers for cue balance.")
+    else:
+        grade = _GRADE
+    hint = prefix + (zone if len(names) == 1 else "ZONE") + " " + (grade if grade != _GRADE else "FIELDS")
+    return prefix + zone + " " + grade, hint
+
+
+def _show_balance(brief, context):
+    """The general show summary carries available zone names, not measured light."""
+    summary, _, previous = context.partition("\nPrevious draft:\n")
+    raw = re.search(r"^Balance zones: (.*)$", summary, re.MULTILINE)
+    prior = [line for line in previous.splitlines() if line.startswith("balance ")]
+    if not raw:
+        if prior or re.search(r"\bbalance (?:cue|playback)\b", brief, re.IGNORECASE):
+            raise ValueError("Open a show with available balance zones.")
+        return
+    if not prior and (not re.search(_BALANCE_INTENT, brief, re.IGNORECASE)
+                      or re.fullmatch(r"(?:please )?(?:rename|name|title|call) [^,\n]+", brief, re.IGNORECASE)):
+        return
+    zones = raw[1].split(", ")
+    if len(zones) != len(set(zones)) or any(zone not in _BALANCE_NAMES.values() for zone in zones):
+        raise ValueError("Check the balance zones in this show.")
+    current = re.search(r"^Current balance: (.*)$", summary, re.MULTILINE)
+    grades = ""
+    if current:
+        row = choices(*zones) + r" gain [0-9.]+ saturation [0-9.]+ hue -?[0-9.]+"
+        if all(re.fullmatch(row, field) for field in current[1].split(" / ")):
+            grades = "\nCurrent cue settings only. " + current[1]
+    prior_target = None
+    if len(prior) == 1:
+        parts = re.fullmatch(r"balance (cue \S+|playback \d+ step \S+) (\w+) .+", prior[0])
+        if parts and parts[2] in zones:
+            prior_target = (parts[1], parts[2])
+    clauses = re.split(r"[\r\n]+|,?\s+(?:and )?then\s+|,?\s+and\s+(?=(?:balance|reset|"
+                       r"set|rename|change|dim|add|remove|insert|cue|bpm|master)\b)", brief, flags=re.IGNORECASE)
+    balance, other = [], []
+    for clause in clauses:
+        if re.search(_BALANCE_INTENT, clause, re.IGNORECASE) or (
+                prior_target and re.fullmatch(r"(?:make|change|set) (?:it|that)(?: to)? \d+%?", clause, re.IGNORECASE)):
+            if prior_target and not re.search(_BALANCE_INTENT, clause, re.IGNORECASE):
+                fields = re.findall(r"\b(gain|hue|saturation)\b", prior[0])
+                if len(fields) != 1:
+                    raise ValueError("Specify the balance field to correct.")
+                clause = fields[0] + " " + re.search(r"\d+", clause)[0]
+            balance.append(_balance_line(clause, zones, prior_target))
+        else:
+            other.append(clause)
+    if not balance:
+        balance = [_balance_line(line, zones, None) for line in prior]
+    if len(balance) > MAX_ACTIONS:
+        raise ValueError("Use up to 24 balance edits.")
+    hint = ("Draft lighting grades for review. Return JSON commands. Use the exact target and named zone. "
+            "When ZONE is unspecified choose only a relevant zone from " + ", ".join(zones) + ". "
+            "Wall means matrix, strips means strip, moving heads means moving. "
+            "FIELDS are one or more distinct integer settings gain 0..200, hue -180..180, saturation 0..200. "
+            "Gain and saturation are absolute percentages with neutral 100. Hue is degrees. "
+            "Preserve unspecified fields. No activation or device commands. Keep the whole corrected draft." +
+            grades + "\n" + "\n".join(line for _, line in balance))
+    patterns = [pattern for pattern, _ in balance]
+    remaining = [c for c in previous.splitlines() if not c.startswith("balance ")]
+    next_bank = None
+    if other or remaining:
+        extra = summary + ("\nPrevious draft:\n" + "\n".join(remaining) if remaining else "")
+        pattern, prompt, _, next_bank = _show_edits("\n".join(other), extra)
+        patterns.append(pattern[1:-1])
+        hint += "\n" + prompt
+    size = MAX_ACTIONS if other or remaining else len(patterns)
+    return "^" + choices(*patterns) + "$", hint, size, next_bank
+
+
+def _balance_summary(context):
+    try:
+        data = json.loads(context[len(BALANCE):])
+    except (ValueError, RecursionError):
+        raise ValueError("Invalid cue balance summary.") from None
+    if (not isinstance(data, dict) or set(data) != {"target", "zone", "zones"}
+            or not isinstance(data["target"], str) or not isinstance(data["zone"], str)
+            or not isinstance(data["zones"], list) or not 1 <= len(data["zones"]) <= 14):
+        raise ValueError("Invalid cue balance summary.")
+    target = data["target"]
+    if not _balance_target(target):
+        raise ValueError("Select a cue, playback step or ascending range to balance.")
+    limits = {"count": 8192, "lit": 8192, "level": 100, "share": 100, "clip": 100,
+              "gain": 200, "saturation": 200, "hue": 180}
+    rows = {}
+    for row in data["zones"]:
+        if (not isinstance(row, dict) or set(row) not in (limits.keys() | {"zone"}, limits.keys() | {"zone","tint"})
+                or ("tint" in row and (type(row["tint"]) is not int or not 0 <= row["tint"] < 360))
+                or row["zone"] not in _BALANCE_NAMES.values() or row["zone"] in rows
+                or any(type(row[k]) is not int or not (-180 if k == "hue" else 0) <= row[k] <= maximum
+                       for k, maximum in limits.items())
+                or not row["count"] or row["lit"] > row["count"]):
+            raise ValueError("Check measured balance zones and their levels.")
+        rows[row["zone"]] = row
+    if data["zone"] not in rows:
+        raise ValueError("Choose a measured zone with fixtures.")
+    return target, data["zone"], rows
+
+
+def _allowed_grade(text):
+    # Enforce explicit locks in decoding, then validate the same constraints
+    # against the returned commands. Never silently restore a forbidden field.
+    aliases = {"gain": "brightness|gain|intensity|levels?", "saturation": "saturation|chroma",
+               "hue": "hue|tint"}
+    def locked(names):
+        noun = r"(?:(?:its|the|their|current|overall|global|original|same) )*(?:" + names + r")\b"
+        return re.search(r"\b(?:without (?:changing|affecting|touching|adjusting)|don't (?:change|touch)|"
+                         r"do not (?:change|touch)|leave|keep|preserve|hold|maintain|lock|no change to) "
+                         + noun + "|" + noun + r" (?:unchanged|the same|as is|fixed|locked)\b", text)
+    color = locked("colou?rs?")
+    fields = [field for name, field in zip(aliases, (_GAIN, _SAT, _COLOR))
+              if not locked(aliases[name]) and not (color and name != "gain")]
+    if not fields:
+        raise ValueError("All three adjustments are locked. Choose a setting to change.")
+    if len(fields) == 1:
+        return fields[0]
+    if len(fields) == 2:
+        a, b = fields
+        return choices(a + "( " + b + ")?", b + "( " + a + ")?")
+    return choices("reset", _GRADE) if re.search(r"^clear\b|\b(reset|neutral|defaults?)\b", text) else _GRADE
+
+
+def _temperature_request(text, row, allowed):
+    # A rotation has no inherent temperature. A negative offset on amber
+    # may point to red. Offer offsets derived from the measured hue instead.
+    if "tint" not in row or not row["lit"] or "hue " not in allowed or re.search(
+            r"[0-9]|\b(?:dim|brighter|darker|boost|raise|lower|more light|less light|reset)\b", text):
+        return None
+    cool = re.search(r"\b(?:cooler|cool|icy|colder)\b", text)
+    warm = re.search(r"\b(?:warmer|warm|golden)\b", text)
+    if bool(cool) == bool(warm):
+        return None
+    targets = (196, 210, 226) if cool else (18, 32, 46)
+    rotations = [str((row["hue"] + angle - row["tint"] + 180) % 360 - 180) for angle in targets]
+    pattern = "hue " + choices(*rotations)
+    instructions = "Choose a measured hue offset from " + ", ".join(rotations) + ". "
+    rich = re.search(r"\b(rich|richer|more saturated|vivid|vibrant)\b", text)
+    soft = re.search(r"\b(softer|less saturated|pastel|muted|desaturate)\b", text)
+    if (rich or soft) and "saturation " in allowed:
+        levels = sorted({str(max(0, min(200, row["saturation"] + (d if rich else -d)))) for d in (12, 24, 36)})
+        pattern += " saturation " + choices(*levels)
+        instructions += "Choose saturation from " + ", ".join(levels) + ". "
+    return pattern, instructions
+
+
+def _balance_grammar(brief, context):
+    target, selected, rows = _balance_summary(context)
+    prefix = "balance " + target + " "
+    text = re.sub(r"\s+", " ", brief.lower().strip().rstrip(".!")).removeprefix("please ")
+    if re.search(r"\b(?:blackout|patch|send|arm|dmx|art[- ]?net|midi|osc|launch|fire|trigger)\b", text):
+        raise ValueError("Only adjust cue grades here. Playback and output controls are unavailable.")
+
+    # Pin straightforward numerical requests before decoding. Treat gain as
+    # a grade, not as a requested post-render light level or pixel share.
+    def name(raw):
+        if not raw or raw in ("it", "this zone", "the selected zone"):
+            return selected
+        return _BALANCE_NAMES.get(raw.removeprefix("the "))
+
+    available = list(rows)
+    # A protected family can overlap any position. Restrict the rest of the
+    # edit to the same partition unless the intersection is known to be empty.
+    members = {"heads": {"moving", "spots"}, "pixels": {"matrix", "strip", "other"}}
+    kinds = set.union(*members.values()) | members.keys()
+    def protect(mask):
+        protected = name(mask[1])
+        if protected in kinds:
+            available[:] = [z for z in available if z in kinds and
+                            members.get(z, {z}).isdisjoint(members.get(protected, {protected}))]
+        elif protected in _TOUR_GROUPS.values():
+            available[:] = [z for z in available if z in _TOUR_GROUPS.values() and z != protected]
+        if protected == "all" or not available:
+            raise ValueError("Choose a measured zone separate from the fixtures to keep.")
+        return ""
+    text = re.sub(r"\b(?:keep|leave|preserve|avoid|without (?:changing|touching|affecting)) (?:the )?("
+                  + _BALANCE_ZONE + r")(?: unchanged| untouched| alone| as is| the same)?"
+                  r"(?=$|[.,;]| (?:and|but|while)\b)", protect, text)
+    text = re.sub(r"^(?:and|but|while) | (?:and|but|while)$", "", text.strip(",;. "))
+    named = {_BALANCE_NAMES[m] for m in re.findall(_BALANCE_ZONE, text) if m != "all"}
+    if named:
+        if not named.issubset(available):
+            raise ValueError("Choose measured zones that do not overlap a protected group.")
+        available = [z for z in available if z in named]
+    elif re.search(r"(?:keep|leave) (?:the )?(?:singer|performer|vocalist|soloist) (?:clear|visible)", text):
+        available = [z for z in available if z in {"matrix", "strip", "other", "pixels"}]
+        if not available:
+            raise ValueError("Select the background. A performer cannot be located from this rig summary.")
+
+    exact = None
+    value = r"([+-]?[0-9]{1,5})"
+    gain = re.fullmatch(r"(?:dim|raise|lower|bring|set|boost|reduce|increase) (.+?)"
+                        r"(?: gain| brightness)? (?:down |up )?to " + value + r"\s*(?:%|percent)?", text)
+    field = re.fullmatch(r"(?:set )?(?:(.+?) )?(gain|hue|saturation)(?: to)? " + value +
+                         r"\s*(%|percent|degrees?|°)?", text)
+    shift = re.fullmatch(r"(?:take|subtract) ([0-9]{1,3})\s*(?:degrees?|°) (?:of )?hue (?:off|from) (.+)", text)
+    reset = re.fullmatch(r"(?:reset|clear) (?:the )?(?:balance (?:on|for) )?(.+?)(?: balance)?", text)
+    if re.match(r"balance (cue|playback)\b", text):
+        if not text.startswith(prefix):
+            raise ValueError("Use the selected balance target.")
+        exact = text[len(prefix):]
+    elif shift and name(shift[2]):
+        zone = name(shift[2])
+        if zone not in available or int(shift[1]) > 180:
+            raise ValueError("Choose a measured zone and a shift up to 180 degrees.")
+        hue = rows[zone]["hue"] - int(shift[1])
+        exact = f"{zone} hue {hue + 360 if hue < -180 else hue}"
+    elif field and name(field[1]):
+        if field[4] and ((field[4] in ("%", "percent")) == (field[2] == "hue")):
+            raise ValueError("Use degrees for hue and percentages for gain and saturation.")
+        exact = f"{name(field[1])} {field[2]} {int(field[3])}"
+    elif gain and name(gain[1]):
+        exact = f"{name(gain[1])} gain {int(gain[2])}"
+    elif reset and name(reset[1]):
+        exact = name(reset[1]) + " reset"
+
+    pattern = choices(*available) + " " + _allowed_grade(text)
+    if exact is not None:
+        if not re.fullmatch(pattern, exact):
+            raise ValueError("Choose a measured zone, gain or saturation 0–200 and hue −180 to 180.")
+        return ("^" + _literal_pattern(prefix + exact) + "$",
+                "Return one commands array containing exactly this requested balance edit.\n" + prefix + exact, 1)
+    directional = _temperature_request(text, rows[available[0]], pattern) if len(available) == 1 else None
+    if directional:
+        pattern = available[0] + " " + directional[0]
+    prompt = (
+        "Design a measured lighting balance draft for review. Return a commands array. "
+        f"Every command starts with '{prefix}' followed by one available zone, then one or more fields "
+        "in order gain 0..200, hue -180..180, saturation 0..200. Use integers only, no units. "
+        "Use reset alone only on request. One command per zone. Omit fields the brief leaves alone. "
+        f"Use {selected} for an unspecified zone. Honor named zones and exact numeric requests. "
+        "Gain and saturation are absolute percentages of the original (neutral 100). Hue is degrees (neutral 0). "
+        "For relative requests adjust the current grade. Never convert an explicit gain into a share. "
+        "Level averages fixtures, share weights pixels, clip measures full-scale pixels, all in percent. "
+        "Tint is the observed hue in degrees. For cooler tones rotate toward 210 degrees, "
+        "for warmer tones toward 32. Hue is an offset, not the target tint. "
+        "Richer means increase the current saturation. Never add gain for a color-only request. "
+        "Zones overlap and gains compound. Avoid grading the same fixtures twice. "
+        "For a clear singer, preserve foreground heads and spots. Reduce dominant matrix walls or backline "
+        "while preserving global gain. Favor modest gain trims and increased saturation for rich backgrounds. "
+        "Avoid increasing clipped zones. Wall means matrix. Use only these available measurements.\n" +
+        json.dumps([rows[z] for z in available], separators=(",", ":")) +
+        ("\n" + directional[1] if directional else "")
+    )
+    return "^" + prefix + pattern + "$", prompt, len(available)
+
+
 def suggest_plan(data, model, complete, model_error):
     if set(data) != {"task", "brief", "context"} or data["task"] != "plan":
         raise ValueError("Supply only a show summary and the requested edit.")
@@ -1296,12 +1656,22 @@ def suggest_plan(data, model, complete, model_error):
         raise ValueError("Use a brief of 1–1,600 characters and a show summary of 1–6,000 characters.")
     if re.search(r"\b(artnet|sacn|dmx output|hardware|live output|connect|arm|network|activate|enable|disable|"
                  r"(?:trigger|launch|fire|play|start|stop|bump|go|flash|run|recall) (?:the )?(?:executor|playback|slot)|"
-                 r"(?:executor|playback|slot) #?[0-9]+ (?:trigger|launch|fire|play|start|stop|bump|go|flash|run|recall))\b", data["brief"], re.I):
+                 r"(?:executor|playback|slot) #?[0-9]+ (?:trigger|launch|fire|play|start|stop|bump|go|flash|run|recall))\b", data["brief"], re.IGNORECASE):
         raise ValueError("Use the show assistant for design edits only. Outputs remain under manual control.")
+    if data["context"].startswith("Color arc v1\n"):
+        if __package__:
+            from .color_arc import suggest_arc
+        else:
+            from color_arc import suggest_arc
+        return suggest_arc(data, model, complete, model_error)
     set_rules = None
     comparing = data["context"].startswith(TOUR_CHOICES)
     touring = comparing or data["context"].startswith(TOUR)
-    if touring or data["context"].startswith(SETLIST):
+    balancing = data["context"].startswith(BALANCE)
+    if balancing:
+        pattern, prompt, size = _balance_grammar(data["brief"], data["context"])
+        literal, new_bank = None, None
+    elif touring or data["context"].startswith(SETLIST):
         grammar = _tour_choices if comparing else _tour_grammar if touring else _setlist_grammar
         set_rules, prompt = grammar(data["brief"].strip(), data["context"])
         pattern = "^" + choices(*set_rules) + "$"
@@ -1315,7 +1685,7 @@ def suggest_plan(data, model, complete, model_error):
         pattern = "^" + choices(*(_literal_pattern(c) for c in expected)) + "$"
         prompt = ("Only the requested edits, in the order listed. Return the commands array exactly once. "
                   "Do not change any name, color or value.\n" + "\n".join(expected))
-    messages = _messages(prompt, data["brief"].strip(), data["context"].strip())
+    messages = _messages(prompt, data["brief"].strip(), "" if balancing else data["context"].strip())
     if new_bank:
         messages[-1]["content"] += "\nThe first command must be add, before positioning the new fixtures."
     if "start TEMPLATE" in prompt:
@@ -1353,6 +1723,13 @@ def suggest_plan(data, model, complete, model_error):
     for command in commands:
         if not isinstance(command, str) or len(command) > MAX_LINE or not re.fullmatch(pattern, command):
             raise model_error("The model proposed an invalid command. Try a simpler show edit.")
+    if balancing:
+        # The target is constant across commands. Disallow edits that would
+        # overwrite an earlier change or undo a reset in the same draft.
+        zones = [re.split(r" (?:gain|hue|saturation|reset)\b", c, maxsplit=1)[0] for c in commands]
+        if len(set(zones)) != len(zones):
+            raise model_error("The draft repeated a balance zone. Try one adjustment per zone.")
+        return {"commands": commands}
     if any(command.startswith("start ") for command in commands[1:]):
         raise model_error("Start a replacement show only at the beginning of a draft.")
     if re.match(r"^\^\(palette \w+ store ", pattern) and "|palette " in pattern:
