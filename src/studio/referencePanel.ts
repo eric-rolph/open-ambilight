@@ -1118,6 +1118,7 @@ export function openReferenceStudio(
     bpm: source.bpm,
     state: () => state,
     current: () => chosen,
+    locate: (index) => pick(index),
     linked: () => !!linked,
     act,
     run,
@@ -1445,6 +1446,7 @@ export function openReferenceStudio(
         syncVideo();
       }
       el<HTMLInputElement>('cm-scrub').value = String(clamp((at - start) / length));
+      if (!el('rf-music-view').hidden) musicDesk.position(t);
       say('cm-time', clock(t, true));
       say('cm-playing', 'Q' + pad(index + 1));
       say('cm-name', show.cues[index].name);

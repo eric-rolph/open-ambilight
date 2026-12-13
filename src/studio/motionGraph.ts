@@ -89,7 +89,12 @@ export function drawCurve(svg: SVGSVGElement, l: Layer, c: Choreography, p: Para
 export function overview(s: Show, peaks: Float32Array | undefined) {
   return `<canvas id="cm-envelope"></canvas>${s.cues.map((c, i) => `<button type="button" data-cm-cue="${i}" aria-label="${esc(c.name)}" title="${clock(c.time, true)} · ${esc(c.name)}" style="width:${(100 * (nextAt(s, i) - c.time)) / s.duration}%;--band:${colorBand(c.layers[0])}"></button>`).join('')}<i id="cm-songhead"></i>`;
 }
-export function waveform(canvas: HTMLCanvasElement, s: Show, peaks?: Float32Array) {
+export function waveform(
+  canvas: HTMLCanvasElement,
+  s: Pick<Show, 'duration' | 'bpm'>,
+  peaks?: Float32Array,
+  grid = songGrid(s),
+) {
   const w = (canvas.width = Math.round(canvas.clientWidth * 2)),
     h = (canvas.height = Math.round(canvas.clientHeight * 2));
   if (!w || !h) return;
@@ -105,7 +110,7 @@ export function waveform(canvas: HTMLCanvasElement, s: Show, peaks?: Float32Arra
       ctx.fillRect(x, (h - 8 - high) / 2, 2, high);
     }
   }
-  for (const tick of beatTicks(songGrid(s), s.duration, w)) {
+  for (const tick of beatTicks(grid, s.duration, w)) {
     ctx.fillStyle = tick.major ? '#ffffff35' : '#ffffff12';
     ctx.fillRect(tick.x, 0, 1, h);
   }

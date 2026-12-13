@@ -8,7 +8,9 @@ Only --model permits a request to the loopback director, using its default model
 
 import argparse
 import json
+import os
 import re
+from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -27,6 +29,10 @@ LENGTH = 26.244
 
 def check(site, model):
     errors = []
+    folder = os.getenv("REFERENCE_RESULTS")
+    out = Path(folder) if folder else None
+    if out:
+        out.mkdir(exist_ok=True, parents=True)
 
     def isolated(route):
         req = route.request
@@ -107,10 +113,24 @@ def check(site, model):
         el("rf-scan-song").click()
         drop = (
             page.locator("#rf-landmark option")
-            .filter(has_text=re.compile(r"\bDrop\b", re.I))
+            .filter(has_text=re.compile(r"\bDrop\b", re.IGNORECASE))
             .first
         )
         expect(drop).to_be_attached(timeout=30000)
+        bar = page.locator('#rf-song-bars [data-scene="drop"]').first
+        expect(bar).to_be_visible()
+        bar.click()
+        expect(el("rf-landmark")).to_have_value(drop.get_attribute("value"))
+        el("rf-auto-song").click()
+        auto = draft()["referencePassages"][0]
+        placed = json.loads(auto["score"])["study"]["frames"]
+        assert any(
+            f.get("music", {}).get("kind") == "drop"
+            and abs(f["arrival"] - RELEASES[0]) < 0.04
+            for f in placed
+        )
+        el("cm-undo").click()
+        assert draft() == before
         el("rf-landmark").select_option(drop.get_attribute("value"))
         el("rf-land-look").select_option("3")
         el("rf-align").click()
@@ -164,7 +184,38 @@ def check(site, model):
             assert revised["colors"] != frame["colors"]
             assert {**frame, "colors": revised["colors"]} == revised
             print("Local model placed gold at the measured drop and preserved timing.")
+        else:
+            el("rf-ai").click()
+            el("rf-color-mode").click()
+            el("rf-recipe").select_option("drop")
+            el("rf-color-plan").click()
+            el("rf-accept").click()
+            colored = draft()
+            print("Offline drop palette applied.")
+        looks = json.loads(colored["referencePassages"][0]["score"])["study"]["frames"]
+        assert looks[3]["music"] == frame["music"]
+        assert looks[3]["arrival"] == frame["arrival"]
+        assert looks[3]["colors"] != frame["colors"]
+        el("rf-music").click()
+        page.locator('#rf-song-links [data-marker="3"]').click()
+        expect(el("rf-land-look")).to_have_value("3")
+        expect(el("rf-event-kind")).to_have_value("drop")
+        if out:
+            (out / TITLE).write_bytes(song)
+            (out / "Landing.show.json").write_text(
+                json.dumps(colored), encoding="utf-8"
+            )
             el("rf-music").click()
+            page.wait_for_timeout(400)
+            page.screenshot(path=str(out / "music.png"))
+            for width in (390, 1024):
+                page.set_viewport_size({"width": width, "height": 820})
+                page.wait_for_timeout(220)
+                page.screenshot(path=str(out / f"music-{width}.png"))
+                assert page.locator(".cm-side").evaluate(
+                    "(e)=>e.scrollWidth<=e.clientWidth+1"
+                )
+            page.set_viewport_size({"width": 1540, "height": 960})
 
         # Observe the real Web Audio nodes without mocking the transport.
         page.evaluate("""() => {
@@ -190,8 +241,13 @@ def check(site, model):
         listen.click()
         expect(listen).to_have_attribute("aria-pressed", "false")
         page.wait_for_function("loops.every(node => node.stopped)")
-        listen.click()
+        el("rf-hear-hit").click()
         page.wait_for_function("loops.length >= 2 && !loops.at(-1).stopped")
+        page.wait_for_function("loops.every(node => node.stopped)", timeout=10000)
+        end = float(el("cm-scrub").input_value()) * LENGTH
+        assert abs(end - arrival - 2) < 0.01, end
+        el("cm-play").click()
+        page.wait_for_function("loops.length >= 3 && !loops.at(-1).stopped")
         el("cm-close").click()
         expect(el("dialog")).to_be_hidden()
         page.wait_for_function("loops.every(node => node.stopped)")

@@ -12,6 +12,8 @@ export type ReferenceSong = {
   offset: number;
   sensitivity: number;
   grid: BeatGrid;
+  peaks?: Float32Array;
+  manualTempo?: boolean;
   map?: SongMap;
   bins?: Uint8Array;
   demo: boolean;
@@ -47,10 +49,12 @@ export async function scanMusic(track: ReferenceSong, duration: number, bpm: num
   if (!map) throw Error('Load a recording in Studio to scan the song. You can still place markers by hand.');
   return {
     events: songEvents(map, duration),
-    grid: {
-      offset: (map.offset * duration) / map.duration,
-      step: ((60 / map.bpm) * duration) / map.duration,
-    },
+    grid: track.manualTempo
+      ? track.grid
+      : {
+          offset: (map.offset * duration) / map.duration,
+          step: ((60 / map.bpm) * duration) / map.duration,
+        },
   };
 }
 

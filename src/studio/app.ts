@@ -2117,6 +2117,7 @@ function editProduction(
         ...trackSettings,
         demo: audio.source === 'demo' && !audio.silentClock,
         grid: songGrid(base, audio),
+        manualTempo: audio.manualTempo,
         map: source?.scanIssue ? undefined : source?.map,
         bins: audio.playerTrack?.bins,
       }, film, { settings: scene.gpu.settings, change: (room) => graphics.change('room', room, true) }));

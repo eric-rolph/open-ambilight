@@ -1,6 +1,7 @@
 import type { Placement, Study } from './referenceScore';
 import { alignMusic, frameTimes, musicLabels, type MusicEvent, type MusicKind } from './referenceTiming';
 import { scanMusic, inPassage, syncPassage, type ReferenceSong, type Landmark } from './referenceSong';
+import { waveform } from './motionGraph';
 import { snapBeat } from './songTiming';
 import { esc, clock, pad } from './ui';
 
@@ -10,6 +11,7 @@ type Options = {
   bpm: number;
   state: () => { study: Study; place: Placement };
   current: () => number;
+  locate: (index: number) => void;
   linked: () => boolean;
   update: (study: Study, place: Placement, index: number) => void;
   run: (job: (signal: AbortSignal) => Promise<void>) => Promise<void>;
@@ -28,6 +30,7 @@ export function musicPanel({
   bpm,
   state,
   current,
+  locate,
   linked,
   update,
   run,
@@ -133,6 +136,7 @@ export function musicPanel({
         : 'Scan the track for builds, bass returns and breaks. Audio stays on this device.';
     button('auto-song').disabled = !local.length;
     get('song-graph').hidden = !events.length;
+    if (events.length) waveform(get('envelope') as HTMLCanvasElement, { duration, bpm }, track.peaks, grid);
     get('song-window').style.left = (place.start / duration) * 100 + '%';
     get('song-window').style.width = (place.length / duration) * 100 + '%';
     landmarks.innerHTML =
@@ -155,14 +159,7 @@ export function musicPanel({
       )
       .join('');
     for (const node of get('song-links').querySelectorAll<HTMLButtonElement>('button'))
-      node.onclick = () => {
-        const i = Number(node.dataset.marker);
-        looks.value = String(i);
-        time.value = fmt(times[i].at);
-        kind.value = study.frames[i].music!.kind;
-        landmarks.value = String(events.findIndex((m) => m.at === times[i].at && m.kind === kind.value));
-        detail();
-      };
+      node.onclick = () => locate(Number(node.dataset.marker));
     detail();
   }
   async function scan(signal: AbortSignal) {
@@ -263,5 +260,11 @@ export function musicPanel({
       { at } = event();
     play(Math.max(place.start, at - 2), Math.min(place.start + place.length, at + 2));
   });
-  return { refresh };
+  const head = get('songhead');
+  return {
+    refresh,
+    position: (at: number) => {
+      if (events.length) head.style.left = (at / duration) * 100 + '%';
+    },
+  };
 }

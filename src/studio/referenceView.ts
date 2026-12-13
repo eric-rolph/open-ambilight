@@ -83,7 +83,7 @@ export function refView(show: Show, ai: boolean) {
  <div id="rf-music-view" hidden>
  <div class="rf-pair"><b id="rf-track-title"></b>${b('rf-listen', 'Listen', 'VolumeX', 'cm-box', 'Monitor the song in Reference studio')}</div>
  <div class="rf-grid">${b('rf-scan-song', 'Scan song', 'Gauge', 'cm-box') + b('rf-auto-song', 'Auto align', 'Sparkles', 'cm-box', 'Match strong musical events to unlocked looks')}</div>
- <div id="rf-song-graph" hidden><i id="rf-song-window"></i><div id="rf-song-bars"></div></div>
+ <div id="rf-song-graph" hidden><canvas id="rf-envelope" aria-hidden="true"></canvas><i id="rf-song-window"></i><div id="rf-song-bars"></div><i id="rf-songhead"></i></div>
  <small id="rf-song-summary"></small>
  <label>Song event${pick('rf-landmark', 'Song event', {})}</label>
  <small id="rf-music-note"></small>
@@ -132,7 +132,7 @@ export function refView(show: Show, ai: boolean) {
  <small id="rf-recipe-note"></small>
  ${b('rf-color-plan', 'Review colors', 'Paintbrush', ai ? 'cm-box' : 'cm-main')}
  </div>
- <small>${ai ? 'Only your brief, measurements, look numbers and settings go to the configured model.' : 'Built-in tools work offline. Use the local launcher to direct a model with a written brief.'}</small>
+ <small>${ai ? 'Only your brief, measurements, look numbers, music markers and settings go to the configured model.' : 'Built-in tools work offline. Use the local launcher to direct a model with a written brief.'}</small>
  <div id="rf-audition" hidden><div class="rf-choices">${b('rf-review', 'Audition', 'Gauge', 'cm-box', 'Measure suggestions against reference') + b('rf-accept', 'Keep changes', 'Check', 'cm-main') + b('rf-dismiss', '', 'X', 'cm-box', 'Dismiss suggestions')}</div><small id="rf-verdict"></small></div>
  <div id="rf-suggestions"></div>
  </div>

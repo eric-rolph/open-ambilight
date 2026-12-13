@@ -47,6 +47,16 @@ const map: scanner.SongMap = {
   ],
 };
 afterEach(() => vi.restoreAllMocks());
+it('preserves an operator-set grid when analyzing a song', async () => {
+  const result = await scanMusic(
+    { ...track, map, manualTempo: true },
+    120,
+    128,
+    new AbortController().signal,
+  );
+  expect(result.grid).toEqual(track.grid);
+  expect(result.events[0].at).toBe(24);
+});
 
 it('rescales the song clock once and distinguishes bass returns from other finales', async () => {
   const scan = vi.spyOn(scanner, 'scanTrack');
