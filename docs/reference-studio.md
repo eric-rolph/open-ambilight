@@ -24,6 +24,26 @@
 
 These are musical estimates. Verify drops, camera changes and physical head travel before performance. A live PC feed needs a recording or manual markers to plan future events. The Reference monitor stops when you close the editor.
 
+## Rehearse motor arrivals
+
+[Try the Nightfall motor rehearsal](https://eric-rolph.github.io/open-ambilight/?show=travel). This example has its own browser autosave. Studio checks the main timeline on the 400-fixture rig and opens look 04 at the 45-second drop. Compare **Draft** and **Proposal**. Enable the speaker beside **Motor rehearsal**, then choose **Play move** to hear the difference. No physical output is needed.
+
+### Check a design
+
+1. In **Design**, select a head or motorized bar and choose **Motor timing**. Enter measured pan and tilt speeds in degrees per second and settling time in seconds. Apply to one fixture or matching fixtures. Blanks keep existing data. **Clear measurements** removes it. Check the model and operating mode before applying to a group. Changing a measured mode requires clearing its measurements first.
+2. In **Reference studio → Travel**, choose **Check travel**. Select a look on the graph. The opening sets the initial pose. For each subsequent arrival the panel shows the largest axis error, the timing shortfall and up to 30 fixture details. **CSV** includes every checked fixture and both versions when a proposal is available.
+3. **Fit moves** checks an individual look, the marked drops, or all eligible looks. After a motion proposal in **AI** or **Direct**, enable **After Keep, fit motors on these looks** for the same check on your selection. Keeping the design and keeping the motor timing are separate edits. Locked looks, clipped destinations, explicit motor timings, marks, groups, individual overrides and existing cue parts are excluded from automatic fitting.
+4. Review the light path while comparing the two versions. **Keep moves** commits the proposal to the draft. To adjust a single arrival, set **Move** and **Settle** in seconds. **Use fade** returns position to the light fade. Run the check again after a change. As with AI proposals, downloading or applying with **Proposal** active includes the proposed changes.
+
+Studio moves GO earlier when needed and writes a native position part. The incoming path aims at its arrival phase through the fade, then continues moving. The light lanes retain their original timing, including stagger and easing. Pan and tilt can move while lit. Use [Move in black](move-in-black.md) to plan a dark move. Verify theatre calls separately. A manual GO remains manual.
+
+### What the numbers mean
+
+- **Worst axis miss** is the largest pan or tilt difference in degrees between Studio’s requested physical target and its simulated drive at the arrival. The graph uses a common scale. With a proposal, the left bar is the draft and the right bar is the proposed result.
+- **Time short** compares the requested displacement to the available axis windows and time before arrival. Pan and tilt can move concurrently. Missing values use 155°/s pan, 115°/s tilt and zero extra measured settle. The fitter reserves at least 0.4 s for the simulated drive. Entered rates inform timing estimates. They do not reconfigure the output driver.
+- A fixture is flagged for a short move, a clipped axis or a simulated miss above 2°. This is a rehearsal threshold. The audit samples the main timeline with up to 3.5 s of history and a 60 Hz step in the final 1.5 s. The house preview stays separate from physical requests. A paused stage view shows the requested pose.
+- The audit cannot measure actual motor position, controller latency, encoder quantization, beam clearance, live overrides or unplanned cue calls. Verify these with the venue operator. The 400-fixture example uses default estimates throughout.
+
 ## Direct color across a passage
 
 Try **Color → Rainbow sweep → Review colors** on a strip or a stage. The spectrum follows the original look numbers, so locking a look leaves the rest in phase. **Midnight to gold** and **Ember to ice** use the brightest unlocked picture in the selected interval as a visual peak. Studio labels that look **Brightest**. It compares mean brightness rounded to a percentage, then lit area, then source order. A musical drop can occur at a different time. Use **Music** to align the drop before asking for a color there.
@@ -95,3 +115,5 @@ The largest miss was LSZEE at 14m06s. About 2.8% of the reference crossed the co
 - Compare withheld passages from fixed cameras and record actual output against the reference desk during a supervised offline rehearsal. Validate recovery and manual takeover before any live deployment. No physical fixtures or special effects were driven in these tests.
 
 For a browser check with Playwright and installed Chrome, run `python scripts/smoke_reference.py http://localhost:5191/` against a built preview. Add `--amd` on Windows for the integrated AMD Vulkan check and `--offline` to reload from the service worker. On the local launcher at `http://127.0.0.1:5191/`, use `--model` with a loaded default model to test numbered color direction. Run that check separately from the offline check. Set `REFERENCE_RESULTS` to save measurements and screenshots. The optional `REFERENCE_TEST_CLIP` fixture is a four-second 3840 × 2160 synthetic color sequence.
+
+Run `python scripts/smoke_reference_travel.py http://localhost:5191/ --amd` for the large rig. To exercise an imported song, set `REFERENCE_RESULTS`, run `scripts/smoke_reference_music.py` and pass the generated `Landing.show.json` to the travel check with `--show`. Leave the WAV beside it.

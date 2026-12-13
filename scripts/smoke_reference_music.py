@@ -200,8 +200,25 @@ def check(site, model):
         el("rf-motion-mode").click()
         el("rf-score-drops").click()
         expect(page.locator('[data-proposal="3"]')).to_be_checked()
+        selected = page.locator("[data-proposal]:checked").evaluate_all(
+            "(nodes) => nodes.map(el=>Number(el.dataset.proposal))"
+        )
+        el("rf-check-kept").check()
         el("rf-accept").click()
+        expect(el("rf-keep-travel")).to_be_visible(timeout=60000)
+        proposed = draft()
+        suggested = json.loads(proposed["referencePassages"][0]["score"])["study"][
+            "frames"
+        ]
+        assert suggested[3]["motor"]["duration"] > 0
+        assert all(i in selected for i, f in enumerate(suggested) if "motor" in f)
+        el("cm-after").click()
         staged = draft()
+        el("rf-keep-travel").click()
+        assert draft() == proposed
+        el("cm-undo").click()
+        assert draft() == staged
+        print("Motor fitting only touched accepted looks and can be undone separately.")
         passage = staged["referencePassages"][0]
         staged_frame = json.loads(passage["score"])["study"]["frames"][3]
         assert staged_frame["colors"] == looks[3]["colors"]

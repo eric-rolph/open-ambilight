@@ -1,5 +1,5 @@
 import { markable } from './marks';
-import { hasRates, motorTargets, type MotorRates } from './fixtureRates';
+import { hasRates, rateAxes, motorTargets, type MotorRates } from './fixtureRates';
 import { beamInspector } from './beamInspector';
 import { colorInspector, colorStyle } from './arcLayers';
 import './inspectorTools.css';
@@ -144,12 +144,6 @@ export function layerPanel(
       ${btn('duplicateLayer', 'Copy', 'Duplicate')}${btn('removeLayer', 'Trash2', '', 'Delete layer', '', c.layers.length === 1 ? 'disabled' : '')}</div>`;
 }
 
-function rateAxes(f: Fixture) {
-  const controls = (role: 'pan' | 'tilt') => f.personality
-    ? f.personality.channels.some((ch) => ch.role === role)
-    : f.profile === 'head' || (role === 'tilt' && !!f.optic);
-  return { pan: controls('pan'), tilt: controls('tilt') };
-}
 export function motorTiming(f: Fixture, fixtures: Fixture[]) {
   const axes = rateAxes(f);
   const measure = (key: keyof MotorRates, label: string) => {

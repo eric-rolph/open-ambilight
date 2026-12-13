@@ -1,7 +1,8 @@
 import { EMPTY_AUDIO_ANALYSIS } from '../driver/audioReactive';
 import type { AudioAnalysisFrame } from '../types';
 import { ShowEngine } from './engine';
-import { HeadDrive, isLamp } from './heads';
+import { HeadDrive } from './heads';
+import { rateAxes } from './fixtureRates';
 import { clamp, cueAt, type Fixture, type Show } from './model';
 import { cueDuration } from './transition';
 
@@ -28,12 +29,11 @@ export type TravelRow = {
 // Physical encoders can have fewer axes and narrower stops than the preview.
 // A multi-cell tilting bar can have a pixel profile rather than 'head'.
 function motor(f: Fixture, fixture: number) {
-  if (!f.enabled || (!isLamp(f) && f.optic !== 'batten') || f.optic === 'hybrid') return;
+  if (!f.enabled) return;
+  const { pan, tilt } = rateAxes(f);
   const mode = f.personality;
-  const axis = (role: 'pan' | 'tilt') =>
-    mode ? mode.channels.some((c) => c.role === role) : f.profile === 'head';
-  const panLimit = axis('pan') ? (mode?.panRange ?? 360) / 2 : 0;
-  const tiltLimit = axis('tilt') ? (mode?.tiltRange ?? 180) / 2 : 0;
+  const panLimit = pan ? (mode?.panRange ?? 360) / 2 : 0;
+  const tiltLimit = tilt ? (mode?.tiltRange ?? 180) / 2 : 0;
   if (!panLimit && !tiltLimit) return;
   return {
     f,

@@ -1133,10 +1133,11 @@ export function openReferenceStudio(
     status,
     audition,
     tryOffer,
-    accept: (frames, index) => {
+    accept: (frames, index, rehearse) => {
       install({ ...state, study: { ...state.study, frames } });
-      selectTab('look');
-      pick(index);
+      selectTab(rehearse ? 'motors' : 'look');
+      pick(rehearse?.find((i) => frames[i].music?.kind === 'drop') ?? index);
+      if (rehearse) travelDesk.rehearse(rehearse);
     },
   });
   const musicDesk = musicPanel({
@@ -1480,7 +1481,7 @@ export function openReferenceStudio(
       reopen(passage);
       if (!problem && initialTab === 'travel') {
         selectTab('motors');
-        travelDesk.example();
+        travelDesk.rehearse();
       }
     } else {
       load(filmStudy(first), first);

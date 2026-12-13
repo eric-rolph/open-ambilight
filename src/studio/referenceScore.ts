@@ -11,6 +11,7 @@ import {
   groups,
   roles,
 } from './model';
+import { hasMotor } from './fixtureRates';
 import { frameTimes, type MusicMark } from './referenceTiming';
 import { mergePassage, type LinkedPassage } from './referenceMerge';
 import { makeLayer } from './presets';
@@ -287,7 +288,7 @@ function motorTransition(show: Show, frame: StudyFrame, total: number, lightFade
     const start = 1 - lightFade / total;
     transition.groups = Object.fromEntries(roles.map((role) => [role, { start, end: 1 }]));
   }
-  const fixtures = show.fixtures.filter((f) => head(f) || f.optic === 'batten').map((f) => f.id);
+  const fixtures = show.fixtures.filter(hasMotor).map((f) => f.id);
   if (fixtures.length) {
     transition.landPosition = true;
     transition.parts = [

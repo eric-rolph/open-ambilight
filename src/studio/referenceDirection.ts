@@ -24,7 +24,7 @@ type Controls = {
   run: (fn: (job: AbortSignal) => Promise<void>) => Promise<void>;
   status: (text: string, warn?: boolean) => void;
   tryOffer: (frames?: StudyFrame[], focus?: number) => void;
-  accept: (frames: StudyFrame[], first: number) => void;
+  accept: (frames: StudyFrame[], first: number, rehearse?: number[]) => void;
   audition: (
     frames: StudyFrame[],
     indices: number[],
@@ -71,6 +71,7 @@ export function directionControls({
   let count = 0;
   function resetAudition() {
     field('audition').hidden = !proposal.size;
+    field('lead-option').hidden = color;
     field('verdict').classList.remove('rf-warn');
     field('verdict').textContent = expressive()
       ? 'Compare with the recording. Your selections stay checked.'
@@ -332,7 +333,9 @@ export function directionControls({
   act('rf-accept', () => {
     const selected = boxes();
     if (!selected.length) throw Error('Select at least one suggestion.');
-    accept(projected(selected), selected[0]);
+    const rehearse = !color && field('check-kept')?.checked;
+    accept(projected(selected), selected[0], rehearse ? selected : undefined);
+    if (rehearse) return;
     status(
       'Kept ' +
         selected.length +

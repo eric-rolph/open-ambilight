@@ -8,6 +8,7 @@ import {
 } from './referenceTravel';
 import { frameTimes, type Study, type Placement } from './referenceScore';
 import { musicLabels } from './referenceTiming';
+import { hasMotor } from './fixtureRates';
 import { buildPatch } from './patch';
 import type { Show } from './model';
 import { esc, pad, clock, download } from './ui';
@@ -50,6 +51,7 @@ export function travelPanel({
 }: Options) {
   let check: Rehearsal | undefined, proposal: Rehearsal | undefined;
   const records = get('travel-data');
+  const motors = draft().fixtures.some((f) => f.enabled && hasMotor(f));
   const active = () => !get('motors-view').hidden;
   const display = () => proposal ?? check;
 
@@ -102,10 +104,10 @@ export function travelPanel({
     button('propose-travel').disabled = !count || !!proposal;
     get('travel-actions').hidden = !!proposal;
     button('play-travel').disabled = !j;
-    button('put-motor').disabled = !j || f.locked || !!proposal;
+    button('put-motor').disabled = !motors || !j || f.locked || !!proposal;
     button('free-motor').disabled = !f.motor || f.locked || !!proposal;
     get('travel-choice').hidden = !proposal;
-    get('manual-move').hidden = !!proposal || !j || f.locked;
+    get('manual-move').hidden = !!proposal || !j || f.locked || (!motors && !f.motor);
     field('motor-time').value = String(f.motor?.duration ?? 1);
     field('motor-settle').value = String(f.motor?.settle ?? 0.4);
     get('travel-name').textContent = pad(j + 1) + ' · ' + f.label;
@@ -194,18 +196,20 @@ export function travelPanel({
     if (!selected()) locate(worst.index);
     status('Travel check complete. Estimates exclude live overrides and physical feedback.');
   }
-  async function propose(signal: AbortSignal) {
+  async function propose(signal: AbortSignal, selection?: number[]) {
     if (!check) return;
     const scope = field('travel-scope').value;
-    const ids = check.landings
-      .filter((r) =>
-        scope === 'here'
-          ? r.index === selected()
-          : scope === 'drops'
-            ? check!.study.frames[r.index].music?.kind === 'drop'
-            : true,
-      )
-      .map((r) => r.index);
+    const ids =
+      selection ??
+      check.landings
+        .filter((r) =>
+          scope === 'here'
+            ? r.index === selected()
+            : scope === 'drops'
+              ? check!.study.frames[r.index].music?.kind === 'drop'
+              : true,
+        )
+        .map((r) => r.index);
     status('Testing earlier moves against the same light arrivals…');
     const result = await fitTravel(check, state().place, ids, compile, signal, probe);
     signal.throwIfAborted();
@@ -215,7 +219,7 @@ export function travelPanel({
   }
   act('rf-check-travel', () => void run(inspect));
   act('rf-propose-travel', () => void run(propose));
-  const example = () =>
+  const rehearse = (indices?: number[]) =>
     void run(async (signal) => {
       await inspect(signal);
       signal.throwIfAborted();
@@ -223,12 +227,13 @@ export function travelPanel({
         check?.landings.some(
           (r) =>
             r.index &&
+            (!indices || indices.includes(r.index)) &&
             r.issues &&
             !check!.study.frames[r.index].motor &&
             !check!.study.frames[r.index].locked,
         )
       )
-        await propose(signal);
+        await propose(signal, indices);
     });
   act('rf-keep-travel', () => {
     if (!proposal) return;
@@ -268,5 +273,5 @@ export function travelPanel({
   act('rf-travel-csv', () => {
     if (check) download('Motor rehearsal.csv', travelCsv(check, proposal), 'text/csv');
   });
-  return { refresh, wipe, example, proposal: () => proposal };
+  return { refresh, wipe, rehearse, proposal: () => proposal };
 }

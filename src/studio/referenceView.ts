@@ -5,6 +5,7 @@ import { schemes } from './harmony';
 import { views } from './referenceTrack';
 import { films } from './referenceStudies';
 import { curves, directions, styles } from './referenceScore';
+import { hasMotor } from './fixtureRates';
 import type { Show } from './model';
 
 const b = (id: string, text: string, glyph?: Icon, cls = '', hint = text) =>
@@ -153,7 +154,7 @@ export function refView(show: Show, ai: boolean) {
  ${b('rf-color-plan', 'Review colors', 'Paintbrush', ai ? 'cm-box' : 'cm-main')}
  </div>
  <small>${ai ? 'Only your brief, measurements, look numbers, music markers and settings go to the configured model.' : 'Built-in tools work offline. Use the local launcher to direct a model with a written brief.'}</small>
- <div id="rf-audition" hidden><div class="rf-choices">${b('rf-review', 'Audition', 'Gauge', 'cm-box', 'Measure suggestions against reference') + b('rf-accept', 'Keep changes', 'Check', 'cm-main') + b('rf-dismiss', '', 'X', 'cm-box', 'Dismiss suggestions')}</div><small id="rf-verdict"></small></div>
+ <div id="rf-audition" hidden><div class="rf-choices">${b('rf-review', 'Audition', 'Gauge', 'cm-box', 'Measure suggestions against reference') + b('rf-accept', 'Keep changes', 'Check', 'cm-main') + b('rf-dismiss', '', 'X', 'cm-box', 'Dismiss suggestions')}</div><small id="rf-verdict"></small><div id="rf-lead-option">${show.fixtures.some((f) => f.enabled && hasMotor(f)) ? '<label class="rf-check"><input type="checkbox" id="rf-check-kept">After Keep, fit motors on these looks</label>' : ''}</div></div>
  <div id="rf-suggestions"></div>
  </div>
  <div id="rf-file-view" hidden>

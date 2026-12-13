@@ -1,5 +1,17 @@
 import type { Fixture } from './model';
 
+/** Axes that can receive the physical path sampled by Studio. */
+export function rateAxes(f: Fixture) {
+  const motor =
+    (f.kind === 'moving_head' || f.kind === 'spot' || f.optic === 'batten') && f.optic !== 'hybrid';
+  const controls = (role: 'pan' | 'tilt') =>
+    motor && (f.personality ? f.personality.channels.some((ch) => ch.role === role) : f.profile === 'head');
+  return { pan: controls('pan'), tilt: controls('tilt') };
+}
+export const hasMotor = (f: Fixture) => {
+  const axes = rateAxes(f);
+  return axes.pan || axes.tilt;
+};
 export const rateKeys = ['panRate', 'tiltRate', 'settleSeconds'] as const;
 export type MotorRates = Pick<Fixture, (typeof rateKeys)[number]>;
 export const hasRates = (f: MotorRates) => rateKeys.some((key) => f[key] !== undefined);

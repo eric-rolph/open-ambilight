@@ -32,6 +32,10 @@ Press **A** to open [Song arc](docs/song-arc.md). Try **Whole song → Direct �
 
 Press **Y** with outputs disconnected to open [Timecode Studio](docs/timecode-studio.md). Try the [festival](https://eric-rolph.github.io/open-ambilight/?show=sync&cue=9) or [strip](https://eric-rolph.github.io/open-ambilight/?show=sync&rig=strip&cue=9) rehearsal. In **Clock**, choose **Mark sections**. Select a cue, nudge it two frames early and loop **Around hit**. Use **Edit → To marker** to return to the nearest reference. Compare **Original** with **Draft** before applying. The clock map, positions and markers travel with the complete show and set list.
 
+## Land moving heads on a beat
+
+[Rehearse the Nightfall drop](https://eric-rolph.github.io/open-ambilight/?show=travel) with 192 motors. Choose **Draft** or **Proposal** and press **Play move**. The speaker enables song monitoring. In your own project use **Reference studio → Travel** to check how far the simulated drive is from its target, fit separate position timing or export a fixture report. See [motor arrivals](docs/reference-studio.md#rehearse-motor-arrivals) for measured fixture settings and limits.
+
 ## Time a transition
 
 [Rehearse a move in black](https://eric-rolph.github.io/open-ambilight/?show=marks&cue=4) on 400 fixtures or [try the smaller stage](https://eric-rolph.github.io/open-ambilight/?show=marks&cue=4&rig=theatre). Use [Move in black](docs/move-in-black.md) to prepare focus and beam settings under a solo, then bring up the heads together. Drag a bank or ask “Make the mark slower”.
