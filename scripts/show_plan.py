@@ -1762,6 +1762,12 @@ def suggest_plan(data, model, complete, model_error):
         else:
             from timing_plan import suggest_timing
         return suggest_timing(data, model, complete, model_error)
+    if data["context"].startswith("Focus path v1\n"):
+        if __package__:
+            from .path_plan import suggest_path
+        else:
+            from path_plan import suggest_path
+        return suggest_path(data, model, complete, model_error)
     if data["context"].startswith("Motion v1\n"):
         if __package__:
             from .motion_plan import suggest_motion
