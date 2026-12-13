@@ -12,6 +12,20 @@ Open [Crossing lines on 400 fixtures](https://eric-rolph.github.io/open-ambiligh
 
 Space pauses and resumes. Left and right step through the fade in 2.5% increments. Shift with either arrow changes cue. Escape cancels an active drag. To hear the transition against an imported track, relink the recording first. Nightfall uses a generated test signal.
 
+## Rehearse the motors
+
+[Open the 400-fixture touring show](https://eric-rolph.github.io/open-ambilight/?show=motors). For an existing project, choose **Show → Motor rehearsal**, **Show check → Rehearse motors** or **Cue timing → Motors**. The rehearsal runs on the draft, including edits from Direct or AI. An attached audio file supplies the timing preview. Otherwise Studio uses the Nightfall test signal.
+
+1. Check the whole show or change the scope to **Cue range** and choose **Check**. The opener establishes the starting pose. A cut has zero travel time. When a fade crosses the next GO, the report samples just before the interruption. A long part can extend the checked time beyond the base fade.
+2. Filter to **Needs review** and select a cue. The stage pauses at the sampled time. Choose a motor to read its start, target, simulated axis errors and settle allowance. **Inspect fixture** opens the selected fixture in the timing editor. Use **Locate** to return to the arrival after scrubbing.
+3. **Fit moves** considers every flagged cue in this report. **Fit this cue** limits edits to one. The solver tries an earlier finish on a separate position part while keeping the GO, base fade, light levels and target pose. It skips cuts, interruptions, locked cues, managed reference passages and conflicting timing or dark moves. Select an affected cue to read the reason. Use [Reference studio](reference-studio.md) to change a saved passage.
+4. Compare **Draft** and **Proposal**. The table puts improved fixtures first. **CSV** includes both versions while a proposal is open. **Add to draft** lets you adjust the new clocks under **Parts**, undo the change or run another check. **Apply** returns the draft to Studio. **Discard** leaves the draft alone.
+5. In **AI** or **Direct**, try “Fix late movers in cues 3–5” or “Check motor travel across the whole show”. These directions run the same local solver without a provider call. Omitting the scope uses the current cue selection. A scoped check only evaluates the selected arrivals. Recheck the whole show after edits to see downstream changes.
+
+A flag indicates a sampled limit violation, insufficient move or settling time, or simulated error above 2° on either axis. The rate estimate uses configured speeds, with defaults of 155°/s pan, 115°/s tilt and zero added settling. Studio’s drive model estimates the axis error separately. Enter measured values under **Design → Motor timing** to refine the rate estimate. A report holds up to 262,144 fixture arrivals. Split larger shows into ranges.
+
+The comparison rejects new flags, increases in axis error above 0.05°, target shifts above 0.01° and timing shortfall increases above 0.00001 s. Up to three simulation passes remove conflicting movers and recheck the retained timings. The check covers the main cue timeline and enabled motors with active levels. It cannot verify live overrides, physical feedback, scenery clearance or encoder precision. Rehearse the actual rig before a performance.
+
 ## Program multipart cues
 
 Open [After the downbeat on 400 fixtures](https://eric-rolph.github.io/open-ambilight/?show=parts&cue=4) or [Color tide on a 120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=parts&cue=4&rig=strip). Both use the Nightfall rehearsal track. In Studio press **I** and choose **Parts** to work on your own show.
