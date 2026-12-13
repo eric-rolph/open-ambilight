@@ -168,23 +168,32 @@ function readResult(result: unknown, count: number): Design[] {
 
 /** Only normalized observations and current numeric controls leave this tab.
  * Do not forward the source path, frame content, fixture names or cue notes. */
-export async function directReference(
+export function referenceEvidence(
   brief: string,
   shots: Shot[],
   current: Design[],
   genre: Genre,
   signal: AbortSignal,
-): Promise<Design[]> {
+
+  numbers?: number[],
+) {
   signal.throwIfAborted();
   if (typeof brief !== 'string' || brief.length > 1600)
     throw Error('Use at most 1,600 characters in the brief.');
   if (!shots.length || shots.length > 16 || current.length !== shots.length)
     throw Error('Choose 1–16 frames with one current look per frame.');
   checkShots(shots, genre);
-  const frames = shots.map(({ time, visual: v, cut }, i) => {
+  if (
+    numbers &&
+    (numbers.length !== shots.length ||
+      numbers.some((n, i) => !Number.isInteger(n) || n < 1 || n > 16 || (i && n <= numbers[i - 1])))
+  )
+    throw Error('Keep the original look numbers in order.');
+  return shots.map(({ time, visual: v, cut }, i) => {
     const d = current[i];
     if (!validControls(d)) throw Error('Review the current lighting controls before asking AI.');
     return {
+      ...(numbers ? { number: numbers[i] } : {}),
       time,
       cut,
       level: pct(v.level),
@@ -200,6 +209,17 @@ export async function directReference(
       current: { style: d.style, gain: d.gain, zoom: d.zoom, fade: d.fade, travel: d.travel },
     };
   });
+}
+
+export async function directReference(
+  brief: string,
+  shots: Shot[],
+  current: Design[],
+  genre: Genre,
+  signal: AbortSignal,
+  numbers?: number[],
+): Promise<Design[]> {
+  const frames = referenceEvidence(brief, shots, current, genre, signal, numbers);
   const result = await localRequest(
     'direct',
     { task: 'reference', genre, brief: brief.trim(), frames },

@@ -72,6 +72,7 @@ const tint = (color: string) => {
       .join('')
   );
 };
+export const sourceColors = (v: Visual) => v.colors.map(tint) as Colors;
 export function makeStudy(shots: Shot[], genre: Genre, title: string, length: number, origin = 0): Study {
   const drafts = interpret(shots, genre);
   return {
@@ -84,7 +85,7 @@ export function makeStudy(shots: Shot[], genre: Genre, title: string, length: nu
       label: 'Look ' + String(j + 1).padStart(2, '0'),
       locked: false,
       design: drafts[j],
-      colors: shot.visual.colors.map(tint) as Colors,
+      colors: sourceColors(shot.visual),
     })),
   };
 }
@@ -128,6 +129,8 @@ export function paintReference(show: Show, frame: StudyFrame, genre: Genre): Pic
   const layers: Layer[] = [],
     focus: Cue['focus'] = {};
   const [base, body, high] = frame.colors;
+  const original = sourceColors(v);
+  const measured = frame.colors.every((c, i) => c.toLowerCase() === original[i]);
   const focusColor = theatre && !silhouette ? '#ffe0b9' : high;
   const present = show.fixtures.filter((f) => f.enabled);
   const onlyStrip = present.length === 1 && !head(present[0]);
@@ -151,7 +154,6 @@ export function paintReference(show: Show, frame: StudyFrame, genre: Genre): Pic
     const low = role === 'floor' || role === 'rim';
     const screen = role === 'center' || !motor;
     const tintZone = tint(v.zones[zone]);
-    const measured = frame.colors.every((c, i) => c === tint(v.colors[i]));
     const local = measured && tintZone !== '#000000' ? tintZone : [base, body, high][zone];
     const row = Math.min(3, Math.floor(clamp(fixtures.reduce((n, f) => n + f.y, 0) / fixtures.length) * 4));
     const x = zone * 2;
