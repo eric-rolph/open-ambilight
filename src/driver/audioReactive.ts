@@ -1,5 +1,171 @@
-import { AudioVisualizerStyle, RGB } from '../types';
+import { AudioAnalysisFrame, AudioVisualizerStyle, RGB } from '../types';
 import { clamp01, hsvToRgb } from '../engine/math';
+
+export type AudioSourceKind = 'none' | 'mic' | 'system';
+
+export const EMPTY_AUDIO_ANALYSIS: AudioAnalysisFrame = {
+  active: false,
+  bass: 0,
+  mid: 0,
+  treble: 0,
+  bands5: [0, 0, 0, 0, 0],
+  kickOnset: 0,
+  snareOnset: 0,
+  hihatOnset: 0,
+  overall: 0,
+};
+
+export interface AgcOnsetState {
+  agcPeak: number;
+  bassAvg: number;
+  midAvg: number;
+  trebleAvg: number;
+  prevBass: number;
+  prevMid: number;
+  prevTreble: number;
+  kickHold: number;
+  snareHold: number;
+  hihatHold: number;
+  lastKickMs: number;
+  lastSnareMs: number;
+}
+
+export function createAgcOnsetState(): AgcOnsetState {
+  return {
+    agcPeak: 0.28,
+    bassAvg: 0.12,
+    midAvg: 0.12,
+    trebleAvg: 0.08,
+    prevBass: 0,
+    prevMid: 0,
+    prevTreble: 0,
+    kickHold: 0,
+    snareHold: 0,
+    hihatHold: 0,
+    lastKickMs: -1000,
+    lastSnareMs: -1000,
+  };
+}
+
+function bandAvg(bins: ArrayLike<number>, start: number, end: number): number {
+  const hi = Math.min(bins.length, end);
+  const lo = Math.max(0, Math.min(start, hi - 1));
+  let sum = 0;
+  let count = 0;
+  for (let i = lo; i < hi; i++) {
+    sum += (bins[i] || 0) / 255;
+    count++;
+  }
+  return count > 0 ? sum / count : 0;
+}
+
+/**
+ * Pure, testable AGC + spectral-flux onset analyzer.
+ * Automatically adapts to quiet (15%) or loud (100%) Spotify playback and extracts
+ * crisp kick, snare, and hi-hat transients.
+ */
+export function analyzeSpectrumBins(
+  bins: ArrayLike<number>,
+  sensitivity: number,
+  state: AgcOnsetState,
+  nowMs: number
+): AudioAnalysisFrame {
+  const n = bins.length;
+  if (n === 0) return EMPTY_AUDIO_ANALYSIS;
+
+  // Scale indices proportionally so both 128-bin and 256-bin FFTs work identically
+  const scale = n / 256;
+  const idx = (b: number) => Math.max(0, Math.min(n, Math.round(b * scale)));
+
+  const rawSub = bandAvg(bins, idx(0), Math.max(2, idx(4)));
+  const rawKick = bandAvg(bins, idx(1), Math.max(4, idx(8)));
+  const rawSynth = bandAvg(bins, Math.max(4, idx(8)), Math.max(10, idx(22)));
+  const rawVocal = bandAvg(bins, Math.max(10, idx(22)), Math.max(24, idx(58)));
+  const rawAir = bandAvg(bins, Math.max(24, idx(58)), Math.max(48, idx(145)));
+
+  const rawMax = Math.max(rawSub, rawKick, rawSynth, rawVocal, rawAir);
+
+  // Automatic Gain Control (AGC): tracks recent loudness ceiling with gentle decay
+  if (rawMax > state.agcPeak) {
+    state.agcPeak = state.agcPeak * 0.65 + rawMax * 0.35;
+  } else {
+    state.agcPeak = Math.max(0.14, state.agcPeak * 0.994);
+  }
+
+  // Noise floor gate so complete silence stays dark
+  if (rawMax < 0.018) {
+    state.kickHold *= 0.78;
+    state.snareHold *= 0.78;
+    state.hihatHold *= 0.78;
+    return {
+      active: true,
+      bass: 0,
+      mid: 0,
+      treble: 0,
+      bands5: [0, 0, 0, 0, 0],
+      kickOnset: state.kickHold,
+      snareOnset: state.snareHold,
+      hihatOnset: state.hihatHold,
+      overall: 0,
+    };
+  }
+
+  const gain = (1.0 / Math.max(0.14, state.agcPeak)) * Math.max(0.25, sensitivity);
+  const sub = clamp01(rawSub * gain);
+  const bass = clamp01(rawKick * gain);
+  const synth = clamp01(rawSynth * gain);
+  const mid = clamp01((rawSynth * 0.45 + rawVocal * 0.55) * gain);
+  const vocal = clamp01(rawVocal * gain);
+  const treble = clamp01(rawAir * gain * 1.15);
+
+  // Rolling baseline per band for adaptive beat detection
+  state.bassAvg = state.bassAvg * 0.94 + bass * 0.06;
+  state.midAvg = state.midAvg * 0.94 + mid * 0.06;
+  state.trebleAvg = state.trebleAvg * 0.93 + treble * 0.07;
+
+  // Spectral flux (positive rising edge) + ratio over rolling average
+  const bassFlux = Math.max(0, bass - state.prevBass);
+  const midFlux = Math.max(0, mid - state.prevMid);
+  const trebleFlux = Math.max(0, treble - state.prevTreble);
+
+  state.prevBass = bass;
+  state.prevMid = mid;
+  state.prevTreble = treble;
+
+  let kickTrigger = 0;
+  if (bass > state.bassAvg * 1.18 + 0.05 && bassFlux > 0.04 && nowMs - state.lastKickMs > 120) {
+    kickTrigger = clamp01((bass - state.bassAvg) * 2.2 + bassFlux * 2.0);
+    state.lastKickMs = nowMs;
+  }
+
+  let snareTrigger = 0;
+  if (mid > state.midAvg * 1.16 + 0.04 && midFlux > 0.035 && nowMs - state.lastSnareMs > 110) {
+    snareTrigger = clamp01((mid - state.midAvg) * 2.2 + midFlux * 2.1);
+    state.lastSnareMs = nowMs;
+  }
+
+  const hihatTrigger =
+    treble > state.trebleAvg * 1.15 + 0.03 && trebleFlux > 0.025
+      ? clamp01((treble - state.trebleAvg) * 2.5 + trebleFlux * 2.4)
+      : 0;
+
+  // Fast attack, musical decay envelopes so beats visibly punch on 10–60 FPS hardware
+  state.kickHold = Math.max(kickTrigger, state.kickHold * 0.84);
+  state.snareHold = Math.max(snareTrigger, state.snareHold * 0.82);
+  state.hihatHold = Math.max(hihatTrigger, state.hihatHold * 0.78);
+
+  return {
+    active: true,
+    bass,
+    mid,
+    treble,
+    bands5: [sub, bass, synth, vocal, treble],
+    kickOnset: clamp01(state.kickHold),
+    snareOnset: clamp01(state.snareHold),
+    hihatOnset: clamp01(state.hihatHold),
+    overall: clamp01(bass * 0.45 + mid * 0.35 + treble * 0.2),
+  };
+}
 
 export class AudioReactiveDriver {
   private audioCtx: AudioContext | null = null;
@@ -7,19 +173,22 @@ export class AudioReactiveDriver {
   private stream: MediaStream | null = null;
   private dataArray: Uint8Array | null = null;
   private isActive = false;
+  private sourceKind: AudioSourceKind = 'none';
   private beatLevel = 0;
   private waveHistory: RGB[] = [];
-  private onStateChange?: (running: boolean) => void;
+  private agcState: AgcOnsetState = createAgcOnsetState();
+  private lastAnalysis: AudioAnalysisFrame = EMPTY_AUDIO_ANALYSIS;
+  private onStateChange?: (running: boolean, source: AudioSourceKind) => void;
 
-  constructor(onStateChange?: (running: boolean) => void) {
+  constructor(onStateChange?: (running: boolean, source: AudioSourceKind) => void) {
     this.onStateChange = onStateChange;
   }
 
-  public setOnStateChange(callback?: (running: boolean) => void): void {
+  public setOnStateChange(callback?: (running: boolean, source: AudioSourceKind) => void): void {
     this.onStateChange = callback;
   }
 
-  private attachStream(stream: MediaStream): boolean {
+  private attachStream(stream: MediaStream, sourceKind: AudioSourceKind): boolean {
     const audioTracks = stream.getAudioTracks();
     if (audioTracks.length === 0) {
       stream.getTracks().forEach((t) => t.stop());
@@ -29,24 +198,23 @@ export class AudioReactiveDriver {
     this.audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
     const source = this.audioCtx.createMediaStreamSource(new MediaStream(audioTracks));
     this.analyser = this.audioCtx.createAnalyser();
-    this.analyser.fftSize = 256;
-    this.analyser.smoothingTimeConstant = 0.78;
+    this.analyser.fftSize = 512;
+    this.analyser.smoothingTimeConstant = 0.65;
     source.connect(this.analyser);
     this.dataArray = new Uint8Array(this.analyser.frequencyBinCount);
     this.waveHistory = [];
-    const wasActive = this.isActive;
+    this.agcState = createAgcOnsetState();
+    this.sourceKind = sourceKind;
     this.isActive = true;
     audioTracks[0].onended = () => this.stop();
-    if (!wasActive) {
-      this.onStateChange?.(true);
-    }
+    this.onStateChange?.(true, sourceKind);
     return true;
   }
 
   public async start(): Promise<boolean> {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      return this.attachStream(stream);
+      return this.attachStream(stream, 'mic');
     } catch (err) {
       console.warn('Microphone audio permission denied or unavailable:', err);
       this.stop();
@@ -55,18 +223,26 @@ export class AudioReactiveDriver {
   }
 
   /**
-   * Capture browser tab / system playback audio via getDisplayMedia (no microphone required).
+   * Capture Windows PC / Spotify Desktop or browser tab audio via getDisplayMedia.
+   * For the Windows Spotify desktop app: select "Entire Screen" + check "Also share system audio".
    */
   public async startSystemAudio(): Promise<boolean> {
     try {
       const stream = await (navigator.mediaDevices as any).getDisplayMedia({
         video: true,
-        audio: true,
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+        systemAudio: 'include',
       });
-      // Release unneeded video track while retaining the shared tab/system audio track
+      // Release unneeded video track while retaining the shared system/tab audio track
       stream.getVideoTracks().forEach((t: MediaStreamTrack) => t.stop());
-      if (!this.attachStream(stream)) {
-        alert('No audio track was shared. Check "Share tab audio" or "Share system audio" in the dialog.');
+      if (!this.attachStream(stream, 'system')) {
+        alert(
+          'No audio track was shared! For the Spotify desktop app, pick "Entire Screen" and check "Also share system audio" at the bottom-left of the dialog.'
+        );
         this.stop();
         return false;
       }
@@ -81,6 +257,8 @@ export class AudioReactiveDriver {
   public stop(): void {
     const wasActive = this.isActive;
     this.isActive = false;
+    this.sourceKind = 'none';
+    this.lastAnalysis = EMPTY_AUDIO_ANALYSIS;
     if (this.stream) {
       this.stream.getTracks().forEach((track) => {
         track.onended = null;
@@ -96,7 +274,7 @@ export class AudioReactiveDriver {
     this.dataArray = null;
     this.waveHistory = [];
     if (wasActive) {
-      this.onStateChange?.(false);
+      this.onStateChange?.(false, 'none');
     }
   }
 
@@ -104,22 +282,36 @@ export class AudioReactiveDriver {
     return this.isActive;
   }
 
+  public getSourceKind(): AudioSourceKind {
+    return this.sourceKind;
+  }
+
+  public getLastAnalysis(): AudioAnalysisFrame {
+    return this.lastAnalysis;
+  }
+
   /**
-   * Samples live low-frequency bass energy (0..1) for the Beat-Sync Brightness Pulse overlay,
-   * even while running any non-audio lightshow scene.
+   * Samples current FFT bins once per animation frame and computes AGC-normalized
+   * 5-band levels + kick/snare/hi-hat onset transients.
    */
-  public getBassBeatEnergy(sensitivity = 1.0): number {
+  public analyzeFrame(sensitivity = 1.0, nowMs = performance.now()): AudioAnalysisFrame {
     if (!this.isActive || !this.analyser || !this.dataArray) {
-      this.beatLevel *= 0.85;
-      return 0;
+      this.lastAnalysis = EMPTY_AUDIO_ANALYSIS;
+      return EMPTY_AUDIO_ANALYSIS;
     }
     (this.analyser as any).getByteFrequencyData(this.dataArray);
-    let bassSum = 0;
-    for (let i = 0; i < 8; i++) bassSum += this.dataArray[i];
-    const bass = clamp01((bassSum / (8 * 255)) * sensitivity);
-    this.beatLevel = Math.max(bass, this.beatLevel * 0.86);
-    // Return transient punch above ambient floor so beats visibly pulse
-    return clamp01(Math.max(0, bass - 0.18) * 1.35);
+    this.lastAnalysis = analyzeSpectrumBins(this.dataArray, sensitivity, this.agcState, nowMs);
+    this.beatLevel = Math.max(this.lastAnalysis.kickOnset, this.lastAnalysis.bass * 0.75);
+    return this.lastAnalysis;
+  }
+
+  /**
+   * Backwards-compatible helper returning live kick/bass punch (0..1).
+   */
+  public getBassBeatEnergy(sensitivity = 1.0): number {
+    const a = this.analyzeFrame(sensitivity);
+    if (!a.active) return 0;
+    return clamp01(a.kickOnset * 0.8 + a.bass * 0.35);
   }
 
   public sampleFrame(
@@ -135,21 +327,10 @@ export class AudioReactiveDriver {
       return pixels;
     }
 
-    (this.analyser as any).getByteFrequencyData(this.dataArray);
-
-    // Band energies: bass (0..7), mid (8..31), treble (32..95)
-    let bassSum = 0, midSum = 0, trebSum = 0;
-    for (let i = 0; i < 8; i++) bassSum += this.dataArray[i];
-    for (let i = 8; i < 32; i++) midSum += this.dataArray[i];
-    for (let i = 32; i < 96; i++) trebSum += this.dataArray[i];
-
-    const bass = clamp01((bassSum / (8 * 255)) * sensitivity);
-    const midE = clamp01((midSum / (24 * 255)) * sensitivity);
-    const treb = clamp01((trebSum / (64 * 255)) * sensitivity);
-    this.beatLevel = Math.max(bass, this.beatLevel * 0.90);
+    const analysis = this.analyzeFrame(sensitivity);
+    const { bass, mid: midE, treble: treb, bands5 } = analysis;
 
     if (style === 'bands') {
-      // 5-Band Per-Strip EQ: Sub-Bass / Bass / Mids / Vocals / Treble
       const segs =
         stripSegments && stripSegments.length > 0 && stripSegments.reduce((a, b) => a + b, 0) === numLeds
           ? stripSegments
@@ -160,29 +341,19 @@ export class AudioReactiveDriver {
               Math.floor(numLeds / 5),
               numLeds - 4 * Math.floor(numLeds / 5),
             ];
-      const bandRanges: [number, number][] = [
-        [0, 3],   // Sub-Bass
-        [3, 8],   // Bass
-        [8, 22],  // Mids
-        [22, 48], // Vocals
-        [48, 96], // Treble / Sparkle
-      ];
       const bandColors: RGB[] = [
-        [1.0, 0.08, 0.35], // Hot Crimson-Magenta
-        [1.0, 0.45, 0.04], // Punchy Amber
-        [0.06, 0.92, 0.48], // Emerald
-        [0.05, 0.78, 1.0], // Electric Cyan
-        [0.68, 0.35, 1.0], // Ultraviolet
+        [1.0, 0.08, 0.35], // Sub-Bass
+        [1.0, 0.45, 0.04], // Kick / Bass
+        [0.06, 0.92, 0.48], // Synths / Mids
+        [0.05, 0.78, 1.0], // Vocals
+        [0.68, 0.35, 1.0], // Treble / Air
       ];
 
       let offset = 0;
       for (let s = 0; s < segs.length; s++) {
         const len = Math.max(1, segs[s]);
-        const bandIdx = Math.min(bandRanges.length - 1, Math.floor((s / Math.max(1, segs.length)) * bandRanges.length));
-        const [bStart, bEnd] = bandRanges[bandIdx];
-        let sum = 0;
-        for (let b = bStart; b < bEnd; b++) sum += this.dataArray[b] || 0;
-        const level = clamp01((sum / (Math.max(1, bEnd - bStart) * 255)) * sensitivity * 1.15);
+        const bandIdx = Math.min(4, Math.floor((s / Math.max(1, segs.length)) * 5));
+        const level = bands5[bandIdx];
         const col = bandColors[bandIdx];
         const fill = level * len;
 
@@ -190,15 +361,9 @@ export class AudioReactiveDriver {
           const dist = fill - i;
           const v = dist >= 1 ? 1.0 : dist > 0 ? dist : 0.04;
           const isPeak = dist > -0.8 && dist <= 0.8 && level > 0.12;
-          if (isPeak) {
-            pixels[offset + i] = [
-              clamp01(col[0] * 0.6 + 0.4),
-              clamp01(col[1] * 0.6 + 0.4),
-              clamp01(col[2] * 0.6 + 0.4),
-            ];
-          } else {
-            pixels[offset + i] = [col[0] * v, col[1] * v, col[2] * v];
-          }
+          pixels[offset + i] = isPeak
+            ? [clamp01(col[0] * 0.6 + 0.4), clamp01(col[1] * 0.6 + 0.4), clamp01(col[2] * 0.6 + 0.4)]
+            : [col[0] * v, col[1] * v, col[2] * v];
         }
         offset += len;
       }
@@ -208,7 +373,6 @@ export class AudioReactiveDriver {
     const mid = Math.floor(numLeds / 2);
 
     if (style === 'wave') {
-      // Traveling neon wave radiating outward from strip center
       const hue = (0.85 - bass * 0.35 + treb * 0.25 + t * 0.04) % 1.0;
       const energy = clamp01(bass * 0.65 + midE * 0.35 + treb * 0.2);
       const centerColor: RGB = hsvToRgb(hue < 0 ? hue + 1 : hue, 0.95, energy);
@@ -226,7 +390,6 @@ export class AudioReactiveDriver {
     }
 
     if (style === 'vu') {
-      // Classic mirrored VU meter: emerald -> amber -> magenta peak
       const level = clamp01(this.beatLevel * 0.75 + midE * 0.4);
       const lit = Math.round(level * mid);
       for (let i = 0; i < lit; i++) {
@@ -241,14 +404,14 @@ export class AudioReactiveDriver {
       return pixels;
     }
 
-    // Default: symmetric dual-sided frequency spectrum
+    // Dual-sided frequency spectrum
     const binCount = this.analyser.frequencyBinCount;
     for (let i = 0; i < mid; i++) {
-      const binIdx = Math.floor((i / mid) * (binCount * 0.75));
+      const binIdx = Math.floor((i / Math.max(1, mid)) * (binCount * 0.6));
       const val = ((this.dataArray[binIdx] || 0) / 255) * sensitivity;
-      const hue = (0.75 - (i / mid) * 0.75 + t * 0.05) % 1.0;
+      const hue = (0.75 - (i / Math.max(1, mid)) * 0.75 + t * 0.05) % 1.0;
       const rgb = hsvToRgb(hue, 0.95, clamp01(val));
-      const bassFlash = i < 8 ? this.beatLevel * 0.8 : 0;
+      const bassFlash = i < 8 ? analysis.kickOnset * 0.85 : 0;
       const r = clamp01(rgb[0] + bassFlash);
       const g = clamp01(rgb[1] + bassFlash * 0.2);
       const b = clamp01(rgb[2] + bassFlash * 0.5);

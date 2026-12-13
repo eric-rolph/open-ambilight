@@ -19,7 +19,7 @@ export const MAX_WHITE_BALANCE = 1.0;
 
 export const VALID_MODES: readonly AppMode[] = ['playlist', 'scene', 'solid', 'zones', 'painter', 'screen', 'audio', 'telemetry', 'focus'];
 export const VALID_COLOR_ORDERS: readonly AppSettings['colorOrder'][] = ['RGB', 'GRB', 'BGR', 'BRG', 'RBG', 'GBR', 'GRBW', 'RGBW'];
-export const VALID_AUDIO_STYLES: readonly AudioVisualizerStyle[] = ['spectrum', 'wave', 'vu', 'bands'];
+export const VALID_AUDIO_STYLES: readonly AudioVisualizerStyle[] = ['concert', 'spectrum', 'wave', 'vu', 'bands'];
 export const VALID_PREVIEW_LAYOUTS: readonly PreviewLayout[] = ['strips', 'strip', 'monitor'];
 export const VALID_BAUD_RATES: readonly number[] = [115200, 230400, 500000, 921600];
 
@@ -89,6 +89,8 @@ export const DEFAULT_SETTINGS: Readonly<AppSettings> = {
   bridgeUrl: 'http://localhost:8080',
   colorGrading: { hueShift: 0, saturation: 1.0, temporalSmoothing: 0.0 },
   beatPulseOverlay: false,
+  beatOverlayMode: 'pump',
+  musicRoutine: 'auto',
   scheduleEnabled: false,
   scheduleRules: [],
   painterMotion: 'static',

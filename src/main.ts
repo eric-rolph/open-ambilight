@@ -4,6 +4,7 @@ import {
   AppMode,
   AppSettings,
   AudioVisualizerStyle,
+  BeatOverlayMode,
   ChainSegment,
   ColorOrder,
   ConnectionStatus,
@@ -13,6 +14,7 @@ import {
   HardwareBackend,
   LedChipsetId,
   MsiHeaderId,
+  MusicRoutineId,
   PainterMotion,
   PcTelemetrySnapshot,
   PreviewLayout,
@@ -60,6 +62,7 @@ import {
   renderPomodoroFrame,
   renderTelemetryFrame,
 } from './engine/focusMode';
+import { BeatOverlayProcessor, ConcertMusicEngine, MUSIC_ROUTINES } from './engine/musicShow';
 import { AnimationEngine, SCENE_METADATA } from './engine/engine';
 import { VirtualStrip } from './components/VirtualStrip';
 import { generateQrSvg } from './components/qrCode';
@@ -166,7 +169,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   screenSmoothing: 0.35,
   fourSidedMonitor: false,
   audioSensitivity: 1.0,
-  audioStyle: 'spectrum',
+  audioStyle: 'concert',
   previewLayout: 'strips',
   reverseStrip: false,
   startOffset: 0,
@@ -188,6 +191,8 @@ const DEFAULT_SETTINGS: AppSettings = {
     temporalSmoothing: 0.0,
   },
   beatPulseOverlay: false,
+  beatOverlayMode: 'pump',
+  musicRoutine: 'auto',
   scheduleEnabled: false,
   scheduleRules: DEFAULT_SCHEDULE_RULES.map((r) => ({ ...r })),
   painterMotion: 'static',
@@ -406,6 +411,8 @@ const wledDriver = new WledDriver((st, msg) => handleHardwareStatus('wled', st, 
 const bridgeDriver = new BridgeClientDriver((st, msg) => handleHardwareStatus('bridge', st, msg));
 const screenDriver = new ScreenCaptureDriver();
 const audioDriver = new AudioReactiveDriver();
+const concertMusicEngine = new ConcertMusicEngine();
+const beatOverlayProcessor = new BeatOverlayProcessor();
 
 // DOM elements
 const container = document.getElementById('stripCanvasContainer')!;
@@ -537,7 +544,23 @@ const gradeSatValue = document.getElementById('gradeSatValue')!;
 const gradeSmoothInput = document.getElementById('gradeSmoothInput') as HTMLInputElement;
 const gradeSmoothValue = document.getElementById('gradeSmoothValue')!;
 const gradeResetBtn = document.getElementById('gradeResetBtn')!;
+const beatCaptureSystemBtn = document.getElementById('beatCaptureSystemBtn') as HTMLButtonElement;
 const beatPulseToggle = document.getElementById('beatPulseToggle') as HTMLInputElement;
+const beatOverlayModeSelect = document.getElementById('beatOverlayModeSelect') as HTMLSelectElement;
+const beatMetersBox = document.getElementById('beatMetersBox')!;
+const dotKick = document.getElementById('dotKick')!;
+const dotSnare = document.getElementById('dotSnare')!;
+const dotAir = document.getElementById('dotAir')!;
+
+const audioSourceBadge = document.getElementById('audioSourceBadge')!;
+const meterKickPct = document.getElementById('meterKickPct')!;
+const meterKickBar = document.getElementById('meterKickBar')!;
+const meterSnarePct = document.getElementById('meterSnarePct')!;
+const meterSnareBar = document.getElementById('meterSnareBar')!;
+const meterAirPct = document.getElementById('meterAirPct')!;
+const meterAirBar = document.getElementById('meterAirBar')!;
+const musicAutoRotateBtn = document.getElementById('musicAutoRotateBtn') as HTMLButtonElement;
+const concertRoutinesGrid = document.getElementById('concertRoutinesGrid')!;
 
 const painterToolBrush = document.getElementById('painterToolBrush')!;
 const painterToolEraser = document.getElementById('painterToolEraser')!;
@@ -748,6 +771,7 @@ function syncAllControlsFromSettings(): void {
   gradeSmoothInput.value = String(Math.round(settings.colorGrading.temporalSmoothing * 100));
   gradeSmoothValue.textContent = `${Math.round(settings.colorGrading.temporalSmoothing * 100)}%`;
   beatPulseToggle.checked = settings.beatPulseOverlay;
+  beatOverlayModeSelect.value = settings.beatOverlayMode;
 
   painterMotionSelect.value = settings.painterMotion;
   painterSpeedInput.value = String(settings.painterSpeed);
@@ -783,6 +807,7 @@ function syncAllControlsFromSettings(): void {
   renderProfilesList();
   renderCustomPatternsList();
   renderScheduleRules();
+  renderConcertRoutines();
   renderPhoneQr(settings.bridgeUrl);
   setMode(settings.activeMode, false);
 }
@@ -1457,6 +1482,41 @@ function executeScheduleRule(rule: ScheduleRule): void {
     }
   }
   saveSettings();
+}
+
+function renderConcertRoutines(): void {
+  const isAuto = settings.musicRoutine === 'auto' && settings.audioStyle === 'concert';
+  musicAutoRotateBtn.className = isAuto
+    ? 'px-3 py-1 rounded-lg text-xs font-semibold bg-cyan-500 text-black shadow-md shadow-cyan-500/20 cursor-pointer'
+    : 'px-3 py-1 rounded-lg text-xs font-semibold bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer';
+
+  concertRoutinesGrid.innerHTML = MUSIC_ROUTINES.map((r) => {
+    const selected = settings.musicRoutine === r.id && settings.audioStyle === 'concert';
+    return `
+      <button data-music-routine="${r.id}" class="music-routine-card p-3 rounded-xl border text-left transition-all cursor-pointer ${
+        selected
+          ? 'bg-cyan-950/50 border-cyan-400/80 shadow-lg shadow-cyan-500/10'
+          : 'bg-black/35 border-white/10 hover:border-white/25'
+      }">
+        <div class="flex items-center justify-between gap-1 mb-1">
+          <span class="font-bold text-xs text-white truncate">${r.name}</span>
+          <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 shrink-0">${r.tag}</span>
+        </div>
+        <p class="text-[11px] text-slate-400 leading-snug">${r.description}</p>
+      </button>
+    `;
+  }).join('');
+
+  concertRoutinesGrid.querySelectorAll('.music-routine-card').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const id = (e.currentTarget as HTMLElement).getAttribute('data-music-routine') as MusicRoutineId;
+      settings.musicRoutine = id;
+      settings.audioStyle = 'concert';
+      audioStyleSelect.value = 'concert';
+      renderConcertRoutines();
+      saveSettings();
+    });
+  });
 }
 
 function renderPhoneQr(url: string): void {
@@ -2187,23 +2247,75 @@ function initUI(): void {
 
   const syncAudioButtons = () => {
     const active = audioDriver.getRunning();
-    toggleAudioBtn.textContent = active ? 'Stop Audio Visualizer' : 'Activate Microphone';
-    toggleAudioBtn.className = active
-      ? 'px-5 py-2.5 rounded-lg font-semibold bg-red-500 hover:bg-red-400 text-white transition-all cursor-pointer shadow-lg shadow-red-500/20'
-      : 'px-5 py-2.5 rounded-lg font-semibold bg-fuchsia-500 hover:bg-fuchsia-400 text-black transition-all cursor-pointer shadow-lg shadow-fuchsia-500/20';
+    const src = audioDriver.getSourceKind();
+
+    toggleAudioBtn.textContent = active && src === 'mic' ? '⏹ Stop Microphone' : '🎙️ Use Microphone';
+    toggleAudioBtn.className =
+      active && src === 'mic'
+        ? 'px-5 py-2.5 rounded-lg font-semibold bg-red-500 hover:bg-red-400 text-white transition-all cursor-pointer shadow-lg shadow-red-500/20'
+        : 'px-5 py-2.5 rounded-lg font-semibold bg-fuchsia-500/25 hover:bg-fuchsia-500/40 text-fuchsia-200 border border-fuchsia-500/40 transition-all cursor-pointer';
+
+    toggleSystemAudioBtn.textContent =
+      active && src === 'system' ? '⏹ Stop PC / Spotify Audio' : '🎧 Capture PC / Spotify Audio';
+    toggleSystemAudioBtn.className =
+      active && src === 'system'
+        ? 'px-5 py-2.5 rounded-lg font-semibold bg-red-500 hover:bg-red-400 text-white transition-all cursor-pointer shadow-lg shadow-red-500/20'
+        : 'px-5 py-2.5 rounded-lg font-semibold bg-gradient-to-r from-indigo-500 to-cyan-500 hover:from-indigo-400 hover:to-cyan-400 text-black transition-all cursor-pointer shadow-lg shadow-cyan-500/20';
+
+    beatCaptureSystemBtn.textContent =
+      active && src === 'system'
+        ? '⏹ Stop PC Audio'
+        : active && src === 'mic'
+          ? '⏹ Stop Mic Audio'
+          : '🎧 Capture PC / Spotify';
+    beatCaptureSystemBtn.className = active
+      ? 'px-2.5 py-1 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/50 font-semibold cursor-pointer transition-colors'
+      : 'px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 font-semibold cursor-pointer transition-colors';
+
+    if (active) {
+      audioSourceBadge.textContent = src === 'system' ? '● Live PC / Spotify Audio' : '● Live Microphone';
+      audioSourceBadge.className =
+        'px-2.5 py-1 rounded-full text-xs font-mono bg-emerald-950/70 text-emerald-300 border border-emerald-600/50';
+      beatMetersBox.classList.remove('hidden');
+      beatMetersBox.classList.add('flex');
+    } else {
+      audioSourceBadge.textContent = 'Audio Off';
+      audioSourceBadge.className =
+        'px-2.5 py-1 rounded-full text-xs font-mono bg-white/5 text-slate-400 border border-white/10';
+      beatMetersBox.classList.add('hidden');
+      beatMetersBox.classList.remove('flex');
+    }
   };
+  audioDriver.setOnStateChange(() => syncAudioButtons());
+
   toggleAudioBtn.addEventListener('click', async () => {
-    if (audioDriver.getRunning()) audioDriver.stop();
-    else await audioDriver.start();
+    if (audioDriver.getRunning() && audioDriver.getSourceKind() === 'mic') {
+      audioDriver.stop();
+    } else {
+      if (audioDriver.getRunning()) audioDriver.stop();
+      await audioDriver.start();
+    }
     syncAudioButtons();
   });
   toggleSystemAudioBtn.addEventListener('click', async () => {
-    if (audioDriver.getRunning()) audioDriver.stop();
-    await audioDriver.startSystemAudio();
+    if (audioDriver.getRunning() && audioDriver.getSourceKind() === 'system') {
+      audioDriver.stop();
+    } else {
+      if (audioDriver.getRunning()) audioDriver.stop();
+      await audioDriver.startSystemAudio();
+    }
     syncAudioButtons();
+  });
+  musicAutoRotateBtn.addEventListener('click', () => {
+    settings.musicRoutine = 'auto';
+    settings.audioStyle = 'concert';
+    audioStyleSelect.value = 'concert';
+    renderConcertRoutines();
+    saveSettings();
   });
   audioStyleSelect.addEventListener('change', () => {
     settings.audioStyle = audioStyleSelect.value as AudioVisualizerStyle;
+    renderConcertRoutines();
     saveSettings();
   });
   audioSensInput.addEventListener('input', () => {
@@ -2331,12 +2443,34 @@ function initUI(): void {
     gradeSmoothValue.textContent = '0%';
     saveSettings();
   });
+  beatCaptureSystemBtn.addEventListener('click', async () => {
+    if (audioDriver.getRunning()) {
+      audioDriver.stop();
+    } else {
+      const ok = await audioDriver.startSystemAudio();
+      if (ok && settings.activeMode !== 'audio' && !settings.beatPulseOverlay) {
+        settings.beatPulseOverlay = true;
+        beatPulseToggle.checked = true;
+        saveSettings();
+      }
+    }
+    syncAudioButtons();
+  });
   beatPulseToggle.addEventListener('change', async () => {
     settings.beatPulseOverlay = beatPulseToggle.checked;
     if (settings.beatPulseOverlay && !audioDriver.getRunning()) {
-      await audioDriver.start();
+      // Default to PC / Spotify System Audio (clean digital capture instead of room mic!)
+      const ok = await audioDriver.startSystemAudio();
+      if (!ok) {
+        settings.beatPulseOverlay = false;
+        beatPulseToggle.checked = false;
+      }
       syncAudioButtons();
     }
+    saveSettings();
+  });
+  beatOverlayModeSelect.addEventListener('change', () => {
+    settings.beatOverlayMode = beatOverlayModeSelect.value as BeatOverlayMode;
     saveSettings();
   });
 
@@ -2664,8 +2798,41 @@ function animate(now: number) {
 
   const delta = Math.min(0.1, (now - lastNow) * 0.001);
   lastNow = now;
+
+  // Sample live AGC audio analysis once per frame (used by Concert Show + Beat Overlay FX + live meters)
+  const audioAnalysis = audioDriver.getRunning()
+    ? audioDriver.analyzeFrame(settings.audioSensitivity, now)
+    : audioDriver.getLastAnalysis();
+
+  // Update miniature Kick / Snare / Air beat dots & Panel F meters when audio is active
+  if (audioAnalysis.active) {
+    const kPct = Math.round(Math.max(audioAnalysis.kickOnset, audioAnalysis.bass) * 100);
+    const sPct = Math.round(Math.max(audioAnalysis.snareOnset, audioAnalysis.mid) * 100);
+    const aPct = Math.round(Math.max(audioAnalysis.hihatOnset, audioAnalysis.treble) * 100);
+    dotKick.style.backgroundColor = `rgba(244, 63, 94, ${0.22 + (kPct / 100) * 0.78})`;
+    dotKick.style.transform = `scale(${1 + audioAnalysis.kickOnset * 0.45})`;
+    dotSnare.style.backgroundColor = `rgba(251, 191, 36, ${0.22 + (sPct / 100) * 0.78})`;
+    dotSnare.style.transform = `scale(${1 + audioAnalysis.snareOnset * 0.45})`;
+    dotAir.style.backgroundColor = `rgba(34, 211, 238, ${0.22 + (aPct / 100) * 0.78})`;
+    dotAir.style.transform = `scale(${1 + audioAnalysis.hihatOnset * 0.45})`;
+    if (settings.activeMode === 'audio') {
+      meterKickPct.textContent = `${kPct}%`;
+      meterKickBar.style.width = `${kPct}%`;
+      meterSnarePct.textContent = `${sPct}%`;
+      meterSnareBar.style.width = `${sPct}%`;
+      meterAirPct.textContent = `${aPct}%`;
+      meterAirBar.style.width = `${aPct}%`;
+    }
+  }
+
+  // Kinetic Speed Surge: kicks accelerate any active scene dynamically!
+  const kineticMul =
+    settings.beatPulseOverlay && settings.activeMode !== 'audio'
+      ? beatOverlayProcessor.getKineticSpeedMultiplier(settings.beatOverlayMode, audioAnalysis, delta)
+      : 1.0;
+
   if (!isPaused) {
-    simulatedTime += delta * settings.animationSpeed;
+    simulatedTime += delta * settings.animationSpeed * kineticMul;
   }
   const t = simulatedTime;
 
@@ -2821,16 +2988,34 @@ function animate(now: number) {
     playlistProgressBar.style.width = '100%';
   } else if (settings.activeMode === 'audio') {
     const segLengths = settings.chainSegments.map((s) => s.ledCount);
-    framePixels = audioDriver.sampleFrame(
-      settings.ledCount,
-      settings.audioSensitivity,
-      t,
-      settings.audioStyle,
-      segLengths
-    );
-    activeSceneTitle.textContent = '🎵 Sound & Music Reactive Visualizer';
-    playlistCurrentNum.textContent = `Audio Reactive (${settings.audioStyle})`;
-    playlistProgressBar.style.width = '100%';
+    if (settings.audioStyle === 'concert') {
+      const concertRes = concertMusicEngine.render(
+        settings.ledCount,
+        settings.musicRoutine,
+        audioAnalysis,
+        t,
+        segLengths,
+        settings.sceneDuration
+      );
+      framePixels = concertRes.pixels;
+      activeSceneTitle.textContent = `🎧 ${concertRes.activeRoutine.name}`;
+      playlistCurrentNum.textContent =
+        settings.musicRoutine === 'auto'
+          ? `Concert Auto-Show (${concertRes.activeRoutine.tag})`
+          : `Concert Locked (${concertRes.activeRoutine.tag})`;
+      playlistProgressBar.style.width = `${Math.round(audioAnalysis.overall * 100)}%`;
+    } else {
+      framePixels = audioDriver.sampleFrame(
+        settings.ledCount,
+        settings.audioSensitivity,
+        t,
+        settings.audioStyle,
+        segLengths
+      );
+      activeSceneTitle.textContent = '🎵 Sound & Music Reactive Visualizer';
+      playlistCurrentNum.textContent = `Audio Reactive (${settings.audioStyle})`;
+      playlistProgressBar.style.width = '100%';
+    }
   } else {
     framePixels = new Array<RGB>(settings.ledCount).fill([0, 0, 0]);
   }
@@ -2846,13 +3031,18 @@ function animate(now: number) {
     framePixels = applyChainTopology(framePixels, settings.chainSegments);
   }
 
-  // 0.5 Global Color Grading (Hue Shift, Saturation/Pastel, Temporal Smoothing) & Beat-Sync Pulse Overlay
+  // 0.5 Global Color Grading (Hue Shift, Saturation/Pastel, Temporal Smoothing) & Beat-Sync FX Overlay
   if (settings.isPowerOn) {
-    const beatBoost =
-      settings.beatPulseOverlay && audioDriver.getRunning()
-        ? audioDriver.getBassBeatEnergy(settings.audioSensitivity)
-        : 0;
-    framePixels = applyPostProcessing(framePixels, prevGradedFrame, settings.colorGrading, beatBoost);
+    framePixels = applyPostProcessing(framePixels, prevGradedFrame, settings.colorGrading, 0);
+    if (settings.beatPulseOverlay && settings.activeMode !== 'audio' && audioAnalysis.active) {
+      framePixels = beatOverlayProcessor.applyOverlay(
+        framePixels,
+        settings.beatOverlayMode,
+        audioAnalysis,
+        t,
+        delta
+      );
+    }
     prevGradedFrame = framePixels;
 
     // Non-destructive Webhook / Pomodoro Alert Overlay

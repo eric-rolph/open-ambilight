@@ -25,7 +25,7 @@
                 Open Ambilight
               </span>
               <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/80 text-cyan-400 border border-cyan-800/50">
-                v3.0 Complete Studio
+                v3.1 Concert Sync
               </span>
             </div>
             <p class="text-[11px] text-slate-400 hidden md:block">MSI &amp; ASUS WebHID &bull; OpenRGB &bull; WLED &bull; USB MCUs &bull; DDP / Art-Net / sACN</p>
@@ -195,10 +195,34 @@
               Reset
             </button>
           </div>
-          <label class="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-fuchsia-500/10 border border-fuchsia-500/30 text-fuchsia-300 cursor-pointer" title="Pulse brightness to live bass beats over ANY scene (activate Mic or Tab Audio in Music Reactive)">
-            <input id="beatPulseToggle" type="checkbox" class="accent-fuchsia-400 rounded" />
-            <span>🔊 Beat Pulse Overlay</span>
-          </label>
+          <div class="flex flex-wrap items-center gap-2">
+            <button
+              id="beatCaptureSystemBtn"
+              class="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 font-semibold cursor-pointer transition-colors"
+              title="Capture Windows Spotify desktop app or browser tab audio (Pick Entire Screen -> check Also share system audio)"
+            >
+              🎧 Capture PC / Spotify
+            </button>
+            <label class="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-fuchsia-500/10 border border-fuchsia-500/30 text-fuchsia-300 cursor-pointer" title="Layer live Spotify/music beat effects on top of ANY scene">
+              <input id="beatPulseToggle" type="checkbox" class="accent-fuchsia-400 rounded" />
+              <span>🔊 Beat FX</span>
+            </label>
+            <select
+              id="beatOverlayModeSelect"
+              class="bg-black/50 border border-fuchsia-500/30 rounded-lg px-2 py-1 text-[11px] font-mono text-fuchsia-200 cursor-pointer"
+              title="How Spotify beats modulate your active scene"
+            >
+              <option value="pump">Brightness Pump</option>
+              <option value="kinetic">Kinetic Speed Surge</option>
+              <option value="shockwave">Shockwave Overlay</option>
+              <option value="sparkle">Snare Sparkle + Hue</option>
+            </select>
+            <div id="beatMetersBox" class="hidden items-center gap-1 px-2 py-1 rounded-lg bg-black/40 border border-white/10" title="Live AGC Kick / Snare / Air">
+              <span id="dotKick" class="w-2 h-2 rounded-full bg-rose-500/30 transition-transform"></span>
+              <span id="dotSnare" class="w-2 h-2 rounded-full bg-amber-400/30 transition-transform"></span>
+              <span id="dotAir" class="w-2 h-2 rounded-full bg-cyan-400/30 transition-transform"></span>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -475,39 +499,77 @@
         </div>
       </section>
 
-      <!-- Panel F: Music Reactive Visualizer -->
+      <!-- Panel F: Spotify & Concert Music Light Show -->
       <section id="panelAudio" class="mode-panel hidden glass-panel rounded-2xl p-5 sm:p-6 space-y-5">
-        <div>
-          <h3 class="text-base font-bold text-white mb-1">Sound &amp; Music Reactive Visualizer</h3>
-          <p class="text-xs text-slate-400">Uses Web Audio API FFT to react to microphone input or shared tab/system audio in real time.</p>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base font-bold text-white mb-1">🎧 Spotify &amp; Concert Music Light Show</h3>
+            <p class="text-xs text-slate-400">
+              Auto-gain (AGC) Kick, Snare &amp; Hi-Hat onset detection + 8 handcrafted concert routines tailored for your 5&times;24 strips.
+            </p>
+          </div>
+          <span id="audioSourceBadge" class="px-2.5 py-1 rounded-full text-xs font-mono bg-white/5 text-slate-400 border border-white/10">Audio Off</span>
         </div>
-        <div class="p-6 rounded-xl border border-dashed border-white/20 text-center space-y-4">
+
+        <div class="p-5 rounded-xl border border-dashed border-white/20 bg-black/25 space-y-4">
           <div class="flex flex-wrap justify-center gap-3">
-            <button id="toggleAudioBtn" class="px-5 py-2.5 rounded-lg font-semibold bg-fuchsia-500 hover:bg-fuchsia-400 text-black transition-all cursor-pointer shadow-lg shadow-fuchsia-500/20">
-              Activate Microphone
+            <button id="toggleSystemAudioBtn" class="px-5 py-2.5 rounded-lg font-semibold bg-gradient-to-r from-indigo-500 to-cyan-500 hover:from-indigo-400 hover:to-cyan-400 text-black transition-all cursor-pointer shadow-lg shadow-cyan-500/20">
+              🎧 Capture PC / Spotify Audio
             </button>
-            <button id="toggleSystemAudioBtn" class="px-5 py-2.5 rounded-lg font-semibold bg-indigo-500/90 hover:bg-indigo-400 text-white transition-all cursor-pointer shadow-lg shadow-indigo-500/20">
-              Capture Tab / System Audio
+            <button id="toggleAudioBtn" class="px-5 py-2.5 rounded-lg font-semibold bg-fuchsia-500/25 hover:bg-fuchsia-500/40 text-fuchsia-200 border border-fuchsia-500/40 transition-all cursor-pointer">
+              🎙️ Use Microphone
             </button>
           </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-lg mx-auto text-left">
+          <p class="text-[11px] text-center text-slate-400">
+            <strong>Spotify Desktop App Tip:</strong> Click <em>Capture PC / Spotify Audio</em> &rarr; choose <strong>Entire Screen</strong> &rarr; check <strong>&ldquo;Also share system audio&rdquo;</strong>.
+          </p>
+
+          <!-- Live 3-Band AGC Beat Meters -->
+          <div class="grid grid-cols-3 gap-3 max-w-xl mx-auto text-[11px] font-mono">
+            <div class="bg-black/40 rounded-lg p-2 border border-white/5">
+              <div class="flex justify-between text-rose-300 mb-1"><span>KICK / BASS</span><span id="meterKickPct">0%</span></div>
+              <div class="h-1.5 rounded-full bg-white/10 overflow-hidden"><div id="meterKickBar" class="h-full bg-rose-500 w-0 transition-all duration-75"></div></div>
+            </div>
+            <div class="bg-black/40 rounded-lg p-2 border border-white/5">
+              <div class="flex justify-between text-amber-300 mb-1"><span>SNARE / VOCALS</span><span id="meterSnarePct">0%</span></div>
+              <div class="h-1.5 rounded-full bg-white/10 overflow-hidden"><div id="meterSnareBar" class="h-full bg-amber-400 w-0 transition-all duration-75"></div></div>
+            </div>
+            <div class="bg-black/40 rounded-lg p-2 border border-white/5">
+              <div class="flex justify-between text-cyan-300 mb-1"><span>HI-HAT / AIR</span><span id="meterAirPct">0%</span></div>
+              <div class="h-1.5 rounded-full bg-white/10 overflow-hidden"><div id="meterAirBar" class="h-full bg-cyan-400 w-0 transition-all duration-75"></div></div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl mx-auto text-left pt-1">
             <div>
-              <label class="block text-xs font-mono text-slate-300 mb-1">Visualizer Style</label>
+              <label class="block text-xs font-mono text-slate-300 mb-1">Visualizer Mode</label>
               <select id="audioStyleSelect" class="w-full bg-black/50 border border-white/10 rounded px-3 py-1.5 font-mono text-xs text-white cursor-pointer">
-                <option value="spectrum" selected>Dual Spectrum + Bass Flash</option>
+                <option value="concert" selected>🎸 Concert Music Show (8 Routines)</option>
                 <option value="bands">5-Band Per-Strip EQ (Sub-Bass &rarr; Treble)</option>
+                <option value="spectrum">Dual Spectrum + Bass Flash</option>
                 <option value="wave">Traveling Bass Shockwave</option>
                 <option value="vu">Stereo Mirror VU Meter</option>
               </select>
             </div>
             <div>
               <div class="flex justify-between text-xs font-mono text-slate-300 mb-1">
-                <span>Sensitivity</span>
+                <span>AGC Sensitivity</span>
                 <span id="audioSensValue">1.0x</span>
               </div>
               <input id="audioSensInput" type="range" min="0.2" max="3.0" step="0.1" value="1.0" class="w-full accent-fuchsia-400 cursor-pointer" />
             </div>
           </div>
+        </div>
+
+        <!-- Concert Show Routine Picker -->
+        <div class="space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-cyan-300">🎸 Concert Music Routines (Select One or Auto-Rotate All 8)</h4>
+            <button id="musicAutoRotateBtn" class="px-3 py-1 rounded-lg text-xs font-semibold bg-cyan-500 text-black cursor-pointer">
+              🔀 Auto-Rotate All 8 Routines
+            </button>
+          </div>
+          <div id="concertRoutinesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
         </div>
       </section>
 
@@ -968,7 +1030,7 @@
     <!-- Footer -->
     <footer class="border-t border-white/5 py-5 text-center text-xs text-slate-500">
       <p>
-        Open Ambilight v3.0 Complete Studio &bull; MIT License &bull; WebHID, Web Serial, WLED, OpenRGB &amp; Offline PWA
+        Open Ambilight v3.1 Concert Sync Studio &bull; MIT License &bull; WebHID, Web Serial, WLED, OpenRGB &amp; Offline PWA
         <span id="offlineReadyBadge" class="hidden ml-2 px-2 py-0.5 rounded-full bg-emerald-950/60 text-emerald-400 border border-emerald-800/50 font-mono text-[10px]">⚡ Offline Ready</span>
       </p>
     </footer>

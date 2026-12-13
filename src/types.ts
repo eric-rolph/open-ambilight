@@ -2,7 +2,32 @@ export type RGB = [number, number, number]; // 0.0 to 1.0
 
 export type AppMode = 'playlist' | 'scene' | 'solid' | 'zones' | 'painter' | 'screen' | 'audio' | 'telemetry' | 'focus';
 
-export type AudioVisualizerStyle = 'spectrum' | 'wave' | 'vu' | 'bands';
+export type AudioVisualizerStyle = 'concert' | 'spectrum' | 'wave' | 'vu' | 'bands';
+
+export type BeatOverlayMode = 'pump' | 'kinetic' | 'shockwave' | 'sparkle';
+
+export type MusicRoutineId =
+  | 'auto'
+  | 'stack5'
+  | 'shockwave_arena'
+  | 'concert_lasers'
+  | 'firework_beats'
+  | 'liquid_plasma'
+  | 'bass_clash'
+  | 'synthwave_eq'
+  | 'lofi_candle';
+
+export interface AudioAnalysisFrame {
+  active: boolean;
+  bass: number; // 0..1 AGC-normalized bass energy
+  mid: number; // 0..1 AGC-normalized mid/vocal energy
+  treble: number; // 0..1 AGC-normalized treble/hi-hat energy
+  bands5: [number, number, number, number, number]; // Sub, Kick, Synth, Vocals, Air
+  kickOnset: number; // 0..1 sharp kick drum transient
+  snareOnset: number; // 0..1 sharp snare/clap transient
+  hihatOnset: number; // 0..1 sharp hi-hat/sparkle transient
+  overall: number; // 0..1 overall loudness
+}
 
 export type PreviewLayout = 'strips' | 'monitor' | 'strip';
 
@@ -170,6 +195,8 @@ export interface AppSettings {
   bridgeUrl: string;
   colorGrading: ColorGradingConfig;
   beatPulseOverlay: boolean;
+  beatOverlayMode: BeatOverlayMode;
+  musicRoutine: MusicRoutineId;
   scheduleEnabled: boolean;
   scheduleRules: ScheduleRule[];
   painterMotion: PainterMotion;
