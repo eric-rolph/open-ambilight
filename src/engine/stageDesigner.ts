@@ -148,8 +148,12 @@ export function createStagePreset(presetKey: string): StageFixture[] {
  * Classic and canvas previews sample at most 300 coordinates by default.
  * The Studio output engine requests the full pixel count once during setup.
  */
-export function computeFixtureLedCoords(fixture: StageFixture, maxPixels = 300): LedCoord2D[] {
+export function computeFixtureLedCoords(fixture: import('../types').ProjectedFixture, maxPixels = 300): LedCoord2D[] {
   const n = Math.max(1, Math.min(maxPixels, Math.round(fixture.ledCount)));
+  const path=fixture.projection;
+  if(path?.length===fixture.ledCount){
+    return path.length===n?path:Array.from({length:n},(_,i)=>path[Math.round(i*(path.length-1)/Math.max(1,n-1))]);
+  }
   const rad = (fixture.rotation * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);

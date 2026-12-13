@@ -8,8 +8,8 @@ export const THEATRICAL_SCENE_METADATA: SceneMeta[] = [
     name: 'Main Street Gaslight Dusk',
     category: 'theatrical',
     defaultDuration: 32,
-    description: 'Imagineering-inspired Victorian dusk: deep twilight indigo negative space punctuated by warm 2200K flickering gas lanterns.',
-    badge: 'Imagineering',
+    description: 'Victorian dusk: deep twilight indigo negative space punctuated by warm 2200K flickering gas lanterns.',
+    badge: 'Theatrical',
   },
   {
     id: 'bayou_moonrise',
@@ -131,7 +131,7 @@ export function computeCircadianSkyPalette(hourFloat: number): { key: RGB; fill:
 }
 
 /**
- * Render one of the 8 Imagineering & Theatrical lighting scenes, or null if not matched.
+ * Render one of the 8 Theatrical lighting scenes, or null if not matched.
  */
 export function renderTheatricalScene(sceneId: string, numLeds: number, t: number): RGB[] | null {
   const n = Math.max(1, numLeds);

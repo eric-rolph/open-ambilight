@@ -1,4 +1,7 @@
 import './style.css';
+import { setupShell,sceneCards } from './classic/shell';
+import { Designer, escapeText } from './classic/designer';
+import { ClassicMusic } from './classic/music';
 import {
   AiCompactness,
   AiProviderKind,
@@ -201,8 +204,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   shufflePlaylist: false,
   enabledScenes: SCENE_METADATA.map((s) => s.id),
   favoriteScenes: ['pacman', 'super_mario', 'sonic_hedgehog', 'nerf_duel', 'frogger'],
-  selectedSceneId: 'nerf_duel',
-  activeMode: 'playlist',
+  selectedSceneId: 'aurora',
+  activeMode: 'scene',
   solidColor: '#00e5ff',
   gradient: {
     enabled: true,
@@ -232,7 +235,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     !window.location.hostname.endsWith('.github.io')
       ? window.location.origin
       : 'http://localhost:8080',
-  autoReconnect: true,
+  autoReconnect: false,
   colorGrading: {
     hueShift: 0,
     saturation: 1.0,
@@ -293,7 +296,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     styleDirective: '',
     compactness: 'balanced',
     customPromptTemplate: '',
-    autoDetectSpotify: true,
+    autoDetectSpotify: false,
   },
 };
 
@@ -342,6 +345,18 @@ function cloneDefaultSettings(): AppSettings {
   };
 }
 
+function resizeChain(segments:ChainSegment[], count:number){
+  const desired=Math.max(count,segments.length);
+  const total=segments.reduce((sum,s)=>sum+s.ledCount,0);
+  let cursor=0,allocated=0;
+  for(const s of segments){
+    cursor+=s.ledCount;
+    const target=Math.round(cursor/total*(desired-segments.length));
+    s.ledCount=1+target-allocated;
+    allocated=target;
+  }
+}
+
 function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -368,9 +383,7 @@ function loadSettings(): AppSettings {
           : DEFAULT_CHAIN_SEGMENTS.map((s) => ({ ...s })),
       enabledScenes:
         Array.isArray(parsed?.enabledScenes) && parsed.enabledScenes.length > 0
-          ? parsed.enabledScenes.length === 23 || parsed.enabledScenes.length === 35
-            ? SCENE_METADATA.map((s) => s.id) // auto-include new scenes when upgrading from previous All-scenes default
-            : parsed.enabledScenes
+          ? parsed.enabledScenes.filter((id:string) => SCENE_METADATA.some(s=>s.id===id))
           : [...DEFAULT_SETTINGS.enabledScenes],
       favoriteScenes: Array.isArray(parsed?.favoriteScenes)
         ? parsed.favoriteScenes
@@ -409,14 +422,11 @@ function loadSettings(): AppSettings {
         ...(parsed?.aiDirector || {}),
       }),
     };
-    // One-time migration for v4.1 users (autoDetectSpotify had no UI toggle before v4.2)
-    try {
-      if (!localStorage.getItem('open-ambilight-v42-autofollow-init')) {
-        merged.aiDirector.autoDetectSpotify = true;
-        localStorage.setItem('open-ambilight-v42-autofollow-init', '1');
-      }
-    } catch {
-      // ignore storage errors
+    // Earlier manual LED count changes only updated the count field. Keep all
+    // existing segment options while repairing the actual output length.
+    if(merged.applyChainToAllModes && merged.ledCount!==getTotalChainLeds(merged.chainSegments) &&
+       Number.isInteger(merged.ledCount)&&merged.ledCount>=merged.chainSegments.length&&merged.ledCount<=1000){
+      resizeChain(merged.chainSegments,merged.ledCount);
     }
     return merged;
   } catch {
@@ -478,6 +488,11 @@ function saveProfiles(profiles: UserProfile[]): void {
 }
 
 const settings: AppSettings = loadSettings();
+if(!SCENE_METADATA.some(s=>s.id===settings.selectedSceneId))settings.selectedSceneId='aurora';
+if(!settings.enabledScenes.length)settings.enabledScenes=SCENE_METADATA.map(s=>s.id);
+const route:Record<string,AppMode>={'#scenes':'scene','#music':'audio','#designer':'stage'};
+if(route[location.hash])settings.activeMode=route[location.hash];
+setupShell();
 let userProfiles: UserProfile[] = loadProfiles();
 let customPatterns: CustomPattern[] = loadCustomPatterns();
 
@@ -916,6 +931,7 @@ function updateProtocolBadge(): void {
 }
 
 function updatePowerUI(): void {
+  powerBtn.setAttribute('aria-pressed',String(settings.isPowerOn));
   if (settings.isPowerOn) {
     powerBtn.textContent = '⏻ ON';
     powerBtn.className =
@@ -938,6 +954,7 @@ function updatePreviewButtonText(): void {
 }
 
 function updateShuffleUI(): void {
+  shuffleBtn.setAttribute('aria-pressed',String(settings.shufflePlaylist));
   if (settings.shufflePlaylist) {
     shuffleBtn.className =
       'px-2.5 py-1 rounded bg-fuchsia-500/25 text-fuchsia-300 border border-fuchsia-500/50 cursor-pointer transition-colors';
@@ -1092,6 +1109,8 @@ function renderPlaylistChecklist(): void {
   });
 }
 
+let cardObserver:IntersectionObserver|undefined;
+let gallery:SceneMeta[]=[];
 function renderSceneCards(): void {
   const favSet = new Set(settings.favoriteScenes);
   const q = sceneSearchQuery.trim().toLowerCase();
@@ -1107,38 +1126,12 @@ function renderSceneCards(): void {
     return true;
   });
 
-  if (filtered.length === 0) {
-    scenesGrid.innerHTML = `<div class="col-span-full text-center py-8 text-xs text-slate-400">No scenes match your filter.</div>`;
-    return;
-  }
-
-  scenesGrid.innerHTML = filtered
-    .map((scene) => {
-      const globalIdx = SCENE_METADATA.findIndex((x) => x.id === scene.id) + 1;
-      const isSelected = settings.selectedSceneId === scene.id && settings.activeMode === 'scene';
-      const isFav = favSet.has(scene.id);
-      return `
-      <div data-id="${scene.id}" class="scene-card p-4 rounded-xl border transition-all cursor-pointer ${
-        isSelected
-          ? 'bg-cyan-950/40 border-cyan-500/80 shadow-lg shadow-cyan-500/10'
-          : 'bg-black/30 border-white/5 hover:border-white/20'
-      }">
-        <div class="flex items-center justify-between mb-1.5">
-          <span class="text-xs font-mono text-cyan-400">#${globalIdx} &bull; ${scene.category}</span>
-          <div class="flex items-center space-x-1.5">
-            ${scene.badge ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-slate-300 font-mono">${scene.badge}</span>` : ''}
-            <button data-fav="${scene.id}" class="fav-btn px-1.5 py-0.5 rounded hover:bg-white/10 text-sm leading-none cursor-pointer ${
-              isFav ? 'text-amber-400' : 'text-slate-600 hover:text-amber-300'
-            }" title="Toggle Favorite">${isFav ? '★' : '☆'}</button>
-          </div>
-        </div>
-        <h4 class="font-bold text-sm text-white mb-1">${scene.name}</h4>
-        <p class="text-xs text-slate-400 leading-relaxed">${scene.description}</p>
-      </div>
-    `;
-    })
-    .join('');
-
+  gallery = filtered.slice().sort((a,b)=>{
+    const order=['ambient-flow','soothing','theatrical','cosmic-physics','arcade-action','retro-game'];
+    return order.indexOf(a.category)-order.indexOf(b.category);
+  });
+  cardObserver?.disconnect();
+  cardObserver=sceneCards(scenesGrid,gallery,settings.selectedSceneId,favSet);
   scenesGrid.querySelectorAll('.fav-btn').forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1157,6 +1150,9 @@ function renderSceneCards(): void {
     card.addEventListener('click', (e) => {
       const id = (e.currentTarget as HTMLElement).getAttribute('data-id')!;
       settings.selectedSceneId = id;
+      engine.restart();
+      simulatedTime=0;
+      prevGradedFrame=null;
       isHwTestActive = false;
       updateHwTestButton();
       setMode('scene');
@@ -1266,7 +1262,7 @@ function renderZonesEditor(): void {
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label class="block text-[10px] font-mono text-slate-400 mb-0.5">LED Count</label>
-            <input type="number" min="1" max="600" data-seg-len="${idx}" value="${s.ledCount}" class="seg-len w-full bg-black/50 border border-white/10 rounded px-2 py-1 font-mono text-xs text-cyan-300 focus:outline-none focus:border-cyan-400" />
+            <input type="number" min="1" max="1000" data-seg-len="${idx}" value="${s.ledCount}" class="seg-len w-full bg-black/50 border border-white/10 rounded px-2 py-1 font-mono text-xs text-cyan-300 focus:outline-none focus:border-cyan-400" />
           </div>
           <div>
             <label class="block text-[10px] font-mono text-slate-400 mb-0.5">Flow Mode</label>
@@ -1326,7 +1322,7 @@ function renderZonesEditor(): void {
     el.addEventListener('change', (e) => {
       const inp = e.currentTarget as HTMLInputElement;
       const idx = parseInt(inp.getAttribute('data-seg-len')!, 10);
-      settings.chainSegments[idx].ledCount = Math.max(1, Math.min(600, parseInt(inp.value, 10) || 24));
+      settings.chainSegments[idx].ledCount = Math.max(1, Math.min(1000, parseInt(inp.value, 10) || 24));
       syncLedCountFromChain(true);
       renderZonesEditor();
     });
@@ -1471,18 +1467,17 @@ function updateHwTestButton(): void {
 }
 
 function setMode(mode: AppMode, persist = true): void {
+  const from=settings.activeMode;
+  if(mode!=='audio'&&mode!=='stage'&&music.active)music.stop();
+  if(mode==='audio'&&!music.active&&!audioDriver.getRunning()&&!document.querySelector('#legacy-controls[open]'))music.preview();
   settings.activeMode = mode;
-  document.querySelectorAll('.mode-tab').forEach((tab) => {
-    const m = tab.getAttribute('data-mode');
-    if (m === mode) {
-      tab.className =
-        'mode-tab shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all bg-cyan-500 text-black shadow-lg shadow-cyan-500/20 cursor-pointer';
-    } else {
-      tab.className =
-        'mode-tab shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer';
-    }
-  });
-
+  document.body.dataset.mode=mode;
+  if(from!==mode) {
+    prevGradedFrame=null;
+    if(mode==='scene'||mode==='playlist'){simulatedTime=0;engine.restart()}
+    if(route[location.hash]) history.replaceState(null,'',location.pathname+location.search);
+  }
+  document.querySelectorAll('.mode-tab').forEach(tab=>tab.setAttribute('aria-pressed',String(tab.getAttribute('data-mode')===mode)));
   document.querySelectorAll('.mode-panel').forEach((panel) => panel.classList.add('hidden'));
   const panelMap: Record<AppMode, string> = {
     playlist: 'panelPlaylist',
@@ -1501,9 +1496,14 @@ function setMode(mode: AppMode, persist = true): void {
   if (mode === 'painter') {
     ensurePainterPixelsLength();
   }
-  if (mode === 'stage') {
+  void designer.show(mode==='stage'&&!plan.open);
+  if(mode==='stage'){
+    if(music.active&&plan.open)plan.open=false;
+    if(music.active){music.setStage(true);designer.setSource('music')}
+    else refreshDesignerSource();
     window.requestAnimationFrame(() => stageCanvas.resize());
   }
+  if(mode==='scene')renderSceneCards();
 
   if (persist) {
     saveSettings();
@@ -1515,7 +1515,7 @@ function setMode(mode: AppMode, persist = true): void {
 
 function applyUiMode(persist = true): void {
   const isSimple = settings.uiMode === 'simple';
-  uiModeToggleBtn.textContent = isSimple ? '✨ Simple Mode' : '🎛️ Pro Mode';
+  uiModeToggleBtn.textContent = isSimple ? 'Simple mode' : 'Pro mode';
   uiModeToggleBtn.className = isSimple
     ? 'px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 transition-all cursor-pointer active:scale-95'
     : 'px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/40 transition-all cursor-pointer active:scale-95';
@@ -1562,7 +1562,7 @@ function renderStageInspector(): void {
   stageInspectorContent.innerHTML = `
     <div class="space-y-2.5 font-mono">
       <div class="flex items-center justify-between gap-2">
-        <input id="fixNameInp" type="text" value="${fix.name}" class="flex-1 bg-black/50 border border-white/15 rounded px-2 py-1 text-white text-xs" />
+        <input id="fixNameInp" type="text" value="${escapeText(fix.name)}" class="flex-1 bg-black/50 border border-white/15 rounded px-2 py-1 text-white text-xs" />
         <label class="flex items-center space-x-1 text-slate-300 cursor-pointer"><input id="fixOnCb" type="checkbox" ${fix.enabled ? 'checked' : ''} class="accent-cyan-400" /><span>ON</span></label>
       </div>
       <div class="grid grid-cols-2 gap-2">
@@ -1646,6 +1646,10 @@ function renderStageInspector(): void {
 
 function syncStageSourceUI(): void {
   const isHol = settings.stageLayout.stageSource === 'holiday';
+  if(!plan.open && settings.activeMode==='stage'){
+    if(isHol&&music.active)music.stop();
+    refreshDesignerSource();
+  }
   stageSourceHolidayBtn.className = isHol
     ? 'px-2.5 py-1 rounded-md bg-fuchsia-500 text-black font-bold cursor-pointer'
     : 'px-2.5 py-1 rounded-md text-slate-300 hover:text-white cursor-pointer';
@@ -1962,7 +1966,7 @@ function renderScheduleRules(): void {
     sunrise: '🌅 Sunrise Ramp',
     circadian: '☀️ Circadian Day',
     soothing: '🌿 Soothing Playlist',
-    theatrical: '🎭 Imagineering Playlist',
+    theatrical: '🎭 Theatrical Playlist',
     playlist: '✨ Full Playlist',
     power_off: '⏻ Lights Off',
   };
@@ -2547,6 +2551,7 @@ function initUI(): void {
   });
 
   playPauseBtn.addEventListener('click', () => {
+    if(music.active){void music.playPause();return}
     isPaused = !isPaused;
     playPauseIcon.textContent = isPaused ? '▶' : '⏸';
     playPauseText.textContent = isPaused ? 'Play' : 'Pause';
@@ -2562,11 +2567,12 @@ function initUI(): void {
       const newIdx = (curIdx + dir + list.length) % list.length;
       simulatedTime = newIdx * settings.sceneDuration;
     } else {
-      const curIdx = SCENE_METADATA.findIndex((s) => s.id === settings.selectedSceneId);
-      const newIdx = (curIdx + dir + SCENE_METADATA.length) % SCENE_METADATA.length;
-      settings.selectedSceneId = SCENE_METADATA[newIdx].id;
+      if(settings.activeMode!=='scene'||!gallery.length)return;
+      const i=gallery.findIndex(s=>s.id===settings.selectedSceneId);
+      const idx=i===-1?(dir===1?0:gallery.length-1):(i+dir+gallery.length)%gallery.length;
+      settings.selectedSceneId=gallery[idx].id;
+      engine.restart();simulatedTime=0;prevGradedFrame=null;
       setMode('scene');
-      renderSceneCards();
     }
   };
 
@@ -2581,14 +2587,9 @@ function initUI(): void {
 
   document.querySelectorAll('.scene-filter').forEach((pill) => {
     pill.addEventListener('click', (e) => {
-      document.querySelectorAll('.scene-filter').forEach((p) => {
-        p.classList.remove('bg-cyan-500', 'text-black');
-        p.classList.add('bg-white/5', 'text-slate-300');
-      });
-      const el = e.currentTarget as HTMLElement;
-      el.classList.add('bg-cyan-500', 'text-black');
-      el.classList.remove('bg-white/5', 'text-slate-300');
-      activeSceneCategory = el.getAttribute('data-cat')!;
+      const el=e.currentTarget as HTMLElement;
+      activeSceneCategory=el.dataset.cat!;
+      document.querySelectorAll('.scene-filter').forEach(p=>p.setAttribute('aria-pressed',String(p===el)));
       renderSceneCards();
     });
   });
@@ -2736,28 +2737,11 @@ function initUI(): void {
       renderZonesEditor();
       return;
     }
-    // Scale single-segment chain or update last segment cleanly if user typed a manual total
-    if (settings.chainSegments.length === 1) {
-      settings.chainSegments[0].ledCount = clamped;
-      syncLedCountFromChain(true);
-      renderZonesEditor();
-      return;
-    }
-    settings.ledCount = clamped;
-    engine.setLedCount(clamped);
-    ledCountInput.value = String(clamped);
-    ledCountBadge.textContent = `${clamped} LEDs`;
-    startOffsetInput.max = String(clamped - 1);
-    if (settings.startOffset >= clamped) {
-      settings.startOffset = 0;
-      startOffsetInput.value = '0';
-      startOffsetValue.textContent = '0';
-    }
-    virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.chainSegments.length, settings.chainSegments);
-    updatePreviewButtonText();
+    // Resize the actual topology, including all rows of a multi-strip layout.
+    // Keep each segment represented and distribute rounding across boundaries.
+    resizeChain(settings.chainSegments,clamped);
+    syncLedCountFromChain(true);
     renderZonesEditor();
-    webHidDriver.updateLedCount(clamped);
-    saveSettings();
   };
 
   ledCountInput.addEventListener('change', () => {
@@ -2996,6 +2980,7 @@ function initUI(): void {
       showAudioStatus('');
     } else {
       if (audioDriver.getRunning()) audioDriver.stop();
+      if(music.active)music.stop();
       const ok = await audioDriver.start();
       showAudioStatus(ok ? '' : audioDriver.getLastError());
     }
@@ -3007,6 +2992,7 @@ function initUI(): void {
       showAudioStatus('');
     } else {
       if (audioDriver.getRunning()) audioDriver.stop();
+      if(music.active)music.stop();
       const ok = await audioDriver.startSystemAudio(true);
       showAudioStatus(audioDriver.getLastError(), ok && Boolean(audioDriver.getLastError()));
     }
@@ -3017,6 +3003,7 @@ function initUI(): void {
       audioDriver.stop();
       showAudioStatus('');
     } else {
+      if(music.active)music.stop();
       audioDriver.startDemoBeat();
       showAudioStatus('🥁 128 BPM Concert Beat Simulator running (Verse -> Build-Up -> Drop)!', true);
     }
@@ -3048,6 +3035,7 @@ function initUI(): void {
       );
       return;
     }
+    if(music.active)music.stop();
     audioDriver.startBridgeAudio();
     audioDriver.feedBridgeBins(probe.bins);
     showAudioStatus(`🔌 Pure Bridge PC Audio connected: ${probe.device}`, true);
@@ -3245,7 +3233,8 @@ function initUI(): void {
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
     const tag = (e.target as HTMLElement)?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||document.querySelector('dialog[open]')||
+      e.ctrlKey||e.metaKey||e.altKey||(tag==='BUTTON'&&e.code==='Space')) return;
     if (e.code === 'Space') {
       e.preventDefault();
       playPauseBtn.click();
@@ -3329,6 +3318,7 @@ function initUI(): void {
       showAudioStatus('');
     } else {
       if (audioDriver.getRunning()) audioDriver.stop();
+      if(music.active)music.stop();
       const ok = await audioDriver.startSystemAudio(true);
       if (ok) {
         if (settings.activeMode !== 'audio' && !settings.beatPulseOverlay) {
@@ -3348,6 +3338,7 @@ function initUI(): void {
       audioDriver.stop();
       showAudioStatus('');
     } else {
+      if(music.active)music.stop();
       audioDriver.startDemoBeat();
       if (settings.activeMode !== 'audio' && !settings.beatPulseOverlay) {
         settings.beatPulseOverlay = true;
@@ -3361,6 +3352,7 @@ function initUI(): void {
   beatPulseToggle.addEventListener('change', async () => {
     settings.beatPulseOverlay = beatPulseToggle.checked;
     if (settings.beatPulseOverlay && !audioDriver.getRunning()) {
+      if(music.active)music.stop();
       const ok = await audioDriver.startSystemAudio(true);
       if (!ok) {
         settings.beatPulseOverlay = false;
@@ -3911,7 +3903,7 @@ function initUI(): void {
     }
   };
   const pollSpotifyAutoFollow = async (forceCheck = false) => {
-    if (aiAutoFollowBusy) return;
+    if (aiAutoFollowBusy || (music.active&&!forceCheck)) return;
     if (!forceCheck && !settings.aiDirector.autoDetectSpotify) return;
     const np = await bridgeDriver.fetchNowPlaying(settings.bridgeUrl);
     if (!np || !np.playing || !np.track) return;
@@ -4063,9 +4055,17 @@ function animate(now: number) {
   lastNow = now;
 
   // Sample live AGC audio analysis once per frame (used by Concert Show + Beat Overlay FX + live meters)
-  const audioAnalysis = audioDriver.getRunning()
+  const score=music.active?music.tick(now):undefined;
+  const state=music.active?'on':'off';
+  if(document.body.dataset.music!==state)document.body.dataset.music=state;
+  const audioAnalysis = score?.analysis ?? (audioDriver.getRunning()
     ? audioDriver.analyzeFrame(settings.audioSensitivity, now)
-    : audioDriver.getLastAnalysis();
+    : audioDriver.getLastAnalysis());
+  const pauseLabel=(music.active?!music.playing:isPaused)?'Play':'Pause';
+  if(playPauseText.textContent!==pauseLabel){
+    playPauseText.textContent=pauseLabel;
+    playPauseIcon.textContent=pauseLabel==='Play'?'▶':'Ⅱ';
+  }
 
   // Update miniature Kick / Snare / Air beat dots & Panel F meters when audio is active
   if (audioAnalysis.active) {
@@ -4119,7 +4119,7 @@ function animate(now: number) {
       ? beatOverlayProcessor.getKineticSpeedMultiplier(settings.beatOverlayMode, audioAnalysis, delta)
       : 1.0;
 
-  if (!isPaused) {
+  if (!isPaused&&!score) {
     simulatedTime += delta * settings.animationSpeed * kineticMul;
   }
   const t = simulatedTime;
@@ -4181,6 +4181,18 @@ function animate(now: number) {
   }
 
   let framePixels: RGB[];
+  const in3D=settings.activeMode==='stage'&&!plan.open;
+  const showClock=in3D&&!!score;
+  if(stagePosition.hidden===showClock)stagePosition.hidden=!showClock;
+  if(showClock&&score&&now-stageClockMs>50){
+    stageClockMs=now;
+    stageSeek.hidden=!music.canSeek;
+    if(!stageSeek.matches(':active'))stageSeek.value=String(score.progress);
+    stageClock.textContent=music.positionLabel;
+    stageCue.textContent=score.cue;
+    stagePause.textContent=music.playing?'Pause':'Play';
+  }
+  if(in3D&&(!settings.isPowerOn||sunriseStartMs!==null||isHwTestActive))designer.paint([],t,0,0);
 
   if (!settings.isPowerOn) {
     framePixels = new Array<RGB>(settings.ledCount).fill([0, 0, 0]);
@@ -4203,6 +4215,11 @@ function animate(now: number) {
     activeSceneTitle.textContent = testRes.label;
     playlistCurrentNum.textContent = 'Diagnostic Mode';
     playlistProgressBar.style.width = '100%';
+  } else if(score&&(settings.activeMode==='audio'||in3D)){
+    framePixels=in3D?designer.paint(score.rendered,music.playhead,effectiveBrightness,settings.ledCount,score.frame.aim):score.pixels;
+    activeSceneTitle.textContent=score.title;
+    playlistCurrentNum.textContent=score.cue;
+    playlistProgressBar.style.width=`${score.progress*100}%`;
   } else if (settings.activeMode === 'playlist') {
     const res = engine.renderPlaylist(t, settings.sceneDuration, settings.crossfadeDuration, shuffledOrder);
     framePixels = res.pixels;
@@ -4214,8 +4231,8 @@ function animate(now: number) {
     const found = SCENE_METADATA.find((s) => s.id === settings.selectedSceneId);
     if (found) {
       activeSceneTitle.textContent = found.name;
-      const sceneIdx = SCENE_METADATA.findIndex((s) => s.id === settings.selectedSceneId);
-      playlistCurrentNum.textContent = `Scene ${sceneIdx + 1} of ${SCENE_METADATA.length} (Locked)`;
+      const sceneIdx = gallery.findIndex(s=>s.id===settings.selectedSceneId);
+      playlistCurrentNum.textContent=sceneIdx===-1?'Outside filter':`Scene ${sceneIdx+1} of ${gallery.length}`;
       playlistProgressBar.style.width = '100%';
     }
   } else if (settings.activeMode === 'solid') {
@@ -4236,6 +4253,22 @@ function animate(now: number) {
     activeSceneTitle.textContent = `🧩 Daisy-Chain Zones (${activeZ}/${settings.chainSegments.length} Active)`;
     playlistCurrentNum.textContent = `${settings.chainSegments.length} Mixed Segments`;
     playlistProgressBar.style.width = '100%';
+  } else if (in3D) {
+    if(designer.sourceMode==='scene'&&aiCuePlaying&&activeAiCueSheet&&audioAnalysis.active){
+      const {cueIndex}=selectActiveAiCue(activeAiCueSheet,(now-aiCueStartMs)/1000,audioAnalysis.songSection,audioAnalysis.beatCount);
+      if(cueIndex!==aiLastAppliedCueIdx)applyAiCueIndex(activeAiCueSheet,cueIndex);
+    }
+    const holiday=designer.sourceMode==='holiday';
+    const fixtures=designer.fixtures;
+    const base=holiday?[]:audioAnalysis.active&&designer.sourceMode==='scene'?
+      modularConcertEngine.render(settings.ledCount,settings.concertRig,audioAnalysis,t,settings.chainSegments.map(s=>s.ledCount)).pixels:
+      engine.renderScene(settings.selectedSceneId,t);
+    const res=holiday?renderHolidayDesignOnStage(fixtures,activeHolidayDesign,t):
+      renderStageFixtures(fixtures,base,audioAnalysis,settings.concertRig,aiActiveStageGroups,t);
+    framePixels=designer.paint(res.rendered,t,effectiveBrightness,settings.ledCount);
+    activeSceneTitle.textContent=holiday?activeHolidayDesign.name:designer.sourceMode==='color'?'Fixture colors':
+      audioAnalysis.active?'Classic audio':SCENE_METADATA.find(s=>s.id===settings.selectedSceneId)?.name??'Scene';
+    playlistCurrentNum.textContent=designer.name;
   } else if (settings.activeMode === 'stage') {
     if (settings.stageLayout.stageSource === 'holiday') {
       const holRes = renderHolidayDesignOnStage(settings.stageLayout.fixtures, activeHolidayDesign, t);
@@ -4487,7 +4520,7 @@ function animate(now: number) {
     }
     return [pr, pg, pb] as RGB;
   });
-  virtualStrip.render(previewPixels, limitedBrightness);
+  if(!in3D)virtualStrip.render(previewPixels, limitedBrightness, isPaused && ['scene','playlist'].includes(settings.activeMode));
 
   // 2. Stream to Active Physical Hardware Backend (with CIE 1931, Dim-to-Warm, Spatial Dithering & mixed-chipset orders)
   const perPixelColorOrders = buildPerPixelColorOrders(settings.chainSegments, settings.colorOrder);
@@ -4516,6 +4549,76 @@ function animate(now: number) {
   }
 }
 
+const plan=document.getElementById('plan-tools') as HTMLDetailsElement;
+const musicHost=document.getElementById('classic-music')!;
+function refreshDesignerSource(){
+  designer.setSource(music.active?'music':settings.stageLayout.stageSource==='holiday'?'holiday':
+    settings.stageLayout.stageSource==='color'?'color':'scene');
+}
+function holidayChoices(){
+  return [...savedHolidayDesigns,...HOLIDAY_DESIGNS,activeHolidayDesign];
+}
+const designer:Designer=new Designer({
+  original:()=>settings.stageLayout.fixtures,
+  choices:()=>Object.fromEntries((settings.stageLayout.stageSource==='holiday'?holidayChoices():SCENE_METADATA).map(s=>[s.id,s.name])),
+  lookId:()=>settings.stageLayout.stageSource==='holiday'?activeHolidayDesign.id:settings.selectedSceneId,
+  look:id=>{
+    if(settings.stageLayout.stageSource==='holiday'){
+      const look=holidayChoices().find(l=>l.id===id);
+      if(look)selectHolidayDesign(look);
+    }else{
+      settings.selectedSceneId=id;engine.restart();simulatedTime=0;
+      renderSceneCards();saveSettings();
+    }
+  },
+  source:source=>{
+    if(source==='music'){
+      if(audioDriver.getRunning())audioDriver.stop();
+      music.setStage(true);music.preview();setMode('audio');
+      return;
+    }
+    if(music.active)music.stop();
+    if(audioDriver.getRunning())audioDriver.stop();
+    settings.stageLayout.stageSource=source==='holiday'?'holiday':source==='color'?'color':'auto';
+    syncStageSourceUI();refreshDesignerSource();renderHolidayGallery();saveSettings();
+  }
+});
+const music:ClassicMusic=new ClassicMusic(musicHost,()=>({
+  ...settings,stageLayout:{...settings.stageLayout,fixtures:designer.fixtures}
+}),()=>{
+  if(audioDriver.getRunning())audioDriver.stop();
+  isPaused=false;isHwTestActive=false;updateHwTestButton();
+  if(settings.activeMode!=='audio')setMode('audio');
+});
+plan.addEventListener('toggle',()=>{
+  if(plan.open&&music.active)music.stop();
+  document.getElementById('designer')!.hidden=plan.open;
+  void designer.show(settings.activeMode==='stage'&&!plan.open);
+  if(plan.open)requestAnimationFrame(()=>stageCanvas.resize());
+  else refreshDesignerSource();
+});
+const stagePosition=document.getElementById('d-position')!;
+const stageSeek=document.getElementById('d-seek') as HTMLInputElement;
+const stageClock=document.getElementById('d-clock')!;
+const stageCue=document.getElementById('d-cue')!;
+const stagePause=document.getElementById('d-pause')!;
+let stageClockMs=-Infinity;
+stagePause.onclick=()=>void music.playPause();
+stageSeek.oninput=()=>music.seekFraction(+stageSeek.value);
+const legacy=document.getElementById('legacy-controls') as HTMLDetailsElement;
+legacy.addEventListener('toggle',()=>{
+  if(legacy.open&&music.active)music.stop();
+  if(!legacy.open&&settings.activeMode==='audio'&&!audioDriver.getRunning()&&!music.active)music.preview();
+});
+document.getElementById('to-designer')!.onclick=async()=>{
+  if(audioDriver.getRunning())audioDriver.stop();
+  music.setStage(true);
+  if(!music.active)await music.playPause();
+  plan.open=false;
+  setMode('stage');window.scrollTo(0,0);
+};
+window.addEventListener('hashchange',()=>{if(route[location.hash])setMode(route[location.hash])});
+window.addEventListener('pagehide',e=>{if(!e.persisted){designer.dispose();music.dispose()}});
 initUI();
 requestAnimationFrame(animate);
 

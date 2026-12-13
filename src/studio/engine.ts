@@ -123,7 +123,7 @@ export class ShowEngine {
   private drives = new Map<string, HeadDrive>();
   private temp = new Uint8Array(0);
 
-  prepare(fixtures: Fixture[]) {
+  prepare(fixtures: Fixture[], projections?:ReadonlyMap<string,{x:number;y:number}[]>) {
     const old = this.spatial;
     this.spatial = new Map();
     this.frame.rgb.clear();
@@ -143,7 +143,9 @@ export class ShowEngine {
         '/',
       );
       const saved = old.get(f.id);
-      if (saved?.geometry === geometry) this.spatial.set(f.id, saved);
+      const path=projections?.get(f.id);
+      if(path?.length===f.ledCount)this.spatial.set(f.id,{geometry:'custom',maps:project(path,false,false)});
+      else if (saved?.geometry === geometry) this.spatial.set(f.id, saved);
       else {
         const coords = computeFixtureLedCoords(f, f.ledCount);
         this.spatial.set(f.id, { geometry, maps: project(coords, stripDesk, single) });

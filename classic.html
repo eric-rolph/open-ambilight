@@ -3,283 +3,88 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#090a0f" />
-    <meta name="description" content="Open Ambilight v2 - Universal addressable LED Studio for MSI Motherboard ARGB (WebHID), USB Adalight strips, and Android Wi-Fi control." />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0c1016" />
+    <meta name="description" content="Explore animated LED scenes, conduct a music show, and design holiday lights and stages in 3D." />
     <link rel="manifest" href="./manifest.json" />
     <title>Open Ambilight Classic</title>
   </head>
-  <body class="bg-[#090a0f] text-slate-100 min-h-screen flex flex-col">
-    <!-- Top Navigation Bar -->
-    <header class="border-b border-white/10 bg-[#0f111a]/85 backdrop-blur-md sticky top-0 z-50">
-      <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center space-x-3">
-          <div class="w-9 h-9 rounded-lg bg-gradient-to-tr from-cyan-500 via-indigo-500 to-fuchsia-500 p-0.5 shadow-lg shadow-cyan-500/20 shrink-0">
-            <div class="w-full h-full bg-[#090a0f] rounded-[7px] flex items-center justify-center font-black text-cyan-400 text-lg">
-              ⚡
-            </div>
+  <body class="classic">
+    <header id="topbar">
+      <div class="rail">
+        <div class="classic-brand"><svg viewBox="0 0 36 32" width="36" height="32" aria-hidden="true">
+          <g stroke-width="4" stroke-linecap="round"><path d="M3 16v7" stroke="#7ea3ff"/><path d="M10 10v16" stroke="#be84ff"/><path d="M17 5v16" stroke="#fa86a8"/><path d="M24 10v16" stroke="#ffce82"/><path d="M31 9v7" stroke="#56e3c1"/></g>
+        </svg>Open Ambilight <span>Classic</span></div>
+        <div class="bar-actions">
+          <a class="plain" href="https://eric-rolph.github.io/open-ambilight/">Show Studio <i data-icon="external"></i></a>
+          <button data-open="preferences" title="Profiles, schedules and interface"><i data-icon="settings"></i><span>Settings</span></button>
+          <button data-open="hardware" title="Configure and connect outputs"><i data-icon="plug"></i>Outputs</button>
+                    <div id="connectionPill" class="hidden sm:flex items-center space-x-2 px-3 py-1.5 rounded-full text-xs font-mono bg-red-950/40 text-red-400 border border-red-800/40">
+            <span class="w-2 h-2 rounded-full bg-red-500"></span>
+            <span id="connectionText">Simulator Only</span>
           </div>
-          <div>
-            <div class="flex items-center space-x-2">
-              <span class="font-bold text-base sm:text-lg tracking-tight bg-gradient-to-r from-white via-slate-200 to-cyan-300 bg-clip-text text-transparent">
-                Open Ambilight
-              </span>
-              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/80 text-cyan-400 border border-cyan-800/50">
-                v5.0 Pro DSP &amp; Infinite AI
-              </span>
-            </div>
-            <p class="text-[11px] text-slate-400 hidden md:block">Stage Pre-Viz &bull; AI Show Director &bull; WebHID &bull; WLED / DMX / sACN &bull; Govee / LIFX / Matter (HA)</p>
-          </div>
-        </div>
-
-        <!-- Connection Hub & Quick Actions -->
-        <div class="flex flex-wrap items-center gap-2">
-          <a class="rounded-md px-3 py-2 bg-violet-200 text-zinc-950 font-semibold text-xs" href="./">Show Studio</a>
-          <button
-            id="uiModeToggleBtn"
-            class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/40 transition-all cursor-pointer active:scale-95"
-            title="Switch between Full Pro Studio and Simple Remote Mode"
-          >
-            🎛️ Pro Mode
-          </button>
-
-          <!-- Master Power / Blackout Toggle -->
-          <button
+                    <button
             id="powerBtn"
             class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 transition-all cursor-pointer active:scale-95"
             title="Toggle Lights On/Off (Shortcut: P)"
           >
             ⏻ ON
           </button>
-
-          <!-- Sleep Timer -->
-          <div class="flex items-center space-x-1 bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-xs">
-            <span class="text-slate-400 hidden sm:inline">⏱</span>
-            <select id="sleepTimerSelect" class="bg-transparent text-slate-200 font-mono text-xs focus:outline-none cursor-pointer" title="Auto-Off Sleep Timer">
-              <option value="0" class="bg-[#0f111a]">Timer: Off</option>
-              <option value="15" class="bg-[#0f111a]">Sleep: 15m</option>
-              <option value="30" class="bg-[#0f111a]">Sleep: 30m</option>
-              <option value="60" class="bg-[#0f111a]">Sleep: 1h</option>
-              <option value="120" class="bg-[#0f111a]">Sleep: 2h</option>
-            </select>
-            <span id="sleepCountdownBadge" class="hidden font-mono text-[11px] text-amber-300 pl-1"></span>
-          </div>
-
-          <!-- Hardware Backend Selector -->
-          <select
-            id="backendSelect"
-            class="bg-black/50 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs font-mono text-cyan-200 focus:outline-none focus:border-cyan-400 cursor-pointer"
-            title="Select Hardware Output Backend"
-          >
-            <option value="webhid-msi" class="bg-[#0f111a]">MSI Motherboard ARGB (WebHID)</option>
-            <option value="webhid-asus" class="bg-[#0f111a]">ASUS Aura Motherboard (WebHID)</option>
-            <option value="serial" class="bg-[#0f111a]">USB Serial MCU (Adalight / TPM2)</option>
-            <option value="wled" class="bg-[#0f111a]">WLED Wi-Fi Controller (Direct)</option>
-            <option value="bridge" class="bg-[#0f111a]">Universal Bridge (OpenRGB / UDP / DMX)</option>
-          </select>
-
-          <!-- Connect Button -->
-          <button
-            id="connectBtn"
-            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-black transition-all shadow-md shadow-cyan-500/20 active:scale-95 flex items-center space-x-1.5 cursor-pointer"
-          >
-            <span>Connect ARGB</span>
-          </button>
-
-          <!-- Connection Status Pill -->
-          <div id="connectionPill" class="hidden sm:flex items-center space-x-2 px-3 py-1.5 rounded-full text-xs font-mono bg-red-950/40 text-red-400 border border-red-800/40">
-            <span class="w-2 h-2 rounded-full bg-red-500"></span>
-            <span id="connectionText">Simulator Only</span>
-          </div>
-
-          <!-- Install PWA Button -->
-          <button
-            id="pwaInstallBtn"
-            class="hidden px-3 py-1.5 rounded-lg text-xs font-medium bg-white/10 hover:bg-white/15 text-white transition-all cursor-pointer"
-            title="Install as Desktop or Mobile App"
-          >
-            📥 Install
-          </button>
-
-          <!-- GitHub Link -->
-          <a
-            href="https://github.com/eric-rolph/open-ambilight"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="p-1.5 rounded-lg text-slate-400 hover:text-white bg-white/5 hover:bg-white/10 transition-colors"
-            title="View on GitHub"
-          >
-            <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24">
-              <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
-            </svg>
-          </a>
         </div>
       </div>
+      <nav class="rail" aria-label="Lighting tools"><button class="mode-tab" data-mode="scene"><i data-icon="grid"></i>Scenes</button>
+<button class="mode-tab" data-mode="playlist"><i data-icon="list"></i>Playlist</button>
+<button class="mode-tab" data-mode="solid"><i data-icon="palette"></i>Color</button>
+<button class="mode-tab" data-mode="audio"><i data-icon="sound"></i>Music director</button>
+<button class="mode-tab" data-mode="stage"><i data-icon="box"></i>3D designer</button>
+<button class="mode-tab pro-only" data-mode="painter"><i data-icon="brush"></i>Painter</button>
+<button class="mode-tab pro-only" data-mode="zones"><i data-icon="layers"></i>Zones</button>
+<button class="mode-tab pro-only" data-mode="screen"><i data-icon="screen"></i>Screen</button>
+<button class="mode-tab pro-only" data-mode="focus"><i data-icon="clock"></i>Focus</button>
+<button class="mode-tab pro-only" data-mode="telemetry"><i data-icon="activity"></i>PC stats</button></nav>
     </header>
-
-    <!-- Main Content Container -->
-    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 space-y-5">
-      <!-- 1. Real-Time Virtual Strip Canvas (Hero) -->
-      <section class="glass-panel rounded-2xl p-4 sm:p-6 shadow-2xl relative overflow-hidden">
-        <div class="flex flex-wrap items-center justify-between mb-3 gap-2">
-          <div>
-            <h2 class="text-[11px] font-semibold uppercase tracking-wider text-cyan-400">Live Hardware Simulator</h2>
-            <div id="activeSceneTitle" class="text-lg sm:text-2xl font-black text-white flex items-center space-x-2">
-              <span>Nerf Dart Dueling Blasters</span>
-            </div>
-          </div>
-
-          <!-- Telemetry Badges & Preview Layout Toggle -->
-          <div class="flex flex-wrap items-center gap-1.5 text-xs font-mono text-slate-400">
-            <button id="previewLayoutBtn" class="px-2.5 py-1 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 rounded border border-cyan-500/40 cursor-pointer transition-colors" title="Cycle 4-Strip Layout / Monitor Halo / Linear Strip">
+    <main class="rail">
+      <section class="deck">
+        <div class="deckhead">
+          <h2 id="activeSceneTitle">Live preview</h2>
+          <div class="meter">
+                        <span class="px-2 py-1 bg-white/5 rounded border border-white/10" id="ledCountBadge">96 LEDs</span>
+                        <span class="px-2 py-1 bg-white/5 rounded border border-white/10" id="fpsBadge">60 FPS</span>
+            <span class="px-2 py-1 bg-emerald-950/40 text-emerald-300 rounded border border-emerald-700/40 hidden" id="txFpsBadge">TX 0 FPS</span>
+                        <span class="px-2 py-1 bg-white/5 rounded border border-white/10 hidden sm:inline" id="powerDrawBadge" title="Estimated strip current draw">~0.0A</span>
+            <span class="px-2 py-1 bg-white/5 rounded border border-white/10 hidden md:inline" id="protocolBadge">MSI JARGB_V2_1</span>
+                        <button id="previewLayoutBtn" class="px-2.5 py-1 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 rounded border border-cyan-500/40 cursor-pointer transition-colors" title="Cycle 4-Strip Layout / Monitor Halo / Linear Strip">
               View: 4-Strip Grid
             </button>
-            <button id="hwTestBtn" class="px-2.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 rounded border border-amber-500/40 cursor-pointer transition-colors" title="Run R-G-B-W-Rainbow Diagnostic Test">
-              🧪 Strip Test
-            </button>
-            <span class="px-2 py-1 bg-white/5 rounded border border-white/10" id="fpsBadge">60 FPS</span>
-            <span class="px-2 py-1 bg-emerald-950/40 text-emerald-300 rounded border border-emerald-700/40 hidden" id="txFpsBadge">TX 0 FPS</span>
-            <span class="px-2 py-1 bg-white/5 rounded border border-white/10" id="ledCountBadge">96 LEDs</span>
-            <span class="px-2 py-1 bg-white/5 rounded border border-white/10 hidden sm:inline" id="powerDrawBadge" title="Estimated strip current draw">~0.0A</span>
-            <span class="px-2 py-1 bg-white/5 rounded border border-white/10 hidden md:inline" id="protocolBadge">MSI JARGB_V2_1</span>
+            <button data-open="grading" title="Color grading and beat overlays"><i data-icon="sliders"></i>Effects</button>
           </div>
         </div>
-
-        <!-- Canvas Container -->
-        <div id="stripCanvasContainer" class="w-full h-44 sm:h-56 rounded-xl relative cursor-crosshair"></div>
-
-        <!-- Transport, Speed, Brightness & Progress Bar -->
-        <div class="mt-4 pt-3 border-t border-white/5 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
-          <div class="flex items-center space-x-1.5">
-            <button id="prevSceneBtn" class="px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-white cursor-pointer" title="Previous Scene (←)">⏮</button>
-            <button id="playPauseBtn" class="px-3 py-1 rounded bg-white/10 hover:bg-white/20 text-white font-medium cursor-pointer flex items-center space-x-1" title="Play / Pause (Space)">
-              <span id="playPauseIcon">⏸</span>
-              <span id="playPauseText">Pause</span>
-            </button>
-            <button id="nextSceneBtn" class="px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-white cursor-pointer" title="Next Scene (→)">⏭</button>
-            <button id="shuffleBtn" class="px-2.5 py-1 rounded bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 cursor-pointer transition-colors" title="Toggle Shuffle Playlist">
-              🔀 Shuffle
-            </button>
-            <span id="playlistCurrentNum" class="font-mono text-slate-300 ml-2 hidden sm:inline">Scene 1 of 23</span>
+        <div id="stripCanvasContainer"></div>
+        <div class="transport">
+          <div class="buttons">
+            <button id="prevSceneBtn" title="Previous scene"><i data-icon="back"></i></button>
+            <button id="playPauseBtn"><span id="playPauseIcon">Ⅱ</span><span id="playPauseText">Pause</span></button>
+            <button id="nextSceneBtn" title="Next scene"><i data-icon="next"></i></button>
+            <button id="shuffleBtn" title="Shuffle playlist"><i data-icon="shuffle"></i></button>
+            <span id="playlistCurrentNum"></span>
           </div>
-
-          <!-- Quick Speed & Brightness Sliders -->
-          <div class="flex flex-wrap items-center gap-4">
+                    <div class="flex flex-wrap items-center gap-4">
             <div class="flex items-center space-x-2">
               <span class="font-mono text-slate-400">Speed</span>
               <input id="speedInput" type="range" min="0.25" max="2.5" step="0.05" value="1.0" class="w-24 accent-fuchsia-400 cursor-pointer" />
               <span id="speedValue" class="font-mono text-fuchsia-300 w-10">1.0x</span>
             </div>
             <div class="flex items-center space-x-2">
-              <span class="font-mono text-slate-400">Bright</span>
+              <span class="font-mono text-slate-400">Brightness</span>
               <input id="brightnessInput" type="range" min="5" max="100" value="90" class="w-24 accent-cyan-400 cursor-pointer" />
               <span id="brightnessValue" class="font-mono text-cyan-300 w-9">90%</span>
             </div>
           </div>
-
-          <div class="w-full sm:w-48 bg-white/10 h-1.5 rounded-full overflow-hidden">
-            <div id="playlistProgressBar" class="bg-gradient-to-r from-cyan-500 to-fuchsia-500 h-full w-0 transition-all duration-100"></div>
-          </div>
         </div>
-
-        <!-- Global Color Grading, Temporal Smoothing & Beat-Sync Bar -->
-        <div class="mt-3 pt-3 border-t border-white/5 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono text-slate-400">
-          <div class="flex flex-wrap items-center gap-4">
-            <div class="flex items-center space-x-1.5" title="Rotate all colors globally across every scene (-180° to +180°)">
-              <span class="text-slate-400">Hue</span>
-              <input id="gradeHueInput" type="range" min="-180" max="180" step="5" value="0" class="w-20 accent-amber-400 cursor-pointer" />
-              <span id="gradeHueValue" class="text-amber-300 w-9">0&deg;</span>
-            </div>
-            <div class="flex items-center space-x-1.5" title="Color saturation: 0% monochrome, 50% pastel, 100% normal, 150% hyper-vivid">
-              <span class="text-slate-400">Sat</span>
-              <input id="gradeSatInput" type="range" min="0" max="150" step="5" value="100" class="w-20 accent-pink-400 cursor-pointer" />
-              <span id="gradeSatValue" class="text-pink-300 w-9">100%</span>
-            </div>
-            <div class="flex items-center space-x-1.5" title="Temporal motion blending between frames for silky smooth transitions">
-              <span class="text-slate-400">Smooth</span>
-              <input id="gradeSmoothInput" type="range" min="0" max="85" step="5" value="0" class="w-20 accent-emerald-400 cursor-pointer" />
-              <span id="gradeSmoothValue" class="text-emerald-300 w-8">0%</span>
-            </div>
-            <button id="gradeResetBtn" class="px-2 py-0.5 rounded bg-white/5 hover:bg-white/15 text-slate-300 border border-white/10 cursor-pointer" title="Reset Color Grading">
-              Reset
-            </button>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <button
-              id="beatCaptureSystemBtn"
-              class="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 font-semibold cursor-pointer transition-colors"
-              title="Capture Windows Spotify desktop app or browser tab audio (Pick Entire Screen -> check Also share system audio)"
-            >
-              🎧 Capture PC / Spotify
-            </button>
-            <button
-              id="beatDemoBtn"
-              class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 font-semibold cursor-pointer transition-colors"
-              title="Start built-in 128 BPM concert beat simulator (works anywhere with zero permissions)"
-            >
-              🥁 Sim Beat
-            </button>
-            <label class="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-fuchsia-500/10 border border-fuchsia-500/30 text-fuchsia-300 cursor-pointer" title="Layer live Spotify/music beat effects on top of ANY scene">
-              <input id="beatPulseToggle" type="checkbox" class="accent-fuchsia-400 rounded" />
-              <span>🔊 Beat FX</span>
-            </label>
-            <select
-              id="beatOverlayModeSelect"
-              class="bg-black/50 border border-fuchsia-500/30 rounded-lg px-2 py-1 text-[11px] font-mono text-fuchsia-200 cursor-pointer"
-              title="How Spotify beats modulate your active scene"
-            >
-              <option value="pump">Brightness Pump</option>
-              <option value="kinetic">Kinetic Speed Surge</option>
-              <option value="shockwave">Shockwave Overlay</option>
-              <option value="sparkle">Snare Sparkle + Hue</option>
-            </select>
-            <div id="beatMetersBox" class="hidden items-center gap-1 px-2 py-1 rounded-lg bg-black/40 border border-white/10" title="Live AGC Kick / Snare / Air">
-              <span id="dotKick" class="w-2 h-2 rounded-full bg-rose-500/30 transition-transform"></span>
-              <span id="dotSnare" class="w-2 h-2 rounded-full bg-amber-400/30 transition-transform"></span>
-              <span id="dotAir" class="w-2 h-2 rounded-full bg-cyan-400/30 transition-transform"></span>
-            </div>
-          </div>
-        </div>
-        <div id="audioQuickStatus" class="hidden mt-2 px-3 py-1.5 rounded-lg bg-amber-950/60 border border-amber-500/40 text-[11px] font-mono text-amber-200"></div>
+        <div class="progress"><div id="playlistProgressBar"></div></div>
       </section>
-
-      <!-- 2. Mode Selector Navigation Tabs -->
-      <nav class="flex border-b border-white/10 overflow-x-auto gap-2 pb-2">
-        <button data-mode="playlist" class="mode-tab shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all bg-cyan-500 text-black shadow-lg shadow-cyan-500/20 cursor-pointer">
-          ✨ Playlist Studio
-        </button>
-        <button data-mode="scene" class="mode-tab shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
-          🎮 Scene Explorer
-        </button>
-        <button data-mode="solid" class="mode-tab shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
-          🌈 Gradients &amp; Solid
-        </button>
-        <button data-mode="zones" class="mode-tab pro-only shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
-          🧩 Daisy-Chain &amp; Zones
-        </button>
-        <button data-mode="stage" class="mode-tab shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
-          🏠 House, Stage &amp; Holidays
-        </button>
-        <button data-mode="painter" class="mode-tab pro-only shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
-          🖌️ Pixel Painter
-        </button>
-        <button data-mode="telemetry" class="mode-tab pro-only shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
-          🌡️ PC Telemetry
-        </button>
-        <button data-mode="focus" class="mode-tab pro-only shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
-          🍅 Focus &amp; Alerts
-        </button>
-        <button data-mode="screen" class="mode-tab pro-only shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
-          🖥️ Screen Mirroring
-        </button>
-        <button data-mode="audio" class="mode-tab shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
-          🎵 Music Reactive
-        </button>
-      </nav>
-
-      <!-- 3. Active Mode Panels -->
-
-      <!-- Panel A: Playlist Studio -->
+              <div id="audioQuickStatus" class="hidden mt-2 px-3 py-1.5 rounded-lg bg-amber-950/60 border border-amber-500/40 text-[11px] font-mono text-amber-200"></div>
+            <!-- Panel A: Playlist Studio -->
       <section id="panelPlaylist" class="mode-panel glass-panel rounded-2xl p-5 sm:p-6 space-y-5">
         <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
           <div class="lg:col-span-2 space-y-4">
@@ -307,7 +112,7 @@
             </div>
             <div class="pt-2 flex flex-wrap gap-2">
               <button id="plSelectAllBtn" class="px-2.5 py-1 rounded-md text-xs bg-white/10 hover:bg-white/15 text-white cursor-pointer">All (43)</button>
-              <button id="plSelectTheatricalBtn" class="px-2.5 py-1 rounded-md text-xs bg-fuchsia-500/20 hover:bg-fuchsia-500/30 text-fuchsia-300 border border-fuchsia-500/40 cursor-pointer">🎭 Imagineering (8)</button>
+              <button id="plSelectTheatricalBtn" class="px-2.5 py-1 rounded-md text-xs bg-fuchsia-500/20 hover:bg-fuchsia-500/30 text-fuchsia-300 border border-fuchsia-500/40 cursor-pointer">🎭 Theatrical (8)</button>
               <button id="plSelectSoothingBtn" class="px-2.5 py-1 rounded-md text-xs bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 cursor-pointer">🌿 Soothing (12)</button>
               <button id="plSelectGamesBtn" class="px-2.5 py-1 rounded-md text-xs bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 cursor-pointer">Retro Games</button>
               <button id="plSelectAmbientBtn" class="px-2.5 py-1 rounded-md text-xs bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 cursor-pointer">All Calm &amp; Stage</button>
@@ -324,36 +129,21 @@
           </div>
         </div>
       </section>
-
-      <!-- Panel B: Scene Explorer Grid -->
-      <section id="panelScene" class="mode-panel hidden glass-panel rounded-2xl p-5 sm:p-6 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 class="text-base font-bold text-white">43 Handcrafted Light Show, Imagineering &amp; Soothing Scenes</h3>
-            <p class="text-xs text-slate-400">Click any scene to lock it live, or click ★ to save to Favorites.</p>
-          </div>
-          <input
-            id="sceneSearchInput"
-            type="text"
-            placeholder="Search scenes (e.g. Main Street, Pacifica, Pac-Man)..."
-            class="bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 w-full sm:w-72"
-          />
+      <section id="panelScene" class="mode-panel hidden">
+        <div class="scene-heading"><h3>Scene library <span id="sceneCount"></span></h3>
+          <label class="search"><i data-icon="search"></i><input id="sceneSearchInput" type="search" aria-label="Search scenes" placeholder="Search scenes" /></label>
         </div>
-        <!-- Category Filter Pills -->
-        <div class="flex flex-wrap items-center gap-1.5 text-xs font-medium">
-          <button data-cat="all" class="scene-filter px-3 py-1 rounded-md bg-cyan-500 text-black cursor-pointer">All (43)</button>
-          <button data-cat="theatrical" class="scene-filter px-3 py-1 rounded-md bg-fuchsia-500/15 hover:bg-fuchsia-500/25 text-fuchsia-300 border border-fuchsia-500/30 cursor-pointer">🎭 Imagineering &amp; Stage (8)</button>
-          <button data-cat="soothing" class="scene-filter px-3 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 cursor-pointer">🌿 Soothing (12)</button>
-          <button data-cat="favorites" class="scene-filter px-3 py-1 rounded-md bg-white/5 hover:bg-white/10 text-amber-300 cursor-pointer">★ Favorites</button>
-          <button data-cat="retro-game" class="scene-filter px-3 py-1 rounded-md bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer">Retro Games</button>
-          <button data-cat="arcade-action" class="scene-filter px-3 py-1 rounded-md bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer">Action</button>
-          <button data-cat="cosmic-physics" class="scene-filter px-3 py-1 rounded-md bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer">Physics</button>
-          <button data-cat="ambient-flow" class="scene-filter px-3 py-1 rounded-md bg-white/5 hover:bg-white/10 text-slate-300 cursor-pointer">Ambient Flow</button>
-        </div>
-        <div id="scenesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+        <div id="filters"><button data-cat="all" class="scene-filter" aria-pressed="true">All scenes</button>
+<button data-cat="favorites" class="scene-filter" aria-pressed="false">★ Favorites</button>
+<button data-cat="ambient-flow" class="scene-filter" aria-pressed="false">Ambient flow</button>
+<button data-cat="soothing" class="scene-filter" aria-pressed="false">Soothing</button>
+<button data-cat="theatrical" class="scene-filter" aria-pressed="false">Theatrical</button>
+<button data-cat="cosmic-physics" class="scene-filter" aria-pressed="false">Physics</button>
+<button data-cat="arcade-action" class="scene-filter" aria-pressed="false">Action</button>
+<button data-cat="retro-game" class="scene-filter" aria-pressed="false">Retro games</button></div>
+        <div id="scenesGrid"></div>
       </section>
-
-      <!-- Panel C: Gradients & Solid Mood Studio -->
+            <!-- Panel C: Gradients & Solid Mood Studio -->
       <section id="panelSolid" class="mode-panel hidden glass-panel rounded-2xl p-5 sm:p-6 space-y-6">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -447,7 +237,7 @@
           </div>
           <label class="flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-cyan-500/15 border border-cyan-500/40 text-xs font-semibold text-cyan-300 cursor-pointer">
             <input id="applyChainAllToggle" type="checkbox" checked class="accent-cyan-400" />
-            <span>Apply Chain Mapping to All 23 Scenes &amp; Modes</span>
+            <span>Apply chain mapping to all scenes and modes</span>
           </label>
         </div>
 
@@ -489,67 +279,15 @@
         <div id="zonesEditorGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3"></div>
       </section>
 
-      <!-- Panel D2: 2D Architectural House, Stage & Holiday Lighting Pre-Viz Studio -->
-      <section id="panelStage" class="mode-panel hidden glass-panel rounded-2xl p-5 sm:p-6 space-y-5">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 class="text-base font-bold text-white">🏠 2D House, Stage &amp; Holiday Lighting Designer (Pre-Viz Studio)</h3>
-            <p class="text-xs text-slate-400">
-              Design &amp; pre-visualize permanent exterior house LEDs, 16+ Holiday &amp; Festival shows, or prompt any lighting vision in plain English—then stream it straight to your real lights!
-            </p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2 text-xs">
-            <div class="flex items-center bg-black/50 border border-white/15 rounded-lg p-0.5 font-mono">
-              <button id="stageSourceHolidayBtn" class="px-2.5 py-1 rounded-md bg-fuchsia-500 text-black font-bold cursor-pointer">🎄 Holiday / AI Pre-Viz</button>
-              <button id="stageSourceAutoBtn" class="px-2.5 py-1 rounded-md text-slate-300 hover:text-white cursor-pointer">🎵 Music / Scene</button>
-            </div>
-            <label class="flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-cyan-500/15 border border-cyan-500/40 font-semibold text-cyan-300 cursor-pointer" title="Stream the 2D House/Stage designer directly to your physical LEDs">
-              <input id="stageSpatialMapToggle" type="checkbox" class="accent-cyan-400" />
-              <span>Control Physical LEDs</span>
-            </label>
-          </div>
-        </div>
-
-        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span class="font-mono text-slate-400">Layouts:</span>
-            <button data-stage-preset="classic_house" class="stage-preset-btn px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/40 cursor-pointer">🏠 Classic House</button>
-            <button data-stage-preset="modern_home" class="stage-preset-btn px-2.5 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-400/30 cursor-pointer">🏡 Modern Home</button>
-            <button data-stage-preset="holiday_yard" class="stage-preset-btn px-2.5 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/40 cursor-pointer">🎄 Holiday Mega-Yard</button>
-            <button data-stage-preset="5x24_desk" class="stage-preset-btn px-2.5 py-1 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 cursor-pointer">5&times;24 Desk</button>
-            <button data-stage-preset="red_rocks_stage" class="stage-preset-btn px-2.5 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 cursor-pointer">⛰️ Red Rocks</button>
-            <button data-stage-preset="smart_living_room" class="stage-preset-btn px-2.5 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 cursor-pointer">🛋️ Living Room</button>
-            <button data-stage-preset="dj_booth" class="stage-preset-btn px-2.5 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 cursor-pointer">🎧 DJ Booth</button>
-          </div>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <button data-add-fix="gable" class="stage-add-btn px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/35 cursor-pointer">+ Roof Gable</button>
-            <button data-add-fix="window" class="stage-add-btn px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/35 cursor-pointer">+ Window</button>
-            <button data-add-fix="tree" class="stage-add-btn px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/35 cursor-pointer">+ Tree</button>
-            <button data-add-fix="pathway" class="stage-add-btn px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/35 cursor-pointer">+ Pathway</button>
-            <button data-add-fix="strip" class="stage-add-btn px-2 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 cursor-pointer">+ Eave/Strip</button>
-            <button data-add-fix="ring" class="stage-add-btn px-2 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 cursor-pointer">+ Wreath/Ring</button>
-            <button data-add-fix="matrix" class="stage-add-btn px-2 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 cursor-pointer">+ Matrix</button>
-            <button data-add-fix="arch" class="stage-add-btn px-2 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 cursor-pointer">+ Arch</button>
-            <button data-add-fix="moving_head" class="stage-add-btn px-2 py-1 rounded bg-amber-500/25 hover:bg-amber-500/35 text-amber-200 border border-amber-400/40 cursor-pointer">+ Moving Head</button>
-            <button id="stageUploadBackdropBtn" class="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer">🖼️ Your House Photo</button>
-            <button id="stageClearBackdropBtn" class="px-2 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-400 cursor-pointer" title="Clear Custom Photo">✕</button>
-            <input id="stageBackdropFile" type="file" accept="image/*" class="hidden" />
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div id="stageCanvasContainer" class="lg:col-span-2 h-80 sm:h-[400px] rounded-xl border border-white/15 bg-black/60 overflow-hidden relative"></div>
-          <div id="stageInspectorBox" class="p-4 rounded-xl bg-black/40 border border-white/10 space-y-3 text-xs">
-            <div class="font-bold text-cyan-300 uppercase tracking-wider text-[11px]">Architectural &amp; Fixture Inspector</div>
-            <div id="stageInspectorContent" class="text-slate-400">Click or drag any roofline, eave, window, tree, or stage fixture to inspect its zone group, LED count, angle, and WLED / Govee / LIFX / DMX / WebHID routing.</div>
-          </div>
-        </div>
-
-        <!-- ✨ AI Prompt-to-Light-Design Pre-Visualization Studio -->
-        <div class="p-4 rounded-xl bg-gradient-to-br from-fuchsia-950/35 via-black/45 to-emerald-950/30 border border-fuchsia-500/30 space-y-3">
+      <section id="panelStage" class="mode-panel hidden">
+        <div id="designer"></div>
+        <details class="fold" id="holiday-tools">
+          <summary>Holiday looks &amp; AI palette designer</summary>
+          <div class="space-y-4">
+                  <div class="p-4 rounded-xl bg-gradient-to-br from-fuchsia-950/35 via-black/45 to-emerald-950/30 border border-fuchsia-500/30 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h4 class="text-xs font-bold uppercase tracking-wider text-fuchsia-300">✨ AI Prompt-to-Pre-Viz Lighting Designer</h4>
+              <h4 class="text-xs font-bold uppercase tracking-wider text-fuchsia-300">Design a lighting look</h4>
               <p class="text-[11px] text-slate-400">
                 Describe any holiday, festival, or architectural lighting vision—AI designs each house zone (roof peaks, eaves, windows, columns, pathway &amp; trees) and previews it live above!
               </p>
@@ -602,7 +340,7 @@
         <!-- 🎆 Curated Holiday, Cultural Festival & Architectural Lighting Package -->
         <div class="space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-300">🎆 Holiday, Cultural Festival &amp; Architectural Lighting Package</h4>
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-300">Holiday and architectural looks</h4>
             <div class="flex flex-wrap gap-1.5 text-[11px] font-mono">
               <button data-hol-cat="all" class="hol-cat-btn px-2.5 py-1 rounded-md bg-cyan-500 text-black font-bold cursor-pointer">All</button>
               <button data-hol-cat="winter" class="hol-cat-btn px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/15 text-slate-300 cursor-pointer">❄️ Winter &amp; Xmas</button>
@@ -615,9 +353,61 @@
           </div>
           <div id="holidayGalleryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
         </div>
-      </section>
+          </div>
+        </details>
+        <details class="fold" id="plan-tools">
+          <summary>Original 2D plans &amp; photo backdrop</summary>
+          <div class="space-y-4">
+            <p>Keep a separate flat plan for tracing a photo. Opening this editor previews the plan. Close it to return to the 3D model.</p>
+            <button class="action" id="convert-plan">Copy this plan into 3D</button>
+                      <div class="flex flex-wrap items-center gap-2 text-xs">
+            <div class="flex items-center bg-black/50 border border-white/15 rounded-lg p-0.5 font-mono">
+              <button id="stageSourceHolidayBtn" class="px-2.5 py-1 rounded-md bg-fuchsia-500 text-black font-bold cursor-pointer">🎄 Holiday / AI Pre-Viz</button>
+              <button id="stageSourceAutoBtn" class="px-2.5 py-1 rounded-md text-slate-300 hover:text-white cursor-pointer">🎵 Music / Scene</button>
+            </div>
+            <label class="flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-cyan-500/15 border border-cyan-500/40 font-semibold text-cyan-300 cursor-pointer" title="Stream the 2D House/Stage designer directly to your physical LEDs">
+              <input id="stageSpatialMapToggle" type="checkbox" class="accent-cyan-400" />
+              <span>Map plan to primary strip</span>
+            </label>
+          </div>
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="font-mono text-slate-400">Layouts:</span>
+            <button data-stage-preset="classic_house" class="stage-preset-btn px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/40 cursor-pointer">🏠 Classic House</button>
+            <button data-stage-preset="modern_home" class="stage-preset-btn px-2.5 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-400/30 cursor-pointer">🏡 Modern Home</button>
+            <button data-stage-preset="holiday_yard" class="stage-preset-btn px-2.5 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/40 cursor-pointer">🎄 Holiday Mega-Yard</button>
+            <button data-stage-preset="5x24_desk" class="stage-preset-btn px-2.5 py-1 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 cursor-pointer">5&times;24 Desk</button>
+            <button data-stage-preset="red_rocks_stage" class="stage-preset-btn px-2.5 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 cursor-pointer">⛰️ Red Rocks</button>
+            <button data-stage-preset="smart_living_room" class="stage-preset-btn px-2.5 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 cursor-pointer">🛋️ Living Room</button>
+            <button data-stage-preset="dj_booth" class="stage-preset-btn px-2.5 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 cursor-pointer">🎧 DJ Booth</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button data-add-fix="gable" class="stage-add-btn px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/35 cursor-pointer">+ Roof Gable</button>
+            <button data-add-fix="window" class="stage-add-btn px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/35 cursor-pointer">+ Window</button>
+            <button data-add-fix="tree" class="stage-add-btn px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/35 cursor-pointer">+ Tree</button>
+            <button data-add-fix="pathway" class="stage-add-btn px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/35 cursor-pointer">+ Pathway</button>
+            <button data-add-fix="strip" class="stage-add-btn px-2 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 cursor-pointer">+ Eave/Strip</button>
+            <button data-add-fix="ring" class="stage-add-btn px-2 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 cursor-pointer">+ Wreath/Ring</button>
+            <button data-add-fix="matrix" class="stage-add-btn px-2 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 cursor-pointer">+ Matrix</button>
+            <button data-add-fix="arch" class="stage-add-btn px-2 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 cursor-pointer">+ Arch</button>
+            <button data-add-fix="moving_head" class="stage-add-btn px-2 py-1 rounded bg-amber-500/25 hover:bg-amber-500/35 text-amber-200 border border-amber-400/40 cursor-pointer">+ Moving Head</button>
+            <button id="stageUploadBackdropBtn" class="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer">🖼️ Your House Photo</button>
+            <button id="stageClearBackdropBtn" class="px-2 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-400 cursor-pointer" title="Clear Custom Photo">✕</button>
+            <input id="stageBackdropFile" type="file" accept="image/*" class="hidden" />
+          </div>
+        </div>
 
-      <!-- Panel E: Screen Mirroring -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div id="stageCanvasContainer" class="lg:col-span-2 h-80 sm:h-[400px] rounded-xl border border-white/15 bg-black/60 overflow-hidden relative"></div>
+          <div id="stageInspectorBox" class="p-4 rounded-xl bg-black/40 border border-white/10 space-y-3 text-xs">
+            <div class="font-bold text-cyan-300 uppercase tracking-wider text-[11px]">Architectural &amp; Fixture Inspector</div>
+            <div id="stageInspectorContent" class="text-slate-400">Click or drag any roofline, eave, window, tree, or stage fixture to inspect its zone group, LED count, angle, and WLED / Govee / LIFX / DMX / WebHID routing.</div>
+          </div>
+        </div>
+          </div>
+        </details>
+      </section>
+            <!-- Panel E: Screen Mirroring -->
       <section id="panelScreen" class="mode-panel hidden glass-panel rounded-2xl p-5 sm:p-6 space-y-5">
         <div>
           <h3 class="text-base font-bold text-white mb-1">Ambilight Screen Mirroring</h3>
@@ -647,13 +437,16 @@
         </div>
       </section>
 
-      <!-- Panel F: Spotify & Concert Music Light Show -->
-      <section id="panelAudio" class="mode-panel hidden glass-panel rounded-2xl p-5 sm:p-6 space-y-5">
-        <div class="flex flex-wrap items-center justify-between gap-3">
+      <section id="panelAudio" class="mode-panel hidden">
+        <div id="classic-music"></div>
+        <button class="action" id="to-designer"><i data-icon="box"></i>View show in 3D</button>
+        <details class="fold" id="legacy-controls"><summary>Classic audio, live console &amp; cloud cue sheets</summary>
+          <div class="space-y-5">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 class="text-base font-bold text-white mb-1">🎧 Spotify &amp; Concert Music Light Show</h3>
+            <h3 class="text-base font-bold text-white mb-1">Classic audio input</h3>
             <p class="text-xs text-slate-400">
-              Auto-gain (AGC) Kick, Snare &amp; Hi-Hat onset detection + 8 handcrafted concert routines tailored for your 5&times;24 strips.
+              Follow the kick, snare and hi-hat with eight concert routines. Set your strip length in Outputs.
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -728,7 +521,7 @@
         <div class="pro-only p-4 rounded-xl bg-black/40 border border-cyan-500/25 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h4 class="text-xs font-bold uppercase tracking-wider text-cyan-300">⛰️ Red Rocks / GrandMA3 6-Layer Console (1.3M+ Combos &times; Infinite AI DNA)</h4>
+              <h4 class="text-xs font-bold uppercase tracking-wider text-cyan-300">Six-layer live console</h4>
               <p class="text-[11px] text-slate-400">PLL beat-grid locked across 9 genres with 12 optical Sparkle/Strobe textures, bespoke AI hex color worlds &amp; musical snap/blackout/wipe transitions!</p>
             </div>
             <div class="flex flex-wrap items-center gap-3 text-xs font-mono">
@@ -822,9 +615,9 @@
         <div class="pro-only p-4 rounded-xl bg-gradient-to-br from-indigo-950/40 via-black/45 to-fuchsia-950/35 border border-fuchsia-500/30 space-y-3.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h4 class="text-xs font-bold uppercase tracking-wider text-fuchsia-300">🤖 AI Song-to-Cue-Sheet Show Director (Cloudflare Default &bull; Multi-AI &bull; Adaptive Prompting)</h4>
+              <h4 class="text-xs font-bold uppercase tracking-wider text-fuchsia-300">AI song cue sheets</h4>
               <p class="text-[11px] text-slate-400">
-                Credentials stay strictly in your browser&rsquo;s sticky local vault (never committed to GitHub, never lost on updates). Cached songs use <strong>0 tokens</strong>.
+                Provider credentials are stored on this browser. Generating a cloud cue sheet sends the prompt to your selected provider.
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-3 text-xs font-mono">
@@ -907,9 +700,10 @@
           </div>
           <div id="concertRoutinesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
         </div>
+          </div>
+        </details>
       </section>
-
-      <!-- Panel G: Interactive Click-and-Drag Per-LED Pixel Painter -->
+            <!-- Panel G: Interactive Click-and-Drag Per-LED Pixel Painter -->
       <section id="panelPainter" class="mode-panel hidden glass-panel rounded-2xl p-5 sm:p-6 space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -1091,50 +885,86 @@
         </div>
       </section>
 
-      <!-- 3.5 Daily Routine & Show Scheduler + Sunrise Wake-Up -->
-      <section class="pro-only glass-panel rounded-2xl p-5 sm:p-6 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-3">
-            <h3 class="text-sm font-bold uppercase tracking-wider text-slate-300">⏰ Daily Routine &amp; Sunrise Scheduler</h3>
-            <label class="flex items-center space-x-2 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-xs font-semibold text-amber-200 cursor-pointer">
-              <input id="scheduleEnableToggle" type="checkbox" class="accent-amber-400 rounded" />
-              <span>Active</span>
-            </label>
-            <span id="scheduleClockBadge" class="text-xs font-mono text-slate-400">00:00</span>
-          </div>
-          <div class="flex flex-wrap items-center gap-2 text-xs">
-            <button id="previewSunriseBtn" class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-500/25 to-rose-500/25 hover:from-amber-500/35 hover:to-rose-500/35 text-amber-200 border border-amber-500/40 font-semibold cursor-pointer">
-              🌅 Preview Sunrise Ramp
+    </main>
+    <dialog id="grading"><div class="dialog-top"><h2>Color grading &amp; beat effects</h2><button data-close>Close</button></div>
+              <div class="mt-3 pt-3 border-t border-white/5 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono text-slate-400">
+          <div class="flex flex-wrap items-center gap-4">
+            <div class="flex items-center space-x-1.5" title="Rotate all colors globally across every scene (-180° to +180°)">
+              <span class="text-slate-400">Hue</span>
+              <input id="gradeHueInput" type="range" min="-180" max="180" step="5" value="0" class="w-20 accent-amber-400 cursor-pointer" />
+              <span id="gradeHueValue" class="text-amber-300 w-9">0&deg;</span>
+            </div>
+            <div class="flex items-center space-x-1.5" title="Color saturation: 0% monochrome, 50% pastel, 100% normal, 150% hyper-vivid">
+              <span class="text-slate-400">Sat</span>
+              <input id="gradeSatInput" type="range" min="0" max="150" step="5" value="100" class="w-20 accent-pink-400 cursor-pointer" />
+              <span id="gradeSatValue" class="text-pink-300 w-9">100%</span>
+            </div>
+            <div class="flex items-center space-x-1.5" title="Temporal motion blending between frames for silky smooth transitions">
+              <span class="text-slate-400">Smooth</span>
+              <input id="gradeSmoothInput" type="range" min="0" max="85" step="5" value="0" class="w-20 accent-emerald-400 cursor-pointer" />
+              <span id="gradeSmoothValue" class="text-emerald-300 w-8">0%</span>
+            </div>
+            <button id="gradeResetBtn" class="px-2 py-0.5 rounded bg-white/5 hover:bg-white/15 text-slate-300 border border-white/10 cursor-pointer" title="Reset Color Grading">
+              Reset
             </button>
-            <button id="addScheduleRuleBtn" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 cursor-pointer">+ Add Rule</button>
-            <button id="resetScheduleBtn" class="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 cursor-pointer">Defaults</button>
           </div>
-        </div>
-        <div id="scheduleRulesList" class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs"></div>
-      </section>
-
-      <!-- 4. Custom Profiles & Presets Manager -->
-      <section class="pro-only glass-panel rounded-2xl p-5 sm:p-6 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <h3 class="text-sm font-bold uppercase tracking-wider text-slate-300">💾 Saved Profiles &amp; Backups</h3>
           <div class="flex flex-wrap items-center gap-2">
-            <input
-              id="profileNameInput"
-              type="text"
-              placeholder="Profile name (e.g. Gaming Desk)"
-              class="bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 w-48"
-            />
-            <button id="saveProfileBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-black cursor-pointer">Save Profile</button>
-            <button id="exportProfilesBtn" class="px-2.5 py-1.5 rounded-lg text-xs bg-white/10 hover:bg-white/15 text-slate-200 cursor-pointer">Export JSON</button>
-            <button id="importProfilesBtn" class="px-2.5 py-1.5 rounded-lg text-xs bg-white/10 hover:bg-white/15 text-slate-200 cursor-pointer">Import JSON</button>
-            <input id="importProfilesFile" type="file" accept=".json,application/json" class="hidden" />
+            <button
+              id="beatCaptureSystemBtn"
+              class="px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 font-semibold cursor-pointer transition-colors"
+              title="Capture Windows Spotify desktop app or browser tab audio (Pick Entire Screen -> check Also share system audio)"
+            >
+              🎧 Capture PC / Spotify
+            </button>
+            <button
+              id="beatDemoBtn"
+              class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 font-semibold cursor-pointer transition-colors"
+              title="Start built-in 128 BPM concert beat simulator (works anywhere with zero permissions)"
+            >
+              🥁 Sim Beat
+            </button>
+            <label class="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-fuchsia-500/10 border border-fuchsia-500/30 text-fuchsia-300 cursor-pointer" title="Layer live Spotify/music beat effects on top of ANY scene">
+              <input id="beatPulseToggle" type="checkbox" class="accent-fuchsia-400 rounded" />
+              <span>🔊 Beat FX</span>
+            </label>
+            <select
+              id="beatOverlayModeSelect"
+              class="bg-black/50 border border-fuchsia-500/30 rounded-lg px-2 py-1 text-[11px] font-mono text-fuchsia-200 cursor-pointer"
+              title="How Spotify beats modulate your active scene"
+            >
+              <option value="pump">Brightness Pump</option>
+              <option value="kinetic">Kinetic Speed Surge</option>
+              <option value="shockwave">Shockwave Overlay</option>
+              <option value="sparkle">Snare Sparkle + Hue</option>
+            </select>
+            <div id="beatMetersBox" class="hidden items-center gap-1 px-2 py-1 rounded-lg bg-black/40 border border-white/10" title="Live AGC Kick / Snare / Air">
+              <span id="dotKick" class="w-2 h-2 rounded-full bg-rose-500/30 transition-transform"></span>
+              <span id="dotSnare" class="w-2 h-2 rounded-full bg-amber-400/30 transition-transform"></span>
+              <span id="dotAir" class="w-2 h-2 rounded-full bg-cyan-400/30 transition-transform"></span>
+            </div>
           </div>
         </div>
-        <div id="profilesList" class="flex flex-wrap gap-2 text-xs"></div>
-      </section>
-
-      <!-- 5. Hardware, Output Backends & Calibration Drawer -->
-      <section class="pro-only glass-panel rounded-2xl p-5 sm:p-6 space-y-5">
+    </dialog>
+    <dialog id="hardware"><div class="dialog-top"><h2>Outputs</h2><button data-close>Close</button></div>
+      <div class="dialog-row">          <select
+            id="backendSelect"
+            class="bg-black/50 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs font-mono text-cyan-200 focus:outline-none focus:border-cyan-400 cursor-pointer"
+            title="Select Hardware Output Backend"
+          >
+            <option value="webhid-msi" class="bg-[#0f111a]">MSI Motherboard ARGB (WebHID)</option>
+            <option value="webhid-asus" class="bg-[#0f111a]">ASUS Aura Motherboard (WebHID)</option>
+            <option value="serial" class="bg-[#0f111a]">USB Serial MCU (Adalight / TPM2)</option>
+            <option value="wled" class="bg-[#0f111a]">WLED Wi-Fi Controller (Direct)</option>
+            <option value="bridge" class="bg-[#0f111a]">Universal Bridge (OpenRGB / UDP / DMX)</option>
+          </select>           <button
+            id="connectBtn"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-black transition-all shadow-md shadow-cyan-500/20 active:scale-95 flex items-center space-x-1.5 cursor-pointer"
+          >
+            <span>Connect ARGB</span>
+          </button>             <button id="hwTestBtn" class="px-2.5 py-1 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 rounded border border-amber-500/40 cursor-pointer transition-colors" title="Run R-G-B-W-Rainbow Diagnostic Test">
+              🧪 Strip Test
+            </button></div>
+            <section class="glass-panel rounded-2xl p-5 sm:p-6 space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-sm font-bold uppercase tracking-wider text-slate-300">⚙️ Hardware, Outputs &amp; Calibration</h3>
           <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
@@ -1361,16 +1191,73 @@
           </div>
         </div>
       </section>
-    </main>
+    </dialog>
+    <dialog id="preferences"><div class="dialog-top"><h2>Settings</h2><button data-close>Close</button></div>
+      <div class="dialog-row">Interface           <button
+            id="uiModeToggleBtn"
+            class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/40 transition-all cursor-pointer active:scale-95"
+            title="Switch between Full Pro Studio and Simple Remote Mode"
+          >
+            🎛️ Pro Mode
+          </button>           <div class="flex items-center space-x-1 bg-white/5 border border-white/10 rounded-lg px-2 py-1 text-xs">
+            <span class="text-slate-400 hidden sm:inline">⏱</span>
+            <select id="sleepTimerSelect" class="bg-transparent text-slate-200 font-mono text-xs focus:outline-none cursor-pointer" title="Auto-Off Sleep Timer">
+              <option value="0" class="bg-[#0f111a]">Timer: Off</option>
+              <option value="15" class="bg-[#0f111a]">Sleep: 15m</option>
+              <option value="30" class="bg-[#0f111a]">Sleep: 30m</option>
+              <option value="60" class="bg-[#0f111a]">Sleep: 1h</option>
+              <option value="120" class="bg-[#0f111a]">Sleep: 2h</option>
+            </select>
+            <span id="sleepCountdownBadge" class="hidden font-mono text-[11px] text-amber-300 pl-1"></span>
+          </div>           <button
+            id="pwaInstallBtn"
+            class="hidden px-3 py-1.5 rounded-lg text-xs font-medium bg-white/10 hover:bg-white/15 text-white transition-all cursor-pointer"
+            title="Install as Desktop or Mobile App"
+          >
+            📥 Install
+          </button></div>
+            <section class="glass-panel rounded-2xl p-5 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h3 class="text-sm font-bold uppercase tracking-wider text-slate-300">💾 Saved Profiles &amp; Backups</h3>
+          <div class="flex flex-wrap items-center gap-2">
+            <input
+              id="profileNameInput"
+              type="text"
+              placeholder="Profile name (e.g. Gaming Desk)"
+              class="bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 w-48"
+            />
+            <button id="saveProfileBtn" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-black cursor-pointer">Save Profile</button>
+            <button id="exportProfilesBtn" class="px-2.5 py-1.5 rounded-lg text-xs bg-white/10 hover:bg-white/15 text-slate-200 cursor-pointer">Export JSON</button>
+            <button id="importProfilesBtn" class="px-2.5 py-1.5 rounded-lg text-xs bg-white/10 hover:bg-white/15 text-slate-200 cursor-pointer">Import JSON</button>
+            <input id="importProfilesFile" type="file" accept=".json,application/json" class="hidden" />
+          </div>
+        </div>
+        <div id="profilesList" class="flex flex-wrap gap-2 text-xs"></div>
+      </section>
 
-    <!-- Footer -->
-    <footer class="border-t border-white/5 py-5 text-center text-xs text-slate-500">
-      <p>
-        Open Ambilight v4.0 Universal Stage, Smart Home &amp; AI Studio &bull; MIT License &bull; WebHID, WLED, DMX/sACN, Govee, LIFX &amp; Matter (HA)
-        <span id="offlineReadyBadge" class="hidden ml-2 px-2 py-0.5 rounded-full bg-emerald-950/60 text-emerald-400 border border-emerald-800/50 font-mono text-[10px]">⚡ Offline Ready</span>
-      </p>
-    </footer>
+            <section class="glass-panel rounded-2xl p-5 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-3">
+            <h3 class="text-sm font-bold uppercase tracking-wider text-slate-300">⏰ Daily Routine &amp; Sunrise Scheduler</h3>
+            <label class="flex items-center space-x-2 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-xs font-semibold text-amber-200 cursor-pointer">
+              <input id="scheduleEnableToggle" type="checkbox" class="accent-amber-400 rounded" />
+              <span>Active</span>
+            </label>
+            <span id="scheduleClockBadge" class="text-xs font-mono text-slate-400">00:00</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <button id="previewSunriseBtn" class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-500/25 to-rose-500/25 hover:from-amber-500/35 hover:to-rose-500/35 text-amber-200 border border-amber-500/40 font-semibold cursor-pointer">
+              🌅 Preview Sunrise Ramp
+            </button>
+            <button id="addScheduleRuleBtn" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 cursor-pointer">+ Add Rule</button>
+            <button id="resetScheduleBtn" class="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 cursor-pointer">Defaults</button>
+          </div>
+        </div>
+        <div id="scheduleRulesList" class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs"></div>
+      </section>
 
-    <script type="module" src="./src/main.ts"></script>
+    </dialog>
+    <footer class="rail"><a href="https://github.com/eric-rolph/open-ambilight-classic">Open Ambilight Classic · MIT</a>         <span id="offlineReadyBadge" class="hidden ml-2 px-2 py-0.5 rounded-full bg-emerald-950/60 text-emerald-400 border border-emerald-800/50 font-mono text-[10px]">⚡ Offline Ready</span></footer>
+        <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

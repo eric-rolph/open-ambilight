@@ -2,6 +2,8 @@
 
 [Open Studio](https://eric-rolph.github.io/open-ambilight/) · [Create a show from music](https://eric-rolph.github.io/open-ambilight/#director) · [Try 120 LEDs](https://eric-rolph.github.io/open-ambilight/?show=strip&at=99) · [Try 400 fixtures](https://eric-rolph.github.io/open-ambilight/?show=festival&at=39) · [Classic](https://eric-rolph.github.io/open-ambilight-classic/)
 
+[Classic 3D Designer](https://eric-rolph.github.io/open-ambilight-classic/#designer) includes editable homes, stages, GeoJSON footprints, LED paths and [portable scene files](docs/classic-scene-format.md). [Classic Music Director](docs/classic-music.md) brings the Studio cue engine to individual strips and 3D layouts.
+
 **New show** offers 14 starting rigs. Pick a music file for a timed performance or share PC audio to follow a live source. The hosted Show Director uses in-browser analysis. Choose **Keep these cues** to edit and export your show. The [production workflow guide](WORKFLOWS.md) describes patch exchange, venue rehearsals, live operation and current limits.
 
 Design a show in layers, patch fixtures, prepare operator paperwork and run cues from one local workspace. **Nightfall** opens in Preview with a muted original rehearsal track. Click the speaker to listen. Use **Design**, **Show Director**, **Patch**, **Cues** and **Live** across the same show.

@@ -1,0 +1,406 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Open Ambilight Classic scene 1",
+  "description": "Metric lighting design. The importer also checks identifiers, attachment validity, reference cycles, and total pixel and point budgets.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": "open-ambilight/scene-1"
+    },
+    "name": {
+      "$ref": "#/$defs/name"
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["home", "stage"]
+    },
+    "width": {
+      "$ref": "#/$defs/size"
+    },
+    "height": {
+      "$ref": "#/$defs/size"
+    },
+    "depth": {
+      "$ref": "#/$defs/size"
+    },
+    "nodes": {
+      "type": "array",
+      "maxItems": 8192,
+      "items": {
+        "$ref": "#/$defs/node"
+      }
+    }
+  },
+  "required": ["format", "name", "mode", "width", "height", "depth", "nodes"],
+  "additionalProperties": false,
+  "$defs": {
+    "coord": {
+      "type": "number",
+      "minimum": -10000,
+      "maximum": 10000
+    },
+    "size": {
+      "type": "number",
+      "minimum": 0.00001,
+      "maximum": 5000
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.@:-]+$",
+      "maxLength": 128,
+      "not": {
+        "enum": ["__proto__", "constructor", "prototype"]
+      }
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[^<>\\u0000-\\u001f\\u007f]+$",
+      "not": {
+        "pattern": "^\\s*$"
+      }
+    },
+    "point": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "$ref": "#/$defs/coord"
+        },
+        "y": {
+          "$ref": "#/$defs/coord"
+        },
+        "z": {
+          "$ref": "#/$defs/coord"
+        }
+      },
+      "required": ["x", "y", "z"],
+      "additionalProperties": false
+    },
+    "node": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "house",
+            "block",
+            "window",
+            "door",
+            "tree",
+            "path",
+            "stage",
+            "truss",
+            "rock",
+            "speaker",
+            "light"
+          ]
+        },
+        "x": {
+          "$ref": "#/$defs/coord"
+        },
+        "y": {
+          "$ref": "#/$defs/coord"
+        },
+        "z": {
+          "$ref": "#/$defs/coord"
+        },
+        "width": {
+          "$ref": "#/$defs/size"
+        },
+        "height": {
+          "$ref": "#/$defs/size"
+        },
+        "depth": {
+          "$ref": "#/$defs/size"
+        },
+        "yaw": {
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360
+        },
+        "roof": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 5000
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "points": {
+          "type": "array",
+          "maxItems": 8192,
+          "items": {
+            "$ref": "#/$defs/point"
+          }
+        },
+        "parentId": {
+          "$ref": "#/$defs/id"
+        },
+        "edge": {
+          "type": "string",
+          "enum": [
+            "front",
+            "eaves",
+            "roof",
+            "ridge",
+            "left",
+            "right",
+            "rear",
+            "outline",
+            "base",
+            "top",
+            "sill",
+            "spiral",
+            "path",
+            "rail"
+          ]
+        },
+        "anchor": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "generated": {
+          "type": "string",
+          "enum": ["outline", "festive", "landscape", "stage", "touring"]
+        },
+        "light": {
+          "$ref": "#/$defs/light"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "x",
+        "y",
+        "z",
+        "width",
+        "height",
+        "depth",
+        "yaw",
+        "roof",
+        "color",
+        "enabled",
+        "locked",
+        "points"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "light"
+              }
+            }
+          },
+          "then": {
+            "required": ["light"]
+          },
+          "else": {
+            "properties": {
+              "light": false,
+              "generated": false,
+              "edge": false,
+              "anchor": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "path"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "points": {
+                "minItems": 2
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "block"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "points": {
+                "anyOf": [
+                  {
+                    "maxItems": 0
+                  },
+                  {
+                    "minItems": 3
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "light"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "points": {
+                "anyOf": [
+                  {
+                    "maxItems": 0
+                  },
+                  {
+                    "minItems": 2
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "not": {
+                  "enum": ["block", "path", "light"]
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "points": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ],
+      "dependentRequired": {
+        "edge": ["parentId"],
+        "anchor": ["edge"]
+      }
+    },
+    "light": {
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "string",
+          "enum": [
+            "strip",
+            "permanent",
+            "string",
+            "icicle",
+            "rope",
+            "bar",
+            "panel",
+            "arch",
+            "ring",
+            "tree",
+            "pathway",
+            "spot",
+            "wash",
+            "head",
+            "beam",
+            "flood",
+            "par",
+            "tube",
+            "curtain",
+            "window",
+            "gable"
+          ]
+        },
+        "group": {
+          "type": "string",
+          "enum": ["center", "wings", "truss", "floor", "rim", "ambient"]
+        },
+        "ledCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 250000
+        },
+        "outputTarget": {
+          "type": "string",
+          "enum": ["primary", "wled", "ddp", "artnet", "sacn", "govee", "lifx", "ha"]
+        },
+        "dmxUniverse": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32767
+        },
+        "dmxChannel": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 512
+        },
+        "pan": {
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360
+        },
+        "tilt": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "roll": {
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360
+        },
+        "playback": { "enum": ["follow", "steady", "breathe", "chase"] },
+        "reverse": { "type": "boolean" },
+        "intensity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "zoom": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 120
+        }
+      },
+      "required": [
+        "profile",
+        "group",
+        "ledCount",
+        "outputTarget",
+        "dmxUniverse",
+        "dmxChannel",
+        "pan",
+        "tilt",
+        "roll",
+        "intensity",
+        "zoom"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -198,7 +198,8 @@ const NERF_RED = [1.0, 0.04, 0.0] as RGB;
 
 export class AnimationEngine {
   public numLeds: number;
-  private lastT = 0;
+  private tracks = new Map<string, {player: AnimationEngine; started: number; last: number; pixels: RGB[]}>();
+  public restart() { this.tracks.clear(); }
 
   // Nerf state
   private nerfState = 'charging';
@@ -264,6 +265,7 @@ export class AnimationEngine {
   }
 
   public setLedCount(count: number) {
+    this.restart();
     this.numLeds = Math.max(10, Math.min(1000, count));
     this.initSimulations();
   }
@@ -352,8 +354,33 @@ export class AnimationEngine {
   }
 
   public renderScene(sceneId: string, t: number): RGB[] {
-    const dt = this.lastT === 0 ? 0.016 : Math.min(0.1, Math.max(0.001, t - this.lastT));
-    this.lastT = t;
+    // A playlist transition has two simultaneous clocks. A repeated timestamp
+    // must also freeze random events, particle integration and trail decay.
+    const fixed = ['nerf_duel','mario','sonic','pacman','frogger','breakout'].includes(sceneId);
+    let track = this.tracks.get(sceneId);
+    if (!track || t < track.last || t - track.last > 1) {
+      // These six simulations use absolute landmarks. Render a complete field
+      // before sampling it to fit a short string or a long addressable run.
+      track = {player: new AnimationEngine(fixed ? 96 : this.numLeds), started:t, last:-Infinity, pixels:[]};
+    }
+    if (track.last === t) return track.pixels;
+    const dt = Number.isFinite(track.last) ? Math.min(.1, t - track.last) : 1/60;
+    const frame = track.player.draw(sceneId, fixed ? t - track.started : t, dt);
+    track.last = t;
+    track.pixels = frame.length === this.numLeds ? frame : Array.from({length:this.numLeds}, (_,i): RGB => {
+      const a = Math.floor(i*frame.length/this.numLeds);
+      const b = Math.max(a+1, Math.floor((i+1)*frame.length/this.numLeds));
+      const c: RGB = [0,0,0];
+      for(let j=a;j<b;j++) for(let k=0;k<3;k++) c[k]=Math.max(c[k],frame[j][k]);
+      return c;
+    });
+    this.tracks.delete(sceneId);
+    this.tracks.set(sceneId,track);
+    if(this.tracks.size>2) this.tracks.delete(this.tracks.keys().next().value!);
+    return track.pixels;
+  }
+
+  private draw(sceneId:string,t:number,dt:number): RGB[] {
 
     const soothingFrame = renderSoothingScene(sceneId, this.numLeds, t);
     if (soothingFrame) {
@@ -493,7 +520,7 @@ export class AnimationEngine {
       vel *= drag;
       life *= dec;
       if (life > 0.03 && pos >= 0 && pos < n) {
-        const idx = Math.round(pos);
+        const idx = Math.min(n - 1, Math.round(pos));
         const tw = 0.82 + 0.18 * Math.sin(t * 18.0 + phase);
         const el = life * tw;
         pixels[idx][0] = Math.min(1.0, pixels[idx][0] + sr * el);
@@ -609,7 +636,7 @@ export class AnimationEngine {
       vel *= drag;
       life *= dec;
       if (life > 0.04 && pos >= 0 && pos < n) {
-        const idx = Math.round(pos);
+        const idx = Math.min(n - 1, Math.round(pos));
         pixels[idx][0] = Math.min(1.0, pixels[idx][0] + sr * life);
         pixels[idx][1] = Math.min(1.0, pixels[idx][1] + sg * life);
         pixels[idx][2] = Math.min(1.0, pixels[idx][2] + sb * life);
@@ -962,8 +989,8 @@ export class AnimationEngine {
   private renderWormhole(t: number): RGB[] {
     const n = this.numLeds;
     const pixels: RGB[] = Array.from({ length: n }, () => [0, 0, 0]);
-    const pBlue = 15;
-    const pOrange = n - 16;
+    const pBlue = Math.min(15, Math.floor(n * .2));
+    const pOrange = n - pBlue - 1;
 
     pixels[pBlue] = [0.1, 0.6, 1.0];
     pixels[pOrange] = [1.0, 0.45, 0.0];
@@ -1130,6 +1157,8 @@ export class AnimationEngine {
     crossfade = 1.2,
     playlistOrder?: SceneMeta[]
   ): { pixels: RGB[]; currentScene: SceneMeta; sceneIdx: number; totalScenes: number; sceneProgress: number } {
+    sceneDuration = Math.max(0.1, sceneDuration);
+    crossfade = Math.min(crossfade, sceneDuration);
     const activeList = playlistOrder && playlistOrder.length > 0 ? playlistOrder : SCENE_METADATA;
     const totalScenes = activeList.length;
     const totalCycle = totalScenes * sceneDuration;

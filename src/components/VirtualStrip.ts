@@ -7,6 +7,7 @@ export class VirtualStrip {
   private container: HTMLElement;
   private hoveredIndex: number | null = null;
   private lastNumLeds = 96;
+  private still?: { pixels: RGB[]; brightness: number; hover: number | null };
   private layout: PreviewLayout = 'strips';
   private fourSided = false;
   private stripSegments = 4;
@@ -26,7 +27,7 @@ export class VirtualStrip {
 
     this.setupEvents();
     this.resize();
-    window.addEventListener('resize', () => this.resize());
+    new ResizeObserver(() => this.resize()).observe(container);
   }
 
   public setPaintMode(enabled: boolean): void {
@@ -43,6 +44,7 @@ export class VirtualStrip {
   }
 
   public setLayout(layout: PreviewLayout, fourSided = false, stripSegments = 4, chainSegments?: ChainSegment[]) {
+    this.still = undefined;
     this.layout = layout;
     this.fourSided = fourSided;
     this.stripSegments = Math.max(1, Math.min(12, stripSegments));
@@ -52,6 +54,7 @@ export class VirtualStrip {
   }
 
   private resize() {
+    this.still = undefined;
     const rect = this.container.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
     this.canvas.width = Math.max(300, Math.floor(rect.width * dpr));
@@ -290,7 +293,7 @@ export class VirtualStrip {
 
     const rows = segDescriptors.length;
     const maxSegLen = Math.max(1, ...segDescriptors.map((s) => s.len));
-    const padLeft = Math.max(94, w * 0.14);
+    const padLeft = Math.max(76, w * 0.098);
     const padRight = w * 0.035;
     const padY = h * 0.07;
     const maxStripW = Math.max(80, w - padLeft - padRight);
@@ -312,12 +315,12 @@ export class VirtualStrip {
       if (seg.enabled) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        const glowStep = Math.max(1, Math.floor(segLen / 12));
-        const rad = Math.max(16, rowBandH * 0.85);
+        const glowStep = Math.max(1, Math.floor(segLen / 36));
+        const rad = Math.max(18, Math.min(rowBandH * 1.4, step * 1.7));
         for (let j = 0; j < segLen; j += glowStep) {
           const [r, g, b] = pixels[seg.start + j];
           const gx = padLeft + j * step + step * 0.5;
-          const intensity = (r * 0.3 + g * 0.59 + b * 0.11) * brightness * 0.42;
+          const intensity = Math.min(0.48, Math.max(r,g,b) * brightness * 0.7);
           if (intensity < 0.01) continue;
           const grad = ctx.createRadialGradient(gx, cy, 0, gx, cy, rad);
           grad.addColorStop(0, `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${intensity})`);
@@ -341,7 +344,7 @@ export class VirtualStrip {
 
       // PCB chassis bar
       const chassisH = ledH + 5;
-      ctx.fillStyle = seg.enabled ? '#0e111a' : '#090b10';
+      ctx.fillStyle = seg.enabled ? 'rgba(9,12,19,.55)' : '#090b10';
       ctx.strokeStyle = seg.enabled ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.04)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -369,10 +372,10 @@ export class VirtualStrip {
           h: ledH + 6,
         });
 
-        ctx.fillStyle = '#181c28';
-        ctx.fillRect(lx, ly, ledW, ledH);
         ctx.fillStyle = `rgb(${cr}, ${cg}, ${cb})`;
-        ctx.fillRect(lx + 1, ly + 1, Math.max(1, ledW - 2), Math.max(1, ledH - 2));
+        ctx.beginPath();
+        ctx.roundRect(lx,ly,ledW,ledH,Math.min(ledW,ledH)*.22);
+        ctx.fill();
 
         if (this.paintMode && this.hoveredIndex === globalIdx) {
           ctx.strokeStyle = '#38bdf8';
@@ -384,7 +387,14 @@ export class VirtualStrip {
     ctx.textBaseline = 'alphabetic';
   }
 
-  public render(pixels: RGB[], brightness = 1.0) {
+  public render(pixels: RGB[], brightness = 1.0, paused = false) {
+    // Leave the canvas untouched when the transport is frozen. This avoids
+    // temporal dithering in gradients and still permits live color adjustments.
+    const old = this.still;
+    if (paused && old && brightness === old.brightness && old.hover === this.hoveredIndex &&
+        old.pixels.length === pixels.length &&
+        pixels.every(([r,g,b],i)=>r===old.pixels[i][0] && g===old.pixels[i][1] && b===old.pixels[i][2])) return;
+    this.still = paused ? { pixels, brightness, hover:this.hoveredIndex } : undefined;
     const numLeds = pixels.length;
     this.lastNumLeds = Math.max(1, numLeds);
 

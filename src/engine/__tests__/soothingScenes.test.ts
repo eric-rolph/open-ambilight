@@ -12,7 +12,7 @@ import {
 } from '../../driver/protocol';
 import { RGB } from '../../types';
 
-describe('43-Scene Animation Engine (Soothing + Imagineering & Theatrical Craft)', () => {
+describe('43-Scene Animation Engine (Soothing + Theatrical Craft)', () => {
   it('registers all 12 soothing + 8 theatrical scenes inside the 43-scene catalog', () => {
     expect(SOOTHING_SCENE_METADATA.length).toBe(12);
     expect(THEATRICAL_SCENE_METADATA.length).toBe(8);

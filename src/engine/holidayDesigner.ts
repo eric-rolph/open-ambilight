@@ -820,7 +820,7 @@ export function buildOfflinePromptDesign(promptText: string): HolidayLightingDes
 
 export function buildHolidayDesignPrompt(promptText: string, layoutName: string): string {
   return [
-    `You are an award-winning architectural & holiday exterior lighting designer (like JellyFish / xLights / Disney Imagineering).`,
+    `You are an award-winning architectural & holiday exterior lighting designer (like JellyFish / xLights).`,
     `Design a cohesive multi-zone LED lighting look for a "${layoutName}" layout based on this user prompt: "${promptText.trim()}".`,
     `Zone roles map to: truss (roof peaks/gables), center (main eaves/soffits), wings (windows/garage), rim (porch columns/pillars), floor (pathway/patio), ambient (yard trees/foliage).`,
     `Return ONLY minified single-line valid JSON (no markdown):`,

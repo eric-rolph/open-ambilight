@@ -312,6 +312,11 @@ export interface HolidayLightingDesign {
 
 export type StageOutputTarget = 'primary' | 'wled' | 'ddp' | 'artnet' | 'sacn' | 'govee' | 'lifx' | 'ha';
 
+export interface ProjectedFixture extends StageFixture {
+  /** Designer-only projection in physical wiring order. Omitted from saved layouts. */
+  projection?: {x:number;y:number}[];
+  mount?: {pan:number;tilt:number;zoom:number;depth:number};
+}
 export interface StageFixture {
   id: string;
   name: string;
@@ -332,7 +337,7 @@ export interface StageFixture {
 export interface StageLayoutConfig {
   presetName: string;
   useSpatialMapping: boolean;
-  stageSource: 'auto' | 'holiday';
+  stageSource: 'auto' | 'holiday' | 'color';
   activeHolidayId: string;
   fixtures: StageFixture[];
 }

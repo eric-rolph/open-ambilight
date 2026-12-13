@@ -62,7 +62,7 @@ function buildPrompt(track, artist, mood, directive, compactness) {
 
 function buildDesignPrompt(userPrompt, layoutName) {
   return [
-    `You are an award-winning architectural & holiday exterior lighting designer (like JellyFish / xLights / Disney Imagineering).`,
+    `You are an award-winning architectural & holiday exterior lighting designer (like JellyFish / xLights).`,
     `Design a cohesive multi-zone LED lighting look for a "${layoutName}" layout based on this prompt: "${userPrompt}".`,
     `Zone roles: truss (roof peaks/gables), center (main eaves/soffits), wings (windows/garage), rim (porch columns/pillars), floor (pathway/patio), ambient (yard trees).`,
     `Return ONLY minified single-line valid JSON (no markdown).`,
