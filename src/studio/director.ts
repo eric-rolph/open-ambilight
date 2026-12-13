@@ -153,10 +153,10 @@ export class Director {
     return this.live ? this.elapsed : this.audio.time;
   }
   get pending() {
-    return !!this.job;
+    return this.audio.loading || !!this.job;
   }
   get ready() {
-    return this.hasFixtures && (this.mapped || (this.live && this.heard));
+    return !this.audio.loading && this.hasFixtures && (this.mapped || (this.live && this.heard));
   }
   get hasFixtures() {
     return !!this.available.length;

@@ -25,6 +25,21 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe('Hosted show creation', () => {
+  it('keeps the outgoing score unavailable until input selection finishes', () => {
+    vi.stubGlobal('location', { origin: 'https://example.github.io' });
+    const audio = new StudioAudio();
+    const d = new Director(audio, createShow('four'), () => {});
+    expect(d.ready).toBe(true);
+    audio.loading = true;
+    expect(d.pending).toBe(true);
+    expect(d.ready).toBe(false);
+    // A failed selection restores the original input.
+    audio.loading = false;
+    expect(d.pending).toBe(false);
+    expect(d.ready).toBe(true);
+    d.dispose();
+    audio.dispose();
+  });
   it('recomposes the same cue times from measured sound and changes the movement on a new variation', () => {
     const show = createShow('four');
     const available = activeRoles(show.fixtures);
@@ -142,9 +157,13 @@ describe('Show score', () => {
   it('can regrade a whole show and suppress or require full spectrum peaks without changing the original', () => {
     const act = builtIn('candy');
     const copy = structuredClone(act);
-    expect(grade(act.looks[2], { ...initialDirection, rule: 'split' }).colors).not.toEqual(act.looks[2].colors);
+    expect(grade(act.looks[2], { ...initialDirection, rule: 'split' }).colors).not.toEqual(
+      act.looks[2].colors,
+    );
     for (const rainbow of ['peaks', 'finale', 'none'] as const) {
-      const cues = stageMap(demoMap(120, 128), act, { ...initialDirection, rule: 'triad', rainbow }, [...roles]);
+      const cues = stageMap(demoMap(120, 128), act, { ...initialDirection, rule: 'triad', rainbow }, [
+        ...roles,
+      ]);
       expect(cues.filter((c) => c.layers.some((l) => l.effect === 'rainbow')).map((c) => c.time)).toEqual(
         rainbow === 'peaks' ? [45, 105] : rainbow === 'finale' ? [105] : [],
       );
@@ -189,7 +208,9 @@ describe('Show score', () => {
       { colors: ['#000000', 'url(test)', '#fff000'] },
       { level: NaN },
     ]) {
-      expect(() => validateConcept({ ...score, looks: [{ ...look, ...diff }, ...score.looks.slice(1)] })).toThrow();
+      expect(() =>
+        validateConcept({ ...score, looks: [{ ...look, ...diff }, ...score.looks.slice(1)] }),
+      ).toThrow();
     }
   });
 });

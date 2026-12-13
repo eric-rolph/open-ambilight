@@ -1017,7 +1017,12 @@ async function changeSource(source: StudioSource, v?: File | string) {
     throw Error('Stop recording and disconnect output before changing the stack audio.');
   if (chase) throw Error('Stop MIDI timecode before changing the audio source.');
   if (source === 'file') toast('Decoding music and building waveform…');
-  if (!(await audio.select(source, v))) {
+  const opening = audio.select(source, v);
+  // Source selection can wait on decoding or a browser permission prompt.
+  // Do not let the outgoing score present itself as the incoming song.
+  if (director) refreshBoard(director);
+  if (!(await opening)) {
+    if (director) refreshBoard(director);
     transport();
     return;
   }

@@ -221,10 +221,27 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     song = Path(tmp) / "Two returns.wav"
     synthesize(song)
     load("#director")
+    # Delay just this test file so even a fast local decode covers the gap
+    # between opening a new source and receiving a scannable audio buffer.
+    p.evaluate("""() => {
+        const read = File.prototype.arrayBuffer;
+        File.prototype.arrayBuffer = async function() {
+          if (this.name === "Two returns.wav") {
+            File.prototype.arrayBuffer = read;
+            await new Promise(done => window.resumeTestRead = done);
+          }
+          return read.call(this);
+        };
+    }""")
     with p.expect_file_chooser() as picker:
         act("loadAudio")
     picker.value.set_files(song)
-    expect(one("#director-state .ready")).to_be_visible(timeout=18000)
+    p.wait_for_function("typeof window.resumeTestRead === 'function'")
+    expect(one("#director-state .working")).to_contain_text("Loading audio")
+    expect(one("[data-act=aiTake]")).to_be_disabled()
+    p.evaluate("window.resumeTestRead()")
+    expect(one("#concept")).to_contain_text("Two returns.wav")
+    expect(one("#director-state .ready")).to_be_visible(timeout=30000)
     act("aiTake")
     expect(one(".cues")).to_be_visible()
     act("project")

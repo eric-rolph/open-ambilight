@@ -99,25 +99,28 @@ export function refreshBoard(d: Director) {
   const prompt = byId('right').querySelector<HTMLTextAreaElement>('[data-key="ai.brief"]');
   if (prompt) prompt.disabled = !d.automatic;
   const engine = p.model ? p.model.split('/').pop() : 'Browser analysis · no AI model';
-  const explain = !d.hasFixtures
-    ? 'Enable a fixture in Patch to generate a show.'
-    : !d.live
-      ? d.mapped
-        ? 'The timeline follows your music. Generate a variation or keep this score to edit it.'
-        : 'Measuring tempo, bass returns and section changes.'
-      : d.ready
-        ? 'Cues are recorded as the music plays. Keep them to edit your performance.'
-        : 'Start the music to record your first cues.';
+  const job = d.audio.loading ? 'Loading audio' : d.job;
+  const explain = d.audio.loading
+    ? 'The previous score stays in place until the new input is ready.'
+    : !d.hasFixtures
+      ? 'Enable a fixture in Patch to generate a show.'
+      : !d.live
+        ? d.mapped
+          ? 'The timeline follows your music. Generate a variation or keep this score to edit it.'
+          : 'Measuring tempo, bass returns and section changes.'
+        : d.ready
+          ? 'Cues are recorded as the music plays. Keep them to edit your performance.'
+          : 'Start the music to record your first cues.';
   updateHTML(
     'director-state',
-    `<div class="engine ${d.job ? 'working' : 'ready'}">${icon(d.job ? 'Activity' : p.model ? 'Cpu' : 'Layers', 14)}${esc(d.job || engine)}</div><p>${explain}</p>${d.problem || d.scanIssue ? `<p class="warn">${esc(d.problem || d.scanIssue)}</p>` : ''}`,
+    `<div class="engine ${job ? 'working' : 'ready'}">${icon(job ? 'Activity' : p.model ? 'Cpu' : 'Layers', 14)}${esc(job || engine)}</div><p>${explain}</p>${d.problem || d.scanIssue ? `<p class="warn">${esc(d.problem || d.scanIssue)}</p>` : ''}`,
   );
   for (const action of ['aiWrite', 'aiTake', 'refine']) {
     const button = document.querySelector<HTMLButtonElement>('[data-act="' + action + '"]');
     if (button) button.disabled = d.pending || !d.ready;
   }
   const hit = document.querySelector<HTMLButtonElement>('[data-act="aiHit"]');
-  if (hit) hit.disabled = !d.live && !d.mapped;
+  if (hit) hit.disabled = d.audio.loading || (!d.live && !d.mapped);
   const ev = byId('evidence');
   ev.textContent = d.active.reason;
   const lead = d.layers.find((x) => x.name.includes('·') || x.name === 'Hold the line');
