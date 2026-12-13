@@ -71,6 +71,13 @@ class ColorArcTests(unittest.TestCase):
         self.assertEqual(reply, {"commands": [LINE]})
         self.assertEqual(self.complete.call_args.args[0]["response_format"]["json_schema"]["name"], "color_arc")
 
+    def test_named_last_color_before_a_second_sentence_is_still_locked(self):
+        data = request(brief="Intro 215, drop red and a gold finale. Let the groove be energetic.")
+        self.assertEqual(self.suggest(data), {"commands": [LINE]})
+        self.complete.return_value = {"commands": [LINE.replace("50 359", "190 359")]}
+        with self.assertRaises(RuntimeError):
+            self.suggest(data)
+
     def test_all_real_zones_and_boundary_measurements(self):
         zones = ["all", "truss", "wings", "center", "floor", "rim", "ambient", "heads", "moving", "spots", "pixels", "matrix", "strip", "other"]
         for i, zone in enumerate(zones):

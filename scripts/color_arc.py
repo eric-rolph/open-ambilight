@@ -60,7 +60,7 @@ def _pattern(brief):
     scene = "(" + "|".join((*SCENES, *ALIASES)) + ")"
     color = "(" + "|".join(HUES) + r"|#[0-9a-f]{6}|[0-9]{1,3}°?)"
     locked = {}
-    for part in re.split(r"[,;\n]|\b(?:and|then)\b", brief.lower()):
+    for part in re.split(r"[,;\n]|[.!?](?=\s|$)|\b(?:and|then)\b", brief.lower()):
         part = " ".join(part.strip(" .!").split())
         part = re.sub(r"^(?:please )?(?:(?:set|make|use) )?(?:(?:a|an|the) )?", "", part)
         direct = re.fullmatch(scene + r"(?: *[:=] *| (?:to |at |in |is |hue )?)(?:an? )?" + color, part)
