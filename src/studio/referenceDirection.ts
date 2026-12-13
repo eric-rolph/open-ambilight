@@ -11,6 +11,7 @@ type Controls = {
   act: (id: string, fn: () => void, event?: string) => void;
   run: (fn: (job: AbortSignal) => Promise<void>) => Promise<void>;
   status: (text: string, warn?: boolean) => void;
+  tryOffer: (frames?: StudyFrame[], focus?: number) => void;
   accept: (frames: StudyFrame[], first: number) => void;
   audition: (
     frames: StudyFrame[],
@@ -35,7 +36,17 @@ const ramp = (colors: Colors) =>
   ')';
 const paletteLabels = ['Body', 'Contrast', 'Accent'];
 
-export function directionControls({ local, study, chosen, act, run, status, accept, audition }: Controls) {
+export function directionControls({
+  local,
+  study,
+  chosen,
+  act,
+  run,
+  status,
+  accept,
+  audition,
+  tryOffer,
+}: Controls) {
   let color = false;
   const first = field('first'),
     last = field('last'),
@@ -44,6 +55,7 @@ export function directionControls({ local, study, chosen, act, run, status, acce
   let count = 0;
   function resetAudition() {
     field('audition').hidden = !proposal.size;
+    field('verdict').classList.remove('rf-warn');
     field('verdict').textContent = color
       ? 'Compare with the recording. Your selections stay checked.'
       : 'Audition selects closer matches to the recording.';
@@ -51,6 +63,7 @@ export function directionControls({ local, study, chosen, act, run, status, acce
   }
   function clear() {
     proposal.clear();
+    tryOffer();
     list.replaceChildren();
     resetAudition();
     button('accept').disabled = true;
@@ -132,19 +145,33 @@ export function directionControls({ local, study, chosen, act, run, status, acce
       Number(box.dataset.proposal),
     );
   }
-  function tally() {
-    const n = boxes().length;
+  function tally(focus?: number) {
+    const selected = boxes(),
+      n = selected.length;
     button('accept').disabled = n === 0;
-    button('accept').textContent = n ? 'Preview ' + n + (n === 1 ? ' look' : ' looks') : 'Select looks';
+    button('accept').textContent = n ? 'Keep ' + n + (n === 1 ? ' look' : ' looks') : 'Select looks';
+    const verdict = field('verdict');
+    verdict.classList.remove('rf-warn');
+    try {
+      tryOffer(n ? projected(selected) : undefined, focus);
+    } catch (e) {
+      button('accept').disabled = true;
+      verdict.textContent = e instanceof Error ? e.message : String(e);
+      verdict.classList.add('rf-warn');
+    }
   }
   function projected(indices: number[]) {
     return study().frames.map((f, j) => (!f.locked && indices.includes(j) ? (proposal.get(j) ?? f) : f));
   }
   function showRows(html: string) {
     list.innerHTML = html;
-    for (const box of list.querySelectorAll<HTMLInputElement>('[data-proposal]')) box.onchange = tally;
-    tally();
+    for (const box of list.querySelectorAll<HTMLInputElement>('[data-proposal]'))
+      box.onchange = () => {
+        if (field('verdict').classList.contains('rf-warn')) resetAudition();
+        tally(Number(box.dataset.proposal));
+      };
     resetAudition();
+    tally(boxes()[0]);
     field('audition').scrollIntoView({ block: 'start' });
   }
   async function suggest(kind: string, job: AbortSignal) {
@@ -171,6 +198,7 @@ export function directionControls({ local, study, chosen, act, run, status, acce
         );
       } catch (e) {
         job.throwIfAborted();
+        if (field('brief').value.trim()) throw e;
         note =
           'AI unavailable. Showing built-in interpretation without the brief. ' +
           (e instanceof Error ? e.message : String(e));
@@ -217,11 +245,11 @@ export function directionControls({ local, study, chosen, act, run, status, acce
         proposal.get(j)!.colors[i] = input.value;
         list.querySelector<HTMLInputElement>('[data-proposal="' + j + '"]')!.checked = true;
         field('name-' + j).textContent = 'Custom palette';
-        tally();
         resetAudition();
+        tally(j);
       };
     }
-    status('Edit a swatch or uncheck a look. Preview puts your selection in the draft.');
+    status('Compare Draft and Proposal on stage. Keep the selected looks to edit them further.');
   }
   async function askColors(job: AbortSignal) {
     clear();
@@ -231,7 +259,8 @@ export function directionControls({ local, study, chosen, act, run, status, acce
   }
   async function measure(job: AbortSignal) {
     if (!proposal.size) return;
-    const indices = [...proposal.keys()];
+    const indices = color ? boxes() : [...proposal.keys()];
+    if (!indices.length) throw Error('Select a look to audition.');
     const checks = await audition(projected(indices), indices, job);
     job.throwIfAborted();
     resetAudition();
@@ -248,7 +277,6 @@ export function directionControls({ local, study, chosen, act, run, status, acce
       badge.textContent = (color ? 'Distance ' : 'Error ') + before.toFixed(3) + ' → ' + after.toFixed(3);
       box.nextElementSibling!.append(badge);
     }
-    tally();
     const summary =
       improved +
       ' of ' +
@@ -257,6 +285,7 @@ export function directionControls({ local, study, chosen, act, run, status, acce
         ? ' closer to source. Selections unchanged.'
         : ' selected. Review movement and timing separately.');
     field('verdict').textContent = summary;
+    tally();
     status(summary);
     field('audition').scrollIntoView({ block: 'start' });
   }
@@ -265,11 +294,15 @@ export function directionControls({ local, study, chosen, act, run, status, acce
     if (!selected.length) throw Error('Select at least one suggestion.');
     accept(projected(selected), selected[0]);
     status(
-      'Previewing ' +
+      'Kept ' +
         selected.length +
         (selected.length === 1 ? ' revision.' : ' revisions.') +
         ' Undo restores the previous draft.',
     );
+  });
+  act('rf-dismiss', () => {
+    clear();
+    status('Suggestions dismissed. The draft is unchanged.');
   });
   act('rf-review', () => void run(measure));
   for (const id of ['direct', 'wide', 'still']) act('rf-' + id, () => void run((job) => suggest(id, job)));
@@ -291,5 +324,5 @@ export function directionControls({ local, study, chosen, act, run, status, acce
   act('rf-recipe', scope, 'change');
   for (const i of [0, 1, 2]) act('rf-custom-' + i, scope, 'input');
   selectMode(false);
-  return { refresh, clear, resetAudition };
+  return { refresh, resetAudition };
 }

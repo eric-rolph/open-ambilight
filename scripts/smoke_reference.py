@@ -405,10 +405,28 @@ with sync_playwright() as pw:
     expect(p.locator("[data-proposal]")).to_have_count(3)
     expect(p.locator('[data-proposal="2"]')).to_have_count(0)
     p.locator('[data-proposal="3"]').uncheck()
+    expect(el("rf-try")).to_have_attribute("aria-pressed", "true")
+    click("cm-after")
+    assert read("cm-download")["referencePassages"] == original["referencePassages"]
+    click("rf-try")
+    trial = read("cm-download")
+    assert trial["referencePassages"] != original["referencePassages"]
+    assert (
+        trial["cues"][1]["layers"][0]["colors"]
+        != original["cues"][1]["layers"][0]["colors"]
+    )
+    assert (
+        trial["cues"][3]["layers"][0]["colors"]
+        == original["cues"][3]["layers"][0]["colors"]
+    )
+    click("cm-play")
+    p.wait_for_timeout(220)
+    click("cm-play")
+    p.locator('#cm-rail [data-rf="1"]').click()
     shot("color-review")
     click("rf-review")
     wait()
-    expect(p.locator("[data-audition]")).to_have_count(3)
+    expect(p.locator("[data-audition]")).to_have_count(2)
     expect(p.locator("[data-proposal]:checked")).to_have_count(2)
     p.locator('[data-swatch="4-0"]').evaluate(
         "(e)=>{e.value='#46fdb1';e.dispatchEvent(new Event('input',{bubbles:true}))}"
@@ -439,13 +457,21 @@ with sync_playwright() as pw:
     )
     click("rf-look")
     click("rf-ai")
+    before_suggestions = read("cm-download")
+    el("rf-recipe").select_option("harmony-triad")
+    click("rf-color-plan")
+    expect(el("rf-try")).to_be_visible()
     for width, height in [(920, 760), (375, 812), (320, 690)]:
         p.set_viewport_size({"width": width, "height": height})
         p.wait_for_timeout(160)
         shot("color-" + str(width))
-        for selector in [".cm-side", ".cm-scroll", "#rf-ai-view"]:
+        for selector in [".cm-side", ".cm-scroll", "#rf-ai-view", ".cm-stage-bar"]:
             delta = p.locator(selector).evaluate("e=>e.scrollWidth-e.clientWidth")
             assert delta <= 1, (width, selector, delta)
+    assert not errors
+    click("rf-dismiss")
+    expect(el("rf-try")).to_be_hidden()
+    assert read("cm-download") == before_suggestions
     assert not errors
     print("Color direction passed")
     b.close()

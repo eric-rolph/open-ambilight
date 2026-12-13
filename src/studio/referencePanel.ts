@@ -137,7 +137,7 @@ export function openReferenceStudio(
     next: Revision[] = [];
   const frames = () => state.study.frames;
   const frame = () => frames()[chosen];
-  const schedule = () => frameTimes(state.study, state.place);
+  const schedule = () => frameTimes((showingOffer ? offer?.study : undefined) ?? state.study, state.place);
   const time = () => schedule()[chosen].at;
   const status = (msg: string, warn = false) => {
     say('cm-status', msg);
@@ -197,10 +197,38 @@ export function openReferenceStudio(
       }
     }
   }
-  function view(before: boolean) {
+  let offer: { study: Study; show: Show } | undefined;
+  let showingOffer = false;
+  function view(before: boolean, preview = false) {
+    const wasShowing = showingOffer;
     original = before;
+    showingOffer = !!offer && preview && !before;
+    if (state && (wasShowing || showingOffer)) drawRail();
     on('cm-before', before);
-    on('cm-after', !before);
+    on('cm-after', !before && !showingOffer);
+    on('rf-try', showingOffer);
+    button('rf-try').hidden = !offer || el('rf-ai-view').hidden;
+    button('cm-download').title = showingOffer ? 'Download proposed show' : 'Download draft show';
+    button('cm-save').title = showingOffer
+      ? 'Apply the checked proposals to the project'
+      : el('rf-impact').textContent!;
+    last = 0;
+  }
+  function tryOffer(frames?: StudyFrame[], focus?: number) {
+    offer = undefined;
+    if (!frames) {
+      view(original);
+      return;
+    }
+    const study = { ...state.study, frames };
+    try {
+      offer = { study, show: compileStudy(source, study, state.place, linked) };
+      view(false, true);
+      if (focus !== undefined) pick(focus);
+    } catch (e) {
+      view(false);
+      throw e;
+    }
   }
   function busy(active: boolean) {
     root.classList.toggle('rf-working', active);
@@ -392,6 +420,8 @@ export function openReferenceStudio(
       el('rf-' + id + '-view').hidden = id !== name;
       on('rf-' + id, id === name);
     }
+    el('rf-visual').hidden = name === 'ai';
+    view(original, name === 'ai' && !!offer);
     root.querySelector('.cm-scroll')!.scrollTop = 0;
     root.querySelector('.cm-side')!.scrollTop = 0;
     if (state) {
@@ -547,25 +577,31 @@ export function openReferenceStudio(
     if (onFades()) detail(currentPoint());
     metrics();
   }
-  function draw() {
-    say('rf-count', String(frames().length));
+  function drawRail() {
+    const rows = (showingOffer ? offer?.study.frames : undefined) ?? frames();
     const times = schedule();
-    el('cm-rail').innerHTML = frames()
+    el('cm-rail').innerHTML = rows
       .map(
         (f, j) =>
           `<button type="button" data-rf="${j}"><small>${pad(j + 1)}</small><i style="background:linear-gradient(${f.colors.join(',')})"></i><span><b>${esc(f.label)}</b><small>${clock(times[j].at, true)} · ${styles[f.design.style]}</small></span>${f.locked ? '●' : f.cut ? icon('Triangle', 13) : ''}</button>`,
       )
       .join('');
-    el('rf-tiles').innerHTML = frames()
+    el('rf-tiles').innerHTML = rows
       .map(
         (f, j) => `<button type="button" data-rf="${j}" title="${esc(f.label + ' · ' + f.design.reason)}">
      <div class="rf-mini">${map(f.visual)}</div>
      <div class="rf-ink">${f.colors.map((c) => `<i style="background:${c}"></i>`).join('')}</div>
-     <small>${clock(times[j].at, true)}${report[j] ? ' · ' + report[j].afterGap.loss.toFixed(2) : ''}</small>
+     <small>${clock(times[j].at, true)}${!showingOffer && report[j] ? ' · ' + report[j].afterGap.loss.toFixed(2) : ''}</small>
    </button>`,
       )
       .join('');
-    el('rf-tiles').style.setProperty('--looks', String(frames().length));
+    el('rf-tiles').style.setProperty('--looks', String(rows.length));
+    for (const button of root.querySelectorAll<HTMLButtonElement>('[data-rf]'))
+      button.setAttribute('aria-pressed', String(button.dataset.rf === String(chosen)));
+  }
+  function draw() {
+    say('rf-count', String(frames().length));
+    drawRail();
     const { start, length } = state.place;
     put('start', start);
     put('length', length);
@@ -983,13 +1019,25 @@ export function openReferenceStudio(
     jumpVideo(frames()[0].source + ((t - state.place.start) * state.study.length) / state.place.length);
   }
   function projectDraft() {
-    const show = embedPassage(draft, state.study, state.place, key, field('embed').checked);
+    const selected = showingOffer ? offer : undefined;
+    const show = embedPassage(
+      selected?.show ?? draft,
+      selected?.study ?? state.study,
+      state.place,
+      key,
+      field('embed').checked,
+    );
     return { show, json: serializeTourShow(show) };
   }
   function save() {
     const text = [el('rf-impact').textContent, el('rf-replace').textContent].filter(Boolean).join(' ');
     const { show } = projectDraft();
-    if (!confirm(text + ' Undo is available in Studio.')) return;
+    if (
+      !confirm(
+        (showingOffer ? 'Include the checked proposals. ' : '') + text + ' Undo is available in Studio.',
+      )
+    )
+      return;
     apply(show, cueAt(show.cues, time()));
     root.close();
   }
@@ -1008,6 +1056,7 @@ export function openReferenceStudio(
     run,
     status,
     audition,
+    tryOffer,
     accept: (frames, index) => {
       install({ ...state, study: { ...state.study, frames } });
       selectTab('look');
@@ -1087,6 +1136,7 @@ export function openReferenceStudio(
   });
   act('cm-before', () => view(true));
   act('cm-after', () => view(false));
+  act('rf-try', () => view(false, true));
   act(
     'cm-camera',
     () => {
@@ -1099,8 +1149,12 @@ export function openReferenceStudio(
     },
     'change',
   );
-  act('rf-measure', () => void run((job) => compare(false, job)));
-  act('rf-fit', () => void run((job) => compare(true, job)));
+  for (const fit of [false, true])
+    act(fit ? 'rf-fit' : 'rf-measure', () => {
+      if (showingOffer && !fit) return button('rf-review').click();
+      if (showingOffer) view(false);
+      void run((job) => compare(fit, job));
+    });
   act('rf-stop', () => work?.abort());
   for (const id of ['look', 'fades', 'input', 'ai', 'file']) act('rf-' + id, () => selectTab(id));
   el('rf-graph').addEventListener(
@@ -1300,7 +1354,8 @@ export function openReferenceStudio(
       if (stopAfter !== undefined && start + passed >= stopAfter) seek(stopAfter);
       else at = start + (passed % length);
     }
-    const show = forced?.show ?? (original ? source : draft),
+    const selected = showingOffer ? offer : undefined;
+    const show = forced?.show ?? (original ? source : (selected?.show ?? draft)),
       t = forced?.at ?? at,
       index = cueAt(show.cues, t);
     if (!last || now - last >= 40) {
@@ -1325,7 +1380,13 @@ export function openReferenceStudio(
       say('cm-name', show.cues[index].name);
       say(
         'rf-focus',
-        forced ? 'Measuring' : original ? 'Original' : 'Draft · ' + styles[frame().design.style],
+        forced
+          ? 'Measuring'
+          : original
+            ? 'Original'
+            : selected
+              ? 'Proposal · ' + styles[selected.study.frames[chosen].design.style]
+              : 'Draft · ' + styles[frame().design.style],
       );
     }
     return {

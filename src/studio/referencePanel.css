@@ -133,6 +133,15 @@ body.cm-open.rf-open {
     color: var(--cm-ink);
     font-weight: 550;
   }
+  & .cm-segment #rf-try[aria-pressed='true'] {
+    color: #f2eaff;
+    background: #514172;
+  }
+  & .rf-choices {
+    display: grid;
+    grid-template-columns: 1fr 1.1fr 32px;
+    gap: 5px;
+  }
   & .rf-tools {
     display: grid;
     gap: 10px;
@@ -367,6 +376,16 @@ body.cm-open.rf-open {
     }
     & .cm-side {
       overscroll-behavior: contain;
+    }
+    & #rf-audition {
+      position: static;
+    }
+    & .cm-segment:has(#rf-try:not([hidden])) button {
+      padding: 0 6px;
+      font-size: 11px;
+    }
+    & .cm-stage-bar:has(#rf-try:not([hidden])) #cm-camera {
+      width: min(29vw, 128px);
     }
     & .cm-tabs {
       position: sticky;

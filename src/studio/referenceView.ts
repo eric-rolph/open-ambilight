@@ -29,7 +29,7 @@ export function refView(show: Show, ai: boolean) {
  <div class="cm-bank"><div class="cm-subtitle"><b>Key frames</b><small id="rf-count"></small></div><div id="cm-rail"></div>
  <div class="rf-source">${b('rf-open', 'Open footage', 'FolderOpen', 'cm-box')}<small>Local video or still</small></div></div>
  <div class="cm-stage">
- <div class="cm-stage-bar"><div class="cm-segment">${b('cm-before', 'Original') + b('cm-after', 'Draft')}</div><div class="cm-flex"></div>${pick('cm-camera', 'Camera', cameras)}</div>
+ <div class="cm-stage-bar"><div class="cm-segment">${b('cm-before', 'Original') + b('cm-after', 'Draft') + b('rf-try', 'Proposal', undefined, '', 'See the checked proposals on stage')}</div><div class="cm-flex"></div>${pick('cm-camera', 'Camera', cameras)}</div>
  <div class="cm-caption"><small id="cm-playing"></small><strong id="cm-name"></strong><span class="cm-flex"></span><small id="rf-focus"></small></div>
  </div>
  <div class="cm-transport">
@@ -117,7 +117,7 @@ export function refView(show: Show, ai: boolean) {
  ${b('rf-color-plan', 'Review colors', 'Paintbrush', ai ? 'cm-box' : 'cm-main')}
  </div>
  <small>${ai ? 'Only your brief, measurements, look numbers and settings go to the configured model.' : 'Built-in tools work offline. Use the local launcher to direct a model with a written brief.'}</small>
- <div id="rf-audition" hidden><div class="rf-grid">${b('rf-review', 'Audition', 'Gauge', 'cm-box', 'Measure suggestions against reference') + b('rf-accept', 'Preview changes', 'Play', 'cm-main')}</div><small id="rf-verdict"></small></div>
+ <div id="rf-audition" hidden><div class="rf-choices">${b('rf-review', 'Audition', 'Gauge', 'cm-box', 'Measure suggestions against reference') + b('rf-accept', 'Keep changes', 'Check', 'cm-main') + b('rf-dismiss', '', 'X', 'cm-box', 'Dismiss suggestions')}</div><small id="rf-verdict"></small></div>
  <div id="rf-suggestions"></div>
  </div>
  <div id="rf-file-view" hidden>
