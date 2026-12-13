@@ -1,6 +1,10 @@
 import '@fontsource-variable/inter';
 import './studio.css';
 import './director.css';
+import { StackCapture } from './stackCapture';
+import { CueStack } from './cueStack';
+import { createStackDemo } from './stackRecipes';
+import { openStackEditor, stackPanel, stackMini, syncStack } from './stackPanel';
 import { cameraAngles } from './gpu/camera';
 import { configureStudy } from './rockPatch';
 import { isStudy } from './rockPlots';
@@ -140,16 +144,24 @@ const options = new URLSearchParams(location.search);
 const exampleType = options.get('show');
 const variation =
   exampleType === 'copper' || exampleType === 'glacial' ? nightfallStudies[exampleType] : undefined;
+const stackExample = exampleType === 'stack';
+const stackRig =
+  stackExample && options.get('rig') === 'strip'
+    ? 'strip120'
+    : stackExample && options.get('rig') === 'festival'
+      ? 'amphitheatre'
+      : 'sandstone';
 const setExample = exampleType === 'setlist';
 const paletteDemo = exampleType === 'palettes' || !!variation || setExample;
 const deskExample = exampleType === 'desk';
-const festival = paletteDemo || deskExample || exampleType === 'festival' || exampleType === 'effects';
+const festival =
+  stackExample || paletteDemo || deskExample || exampleType === 'festival' || exampleType === 'effects';
 const example = isStudy(exampleType) || festival || exampleType === 'strip' || exampleType === 'storm';
 const autoBenchmark = festival && options.get('bench') === '1';
 const projectKey = autoBenchmark
   ? storeKey + '-benchmark-' + exampleType
   : example
-    ? storeKey + '-' + exampleType
+    ? storeKey + '-' + exampleType + (stackRig === 'sandstone' ? '' : '-' + stackRig)
     : storeKey;
 function boot(study = false) {
   try {
@@ -158,12 +170,13 @@ function boot(study = false) {
   } catch {
     toast('The previous show could not be loaded. Starting in preview.', 6000);
   }
+  if (stackExample) return createStackDemo(stackRig);
   if (isStudy(exampleType)) return validateShow(createShow(exampleType));
   if (festival || exampleType === 'strip') {
     const rig = createShow(exampleType === 'strip' ? 'strip120' : 'amphitheatre');
     // This built-in tour has a fixed patch. Independent copies of the demo
     // and music scored on its clean Studio project must share its identities.
-    if (setExample) rig.fixtures.forEach((f,i)=> f.id = 'nightfall-v1-' + (i+1));
+    if (setExample) rig.fixtures.forEach((f, i) => (f.id = 'nightfall-v1-' + (i + 1)));
     const groups = activeRoles(rig.fixtures);
     const map = demoMap(rig.duration, rig.bpm);
     const score = musicScore('prism', 0, rig.bpm, map.moments, groups);
@@ -272,6 +285,8 @@ const cue = () => s.cues[current]!;
 const active = () => cue().layers[layerIndex]!;
 const selectedFixture = () => s.fixtures.find((f) => f.id === selected);
 const locked = () => Boolean(connection || connecting || deskInput.active);
+let stack: CueStack | undefined;
+const calls = new StackCapture();
 let chase: MidiChase | undefined;
 let msc: { device: number; list: string; since: number } | undefined;
 const trackTime = () => (chase ? chase.position(s.duration) : (audio.time / audio.duration) * s.duration);
@@ -283,9 +298,11 @@ const playbacks = new PlaybackDesk({
   time: trackTime,
   live: () => mode === 'live' && !deskInput.active,
   available: () => !deskInput.active && !auditionPlan,
-  followable: () => audio.seekable && !chase && !audio.loading,
+  followable: () => !stack && audio.seekable && !chase && !audio.loading,
+  stackControls: () => (stack ? calls.controls(s, audio.seekable, !run && !locked()) : ''),
   editable: () => {
     notLive();
+    if (stack) throw Error('Exit the stack before programming playbacks.');
     if (run) throw Error('Exit the set before programming playbacks.');
     if (chase || auditionPlan) throw Error('Close the preview and stop timecode before editing.');
   },
@@ -312,6 +329,7 @@ const playbacks = new PlaybackDesk({
   },
   save: (next) => {
     notLive();
+    if (stack) throw Error('Exit the stack before saving playbacks.');
     if (run) throw Error('Exit the set before saving playback changes.');
     detachEdits(next);
     s = history.show = validateShow(next);
@@ -371,6 +389,7 @@ function notLive() {
   if (locked()) throw Error('Disconnect the output before changing the rig or replacing the show.');
 }
 function resetScene() {
+  exitStack();
   playbacks.leave();
   endDirection();
   stopMidi();
@@ -460,6 +479,7 @@ function lockRig() {
   document.querySelectorAll<HTMLInputElement>(inputs).forEach((el) => (el.disabled = locked()));
 }
 function header() {
+  root.classList.toggle('running-stack', !!stack);
   root.classList.toggle('running-set', !!run);
   if (run) {
     byId('top').innerHTML = run.header(blackout, connection, connecting, !!(chase || msc));
@@ -524,7 +544,15 @@ function inspectors() {
       : panel.layerPanel(active(), layerIndex, cue(), s.library);
   } else if (mode === 'live') {
     const { left, right } = panel.live(s, current, solo, launch, looks);
-    byId('left').innerHTML = left;
+    byId('left').innerHTML = stack ? stackPanel(s, stack, !run && !locked()) : left;
+    if (stack) {
+      if (!byId('cs-mini')) byId('stage').insertAdjacentHTML('beforeend', stackMini());
+      byId<HTMLInputElement>('cs-rate').oninput = (e) => {
+        stack?.setRate(+(e.target as HTMLInputElement).value / 100);
+        stackView();
+      };
+      stackView();
+    }
     byId('right').innerHTML = right;
     playbacks.updateToggle();
     liveText();
@@ -560,6 +588,14 @@ function transport() {
     director ? !director.held : follow,
     chase?.label(performance.now(), s.duration),
   );
+  if (stack) {
+    const b = byId('transport').querySelector<HTMLButtonElement>('[data-act="follow"]');
+    if (b) {
+      b.title = 'Exit the cue stack and follow the music timeline';
+      b.setAttribute('aria-label', b.title);
+      b.innerHTML = icon('Music2') + 'Track';
+    }
+  }
   if (run)
     for (const el of byId('transport').querySelectorAll<HTMLButtonElement>(
       '[data-act="tempo"],[data-act="source"]',
@@ -605,6 +641,7 @@ function switchMode(next: typeof mode) {
   graphics.close();
   if (next !== mode) {
     if (mode === 'live') {
+      exitStack();
       playbacks.leave();
       stopMidi();
       looks.release(true);
@@ -642,7 +679,199 @@ function cancelLaunch() {
   queued = undefined;
   document.querySelectorAll('.queued').forEach((el) => el.classList.remove('queued'));
 }
+let stackMidiSince = 0;
+let pendingStart: CueStack | undefined;
+function stackBlocked() {
+  return !!(
+    (stack && pendingStart === stack) ||
+    blackout ||
+    document.hidden ||
+    dialog.open ||
+    connecting ||
+    audio.loading ||
+    deskInput.active
+  );
+}
+function withMusic() {
+  return !!(
+    stack &&
+    ((stackExample && audio.source === 'demo') || (calls.recording && audio.seekable)) &&
+    !run &&
+    !stack.started &&
+    !audio.playing &&
+    stack.next >= 0
+  );
+}
+function stackView() {
+  if (stack) {
+    syncStack(s, stack, stackBlocked(), withMusic());
+    calls.sync();
+  }
+}
+function startStack(start = current) {
+  if (chase || msc || playbacks.rehearsing || audio.loading || deskInput.active || connecting || auditionPlan)
+    throw Error('Stop timecode, Show Control or rehearsal and wait for the input to finish loading.');
+  if (mode !== 'live') switchMode('live');
+  cancelLaunch();
+  follow = false;
+  previous = undefined;
+  trim = undefined;
+  updateCurrent(start);
+  stack = new CueStack(s.cues, current);
+  stackMidiSince = performance.now();
+  scene.view = s.fixtures.length === 1 && s.fixtures[0].kind === 'strip' ? 'pixels' : 'stage';
+  expanded = false;
+  render();
+}
+function exitStack() {
+  if (stack && stack === pendingStart) audio.pause();
+  calls.stop();
+  stack = undefined;
+  byId('cs-mini')?.remove();
+  root.classList.remove('running-stack');
+  dirty = true;
+}
+function reviewCalls() {
+  notLive();
+  const source = s;
+  if (audio.seekable) audio.pause();
+  stack?.pause();
+  calls.review(
+    s,
+    (next) =>
+      safe(() => {
+        notLive();
+        if (source !== s || !stack) throw Error('The project changed. Review the log again.');
+        exitStack();
+        s.cues = next.cues;
+        switchMode('cues');
+        commit();
+        toast('Called times applied to the track. Undo restores the previous cue starts.');
+      }),
+    audio.seekable
+      ? () => {
+          if (s === source && stack && !locked()) {
+            audio.pause();
+            playAt(0);
+            startStack(0);
+            calls.arm(s);
+          }
+        }
+      : undefined,
+  );
+}
+async function callStack(a: string, i?: number) {
+  const x = stack;
+  if (!x) return;
+  let at = performance.now();
+  if (a === 'stackLocate') {
+    const input = byId<HTMLInputElement>('cs-jump');
+    if (!x.load(input.valueAsNumber - 1)) throw Error('Enter a cue number from 1 to ' + s.cues.length + '.');
+    input.value = '';
+    input.blur();
+  } else if (a === 'stackRecord' || a === 'stackReview') {
+    notLive();
+    if (a === 'stackReview' || calls.recording || calls.hasTake) return reviewCalls();
+    if (!audio.seekable || stackBlocked()) throw Error('Start with a file or demo track in Preview.');
+    if (!audio.playing && x.started) startStack(x.next < 0 ? 0 : x.next);
+    calls.arm(s);
+  } else if (a === 'stackHold') x.hold();
+  else if (a === 'stackLoad') x.load(i!);
+  else if (a === 'stackRate') x.setRate(1);
+  else if (a === 'stackLooks') {
+    const el = byId('busk');
+    el.hidden = !el.hidden;
+    byId('cs-list').hidden = !el.hidden;
+    byId('cs-looks').classList.toggle('active', !el.hidden);
+    byId('cs-looks').textContent = el.hidden ? 'Looks' : 'Cue list';
+    if (!el.hidden) refreshLiveLooks();
+  } else if (a === 'stackExit') {
+    exitStack();
+    render();
+    return;
+  } else if (stackBlocked()) return;
+  else if (a === 'stackFinish') x.finish();
+  else if (a === 'stackPause') {
+    if (!x.started && !x.paused) return;
+    if (x.paused) {
+      stackMidiSince = at;
+      x.resume(at);
+    } else x.pause();
+  } else {
+    if (a === 'next' && withMusic()) {
+      const player = audio,
+        standby = x.next,
+        paused = x.paused;
+      playAt(s.cues[standby].time);
+      pendingStart = x;
+      try {
+        await player.play();
+      } finally {
+        if (pendingStart === x) pendingStart = undefined;
+      }
+      if (stack !== x || audio !== player) return;
+      if (standby !== x.next || stackBlocked() || x.paused !== paused) {
+        player.pause();
+        transport();
+        return;
+      }
+      if (!player.playing) throw Error('Audio did not start. Check playback and call GO again.');
+      at = performance.now();
+      transport();
+    }
+    stackMidiSince = at;
+    const taken = a === 'back' ? x.back(at) : x.go(at, i);
+    if (taken) {
+      updateCurrent(x.current);
+      calls.log(x.current, trackTime(), a === 'back' ? 'back' : a === 'midiGo' ? 'midi' : 'go');
+    }
+  }
+  dirty = true;
+  stackView();
+}
+function editStack(index = current) {
+  notLive();
+  if (run || chase || msc || playbacks.rehearsing || deskInput.active || audio.loading || auditionPlan)
+    throw Error('Finish the current playback or input before editing the stack.');
+  const editingStack = stack;
+  if (stack) {
+    stack.pause();
+    exitStack();
+    render();
+  }
+  if (audio.seekable) audio.pause();
+  if (mode === 'conduct') switchMode('cues');
+  cancelLaunch();
+  const original = s;
+  let launchAt = -1,
+    saved = false;
+  previewDesk(
+    openStackEditor(original, index, (draft, selected, rehearse) => {
+      notLive();
+      if (original !== s) throw Error('Show changed. Reopen the cue editor.');
+      if (JSON.stringify(draft.cues) !== JSON.stringify(s.cues)) {
+        s.cues = draft.cues;
+        commit();
+      }
+      saved = true;
+      if (rehearse) launchAt = selected;
+    }),
+  );
+  dialog.addEventListener(
+    'close',
+    () => {
+      if (launchAt >= 0) safe(() => startStack(launchAt));
+      else if (editingStack && !saved && mode === 'live' && original === s) {
+        stack = editingStack;
+        if (!stack.started) stack.resume(performance.now());
+        render();
+      }
+    },
+    { once: true },
+  );
+}
 function trigger(index: number) {
+  if (stack) return callStack('midiGo', index);
   const delay = launchDelay(launch, analysis, audio.bpm);
   if (mode !== 'live' || delay === 0 || !audio.playing) return fire(index, true);
   const cancel = queued?.index === index;
@@ -776,12 +1005,17 @@ function load(type: string, accept: string) {
   file.click();
 }
 async function changeSource(source: StudioSource, v?: File | string) {
+  if (stack && (calls.recording || locked()))
+    throw Error('Stop recording and disconnect output before changing the stack audio.');
   if (chase) throw Error('Stop MIDI timecode before changing the audio source.');
   if (source === 'file') toast('Decoding music and building waveform…');
   if (!(await audio.select(source, v))) {
     transport();
     return;
   }
+  calls.detach();
+  const restartStack = !!stack;
+  if (stack) exitStack();
   if (source === 'demo') audio.setBpm(s.bpm);
   if (audio.seekable) fitToTrack(s, audio.duration);
   else audio.setLiveDuration(s.duration);
@@ -791,11 +1025,12 @@ async function changeSource(source: StudioSource, v?: File | string) {
   if (director) beginDirection();
   else if (!locked() && source !== 'demo' && mode !== 'live') switchMode('conduct');
   commit();
+  if (restartStack) startStack(0);
   toast('Using ' + audio.title);
 }
 function route() {
   menus.output(outputOptions, addressed, connection, connecting, patch.errors[0] || '');
-  if (dmx.connected && !run) attachAtmosphere(dialog, dmx);
+  if (dmx.connected && !run && !stack) attachAtmosphere(dialog, dmx);
 }
 function closeConsole() {
   deskInput.stop();
@@ -828,6 +1063,7 @@ async function previewConsole() {
   }
 }
 async function connect(verified = false) {
+  if (calls.recording) throw Error('Stop recording cue calls before connecting an output.');
   if (run?.issue) throw Error(run.issue + ' Disconnect or correct the set before connecting.');
   if (playbacks.running) throw Error('Stop recording or replay and release all playbacks before connecting.');
   if (auditionPlan) throw Error('Finish the preview before connecting.');
@@ -856,6 +1092,10 @@ async function connect(verified = false) {
   } finally {
     connecting = false;
     header();
+    if (stack) {
+      inspectors();
+      playbacks.render();
+    }
   }
 }
 async function disconnect() {
@@ -866,6 +1106,10 @@ async function disconnect() {
     connection = '';
     connecting = false;
     header();
+    if (stack) {
+      inspectors();
+      playbacks.render();
+    }
   }
 }
 function performBlackout() {
@@ -874,6 +1118,8 @@ function performBlackout() {
   header();
   stageViews();
   if (blackout) {
+    if (stack && stack === pendingStart) audio.pause();
+    if (stack?.started) stack.pause();
     playbacks.blackout();
     cancelLaunch();
     send();
@@ -885,6 +1131,7 @@ function send() {
   if (dmx.connected) {
     const manualAllowed =
       !run &&
+      !stack &&
       !audio.silentClock &&
       !blackout &&
       !director &&
@@ -1102,6 +1349,15 @@ function midiEvent(e: MIDIMessageEvent) {
     return;
   }
   if (dialog.open) return;
+  if (
+    stack &&
+    (stackBlocked() ||
+      stack.paused ||
+      !e.timeStamp ||
+      e.timeStamp < stackMidiSince ||
+      performance.now() - e.timeStamp > 250)
+  )
+    return;
   const [status, n, v] = e.data;
   if ((status & 240) === 144 && v > 0 && n >= 36 && n - 36 < s.cues.length) trigger(n - 36);
   if ((status & 240) === 176) {
@@ -1762,6 +2018,7 @@ function startRun(list: SetList, index: number, player: StudioAudio) {
       }
       first = false;
       trim = undefined;
+      exitStack();
       playbacks.leave();
       looks.release(true);
       cancelLaunch();
@@ -1781,6 +2038,7 @@ function startRun(list: SetList, index: number, player: StudioAudio) {
     notLive();
     stopMidi();
     session.dispose();
+    exitStack();
     run = undefined;
     resumeProject = undefined;
     playbacks.leave();
@@ -1810,7 +2068,7 @@ function startRun(list: SetList, index: number, player: StudioAudio) {
   if (session.issue) report(session.issue + ' Set limited to Preview.');
 }
 const runActions = new Set(
-  'runGo runExit black outputs connect verifiedConnect disconnect close follow back next go cue play muteAudio camera angle fog view plan resetCamera expand graphics previewReset bench benchSave help monitor playbackToggle stopMidi midi playbackMidi listen chase locate msc left right closePanels launch solo resetLevels buskColor releaseLook releaseAll preflight'.split(
+  'stackStart stackLocate stackHold stackFinish stackLoad stackExit stackLooks stackRate stackPause runGo runExit black outputs connect verifiedConnect disconnect close follow back next go cue play muteAudio camera angle fog view plan resetCamera expand graphics previewReset bench benchSave help monitor playbackToggle stopMidi midi playbackMidi listen chase locate msc left right closePanels launch solo resetLevels buskColor releaseLook releaseAll preflight'.split(
     ' ',
   ),
 );
@@ -1823,6 +2081,54 @@ async function act(action: string) {
   }
   if (run && a === 'runGo') return run.go();
   if (run && !runActions.has(a)) throw Error('Exit the set to edit the project.');
+  if (stack) {
+    if (
+      [
+        'stackRecord',
+        'stackReview',
+        'stackLocate',
+        'stackHold',
+        'stackLoad',
+        'stackFinish',
+        'stackExit',
+        'stackLooks',
+        'stackRate',
+        'stackPause',
+        'next',
+        'back',
+        'go',
+        'cue',
+      ].includes(a)
+    )
+      return callStack(a === 'cue' ? 'stackLoad' : a, v === undefined ? undefined : i);
+    if (
+      ['chase', 'locate', 'msc'].includes(a) ||
+      (!runActions.has(a) &&
+        ![
+          'design',
+          'conduct',
+          'cues',
+          'patch',
+          'live',
+          'stackDemo',
+          'stackEdit',
+          'source',
+          'openBridge',
+          'bridgeAudio',
+          'loadAudio',
+          'tempo',
+          'tap',
+          'tempoAuto',
+          'applyTempo',
+          'save',
+          'project',
+          'files',
+          'cueCsv',
+          'loop',
+        ].includes(a))
+    )
+      throw Error('Exit Cue stack with × before changing the show, audio source or sync mode.');
+  }
   if (playbacks.rehearsing) {
     const controls = [
       'black',
@@ -1857,7 +2163,10 @@ async function act(action: string) {
     !['stopConsole', 'camera', 'angle', 'view', 'plan', 'fog', 'resetCamera', 'black', 'close'].includes(a)
   )
     return;
-  if (['setlist', 'fx', 'packages', 'buildSet', 'assist', 'palettes'].includes(a) && dialog.open) {
+  if (
+    ['stackEdit', 'setlist', 'fx', 'packages', 'buildSet', 'assist', 'palettes'].includes(a) &&
+    dialog.open
+  ) {
     await new Promise<void>((resolve) => {
       dialog.addEventListener('close', () => resolve(), { once: true });
       dialog.close();
@@ -1895,6 +2204,21 @@ async function act(action: string) {
   )
     dialog.close();
   switch (a) {
+    case 'stackStart':
+      return startStack();
+    case 'stackEdit':
+      return editStack(v === undefined ? current : i);
+    case 'stackDemo':
+      if (locked()) throw Error('Disconnect output before opening a demonstration.');
+      if (['strip', 'festival', 'sandstone'].includes(v))
+        return location.assign('./?show=stack' + (v === 'sandstone' ? '' : '&rig=' + v));
+      return open(
+        'Curtain call',
+        `<p>Rehearse 20 cues across a two-minute Nightfall score. Each rig has its own autosave. Choose GO + play to start.</p>
+      <div class="cs-demos">${btn('stackDemo:strip', 'Waves', 'Home · 120 LED strip', 'Single addressable strip', 'box')}
+      ${btn('stackDemo:sandstone', 'Spotlight', 'Canyon · 88 fixtures', 'Sandstone amphitheatre', 'box')}
+      ${btn('stackDemo:festival', 'Radio', 'Festival · 400 fixtures', 'Touring rig', 'box')}</div>`,
+      );
     case 'setlist':
       return editList();
     case 'setDemo':
@@ -2216,6 +2540,12 @@ async function act(action: string) {
       }
       return;
     case 'follow':
+      if (stack) {
+        exitStack();
+        follow = true;
+        render();
+        return;
+      }
       if (director) return director.toggleHold();
       cancelLaunch();
       follow = !follow;
@@ -2268,7 +2598,11 @@ async function act(action: string) {
     case 'aiWrite':
       return director?.design(true);
     case 'preflight':
-      return openPreflight(mode === 'live' ? playbacks.materialize() : s, patch, !run && !locked() && !chase);
+      return openPreflight(
+        mode === 'live' ? playbacks.materialize() : s,
+        patch,
+        !stack && !run && !locked() && !chase,
+      );
     case 'assist':
       return assist();
     case 'refine':
@@ -2666,6 +3000,28 @@ document.addEventListener('focusin', (e) => {
   if (/^(layer\.|color\.|aim\.|fixture\.)/.test(key)) hold();
 });
 document.addEventListener('keydown', (e) => {
+  if (stack && !dialog.open && e.key === 'Enter' && !e.shiftKey && e.target === byId('cs-jump')) {
+    e.preventDefault();
+    if (!e.repeat) safe(() => act('stackLocate'));
+    return;
+  }
+  if (
+    stack &&
+    !dialog.open &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    !e.shiftKey &&
+    ['g', 'h'].includes(e.key.toLowerCase()) &&
+    !(
+      e.target instanceof HTMLElement &&
+      e.target.matches('textarea,input:not([type=range]):not([type=checkbox]),[contenteditable]')
+    )
+  ) {
+    e.preventDefault();
+    if (!e.repeat) safe(() => act(e.key.toLowerCase() === 'g' ? 'next' : 'stackPause'));
+    return;
+  }
   if (
     run &&
     !dialog.open &&
@@ -2702,6 +3058,7 @@ document.addEventListener('keydown', (e) => {
     )
   )
     return;
+
   if (dialog.open && e.key.toLowerCase() !== 'b') return;
   if (playbacks.key(e)) {
     e.preventDefault();
@@ -2812,7 +3169,7 @@ canvas.onwheel = (e) => {
   dirty = true;
 };
 function scrub(e: PointerEvent) {
-  if (!audio.seekable || chase) return;
+  if (stack || !audio.seekable || chase) return;
   cancelLaunch();
   const rect = byId('lanes').getBoundingClientRect();
   const t = clamp((e.clientX - rect.left) / rect.width, 0, 0.999999) * s.duration;
@@ -2828,6 +3185,7 @@ function scrub(e: PointerEvent) {
 const tl = byId('timeline');
 let trim: { idx: number; time: number } | undefined;
 tl.onpointerdown = (e) => {
+  if (stack) return;
   const grip = (e.target as HTMLElement).closest<HTMLElement>('[data-trim]');
   if (grip && !run) {
     const idx = Number(grip.dataset.trim);
@@ -2901,7 +3259,11 @@ function rendered(now: number) {
 function tick(now: number) {
   requestAnimationFrame(tick);
   if (
-    (!audio.playing && !chase && !deskInput.active && !playbacks.running) ||
+    (!audio.playing &&
+      !chase &&
+      !deskInput.active &&
+      !playbacks.running &&
+      !(stack?.started && !stack.paused)) ||
     mode === 'patch' ||
     mode === 'cues'
   )
@@ -2910,6 +3272,17 @@ function tick(now: number) {
   const wasPlaying = audio.playing;
   analysis = chase && audio.seekable ? EMPTY_AUDIO_ANALYSIS : audio.tick(director?.live);
   run?.tick(wasPlaying, t);
+  if (stack) {
+    if (stackBlocked()) {
+      if (stack.started && !stack.paused) stack.pause();
+    } else if (
+      stack.tick(now, audio.bpm || s.bpm, audio.playing && !audio.silentClock ? analysis : undefined)
+    ) {
+      updateCurrent(stack.current);
+      calls.log(stack.current, t, 'auto');
+    }
+    stackView();
+  }
   const mtcLabel = chase?.label(now, s.duration);
   if (mtcLabel) {
     const badge = byId('mtc');
@@ -2925,7 +3298,7 @@ function tick(now: number) {
     return;
   }
   const executors = mode === 'live' && !deskInput.active ? playbacks.frame(t) : undefined;
-  const moving = !!(audio.playing || chase || executors?.length);
+  const moving = !!(audio.playing || chase || executors?.length || (stack?.started && !stack.paused));
   if (deskInput.active) {
     const signal = byId('consoleSignal');
     if (signal && signal.textContent !== deskInput.status) signal.textContent = deskInput.status;
@@ -2953,22 +3326,37 @@ function tick(now: number) {
       director.held ? 'Held' : isLauncher() ? 'AI Director' : 'Show Director',
     );
   } else
-    monitor.update(now, s, current, t, follow, blackout, queued?.index, msc ? 'MSC preview' : mtcLabel, run);
+    monitor.update(
+      now,
+      s,
+      current,
+      t,
+      follow,
+      blackout,
+      queued?.index,
+      msc ? 'MSC preview' : mtcLabel,
+      run,
+      stack,
+    );
   const target = director?.cue ?? (mode === 'live' ? looks.overlay(cue()) : cue());
   // Paused recall previews the selected look. Seeking into a fade still shows the in-between frame.
   const pausedAtCue = !chase && !audio.playing && Math.abs(t - target.time) < 1e-6;
-  const prev = director
-    ? director.previous
-    : follow
-      ? pausedAtCue
-        ? undefined
-        : s.cues[current - 1]
-      : previous;
-  const mix = director
-    ? director.mix
-    : prev && target.fade
-      ? clamp((follow ? t - target.time : (now - fadeStart) / 1000) / target.fade)
-      : 1;
+  const prev = stack
+    ? s.cues[stack.previous]
+    : director
+      ? director.previous
+      : follow
+        ? pausedAtCue
+          ? undefined
+          : s.cues[current - 1]
+        : previous;
+  const mix = stack
+    ? stack.mix
+    : director
+      ? director.mix
+      : prev && target.fade
+        ? clamp((follow ? t - target.time : (now - fadeStart) / 1000) / target.fade)
+        : 1;
   if (deskInput.active) {
     const frame = deskInput.preview(patch, s, blackout, solo);
     scene.render(s, frame, '', blackout, now);
@@ -2977,7 +3365,7 @@ function tick(now: number) {
   } else if (
     dirty ||
     (run && dmx.connected) ||
-    audio.playing ||
+    moving ||
     chase ||
     previous ||
     director?.previous ||
@@ -2988,9 +3376,16 @@ function tick(now: number) {
       cue: comparison ?? target,
       previous: comparison ? undefined : mode === 'live' && prev ? looks.overlay(prev) : prev,
       mix: comparison ? 1 : mix,
-      time: director ? director.timebase : chase ? t : audio.time,
-      fxTime: director?.seconds ?? t,
-      cueAge: director?.age,
+      time: stack ? stack.time : director ? director.timebase : chase ? t : audio.time,
+      // Clip time is scoped to the called cue. A long hold must never
+      // leak the next section's simulated effects into the current look.
+      fxTime: stack
+        ? stack.started && target.time + stack.age < (s.cues[current + 1]?.time ?? s.duration)
+          ? target.time + stack.age
+          : -1
+        : (director?.seconds ?? t),
+      cueAge: stack?.age ?? director?.age,
+      previousAge: stack?.previousAge,
       executors,
       motionTime: moving || (run && dmx.connected) ? now / 1000 : undefined,
       audio: analysis,
@@ -3016,7 +3411,7 @@ function tick(now: number) {
     fps = Math.round((frames * 1000) / (now - lastSecond));
     lastSecond = now;
     frames = 0;
-    graphics.rate(audio.playing || chase || deskInput.active || playbacks.running ? fps + ' fps' : 'Paused');
+    graphics.rate(moving || deskInput.active || playbacks.running ? fps + ' fps' : 'Paused');
     byId('bpm').textContent = Math.round(director?.bpm || audio.bpm || s.bpm) + ' BPM';
     byId('sync').textContent = connection
       ? connection + ' · ' + (dmx.connected ? dmx.fps : strip.fps) + ' fps'
@@ -3044,7 +3439,10 @@ if (example) {
   }
 }
 if (location.hash === '#director') switchMode('conduct');
-else if (setExample && !autoBenchmark) {
+else if (stackExample && !autoBenchmark) {
+  audio.pause();
+  startStack();
+} else if (setExample && !autoBenchmark) {
   render();
   safe(editList);
 } else if (paletteDemo && !variation && !autoBenchmark) {
@@ -3055,7 +3453,14 @@ else if (setExample && !autoBenchmark) {
 else render();
 if (autoBenchmark) graphics.start(audio.playing);
 requestAnimationFrame(tick);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (stack && stack === pendingStart) audio.pause();
+    if (stack?.started) stack.pause();
+  }
+});
 window.addEventListener('pagehide', (event) => {
+  stack?.pause();
   playbacks.leave();
   endDirection();
   media.clear();

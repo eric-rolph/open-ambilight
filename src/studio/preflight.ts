@@ -230,11 +230,26 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
   let potential = 0;
   const house: number[] = [],
     dark: number[] = [],
+    liveHits: number[] = [],
+    interrupted: number[] = [],
     audioOnly: number[] = [];
   for (const [cueIndex, cue] of s.cues.entries()) {
     const name = '#' + (cueIndex + 1) + ' · ' + cue.name;
     const next = s.cues[cueIndex + 1];
     const available = (next?.time ?? s.duration) - cue.time;
+    const trigger = cue.trigger;
+    if (trigger && !cueIndex)
+      add(
+        'review',
+        'First Live stack cue requires GO',
+        name + ' has no preceding cue. Its trigger cannot call it automatically.',
+        { cueIndex },
+      );
+    else if (trigger?.kind === 'hit') liveHits.push(cueIndex);
+    else if (trigger?.kind === 'time' || trigger?.kind === 'beats') {
+      const delay = trigger.kind === 'time' ? trigger.value : (trigger.value * 60) / s.bpm;
+      if (delay + 1e-6 < s.cues[cueIndex - 1].fade) interrupted.push(cueIndex);
+    }
     if (available <= 0 || (cueIndex === 0 && cue.time !== 0))
       add('error', 'Cue timing is invalid', name + ' · Check the start time and cue order.', { cueIndex });
     else if (cue.fade > available + 1e-6)
@@ -295,6 +310,26 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
       'Cues without a light source',
       numbers(dark) + ' may be intentional blackouts. Check the transition into each cue.',
       { cueIndex: dark[0] },
+    );
+  if (interrupted.length)
+    add(
+      'review',
+      'Live stack interrupts a fade',
+      'At ' +
+        s.bpm +
+        ' BPM, ' +
+        numbers(interrupted) +
+        ' can start before the previous fade ends. Use Follow to wait for completion.',
+      { cueIndex: interrupted[0] },
+    );
+  if (liveHits.length)
+    add(
+      'review',
+      'Live stack waits for audio',
+      'Rehearse ' +
+        numbers(liveHits) +
+        ' with active audio. Each signal must fall below the threshold and rise to it. Use GO if needed.',
+      { cueIndex: liveHits[0] },
     );
   if (audioOnly.length)
     add(

@@ -2,7 +2,7 @@ import { kelvinToHex } from '../driver/protocol';
 import { localRequest } from './director';
 import { type Show, uid } from './model';
 import { inks } from './revision';
-import { creative, matchingCues } from './cueCommands';
+import { creative, matchingCues, parseCueTrigger } from './cueCommands';
 import { sceneNames } from './score';
 import { maxSetItems, validateSet, type SetItem, type SetList } from './setlist';
 import { buildPlan, maxCommand, maxSteps, planSteps } from './showPlan';
@@ -75,13 +75,18 @@ function design(show: Show, edit: string): string {
     if (index < 0) throw Error('No color palette named ' + quote(name) + '.');
     return 'palette ' + (index + 1) + ' color ' + colors(palette[2]);
   }
-  const cue = /^cue\s+("[^"]+"|[\w-]+)\s+(?:layer\s+("[^"]+"|[\w-]+)\s+(.+)|fade\s+(\d+(?:\.\d+)?))$/i.exec(
-    edit,
-  );
+  const cue =
+    /^cue\s+("[^"]+"|[\w-]+)\s+(?:layer\s+("[^"]+"|[\w-]+)\s+(.+)|fade\s+(\d+(?:\.\d+)?)|(trigger\s+.+))$/i.exec(
+      edit,
+    );
   if (!cue || key(cue[1]) === 'current' || (cue[2] && key(cue[2]) === 'current'))
     throw Error('Choose a song edit or use cue 1 layer lead teal, palette "Arctic" color ice, or bpm 120.');
   const prefix = 'cue ' + cue[1] + ' ';
   if (cue[4]) return prefix + 'fade ' + cue[4];
+  if (cue[5]) {
+    parseCueTrigger(cue[5]);
+    return prefix + cue[5];
+  }
   const look = cue[3]
     .replace(/^(?:colou?r|temperature|temp)\s+/i, '')
     .replace(/\b\d{4,5}k\b/gi, (kelvin) => colors(kelvin));
@@ -166,6 +171,7 @@ function editList(list: SetList, line: string, moments: Map<string, SetMoment>):
   const musical =
     section && Object.entries(sceneNames).some(([id, name]) => section === id || section === key(name));
   const absent: number[] = [];
+  let firstManual = false;
   let count = 0,
     detached = 0;
   for (const i of positions) {
@@ -187,6 +193,8 @@ function editList(list: SetList, line: string, moments: Map<string, SetMoment>):
       song.show = plan.show;
       for (const change of plan.changes) {
         if (change.type === 'cue' && change.cue !== undefined) {
+          if (change.cue === 0 && song.show.cues[0].trigger && /\btrigger\s+/i.test(action))
+            firstManual = true;
           const moment = { song: song.id, cue: change.cue };
           moments.set(JSON.stringify([moment.song, moment.cue]), moment);
         }
@@ -219,6 +227,7 @@ function editList(list: SetList, line: string, moments: Map<string, SetMoment>):
     ' · ' +
     count +
     ' changed' +
+    (firstManual ? ' · Cue 1 still requires manual GO.' : '') +
     (absent.length ? ' · no ' + section + ' in ' + absent.join(', ') : '') +
     (detached ? ' · detach ' + detached + ' palette link' + (detached === 1 ? '' : 's') : '')
   );

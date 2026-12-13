@@ -16,6 +16,27 @@ function simple() {
 const check = (s: ReturnType<typeof createShow>) => preflight(s, buildPatch(s.fixtures));
 
 describe('offline show preflight', () => {
+  it('flags first GO, interrupted fades and active audio dependencies only for the main live stack', () => {
+    const s = createShow('arena');
+    s.bpm = 120;
+    s.cues[0].trigger = { kind: 'hit', signal: 'bass', value: 60 };
+    s.cues[0].fade = s.cues[1].fade = s.cues[2].fade = s.cues[3].fade = 3;
+    s.cues[1].trigger = { kind: 'beats', value: 4 };
+    s.cues[2].trigger = { kind: 'time', value: 2 };
+    s.cues[3].trigger = { kind: 'follow', value: 0 };
+    s.cues[4].trigger = { kind: 'beats', value: 6 };
+    s.cues[5].trigger = { kind: 'hit', signal: 'kick', value: 50 };
+    s.executors = [makeExecutor(1, [s.cues[5]])];
+    const items = check(s).filter((row) => row.title.includes('Live stack'));
+    expect(items).toMatchObject([
+      { severity: 'review', cueIndex: 0, title: 'First Live stack cue requires GO' },
+      { severity: 'review', cueIndex: 1, detail: expect.stringContaining('#2, #3 can start') },
+      { severity: 'review', cueIndex: 5, detail: expect.stringContaining('#6 with active audio') },
+    ]);
+    s.bpm = 60;
+    expect(check(s).find((row) => row.title.includes('interrupts'))?.cueIndex).toBe(2);
+  });
+
   it.each(['arena', 'theatre', 'strip120', 'amphitheatre', 'wall'])(
     'keeps %s unchanged, lists operator boundaries and produces no blocking issues',
     (fixtureSet) => {

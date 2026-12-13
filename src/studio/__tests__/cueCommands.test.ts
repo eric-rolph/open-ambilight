@@ -13,6 +13,65 @@ function run(show: Show, line: string, active = 0, layer = 0) {
 }
 
 describe('Assistant cue timeline', () => {
+  it('programs incoming stack triggers without shifting cues or sharing rules', () => {
+    const s = createShow();
+    const original = structuredClone(s);
+    expect(run(s, 'cue 2-4 trigger time 3.5').cueIndex).toBe(1);
+    expect(s.cues.slice(1, 4).map((c) => c.trigger)).toEqual(Array(3).fill({ kind: 'time', value: 3.5 }));
+    expect(s.cues[1].trigger).not.toBe(s.cues[2].trigger);
+    run(s, 'cue 3 trigger follow .5');
+    expect(s.cues[2].trigger).toEqual({ kind: 'follow', value: 0.5 });
+    run(s, 'cue 4 trigger beats 8');
+    expect(s.cues[3].trigger).toEqual({ kind: 'beats', value: 8 });
+    for (const signal of ['kick', 'snare', 'hat', 'bass']) {
+      run(s, 'cue current trigger hit ' + signal + ' 65.5%', 3);
+      expect(s.cues[3].trigger).toEqual({ kind: 'hit', signal, value: 65.5 });
+    }
+    expect(run(s, 'cue 1 trigger follow 0').detail).toContain('manual GO');
+    expect(s.cues[0].trigger).toEqual({ kind: 'follow', value: 0 });
+    for (const edge of [
+      'time 0.05',
+      'time 7200',
+      'follow 7200',
+      'beats 0.125',
+      'beats 1024',
+      'hit kick 1%',
+      'hit bass 100%',
+    ])
+      run(s, 'cue 2 trigger ' + edge);
+    run(s, 'cue all trigger go');
+    expect(s.cues.every((cue) => !Object.hasOwn(cue, 'trigger'))).toBe(true);
+    expect(s).toEqual(original);
+  });
+
+  it('rejects malformed conditions and runtime actions before editing the first selected cue', () => {
+    const s = createShow();
+    const original = structuredClone(s);
+    for (const action of [
+      'go',
+      'fire',
+      'trigger',
+      'trigger go now',
+      'trigger time 0.049',
+      'trigger time 7201',
+      'trigger follow -0.5',
+      'trigger follow 7200.01',
+      'trigger beats .124',
+      'trigger beats 1025',
+      'trigger hit kick 0%',
+      'trigger hit hat 101%',
+      'trigger hit snare 65',
+      'trigger hit treble 90%',
+      'trigger time 1e2',
+      'trigger time 10; go',
+      'trigger hit kick 65% then launch',
+      'trigger time 2 beats',
+    ]) {
+      expect(() => applyCueCommand(s, 'cue 2-4 ' + action, 0, 0), action).toThrow();
+      expect(s).toEqual(original);
+    }
+  });
+
   it('uses one-based command values, preserves opening and resolves precise clock/beat positions', () => {
     const s = createShow();
     s.bpm = 120;

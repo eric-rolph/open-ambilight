@@ -293,7 +293,7 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
   list(cues, 512);
   if (!cues.length) throw Error('Include at least one cue in each stack.');
   for (const c of cues) {
-    fields(c, 'id name time fade notes layers focus');
+    fields(c, 'id name time fade notes layers focus trigger');
     list(c.layers, 24);
     if (!c.focus || typeof c.focus !== 'object' || Array.isArray(c.focus))
       throw Error('Check recorded focus.');

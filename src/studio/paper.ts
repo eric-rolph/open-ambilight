@@ -10,6 +10,7 @@ import {
   roles,
   signals,
   summarize,
+  triggerLabel,
   validateShow,
   type Fixture,
   type Show,
@@ -68,6 +69,8 @@ export function cueDetails(show: Show) {
     return {
       cue,
       number: index + 1,
+      // There is no preceding GO for the first cue to follow.
+      stackTrigger: index === 0 ? 'GO' : triggerLabel(cue.trigger),
       start: timecode(cue.time),
       length: Number(((show.cues[index + 1]?.time ?? show.duration) - cue.time).toFixed(6)),
       layers,
@@ -357,7 +360,7 @@ function plan(show: Show): string {
   }
 
   const details = cueDetails(show);
-  const cueRows = details.map(({ number, cue, start, length, palettes, layers }) => {
+  const cueRows = details.map(({ number, cue, start, length, palettes, layers, stackTrigger }) => {
     const swatches = palettes
       .map(
         (cols) =>
@@ -365,7 +368,7 @@ function plan(show: Show): string {
       )
       .join('');
     return `<tr>${tag(number)}${no(start)}<td><strong>${esc(cue.name)}</strong><br/>${swatches}</td>${no(num(length))}${no(num(cue.fade))}
-      <td>${layers.map(esc).join('<br/>') || 'No active layers'}</td><td class="oa-p-notes">${esc(cue.notes) || '—'}</td></tr>`;
+      <td>${esc(stackTrigger)}</td><td>${layers.map(esc).join('<br/>') || 'No active layers'}</td><td class="oa-p-notes">${esc(cue.notes) || '—'}</td></tr>`;
   });
   const targets = details.flatMap(({ number, cue, focus }) => {
     const lines: string[] = [];
@@ -383,8 +386,18 @@ function plan(show: Show): string {
         `${num(show.bpm)} BPM`,
         `Grand master ${num(show.master * 100)}%`,
       ]) +
+      '<div class="oa-p-caption">Start and length follow the track. In Live stack, call the first cue with GO. Time and beats count from the previous GO. Follow waits for its fade to finish. Audio triggers need a fresh rise to the threshold.</div>' +
       table(
-        ['Cue', '#Start', 'Look', '#Length s', '#Fade s', 'Active layers and sound input', 'Notes'],
+        [
+          'Cue',
+          '#Start',
+          'Look',
+          '#Length s',
+          '#Fade s',
+          'Live stack',
+          'Active layers and sound input',
+          'Notes',
+        ],
         cueRows,
       ) +
       (targets.length

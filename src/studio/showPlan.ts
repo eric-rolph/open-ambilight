@@ -8,6 +8,7 @@ import {
   groups,
   roles,
   fitToTrack,
+  triggerLabel,
   validateShow,
   type Show,
   type Cue,
@@ -325,6 +326,13 @@ function changes(base: Show, next: Show) {
       compare(e, before, cue);
       layerChanges(e, before, cue);
     }
+    if (before?.trigger || cue.trigger)
+      add(
+        e,
+        i === 0 ? 'Stack trigger · first cue uses manual GO' : 'Stack trigger',
+        before && triggerLabel(before.trigger),
+        triggerLabel(cue.trigger),
+      );
     if (e.fields.length) entries.push(e);
   });
   for (const c of oldCues.values())
@@ -766,7 +774,8 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
           number(c.time) +
           's ' +
           c.layers.length +
-          ' layers',
+          ' layers' +
+          (c.trigger ? ' · Stack ' + triggerLabel(c.trigger) : ''),
       )
     )
       break;

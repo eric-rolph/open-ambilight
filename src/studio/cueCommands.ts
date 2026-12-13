@@ -7,7 +7,9 @@ import {
   patterns,
   resolveMask,
   signals,
+  triggerLabel,
   uid,
+  validateTrigger,
   type Cue,
   type Layer,
   type Show,
@@ -394,6 +396,32 @@ const focusPattern = new RegExp(
 );
 const insertion = new RegExp(`^(?:insert|add)\\s+cue\\s+at\\s+(${timing})(?:\\s+(.+))?$`, 'i');
 
+const timedTrigger = new RegExp('^trigger (time|follow|beats) (' + number + ')$');
+const hitTrigger = new RegExp('^trigger hit (kick|snare|hat|bass) (' + number + ')%$');
+
+// These commands only store the incoming cue's rule. GO here means manual
+// entry, never a request to advance an active stack.
+export function parseCueTrigger(action: string): Cue['trigger'] {
+  const input = lower(action);
+  if (input === 'trigger go') return undefined;
+  const timed = timedTrigger.exec(input);
+  const hit = hitTrigger.exec(input);
+  let rule: NonNullable<Cue['trigger']>;
+  if (timed) rule = { kind: timed[1] as 'time' | 'follow' | 'beats', value: Number(timed[2]) };
+  else if (hit)
+    rule = {
+      kind: 'hit',
+      signal: hit[1] as 'kick' | 'snare' | 'hat' | 'bass',
+      value: Number(hit[2]),
+    };
+  else
+    throw Error(
+      'Try trigger go, trigger time 3.5, trigger follow 0, trigger beats 8 or trigger hit kick 65%.',
+    );
+  validateTrigger(rule);
+  return rule;
+}
+
 export function applyCueCommand(show: Show, line: string, active: number, layer: number): Result | undefined {
   const input = line.trim();
   if (!/^(?:(?:insert|add)\s+)?cues?\b/i.test(input)) return;
@@ -418,6 +446,19 @@ export function applyCueCommand(show: Show, line: string, active: number, layer:
     return insert(show, seconds(copy[1], show.bpm), show.cues[i]);
   }
   const n = count(selected.length, 'cue');
+  if (/^trigger\b/i.test(action)) {
+    const trigger = parseCueTrigger(action);
+    const cues = show.cues.slice();
+    for (const k of selected) {
+      const next = { ...cues[k] };
+      if (trigger) next.trigger = { ...trigger };
+      else delete next.trigger;
+      cues[k] = next;
+    }
+    show.cues = cues;
+    const first = i === 0 && trigger ? ' · Cue 1 still requires manual GO.' : '';
+    return { title: 'Set cue stack trigger', detail: n + ' · ' + triggerLabel(trigger) + first, cueIndex: i };
+  }
   if (/^remove$/i.test(action)) {
     if (i === 0) throw Error('The first cue anchors the show at zero.');
     const deleted = new Set(selected);
@@ -510,7 +551,7 @@ export function applyCueCommand(show: Show, line: string, active: number, layer:
     }
   } else
     throw Error(
-      'Unknown cue action. Try rename, note, fade, hold, move, shift, duplicate, remove, focus, add layer or layer.',
+      'Unknown cue action. Try rename, note, trigger, fade, hold, move, shift, duplicate, remove, focus, add layer or layer.',
     );
   show.cues = cues;
   return { title, detail: `${n} · ${action}`, cueIndex: i, layerIndex };

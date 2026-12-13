@@ -27,6 +27,21 @@ const range = (start: number, duration: number, rate = 24) => ({
 const ns = 'org.openambilight.studio';
 
 describe('OpenTimelineIO visual previews', () => {
+  it('keeps optional live trigger metadata on markers without changing FX import or track time', () => {
+    const s = sample();
+    s.cues[1].trigger = { kind: 'hit', signal: 'snare', value: 40 };
+    s.cues[2].trigger = { kind: 'beats', value: 0.125 };
+    const root = JSON.parse(exportOtio(s));
+    const markers = root.tracks.markers;
+    expect(markers[0].metadata[ns]).not.toHaveProperty('trigger');
+    for (const i of [1, 2]) {
+      expect(markers[i].metadata[ns].trigger).toEqual(s.cues[i].trigger);
+      expect(markers[i].marked_range.start_time.value).toBe(s.cues[i].time * 30);
+    }
+    expect(decode(root).effects).toEqual(s.effects);
+    expect(decode(root)).not.toHaveProperty('cues');
+  });
+
   it('uses a stack of nonoverlapping video rows, real gaps and instantaneous lighting markers', () => {
     const s = sample(),
       root = JSON.parse(exportOtio(s));

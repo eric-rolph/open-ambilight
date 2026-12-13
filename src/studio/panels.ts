@@ -13,6 +13,7 @@ import {
   type Fixture,
   type Layer,
   type Cue,
+  triggerLabel,
 } from './model';
 import { launchModes, type Launch } from './desk';
 import { palettes } from './presets';
@@ -86,7 +87,7 @@ export function layerPanel(l: Layer, idx: number, c: Cue, library: Show['library
     .map((entry, i) => ({ entry, i }))
     .filter(({ entry }) => l.links?.[entry.kind] === entry.id);
   const palette = palettes.findIndex((p) => p.colors.join() === l.colors.join());
-  return `<div class="bar"><h2>${icon('SlidersHorizontal')}Inspector</h2><div class="row">${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'revise')}${btn('layerOptions', 'Ellipsis', '', 'Layer options')}</div></div>
+  return `<div class="bar"><h2>${icon('SlidersHorizontal')}Inspector</h2><div class="row">${btn('stackEdit', 'ListVideo', 'Cue stack', 'Edit incoming triggers and rehearse', 'box')}${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'revise')}${btn('layerOptions', 'Ellipsis', '', 'Layer options')}</div></div>
     <div class="props">
       <div class="heading">${icon('Waves', 18)}${input('layer.name', l.name, 'Layer name')}</div>
       <div class="pair">${field('Effect', select('layer.effect', effects, l.effect, 'Effect'))}${field('Target', select('layer.target', { all: 'All fixtures', ...groups, mask: 'Pick fixtures…' }, l.mask ? 'mask' : l.target, 'Target'))}</div>
@@ -211,7 +212,7 @@ export function cueSheet(s: Show, index: number) {
   return `<div class="sheetheader"><div class="row"><h1>Cue list</h1>${btn('addCue', 'Plus', 'Record cue', 'Record a copy at the playhead', 'primary')}
     ${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'box')}${btn('conduct', 'Music2', 'Show Director', 'Generate from a song', 'box')}${btn('director', 'Sparkles', 'Auto arrange', 'Create cues using the offline director', 'box')}${btn('cueCsv', 'Download', 'Cue sheet', 'Export cue list CSV', 'box')}</div>
     <p>Times are in seconds. Each cue holds an editable layer stack and optional focus positions. Select a cue to rehearse it.</p></div>
-    <div class="table"><table class="cues"><thead><tr>${['Cue', 'Name', 'Start (s)', 'Fade (s)', 'Look', 'Focus', 'Operator / followspot notes', ''].map((s) => `<th>${s}</th>`).join('')}</tr></thead>
+    <div class="table"><table class="cues"><thead><tr>${['Cue', 'Name', 'Start (s)', 'Fade (s)', 'Live trigger', 'Look', 'Focus', 'Operator / followspot notes', ''].map((s) => `<th>${s}</th>`).join('')}</tr></thead>
     <tbody>${s.cues
       .map(
         (
@@ -221,7 +222,7 @@ export function cueSheet(s: Show, index: number) {
       <td>${input('cue.' + i + '.name', c.name, 'Cue name')}</td>
       <td>${i ? input('cue.' + i + '.time', c.time, 'Start time', 0, s.duration, 0.001) : '0.00'}</td>
       <td>${input('cue.' + i + '.fade', c.fade, 'Fade', 0, 120, 0.01)}</td>
-      <td><button data-act="editCue:${i}"><i style="background:${cueColor(c)}"></i>${c.layers.length} layers ${icon('SquarePen', 13)}</button></td>
+      <td>${btn('stackEdit:' + i, null, i ? triggerLabel(c.trigger) : 'GO', 'Edit Live trigger', 'box')}</td><td><button data-act="editCue:${i}"><i style="background:${cueColor(c)}"></i>${c.layers.length} layers ${icon('SquarePen', 13)}</button></td>
       <td>${Object.keys(c.focus).length} stored</td>
       <td><textarea rows="2" data-key="cue.${i}.notes" aria-label="Operator notes" maxlength="4000">${esc(c.notes)}</textarea></td>
       <td>${btn('deleteCue:' + i, 'Trash2', '', 'Delete ' + c.name, '', s.cues.length === 1 ? 'disabled' : '')}</td></tr>`,
@@ -273,7 +274,7 @@ export function live(
   return {
     left: `<div class="bar"><h2>${icon('ListVideo')}Playback</h2>${btn('preflight', 'Check', 'Show check', 'Show check', 'revise')}</div><div class="props"><div class="row">
     ${btn('back', 'SkipBack', '', 'Previous cue', 'box')}${btn('next', 'Play', 'Go', 'Go to next cue', 'primary go')}</div>
-    ${field('Launch cues', select('launch', launchModes, launch, 'Launch cues'))}<small>GO holds a cue. Use Follow to resume timed playback.</small><button class="box" id="pb-view" data-act="playbackToggle">Show timeline</button><div class="pads">${pads}</div></div><div class="props" id="busk">${busk(s, looks)}</div>`,
+    ${btn('stackStart', 'ListVideo', 'Cue stack', 'Wait for GO or use automatic triggers', 'box')}${field('Launch cues', select('launch', launchModes, launch, 'Launch cues'))}<small>GO holds a cue. Use Follow to resume timed playback.</small><button class="box" id="pb-view" data-act="playbackToggle">Show timeline</button><div class="pads">${pads}</div></div><div class="props" id="busk">${busk(s, looks)}</div>`,
     right: `<div class="bar"><h2>${icon('SlidersHorizontal')}Group levels</h2>${btn('resetLevels', 'RotateCcw', '', 'Reset group levels')}</div><div class="props">${faders}</div>
       <div class="props">${btn('palettes', 'Layers', 'Shared palettes', 'Shared palettes (P)', 'box')}<h3>${icon('Music2')}Now playing</h3><strong id="liveCue"></strong><p id="liveNotes"></p>
       ${btn('media', 'Clapperboard', 'Pixel mapping', 'Video or image overlay', 'box')}

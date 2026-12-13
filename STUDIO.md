@@ -112,6 +112,12 @@ Press **P** for [Shared palettes](docs/shared-palettes.md). Choose **Collect rep
 
 In the [Nightfall palette study](https://eric-rolph.github.io/open-ambilight/?show=palettes&at=45.3), select **Vocal mark** and jump to **Q01** under **Linked layers**. Drag the mark to a new position and inspect **Q08**. You can also type `downstage 1.5` in **Quick edit**. The Windows launcher adds **Draft with AI**. Review each suggestion before choosing **Try edit**.
 
+## Call a live show
+
+Try [Nightfall · Curtain call](https://eric-rolph.github.io/open-ambilight/?show=stack). Choose **GO + play** and watch the countdown. Call **Piano solo** at 1:15 and **Bows** at 1:58. The two kick cues wait for a fresh audio hit. **G** takes the standby cue and **H** pauses the stack. **Space** controls the soundtrack independently. Use **Track** to exit the stack and follow the timeline.
+
+In **Cues**, open **Cue stack**. Choose a timing recipe, edit individual links and preview the transitions. The local model can draft timing, names and notes. **Save & rehearse** stages the selected cue in Live. For a rehearsal with a backing track, use **Rec calls** to compare the planned and actual times and apply an ordered take to the timeline. See the [operator guide](docs/cue-stack.md) for trigger behavior, recovery and exports.
+
 ## Rehearse a set list
 
 Press **L** for **Show → Set list**. To rehearse with the [Nightfall · Live set demo](https://eric-rolph.github.io/open-ambilight/?show=setlist&at=45.3), select **Copper sky** and choose **Load in Live**. Open **Cue monitor** in a second window and press Play in Studio. On the last cue, the monitor shows the standby song.

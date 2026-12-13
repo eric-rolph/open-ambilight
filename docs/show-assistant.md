@@ -110,6 +110,22 @@ Use seconds, `0:14.5`, `2 beats` or `8 bars`. A bar has four beats. Set BPM befo
 
 For a look, replace `ACTION` with comma-separated changes such as `cyan, violet, effect aurora, movement wave, travel 70%, signal bass, blend screen`. Use each control once. Choose up to three named or hex colors, or one base color and a harmony. Put structural changes on separate lines.
 
+### Call a live sequence
+
+Each incoming cue has one [Live stack trigger](cue-stack.md). The same commands work in **Cue stack** and **Show assistant**. In a set list, specify the song first with the usual song prefix.
+
+```text
+cue 2-5 trigger follow 1.5
+cue 6 trigger time 3.75
+cue 7 trigger beats 8
+cue 8 trigger hit kick 60%
+cue 9 trigger go
+```
+
+The first cue always needs a manual call. **Time** counts from the previous start. **Follow** waits until that fade ends, then counts the extra seconds. Beat counts track tempo. A hit needs an active input to cross the threshold from below. Use **kick**, **snare**, **hat** or **bass**. Changing a trigger leaves the normal song timeline intact.
+
+In the local stack editor try “Use a follow of 1.5 seconds for cues 2 through 5” or “Wait for the next kick at 60% before cue 5”. Choose **Draft with AI**, inspect the text and use **Preview edits**. This editor accepts changes to triggers, fades, names and notes. For a rig, look, playback or scene edit use the full Show assistant.
+
 ### Share palettes across cues and playbacks
 
 Choose **Examples → Palettes** for a working starting point. A palette holds one family of settings. Link it to any number of cue layers and playback steps. Changing the palette updates those layers together. All other settings stay local.

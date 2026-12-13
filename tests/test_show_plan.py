@@ -22,6 +22,88 @@ def request(brief, context=SUMMARY):
 
 
 class ShowPlanTests(unittest.TestCase):
+    @patch.object(ai, "_complete")
+    def test_incoming_stack_rules_are_exact_saved_settings(self, complete):
+        for brief, expected in [
+            ("Cue 2 trigger go", "cue 2 trigger go"),
+            ("Set cue 2 to manual GO", "cue 2 trigger go"),
+            ("Clear the trigger for cue 2", "cue 2 trigger go"),
+            ("Set cues 2 through 4 to advance after 3.5 seconds", "cue 2-4 trigger time 3.5"),
+            ("Set cue 3 to 2.5 seconds after the previous GO", "cue 3 trigger time 2.5"),
+            ("Make cue 3 follow the previous fade by .5 seconds", "cue 3 trigger follow 0.5"),
+            ("Set cue 3 to follow 0.25 seconds after the previous fade", "cue 3 trigger follow 0.25"),
+            ("Cue current trigger follow 0", "cue current trigger follow 0"),
+            ("Set the drops to trigger after 8 beats", "cue drop trigger beats 8"),
+            ("Cue 4 trigger hit kick 65%", "cue 4 trigger hit kick 65%"),
+            ("Set cue 2 to trigger on a hi-hat at 65.5 percent", "cue 2 trigger hit hat 65.5%"),
+            ('Set cue "First drop" to trigger on snare at 80%', 'cue "First drop" trigger hit snare 80%'),
+            ("Make every cue trigger on bass at 25%", "cue all trigger hit bass 25%"),
+            ("Set cue 3 to 8 beats", "cue 3 trigger beats 8"),
+            ("Use a follow of 1.5 seconds for cues 2 through 5", "cue 2-5 trigger follow 1.5"),
+            ("wait for the next kick at 60% before cue 5", "cue 5 trigger hit kick 60%"),
+            ("Please set a 1.5-second follow on cues 2 to 5.", "cue 2-5 trigger follow 1.5"),
+            ("Make cue 5 wait for the next hi-hat above 50 percent", "cue 5 trigger hit hat 50%"),
+            ("For cues 2-4, use a follow time of 1.25 s", "cue 2-4 trigger follow 1.25"),
+            ("Use manual GO for cues 2-4", "cue 2-4 trigger go"),
+            ("Use a 60% snare trigger before cue 4", "cue 4 trigger hit snare 60%"),
+            ("Wait 8 beats before cue 2", "cue 2 trigger beats 8"),
+            ("Wait 2 seconds before cue 3", "cue 3 trigger time 2"),
+            ('Use a follow of 2 seconds for cue "Cues 2 through 5"', 'cue "Cues 2 through 5" trigger follow 2'),
+        ]:
+            with self.subTest(brief=brief):
+                complete.return_value = {"commands": [expected]}
+                self.assertEqual(ai.direct(request(brief)), complete.return_value)
+                schema = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]["properties"]["commands"]
+                self.assertEqual(schema["maxItems"], 1)
+                pattern = schema["items"]["pattern"]
+                self.assertTrue(re.fullmatch(pattern, json.dumps(expected)[1:-1]))
+                self.assertFalse(re.fullmatch(pattern, "cue 2 go"))
+                self.assertFalse(re.fullmatch(pattern, "cue 2 layer lead kick"))
+
+    @patch.object(ai, "_complete")
+    def test_spoken_stack_scope_and_condition_cannot_be_partial_or_substituted(self, complete):
+        for brief in [
+            "Wait for the next kick before cue 5",
+            "Wait for the next kick at 60 before cue 5",
+            "Wait for the next kick at 60%",
+            "Wait for the next bass at 101% before cue 4",
+            "Wait for a hi-hat at 0% before cue 4",
+            "Wait for the next snare at 70% before cue 0",
+            "Wait for the next kick at 60% before cue 2 then trigger cue 3",
+            "Use a follow of 1.5 seconds for cues 2 through 5 and 7",
+            "Use a follow of 1.5 seconds for cues 5 through 2",
+            "Use a follow of 1.5 seconds for cues 2 through 513",
+            "Use a follow of 1.5 seconds for cues 2 through 5 and remove cue 3",
+            "Use a follow of -1 seconds on cue 2",
+        ]:
+            with self.subTest(brief=brief), self.assertRaises(ValueError):
+                ai.direct(request(brief))
+        complete.assert_not_called()
+        for wrong in ["cue 2 trigger follow 1.5", "cue 2-5 trigger time 1.5", "cue 2-6 trigger follow 1.5",
+                      "cue 2-5 trigger follow 1.25", "cue 2-5 trigger follow 1.5\ncue 4 trigger go"]:
+            with self.subTest(line=wrong), self.assertRaises(ai.ModelError):
+                complete.return_value = {"commands": [wrong]}
+                ai.direct(request("Use a follow of 1.5 seconds for cues 2 through 5"))
+
+    @patch.object(ai, "_complete")
+    def test_never_accepts_launches_or_substitutes_other_cue_actions(self, complete):
+        for brief in [
+            "Trigger cue 2", "Go cue 2 now", "Fire the next cue", "Launch cue 3", "Cue 2 GO",
+            "Cue 2 trigger go now", "Cue 2 trigger time 0.049", "Cue 2 trigger follow -1",
+            "Cue 2 trigger time 7201", "Cue 3 trigger follow 7200.1", "Cue 2 trigger beats 0.12",
+            "Cue 3 trigger beats 1025", "Cue 4 trigger hit snare 0%", "Cue 4 trigger hit bass 101%",
+            "Cue 4 trigger hit kick 60", "Cue 4 trigger hit treble 80%", "Cue 4 trigger hit kick 80% and launch",
+            "Set every cue to trigger after 8 beats then go", "Cue 4 trigger time 3; cue 4 GO",
+        ]:
+            with self.subTest(brief=brief), self.assertRaises(ValueError):
+                ai.direct(request(brief))
+        complete.assert_not_called()
+        for wrong in ["cue 4 trigger hit bass 65%", "cue 4 trigger hit kick 66%", "cue all trigger hit kick 65%",
+                      "cue 4 trigger go", "cue 4 layer lead kick", "cue 4 go", "cue 4 trigger hit kick 65%\ngo"]:
+            with self.subTest(result=wrong), self.assertRaises(ai.ModelError):
+                complete.return_value = {"commands": [wrong]}
+                ai.direct(request("Set cue 4 to trigger on the kick at 65%"))
+
     @patch.object(ai, "HTTPConnection")
     def test_loopback_structured_plan_and_followup(self, connect):
         lines = ["bpm 155", "master 60%", "cue 3 fade 2"]
@@ -401,6 +483,30 @@ class SetListPlanTests(unittest.TestCase):
     context = 'Setlist v1\n' + json.dumps({
         "count": 3, "names": ["Overture", "Long night", "Closing song"], "palettes": ["Arctic", "Ice Blue"]
     })
+
+    @patch.object(ai, "_complete")
+    def test_same_stack_grammar_inside_resolved_song_scopes(self, complete):
+        for brief, line in [
+            ("Set the drops in every song to trigger on a kick at 65%", "song all cue drop trigger hit kick 65%"),
+            ("Set cue 3 in song 2 to follow the previous fade by .5 seconds", "song 2 cue 3 trigger follow 0.5"),
+            ('Set cue 2 in song "Long night" to trigger after 8 beats', 'song "Long night" cue 2 trigger beats 8'),
+            ("For songs 1 to 3, set cue 4 to manual GO", "song 1-3 cue 4 trigger go"),
+            ("song 2 cue 2-4 trigger time 3.5", "song 2 cue 2-4 trigger time 3.5"),
+            ("Use a follow of 0.85 seconds for cues 2 through 5 in every song", "song all cue 2-5 trigger follow 0.85"),
+            ("Wait for the next kick at 60% before cue 5 in song 2", "song 2 cue 5 trigger hit kick 60%"),
+        ]:
+            with self.subTest(brief=brief):
+                complete.return_value = {"commands": [line]}
+                self.assertEqual(ai.direct(request(brief, self.context)), complete.return_value)
+                complete.return_value = {"commands": ["song all end next"]}
+                with self.assertRaises(ai.ModelError):
+                    ai.direct(request(brief, self.context))
+        complete.reset_mock()
+        for brief in ["Trigger cue 1 in song 2", "song 2 cue current trigger time 3", "song all cue 3 go",
+                      "Set cue 2 in every song to trigger on a kick at 105%"]:
+            with self.subTest(brief=brief), self.assertRaises(ValueError):
+                ai.direct(request(brief, self.context))
+        complete.assert_not_called()
 
     @patch.object(ai, "_complete")
     def test_order_metadata_and_lighting_commands(self, complete):

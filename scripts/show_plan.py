@@ -494,8 +494,105 @@ def _single_layer_command(brief):
         return scope + look
 
 
+def _stack_command(brief, *, in_set=False):
+    """Recognize a stored condition in full. No syntax for advancing a desk."""
+    text = brief.strip().rstrip(".!").strip().replace("“", '"').replace("”", '"')
+    # Normalize ranges only outside quoted cue names.
+    text = re.sub(r'"[^"]*"|\bcues #?(\d+) (?:through|to) #?(\d+)\b',
+                  lambda m: m[0] if not m[1] else "cue " + m[1] + "-" + m[2], text, flags=re.I)
+    names = re.sub(r'"[^"]*"', '', text.lower())
+    intent = re.search(r"\b(?:triggers?|follow|go|wait|after (?=\d)|hit (?:kick|snare|hat|bass))\b", names)
+    if re.search(r"\b(?:go|fire|launch|trigger|play|run|start|recall) (?:the )?(?:next |previous )?cue\b", names):
+        raise ValueError("Set a cue's saved trigger. Live cue actions are unavailable.")
+    if not intent and not re.search(r"\b(?:cues?|drops?|finales?)\b", names):
+        return
+    number = r"(?P<n>(?:[0-9]{1,6}(?:\.[0-9]+)?|\.[0-9]+))"
+    sec = r"(?:\s*(?:seconds?|secs?|s))?"
+    signal = r"(?P<signal>kick|snare|hat|hi[- ]?hat|bass)"
+    scope = (r"(?:cues? #?(?P<cue>" + CUE + r")|(?:all|each|every) cues?|"
+             r"(?:(?:all|each|every) )?(?P<section>intro|groove|build|suspense|drop|breakdown|finale|outro)s?(?: cues?)?)")
+    # Parse a trailing scope as a whole. Never scan for just the last cue
+    # number inside a request containing extra instructions or other targets.
+    if intent and not re.match(r"^(?:please )?(?:clear|reset)\b", names):
+        trailing = re.fullmatch(
+            r"(?:please )?(?:(?:use|set|apply|add|configure|require) )?(?P<condition>.+?) "
+            r"(?:for|before|on|to) (?:the )?(?P<scope>" + scope + ")", text, re.I)
+        leading = re.fullmatch(
+            r"(?:please )?(?:for|on|before) (?:the )?(?P<scope>" + scope + r"),? (?:use )?(?P<condition>.+)", text, re.I)
+        addressed = trailing or leading
+        if addressed:
+            text = "set " + addressed["scope"] + " " + addressed["condition"]
+    target = re.fullmatch(
+        r"(?:please )?(?:(?P<verb>set|change|make|have|give|program|configure|reset|clear) )?(?:the )?"
+        r"(?P<field>(?:stack )?trigger (?:for|of|on) (?:the )?)?" + scope +
+        r"(?:['’]s)?(?: +(?P<action>.+))?", text, re.I)
+    if target:
+        selector = target["cue"] or target["section"] or "all"
+        if not selector.startswith('"'):
+            selector = selector.lower()
+        if intent and selector[0].isdigit():
+            bounds = [int(n) for n in selector.split("-")]
+            if bounds[-1] > 512 or bounds[0] > bounds[-1]:
+                raise ValueError("Choose an ascending range of cues from 1 to 512.")
+        edit = (target["action"] or "").lower()
+        clear = (target["verb"] or "").lower() in ("clear", "reset")
+        edit = re.sub(r"^(?:should |to )?(?:use |have )?(?:a )?", "", edit)
+        field = target["field"] or re.match(r"(?:stack )?trigger\b", edit)
+        edit = re.sub(r"^(?:stack )?trigger(?: to)? ", "", edit)
+        if in_set and selector == "current":
+            raise ValueError("Use an explicit cue or section across songs.")
+        prefix = "cue " + selector + " trigger "
+        if clear and field and edit in ("", "trigger", "stack trigger"):
+            return prefix + "go"
+        if not clear and (edit in ("manual go", "manual") or (field and edit == "go")):
+            return prefix + "go"
+        if not clear:
+            if target["verb"] or field:
+                edit = re.sub(r"^(?:auto[- ]?)?(?:advance|go) ", "", edit)
+            if edit in ("follow the previous fade", "after the previous fade", "follow the fade"):
+                return prefix + "follow 0"
+            previous = r"(?:the )?(?:(?:previous|last) (?:cue['’]s )?)?"
+            fade = previous + r"fade(?: (?:ends|finishes|completes))?"
+            percent = r"\s*(?:%|percent)"
+            for kind, rule, low, high in [
+                ("hit", r"(?:hit |(?:on|wait for) (?:(?:a|the) )?(?:next )?)" + signal +
+                 r"(?: hit)? (?:at |above |at least )?" + number + percent, 1, 100),
+                ("hit", number + percent + " " + signal + r" (?:hit )?trigger", 1, 100),
+                ("hit", signal + r" (?:hit )?trigger (?:of |at )?" + number + percent, 1, 100),
+                ("beats", r"beats " + number, .125, 1024),
+                ("beats", r"(?:after |in |wait )?" + number + r" beats?", .125, 1024),
+                ("beats", number + r"[- ]beats? trigger", .125, 1024),
+                ("follow", r"follow(?: time)? (?:(?:by|after|of) )?" + number + sec + r"(?: after " + fade + r")?", 0, 7200),
+                ("follow", number + r"[- ](?:seconds?|secs?|s) follow", 0, 7200),
+                ("follow", r"follow " + fade + r" by " + number + sec, 0, 7200),
+                ("follow", r"(?:wait )?" + number + sec + r" after " + fade, 0, 7200),
+                ("time", r"(?:time |after |in |wait )" + number + sec, .05, 7200),
+                ("time", number + r"[- ](?:seconds?|secs?|s) (?:delay|time trigger)", .05, 7200),
+                ("time", number + sec + r" (?:after|from) " + previous + r"go", .05, 7200),
+            ]:
+                match = re.fullmatch(rule, edit)
+                if not match:
+                    continue
+                value = match["n"]
+                if not low <= float(value) <= high:
+                    raise ValueError(f"Use a {kind} trigger value from {low} to {high}.")
+                if value.startswith("."):
+                    value = "0" + value
+                if kind == "hit":
+                    band = "hat" if match["signal"].endswith("hat") else match["signal"]
+                    return prefix + "hit " + band + " " + value + "%"
+                return prefix + kind + " " + value
+    if intent and (re.search(r"\b(?:cues?|triggers?|wait|follow)\b", names) or target):
+        raise ValueError("Specify one saved cue trigger, for example cue 3 trigger follow 0.5.")
+
+
 def _grammar(brief, context):
     previous = context.partition("\nPrevious draft:\n")[2]
+    stack = _stack_command(brief)
+    if stack:
+        if previous:
+            raise ValueError("Add a trigger as a command line or start a separate trigger draft.")
+        return "^" + _literal_pattern(stack) + "$", "Return only this saved cue setting:\n" + stack, 1, None
     if not previous:
         exact = _single_layer_command(brief)
         if exact:
@@ -767,7 +864,7 @@ def _setlist_line(raw, context):
     if re.match(r"(?:please )?(?:move|put|place|reorder)\b", text, re.I):
         text = re.sub(r"\b(?:at|to) (?:the )?(?:start|front)(?: of (?:the )?set ?list)?$", "to first", text, flags=re.I)
     low = text.lower()
-    if (not low or re.search(r"\b(?:except|without|never|don't|do not|art[- ]?net|dmx|trigger|send|"
+    if (not low or re.search(r"\b(?:except|without|never|don't|do not|art[- ]?net|dmx|send|"
                              r"executor|playback|fixture|blackout|connect|output|patch|record|launch|"
                              r"fire|start|stop|run|play|delete|remove|load|import|export)\b", low)):
         raise ValueError("Use set list design edits only. Playback and device commands are unavailable.")
@@ -789,13 +886,19 @@ def _setlist_line(raw, context):
                        r"\1 \2,\3", lower)
         lower = re.sub(r"(?<=\d),\s+(?=\d)", ",", lower)
     ref = re.search(r'\b(?:songs?|tracks?|entries|entry)\s+#?(' + SONG + r')(?=$|[\s,.])', lower)
-    words = re.search(r"\b(all|every|each|" + "|".join(ORDINALS) + r") (?:the )?(?:songs?|tracks?|entries|entry)\b", low)
+    words = re.search(r"\b(all|every|each|" + "|".join(ORDINALS) + r") (?:the )?(?:songs?|tracks?|entries|entry)\b", lower)
     if words and (not ref or words.start() < ref.start()):
         scope = ORDINALS.get(words[1], "all")
+        selected = words
     elif ref:
         scope = ref[1]
+        selected = ref
     else:
         raise ValueError("Choose a song number, a song range or all songs.")
+    # Remove just the resolved song selector, not cue numbers in the same
+    # sentence. The remaining clause must be a complete trigger edit.
+    left = re.sub(r"\b(?:in|across|on|for|of|throughout) (?:the )?$", "", lower[:selected.start()])
+    clause = (left.rstrip(" ,") + " " + lower[selected.end():].lstrip(" ,")).strip()
     by_title = scope.startswith('"')
     if by_title:
         # Preserve the title in the command. Only Studio knows the order and
@@ -810,6 +913,9 @@ def _setlist_line(raw, context):
     elif any(int(n) > 128 for n in re.findall(r"\d+", scope)):
         raise ValueError("Use song positions from 1 to 128.")
     prefix = "song " + scope + " "
+    stack = _stack_command(clause, in_set=True)
+    if stack:
+        return prefix + _literal_pattern(stack)
     single = by_title or (scope != "all" and not re.search("[-,]", scope))
     def one():
         if not single:

@@ -86,7 +86,7 @@ export function exportOtio(show: Show, rate = 30): string {
     marked_range: range(cue.time, 0),
     color: 'BLUE',
     comment: '',
-    metadata: { [namespace]: { number: i + 1, fade: cue.fade } },
+    metadata: { [namespace]: { number: i + 1, fade: cue.fade, trigger: cue.trigger } },
   }));
   const text = JSON.stringify({
     OTIO_SCHEMA: 'Timeline.1',

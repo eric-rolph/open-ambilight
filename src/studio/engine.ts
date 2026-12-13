@@ -43,6 +43,7 @@ export interface Playback {
   time: number;
   /** Seconds since live recall, independent of the timeline position. */
   cueAge?: number;
+  previousAge?:number;
   /** Monotonic seconds during playback. Omit for instantaneous focus inspection. */
   motionTime?: number;
   audio: AudioAnalysisFrame;

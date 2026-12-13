@@ -925,8 +925,9 @@ export class Stage {
   private ruler(f: Fixture, b: Uint8Array, selected: boolean) {
     const g = this.g,
       n = f.ledCount;
+    const rail=this.h>=375&&this.w>260?70:0;
     const width = Math.max(1, this.w * 0.89),
-      height = Math.max(1, this.h - 154);
+      height = Math.max(1, this.h - 154-rail);
     const budget = Math.min(n, Math.max(1, Math.floor((width * height) / 30)));
     let columns = Math.min(budget, Math.max(1, Math.round(Math.sqrt((budget * width) / height))));
     for (let j = 0; j < 4; j++) {
@@ -942,9 +943,37 @@ export class Stage {
     const rows = Math.ceil(budget / columns);
     const pitch = Math.min(78, width / columns, height / rows);
     const start = (this.w - pitch * columns) * 0.5,
-      top = (this.h - pitch * rows) * 0.5 + 10;
+      top = (this.h - pitch * rows+rail) * 0.5 + 10;
     const gap = Math.min(4, pitch * 0.075);
     g.save();
+    if(rail){
+      // Present the physical order as one unbroken run above the address grid.
+      const left=(this.w-width)/2,y=top-55,count=Math.min(n,Math.floor(width),512);
+      const wash=g.createLinearGradient(left,0,left+width,0);
+      for(let i=0;i<count;i++){
+        const offset=i/Math.max(1,count-1);
+        wash.addColorStop(offset,color(b,Math.round(offset*(n-1))*3));
+      }
+      g.save();
+      g.font='11px "Inter Variable", sans-serif';
+      g.fillStyle='#a8b3c7';g.textAlign='left';
+      g.fillText('01  →  Strip order',left,y-18);g.textAlign='right';
+      g.fillText(String(n),left+width,y-18);
+      g.fillStyle=wash;
+      for(const [spread,alpha] of [[16,.035],[11,.05],[7,.09],[4,.14],[2,.23]]){
+        g.globalAlpha=alpha;
+        g.fillRect(left,y-spread,width,spread*2);
+      }
+      g.globalAlpha=1;
+      const dx=width/count;
+      if(dx<3)g.fillRect(left,y-3,width,6);
+      else for(let i=0;i<count;i++){
+        g.fillStyle=color(b,Math.round((i*(n-1))/Math.max(1,count-1))*3);
+        g.fillRect(left+i*dx,y-3,dx-1,6)
+      }
+      this.hits.push({f,p:{x:24,y}});
+      g.restore();
+    }
     g.fillStyle = selected ? '#d6c3ff' : '#cfd3e3';
     g.font = '12px "Inter Variable", sans-serif';
     g.textAlign = 'left';

@@ -34,6 +34,26 @@ function set() {
 }
 
 describe('Set list planning', () => {
+  it('drafts stack rules for matching sections and leaves the set transport and saved shows alone', () => {
+    const base = set();
+    base.items[1].show.cues[3].name = 'Spoken bridge';
+    const prior = structuredClone(base);
+    const { list, moments } = buildSetPlan(base, 'song all cue drop trigger hit kick 65%');
+    expect(moments).toEqual([0, 2].map((i) => ({ song: base.items[i].id, cue: 3 })));
+    expect(list.items[1]).toEqual(base.items[1]);
+    for (const i of [0, 2]) {
+      expect(list.items[i].show.cues[3].trigger).toEqual({ kind: 'hit', signal: 'kick', value: 65 });
+      expect(list.items[i].show.take).toEqual(base.items[i].show.take);
+      expect(list.items[i].end).toBe(base.items[i].end);
+    }
+    expect(buildSetPlan(list, 'song 1,3 cue 4 trigger go').list).toEqual(base);
+    const draft = buildSetPlan(base, 'song 2 cue 2-3 trigger time 3.5\nsong 3 cue 4 trigger follow 0');
+    expect(draft.moments).toHaveLength(3);
+    expect(base).toEqual(prior);
+    for (const action of ['current trigger time 2', '2 go', '2 trigger hit kick 200%', '2 trigger go now'])
+      expect(() => buildSetPlan(base, 'song 1 cue 3 trigger beats 4\nsong all cue ' + action)).toThrow();
+  });
+
   it.each(stories.map((story, i) => [story.name, i] as const))(
     'previews every section of %s and keeps the original times',
     (_name, i) => {

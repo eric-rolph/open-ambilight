@@ -13,6 +13,26 @@ const first = { cue: 0, layer: 0, fixture: -1 };
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Show assistant preview and approval', () => {
+  it('reviews stack rules at the incoming cue, including clearing a threshold to manual GO', () => {
+    const s = createShow();
+    s.cues[2].trigger = { kind: 'hit', signal: 'hat', value: 65.25 };
+    const reset = buildPlan(s, first, 'cue 3 trigger go');
+    expect(reset.position.cue).toBe(2);
+    expect(reset.changes).toHaveLength(1);
+    expect(reset.changes[0]).toMatchObject({
+      type: 'cue',
+      cue: 2,
+      fields: [{ label: 'Stack trigger', before: 'Hi-hat 65.25%', after: 'GO' }],
+    });
+    expect(reset.show.cues[2]).not.toHaveProperty('trigger');
+    const plan = buildPlan(s, first, 'cue 2 trigger follow 0.25\ncue 3 trigger beats .125');
+    expect(plan.changes.map((c) => c.fields[0].after)).toEqual(['Follow + 0.25 s', '0.125 beats']);
+    expect(planContext(plan.show, first, '')).toContain('Stack 0.125 beats');
+    expect(() => buildPlan(s, first, 'cue 3 trigger hit hat 65.25%')).toThrow(/unchanged/);
+    expect(() => buildPlan(s, first, 'cue 3 trigger go\ncue 2 trigger beats 0')).toThrow();
+    expect(s.cues[2].trigger?.kind).toBe('hit');
+  });
+
   it('warns about linked optics against the final draft without enabling playback motion', () => {
     const s = createShow();
     const draft = (suffix = '') =>

@@ -17,6 +17,7 @@ type Host = {
   live: () => boolean;
   available: () => boolean;
   editable: () => void;
+  stackControls:()=>string;
   followable: () => boolean;
   delay: () => number;
   dirty: () => void;
@@ -201,6 +202,7 @@ export class PlaybackDesk {
     byId('studio').classList.toggle('has-playbacks', show);
     this.updateToggle();
     if (!show) return;
+    const calls=h.stackControls();
     el.innerHTML = `<div class="pb-sidebar">
     <div>${button('prev', 'Previous playback page', 'ChevronRight')}<select id="pb-pages" aria-label="Playback page">${Array.from(
       { length: 8 },
@@ -209,10 +211,13 @@ export class PlaybackDesk {
         return `<option value="${i + 1}" ${i + 1 === this.page ? 'selected' : ''}>${i + 1 === this.page ? 'Page ' + pad(this.page) + ' / 8' : pad(i + 1) + ' · ' + esc(xs[0]?.name.slice(0, 21) ?? 'Empty')}</option>`;
       },
     ).join('')}</select>${button('next', 'Next playback page', 'ChevronRight')}</div>
-    <div>${button('build', 'Design a playback page', 'LayoutGrid', 'Build page')}${button('sheet', 'Edit recorded events', 'ListVideo')}</div>
-    <div>${button('record', 'Record playback actions', 'Circle', 'Rec')}${button('replay', 'Replay from here · Shift to restart', 'Play', 'Replay')}</div>
+    ${calls}<div ${calls?'class="pb-no-stack"':''}>${button('build', 'Design a playback page', 'LayoutGrid', 'Build page')}${button('sheet', 'Edit recorded events', 'ListVideo')}</div>
+    <div ${calls?'class="pb-no-stack"':''}>${button('record', 'Record playback actions', 'Circle', 'Rec')}${button('replay', 'Replay from here · Shift to restart', 'Play', 'Replay')}</div>
     <div>${button('clear', 'Release all pages (Esc)', 'CircleOff', 'Release all')}<small id="pb-count"></small></div>
   </div><div class="pb-bank">${Array.from({ length: 8 }, (_, i) => tile(this.nth(i + 1), this.slot(this.nth(i + 1)))).join('')}</div>`;
+    if(calls) for(const edit of el.querySelectorAll<HTMLButtonElement>('[data-pb="edit"]')){
+       edit.disabled=true;edit.title='Exit Cue stack to edit playback programming';
+    }
     this.paint(this.rehearsing ? h.time() : now(), true);
   }
   private paint(t: number, force = false) {

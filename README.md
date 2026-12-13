@@ -1,5 +1,7 @@
 # Open Ambilight Studio 6
 
+[Call Nightfall · Curtain call](https://eric-rolph.github.io/open-ambilight/?show=stack) with **GO + play**. Let a fresh kick take the drop. Call the piano break at 1:15 and the bows at 1:58. [Program a cue stack](docs/cue-stack.md), record a rehearsal and use the called times on your timeline. Try the same score on a [120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=stack&rig=strip) or [400-fixture festival rig](https://eric-rolph.github.io/open-ambilight/?show=stack&rig=festival).
+
 [Rehearse Nightfall · Live set](https://eric-rolph.github.io/open-ambilight/?show=setlist&at=45.3). Compare two arrangements of the same track with a silent changeover between them. Press **L** in Studio to [build a set list](docs/set-lists.md) from music files or saved shows.
 
 [Try shared palettes](https://eric-rolph.github.io/open-ambilight/?show=palettes&at=45.3). Change **Electric horizon** across two musical peaks and two playback slots, or drag **Vocal mark** to refocus eight moving heads. Press **P** in any Studio show to [build a palette library](docs/shared-palettes.md).

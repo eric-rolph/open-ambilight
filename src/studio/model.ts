@@ -137,7 +137,45 @@ export interface Layer {
   blend: keyof typeof blends;
   phaser: ConcertPhaserId;
 }
+/** Optional incoming Live stack trigger. Omission is a manual GO. */
+export type CueTrigger =
+  | { kind: 'time' | 'follow' | 'beats'; value: number }
+  | { kind: 'hit'; value: number; signal: 'kick' | 'snare' | 'hat' | 'bass' };
+
+export function validateTrigger(t: unknown): asserts t is CueTrigger {
+  if (!t || typeof t !== 'object' || Array.isArray(t) || Object.getPrototypeOf(t) !== Object.prototype)
+    throw Error('Choose a valid cue trigger.');
+  const { kind, value, signal } = t as Record<string, unknown>;
+  const keys = Object.keys(t);
+  if (
+    !keys.includes('value') ||
+    !keys.includes('kind') ||
+    keys.length !== (kind === 'hit' ? 3 : 2) ||
+    (kind === 'hit' && !keys.includes('signal'))
+  )
+    throw Error('Unexpected cue trigger fields.');
+  if (kind === 'time' && numberIn(value, 0.05, 7200)) return;
+  if (kind === 'follow' && numberIn(value, 0, 7200)) return;
+  if (kind === 'beats' && numberIn(value, 0.125, 1024)) return;
+  if (
+    kind === 'hit' &&
+    numberIn(value, 1, 100) &&
+    (signal === 'kick' || signal === 'snare' || signal === 'hat' || signal === 'bass')
+  )
+    return;
+  throw Error('Use 0.05–7200 s from GO, 0–7200 s after fade, 0.125–1024 beats or a 1–100% hit threshold.');
+}
+export function triggerLabel(t?: CueTrigger) {
+  if (!t) return 'GO';
+  if (t.kind === 'follow') return t.value ? 'Follow + ' + t.value + ' s' : 'Follow';
+  if (t.kind === 'time') return 'Time ' + t.value + ' s';
+  if (t.kind === 'hit')
+    return { kick: 'Kick', snare: 'Snare', hat: 'Hi-hat', bass: 'Bass' }[t.signal] + ' ' + t.value + '%';
+  return t.value + (t.value === 1 ? ' beat' : ' beats');
+}
+
 export interface Cue {
+  trigger?: CueTrigger;
   id: string;
   name: string;
   time: number;
@@ -254,6 +292,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     xs.every((x) => stringIn(x.id, 128)) && new Set(xs.map((x) => x.id)).size === xs.length;
   if (!unique(s.cues)) throw Error('Duplicate or invalid cue ID.');
   s.cues.forEach((c, i) => {
+    if (c.trigger !== undefined) validateTrigger(c.trigger);
     if (
       !stringIn(c.name) ||
       !numberIn(c.time, 0, s.duration) ||

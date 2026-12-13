@@ -34,6 +34,35 @@ function fakePrinter() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Crew paperwork', () => {
+  it('prints and exports the same effective stack calls without changing track timings', () => {
+    const p = fakePrinter();
+    const show = sample();
+    show.cues[0].trigger = { kind: 'time', value: 42 };
+    show.cues[1].trigger = { kind: 'time', value: 1.125 };
+    show.cues[2].trigger = { kind: 'follow', value: 0 };
+    show.cues[3].trigger = { kind: 'follow', value: 2 };
+    show.cues[4].trigger = { kind: 'beats', value: 3.5 };
+    show.cues[5].trigger = { kind: 'hit', signal: 'hat', value: 72 };
+    const csv = exportCueCsv(show).split('\r\n');
+    expect(csv[0]).toMatch(/Notes,Live stack$/);
+    expect(csv[2]).toContain('00:00:15.125');
+    printPlan(show);
+    for (const [i, call] of [
+      'GO',
+      'Time 1.125 s',
+      'Follow',
+      'Follow + 2 s',
+      '3.5 beats',
+      'Hi-hat 72%',
+      'GO',
+    ].entries()) {
+      expect(csv[i + 1].endsWith(',"' + call + '"')).toBe(true);
+      expect(p.root.innerHTML).toContain('<td>' + call + '</td>');
+    }
+    expect(p.root.innerHTML).not.toContain('Time 42 s');
+    p.finish();
+  });
+
   it('exports timings, fades, active palettes, focus references and escaped multi-line notes', () => {
     const show = sample();
     const csv = exportCueCsv(show);

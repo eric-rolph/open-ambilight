@@ -82,7 +82,7 @@ export function exportCsv(fixtures: readonly Fixture[]): string {
 /** Cue report for the stage manager. Fixture numbers refer to the patch sheet. */
 export function exportCueCsv(show: Show): string {
   validateShow(show);
-  const rows = cueDetails(show).map(({ number, start, length, cue, layers, palettes, focus }) =>
+  const rows = cueDetails(show).map(({ number, start, length, cue, layers, palettes, focus, stackTrigger }) =>
     [
       show.name,
       number,
@@ -97,12 +97,13 @@ export function exportCueCsv(show: Show): string {
       palettes.map((colors) => colors.join(' ')).join('\n'),
       focus.join('\n'),
       cue.notes,
+      stackTrigger,
     ]
       .map(cell)
       .join(','),
   );
   const header =
-    'Show,Cue,Look,Start,Start (s),Length (s),Fade (s),BPM,Master (%),Active layers,Palettes,Recorded focus (No. pan / tilt),Notes';
+    'Show,Cue,Look,Start,Start (s),Length (s),Fade (s),BPM,Master (%),Active layers,Palettes,Recorded focus (No. pan / tilt),Notes,Live stack';
   return '\uFEFF' + [header, ...rows, ''].join('\r\n');
 }
 
