@@ -41,8 +41,11 @@ interface Metadata {
 }
 
 export function rollOf(basis: number[]) {
-  // If U points straight upstage, read roll from the projected W axis instead.
-  const angle = basis[0] || basis[2] ? Math.atan2(-basis[2], basis[0]) : Math.atan2(basis[6], basis[8]);
+  // A rotated parent and a rounded local matrix can leave a tiny U
+  // projection even when the fixture points straight upstage. Read W
+  // in that case so serialization noise cannot flip the roll by 180°.
+  const endOn = Math.hypot(basis[0], basis[2]) <= Math.abs(basis[1]) * 1e-11;
+  const angle = endOn ? Math.atan2(basis[6], basis[8]) : Math.atan2(-basis[2], basis[0]);
   return round(angle / RAD);
 }
 

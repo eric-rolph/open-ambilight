@@ -150,6 +150,29 @@ describe('MVR source revisions', () => {
     expect(reviseMvr(result.bytes!, turn.fixtures, venue).changes).toEqual([]);
   });
 
+  it('preserves roll through vendor rounding with a fixture turned directly upstage', () => {
+    const xml = strFromU8(unzipSync(plot().bytes)[scene]).replace(
+      group,
+      '{0.5,-0.8660254037844386,0}{-0.8660254037844386,-0.5,0}{0,0,-1}{40,50,3000}',
+    );
+    const bytes = zipSync({ [scene]: strToU8(xml), ...resources });
+    const fixtures = importMvrForStudio(bytes, venue).fixtures;
+    const f = fixtures[0];
+    const bar = {
+      ...createPiece('truss', venue),
+      x: f.x * venue.width,
+      y: (1 - f.y) * venue.height,
+      z: f.depth * venue.depth,
+      hung: [f.id],
+    };
+    const show = { ...createShow(), venue, fixtures, set: [bar] };
+    const turn = moveHung(show, [{ ...bar, yaw: -60 }]);
+    const result = reviseMvr(bytes, turn.fixtures, venue);
+    const [edited] = importMvrForStudio(result.bytes!, venue).fixtures;
+    expect(Math.abs(turn.fixtures[0].rotation)).toBeCloseTo(180);
+    expect(Math.abs(edited.rotation)).toBeCloseTo(180);
+  });
+
   it('updates an existing fixture matrix, name and patch once, leaving its sibling untouched', () => {
     const { bytes, fixtures } = plot();
     Object.assign(fixtures[1], { name: 'Deck wash', x: 0.4, dmxChannel: 75 });
