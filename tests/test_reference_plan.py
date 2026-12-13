@@ -43,8 +43,104 @@ def request(brief="", count=2):
     }
 
 
+def color_request():
+    data = request("A blue opening. Bring back the ice on the final look.")
+    data["mode"] = "color"
+    for n, frame in zip((2, 16), data["frames"]):
+        frame.update(number=n, palette=["#000000", "#22ddff", "#FFCCBB"])
+    return data
+
+
 @patch.object(ai, "_complete")
 class TestReferencePlan(unittest.TestCase):
+    def test_palette_direction_tracks_original_frames_across_gaps(self, complete):
+        complete.return_value = {"f16": "ice", "f2": "blue"}
+        data = color_request()
+        result = ai.direct(data, override="custom-provider")
+        self.assertEqual(
+            result,
+            {"colors": [{"n": 2, "choice": "blue"}, {"n": 16, "choice": "ice"}]},
+        )
+        payload = complete.call_args.args[0]
+        self.assertEqual(payload["model"], "custom-provider")
+        body = json.loads(payload["messages"][1]["content"])
+        self.assertEqual(body["brief"], data["brief"])
+        self.assertEqual(list(body["frames"]), ["f2", "f16"])
+        self.assertEqual(
+            body["frames"]["f16"],
+            [2.5, 34, 50, False, "#ffee66", data["frames"][1]["palette"]],
+        )
+        fmt = payload["response_format"]["json_schema"]
+        self.assertTrue(fmt["strict"])
+        schema = fmt["schema"]
+        self.assertFalse(schema["additionalProperties"])
+        self.assertEqual(schema["required"], ["f2", "f16"])
+        for key in schema["required"]:
+            choices = schema["properties"][key]["enum"]
+            self.assertEqual(len(set(choices)), 22)
+            self.assertTrue({"source", "keep", "rainbow", "limePink", "cyanAmber"} <= set(choices))
+
+    def test_literal_colors_are_pinned_only_for_complete_directives(self, complete):
+        for brief, pair in [
+            ("Look 2 blue, look 16 gold", ["blue", "gold"]),
+            ("Only frame #16 red", ["keep", "crimson"]),
+            ("All rainbow", ["rainbow", "rainbow"]),
+        ]:
+            data = {**color_request(), "brief": brief}
+            complete.return_value = dict(zip(("f2", "f16"), pair))
+            self.assertEqual([r["choice"] for r in ai.direct(data)["colors"]], pair)
+            fmt = complete.call_args.args[0]["response_format"]["json_schema"]
+            props = fmt["schema"]["properties"]
+            self.assertEqual([v["enum"] for v in props.values()], [[p] for p in pair])
+            complete.return_value["f16"] = "white"
+            with self.assertRaises(ai.ModelError):
+                ai.direct(data)
+        with self.assertRaisesRegex(ValueError, "unlocked frame"):
+            ai.direct({**color_request(), "brief": "Cue 1 teal"})
+        data = {**color_request(), "brief": "Look 2 blue, then drift into moonlight"}
+        complete.return_value = {"f2": "blue", "f16": "ice"}
+        self.assertEqual(ai.direct(data)["colors"][1]["choice"], "ice")
+        schema = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]
+        self.assertEqual(len(schema["properties"]["f2"]["enum"]), 22)
+
+    def test_invalid_palette_or_selection_never_reaches_model(self, complete):
+        for patch in (
+            {"number": 2},
+            {"number": 1},
+            {"number": 17},
+            {"number": 16.0},
+            {"palette": ["#001122", "#fbc", "#556677"]},
+            {"palette": ["#AABBCC"] * 2},
+            {"palette": ["#112233", "#445566", None]},
+            {"name": "private cue"},
+        ):
+            data = color_request()
+            data["frames"][-1].update(patch)
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                ai.direct(data)
+        for data in (
+            {**request(), "mode": "color"},
+            {**request(), "mode": "other"},
+            {**color_request(), "path": "private.mov"},
+        ):
+            with self.assertRaises(ValueError):
+                ai.direct(data)
+        complete.assert_not_called()
+
+    def test_reject_entire_palette_plan_for_missing_rows_or_unknown_colors(self, complete):
+        for result in (
+            None,
+            {"f2": "keep"},
+            {"f2": "amber", "f16": "source", "f5": "ice"},
+            {"f1": "amber", "f2": "source"},
+            {"f2": "rainbow", "f16": "#123456"},
+            {"f2": "blue", "f16": ["white"]},
+            {"f2": "teal", "f16": "warm\ncomment"},
+        ):
+            complete.return_value = result
+            with self.subTest(result=result), self.assertRaises(ai.ModelError):
+                ai.direct(color_request())
+
     def test_specific_frame_and_peak_stay_scoped(self, complete):
         data = request("Set frame 1 zoom 8. Make the brightest frame a wide canopy.", 3)
         data["frames"][1]["level"] = 60
@@ -62,6 +158,24 @@ class TestReferencePlan(unittest.TestCase):
             ai.direct(data)
         with self.assertRaises(ValueError):
             ai.direct(request("frame 20 should be a canopy"))
+
+    def test_motion_preserves_original_numbers_but_returns_selection_order(self, complete):
+        data = request("Look #5 zoom 8.")
+        data["frames"][0]["number"] = 2
+        data["frames"][1]["number"] = 5
+        complete.return_value = {"f2": "same same same same same", "f5": "same same set same same"}
+        result = ai.direct(data)["designs"]
+        self.assertEqual([(row["n"], row["zoom"]) for row in result], [(1, 20), (2, 8)])
+        packet = complete.call_args.args[0]
+        self.assertEqual(list(json.loads(packet["messages"][1]["content"])["frames"]), ["f2", "f5"])
+        complete.reset_mock()
+        for brief in ("Frame 1 gain 50%", "Cue 3 fan", "After shot 4 use brighter beams"):
+            with self.assertRaisesRegex(ValueError, "unlocked frame"):
+                ai.direct({**data, "brief": brief})
+        del data["frames"][0]["number"]
+        with self.assertRaises(ValueError):
+            ai.direct(data)
+        complete.assert_not_called()
 
     def test_provider_selects_edits_using_only_validated_measurements(self, complete):
         data = request("A tighter cross, then a quiet special.")
