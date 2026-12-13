@@ -1,6 +1,7 @@
 import { type Fixture, type Show, validateRig, validateShow } from './model';
 import { cueDetails } from './paper';
 import { cueDuration } from './transition';
+import { planMarks } from './marks';
 export { exportMvr, importMvr, importMvrForStudio, MvrImportError } from './mvr';
 
 // Rig coordinates and dimensions are fractions of the venue, just like the plot.
@@ -100,6 +101,9 @@ export function exportCsv(fixtures: readonly Fixture[]): string {
 export function exportCueCsv(show: Show): string {
   validateShow(show);
   const multipart = show.cues.some((cue) => cue.transition?.parts);
+  const marks = planMarks(show);
+  const ready = show.cues.map(() => 0);
+  for (const mark of marks) if (mark.status === 'ready') ready[mark.target]++;
   const rows = cueDetails(show).map(({ number, start, length, cue, layers, palettes, focus, stackTrigger }) =>
     [
       show.name,
@@ -122,6 +126,7 @@ export function exportCueCsv(show: Show): string {
               .join('\n'),
           ]
         : []),
+      ...(marks.length ? [ready[number - 1], Object.keys(cue.marks ?? {}).length - ready[number - 1]] : []),
       cue.notes,
       stackTrigger,
     ]
@@ -131,6 +136,7 @@ export function exportCueCsv(show: Show): string {
   const header =
     'Show,Cue,Look,Start,Start (s),Length (s),Fade (s),BPM,Master (%),Active layers,Palettes,Recorded focus (No. pan / tilt),' +
     (multipart ? 'Transition (s),Cue parts (delay + duration),' : '') +
+    (marks.length ? 'Marks ready,Marks skipped,' : '') +
     'Notes,Live stack';
   return '\uFEFF' + [header, ...rows, ''].join('\r\n');
 }

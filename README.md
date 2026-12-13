@@ -6,6 +6,8 @@
 
 [Line up the drop on 400 fixtures](https://eric-rolph.github.io/open-ambilight/?show=sync&cue=9) or [try it on 120 pixels](https://eric-rolph.github.io/open-ambilight/?show=sync&rig=strip&cue=9). In [Timecode Studio](docs/timecode-studio.md), choose **Direct → Early drop → Preview edits** and compare **Original** with **Draft**. Press **Y** in your own show to align cues, visual effects and recorded playbacks. Inspect or export a linear timecode WAV, then rehearse with a live LTC or MIDI clock.
 
+[Rehearse a move in black](https://eric-rolph.github.io/open-ambilight/?show=marks&cue=4) on 400 fixtures or [try the smaller stage](https://eric-rolph.github.io/open-ambilight/?show=marks&cue=4&rig=theatre). Use [Move in black](docs/move-in-black.md) to prepare focus and beam settings under a solo, then bring up the heads together. Drag a bank or ask “Make the mark slower”.
+
 [Time a 400-fixture sweep](https://eric-rolph.github.io/open-ambilight/?show=timing&cue=4) or [send it down a 120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=timing&rig=strip&cue=4). Press **I** to [edit cue timing](docs/cue-timing.md). Move the heads first, change color later and compare the result with the original at the same musical instant.
 
 [Choreograph a festival drop](https://eric-rolph.github.io/open-ambilight/?show=motion&cue=9) or [try the same score on 120 pixels](https://eric-rolph.github.io/open-ambilight/?show=motion&rig=strip&cue=9). Press **J** to [edit movement on the beat](docs/choreography.md). Pick a returning phrase, compare the draft with the original and trim the movement across every repeat.

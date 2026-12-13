@@ -2,11 +2,12 @@ import type { AudioAnalysisFrame, RGB, StageGroupRole } from '../types';
 import { ModularConcertEngine } from '../engine/concertRig';
 import { hexToRgb, hsvToRgb } from '../engine/math';
 import { rgbToHsv } from '../driver/postProcess';
+import { EMPTY_AUDIO_ANALYSIS } from '../driver/audioReactive';
 import { computeFixtureLedCoords } from '../engine/stageDesigner';
 import { clamp, type Cue, type Layer, type Show, type Fixture } from './model';
 import { motionTable, project, samples, type Maps, type Motion } from './motion';
 import { blendPose, HeadDrive, rankHeads, targetPose, lens, type Aim } from './heads';
-import { fitBeam } from './beamControl';
+import { beamDefaults, fitBeam } from './beamControl';
 import { zoomRange } from './touring';
 import type { ExecutorFrame } from './executors';
 import { mixExecutor } from './executorMix';
@@ -16,6 +17,7 @@ import { arcColors, arcLevel } from './arcLook';
 import { arcLayerColors } from './arcColor';
 import { compilePartClocks, fixtureTiming, transitionPixels, type Transition } from './transition';
 import type { Recall } from './cueStack';
+import { MarkRuntime } from './markRuntime';
 
 const tau = Math.PI * 2;
 type RenderLayer = Motion & {
@@ -48,6 +50,8 @@ export interface Frame {
 }
 export interface Playback {
   fxTime?: number;
+  /** Live media and uncommitted previews can replace the main desk's output. */
+  suppressMarks?: boolean;
   /** Only Live stack or manual GO. Timeline seeks always use the two authored cues. */
   recall?: Recall;
   /** Low priority first. Each executor runs on its own local clock. */
@@ -509,9 +513,21 @@ export class ShowEngine {
   private front = new BalanceImage();
   private back = new BalanceImage();
   private recalls = new RecallMix();
+  private marks?: MarkRuntime;
+
+  get marking() {
+    return !!this.marks?.marking;
+  }
+
+  invalidateMarks() {
+    // In-place mask edits affect both the darkness check and the sampled look.
+    this.masks = new WeakMap();
+    this.marks = undefined;
+  }
 
   prepare(fixtures: Fixture[], projections?: ReadonlyMap<string, { x: number; y: number }[]>) {
     this.recalls = new RecallMix();
+    this.invalidateMarks();
     const old = this.spatial;
     this.spatial = new Map();
     this.frame.rgb.clear();
@@ -554,6 +570,7 @@ export class ShowEngine {
     show: Show,
     outgoing = false,
     executor = false,
+    bank = this.tables,
   ): CompiledLook {
     const cue = outgoing ? p.previous! : p.cue;
     const age = Math.max(0, (outgoing ? p.previousAge : p.cueAge) ?? p.time - cue.time);
@@ -567,10 +584,10 @@ export class ShowEngine {
       .map((l, _i, all) => {
         // Main, outgoing and executor looks can share the same snapshot, each
         // sampled at a different age. Keep one table per simultaneous read.
-        let tables = this.tables.get(l);
+        let tables = bank.get(l);
         if (!tables) {
           tables = { entries: [], used: 0, stamp: this.stamp };
-          this.tables.set(l, tables);
+          bank.set(l, tables);
         } else if (tables.stamp !== this.stamp) {
           tables.used = 0;
           tables.stamp = this.stamp;
@@ -597,6 +614,45 @@ export class ShowEngine {
         return row;
       });
     return { rows, balance: arcBalance(show, cue, age, bpm, executor), aperture: arc && aperture(arc.width) };
+  }
+
+  private markFrame(p: Playback, bpm: number, skipped?: number) {
+    if (p.suppressMarks) {
+      this.marks = undefined;
+      return;
+    }
+    const { show } = p;
+    if (!this.marks?.matches(show, bpm)) this.marks = new MarkRuntime(show, bpm);
+    // References are sampled only on cue changes. Share a compiled look
+    // across heads, isolating future looks from the concert engine's history.
+    let looks: Map<string, CompiledLook> | undefined;
+    const active = this.marks.begin(
+      p,
+      (f, index, time, cueAge, live) => {
+        const cue = show.cues[index];
+        if (!cue) {
+          const { pan, tilt, zoom, iris, frost, framing, gobo } = f;
+          const home = { pan, tilt, zoom, iris, frost, framing, gobo };
+          if (f.personality?.catalog) beamDefaults(f.personality, home);
+          return { preview: home, physical: home };
+        }
+        const key = [index, time, cueAge, live].join('/');
+        const audio = live ? p.audio : EMPTY_AUDIO_ANALYSIS;
+        let look = looks?.get(key);
+        if (!look) {
+          look = this.compile({ cue, time, cueAge }, audio, bpm, show, false, false, new Map());
+          (looks ??= new Map()).set(key, look);
+        }
+        const rank = this.ranks.get(f.id)!;
+        return {
+          preview: arcPose(f, show, rank, cue, look, time, audio, true),
+          physical: arcPose(f, show, rank, cue, look, time, audio, false),
+        };
+      },
+      (id) => this.recalls.outgoing(id),
+      skipped,
+    );
+    return active ? this.marks : undefined;
   }
 
   private compileExecutors(p: Playback, bpm: number) {
@@ -658,6 +714,11 @@ export class ShowEngine {
     const transition = fading ? (cue.transition ?? (recall ? linearFade : undefined)) : undefined;
     const parts = transition && compilePartClocks(transition, mix, cue.fade);
     const buses = this.compileExecutors(p, bpm);
+    const marks = this.markFrame(p, bpm, skipped && recall?.origin);
+    // A recorded live look is now part of the cue. Only transient overlays
+    // take precedence over the mark on their respective fixture masks.
+    const overlay = marks?.overlay(cue);
+    const prevOverlay = marks && prev && previous && marks.overlay(previous);
     const graded = layers.balance || prev?.balance || layers.aperture || prev?.aperture;
     // Reuse room for the largest fixture, regardless of bus count or rig size.
     if ((buses || (transition && !recall)) && this.mixBuffer.length < this.temp.length)
@@ -677,6 +738,10 @@ export class ShowEngine {
       const held = recall && this.recalls.outgoing(f.id);
       const capture = recall && this.recalls.capture(f);
       const timing = transition && fixtureTiming(transition, mix, f, ordinal, count, parts);
+      let overridden = !!(
+        (overlay && layers.rows.some((row) => row.layer.liveOverlay && applies(row, f))) ||
+        (prevOverlay && prev.rows.some((row) => row.layer.liveOverlay && applies(row, f)))
+      );
       const pose = (preview: boolean) => {
         if (!rank) return;
         const aim = arcPose(f, show, rank, cue, layers, time, p.audio, preview);
@@ -686,6 +751,7 @@ export class ShowEngine {
             : held.physical
           : prev && previous && arcPose(f, show, rank, previous, prev, time, p.audio, preview);
         if (!from) return aim;
+        if (marks && !held && !overridden) marks.depart(ordinal, from, preview);
         return blendPose(f, from, aim, timing?.position ?? mix, timing?.beam, timing?.detail);
       };
       let preview = pose(true),
@@ -727,6 +793,7 @@ export class ShowEngine {
           const to = incoming && this.paint(layers, f, this.stacked, maps, this.front) ? incoming : 0;
           const from = outgoing && prev && this.paint(prev, f, this.temp, maps, this.back) ? outgoing : 0;
           if (!to && !from) continue;
+          overridden = true;
           const step = transition && fixtureTiming(transition, clamp(frame.mix), f, ordinal, count, parts);
           if (step) {
             // Outside a step's mask, fade back to the lower bus. Multiplying
@@ -772,6 +839,7 @@ export class ShowEngine {
         finishBase(rgb, prev ? this.temp : undefined, mix, intensity);
       }
       if (preview && physical) {
+        marks?.apply(ordinal, f, rgb, preview, physical, overridden);
         if (f.personality) {
           fitBeam(f.personality, preview);
           fitBeam(f.personality, physical);

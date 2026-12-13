@@ -20,7 +20,9 @@ import {
 import { buildPatch } from './patch';
 import { visibleColors } from './arcColor';
 import { cueDuration, type CuePart } from './transition';
-import { partRows } from './partClocks';
+import { partRows, plotNumbers } from './partClocks';
+import { planMarks, type MarkPlan } from './marks';
+import { stackMargins } from './markReports';
 
 const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const num = (n: number) => fmt.format(n);
@@ -122,6 +124,10 @@ const css = `
   #oa-paper .oa-p-parts td {padding-block:1.1mm}
   #oa-paper .oa-p-parts svg {display:block;width:32mm;height:3.4mm}
   #oa-paper .oa-p-parts tr.oa-p-change td {border-top:1pt solid #8091ac}
+  #oa-paper .oa-p-ready {color:#087665;font-weight:680}
+  #oa-paper .oa-p-marks th:last-child {width:21%}
+  #oa-paper .oa-p-marks .oa-p-muted {font-size:8pt}
+  #oa-paper .oa-p-wave {display:block;width:100%;height:auto;margin:3mm 0;break-inside:avoid;break-after:avoid}
   #oa-paper .oa-p-angles th:first-child {width:10mm}
   #oa-paper .oa-p-angles th:nth-child(2) {width:33mm}
   #oa-paper .oa-p-angles span {display:inline-block;min-width:42mm;white-space:nowrap;padding:1mm 3mm 1mm 0}
@@ -254,6 +260,144 @@ function table(headers: string[], rows: string[]) {
     name.startsWith('#') ? `<th class="oa-p-n">${name.slice(1)}</th>` : `<th>${name}</th>`,
   );
   return `<table><thead><tr>${cells.join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+}
+
+type MarkGroup = { call: MarkPlan; ids: string[] };
+
+/** One common time scale makes the space between waves visible. Keep full
+ * numeric tables for long stacks, which would make a single axis illegible. */
+function markWaves(show: Show, groups: MarkGroup[], patch: Map<string, number>) {
+  const waves = groups.filter(({ call }) => call.status !== 'blocked');
+  if (!waves.length || waves.some(({ call }) => call.target !== waves[0].call.target)) return '';
+  const target = waves[0].call.target;
+  const due = show.cues[target].time;
+  const first = Math.min(...waves.map(({ call }) => show.cues[call.dark].time));
+  const last = Math.max(due, ...waves.map(({ call }) => call.ready));
+  const x = (t: number) => +(160 + (710 * (t - first)) / (last - first)).toFixed(3);
+  const height = waves.length * 26 + 76;
+  const tick = (t: number) => Number(t.toFixed(3)) + ' s';
+  const axis = Array.from({ length: 5 }, (_, i) => {
+    const t = first + ((last - first) * i) / 4;
+    return `<path stroke="#cdd5df" d="M${x(t)} 38V${height - 26}"/>
+      <text x="${x(t)}" y="31" text-anchor="middle">${tick(t)}</text>`;
+  }).join('');
+  const bars = waves
+    .map(({ call: p, ids }, i) => {
+      const y = 52 + i * 26;
+      const label = plotNumbers(ids, patch);
+      const color = p.status === 'ready' ? '#214d95' : '#a43d18';
+      return `<g transform="translate(0 ${y})">
+      <text x="8" y="4" font-weight="650">${label.length <= 10 ? '#' + label : ids.length + ' fixtures'}</text>
+      <text x="140" y="4" text-anchor="end">${esc(p.mark.mode)}</text>
+      <path d="M${x(Math.min(p.blackAt, due))} 0H${x(due)}" stroke="#dce5f0" stroke-width="11"/>
+      <path d="M${x(p.start)} 0H${x(p.end)}" stroke="${color}" stroke-width="11"/>
+      <path d="M${x(p.end)} 0H${x(p.ready)}" stroke="#2c9285" stroke-width="11"/>
+      <path d="M${x(p.start)} -7v14" stroke="${color}" stroke-width="1.5"/>
+      <text x="1008" y="4" text-anchor="end" fill="${color}">${p.status === 'ready' ? 'Ready ' + tick(p.ready) : 'Short ' + tick(-p.margin)}</text>
+    </g>`;
+    })
+    .join('');
+  return `<svg class="oa-p-wave" viewBox="0 0 1020 ${height}" font-size="12" fill="#364963" role="img" aria-label="Mark timing for cue ${target + 1}">
+    <text x="8" y="14" font-weight="700">Cue ${target + 1} · Timeline</text>
+    <g font-size="11"><rect x="676" y="4" width="11" height="9" fill="#dce5f0"/><text x="691" y="13">Dark window</text>
+      <rect x="783" y="4" width="11" height="9" fill="#a43d18"/><text x="798" y="13">Short · skipped</text>
+      <rect x="885" y="4" width="11" height="9" fill="#214d95"/><text x="900" y="13">Move</text>
+      <rect x="951" y="4" width="11" height="9" fill="#2c9285"/><text x="967" y="13">Settle</text></g>
+    ${axis}${bars}
+    <path stroke="#19273e" stroke-width="1.8" d="M${x(due)} 38V${height - 21}"/>
+    <text x="${x(due)}" y="${height - 5}" text-anchor="middle" font-weight="700">GO · ${tick(due)}</text></svg>`;
+}
+
+// Group identical calls by fixture range so a single move for 200 heads
+// fits on one line. Keep separate rows when the available darkness differs.
+function markSheet(show: Show, calls: MarkPlan[]) {
+  const stack = stackMargins(show);
+  const indices = new Map(show.cues.map((cue, i) => [cue.id, i]));
+  const groups = new Map<string, MarkGroup>();
+  const patch = new Map(show.fixtures.map((f, i) => [f.id, i + 1]));
+  for (const call of calls) {
+    const { target, dark, blackAt, source, start, end, ready, status, reason, mark } = call;
+    const key = JSON.stringify([
+      target,
+      dark,
+      blackAt,
+      source,
+      start,
+      end,
+      ready,
+      status,
+      reason,
+      mark.mode,
+      mark.from,
+      mark.delay,
+      mark.duration,
+      mark.settle,
+      mark.lanes,
+    ]);
+    if (!groups.has(key)) groups.set(key, { call, ids: [] });
+    groups.get(key)!.ids.push(call.id);
+  }
+  const seconds = (n: number) => Number(n.toFixed(6));
+  const rows: string[] = [];
+  let previous = -1;
+  for (const { call: p, ids } of groups.values()) {
+    const { mode, from, lanes, delay, duration, settle } = p.mark;
+    const destination = show.cues[p.target];
+    const index = from ? (indices.get(from) ?? -1) : p.source;
+    const source = show.cues[index];
+    const call = source
+      ? 'Cue ' + (index + 1) + ' · ' + esc(source.name)
+      : from
+        ? 'Missing · ' + esc(from)
+        : '—';
+    const live = stack(p);
+    const status = p.status === 'ready' ? 'oa-p-ready' : 'oa-p-alert';
+    const timing =
+      p.status === 'blocked'
+        ? no('—') + no('—') + no('—')
+        : no(seconds(p.start)) + no(seconds(p.end)) + no(seconds(p.ready));
+    const fixtures =
+      ids.length === 1
+        ? ['#' + (p.fixture + 1) + ' · ' + esc(show.fixtures[p.fixture].name)]
+        : plotNumbers(ids, patch).split(', ');
+    // Fragmented ranges can run longer than a page. Repeat the call for
+    // each run of up to 16 ranges to keep every printed row self-contained.
+    for (let i = 0; i < fixtures.length; i += 16) {
+      const change = previous !== p.target ? ' class="oa-p-change"' : '';
+      previous = p.target;
+      rows.push(`<tr${change}>
+        <td><strong>Cue ${p.target + 1}</strong> · ${esc(destination.name)}<br/>${seconds(destination.time)} s</td>
+        <td>${fixtures.slice(i, i + 16).join(', ')}</td>
+        <td><strong>${esc(mode)}</strong> · ${call}<br/><span class="oa-p-muted">${p.dark >= 0 ? 'Dark · cue ' + (p.dark + 1) + ' · ' + seconds(p.blackAt) + ' s' : ''}</span></td>
+        <td>${esc(lanes.join(', '))}</td>
+        ${no([delay, duration, settle].map(seconds).join(' / '))}${timing}
+        ${no(p.status === 'blocked' ? '—' : seconds(p.margin))}
+        ${no(live === undefined ? '—' : live < -1e-6 ? '<span class="oa-p-alert">' + seconds(live) + '</span>' : seconds(live))}
+        <td><span class="${status}">${p.status.toUpperCase()}</span>${p.status === 'ready' ? ' · Fits on timeline' : ' · ' + esc(p.reason)}
+        ${live !== undefined && live < -1e-6 ? '<br/><span class="oa-p-alert">Early Live stack trigger</span>' : ''}</td></tr>`);
+    }
+  }
+  return (
+    (groups.size <= 10 ? markWaves(show, [...groups.values()], patch) : '') +
+    '<div class="oa-p-parts oa-p-marks">' +
+    table(
+      [
+        'Destination',
+        'Fixtures',
+        'Mode and source',
+        'Attributes',
+        '#Delay / move / settle',
+        '#Start',
+        '#End',
+        '#Ready',
+        '#Margin',
+        '#Auto',
+        'Status and notes',
+      ],
+      rows,
+    ) +
+    '</div>'
+  );
 }
 
 function partBar(cue: Cue, part: CuePart) {
@@ -458,6 +602,21 @@ function plan(show: Show): string {
           '</div>'
         : ''),
   );
+  const calls = planMarks(show);
+  if (calls.length) {
+    const ready = calls.filter((p) => p.status === 'ready').length;
+    sheets.push(
+      head('Mark calls') +
+        specs([
+          calls.length + (calls.length === 1 ? ' mark' : ' marks'),
+          ready + ' ready',
+          calls.length - ready + ' skipped',
+          num(show.bpm) + ' BPM',
+        ]) +
+        '<div class="oa-p-caption">Times in seconds on the timeline. Only ready marks run. Short calls show the requested move. Margin measures time from settled to destination. Auto shows the same margin for sequential Live stack triggers at project tempo. Rehearse manual and audio calls.</div>' +
+        markSheet(show, calls),
+    );
+  }
   let previousSource = '';
   const parts = Array.from(partRows(show), ({ slot, number, cue, part, fixtures, scale }) => {
     const source = slot === undefined ? 'Cue ' + number : 'Slot ' + slot + ' · Step ' + number;

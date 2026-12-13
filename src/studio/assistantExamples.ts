@@ -2,6 +2,7 @@ import { studyRecipes } from './nightfallStudies';
 import { balanceZones, inZone, type BalanceZone } from './balance';
 import { type PlanPosition } from './showPlan';
 import { type Show } from './model';
+import { assessMarks, markable } from './marks';
 
 export function assistantExamples(show: Show, pos: PlanPosition) {
   const first = show.fixtures[pos.fixture] ? pos.fixture + 1 : 1;
@@ -11,6 +12,37 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
   const layer = 'cue current layer current ';
   const next = show.cues[pos.cue + 1]?.time ?? show.duration;
   const part = show.cues[pos.cue].transition?.parts?.[0];
+  const marks: string[][] = [];
+  const moving = show.fixtures.flatMap((f, i) => (f.enabled && markable(f) ? [i] : []));
+  if (moving.length && show.cues.length > 1) {
+    const target = Math.max(1, pos.cue);
+    const marked = moving.find((i) => show.cues[target].marks?.[show.fixtures[i].id]?.duration);
+    const prep = 'cue ' + (target + 1) + ' mark ';
+    if (marked !== undefined) marks.push(['Quicker mark', prep + (marked + 1) + ' stretch 75']);
+    else {
+      // On a fully lit rig, label the preceding blackout explicitly. Never
+      // advertise an auto recipe for a destination that cannot use it.
+      const source = show.cues[target - 1];
+      const id = moving[0];
+      const group = show.fixtures[id].group;
+      const check = (s: Show) =>
+        assessMarks(s, target, [id], {
+          mode: 'early',
+          delay: 0,
+          duration: 1.5,
+          settle: 0.25,
+          lanes: ['pan', 'tilt'],
+        })[0].status === 'ready';
+      const muted = {
+        ...source,
+        balance: { ...source.balance, [group]: { gain: 0, saturation: 1, hue: 0 } },
+      };
+      const blackout = 'balance cue ' + target + ' ' + group + ' gain 0\n';
+      if (check(show)) marks.push(['Prepare pan + tilt', prep + (id + 1) + ' early 0 1.5 0.25 pan,tilt']);
+      else if (check({ ...show, cues: show.cues.map((c, i) => (i === target - 1 ? muted : c)) }))
+        marks.push(['Dark ' + group + ' + auto mark', blackout + prep + group + ' auto']);
+    }
+  }
   const mid = (show.cues[pos.cue].time + next) / 2;
   const newAt = parseFloat(mid.toFixed(4));
   const key = show.fixtures.length ? show.fixtures[first - 1]?.group : 'all';
@@ -92,6 +124,7 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
       ...(show.fixtures.length ? [['Fixture group', shared('group', 'Accent', selection)]] : []),
     ],
     Timing: [
+      ...marks,
       ...(show.fixtures.length
         ? [
             ['Score cue parts', 'cue current timing part score'],

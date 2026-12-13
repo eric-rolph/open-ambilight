@@ -84,9 +84,11 @@ export function validateExecutors(s: DeskData): void {
     slots.add(x.slot);
     ids.add(x.id);
     validateCueStack({ cues: x.steps, fixtures: s.fixtures, duration: 86400 });
-    for (const cue of x.steps)
+    for (const cue of x.steps) {
+      if (cue.marks !== undefined) throw Error('Marks belong to main cues only. Remove playback step marks.');
       if (Object.keys(cue.focus).some((k) => !fixtures.has(k)))
         throw Error('Playback focus refers to a missing fixture.');
+    }
   }
   const events = s.take === undefined ? [] : s.take;
   if (!Array.isArray(events) || events.length > maxTake)

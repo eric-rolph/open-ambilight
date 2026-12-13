@@ -25,6 +25,22 @@ Studio matches explicit references first by fixture ID, then by a unique name an
 
 Appended cues, layers and effects receive fresh IDs. Appending fixtures and set pieces changes colliding IDs and updates links. Imported channel maps are independent even if they were stored once. Repatching leaves the original address block alone on append. Preserving addresses rejects overlaps, including addresses of muted fixtures.
 
+## Reading mark calls
+
+A mark prepares a head for a destination cue while its light is out. Export the full range from the first dark cue through the reveal. The cue module keeps each fixture ID and the selected attributes. Early and Late recalculate against the receiving timeline. A defined mark follows its source cue by ID even if the cue number changes. When appending a range, Studio links to the copy of that source. Leaving the source out keeps the mark blocked, even if another cue has the old ID. Include the source or choose a new one and check **Show preflight**.
+
+The printed **Mark calls** sheet groups matching calls by fixture number. For a single reveal with up to ten groups, a chart shows the move and settling time against GO. Each fixture also has a row in `lighting/marks.csv`. Read **First dark cue** and **Dark at s** together. A dimmer fade may leave the fixture lit beyond the cue start. **Source cue** identifies the cue that starts the mark clock. The sheet separates the programmed delay, duration and settle times from absolute **Start**, **End** and **Ready** times.
+
+| Status | What to check |
+| --- | --- |
+| Ready | The move fits on the timeline. **Margin** is the time left after settling. Zero leaves no room for an early GO. |
+| Short | Studio skips the move. The proposed times and negative margin show how much time is missing. Allow more darkness or adjust the timing. |
+| Blocked | Studio skips the move and leaves its times blank. Check **Reason**, the source, the fixture and the preceding look. |
+
+For example, a fixture finishes fading out at 6 s. After a 0.5 s delay, a 2 s move and 0.25 s settle, it is ready at 8.75 s. A reveal at 15 s leaves 6.25 s to spare. **Auto stack margin** checks the same move against scheduled GO intervals at project tempo, including cue parts before Follow. A negative number warns of an early Live stack call. The field stays blank for skipped moves and for sequences that depend on a manual GO or audio hit. Rehearse actual calls and confirm each fixture's travel. The timing sheet cannot verify motor speed.
+
+Only main cues carry marks. Storing a cue on a standalone playback keeps its look and omits the mark. Use the production ZIP, native show or cue module to transfer editable marks.
+
 ## Reviewing cue parts and individual timing
 
 A part or an override references specific fixtures even when the layer follows a whole group. Studio relinks these assignments in cue and playback imports, rig replacement and set list alignment. Repatching keeps the same fixture ID. Duplicating a fixture in Design includes the new ID in each matching part and copies its individual overrides. A duplicate still needs an assignment to any layer with a fixed selection.
@@ -75,6 +91,7 @@ In **Edit recorded take**, adjust event times in seconds, playback slots, action
 | `lighting/rig.mvr`, `lighting/patch.csv` | Lighting plot, patch and fixture schedule. Other desks may need their own fixture library mappings. The rig JSON preserves Studio channel roles and stationary options |
 | `lighting/cues.csv` | Stage manager's run sheet with fixture numbers matching the patch |
 | `lighting/cue-parts.csv` | Named parts, fixture numbers, attributes and stored and effective timing for cues and playback steps, when present |
+| `lighting/marks.csv` | Main cue marks by fixture, with source, timing, margin, status and conflict details, when present |
 | `lighting/individual-timing.csv` | Fixture overrides, including their part offsets and actual windows, when present |
 | `lighting/library.csv` | Saved palettes with values and the cue or playback layers that use them |
 | `lighting/playbacks.csv` | Playback sheet ordered by slot and step with levels, timing, layer targets, recorded focus and crew notes |

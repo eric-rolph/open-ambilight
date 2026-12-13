@@ -52,7 +52,7 @@ export function stepScale(cue: Cue, bpm: number, playback?: Executor) {
 }
 
 /** Avoid rescanning the patch for each sparse part in a long run sheet. */
-function plotNumbers(ids: string[], numbers: Map<string, number>) {
+export function plotNumbers(ids: string[], numbers: Map<string, number>) {
   const ordered = ids.map((id) => numbers.get(id)!).sort((a, b) => a - b);
   const ranges: string[] = [];
   for (let i = 0; i < ordered.length; i++) {

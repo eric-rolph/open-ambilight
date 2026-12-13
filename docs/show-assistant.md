@@ -169,6 +169,33 @@ Overlapping zones combine. A moving head on the overhead truss receives adjustme
 
 When transferring a show, these zones follow the destination fixture groups and types, even when layers follow individual fixture matches. Check the transfer warnings and compare the same cue on both plots.
 
+### Move in black
+
+A mark prepares a head for the cue where its beam returns. Try this on the Arena stage. The first line takes the overhead group out for cue 3. The second line prepares that group for the reveal in cue 4.
+
+```text
+balance cue 3 truss gain 0
+cue 4 mark truss early 0.2 1.5 0.3 pan,tilt,iris
+```
+
+Choose **Preview steps**. In **Review changes**, look for the fixtures, source cue and time left before the reveal. **Preview cue** on the mark row shows the move during the preceding dark interval. The three numbers are delay, travel and settling time in seconds, each from 0 to 120. Use `all` for the full attribute set or choose from `pan,tilt,zoom,iris,frost,framing,gobo`. Check each head’s supported channels and physical speed in rehearsal.
+
+| Step | Effect |
+| --- | --- |
+| `cue all mark all auto` | Fill available dark intervals with tempo-based moves. Preserve existing marks and levels. |
+| `cue 4 mark 1-6 late 0 2 0.25 all` | Start as late as possible while leaving 0.25 seconds to settle. |
+| `cue 4 mark 1,3-5 from 2 0.2 2 0.3 pan,tilt` | Wait for cue 2 and darkness before the delay. |
+| `cue 4 mark truss time 0 2 0.5` | Change the three times on existing overhead marks. |
+| `cue 4 mark truss stretch 125` | Lengthen travel by 25% while keeping delay and settling time. |
+| `cue 4 mark truss mode early` | Use the first dark cue and preserve timings and attributes. |
+| `cue 4 mark truss earlier` | Start at the first available dark moment and remove any delay. |
+| `cue 4 mark truss lanes zoom,iris` | Prepare only zoom and iris on existing marks. |
+| `cue 4 mark 1 clear` | Remove fixture 1’s mark from cue 4. |
+
+For an existing dark interval, try “Move fixtures 1-6 in black for cue 4 over 2 seconds” in the steps box or in **Draft with AI**. To revise an AI draft, enable **Revise these steps** and ask “Make the mark slower”. The assistant keeps the target and proposes an editable duration percentage. Use a separate AI request for mark edits. Typed plans can combine marks with other commands.
+
+**Short** and **Blocked** marks stay editable and are skipped. Correct the source, timings or programmed lighting before rehearsal. Also check [Live stack timing](cue-stack.md#prepare-a-dark-rig-for-the-next-entrance) for automatic calls that could arrive early.
+
 ### Call a live sequence
 
 Each incoming cue has one [Live stack trigger](cue-stack.md). The same commands work in **Cue stack** and **Show assistant**. In a set list, specify the song first with the usual song prefix.
@@ -183,7 +210,7 @@ cue 9 trigger go
 
 The first cue always needs a manual call. **Time** counts from the previous start. **Follow** waits until that fade ends, then counts the extra seconds. Beat counts track tempo. A hit needs an active input to cross the threshold from below. Use **kick**, **snare**, **hat** or **bass**. Changing a trigger leaves the normal song timeline intact.
 
-In the local stack editor try “Use a follow of 1.5 seconds for cues 2 through 5” or “Wait for the next kick at 60% before cue 5”. Choose **Draft with AI**, inspect the text and use **Preview edits**. This editor accepts changes to triggers, fades, names and notes. For a rig, look, playback or scene edit use the full Show assistant.
+In the local stack editor try “Use a follow of 1.5 seconds for cues 2 through 5” or “Wait for the next kick at 60% before cue 5”. Choose **Draft with AI**, inspect the text and use **Preview edits**. This editor accepts changes to triggers, fades, transition timing, marks, names and notes. For a rig, look, playback or scene edit use the full Show assistant.
 
 ### Share palettes across cues and playbacks
 

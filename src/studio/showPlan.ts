@@ -35,6 +35,9 @@ import { isStudy } from './rockPlots';
 import { applyCueCommand, timingPreview } from './cueCommands';
 import { cueDuration, detailLanes, lanes, type DetailLane, type Transition, type Window } from './transition';
 import { partBrief } from './timingPlan';
+import { editMarks, markFixtures, markLine } from './markCommands';
+import { assessMarks } from './marks';
+import { markReview, rangesOf } from './markReview';
 import { labels as timingLabels, orders as timingOrders } from './timingDesk';
 import { applyRigCommand } from './rigCommands';
 import { localRequest } from './director';
@@ -170,13 +173,26 @@ function showCommand(show: Show, line: string, map?: SongMap): Step | undefined 
         show.cues.some(
           (c) =>
             c.fade * factor > 120 ||
-            c.transition?.parts?.some((p) => p.delay * factor > 120 || p.duration * factor > 120),
+            c.transition?.parts?.some((p) => p.delay * factor > 120 || p.duration * factor > 120) ||
+            Object.values(c.marks ?? {}).some((m) => Math.max(m.delay, m.duration, m.settle) * factor > 120),
         )
       )
-        throw Error('A scaled fade or part time would exceed 120 seconds.');
+        throw Error('A scaled fade, part or mark time would exceed 120 seconds.');
       fitToTrack(show, n);
       for (const cue of show.cues) {
         cue.fade *= factor;
+        if (cue.marks)
+          cue.marks = Object.fromEntries(
+            Object.entries(cue.marks).map(([id, m]) => [
+              id,
+              {
+                ...m,
+                delay: m.delay * factor,
+                duration: m.duration * factor,
+                settle: m.settle * factor,
+              },
+            ]),
+          );
         if (cue.transition?.parts)
           cue.transition = {
             ...cue.transition,
@@ -255,17 +271,6 @@ const details: Record<DetailLane, string> = {
   framing: 'Framing',
   gobo: 'Gobo',
 };
-
-function rangesOf(targets: number[]) {
-  targets.sort((a, b) => a - b);
-  const ranges: string[] = [];
-  for (let i = 0; i < targets.length; i++) {
-    const n = targets[i];
-    while (targets[i + 1] === targets[i] + 1) i++;
-    ranges.push(targets[i] === n ? String(n) : n + '–' + targets[i]);
-  }
-  return ranges.join(', ');
-}
 
 // Group identical before/after changes into patch ranges. A bulk edit on
 // 400 heads should be as easy for an operator to check as a single spot.
@@ -550,6 +555,7 @@ function changes(base: Show, next: Show) {
     }
   }
   const oldCues = new Map(base.cues.map((c) => [c.id, c]));
+  const marks = markReview(next, base);
   next.cues.forEach((cue, i) => {
     const before = oldCues.get(cue.id);
     const e: Change = { name: i + 1 + ' · ' + cue.name, cue: i, type: 'cue', fields: [] };
@@ -570,6 +576,10 @@ function changes(base: Show, next: Show) {
       add(e, 'Complete after (s)', before && cueDuration(before), cueDuration(cue));
     if (e.fields.length > oldRows || (before && before.fade !== cue.fade))
       e.previewTime = timingPreview(next, i, previewPart);
+    for (const mark of marks.get(i) ?? []) {
+      add(e, mark.label, mark.before, mark.after);
+      e.previewTime ??= mark.previewTime;
+    }
     balanceChanges(e, before, cue);
     arcChanges(e, before, cue);
     if (before?.trigger || cue.trigger)
@@ -800,9 +810,15 @@ export function buildPlan(original: Show, pos: PlanPosition, text: string, map?:
   // Resolve the relevant objects as each line runs, then warn against the
   // final draft. Later commands can replace a slot, unlink or enable motion.
   const checkMotion = new Map<number, { master?: string; playback?: string }>();
+  const selectedId = original.fixtures[pos.fixture]?.id;
   let replaces = false;
-  const steps = lines.map((line, i) => {
+  const steps = lines.map((raw, i) => {
     try {
+      // Earlier patch commands can change the ordinal of the original selection.
+      const selected = /\bselected\b/i.test(raw)
+        ? show.fixtures.findIndex((f) => f.id === selectedId) + 1
+        : undefined;
+      const line = markLine(raw, selected);
       const start = /^start\s+(\S+)(?:\s+(\S+))?$/i.exec(line);
       if (start) {
         const [, template, id] = start;
@@ -885,6 +901,11 @@ export function buildPlan(original: Show, pos: PlanPosition, text: string, map?:
   if (!patch.valid) throw Error(patch.errors[0] || 'Review the proposed patch.');
   const diff = changes(original, show);
   if (!diff.length) throw Error('These steps leave the show unchanged.');
+  const last = steps.at(-1);
+  if (last?.title === 'Move in black' && 'cueIndex' in last) {
+    const entry = diff.find((e) => e.type === 'cue' && e.cue === last.cueIndex);
+    if (entry) last.previewTime = entry.previewTime;
+  }
   const index = Math.max(
     0,
     show.cues.findIndex((c) => c.id === (focus ?? anchor).id),
@@ -1016,6 +1037,10 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     if (rows.join('\n').length + previous.length + line.length + 1 > 6000) return false;
     rows.push(line);
     return true;
+  }
+  if (first.marks) {
+    for (const { label, after } of markReview(show).get(pos.cue)?.slice(0, 8) ?? [])
+      if (!push('Current cue ' + label + ' · ' + after)) break;
   }
   const parts = partBrief(first.transition, show.fixtures);
   if (parts) {
@@ -1156,6 +1181,77 @@ export async function suggestPlan(
   if (!request || request.length > 1600) throw Error('Describe the changes in 1 to 1,600 characters.');
   signal.throwIfAborted();
   const context = planContext(show, pos, draft);
+  return requestCommands(request, context, signal);
+}
+
+/** A panel revision is relative to the displayed draft. The model never
+ * chooses another destination, another fixture, or a second operation. */
+export async function suggestMark(
+  brief: string,
+  show: Show,
+  target: number,
+  scope: string,
+  draft: string,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  if (!brief.trim() || brief.length > 1600) throw Error('Describe the mark in 1 to 1,600 characters.');
+  if (!/^[a-z0-9,-]+$/.test(scope) || scope.length > maxCommand - 24)
+    throw Error('Choose a group or a shorter patch range for the assistant.');
+  const prior = draft.trim();
+  if (prior && (planSteps(prior).length !== 1 || /[\n\r]/.test(prior)))
+    throw Error('Use one previous mark step.');
+  checkSelection(show, { cue: target, layer: 0, fixture: -1 });
+  const fixtures = markFixtures(show, scope);
+  const cue = show.cues[target];
+  const slots = assessMarks(show, target, fixtures, {
+    mode: 'early',
+    delay: 0,
+    duration: 0,
+    settle: 0,
+    lanes: ['pan', 'tilt'],
+  });
+  const available = slots.filter((p) => p.status === 'ready').map((p) => p.margin);
+  const chapter = section(cue);
+  const rows = [
+    'Mark v1',
+    'Destination ' + (target + 1) + ' fixtures ' + scope,
+    `Show ${show.bpm} BPM, ${show.duration} s, ${show.cues.length} cues, ${show.fixtures.length} fixtures, venue summary omitted.`,
+    'Reveal at ' +
+      number(cue.time) +
+      ' s' +
+      (Object.values<string>(sceneNames).includes(chapter) ? ' · ' + chapter : ''),
+    available.length +
+      ' of ' +
+      fixtures.length +
+      ' selected heads have a dark interval.' +
+      (available.length
+        ? ' Shortest interval ' + number(Math.min(...available)) + ' s including delay and settle.'
+        : ''),
+  ];
+  // This panel needs only the selected marks. Keep unrelated cue names,
+  // media, fixture metadata, operator notes and IDs out of the request.
+  if (cue.marks) {
+    const ids = new Set(fixtures.map((i) => show.fixtures[i].id));
+    const marks = Object.fromEntries(Object.entries(cue.marks).filter(([id]) => ids.has(id)));
+    const cues = show.cues.map((c, i) => ({ ...c, marks: i === target ? marks : undefined }));
+    for (const { label, after } of markReview({ ...show, cues })
+      .get(target)
+      ?.slice(0, 12) ?? [])
+      rows.push('Current cue ' + label + ' · ' + after);
+  }
+  const previous = prior ? '\nPrevious draft:\n' + prior : '';
+  const context = rows.join('\n').slice(0, 6000 - previous.length) + previous;
+  const line = await requestCommands(brief.trim(), context, signal);
+  const prefix = 'cue ' + (target + 1) + ' mark ';
+  if (line.includes('\n') || !line.startsWith(prefix + scope + ' '))
+    throw Error('The model changed the selected mark target.');
+  const suffix = line.slice(prefix.length);
+  editMarks(show, [target], suffix);
+  return suffix;
+}
+
+async function requestCommands(request: string, context: string, signal: AbortSignal) {
   const reply = await localRequest('direct', { task: 'plan', brief: request, context }, signal);
   signal.throwIfAborted();
   if (

@@ -7,6 +7,8 @@ import { individualClocks, partOwners, partRows, stepScale } from './partClocks'
 import { allUses, libraryKinds, type LibraryEntry } from './library';
 import { balanceZones } from './balance';
 import { balanceRows } from './bundleBalance';
+import { planMarks } from './marks';
+import { stackMargins } from './markReports';
 
 function clips(show: Show) {
   if (!numberIn(show.duration, 1, 86400) || !numberIn(show.bpm, 40, 240))
@@ -27,6 +29,55 @@ function csv(header: string, rows: (string | number)[][]) {
 }
 
 const fixed = (v: number) => +v.toFixed(6);
+
+/** Retain requested settings even when a call is skipped. A blocked mark has
+ * no movement timestamps. An unresolved defined source keeps its stored ID. */
+export function marksCsv(show: Show, limit = Infinity): string | undefined {
+  validateShow(show);
+  const calls = planMarks(show);
+  if (!calls.length) return '';
+  const stack = stackMargins(show);
+  const indices = new Map(show.cues.map((cue, i) => [cue.id, i]));
+  const rows = [
+    '\uFEFFDestination cue,Destination name,Destination ID,Destination s,Fixture number,Fixture name,Fixture ID,Mode,Attributes,First dark cue,Source cue,Source name,Source ID,Delay s,Duration s,Settle s,Start s,End s,Ready s,Margin s,Status,Reason,Auto stack margin s,Dark at s',
+  ];
+  let size = rows[0].length + 2;
+  for (const p of calls) {
+    const dest = show.cues[p.target];
+    const index = p.mark.from ? (indices.get(p.mark.from) ?? -1) : p.source;
+    const source = show.cues[index];
+    const margin = stack(p);
+    const row = [
+      p.target + 1,
+      dest.name,
+      dest.id,
+      fixed(dest.time),
+      p.fixture + 1,
+      show.fixtures[p.fixture].name,
+      p.id,
+      p.mark.mode,
+      p.mark.lanes.join(', '),
+      p.dark < 0 ? '' : p.dark + 1,
+      source ? index + 1 : '',
+      source?.name ?? '',
+      p.mark.from ?? source?.id ?? '',
+      fixed(p.mark.delay),
+      fixed(p.mark.duration),
+      fixed(p.mark.settle),
+      ...[p.start, p.end, p.ready, p.margin].map((n) => (p.status === 'blocked' ? '' : fixed(n))),
+      p.status,
+      p.reason,
+      margin === undefined ? '' : fixed(margin),
+      p.status === 'blocked' ? '' : fixed(p.blackAt),
+    ]
+      .map(quote)
+      .join(',');
+    size += row.length + 2;
+    if (size > limit) return;
+    rows.push(row);
+  }
+  return rows.join('\r\n') + '\r\n';
+}
 
 /** Preserve the editable times as well as the actual windows after chase compression. */
 export function cuePartsCsv(show: Show, limit = Infinity): string | undefined {

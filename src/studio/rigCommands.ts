@@ -193,6 +193,7 @@ function remove(show: Show, indices: number[]): Change {
     ),
   );
   for (const cue of show.cues) {
+    for (const id of Object.keys(cue.marks ?? {})) if (removed.has(id)) refs++;
     for (const id of Object.keys(cue.transition?.individual ?? {})) if (removed.has(id)) refs++;
     for (const part of cue.transition?.parts ?? [])
       for (const id of part.fixtures) if (removed.has(id)) refs++;

@@ -99,6 +99,7 @@ export function references(
   const used = new Set<string>();
   for (const c of cues) {
     for (const id of Object.keys(c.focus)) used.add(id);
+    for (const id of Object.keys(c.marks ?? {})) used.add(id);
     for (const id of Object.keys(c.transition?.individual ?? {})) used.add(id);
     for (const part of c.transition?.parts ?? []) for (const id of part.fixtures) used.add(id);
     for (const layer of c.layers) for (const id of layer.mask ?? []) used.add(id);
@@ -302,7 +303,7 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
   list(cues, 512);
   if (!cues.length) throw Error('Include at least one cue in each stack.');
   for (const c of cues) {
-    fields(c, 'id name time fade notes layers focus trigger transition balance phraseFamily arc live');
+    fields(c, 'id name time fade notes layers focus trigger transition marks balance phraseFamily arc live');
     list(c.layers, 24);
     if (!c.focus || typeof c.focus !== 'object' || Array.isArray(c.focus))
       throw Error('Check recorded focus.');
@@ -579,6 +580,10 @@ export function bundleSummary(b: ProductionBundle): string {
           seconds(b.duration);
   }
   if (b.kind === 'show' || b.kind === 'cues' || b.kind === 'playbacks') {
+    if (b.kind !== 'playbacks') {
+      const marks = b.cues.reduce((n, cue) => n + Object.keys(cue.marks ?? {}).length, 0);
+      if (marks) stats += ' · ' + marks + (marks === 1 ? ' mark' : ' marks');
+    }
     if (b.library?.length) stats += ' · ' + paletteCount(b.library.length);
     const count = Array.from(balanceRows(b)).length;
     if (count) stats += ' · ' + count + (count === 1 ? ' balance adjustment' : ' balance adjustments');

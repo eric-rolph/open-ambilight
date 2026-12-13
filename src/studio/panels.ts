@@ -1,3 +1,4 @@
+import { markable } from './marks';
 import { beamInspector } from './beamInspector';
 import { colorInspector, colorStyle } from './arcLayers';
 import './inspectorTools.css';
@@ -92,6 +93,10 @@ export function layerPanel(
   library: Show['library'] = [],
   fixtures: Fixture[] = [],
 ) {
+  const mask = l.mask && new Set(l.mask);
+  const canMark = fixtures.some(
+    (f) => markable(f) && (mask ? mask.has(f.id) : l.target === 'all' || l.target === f.group),
+  );
   const linked = library
     .map((entry, i) => ({ entry, i }))
     .filter(({ entry }) => l.links?.[entry.kind] === entry.id);
@@ -112,6 +117,7 @@ export function layerPanel(
       <div class="swatches">${l.colors.map((v, i) => `<input type="color" aria-label="Color ${i + 1}" data-key="color.${i}" value="${v}">`).join('')}${btn('palette', 'Grid2x2', '', 'Choose palette', 'box')}</div>
       ${range('layer.level', l.level, 'Intensity')}
       ${btn('fixtureTime', 'Rows3', 'Time these fixtures', 'Edit incoming cue timing for every fixture in this layer', 'box')}
+      ${canMark ? btn('fixtureMark', 'Spotlight', 'Move in black', 'Prepare these fixtures while dark', 'box') : ''}
       ${l.effect !== 'solid' ? range('layer.speed', l.speed, 'Speed', 4, '×', 0, 0.05) + range('layer.spread', l.spread, 'Spread') : ''}
       <div class="labelrow">Blend mode ${select('layer.blend', blends, l.blend, 'Blend mode')}</div>
     </div>
@@ -169,6 +175,7 @@ export function fixturePanel(f: Fixture, c: Cue) {
       }
       ${field('Focus notes', input('fixture.focus', f.focus, 'Focus notes'))}
       ${btn('fixtureTime', 'Rows3', 'Fixture timing', 'Edit this fixture’s incoming cue timing', 'box')}
+      ${markable(f) ? btn('fixtureMark', 'Spotlight', 'Move in black', 'Prepare this fixture while dark', 'box') : ''}
       ${btn('isolate', 'Layers', 'Add layer for this fixture', 'Create a layer for this fixture', 'box')}
     </div>
     <div class="props"><h3>${icon('Cable')}Patch</h3>
@@ -223,6 +230,7 @@ export function patchSheet(s: Show, p: Patch, query: string, page: number) {
       .join('')}</tbody></table>${rows.length ? '' : '<p>No matching fixtures.</p>'}</div>`;
 }
 export function cueSheet(s: Show, index: number) {
+  const heads = s.fixtures.some(markable);
   return `<div class="sheetheader"><div class="row"><h1>Cue list</h1>${btn('addCue', 'Plus', 'Record cue', 'Record a copy at the playhead', 'primary')}
     ${btn('balance', 'Gauge', 'Cue balance', 'Adjust colors and brightness by zone · M', 'box')}${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'box')}${btn('conduct', 'Music2', 'Show Director', 'Generate from a song', 'box')}${btn('director', 'Sparkles', 'Auto arrange', 'Create cues using the offline director', 'box')}${btn('cueCsv', 'Download', 'Cue sheet', 'Export cue list CSV', 'box')}</div>
     <p>Times are in seconds. Each cue holds an editable layer stack and optional focus positions. Select a cue to rehearse it.</p></div>
@@ -237,7 +245,7 @@ export function cueSheet(s: Show, index: number) {
       <td>${i ? input('cue.' + i + '.time', c.time, 'Start time', 0, s.duration, 0.001) : '0.00'}</td>
       <td><div class="tm-cue-field">${input('cue.' + i + '.fade', c.fade, 'Fade', 0, 120, 0.001)}${btn('timing:' + i, 'Rows3', '', c.transition ? 'Edit split timing · I' : 'Cue timing · I', c.transition ? 'tm-split' : '')}</div></td>
       <td>${btn('stackEdit:' + i, null, i ? triggerLabel(c.trigger) : 'GO', 'Edit Live trigger', 'box')}</td><td><button data-act="editCue:${i}"><i style="background:${cueColor(c)}"></i>${c.layers.length} layers ${icon('SquarePen', 13)}</button></td>
-      <td>${Object.keys(c.focus).length} stored</td>
+      <td>${Object.keys(c.focus).length} stored${heads ? btn('marks:' + i, 'Spotlight', c.marks ? Object.keys(c.marks).length + ' marks' : '', 'Move in black · ' + c.name, 'box') : ''}</td>
       <td><textarea rows="2" data-key="cue.${i}.notes" aria-label="Operator notes" maxlength="4000">${esc(c.notes)}</textarea></td>
       <td>${btn('deleteCue:' + i, 'Trash2', '', 'Delete ' + c.name, '', s.cues.length === 1 ? 'disabled' : '')}</td></tr>`,
       )

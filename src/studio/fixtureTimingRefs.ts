@@ -1,4 +1,5 @@
 import type { Cue } from './model';
+import type { Mark } from './marks';
 import type { CuePart, Transition } from './transition';
 
 type Timings = NonNullable<Transition['individual']>;
@@ -39,8 +40,21 @@ function mapParts(
   else delete cue.transition;
 }
 
+function mapMarks(cue: Cue, targets: (id: string) => readonly string[], missing?: (id: string) => void) {
+  if (!cue.marks) return;
+  const assignments: [string, Mark][] = [];
+  for (const [id, mark] of Object.entries(cue.marks)) {
+    const ids = targets(id);
+    if (!ids.length) missing?.(id);
+    for (const dest of ids) assignments.push([dest, structuredClone(mark)]);
+  }
+  if (assignments.length) cue.marks = Object.fromEntries(assignments);
+  else delete cue.marks;
+}
+
 /** Keep the captured patch IDs that survive a rig change. */
 export function trimFixtureTiming(cue: Cue, ids: ReadonlySet<string>): Cue {
+  mapMarks(cue, (id) => (ids.has(id) ? [id] : []));
   mapParts(cue, (id) => (ids.has(id) ? [id] : []));
   const timings = cue.transition?.individual;
   if (timings) assign(cue, Object.fromEntries(Object.entries(timings).filter(([id]) => ids.has(id))));
@@ -48,6 +62,11 @@ export function trimFixtureTiming(cue: Cue, ids: ReadonlySet<string>): Cue {
 }
 
 export function removeFixtureTiming(cue: Cue, id: string) {
+  if (cue.marks && Object.hasOwn(cue.marks, id)) {
+    cue.marks = { ...cue.marks };
+    delete cue.marks[id];
+    if (!Object.keys(cue.marks).length) delete cue.marks;
+  }
   if (cue.transition?.parts?.some((part) => part.fixtures.includes(id)))
     mapParts(cue, (fixture) => (fixture === id ? [] : [fixture]));
   const timings = cue.transition?.individual;
@@ -58,6 +77,8 @@ export function removeFixtureTiming(cue: Cue, id: string) {
 }
 
 export function copyFixtureTiming(cue: Cue, from: string, to: string) {
+  if (cue.marks && Object.hasOwn(cue.marks, from) && !Object.hasOwn(cue.marks, to))
+    cue.marks = { ...cue.marks, [to]: structuredClone(cue.marks[from]) };
   const parts = cue.transition?.parts;
   if (parts?.some((p) => p.fixtures.includes(from)) && !parts.some((p) => p.fixtures.includes(to)))
     mapParts(cue, (id) => (id === from ? [id, to] : [id]));
@@ -73,8 +94,10 @@ export function remapFixtureTiming(
   targets: (id: string) => readonly string[],
   missing?: (id: string) => void,
   missingPart?: (id: string, part: CuePart) => void,
+  missingMark?: (id: string) => void,
 ) {
   mapParts(cue, targets, missingPart);
+  mapMarks(cue, targets, missingMark);
   const timings = cue.transition?.individual;
   if (!timings) return;
   const assignments: [string, Timings[string]][] = [];

@@ -6,10 +6,16 @@ import { btn, byId, clock, cueColor, dialog, esc, icon, opts, pad } from './ui';
 import { isLauncher } from './audio';
 import { suggestPlan, timingSummary } from './showPlan';
 import { applyStackDraft } from './stackDraft';
+import { markReview } from './markReview';
 import './stack.css';
 
 function rowTitle(c: Cue, editor: boolean, ordinals?: ReadonlyMap<string, number>) {
-  const text = (editor ? 'Edit ' : 'Load for GO · ') + c.name + ' · ' + c.notes;
+  const text =
+    (editor ? 'Edit ' : 'Load for GO · ') +
+    c.name +
+    ' · ' +
+    c.notes +
+    (c.marks ? ' · Move in black × ' + Object.keys(c.marks).length : '');
   if (!editor || !c.transition) return text;
   return [text, ...Array.from(timingSummary(c.transition, ordinals), ([k, v]) => k + ' · ' + v)].join('\n');
 }
@@ -184,7 +190,7 @@ export function openStackEditor(
     <div id="ce-threshold"><label id="ce-unit" for="ce-val">Seconds</label><input id="ce-val" type="number" step="any"></div>
     <div><label for="ce-fade">Fade in (s)</label><input id="ce-fade" type="number" min="0" max="120" step="any"></div>
   </div><p id="ce-hint"></p>
-  <details id="ce-transition" hidden><summary>Transition timing</summary><div id="ce-window"></div></details>
+  <details id="ce-transition" hidden><summary>Transition timing and marks</summary><div id="ce-window"></div></details>
   <label for="ce-notes">Operator notes</label><textarea id="ce-notes" rows="3" maxlength="4000"></textarea>
   <div class="ce-title ce-range"><h2>Copy timing</h2></div>
   <div class="ce-pair"><div><label for="ce-from">From cue</label><input type="number" id="ce-from" min="1" max="${draft.cues.length}"></div>
@@ -195,13 +201,20 @@ export function openStackEditor(
   <button id="ce-example">Try example</button></div>
   <div><textarea id="ce-lines" rows="2" maxlength="6000" aria-label="Timing commands" spellcheck="false" placeholder="${ai ? 'Ask for a change, or type commands…' : 'cue 2-4 trigger beats 8&#10;cue 5 trigger hit kick 55%'}"></textarea>
   <div>${ai ? '<button id="ce-ask" class="box">Draft with AI</button>' : ''}<button class="box" id="ce-review">Preview edits</button></div></div>
-  <small id="ce-result">Edit triggers, fades, transition timing, names or notes. Use one command per line.</small></div>
+  <small id="ce-result">Edit triggers, fades, timing, marks, names or notes. Try cue 4 mark truss auto to prepare overhead heads in darkness.</small></div>
   <div class="ce-foot"><button id="ce-reset">${icon('RotateCcw')}Reset draft</button><span role="status" id="ce-feedback"></span>
   <button class="box" id="ce-apply">Save</button><button class="primary" id="ce-run">${icon('Play')}Save & rehearse</button></div>`;
   const count = draft.cues.length;
   const now = () => draft.cues[idx];
   const row = (i: number) => q('list').children[i] as HTMLElement;
-  const describe = (c: Cue) => JSON.stringify([c.trigger, c.name, c.fade, c.notes, c.transition]);
+  const describe = (c: Cue) => JSON.stringify([c.trigger, c.name, c.fade, c.notes, c.transition, c.marks]);
+  let marks = markReview(draft);
+  function timingDetails() {
+    const timing = timingSummary(now().transition, ordinals);
+    for (const { label, after } of marks.get(idx) ?? []) timing.set(label, after!);
+    q('transition').hidden = timing.size === 0;
+    q('window').innerHTML = Array.from(timing, ([k, v]) => `<small>${esc(k)} · ${esc(v)}</small>`).join('');
+  }
   const baseline = original.cues.map(describe);
   function summary() {
     const manual = draft.cues.filter((c, i) => !i || !c.trigger).length;
@@ -295,9 +308,7 @@ export function openStackEditor(
     field('from').value = String(i + 1);
     field('to').value = String(count);
     q('stamp').textContent = 'Track · ' + clock(c.time, true);
-    const timing = timingSummary(c.transition, ordinals);
-    q('transition').hidden = timing.size === 0;
-    q('window').innerHTML = Array.from(timing, ([k, v]) => `<small>${esc(k)} · ${esc(v)}</small>`).join('');
+    timingDetails();
     q('number').textContent = pad(i + 1);
     mode();
     hint();
@@ -306,6 +317,7 @@ export function openStackEditor(
   }
   function all(i = idx) {
     revision++;
+    marks = markReview(draft);
     q('list').innerHTML = draft.cues.map((c, j) => cueRow(c, j, true, ordinals)).join('');
     select(i);
   }
@@ -324,7 +336,12 @@ export function openStackEditor(
     if (t) validateTrigger(t);
     if (!name.trim()) throw Error('Enter a cue name.');
     if (!Number.isFinite(fade) || fade < 0 || fade > 120) throw Error('Fade must be 0–120 s.');
+    const replan = marks.size > 0 && (c.fade !== fade || JSON.stringify(c.trigger) !== JSON.stringify(t));
     Object.assign(c, { name, fade, notes: field('notes').value });
+    if (replan) {
+      marks = markReview(draft);
+      timingDetails();
+    }
     if (t) c.trigger = t;
     else delete c.trigger;
     const el = row(idx);
@@ -407,7 +424,11 @@ export function openStackEditor(
       const result = applyStackDraft(draft, idx, field('lines').value);
       draft = result.show;
       all(result.index);
-      q('result').textContent = 'Preview updated. Check the changed rows before saving.';
+      const warning = [...marks.values()].some((rows) => rows.some((m) => m.warning));
+      if (marks.has(idx)) q<HTMLDetailsElement>('transition').open = true;
+      q('result').textContent = warning
+        ? 'Preview updated. Some marks are skipped or interrupted by an early GO. Review transition timing before saving.'
+        : 'Preview updated. Check the changed rows before saving.';
     });
   if (ai)
     button('ask').onclick = async () => {
@@ -417,7 +438,7 @@ export function openStackEditor(
       el.disabled = true;
       el.textContent = 'Drafting…';
       try {
-        const lines = await suggestPlan(brief, draft, { cue: idx, fixture: 0, layer: 0 }, '', signal);
+        const lines = await suggestPlan(brief, draft, { cue: idx, fixture: -1, layer: 0 }, '', signal);
         if (rev !== revision || brief !== field('lines').value || signal.aborted) return;
         applyStackDraft(draft, idx, lines);
         field('lines').value = lines;

@@ -136,6 +136,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
        <p><b>cue 2 timing fixture 1-6 pan fan left 45</b><br>Spread the pan timing left to right across six heads. Try cue all timing fixture 1-6 pan score for an editable musical variation per cue.</p>
        <p><b>cue 2 timing part 1 all color 1b 2b smooth name Dawn</b><br>Wait one beat after GO, then change color over two beats. Use <b>cue 2 timing part 1 time 0s 4s</b> to adjust only that part. Try <b>cue 2 timing part score</b> to replace the parts with a musical draft.</p>
        <p><b>cue 2 timing part 1 stretch 75</b><br>Keep the delay and shorten this part to 75% of its duration. Try <b>cue 2 timing part 1 stretch 150</b> for a slower change.</p>
+       <p><b>cue 4 mark truss early 0 2 0.25 pan,tilt</b><br>Prepare overhead heads in darkness for cue 4. Times specify delay, move and settle in seconds. Try <b>cue all mark all auto</b> to fill open windows or <b>cue 4 mark truss stretch 125</b> for a slower move. Short and blocked marks are skipped.</p>
        <p><b>cue 2-4 trigger beats 8</b><br>For the Live cue stack, try trigger go, time 3.5, follow 1 or hit kick 55%. The first cue always waits for GO.</p>
        <p><b>fixtures 1-8 spread 10 90</b><br>Use a list, range, group or all. Positions are percentages. Also try tilt, zoom, iris 45%, frost 25%, group, rotation, name, watts, circuit, swap, patch or remove.</p>
        <p>Groups are truss, wings, center, floor, rim and ambient. Start a new plot with <b>start blank</b>. Rebuild every look with <b>rescore prism</b>.</p>
@@ -148,7 +149,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     </div>
     <div id="sa-error" role="alert" hidden></div>
     <div id="sa-review-area" hidden></div>
-    <div id="sa-info">${esc(input)} ${launcher ? 'The selected model receives cue and layer names, part names and timings, selected fixture details, shared palette names and types, summaries of effects, playbacks and set pieces, and steps you ask it to revise. Review targets, timing and values before applying.' : 'Quick commands work in this browser. The Windows launcher adds AI and follow-up requests.'}</div>
+    <div id="sa-info">${esc(input)} ${launcher ? 'The selected model receives cue and layer names, part names, mark settings and timings, selected fixture details, shared palette names and types, summaries of effects, playbacks and set pieces, and steps you ask it to revise. Review targets, timing and values before applying.' : 'Quick commands work in this browser. The Windows launcher adds AI and follow-up requests.'}</div>
    </div>
    <div id="sa-protect" hidden><label id="sa-confirm"><input type="checkbox" id="sa-ack"><span id="sa-ack-text"></span></label>
     ${button('backup', 'Save original', 'Download', 'title="Download a copy of the original show as JSON" aria-label="Save original show"')}</div>

@@ -6,6 +6,7 @@ import { inZone, type BalanceZone } from './balance';
 import type { Patch } from './patch';
 import { cueDuration } from './transition';
 import { stepScale } from './partClocks';
+import { markConflicts } from './markReports';
 
 export interface PreflightItem {
   severity: 'error' | 'review' | 'info';
@@ -347,6 +348,8 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
       if (!independent) audioOnly.push(cueIndex);
     }
   }
+  for (const { title, cueIndex, fixtureIndex, detail } of markConflicts(s))
+    add('review', title, detail, { cueIndex, fixtureIndex });
   if (s.cues.length && !potential)
     add(
       'review',

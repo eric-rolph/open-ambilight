@@ -3,6 +3,7 @@ import { validateLibrary, trimLibrary, validPoint, type LibraryEntry, type Libra
 import type { Point } from './heads';
 import { validateChoreography, type Choreography } from './choreography';
 import { validateTransition, type Transition } from './transition';
+import { validateMarks, type Mark } from './marks';
 import { trimFixtureTiming } from './fixtureTimingRefs';
 import { validateExecutors, scaleTake, type Executor, type TakeEvent } from './executors';
 import { validateBalance, type CueBalance } from './balance';
@@ -208,6 +209,8 @@ export interface Cue {
   phraseFamily?: number;
   trigger?: CueTrigger;
   transition?: Transition;
+  /** Prepare these fixtures during darkness before this main-stack cue. */
+  marks?: Record<string, Mark>;
   balance?: CueBalance;
   arc?: ArcLook;
   /** Measured summary from a kept Director performance, in the original cue interval. */
@@ -375,6 +378,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
   s.cues.forEach((c, i) => {
     if (c.trigger !== undefined) validateTrigger(c.trigger);
     if (c.transition !== undefined) validateTransition(c.transition, fixtureIds);
+    if (c.marks !== undefined) validateMarks(c.marks, fixtureIds);
     if (c.balance !== undefined) validateBalance(c.balance);
     if (c.arc !== undefined) validateArc(c.arc);
     if (c.live !== undefined) validateLiveReading(c.live);

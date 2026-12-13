@@ -5,6 +5,7 @@ import { balanceRows } from './bundleBalance';
 import {
   balanceCsv,
   cuePartsCsv,
+  marksCsv,
   individualTimingCsv,
   effectsCsv,
   effectsVtt,
@@ -38,6 +39,7 @@ export {
 export {
   balanceCsv,
   cuePartsCsv,
+  marksCsv,
   individualTimingCsv,
   effectsCsv,
   effectsVtt,
@@ -175,6 +177,12 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
       notes.push(...description, '');
     }
   }
+  worksheet(
+    'lighting/marks.csv',
+    marksCsv,
+    'Mark times follow the timeline, in seconds. Only ready marks run. Short windows show the requested move. Blocked windows have no move times.',
+    'Auto stack margin assumes sequential triggers at project tempo. Negative values mean an early GO. Blank cells leave timing to the operator or audio.',
+  );
   worksheet(
     'lighting/cue-parts.csv',
     cuePartsCsv,

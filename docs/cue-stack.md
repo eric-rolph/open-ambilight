@@ -64,7 +64,20 @@ cue 5 note Wait for the singer at center.
 
 Choose **Preview edits**. Cue 2 runs 3.75 seconds after the opening GO. Cue 3 follows the 1.25-second fade and a further 2.5 seconds. Cue 4 counts 16 beats. Cue 5 waits for a call. Review the rows, then save. A rejected line leaves the entire batch unapplied.
 
-For an audio cue, try `cue 9 trigger hit kick 55%`. The supported signal names are `kick`, `snare`, `hat` and `bass`. The stack editor accepts trigger, fade, rename and note commands. If the local launcher offers **Draft with AI**, check its proposed commands before previewing them. Typed commands also work without a model.
+For an audio cue, try `cue 9 trigger hit kick 55%`. The supported signal names are `kick`, `snare`, `hat` and `bass`. The stack editor accepts trigger, fade, timing, mark, rename and note commands. If the local launcher offers **Draft with AI**, check its proposed commands before previewing them. Typed commands also work without a model.
+
+### Prepare a dark rig for the next entrance
+
+Suppose the overhead heads go dark for a solo in cue 3 and return in cue 4. On the row for cue 4, try “Prepare overhead lights for cue 4 while dark” or set exact times in **Batch commands**.
+
+```text
+cue 4 mark truss from 3 0.2 1.5 0.3 pan,tilt
+cue 4 trigger follow 2.5
+```
+
+Choose **Preview edits** and expand **Transition timing and marks**. The heads wait for darkness, delay 0.2 seconds, travel for 1.5 seconds and settle for 0.3 seconds. The follow counts 2.5 seconds from the end of cue 3’s transition. Check both clocks. A move that fits on the timeline can still meet an early Live GO. A manual GO or an audio hit needs rehearsal because its timing is unknown.
+
+**Short** and **Blocked** marks are skipped. To shorten the move to one second, preview `cue 4 mark truss duration 1`. Use `cue 4 mark truss clear` to remove the marks. Neither command changes intensity. The [Show assistant examples](show-assistant.md#move-in-black) cover groups, individual heads, automatic timing and revising a draft.
 
 ## Run the show
 
@@ -84,7 +97,7 @@ Use **Looks** for temporary live overrides and return to **Cue list** for standb
 
 ### Call a multipart cue
 
-[Program cue parts](cue-timing.md#program-multipart-cues) in Cue timing. Follow counts from the end of the base fade or the last part, whichever finishes later. **Finish fade** completes all parts, including delayed snaps. A time link still counts from GO. The fade field edits the base only. Select **Transition timing** to inspect the parts and use `cue 4 timing part 1 time 1s 3s` to retime an existing part without changing its fixture list.
+[Program cue parts](cue-timing.md#program-multipart-cues) in Cue timing. Follow counts from the end of the base fade or the last part, whichever finishes later. **Finish fade** completes all parts, including delayed snaps. A time link still counts from GO. The fade field edits the base only. Select **Transition timing and marks** to inspect the parts and use `cue 4 timing part 1 time 1s 3s` to retime an existing part without changing its fixture list.
 
 ### Interrupt a fade
 

@@ -7,6 +7,7 @@ import { mergeLibrary, remapGroups, remapMask } from './bundleLibrary';
 import { reviewBalance } from './bundleBalance';
 import { remapFixtureTiming } from './fixtureTimingRefs';
 import { cueDuration } from './transition';
+import { reviewMarks } from './markReports';
 
 export interface BundleOptions {
   mode?: 'append' | 'replace';
@@ -62,11 +63,13 @@ function matches(source: FixtureRef[], target: Fixture[], omit: boolean, warning
   return map;
 }
 
-function reviewPartLinks(cues: Cue[], mapping: Map<string, string>, warnings: string[]) {
+function reviewTimingLinks(cues: Cue[], mapping: Map<string, string>, warnings: string[]) {
   let lost = 0;
+  let marks = 0;
   let empty = 0;
   let earlier = 0;
   for (const cue of cues) {
+    for (const id of Object.keys(cue.marks ?? {})) if (!mapping.has(id)) marks++;
     if (!cue.transition?.parts) continue;
     let end = cue.fade;
     for (const part of cue.transition.parts) {
@@ -80,12 +83,38 @@ function reviewPartLinks(cues: Cue[], mapping: Map<string, string>, warnings: st
     }
     if (end < cueDuration(cue)) earlier++;
   }
+  if (marks) warnings.push('Removed marks for unmatched fixtures · ' + marks + '.');
   if (lost)
     warnings.push(
       'Unmatched cue part assignments removed · ' +
         lost +
         (empty ? '. Empty parts removed · ' + empty : '') +
         (earlier ? '. Shorter transitions · ' + earlier + '. Review Follow and chase timing.' : '.'),
+    );
+}
+
+// Appended cue IDs change. Bind defined marks only within the copied stack.
+// A cue range may exclude a source whose ID exists in the destination show.
+// In that case give the missing source a new, still unresolved ID.
+function relinkSources(incoming: Cue[], added: Cue[], destination: Cue[], warnings: string[]) {
+  const sources = new Map(incoming.map((cue, i) => [cue.id, added[i].id]));
+  const used = new Set([...destination, ...added].map((cue) => cue.id));
+  let conflicts = 0;
+  for (const cue of added) {
+    for (const mark of Object.values(cue.marks ?? {})) {
+      if (mark.from === undefined) continue;
+      if (!sources.has(mark.from) && used.has(mark.from)) {
+        sources.set(mark.from, uid());
+        conflicts++;
+      }
+      mark.from = sources.get(mark.from) ?? mark.from;
+    }
+  }
+  if (conflicts)
+    warnings.push(
+      'Missing mark source IDs also used by this show · ' +
+        conflicts +
+        '. Kept these marks blocked. Choose a source or import the whole cue range.',
     );
 }
 
@@ -137,7 +166,7 @@ function mergePlaybacks(
   }
   const mapping = matches(bank.refs, show.fixtures, omit, warnings);
   if (mapping.size < bank.refs.length)
-    reviewPartLinks(
+    reviewTimingLinks(
       bank.executors.flatMap((x) => x.steps),
       mapping,
       warnings,
@@ -274,7 +303,7 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
         const steps = next.executors?.flatMap((x) => x.steps) ?? [];
         const refs = references(next.fixtures, [...next.cues, ...steps], [], next.library);
         const mapping = matches(refs, incoming, omit, warnings);
-        if (mapping.size < refs.length) reviewPartLinks([...next.cues, ...steps], mapping, warnings);
+        if (mapping.size < refs.length) reviewTimingLinks([...next.cues, ...steps], mapping, warnings);
         routes = mapping;
         if (next.library) next.library = remapGroups(next.library, mapping);
         next.cues = next.cues.map((c) => remapCue(c, mapping));
@@ -341,12 +370,13 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
         if (append && next.cues.some((c) => c.time >= offset && c.time < end))
           throw Error('An existing cue starts in this range. Choose an empty interval or append at the end.');
         const mapping = matches(b.refs, next.fixtures, omit, warnings);
-        if (mapping.size < b.refs.length) reviewPartLinks(b.cues, mapping, warnings);
+        if (mapping.size < b.refs.length) reviewTimingLinks(b.cues, mapping, warnings);
         const palettes = mergeLibrary(next, b.library, mapping, 'attach', warnings);
         const added = b.cues.map((c) => ({
           ...remapCue(c, mapping, append, palettes),
           time: c.time + offset,
         }));
+        if (append) relinkSources(b.cues, added, next.cues, warnings);
         next.cues = append ? [...next.cues, ...added].sort((a, b) => a.time - b.time) : added;
         reviewBalance({ cues: added }, next.fixtures, warnings);
       } else {
@@ -361,6 +391,11 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
     }
   }
   validateShow(next);
+  if (
+    options.warnings &&
+    (b.kind === 'show' || b.kind === 'rig' || b.kind === 'cues' || b.kind === 'library')
+  )
+    reviewMarks(next, warnings);
   options.warnings?.push(...warnings);
   return next;
 }

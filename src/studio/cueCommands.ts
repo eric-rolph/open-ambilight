@@ -27,6 +27,7 @@ import {
 import { sceneNames } from './score';
 import { harmony, hue, schemes, type Rule } from './harmony';
 import { editTiming } from './timingPlan';
+import { editMarks } from './markCommands';
 import { cueDuration } from './transition';
 import { editedColor, keepLayerColor } from './arcColor';
 import { changeArc, setLocks } from './arcPlan';
@@ -187,6 +188,7 @@ function copyCue(source: Cue, time: number, name: string) {
 function cut(c: Cue) {
   c.fade = 0;
   c.notes = '';
+  delete c.marks;
   if (c.transition?.parts) {
     delete c.transition.parts;
     if (!Object.keys(c.transition).length) delete c.transition;
@@ -536,6 +538,17 @@ export function applyCueCommand(show: Show, line: string, active: number, layer:
     return insert(show, seconds(copy[1], show.bpm), show.cues[i]);
   }
   const n = count(selected.length, 'cue');
+  const mark = /^mark\s+(.+)$/i.exec(action);
+  if (mark) {
+    const edited = editMarks(show, selected, mark[1]);
+    const changed = selected.filter((k) => edited.cues[k] !== show.cues[k]);
+    show.cues = edited.cues;
+    return {
+      title: 'Move in black',
+      detail: count(changed.length, 'cue') + ' · ' + mark[1],
+      cueIndex: changed[0] ?? i,
+    };
+  }
   const transition = /^timing\s+(.+)$/i.exec(action);
   if (transition) {
     const command = transition[1].trim();
@@ -663,7 +676,7 @@ export function applyCueCommand(show: Show, line: string, active: number, layer:
     }
   } else
     throw Error(
-      'Unknown cue action. Try rename, note, trigger, timing, fade, hold, move, shift, duplicate, remove, focus, add layer or layer.',
+      'Unknown cue action. Try rename, note, trigger, timing, mark, fade, hold, move, shift, duplicate, remove, focus, add layer or layer.',
     );
   show.cues = cues;
   return { title, detail: `${n} · ${action}`, cueIndex: i, layerIndex };

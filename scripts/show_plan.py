@@ -4,9 +4,11 @@ import re
 
 if __package__:
     from .creative_edit import FRAMING, FRAME_HELP
+    from .mark_plan import PROMPT as MARK_PROMPT, mark_rules
     from .arc_commands import arc_rule, requests_arc, show_arc_rules
 else:
     from creative_edit import FRAMING, FRAME_HELP
+    from mark_plan import PROMPT as MARK_PROMPT, mark_rules
     from arc_commands import arc_rule, requests_arc, show_arc_rules
 
 MAX_ACTIONS = 24
@@ -1784,6 +1786,7 @@ def suggest_plan(data, model, complete, model_error):
     balancing = data["context"].startswith(BALANCE)
     arc = False
     cue_timing = False
+    marking = False
     if balancing:
         pattern, prompt, size = _balance_grammar(data["brief"], data["context"])
         literal, new_bank = None, None
@@ -1792,6 +1795,11 @@ def suggest_plan(data, model, complete, model_error):
         set_rules, prompt = grammar(data["brief"].strip(), data["context"])
         pattern = "^" + choices(*set_rules) + "$"
         size, literal, new_bank = len(set_rules), None, None
+    elif (set_rules := mark_rules(data["brief"], data["context"], CUE, _literal_pattern, MAX_ACTIONS)):
+        marking = True
+        pattern = "^" + choices(*set_rules) + "$"
+        size, literal, new_bank = len(set_rules), None, None
+        prompt = MARK_PROMPT + "\n".join(set_rules).replace("[.]", ".")
     elif (set_rules := _cue_timing_rules(data["brief"], data["context"])):
         cue_timing = True
         pattern = "^" + choices(*set_rules) + "$"
@@ -1821,10 +1829,10 @@ def suggest_plan(data, model, complete, model_error):
         pattern = "^" + choices(*(_literal_pattern(c) for c in expected)) + "$"
         prompt = ("Only the requested edits, in the order listed. Return the commands array exactly once. "
                   "Do not change any name, color or value.\n" + "\n".join(expected))
-    if not cue_timing and re.search(r"\b(frame|framing|blades?|shutters?)\b", data["brief"], re.I):
+    if not (cue_timing or marking) and re.search(r"\b(frame|framing|blades?|shutters?)\b", data["brief"], re.I):
         prompt += "\n" + FRAME_HELP
     messages = _messages(prompt, data["brief"].strip(), "" if balancing else data["context"].strip(),
-                         include_summary=arc and "|" in pattern)
+                         include_summary=marking or (arc and "|" in pattern))
     if new_bank:
         messages[-1]["content"] += "\nThe first command must be add, before positioning the new fixtures."
     if "start TEMPLATE" in prompt:
@@ -1855,6 +1863,8 @@ def suggest_plan(data, model, complete, model_error):
         if len(commands) != size or not all(
                 isinstance(c, str) and len(c) <= MAX_LINE and re.fullmatch(rule, c)
                 for rule, c in zip(set_rules, commands)):
+            if marking:
+                raise model_error("The model changed a mark target, timing or attribute. Review the requested move.")
             if cue_timing:
                 raise model_error("The model changed a cue, fixture or timing value. Review the requested windows.")
             if touring:

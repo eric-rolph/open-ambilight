@@ -15,6 +15,9 @@ export type Recall = Readonly<{
   interrupted: boolean;
   origin?: number;
   originAge: number;
+  /** Immediate departure, even after the fade or when a GO interrupts a chain. */
+  from?: number;
+  fromAge: number;
 }>;
 export function nextRecall(prior?: Recall, origin?: number, age = 0): Recall {
   return {
@@ -22,6 +25,8 @@ export function nextRecall(prior?: Recall, origin?: number, age = 0): Recall {
     interrupted: !!prior,
     origin: prior?.origin ?? origin,
     originAge: (prior?.originAge ?? 0) + age,
+    from: origin,
+    fromAge: age,
   };
 }
 

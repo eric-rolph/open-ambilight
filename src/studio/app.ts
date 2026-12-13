@@ -1,3 +1,5 @@
+import { openMarks, readMarkProbe } from './markPanel';
+import { markStudy } from './markStudy';
 import { partStudy } from './partStudy';
 import { cueDuration } from './transition';
 import { readTimingProbe } from './timingProbe';
@@ -186,6 +188,7 @@ const variation =
 const arcExample = exampleType === 'arc';
 const syncExample = exampleType === 'sync';
 const individualExample = exampleType === 'individual';
+const markExample = exampleType === 'marks';
 const partExample = exampleType === 'parts';
 const timingExample = exampleType === 'timing' || individualExample || partExample;
 const motionStudy = exampleType === 'motion';
@@ -211,6 +214,7 @@ const festival =
   motionStudy ||
   syncExample ||
   timingExample ||
+  markExample ||
   patchExample ||
   balanceExample ||
   tourExample ||
@@ -224,7 +228,14 @@ const autoBenchmark = festival && options.get('bench') === '1';
 const projectKey = autoBenchmark
   ? storeKey + '-benchmark-' + exampleType
   : example
-    ? storeKey + '-' + exampleType + (stackRig === 'sandstone' ? '' : '-' + stackRig)
+    ? storeKey +
+      '-' +
+      exampleType +
+      (markExample && options.get('rig') === 'theatre'
+        ? '-theatre'
+        : stackRig === 'sandstone'
+          ? ''
+          : '-' + stackRig)
     : storeKey;
 function boot(study = false) {
   try {
@@ -247,6 +258,8 @@ function boot(study = false) {
   }
   if (syncExample)
     return syncStudy(stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show));
+  if (markExample)
+    return markStudy(options.get('rig') === 'theatre' ? createStackDemo() : packageDemo(balanceDemo().show));
   if (timingExample)
     return (partExample ? partStudy : individualExample ? individualStudy : timingStudy)(
       stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show),
@@ -547,6 +560,7 @@ function historyButtons() {
   if (r) r.disabled = !history.redoable || locked();
 }
 function commit(redraw = true, rig = false) {
+  engine.invalidateMarks();
   if (run) {
     dirty = true;
     if (redraw) render();
@@ -1043,6 +1057,8 @@ function addCue() {
   if (t >= s.duration || s.cues.some((c) => Math.abs(t - c.time) < 0.08))
     throw Error('Move the playhead to an empty time first.');
   const next = structuredClone(cue());
+  // A captured look has a different run-up. Never inherit its source cue or mark timings.
+  delete next.marks;
   next.id = uid();
   next.name = 'Cue ' + pad(s.cues.length + 1);
   next.time = t;
@@ -1055,11 +1071,13 @@ function addCue() {
 }
 function removeCue(i: number) {
   if (s.cues.length < 2) return;
-  s.cues.splice(i, 1);
+  const [removed] = s.cues.splice(i, 1);
   s.cues[0].time = 0;
   current = cueAt(s.cues, trackTime());
   previous = undefined;
   commit();
+  if (removed && s.cues.some((q) => Object.values(q.marks ?? {}).some((m) => m.from === removed.id)))
+    toast('Source cue removed · Review blocked moves in Move in black.', 6000);
 }
 function order(from: number, to: number) {
   if (to < 0 || to >= cue().layers.length || to === from) return;
@@ -1799,6 +1817,7 @@ function assistantStage(now: number, t: number) {
     blackout,
   });
   scene.render(show, f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0);
+  if (fixture >= 0 && dialog.classList.contains('mk-dialog')) readMarkProbe(show, fixture, f, blackout);
   if (fixture >= 0 && dialog.classList.contains('tm-dialog')) readTimingProbe(show, fixture, f, blackout);
   if (balancedPreview && running) {
     rendered(now);
@@ -1820,6 +1839,7 @@ function editProduction(
     | 'arc'
     | 'sync'
     | 'timing'
+    | 'marks'
     | 'motion'
     | 'patchStudio'
     | 'balance'
@@ -1842,6 +1862,7 @@ function editProduction(
       task === 'motion' ||
       task === 'arc' ||
       task === 'sync' ||
+      task === 'marks' ||
       task === 'timing' ||
       task === 'patchStudio' ||
       task === 'balance') &&
@@ -1931,23 +1952,25 @@ function editProduction(
           ? 'Song arc applied · Undo restores your previous show'
           : task === 'sync'
             ? 'Timeline saved · Undo restores the previous show'
-            : task === 'timing'
-              ? 'Cue timing saved · Undo restores the previous fades'
-              : task === 'motion'
-                ? 'Choreography saved · Undo restores the previous score'
-                : task === 'patchStudio'
-                  ? 'Patch applied · Review before connecting. Undo restores the original rig.'
-                  : task === 'balance'
-                    ? 'Cue balance saved · Undo restores the previous looks'
-                    : task === 'tour'
-                      ? 'Rig transferred · review the patch and focus before connecting. Undo restores the source.'
-                      : task === 'palettes'
-                        ? 'Saved palettes with Director cues'
-                        : task === 'fx'
-                          ? 'Effects timeline saved · preview only'
-                          : task === 'buildSet'
-                            ? 'Set saved'
-                            : 'Package imported · review the patch before connecting',
+            : task === 'marks'
+              ? 'Move in black saved · Undo restores the previous marks'
+              : task === 'timing'
+                ? 'Cue timing saved · Undo restores the previous fades'
+                : task === 'motion'
+                  ? 'Choreography saved · Undo restores the previous score'
+                  : task === 'patchStudio'
+                    ? 'Patch applied · Review before connecting. Undo restores the original rig.'
+                    : task === 'balance'
+                      ? 'Cue balance saved · Undo restores the previous looks'
+                      : task === 'tour'
+                        ? 'Rig transferred · review the patch and focus before connecting. Undo restores the source.'
+                        : task === 'palettes'
+                          ? 'Saved palettes with Director cues'
+                          : task === 'fx'
+                            ? 'Effects timeline saved · preview only'
+                            : task === 'buildSet'
+                              ? 'Set saved'
+                              : 'Package imported · review the patch before connecting',
       );
   };
   if (task === 'palettes') {
@@ -1989,6 +2012,7 @@ function editProduction(
     task === 'motion' ||
     task === 'arc' ||
     task === 'sync' ||
+    task === 'marks' ||
     task === 'timing' ||
     task === 'patchStudio' ||
     task === 'balance'
@@ -2054,28 +2078,30 @@ function editProduction(
         ),
       );
     }
-    if (task === 'timing') {
+    if (task === 'timing' || task === 'marks') {
       const before = selected,
         previousLayer = layerIndex;
       const ids = new Set(timingIds);
       const targets = timingIds && base.fixtures.flatMap((f, i) => (ids.has(f.id) ? [i] : []));
       if (targets && !targets.length) throw Error('Select a layer with fixtures or choose a fixture first.');
       const selectedIndex = paletteIndex !== undefined && base.cues[paletteIndex] ? paletteIndex : index;
+      const save = (next: Show, i: number) => {
+        apply(next);
+        if (!audio.playing && audio.seekable) {
+          playAt(next.cues[i].time);
+          audio.pause();
+          current = i;
+          layerIndex = targets && i === selectedIndex ? previousLayer : 0;
+          if (targets && before) selected = before;
+          render();
+        }
+      };
+      if (task === 'marks') return previewDesk(openMarks(base, selectedIndex, save, trackSettings, targets));
       return previewDesk(
         openTiming(
           base,
           selectedIndex,
-          (next, i) => {
-            apply(next);
-            if (!audio.playing && audio.seekable) {
-              playAt(next.cues[i].time);
-              audio.pause();
-              current = i;
-              layerIndex = targets && i === selectedIndex ? previousLayer : 0;
-              if (targets && before) selected = before;
-              render();
-            }
-          },
+          save,
           trackSettings,
           targets ?? (individualExample || (base.cues[selectedIndex].transition?.parts ? 'parts' : false)),
         ),
@@ -2660,6 +2686,7 @@ async function act(action: string) {
       'sync',
       'ltc',
       'timing',
+      'marks',
       'balance',
       'stackEdit',
       'setlist',
@@ -2762,6 +2789,18 @@ async function act(action: string) {
       return location.assign('./?show=sync&cue=9');
     case 'sync':
       return editProduction('sync');
+    case 'marksDemo':
+      notLive();
+      return location.assign('./?show=marks&cue=4');
+    case 'marks':
+      return editProduction('marks', v ? i : undefined);
+    case 'fixtureMark':
+      return editProduction(
+        'marks',
+        current,
+        undefined,
+        selectedFixture() ? [selected] : layerSelection(s, active()),
+      );
     case 'partsDemo':
       notLive();
       return location.assign('./?show=parts&cue=4');
@@ -3987,7 +4026,11 @@ function tick(now: number) {
   }
   const executors = mode === 'live' && !deskInput.active ? playbacks.frame(t) : undefined;
   const moving = !!(
-    (!stack && !director && !follow && calledCue === cue().id && cue().layers.some((l) => l.choreography)) ||
+    (!stack &&
+      !director &&
+      !follow &&
+      calledCue === cue().id &&
+      (engine.marking || cue().layers.some((l) => l.choreography))) ||
     audio.playing ||
     chase ||
     executors?.length ||
@@ -4080,6 +4123,7 @@ function tick(now: number) {
           : -1
         : (director?.seconds ?? t),
       choreographyBpm: director?.bpm,
+      suppressMarks: !!(comparison || director || media.active),
       recall:
         comparison || director
           ? undefined
@@ -4193,10 +4237,15 @@ else if (arcExample && !autoBenchmark) {
   const requested = Number(options.get('cue') ?? 9) - 1;
   if (Number.isInteger(requested) && s.cues[requested]) current = requested;
   safe(() => editProduction('sync', current));
-} else if (timingExample && !autoBenchmark) {
+} else if ((markExample || timingExample) && !autoBenchmark) {
   render();
   const requested = Number(options.get('cue') ?? 4) - 1;
-  safe(() => editProduction('timing', Number.isInteger(requested) && s.cues[requested] ? requested : 0));
+  safe(() =>
+    editProduction(
+      markExample ? 'marks' : 'timing',
+      Number.isInteger(requested) && s.cues[requested] ? requested : 0,
+    ),
+  );
 } else if (motionStudy && !autoBenchmark) {
   render();
   const requested = Number(options.get('cue') ?? 9) - 1;

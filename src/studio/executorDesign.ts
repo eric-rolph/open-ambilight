@@ -6,6 +6,8 @@ export type DeskStyle = keyof typeof deskStyles;
 
 export function snapshot(cue: Cue, time = 0): Cue {
   const step = structuredClone(cue);
+  // A standalone playback has no preceding main-stack dark window.
+  delete step.marks;
   step.id = uid();
   step.time = time;
   for (const l of step.layers) l.id = uid();

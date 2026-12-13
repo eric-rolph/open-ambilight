@@ -164,6 +164,7 @@ const groups: { name: string; items: Command[] }[] = [
         'I',
         'stagger wave transitions fade delay ai',
       ],
+      ['marks', 'Spotlight', 'Move in black', 'Prepare heads while dark', '', 'auto mark mib cue position beam focus move dark preset ai'],
       [
         'stackEdit',
         'ListVideo',
@@ -219,6 +220,7 @@ const groups: { name: string; items: Command[] }[] = [
         'demo story analysis music lighting',
       ],
       ['syncDemo', 'AudioWaveform', 'Timecode', 'Line up the drop', '', 'ltc clock'],
+      ['marksDemo', 'Spotlight', 'A change of focus', 'Rehearse moves in black', '', 'demo auto mark mib cue position beam'],
       ['partsDemo','Rows3','After the downbeat','Multipart cues','','demo music cue part delay follow fade independent timing'],
       ['individualDemo','Spotlight','Crossing beams','Fixture timing','','demo individual discreet discrete timing fade fixture pan tilt'],
       ['timingDemo', 'Rows3', 'Fades', 'Festival cue timing', '', 'demo fade timing'],
@@ -294,11 +296,11 @@ function phaseGroups(key: Phase) {
     program: [
       ['01 · Create', 'models', 'conduct', 'assist', 'arc'],
       ['02 · Refine', 'palettes', 'motion', 'balance', 'fx', 'media'],
-      ['03 · Rehearse', 'sync', 'timing', 'stackEdit', 'setlist', 'changes'],
+      ['03 · Rehearse', 'sync', 'timing', 'marks', 'stackEdit', 'setlist', 'changes'],
     ],
     prep: [
       ['01 · Check the rig', 'preflight', 'circuits', 'patchStudio', 'tour'],
-      ['02 · Rehearse', 'stackEdit', 'timing', 'sync', 'setlist'],
+      ['02 · Rehearse', 'stackEdit', 'timing', 'marks', 'sync', 'setlist'],
       ['03 · Handoff', 'independent', 'changes', 'files', 'packages'],
     ],
   };

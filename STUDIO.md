@@ -30,6 +30,8 @@ Press **Y** with outputs disconnected to open [Timecode Studio](docs/timecode-st
 
 ## Time a transition
 
+[Rehearse a move in black](https://eric-rolph.github.io/open-ambilight/?show=marks&cue=4) on 400 fixtures or [try the smaller stage](https://eric-rolph.github.io/open-ambilight/?show=marks&cue=4&rig=theatre). Use [Move in black](docs/move-in-black.md) to prepare focus and beam settings under a solo, then bring up the heads together. Drag a bank or ask “Make the mark slower”.
+
 [After the downbeat](https://eric-rolph.github.io/open-ambilight/?show=parts&cue=4) and [Color tide](https://eric-rolph.github.io/open-ambilight/?show=parts&cue=4&rig=strip) let you [program multipart cues](docs/cue-timing.md#program-multipart-cues). Choose **Parts** in Cue timing. Drag an iris opening later while leaving a color hit in place. Try “Make part 3 slower” with Direct or the local model. Follow waits for the last part and the base fade to finish.
 
 In [Crossing beams](https://eric-rolph.github.io/open-ambilight/?show=individual&cue=4), compare the pan, tilt and iris of 96 overhead heads. Choose **Fixtures**, select a row and try **Score row** to regenerate just that control. **Fan row** sets the delay spread across a bank. **Inspect** and the stage readout let you check what changes. In Design, open **Time these fixtures** on a layer or **Fixture timing** on a single light. See [individual timing, inheritance and Assistant commands](docs/cue-timing.md#time-one-fixture-or-an-entire-bank).

@@ -12,6 +12,7 @@ import { mapRig, type TourLink, type TourRules } from './tourMap';
 import { reviewBalance } from './bundleBalance';
 import type { BalanceZone } from './balance';
 import { remapFixtureTiming } from './fixtureTimingRefs';
+import { reviewMarks } from './markReports';
 import { laneBounds } from './timingDesk';
 import { lanes, type Transition } from './transition';
 import { leafLanes, partOwners } from './partClocks';
@@ -76,11 +77,11 @@ function transferBudget(source: Show, destination: Show, links: TourLink[], sele
   };
   for (const group of source.library ?? []) if (group.kind === 'group') reserve(sizeOf(group.values.mask!));
   const copies = new Map(links.map((link) => [link.source, link.targets.length]));
-  const reserveTiming = (bytes: number) => {
+  const reserveTiming = (bytes: number, kind = 'Individual timing') => {
     room -= bytes;
     if (room < 0)
       throw new TourSizeError(
-        'Individual timing would exceed the 16 MiB show limit. Pin fewer destinations, clear overrides or split the show.',
+        kind + ' would exceed the 16 MiB show limit. Pin fewer destinations or split the show.',
       );
   };
   for (const cue of [...source.cues, ...(source.executors ?? []).flatMap((x) => x.steps)]) {
@@ -89,6 +90,11 @@ function transferBudget(source: Show, destination: Show, links: TourLink[], sele
     for (const [id, row] of Object.entries(cue.transition?.individual ?? {})) {
       reserveTiming(fixture.get(id)! + copies.get(id)! * JSON.stringify(row).length);
     }
+    for (const [id, mark] of Object.entries(cue.marks ?? {}))
+      reserveTiming(
+        fixture.get(id)! + copies.get(id)! * encoder.encode(JSON.stringify(mark)).length,
+        'Marks',
+      );
     for (const part of cue.transition?.parts ?? []) reserve(sizeOf(part.fixtures));
     for (const layer of cue.layers) {
       if (layer.mask !== undefined) reserve(sizeOf(layer.mask));
@@ -222,6 +228,7 @@ export function applyTour(
     individualLost = findings(),
     individualDerived = findings(),
     partLost = findings(),
+    markLost = findings(),
     levelChanges = findings(),
     emptyGroups = findings(),
     partial = findings(),
@@ -284,6 +291,7 @@ export function applyTour(
       (id) => individualLost.add(label + ' · ' + src.get(id)!.name),
       (id, part) =>
         partLost.add(label + ' · Part ' + part.number + ' ' + part.name + ' · ' + src.get(id)!.name),
+      (id) => markLost.add(label + ' · ' + src.get(id)!.name),
     );
     const windows = cue.transition?.groups;
     if (!windows) return;
@@ -503,6 +511,7 @@ export function applyTour(
   timingLost.report(warnings, 'Removed group timing with no destination assignment');
   timingMembership.report(warnings, 'Review timing on changed group assignments');
   individualLost.report(warnings, 'Removed individual timing with no destination assignment');
+  markLost.report(warnings, 'Removed marks with no destination assignment');
   partLost.report(
     warnings,
     'Removed cue part members with no destination assignment. Empty parts are dropped. Check Follow timing',
@@ -561,5 +570,6 @@ export function applyTour(
     );
   validateShow(show);
   serializeTourShow(show);
+  reviewMarks(show, warnings);
   return { show, links, warnings, lostFocus, emptyLayers: empty.count, unassigned };
 }
