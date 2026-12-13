@@ -40,6 +40,27 @@ describe('AGC + Spectral-Flux Onset Beat Engine', () => {
     expect(hit.mid).toBeGreaterThan(0.5);
     expect(hit.snareOnset).toBeGreaterThan(0.3);
   });
+
+  it('never deadlocks kick detection on loud EDM or room-mic low-end hum', () => {
+    const state = createAgcOnsetState();
+    // Simulate constant loud low-end room/mic hum (~180/255) with 128 BPM kick peaks (~245/255)
+    let kicksDetected = 0;
+    let lastBeatCount = 0;
+    for (let step = 0; step < 60; step++) {
+      const nowMs = step * 80; // 12.5 Hz steps (~4.8 seconds)
+      const isKick = step % 6 === 0; // every 480ms = 125 BPM
+      const bins = new Uint8Array(256).fill(45);
+      for (let b = 0; b < 8; b++) bins[b] = isKick ? 245 : 175;
+      const frame = analyzeSpectrumBins(bins, 1.0, state, nowMs);
+      if (frame.beatCount > lastBeatCount) {
+        kicksDetected++;
+        lastBeatCount = frame.beatCount;
+      }
+    }
+    expect(kicksDetected).toBeGreaterThanOrEqual(5);
+    expect(state.bpmEstimate).toBeGreaterThanOrEqual(118);
+    expect(state.bpmEstimate).toBeLessThanOrEqual(135);
+  });
 });
 
 describe('8-Routine Concert Music Light Show', () => {

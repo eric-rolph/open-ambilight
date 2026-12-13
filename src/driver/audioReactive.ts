@@ -25,9 +25,16 @@ export interface AgcOnsetState {
   bassAvg: number;
   midAvg: number;
   trebleAvg: number;
-  prevBass: number;
-  prevMid: number;
-  prevTreble: number;
+  // Adaptive per-band noise floors & dynamic peaks (eliminates mic rumble & loud-EDM pinning!)
+  bassFloor: number;
+  midFloor: number;
+  trebleFloor: number;
+  rawBassAvg: number;
+  rawMidAvg: number;
+  rawTrebleAvg: number;
+  prevRawBass: number;
+  prevRawMid: number;
+  prevRawTreble: number;
   kickHold: number;
   snareHold: number;
   hihatHold: number;
@@ -51,9 +58,15 @@ export function createAgcOnsetState(): AgcOnsetState {
     bassAvg: 0.12,
     midAvg: 0.12,
     trebleAvg: 0.08,
-    prevBass: 0,
-    prevMid: 0,
-    prevTreble: 0,
+    bassFloor: 0.02,
+    midFloor: 0.02,
+    trebleFloor: 0.01,
+    rawBassAvg: 0.1,
+    rawMidAvg: 0.08,
+    rawTrebleAvg: 0.05,
+    prevRawBass: 0,
+    prevRawMid: 0,
+    prevRawTreble: 0,
     kickHold: 0,
     snareHold: 0,
     hihatHold: 0,
@@ -101,23 +114,18 @@ export function analyzeSpectrumBins(
   const scale = n / 256;
   const idx = (b: number) => Math.max(0, Math.min(n, Math.round(b * scale)));
 
-  const rawSub = bandAvg(bins, idx(0), Math.max(2, idx(4)));
-  const rawKick = bandAvg(bins, idx(1), Math.max(4, idx(8)));
+  // Exclude bin 0 (DC offset / sub-audible mic rumble) from kick calculation
+  const rawSub = bandAvg(bins, Math.max(1, idx(1)), Math.max(3, idx(4)));
+  const rawKick = bandAvg(bins, Math.max(1, idx(1)), Math.max(4, idx(8)));
   const rawSynth = bandAvg(bins, Math.max(4, idx(8)), Math.max(10, idx(22)));
   const rawVocal = bandAvg(bins, Math.max(10, idx(22)), Math.max(24, idx(58)));
   const rawAir = bandAvg(bins, Math.max(24, idx(58)), Math.max(48, idx(145)));
+  const rawMid = rawSynth * 0.45 + rawVocal * 0.55;
 
   const rawMax = Math.max(rawSub, rawKick, rawSynth, rawVocal, rawAir);
 
-  // Automatic Gain Control (AGC): tracks recent loudness ceiling with gentle decay
-  if (rawMax > state.agcPeak) {
-    state.agcPeak = state.agcPeak * 0.65 + rawMax * 0.35;
-  } else {
-    state.agcPeak = Math.max(0.14, state.agcPeak * 0.994);
-  }
-
   // Noise floor gate so complete silence stays dark
-  if (rawMax < 0.018) {
+  if (rawMax < 0.015) {
     state.kickHold *= 0.78;
     state.snareHold *= 0.78;
     state.hihatHold *= 0.78;
@@ -142,52 +150,83 @@ export function analyzeSpectrumBins(
     };
   }
 
-  const gain = (1.0 / Math.max(0.14, state.agcPeak)) * Math.max(0.25, sensitivity);
-  const sub = clamp01(rawSub * gain);
-  const bass = clamp01(rawKick * gain);
-  const synth = clamp01(rawSynth * gain);
-  const mid = clamp01((rawSynth * 0.45 + rawVocal * 0.55) * gain);
-  const vocal = clamp01(rawVocal * gain);
-  const treble = clamp01(rawAir * gain * 1.15);
+  // Adaptive per-band noise floor tracker (drops fast to valleys, creeps slowly up to steady room hum)
+  // This strips out constant mic/PC-fan low-end rumble so beats actually pump 0% -> 100%!
+  state.bassFloor = rawKick < state.bassFloor ? state.bassFloor * 0.75 + rawKick * 0.25 : state.bassFloor * 0.992 + rawKick * 0.008;
+  state.midFloor = rawMid < state.midFloor ? state.midFloor * 0.75 + rawMid * 0.25 : state.midFloor * 0.992 + rawMid * 0.008;
+  state.trebleFloor = rawAir < state.trebleFloor ? state.trebleFloor * 0.75 + rawAir * 0.25 : state.trebleFloor * 0.992 + rawAir * 0.008;
 
-  // Rolling baseline per band for adaptive beat detection
-  state.bassAvg = state.bassAvg * 0.94 + bass * 0.06;
-  state.midAvg = state.midAvg * 0.94 + mid * 0.06;
-  state.trebleAvg = state.trebleAvg * 0.93 + treble * 0.07;
+  // Floor-subtracted dynamic band energies (never deadlocked by constant background hum!)
+  const dynSub = Math.max(0, rawSub - state.bassFloor * 0.72);
+  const dynBass = Math.max(0, rawKick - state.bassFloor * 0.72);
+  const dynSynth = Math.max(0, rawSynth - state.midFloor * 0.65);
+  const dynVocal = Math.max(0, rawVocal - state.midFloor * 0.65);
+  const dynMid = Math.max(0, rawMid - state.midFloor * 0.65);
+  const dynTreble = Math.max(0, rawAir - state.trebleFloor * 0.65);
 
-  // Spectral flux (positive rising edge) + ratio over rolling average
-  const bassFlux = Math.max(0, bass - state.prevBass);
-  const midFlux = Math.max(0, mid - state.prevMid);
-  const trebleFlux = Math.max(0, treble - state.prevTreble);
+  const dynMax = Math.max(dynSub, dynBass, dynSynth, dynVocal, dynTreble);
 
-  state.prevBass = bass;
-  state.prevMid = mid;
-  state.prevTreble = treble;
+  // Automatic Gain Control (AGC) on dynamic signal above the room floor
+  if (dynMax > state.agcPeak) {
+    state.agcPeak = state.agcPeak * 0.55 + dynMax * 0.45;
+  } else {
+    state.agcPeak = Math.max(0.06, state.agcPeak * 0.992);
+  }
+
+  const sens = Math.max(0.25, sensitivity);
+  const gain = (1.0 / Math.max(0.06, state.agcPeak)) * sens;
+
+  const sub = clamp01(dynSub * gain);
+  const bass = clamp01(dynBass * gain);
+  const synth = clamp01(dynSynth * gain);
+  const mid = clamp01(dynMid * gain);
+  const vocal = clamp01(dynVocal * gain);
+  const treble = clamp01(dynTreble * gain * 1.15);
+
+  // UNCLAMPED pre-AGC rolling averages & spectral flux for deadlock-free onset detection!
+  state.rawBassAvg = state.rawBassAvg * 0.92 + dynBass * 0.08;
+  state.rawMidAvg = state.rawMidAvg * 0.92 + dynMid * 0.08;
+  state.rawTrebleAvg = state.rawTrebleAvg * 0.91 + dynTreble * 0.09;
+
+  const rawBassFlux = Math.max(0, dynBass - state.prevRawBass);
+  const rawMidFlux = Math.max(0, dynMid - state.prevRawMid);
+  const rawTrebleFlux = Math.max(0, dynTreble - state.prevRawTreble);
+
+  state.prevRawBass = dynBass;
+  state.prevRawMid = dynMid;
+  state.prevRawTreble = dynTreble;
+
+  state.bassAvg = state.bassAvg * 0.92 + bass * 0.08;
+  state.midAvg = state.midAvg * 0.92 + mid * 0.08;
+  state.trebleAvg = state.trebleAvg * 0.91 + treble * 0.09;
 
   let kickTrigger = 0;
-  if (bass > state.bassAvg * 1.18 + 0.05 && bassFlux > 0.04 && nowMs - state.lastKickMs > 160) {
-    kickTrigger = clamp01((bass - state.bassAvg) * 2.2 + bassFlux * 2.0);
+  const kickRatio = dynBass / Math.max(0.015, state.rawBassAvg);
+  if (kickRatio > 1.14 && rawBassFlux > state.rawBassAvg * 0.055 && nowMs - state.lastKickMs > 240) {
+    kickTrigger = clamp01((kickRatio - 1.05) * 1.55 * sens + (rawBassFlux / Math.max(0.02, state.rawBassAvg)) * 1.2);
     const interval = nowMs - state.lastKickMs;
     if (interval >= 320 && interval <= 950) {
       state.kickIntervals.push(interval);
       if (state.kickIntervals.length > 8) state.kickIntervals.shift();
       const avgMs = state.kickIntervals.reduce((a, b) => a + b, 0) / state.kickIntervals.length;
       const rawBpm = 60000 / avgMs;
-      state.bpmEstimate = Math.round(state.bpmEstimate * 0.75 + Math.max(70, Math.min(175, rawBpm)) * 0.25);
+      state.bpmEstimate = Math.round(state.bpmEstimate * 0.7 + Math.max(70, Math.min(175, rawBpm)) * 0.3);
     }
     state.beatCount++;
     state.lastKickMs = nowMs;
   }
 
   let snareTrigger = 0;
-  if (mid > state.midAvg * 1.16 + 0.04 && midFlux > 0.035 && nowMs - state.lastSnareMs > 110) {
-    snareTrigger = clamp01((mid - state.midAvg) * 2.2 + midFlux * 2.1);
+  const snareRatio = dynMid / Math.max(0.012, state.rawMidAvg);
+  if (snareRatio > 1.15 && rawMidFlux > state.rawMidAvg * 0.06 && nowMs - state.lastSnareMs > 140) {
+    snareTrigger = clamp01((snareRatio - 1.05) * 1.6 * sens + (rawMidFlux / Math.max(0.02, state.rawMidAvg)) * 1.3);
     state.lastSnareMs = nowMs;
   }
 
+  const trebleRatio = dynTreble / Math.max(0.01, state.rawTrebleAvg);
   const hihatTrigger =
-    treble > state.trebleAvg * 1.15 + 0.03 && trebleFlux > 0.025
-      ? clamp01((treble - state.trebleAvg) * 2.5 + trebleFlux * 2.4)
+    trebleRatio > 1.16 && rawTrebleFlux > state.rawTrebleAvg * 0.06
+      ? clamp01((trebleRatio - 1.06) * 1.7 * sens)
       : 0;
 
   // Fast attack, musical decay envelopes so beats visibly punch on 10–60 FPS hardware
@@ -201,29 +240,31 @@ export function analyzeSpectrumBins(
   state.longEnergyAvg = state.longEnergyAvg * 0.992 + overall * 0.008;
   state.shortEnergyAvg = state.shortEnergyAvg * 0.88 + overall * 0.12;
 
-  const isRisingMidTreble = mid + treble > bass * 1.15 && (snareTrigger > 0.25 || hihatTrigger > 0.25);
-  if (isRisingMidTreble && state.shortEnergyAvg >= state.longEnergyAvg * 0.85) {
-    state.buildTension = clamp01(state.buildTension + 0.045);
-  } else if (overall > state.longEnergyAvg * 1.15 && bass < 0.45) {
-    state.buildTension = clamp01(state.buildTension + 0.02);
+  const isRisingMidTreble = (snareTrigger > 0.25 || hihatTrigger > 0.25) && mid + treble > bass * 0.95;
+  if (isRisingMidTreble && state.shortEnergyAvg >= state.longEnergyAvg * 0.82) {
+    state.buildTension = clamp01(state.buildTension + 0.065);
+  } else if (overall > state.longEnergyAvg * 1.12 && bass < 0.52) {
+    state.buildTension = clamp01(state.buildTension + 0.025);
   } else {
-    state.buildTension = Math.max(0, state.buildTension - 0.015);
+    state.buildTension = Math.max(0, state.buildTension - 0.014);
   }
 
   // Detect a massive DROP: sudden bass explosion after build tension OR huge jump over rolling average
-  const bassSurge = bass > 0.65 && (kickTrigger > 0.45 || state.shortEnergyAvg > state.longEnergyAvg * 1.32);
-  if (bassSurge && (state.buildTension > 0.28 || state.shortEnergyAvg > state.longEnergyAvg * 1.38)) {
+  const bassSurge =
+    (kickTrigger > 0.42 && bass > 0.55) ||
+    (bass > 0.65 && state.shortEnergyAvg > state.longEnergyAvg * 1.28);
+  if (bassSurge && (state.buildTension > 0.24 || state.shortEnergyAvg > state.longEnergyAvg * 1.32)) {
     state.dropImpact = 1.0;
     state.buildTension = 0;
     state.section = 'drop';
     state.dropHoldUntilMs = nowMs + 4200;
   } else {
     state.dropImpact *= 0.94;
-    if (nowMs < state.dropHoldUntilMs && overall > 0.42) {
+    if (nowMs < state.dropHoldUntilMs && overall > 0.38) {
       state.section = 'drop';
-    } else if (state.buildTension > 0.35) {
+    } else if (state.buildTension > 0.3) {
       state.section = 'build';
-    } else if (overall < Math.max(0.24, state.longEnergyAvg * 0.65)) {
+    } else if (overall < Math.max(0.22, state.longEnergyAvg * 0.65)) {
       state.section = 'breakdown';
     } else {
       state.section = 'verse';
