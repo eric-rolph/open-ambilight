@@ -203,6 +203,13 @@
             >
               🎧 Capture PC / Spotify
             </button>
+            <button
+              id="beatDemoBtn"
+              class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 font-semibold cursor-pointer transition-colors"
+              title="Start built-in 128 BPM concert beat simulator (works anywhere with zero permissions)"
+            >
+              🥁 Sim Beat
+            </button>
             <label class="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-fuchsia-500/10 border border-fuchsia-500/30 text-fuchsia-300 cursor-pointer" title="Layer live Spotify/music beat effects on top of ANY scene">
               <input id="beatPulseToggle" type="checkbox" class="accent-fuchsia-400 rounded" />
               <span>🔊 Beat FX</span>
@@ -224,6 +231,7 @@
             </div>
           </div>
         </div>
+        <div id="audioQuickStatus" class="hidden mt-2 px-3 py-1.5 rounded-lg bg-amber-950/60 border border-amber-500/40 text-[11px] font-mono text-amber-200"></div>
       </section>
 
       <!-- 2. Mode Selector Navigation Tabs -->
@@ -522,6 +530,9 @@
             </button>
             <button id="toggleAudioBtn" class="px-5 py-2.5 rounded-lg font-semibold bg-fuchsia-500/25 hover:bg-fuchsia-500/40 text-fuchsia-200 border border-fuchsia-500/40 transition-all cursor-pointer">
               🎙️ Use Microphone
+            </button>
+            <button id="toggleDemoAudioBtn" class="px-5 py-2.5 rounded-lg font-semibold bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-500/40 transition-all cursor-pointer">
+              🥁 128 BPM Sim Beat
             </button>
           </div>
           <p class="text-[11px] text-center text-slate-400">

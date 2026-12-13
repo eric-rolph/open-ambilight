@@ -1,7 +1,7 @@
 import { AudioAnalysisFrame, AudioVisualizerStyle, RGB } from '../types';
 import { clamp01, hsvToRgb } from '../engine/math';
 
-export type AudioSourceKind = 'none' | 'mic' | 'system';
+export type AudioSourceKind = 'none' | 'mic' | 'system' | 'demo';
 
 export const EMPTY_AUDIO_ANALYSIS: AudioAnalysisFrame = {
   active: false,
@@ -259,6 +259,8 @@ export class AudioReactiveDriver {
   private waveHistory: RGB[] = [];
   private agcState: AgcOnsetState = createAgcOnsetState();
   private lastAnalysis: AudioAnalysisFrame = EMPTY_AUDIO_ANALYSIS;
+  private lastError = '';
+  private demoBins: Uint8Array | null = null;
   private onStateChange?: (running: boolean, source: AudioSourceKind) => void;
 
   constructor(onStateChange?: (running: boolean, source: AudioSourceKind) => void) {
@@ -269,14 +271,27 @@ export class AudioReactiveDriver {
     this.onStateChange = callback;
   }
 
-  private attachStream(stream: MediaStream, sourceKind: AudioSourceKind): boolean {
+  public getLastError(): string {
+    return this.lastError;
+  }
+
+  private async attachStream(stream: MediaStream, sourceKind: AudioSourceKind): Promise<boolean> {
     const audioTracks = stream.getAudioTracks();
     if (audioTracks.length === 0) {
       stream.getTracks().forEach((t) => t.stop());
+      this.lastError =
+        'No audio track was shared. Pick "Entire Screen" and check "Also share system audio" at the bottom-left.';
       return false;
     }
     this.stream = stream;
     this.audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+    if (this.audioCtx.state === 'suspended') {
+      try {
+        await this.audioCtx.resume();
+      } catch {
+        // ignore resume error
+      }
+    }
     const source = this.audioCtx.createMediaStreamSource(new MediaStream(audioTracks));
     this.analyser = this.audioCtx.createAnalyser();
     this.analyser.fftSize = 512;
@@ -287,16 +302,30 @@ export class AudioReactiveDriver {
     this.agcState = createAgcOnsetState();
     this.sourceKind = sourceKind;
     this.isActive = true;
+    this.lastError = '';
     audioTracks[0].onended = () => this.stop();
     this.onStateChange?.(true, sourceKind);
     return true;
   }
 
   public async start(): Promise<boolean> {
+    this.lastError = '';
+    if (!navigator.mediaDevices?.getUserMedia) {
+      this.lastError = 'Microphone capture is not available in this browser view.';
+      return false;
+    }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-      return this.attachStream(stream, 'mic');
-    } catch (err) {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+        video: false,
+      });
+      return await this.attachStream(stream, 'mic');
+    } catch (err: any) {
+      const name = err?.name || 'Error';
+      this.lastError =
+        name === 'NotAllowedError'
+          ? 'Microphone permission was denied.'
+          : `Microphone unavailable (${err?.message || name}).`;
       console.warn('Microphone audio permission denied or unavailable:', err);
       this.stop();
       return false;
@@ -305,33 +334,121 @@ export class AudioReactiveDriver {
 
   /**
    * Capture Windows PC / Spotify Desktop or browser tab audio via getDisplayMedia.
-   * For the Windows Spotify desktop app: select "Entire Screen" + check "Also share system audio".
+   * Falls back cleanly to plain constraints if a browser rejects systemAudio hints,
+   * and optionally falls back to Microphone if embedded webview blocks getDisplayMedia.
    */
-  public async startSystemAudio(): Promise<boolean> {
+  public async startSystemAudio(allowMicFallback = true): Promise<boolean> {
+    this.lastError = '';
+    const md = navigator.mediaDevices as any;
+    if (!md || typeof md.getDisplayMedia !== 'function') {
+      if (allowMicFallback) {
+        const micOk = await this.start();
+        if (micOk) {
+          this.lastError = 'Embedded browser blocked PC screen-audio picker — using Mic/Input instead. Open in Chrome/Edge for direct digital Spotify capture.';
+          return true;
+        }
+      }
+      this.lastError =
+        'PC/Spotify screen-audio capture requires Chrome or Edge (blocked in embedded browser tabs). Open https://eric-rolph.github.io/open-ambilight/ in Chrome/Edge, or use Sim Beat!';
+      return false;
+    }
+
     try {
-      const stream = await (navigator.mediaDevices as any).getDisplayMedia({
-        video: true,
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-        },
-        systemAudio: 'include',
-      });
+      let stream: MediaStream;
+      try {
+        stream = await md.getDisplayMedia({
+          video: true,
+          audio: true,
+          systemAudio: 'include',
+        });
+      } catch (firstErr: any) {
+        // Retry with minimal standard constraints if browser rejects non-standard systemAudio key
+        if (firstErr?.name === 'TypeError' || firstErr?.name === 'OverconstrainedError') {
+          stream = await md.getDisplayMedia({ video: true, audio: true });
+        } else {
+          throw firstErr;
+        }
+      }
+
       // Release unneeded video track while retaining the shared system/tab audio track
       stream.getVideoTracks().forEach((t: MediaStreamTrack) => t.stop());
-      if (!this.attachStream(stream, 'system')) {
-        alert(
-          'No audio track was shared! For the Spotify desktop app, pick "Entire Screen" and check "Also share system audio" at the bottom-left of the dialog.'
-        );
+      const ok = await this.attachStream(stream, 'system');
+      if (!ok) {
         this.stop();
         return false;
       }
       return true;
-    } catch (err) {
-      console.warn('System/tab audio capture cancelled or unavailable:', err);
+    } catch (err: any) {
+      const name = err?.name || 'Error';
+      const msg = err?.message || name;
+      console.warn('System/tab audio capture failed:', err);
+
+      // In embedded Electron/webview tabs, getDisplayMedia throws NotSupportedError / "Not supported"
+      const isUnsupported =
+        name === 'NotSupportedError' ||
+        /not supported/i.test(msg) ||
+        /not implemented/i.test(msg);
+
+      if (isUnsupported && allowMicFallback) {
+        const micOk = await this.start();
+        if (micOk) {
+          this.lastError =
+            'This embedded tab blocks PC screen-audio capture — switched to Mic/Input! Open in Chrome or Edge for direct digital Spotify audio.';
+          return true;
+        }
+      }
+
+      this.lastError =
+        name === 'NotAllowedError'
+          ? 'Screen/Spotify audio picker was cancelled or blocked by this browser. Open in Chrome/Edge (pick Entire Screen + check "Also share system audio") or click 🥁 Sim Beat!'
+          : `PC/Spotify audio unavailable (${msg}). Open in Chrome/Edge for direct Spotify capture or click 🥁 Sim Beat!`;
       this.stop();
       return false;
+    }
+  }
+
+  /**
+   * Built-in 128 BPM concert beat simulator (Verse -> Build-Up -> Drop) so Beat FX &
+   * all 32,256 Red Rocks looks can be tested anywhere with zero browser permissions.
+   */
+  public startDemoBeat(): boolean {
+    this.stop();
+    this.demoBins = new Uint8Array(256);
+    this.dataArray = this.demoBins;
+    this.agcState = createAgcOnsetState();
+    this.sourceKind = 'demo';
+    this.isActive = true;
+    this.lastError = '';
+    this.onStateChange?.(true, 'demo');
+    return true;
+  }
+
+  private fillDemoSpectrum(nowMs: number): void {
+    if (!this.demoBins) return;
+    const t = nowMs * 0.001;
+    const beat = (t * 128) / 60; // 128 BPM
+    const beatFrac = beat % 1;
+    const bar = Math.floor(beat / 4) % 16; // 16-bar musical cycle: 0..7 verse, 8..11 build, 12..15 drop
+    const isBuild = bar >= 8 && bar < 12;
+    const isDrop = bar >= 12;
+
+    const kickEnv = Math.exp(-beatFrac * (isDrop ? 5.5 : 7.5)) * (isDrop ? 1.0 : isBuild ? 0.35 : 0.72);
+    const snareBeat = isBuild ? (beat * (bar >= 10 ? 4 : 2)) % 1 : ((beat + 1) % 2) / 2;
+    const snareEnv =
+      isBuild
+        ? Math.exp(-snareBeat * 7.0) * (0.55 + ((bar - 8) / 4) * 0.45)
+        : Math.exp(-Math.min(snareBeat, 1 - snareBeat) * 14.0) * (isDrop ? 0.95 : 0.65);
+    const hihatFrac = (beat * 2) % 1;
+    const hihatEnv = Math.exp(-hihatFrac * 10.0) * (isDrop ? 0.9 : isBuild ? 0.85 : 0.45);
+    const vocalWave = 0.35 + 0.35 * Math.sin(t * 2.1) + 0.2 * Math.sin(t * 5.3);
+
+    for (let i = 0; i < 256; i++) {
+      let v = 0.05;
+      if (i < 8) v = kickEnv * 0.95;
+      else if (i < 22) v = kickEnv * 0.4 + vocalWave * (isDrop ? 0.8 : 0.45);
+      else if (i < 58) v = snareEnv * 0.85 + vocalWave * 0.45;
+      else if (i < 145) v = hihatEnv * 0.82 + (isBuild ? 0.25 : 0.05);
+      this.demoBins[i] = Math.max(0, Math.min(255, Math.round(v * 255)));
     }
   }
 
@@ -353,6 +470,7 @@ export class AudioReactiveDriver {
     }
     this.analyser = null;
     this.dataArray = null;
+    this.demoBins = null;
     this.waveHistory = [];
     if (wasActive) {
       this.onStateChange?.(false, 'none');
@@ -376,11 +494,17 @@ export class AudioReactiveDriver {
    * 5-band levels + kick/snare/hi-hat onset transients.
    */
   public analyzeFrame(sensitivity = 1.0, nowMs = performance.now()): AudioAnalysisFrame {
-    if (!this.isActive || !this.analyser || !this.dataArray) {
+    if (!this.isActive || !this.dataArray) {
       this.lastAnalysis = EMPTY_AUDIO_ANALYSIS;
       return EMPTY_AUDIO_ANALYSIS;
     }
-    (this.analyser as any).getByteFrequencyData(this.dataArray);
+    if (this.sourceKind === 'demo') {
+      this.fillDemoSpectrum(nowMs);
+    } else if (this.analyser) {
+      (this.analyser as any).getByteFrequencyData(this.dataArray);
+    } else {
+      return EMPTY_AUDIO_ANALYSIS;
+    }
     this.lastAnalysis = analyzeSpectrumBins(this.dataArray, sensitivity, this.agcState, nowMs);
     this.beatLevel = Math.max(this.lastAnalysis.kickOnset, this.lastAnalysis.bass * 0.75);
     return this.lastAnalysis;
@@ -404,7 +528,7 @@ export class AudioReactiveDriver {
   ): RGB[] {
     const pixels: RGB[] = new Array(numLeds);
     for (let i = 0; i < numLeds; i++) pixels[i] = [0, 0, 0];
-    if (!this.isActive || !this.analyser || !this.dataArray) {
+    if (!this.isActive || !this.dataArray) {
       return pixels;
     }
 
@@ -486,7 +610,7 @@ export class AudioReactiveDriver {
     }
 
     // Dual-sided frequency spectrum
-    const binCount = this.analyser.frequencyBinCount;
+    const binCount = this.dataArray.length;
     for (let i = 0; i < mid; i++) {
       const binIdx = Math.floor((i / Math.max(1, mid)) * (binCount * 0.6));
       const val = ((this.dataArray[binIdx] || 0) / 255) * sensitivity;

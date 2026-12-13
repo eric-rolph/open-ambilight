@@ -578,13 +578,16 @@ const gradeSmoothInput = document.getElementById('gradeSmoothInput') as HTMLInpu
 const gradeSmoothValue = document.getElementById('gradeSmoothValue')!;
 const gradeResetBtn = document.getElementById('gradeResetBtn')!;
 const beatCaptureSystemBtn = document.getElementById('beatCaptureSystemBtn') as HTMLButtonElement;
+const beatDemoBtn = document.getElementById('beatDemoBtn') as HTMLButtonElement;
 const beatPulseToggle = document.getElementById('beatPulseToggle') as HTMLInputElement;
 const beatOverlayModeSelect = document.getElementById('beatOverlayModeSelect') as HTMLSelectElement;
 const beatMetersBox = document.getElementById('beatMetersBox')!;
+const audioQuickStatus = document.getElementById('audioQuickStatus')!;
 const dotKick = document.getElementById('dotKick')!;
 const dotSnare = document.getElementById('dotSnare')!;
 const dotAir = document.getElementById('dotAir')!;
 
+const toggleDemoAudioBtn = document.getElementById('toggleDemoAudioBtn') as HTMLButtonElement;
 const audioSourceBadge = document.getElementById('audioSourceBadge')!;
 const songSectionBadge = document.getElementById('songSectionBadge')!;
 const bpmBadge = document.getElementById('bpmBadge')!;
@@ -2340,6 +2343,18 @@ function initUI(): void {
     }
   });
 
+  const showAudioStatus = (msg: string, isInfo = false) => {
+    if (!msg) {
+      audioQuickStatus.classList.add('hidden');
+      audioQuickStatus.textContent = '';
+      return;
+    }
+    audioQuickStatus.textContent = msg;
+    audioQuickStatus.className = isInfo
+      ? 'mt-2 px-3 py-1.5 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-[11px] font-mono text-emerald-200'
+      : 'mt-2 px-3 py-1.5 rounded-lg bg-amber-950/60 border border-amber-500/40 text-[11px] font-mono text-amber-200';
+  };
+
   const syncAudioButtons = () => {
     const active = audioDriver.getRunning();
     const src = audioDriver.getSourceKind();
@@ -2357,18 +2372,36 @@ function initUI(): void {
         ? 'px-5 py-2.5 rounded-lg font-semibold bg-red-500 hover:bg-red-400 text-white transition-all cursor-pointer shadow-lg shadow-red-500/20'
         : 'px-5 py-2.5 rounded-lg font-semibold bg-gradient-to-r from-indigo-500 to-cyan-500 hover:from-indigo-400 hover:to-cyan-400 text-black transition-all cursor-pointer shadow-lg shadow-cyan-500/20';
 
+    toggleDemoAudioBtn.textContent = active && src === 'demo' ? '⏹ Stop Sim Beat' : '🥁 128 BPM Sim Beat';
+    toggleDemoAudioBtn.className =
+      active && src === 'demo'
+        ? 'px-5 py-2.5 rounded-lg font-semibold bg-red-500 hover:bg-red-400 text-white transition-all cursor-pointer shadow-lg shadow-red-500/20'
+        : 'px-5 py-2.5 rounded-lg font-semibold bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-500/40 transition-all cursor-pointer';
+
     beatCaptureSystemBtn.textContent =
       active && src === 'system'
         ? '⏹ Stop PC Audio'
         : active && src === 'mic'
           ? '⏹ Stop Mic Audio'
           : '🎧 Capture PC / Spotify';
-    beatCaptureSystemBtn.className = active
-      ? 'px-2.5 py-1 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/50 font-semibold cursor-pointer transition-colors'
-      : 'px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 font-semibold cursor-pointer transition-colors';
+    beatCaptureSystemBtn.className =
+      active && (src === 'system' || src === 'mic')
+        ? 'px-2.5 py-1 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/50 font-semibold cursor-pointer transition-colors'
+        : 'px-2.5 py-1 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 font-semibold cursor-pointer transition-colors';
+
+    beatDemoBtn.textContent = active && src === 'demo' ? '⏹ Stop Sim' : '🥁 Sim Beat';
+    beatDemoBtn.className =
+      active && src === 'demo'
+        ? 'px-2.5 py-1 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/50 font-semibold cursor-pointer transition-colors'
+        : 'px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 font-semibold cursor-pointer transition-colors';
 
     if (active) {
-      audioSourceBadge.textContent = src === 'system' ? '● Live PC / Spotify Audio' : '● Live Microphone';
+      audioSourceBadge.textContent =
+        src === 'system'
+          ? '● Live PC / Spotify Audio'
+          : src === 'demo'
+            ? '● 128 BPM Beat Sim'
+            : '● Live Microphone';
       audioSourceBadge.className =
         'px-2.5 py-1 rounded-full text-xs font-mono bg-emerald-950/70 text-emerald-300 border border-emerald-600/50';
       beatMetersBox.classList.remove('hidden');
@@ -2386,18 +2419,32 @@ function initUI(): void {
   toggleAudioBtn.addEventListener('click', async () => {
     if (audioDriver.getRunning() && audioDriver.getSourceKind() === 'mic') {
       audioDriver.stop();
+      showAudioStatus('');
     } else {
       if (audioDriver.getRunning()) audioDriver.stop();
-      await audioDriver.start();
+      const ok = await audioDriver.start();
+      showAudioStatus(ok ? '' : audioDriver.getLastError());
     }
     syncAudioButtons();
   });
   toggleSystemAudioBtn.addEventListener('click', async () => {
     if (audioDriver.getRunning() && audioDriver.getSourceKind() === 'system') {
       audioDriver.stop();
+      showAudioStatus('');
     } else {
       if (audioDriver.getRunning()) audioDriver.stop();
-      await audioDriver.startSystemAudio();
+      const ok = await audioDriver.startSystemAudio(true);
+      showAudioStatus(audioDriver.getLastError(), ok && Boolean(audioDriver.getLastError()));
+    }
+    syncAudioButtons();
+  });
+  toggleDemoAudioBtn.addEventListener('click', () => {
+    if (audioDriver.getRunning() && audioDriver.getSourceKind() === 'demo') {
+      audioDriver.stop();
+      showAudioStatus('');
+    } else {
+      audioDriver.startDemoBeat();
+      showAudioStatus('🥁 128 BPM Concert Beat Simulator running (Verse -> Build-Up -> Drop)!', true);
     }
     syncAudioButtons();
   });
@@ -2635,28 +2682,54 @@ function initUI(): void {
     saveSettings();
   });
   beatCaptureSystemBtn.addEventListener('click', async () => {
-    if (audioDriver.getRunning()) {
+    if (audioDriver.getRunning() && (audioDriver.getSourceKind() === 'system' || audioDriver.getSourceKind() === 'mic')) {
       audioDriver.stop();
+      showAudioStatus('');
     } else {
-      const ok = await audioDriver.startSystemAudio();
-      if (ok && settings.activeMode !== 'audio' && !settings.beatPulseOverlay) {
+      if (audioDriver.getRunning()) audioDriver.stop();
+      const ok = await audioDriver.startSystemAudio(true);
+      if (ok) {
+        if (settings.activeMode !== 'audio' && !settings.beatPulseOverlay) {
+          settings.beatPulseOverlay = true;
+          beatPulseToggle.checked = true;
+          saveSettings();
+        }
+        showAudioStatus(audioDriver.getLastError(), Boolean(audioDriver.getLastError()));
+      } else {
+        showAudioStatus(audioDriver.getLastError() || 'Unable to start PC audio capture.');
+      }
+    }
+    syncAudioButtons();
+  });
+  beatDemoBtn.addEventListener('click', () => {
+    if (audioDriver.getRunning() && audioDriver.getSourceKind() === 'demo') {
+      audioDriver.stop();
+      showAudioStatus('');
+    } else {
+      audioDriver.startDemoBeat();
+      if (settings.activeMode !== 'audio' && !settings.beatPulseOverlay) {
         settings.beatPulseOverlay = true;
         beatPulseToggle.checked = true;
         saveSettings();
       }
+      showAudioStatus('🥁 128 BPM Beat Sim active — Beat FX & Red Rocks Director are live!', true);
     }
     syncAudioButtons();
   });
   beatPulseToggle.addEventListener('change', async () => {
     settings.beatPulseOverlay = beatPulseToggle.checked;
     if (settings.beatPulseOverlay && !audioDriver.getRunning()) {
-      // Default to PC / Spotify System Audio (clean digital capture instead of room mic!)
-      const ok = await audioDriver.startSystemAudio();
+      const ok = await audioDriver.startSystemAudio(true);
       if (!ok) {
         settings.beatPulseOverlay = false;
         beatPulseToggle.checked = false;
+        showAudioStatus(audioDriver.getLastError() || 'Click 🥁 Sim Beat or open in Chrome/Edge to capture Spotify audio.');
+      } else {
+        showAudioStatus(audioDriver.getLastError(), Boolean(audioDriver.getLastError()));
       }
       syncAudioButtons();
+    } else if (!settings.beatPulseOverlay) {
+      showAudioStatus('');
     }
     saveSettings();
   });
