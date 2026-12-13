@@ -29,7 +29,8 @@ export interface PatchRow {
 interface CustomMode {
   mode: Personality;
   hold: boolean;
-  fine: ReadonlySet<string>;
+  /** Signed slot distance from each coarse channel to its fine byte, or zero for 8-bit. */
+  fineOffsets: Int16Array;
   /** Index 0 is master. Other indices correspond to one-based cells. */
   dimmers: Uint8Array;
   whites: Uint8Array;
@@ -144,15 +145,21 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
         const mode = structuredClone(f.personality);
         const dimmers = new Uint8Array(count + 1);
         const whites = new Uint8Array(count + 1);
-        for (const ch of mode.channels) {
-          if (ch.role === 'dimmer') dimmers[ch.cell ?? 0] = 1;
-          if (ch.role === 'white') whites[ch.cell ?? 0] = 1;
-        }
-        const hold = mode.channels.some((ch) => holdRoles.has(ch.role));
-        const fine = new Set(
-          mode.channels.filter((c) => c.role.endsWith('Fine')).map((c) => c.role.slice(0, -4)),
-        );
-        row.custom = { mode, hold, fine, dimmers, whites };
+        const fineOffsets = new Int16Array(mode.channels.length);
+        const fineSlots = new Map<string, number>();
+        let hold = false;
+        mode.channels.forEach(({ role, cell }, i) => {
+          if (role === 'dimmer') dimmers[cell ?? 0] = 1;
+          if (role === 'white') whites[cell ?? 0] = 1;
+          if (holdRoles.has(role)) hold = true;
+          if (role.endsWith('Fine')) fineSlots.set(role.slice(0, -4) + '/' + (cell ?? 0), i);
+        });
+        if (fineSlots.size)
+          mode.channels.forEach(({ role, cell }, i) => {
+            const slot = fineSlots.get(role + '/' + (cell ?? 0));
+            if (slot !== undefined) fineOffsets[i] = slot - i;
+          });
+        row.custom = { mode, hold, fineOffsets, dimmers, whites };
         if (hold) headCount++;
       } catch (error) {
         row.errors.push(error instanceof Error ? error.message : 'Check the channel mapping.');
@@ -266,10 +273,18 @@ function angle(value: number, range: number): number {
 
 const byte = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255);
 const word = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 65535);
-const coarse = (v: number, fine: boolean) => (fine ? word(v) >> 8 : byte(v));
+
+function writeUnit(frame: Uint8Array, slot: number, fine: number, value: number) {
+  if (!fine) frame[slot] = byte(value);
+  else {
+    const level = word(value);
+    frame[slot] = level >> 8;
+    frame[slot + fine] = level & 255;
+  }
+}
 
 function writeCustom(frame: Uint8Array, offset: number, custom: CustomMode, aim: Aim, rgb?: Uint8Array) {
-  const { mode, dimmers, whites, fine } = custom;
+  const { mode, dimmers, whites, fineOffsets } = custom;
   const pan = angle(aim.pan, mode.panRange / 2);
   const tilt = angle(aim.tilt, mode.tiltRange / 2);
   const [start, end] = zoomRange(mode);
@@ -285,8 +300,10 @@ function writeCustom(frame: Uint8Array, offset: number, custom: CustomMode, aim:
       blue = Math.max(blue, rgb[i + 2]);
     }
   const master = Math.max(red, green, blue);
-  for (const ch of mode.channels) {
-    const slot = offset++;
+  for (let i = 0; i < mode.channels.length; i++) {
+    const ch = mode.channels[i];
+    const slot = offset + i;
+    const fine = fineOffsets[i];
     // Wheel positions are manufacturer-specific and may share ranges with macros.
     // Never infer their bytes from a generic visual gobo or from an RGB triplet.
     switch (ch.role) {
@@ -305,16 +322,10 @@ function writeCustom(frame: Uint8Array, offset: number, custom: CustomMode, aim:
         frame[slot] = tilt & 255;
         continue;
       case 'zoom':
-        frame[slot] = coarse(zoom, fine.has('zoom'));
-        continue;
-      case 'zoomFine':
-        frame[slot] = word(zoom) & 255;
+        writeUnit(frame, slot, fine, zoom);
         continue;
       case 'focus':
-        frame[slot] = coarse(focus, fine.has('focus'));
-        continue;
-      case 'focusFine':
-        frame[slot] = word(focus) & 255;
+        writeUnit(frame, slot, fine, focus);
         continue;
       case 'gobo':
       case 'wheel':
@@ -324,12 +335,9 @@ function writeCustom(frame: Uint8Array, offset: number, custom: CustomMode, aim:
       case 'fixed':
         frame[slot] = rgb ? (ch.value ?? 0) : 0;
         continue;
-      case 'dimmerFine':
-        // The master is 8 bit. Repeating its byte gives exactly 257 * level, including full white.
-        frame[slot] = master;
-        continue;
     }
-    if (!rgb || !master) continue;
+    // Each coarse slot writes its own fine byte, even if it appears earlier in the mode.
+    if (!rgb || !master || ch.role.endsWith('Fine')) continue;
     const cell = ch.cell ?? 0;
     const src = (cell - 1) * 3;
     const r = cell ? rgb[src] : red;
@@ -338,7 +346,8 @@ function writeCustom(frame: Uint8Array, offset: number, custom: CustomMode, aim:
     const peak = Math.max(r, g, b);
     // Compensate for master and cell dimmers so brightness is applied exactly once.
     if (ch.role === 'dimmer') {
-      frame[slot] = cell && dimmers[0] ? Math.round((255 * peak) / master) : peak;
+      // Without another dimmer, peak / 255 maps to exactly peak × 257 on a 16-bit pair.
+      writeUnit(frame, slot, fine, peak / (cell && dimmers[0] ? master : 255));
       continue;
     }
     const divisor = cell && dimmers[cell] ? peak : dimmers[0] ? master : 255;
@@ -346,34 +355,25 @@ function writeCustom(frame: Uint8Array, offset: number, custom: CustomMode, aim:
     const white = whites[cell] ? Math.min(r, g, b) : 0;
     switch (ch.role) {
       case 'red':
-        frame[slot] = byte((r - white) / divisor);
+        writeUnit(frame, slot, fine, (r - white) / divisor);
         break;
       case 'green':
-        frame[slot] = byte((g - white) / divisor);
+        writeUnit(frame, slot, fine, (g - white) / divisor);
         break;
       case 'blue':
-        frame[slot] = byte((b - white) / divisor);
+        writeUnit(frame, slot, fine, (b - white) / divisor);
         break;
       case 'white':
-        frame[slot] = byte(white / divisor);
+        writeUnit(frame, slot, fine, white / divisor);
         break;
       case 'cyan':
-        frame[slot] = coarse(1 - r / divisor, fine.has('cyan'));
-        break;
-      case 'cyanFine':
-        frame[slot] = word(1 - r / divisor) & 255;
+        writeUnit(frame, slot, fine, 1 - r / divisor);
         break;
       case 'magenta':
-        frame[slot] = coarse(1 - g / divisor, fine.has('magenta'));
-        break;
-      case 'magentaFine':
-        frame[slot] = word(1 - g / divisor) & 255;
+        writeUnit(frame, slot, fine, 1 - g / divisor);
         break;
       case 'yellow':
-        frame[slot] = coarse(1 - b / divisor, fine.has('yellow'));
-        break;
-      case 'yellowFine':
-        frame[slot] = word(1 - b / divisor) & 255;
+        writeUnit(frame, slot, fine, 1 - b / divisor);
         break;
     }
   }

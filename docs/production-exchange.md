@@ -82,7 +82,16 @@ Open **Show → Import & paperwork → Import MVR**. Studio checks the file befo
 
 Studio previews fixture positions and planar roll. When you import an external plot, Studio retains each fixture’s original `FixtureID`, optional `FixtureIDNumeric` and `UnitNumber` through native saves, set lists, patch CSV and production archives. The UUID identifies the fixture. A unit label may occur on several fixtures. Duplicating a unit gives the copy a new identity and export number. Reordering the patch preserves imported numbers.
 
-The exporter flattens the mount axes into world space. Changing a fixture’s roll rotates those axes by the edit around the world Y axis. Check the original plot for pitch, yaw and hanging hardware. Studio may enlarge the venue or shift the floor to retain distances. Export does not recreate truss constraints, the original hierarchy, meshes, vendor GDTF files or their mode links. Keep the source plot and original fixture files alongside the Studio production archive.
+### Return edits to the original plot
+
+1. Import the external MVR. Keep that exact file alongside the Studio project. The browser holds a reference only for this session. After reopening a show or using Undo or Redo, choose the original again.
+2. Edit names, primary DMX addresses, positions or roll. Keep the original fixture set, UUIDs, fixture numbers, embedded GDTF assignments and channel maps. A venue resize can move every fixture. Check the full change list.
+3. Select **Show → Import & paperwork → Update MVR plot**. Check the source filename, fixture numbers, addresses and movements in millimetres. Studio converts world positions to the original parent space and rotates mount axes around world Y. It rereads the new archive and checks the resulting fixture values.
+4. Choose **Save revised MVR**. This creates a separate copy. Studio rewrites the scene XML, retains layers and hierarchy, and carries the other files through without changing their decoded contents. The ZIP compression and XML formatting can change. Studio does not render imported meshes or edit the source trusses. Check hanging hardware and orientation in the original design application. Save Studio cues, focus, local scenery and output settings separately.
+
+This workflow accepts a single primary address per fixture, valid UUIDs and supported embedded GDTF profiles. Archives must have flat filenames, at most 8,192 files and at most 128 MiB compressed, 192 MiB expanded and 32 MiB of scene XML. Moving fixtures with attached child objects requires the original authoring application.
+
+**Export MVR** creates a fresh fixture list with world-space mount axes and Studio metadata. Use it for a new plot or a changed fixture set. This export omits the source hierarchy, meshes, vendor GDTF files and mode links. Studio may enlarge the venue or shift the floor to retain distances.
 
 ### Check a handoff
 

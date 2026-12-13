@@ -105,6 +105,7 @@ const media = new MediaDeck(
 );
 const profileDesk = new ProfileDesk();
 let editNumber = 0;
+let mvrSource: File | undefined;
 let pendingLayout = '';
 import { ConsoleInput } from './consoleInput';
 import { DmxOutput } from './dmx';
@@ -554,6 +555,7 @@ function replace(next: Show, player?: Awaited<ReturnType<typeof import('./player
   notLive();
   s = history.show = validateShow(next);
   resetScene();
+  mvrSource = undefined;
   if (player) audio.usePlayerTrack(player.plan, player.bins);
   else audio.clearPlayerTrack();
   follow = true;
@@ -568,6 +570,7 @@ function replace(next: Show, player?: Awaited<ReturnType<typeof import('./player
 function replaceRig(list: Fixture[], venue: Venue = s.venue) {
   notLive();
   s = history.show = mergeRig(s, list, venue);
+  mvrSource = undefined;
   resetScene();
   mode = 'patch';
   commit(true, true);
@@ -1087,11 +1090,18 @@ function load(type: string, accept: string) {
       }
       notLive();
       if (type === 'show' && /\.oap$/i.test(f.name)) {
-        const start = editNumber;
+        const start = JSON.stringify(s);
         const { unpackPlayer, PLAYER_LIMIT } = await import('./playerPackage');
         if (f.size > PLAYER_LIMIT) throw Error('This file exceeds the player import limit.');
         const player = await unpackPlayer(new Uint8Array(await f.arrayBuffer()));
-        if (editNumber !== start || run || chase || auditionPlan || calls.recording || playbacks.rehearsing)
+        if (
+          JSON.stringify(s) !== start ||
+          run ||
+          chase ||
+          auditionPlan ||
+          calls.recording ||
+          playbacks.rehearsing
+        )
           throw Error('The session changed. Finish playback or editing before opening the snapshot.');
         replace(player.plan.show, player);
         toast(
@@ -1113,9 +1123,14 @@ function load(type: string, accept: string) {
       }
       if (type === 'csv') replaceRig(importCsv(await f.text()));
       if (type === 'mvr') {
+        const start = JSON.stringify(s);
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        notLive();
+        if (JSON.stringify(s) !== start)
+          throw Error('The show changed while reading the MVR. Review your edits before importing again.');
         let data;
         try {
-          data = importMvrForStudio(new Uint8Array(await f.arrayBuffer()), s.venue);
+          data = importMvrForStudio(bytes, s.venue);
         } catch (error) {
           if (!(error instanceof MvrImportError)) throw error;
           const issues = error.issues;
@@ -1136,6 +1151,7 @@ function load(type: string, accept: string) {
         }
         notLive();
         replaceRig(data.fixtures, data.venue);
+        mvrSource = f;
         if (data.warnings.length)
           open(
             'Review imported rig',
@@ -2589,6 +2605,7 @@ async function act(action: string) {
     [
       'tour',
       'independent',
+      'reviseMvr',
       'models',
       'changes',
       'circuits',
@@ -2725,6 +2742,8 @@ async function act(action: string) {
       notLive();
       const hadGrid = s.beatOffset !== undefined;
       history.move(a === 'redo');
+      // History contains the show but cannot restore an external archive reference.
+      mvrSource = undefined;
       s = history.show;
       if (director) beginDirection();
       previous = undefined;
@@ -2872,6 +2891,15 @@ async function act(action: string) {
     case 'exportMvr':
       download(s.name + '.mvr', exportMvr(s.fixtures, s.venue), 'application/zip');
       return;
+    case 'reviseMvr': {
+      notLive();
+      const { openMvrRevision } = await import('./mvrRevisionPanel');
+      openMvrRevision(mvrSource, () => {
+        notLive();
+        return s;
+      });
+      return;
+    }
     case 'importMvr':
       notLive();
       return load('mvr', '.mvr');

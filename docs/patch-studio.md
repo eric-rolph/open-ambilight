@@ -9,6 +9,10 @@ Press **U**, choose **Show → Patch studio**, or open [Nightfall · Touring rig
 3. Choose **Serpentine** to alternate direction across rows. **Pack in sequence** advances from the previous end. **Keep valid starts** preserves usable addresses from the selected start onward. **Fill gaps first** lets smaller units use earlier openings. Set a gap, cap starts per universe or set a last universe if needed. **Compare placements** shows how many selected addresses would move and how many universes the full plot would occupy. Click a row to load that policy, then **Route selection** to stage it.
 4. Use **Locate** to inspect the first selected fixture. Check individual channels on the map. Choose **Review** to see the before and after values in **Changes**. Resolve **Patch issues**, then **Apply patch**. Draft undo and redo let you compare alternatives before applying.
 
+## Check fine channels
+
+A 16-bit dimmer or additive red, green, blue or white channel uses two slots. Check that each fine channel belongs to the same color and cell as its coarse channel. GDTF offsets and Open Fixture Library aliases can put the fine byte before its parent. Studio leaves ambiguous or missing color and intensity aliases off. Review any unassigned slots against the actual fixture mode. Mapping both bytes preserves the DMX layout. An 8-bit color source still supplies only 256 distinct levels per component.
+
 ## Replace fixtures and update paperwork
 
 Use **Modes** to choose a fixture or import a GDTF or JSON profile. Check the channel list against the installed mode. **Compare with new modes** runs all three placement policies using the new channel widths. **Replace modes** mutes replacements by default and can repatch them with the current Route settings. Verify power, focus and movement before enabling fixtures.

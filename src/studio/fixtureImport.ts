@@ -23,11 +23,19 @@ function label(text: unknown, fallback: string): string {
 
 interface Slot extends Channel {
   pixel?: string;
+  /** Match a fine byte to its exact coarse channel, even with sparse offsets or a shuffled OFL mode. */
+  sourceKey?: string;
+  fineOf?: string;
   /** Physical range for pan / tilt. */
   travel?: number;
 }
 const intensity = (role: ChannelRole) => ['red', 'green', 'blue', 'white', 'dimmer'].includes(role);
 const fineRole = (role: ChannelRole): ChannelRole =>
+  role === 'red' ||
+  role === 'green' ||
+  role === 'blue' ||
+  role === 'white' ||
+  role === 'dimmer' ||
   role === 'pan' ||
   role === 'tilt' ||
   role === 'focus' ||
@@ -68,6 +76,25 @@ function draft(manufacturer: string, name: string, mode: string, slots: Slot[]):
     }
     return ch;
   });
+  // Use the resolved coarse cell rather than numbering fine slots by encounter
+  // order. A mode can mix single-byte and coarse/fine emitters.
+  const coarse = new Map<string, Channel | undefined>();
+  slots.forEach((slot, i) => {
+    if (slot.sourceKey && intensity(slot.role)) {
+      // Keep legacy repeated channels. An ambiguous fine alias must stay dark.
+      coarse.set(slot.sourceKey, coarse.has(slot.sourceKey) ? undefined : channels[i]);
+    }
+  });
+  slots.forEach((slot, i) => {
+    if (slot.fineOf && slot.role.endsWith('Fine') && intensity(slot.role.slice(0, -4) as ChannelRole)) {
+      const owner = coarse.get(slot.fineOf);
+      if (!owner || owner.role + 'Fine' !== slot.role) {
+        // An OFL mode can omit a particular alias or its parent. Never
+        // attach an unpaired byte to another pixel with the same color.
+        channels[i].role = 'off';
+      } else if (owner.cell !== undefined) channels[i].cell = owner.cell;
+    }
+  });
   return { manufacturer, name, mode, cells: Math.max(1, cells.size), panRange, tiltRange, channels };
 }
 
@@ -105,10 +132,13 @@ function gdtfRole(attribute: string): ChannelRole {
       return 'tilt';
     case 'Dimmer':
       return 'dimmer';
+    case 'ColorRGB_Red':
     case 'ColorAdd_R':
       return 'red';
+    case 'ColorRGB_Green':
     case 'ColorAdd_G':
       return 'green';
+    case 'ColorRGB_Blue':
     case 'ColorAdd_B':
       return 'blue';
     case 'ColorAdd_W':
@@ -218,6 +248,8 @@ function gdtfMode(fixture: Element, mode: Element): Personality {
           name,
           role: i === 0 ? role : i === 1 ? fineRole(role) : 'off',
           pixel: key,
+          sourceKey: String(index),
+          fineOf: i === 1 ? String(offsets[0] + base) : undefined,
           travel,
         });
       });
@@ -252,7 +284,11 @@ export function readGdtfModes(bytes: Uint8Array, budget?: { remaining: number })
     },
   })['description.xml'];
   if (!xml?.length) throw Error('No description.xml in this GDTF archive.');
-  const source = new TextDecoder('utf-8', { fatal: true }).decode(xml);
+  // Two fixtures in MA's Demostage_MVR include one C-string terminator
+  // after the XML. Count the complete entry against the size budget above.
+  const documentBytes = xml.at(-1) === 0 ? xml.subarray(0, -1) : xml;
+  if (documentBytes.includes(0)) throw Error('Unexpected null byte in the GDTF description.');
+  const source = new TextDecoder('utf-8', { fatal: true }).decode(documentBytes);
   if (/<!\s*(DOCTYPE|ENTITY)\b/i.test(source))
     throw Error('Document type and entity declarations are not supported.');
   let tags = 0;
@@ -370,7 +406,7 @@ function oflTable(channels: Record<string, Definition> = {}) {
     table.set(key, { name: label(name, 'Reserved'), role, travel });
     def?.fineChannelAliases?.forEach((alias, i) => {
       if (table.has(alias)) throw Error('Ambiguous fine channel alias.');
-      table.set(alias, { name: label(alias, 'Fine'), role: i === 0 ? fineRole(role) : 'off' });
+      table.set(alias, { name: label(alias, 'Fine'), role: i === 0 ? fineRole(role) : 'off', fineOf: key });
     });
   }
   return table;
@@ -483,7 +519,14 @@ export function importOfl(json: string): Personality[] {
         available.get(fullKey) ??
         (pixel ? templates.get(key) : undefined) ?? { name: key, role: 'off' };
       const name = pixel ? spec.name.replaceAll('$pixelKey', () => pixel) : spec.name;
-      slots.push({ ...spec, name: label(name, 'Reserved'), pixel: pixel || spec.pixel });
+      const cell = pixel || spec.pixel;
+      slots.push({
+        ...spec,
+        name: label(name, 'Reserved'),
+        pixel: cell,
+        sourceKey: fullKey,
+        fineOf: cell ? spec.fineOf?.replaceAll('$pixelKey', () => cell) : spec.fineOf,
+      });
     };
     for (const key of mode.channels) {
       if (key === null || typeof key === 'string') {

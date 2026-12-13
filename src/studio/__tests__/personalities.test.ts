@@ -110,6 +110,89 @@ function oflBar(cells = 2) {
 }
 
 describe('manufacturer mode drafts', () => {
+  it('maps additive 16-bit profiles, virtual dimmers and RGB glow aliases', () => {
+    const rgb =
+      channel('Dimmer', 'None') +
+      channel('ColorAdd_R', '1,2') +
+      channel('ColorAdd_G', '3,4') +
+      channel('ColorAdd_B', '5,6');
+    const glow = ['Red', 'Green', 'Blue'].map((c, i) => channel('ColorRGB_' + c, String(i + 1))).join('');
+    const [a] = importGdtf(gdtf(mode(rgb)));
+    const [b] = importGdtf(gdtf(mode(glow)));
+    expect(a.channels.map((c) => c.role)).toEqual([
+      'red',
+      'redFine',
+      'green',
+      'greenFine',
+      'blue',
+      'blueFine',
+    ]);
+    expect(b.channels.map((c) => c.role)).toEqual(['red', 'green', 'blue']);
+    validatePersonality(a);
+    validatePersonality(b);
+  });
+  it('attaches fine bytes to the right cell even before their GDTF parent', () => {
+    const [p] = importGdtf(
+      gdtf(mode(channel('ColorAdd_R', '2') + channel('ColorAdd_R', '4,1') + channel('Dimmer', '3,5'))),
+    );
+    expect(p.channels.map((c) => [c.role, c.cell])).toEqual([
+      ['redFine', 2],
+      ['red', 1],
+      ['dimmer', undefined],
+      ['red', 2],
+      ['dimmerFine', undefined],
+    ]);
+    validatePersonality(p);
+  });
+  it('pairs shuffled OFL aliases and leaves missing or ambiguous owners off', () => {
+    const red = { capability: { type: 'ColorIntensity', color: 'Red' } };
+    const profiles = importOfl(
+      JSON.stringify({
+        name: 'Pixel',
+        availableChannels: { R: { ...red, fineChannelAliases: ['R fine'] }, other: red },
+        modes: [
+          { name: 'Reordered', channels: ['R fine', 'other', 'R'] },
+          { name: 'No owner', channels: ['R fine', 'other'] },
+          { name: 'Unclear owner', channels: ['R', 'R fine', 'R'] },
+        ],
+      }),
+    );
+    expect(profiles[0].channels[0]).toMatchObject({ role: 'redFine', cell: 2 });
+    expect(profiles[1].channels[0].role).toBe('off');
+    expect(profiles[2].channels[1].role).toBe('off');
+    profiles.forEach((p) => validatePersonality(p));
+  });
+  it('resolves fine aliases in both explicit and expanded OFL matrices', () => {
+    const bar = oflBar();
+    Object.assign(bar.templateChannels['Red $pixelKey'], { fineChannelAliases: ['Red fine $pixelKey'] });
+    const unpacked = { name: 'Loose', channels: ['Red 1', 'Red 2', 'Red fine 2', 'Red fine 1'] };
+    const perPixel = {
+      name: 'Insert',
+      channels: [
+        {
+          insert: 'matrixChannels',
+          repeatFor: 'eachPixelXYZ',
+          channelOrder: 'perPixel',
+          templateChannels: ['Red $pixelKey', 'Red fine $pixelKey'],
+        },
+      ],
+    };
+    const [a, b] = importOfl(JSON.stringify({ ...bar, modes: [unpacked, perPixel] }));
+    expect(a.channels.map((c) => [c.role, c.cell])).toEqual([
+      ['red', 1],
+      ['red', 2],
+      ['redFine', 2],
+      ['redFine', 1],
+    ]);
+    expect(b.channels.map((c) => [c.role, c.cell])).toEqual([
+      ['red', 1],
+      ['redFine', 1],
+      ['red', 2],
+      ['redFine', 2],
+    ]);
+    validatePersonality(a);
+    validatePersonality(b);
+  });
   it('reads GDTF logical channels, sparse offsets, fine aliases and full travel without enabling control channels', () => {
     const modes =
       mode(

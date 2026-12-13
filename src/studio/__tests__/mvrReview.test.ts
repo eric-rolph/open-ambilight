@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { exportMvr, importMvrForStudio, MvrImportError } from '../exchange';
 import { importGdtf, readGdtfModes } from '../fixtureImport';
 import { buildPatch } from '../patch';
@@ -70,6 +70,27 @@ function issues(data: Uint8Array) {
   throw Error('Invalid rig was accepted.');
 }
 describe('MVR import before replacement', () => {
+  it('accepts a single terminal NUL on a complete GDTF document without weakening strict parsing', () => {
+    const text = new TextDecoder().decode(unzipSync(fixtureFile(rgb))['description.xml']);
+    const gdtf = (xml: string) => zipSync({ 'description.xml': strToU8(xml) });
+    const terminated = gdtf(text + '\n\0');
+    expect(importGdtf(terminated)).toEqual(importGdtf(fixtureFile(rgb)));
+    const rig = unzipSync(archive(item('a', '101.1', 'RGB')));
+    const { fixtures } = importMvrForStudio(zipSync({ ...rig, 'Test.gdtf': terminated }), venue);
+    expect(fixtures[0]).toMatchObject({ enabled: false, dmxUniverse: 101, personality: { mode: 'RGB' } });
+    for (const bad of [
+      text + '\0\0',
+      text + '\0more',
+      text + '<Other/>\0',
+      text.replace('Arc', 'A\0rc'),
+      text.slice(0, -7) + '\0',
+    ]) {
+      expect(() => importGdtf(gdtf(bad))).toThrow();
+    }
+    const budget = { remaining: strToU8(text + '\n').length };
+    expect(() => readGdtfModes(terminated, budget)).toThrow(/32 MiB/);
+  });
+
   it('resolves exact embedded modes by stem and filename, keeps the physical patch and leaves external modes disabled', () => {
     const data = importMvrForStudio(
       archive(

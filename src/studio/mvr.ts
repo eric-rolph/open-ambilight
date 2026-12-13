@@ -42,12 +42,11 @@ interface Metadata {
 
 function rollOf(basis: number[]) {
   // If U points straight upstage, read roll from the projected W axis instead.
-  const angle =
-    basis[0] || basis[2] ? Math.atan2(-basis[2], basis[0]) : Math.atan2(basis[6], basis[8]);
+  const angle = basis[0] || basis[2] ? Math.atan2(-basis[2], basis[0]) : Math.atan2(basis[6], basis[8]);
   return round(angle / RAD);
 }
 
-function rollBasis(roll: number, original?: number[]) {
+export function rollBasis(roll: number, original?: number[]) {
   const delta = original ? roll - rollOf(original) : roll;
   if (original && !delta) return original;
   const c = Math.cos(delta * RAD),
@@ -93,7 +92,7 @@ export function exportMvr(fixtures: readonly Fixture[], venue: Venue): Uint8Arra
     next = Math.max(next, i + 1);
     while (reserved.has(next)) next++;
     const generatedNumber = labels ? undefined : next++;
-    const fid = labels ? labels.fixtureId ?? '' : String(generatedNumber);
+    const fid = labels ? (labels.fixtureId ?? '') : String(generatedNumber);
     const numeric = labels ? labels.fixtureIdNumeric : generatedNumber;
     const unit = labels ? labels.unitNumber : generatedNumber;
     const {
@@ -390,10 +389,32 @@ export function importMvrForStudio(bytes: Uint8Array, fallback: Venue) {
   }
 }
 
+interface MvrNode {
+  node: Element;
+  world: number[];
+  parent: number[];
+}
+interface MvrDocument {
+  root: Element;
+  objects: MvrNode[];
+  floor: number;
+  studio: boolean;
+}
+
+/** Use the same validation and world frames for revision as for normal import. */
+export function readMvrDocument(bytes: Uint8Array, fallback: Venue) {
+  let document!: MvrDocument;
+  const rig = parseMvr(bytes, fallback, true, (value) => {
+    document = value;
+  });
+  return { ...rig, ...document };
+}
+
 function parseMvr(
   bytes: Uint8Array,
   fallback: Venue,
   strict: boolean,
+  capture?: (document: MvrDocument) => void,
 ): { fixtures: Fixture[]; venue: Venue; warnings: string[] } {
   const root = readScene(bytes);
   const metadata = readMetadata(root);
@@ -413,7 +434,7 @@ function parseMvr(
     ).slice(0, 128);
   const mapped = new Set<string>();
   const starts = new Map<string, string>();
-  const objects: { node: Element; world: number[] }[] = [];
+  const objects: MvrNode[] = [];
   const focuses = new Map<string, string>();
   function visit(node: Element, parent: number[], depth: number) {
     if (depth > 64) throw new Error('The MVR scene contains too many nested groups.');
@@ -430,7 +451,7 @@ function parseMvr(
     }
     if (node.localName === 'Fixture') {
       if (objects.length >= 8192) throw new Error('A rig may contain up to 8,192 fixtures.');
-      objects.push({ node, world });
+      objects.push({ node, world, parent });
     } else if (node.localName === 'FocusPoint') {
       const ref = node.getAttribute('uuid');
       if (ref) focuses.set(ref.toLowerCase(), node.getAttribute('name') ?? '');
@@ -559,7 +580,7 @@ function parseMvr(
       const resolved = applyPersonality(fixture, p, false);
       if (address) mapped.add(id);
       warnings.add(
-        'Embedded GDTF profiles are disabled. Check each mode and channel against the fixture manual before enabling. Meshes are omitted.',
+        'Embedded GDTF profiles are disabled. Check each mode and channel against the fixture manual before enabling. Meshes stay in the source file. Use Update MVR plot to keep them in a revised copy.',
       );
       const off = p.channels.flatMap((c, j) => (c.role === 'off' ? [j + 1] : []));
       if (off.length)
@@ -589,5 +610,6 @@ function parseMvr(
     if (issues.length) throw new MvrImportError(issues);
   }
   validateRig(fixtures, venue);
+  capture?.({ root, objects, floor, studio: !!metadata });
   return { fixtures, venue, warnings: [...warnings] };
 }

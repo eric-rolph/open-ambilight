@@ -8,9 +8,13 @@ export const channelRoles = [
   'dimmer',
   'dimmerFine',
   'red',
+  'redFine',
   'green',
+  'greenFine',
   'blue',
+  'blueFine',
   'white',
+  'whiteFine',
   'cyan',
   'cyanFine',
   'magenta',
@@ -54,7 +58,18 @@ export interface Personality {
   channels: Channel[];
 }
 
-export const cellRoles = new Set<ChannelRole>(['dimmer', 'red', 'green', 'blue', 'white']);
+export const cellRoles = new Set<ChannelRole>([
+  'dimmer',
+  'dimmerFine',
+  'red',
+  'redFine',
+  'green',
+  'greenFine',
+  'blue',
+  'blueFine',
+  'white',
+  'whiteFine',
+]);
 export const holdRoles = new Set<ChannelRole>([
   'pan',
   'panFine',
@@ -103,9 +118,12 @@ export function validatePersonality(p: Personality): void {
     if (ch.cell) cells.add(ch.cell);
   }
   if (p.cells > 1 && cells.size !== p.cells) throw Error('Map at least one light channel for every cell.');
-  for (const axis of ['pan', 'tilt', 'zoom', 'focus', 'dimmer', 'cyan', 'magenta', 'yellow'] as const)
-    if (roles.has(`${axis}Fine`) && !assigned.has(axis + '/0'))
-      throw Error(`Map the coarse ${axis} channel first.`);
+  for (const { role, cell } of p.channels) {
+    if (!role.endsWith('Fine')) continue;
+    const coarse = role.slice(0, -4);
+    if (!assigned.has(coarse + '/' + (cell ?? 0)))
+      throw Error(`Map the coarse ${coarse} channel for ${cell ? 'cell ' + cell : 'the master'}.`);
+  }
   if (![...cellRoles].some((r) => roles.has(r)))
     throw Error('Map intensity or a light color before applying this mode.');
   if (roles.has('cyan') || roles.has('magenta') || roles.has('yellow')) {

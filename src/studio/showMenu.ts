@@ -202,7 +202,7 @@ const groups: { name: string; items: Command[] }[] = [
         'Import & paperwork',
         'MVR, patch CSV and cue sheets',
         '',
-        'print paperwork export',
+        'print paperwork export update MVR plot original GDTF geometry',
       ],
       ['legacy', 'History', 'Bring in Classic stage', 'Import your saved concert layout', '', 'migrate'],
     ],

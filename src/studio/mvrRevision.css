@@ -1,0 +1,118 @@
+dialog.wide.mr-panel {
+  width: min(820px, 94vw);
+  max-height: 94dvh;
+  & [hidden] {
+    display: none !important;
+  }
+  & section {
+    gap: 14px;
+  }
+  & section > p,
+  & footer p {
+    font-size: 13px;
+    line-height: 1.5;
+    color: #bcc2d7;
+    margin: 0;
+  }
+  & .mr-source,
+  & footer {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  & .mr-source > div:nth-child(2) {
+    min-width: 0;
+    flex: 1;
+  }
+  & .mr-source strong {
+    font-size: 16px;
+    overflow-wrap: anywhere;
+  }
+  & .mr-source svg {
+    color: #c6afff;
+  }
+  & small {
+    display: block;
+    color: #abb2cf;
+    font-size: 12px;
+  }
+  & #mr-state {
+    color: #7ee7d1;
+  }
+  & #mr-state.mr-error {
+    color: #ffb587;
+    overflow-wrap: anywhere;
+  }
+  & .mr-list {
+    overflow: auto;
+    max-height: 39vh;
+    border: 1px solid #3b4050;
+    border-radius: 7px;
+    font-size: 13px;
+  }
+  & .mr-list > div {
+    display: grid;
+    grid-template-columns: 92px minmax(112px, 1fr) minmax(140px, 2fr);
+    gap: 10px;
+    padding: 11px 13px;
+    align-items: start;
+    overflow-wrap: anywhere;
+  }
+  & .mr-list > div + div {
+    border-top: 1px solid #34394a;
+  }
+  & .mr-head {
+    position: sticky;
+    top: 0;
+    background: #272938;
+    color: #c8cbdf;
+    font-weight: 600;
+  }
+  & .mr-list p {
+    margin: 0;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+  }
+  & .mr-list p + p {
+    margin-top: 7px;
+  }
+  & footer {
+    padding-top: 14px;
+    border-top: 1px solid #363b49;
+  }
+  & footer button {
+    min-height: 40px;
+    flex: none;
+  }
+}
+@media (max-width: 620px) {
+  dialog.wide.mr-panel {
+    & section {
+      padding: 12px;
+      gap: 10px;
+    }
+    & .mr-source,
+    & footer {
+      gap: 8px;
+    }
+    & footer {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    & .mr-source {
+      flex-wrap: wrap;
+    }
+    & .mr-source > div:nth-child(2) {
+      flex-basis: 75%;
+    }
+    & .mr-list > .mr-head {
+      display: none;
+    }
+    & .mr-list > div {
+      grid-template-columns: 65px 1fr;
+    }
+    & .mr-list > div > div {
+      grid-column: 1/-1;
+    }
+  }
+}

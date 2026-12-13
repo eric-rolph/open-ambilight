@@ -1,0 +1,181 @@
+import { XMLSerializer, type Element } from '@xmldom/xmldom';
+import { strToU8 } from 'fflate';
+import { readMvrDocument, rollBasis } from './mvr';
+import { validateRig, type Fixture, type Venue } from './model';
+import { buildPatch } from './patch';
+import { formatMatrix, localMatrix } from './mvrLocal';
+import { replaceScene } from './mvrArchive';
+
+export interface MvrChange {
+  number: string;
+  name: string;
+  rename?: string;
+  position?: string;
+  patch?: string;
+}
+
+function direct(node: Element, name: string) {
+  for (let n = node.firstChild; n; n = n.nextSibling) {
+    if (n.nodeType === 1 && (n as Element).localName === name) return n as Element;
+  }
+}
+
+function position(f: Fixture, venue: Venue, floor: number) {
+  return [
+    (f.x - 0.5) * venue.width * 1000,
+    (f.depth - 0.5) * venue.depth * 1000,
+    (1 - f.y) * venue.height * 1000 + floor,
+  ];
+}
+
+function place(matrix: number[]) {
+  return (
+    matrix
+      .slice(9)
+      .map((n) => +n.toFixed(3))
+      .join(', ') + ' mm'
+  );
+}
+const address = (f: Fixture) => f.dmxUniverse + '.' + f.dmxChannel;
+const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 + Math.abs(a) * 1e-10;
+const different = (a: number[], b: number[]) => a.some((n, i) => !near(n, b[i]));
+function sameMode(a: Fixture, b: Fixture) {
+  if (a.profile !== b.profile || a.ledCount !== b.ledCount) return false;
+  const x = a.personality,
+    y = b.personality;
+  if (!x || !y) return x === y;
+  // JSON object key order is immaterial. Physical channel order is not.
+  return (
+    x.catalog === y.catalog &&
+    x.manufacturer === y.manufacturer &&
+    x.name === y.name &&
+    x.mode === y.mode &&
+    x.cells === y.cells &&
+    x.panRange === y.panRange &&
+    x.tiltRange === y.tiltRange &&
+    x.channels.length === y.channels.length &&
+    x.channels.every((ch, i) => {
+      const other = y.channels[i];
+      return (
+        ch.name === other.name && ch.role === other.role && ch.cell === other.cell && ch.value === other.value
+      );
+    })
+  );
+}
+
+/** Edit a copy of a vendor plot in place. Original per-fixture UUIDs, mount
+ * hierarchy, profiles and scenic resources remain the source of truth. */
+export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) {
+  validateRig(fixtures, venue);
+  const patch = buildPatch(fixtures);
+  if (!patch.valid) throw Error(patch.errors[0] || 'Resolve patch conflicts before revising the MVR.');
+  const source = readMvrDocument(bytes, venue);
+  if (source.studio) throw Error('This is a Studio fixture export. Use Export MVR for a fresh fixture list.');
+  if (source.fixtures.length !== fixtures.length)
+    throw Error(
+      'Fixture count differs from the source. Use the original plot without adding or removing fixtures.',
+    );
+  const edits = new Map(fixtures.map((f) => [f.id.toLowerCase(), f]));
+  if (edits.size !== fixtures.length) throw Error('Ambiguous fixture IDs. Check the original plot.');
+  const changes: MvrChange[] = [];
+  const expected: number[][] = [];
+  const doc = source.root.ownerDocument;
+  const modes = new Set<string>();
+  const originalNames = new Set<string>();
+  if (!doc) throw Error('Missing scene document.');
+  source.objects.forEach(({ node, world, parent }, i) => {
+    const uuid = node.getAttribute('uuid') || '';
+    const before = source.fixtures[i];
+    const f = edits.get(uuid.toLowerCase());
+    if (!f || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(uuid) || !/[1-9a-f]/i.test(uuid))
+      throw Error('Cannot match the UUID for ' + before.name + '. Choose the original MVR for this rig.');
+    if (!sameMode(before, f))
+      throw Error(
+        before.name +
+          ' · Fixture mode or channel map changed. Match the original mode before updating the source.',
+      );
+    if (
+      f.mvr?.fixtureId !== before.mvr?.fixtureId ||
+      f.mvr?.unitNumber !== before.mvr?.unitNumber ||
+      f.mvr?.fixtureIdNumeric !== before.mvr?.fixtureIdNumeric
+    )
+      throw Error(
+        before.name + ' · Plot numbers differ. Choose the original file and reconcile fixture numbers.',
+      );
+    const spec = direct(node, 'GDTFSpec')?.textContent?.trim();
+    if (!spec || !f.personality) throw Error(before.name + ' · Choose a plot with embedded GDTF profiles.');
+    modes.add(JSON.stringify([spec, f.personality.mode]));
+    originalNames.add(spec);
+    const change: MvrChange = { number: before.mvr?.fixtureId || String(i + 1), name: before.name };
+    if (before.name !== f.name) {
+      if (/[\ud800-\udfff\ufffe\uffff]/u.test(f.name)) throw Error('Choose a valid XML fixture name.');
+      node.setAttribute('name', f.name);
+      change.rename = f.name;
+    }
+    if (address(before) !== address(f)) {
+      const list = direct(node, 'Addresses');
+      const addr = list && direct(list, 'Address');
+      if (!addr || addr.getElementsByTagName('*').length)
+        throw Error(before.name + ' · Expected one simple DMX address.');
+      addr.textContent = addr.textContent?.includes('.')
+        ? address(f)
+        : String((f.dmxUniverse - 1) * 512 + f.dmxChannel);
+      change.patch = address(before) + ' → ' + address(f);
+    }
+    const moved = position(f, venue, source.floor);
+    const rotated = f.rotation !== before.rotation;
+    const goal = [...(rotated ? rollBasis(f.rotation, world.slice(0, 9)) : world.slice(0, 9)), ...moved];
+    expected.push(goal);
+    if (different(goal, world)) {
+      if (direct(node, 'ChildList')?.getElementsByTagName('*').length)
+        throw Error(
+          before.name + ' · Move the parent and its attached objects in the source design application.',
+        );
+      let matrix = direct(node, 'Matrix');
+      if (!matrix) {
+        const tag = node.prefix ? node.prefix + ':Matrix' : 'Matrix';
+        matrix = doc.createElementNS(node.namespaceURI, tag);
+        node.insertBefore(matrix, node.firstChild);
+      }
+      matrix.textContent = formatMatrix(localMatrix(parent, goal));
+      const parts = [];
+      if (different(moved, world.slice(9))) parts.push(place(world) + ' → ' + place(goal));
+      if (rotated) parts.push(+before.rotation.toFixed(4) + '° → ' + +f.rotation.toFixed(4) + '°');
+      change.position = parts.join(' · ');
+    }
+    if (change.position || change.patch || change.rename) changes.push(change);
+  });
+  const summary = {
+    changes,
+    count: fixtures.length,
+    modes: modes.size,
+    profiles: originalNames.size,
+    scenery: source.root.getElementsByTagNameNS('*', 'SceneObject').length,
+    layers: source.root.getElementsByTagNameNS('*', 'Layer').length,
+    universes: patch.universes.length,
+  };
+  if (!changes.length) return { ...summary, bytes: undefined };
+  const xml = strToU8(new XMLSerializer().serializeToString(doc));
+  const revised = replaceScene(bytes, xml);
+  // Read back the actual downloadable bytes, including the fixture archives.
+  const check = readMvrDocument(revised, venue);
+  if (check.objects.length !== expected.length)
+    throw Error('The returned plot changed size. No download was created.');
+  for (const [i, { world }] of check.objects.entries()) {
+    const original = source.fixtures[i];
+    const fixture = check.fixtures[i];
+    const desired = edits.get(original.id.toLowerCase())!;
+    if (
+      fixture.id !== original.id ||
+      fixture.name !== desired.name ||
+      address(fixture) !== address(desired) ||
+      !sameMode(fixture, desired) ||
+      different(expected[i], world)
+    ) {
+      throw Error('Could not verify the revised fixture ' + original.name + '. Keep the original file.');
+    }
+  }
+  return { ...summary, bytes: revised };
+}
+
+export type MvrRevision = ReturnType<typeof reviseMvr>;

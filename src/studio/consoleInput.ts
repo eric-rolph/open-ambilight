@@ -112,19 +112,23 @@ function customMode(
   const cyan = unit(global.cyan, global.cyanFine);
   const magenta = unit(global.magenta, global.magentaFine);
   const yellow = unit(global.yellow, global.yellowFine);
+  // Retain fractional light levels through white mixing and both dimmers.
+  const light = (coarse: number | undefined, fine: number | undefined, fallback = 0) =>
+    fine === undefined ? read(coarse, fallback) : (read(coarse) * 256 + read(fine)) / 257;
   for (let cell = 1, i = 0; cell <= mode.cells; cell++, i += 3) {
     const local = channels[cell];
-    const brightness = (master * read(local.dimmer, 255)) / 255;
-    const r = local.red ?? global.red,
-      g = local.green ?? global.green,
-      b = local.blue ?? global.blue;
-    const w = local.white ?? global.white;
-    const white = read(w);
-    const mono = r === undefined && g === undefined && b === undefined && w === undefined;
+    const brightness = (master * light(local.dimmer, local.dimmerFine, 255)) / 255;
+    // Inherit the complete master pair only when the cell has no local control.
+    const r = local.red === undefined ? global : local;
+    const g = local.green === undefined ? global : local;
+    const b = local.blue === undefined ? global : local;
+    const w = local.white === undefined ? global : local;
+    const white = light(w.white, w.whiteFine);
+    const mono = r.red === undefined && g.green === undefined && b.blue === undefined && w.white === undefined;
     const fallback = mono ? 255 : 0;
-    rgb[i] = scale((cmy ? 255 * (1 - cyan) : read(r, fallback)) + white, brightness);
-    rgb[i + 1] = scale((cmy ? 255 * (1 - magenta) : read(g, fallback)) + white, brightness);
-    rgb[i + 2] = scale((cmy ? 255 * (1 - yellow) : read(b, fallback)) + white, brightness);
+    rgb[i] = scale((cmy ? 255 * (1 - cyan) : light(r.red, r.redFine, fallback)) + white, brightness);
+    rgb[i + 1] = scale((cmy ? 255 * (1 - magenta) : light(g.green, g.greenFine, fallback)) + white, brightness);
+    rgb[i + 2] = scale((cmy ? 255 * (1 - yellow) : light(b.blue, b.blueFine, fallback)) + white, brightness);
   }
 }
 
