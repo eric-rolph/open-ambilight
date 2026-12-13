@@ -228,9 +228,54 @@ export interface AlertOverlay {
   style: 'pulse' | 'flash' | 'wipe';
 }
 
-export type StageFixtureKind = 'strip' | 'ring' | 'matrix' | 'arch' | 'spot' | 'moving_head';
+export type StageFixtureKind =
+  | 'strip'
+  | 'ring'
+  | 'matrix'
+  | 'arch'
+  | 'spot'
+  | 'moving_head'
+  | 'gable'
+  | 'window'
+  | 'tree'
+  | 'pathway';
 
 export type StageGroupRole = 'center' | 'wings' | 'truss' | 'floor' | 'rim' | 'ambient';
+
+export type HolidayMotionStyle =
+  | 'twinkle'
+  | 'icicle_drip'
+  | 'barber_pole'
+  | 'fireworks'
+  | 'flicker_hearth'
+  | 'aurora_wave'
+  | 'lightning_storm'
+  | 'architectural_pools'
+  | 'parade_chase'
+  | 'lantern_float';
+
+export interface HolidayZoneRule {
+  palette: string[];
+  motion?: HolidayMotionStyle;
+  brightness?: number;
+  twinkle?: number;
+}
+
+export interface HolidayLightingDesign {
+  id: string;
+  name: string;
+  holidayTag: string;
+  category: 'winter' | 'autumn' | 'spring_summer' | 'cultural' | 'architectural' | 'custom';
+  description: string;
+  palette: string[];
+  motion: HolidayMotionStyle;
+  speed: number;
+  twinkle: number;
+  sparkleColor: string;
+  zones?: Partial<Record<StageGroupRole, HolidayZoneRule>>;
+  source?: AiProviderKind | 'preset';
+  promptUsed?: string;
+}
 
 export type StageOutputTarget = 'primary' | 'wled' | 'ddp' | 'artnet' | 'sacn' | 'govee' | 'lifx' | 'ha';
 
@@ -254,6 +299,8 @@ export interface StageFixture {
 export interface StageLayoutConfig {
   presetName: string;
   useSpatialMapping: boolean;
+  stageSource: 'auto' | 'holiday';
+  activeHolidayId: string;
   fixtures: StageFixture[];
 }
 

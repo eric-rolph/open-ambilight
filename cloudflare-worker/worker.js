@@ -58,6 +58,17 @@ function buildPrompt(track, artist, mood, directive, compactness) {
   return lines.join('\n');
 }
 
+function buildDesignPrompt(userPrompt, layoutName) {
+  return [
+    `You are an award-winning architectural & holiday exterior lighting designer (like JellyFish / xLights / Disney Imagineering).`,
+    `Design a cohesive multi-zone LED lighting look for a "${layoutName}" layout based on this prompt: "${userPrompt}".`,
+    `Zone roles: truss (roof peaks/gables), center (main eaves/soffits), wings (windows/garage), rim (porch columns/pillars), floor (pathway/patio), ambient (yard trees).`,
+    `Return ONLY minified single-line valid JSON (no markdown).`,
+    `Allowed motion IDs: twinkle|icicle_drip|barber_pole|fireworks|flicker_hearth|aurora_wave|lightning_storm|architectural_pools|parade_chase|lantern_float`,
+    `Schema: {"name":"Short Festive Title","holidayTag":"Holiday/Theme","description":"1 vivid sentence explaining how each architectural zone is lit","palette":["#hex1","#hex2","#hex3"],"motion":"...","speed":0.85,"twinkle":0.55,"sparkleColor":"#ffffff","zones":{"truss":{"palette":["#hex"],"motion":"..."},"center":{"palette":["#hex"],"motion":"..."},"wings":{"palette":["#hex"],"motion":"..."},"rim":{"palette":["#hex"],"motion":"..."},"floor":{"palette":["#hex"],"motion":"..."},"ambient":{"palette":["#hex"],"motion":"..."}}}`,
+  ].join('\n');
+}
+
 function parseJsonSafe(rawText) {
   const cleaned = String(rawText || '').replace(/```json|```/gi, '').trim();
   const s = cleaned.indexOf('{');
@@ -98,8 +109,46 @@ export default {
       });
     }
 
+    if (url.pathname === '/api/design' && request.method === 'POST') {
+      try {
+        const body = await request.json();
+        const userPrompt = String(body.prompt || '').trim().slice(0, 320);
+        const layoutName = String(body.layoutName || 'classic_house').trim().slice(0, 48);
+        const requestedModel = typeof body.model === 'string' && ALLOWED_MODELS.has(body.model)
+          ? body.model
+          : '@cf/meta/llama-3.1-8b-instruct-fast';
+        const forceRefresh = Boolean(body.forceRefresh);
+        if (!userPrompt) return jsonResponse({ error: 'Missing design prompt' }, 400);
+
+        const cacheKey = `design:v1:${layoutName.toLowerCase()}::${userPrompt.toLowerCase().slice(0, 120)}`;
+        if (env.CUE_CACHE && !forceRefresh) {
+          const hit = await env.CUE_CACHE.get(cacheKey, { type: 'json' });
+          if (hit) return jsonResponse({ cached: true, model: requestedModel, design: hit });
+        }
+
+        const aiRes = await env.AI.run(requestedModel, {
+          messages: [
+            { role: 'system', content: 'Output strictly valid minified JSON matching the requested architectural lighting schema. Never include markdown fences or prose.' },
+            { role: 'user', content: buildDesignPrompt(userPrompt, layoutName) },
+          ],
+          max_tokens: 780,
+          temperature: 0.45,
+          response_format: { type: 'json_object' },
+        });
+        const rawVal = aiRes?.response;
+        const design = rawVal && typeof rawVal === 'object' ? rawVal : parseJsonSafe(rawVal);
+
+        if (env.CUE_CACHE) {
+          await env.CUE_CACHE.put(cacheKey, JSON.stringify(design), { expirationTtl: 60 * 60 * 24 * 180 });
+        }
+        return jsonResponse({ cached: false, model: requestedModel, design });
+      } catch (err) {
+        return jsonResponse({ error: String(err?.message || err) }, 500);
+      }
+    }
+
     if (url.pathname !== '/api/cue' || request.method !== 'POST') {
-      return jsonResponse({ error: 'POST /api/cue with { track, artist, mood?, directive?, compactness?, model?, customPrompt? }' }, 404);
+      return jsonResponse({ error: 'POST /api/cue or POST /api/design' }, 404);
     }
 
     try {

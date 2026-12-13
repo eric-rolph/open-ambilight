@@ -25,7 +25,7 @@
                 Open Ambilight
               </span>
               <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/80 text-cyan-400 border border-cyan-800/50">
-                v4.2 Live Song AI
+                v4.3 House, Holiday &amp; AI Studio
               </span>
             </div>
             <p class="text-[11px] text-slate-400 hidden md:block">Stage Pre-Viz &bull; AI Show Director &bull; WebHID &bull; WLED / DMX / sACN &bull; Govee / LIFX / Matter (HA)</p>
@@ -257,8 +257,8 @@
         <button data-mode="zones" class="mode-tab pro-only shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
           🧩 Daisy-Chain &amp; Zones
         </button>
-        <button data-mode="stage" class="mode-tab pro-only shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
-          🏟️ Stage Designer
+        <button data-mode="stage" class="mode-tab shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
+          🏠 House, Stage &amp; Holidays
         </button>
         <button data-mode="painter" class="mode-tab pro-only shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
           🖌️ Pixel Painter
@@ -489,47 +489,131 @@
         <div id="zonesEditorGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3"></div>
       </section>
 
-      <!-- Panel D2: 2D Spatial Stage & Object Designer (Capture / xLights Style Pre-Viz) -->
+      <!-- Panel D2: 2D Architectural House, Stage & Holiday Lighting Pre-Viz Studio -->
       <section id="panelStage" class="mode-panel hidden glass-panel rounded-2xl p-5 sm:p-6 space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 class="text-base font-bold text-white">🏟️ 2D Stage &amp; Object Designer (Spatial Pre-Viz)</h3>
+            <h3 class="text-base font-bold text-white">🏠 2D House, Stage &amp; Holiday Lighting Designer (Pre-Viz Studio)</h3>
             <p class="text-xs text-slate-400">
-              Drag &amp; arrange Strips, Rings, Matrices, Arches &amp; Moving Heads over a stage grid or uploaded room/object photo—scales one show from 120 LEDs to full stages &amp; smart homes!
+              Design &amp; pre-visualize permanent exterior house LEDs, 16+ Holiday &amp; Festival shows, or prompt any lighting vision in plain English—then stream it straight to your real lights!
             </p>
           </div>
-          <label class="flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-cyan-500/15 border border-cyan-500/40 text-xs font-semibold text-cyan-300 cursor-pointer">
-            <input id="stageSpatialMapToggle" type="checkbox" class="accent-cyan-400" />
-            <span>Drive Physical Hardware from 2D Stage</span>
-          </label>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <div class="flex items-center bg-black/50 border border-white/15 rounded-lg p-0.5 font-mono">
+              <button id="stageSourceHolidayBtn" class="px-2.5 py-1 rounded-md bg-fuchsia-500 text-black font-bold cursor-pointer">🎄 Holiday / AI Pre-Viz</button>
+              <button id="stageSourceAutoBtn" class="px-2.5 py-1 rounded-md text-slate-300 hover:text-white cursor-pointer">🎵 Music / Scene</button>
+            </div>
+            <label class="flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-cyan-500/15 border border-cyan-500/40 font-semibold text-cyan-300 cursor-pointer" title="Stream the 2D House/Stage designer directly to your physical LEDs">
+              <input id="stageSpatialMapToggle" type="checkbox" class="accent-cyan-400" />
+              <span>Control Physical LEDs</span>
+            </label>
+          </div>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div class="flex flex-wrap items-center gap-1.5">
-            <span class="font-mono text-slate-400">Stage Presets:</span>
-            <button data-stage-preset="5x24_desk" class="stage-preset-btn px-2.5 py-1 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 cursor-pointer">5&times;24 Desk Rig</button>
-            <button data-stage-preset="red_rocks_stage" class="stage-preset-btn px-2.5 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 cursor-pointer">⛰️ Red Rocks Stage</button>
-            <button data-stage-preset="smart_living_room" class="stage-preset-btn px-2.5 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 cursor-pointer">🏠 Smart Home Room</button>
-            <button data-stage-preset="dj_booth" class="stage-preset-btn px-2.5 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 cursor-pointer">🎧 DJ Booth &amp; Wall</button>
+            <span class="font-mono text-slate-400">Layouts:</span>
+            <button data-stage-preset="classic_house" class="stage-preset-btn px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/40 cursor-pointer">🏠 Classic House</button>
+            <button data-stage-preset="modern_home" class="stage-preset-btn px-2.5 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-400/30 cursor-pointer">🏡 Modern Home</button>
+            <button data-stage-preset="holiday_yard" class="stage-preset-btn px-2.5 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/40 cursor-pointer">🎄 Holiday Mega-Yard</button>
+            <button data-stage-preset="5x24_desk" class="stage-preset-btn px-2.5 py-1 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 cursor-pointer">5&times;24 Desk</button>
+            <button data-stage-preset="red_rocks_stage" class="stage-preset-btn px-2.5 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 cursor-pointer">⛰️ Red Rocks</button>
+            <button data-stage-preset="smart_living_room" class="stage-preset-btn px-2.5 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 cursor-pointer">🛋️ Living Room</button>
+            <button data-stage-preset="dj_booth" class="stage-preset-btn px-2.5 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 cursor-pointer">🎧 DJ Booth</button>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
-            <button data-add-fix="strip" class="stage-add-btn px-2 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 cursor-pointer">+ Strip</button>
-            <button data-add-fix="ring" class="stage-add-btn px-2 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 cursor-pointer">+ Ring</button>
+            <button data-add-fix="gable" class="stage-add-btn px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/35 cursor-pointer">+ Roof Gable</button>
+            <button data-add-fix="window" class="stage-add-btn px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/35 cursor-pointer">+ Window</button>
+            <button data-add-fix="tree" class="stage-add-btn px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/35 cursor-pointer">+ Tree</button>
+            <button data-add-fix="pathway" class="stage-add-btn px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/35 cursor-pointer">+ Pathway</button>
+            <button data-add-fix="strip" class="stage-add-btn px-2 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 cursor-pointer">+ Eave/Strip</button>
+            <button data-add-fix="ring" class="stage-add-btn px-2 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 cursor-pointer">+ Wreath/Ring</button>
             <button data-add-fix="matrix" class="stage-add-btn px-2 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 cursor-pointer">+ Matrix</button>
             <button data-add-fix="arch" class="stage-add-btn px-2 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/35 text-indigo-200 border border-indigo-400/40 cursor-pointer">+ Arch</button>
             <button data-add-fix="moving_head" class="stage-add-btn px-2 py-1 rounded bg-amber-500/25 hover:bg-amber-500/35 text-amber-200 border border-amber-400/40 cursor-pointer">+ Moving Head</button>
-            <button id="stageUploadBackdropBtn" class="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer">🖼️ Room Photo</button>
-            <button id="stageClearBackdropBtn" class="px-2 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-400 cursor-pointer" title="Clear Backdrop">✕</button>
+            <button id="stageUploadBackdropBtn" class="px-2.5 py-1 rounded bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer">🖼️ Your House Photo</button>
+            <button id="stageClearBackdropBtn" class="px-2 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-400 cursor-pointer" title="Clear Custom Photo">✕</button>
             <input id="stageBackdropFile" type="file" accept="image/*" class="hidden" />
           </div>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div id="stageCanvasContainer" class="lg:col-span-2 h-80 sm:h-96 rounded-xl border border-white/15 bg-black/60 overflow-hidden relative"></div>
+          <div id="stageCanvasContainer" class="lg:col-span-2 h-80 sm:h-[400px] rounded-xl border border-white/15 bg-black/60 overflow-hidden relative"></div>
           <div id="stageInspectorBox" class="p-4 rounded-xl bg-black/40 border border-white/10 space-y-3 text-xs">
-            <div class="font-bold text-cyan-300 uppercase tracking-wider text-[11px]">Fixture Inspector</div>
-            <div id="stageInspectorContent" class="text-slate-400">Click or drag any fixture on the 2D stage to inspect its group role, LED count, rotation, and DMX/Smart Home output routing.</div>
+            <div class="font-bold text-cyan-300 uppercase tracking-wider text-[11px]">Architectural &amp; Fixture Inspector</div>
+            <div id="stageInspectorContent" class="text-slate-400">Click or drag any roofline, eave, window, tree, or stage fixture to inspect its zone group, LED count, angle, and WLED / Govee / LIFX / DMX / WebHID routing.</div>
           </div>
+        </div>
+
+        <!-- ✨ AI Prompt-to-Light-Design Pre-Visualization Studio -->
+        <div class="p-4 rounded-xl bg-gradient-to-br from-fuchsia-950/35 via-black/45 to-emerald-950/30 border border-fuchsia-500/30 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 class="text-xs font-bold uppercase tracking-wider text-fuchsia-300">✨ AI Prompt-to-Pre-Viz Lighting Designer</h4>
+              <p class="text-[11px] text-slate-400">
+                Describe any holiday, festival, or architectural lighting vision—AI designs each house zone (roof peaks, eaves, windows, columns, pathway &amp; trees) and previews it live above!
+              </p>
+            </div>
+            <div id="holidayActiveSwatches" class="flex items-center gap-1.5 font-mono text-[10px] text-slate-300"></div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row gap-2 text-xs">
+            <input
+              id="holidayPromptInput"
+              type="text"
+              placeholder="Describe your lighting vision (e.g. Cozy Victorian Christmas house with warm gold eaves, ruby peaks, and dripping cyan icicles)..."
+              class="flex-1 bg-black/55 border border-white/15 rounded-lg px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-fuchsia-400"
+            />
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button id="holidayPromptRunBtn" class="px-4 py-2 rounded-lg bg-fuchsia-500 hover:bg-fuchsia-400 text-black font-bold cursor-pointer">✨ Pre-Visualize</button>
+              <button id="holidaySaveDesignBtn" class="px-3 py-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/40 font-semibold cursor-pointer" title="Save current Holiday/AI design to your library">💾 Save</button>
+            </div>
+          </div>
+
+          <div id="holidayPromptChips" class="flex flex-wrap gap-1.5 text-[11px]"></div>
+
+          <!-- Live Quick Tweakers for the Active Preview Design -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-white/10 text-xs font-mono">
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Primary Motion Style</label>
+              <select id="holidayMotionSelect" class="w-full bg-black/60 border border-white/15 rounded-lg px-2 py-1 text-white cursor-pointer"></select>
+            </div>
+            <div>
+              <div class="flex justify-between text-[10px] text-slate-400 mb-1">
+                <span>Animation Speed</span>
+                <span id="holidaySpeedVal">0.8x</span>
+              </div>
+              <input id="holidaySpeedInput" type="range" min="0.2" max="2.2" step="0.05" value="0.75" class="w-full accent-fuchsia-400 cursor-pointer" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[10px] text-slate-400 mb-1">
+                <span>Starlight Twinkle</span>
+                <span id="holidayTwinkleVal">55%</span>
+              </div>
+              <input id="holidayTwinkleInput" type="range" min="0" max="100" step="5" value="55" class="w-full accent-cyan-400 cursor-pointer" />
+            </div>
+          </div>
+
+          <div id="holidayDesignStatus" class="text-[11px] font-mono text-fuchsia-200/90">
+            Select any of the 16 curated Holiday &amp; Festival designs below—or prompt your own above to preview live on the house!
+          </div>
+        </div>
+
+        <!-- 🎆 Curated Holiday, Cultural Festival & Architectural Lighting Package -->
+        <div class="space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-300">🎆 Holiday, Cultural Festival &amp; Architectural Lighting Package</h4>
+            <div class="flex flex-wrap gap-1.5 text-[11px] font-mono">
+              <button data-hol-cat="all" class="hol-cat-btn px-2.5 py-1 rounded-md bg-cyan-500 text-black font-bold cursor-pointer">All</button>
+              <button data-hol-cat="winter" class="hol-cat-btn px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/15 text-slate-300 cursor-pointer">❄️ Winter &amp; Xmas</button>
+              <button data-hol-cat="autumn" class="hol-cat-btn px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/15 text-slate-300 cursor-pointer">🎃 Autumn &amp; Halloween</button>
+              <button data-hol-cat="cultural" class="hol-cat-btn px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/15 text-slate-300 cursor-pointer">🪔 Cultural Festivals</button>
+              <button data-hol-cat="spring_summer" class="hol-cat-btn px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/15 text-slate-300 cursor-pointer">🌸 Spring &amp; Summer</button>
+              <button data-hol-cat="architectural" class="hol-cat-btn px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/15 text-slate-300 cursor-pointer">🏡 Architectural</button>
+              <button data-hol-cat="custom" class="hol-cat-btn px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/15 text-slate-300 cursor-pointer">⭐ Saved AI</button>
+            </div>
+          </div>
+          <div id="holidayGalleryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5"></div>
         </div>
       </section>
 

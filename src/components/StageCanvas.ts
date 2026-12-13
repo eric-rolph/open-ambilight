@@ -118,26 +118,163 @@ export class StageCanvas {
     this.canvas.addEventListener('pointercancel', stopDrag);
   }
 
-  public render(rendered: RenderedStageFixture[], brightness = 1.0): void {
+  private drawArchitecturalHouseBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number, presetName: string): void {
+    // Twilight sky gradient + subtle starfield + front lawn horizon
+    const sky = ctx.createLinearGradient(0, 0, 0, h * 0.8);
+    sky.addColorStop(0, '#040714');
+    sky.addColorStop(0.55, '#0b132b');
+    sky.addColorStop(1, '#151e34');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle twilight stars
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.35)';
+    for (let i = 0; i < 28; i++) {
+      const sx = ((Math.sin(i * 78.233) * 43758.5453) % 1 + 1) % 1;
+      const sy = (((Math.sin(i * 19.19 + 4) * 12345.6789) % 1 + 1) % 1) * 0.42;
+      ctx.fillRect(sx * w, sy * h, 1.5, 1.5);
+    }
+
+    // Dark front yard lawn
+    const lawn = ctx.createLinearGradient(0, h * 0.76, 0, h);
+    lawn.addColorStop(0, '#081412');
+    lawn.addColorStop(1, '#050b0c');
+    ctx.fillStyle = lawn;
+    ctx.fillRect(0, h * 0.76, w, h * 0.24);
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+    ctx.lineWidth = 1.5;
+
+    if (presetName === 'modern_home') {
+      // Modern cantilevered two-story architecture
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(w * 0.19, h * 0.22, w * 0.52, h * 0.26);
+      ctx.strokeRect(w * 0.19, h * 0.22, w * 0.52, h * 0.26);
+      ctx.fillStyle = '#111827';
+      ctx.fillRect(w * 0.18, h * 0.48, w * 0.68, h * 0.3);
+      ctx.strokeRect(w * 0.18, h * 0.48, w * 0.68, h * 0.3);
+      // Warm interior glass hint
+      ctx.fillStyle = 'rgba(255, 196, 120, 0.08)';
+      ctx.fillRect(w * 0.29, h * 0.27, w * 0.34, h * 0.17);
+      ctx.fillRect(w * 0.34, h * 0.54, w * 0.32, h * 0.2);
+      // Courtyard evergreen tree silhouette
+      ctx.fillStyle = '#071a16';
+      ctx.beginPath();
+      ctx.moveTo(w * 0.11, h * 0.47);
+      ctx.lineTo(w * 0.04, h * 0.79);
+      ctx.lineTo(w * 0.18, h * 0.79);
+      ctx.closePath();
+      ctx.fill();
+      return;
+    }
+
+    if (presetName === 'holiday_yard') {
+      // Grand suburban house centered-right + huge yard mega-tree on left
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(w * 0.28, h * 0.47, w * 0.54, h * 0.31);
+      ctx.strokeRect(w * 0.28, h * 0.47, w * 0.54, h * 0.31);
+      // Pitched roof gable
+      ctx.fillStyle = '#0b1120';
+      ctx.beginPath();
+      ctx.moveTo(w * 0.27, h * 0.47);
+      ctx.lineTo(w * 0.55, h * 0.16);
+      ctx.lineTo(w * 0.83, h * 0.47);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Warm glowing door/windows
+      ctx.fillStyle = 'rgba(255, 190, 100, 0.09)';
+      ctx.fillRect(w * 0.34, h * 0.55, w * 0.1, h * 0.12);
+      ctx.fillRect(w * 0.66, h * 0.55, w * 0.1, h * 0.12);
+      ctx.fillRect(w * 0.51, h * 0.58, w * 0.08, h * 0.2);
+      // Giant mega-tree cone silhouette left + accent tree right
+      ctx.fillStyle = '#071c15';
+      ctx.beginPath();
+      ctx.moveTo(w * 0.19, h * 0.35);
+      ctx.lineTo(w * 0.07, h * 0.82);
+      ctx.lineTo(w * 0.31, h * 0.82);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(w * 0.88, h * 0.5);
+      ctx.lineTo(w * 0.81, h * 0.81);
+      ctx.lineTo(w * 0.95, h * 0.81);
+      ctx.closePath();
+      ctx.fill();
+      return;
+    }
+
+    // Classic Suburban House (2-story main gable + attached garage + porch + front tree)
+    // Main house body
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(w * 0.22, h * 0.46, w * 0.44, h * 0.32);
+    ctx.strokeRect(w * 0.22, h * 0.46, w * 0.44, h * 0.32);
+    // Main roof gable
+    ctx.fillStyle = '#0b1120';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.21, h * 0.46);
+    ctx.lineTo(w * 0.44, h * 0.18);
+    ctx.lineTo(w * 0.67, h * 0.46);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Chimney
+    ctx.fillStyle = '#141d31';
+    ctx.fillRect(w * 0.53, h * 0.18, w * 0.045, h * 0.12);
+    // Attached garage
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(w * 0.62, h * 0.52, w * 0.24, h * 0.26);
+    ctx.strokeRect(w * 0.62, h * 0.52, w * 0.24, h * 0.26);
+    ctx.fillStyle = '#0b1120';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.61, h * 0.52);
+    ctx.lineTo(w * 0.74, h * 0.37);
+    ctx.lineTo(w * 0.87, h * 0.52);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Subtle dark windows & door
+    ctx.fillStyle = 'rgba(255, 188, 102, 0.09)';
+    ctx.fillRect(w * 0.39, h * 0.29, w * 0.1, h * 0.11);
+    ctx.fillRect(w * 0.39, h * 0.58, w * 0.09, h * 0.2);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+    ctx.fillRect(w * 0.64, h * 0.56, w * 0.2, h * 0.22);
+    ctx.strokeRect(w * 0.64, h * 0.56, w * 0.2, h * 0.22);
+    // Front yard tree silhouette
+    ctx.fillStyle = '#071b16';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.13, h * 0.45);
+    ctx.lineTo(w * 0.05, h * 0.8);
+    ctx.lineTo(w * 0.21, h * 0.8);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  public render(rendered: RenderedStageFixture[], brightness = 1.0, presetName = ''): void {
     this.lastRendered = rendered;
     const w = this.canvas.width;
     const h = this.canvas.height;
     const ctx = this.ctx;
     if (w <= 0 || h <= 0) return;
 
-    // 1. Stage Background or User Uploaded Room/Object Photo
+    const isHousePreset =
+      presetName === 'classic_house' || presetName === 'modern_home' || presetName === 'holiday_yard';
+
+    // 1. Stage Background, Architectural House Silhouette, or User Uploaded Photo
     ctx.fillStyle = '#07090f';
     ctx.fillRect(0, 0, w, h);
 
     if (this.backdropImg) {
       ctx.save();
-      ctx.globalAlpha = 0.38;
+      ctx.globalAlpha = 0.45;
       ctx.drawImage(this.backdropImg, 0, 0, w, h);
       ctx.restore();
+    } else if (isHousePreset) {
+      this.drawArchitecturalHouseBackdrop(ctx, w, h, presetName);
     }
 
-    // Subtle architectural stage truss grid
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+    // Subtle architectural stage truss grid (dimmer over house silhouette)
+    ctx.strokeStyle = isHousePreset ? 'rgba(148, 163, 184, 0.03)' : 'rgba(148, 163, 184, 0.08)';
     ctx.lineWidth = 1;
     const cols = 10;
     const rows = 6;
@@ -156,12 +293,41 @@ export class StageCanvas {
       ctx.stroke();
     }
 
-    // 2. Volumetric Moving-Head & Spot Light Cones (additive haze)
+    // 2. Volumetric Moving-Head Cones & Architectural Eave Downlight Wall-Wash
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (let fIdx = 0; fIdx < rendered.length; fIdx++) {
       const rf = rendered[fIdx];
       if (!rf.fixture.enabled) continue;
+      if (
+        isHousePreset &&
+        (rf.fixture.kind === 'gable' || (rf.fixture.kind === 'strip' && rf.fixture.group === 'center'))
+      ) {
+        const coneStep = Math.max(2, Math.floor(rf.coords.length / 7));
+        const coneH = h * 0.14;
+        const coneW = w * 0.038;
+        for (let i = 0; i < rf.coords.length; i += coneStep) {
+          const [r, g, b] = rf.pixels[i];
+          const lum = (r * 0.3 + g * 0.59 + b * 0.11) * brightness;
+          if (lum < 0.05) continue;
+          const cx = rf.coords[i].x * w;
+          const cy = rf.coords[i].y * h;
+          const grad = ctx.createLinearGradient(cx, cy, cx, cy + coneH);
+          grad.addColorStop(
+            0,
+            `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${clamp01(lum * 0.38)})`
+          );
+          grad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(cx - coneW * 0.25, cy);
+          ctx.lineTo(cx + coneW * 0.25, cy);
+          ctx.lineTo(cx + coneW, cy + coneH);
+          ctx.lineTo(cx - coneW, cy + coneH);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
       if (rf.fixture.kind === 'moving_head' && rf.pixels.length > 0) {
         const [r, g, b] = rf.pixels[0];
         const cx = rf.fixture.x * w;

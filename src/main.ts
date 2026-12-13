@@ -19,6 +19,8 @@ import {
   DimmingCurve,
   GradientMotion,
   HardwareBackend,
+  HolidayLightingDesign,
+  HolidayMotionStyle,
   LedChipsetId,
   MatricksSymmetryId,
   MsiHeaderId,
@@ -86,6 +88,15 @@ import {
   mutateConcertLook,
 } from './engine/concertRig';
 import { createStagePreset, renderStageFixtures } from './engine/stageDesigner';
+import {
+  generatePromptedLightingDesign,
+  HOLIDAY_DESIGNS,
+  HOLIDAY_MOTION_LABELS,
+  loadSavedHolidayDesigns,
+  PROMPT_DESIGN_EXAMPLES,
+  renderHolidayDesignOnStage,
+  saveHolidayDesignList,
+} from './engine/holidayDesigner';
 import {
   AI_PROVIDER_CATALOG,
   generateAiShowCueSheet,
@@ -253,9 +264,11 @@ const DEFAULT_SETTINGS: AppSettings = {
   telemetryCpuStrips: 2,
   uiMode: 'pro',
   stageLayout: {
-    presetName: '5x24_desk',
-    useSpatialMapping: false,
-    fixtures: createStagePreset('5x24_desk'),
+    presetName: 'classic_house',
+    useSpatialMapping: true,
+    stageSource: 'holiday',
+    activeHolidayId: 'xmas_victorian_hearth',
+    fixtures: createStagePreset('classic_house'),
   },
   aiDirector: {
     provider: 'cloudflare',
@@ -501,8 +514,14 @@ let twoWaySyncEnabled = false;
 let lastRemoteStateTs = 0;
 let suppressStatePush = false;
 
-// v4.0/4.2 Stage Designer & AI Show Director state
+// v4.0/4.3 Stage, House, Holiday & AI Show Director state
 let selectedStageFixtureId: string | null = settings.stageLayout.fixtures[0]?.id || null;
+let savedHolidayDesigns: HolidayLightingDesign[] = loadSavedHolidayDesigns();
+let activeHolidayCategory = 'all';
+let activeHolidayDesign: HolidayLightingDesign =
+  [...HOLIDAY_DESIGNS, ...savedHolidayDesigns].find((d) => d.id === settings.stageLayout.activeHolidayId) || {
+    ...HOLIDAY_DESIGNS[0],
+  };
 let activeAiCueSheet: AiShowCueSheet | null = null;
 let aiCuePlaying = false;
 let aiCueStartMs = 0;
@@ -717,12 +736,26 @@ const rigPhaserSelect = document.getElementById('rigPhaserSelect') as HTMLSelect
 const rigAccentSelect = document.getElementById('rigAccentSelect') as HTMLSelectElement;
 const rigSymmetrySelect = document.getElementById('rigSymmetrySelect') as HTMLSelectElement;
 
-// v4.0 Stage Designer & AI Show Director DOM refs
+// v4.0/4.3 Stage, House & Holiday Pre-Viz Studio DOM refs
+const stageSourceHolidayBtn = document.getElementById('stageSourceHolidayBtn') as HTMLButtonElement;
+const stageSourceAutoBtn = document.getElementById('stageSourceAutoBtn') as HTMLButtonElement;
 const stageSpatialMapToggle = document.getElementById('stageSpatialMapToggle') as HTMLInputElement;
 const stageUploadBackdropBtn = document.getElementById('stageUploadBackdropBtn')!;
 const stageClearBackdropBtn = document.getElementById('stageClearBackdropBtn')!;
 const stageBackdropFile = document.getElementById('stageBackdropFile') as HTMLInputElement;
 const stageInspectorContent = document.getElementById('stageInspectorContent')!;
+const holidayActiveSwatches = document.getElementById('holidayActiveSwatches')!;
+const holidayPromptInput = document.getElementById('holidayPromptInput') as HTMLInputElement;
+const holidayPromptRunBtn = document.getElementById('holidayPromptRunBtn') as HTMLButtonElement;
+const holidaySaveDesignBtn = document.getElementById('holidaySaveDesignBtn') as HTMLButtonElement;
+const holidayPromptChips = document.getElementById('holidayPromptChips')!;
+const holidayMotionSelect = document.getElementById('holidayMotionSelect') as HTMLSelectElement;
+const holidaySpeedInput = document.getElementById('holidaySpeedInput') as HTMLInputElement;
+const holidaySpeedVal = document.getElementById('holidaySpeedVal')!;
+const holidayTwinkleInput = document.getElementById('holidayTwinkleInput') as HTMLInputElement;
+const holidayTwinkleVal = document.getElementById('holidayTwinkleVal')!;
+const holidayDesignStatus = document.getElementById('holidayDesignStatus')!;
+const holidayGalleryGrid = document.getElementById('holidayGalleryGrid')!;
 
 const aiAutoFollowSpotifyToggle = document.getElementById('aiAutoFollowSpotifyToggle') as HTMLInputElement;
 const aiCuePlayToggle = document.getElementById('aiCuePlayToggle') as HTMLInputElement;
@@ -1471,7 +1504,7 @@ function applyUiMode(persist = true): void {
     else el.classList.remove('hidden');
   });
 
-  if (isSimple && !['playlist', 'scene', 'solid', 'audio'].includes(settings.activeMode)) {
+  if (isSimple && !['playlist', 'scene', 'solid', 'stage', 'audio'].includes(settings.activeMode)) {
     setMode('playlist', false);
   }
   if (persist) saveSettings();
@@ -1486,7 +1519,14 @@ function renderStageInspector(): void {
     return;
   }
 
-  const groups: StageGroupRole[] = ['center', 'wings', 'truss', 'floor', 'rim', 'ambient'];
+  const groups: Array<[StageGroupRole, string]> = [
+    ['truss', 'truss (Roof Peaks / Truss)'],
+    ['center', 'center (Main Eaves / Center)'],
+    ['wings', 'wings (Windows / Wings)'],
+    ['rim', 'rim (Porch Columns / Rim)'],
+    ['floor', 'floor (Pathway / Floor)'],
+    ['ambient', 'ambient (Yard Trees / Ambient)'],
+  ];
   const targets: Array<[StageOutputTarget, string]> = [
     ['primary', 'Primary Strip (WebHID / USB)'],
     ['wled', 'WLED Wi-Fi UDP'],
@@ -1506,9 +1546,9 @@ function renderStageInspector(): void {
       </div>
       <div class="grid grid-cols-2 gap-2">
         <div>
-          <label class="block text-[10px] text-slate-400 mb-0.5">Group Role</label>
+          <label class="block text-[10px] text-slate-400 mb-0.5">Zone / Group Role</label>
           <select id="fixGroupSel" class="w-full bg-black/60 border border-white/15 rounded px-1.5 py-1 text-cyan-300">
-            ${groups.map((g) => `<option value="${g}" ${fix.group === g ? 'selected' : ''}>${g}</option>`).join('')}
+            ${groups.map(([g, lbl]) => `<option value="${g}" ${fix.group === g ? 'selected' : ''}>${lbl}</option>`).join('')}
           </select>
         </div>
         <div>
@@ -1580,6 +1620,100 @@ function renderStageInspector(): void {
     selectedStageFixtureId = settings.stageLayout.fixtures[0]?.id || null;
     renderStageInspector();
     saveSettings();
+  });
+}
+
+function syncStageSourceUI(): void {
+  const isHol = settings.stageLayout.stageSource === 'holiday';
+  stageSourceHolidayBtn.className = isHol
+    ? 'px-2.5 py-1 rounded-md bg-fuchsia-500 text-black font-bold cursor-pointer'
+    : 'px-2.5 py-1 rounded-md text-slate-300 hover:text-white cursor-pointer';
+  stageSourceAutoBtn.className = !isHol
+    ? 'px-2.5 py-1 rounded-md bg-cyan-500 text-black font-bold cursor-pointer'
+    : 'px-2.5 py-1 rounded-md text-slate-300 hover:text-white cursor-pointer';
+}
+
+function syncHolidayControlsUI(): void {
+  holidayMotionSelect.value = activeHolidayDesign.motion;
+  holidaySpeedInput.value = String(activeHolidayDesign.speed);
+  holidaySpeedVal.textContent = `${activeHolidayDesign.speed.toFixed(2).replace(/\.00$/, '.0')}x`;
+  holidayTwinkleInput.value = String(Math.round(activeHolidayDesign.twinkle * 100));
+  holidayTwinkleVal.textContent = `${Math.round(activeHolidayDesign.twinkle * 100)}%`;
+  holidayActiveSwatches.innerHTML =
+    activeHolidayDesign.palette
+      .map(
+        (hex) =>
+          `<span class="w-3.5 h-3.5 rounded-full border border-white/30" style="background:${hex}" title="${hex}"></span>`
+      )
+      .join('') + `<span class="ml-1 text-fuchsia-200">${activeHolidayDesign.holidayTag}</span>`;
+}
+
+function selectHolidayDesign(design: HolidayLightingDesign, statusMsg?: string): void {
+  activeHolidayDesign = JSON.parse(JSON.stringify(design));
+  settings.stageLayout.activeHolidayId = design.id;
+  settings.stageLayout.stageSource = 'holiday';
+  syncStageSourceUI();
+  syncHolidayControlsUI();
+  holidayDesignStatus.textContent = statusMsg || `${design.name} — ${design.description}`;
+  renderHolidayGallery();
+  saveSettings();
+}
+
+function renderHolidayGallery(): void {
+  const all = [...savedHolidayDesigns, ...HOLIDAY_DESIGNS];
+  const filtered =
+    activeHolidayCategory === 'all' ? all : all.filter((d) => d.category === activeHolidayCategory);
+
+  if (filtered.length === 0) {
+    holidayGalleryGrid.innerHTML = `<div class="col-span-full p-4 rounded-xl bg-black/35 border border-white/10 text-xs text-slate-400">No saved AI designs yet — type a prompt above, click ✨ Pre-Visualize, then click 💾 Save!</div>`;
+    return;
+  }
+
+  holidayGalleryGrid.innerHTML = filtered
+    .map((d) => {
+      const isSelected = d.id === activeHolidayDesign.id && settings.stageLayout.stageSource === 'holiday';
+      const isSaved = savedHolidayDesigns.some((s) => s.id === d.id);
+      const gradStops = d.palette.length >= 2 ? d.palette.join(', ') : `${d.palette[0] || '#ffb85c'}, #ffffff`;
+      return `
+        <div class="relative group">
+          <button data-hol-id="${d.id}" class="hol-card w-full h-full p-3 rounded-xl border text-left transition-all cursor-pointer space-y-1.5 ${
+            isSelected
+              ? 'bg-fuchsia-950/45 border-fuchsia-400/80 shadow-lg shadow-fuchsia-500/15'
+              : 'bg-black/40 border-white/10 hover:border-white/25'
+          }">
+            <div class="h-1.5 w-full rounded-full" style="background:linear-gradient(90deg, ${gradStops})"></div>
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-bold text-xs text-white truncate">${d.name}</span>
+              <span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/10 text-slate-300 shrink-0">${d.holidayTag}</span>
+            </div>
+            <p class="text-[11px] text-slate-400 leading-snug line-clamp-2">${d.description}</p>
+          </button>
+          ${
+            isSaved
+              ? `<button data-hol-del="${d.id}" class="hol-del-btn absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/75 hover:bg-red-500/70 text-[10px] text-slate-300 cursor-pointer" title="Delete saved design">✕</button>`
+              : ''
+          }
+        </div>
+      `;
+    })
+    .join('');
+
+  holidayGalleryGrid.querySelectorAll('.hol-card').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const id = (e.currentTarget as HTMLElement).getAttribute('data-hol-id')!;
+      const found = [...savedHolidayDesigns, ...HOLIDAY_DESIGNS].find((x) => x.id === id);
+      if (found) selectHolidayDesign(found);
+    });
+  });
+
+  holidayGalleryGrid.querySelectorAll('.hol-del-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = (e.currentTarget as HTMLElement).getAttribute('data-hol-del')!;
+      savedHolidayDesigns = savedHolidayDesigns.filter((x) => x.id !== id);
+      saveHolidayDesignList(savedHolidayDesigns);
+      renderHolidayGallery();
+    });
   });
 }
 
@@ -3416,7 +3550,119 @@ function initUI(): void {
     if (twoWaySyncEnabled) pushTwoWayState();
   });
 
-  // 7. v4.0 2D Stage & Object Designer Listeners
+  // 7. v4.0/4.3 2D House, Stage, Holiday & AI Prompt Pre-Viz Studio Listeners
+  holidayMotionSelect.innerHTML = (Object.entries(HOLIDAY_MOTION_LABELS) as Array<[HolidayMotionStyle, string]>)
+    .map(([id, label]) => `<option value="${id}">${label}</option>`)
+    .join('');
+  holidayPromptChips.innerHTML = PROMPT_DESIGN_EXAMPLES.map(
+    (ex, idx) =>
+      `<button data-hol-ex="${idx}" class="hol-ex-chip px-2 py-0.5 rounded bg-white/5 hover:bg-fuchsia-500/20 text-slate-300 hover:text-fuchsia-200 border border-white/10 cursor-pointer">${ex.label}</button>`
+  ).join('');
+
+  const runHolidayPrompt = async (text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    holidayPromptRunBtn.disabled = true;
+    holidayPromptRunBtn.textContent = 'Designing...';
+    holidayDesignStatus.textContent = `✨ Designing multi-zone architectural preview for "${clean.slice(0, 70)}"...`;
+    try {
+      const { design, statusNote } = await generatePromptedLightingDesign(
+        clean,
+        settings.stageLayout.presetName,
+        settings.aiDirector
+      );
+      selectHolidayDesign(design, `${statusNote} — ${design.description}`);
+    } finally {
+      holidayPromptRunBtn.disabled = false;
+      holidayPromptRunBtn.textContent = '✨ Pre-Visualize';
+    }
+  };
+
+  holidayPromptChips.querySelectorAll('.hol-ex-chip').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const idx = parseInt((e.currentTarget as HTMLElement).getAttribute('data-hol-ex')!, 10);
+      const ex = PROMPT_DESIGN_EXAMPLES[idx];
+      if (!ex) return;
+      holidayPromptInput.value = ex.prompt;
+      void runHolidayPrompt(ex.prompt);
+    });
+  });
+  holidayPromptRunBtn.addEventListener('click', () => {
+    void runHolidayPrompt(holidayPromptInput.value || PROMPT_DESIGN_EXAMPLES[0].prompt);
+  });
+  holidayPromptInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void runHolidayPrompt(holidayPromptInput.value);
+    }
+  });
+  holidaySaveDesignBtn.addEventListener('click', () => {
+    const toSave: HolidayLightingDesign = {
+      ...JSON.parse(JSON.stringify(activeHolidayDesign)),
+      id: `saved-${Date.now()}`,
+      category: 'custom',
+    };
+    savedHolidayDesigns = [toSave, ...savedHolidayDesigns].slice(0, 30);
+    saveHolidayDesignList(savedHolidayDesigns);
+    activeHolidayDesign = toSave;
+    settings.stageLayout.activeHolidayId = toSave.id;
+    holidayDesignStatus.textContent = `💾 Saved "${toSave.name}" to ⭐ Saved AI designs!`;
+    renderHolidayGallery();
+    saveSettings();
+  });
+  holidayMotionSelect.addEventListener('change', () => {
+    const m = holidayMotionSelect.value as HolidayMotionStyle;
+    activeHolidayDesign.motion = m;
+    // Update uniform motion cleanly if user tweaks primary motion dropdown
+    if (activeHolidayDesign.zones) {
+      for (const k of Object.keys(activeHolidayDesign.zones) as StageGroupRole[]) {
+        const z = activeHolidayDesign.zones[k];
+        if (z) z.motion = m;
+      }
+    }
+    settings.stageLayout.stageSource = 'holiday';
+    syncStageSourceUI();
+  });
+  holidaySpeedInput.addEventListener('input', () => {
+    activeHolidayDesign.speed = parseFloat(holidaySpeedInput.value) || 0.75;
+    holidaySpeedVal.textContent = `${activeHolidayDesign.speed.toFixed(2).replace(/\.00$/, '.0')}x`;
+  });
+  holidayTwinkleInput.addEventListener('input', () => {
+    const val = (parseInt(holidayTwinkleInput.value, 10) || 0) / 100;
+    activeHolidayDesign.twinkle = val;
+    if (activeHolidayDesign.zones) {
+      for (const k of Object.keys(activeHolidayDesign.zones) as StageGroupRole[]) {
+        const z = activeHolidayDesign.zones[k];
+        if (z) z.twinkle = val;
+      }
+    }
+    holidayTwinkleVal.textContent = `${Math.round(val * 100)}%`;
+  });
+  document.querySelectorAll('.hol-cat-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      activeHolidayCategory = (e.currentTarget as HTMLElement).getAttribute('data-hol-cat') || 'all';
+      document.querySelectorAll('.hol-cat-btn').forEach((b) => {
+        const on = b.getAttribute('data-hol-cat') === activeHolidayCategory;
+        b.className = on
+          ? 'hol-cat-btn px-2.5 py-1 rounded-md bg-cyan-500 text-black font-bold cursor-pointer'
+          : 'hol-cat-btn px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/15 text-slate-300 cursor-pointer';
+      });
+      renderHolidayGallery();
+    });
+  });
+
+  stageSourceHolidayBtn.addEventListener('click', () => {
+    settings.stageLayout.stageSource = 'holiday';
+    syncStageSourceUI();
+    renderHolidayGallery();
+    saveSettings();
+  });
+  stageSourceAutoBtn.addEventListener('click', () => {
+    settings.stageLayout.stageSource = 'auto';
+    syncStageSourceUI();
+    renderHolidayGallery();
+    saveSettings();
+  });
   stageSpatialMapToggle.addEventListener('change', () => {
     settings.stageLayout.useSpatialMapping = stageSpatialMapToggle.checked;
     saveSettings();
@@ -3427,6 +3673,10 @@ function initUI(): void {
       settings.stageLayout.presetName = key;
       settings.stageLayout.fixtures = createStagePreset(key);
       selectedStageFixtureId = settings.stageLayout.fixtures[0]?.id || null;
+      if (key === 'classic_house' || key === 'modern_home' || key === 'holiday_yard') {
+        settings.stageLayout.stageSource = 'holiday';
+        syncStageSourceUI();
+      }
       renderStageInspector();
       saveSettings();
     });
@@ -3436,16 +3686,31 @@ function initUI(): void {
       const kind = (e.currentTarget as HTMLElement).getAttribute('data-add-fix') as StageFixtureKind;
       const idx = settings.stageLayout.fixtures.length + 1;
       const id = `fix-${Date.now()}`;
+      const defaultGroup: StageGroupRole =
+        kind === 'moving_head' || kind === 'gable'
+          ? 'truss'
+          : kind === 'tree'
+            ? 'ambient'
+            : kind === 'pathway'
+              ? 'floor'
+              : kind === 'window'
+                ? 'wings'
+                : 'center';
       settings.stageLayout.fixtures.push({
         id,
         name: `${kind.replace('_', ' ')} ${idx}`,
         kind,
-        group: kind === 'moving_head' ? 'truss' : 'center',
-        ledCount: kind === 'moving_head' ? 1 : kind === 'matrix' ? 36 : 24,
-        x: 0.3 + ((idx * 0.13) % 0.45),
-        y: 0.25 + ((idx * 0.17) % 0.5),
-        width: kind === 'moving_head' ? 0.05 : 0.26,
-        height: kind === 'ring' || kind === 'matrix' ? 0.22 : 0.04,
+        group: defaultGroup,
+        ledCount: kind === 'moving_head' ? 1 : kind === 'tree' ? 36 : kind === 'matrix' ? 36 : kind === 'pathway' ? 12 : 24,
+        x: 0.25 + ((idx * 0.13) % 0.5),
+        y: kind === 'pathway' ? 0.86 : kind === 'gable' ? 0.28 : 0.35 + ((idx * 0.14) % 0.4),
+        width: kind === 'moving_head' ? 0.05 : kind === 'tree' ? 0.16 : kind === 'window' ? 0.14 : 0.32,
+        height:
+          kind === 'tree'
+            ? 0.34
+            : kind === 'gable' || kind === 'window' || kind === 'ring' || kind === 'matrix'
+              ? 0.18
+              : 0.05,
         rotation: 0,
         outputTarget: 'primary',
         dmxUniverse: 0,
@@ -3457,6 +3722,9 @@ function initUI(): void {
       saveSettings();
     });
   });
+  syncStageSourceUI();
+  syncHolidayControlsUI();
+  renderHolidayGallery();
   stageUploadBackdropBtn.addEventListener('click', () => stageBackdropFile.click());
   stageBackdropFile.addEventListener('change', () => {
     const file = stageBackdropFile.files?.[0];
@@ -3906,49 +4174,68 @@ function animate(now: number) {
     playlistCurrentNum.textContent = `${settings.chainSegments.length} Mixed Segments`;
     playlistProgressBar.style.width = '100%';
   } else if (settings.activeMode === 'stage') {
-    if (aiCuePlaying && activeAiCueSheet) {
-      const elapsedSec = (now - aiCueStartMs) * 0.001;
-      const { cueIndex } = selectActiveAiCue(
-        activeAiCueSheet,
-        elapsedSec,
-        audioAnalysis.active ? audioAnalysis.songSection : undefined,
-        audioAnalysis.beatCount
-      );
-      if (cueIndex !== aiLastAppliedCueIdx) {
-        applyAiCueIndex(activeAiCueSheet, cueIndex);
+    if (settings.stageLayout.stageSource === 'holiday') {
+      const holRes = renderHolidayDesignOnStage(settings.stageLayout.fixtures, activeHolidayDesign, t);
+      stageCanvas.render(holRes.rendered, effectiveBrightness, settings.stageLayout.presetName);
+      if (settings.stageLayout.useSpatialMapping && holRes.primaryPixels.length > 0) {
+        // Resample smoothly across all physical LEDs so every strip/segment glows in sync with the house design!
+        const src = holRes.primaryPixels;
+        framePixels = Array.from({ length: settings.ledCount }, (_, i) => {
+          const idx = Math.min(src.length - 1, Math.floor((i / Math.max(1, settings.ledCount)) * src.length));
+          return src[idx];
+        });
+      } else {
+        framePixels = engine.renderScene(settings.selectedSceneId, t);
       }
+      activeSceneTitle.textContent = `${activeHolidayDesign.name}`;
+      playlistCurrentNum.textContent = `${activeHolidayDesign.holidayTag} • ${settings.stageLayout.fixtures.length} Zones`;
+      playlistProgressBar.style.width = '100%';
+    } else {
+      if (aiCuePlaying && activeAiCueSheet) {
+        const elapsedSec = (now - aiCueStartMs) * 0.001;
+        const { cueIndex } = selectActiveAiCue(
+          activeAiCueSheet,
+          elapsedSec,
+          audioAnalysis.active ? audioAnalysis.songSection : undefined,
+          audioAnalysis.beatCount
+        );
+        if (cueIndex !== aiLastAppliedCueIdx) {
+          applyAiCueIndex(activeAiCueSheet, cueIndex);
+        }
+      }
+      // Drive the 2D Stage Designer from live Red Rocks concert engine when audio is running, or current scene!
+      const effectiveRigCfg =
+        aiCuePlaying && activeAiCueSheet ? { ...settings.concertRig, autoEvolve: false } : settings.concertRig;
+      const baseStagePixels = audioAnalysis.active
+        ? modularConcertEngine.render(
+            settings.ledCount,
+            effectiveRigCfg,
+            audioAnalysis,
+            t,
+            settings.chainSegments.map((s) => s.ledCount)
+          ).pixels
+        : engine.renderScene(settings.selectedSceneId, t);
+      const stageRes = renderStageFixtures(
+        settings.stageLayout.fixtures,
+        baseStagePixels,
+        audioAnalysis,
+        settings.concertRig,
+        aiActiveStageGroups,
+        t
+      );
+      stageCanvas.render(stageRes.rendered, effectiveBrightness, settings.stageLayout.presetName);
+      framePixels =
+        settings.stageLayout.useSpatialMapping && stageRes.primaryPixels.length > 0
+          ? Array.from({ length: settings.ledCount }, (_, i) => {
+              const src = stageRes.primaryPixels;
+              const idx = Math.min(src.length - 1, Math.floor((i / Math.max(1, settings.ledCount)) * src.length));
+              return src[idx];
+            })
+          : baseStagePixels;
+      activeSceneTitle.textContent = `🏟️ 2D Stage & House Designer (${settings.stageLayout.fixtures.length} Fixtures)`;
+      playlistCurrentNum.textContent = settings.stageLayout.useSpatialMapping ? '2D Spatial Live' : '2D Pre-Viz';
+      playlistProgressBar.style.width = '100%';
     }
-    // Drive the 2D Stage Designer from live Red Rocks concert engine when audio is running, or current scene!
-    const effectiveRigCfg =
-      aiCuePlaying && activeAiCueSheet ? { ...settings.concertRig, autoEvolve: false } : settings.concertRig;
-    const baseStagePixels = audioAnalysis.active
-      ? modularConcertEngine.render(
-          settings.ledCount,
-          effectiveRigCfg,
-          audioAnalysis,
-          t,
-          settings.chainSegments.map((s) => s.ledCount)
-        ).pixels
-      : engine.renderScene(settings.selectedSceneId, t);
-    const stageRes = renderStageFixtures(
-      settings.stageLayout.fixtures,
-      baseStagePixels,
-      audioAnalysis,
-      settings.concertRig,
-      aiActiveStageGroups,
-      t
-    );
-    stageCanvas.render(stageRes.rendered, effectiveBrightness);
-    framePixels =
-      settings.stageLayout.useSpatialMapping && stageRes.primaryPixels.length > 0
-        ? stageRes.primaryPixels.slice(0, settings.ledCount)
-        : baseStagePixels;
-    if (framePixels.length < settings.ledCount) {
-      while (framePixels.length < settings.ledCount) framePixels.push([0, 0, 0]);
-    }
-    activeSceneTitle.textContent = `🏟️ 2D Stage Designer (${settings.stageLayout.fixtures.length} Fixtures)`;
-    playlistCurrentNum.textContent = settings.stageLayout.useSpatialMapping ? '2D Spatial Live' : '2D Pre-Viz';
-    playlistProgressBar.style.width = '100%';
   } else if (settings.activeMode === 'painter') {
     ensurePainterPixelsLength();
     framePixels = renderPainterFrame(

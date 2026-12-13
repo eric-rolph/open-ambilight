@@ -6,6 +6,12 @@ import {
   buildOfflineCueSheet,
   selectActiveAiCue,
 } from '../aiShowDirector';
+import {
+  buildOfflinePromptDesign,
+  HOLIDAY_DESIGNS,
+  normalizePromptedDesign,
+  renderHolidayDesignOnStage,
+} from '../holidayDesigner';
 import { EMPTY_AUDIO_ANALYSIS } from '../../driver/audioReactive';
 import { ConcertRigConfig, RGB } from '../../types';
 
@@ -104,5 +110,66 @@ describe('v4.0 Ultra-Low-Token AI Song-to-Cue-Sheet Director', () => {
       'CUSTOM {{track}} by {{artist}} | {{directive}}'
     );
     expect(custom).toBe('CUSTOM Strobe by Deadmau5 | Slow build');
+  });
+});
+
+describe('v4.3 Architectural House Designer, 16-Show Holiday Package & Prompt Pre-Viz', () => {
+  it('computes valid 2D coordinates for all 3 exterior House presets (gable, window, tree, pathway)', () => {
+    for (const preset of ['classic_house', 'modern_home', 'holiday_yard']) {
+      const fixtures = createStagePreset(preset);
+      expect(fixtures.length).toBeGreaterThanOrEqual(7);
+      for (const fix of fixtures) {
+        const coords = computeFixtureLedCoords(fix);
+        expect(coords).toHaveLength(fix.ledCount);
+        for (const pt of coords) {
+          expect(pt.x).toBeGreaterThanOrEqual(0);
+          expect(pt.x).toBeLessThanOrEqual(1);
+          expect(pt.y).toBeGreaterThanOrEqual(0);
+          expect(pt.y).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+  });
+
+  it('renders all 16 Holiday & Festival designs cleanly onto Classic House with hardware primaryPixels', () => {
+    expect(HOLIDAY_DESIGNS.length).toBeGreaterThanOrEqual(16);
+    const house = createStagePreset('classic_house');
+    for (const design of HOLIDAY_DESIGNS) {
+      const res = renderHolidayDesignOnStage(house, design, 1.5);
+      expect(res.rendered).toHaveLength(house.length);
+      expect(res.primaryPixels.length).toBeGreaterThan(50);
+      const maxVal = res.primaryPixels.reduce((m, [r, g, b]) => Math.max(m, r, g, b), 0);
+      expect(maxVal).toBeGreaterThan(0.05);
+    }
+  });
+
+  it('synthesizes multi-zone holiday & architectural designs from natural-language prompts and sanitizes AI JSON', () => {
+    const spooky = buildOfflinePromptDesign(
+      'Spooky Halloween mansion with purple eaves and white lightning flashes on the roof'
+    );
+    expect(spooky.holidayTag).toBe('Halloween');
+    expect(spooky.motion).toBe('lightning_storm');
+    expect(spooky.zones?.truss?.motion).toBe('lightning_storm');
+
+    const xmas = buildOfflinePromptDesign(
+      'Victorian Christmas house with warm gold eaves and icy blue icicles dripping on columns'
+    );
+    expect(xmas.zones?.rim?.motion).toBe('icicle_drip');
+    expect(xmas.zones?.center?.motion).toBe('architectural_pools');
+
+    const normalized = normalizePromptedDesign(
+      {
+        name: 'Diwali Gold Manor',
+        palette: ['#ff9f1c', 'bad-hex', '#e11d74'],
+        motion: 'flicker_hearth',
+        speed: 99,
+        zones: { truss: { palette: ['#ffd166'], motion: 'twinkle' } },
+      },
+      'Diwali gold',
+      'cloudflare'
+    );
+    expect(normalized.palette).toEqual(['#ff9f1c', '#e11d74']);
+    expect(normalized.speed).toBe(2.5);
+    expect(normalized.zones?.truss?.motion).toBe('twinkle');
   });
 });

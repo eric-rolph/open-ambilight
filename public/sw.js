@@ -1,5 +1,5 @@
 /* Open Ambilight Offline-First Service Worker */
-const CACHE_NAME = 'open-ambilight-offline-v13';
+const CACHE_NAME = 'open-ambilight-offline-v14';
 const CORE_SHELL = ['./', './index.html', './manifest.json', './assets/favicon.svg', './favicon.svg'];
 
 self.addEventListener('install', (event) => {

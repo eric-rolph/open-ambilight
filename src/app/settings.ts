@@ -113,8 +113,10 @@ export const DEFAULT_SETTINGS: Readonly<AppSettings> = {
   telemetryCpuStrips: 2,
   uiMode: 'pro',
   stageLayout: {
-    presetName: '5x24_desk',
-    useSpatialMapping: false,
+    presetName: 'classic_house',
+    useSpatialMapping: true,
+    stageSource: 'holiday',
+    activeHolidayId: 'xmas_victorian_hearth',
     fixtures: [],
   },
   aiDirector: {

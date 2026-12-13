@@ -85,6 +85,44 @@ export function createStagePreset(presetKey: string): StageFixture[] {
     ];
   }
 
+  if (presetKey === 'classic_house') {
+    return [
+      mk(1, 'Main Roof Gable', 'gable', 'truss', 32, 0.44, 0.28, 0.44, 0.2, 0, 'primary', 0, 1),
+      mk(2, 'Garage Roof Peak', 'gable', 'truss', 20, 0.74, 0.44, 0.24, 0.13, 0, 'primary', 0, 97),
+      mk(3, 'Main Facade Eaves', 'strip', 'center', 36, 0.44, 0.46, 0.44, 0.03, 0, 'primary', 0, 157),
+      mk(4, 'Porch Column Left', 'strip', 'rim', 14, 0.3, 0.65, 0.22, 0.03, 90, 'primary', 0, 265),
+      mk(5, 'Porch Column Right', 'strip', 'rim', 14, 0.56, 0.65, 0.22, 0.03, 90, 'primary', 0, 307),
+      mk(6, 'Upper Window Trim', 'window', 'wings', 16, 0.44, 0.34, 0.1, 0.11, 0, 'wled', 0, 1),
+      mk(7, 'Garage Arch Trim', 'window', 'wings', 24, 0.74, 0.65, 0.2, 0.2, 0, 'wled', 0, 49),
+      mk(8, 'Front Lawn Pathway', 'pathway', 'floor', 12, 0.44, 0.87, 0.48, 0.08, 0, 'govee', 0, 1),
+      mk(9, 'Front Yard Tree', 'tree', 'ambient', 36, 0.13, 0.63, 0.16, 0.34, 0, 'wled', 1, 1),
+    ];
+  }
+
+  if (presetKey === 'modern_home') {
+    return [
+      mk(1, 'Upper Cantilever Roof', 'strip', 'truss', 36, 0.45, 0.22, 0.52, 0.03, 0, 'primary', 0, 1),
+      mk(2, 'Main Soffit Eaves', 'strip', 'center', 40, 0.52, 0.48, 0.68, 0.03, 0, 'primary', 0, 109),
+      mk(3, 'Panoramic Glass Frame', 'window', 'wings', 28, 0.46, 0.35, 0.34, 0.17, 0, 'wled', 0, 1),
+      mk(4, 'Left Architectural Pillar', 'strip', 'rim', 16, 0.22, 0.65, 0.26, 0.03, 90, 'primary', 0, 229),
+      mk(5, 'Right Architectural Pillar', 'strip', 'rim', 16, 0.82, 0.65, 0.26, 0.03, 90, 'primary', 0, 277),
+      mk(6, 'Patio & Pool Perimeter', 'pathway', 'floor', 24, 0.52, 0.86, 0.7, 0.06, 0, 'govee', 0, 1),
+      mk(7, 'Courtyard Accent Tree', 'tree', 'ambient', 28, 0.11, 0.64, 0.14, 0.3, 0, 'ha', 0, 1),
+    ];
+  }
+
+  if (presetKey === 'holiday_yard') {
+    return [
+      mk(1, 'Grand Holiday Roofline', 'gable', 'truss', 40, 0.55, 0.27, 0.54, 0.22, 0, 'primary', 0, 1),
+      mk(2, 'Lower Porch Eaves', 'strip', 'center', 36, 0.55, 0.47, 0.54, 0.03, 0, 'primary', 0, 121),
+      mk(3, 'Giant Lawn Mega-Tree', 'tree', 'ambient', 56, 0.19, 0.59, 0.23, 0.46, 0, 'wled', 0, 1),
+      mk(4, 'Front Wreath Ring', 'ring', 'wings', 20, 0.55, 0.62, 0.12, 0.15, 0, 'primary', 0, 229),
+      mk(5, 'Holiday Matrix Sign', 'matrix', 'truss', 24, 0.55, 0.36, 0.18, 0.1, 0, 'ddp', 0, 1),
+      mk(6, 'Candy-Cane Walkway', 'pathway', 'floor', 16, 0.56, 0.88, 0.62, 0.08, 0, 'govee', 0, 1),
+      mk(7, 'Right Yard Accent Tree', 'tree', 'rim', 28, 0.88, 0.66, 0.14, 0.3, 0, 'lifx', 0, 1),
+    ];
+  }
+
   if (presetKey === 'dj_booth') {
     return [
       mk(1, 'LED Matrix Wall', 'matrix', 'center', 48, 0.5, 0.34, 0.44, 0.26, 0, 'ddp', 0, 1),
@@ -165,6 +203,71 @@ export function computeFixtureLedCoords(fixture: StageFixture): LedCoord2D[] {
       coords.push(rotatePt(dx, dy));
     }
     return coords;
+  }
+
+  if (fixture.kind === 'gable') {
+    // Inverted-V pitched roof peak: left eave -> ridge apex -> right eave
+    const halfW = fixture.width * 0.5;
+    const halfH = fixture.height * 0.5;
+    return Array.from({ length: n }, (_, i) => {
+      const u = n > 1 ? i / (n - 1) : 0.5;
+      const dx = (u - 0.5) * 2 * halfW;
+      const peakRatio = 1 - Math.abs(u - 0.5) * 2; // 0 at eaves, 1 at center peak
+      const dy = halfH - peakRatio * fixture.height;
+      return rotatePt(dx, dy);
+    });
+  }
+
+  if (fixture.kind === 'window') {
+    // 4-sided rectangular perimeter frame (top -> right -> bottom -> left)
+    const hw = fixture.width * 0.5;
+    const hh = fixture.height * 0.5;
+    const perim = 2 * (fixture.width + fixture.height);
+    return Array.from({ length: n }, (_, i) => {
+      let d = (i / Math.max(1, n)) * perim;
+      let dx = -hw;
+      let dy = -hh;
+      if (d < fixture.width) {
+        dx = -hw + d;
+        dy = -hh;
+      } else if ((d -= fixture.width) < fixture.height) {
+        dx = hw;
+        dy = -hh + d;
+      } else if ((d -= fixture.height) < fixture.width) {
+        dx = hw - d;
+        dy = hh;
+      } else {
+        d -= fixture.width;
+        dx = -hw;
+        dy = hh - d;
+      }
+      return rotatePt(dx, dy);
+    });
+  }
+
+  if (fixture.kind === 'tree') {
+    // Conical spiral holiday tree from wide bottom boughs up to the star topper
+    const halfW = fixture.width * 0.5;
+    const halfH = fixture.height * 0.5;
+    const turns = Math.max(3, Math.min(7, Math.round(n / 8)));
+    return Array.from({ length: n }, (_, i) => {
+      const u = n > 1 ? i / (n - 1) : 1; // 0 = base, 1 = top star
+      const radiusAtH = (1 - u * 0.94) * halfW;
+      const sway = Math.sin(u * turns * Math.PI * 2);
+      const dx = sway * radiusAtH;
+      const dy = halfH - u * fixture.height;
+      return rotatePt(dx, dy);
+    });
+  }
+
+  if (fixture.kind === 'pathway') {
+    // Spaced front-walkway lawn stakes following a subtle welcoming curve
+    return Array.from({ length: n }, (_, i) => {
+      const u = n > 1 ? i / (n - 1) : 0.5;
+      const dx = (u - 0.5) * fixture.width;
+      const dy = Math.sin(u * Math.PI) * fixture.height * 0.45;
+      return rotatePt(dx, dy);
+    });
   }
 
   // Linear strip
