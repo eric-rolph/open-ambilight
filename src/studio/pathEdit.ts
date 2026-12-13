@@ -133,6 +133,7 @@ export function capturedPathLayer(s: Show, i: number, { ids, path }: PathCapture
     blend: 'add',
     colors: ['#000000', '#000000', '#000000'],
     keepColor: true,
+    inheritMotion: true,
     level: 1,
     amount: 0,
     signal: 'off',

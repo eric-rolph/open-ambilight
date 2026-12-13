@@ -96,6 +96,12 @@ describe('Editable performer blocking', () => {
     const before = frame(s),
       after = frame(validateShow(d));
     expect(after.rgb).toEqual(before.rgb);
+    const take = { cue: 0, layer: d.cues[0].layers.length - 1 };
+    for (const path of [{ ...p, active: false }, undefined]) {
+      const muted = frame(validateShow(replacePath(d, take, path)));
+      expect(muted.aim).toEqual(before.aim);
+      expect(muted.rgb).toEqual(before.rgb);
+    }
     for (const [id, aim] of before.aim) {
       if (ids.includes(id)) expect(after.aim.get(id)).not.toEqual(aim);
       else expect(after.aim.get(id)).toEqual(aim);

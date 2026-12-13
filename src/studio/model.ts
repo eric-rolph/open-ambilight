@@ -153,6 +153,8 @@ export interface Layer {
   point?: Point;
   /** Explicit stage positions in seconds from the cue GO. */
   focusPath?: FocusPath;
+  /** Take layers yield to the underlying look when no explicit movement is selected. */
+  inheritMotion?: boolean;
   movement?: keyof typeof moves;
   travel?: number;
   phase?: number;
@@ -421,6 +423,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
       if (l.focusPath !== undefined) validateFocusPath(l.focusPath);
       if (
         !optics(l) ||
+        (l.inheritMotion !== undefined && typeof l.inheritMotion !== 'boolean') ||
         (l.keepColor !== undefined && typeof l.keepColor !== 'boolean') ||
         (l.liveOverlay !== undefined && typeof l.liveOverlay !== 'boolean') ||
         (l.point !== undefined && !validPoint(l.point)) ||

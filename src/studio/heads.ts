@@ -176,6 +176,7 @@ const tracking = new WeakMap<Aim, NonNullable<Layer['focusPath']>>();
 export function movementPriority(l: Layer, canFollow = true) {
   if (canFollow && l.focusPath?.active && !isHousePath(l.movement)) return pathPriority;
   const explicit = l.point || (l.movement && l.movement !== 'auto');
+  if (!explicit && l.inheritMotion) return -1;
   return (explicit ? 8 : 0) + (l.mask ? 4 : l.target !== 'all' ? 2 : 1);
 }
 

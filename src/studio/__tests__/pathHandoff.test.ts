@@ -4,7 +4,7 @@ import { productionZip, focusPathsCsv, readBundle } from '../bundle';
 import { makePath } from '../pathDirector';
 import { makeExecutor } from '../executorDesign';
 import { createShow } from '../presets';
-import { festivalPaths, replacePath } from '../pathEdit';
+import { capturedPathLayer, festivalPaths, replacePath } from '../pathEdit';
 import { parseRows } from '../exchange';
 import { validateShow } from '../model';
 
@@ -35,4 +35,17 @@ it('carries normalized marks and a metre-based cue sheet through production exch
   if (restored.kind !== 'show') throw Error('Expected a full show');
   expect(restored.cues[0].layers[0].focusPath).toEqual(path);
   expect(restored.executors![0].steps[0].layers[0].focusPath).toEqual(path);
+});
+
+it('preserves the underlying movement when a take is disabled after transfer', async () => {
+  const s = createShow('arena');
+  const path = makePath('cross', { venue: s.venue, bpm: 120, duration: 8 });
+  const ids = [s.fixtures.find((f) => f.group === 'truss')!.id];
+  const captured = capturedPathLayer(s, 0, { path, ids });
+  const restored = await readBundle(new Blob([productionZip(captured)]));
+  if (restored.kind !== 'show') throw Error('Expected a full show');
+  const take = restored.cues[0].layers.at(-1)!;
+  expect(take.inheritMotion).toBe(true);
+  expect(take.focusPath).toEqual(path);
+  expect(take.mask).toEqual(ids);
 });
