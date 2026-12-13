@@ -11,6 +11,7 @@ import {
   groups,
   roles,
 } from './model';
+import { mergePassage, type LinkedPassage } from './referenceMerge';
 import { makeLayer } from './presets';
 import { interpret, type Shot, type Design } from './referenceDirector';
 import { compareVisual, type Visual } from './referenceMetrics';
@@ -261,18 +262,8 @@ export function frameTimes(study: Study, place: Placement) {
   });
 }
 
-export function compileStudy(show: Show, study: Study, place: Placement): Show {
-  const end = round(place.start + place.length);
-  if (!(place.start >= 0 && place.length >= 0.05 && end <= show.duration + 1e-6))
-    throw Error('Choose a passage inside the show.');
-  const times = frameTimes(study, place);
-  if (times.some(({ go }, k) => go >= end || (k && go - times[k - 1].go < 0.01 - 1e-8)))
-    throw Error('Allow more time between looks.');
-  const keep = show.cues.filter((c) => c.time < place.start || c.time >= end);
-  const removed = show.cues.filter((c) => c.time >= place.start && c.time < end);
-  if (removed.some((c) => c.arc?.locked))
-    throw Error('A locked Song arc cue is inside the passage. Move the passage or unlock it in Song arc.');
-  const generated = study.frames.map((frame, j): Cue => {
+function renderCues(show: Show, study: Study, times: ReturnType<typeof frameTimes>, removed: Cue[]) {
+  return study.frames.map((frame, j): Cue => {
     const { go, fade } = times[j];
     const transition = fade ? referenceTransition(frame.shape) : undefined;
     const shared = removed.find((c) => Math.abs(c.time - go) < 0.000001);
@@ -294,13 +285,33 @@ export function compileStudy(show: Show, study: Study, place: Placement): Show {
       ...(auto ? { trigger: { kind: 'time' as const, value: delta } } : {}),
     };
   });
+}
+
+export function compileStudy(show: Show, study: Study, place: Placement, link?: LinkedPassage): Show {
+  const end = round(place.start + place.length);
+  if (!(place.start >= 0 && place.length >= 0.05 && end <= show.duration + 1e-6))
+    throw Error('Choose a passage inside the show.');
+  const times = frameTimes(study, place);
+  if (times.some(({ go }, k) => go >= end || (k && go - times[k - 1].go < 0.01 - 1e-8)))
+    throw Error('Allow more time between looks.');
+  const keep = show.cues.filter((c) => c.time < place.start || c.time >= end);
+  const removed = show.cues.filter((c) => c.time >= place.start && c.time < end);
+  if (removed.some((c) => c.arc?.locked))
+    throw Error('A locked Song arc cue is inside the passage. Move the passage or unlock it in Song arc.');
+  let generated = renderCues(show, study, times, removed);
+  if (link) {
+    const before = renderCues(show, link.study, frameTimes(link.study, link.passage), removed);
+    generated = mergePassage(link, study, place, removed, before, generated);
+  }
   const used = new Set(generated.map((c) => c.id));
   const stale = new Set(removed.filter((c) => !used.has(c.id)).map((c) => c.id));
-  if (keep.some((c) => Object.values(c.marks ?? {}).some((m) => m.from && stale.has(m.from))))
+  if (
+    [...keep, ...generated].some((c) => Object.values(c.marks ?? {}).some((m) => m.from && stale.has(m.from)))
+  )
     throw Error(
       'A mark outside the passage references a cue inside it. Move the passage or revise the mark first.',
     );
-  if (end < show.duration && !keep.some((c) => c.time === end)) {
+  if (!link && end < show.duration && !keep.some((c) => c.time === end)) {
     const previous = show.cues[cueAt(show.cues, end)];
     const restore: Cue = {
       ...structuredClone(previous),

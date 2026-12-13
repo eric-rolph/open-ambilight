@@ -1,0 +1,81 @@
+import { expect, it } from 'vitest';
+import { createShow } from '../presets';
+import { validateShow } from '../model';
+import { embedPassage, cuesInside } from '../referencePassages';
+import { compileStudy, readStudy } from '../referenceScore';
+import { filmStudy, films, type Film } from '../referenceStudies';
+
+function sample(key: Film = 'cabin') {
+  const s = filmStudy(key);
+  const place = { start: 2, length: 18 };
+  const built = compileStudy(createShow('theatre'), s, place);
+  const show = validateShow(JSON.parse(JSON.stringify(embedPassage(built, s, place, key))));
+  const passage = show.referencePassages![0];
+  const link = { study: readStudy(passage.score), passage };
+  const study = structuredClone(link.study);
+  const live = cuesInside(show, place);
+  const rebuild = () => compileStudy(show, study, place, link);
+  return { show, study, link, place, live, rebuild };
+}
+it.each(Object.keys(films) as Film[])('reopens %s without changing a native cue or carrying a URL', (key) => {
+  const { show, rebuild, link } = sample(key);
+  expect(link.passage.score).not.toContain('https:');
+  expect(rebuild()).toEqual(show);
+});
+it('keeps operator edits and identities when changing a label and palette', () => {
+  const { show, live, study, rebuild, place } = sample();
+  live[0].notes = 'Standby LX';
+  live[0].layers[0].level = 0.263;
+  live[1].name = 'Manual name';
+  study.frames[0].colors = ['#ccddee', '#aabbff', '#ff5522'];
+  study.frames[0].label = 'Opening';
+  const changed = cuesInside(rebuild(), place);
+  expect(changed[0].layers.map((l) => l.id)).toEqual(live[0].layers.map((l) => l.id));
+  expect(changed[0].name).toBe('Opening');
+  expect(changed[0].notes).toBe('Standby LX');
+  expect(changed[0].layers[0].level).toBe(0.263);
+  expect(changed.slice(1)).toEqual(live.slice(1));
+  expect(show.cues.find((c) => c.id === changed[0].id)?.name).not.toBe('Opening');
+});
+it('tracks a cue by its frame when changing fade or dropping another frame', () => {
+  const { live, study, rebuild, place } = sample();
+  study.frames[1].design.fade = 0;
+  if (live[1].fade === 0) study.frames[1].design.fade = 0.1;
+  study.frames.splice(2, 1);
+  const after = cuesInside(rebuild(), place);
+  expect(after[1].time).not.toBe(live[1].time);
+  expect(after.map((c) => c.id)).toEqual(live.filter((_, i) => i !== 2).map((c) => c.id));
+});
+it('blocks conflicting operator edits, removing an edited look and retimed cues', () => {
+  const { live, study, rebuild } = sample();
+  live[1].name = 'Standby LX';
+  study.frames[1].label = 'AI suggestion';
+  expect(rebuild).toThrow(/Studio edits to name/);
+  study.frames.splice(1, 1);
+  expect(rebuild).toThrow(/Studio edits/);
+  live[1].time += 0.00001;
+  expect(rebuild).toThrow(/timing changed/);
+});
+it('rejects untrusted metadata inside and outside the score', () => {
+  const { show, link } = sample();
+  const p = link.passage;
+  for (const patch of [
+    { film: '__proto__' },
+    { film: 'https://localhost' },
+    { ids: ['missing'] },
+    { ids: p.ids.map(() => p.ids[0]) },
+    { url: 'file:///' },
+    { score: p.score.replace('"study":', '"path":"private","study":') },
+  ]) {
+    expect(() => validateShow({ ...show, referencePassages: [{ ...p, ...patch }] })).toThrow();
+  }
+});
+it('retains adjacent scores and removes only overlapping scores on opt out', () => {
+  const { show, study, place } = sample();
+  const b = { start: 20, length: 12 };
+  const next = embedPassage(compileStudy(show, study, b), study, b);
+  expect(next.referencePassages?.map((p) => p.start)).toEqual([2, 20]);
+  expect(embedPassage(next, study, place, undefined, false).referencePassages?.map((p) => p.start)).toEqual([
+    20,
+  ]);
+});
