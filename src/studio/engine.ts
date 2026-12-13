@@ -6,6 +6,7 @@ import { computeFixtureLedCoords } from '../engine/stageDesigner';
 import { clamp, type Cue, type Layer, type Show, type Fixture } from './model';
 import { motionTable, project, samples, type Maps, type Motion } from './motion';
 import { blendPose, HeadDrive, rankHeads, targetPose, lens, type Aim } from './heads';
+import { fitBeam } from './beamControl';
 import { zoomRange } from './touring';
 import type { ExecutorFrame } from './executors';
 import { mixExecutor } from './executorMix';
@@ -80,7 +81,13 @@ function table(
   const beat = (age * bpm) / 60;
   const score = source.choreography ? resolveChoreography(source, beat * pace) : undefined;
   // Retiming travel must not pause an authored dimmer curve.
-  if (score && pace !== 1) score.level = sampleChoreography(source, beat).level;
+  if (score && pace !== 1) {
+    const actual = sampleChoreography(source, beat);
+    score.level = actual.level;
+    // Keep shutter-free beam shaping on the musical beat when movement is retimed.
+    if (source.choreography!.keys.some((k) => k.iris !== undefined)) score.layer.iris = actual.iris;
+    if (source.choreography!.keys.some((k) => k.frost !== undefined)) score.layer.frost = actual.frost;
+  }
   const base = score?.layer ?? source;
   // The legacy single-layer fan uses its own travel calculation. Supplying a
   // default travel field here would switch it onto a different movement path.
@@ -768,6 +775,10 @@ export class ShowEngine {
         finishBase(rgb, prev ? this.temp : undefined, mix, intensity);
       }
       if (preview && physical) {
+        if (f.personality) {
+          fitBeam(f.personality, preview);
+          fitBeam(f.personality, physical);
+        }
         this.frame.aim.set(f.id, this.drives.get(f.id)!.update(preview, p.motionTime));
         this.outputAim.set(f.id, this.outputDrives.get(f.id)!.update(motorPose(f, physical), p.motionTime));
       }

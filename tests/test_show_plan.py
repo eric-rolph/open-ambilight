@@ -23,6 +23,19 @@ def request(brief, context=SUMMARY):
 
 class ShowPlanTests(unittest.TestCase):
     @patch.object(ai, "_complete")
+    def test_aperture_and_frost_are_independent_from_the_ring_gobo(self, complete):
+        brief = "cue drop layer lead iris 85%, frost 15%"
+        complete.return_value = {"commands": [brief]}
+        self.assertEqual(ai.direct(request(brief))["commands"], [brief])
+        for wrong in ("gobo iris, frost 15%", "iris 0%, frost 15%", "iris 85%, frost 105%"):
+            complete.return_value = {"commands": ["cue drop layer lead " + wrong]}
+            with self.assertRaises(ai.ModelError):
+                ai.direct(request(brief))
+        command = "palette 1 beam iris 15%, frost 10%"
+        complete.return_value = {"commands": [command]}
+        self.assertEqual(ai.direct(request(command))["commands"], [command])
+
+    @patch.object(ai, "_complete")
     def test_incoming_stack_rules_are_exact_saved_settings(self, complete):
         for brief, expected in [
             ("Cue 2 trigger go", "cue 2 trigger go"),

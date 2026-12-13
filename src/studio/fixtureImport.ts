@@ -1,10 +1,11 @@
 /**
- * Read one-universe mode drafts without loading thumbnails, meshes, macros or device defaults.
+ * Read one-universe mode drafts without loading thumbnails, meshes or macros.
  * https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md
  * https://github.com/OpenLightingProject/open-fixture-library/blob/master/docs/fixture-format.md
  */
 import { DOMParser, onWarningStopParsing, type Element } from '@xmldom/xmldom';
 import { unzipSync } from 'fflate';
+import { gdtfOptics, incompatibleOptics } from './gdtfOptics';
 import type { Channel, ChannelRole, Personality } from './personalities';
 
 const MiB = 1024 * 1024;
@@ -58,12 +59,14 @@ function draft(manufacturer: string, name: string, mode: string, slots: Slot[]):
   const cells = new Map<string, number>();
   let panRange = 540,
     tiltRange = 270;
-  const channels: Channel[] = slots.map(({ name, role, pixel, travel }) => {
+  const channels: Channel[] = slots.map(({ name, role, pixel, travel, range, value }) => {
     if (travel !== undefined && travel >= 1 && travel <= 2160) {
       if (role === 'pan') panRange = travel;
       if (role === 'tilt') tiltRange = travel;
     }
     const ch: Channel = { name, role };
+    if (range) ch.range = range;
+    if (value !== undefined) ch.value = value;
     if (intensity(role)) {
       const index = (seen.get(role) ?? 0) + 1;
       seen.set(role, index);
@@ -202,11 +205,13 @@ function references(geometries: Element[], root: string) {
   return { groups, members };
 }
 
-function gdtfMode(fixture: Element, mode: Element): Personality {
+function gdtfMode(fixture: Element, mode: Element, incompatible: ReadonlySet<string>): Personality {
   const geometry = attr(mode, 'Geometry');
   const { groups: refs, members } = references(children(child(fixture, 'Geometries')), geometry);
   const slots = new Map<number, Slot>();
-  for (const node of children(child(mode, 'DMXChannels'), 'DMXChannel')) {
+  const channels = children(child(mode, 'DMXChannels'), 'DMXChannel');
+  const optics = gdtfOptics(mode, channels, incompatible);
+  for (const node of channels) {
     const offset = attr(node, 'Offset');
     if (!offset || offset === 'None') continue; // virtual dimmer etc.
     const offsets = offset.split(',').map((n) => (/^\d+$/.test(n.trim()) ? Number(n.trim()) : NaN));
@@ -224,7 +229,8 @@ function gdtfMode(fixture: Element, mode: Element): Personality {
     const functions = children(logical[0], 'ChannelFunction');
     const attribute = attr(logical[0], 'Attribute') || attr(functions[0], 'Attribute');
     const fn = functions[0];
-    // Never map a range that switches attributes or depends on another channel.
+    // The ordinary mappings span a whole channel. Only gdtfOptics may
+    // restrict a multifunction channel to a verified static range.
     let role = gdtfRole(attribute);
     if (
       logical.length !== 1 ||
@@ -247,6 +253,7 @@ function gdtfMode(fixture: Element, mode: Element): Personality {
         slots.set(index, {
           name,
           role: i === 0 ? role : i === 1 ? fineRole(role) : 'off',
+          ...(!instances ? optics.get(node) : undefined),
           pixel: key,
           sourceKey: String(index),
           fineOf: i === 1 ? String(offsets[0] + base) : undefined,
@@ -302,6 +309,7 @@ export function readGdtfModes(bytes: Uint8Array, budget?: { remaining: number })
   if (root?.localName !== 'GDTF' || !fixture) throw Error('Choose a GDTF fixture description.');
   if (children(root, 'FixtureType').length !== 1 || children(fixture, 'DMXModes').length !== 1)
     throw Error('Expected one fixture type and one DMX mode list.');
+  const incompatible = incompatibleOptics(fixture);
   const modes = children(child(fixture, 'DMXModes'), 'DMXMode');
   if (!modes.length || modes.length > MAX_MODES) throw Error('Choose a fixture file with 1–128 modes.');
   return modes.map((mode) => {
@@ -309,7 +317,7 @@ export function readGdtfModes(bytes: Uint8Array, budget?: { remaining: number })
     try {
       if (!name || name.length > 128) throw Error('Supply a DMX mode name of 1–128 characters.');
       if (children(mode, 'DMXChannels').length !== 1) throw Error('Expected one channel list.');
-      return { name, profile: gdtfMode(fixture, mode) };
+      return { name, profile: gdtfMode(fixture, mode, incompatible) };
     } catch (err) {
       return { name, error: err instanceof Error ? err.message : 'Unsupported fixture mode.' };
     }

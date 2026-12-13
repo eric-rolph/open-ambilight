@@ -160,6 +160,8 @@ describe('layer keyframe contract', () => {
       phase: 0.3,
       spread: 0.8,
       zoom: 10,
+      iris: 1,
+      frost: 0,
     });
     expect(sampleChoreography(layer, 0.5)).toMatchObject({ level: 0.75, hue: 0, phase: 0.5 });
     expect(sampleChoreography(layer, 1.5).zoom).toBeCloseTo(16.25);
@@ -176,6 +178,8 @@ describe('layer keyframe contract', () => {
       zoom: 10,
       spread: 0.8,
       hue: 0,
+      iris: 1,
+      frost: 0,
     });
     expect(sampleChoreography(layer, 400)).toEqual(sampleChoreography(layer, 4));
     expect(layer).toEqual(original);

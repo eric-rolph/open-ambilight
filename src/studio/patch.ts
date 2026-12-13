@@ -1,3 +1,4 @@
+import { beamControls, beamByte, type BeamMap } from './beamControl';
 import type { Fixture } from './model';
 import { holdRoles, personalityProfile, validatePersonality, type Personality } from './personalities';
 import { touringChart, zoomRange } from './touring';
@@ -29,6 +30,7 @@ export interface PatchRow {
 interface CustomMode {
   mode: Personality;
   hold: boolean;
+  optics: BeamMap[];
   /** Signed slot distance from each coarse channel to its fine byte, or zero for 8-bit. */
   fineOffsets: Int16Array;
   /** Index 0 is master. Other indices correspond to one-based cells. */
@@ -49,7 +51,14 @@ export interface Patch {
   holdMask?: Uint8Array;
 }
 
-export type Aim = { pan: number; tilt: number; zoom?: number; focusDistance?: number };
+export type Aim = {
+  pan: number;
+  tilt: number;
+  zoom?: number;
+  focusDistance?: number;
+  iris?: number;
+  frost?: number;
+};
 export type Aims = ReadonlyMap<string, Aim>;
 export type Colors = ReadonlyMap<string, Uint8Array>;
 
@@ -159,7 +168,7 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
             const slot = fineSlots.get(role + '/' + (cell ?? 0));
             if (slot !== undefined) fineOffsets[i] = slot - i;
           });
-        row.custom = { mode, hold, fineOffsets, dimmers, whites };
+        row.custom = { mode, hold, fineOffsets, dimmers, whites, optics: beamControls(mode) };
         if (hold) headCount++;
       } catch (error) {
         row.errors.push(error instanceof Error ? error.message : 'Check the channel mapping.');
@@ -327,6 +336,13 @@ function writeCustom(frame: Uint8Array, offset: number, custom: CustomMode, aim:
       case 'focus':
         writeUnit(frame, slot, fine, focus);
         continue;
+      case 'iris':
+      case 'frost':
+        continue;
+      case 'shutterOpen':
+        // Use a single steady-open value only while emitting. Never fade through effects.
+        if (master) frame[slot] = ch.value!;
+        continue;
       case 'gobo':
       case 'wheel':
       case 'optic':
@@ -376,6 +392,11 @@ function writeCustom(frame: Uint8Array, offset: number, custom: CustomMode, aim:
         writeUnit(frame, slot, fine, 1 - b / divisor);
         break;
     }
+  }
+  for (const map of custom.optics) {
+    const value = aim[map.key];
+    if (value !== undefined || map.range)
+      frame[offset + map.slot] = beamByte(map, value ?? (map.key === 'iris' ? 1 : 0));
   }
 }
 

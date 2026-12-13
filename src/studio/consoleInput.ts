@@ -5,6 +5,7 @@ import type { Aim } from './heads';
 import type { Fixture, Show } from './model';
 import type { Patch } from './patch';
 import type { ChannelRole, Personality } from './personalities';
+import { beamLevel, beamControls } from './beamControl';
 import { touringChart, zoomRange } from './touring';
 
 const URL = 'http://127.0.0.1:5194/api/console';
@@ -105,6 +106,16 @@ function customMode(
     aim.zoom = start + (end - start) * unit(global.zoom, global.zoomFine);
   }
   if (global.focus !== undefined) aim.focusDistance = unit(global.focus, global.focusFine);
+  for (const map of beamControls(mode)) {
+    const level = beamLevel(map, read(map.slot));
+    if (level !== undefined) aim[map.key] = level;
+  }
+  // A profile provides one verified open byte. Do not infer effects from other values.
+  if (
+    global.shutterOpen !== undefined &&
+    read(global.shutterOpen) !== mode.channels[global.shutterOpen].value
+  )
+    return;
   const chart = touringChart(mode);
   if (chart?.open && !chart.open(read(global.fixed))) return;
   const master = gain * unit(global.dimmer, global.dimmerFine, 255);
@@ -124,10 +135,14 @@ function customMode(
     const b = local.blue === undefined ? global : local;
     const w = local.white === undefined ? global : local;
     const white = light(w.white, w.whiteFine);
-    const mono = r.red === undefined && g.green === undefined && b.blue === undefined && w.white === undefined;
+    const mono =
+      r.red === undefined && g.green === undefined && b.blue === undefined && w.white === undefined;
     const fallback = mono ? 255 : 0;
     rgb[i] = scale((cmy ? 255 * (1 - cyan) : light(r.red, r.redFine, fallback)) + white, brightness);
-    rgb[i + 1] = scale((cmy ? 255 * (1 - magenta) : light(g.green, g.greenFine, fallback)) + white, brightness);
+    rgb[i + 1] = scale(
+      (cmy ? 255 * (1 - magenta) : light(g.green, g.greenFine, fallback)) + white,
+      brightness,
+    );
     rgb[i + 2] = scale((cmy ? 255 * (1 - yellow) : light(b.blue, b.blueFine, fallback)) + white, brightness);
   }
 }
@@ -188,6 +203,8 @@ export function paintConsole(
     aim.pan = f.pan;
     aim.tilt = f.tilt;
     aim.zoom = f.zoom;
+    aim.iris = f.iris;
+    aim.frost = f.frost;
     aim.focusDistance = f.focusDistance;
     aim.gobo = f.gobo;
     frame.aim.set(id, aim);

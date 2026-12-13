@@ -178,6 +178,8 @@ export function compareRehearsals(earlier: Show, current: Show): ChangeReport {
               'volume',
               'intensity',
               'focusDistance',
+              'iris',
+              'frost',
               'saturation',
               'gain',
               'master',

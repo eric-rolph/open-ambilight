@@ -91,7 +91,7 @@ export function programSlot(
      <div id="pe-color"><span></span><button type="button" class="box" data-do="keepColor"></button></div>
      ${control('palette', 'Layer colors', palette < 0 ? '' : palette, { ...Object.fromEntries(palettes.map((p, i) => [i, p.name])), '': 'Custom' })}
      <div class="pe-swatches">${l.colors.map((v, i) => `<input data-p="ink.${i}" aria-label="Color ${i + 1}" type="color" value="${v}">`).join('')}</div>
-     ${x.motion ? control('l.movement', 'Movement', l.movement ?? 'auto', moves) + control('l.travel', 'Travel (%)', Math.round((l.travel ?? 0.6) * 100)) + control('l.zoom', 'Beam angle (°)', l.zoom ?? 12, undefined, 2, 60) + control('l.gobo', 'Gobo', l.gobo ?? 'open', patterns) : ''}
+     ${x.motion ? control('l.movement', 'Movement', l.movement ?? 'auto', moves) + control('l.travel', 'Travel (%)', Math.round((l.travel ?? 0.6) * 100)) + control('l.zoom', 'Beam angle (°)', l.zoom ?? 12, undefined, 2, 60) + control('l.gobo', 'Gobo', l.gobo ?? 'open', patterns) + control('l.iris', 'Iris diameter (%)', (l.iris ?? 1) * 100) + control('l.frost', 'Frost (%)', (l.frost ?? 0) * 100) : ''}
     </div>
     <details><summary>Fixture selection · ${l.mask ? l.mask.length + ' selected' : 'Whole group'}</summary>
        <p>Choose any subset of the target group. Group changes clear this selection.</p>
@@ -158,7 +158,8 @@ export function programSlot(
       input.type === 'checkbox'
         ? input.checked
         : input.type === 'number' || k === 'exclusive'
-          ? Number(input.value) / (['level', 'amount', 'travel', 'spread'].includes(k) ? 100 : 1)
+          ? Number(input.value) /
+            (['level', 'amount', 'travel', 'spread', 'iris', 'frost'].includes(k) ? 100 : 1)
           : input.value;
     Object.assign(obj, { [k]: v });
     if (k === 'effect' && v === 'rainbow') editedColor(c, l);

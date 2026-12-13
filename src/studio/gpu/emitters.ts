@@ -1,4 +1,4 @@
-import type { Fixture, Show } from '../model';
+import { clamp, type Fixture, type Show } from '../model';
 import type { Frame } from '../engine';
 import { axes, isLamp } from '../heads';
 
@@ -16,7 +16,12 @@ const BODY = 10,
 export function headScale(f: Fixture, width: number, height: number) {
   return Math.max(0.62, Math.min(1.2, f.width * width * 1.45, f.height * height * 2.4));
 }
-export function lampRGB(rgb: Uint8Array | Uint8ClampedArray | undefined, buf: Float32Array, at: number) {
+export function lampRGB(
+  rgb: Uint8Array | Uint8ClampedArray | undefined,
+  buf: Float32Array,
+  at: number,
+  iris = 1,
+) {
   let r = 0,
     g = 0,
     b = 0;
@@ -26,11 +31,11 @@ export function lampRGB(rgb: Uint8Array | Uint8ClampedArray | undefined, buf: Fl
       g += rgb[i + 1];
       b += rgb[i + 2];
     }
-  const scale = 3 / (255 * (rgb?.length || 3));
+  const scale = (3 * clamp(iris)) / (255 * (rgb?.length || 3));
   buf[at] = r * scale;
   buf[at + 1] = g * scale;
   buf[at + 2] = b * scale;
-  return r + g + b > 0;
+  return scale > 0 && r + g + b > 0;
 }
 export const emitVertex = `#version 300 es
 precision highp float;
@@ -551,7 +556,8 @@ export class Emitters {
       const { width, height } = show.venue;
       let at = 0;
       for (const f of lamps) {
-        const { right, ray } = axes(f, frame.aim.get(f.id) ?? f);
+        const aim = frame.aim.get(f.id) ?? f;
+        const { right, ray } = axes(f, aim);
         const scale = headScale(f, width, height);
         instances[at++] = f.x;
         instances[at++] = f.y;
@@ -564,7 +570,7 @@ export class Emitters {
         instances[at++] = ray.y;
         instances[at++] = ray.depth;
         const rgb = dark || !f.enabled ? undefined : frame.rgb.get(f.id);
-        lampRGB(rgb, instances, at);
+        lampRGB(rgb, instances, at, aim.iris);
         at += 3;
       }
       gl.bindVertexArray(this.lampVAO);

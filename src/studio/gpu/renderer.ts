@@ -1,6 +1,7 @@
 import type { Frame } from '../engine';
-import { type Show, type Fixture } from '../model';
+import { clamp, type Show, type Fixture } from '../model';
 import { isLamp, axes, lens } from '../heads';
+import { beamEnvelope } from '../optics';
 import { buildScenery } from './scenery';
 import { FxRenderer } from './fx';
 import { hazeRange } from './haze';
@@ -22,7 +23,7 @@ import finishFS from './finish.frag?raw';
 
 type GL = WebGL2RenderingContext;
 const pattern = { open: 0, iris: 1, bars: 2, dots: 3, petals: 4, prism: 5 };
-const stride = 18;
+const stride = 19;
 
 class Surfaces {
   scene: Target;
@@ -114,7 +115,7 @@ export class Renderer {
     this.mesh = attributes(gl, this.points, [3, 3, 3, 1]);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.triangles);
     this.buffer = gl.createBuffer()!;
-    this.quads = attributes(gl, this.buffer, [4, 4, 4, 4, 2], 1);
+    this.quads = attributes(gl, this.buffer, [4, 4, 4, 4, 3], 1);
     this.emitters = new Emitters(gl);
     gl.bindVertexArray(null);
     gl.disable(gl.CULL_FACE);
@@ -162,14 +163,16 @@ export class Renderer {
       const b = frame.rgb.get(f.id);
       if (!f.enabled || !lampRGB(b, data, j + 8)) continue;
       const aim = frame.aim.get(f.id) ?? f;
+      const envelope = beamEnvelope(aim, aim.zoom ?? lens(f));
+      if (!envelope.iris) continue;
       const { ray, right, up } = axes(f, aim);
       const a = aim.rotation ?? 0,
         c = Math.cos(a),
         s = Math.sin(a);
-      const tangent = Math.tan(((aim.zoom ?? lens(f)) * Math.PI) / 360);
+      const tangent = envelope.tangent;
       const size = headScale(f, W, H);
       const height = Math.min(f.y * H, H - size * (f.group === 'floor' ? 0.387 : 0.275));
-      const radius = 0.116 * size;
+      const radius = 0.116 * size * envelope.iris;
       // Keep the last visible fringe, including haze in the pit below the
       // deck. Pixels beyond the bottom of the venue cannot catch a beam.
       const lowerBound = ray.y - tangent * Math.sqrt(Math.max(0, 1 - ray.y * ray.y));
@@ -183,7 +186,8 @@ export class Renderer {
       data[j++] = ray.y;
       data[j++] = ray.depth;
       data[j++] = tangent;
-      for (let i = 0; i < 3; i++, j++) data[j] *= data[j];
+      // Both volumetric and lens-flare passes read this linear flux.
+      for (let i = 0; i < 3; i++, j++) data[j] *= data[j] * envelope.gain;
       data[j++] = distance;
       data[j++] = c * right.x + s * up.x;
       data[j++] = c * right.y + s * up.y;
@@ -196,6 +200,7 @@ export class Renderer {
           ? 0
           : Math.min(1, Math.abs(Math.min(deck, rear, distance) / diag - aim.focusDistance) * 3.2);
       data[j++] = gain * (f.kind === 'spot' ? 0.84 : 1);
+      data[j++] = envelope.frost;
     }
     if (j) {
       const gl = this.gl;
@@ -293,6 +298,13 @@ export class Renderer {
         red /= samples;
         green /= samples;
         blue /= samples;
+        // Light reflected back into the room follows the open gate area.
+        if (isLamp(f)) {
+          const throughput = clamp((frame.aim.get(f.id) ?? f).iris ?? 1) ** 2;
+          red *= throughput;
+          green *= throughput;
+          blue *= throughput;
+        }
         r += red;
         g += green;
         b += blue;

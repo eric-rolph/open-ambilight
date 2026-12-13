@@ -126,10 +126,11 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
        <p>Choose an example to add a line, then edit the numbers and names. Step numbers refer to the updated show. <b>current</b> follows your original selection.</p>
        <p><b>cue 2 layer 1 teal, gold, half speed</b><br>Use a cue number, 2-4, current, all or a section such as drop. Choose layers by number, group, current, all or lead.</p>
        <p><b>cue 2 move 0:14.5</b><br>Also try shift, duplicate, fade, hold, note, rename or remove. Insert at a specific time with <b>insert cue at 0:30 Hit</b>.</p>
+       <p><b>cue drop layer lead iris 100%, frost 0%</b><br>Open the iris and clear diffusion on each drop. Use <b>gobo iris</b> separately to preview concentric rings.</p>
        <p><b>cue 2 add layer wings Highlights</b><br>New layers go on top. Layer actions include target, fixtures, rename, up, down, mute, unmute, duplicate and remove.</p>
        <p><b>cue 2-4 timing wave center 35</b><br>Spread the transition from the center. Try cue current timing lane color 40 90 smooth to delay color. Press I in Studio to edit the bars.</p>
        <p><b>cue 2-4 trigger beats 8</b><br>For the Live cue stack, try trigger go, time 3.5, follow 1 or hit kick 55%. The first cue always waits for GO.</p>
-       <p><b>fixtures 1-8 spread 10 90</b><br>Use a list, range, group or all. Positions are percentages. Also try tilt, zoom, group, rotation, name, watts, circuit, swap, patch or remove.</p>
+       <p><b>fixtures 1-8 spread 10 90</b><br>Use a list, range, group or all. Positions are percentages. Also try tilt, zoom, iris 45%, frost 25%, group, rotation, name, watts, circuit, swap, patch or remove.</p>
        <p>Groups are truss, wings, center, floor, rim and ambient. Start a new plot with <b>start blank</b>. Rebuild every look with <b>rescore prism</b>.</p>
        <p>FX are simulated. Try <b>fx score festival</b>, <b>fx add laser drop 4</b> or <b>fx last volume 75%</b>. Clip numbers match the FX timeline. Use seconds for timing.</p>
        <p><b>desk festival page 2</b> programs slots 9–16. <b>executor 3 stack 1-4</b> copies four cues. Try <b>executor 3 step 2 layer lead teal</b>. Programming never launches a playback.</p>

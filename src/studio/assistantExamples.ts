@@ -53,6 +53,8 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
     Looks: [
       ['Ice fan', layer + 'ice, blue, violet, opening fan, zoom 5, travel 85%'],
       ['Amber on kick', layer + 'amber, gold, effect pulse, signal kick, level 85%'],
+      ['Iris reveal', layer + 'iris 100%, frost 0%\ncue current fade 1.2'],
+      ['Diffuse wash', layer + 'frost 70%, zoom 30'],
       ['Slow build', layer + '20% dimmer, half speed, teal, indigo'],
       [
         'Add a chase',

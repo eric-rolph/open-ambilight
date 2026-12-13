@@ -52,6 +52,8 @@ export interface Fixture extends StageFixture {
   personality?: Personality;
   optic?: 'batten' | 'hybrid';
   zoom?: number;
+  iris?: number;
+  frost?: number;
   focusDistance?: number;
   gobo?: keyof typeof patterns;
   depth: number;
@@ -142,6 +144,8 @@ export interface Layer {
   travel?: number;
   phase?: number;
   zoom?: number;
+  iris?: number;
+  frost?: number;
   gobo?: keyof typeof patterns;
   id: string;
   name: string;
@@ -245,6 +249,8 @@ function stringIn(v: unknown, length = 256, optional = false) {
 }
 function optics(x: Fixture | Layer) {
   return (
+    (x.iris === undefined || numberIn(x.iris, 0, 1)) &&
+    (x.frost === undefined || numberIn(x.frost, 0, 1)) &&
     (x.zoom === undefined || numberIn(x.zoom, 2, 60)) &&
     (x.gobo === undefined || (typeof x.gobo === 'string' && Object.hasOwn(patterns, x.gobo)))
   );

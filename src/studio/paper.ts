@@ -60,6 +60,8 @@ export function cueDetails(show: Show) {
       const motion = l.movement ? ' / ' + moves[l.movement] : '';
       const optic =
         (l.zoom === undefined ? '' : ' / ' + num(l.zoom) + '°') +
+        (l.iris === undefined ? '' : ' / Iris ' + num(l.iris * 100) + '%') +
+        (l.frost === undefined ? '' : ' / Frost ' + num(l.frost * 100) + '%') +
         (l.gobo ? ' / Preview ' + patterns[l.gobo] : '');
       return `${l.name} / ${target} / ${effects[l.effect]} ${num(l.level * 100)}%${trigger}${motion}${optic}`;
     });
@@ -319,8 +321,8 @@ function plan(show: Show): string {
   }
   for (const { mode, ids } of modes.values()) {
     const rows = mode.channels.map((ch, i) => {
-      const raw = ['off', 'fixed', 'gobo', 'wheel'].includes(ch.role);
-      return `<tr>${tag(i + 1)}<td>${esc(ch.name)}</td><td>${esc(ch.role)}</td>${no(ch.cell ? num(ch.cell) : '—')}${no(raw ? num(ch.value ?? 0) : '—')}</tr>`;
+      const raw = ['off', 'fixed', 'gobo', 'wheel', 'shutterOpen'].includes(ch.role);
+      return `<tr>${tag(i + 1)}<td>${esc(ch.name)}</td><td>${esc(ch.role)}</td>${no(ch.cell ? num(ch.cell) : '—')}${no(raw ? num(ch.value ?? 0) : ch.range ? ch.range[0] + '–' + ch.range[1] : '—')}</tr>`;
     });
     sheets.push(
       head('Channel assignments') +

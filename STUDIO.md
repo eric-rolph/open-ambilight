@@ -32,6 +32,21 @@ Press **Y** with outputs disconnected to open [Timecode Studio](docs/timecode-st
 
 Press **I** in an unlocked show, or choose the bars beside a fade in **Cues**. Select an incoming cue, choose **4 beats** and try **Sweep** or **Bloom**. Drag a bar to move a change, then use **Inspect** for the time on an individual fixture or pixel. Use **Direct** on the website or **AI** with the local launcher for an editable draft. [Cue timing](docs/cue-timing.md) covers controls, score decisions, file exchange, crew sheets and limitations.
 
+## Shape a beam on the beat
+
+Open [Nightfall · Open sky](https://eric-rolph.github.io/open-ambilight/?show=beams&at=38) for a 400-fixture rehearsal. Start at 38 seconds. The overhead beams contract through the build, the rig pulls back at 44.77 seconds, then the beams open on the 45-second downbeat. This example has its own browser save.
+
+In **Show Director → Iris and frost**, choose **Follow song sections** to set editable values for each lighting group, **Draw phrase curves** to add beat-based keyframes, or **Keep fixture settings** to skip automated beam shaping. The score uses the song’s energy, brightness, bass and section changes. Section values are the default for new Director scores. The same scoring works with the browser composer or a connected model’s design.
+
+In **Design → Movement & optics**, choose a layer. **Iris diameter** changes the clear opening. **Frost** softens the edge and projected texture. Each control reports how many targeted heads have physical mappings. The small curve shows the requested value. The stage and output follow the available range or nearest reviewed stop. **Preview only** means that control sends no DMX for those fixtures.
+
+- Choose **Edit curve** to open the matching lane. Drag a key or type `curve iris 85 70 55 40 30` and `curve frost 50 30 15 5 0` on separate lines in Choreography.
+- **Use slider** replaces only the selected lane with a fixed value. The reset arrow returns to the rig value. Undo restores the previous edit.
+- In **Assistant**, try `cue drop layer lead iris 100%, frost 0%`. Review the change list before applying. A fixed edit removes keys for that parameter only. `gobo iris` selects the separate ring pattern.
+- For a reusable look, store a Beam palette. A keyed lane takes precedence over the palette until you return to a fixed setting.
+
+See [fixture mapping and limits](docs/patch-studio.md#review-beam-controls) before using a hardware profile.
+
 ## Choreograph a song
 
 Press **J** or click **Motion** beside Layers. Choose **Compose** to score a section, **Keys** to draw curves, **Trim** to adjust your hand edits and **AI** to draft commands. Switch to **Transition** to hear a build land on the drop. The [choreography guide](docs/choreography.md) covers repeated hooks, timing, local AI, exchange and the six automation lanes.

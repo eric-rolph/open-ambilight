@@ -231,6 +231,8 @@ function setOptic(f: Fixture, control: string, choice: string) {
   const copy = structuredClone(p);
   copy.channels.find((c) => c.name === control)!.value = Number(entry[0]);
   f.personality = copy;
+  if (control === 'Iris') delete f.iris;
+  if (control === 'Frost' || control === 'Frost 1') delete f.frost;
 }
 
 function overlay(original: Fixture[], indices: number[], edits: Fixture[]) {
@@ -271,6 +273,20 @@ const adjustments = {
 
 function edit(fixtures: Fixture[], action: string, values: string[], text: string) {
   const n = fixtures.length;
+  if (
+    action === 'aperture' ||
+    action === 'diffusion' ||
+    ((action === 'iris' || action === 'frost') && /^\d+(?:\.\d+)?%$/.test(text))
+  ) {
+    const field = action === 'iris' || action === 'aperture' ? 'iris' : 'frost';
+    args(values, 1, action + ' PERCENT');
+    const level = percent(values[0]);
+    for (const f of fixtures) {
+      if (f.kind !== 'moving_head' && f.kind !== 'spot') throw Error(f.name + ' is not a beam fixture.');
+      f[field] = level;
+    }
+    return (field === 'iris' ? 'Iris diameter' : 'Frost') + ' · ' + asPercent(text);
+  }
   const optic = opticalChannels.get(action);
   if (optic) {
     for (const f of fixtures) setOptic(f, optic, text);

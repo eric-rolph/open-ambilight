@@ -128,7 +128,11 @@ export function collect(s: Show, filter: LibraryKind | 'all' = 'all', limit = 36
       if (
         (kind === 'group' && !l.mask?.length) ||
         (kind === 'point' && !l.point) ||
-        (kind === 'beam' && l.zoom === undefined && !l.gobo) ||
+        (kind === 'beam' &&
+          l.zoom === undefined &&
+          !l.gobo &&
+          l.iris === undefined &&
+          l.frost === undefined) ||
         (kind === 'move' && !l.movement && l.speed === 1 && l.travel === undefined && l.phase === undefined)
       )
         continue;

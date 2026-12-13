@@ -51,6 +51,35 @@ function rehearsal() {
   s.cues[2].layers.reverse();
   return validateShow(s);
 }
+describe('iris and diffusion automation', () => {
+  it('preserves earlier choreography and only persists explicitly directed optical curves', () => {
+    const s = rehearsal();
+    const initial = updateFigures(s, [where], parseMotion('curve level 25 40 70 85 100', s));
+    const l = initial.cues[0].layers[1];
+    const source = structuredClone(l);
+    const old = resolveChoreography(l, 0).layer;
+    expect(old).not.toHaveProperty('iris');
+    expect(old).not.toHaveProperty('frost');
+    const next = updateFigures(
+      initial,
+      [where],
+      parseMotion('curve iris 0 15 45 75 100\ncurve frost 100 75 40 15 0', initial),
+    );
+    const saved = validateShow(JSON.parse(JSON.stringify(next))).cues[0].layers[1];
+    expect(resolveChoreography(saved, 4).layer).toMatchObject({ iris: 0.45, frost: 0.4 });
+    expect(resolveChoreography(saved, 8).layer).toMatchObject({ iris: 1, frost: 0 });
+    expect(saved.choreography?.keys.map((k) => k.level)).toEqual([0.25, 0.4, 0.7, 0.85, 1]);
+    const adjusted = updateFigures(next, [where], parseMotion('key 3 frost 95', next));
+    expect(resolveChoreography(adjusted.cues[0].layers[1], 4).layer).toMatchObject({
+      iris: 0.45,
+      frost: 0.95,
+    });
+    expect(l).toEqual(source);
+    for (const line of ['key 2 iris 101', 'curve frost 0 0 -2 10 0'])
+      expect(() => parseMotion(line, s)).toThrow();
+  });
+});
+
 describe('motion desk selection and draft identity', () => {
   it('links returns by measured phrase even after note edits across different sections', () => {
     const s = rehearsal();

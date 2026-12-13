@@ -101,7 +101,7 @@ export function motionView(s: Show, local: boolean, listen: boolean, title: stri
    })
    .join('')}</div>
  <div class="cm-action">${b('insert', 'Add key', 'Plus', 'cm-main') + b('reset', 'Reset lane', 'RotateCcw', 'cm-box')}</div>
- <p>Drag a point to change its beat and value. Double-click the graph to add one. Intensity scales the layer level. Hue rotates its palette.</p>
+ <p>Drag a point to change its beat and value. Double-click the graph to add one. Intensity scales the layer level. Hue rotates its palette. Iris controls the opening, with 100% fully open. Frost softens edges from clear at 0% to full diffusion at 100%.</p>
  <p id="cm-loop-note"></p>${b('join', 'Match last key to first')}
  </div>
  <div id="cm-trim-panel" hidden>
@@ -126,8 +126,9 @@ export function motionView(s: Show, local: boolean, listen: boolean, title: stri
  ${local ? `<label>Direction<textarea id="cm-brief" rows="4" maxlength="1550" placeholder="Build a rising 16 beat phrase and narrow the zoom toward the drop"></textarea></label>${b('ask', 'Draft with AI', 'Sparkles', 'cm-ai-button')}<small>Selected model · brief, timing, section and selection counts only</small>` : '<p>Use the Windows launcher to draft with AI. You can edit the same commands here.</p>'}
  <label>Motion commands<textarea id="cm-lines" spellcheck="false" rows="6" placeholder="shape release 8 once 90&#10;curve level 100 85 50 75 100"></textarea></label>
  <div class="cm-action">${b('sample1', 'Build', 'Waves', 'cm-box') + b('sample2', 'Drop', 'Bolt', 'cm-box') + b('sample3', 'Strip', 'Sun', 'cm-box')}</div>
+ <div class="cm-action">${b('sample4', 'Iris reveal', 'Sun', 'cm-box') + b('sample5', 'Diffusion', 'Waves', 'cm-box')}</div>
  ${b('run', 'Preview on selection', 'Play', 'cm-main')}
- <details><summary>How to edit commands</summary><p>Use shape, name, beats, loop or once, and strength from 0 to 100. Names include ${Object.keys(figures).join(', ')}.</p><p>A curve sets five values from start to finish. Use level, travel, phase or spread in percent, hue from −180 to 180°, or zoom from 2 to 60°. Use key 2 level 65 by itself to change only an existing key.</p><p>Trim existing phrases with scale travel 70 or offset zoom 5. Use one line per lane. Scale takes a percentage, offset takes degrees or percentage points.</p></details>
+ <details><summary>How to edit commands</summary><p>Use shape, name, beats, loop or once, and strength from 0 to 100. Names include ${Object.keys(figures).join(', ')}.</p><p>A curve sets five values from start to finish. Use level, travel, phase, spread, iris or frost in percent, hue from −180 to 180°, or zoom from 2 to 60°. Use key 2 level 65 by itself to change only an existing key.</p><p>Trim existing phrases with scale travel 70 or offset zoom 5. Use one line per lane. Scale takes a percentage, offset takes degrees or percentage points.</p></details>
  </div>
  </div></div>
  <div class="cm-dock">

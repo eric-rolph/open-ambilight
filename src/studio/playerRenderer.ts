@@ -81,7 +81,9 @@ export class PlayerRenderer {
     const frame = player.tick(t);
     const status = player.status();
     for (const a of frame.aim.values())
-      if (![a.pan, a.tilt, a.zoom ?? 0, a.focusDistance ?? 0].every(Number.isFinite))
+      if (
+        ![a.pan, a.tilt, a.zoom ?? 0, a.focusDistance ?? 0, a.iris ?? 1, a.frost ?? 0].every(Number.isFinite)
+      )
         throw Error('Non-finite motor target. Playback stopped.');
     // During blackout PlayerCore freezes motion, retaining the last rendered targets.
     const packet = encodeDmx(player.patch, frame.rgb, status.blackout, frame.aim);

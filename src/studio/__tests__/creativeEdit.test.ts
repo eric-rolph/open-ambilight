@@ -49,6 +49,17 @@ describe('local lighting revision', () => {
       },
     });
   });
+  it('accepts a sparse optic adjustment and rejects unintended ring gobos', async () => {
+    const s = setup({ revision: { iris: 0.4, frost: 0 } });
+    s.context.layer.iris = 1;
+    s.context.layer.frost = 0.5;
+    expect(await s.run('Iris 40%, frost 0%')).toEqual({ iris: 0.4, frost: 0 });
+    const [, init] = s.request.mock.calls[0];
+    expect(JSON.parse(String(init.body)).current).toMatchObject({ iris: 1, frost: 0.5 });
+    const gobo = setup({ revision: { gobo: 'iris' } });
+    await expect(gobo.run('Iris 40%')).rejects.toThrow(/ring pattern/);
+    await expect(gobo.run('Gobo iris')).resolves.toEqual({ gobo: 'iris' });
+  });
   it('keeps named house paths in preview when the model shortens their name', async () => {
     const s = setup({ revision: { movement: 'fan', effect: 'fan', zoom: 6 } });
     expect(await s.run('Make it glacial blue with a slow opening fan, zoom 6 degrees.')).toEqual({

@@ -15,7 +15,7 @@ OPTIONS = {
 LIMITS = {
     "level": (0, 1), "levelFactor": (0, 4), "speed": (0, 4), "speedFactor": (0, 4),
     "travel": (0, 1), "phase": (0, 1), "spread": (0, 1), "amount": (0, 1),
-    "zoom": (2, 60), "fade": (0, 120),
+    "zoom": (2, 60), "fade": (0, 120), "iris": (0, 1), "frost": (0, 1),
 }
 BASE = {"colors", "effect", "signal", "blend", "level", "speed", "spread", "amount", "fade"}
 HEX = "^#[a-fA-F0-9]{6}$"
@@ -41,13 +41,16 @@ Each change is "key value". Do not copy current controls. Every change applies t
 For relative edits use multipliers levelFactor (dimmer, brighter), speedFactor (slower, faster) instead of absolute level and speed.
 colors uses three #RRGGBB: shadows, primary, highlight. For a mood brief, invent a fitting palette and movement.
 signal is the music trigger (snare = snareOnset, kick = kickOnset), amount audio response, travel motion depth, zoom beam angle, fade seconds.
+iris controls aperture diameter (1 open, 0 minimum). frost or diffusion controls softness (0 clear, 1 full). Divide percentages by 100.
+The gobo named iris is a ring pattern. Only choose gobo iris for an explicit pattern request.
 canopy is an opening fan, lattice scissors, rake a side sweep, search searchlights and wavefront a tilt wave.
 """ + json.dumps({**OPTIONS, **LIMITS}, separators=(",", ":")) + """
-Prefer one or two changes per request. Stop as soon as the specified controls are complete. Never use a key twi Omit all unrequested controls.
+Prefer one or two changes per request. Stop as soon as the specified controls are complete. Never repeat a key. Omit all unrequested controls.
 Named colors: red #FF0000 amber #FFB000 yellow #FFFF00 forest #046931 teal #00BEB7 purple #9000FF cyan #00FFFF white #FFFFFF.
 {reference}
 Examples:
 "25% dimmer and pulse on bass" => {"changes":["levelFactor 0.75","effect pulse","signal bass"]}
+"Open the iris to 80% with 25% diffusion" => {"changes":["iris 0.8","frost 0.25"]}
 "Half speed" => {"changes":["speedFactor 0.5"]}
 "Twice as fast with a solid red wash" => {"changes":["speedFactor 2","effect wash","colors #FF0000 #FF0000 #FF0000"]}
 "Bright red and gold fan" => {"changes":["colors #FF0000 #FFD700 #FF0000","movement fan"]}

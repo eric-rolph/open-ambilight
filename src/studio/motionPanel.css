@@ -606,8 +606,9 @@ body.cm-open dialog.cm-dialog[open] {
   }
   & #cm-lanes {
     display: grid;
-    grid-template-rows: repeat(6, minmax(0, 1fr));
-    gap: 2px;
+    grid-auto-rows: minmax(0, 1fr);
+    min-height: 0;
+    gap: 1px;
   }
   & #cm-lanes button {
     display: flex;
@@ -615,6 +616,7 @@ body.cm-open dialog.cm-dialog[open] {
     min-height: 0;
     border-radius: 5px;
     padding: 0 7px;
+    line-height: 1;
     color: #c2c6d9;
     font-weight: 505;
     font-size: 12px;
@@ -846,7 +848,7 @@ body.cm-open dialog.cm-dialog[open] {
     --cm-top: 46px;
     --cm-transport: 37px;
     --cm-stage: clamp(144px, 29dvh, 300px);
-    --cm-dock: 207px;
+    --cm-dock: 247px;
     --cm-bottom: 28px;
     --cm-right: 0px;
   }
@@ -974,7 +976,7 @@ body.cm-open dialog.cm-dialog[open] {
 }
 @media (max-height: 590px) {
   body.cm-open {
-    --cm-dock: 185px;
+    --cm-dock: 204px;
     --cm-top: 41px;
     --cm-transport: 34px;
     --cm-bottom: 23px;
@@ -998,7 +1000,7 @@ body.cm-open dialog.cm-dialog[open] {
 @media (max-width: 730px) and (max-height: 700px) {
   body.cm-open {
     --cm-stage: 23dvh;
-    --cm-dock: 184px;
+    --cm-dock: 212px;
   }
 }
 @media (max-height: 505px) {

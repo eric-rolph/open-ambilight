@@ -33,9 +33,20 @@ const COLUMNS = {
   personality: 'Channel map (JSON)',
   optic: 'Strip optics',
   mvr: 'MVR plot (JSON)',
+  iris: 'Iris diameter (0-1)',
+  frost: 'Frost diffusion (0-1)',
 } satisfies Record<keyof Fixture, string>;
 const keys = Object.keys(COLUMNS) as (keyof Fixture)[];
-const optional = new Set<keyof Fixture>(['zoom', 'focusDistance', 'gobo', 'personality', 'optic', 'mvr']);
+const optional = new Set<keyof Fixture>([
+  'zoom',
+  'focusDistance',
+  'gobo',
+  'personality',
+  'optic',
+  'mvr',
+  'iris',
+  'frost',
+]);
 const numbers = new Set<keyof Fixture>([
   'ledCount',
   'dmxUniverse',
@@ -52,6 +63,8 @@ const numbers = new Set<keyof Fixture>([
   'rotation',
   'zoom',
   'focusDistance',
+  'iris',
+  'frost',
 ]);
 
 // Quoting alone doesn't stop a spreadsheet from evaluating a formula. Escape

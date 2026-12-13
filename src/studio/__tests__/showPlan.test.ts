@@ -13,6 +13,15 @@ const first = { cue: 0, layer: 0, fixture: -1 };
 afterEach(() => vi.unstubAllGlobals());
 
 describe('Show assistant preview and approval', () => {
+  it('reviews aperture and diffusion as percentages without changing the gobo', () => {
+    const s = createShow();
+    s.cues[0].layers[0].gobo = 'dots';
+    const plan = buildPlan(s, first, 'cue 1 layer 1 iris 0%, frost 55%');
+    expect(plan.show.cues[0].layers[0]).toMatchObject({ iris: 0, frost: 0.55, gobo: 'dots' });
+    expect(plan.changes[0].fields.map((f) => f.after)).toEqual(['0%', '55%']);
+    expect(s.cues[0].layers[0].iris).toBeUndefined();
+    expect(() => buildPlan(s, first, 'cue 1 layer 1 iris 60%, frost 105%')).toThrow();
+  });
   it('reviews stack rules at the incoming cue, including clearing a threshold to manual GO', () => {
     const s = createShow();
     s.cues[2].trigger = { kind: 'hit', signal: 'hat', value: 65.25 };

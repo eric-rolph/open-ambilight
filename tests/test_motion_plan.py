@@ -20,6 +20,19 @@ def request(brief, **overrides):
 
 @patch.object(ai, "_complete")
 class MotionPlanTests(unittest.TestCase):
+    def test_iris_and_diffusion_curves_keep_the_directed_endpoints(self, complete):
+        brief = "Open the iris from 12% to 100% and reduce diffusion from 70% to 0%"
+        complete.return_value = {"iris": "curve iris 12 16 28 57 100", "frost": "curve frost 70 50 25 5 0"}
+        self.assertEqual(ai.direct(request(brief))["commands"], list(complete.return_value.values()))
+        complete.return_value["iris"] = "curve iris 12 16 28 57 95"
+        with self.assertRaises(ai.ModelError):
+            ai.direct(request(brief))
+        complete.reset_mock()
+        for wrong in ("curve iris 0 105 50 75 0", "key 2 frost -1", "animate gobo iris"):
+            with self.assertRaises(ValueError):
+                ai.direct(request(wrong))
+        complete.assert_not_called()
+
     def test_relative_edits_preserve_requested_scale_and_offset(self, complete):
         for brief, commands in [
             ("Reduce travel by 30 percent and increase intensity by 10 percent",

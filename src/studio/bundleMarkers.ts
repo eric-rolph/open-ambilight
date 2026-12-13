@@ -79,7 +79,14 @@ export function libraryCsv(show: Show): string {
       case 'point':
         return 'X ' + pct(v.point!.x) + ' · Y ' + pct(v.point!.y) + ' · Depth ' + pct(v.point!.depth);
       case 'beam':
-        return [v.zoom === undefined ? 'Default zoom' : v.zoom + '°', v.gobo ?? 'Default gobo'].join(' · ');
+        return [
+          v.zoom === undefined ? 'Default zoom' : v.zoom + '°',
+          v.gobo ?? 'Default gobo',
+          v.iris === undefined ? '' : 'Iris ' + Math.round(v.iris * 100) + '%',
+          v.frost === undefined ? '' : 'Frost ' + Math.round(v.frost * 100) + '%',
+        ]
+          .filter(Boolean)
+          .join(' · ');
     }
   }
   return csv(

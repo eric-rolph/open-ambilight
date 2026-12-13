@@ -9,6 +9,15 @@ Press **U**, choose **Show → Patch studio**, or open [Nightfall · Touring rig
 3. Choose **Serpentine** to alternate direction across rows. **Pack in sequence** advances from the previous end. **Keep valid starts** preserves usable addresses from the selected start onward. **Fill gaps first** lets smaller units use earlier openings. Set a gap, cap starts per universe or set a last universe if needed. **Compare placements** shows how many selected addresses would move and how many universes the full plot would occupy. Click a row to load that policy, then **Route selection** to stage it.
 4. Use **Locate** to inspect the first selected fixture. Check individual channels on the map. Choose **Review** to see the before and after values in **Changes**. Resolve **Patch issues**, then **Apply patch**. Draft undo and redo let you compare alternatives before applying.
 
+## Review beam controls
+
+A previously saved show keeps its channel assignments. To evaluate new mappings, open a separate copy and import the original GDTF or MVR again. Review the mode before enabling it. An **Off** slot stays at zero. Confirm the fixture manual, firmware, mode, shutter and blackout before any live use.
+
+- **Steady shutter** uses the verified static open default while the fixture emits light. A dark frame, mute or blackout closes the shutter. Studio never interpolates across shutter or effect ranges. Console preview recognizes that one open byte for an imported shutter. Other open positions may appear dark.
+- **Iris diameter** and **Frost** use a verified continuous single-byte interval. Studio clamps the requested value to the physical endpoints. A profile with a 16% minimum diameter cannot fully close its iris. Use the dimmer for darkness. Unsupported ranges, pulses and ambiguous functions stay unmapped.
+- The Rivale, Lucius and VL3600 factory charts use only their reviewed stationary stops. A cue can override the iris and primary frost. A separate second frost keeps its programmed position. Percentages describe travel. Transmission varies with the lens and mechanism.
+- During a blackout, the output holds beam positions and cuts light. The stage approximates beam spread and diffusion. It does not predict photometric output or the exact time a mechanical assembly takes to move.
+
 ## Check fine channels
 
 A 16-bit dimmer or additive red, green, blue or white channel uses two slots. Check that each fine channel belongs to the same color and cell as its coarse channel. GDTF offsets and Open Fixture Library aliases can put the fine byte before its parent. Studio leaves ambiguous or missing color and intensity aliases off. Review any unassigned slots against the actual fixture mode. Mapping both bytes preserves the DMX layout. An 8-bit color source still supplies only 256 distinct levels per component.

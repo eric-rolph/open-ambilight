@@ -40,12 +40,26 @@ const names: Record<ChannelRole, string> = {
   zoomFine: 'Zoom fine',
   focus: 'Focus',
   focusFine: 'Focus fine',
+  iris: 'Iris diameter',
+  frost: 'Frost',
+  shutterOpen: 'Steady shutter',
   optic: 'Held optic',
   wheel: 'Color wheel',
   gobo: 'Gobo wheel',
   fixed: 'Fixed byte',
 };
-const options = Object.fromEntries(channelRoles.filter((r) => r !== 'optic').map((r) => [r, names[r]]));
+// Keep imported range proofs tied to their original slot. The editor can unmap
+// a channel but cannot transfer a different fixture's shutter decision to it.
+const verified = (role: ChannelRole) => role === 'iris' || role === 'frost' || role === 'shutterOpen';
+const options = Object.fromEntries(
+  channelRoles.filter((r) => r !== 'optic' && !verified(r)).map((r) => [r, names[r]]),
+);
+function opticalLabel(ch: Personality['channels'][number]) {
+  if (ch.role === 'shutterOpen') return 'Open ' + ch.value;
+  if (!ch.range) return '—';
+  const [start, end, from, to] = ch.range;
+  return start + '–' + end + '<br>' + Math.round(from * 100) + '→' + Math.round(to * 100) + '%';
+}
 const literal = (r: ChannelRole) => ['fixed', 'gobo', 'wheel', 'optic'].includes(r);
 const mode = (name: string, slots: ChannelRole[], cells = 1): Personality => ({
   manufacturer: 'Generic',
@@ -83,8 +97,8 @@ function controls(p: Personality) {
   return p.channels
     .map((c, i) => {
       const spec = literal(c.role) ? 'byte' : cellRoles.has(c.role) ? 'cell' : '';
-      return `<div class="slot"><span>${i + 1}</span>${input('slotName.' + i, c.name, 'Channel ' + (i + 1) + ' name')}${select('slotRole.' + i, options, c.role, 'Channel ' + (i + 1) + ' mapping')}
-    <div>${spec ? input('slotData.' + i, spec === 'byte' ? (c.value ?? 0) : (c.cell ?? 0), 'Channel ' + (i + 1) + ' ' + spec, 0, spec === 'byte' ? 255 : 512, 1) : '—'}</div></div>`;
+      return `<div class="slot"><span>${i + 1}</span>${input('slotName.' + i, c.name, 'Channel ' + (i + 1) + ' name')}${select('slotRole.' + i, verified(c.role) ? { ...options, [c.role]: names[c.role] } : options, c.role, 'Channel ' + (i + 1) + ' mapping')}
+    <div>${spec ? input('slotData.' + i, spec === 'byte' ? (c.value ?? 0) : (c.cell ?? 0), 'Channel ' + (i + 1) + ' ' + spec, 0, spec === 'byte' ? 255 : 512, 1) : opticalLabel(c)}</div></div>`;
     })
     .join('');
 }
@@ -201,7 +215,7 @@ export class ProfileDesk {
      <div class="pair">${field('Action', select('profileAction', { ...(s.fixtures.length ? { replace: 'Swap listed fixtures' } : {}), add: 'Add new fixtures' }, number ? 'replace' : 'add', 'Action'))}
      <div id="modeTarget"></div></div>
      <label class="check"><input id="profileEnable" type="checkbox">Enable these fixtures now. DMX output requires a separate review and connection.</label>
-     <p>Check every slot against the fixture manual. Imported mappings are drafts. Off sends zero. The gobo and color wheel take a fixed byte. Preview patterns are visual guides.</p>
+     <p>Check every slot against the fixture manual. Imported mappings are drafts. Off sends zero. Steady shutters use the open byte only while lit. Iris and frost show the allowed byte range and physical endpoints. Wheels stay at fixed positions.</p>
      ${btn('applyProfile', 'Check', 'Apply profile', 'Apply profile', 'primary')}`,
       true,
     );
@@ -242,6 +256,10 @@ export class ProfileDesk {
       (el, i) =>
         (el.onchange = () => {
           const role = el.value as ChannelRole;
+          if (verified(role)) {
+            el.nextElementSibling!.innerHTML = opticalLabel(p.channels[i]);
+            return;
+          }
           el.nextElementSibling!.innerHTML =
             literal(role) || cellRoles.has(role)
               ? input(
@@ -275,6 +293,11 @@ export class ProfileDesk {
       cells: integer('pCells', 512),
       channels: this.draft.channels.map((_, i) => {
         const role = get('slotRole.' + i) as ChannelRole;
+        if (verified(role)) {
+          const imported = this.draft.channels[i];
+          if (imported.role !== role) throw Error('Reimport the verified channel map.');
+          return { ...structuredClone(imported), name: get('slotName.' + i).trim() };
+        }
         const extra = cellRoles.has(role) || literal(role) ? +get('slotData.' + i) : 0;
         return {
           name: get('slotName.' + i).trim(),
@@ -387,7 +410,7 @@ export function reviewOutput(s: Show) {
         p,
         i,
       ) => `<details><summary>Mode ${i + 1} · ${esc(label(p))} · ${p.channels.length} ch</summary>${chartLinks(p)}<p>${p.channels.some((c) => c.role === 'pan') ? 'Pan ' + p.panRange + '° · ' : ''}${p.channels.some((c) => c.role === 'tilt') ? 'Tilt ' + p.tiltRange + '° · ' : ''}${p.cells} cells</p>
-  ${p.channels.map((c, i) => `<p>${i + 1} · ${esc(c.name)} → ${esc(names[c.role])}${c.cell ? ' / cell ' + c.cell : ''}${literal(c.role) ? ' = ' + (c.value ?? 0) : ''}</p>`).join('')}</details>`,
+  ${p.channels.map((c, i) => `<p>${i + 1} · ${esc(c.name)} → ${esc(names[c.role])}${c.cell ? ' / cell ' + c.cell : ''}${literal(c.role) ? ' = ' + (c.value ?? 0) : verified(c.role) ? ' · ' + opticalLabel(c) : ''}</p>`).join('')}</details>`,
     )
     .join('')}
   <label class="check"><input type="checkbox" id="verifiedModes" ${blocked ? 'disabled' : ''}>I checked every mode, address and movement area</label>

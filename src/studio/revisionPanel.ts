@@ -1,7 +1,17 @@
 import './revision.css';
 import { isLauncher } from './audio';
 import { suggestRevision } from './creativeEdit';
-import { type Cue, type Layer, type Colors, effects, moves, blends, signals, patterns, groups } from './model';
+import {
+  type Cue,
+  type Layer,
+  type Colors,
+  effects,
+  moves,
+  blends,
+  signals,
+  patterns,
+  groups,
+} from './model';
 import { dialog, open, opts, esc, icon, field, clock } from './ui';
 import {
   parseRevision,
@@ -19,6 +29,8 @@ const samples = [
   ['Glacial fan', 'Ice, blue and violet. Opening fan, 5° beams, travel 85%.'],
   ['Gold on kick', 'Amber and gold, pulse on kick, level 85%, fade 0.3s.'],
   ['Pull back', '30% dimmer, half speed, hold focus.'],
+  ['Iris reveal', 'Iris 100%, frost 0%, fade 1.2s.'],
+  ['Diffuse wash', 'Frost 70%, zoom 30, fade 2s.'],
   ['Tilt wall', 'Crimson and red, tilt curtain, tilt wave, phase 70%.'],
 ];
 const caption: Record<keyof Revision, string> = {
@@ -34,6 +46,8 @@ const caption: Record<keyof Revision, string> = {
   spread: 'Spread',
   amount: 'Audio amount',
   zoom: 'Zoom',
+  iris: 'Iris diameter',
+  frost: 'Frost diffusion',
   gobo: 'Gobo',
   fade: 'Cue fade',
   levelFactor: 'Intensity',
@@ -120,7 +134,8 @@ export function reviewEdits(
   let proposal: Cue[] | undefined;
   let controller: AbortController | undefined;
   let accepted = false;
-  const pick = () => targets(cues, start, +val('layer'), { cues: val('time'), layers: val('which') } as Scope);
+  const pick = () =>
+    targets(cues, start, +val('layer'), { cues: val('time'), layers: val('which') } as Scope);
   const report = (msg: string) => {
     error.textContent = msg;
     error.hidden = !msg;
@@ -193,6 +208,11 @@ export function reviewEdits(
         .map((k) => {
           const a = get(before, k),
             b = get(next, k);
+          if (
+            (k === 'iris' || k === 'frost') &&
+            before.layers[j].choreography?.keys.some((key) => key[k] !== undefined)
+          )
+            return `<div><span>${caption[k]}</span><b>Motion curve</b><span>→</span><b>${display(k, b)}</b></div>`;
           if (JSON.stringify(a) === JSON.stringify(b)) return '';
           return `<div><span>${caption[k]}</span><b>${display(k, a)}</b><span>→</span><b>${display(k, b)}</b></div>`;
         })
@@ -213,6 +233,18 @@ export function reviewEdits(
      <div class="rev-toggle"><button id="rev-before">Original</button><button id="rev-after">Proposed</button></div>
      <select id="rev-cue" aria-label="Audition cue">${opts(Object.fromEntries(changedCues.map((i) => [i, i + 1 + ' · ' + cues[i].name])), current)}</select>
      <div id="rev-diff"></div>${isHousePath(edit.movement) ? '<small>House paths steer the preview. DMX holds the stored focus.</small>' : ''}
+     ${
+       (edit.iris !== undefined || edit.frost !== undefined) &&
+       edits.some(({ i, j }) =>
+         cues[i].layers[j].choreography?.keys.some(
+           (k) =>
+             (edit.iris !== undefined && k.iris !== undefined) ||
+             (edit.frost !== undefined && k.frost !== undefined),
+         ),
+       )
+         ? '<small>Applying a fixed value replaces that control’s curve. All other lanes stay intact.</small>'
+         : ''
+     }
      <small>Apply updates ${changedCues.length} cue${changedCues.length === 1 ? '' : 's'}. Undo restores the original.</small>`;
     const preview = () => {
       $('before').setAttribute('aria-pressed', String(!after));
@@ -244,7 +276,8 @@ export function reviewEdits(
     refresh();
     const prompt = box.value.trim(),
       rows = pick();
-    if (!prompt || !rows.length) return report('Choose layers and enter a change or try one of the examples.');
+    if (!prompt || !rows.length)
+      return report('Choose layers and enter a change or try one of the examples.');
     const first = rows.find((r) => r.cueIndex === start) ?? rows[0];
     const cue = cues[first.cueIndex],
       reference = cue.layers[first.layerIndex],

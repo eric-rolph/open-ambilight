@@ -220,6 +220,8 @@ const titles: Record<string, string> = {
   signal: 'Audio',
   gobo: 'Pattern',
   zoom: 'Beam (°)',
+  iris: 'Iris diameter',
+  frost: 'Frost diffusion',
 };
 /** Shared by the stack editor and the Show Assistant's before/after review. */
 export function timingSummary(t?: Transition) {
@@ -259,7 +261,9 @@ function changes(base: Show, next: Show) {
         typeof w === 'object'
       )
         continue;
-      add(entry, prefix + (titles[key] ?? key[0].toUpperCase() + key.slice(1)), v, w);
+      const display = (value: unknown) =>
+        (key === 'iris' || key === 'frost') && typeof value === 'number' ? number(value * 100) + '%' : value;
+      add(entry, prefix + (titles[key] ?? key[0].toUpperCase() + key.slice(1)), display(v), display(w));
     }
   }
   compare(show, base, next);
@@ -377,6 +381,17 @@ function changes(base: Show, next: Show) {
       if (!prev) return add(entry, prefix + 'New layer', null, summary(layer));
       old.delete(layer.id);
       compare(entry, prev.l, layer, prefix);
+      for (const key of ['iris', 'frost'] as const) {
+        const oldCurve = prev.l.choreography?.keys.some((k) => k[key] !== undefined);
+        const nextCurve = layer.choreography?.keys.some((k) => k[key] !== undefined);
+        if (!!oldCurve !== !!nextCurve)
+          add(
+            entry,
+            prefix + titles[key] + ' source',
+            oldCurve ? 'Motion curve' : 'Layer',
+            nextCurve ? 'Motion curve' : 'Layer',
+          );
+      }
       add(
         entry,
         prefix + 'Color source',

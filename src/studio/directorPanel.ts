@@ -1,3 +1,4 @@
+import { beamStyles } from './beamScore';
 import { usesCloud, modelName, session, connectionLabel } from './modelConnection';
 import { arcColors, arcPalettes, arcShapes } from './arcLook';
 import { Director } from './director';
@@ -47,6 +48,7 @@ export function board(d: Director) {
       <div class="grade">
       ${field('Harmony', select('ai.rule', { auto: 'Original', ...schemes }, d.direction.rule, 'Color harmony'))}
       ${field('Spectrum', select('ai.rainbow', { story: 'Follow story', peaks: 'Rainbow peaks', finale: 'Finale only', none: 'Palette only' }, d.direction.rainbow, 'Spectrum'))}</div>
+      ${field('Iris and frost', select('ai.beams', beamStyles, d.direction.beams ?? 'rig', 'Iris and frost'))}
       ${range('ai.contrast', d.direction.contrast, 'Contrast')}
       ${range('ai.motion', d.direction.motion, 'Motion', 2, '×', 0.2, 0.05)}
     </section>

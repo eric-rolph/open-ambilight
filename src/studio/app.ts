@@ -1,3 +1,4 @@
+import { refreshBeam, refreshBeamCurve } from './beamInspector';
 import { openCircuitBook } from './circuitBookPanel';
 import { openModels } from './modelPanel';
 import { recentModel } from './modelConnection';
@@ -180,6 +181,7 @@ const arcExample = exampleType === 'arc';
 const syncExample = exampleType === 'sync';
 const timingExample = exampleType === 'timing';
 const motionStudy = exampleType === 'motion';
+const beamExample = exampleType === 'beams';
 const patchExample = exampleType === 'patch';
 const balanceExample = exampleType === 'balance';
 const tourExample = exampleType === 'tour';
@@ -195,6 +197,7 @@ const setExample = exampleType === 'setlist';
 const paletteDemo = exampleType === 'palettes' || !!variation || setExample;
 const deskExample = exampleType === 'desk';
 const festival =
+  beamExample ||
   arcExample ||
   motionStudy ||
   syncExample ||
@@ -256,7 +259,17 @@ function boot(study = false) {
     const groups = activeRoles(rig.fixtures);
     const map = demoMap(rig.duration, rig.bpm);
     const score = musicScore('prism', 0, rig.bpm, map.moments, groups);
-    rig.cues = stageMap(map, score, { ...initialDirection, rainbow: 'finale' }, groups);
+    rig.cues = stageMap(
+      map,
+      score,
+      { ...initialDirection, rainbow: 'finale', beams: beamExample ? 'phrases' : initialDirection.beams },
+      groups,
+    );
+    if (beamExample) {
+      const demo = packageDemo(rig);
+      demo.name = 'Nightfall · Open sky';
+      return validateShow(demo);
+    }
     if (paletteDemo || exampleType === 'effects' || deskExample) {
       rig.name = 'Nightfall · Sky bloom';
       rig.effects = scoreFx(rig, 'festival', map);
@@ -643,7 +656,7 @@ function inspectors() {
     left.scrollTop = top;
     right.innerHTML = f
       ? panel.fixturePanel(f, cue())
-      : panel.layerPanel(active(), layerIndex, cue(), s.library);
+      : panel.layerPanel(active(), layerIndex, cue(), s.library, s.fixtures);
   } else if (mode === 'live') {
     const { left, right } = panel.live(s, current, solo, launch, looks);
     byId('left').innerHTML = stack ? stackPanel(s, stack, !run && !locked()) : left;
@@ -1352,6 +1365,7 @@ function update(el: HTMLInputElement, final: boolean) {
         '--pct',
         ((value - Number(el.min)) * 100) / (Number(el.max) - Number(el.min)) + '%',
       );
+      if (k === 'iris' || k === 'frost') refreshBeam(el, k, value);
       const unit = el.dataset.unit;
       el.parentElement!.querySelector('output')!.textContent =
         String(unit === '%' ? Math.round(value * 100) : +value.toFixed(2)) + unit;
@@ -1795,6 +1809,7 @@ function editProduction(
     | 'packages'
     | 'palettes',
   paletteIndex?: number,
+  initialOptic?: 'iris' | 'frost',
 ) {
   notLive();
   if (chase) throw Error('Stop timecode chase before editing the production.');
@@ -2056,6 +2071,7 @@ function editProduction(
             }
           },
           trackSettings,
+          initialOptic,
         ),
       );
     }
@@ -2694,6 +2710,9 @@ async function act(action: string) {
       return playbacks.toggle();
     case 'close':
       return;
+    case 'beamDemo':
+      notLive();
+      return location.assign('./?show=beams&at=38');
     case 'motionDemo':
     case 'stripMotionDemo':
       notLive();
@@ -2717,6 +2736,7 @@ async function act(action: string) {
     case 'timing':
       return editProduction('timing', v ? i : undefined);
     case 'motion':
+      return editProduction('motion', undefined, v === 'iris' || v === 'frost' ? v : undefined);
     case 'patchStudio':
     case 'balance':
     case 'tour':
@@ -3506,6 +3526,34 @@ async function act(action: string) {
       cue().layers.splice(layerIndex, 1);
       commit();
       return;
+    case 'staticOptic': {
+      if (v !== 'iris' && v !== 'frost') return;
+      const l = active();
+      if (!l.choreography) return;
+      const top = byId('right').scrollTop;
+      const first = l.choreography.keys[0][v];
+      l[v] ??= first ?? (v === 'iris' ? 1 : 0);
+      for (const key of l.choreography.keys) delete key[v];
+      commit();
+      const details = byId('right').querySelector<HTMLDetailsElement>('details.optics');
+      if (details) details.open = true;
+      byId('right').scrollTop = top;
+      toast('Curve replaced by a fixed value. Undo to restore it.');
+      return;
+    }
+    case 'inheritOptic': {
+      if (v !== 'iris' && v !== 'frost') return;
+      const f = selectedFixture();
+      const item = f ?? active();
+      if (item[v] === undefined) return;
+      const top = byId('right').scrollTop;
+      delete item[v];
+      commit(true, !!f);
+      const details = byId('right').querySelector<HTMLDetailsElement>('details.optics');
+      if (details) details.open = true;
+      byId('right').scrollTop = top;
+      return;
+    }
     case 'moveUp':
       return order(layerIndex, layerIndex - 1);
     case 'moveDown':
@@ -3988,6 +4036,11 @@ function tick(now: number) {
       scene.render(s, frame, selected, blackout, moving ? now : 0);
       rendered(now);
     }
+    if (mode === 'design' && !selected && active()?.choreography) {
+      const age =
+        !follow && calledCue === target.id ? (now - fadeStart) / 1000 : Math.max(0, t - target.time);
+      refreshBeamCurve(active(), (age * s.bpm) / 60);
+    }
     dirty = false;
     if (mix === 1) previous = undefined;
   }
@@ -4036,6 +4089,18 @@ if (example) {
   if (at > 0 && at < s.duration) {
     playAt(at);
     current = cueAt(s.cues, at);
+  }
+  if (beamExample) {
+    const optical = cue().layers.findIndex(
+      (l) => l.target === 'truss' && l.choreography?.keys.some((k) => k.iris !== undefined),
+    );
+    layerIndex =
+      optical >= 0
+        ? optical
+        : Math.max(
+            0,
+            cue().layers.findIndex((l) => l.iris !== undefined),
+          );
   }
 }
 if (location.hash === '#director') switchMode('conduct');

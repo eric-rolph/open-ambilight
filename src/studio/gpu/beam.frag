@@ -1,6 +1,6 @@
 in vec2 uv;
 flat in vec4 src,axis,flux,pattern;
-flat in vec2 lens;
+flat in vec3 lens;
 uniform sampler2D uDepth,uGeometry;
 uniform float uLightScale,uHaze,uTime;
 uniform int uSamples;
@@ -58,7 +58,8 @@ float transmission(vec3 point,float depth,float softness){
     }
     float edge=pattern.w<2.5?.10:.023;
     float mask=smoothstep(-edge-softness*.27,edge+softness*.27,l);
-    return mix(.055+.945*mask,.54,softness*.78);
+    // Dense frost diffuses the image even when a sharp gobo is in focus.
+    return mix(.055+.945*mask,.54,mix(softness*.78,1.,lens.z));
 }
 
 void main(){
@@ -84,11 +85,12 @@ void main(){
         vec3 n=normalize(geo.xyz*2.-1.);
         float ndl=max(0.,-dot(n,axis.xyz));
         float spread=1./(1.+sq(z*.86/uSize.y)*.87+.15*r*r);
-        float disk=(1.-smoothstep(.66-.5*lens.x,1.,norm2))*(1.-.33*norm2);
+        float softness=mix(lens.x,1.,lens.z);
+        float disk=(1.-smoothstep(.66-.5*softness,1.,norm2))*(1.-.33*norm2);
         float spec=pow(sat(dot(reflect(axis.xyz,n),-d)),type==1?22.:8.);
         float bounce=mix(.18,1.,ndl)+spec*(type==1?1.4:.28);
         float gain=type==1?.64:type==2?1.18:type==5?.07:type>=8?.02:.34;
-        value=lens.y*4.3*gain*spread*disk*bounce*transmission(samplePoint,z,lens.x)*visible(src.xyz,src.xyz+samplePoint);
+        value=lens.y*4.3*gain*spread*disk*bounce*transmission(samplePoint,z,softness)*visible(src.xyz,src.xyz+samplePoint);
     }
     if(uHaze>.001) {
         // Integrate scattered radiance over the actual path length inside
@@ -113,8 +115,8 @@ void main(){
             // A soft tail avoids an artificial glowing disc where the
             // finite integration volume ends in otherwise empty air.
             float tail=1.-smoothstep(.67,1.,h/flux.w);
-            float shape=mix(1.,transmission(p,h,.38),.59);
-            float core=profile*(.10+.9*sq(profile)*profile);
+            float shape=mix(1.,transmission(p,h,mix(.38,1.,lens.z)),.59);
+            float core=profile*mix(.10+.9*sq(profile)*profile,.35+.65*profile,lens.z);
             radiance+=core*shape*tail*falloff*localStep/max(.07,radius);
         }
         vec3 mid=nearest+d*(.5*(hit.x+hit.y))+src.xyz;

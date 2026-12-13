@@ -31,6 +31,7 @@ def choices(*items):
 # check. Semantic checks (scope resolution, limits and collisions) belong in Studio.
 COLOR = ("(red|crimson|scarlet|orange|amber|gold|yellow|lime|green|emerald|teal|turquoise|cyan|ice|"
          "blue|navy|indigo|violet|purple|pink|magenta|rose|peach|white|black|#[0-9A-Fa-f]{6})")
+OPTICS = r"(iris|frost|diffusion) (100|[0-9]{1,2}([.][0-9]{1,3})?)%"
 LOOK = choices(
     COLOR + "( and " + COLOR + "){0,2}",
     "analogous", "complementary", "split complementary", "triadic", "jewel tones", "pastels", "monochromatic",
@@ -41,7 +42,7 @@ LOOK = choices(
     "zipper", "searchlights", "tilt wave", "fly out", "kick", "snare", "treble", "bass", "mids", "hi hat",
     "volume", "audio off", "half speed", "double speed", "half brightness", "narrow beams", "wide beams",
     "gobo (open|iris|prism|bars|petals|dots)", "blend (normal|add|screen|multiply)",
-    "(level|spread|phase|amount|travel|speed) " + NUMBER + "%?", "zoom " + NUMBER,
+    "(level|spread|phase|amount|travel|speed) " + NUMBER + "%?", "zoom " + NUMBER, OPTICS,
     "(" + NUMBER + "% )?(faster|slower|brighter|dimmer)",
 )
 RIG = "fixtures " + FIXTURES + " "
@@ -79,6 +80,7 @@ RULES = [
     ("pan|aim", RIG + "pan " + SIGNED, "fixtures F pan DEGREES"),
     ("tilt|aim", RIG + "tilt " + SIGNED, "fixtures F tilt DEGREES (down is negative)"),
     ("zoom", RIG + "zoom " + NUMBER, "fixtures F zoom DEGREES"),
+    ("iris|aperture|frost|diffusion", RIG + OPTICS, "fixtures F iris 80% or fixtures F frost 20%"),
     ("focus", RIG + "focus " + NUMBER, "fixtures F focus PERCENT"),
     ("watt|watts|power", RIG + "watts " + NUMBER, "fixtures F watts N"),
     ("cable", RIG + "cable " + NUMBER, "fixtures F cable N"),
@@ -126,6 +128,8 @@ F: fixture number, 1-12, group or all. Coordinates in percent without %. New fix
 C: current by default, all, cue number, 3-5, drop, intro, build, breakdown or "name".
 L: current by default, lead, all, number, group or "name". For looks use up to 3 colors joined by and,
 then comma-separated effects, motions and controls like pulse, aurora, kick, circle, level 60%, 25% dimmer.
+Iris diameter and frost diffusion take percentages. Write iris 100% for fully open and frost 0% for clear.
+Use gobo iris only for an explicit ring pattern. Never substitute a gobo for a diameter.
 Only use the following syntax, one action per command. Replace placeholders with actual values.
 """
 
@@ -452,7 +456,8 @@ def _palette_grammar(brief, previous):
             ("move", "movement|move|speed|travel|fan|circle|wave|phase",
              "opening fan|scissors|tilt wave|fly out|circle|wave|figure eight|half speed|double speed|"
              "hold still|(speed|phase|travel) " + NUMBER + "%?"),
-            ("beam", "beam|zoom|gobo", "zoom " + NUMBER + "|gobo (open|iris|prism|bars|petals|dots)"),
+            ("beam", "beam|zoom|gobo|iris|frost|diffusion",
+             "zoom " + NUMBER + "|gobo (open|iris|prism|bars|petals|dots)|" + OPTICS),
             ("level", "level|intensity|brightness|amount|signal",
              NUMBER + "%|signal (kick|snare|bass|treble|off)|amount " + NUMBER + "%"),
         ]:
@@ -647,7 +652,7 @@ def _show_edits(brief, context):
     cue = wants("cues?|section|intro|drop|breakdown|build|outro|groove|finale|suspense|fade|shift|bars?|beats?")
     layer = wants("layers?|lead|mask|target|mute|unmute")
     look = wants(COLOR + "|color|colour|palette|look|kick|snare|bass|speed|slower|faster|fan|pulse|chase|"
-                 "effect|dimmer|brighter|movement|glow|aurora|dreamy|mood|wash|wave|circle|half speed|gobo|pulse")
+                 "effect|dimmer|brighter|movement|glow|aurora|dreamy|mood|wash|wave|circle|half speed|gobo|pulse|iris|frost|diffusion")
     if layer:
         look = look or wants("level|amount|phase|spread|travel|zoom|blend|brightness|reactivity")
     # A new bank is after the existing fixtures, with indices based on
@@ -724,7 +729,7 @@ def _show_edits(brief, context):
             creative = creative.replace(LAYER_PREFIX, scope + " ", 1)
         elif not cue and not layer and not wants("all|every|each|drops|truss|wings|floor|center|ambient|rim"):
             creative = creative.replace(LAYER_PREFIX, "cue current layer current ", 1)
-            if (not look or wants("look|mood|dreamy")) and not wants(LOOK + "|level|speed|zoom|travel|amount|spread|phase"):
+            if (not look or wants("look|mood|dreamy")) and not wants(LOOK + "|level|speed|zoom|travel|amount|spread|phase|iris|frost|diffusion"):
                 # For mood-only requests, use one palette, effect and motion.
                 creative = ("cue current layer current " + COLOR + "( and " + COLOR + "){0,2}, "
                             "(wash|solid|aurora|cascade|pulse|constellation|spark|sweep|radial|mirror|vortex), "

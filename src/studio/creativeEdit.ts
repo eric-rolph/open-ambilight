@@ -31,6 +31,8 @@ export async function suggestRevision(
     spread,
     amount,
     zoom,
+    iris,
+    frost,
     gobo,
   } = layer;
   const current = {
@@ -46,6 +48,8 @@ export async function suggestRevision(
     spread,
     amount,
     zoom,
+    iris,
+    frost,
     gobo,
     fade: cue.fade,
   };
@@ -64,6 +68,10 @@ export async function suggestRevision(
   signal.throwIfAborted();
   if (!result || typeof result !== 'object' || !('revision' in result)) throw Error(updateLauncher);
   const change = validateRevision(result.revision);
+  // A model can confuse the ring pattern with the iris motor. Keep the
+  // two controls independent even when a provider ignores the examples.
+  if (change.gobo === 'iris' && !/\b(?:gobo|pattern|rings?)\b/i.test(brief))
+    throw Error('The model suggested a ring pattern. Use iris with a percentage for beam diameter.');
   // A model can abbreviate "opening fan" to "fan", which would turn a
   // preview formation into a motor command. Preserve unambiguous UI names.
   const words = ' ' + brief.toLowerCase().replace(/[^a-z0-9']+/g, ' ') + ' ';

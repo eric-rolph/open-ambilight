@@ -26,6 +26,8 @@ LANES = {
     "travel": (r"travel|excursion", 0, 100, PERCENT),
     "phase": (r"phase", 0, 100, PERCENT),
     "spread": (r"spread", 0, 100, PERCENT),
+    "iris": (r"iris(?: diameter)?|aperture", 0, 100, PERCENT),
+    "frost": (r"frost|diffusion", 0, 100, PERCENT),
     "zoom": (r"zoom|beam width", 2, 60, r"(60|[1-5][0-9]|[2-9])"),
     "hue": (r"hue|tint|colou?r shift", -180, 180, r"(-?(180|1[0-7][0-9]|[1-9][0-9]|[0-9]))"),
 }
@@ -41,6 +43,8 @@ answer for dialogue, tide for rolling movement, spectrum for a color cycle, fall
 For each curve write exactly five integers in time order at 0%, 25%, 50%, 75% and 100% of the phrase.
 Level is an intensity multiplier in percent. Travel, phase and spread are percentages. Zoom is beam width
 in degrees from 2 to 60, smaller is narrower. Hue is a relative rotation from -180 to 180 degrees.
+Iris is aperture diameter from 0 (smallest) to 100 (fully open). Frost is diffusion from 0 (clear) to 100 (soft).
+For a reveal, open the iris while lifting the frost. Keep all changes on the requested lanes.
 Use the full phrase to develop a visual idea. Let a build grow, pull back before a release, land a hit
 on the first beat, or hold a still focal point in a breakdown. Use contrast and negative space.
 A loop should return to its first value. A one-shot can hold its final value.
@@ -50,7 +54,7 @@ from any parenthesized alternatives. Never add targets, commands or commentary.
 ADJUST_GUIDE = """Refine existing lighting motion without replacing its keys or timing.
 Preserve each supplied command, lane and exact number. Replace only ? with an integer.
 Scale is a multiplier in percent, with 100 unchanged. Offset adds degrees on zoom and hue,
-or percentage points on level, travel, spread and phase. For a qualitative request choose
+or percentage points on level, travel, spread, phase, iris and frost. For a qualitative request choose
 a musical amount for this scene. Favor restrained changes for softer passages, stronger
 changes for a build or drop. Never add fields, commands or commentary.
 """
@@ -351,6 +355,8 @@ def _relative_rules(text):
 def _rules(brief, summary):
     text = re.sub(r"[ \t]+", " ", brief.strip().lower().rstrip(".!?"))
     text = re.sub(r"\b(" + "|".join(NUMBERS) + r")(?=[ -](?:beats?|bars?)\b)", lambda m: NUMBERS[m[1]], text)
+    if re.search(r"\bgobo\b", text):
+        raise ValueError("Set gobo patterns on the layer. The iris lane controls beam diameter.")
     if re.search(
         r"\b(?:output|arm|unmute|mute|activate|connect|disconnect|live|network|art[- ]?net|dmx|sacn|"
         r"transmit|send|fire|launch|trigger|flash|strobe|blackout|delete|remove|select|unselected|"

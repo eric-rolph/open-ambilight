@@ -70,7 +70,9 @@ export function detail(e: LibraryEntry, s: Show) {
       return (
         (v.zoom === undefined ? 'Rig angle' : v.zoom + '°') +
         ' · ' +
-        (v.gobo ? patterns[v.gobo] : 'Rig pattern')
+        (v.gobo ? patterns[v.gobo] : 'Rig pattern') +
+        (v.iris === undefined ? '' : ' · Iris ' + Math.round(v.iris * 100) + '%') +
+        (v.frost === undefined ? '' : ' · Frost ' + Math.round(v.frost * 100) + '%')
       );
   }
 }
@@ -100,7 +102,7 @@ export function libraryFields(s: Show, e: LibraryEntry, l: Layer) {
         '<small>Explicit paths move around a focus mark. House paths stay in the visualizer.</small>'
       );
     case 'beam':
-      return `<label class="lp-check"><input type="checkbox" id="lp-inherit" ${v.zoom === undefined ? 'checked' : ''}>Use fixture angle</label>${range('zoom', 'Angle', v.zoom ?? 12, 60, '°', 0.1, 2)}${select('gobo', 'Pattern', { inherit: 'Use fixture pattern', ...patterns }, v.gobo ?? 'inherit')}<small>The visualization uses generic optics. Check the channel mode for each fixture.</small>`;
+      return `<label class="lp-check"><input type="checkbox" id="lp-inherit" ${v.zoom === undefined ? 'checked' : ''}>Use fixture angle</label>${range('zoom', 'Angle', v.zoom ?? 12, 60, '°', 0.1, 2)}${select('gobo', 'Pattern', { inherit: 'Use fixture pattern', ...patterns }, v.gobo ?? 'inherit')}${(['iris', 'frost'] as const).map((k) => `<label class="lp-check"><input type="checkbox" id="lp-rig-${k}" ${v[k] === undefined ? 'checked' : ''}>Use fixture ${k}</label>${range(k, k === 'iris' ? 'Iris diameter' : 'Frost', v[k] ?? (k === 'iris' ? 1 : 0))}`).join('')}<small>Only mapped channels affect DMX. Check the fixture mode for physical limits.</small>`;
     case 'group':
       return `<label class="lp-field">Fixture numbers<textarea id="lp-mask" placeholder="1-8, 17, 25" rows="2">${esc(fixtureNumbers(v.mask!, s.fixtures))}</textarea></label>
       <div class="lp-row">${tap('readMask', 'Select these fixtures', 'Check', 'Set list', 'box')}${tap('emptyMask', 'Clear all members', 'CircleOff', 'None')}</div>
@@ -313,7 +315,12 @@ export function bindFields(
     else if (key === 'inherit') {
       if (el.checked) delete v.zoom;
       else v.zoom = +input('zoom').value;
-    } else if (['speed', 'phase', 'level', 'amount', 'travel', 'zoom'].includes(key)) {
+    } else if (key === 'rig-iris' || key === 'rig-frost') {
+      const prop = key === 'rig-iris' ? 'iris' : 'frost';
+      if (el.checked) delete v[prop];
+      else v[prop] = +input(prop).value;
+    } else if (['speed', 'phase', 'level', 'amount', 'travel', 'zoom', 'iris', 'frost'].includes(key)) {
+      if (key === 'iris' || key === 'frost') input('rig-' + key).checked = false;
       if (key === 'zoom') input('inherit').checked = false;
       Object.assign(v, { [key]: el.valueAsNumber });
     } else if (['gobo', 'signal', 'movement'].includes(key)) Object.assign(v, { [key]: el.value });

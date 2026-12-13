@@ -1,3 +1,4 @@
+import { beamInspector } from './beamInspector';
 import { colorInspector, colorStyle } from './arcLayers';
 import './inspectorTools.css';
 import {
@@ -84,7 +85,13 @@ export function rigPanel(show: Show, selected: string, expanded: Set<string>, fi
 }
 
 const phasers = Object.fromEntries(CONCERT_PHASERS.map((p) => [p.id, p.name.replace(/^[^a-zA-Z0-9]+/, '')]));
-export function layerPanel(l: Layer, idx: number, c: Cue, library: Show['library'] = []) {
+export function layerPanel(
+  l: Layer,
+  idx: number,
+  c: Cue,
+  library: Show['library'] = [],
+  fixtures: Fixture[] = [],
+) {
   const linked = library
     .map((entry, i) => ({ entry, i }))
     .filter(({ entry }) => l.links?.[entry.kind] === entry.id);
@@ -107,7 +114,7 @@ export function layerPanel(l: Layer, idx: number, c: Cue, library: Show['library
       ${l.effect !== 'solid' ? range('layer.speed', l.speed, 'Speed', 4, '×', 0, 0.05) + range('layer.spread', l.spread, 'Spread') : ''}
       <div class="labelrow">Blend mode ${select('layer.blend', blends, l.blend, 'Blend mode')}</div>
     </div>
-    <details class="optics" ${(l.movement && l.movement !== 'auto') || l.gobo || l.zoom ? 'open' : ''}>
+    <details class="optics" ${(l.movement && l.movement !== 'auto') || l.gobo || l.zoom || l.iris !== undefined || l.frost !== undefined ? 'open' : ''}>
       <summary>${icon('Spotlight')} Movement & optics</summary>
       <div class="props">
         <small>House paths preview audience beams. DMX holds the rig focus.</small>
@@ -115,7 +122,8 @@ export function layerPanel(l: Layer, idx: number, c: Cue, library: Show['library
         ${range('layer.travel', l.travel ?? 0.65, 'Travel')}
         ${range('layer.phase', l.phase ?? 0.55, 'Phase spread')}
         <div class="pair">${field('Pattern', select('layer.gobo', { inherit: 'Use rig', ...patterns }, l.gobo ?? 'inherit', 'Preview gobo'))}${field('Beam angle', select('layer.zoom', { inherit: 'Use rig', 3: '3° · Beam', 6: '6°', 10: '10°', 15: '15°', 20: '20°', 30: '30°', 45: '45°', 60: '60° · Wash', ...(l.zoom ? { [l.zoom]: l.zoom + '°' } : {}) }, l.zoom ?? 'inherit', 'Zoom angle'))}</div>
-        <small>Targets moving fixtures. Patterns are visual guides. Physical wheels use the reviewed channel map.</small>
+        ${beamInspector(fixtures, l)}
+        <small>Patterns are visual guides. Physical wheels use the reviewed channel map.</small>
       </div>
     </details>
     <div class="props modulation">
@@ -153,6 +161,7 @@ export function fixturePanel(f: Fixture, c: Cue) {
       ${btn('focusPoint', 'Scan', 'Aim at point', 'Focus this fixture or its group by stage coordinates', 'box')}
       ${range('fixture.zoom', f.zoom ?? (f.kind === 'spot' ? 20 : 9), 'Beam angle', 60, '°', 2, 1)}
       ${range('fixture.focusDistance', f.focusDistance ?? 0.5, 'Lens focus')}
+      ${beamInspector([f])}
       ${field('Preview pattern', select('fixture.gobo', patterns, f.gobo ?? 'open', 'Fixture gobo'))}
       ${btn('focus', aim === f ? 'Save' : 'RotateCcw', aim === f ? 'Store in ' + c.name : 'Use rig focus', 'Toggle per-cue focus', 'box')}`
             : ''

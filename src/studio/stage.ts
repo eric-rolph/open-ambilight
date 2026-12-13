@@ -508,10 +508,11 @@ export class Stage {
         let red = 0,
           green = 0,
           blue = 0;
-        for (const { b } of lamps) {
-          red += b[0];
-          green += b[1];
-          blue += b[2];
+        for (const { b, aim } of lamps) {
+          const throughput = clamp(aim.iris ?? 1) ** 2;
+          red += b[0] * throughput;
+          green += b[1] * throughput;
+          blue += b[2] * throughput;
         }
         const n = lamps.length;
         g.save();

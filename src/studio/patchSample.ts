@@ -54,6 +54,8 @@ export function previewCue(
     else {
       const aim = engine.outputAim.get(f.id)!;
       aim.zoom ??= f.zoom;
+      aim.iris ??= f.iris;
+      aim.frost ??= f.frost;
       aim.focusDistance ??= f.focusDistance;
     }
   }

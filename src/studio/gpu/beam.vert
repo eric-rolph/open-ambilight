@@ -3,9 +3,9 @@ layout(location=0) in vec4 source; // world origin, aperture
 layout(location=1) in vec4 direction; // unit axis, tan(half angle)
 layout(location=2) in vec4 power; // linear RGB, range in metres
 layout(location=3) in vec4 tangent; // gobo orientation, texture index
-layout(location=4) in vec2 optics; // lens defocus, normalized fixture gain
+layout(location=4) in vec3 optics; // lens defocus, normalized fixture gain, frost
 flat out vec4 src,axis,flux,pattern;
-flat out vec2 lens;
+flat out vec3 lens;
 out vec2 uv;
 void main() {
     src=source;axis=direction;flux=power;pattern=tangent;lens=optics;

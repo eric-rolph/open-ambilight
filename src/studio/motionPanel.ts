@@ -62,6 +62,7 @@ export function openChoreography(
   layerIndex: number | undefined,
   apply: (s: Show, i: number, j: number) => void,
   track: Track,
+  initialOptic?: 'iris' | 'frost',
 ) {
   if (!source.fixtures.length) throw Error('Add fixtures before scoring movement.');
   const events = new AbortController(),
@@ -116,7 +117,7 @@ export function openChoreography(
         ? layerIndex
         : leadOf(source.cues[index]),
     key = 0;
-  let axis: Parameter = 'level',
+  let axis: Parameter = initialOptic ?? 'level',
     copied: Choreography | undefined,
     job: AbortController | undefined;
   let original = false,
@@ -675,6 +676,8 @@ export function openChoreography(
     'shape climb 16 once 95\ncurve level 25 45 70 90 100\ncurve zoom 26 18 11 6 3',
     'shape release 8 once 95\ncurve phase 0 85 65 70 90',
     'shape spectrum 8 loop 90\ncurve level 100 70 95 60 100\ncurve spread 30 85 55 90 30',
+    'curve iris 12 16 28 57 100\ncurve frost 74 50 25 5 0',
+    'curve frost 0 18 75 18 0',
   ];
   examples.forEach((text, n) =>
     bind('sample' + (n + 1), () => {
@@ -869,7 +872,7 @@ export function openChoreography(
   resize.observe(q('graph'));
   view(false);
   refresh(true);
-  choose('shape');
+  choose(initialOptic ? 'key' : 'shape');
   redraw();
   sync();
   say('Drag a point to edit · Double-click to add · Space to play · Shift + arrows change cues');

@@ -57,7 +57,11 @@ function sameMode(a: Fixture, b: Fixture) {
     x.channels.every((ch, i) => {
       const other = y.channels[i];
       return (
-        ch.name === other.name && ch.role === other.role && ch.cell === other.cell && ch.value === other.value
+        ch.name === other.name &&
+        ch.role === other.role &&
+        ch.cell === other.cell &&
+        ch.value === other.value &&
+        JSON.stringify(ch.range) === JSON.stringify(other.range)
       );
     })
   );

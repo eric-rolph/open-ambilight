@@ -7,6 +7,8 @@ export const parameters = {
   level: ['Intensity', 0, 1, '#7de5d3'],
   travel: ['Travel', 0, 1, '#9eafff'],
   zoom: ['Zoom', 2, 60, '#ffba89'],
+  iris: ['Iris', 0, 1, '#f0d597'],
+  frost: ['Frost', 0, 1, '#7ad5fc'],
   spread: ['Spread', 0, 1, '#ef97be'],
   phase: ['Phase', 0, 1, '#c2a0ff'],
   hue: ['Hue', -180, 180, '#ebd375'],

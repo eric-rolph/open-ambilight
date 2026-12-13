@@ -251,14 +251,14 @@ function unpackRig(data: Rig): Fixture[] {
   for (const profile of data.profiles) {
     fields(profile, 'catalog manufacturer name mode cells panRange tiltRange channels');
     validatePersonality(profile);
-    for (const ch of profile.channels) fields(ch, 'role name value cell');
+    for (const ch of profile.channels) fields(ch, 'role name value cell range');
   }
   const used = new Set<number>();
   let expanded = 0;
   const fixtures = data.fixtures.map((f) => {
     fields(
       f,
-      'id name kind group ledCount x y width height rotation outputTarget dmxUniverse dmxChannel enabled optic zoom focusDistance gobo depth watts circuit cable focus profile pan tilt profileIndex mvr',
+      'id name kind group ledCount x y width height rotation outputTarget dmxUniverse dmxChannel enabled optic zoom iris frost focusDistance gobo depth watts circuit cable focus profile pan tilt profileIndex mvr',
     );
     const { profileIndex, ...rest } = f;
     if (profileIndex === undefined) return rest;
@@ -313,7 +313,7 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
     for (const l of c.layers) {
       fields(
         l,
-        'id name enabled target mask effect colors keepColor liveOverlay level speed spread signal amount blend phaser movement travel phase zoom gobo links point choreography',
+        'id name enabled target mask effect colors keepColor liveOverlay level speed spread signal amount blend phaser movement travel phase zoom iris frost gobo links point choreography',
       );
       if (l.point !== undefined) fields(l.point, 'x y depth');
       if (l.links !== undefined) fields(l.links, 'color move beam level group point');
@@ -350,7 +350,7 @@ function checkLibraryFields(library: LibraryEntry[] | undefined) {
     fields(entry, 'id name kind values');
     fields(
       entry.values,
-      'colors movement speed travel phase zoom gobo level signal amount target mask point',
+      'colors movement speed travel phase zoom iris frost gobo level signal amount target mask point',
     );
     if (entry.values.point !== undefined) fields(entry.values.point, 'x y depth');
   }

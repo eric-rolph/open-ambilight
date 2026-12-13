@@ -28,6 +28,8 @@ export type Revision = Partial<
     | 'spread'
     | 'amount'
     | 'zoom'
+    | 'iris'
+    | 'frost'
     | 'gobo'
   >
 > & {
@@ -43,13 +45,20 @@ const numbers = {
   spread: [0, 1],
   amount: [0, 1],
   zoom: [2, 60],
+  iris: [0, 1],
+  frost: [0, 1],
   fade: [0, 120],
   speedFactor: [0, 4],
   levelFactor: [0, 4],
 };
 const lists = { movement: moves, effect: effects, signal: signals, blend: blends, gobo: patterns };
 export function validateRevision(candidate: unknown): Revision {
-  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate) || !Object.keys(candidate).length)
+  if (
+    !candidate ||
+    typeof candidate !== 'object' ||
+    Array.isArray(candidate) ||
+    !Object.keys(candidate).length
+  )
     throw Error('No changes found. Try a palette, pattern or movement.');
   const edit: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(candidate)) {
@@ -83,6 +92,28 @@ export function validateRevision(candidate: unknown): Revision {
 export function changeLayer(layer: Layer, change: Revision): Layer {
   const { levelFactor, speedFactor, fade, ...overrides } = validateRevision(change);
   const result = { ...layer, ...overrides };
+  const keys = layer.choreography?.keys;
+  // An absolute beam edit replaces that single lane, including when the
+  // requested value equals its existing base. Preserve the other keyframes.
+  if (
+    layer.choreography &&
+    keys &&
+    keys.some(
+      (k) =>
+        (overrides.iris !== undefined && k.iris !== undefined) ||
+        (overrides.frost !== undefined && k.frost !== undefined),
+    )
+  ) {
+    result.choreography = {
+      ...layer.choreography,
+      keys: keys.map((key) => {
+        const next = { ...key };
+        if (overrides.iris !== undefined) delete next.iris;
+        if (overrides.frost !== undefined) delete next.frost;
+        return next;
+      }),
+    };
+  }
   if (levelFactor !== undefined) result.level = clamp(layer.level * levelFactor);
   if (speedFactor !== undefined) result.speed = clamp(layer.speed * speedFactor, 0, 4);
   return result;
@@ -136,10 +167,22 @@ function choose<T extends Record<string, string>>(s: string, list: T) {
 // The browser understands an explicit vocabulary. Unrecognized phrases never
 // call a remote service and the resulting property list always goes to review.
 export function parseRevision(text: string, layer: Layer): Revision {
-  const raw = text.trim().toLowerCase();
+  const raw = text
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/\biris diameter\b/g, 'iris')
+    .replace(/\b(?:fully )?open (?:the )?iris\b(?= (?:at |to |of )?[-+\d.])/g, 'iris')
+    .replace(/\b(?:fully )?open (?:the )?iris\b/g, 'iris 100%')
+    .replace(/\bclear (?:the )?(?:frost|diffusion)\b(?! (?:at |to |of )?[-+\d.])/g, 'frost 0%')
+    .replace(/(\d)\s+%/g, '$1%');
   if (/\b(?:not|except|without|don't|avoid|never|unless|exclude)\b/.test(raw))
     throw Error('Choose the scope below, then describe the changes in positive terms.');
-  if (/\b(?:intensity|level|travel|spread|amount|phase|speed|fade|zoom)\s*(?:to\s*)?-\s*\d/.test(raw))
+  if (
+    /\b(?:intensity|level|travel|spread|amount|phase|speed|fade|zoom|iris|frost|diffusion)\s*(?:(?:to|at|of)\s*)?-\s*\d/.test(
+      raw,
+    )
+  )
     throw Error('Enter positive values for lighting controls.');
   const s = clean(raw.replace(/\.(?=\s|$)/g, ' '));
   const edit: Revision = {};
@@ -170,7 +213,9 @@ export function parseRevision(text: string, layer: Layer): Revision {
   if (/\bchase\b/.test(s) && !edit.effect) edit.effect = 'pixels';
   if (/\b(pulse|pulsing)\b/.test(s)) edit.effect = 'pulse';
   if (/\bsolid\b/.test(s)) edit.effect = 'solid';
-  const texture = choose(s, patterns);
+  // "Iris" is also the legacy rings gobo. Keep direct aperture edits independent.
+  const patternWords = s.replace(/\biris(?: to| of| at)? (?=[\d.])/g, '');
+  const texture = choose(patternWords, patterns);
   if (texture && !(texture === 'bars' && !s.includes('gobo') && !s.includes('linear bars')))
     edit.gobo = texture;
   const blend = choose(s, blends);
@@ -186,6 +231,8 @@ export function parseRevision(text: string, layer: Layer): Revision {
     ['phase', 'phase'],
     ['travel', 'travel'],
     ['zoom|lens|beam angle', 'zoom'],
+    ['iris', 'iris'],
+    ['frost|diffusion', 'frost'],
     ['fade|crossfade', 'fade'],
     ['speed', 'speed'],
   ] as const) {
@@ -197,7 +244,11 @@ export function parseRevision(text: string, layer: Layer): Revision {
         .replace(/\b(half|double) (speed|brightness)\b/g, '')
         .replace(/\s+/g, ' '),
     );
-    if (m) edit[key] = Number(m[1]) / (m[2] ? 100 : 1);
+    if (m) {
+      const value = Number(m[1]);
+      const percentage = m[2] || ((key === 'iris' || key === 'frost') && value > 1);
+      edit[key] = value / (percentage ? 100 : 1);
+    }
   }
   const angle = raw.match(/(\d+(?:\.\d+)?)\s*(?:°|degrees?)/);
   if (angle) edit.zoom = Number(angle[1]);

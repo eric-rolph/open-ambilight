@@ -8,6 +8,21 @@ export type Camera = (x: number, y: number, z: number) => Pt;
 export type Lamp = { f: Fixture; p: Pt; b: Uint8Array; aim: Aim };
 const tau = Math.PI * 2;
 
+/** Common preview model for a variable iris followed by a diffusion filter.
+ * The iris crops the image at the gate. Frost scatters it into a wider cone
+ * and lowers its peak intensity. The extra spread is an estimate for lamps
+ * without measured filter curves. Neither parameter changes lens calibration.
+ */
+export function beamEnvelope(aim: Aim, zoom: number) {
+  const iris = clamp(aim.iris ?? 1);
+  const frost = clamp(aim.frost ?? 0);
+  const clear = Math.tan((zoom * Math.PI) / 360) * iris;
+  const tangent = iris ? clear + frost * 0.065 : 0;
+  // Attenuate highly diffused pinspots more than an already broad wash.
+  const gain = (iris * (2 - iris)) / (1 + frost * (0.4 + 1.9 / (1 + clear * 20)));
+  return { iris, frost, tangent, gain };
+}
+
 export function traceBeam(f: Fixture, v: Venue, aim: Aim) {
   const { ray, right, up } = axes(f, aim);
   const diagonal = Math.hypot(v.width, v.height, v.depth);
@@ -35,10 +50,11 @@ export function traceBeam(f: Fixture, v: Venue, aim: Aim) {
   }
   const end = along(f, v, ray, distance);
   const zoom = aim.zoom ?? lens(f);
-  const radius = 0.055 + distance * Math.tan((Math.PI * zoom) / 360);
+  const { iris, frost, tangent, gain } = beamEnvelope(aim, zoom);
+  const radius = 0.055 * iris + distance * tangent;
   const defocus =
     aim.focusDistance === undefined ? 0 : clamp(Math.abs(distance / diagonal - aim.focusDistance) * 4);
-  return { end, radius, distance, ray, right, up, surface, zoom, defocus };
+  return { end, radius, distance, ray, right, up, surface, zoom, defocus, iris, frost, gain };
 }
 type Trace = ReturnType<typeof traceBeam>;
 
@@ -99,7 +115,8 @@ function footprint(
   clip: Path2D,
   exposure: number,
 ) {
-  const { ray, right, up, radius, surface, end, defocus } = raycast;
+  const { ray, right, up, radius, surface, end, frost, gain } = raycast;
+  const defocus = raycast.defocus + (1 - raycast.defocus) * frost;
   if (!surface) return;
   const axis = (d: Point) => {
     const k = d[surface] / Math.max(0.22, ray[surface]);
@@ -116,7 +133,7 @@ function footprint(
   g.clip(clip);
   g.transform(a.x, a.y, b.x, b.y, q.x, q.y);
   const hasGobo = aim.gobo && aim.gobo !== 'open';
-  const strength = Math.min(1, exposure * (hasGobo ? 2.5 : 1)) * Math.sqrt(ray[surface]);
+  const strength = Math.min(1, exposure * (hasGobo ? 2.5 : 1)) * Math.sqrt(ray[surface]) * gain;
   const halo = g.createRadialGradient(0, 0, 0, 0, 0, 1.5);
   halo.addColorStop(0, color);
   halo.addColorStop(0.48 - 0.23 * defocus, color);
@@ -161,7 +178,7 @@ function shaft(
     return ((r.x - q.x) * dy - (r.y - q.y) * dx) / len;
   };
   const w = Math.max(u, Math.hypot(cross(right), cross(up)) * Math.max(1, radius));
-  const source = u * 2.5;
+  const source = u * 2.5 * trace.iris;
   g.save();
   g.translate(p.x, p.y);
   g.rotate(Math.atan2(dy, dx));
@@ -170,7 +187,7 @@ function shaft(
   grad.addColorStop(0.1, color);
   grad.addColorStop(1, 'transparent');
   g.fillStyle = grad;
-  const strength = exposure * clamp(Math.sqrt(10 / zoom), 0.43, 1.12);
+  const strength = exposure * clamp(Math.sqrt(10 / zoom), 0.43, 1.12) * trace.gain;
   const draw = (a: number, b: number, opacity: number) => {
     g.globalAlpha = Math.min(1, opacity * strength);
     g.beginPath();
@@ -181,7 +198,8 @@ function shaft(
     g.fill();
   };
   if (!dense) draw(-1.52, 1.52, 0.07);
-  draw(-1, 1, dense ? 0.38 : 0.25);
+  draw(-1, 1, (dense ? 0.38 : 0.25) * (1 - trace.frost * 0.7));
+  if (trace.frost) draw(-0.82, 0.82, trace.frost * 0.18);
   draw(-0.66, 0.66, 0.23);
   if (!dense) {
     draw(-0.37, 0.37, 0.17);
@@ -190,7 +208,7 @@ function shaft(
   if (aim.gobo && aim.gobo !== 'open') {
     for (let j = 0; j < 4; j++) {
       const offset = 0.8 * Math.sin((aim.rotation ?? 0) + (j * tau) / 4);
-      draw(offset - 0.062, offset + 0.062, 0.23);
+      draw(offset - 0.062, offset + 0.062, 0.23 * (1 - trace.frost));
     }
   }
   g.restore();
@@ -260,9 +278,13 @@ export function lightRig(
     const trace = traceBeam(f, v, aim);
     const { end } = trace;
     const q = P(end.x, end.y, end.depth);
-    const lit = !black && b[0] + b[1] + b[2] > 2;
+    const lit = !black && trace.iris > 0 && b[0] + b[1] + b[2] > 2;
     const color = 'rgb(' + b[0] + ',' + b[1] + ',' + b[2] + ')';
-    return { f, p, q, aim, trace, lit, color };
+    const lensColor =
+      trace.iris === 1
+        ? color
+        : 'rgb(' + b[0] * trace.iris + ',' + b[1] * trace.iris + ',' + b[2] * trace.iris + ')';
+    return { f, p, q, aim, trace, lit, color, lensColor };
   });
   g.save();
   g.globalCompositeOperation = 'lighter';
@@ -272,5 +294,5 @@ export function lightRig(
     if (fog) shaft(g, P, v, p, q, aim, color, trace, u, exposure, dense);
   }
   g.restore();
-  for (const { f, p, q, color, lit } of spots) hardware(g, f, p, q, color, lit, u, dense);
+  for (const { f, p, q, lensColor, lit } of spots) hardware(g, f, p, q, lensColor, lit, u, dense);
 }

@@ -26,7 +26,7 @@ export const attributes = {
   color: ['colors'],
   move: ['movement', 'speed', 'travel', 'phase'],
   level: ['level', 'signal', 'amount'],
-  beam: ['zoom', 'gobo'],
+  beam: ['zoom', 'gobo', 'iris', 'frost'],
   group: ['target', 'mask'],
   point: ['point'],
 } as const satisfies Record<LibraryKind, readonly (keyof Layer)[]>;
@@ -61,7 +61,10 @@ function validateValues(entry: LibraryEntry, fixtureIds: Set<string>) {
       );
     case 'beam':
       return (
-        (v.zoom === undefined || numberIn(v.zoom, 2, 60)) && (v.gobo === undefined || token(v.gobo, patterns))
+        (v.iris === undefined || numberIn(v.iris, 0, 1)) &&
+        (v.frost === undefined || numberIn(v.frost, 0, 1)) &&
+        (v.zoom === undefined || numberIn(v.zoom, 2, 60)) &&
+        (v.gobo === undefined || token(v.gobo, patterns))
       );
     case 'level':
       return numberIn(v.level, 0, 1) && token(v.signal, signals) && numberIn(v.amount, 0, 1);

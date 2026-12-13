@@ -8,6 +8,8 @@ export type Keyframe = {
   hue?: number;
   travel?: number;
   zoom?: number;
+  iris?: number;
+  frost?: number;
   phase?: number;
   spread?: number;
 };
@@ -19,6 +21,8 @@ const limits: Record<keyof ChoreographyValues, readonly [number, number]> = {
   hue: [-180, 180],
   travel: [0, 1],
   zoom: [2, 60],
+  iris: [0, 1],
+  frost: [0, 1],
   phase: [0, 1],
   spread: [0, 1],
 };
@@ -81,6 +85,8 @@ function atPosition(layer: Layer, at: number): ChoreographyValues {
     hue: 0,
     travel: layer.travel ?? 0.65,
     zoom: layer.zoom ?? 12,
+    iris: layer.iris ?? 1,
+    frost: layer.frost ?? 0,
     spread: layer.spread,
     phase: layer.phase ?? 0.55,
   };
@@ -109,10 +115,13 @@ export function sampleChoreography(layer: Layer, beat: number): ChoreographyValu
 export function resolveChoreography(source: Layer, beat: number) {
   const c = source.choreography!;
   const at = position(c, beat);
-  const { level, hue, travel, zoom, spread, phase } = atPosition(source, at);
+  const { level, hue, travel, zoom, iris, frost, spread, phase } = atPosition(source, at);
   const turns = (at / c.beats) * (source.speed === 0 ? 0 : Math.max(1, Math.round(source.speed)));
   const layer: Layer = { ...source, travel, spread, phase };
   if (c.keys.some((k) => k.zoom !== undefined)) layer.zoom = zoom;
+  // Unkeyed optics must not override fixture defaults or a lower layer's look.
+  if (c.keys.some((k) => k.iris !== undefined)) layer.iris = iris;
+  if (c.keys.some((k) => k.frost !== undefined)) layer.frost = frost;
   if (hue) layer.colors = source.colors.map((c) => shift(c, hue)) as Colors;
   return { layer, level, turns, progress: at / c.beats };
 }

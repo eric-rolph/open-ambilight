@@ -29,6 +29,9 @@ export const channelRoles = [
   'zoomFine',
   'focus',
   'focusFine',
+  'iris',
+  'frost',
+  'shutterOpen',
   'gobo',
   'wheel',
   'optic',
@@ -43,6 +46,8 @@ export interface Channel {
   cell?: number;
   /** Literal DMX byte for a reviewed fixed value or stationary optic. */
   value?: number;
+  /** One continuous optical function. DMX endpoints followed by normalized physical endpoints. */
+  range?: [number, number, number, number];
 }
 
 export interface Personality {
@@ -79,6 +84,8 @@ export const holdRoles = new Set<ChannelRole>([
   'zoomFine',
   'focus',
   'focusFine',
+  'iris',
+  'frost',
   'optic',
   'wheel',
   'gobo',
@@ -105,7 +112,22 @@ export function validatePersonality(p: Personality): void {
       throw Error(`Check the channel name and role at slot ${i + 1}.`);
     if (ch.cell !== undefined && (!cellRoles.has(ch.role) || !integer(ch.cell, 1, p.cells)))
       throw Error(`Check the cell number at slot ${i + 1}.`);
-    if (ch.value !== undefined && (!rawRoles.has(ch.role) || !integer(ch.value, 0, 255)))
+    if (ch.role === 'iris' || ch.role === 'frost') {
+      const v = ch.range;
+      if (
+        !Array.isArray(v) ||
+        v.length !== 4 ||
+        !integer(v[0], 0, 254) ||
+        !integer(v[1], v[0] + 1, 255) ||
+        ![v[2], v[3]].every((x) => Number.isFinite(x) && x >= 0 && x <= 1) ||
+        v[2] === v[3]
+      )
+        throw Error(`Check the continuous ${ch.role} range at slot ${i + 1}.`);
+    } else if (ch.range !== undefined) throw Error(`Unexpected optical range at slot ${i + 1}.`);
+    if (ch.role === 'shutterOpen') {
+      if (ch.value === undefined || !integer(ch.value, 1, 255))
+        throw Error(`Choose a verified steady-open value from 1–255 at slot ${i + 1}.`);
+    } else if (ch.value !== undefined && (!rawRoles.has(ch.role) || !integer(ch.value, 0, 255)))
       throw Error(`Use a fixed, wheel or gobo value from 0–255 at slot ${i + 1}.`);
     if (ch.role === 'fixed' && ch.value === undefined)
       throw Error(`Enter the reviewed fixed value at slot ${i + 1}.`);
@@ -158,7 +180,14 @@ export function applyPersonality(f: Fixture, p: Personality, enabled = false): F
           ? 'matrix'
           : 'strip'
         : 'spot';
-  const applied: Fixture = { ...f, kind, enabled, profile, ledCount: p.cells, personality: structuredClone(p) };
+  const applied: Fixture = {
+    ...f,
+    kind,
+    enabled,
+    profile,
+    ledCount: p.cells,
+    personality: structuredClone(p),
+  };
   if (stripOptic) applied.optic = stripOptic;
   else if (kind !== 'strip') delete applied.optic;
   return applied;

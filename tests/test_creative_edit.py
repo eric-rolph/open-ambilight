@@ -19,6 +19,16 @@ REQUEST = {"task": "revision", "brief": "25% dimmer on snare. Keep speed and pal
 
 
 class CreativeEditTests(unittest.TestCase):
+    @patch.object(ai, "_complete")
+    def test_normalized_aperture_and_diffusion(self, complete):
+        data = dict(REQUEST, current=dict(CURRENT, iris=.25, frost=.4), brief="Iris to 75%, frost to 0%")
+        complete.return_value = {"changes": ["iris 0.75", "frost 0"]}
+        self.assertEqual(ai.direct(data)["revision"], {"iris": .75, "frost": 0})
+        for wrong in ("iris 75", "frost 1.001", "iris -1"):
+            complete.return_value = {"changes": [wrong]}
+            with self.assertRaises(ai.ModelError):
+                ai.direct(data)
+
     @patch.object(ai, "HTTPConnection")
     def test_sparse_revision_uses_the_existing_local_model(self, connect):
         expected = {"levelFactor": .75, "signal": "snareOnset"}

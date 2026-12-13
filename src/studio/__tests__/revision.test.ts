@@ -5,6 +5,28 @@ import { validateShow } from '../model';
 
 describe('reviewable creative changes', () => {
   const l = makeLayer({ speed: 2, level: 0.8 });
+  it('separates iris diameter and ring gobos while parsing diffusion and fades', () => {
+    expect(parseRevision('Open the iris to 80%, diffusion 23.5%, fade 1.2s.', l)).toEqual({
+      iris: 0.8,
+      frost: 0.235,
+      fade: 1.2,
+    });
+    expect(parseRevision('Iris diameter 0%, frost 100%', l)).toEqual({ iris: 0, frost: 1 });
+    expect(parseRevision('Open iris, clear frost', l)).toEqual({ iris: 1, frost: 0 });
+    expect(parseRevision('gobo iris, iris 60%, frost 20%', l)).toEqual({
+      gobo: 'iris',
+      iris: 0.6,
+      frost: 0.2,
+    });
+    for (const phrase of [
+      'iris -1%',
+      'open the iris to -1%',
+      'iris diameter at -1',
+      'diffusion -5%',
+      'frost 101%',
+    ])
+      expect(() => parseRevision(phrase, l)).toThrow();
+  });
   it('handles units without leaking a neighboring number into a control', () => {
     expect(parseRevision('Teal and amber. 20% dimmer, half speed, 6° beams, fade 1.5s.', l)).toEqual({
       colors: ['#02d2bc', '#ff970f', '#02d2bc'],
