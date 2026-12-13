@@ -14,10 +14,13 @@ const num = (id: string, title: string, min = 0, max = 86400, v = min, step = 'a
 const file = (id: string, accept: string) => `<input id="rf-${id}" hidden type="file" accept="${accept}">`;
 export function refView(show: Show, ai: boolean) {
   const filmOptions = Object.fromEntries(Object.entries(films).map(([key, d]) => [key, d.name]));
+  const fixtureCount = show.fixtures.length + (show.fixtures.length === 1 ? ' fixture' : ' fixtures');
+  const suffix = ' · ' + fixtureCount;
+  const title = show.name.endsWith(suffix) ? show.name.slice(0, -suffix.length) : show.name;
   const cameras = Object.fromEntries(cameraAngles.map((a, i) => [i, a.name]));
   return `<div class="cm-head">
  <div class="cm-brand">${icon('Layers', 20)}<strong>Reference studio</strong></div>
- <div class="cm-show">${esc(show.name)}</div><span class="cm-bpm">${show.fixtures.length} fixtures</span>
+ <div class="cm-show">${esc(title)}</div><span class="cm-bpm">${fixtureCount}</span>
  <div class="cm-flex"></div>
  ${b('cm-undo', '', 'Undo2', '', 'Undo score edit') + b('cm-redo', '', 'Redo2', '', 'Redo score edit') + b('cm-download', '', 'Download', '', 'Download draft show') + b('cm-save', 'Apply', 'Check', 'cm-main', 'Apply to project') + b('cm-close', '', 'X', '', 'Close Reference studio')}
  </div>

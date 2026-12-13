@@ -37,6 +37,18 @@ it('keeps operator edits and identities when changing a label and palette', () =
   expect(changed.slice(1)).toEqual(live.slice(1));
   expect(show.cues.find((c) => c.id === changed[0].id)?.name).not.toBe('Opening');
 });
+it('keeps a locked look on its absolute GO after a new fade changes the preceding wait', () => {
+  const { live, study, rebuild, place } = sample();
+  study.frames[4].locked = true;
+  study.frames[3].design.fade = live[3].fade === 0 ? 0.1 : 0;
+  const changed = cuesInside(rebuild(), place);
+  expect(changed[3].time).not.toBe(live[3].time);
+  const { trigger, ...cue } = changed[4];
+  const { trigger: previous, ...original } = live[4];
+  expect(cue).toEqual(original);
+  expect(trigger).not.toEqual(previous);
+  expect(trigger).toEqual({ kind: 'time', value: +(cue.time - changed[3].time).toFixed(5) });
+});
 it('tracks a cue by its frame when changing fade or dropping another frame', () => {
   const { live, study, rebuild, place } = sample();
   study.frames[1].design.fade = 0;

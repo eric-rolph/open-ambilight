@@ -448,7 +448,16 @@ export function openReferenceStudio(
     const f = frame();
     say('rf-label', reader ? 'Local frame' : 'Light map · 6 × 4');
     say('rf-stamp', (reader ? 'Source ' : 'Frame ') + clock(f.source, true));
-    say('rf-change', f.cut ? 'Check camera cut' : f.locked ? 'Locked' : percent(f.visual.coverage) + ' lit');
+    say(
+      'rf-change',
+      f.cut
+        ? f.locked
+          ? 'Locked · Check cut'
+          : 'Check camera cut'
+        : f.locked
+          ? 'Locked'
+          : percent(f.visual.coverage) + ' lit',
+    );
     el('rf-change').classList.toggle('rf-warn', f.cut);
     say(
       'rf-detail',
@@ -470,9 +479,16 @@ export function openReferenceStudio(
     el('rf-settings').hidden = !reader;
     el('rf-crop').hidden = !reader;
     if (!reader) el('rf-map').innerHTML = map(f.visual);
+    const count = frames().length;
+    const locked = frames().filter((f) => f.locked).length;
+    const caption = linked ? 'Saved passage' : info ? info.place + ' · ' + info.resolution : 'Local score';
     say(
       'cm-description',
-      (info ? info.place + ' · ' + info.resolution : state.study.title) + ' · ' + frames().length + ' looks',
+      caption +
+        ' · ' +
+        count +
+        (count === 1 ? ' look' : ' looks') +
+        (locked ? ' · ' + locked + ' locked' : ''),
     );
   }
   function pick(j: number, locate = true) {
@@ -574,11 +590,11 @@ export function openReferenceStudio(
     say(
       'rf-impact',
       problem ||
-        (linked ? 'Update ' : 'Replace ') +
-          old.length +
-          ' main cues with ' +
+        (linked
+          ? 'Update '
+          : 'Replace ' + old.length + (old.length === 1 ? ' main cue with ' : ' main cues with ')) +
           frames().length +
-          ' looks from ' +
+          (frames().length === 1 ? ' look from ' : ' looks from ') +
           clock(start, true) +
           ' to ' +
           clock(start + length, true) +
@@ -660,7 +676,9 @@ export function openReferenceStudio(
       install(state, false);
       status(
         linked
-          ? 'Saved score reopened. Edit a look here or use AI to propose changes.'
+          ? 'Saved score reopened. Edit a look here or use ' +
+              (local ? 'AI' : 'Direct') +
+              ' to propose changes.'
           : 'Select a look to edit. Measure compares the original and draft at each frame.',
       );
     } catch (e) {
