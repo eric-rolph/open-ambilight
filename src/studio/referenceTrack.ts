@@ -1,3 +1,4 @@
+import { sampleTime, showTime } from './referenceTiming';
 import { validVisual, type Sample } from './referenceMetrics';
 import type { Study, StudyFrame, Placement } from './referenceScore';
 
@@ -114,7 +115,7 @@ export function reviewTrack(study: Study, place: Placement): SpanSample[] {
     return {
       index,
       point: p,
-      at: +(place.start + (p.time * place.length) / study.length).toFixed(5),
+      at: showTime(study, place, sampleTime(study, p.time)),
       key,
       incoming,
       safe: !reason,

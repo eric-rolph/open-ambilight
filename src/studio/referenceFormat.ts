@@ -1,3 +1,4 @@
+import { arrival, musicLabels } from './referenceTiming';
 import { validVisual } from './referenceMetrics';
 import { maxScoreSize, readObservations, trackStudy } from './referenceTrack';
 import type { Design } from './referenceDirector';
@@ -54,7 +55,8 @@ export function readStudy(text: string): Study {
     !bounded(s.length, 86400, 0.05)
   )
     invalid();
-  let last = -1;
+  let last = -1,
+    destination = -1;
   const frames = s.frames.map((f, j) => {
     const d = f?.design;
     if (
@@ -71,6 +73,15 @@ export function readStudy(text: string): Study {
       f.time >= s.length ||
       (j === 0 ? f.time !== 0 : f.time - last < 0.01 - 1e-8) ||
       !bounded(f.source, 86400) ||
+      (f.arrival !== undefined && !bounded(f.arrival, s.length)) ||
+      arrival(f) >= s.length ||
+      (j === 0 ? arrival(f) !== 0 : arrival(f) <= destination) ||
+      (f.music !== undefined &&
+        (!f.music ||
+          f.arrival === undefined ||
+          typeof f.music.kind !== 'string' ||
+          !Object.hasOwn(musicLabels, f.music.kind) ||
+          !bounded(f.music.confidence, 1))) ||
       typeof d.style !== 'string' ||
       !Object.hasOwn(styles, d.style) ||
       !str(d.reason, 500) ||
@@ -89,6 +100,7 @@ export function readStudy(text: string): Study {
     )
       invalid();
     last = f.time;
+    destination = arrival(f);
     const { label, source, time, locked, cut, visual, colors } = f;
     const { style, reason, gain, fade, travel, zoom } = d;
     return {
@@ -99,6 +111,8 @@ export function readStudy(text: string): Study {
       cut,
       visual,
       colors,
+      ...(f.arrival !== undefined ? { arrival: f.arrival } : {}),
+      ...(f.music ? { music: { kind: f.music.kind, confidence: f.music.confidence } } : {}),
       ...(f.contrast !== undefined ? { contrast: f.contrast } : {}),
       ...(f.shape ? { shape: { curve: f.shape.curve, wave: f.shape.wave, stagger: f.shape.stagger } } : {}),
       design: { style, reason, gain, fade, travel, zoom },

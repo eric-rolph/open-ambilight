@@ -11,6 +11,7 @@ import {
   groups,
   roles,
 } from './model';
+import { frameTimes, type MusicMark } from './referenceTiming';
 import { mergePassage, type LinkedPassage } from './referenceMerge';
 import { makeLayer } from './presets';
 import { interpret, type Shot, type Design } from './referenceDirector';
@@ -37,6 +38,9 @@ export function referenceTransition(shape?: FadeShape): Transition | undefined {
 
 export type Genre = 'concert' | 'theatre';
 export type StudyFrame = Shot & {
+  /** Destination in score seconds. Source sample time remains immutable. */
+  arrival?: number;
+  music?: MusicMark;
   label: string;
   source: number;
   design: Design;
@@ -252,17 +256,7 @@ export function paintReference(show: Show, frame: StudyFrame, genre: Genre): Pic
   return { layers, focus };
 }
 
-/** The reference time is the end of the fade. The first look cuts at the
- * insertion point. The next cue cannot start before the previous sample. */
-export function frameTimes(study: Study, place: Placement) {
-  const scale = place.length / study.length;
-  return study.frames.map((f, j) => {
-    const at = round(place.start + f.time * scale);
-    const gap = j ? (f.time - study.frames[j - 1].time) * scale : 0;
-    const fade = round(Math.min(f.design.fade, Math.max(0, gap - 0.025)));
-    return { at, go: round(at - fade), fade };
-  });
-}
+export { frameTimes } from './referenceTiming';
 
 /** Keep a separate identity table per draft. Source time identifies the look,
  * and the patch mask identifies its layer, even when its fade moves the GO. */
@@ -328,6 +322,12 @@ function buildStudy(
   const times = frameTimes(study, place);
   if (times.some(({ go }, k) => go >= end || (k && go - times[k - 1].go < 0.01 - 1e-8)))
     throw Error('Allow more time between looks.');
+  if (
+    study.genre === 'concert' &&
+    study.frames.some((f) => f.arrival !== undefined) &&
+    times.some(({ go }, i) => i && go - times[i - 1].go < 0.05 - 1e-7)
+  )
+    throw Error('Allow 50 ms between timed concert cues after alignment.');
   const keep = show.cues.filter((c) => c.time < place.start || c.time >= end);
   const removed = show.cues.filter((c) => c.time >= place.start && c.time < end);
   if (removed.some((c) => c.arc?.locked))
