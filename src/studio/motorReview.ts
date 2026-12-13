@@ -16,27 +16,40 @@ function worse(a: TravelCheck, b: TravelCheck) {
   );
 }
 
-export function reviewMoves(before: Landing[], after: Landing[]): MotorReview {
-  const improved: number[] = [],
-    conflicts: number[] = [];
+/** Physical fixture ordinals per native cue. An improvement on one yoke
+ * cannot excuse drift on another, or drift on its own second axis. */
+export function reviewMotors(before: Landing[], after: Landing[]) {
   const rows = new Map(after.map((r) => [r.index, r]));
   if (rows.size !== after.length || before.length !== after.length)
     throw Error('Cue coverage changed. Rehearse the draft again.');
+  const details = new Map<number, { improved: Set<number>; conflicts: Set<number> }>();
   for (const a of before) {
     const b = rows.get(a.index);
     if (!b || a.go !== b.go || a.at !== b.at || a.checks.length !== b.checks.length)
       throw Error('Arrival coverage changed. Rehearse the draft again.');
+    if (details.has(a.index)) throw Error('Cue coverage changed. Rehearse the draft again.');
     const motors = new Map(b.checks.map((r) => [r.fixture, r]));
-    let better = false,
-      risk = false;
+    const improved = new Set<number>(),
+      conflicts = new Set<number>();
     for (const f of a.checks) {
       const next = motors.get(f.fixture);
       if (!next) throw Error('Motor coverage changed. Rehearse the draft again.');
-      if (worse(f, next)) risk = true;
-      if (f.issue && (!next.issue || next.lag < f.lag - 0.05 || next.late < f.late - 0.00001)) better = true;
+      motors.delete(f.fixture);
+      if (worse(f, next)) conflicts.add(f.fixture);
+      else if (f.issue && (!next.issue || next.lag < f.lag - 0.05 || next.late < f.late - 0.00001))
+        improved.add(f.fixture);
     }
-    if (risk) conflicts.push(a.index);
-    else if (better) improved.push(a.index);
+    details.set(a.index, { improved, conflicts });
+  }
+  return details;
+}
+
+export function reviewMoves(before: Landing[], after: Landing[]): MotorReview {
+  const improved: number[] = [],
+    conflicts: number[] = [];
+  for (const [index, review] of reviewMotors(before, after)) {
+    if (review.conflicts.size) conflicts.push(index);
+    else if (review.improved.size) improved.push(index);
   }
   return { improved, conflicts };
 }
