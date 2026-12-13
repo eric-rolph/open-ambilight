@@ -5,6 +5,7 @@ Run after npm run build with Python Playwright and Chrome or Playwright WebKit.
     python scripts/smoke_gpu.py --screenshots work/stage --min-fps 50
     python scripts/smoke_gpu.py --amd-vulkan --viewport 1280x800 --dpr 2
     python scripts/smoke_gpu.py --sync --amd-vulkan --viewport 1280x800 --dpr 2
+    python scripts/smoke_gpu.py --arc --amd-vulkan --viewport 1280x800 --dpr 2
     python scripts/smoke_gpu.py --timing --amd-vulkan --viewport 1500x940
     python scripts/smoke_gpu.py --browser webkit --viewport 1280x800 --dpr 2
     python scripts/smoke_gpu.py --baseline
@@ -30,6 +31,8 @@ from playwright.sync_api import sync_playwright
 
 DIST = Path(__file__).resolve().parents[1] / "dist"
 SHOWS = (("default", ""), ("festival", "?show=festival&at=39"))
+DROP_PANELS = {"sync": "tc", "arc": "arc"}
+DROP_CUES = ((8, "Electric dawn", 45.0), (17, "Gold release", 105.0))
 TIMING_CUES = (
     {"index": 3, "name": "Crossing lines", "time": 15.0},
     {"index": 13, "name": "A second voice", "time": 82.5},
@@ -50,23 +53,23 @@ RENDERER = """() => {
 
 # One in-page loop avoids round-trip latency and leaves screenshots, layout
 # queries and readbacks outside the measurement window.
-MEASURE = """({warmup, seconds, timing, sync}) => new Promise((resolve, reject) => {
+MEASURE = """({warmup, seconds, timing, drop}) => new Promise((resolve, reject) => {
   const ready = performance.now() + warmup*1000;
   const limit = setTimeout(() => reject(Error('Animation timed out')), (warmup+seconds+15)*1000);
   const raf = [], render = [], reported = [];
   let start, last, firstCount, lastCount, lastRender, nextReport, startTime, cue;
-  let seek = !!timing || !!sync;
-  const clock = () => document.querySelector(sync ? '#cm-time' : '#time').textContent;
-  const look = () => sync ? document.querySelector('#cm-name').textContent
+  let seek = !!timing || !!drop;
+  const clock = () => document.querySelector(drop ? '#cm-time' : '#time').textContent;
+  const look = () => drop ? document.querySelector('#cm-name').textContent
                          : document.querySelector('#lanes .clip.selected')?.title;
   function sample(now) {
     if (now < ready) return requestAnimationFrame(sample);
     if (seek) {
       // Warmed the same look. Rewind it, then ignore the seek and first
       // few frames before taking the counter baseline on the new clock.
-      if (sync) {
+      if (drop) {
         const scrub = document.querySelector('#cm-scrub');
-        scrub.value = sync.time;
+        scrub.value = drop.time;
         scrub.dispatchEvent(new Event('input'));
         document.querySelector('#cm-play').click();
       } else document.querySelectorAll('#lanes .clip')[timing.index].click();
@@ -77,14 +80,14 @@ MEASURE = """({warmup, seconds, timing, sync}) => new Promise((resolve, reject) 
     const count = Number(badge.dataset.frames);
     if (start === undefined) {
       startTime = clock();
-      if (timing || sync) {
+      if (timing || drop) {
         const [m,s] = startTime.split(':').map(Number);
-        if (60*m + s < (timing || sync).time + 0.15) return requestAnimationFrame(sample);
+        if (60*m + s < (timing || drop).time + 0.15) return requestAnimationFrame(sample);
       }
       start = lastRender = nextReport = now;
       // The rolling badge is refreshed once a second. Skip readings that
       // could include frames submitted before the transition was sampled.
-      if (timing || sync) nextReport += 2000;
+      if (timing || drop) nextReport += 2000;
       firstCount = lastCount = count;
       cue = look();
     } else {
@@ -210,13 +213,26 @@ def run_show(browser, site, name, query, args):
         page.goto(site + query)
         if name == "timing":
             verify_timing_show(page)
-        if name == "sync":
+        panel = DROP_PANELS.get(name)
+        if panel:
             with page.expect_download() as draft:
                 page.locator("#cm-download").click()
             show = json.loads(draft.value.path().read_text(encoding="utf-8-sig"))
-            require(len(show["fixtures"]) == 400 and show["take"] and show["effects"], "Incomplete sync study")
-            page.locator("#tc-replay").check()
-            page.locator("#tc-loop").select_option("song")
+            require(len(show["fixtures"]) == 400 and show["take"] and show["effects"],
+                    f"Incomplete {name} study")
+            for i, title, at in DROP_CUES:
+                cue = show["cues"][i]
+                require(cue["name"] == title and cue["time"] == at, f"Expected {title} at {at}s")
+                if name == "arc":
+                    require(cue.get("arc", {}).get("shape") == "strike",
+                            f"Expected a scored Song arc impact on {title}")
+            if name == "arc":
+                page.locator("#arc-music").click()
+            page.locator(f"#{panel}-replay").check()
+            if name == "arc":
+                page.locator("#arc-adjust").click()
+                page.locator("#arc-adjust-panel").wait_for(state="visible")
+            page.locator(f"#{panel}-loop").select_option("song")
             page.locator("#cm-play").click()
         if name in ("motion", "timing"):
             page.locator('#cm-close').click()
@@ -252,12 +268,11 @@ def run_show(browser, site, name, query, args):
         first = first_cue = None
         for index, phase in enumerate(("opening", "finale")):
             target = TIMING_CUES[index] if name == "timing" else None
-            sync = None
-            if name == "sync":
-                cue_index = (8, 17)[index]
-                cue = show["cues"][cue_index]
-                sync = {"time": cue["time"], "name": cue["name"]}
-                page.locator("#tc-event").select_option(str(cue_index))
+            drop = None
+            if panel:
+                cue_index, title, at = DROP_CUES[index]
+                drop = {"time": at, "name": title}
+                page.locator(f"#{panel}-event").select_option(str(cue_index))
                 page.locator("#cm-play").click()
             elif target:
                 phase = f"cue-{target['index'] + 1:02d}"
@@ -268,10 +283,10 @@ def run_show(browser, site, name, query, args):
                 # Use the wide second drop clip to avoid a short clip's trim handle.
                 (clips.nth(17) if name in ("touring", "motion") else clips.last).click()
             data = page.evaluate(MEASURE, {"seconds": args.seconds, "warmup": args.warmup,
-                                           "timing": target, "sync": sync})
-            if sync:
-                require(data["cue"] == sync["name"] == data["endCue"], "Sample left the selected sync cue")
-                require(page.locator("#tc-replay").is_checked(), "Recorded actions were disabled")
+                                           "timing": target, "drop": drop})
+            if drop:
+                require(data["cue"] == drop["name"] == data["endCue"], f"Sample left the selected {name} cue")
+                require(page.locator(f"#{panel}-replay").is_checked(), "Recorded actions were disabled")
             label = f"{name}-{phase}"
             require(data["startTime"] != data["endTime"] and data["reported"], f"{label}: playback stalled")
             require(data["cue"] and data["cue"] != first_cue, f"{label}: expected a different active cue")
@@ -330,6 +345,7 @@ def main():
     scenes.add_argument("--motion", action="store_true", help="Benchmark the 400-fixture choreography show")
     scenes.add_argument("--timing", action="store_true", help="Measure two active 400-fixture split fades")
     scenes.add_argument("--sync", action="store_true", help="Measure two Timecode Studio drops with playbacks")
+    scenes.add_argument("--arc", action="store_true", help="Measure two 400-fixture Song arc drops with playbacks")
     scenes.add_argument("--touring", action="store_true", help="Benchmark the 400-fixture touring patch only")
     parser.add_argument("--baseline", action="store_true", help="Permit a legacy 2D canvas or missing counter")
     devices = parser.add_mutually_exclusive_group()
@@ -340,7 +356,7 @@ def main():
     args = parser.parse_args()
     if args.seconds is None:
         args.seconds = 3.2 if args.timing else 3.5
-    if args.sync and not 2.1 <= args.seconds <= 6.5:
+    if (args.sync or args.arc) and not 2.1 <= args.seconds <= 6.5:
         parser.error("Use 2.1–6.5 seconds to stay within the drop.")
     if args.timing and not 2.1 <= args.seconds <= 3.2:
         parser.error("Use 2.1–3.2 seconds for an active split fade with independent badge telemetry.")
@@ -376,8 +392,9 @@ def main():
                 shows = (("touring", "?show=patch&at=40"),) if args.touring else SHOWS
                 if args.motion:
                     shows = (("motion", "?show=motion&at=40"),)
-                if args.sync:
-                    shows = (("sync", "?show=sync&cue=9"),)
+                if args.sync or args.arc:
+                    study = "arc" if args.arc else "sync"
+                    shows = ((study, f"?show={study}&cue=9"),)
                 if args.timing:
                     shows = (("timing", "?show=timing&cue=4"),)
                 for name, query in shows:

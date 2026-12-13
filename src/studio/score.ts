@@ -1,5 +1,6 @@
 import { clamp, effects, roles, type Layer, type Cue, type Colors, type Fixture, uid } from './model';
 import type { StageGroupRole } from '../types';
+import { performMoment } from './arcDesign';
 import { makeLayer } from './presets';
 import { harmony, hue, pigment, shift, type Rule } from './harmony';
 import { leadOf, scoreFigure } from './figures';
@@ -261,6 +262,7 @@ export type Direction = {
   style: Style;
   rule: 'auto' | Rule;
   quality: 'quick' | 'deep' | 'offline';
+  articulation?: 'song' | 'sections';
   contrast: number;
   motion: number;
   rainbow: 'story' | 'peaks' | 'finale' | 'none';
@@ -269,6 +271,7 @@ export const initialDirection: Direction = {
   style: 'prism',
   rule: 'auto',
   quality: 'quick',
+  articulation: 'song',
   contrast: 0.78,
   motion: 1,
   rainbow: 'story',
@@ -400,6 +403,14 @@ export function orchestrate(
       0.42,
       'normal',
     );
+  // Give the aerial bank a continuous color underneath the moving pattern.
+  // Separate its body from the kick chase so a dark gap in the chase doesn't
+  // erase the shape of the entire fan. Leave solo rigs and rests untouched.
+  const aerial = 'Aerial color';
+  if (!hush && !soft && real.length > 1 && real.includes('truss')) {
+    const strength = scene === 'finale' ? 0.97 : isHit ? 0.83 : lift ? 0.58 : 0.39;
+    put(aerial, 'truss', 'solid', edge, strength, 0.5, 'bass', isHit ? 0.14 : 0.3);
+  }
   const primary = look.effect;
   if (hush) {
     put('Hold the line', front, primary, back, 0.97, 0.4, 'off', 0);
@@ -489,6 +500,7 @@ export function orchestrate(
   // second phrase. The break pulls back to the stage before a wider return.
   if (!soft && !hush && dir.motion > 0) {
     for (const l of layers) {
+      if (l.name === aerial) continue;
       const top = l.target === 'truss',
         side = l.target === 'wings';
       if (!top && !side && !(l.target === 'floor' && isHit)) continue;
@@ -522,12 +534,13 @@ export function orchestrate(
   if (dir.motion > 0) {
     layers.forEach((layer) => {
       const lead = /^(Lead|Gather) ·/.test(layer.name);
-      if (layer.name === 'Shadow' || layer.name === 'High sparks') return;
+      if (layer.name === 'Shadow' || layer.name === 'High sparks' || layer.name === aerial) return;
       const depth = clamp((0.48 + dir.contrast * 0.45) * Math.min(1, dir.motion));
       layer.choreography = scoreFigure(layer, scene, length, lead, family ?? repeat, depth);
     });
   }
   const cue: Cue = {
+    arc: performMoment(m, repeat, length, dir.contrast),
     name: look.name,
     time: m.time,
     id: uid(),

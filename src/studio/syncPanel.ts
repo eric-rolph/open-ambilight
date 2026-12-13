@@ -1027,7 +1027,8 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
     'cancel',
     (e) => {
       e.preventDefault();
-      close();
+      if (drag) finish(true);
+      else close();
     },
     { signal },
   );

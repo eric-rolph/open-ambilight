@@ -107,6 +107,14 @@ const groups: { name: string; items: Command[] }[] = [
     name: 'Run & exchange',
     items: [
       [
+        'arc',
+        'ChartSpline',
+        'Song arc',
+        'Shape every entrance to the music',
+        'A',
+        'energy lighting music detector structure palette lock ai drawing',
+      ],
+      [
         'sync',
         'AudioWaveform',
         'Timecode Studio',
@@ -168,6 +176,14 @@ const groups: { name: string; items: Command[] }[] = [
   {
     name: 'Practice shows',
     items: [
+      [
+        'arcDemo',
+        'ChartSpline',
+        'Song arc',
+        'Score every entrance',
+        '',
+        'demo story analysis music lighting',
+      ],
       ['syncDemo', 'AudioWaveform', 'Timecode', 'Line up the drop', '', 'ltc clock'],
       ['timingDemo', 'Rows3', 'Fades', 'Festival cue timing', '', 'demo fade timing'],
       ['motionDemo', 'Activity', 'Festival drop', '400 fixtures', '', 'demo choreography stage'],

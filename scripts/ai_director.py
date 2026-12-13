@@ -391,6 +391,12 @@ def _sketch(prompt):
 
 
 def direct(data):
+    if isinstance(data, dict) and data.get("task") == "arc":
+        if __package__:
+            from .arc_plan import suggest_arc
+        else:
+            from arc_plan import suggest_arc
+        return suggest_arc(data, MODEL, _complete, ModelError)
     if isinstance(data, dict) and data.get("task") == "plan":
         if __package__:
             from .show_plan import suggest_plan

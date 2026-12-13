@@ -11,6 +11,7 @@ import {
   initialDirection,
   musicScore,
   orchestrate,
+  sceneNames,
   stageMap,
   styles,
   validateConcept,
@@ -26,43 +27,13 @@ type ClockInfo = {
   duration?: number;
   playing?: boolean;
 };
-export async function localRequest(route: 'track' | 'direct', body: object, abort: AbortSignal) {
-  if (!isLauncher()) throw Error('Open Studio with the Windows launcher for the local model.');
-  const signal = AbortSignal.any([abort, AbortSignal.timeout(route === 'direct' ? 150000 : 3300)]);
-  const request = {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Studio-Input': 'director' },
-    body: JSON.stringify(body),
-    signal,
-    cache: 'no-store' as const,
-  };
-  for (let attempt = 0; ; attempt++) {
-    const r = await fetch('http://127.0.0.1:5193/api/' + route, request);
-    const data = await r.json();
-    // A canceled score may still be finishing on the GPU. Only the current
-    // request may wait for the slot. A new source cancels this timer too.
-    if (route === 'direct' && r.status === 429 && attempt < 45) {
-      signal.throwIfAborted();
-      await new Promise<void>((resolve, reject) => {
-        const cancel = () => {
-          clearTimeout(timer);
-          reject(signal.reason);
-        };
-        const timer = setTimeout(
-          () => {
-            signal.removeEventListener('abort', cancel);
-            resolve();
-          },
-          Math.min(1750, 350 + attempt * 200),
-        );
-        signal.addEventListener('abort', cancel, { once: true });
-      });
-      continue;
-    }
-    if (!r.ok || data?.error) throw Error(data?.error || 'Local model unavailable.');
-    return data;
-  }
-}
+import { localRequest } from './directorRequest';
+export { localRequest } from './directorRequest';
+import { aiArc } from './arcPlan';
+import { LiveArc } from './arcLive';
+import { scanArc, type ArcEvidence } from './arcMusic';
+import type { ArcLook } from './arcLook';
+import { type ArcStyle } from './arcDesign';
 
 const plans = new Map<string, Concept>();
 const memory = new Map<string, Moment[]>();
@@ -88,6 +59,7 @@ export class Director {
   problem = '';
   scanIssue = '';
   held = false;
+  listMode: 'cues' | 'looks' = 'cues';
   listener = new Listener();
   pointer = 0;
   seconds = 0;
@@ -122,7 +94,104 @@ export class Director {
   private responseDrawn = false;
   private startedAt = 0;
   private recorded = new WeakMap<Moment, Cue>();
+  private liveArc?: LiveArc;
   private version = 0;
+  private readings?: { rows: Moment[]; data: ArcEvidence[]; bpm: number };
+  private decisions?: Map<Moment, ArcLook>;
+  arcStory = '';
+  get scoringFile() {
+    return (
+      !!this.map &&
+      this.audio.source === 'file' &&
+      this.automatic &&
+      this.direction.articulation !== 'sections'
+    );
+  }
+  get canStop() {
+    return !!this.job && !!this.writing && !this.writing.signal.aborted && this.job !== 'Scanning the track';
+  }
+  stopScoring() {
+    if (!this.canStop) return;
+    this.writing?.abort();
+    this.planAt = 0;
+    this.job = '';
+    this.problem = 'Stopped scoring. The last complete looks are still available.';
+    this.redraw();
+  }
+  /** Build the phrase palette first, then stage one atomic per-cue revision.
+   * Neither a partly completed batch nor a stale scan can replace the playing score. */
+  private async setConcept(concept: Concept, signal: AbortSignal) {
+    if (signal.aborted) return;
+    if (!this.scoringFile || !this.map || !this.audio.fileBuffer) {
+      this.concept = concept;
+      this.decisions = undefined;
+      this.arcStory = '';
+      this.job = '';
+      this.rebuild();
+      return;
+    }
+    this.job = 'Reading individual cues';
+    const prior = this.decisions;
+    // Let the first section design play while the model works. When retrying
+    // a finished score, keep the entire previous performance playing instead.
+    if (!prior) {
+      this.concept = concept;
+      this.rebuild();
+    } else this.redraw();
+    const rows = this.map.moments;
+    const cues = prior ? stageMap(this.map, concept, this.direction, this.available) : this.cues;
+    const s = { ...this.show, cues, bpm: this.bpm, beatOffset: this.map.offset, duration: this.duration };
+    try {
+      if (this.readings?.rows !== rows || this.readings.bpm !== s.bpm) {
+        const data = await scanArc(this.audio.fileBuffer, s, signal);
+        if (signal.aborted || rows !== this.map?.moments) return;
+        this.readings = { rows, data, bpm: s.bpm };
+      }
+      const style: ArcStyle = (
+        {
+          prism: 'festival',
+          candy: 'spectrum',
+          nocturne: 'noir',
+          velvet: 'intimate',
+          chrome: 'pulse',
+          ice: 'noir',
+          lagoon: 'tide',
+          inferno: 'festival',
+        } as const
+      )[this.direction.style];
+      const story =
+        this.brief.trim() ||
+        'Score the song in the style of ' +
+          styles[this.direction.style] +
+          '. Vary the motion with the percussion and connect repeated melodies. ' +
+          concept.story;
+      const plan = await aiArc(
+        s,
+        this.readings.data,
+        rows.map((_, i) => i),
+        style,
+        story,
+        signal,
+        (n, count) => {
+          this.job = 'Directing cues · ' + n + ' / ' + count;
+          this.redraw();
+        },
+      );
+      if (signal.aborted || rows !== this.map?.moments) return;
+      this.concept = concept;
+      this.decisions = new Map(rows.map((m, i) => [m, plan.show.cues[i].arc!]));
+      this.arcStory = plan.story;
+      this.job = '';
+      this.rebuild();
+    } catch (e) {
+      if (signal.aborted) return;
+      this.job = '';
+      this.problem =
+        (prior ? 'Previous score retained. ' : 'Section looks retained. ') +
+        (e instanceof Error ? e.message.slice(0, 135) : 'Per-cue scoring was unavailable.');
+      this.redraw();
+    }
+  }
   get revision() {
     return this.version;
   }
@@ -210,7 +279,8 @@ export class Director {
       this.map = demoMap(show.duration, audio.bpm);
       this.concept = this.browserScore();
       this.rebuild();
-      this.planAt = 1;
+      // Leave time to choose a real recording before reserving the model for a demo.
+      this.planAt = performance.now() + 1700;
     } else if (audio.fileBuffer) {
       this.job = 'Scanning the track';
       void this.file(audio.fileBuffer);
@@ -280,6 +350,7 @@ export class Director {
         this.memoryKey = identity;
         this.scoreStamp = 0;
         if (this.memoryKey) this.replay = [...(memory.get(this.memoryKey) ?? [])];
+        if (changed || newClock) this.liveArc?.reset();
         this.rows = changed || newClock ? [] : this.rows.filter((row) => row.time < this.seconds - 0.05);
         this.held = false;
         this.occurrence = 0;
@@ -316,6 +387,10 @@ export class Director {
       this.synced = false;
       this.redraw();
     }
+  }
+  toggleList(mode: 'cues' | 'looks') {
+    this.listMode = mode;
+    this.redraw();
   }
   private requestKey() {
     return JSON.stringify([
@@ -362,9 +437,7 @@ export class Director {
     const key = this.requestKey();
     const cached = plans.get(key);
     if (cached) {
-      this.concept = cached;
-      this.job = '';
-      this.rebuild();
+      await this.setConcept(cached, signal);
       return;
     }
     this.job = develop ? 'Scoring the return' : 'Composing locally';
@@ -408,9 +481,7 @@ export class Director {
         return;
       }
       remember(plans, key, concept);
-      this.concept = concept;
-      this.job = '';
-      this.rebuild();
+      await this.setConcept(concept, signal);
     } catch (e) {
       if (signal.aborted || this.abort.signal.aborted) return;
       this.job = '';
@@ -422,6 +493,8 @@ export class Director {
     }
   }
   styleChanged() {
+    this.decisions = undefined;
+    this.arcStory = '';
     this.setEngine();
     this.writing?.abort();
     this.concept = this.browserScore();
@@ -434,6 +507,49 @@ export class Director {
     if (this.map) {
       this.moments = this.map.moments;
       this.cues = stageMap(this.map, this.concept, this.direction, this.available);
+      const counts = new Map<Scene, number>();
+      if (this.decisions)
+        this.cues.forEach((c, i) => {
+          const moment = this.moments[i],
+            look = this.decisions!.get(moment);
+          if (!look) return;
+          // Describe the actual passage, so changing the palette or envelope later
+          // never leaves a cue with a conflicting color in its name.
+          const n = (counts.get(moment.scene) ?? 0) + 1;
+          counts.set(moment.scene, n);
+          const j = this.readings?.rows === this.moments ? i : (this.readings?.rows.indexOf(moment) ?? -1);
+          const m = this.readings?.data[j];
+          if (m) {
+            const first = m.repeat === undefined ? -1 : this.moments.indexOf(this.readings!.rows[m.repeat]);
+            const accent =
+              first >= 0
+                ? 'Return of ' + (first + 1)
+                : m.energy <= 16
+                  ? 'Space'
+                  : m.rise > 25
+                    ? 'Rising energy'
+                    : m.rise < -25
+                      ? 'Release'
+                      : m.attacks > 72
+                        ? 'Percussion'
+                        : m.bass > m.air + 18
+                          ? 'Low end'
+                          : m.air > m.bass + 18
+                            ? 'High end'
+                            : m.tone > m.attacks
+                              ? 'Sustain'
+                              : 'Rhythm';
+            c.name = sceneNames[moment.scene] + ' ' + n + ' · ' + accent;
+          }
+          const { rule, rainbow } = this.direction;
+          // Manual harmony and spectrum choices always win over the draft.
+          const release =
+            (moment.scene === 'finale' && rainbow === 'finale') ||
+            ((moment.scene === 'drop' || moment.scene === 'finale') && rainbow === 'peaks');
+          const restore = rule !== 'auto' || release || (look.palette === 'rainbow' && rainbow !== 'story');
+          c.arc = restore ? { ...look, palette: 'source' } : { ...look };
+          if (restore) delete c.arc.reason;
+        });
       this.pointer = cueAt(this.cues, this.seconds);
       if (!this.held) this.active = this.moments[this.pointer];
     }
@@ -483,6 +599,7 @@ export class Director {
       : this.listener.force(scene, this.seconds, 'Marked by the operator.');
     this.switchTo(m, scene === 'drop' || scene === 'finale' ? 0 : 0.34, !pin);
     if (!pin && this.map) {
+      if (this.canStop) this.stopScoring();
       const n = this.map.moments.filter((x) => Math.abs(x.time - m.time) > 0.12 || x.time === 0);
       m.time = clamp(m.time, 0, this.duration - 0.001);
       if (m.time < 0.12) m.time = 0;
@@ -525,7 +642,13 @@ export class Director {
       this.direction,
       this.available,
     );
-    return { cues: compiled.map((c, i) => structuredClone(this.recorded.get(moments[i]) ?? c)), duration };
+    const cues = compiled.map((c, i) => {
+      const copy = structuredClone(this.recorded.get(moments[i]) ?? c);
+      const reading = this.liveArc?.read(copy.time, moments[i + 1]?.time ?? duration);
+      if (reading) copy.live = reading;
+      return copy;
+    });
+    return { cues, duration };
   }
   update(a: AudioAnalysisFrame, now: number, t: number) {
     // A background music tab can throttle rendering. The recorded live cue
@@ -568,6 +691,7 @@ export class Director {
       if (!this.held) this.age = Math.max(0, this.seconds - this.active.time);
     } else if (playing && !this.frozen && this.live) {
       const next = this.listener.update(a, this.seconds, this.audio.meter);
+      (this.liveArc ??= new LiveArc()).push(this.seconds, a, this.listener);
       const first = !this.heard && this.listener.energy > 0.035;
       if (first || (this.heard && (this.seconds - this.scoreStamp > 1 || this.seconds < this.scoreStamp))) {
         this.scoreStamp = this.seconds;

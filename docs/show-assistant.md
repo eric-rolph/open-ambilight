@@ -2,6 +2,10 @@
 
 Use **Ctrl+K** or **Cmd+K** in Studio, or choose **Show file > Show assistant**. Disconnect output, stop timecode chase and let any pending Director score finish first.
 
+## Shape a song with an editable draft
+
+Press **A** in Studio for [Song arc](song-arc.md). Choose a range or **Whole song**. Use **Direct** on the website for short cue directions or **AI → Draft with AI** in the local launcher for a written brief. Review the result on the graph, adjust individual cues and lock the ones you want to keep.
+
 ## Change rigs
 
 For a second venue open **Show → Rig transfer**. Under **Compare**, ask the local model to choose from measured options using a brief such as “Preserve the moving heads and use the full stage.” The comparison works without a model as well. Under **AI mapping**, request specific changes such as “Match by capability then fill all from backline.” Read the commands and choose **Try edits** to update the draft. [Rig transfer](rig-transfer.md) documents numeric assignments, group routing and reusing a map across songs.

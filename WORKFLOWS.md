@@ -12,6 +12,10 @@
 
 [MA Lighting’s Clone workflow](https://help.malighting.com/grandMA3/2.1/HTML/operate_clone_overlay.html) separates source and destination assignments. In [Studio’s touring rehearsal](https://eric-rolph.github.io/open-ambilight/?show=tour), compare the moving-head matches with **Spread across rig**. Try **Capability + Backline** to extend color to the extra pixels. Inspect dark moments, verify focus and export both maps and reports before taking the rig through the set. The [transfer guide](docs/rig-transfer.md) explains what carries over.
 
+## Shape the build and the return
+
+Open [Song arc](docs/song-arc.md) with **A** after Show Director finishes a music file. In **Music**, seek to the strongest hit and check for a related cue. Narrow the light before the first drop, then open the width on its return. Compare the draft on a [strip](https://eric-rolph.github.io/open-ambilight/?show=arc&cue=9&rig=strip) or [festival stage](https://eric-rolph.github.io/open-ambilight/?show=arc&cue=9). Export a cue sheet for rehearsal.
+
 ## Align the lighting with a playback track
 
 In the [Nightfall rehearsal](https://eric-rolph.github.io/open-ambilight/?show=sync&cue=9), choose **Clock → Mark sections**. Select the first drop and try **Direct → Early drop → Preview edits**. Loop **Around hit** and compare the cue, FX and playback calls with the original. Use **Edit → To marker** to realign the hit with its reference. The [Timecode Studio guide](docs/timecode-studio.md) covers frame labels, editable commands, event sheets, clock maps and a separate LTC track for the playback operator.

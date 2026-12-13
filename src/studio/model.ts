@@ -4,6 +4,8 @@ import { validateChoreography, type Choreography } from './choreography';
 import { validateTransition, type Transition } from './transition';
 import { validateExecutors, scaleTake, type Executor, type TakeEvent } from './executors';
 import { validateBalance, type CueBalance } from './balance';
+import { validateArc, type ArcLook } from './arcLook';
+import { validateLiveReading, type LiveReading } from './arcLive';
 import { type EffectClip, validateEffects, scaleEffects } from './fx';
 import { type SetPiece, validateSet } from './scenic';
 import { housePaths } from './aerial';
@@ -186,6 +188,9 @@ export interface Cue {
   trigger?: CueTrigger;
   transition?: Transition;
   balance?: CueBalance;
+  arc?: ArcLook;
+  /** Measured summary from a kept Director performance, in the original cue interval. */
+  live?: LiveReading;
   id: string;
   name: string;
   time: number;
@@ -316,6 +321,8 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     if (c.trigger !== undefined) validateTrigger(c.trigger);
     if (c.transition !== undefined) validateTransition(c.transition);
     if (c.balance !== undefined) validateBalance(c.balance);
+    if (c.arc !== undefined) validateArc(c.arc);
+    if (c.live !== undefined) validateLiveReading(c.live);
     if (
       c.phraseFamily !== undefined &&
       (!Number.isSafeInteger(c.phraseFamily) || c.phraseFamily < 0 || c.phraseFamily > 65535)

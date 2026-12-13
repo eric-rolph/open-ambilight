@@ -12,6 +12,10 @@
 
 The festival, strip and Storm examples each have a separate autosave. The web composer does not require an account, an API key or a server on your PC. Classic retains its previous device and optional provider settings.
 
+## Shape the song
+
+Press **A** to open [Song arc](docs/song-arc.md). Try **Whole song → Direct → Full spectrum → Score** on the website, then compare **Original** and **Draft**. Adjust a cue by hand or draw across the graph. The local launcher adds editable AI drafts.
+
 ## Align the show with the music
 
 Press **Y** with outputs disconnected to open [Timecode Studio](docs/timecode-studio.md). Try the [festival](https://eric-rolph.github.io/open-ambilight/?show=sync&cue=9) or [strip](https://eric-rolph.github.io/open-ambilight/?show=sync&rig=strip&cue=9) rehearsal. In **Clock**, choose **Mark sections**. Select a cue, nudge it two frames early and loop **Around hit**. Use **Edit → To marker** to return to the nearest reference. Compare **Original** with **Draft** before applying. The clock map, positions and markers travel with the complete show and set list.
@@ -176,6 +180,7 @@ Both clocks drive cue changes, fades and effects. Local music pauses. Choose a s
 | Left / right | Previous or next cue |
 | B | Blackout or restore outside text editing |
 | T | Tap tempo |
+| A | Open Song arc |
 | E | Open effects timeline |
 | P | Open shared palettes |
 | L | Open set list |

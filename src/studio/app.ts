@@ -40,6 +40,9 @@ import { attachAtmosphere } from './atmospherePanel';
 import { MidiChase } from './chase';
 import { LtcInput } from './ltcInput';
 import { openLtcPanel } from './ltcPanel';
+import { openArc } from './arcPanel';
+import { composeArc } from './arcPlan';
+import { arcFallback } from './arcMusic';
 import { openSync } from './syncPanel';
 import { syncStudy } from './syncDesk';
 import { fps as codeFps } from './timecode';
@@ -160,6 +163,7 @@ const options = new URLSearchParams(location.search);
 const exampleType = options.get('show');
 const variation =
   exampleType === 'copper' || exampleType === 'glacial' ? nightfallStudies[exampleType] : undefined;
+const arcExample = exampleType === 'arc';
 const syncExample = exampleType === 'sync';
 const timingExample = exampleType === 'timing';
 const motionStudy = exampleType === 'motion';
@@ -168,7 +172,7 @@ const balanceExample = exampleType === 'balance';
 const tourExample = exampleType === 'tour';
 const stackExample = exampleType === 'stack';
 const stackRig =
-  (stackExample || balanceExample || motionStudy || timingExample || syncExample) &&
+  (stackExample || balanceExample || motionStudy || timingExample || syncExample || arcExample) &&
   options.get('rig') === 'strip'
     ? 'strip120'
     : stackExample && options.get('rig') === 'festival'
@@ -178,6 +182,7 @@ const setExample = exampleType === 'setlist';
 const paletteDemo = exampleType === 'palettes' || !!variation || setExample;
 const deskExample = exampleType === 'desk';
 const festival =
+  arcExample ||
   motionStudy ||
   syncExample ||
   timingExample ||
@@ -202,6 +207,18 @@ function boot(study = false) {
     if (saved && !study) return validateShow(JSON.parse(saved));
   } catch {
     toast('The previous show could not be loaded. Starting in preview.', 6000);
+  }
+  if (arcExample) {
+    const study = syncStudy(
+      stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show),
+    );
+    study.name = stackRig === 'strip120' ? 'Nightfall · Ribbon' : 'Nightfall · Electric sky';
+    return composeArc(
+      study,
+      arcFallback(study),
+      study.cues.map((_, i) => i),
+      'festival',
+    );
   }
   if (syncExample)
     return syncStudy(stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show));
@@ -1269,7 +1286,7 @@ function update(el: HTMLInputElement, final: boolean) {
         return;
       }
       Object.assign(director.direction, { [k]: value });
-      if (k === 'style' || k === 'quality') director.styleChanged();
+      if (k === 'style' || k === 'quality' || k === 'articulation') director.styleChanged();
       else director.rebuild();
       return;
     case 'layer':
@@ -1689,6 +1706,7 @@ function assistantStage(now: number, t: number) {
 }
 function editProduction(
   task:
+    | 'arc'
     | 'sync'
     | 'timing'
     | 'motion'
@@ -1709,29 +1727,32 @@ function editProduction(
   if (
     (task === 'tour' ||
       task === 'motion' ||
+      task === 'arc' ||
       task === 'sync' ||
       task === 'timing' ||
       task === 'patchStudio' ||
       task === 'balance') &&
-    (source?.live || msc || audio.loading)
+    ((source?.live && task !== 'arc') || msc || audio.loading)
   )
     throw Error('Finish loading audio, keep the live cues and stop MIDI Show Control before editing.');
-  if (task === 'palettes' && source?.live) {
+  if ((task === 'palettes' || task === 'arc') && source?.live) {
     open(
       'Keep the live cues before editing',
-      `<p>Director keeps listening while you decide. Keeping the current score ends Director and saves the cues heard so far as an editable timeline. You can undo this step separately from your palette edits.</p>
+      `<p>Director keeps listening while you decide. Keeping the current score ends Director and saves the cues heard so far as an editable timeline. You can undo this step separately from your edits.</p>
     <p>${esc(source.track || audio.title)} · ${clock(source.seconds, true)}</p>
-    ${btn('close', 'X', 'Keep listening', 'Stay in Director', 'box')} ${btn('palettesTake', 'Layers', 'Keep cues and edit', 'Keep cues and edit palettes', 'primary')}`,
+    ${btn('close', 'X', 'Keep listening', 'Stay in Director', 'box')} ${btn(task === 'arc' ? 'arcTake' : 'palettesTake', 'Layers', 'Keep cues and edit', 'Keep cues and edit', 'primary')}`,
     );
-    const take = dialog.querySelector<HTMLButtonElement>('[data-act=palettesTake]')!;
+    const take = dialog.querySelector<HTMLButtonElement>(
+      task === 'arc' ? '[data-act=arcTake]' : '[data-act=palettesTake]',
+    )!;
     const track = source.track;
     take.onclick = (event) => {
       event.stopPropagation();
       safe(async () => {
         if (source !== director || source.track !== track)
-          throw Error('The track changed. Reopen Shared palettes for the new track.');
+          throw Error('The track changed. Reopen the editor for the new track.');
         await act('aiTake');
-        if (!director) await act('palettes');
+        if (!director) await act(task);
       });
     };
     return;
@@ -1793,25 +1814,27 @@ function editProduction(
     commit(true, true);
     if (history.saved)
       toast(
-        task === 'sync'
-          ? 'Timeline saved · Undo restores the previous show'
-          : task === 'timing'
-            ? 'Cue timing saved · Undo restores the previous fades'
-            : task === 'motion'
-              ? 'Choreography saved · Undo restores the previous score'
-              : task === 'patchStudio'
-                ? 'Patch applied · Review before connecting. Undo restores the original rig.'
-                : task === 'balance'
-                  ? 'Cue balance saved · Undo restores the previous looks'
-                  : task === 'tour'
-                    ? 'Rig transferred · review the patch and focus before connecting. Undo restores the source.'
-                    : task === 'palettes'
-                      ? 'Saved palettes with Director cues'
-                      : task === 'fx'
-                        ? 'Effects timeline saved · preview only'
-                        : task === 'buildSet'
-                          ? 'Set saved'
-                          : 'Package imported · review the patch before connecting',
+        task === 'arc'
+          ? 'Song arc applied · Undo restores your previous show'
+          : task === 'sync'
+            ? 'Timeline saved · Undo restores the previous show'
+            : task === 'timing'
+              ? 'Cue timing saved · Undo restores the previous fades'
+              : task === 'motion'
+                ? 'Choreography saved · Undo restores the previous score'
+                : task === 'patchStudio'
+                  ? 'Patch applied · Review before connecting. Undo restores the original rig.'
+                  : task === 'balance'
+                    ? 'Cue balance saved · Undo restores the previous looks'
+                    : task === 'tour'
+                      ? 'Rig transferred · review the patch and focus before connecting. Undo restores the source.'
+                      : task === 'palettes'
+                        ? 'Saved palettes with Director cues'
+                        : task === 'fx'
+                          ? 'Effects timeline saved · preview only'
+                          : task === 'buildSet'
+                            ? 'Set saved'
+                            : 'Package imported · review the patch before connecting',
       );
   };
   if (task === 'palettes') {
@@ -1851,6 +1874,7 @@ function editProduction(
   if (
     task === 'tour' ||
     task === 'motion' ||
+    task === 'arc' ||
     task === 'sync' ||
     task === 'timing' ||
     task === 'patchStudio' ||
@@ -1867,6 +1891,32 @@ function editProduction(
       title: audio.title,
     };
     const index = source ? cueAt(base.cues, at) : current;
+    if (task === 'arc') {
+      return previewDesk(
+        openArc(
+          base,
+          index,
+          (next, position) => {
+            apply(next);
+            if (!audio.playing && audio.seekable) {
+              playAt(Math.min(next.duration, position));
+              audio.pause();
+              current = cueAt(next.cues, position);
+              layerIndex = 0;
+              render();
+            }
+          },
+          {
+            ...trackSettings,
+            example: paletteIndex !== undefined,
+            demo: audio.source === 'demo' && !audio.silentClock,
+            moments: source?.map?.moments,
+            director: !!source,
+            brief: source?.brief ?? '',
+          },
+        ),
+      );
+    }
     if (task === 'sync') {
       return previewDesk(
         openSync(
@@ -2477,6 +2527,7 @@ async function act(action: string) {
       'tour',
       'patchStudio',
       'motion',
+      'arc',
       'sync',
       'ltc',
       'timing',
@@ -2566,6 +2617,11 @@ async function act(action: string) {
     case 'tourDemo':
       notLive();
       return location.assign('./?show=tour');
+    case 'arcDemo':
+      notLive();
+      return location.assign('./?show=arc&cue=9');
+    case 'arc':
+      return editProduction('arc');
     case 'syncDemo':
       notLive();
       return location.assign('./?show=sync&cue=9');
@@ -2957,8 +3013,14 @@ async function act(action: string) {
       director?.trigger('drop', false);
       delete root.dataset.drawer;
       return;
+    case 'aiCueView':
+      return director?.toggleList('cues');
+    case 'aiLookView':
+      return director?.toggleList('looks');
     case 'aiSeek':
       return director?.seek(i);
+    case 'aiStop':
+      return director?.stopScoring();
     case 'aiWrite':
       return director?.design(true);
     case 'preflight':
@@ -3459,6 +3521,7 @@ document.addEventListener('keydown', (e) => {
             u: 'patchStudio',
             j: 'motion',
             i: 'timing',
+            a: 'arc',
             y: 'sync',
             e: 'fx',
             '?': 'help',
@@ -3749,7 +3812,7 @@ function tick(now: number) {
     (media.active && lastPlay !== audio.playing)
   ) {
     const frame = engine.render({
-      show: s,
+      show: director?.map ? { ...s, cues: director.cues, duration: director.duration } : s,
       cue: comparison ?? target,
       previous: comparison ? undefined : mode === 'live' && prev ? looks.overlay(prev) : prev,
       mix: comparison ? 1 : mix,
@@ -3843,7 +3906,12 @@ if (example) {
   }
 }
 if (location.hash === '#director') switchMode('conduct');
-else if (syncExample && !autoBenchmark) {
+else if (arcExample && !autoBenchmark) {
+  render();
+  const requested = Number(options.get('cue') ?? 9) - 1;
+  if (Number.isInteger(requested) && s.cues[requested]) current = requested;
+  safe(() => editProduction('arc', current));
+} else if (syncExample && !autoBenchmark) {
   render();
   const requested = Number(options.get('cue') ?? 9) - 1;
   if (Number.isInteger(requested) && s.cues[requested]) current = requested;

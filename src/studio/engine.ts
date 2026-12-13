@@ -1,14 +1,17 @@
 import type { AudioAnalysisFrame, RGB, StageGroupRole } from '../types';
 import { ModularConcertEngine } from '../engine/concertRig';
-import { hexToRgb } from '../engine/math';
+import { hexToRgb, hsvToRgb } from '../engine/math';
+import { rgbToHsv } from '../driver/postProcess';
 import { computeFixtureLedCoords } from '../engine/stageDesigner';
-import { clamp, type Cue, type Layer, type Show, type Fixture } from './model';
+import { clamp, type Cue, type Layer, type Show, type Fixture, type Colors } from './model';
 import { motionTable, project, samples, type Maps, type Motion } from './motion';
-import { blendPose, HeadDrive, rankHeads, targetPose, type Aim } from './heads';
+import { blendPose, HeadDrive, rankHeads, targetPose, lens, type Aim } from './heads';
+import { zoomRange } from './touring';
 import type { ExecutorFrame } from './executors';
 import { mixExecutor } from './executorMix';
-import { BalanceImage, type CueBalance } from './balance';
-import { resolveChoreography } from './choreography';
+import { BalanceImage, neutralGrade, type CueBalance } from './balance';
+import { resolveChoreography, sampleChoreography } from './choreography';
+import { arcColors, arcLevel } from './arcLook';
 import { fixtureTiming, transitionPixels, type Transition } from './transition';
 import type { Recall } from './cueStack';
 
@@ -26,10 +29,11 @@ type Tables = { entries: Cache[]; used: number; stamp: number };
 type PixelMaps = Maps & { local: Uint16Array };
 type Projection = PixelMaps & { runs?: ReturnType<typeof repeatedSamples> };
 type Clock = Pick<Playback, 'cue' | 'previous' | 'time' | 'cueAge'> & { previousAge?: number };
+type CompiledLook = { rows: RenderLayer[]; balance?: CueBalance; aperture?: Float32Array };
 type CompiledExecutor = {
   frame: ExecutorFrame;
-  layers: RenderLayer[];
-  prev?: RenderLayer[];
+  layers: CompiledLook;
+  prev?: CompiledLook;
   transition?: Transition;
   incoming: number;
   outgoing: number;
@@ -69,15 +73,36 @@ function table(
   age: number,
   cache: Cache,
   bpm: number,
+  pace = 1,
+  singleLayer = false,
 ): RenderLayer {
-  const score = source.choreography ? resolveChoreography(source, (age * bpm) / 60) : undefined;
-  const l = score?.layer ?? source;
+  const beat = (age * bpm) / 60;
+  const score = source.choreography ? resolveChoreography(source, beat * pace) : undefined;
+  // Retiming travel must not pause an authored dimmer curve.
+  if (score && pace !== 1) score.level = sampleChoreography(source, beat).level;
+  const base = score?.layer ?? source;
+  // The legacy single-layer fan uses its own travel calculation. Supplying a
+  // default travel field here would switch it onto a different movement path.
+  const fan =
+    singleLayer &&
+    base.effect === 'fan' &&
+    !base.movement &&
+    base.phase === undefined &&
+    base.travel === undefined;
+  const l =
+    pace === 1
+      ? base
+      : { ...base, speed: base.speed * pace, travel: fan && pace ? undefined : (base.travel ?? 0.65) * pace };
   const turns = score?.turns;
   const angle = turns === undefined ? undefined : tau * turns;
   const { lut, overBlack, concert: engine } = cache;
   const power = l.signal === 'off' ? 1 : clamp(a[l.signal]);
   const amount = l.level * (1 - l.amount * (1 - power)) * (score?.level ?? 1);
-  const motion = motionTable(l, a, t, age, lut, score);
+  const motion = motionTable(l, a, t, age * pace, lut, score);
+  if (fan && motion?.fan && pace !== 1) {
+    motion.fan.pan *= pace;
+    motion.fan.tilt *= pace;
+  }
   if (motion) return { layer: l, lut, overBlack, amount, local: false, ...motion, turns };
   const speed = t * l.speed;
   const local = ['pixels', 'pulse', 'spark', 'concert', 'radial', 'sound', 'marquee', 'tracer'].includes(
@@ -99,13 +124,13 @@ function table(
       useSectionDirector: false,
       negativeSpaceScaling: false,
       pitchSynesthesia: false,
-      motionSpeed: Math.max(0.25, l.speed),
+      motionSpeed: Math.max(0.25, base.speed),
       contrast: l.spread,
     },
     a,
     // The modular phaser also keeps live onset and particle histories.
     // Feed it phrase-local seconds without discarding that ongoing state.
-    score ? (score.progress * source.choreography!.beats * 60) / bpm : t,
+    score ? (score.progress * source.choreography!.beats * 60) / bpm : t * pace,
   ).pixels;
   for (let i = 0; i < samples; i++) {
     const u = i / (samples - 1);
@@ -186,6 +211,121 @@ function table(
 
 function applies(row: RenderLayer, f: Fixture) {
   return row.mask ? row.mask.has(f.id) : row.layer.target === 'all' || row.layer.target === f.group;
+}
+
+// A layer keeps its original engine, mask, blend and motor path. Rotate the
+// three palette roles across layers before resolving any keyed hue offsets.
+function arcLayer(l: Layer, colors: Colors, cue: Cue): Layer {
+  // A black cue can be an intentional rest. Leave masks and dark swatches
+  // intact, including a solid whose two unused swatches contain colors.
+  if (
+    l.blend === 'multiply' ||
+    l.colors.every((c) => c === '#000000') ||
+    ((l.effect === 'solid' || l.effect === 'rainbow') && l.colors[0] === '#000000')
+  )
+    return l;
+  const k = cue.layers.indexOf(l) % 3;
+  const palette = l.colors.map((c, i) =>
+    c === '#000000' && l.effect !== 'solid' ? c : colors[(i + k) % 3],
+  ) as Colors;
+  return { ...l, colors: palette };
+}
+
+function finishPalette(row: RenderLayer, rainbow: boolean, time: number, singleStrip: boolean) {
+  const { layer: l, lut, turns } = row;
+  // A solid has no native gradient. A rainbow pattern normally ignores
+  // swatches 2 and 3. Give both a complete color field when overridden.
+  if (!rainbow && l.effect !== 'solid' && l.effect !== 'rainbow') return;
+  if (singleStrip && l.effect === 'solid') row.local = true;
+  const c = l.colors.map(hexToRgb);
+  const anchor = rgbToHsv(...c[0])[0];
+  const phase = turns ?? time * l.speed * 0.12;
+  for (let i = 0, j = 0; i < samples; i++, j += 3) {
+    const u = i / (samples - 1);
+    if (rainbow) {
+      const peak = Math.max(lut[j], lut[j + 1], lut[j + 2]);
+      const rgb = hsvToRgb(anchor + u - phase, 0.92, peak);
+      lut[j] = rgb[0];
+      lut[j + 1] = rgb[1];
+      lut[j + 2] = rgb[2];
+    } else {
+      const solid = l.effect === 'solid';
+      const value = solid ? 1 : Math.max(lut[j], lut[j + 1], lut[j + 2]);
+      const pos = solid ? u : 0.5 - 0.5 * Math.cos(tau * (u - phase));
+      const n = pos < 0.5 ? 0 : 1,
+        t = 2 * pos - n;
+      for (let k = 0; k < 3; k++) lut[j + k] = value * ((1 - t) * c[n][k] + t * c[n + 1][k]);
+    }
+  }
+}
+
+// A cue's own clock drives its dimmer, including an independently running
+// playback step. The balance stage already composites precision gain before
+// transitions, capture and mixing, without changing a layer's opacity.
+function arcBalance(
+  show: Show,
+  cue: Cue,
+  age: number,
+  bpm: number,
+  executor: boolean,
+): CueBalance | undefined {
+  const arc = cue.arc,
+    balance = cue.balance;
+  if (!arc) return balance;
+  let beats = 4;
+  if (arc.shape !== 'steady') {
+    if (executor) beats = show.executors?.find((x) => x.steps.includes(cue))?.beat ?? 4;
+    else {
+      const i = show.cues.indexOf(cue);
+      const next = i >= 0 ? show.cues[i + 1] : show.cues.find((q) => q.time > cue.time);
+      beats = (((next?.time ?? show.duration) - cue.time) * bpm) / 60;
+    }
+  }
+  const gain = arcLevel(arc, (age * bpm) / 60, beats);
+  if (gain === 1) return balance;
+  const all = balance?.all ?? neutralGrade;
+  return { ...balance, all: { ...all, gain: all.gain * gain } };
+}
+
+// One soft-edged aperture per integer width, shared by all strips and cues.
+// Use local LED order so a rotated or off-center strip keeps the same center.
+const apertures: Float32Array[] = [];
+function aperture(width: number) {
+  if (width === 100) return;
+  return (apertures[width] ??= Float32Array.from({ length: samples }, (_, i) => {
+    const distance = Math.abs((2 * i) / (samples - 1) - 1);
+    const t = clamp((0.12 + (0.99 * width) / 100 - distance) / 0.11);
+    return t * t * (3 - 2 * t);
+  }));
+}
+
+function arcPose(
+  f: Fixture,
+  show: Show,
+  rank: Parameters<typeof targetPose>[2],
+  cue: Cue,
+  look: CompiledLook,
+  time: number,
+  audio: AudioAnalysisFrame,
+  preview: boolean,
+): Aim {
+  const aim = targetPose(f, show.venue, rank, cue, look.rows, time, audio, preview);
+  if (!cue.arc || f.optic === 'hybrid' || !f.enabled) return aim;
+  const { width, motion } = cue.arc;
+  if (width < 100 && look.rows.some((r) => r.layer.level && applies(r, f))) {
+    const range = f.personality ? zoomRange(f.personality) : undefined;
+    const min = range ? Math.min(range[0], range[1]) : 2;
+    const max = range ? Math.max(range[0], range[1]) : 60;
+    const zoom = clamp(aim.zoom ?? lens(f), min, max);
+    aim.zoom = min + (zoom - min) * (width / 100);
+  }
+  if (motion < 100 && f.personality && !f.optic) {
+    const pan = (f.personality.panRange ?? 360) / 2,
+      tilt = (f.personality.tiltRange ?? 180) / 2;
+    aim.pan = clamp(aim.pan, -pan, pan);
+    aim.tilt = clamp(aim.tilt, -tilt, tilt);
+  }
+  return aim;
 }
 
 // Adjacent LEDs on a long strip often hit the very same sample in every
@@ -416,13 +556,24 @@ export class ShowEngine {
     }
   }
 
-  private compile(p: Clock, audio: AudioAnalysisFrame, bpm: number, outgoing = false) {
+  private compile(
+    p: Clock,
+    audio: AudioAnalysisFrame,
+    bpm: number,
+    show: Show,
+    outgoing = false,
+    executor = false,
+  ): CompiledLook {
     const cue = outgoing ? p.previous! : p.cue;
     const age = Math.max(0, (outgoing ? p.previousAge : p.cueAge) ?? p.time - cue.time);
-    return cue.layers
+    const arc = cue.arc;
+    const colors = arc && arcColors(arc.palette);
+    const pace = arc ? arc.motion / 100 : 1;
+    const singleStrip = show.fixtures.length === 1 && show.fixtures[0].kind === 'strip';
+    const rows = cue.layers
       .filter((l) => l.enabled)
       .reverse()
-      .map((l) => {
+      .map((l, _i, all) => {
         // Main, outgoing and executor looks can share the same snapshot, each
         // sampled at a different age. Keep one table per simultaneous read.
         let tables = this.tables.get(l);
@@ -438,7 +589,9 @@ export class ShowEngine {
           overBlack: new Uint8Array(samples * 3),
         });
         if (l.effect === 'concert') entry.concert ??= new ModularConcertEngine();
-        const row = table(l, audio, p.time, age, entry, bpm);
+        const source = colors ? arcLayer(l, colors, cue) : l;
+        const row = table(source, audio, p.time, age, entry, bpm, pace, all.length === 1);
+        if (source !== l) finishPalette(row, arc!.palette === 'rainbow', p.time, singleStrip);
         // Every blend except Multiply has the same result over a black
         // background. Quantize it once per sample instead of once per LED.
         if (l.blend === 'multiply') row.overBlack.fill(0);
@@ -451,6 +604,7 @@ export class ShowEngine {
         }
         return row;
       });
+    return { rows, balance: arcBalance(show, cue, age, bpm, executor), aperture: arc && aperture(arc.width) };
   }
 
   private compileExecutors(p: Playback, bpm: number) {
@@ -474,8 +628,8 @@ export class ShowEngine {
       buses.push({
         frame,
         transition,
-        layers: mix > 0 || transition ? this.compile(frame, p.audio, bpm) : [],
-        prev: frame.previous && mix < 1 ? this.compile(frame, p.audio, bpm, true) : undefined,
+        layers: mix > 0 || transition ? this.compile(frame, p.audio, bpm, p.show, false, true) : { rows: [] },
+        prev: frame.previous && mix < 1 ? this.compile(frame, p.audio, bpm, p.show, true, true) : undefined,
         // A timed step needs both full images, even for snap keys on GO.
         incoming: transition ? level : level * mix,
         outgoing: transition ? level : level * (1 - mix),
@@ -494,7 +648,7 @@ export class ShowEngine {
       p.choreographyBpm && Number.isFinite(p.choreographyBpm) && p.choreographyBpm > 0
         ? p.choreographyBpm
         : show.bpm;
-    const layers = this.compile(p, p.audio, bpm);
+    const layers = this.compile(p, p.audio, bpm, show);
     const fading = p.previous && mix < 1;
     const recall = fading ? p.recall : undefined;
     this.recalls.begin(recall);
@@ -506,10 +660,11 @@ export class ShowEngine {
         : undefined;
     const previous = skipped ?? p.previous;
     const outgoing = skipped ? { ...p, previous, previousAge: recall!.originAge + (p.cueAge ?? 0) } : p;
-    const prev = fading && !this.recalls.frozen ? this.compile(outgoing, p.audio, bpm, true) : undefined;
+    const prev =
+      fading && !this.recalls.frozen ? this.compile(outgoing, p.audio, bpm, show, true) : undefined;
     const transition = fading ? (cue.transition ?? (recall ? linearFade : undefined)) : undefined;
     const buses = this.compileExecutors(p, bpm);
-    const graded = cue.balance || (prev && previous?.balance);
+    const graded = layers.balance || prev?.balance || layers.aperture || prev?.aperture;
     // Reuse room for the largest fixture, regardless of bus count or rig size.
     if ((buses || (transition && !recall)) && this.mixBuffer.length < this.temp.length)
       this.mixBuffer = new Float64Array(this.temp.length);
@@ -530,12 +685,12 @@ export class ShowEngine {
       const timing = transition && fixtureTiming(transition, mix, f, ordinal, count);
       const pose = (preview: boolean) => {
         if (!rank) return;
-        const aim = targetPose(f, show.venue, rank, cue, layers, time, p.audio, preview);
+        const aim = arcPose(f, show, rank, cue, layers, time, p.audio, preview);
         const from = held
           ? preview
             ? held.preview
             : held.physical
-          : prev && previous && targetPose(f, show.venue, rank, previous, prev, time, p.audio, preview);
+          : prev && previous && arcPose(f, show, rank, previous, prev, time, p.audio, preview);
         if (!from) return aim;
         return blendPose(f, from, aim, timing?.position ?? mix, timing?.beam);
       };
@@ -544,10 +699,8 @@ export class ShowEngine {
       const { maps } = this.spatial.get(f.id)!;
       const dest = this.mixBuffer;
       if (timing) {
-        const to = this.paint(layers, f, rgb, maps, this.front, cue.balance);
-        const from =
-          held ??
-          (this.paint(prev!, f, this.temp, maps, this.back, previous!.balance) ? this.back : undefined);
+        const to = this.paint(layers, f, rgb, maps, this.front);
+        const from = held ?? (this.paint(prev!, f, this.temp, maps, this.back) ? this.back : undefined);
         transitionPixels(capture?.bytes ?? dest, f.ledCount, to ? this.front : undefined, from, timing);
         if (capture) {
           capture.preview = preview;
@@ -564,8 +717,8 @@ export class ShowEngine {
         // Missing layers fade to black on the main bus, unlike a transparent
         // playback. Both scratch images can be reused as soon as this is mixed.
         const weight = prev ? mix : 1;
-        const to = weight && this.paint(layers, f, rgb, maps, this.front, cue.balance) ? weight : 0;
-        const from = prev && this.paint(prev, f, this.temp, maps, this.back, previous?.balance) ? 1 - mix : 0;
+        const to = weight && this.paint(layers, f, rgb, maps, this.front) ? weight : 0;
+        const from = prev && this.paint(prev, f, this.temp, maps, this.back) ? 1 - mix : 0;
         if (buses) {
           if (to + from < 1) dest.fill(0, 0, rgb.length);
           if (to || from) mixExecutor(dest, rgb.length, 'replace', this.front, this.back, to, from);
@@ -577,14 +730,8 @@ export class ShowEngine {
       }
       if (buses) {
         for (const { frame, layers, prev, incoming, outgoing, transition } of buses) {
-          const to =
-            incoming && this.paint(layers, f, this.stacked, maps, this.front, frame.cue.balance)
-              ? incoming
-              : 0;
-          const from =
-            outgoing && prev && this.paint(prev, f, this.temp, maps, this.back, frame.previous?.balance)
-              ? outgoing
-              : 0;
+          const to = incoming && this.paint(layers, f, this.stacked, maps, this.front) ? incoming : 0;
+          const from = outgoing && prev && this.paint(prev, f, this.temp, maps, this.back) ? outgoing : 0;
           if (!to && !from) continue;
           const step = transition && fixtureTiming(transition, clamp(frame.mix), f, ordinal, count);
           if (step) {
@@ -606,10 +753,10 @@ export class ShowEngine {
             // The final motor drive runs once, after all motion faders.
             const move = (base: Aim, visual: boolean) => {
               const a = from
-                ? targetPose(f, show.venue, rank, frame.previous!, prev!, frame.time, p.audio, visual)
+                ? arcPose(f, show, rank, frame.previous!, prev!, frame.time, p.audio, visual)
                 : undefined;
               const b = to
-                ? targetPose(f, show.venue, rank, frame.cue, layers, frame.time, p.audio, visual)
+                ? arcPose(f, show, rank, frame.cue, layers, frame.time, p.audio, visual)
                 : undefined;
               if (step) {
                 if (a && b) {
@@ -643,14 +790,8 @@ export class ShowEngine {
     }
     return this.frame;
   }
-  private paint(
-    layers: RenderLayer[],
-    f: Fixture,
-    out: Uint8Array,
-    maps: Projection,
-    image?: BalanceImage,
-    balance?: CueBalance,
-  ) {
+  private paint(look: CompiledLook, f: Fixture, out: Uint8Array, maps: Projection, image?: BalanceImage) {
+    const { rows: layers, balance, aperture } = look;
     let bottom: RenderLayer | undefined;
     let stacked = false;
     const runs = image && maps.runs && !layers.some((row) => row.field === 'stars') ? maps.runs : undefined;
@@ -669,6 +810,22 @@ export class ShowEngine {
       compositeLayer(out, row, projected);
     }
     if (!bottom) return false;
+    if (aperture && f.kind === 'strip' && f.ledCount > 1) {
+      if (!stacked) {
+        copyLayer(out, bottom, projected);
+        stacked = true;
+      }
+      const index = projected.local;
+      // Even short bars have no central emitter. Keep the closest pair
+      // inside the iris instead of accidentally extinguishing the bar.
+      const middle = (f.ledCount - 1) / 2;
+      for (let i = 0, j = 0; i < index.length; i++, j += 3) {
+        const gain = !runs && Math.abs(i - middle) <= 0.5 ? 1 : aperture[index[i] / 3];
+        out[j] = Math.round(out[j] * gain);
+        out[j + 1] = Math.round(out[j + 1] * gain);
+        out[j + 2] = Math.round(out[j + 2] * gain);
+      }
+    }
     if (image) {
       image.set(
         f,

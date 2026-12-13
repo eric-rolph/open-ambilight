@@ -1,3 +1,4 @@
+import { arcColors, arcPalettes, arcShapes } from './arcLook';
 import { Director } from './director';
 import { isLauncher } from './audio';
 import { schemes } from './harmony';
@@ -16,10 +17,15 @@ function stripe(look: Look) {
 export function board(d: Director) {
   byId('left').innerHTML =
     `<div class="bar"><h2>${icon('Sparkles')}Show story</h2>${btn('aiInfo', 'CircleHelp', '', 'How the director works')}</div>
-  <div class="song-input">${btn('loadAudio', 'FileMusic', 'Music file', 'Choose a music file', 'box')}${btn('source:system', 'Monitor', 'PC audio', 'Share PC audio or tab audio', 'box')}</div>
+  <div class="song-input${isLauncher() ? ' local-input' : ''}">
+    ${btn('loadAudio', 'FileMusic', 'Music file', 'Choose a music file', 'box', `aria-pressed="${d.audio.source === 'file'}"`)}
+    ${btn('source:system', 'Monitor', 'PC audio', 'Share PC audio or tab audio', 'box', `aria-pressed="${d.audio.source === 'system'}"`)}
+    ${isLauncher() ? btn('source:spotify', 'AudioLines', 'Spotify', 'Listen to Spotify Desktop on this PC', 'box', `aria-pressed="${d.audio.source === 'spotify'}"`) : ''}
+  </div>
   <div id="concept"></div>
-  <div class="take">${btn('aiTake', 'Layers', 'Keep these cues', 'Keep these cues', 'box')}</div>
-  <div class="take">${btn('refine', 'Sparkles', 'Refine & keep', 'Refine lighting', 'box')}</div>
+  <div class="take director-actions">
+  ${btn('aiTake', 'Layers', 'Keep cues', 'Keep these cues', 'box') + btn('arc', 'ChartSpline', 'Song arc', 'Edit Song arc · A', 'box') + btn('refine', 'Sparkles', 'Refine & keep', 'Refine lighting', 'box')}</div>
+  <div id="dir-view"></div>
   <div id="looks"></div>`;
   byId('right').innerHTML =
     `<div class="bar"><h2>${icon('SlidersHorizontal')}Direction</h2>${btn('aiInfo', 'CircleHelp', '', 'About Show Director')}</div>
@@ -32,7 +38,9 @@ export function board(d: Director) {
       <textarea data-key="ai.brief" rows="3" maxlength="1000" placeholder="Start in deep blue. Save the gold for the last drop." aria-label="Creative brief">${esc(d.brief)}</textarea></label>`
           : ''
       }
+      ${isLauncher() && d.audio.source === 'file' ? field('Model scope', select('ai.articulation', { song: 'Sections + individual cues', sections: 'Sections only' }, d.direction.articulation ?? 'song', 'Model scope')) : ''}
       ${btn('aiWrite', 'Sparkles', 'Generate show', 'Generate show', 'primary')}
+      <button data-act="aiStop" class="box" hidden>Stop scoring</button>
       <div id="director-state" role="status"></div>
       <div class="grade">
       ${field('Harmony', select('ai.rule', { auto: 'Original', ...schemes }, d.direction.rule, 'Color harmony'))}
@@ -64,41 +72,100 @@ function updateHTML(id: string, data: string) {
     el.dataset.content = data;
   }
 }
+function landmarks(d: Director) {
+  if (!d.arcStory || d.cues.length < 2) return '';
+  const hits = d.moments.flatMap((m, i) => (m.scene === 'drop' || m.scene === 'finale' ? [i] : []));
+  const selected = new Set([0, hits[0] ?? Math.floor(d.cues.length / 2), hits.at(-1) ?? d.cues.length - 1]);
+  if (selected.size < 3) selected.add(d.cues.length - 1);
+  return (
+    '<div class="dir-landmarks">' +
+    [...selected]
+      .map((i) => {
+        const c = d.cues[i],
+          a = c.arc,
+          colors = a && arcColors(a.palette);
+        const name = sceneNames[d.moments[i].scene];
+        const paint = colors
+          ? 'linear-gradient(100deg,' + colors.join(',') + ')'
+          : stripe(grade(d.looks[chapters.indexOf(d.moments[i].scene)], d.direction));
+        const tip =
+          'Jump to ' +
+          name +
+          ' · ' +
+          clock(c.time, true) +
+          (a ? ' · ' + arcPalettes[a.palette] + ' / ' + arcShapes[a.shape] : '');
+        return `<button type="button" data-act="aiSeek:${i}" aria-label="${esc(tip)}" title="${esc(tip)}"><i style="background:${paint}"></i>${name}</button>`;
+      })
+      .join('') +
+    '</div>'
+  );
+}
 export function refreshBoard(d: Director) {
   if (!byId('concept')) return;
   const p = d.concept;
   updateHTML(
     'concept',
     `<small class="source-label">${icon(d.audio.source === 'spotify' ? 'Radio' : 'Music2', 13)}<span title="${esc(d.track)}">${esc(d.track)}</span></small>
-    <h2>${esc(p.title)}</h2><p>${esc(p.story)}</p>
-    <div class="score-count">${icon('Layers', 13)}${d.count ? `${d.count} cue${d.count === 1 ? '' : 's'} · ${d.live ? 'Live history' : d.scanIssue ? 'Waveform' : Math.round(d.bpm) + ' BPM'}` : d.live ? 'Waiting for music' : 'Analyzing music'}</div>`,
+    <h2>${esc(p.title)}</h2><p>${esc(d.arcStory || p.story)}</p>${landmarks(d)}
+    <div class="score-count">${icon('Layers', 13)}${d.count ? `${d.count} cue${d.count === 1 ? '' : 's'}${d.arcStory ? ' · AI arc' : ''} · ${d.live ? 'Live history' : d.scanIssue ? 'Waveform' : Math.round(d.bpm) + ' BPM'}` : d.live ? 'Waiting for music' : 'Analyzing music'}</div>`,
   );
   const graded = d.looks.map((look) => grade(look, d.direction));
+  const cuelist = d.mapped && d.listMode === 'cues';
+  updateHTML(
+    'dir-view',
+    d.mapped
+      ? `<button type="button" data-act="aiCueView" aria-pressed="${cuelist}">Cue list</button><button type="button" data-act="aiLookView" aria-pressed="${!cuelist}">Hold a look</button>`
+      : '',
+  );
   updateHTML(
     'looks',
-    graded
-      .map(
-        (
-          look,
-          i,
-        ) => `<button class="look" data-act="aiScene:${i}" title="Hold ${esc(look.name)} · ${effects[look.effect]}" style="--glow:${ink(look)}">
+    cuelist
+      ? d.cues
+          .map((c, i) => {
+            const look = graded[chapters.indexOf(d.moments[i].scene)];
+            const a = c.arc,
+              inks = a && arcColors(a.palette);
+            const color = inks?.[1] ?? ink(look),
+              swatch = inks ? 'linear-gradient(118deg,' + inks.join(',') + ')' : stripe(look);
+            const paint = a && a.palette !== 'source' ? arcPalettes[a.palette] : c.name;
+            return `<button type="button" class="look dir-cue" data-act="aiSeek:${i}" title="${esc(a?.reason ?? d.moments[i].reason)}" style="--glow:${color}"><i style="background:${swatch}"></i>
+      <span><small>${clock(c.time, true)} · ${sceneNames[d.moments[i].scene]}</small><strong>${esc(paint)}${a ? ' · ' + arcShapes[a.shape] : ''}</strong></span><small>${a ? a.level + '%' : ''}</small></button>`;
+          })
+          .join('')
+      : graded
+          .map(
+            (
+              look,
+              i,
+            ) => `<button class="look" data-act="aiScene:${i}" title="Hold ${esc(look.name)} · ${effects[look.effect]}" style="--glow:${ink(look)}">
      <i style="background:${stripe(look)}"></i><span><small>${sceneNames[look.scene]}</small><strong>${esc(look.name)}</strong></span>
      ${look.scene === d.active.scene ? icon(d.held ? 'Pause' : 'AudioLines', 16) : ''}
     </button>`,
-      )
-      .join(''),
+          )
+          .join(''),
   );
   byId('looks')
     .querySelectorAll('button')
-    .forEach((b, i) => b.classList.toggle('now', p.looks[i].scene === d.active.scene));
+    .forEach((b, i) =>
+      b.classList.toggle('now', cuelist ? !d.held && i === d.pointer : p.looks[i].scene === d.active.scene),
+    );
   const l = grade(d.look, d.direction);
+  const colors = d.cue.arc && arcColors(d.cue.arc.palette);
+  const stop = document.querySelector<HTMLButtonElement>('[data-act=aiStop]');
+  if (stop) stop.hidden = !d.canStop;
+  const scope = document.querySelector<HTMLSelectElement>('[data-key="ai.articulation"]');
+  if (scope) scope.disabled = !d.automatic;
   updateHTML(
     'onAir',
-    `<i style="background:${stripe(l)}"></i><span>${d.held ? 'Held' : sceneNames[l.scene]}</span><b>${esc(l.name)}</b><small id="upNext"></small>`,
+    `<i style="background:${colors ? 'linear-gradient(110deg,' + colors.join(',') + ')' : stripe(l)}"></i><span>${d.held ? 'Held' : sceneNames[l.scene]}</span><b>${esc(colors && d.cue.arc ? arcPalettes[d.cue.arc.palette] + ' · ' + arcShapes[d.cue.arc.shape] : l.name)}</b><small id="upNext"></small>`,
   );
   const prompt = byId('right').querySelector<HTMLTextAreaElement>('[data-key="ai.brief"]');
   if (prompt) prompt.disabled = !d.automatic;
-  const engine = p.model ? p.model.split('/').pop() : 'Browser analysis · no AI model';
+  const engine = p.model
+    ? p.model.split('/').pop()
+    : d.live && d.automatic && !d.ready
+      ? 'Local AI · waiting for music'
+      : 'Browser analysis · no AI model';
   const job = d.audio.loading ? 'Loading audio' : d.job;
   const explain = d.audio.loading
     ? 'The previous score stays in place until the new input is ready.'
@@ -106,7 +173,9 @@ export function refreshBoard(d: Director) {
       ? 'Enable a fixture in Patch to generate a show.'
       : !d.live
         ? d.mapped
-          ? 'The timeline follows your music. Generate a variation or keep this score to edit it.'
+          ? d.arcStory
+            ? 'Open Song arc to adjust individual cues, lock your favorites or draw a new light curve.'
+            : 'The timeline follows your music. Generate a variation or keep this score to edit it.'
           : 'Measuring tempo, bass returns and section changes.'
         : d.ready
           ? 'Cues are recorded as the music plays. Keep them to edit your performance.'
@@ -115,14 +184,14 @@ export function refreshBoard(d: Director) {
     'director-state',
     `<div class="engine ${job ? 'working' : 'ready'}">${icon(job ? 'Activity' : p.model ? 'Cpu' : 'Layers', 14)}${esc(job || engine)}</div><p>${explain}</p>${d.problem || d.scanIssue ? `<p class="warn">${esc(d.problem || d.scanIssue)}</p>` : ''}`,
   );
-  for (const action of ['aiWrite', 'aiTake', 'refine']) {
+  for (const action of ['aiWrite', 'aiTake', 'refine', 'arc']) {
     const button = document.querySelector<HTMLButtonElement>('[data-act="' + action + '"]');
     if (button) button.disabled = d.pending || !d.ready;
   }
   const hit = document.querySelector<HTMLButtonElement>('[data-act="aiHit"]');
   if (hit) hit.disabled = d.audio.loading || (!d.live && !d.mapped);
   const ev = byId('evidence');
-  ev.textContent = d.active.reason;
+  ev.textContent = d.active.reason + (d.arcStory && d.cue.arc?.reason ? ' ' + d.cue.arc.reason : '');
   const lead = d.layers.find((x) => x.name.includes('·') || x.name === 'Hold the line');
   updateHTML(
     'leading',
@@ -163,7 +232,7 @@ export function refreshBoard(d: Director) {
         .map((m, i) => {
           const l = graded[chapters.indexOf(m.scene)];
           const w = (((timeline[i + 1]?.time ?? d.duration) - m.time) / d.duration) * 100;
-          return `<button class="clip ${w < 2 ? 'hit-line' : ''}" data-act="aiSeek:${i}" style="--ink:${ink(l)};width:${w}%" title="${clock(m.time, true)} · ${esc(m.reason)}">${sceneNames[m.scene]}</button>`;
+          return `<button class="clip ${w < 2 ? 'hit-line' : ''}" data-act="aiSeek:${i}" style="--ink:${(d.cues[i]?.arc && arcColors(d.cues[i].arc!.palette)?.[1]) || ink(l)};width:${w}%" title="${clock(m.time, true)} · ${esc(m.reason)}">${sceneNames[m.scene]}</button>`;
         })
         .join(''),
     );
@@ -179,6 +248,9 @@ export function updateMeter(d: Director, a: AudioAnalysisFrame) {
     if (!d.audio.playing) text += '. Press Play to reconnect.';
     else if (d.audio.source === 'system' && /Waiting|muted/.test(text))
       text += '. Play a song. If the meter stays flat, share again with audio enabled.';
+    else if (d.audio.source === 'spotify' && /Waiting/.test(text))
+      text +=
+        '. Play music in Spotify Desktop on this PC. For the web player, choose PC audio and share the tab with audio.';
     if (status.textContent !== text) status.textContent = text;
   }
   const up = byId('upNext');
@@ -200,9 +272,9 @@ export function updateMeter(d: Director, a: AudioAnalysisFrame) {
   });
 }
 export function directorInfo() {
-  return `<p>Show Director runs while this workspace is open. Choose Keep these cues to edit your generated show before changing workspaces.</p>
+  return `<p>Show Director runs while this workspace is open. Choose Song arc to compare and edit individual cues or Keep cues to take the score into Studio.</p>
    <h3>Music file</h3><p>Pick a song on this computer. Studio analyzes its rhythm, tone and energy, then generates timed cues. Generate show creates a new variation with the same musical timing. Browser analysis uses no AI model and keeps the audio on this device.</p>
    <h3>PC audio</h3><p>In desktop Chrome or Edge, choose a music tab and enable tab audio. For desktop apps on Windows, choose Entire Screen and enable system audio. Studio discards video immediately. Check the meters and adjust Input gain. Each musical change is detected as it happens. Pause ends sharing.</p>
-   <h3>Direct the show</h3><p>Choose a look to hold it. Follow restores automatic changes. Hit drop fires the accent immediately. For timed audio, use the colored blocks to jump to a section.</p>
-   ${isLauncher() ? '<h3>Local model</h3><p>The Windows launcher talks to LM Studio on this computer. It sends the local model your brief, track label, musical measurements and fixture groups. Audio stays out of the prompt. While the model writes, the browser score keeps playing. With a Spotify clock, this session remembers detected and marked hits for the next play.</p>' : ''}`;
+   <h3>Direct the show</h3><p>Choose Hold a look to override the current cue. Follow restores automatic changes. Hit drop fires the accent immediately. For timed audio, use the colored blocks to jump to a section.</p>
+   ${isLauncher() ? '<h3>Spotify Desktop</h3><p>Choose Spotify and play music in the Windows desktop app on this computer. Studio reads the frequency levels from Spotify. It does not start or stop Spotify playback. Keep cues and edit takes the performance into Song arc.</p><h3>Local model</h3><p>Music files use a section design followed by individual cue scoring. Choose Sections only to skip that pass. The Windows launcher talks to LM Studio on this computer. It sends the local model your brief, track label, musical measurements and fixture groups. Audio stays out of the prompt. While the model writes, the browser score keeps playing. With a Spotify clock, this session remembers detected and marked hits for the next play.</p>' : ''}`;
 }

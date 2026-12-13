@@ -1,5 +1,7 @@
 # Open Ambilight Studio 6
 
+[Shape the first drop on 400 fixtures](https://eric-rolph.github.io/open-ambilight/?show=arc&cue=9) or [edit 120 pixels](https://eric-rolph.github.io/open-ambilight/?show=arc&cue=9&rig=strip). Press **A** for [Song arc](docs/song-arc.md). Draw the brightness curve, adjust movement and width, lock a favorite passage or try **Direct → Two drops → Preview directions**. The Windows launcher can score individual music cues with a local model and accept follow-up edits.
+
 [Line up the drop on 400 fixtures](https://eric-rolph.github.io/open-ambilight/?show=sync&cue=9) or [try it on 120 pixels](https://eric-rolph.github.io/open-ambilight/?show=sync&rig=strip&cue=9). In [Timecode Studio](docs/timecode-studio.md), choose **Direct → Early drop → Preview edits** and compare **Original** with **Draft**. Press **Y** in your own show to align cues, visual effects and recorded playbacks. Inspect or export a linear timecode WAV, then rehearse with a live LTC or MIDI clock.
 
 [Time a 400-fixture sweep](https://eric-rolph.github.io/open-ambilight/?show=timing&cue=4) or [send it down a 120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=timing&rig=strip&cue=4). Press **I** to [edit cue timing](docs/cue-timing.md). Move the heads first, change color later and compare the result with the original at the same musical instant.

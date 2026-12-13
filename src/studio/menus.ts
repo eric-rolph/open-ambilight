@@ -63,6 +63,7 @@ export function guide() {
       ['J', 'Choreography'],
       ['I', 'Cue timing'],
       ['Y', 'Timecode Studio'],
+      ['A', 'Song arc'],
       ['G / H', 'Live stack · GO / Hold'],
       ['M', 'Cue balance'],
       ['U', 'Patch studio'],
