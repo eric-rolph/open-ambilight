@@ -30,6 +30,8 @@ export type Transition = Partial<Record<Lane, Window>> & {
   individual?: Record<string, IndividualTiming>;
   /** Independently delayed changes, measured from the same GO as the base fade. */
   parts?: CuePart[];
+  /** During a main cue fade, point position parts at the path's arrival phase. */
+  landPosition?: boolean;
 };
 
 export function cueDuration(cue: { fade: number; transition?: Transition }): number {
@@ -179,6 +181,8 @@ export function validateTransition(
       if (!waves.some((wave) => wave === value)) throw Error('Choose a valid transition order.');
     } else if (key === 'stagger') {
       if (!ratio(value) || value > 0.9) throw Error('Transition stagger must be between 0 and 0.9.');
+    } else if (key === 'landPosition') {
+      if (typeof value !== 'boolean') throw Error('Choose whether the position path starts at arrival.');
     } else if (key === 'groups') {
       for (const [name, span] of Object.entries(data(value))) {
         if (!Object.hasOwn(groups, name)) throw Error('Choose an existing fixture group for the transition.');

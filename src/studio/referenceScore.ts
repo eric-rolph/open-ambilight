@@ -288,10 +288,12 @@ function motorTransition(show: Show, frame: StudyFrame, total: number, lightFade
     transition.groups = Object.fromEntries(roles.map((role) => [role, { start, end: 1 }]));
   }
   const fixtures = show.fixtures.filter((f) => head(f) || f.optic === 'batten').map((f) => f.id);
-  if (fixtures.length)
+  if (fixtures.length) {
+    transition.landPosition = true;
     transition.parts = [
       { number: 1, name: 'Motor lead', fixtures, lanes: ['position'], delay, duration, ease: 'linear' },
     ];
+  }
   return transition;
 }
 function renderCues(

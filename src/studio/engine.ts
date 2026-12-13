@@ -713,6 +713,11 @@ export class ShowEngine {
       fading && !this.recalls.frozen ? this.compile(outgoing, p.audio, bpm, show, true) : undefined;
     const transition = fading ? (cue.transition ?? (recall ? linearFade : undefined)) : undefined;
     const parts = transition && compilePartClocks(transition, mix, cue.fade);
+    // A prepositioned path holds the incoming yoke at its arrival phase
+    // until the base fade ends. Light, gobo and zoom keep their own clocks.
+    const landAt = transition?.landPosition
+      ? time + Math.max(0, cue.fade - (p.cueAge ?? Math.max(0, time - cue.time)))
+      : time;
     const buses = this.compileExecutors(p, bpm);
     const marks = this.markFrame(p, bpm, skipped && recall?.origin);
     // A recorded live look is now part of the cue. Only transient overlays
@@ -745,6 +750,11 @@ export class ShowEngine {
       const pose = (preview: boolean) => {
         if (!rank) return;
         const aim = arcPose(f, show, rank, cue, layers, time, p.audio, preview);
+        if (landAt > time && timing?.row?.position) {
+          const target = arcPose(f, show, rank, cue, layers, landAt, p.audio, preview);
+          aim.pan = target.pan;
+          aim.tilt = target.tilt;
+        }
         const from = held
           ? preview
             ? held.preview
