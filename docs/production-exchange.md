@@ -4,6 +4,8 @@ Use the production ZIP for a complete handoff. Use individual JSON modules when 
 
 Shows with [focus paths](focus-paths.md) include a `lighting/focus-paths.csv` worksheet for the crew. It lists timed positions in metres, fixture numbers and individual overrides. The JSON in the ZIP is the editable source. Importing the show also restores paths on recorded playback steps.
 
+Projects with [lighting positions](stage-geometry.md#move-a-lighting-position) include `lighting/hanging-positions.csv`. For an exact rig transfer, export the rig or whole production. Importing just the set transfers the links and keeps the receiving fixtures at their existing coordinates. Review the new local offsets and check any missing references. Geometry-only exports do not preserve these links.
+
 ## Opening and combining projects
 
 On import, check the summary, choose **Replace** or **Append**, then review the resulting plot and timing. The file keeps each fixture's authored visibility. Importing this data never connects a device. Check fixture modes, addressing and links before enabling output.

@@ -1,6 +1,8 @@
 # Building a set in Studio
 
-Choose **Set** above the stage to open **Set designer**. Pick a 3D camera to check the view from the audience. The small drawing in the inspector is where you edit. The large stage previews the result. Clear **Show stock stage** to hide the built-in rig, booth and audience while keeping your own scenery. A rock backdrop stays in place.
+[Festival rig](https://eric-rolph.github.io/open-ambilight/?show=positions) · [Theatre rig](https://eric-rolph.github.io/open-ambilight/?show=positions&rig=theatre)
+
+Choose **Set** above the stage to open **Set designer**. You can work directly in 3D, in the scaled drawing and in the inspector. The examples save independently of your own show. Clear **Show stock stage** to hide the built-in rig, booth and audience while keeping your own scenery. A rock backdrop stays in place.
 
 ## A quick build
 
@@ -13,6 +15,29 @@ Choose **Set** above the stage to open **Set designer**. Pick a 3D camera to che
 Select a piece from the list if several overlap. Drag the shape to move it. Pull a colored square to resize the piece about its center. Width is teal, height is orange and depth is violet. A handle that faces straight into the drawing is hidden. Change views to see the third axis. **Fit selection** magnifies the drawing without changing the piece. **Center on deck and shrink to fit venue** changes its actual placement and, if necessary, its size.
 
 The snap menu affects drags. Choose Free to move continuously, or enter exact values in the fields. The drawing grid adjusts with the view. Small violet points mark the fixture positions.
+
+## Move a lighting position
+
+1. Open the festival rig. **Truss 1** carries 24 of the 400 fixtures. The four overhead rows and six side towers have 144 attached fixtures altogether. The other 256 remain independent. In the theatre, 28 lights hang on three bars. These are example plots.
+2. Choose **Balcony**. Drag the cross at the center of the selected truss to change its height and horizontal position. **Shift-drag** to move along the deck. Use Plan or Balcony whenever a low camera is level with the truss.
+3. Drag a single dot along the bar. For a closer look, use **Fit selection**. Select **Fixtures** to enter offsets from the piece center along its own width, height and depth. A rotated tower uses the same local axes.
+4. Under **Object**, change the width, angles or trim. Lights move with their support. A resize scales the offsets in proportion to each changed dimension. Sizes of the fixtures, addresses and recorded pan and tilt values are preserved. A move that takes a fixture center outside the venue fails as a group.
+5. Choose **Check focus**. Click empty space in **Plan** to move the mark, then use **Front** or **Side** to set its height. The counter shows how many attached fixtures can aim at that point in the simulation. Unavailable heads stay dark. The temporary look never goes into the cue list.
+6. Recheck individual focus, stage marks, [focus paths](focus-paths.md) and cable lengths after a move. **Position sheet** downloads all attachments, patch, local and world coordinates, circuits and entered watts. Choose **Apply set** to keep the changes together.
+
+The focus check uses the mount and travel model in Studio. It cannot establish unobstructed sightlines, photometric coverage, physical clearances or truss capacity. Entered watts are electrical planning data. Cable lengths remain as entered.
+
+## Attach lights to a piece
+
+Choose **Fixtures** on any venue-anchored piece, including a wall, house or imported mesh. Select **Pick** and click the dots in the lower drawing or type fixture numbers such as `3, 1-2, 7`. Input order sets the spacing order. **Attached** recalls the current list.
+
+- **Link in place** keeps the current locations. Use this for an existing plot.
+- **Space evenly** lays the selected lights along the piece's local width. **End inset** sets the margin at each end. **Drop** measures downward from the center line. One fixture goes in the middle. On complex geometry, position lights individually or link an existing layout in place.
+- **Detach** frees the entered fixtures without moving them. Each fixture can belong to one piece. A copy starts without fixtures, and removing a piece leaves its lights in place.
+
+For a house, use a wall or a narrow piece for each run. Link the surveyed positions, or space the fixtures and adjust their offsets. A strip counts as one fixture. Its individual pixels follow its existing pixel mapping.
+
+Try “Raise truss 1 by 0.5 m” or “Move fixture 2 left 30 cm” in the direction field. The [Show assistant](show-assistant.md#build-a-set) exposes the editable commands. In the Windows launcher, try “Hang all on it for a solo piano interlude” with **Direct with AI**. Compare the spacing with “Hang all on it for an arena dance finale”. You can change individual positions or undo a whole direction.
 
 ## Coordinates and attachment
 

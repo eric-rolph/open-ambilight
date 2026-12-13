@@ -1,5 +1,9 @@
 # Open Ambilight Studio 6
 
+[Edit the festival rig](https://eric-rolph.github.io/open-ambilight/?show=positions) · [Open the theatre](https://eric-rolph.github.io/open-ambilight/?show=positions&rig=theatre) · [Lighting positions guide](docs/stage-geometry.md#move-a-lighting-position)
+
+Drag the center of a truss in 3D or slide a single light along it. Choose **Check focus** and click a mark in Plan. Try **Raise truss 1 by 0.5 m** in the direction field.
+
 [Draw a crossing](https://eric-rolph.github.io/open-ambilight/?show=paths) · [Try six followspots on a 400-fixture rig](https://eric-rolph.github.io/open-ambilight/?show=paths&rig=festival) · [Focus paths guide](docs/focus-paths.md)
 
 Drag a numbered point in 3D, **Shift-drag** to move across the deck or drag a diamond to change timing. Try **Move key 2 upstage 1 m** and compare **Original** with **Draft** before applying.

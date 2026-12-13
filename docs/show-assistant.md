@@ -323,7 +323,9 @@ The selection follows the latest edit. Select another piece from the menu, use a
 
 With the Windows launcher, **Ask AI** in **Set directions** works on one selected piece. Try “Make it violet and widen by one metre for a dance track”. This request shares your text, the stage dimensions and the selected piece’s type, position, dimensions, rotation and color. Mesh names and vertices stay local. Studio calculates recognized measurements locally and checks the model’s proposed changes against the selected controls. For creation, use **Preview edit** or close **Set directions** to use the general AI brief.
 
-Choose **Review**, inspect **Original** and **Proposed**, and check dimensions and clearances before applying. The preview describes scenery only. It does not certify rigging, structural loads or safe clearances.
+Choose **Review**, inspect **Original** and **Proposed**, and check dimensions and clearances before applying. The preview includes attached fixtures. Verify actual rigging, structural loads and clearances separately.
+
+For [lighting positions](stage-geometry.md#move-a-lighting-position), try “Build a 10 m truss then hang fixtures 1-8 on it” with eight unassigned heads in an arena. Follow up with “Raise truss 1 by 0.5 m” on piece 1 or “Move fixture 2 left 30 cm”. The latter uses the position's local axes. In the launcher, ask “Hang all on it for a solo piano interlude”. Studio calculates candidate spacing and drops on this piece. Where more than one option fits, the configured model receives the style request, width, fixture count and candidate distances and selects a layout. Review and edit the proposed measurements. **All** means the lights attached to the selected piece.
 
 Use **Examples → Set → Overhead truss** for a starting point scaled to the current stage. Choose **Preview set** to see the result in 3D. For an exact center, try “Place it at 4, 5, 6 m” in **Set directions**. These coordinates are in **metres** from the front left, with Y increasing upward from the deck and Z increasing towards the back. Studio converts this stage position to fixture offsets for attached pieces.
 
@@ -348,6 +350,9 @@ Use the piece number shown in [Set designer](stage-geometry.md) or `last` for P.
 | `set P rotation YAW PITCH ROLL`, `set P color teal` | Enter angles in degrees from −360 to 360. Use a color name or `#RRGGBB`. |
 | `set P anchor fixture 2`, `set P anchor venue` | Attach at a fixture center, resetting offsets to zero. Subsequent positions are offsets. Detach with `venue` to retain the world position. |
 | `set P deck`, `set P fit` | Rest on the deck, or center an unattached piece and shrink it to fit. |
+| `set P link 3,1-2`, `set P detach all` | Attach or release lights in place. |
+| `set P hang 1-8 inset 0.5 drop 0.3` | Distribute the numbered fixtures in order using metres. |
+| `set P member 2 -1 -0.3 0` | Set local X, Y, Z for fixture 2 on this piece. |
 | `set P name TEXT`, `set P duplicate` | Rename or append a separate offset copy. |
 | `set P remove`, `set clear` | Remove a piece or clear custom scenery. Review the confirmation before applying. |
 
