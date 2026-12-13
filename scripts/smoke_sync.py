@@ -449,6 +449,16 @@ def exercise(browser, strip):
     tc("ai").click()
     expect(tc("kind")).to_have_value("cue")
     expect(tc("event")).to_have_value("8")
+    if tc("ask").inner_text().strip() == "Draft commands":
+        tc("brief").fill("Move the peaks two frames earlier")
+        tc("ask").click()
+        expect(tc("lines")).to_have_value("shift peaks -2 frames")
+        expect(tc("run")).to_be_enabled()
+        tc("brief").fill("make it different")
+        tc("ask").click()
+        expect(tc("lines")).to_have_value("")
+        expect(tc("run")).to_be_disabled()
+        expect(tc("ask")).to_have_text("Draft commands")
     tc("lines").fill("shift selected 2 frames")
     tc("run").click()
     assert draft() == move_drop(expected, 45 + 2 / 30), (

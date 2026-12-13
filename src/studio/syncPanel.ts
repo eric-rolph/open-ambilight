@@ -151,6 +151,8 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
   root.setAttribute('aria-label', 'Timecode Studio');
   document.body.classList.add('cm-open', 'tc-open');
   root.innerHTML = syncView(source, title, local, canListen, !!probe);
+  const askLabel = button('ask').innerHTML;
+  button('run').disabled = true;
   const graph = new SyncGraph(
     get<HTMLCanvasElement>('tc-graph'),
     get<HTMLCanvasElement>('tc-mini'),
@@ -372,7 +374,7 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
     if (job) {
       job.abort();
       job = undefined;
-      button('ask').textContent = 'Draft with AI';
+      button('ask').innerHTML = askLabel;
       button('run').disabled = !val('lines');
     }
   }
@@ -610,6 +612,8 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
     const brief = val('brief');
     if (!brief) throw Error('Describe a cue move first.');
     const task = (job = new AbortController());
+    // A rejected or cancelled request must never re-enable a previous plan.
+    put('lines', '');
     button('ask').textContent = 'Cancel';
     button('run').disabled = true;
     try {
@@ -802,11 +806,11 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
   bind('run', run);
   input('brief').oninput = () => {
     invalidate();
-    button('run').disabled = !!val('brief');
+    button('run').disabled = !!val('brief') || !val('lines');
   };
   input('lines').oninput = () => {
     invalidate();
-    button('run').disabled = false;
+    button('run').disabled = !val('lines');
   };
   const setOrigin = (origin: number) => revise(withClock(draft, { ...settings(), origin }), pick, false);
   change('origin', () => setOrigin(parseCode(val('origin'), settings().rate)));
