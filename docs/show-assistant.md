@@ -8,7 +8,7 @@ Use **Ctrl+K** or **Cmd+K** in Studio, or choose **Show file > Show assistant**.
 2. Type one command per line or choose **Examples**. The **Looks**, **Timing**, **Rig** and **Show** tabs add editable steps. Clear the editor before choosing a replacement show.
 3. Choose **Preview steps** or press **Ctrl/Cmd+Enter** in the steps box. Switch between **Original** and **Proposed**. Pick a cue on the ribbon to loop it. Use **Follow** to track the song’s relative position, **Top plot** to check placement or **Pixels** to inspect a strip.
 4. Read **Review changes**. Check the field values, muted count, universe count and any **Show check** warnings. Use the pencil to correct a step and preview again. Each preview runs the full draft against the original show.
-5. Confirm any removals, replacement show or rescore. **Apply changes** commits the plan as one edit and holds the previewed cue in Design. **Apply & keep** keeps the edited Director snapshot. **Undo** restores the previous saved show. **Cancel** discards the draft.
+5. For removals, a replacement show or a rescore, use **Save original** beside the confirmation to download the starting show if you want a separate copy. Review the plan and tick the box. **Apply changes** commits the plan as one edit and holds the previewed cue in Design. **Apply & keep** keeps the edited Director snapshot. **Undo** restores the previous saved show. **Cancel** discards the draft.
 
 Use **Save** to download a text file or **Open** to review saved steps against the current show. **Previous** restores an earlier draft after opening, clearing or generating new steps. Fixture and cue numbers depend on the open show.
 

@@ -116,6 +116,8 @@ export function openAssistant({ show, pos, map, isDirector, input, apply, close 
     <div id="sa-review-area" hidden></div>
     <div id="sa-info">${esc(input)} ${launcher ? 'The local model receives cue and layer names, selected fixture details and any steps you ask it to revise. Review targets, timing and values before applying.' : 'Quick commands work in this browser. The Windows launcher adds local AI and follow-up requests.'}</div>
    </div>
+   <div id="sa-protect" hidden><label id="sa-confirm"><input type="checkbox" id="sa-ack"><span id="sa-ack-text"></span></label>
+    ${button('backup', 'Save original', 'Download', 'title="Download a copy of the original show as JSON" aria-label="Save original show"')}</div>
    <div class="sa-bottom"><small id="sa-ready" role="status">Preview before applying.</small>
     <div>${button('cancel', 'Cancel')}${button('apply', isDirector ? 'Apply & keep' : 'Apply changes', 'Check', 'class="primary" disabled')}</div></div>
   </div>`;
@@ -233,6 +235,8 @@ export function openAssistant({ show, pos, map, isDirector, input, apply, close 
   function clearPlan() {
     plan = undefined;
     applyBtn.disabled = true;
+    $('protect').hidden = true;
+    $<HTMLInputElement>('ack').checked = false;
     area.replaceChildren();
     area.hidden = true;
     $('ready').textContent = 'Preview before applying.';
@@ -300,7 +304,7 @@ export function openAssistant({ show, pos, map, isDirector, input, apply, close 
        ${result.changes.length > 10 ? `<div class="sa-filters"><input id="sa-find" type="search" placeholder="Find a cue, fixture or field" aria-label="Filter changes"><select id="sa-type" aria-label="Type of change">${opts({ all: 'All changes', cue: 'Cues', fixture: 'Fixtures', show: 'Show settings' }, 'all')}</select></div>` : ''}
        <div class="sa-key"><span>Control</span><span>Original</span><span>Proposed</span></div><div id="sa-diff"></div>
        ${result.changes.length > 10 ? `<div id="sa-pages">${button('prev', 'Previous')}<span id="sa-page"></span>${button('next', 'Next')}</div>` : ''}
-       ${critical ? '<label id="sa-confirm"><input type="checkbox" id="sa-ack">I reviewed the removals or replacements.</label>' : ''}`;
+       `;
       let pg = 0;
       let subset = result.changes;
       const page = () => {
@@ -361,6 +365,12 @@ export function openAssistant({ show, pos, map, isDirector, input, apply, close 
       area
         .querySelectorAll<HTMLButtonElement>('[data-edit-step]')
         .forEach((b, i) => (b.onclick = () => edit(i)));
+      $('protect').hidden = !critical;
+      $('ack-text').textContent = result.replaces
+        ? 'Replace the current show'
+        : result.steps.some((s) => /^rescore /i.test(s.line))
+          ? 'Replace all cue layers'
+          : 'Confirm removals';
       const consent = $<HTMLInputElement>('ack');
       applyBtn.disabled = critical;
       if (consent)
@@ -425,6 +435,7 @@ export function openAssistant({ show, pos, map, isDirector, input, apply, close 
     lines.focus();
     if (followup) followup.checked = false;
   };
+  action('backup').onclick = () => download(show.name + '.show.json', JSON.stringify(show, null, 2));
   action('download').onclick = () =>
     download(show.name + '.steps.txt', lines.value, 'text/plain;charset=utf-8');
   action('recipes').onclick = () => setExamples(Boolean($('examples').hidden));
