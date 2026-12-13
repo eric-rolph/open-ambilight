@@ -1,7 +1,8 @@
 import { frameDescription } from './framing';
 import { validateEffects } from './fx';
-import { fixtureNumbers, numberIn, validateShow, type Show } from './model';
-import { modes, mixes, pageSize } from './executors';
+import { fixtureNumbers, numberIn, validateShow, type Cue, type Show } from './model';
+import { modes, mixes, pageSize, type Executor } from './executors';
+import { detailLanes } from './transition';
 import { allUses, libraryKinds, type LibraryEntry } from './library';
 import { balanceZones } from './balance';
 import { balanceRows } from './bundleBalance';
@@ -15,13 +16,69 @@ function clips(show: Show) {
     .sort((a, b) => a.clip.start - b.clip.start);
 }
 
+function quote(v: string | number) {
+  if (typeof v === 'number') return String(v);
+  const prefix = /^(?:'|\s*[=+\-@＝＋－＠]|\s*[\t\r\n])/u.test(v) ? "'" : '';
+  return '"' + prefix + v.replaceAll('"', '""') + '"';
+}
 function csv(header: string, rows: (string | number)[][]) {
-  const quote = (v: string | number) => {
-    if (typeof v === 'number') return String(v);
-    const prefix = /^(?:'|\s*[=+\-@＝＋－＠]|\s*[\t\r\n])/u.test(v) ? "'" : '';
-    return '"' + prefix + v.replaceAll('"', '""') + '"';
-  };
   return '\uFEFF' + [header, ...rows.map((row) => row.map(quote).join(',')), ''].join('\r\n');
+}
+
+/** Only authored overrides. Times apply on an incoming fade, not on an initial GO.
+ * A chase step cannot fade longer than its beat span. */
+export function individualTimingCsv(show: Show, limit = Infinity): string | undefined {
+  validateShow(show);
+  const numbers = new Map(show.fixtures.map((f, i) => [f.id, i + 1]));
+  const rows = [
+    '\uFEFFCue,Playback slot,Step,Name,Fixture number,Fixture ID,Fixture name,Attribute,Easing,Start %,End %,Fade s,Delay s,Duration s',
+  ];
+  let size = 0;
+  const fixed = (v: number) => +v.toFixed(6);
+  function collect(cues: Cue[], playback?: Executor) {
+    for (const [i, cue] of cues.entries()) {
+      const timing = cue.transition?.individual;
+      if (!timing) continue;
+      const fade =
+        !playback || playback.mode === 'manual'
+          ? cue.fade
+          : Math.min(cue.fade, (60 * playback.beat) / show.bpm);
+      const ids = Object.keys(timing).sort((a, b) => numbers.get(a)! - numbers.get(b)!);
+      for (const id of ids) {
+        const n = numbers.get(id)!;
+        for (const key of detailLanes) {
+          const w = timing[id][key];
+          if (!w) continue;
+          const start = w.ease === 'hold' ? w.end : w.start;
+          const row = [
+            playback ? '' : i + 1,
+            playback?.slot ?? '',
+            playback ? i + 1 : '',
+            cue.name,
+            n,
+            id,
+            show.fixtures[n - 1].name,
+            key,
+            w.ease,
+            fixed(100 * w.start),
+            fixed(100 * w.end),
+            fixed(fade),
+            fixed(fade * start),
+            fixed(fade * (w.end - start)),
+          ]
+            .map(quote)
+            .join(',');
+          size += row.length + 2;
+          if (size > limit) return false;
+          rows.push(row);
+        }
+      }
+    }
+    return true;
+  }
+  if (!collect(show.cues)) return;
+  for (const x of show.executors ?? []) if (!collect(x.steps, x)) return;
+  return rows.length > 1 ? rows.join('\r\n') + '\r\n' : '';
 }
 
 /** Stored adjustments only. A zone is evaluated against the current rig on playback. */

@@ -40,7 +40,11 @@ Pick a destination template or choose **Open rig** for a Studio show, a [rig or 
 | **One to one** | Also match by group, capabilities and relative position. Each source gets at most one automatic destination. |
 | **Spread across rig** | Distribute additional destinations within matching groups. |
 
-[Cue timing](cue-timing.md) travels with both the main cues and playback steps. With destination groups, timing follows the group redirects. With fixture matching, timing follows the actual assigned fixtures. A destination group can have one window. Review any warnings about merged, widened or skipped windows and inspect the resulting timing before applying the transfer.
+[Cue timing](cue-timing.md) travels with both the main cues and playback steps. Individual overrides follow fixture matches in either transfer mode. Cloning one special to four heads gives each its own editable copy. Skipping the special drops its individual settings and adds a warning.
+
+With **Follow destination groups**, redirected banks share the destination's group window. Review any warning about conflicting or widened windows. With **Follow fixture matches**, Studio preserves differences between merged banks by adding individual overrides to the fixtures that would otherwise change. The calculation uses each destination fixture's position and patch order for stagger. Existing individual edits retain priority, including a pan delay within a position fade.
+
+For example, suppose overheads rise in the first half of a cue and side lights in the second. Map both to a single side bank using **Follow fixture matches**. The side bank keeps its later window. The former overheads get their earlier times as individual settings. Those settings follow changes in total cue fade length. Later group or stagger edits bypass those settings until you clear them. Inspect the resulting timing before applying the transfer.
 
 Use **Groups** to redirect or skip a section. Pins take priority. Select a source on the left, then click destinations on the right or enter `1,3-6` and press **Pin**. Each destination belongs to at most one source. **Skip** removes the assignment. **Auto** releases the override. A single source fixture starts pinned to the entire rig.
 

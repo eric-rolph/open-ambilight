@@ -33,7 +33,7 @@ import type { SongMap, Moment, Scene } from './songScan';
 import { configureStudy } from './rockPatch';
 import { isStudy } from './rockPlots';
 import { applyCueCommand, timingPreview } from './cueCommands';
-import { lanes, type Transition } from './transition';
+import { detailLanes, lanes, type DetailLane, type Transition, type Window } from './transition';
 import { labels as timingLabels, orders as timingOrders } from './timingDesk';
 import { applyRigCommand } from './rigCommands';
 import { localRequest } from './director';
@@ -224,12 +224,69 @@ const titles: Record<string, string> = {
   iris: 'Iris diameter',
   frost: 'Frost diffusion',
 };
+const pct = (n: number) => Number((n * 100).toFixed(6)) + '%';
+const span = (w: { start: number; end: number }) => pct(w.start) + '–' + pct(w.end);
+const windowText = (w?: Window) => (w ? span(w) + ' · ' + w.ease : undefined);
+const details: Record<DetailLane, string> = {
+  ...timingLabels,
+  pan: 'Pan',
+  tilt: 'Tilt',
+  zoom: 'Zoom',
+  iris: 'Iris',
+  frost: 'Frost',
+  framing: 'Framing',
+  gobo: 'Gobo',
+};
+
+// Group identical before/after changes into patch ranges. A bulk edit on
+// 400 heads should be as easy for an operator to check as a single spot.
+function individualChanges(
+  a: Transition | undefined,
+  b: Transition | undefined,
+  ordinals: ReadonlyMap<string, number> | undefined,
+  add: (label: string, before?: string, after?: string) => void,
+) {
+  if (a?.individual === b?.individual) return;
+  const grouped = new Map<string, { lane: DetailLane; before?: string; after?: string; targets: number[] }>();
+  const changed = new Set([...Object.keys(a?.individual ?? {}), ...Object.keys(b?.individual ?? {})]);
+  for (const id of changed) {
+    const n = ordinals?.get(id);
+    for (const lane of detailLanes) {
+      const from = a?.individual && Object.hasOwn(a.individual, id) ? a.individual[id][lane] : undefined;
+      const to = b?.individual && Object.hasOwn(b.individual, id) ? b.individual[id][lane] : undefined;
+      if (from === to || (from?.start === to?.start && from?.end === to?.end && from?.ease === to?.ease))
+        continue;
+      const before = windowText(from),
+        after = windowText(to);
+      if (!n) {
+        add('Fixture ' + id + ' · ' + details[lane], before, after);
+        continue;
+      }
+      const key = JSON.stringify([lane, before, after]);
+      let group = grouped.get(key);
+      if (!group) grouped.set(key, (group = { lane, before, after, targets: [] }));
+      group.targets.push(n);
+    }
+  }
+  for (const { lane, before, after, targets } of grouped.values()) {
+    targets.sort((a, b) => a - b);
+    const ranges: string[] = [];
+    for (let i = 0; i < targets.length; i++) {
+      const n = targets[i];
+      while (targets[i + 1] === targets[i] + 1) i++;
+      ranges.push(targets[i] === n ? String(n) : n + '–' + targets[i]);
+    }
+    add(
+      (targets.length === 1 ? 'Fixture ' : 'Fixtures ') + ranges.join(', ') + ' · ' + details[lane],
+      before,
+      after,
+    );
+  }
+}
 /** Shared by the stack editor and the Show Assistant's before/after review. */
-export function timingSummary(t?: Transition) {
+export function timingSummary(t?: Transition, ordinals?: ReadonlyMap<string, number> | null) {
   const rows = new Map<string, string>();
   if (!t) return rows;
-  const pct = (n: number) => Number((n * 100).toFixed(4)) + '%';
-  const span = (w: { start: number; end: number }) => pct(w.start) + '–' + pct(w.end);
   if (t.order !== undefined || t.stagger !== undefined)
     rows.set('Wave', timingOrders[t.order ?? 'together'] + ' · ' + pct(t.stagger ?? 0) + ' stagger');
   for (const lane of lanes) {
@@ -240,6 +297,8 @@ export function timingSummary(t?: Transition) {
     const w = t.groups?.[role];
     if (w) rows.set(groups[role], span(w));
   }
+  if (ordinals !== null)
+    individualChanges(undefined, t, ordinals, (label, _, value) => rows.set(label, value!));
   return rows;
 }
 
@@ -278,6 +337,7 @@ function changes(base: Show, next: Show) {
   if (show.fields.length) entries.push(show);
   const beforeNumbers = new Map(base.fixtures.map((f, i) => [f.id, i + 1]));
   const afterNumbers = new Map(next.fixtures.map((f, i) => [f.id, i + 1]));
+  const timingNumbers = new Map([...beforeNumbers, ...afterNumbers]);
   const ids = (a: string[] | undefined, n: Map<string, number>) =>
     a ? a.map((id) => n.get(id) ?? '?').join(', ') || '∅' : 'Group';
   function palettes(s: Show) {
@@ -372,12 +432,15 @@ function changes(base: Show, next: Show) {
         add(entry, prefix + 'Balance · ' + balanceZones[zone], grade(before), grade(after));
     }
   }
-  function timingChanges(entry: Change, a: Transition | undefined, b: Transition | undefined) {
+  function timingChanges(entry: Change, a: Transition | undefined, b: Transition | undefined, prefix = '') {
     if (!a && !b) return;
-    const before = timingSummary(a);
-    const after = timingSummary(b);
+    const before = timingSummary(a, null);
+    const after = timingSummary(b, null);
     for (const key of new Set([...before.keys(), ...after.keys()]))
-      add(entry, 'Timing · ' + key, before.get(key), after.get(key));
+      add(entry, prefix + 'Timing · ' + key, before.get(key), after.get(key));
+    individualChanges(a, b, timingNumbers, (label, from, to) =>
+      add(entry, prefix + 'Timing · ' + label, from, to),
+    );
   }
   function layerChanges(entry: Change, a: Cue, b: Cue, context = '') {
     const old = new Map(a.layers.map((l, i) => [l.id, { l, i }]));
@@ -632,6 +695,8 @@ function changes(base: Show, next: Show) {
         layerChanges(entry, from, to, title + ' / ');
       }
       const beforeModifiers = entry.fields.length;
+      if (from?.transition?.individual || to?.transition?.individual)
+        timingChanges(entry, from?.transition, to?.transition, title + ' / ');
       balanceChanges(entry, from, to, title + ' / ');
       arcChanges(entry, from, to, title + ' / ');
       if (
@@ -845,6 +910,18 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
         number(frame.rotation)
       : '';
   rows.push('Fixture groups ' + groups.join(' / '));
+  if (focus && first.transition?.individual && Object.hasOwn(first.transition.individual, focus.id)) {
+    const windows = first.transition.individual[focus.id];
+    rows.push(
+      'Current cue fade ' +
+        number(first.fade) +
+        ' s. Selected fixture timing ' +
+        detailLanes
+          .filter((k) => windows[k])
+          .map((k) => k + ' ' + windowText(windows[k]))
+          .join(', '),
+    );
+  }
   if (focus)
     rows.push(
       'Selected ' +

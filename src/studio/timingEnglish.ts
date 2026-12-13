@@ -1,6 +1,6 @@
 /** Offline timing phrases. Match every clause and emit only canonical desk commands. */
 import { presets } from './timingPlan';
-import { eases, lanes, type Lane, type Wave } from './transition';
+import { detailLanes, eases, lanes, type Lane, type Wave } from './transition';
 import type { StageGroupRole } from '../types';
 
 type Target = Lane | StageGroupRole;
@@ -54,7 +54,80 @@ function amount(text: string, max: number, what: string) {
   return n;
 }
 
-export function draftTiming(text: string): string {
+/** Fixture-specific phrases must include a patch selector. A malformed one
+ * must not fall through to a change for the whole cue. */
+function fixturePhrase(
+  part: string,
+  selection: string | undefined,
+  add: (key: string, value: string) => void,
+) {
+  const scoped =
+    /(?:^| )(?:(?:on|for|across) )?(?:fixtures? #?(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)|(?:the )?selected fixtures?)(?: |$)/.exec(
+      part,
+    );
+  if (!scoped) return false;
+  const target = scoped[1] ?? selection?.replace(/\s/g, '');
+  if (!target || !/^(?:[1-9]\d*(?:-[1-9]\d*)?)(?:,[1-9]\d*(?:-[1-9]\d*)?)*$/.test(target))
+    throw Error('Select fixtures first or name the patch numbers.');
+  const words = part
+    .replace(scoped[0], ' ')
+    .trim()
+    .replace(/^set /, '')
+    .replace(/(\d) *(?:seconds?|secs?|s)\b/g, '$1s')
+    .replace(/(\d) *(?:beats?|b)\b/g, '$1b')
+    .replace(/^score (.+?)(?: timing)?$/, '$1 score')
+    .replace(/^(?:clear|reset) (.+?)(?: timing)?$/, '$1 clear');
+  const easing = / (?:ease )?(smooth|linear|in|out|hold)$/.exec(words);
+  const body = easing ? words.slice(0, easing.index) : words;
+  const fan = /^(?:fan (.+?) |(.+?) fan )(?:from )?(.+?) (?:by |with )?(\S+)$/.exec(
+    body.replace(/\bleft-to-right\b/g, 'left to right').replace(/\bright-to-left\b/g, 'right to left'),
+  );
+  if (fan) {
+    const attribute = fan[1] || fan[2];
+    const lane = lookup(names, attribute) ?? attribute;
+    const order = lookup(directions, fan[3]);
+    const spread = amount(fan[4].replace(/%$/, ''), 100, 'a fan spread');
+    if (!detailLanes.some((k) => k === lane) || !order || (order === 'together' && spread))
+      throw Error('Try “Fan pan left to right across selected fixtures by 45%”.');
+    add('fixture ' + target + ' ' + lane, 'fan ' + order + ' ' + spread + (easing ? ' ' + easing[1] : ''));
+    return true;
+  }
+  const span = /^(.+?) (?:from )?(\S+) (?:to )?(\S+)$/.exec(body);
+  const point = /^(snap|delay|start|finish) (.+?) (?:at|until|by) (\S+)$/.exec(body);
+  const clear = /^(.+?) (clear|score)$/.exec(body);
+  const name = (clear?.[1] ?? point?.[2] ?? span?.[1] ?? '').replace(/^the /, '');
+  const lane = lookup(names, name) ?? name;
+  if (!detailLanes.some((k) => k === lane) && !(clear?.[2] === 'clear' && lane === 'all'))
+    throw Error('Name a fixture attribute. Try “On fixtures 1-4, pan from 0 to 50%”.');
+  const key = 'fixture ' + target + ' ' + lane;
+  if (clear) {
+    if (easing) throw Error('Omit easing when clearing or scoring timing.');
+    add(key, clear[2]);
+    return true;
+  }
+  let a = span?.[2] ?? '',
+    b = span?.[3] ?? '';
+  const snap = point?.[1] === 'snap';
+  if (point) {
+    a = point[1] === 'finish' ? '0' : point[3];
+    b = point[1] === 'finish' || snap ? point[3] : '100%';
+    if (snap && easing && easing[1] !== 'hold') throw Error('Snap is an instant change. Omit the easing.');
+  }
+  const unit = (token: string) => token.match(/[sb%]$/)?.[0];
+  const u = unit(a) ?? unit(b) ?? '%';
+  if ((unit(b) ?? u) !== u || (unit(a) && !unit(b) && u !== '%'))
+    throw Error('Use matching units for each fixture timing window.');
+  const endpoint = (token: string) =>
+    amount(token.replace(/[sb%]$/, ''), u === 's' ? 120 : u === 'b' ? 480 : 100, 'a timing endpoint');
+  const start = endpoint(a),
+    end = endpoint(b);
+  if (start > end) throw Error('Set the start at or before the end of the timing window.');
+  const suffix = u === '%' ? '' : u;
+  add(key, [start + suffix, end + suffix, snap ? 'hold' : (easing?.[1] ?? 'smooth')].join(' '));
+  return true;
+}
+
+export function draftTiming(text: string, selection?: string): string {
   if (text.length > 1600 || !text.trim()) throw Error('Describe a timing change in 1–1,600 characters.');
   const input = text
     .trim()
@@ -65,6 +138,8 @@ export function draftTiming(text: string): string {
     .replace(/\bpan and tilt\b/g, 'pan tilt')
     .replace(/\bzoom and gobo\b/g, 'zoom gobo')
     .replace(/\bfirst,? (?:and )?then\b/g, 'first then')
+    .replace(/(\d), +(?=\d)/g, '$1,')
+    .replace(/\b((?:on|for) (?:fixtures? #?[\d,-]+|(?:the )?selected fixtures?)), /g, '$1 ')
     .replace(/, (?=(?:smooth|linear|hold|(?:ease )?in|(?:ease )?out)(?:$|[,;\n]))/g, ' ')
     .replace(/\b(\w+)-(?=beats?\b|seconds?\b)/g, '$1 ')
     .replace(/(\d) *(?:%|percent\b)/g, '$1%');
@@ -99,6 +174,7 @@ export function draftTiming(text: string): string {
   const pct = (value: string) => amount(value.replace(/%$/, ''), 100, 'a percentage');
   function parse(clause: string) {
     let part = clause.trim().replace(/^(?:please )?(?:(?:set|use|apply) )?/, '');
+    if (fixturePhrase(part, selection, add)) return;
     const time =
       /^(?:the )?(?:fade|crossfade|transition)(?: to| for| over| of)? (\S+?) *(beats?|seconds?|secs?|s)$/.exec(
         part,
@@ -190,7 +266,8 @@ export function draftTiming(text: string): string {
         '”. Try “Delay color until 60%” or “Fade over two beats”.',
     );
   }
-  for (const clause of input.split(/[,;]+ *(?:and |then )?|\r?\n| and |(?<!\bfirst) then /)) parse(clause);
+  for (const clause of input.split(/(?:,(?!\d)|;)+ *(?:and |then )?|\r?\n| and |(?<!\bfirst) then /))
+    parse(clause);
   // A preset resets existing timing. Apply it before any requested overrides.
   const preset = commands.get('preset');
   commands.delete('preset');

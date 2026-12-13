@@ -14,6 +14,7 @@ import { applyPersonality, type Personality } from './personalities';
 import { fixture } from './presets';
 import { editFrame, readFrameClause, type Revision } from './revision';
 import { touringChart, touringModes } from './touring';
+import { trimFixtureTiming } from './fixtureTimingRefs';
 
 type Group = Fixture['group'];
 type Change = { title: string; detail: string; fixtureIndex?: number };
@@ -160,31 +161,39 @@ function add(show: Show, values: string[]): Change {
 function remove(show: Show, indices: number[]): Change {
   const removed = new Set(indices.map((i) => show.fixtures[i].id));
   const fixtures = show.fixtures.filter((f) => !removed.has(f.id));
+  const ids = new Set(fixtures.map((f) => f.id));
   let refs = 0;
-  const cues = show.cues.map((cue) => ({
-    ...cue,
-    focus: Object.fromEntries(
-      Object.entries(cue.focus).filter(([id]) => {
-        if (!removed.has(id)) return true;
-        refs++;
-        return false;
-      }),
+  const cues = show.cues.map((cue) =>
+    trimFixtureTiming(
+      {
+        ...cue,
+        focus: Object.fromEntries(
+          Object.entries(cue.focus).filter(([id]) => {
+            if (!removed.has(id)) return true;
+            refs++;
+            return false;
+          }),
+        ),
+        layers: cue.layers.map((layer) => {
+          if (!layer.mask?.length) return layer;
+          const mask = layer.mask.filter((id) => !removed.has(id));
+          if (!mask.length)
+            throw Error(
+              'Removal would empty the fixture mask for ' +
+                layer.name +
+                ' in ' +
+                cue.name +
+                '. Retarget that layer first.',
+            );
+          refs += layer.mask.length - mask.length;
+          return { ...layer, mask };
+        }),
+      },
+      ids,
     ),
-    layers: cue.layers.map((layer) => {
-      if (!layer.mask?.length) return layer;
-      const mask = layer.mask.filter((id) => !removed.has(id));
-      if (!mask.length)
-        throw Error(
-          'Removal would empty the fixture mask for ' +
-            layer.name +
-            ' in ' +
-            cue.name +
-            '. Retarget that layer first.',
-        );
-      refs += layer.mask.length - mask.length;
-      return { ...layer, mask };
-    }),
-  }));
+  );
+  for (const cue of show.cues)
+    for (const id of Object.keys(cue.transition?.individual ?? {})) if (removed.has(id)) refs++;
   verify(show, fixtures, show.venue, cues);
   // Stored playback masks must stay empty if all members disappear.
   // Keep the stricter timeline mask guard above for direct cue edits.

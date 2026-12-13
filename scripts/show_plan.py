@@ -1685,6 +1685,54 @@ def _balance_grammar(brief, context):
     return "^" + prefix + pattern + "$", prompt, len(available)
 
 
+def _cue_timing_rules(brief, context):
+    """Reuse Direct's strict timing rules. A cue selector and a fixture
+    selector belong to different spaces and neither may be changed by AI."""
+    timing = re.search(r"\btiming (?:fixtures?|wave|lane|group|preset|fade)\b", brief, re.I)
+    natural = (re.search(r"\bfixtures?\b", brief, re.I) and
+               re.search(r"\b(?:snap|delay|finish|fan)\b.*\b(?:at|until|by)\b|\btiming\b|"
+                         r"\bscore (?:pan|tilt|zoom|iris|frost|framing|gobo|position|colou?r|beam|up|down)\b|"
+                         r"\b(?:pan|tilt|zoom|iris|frost|framing|gobo|position|colou?r|beam|up|down) "
+                         r"from [0-9.]+(?:%|s|b)? to [0-9.]+(?:%|s|b)", brief, re.I))
+    if not (timing or natural):
+        return
+    if __package__:
+        from .timing_plan import _rules
+    else:
+        from timing_plan import _rules
+    summary = {"bpm": 240, "order": "together"}
+    show = re.search(r"(?:^|\n)Show ([0-9]+(?:\.[0-9]+)?) BPM, [^\n]*?, (\d{1,3}) cues, (\d{1,4}) fixtures, venue ", context)
+    if show:
+        summary.update(bpm=float(show[1]), fixtures=int(show[3]))
+    selected = re.match(r"All numbers start at 1\. Current cue \d+ layer \d+, selected fixture (\d+)\.", context)
+    if selected:
+        summary["selection"] = selected[1]
+    rules = []
+    old = context.partition("\nPrevious draft:\n")[2]
+    for line in old.splitlines():
+        if not re.fullmatch(CUE_PREFIX + r"timing [a-z0-9 ,.%-]+", line):
+            raise ValueError("Start a separate cue timing draft or add a command line.")
+        rules.append(_literal_pattern(line))
+    for line in re.split(r"[\n;]", brief.strip().rstrip(".!?")):
+        addressed = re.fullmatch(
+            r"(?:please )?(?:(?:on|for|set|change) )?cues? #?(?P<cue>" + CUE +
+            r"),? (?:timing )?(?P<body>.+)", line.strip(), re.I)
+        selector = addressed["cue"] if addressed else "current"
+        if not selector.startswith('"'):
+            selector = selector.lower()
+        if selector[0].isdigit():
+            numbers = [int(n) for n in selector.split("-")]
+            if not 1 <= numbers[0] <= numbers[-1] <= (int(show[2]) if show else 512):
+                raise ValueError("Choose an existing cue or ascending range of cues.")
+        body = addressed["body"] if addressed else line.strip().removeprefix("timing ")
+        scope = _literal_pattern("cue " + selector + " timing ")
+        for rule in _rules(body, summary).values():
+            rules.append(scope + rule)
+        if len(rules) > MAX_ACTIONS:
+            raise ValueError("Use at most 24 timing commands in a draft.")
+    return rules
+
+
 def suggest_plan(data, model, complete, model_error):
     if set(data) != {"task", "brief", "context"} or data["task"] != "plan":
         raise ValueError("Supply only a show summary and the requested edit.")
@@ -1729,6 +1777,7 @@ def suggest_plan(data, model, complete, model_error):
     touring = comparing or data["context"].startswith(TOUR)
     balancing = data["context"].startswith(BALANCE)
     arc = False
+    cue_timing = False
     if balancing:
         pattern, prompt, size = _balance_grammar(data["brief"], data["context"])
         literal, new_bank = None, None
@@ -1737,6 +1786,15 @@ def suggest_plan(data, model, complete, model_error):
         set_rules, prompt = grammar(data["brief"].strip(), data["context"])
         pattern = "^" + choices(*set_rules) + "$"
         size, literal, new_bank = len(set_rules), None, None
+    elif (set_rules := _cue_timing_rules(data["brief"], data["context"])):
+        cue_timing = True
+        pattern = "^" + choices(*set_rules) + "$"
+        size, literal, new_bank = len(set_rules), None, None
+        prompt = ("Return the cue timing edits below, exactly once in order. Preserve each cue, "
+                  "fixture selection and both endpoints. For alternatives in parentheses choose one "
+                  "easing appropriate to the requested mood. Use smooth for a soft arrival and out "
+                  "to move early. Individual times are fractions of the full cue fade.\n" +
+                  "\n".join(set_rules).replace("[.]", "."))
     elif (set_rules := show_arc_rules(data["brief"], data["context"], MAX_ACTIONS)):
         arc = True
         pattern = "^" + choices(*set_rules) + "$"
@@ -1755,7 +1813,7 @@ def suggest_plan(data, model, complete, model_error):
         pattern = "^" + choices(*(_literal_pattern(c) for c in expected)) + "$"
         prompt = ("Only the requested edits, in the order listed. Return the commands array exactly once. "
                   "Do not change any name, color or value.\n" + "\n".join(expected))
-    if re.search(r"\b(frame|framing|blades?|shutters?)\b", data["brief"], re.I):
+    if not cue_timing and re.search(r"\b(frame|framing|blades?|shutters?)\b", data["brief"], re.I):
         prompt += "\n" + FRAME_HELP
     messages = _messages(prompt, data["brief"].strip(), "" if balancing else data["context"].strip(),
                          include_summary=arc and "|" in pattern)
@@ -1789,6 +1847,8 @@ def suggest_plan(data, model, complete, model_error):
         if len(commands) != size or not all(
                 isinstance(c, str) and len(c) <= MAX_LINE and re.fullmatch(rule, c)
                 for rule, c in zip(set_rules, commands)):
+            if cue_timing:
+                raise model_error("The model changed a cue, fixture or timing value. Review the requested windows.")
             if touring:
                 raise model_error("The draft changed a touring rule or its target. Try one mapping at a time.")
             if arc:

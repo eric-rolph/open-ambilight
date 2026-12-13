@@ -37,6 +37,33 @@ Linear, Smooth, Ease in and Ease out shape the change. Hold waits until the end 
 
 The times describe programmed targets. A muted group, unchanging value, masked layer, interrupted transition, hardware capability, motor response or output path can change the visible result. Position and Beam have no physical effect on an ordinary LED strip. A delayed fade up cannot guarantee dark movement from a bright outgoing cue.
 
+## Time one fixture or an entire bank
+
+Open [Crossing beams](https://eric-rolph.github.io/open-ambilight/?show=individual&cue=4). In cue 4, the overhead bank pans across the stage while tilt spreads from the center and iris opens from the edges. The selected fixture's preview value appears above the stage. Compare **Original** and **Draft** at the same playhead position. For a home rig try the [120-pixel version](https://eric-rolph.github.io/open-ambilight/?show=individual&cue=4&rig=strip).
+
+1. In Design, select a fixture and choose **Fixture timing**, or choose **Time these fixtures** on a layer. You can also choose **Fixtures** in Cue timing. These settings affect incoming cue timing across all layers using the selected fixtures.
+2. Enter patch numbers such as `1-6,8` and press Enter or **Select**. Alternatively, choose a group. **Timed in this cue** finds fixtures with local edits. Use the arrows to inspect each fixture in the selection. The white line in the small chart highlights the fixture shown in the large editor. Each row in the chart represents one selected fixture in patch order. Dense charts sample that order.
+3. Choose **Main**, **Position** or **Beam** above the ruler. Drag an edge, drag an entire bar or enter the start and end. A filled square indicates an individual edit. A half-filled square means the value follows an individual family. A hollow square and dashed bar indicate inherited shared timing.
+4. **Match row** copies the selected fixture's current window to the other selected fixtures in each receiving cue. **Clear row** releases just this attribute. **Clear selected fixture timing** releases all local rows on those fixtures in the selected cues. Undo works inside the draft. Apply records the whole draft in one project edit.
+
+As in the [grandMA3 timing hierarchy](https://help.malighting.com/grandMA3/2.3/HTML/cue_timing.html), a specific setting takes priority. Studio resolves pan and tilt individually first, then Position. Zoom, iris, frost, framing and gobo fall back to Beam. Fade up, fade down and color have their own rows. Every individual window is absolute within the full incoming fade. It bypasses group and stagger offsets for that attribute only. Other attributes continue following the shared timing. On a single strip, an individual color override syncs the pixel color transition while unedited level waves still travel along the strip.
+
+**Fan row** spreads start times across the selected bank. A 45% spread on a two-second fade starts the last change at 0.90 s and gives each fixture 1.10 s to change. At 100% each fixture snaps. Direction follows the selected positions or patch order. Choose Fixture order when selected lights share a position. The fan uses each fixture’s easing and the entire fade. A hold curve snaps at the end of its window.
+
+**Score row** writes only the selected attribute. It uses the section, phrase, BPM, lead layer and available analysis of a kept live performance. An intro opens out, a build closes inward and the drop snaps together. Repeated phrases keep a common sweep direction. The scoring works locally. It keeps each cue's duration, so a cut still snaps and a long move can still be interrupted. Score a selection containing real value changes. A timing edit alone cannot introduce an iris change, move an unchanged focus or add support for an unmapped attribute.
+
+Use **Direct** or **AI** to try “Fan pan left to right across selected fixtures by 45%” or “Score iris on selected fixtures”. When a model request fails and the browser recognizes the wording, it offers a labeled built-in draft for review. The **Fixtures** selection and the incoming cue range are independent. Review both before applying.
+
+```text
+fixture 1-6,8 pan fan left 45
+fixture 1-6,8 tilt 0s 1.25s smooth
+fixture 1-6,8 iris score
+fixture 4 color 0b 1b out
+fixture 4 framing 70 70 hold
+```
+
+In Show Assistant or the stack editor use `cue 4 timing fixture 1-6 pan fan left 45`. Endpoints use percentages unless both have an `s` or `b` suffix. Fixed times must fit every receiving fade. Use `fixture 4 tilt clear` for a single row or `fixture 4 all clear` for that fixture. Other presets keep individual overrides. **Classic** clears them. Very large multi-cue edits must fit the 16 MiB project limit.
+
 ## Draft from the music or a direction
 
 **Score cue** uses the arrangement and keeps the existing fade duration. The song scorer uses the section, recurring phrase and lead movement speed. Builds can pull inward, breakdowns drift, and repeated hooks reuse a direction. Drops, suspense and finales receive no additional stagger by default. A preset replaces timing windows for each selected cue. **Classic** removes them. It leaves the cue content and duration alone.
@@ -56,8 +83,10 @@ Put a preset first when replacing the existing windows. Omit that line to keep u
 
 ## Hand off a transition
 
-Under **Share**, copy a cue and paste onto the selection, or save a `.timing.json` file. Opening a file loads the clipboard. Paste applies its duration in seconds and its normalized windows to the draft. A timing file carries no rig, sound, playback or device settings. The schema is `open-ambilight/timing/1` with a `fade` from 0 to 120 seconds and a `transition` object. A full show stores the optional `transition` on each cue. Existing shows without it retain their previous fades.
+Under **Share**, copy a cue and paste onto the selection, or save a `.timing.json` file. Opening a file loads the clipboard. Paste replaces its duration in seconds and normalized windows in the draft. The schema is `open-ambilight/timing/1` with a `fade` from 0 to 120 seconds and a `transition` object. The optional `transition.individual` map uses stable fixture IDs. A file containing local windows needs matching IDs. For a different rig, use [rig transfer](rig-transfer.md). The file contains no fixture definitions, sound or output connection settings.
 
 **Timing sheet · CSV** lists each active group's five lanes per cue. Delays are relative to GO, durations are per fixture and latest end is the last programmed endpoint in the group. The sheet uses actual occupied positions, ignores muted fixtures, and reports a hold as zero duration at the snap point. For the first cue, it lists the stored recall timing. Compare **Before next s** against **Latest end s** to find interrupted transitions.
 
-Studio does not model every console's cue parts, tracking, mark behavior or individual channel overrides. The CSV is for review. It cannot be loaded as a native desk show. Verify modes, routing, physical travel and timing in a separate venue rehearsal. Effects previews do not authorize operation of laser or pyrotechnic equipment.
+When the show contains individual settings, the group rows describe the shared defaults. Additional rows list each override, including muted fixtures labeled as such. In a production archive, `lighting/individual-timing.csv` also covers stored playback steps.
+
+These twelve controls share the incoming fade duration. Studio does not yet cover every raw console attribute, independently extended cue part, tracking or marking behavior. The CSV is for review. It cannot be loaded as a native desk show. Verify modes, routing, physical travel and timing in a separate venue rehearsal. Effects previews do not authorize operation of laser or pyrotechnic equipment.

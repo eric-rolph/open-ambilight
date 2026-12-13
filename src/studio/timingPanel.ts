@@ -1,3 +1,6 @@
+import { type DetailLane } from './transition';
+import { banks, editIndividuals, timingSource, type Bank } from './individualTime';
+import { mountIndividual } from './individualPanel';
 import { dialog as root, clock, pad, icon, download } from './ui';
 import { clamp, cueAt, roles, groups, type Show, validateShow } from './model';
 import { isLauncher } from './audio';
@@ -16,6 +19,7 @@ import {
   readRow,
   writeRow,
   round,
+  timingFileLimit,
   timingTargets,
   available,
   modifyTiming,
@@ -45,8 +49,8 @@ import './motionPanel.css';
 import './timingPanel.css';
 
 type Track = { buffer?: AudioBuffer; bpm: number; offset: number; sensitivity: number; title: string };
-const panels = ['look', 'ai', 'file'] as const;
-const views = ['attributes', 'groups', 'trace'] as const;
+const panels = ['look', 'fx', 'ai', 'file'] as const;
+const views = ['attributes', 'groups', 'individual', 'trace'] as const;
 type View = (typeof views)[number];
 type Part = 'start' | 'end' | 'move';
 export function openTiming(
@@ -54,6 +58,7 @@ export function openTiming(
   index: number,
   apply: (show: Show, i: number) => void,
   track: Track,
+  startIndividual: boolean | number[] = false,
 ) {
   if (!source.fixtures.length) throw Error('Add fixtures first.');
   const monitor = new TourMonitor(source.bpm, source.duration, track.buffer);
@@ -292,17 +297,33 @@ export function openTiming(
   const unitAmount = (cue = q()) =>
     display() === 'percent' ? 100 : cue.fade / (display() === 'beats' ? beat : 1);
   const unitLabel = () => (display() === 'percent' ? '%' : display() === 'beats' ? ' b' : ' s');
-  const lanesShown = (): readonly Row[] => (tab === 'groups' ? roles : lanes);
+  const individualMode = () => tab === 'individual' || tab === 'trace';
+  const lanesShown = (): readonly Row[] =>
+    tab === 'groups' ? roles : individualMode() ? banks[val('it-bank') as Bank] : lanes;
+  const ownLane = (): DetailLane => (isLane(row) ? row : 'up');
   function trace(k: Row): Window {
-    if (tab !== 'trace' || !isLane(k)) return readRow(q().transition, k);
+    if (!individualMode() || !isLane(k)) return readRow(q().transition, k);
+    if (tab === 'individual') return laneBounds(source, q(), k, individual.ordinal);
     return laneBounds(source, q(), k, +val('tm-fixture'), +val('tm-pixel') - 1);
   }
   const nodes = new Map<Row, HTMLElement>();
   const spans = new Map<Row, Window>();
   function draw() {
+    const probe = el('it-live');
+    probe.hidden = !individualMode();
+    if (individualMode()) {
+      probe.dataset.lane = ownLane();
+      probe.dataset.pixel = String(tab === 'trace' ? +val('tm-pixel') - 1 : 0);
+    }
     for (const [key, node] of nodes) {
       const w = trace(key);
       spans.set(key, w);
+      if (individualMode() && isLane(key)) {
+        const id = source.fixtures[tab === 'trace' ? +val('tm-fixture') : individual.ordinal].id;
+        const origin = timingSource(q().transition, id, key);
+        node.dataset.origin = origin;
+        node.querySelector('button')!.title = nameOf(key) + ' · ' + origin;
+      }
       node.classList.toggle('tm-picked', key === row);
       node.querySelector('button')!.setAttribute('aria-pressed', String(key === row));
       const track = node.querySelector<HTMLElement>('.tm-track')!;
@@ -316,6 +337,9 @@ export function openTiming(
         unitLabel() +
         (isLane(key) ? ' · ' + easeNames[w.ease] : '');
     }
+    if (!el('tm-ai-panel').hidden) refreshRequest();
+    if (tab === 'individual') individual.refresh();
+    else if (tab === 'trace') set('it-id', '#' + (+val('tm-fixture') + 1));
     if (tab === 'trace') {
       const w = spans.get(row)!;
       const value = (n: number) => tiny(n * unitAmount());
@@ -330,7 +354,7 @@ export function openTiming(
     stamp = 0;
   }
   function fields() {
-    const w = readRow(q().transition, row),
+    const w = trace(row),
       units = unitAmount();
     el('tm-label').style.color = inkOf(row);
     set('tm-label', nameOf(row));
@@ -379,7 +403,15 @@ export function openTiming(
     const kind = identify(t);
     for (const b of root.querySelectorAll<HTMLButtonElement>('[data-preset]'))
       b.setAttribute('aria-pressed', String(kind === b.dataset.preset));
-    set('tm-hint', helpFor(kind));
+    set(
+      'tm-hint',
+      helpFor(kind) +
+        (t?.individual
+          ? ' Individual timing takes priority on ' +
+            Object.keys(t.individual).length +
+            ' fixtures. Classic clears these overrides.'
+          : ''),
+    );
     put('tm-order', t?.order ?? 'together');
     put('tm-amount', fmt((t?.stagger ?? 0) * 100));
     put('tm-stagger', (t?.stagger ?? 0) * 100);
@@ -388,7 +420,7 @@ export function openTiming(
     set(
       'tm-wave-label',
       joined
-        ? 'All fixtures start together inside each group.'
+        ? 'Shared timing starts together inside each group.'
         : 'Wave start by ' +
             (['reverse', 'forward'].includes(t.order!) ? 'fixture order.' : 'stage position.') +
             ' Each fixture keeps ' +
@@ -409,8 +441,14 @@ export function openTiming(
     inspector();
   }
   function view(mode: View) {
+    stopJob();
     tab = mode;
+    el('it-bank-wrap').hidden = !individualMode();
+    root.classList.toggle('it-details', individualMode());
+    if (mode === 'individual') switchTab('fx');
+    else if (!el('tm-fx-panel').hidden) switchTab('look');
     if (!lanesShown().includes(row)) row = lanesShown()[0];
+    el('it-id').hidden = !individualMode();
     for (const k of views) pressed('tm-' + k, mode === k);
     nodes.clear();
     spans.clear();
@@ -473,6 +511,13 @@ export function openTiming(
   }
   function changeRow(fn: (w: Window, cue: Show['cues'][number]) => Window | undefined) {
     freezeSong();
+    if (tab === 'individual') {
+      revise(
+        editIndividuals(draft, selected(), individual.selection, ownLane(), fn),
+        'Updated ' + nameOf(row) + ' for ' + individual.selection.length + ' selected.',
+      );
+      return;
+    }
     revise(
       modifyTiming(draft, selected(), (t, cue) => writeRow(t, row, fn(readRow(t, row), cue))),
       'Updated ' + nameOf(row) + '.',
@@ -493,6 +538,12 @@ export function openTiming(
     );
   }
   function switchTab(id: (typeof panels)[number]) {
+    if (id === 'fx' && tab !== 'individual') {
+      view('individual');
+      return;
+    }
+    if (id === 'look' && tab === 'individual') view('attributes');
+    if (id === 'ai') refreshRequest();
     for (const k of panels) {
       pressed('tm-' + k, k === id);
       el('tm-' + k + '-panel').hidden = k !== id;
@@ -517,10 +568,10 @@ export function openTiming(
     };
     feedback();
     if (!isLauncher()) {
-      showDraft(draftTiming(brief));
+      showDraft(draftTiming(brief, selectionText()));
       return;
     }
-    const context = timingBrief(draft, i, selected());
+    const context = timingBrief(draft, i, selected(), selectionText());
     const task = (job = new AbortController());
     button('tm-run').disabled = true;
     button('tm-ask').textContent = 'Cancel';
@@ -537,6 +588,14 @@ export function openTiming(
       showDraft(text);
     } catch (e) {
       if (!task.signal.aborted) {
+        try {
+          showDraft(draftTiming(brief, selectionText()));
+          feedback('The model request failed. Review this built-in draft before previewing.');
+          say('Using the built-in timing parser. ' + (e instanceof Error ? e.message : String(e)), true);
+          return;
+        } catch {
+          // Preserve the model error when the local parser also cannot interpret the request.
+        }
         fail(e);
         feedback(el('cm-status').textContent ?? '');
       }
@@ -561,6 +620,50 @@ export function openTiming(
   source.fixtures.forEach((f, j) => options.appendChild(new Option(j + 1 + ' · ' + f.name, String(j))));
   fixtures.appendChild(options);
   put('tm-pixel', 1);
+  const individual = mountIndividual(root, source, {
+    draft: () => draft,
+    cue: q,
+    indices: selected,
+    lane: ownLane,
+    revise,
+    stop: () => {
+      stopJob();
+      freezeSong();
+    },
+    fail,
+    inspect: () => {
+      fields();
+      draw();
+    },
+  });
+  function refreshRequest() {
+    const selection = selectionText();
+    set('it-request-label', selection ? 'Selection · ' + selection : 'Choose fixtures for a targeted edit.');
+    button('it-example').disabled = !selection;
+  }
+  function selectionText() {
+    const range =
+      tab === 'trace' ? String(+val('tm-fixture') + 1) : tab === 'individual' ? individual.numbers : '';
+    return range && range.length <= 160 ? range : undefined;
+  }
+  change('it-bank', () => {
+    const bank = val('it-bank') as Bank;
+    row = bank === 'position' ? 'pan' : bank === 'optics' ? 'iris' : 'up';
+    view(tab);
+  });
+  bind('it-edit', () => {
+    individual.select([+val('tm-fixture')], false);
+    view('individual');
+  });
+  bind('it-example', () => {
+    const range = selectionText();
+    if (!range) throw Error('Choose a smaller selection in Fixtures first.');
+    stopJob();
+    put('tm-brief', '');
+    put('tm-lines', 'fixture ' + range + ' ' + ownLane() + ' 15 80 smooth');
+    feedback('Check the fixture numbers and range, then preview.');
+    button('tm-run').disabled = false;
+  });
   const rows = el('tm-rows');
   const wave = Array.from(el('tm-wave').children) as HTMLElement[];
   const hand = el('tm-hand');
@@ -631,15 +734,18 @@ export function openTiming(
     if (!f) return;
     input('tm-upload').value = '';
     const request = ++token;
-    if (f.size > 16384) {
-      say('Choose a timing JSON under 16 KiB.', true);
+    clipboard = undefined;
+    button('tm-paste').disabled = true;
+    set('tm-clipboard', '');
+    if (f.size > timingFileLimit) {
+      say('Choose a timing JSON up to 16 MiB.', true);
       return;
     }
     void f
       .text()
       .then((raw) => {
         if (!active() || request !== token) return;
-        clipboard = readTiming(raw);
+        clipboard = readTiming(raw, new Set(source.fixtures.map((f) => f.id)));
         button('tm-paste').disabled = false;
         set('tm-clipboard', f.name + ' · ' + tiny(clipboard.fade) + ' s');
         say('Timing loaded. Paste onto your selection.');
@@ -676,6 +782,7 @@ export function openTiming(
     change(id, () => {
       stopJob();
       scope();
+      if (tab === 'individual') individual.refresh();
     });
   change('tm-length', () =>
     changeTime(Math.min(120, read('tm-length') * (val('tm-unit') === 'seconds' ? 1 : beat))),
@@ -706,6 +813,7 @@ export function openTiming(
     ruler();
   });
   change('tm-fixture', () => {
+    stopJob();
     updateFixture();
     draw();
   });
@@ -844,7 +952,8 @@ export function openTiming(
         const indices = selected();
         if (!indices.includes(i)) throw Error('Select a cue inside the range before dragging.');
         compare(false);
-        const windows = indices.map((n) => readRow(draft.cues[n].transition, key));
+        const windows =
+          tab === 'individual' ? [] : indices.map((n) => readRow(draft.cues[n].transition, key));
         drag = {
           saved: draft,
           windows,
@@ -871,10 +980,15 @@ export function openTiming(
       const grid = step();
       try {
         let n = 0;
-        draft = modifyTiming(state.saved, state.indices, (t) =>
-          writeRow(t, row, shiftSpan(state.part, state.windows[n++], delta, grid)),
-        );
-        const w = readRow(q().transition, row);
+        draft =
+          tab === 'individual'
+            ? editIndividuals(state.saved, state.indices, individual.selection, ownLane(), (w) =>
+                shiftSpan(state.part, w, delta, grid),
+              )
+            : modifyTiming(state.saved, state.indices, (t) =>
+                writeRow(t, row, shiftSpan(state.part, state.windows[n++], delta, grid)),
+              );
+        const w = trace(row);
         seek(state.part === 'move' ? (w.start + w.end) / 2 : w[state.part]);
         draw();
         fields();
@@ -943,13 +1057,25 @@ export function openTiming(
     { once: true },
   );
   root.showModal();
-  view('attributes');
-  switchTab('look');
+  if (startIndividual) {
+    if (Array.isArray(startIndividual)) individual.select(startIndividual, false);
+    const mainBank = source.fixtures.length === 1 || Array.isArray(startIndividual);
+    put('it-bank', mainBank ? 'levels' : 'position');
+    row = mainBank ? 'color' : 'pan';
+    view('individual');
+  } else {
+    view('attributes');
+    switchTab('look');
+  }
   compare(false);
   refresh(true);
   sync();
   resize.observe(el('tm-axis'));
-  say('Drag the ends to change timing · Drag a bar to move it · Select Inspect for individual fixtures');
+  say(
+    startIndividual
+      ? 'Dashed bars inherit timing. Drag a bar to override the selected fixtures.'
+      : 'Drag a bar to move it · Choose Fixtures for individual timing',
+  );
   return (now: number) => {
     const { a, span } = limit();
     if (running) {
@@ -982,6 +1108,7 @@ export function openTiming(
           tiny(q().fade) +
           ' s',
       );
+      if (tab === 'individual') individual.tick(ratio);
       hand.style.left = clamp(ratio) * 100 + '%';
       for (const [key, w] of spans) {
         const text = nodes.get(key)!.querySelector<HTMLElement>('.tm-value')!;
@@ -1000,7 +1127,7 @@ export function openTiming(
       show: original ? source : draft,
       index: n,
       at,
-      fixture: tab === 'trace' ? +val('tm-fixture') : -1,
+      fixture: tab === 'trace' ? +val('tm-fixture') : tab === 'individual' ? individual.ordinal : -1,
       camera: val('cm-camera'),
       running,
       demo: !music,

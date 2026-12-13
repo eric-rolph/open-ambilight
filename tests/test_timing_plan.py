@@ -27,6 +27,48 @@ def answer(*lines):
 
 @patch.object(ai, "_complete")
 class TestTimingPlan(unittest.TestCase):
+    def test_fixture_endpoints_scope_and_model_choices(self, complete):
+        for phrase, line in [
+            ("On fixtures 1-4, pan from 0 to 50%", "fixture 1-4 pan 0 50 out"),
+            ("Snap iris on fixture 1 at 70%", "fixture 1 iris 70 70 hold"),
+            ("On fixtures 1-3, 8, tilt from 0.2 seconds to 1.5 seconds linear", "fixture 1-3,8 tilt 0.2s 1.5s linear"),
+            ("On selected fixtures, set framing from 0 to 2 beats", "fixture 4,6-8 framing 0b 2b smooth"),
+            ("Delay color on fixture 4 until 25%", "fixture 4 color 25 100 smooth"),
+            ("Clear gobo timing on fixtures 1-3", "fixture 1-3 gobo clear"),
+            ("Fixture 3 all clear", "fixture 3 all clear"),
+            ("Fixture 4 iris 10 50 smooth", "fixture 4 iris 10 50 smooth"),
+            ("Fan pan left to right across selected fixtures by 45%", "fixture 4,6-8 pan fan left 45"),
+            ("On fixtures 1-6, fan color center out by 20 percent, smooth", "fixture 1-6 color fan center 20 smooth"),
+            ("fixture 1-6 pan fan left 45", "fixture 1-6 pan fan left 45"),
+            ("Score iris on selected fixtures", "fixture 4,6-8 iris score"),
+            ("fixture 1-6 pan score", "fixture 1-6 pan score"),
+        ]:
+            with self.subTest(phrase=phrase):
+                complete.return_value = {"fixture_1": line}
+                self.assertEqual(ai.direct(request(phrase, fixtures=8, selection="4,6-8")), {"commands": [line]})
+                schema = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]
+                self.assertTrue(re.fullmatch(schema["properties"]["fixture_1"]["pattern"], line))
+        for line in ("fixture 1,2 pan 0 50 smooth", "fixture 1-4 iris 0 50 smooth", "fixture 1-4 pan 0s 50s smooth",
+                     "fixture 1-4 pan 0 50 hold", "lane position 0 50 smooth"):
+            complete.return_value = {"fixture_1": line}
+            with self.subTest(line=line), self.assertRaises(ai.ModelError):
+                ai.direct(request("On fixtures 1-4, pan from 0 to 50%", fixtures=8))
+
+    def test_bad_fixture_requests_never_reach_model(self, complete):
+        for phrase in ("Snap iris on selected fixtures at 30%", "On fixture 1, truss from 30 to 60%",
+                       "On fixtures 1-3, set tilt from 10% to 2s", "On fixtures 3, snap iris at 110%",
+                       "Clear iris timing on fixture 0", "fixture 1-8 pan 0 100 out",
+                       "fixture 1-3 iris 0 30 out\nfixture 3 iris clear",
+                       "fixture 1 all clear\nfixture 1 pan 0 40 in",
+                       "fixture 1 pan fan left 10", "fixture 1-4 tilt fan left 101"):
+            with self.subTest(phrase=phrase), self.assertRaises(ValueError):
+                ai.direct(request(phrase, fixtures=5))
+        for bad in ({"fixtures": True}, {"fixtures": 2, "selection": "1-3"}, {"fixtures": 2, "selection": "1\nfade"},
+                    {"fixtures": 2, "selection": None}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                ai.direct(request("preset drift", **bad))
+        complete.assert_not_called()
+
     def test_spoken_timing_requests_and_schema(self, complete):
         for brief, lines in [
             ("Use a four beat fade, sweep from left to right with 40 percent stagger",

@@ -111,10 +111,11 @@ export function layerPanel(
       <div class="labelrow">${c.arc || l.keepColor ? 'Layer colors' : 'Color palette'} <button class="text" data-act="palette">${palette < 0 ? 'Custom' : esc(palettes[palette].name)} ${icon('ChevronDown', 13)}</button></div>
       <div class="swatches">${l.colors.map((v, i) => `<input type="color" aria-label="Color ${i + 1}" data-key="color.${i}" value="${v}">`).join('')}${btn('palette', 'Grid2x2', '', 'Choose palette', 'box')}</div>
       ${range('layer.level', l.level, 'Intensity')}
+      ${btn('fixtureTime', 'Rows3', 'Time these fixtures', 'Edit incoming cue timing for every fixture in this layer', 'box')}
       ${l.effect !== 'solid' ? range('layer.speed', l.speed, 'Speed', 4, '×', 0, 0.05) + range('layer.spread', l.spread, 'Spread') : ''}
       <div class="labelrow">Blend mode ${select('layer.blend', blends, l.blend, 'Blend mode')}</div>
     </div>
-    <details class="optics" ${(l.movement && l.movement !== 'auto') || l.gobo || l.zoom || l.iris !== undefined || l.frost !== undefined ? 'open' : ''}>
+    <details class="optics" ${(l.movement && l.movement !== 'auto') || l.gobo || l.zoom || l.iris !== undefined || l.frost !== undefined || l.framing ? 'open' : ''}>
       <summary>${icon('Spotlight')} Movement & optics</summary>
       <div class="props">
         <small>House paths preview audience beams. DMX holds the rig focus.</small>
@@ -167,6 +168,7 @@ export function fixturePanel(f: Fixture, c: Cue) {
             : ''
       }
       ${field('Focus notes', input('fixture.focus', f.focus, 'Focus notes'))}
+      ${btn('fixtureTime', 'Rows3', 'Fixture timing', 'Edit this fixture’s incoming cue timing', 'box')}
       ${btn('isolate', 'Layers', 'Add layer for this fixture', 'Create a layer for this fixture', 'box')}
     </div>
     <div class="props"><h3>${icon('Cable')}Patch</h3>

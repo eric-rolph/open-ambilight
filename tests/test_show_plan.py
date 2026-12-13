@@ -21,6 +21,38 @@ def request(brief, context=SUMMARY):
     return {"task": "plan", "brief": brief, "context": context}
 
 
+@patch.object(ai, "_complete")
+class TestIndividualTiming(unittest.TestCase):
+    def test_cue_scope_and_exact_overrides(self, complete):
+        for phrase, commands in [
+            ("On cue 2, delay color on fixtures 1-3 until 60%", ["cue 2 timing fixture 1-3 color 60 100 smooth"]),
+            ("Snap iris on fixture 4 at 30%", ["cue current timing fixture 4 iris 30 30 hold"]),
+            ("cue 2 timing fixture 2,4 pan 0.2s 1.5s out", ["cue 2 timing fixture 2,4 pan 0.2s 1.5s out"]),
+            ("cue 2 timing fixture 2 all clear", ["cue 2 timing fixture 2 all clear"]),
+            ("On cue 3, fan pan left to right across fixtures 1-6 by 45%", ["cue 3 timing fixture 1-6 pan fan left 45"]),
+            ("Score pan on fixtures 1-4", ["cue current timing fixture 1-4 pan score"]),
+            ("cue 2-4 timing fixture 2-5 framing 0b 1b linear\ncue 3 timing fixture 1 gobo clear",
+             ["cue 2-4 timing fixture 2-5 framing 0b 1b linear", "cue 3 timing fixture 1 gobo clear"]),
+            ("On cue current, snap color on the selected fixture at 75%", ["cue current timing fixture 3 color 75 75 hold"]),
+        ]:
+            with self.subTest(phrase=phrase):
+                complete.return_value = {"commands": commands}
+                self.assertEqual(ai.direct(request(phrase)), {"commands": commands})
+        for wrong in ("cue 3 timing fixture 2 pan 0 50 smooth", "cue 2 timing fixture 3 pan 0 50 smooth",
+                      "cue 2 timing fixture 2 pan 0 60 smooth", "fixtures 2 pan 50", "cue 2 timing preset drift"):
+            complete.return_value = {"commands": [wrong]}
+            with self.subTest(wrong=wrong), self.assertRaises(ai.ModelError):
+                ai.direct(request("cue 2 timing fixture 2 pan 0 50 smooth"))
+
+    def test_rejects_fixture_timing_errors_before_model(self, complete):
+        for bad in ("cue 2 timing fixture 1-15 pan 0 30 out", "cue 5 timing fixture 2 iris 0 100 out",
+                    "cue 1 timing fixture 3 tilt 0b 50% in", "cue 1 timing fixture 1 trigger go",
+                    "cue 1 timing fixture 1 pan 0 50 smooth\nfixtures 1 remove"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                ai.direct(request(bad))
+        complete.assert_not_called()
+
+
 class ShowPlanTests(unittest.TestCase):
     @patch.object(ai, "_complete")
     def test_four_blade_framing_and_shared_beam_commands(self, complete):

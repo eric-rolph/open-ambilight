@@ -131,6 +131,8 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
        <p><b>frame cuts 10 20 10 20, frame angles 0 -8 0 8</b><br>List top, right, bottom, left. Cuts are 0–100% and angles are −30° to 30°. Use <b>blade left angle -5</b> to change one edge.</p>
        <p><b>cue 2 add layer wings Highlights</b><br>New layers go on top. Layer actions include target, fixtures, rename, up, down, mute, unmute, duplicate and remove.</p>
        <p><b>cue 2-4 timing wave center 35</b><br>Spread the transition from the center. Try cue current timing lane color 40 90 smooth to delay color. Press I in Studio to edit the bars.</p>
+       <p><b>cue 2 timing fixture 1-4 iris 20 70 smooth</b><br>Use patch numbers. This overrides the wave for iris only. Set endpoints in percent, seconds (0s 1.5s) or beats (0b 2b). Try cue 2 timing fixture 1 iris clear to restore shared timing.</p>
+       <p><b>cue 2 timing fixture 1-6 pan fan left 45</b><br>Spread the pan timing left to right across six heads. Try cue all timing fixture 1-6 pan score for an editable musical variation per cue.</p>
        <p><b>cue 2-4 trigger beats 8</b><br>For the Live cue stack, try trigger go, time 3.5, follow 1 or hit kick 55%. The first cue always waits for GO.</p>
        <p><b>fixtures 1-8 spread 10 90</b><br>Use a list, range, group or all. Positions are percentages. Also try tilt, zoom, iris 45%, frost 25%, group, rotation, name, watts, circuit, swap, patch or remove.</p>
        <p>Groups are truss, wings, center, floor, rim and ambient. Start a new plot with <b>start blank</b>. Rebuild every look with <b>rescore prism</b>.</p>

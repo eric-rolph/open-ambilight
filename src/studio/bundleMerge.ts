@@ -5,6 +5,7 @@ import { maxPages, pageSize } from './executors';
 import type { SetPiece } from './scenic';
 import { mergeLibrary, remapGroups, remapMask } from './bundleLibrary';
 import { reviewBalance } from './bundleBalance';
+import { remapFixtureTiming } from './fixtureTimingRefs';
 
 export interface BundleOptions {
   mode?: 'append' | 'replace';
@@ -60,7 +61,12 @@ function matches(source: FixtureRef[], target: Fixture[], omit: boolean, warning
   return map;
 }
 
-export function remapCue(c: Cue, map: Map<string, string>, copy = false, palettes?: Map<string, string>): Cue {
+export function remapCue(
+  c: Cue,
+  map: Map<string, string>,
+  copy = false,
+  palettes?: Map<string, string>,
+): Cue {
   const layers = c.layers.map((layer) => {
     const next = { ...layer, id: copy ? uid() : layer.id };
     // An empty array deliberately selects nothing. Never widen a lost mask to a group.
@@ -79,7 +85,9 @@ export function remapCue(c: Cue, map: Map<string, string>, copy = false, palette
   const focus = Object.fromEntries(
     Object.entries(c.focus).flatMap(([id, aim]) => (map.has(id) ? [[map.get(id)!, aim]] : [])),
   );
-  return { ...c, id: copy ? uid() : c.id, layers, focus };
+  const next = { ...c, id: copy ? uid() : c.id, layers, focus };
+  remapFixtureTiming(next, (id) => (map.has(id) ? [map.get(id)!] : []));
+  return next;
 }
 
 function mergePlaybacks(

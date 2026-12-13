@@ -7,13 +7,13 @@ import { suggestPlan, timingSummary } from './showPlan';
 import { applyStackDraft } from './stackDraft';
 import './stack.css';
 
-function rowTitle(c: Cue, editor: boolean) {
+function rowTitle(c: Cue, editor: boolean, ordinals?: ReadonlyMap<string, number>) {
   const text = (editor ? 'Edit ' : 'Load for GO · ') + c.name + ' · ' + c.notes;
   if (!editor || !c.transition) return text;
-  return [text, ...Array.from(timingSummary(c.transition), ([k, v]) => k + ' · ' + v)].join('\n');
+  return [text, ...Array.from(timingSummary(c.transition, ordinals), ([k, v]) => k + ' · ' + v)].join('\n');
 }
-function cueRow(c: Cue, i: number, editor = false) {
-  return `<button type="button" class="cs-row" data-${editor ? 'edit' : 'load'}="${i}" ${editor ? '' : 'data-act="stackLoad:' + i + '"'} style="--ink:${cueColor(c)}" title="${esc(rowTitle(c, editor))}">
+function cueRow(c: Cue, i: number, editor = false, ordinals?: ReadonlyMap<string, number>) {
+  return `<button type="button" class="cs-row" data-${editor ? 'edit' : 'load'}="${i}" ${editor ? '' : 'data-act="stackLoad:' + i + '"'} style="--ink:${cueColor(c)}" title="${esc(rowTitle(c, editor, ordinals))}">
     <b>${pad(i + 1)}</b><span>${esc(c.name)}</span><small>${!i ? 'GO' : esc(triggerLabel(c.trigger))}</small></button>`;
 }
 export function stackPanel(s: Show, x: CueStack, editable: boolean) {
@@ -146,6 +146,7 @@ export function openStackEditor(
   initial: number,
   save: (draft: Show, start: number, rehearse: boolean) => void,
 ) {
+  const ordinals = new Map(original.fixtures.map((f, i) => [f.id, i + 1]));
   let draft = structuredClone(original),
     idx = initial,
     start = performance.now(),
@@ -285,7 +286,7 @@ export function openStackEditor(
     field('from').value = String(i + 1);
     field('to').value = String(count);
     q('stamp').textContent = 'Track · ' + clock(c.time, true);
-    const timing = timingSummary(c.transition);
+    const timing = timingSummary(c.transition, ordinals);
     q('transition').hidden = timing.size === 0;
     q('window').innerHTML = Array.from(timing, ([k, v]) => `<small>${esc(k)} · ${esc(v)}</small>`).join('');
     q('number').textContent = pad(i + 1);
@@ -296,7 +297,7 @@ export function openStackEditor(
   }
   function all(i = idx) {
     revision++;
-    q('list').innerHTML = draft.cues.map((c, j) => cueRow(c, j, true)).join('');
+    q('list').innerHTML = draft.cues.map((c, j) => cueRow(c, j, true, ordinals)).join('');
     select(i);
   }
   function update() {
@@ -318,7 +319,7 @@ export function openStackEditor(
     if (t) c.trigger = t;
     else delete c.trigger;
     const el = row(idx);
-    el.title = rowTitle(c, true);
+    el.title = rowTitle(c, true, ordinals);
     el.querySelector('span')!.textContent = c.name;
     el.querySelector('small')!.textContent = triggerLabel(t);
     summary();

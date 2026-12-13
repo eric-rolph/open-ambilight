@@ -30,6 +30,8 @@ Press **Y** with outputs disconnected to open [Timecode Studio](docs/timecode-st
 
 ## Time a transition
 
+In [Crossing beams](https://eric-rolph.github.io/open-ambilight/?show=individual&cue=4), compare the pan, tilt and iris of 96 overhead heads. Choose **Fixtures**, select a row and try **Score row** to regenerate just that control. **Fan row** sets the delay spread across a bank. **Inspect** and the stage readout let you check what changes. In Design, open **Time these fixtures** on a layer or **Fixture timing** on a single light. See [individual timing, inheritance and Assistant commands](docs/cue-timing.md#time-one-fixture-or-an-entire-bank).
+
 Press **I** in an unlocked show, or choose the bars beside a fade in **Cues**. Select an incoming cue, choose **4 beats** and try **Sweep** or **Bloom**. Drag a bar to move a change, then use **Inspect** for the time on an individual fixture or pixel. Use **Direct** on the website or **AI** with the local launcher for an editable draft. [Cue timing](docs/cue-timing.md) covers controls, score decisions, file exchange, crew sheets and limitations.
 
 ## Frame a performer or scenery

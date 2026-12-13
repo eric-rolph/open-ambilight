@@ -14,6 +14,8 @@ PRESETS = ("classic", "drift", "sweep", "split", "bloom", "chase", "snap", "sett
 ORDERS = ("together", "left", "right", "center", "edges", "forward", "reverse")
 GROUPS = ("truss", "wings", "center", "floor", "rim", "ambient")
 LANES = ("up", "down", "color", "position", "beam")
+DETAIL = (*LANES, "pan", "tilt", "zoom", "iris", "frost", "framing", "gobo")
+ORDINALS = r"[1-9][0-9]{0,3}(?:-[1-9][0-9]{0,3})?(?:,[1-9][0-9]{0,3}(?:-[1-9][0-9]{0,3})?)*"
 EASE = r"linear|smooth|in|out|hold"
 NUMBER = r"(?:[0-9]+(?:[.][0-9]{1,4})?|[.][0-9]{1,4})"
 PCT = r"(" + NUMBER + r")(?: ?(?:%|percent))?"
@@ -42,14 +44,30 @@ DIRECTIONS = {
 }
 GUIDE = """Compose timing for the existing cue selection. Return each provided field once.
 Copy the exact verb, target, unit and numbers. For every (a|b|c) choose one listed option.
-A preset replaces the whole transition. Score interprets the music per cue. Favor drift or
+A preset replaces shared timing. Only Classic clears individual timing. Score interprets the music per cue. Favor drift or
 settle in quiet sections, bloom to reveal a build, sweep for momentum, snap or chase for a drop.
 Fade is total duration. A wave starts at its named edge, center or edges. Forward follows
 patch numbering. Its percentage staggers fixtures within the fade. Keep the stage legible.
 Lane and group values are start and end percentages of that fade. Up brightens, down dims,
 position combines pan and tilt, beam combines zoom and gobo. Prefer smooth for soft moves,
-in for gathering energy and out for a decisive arrival. Never add commands or commentary.
+in for gathering energy and out for a decisive arrival. Fixture overrides use patch numbers.
+These run inside the full fade, bypassing group delays for the chosen attribute only.
+Keep percent, seconds (s) and beats (b) distinct. Never add commands or commentary.
+An individual fan spreads start times across the selected fixtures. If it has no easing,
+preserve that omission so each fixture can use its existing curve.
 """
+
+
+def _ordinals(raw, count):
+    if not isinstance(raw, str) or len(raw) > 160 or not re.fullmatch(ORDINALS, raw):
+        raise ValueError("Use fixture numbers or ranges from the current patch.")
+    resolved = set()
+    for segment in raw.split(","):
+        ends = [int(v) for v in segment.split("-")]
+        if not 1 <= ends[0] <= ends[-1] <= count:
+            raise ValueError("Choose ascending ranges inside the current patch.")
+        resolved.update(range(ends[0], ends[-1] + 1))
+    return resolved
 
 
 def _summary(context):
@@ -63,13 +81,16 @@ def _summary(context):
         data = json.loads(context[len(PREFIX):], object_pairs_hook=unique)
     except (ValueError, RecursionError):
         raise ValueError("Invalid transition timing summary.") from None
-    if (not isinstance(data, dict) or set(data) != {"bpm", "count", "scene", "fade", "order", "stagger"}
+    if (not isinstance(data, dict) or set(data) - {"fixtures", "selection"} != {"bpm", "count", "scene", "fade", "order", "stagger"}
+            or type(data.get("fixtures", 0)) is not int or not 0 <= data.get("fixtures", 0) <= 8192
             or type(data["bpm"]) not in (float, int) or not 40 <= data["bpm"] <= 240
             or type(data["count"]) is not int or not 1 <= data["count"] <= 512
             or type(data["fade"]) not in (float, int) or not 0 <= data["fade"] <= 120
             or type(data["stagger"]) not in (float, int) or not 0 <= data["stagger"] <= 90
             or data["order"] not in ORDERS or data["scene"] not in SCENES):
         raise ValueError("Check the selected cues, musical section, tempo, fade, wave direction and stagger.")
+    if "selection" in data:
+        _ordinals(data["selection"], data.get("fixtures", 0))
     return data
 
 
@@ -94,6 +115,76 @@ class _Draft:
     def __init__(self, summary):
         self.summary = summary
         self.lines = {}
+        self.touched = {}
+
+    def fixture(self, part):
+        match = re.search(r"(?:^| )(?:(?:on|for|across) )?(?:fixtures? #?([0-9,-]+)|(?:the )?selected fixtures?)(?: |$)", part)
+        if not match:
+            return False
+        patch = match[1] or self.summary.get("selection")
+        targets = _ordinals(patch, self.summary.get("fixtures", 8192))
+        words = (part[:match.start()] + " " + part[match.end():]).strip()
+        words = re.sub(r"^(?:set|use|apply) ", "", words)
+        words = re.sub(r"(\d) *(?:seconds?|secs?|s)\b", r"\1s", words)
+        words = re.sub(r"(\d) *(?:beats?|b)\b", r"\1b", words)
+        words = re.sub(r"(\d) *(?:%|percent\b)", r"\1%", words)
+        words = re.sub(r"^score (.+?)(?: timing)?$", r"\1 score", words)
+        words = re.sub(r"^(?:clear|reset) (.+?)(?: timing)?$", r"\1 clear", words)
+        ease = re.search(r" (?:ease )?(" + EASE + r")$", words)
+        if ease:
+            words = words[:ease.start()]
+        endpoint = "(" + NUMBER + r")([sb%]?)"
+        fan = re.fullmatch(r"(?:fan (.+?) |(.+?) fan )(?:from )?(.+?) (?:by |with )?" + PCT,
+                           words.replace("left-to-right", "left to right").replace("right-to-left", "right to left"))
+        span = re.fullmatch(r"(.+?) (?:from )?" + endpoint + " (?:to )?" + endpoint, words)
+        point = re.fullmatch(r"(snap|start|delay|finish) (.+?) (?:at|until|by) " + endpoint, words)
+        clear = re.fullmatch(r"(.+?) (clear|score)", words)
+        if not (span or point or clear or fan):
+            raise ValueError("Use fixture 1 pan 0 50 smooth or fixture 1 pan clear.")
+        name = ((fan[1] or fan[2]) if fan else point[2] if point else (clear or span)[1]).removeprefix("the ")
+        lane = name if name in DETAIL or (name == "all" and clear and clear[2] == "clear") else _field(name)
+        if lane in GROUPS:
+            raise ValueError("Choose one attribute for the selected fixtures.")
+        for n in targets:
+            lanes = self.touched.setdefault(n, set())
+            if lane in lanes or "all" in lanes or (lane == "all" and lanes):
+                raise ValueError("Edit each fixture attribute once.")
+            lanes.add(lane)
+        key = "fixture_" + str(len(self.lines) + 1)
+        prefix = f"fixture {patch} {lane} "
+        if fan:
+            amount = _number(fan[4], 100)
+            order = next((k for k, pattern in DIRECTIONS.items() if re.fullmatch(pattern, fan[3])), None)
+            if not order or (Decimal(fan[4]) and (order == "together" or len(targets) < 2)):
+                raise ValueError("Choose a fan direction and two or more fixtures.")
+            self.add(key, prefix + f"fan {order} {amount}" + (" " + ease[1] if ease else ""))
+            return True
+        if clear:
+            if ease:
+                raise ValueError("Omit easing when clearing or scoring timing.")
+            self.add(key, prefix + clear[2])
+            return True
+        curve = ease[1] if ease else "(linear|smooth|in|out)"
+        if point:
+            start = end = point[3]
+            a = b = point[4]
+            if point[1] == "snap":
+                if ease and curve != "hold":
+                    raise ValueError("Use hold for a snap.")
+                curve = "hold"
+            elif point[1] == "finish":
+                start = "0"
+            else:
+                end, b = "100", "%"
+        else:
+            _, start, a, end, b = span.groups()
+        unit = a or b or "%"
+        if (b or "%") != unit or Decimal(start) > Decimal(end):
+            raise ValueError("Use ordered endpoints with matching units.")
+        limit = {"%": 100, "s": 120, "b": Decimal(str(self.summary["bpm"])) * 2}[unit]
+        unit = unit if unit != "%" else ""
+        self.add(key, prefix + _number(start, limit) + unit + " " + _number(end, limit) + unit + " " + curve)
+        return True
 
     def add(self, key, line):
         if key in self.lines:
@@ -124,6 +215,8 @@ class _Draft:
 
     def parse(self, part):
         part = re.sub(r"^(?:please |then )+", "", part.strip())
+        if self.fixture(part):
+            return
         # Parse literal commands before prose. No free text enters a schema.
         cmd = part.split()
         if len(cmd) == 2 and cmd[0] == "preset" and cmd[1] in PRESETS:
@@ -227,10 +320,12 @@ def _rules(brief, summary):
     text = re.sub(r"\b(" + "|".join(NUMBERS) + r")(?=[ -](?:beats?|seconds?|secs?)\b)",
                   lambda m: NUMBERS[m[1]], text)
     text = re.sub(r"\bfirst,? (?:and )?then\b", "first then", text)
+    text = re.sub(r"(\d), +(?=\d)", r"\1,", text)
+    text = re.sub(r"\b((?:on|for) (?:fixtures? #?[\d,-]+|(?:the )?selected fixtures?)), ", r"\1 ", text)
     text = re.sub(r", (?=(?:" + EASE + r")(?: easing)?(?:$|[,;\n]))", " ", text)
     text = text.replace("pan and tilt", "pan tilt").replace("zoom and gobo", "beam")
     draft = _Draft(summary)
-    for part in re.split(r"[,;\n]+(?: *and )?| and ", text):
+    for part in re.split(r"(?:,(?!\d)|[;\n])+(?: *and )?| and |(?<!\bfirst) then ", text):
         draft.parse(part)
     if not draft.lines:
         raise ValueError("Describe the timing to change.")
@@ -263,6 +358,6 @@ def suggest_timing(data, model, complete, model_error):
     if not isinstance(response, dict) or response.keys() != rules.keys():
         raise model_error("The model omitted or added a timing edit. Try a shorter brief.")
     for key, line in response.items():
-        if not isinstance(line, str) or len(line) > 100 or not re.fullmatch(rules[key], line):
+        if not isinstance(line, str) or len(line) > 240 or not re.fullmatch(rules[key], line):
             raise model_error("The model changed a timing request. Review the values and timing windows.")
     return {"commands": [response[k] for k in rules]}

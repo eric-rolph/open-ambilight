@@ -21,9 +21,17 @@ Cue and effects modules preserve elapsed seconds and the destination BPM. They e
 
 **Example.** Cues 3 and 4 start at 12 and 18 seconds. Cue 5 starts at 23. Copying cues 3–4 creates an 11-second module. Appending at 90 seconds places the two cues at 90 and 96 seconds. It retains layer order, fades, masks, movement, colors, notes and recorded focus.
 
-Studio matches explicit references first by fixture ID, then by a unique name and kind. A matching group can break a tie. Two references may never collapse onto the same fixture. A missing or ambiguous target normally stops the import. Choosing to omit unmatched targets skips those power rows, focus records and anchored pieces and trims masks. An empty mask keeps selecting nothing. A group-based layer continues to follow that group on the new plot.
+Studio matches explicit references first by fixture ID, then by a unique name and kind. A matching group can break a tie. Two references may never collapse onto the same fixture. A missing or ambiguous target normally stops the import. Choosing to omit unmatched targets skips those power rows, focus records, individual timing overrides and anchored pieces and trims masks. An empty mask keeps selecting nothing. A group-based layer continues to follow that group on the new plot.
 
 Appended cues, layers and effects receive fresh IDs. Appending fixtures and set pieces changes colliding IDs and updates links. Imported channel maps are independent even if they were stored once. Repatching leaves the original address block alone on append. Preserving addresses rejects overlaps, including addresses of muted fixtures.
+
+## Reviewing individual timing
+
+An override is a fixture reference even when the layer follows a whole group. Studio relinks it in cue and playback imports, rig replacement and set list alignment. Repatching keeps the same fixture ID. Duplicating a fixture in Design gives the copy its own timing settings. A duplicate still needs an assignment to any layer with a fixed selection.
+
+When a production contains [individual timing](cue-timing.md), look for `lighting/individual-timing.csv` in the ZIP. Rows identify a cue or a playback slot and step, the fixture number from the patch, its ID and the overridden attribute. A specific parameter takes precedence over the broader family. For example, a pan override leaves tilt on the position window.
+
+Start and end percentages follow the incoming fade. Delay and duration show the corresponding seconds at the saved tempo. A **Hold** snaps at the end of its window and has zero duration. For an automatic chase, the incoming fade is limited to one step. A first GO with no preceding step does not use a crossfade. Use the JSON modules to restore the original settings. If the worksheet is too large, the ZIP's README identifies the omission.
 
 ## Sharing palettes
 

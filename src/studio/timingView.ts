@@ -1,5 +1,5 @@
 import { icon, esc, pad, clock, opts, type Icon } from './ui';
-import { roles, type Show } from './model';
+import { roles, groups, type Show } from './model';
 import { orders, available, lanes, inks, readRow, nameOf, inkOf, isLane, type Row } from './timingDesk';
 import type { Window } from './transition';
 import { presets, preset } from './timingPlan';
@@ -16,7 +16,7 @@ export const fmt = (v: number) => String(+v.toFixed(4));
 export const tiny = (v: number) => String(+v.toFixed(2));
 export const easeNames = { linear: 'Linear', smooth: 'Smooth', in: 'Ease in', out: 'Ease out', hold: 'Hold' };
 const hints = {
-  classic: 'Restore a single linear crossfade',
+  classic: 'Restore a single linear crossfade and clear individual timing',
   drift: 'Glide through color before reaching full intensity',
   sweep: 'Move first, then brighten from left to right',
   split: 'Bring both edges toward the middle',
@@ -62,6 +62,7 @@ export function timingView(s: Show, local: boolean, listen: boolean, title: stri
  <div class="cm-bank"><div class="cm-subtitle"><b>Incoming cues</b><small>${s.cues.length} cues</small></div><div id="cm-rail"></div></div>
  <div class="cm-stage">
  <div class="cm-stage-bar"><div class="cm-segment">${b('cm-before', 'Original') + b('cm-after', 'Draft')}</div><div class="cm-flex"></div>${select('cm-camera', 'Camera', cameras, s.fixtures.length === 1 ? 'pixels' : '0')}</div>
+ <div id="it-live" hidden><i></i><span></span><b></b></div>
  <div class="cm-caption"><small id="cm-playing"></small><strong id="cm-name"></strong><span class="cm-flex"></span><small id="tm-stamp"></small></div>
  </div>
  <div class="cm-transport">
@@ -72,7 +73,7 @@ export function timingView(s: Show, local: boolean, listen: boolean, title: stri
  </div>
  <div class="cm-side">
  <div class="cm-title"><label>Incoming cue${select('tm-current', 'Incoming cue', Object.fromEntries(phrase), '0')}</label><div id="cm-description"></div></div>
- <div class="cm-tabs">${b('tm-look', 'Design', 'SlidersHorizontal') + b('tm-ai', local ? 'AI' : 'Direct', 'Sparkles') + b('tm-file', 'Share', 'FolderOpen')}</div>
+ <div class="cm-tabs">${b('tm-look', 'Design', 'SlidersHorizontal') + b('tm-fx', 'Fixtures', 'Spotlight') + b('tm-ai', local ? 'AI' : 'Direct', 'Sparkles') + b('tm-file', 'Share', 'FolderOpen')}</div>
  <div class="cm-scroll">
  <div class="tm-common">
  <div class="tm-targets"><label>Edit${select('tm-batch', 'Which cues to change', { cue: 'This cue', section: 'Same section', phrase: 'Same phrase', range: 'Cue range', song: 'All cues' }, 'cue')}</label><span id="tm-count"></span></div>
@@ -96,28 +97,46 @@ export function timingView(s: Show, local: boolean, listen: boolean, title: stri
  <div id="tm-wave" aria-hidden="true">${Array.from({ length: 31 }, (_, i) => `<i data-col="${i}"></i>`).join('')}</div>
  <small id="tm-wave-label"></small>
  </div>
+ <div id="tm-fx-panel" hidden>
+ <div class="it-head"><b>Fixture selection</b><span id="it-count"></span></div>
+ <div class="it-range"><input id="it-range" type="text" placeholder="1-6, 10" aria-label="Fixture numbers" autocomplete="off" spellcheck="false">${b('it-set', 'Select', undefined, 'cm-box', 'Select fixture numbers')}</div>
+ ${select('it-group', 'Select fixtures by group', { manual: 'Choose a group…', timed: 'Timed in this cue', all: 'All fixtures', ...groups }, 'manual')}
+ <div id="it-controls"><div class="it-head"><b id="it-lane"></b><small id="it-source"></small></div>
+ <div id="it-map"><svg viewBox="0 0 300 92" preserveAspectRatio="none" aria-label="Timing of selected fixtures"></svg><i id="it-clock"></i></div>
+ <div class="it-head"><small id="it-low"></small><small id="it-high"></small></div>
+ <div class="it-rack">${b('it-back', '', 'SkipBack', 'cm-box', 'Previous selected fixture')}${select('it-focus', 'Show timings for a fixture', {}, '')}${b('it-next', '', 'SkipForward', 'cm-box', 'Next selected fixture')}</div>
+ <small id="it-note"></small></div>
+ <div class="it-buttons">${b('it-score', 'Score row', 'Sparkles', 'cm-box', 'Score this row from the song section for each selected cue') + b('it-match', 'Match row', undefined, 'cm-box', 'Match this row to the displayed fixture') + b('it-release', 'Clear row', 'RotateCcw', 'cm-box', 'Release individual timing for this row')}</div>
+ <div class="it-fan"><div class="it-head"><b id="it-fan-title">Fan delay</b><output id="it-offset"></output></div>
+ <input type="range" min="0" max="100" step="1" id="it-spread" value="45" aria-label="Last start percentage">
+ <div class="it-range">${select('it-order', 'Fan direction', Object.fromEntries(Object.entries(orders).filter(([key]) => key !== 'together')), 'left') + b('it-fan', 'Fan row', undefined, 'cm-main', 'Fan this row over the full fade')}</div>
+ <small id="it-fan-note"></small></div>
+ ${b('it-clear', 'Clear selected fixture timing', 'RotateCcw', 'cm-box')}
+ </div>
  <div id="tm-ai-panel" hidden>
  <label>Direction<textarea rows="2" id="tm-brief" placeholder="Move first, then bring up intensity over two seconds." maxlength="1550"></textarea></label>
  ${b('tm-ask', local ? 'Draft with AI' : 'Draft commands', 'Sparkles', 'cm-ai-button')}
- ${local ? '<small>Selected model · direction, section, tempo, cue count, fade and wave settings</small>' : '<small>Built-in phrases work offline. Try “Delay color until 60 percent, snap the beam at 75 percent”. Freeform AI runs in the local launcher.</small>'}
+ ${local ? '<small>Model input · direction, section, tempo, cue count, timing and fixture numbers</small>' : '<small>Built-in phrases work offline. Try “Delay color until 60 percent, snap the beam at 75 percent”. Freeform AI runs in the local launcher.</small>'}
  <p id="tm-feedback" role="status" hidden></p>
  <div class="cm-action">${b('tm-move', 'Move first', undefined, 'cm-box') + b('tm-rise', 'Build', undefined, 'cm-box') + b('tm-fan', 'Fan out', undefined, 'cm-box')}</div>
+ <div class="it-request"><small id="it-request-label"></small>${b('it-example', 'Use selection', undefined, 'cm-box', 'Draft a fixture command for the selection')}</div>
  <label>Timing commands<textarea id="tm-lines" rows="5" spellcheck="false" placeholder="fade 4 beats&#10;wave left 40&#10;lane up 50 100 smooth"></textarea></label>
  ${b('tm-run', 'Preview on selection', 'Play', 'cm-main')}
  <details><summary>Command reference</summary><p>Place preset first to replace timing. Use classic, drift, sweep, split, bloom, chase, snap, settle or score. Omit it to keep other lanes.</p><p>fade 4 beats or fade 2 seconds. wave left 40 starts on the left with 40% stagger. Orders include ${Object.keys(orders).join(', ')}.</p>
+ <p>fixture 1-6 iris 20 70 smooth runs the iris from 20% to 70% of the entire fade. Enter seconds or beats as 0.1s 0.4s or 0b 1b. Use up, down, color, position, beam, pan, tilt, zoom, iris, frost, framing or gobo. Use fixture 2 pan clear to release pan, or fixture 2 all clear to release every row. Use fixture 1-6 pan score for musical timing. For a wave, fixture 1-6 pan fan left 45 spreads starts across 45% of the fade. Classic clears individual timing too.</p>
  <p>lane position 0 60 smooth sets the start and end percentages. Lanes are up, down, color, position and beam. Use linear, smooth, in, out or hold. group wings 20 90 sets the span for a group. Groups include ${roles.join(', ')}.</p></details>
  </div>
  <div id="tm-file-panel" hidden>
  <h3>Reuse a transition</h3>
- <p>Copy the current cue’s fade, stagger, groups and lanes. Paste onto the selected cues. Pasting keeps the duration in seconds.</p>
+ <p>Copy the current cue’s fade, stagger, groups, lanes and individual windows. Individual windows require the same fixture IDs. Paste onto the selected cues. Pasting keeps the duration in seconds.</p>
  <div class="cm-action">${b('tm-copy', 'Copy', 'Copy', 'cm-box') + b('tm-paste', 'Paste', 'Layers', 'cm-box')}</div>
  ${b('tm-export', 'Save timing file', 'Download', 'cm-box') + b('tm-import', 'Open timing file', 'FolderOpen', 'cm-box')}<input hidden id="tm-upload" type="file" accept=".json">
  <p id="tm-clipboard"></p>
- <h3>Crew paperwork</h3><p>Export the full draft with the top download button. The timing sheet lists delay bounds in seconds for every active group and attribute.</p>
+ <h3>Crew paperwork</h3><p>Export the full draft with the top download button. The timing sheet lists delay bounds in seconds for each active group with separate rows for individual overrides.</p>
  ${b('tm-csv', 'Timing sheet · CSV', 'FileText', 'cm-box')}
  </div></div></div>
  <div class="cm-dock tm-dock">
- <div class="tm-modes"><div class="cm-segment">${b('tm-attributes', 'Attributes') + b('tm-groups', 'Groups') + b('tm-trace', 'Inspect')}</div><span id="tm-elapsed"></span><span class="cm-flex"></span>
+ <div class="tm-modes"><div class="cm-segment">${b('tm-attributes', 'Attributes') + b('tm-groups', 'Groups') + b('tm-individual', 'Fixtures') + b('tm-trace', 'Inspect')}</div><div id="it-bank-wrap" hidden>${select('it-bank', 'Fixture timing lanes', { levels: 'Main', position: 'Position', optics: 'Beam' }, 'levels')}<span id="it-id"></span></div><span id="tm-elapsed"></span><span class="cm-flex"></span>
  <span id="tm-reading" hidden></span><label hidden>Units${select('tm-measure', 'Inspect units', { seconds: 'Sec', beats: 'Beats', percent: '%' }, 'seconds')}</label>
  <label>Snap${select('tm-snap', 'Snap when dragging', { '0': 'Free', '.01': '1%', '.05': '5%', '.1': '10%', quarter: '¼ beat', beat: '1 beat' }, '.05')}</label>
  </div>
@@ -128,7 +147,7 @@ export function timingView(s: Show, local: boolean, listen: boolean, title: stri
  <span id="tm-span"></span>
  </div>
  <div class="tm-exact" id="tm-inspect" hidden><label id="tm-focus">Fixture<select id="tm-fixture" aria-label="Inspect fixture"></select></label>
- <label id="tm-cell">Pixel${num('tm-pixel', 'Pixel number', 250000, 1, '1')}</label><span id="tm-path"></span></div>
+ <label id="tm-cell">Pixel${num('tm-pixel', 'Pixel number', 250000, 1, '1')}</label><span id="tm-path"></span>${b('it-edit', 'Edit', undefined, 'cm-box', 'Edit this fixture')}</div>
  </div>
  <div class="cm-status"><span id="cm-status" role="status"></span><small>${esc(title)} · Preview</small></div>`;
 }
@@ -156,6 +175,7 @@ const matches = new Map(
 export const identify = (t: Plan) => matches.get(signature(t));
 function presetLabel(t: Plan) {
   const id = identify(t);
+  if (t?.individual) return Object.keys(t.individual).length + ' timed';
   return id ? presets[id] : 'Custom';
 }
 export const helpFor = (id: keyof typeof hints | undefined) =>

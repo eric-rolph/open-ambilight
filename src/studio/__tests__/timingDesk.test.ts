@@ -227,6 +227,7 @@ describe('Timing transfers and edits', () => {
         JSON.stringify({
           bpm: s.bpm,
           count: 2,
+          fixtures: s.fixtures.length,
           scene: 'drop',
           fade: s.cues[1].fade,
           order: 'edges',

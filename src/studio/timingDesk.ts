@@ -4,11 +4,14 @@ import {
   type Transition,
   type Wave,
   type Lane,
+  type DetailLane,
+  individualWindow,
+  detailLanes,
   type Window,
   waveRank,
   validateTransition,
 } from './transition';
-import { scoreTiming, preset } from './timingPlan';
+import { scoreTiming, preset, timingBudget } from './timingPlan';
 import { roleFor } from './figures';
 import { section } from './revision';
 import { motionExample } from './motionEdit';
@@ -37,20 +40,35 @@ export const orders: Record<Wave, string> = {
   forward: 'Fixture order',
   reverse: 'Reverse order',
 };
-export type Row = Lane | StageGroupRole;
-export const isLane = (r: Row): r is Lane => Object.hasOwn(labels, r);
-export const nameOf = (r: Row) => (isLane(r) ? labels[r] : groups[r]);
+export const detailNames = {
+  ...labels,
+  pan: 'Pan',
+  tilt: 'Tilt',
+  zoom: 'Zoom',
+  iris: 'Iris',
+  frost: 'Frost',
+  framing: 'Framing',
+  gobo: 'Gobo',
+} as const;
+export type Row = DetailLane | StageGroupRole;
+export const isLane = (r: Row): r is DetailLane => Object.hasOwn(detailNames, r);
+export const familyOf = (r: DetailLane): Lane =>
+  Object.hasOwn(labels, r) ? (r as Lane) : r === 'pan' || r === 'tilt' ? 'position' : 'beam';
+export const nameOf = (r: Row) => (isLane(r) ? detailNames[r] : groups[r]);
 export const inkOf = (r: Row) =>
-  isLane(r) ? inks[r] : ['#83b3ff', '#dda0fe', '#ffce87', '#9de5aa', '#f798b5', '#9ce0ed'][roles.indexOf(r)];
+  isLane(r)
+    ? inks[familyOf(r)]
+    : ['#83b3ff', '#dda0fe', '#ffce87', '#9de5aa', '#f798b5', '#9ce0ed'][roles.indexOf(r)];
 export const round = (n: number) => Math.round(n * 1e6) / 1e6;
 export function readRow(t: Transition | undefined, lane: Row): Window {
-  return { start: 0, end: 1, ease: 'linear', ...(isLane(lane) ? t?.[lane] : t?.groups?.[lane]) };
+  return { start: 0, end: 1, ease: 'linear', ...(isLane(lane) ? t?.[familyOf(lane)] : t?.groups?.[lane]) };
 }
 export function writeRow(t: Transition | undefined, lane: Row, w?: Window): Transition {
   const next = { ...t };
   if (isLane(lane)) {
-    if (w) next[lane] = { ...w };
-    else delete next[lane];
+    if (familyOf(lane) !== lane) throw Error('Select Fixtures to edit a single attribute.');
+    if (w) next[familyOf(lane)] = { ...w };
+    else delete next[familyOf(lane)];
   } else {
     const g = { ...next.groups };
     if (w) g[lane] = { start: w.start, end: w.end };
@@ -91,8 +109,9 @@ export type TimingFile = { format: 'open-ambilight/timing/1'; fade: number; tran
 export function snapshot(q: Cue): TimingFile {
   return { format: 'open-ambilight/timing/1', fade: q.fade, transition: structuredClone(q.transition ?? {}) };
 }
-export function readTiming(raw: string): TimingFile {
-  if (raw.length > 16384) throw Error('Choose a timing file up to 16 KiB.');
+export const timingFileLimit = 16 * 1024 * 1024;
+export function readTiming(raw: string, fixtureIds?: ReadonlySet<string>): TimingFile {
+  if (raw.length > timingFileLimit) throw Error('Choose a timing file up to 16 MiB.');
   const obj = JSON.parse(raw);
   if (
     !obj ||
@@ -103,7 +122,9 @@ export function readTiming(raw: string): TimingFile {
     obj.fade > 120
   )
     throw Error('Choose a Studio timing file.');
-  validateTransition(obj.transition);
+  validateTransition(obj.transition, fixtureIds);
+  if (!obj.transition.individual && raw.length > 16384)
+    throw Error('A shared timing file must fit in 16 KiB.');
   return obj;
 }
 export function modifyTiming(
@@ -115,16 +136,20 @@ export function modifyTiming(
   if (fade !== undefined && (!Number.isFinite(fade) || fade < 0 || fade > 120))
     throw Error('Enter a fade of 0 to 120 seconds.');
   const cues = show.cues.slice();
+  let fixtureIds: Set<string> | undefined;
+  const account = ids.length > 1 ? timingBudget(show, ids) : undefined;
   let changed = false;
   for (const i of ids) {
     const q = show.cues[i];
     if (!q) throw Error('Choose a cue in this show.');
     const next = fn(q.transition ?? {}, q);
-    validateTransition(next);
-    if (
-      JSON.stringify(q.transition ?? {}) === JSON.stringify(next) &&
-      (fade === undefined || fade === q.fade)
-    )
+    validateTransition(
+      next,
+      next.individual ? (fixtureIds ??= new Set(show.fixtures.map((f) => f.id))) : undefined,
+    );
+    const serialized = JSON.stringify(next);
+    account?.({ ...q, fade: fade ?? q.fade, transition: Object.keys(next).length ? next : undefined });
+    if (JSON.stringify(q.transition ?? {}) === serialized && (fade === undefined || fade === q.fade))
       continue;
     changed = true;
     const out = { ...q, fade: fade ?? q.fade };
@@ -144,7 +169,7 @@ export function shiftSpan(mode: 'start' | 'end' | 'move', base: Window, delta: n
   return { ...base, start: left, end: clamp(round(left + (end - start)), left, 1) };
 }
 export const available = (s: Show, i: number) => (s.cues[i + 1]?.time ?? s.duration) - s.cues[i].time;
-export function timingBrief(s: Show, i: number, ids: number[]) {
+export function timingBrief(s: Show, i: number, ids: number[], selection?: string) {
   const q = s.cues[i],
     t = q.transition;
   return (
@@ -152,6 +177,8 @@ export function timingBrief(s: Show, i: number, ids: number[]) {
     JSON.stringify({
       bpm: s.bpm,
       count: ids.length,
+      fixtures: s.fixtures.length,
+      ...(selection && selection.length <= 160 ? { selection } : {}),
       scene: roleFor(q),
       fade: q.fade,
       order: t?.order ?? 'together',
@@ -210,7 +237,10 @@ function schedule(t: Transition | undefined, lane: Lane, group: StageGroupRole, 
   const factor = (g.end - g.start) * (1 - offset);
   return { ...w, start: first + factor * w.start, end: first + factor * w.end };
 }
-export function laneBounds(show: Show, q: Cue, lane: Lane, ordinal: number, pixel = 0): Window {
+export function laneBounds(show: Show, q: Cue, key: DetailLane, ordinal: number, pixel = 0): Window {
+  const own = individualWindow(q.transition, show.fixtures[ordinal].id, key);
+  if (own) return { ...own };
+  const lane = familyOf(key);
   const order = q.transition?.order ?? 'together';
   return schedule(
     q.transition,
@@ -240,7 +270,9 @@ function occupied(show: Show, order: Wave) {
 export function timingCsv(show: Show) {
   const header =
     'Cue,Name,Start s,Fade s,Before next s,Group,Attribute,Easing,Wave,Stagger %,Earliest delay s,Duration s,Latest end s';
-  const rows = [header];
+  const ordinal = new Map(show.fixtures.map((f, k) => [f.id, k]));
+  const individual = show.cues.some((q) => q.transition?.individual);
+  const rows = [header + (individual ? ',Source,Fixture,Fixture name' : '')];
   const cache = new Map<Wave, ReturnType<typeof occupied>>();
   show.cues.forEach((q, i) => {
     const t = q.transition,
@@ -272,6 +304,39 @@ export function timingCsv(show: Show) {
             delay,
             length,
             last.end * q.fade,
+            ...(individual ? ['Group default', '', ''] : []),
+          ]
+            .map(safe)
+            .join(','),
+        );
+      }
+    }
+    for (const [id, values] of Object.entries(t?.individual ?? {})) {
+      const n = ordinal.get(id);
+      if (n === undefined) throw Error('Timing fixture missing from this patch.');
+      const f = show.fixtures[n];
+      for (const key of detailLanes) {
+        const v = values[key];
+        if (!v) continue;
+        const start = v.ease === 'hold' ? v.end : v.start;
+        rows.push(
+          [
+            i + 1,
+            q.name,
+            q.time,
+            q.fade,
+            available(show, i),
+            groups[f.group],
+            detailNames[key],
+            v.ease,
+            'Individual',
+            0,
+            start * q.fade,
+            (v.end - start) * q.fade,
+            v.end * q.fade,
+            f.enabled ? 'Override' : 'Override · muted',
+            n + 1,
+            f.name,
           ]
             .map(safe)
             .join(','),

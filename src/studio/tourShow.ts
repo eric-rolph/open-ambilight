@@ -11,6 +11,9 @@ import {
 import { mapRig, type TourLink, type TourRules } from './tourMap';
 import { reviewBalance } from './bundleBalance';
 import type { BalanceZone } from './balance';
+import { remapFixtureTiming } from './fixtureTimingRefs';
+import { laneBounds } from './timingDesk';
+import { lanes, type Transition } from './transition';
 
 export interface TourResult {
   show: Show;
@@ -71,20 +74,39 @@ function transferBudget(source: Show, destination: Show, links: TourLink[], sele
       );
   };
   for (const group of source.library ?? []) if (group.kind === 'group') reserve(sizeOf(group.values.mask!));
-  for (const cue of [...source.cues, ...(source.executors ?? []).flatMap((x) => x.steps)])
+  const copies = new Map(links.map((link) => [link.source, link.targets.length]));
+  const reserveTiming = (bytes: number) => {
+    room -= bytes;
+    if (room < 0)
+      throw new TourSizeError(
+        'Individual timing would exceed the 16 MiB show limit. Pin fewer destinations, clear overrides or split the show.',
+      );
+  };
+  for (const cue of [...source.cues, ...(source.executors ?? []).flatMap((x) => x.steps)]) {
+    // Charge expanded timing before cloning a long stack onto a large rig.
+    // The row itself contains only ASCII field names, easings and numbers.
+    for (const [id, row] of Object.entries(cue.transition?.individual ?? {})) {
+      reserveTiming(fixture.get(id)! + copies.get(id)! * JSON.stringify(row).length);
+    }
     for (const layer of cue.layers) {
       if (layer.mask !== undefined) reserve(sizeOf(layer.mask));
       else if (selection === 'fixtures') reserve(groups.get(layer.target) ?? 0);
     }
+  }
 
   // Only charge poses that actually survive the mount/range checks.
-  return (id: string, poseBytes: number) => {
+  const reserveFocus = (id: string, poseBytes: number) => {
     room -= entryBytes.get(id)! + poseBytes;
     if (room < 0)
       throw new TourSizeError(
         'Stored positions would exceed the 16 MiB show limit. Clear stored angles, pin fewer destinations or split the show.',
       );
   };
+  function reserveDerived(id: string, before: unknown, after: unknown) {
+    const extra = before ? -JSON.stringify(before).length : entryBytes.get(id)!;
+    reserveTiming(extra + JSON.stringify(after).length);
+  }
+  return { reserveFocus, reserveDerived };
 }
 
 // Permit an address or circuit change without assuming a re-hung or swapped
@@ -172,7 +194,7 @@ export function applyTour(
   if (!destination?.venue) throw Error('Choose a destination venue.');
   validateRig(destination.fixtures, destination.venue);
   const links: TourLink[] = structuredClone(mapRig(source.fixtures, destination.fixtures, rules));
-  const reserveFocus = transferBudget(source, destination, links, selection);
+  const { reserveFocus, reserveDerived } = transferBudget(source, destination, links, selection);
   const mapped = new Map(links.map((l) => [l.source, l.targets]));
   const assigned = new Set(links.flatMap((l) => l.targets));
   const show: Show = structuredClone({
@@ -195,6 +217,8 @@ export function applyTour(
     timingConflicts = findings(),
     timingLost = findings(),
     timingMembership = findings(),
+    individualLost = findings(),
+    individualDerived = findings(),
     levelChanges = findings(),
     emptyGroups = findings(),
     partial = findings(),
@@ -206,6 +230,8 @@ export function applyTour(
   const unchanged = new Set<string>();
   type Role = Fixture['group'];
   const matchedRoles = new Map(roles.map((r) => [r, new Set<Role>()]));
+  const ordinals = new Map(show.fixtures.map((f, i) => [f.id, i]));
+  const matches = new Map(roles.map((r) => [r, new Map<Role, number[]>()]));
   for (const [id, f] of src) {
     const other = dst.get(id);
     if (sameSize && other && sameMount(f, other)) unchanged.add(id);
@@ -215,6 +241,9 @@ export function applyTour(
     for (const target of mapped.get(id)!) {
       const to = dst.get(target)!;
       matchedRoles.get(f.group)!.add(to.group);
+      const route = matches.get(f.group)!;
+      if (!route.has(to.group)) route.set(to.group, []);
+      route.get(to.group)!.push(ordinals.get(target)!);
       const level = to.enabled ? show.levels[to.group] : 0;
       if (from !== level)
         levelChanges.add(
@@ -223,8 +252,8 @@ export function applyTour(
     }
   }
 
-  // A timing window belongs to an entire destination bank, even when its
-  // layers have individual fixture masks. Resolve routes once for the rig.
+  // Each destination bank has one shared window. When the operator chooses
+  // fixture matches, preserve diverging banks as individual fixture windows.
   // Keep unused preset banks unless explicitly skipped. A previously used
   // bank whose members were all skipped must not retime unrelated lights.
   const timingRoutes = roles.map((from) => {
@@ -246,8 +275,14 @@ export function applyTour(
     return { to, donors };
   });
   function transferTiming(cue: Cue, label: string) {
+    remapFixtureTiming(
+      cue,
+      (id) => mapped.get(id)!,
+      (id) => individualLost.add(label + ' · ' + src.get(id)!.name),
+    );
     const windows = cue.transition?.groups;
     if (!windows) return;
+    const transition: Transition = { ...cue.transition };
     for (const { from, targets, diverted } of timingRoutes) {
       if (!windows[from]) continue;
       if (!targets.length) timingLost.add(label + ' · ' + groups[from]);
@@ -258,8 +293,41 @@ export function applyTour(
       const chosen = donors.find(({ from }) => windows[from]);
       if (!chosen) continue;
       const window = windows[chosen.from]!;
-      next[to] = { ...window };
       const where = label + ' · ' + groups[to];
+      // A dormant preset must not flatten a pixel wave on an incoming solo
+      // strip. If no assigned bank had a window, retain the full fade.
+      if (selection === 'fixtures' && !chosen.occupied && donors.some((d) => d.occupied)) {
+        timingMembership.add(where + ' keeps the full fade in place of an unused preset');
+        continue;
+      }
+      next[to] = { ...window };
+      if (selection === 'fixtures') {
+        // Freeze only displaced matches, including a previously undelayed
+        // bank. Resolve the wave against destination geometry/patch order.
+        for (const { from } of donors) {
+          const span = windows[from] ?? { start: 0, end: 1 };
+          if (span.start === window.start && span.end === window.end) continue;
+          const indices = matches.get(from)!.get(to);
+          if (!indices?.length) continue;
+          const local = { ...cue, transition: { ...transition, groups: { [to]: span } } };
+          for (const index of indices) {
+            const f = show.fixtures[index];
+            const rows = (transition.individual ??= {});
+            const before = Object.hasOwn(rows, f.id) ? rows[f.id] : undefined;
+            if (lanes.every((key) => before?.[key])) continue;
+            const row = { ...before };
+            for (const key of lanes) {
+              if (row[key]) continue;
+              const lane = laneBounds(show, local, key, index);
+              // Normalize the last ulp in staggered calculations at 100%.
+              row[key] = { ...lane, start: Math.min(1, lane.start), end: Math.min(1, lane.end) };
+            }
+            reserveDerived(f.id, before, row);
+            rows[f.id] = row;
+            individualDerived.add(where + ' · ' + f.name);
+          }
+        }
+      }
       const conflict = donors.some(({ from }) => {
         const other = windows[from];
         return other && (other.start !== window.start || other.end !== window.end);
@@ -284,7 +352,6 @@ export function applyTour(
       )
         timingMembership.add(where + ' includes fixtures with no previous group delay');
     }
-    const transition = { ...cue.transition };
     if (Object.keys(next).length) transition.groups = next;
     else delete transition.groups;
     if (Object.keys(transition).length) cue.transition = transition;
@@ -418,6 +485,11 @@ export function applyTour(
   timingConflicts.report(warnings, 'Conflicting group timing. Only one window fits each destination group');
   timingLost.report(warnings, 'Removed group timing with no destination assignment');
   timingMembership.report(warnings, 'Review timing on changed group assignments');
+  individualLost.report(warnings, 'Removed individual timing with no destination assignment');
+  individualDerived.report(
+    warnings,
+    'Preserved merged group timing as individual overrides. Recheck after changing groups or stagger',
+  );
   // One target belongs to at most one source. Equal counts and membership
   // suffice, even for a spread. Check once per role, never once per cue.
   const different: string[] = [];

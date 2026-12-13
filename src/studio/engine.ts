@@ -683,7 +683,7 @@ export class ShowEngine {
             : held.physical
           : prev && previous && arcPose(f, show, rank, previous, prev, time, p.audio, preview);
         if (!from) return aim;
-        return blendPose(f, from, aim, timing?.position ?? mix, timing?.beam);
+        return blendPose(f, from, aim, timing?.position ?? mix, timing?.beam, timing?.detail);
       };
       let preview = pose(true),
         physical = pose(false);
@@ -751,16 +751,10 @@ export class ShowEngine {
                 : undefined;
               if (step) {
                 if (a && b) {
-                  const target = blendPose(f, a, b, step.position, step.beam);
+                  const target = blendPose(f, a, b, step.position, step.beam, step.detail);
                   return incoming === 1 ? target : blendPose(f, base, target, incoming);
                 }
-                return blendPose(
-                  f,
-                  base,
-                  (a ?? b)!,
-                  incoming * (b ? step.position : 1 - step.position),
-                  incoming * (b ? step.beam : 1 - step.beam),
-                );
+                return blendPose(f, base, (a ?? b)!, step.position, step.beam, step.detail, incoming, !b);
               }
               const target = a && b ? blendPose(f, a, b, frame.mix) : (a ?? b)!;
               return to + from === 1 ? target : blendPose(f, base, target, to + from);

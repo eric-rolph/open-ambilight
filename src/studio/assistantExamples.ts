@@ -91,6 +91,29 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
       ...(show.fixtures.length ? [['Fixture group', shared('group', 'Accent', selection)]] : []),
     ],
     Timing: [
+      ...(show.fixtures.length
+        ? [
+            [
+              'Score color arrivals',
+              'cue all timing fixture ' + first + (last > first ? '-' + last : '') + ' color score',
+            ],
+          ]
+        : []),
+      ...(beam
+        ? [
+            [
+              'Pan before tilt',
+              'cue current timing fixture ' +
+                beam +
+                ' pan 0 50 out\ncue current timing fixture ' +
+                beam +
+                ' tilt 50 100 smooth',
+            ],
+          ]
+        : []),
+      ...(show.fixtures.length
+        ? [['Late color', 'cue current timing fixture ' + first + ' color 65 100 smooth']]
+        : []),
       ['Insert cue', 'insert cue at ' + newAt + ' Accent'],
       ['Duplicate cue', 'cue current duplicate ' + newAt],
       ['New name', 'cue current rename First light'],

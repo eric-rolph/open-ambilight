@@ -4,6 +4,7 @@ import { exportOBJ, exportDXF, exportGLB } from './scenicCad';
 import { balanceRows } from './bundleBalance';
 import {
   balanceCsv,
+  individualTimingCsv,
   effectsCsv,
   effectsVtt,
   effectsMidi,
@@ -157,6 +158,21 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
     add('scenery/set.obj', exportOBJ(show));
     add('scenery/set.dxf', exportDXF(show));
     add('scenery/set.glb', new Uint8Array(exportGLB(show)));
+  }
+  // This optional worksheet can repeat long names for every parameter. Leave
+  // space for the README without displacing the recoverable JSON modules.
+  const room = Math.max(0, Math.min(maxJson, 128 * 1024 * 1024 - expanded - 8192));
+  const timing = individualTimingCsv(show, room);
+  const sheet = timing && strToU8(timing);
+  if (sheet === undefined || sheet.length > room) {
+    notes.push('Individual timing is too large for a worksheet. Use the cue and playback modules.', '');
+  } else if (sheet) {
+    add('lighting/individual-timing.csv', sheet);
+    notes.push(
+      'Individual timing lists overrides for incoming fades. They bypass group delays and stagger for the indicated attributes. Individual parameters take priority over their position or beam family.',
+      'Delay and duration use the project tempo and effective chase fade. Hold snaps at the end. An initial GO with no prior step has no incoming fade.',
+      '',
+    );
   }
   notes.push('Files', '', ...Object.keys(entries).sort(), '');
   add('README.txt', notes.join('\r\n'));

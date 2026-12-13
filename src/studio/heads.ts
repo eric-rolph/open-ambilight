@@ -5,6 +5,7 @@ import type { Motion } from './motion';
 import { blendFraming, type Framing } from './framing';
 import { beamDefaults } from './beamControl';
 import { zoomRange } from './touring';
+import type { PoseTiming } from './transition';
 
 export interface Point {
   x: number;
@@ -450,22 +451,38 @@ export function targetPose(
   return out;
 }
 
-export function blendPose(f: Fixture, from: Aim, to: Aim, mix: number, beam = mix): Aim {
-  const at = (a: number, b: number) => a * (1 - mix) + b * mix;
+export function blendPose(
+  f: Fixture,
+  from: Aim,
+  to: Aim,
+  mix: number,
+  beam = mix,
+  detail?: PoseTiming,
+  // A head entering or leaving a playback mask moves against the underlying
+  // look. Its clock follows the step, then the fader scales its contribution.
+  level = 1,
+  release = false,
+): Aim {
+  const fraction = (t: number) => level * (release ? 1 - t : t);
+  const at = (a: number, b: number, t: number) => a * (1 - t) + b * t;
   const result: Aim = {
-    pan: at(from.pan, to.pan),
-    tilt: at(from.tilt, to.tilt),
+    pan: at(from.pan, to.pan, fraction(detail?.pan ?? mix)),
+    tilt: at(from.tilt, to.tilt, fraction(detail?.tilt ?? mix)),
   };
   if (from.zoom !== undefined || to.zoom !== undefined)
-    result.zoom = (from.zoom ?? lens(f)) * (1 - beam) + (to.zoom ?? lens(f)) * beam;
+    result.zoom = at(from.zoom ?? lens(f), to.zoom ?? lens(f), fraction(detail?.zoom ?? beam));
   if (from.framing || to.framing)
-    result.framing = blendFraming(from.framing ?? f.framing, to.framing ?? f.framing, beam);
+    result.framing = blendFraming(
+      from.framing ?? f.framing,
+      to.framing ?? f.framing,
+      fraction(detail?.framing ?? beam),
+    );
   if (from.iris !== undefined || to.iris !== undefined)
-    result.iris = (from.iris ?? f.iris ?? 1) * (1 - beam) + (to.iris ?? f.iris ?? 1) * beam;
+    result.iris = at(from.iris ?? f.iris ?? 1, to.iris ?? f.iris ?? 1, fraction(detail?.iris ?? beam));
   if (from.frost !== undefined || to.frost !== undefined)
-    result.frost = (from.frost ?? f.frost ?? 0) * (1 - beam) + (to.frost ?? f.frost ?? 0) * beam;
+    result.frost = at(from.frost ?? f.frost ?? 0, to.frost ?? f.frost ?? 0, fraction(detail?.frost ?? beam));
   if (f.focusDistance !== undefined) result.focusDistance = f.focusDistance;
-  const pattern = beam < 0.5 ? from : to;
+  const pattern = fraction(detail?.gobo ?? beam) < 0.5 ? from : to;
   if (pattern.gobo) result.gobo = pattern.gobo;
   if (pattern.rotation !== undefined) result.rotation = pattern.rotation;
   return result;

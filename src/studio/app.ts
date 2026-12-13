@@ -1,3 +1,6 @@
+import { readTimingProbe } from './timingProbe';
+import { individualStudy } from './individualTime';
+import { copyFixtureTiming, removeFixtureTiming } from './fixtureTimingRefs';
 import { openFraming } from './framePanel';
 import { refreshBeam, refreshBeamCurve } from './beamInspector';
 import { openCircuitBook } from './circuitBookPanel';
@@ -64,7 +67,7 @@ import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
 import { openFxPanel } from './fxPanel';
 import { scoreFx } from './fxScore';
 import { PlaybackDesk } from './executorPanel';
-import { detachEdits, trimLibrary, unlinkLayer } from './library';
+import { detachEdits, trimLibrary, unlinkLayer, selection as layerSelection } from './library';
 import { SetRun, filesForSet, reference, fileKey } from './setRun';
 import { openSetlist } from './setlistPanel';
 import { type SetList, createSetItem, emptySet } from './setlist';
@@ -180,7 +183,8 @@ const variation =
   exampleType === 'copper' || exampleType === 'glacial' ? nightfallStudies[exampleType] : undefined;
 const arcExample = exampleType === 'arc';
 const syncExample = exampleType === 'sync';
-const timingExample = exampleType === 'timing';
+const individualExample = exampleType === 'individual';
+const timingExample = exampleType === 'timing' || individualExample;
 const motionStudy = exampleType === 'motion';
 const frameExample = exampleType === 'framing';
 const beamExample = exampleType === 'beams' || frameExample;
@@ -241,7 +245,7 @@ function boot(study = false) {
   if (syncExample)
     return syncStudy(stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show));
   if (timingExample)
-    return timingStudy(
+    return (individualExample ? individualStudy : timingStudy)(
       stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show),
     );
   if (motionStudy)
@@ -1069,11 +1073,15 @@ function selectFixture(f: Fixture) {
   else inspectors();
   dirty = true;
 }
-function addFixtures(list: Fixture[]) {
+function addFixtures(list: Fixture[], copyTimingFrom?: string) {
   notLive();
   const last = patch.rows.reduce((end, r) => Math.max(end, (r.endUniverse - 1) * 512 + r.endChannel), 0);
   const added = autoPatch(list, Math.floor(last / 512) + 1, (last % 512) + 1);
   s.fixtures.push(...added);
+  if (copyTimingFrom) {
+    for (const c of [...s.cues, ...(s.executors ?? []).flatMap((x) => x.steps)])
+      for (const f of added) copyFixtureTiming(c, copyTimingFrom, f.id);
+  }
   if (mode !== 'patch') {
     scene.view = 'plot';
     selected = added[0].id;
@@ -1787,6 +1795,7 @@ function assistantStage(now: number, t: number) {
     blackout,
   });
   scene.render(show, f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0);
+  if (fixture >= 0 && dialog.classList.contains('tm-dialog')) readTimingProbe(show, fixture, f, blackout);
   if (balancedPreview && running) {
     rendered(now);
     if (now - lastSecond >= 750) {
@@ -1817,6 +1826,7 @@ function editProduction(
     | 'palettes',
   paletteIndex?: number,
   initialOptic?: 'iris' | 'frost',
+  timingIds?: string[],
 ) {
   notLive();
   if (chase) throw Error('Stop timecode chase before editing the production.');
@@ -2041,6 +2051,11 @@ function editProduction(
       );
     }
     if (task === 'timing') {
+      const before = selected,
+        previousLayer = layerIndex;
+      const ids = new Set(timingIds);
+      const targets = timingIds && base.fixtures.flatMap((f, i) => (ids.has(f.id) ? [i] : []));
+      if (targets && !targets.length) throw Error('Select a layer with fixtures or choose a fixture first.');
       const selectedIndex = paletteIndex !== undefined && base.cues[paletteIndex] ? paletteIndex : index;
       return previewDesk(
         openTiming(
@@ -2052,11 +2067,13 @@ function editProduction(
               playAt(next.cues[i].time);
               audio.pause();
               current = i;
-              layerIndex = 0;
+              layerIndex = targets && i === selectedIndex ? previousLayer : 0;
+              if (targets && before) selected = before;
               render();
             }
           },
           trackSettings,
+          targets ?? individualExample,
         ),
       );
     }
@@ -2741,9 +2758,16 @@ async function act(action: string) {
       return location.assign('./?show=sync&cue=9');
     case 'sync':
       return editProduction('sync');
+    case 'individualDemo':
+      notLive();
+      return location.assign('./?show=individual&cue=4');
     case 'timingDemo':
       notLive();
       return location.assign('./?show=timing&cue=4');
+    case 'fixtureTime': {
+      const ids = selectedFixture() ? [selected] : layerSelection(s, active());
+      return editProduction('timing', current, undefined, ids);
+    }
     case 'timing':
       return editProduction('timing', v ? i : undefined);
     case 'motion':
@@ -3408,7 +3432,7 @@ async function act(action: string) {
       return;
     }
     case 'duplicateFixture':
-      if (f) addFixtures([{ ...f, id: uid(), x: clamp(f.x + 0.04), name: f.name + ' copy' }]);
+      if (f) addFixtures([{ ...f, id: uid(), x: clamp(f.x + 0.04), name: f.name + ' copy' }], f.id);
       return;
     case 'removeFixture':
       if (f) {
@@ -3417,6 +3441,7 @@ async function act(action: string) {
         if (s.library) s.library = trimLibrary(s.library, new Set(s.fixtures.map((f) => f.id)));
         for (const c of [...s.cues, ...(s.executors ?? []).flatMap((x) => x.steps)]) {
           delete c.focus[f.id];
+          removeFixtureTiming(c, f.id);
           for (const l of c.layers) if (l.mask) l.mask = l.mask.filter((id) => id !== f.id);
         }
         selected = '';
