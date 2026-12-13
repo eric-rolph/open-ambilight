@@ -62,6 +62,8 @@ import { generatePage } from './executorDesign';
 import { scaleTake } from './executors';
 import { PlaybackRack, auditionExecutor, isolatedExecutor } from './executorRuntime';
 import { scaleEffects } from './fx';
+import { openPatchStudio } from './patchPanel';
+import { packageDemo } from './patchDesk';
 import { openBalance } from './balancePanel';
 import { balanceDemo, balanceReference } from './balanceTools';
 import { openTour } from './tourPanel';
@@ -147,6 +149,7 @@ const options = new URLSearchParams(location.search);
 const exampleType = options.get('show');
 const variation =
   exampleType === 'copper' || exampleType === 'glacial' ? nightfallStudies[exampleType] : undefined;
+const patchExample = exampleType === 'patch';
 const balanceExample = exampleType === 'balance';
 const tourExample = exampleType === 'tour';
 const stackExample = exampleType === 'stack';
@@ -160,6 +163,7 @@ const setExample = exampleType === 'setlist';
 const paletteDemo = exampleType === 'palettes' || !!variation || setExample;
 const deskExample = exampleType === 'desk';
 const festival =
+  patchExample ||
   balanceExample ||
   tourExample ||
   stackExample ||
@@ -181,6 +185,7 @@ function boot(study = false) {
   } catch {
     toast('The previous show could not be loaded. Starting in preview.', 6000);
   }
+  if (patchExample) return packageDemo(balanceDemo().show);
   if (balanceExample) return stackRig === 'strip120' ? createStackDemo('strip120') : balanceDemo().show;
   if (tourExample) return createStackDemo();
   if (stackExample) return createStackDemo(stackRig);
@@ -1574,7 +1579,7 @@ function assistantStage(now: number, t: number) {
   if (balancedPreview && running) rendered(now);
 }
 function editProduction(
-  task: 'balance' | 'tour' | 'fx' | 'buildSet' | 'packages' | 'palettes',
+  task: 'patchStudio' | 'balance' | 'tour' | 'fx' | 'buildSet' | 'packages' | 'palettes',
   paletteIndex?: number,
 ) {
   notLive();
@@ -1582,7 +1587,10 @@ function editProduction(
   if (director?.pending) throw Error('Wait for the current score to finish.');
   if (auditionPlan) return;
   const source = director;
-  if ((task === 'tour' || task === 'balance') && (source?.live || msc || audio.loading))
+  if (
+    (task === 'tour' || task === 'patchStudio' || task === 'balance') &&
+    (source?.live || msc || audio.loading)
+  )
     throw Error('Finish loading audio, keep the live cues and stop MIDI Show Control before editing.');
   if (task === 'palettes' && source?.live) {
     open(
@@ -1648,26 +1656,28 @@ function editProduction(
     current = cueAt(s.cues, trackTime());
     layerIndex = 0;
     selected = '';
-    if (task === 'packages' || task === 'tour') {
+    if (task === 'packages' || task === 'patchStudio' || task === 'tour') {
       stopMidi();
       looks.release(true);
       opened.clear();
     }
-    switchMode('design');
+    switchMode(task === 'patchStudio' ? 'patch' : 'design');
     commit(true, true);
     if (history.saved)
       toast(
-        task === 'balance'
-          ? 'Cue balance saved · Undo restores the previous looks'
-          : task === 'tour'
-            ? 'Rig transferred · review the patch and focus before connecting. Undo restores the source.'
-            : task === 'palettes'
-              ? 'Saved palettes with Director cues'
-              : task === 'fx'
-                ? 'Effects timeline saved · preview only'
-                : task === 'buildSet'
-                  ? 'Set saved'
-                  : 'Package imported · review the patch before connecting',
+        task === 'patchStudio'
+          ? 'Patch applied · Review before connecting. Undo restores the original rig.'
+          : task === 'balance'
+            ? 'Cue balance saved · Undo restores the previous looks'
+            : task === 'tour'
+              ? 'Rig transferred · review the patch and focus before connecting. Undo restores the source.'
+              : task === 'palettes'
+                ? 'Saved palettes with Director cues'
+                : task === 'fx'
+                  ? 'Effects timeline saved · preview only'
+                  : task === 'buildSet'
+                    ? 'Set saved'
+                    : 'Package imported · review the patch before connecting',
       );
   };
   if (task === 'palettes') {
@@ -1704,8 +1714,9 @@ function editProduction(
     );
     return;
   }
-  if (task === 'tour' || task === 'balance') {
+  if (task === 'tour' || task === 'patchStudio' || task === 'balance') {
     if (audio.seekable) audio.pause();
+    if (task === 'patchStudio') return openPatchStudio(base, (next) => apply(next));
     const trackSettings = {
       buffer: audio.fileBuffer,
       bpm: audio.manualTempo && audio.bpm ? audio.bpm : base.bpm,
@@ -2244,9 +2255,18 @@ async function act(action: string) {
   )
     return;
   if (
-    ['tour', 'balance', 'stackEdit', 'setlist', 'fx', 'packages', 'buildSet', 'assist', 'palettes'].includes(
-      a,
-    ) &&
+    [
+      'tour',
+      'patchStudio',
+      'balance',
+      'stackEdit',
+      'setlist',
+      'fx',
+      'packages',
+      'buildSet',
+      'assist',
+      'palettes',
+    ].includes(a) &&
     dialog.open
   ) {
     await new Promise<void>((resolve) => {
@@ -2320,6 +2340,7 @@ async function act(action: string) {
     case 'tourDemo':
       notLive();
       return location.assign('./?show=tour');
+    case 'patchStudio':
     case 'balance':
     case 'tour':
     case 'fx':
@@ -3177,6 +3198,7 @@ document.addEventListener('keydown', (e) => {
             l: 'setlist',
             p: 'palettes',
             m: 'balance',
+            u: 'patchStudio',
             e: 'fx',
             '?': 'help',
           } as Record<string, string>
@@ -3527,7 +3549,10 @@ if (example) {
   }
 }
 if (location.hash === '#director') switchMode('conduct');
-else if (balanceExample && !autoBenchmark) {
+else if (patchExample && !autoBenchmark) {
+  render();
+  safe(() => editProduction('patchStudio'));
+} else if (balanceExample && !autoBenchmark) {
   render();
   const requested = Number(options.get('cue')) - 1;
   safe(() => editProduction('balance', Number.isInteger(requested) && s.cues[requested] ? requested : 16));

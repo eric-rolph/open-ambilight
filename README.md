@@ -1,5 +1,7 @@
 # Open Ambilight Studio 6
 
+[Inspect a 400-fixture touring patch](https://eric-rolph.github.io/open-ambilight/?show=patch). Click **DMX** and choose cue 9 to inspect the simulated output. Press **U** from any unlocked show to [route selected fixtures, edit profiles and merge crew worksheets](docs/patch-studio.md). Apply a reviewed patch to an entire set from **Set list → Check**.
+
 [Recolor the festival drop](https://eric-rolph.github.io/open-ambilight/?show=balance&cue=9) or [try a 120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=balance&rig=strip&cue=9). Choose **Color story → Prism → Preview story**, then **Follow** to play through the song. Press **M** in a show to [compare levels and edit cues](docs/cue-balance.md) by fixture type and stage position.
 
 [Move Nightfall from 88 to 400 fixtures](https://eric-rolph.github.io/open-ambilight/?show=tour). Open **Compare**, try **Capability + Backline** and use **Review rig** to hear and inspect each look. Save the map for a whole set. The [rig transfer guide](docs/rig-transfer.md) covers fixture matching, manual edits, local AI recommendations and cue checks.

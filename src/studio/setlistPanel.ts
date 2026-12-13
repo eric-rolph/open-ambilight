@@ -3,6 +3,8 @@ import { cameraAngles } from './gpu/camera';
 import { clock, dialog, download, esc, icon, opts, pad, type Icon } from './ui';
 import { clamp, cueAt, validateShow, type Show } from './model';
 import { buildPatch } from './patch';
+import { openPatchStudio } from './patchPanel';
+import { checkPatchSource, sharePatch } from './patchSync';
 import { preflight } from './preflight';
 import { readBundle, importBundle } from './bundle';
 import { styles, type Style } from './score';
@@ -313,9 +315,17 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
       cmd('up').disabled = index === 0;
       cmd('down').disabled = index === list.items.length - 1;
     } else if (tab === 'checks') {
+      const enabled = list.items.filter((item) => !item.skip);
+      const first = enabled[0];
       q('inspect').innerHTML = `<div class="sl-group"><h3>Full set check</h3>
       <small>Check every enabled song’s patch and cues. Load each linked recording silently to check its length.</small>
       ${button('checkAll', report ? 'Check again' : 'Check all songs', 'Check', 'primary')}
+      ${
+        first
+          ? `${button('patchStudio', 'Patch Studio', 'Cable', 'box', 'Patch Studio · Edit the shared rig for enabled songs')}
+      <small>Use <b>${esc(first.name)}</b> as the reference for ${enabled.length} enabled ${enabled.length === 1 ? 'song' : 'songs'}. Skipped songs keep their own patch.</small>`
+          : ''
+      }
       <small id="sl-progress" role="status"></small>
       ${
         report
@@ -830,6 +840,29 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
       return;
     }
     if (plan) return;
+    if (a === 'patchStudio' && tab === 'checks') {
+      const originalList = list;
+      const enabled = list.items.filter((item) => !item.skip);
+      const first = enabled[0];
+      if (!first) throw Error('Enable a song before sharing a patch.');
+      checkPatchSource(list, first.show);
+      stopDeck();
+      playing = false;
+      buttons();
+      openPatchStudio(
+        first.show,
+        (next: Show) => {
+          if (!active() || list !== originalList || job || plan)
+            throw Error('The set list changed. Reopen Patch Studio.');
+          const at = age;
+          commit(sharePatch(list, first.show, next));
+          age = at;
+          void handle('checkAll').catch(warn);
+        },
+        { songs: enabled.length },
+      );
+      return;
+    }
     if (a === 'checkAll')
       return work(async (signal) => {
         stopDeck();
@@ -1008,6 +1041,7 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
     bank.querySelector('.sl-over')?.classList.remove('sl-over');
   };
   const keys = (e: KeyboardEvent) => {
+    if (e.target instanceof Element && e.target.closest('dialog') !== dialog) return;
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const k = e.key.toLowerCase();
     if (k === 's') {

@@ -98,6 +98,10 @@ Addresses use one-based universe and channel numbers. All fixture types share a 
 
 **Paperwork** imports and exports fixture CSV and an [MVR 1.6](https://github.com/mvrdevelopment/spec/blob/main/mvr-spec.md) fixture subset. It also exports a cue and focus CSV and prints a numbered plot, patch, circuit and cue packet. Preserve IDs for round trips. MVR handles fixture positions, nested transforms and primary addresses. Studio adds its own metadata. Other tools may drop it. External fixtures start muted for profile review. Meshes, vendor personalities, GDTF files, additional address breaks and a full CAD model are outside this exchange. Use show JSON to keep the whole Studio project.
 
+### Route a selection or a whole set
+
+Press **U** or open **Patch → Patch studio**. Select a group, choose **Select all**, then set a start address, order and spacing. Check the map, inspect simulated **DMX** values and review changes before applying. **Set list → Check → Patch Studio** shares a revision across compatible enabled songs. The [Patch Studio guide](docs/patch-studio.md) covers local AI, profile swaps, worksheets and address conflicts.
+
 ### Switch to a commercial fixture mode
 
 Open **Patch → Fixture profiles** or use the settings button on a fixture row. Choose a generic mode, import a manufacturer's GDTF file, import an Open Fixture Library JSON file or reload a Studio mode. Pick the exact mode and check all slots. Use **Set slots** to change the footprint. A profile covers one DMX break within a single 512-slot universe. Generic strip and matrix fixtures can span universes.

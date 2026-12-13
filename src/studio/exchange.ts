@@ -108,7 +108,7 @@ export function exportCueCsv(show: Show): string {
 }
 
 // RFC 4180, plus the tab and semicolon delimiters common in spreadsheet exports.
-function parseRows(text: string): string[][] {
+export function parseRows(text: string): string[][] {
   if (text.length > 16 * 1024 * 1024) throw new Error('The patch sheet exceeds 16 MiB.');
   const separator = text.match(/[,;\t]/)?.[0] ?? ',';
   const rows: string[][] = [];

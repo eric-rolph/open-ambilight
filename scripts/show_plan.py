@@ -1658,6 +1658,12 @@ def suggest_plan(data, model, complete, model_error):
                  r"(?:trigger|launch|fire|play|start|stop|bump|go|flash|run|recall) (?:the )?(?:executor|playback|slot)|"
                  r"(?:executor|playback|slot) #?[0-9]+ (?:trigger|launch|fire|play|start|stop|bump|go|flash|run|recall))\b", data["brief"], re.IGNORECASE):
         raise ValueError("Use the show assistant for design edits only. Outputs remain under manual control.")
+    if data["context"].startswith("Patch v1\n"):
+        if __package__:
+            from .patch_plan import suggest_patch
+        else:
+            from patch_plan import suggest_patch
+        return suggest_patch(data, model, complete, model_error)
     if data["context"].startswith("Color arc v1\n"):
         if __package__:
             from .color_arc import suggest_arc
