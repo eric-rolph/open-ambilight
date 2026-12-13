@@ -1,13 +1,7 @@
-import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
-import js from '../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.js?url';
-import wasm from '../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm?url';
-import fallback from '../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_nosimd_internal.js?url';
-import scalar from '../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_nosimd_internal.wasm?url';
-
 const url =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
 const digest = '59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a';
-let detector: PoseLandmarker;
+let detector: import('@mediapipe/tasks-vision').PoseLandmarker;
 async function model() {
   const cache = await self.caches?.open('follow-model-1').catch(() => undefined);
   const cached = await cache?.match(url).catch(() => undefined);
@@ -27,9 +21,22 @@ async function model() {
 self.onmessage = async ({ data }: { data: { start?: boolean; image?: ImageBitmap; time: number } }) => {
   try {
     if (data.start) {
+      // MediaPipe loads its Wasm factory into the classic worker global
+      // with importScripts. Dynamic imports keep the unbundled Vite worker
+      // valid as a classic script while preserving that factory.
+      const { FilesetResolver, PoseLandmarker } = await import('@mediapipe/tasks-vision');
       const simd = await FilesetResolver.isSimdSupported();
+      const [js, wasm] = simd
+        ? await Promise.all([
+            import('../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.js?url'),
+            import('../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm?url'),
+          ])
+        : await Promise.all([
+            import('../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_nosimd_internal.js?url'),
+            import('../../node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_nosimd_internal.wasm?url'),
+          ]);
       detector = await PoseLandmarker.createFromOptions(
-        { wasmLoaderPath: simd ? js : fallback, wasmBinaryPath: simd ? wasm : scalar },
+        { wasmLoaderPath: js.default, wasmBinaryPath: wasm.default },
         {
           runningMode: 'VIDEO',
           numPoses: 6,
