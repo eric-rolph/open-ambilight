@@ -1,3 +1,4 @@
+import { validatePassages, type ReferencePassage } from './referencePassages';
 import { validFraming, type Framing } from './framing';
 import { validateLibrary, trimLibrary, validPoint, type LibraryEntry, type LibraryLinks } from './library';
 import type { Point } from './heads';
@@ -224,6 +225,7 @@ export interface Cue {
   focus: Record<string, { pan: number; tilt: number }>;
 }
 export interface Show {
+  referencePassages?: ReferencePassage[];
   timecode?: ClockSettings;
   library?: LibraryEntry[];
   executors?: Executor[];
@@ -365,6 +367,7 @@ export function validateShow(s: Show): Show {
   if (s.effects !== undefined) validateEffects(s.effects, s.duration);
   if (s.set !== undefined) validateSet(s.set, s.venue);
   validateCueStack(s);
+  if (s.referencePassages !== undefined) validatePassages(s.referencePassages);
   if (s.executors !== undefined || s.take !== undefined) validateExecutors(s);
   validateLibrary(s);
   return s;

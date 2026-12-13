@@ -66,7 +66,7 @@ function label(value: unknown, limit: number): value is string {
 function checkShow(s: Show) {
   record(
     s,
-    'format name venue scenic fixtures cues duration bpm beatOffset beatSha256 timecode master levels set effects executors take library',
+    'format name venue scenic fixtures cues duration bpm beatOffset beatSha256 timecode referencePassages master levels set effects executors take library',
   );
   if (s.format !== 'open-ambilight/6' || !Array.isArray(s.fixtures) || s.fixtures.length > 8192)
     throw Error('Expected a Studio show with up to 8,192 fixtures.');
