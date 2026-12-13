@@ -103,6 +103,30 @@ class TestReferencePlan(unittest.TestCase):
         schema = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]
         self.assertEqual(len(schema["properties"]["f2"]["enum"]), 22)
 
+    def test_visual_peak_is_reserved_across_a_gap_and_model_controls_the_build(self, complete):
+        data = request("Open in midnight blue, build to gold at the brightest look, then return to blue.", 5)
+        data["mode"] = "color"
+        for frame, n, level, area in zip(
+            data["frames"], (1, 2, 4, 5, 6), (7, 30, 30, 8, 6), (50, 32, 66, 78, 40)
+        ):
+            frame.update(number=n, level=level, area=area, palette=["#100011", "#221133", "#335566"])
+        colors = {"f1": "midnight", "f2": "rose", "f4": "gold", "f5": "teal", "f6": "blue"}
+        complete.return_value = colors
+        self.assertEqual([r["choice"] for r in ai.direct(data)["colors"]], list(colors.values()))
+        props = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]["properties"]
+        self.assertEqual(props["f4"]["enum"], ["gold"])
+        self.assertNotIn("gold", props["f2"]["enum"])
+        self.assertIn("amber", props["f5"]["enum"])
+        for field, value in (("f4", "white"), ("f2", "gold"), ("f6", "pink")):
+            complete.return_value = {**colors, field: value}
+            with self.assertRaises(ai.ModelError):
+                ai.direct(data)
+        data["brief"] = "Avoid gold at the peak. Use rose or blue."
+        complete.return_value = {k: "rose" for k in colors}
+        ai.direct(data)
+        props = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]["properties"]
+        self.assertEqual(len(props["f4"]["enum"]), 22)
+
     def test_invalid_palette_or_selection_never_reaches_model(self, complete):
         for patch in (
             {"number": 2},

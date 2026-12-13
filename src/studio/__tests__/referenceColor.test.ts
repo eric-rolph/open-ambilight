@@ -5,7 +5,14 @@ import { createShow } from '../presets';
 import { filmStudy } from '../referenceStudies';
 import { compileStudy, sourceColors, type Study } from '../referenceScore';
 import { embedPassage } from '../referencePassages';
-import { colorSequence, directColors, resolveColors, selectedLooks, colorNames } from '../referenceColor';
+import {
+  brightest,
+  colorSequence,
+  directColors,
+  resolveColors,
+  selectedLooks,
+  colorNames,
+} from '../referenceColor';
 import { harmony } from '../harmony';
 import type { Colors, Show } from '../model';
 
@@ -59,6 +66,19 @@ it('rejects missing, locked, reordered or invalid proposals and respects cancell
   await expect(directColors(study, 0, 0, '', signal())).rejects.toThrow(/Unlock/);
   await expect(directColors(study, 0, 1, '', AbortSignal.abort())).rejects.toThrow();
   expect(req).not.toHaveBeenCalled();
+});
+it('marks the same unlocked peak as the provider, including percentage ties', () => {
+  const s = filmStudy('halo');
+  for (const [i, f] of s.frames.entries()) {
+    f.visual = { ...f.visual, level: i === 2 ? 1 : i === 5 ? 0.532 : 0.53, coverage: i === 4 ? 0.82 : 0.4 };
+    f.locked = i === 2;
+  }
+  expect(brightest(s, 0, 10)).toBe(4);
+  expect(
+    colorSequence(s, 0, 10, 'rise', swatches)
+      .filter((r) => r.name === 'Gold')
+      .map((r) => r.index),
+  ).toEqual([4]);
 });
 it('builds a peak, returns to the opening color, and supports single-cue harmonies', () => {
   const study = filmStudy('halo');

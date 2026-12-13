@@ -381,11 +381,28 @@ with sync_playwright() as pw:
     click("rf-all")
     el("rf-first").select_option("1")
     el("rf-last").select_option("4")
-    expect(el("rf-scope")).to_have_text("3 editable looks · 1 locked")
+    expect(el("rf-scope")).to_have_text("3 editable looks · 1 locked · Brightest 02")
     el("rf-recipe").select_option("rainbow")
     shot("color-panel")
     if "--model" in sys.argv:
         expect(el("rf-color-ai")).to_be_visible()
+        click("rf-all")
+        el("rf-color-brief").fill(
+            "Open in midnight blue, build to gold at the brightest look, then return to blue."
+        )
+        with p.expect_response(
+            "http://127.0.0.1:5193/api/direct", timeout=165000
+        ) as result:
+            click("rf-color-ai")
+        wait(170)
+        assert result.value.ok
+        story = result.value.json()["colors"]
+        assert [row["n"] for row in story if row["choice"] == "gold"] == [2]
+        assert story[0]["choice"] == "midnight" and story[-1]["choice"] == "blue"
+        assert all(row["n"] != 3 for row in story)
+        click("rf-dismiss")
+        el("rf-first").select_option("1")
+        el("rf-last").select_option("4")
         el("rf-color-brief").fill("Look 2 blue, look 4 amber, look 5 gold")
         with p.expect_response(
             "http://127.0.0.1:5193/api/direct", timeout=165000

@@ -1,4 +1,11 @@
-import { colorSequence, directColors, selectedLooks, type ColorRow, type Recipe } from './referenceColor';
+import {
+  brightest,
+  colorSequence,
+  directColors,
+  selectedLooks,
+  type ColorRow,
+  type Recipe,
+} from './referenceColor';
 import { directReference, interpret, type Design } from './referenceDirector';
 import { styles, type Study, type StudyFrame } from './referenceScore';
 import { esc, pad } from './ui';
@@ -90,7 +97,9 @@ export function directionControls({
     const locked = range.filter((f) => f.locked).length;
     const n = range.length - locked;
     field('scope').textContent = n
-      ? (n === 1 ? '1 editable look' : n + ' editable looks') + (locked ? ' · ' + locked + ' locked' : '')
+      ? (n === 1 ? '1 editable look' : n + ' editable looks') +
+        (locked ? ' · ' + locked + ' locked' : '') +
+        (n > 1 ? ' · Brightest ' + pad(brightest(study(), a, b) + 1) : '')
       : 'All selected looks are locked.';
     for (const id of ['still', 'wide', 'direct', 'color-plan', 'color-ai']) {
       const node = button(id);

@@ -77,6 +77,15 @@ export function resolveColors(study: Study, index: number, choice: ColorChoice):
   return { index, colors, name: colorNames[choice] };
 }
 
+// Quantize exactly as referenceEvidence does, breaking brightness ties with
+// lit area and then source order. Locked looks cannot receive an accent.
+export function brightest(study: Study, from: number, to: number) {
+  const value = (i: number) => {
+    const v = study.frames[i].visual;
+    return Math.round(v.level * 100) * 101 + Math.round(v.coverage * 100);
+  };
+  return selectedLooks(study, from, to).reduce((a, b) => (value(a) >= value(b) ? a : b));
+}
 export function colorSequence(
   study: Study,
   from: number,
@@ -88,19 +97,16 @@ export function colorSequence(
   if (!custom.every((c) => /^#[0-9a-f]{6}$/i.test(c))) throw Error('Check the selected colors.');
   if (recipe === 'rise' || recipe === 'tide') {
     // The brightest picture is a visual anchor, not evidence of a musical drop.
-    const energy = (i: number) => {
-      const v = study.frames[i].visual;
-      return v.level + 0.24 * v.coverage + 0.06 * v.peak;
-    };
-    let peak = from;
-    for (let i = from + 1; i <= to; i++) if (energy(i) > energy(peak)) peak = i;
+    const peak = brightest(study, from, to);
+    const begin = indices[0],
+      end = indices.at(-1)!;
     const steps: ColorChoice[] =
       recipe === 'rise'
         ? ['midnight', 'violet', 'rose', 'sunset', 'gold']
         : ['ember', 'crimson', 'purple', 'blue', 'ice'];
     return indices.map((i) => {
-      const distance = i < peak ? (peak - i) / (peak - from) : i === peak ? 0 : (i - peak) / (to - peak);
-      return resolveColors(study, i, steps[Math.round((1 - distance) * (steps.length - 1))]);
+      const distance = i < peak ? (peak - i) / (peak - begin) : i === peak ? 0 : (i - peak) / (end - peak);
+      return resolveColors(study, i, steps[Math.floor((1 - distance) * (steps.length - 1))]);
     });
   }
   return indices.map((index) => {

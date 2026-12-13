@@ -224,12 +224,17 @@ def _pins(text):
     return pins
 
 
+def _brightest(frames):
+    # The frontend displays this same anchor, using integer percentages.
+    return max(range(len(frames)), key=lambda i: (frames[i]["level"], frames[i]["area"]))
+
+
 def _selection(frames, brief):
     text = brief.lower()
     n = len(frames)
     # A "peak" in a visual reference is the brightest *picture* in
     # the selected sequence. It need not be an audio drop.
-    peak = max(range(n), key=lambda i: (frames[i]["level"], frames[i]["area"]))
+    peak = _brightest(frames)
     anchors = {
         r"\b(start|first|opening|begin|intro)\b": 0,
         r"\b(last|end|ending|finish|finale?)\b": n - 1,
@@ -374,12 +379,53 @@ def _read(output, frames, patterns, error, pins):
     return {"designs": result}
 
 
+def _color_story(frames, keys, text, names):
+    """Pin clear visual anchors. Intermediate color decisions remain creative."""
+    if not re.search(r"\b(?:brightest|peak)\b", text):
+        return {}
+    peak = _brightest(frames)
+    anchors = {
+        "start": r"\b(?:open|opening|begin|start|first|intro)\b",
+        "peak": r"\b(?:brightest|peak)\b",
+        "end": r"\b(?:close|ending|end|finish|last|finale?|return to)\b",
+    }
+    avoid = r"\b(?:not|no|never|avoid|without|except|until|before|after|past|don't|instead|rather)\b"
+    chosen = {}
+    for clause in re.split(r"[,;.\n]|\bthen\b", text):
+        if re.search(avoid, clause):
+            continue
+        clause = re.sub(r"\bmidnight blue\b", "midnight", clause)
+        clause = re.sub(r"\b(?:cyan[ &/-]+amber|lime[ &/-]+pink)\b", lambda m: re.sub("[^a-z]", "", m[0]), clause)
+        colors = {names[c] for c in re.findall(r"\b[a-z]+\b", clause) if c in names and c != "keep"}
+        targets = [k for k, expr in anchors.items() if re.search(expr, clause)]
+        if len(targets) == len(colors) == 1:
+            target = targets[0]
+            if target in chosen:
+                return {}
+            chosen[target] = colors.pop()
+    if "peak" not in chosen:
+        return {}
+    # At a boundary the measured peak takes precedence over a general motif.
+    pins = {}
+    if "start" in chosen:
+        pins[keys[0]] = chosen["start"]
+    if "end" in chosen:
+        pins[keys[-1]] = chosen["end"]
+    pins[keys[peak]] = chosen["peak"]
+    reserve = re.search(r"\b(?:reserve|only|build to|build up to|save)\b", text)
+    choices = [p for p in PALETTES if not reserve or p != chosen["peak"]]
+    return {k: [pins[k]] if k in pins else choices for k in keys}
+
+
 def _color_properties(frames, brief):
     """Only pin a complete, literal instruction. Leave creative briefs intact."""
     keys = [f"f{f['number']}" for f in frames]
     names = {p.lower(): p for p in PALETTES}
     names["red"] = "crimson"
     text = brief.lower().strip().rstrip(".")
+    story = _color_story(frames, keys, text, names)
+    if story:
+        return {k: {"type": "string", "enum": values} for k, values in story.items()}
     all_rows = re.fullmatch(
         r"(?:all(?: (?:looks|cues|frames|shots))? )?([a-z]+)(?: throughout)?", text
     )
