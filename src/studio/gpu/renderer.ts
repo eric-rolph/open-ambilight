@@ -437,6 +437,7 @@ export class Renderer {
     resolve.int('uRock', v.backdrop === 'rock' ? 1 : 0);
     resolve.int('uSteps', t.steps);
     resolve.float('uExposure', settings.exposure);
+    resolve.float('uRoom', settings.room);
     resolve.float('uLightScale', targets.scale);
     resolve.float('uReflection', settings.reflection);
     gl.uniform3f(resolve.u('uAmbient'), ...ambient);

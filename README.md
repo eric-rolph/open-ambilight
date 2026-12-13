@@ -1,5 +1,9 @@
 # Open Ambilight Studio 6
 
+[Study a Red Rocks show](https://eric-rolph.github.io/open-ambilight/?show=reference&study=cabin) · [Try a Broadway scene](https://eric-rolph.github.io/open-ambilight/?show=reference&study=play) · [Compare the 42 measured frames](https://eric-rolph.github.io/open-ambilight/reference-review.html)
+
+Open **Program → Create → [Reference studio](docs/reference-studio.md)** to turn a local clip into editable cues. Measure the rendered stage, audition proposals and refine the draft. The [study notes](docs/reference-studio.md#rehearsal-results-and-limits) explain the AI comparison and where the results still differ from the recordings.
+
 [Download the independent player](https://eric-rolph.github.io/open-ambilight/Open-Ambilight-Player.zip) for Node.js 22+. In Studio choose the show name → **Live prep → Independent player**. Export a song timeline or theatrical GO stack. The [local desk](docs/independent-player.md) keeps lighting running when the browser closes. Reopen a player file in Studio to edit or rescore the show.
 
 [Shape the first drop on 400 fixtures](https://eric-rolph.github.io/open-ambilight/?show=arc&cue=9) or [edit 120 pixels](https://eric-rolph.github.io/open-ambilight/?show=arc&cue=9&rig=strip). Press **A** for [Song arc](docs/song-arc.md). Draw the brightness curve, adjust movement and width, lock a favorite passage or try **Direct → Two drops → Preview directions**. Choose **Layers** to keep selected colors during palette changes. In [Set list](docs/set-lists.md#score-existing-songs-and-refine-the-draft), choose **Assistant → Score set** to score the music across a set. Open any proposed song to refine its arc before applying. The Windows launcher adds AI scoring and follow-up edits.

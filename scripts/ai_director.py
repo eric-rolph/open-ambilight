@@ -393,6 +393,12 @@ def _sketch(prompt):
 def direct(data, *, complete=None, override=None):
     complete = complete or _complete
     quick_model = override or MODEL
+    if isinstance(data, dict) and data.get("task") == "reference":
+        if __package__:
+            from .reference_plan import suggest_reference
+        else:
+            from reference_plan import suggest_reference
+        return suggest_reference(data, quick_model, complete, ModelError)
     if isinstance(data, dict) and data.get("task") == "arc":
         if __package__:
             from .arc_plan import suggest_arc

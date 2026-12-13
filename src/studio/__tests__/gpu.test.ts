@@ -212,8 +212,8 @@ describe('Local renderer preferences', () => {
         value = v;
       },
     });
-    remember({ quality: 'cinema', exposure: -9, bloom: 1.6, haze: -0.5, reflection: 0.71 });
-    expect(preferences()).toEqual({ quality: 'cinema', exposure: -2, bloom: 1, haze: 0, reflection: 0.71 });
+    remember({ quality: 'cinema', exposure: -9, room: -1, bloom: 1.6, haze: -0.5, reflection: 0.71 });
+    expect(preferences()).toEqual({ quality: 'cinema', exposure: -2, room: 0, bloom: 1, haze: 0, reflection: 0.71 });
     value = JSON.stringify({ quality: 'toString', bloom: '1', haze: null, exposure: 8 });
     expect(preferences()).toEqual({ ...defaults, exposure: 2 });
     value = '{bad';

@@ -69,6 +69,7 @@ export class PreviewPanel {
       ${field('Preview quality', select('preview.quality', modes, v.quality, 'Preview quality'))}
       <small id="gpu-status">${esc(g.details)}</small>
       <div class="preview-controls" ${!g.active ? 'hidden' : ''}>
+        ${range('preview.room', v.room, 'Venue ambient light')}
         ${range('preview.exposure', v.exposure, 'Exposure', 2, ' EV', -2, 0.05)}
         ${range('preview.haze', this.stage.fog ? v.haze : 0, 'Haze density')}
         ${range('preview.bloom', v.bloom, 'Bloom')}

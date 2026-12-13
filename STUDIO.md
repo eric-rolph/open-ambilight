@@ -1,5 +1,9 @@
 # Open Ambilight Studio 6
 
+[Study a Red Rocks show](https://eric-rolph.github.io/open-ambilight/?show=reference&study=cabin) · [Try a Broadway scene](https://eric-rolph.github.io/open-ambilight/?show=reference&study=play) · [Compare the 42 measured frames](https://eric-rolph.github.io/open-ambilight/reference-review.html)
+
+Open **Program → Create → [Reference studio](docs/reference-studio.md)** to turn a local clip into editable cues. Measure the rendered stage, audition proposals and refine the draft. The [study notes](docs/reference-studio.md#rehearsal-results-and-limits) explain the AI comparison and where the results still differ from the recordings.
+
 [Studio](https://eric-rolph.github.io/open-ambilight/) · [120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=strip&at=99) · [400-fixture festival](https://eric-rolph.github.io/open-ambilight/?show=festival&at=39) · [Classic](https://eric-rolph.github.io/open-ambilight-classic/) · [Professional workflows and limits](https://github.com/eric-rolph/open-ambilight/blob/main/WORKFLOWS.md)
 
 ## Choose a workflow

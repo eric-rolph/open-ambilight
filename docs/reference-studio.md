@@ -1,0 +1,52 @@
+# Reference studio
+
+[Open the Red Rocks practice rig](https://eric-rolph.github.io/open-ambilight/?show=reference&study=cabin) · [Open the theatre](https://eric-rolph.github.io/open-ambilight/?show=reference&study=play) · [Inspect all 42 samples](https://eric-rolph.github.io/open-ambilight/reference-review.html)
+
+## Try a passage
+
+1. Open **Program → Create → Reference studio** on a patched show. Choose a study or open a local video or still. The list of studies changes the reference and keeps your rig. The practice links above open separate projects with 400 and 36 fixtures.
+2. For video, choose **Source**, enter in and out times in seconds, crop to the stage and press **Scan**. Short clips from a fixed camera work best. Each scan can read up to 900 samples and keep 1–16 moments. A scan starts a fresh score. Scrub and **Pin frame** to add a missed moment. The video plays muted. The original footage stays in this browser.
+3. Pick the closest camera. **Venue ambient light** changes the WebGL background for every cue, including the original. This device preference also appears under **Rendering**. Set it once before comparing. **Measure** reads the actual preview after each render. See **Score** for source, original and draft light maps, then **Save comparison** for detailed results.
+4. Select a frame to edit its name, three colors, gesture, intensity, zoom, movement, fade or map contrast. Zero map contrast evens the bank weights. Higher values deepen shadows in areas where the reference is dark. Flag an edit into a frame as a camera cut to omit the incoming pair from the change score. Use **Lock** to protect an intentional choice from automated revisions.
+5. On the web, **Direct** provides local interpretation and adjustments. In the [Windows launcher](../STUDIO.md), **AI** can send a brief, elapsed seconds, dominant color, numeric visual observations and controls for unlocked looks to the configured model. The request omits file names, footage and audio. The model proposes gesture, intensity, zoom, fade and travel. If it fails, Studio labels the built-in interpretation and explains that it ignored the brief.
+6. Use **Audition suggestions** to render the current and proposed looks. A decrease in frame loss greater than 0.003 preselects a revision. Override any checkbox before **Preview changes**. Check motion and fades by playing the sequence. An endpoint cannot tell you whether a move was graceful.
+7. **Fit draft** tests bounded changes to gain, zoom and map contrast, retaining lower combined error at the sampled times. Individual aspects can regress. Amber values flag a worse result than the original. The complete edit is one undo step. **Stop** cancels the operation.
+8. **Score** places the passage at the selected cue by default. Change start and length to fit your song. The first look cuts in. Subsequent fades finish at the sampled instants when possible. Timed concert triggers measure seconds from the previous GO. Theatre cues wait for manual GO. Timeline playback always follows the show clock. Inspect transitions, playback triggers and marks outside the passage.
+9. Save a portable **.reference.json** to adapt the measurements and decisions to a different patch. The score omits show placement and media. Imported scores ignore external URLs. The top download button saves the complete **.show.json** with placement. **Apply** replaces the main cues in the stated interval after confirmation. The prior look resumes on a fresh cue clock when the passage ends inside a cue. FX and executors remain independent. Studio Undo restores the previous project.
+
+## What the recordings show
+
+The concert players delivered 3,840-pixel-wide streams. The observations use selected displayed frames and a reduced image for measurement. Source times identify the published edit. They cannot establish original cue numbers, fixture addresses or the director's GO times.
+
+| Passage and production context | Displayed dimensions | What to inspect |
+| --- | --- | --- |
+| [Of The Trees, 2024](https://www.youtube.com/watch?v=S6m-bfg7GP0&t=3222s) · [video direction](https://www.allofuscreative.com/ofthetrees2024) · [fabrication](https://www.darkmoondesigns.org/ofthetrees) | 3840 × 1634 | From 53m42s to 54m07s a blue and lavender field falls away around the cabin. A warm center survives. The scenic frame and independently driven images matter as much as the beam color. |
+| [Of The Trees, 2023](https://www.youtube.com/watch?v=49Lg-wYi49Q&t=555s) | 3840 × 2160 | Sparse columns, a bright haze peak near 9m31s, then green outlines. Compare the [later fans](https://www.youtube.com/watch?v=49Lg-wYi49Q&t=2840s) to the first passage. The later view is contextual and outside the score. |
+| [LSZEE, Night 1, 2024](https://www.youtube.com/watch?v=FsLkAyYJYps&t=842s) | 3840 × 2160 | At 14m06s side light occupies little of the frame. A pin glows near the center. By 14m20s the video surface carries a radial pattern while the outer rig remains legible. |
+| [Bob Moses, Inner Light](https://www.youtube.com/watch?v=au_1JiE-XM0&t=159s) · [capture workflow](https://creativecow.net/bob-moses-concert-at-red-rocks-captured-with-ursa-cine-12k-lf/) | 3840 × 1636 | Near 2m39s, cool rear light cuts the band into silhouette. Warm edges and face light reappear across camera changes. Different exposures can suggest false intensity changes. |
+| [The Outsiders](https://outsidersmusical.com/) · [edited promotional reel](https://cdn.sitch.co/outsiders/2.mp4#t=20.9) · [lighting design](https://blog.etcconnect.com/halcyon-fixtures-illuminate-the-outsiders-on-broadway) · [plot](https://www.livedesignonline.com/lighting/plot-luck-outsiders-broadway) | 1920 × 1080 | At 20.9 s, a left special separates from the ensemble. Twin lights at 30.8 s give way to cold rain and a hard key. The reel includes lettering. Each of the nine selected shots is treated separately. |
+
+## Rehearsal results and limits
+
+The December 2026 run used muted Chrome on integrated AMD Radeon Graphics with Vulkan, WebGL 2 and a 916 × 586 front-view preview. The starting shows were an unrelated Studio concert and a theatre example. All passes used the same 42 selected frames and default settings. Each run re-rendered its baseline, so small differences are expected. Open the [interactive results](https://eric-rolph.github.io/open-ambilight/reference-review.html) to examine each metric and filter out likely camera cuts.
+
+| Programming pass | Original | Draft | After Fit | Closer than original |
+| --- | ---: | ---: | ---: | ---: |
+| Built-in | 0.223 | 0.141 | 0.119 | 42/42 |
+| Local Qwen 2.5 3B Instruct, all proposals | 0.222 | 0.143 | 0.122 | 41/42 |
+| Same responses, auditioned before fitting | 0.222 | 0.134 | 0.117 | 42/42 |
+
+These are mean visual distances. Lower is closer. Tuning and evaluation use the same observations. The differences between the three fitted results are small. This does not measure generalization or percent accuracy. In the auditioned run 18 suggestions passed the initial check. After fitting, brightness improved over the original on 39 frames, color on 40, lit area on 38 and distribution on just 24. Mean color and distribution errors both increased slightly during fitting as brightness and area improved.
+
+The comparison uses the [measurement code](../src/studio/referenceMetrics.ts) on a surface up to 192 pixels across. It measures display luma, the fraction with any eight-bit RGB channel at least 46, color relationships and spatial structure. The latter includes a 6 × 4 distribution, centroid, spread and dominant edge orientation. Weights are 25%, 22%, 27% and 26%, with a visibility adjustment near black. A separate comparison measures changes in luma, lit area, light center and color distance across consecutive endpoints. Twenty pairs remained after excluding 17 marked edits. The auditioned sequence went from 0.066 to 0.041 on that measure. The exact path between samples, beat alignment and movement speed remain unverified.
+
+The largest miss was LSZEE at 14m06s. About 2.8% of the reference crossed the coverage threshold. At default ambient the auditioned preview covered 15.7%. In a separate built-in trial, refitting the 11 LSZEE frames at 65% venue ambient reduced this frame from 16.2% to 3.7% and mean sequence loss from 0.133 to 0.100. This is a calibration example on one recording. Lowering the background alone can erase sparse cues, and that setting may be wrong for another camera.
+
+### What would establish a faithful reconstruction
+
+- Obtain the authorized show archive, fixture modes and patch, venue survey and scenic models. Align console timecode with uninterrupted camera and music recordings. Identify manual overrides and GO calls.
+- Match camera pose, lens, exposure, color transform and reference black level. Calibrate beam profiles, focus, motor response and haze against the actual rig. Check occlusion and face light from several seats.
+- Restore synchronized media, scenic animation and performer blocking as independent tracks. A video surface and a bank of moving heads can produce similar colors while doing completely different jobs. Reference studio creates lighting layers only.
+- Compare withheld passages from fixed cameras and record actual output against the reference desk during a supervised offline rehearsal. Validate recovery and manual takeover before any live deployment. No physical fixtures or special effects were driven in these tests.
+
+For a browser check with Playwright and installed Chrome, run `python scripts/smoke_reference.py http://localhost:5191/` against a built preview. Add `--amd` on Windows for the integrated AMD Vulkan check and `--offline` to reload from the service worker. Set `REFERENCE_RESULTS` to save measurements and screenshots. The optional `REFERENCE_TEST_CLIP` fixture is a four-second 3840 × 2160 synthetic color sequence.

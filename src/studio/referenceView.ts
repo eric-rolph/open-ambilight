@@ -1,0 +1,96 @@
+import { icon, esc, opts, type Icon } from './ui';
+import { cameraAngles } from './gpu/camera';
+import { films } from './referenceStudies';
+import { styles } from './referenceScore';
+import type { Show } from './model';
+
+const b = (id: string, text: string, glyph?: Icon, cls = '', hint = text) =>
+  `<button type="button" id="${id}" title="${esc(hint)}" aria-label="${esc(hint)}" class="${cls}">${glyph ? icon(glyph, 15) : ''}${text}</button>`;
+const pick = (id: string, label: string, choices: Record<string, string>, initial = '0') =>
+  `<select id="${id}" title="${label}" aria-label="${label}">${opts(choices, initial)}</select>`;
+const num = (id: string, title: string, min = 0, max = 86400, v = min, step = 'any') =>
+  `<label>${title}<input id="rf-${id}" type="number" value="${v}" min="${min}" max="${max}" step="${step}" required></label>`;
+const file = (id: string, accept: string) => `<input id="rf-${id}" hidden type="file" accept="${accept}">`;
+export function refView(show: Show, ai: boolean) {
+  const filmOptions = Object.fromEntries(Object.entries(films).map(([key, d]) => [key, d.name]));
+  const cameras = Object.fromEntries(cameraAngles.map((a, i) => [i, a.name]));
+  return `<div class="cm-head">
+ <div class="cm-brand">${icon('Layers', 20)}<strong>Reference studio</strong></div>
+ <div class="cm-show">${esc(show.name)}</div><span class="cm-bpm">${show.fixtures.length} fixtures</span>
+ <div class="cm-flex"></div>
+ ${b('cm-undo', '', 'Undo2', '', 'Undo score edit') + b('cm-redo', '', 'Redo2', '', 'Redo score edit') + b('cm-download', '', 'Download', '', 'Download draft show') + b('cm-save', 'Apply', 'Check', 'cm-main', 'Apply to project') + b('cm-close', '', 'X', '', 'Close Reference studio')}
+ </div>
+ <div class="cm-bank"><div class="cm-subtitle"><b>Key frames</b><small id="rf-count"></small></div><div id="cm-rail"></div>
+ <div class="rf-source">${b('rf-open', 'Open footage', 'FolderOpen', 'cm-box')}<small>Local video or still</small></div></div>
+ <div class="cm-stage">
+ <div class="cm-stage-bar"><div class="cm-segment">${b('cm-before', 'Original') + b('cm-after', 'Draft')}</div><div class="cm-flex"></div>${pick('cm-camera', 'Camera', cameras)}</div>
+ <div class="cm-caption"><small id="cm-playing"></small><strong id="cm-name"></strong><span class="cm-flex"></span><small id="rf-focus"></small></div>
+ </div>
+ <div class="cm-transport">
+ ${b('cm-prev', '', 'SkipBack', '', 'Previous frame') + b('cm-play', '', 'Play', 'cm-play', 'Play or pause passage') + b('cm-next', '', 'SkipForward', '', 'Next frame')}
+ <span id="cm-time"></span><input id="cm-scrub" aria-label="Seek show passage" type="range" min="0" max="1" step=".00001">
+ ${b('rf-locate', 'Locate', 'Spotlight', 'cm-box', 'Return to selected sample')}
+ </div>
+ <div class="cm-side">
+ <div class="cm-title"><label>Reference${pick('rf-study', 'Study', { ...filmOptions, local: 'Open local file…' }, 'cabin')}</label><div id="cm-description"></div></div>
+ <div class="cm-tabs">${b('rf-look', 'Look') + b('rf-input', 'Source') + b('rf-ai', ai ? 'AI' : 'Direct', 'Sparkles') + b('rf-file', 'Score')}</div>
+ <div class="cm-scroll">
+ <div id="rf-visual">
+ <div class="rf-pair"><b id="rf-label"></b><a target="_blank" rel="noreferrer" id="rf-link">Watch ↗</a></div>
+ <div id="rf-frame"><div id="rf-map" aria-label="Distribution of measured light"></div><div id="rf-movie" hidden></div><i id="rf-crop" hidden></i></div>
+ <div class="rf-pair"><small id="rf-stamp"></small><small id="rf-change"></small></div></div>
+ <div id="rf-look-view">
+ <div class="rf-pair"><b>Lighting cue</b>${b('rf-lock', 'Lock', undefined, 'cm-box', 'Protect this frame from automated changes')}</div>
+ <label class="rf-check"><input type="checkbox" id="rf-cut">Camera cut into this frame</label>
+ <label>Name<input id="rf-name" maxlength="80" autocomplete="off"></label>
+ <label>Gesture${pick('rf-style', 'Gesture', styles, 'hold')}</label>
+ <div class="rf-palette">${['Body', 'Contrast', 'Accent'].map((k, i) => `<label>${k}<input type="color" id="rf-color${i}"></label>`).join('')}</div>
+ <div class="rf-grid">${num('gain', 'Intensity ×', 0, 2, 1) + num('zoom', 'Zoom °', 2, 60, 15) + num('travel', 'Travel %', 0, 100) + num('fade', 'Fade in (s)', 0, 10) + num('contrast', 'Map contrast', 0, 3, 1)}</div>
+ <p id="rf-reason"></p>
+ <div class="rf-grid">${b('rf-reset', 'Reinterpret', 'RotateCcw', 'cm-box') + b('rf-remove', 'Remove', 'Trash2', 'cm-box')}</div>
+ </div>
+ <div id="rf-input-view" hidden>
+ ${b('rf-upload', 'Open video or image', 'FolderOpen', 'cm-box') + file('media', 'video/*,image/png,image/jpeg,image/webp,image/avif,image/bmp')}
+ <p id="rf-detail"></p>
+ <div id="rf-room-box" hidden>${num('room', 'Venue ambient light · %', 0, 100, 100)}<small>WebGL preview setting for this device. Set the background once for both renders. Default 100%.</small></div>
+ <a id="rf-study-data" target="_blank" rel="noreferrer" href="./reference-review.html">View all 42 comparisons ↗</a>
+ <div id="rf-settings" hidden>
+ <div class="rf-grid">${num('from', 'Clip in (s)') + num('to', 'Clip out (s)') + num('rate', 'Samples / s', 0.01, 60, 2) + num('max', 'Max looks', 1, 16, 8, '1')}</div>
+ <b>Stage crop · %</b>
+ <div class="rf-grid">${num('left', 'Left', 0, 99) + num('top', 'Top', 0, 99) + num('width', 'Width', 1, 100, 100) + num('height', 'Height', 1, 100, 100)}</div>
+ <label class="rf-check"><input type="checkbox" checked id="rf-cuts">Avoid likely camera cuts</label>
+ <div class="rf-grid">${b('rf-scan', 'Scan', 'AudioWaveform', 'cm-main') + b('rf-pin', 'Pin frame', 'Plus', 'cm-box', 'Add the visible frame to the score')}</div>
+ </div>
+ <p>Frames stay in your browser. A crop can exclude a screen, audience or letterbox. Screen content, camera angle and exposure can change the reading. Review possible cuts before applying.</p>
+ </div>
+ <div id="rf-ai-view" hidden>
+ <label>Direction<textarea id="rf-brief" maxlength="1000" rows="4" placeholder="Use a tighter fan at the peak. Hold the first and last looks."></textarea></label>
+ <div class="rf-grid">${b('rf-still', 'Reduce motion', undefined, 'cm-box') + b('rf-wide', 'Tighter beams', undefined, 'cm-box')}</div>
+ ${b('rf-direct', ai ? 'Ask AI to revise' : 'Interpret frames', 'Sparkles', 'cm-main')}
+ <p>${ai ? 'Send your brief, compact visual measurements and current settings to the configured model. No images, audio or file names.' : 'Use the built-in visual interpreter for the sequence. Run the Windows launcher for freeform model requests.'}</p>
+ <div id="rf-audition" hidden>${b('rf-review', 'Audition suggestions', 'Gauge', 'cm-box')}<small id="rf-verdict">Compare rendered frames and select closer matches.</small></div>
+ <div id="rf-suggestions"></div>
+ ${b('rf-accept', 'Preview changes', 'Play', 'cm-box')}
+ <small>Lock individual looks in the Look tab to keep them unchanged.</small>
+ </div>
+ <div id="rf-file-view" hidden>
+ <div id="rf-evidence" hidden></div>
+ <b>Place in show</b>
+ <label>Playback${pick('rf-genre', 'Playback', { concert: 'Concert · timed changes', theatre: 'Theatre · manual GO' }, 'concert')}</label>
+ <div class="rf-grid">${num('start', 'Start (s)') + num('length', 'Length (s)', 0.05)}</div>
+ <p id="rf-impact"></p>
+ <p>Applying replaces main cues inside the passage. The previous look resumes at the end, with a new clock. Review follow times, marks and overlaps. FX and executors stay separate.</p>
+ <div class="rf-grid">${b('rf-export', 'Save score', 'Download', 'cm-box') + b('rf-import', 'Open score', 'FolderOpen', 'cm-box') + file('json', '.json')}</div>
+ ${b('rf-report', 'Save comparison', 'FileText', 'cm-box')}
+ <p>Scores contain colors, measurements, source times and edits. Reopen a score to adapt it to another patch. Save the complete show for playback.</p>
+ </div>
+ </div></div>
+ <div class="cm-dock rf-dock">
+ <div class="rf-pair rf-head"><b>Visual comparison</b><span id="rf-stat"></span><span class="cm-flex"></span>
+ ${b('rf-measure', 'Measure', 'Gauge', 'cm-box', 'Compare all frames with the original and draft') + b('rf-fit', 'Fit draft', 'SlidersHorizontal', 'cm-main', 'Test intensity, zoom and map contrast against the rendered stage') + b('rf-stop', 'Stop', 'X', 'cm-box')}
+ </div>
+ <div id="rf-tiles"></div>
+ <div id="rf-results"></div>
+ </div>
+ <div class="cm-status"><span id="cm-status" role="status"></span><small>Isolated preview · no output</small></div>`;
+}

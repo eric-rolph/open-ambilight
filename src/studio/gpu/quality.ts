@@ -10,18 +10,26 @@ export type Quality = keyof typeof modes;
 export interface Settings {
   quality: Quality;
   exposure: number;
+  room: number;
   bloom: number;
   haze: number;
   reflection: number;
 }
-export const defaults: Settings = { quality: 'auto', exposure: 0, bloom: 0.5, haze: 0.64, reflection: 0.52 };
+export const defaults: Settings = {
+  quality: 'auto',
+  exposure: 0,
+  room: 1,
+  bloom: 0.5,
+  haze: 0.64,
+  reflection: 0.52,
+};
 const storageKey = 'open-ambilight-visualizer-v1';
 export function preferences(): Settings {
   const result = { ...defaults };
   try {
     const v = JSON.parse(localStorage.getItem(storageKey) || '{}');
     if (typeof v.quality === 'string' && Object.hasOwn(modes, v.quality)) result.quality = v.quality;
-    for (const k of ['bloom', 'exposure', 'haze', 'reflection'] as const)
+    for (const k of ['bloom', 'exposure', 'haze', 'reflection', 'room'] as const)
       if (Number.isFinite(v[k])) result[k] = k === 'exposure' ? clamp(v[k], -2, 2) : clamp(v[k]);
   } catch {
     /* private browsing */

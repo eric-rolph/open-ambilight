@@ -1,3 +1,6 @@
+import { openReferenceStudio } from './referencePanel';
+import { readReferencePreview } from './referenceProbe';
+import { filmKey } from './referenceStudies';
 import { openMarks, readMarkProbe } from './markPanel';
 import { markStudy } from './markStudy';
 import { partStudy } from './partStudy';
@@ -189,6 +192,8 @@ const arcExample = exampleType === 'arc';
 const syncExample = exampleType === 'sync';
 const individualExample = exampleType === 'individual';
 const markExample = exampleType === 'marks';
+const refExample = exampleType === 'reference';
+const film = filmKey(options.get('study'));
 const partExample = exampleType === 'parts';
 const timingExample = exampleType === 'timing' || individualExample || partExample;
 const motionStudy = exampleType === 'motion';
@@ -215,6 +220,7 @@ const festival =
   syncExample ||
   timingExample ||
   markExample ||
+  refExample ||
   patchExample ||
   balanceExample ||
   tourExample ||
@@ -231,6 +237,7 @@ const projectKey = autoBenchmark
     ? storeKey +
       '-' +
       exampleType +
+      (refExample ? '-' + film : '') +
       (markExample && options.get('rig') === 'theatre'
         ? '-theatre'
         : stackRig === 'sandstone'
@@ -258,6 +265,7 @@ function boot(study = false) {
   }
   if (syncExample)
     return syncStudy(stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show));
+  if (refExample) return film === 'play' ? createShow('theatre') : packageDemo(balanceDemo().show);
   if (markExample)
     return markStudy(options.get('rig') === 'theatre' ? createStackDemo() : packageDemo(balanceDemo().show));
   if (timingExample)
@@ -1817,6 +1825,7 @@ function assistantStage(now: number, t: number) {
     blackout,
   });
   scene.render(show, f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0);
+  if (dialog.classList.contains('rf-dialog')) readReferencePreview(show, at, blackout);
   if (fixture >= 0 && dialog.classList.contains('mk-dialog')) readMarkProbe(show, fixture, f, blackout);
   if (fixture >= 0 && dialog.classList.contains('tm-dialog')) readTimingProbe(show, fixture, f, blackout);
   if (balancedPreview && running) {
@@ -1840,6 +1849,7 @@ function editProduction(
     | 'sync'
     | 'timing'
     | 'marks'
+    | 'reference'
     | 'motion'
     | 'patchStudio'
     | 'balance'
@@ -1863,6 +1873,7 @@ function editProduction(
       task === 'arc' ||
       task === 'sync' ||
       task === 'marks' ||
+      task === 'reference' ||
       task === 'timing' ||
       task === 'patchStudio' ||
       task === 'balance') &&
@@ -1946,6 +1957,10 @@ function editProduction(
     }
     switchMode(task === 'patchStudio' ? 'patch' : 'design');
     commit(true, true);
+    if (history.saved && task === 'reference') {
+      toast('Reference cues applied · Undo restores your previous show');
+      return;
+    }
     if (history.saved)
       toast(
         task === 'arc'
@@ -2013,6 +2028,7 @@ function editProduction(
     task === 'arc' ||
     task === 'sync' ||
     task === 'marks' ||
+    task === 'reference' ||
     task === 'timing' ||
     task === 'patchStudio' ||
     task === 'balance'
@@ -2078,7 +2094,7 @@ function editProduction(
         ),
       );
     }
-    if (task === 'timing' || task === 'marks') {
+    if (task === 'timing' || task === 'marks' || task === 'reference') {
       const before = selected,
         previousLayer = layerIndex;
       const ids = new Set(timingIds);
@@ -2096,6 +2112,7 @@ function editProduction(
           render();
         }
       };
+      if (task === 'reference') return previewDesk(openReferenceStudio(base, index, save, trackSettings, film, { settings: scene.gpu.settings, change: (room) => graphics.change('room', room, true) }));
       if (task === 'marks') return previewDesk(openMarks(base, selectedIndex, save, trackSettings, targets));
       return previewDesk(
         openTiming(
@@ -2687,6 +2704,7 @@ async function act(action: string) {
       'ltc',
       'timing',
       'marks',
+      'reference',
       'balance',
       'stackEdit',
       'setlist',
@@ -2789,6 +2807,11 @@ async function act(action: string) {
       return location.assign('./?show=sync&cue=9');
     case 'sync':
       return editProduction('sync');
+    case 'referenceDemo':
+      notLive();
+      return location.assign('./?show=reference&study=' + filmKey(v));
+    case 'reference':
+      return editProduction('reference');
     case 'marksDemo':
       notLive();
       return location.assign('./?show=marks&cue=4');
@@ -4237,6 +4260,9 @@ else if (arcExample && !autoBenchmark) {
   const requested = Number(options.get('cue') ?? 9) - 1;
   if (Number.isInteger(requested) && s.cues[requested]) current = requested;
   safe(() => editProduction('sync', current));
+} else if (refExample && !autoBenchmark) {
+  render();
+  safe(() => editProduction('reference'));
 } else if ((markExample || timingExample) && !autoBenchmark) {
   render();
   const requested = Number(options.get('cue') ?? 4) - 1;

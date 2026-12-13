@@ -4,7 +4,8 @@ uniform sampler2D uBase,uGeometry,uDepth,uLight;
 uniform bool uRock,uBlack;
 uniform vec3 uAmbient,uSpillLeft,uSpillRight;
 uniform int uSteps;
-uniform float uExposure,uLightScale,uReflection;
+// Independent environmental fill. Preserve emitted light, beams and spill.
+uniform float uRoom,uExposure,uLightScale,uReflection;
 
 vec3 sky(vec3 d){
     vec3 color=mix(vec3(.0017,.002,.006),vec3(.013,.016,.043),sat(.68+d.y*1.7));
@@ -60,7 +61,7 @@ vec3 deckReflection(vec3 pos,vec3 d,vec3 normal) {
         tint=.50*tint+.25*(textureLod(uBase,p+offset,0.).rgb+textureLod(uBase,p-offset,0.).rgb);
     }
     float wetness=.71+.29*noise2(pos.xz*vec2(28.,3.));
-    return (light*.76+tint*tint*(m*255.>7.5?.84:.075))*visibility*wetness*pow(1.-abs(d.y),3.);
+    return (light*.76+tint*tint*(m*255.>7.5?.84:.075*uRoom))*visibility*wetness*pow(1.-abs(d.y),3.);
 }
 
 // Six short horizons around contact points on the deck and hardware.
@@ -95,27 +96,27 @@ void main() {
     vec3 light=texture(uLight,uv).rgb/uLightScale;
     float trim=sat(1.-abs(dot(d,n)));
     float key=sat(dot(n,vec3(.375,-.71,-.59)));
-    if(m==0)c=sky(d);
+    if(m==0)c=sky(d)*uRoom;
     else if(m==1){
-        c=diffuse*(.15+trim*.44)*vec3(.67,.79,1.25);
+        c=uRoom*diffuse*(.15+trim*.44)*vec3(.67,.79,1.25);
         c+=uAmbient*trim*.035;
         if(!uBlack&&uSteps>0&&uReflection>.001)c+=uReflection*deckReflection(pos,d,n);
     }else if(m==2){
         float h=sat(pos.y/uSize.y);
         float moon=.046+.14*key+.12*sq(trim);
-        c=diffuse*moon*(1.-.62*h)+vec3(.003,.004,.013)*(.6+key);
+        c=uRoom*(diffuse*moon*(1.-.62*h)+vec3(.003,.004,.013)*(.6+key));
         c+=.08*(.43+key)*uAmbient*albedo;
         light*=.53+albedo*.76;
     }else if(m==3||m==6){
-        c=diffuse*(.055+.20*key+.36*sq(trim))*vec3(.55,.75,1.16);
+        c=uRoom*diffuse*(.055+.20*key+.36*sq(trim))*vec3(.55,.75,1.16);
         c+=uAmbient*(.008+.052*pow(trim,4.));
-        c+=vec3(.021,.026,.038)*pow(sat(dot(reflect(d,n),vec3(-.64,-.68,.35))),16.);
+        c+=uRoom*vec3(.021,.026,.038)*pow(sat(dot(reflect(d,n),vec3(-.64,-.68,.35))),16.);
         if(m==6)light*=.24;
     }else if(m==4){
-        c=diffuse*(.42+.34*key)+uAmbient*(.008+.024*key);
+        c=uRoom*diffuse*(.42+.34*key)+uAmbient*(.008+.024*key);
     }else if(m==5){
         float rim=sq(trim)*(.12+.88*sat(-n.y));
-        c=diffuse*.34+vec3(.001,.001,.002);
+        c=uRoom*(diffuse*.34+vec3(.001,.001,.002));
         if(pos.z<0.) {
             // Backlit shoulders catch the color of the nearest side of the rig.
             // Keep heads in silhouette, with spill falling away into the pit.
@@ -131,8 +132,8 @@ void main() {
             c+=uAmbient*(.001+rim*.29);
             light*=.15;
         }
-    }else if(m==7)c=diffuse*(uBlack?.03:.55);
-    else c=diffuse*(uBlack?0.:m==9?6.1:2.35)+vec3(.0015);
+    }else if(m==7)c=uRoom*diffuse*(uBlack?.03:.55);
+    else c=diffuse*(uBlack?0.:m==9?6.1:2.35)+uRoom*vec3(.0015);
     if(uSteps>=12 && (m==1||m==3||m==6)){
         float visibility=contact(pos,n,viewDepth(z));
         c*=visibility;

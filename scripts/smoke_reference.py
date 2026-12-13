@@ -1,0 +1,261 @@
+"""Exercise Reference studio in muted Chrome. No reference media is distributed."""
+
+import json
+import os
+import sys
+from pathlib import Path
+from statistics import mean
+from playwright.sync_api import expect, sync_playwright
+
+url = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:5191/"
+folder = os.getenv("REFERENCE_RESULTS")
+out = Path(folder) if folder else None
+if out:
+    out.mkdir(exist_ok=True, parents=True)
+with sync_playwright() as pw:
+    args = ["--mute-audio"]
+    amd = "--amd" in sys.argv
+    offline = "--offline" in sys.argv
+    if amd:
+        args += [
+            "--enable-gpu",
+            "--disable-software-rasterizer",
+            "--force-low-power-gpu",
+            "--use-angle=vulkan",
+        ]
+    b = pw.chromium.launch(
+        channel="chrome",
+        headless=True,
+        args=args,
+        env={**os.environ, "VK_LOADER_DRIVERS_SELECT": "*amd-vulkan64.json"}
+        if amd
+        else None,
+    )
+    p = b.new_page(
+        viewport={"width": 1540, "height": 960},
+        service_workers="allow" if offline else "block",
+    )
+    p.set_default_timeout(15000)
+    errors = []
+    p.on("pageerror", lambda e: (errors.append(e), print(e)))
+    p.on("dialog", lambda d: d.accept())
+
+    def el(id):
+        return p.locator("#" + id)
+
+    def click(id):
+        el(id).click()
+
+    def shot(name):
+        if out:
+            p.screenshot(path=str(out / (name + ".png")))
+
+    def load(key):
+        p.goto(url + "?show=reference&study=" + key, timeout=45000)
+        expect(el("rf-study")).to_have_value(key, timeout=20000)
+        p.wait_for_timeout(550)
+
+    def read(id, filename=None):
+        with p.expect_download() as dl:
+            click(id)
+        data = dl.value.path().read_text(encoding="utf-8-sig")
+        if filename and out:
+            (out / filename).write_text(data, encoding="utf-8")
+        return json.loads(data)
+
+    def wait(seconds=50):
+        expect(el("rf-stop")).to_be_hidden(timeout=seconds * 1000)
+        print(el("cm-status").inner_text(), flush=True)
+
+    def fill(key, val):
+        el(key).fill(str(val))
+        el(key).press("Tab")
+
+    def gpu():
+        name = p.evaluate("""()=>{const gl=document.querySelector('#stage-gpu')?.getContext('webgl2');
+            return gl?.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL)||''}""")
+        print(name, flush=True)
+        if amd:
+            assert "AMD" in name and "Vulkan" in name
+
+    load("cabin")
+    if offline:
+        p.evaluate("navigator.serviceWorker.ready.then(() => true)")
+        p.context.set_offline(True)
+        p.reload()
+        expect(el("rf-study")).to_have_value("cabin")
+        p.wait_for_timeout(800)
+    gpu()
+    shot("studio")
+    rows = []
+    for key in ["cabin", "towers", "halo", "backlight", "play"]:
+        if key != "cabin":
+            load(key)
+        click("rf-fit")
+        wait()
+        p.wait_for_timeout(300)
+        shot("fit-" + key)
+        click("rf-file")
+        d = read("rf-report", key + ".comparison.json")
+        assert d["key"] == key
+        frames = d["frames"]
+        assert sum("transition" in f for f in frames) == sum(
+            not f["cut"] for f in frames[1:]
+        )
+        for f in frames:
+            assert f["afterGap"]["loss"] <= f["draftGap"]["loss"] + 1e-8
+            if amd:
+                assert f["renderer"] == "WebGL 2"
+        print(
+            key,
+            len(frames),
+            frames[0]["size"],
+            [
+                round(mean(f[k]["loss"] for f in frames), 4)
+                for k in ("baselineGap", "draftGap", "afterGap")
+            ],
+            flush=True,
+        )
+        rows.append(d)
+        score = read("rf-export", key + ".reference.json")
+        show = read("cm-download", key + ".show.json")
+        assert len(score["study"]["frames"]) == len(frames)
+        assert len(show["cues"]) >= len(frames)
+        if out:
+            (out / "results.json").write_text(
+                json.dumps(rows, ensure_ascii=False), encoding="utf-8"
+            )
+    assert len([f for d in rows for f in d["frames"]]) == 42
+    assert not errors
+
+    def scrub(n):
+        el("cm-scrub").evaluate(
+            "(e,t)=>{e.value=t;e.dispatchEvent(new Event('input',{bubbles:true}))}", n
+        )
+        p.wait_for_timeout(300)
+
+    def go(k):
+        p.locator('[data-act="' + k + '"]:visible').first.click()
+
+    def project():
+        go("project")
+        with p.expect_download() as dl:
+            go("save")
+        if el("dialog").is_visible():
+            p.keyboard.press("Escape")
+        return json.loads(dl.value.path().read_text(encoding="utf-8-sig"))
+
+    click("rf-measure")
+    wait()
+    verified = read("rf-report")
+    deltas = [
+        abs(a["afterGap"]["loss"] - b["afterGap"]["loss"])
+        for a, b in zip(frames, verified["frames"])
+    ]
+    print("Maximum fit drift", max(deltas))
+    assert max(deltas) < 0.01
+    click("rf-look")
+    click("rf-lock")
+    initial = el("rf-zoom").input_value()
+    click("rf-ai")
+    click("rf-wide")
+    wait()
+    assert p.locator("[data-proposal]").count() == len(frames) - 1
+    click("rf-review")
+    wait()
+    assert p.locator("[data-audition]").count() == len(frames) - 1
+    p.locator("[data-proposal]").first.check()
+    click("rf-accept")
+    click("cm-prev")
+    assert el("rf-zoom").input_value() == initial
+    click("cm-undo")
+    click("cm-redo")
+    fill("rf-name", "Broadway test cue")
+    fill("rf-contrast", 2.5)
+    click("rf-file")
+    saved = read("rf-export")
+    assert saved["study"]["frames"][0]["label"] == "Broadway test cue"
+    assert saved["study"]["frames"][0]["contrast"] == 2.5
+    el("rf-json").set_input_files(
+        {
+            "name": "score.json",
+            "mimeType": "application/json",
+            "buffer": json.dumps(saved).encode(),
+        }
+    )
+    wait()
+    saved["study"].pop("url", None)
+    assert read("rf-export") == saved
+    click("rf-look")
+    click("cm-play")
+    p.wait_for_timeout(200)
+    click("cm-play")
+    assert el("cm-scrub").evaluate("n=>+n.value") > 0
+    for w, h in [(1280, 720), (920, 760), (735, 890), (375, 812), (320, 690)]:
+        p.set_viewport_size({"width": w, "height": h})
+        p.wait_for_timeout(180)
+        if w in (375, 320):
+            shot("mobile" + str(w))
+        for name in [
+            ".cm-side",
+            ".cm-head",
+            ".cm-transport",
+            ".cm-tabs",
+            ".cm-scroll",
+            ".rf-dock",
+            "#rf-results",
+        ]:
+            delta = p.locator(name).evaluate("e=>e.scrollWidth-e.clientWidth")
+            assert delta <= 1, (w, name, delta)
+    p.set_viewport_size({"width": 1540, "height": 960})
+    p.wait_for_timeout(200)
+    revised = read("cm-download")
+    click("cm-save")
+    expect(el("dialog")).to_be_hidden()
+    assert project()["cues"] == revised["cues"]
+    go("undo")
+    assert project()["cues"][0]["name"] != "Broadway test cue"
+    load("towers")
+    click("rf-fit")
+    click("rf-stop")
+    wait()
+    expect(el("cm-undo")).to_be_disabled()
+    clip = os.getenv("REFERENCE_TEST_CLIP")
+    if clip:
+        el("rf-media").set_input_files(clip)
+        wait()
+        expect(el("rf-study")).to_have_value("measured")
+        fill("rf-width", 80)
+        fill("rf-left", 10)
+        el("rf-cuts").uncheck()
+        click("rf-scan")
+        wait()
+        assert el("rf-count").inner_text() == "8"
+        scrub(0.31)
+        click("rf-pin")
+        wait()
+        assert el("rf-count").inner_text() == "9"
+        shot("video")
+        click("rf-file")
+        video = read("rf-export")
+        assert "blob:" not in json.dumps(video) and Path(clip).name not in json.dumps(
+            video
+        )
+        assert (
+            el("rf-movie")
+            .locator("video")
+            .evaluate("v=>v.muted && v.videoWidth===3840")
+        )
+    # A locally generated still exercises browser decoding without any network.
+    frame = p.locator("#rf-frame").screenshot()
+    el("rf-media").set_input_files(
+        {"name": "still.png", "mimeType": "image/png", "buffer": frame}
+    )
+    wait()
+    expect(el("rf-study")).to_have_value("measured")
+    click("rf-scan")
+    wait()
+    assert el("rf-count").inner_text() == "1"
+    assert not errors
+    b.close()
+    print("Reference score, fitting, history, local frame import and layouts passed.")
