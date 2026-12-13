@@ -2,6 +2,8 @@
 
 Open the [400-fixture stage](https://eric-rolph.github.io/open-ambilight/?show=motion&cue=9) or the [120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=motion&rig=strip&cue=9). Both start at **Electric dawn** in a private, muted preview. To edit your own show, press **J** or click **Motion** beside Layers in Design. You can also click the project name and search for “motion”.
 
+To keep a pool of light on a performer, [draw a focus path](focus-paths.md) using stage coordinates. An active path takes precedence over automatic movement for the assigned heads. You can still shape light levels and optics in Choreography.
+
 ## Try the transition into a drop
 
 1. Choose **First ascent** in the cue list. Select a moving layer, choose **Compose → Fit cue** and try **Gather**. The beam fan contracts as the intensity rises. The strip shows changes in color and intensity. Physical pan and zoom only apply to fixtures with those capabilities.

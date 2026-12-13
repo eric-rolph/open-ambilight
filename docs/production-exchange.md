@@ -2,6 +2,8 @@
 
 Use the production ZIP for a complete handoff. Use individual JSON modules when another designer needs only the plot, a set, the power schedule, a palette library, a cue range, the playback bank or the effects timeline. All conversions run locally. The package contains design data, including fixture names, addresses, palette names and settings, cue notes, recorded playback events and circuit labels. Review those fields before sharing. Audio, video, credentials and application preferences stay outside the package.
 
+Shows with [focus paths](focus-paths.md) include a `lighting/focus-paths.csv` worksheet for the crew. It lists timed positions in metres, fixture numbers and individual overrides. The JSON in the ZIP is the editable source. Importing the show also restores paths on recorded playback steps.
+
 ## Opening and combining projects
 
 On import, check the summary, choose **Replace** or **Append**, then review the resulting plot and timing. The file keeps each fixture's authored visibility. Importing this data never connects a device. Check fixture modes, addressing and links before enabling output.

@@ -1,5 +1,9 @@
 # Open Ambilight Studio 6
 
+[Draw a crossing](https://eric-rolph.github.io/open-ambilight/?show=paths) · [Try six followspots on a 400-fixture rig](https://eric-rolph.github.io/open-ambilight/?show=paths&rig=festival) · [Focus paths guide](docs/focus-paths.md)
+
+Drag a numbered point in 3D, **Shift-drag** to move across the deck or drag a diamond to change timing. Try **Move key 2 upstage 1 m** and compare **Original** with **Draft** before applying.
+
 [Try Followspot in 3D](https://eric-rolph.github.io/open-ambilight/?show=followspot) · [Open the standalone desk](https://eric-rolph.github.io/open-ambilight/follow.html) · [Download Followspot for Python 3.11+](https://eric-rolph.github.io/open-ambilight/Open-Ambilight-Followspot.zip) · [Calibration and OSC](docs/followspot.md)
 
 Try **Group 1 and 3**, switch to **3D rig**, then **Take by hand** to move the focus. Start with the sample or use a camera for on-device tracking. For a venue change, [edit a DXF ground plan](docs/stage-geometry.md), [direct set changes](docs/show-assistant.md) or [audition new looks](docs/choreography.md).

@@ -10,6 +10,15 @@
 4. Choose **Take by hand** and drag the target. Use **Fade out** to keep the position while dark. **Release** returns Studio control to the cue. Check the underlying cue before releasing.
 5. Use **Setup** to download the configuration as JSON. Load it with the folder button. A setup never grants live control. Recheck dimensions, fixture numbers and calibration after loading.
 
+## Record a crossing
+
+1. In preview, choose **Solo** or **Group**. Pick the performer or take the focus by hand. Start with the sample to rehearse without a camera.
+2. Choose **Record path**, move across the stage, then **Stop path**. Keep each performer in view. A lost pickup or a sampling gap over 250 ms stops the take. The desk keeps the usable section if it lasts at least a quarter second.
+3. Review the plan and the largest distance between a sample and the fitted curve. This compares the curve with its input. Camera calibration and physical pointing error require separate checks.
+4. In Studio, **Edit path** opens a draft on its own layer. Compare it with the original cue and check the selected heads before applying. The standalone desk offers **Download path**. Choose **Import** in [Focus paths](https://eric-rolph.github.io/open-ambilight/?show=paths) to use it in Studio.
+
+A take contains times and positions. You can exchange it as JSON without sharing camera footage, identities, a patch or beam settings. Split pickups need separate passes.
+
 ## Use a camera or local rehearsal video
 
 Use a fixed, elevated audience-side view of a single flat deck with all four corners and performers' feet visible. Set the measured stage dimensions. Choose **Camera** or **Video file**. Mark the four **floor** corners as viewed from the audience, in order from far left to far right, near right and near left. Compare several known marks against the plan. Use **Mark floor** again if the camera, framing or deck changes.
