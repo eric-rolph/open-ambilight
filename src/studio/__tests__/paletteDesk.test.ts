@@ -1,3 +1,6 @@
+import { studyRecipes, nightfallStudies } from '../nightfallStudies';
+import { scoreFx } from '../fxScore';
+import { buildPlan } from '../showPlan';
 import { describe, expect, it } from 'vitest';
 import { createShow, makeLayer } from '../presets';
 import { validateShow, type Show } from '../model';
@@ -281,4 +284,30 @@ describe('Color study starter', () => {
     expect(usesOf(s, palette('Electric horizon').id)).toHaveLength(5);
     validateShow(s);
   });
+});
+
+describe('Color study variations', () => {
+  it.each(Object.values(nightfallStudies))(
+    'keeps both drops and live assignments intact for $title',
+    ({ title, steps }) => {
+      const s = festival();
+      s.name = 'Nightfall · Color study';
+      s.effects = scoreFx(s, 'festival', demoMap(s.duration, s.bpm));
+      seedLibrary(s);
+      expect(studyRecipes(s)).toContainEqual([title, steps]);
+      const result = buildPlan(s, { cue: 5, layer: 0, fixture: -1 }, steps);
+      const next = result.show;
+      expect(next.name).toBe('Nightfall · ' + title);
+      expect(studyRecipes(next)).toEqual([]);
+      expect(next.library).toHaveLength(11);
+      expect(next.cues[10].layers[6].links?.color).toBe(next.library![10].id);
+      expect(next.cues[5].layers[5].links?.color).toBe(next.library![0].id);
+      expect(next.cues.map((c) => c.time)).toEqual(s.cues.map((c) => c.time));
+      expect(next.take).toEqual(s.take);
+      expect(next.fixtures).toEqual(s.fixtures);
+      expect(next.effects!.map((c) => c.start)).toEqual(s.effects!.map((c) => c.start));
+      expect(usesOf(s, s.library![0].id)).toHaveLength(5);
+      validateShow(next);
+    },
+  );
 });

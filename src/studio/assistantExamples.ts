@@ -1,3 +1,4 @@
+import { studyRecipes } from './nightfallStudies';
 import { type PlanPosition } from './showPlan';
 import { type Show } from './model';
 
@@ -54,6 +55,7 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
       ],
     ],
     Palettes: [
+      ...studyRecipes(show),
       ['Shared lead colors', shared('color', 'Glacier', 'ice and teal and navy', 'cue all layer lead')],
       ['Shared fan', shared('move', 'Skyline', 'opening fan, half speed')],
       ['Shared intensity', shared('level', 'Heartbeat', '85%, signal kick, amount 60%')],

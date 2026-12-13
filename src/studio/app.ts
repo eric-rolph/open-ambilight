@@ -45,6 +45,8 @@ import { openFxPanel } from './fxPanel';
 import { scoreFx } from './fxScore';
 import { PlaybackDesk } from './executorPanel';
 import { detachEdits, trimLibrary, unlinkLayer } from './library';
+import { nightfallStudies } from './nightfallStudies';
+import { buildPlan } from './showPlan';
 import { seedLibrary, lead as leadIndex } from './paletteDesk';
 import { openLibrary } from './libraryPanel';
 import { designSongPage } from './songPlaybacks';
@@ -132,7 +134,9 @@ function outputError(m: string) {
 // The worked example gets an independent autosave, including subsequent edits.
 const options = new URLSearchParams(location.search);
 const exampleType = options.get('show');
-const paletteDemo = exampleType === 'palettes';
+const variation =
+  exampleType === 'copper' || exampleType === 'glacial' ? nightfallStudies[exampleType] : undefined;
+const paletteDemo = exampleType === 'palettes' || !!variation;
 const deskExample = exampleType === 'desk';
 const festival = paletteDemo || deskExample || exampleType === 'festival' || exampleType === 'effects';
 const example = isStudy(exampleType) || festival || exampleType === 'strip' || exampleType === 'storm';
@@ -200,6 +204,9 @@ function boot() {
       if (paletteDemo) {
         rig.name = 'Nightfall · Color study';
         seedLibrary(rig);
+        if (variation)
+          return buildPlan(rig, { cue: 5, layer: leadIndex(rig.cues[5]), fixture: -1 }, variation.steps, map)
+            .show;
       }
     }
     return validateShow(rig);
@@ -2761,7 +2768,7 @@ if (example) {
   }
 }
 if (location.hash === '#director') switchMode('conduct');
-else if (paletteDemo && !autoBenchmark) {
+else if (paletteDemo && !variation && !autoBenchmark) {
   layerIndex = leadIndex(cue());
   render();
   safe(() => editProduction('palettes'));

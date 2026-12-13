@@ -4,6 +4,17 @@ A shared palette lets several layers follow one setting. Change a chorus color o
 
 Press **P**, choose **Show file → Shared palettes**, or click a linked palette name in the Design inspector. Disconnect output and stop timecode chase before editing. Finish playback recording or replay first.
 
+## Compare two arrangements
+
+The two studies share a 128 BPM score, 400 fixtures, 40 playback slots and 83 recorded actions. Each has a separate save. Open either show and press **P** to inspect its palette links.
+
+| Look | First drop at 00:45 | Finale at 01:45 |
+| --- | --- | --- |
+| Copper sky | [Amber opening fan](https://eric-rolph.github.io/open-ambilight/?show=copper&at=45.1) | [Daybreak with crossing beams](https://eric-rolph.github.io/open-ambilight/?show=copper&at=105.1) |
+| Glacial bloom | [Cyan tilt wave](https://eric-rolph.github.io/open-ambilight/?show=glacial&at=45.1) | [Last light with a spectrum release](https://eric-rolph.github.io/open-ambilight/?show=glacial&at=105.1) |
+
+To review the individual edits, start with the [original color study](https://eric-rolph.github.io/open-ambilight/?show=palettes&at=45.3). Close the palette panel. Choose **Assistant → Examples → Palettes** and select one arrangement. Edit any line and choose **Preview steps**. Undo the first arrangement before loading the second. The examples assume the original layer order, effects and palette names.
+
 ## Try it in Nightfall
 
 1. Choose **Show file → Explore linked palettes**. The **Nightfall · Color study** demo opens its palette editor. It has a separate browser save. If you have used the demo before, it opens your saved version.

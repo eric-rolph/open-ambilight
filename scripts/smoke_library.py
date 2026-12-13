@@ -217,6 +217,31 @@ with sync_playwright() as pw:
     click("targets")
     expect(lib("scope")).to_be_visible()
     assert p.evaluate("()=>document.querySelector('#dialog').scrollWidth<=320")
+    p.set_viewport_size(dict(width=1440, height=910))
+    for key, label, ending in [
+        ("copper", "Copper sky", "Daybreak"),
+        ("glacial", "Glacial bloom", "Last light"),
+    ]:
+        p.goto(base + "?show=" + key + "&at=46.14", timeout=25000)
+        alternate = project()
+        assert alternate["name"].endswith(label)
+        assert alternate["library"][-1]["name"] == ending
+        assert len(linked(alternate, 10)) == 1 and len(linked(alternate, 0)) == 4
+        assert len(alternate["take"]) == 83
+        if os.getenv("STUDIO_SAMPLE_DIR"):
+            act("packages")
+            with p.expect_download() as dl:
+                one("#pkg-archive").click()
+            with ZipFile(dl.value.path()) as z:
+                assert (
+                    z.testzip() is None
+                    and json.loads(z.read("show.json"))["name"] == alternate["name"]
+                )
+            dl.value.save_as(
+                Path(os.environ["STUDIO_SAMPLE_DIR"]) / (label + ".production.zip")
+            )
+            p.keyboard.press("Escape")
+    print("Both alternate show files retain drop links and 83 playback actions")
     assert not err, err
     print("120-pixel strip collection and phone layout OK")
     b.close()
