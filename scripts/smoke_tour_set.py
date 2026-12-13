@@ -2,12 +2,11 @@
 
 import json
 import os
-from pathlib import Path
 import sys
 import tempfile
+from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-
 
 base = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:5191/"
 samples = os.getenv("STUDIO_SAMPLE_DIR")
@@ -33,13 +32,37 @@ def check_song(old, new, mapping):
         zip((f["id"] for f in before["fixtures"]), mapping["assignments"], strict=True)
     )
 
+    # The spread map can assign source fixtures to a different timing bank.
+    # Compute destination windows independently from the exported routes.
+    groups = ("truss", "wings", "center", "floor", "rim", "ambient")
+    source_groups = {f["id"]: f["group"] for f in before["fixtures"]}
+    target_groups = {f["id"]: f["group"] for f in after["fixtures"]}
+    donors = {group: set() for group in groups}
+    for source_id, destinations in routes.items():
+        for destination in destinations:
+            donors[target_groups[destination]].add(source_groups[source_id])
+
+    def expected_transition(cue):
+        plan = dict(cue.get("transition", {}))
+        windows = plan.pop("groups", {})
+        mapped = {}
+        for dest in groups:
+            candidates = donors[dest].intersection(windows)
+            if candidates:
+                key = dest if dest in candidates else min(candidates, key=groups.index)
+                mapped[dest] = windows[key]
+            elif dest not in source_groups.values() and dest in windows:
+                mapped[dest] = windows[dest]
+        if mapped:
+            plan["groups"] = mapped
+        return plan
+
     def check_cues(source, mapped):
-        # Only selections and recorded focus may change. Verify the saved
-        # one-to-many routes, including any explicit masks on the original.
         for cue, result in zip(source, mapped, strict=True):
-            assert without(cue, "layers", "focus") == without(
-                result, "layers", "focus"
+            assert without(cue, "layers", "focus", "transition") == without(
+                result, "layers", "focus", "transition"
             ), cue["name"]
+            assert result.get("transition", {}) == expected_transition(cue), cue["name"]
             for layer, target in zip(cue["layers"], result["layers"], strict=True):
                 assert without(layer, "mask") == without(target, "mask"), layer["name"]
                 ids = layer.get("mask")
@@ -77,9 +100,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     p.on("pageerror", lambda e: errors.append(e.stack))
     p.on(
         "dialog",
-        lambda d: d.accept()
-        if d.message.startswith("Open Copper sky in Studio?")
-        else d.dismiss(),
+        lambda d: (
+            d.accept()
+            if d.message.startswith("Open Copper sky in Studio?")
+            else d.dismiss()
+        ),
     )
 
     def sl(key):

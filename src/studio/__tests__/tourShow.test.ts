@@ -9,6 +9,7 @@ import { makeFx } from '../fx';
 import { createPiece } from '../scenic';
 import { buildPatch } from '../patch';
 import { createStackDemo } from '../stackRecipes';
+import { laneBounds } from '../timingDesk';
 
 const rig = (id: string, group: Fixture['group'] = 'truss', extra: Partial<Fixture> = {}) =>
   fixture('moving_head', group, 0.4, 0.2, 0.3, { id, name: id, ...extra });
@@ -235,6 +236,115 @@ describe('touring group and level review', () => {
     );
     expect(result.warnings.join(' ')).toContain('Normalized focus points');
     expect(applyTour(src, src, identity).warnings).toEqual([]);
+  });
+});
+
+describe('touring group timing', () => {
+  const early = { start: 0.1, end: 0.5 },
+    late = { start: 0.6, end: 1 };
+  function score() {
+    const s = createShow('blank');
+    s.fixtures = [rig('a'), rig('b', 'wings')];
+    s.cues = s.cues.slice(0, 1);
+    const c = s.cues[0];
+    c.layers = [makeLayer({ target: 'truss' }), makeLayer({ target: 'wings' })];
+    c.fade = 4;
+    c.transition = {
+      groups: { truss: { ...early }, wings: { ...late } },
+      up: { start: 0.25, end: 1, ease: 'smooth' },
+      order: 'left',
+      stagger: 0.5,
+    };
+    return s;
+  }
+
+  it('swaps roles simultaneously on cues and independent playback steps without moving the fade', () => {
+    const src = score(),
+      dst = score();
+    dst.fixtures[0].group = 'wings';
+    dst.fixtures[1].group = 'truss';
+    src.executors = [makeExecutor(3, src.cues)];
+    src.executors[0].steps[0].transition!.groups!.truss!.start = 0.2;
+    const rules: TourRules = { ...identity, roles: { truss: 'wings', wings: 'truss' } };
+    const before = structuredClone({ src, dst, rules });
+    const { show, warnings } = applyTour(src, dst, rules);
+    expect(warnings).toEqual([]);
+    expect(show.cues[0].transition).toEqual({
+      ...src.cues[0].transition,
+      groups: { truss: late, wings: early },
+    });
+    expect(show.cues[0].layers.map((l) => l.target)).toEqual(['wings', 'truss']);
+    expect(show.executors![0].steps[0].transition!.groups).toEqual({
+      truss: late,
+      wings: { ...early, start: 0.2 },
+    });
+    expect(show.cues[0].fade).toBe(4);
+    expect(laneBounds(show, show.cues[0], 'up', 0)).toEqual(laneBounds(src, src.cues[0], 'up', 0));
+    expect(JSON.parse(serializeTourShow(show))).toEqual(show);
+    expect({ src, dst, rules }).toEqual(before);
+  });
+
+  it('fans out timing to fixture matches, including pins that override a skipped group', () => {
+    const src = score(),
+      dst = receiving();
+    src.fixtures.pop();
+    src.cues[0].layers = [makeLayer({ mask: ['a'] })];
+    const rules: TourRules = { ...identity, roles: { truss: null }, pins: { a: ['left', 'floor'] } };
+    const { show, warnings } = applyTour(src, dst, rules, 'same', 'fixtures');
+    const windows = show.cues[0].transition!.groups!;
+    // The occupied bank wins over a different, unused preset on the incoming group.
+    expect(windows).toEqual({ wings: early, floor: early });
+    expect(warnings.join(' ')).toContain('Side towers (kept Overhead timing)');
+    windows.wings!.start = 0;
+    expect(windows.floor).toEqual(early);
+    expect(src.cues[0].transition!.groups!.truss).toEqual(early);
+    const dynamic = applyTour(src, dst, { ...rules, roles: { truss: 'wings' } });
+    expect(dynamic.show.cues[0].transition!.groups).toEqual({ wings: early });
+    expect(dynamic.warnings.join(' ')).toContain('Overhead follows the group route');
+  });
+
+  it.each(['roles', 'fixtures'] as const)(
+    'reviews conflicting %s windows and merges identical ones',
+    (policy) => {
+      const src = score(),
+        dst = score();
+      dst.fixtures[0].group = 'wings';
+      src.executors = [makeExecutor(7, src.cues)];
+      const rules: TourRules = { ...identity, roles: { truss: 'wings' } };
+      const result = applyTour(src, dst, rules, 'same', policy);
+      expect(result.show.cues[0].transition!.groups).toEqual({ wings: late });
+      const review = result.warnings.find((w) => w.includes('Conflicting group timing'));
+      expect(review).toContain('Cue 1 · Side towers + Overhead → Side towers (kept Side towers timing)');
+      expect(review).toContain('Playback 7 / step 1');
+      delete src.executors;
+      src.cues[0].transition!.groups!.wings = { ...early };
+      const same = applyTour(src, dst, rules, 'same', policy);
+      expect(same.show.cues[0].transition!.groups).toEqual({ wings: early });
+      expect(same.warnings.join(' ')).not.toContain('Conflicting group timing');
+      delete src.cues[0].transition!.groups!.wings;
+      const widened = applyTour(src, dst, rules, 'same', policy);
+      expect(widened.show.cues[0].transition!.groups).toEqual({ wings: early });
+      expect(widened.warnings.join(' ')).toContain('fixtures with no previous group delay');
+    },
+  );
+
+  it('reports dropped windows, strips empty overrides and preserves unrelated timing', () => {
+    const src = score(),
+      dst = score();
+    const rules: TourRules = { ...identity, roles: { truss: null, wings: null } };
+    src.executors = [makeExecutor(2, src.cues)];
+    src.executors[0].steps[0].transition = { groups: { truss: early } };
+    for (const policy of ['roles', 'fixtures'] as const) {
+      const { show, warnings } = applyTour(src, dst, rules, 'same', policy);
+      expect(show.cues[0].transition).toEqual({
+        up: src.cues[0].transition!.up,
+        order: 'left',
+        stagger: 0.5,
+      });
+      expect(show.executors![0].steps[0]).not.toHaveProperty('transition');
+      expect(warnings.join(' ')).toContain('Removed group timing with no destination assignment (3)');
+      expect(validateShow(show)).toBe(show);
+    }
   });
 });
 

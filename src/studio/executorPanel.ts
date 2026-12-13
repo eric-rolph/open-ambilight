@@ -16,6 +16,8 @@ type Host = {
   start: () => Promise<void>;
   live: () => boolean;
   available: () => boolean;
+  setTakes: () => boolean;
+  stopSetTakes: () => void;
   editable: () => void;
   stackControls:()=>string;
   followable: () => boolean;
@@ -68,7 +70,9 @@ export class PlaybackDesk {
     return !!this.rec;
   }
   get running() {
-    return this.rack.occupied || this.rehearsing;
+    // A set follows its own transport, not the editor's rehearsal state.
+    // Keep the output interlock in force even between recorded events.
+    return this.rack.occupied || this.rehearsing || this.h.setTakes();
   }
   constructor(private h: Host) {
     const el = this.row;
@@ -218,7 +222,13 @@ export class PlaybackDesk {
     if(calls) for(const edit of el.querySelectorAll<HTMLButtonElement>('[data-pb="edit"]')){
        edit.disabled=true;edit.title='Exit Cue stack to edit playback programming';
     }
-    this.paint(this.rehearsing ? h.time() : now(), true);
+    if (h.setTakes()) {
+      for (const control of el.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
+        '.pb-bank button, .pb-bank input, [data-pb="build"], [data-pb="sheet"]',
+      ))
+        control.disabled = true;
+    }
+    this.paint(this.rehearsing || h.setTakes() ? h.time() : now(), true);
   }
   private paint(t: number, force = false) {
     const el = this.row;
@@ -236,9 +246,10 @@ export class PlaybackDesk {
       }
     };
     toggle(rec, !!this.rec, 'recording', 'Circle', 'Rec');
-    toggle(rep, this.replay, 'replay', 'Play', 'Replay');
-    rec.disabled = this.replay;
-    rep.disabled = !!this.rec || !s.take?.length;
+    const takes = this.h.setTakes();
+    toggle(rep, this.replay || takes, takes ? 'take replay for this set' : 'replay', 'Play', 'Replay');
+    rec.disabled = this.replay || takes;
+    rep.disabled = !!this.rec || (!takes && !s.take?.length);
     const count = byId('pb-count');
     count.textContent = this.rec ? this.rec.events.length + ' rec' : this.rack.count + ' on';
     if (this.replay) {
@@ -248,7 +259,7 @@ export class PlaybackDesk {
       this.hud.querySelector('output')!.textContent = clock(t, true);
     }
     count.title = 'Across all pages · ' + this.rack.queued + ' queued';
-    el.classList.toggle('pb-read', this.replay);
+    el.classList.toggle('pb-read', this.replay || takes);
     for (const tile of el.querySelectorAll<HTMLElement>('.pb-channel')) {
       const x = this.slot(Number(tile.dataset.slot));
       if (!x) continue;
@@ -307,7 +318,8 @@ export class PlaybackDesk {
     }
   }
   private perform(x: Executor, a: EventType, value?: number) {
-    if (this.replay || (a !== 'release' && (!this.h.live() || !this.h.available()))) return;
+    if (this.replay || this.h.setTakes() || (a !== 'release' && (!this.h.live() || !this.h.available())))
+      return;
     const delay = a === 'go' ? this.h.delay() : 0;
     const t = this.rec ? this.h.time() : now();
     if (delay > 0) this.rack.queue(x, t + delay / 1000);
@@ -322,7 +334,7 @@ export class PlaybackDesk {
   private fired = (x: Executor, t: number) => this.log(x, 'go', undefined, t);
   private press(id: string, n: number) {
     const x = this.slot(n);
-    if (!x || this.grips.has(id) || this.replay) return;
+    if (!x || this.grips.has(id) || this.replay || this.h.setTakes()) return;
     this.grips.set(id, x);
     this.perform(x, 'bump');
   }
@@ -370,6 +382,14 @@ export class PlaybackDesk {
     return true;
   }
   private clear() {
+    if (this.h.setTakes()) {
+      this.rack.reset();
+      this.h.stopSetTakes();
+      this.render();
+      this.h.dirty();
+      toast('Take replay off for this set · Manual playbacks available.');
+      return;
+    }
     if (this.replay) {
       this.stopReplay();
       return;
@@ -454,7 +474,7 @@ export class PlaybackDesk {
       this.render();
       return;
     }
-    if (a === 'clear') return this.clear();
+    if (a === 'clear' || (a === 'replay' && this.h.setTakes())) return this.clear();
     if (a === 'go' || a === 'off') {
       const x = this.slot(n);
       if (x) this.perform(x, a);
@@ -473,6 +493,17 @@ export class PlaybackDesk {
     if (a === 'build') return openBuilder(s, this.page, this.save, this.h.time, this.h.previewPage);
   }
   frame(at: number): ExecutorFrame[] | undefined {
+    // Purely follow the installed song. Never start/seek the player, call
+    // editable(), or write into the recorded take. A song switch leaves
+    // the desk and clears this rack before installing the next show.
+    if (this.h.setTakes()) {
+      const show = this.h.show();
+      const frames = show.take?.length ? this.rack.read(show, at) : undefined;
+      this.paint(at);
+      if (frames?.length || this.lastPlaying) this.h.dirty();
+      this.lastPlaying = !!frames?.length;
+      return frames;
+    }
     if (this.rec && at >= this.h.show().duration) {
       this.finish(at);
       return;

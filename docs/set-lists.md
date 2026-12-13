@@ -27,6 +27,12 @@ Music scoring analyzes beats, sections, drops and repeated phrases locally. Use 
 - **Score visual effects** adds a new effects track for the music. These effects are visual previews.
 - **Build a playback page** adds eight playbacks and a timed take on the first completely empty page. If no page is free, clear one in the base show or turn off this option. See [Live playbacks](live-playbacks.md) for cue capture, movement and take rehearsal.
 
+### Rehearse recorded playback actions
+
+When songs contain a take, **Song → Replay takes** lets you include recorded playback actions in the preview and the current set run. This defaults to Off. Turn it on deliberately for each session. The setting is excluded from saved sets. A song without a take plays its main timeline. **GO song** changes to the next song’s actions.
+
+While replay is on, the recorded faders and buttons follow song time. Press **Esc** or choose **Release all** to return to manual playbacks for the remainder of the run. The playback interlock blocks connecting output during replay. Rehearse the transitions and check the take independently of the underlying timeline.
+
 Drag a song or use **Move earlier** and **Move later**. Use **Duplicate** to try a second arrangement. Under **Song**, edit the title, add operator notes and choose **Play** or **Skip**. Skipped songs stay in the list and drop out of the running time and standby order. Choose **Hold last cue** for a spoken introduction or an uncertain changeover. Choose **Auto next** for an uninterrupted sequence.
 
 ## Move the set to another rig

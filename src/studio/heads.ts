@@ -437,16 +437,16 @@ export function targetPose(
   return out;
 }
 
-export function blendPose(f: Fixture, from: Aim, to: Aim, mix: number): Aim {
+export function blendPose(f: Fixture, from: Aim, to: Aim, mix: number, beam = mix): Aim {
   const at = (a: number, b: number) => a * (1 - mix) + b * mix;
   const result: Aim = {
     pan: at(from.pan, to.pan),
     tilt: at(from.tilt, to.tilt),
   };
   if (from.zoom !== undefined || to.zoom !== undefined)
-    result.zoom = at(from.zoom ?? lens(f), to.zoom ?? lens(f));
+    result.zoom = (from.zoom ?? lens(f)) * (1 - beam) + (to.zoom ?? lens(f)) * beam;
   if (f.focusDistance !== undefined) result.focusDistance = f.focusDistance;
-  const pattern = mix < 0.5 ? from : to;
+  const pattern = beam < 0.5 ? from : to;
   if (pattern.gobo) result.gobo = pattern.gobo;
   if (pattern.rotation !== undefined) result.rotation = pattern.rotation;
   return result;

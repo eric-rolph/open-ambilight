@@ -1,5 +1,7 @@
 # Open Ambilight Studio 6
 
+[Time a 400-fixture sweep](https://eric-rolph.github.io/open-ambilight/?show=timing&cue=4) or [send it down a 120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=timing&rig=strip&cue=4). Press **I** to [edit cue timing](docs/cue-timing.md). Move the heads first, change color later and compare the result with the original at the same musical instant.
+
 [Choreograph a festival drop](https://eric-rolph.github.io/open-ambilight/?show=motion&cue=9) or [try the same score on 120 pixels](https://eric-rolph.github.io/open-ambilight/?show=motion&rig=strip&cue=9). Press **J** to [edit movement on the beat](docs/choreography.md). Pick a returning phrase, compare the draft with the original and trim the movement across every repeat.
 
 [Inspect a 400-fixture touring patch](https://eric-rolph.github.io/open-ambilight/?show=patch). Click **DMX** and choose cue 9 to inspect the simulated output. Press **U** from any unlocked show to [route selected fixtures, edit profiles and merge crew worksheets](docs/patch-studio.md). Apply a reviewed patch to an entire set from **Set list → Check**.

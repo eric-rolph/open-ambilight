@@ -107,6 +107,14 @@ const groups: { name: string; items: Command[] }[] = [
     name: 'Run & exchange',
     items: [
       [
+        'timing',
+        'Rows3',
+        'Cue timing',
+        'Split fades and delay fixture groups',
+        'I',
+        'stagger wave transitions fade delay ai',
+      ],
+      [
         'stackEdit',
         'ListVideo',
         'Cue stack',
@@ -152,6 +160,7 @@ const groups: { name: string; items: Command[] }[] = [
   {
     name: 'Practice shows',
     items: [
+      ['timingDemo', 'Rows3', 'Fades', 'Festival cue timing', '', 'demo fade timing'],
       ['motionDemo', 'Activity', 'Festival drop', '400 fixtures', '', 'demo choreography stage'],
       ['stripMotionDemo', 'Waves', '120 LEDs', 'Ribbon', '', 'demo led strip home'],
       ['tourDemo', 'ArrowRight', 'Rig tour', '88 to 400 fixtures', '', 'demo clone'],

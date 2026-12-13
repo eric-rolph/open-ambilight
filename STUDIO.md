@@ -12,6 +12,10 @@
 
 The festival, strip and Storm examples each have a separate autosave. The web composer does not require an account, an API key or a server on your PC. Classic retains its previous device and optional provider settings.
 
+## Time a transition
+
+Press **I** in an unlocked show, or choose the bars beside a fade in **Cues**. Select an incoming cue, choose **4 beats** and try **Sweep** or **Bloom**. Drag a bar to move a change, then use **Inspect** for the time on an individual fixture or pixel. Use **Direct** on the website or **AI** with the local launcher for an editable draft. [Cue timing](docs/cue-timing.md) covers controls, score decisions, file exchange, crew sheets and limitations.
+
 ## Choreograph a song
 
 Press **J** or click **Motion** beside Layers. Choose **Compose** to score a section, **Keys** to draw curves, **Trim** to adjust your hand edits and **AI** to draft commands. Switch to **Transition** to hear a build land on the drop. The [choreography guide](docs/choreography.md) covers repeated hooks, timing, local AI, exchange and the six automation lanes.

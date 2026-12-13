@@ -30,6 +30,8 @@ export async function prepareItem(item: SetItem, player: StudioAudio) {
 }
 
 interface Host {
+  /** Session opt-in from the set editor. Never read this from show or set JSON. */
+  replayTakes?: boolean;
   install: (show: Show, player: StudioAudio) => void;
   draw: () => void;
   warn: (e: unknown) => void;
@@ -53,6 +55,7 @@ export class SetRun {
   private monitorMuted = true;
   private done = false;
   private auto = true;
+  private takes = false;
   readonly issue: string;
   constructor(
     readonly list: SetList,
@@ -63,6 +66,15 @@ export class SetRun {
     this.current = index;
     this.deck = player;
     this.issue = setCompatibility(list);
+    this.takes = host.replayTakes === true && list.items.some((it) => !it.skip && !!it.show.take?.length);
+  }
+  get replayTakes() {
+    return this.started && !this.done && this.takes;
+  }
+  stopTakes() {
+    if (!this.replayTakes) return;
+    this.takes = false;
+    this.host.draw();
   }
   get item() {
     return this.list.items[this.current];
@@ -217,8 +229,13 @@ export class SetRun {
     for (const [i, it] of this.list.items.entries()) if (!it.skip) names[i] = pad(i + 1) + ' · ' + it.name;
     names[-1] = 'End of set';
     const state = external ? 'MIDI hold' : this.error ? 'Missing audio' : this.transition;
+    const replay = this.replayTakes
+      ? this.item.show.take?.length
+        ? 'Take replay · '
+        : 'Takes on · No take · '
+      : '';
     return `<div class="sr-program"><button type="button" data-act="runExit" title="Exit set and return to the project" aria-label="Exit set">×</button>
-    <div><small>${pad(this.current + 1)} / ${pad(this.list.items.length)} · ${esc(this.list.name)}</small><strong>${esc(this.item.name)}</strong></div>
+    <div><small>${replay}${pad(this.current + 1)} / ${pad(this.list.items.length)} · ${esc(this.list.name)}</small><strong>${esc(this.item.name)}</strong></div>
     <span id="sr-left">${clock(this.item.show.duration)}</span></div>
     <div class="sr-standby"><label><small class="${this.error ? 'sr-alert' : ''}">Up next · ${state}</small><select id="sr-queue" aria-label="Standby song" ${this.busy ? 'disabled' : ''}>${opts(names, this.selection)}</select></label>
     ${btn('runGo', 'SkipForward', 'GO song', 'Start standby song now (Shift+Enter)', 'primary', this.ready && !external ? '' : 'disabled')}</div>

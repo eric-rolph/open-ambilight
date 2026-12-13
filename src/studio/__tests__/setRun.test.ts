@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StudioAudio } from '../audio';
 import { createShow } from '../presets';
+import { makeExecutor } from '../executorDesign';
 import { compatibleRig, createSetItem, emptySet, type SetItem } from '../setlist';
 import {
   SetRun,
@@ -83,10 +84,11 @@ function set() {
   });
   return list;
 }
-function desk(list = set()) {
+function desk(list = set(), replayTakes?: boolean) {
   const current = new audio.Deck();
   current.playing = true;
   const host = {
+    replayTakes,
     install: vi.fn(),
     draw: vi.fn(),
     warn: vi.fn(),
@@ -112,6 +114,52 @@ afterEach(() => {
 });
 
 describe('Set run readiness and ordering', () => {
+  function withTake() {
+    const list = set();
+    const s = list.items[0].show;
+    const x = makeExecutor(1, [s.cues[0]]);
+    s.executors = [x];
+    s.take = [{ at: 0, executor: x.id, action: 'go' }];
+    return list;
+  }
+
+  it('requires a session opt-in even if imported data contains an opt-in flag', () => {
+    const list = Object.assign(withTake(), { replayTakes: true });
+    Object.assign(list.items[0], { replayTakes: true });
+    const { run } = desk(list);
+    expect(run.replayTakes).toBe(false);
+    expect(run.header(false, '', false)).not.toContain('Take replay');
+  });
+
+  it('keeps the opt-in across guarded GO changes until explicitly stopped, without editing songs', async () => {
+    const list = withTake();
+    const saved = structuredClone(list);
+    const { run, host } = desk(list, true);
+    expect(run.header(false, '', false)).toContain('Take replay');
+    await settle();
+    host.canGo.mockReturnValueOnce('Hold');
+    await run.go();
+    expect(run.index).toBe(0);
+    await run.go();
+    expect(run.index).toBe(2);
+    expect(run.header(false, '', false)).toContain('No take');
+    expect(run.replayTakes).toBe(true);
+    run.stopTakes();
+    expect(run.replayTakes).toBe(false);
+    await run.queue(0);
+    await run.go();
+    expect(run.index).toBe(0);
+    expect(run.replayTakes).toBe(false);
+    expect(list).toEqual(saved);
+  });
+
+  it('disposes the opt-in and does not enable replay for an empty recording bank', () => {
+    const { run } = desk(withTake(), true);
+    expect(run.replayTakes).toBe(true);
+    run.dispose();
+    expect(run.replayTakes).toBe(false);
+    expect(desk(set(), true).run.replayTakes).toBe(false);
+  });
   it('checks exact DMX identities separately from equivalent rig geometry and ignores skipped routes', () => {
     const list = set();
     expect(nextIn(list, -1)).toBe(0);

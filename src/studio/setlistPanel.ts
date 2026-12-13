@@ -44,7 +44,7 @@ export type ListHost = {
   base: Show;
   current: () => SetItem;
   save: (list: SetList, index: number) => void;
-  start: (list: SetList, index: number, player: StudioAudio, run: boolean) => void;
+  start: (list: SetList, index: number, player: StudioAudio, run: boolean, replayTakes: boolean) => void;
 };
 const button = (key: string, label: string, sym?: Icon, cls = '', hint = label) =>
   `<button type="button" class="${cls}" data-sl="${esc(key)}" title="${esc(hint)}" aria-label="${esc(hint)}">${sym ? icon(sym, 15) : ''}${esc(label)}</button>`;
@@ -96,6 +96,18 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
     redo: typeof undo = [];
   const visible = () => (proposed && plan ? plan.list : list);
   const selected = () => visible().items[index];
+  // Approval belongs to these exact shows in this dialog. Neither a file
+  // nor a history entry can opt into playing a newly introduced take.
+  let replayTakes = false;
+  function replaceList(next: SetList) {
+    if (replayTakes) {
+      const approved = new Set(list.items.map((it) => it.show));
+      const recorded = next.items.filter((it) => it.show.take?.length);
+      replayTakes = recorded.length > 0 && recorded.every((it) => approved.has(it.show));
+    }
+    list = next;
+  }
+  const previewTake = () => replayTakes && !plan && !!selected()?.show.take?.length;
   const show = () => selected()?.show ?? h.base;
   const total = () => show().duration;
   const state = () => ({ list, index });
@@ -198,15 +210,26 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
         (!!plan && ['score', 'details', 'checks'].includes(b.dataset.sl!)) ||
         (!!plan?.transfer && b.dataset.sl === 'ai');
     }
+    const toggle = cmd('takes');
+    if (toggle) {
+      toggle.disabled = !!job || !!plan;
+      toggle.setAttribute('aria-pressed', String(replayTakes));
+      toggle.textContent = replayTakes ? 'Replay takes · On' : 'Replay takes · Off';
+      toggle.classList.toggle('primary', replayTakes);
+    }
     q('view-tag').textContent = plan
       ? proposed
         ? 'Proposed'
         : 'Original'
-      : audio
-        ? 'Monitor'
-        : selected()?.audio === 'file'
-          ? 'Timing preview · use speaker for audio'
-          : 'Preview';
+      : replayTakes
+        ? previewTake()
+          ? 'Preview · Take replay'
+          : 'Preview · No take'
+        : audio
+          ? 'Monitor'
+          : selected()?.audio === 'file'
+            ? 'Timing preview · use speaker for audio'
+            : 'Preview';
   }
   function songs(reveal = false) {
     const v = visible();
@@ -298,6 +321,12 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
      <label>Name<input id="sl-name" maxlength="256" value="${esc(it.name)}"></label>
      <div class="sl-pair"><label>At the end<select id="sl-end">${opts({ hold: 'Hold last cue', next: 'Auto next' }, it.end)}</select></label>
      <label>In set<select id="sl-skip">${opts({ yes: 'Play', no: 'Skip' }, it.skip ? 'no' : 'yes')}</select></label></div>
+     ${
+       list.items.some((song) => song.show.take?.length)
+         ? `${button('takes', 'Replay takes', undefined, 'box', 'Replay recorded playback takes in preview and Live for this set')}
+     <small>${s.take?.length ? s.take.length + ' recorded actions' : 'No take on this song'} · Preview and Live, this session only. Stop or Esc returns to manual playbacks.</small>`
+         : ''
+     }
      <label>Operator notes<textarea id="sl-notes" rows="3" maxlength="4000" placeholder="Call, pickup or changeover…">${esc(it.notes)}</textarea></label></div>
      <div class="sl-group"><h3>Audio</h3>
      <label>Source<select id="sl-source">${opts({ demo: 'Nightfall · demo', clock: 'Show clock · silent', file: 'Local music file' }, it.audio)}</select></label>
@@ -429,7 +458,7 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
     if (undo.length > limit) undo.splice(0, undo.length - limit);
     redo.length = 0;
     plan = undefined;
-    list = next;
+    replaceList(next);
     index = clamp(selectedIndex, 0, Math.max(0, list.items.length - 1));
     persist();
     if (redraw) {
@@ -840,6 +869,17 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
       return;
     }
     if (plan) return;
+    if (a === 'takes') {
+      if (!list.items.some((song) => song.show.take?.length)) return;
+      replayTakes = !replayTakes;
+      buttons();
+      note(
+        replayTakes
+          ? 'Recorded takes follow song time in preview and Live. Stop takes to use manual playbacks or connect output.'
+          : 'Take replay off · Manual playbacks available in Live.',
+      );
+      return;
+    }
     if (a === 'patchStudio' && tab === 'checks') {
       const originalList = list;
       const enabled = list.items.filter((item) => !item.skip);
@@ -951,7 +991,7 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
         prev = (back ? undo : redo).pop();
       if (!prev) return;
       (back ? redo : undo).push(state());
-      list = prev.list;
+      replaceList(prev.list);
       index = prev.index;
       persist();
       reset();
@@ -998,7 +1038,7 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
         try {
           await prepareItem(it, player);
           signal.throwIfAborted();
-          h.start(list, index, player, a === 'run');
+          h.start(list, index, player, a === 'run', a === 'run' && replayTakes);
           job = undefined;
           dialog.close();
         } catch (e) {
@@ -1118,6 +1158,7 @@ export function openSetlist(h: ListHost, original: SetList, start = 0) {
       camera,
       fixture: -1,
       running: playing,
+      replayTake: previewTake(),
       music,
       demo: !audio && selected()?.audio === 'demo',
     };

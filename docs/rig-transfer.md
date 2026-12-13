@@ -40,6 +40,8 @@ Pick a destination template or choose **Open rig** for a Studio show, a [rig or 
 | **One to one** | Also match by group, capabilities and relative position. Each source gets at most one automatic destination. |
 | **Spread across rig** | Distribute additional destinations within matching groups. |
 
+[Cue timing](cue-timing.md) travels with both the main cues and playback steps. With destination groups, timing follows the group redirects. With fixture matching, timing follows the actual assigned fixtures. A destination group can have one window. Review any warnings about merged, widened or skipped windows and inspect the resulting timing before applying the transfer.
+
 Use **Groups** to redirect or skip a section. Pins take priority. Select a source on the left, then click destinations on the right or enter `1,3-6` and press **Pin**. Each destination belongs to at most one source. **Skip** removes the assignment. **Auto** releases the override. A single source fixture starts pinned to the entire rig.
 
 - **Follow fixture matches** stores fixed selections on cue and playback layers. Use this for precise clones and skips.

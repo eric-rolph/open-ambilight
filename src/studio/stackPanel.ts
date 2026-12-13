@@ -3,12 +3,17 @@ import type { CueStack } from './cueStack';
 import { stackRecipes, designStack } from './stackRecipes';
 import { btn, byId, clock, cueColor, dialog, esc, icon, opts, pad } from './ui';
 import { isLauncher } from './audio';
-import { suggestPlan } from './showPlan';
+import { suggestPlan, timingSummary } from './showPlan';
 import { applyStackDraft } from './stackDraft';
 import './stack.css';
 
+function rowTitle(c: Cue, editor: boolean) {
+  const text = (editor ? 'Edit ' : 'Load for GO · ') + c.name + ' · ' + c.notes;
+  if (!editor || !c.transition) return text;
+  return [text, ...Array.from(timingSummary(c.transition), ([k, v]) => k + ' · ' + v)].join('\n');
+}
 function cueRow(c: Cue, i: number, editor = false) {
-  return `<button type="button" class="cs-row" data-${editor ? 'edit' : 'load'}="${i}" ${editor ? '' : 'data-act="stackLoad:' + i + '"'} style="--ink:${cueColor(c)}" title="${esc((editor ? 'Edit ' : 'Load for GO · ') + c.name + ' · ' + c.notes)}">
+  return `<button type="button" class="cs-row" data-${editor ? 'edit' : 'load'}="${i}" ${editor ? '' : 'data-act="stackLoad:' + i + '"'} style="--ink:${cueColor(c)}" title="${esc(rowTitle(c, editor))}">
     <b>${pad(i + 1)}</b><span>${esc(c.name)}</span><small>${!i ? 'GO' : esc(triggerLabel(c.trigger))}</small></button>`;
 }
 export function stackPanel(s: Show, x: CueStack, editable: boolean) {
@@ -177,6 +182,7 @@ export function openStackEditor(
     <div id="ce-threshold"><label id="ce-unit" for="ce-val">Seconds</label><input id="ce-val" type="number" step="any"></div>
     <div><label for="ce-fade">Fade in (s)</label><input id="ce-fade" type="number" min="0" max="120" step="any"></div>
   </div><p id="ce-hint"></p>
+  <details id="ce-transition" hidden><summary>Transition timing</summary><div id="ce-window"></div></details>
   <label for="ce-notes">Operator notes</label><textarea id="ce-notes" rows="3" maxlength="4000"></textarea>
   <div class="ce-title ce-range"><h2>Copy timing</h2></div>
   <div class="ce-pair"><div><label for="ce-from">From cue</label><input type="number" id="ce-from" min="1" max="${draft.cues.length}"></div>
@@ -187,13 +193,13 @@ export function openStackEditor(
   <button id="ce-example">Try example</button></div>
   <div><textarea id="ce-lines" rows="2" maxlength="6000" aria-label="Timing commands" spellcheck="false" placeholder="${ai ? 'Ask for a change, or type commands…' : 'cue 2-4 trigger beats 8&#10;cue 5 trigger hit kick 55%'}"></textarea>
   <div>${ai ? '<button id="ce-ask" class="box">Draft with AI</button>' : ''}<button class="box" id="ce-review">Preview edits</button></div></div>
-  <small id="ce-result">Edit triggers, fades, names or notes. Use one command per line.</small></div>
+  <small id="ce-result">Edit triggers, fades, transition timing, names or notes. Use one command per line.</small></div>
   <div class="ce-foot"><button id="ce-reset">${icon('RotateCcw')}Reset draft</button><span role="status" id="ce-feedback"></span>
   <button class="box" id="ce-apply">Save</button><button class="primary" id="ce-run">${icon('Play')}Save & rehearse</button></div>`;
   const count = draft.cues.length;
   const now = () => draft.cues[idx];
   const row = (i: number) => q('list').children[i] as HTMLElement;
-  const describe = (c: Cue) => JSON.stringify([c.trigger, c.name, c.fade, c.notes]);
+  const describe = (c: Cue) => JSON.stringify([c.trigger, c.name, c.fade, c.notes, c.transition]);
   const baseline = original.cues.map(describe);
   function summary() {
     const manual = draft.cues.filter((c, i) => !i || !c.trigger).length;
@@ -279,6 +285,9 @@ export function openStackEditor(
     field('from').value = String(i + 1);
     field('to').value = String(count);
     q('stamp').textContent = 'Track · ' + clock(c.time, true);
+    const timing = timingSummary(c.transition);
+    q('transition').hidden = timing.size === 0;
+    q('window').innerHTML = Array.from(timing, ([k, v]) => `<small>${esc(k)} · ${esc(v)}</small>`).join('');
     q('number').textContent = pad(i + 1);
     mode();
     hint();
@@ -309,7 +318,7 @@ export function openStackEditor(
     if (t) c.trigger = t;
     else delete c.trigger;
     const el = row(idx);
-    el.title = c.name + ' · ' + c.notes;
+    el.title = rowTitle(c, true);
     el.querySelector('span')!.textContent = c.name;
     el.querySelector('small')!.textContent = triggerLabel(t);
     summary();
@@ -413,6 +422,7 @@ export function openStackEditor(
   button('reset').onclick = () => {
     draft = structuredClone(original);
     all();
+    q('result').textContent = 'Draft reset. Preview edits to try your commands again.';
   };
   button('close').onclick = () => dialog.close();
   button('run').onclick = button('apply').onclick = (e) =>

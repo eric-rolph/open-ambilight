@@ -32,7 +32,9 @@ import {
 import type { SongMap, Moment, Scene } from './songScan';
 import { configureStudy } from './rockPatch';
 import { isStudy } from './rockPlots';
-import { applyCueCommand } from './cueCommands';
+import { applyCueCommand, timingPreview } from './cueCommands';
+import { lanes, type Transition } from './transition';
+import { labels as timingLabels, orders as timingOrders } from './timingDesk';
 import { applyRigCommand } from './rigCommands';
 import { localRequest } from './director';
 import { section } from './revision';
@@ -196,6 +198,25 @@ const titles: Record<string, string> = {
   gobo: 'Pattern',
   zoom: 'Beam (°)',
 };
+/** Shared by the stack editor and the Show Assistant's before/after review. */
+export function timingSummary(t?: Transition) {
+  const rows = new Map<string, string>();
+  if (!t) return rows;
+  const pct = (n: number) => Number((n * 100).toFixed(4)) + '%';
+  const span = (w: { start: number; end: number }) => pct(w.start) + '–' + pct(w.end);
+  if (t.order !== undefined || t.stagger !== undefined)
+    rows.set('Wave', timingOrders[t.order ?? 'together'] + ' · ' + pct(t.stagger ?? 0) + ' stagger');
+  for (const lane of lanes) {
+    const w = t[lane];
+    if (w) rows.set(timingLabels[lane], span(w) + ' · ' + w.ease);
+  }
+  for (const role of roles) {
+    const w = t.groups?.[role];
+    if (w) rows.set(groups[role], span(w));
+  }
+  return rows;
+}
+
 function changes(base: Show, next: Show) {
   const entries: Change[] = [];
   const show: Change = { name: 'Show settings', type: 'show', fields: [] };
@@ -297,6 +318,13 @@ function changes(base: Show, next: Show) {
         add(entry, prefix + 'Balance · ' + balanceZones[zone], grade(before), grade(after));
     }
   }
+  function timingChanges(entry: Change, a: Transition | undefined, b: Transition | undefined) {
+    if (!a && !b) return;
+    const before = timingSummary(a);
+    const after = timingSummary(b);
+    for (const key of new Set([...before.keys(), ...after.keys()]))
+      add(entry, 'Timing · ' + key, before.get(key), after.get(key));
+  }
   function layerChanges(entry: Change, a: Cue, b: Cue, context = '') {
     const old = new Map(a.layers.map((l, i) => [l.id, { l, i }]));
     b.layers.forEach((layer, j) => {
@@ -348,6 +376,10 @@ function changes(base: Show, next: Show) {
       compare(e, before, cue);
       layerChanges(e, before, cue);
     }
+    const oldRows = e.fields.length;
+    timingChanges(e, before?.transition, cue.transition);
+    if (e.fields.length > oldRows || (before && before.fade !== cue.fade))
+      e.previewTime = timingPreview(next, i);
     balanceChanges(e, before, cue);
     if (before?.trigger || cue.trigger)
       add(

@@ -1,0 +1,1012 @@
+import { dialog as root, clock, pad, icon, download } from './ui';
+import { clamp, cueAt, roles, groups, type Show, validateShow } from './model';
+import { isLauncher } from './audio';
+import { localRequest } from './director';
+import { fileProbe } from './fileProbe';
+import { TourMonitor, canMonitor } from './tourMonitor';
+import { serializeTourShow } from './tourShow';
+import { phraseTag } from './motionView';
+import { waveRank, progress, type Transition, type Wave, type Window } from './transition';
+import { draftTiming } from './timingEnglish';
+import { editTiming } from './timingPlan';
+import {
+  laneBounds,
+  lanes,
+  shiftSpan,
+  readRow,
+  writeRow,
+  round,
+  timingTargets,
+  available,
+  modifyTiming,
+  readTiming,
+  timingCsv,
+  timingBrief,
+  snapshot,
+  isLane,
+  inkOf,
+  nameOf,
+  type Row,
+  type Scope,
+  type TimingFile,
+} from './timingDesk';
+import {
+  easeNames,
+  timingView,
+  rowView,
+  drawSpan,
+  listRows,
+  identify,
+  helpFor,
+  tiny,
+  fmt,
+} from './timingView';
+import './motionPanel.css';
+import './timingPanel.css';
+
+type Track = { buffer?: AudioBuffer; bpm: number; offset: number; sensitivity: number; title: string };
+const panels = ['look', 'ai', 'file'] as const;
+const views = ['attributes', 'groups', 'trace'] as const;
+type View = (typeof views)[number];
+type Part = 'start' | 'end' | 'move';
+export function openTiming(
+  source: Show,
+  index: number,
+  apply: (show: Show, i: number) => void,
+  track: Track,
+) {
+  if (!source.fixtures.length) throw Error('Add fixtures first.');
+  const monitor = new TourMonitor(source.bpm, source.duration, track.buffer);
+  const probe = track.buffer
+    ? fileProbe(track.buffer, track.bpm, track.offset, track.sensitivity)
+    : undefined;
+  const music = probe ? (t: number) => probe((t * track.buffer!.duration) / source.duration) : undefined;
+  const beat = 60 / source.bpm;
+  let i = index,
+    draft = source,
+    tab: View = 'attributes',
+    row: Row = 'up',
+    clipboard: TimingFile | undefined;
+  const q = () => draft.cues[i];
+  const back: Show[] = [],
+    next: Show[] = [];
+  let original = false,
+    running = true,
+    audible = false,
+    at = q().time,
+    epoch = performance.now(),
+    stamp = 0;
+  let job: AbortController | undefined,
+    token = 0;
+  let drag:
+    | {
+        saved: Show;
+        windows: Window[];
+        indices: number[];
+        part: Part;
+        move: number;
+        w: number;
+        pid: number;
+        x: number;
+      }
+    | undefined;
+  const controller = new AbortController(),
+    { signal } = controller;
+  const active = () => !signal.aborted && root.open && root.classList.contains('tm-dialog');
+  const el = <T extends HTMLElement = HTMLElement>(id: string) => root.querySelector<T>('#' + id)!;
+  const input = (id: string) => el<HTMLInputElement>(id);
+  const button = (id: string) => el<HTMLButtonElement>(id);
+  const val = (id: string) => input(id).value.trim();
+  const put = (id: string, value: string | number) => {
+    input(id).value = String(value);
+  };
+  const set = (id: string, value: string) => {
+    const node = el(id);
+    if (node.textContent !== value) node.textContent = value;
+  };
+  const pressed = (id: string, value: boolean) => button(id).setAttribute('aria-pressed', String(value));
+  function read(id: string) {
+    const f = input(id);
+    if (!Number.isFinite(f.valueAsNumber) || !f.checkValidity())
+      throw Error('Check ' + f.getAttribute('aria-label') + ' (' + f.min + ' to ' + f.max + ').');
+    return f.valueAsNumber;
+  }
+  function say(text: string, warn = false) {
+    set('cm-status', text);
+    el('cm-status').classList.toggle('cm-warn', warn);
+  }
+  function fail(e: unknown) {
+    if (active()) say(e instanceof Error ? e.message : String(e), true);
+  }
+  function attempt(fn: () => void) {
+    try {
+      fn();
+    } catch (e) {
+      fail(e);
+    }
+  }
+  function bind(id: string, fn: () => void) {
+    if (button(id)) button(id).onclick = () => attempt(fn);
+  }
+  function change(id: string, fn: () => void) {
+    input(id).onchange = () => {
+      try {
+        fn();
+      } catch (e) {
+        fail(e);
+        inspector();
+      }
+    };
+  }
+  function selected() {
+    return timingTargets(draft, i, val('tm-batch') as Scope, +val('tm-first'), +val('tm-last'));
+  }
+  const limit = () => {
+    const mode = val('cm-scope'),
+      t = q().time;
+    const a = mode === 'song' ? 0 : mode === 'fade' ? t : Math.max(0, t - 1.5 * beat);
+    const b =
+      mode === 'song'
+        ? source.duration
+        : Math.min(
+            t + available(draft, i),
+            t + Math.max(0.15, q().fade || (mode === 'fade' ? 0.5 : 0)) + (mode === 'fade' ? 0 : 1.5 * beat),
+          );
+    return { a, b, span: b - a };
+  };
+  function buttons() {
+    button('cm-play').innerHTML = icon(running ? 'Pause' : 'Play');
+    pressed('cm-play', running);
+    if (button('cm-listen')) {
+      button('cm-listen').innerHTML = icon(audible ? 'Volume2' : 'VolumeX');
+      pressed('cm-listen', audible);
+    }
+  }
+  function sync() {
+    const { a, b, span } = limit();
+    at = clamp(at, a, Math.max(a, b - 1e-7));
+    epoch = performance.now() - (at - a) * 1000;
+    const off = () => {
+      audible = false;
+      monitor.cancel();
+      buttons();
+      say('Audio monitor unavailable. Visual preview is still active.', true);
+    };
+    if (!running || !audible) monitor.cancel();
+    else
+      try {
+        if (monitor.active) monitor.loop(a, span, at - a);
+        else if (!monitor.loading)
+          monitor.prepare(() => {
+            if (!active() || !running || !audible) return;
+            const now = limit();
+            try {
+              monitor.loop(now.a, now.span, clamp(at - now.a, 0, now.span));
+            } catch {
+              off();
+            }
+          }, off);
+      } catch {
+        off();
+      }
+    buttons();
+  }
+  function freeze() {
+    if (running) {
+      running = false;
+      sync();
+    }
+  }
+  function freezeSong() {
+    if (val('cm-scope') === 'song') freeze();
+  }
+  function seek(ratio: number) {
+    running = false;
+    at = q().time + Math.min(Math.max(0, available(draft, i) - 1e-7), clamp(ratio) * q().fade);
+    sync();
+    stamp = 0;
+  }
+  function feedback(text = '') {
+    el('tm-feedback').hidden = !text;
+    set('tm-feedback', text);
+  }
+  function stopJob() {
+    if (!job) return;
+    job.abort();
+    job = undefined;
+    button('tm-ask').textContent = 'Draft with AI';
+  }
+  function compare(before: boolean) {
+    original = before;
+    pressed('cm-before', before);
+    pressed('cm-after', !before);
+    el('tm-elapsed').classList.toggle('tm-original', before);
+  }
+  function choose(n: number, following = false) {
+    if (!draft.cues[n]) return;
+    stopJob();
+    i = n;
+    if (!following) {
+      if (val('tm-batch') === 'range' && (i < +val('tm-first') - 1 || i >= +val('tm-last'))) {
+        put('tm-first', i + 1);
+        put('tm-last', i + 1);
+      }
+      at = val('cm-scope') === 'fade' ? q().time : val('cm-scope') === 'song' ? q().time : limit().a;
+      sync();
+    }
+    refresh(true);
+  }
+  function scope() {
+    const noPhrase = q().phraseFamily === undefined;
+    el('tm-batch').querySelector<HTMLOptionElement>('option[value=phrase]')!.disabled = noPhrase;
+    if (noPhrase && val('tm-batch') === 'phrase') put('tm-batch', 'cue');
+    el('tm-range').hidden = val('tm-batch') !== 'range';
+    let ids: number[] = [];
+    try {
+      ids = selected();
+    } catch (e) {
+      fail(e);
+    }
+    set('tm-count', ids.length ? ids.length + (ids.length === 1 ? ' cue' : ' cues') : 'Check range');
+    const picked = new Set(ids);
+    el('cm-rail')
+      .querySelectorAll<HTMLElement>('[data-tcue]')
+      .forEach((r) => r.classList.toggle('tm-target', picked.size > 1 && picked.has(+r.dataset.tcue!)));
+    const interrupted = ids.filter((k) => draft.cues[k].fade > available(draft, k) + 1e-6).length;
+    const cuts = ids.filter((k) => draft.cues[k].fade === 0).length;
+    const note = !ids.length
+      ? 'Check the first and last cue.'
+      : !picked.has(i)
+        ? 'This cue is outside your range. Select a cue inside it to preview edits.'
+        : interrupted
+          ? 'Next cue interrupts ' + interrupted + (interrupted === 1 ? ' fade.' : ' fades.')
+          : cuts
+            ? ids.length === 1
+              ? 'Cut at GO. Choose a fade time to see the transition.'
+              : cuts + ' cuts stay instant until given a fade time.'
+            : i === 0
+              ? 'Cue 1 opens directly on the timeline. Its fade applies on recall.'
+              : '';
+    el('tm-notice').hidden = !note;
+    set('tm-notice', note);
+  }
+  function stats() {
+    const n = draft.cues.reduce(
+      (total, c, k) =>
+        total +
+        Number(
+          c !== source.cues[k] &&
+            (c.fade !== source.cues[k].fade ||
+              JSON.stringify(c.transition) !== JSON.stringify(source.cues[k].transition)),
+        ),
+      0,
+    );
+    button('cm-save').disabled = !n;
+    set('cm-tally', n ? n + (n === 1 ? ' cue changed' : ' cues changed') : '');
+    button('cm-undo').disabled = !back.length;
+    button('cm-redo').disabled = !next.length;
+    button('cm-prev').disabled = i === 0;
+    button('cm-next').disabled = i === source.cues.length - 1;
+  }
+  const display = () => val(tab === 'trace' ? 'tm-measure' : 'tm-display');
+  const unitAmount = (cue = q()) =>
+    display() === 'percent' ? 100 : cue.fade / (display() === 'beats' ? beat : 1);
+  const unitLabel = () => (display() === 'percent' ? '%' : display() === 'beats' ? ' b' : ' s');
+  const lanesShown = (): readonly Row[] => (tab === 'groups' ? roles : lanes);
+  function trace(k: Row): Window {
+    if (tab !== 'trace' || !isLane(k)) return readRow(q().transition, k);
+    return laneBounds(source, q(), k, +val('tm-fixture'), +val('tm-pixel') - 1);
+  }
+  const nodes = new Map<Row, HTMLElement>();
+  const spans = new Map<Row, Window>();
+  function draw() {
+    for (const [key, node] of nodes) {
+      const w = trace(key);
+      spans.set(key, w);
+      node.classList.toggle('tm-picked', key === row);
+      node.querySelector('button')!.setAttribute('aria-pressed', String(key === row));
+      const track = node.querySelector<HTMLElement>('.tm-track')!;
+      drawSpan(track, w);
+      track.title =
+        nameOf(key) +
+        ' · ' +
+        fmt(w.start * unitAmount()) +
+        ' – ' +
+        fmt(w.end * unitAmount()) +
+        unitLabel() +
+        (isLane(key) ? ' · ' + easeNames[w.ease] : '');
+    }
+    if (tab === 'trace') {
+      const w = spans.get(row)!;
+      const value = (n: number) => tiny(n * unitAmount());
+      const readout =
+        w.ease === 'hold' || w.start === w.end || !q().fade
+          ? 'Snap ' + value(w.end)
+          : value(w.start) + ' – ' + value(w.end);
+      set('tm-reading', q().fade ? readout + unitLabel() : 'Cut');
+      el('tm-reading').style.color = inkOf(row);
+      el('tm-reading').title = nameOf(row) + ' · ' + (q().fade ? readout + unitLabel() : 'Cut');
+    }
+    stamp = 0;
+  }
+  function fields() {
+    const w = readRow(q().transition, row),
+      units = unitAmount();
+    el('tm-label').style.color = inkOf(row);
+    set('tm-label', nameOf(row));
+    for (const k of ['start', 'end'] as const) {
+      const id = 'tm-' + k;
+      input(id).max = fmt(units);
+      input(id).disabled = !units;
+      put(id, fmt(w[k] * units));
+    }
+    put('tm-ease', w.ease);
+    input('tm-ease').hidden = !isLane(row);
+    set(
+      'tm-span',
+      w.end === w.start || w.ease === 'hold'
+        ? 'Snap'
+        : tiny((w.end - w.start) * units) + unitLabel() + ' span',
+    );
+  }
+  function ruler() {
+    const amount = unitAmount();
+    const steps = el('tm-axis').clientWidth > 530 ? 8 : 4;
+    const scale = el('tm-scale');
+    scale.innerHTML = Array.from(
+      { length: steps + 1 },
+      (_, n) => `<span>${tiny((n * amount) / steps)}${n === steps ? unitLabel() : ''}</span>`,
+    ).join('');
+    el('tm-schedule')?.style.setProperty('--divisions', String(steps));
+  }
+  function inspector() {
+    const t = q().transition;
+    const n = q().fade;
+    put('tm-current', i);
+    const timeUnit = val('tm-unit') === 'seconds' ? 1 : beat;
+    input('tm-length').max = fmt(120 / timeUnit);
+    put('tm-length', fmt(n / timeUnit));
+    set(
+      'cm-description',
+      (phraseTag(q()) ? phraseTag(q()) + ' · ' : '') +
+        tiny(available(draft, i)) +
+        ' s in cue · ' +
+        tiny(n / beat) +
+        ' beat fade',
+    );
+    for (const b of root.querySelectorAll<HTMLButtonElement>('[data-beats]'))
+      b.setAttribute('aria-pressed', String(Math.abs(n / beat - Number(b.dataset.beats)) < 0.00001));
+    const kind = identify(t);
+    for (const b of root.querySelectorAll<HTMLButtonElement>('[data-preset]'))
+      b.setAttribute('aria-pressed', String(kind === b.dataset.preset));
+    set('tm-hint', helpFor(kind));
+    put('tm-order', t?.order ?? 'together');
+    put('tm-amount', fmt((t?.stagger ?? 0) * 100));
+    put('tm-stagger', (t?.stagger ?? 0) * 100);
+    const joined = !t?.order || t.order === 'together';
+    input('tm-amount').disabled = input('tm-stagger').disabled = joined;
+    set(
+      'tm-wave-label',
+      joined
+        ? 'All fixtures start together inside each group.'
+        : 'Wave start by ' +
+            (['reverse', 'forward'].includes(t.order!) ? 'fixture order.' : 'stage position.') +
+            ' Each fixture keeps ' +
+            tiny((1 - (t.stagger ?? 0)) * 100) +
+            '% of its group window.',
+    );
+    fields();
+    ruler();
+    draw();
+  }
+  function refresh(scroll = false) {
+    stopJob();
+    el('cm-rail').innerHTML = listRows(draft, i, source);
+    if (scroll)
+      el('cm-rail').querySelector('button[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+    stats();
+    scope();
+    inspector();
+  }
+  function view(mode: View) {
+    tab = mode;
+    if (!lanesShown().includes(row)) row = lanesShown()[0];
+    for (const k of views) pressed('tm-' + k, mode === k);
+    nodes.clear();
+    spans.clear();
+    const box = el('tm-rows');
+    box.innerHTML = lanesShown()
+      .map((k) => rowView(k, source.fixtures.filter((f) => f.group === k && f.enabled).length))
+      .join('');
+    box.querySelectorAll<HTMLElement>('[data-row]').forEach((n) => nodes.set(n.dataset.row as Row, n));
+    box.classList.toggle('tm-trace', mode === 'trace');
+    el('tm-fields').hidden = mode === 'trace';
+    el('tm-inspect').hidden = mode !== 'trace';
+    input('tm-measure').closest('label')!.hidden = el('tm-reading').hidden = mode !== 'trace';
+    input('tm-snap').closest('label')!.hidden = mode === 'trace';
+    updateFixture();
+    fields();
+    ruler();
+    draw();
+  }
+  function updateFixture() {
+    const f = source.fixtures[+val('tm-fixture')];
+    const pixel = f.kind === 'strip' && source.fixtures.length === 1 && f.ledCount > 1;
+    el('tm-cell').hidden = !pixel;
+    input('tm-pixel').max = String(f.ledCount);
+    const px = clamp(Math.round(+val('tm-pixel')), 1, f.ledCount);
+    put('tm-pixel', px);
+    set(
+      'tm-path',
+      (f.enabled ? '' : 'Muted · ') +
+        groups[f.group] +
+        ' · ' +
+        (pixel ? 'LED ' + px + ' / ' + f.ledCount : 'Fixture ' + (+val('tm-fixture') + 1)),
+    );
+  }
+  function remember(s: Show) {
+    if (s === draft) return;
+    back.push(s);
+    if (back.length > 70) back.shift();
+    next.length = 0;
+  }
+  function revise(s: Show, message: string) {
+    const old = draft;
+    draft = s;
+    remember(old);
+    compare(false);
+    refresh();
+    if (old.cues[i].fade !== q().fade) sync();
+    say(s === old ? 'No timing changes in this selection.' : message);
+  }
+  function history(redo: boolean) {
+    const from = redo ? next : back,
+      to = redo ? back : next,
+      s = from.pop();
+    if (!s) return;
+    to.push(draft);
+    draft = s;
+    compare(false);
+    refresh();
+    sync();
+    say(redo ? 'Timing edit restored.' : 'Timing edit undone.');
+  }
+  function changeRow(fn: (w: Window, cue: Show['cues'][number]) => Window | undefined) {
+    freezeSong();
+    revise(
+      modifyTiming(draft, selected(), (t, cue) => writeRow(t, row, fn(readRow(t, row), cue))),
+      'Updated ' + nameOf(row) + '.',
+    );
+  }
+  function changeTime(value: number) {
+    freezeSong();
+    revise(
+      modifyTiming(draft, selected(), (t) => t, value),
+      'Updated fade length. The bars keep their proportions.',
+    );
+  }
+  function run(text: string) {
+    freezeSong();
+    revise(
+      editTiming(draft, selected(), text),
+      'Timing preview updated. Compare Original, then drag a bar to refine.',
+    );
+  }
+  function switchTab(id: (typeof panels)[number]) {
+    for (const k of panels) {
+      pressed('tm-' + k, k === id);
+      el('tm-' + k + '-panel').hidden = k !== id;
+    }
+    root.querySelector('.cm-scroll')!.scrollTop = 0;
+  }
+  async function ask() {
+    if (job) {
+      stopJob();
+      say('Request canceled.');
+      return;
+    }
+    const brief = val('tm-brief');
+    if (!brief) throw Error('Describe a timing change.');
+    freezeSong();
+    const showDraft = (text: string) => {
+      editTiming(draft, selected(), text);
+      put('tm-lines', text);
+      button('tm-run').disabled = false;
+      say('Read the timing commands, then preview them on the selection.');
+      feedback('Review the commands below, then choose Preview on selection.');
+    };
+    feedback();
+    if (!isLauncher()) {
+      showDraft(draftTiming(brief));
+      return;
+    }
+    const context = timingBrief(draft, i, selected());
+    const task = (job = new AbortController());
+    button('tm-run').disabled = true;
+    button('tm-ask').textContent = 'Cancel';
+    say('Designing the transition on this PC…');
+    try {
+      const response = await localRequest('direct', { task: 'plan', brief, context }, task.signal);
+      if (task.signal.aborted || !active()) return;
+      if (
+        !Array.isArray(response.commands) ||
+        response.commands.some((line: unknown) => typeof line !== 'string' || /[\r\n]/.test(line))
+      )
+        throw Error('Invalid timing response.');
+      const text = response.commands.join('\n');
+      showDraft(text);
+    } catch (e) {
+      if (!task.signal.aborted) {
+        fail(e);
+        feedback(el('cm-status').textContent ?? '');
+      }
+    } finally {
+      if (job === task) stopJob();
+    }
+  }
+
+  root.className = 'cm-dialog tm-dialog';
+  root.setAttribute('aria-label', 'Cue timing');
+  document.body.classList.add('cm-open', 'tm-open');
+  root.innerHTML = timingView(
+    source,
+    isLauncher(),
+    canMonitor(source.duration, track.buffer),
+    music ? track.title : 'Nightfall test signal',
+  );
+  put('tm-first', i + 1);
+  put('tm-last', i + 1);
+  const fixtures = el<HTMLSelectElement>('tm-fixture');
+  const options = document.createDocumentFragment();
+  source.fixtures.forEach((f, j) => options.appendChild(new Option(j + 1 + ' · ' + f.name, String(j))));
+  fixtures.appendChild(options);
+  put('tm-pixel', 1);
+  const rows = el('tm-rows');
+  const wave = Array.from(el('tm-wave').children) as HTMLElement[];
+  const hand = el('tm-hand');
+  function close() {
+    if ((!button('cm-save').disabled || job) && !confirm('Discard the timing draft?')) return;
+    root.close();
+  }
+  bind('cm-close', close);
+  bind('cm-save', () => {
+    serializeTourShow(validateShow(draft));
+    apply(draft, i);
+    root.close();
+  });
+  bind('cm-download', () => download(draft.name + '.show.json', serializeTourShow(validateShow(draft))));
+  bind('cm-undo', () => history(false));
+  bind('cm-redo', () => history(true));
+  bind('cm-prev', () => choose(i - 1));
+  bind('cm-next', () => choose(i + 1));
+  bind('cm-play', () => {
+    running = !running;
+    sync();
+  });
+  bind('cm-listen', () => {
+    audible = !audible;
+    if (audible) running = true;
+    sync();
+  });
+  bind('cm-before', () => compare(true));
+  bind('cm-after', () => compare(false));
+  for (const k of panels) bind('tm-' + k, () => switchTab(k));
+  for (const k of views) bind('tm-' + k, () => view(k));
+  bind('tm-run', () => {
+    run(val('tm-lines'));
+    feedback('Preview updated. Use Original and Draft to compare.');
+  });
+  bind('tm-ask', () => {
+    void ask().catch((e) => {
+      fail(e);
+      feedback(el('cm-status').textContent ?? '');
+    });
+  });
+  bind('tm-copy', () => {
+    token++;
+    clipboard = snapshot(q());
+    button('tm-paste').disabled = false;
+    set(
+      'tm-clipboard',
+      'Copied ' + q().name + ' · ' + tiny(q().fade) + ' s. Select the destination and paste.',
+    );
+  });
+  button('tm-paste').disabled = true;
+  bind('tm-paste', () => {
+    if (clipboard) {
+      freezeSong();
+      revise(
+        modifyTiming(draft, selected(), () => clipboard!.transition, clipboard.fade),
+        'Pasted timing in seconds.',
+      );
+    }
+  });
+  bind('tm-export', () =>
+    download('Timing · ' + q().name + '.timing.json', JSON.stringify(snapshot(q()), null, 2)),
+  );
+  bind('tm-csv', () => download(draft.name + ' timing.csv', timingCsv(draft), 'text/csv;charset=utf-8'));
+  bind('tm-import', () => input('tm-upload').click());
+  input('tm-upload').onchange = () => {
+    const f = input('tm-upload').files?.[0];
+    if (!f) return;
+    input('tm-upload').value = '';
+    const request = ++token;
+    if (f.size > 16384) {
+      say('Choose a timing JSON under 16 KiB.', true);
+      return;
+    }
+    void f
+      .text()
+      .then((raw) => {
+        if (!active() || request !== token) return;
+        clipboard = readTiming(raw);
+        button('tm-paste').disabled = false;
+        set('tm-clipboard', f.name + ' · ' + tiny(clipboard.fade) + ' s');
+        say('Timing loaded. Paste onto your selection.');
+      })
+      .catch(fail);
+  };
+  const examples = {
+    move: 'fade 2 seconds\nlane position 0 50 smooth\nlane up 50 100 smooth',
+    rise: 'preset split\nfade 4 beats\nlane color 35 90 smooth',
+    fan: 'preset bloom\nfade 4 beats\nwave center 50\ngroup wings 25 100',
+  };
+  for (const [key, text] of Object.entries(examples))
+    bind('tm-' + key, () => {
+      stopJob();
+      put('tm-brief', '');
+      put('tm-lines', text);
+      feedback();
+      button('tm-run').disabled = false;
+    });
+  change('cm-scope', () => {
+    at = val('cm-scope') === 'song' ? q().time : limit().a;
+    sync();
+  });
+  input('cm-scrub').oninput = () => {
+    running = false;
+    const { a, span } = limit();
+    at = a + span * +val('cm-scrub');
+    if (val('cm-scope') === 'song') choose(cueAt(draft.cues, at), true);
+    sync();
+    stamp = 0;
+  };
+  change('tm-current', () => choose(+val('tm-current')));
+  for (const id of ['tm-batch', 'tm-first', 'tm-last'])
+    change(id, () => {
+      stopJob();
+      scope();
+    });
+  change('tm-length', () =>
+    changeTime(Math.min(120, read('tm-length') * (val('tm-unit') === 'seconds' ? 1 : beat))),
+  );
+  change('tm-unit', inspector);
+  change('tm-order', () => {
+    const order = val('tm-order') as Wave;
+    freezeSong();
+    revise(
+      modifyTiming(draft, selected(), (t) => ({
+        ...t,
+        order,
+        stagger: order === 'together' ? 0 : t.stagger || 0.4,
+      })),
+      'Updated wave order.',
+    );
+  });
+  change('tm-amount', () => run('wave ' + val('tm-order') + ' ' + fmt(read('tm-amount'))));
+  input('tm-stagger').oninput = () => put('tm-amount', val('tm-stagger'));
+  change('tm-stagger', () => run('wave ' + val('tm-order') + ' ' + val('tm-stagger')));
+  change('tm-measure', () => {
+    draw();
+    ruler();
+  });
+  change('tm-display', () => {
+    fields();
+    draw();
+    ruler();
+  });
+  change('tm-fixture', () => {
+    updateFixture();
+    draw();
+  });
+  change('tm-pixel', () => {
+    read('tm-pixel');
+    updateFixture();
+    draw();
+  });
+  change('tm-ease', () => {
+    const value = val('tm-ease') as Window['ease'];
+    changeRow((w) => ({ ...w, ease: value }));
+  });
+  for (const k of ['start', 'end'] as const)
+    change('tm-' + k, () => {
+      const scale = unitAmount();
+      if (!scale) throw Error('Set a fade length to work in time units.');
+      const amount = read('tm-' + k);
+      changeRow((w, cue) => {
+        const total = unitAmount(cue);
+        if (!total || amount > total + 0.00005)
+          throw Error('This time must fit every selected fade. Choose % or edit a smaller selection.');
+        return { ...w, [k]: round(clamp(amount / total)) };
+      });
+      seek(amount / scale);
+    });
+  bind('tm-reset', () => changeRow(() => undefined));
+  function pick(lane: Row) {
+    row = lane;
+    fields();
+    draw();
+  }
+  root.addEventListener(
+    'click',
+    (e) => {
+      e.stopPropagation();
+      const b = (e.target as Element).closest<HTMLButtonElement>('button');
+      if (!b) return;
+      const a = b.dataset;
+      attempt(() => {
+        if (a.preset) run('preset ' + a.preset);
+        else if (a.tcue !== undefined) choose(+a.tcue);
+        else if (a.beats !== undefined) changeTime(+a.beats * beat);
+        else if (a.choose) pick(a.choose as Row);
+      });
+    },
+    { signal },
+  );
+  root.addEventListener(
+    'focusin',
+    (e) => {
+      if (
+        (e.target as Element).matches(
+          '.cm-side input,.cm-side select,.cm-side textarea,.tm-exact input,.tm-exact select',
+        )
+      )
+        freezeSong();
+    },
+    { signal },
+  );
+  root.addEventListener(
+    'input',
+    (e) => {
+      const id = (e.target as HTMLElement).id;
+      if (id === 'tm-brief' || id === 'tm-lines') {
+        if (job) {
+          stopJob();
+          say('Draft request canceled after a change.');
+        }
+        const stale = id === 'tm-brief' && !!val('tm-brief') && !!val('tm-lines');
+        button('tm-run').disabled = stale;
+        feedback(stale ? 'Draft again or edit the commands below to preview.' : '');
+      }
+    },
+    { signal },
+  );
+  root.addEventListener(
+    'cancel',
+    (e) => {
+      e.preventDefault();
+      close();
+    },
+    { signal },
+  );
+  root.addEventListener(
+    'keydown',
+    (e) => {
+      e.stopPropagation();
+      if (drag) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          finish(true);
+        }
+        return;
+      }
+      if ((e.target as Element).matches('input,textarea,select')) return;
+      if ((e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        history(e.shiftKey || e.key.toLowerCase() === 'y');
+      } else if (e.key === ' ' && !e.repeat) {
+        e.preventDefault();
+        button('cm-play').click();
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        const sign = e.key === 'ArrowLeft' ? -1 : 1;
+        if (e.shiftKey) choose(i + sign);
+        else seek((at - q().time) / Math.max(q().fade, 1e-6) + sign * 0.025);
+      }
+    },
+    { signal },
+  );
+  function step() {
+    const k = val('tm-snap');
+    return k === 'quarter' || k === 'beat'
+      ? Math.min(1, (beat * (k === 'quarter' ? 0.25 : 1)) / Math.max(0.000001, q().fade))
+      : +k;
+  }
+  rows.addEventListener(
+    'pointerdown',
+    (e) =>
+      attempt(() => {
+        const target = e.target as Element;
+        const track = target.closest<HTMLElement>('.tm-track');
+        if (!track || drag || !e.isPrimary || e.button !== 0) return;
+        const key = track.closest<HTMLElement>('[data-row]')!.dataset.row as Row;
+        pick(key);
+        const box = track.getBoundingClientRect();
+        const part = target.closest<HTMLElement>('[data-side]')?.dataset.side as Part | undefined;
+        stopJob();
+        e.preventDefault();
+        freeze();
+        const spot = (e.clientX - box.x) / box.width;
+        if (!part || tab === 'trace') {
+          seek(spot);
+          return;
+        }
+        const indices = selected();
+        if (!indices.includes(i)) throw Error('Select a cue inside the range before dragging.');
+        compare(false);
+        const windows = indices.map((n) => readRow(draft.cues[n].transition, key));
+        drag = {
+          saved: draft,
+          windows,
+          indices,
+          part,
+          move: 0,
+          w: box.width,
+          pid: e.pointerId,
+          x: e.clientX,
+        };
+        rows.setPointerCapture(e.pointerId);
+        rows.classList.add('tm-drag');
+        seek(spot);
+      }),
+    { signal },
+  );
+  rows.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!drag || e.pointerId !== drag.pid) return;
+      const state = drag;
+      if (!state.move && Math.abs(e.clientX - state.x) < 2) return;
+      const delta = (state.move = (e.clientX - state.x) / state.w);
+      const grid = step();
+      try {
+        let n = 0;
+        draft = modifyTiming(state.saved, state.indices, (t) =>
+          writeRow(t, row, shiftSpan(state.part, state.windows[n++], delta, grid)),
+        );
+        const w = readRow(q().transition, row);
+        seek(state.part === 'move' ? (w.start + w.end) / 2 : w[state.part]);
+        draw();
+        fields();
+        say(
+          nameOf(row) +
+            ' · ' +
+            tiny(w.start * unitAmount()) +
+            ' – ' +
+            tiny(w.end * unitAmount()) +
+            unitLabel(),
+        );
+      } catch (e) {
+        finish(true);
+        fail(e);
+      }
+    },
+    { signal },
+  );
+  function finish(cancel = false) {
+    if (!drag) return;
+    const { pid, saved } = drag;
+    drag = undefined;
+    rows.classList.remove('tm-drag');
+    if (rows.hasPointerCapture(pid)) rows.releasePointerCapture(pid);
+    if (cancel) draft = saved;
+    else remember(saved);
+    refresh();
+  }
+  rows.addEventListener(
+    'pointerup',
+    (e) => {
+      if (e.pointerId === drag?.pid) finish();
+    },
+    { signal },
+  );
+  rows.addEventListener(
+    'lostpointercapture',
+    (e) => {
+      if (e.pointerId === drag?.pid) finish();
+    },
+    { signal },
+  );
+  rows.addEventListener('pointercancel', () => finish(true), { signal });
+  el('tm-scale').onclick = (e) => {
+    const box = el('tm-scale').getBoundingClientRect();
+    seek((e.clientX - box.x) / box.width);
+  };
+  const resize = new ResizeObserver(() => {
+    if (!active()) return;
+    ruler();
+    if (el('cm-rail').clientWidth)
+      el('cm-rail').querySelector('button[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' });
+  });
+  root.addEventListener(
+    'close',
+    () => {
+      controller.abort();
+      resize.disconnect();
+      stopJob();
+      monitor.close();
+      document.body.classList.remove('cm-open', 'tm-open');
+      root.removeAttribute('aria-label');
+      root.className = '';
+      root.replaceChildren();
+    },
+    { once: true },
+  );
+  root.showModal();
+  view('attributes');
+  switchTab('look');
+  compare(false);
+  refresh(true);
+  sync();
+  resize.observe(el('tm-axis'));
+  say('Drag the ends to change timing · Drag a bar to move it · Select Inspect for individual fixtures');
+  return (now: number) => {
+    const { a, span } = limit();
+    if (running) {
+      at = a + ((monitor.seconds() ?? Math.max(0, (now - epoch) / 1000)) % Math.max(0.000001, span));
+      if (val('cm-scope') === 'song') {
+        const idx = cueAt(draft.cues, at);
+        if (idx !== i) choose(idx, true);
+      }
+    }
+    const n = cueAt(draft.cues, at);
+    const t = q().transition;
+    if (!stamp || now - stamp >= 32) {
+      stamp = now;
+      const local = at - q().time,
+        ratio = q().fade ? local / q().fade : local >= 0 ? 1 : 0;
+      set('cm-time', clock(at, true));
+      put('cm-scrub', clamp((at - a) / span));
+      set('cm-playing', pad(n + 1) + ' / ' + pad(source.cues.length));
+      set('cm-name', draft.cues[n].name);
+      set(
+        'tm-stamp',
+        local < 0 ? 'Before GO' : ratio >= 1 ? 'Complete' : Math.floor(clamp(ratio) * 100) + '%',
+      );
+      set(
+        'tm-elapsed',
+        (original ? 'Draft · ' : '') +
+          (local < 0 ? '−' : '') +
+          Math.abs(local).toFixed(2) +
+          ' / ' +
+          tiny(q().fade) +
+          ' s',
+      );
+      hand.style.left = clamp(ratio) * 100 + '%';
+      for (const [key, w] of spans) {
+        const text = nodes.get(key)!.querySelector<HTMLElement>('.tm-value')!;
+        const value = Math.round(progress(w, ratio) * 100) + '%';
+        if (text.textContent !== value) text.textContent = value;
+      }
+      const order = t?.order ?? 'together',
+        amount = order === 'together' ? 0 : (t?.stagger ?? 0);
+      wave.forEach((dot, k) => {
+        const x = k / (wave.length - 1),
+          r = waveRank(order, x, x);
+        dot.style.opacity = String(0.22 + 0.78 * clamp((ratio - r * amount) / (1 - amount)));
+      });
+    }
+    return {
+      show: original ? source : draft,
+      index: n,
+      at,
+      fixture: tab === 'trace' ? +val('tm-fixture') : -1,
+      camera: val('cm-camera'),
+      running,
+      demo: !music,
+      music: music?.(at),
+      balancedPreview: true,
+      followMusic: true,
+    };
+  };
+}

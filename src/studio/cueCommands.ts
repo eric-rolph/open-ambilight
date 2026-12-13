@@ -18,8 +18,9 @@ import { makeLayer } from './presets';
 import { changeLayer, parseRevision, section, validateRevision, type Revision } from './revision';
 import { sceneNames } from './score';
 import { harmony, hue, schemes, type Rule } from './harmony';
+import { editTiming } from './timingPlan';
 
-type Result = { title: string; detail: string; cueIndex?: number; layerIndex?: number };
+type Result = { title: string; detail: string; cueIndex?: number; layerIndex?: number; previewTime?: number };
 type Selection = { value: string; quoted: boolean; rest: string };
 const number = String.raw`(?:\d+(?:\.\d+)?|\.\d+)`;
 const timing = String.raw`(?:\d+:[0-5]\d(?:\.\d+)?|${number}(?:\s*(?:seconds?|secs?|s|beats?|bars?))?)`;
@@ -422,6 +423,14 @@ export function parseCueTrigger(action: string): Cue['trigger'] {
   return rule;
 }
 
+/** Audition the incoming move while it is visible, even if a later cue cuts it short. */
+export function timingPreview(show: Show, index: number) {
+  const cue = show.cues[index];
+  if (!index || !cue.fade) return;
+  const available = (show.cues[index + 1]?.time ?? show.duration) - cue.time;
+  return cue.time + Math.min(cue.fade, available) / 2;
+}
+
 export function applyCueCommand(show: Show, line: string, active: number, layer: number): Result | undefined {
   const input = line.trim();
   if (!/^(?:(?:insert|add)\s+)?cues?\b/i.test(input)) return;
@@ -446,6 +455,19 @@ export function applyCueCommand(show: Show, line: string, active: number, layer:
     return insert(show, seconds(copy[1], show.bpm), show.cues[i]);
   }
   const n = count(selected.length, 'cue');
+  const transition = /^timing\s+(.+)$/i.exec(action);
+  if (transition) {
+    const command = lower(transition[1]);
+    const edited = editTiming(show, selected, command);
+    show.cues = edited.cues;
+    const cuts = selected.filter((k) => !show.cues[k].fade).length;
+    return {
+      title: 'Set cue timing',
+      detail: `${n} · ${command}` + (cuts ? ' · ' + count(cuts, 'cut') : ''),
+      cueIndex: i,
+      previewTime: timingPreview(show, i),
+    };
+  }
   if (/^trigger\b/i.test(action)) {
     const trigger = parseCueTrigger(action);
     const cues = show.cues.slice();
@@ -551,7 +573,7 @@ export function applyCueCommand(show: Show, line: string, active: number, layer:
     }
   } else
     throw Error(
-      'Unknown cue action. Try rename, note, trigger, fade, hold, move, shift, duplicate, remove, focus, add layer or layer.',
+      'Unknown cue action. Try rename, note, trigger, timing, fade, hold, move, shift, duplicate, remove, focus, add layer or layer.',
     );
   show.cues = cues;
   return { title, detail: `${n} · ${action}`, cueIndex: i, layerIndex };

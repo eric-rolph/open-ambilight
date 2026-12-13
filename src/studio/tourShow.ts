@@ -192,6 +192,9 @@ export function applyTour(
   const empty = findings(),
     disabled = findings(),
     merged = findings(),
+    timingConflicts = findings(),
+    timingLost = findings(),
+    timingMembership = findings(),
     levelChanges = findings(),
     emptyGroups = findings(),
     partial = findings(),
@@ -201,6 +204,8 @@ export function applyTour(
     source.venue.height === show.venue.height &&
     source.venue.depth === show.venue.depth;
   const unchanged = new Set<string>();
+  type Role = Fixture['group'];
+  const matchedRoles = new Map(roles.map((r) => [r, new Set<Role>()]));
   for (const [id, f] of src) {
     const other = dst.get(id);
     if (sameSize && other && sameMount(f, other)) unchanged.add(id);
@@ -209,12 +214,81 @@ export function applyTour(
     const from = f.enabled ? source.levels[f.group] : 0;
     for (const target of mapped.get(id)!) {
       const to = dst.get(target)!;
+      matchedRoles.get(f.group)!.add(to.group);
       const level = to.enabled ? show.levels[to.group] : 0;
       if (from !== level)
         levelChanges.add(
           f.name + ' → ' + to.name + ' (' + Math.round(from * 100) + '% → ' + Math.round(level * 100) + '%)',
         );
     }
+  }
+
+  // A timing window belongs to an entire destination bank, even when its
+  // layers have individual fixture masks. Resolve routes once for the rig.
+  // Keep unused preset banks unless explicitly skipped. A previously used
+  // bank whose members were all skipped must not retime unrelated lights.
+  const timingRoutes = roles.map((from) => {
+    const occupied = !!before.get(from)!.length;
+    const matched = matchedRoles.get(from)!;
+    const role = Object.hasOwn(rules.roles, from) ? rules.roles[from] : from;
+    const targets = selection === 'fixtures' && occupied ? [...matched] : role ? [role] : [];
+    const diverted = selection === 'roles' && [...matched].some((r) => r !== role);
+    return { from, targets, occupied, diverted };
+  });
+  const timingBanks = roles.map((to) => {
+    // Prefer an occupied bank over a dormant preset, then a same-name
+    // window. Remaining ties follow the stable studio group order.
+    const donors = timingRoutes
+      .filter((route) => route.targets.includes(to))
+      .sort(
+        (a, b) => Number(b.occupied) - Number(a.occupied) || Number(b.from === to) - Number(a.from === to),
+      );
+    return { to, donors };
+  });
+  function transferTiming(cue: Cue, label: string) {
+    const windows = cue.transition?.groups;
+    if (!windows) return;
+    for (const { from, targets, diverted } of timingRoutes) {
+      if (!windows[from]) continue;
+      if (!targets.length) timingLost.add(label + ' · ' + groups[from]);
+      else if (diverted) timingMembership.add(label + ' · ' + groups[from] + ' follows the group route');
+    }
+    const next: typeof windows = {};
+    for (const { to, donors } of timingBanks) {
+      const chosen = donors.find(({ from }) => windows[from]);
+      if (!chosen) continue;
+      const window = windows[chosen.from]!;
+      next[to] = { ...window };
+      const where = label + ' · ' + groups[to];
+      const conflict = donors.some(({ from }) => {
+        const other = windows[from];
+        return other && (other.start !== window.start || other.end !== window.end);
+      });
+      if (conflict) {
+        const sources = donors.filter(({ from }) => windows[from]).map(({ from }) => groups[from]);
+        timingConflicts.add(
+          label +
+            ' · ' +
+            sources.join(' + ') +
+            ' → ' +
+            groups[to] +
+            ' (kept ' +
+            groups[chosen.from] +
+            ' timing)',
+        );
+      }
+      if (chosen.occupied && !after.get(to)!.length) timingMembership.add(where + ' has no fixtures');
+      else if (
+        (window.start !== 0 || window.end !== 1) &&
+        donors.some(({ from, occupied }) => occupied && !windows[from])
+      )
+        timingMembership.add(where + ' includes fixtures with no previous group delay');
+    }
+    const transition = { ...cue.transition };
+    if (Object.keys(next).length) transition.groups = next;
+    else delete transition.groups;
+    if (Object.keys(transition).length) cue.transition = transition;
+    else delete cue.transition;
   }
 
   function expand(ids: string[], where: string) {
@@ -316,7 +390,9 @@ export function applyTour(
     for (const [to, from] of routes)
       if (from.size > 1)
         merged.add(label + ' · ' + [...from].map((r) => groups[r]).join(' + ') + ' → ' + groups[to]);
-    return { ...cue, layers, focus: focus(cue) };
+    const result = { ...cue, layers, focus: focus(cue) };
+    transferTiming(result, label);
+    return result;
   }
   show.cues = show.cues.map((c, i) => transform(c, 'Cue ' + (i + 1)));
   for (const x of show.executors ?? [])
@@ -339,6 +415,9 @@ export function applyTour(
     warnings,
     'Merged group layers now share the same lights. Choose Follow fixture matches to keep selections separate',
   );
+  timingConflicts.report(warnings, 'Conflicting group timing. Only one window fits each destination group');
+  timingLost.report(warnings, 'Removed group timing with no destination assignment');
+  timingMembership.report(warnings, 'Review timing on changed group assignments');
   // One target belongs to at most one source. Equal counts and membership
   // suffice, even for a spread. Check once per role, never once per cue.
   const different: string[] = [];

@@ -1658,6 +1658,12 @@ def suggest_plan(data, model, complete, model_error):
                  r"(?:trigger|launch|fire|play|start|stop|bump|go|flash|run|recall) (?:the )?(?:executor|playback|slot)|"
                  r"(?:executor|playback|slot) #?[0-9]+ (?:trigger|launch|fire|play|start|stop|bump|go|flash|run|recall))\b", data["brief"], re.IGNORECASE):
         raise ValueError("Use the show assistant for design edits only. Outputs remain under manual control.")
+    if data["context"].startswith("Timing v1\n"):
+        if __package__:
+            from .timing_plan import suggest_timing
+        else:
+            from timing_plan import suggest_timing
+        return suggest_timing(data, model, complete, model_error)
     if data["context"].startswith("Motion v1\n"):
         if __package__:
             from .motion_plan import suggest_motion

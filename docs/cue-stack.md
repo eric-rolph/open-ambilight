@@ -82,6 +82,10 @@ In **Live**, choose **Cue stack** above the cue pads. Select a row, or type its 
 
 Use **Looks** for temporary live overrides and return to **Cue list** for standby selection. Exit the stack with the close button to return to the pads. To brief the crew, choose **Paperwork** → **Export cues & focus CSV**. The **Live stack** column lists each incoming rule beside the original timeline positions and notes. Use **Export show** to keep an editable copy.
 
+### Interrupt a fade
+
+Use **I** outside Live to [program cue timing](cue-timing.md). In Live, **G** is GO. If a manual or stack GO interrupts an unfinished recall, the next fade starts at the last mixed color and position targets. The interrupted look freezes while the new one develops. Independent playback layers and master controls remain separate. A rapid double call before the intervening cue has rendered uses the starting look. This behavior applies to recalls. Scrubbing and song playback still derive the previous look from the timeline.
+
 ### Rehearsal takes
 
 In Preview with a song file or the demo, choose **Rec calls** beside the playback faders. At the start, **GO + play** aligns the music with the cue in standby. You can also start recording during playback. The recorder logs actual cue recalls, including automatic changes and MIDI notes, against song position. Loading a standby alone makes no entry. The log has room for 4,096 calls.

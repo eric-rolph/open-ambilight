@@ -9,6 +9,8 @@ import type { ExecutorFrame } from './executors';
 import { mixExecutor } from './executorMix';
 import { BalanceImage, type CueBalance } from './balance';
 import { resolveChoreography } from './choreography';
+import { fixtureTiming, transitionPixels, type Transition } from './transition';
+import type { Recall } from './cueStack';
 
 const tau = Math.PI * 2;
 type RenderLayer = Motion & {
@@ -21,12 +23,14 @@ type RenderLayer = Motion & {
 };
 type Cache = { lut: Float32Array; overBlack: Uint8Array; concert?: ModularConcertEngine };
 type Tables = { entries: Cache[]; used: number; stamp: number };
-type Projection = Maps & { local: Uint16Array };
+type PixelMaps = Maps & { local: Uint16Array };
+type Projection = PixelMaps & { runs?: ReturnType<typeof repeatedSamples> };
 type Clock = Pick<Playback, 'cue' | 'previous' | 'time' | 'cueAge'> & { previousAge?: number };
 type CompiledExecutor = {
   frame: ExecutorFrame;
   layers: RenderLayer[];
   prev?: RenderLayer[];
+  transition?: Transition;
   incoming: number;
   outgoing: number;
 };
@@ -37,6 +41,8 @@ export interface Frame {
 }
 export interface Playback {
   fxTime?: number;
+  /** Only Live stack or manual GO. Timeline seeks always use the two authored cues. */
+  recall?: Recall;
   /** Low priority first. Each executor runs on its own local clock. */
   executors?: readonly ExecutorFrame[];
   show: Show;
@@ -182,6 +188,37 @@ function applies(row: RenderLayer, f: Fixture) {
   return row.mask ? row.mask.has(f.id) : row.layer.target === 'all' || row.layer.target === f.group;
 }
 
+// Adjacent LEDs on a long strip often hit the very same sample in every
+// layer. Precompute exact runs once per geometry. The stars field is
+// purposely decorrelated, so looks containing stars take the full path.
+function repeatedSamples(full: PixelMaps) {
+  const n = full.local.length;
+  if (n < 16384) return;
+  const fields = Object.keys(full) as (keyof PixelMaps)[];
+  const changed = new Uint8Array(n);
+  for (const key of fields) {
+    if (key === 'stars') continue;
+    const values = full[key];
+    for (let i = 1; i < n; i++) if (values[i] !== values[i - 1]) changed[i] = 1;
+  }
+  const starts = [0];
+  const indices = new Uint16Array(n);
+  // Each entry points to an RGB triple. Abandon compression when it cannot
+  // fit a 16-bit offset, or when fewer than half the LEDs share a sample.
+  const limit = Math.min(21845, n / 2);
+  for (let i = 1; i < n; i++) {
+    if (changed[i] && starts.push(i) > limit) return;
+    indices[i] = 3 * (starts.length - 1);
+  }
+  const maps = {} as PixelMaps;
+  for (const key of fields) maps[key] = Uint16Array.from(starts, (i) => full[key][i]);
+  // Keep the compact endpoints separate. The full-sized RGB destination
+  // may be overwritten during expansion before a run's final LED is read.
+  const front = new Uint8Array(starts.length * 3);
+  const back = new Uint8Array(starts.length * 3);
+  return { indices, maps, front, back };
+}
+
 function projection(...args: Parameters<typeof project>): Projection {
   const maps = project(...args);
   const n = maps.stage.length;
@@ -189,7 +226,8 @@ function projection(...args: Parameters<typeof project>): Projection {
   const local = new Uint16Array(n);
   const step = (samples - 1) / (n - 1);
   for (let i = 0; i < n; i++) local[i] = Math.round(i * step) * 3;
-  return { ...maps, local };
+  const full = { ...maps, local };
+  return { ...full, runs: repeatedSamples(full) };
 }
 
 function copyLayer(out: Uint8Array, row: RenderLayer, maps: Projection) {
@@ -285,6 +323,40 @@ function motorPose(f: Fixture, aim: Aim): Aim {
   // of the entire bar. Its center and sense depend on mounting orientation.
   return Math.abs(roll) > 0.707 ? { ...aim, pan: 0, tilt: clamp(Math.sign(roll) * aim.pan, -90, 90) } : aim;
 }
+
+type MainLook = { bytes: Float64Array; preview?: Aim; physical?: Aim };
+const linearFade: Transition = {};
+
+// Save pre-fader colors and logical poses only while a GO can be interrupted.
+// On an interruption the previous write bank becomes read-only for the whole
+// new fade. Repeated GO reuses the two banks regardless of the number of calls.
+class RecallMix {
+  private write = new Map<string, MainLook>();
+  private read = new Map<string, MainLook>();
+  private token?: Recall;
+  frozen = false;
+
+  begin(token: Recall | undefined) {
+    if (this.token === token) return;
+    this.frozen = !!token && token.chain === this.token?.chain;
+    if (this.frozen) [this.read, this.write] = [this.write, this.read];
+    this.token = token;
+  }
+
+  outgoing(id: string) {
+    return this.frozen ? this.read.get(id) : undefined;
+  }
+
+  capture(f: Fixture) {
+    let look = this.write.get(f.id);
+    if (!look) {
+      look = { bytes: new Float64Array(f.ledCount * 3) };
+      this.write.set(f.id, look);
+    }
+    return look;
+  }
+}
+
 // Only compositing scales with the pixel count. Compute color and movement
 // from small lookup tables, reusing one RGB buffer per fixture.
 export class ShowEngine {
@@ -301,11 +373,14 @@ export class ShowEngine {
   private outputDrives = new Map<string, HeadDrive>();
   private temp = new Uint8Array(0);
   private mixBuffer = new Float64Array(0);
+  private stepImage = { bytes: new Float64Array(0) };
   private stacked = new Uint8Array(0);
   private front = new BalanceImage();
   private back = new BalanceImage();
+  private recalls = new RecallMix();
 
   prepare(fixtures: Fixture[], projections?: ReadonlyMap<string, { x: number; y: number }[]>) {
+    this.recalls = new RecallMix();
     const old = this.spatial;
     this.spatial = new Map();
     this.frame.rgb.clear();
@@ -393,12 +468,17 @@ export class ShowEngine {
         continue;
       const level = clamp(frame.level);
       const mix = frame.previous ? clamp(frame.mix) : 1;
+      const transition = mix < 1 ? frame.cue.transition : undefined;
+      if (transition && this.stepImage.bytes.length < this.temp.length)
+        this.stepImage.bytes = new Float64Array(this.temp.length);
       buses.push({
         frame,
-        layers: mix > 0 ? this.compile(frame, p.audio, bpm) : [],
+        transition,
+        layers: mix > 0 || transition ? this.compile(frame, p.audio, bpm) : [],
         prev: frame.previous && mix < 1 ? this.compile(frame, p.audio, bpm, true) : undefined,
-        incoming: level * mix,
-        outgoing: level * (1 - mix),
+        // A timed step needs both full images, even for snap keys on GO.
+        incoming: transition ? level : level * mix,
+        outgoing: transition ? level : level * (1 - mix),
       });
     }
     if (!buses.length) return;
@@ -408,41 +488,78 @@ export class ShowEngine {
 
   render(p: Playback) {
     this.frame.fxTime = p.fxTime ?? p.time;
-    const { show, previous, cue, mix, time } = p;
+    const { show, cue, mix, time } = p;
     this.stamp++;
     const bpm =
       p.choreographyBpm && Number.isFinite(p.choreographyBpm) && p.choreographyBpm > 0
         ? p.choreographyBpm
         : show.bpm;
     const layers = this.compile(p, p.audio, bpm);
-    const prev = previous && mix < 1 ? this.compile(p, p.audio, bpm, true) : undefined;
+    const fading = p.previous && mix < 1;
+    const recall = fading ? p.recall : undefined;
+    this.recalls.begin(recall);
+    // Two recalls can arrive inside one display interval. If no frame of
+    // this chain was submitted, continue from its original cue and clock.
+    const skipped =
+      recall?.interrupted && !this.recalls.frozen && recall.origin !== undefined
+        ? show.cues[recall.origin]
+        : undefined;
+    const previous = skipped ?? p.previous;
+    const outgoing = skipped ? { ...p, previous, previousAge: recall!.originAge + (p.cueAge ?? 0) } : p;
+    const prev = fading && !this.recalls.frozen ? this.compile(outgoing, p.audio, bpm, true) : undefined;
+    const transition = fading ? (cue.transition ?? (recall ? linearFade : undefined)) : undefined;
     const buses = this.compileExecutors(p, bpm);
     const graded = cue.balance || (prev && previous?.balance);
     // Reuse room for the largest fixture, regardless of bus count or rig size.
-    if (buses && this.mixBuffer.length < this.temp.length)
+    if ((buses || (transition && !recall)) && this.mixBuffer.length < this.temp.length)
       this.mixBuffer = new Float64Array(this.temp.length);
     for (const [l, entry] of this.tables) if (entry.stamp !== this.stamp) this.tables.delete(l);
-    for (const f of show.fixtures) {
+    const count = show.fixtures.length;
+    for (let ordinal = 0; ordinal < count; ordinal++) {
+      const f = show.fixtures[ordinal];
       const rgb = this.frame.rgb.get(f.id)!;
       const intensity =
         p.blackout || !f.enabled || (p.solo && p.solo !== f.group) ? 0 : show.master * show.levels[f.group];
-      if (!intensity) {
+      if (!intensity && !recall) {
         rgb.fill(0);
         continue;
       }
       const rank = this.ranks.get(f.id);
+      const held = recall && this.recalls.outgoing(f.id);
+      const capture = recall && this.recalls.capture(f);
+      const timing = transition && fixtureTiming(transition, mix, f, ordinal, count);
       const pose = (preview: boolean) => {
         if (!rank) return;
         const aim = targetPose(f, show.venue, rank, cue, layers, time, p.audio, preview);
-        if (!prev || !previous) return aim;
-        const from = targetPose(f, show.venue, rank, previous, prev, time, p.audio, preview);
-        return blendPose(f, from, aim, mix);
+        const from = held
+          ? preview
+            ? held.preview
+            : held.physical
+          : prev && previous && targetPose(f, show.venue, rank, previous, prev, time, p.audio, preview);
+        if (!from) return aim;
+        return blendPose(f, from, aim, timing?.position ?? mix, timing?.beam);
       };
       let preview = pose(true),
         physical = pose(false);
       const { maps } = this.spatial.get(f.id)!;
       const dest = this.mixBuffer;
-      if (graded) {
+      if (timing) {
+        const to = this.paint(layers, f, rgb, maps, this.front, cue.balance);
+        const from =
+          held ??
+          (this.paint(prev!, f, this.temp, maps, this.back, previous!.balance) ? this.back : undefined);
+        transitionPixels(capture?.bytes ?? dest, f.ledCount, to ? this.front : undefined, from, timing);
+        if (capture) {
+          capture.preview = preview;
+          capture.physical = physical;
+          if (!intensity) {
+            rgb.fill(0);
+            continue;
+          }
+          // Playback overlays can change independently or release on the GO.
+          if (buses) dest.set(capture.bytes);
+        }
+      } else if (graded) {
         // Apply both grades to complete looks before the cue transition.
         // Missing layers fade to black on the main bus, unlike a transparent
         // playback. Both scratch images can be reused as soon as this is mixed.
@@ -459,7 +576,7 @@ export class ShowEngine {
         if (buses) beginMix(dest, rgb, prev ? this.temp : undefined, mix);
       }
       if (buses) {
-        for (const { frame, layers, prev, incoming, outgoing } of buses) {
+        for (const { frame, layers, prev, incoming, outgoing, transition } of buses) {
           const to =
             incoming && this.paint(layers, f, this.stacked, maps, this.front, frame.cue.balance)
               ? incoming
@@ -469,7 +586,21 @@ export class ShowEngine {
               ? outgoing
               : 0;
           if (!to && !from) continue;
-          mixExecutor(dest, rgb.length, frame.blend, this.front, this.back, to, from);
+          const step = transition && fixtureTiming(transition, clamp(frame.mix), f, ordinal, count);
+          if (step) {
+            // Outside a step's mask, fade back to the lower bus. Multiplying
+            // by white and adding or taking HTP with black are transparent.
+            const through = frame.blend === 'replace' ? dest : frame.blend === 'multiply' ? 255 : 0;
+            transitionPixels(
+              this.stepImage.bytes,
+              f.ledCount,
+              to ? this.front : undefined,
+              from ? this.back : undefined,
+              step,
+              through,
+            );
+            mixExecutor(dest, rgb.length, frame.blend, this.stepImage, this.back, incoming, 0);
+          } else mixExecutor(dest, rgb.length, frame.blend, this.front, this.back, to, from);
           if (frame.motion && rank && preview && physical) {
             // Resolve both paths against their own lower-priority targets.
             // The final motor drive runs once, after all motion faders.
@@ -480,6 +611,19 @@ export class ShowEngine {
               const b = to
                 ? targetPose(f, show.venue, rank, frame.cue, layers, frame.time, p.audio, visual)
                 : undefined;
+              if (step) {
+                if (a && b) {
+                  const target = blendPose(f, a, b, step.position, step.beam);
+                  return incoming === 1 ? target : blendPose(f, base, target, incoming);
+                }
+                return blendPose(
+                  f,
+                  base,
+                  (a ?? b)!,
+                  incoming * (b ? step.position : 1 - step.position),
+                  incoming * (b ? step.beam : 1 - step.beam),
+                );
+              }
               const target = a && b ? blendPose(f, a, b, frame.mix) : (a ?? b)!;
               return to + from === 1 ? target : blendPose(f, base, target, to + from);
             };
@@ -487,8 +631,9 @@ export class ShowEngine {
             physical = move(physical, false);
           }
         }
-        finishMix(rgb, dest, intensity);
-      } else if (!graded && (prev || intensity !== 1)) {
+      }
+      if (timing || buses) finishMix(rgb, !buses && capture ? capture.bytes : dest, intensity);
+      else if (!graded && (prev || intensity !== 1)) {
         finishBase(rgb, prev ? this.temp : undefined, mix, intensity);
       }
       if (preview && physical) {
@@ -508,6 +653,9 @@ export class ShowEngine {
   ) {
     let bottom: RenderLayer | undefined;
     let stacked = false;
+    const runs = image && maps.runs && !layers.some((row) => row.field === 'stars') ? maps.runs : undefined;
+    const projected = runs?.maps ?? maps;
+    if (runs) out = image === this.front ? runs.front : runs.back;
     for (const row of layers) {
       if (!applies(row, f)) continue;
       if (!bottom) {
@@ -515,17 +663,17 @@ export class ShowEngine {
         continue;
       }
       if (!stacked) {
-        copyLayer(out, bottom, maps);
+        copyLayer(out, bottom, projected);
         stacked = true;
       }
-      compositeLayer(out, row, maps);
+      compositeLayer(out, row, projected);
     }
     if (!bottom) return false;
     if (image) {
       image.set(
         f,
         stacked ? out : bottom.overBlack,
-        stacked ? undefined : bottom.local ? maps.local : maps[bottom.field],
+        stacked ? runs?.indices : bottom.local ? maps.local : maps[bottom.field],
         balance,
       );
     } else if (!stacked) copyLayer(out, bottom, maps);

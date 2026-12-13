@@ -4,6 +4,7 @@ import { makeLayer } from './presets';
 import { harmony, hue, pigment, shift, type Rule } from './harmony';
 import { leadOf, scoreFigure } from './figures';
 import { motifParts } from './motif';
+import { scoreTiming } from './timingPlan';
 import type { Scene, Moment, SongMap } from './songScan';
 
 export const sceneNames = {
@@ -295,6 +296,7 @@ export function orchestrate(
   repeat = 0,
   length = 8,
   family?: number,
+  cueIndex = repeat,
 ): Cue {
   const scene = m.scene;
   const look = grade(concept.looks[chapters.indexOf(scene)], dir);
@@ -525,7 +527,7 @@ export function orchestrate(
       layer.choreography = scoreFigure(layer, scene, length, lead, family ?? repeat, depth);
     });
   }
-  return {
+  const cue: Cue = {
     name: look.name,
     time: m.time,
     id: uid(),
@@ -534,6 +536,10 @@ export function orchestrate(
     fade: m.time === 0 || isHit ? 0 : hush ? 0.13 : soft ? 1.45 : lift ? 0.45 : 0.67,
     notes: sceneNames[scene] + ' · ' + m.reason + '\n' + concept.title + ' · ' + concept.story,
   };
+  if (family !== undefined) cue.phraseFamily = family;
+  const timing = scoreTiming(cue, cueIndex);
+  if (Object.keys(timing).length) cue.transition = timing;
+  return cue;
 }
 export function stageMap(map: SongMap, concept: Concept, dir: Direction, available: StageGroupRole[]) {
   const counts = new Map<string, number>();
@@ -544,9 +550,8 @@ export function stageMap(map: SongMap, concept: Concept, dir: Direction, availab
     counts.set(m.scene, count + 1);
     const phrase = phrases[i];
     const length = (((map.moments[i + 1]?.time ?? map.duration) - m.time) * map.bpm) / 60;
-    const cue = orchestrate(m, concept, dir, available, phrase?.visit ?? count, length, phrase?.family);
+    const cue = orchestrate(m, concept, dir, available, phrase?.visit ?? count, length, phrase?.family, i);
     if (phrase) {
-      cue.phraseFamily = phrase.family;
       const lead = cue.layers[leadOf(cue)];
       const first = identities.get(phrase.family) ?? shift(lead.colors[1], (phrase.family * 67) % 360);
       identities.set(phrase.family, first);

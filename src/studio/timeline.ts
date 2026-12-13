@@ -41,7 +41,7 @@ export function timeline(s: Show, index: number, audio?: StudioAudio) {
   const clips = s.cues
     .map((c, i) => {
       const end = s.cues[i + 1]?.time ?? duration;
-      return `<button class="clip ${index === i ? 'selected' : ''}" data-cue="${i}" data-act="cue:${i}" style="--ink:${inks[i % inks.length]};width:${((end - c.time) * 100) / duration}%" title="${esc(c.name)} · ${clock(c.time)}">${i ? `<i data-trim="${i}" title="Drag to retime · Shift snaps to beats"></i>` : ''}<span>${pad(i + 1)}</span> ${esc(c.name)}</button>`;
+      return `<button class="clip ${index === i ? 'selected' : ''}" data-cue="${i}" data-act="cue:${i}" style="--ink:${inks[i % inks.length]};width:${((end - c.time) * 100) / duration}%" title="${esc(c.name)} · ${clock(c.time)}${c.fade && c.transition ? ' · Split timing · I' : ''}">${c.fade && c.transition ? `<em class="tm-ribbon" style="width:${Math.min(100, (c.fade * 100) / (end - c.time))}%"></em>` : ''}${i ? `<i data-trim="${i}" title="Drag to retime · Shift snaps to beats"></i>` : ''}<span>${pad(i + 1)}</span> ${esc(c.name)}</button>`;
     })
     .join('');
   const fx = s.effects

@@ -4,7 +4,7 @@ import { planSteps } from './showPlan';
 
 // The selector boundary must match cueCommands.selector exactly. A verb
 // inside a quoted name or an operator note is data, never another command.
-const allowed = /^cues?\s+(?:"[^"]+"|[^"\s]+)\s+(trigger|fade|rename|note)\s+.+$/i;
+const allowed = /^cues?\s+(?:"[^"]+"|[^"\s]+)\s+(trigger|fade|timing|rename|note)\s+.+$/i;
 
 export function applyStackDraft(original: Show, active: number, text: string): { show: Show; index: number } {
   if (!Number.isInteger(active) || !original.cues[active]) throw Error('Select a cue in the stack.');
@@ -15,7 +15,9 @@ export function applyStackDraft(original: Show, active: number, text: string): {
     try {
       const match = allowed.exec(line);
       if (!match || line.includes(';'))
-        throw Error('Use one cue trigger, fade, rename or note per line in the stack editor.');
+        throw Error(
+          'Use one cue trigger, fade, timing, rename or note command per line in the stack editor.',
+        );
       // "current" always means the cue selected when the draft was opened.
       const result = applyCueCommand(show, line, active, 0);
       if (result?.cueIndex === undefined) throw Error('Select a cue in the stack.');

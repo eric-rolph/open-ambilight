@@ -1,6 +1,7 @@
 import { validateLibrary, trimLibrary, validPoint, type LibraryEntry, type LibraryLinks } from './library';
 import type { Point } from './heads';
 import { validateChoreography, type Choreography } from './choreography';
+import { validateTransition, type Transition } from './transition';
 import { validateExecutors, scaleTake, type Executor, type TakeEvent } from './executors';
 import { validateBalance, type CueBalance } from './balance';
 import { type EffectClip, validateEffects, scaleEffects } from './fx';
@@ -182,6 +183,7 @@ export interface Cue {
   /** Song-specific match across repeated phrases. Remains stable when notes change. */
   phraseFamily?: number;
   trigger?: CueTrigger;
+  transition?: Transition;
   balance?: CueBalance;
   id: string;
   name: string;
@@ -309,6 +311,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
   if (!unique(s.cues)) throw Error('Duplicate or invalid cue ID.');
   s.cues.forEach((c, i) => {
     if (c.trigger !== undefined) validateTrigger(c.trigger);
+    if (c.transition !== undefined) validateTransition(c.transition);
     if (c.balance !== undefined) validateBalance(c.balance);
     if (
       c.phraseFamily !== undefined &&

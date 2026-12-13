@@ -4,6 +4,7 @@ Run after npm run build with Python Playwright and Chrome or Playwright WebKit.
     python scripts/smoke_gpu.py --viewport 1500x940 --seconds 4
     python scripts/smoke_gpu.py --screenshots work/stage --min-fps 50
     python scripts/smoke_gpu.py --amd-vulkan --viewport 1280x800 --dpr 2
+    python scripts/smoke_gpu.py --timing --amd-vulkan --viewport 1500x940
     python scripts/smoke_gpu.py --browser webkit --viewport 1280x800 --dpr 2
     python scripts/smoke_gpu.py --baseline
 
@@ -14,6 +15,7 @@ All samples use isolated profiles, loopback-only assets and muted rehearsal musi
 """
 
 import argparse
+import json
 import os
 from base64 import b64encode
 from functools import partial
@@ -27,6 +29,11 @@ from playwright.sync_api import sync_playwright
 
 DIST = Path(__file__).resolve().parents[1] / "dist"
 SHOWS = (("default", ""), ("festival", "?show=festival&at=39"))
+TIMING_CUES = (
+    {"index": 3, "name": "Crossing lines", "time": 15.0},
+    {"index": 13, "name": "A second voice", "time": 82.5},
+)
+FADE_SECONDS = 3.75
 
 # Retrieve the stage's own context, if present. A separate capability probe
 # is only useful for benchmarking the older Canvas 2D build.
@@ -42,19 +49,34 @@ RENDERER = """() => {
 
 # One in-page loop avoids round-trip latency and leaves screenshots, layout
 # queries and readbacks outside the measurement window.
-MEASURE = """({warmup, seconds}) => new Promise((resolve, reject) => {
+MEASURE = """({warmup, seconds, timing}) => new Promise((resolve, reject) => {
   const ready = performance.now() + warmup*1000;
   const limit = setTimeout(() => reject(Error('Animation timed out')), (warmup+seconds+15)*1000);
   const raf = [], render = [], reported = [];
   let start, last, firstCount, lastCount, lastRender, nextReport, startTime, cue;
+  let seek = !!timing;
   function sample(now) {
     if (now < ready) return requestAnimationFrame(sample);
+    if (seek) {
+      // Warmed the same look. Rewind it, then ignore the seek and first
+      // few frames before taking the counter baseline on the new clock.
+      document.querySelectorAll('#lanes .clip')[timing.index].click();
+      seek = false;
+      return requestAnimationFrame(sample);
+    }
     const badge = document.querySelector('#fps');
     const count = Number(badge.dataset.frames);
     if (start === undefined) {
-      start = lastRender = nextReport = now;
-      firstCount = lastCount = count;
       startTime = document.querySelector('#time').textContent;
+      if (timing) {
+        const [m,s] = startTime.split(':').map(Number);
+        if (60*m + s < timing.time + 0.15) return requestAnimationFrame(sample);
+      }
+      start = lastRender = nextReport = now;
+      // The rolling badge is refreshed once a second. Skip readings that
+      // could include frames submitted before the transition was sampled.
+      if (timing) nextReport += 2000;
+      firstCount = lastCount = count;
       cue = document.querySelector('#lanes .clip.selected')?.title;
     } else {
       raf.push(now-last);
@@ -74,6 +96,7 @@ MEASURE = """({warmup, seconds}) => new Promise((resolve, reject) => {
     if (now-start < seconds*1000) return requestAnimationFrame(sample);
     clearTimeout(limit);
     resolve({raf,render,reported,cue,startTime,endTime:document.querySelector('#time').textContent,
+      endCue:document.querySelector('#lanes .clip.selected')?.title,
       title:badge.title, elapsed:(now-start)/1000,
       frames:Number.isFinite(count-firstCount) ? count-firstCount : null});
   }
@@ -109,6 +132,31 @@ def require(condition, message):
 
 def p95(samples):
     return sorted(samples)[ceil(0.95 * len(samples)) - 1]
+
+
+def verify_timing_show(page):
+    # Check the actual show. A cue can stay selected well after its fade.
+    with page.expect_download() as draft:
+        page.locator("#cm-download").click()
+    show = json.loads(draft.value.path().read_text(encoding="utf-8-sig"))
+    require(len(show["fixtures"]) == 400, "Expected the 400-fixture timing study")
+    for target in TIMING_CUES:
+        cue = show["cues"][target["index"]]
+        require(cue["name"] == target["name"] and cue["time"] == target["time"]
+                and cue["fade"] == FADE_SECONDS and cue.get("transition", {}).get("stagger"),
+                f"Expected an active {FADE_SECONDS}s wave on {target['name']}")
+
+
+def verify_timing_window(data, target):
+    def age(clock):
+        minutes, seconds = clock.split(":")
+        return 60 * int(minutes) + float(seconds) - target["time"]
+
+    start, end = age(data["startTime"]), age(data["endTime"])
+    require(data["cue"].startswith(target["name"]) and data["endCue"] == data["cue"],
+            f"Expected {target['name']} throughout, got {data['cue']} to {data['endCue']}")
+    require(0.14 <= start < end < FADE_SECONDS and abs(end - start - data["elapsed"]) < 0.1,
+            f"Sample left the active fade or playback drifted: {data['startTime']}-{data['endTime']}")
 
 
 def picture(page, name, gpu, directory):
@@ -151,7 +199,9 @@ def run_show(browser, site, name, query, args):
     page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
     try:
         page.goto(site + query)
-        if name == "motion":
+        if name == "timing":
+            verify_timing_show(page)
+        if name in ("motion", "timing"):
             page.locator('#cm-close').click()
             page.locator('dialog.cm-dialog').wait_for(state="hidden")
             page.locator('[data-act="play"]:visible').first.click()
@@ -183,16 +233,22 @@ def run_show(browser, site, name, query, args):
                 page.wait_for_function("() => +document.querySelector('#fps').dataset.frames >= 3")
             page.wait_for_function("() => /[0-9]+ fps/.test(document.querySelector('#fps').textContent)")
         first = first_cue = None
-        for phase in ("opening", "finale"):
-            if phase == "finale":
+        for index, phase in enumerate(("opening", "finale")):
+            target = TIMING_CUES[index] if name == "timing" else None
+            if target:
+                phase = f"cue-{target['index'] + 1:02d}"
+                page.locator("#lanes .clip").nth(target["index"]).click()
+            elif phase == "finale":
                 clips = page.locator("#lanes .clip")
                 # The final touring cue lasts less than the default warmup.
                 # Use the wide second drop clip to avoid a short clip's trim handle.
                 (clips.nth(17) if name in ("touring", "motion") else clips.last).click()
-            data = page.evaluate(MEASURE, {"seconds": args.seconds, "warmup": args.warmup})
+            data = page.evaluate(MEASURE, {"seconds": args.seconds, "warmup": args.warmup, "timing": target})
             label = f"{name}-{phase}"
             require(data["startTime"] != data["endTime"] and data["reported"], f"{label}: playback stalled")
             require(data["cue"] and data["cue"] != first_cue, f"{label}: expected a different active cue")
+            if target:
+                verify_timing_window(data, target)
             if name in ("touring", "motion") and args.warmup == 5.1:
                 target = "Electric dawn" if phase == "opening" else "Gold release"
                 require(data["cue"].startswith(target), f"Expected {target}, found {data['cue']}")
@@ -239,11 +295,12 @@ def main():
                         help="Use installed Chrome or Playwright WebKit")
     parser.add_argument("--viewport", type=viewport, default="1500x940")
     parser.add_argument("--dpr", type=float, default=1, help="Device pixel ratio, e.g. 2 on a Retina display")
-    parser.add_argument("--seconds", type=float, default=3.5, help="Measurement period per cue")
+    parser.add_argument("--seconds", type=float, help="Seconds per cue (3.5 by default, 3.2 for --timing)")
     parser.add_argument("--warmup", type=float, default=5.1, help="Unmeasured seconds before each sample")
     parser.add_argument("--screenshots", type=Path, metavar="DIR", help="Save stage-only and full PNGs")
     scenes = parser.add_mutually_exclusive_group()
     scenes.add_argument("--motion", action="store_true", help="Benchmark the 400-fixture choreography show")
+    scenes.add_argument("--timing", action="store_true", help="Measure two active 400-fixture split fades")
     scenes.add_argument("--touring", action="store_true", help="Benchmark the 400-fixture touring patch only")
     parser.add_argument("--baseline", action="store_true", help="Permit a legacy 2D canvas or missing counter")
     devices = parser.add_mutually_exclusive_group()
@@ -252,6 +309,10 @@ def main():
                          help="Use only the AMD Vulkan driver in this isolated Windows Chrome process")
     parser.add_argument("--min-fps", type=float, default=0)
     args = parser.parse_args()
+    if args.seconds is None:
+        args.seconds = 3.2 if args.timing else 3.5
+    if args.timing and not 2.1 <= args.seconds <= 3.2:
+        parser.error("Use 2.1–3.2 seconds for an active split fade with independent badge telemetry.")
     if args.amd_vulkan and (os.name != "nt" or args.browser != "chrome"):
         parser.error("AMD Vulkan selection requires Windows Chrome.")
     if not 0 < args.dpr <= 4:
@@ -284,6 +345,8 @@ def main():
                 shows = (("touring", "?show=patch&at=40"),) if args.touring else SHOWS
                 if args.motion:
                     shows = (("motion", "?show=motion&at=40"),)
+                if args.timing:
+                    shows = (("timing", "?show=timing&cue=4"),)
                 for name, query in shows:
                     run_show(browser, f"http://127.0.0.1:{server.server_port}/", name, query, args)
             finally:

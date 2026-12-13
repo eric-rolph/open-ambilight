@@ -2,7 +2,7 @@ import '@fontsource-variable/inter';
 import './studio.css';
 import './director.css';
 import { StackCapture } from './stackCapture';
-import { CueStack } from './cueStack';
+import { CueStack, nextRecall, type Recall } from './cueStack';
 import { createStackDemo } from './stackRecipes';
 import { openStackEditor, stackPanel, stackMini, syncStack } from './stackPanel';
 import { cameraAngles } from './gpu/camera';
@@ -63,6 +63,8 @@ import { scaleTake } from './executors';
 import { PlaybackRack, auditionExecutor, isolatedExecutor } from './executorRuntime';
 import { scaleEffects } from './fx';
 import { songGrid, snapBeat, restoreSongGrid, savedTiming, matchesRecording } from './songTiming';
+import { openTiming } from './timingPanel';
+import { timingStudy } from './timingDesk';
 import { openChoreography } from './motionPanel';
 import { motionExample } from './motionEdit';
 import { openPatchStudio } from './patchPanel';
@@ -152,13 +154,14 @@ const options = new URLSearchParams(location.search);
 const exampleType = options.get('show');
 const variation =
   exampleType === 'copper' || exampleType === 'glacial' ? nightfallStudies[exampleType] : undefined;
+const timingExample = exampleType === 'timing';
 const motionStudy = exampleType === 'motion';
 const patchExample = exampleType === 'patch';
 const balanceExample = exampleType === 'balance';
 const tourExample = exampleType === 'tour';
 const stackExample = exampleType === 'stack';
 const stackRig =
-  (stackExample || balanceExample || motionStudy) && options.get('rig') === 'strip'
+  (stackExample || balanceExample || motionStudy || timingExample) && options.get('rig') === 'strip'
     ? 'strip120'
     : stackExample && options.get('rig') === 'festival'
       ? 'amphitheatre'
@@ -168,6 +171,7 @@ const paletteDemo = exampleType === 'palettes' || !!variation || setExample;
 const deskExample = exampleType === 'desk';
 const festival =
   motionStudy ||
+  timingExample ||
   patchExample ||
   balanceExample ||
   tourExample ||
@@ -190,6 +194,10 @@ function boot(study = false) {
   } catch {
     toast('The previous show could not be loaded. Starting in preview.', 6000);
   }
+  if (timingExample)
+    return timingStudy(
+      stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show),
+    );
   if (motionStudy)
     return motionExample(
       stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show),
@@ -299,6 +307,7 @@ let selected = '',
   follow = true,
   blackout = false,
   solo: StageGroupRole | undefined;
+let manualRecall: Recall | undefined;
 let previous: Cue | undefined,
   fadeStart = 0,
   calledAge = 0,
@@ -315,6 +324,7 @@ const active = () => cue().layers[layerIndex]!;
 const selectedFixture = () => s.fixtures.find((f) => f.id === selected);
 const locked = () => Boolean(connection || connecting || deskInput.active);
 let stack: CueStack | undefined;
+let run: SetRun | undefined;
 const calls = new StackCapture();
 let chase: MidiChase | undefined;
 let msc: { device: number; list: string; since: number } | undefined;
@@ -322,6 +332,8 @@ const trackTime = () => (chase ? chase.position(s.duration) : (audio.time / audi
 const playAt = (t: number) => audio.seek((t / s.duration) * audio.duration);
 const val = (key: string) => dialog.querySelector<HTMLInputElement>(`[data-key="${key}"]`)!.value;
 const playbacks = new PlaybackDesk({
+  setTakes: () => run?.replayTakes ?? false,
+  stopSetTakes: () => run?.stopTakes(),
   show: () => s,
   cue: () => looks.overlay(cue()),
   time: trackTime,
@@ -916,10 +928,11 @@ function fire(index: number, manual = false) {
   if (chase) manual = true;
   previous = manual ? cue() : undefined;
   const timestamp = performance.now();
-  calledAge =
-    !follow && calledCue === cue().id
-      ? (timestamp - fadeStart) / 1000
-      : Math.max(0, trackTime() - cue().time);
+  const recalled = !follow && calledCue === cue().id;
+  calledAge = recalled ? (timestamp - fadeStart) / 1000 : Math.max(0, trackTime() - cue().time);
+  manualRecall = manual
+    ? nextRecall(recalled && calledAge < cue().fade ? manualRecall : undefined, current, calledAge)
+    : undefined;
   fadeStart = timestamp;
   calledCue = manual ? s.cues[target].id : '';
   // Keep round trips through the track duration on the selected side of a cue boundary.
@@ -1603,7 +1616,8 @@ function assistantStage(now: number, t: number) {
   if (balancedPreview && running) rendered(now);
 }
 function editProduction(
-  task: 'motion' | 'patchStudio' | 'balance' | 'tour' | 'fx' | 'buildSet' | 'packages' | 'palettes',
+  task:
+    'timing' | 'motion' | 'patchStudio' | 'balance' | 'tour' | 'fx' | 'buildSet' | 'packages' | 'palettes',
   paletteIndex?: number,
 ) {
   notLive();
@@ -1612,7 +1626,11 @@ function editProduction(
   if (auditionPlan) return;
   const source = director;
   if (
-    (task === 'tour' || task === 'motion' || task === 'patchStudio' || task === 'balance') &&
+    (task === 'tour' ||
+      task === 'motion' ||
+      task === 'timing' ||
+      task === 'patchStudio' ||
+      task === 'balance') &&
     (source?.live || msc || audio.loading)
   )
     throw Error('Finish loading audio, keep the live cues and stop MIDI Show Control before editing.');
@@ -1690,21 +1708,23 @@ function editProduction(
     commit(true, true);
     if (history.saved)
       toast(
-        task === 'motion'
-          ? 'Choreography saved · Undo restores the previous score'
-          : task === 'patchStudio'
-            ? 'Patch applied · Review before connecting. Undo restores the original rig.'
-            : task === 'balance'
-              ? 'Cue balance saved · Undo restores the previous looks'
-              : task === 'tour'
-                ? 'Rig transferred · review the patch and focus before connecting. Undo restores the source.'
-                : task === 'palettes'
-                  ? 'Saved palettes with Director cues'
-                  : task === 'fx'
-                    ? 'Effects timeline saved · preview only'
-                    : task === 'buildSet'
-                      ? 'Set saved'
-                      : 'Package imported · review the patch before connecting',
+        task === 'timing'
+          ? 'Cue timing saved · Undo restores the previous fades'
+          : task === 'motion'
+            ? 'Choreography saved · Undo restores the previous score'
+            : task === 'patchStudio'
+              ? 'Patch applied · Review before connecting. Undo restores the original rig.'
+              : task === 'balance'
+                ? 'Cue balance saved · Undo restores the previous looks'
+                : task === 'tour'
+                  ? 'Rig transferred · review the patch and focus before connecting. Undo restores the source.'
+                  : task === 'palettes'
+                    ? 'Saved palettes with Director cues'
+                    : task === 'fx'
+                      ? 'Effects timeline saved · preview only'
+                      : task === 'buildSet'
+                        ? 'Set saved'
+                        : 'Package imported · review the patch before connecting',
       );
   };
   if (task === 'palettes') {
@@ -1741,7 +1761,13 @@ function editProduction(
     );
     return;
   }
-  if (task === 'tour' || task === 'motion' || task === 'patchStudio' || task === 'balance') {
+  if (
+    task === 'tour' ||
+    task === 'motion' ||
+    task === 'timing' ||
+    task === 'patchStudio' ||
+    task === 'balance'
+  ) {
     if (audio.seekable) audio.pause();
     if (task === 'patchStudio') return openPatchStudio(base, (next) => apply(next));
     const trackSettings = {
@@ -1753,6 +1779,26 @@ function editProduction(
       title: audio.title,
     };
     const index = source ? cueAt(base.cues, at) : current;
+    if (task === 'timing') {
+      const selectedIndex = paletteIndex !== undefined && base.cues[paletteIndex] ? paletteIndex : index;
+      return previewDesk(
+        openTiming(
+          base,
+          selectedIndex,
+          (next, i) => {
+            apply(next);
+            if (!audio.playing && audio.seekable) {
+              playAt(next.cues[i].time);
+              audio.pause();
+              current = i;
+              layerIndex = 0;
+              render();
+            }
+          },
+          trackSettings,
+        ),
+      );
+    }
     if (task === 'motion') {
       const selectedIndex = paletteIndex !== undefined && base.cues[paletteIndex] ? paletteIndex : index;
       return previewDesk(
@@ -2024,7 +2070,6 @@ let setList: SetList | undefined,
   setIndex = 0,
   setOpening = false;
 let setStorageUnavailable = false;
-let run: SetRun | undefined;
 let resumeProject: (() => void) | undefined;
 const setKey = projectKey + '-running-order';
 function exampleSet() {
@@ -2103,12 +2148,12 @@ async function editList() {
             setList = list;
             setIndex = i;
           },
-          start: (list, i, player, live) => {
+          start: (list, i, player, live, replayTakes) => {
             setEditable();
             if (s !== base || audio !== pausedAudio) throw Error('The project changed. Reopen the set list.');
             setList = list;
             setIndex = i;
-            if (live) startRun(list, i, player);
+            if (live) startRun(list, i, player, replayTakes);
             else {
               pausedAudio.dispose();
               audio = player;
@@ -2137,11 +2182,12 @@ async function editList() {
     setOpening = false;
   }
 }
-function startRun(list: SetList, index: number, player: StudioAudio) {
+function startRun(list: SetList, index: number, player: StudioAudio, replayTakes = false) {
   const project = { audio, s, mode, current, selected, layerIndex, follow, solo, expanded };
   const report = (msg: unknown) => toast(msg, 5600);
   let first = true;
   const session = new SetRun(list, index, player, {
+    replayTakes,
     warn: report,
     draw: () => {
       if (run === session) header();
@@ -2315,6 +2361,7 @@ async function act(action: string) {
       'tour',
       'patchStudio',
       'motion',
+      'timing',
       'balance',
       'stackEdit',
       'setlist',
@@ -2401,6 +2448,11 @@ async function act(action: string) {
     case 'tourDemo':
       notLive();
       return location.assign('./?show=tour');
+    case 'timingDemo':
+      notLive();
+      return location.assign('./?show=timing&cue=4');
+    case 'timing':
+      return editProduction('timing', v ? i : undefined);
     case 'motion':
     case 'patchStudio':
     case 'balance':
@@ -3275,6 +3327,7 @@ document.addEventListener('keydown', (e) => {
             m: 'balance',
             u: 'patchStudio',
             j: 'motion',
+            i: 'timing',
             e: 'fx',
             '?': 'help',
           } as Record<string, string>
@@ -3577,6 +3630,10 @@ function tick(now: number) {
           : -1
         : (director?.seconds ?? t),
       choreographyBpm: director?.bpm,
+      recall:
+        comparison || director
+          ? undefined
+          : (stack?.recall ?? (!follow && calledCue === target.id ? manualRecall : undefined)),
       cueAge:
         stack?.age ??
         director?.age ??
@@ -3647,7 +3704,11 @@ if (example) {
   }
 }
 if (location.hash === '#director') switchMode('conduct');
-else if (motionStudy && !autoBenchmark) {
+else if (timingExample && !autoBenchmark) {
+  render();
+  const requested = Number(options.get('cue') ?? 4) - 1;
+  safe(() => editProduction('timing', Number.isInteger(requested) && s.cues[requested] ? requested : 0));
+} else if (motionStudy && !autoBenchmark) {
   render();
   const requested = Number(options.get('cue') ?? 9) - 1;
   safe(() => editProduction('motion', Number.isInteger(requested) && s.cues[requested] ? requested : 0));

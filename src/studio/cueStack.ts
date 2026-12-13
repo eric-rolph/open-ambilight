@@ -7,6 +7,23 @@ const stallMs = 5000;
 // a microsecond. Do not defer an exact deadline to the next display frame.
 const tolerance = 1e-6;
 
+/** One identity per successful GO, even if the operator repeats the cue.
+ * Interrupted fades stay in the same chain, without retaining the history. */
+export type Recall = Readonly<{
+  chain: symbol;
+  interrupted: boolean;
+  origin?: number;
+  originAge: number;
+}>;
+export function nextRecall(prior?: Recall, origin?: number, age = 0): Recall {
+  return {
+    chain: prior?.chain ?? Symbol(),
+    interrupted: !!prior,
+    origin: prior?.origin ?? origin,
+    originAge: (prior?.originAge ?? 0) + age,
+  };
+}
+
 /**
  * A live stack is a snapshot of the cue timings. It never seeks the timeline.
  * Host timestamps are monotonic milliseconds. All exposed times are seconds.
@@ -18,6 +35,7 @@ export class CueStack {
   private standby: number;
   private outgoing = -1;
   private outgoingAge = 0;
+  private token = nextRecall();
   private delay?: CueTrigger;
   private state: 'Ready' | 'Loaded' | 'Manual' | 'Held' = 'Ready';
   private last?: number;
@@ -54,6 +72,9 @@ export class CueStack {
   }
   get previousAge() {
     return this.outgoingAge + this.elapsed;
+  }
+  get recall() {
+    return this.token;
   }
   get mix() {
     return this.elapsed + tolerance >= this.fade ? 1 : this.elapsed / this.fade;
@@ -166,6 +187,7 @@ export class CueStack {
     // checking its canceled trigger or adding time spent paused or suspended.
     if (!this.paused && this.last !== undefined && nowMs - this.last <= stallMs)
       this.advance(nowMs - this.last);
+    this.token = nextRecall(this.mix < 1 ? this.token : undefined, this.index, this.elapsed);
     this.outgoing = this.index;
     this.outgoingAge = this.elapsed;
     this.index = index;
