@@ -23,6 +23,7 @@ type Preview = {
   executorStep?: number;
   isolatedStep?: boolean;
   balancedPreview?: boolean;
+  previewHeads?: ReadonlySet<string>;
   followMusic?: boolean;
   replayTake?: boolean;
   music?: import('../types').AudioAnalysisFrame;

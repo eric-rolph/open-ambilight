@@ -95,6 +95,8 @@ import { songGrid, snapBeat, restoreSongGrid, savedTiming, matchesRecording } fr
 import { openTiming } from './timingPanel';
 import { timingStudy } from './timingDesk';
 import { openChoreography } from './motionPanel';
+import { openPaths, readPathProbe } from './pathPanel';
+import { festivalPaths, type PathCapture } from './pathEdit';
 import { motionExample } from './motionEdit';
 import { openPatchStudio } from './patchPanel';
 import { packageDemo } from './patchDesk';
@@ -198,6 +200,7 @@ const individualExample = exampleType === 'individual';
 const markExample = exampleType === 'marks';
 let followSpot: ReturnType<typeof openFollow> | undefined;
 const followExample = exampleType === 'followspot';
+const pathExample = exampleType === 'paths';
 const motorExample = exampleType === 'travel';
 const refExample = exampleType === 'reference' || motorExample;
 const film = filmKey(options.get('study'));
@@ -215,7 +218,7 @@ const stackRig =
   (stackExample || balanceExample || motionStudy || timingExample || syncExample || arcExample) &&
   options.get('rig') === 'strip'
     ? 'strip120'
-    : stackExample && options.get('rig') === 'festival'
+    : (stackExample || pathExample) && options.get('rig') === 'festival'
       ? 'amphitheatre'
       : 'sandstone';
 const setExample = exampleType === 'setlist';
@@ -223,6 +226,7 @@ const paletteDemo = exampleType === 'palettes' || !!variation || setExample;
 const deskExample = exampleType === 'desk';
 const festival =
   followExample ||
+  pathExample ||
   beamExample ||
   arcExample ||
   motionStudy ||
@@ -253,10 +257,15 @@ const projectKey = autoBenchmark
           ? ''
           : '-' + stackRig)
     : storeKey;
+let restoredPathExample = false;
 function boot(study = false) {
   try {
     const saved = localStorage.getItem(projectKey);
-    if (saved && !study) return validateShow(JSON.parse(saved));
+    if (saved && !study) {
+      const loaded = validateShow(JSON.parse(saved));
+      if (pathExample) restoredPathExample = true;
+      return loaded;
+    }
   } catch {
     toast('The previous show could not be loaded. Starting in preview.', 6000);
   }
@@ -274,6 +283,7 @@ function boot(study = false) {
   }
   if (syncExample)
     return syncStudy(stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show));
+  if (pathExample && options.get('rig') !== 'festival') return createShow('arena');
   if (followExample) {
     const rig = createShow('arena');
     rig.fixtures.forEach((f,i) => (f.id = 'follow-demo-' + (i+1)));
@@ -316,6 +326,7 @@ function boot(study = false) {
       },
       groups,
     );
+    if (pathExample) return validateShow(festivalPaths(rig));
     if (beamExample) {
       const demo = packageDemo(rig);
       demo.name = frameExample ? 'Nightfall · Cut light' : 'Nightfall · Open sky';
@@ -1776,6 +1787,7 @@ function assistantStage(now: number, t: number) {
     followMusic,
     replayTake,
     music: previewMusic,
+    previewHeads,
     demo: demoPreview,
   } = auditionPlan!(now, relative);
   // A balance edit changes only grade objects. Keep the scene buffers and the
@@ -1848,8 +1860,11 @@ function assistantStage(now: number, t: number) {
     audio: music,
     blackout,
   });
+  // Isolation is a display filter on the private rehearsal frame.
+  if (previewHeads) for (const [id, color] of f.rgb) if (!previewHeads.has(id)) color.fill(0);
   scene.render(show, f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0);
   if (dialog.classList.contains('rf-dialog')) readReferencePreview(show, at, blackout);
+  if (dialog.classList.contains('fp-dialog')) readPathProbe(f, blackout, scene.gpu.active);
   if (fixture >= 0 && dialog.classList.contains('mk-dialog')) readMarkProbe(show, fixture, f, blackout);
   if (fixture >= 0 && dialog.classList.contains('tm-dialog')) readTimingProbe(show, fixture, f, blackout);
   if (balancedPreview && running) {
@@ -1875,6 +1890,7 @@ function editProduction(
     | 'marks'
     | 'reference'
     | 'motion'
+    | 'paths'
     | 'patchStudio'
     | 'balance'
     | 'tour'
@@ -1886,6 +1902,7 @@ function editProduction(
   initialOptic?: 'iris' | 'frost',
   timingIds?: string[],
   checkMotors = false,
+  capture?: PathCapture,
 ) {
   notLive();
   if (chase) throw Error('Stop timecode chase before editing the production.');
@@ -1894,7 +1911,7 @@ function editProduction(
   const source = director;
   if (
     (task === 'tour' ||
-      task === 'motion' ||
+      (task === 'motion' || task === 'paths') ||
       task === 'arc' ||
       task === 'sync' ||
       task === 'marks' ||
@@ -1996,6 +2013,8 @@ function editProduction(
               ? 'Move in black saved · Undo restores the previous marks'
               : task === 'timing'
                 ? 'Cue timing saved · Undo restores the previous fades'
+                : task === 'paths'
+                  ? 'Focus paths applied · Undo restores the previous movement'
                 : task === 'motion'
                   ? 'Choreography saved · Undo restores the previous score'
                   : task === 'patchStudio'
@@ -2049,7 +2068,7 @@ function editProduction(
   }
   if (
     task === 'tour' ||
-    task === 'motion' ||
+    (task === 'motion' || task === 'paths') ||
     task === 'arc' ||
     task === 'sync' ||
     task === 'marks' ||
@@ -2155,6 +2174,22 @@ function editProduction(
           trackSettings,
           checkMotors ? 'travel' : targets ?? (individualExample || (base.cues[selectedIndex].transition?.parts ? 'parts' : false)),
         ),
+      );
+    }
+    if (task === 'paths') {
+      const target = paletteIndex !== undefined && base.cues[paletteIndex] ? paletteIndex : index;
+      return previewDesk(
+        openPaths(base, target, source ? undefined : layerIndex, (next, i, j) => {
+          apply(next);
+          if (!audio.playing && audio.seekable) {
+            playAt(next.cues[i].time);
+            audio.pause();
+            current = i;
+            layerIndex = j;
+            render();
+          }
+        }, { ...trackSettings, demo: audio.source === 'demo' && !audio.silentClock }, capture,
+        pathExample && !restoredPathExample && paletteIndex !== undefined && !capture),
       );
     }
     if (task === 'motion') {
@@ -2738,6 +2773,7 @@ async function act(action: string) {
       'timing',
       'motorAudit',
       'followSpot',
+      'paths',
       'marks',
       'reference',
       'balance',
@@ -2888,6 +2924,14 @@ async function act(action: string) {
         blackout: () => blackout,
         black: performBlackout,
         close: () => { scene.view = originalView; followSpot = undefined; dirty = true; },
+        editPath: (path, ids) => safe(() => {
+          try {
+            editProduction('paths', undefined, undefined, undefined, false, { path, ids });
+          } catch (error) {
+            download('Followspot path.json', JSON.stringify({ format: 'open-ambilight/focus-path/1', path }, null, 2));
+            throw Error(String(error instanceof Error ? error.message : error) + ' The take was exported to JSON.');
+          }
+        }),
       });
       return;
     }
@@ -2895,6 +2939,8 @@ async function act(action: string) {
       return editProduction('timing', undefined, undefined, undefined, true);
     case 'timing':
       return editProduction('timing', v ? i : undefined);
+    case 'paths':
+      return editProduction('paths');
     case 'motion':
       return editProduction('motion', undefined, v === 'iris' || v === 'frost' ? v : undefined);
     case 'patchStudio':
@@ -4138,7 +4184,7 @@ function tick(now: number) {
       !director &&
       !follow &&
       calledCue === cue().id &&
-      (engine.marking || cue().layers.some((l) => l.choreography))) ||
+      (engine.marking || cue().layers.some((l) => l.choreography || l.focusPath?.active))) ||
     audio.playing ||
     chase ||
     executors?.length ||
@@ -4332,7 +4378,11 @@ if (example) {
           );
   }
 }
-if (followExample && !autoBenchmark) {
+if (pathExample && !autoBenchmark) {
+  render();
+  const requested = Number(options.get('cue') ?? 1) - 1;
+  safe(() => editProduction('paths', Number.isInteger(requested) && s.cues[requested] ? requested : 0));
+} else if (followExample && !autoBenchmark) {
   render();
   safe(() => act('followSpot'));
 } else if (frameExample && options.get('edit') === '1' && !autoBenchmark) {

@@ -49,6 +49,14 @@ const groups: { name: string; items: Command[] }[] = [
         'ai film clip study compare match concert red rocks broadway theatre',
       ],
       [
+        'paths',
+        'ChartSpline',
+        'Focus paths',
+        'Draw a crossing or edit a Followspot take',
+        '',
+        'blocking trajectory pan tilt marks performer path tracking position ai',
+      ],
+      [
         'motion',
         'Activity',
         'Choreography',
@@ -322,7 +330,7 @@ function phaseGroups(key: Phase) {
     ],
     program: [
       ['01 · Create', 'models', 'conduct', 'assist', 'arc', 'reference'],
-      ['02 · Refine', 'palettes', 'motion', 'balance', 'fx', 'media'],
+      ['02 · Refine', 'palettes', 'motion', 'paths', 'balance', 'fx', 'media'],
       ['03 · Rehearse', 'sync', 'timing', 'motorAudit', 'followSpot', 'marks', 'stackEdit', 'setlist', 'changes'],
     ],
     prep: [

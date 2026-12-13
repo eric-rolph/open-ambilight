@@ -118,6 +118,7 @@ export function layerPanel(
       <div class="swatches">${l.colors.map((v, i) => `<input type="color" aria-label="Color ${i + 1}" data-key="color.${i}" value="${v}">`).join('')}${btn('palette', 'Grid2x2', '', 'Choose palette', 'box')}</div>
       ${range('layer.level', l.level, 'Intensity')}
       ${btn('fixtureTime', 'Rows3', 'Time these fixtures', 'Edit incoming cue timing for every fixture in this layer', 'box')}
+      ${canMark || l.focusPath ? btn('paths', 'ChartSpline', l.focusPath ? 'Focus path · ' + l.focusPath.keys.length + ' keys' + (l.focusPath.active ? '' : ' · Off') : 'Draw focus path', 'Draw or direct movement between stage marks', 'box') : ''}
       ${canMark ? btn('fixtureMark', 'Spotlight', 'Move in black', 'Prepare these fixtures while dark', 'box') : ''}
       ${l.effect !== 'solid' ? range('layer.speed', l.speed, 'Speed', 4, '×', 0, 0.05) + range('layer.spread', l.spread, 'Spread') : ''}
       <div class="labelrow">Blend mode ${select('layer.blend', blends, l.blend, 'Blend mode')}</div>
@@ -125,7 +126,7 @@ export function layerPanel(
     <details class="optics" ${(l.movement && l.movement !== 'auto') || l.gobo || l.zoom || l.iris !== undefined || l.frost !== undefined || l.framing ? 'open' : ''}>
       <summary>${icon('Spotlight')} Movement & optics</summary>
       <div class="props">
-        <small>House paths preview audience beams. DMX holds the rig focus.</small>
+        <small>${l.focusPath?.active ? 'Focus path is active. Disable it in Focus paths to use regular movement.' : 'House paths preview audience beams. DMX holds the rig focus.'}</small>
         ${field('Path', select('layer.movement', moves, l.movement ?? 'auto', 'Movement path'))}
         ${range('layer.travel', l.travel ?? 0.65, 'Travel')}
         ${range('layer.phase', l.phase ?? 0.55, 'Phase spread')}
