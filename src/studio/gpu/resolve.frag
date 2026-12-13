@@ -2,7 +2,7 @@ in vec2 uv;
 out vec4 pixel;
 uniform sampler2D uBase,uGeometry,uDepth,uLight;
 uniform bool uRock,uBlack;
-uniform vec3 uAmbient;
+uniform vec3 uAmbient,uSpillLeft,uSpillRight;
 uniform int uSteps;
 uniform float uExposure,uLightScale,uReflection;
 
@@ -115,8 +115,22 @@ void main() {
         c=diffuse*(.42+.34*key)+uAmbient*(.008+.024*key);
     }else if(m==5){
         float rim=sq(trim)*(.12+.88*sat(-n.y));
-        c=diffuse*.34+vec3(.001,.001,.002)+uAmbient*(.001+rim*.29);
-        light*=.15;
+        c=diffuse*.34+vec3(.001,.001,.002);
+        if(pos.z<0.) {
+            // Backlit shoulders catch the color of the nearest side of the rig.
+            // Keep heads in silhouette, with spill falling away into the pit.
+            float side=smoothstep(.07,.93,pos.x/uSize.x);
+            vec3 spill=mix(uSpillLeft,uSpillRight,side)+.13*uAmbient;
+            float distanceToStage=abs(pos.z)/uSize.z;
+            float height=1.-smoothstep(.99,1.12,pos.y/uSize.y);
+            float crown=sat(-n.y)*(.35+.65*trim);
+            float edgeLight=(rim*.61+crown*.088+.003)*height/(1.+1.15*distanceToStage);
+            c+=spill*edgeLight;
+            light*=.22;
+        }else {
+            c+=uAmbient*(.001+rim*.29);
+            light*=.15;
+        }
     }else if(m==7)c=diffuse*(uBlack?.03:.55);
     else c=diffuse*(uBlack?0.:m==9?6.1:2.35)+vec3(.0015);
     if(uSteps>=12 && (m==1||m==3||m==6)){

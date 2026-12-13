@@ -330,8 +330,7 @@ export function orchestrate(
     wants.concat(others).find((g) => others.includes(g) && !avoid.includes(g));
   const wing = next(['truss', 'wings', 'floor']);
   const rim = next(['rim', 'center', 'ambient'], wing ? [wing] : []);
-  // Program the optics in phrases. Keep movement on Follow effect so an
-  // operator's stored focus or the rig's rock wash can still take precedence.
+  // Build the musical vocabulary before assigning each aerial bank.
   const travel = hush ? 0 : lift ? 0.32 : isHit ? 0.92 : soft ? 0.27 : 0.62;
   const phase = hush ? 0 : lift ? 0.16 : isHit ? (repeat % 2 ? 0.8 : 0.4) : soft ? 0.7 : 0.52;
   const width = hush ? 3 : lift ? 5 : scene === 'finale' ? 15 : isHit ? 11 : soft ? 18 : 8;
@@ -374,7 +373,9 @@ export function orchestrate(
         amount,
         blend,
         spread: clamp(spread),
-        travel: clamp(travel * (target === front ? 1 : 0.86) * (0.9 + 0.2 * m.energy) * Math.min(1, dir.motion)),
+        travel: clamp(
+          travel * (target === front ? 1 : 0.86) * (0.9 + 0.2 * m.energy) * Math.min(1, dir.motion),
+        ),
         phase: clamp(phase + (target === front || hush ? 0 : 0.09)),
         zoom: clamp(width * (target === 'wings' ? 1.3 : target === 'floor' ? 0.85 : 1), 2, 60),
         gobo: texture,
@@ -402,7 +403,16 @@ export function orchestrate(
     put('Lead · ' + look.name, front, primary, colors, 1, 1, 'bass', 0.28, 'screen', 0.94);
     put('Open the room', wing, 'fan', edge, 0.97, 0.7, 'kickOnset', 0.46);
     const side = next(['wings', 'floor', 'ambient'], [wing, rim].filter(Boolean) as StageGroupRole[]);
-    put('Stereo answer', side, scene === 'finale' ? 'cascade' : 'mirror', counter, 0.94, 0.94, 'snareOnset', 0.56);
+    put(
+      'Stereo answer',
+      side,
+      scene === 'finale' ? 'cascade' : 'mirror',
+      counter,
+      0.94,
+      0.94,
+      'snareOnset',
+      0.56,
+    );
     put(
       'Counter rhythm',
       rim,
@@ -458,6 +468,38 @@ export function orchestrate(
       'kickOnset',
       0.86,
     );
+  }
+  // Start with the deck. Send an answer over the audience on the
+  // second phrase. The break pulls back to the stage before a wider return.
+  if (!soft && !hush && dir.motion > 0) {
+    for (const l of layers) {
+      const top = l.target === 'truss',
+        side = l.target === 'wings';
+      if (!top && !side && !(l.target === 'floor' && isHit)) continue;
+      if (lift) l.movement = top ? (repeat % 2 ? 'wavefront' : 'lattice') : 'pendulum';
+      else if (isHit)
+        l.movement = top
+          ? scene === 'finale'
+            ? 'flyout'
+            : repeat % 2
+              ? 'rake'
+              : 'canopy'
+          : side
+            ? scene === 'finale'
+              ? 'search'
+              : 'lattice'
+            : 'zipper';
+      else if (repeat % 2 === 1) l.movement = top ? 'rake' : 'diamond';
+      if (l.movement && l.movement !== 'pendulum' && l.movement !== 'diamond') {
+        if (lift && top) {
+          l.spread = repeat % 2 ? 0.92 : 0.72;
+          l.level = Math.max(0.91, l.level);
+          l.amount = Math.min(l.amount, 0.28);
+        }
+        l.zoom = lift ? 2.5 : scene === 'finale' ? 3.9 : 3.15;
+        l.travel = clamp((lift ? 0.6 : isHit ? 0.97 : 0.8) * Math.min(1, dir.motion));
+      }
+    }
   }
   return {
     name: look.name,

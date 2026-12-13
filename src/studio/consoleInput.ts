@@ -5,6 +5,7 @@ import type { Aim } from './heads';
 import type { Fixture, Show } from './model';
 import type { Patch } from './patch';
 import type { ChannelRole, Personality } from './personalities';
+import { touringChart, zoomRange } from './touring';
 
 const URL = 'http://127.0.0.1:5194/api/console';
 const TTL = 2500;
@@ -67,6 +68,7 @@ function assignments(mode: Personality): Assignment[] {
 
 function customMode(
   mode: Personality,
+  fixture: Fixture,
   slots: Uint8Array,
   base: number,
   rgb: Uint8Array,
@@ -84,16 +86,32 @@ function customMode(
       global.panFine === undefined ? undefined : read(global.panFine),
       mode.panRange,
     );
-  if (global.tilt !== undefined)
-    aim.tilt = angle(
+  if (global.tilt !== undefined) {
+    const tilt = angle(
       read(global.tilt),
       global.tiltFine === undefined ? undefined : read(global.tiltFine),
       mode.tiltRange,
     );
-  if (global.zoom !== undefined) aim.zoom = 2 + (58 * read(global.zoom)) / 255;
-  if (global.focus !== undefined) aim.focusDistance = read(global.focus) / 255;
-  const master = (gain * read(global.dimmer, 255)) / 255;
+    const roll = Math.sin((fixture.rotation * Math.PI) / 180);
+    if (fixture.optic === 'batten' && global.pan === undefined && Math.abs(roll) > 0.707) {
+      // Inverse of the vertical batten transform on outputAim. Never emit this preview to the bridge.
+      aim.pan = Math.sign(roll) * tilt;
+    } else aim.tilt = tilt;
+  }
+  const unit = (coarse: number | undefined, fine: number | undefined, fallback = 0) =>
+    fine === undefined ? read(coarse, fallback) / 255 : (read(coarse) * 256 + read(fine)) / 65535;
+  if (global.zoom !== undefined) {
+    const [start, end] = zoomRange(mode);
+    aim.zoom = start + (end - start) * unit(global.zoom, global.zoomFine);
+  }
+  if (global.focus !== undefined) aim.focusDistance = unit(global.focus, global.focusFine);
+  const chart = touringChart(mode);
+  if (chart?.open && !chart.open(read(global.fixed))) return;
+  const master = gain * unit(global.dimmer, global.dimmerFine, 255);
   const cmy = global.cyan !== undefined || global.magenta !== undefined || global.yellow !== undefined;
+  const cyan = unit(global.cyan, global.cyanFine);
+  const magenta = unit(global.magenta, global.magentaFine);
+  const yellow = unit(global.yellow, global.yellowFine);
   for (let cell = 1, i = 0; cell <= mode.cells; cell++, i += 3) {
     const local = channels[cell];
     const brightness = (master * read(local.dimmer, 255)) / 255;
@@ -104,9 +122,9 @@ function customMode(
     const white = read(w);
     const mono = r === undefined && g === undefined && b === undefined && w === undefined;
     const fallback = mono ? 255 : 0;
-    rgb[i] = scale((cmy ? 255 - read(global.cyan) : read(r, fallback)) + white, brightness);
-    rgb[i + 1] = scale((cmy ? 255 - read(global.magenta) : read(g, fallback)) + white, brightness);
-    rgb[i + 2] = scale((cmy ? 255 - read(global.yellow) : read(b, fallback)) + white, brightness);
+    rgb[i] = scale((cmy ? 255 * (1 - cyan) : read(r, fallback)) + white, brightness);
+    rgb[i + 1] = scale((cmy ? 255 * (1 - magenta) : read(g, fallback)) + white, brightness);
+    rgb[i + 2] = scale((cmy ? 255 * (1 - yellow) : read(b, fallback)) + white, brightness);
   }
 }
 
@@ -175,7 +193,7 @@ export function paintConsole(
     for (const span of spans) {
       const record = snapshot.records.get(span.universe);
       if (record && record.expires > now) {
-        if (custom) customMode(custom.mode, record.slots, span.channel - 1, rgb, aim, gain);
+        if (custom) customMode(custom.mode, f, record.slots, span.channel - 1, rgb, aim, gain);
         else generic(f, record.slots, span.channel - 1, rgb, aim, gain, dest, span.count);
       }
       dest += span.count * 3;

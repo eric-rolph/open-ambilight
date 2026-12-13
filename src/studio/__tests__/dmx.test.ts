@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DmxOutput } from '../dmx';
-import { buildPatch } from '../patch';
+import { buildPatch, autoPatch } from '../patch';
 import type { Fixture } from '../model';
+import { applyPersonality } from '../personalities';
+import { touringModes } from '../touring';
 
 const url = 'http://127.0.0.1:8080';
 const root = url + '/api/studio/dmx';
@@ -32,6 +34,52 @@ afterEach(() => {
 });
 
 describe('Studio output via simulated local bridge', () => {
+  it('blackouts every channel except the reviewed mechanical mask on a 400-fixture mixed rig', async () => {
+    const modes = touringModes();
+    const fixtures = autoPatch(
+      Array.from({ length: 400 }, (_, i) =>
+        applyPersonality({ ...head, id: 'f' + i, rotation: 0 }, modes[i % modes.length], true),
+      ),
+    );
+    const layout = buildPatch(fixtures);
+    expect(layout.valid).toBe(true);
+    const colors = new Map(fixtures.map((f) => [f.id, new Uint8Array(f.ledCount * 3).fill(193)]));
+    const frames: Uint8Array[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string, init: RequestInit) => {
+        if (path === root + '/open') return Response.json({ ...caps, holdMask: true });
+        if (path === root) frames.push((init.body as Uint8Array).slice());
+        return success();
+      }),
+    );
+    const errors = vi.fn();
+    const out = new DmxOutput(errors);
+    await out.connect(url, layout.layoutKey);
+    out.send(layout, colors);
+    out.send(layout, colors, true);
+    await vi.waitFor(() => expect(frames.length).toBe(2));
+    const [live, dark] = frames;
+    expect(live.length).toBe(8 + layout.universes.length * 578);
+    expect(
+      layout.rows.every((row) => {
+        const { offset } = row.spans[0];
+        return live.subarray(offset, offset + row.channels).includes(193);
+      }),
+    ).toBe(true);
+    // Reconstruct the bridge's stale-frame hold behavior from the wire mask.
+    const expected = live.slice();
+    const mask = 8 + layout.universes.length * 514;
+    for (let u = 0; u < layout.universes.length; u++) {
+      for (let slot = 0; slot < 512; slot++) {
+        if (!(live[mask + 64 * u + (slot >> 3)] & (1 << (slot & 7)))) expected[10 + 514 * u + slot] = 0;
+      }
+    }
+    expect(dark).toEqual(expected);
+    expect(errors).not.toHaveBeenCalled();
+    await out.disconnect();
+  });
+
   it('requires operator connection, local URL and explicit capability before the first frame', async () => {
     const send = vi.fn().mockResolvedValueOnce(Response.json({ ok: true }));
     vi.stubGlobal('fetch', send);
@@ -178,6 +226,57 @@ describe('custom mode review in the current connection only', () => {
     expect(out.connected).toBe(false);
     expect(errors).toHaveBeenCalledWith(expect.stringMatching(/muted/));
     expect(frames).toEqual([]);
+  });
+
+  it.each([false, true])(
+    'refuses to initialize a muted generic mover at zero motor values, blackout %s',
+    async (dark) => {
+      const { out, frames, errors } = monitor();
+      const muted = buildPatch([{ ...head, enabled: false }]);
+      await out.connect(url);
+      out.send(muted, rgb, dark);
+      expect(frames).toEqual([]);
+      expect(out.connected).toBe(false);
+      expect(errors).toHaveBeenCalledWith(expect.stringMatching(/muted/));
+    },
+  );
+
+  it('rejects a muted generic mover in a mixed rig before writing any universe', async () => {
+    const { out, frames } = monitor();
+    const mixed = buildPatch([customHead, { ...head, id: 'second', dmxUniverse: 2, enabled: false }]);
+    await out.connect(url, mixed.layoutKey);
+    out.send(mixed, rgb);
+    expect(frames).toEqual([]);
+    expect(out.connected).toBe(false);
+  });
+
+  it.each(['pan', 'tilt', 'zoom', 'focusDistance'])(
+    'disarms on a non-finite %s instead of sending a motor endpoint',
+    async (axis) => {
+      const { out, frames, errors } = monitor();
+      await out.connect(url, custom.layoutKey);
+      out.send(
+        custom,
+        rgb,
+        false,
+        new Map([['h', { pan: 0, tilt: 0, zoom: 30, focusDistance: 0.5, [axis]: NaN }]]),
+      );
+      expect(frames).toEqual([]);
+      expect(out.connected).toBe(false);
+      expect(errors).toHaveBeenCalledWith(expect.stringMatching(/position/));
+    },
+  );
+
+  it('requires a fresh review when batten mounting changes even though channel order is identical', async () => {
+    const { out, frames, errors } = monitor();
+    const mode = touringModes().find((p) => p.catalog === 'x4-bar-20-89')!;
+    const f = applyPersonality({ ...head, rotation: 90 }, mode, true);
+    const placed = buildPatch([f]);
+    await out.connect(url, placed.layoutKey);
+    out.send(buildPatch([{ ...f, rotation: -90 }]), new Map([['h', new Uint8Array(60)]]));
+    expect(frames).toEqual([]);
+    expect(out.connected).toBe(false);
+    expect(errors).toHaveBeenCalledWith(expect.stringMatching(/Review/));
   });
 
   it('preserves optics while dark, and disarms on assignment change even at the same address', async () => {

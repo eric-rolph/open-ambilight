@@ -28,7 +28,15 @@ interface Slot extends Channel {
 }
 const intensity = (role: ChannelRole) => ['red', 'green', 'blue', 'white', 'dimmer'].includes(role);
 const fineRole = (role: ChannelRole): ChannelRole =>
-  role === 'pan' ? 'panFine' : role === 'tilt' ? 'tiltFine' : 'off';
+  role === 'pan' ||
+  role === 'tilt' ||
+  role === 'focus' ||
+  role === 'zoom' ||
+  role === 'cyan' ||
+  role === 'magenta' ||
+  role === 'yellow'
+    ? `${role}Fine`
+    : 'off';
 const blank = (): Slot => ({ name: 'Unused', role: 'off' });
 
 function draft(manufacturer: string, name: string, mode: string, slots: Slot[]): Personality {

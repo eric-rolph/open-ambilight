@@ -1,0 +1,91 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { suggestRevision } from '../creativeEdit';
+import { createShow, makeLayer } from '../presets';
+
+function setup(reply: unknown, status = 200) {
+  const controller = new AbortController();
+  const cue = createShow('four').cues[0];
+  cue.notes = 'private artist name';
+  const layer = makeLayer({ target: 'rim', mask: ['private fixture id'], movement: 'lattice', zoom: 12 });
+  const context = { cue, layer, count: 4 };
+  const request = vi.fn(async (_url: string, _init: RequestInit) => Response.json(reply, { status }));
+  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('location', { origin: 'http://127.0.0.1:5191' });
+  return {
+    controller,
+    context,
+    request,
+    run: (prompt = 'half speed') => suggestRevision(prompt, context, controller.signal),
+  };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+describe('local lighting revision', () => {
+  it('sends only sample controls to the existing Director and never modifies the selected layers', async () => {
+    const s = setup({ revision: { speedFactor: 0.5 } });
+    const original = structuredClone(s.context);
+    expect(await s.run()).toEqual({ speedFactor: 0.5 });
+    expect(s.context).toEqual(original);
+    const [url, init] = s.request.mock.calls[0];
+    expect(url).toBe('http://127.0.0.1:5193/api/direct');
+    expect(init.headers).toMatchObject({ 'X-Studio-Input': 'director' });
+    const { colors, effect, level, speed, spread, amount, signal, blend } = s.context.layer;
+    expect(JSON.parse(String(init.body))).toEqual({
+      task: 'revision',
+      brief: 'half speed',
+      count: 4,
+      current: {
+        colors,
+        effect,
+        level,
+        speed,
+        spread,
+        amount,
+        signal,
+        blend,
+        movement: 'lattice',
+        zoom: 12,
+        fade: original.cue.fade,
+      },
+    });
+  });
+  it('does not contact loopback from a hosted page or for an invalid selection', async () => {
+    const s = setup({});
+    await expect(s.run(' ')).rejects.toThrow(/1,600/);
+    await expect(s.run('A'.repeat(1601))).rejects.toThrow(/1,600/);
+    s.context.count = 0;
+    await expect(s.run()).rejects.toThrow(/layers/);
+    s.context.count = 1;
+    vi.stubGlobal('location', { origin: 'https://lighting.example' });
+    await expect(s.run()).rejects.toThrow(/launcher/);
+    expect(s.request).not.toHaveBeenCalled();
+  });
+  it('discards a result when the selection changes while the model is responding', async () => {
+    const s = setup({ revision: { effect: 'pulse' } });
+    const pending = s.run();
+    s.controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(s.run()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(s.request).toHaveBeenCalledTimes(1);
+  });
+  it.each([{ looks: [] }, { error: 'Use up to 512 characters for track.' }])(
+    'detects score-only launchers and does not fall back',
+    async (reply) => {
+      const s = setup(reply, 'error' in reply ? 400 : 200);
+      await expect(s.run()).rejects.toThrow(/updated Windows launcher/);
+      expect(s.request).toHaveBeenCalledTimes(1);
+    },
+  );
+  it.each([
+    {},
+    { level: 2 },
+    { speed: 1, speedFactor: 0.5 },
+    { target: 'all', effect: 'pulse' },
+    { colors: ['#ff4411'] },
+    { mask: [] },
+    { master: 1 },
+    { movement: 'constructor' },
+  ])('validates the returned controls independently of the launcher', async (revision) => {
+    await expect(setup({ revision }).run()).rejects.toThrow();
+  });
+});

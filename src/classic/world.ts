@@ -6,6 +6,7 @@ import {
   hostEdges,
   localToWorld,
   nearestAnchor,
+  profiles,
   pathPoints,
   pointAt,
   snapLight,
@@ -17,8 +18,11 @@ import {
 import { V, vector, solid, environment, discard } from './worldGeometry';
 import { Luminaires, type AimMap } from './worldLights';
 import { flatScene } from './worldFallback';
+import { Audience } from './worldAudience';
+import { RockWash } from './worldRock';
 
 type Tool = 'select' | 'orbit' | 'draw';
+type View = 'home' | 'front' | 'top' | 'side' | 'fit' | 'audience';
 type Axis = 'width' | 'height' | 'depth';
 type Handle = { point: T.Vector3; axis?: Axis; index?: number; x: number; y: number };
 type Events = {
@@ -58,14 +62,20 @@ const name = (n: Node3D) =>
     ...(n.points.length ? [n.x, n.y, n.z, JSON.stringify(n.points)] : []),
   ].join('/');
 const axisOf = (n: Node3D, key: Axis) => axes[key].clone().applyAxisAngle(Y, (n.yaw * Math.PI) / 180);
-const corners = (n: Node3D) =>
-  Array.from({ length: 8 }, (_, i) =>
-    localToWorld(n, {
-      x: (i & 1 ? 0.5 : -0.5) * n.width,
-      y: (i & 2 ? 0.5 : -0.5) * n.height,
+const corners = (n: Node3D) => {
+  const roll = n.points.length ? 0 : ((n.light?.roll ?? 0) * Math.PI) / 180;
+  const c = Math.cos(roll),
+    s = Math.sin(roll);
+  return Array.from({ length: 8 }, (_, i) => {
+    const x = (i & 1 ? 0.5 : -0.5) * n.width;
+    const y = (i & 2 ? 0.5 : -0.5) * n.height;
+    return localToWorld(n, {
+      x: c * x + s * y,
+      y: -s * x + c * y,
       z: (i & 4 ? 0.5 : -0.5) * n.depth,
-    }),
-  );
+    });
+  });
+};
 
 export class World {
   snap = true;
@@ -84,6 +94,9 @@ export class World {
   private fallback?: CanvasRenderingContext2D;
   private field?: T.Group;
   private lamps?: Luminaires;
+  private audience?: Audience;
+  private readonly stone = new RockWash();
+  private currentView: View = 'home';
   private model?: Scene;
   private selected: string | null = null;
   private signature = '';
@@ -196,7 +209,7 @@ export class World {
       this.canvas.width = Math.round(w * this.ratio);
       this.canvas.height = Math.round(h * this.ratio);
     }
-    if (first || this.fit) this.camera('home');
+    if (first || this.fit) this.camera(this.currentView);
     this.redraw = true;
   }
 
@@ -215,20 +228,15 @@ export class World {
     if (this.signature !== signature) {
       this.signature = signature;
       if (this.field) discard(this.field);
+      if (this.audience) discard(this.audience.group);
+      this.audience = undefined;
       this.field = environment(model);
       this.graph.add(this.field);
       this.graph.fog = new T.FogExp2(0x17243c, 0.006 * Math.min(1, 30 / Math.max(model.width, model.depth)));
     }
     // Heavy overlapping translucent volumes are fill-rate bound. Give
     // environments and regular rigs a larger pixel budget than touring arrays.
-    const heads = model.nodes.filter(
-      (n) =>
-        n.light &&
-        (n.light.profile === 'beam' ||
-          n.light.profile === 'head' ||
-          n.light.profile === 'wash' ||
-          n.light.profile === 'spot'),
-    ).length;
+    const heads = model.nodes.filter((n) => n.light && n.enabled && profiles[n.light.profile].beam).length;
     const budget = heads > 120 ? 700000 : heads > 30 ? 1200000 : 2100000;
     this.sync(prior !== model);
     if (budget !== this.budget) {
@@ -254,6 +262,7 @@ export class World {
       } else {
         if (prior) discard(prior.object);
         const object = solid(n);
+        if (n.kind === 'rock') this.stone.bind(object);
         this.solids.set(n.id, { shape, object });
         this.graph.add(object);
       }
@@ -265,7 +274,26 @@ export class World {
       }
     // Placement is mutated in place, so receivers only need rebuilding when
     // they enter or leave the scene. Light layouts also depend on site scale.
-    const receivers = this.model.nodes.filter((n) => n.enabled && ['stage', 'house', 'block'].includes(n.kind));
+    const receivers = this.model.nodes.filter(
+      (n) => n.enabled && ['stage', 'house', 'block'].includes(n.kind),
+    );
+    const deck = this.renderer && this.model.mode === 'stage' && receivers.find((n) => n.kind === 'stage');
+    if (
+      this.audience &&
+      (!deck || deck.width !== this.audience.width || deck.depth !== this.audience.depth)
+    ) {
+      discard(this.audience.group);
+      this.audience = undefined;
+    }
+    if (deck && !this.drag && deck.width >= 6 && deck.width <= 100) {
+      if (!this.audience) {
+        this.audience = new Audience(
+          deck,
+          this.model.nodes.some((n) => n.kind === 'rock'),
+        );
+        this.graph.add(this.audience.group);
+      } else this.audience.place(deck);
+    }
     const signature = JSON.stringify([
       this.signature,
       receivers.map((n) => n.id),
@@ -292,9 +320,10 @@ export class World {
     this.redraw = true;
   }
 
-  camera(view: 'home' | 'front' | 'top' | 'side' | 'fit') {
+  camera(view: View) {
     if (!this.model) return;
     const model = this.model;
+    this.currentView = view;
     const bounds = new T.Box3();
     for (const n of model.nodes) {
       if (n.kind === 'rock' || !n.enabled) continue;
@@ -308,7 +337,7 @@ export class World {
       );
     const center = bounds.getCenter(V());
     const span = bounds.getSize(V());
-    const full = view === 'home' || view === 'fit';
+    const full = view === 'home' || view === 'fit' || view === 'audience';
     const outward =
       view === 'top'
         ? V(0, 1, 0.001)
@@ -325,7 +354,11 @@ export class World {
     const tangent = Math.tan((this.view.fov * Math.PI) / 360);
     let distance = 1.85;
     for (let i = 0; i < 8; i++) {
-      const q = V(span.x * (i & 1 ? 0.5 : -0.5), span.y * (i & 2 ? 0.5 : -0.5), span.z * (i & 4 ? 0.5 : -0.5));
+      const q = V(
+        span.x * (i & 1 ? 0.5 : -0.5),
+        span.y * (i & 2 ? 0.5 : -0.5),
+        span.z * (i & 4 ? 0.5 : -0.5),
+      );
       distance = Math.max(
         distance,
         q.dot(outward) +
@@ -333,6 +366,27 @@ export class World {
       );
     }
     this.fit = full;
+    this.controls.maxPolarAngle = Math.PI * 0.499;
+    if (view === 'audience') {
+      const deck = model.nodes.find((n) => n.enabled && n.kind === 'stage');
+      if (deck) {
+        // Look over the tiers from an elevated mixing position. The extra
+        // headroom lets a fan of high aerials clear the upper lighting bar.
+        const front = deck.depth * 0.5;
+        const aimY = deck.y + deck.height * 0.5 + span.y * 0.46;
+        const inset = Math.max((deck.width * 0.54) / (this.view.aspect * tangent), (span.y * 0.68) / tangent);
+        const eyeY = Math.max(
+          2.7,
+          2.19 + (this.audience?.slope ?? 0.108) * Math.max(0, inset - (this.audience?.gap ?? 2.5)),
+        );
+        center.set(deck.x, aimY, deck.z);
+        outward.copy(axisOf(deck, 'depth')).multiplyScalar(front + inset);
+        outward.y = eyeY - aimY;
+        distance = outward.length();
+        outward.normalize();
+        this.controls.maxPolarAngle = Math.acos(Math.max(-0.55, Math.min(0, (0.28 - aimY) / distance)));
+      }
+    }
     this.controls.maxDistance = Math.max(75, distance * 5);
     this.view.far = Math.max(1000, distance * 12);
     this.view.near = Math.max(0.016, distance / 3500);
@@ -344,12 +398,24 @@ export class World {
     this.redraw = true;
   }
 
-  update(colors: Map<string, RGB[]>, _seconds: number, brightness: number, aims?: AimMap) {
+  update(colors: Map<string, RGB[]>, seconds: number, brightness: number, aims?: AimMap) {
     if (!this.model || !this.lamps || !this.host.clientWidth || !this.host.clientHeight) return;
+    if (this.currentView === 'audience') {
+      const eyeFloor = (0.28 - this.controls.target.y) / Math.max(0.1, this.controls.getDistance());
+      this.controls.maxPolarAngle = Math.acos(Math.max(-0.55, Math.min(0, eyeFloor)));
+    }
     this.controls.update();
     this.view.updateMatrixWorld();
     const focal = (this.ratio * this.height * 0.5) / Math.tan((this.view.fov * Math.PI) / 360);
-    this.lamps.update(colors, brightness, focal, aims);
+    const present =
+      ['home', 'audience', 'fit'].includes(this.currentView) &&
+      !this.selected &&
+      this.action !== 'draw' &&
+      !this.drag;
+    this.audience?.begin(this.view, present);
+    this.stone.begin();
+    this.lamps.update(colors, brightness, focal, aims, seconds, this.audience, this.stone);
+    this.audience?.finish();
     if (this.renderer) this.renderer.render(this.graph, this.view);
     else if (this.fallback)
       flatScene(
@@ -710,6 +776,7 @@ export class World {
     this.canvas.style.cursor = 'grab';
     if (this.canvas.hasPointerCapture(d.pointer)) this.canvas.releasePointerCapture(d.pointer);
     if (!d.started) return;
+    if (d.source.kind === 'stage') this.sync();
     try {
       if (d.snap && this.model) {
         const host = this.model.nodes.find((q) => q.id === d.snap!.host);

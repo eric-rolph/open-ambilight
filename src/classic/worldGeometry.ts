@@ -3,6 +3,14 @@ import type { Node3D, Scene, Vec } from './model';
 
 export const V = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
 export const vector = (p: Vec) => V(p.x, p.y, p.z);
+export function overDeck(deck: Node3D, x: number, z: number) {
+  const a = (deck.yaw * Math.PI) / 180,
+    c = Math.cos(a),
+    s = Math.sin(a);
+  x -= deck.x;
+  z -= deck.z;
+  return Math.abs(c * x - s * z) < deck.width * 0.5 && Math.abs(s * x + c * z) < deck.depth * 0.5;
+}
 const tau = Math.PI * 2;
 const direction = V(0, 1, 0);
 const random = (n: number) => () => (n = (n * 16807) % 2147483647) / 2147483647;

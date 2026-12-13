@@ -1,0 +1,183 @@
+dialog.revision {
+  margin: auto 14px auto auto;
+  width: min(368px, 95vw);
+  max-height: calc(100dvh - 28px);
+  background: var(--panel);
+  border-color: #575365;
+  box-shadow: 0 14px 52px #02030c99;
+}
+dialog.revision::backdrop {
+  background: #02041018;
+  backdrop-filter: none;
+}
+.revision section {
+  gap: 11px;
+  padding: 16px 16px 0;
+}
+.revision .bar {
+  height: 43px;
+  border-bottom: 1px solid var(--line);
+}
+.revision select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.rev-cue {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.rev-cue strong {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rev-cue small {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.revision .pair {
+  grid-template-columns: 1fr 1fr;
+}
+#rev-prompt {
+  width: 100%;
+  min-height: 68px;
+  padding: 10px 12px;
+  line-height: 1.5;
+  background: var(--well);
+  color: var(--text);
+  border: 1px solid #504963;
+  border-radius: 7px;
+  font: inherit;
+  resize: vertical;
+}
+#rev-prompt:focus {
+  outline: 1px solid var(--violet);
+}
+.rev-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.rev-chips button {
+  min-height: 23px;
+  font-size: 11px;
+  padding: 3px 6px;
+  border: 1px solid #393944;
+  color: #d2c5ff;
+  border-radius: 6px;
+}
+#rev-count,
+.rev-label {
+  font-weight: 550;
+  font-size: 12px;
+  color: var(--cyan);
+}
+#rev-error {
+  color: var(--red);
+  font-size: 12px;
+}
+#rev-result:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.rev-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--well);
+  border-radius: 7px;
+  padding: 3px;
+}
+.rev-toggle button[aria-pressed='true'] {
+  background: #3d3358;
+  color: #e2d6ff;
+}
+#rev-diff {
+  max-height: 200px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#rev-diff h4 {
+  margin: 6px 0;
+}
+#rev-diff > div {
+  display: grid;
+  grid-template-columns: 1fr 1.18fr 16px 1.2fr;
+  gap: 4px;
+  align-items: center;
+  font-size: 11.5px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+#rev-diff span {
+  color: var(--muted);
+}
+#rev-diff b {
+  font-weight: 500;
+}
+#rev-diff b:last-child {
+  color: var(--cyan);
+}
+.rev-swatches {
+  display: flex;
+  gap: 2px;
+}
+.rev-swatches i {
+  height: 15px;
+  width: 20px;
+  border-radius: 2px;
+}
+.rev-end {
+  position: sticky;
+  bottom: 0;
+  padding: 11px 0;
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+.rev-end .primary {
+  min-width: 115px;
+}
+button.revise {
+  color: var(--violet);
+  font-weight: 550;
+  padding: 4px 6px;
+}
+@media (max-width: 690px) {
+  dialog.revision {
+    margin: auto auto 6px;
+    max-height: 72dvh;
+  }
+}
+.rev-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+.rev-choices label {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  border: 1px solid var(--line);
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.rev-choices input[type='checkbox'] {
+  accent-color: var(--violet);
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+.rev-choices label:has(:checked) {
+  background: #30293d;
+  border-color: #584a71;
+}

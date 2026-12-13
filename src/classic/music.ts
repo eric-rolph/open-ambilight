@@ -2,13 +2,28 @@ import './music.css';
 import type { AppSettings, AudioAnalysisFrame } from '../types';
 import { StudioAudio, type StudioSource } from '../studio/audio';
 import { Director } from '../studio/director';
-import { type Cue, clamp, cueAt, type Layer } from '../studio/model';
+import { type Cue, clamp, cueAt, type Layer, groups } from '../studio/model';
 import { type Scene } from '../studio/songScan';
 import { activeRoles, initialDirection, sceneNames, stageMap } from '../studio/score';
 import { clock, download, icon } from '../studio/ui';
 import { MusicRig, type MusicOutput } from './musicRig';
-import { CueEditor, fitScore, lead, readScore, type Score, SilentClock, writeScore } from './musicTimeline';
-import { cueForm, cueList, drawTape, musicPanel } from './musicView';
+import {
+  CueEditor,
+  fitScore,
+  lead,
+  readScore,
+  type Score,
+  SilentClock,
+  writeScore,
+  review,
+  targets,
+  type Review,
+  type Scope,
+} from './musicTimeline';
+import { cueForm, cueList, drawTape, musicPanel, reviewView, button } from './musicView';
+import { harmony, hue, schemes, type Rule } from '../studio/harmony';
+import { parseRevision, type Revision } from '../studio/revision';
+import { suggestRevision } from '../studio/creativeEdit';
 
 export interface MusicFrame extends MusicOutput {
   analysis: AudioAnalysisFrame;
@@ -30,6 +45,8 @@ export class ClassicMusic {
   private controls = new Map<string, HTMLElement>();
   private listeners = new AbortController();
   private editor?: CueEditor;
+  private suggestion?: AbortController;
+  private draft?: { review: Review; row: number; source: string };
   private silent?: SilentClock;
   private editing = false;
   private layer = 0;
@@ -86,6 +103,7 @@ export class ClassicMusic {
       (e) => {
         const el = e.target as HTMLInputElement;
         const key = el.dataset.m;
+        if (el.closest('[data-m="editor"]')) this.discardReview();
         if (key === 'seek') this.seek(+el.value * this.duration);
         if (key === 'motion' || key === 'contrast' || key === 'gain') {
           this.text(key + 'Label', Math.round(+el.value * 100) + '%');
@@ -227,6 +245,22 @@ export class ClassicMusic {
     if (this.silent) this.silent.pause(performance.now(), this.audio.loop);
     else this.audio.pause();
   }
+  // Study links open an isolated layout and an editable silent rehearsal.
+  // An explicit music input replaces it through the usual source selector.
+  rehearse({ name, bpm, duration, cues }: Score, at: number) {
+    this.editing = false;
+    this.enabled = true;
+    this.designer = true;
+    this.syncRig();
+    this.director.dispose();
+    this.silent = new SilentClock(duration, bpm);
+    this.editor = new CueEditor({ name, bpm, duration, cues });
+    const now = performance.now();
+    this.silent.seek(at, now);
+    this.silent.play(now);
+    this.notify('Playing the study with a silent beat. Attach a song or generate a new show from audio.');
+    this.refresh();
+  }
   preview() {
     if (!this.pending && !this.disposal) this.enabled = true;
   }
@@ -250,6 +284,7 @@ export class ClassicMusic {
     this.refresh();
   }
   dispose() {
+    this.discardReview();
     this.disposal = true;
     this.enabled = false;
     ++this.request;
@@ -329,8 +364,94 @@ export class ClassicMusic {
     }
     this.refresh();
   }
+  private discardReview() {
+    this.suggestion?.abort();
+    this.suggestion = undefined;
+    this.draft = undefined;
+    const panel = this.el('reviewPanel');
+    if (panel) {
+      panel.hidden = true;
+      panel.replaceChildren();
+    }
+  }
+  private showReview(step = 0) {
+    if (!this.draft) return;
+    const d = this.draft;
+    d.row = (d.row + step + d.review.changes.length) % d.review.changes.length;
+    const panel = this.el('reviewPanel');
+    panel.hidden = false;
+    panel.innerHTML = reviewView(d.review, d.row, d.source);
+  }
+  private async revise(key: string) {
+    if (!this.editing || !this.editor) return;
+    this.discardReview();
+    const panel = this.el('reviewPanel');
+    panel.hidden = false;
+    const editor = this.editor,
+      score = editor.score;
+    const scope: Scope = {
+      cue: this.cursor,
+      layer: this.layer,
+      target: this.el('match').value as Scope['target'],
+      span: this.el('scope').value as Scope['span'],
+      last: Number(this.el('until').value) - 1,
+    };
+    const controller = new AbortController();
+    this.suggestion = controller;
+    try {
+      const matches = targets(score, scope);
+      const first = matches[0],
+        cue = score.cues[first.index],
+        layer = cue.layers[first.layer];
+      const instruction = this.el('adjustment').value.trim();
+      const rule = this.el('harmony').value;
+      let revision: Revision = {};
+      if (key === 'suggest') {
+        if (!instruction) throw Error('Describe the change for the local model.');
+        panel.innerHTML =
+          '<div class="cm-line">Waiting for the local model…' +
+          button('discard', 'RotateCcw', 'Cancel pending revision', 'Cancel') +
+          '</div>';
+        revision = await suggestRevision(
+          instruction,
+          { cue, layer, count: matches.length },
+          controller.signal,
+        );
+        if (controller.signal.aborted || this.editor !== editor || editor.score !== score) return;
+      } else if (key === 'less') revision = { levelFactor: 0.8 };
+      else if (key === 'still') revision = { movement: 'hold' };
+      else if (key === 'smooth') revision = { fade: 2 };
+      else if (instruction) revision = parseRevision(instruction, layer);
+      if (key === 'review' || key === 'suggest') {
+        if (rule === 'copy') revision.colors = [...score.cues[this.cursor].layers[this.layer].colors];
+        else if (Object.hasOwn(schemes, rule))
+          revision.colors = harmony(hue(this.el('seed').value), rule as Rule);
+      }
+      if (!Object.keys(revision).length) throw Error('Choose a palette or describe your change.');
+      this.draft = {
+        review: review(score, scope, revision),
+        source: key === 'suggest' ? 'Local AI' : 'Review',
+        row: 0,
+      };
+      this.showReview();
+    } catch (error) {
+      if (!controller.signal.aborted) panel.textContent = describe(error);
+    } finally {
+      if (this.suggestion === controller) this.suggestion = undefined;
+    }
+  }
   private async action(key: string) {
     this.notify();
+    if (['suggest', 'review', 'less', 'still', 'smooth'].includes(key)) return this.revise(key);
+    if (key === 'reviewNext' || key === 'reviewBack') return this.showReview(key === 'reviewNext' ? 1 : -1);
+    if (key === 'discard') return this.discardReview();
+    if (key === 'accept' && this.editor && this.draft) {
+      const draft = this.draft.review;
+      this.editor.apply(draft);
+      this.notify('Applied ' + draft.summary + '. Undo restores all changes together.');
+      this.refresh();
+      return;
+    }
     if (key === 'file' || key === 'attach') {
       this.attaching = key === 'attach';
       return this.el('song').click();
@@ -375,7 +496,13 @@ export class ClassicMusic {
     if (key === 'prev' || key === 'next')
       return this.seek(this.cues[clamp(i + (key === 'prev' ? -1 : 1), 0, this.cues.length - 1)].time);
     if (this.editor) {
-      if (key === 'undo') this.editor.undo();
+      if (key === 'undo' || key === 'redo') {
+        const current = this.cues[i];
+        if (key === 'undo') this.editor.undo();
+        else this.editor.redo();
+        const saved = this.cues.find((c) => c.id === current.id);
+        if (saved && saved.time !== current.time) this.seek(saved.time);
+      }
       if (key === 'add') this.editor.add(this.time);
       if (key === 'remove') this.editor.remove(i);
     }
@@ -383,6 +510,11 @@ export class ClassicMusic {
   }
   private async change(key: string, el: HTMLInputElement) {
     const value = el.value;
+    if (['match', 'scope', 'until', 'harmony', 'seed', 'adjustment'].includes(key)) {
+      if (key === 'scope') this.el('untilRow').hidden = value !== 'through';
+      if (key === 'seed' && this.el('harmony').value === 'keep') this.el('harmony').value = 'analogous';
+      return;
+    }
     if (key === 'song' || key === 'project') {
       const file = el.files?.[0];
       el.value = '';
@@ -393,7 +525,8 @@ export class ClassicMusic {
     if (key === 'target') return this.setStage(value === 'stage');
     if (key === 'brief') {
       this.director.brief = value;
-      if (this.director.direction.quality !== 'offline') this.notify('Generate show to use the new direction.');
+      if (this.director.direction.quality !== 'offline')
+        this.notify('Generate show to use the new direction.');
     }
     if (['style', 'rule', 'quality', 'motion', 'contrast', 'rainbow'].includes(key)) {
       Object.assign(this.director.direction, { [key]: el.type === 'range' ? +value : value });
@@ -402,20 +535,54 @@ export class ClassicMusic {
     }
     if (this.editing && this.editor) {
       if (key === 'layer') this.layer = +value;
+      if (key === 'length') {
+        const i = this.cursor;
+        this.editor.hold(i, Number(value));
+        if (this.time >= this.cues[i + 1].time) this.seek(this.cues[i].time);
+      }
       if (
-        ['name', 'time', 'fade', 'effect', 'signal', 'level', 'speed', 'color0', 'color1', 'color2'].includes(
-          key,
-        )
+        [
+          'name',
+          'layerName',
+          'lights',
+          'state',
+          'mix',
+          'amount',
+          'optic',
+          'time',
+          'fade',
+          'effect',
+          'signal',
+          'level',
+          'speed',
+          'movement',
+          'zoom',
+          'phase',
+          'travel',
+          'color0',
+          'color1',
+          'color2',
+        ].includes(key)
       ) {
         const index = cueAt(this.cues, this.time);
+        if (el.type === 'number' && (!value || !Number.isFinite(+value))) throw Error('Enter a number.');
         this.editor.edit(index, (c) => {
           const layer = c.layers[this.layer];
           if (key === 'name') c.name = value.trim();
+          if (key === 'layerName') layer.name = value.trim();
+          if (key === 'state') layer.enabled = value === 'on';
+          if (key === 'lights' && !layer.mask) layer.target = value as Layer['target'];
+          if (key === 'mix') layer.blend = value as Layer['blend'];
+          if (key === 'amount') layer.amount = clamp(+value / 100);
+          if (key === 'optic') layer.gobo = value === 'inherit' ? undefined : (value as Layer['gobo']);
           if (key === 'time') c.time = +value;
           if (key === 'fade') c.fade = +value;
           if (key === 'effect') layer.effect = value as Layer['effect'];
           if (key === 'signal') layer.signal = value as Layer['signal'];
           if (key === 'level') layer.level = clamp(+value / 100);
+          if (key === 'movement') layer.movement = value as Layer['movement'];
+          if (key === 'zoom') layer.zoom = clamp(+value, 2, 60);
+          if (key === 'travel' || key === 'phase') layer[key] = clamp(+value / 100);
           if (key === 'speed') layer.speed = clamp(+value, 0, 4);
           if (key.startsWith('color')) layer.colors[+key.slice(-1)] = value;
         });
@@ -423,7 +590,7 @@ export class ClassicMusic {
       }
     }
     // Rebuilding the entire form on blur drops the click that caused the blur.
-    if (key !== 'seek') this.refresh(key === 'layer');
+    if (key !== 'seek') this.refresh(['layer', 'lights', 'time'].includes(key));
   }
   private transport(key: string, glyph: Parameters<typeof icon>[0], label: string) {
     const button = this.el(key);
@@ -454,6 +621,7 @@ export class ClassicMusic {
     }
   }
   private refresh(rebuildEditor = true) {
+    if (rebuildEditor || !this.editing) this.discardReview();
     this.dirty = false;
     const d = this.director;
     const live = this.live;
@@ -488,7 +656,10 @@ export class ClassicMusic {
           ? this.silent
             ? 'Silent preview uses a simulated beat. Attach a song for audio.'
             : 'Edited lighting · Generate show replaces this sequence.'
-          : d.job || d.problem || d.scanIssue || (d.ready ? d.concept.story : 'Play music to start listening.');
+          : d.job ||
+            d.problem ||
+            d.scanIssue ||
+            (d.ready ? d.concept.story : 'Play music to start listening.');
       this.text('status', (this.ready ? (edited ? cues.length : d.count) + ' cues · ' : '') + note);
     }
     if (live) this.text('reason', sceneNames[d.active.scene] + ' · ' + d.active.reason);
@@ -508,8 +679,31 @@ export class ClassicMusic {
     if (this.editing && this.editor) {
       const c = cues[this.cursor];
       if (!c.layers[this.layer]) this.layer = lead(c);
-      if (rebuildEditor) this.el('editor').innerHTML = cueForm(c, this.cursor, this.layer, this.duration);
+      if (rebuildEditor) {
+        const open = this.el<HTMLDetailsElement>('refine')?.open;
+        this.el('editor').innerHTML = cueForm(
+          c,
+          this.cursor,
+          this.layer,
+          this.duration,
+          cues,
+          this.designer ? activeRoles(this.rig.show.fixtures) : [],
+        );
+        if (open) this.el<HTMLDetailsElement>('refine').open = true;
+      } else {
+        const layer = c.layers[this.layer];
+        this.el<HTMLSelectElement>('match').options[0].textContent = 'Named · ' + layer.name;
+        this.el<HTMLSelectElement>('layer').options[this.layer].textContent =
+          layer.name +
+          ' · ' +
+          (layer.mask
+            ? layer.mask.length + ' fixtures'
+            : layer.target === 'all'
+              ? 'All'
+              : groups[layer.target]);
+      }
       this.el('undo').disabled = !this.editor.canUndo;
+      this.el('redo').disabled = !this.editor.canRedo;
     }
   }
   tick(now: number): MusicFrame | undefined {

@@ -242,6 +242,120 @@
 .cm-director [data-m='editor'] strong {
   margin-right: auto;
 }
+.cm-director [data-m='editor'] > .cm-line {
+  gap: 5px;
+}
+.cm-director [data-m='editor'] > .cm-line button:not([data-m='done']) {
+  padding-inline: 7px;
+}
+.cm-director .cm-refine {
+  background: #111c2a;
+  border: 1px solid #355569;
+  border-radius: 9px;
+  padding: 0 11px;
+  margin-top: 11px;
+}
+.cm-director .cm-refine summary {
+  color: #d2f8ed;
+  font-weight: 640;
+}
+.cm-director .cm-refine .cm-line {
+  margin: 8px 0;
+  gap: 5px;
+}
+.cm-director .cm-refine > .cm-note {
+  margin-bottom: 11px;
+}
+.cm-director .cm-refine .cm-line button {
+  flex: auto;
+}
+.cm-director .cm-shortcuts button {
+  font-size: 11px;
+  background: transparent;
+  padding: 4px 6px;
+  min-height: 27px;
+  color: #b1c4d8;
+}
+.cm-director [data-m='seed'] {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 3px;
+}
+.cm-director .cm-review {
+  margin: 0 0 12px;
+  border-left: 2px solid var(--cm-green);
+  background: #0c141e;
+  border-radius: 4px;
+  padding: 9px;
+  font-size: 12px;
+  color: #c3e9e1;
+  overflow-wrap: anywhere;
+}
+.cm-director .cm-review .cm-line:first-child {
+  margin-top: 0;
+}
+.cm-director .cm-review .cm-line:last-child {
+  margin-bottom: 0;
+}
+.cm-director .cm-review .cm-line:first-child button {
+  flex: none;
+  min-height: 26px;
+  padding: 4px;
+}
+.cm-review ul {
+  margin: 7px 0 10px;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+.cm-review li {
+  display: grid;
+  margin: 0;
+  padding: 5px 0;
+  list-style: none;
+  grid-template-columns: 0.83fr 1fr 1fr;
+  gap: 6px;
+  color: #abd6cd;
+  border-bottom: 1px solid #1e3142;
+  align-items: center;
+}
+.cm-review li:first-child {
+  font-size: 10px;
+  color: #a3b1c6;
+}
+.cm-review s {
+  color: #b0bacb;
+  text-decoration-color: #687587;
+}
+.cm-review strong {
+  color: #a6f5df;
+}
+.cm-swatch {
+  display: flex;
+  overflow: hidden;
+  border-radius: 4px;
+}
+.cm-swatch i {
+  flex: 1;
+  height: 18px;
+}
+.cm-director .cm-refine .cm-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.cm-director .cm-refine [data-m='untilRow'] {
+  grid-column: 1/-1;
+}
+.cm-director [data-m='editor'] .cm-editgrid label:nth-child(5) {
+  grid-column: span 2;
+}
+@container (max-width:360px) {
+  .cm-director [data-m='editor'] .cm-editgrid label:nth-child(5) {
+    grid-column: auto;
+  }
+  .cm-director .cm-shortcuts button svg {
+    display: none;
+  }
+}
 .cm-grid,
 .cm-editgrid {
   display: grid;

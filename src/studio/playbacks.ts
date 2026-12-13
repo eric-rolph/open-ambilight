@@ -10,6 +10,11 @@ export const buskEffects = {
   pulse: effects.pulse,
   fan: effects.fan,
   rainbow: effects.rainbow,
+  marquee: effects.marquee,
+  blocks: effects.blocks,
+  curtain: effects.curtain,
+  blinders: effects.blinders,
+  tracer: effects.tracer,
 };
 export const buskColors = [0, 6, 9, 15, 10, 12, 4, 17, 11, 1, 3, 13];
 

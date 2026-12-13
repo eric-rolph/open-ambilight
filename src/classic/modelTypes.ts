@@ -1,3 +1,4 @@
+import { studies } from '../studio/rockPlots';
 import type { StageFixtureKind, StageGroupRole, StageOutputTarget } from '../types';
 
 export const format = 'open-ambilight/scene-1' as const;
@@ -36,6 +37,8 @@ export const profiles = {
   string: spec('Festoon string', 'strip', 0.45, 0.115, 1.1, 'ambient'),
   icicle: spec('Icicle drops', 'strip', 0.089, 0.043, 0.12, 'rim'),
   rope: spec('Neon rope', 'strip', 0.055, 0.047, 0.33, 'rim'),
+  batten: { ...spec('Tilting pixel batten', 'strip', 0.05, 0.075, 1.4, 'truss', 5), moving: true },
+  hybrid: spec('Hybrid color panel', 'strip', 0.05, 0.09, 2.8, 'wings', 42),
   bar: spec('Pixel batten', 'strip', 0.065, 0.071, 1.35, 'truss'),
   panel: spec('LED video wall', 'matrix', 0.1, 0.08, 0.57, 'center'),
   arch: spec('Pixel arch', 'arch', 0.12, 0.065, 0.31, 'center'),
@@ -62,6 +65,7 @@ export const templates: Record<string, string> = {
   stage: 'Club stage',
   theatre: 'Proscenium theatre',
   festival: 'Touring festival',
+  ...studies,
   red_rocks_stage: 'Red Rocks · inspired',
   blank: 'Empty site',
 };
@@ -89,6 +93,7 @@ export interface Light {
   intensity: number;
   playback?: 'follow' | 'steady' | 'breathe' | 'chase';
   reverse?: boolean;
+  breakup?: boolean;
 }
 export interface Node3D extends Vec {
   id: string;

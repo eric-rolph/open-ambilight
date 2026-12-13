@@ -70,7 +70,7 @@ export function rigPanel(show: Show, selected: string, expanded: Set<string>, fi
 const phasers = Object.fromEntries(CONCERT_PHASERS.map((p) => [p.id, p.name.replace(/^[^a-zA-Z0-9]+/, '')]));
 export function layerPanel(l: Layer, idx: number, c: Cue) {
   const palette = palettes.findIndex((p) => p.colors.join() === l.colors.join());
-  return `<div class="bar"><h2>${icon('SlidersHorizontal')}Inspector</h2>${btn('layerOptions', 'Ellipsis', '', 'Layer options')}</div>
+  return `<div class="bar"><h2>${icon('SlidersHorizontal')}Inspector</h2><div class="row">${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'revise')}${btn('layerOptions', 'Ellipsis', '', 'Layer options')}</div></div>
     <div class="props">
       <div class="heading">${icon('Waves', 18)}${input('layer.name', l.name, 'Layer name')}</div>
       <div class="pair">${field('Effect', select('layer.effect', effects, l.effect, 'Effect'))}${field('Target', select('layer.target', { all: 'All fixtures', ...groups, mask: 'Pick fixtures…' }, l.mask ? 'mask' : l.target, 'Target'))}</div>
@@ -85,6 +85,7 @@ export function layerPanel(l: Layer, idx: number, c: Cue) {
     <details class="optics" ${(l.movement && l.movement !== 'auto') || l.gobo || l.zoom ? 'open' : ''}>
       <summary>${icon('Spotlight')} Movement & optics</summary>
       <div class="props">
+        <small>House paths preview audience beams. DMX holds the rig focus.</small>
         ${field('Path', select('layer.movement', moves, l.movement ?? 'auto', 'Movement path'))}
         ${range('layer.travel', l.travel ?? 0.65, 'Travel')}
         ${range('layer.phase', l.phase ?? 0.55, 'Phase spread')}
@@ -113,9 +114,10 @@ export function fixturePanel(f: Fixture, c: Cue) {
       <div class="pair">${field('Type', select('fixture.kind', kinds, f.kind, 'Fixture type'))}${field('Group', select('fixture.group', groups, f.group, 'Fixture group'))}</div>
       <div class="trio">${fieldN('x', 'Left') + fieldN('y', 'Top') + fieldN('depth', 'Depth')}</div>
       ${beam ? '' : `<div class="trio">${fieldN('width', 'Width', 0.001) + fieldN('height', 'Height', 0.001) + fieldN('rotation', 'Rotate °', -180, 180, 1)}</div>`}
+      ${f.kind === 'strip' && !f.personality ? field('Strip optics', select('fixture.optic', { none: 'Pixels only', batten: 'Tilting batten', hybrid: 'Hybrid panel' }, f.optic ?? 'none', 'Strip optics')) : ''}
       <small>Positions and sizes are fractions of the venue. Drag in Plot to move.</small>
       ${
-        beam
+        beam || f.optic
           ? `<h3>${icon('Scan')}Focus</h3>
       ${range('aim.pan', aim.pan, 'Pan', 180, '°', -180, 1)}
       ${range('aim.tilt', aim.tilt, 'Tilt', 90, '°', -90, 1)}
@@ -159,7 +161,7 @@ export function patchSheet(s: Show, p: Patch, query: string, page: number) {
   const err = p.errors[0];
   return `<div class="sheetheader">
     <div class="row"><h1>Patch</h1>${btn('addFixture', 'Plus', 'Add fixtures', '', 'box')}${btn('profiles', 'Settings2', 'Profiles', 'GDTF, OFL and custom fixture profiles', 'box')}${btn('auto', 'Cable', 'Auto patch', 'Readdress in order', 'box')}
-    ${btn('venue', 'PencilRuler', 'Venue', 'Venue settings', 'box')}${btn('files', 'FileText', 'Paperwork', 'Import, export and print', 'box')}</div>
+    ${btn('preflight', 'Check', 'Show check', 'Show check', 'box')}${btn('venue', 'PencilRuler', 'Venue', 'Venue settings', 'box')}${btn('files', 'FileText', 'Paperwork', 'Import, export and print', 'box')}</div>
     <div class="metrics"><span>${p.pixels.toLocaleString()} pixels</span><span>${p.channels.toLocaleString()} channels</span><span>${p.universes.length} universes</span>
     <button data-act="circuits">${icon('Zap')}${watts.toLocaleString()} W · ${circuits.size} circuits · ${+cable.toFixed(1)} m cable ${icon('ChevronRight', 13)}</button></div>
     <div class="row wrap">${input('search', query, 'Search fixtures, groups or circuits').replace('type="text"', 'placeholder="Filter fixtures or circuits" type="search"')}
@@ -182,7 +184,7 @@ export function patchSheet(s: Show, p: Patch, query: string, page: number) {
 }
 export function cueSheet(s: Show, index: number) {
   return `<div class="sheetheader"><div class="row"><h1>Cue list</h1>${btn('addCue', 'Plus', 'Record cue', 'Record a copy at the playhead', 'primary')}
-    ${btn('conduct', 'Music2', 'Show Director', 'Generate from a song', 'box')}${btn('director', 'Sparkles', 'Auto arrange', 'Create cues using the offline director', 'box')}${btn('cueCsv', 'Download', 'Cue sheet', 'Export cue list CSV', 'box')}</div>
+    ${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'box')}${btn('conduct', 'Music2', 'Show Director', 'Generate from a song', 'box')}${btn('director', 'Sparkles', 'Auto arrange', 'Create cues using the offline director', 'box')}${btn('cueCsv', 'Download', 'Cue sheet', 'Export cue list CSV', 'box')}</div>
     <p>Times are in seconds. Each cue holds an editable layer stack and optional focus positions. Select a cue to rehearse it.</p></div>
     <div class="table"><table class="cues"><thead><tr>${['Cue', 'Name', 'Start (s)', 'Fade (s)', 'Look', 'Focus', 'Operator / followspot notes', ''].map((s) => `<th>${s}</th>`).join('')}</tr></thead>
     <tbody>${s.cues
@@ -217,12 +219,19 @@ export function busk(s: Show, looks: LiveLooks) {
       return `<button aria-label="${esc(p.name)}" title="${esc(p.name)}" aria-pressed="${active}" data-act="buskColor:${i}" style="background:linear-gradient(120deg,${p.colors.join(',')})"></button>`;
     })
     .join('')}</div>
+  <small>House paths are preview only. DMX holds rig focus.</small>
   <div class="pair">${field('Pattern', select('busk.effect', buskEffects, l.effect, 'Live pattern'))}${field('Path', select('busk.movement', moves, l.movement ?? 'auto', 'Live path'))}</div>
   ${range('busk.speed', l.speed, 'Speed', 4, '×', 0, 0.05)}
   ${range('busk.level', l.level, 'Intensity')}
   <div class="row">${btn('releaseLook', 'X', 'Clear', 'Release selected live look', 'box', looks.on ? '' : 'disabled')}${btn('recordLook', 'Save', 'Store', 'Store live looks in current cue', 'box', looks.count ? '' : 'disabled')}</div>`;
 }
-export function live(s: Show, index: number, solo: StageGroupRole | undefined, launch: Launch, looks: LiveLooks) {
+export function live(
+  s: Show,
+  index: number,
+  solo: StageGroupRole | undefined,
+  launch: Launch,
+  looks: LiveLooks,
+) {
   const pads = s.cues
     .map(
       (c, i) =>
@@ -237,7 +246,7 @@ export function live(s: Show, index: number, solo: StageGroupRole | undefined, l
     )
     .join('');
   return {
-    left: `<div class="bar"><h2>${icon('ListVideo')}Playback</h2></div><div class="props"><div class="row">
+    left: `<div class="bar"><h2>${icon('ListVideo')}Playback</h2>${btn('preflight', 'Check', 'Show check', 'Show check', 'revise')}</div><div class="props"><div class="row">
     ${btn('back', 'SkipBack', '', 'Previous cue', 'box')}${btn('next', 'Play', 'Go', 'Go to next cue', 'primary go')}</div>
     ${field('Launch cues', select('launch', launchModes, launch, 'Launch cues'))}<small>GO holds a cue. Use Follow to resume timed playback.</small><div class="pads">${pads}</div></div><div class="props" id="busk">${busk(s, looks)}</div>`,
     right: `<div class="bar"><h2>${icon('SlidersHorizontal')}Group levels</h2>${btn('resetLevels', 'RotateCcw', '', 'Reset group levels')}</div><div class="props">${faders}</div>

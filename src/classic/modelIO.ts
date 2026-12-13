@@ -62,6 +62,7 @@ function validLight(l: Light) {
       'intensity',
       'playback',
       'reverse',
+      'breakup',
       'zoom',
     ]) &&
     own(profiles, l.profile) &&
@@ -78,6 +79,7 @@ function validLight(l: Light) {
     num(l.zoom, 1, 120) &&
     num(l.roll, -360, 360) &&
     (l.playback === undefined || ['follow', 'steady', 'breathe', 'chase'].includes(l.playback)) &&
+    (l.breakup === undefined || typeof l.breakup === 'boolean') &&
     (l.reverse === undefined || typeof l.reverse === 'boolean') &&
     num(l.intensity, 0, 1)
   );
@@ -238,7 +240,14 @@ function readFixtures(scene: Scene, fixtures: StageFixture[], studio = false) {
         num(f.height, 0.000001, 2),
       'Invalid Classic or Studio fixture.',
     );
-    const full = f as StageFixture & { depth: number; tilt: number; pan: number; zoom?: number };
+    const full = f as StageFixture & {
+      depth: number;
+      tilt: number;
+      pan: number;
+      zoom?: number;
+      gobo?: string;
+      optic?: 'batten' | 'hybrid';
+    };
     if (studio)
       check(
         num(full.depth, 0, 1) && num(full.pan, -180, 180) && num(full.tilt, -90, 90),
@@ -249,7 +258,13 @@ function readFixtures(scene: Scene, fixtures: StageFixture[], studio = false) {
       (1 - f.y) * scene.height,
       studio ? (0.5 - full.depth) * scene.depth : 0,
     );
-    const n = makeNode('light', p, profileFor[f.kind]);
+    const n = makeNode(
+      'light',
+      p,
+      studio && f.kind === 'strip' && (full.optic === 'batten' || full.optic === 'hybrid')
+        ? full.optic
+        : profileFor[f.kind],
+    );
     Object.assign(n, {
       name: f.name,
       id: f.id,
@@ -266,6 +281,14 @@ function readFixtures(scene: Scene, fixtures: StageFixture[], studio = false) {
       roll: f.rotation,
     });
     if (studio) {
+      if (full.gobo === 'dots' || full.gobo === 'petals') n.light!.breakup = true;
+      if (full.optic === 'batten')
+        n.width =
+          f.width *
+          Math.hypot(
+            scene.width * Math.cos((f.rotation * Math.PI) / 180),
+            scene.height * Math.sin((f.rotation * Math.PI) / 180),
+          );
       n.light!.pan = full.pan;
       n.light!.tilt = f.group === 'floor' ? 180 - full.tilt : full.tilt;
       if (n.light!.tilt > 180) n.light!.tilt -= 360;

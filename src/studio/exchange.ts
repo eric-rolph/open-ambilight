@@ -31,9 +31,10 @@ const COLUMNS = {
   focusDistance: 'Lens focus (0-1)',
   gobo: 'Visual gobo',
   personality: 'Channel map (JSON)',
+  optic: 'Strip optics',
 } satisfies Record<keyof Fixture, string>;
 const keys = Object.keys(COLUMNS) as (keyof Fixture)[];
-const optional = new Set<keyof Fixture>(['zoom', 'focusDistance', 'gobo', 'personality']);
+const optional = new Set<keyof Fixture>(['zoom', 'focusDistance', 'gobo', 'personality', 'optic']);
 const numbers = new Set<keyof Fixture>([
   'ledCount',
   'dmxUniverse',

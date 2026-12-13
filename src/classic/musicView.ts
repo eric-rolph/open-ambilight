@@ -1,9 +1,9 @@
 import { isLauncher } from '../studio/audio';
-import { type Cue, effects, signals } from '../studio/model';
+import { type Cue, type Layer, effects, moves, signals, groups, blends, patterns } from '../studio/model';
 import { type Direction, styles, sceneNames } from '../studio/score';
 import { schemes } from '../studio/harmony';
 import { clock, esc, icon, opts, type Icon } from '../studio/ui';
-import { lead } from './musicTimeline';
+import { lead, section, type Review } from './musicTimeline';
 
 export const button = (key: string, glyph: Icon, title: string, label = title, cls = '') =>
   `<button type="button" data-m="${key}" class="${cls}" aria-label="${esc(title)}" title="${esc(title)}">${icon(glyph)}${esc(label)}</button>`;
@@ -94,23 +94,106 @@ export function musicPanel(dir: Direction) {
   </div>`;
 }
 
-export function cueForm(c: Cue, i: number, layer: number, duration: number) {
+function swatches(colors: string[]) {
+  return `<span class="cm-swatch" aria-label="${esc(colors.join(' · '))}">${colors.map((v) => `<i title="${esc(v)}" style="background:${/^#[\da-f]{6}$/i.test(v) ? v : '#000000'}"></i>`).join('')}</span>`;
+}
+
+export function reviewView(draft: Review, row: number, source: string) {
+  const { before, after, index } = draft.changes[row];
+  const a = draft.source[index],
+    b = draft.cues[index];
+  const changes: string[] = [];
+  const line = (key: string, x: string, y: string) => {
+    if (x !== y) changes.push(`<li><span>${esc(key)}</span><s>${esc(x)}</s><strong>${esc(y)}</strong></li>`);
+  };
+  const format = (v: number | undefined) => (v === undefined ? 'Auto' : String(+v.toFixed(3)));
+  if (before.colors.join() !== after.colors.join())
+    changes.push(`<li><span>Palette</span>${swatches(before.colors)}${swatches(after.colors)}</li>`);
+  line('Level', format(before.level * 100) + '%', format(after.level * 100) + '%');
+  line('Effect', effects[before.effect], effects[after.effect]);
+  line('Speed', format(before.speed) + '×', format(after.speed) + '×');
+  line('Fade', format(a.fade) + ' s', format(b.fade) + ' s');
+  line('Motion', moves[before.movement ?? 'auto'], moves[after.movement ?? 'auto']);
+  line('Signal', signals[before.signal], signals[after.signal]);
+  line('Blend', blends[before.blend], blends[after.blend]);
+  line('Pattern', before.gobo ? patterns[before.gobo] : 'Auto', after.gobo ? patterns[after.gobo] : 'Auto');
+  for (const key of ['travel', 'phase', 'zoom', 'spread', 'amount'] as const)
+    line(key[0].toUpperCase() + key.slice(1), format(before[key]), format(after[key]));
+  return `<div class="cm-line"><strong>${esc(source)} · ${draft.summary}</strong>
+    ${draft.changes.length > 1 ? `${button('reviewBack', 'SkipBack', 'Previous change', '')}${row + 1} / ${draft.changes.length}${button('reviewNext', 'SkipForward', 'Next change', '')}` : ''}</div>
+    <p class="cm-note">${index + 1}. ${esc(a.name)} · ${esc(before.name)}</p>
+    <ul><li><span>Setting</span><span>Before</span><span>After</span></li>${changes.join('')}</ul>
+    <div class="cm-line">${button('accept', 'Check', 'Apply all reviewed changes', 'Apply changes', 'cm-primary')}
+    ${button('discard', 'RotateCcw', 'Discard this proposal', 'Discard')}</div>`;
+}
+
+function refine(c: Cue, i: number, l: Layer, cues: Cue[]) {
+  const label = section(c).split('/').slice(1).join('/');
+  const last = Math.min(cues.length, i + 4);
+  return `<details class="cm-refine" data-m="refine">
+    <summary>${icon('Sparkles', 14)}Refine this look or a section</summary>
+    <div class="cm-grid">
+      ${menu('scope', 'Cues', { cue: 'Current cue', section: 'All returns · ' + label, through: 'Through cue…', show: 'Whole show' }, 'cue')}
+      ${menu('match', 'Layers', { named: 'Named · ' + l.name, lead: 'Lead in each cue', all: 'All layers', ...groups }, 'named')}
+      <div data-m="untilRow" hidden>${number('until', 'Through cue number', last, i + 1, cues.length, 1)}</div>
+      ${menu('harmony', 'Palette', { keep: 'From direction', copy: 'Use selected palette', ...schemes }, 'keep')}
+      <label>Base hue<input data-m="seed" type="color" value="${esc(l.colors[0])}"></label>
+    </div>
+    <label>Direction<input data-m="adjustment" type="text" maxlength="400" placeholder="20% dimmer, half speed"></label>
+    <div class="cm-line cm-shortcuts">
+      ${button('less', 'SlidersHorizontal', 'Reduce levels by 20%', '−20% level')}
+      ${button('still', 'Pause', 'Hold moving heads at their focus', 'Hold focus')}
+      ${button('smooth', 'Repeat2', 'Use a two-second cue fade', '2 s fade')}
+    </div>
+    <div class="cm-line">${button('review', 'Eye', 'Review a browser adjustment', 'Review')}
+      ${isLauncher() ? button('suggest', 'Sparkles', 'Ask the local model for a revision', 'Ask local AI') : ''}
+    </div>
+    <p class="cm-note">Review before applying. Fades affect the whole cue. A chosen palette overrides colors in the direction.</p>
+    <div data-m="reviewPanel" class="cm-review" role="status" hidden></div>
+  </details>`;
+}
+
+export function cueForm(
+  c: Cue,
+  i: number,
+  layer: number,
+  duration: number,
+  cues: Cue[] = [c],
+  roles: Layer['target'][] = [],
+) {
   const l = c.layers[layer];
+  const choices: Record<string, string> = { all: 'All fixtures' };
+  for (const role of roles) if (role !== 'all') choices[role] = groups[role];
+  if (l.target !== 'all' && !choices[l.target]) choices[l.target] = groups[l.target] + ' · unavailable';
+  const length = (cues[i + 1]?.time ?? duration) - c.time;
   return `<div class="cm-line"><strong>Edit cue ${i + 1}</strong>
     ${button('add', 'Plus', 'Duplicate this look at the playhead', 'Add here')}
     ${i ? button('remove', 'Trash2', 'Delete cue', '') : ''}
     ${button('undo', 'Undo2', 'Undo edit', '')}
+    ${button('redo', 'Redo2', 'Redo edit', '')}
     ${button('done', 'Check', 'Finish editing', 'Done')}</div>
+    ${refine(c, i, l, cues)}
     <div class="cm-editgrid">
       <label>Name<input data-m="name" maxlength="256" value="${esc(c.name)}"></label>
       ${i ? number('time', 'Start (s)', c.time, 0, duration) : '<label>Start (s)<input disabled value="0"></label>'}
       ${number('fade', 'Fade (s)', c.fade, 0, 120)}
-      ${menu('layer', 'Layer', Object.fromEntries(c.layers.map((l, i) => [i, l.name])), String(layer))}
+      ${cues[i + 1] ? number('length', 'Duration (s)', length, 0.001, duration, 0.001) : `<label>Duration (s)<input disabled value="${+length.toFixed(3)}"></label>`}
+      ${menu('layer', 'Layer', Object.fromEntries(c.layers.map((l, i) => [i, l.name + ' · ' + (l.mask ? l.mask.length + ' fixtures' : l.target === 'all' ? 'All' : groups[l.target])])), String(layer))}
+      <label>Layer name<input data-m="layerName" maxlength="256" value="${esc(l.name)}"></label>
+      ${l.mask ? `<label>Named selection<input disabled value="${l.mask.length} fixtures"></label>` : menu('lights', 'Fixture group', choices, l.target)}
+      ${menu('state', 'Layer output', { on: 'Enabled', off: 'Muted' }, l.enabled ? 'on' : 'off')}
       ${menu('effect', 'Effect', effects, l.effect)}
+      ${menu('movement', 'Moving heads', moves, l.movement ?? 'auto')}
+      ${number('travel', 'Travel (%)', Math.round((l.travel ?? 0.65) * 100), 0, 100, 1)}
+      ${number('phase', 'Phase (%)', Math.round((l.phase ?? 0.55) * 100), 0, 100, 1)}
+      ${number('zoom', 'Lens (°)', l.zoom ?? 7, 2, 60, 0.5)}
       ${menu('signal', 'Respond to', signals, l.signal)}
+      ${number('amount', 'Response (%)', l.amount * 100, 0, 100, 1)}
+      ${menu('mix', 'Blend', blends, l.blend)}
       <label>Palette<span class="cm-colors">${l.colors.map((v, i) => `<input aria-label="Color ${i + 1}" data-m="color${i}" type="color" value="${v}">`).join('')}</span></label>
       ${number('level', 'Level (%)', l.level * 100, 0, 100, 1)}
       ${number('speed', 'Speed (×)', l.speed, 0, 4, 0.05)}
+      ${menu('optic', 'Studio pattern', { inherit: 'Fixture default', ...patterns }, l.gobo ?? 'inherit')}
     </div>`;
 }
 

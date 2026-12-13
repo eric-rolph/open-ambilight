@@ -315,7 +315,7 @@ export type StageOutputTarget = 'primary' | 'wled' | 'ddp' | 'artnet' | 'sacn' |
 export interface ProjectedFixture extends StageFixture {
   /** Designer-only projection in physical wiring order. Omitted from saved layouts. */
   projection?: {x:number;y:number}[];
-  mount?: {pan:number;tilt:number;zoom:number;depth:number};
+  mount?: {pan:number;tilt:number;zoom:number;depth:number;optic?:'batten'|'hybrid'};
 }
 export interface StageFixture {
   id: string;

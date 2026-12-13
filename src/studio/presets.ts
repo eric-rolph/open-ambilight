@@ -2,6 +2,7 @@ import type { StageFixture, StageFixtureKind, StageGroupRole, AiShowCueSheet, Ap
 import { createStagePreset } from '../engine/stageDesigner';
 import { CONCERT_PALETTES, CONCERT_PHASERS } from '../engine/concertRig';
 import { collections, library } from './harmony';
+import { isStudy, rockRoom, studies, touringPlot } from './rockPlots';
 import { autoPatch } from './patch';
 import { kinds, uid, validateShow, type Layer, type Fixture, type Show, type Cue, type Colors } from './model';
 
@@ -21,6 +22,7 @@ export const templates: Record<string, string> = {
   strip120: 'Single strip · 120 pixels',
   desk: '5 × 24 desktop',
   theatre: 'School theatre · 36 fixtures',
+  ...studies,
   amphitheatre: 'Outdoor festival · 400 fixtures',
   winter: 'Holiday house · Winter',
   harvest: 'Holiday house · Halloween',
@@ -134,7 +136,11 @@ function production(outdoor: boolean) {
       zoom: 23,
       focus: 'Stage wash',
     }));
-    row(8, 'wings', 'moving_head', 0.19, 0.51, 'Special', (_, x) => ({ pan: (0.5 - x) * 82, tilt: 24, zoom: 14 }));
+    row(8, 'wings', 'moving_head', 0.19, 0.51, 'Special', (_, x) => ({
+      pan: (0.5 - x) * 82,
+      tilt: 24,
+      zoom: 14,
+    }));
     row(8, 'rim', 'spot', 0.12, 0.9, 'Back', (_, x) => ({ pan: (0.5 - x) * 100, tilt: 30, zoom: 28 }));
     row(8, 'floor', 'strip', 0.97, 0.95, 'Cyc', () => ({ ledCount: 12, width: 0.108, height: 0.014 }));
     return autoPatch(list);
@@ -225,9 +231,38 @@ function production(outdoor: boolean) {
   return autoPatch(list);
 }
 export function rig(template: string): Fixture[] {
+  if (isStudy(template))
+    return autoPatch(
+      touringPlot(template).map((u) => {
+        const pixel = u.type !== 'head';
+        const batten = u.type === 'batten';
+        return fixture(pixel ? 'strip' : 'moving_head', u.role, u.x, u.y, u.z, {
+          name: u.label,
+          focus: u.focus,
+          pan: u.pan,
+          tilt: u.tilt,
+          zoom: u.zoom,
+          circuit: u.label.split(' /')[0] + ' · ' + (1 + Math.floor(u.row / 4)),
+          ...(pixel
+            ? {
+                optic: u.type as 'batten' | 'hybrid',
+                ledCount: batten ? 20 : 12,
+                width: batten ? 1 / rockRoom.height : 0.017,
+                height: batten ? 0.009 : 0.022,
+                rotation: batten ? 90 : 0,
+              }
+            : { gobo: u.focus === 'Breakup' ? ('dots' as const) : ('open' as const) }),
+        });
+      }),
+    );
   if (template === 'strip120')
     return autoPatch([
-      fixture('strip', 'center', 0.5, 0.5, 0.5, { name: 'Main strip', ledCount: 120, width: 0.92, height: 0.025 }),
+      fixture('strip', 'center', 0.5, 0.5, 0.5, {
+        name: 'Main strip',
+        ledCount: 120,
+        width: 0.92,
+        height: 0.025,
+      }),
     ]);
   if (template === 'amphitheatre' || template === 'theatre') return production(template === 'amphitheatre');
   if (template === 'winter' || template === 'harvest') return legacyRig(createStagePreset('classic_house'));
@@ -346,7 +381,7 @@ export function createShow(template = 'arena'): Show {
   const fixtures = rig(template);
   const present = new Set(fixtures.map((f) => f.group));
   const cues: Cue[] = ['Intro', 'Verse', 'Build', 'Drop', 'Breakdown', 'Rise', 'Finale'].map((name, i) => {
-    const pal = palettes[[0, 1, 4, 2, 5, 3, 0][i]].colors;
+    const pal: Colors = [...palettes[[0, 1, 4, 2, 5, 3, 0][i]].colors];
     const rate = [1, 0.75, 1.4, 1.6, 0.45, 1.35, 1.6][i];
     const layers: Layer[] = [
       makeLayer({
@@ -426,6 +461,109 @@ export function createShow(template = 'arena'): Show {
       layers[1].movement = 'hold';
       layers[1].name = 'Specials';
     }
+    if (isStudy(template)) {
+      const peak = i === 3 || i === 6,
+        build = i === 2 || i === 5;
+      const path = (['hold', 'pendulum', 'lattice', 'canopy', 'diamond', 'wavefront', 'flyout'] as const)[i];
+      const rear = (['hold', 'wave', 'diamond', 'rake', 'circle', 'zipper', 'search'] as const)[i];
+      layers.length = 0;
+      const add = (
+        name: string,
+        target: Layer['target'],
+        effect: Layer['effect'],
+        movement: Layer['movement'],
+        zoom: number,
+        level: number,
+        props: Partial<Layer> = {},
+      ) =>
+        layers.push(
+          makeLayer({
+            name,
+            target,
+            colors: [...pal],
+            effect,
+            level,
+            speed: rate * 0.8,
+            signal: 'overall',
+            amount: 0.36,
+            travel: 0.9,
+            spread: 0.86,
+            phase: 0.52,
+            movement,
+            zoom,
+            ...props,
+          }),
+        );
+      if (template === 'waves') {
+        const fire: Colors = ['#f30905', '#ff2907', '#ff823e'];
+        const ice: Colors = ['#87bcff', '#fff7ed', '#ffffff'];
+        if (i === 2 || i === 5) pal.splice(0, 3, ...fire);
+        if (i === 3) pal.splice(0, 3, ...ice);
+        const paths = ['pendulum', 'wavefront', 'wavefront', 'zipper', 'circle', 'flyout', 'canopy'] as const;
+        add('Front curtain', 'truss', 'curtain', paths[i], peak ? 3 : 6, 0.98, { phase: 0.65 });
+        add('Middle echo', 'rim', 'tracer', build ? 'wavefront' : paths[i], 4, 0.92, {
+          phase: 0.92,
+          signal: 'snareOnset',
+          speed: rate * 1.2,
+          colors: [pal[2], pal[0], pal[1]],
+        });
+        add('Rear pixels', 'center', peak ? 'marquee' : 'blocks', peak ? 'wavefront' : 'wave', 7, 0.8, {
+          phase: 0.28,
+          signal: 'bass',
+          colors: [pal[1], pal[2], pal[0]],
+        });
+        add('Hybrid glow', 'wings', 'blinders', 'hold', 42, peak ? 0.84 : build ? 0.35 : 0.08, {
+          colors: ['#ff985a', '#ffe8c8', '#fff9ea'],
+          signal: 'kickOnset',
+          amount: 0.7,
+        });
+      } else {
+        const texture = template === 'breakup';
+        add(
+          texture ? 'Profile breakup' : 'Upper fan',
+          'truss',
+          peak ? 'fan' : 'mirror',
+          path,
+          peak ? 3 : build ? 3.5 : 16,
+          0.94,
+          { gobo: peak ? 'open' : texture ? 'dots' : 'petals', signal: build ? 'buildTension' : 'bass' },
+        );
+        add(
+          texture ? 'Overhead answer' : 'Rim light',
+          texture ? 'wings' : 'rim',
+          peak ? 'blocks' : 'sweep',
+          rear,
+          peak ? 4 : build ? 5 : 19,
+          0.9,
+          {
+            gobo: peak ? 'open' : texture ? 'bars' : 'iris',
+            colors: [pal[2], pal[1], pal[0]],
+            signal: 'snareOnset',
+          },
+        );
+        if (!texture) {
+          add('Light the sandstone', 'floor', 'aurora', 'hold', 30, 0.87, {
+            colors: [pal[1], pal[0], '#ff8341'],
+            gobo: 'petals',
+          });
+          add('Downstage specials', 'wings', 'solid', 'hold', 19, 0.49, {
+            colors: ['#ffe3cb', '#ffc493', '#fff3de'],
+            signal: 'off',
+          });
+        }
+        add('Band key', 'ambient', 'solid', 'hold', 22, peak ? 0.5 : 0.64, {
+          colors: ['#ffd7b6', '#faeedd', '#ffffff'],
+          signal: 'off',
+        });
+      }
+    } else if (['amphitheatre', 'arena', 'red_rocks_stage'].includes(template) && [1, 2, 3, 5, 6].includes(i)) {
+      const lead = layers[0];
+      lead.target = template === 'red_rocks_stage' ? 'wings' : 'truss';
+      lead.movement = (['hold', 'rake', 'lattice', 'canopy', 'hold', 'wavefront', 'flyout'] as const)[i];
+      lead.travel = 0.93;
+      lead.zoom = 3.5;
+      lead.name = 'Aerial sweep';
+    }
     for (const layer of layers) {
       if (layer.target !== 'all' && !present.has(layer.target)) layer.target = 'all';
     }
@@ -450,15 +588,16 @@ export function createShow(template = 'arena'): Show {
     format: 'open-ambilight/6',
     name: template === 'arena' ? 'Nightfall' : templates[template],
     fixtures,
-    venue:
-      template === 'amphitheatre'
+    venue: isStudy(template)
+      ? { ...rockRoom }
+      : template === 'amphitheatre'
         ? { width: 48, height: 17, depth: 28, backdrop: 'rock' }
         : template === 'strip120'
           ? { width: 4, height: 1, depth: 1 }
           : template === 'red_rocks_stage'
             ? { width: 30, height: 12, depth: 15, backdrop: 'rock' }
             : { width: 22, height: 10, depth: 9 },
-    scenic: ['arena', 'theatre', 'amphitheatre', 'red_rocks_stage'].includes(template),
+    scenic: isStudy(template) || ['arena', 'theatre', 'amphitheatre', 'red_rocks_stage'].includes(template),
     master: 0.85,
     bpm: 128,
     duration: 120,

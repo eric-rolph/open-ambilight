@@ -1,3 +1,5 @@
+import { isStudy } from '../studio/rockPlots';
+import { aerialPose, housePaths, isHousePath } from '../studio/aerial';
 import type { World } from './world';
 import {
   ledPoints,
@@ -35,7 +37,9 @@ import { hexToRgb } from '../engine/math';
 import { decorate } from './shell';
 import './designer.css';
 
-const storage = 'open-ambilight.classic.design.1';
+const demoId = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('show') : null;
+export const study = isStudy(demoId) ? demoId : null;
+const storage = 'open-ambilight.classic.design.1' + (study ? '.' + study : '');
 export const escapeText = (v: unknown) =>
   String(v)
     .replace(/&/g, '&amp;')
@@ -103,6 +107,7 @@ export class Designer {
   private points: Vec[] = [];
   private byId = new Map<string, Node3D>();
   fixtures: StageFixture[] = [];
+  private air = 'auto';
   private source: Source = 'holiday';
   private hint = '';
 
@@ -118,7 +123,7 @@ export class Designer {
     let error = '';
     try {
       const data = localStorage.getItem(storage);
-      this.model = data ? importScene(data) : createScene('house');
+      this.model = data ? importScene(data) : createScene(study ?? 'house');
     } catch {
       this.model = createScene('house');
       error = 'Could not load the saved scene. Save a new copy as JSON before closing.';
@@ -142,6 +147,8 @@ export class Designer {
           <h3>Build</h3>
           <div class="d-inline"><select id="shape" aria-label="Structure">${options(Object.fromEntries(Object.entries(kinds).filter(([k]) => k !== 'light')))}</select>${action('shape', 'plus', 'Add structure', true)}</div>
           <div class="d-inline"><select id="lamp" aria-label="Light model">${options(profileList, 'permanent')}</select>${action('lamp', 'plus', 'Add light', true)}</div>
+          <div id="flight"><h3>Moving lights</h3>
+          <select aria-label="Stage movement" id="aerial">${options({ auto: 'Follow show', hold: 'Hold focus', ...housePaths })}</select></div>
           <h3>Light package</h3>
           <select id="package" aria-label="Light package">${options(packages, 'festive')}</select>
           <select id="scope" aria-label="Apply package to"><option value="all">Whole site</option><option value="item">Selected structure</option></select>
@@ -155,7 +162,7 @@ export class Designer {
             <div class="d-tools">${action('select', 'select', 'Select')}${action('orbit', 'orbit', 'Orbit')}${action('draw', 'draw', 'Draw lights')}
               <label><input type="checkbox" id="magnet" checked> Snap</label></div>
             <div class="d-tools">${action('undo', 'undo', 'Undo', true)}${action('redo', 'redo', 'Redo', true)}
-              <select id="render-quality" aria-label="3D quality" title="3D resolution"><option value="auto">Auto quality</option><option value="detail">Detail</option><option value="fast">Fast</option></select><select id="view" aria-label="Camera"><option value="">Camera</option>${options({ home: 'Perspective', front: 'Front', top: 'Top', side: 'Side', fit: 'Fit all' })}</select>
+              <select id="render-quality" aria-label="3D quality" title="3D resolution"><option value="auto">Auto quality</option><option value="detail">Detail</option><option value="fast">Fast</option></select><select id="view" aria-label="Camera"><option value="">Camera</option>${options({ home: 'Perspective', audience: 'Audience', front: 'Front', top: 'Top', side: 'Side', fit: 'Fit all' })}</select>
               ${action('expand', 'expand', 'Expand canvas', true)}</div>
           </div>
           <div id="site"><div id="site-msg" role="status" hidden></div>
@@ -221,6 +228,7 @@ export class Designer {
         this.command(cmd);
       }
     });
+    this.defaultTools(this.model);
     this.refresh();
     if (error) this.notice(error);
   }
@@ -258,6 +266,7 @@ export class Designer {
         message: (m) => this.notice(m),
       });
       this.world.set(this.model, this.selected);
+      if (study && this.model.mode === 'stage') this.world.camera('audience');
       this.world.setQuality(val('render-quality'));
       this.world.tool(this.tool);
       this.world.snap = $<HTMLInputElement>('magnet').checked;
@@ -320,14 +329,22 @@ export class Designer {
     this.list();
     this.inspect();
   }
+  private defaultTools(scene: Scene) {
+    const stage = scene.mode === 'stage';
+    $<HTMLSelectElement>('package').value = stage ? 'stage' : 'festive';
+    $<HTMLSelectElement>('shape').value = stage ? 'truss' : 'house';
+    $<HTMLSelectElement>('lamp').value = stage ? 'head' : 'permanent';
+  }
   private replace(scene: Scene) {
     this.switchTool('select');
     this.transaction(() => {
       this.model = scene;
       this.selected = null;
     });
+    this.air = 'auto';
+    $<HTMLSelectElement>('aerial').value = this.air;
     this.world?.camera('home');
-    $<HTMLSelectElement>('package').value = scene.mode === 'stage' ? 'stage' : 'festive';
+    this.defaultTools(scene);
     if (this.source !== 'music') this.hooks.source(scene.mode === 'stage' ? 'scene' : 'holiday');
   }
   setSource(value: Source) {
@@ -343,6 +360,7 @@ export class Designer {
   private refresh() {
     this.byId = new Map(this.model.nodes.map((n) => [n.id, n]));
     this.fixtures = toFixtures(this.model);
+    $('flight').hidden = this.model.mode !== 'stage';
     // Use the actual ordered lamp path for spatial sweeps, including custom
     // roofs, curves, wraps and serpentine matrices. Keep it out of project JSON.
     for (const fixture of this.fixtures) {
@@ -352,6 +370,7 @@ export class Designer {
         y: Math.min(1, Math.max(0, 1 - p.y / this.model.height)),
       }));
       fixture.mount = {
+        ...(n.light!.profile === 'batten' || n.light!.profile === 'hybrid' ? { optic: n.light!.profile } : {}),
         pan: n.light!.pan,
         tilt: n.light!.tilt,
         zoom: n.light!.zoom,
@@ -427,7 +446,9 @@ export class Designer {
             ? `<h4>Fixture</h4>
         <div class="d-fields two">${field('light.ledCount', 'Pixels', l.ledCount, 1, 250000, '1')}${choose('light.group', 'Group', groups, l.group)}</div>
         ${choose('light.playback', 'Playback', { follow: 'Follow the show', steady: 'Base color · steady', breathe: 'Base color · breathe', chase: 'Base color · chase' }, l.playback ?? 'follow')}
-        ${p.beam ? '' : `<label class="rev"><input type="checkbox" data-edit="light.reverse" ${l.reverse ? 'checked' : ''}>Reverse wiring</label>`}
+        ${p.beam && p.kind !== 'strip' ? `<label class="rev"><input type="checkbox" data-edit="light.breakup" ${l.breakup ? 'checked' : ''}>Breakup pattern</label>` : ''}
+        ${p.beam && p.kind === 'strip' ? field('light.roll', 'Roll °', l.roll, -360, 360) : ''}
+        ${p.beam && p.kind !== 'strip' ? '' : `<label class="rev"><input type="checkbox" data-edit="light.reverse" ${l.reverse ? 'checked' : ''}>Reverse wiring</label>`}
         ${
           p.beam
             ? `<div class="d-fields">${field('light.pan', 'Pan °', l.pan, -360, 360)}${field('light.tilt', 'Tilt °', l.tilt, -180, 180)}${field('light.zoom', 'Beam °', l.zoom, 1, 120)}</div>`
@@ -465,6 +486,7 @@ export class Designer {
   private change(input: HTMLInputElement) {
     const value = input.value;
     const key = input.dataset.edit;
+    if (input.id === 'aerial') this.air = value;
     if (input.id === 'render-quality') this.world?.setQuality(value);
     if (input.id === 'view' && value) {
       this.world?.camera(value as 'home');
@@ -512,7 +534,20 @@ export class Designer {
         const old = profiles[n.light!.profile];
         updateNode(this.model, n.id, {
           name: n.name === old.name ? p.name : n.name,
-          light: { profile, zoom: p.zoom || 12, ledCount: p.beam ? 1 : old.beam ? 48 : n.light!.ledCount },
+          light: {
+            profile,
+            zoom: p.zoom || 12,
+            ledCount:
+              profile === 'batten'
+                ? 20
+                : profile === 'hybrid'
+                  ? 12
+                  : p.beam
+                    ? 1
+                    : old.beam
+                      ? 48
+                      : n.light!.ledCount,
+          },
         });
       } else
         updateNode(
@@ -738,7 +773,41 @@ export class Designer {
       if (l.reverse) pixels = pixels.slice().reverse();
       colors.set(f.id, pixels);
       if (profiles[l.profile].moving && !base) {
-        const pose = aim?.get(f.id);
+        let pose = aim?.get(f.id);
+        if (this.model.mode === 'stage') {
+          const manual = this.air !== 'auto';
+          const path = manual
+            ? this.air
+            : pose
+              ? 'auto'
+              : l.profile === 'batten'
+                ? 'wavefront'
+                : l.group === 'truss'
+                  ? 'canopy'
+                  : l.group === 'wings'
+                    ? 'lattice'
+                    : 'auto';
+          if (
+            path === 'hold' ||
+            (!manual && (l.group === 'ambient' || (l.group === 'floor' && l.tilt < -90)))
+          ) {
+            pose = { pan: l.pan, tilt: l.group === 'floor' ? 180 - l.tilt : l.tilt, zoom: l.zoom };
+          } else if (isHousePath(path)) {
+            const fraction = Math.min(1, Math.abs(f.x - 0.5) * 3.1);
+            pose = aerialPose(
+              path,
+              { side: f.x < 0.5 ? -1 : 1, fraction, index: Math.floor(fraction * 10) },
+              0.5 - node.z / this.model.depth,
+              l.group === 'floor',
+              l.profile === 'batten',
+              time * 0.92,
+              0.9,
+              0.86,
+              0.5,
+              l.roll,
+            );
+          }
+        }
         const sweep = row.beamAngleRad - ((l.roll + 90) * Math.PI) / 180;
         poses.set(f.id, {
           pan: pose?.pan ?? l.pan + sweep * 57.3,

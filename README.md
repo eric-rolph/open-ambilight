@@ -24,6 +24,8 @@ The launcher serves the built app at [127.0.0.1:5191](http://127.0.0.1:5191/) wi
 
 ### GPU stage
 
+[Red Rocks lighting studies](docs/red-rocks.md) · [Linear waves](https://eric-rolph.github.io/open-ambilight/?show=waves&at=41) · [Sandstone](https://eric-rolph.github.io/open-ambilight/?show=sandstone&at=44) · [Profile texture](https://eric-rolph.github.io/open-ambilight/?show=breakup&at=24) · [Touring fixtures](docs/touring-fixtures.md)
+
 [Watch the outdoor finale](https://eric-rolph.github.io/open-ambilight/?show=festival&at=101) or [run the 400-fixture frame test](https://eric-rolph.github.io/open-ambilight/?show=festival&at=100&bench=1). Click the frame-rate badge to adjust quality, exposure, haze, bloom and reflections. Adaptive quality targets 60 fps. The [rendering guide](STUDIO.md#gpu-stage-and-frame-test) explains the WebGL 2 ray tracing, quality limits and test results.
 
 ## Classic strip controller

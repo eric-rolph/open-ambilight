@@ -2,6 +2,8 @@ import type { Frame } from '../engine';
 import { type Show, type Fixture } from '../model';
 import { isLamp, axes, lens } from '../heads';
 import { buildScenery } from './scenery';
+import { hazeRange } from './haze';
+import { SheetPlan, Sheets } from './sheets';
 import { Emitters, emitVertex, emitFragment, headScale, lampRGB } from './emitters';
 import { AdaptiveQuality, resolution, rayBudget, tiers, type Settings } from './quality';
 import { cameraFor, type Viewpoint } from './camera';
@@ -10,6 +12,7 @@ import venueVS from './venue.vert?raw';
 import venueFS from './venue.frag?raw';
 import beamVS from './beam.vert?raw';
 import beamFS from './beam.frag?raw';
+import visibility from './visibility.glsl?raw';
 import flareVS from './flare.vert?raw';
 import flareFS from './flare.frag?raw';
 import resolveFS from './resolve.frag?raw';
@@ -70,6 +73,7 @@ export class Renderer {
   private post: Pass;
   private finish: Pass;
   private emitters: Emitters;
+  private sheets?: Sheets;
   private mesh: WebGLVertexArrayObject;
   private quads: WebGLVertexArrayObject;
   private points: WebGLBuffer;
@@ -86,11 +90,17 @@ export class Renderer {
   private dirty = true;
   details = 'WebGL 2';
   constructor(readonly gl: GL) {
-    this.float = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
-    this.maxSize = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+    this.float = !!(
+      gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
+    );
+    this.maxSize = Math.min(
+      4096,
+      gl.getParameter(gl.MAX_TEXTURE_SIZE),
+      gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
+    );
     this.venue = new Pass(gl, 'Venue', venueVS, venueFS);
     this.fixtures = new Pass(gl, 'Emitters', emitVertex, emitFragment);
-    this.lighting = new Pass(gl, 'Rays', beamVS, beamFS);
+    this.lighting = new Pass(gl, 'Rays', beamVS, visibility + '\n' + beamFS);
     this.flares = new Pass(gl, 'Lens', flareVS, flareFS);
     this.composite = new Pass(gl, 'Reflection', fullscreen, resolveFS);
     this.post = new Pass(gl, 'Bloom', fullscreen, postFS);
@@ -118,6 +128,12 @@ export class Renderer {
     this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.buffer);
     this.gl.bufferData(this.gl.ARRAY_BUFFER, this.data.byteLength, this.gl.DYNAMIC_DRAW);
     this.emitters.prepare(fixtures, coords, matrixPixels);
+    const strips = new SheetPlan(fixtures, coords);
+    if (!strips.rows.length) {
+      this.sheets?.destroy();
+      this.sheets = undefined;
+    } else if (this.sheets) this.sheets.prepare(strips);
+    else this.sheets = new Sheets(this.gl, strips);
     this.dirty = true;
     this.quality.reset();
   }
@@ -155,7 +171,7 @@ export class Renderer {
       // deck. Pixels beyond the bottom of the venue cannot catch a beam.
       const lowerBound = ray.y - tangent * Math.sqrt(Math.max(0, 1 - ray.y * ray.y));
       const groundLimit = lowerBound > 0 ? (H * 1.21 - height + radius) / lowerBound : Infinity;
-      const distance = Math.min(diag, Math.max(H * 1.68, D * 1.14), groundLimit);
+      const distance = Math.min(hazeRange(show.venue, f.depth * D, ray.depth, tangent), groundLimit);
       data[j++] = f.x * W + ray.x * size * 0.235;
       data[j++] = height + ray.y * size * 0.235;
       data[j++] = f.depth * D + ray.depth * size * 0.235;
@@ -211,7 +227,13 @@ export class Renderer {
     const t = tiers[tier];
     const size = resolution(width, height, ratio, tier, this.maxSize);
     const { w, h } = size;
-    const { lw, lh, samples } = rayBudget(size.lw, size.lh, tier, this.lamps.length, settings.quality === 'auto');
+    const { lw, lh, samples } = rayBudget(
+      size.lw,
+      size.lh,
+      tier,
+      this.lamps.length + (this.sheets?.plan.rows.length ?? 0),
+      settings.quality === 'auto',
+    );
     const old = this.surfaces;
     if (!old || w !== old.w || h !== old.h || lw !== old.lw || lh !== old.lh) {
       old?.destroy();
@@ -238,14 +260,46 @@ export class Renderer {
     let r = 0,
       g = 0,
       b = 0;
+    // Approximate indirect spill from each half of the stage on the
+    // audience. Reuse the ambient reduction, without sampling the GPU.
+    let lr = 0,
+      lg = 0,
+      lb = 0,
+      rr = 0,
+      rg = 0,
+      rb = 0;
     if (!black)
       for (const f of show.fixtures) {
         const rgb = frame.rgb.get(f.id);
         if (!rgb) continue;
-        const at = Math.floor(rgb.length / 6) * 3;
-        r += rgb[at];
-        g += rgb[at + 1];
-        b += rgb[at + 2];
+        // A single bright chase cell crossing the middle of a bar should
+        // not flash the entire room. Sample a bounded set across the strip.
+        const cells = rgb.length / 3;
+        const samples = Math.min(9, cells);
+        if (!samples) continue;
+        let red = 0,
+          green = 0,
+          blue = 0;
+        for (let i = 0; i < samples; i++) {
+          const at = 3 * Math.floor(((i + 0.5) * cells) / samples);
+          red += rgb[at];
+          green += rgb[at + 1];
+          blue += rgb[at + 2];
+        }
+        red /= samples;
+        green /= samples;
+        blue /= samples;
+        r += red;
+        g += green;
+        b += blue;
+        const left = (1 - f.x) ** 2,
+          right = f.x ** 2;
+        lr += left * red ** 2;
+        lg += left * green ** 2;
+        lb += left * blue ** 2;
+        rr += right * red ** 2;
+        rg += right * green ** 2;
+        rb += right * blue ** 2;
       }
     const denom = Math.max(1, show.fixtures.length) * 255;
     const gb = targets.scene;
@@ -287,6 +341,22 @@ export class Renderer {
       }
       gl.disable(gl.BLEND);
     }
+    if (this.sheets && !black) {
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      this.sheets.draw(
+        v,
+        frame,
+        c,
+        gb,
+        this.noise,
+        haze ? settings.haze : 0,
+        targets.scale,
+        show.scenic && v.backdrop !== 'black',
+        now,
+      );
+      gl.disable(gl.BLEND);
+    }
     targets.resolved.bind();
     const resolve = this.composite.use();
     resolve.camera(c, v, w, h);
@@ -302,6 +372,9 @@ export class Renderer {
     resolve.float('uLightScale', targets.scale);
     resolve.float('uReflection', settings.reflection);
     gl.uniform3f(resolve.u('uAmbient'), r / denom, g / denom, b / denom);
+    const spill = 3 / (255 * denom);
+    gl.uniform3f(resolve.u('uSpillLeft'), lr * spill, lg * spill, lb * spill);
+    gl.uniform3f(resolve.u('uSpillRight'), rr * spill, rg * spill, rb * spill);
     resolve.draw();
     if (settings.bloom && !black) {
       this.blur(targets.resolved, targets.small, 0.76, 0, 0.057);
@@ -336,8 +409,17 @@ export class Renderer {
   destroy() {
     const gl = this.gl;
     this.emitters.destroy();
+    this.sheets?.destroy();
     this.surfaces?.destroy();
-    for (const p of [this.venue, this.fixtures, this.lighting, this.flares, this.composite, this.post, this.finish])
+    for (const p of [
+      this.venue,
+      this.fixtures,
+      this.lighting,
+      this.flares,
+      this.composite,
+      this.post,
+      this.finish,
+    ])
       p.destroy();
     gl.deleteTexture(this.noise);
     gl.deleteVertexArray(this.mesh);

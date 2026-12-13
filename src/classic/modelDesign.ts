@@ -1,3 +1,4 @@
+import { isStudy, rockRoom, touringPlot, type Study } from '../studio/rockPlots';
 import { appendNodes, bindLight, makeNode, setPoints } from './modelEdit';
 import { localToWorld, pathLength, pathPoints, pointAt, vec } from './modelGeometry';
 import {
@@ -322,10 +323,53 @@ export function autoLight(scene: Scene, packageId: string, hostId?: string): voi
   scene.nodes = next.nodes;
 }
 
+function concertStudy(scene: Scene, id: Study) {
+  Object.assign(scene, { width: rockRoom.width, height: rockRoom.height, depth: rockRoom.depth });
+  concert(scene, false, true);
+  const deck = scene.nodes.find((n) => n.kind === 'stage')!;
+  // Match the physical supports to the study, including the extra batten rows.
+  scene.nodes = scene.nodes.filter((n) => !(n.kind === 'truss' && n.width > n.height));
+  const bars = new Map<string, Node3D>();
+  const add = architecture(scene);
+  const lights = touringPlot(id).map((u) => {
+    const y = (1 - u.y) * scene.height,
+      z = (0.5 - u.z) * scene.depth;
+    const wall = u.type === 'batten';
+    const sign = u.x < 0.5 ? -1 : 1;
+    const key = u.y + '/' + (wall ? sign : u.z);
+    if (u.role !== 'floor' && !bars.has(key)) {
+      const at = wall ? vec(sign * 5.015, y, -3.97) : vec(0, y + 0.41, z);
+      const bar = add(
+        'truss',
+        'Fly bar ' + (bars.size + 1),
+        at,
+        vec(wall ? 10.38 : 21.5, 0.32, 0.32),
+        '#637081',
+        deck,
+      );
+      if (wall) bar.yaw = -sign * 14.83;
+      bars.set(key, bar);
+    }
+    const n = makeNode('light', vec((u.x - 0.5) * scene.width, y, z), u.type);
+    n.name = u.label;
+    n.parentId = bars.get(key)?.id ?? deck.id;
+    n.generated = 'touring';
+    if (u.focus === 'Breakup') n.light!.breakup = true;
+    if (u.type === 'batten') n.light!.roll = 90;
+    n.color = neon[u.row % neon.length];
+    const tilt = u.role === 'floor' ? 180 - u.tilt : u.tilt;
+    Object.assign(n.light!, { group: u.role, pan: u.pan, tilt: tilt > 180 ? tilt - 360 : tilt, zoom: u.zoom });
+    return n;
+  });
+  appendNodes(scene, lights);
+  return scene;
+}
+
 export function createScene(template = 'house'): Scene {
   if (!Object.hasOwn(templates, template)) throw Error('Unknown scene template.');
-  const stage = ['stage', 'theatre', 'festival', 'red_rocks_stage'].includes(template);
+  const stage = isStudy(template) || ['stage', 'theatre', 'festival', 'red_rocks_stage'].includes(template);
   const scene = emptyScene(templates[template], stage ? 'stage' : 'home');
+  if (isStudy(template)) return concertStudy(scene, template);
   if (template === 'blank') return scene;
   if (stage) {
     const festival = template === 'festival',
@@ -353,16 +397,20 @@ export function createScene(template = 'house'): Scene {
         [garage, 'front', 28, '#ff8bb6'],
         [garage, 'eaves', 24, '#85baff'],
       ] as const;
-      appendNodes(scene, runs.map(([host, edge, count, color]) => {
-        const n = makeNode('light', undefined, 'permanent');
-        bindLight(n, host, edge);
-        n.name = host.name + (edge === 'front' ? ' peak' : ' eaves');
-        n.color = color;
-        n.light!.ledCount = count;
-        n.light!.group = edge === 'front' ? 'truss' : 'rim';
-        return n;
-      }));
-    } else autoLight(scene, template === 'garden' ? 'landscape' : template === 'modern' ? 'outline' : 'festive');
+      appendNodes(
+        scene,
+        runs.map(([host, edge, count, color]) => {
+          const n = makeNode('light', undefined, 'permanent');
+          bindLight(n, host, edge);
+          n.name = host.name + (edge === 'front' ? ' peak' : ' eaves');
+          n.color = color;
+          n.light!.ledCount = count;
+          n.light!.group = edge === 'front' ? 'truss' : 'rim';
+          return n;
+        }),
+      );
+    } else
+      autoLight(scene, template === 'garden' ? 'landscape' : template === 'modern' ? 'outline' : 'festive');
   }
   return scene;
 }

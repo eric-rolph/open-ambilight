@@ -318,6 +318,8 @@
             "string",
             "icicle",
             "rope",
+            "batten",
+            "hybrid",
             "bar",
             "panel",
             "arch",
@@ -375,6 +377,7 @@
           "maximum": 360
         },
         "playback": { "enum": ["follow", "steady", "breathe", "chase"] },
+        "breakup": { "type": "boolean" },
         "reverse": { "type": "boolean" },
         "intensity": {
           "type": "number",

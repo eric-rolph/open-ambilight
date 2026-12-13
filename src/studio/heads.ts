@@ -1,5 +1,6 @@
 import type { AudioAnalysisFrame } from '../types';
 import { clamp, type Cue, type Fixture, type Layer, type Venue } from './model';
+import { aerialPose, isHousePath } from './aerial';
 import type { Motion } from './motion';
 
 export interface Point {
@@ -73,7 +74,7 @@ export function rankHeads(fixtures: Fixture[]) {
   const groups = new Map<string, Fixture[]>();
   const ranks = new Map<string, Rank>();
   for (const f of fixtures) {
-    if (!isLamp(f)) continue;
+    if (!isLamp(f) && !f.optic) continue;
     const key = f.group + (f.x < 0.5 ? 'L' : 'R');
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(f);
@@ -127,6 +128,7 @@ export function targetPose(
   layers: HeadLayer[],
   time: number,
   audio: AudioAnalysisFrame,
+  preview = true,
 ): Aim {
   const saved = Object.hasOwn(cue.focus, f.id);
   const base = saved ? cue.focus[f.id] : f;
@@ -149,7 +151,8 @@ export function targetPose(
   if (out.zoom === undefined && f.zoom !== undefined) out.zoom = f.zoom;
   if (out.gobo === undefined && f.gobo !== undefined) out.gobo = f.gobo;
   if (f.focusDistance !== undefined) out.focusDistance = f.focusDistance;
-  if (!chosen) return out;
+  if (!chosen || f.optic === 'hybrid')
+    return f.optic === 'hybrid' ? { pan: f.pan, tilt: f.tilt, zoom: f.zoom ?? 42 } : out;
   const l = chosen.layer;
   const path = pathFor(l, f);
   const { side, fraction, index } = rank;
@@ -163,13 +166,52 @@ export function targetPose(
   const theta = clock + tau * fraction * phase;
   if (out.gobo && out.gobo !== 'open') out.rotation = side * (0.27 * rate * time + phase * fraction * tau);
   if (path === 'hold' || travel === 0) return out;
-  // A recorded static focus remains a precise target until motion is explicitly
-  // programmed. Preserve the legacy static sweep and fan phaser poses.
+  // Older static sweeps store their row offset on top of the recorded focus.
   if (l.effect === 'sweep' && !l.movement && !l.speed) {
     out.pan = clamp(out.pan + l.spread * chosen.amount * 22 * Math.sin(f.x * 7), -180, 180);
     return out;
   }
   if (saved && (!l.movement || l.movement === 'auto')) return out;
+  if (isHousePath(path)) {
+    // Never steer the stage key or sandstone specials out to the crowd.
+    // The physical yoke holds the programmed focus, including during fades.
+    if (!preview || saved || f.focus === 'Key light' || base.tilt < -40 || f.kind === 'spot') {
+      return { ...out, pan: base.pan, tilt: base.tilt, zoom: l.zoom ?? f.zoom };
+    }
+    const fly = aerialPose(
+      path,
+      rank,
+      f.depth,
+      mount(f) < 0,
+      f.optic === 'batten',
+      clock,
+      travel,
+      l.spread,
+      phase,
+      f.rotation,
+    );
+    return { ...out, ...fly, zoom: l.zoom ?? fly.zoom };
+  }
+  if (f.optic === 'batten') {
+    const stroke =
+      path === 'pendulum'
+        ? Math.sin(clock)
+        : path === 'cross'
+          ? (index % 2 ? -1 : 1) * Math.sin(clock)
+          : path === 'fan'
+            ? side * fraction * (0.5 + 0.5 * Math.cos(clock))
+            : path === 'sweep'
+              ? Math.sin(clock + tau * f.x * phase)
+              : path === 'figure8'
+                ? Math.sin(theta * 2)
+                : path === 'diamond'
+                  ? (2 / Math.PI) * Math.asin(0.98 * Math.sin(theta))
+                  : Math.sin(theta);
+    const deflection = stroke * travel * (12 + 30 * l.spread);
+    if (Math.abs(Math.sin(f.rotation * rad)) > 0.707)
+      return { ...out, pan: clamp(base.pan + deflection, -180, 180), tilt: base.tilt };
+    return { ...out, pan: 0, tilt: clamp(base.tilt + deflection, -90, 90) };
+  }
   if (chosen.fan && !l.movement && l.phase === undefined && l.travel === undefined && layers.length === 1) {
     out.pan = clamp(out.pan + (f.x * 2 - 1) * chosen.fan.pan, -180, 180);
     out.tilt = clamp(out.tilt + chosen.fan.tilt, -90, 90);
@@ -187,6 +229,23 @@ export function targetPose(
     depth = 0.52,
     height = floor ? 0.06 : 1;
   switch (path) {
+    case 'pendulum':
+      x = 0.5 + side * (0.14 + 0.28 * fraction) + 0.22 * opening * Math.sin(clock);
+      depth = 0.22 + 0.55 * (0.5 + 0.5 * Math.cos(2 * clock));
+      break;
+    case 'diamond': {
+      // A rounded four-corner path, with short dwell at each focus.
+      const ramp = (angle: number) => (2 / Math.PI) * Math.asin(0.98 * Math.sin(angle));
+      x = 0.5 + side * opening * 0.43 * ramp(theta);
+      depth = 0.5 + 0.46 * ramp(theta + Math.PI / 2);
+      break;
+    }
+    case 'corkscrew': {
+      const radius = 0.06 + 0.39 * (0.5 + 0.5 * Math.cos(theta * 0.4));
+      x = 0.5 + side * opening * radius * Math.sin(theta * 1.75);
+      depth = 0.5 + radius * Math.cos(theta * 1.75);
+      break;
+    }
     case 'circle':
     case 'figure8': {
       const loop = path === 'figure8';

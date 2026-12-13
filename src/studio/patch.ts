@@ -1,5 +1,6 @@
 import type { Fixture } from './model';
 import { holdRoles, personalityProfile, validatePersonality, type Personality } from './personalities';
+import { touringChart, zoomRange } from './touring';
 
 export const MAX_UNIVERSE = 32768;
 const MAX_PIXELS = 250000;
@@ -28,6 +29,7 @@ export interface PatchRow {
 interface CustomMode {
   mode: Personality;
   hold: boolean;
+  fine: ReadonlySet<string>;
   /** Index 0 is master. Other indices correspond to one-based cells. */
   dimmers: Uint8Array;
   whites: Uint8Array;
@@ -135,6 +137,9 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
         validatePersonality(f.personality);
         if (f.personality.cells !== count || f.profile !== personalityProfile(f.personality))
           throw Error('Reapply this mode to match its profile and cell count.');
+        const stripOptic = touringChart(f.personality)?.stripOptic;
+        if (stripOptic && (f.kind !== 'strip' || f.optic !== stripOptic))
+          throw Error('Reapply this mode to restore its strip optics before output.');
         // Freeze the reviewed assignments into this patch, independent of editor drafts.
         const mode = structuredClone(f.personality);
         const dimmers = new Uint8Array(count + 1);
@@ -144,7 +149,10 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
           if (ch.role === 'white') whites[ch.cell ?? 0] = 1;
         }
         const hold = mode.channels.some((ch) => holdRoles.has(ch.role));
-        row.custom = { mode, hold, dimmers, whites };
+        const fine = new Set(
+          mode.channels.filter((c) => c.role.endsWith('Fine')).map((c) => c.role.slice(0, -4)),
+        );
+        row.custom = { mode, hold, fine, dimmers, whites };
         if (hold) headCount++;
       } catch (error) {
         row.errors.push(error instanceof Error ? error.message : 'Check the channel mapping.');
@@ -215,6 +223,8 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
       f.ledCount,
       f.dmxUniverse,
       f.dmxChannel,
+      // On a rolled batten the same motor can address a different axis or direction.
+      f.optic === 'batten' ? f.rotation : null,
       custom?.mode,
     ]),
   );
@@ -255,11 +265,16 @@ function angle(value: number, range: number): number {
 }
 
 const byte = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255);
+const word = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 65535);
+const coarse = (v: number, fine: boolean) => (fine ? word(v) >> 8 : byte(v));
 
 function writeCustom(frame: Uint8Array, offset: number, custom: CustomMode, aim: Aim, rgb?: Uint8Array) {
-  const { mode, dimmers, whites } = custom;
+  const { mode, dimmers, whites, fine } = custom;
   const pan = angle(aim.pan, mode.panRange / 2);
   const tilt = angle(aim.tilt, mode.tiltRange / 2);
+  const [start, end] = zoomRange(mode);
+  const zoom = ((aim.zoom ?? Math.min(start, end)) - start) / (end - start);
+  const focus = aim.focusDistance ?? (mode.catalog ? 0.5 : 0);
   let red = 0,
     green = 0,
     blue = 0;
@@ -290,17 +305,28 @@ function writeCustom(frame: Uint8Array, offset: number, custom: CustomMode, aim:
         frame[slot] = tilt & 255;
         continue;
       case 'zoom':
-        frame[slot] = byte(((aim.zoom ?? 2) - 2) / 58);
+        frame[slot] = coarse(zoom, fine.has('zoom'));
+        continue;
+      case 'zoomFine':
+        frame[slot] = word(zoom) & 255;
         continue;
       case 'focus':
-        frame[slot] = byte(aim.focusDistance ?? 0);
+        frame[slot] = coarse(focus, fine.has('focus'));
+        continue;
+      case 'focusFine':
+        frame[slot] = word(focus) & 255;
         continue;
       case 'gobo':
       case 'wheel':
+      case 'optic':
         frame[slot] = ch.value ?? 0;
         continue;
       case 'fixed':
         frame[slot] = rgb ? (ch.value ?? 0) : 0;
+        continue;
+      case 'dimmerFine':
+        // The master is 8 bit. Repeating its byte gives exactly 257 * level, including full white.
+        frame[slot] = master;
         continue;
     }
     if (!rgb || !master) continue;
@@ -332,13 +358,22 @@ function writeCustom(frame: Uint8Array, offset: number, custom: CustomMode, aim:
         frame[slot] = byte(white / divisor);
         break;
       case 'cyan':
-        frame[slot] = byte(1 - r / divisor);
+        frame[slot] = coarse(1 - r / divisor, fine.has('cyan'));
+        break;
+      case 'cyanFine':
+        frame[slot] = word(1 - r / divisor) & 255;
         break;
       case 'magenta':
-        frame[slot] = byte(1 - g / divisor);
+        frame[slot] = coarse(1 - g / divisor, fine.has('magenta'));
+        break;
+      case 'magentaFine':
+        frame[slot] = word(1 - g / divisor) & 255;
         break;
       case 'yellow':
-        frame[slot] = byte(1 - b / divisor);
+        frame[slot] = coarse(1 - b / divisor, fine.has('yellow'));
+        break;
+      case 'yellowFine':
+        frame[slot] = word(1 - b / divisor) & 255;
         break;
     }
   }

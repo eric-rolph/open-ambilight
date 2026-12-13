@@ -92,21 +92,22 @@ export function flatScene(
     face([peak, rear, c, b], '#262e43');
   }
   g.globalCompositeOperation = 'lighter';
-  for (const { node, points, beam } of leds.runs) {
+  for (const { node, points, beam, sheet } of leds.runs) {
     const values = colors.get(node.id);
     if (!node.enabled || !values?.length || !brightness) continue;
     for (let j = 0; j < points.length; j++) {
       const c = values[Math.round((j * (values.length - 1)) / Math.max(1, points.length - 1))];
       const color = 'rgb(' + c.map((x) => Math.round(x * brightness * 255)).join(',') + ')';
       const p = project(points[j]);
-      if (beam >= 0) {
+      if (beam >= 0 || (sheet !== undefined && j % Math.max(1, Math.ceil(points.length / 40)) === 0)) {
         const aim = aims?.get(node.id),
           d = lightDirection(node, aim?.pan, aim?.tilt);
-        const length = d.y < -0.01 ? Math.min(20, node.y / -d.y) : 12;
-        const end = project({ x: node.x + length * d.x, y: node.y + length * d.y, z: node.z + length * d.z });
+        const at = points[j];
+        const length = d.y < -0.01 ? Math.min(20, at.y / -d.y) : 12;
+        const end = project({ x: at.x + length * d.x, y: at.y + length * d.y, z: at.z + length * d.z });
         g.strokeStyle = color;
         g.lineWidth = 5;
-        g.globalAlpha = 0.32;
+        g.globalAlpha = sheet === undefined ? 0.32 : 0.11;
         g.beginPath();
         g.moveTo(p.x, p.y);
         g.lineTo(end.x, end.y);

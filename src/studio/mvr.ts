@@ -27,10 +27,7 @@ function stableUuid(id: string): string {
   return UUID.test(id) && /[1-9a-f]/i.test(id) ? id : uuidV5('fixture/' + id, NS);
 }
 
-type Extra = Omit<
-  Fixture,
-  'name' | 'group' | 'x' | 'y' | 'depth' | 'rotation' | 'dmxUniverse' | 'dmxChannel'
->;
+type Extra = Omit<Fixture, 'name' | 'group' | 'x' | 'y' | 'depth' | 'rotation' | 'dmxUniverse' | 'dmxChannel'>;
 interface Metadata {
   venue: Venue;
   units: Record<string, Extra>;
@@ -60,6 +57,7 @@ export function exportMvr(fixtures: readonly Fixture[], venue: Venue): Uint8Arra
     } = f;
     units[uuid.toLowerCase()] = {
       personality: f.personality,
+      optic: f.optic,
       zoom: f.zoom,
       focusDistance: f.focusDistance,
       gobo: f.gobo,
@@ -319,6 +317,7 @@ export function importMvr(
       extra;
     return {
       personality: extra.personality,
+      optic: extra.optic,
       zoom: extra.zoom,
       focusDistance: extra.focusDistance,
       gobo: extra.gobo,

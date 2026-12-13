@@ -6,7 +6,11 @@ const tau = Math.PI * 2;
 const add = (a: V, b: V): V => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const mul = (a: V, t: number): V => [a[0] * t, a[1] * t, a[2] * t];
-const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const cross = (a: V, b: V): V => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
 const unit = (a: V): V => mul(a, 1 / (Math.hypot(...a) || 1));
 const rgb = (hex: number): V => [(hex >> 16) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
@@ -308,7 +312,12 @@ function outcrops(mesh: Mesh, w: number, h: number, d: number, rand: () => numbe
         for (let j = 0; j < plan.length; j++) {
           const next = (j + 1) % plan.length;
           if (k === 0)
-            mesh.facet(current[j], current[next], [center * w, (y - 0.019) * h, offset * d], mul(color, 1.09));
+            mesh.facet(
+              current[j],
+              current[next],
+              [center * w, (y - 0.019) * h, offset * d],
+              mul(color, 1.09),
+            );
           else {
             const tint = mul(color, (0.93 + 0.11 * rand() - 0.26 * t * t) * (k === 5 ? 0.79 : 1));
             mesh.facet(prev[j], current[j], current[next], tint);
@@ -339,7 +348,14 @@ function truss(mesh: Mesh, a: V, b: V, side: V, top: V, size: number) {
     mesh.rod(p, q, 0.065 * size, steel, Surface.Hardware, 6);
     for (let i = 0; i < bays; i++) {
       const up = i % 2 === 0;
-      mesh.rod(point(up ? k : next, i), point(up ? next : k, i + 1), size * 0.043, steel, Surface.Hardware, 4);
+      mesh.rod(
+        point(up ? k : next, i),
+        point(up ? next : k, i + 1),
+        size * 0.043,
+        steel,
+        Surface.Hardware,
+        4,
+      );
       if (!i || i % 8 === 0) mesh.rod(point(k, i), point(next, i), size * 0.043, edge, Surface.Hardware, 4);
     }
     mesh.rod(q, point(next, bays), size * 0.043, steel, Surface.Hardware, 4);
@@ -395,9 +411,45 @@ function rig(mesh: Mesh, show: Show, w: number, h: number, d: number) {
   }
   for (const x of [0.031, 0.093, 0.29, 0.5, 0.71, 0.907, 0.969]) {
     const outer = x < 0.125 || x > 0.875;
-    truss(mesh, [x * w, y, outer ? 0.105 * d : front], [x * w, y, back], across, down, (outer ? 0.033 : 0.024) * s);
+    truss(
+      mesh,
+      [x * w, y, outer ? 0.105 * d : front],
+      [x * w, y, back],
+      across,
+      down,
+      (outer ? 0.033 : 0.024) * s,
+    );
   }
   for (const x of [0.093, 0.907]) speakerArray(mesh, x * w, w, h, d, s);
+
+  // Hang vertical bars from the actual swept truss lines, including a
+  // concave return. The pixel face stays unobstructed in front of the rail.
+  const banks = new Map<number, V[]>();
+  let units = 0;
+  for (const f of show.fixtures) {
+    if (!f.optic || f.kind !== 'strip' || units >= 160) continue;
+    units++;
+    const rad = (f.rotation * Math.PI) / 180;
+    const dx = Math.cos(rad) * f.width * w * 0.5,
+      dy = Math.sin(rad) * f.width * h * 0.5;
+    const x = f.x * w,
+      row = f.y * h,
+      z = f.depth * d + 0.009 * s;
+    const a: V = [x - dx, row - dy, z],
+      b: V = [x + dx, row + dy, z];
+    mesh.rod(a, b, (f.optic === 'hybrid' ? 0.008 : 0.005) * s, dark, Surface.Hardware, 5);
+    if (!banks.has(f.y)) banks.set(f.y, []);
+    banks.get(f.y)!.push([x, row - Math.abs(dy) - 0.006 * s, z]);
+  }
+  for (const bank of banks.values()) {
+    bank.sort((a, b) => a[0] - b[0]);
+    for (const [i, p] of bank.entries()) {
+      if (i && p[0] - bank[i - 1][0] > 0.002 * s)
+        mesh.rod(bank[i - 1], p, 0.0038 * s, steel, Surface.Hardware, 4);
+      if ((!i || i === bank.length - 1 || i % 8 === 0) && p[1] > y + 0.006 * s)
+        mesh.rod([p[0], y, p[2]], p, 0.0015 * s, steel, Surface.Hardware, 4);
+    }
+  }
 
   // Fly bars belong to actual rows of hanging lights. A large imported show
   // cannot produce an unbounded number of decorative rails.
@@ -441,13 +493,22 @@ function rig(mesh: Mesh, show: Show, w: number, h: number, d: number) {
 
 // Profiles are successive [height, half-width, half-depth] measurements.
 // Single vertices at the poles keep closed silhouettes free of zero-area faces.
-function profile(mesh: Mesh, center: V, r: number, sections: V[], sides: number, color: V, rotate = (p: V) => p) {
+function profile(
+  mesh: Mesh,
+  center: V,
+  r: number,
+  sections: V[],
+  sides: number,
+  color: V,
+  rotate = (p: V) => p,
+) {
   let prior = 0;
   for (let j = 0; j < sections.length; j++) {
     const [y, w, d] = sections[j];
     const first = mesh.count;
     const pole = !w;
-    if (pole) mesh.push(add(center, rotate([0, y * r, 0])), rotate([0, j ? 1 : -1, 0]), color, Surface.People);
+    if (pole)
+      mesh.push(add(center, rotate([0, y * r, 0])), rotate([0, j ? 1 : -1, 0]), color, Surface.People);
     else {
       const prev = sections[Math.max(0, j - 1)],
         next = sections[Math.min(j + 1, sections.length - 1)];
@@ -523,7 +584,13 @@ function booth(mesh: Mesh, w: number, h: number, d: number) {
     mesh.rod(platter, add(platter, [0, -0.002 * s, 0]), 0.013 * s, steel, m, 14);
   }
   // Slightly tilted display and hinge sit just behind the front trim.
-  mesh.box([x + 0.061 * s, top - 0.023 * s, 0.49 * d], [0.033 * s, 0.024 * s, 0.003 * s], rgb(0x12141f), m, 0.29);
+  mesh.box(
+    [x + 0.061 * s, top - 0.023 * s, 0.49 * d],
+    [0.033 * s, 0.024 * s, 0.003 * s],
+    rgb(0x12141f),
+    m,
+    0.29,
+  );
   mesh.box([x + 0.061 * s, top - 0.009 * s, 0.497 * d], [0.022 * s, 0.014 * s, 0.004 * s], steel, m);
 }
 
@@ -577,7 +644,11 @@ function spectator(mesh: Mesh, head: V, r: number, rand: () => number, front: bo
     b = Math.cos(yaw),
     c = Math.sin(sway),
     d = Math.cos(sway);
-  const rotate = ([x, y, z]: V): V => [b * (d * x - c * y) + a * z, c * x + d * y, b * z - a * (d * x - c * y)];
+  const rotate = ([x, y, z]: V): V => [
+    b * (d * x - c * y) + a * z,
+    c * x + d * y,
+    b * z - a * (d * x - c * y),
+  ];
   const at = (p: V) => add(head, rotate(mul(p, r)));
   const tint = mul(rgb(0x161725), 0.55 + 0.49 * rand());
   const hairColor = mul(rgb(0x14111a), 0.45 + 0.75 * rand());
@@ -644,8 +715,9 @@ function crowd(mesh: Mesh, w: number, h: number, d: number) {
   const pit = h + 0.188 * s;
   const base = h - 0.031 * s * clamp(d / h - 0.9);
   for (let row = 0; row < 6; row++) {
-    const span = 1.016 - 0.046 * row;
-    const count = Math.min(56, Math.ceil(((span + 0.114) * w) / (0.046 * s)));
+    // The spectators fan outward past the stage wings when seen from the house.
+    const span = 1.17 + 0.023 * row;
+    const count = Math.min(56, Math.ceil(((1.13 - 0.046 * row) * w) / (0.046 * s)));
     for (let i = 0; i < count; i++) {
       const u = (i + 0.5 + (rand() - 0.5) * 1.13) / count;
       const x = (0.5 + span * (u - 0.5)) * w;

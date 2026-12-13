@@ -1,25 +1,33 @@
 import type { Fixture } from './model';
+import { checkTouring, touringChart } from './touring';
 export { importGdtf, importOfl } from './fixtureImport';
 
 /** One explicit entry per occupied DMX byte, in wire order. Off means transmit zero. */
 export const channelRoles = [
   'off',
   'dimmer',
+  'dimmerFine',
   'red',
   'green',
   'blue',
   'white',
   'cyan',
+  'cyanFine',
   'magenta',
+  'magentaFine',
   'yellow',
+  'yellowFine',
   'pan',
   'panFine',
   'tilt',
   'tiltFine',
   'zoom',
+  'zoomFine',
   'focus',
+  'focusFine',
   'gobo',
   'wheel',
+  'optic',
   'fixed',
 ] as const;
 export type ChannelRole = (typeof channelRoles)[number];
@@ -29,11 +37,13 @@ export interface Channel {
   role: ChannelRole;
   /** Cells are one-based. No cell means a master channel. */
   cell?: number;
-  /** Literal DMX byte for a manually reviewed fixed, wheel or gobo assignment. */
+  /** Literal DMX byte for a reviewed fixed value or stationary optic. */
   value?: number;
 }
 
 export interface Personality {
+  /** Factory mode ID. Its footprint and allowed optical choices are checked at load and patch time. */
+  catalog?: string;
   manufacturer: string;
   name: string;
   mode: string;
@@ -51,11 +61,14 @@ export const holdRoles = new Set<ChannelRole>([
   'tilt',
   'tiltFine',
   'zoom',
+  'zoomFine',
   'focus',
+  'focusFine',
+  'optic',
   'wheel',
   'gobo',
 ]);
-const rawRoles = new Set<ChannelRole>(['fixed', 'gobo', 'wheel']);
+const rawRoles = new Set<ChannelRole>(['fixed', 'gobo', 'wheel', 'optic']);
 const validLabel = (name: string) =>
   typeof name === 'string' && !!name.trim() && name.length <= 128 && !/[\x00-\x1f]/.test(name);
 const integer = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
@@ -81,6 +94,7 @@ export function validatePersonality(p: Personality): void {
       throw Error(`Use a fixed, wheel or gobo value from 0–255 at slot ${i + 1}.`);
     if (ch.role === 'fixed' && ch.value === undefined)
       throw Error(`Enter the reviewed fixed value at slot ${i + 1}.`);
+    if (ch.role === 'optic' && !p.catalog) throw Error('Held optics require a factory profile.');
     const key = ch.role + '/' + (ch.cell ?? 0);
     if (!rawRoles.has(ch.role) && ch.role !== 'off' && assigned.has(key))
       throw Error(`Duplicate ${ch.role} at slot ${i + 1}. Check the cell assignment.`);
@@ -89,13 +103,15 @@ export function validatePersonality(p: Personality): void {
     if (ch.cell) cells.add(ch.cell);
   }
   if (p.cells > 1 && cells.size !== p.cells) throw Error('Map at least one light channel for every cell.');
-  for (const axis of ['pan', 'tilt'] as const)
-    if (roles.has(`${axis}Fine`) && !roles.has(axis)) throw Error(`Map the coarse ${axis} channel first.`);
+  for (const axis of ['pan', 'tilt', 'zoom', 'focus', 'dimmer', 'cyan', 'magenta', 'yellow'] as const)
+    if (roles.has(`${axis}Fine`) && !assigned.has(axis + '/0'))
+      throw Error(`Map the coarse ${axis} channel first.`);
   if (![...cellRoles].some((r) => roles.has(r)))
     throw Error('Map intensity or a light color before applying this mode.');
   if (roles.has('cyan') || roles.has('magenta') || roles.has('yellow')) {
     if (!assigned.has('dimmer/0')) throw Error('Subtractive CMY needs a master dimmer for blackout.');
   }
+  checkTouring(p);
 }
 
 export function personalityProfile(p: Personality): Fixture['profile'] {
@@ -114,6 +130,18 @@ export function applyPersonality(f: Fixture, p: Personality, enabled = false): F
   validatePersonality(p);
   const profile = personalityProfile(p);
   const moving = p.channels.some((c) => c.role === 'pan' || c.role === 'tilt');
-  const kind = moving ? 'moving_head' : p.cells > 1 ? (f.kind === 'matrix' ? 'matrix' : 'strip') : 'spot';
-  return { ...f, kind, enabled, profile, ledCount: p.cells, personality: structuredClone(p) };
+  const stripOptic = touringChart(p)?.stripOptic;
+  const kind = stripOptic
+    ? 'strip'
+    : moving
+      ? 'moving_head'
+      : p.cells > 1
+        ? f.kind === 'matrix'
+          ? 'matrix'
+          : 'strip'
+        : 'spot';
+  const applied: Fixture = { ...f, kind, enabled, profile, ledCount: p.cells, personality: structuredClone(p) };
+  if (stripOptic) applied.optic = stripOptic;
+  else if (kind !== 'strip') delete applied.optic;
+  return applied;
 }

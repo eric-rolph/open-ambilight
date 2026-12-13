@@ -12,29 +12,37 @@ import {
 } from './personalities';
 import { autoPatch, buildPatch } from './patch';
 import { fixture } from './presets';
+import { touringChart, touringModes } from './touring';
 
 const names: Record<ChannelRole, string> = {
   off: 'Off · 0',
   dimmer: 'Dimmer',
+  dimmerFine: 'Master dimmer fine',
   red: 'Red',
   green: 'Green',
   blue: 'Blue',
   white: 'White',
   cyan: 'Cyan',
+  cyanFine: 'Cyan fine',
   magenta: 'Magenta',
+  magentaFine: 'Magenta fine',
   yellow: 'Yellow',
+  yellowFine: 'Yellow fine',
   pan: 'Pan',
   panFine: 'Pan fine',
   tilt: 'Tilt',
   tiltFine: 'Tilt fine',
   zoom: 'Zoom',
+  zoomFine: 'Zoom fine',
   focus: 'Focus',
+  focusFine: 'Focus fine',
+  optic: 'Held optic',
   wheel: 'Color wheel',
   gobo: 'Gobo wheel',
   fixed: 'Fixed byte',
 };
-const options = Object.fromEntries(channelRoles.map((r) => [r, names[r]]));
-const literal = (r: ChannelRole) => ['fixed', 'gobo', 'wheel'].includes(r);
+const options = Object.fromEntries(channelRoles.filter((r) => r !== 'optic').map((r) => [r, names[r]]));
+const literal = (r: ChannelRole) => ['fixed', 'gobo', 'wheel', 'optic'].includes(r);
 const mode = (name: string, slots: ChannelRole[], cells = 1): Personality => ({
   manufacturer: 'Generic',
   name,
@@ -74,6 +82,31 @@ function controls(p: Personality) {
     })
     .join('');
 }
+function chartLinks(p: Personality) {
+  const chart = touringChart(p);
+  if (!chart) return '';
+  return `<p>${esc(chart.note)} <a class="profile-link" href="${esc(chart.url)}" target="_blank" rel="noopener noreferrer">DMX chart ↗</a> · <a class="profile-link" href="${esc(chart.manual)}" target="_blank" rel="noopener noreferrer">Specifications ↗</a></p>`;
+}
+function factoryControls(p: Personality) {
+  const chart = touringChart(p)!;
+  const choices = p.channels
+    .map((c, i) => {
+      const values = chart.options?.[c.name];
+      if (!values) return '';
+      const labels = Object.fromEntries(Object.entries(values).map(([n, label]) => [n, label + ' · ' + n]));
+      return field(c.name + ' · ch ' + (i + 1), select('optic.' + i, labels, c.value!, c.name));
+    })
+    .join('');
+  const rows = p.channels
+    .map((c, i) => {
+      const value = chart.options?.[c.name] ? 'Above' : c.cell ? 'Cell ' + c.cell : (c.value ?? '—');
+      return `<div class="slot"><span>${i + 1}</span><small>${esc(c.name)}</small><small>${esc(names[c.role])}</small><small>${esc(value)}</small></div>`;
+    })
+    .join('');
+  return `${chartLinks(p)}${choices ? '<div class="trio">' + choices + '</div>' : ''}
+    <details><summary>Locked channel map · ${p.channels.length} channels · ${p.cells} cell${p.cells === 1 ? '' : 's'}</summary>
+    <div class="slots">${rows}</div></details>`;
+}
 function get(key: string) {
   const field = dialog.querySelector<HTMLInputElement>('[data-key="' + key + '"]');
   if (!field) throw Error('Open the fixture profile editor again.');
@@ -82,7 +115,8 @@ function get(key: string) {
 function integer(key: string, max: number) {
   const raw = get(key);
   const x = Number(raw);
-  if (!raw || x < 1 || x > max || !Number.isInteger(x)) throw Error('Enter a whole number from 1 to ' + max + '.');
+  if (!raw || x < 1 || x > max || !Number.isInteger(x))
+    throw Error('Enter a whole number from 1 to ' + max + '.');
   return x;
 }
 export function applyModeToSelection(
@@ -101,16 +135,22 @@ export class ProfileDesk {
   private draft!: Personality;
   start(s: Show, number = 0, imported: Personality[] = []) {
     const current = number ? s.fixtures[number - 1]?.personality : undefined;
-    this.modes = structuredClone([...imported, ...(current ? [current] : []), ...modesIn(s.fixtures), ...generic]);
+    this.modes = structuredClone([
+      ...imported,
+      ...(current ? [current] : []),
+      ...modesIn(s.fixtures),
+      ...generic,
+      ...touringModes(),
+    ]);
     this.draft = this.modes[0];
     open(
       'Fixture profiles',
       `<div class="row wrap">${btn('readProfile', 'Upload', 'Import GDTF or JSON', 'Import GDTF, Open Fixture Library JSON or a saved mode', 'box')}${btn('saveProfile', 'Download', 'Save mode', 'Download a channel profile', 'box')}</div>
-     ${field('Fixture and DMX mode', select('profileMode', Object.fromEntries(this.modes.map((p, i) => [i, label(p)])), 0, 'Fixture and DMX mode'))}
+     ${field('Fixture and DMX mode', select('profileMode', Object.fromEntries(this.modes.map((p, i) => [i, (p.catalog ? 'Factory · ' : '') + label(p)])), 0, 'Fixture and DMX mode'))}
      <div id="modeBody"></div>
      <div class="pair">${field('Action', select('profileAction', { ...(s.fixtures.length ? { replace: 'Swap listed fixtures' } : {}), add: 'Add new fixtures' }, number ? 'replace' : 'add', 'Action'))}
      <div id="modeTarget"></div></div>
-     <label class="check"><input id="profileEnable" type="checkbox">Enable the fixtures in Preview after applying</label>
+     <label class="check"><input id="profileEnable" type="checkbox">Enable these fixtures now. DMX output requires a separate review and connection.</label>
      <p>Check every slot against the fixture manual. Imported mappings are drafts. Off sends zero. The gobo and color wheel take a fixed byte. Preview patterns are visual guides.</p>
      ${btn('applyProfile', 'Check', 'Apply profile', 'Apply profile', 'primary')}`,
       true,
@@ -120,7 +160,10 @@ export class ProfileDesk {
       const adding = get('profileAction') === 'add';
       dialog.querySelector('#modeTarget')!.innerHTML = adding
         ? `<div class="pair">${field('Count', input('profileQuantity', 1, 'Fixture count', 1, 8192, 1))}${field('Group', select('profileGroup', groups, 'truss', 'Group for new fixtures'))}</div>`
-        : field('Fixture numbers', input('profileSelection', String(number || 1), 'Fixture numbers, e.g. 1, 4-8')) +
+        : field(
+            'Fixture numbers',
+            input('profileSelection', String(number || 1), 'Fixture numbers, e.g. 1, 4-8'),
+          ) +
           '<label class="check"><input id="modeRepatch" type="checkbox">Repatch entire rig from 1.1</label>';
     };
     target();
@@ -128,12 +171,18 @@ export class ProfileDesk {
     dialog.querySelector('[data-key="profileAction"]')!.addEventListener('change', target);
     dialog.querySelector('[data-key="profileMode"]')!.addEventListener('change', () => {
       this.draft = this.modes[+get('profileMode')];
+      dialog.querySelector<HTMLInputElement>('#profileEnable')!.checked = false;
       this.draw();
     });
   }
   private draw() {
     const p = this.draft;
     const body = dialog.querySelector('#modeBody')!;
+    if (p.catalog) {
+      validatePersonality(p);
+      body.innerHTML = factoryControls(p);
+      return;
+    }
     body.innerHTML = `<div class="trio">${field('Maker', input('maker', p.manufacturer, 'Manufacturer'))}${field('Fixture', input('pName', p.name, 'Fixture model'))}${field('Mode', input('pMode', p.mode, 'Mode name'))}</div>
        <div class="trio">${field('Cells', input('pCells', p.cells, 'Individually controlled cells', 1, 512, 1))}${field('Full pan °', input('pPan', p.panRange, 'Full pan travel', 1, 2160))}${field('Full tilt °', input('pTilt', p.tiltRange, 'Full tilt travel', 1, 2160))}</div>
        <div class="row">${input('slotCount', p.channels.length, 'Channel count', 1, 512, 1)}${btn('resizeSlots', 'Rows3', 'Set slots', 'Set DMX footprint', 'box')}<small>Cell 0 controls all cells</small></div>
@@ -158,6 +207,15 @@ export class ProfileDesk {
     );
   }
   private read(validate = true) {
+    if (this.draft.catalog) {
+      const p = structuredClone(this.draft);
+      const choices = touringChart(p)!.options;
+      p.channels.forEach((c, i) => {
+        if (choices?.[c.name]) c.value = +get('optic.' + i);
+      });
+      validatePersonality(p);
+      return p;
+    }
     const p: Personality = {
       manufacturer: get('maker').trim(),
       name: get('pName').trim(),
@@ -243,19 +301,40 @@ export class ProfileDesk {
   }
 }
 export function reviewOutput(s: Show) {
+  const patch = buildPatch(s.fixtures);
+  if (!patch.valid) throw Error(patch.errors[0]);
+  const modes = modesIn(s.fixtures);
+  const number = new Map(modes.map((p, i) => [JSON.stringify(p), i + 1]));
+  const muted: string[] = [];
+  const addresses = patch.rows
+    .map(({ fixture: f, custom, endUniverse, endChannel }, i) => {
+      if (!f.enabled && (custom?.hold || f.profile === 'head')) muted.push('#' + (i + 1));
+      const mode = custom
+        ? 'Mode ' + number.get(JSON.stringify(custom.mode))
+        : 'Generic ' + f.profile.toUpperCase();
+      const first = 'U' + f.dmxUniverse + '.' + f.dmxChannel;
+      const end = (endUniverse === f.dmxUniverse ? '' : 'U' + endUniverse + '.') + endChannel;
+      const roll = f.optic === 'batten' ? ' · ' + f.rotation + '° roll' : '';
+      return `<div class="slot"><span>${i + 1}</span><small>${esc(f.name)}${esc(roll)}${f.enabled ? '' : ' · Muted'}</small><small>${esc(first)}–${esc(end)}</small><small>${esc(mode)}</small></div>`;
+    })
+    .join('');
+  const blocked = muted.length > 0;
   open(
     'Verify the patched modes',
-    `<p>Compare slot order, pan and tilt travel, and every fixed value with the physical fixtures. Check movement clearance and that zero is safe on all off and fixed slots during blackout. Only mapped channels are controlled.</p>
-  ${modesIn(s.fixtures)
+    `<p>Each occupied universe sends all 512 slots, including zero for unused slots. Check the bridge’s universe offsets and confirm exclusive control. Verify slot order, fixed values, travel and movement clearance. Blackout clears off and fixed slots.</p>
+    ${blocked ? '<p class="warn">No initial position for muted fixtures ' + muted.slice(0, 12).join(', ') + (muted.length > 12 ? ' and ' + (muted.length - 12) + ' more' : '') + '. Review and enable these fixtures or remove them from the patch before connecting.</p>' : ''}
+    <details open><summary>Studio addresses · ${patch.rows.length} fixtures · ${patch.universes.length} universes</summary><div class="slots">${addresses}</div></details>
+  ${modes
     .map(
       (
         p,
-      ) => `<details><summary>${esc(label(p))} · ${p.channels.length} ch</summary><p>Pan ${p.panRange}° · Tilt ${p.tiltRange}° · ${p.cells} cells</p>
+        i,
+      ) => `<details><summary>Mode ${i + 1} · ${esc(label(p))} · ${p.channels.length} ch</summary>${chartLinks(p)}<p>${p.channels.some((c) => c.role === 'pan') ? 'Pan ' + p.panRange + '° · ' : ''}${p.channels.some((c) => c.role === 'tilt') ? 'Tilt ' + p.tiltRange + '° · ' : ''}${p.cells} cells</p>
   ${p.channels.map((c, i) => `<p>${i + 1} · ${esc(c.name)} → ${esc(names[c.role])}${c.cell ? ' / cell ' + c.cell : ''}${literal(c.role) ? ' = ' + (c.value ?? 0) : ''}</p>`).join('')}</details>`,
     )
     .join('')}
-  <label class="check"><input type="checkbox" id="verifiedModes">I checked every mode, address and movement area</label>
-  ${btn('verifiedConnect', 'Power', 'Connect & send', 'Start the reviewed output', 'primary')}`,
+  <label class="check"><input type="checkbox" id="verifiedModes" ${blocked ? 'disabled' : ''}>I checked every mode, address and movement area</label>
+  ${btn('verifiedConnect', 'Power', 'Connect & send', 'Start the reviewed output', 'primary', blocked ? 'disabled' : '')}`,
     true,
   );
 }

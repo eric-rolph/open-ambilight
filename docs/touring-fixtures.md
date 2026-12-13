@@ -1,0 +1,48 @@
+# Touring fixture profiles
+
+Open **Studio → Patch → Profiles** and select a mode marked **Factory**. Compare the mode name, channel count, firmware and pan and tilt settings with the unit. Each profile links to the manufacturer's chart. **Locked channel map** shows the assignments. Factory here means a built-in mapping based on the published chart. These mappings have software tests only. No manufacturer certification or hardware testing is implied.
+
+Choose **Add new fixtures** or **Swap listed fixtures**. For a swap, enter the fixture numbers and check the patch for collisions. Studio preserves positions, groups and cue references. Repatching the entire rig changes addresses. Every fixture mode occupies one contiguous block in one universe. New assignments start muted unless you explicitly enable them. Changing the mode clears that checkbox.
+
+## Available modes
+
+| Fixture and chart | Mode | Movement settings on the fixture | Studio control |
+| --- | --- | --- | --- |
+| [Elation Proteus Lucius](https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf) | Standard 43 or Extended 68 | Select 540° pan and verify 250° tilt | Pan, tilt, zoom, focus, dimmer, CMY and stationary optics |
+| [Ayrton Rivale Profile V117](https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf) | Standard 42 or Extended 65 | Select 540° pan and 270° tilt | Pan, tilt, zoom, focus, dimmer, CMY and stationary optics |
+| [CHAUVET Professional Rogue R2X Wash rev. 5](https://chauvetprofessional.com/wp-content/uploads/2019/10/Rogue_R2X_Wash_DMX_Chart_Rev5.pdf) | 15CH | Select 540° pan and 230° tilt | Pan, tilt, dimmer, RGBW and zoom for one wash |
+| [CHAUVET Professional STRIKE Array 4 rev. 3](https://chauvetprofessional.com/wp-content/uploads/2021/02/STRIKE_Array_4_DMX_Chart_Rev3.pdf) | 1 Ch or 4 Ch | Fixed position | One white intensity or four independent white intensities in channel order |
+| [GLP impression X4 Bar 20 v1.8](https://glp.de/files/products/impression-x4-bar-20-product-data/impression_X4_Bar_20_User_Manual_v1.8_EN.pdf#page=23) | SPix 88 or SPixH 89 | Tilt only, 210° travel, normal zoom direction | 20 independent RGBW cells, shared zoom and master dimmer |
+
+Use these as operator-selected profiles. A stage study or fixture label alone does not identify the installed equipment or its firmware. Compare the actual model and revision with the linked chart before using any profile.
+
+## Optics and output
+
+For a Lucius or Rivale, choose a stationary color wheel position, fixed gobo, CTO, iris or either frost in the profile editor. Each selection shows its wire byte. Open wheels, full iris and no CTO or frost are the defaults. Only the listed positions are accepted when loading a saved factory mode. Studio stores the selections with the fixture. **Save mode** exports a reusable copy.
+
+The profile and wash modes use paired pan and tilt channels. Positions are centered within the specified travel and the Studio controls can cover a smaller arc than the physical fixture. Continuous rotation is disabled. The profile modes also use paired zoom and focus channels. Focus is normalized lens travel. Zoom is a linear estimate between endpoints and clamps at the ends. Real lenses can have a different response.
+
+- The [Lucius specification](https://assets.centryngroup.com/dl/files/PRL546__DL__008.pdf) lists 5.5° to 50°. Use the 540° option in the [fixture menu](https://assets.centryngroup.com/dl/files/ProteusLuciusUserManual.pdf). Standard uses focus on 21–22 and zoom on 23–24. Extended uses 29–30 and 31–32.
+- The [Rivale manual](https://www.ayrton.eu/wp-content/uploads/2024/04/RivaleProfile_Web_EN_Alu.pdf) describes selectable travel. Its [V117 chart](https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf) specifies 4° to 52°. Standard uses zoom on 10–11 and focus on 12–13. Extended uses 11–12 and 13–14.
+- The [Rogue R2X Wash manual](https://chauvetprofessional.com/wp-content/uploads/2026/10/Rogue_R2X_Wash_UM_Rev11.pdf) distinguishes beam angle from field and cutoff angles. Studio uses its 7.3° to 35.2° beam range for channel 14. The 15CH mode treats all zones as a single wash.
+- STRIKE uses the peak RGB component of each cell as its white intensity. The visual model is approximate. Neither mode addresses a strobe channel.
+
+Studio converts RGB to relative CMY on the two profiles and separates the shared white component on the wash. Extended modes encode fine CMY. The master intensity starts at eight bits and scales across the whole coarse and fine pair. The preview does not model spectral response, wheel artwork, filter transmission, physical obstructions or movement clearance. Generic visual gobos never drive physical wheels.
+
+## GLP X4 Bar 20 mounting and patch
+
+The [GLP manual, sections 5.6 and 5.7](https://glp.de/files/products/impression-x4-bar-20-product-data/impression_X4_Bar_20_User_Manual_v1.8_EN.pdf#page=23) covers software from v0.60. SPix starts the cell data at channel 9. SPixH adds a fine master dimmer at channel 5 and starts the cells at channel 10. Both use tilt on channels 1–2, shutter on 3 and an eight-bit zoom immediately before the first cell. The zoom runs from 50° at zero to 7° at full. Studio keeps CTO, special functions and crossfade at zero. A universe fits five complete bars of either mode.
+
+Check pixel order against [GLP's orientation diagram](https://glp.de/files/products/impression-x4-bar-20-product-data/impression_X4_Bar_20_User_Manual_v1.8_EN.pdf#page=27). The bar has one physical motor. For upright bars Studio assumes the center of motor travel corresponds to zero preview pan. At +90° roll, positive motor tilt points toward the right as seen from the audience. At −90° the sign reverses. This is a mounting assumption. Verify the orientation and neutral position for each installation. Studio limits the outgoing upright sweep to ±90° and applies the inverse transform in console preview.
+
+## Review and blackout
+
+The local DMX connection is a separate step. Confirm the patch, addresses, fixture menus, every fixed value and the movement area before enabling output. The review lists Studio universe and slot ranges. Check how the bridge maps Studio universe 1 to each physical output. Each occupied universe sends all 512 slots, including zero on unassigned slots. Confirm that the desk has exclusive control of the affected universes.
+
+Removing or changing a fixture assignment or changing the mounting roll of a moving bar requires a fresh review. Muted moving fixtures cannot establish initial positions. Review them before connecting or remove them from the output patch. During a session the desk retains the last motor position for a muted mover. If the renderer produces an invalid motor or lens position, the desk stops output.
+
+The only live shutter values are steady open at 50 for Lucius, 15 for Rivale, 22 for Rogue and 255 for X4 Bar 20. Blackout closes the shutter and clears dimmer and color levels. The output holds established pan, tilt, zoom, focus and stationary optics through blackout. Console input is preview only. It displays movement and lens values, and shows light only for documented steady-open shutter ranges. No pulse or strobe simulation is generated.
+
+The built-in maps leave device control, reset, rotating effects, macro and reserved channels at zero. They provide no audience programming, lasers or pyrotechnics. Other GDTF and Open Fixture Library imports are editable drafts that need their own review. A channel marked **Off** transmits zero, so check the meaning of zero in the correct manual.
+
+Run `npx --no-install vitest run src/studio/__tests__/touring.test.ts` for the local tests. They compare encoded bytes, hold masks and in-memory console previews without opening a bridge or sending to fixtures.

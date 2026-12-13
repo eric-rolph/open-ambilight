@@ -1,3 +1,4 @@
+import { housePaths } from './aerial';
 import type { StageFixture, StageGroupRole, StageFixtureKind, ConcertPhaserId } from '../types';
 import { CONCERT_PHASERS } from '../engine/concertRig';
 
@@ -21,9 +22,14 @@ export const moves = {
   sweep: 'Sweep',
   wave: 'Wave',
   cross: 'Cross',
+  pendulum: 'Pendulum',
+  diamond: 'Diamond',
+  corkscrew: 'Spiral in',
+  ...housePaths,
 };
 export interface Fixture extends StageFixture {
   personality?: Personality;
+  optic?: 'batten' | 'hybrid';
   zoom?: number;
   focusDistance?: number;
   gobo?: keyof typeof patterns;
@@ -83,6 +89,11 @@ export const effects = {
   vortex: 'Spiral vortex',
   constellation: 'Constellation',
   impact: 'Impact wave',
+  marquee: 'Marquee chase',
+  curtain: 'Tilt curtain',
+  blocks: 'Color blocks',
+  blinders: 'Warm crowd swell',
+  tracer: 'Twin tracers',
 };
 export const signals = {
   bass: 'Bass',
@@ -165,6 +176,7 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
     if (
       !f ||
       !optics(f) ||
+      (f.optic !== undefined && (f.kind !== 'strip' || !['batten', 'hybrid'].includes(f.optic))) ||
       (f.focusDistance !== undefined && !numberIn(f.focusDistance, 0, 1)) ||
       !stringIn(f.id, 128) ||
       ids.has(f.id) ||

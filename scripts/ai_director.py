@@ -391,6 +391,12 @@ def _sketch(prompt):
 
 
 def direct(data):
+    if isinstance(data, dict) and data.get("task") == "revision":
+        if __package__:
+            from .creative_edit import suggest
+        else:
+            from creative_edit import suggest
+        return suggest(data, MODEL, _complete, ModelError)
     prompt = evidence(data)
     roles = prompt["roles"]
     deep = data.get("deep", False)

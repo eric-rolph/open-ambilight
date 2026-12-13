@@ -153,20 +153,31 @@ export class DmxOutput {
       for (const { id, fixture, custom } of patch.rows) {
         if (!custom?.hold && fixture.profile !== 'head') continue;
         // An uninitialised mechanical channel at zero could aim a real device at an end stop.
-        if (custom?.hold && !fixture.enabled && !this.held.has(id)) {
+        if (!fixture.enabled && !this.held.has(id)) {
           this.fail(
-            'Check and enable the muted fixture “' + fixture.name + '” before arming its moving channels.',
+            'Check the muted fixture “' +
+              (fixture.name || id) +
+              '” before arming. Verify and enable it or remove it from this patch.',
           );
           return;
         }
         if (!fixture.enabled || (blackout && this.held.has(id))) continue;
-        const { pan, tilt, zoom, focusDistance } = aims?.get(id) ?? fixture;
-        this.held.set(id, {
-          pan,
-          tilt,
-          zoom: zoom ?? fixture.zoom,
-          focusDistance: focusDistance ?? fixture.focusDistance,
-        });
+        const target = aims?.get(id) ?? fixture;
+        const { pan, tilt } = target;
+        const zoom = target.zoom ?? fixture.zoom;
+        const focusDistance = target.focusDistance ?? fixture.focusDistance;
+        // Treat an invalid renderer value as a failed frame. Converting NaN to a byte
+        // would command a lens endpoint, even when the dimmer is closed.
+        if (
+          !Number.isFinite(pan) ||
+          !Number.isFinite(tilt) ||
+          (zoom !== undefined && !Number.isFinite(zoom)) ||
+          (focusDistance !== undefined && !Number.isFinite(focusDistance))
+        ) {
+          this.fail('Invalid position for “' + (fixture.name || id) + '”. Output stopped.');
+          return;
+        }
+        this.held.set(id, { pan, tilt, zoom, focusDistance });
       }
     }
     this.buffer = encodeDmx(patch, colors, blackout, this.held, this.buffer);

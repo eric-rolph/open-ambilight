@@ -46,7 +46,9 @@ function table(
   const motion = motionTable(l, a, t, age, lut);
   if (motion) return { layer: l, lut, amount, local: false, ...motion };
   const speed = t * l.speed;
-  const local = ['pixels', 'pulse', 'spark', 'concert', 'radial', 'sound'].includes(l.effect);
+  const local = ['pixels', 'pulse', 'spark', 'concert', 'radial', 'sound', 'marquee', 'tracer'].includes(
+    l.effect,
+  );
   const c = l.colors.map(hexToRgb);
   const concert = engine?.render(
     samples,
@@ -75,6 +77,37 @@ function table(
     let v = clamp(0.5 + (u - 0.5) * (0.6 + l.spread) + 0.11 * wave);
     let light = 1;
     switch (l.effect) {
+      case 'curtain': {
+        const x = u * (3 + 4 * l.spread) - speed * 0.4;
+        light = 0.025 + 0.975 * (0.5 + 0.5 * Math.cos(tau * x)) ** 3;
+        v = 0.5 + 0.5 * Math.sin(2.3 * x);
+        break;
+      }
+      case 'blocks': {
+        const cell = Math.floor(u * (4 + Math.round(11 * l.spread)));
+        const phase = speed * 0.62 + cell;
+        const slice = Math.floor(phase);
+        v = (slice % 3) * 0.5;
+        light = 0.34 + 0.66 * Math.sin(Math.PI * (phase - slice)) ** 2;
+        break;
+      }
+      case 'tracer': {
+        const d = Math.abs(2 * u - 1) - (0.5 + 0.5 * Math.cos(speed * 2.1));
+        light = Math.exp(-d * d * (52 + 360 * (1 - l.spread)));
+        v = clamp(0.5 - d * 3);
+        break;
+      }
+      case 'marquee': {
+        const bulb = Math.floor(u * (8 + Math.round(l.spread * 28)));
+        const angle = (bulb * tau) / 4 - speed * 2.8;
+        light = 0.02 + 0.98 * (0.5 + 0.5 * Math.cos(angle)) ** 3;
+        v = (bulb % 3) / 2;
+        break;
+      }
+      case 'blinders':
+        light = (0.5 + 0.5 * Math.cos(speed * 2.2 - Math.abs(u - 0.5) * l.spread * 4)) ** 3;
+        v = 0.65 * light;
+        break;
       case 'solid':
         v = 0;
         break;
@@ -110,8 +143,15 @@ function applies(row: RenderLayer, f: Fixture) {
   return row.mask ? row.mask.has(f.id) : row.layer.target === 'all' || row.layer.target === f.group;
 }
 
-// Reuse one RGB buffer per fixture. Trig and the concert engine run on small lookup tables,
-// independent of pixel count. Only the compositing pass scales with the number of pixels.
+function motorPose(f: Fixture, aim: Aim): Aim {
+  if (f.optic !== 'batten') return aim;
+  const roll = Math.sin((f.rotation * Math.PI) / 180);
+  // The same motor turns about the vertical axis after a quarter turn
+  // of the entire bar. Its center and sense depend on mounting orientation.
+  return Math.abs(roll) > 0.707 ? { ...aim, pan: 0, tilt: clamp(Math.sign(roll) * aim.pan, -90, 90) } : aim;
+}
+// Only compositing scales with the pixel count. Compute color and movement
+// from small lookup tables, reusing one RGB buffer per fixture.
 export class ShowEngine {
   readonly frame: Frame = { rgb: new Map(), aim: new Map() };
   private spatial = new Map<string, { geometry: string; maps: Maps }>();
@@ -121,21 +161,29 @@ export class ShowEngine {
   private concerts = new Map<Layer, ModularConcertEngine>();
   private ranks = rankHeads([]);
   private drives = new Map<string, HeadDrive>();
+  // A separate drive prevents a preview yoke's momentum leaking into a
+  // physical cue when exiting, crossfading or muting a houseward look.
+  readonly outputAim = new Map<string, Aim>();
+  private outputDrives = new Map<string, HeadDrive>();
   private temp = new Uint8Array(0);
 
-  prepare(fixtures: Fixture[], projections?:ReadonlyMap<string,{x:number;y:number}[]>) {
+  prepare(fixtures: Fixture[], projections?: ReadonlyMap<string, { x: number; y: number }[]>) {
     const old = this.spatial;
     this.spatial = new Map();
     this.frame.rgb.clear();
     this.frame.aim.clear();
+    this.outputAim.clear();
     this.ranks = rankHeads(fixtures);
     for (const id of this.drives.keys()) if (!this.ranks.has(id)) this.drives.delete(id);
+    for (const id of this.outputDrives.keys()) if (!this.ranks.has(id)) this.outputDrives.delete(id);
     const stripDesk = fixtures.every((f) => f.kind === 'strip');
     const single = fixtures.length === 1;
     for (const f of fixtures) {
       this.frame.rgb.set(f.id, new Uint8Array(f.ledCount * 3));
       this.frame.aim.set(f.id, { pan: f.pan, tilt: f.tilt });
+      this.outputAim.set(f.id, motorPose(f, this.frame.aim.get(f.id)!));
       if (this.ranks.has(f.id) && !this.drives.has(f.id)) {
+        this.outputDrives.set(f.id, new HeadDrive(this.outputAim.get(f.id)!));
         this.drives.set(f.id, new HeadDrive(this.frame.aim.get(f.id)!));
       }
       // Moving one fixture or changing patch data should not re-project a whole video wall.
@@ -143,8 +191,9 @@ export class ShowEngine {
         '/',
       );
       const saved = old.get(f.id);
-      const path=projections?.get(f.id);
-      if(path?.length===f.ledCount)this.spatial.set(f.id,{geometry:'custom',maps:project(path,false,false)});
+      const path = projections?.get(f.id);
+      if (path?.length === f.ledCount)
+        this.spatial.set(f.id, { geometry: 'custom', maps: project(path, false, false) });
       else if (saved?.geometry === geometry) this.spatial.set(f.id, saved);
       else {
         const coords = computeFixtureLedCoords(f, f.ledCount);
@@ -201,12 +250,14 @@ export class ShowEngine {
       }
       const rank = this.ranks.get(f.id);
       if (rank) {
-        let aim = targetPose(f, show.venue, rank, cue, layers, time, p.audio);
-        if (prev && previous) {
-          const from = targetPose(f, show.venue, rank, previous, prev, time, p.audio);
-          aim = blendPose(f, from, aim, mix);
-        }
-        this.frame.aim.set(f.id, this.drives.get(f.id)!.update(aim, p.motionTime));
+        const pose = (preview: boolean) => {
+          const aim = targetPose(f, show.venue, rank, cue, layers, time, p.audio, preview);
+          if (!prev || !previous) return aim;
+          const from = targetPose(f, show.venue, rank, previous, prev, time, p.audio, preview);
+          return blendPose(f, from, aim, mix);
+        };
+        this.frame.aim.set(f.id, this.drives.get(f.id)!.update(pose(true), p.motionTime));
+        this.outputAim.set(f.id, this.outputDrives.get(f.id)!.update(motorPose(f, pose(false)), p.motionTime));
       }
       const { maps } = this.spatial.get(f.id)!;
       this.paint(layers, f, rgb, maps);

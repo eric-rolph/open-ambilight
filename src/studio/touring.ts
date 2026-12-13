@@ -1,0 +1,344 @@
+/** Local chart references. A show stores a copy and its ID, never source URLs or ranges. */
+import type { Channel, ChannelRole, Personality } from './personalities';
+
+interface Chart {
+  url: string;
+  manual: string;
+  note: string;
+  /** Approximate beam angles at DMX zero and full, in wire order. */
+  beam?: readonly [number, number];
+  stripOptic?: 'hybrid' | 'batten';
+  /** Console preview displays only documented steady-open ranges. */
+  open?: (value: number) => boolean;
+  /** Stationary optics keyed by name and permitted wire byte. */
+  options?: Record<string, Record<number, string>>;
+}
+const amount = { 0: 'Off', 64: '25%', 128: '50%', 191: '75%', 255: '100%' };
+const iris = { 0: 'Full diameter', 48: '¼ travel', 96: '½ travel', 143: '¾ travel', 191: 'Minimum diameter' };
+const rivale: Chart = {
+  url: 'https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf',
+  manual: 'https://www.ayrton.eu/wp-content/uploads/2024/04/RivaleProfile_Web_EN_Alu.pdf',
+  note: 'V117 · Select 540° pan and 270° tilt on the fixture. Zoom uses 4–52°. The wheels stay at the positions chosen here. Continuous rotation is off.',
+  beam: [4, 52],
+  open: (n) => (n >= 11 && n <= 20) || (n >= 118 && n <= 126) || (n >= 181 && n <= 191) || n >= 246,
+  options: {
+    'Color wheel': {
+      0: 'Open',
+      5: '¼ CTB',
+      9: 'Magenta',
+      13: 'Congo blue',
+      17: 'Green',
+      21: 'Orange',
+      25: 'Blue',
+      29: 'Red',
+    },
+    'Fixed gobo': {
+      0: 'Open',
+      14: '1 · Tunnel',
+      24: '2 · Smoke rings',
+      34: '3 · Fireworks',
+      44: '4 · Abstract square',
+      54: '5 · Iron filings',
+      64: '6 · Lost in the brain',
+      74: '7 · Deep forest',
+      84: '8 · Tree bark',
+      94: '9 · Mirror ball',
+    },
+    Iris: iris,
+    CTO: amount,
+    'Frost 1': amount,
+    'Frost 2': amount,
+  },
+};
+const lucius: Chart = {
+  url: 'https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf',
+  manual: 'https://assets.centryngroup.com/dl/files/PRL546__DL__008.pdf',
+  note: 'Select 540° pan and verify 250° tilt. Zoom uses 5.5–50°. Choose static optics below. Preview patterns never change a wheel.',
+  beam: [5.5, 50],
+  open: (n) => n % 64 >= 32,
+  options: {
+    'Color wheel': { 0: 'Open', 19: 'Red', 43: 'Green', 67: 'High CRI', 91: 'Orange', 115: 'Medium blue' },
+    'Fixed gobo': {
+      0: 'Open',
+      14: 'Gobo 1',
+      24: 'Gobo 2',
+      34: 'Gobo 3',
+      44: 'Gobo 4',
+      54: 'Gobo 5',
+      64: 'Gobo 6',
+      74: 'Gobo 7',
+    },
+    Iris: iris,
+    CTO: amount,
+    'Frost 1': amount,
+    'Frost 2': amount,
+  },
+};
+const rogue: Chart = {
+  url: 'https://chauvetprofessional.com/wp-content/uploads/2019/10/Rogue_R2X_Wash_DMX_Chart_Rev5.pdf',
+  manual: 'https://chauvetprofessional.com/wp-content/uploads/2026/10/Rogue_R2X_Wash_UM_Rev11.pdf',
+  note: 'DMX chart rev. 5 · Select 540° pan and 230° tilt. Single RGBW wash with zoom scaled to the 7.3–35.2° beam range.',
+  beam: [7.3, 35.2],
+  open: (n) => (n >= 20 && n <= 24) || (n >= 65 && n <= 229 && n % 20 >= 5 && n % 20 <= 9) || n >= 245,
+};
+const strike: Chart = {
+  url: 'https://chauvetprofessional.com/wp-content/uploads/2021/02/STRIKE_Array_4_DMX_Chart_Rev3.pdf',
+  manual: 'https://chauvetprofessional.com/product/strike-array-4/',
+  note: 'DMX chart rev. 3 · Stage lighting only. Each white output uses the brightest RGB component of its cell.',
+};
+
+const glp = (highResolution: boolean): Chart => ({
+  url:
+    'https://glp.de/files/products/impression-x4-bar-20-product-data/impression_X4_Bar_20_User_Manual_v1.8_EN.pdf#page=' +
+    (highResolution ? 25 : 23),
+  manual: 'https://glp.de/en/products/discontinued/impression-x4-bar-20-en',
+  note: 'Manual v1.8 · Verify tilt direction and pixel order. Use normal zoom (50° to 7°). On upright bars, +90° roll maps positive tilt to audience right. Check mounting before use.',
+  beam: [50, 7],
+  stripOptic: 'batten',
+  open: (n) => n >= 240,
+});
+const ch = (name: string, role: ChannelRole = 'off'): Channel => ({ name, role });
+const optic = (name: string, value = 0, role: ChannelRole = 'optic'): Channel => ({ name, role, value });
+const shutter = (value: number): Channel => ({ name: 'Steady open', role: 'fixed', value });
+const axes = () => [
+  ch('Pan', 'pan'),
+  ch('Pan fine', 'panFine'),
+  ch('Tilt', 'tilt'),
+  ch('Tilt fine', 'tiltFine'),
+];
+const intensity = () => [ch('Dimmer', 'dimmer'), ch('Dimmer fine', 'dimmerFine')];
+
+function profile(product: 'lucius' | 'rivale', extended: boolean): Personality {
+  const fine = (name: string, role: ChannelRole = 'off') => (extended ? [ch(name + ' fine', role)] : []);
+  const blades = ['1A', '1B', '2A', '2B', '3A', '3B', '4A', '4B'].flatMap((id) => [
+    ch('Blade ' + id),
+    ...fine('Blade ' + id),
+  ]);
+  const colors = [
+    ch('Cyan', 'cyan'),
+    ...fine('Cyan', 'cyanFine'),
+    ch('Magenta', 'magenta'),
+    ...fine('Magenta', 'magentaFine'),
+    ch('Yellow', 'yellow'),
+    ...fine('Yellow', 'yellowFine'),
+    optic('CTO'),
+    ...fine('CTO'),
+  ];
+  const focus = [ch('Focus', 'focus'), ch('Focus fine', 'focusFine')];
+  const zoom = [ch('Zoom', 'zoom'), ch('Zoom fine', 'zoomFine')];
+  const autofocus = extended ? [ch('Autofocus'), ch('Autofocus fine')] : [];
+  if (product === 'rivale')
+    return {
+      catalog: extended ? 'rivale-65' : 'rivale-42',
+      manufacturer: 'Ayrton',
+      name: 'Rivale Profile',
+      mode: extended ? 'Extended 65 ch · V117' : 'Standard 42 ch · V117',
+      cells: 1,
+      panRange: 540,
+      tiltRange: 270,
+      channels: [
+        ...axes(),
+        ...(extended ? [ch('Pan / tilt speed')] : []),
+        ch('Pan rotation'),
+        ch('Tilt rotation'),
+        shutter(15),
+        ...intensity(),
+        ...zoom,
+        ...focus,
+        ...autofocus,
+        optic('Color wheel', 0, 'wheel'),
+        ch('Color wheel fine'),
+        ...colors,
+        ch('CTP'),
+        ...fine('CTP'),
+        ...(extended ? [ch('Reserved'), ch('Reserved'), ch('Reserved')] : []),
+        ch('Rotating gobo'),
+        ch('Gobo index'),
+        ch('Gobo index fine'),
+        optic('Fixed gobo', 0, 'gobo'),
+        ch('Animation wheel'),
+        optic('Iris'),
+        ...fine('Iris'),
+        ch('Prism 1'),
+        ch('Index 1'),
+        ...fine('Index 1'),
+        ch('Prism 2'),
+        ch('Index 2'),
+        ...fine('Index 2'),
+        optic('Frost 1'),
+        optic('Frost 2'),
+        ...blades,
+        optic('Frame parallel', 128),
+        ...fine('Frame rotation'),
+        ch('Control'),
+      ],
+    };
+  return {
+    catalog: extended ? 'lucius-68' : 'lucius-43',
+    manufacturer: 'Elation',
+    name: 'Proteus Lucius',
+    mode: extended ? 'Extended 68 ch' : 'Standard 43 ch',
+    cells: 1,
+    panRange: 540,
+    tiltRange: 250,
+    channels: [
+      ...axes(),
+      ...colors,
+      optic('Color wheel', 0, 'wheel'),
+      ...fine('Color wheel'),
+      ch('Rotating gobo 1'),
+      ch('Index 1'),
+      ch('Index 1 fine'),
+      ch('Rotating gobo 2'),
+      ch('Index 2'),
+      ch('Index 2 fine'),
+      optic('Fixed gobo', 0, 'gobo'),
+      ...fine('Fixed gobo'),
+      ch('Prism'),
+      ch('Prism index'),
+      ...fine('Prism index'),
+      ch('Linear prism'),
+      ch('Linear index'),
+      ...fine('Linear index'),
+      ...focus,
+      ...zoom,
+      ...autofocus,
+      shutter(50),
+      ...intensity(),
+      ch('Dimmer mode'),
+      optic('Iris'),
+      ...fine('Iris'),
+      optic('Frost 1'),
+      optic('Frost 2'),
+      ch('Animation wheel'),
+      ch('Animation index'),
+      ...(extended ? [ch('CMY speed'), ch('Color macros')] : []),
+      ...blades,
+      optic('Frame parallel', 127),
+      ...fine('Frame rotation'),
+      ...(extended ? [ch('Framing speed'), ch('Framing macros'), ch('Pan / tilt speed')] : []),
+      ch('Control'),
+    ],
+  };
+}
+
+const wash: Personality = {
+  catalog: 'rogue-r2x-wash-15',
+  manufacturer: 'CHAUVET Professional',
+  name: 'Rogue R2X Wash',
+  mode: '15CH',
+  cells: 1,
+  panRange: 540,
+  tiltRange: 230,
+  channels: [
+    ...axes(),
+    ch('Pan / tilt speed'),
+    ...intensity(),
+    shutter(22),
+    ch('Red', 'red'),
+    ch('Green', 'green'),
+    ch('Blue', 'blue'),
+    ch('White', 'white'),
+    ch('Color presets'),
+    ch('Zoom', 'zoom'),
+    ch('Control'),
+  ],
+};
+const array = (cells: 1 | 4): Personality => ({
+  catalog: 'strike-array-4-' + cells,
+  manufacturer: 'CHAUVET Professional',
+  name: 'STRIKE Array 4',
+  mode: cells + ' Ch',
+  cells,
+  panRange: 1,
+  tiltRange: 1,
+  channels:
+    cells === 1
+      ? [ch('Dimmer', 'dimmer')]
+      : [1, 2, 3, 4].map((cell) => ({ name: 'White ' + cell, role: 'dimmer', cell })),
+});
+
+function x4Bar(highResolution: boolean): Personality {
+  const cells = Array.from({ length: 20 }, (_, i) => {
+    const cell = i + 1;
+    return (['red', 'green', 'blue', 'white'] as const).map((role) => ({
+      name: 'Cell ' + cell + ' ' + role,
+      role,
+      cell,
+    }));
+  });
+  return {
+    catalog: highResolution ? 'x4-bar-20-89' : 'x4-bar-20-88',
+    manufacturer: 'GLP',
+    name: 'impression X4 Bar 20',
+    mode: highResolution ? 'SPixH 89 ch' : 'SPix 88 ch',
+    cells: 20,
+    panRange: 1,
+    tiltRange: 210,
+    channels: [
+      ch('Tilt', 'tilt'),
+      ch('Tilt fine', 'tiltFine'),
+      shutter(255),
+      ...(highResolution ? intensity() : [ch('Dimmer', 'dimmer')]),
+      ch('CTO'),
+      ch('Special'),
+      ch('Crossfade'),
+      ch('Zoom', 'zoom'),
+      ...cells.flat(),
+    ],
+  };
+}
+const catalog = new Map<string, { template: Personality; chart: Chart }>();
+function register(template: Personality, chart: Chart) {
+  catalog.set(template.catalog!, { template, chart });
+}
+register(profile('lucius', false), lucius);
+register(profile('lucius', true), lucius);
+register(profile('rivale', false), rivale);
+register(profile('rivale', true), rivale);
+register(wash, rogue);
+register(array(1), strike);
+register(array(4), { ...strike, stripOptic: 'hybrid' });
+register(x4Bar(false), glp(false));
+register(x4Bar(true), glp(true));
+
+export function touringModes(): Personality[] {
+  return Array.from(catalog.values(), ({ template }) => structuredClone(template));
+}
+export function touringChart(mode: Personality) {
+  return mode.catalog ? catalog.get(mode.catalog)?.chart : undefined;
+}
+const genericBeam = [2, 60] as const;
+export const zoomRange = (mode: Personality) => touringChart(mode)?.beam ?? genericBeam;
+
+/** Compare a saved mode with the independent reference, including every muted slot. */
+export function checkTouring(mode: Personality) {
+  if (mode.catalog === undefined) return;
+  const entry = catalog.get(mode.catalog);
+  if (!entry) throw Error('Unknown factory mode. Choose a fixture profile again.');
+  const { template, chart } = entry;
+  if (
+    mode.manufacturer !== template.manufacturer ||
+    mode.name !== template.name ||
+    mode.mode !== template.mode ||
+    mode.panRange !== template.panRange ||
+    mode.tiltRange !== template.tiltRange ||
+    mode.cells !== template.cells ||
+    mode.channels.length !== template.channels.length
+  )
+    throw Error('Factory profile changed. Choose the original mode again.');
+  template.channels.forEach((expected, i) => {
+    const actual = mode.channels[i];
+    const values = chart.options?.[expected.name];
+    const valid = values
+      ? actual.value !== undefined && Object.hasOwn(values, actual.value)
+      : actual.value === expected.value;
+    if (
+      actual.name !== expected.name ||
+      actual.role !== expected.role ||
+      actual.cell !== expected.cell ||
+      !valid
+    )
+      throw Error('Factory assignment changed at slot ' + (i + 1) + '. Choose a documented setting.');
+  });
+}

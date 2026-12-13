@@ -4,7 +4,6 @@ flat in vec2 lens;
 uniform sampler2D uDepth,uGeometry;
 uniform float uLightScale,uHaze,uTime;
 uniform int uSamples;
-uniform bool uScenic;
 out vec4 outColor;
 
 // Clip the primary ray to the frustum's two end caps and solve the quadratic
@@ -62,24 +61,6 @@ float transmission(vec3 point,float depth,float softness){
     return mix(.055+.945*mask,.54,softness*.78);
 }
 
-float blocked(vec3 end,vec3 center,vec3 halfExtent) {
-    vec3 origin=src.xyz-center;
-    vec3 inv=1./(end-src.xyz+vec3(.000001));
-    vec3 t=-origin*inv,r=abs(inv)*halfExtent;
-    vec3 a=t-r,b=t+r;
-    float entry=max(max(a.x,a.y),max(a.z,0.));
-    float exitT=min(min(b.x,b.y),min(b.z,.998));
-    return smoothstep(0.,.003,exitT-entry);
-}
-float visible(vec3 end){
-    if(!uScenic)return 1.;
-    // Trace shadow segments against the riser and both flown PA cabinets.
-    float occlusion=blocked(end,vec3(.5,.9175,.4815)*uSize,vec3(.12,.0825,.0585)*uSize);
-    vec3 pa=vec3(.018,.125,.029)*uSize;
-    occlusion+=blocked(end,vec3(.093,.31,.14)*uSize,pa);
-    occlusion+=blocked(end,vec3(.907,.31,.14)*uSize,pa);
-    return 1.-.94*sat(occlusion);
-}
 void main(){
     vec3 view=viewVector(uv);
     float mag=length(view);
@@ -107,7 +88,7 @@ void main(){
         float spec=pow(sat(dot(reflect(axis.xyz,n),-d)),type==1?22.:8.);
         float bounce=mix(.18,1.,ndl)+spec*(type==1?1.4:.28);
         float gain=type==1?.64:type==2?1.18:type==5?.07:type>=8?.02:.34;
-        value=lens.y*4.3*gain*spread*disk*bounce*transmission(samplePoint,z,lens.x)*visible(src.xyz+samplePoint);
+        value=lens.y*4.3*gain*spread*disk*bounce*transmission(samplePoint,z,lens.x)*visible(src.xyz,src.xyz+samplePoint);
     }
     if(uHaze>.001) {
         // Integrate scattered radiance over the actual path length inside
@@ -116,6 +97,11 @@ void main(){
         float steps=float(uSamples);
         float localStep=width/steps;
         float phase=sat(-dot(d,axis.xyz));
+        float narrow=1.-smoothstep(.032,.142,axis.w);
+        float house=smoothstep(.08,.74,-axis.z);
+        // Use a fixed optical depth per light, so the same cone seen head-on
+        // does not become a solid disk. A long lens keeps a brighter core.
+        float scatter=.52+1.18*sq(phase)+1.17*sq(sq(sq(phase)));
         for(int i=0;i<4;i++){
             if(i>=uSamples)break;
             vec3 p=nearest+d*(hit.x+(float(i)+.5)*localStep);
@@ -123,9 +109,13 @@ void main(){
             float radius=src.w+h*axis.w;
             vec3 radial=p-axis.xyz*h;
             float profile=sat(1.-dot(radial,radial)/(radius*radius));
-            float falloff=1./(1.+h*(.55/uSize.y)+radius*radius*.29);
+            float falloff=1./(1.+h*(.41/uSize.y)+radius*radius*.32);
+            // A soft tail avoids an artificial glowing disc where the
+            // finite integration volume ends in otherwise empty air.
+            float tail=1.-smoothstep(.67,1.,h/flux.w);
             float shape=mix(1.,transmission(p,h,.38),.59);
-            radiance+=profile*(.18+.82*profile*profile)*shape*falloff*localStep/max(.07,radius);
+            float core=profile*(.10+.9*sq(profile)*profile);
+            radiance+=core*shape*tail*falloff*localStep/max(.07,radius);
         }
         vec3 mid=nearest+d*(.5*(hit.x+hit.y))+src.xyz;
         vec2 cloud=vec2(mid.x+.48*mid.z,mid.y+.25*mid.x)*1.22;
@@ -134,7 +124,9 @@ void main(){
         float humidity=.52+.68*drift;
         humidity+=.24*noise2(cloud*3.7+wind*3.55+drift*1.8);
         if(uSamples>=3)humidity+=.11*(noise2(cloud*11.1+wind*11.+drift*3.5)-.5);
-        value+=min(4.,radiance)*humidity*visible(mid)*(.54+2.0*phase*phase*phase)*uHaze*lens.y;
+        float concentration=mix(1.,mix(.6,1.32,narrow),house);
+        float density=radiance/(1.+.18*radiance);
+        value+=density*humidity*visible(src.xyz,mid)*scatter*concentration*uHaze*lens.y;
     }
     outColor=vec4(flux.rgb*value*uLightScale,0.);
 }

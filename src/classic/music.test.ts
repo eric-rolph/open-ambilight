@@ -1,4 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('../studio/ui', async (importOriginal) => {
+  vi.stubGlobal('document', { getElementById: () => null });
+  try {
+    return { ...(await importOriginal<typeof import('../studio/ui')>()), icon: () => '' };
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 import { StudioAudio } from '../studio/audio';
 import { Director } from '../studio/director';
 import { toStrip } from '../studio/engine';
@@ -6,7 +14,19 @@ import { type AppSettings } from '../types';
 import { cueAt } from '../studio/model';
 import { fixture } from '../studio/presets';
 import { MusicRig, forRig } from './musicRig';
-import { CueEditor, fitScore, readScore, SilentClock, type Score, writeScore } from './musicTimeline';
+import {
+  CueEditor,
+  fitScore,
+  readScore,
+  SilentClock,
+  type Score,
+  writeScore,
+  targets,
+  review,
+  type Scope,
+} from './musicTimeline';
+import { parseRevision } from '../studio/revision';
+import { cueForm, reviewView } from './musicView';
 
 function session() {
   const settings = {
@@ -115,6 +135,86 @@ describe('Classic music routing', () => {
   });
 });
 describe('Classic music cue editing', () => {
+  it('reviews returns by musical section and layer name before one undoable edit', () => {
+    const { score, rig } = session();
+    const origin = score.cues[0].layers[0];
+    origin.name = 'Lead <test>';
+    origin.level = 0.8;
+    score.cues[0].notes = 'Drop · Opening hit';
+    score.cues[2].notes = 'Drop · Shifted motif';
+    score.cues[2].layers[0].name = origin.name;
+    score.cues[2].layers[0].level = 0.4;
+    score.cues[2].layers[0].mask = [];
+    score.cues[1].notes = 'Build · Hold';
+    score.cues[1].layers[0].name = origin.name;
+    const original = structuredClone(score);
+    const scope: Scope = { cue: 0, layer: 0, span: 'section', target: 'named' };
+    expect(targets(score, scope)).toEqual([
+      { index: 0, layer: 0 },
+      { index: 2, layer: 0 },
+    ]);
+    const revision = parseRevision('20% dimmer, opening fan, cyan blue amber, fade 2', origin);
+    const draft = review(score, scope, revision);
+    expect(score).toEqual(original);
+    expect(draft.cues[1]).toBe(score.cues[1]);
+    expect(draft.cues[2].layers[0].mask).toEqual([]);
+    expect(draft.cues[2].layers[0].movement).toBe('canopy');
+    expect(draft.cues[2].layers[0].level).toBeCloseTo(0.32);
+    expect(draft.cues[2].fade).toBe(2);
+    const html = reviewView(draft, 0, 'Review');
+    expect(html).toContain('Lead &lt;test&gt;');
+    expect(html).not.toContain('<test>');
+    const edit = new CueEditor(score);
+    edit.apply(draft);
+    expect(readScore(writeScore(edit.score, rig.show, false)).cues[2].layers[0].level).toBeCloseTo(0.32);
+    edit.undo();
+    expect(edit.score).toEqual(original);
+    expect(edit.canRedo).toBe(true);
+    edit.redo();
+    expect(edit.score.cues).toBe(draft.cues);
+    expect(() => edit.apply(draft)).toThrow();
+    edit.undo();
+    edit.edit(0, (c) => {
+      c.name = 'Revised';
+    });
+    expect(edit.canRedo).toBe(false);
+  });
+  it('limits edits to the selected range and assigned groups, preserving masks', () => {
+    const { score } = session();
+    for (const c of score.cues) for (const l of c.layers) l.target = 'floor';
+    score.cues[2].layers[0].mask = [];
+    const scope: Scope = { cue: 1, layer: 0, span: 'through', last: 2, target: 'floor' };
+    const draft = review(score, scope, { movement: 'hold', speedFactor: 0.55 });
+    expect(draft.changes.every((c) => c.index === 1 || c.index === 2)).toBe(true);
+    expect(draft.changes.some((c) => c.index === 2 && c.layer === 0)).toBe(false);
+    expect(draft.cues[0]).toBe(score.cues[0]);
+    expect(draft.cues[3]).toBe(score.cues[3]);
+    expect(() => review(score, { ...scope, last: 0 }, { speed: 1 })).toThrow();
+    expect(() => review(score, { ...scope, target: 'rim' }, { speed: 1 })).toThrow();
+    expect(() => review(score, scope, { fade: -1 })).toThrow();
+    expect(() => review(score, scope, { target: 'all' } as never)).toThrow();
+    const form = cueForm(score.cues[2], 2, 0, score.duration, score.cues, ['floor']);
+    expect(form).toContain('Named selection');
+    expect(form).not.toContain('data-m="lights"');
+  });
+  it('moves only the next boundary for a hold, validates neighbours and preserves the song end', () => {
+    const { score } = session();
+    const e = new CueEditor(score);
+    const duration = score.cues[1].time * 0.85;
+    e.hold(0, duration);
+    expect(e.score.cues[1].time).toBeCloseTo(duration);
+    expect(e.score.cues[2]).toBe(score.cues[2]);
+    expect(() => e.hold(0, score.cues[2].time)).toThrow();
+    expect(() => e.hold(score.cues.length - 1, 1)).toThrow();
+    expect(() => e.hold(1, NaN)).toThrow();
+    expect(() =>
+      e.edit(0, (c) => {
+        c.layers[0].name = ' ';
+      }),
+    ).toThrow();
+    e.undo();
+    expect(e.score).toEqual(score);
+  });
   it('edits without mutating Director cues, round trips Studio JSON and scales timings', () => {
     const { rig, score } = session();
     const edit = new CueEditor(score);

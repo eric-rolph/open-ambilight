@@ -19,6 +19,7 @@ export function board(d: Director) {
   <div class="song-input">${btn('loadAudio', 'FileMusic', 'Music file', 'Choose a music file', 'box')}${btn('source:system', 'Monitor', 'PC audio', 'Share PC audio or tab audio', 'box')}</div>
   <div id="concept"></div>
   <div class="take">${btn('aiTake', 'Layers', 'Keep these cues', 'Keep these cues', 'box')}</div>
+  <div class="take">${btn('refine', 'Sparkles', 'Refine & keep', 'Refine lighting', 'box')}</div>
   <div id="looks"></div>`;
   byId('right').innerHTML =
     `<div class="bar"><h2>${icon('SlidersHorizontal')}Direction</h2>${btn('aiInfo', 'CircleHelp', '', 'About Show Director')}</div>
@@ -111,7 +112,7 @@ export function refreshBoard(d: Director) {
     'director-state',
     `<div class="engine ${d.job ? 'working' : 'ready'}">${icon(d.job ? 'Activity' : p.model ? 'Cpu' : 'Layers', 14)}${esc(d.job || engine)}</div><p>${explain}</p>${d.problem || d.scanIssue ? `<p class="warn">${esc(d.problem || d.scanIssue)}</p>` : ''}`,
   );
-  for (const action of ['aiWrite', 'aiTake']) {
+  for (const action of ['aiWrite', 'aiTake', 'refine']) {
     const button = document.querySelector<HTMLButtonElement>('[data-act="' + action + '"]');
     if (button) button.disabled = d.pending || !d.ready;
   }

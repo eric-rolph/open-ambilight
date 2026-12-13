@@ -1,3 +1,5 @@
+import { studyModes } from './rockPatch';
+import { isStudy } from './rockPlots';
 import { type Show, type Layer, type Fixture, summarize, groups, effects, kinds } from './model';
 import { schemes, harmony, hue, type Rule } from './harmony';
 import { palettes, templates } from './presets';
@@ -18,6 +20,7 @@ export function project(s: Show, saved: boolean) {
     ${item('example', 'Play', 'Watch Storm Prism Release', '11-cue demo with separate autosave')}
     ${item('open', 'FolderOpen', 'Open show', 'Studio JSON or a Classic profile backup')}
     ${item('save', 'Download', 'Export show', 'Rig, cues, positions, music mappings and levels')}
+    ${item('preflight', 'Check', 'Show check', 'Review cue, fixture and patch issues before rehearsal')}
     ${item('files', 'FileText', 'Import & paperwork', 'MVR, patch CSV, cue sheet and print')}
     ${item('media', 'Clapperboard', 'Pixel mapping', 'Use a local image or video on the rig')}
     ${item('venue', 'PencilRuler', 'Venue settings')}
@@ -60,8 +63,9 @@ export function guide() {
     'Quick guide',
     `<h3>Rehearse a song</h3><p>The demo starts muted. Click the speaker to listen, or choose your own track under Demo track. Drag across its waveform to scrub. Each colored block holds a separate look. Drag its left edge to retime it. Hold Shift to snap to beats.</p>
     <h3>Shape a look</h3><p>Choose a layer to edit its palette and response to music. The top layer draws last. Drag layers to reorder. Use Target to pick a group or a range of fixture numbers. Hold keeps your current cue active while the music plays. Follow restores time-based changes.</p>
+    <h3>Refine generated cues</h3><p>Choose Refine in Design or Refine &amp; keep in the Director. Choose a section and layers. Describe a palette, speed or movement, then review each change. Switch between Original and Proposed on stage, uncheck any changes to leave out and apply. Follow resumes the timeline.</p>
     <h3>Build a rig</h3><p>Choose a template from the show menu. Drag on the 3D view to orbit. Drag a fixture in Plot to move it, or hold Shift to snap. Use the view menu below the plot to edit depth from above. In Patch, resolve red rows before connecting a DMX bridge.</p>
-    <h3>Run the show</h3><p>Live has manual cue pads and group faders. Preview opens physical outputs. Test cues offline before sending. Blackout leaves the clock running. Disconnect before closing this tab.</p>
+    <h3>Run the show</h3><p>Live has manual cue pads and group faders. Preview opens physical outputs. Open Show check and rehearse offline before sending. Blackout leaves the clock running. Disconnect before closing this tab.</p>
     <div class="keys">${[
       ['Space', 'Play or pause'],
       ['← / →', 'Previous or next cue'],
@@ -160,10 +164,14 @@ export function newShow() {
     ['arena', 'Music2', 'Arena', '48 fixtures'],
     ['amphitheatre', 'Triangle', 'Outdoor festival', '400 fixtures'],
     ['blank', 'Plus', 'Empty venue', 'Build your plot'],
+    ['waves', 'Waves', 'Linear waves', '120 bars + 12 hybrids'],
+    ['sandstone', 'Triangle', 'Sandstone', '88 profiles · no wall'],
+    ['breakup', 'Spotlight', 'Profile texture', '32 profiles'],
   ];
   open(
     'Create a show',
     `<div class="rig-grid">${choices.map(([key, glyph, title, n]) => `<button data-template="${key}" type="button">${icon(glyph, 21)}<span>${title}<small>${n}</small></span></button>`).join('')}</div>
+  <div id="study-modes" hidden></div>
   <div class="pair">${field('All templates', select('template', templates, 'arena', 'Stage template'))}${field('Show name', input('showName', '', 'Show name').replace('type="text"', 'placeholder="Use template name" type="text"'))}</div>
   ${field('Start with', select('starting', { edit: 'Editable cues · Design', file: 'Generate from a music file', system: 'Listen to PC or tab audio', ...(isLauncher() ? { spotify: 'Listen to Spotify Desktop' } : {}), director: 'Direct the current music', live: 'Live playback · manual GO' }, 'edit', 'Start with'))}
   <p>Replaces the current show. Undo restores it. Export first to keep a separate copy.</p>
@@ -172,6 +180,16 @@ export function newShow() {
   );
   const list = dialog.querySelector<HTMLSelectElement>('[data-key="template"]')!;
   function light() {
+    const slot = dialog.querySelector<HTMLElement>('#study-modes')!;
+    const key = list.value;
+    slot.hidden = !isStudy(key);
+    slot.innerHTML = isStudy(key)
+      ? field(
+          'Fixture package',
+          select('studyMode', { generic: 'Generic preview', ...studyModes[key] }, 'generic', 'Fixture package'),
+        ) +
+        `<p>${key === 'waves' ? 'STRIKE white cells substitute for the hybrid panels. ' : key === 'breakup' ? 'Lucius substitutes for the touring profile. ' : ''}House paths are visual only. DMX holds focus. <a href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/red-rocks.md" target="_blank" rel="noopener">Study notes & sources ↗</a></p>`
+      : '';
     dialog.querySelectorAll<HTMLButtonElement>('[data-template]').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.template === list.value));
       b.onclick = () => {

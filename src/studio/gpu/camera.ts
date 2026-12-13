@@ -5,6 +5,18 @@ export interface Viewpoint {
   elevation: number;
   zoom: number;
 }
+// House positions keep the apron in shot and leave room on the near side
+// for beams that leave the stage. Audience looks just over the front rows.
+export const cameraAngles: (Viewpoint & { name: string })[] = [
+  { name: 'Front view', yaw: 0, elevation: 7, zoom: 1 },
+  { name: 'Stage left', yaw: -32, elevation: 7, zoom: 1 },
+  { name: 'Stage right', yaw: 32, elevation: 7, zoom: 1 },
+  { name: 'Balcony', yaw: 0, elevation: 28, zoom: 1 },
+  { name: 'House left', yaw: -21, elevation: 5.5, zoom: 0.9 },
+  { name: 'House right', yaw: 21, elevation: 5.5, zoom: 0.9 },
+  { name: 'Audience', yaw: 0, elevation: 1.5, zoom: 1.06 },
+];
+
 type Vec = [number, number, number];
 
 // World axes agree with the fixture patch. +Y is down, +Z points upstage.

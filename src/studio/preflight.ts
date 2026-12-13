@@ -1,0 +1,258 @@
+import { groups, type Layer, type Show } from './model';
+import { isHousePath } from './aerial';
+import type { Patch } from './patch';
+
+export interface PreflightItem {
+  severity: 'error' | 'review' | 'info';
+  title: string;
+  detail: string;
+  /** Zero-based indices for the current show. */
+  cueIndex?: number;
+  fixtureIndex?: number;
+}
+
+const examples = (items: string[], limit = 4) =>
+  items.slice(0, limit).join(', ') + (items.length > limit ? ' and ' + (items.length - limit) + ' more' : '');
+const numbers = (indices: number[]) =>
+  examples(
+    indices.map((i) => '#' + (i + 1)),
+    6,
+  );
+const emits = (layer: Layer) =>
+  layer.blend !== 'multiply' &&
+  (layer.effect === 'concert' ||
+    (layer.effect === 'solid' || layer.effect === 'rainbow' ? layer.colors.slice(0, 1) : layer.colors).some(
+      (color) => color !== '#000000',
+    ));
+
+/** Static inspection of an existing desk state. Never renders, opens a transport or mutates the show. */
+export function preflight(s: Show, patch: Patch): PreflightItem[] {
+  const items: PreflightItem[] = [];
+  const add = (
+    severity: PreflightItem['severity'],
+    title: string,
+    detail: string,
+    where: Pick<PreflightItem, 'cueIndex' | 'fixtureIndex'> = {},
+  ) => items.push({ severity, title, detail, ...where });
+
+  const conflicts: number[] = [];
+  const failures: number[] = [];
+  const messages = new Set<string>();
+  const muted: number[] = [],
+    generic: number[] = [],
+    custom: number[] = [],
+    noTilt: number[] = [],
+    incomplete: number[] = [];
+  const ids = new Map(s.fixtures.map((f) => [f.id, f]));
+  const active = (f: Show['fixtures'][number]) => f.enabled && s.levels[f.group] > 0;
+  const present = new Set(s.fixtures.map((f) => f.group));
+  const litGroups = new Set(s.fixtures.filter(active).map((f) => f.group));
+  let mismatch = patch.rows.length !== s.fixtures.length;
+  for (const [i, row] of patch.rows.entries()) {
+    for (const error of row.errors) {
+      if (error.startsWith('Overlap at ')) conflicts.push(i);
+      else {
+        if (failures.at(-1) !== i) failures.push(i);
+        messages.add(error);
+      }
+    }
+    const f = s.fixtures[i];
+    if (
+      !f ||
+      f.id !== row.id ||
+      (row.spans.length && (row.spans[0].universe !== f.dmxUniverse || row.spans[0].channel !== f.dmxChannel))
+    )
+      mismatch = true;
+  }
+  if (mismatch)
+    add('error', 'Patch is out of date', 'Refresh the patch before comparing addresses or sending DMX.');
+  if (conflicts.length)
+    add(
+      'error',
+      'Overlapping DMX addresses',
+      numbers(conflicts) +
+        ' share slots. ' +
+        patch.rows[conflicts[0]].errors.find((e) => e.startsWith('Overlap at ')),
+      { fixtureIndex: conflicts[0] },
+    );
+  if (failures.length)
+    add('error', 'Invalid fixture patch', numbers(failures) + ' · ' + examples([...messages]), {
+      fixtureIndex: failures[0],
+    });
+  const globalErrors = patch.errors.filter((e) => !/^Fixture \d+ · /.test(e));
+  if (globalErrors.length || (!patch.valid && !conflicts.length && !failures.length))
+    add('error', 'Patch unavailable', globalErrors.join(' ') || 'Review the patch before output.');
+
+  s.fixtures.forEach((f, i) => {
+    const moving = f.profile === 'head' || patch.rows[i]?.custom?.hold;
+    if (moving && !f.enabled) muted.push(i);
+    if (!f.personality && (f.profile === 'head' || f.kind === 'moving_head' || f.optic)) generic.push(i);
+    if (f.personality && !f.personality.catalog) custom.push(i);
+    if (f.optic === 'batten' && !f.personality?.channels.some((c) => c.role === 'tilt')) noTilt.push(i);
+    if (!f.circuit.trim() || f.watts === 0) incomplete.push(i);
+  });
+  if (muted.length)
+    add(
+      'error',
+      'Muted movers block DMX startup',
+      'No initial motor position for ' +
+        numbers(muted) +
+        '. Check each fixture before enabling it or removing it from the output patch.',
+      { fixtureIndex: muted[0] },
+    );
+  if (generic.length)
+    add(
+      'review',
+      'Generic fixture modes',
+      'Check ' +
+        numbers(generic) +
+        '. Match each channel to the physical device or choose its documented profile.',
+      { fixtureIndex: generic[0] },
+    );
+  if (custom.length)
+    add(
+      'review',
+      'Custom modes need verification',
+      'Compare the assignments, fixed bytes and blackout values for ' +
+        numbers(custom) +
+        ' with the fixture manual.',
+      { fixtureIndex: custom[0] },
+    );
+  if (noTilt.length)
+    add(
+      'review',
+      'Batten tilt is preview only',
+      'No tilt channel for ' + numbers(noTilt) + '. Select a matching motorized mode for physical tilt.',
+      { fixtureIndex: noTilt[0] },
+    );
+  if (incomplete.length)
+    add(
+      'review',
+      'Incomplete power schedule',
+      'Check circuit assignments and wattages for ' + numbers(incomplete) + '. Treat totals as incomplete.',
+      { fixtureIndex: incomplete[0] },
+    );
+  if (!s.master)
+    add('review', 'Master level is zero', 'All programmed light is suppressed. Confirm the starting level.');
+  if (!s.cues.length) add('error', 'No cues', 'Add a cue to program the show.');
+
+  let potential = 0;
+  const house: number[] = [],
+    dark: number[] = [],
+    audioOnly: number[] = [];
+  for (const [cueIndex, cue] of s.cues.entries()) {
+    const name = '#' + (cueIndex + 1) + ' · ' + cue.name;
+    const next = s.cues[cueIndex + 1];
+    const available = (next?.time ?? s.duration) - cue.time;
+    if (available <= 0 || (cueIndex === 0 && cue.time !== 0))
+      add('error', 'Cue timing is invalid', name + ' · Check the start time and cue order.', { cueIndex });
+    else if (cue.fade > available + 1e-6)
+      add(
+        'review',
+        'Fade extends past ' + (next ? 'the next cue' : 'the show end'),
+        name + ' · ' + cue.fade + ' s fade with ' + Number(available.toFixed(3)) + ' s available.',
+        { cueIndex },
+      );
+    const missing: string[] = [],
+      inactive: string[] = [];
+    let source = false,
+      independent = false,
+      preview = false;
+    for (const l of cue.layers) {
+      if (!l.enabled || l.level <= 0) continue;
+      // A mask replaces the group. Even an explicitly empty mask is authoritative.
+      let reachable = false;
+      if (l.mask !== undefined) {
+        let unknown = 0;
+        for (const id of l.mask) {
+          const f = ids.get(id);
+          if (!f) unknown++;
+          else if (active(f)) reachable = true;
+        }
+        if (!l.mask.length) missing.push(l.name + ' (empty mask)');
+        else if (unknown) missing.push(l.name + ' (' + unknown + ' missing from mask)');
+        else if (!reachable) inactive.push(l.name + ' (mask)');
+      } else {
+        const target = l.target;
+        const label = target === 'all' ? 'all fixtures' : groups[target];
+        const exists = target === 'all' ? s.fixtures.length > 0 : present.has(target);
+        reachable = target === 'all' ? litGroups.size > 0 : litGroups.has(target);
+        if (!exists) missing.push(l.name + ' (' + label + ')');
+        else if (!reachable) inactive.push(l.name + ' (' + label + ')');
+      }
+      if (!reachable) continue;
+      if (isHousePath(l.movement)) preview = true;
+      if (emits(l)) {
+        source = true;
+        if (l.signal === 'off' || l.amount < 1) independent = true;
+      }
+    }
+    if (missing.length)
+      add(
+        'review',
+        'Missing group or mask target',
+        name + ' · ' + examples(missing) + '. Check the fixture selection.',
+        { cueIndex },
+      );
+    if (inactive.length)
+      add(
+        'review',
+        'Inactive layer targets',
+        name + ' · ' + examples(inactive) + '. Check mutes and group levels.',
+        { cueIndex },
+      );
+    if (Object.keys(cue.focus).some((id) => !ids.has(id)))
+      add('review', 'Missing focus fixture', name + ' references a fixture outside this rig.', { cueIndex });
+    if (preview) house.push(cueIndex);
+    if (!source) dark.push(cueIndex);
+    else {
+      potential++;
+      if (!independent) audioOnly.push(cueIndex);
+    }
+  }
+  if (s.cues.length && !potential)
+    add(
+      'review',
+      'No lit cues found',
+      'No enabled layer can supply color to an active fixture. Check targets, levels, colors and blend modes.',
+      { cueIndex: 0 },
+    );
+  else if (dark.length)
+    add(
+      'review',
+      'Cues without a light source',
+      numbers(dark) + ' may be intentional blackouts. Check the transition into each cue.',
+      { cueIndex: dark[0] },
+    );
+  if (audioOnly.length)
+    add(
+      'review',
+      'Audio-dependent cues',
+      'All light sources depend on audio in ' + numbers(audioOnly) + '. Rehearse the input and its loss.',
+      { cueIndex: audioOnly[0] },
+    );
+  if (house.length)
+    add(
+      'info',
+      'House movements are preview only',
+      'Cues ' + numbers(house) + ' keep their stage focus on physical output. Verify that focus independently.',
+      { cueIndex: house[0] },
+    );
+  add(
+    'review',
+    'Confirm the venue setup',
+    'Check firmware, fixture modes, movement clearance, loads and circuit assignments on site. Rehearse blackout and loss of signal.',
+  );
+  add(
+    'review',
+    'Verify DMX routing',
+    'Check the bridge universe offset and exclusive control. Each occupied universe sends all 512 slots, including zero in unassigned slots.',
+  );
+  add(
+    'info',
+    'Scope of this check',
+    'Current cues and patch only. Live overrides, actual light levels, audio, network capacity and connected equipment are untested.',
+  );
+  const priority = { error: 0, review: 1, info: 2 };
+  return items.sort((a, b) => priority[a.severity] - priority[b.severity]);
+}

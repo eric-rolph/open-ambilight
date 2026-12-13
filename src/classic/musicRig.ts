@@ -104,7 +104,8 @@ export class MusicRig {
         if (projection) projections.set(f.id, projection);
         if (mount) {
           f.depth = mount.depth;
-          if (f.kind === 'moving_head' || f.kind === 'spot') {
+          if (f.kind === 'strip' && mount.optic) f.optic = mount.optic;
+          if (f.kind === 'moving_head' || f.kind === 'spot' || f.optic) {
             f.pan = ((mount.pan + 540) % 360) - 180;
             const tilt = f.group === 'floor' ? 180 - mount.tilt : mount.tilt;
             f.tilt = Math.max(-90, Math.min(90, ((tilt + 540) % 360) - 180));

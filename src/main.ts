@@ -1,6 +1,7 @@
 import './style.css';
 import { setupShell,sceneCards } from './classic/shell';
-import { Designer, escapeText } from './classic/designer';
+import { createShow as concertStudy } from './studio/presets';
+import { Designer, escapeText, study } from './classic/designer';
 import { ClassicMusic } from './classic/music';
 import {
   AiCompactness,
@@ -119,7 +120,7 @@ import { StageCanvas } from './components/StageCanvas';
 import { generateQrSvg } from './components/qrCode';
 import { hexToRgb, hsvToRgb } from './engine/math';
 
-const STORAGE_KEY = 'open-ambilight-settings-v2';
+const STORAGE_KEY = 'open-ambilight-settings-v2'+(study?'.'+study:'');
 const PROFILES_KEY = 'open-ambilight-profiles-v2';
 const CUSTOM_PATTERNS_KEY = 'open-ambilight-patterns-v3';
 
@@ -4620,6 +4621,11 @@ document.getElementById('to-designer')!.onclick=async()=>{
 window.addEventListener('hashchange',()=>{if(route[location.hash])setMode(route[location.hash])});
 window.addEventListener('pagehide',e=>{if(!e.persisted){designer.dispose();music.dispose()}});
 initUI();
+if(study && settings.activeMode==='stage' && !plan.open){
+  const t=Number(new URLSearchParams(location.search).get('at'));
+  music.rehearse(concertStudy(study),Number.isFinite(t)?t:0);
+  refreshDesignerSource();
+}
 requestAnimationFrame(animate);
 
 // Register Offline-First PWA Service Worker so the app works without internet after first visit

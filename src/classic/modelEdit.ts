@@ -37,6 +37,8 @@ const appearance: Record<Kind, [number, number, number, string]> = {
 const dimensions: Partial<Record<Profile, [number, number, number]>> = {
   permanent: [6, 0.1, 0.1],
   string: [6, 0.1, 0.1],
+  batten: [1, 0.12, 0.19],
+  hybrid: [0.6, 0.26, 0.19],
   bar: [1.22, 0.12, 0.12],
   tube: [1.2, 0.09, 0.09],
   icicle: [5, 0.5, 0.09],
@@ -54,7 +56,8 @@ export function defaultLight(profile: Profile): Light {
   return {
     profile,
     group: p.group,
-    ledCount: p.beam ? 1 : p.kind === 'matrix' ? 240 : 48,
+    ledCount:
+      profile === 'batten' ? 20 : profile === 'hybrid' ? 12 : p.beam ? 1 : p.kind === 'matrix' ? 240 : 48,
     outputTarget: 'primary',
     dmxUniverse: 0,
     dmxChannel: 1,
