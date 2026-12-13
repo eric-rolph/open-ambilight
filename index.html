@@ -25,7 +25,7 @@
                 Open Ambilight
               </span>
               <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/80 text-cyan-400 border border-cyan-800/50">
-                v2.2 Pro Craft
+                v3.0 Complete Studio
               </span>
             </div>
             <p class="text-[11px] text-slate-400 hidden md:block">MSI &amp; ASUS WebHID &bull; OpenRGB &bull; WLED &bull; USB MCUs &bull; DDP / Art-Net / sACN</p>
@@ -172,6 +172,34 @@
             <div id="playlistProgressBar" class="bg-gradient-to-r from-cyan-500 to-fuchsia-500 h-full w-0 transition-all duration-100"></div>
           </div>
         </div>
+
+        <!-- Global Color Grading, Temporal Smoothing & Beat-Sync Bar -->
+        <div class="mt-3 pt-3 border-t border-white/5 flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono text-slate-400">
+          <div class="flex flex-wrap items-center gap-4">
+            <div class="flex items-center space-x-1.5" title="Rotate all colors globally across every scene (-180° to +180°)">
+              <span class="text-slate-400">Hue</span>
+              <input id="gradeHueInput" type="range" min="-180" max="180" step="5" value="0" class="w-20 accent-amber-400 cursor-pointer" />
+              <span id="gradeHueValue" class="text-amber-300 w-9">0&deg;</span>
+            </div>
+            <div class="flex items-center space-x-1.5" title="Color saturation: 0% monochrome, 50% pastel, 100% normal, 150% hyper-vivid">
+              <span class="text-slate-400">Sat</span>
+              <input id="gradeSatInput" type="range" min="0" max="150" step="5" value="100" class="w-20 accent-pink-400 cursor-pointer" />
+              <span id="gradeSatValue" class="text-pink-300 w-9">100%</span>
+            </div>
+            <div class="flex items-center space-x-1.5" title="Temporal motion blending between frames for silky smooth transitions">
+              <span class="text-slate-400">Smooth</span>
+              <input id="gradeSmoothInput" type="range" min="0" max="85" step="5" value="0" class="w-20 accent-emerald-400 cursor-pointer" />
+              <span id="gradeSmoothValue" class="text-emerald-300 w-8">0%</span>
+            </div>
+            <button id="gradeResetBtn" class="px-2 py-0.5 rounded bg-white/5 hover:bg-white/15 text-slate-300 border border-white/10 cursor-pointer" title="Reset Color Grading">
+              Reset
+            </button>
+          </div>
+          <label class="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-fuchsia-500/10 border border-fuchsia-500/30 text-fuchsia-300 cursor-pointer" title="Pulse brightness to live bass beats over ANY scene (activate Mic or Tab Audio in Music Reactive)">
+            <input id="beatPulseToggle" type="checkbox" class="accent-fuchsia-400 rounded" />
+            <span>🔊 Beat Pulse Overlay</span>
+          </label>
+        </div>
       </section>
 
       <!-- 2. Mode Selector Navigation Tabs -->
@@ -187,6 +215,15 @@
         </button>
         <button data-mode="zones" class="mode-tab shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
           🧩 Daisy-Chain &amp; Zones
+        </button>
+        <button data-mode="painter" class="mode-tab shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
+          🖌️ Pixel Painter
+        </button>
+        <button data-mode="telemetry" class="mode-tab shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
+          🌡️ PC Telemetry
+        </button>
+        <button data-mode="focus" class="mode-tab shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
+          🍅 Focus &amp; Alerts
         </button>
         <button data-mode="screen" class="mode-tab shrink-0 px-4 py-2 rounded-lg font-medium text-sm transition-all text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer">
           🖥️ Screen Mirroring
@@ -375,7 +412,8 @@
           <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="font-mono text-slate-400 mr-1">Chain Presets:</span>
-              <button data-chain-preset="4x24" class="chain-preset-btn px-2.5 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 cursor-pointer">4&times;24 Strips (96)</button>
+              <button data-chain-preset="4x24" class="chain-preset-btn px-2.5 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 cursor-pointer">4&times;24 Strips (96)</button>
+              <button data-chain-preset="5x24" class="chain-preset-btn px-2.5 py-1 rounded bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 cursor-pointer">5&times;24 Strips (120)</button>
               <button data-chain-preset="mix24_60" class="chain-preset-btn px-2.5 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 cursor-pointer">2&times;24 + 60 Mix (108)</button>
               <button data-chain-preset="pc_fans_strips" class="chain-preset-btn px-2.5 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 cursor-pointer">3 Fans + 2 Strips (94)</button>
               <button data-chain-preset="neon_plus_2" class="chain-preset-btn px-2.5 py-1 rounded bg-white/5 hover:bg-white/15 text-slate-200 border border-white/10 cursor-pointer">1m Neon + 2&times;24 (118)</button>
@@ -457,6 +495,7 @@
               <label class="block text-xs font-mono text-slate-300 mb-1">Visualizer Style</label>
               <select id="audioStyleSelect" class="w-full bg-black/50 border border-white/10 rounded px-3 py-1.5 font-mono text-xs text-white cursor-pointer">
                 <option value="spectrum" selected>Dual Spectrum + Bass Flash</option>
+                <option value="bands">5-Band Per-Strip EQ (Sub-Bass &rarr; Treble)</option>
                 <option value="wave">Traveling Bass Shockwave</option>
                 <option value="vu">Stereo Mirror VU Meter</option>
               </select>
@@ -470,6 +509,210 @@
             </div>
           </div>
         </div>
+      </section>
+
+      <!-- Panel G: Interactive Click-and-Drag Per-LED Pixel Painter -->
+      <section id="panelPainter" class="mode-panel hidden glass-panel rounded-2xl p-5 sm:p-6 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base font-bold text-white">🖌️ Interactive Per-LED Pixel Painter</h3>
+            <p class="text-xs text-slate-400">
+              Click and drag directly on the <strong>Live Hardware Simulator</strong> above to paint individual LEDs across all strips!
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <button id="painterToolBrush" class="px-3 py-1.5 rounded-lg bg-cyan-500 text-black font-semibold cursor-pointer">🖌️ Brush</button>
+            <button id="painterToolEraser" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 cursor-pointer">🧽 Eraser</button>
+            <button id="painterToolPicker" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 cursor-pointer">💧 Pick</button>
+          </div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-black/35 border border-white/10 flex flex-wrap items-center justify-between gap-4">
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="flex items-center space-x-2">
+              <span class="text-xs font-mono text-slate-400">Color</span>
+              <input id="painterColorInput" type="color" value="#00e5ff" class="w-10 h-8 rounded cursor-pointer bg-transparent border-0" />
+            </div>
+            <div id="painterSwatches" class="flex items-center gap-1.5"></div>
+            <div class="flex items-center space-x-2 text-xs font-mono">
+              <span class="text-slate-400">Size</span>
+              <input id="painterBrushSize" type="range" min="1" max="6" step="1" value="2" class="w-20 accent-cyan-400 cursor-pointer" />
+              <span id="painterBrushSizeVal" class="text-cyan-300 w-5">2</span>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-3 text-xs font-mono">
+            <select id="painterMotionSelect" class="bg-black/50 border border-white/15 rounded px-2.5 py-1.5 text-white cursor-pointer">
+              <option value="static">Static Canvas</option>
+              <option value="scroll">Scroll Loop</option>
+              <option value="breathe">Gentle Breathe</option>
+              <option value="twinkle">Starlight Twinkle</option>
+              <option value="mirror">Symmetric Mirror</option>
+            </select>
+            <div class="flex items-center space-x-1.5">
+              <span class="text-slate-400">Motion</span>
+              <input id="painterSpeedInput" type="range" min="0.2" max="3.0" step="0.1" value="1.0" class="w-20 accent-fuchsia-400 cursor-pointer" />
+              <span id="painterSpeedVal" class="text-fuchsia-300 w-8">1.0x</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="painterFillBtn" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 cursor-pointer">Fill All</button>
+            <button id="painterMirrorBtn" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 cursor-pointer">Mirror L &rarr; R</button>
+            <button id="painterRainbowBtn" class="px-3 py-1.5 rounded-lg bg-fuchsia-500/20 hover:bg-fuchsia-500/30 text-fuchsia-300 border border-fuchsia-500/30 cursor-pointer">🌈 Rainbow Canvas</button>
+            <button id="painterClearBtn" class="px-3 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/30 text-red-300 border border-red-500/30 cursor-pointer">Clear Canvas</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="painterPatternName" type="text" placeholder="Custom pattern name..." class="bg-black/40 border border-white/10 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 w-44" />
+            <button id="painterSavePatternBtn" class="px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black font-semibold cursor-pointer">Save Pattern</button>
+          </div>
+        </div>
+        <div id="painterSavedPatterns" class="flex flex-wrap gap-2 text-xs"></div>
+      </section>
+
+      <!-- Panel H: PC Hardware Telemetry Mode -->
+      <section id="panelTelemetry" class="mode-panel hidden glass-panel rounded-2xl p-5 sm:p-6 space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="text-base font-bold text-white">🌡️ Live PC Hardware Telemetry Mode</h3>
+            <p class="text-xs text-slate-400">
+              Maps live CPU Load &amp; NVIDIA GPU Temperature directly across your strips (Cool Cyan &rarr; Emerald &rarr; Amber &rarr; Thermal Crimson).
+            </p>
+          </div>
+          <div class="flex items-center gap-2 text-xs font-mono">
+            <span id="telemetryStatusBadge" class="px-2.5 py-1 rounded-full bg-amber-950/60 text-amber-300 border border-amber-700/50">Demo Simulation</span>
+            <label class="flex items-center space-x-1.5 text-slate-300 cursor-pointer">
+              <input id="telemetryDemoToggle" type="checkbox" class="accent-cyan-400 rounded" />
+              <span>Demo Sim</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="p-4 rounded-xl bg-black/40 border border-white/10">
+            <div class="text-[11px] font-mono text-slate-400">CPU Load</div>
+            <div id="telCpuVal" class="text-2xl font-black text-cyan-300 mt-1">0%</div>
+          </div>
+          <div class="p-4 rounded-xl bg-black/40 border border-white/10">
+            <div class="text-[11px] font-mono text-slate-400">GPU Temp</div>
+            <div id="telGpuTempVal" class="text-2xl font-black text-emerald-300 mt-1">0&deg;C</div>
+          </div>
+          <div class="p-4 rounded-xl bg-black/40 border border-white/10">
+            <div class="text-[11px] font-mono text-slate-400">GPU Load</div>
+            <div id="telGpuLoadVal" class="text-2xl font-black text-fuchsia-300 mt-1">0%</div>
+          </div>
+          <div class="p-4 rounded-xl bg-black/40 border border-white/10">
+            <div class="text-[11px] font-mono text-slate-400">RAM / GPU</div>
+            <div id="telRamVal" class="text-xl font-black text-amber-300 mt-1">0%</div>
+            <div id="telGpuNameVal" class="text-[10px] font-mono text-slate-400 truncate mt-0.5">Waiting for bridge.py...</div>
+          </div>
+        </div>
+
+        <div class="p-4 rounded-xl bg-black/35 border border-white/10 flex flex-wrap items-center justify-between gap-4 text-xs">
+          <div class="flex items-center space-x-3 font-mono">
+            <span class="text-slate-300">Strips Assigned to CPU:</span>
+            <select id="telemetryCpuStripsSelect" class="bg-black/50 border border-white/15 rounded px-2.5 py-1 text-cyan-300 cursor-pointer">
+              <option value="1">Strip 1 (Rest = GPU)</option>
+              <option value="2" selected>Strips 1&ndash;2 (Rest = GPU)</option>
+              <option value="3">Strips 1&ndash;3 (Rest = GPU)</option>
+              <option value="4">Strips 1&ndash;4 (Rest = GPU)</option>
+            </select>
+          </div>
+          <div class="text-[11px] font-mono text-slate-400">
+            Live stats feed: run <code class="px-1.5 py-0.5 rounded bg-white/10 text-cyan-300">python bridge.py</code> on your PC (works alongside direct WebHID!).
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel I: Pomodoro Focus Timer & Webhook Alerts -->
+      <section id="panelFocus" class="mode-panel hidden glass-panel rounded-2xl p-5 sm:p-6 space-y-5">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <!-- Pomodoro Timer -->
+          <div class="p-5 rounded-xl bg-black/35 border border-white/10 space-y-4">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-base font-bold text-white">🍅 Pomodoro Peripheral Focus Bar</h3>
+                <p class="text-xs text-slate-400">Your LED chain acts as a calm visual countdown bar that gently pulses when a session finishes.</p>
+              </div>
+              <span id="pomoPhaseBadge" class="px-2.5 py-1 rounded-full text-xs font-mono bg-cyan-950/70 text-cyan-300 border border-cyan-700/50">FOCUS</span>
+            </div>
+
+            <div class="flex items-center justify-between bg-black/40 rounded-xl p-4 border border-white/5">
+              <div id="pomoTimerDisplay" class="text-4xl font-black font-mono text-white tracking-wider">25:00</div>
+              <div class="flex items-center gap-2 text-xs">
+                <button id="pomoStartPauseBtn" class="px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-black font-bold cursor-pointer">▶ Start</button>
+                <button id="pomoResetBtn" class="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 cursor-pointer">↺ Reset</button>
+                <button id="pomoSwitchPhaseBtn" class="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 cursor-pointer" title="Switch Focus / Break">⇄</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+              <div>
+                <label class="block text-slate-400 mb-1">Focus (min)</label>
+                <input id="pomoWorkMins" type="number" min="1" max="120" value="25" class="w-full bg-black/50 border border-white/15 rounded px-2 py-1 text-white" />
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Break (min)</label>
+                <input id="pomoBreakMins" type="number" min="1" max="60" value="5" class="w-full bg-black/50 border border-white/15 rounded px-2 py-1 text-white" />
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Focus Color</label>
+                <input id="pomoWorkColor" type="color" value="#00e5ff" class="w-full h-7 rounded cursor-pointer bg-transparent border-0" />
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1">Break Color</label>
+                <input id="pomoBreakColor" type="color" value="#10b981" class="w-full h-7 rounded cursor-pointer bg-transparent border-0" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Webhook & Notification Pulse Overlay -->
+          <div class="p-5 rounded-xl bg-black/35 border border-white/10 space-y-4">
+            <div>
+              <h3 class="text-base font-bold text-white">🔔 Webhook &amp; Notification Alerts</h3>
+              <p class="text-xs text-slate-400">Trigger a non-destructive color pulse over any active scene from scripts, Home Assistant, CI/CD, or timers.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 text-xs font-mono">
+              <input id="alertColorInput" type="color" value="#22d3ee" class="w-10 h-8 rounded cursor-pointer bg-transparent border-0" />
+              <select id="alertStyleSelect" class="bg-black/50 border border-white/15 rounded px-2.5 py-1.5 text-white cursor-pointer">
+                <option value="pulse">Smooth Pulse</option>
+                <option value="flash">Triple Flash</option>
+                <option value="wipe">Energy Wipe</option>
+              </select>
+              <button id="testAlertBtn" class="px-4 py-1.5 rounded-lg bg-fuchsia-500 hover:bg-fuchsia-400 text-black font-semibold cursor-pointer">
+                🔔 Test Alert Pulse
+              </button>
+            </div>
+            <div class="p-3 rounded-lg bg-black/60 border border-white/10 text-[11px] font-mono text-slate-300 overflow-x-auto">
+              <div class="text-slate-500 mb-1"># Trigger from terminal / Home Assistant / Discord webhook:</div>
+              <code class="text-cyan-300">curl -X POST http://localhost:8080/api/alert -H "Content-Type: application/json" -d '{"color":"#22d3ee","duration":3000,"style":"pulse"}'</code>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3.5 Daily Routine & Show Scheduler + Sunrise Wake-Up -->
+      <section class="glass-panel rounded-2xl p-5 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-3">
+            <h3 class="text-sm font-bold uppercase tracking-wider text-slate-300">⏰ Daily Routine &amp; Sunrise Scheduler</h3>
+            <label class="flex items-center space-x-2 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/40 text-xs font-semibold text-amber-200 cursor-pointer">
+              <input id="scheduleEnableToggle" type="checkbox" class="accent-amber-400 rounded" />
+              <span>Active</span>
+            </label>
+            <span id="scheduleClockBadge" class="text-xs font-mono text-slate-400">00:00</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <button id="previewSunriseBtn" class="px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-500/25 to-rose-500/25 hover:from-amber-500/35 hover:to-rose-500/35 text-amber-200 border border-amber-500/40 font-semibold cursor-pointer">
+              🌅 Preview Sunrise Ramp
+            </button>
+            <button id="addScheduleRuleBtn" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 cursor-pointer">+ Add Rule</button>
+            <button id="resetScheduleBtn" class="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 cursor-pointer">Defaults</button>
+          </div>
+        </div>
+        <div id="scheduleRulesList" class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs"></div>
       </section>
 
       <!-- 4. Custom Profiles & Presets Manager -->
@@ -501,8 +744,8 @@
             <button data-leds="24" data-segs="1" class="led-preset-btn px-2 py-0.5 rounded bg-white/5 hover:bg-cyan-500/20 text-slate-300 hover:text-cyan-300 border border-white/10 cursor-pointer">1&times;24</button>
             <button data-leds="48" data-segs="2" class="led-preset-btn px-2 py-0.5 rounded bg-white/5 hover:bg-cyan-500/20 text-slate-300 hover:text-cyan-300 border border-white/10 cursor-pointer">2&times;24</button>
             <button data-leds="70" data-segs="1" class="led-preset-btn px-2 py-0.5 rounded bg-white/5 hover:bg-cyan-500/20 text-slate-300 hover:text-cyan-300 border border-white/10 cursor-pointer">1m (70)</button>
-            <button data-leds="96" data-segs="4" class="led-preset-btn px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 cursor-pointer">4&times;24 (96)</button>
-            <button data-leds="120" data-segs="4" class="led-preset-btn px-2 py-0.5 rounded bg-white/5 hover:bg-cyan-500/20 text-slate-300 hover:text-cyan-300 border border-white/10 cursor-pointer">120</button>
+            <button data-leds="96" data-segs="4" class="led-preset-btn px-2 py-0.5 rounded bg-white/5 hover:bg-cyan-500/20 text-slate-300 hover:text-cyan-300 border border-white/10 cursor-pointer">4&times;24 (96)</button>
+            <button data-leds="120" data-segs="5" class="led-preset-btn px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 cursor-pointer">5&times;24 (120)</button>
             <button data-leds="150" data-segs="3" class="led-preset-btn px-2 py-0.5 rounded bg-white/5 hover:bg-cyan-500/20 text-slate-300 hover:text-cyan-300 border border-white/10 cursor-pointer">150</button>
           </div>
         </div>
@@ -685,6 +928,10 @@
               <input id="spatialDitherToggle" type="checkbox" checked class="accent-emerald-400 rounded" />
               <span>✨ Low-End Dither</span>
             </label>
+            <label class="flex items-center space-x-1.5 text-cyan-200 cursor-pointer" title="Automatically reconnect previously approved WebHID / Web Serial controllers on page load">
+              <input id="autoReconnectToggle" type="checkbox" checked class="accent-cyan-400 rounded" />
+              <span>⚡ Auto-Reconnect</span>
+            </label>
           </div>
           <div class="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-500">
             <a href="https://github.com/eric-rolph/open-ambilight/blob/main/firmware/open_ambilight_universal.ino" target="_blank" rel="noopener noreferrer" class="text-cyan-400 hover:underline">
@@ -694,13 +941,34 @@
             <span>[Space] Pause &bull; [&larr;/&rarr;] Scene &bull; [P] Power &bull; [&uarr;/&darr;] Bright</span>
           </div>
         </div>
+
+        <!-- Phone Remote QR Code & 2-Way LAN Sync -->
+        <div class="pt-4 border-t border-white/5 flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-4">
+            <div id="phoneQrContainer" class="w-24 h-24 rounded-lg bg-white p-1.5 shrink-0 flex items-center justify-center shadow-lg"></div>
+            <div class="space-y-1.5 text-xs">
+              <div class="font-bold text-white">📱 Instant Phone Remote QR &amp; 2-Way Sync</div>
+              <p class="text-slate-400 max-w-md">
+                Scan with Android or iPhone camera while running <code class="text-cyan-300">python bridge.py</code> to control lights over Wi-Fi with live 2-way state sync.
+              </p>
+              <div class="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                <span id="phoneQrUrlText" class="px-2 py-0.5 rounded bg-black/50 border border-white/10 text-cyan-300">http://localhost:8080</span>
+                <button id="refreshQrBtn" class="px-2.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-white cursor-pointer">↻ Detect LAN IP</button>
+                <label class="flex items-center space-x-1.5 text-emerald-300 cursor-pointer ml-1">
+                  <input id="twoWaySyncToggle" type="checkbox" class="accent-emerald-400 rounded" />
+                  <span>🔄 2-Way Sync</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
     </main>
 
     <!-- Footer -->
     <footer class="border-t border-white/5 py-5 text-center text-xs text-slate-500">
       <p>
-        Open Ambilight v2.1 Studio &bull; MIT License &bull; WebHID, Web Serial, WLED &amp; OpenRGB
+        Open Ambilight v3.0 Complete Studio &bull; MIT License &bull; WebHID, Web Serial, WLED, OpenRGB &amp; Offline PWA
         <span id="offlineReadyBadge" class="hidden ml-2 px-2 py-0.5 rounded-full bg-emerald-950/60 text-emerald-400 border border-emerald-800/50 font-mono text-[10px]">⚡ Offline Ready</span>
       </p>
     </footer>

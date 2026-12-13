@@ -104,11 +104,30 @@ export class AudioReactiveDriver {
     return this.isActive;
   }
 
+  /**
+   * Samples live low-frequency bass energy (0..1) for the Beat-Sync Brightness Pulse overlay,
+   * even while running any non-audio lightshow scene.
+   */
+  public getBassBeatEnergy(sensitivity = 1.0): number {
+    if (!this.isActive || !this.analyser || !this.dataArray) {
+      this.beatLevel *= 0.85;
+      return 0;
+    }
+    (this.analyser as any).getByteFrequencyData(this.dataArray);
+    let bassSum = 0;
+    for (let i = 0; i < 8; i++) bassSum += this.dataArray[i];
+    const bass = clamp01((bassSum / (8 * 255)) * sensitivity);
+    this.beatLevel = Math.max(bass, this.beatLevel * 0.86);
+    // Return transient punch above ambient floor so beats visibly pulse
+    return clamp01(Math.max(0, bass - 0.18) * 1.35);
+  }
+
   public sampleFrame(
     numLeds: number,
     sensitivity = 1.0,
     t = 0.0,
-    style: AudioVisualizerStyle = 'spectrum'
+    style: AudioVisualizerStyle = 'spectrum',
+    stripSegments?: number[]
   ): RGB[] {
     const pixels: RGB[] = new Array(numLeds);
     for (let i = 0; i < numLeds; i++) pixels[i] = [0, 0, 0];
@@ -128,6 +147,63 @@ export class AudioReactiveDriver {
     const midE = clamp01((midSum / (24 * 255)) * sensitivity);
     const treb = clamp01((trebSum / (64 * 255)) * sensitivity);
     this.beatLevel = Math.max(bass, this.beatLevel * 0.90);
+
+    if (style === 'bands') {
+      // 5-Band Per-Strip EQ: Sub-Bass / Bass / Mids / Vocals / Treble
+      const segs =
+        stripSegments && stripSegments.length > 0 && stripSegments.reduce((a, b) => a + b, 0) === numLeds
+          ? stripSegments
+          : [
+              Math.floor(numLeds / 5),
+              Math.floor(numLeds / 5),
+              Math.floor(numLeds / 5),
+              Math.floor(numLeds / 5),
+              numLeds - 4 * Math.floor(numLeds / 5),
+            ];
+      const bandRanges: [number, number][] = [
+        [0, 3],   // Sub-Bass
+        [3, 8],   // Bass
+        [8, 22],  // Mids
+        [22, 48], // Vocals
+        [48, 96], // Treble / Sparkle
+      ];
+      const bandColors: RGB[] = [
+        [1.0, 0.08, 0.35], // Hot Crimson-Magenta
+        [1.0, 0.45, 0.04], // Punchy Amber
+        [0.06, 0.92, 0.48], // Emerald
+        [0.05, 0.78, 1.0], // Electric Cyan
+        [0.68, 0.35, 1.0], // Ultraviolet
+      ];
+
+      let offset = 0;
+      for (let s = 0; s < segs.length; s++) {
+        const len = Math.max(1, segs[s]);
+        const bandIdx = Math.min(bandRanges.length - 1, Math.floor((s / Math.max(1, segs.length)) * bandRanges.length));
+        const [bStart, bEnd] = bandRanges[bandIdx];
+        let sum = 0;
+        for (let b = bStart; b < bEnd; b++) sum += this.dataArray[b] || 0;
+        const level = clamp01((sum / (Math.max(1, bEnd - bStart) * 255)) * sensitivity * 1.15);
+        const col = bandColors[bandIdx];
+        const fill = level * len;
+
+        for (let i = 0; i < len && offset + i < numLeds; i++) {
+          const dist = fill - i;
+          const v = dist >= 1 ? 1.0 : dist > 0 ? dist : 0.04;
+          const isPeak = dist > -0.8 && dist <= 0.8 && level > 0.12;
+          if (isPeak) {
+            pixels[offset + i] = [
+              clamp01(col[0] * 0.6 + 0.4),
+              clamp01(col[1] * 0.6 + 0.4),
+              clamp01(col[2] * 0.6 + 0.4),
+            ];
+          } else {
+            pixels[offset + i] = [col[0] * v, col[1] * v, col[2] * v];
+          }
+        }
+        offset += len;
+      }
+      return pixels;
+    }
 
     const mid = Math.floor(numLeds / 2);
 

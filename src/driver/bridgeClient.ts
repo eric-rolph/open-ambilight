@@ -1,4 +1,4 @@
-import { ColorOrder, ConnectionStatus, RGB } from '../types';
+import { AlertOverlay, ColorOrder, ConnectionStatus, PcTelemetrySnapshot, RGB } from '../types';
 import { encodeRawRgbBytes, FrameEncodeOptions, isRgbwColorOrder } from './protocol';
 
 export interface OpenRgbZoneOption {
@@ -7,6 +7,22 @@ export interface OpenRgbZoneOption {
   zoneIndex: number;
   zoneName: string;
   ledCount: number;
+}
+
+export interface BridgeInfo {
+  lanUrl: string;
+  localUrl: string;
+  port: number;
+}
+
+export interface RemoteSyncState {
+  mode?: string;
+  sceneId?: string;
+  brightness?: number;
+  isPowerOn?: boolean;
+  speed?: number;
+  solidColor?: string;
+  updatedAt?: number;
 }
 
 /**
@@ -41,6 +57,127 @@ export class BridgeClientDriver {
 
   public getBackendDetail(): string {
     return this.backendDetail;
+  }
+
+  public getBaseUrl(): string {
+    return this.baseUrl;
+  }
+
+  private resolveTargetUrl(urlOverride?: string): string {
+    return this.normalizeBaseUrl(urlOverride || this.baseUrl);
+  }
+
+  public async fetchTelemetry(urlOverride?: string): Promise<PcTelemetrySnapshot | null> {
+    try {
+      const target = this.resolveTargetUrl(urlOverride);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 1200);
+      const res = await fetch(`${target}/api/telemetry`, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (!res.ok) return null;
+      const data = await res.json();
+      return {
+        cpuLoad: Number(data.cpuLoad ?? 0),
+        gpuLoad: Number(data.gpuLoad ?? 0),
+        gpuTemp: Number(data.gpuTemp ?? 0),
+        ramLoad: Number(data.ramLoad ?? 0),
+        gpuName: typeof data.gpuName === 'string' ? data.gpuName : 'GPU',
+        live: Boolean(data.live ?? true),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  public async fetchBridgeInfo(urlOverride?: string): Promise<BridgeInfo | null> {
+    try {
+      const target = this.resolveTargetUrl(urlOverride);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 1500);
+      const res = await fetch(`${target}/api/info`, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (typeof data.lan_url !== 'string') return null;
+      return {
+        lanUrl: data.lan_url,
+        localUrl: data.local_url || target,
+        port: Number(data.port ?? 8080),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  public async fetchRemoteState(urlOverride?: string): Promise<RemoteSyncState | null> {
+    try {
+      const target = this.resolveTargetUrl(urlOverride);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 1200);
+      const res = await fetch(`${target}/api/state`, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (!res.ok) return null;
+      return (await res.json()) as RemoteSyncState;
+    } catch {
+      return null;
+    }
+  }
+
+  public async pushRemoteState(state: RemoteSyncState, urlOverride?: string): Promise<boolean> {
+    try {
+      const target = this.resolveTargetUrl(urlOverride);
+      const res = await fetch(`${target}/api/state`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  public async pollAlert(urlOverride?: string): Promise<{ id: number; alert: AlertOverlay } | null> {
+    try {
+      const target = this.resolveTargetUrl(urlOverride);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 1200);
+      const res = await fetch(`${target}/api/alert`, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!data || !data.active) return null;
+      return {
+        id: Number(data.id ?? 0),
+        alert: {
+          color: typeof data.color === 'string' ? data.color : '#22d3ee',
+          style: data.style === 'flash' || data.style === 'wipe' ? data.style : 'pulse',
+          durationMs: Math.max(400, Math.min(30000, Number(data.duration ?? 2500))),
+          startedAtMs: performance.now(),
+        },
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  public async sendAlert(
+    color: string,
+    durationMs = 2500,
+    style: AlertOverlay['style'] = 'pulse',
+    urlOverride?: string
+  ): Promise<boolean> {
+    try {
+      const target = this.resolveTargetUrl(urlOverride);
+      const res = await fetch(`${target}/api/alert`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ color, duration: durationMs, style }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
   }
 
   private normalizeBaseUrl(url: string): string {

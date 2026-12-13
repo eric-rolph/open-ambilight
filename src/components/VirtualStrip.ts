@@ -11,17 +11,35 @@ export class VirtualStrip {
   private fourSided = false;
   private stripSegments = 4;
   private chainSegments: ChainSegment[] = [];
+  private paintMode = false;
+  private isPointerDown = false;
+  private lastPaintedIndex: number | null = null;
+  private onPaintLed?: (index: number, isClick: boolean) => void;
+  private hitBoxes: Array<{ index: number; cx: number; cy: number; x: number; y: number; w: number; h: number }> = [];
 
   constructor(container: HTMLElement) {
     this.container = container;
     this.canvas = document.createElement('canvas');
-    this.canvas.className = 'w-full h-full block rounded-xl';
+    this.canvas.className = 'w-full h-full block rounded-xl touch-none';
     this.container.appendChild(this.canvas);
     this.ctx = this.canvas.getContext('2d')!;
 
     this.setupEvents();
     this.resize();
     window.addEventListener('resize', () => this.resize());
+  }
+
+  public setPaintMode(enabled: boolean): void {
+    this.paintMode = enabled;
+    this.canvas.style.cursor = enabled ? 'crosshair' : 'default';
+    if (!enabled) {
+      this.isPointerDown = false;
+      this.lastPaintedIndex = null;
+    }
+  }
+
+  public setPaintHandler(cb?: (index: number, isClick: boolean) => void): void {
+    this.onPaintLed = cb;
   }
 
   public setLayout(layout: PreviewLayout, fourSided = false, stripSegments = 4, chainSegments?: ChainSegment[]) {
@@ -40,18 +58,90 @@ export class VirtualStrip {
     this.canvas.height = Math.max(120, Math.floor(rect.height * dpr));
   }
 
-  private setupEvents() {
-    this.canvas.addEventListener('mousemove', (e) => {
-      if (this.layout !== 'strip') {
-        this.hoveredIndex = null;
-        return;
+  private hitTestLed(clientX: number, clientY: number): number | null {
+    if (this.hitBoxes.length === 0) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const scaleX = this.canvas.width / rect.width;
+    const scaleY = this.canvas.height / rect.height;
+    const px = (clientX - rect.left) * scaleX;
+    const py = (clientY - rect.top) * scaleY;
+
+    // 1. Direct bounding-box match (expanded slightly for easy painting)
+    const pad = 6 * (window.devicePixelRatio || 1);
+    for (let i = 0; i < this.hitBoxes.length; i++) {
+      const b = this.hitBoxes[i];
+      if (px >= b.x - pad && px <= b.x + b.w + pad && py >= b.y - pad && py <= b.y + b.h + pad) {
+        return b.index;
       }
-      const rect = this.canvas.getBoundingClientRect();
-      const x = (e.clientX - rect.left) / rect.width;
-      this.hoveredIndex = Math.max(0, Math.min(this.lastNumLeds - 1, Math.floor(x * this.lastNumLeds)));
+    }
+
+    // 2. Fallback nearest LED within generous radius
+    let bestIdx: number | null = null;
+    let bestDistSq = Math.pow(36 * (window.devicePixelRatio || 1), 2);
+    for (let i = 0; i < this.hitBoxes.length; i++) {
+      const b = this.hitBoxes[i];
+      const dx = px - b.cx;
+      const dy = py - b.cy;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        bestIdx = b.index;
+      }
+    }
+    return bestIdx;
+  }
+
+  private emitPaintTo(idx: number, isClick: boolean) {
+    if (!this.onPaintLed) return;
+    if (!isClick && this.lastPaintedIndex !== null && Math.abs(idx - this.lastPaintedIndex) <= 16) {
+      const step = idx > this.lastPaintedIndex ? 1 : -1;
+      for (let k = this.lastPaintedIndex + step; k !== idx + step; k += step) {
+        this.onPaintLed(k, false);
+      }
+    } else {
+      this.onPaintLed(idx, isClick);
+    }
+    this.lastPaintedIndex = idx;
+  }
+
+  private setupEvents() {
+    this.canvas.addEventListener('pointerdown', (e) => {
+      const idx = this.hitTestLed(e.clientX, e.clientY);
+      this.hoveredIndex = idx;
+      if (this.paintMode && idx !== null) {
+        e.preventDefault();
+        this.isPointerDown = true;
+        this.lastPaintedIndex = null;
+        try {
+          this.canvas.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
+        this.emitPaintTo(idx, true);
+      }
     });
+
+    this.canvas.addEventListener('pointermove', (e) => {
+      const idx = this.hitTestLed(e.clientX, e.clientY);
+      this.hoveredIndex = idx;
+      if (this.paintMode && this.isPointerDown && idx !== null) {
+        e.preventDefault();
+        this.emitPaintTo(idx, false);
+      }
+    });
+
+    const stopPaint = () => {
+      this.isPointerDown = false;
+      this.lastPaintedIndex = null;
+    };
+    this.canvas.addEventListener('pointerup', stopPaint);
+    this.canvas.addEventListener('pointercancel', stopPaint);
     this.canvas.addEventListener('mouseleave', () => {
       this.hoveredIndex = null;
+      if (!this.isPointerDown) {
+        this.lastPaintedIndex = null;
+      }
     });
   }
 
@@ -125,14 +215,31 @@ export class VirtualStrip {
     );
 
     // 3. Individual perimeter LEDs (LED #0 marked with bright ring)
+    this.hitBoxes = [];
     const dotR = Math.max(2, Math.min(5, (mw / numLeds) * 1.4));
     for (let i = 0; i < numLeds; i++) {
       const [px, py] = coords[i];
       const [r, g, b] = pixels[i];
+      this.hitBoxes.push({
+        index: i,
+        cx: px,
+        cy: py,
+        x: px - dotR * 1.5,
+        y: py - dotR * 1.5,
+        w: dotR * 3,
+        h: dotR * 3,
+      });
       ctx.fillStyle = `rgb(${Math.round(clamp01(r * brightness) * 255)}, ${Math.round(clamp01(g * brightness) * 255)}, ${Math.round(clamp01(b * brightness) * 255)})`;
       ctx.beginPath();
       ctx.arc(px, py, dotR, 0, Math.PI * 2);
       ctx.fill();
+      if (this.paintMode && this.hoveredIndex === i) {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(px, py, dotR + 3, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
     if (numLeds > 0) {
       const [sx, sy] = coords[0];
@@ -189,6 +296,7 @@ export class VirtualStrip {
     const maxStripW = Math.max(80, w - padLeft - padRight);
     const rowBandH = (h - padY * 2) / rows;
     const ledH = Math.max(6, Math.min(22, rowBandH * 0.58));
+    this.hitBoxes = [];
 
     for (let rIdx = 0; rIdx < rows; rIdx++) {
       const seg = segDescriptors[rIdx];
@@ -243,17 +351,34 @@ export class VirtualStrip {
 
       // Individual LEDs in this strip
       for (let j = 0; j < segLen; j++) {
-        const [r, g, b] = pixels[seg.start + j];
+        const globalIdx = seg.start + j;
+        const [r, g, b] = pixels[globalIdx];
         const cr = Math.round(clamp01(r * brightness) * 255);
         const cg = Math.round(clamp01(g * brightness) * 255);
         const cb = Math.round(clamp01(b * brightness) * 255);
         const lx = padLeft + j * step + (step - ledW) / 2;
         const ly = cy - ledH / 2;
 
+        this.hitBoxes.push({
+          index: globalIdx,
+          cx: lx + ledW / 2,
+          cy: ly + ledH / 2,
+          x: padLeft + j * step,
+          y: ly - 3,
+          w: step,
+          h: ledH + 6,
+        });
+
         ctx.fillStyle = '#181c28';
         ctx.fillRect(lx, ly, ledW, ledH);
         ctx.fillStyle = `rgb(${cr}, ${cg}, ${cb})`;
         ctx.fillRect(lx + 1, ly + 1, Math.max(1, ledW - 2), Math.max(1, ledH - 2));
+
+        if (this.paintMode && this.hoveredIndex === globalIdx) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(lx - 1.5, ly - 1.5, ledW + 3, ledH + 3);
+        }
       }
     }
     ctx.textBaseline = 'alphabetic';
@@ -319,10 +444,21 @@ export class VirtualStrip {
     ctx.lineTo(padX + stripW, stripY);
     ctx.stroke();
 
+    this.hitBoxes = [];
     for (let i = 0; i < numLeds; i++) {
       const x = padX + i * ledStep + (ledStep - ledWidth) / 2;
       const y = stripY - ledHeight / 2;
       const [r, g, b] = pixels[i];
+
+      this.hitBoxes.push({
+        index: i,
+        cx: x + ledWidth / 2,
+        cy: y + ledHeight / 2,
+        x: padX + i * ledStep,
+        y: y - 4,
+        w: ledStep,
+        h: ledHeight + 8,
+      });
 
       const cr = Math.round(clamp01(r * brightness) * 255);
       const cg = Math.round(clamp01(g * brightness) * 255);
@@ -334,6 +470,12 @@ export class VirtualStrip {
       ctx.fillRect(x, y, ledWidth, ledHeight);
       ctx.fillStyle = `rgb(${cr}, ${cg}, ${cb})`;
       ctx.fillRect(x + 1, y + 1, Math.max(1, ledWidth - 2), Math.max(1, ledHeight - 2));
+
+      if (this.paintMode && this.hoveredIndex === i) {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x - 2, y - 2, ledWidth + 4, ledHeight + 4);
+      }
 
       if (cr > 200 && cg > 200 && cb > 200) {
         ctx.fillStyle = 'rgba(255,255,255,0.7)';

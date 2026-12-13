@@ -64,7 +64,32 @@ export class WebSerialDriver {
       this.protocol = protocol;
       this.consecutiveErrors = 0;
       this.updateStatus('connecting', 'Waiting for port selection...');
-      this.port = await (navigator as any).serial.requestPort();
+      const port = await (navigator as any).serial.requestPort();
+      return await this.openPort(port, baudRate);
+    } catch (err: any) {
+      this.updateStatus('error', err?.message || 'Failed to open serial port');
+      await this.disconnect();
+      return false;
+    }
+  }
+
+  public async tryAutoReconnect(baudRate = 115200, protocol: SerialProtocol = 'adalight'): Promise<boolean> {
+    if (!this.isSupported() || this.status === 'connected') return false;
+    try {
+      const ports: any[] = (await (navigator as any).serial.getPorts?.()) || [];
+      if (ports.length === 0) return false;
+      this.baudRate = baudRate;
+      this.protocol = protocol;
+      this.consecutiveErrors = 0;
+      return await this.openPort(ports[0], baudRate);
+    } catch {
+      return false;
+    }
+  }
+
+  private async openPort(port: any, baudRate: number): Promise<boolean> {
+    try {
+      this.port = port;
       await this.port.open({ baudRate });
       this.writer = this.port.writable.getWriter();
       (navigator as any).serial.addEventListener?.('disconnect', this.handlePortDisconnect);

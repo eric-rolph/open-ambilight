@@ -23,8 +23,11 @@ export const MODE_PANEL_IDS: Readonly<Record<AppMode, string>> = {
   scene: 'panelScene',
   solid: 'panelSolid',
   zones: 'panelZones',
+  painter: 'panelPainter',
   screen: 'panelScreen',
   audio: 'panelAudio',
+  telemetry: 'panelTelemetry',
+  focus: 'panelFocus',
 };
 
 export interface PlaylistProgress {

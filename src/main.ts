@@ -1,19 +1,25 @@
 import './style.css';
 import {
+  AlertOverlay,
   AppMode,
   AppSettings,
   AudioVisualizerStyle,
   ChainSegment,
   ColorOrder,
   ConnectionStatus,
+  CustomPattern,
   DimmingCurve,
   GradientMotion,
   HardwareBackend,
   LedChipsetId,
   MsiHeaderId,
+  PainterMotion,
+  PcTelemetrySnapshot,
   PreviewLayout,
   RGB,
   SceneMeta,
+  ScheduleAction,
+  ScheduleRule,
   SegmentFlowMode,
   SerialProtocol,
   StripZone,
@@ -42,12 +48,26 @@ import {
   renderHardwareTestFrame,
   THEATRICAL_GEL_SWATCHES,
 } from './driver/protocol';
+import { applyAlertOverlay, applyPostProcessing } from './driver/postProcess';
+import {
+  DEFAULT_SCHEDULE_RULES,
+  findTriggeredRule,
+  formatTimeHHMM,
+  renderSunriseFrame,
+} from './app/scheduler';
+import {
+  renderPainterFrame,
+  renderPomodoroFrame,
+  renderTelemetryFrame,
+} from './engine/focusMode';
 import { AnimationEngine, SCENE_METADATA } from './engine/engine';
 import { VirtualStrip } from './components/VirtualStrip';
-import { hexToRgb } from './engine/math';
+import { generateQrSvg } from './components/qrCode';
+import { hexToRgb, hsvToRgb } from './engine/math';
 
 const STORAGE_KEY = 'open-ambilight-settings-v2';
 const PROFILES_KEY = 'open-ambilight-profiles-v2';
+const CUSTOM_PATTERNS_KEY = 'open-ambilight-patterns-v3';
 
 const DEFAULT_ZONES: StripZone[] = [
   { id: 1, name: 'Strip 1 (Left / Top)', color: '#00e5ff', brightness: 1.0, enabled: true },
@@ -94,6 +114,14 @@ function makeChainPreset(key: string): ChainSegment[] {
       return [mk(0, 'Left Strip (30)', 30, 'mirror'), mk(1, 'Right Strip (60)', 60, 'mirror')];
     case 'single150':
       return [mk(0, 'Full Monitor Strip', 150)];
+    case '5x24':
+      return [
+        mk(0, 'Strip 1', 24),
+        mk(1, 'Strip 2', 24),
+        mk(2, 'Strip 3', 24),
+        mk(3, 'Strip 4', 24),
+        mk(4, 'Strip 5', 24),
+      ];
     case '4x24':
     default:
       return DEFAULT_CHAIN_SEGMENTS.map((s) => ({ ...s }));
@@ -153,6 +181,25 @@ const DEFAULT_SETTINGS: AppSettings = {
     !window.location.hostname.endsWith('.github.io')
       ? window.location.origin
       : 'http://localhost:8080',
+  autoReconnect: true,
+  colorGrading: {
+    hueShift: 0,
+    saturation: 1.0,
+    temporalSmoothing: 0.0,
+  },
+  beatPulseOverlay: false,
+  scheduleEnabled: false,
+  scheduleRules: DEFAULT_SCHEDULE_RULES.map((r) => ({ ...r })),
+  painterMotion: 'static',
+  painterSpeed: 1.0,
+  painterPixels: [],
+  pomodoro: {
+    workMinutes: 25,
+    breakMinutes: 5,
+    workColor: '#00e5ff',
+    breakColor: '#10b981',
+  },
+  telemetryCpuStrips: 2,
 };
 
 const MOOD_PRESETS = [
@@ -187,6 +234,10 @@ function cloneDefaultSettings(): AppSettings {
     zones: DEFAULT_ZONES.map((z) => ({ ...z })),
     chainSegments: DEFAULT_CHAIN_SEGMENTS.map((s) => ({ ...s })),
     whiteBalance: [...DEFAULT_SETTINGS.whiteBalance],
+    colorGrading: { ...DEFAULT_SETTINGS.colorGrading },
+    scheduleRules: DEFAULT_SCHEDULE_RULES.map((r) => ({ ...r })),
+    painterPixels: [...DEFAULT_SETTINGS.painterPixels],
+    pomodoro: { ...DEFAULT_SETTINGS.pomodoro },
   };
 }
 
@@ -227,11 +278,48 @@ function loadSettings(): AppSettings {
         Array.isArray(parsed?.whiteBalance) && parsed.whiteBalance.length === 3
           ? [Number(parsed.whiteBalance[0]), Number(parsed.whiteBalance[1]), Number(parsed.whiteBalance[2])]
           : [...DEFAULT_SETTINGS.whiteBalance],
+      colorGrading: {
+        ...DEFAULT_SETTINGS.colorGrading,
+        ...(parsed?.colorGrading || {}),
+      },
+      scheduleRules:
+        Array.isArray(parsed?.scheduleRules) && parsed.scheduleRules.length > 0
+          ? parsed.scheduleRules
+          : DEFAULT_SCHEDULE_RULES.map((r) => ({ ...r })),
+      painterPixels: Array.isArray(parsed?.painterPixels) ? parsed.painterPixels : [],
+      pomodoro: {
+        ...DEFAULT_SETTINGS.pomodoro,
+        ...(parsed?.pomodoro || {}),
+      },
     };
     return merged;
   } catch {
     return cloneDefaultSettings();
   }
+}
+
+function loadCustomPatterns(): CustomPattern[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_PATTERNS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomPatterns(patterns: CustomPattern[]): void {
+  try {
+    localStorage.setItem(CUSTOM_PATTERNS_KEY, JSON.stringify(patterns));
+  } catch {
+    // ignore
+  }
+}
+
+function rgbToHexStr(rgb: RGB): string {
+  const h = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, '0');
+  return `#${h(rgb[0])}${h(rgb[1])}${h(rgb[2])}`;
 }
 
 function saveSettings(): void {
@@ -263,6 +351,7 @@ function saveProfiles(profiles: UserProfile[]): void {
 
 const settings: AppSettings = loadSettings();
 let userProfiles: UserProfile[] = loadProfiles();
+let customPatterns: CustomPattern[] = loadCustomPatterns();
 
 let isPaused = false;
 let isHwTestActive = false;
@@ -272,6 +361,41 @@ let activeSceneCategory = 'all';
 let sceneSearchQuery = '';
 let sleepEndTimeMs: number | null = null;
 let shuffledOrder: SceneMeta[] = [];
+
+// v3.0 Runtime States
+let prevGradedFrame: RGB[] | null = null;
+let activeAlert: AlertOverlay | null = null;
+let lastSeenAlertId = 0;
+let sunriseStartMs: number | null = null;
+let sunriseDurationMs = 25000;
+let lastTriggeredRuleKey: string | null = null;
+
+// Pixel Painter state
+let painterTool: 'brush' | 'eraser' | 'picker' = 'brush';
+let painterBrushColor = '#00e5ff';
+let painterBrushSize = 2;
+
+// PC Telemetry state
+let telemetryDemoMode = false;
+let telemetrySnapshot: PcTelemetrySnapshot = {
+  cpuLoad: 24,
+  gpuLoad: 32,
+  gpuTemp: 46,
+  ramLoad: 38,
+  gpuName: 'Demo Simulation (run bridge.py for live)',
+  live: false,
+};
+
+// Pomodoro Focus Timer state
+let pomoRunning = false;
+let pomoPhase: 'work' | 'break' = 'work';
+let pomoRemainingSec = settings.pomodoro.workMinutes * 60;
+let pomoLastTickMs = performance.now();
+
+// 2-Way Phone Sync state
+let twoWaySyncEnabled = false;
+let lastRemoteStateTs = 0;
+let suppressStatePush = false;
 
 // Drivers & Engines
 const engine = new AnimationEngine(settings.ledCount);
@@ -404,6 +528,69 @@ const wbBInput = document.getElementById('wbBInput') as HTMLInputElement;
 const wbRValue = document.getElementById('wbRValue')!;
 const wbGValue = document.getElementById('wbGValue')!;
 const wbBValue = document.getElementById('wbBValue')!;
+
+// v3.0 DOM Elements
+const gradeHueInput = document.getElementById('gradeHueInput') as HTMLInputElement;
+const gradeHueValue = document.getElementById('gradeHueValue')!;
+const gradeSatInput = document.getElementById('gradeSatInput') as HTMLInputElement;
+const gradeSatValue = document.getElementById('gradeSatValue')!;
+const gradeSmoothInput = document.getElementById('gradeSmoothInput') as HTMLInputElement;
+const gradeSmoothValue = document.getElementById('gradeSmoothValue')!;
+const gradeResetBtn = document.getElementById('gradeResetBtn')!;
+const beatPulseToggle = document.getElementById('beatPulseToggle') as HTMLInputElement;
+
+const painterToolBrush = document.getElementById('painterToolBrush')!;
+const painterToolEraser = document.getElementById('painterToolEraser')!;
+const painterToolPicker = document.getElementById('painterToolPicker')!;
+const painterColorInput = document.getElementById('painterColorInput') as HTMLInputElement;
+const painterSwatches = document.getElementById('painterSwatches')!;
+const painterBrushSizeInput = document.getElementById('painterBrushSize') as HTMLInputElement;
+const painterBrushSizeVal = document.getElementById('painterBrushSizeVal')!;
+const painterMotionSelect = document.getElementById('painterMotionSelect') as HTMLSelectElement;
+const painterSpeedInput = document.getElementById('painterSpeedInput') as HTMLInputElement;
+const painterSpeedVal = document.getElementById('painterSpeedVal')!;
+const painterFillBtn = document.getElementById('painterFillBtn')!;
+const painterMirrorBtn = document.getElementById('painterMirrorBtn')!;
+const painterRainbowBtn = document.getElementById('painterRainbowBtn')!;
+const painterClearBtn = document.getElementById('painterClearBtn')!;
+const painterPatternName = document.getElementById('painterPatternName') as HTMLInputElement;
+const painterSavePatternBtn = document.getElementById('painterSavePatternBtn')!;
+const painterSavedPatterns = document.getElementById('painterSavedPatterns')!;
+
+const telemetryStatusBadge = document.getElementById('telemetryStatusBadge')!;
+const telemetryDemoToggle = document.getElementById('telemetryDemoToggle') as HTMLInputElement;
+const telCpuVal = document.getElementById('telCpuVal')!;
+const telGpuTempVal = document.getElementById('telGpuTempVal')!;
+const telGpuLoadVal = document.getElementById('telGpuLoadVal')!;
+const telRamVal = document.getElementById('telRamVal')!;
+const telGpuNameVal = document.getElementById('telGpuNameVal')!;
+const telemetryCpuStripsSelect = document.getElementById('telemetryCpuStripsSelect') as HTMLSelectElement;
+
+const pomoPhaseBadge = document.getElementById('pomoPhaseBadge')!;
+const pomoTimerDisplay = document.getElementById('pomoTimerDisplay')!;
+const pomoStartPauseBtn = document.getElementById('pomoStartPauseBtn')!;
+const pomoResetBtn = document.getElementById('pomoResetBtn')!;
+const pomoSwitchPhaseBtn = document.getElementById('pomoSwitchPhaseBtn')!;
+const pomoWorkMins = document.getElementById('pomoWorkMins') as HTMLInputElement;
+const pomoBreakMins = document.getElementById('pomoBreakMins') as HTMLInputElement;
+const pomoWorkColor = document.getElementById('pomoWorkColor') as HTMLInputElement;
+const pomoBreakColor = document.getElementById('pomoBreakColor') as HTMLInputElement;
+const alertColorInput = document.getElementById('alertColorInput') as HTMLInputElement;
+const alertStyleSelect = document.getElementById('alertStyleSelect') as HTMLSelectElement;
+const testAlertBtn = document.getElementById('testAlertBtn')!;
+
+const scheduleEnableToggle = document.getElementById('scheduleEnableToggle') as HTMLInputElement;
+const scheduleClockBadge = document.getElementById('scheduleClockBadge')!;
+const previewSunriseBtn = document.getElementById('previewSunriseBtn')!;
+const addScheduleRuleBtn = document.getElementById('addScheduleRuleBtn')!;
+const resetScheduleBtn = document.getElementById('resetScheduleBtn')!;
+const scheduleRulesList = document.getElementById('scheduleRulesList')!;
+
+const autoReconnectToggle = document.getElementById('autoReconnectToggle') as HTMLInputElement;
+const phoneQrContainer = document.getElementById('phoneQrContainer')!;
+const phoneQrUrlText = document.getElementById('phoneQrUrlText')!;
+const refreshQrBtn = document.getElementById('refreshQrBtn')!;
+const twoWaySyncToggle = document.getElementById('twoWaySyncToggle') as HTMLInputElement;
 
 function rebuildPlaylistOrder(): void {
   const enabledSet = new Set(settings.enabledScenes);
@@ -553,6 +740,30 @@ function syncAllControlsFromSettings(): void {
 
   applyChainAllToggle.checked = settings.applyChainToAllModes;
 
+  // v3.0 controls sync
+  gradeHueInput.value = String(Math.round(settings.colorGrading.hueShift));
+  gradeHueValue.textContent = `${Math.round(settings.colorGrading.hueShift)}°`;
+  gradeSatInput.value = String(Math.round(settings.colorGrading.saturation * 100));
+  gradeSatValue.textContent = `${Math.round(settings.colorGrading.saturation * 100)}%`;
+  gradeSmoothInput.value = String(Math.round(settings.colorGrading.temporalSmoothing * 100));
+  gradeSmoothValue.textContent = `${Math.round(settings.colorGrading.temporalSmoothing * 100)}%`;
+  beatPulseToggle.checked = settings.beatPulseOverlay;
+
+  painterMotionSelect.value = settings.painterMotion;
+  painterSpeedInput.value = String(settings.painterSpeed);
+  painterSpeedVal.textContent = `${settings.painterSpeed.toFixed(1)}x`;
+  ensurePainterPixelsLength();
+
+  telemetryCpuStripsSelect.value = String(settings.telemetryCpuStrips);
+  pomoWorkMins.value = String(settings.pomodoro.workMinutes);
+  pomoBreakMins.value = String(settings.pomodoro.breakMinutes);
+  pomoWorkColor.value = settings.pomodoro.workColor;
+  pomoBreakColor.value = settings.pomodoro.breakColor;
+  updatePomodoroUI();
+
+  scheduleEnableToggle.checked = settings.scheduleEnabled;
+  autoReconnectToggle.checked = settings.autoReconnect;
+
   engine.setLedCount(settings.ledCount);
   virtualStrip.setLayout(settings.previewLayout, settings.fourSidedMonitor, settings.chainSegments.length, settings.chainSegments);
   updatePowerUI();
@@ -570,6 +781,9 @@ function syncAllControlsFromSettings(): void {
   renderGradientStops();
   renderZonesEditor();
   renderProfilesList();
+  renderCustomPatternsList();
+  renderScheduleRules();
+  renderPhoneQr(settings.bridgeUrl);
   setMode(settings.activeMode, false);
 }
 
@@ -1004,12 +1218,290 @@ function setMode(mode: AppMode, persist = true): void {
     scene: 'panelScene',
     solid: 'panelSolid',
     zones: 'panelZones',
+    painter: 'panelPainter',
+    telemetry: 'panelTelemetry',
+    focus: 'panelFocus',
     screen: 'panelScreen',
     audio: 'panelAudio',
   };
   document.getElementById(panelMap[mode])?.classList.remove('hidden');
+  virtualStrip.setPaintMode(mode === 'painter');
+  if (mode === 'painter') {
+    ensurePainterPixelsLength();
+  }
 
-  if (persist) saveSettings();
+  if (persist) {
+    saveSettings();
+    pushTwoWayState();
+  }
+}
+
+// --- v3.0 Feature Helpers ---
+
+function ensurePainterPixelsLength(): void {
+  const n = settings.ledCount;
+  if (settings.painterPixels.length === 0) {
+    // Initialize with a pleasant soft starter canvas so the strip isn't pitch black on first open
+    settings.painterPixels = Array.from({ length: n }, (_, i) =>
+      rgbToHexStr(hsvToRgb((i / Math.max(1, n)) * 0.75, 0.85, 0.35))
+    );
+  } else if (settings.painterPixels.length < n) {
+    while (settings.painterPixels.length < n) settings.painterPixels.push('#000000');
+  } else if (settings.painterPixels.length > n) {
+    settings.painterPixels = settings.painterPixels.slice(0, n);
+  }
+}
+
+function updatePainterToolUI(): void {
+  const activeCls = 'px-3 py-1.5 rounded-lg bg-cyan-500 text-black font-semibold cursor-pointer';
+  const idleCls = 'px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-200 cursor-pointer';
+  painterToolBrush.className = painterTool === 'brush' ? activeCls : idleCls;
+  painterToolEraser.className = painterTool === 'eraser' ? activeCls : idleCls;
+  painterToolPicker.className = painterTool === 'picker' ? activeCls : idleCls;
+}
+
+function renderCustomPatternsList(): void {
+  if (customPatterns.length === 0) {
+    painterSavedPatterns.innerHTML = `<span class="text-slate-500">No saved pixel patterns yet — paint on the strip above and click Save Pattern.</span>`;
+    return;
+  }
+  painterSavedPatterns.innerHTML = customPatterns
+    .map(
+      (p) => `
+      <div class="flex items-center bg-white/5 border border-white/10 rounded-lg overflow-hidden">
+        <button data-load-pat="${p.id}" class="load-pat-btn px-3 py-1 text-slate-200 hover:bg-cyan-500/20 hover:text-cyan-300 font-medium cursor-pointer">${p.name}</button>
+        <button data-del-pat="${p.id}" class="del-pat-btn px-2 py-1 text-slate-500 hover:text-red-400 cursor-pointer">✕</button>
+      </div>
+    `
+    )
+    .join('');
+
+  painterSavedPatterns.querySelectorAll('.load-pat-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const id = (e.currentTarget as HTMLElement).getAttribute('data-load-pat')!;
+      const pat = customPatterns.find((x) => x.id === id);
+      if (!pat) return;
+      settings.painterPixels = [...pat.pixels];
+      settings.painterMotion = pat.motion;
+      settings.painterSpeed = pat.speed;
+      ensurePainterPixelsLength();
+      painterMotionSelect.value = pat.motion;
+      painterSpeedInput.value = String(pat.speed);
+      painterSpeedVal.textContent = `${pat.speed.toFixed(1)}x`;
+      setMode('painter');
+      saveSettings();
+    });
+  });
+
+  painterSavedPatterns.querySelectorAll('.del-pat-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const id = (e.currentTarget as HTMLElement).getAttribute('data-del-pat')!;
+      customPatterns = customPatterns.filter((x) => x.id !== id);
+      saveCustomPatterns(customPatterns);
+      renderCustomPatternsList();
+    });
+  });
+}
+
+function updatePomodoroUI(): void {
+  const sec = Math.max(0, Math.ceil(pomoRemainingSec));
+  const mm = Math.floor(sec / 60).toString().padStart(2, '0');
+  const ss = (sec % 60).toString().padStart(2, '0');
+  pomoTimerDisplay.textContent = `${mm}:${ss}`;
+  pomoPhaseBadge.textContent = pomoPhase === 'work' ? 'FOCUS' : 'BREAK';
+  pomoPhaseBadge.className =
+    pomoPhase === 'work'
+      ? 'px-2.5 py-1 rounded-full text-xs font-mono bg-cyan-950/70 text-cyan-300 border border-cyan-700/50'
+      : 'px-2.5 py-1 rounded-full text-xs font-mono bg-emerald-950/70 text-emerald-300 border border-emerald-700/50';
+  pomoStartPauseBtn.textContent = pomoRunning ? '⏸ Pause' : '▶ Start';
+}
+
+function triggerLocalAlert(color: string, durationMs = 2500, style: AlertOverlay['style'] = 'pulse'): void {
+  activeAlert = {
+    color,
+    durationMs,
+    style,
+    startedAtMs: performance.now(),
+  };
+}
+
+function renderScheduleRules(): void {
+  const actionLabels: Record<ScheduleAction, string> = {
+    sunrise: '🌅 Sunrise Ramp',
+    circadian: '☀️ Circadian Day',
+    soothing: '🌿 Soothing Playlist',
+    theatrical: '🎭 Imagineering Playlist',
+    playlist: '✨ Full Playlist',
+    power_off: '⏻ Lights Off',
+  };
+
+  scheduleRulesList.innerHTML = settings.scheduleRules
+    .map(
+      (r, idx) => `
+      <div class="p-3 rounded-xl bg-black/40 border ${r.enabled ? 'border-white/15' : 'border-white/5 opacity-55'} flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <input type="checkbox" data-sch-on="${idx}" ${r.enabled ? 'checked' : ''} class="sch-on accent-amber-400" />
+          <input type="time" data-sch-time="${idx}" value="${r.time}" class="sch-time bg-black/60 border border-white/15 rounded px-2 py-1 font-mono text-amber-300" />
+          <select data-sch-act="${idx}" class="sch-act bg-black/60 border border-white/15 rounded px-2 py-1 font-mono text-white cursor-pointer">
+            ${(Object.keys(actionLabels) as ScheduleAction[])
+              .map((a) => `<option value="${a}" ${r.action === a ? 'selected' : ''}>${actionLabels[a]}</option>`)
+              .join('')}
+          </select>
+        </div>
+        <div class="flex items-center gap-2 font-mono text-[11px]">
+          <span class="text-slate-400">${Math.round((r.brightness ?? 0.8) * 100)}%</span>
+          <input type="range" min="10" max="100" step="5" value="${Math.round((r.brightness ?? 0.8) * 100)}" data-sch-br="${idx}" class="sch-br w-14 accent-cyan-400 cursor-pointer" />
+          <label class="flex items-center space-x-1 text-amber-200 cursor-pointer" title="Enable Dim-to-Warm">
+            <input type="checkbox" data-sch-dtw="${idx}" ${r.dimToWarm ? 'checked' : ''} class="sch-dtw accent-amber-400" />
+            <span>🕯️</span>
+          </label>
+          <button data-sch-del="${idx}" class="sch-del px-1.5 py-0.5 rounded bg-red-500/15 hover:bg-red-500/30 text-red-300 cursor-pointer">✕</button>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+
+  scheduleRulesList.querySelectorAll('.sch-on').forEach((el) => {
+    el.addEventListener('change', (e) => {
+      const inp = e.currentTarget as HTMLInputElement;
+      settings.scheduleRules[parseInt(inp.getAttribute('data-sch-on')!, 10)].enabled = inp.checked;
+      renderScheduleRules();
+      saveSettings();
+    });
+  });
+  scheduleRulesList.querySelectorAll('.sch-time').forEach((el) => {
+    el.addEventListener('change', (e) => {
+      const inp = e.currentTarget as HTMLInputElement;
+      settings.scheduleRules[parseInt(inp.getAttribute('data-sch-time')!, 10)].time = inp.value || '08:00';
+      saveSettings();
+    });
+  });
+  scheduleRulesList.querySelectorAll('.sch-act').forEach((el) => {
+    el.addEventListener('change', (e) => {
+      const sel = e.currentTarget as HTMLSelectElement;
+      settings.scheduleRules[parseInt(sel.getAttribute('data-sch-act')!, 10)].action = sel.value as ScheduleAction;
+      saveSettings();
+    });
+  });
+  scheduleRulesList.querySelectorAll('.sch-br').forEach((el) => {
+    el.addEventListener('input', (e) => {
+      const inp = e.currentTarget as HTMLInputElement;
+      settings.scheduleRules[parseInt(inp.getAttribute('data-sch-br')!, 10)].brightness = parseInt(inp.value, 10) / 100;
+      renderScheduleRules();
+      saveSettings();
+    });
+  });
+  scheduleRulesList.querySelectorAll('.sch-dtw').forEach((el) => {
+    el.addEventListener('change', (e) => {
+      const inp = e.currentTarget as HTMLInputElement;
+      settings.scheduleRules[parseInt(inp.getAttribute('data-sch-dtw')!, 10)].dimToWarm = inp.checked;
+      saveSettings();
+    });
+  });
+  scheduleRulesList.querySelectorAll('.sch-del').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      const idx = parseInt((e.currentTarget as HTMLElement).getAttribute('data-sch-del')!, 10);
+      settings.scheduleRules.splice(idx, 1);
+      renderScheduleRules();
+      saveSettings();
+    });
+  });
+}
+
+function executeScheduleRule(rule: ScheduleRule): void {
+  if (rule.action === 'power_off') {
+    sunriseStartMs = null;
+    settings.isPowerOn = false;
+    updatePowerUI();
+    saveSettings();
+    return;
+  }
+
+  settings.isPowerOn = true;
+  if (typeof rule.brightness === 'number') {
+    settings.brightness = rule.brightness;
+    brightnessInput.value = String(Math.round(settings.brightness * 100));
+    brightnessValue.textContent = `${Math.round(settings.brightness * 100)}%`;
+  }
+  if (typeof rule.dimToWarm === 'boolean') {
+    settings.dimToWarm = rule.dimToWarm;
+    dimToWarmToggle.checked = settings.dimToWarm;
+  }
+  updatePowerUI();
+
+  if (rule.action === 'sunrise') {
+    sunriseDurationMs = 15 * 60 * 1000; // 15-minute circadian sunrise ramp
+    sunriseStartMs = performance.now();
+  } else {
+    sunriseStartMs = null;
+    if (rule.action === 'soothing') {
+      settings.enabledScenes = SCENE_METADATA.filter((s) => s.category === 'soothing').map((s) => s.id);
+      rebuildPlaylistOrder();
+      renderPlaylistChecklist();
+      setMode('playlist');
+    } else if (rule.action === 'theatrical') {
+      settings.enabledScenes = SCENE_METADATA.filter((s) => s.category === 'theatrical').map((s) => s.id);
+      rebuildPlaylistOrder();
+      renderPlaylistChecklist();
+      setMode('playlist');
+    } else if (rule.action === 'playlist') {
+      settings.enabledScenes = SCENE_METADATA.map((s) => s.id);
+      rebuildPlaylistOrder();
+      renderPlaylistChecklist();
+      setMode('playlist');
+    } else if (rule.action === 'circadian') {
+      settings.selectedSceneId = 'circadian_sky';
+      setMode('scene');
+      renderSceneCards();
+    }
+  }
+  saveSettings();
+}
+
+function renderPhoneQr(url: string): void {
+  const safeUrl = (url || settings.bridgeUrl || 'http://localhost:8080').trim();
+  phoneQrUrlText.textContent = safeUrl;
+  try {
+    phoneQrContainer.innerHTML = generateQrSvg(safeUrl, 86);
+  } catch {
+    phoneQrContainer.textContent = 'QR';
+  }
+}
+
+async function detectLanQr(): Promise<void> {
+  const info = await bridgeDriver.fetchBridgeInfo(settings.bridgeUrl);
+  if (info?.lanUrl) {
+    renderPhoneQr(info.lanUrl);
+  } else {
+    renderPhoneQr(settings.bridgeUrl);
+  }
+}
+
+function pushTwoWayState(): void {
+  if (!twoWaySyncEnabled || suppressStatePush) return;
+  void bridgeDriver.pushRemoteState(
+    {
+      mode: settings.activeMode,
+      sceneId: settings.selectedSceneId,
+      brightness: settings.brightness,
+      isPowerOn: settings.isPowerOn,
+      speed: settings.animationSpeed,
+      solidColor: settings.solidColor,
+    },
+    settings.bridgeUrl
+  );
+}
+
+async function attemptAutoReconnect(): Promise<void> {
+  if (!settings.autoReconnect || getAnyConnectedBackend()) return;
+  if (settings.hardwareBackend === 'webhid-msi') {
+    await webHidDriver.tryAutoReconnect(settings.ledCount, settings.msiHeader);
+  } else if (settings.hardwareBackend === 'webhid-asus') {
+    await asusHidDriver.tryAutoReconnect(settings.asusChannel);
+  } else if (settings.hardwareBackend === 'serial') {
+    await serialDriver.tryAutoReconnect(settings.baudRate, settings.serialProtocol);
+  }
 }
 
 function setSolidColor(hex: string): void {
@@ -1159,8 +1651,10 @@ function initUI(): void {
   // Power toggle
   powerBtn.addEventListener('click', () => {
     settings.isPowerOn = !settings.isPowerOn;
+    if (!settings.isPowerOn) sunriseStartMs = null;
     updatePowerUI();
     saveSettings();
+    pushTwoWayState();
   });
 
   // Sleep timer
@@ -1256,12 +1750,14 @@ function initUI(): void {
     settings.animationSpeed = parseFloat(speedInput.value);
     speedValue.textContent = `${settings.animationSpeed.toFixed(2).replace(/\.00$/, '.0')}x`;
     saveSettings();
+    pushTwoWayState();
   });
 
   brightnessInput.addEventListener('input', () => {
     settings.brightness = parseInt(brightnessInput.value, 10) / 100;
     brightnessValue.textContent = `${brightnessInput.value}%`;
     saveSettings();
+    pushTwoWayState();
   });
 
   // Playlist controls
@@ -1806,7 +2302,355 @@ function initUI(): void {
     }
   });
 
+  // --- v3.0 Feature Event Listeners ---
+
+  // 1. Global Color Grading & Beat Pulse Overlay
+  gradeHueInput.addEventListener('input', () => {
+    settings.colorGrading.hueShift = parseInt(gradeHueInput.value, 10) || 0;
+    gradeHueValue.textContent = `${settings.colorGrading.hueShift}°`;
+    saveSettings();
+  });
+  gradeSatInput.addEventListener('input', () => {
+    settings.colorGrading.saturation = (parseInt(gradeSatInput.value, 10) || 100) / 100;
+    gradeSatValue.textContent = `${gradeSatInput.value}%`;
+    saveSettings();
+  });
+  gradeSmoothInput.addEventListener('input', () => {
+    settings.colorGrading.temporalSmoothing = (parseInt(gradeSmoothInput.value, 10) || 0) / 100;
+    gradeSmoothValue.textContent = `${gradeSmoothInput.value}%`;
+    saveSettings();
+  });
+  gradeResetBtn.addEventListener('click', () => {
+    settings.colorGrading = { hueShift: 0, saturation: 1.0, temporalSmoothing: 0.0 };
+    prevGradedFrame = null;
+    gradeHueInput.value = '0';
+    gradeHueValue.textContent = '0°';
+    gradeSatInput.value = '100';
+    gradeSatValue.textContent = '100%';
+    gradeSmoothInput.value = '0';
+    gradeSmoothValue.textContent = '0%';
+    saveSettings();
+  });
+  beatPulseToggle.addEventListener('change', async () => {
+    settings.beatPulseOverlay = beatPulseToggle.checked;
+    if (settings.beatPulseOverlay && !audioDriver.getRunning()) {
+      await audioDriver.start();
+      syncAudioButtons();
+    }
+    saveSettings();
+  });
+
+  // 2. Interactive Per-LED Pixel Painter
+  const quickSwatches = ['#ff0055', '#ff6b00', '#ffd600', '#00e676', '#00e5ff', '#3d5afe', '#d500f9', '#ffffff'];
+  painterSwatches.innerHTML = quickSwatches
+    .map(
+      (hex) =>
+        `<button data-swatch="${hex}" class="painter-swatch w-5 h-5 rounded-full border border-white/25 cursor-pointer hover:scale-110 transition-transform" style="background:${hex}" title="${hex}"></button>`
+    )
+    .join('');
+  painterSwatches.querySelectorAll('.painter-swatch').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      painterBrushColor = (e.currentTarget as HTMLElement).getAttribute('data-swatch')!;
+      painterColorInput.value = painterBrushColor;
+      painterTool = 'brush';
+      updatePainterToolUI();
+    });
+  });
+
+  painterColorInput.addEventListener('input', () => {
+    painterBrushColor = painterColorInput.value;
+    painterTool = 'brush';
+    updatePainterToolUI();
+  });
+  painterToolBrush.addEventListener('click', () => {
+    painterTool = 'brush';
+    updatePainterToolUI();
+  });
+  painterToolEraser.addEventListener('click', () => {
+    painterTool = 'eraser';
+    updatePainterToolUI();
+  });
+  painterToolPicker.addEventListener('click', () => {
+    painterTool = 'picker';
+    updatePainterToolUI();
+  });
+  painterBrushSizeInput.addEventListener('input', () => {
+    painterBrushSize = parseInt(painterBrushSizeInput.value, 10) || 1;
+    painterBrushSizeVal.textContent = String(painterBrushSize);
+  });
+  painterMotionSelect.addEventListener('change', () => {
+    settings.painterMotion = painterMotionSelect.value as PainterMotion;
+    saveSettings();
+  });
+  painterSpeedInput.addEventListener('input', () => {
+    settings.painterSpeed = parseFloat(painterSpeedInput.value) || 1.0;
+    painterSpeedVal.textContent = `${settings.painterSpeed.toFixed(1)}x`;
+    saveSettings();
+  });
+
+  virtualStrip.setPaintHandler((ledIdx) => {
+    if (settings.activeMode !== 'painter') return;
+    ensurePainterPixelsLength();
+    if (painterTool === 'picker') {
+      const picked = settings.painterPixels[ledIdx] || '#00e5ff';
+      painterBrushColor = picked;
+      painterColorInput.value = picked;
+      painterTool = 'brush';
+      updatePainterToolUI();
+      return;
+    }
+    const color = painterTool === 'eraser' ? '#000000' : painterBrushColor;
+    const half = Math.floor((painterBrushSize - 1) / 2);
+    for (let d = -half; d <= painterBrushSize - 1 - half; d++) {
+      const k = ledIdx + d;
+      if (k >= 0 && k < settings.painterPixels.length) {
+        settings.painterPixels[k] = color;
+      }
+    }
+    saveSettings();
+  });
+
+  painterFillBtn.addEventListener('click', () => {
+    ensurePainterPixelsLength();
+    settings.painterPixels = settings.painterPixels.map(() => painterBrushColor);
+    saveSettings();
+  });
+  painterMirrorBtn.addEventListener('click', () => {
+    ensurePainterPixelsLength();
+    const n = settings.painterPixels.length;
+    for (let i = 0; i < Math.floor(n / 2); i++) {
+      settings.painterPixels[n - 1 - i] = settings.painterPixels[i];
+    }
+    saveSettings();
+  });
+  painterRainbowBtn.addEventListener('click', () => {
+    ensurePainterPixelsLength();
+    const n = settings.painterPixels.length;
+    settings.painterPixels = Array.from({ length: n }, (_, i) =>
+      rgbToHexStr(hsvToRgb(i / Math.max(1, n), 1.0, 1.0))
+    );
+    saveSettings();
+  });
+  painterClearBtn.addEventListener('click', () => {
+    ensurePainterPixelsLength();
+    settings.painterPixels = settings.painterPixels.map(() => '#000000');
+    saveSettings();
+  });
+  painterSavePatternBtn.addEventListener('click', () => {
+    ensurePainterPixelsLength();
+    const name = painterPatternName.value.trim() || `Pattern ${customPatterns.length + 1}`;
+    customPatterns.push({
+      id: `pat-${Date.now()}`,
+      name,
+      pixels: [...settings.painterPixels],
+      motion: settings.painterMotion,
+      speed: settings.painterSpeed,
+    });
+    saveCustomPatterns(customPatterns);
+    painterPatternName.value = '';
+    renderCustomPatternsList();
+  });
+
+  // 3. PC Hardware Telemetry Mode
+  telemetryDemoToggle.addEventListener('change', () => {
+    telemetryDemoMode = telemetryDemoToggle.checked;
+  });
+  telemetryCpuStripsSelect.addEventListener('change', () => {
+    settings.telemetryCpuStrips = parseInt(telemetryCpuStripsSelect.value, 10) || 2;
+    saveSettings();
+  });
+
+  // 4. Pomodoro Focus Timer & Webhook Alerts
+  pomoStartPauseBtn.addEventListener('click', () => {
+    pomoRunning = !pomoRunning;
+    pomoLastTickMs = performance.now();
+    if (pomoRunning && settings.activeMode !== 'focus') {
+      setMode('focus');
+    }
+    updatePomodoroUI();
+  });
+  pomoResetBtn.addEventListener('click', () => {
+    pomoRunning = false;
+    pomoPhase = 'work';
+    pomoRemainingSec = settings.pomodoro.workMinutes * 60;
+    updatePomodoroUI();
+  });
+  pomoSwitchPhaseBtn.addEventListener('click', () => {
+    pomoPhase = pomoPhase === 'work' ? 'break' : 'work';
+    pomoRemainingSec = (pomoPhase === 'work' ? settings.pomodoro.workMinutes : settings.pomodoro.breakMinutes) * 60;
+    updatePomodoroUI();
+  });
+  pomoWorkMins.addEventListener('change', () => {
+    settings.pomodoro.workMinutes = Math.max(1, Math.min(120, parseInt(pomoWorkMins.value, 10) || 25));
+    if (!pomoRunning && pomoPhase === 'work') {
+      pomoRemainingSec = settings.pomodoro.workMinutes * 60;
+      updatePomodoroUI();
+    }
+    saveSettings();
+  });
+  pomoBreakMins.addEventListener('change', () => {
+    settings.pomodoro.breakMinutes = Math.max(1, Math.min(60, parseInt(pomoBreakMins.value, 10) || 5));
+    if (!pomoRunning && pomoPhase === 'break') {
+      pomoRemainingSec = settings.pomodoro.breakMinutes * 60;
+      updatePomodoroUI();
+    }
+    saveSettings();
+  });
+  pomoWorkColor.addEventListener('input', () => {
+    settings.pomodoro.workColor = pomoWorkColor.value;
+    saveSettings();
+  });
+  pomoBreakColor.addEventListener('input', () => {
+    settings.pomodoro.breakColor = pomoBreakColor.value;
+    saveSettings();
+  });
+  testAlertBtn.addEventListener('click', () => {
+    const col = alertColorInput.value || '#22d3ee';
+    const sty = (alertStyleSelect.value as AlertOverlay['style']) || 'pulse';
+    triggerLocalAlert(col, 2500, sty);
+    void bridgeDriver.sendAlert(col, 2500, sty, settings.bridgeUrl);
+  });
+
+  // 5. Daily Routine & Sunrise Scheduler
+  scheduleEnableToggle.addEventListener('change', () => {
+    settings.scheduleEnabled = scheduleEnableToggle.checked;
+    saveSettings();
+  });
+  previewSunriseBtn.addEventListener('click', () => {
+    if (sunriseStartMs !== null) {
+      sunriseStartMs = null;
+      previewSunriseBtn.textContent = '🌅 Preview Sunrise Ramp';
+    } else {
+      settings.isPowerOn = true;
+      updatePowerUI();
+      sunriseDurationMs = 25000; // 25s accelerated preview
+      sunriseStartMs = performance.now();
+      previewSunriseBtn.textContent = '⏹ Stop Sunrise';
+    }
+  });
+  addScheduleRuleBtn.addEventListener('click', () => {
+    settings.scheduleRules.push({
+      id: `sch-${Date.now()}`,
+      time: formatTimeHHMM(new Date()),
+      label: 'Custom Routine',
+      enabled: true,
+      action: 'soothing',
+      brightness: 0.7,
+      dimToWarm: false,
+    });
+    renderScheduleRules();
+    saveSettings();
+  });
+  resetScheduleBtn.addEventListener('click', () => {
+    settings.scheduleRules = DEFAULT_SCHEDULE_RULES.map((r) => ({ ...r }));
+    renderScheduleRules();
+    saveSettings();
+  });
+
+  // 6. Auto-Reconnect, Phone QR & 2-Way LAN Sync
+  autoReconnectToggle.addEventListener('change', () => {
+    settings.autoReconnect = autoReconnectToggle.checked;
+    saveSettings();
+  });
+  refreshQrBtn.addEventListener('click', () => {
+    void detectLanQr();
+  });
+  twoWaySyncToggle.addEventListener('change', () => {
+    twoWaySyncEnabled = twoWaySyncToggle.checked;
+    if (twoWaySyncEnabled) pushTwoWayState();
+  });
+
   syncAllControlsFromSettings();
+
+  // Attempt zero-click auto-reconnect & LAN QR discovery on startup
+  void attemptAutoReconnect();
+  void detectLanQr();
+
+  // Background 1.5s loop: Scheduler clock, Telemetry poll, Webhook Alert poll & 2-Way Sync
+  window.setInterval(async () => {
+    const nowDate = new Date();
+    scheduleClockBadge.textContent = formatTimeHHMM(nowDate);
+
+    // Check Daily Schedule Rules
+    if (settings.scheduleEnabled) {
+      const hit = findTriggeredRule(settings.scheduleRules, nowDate, lastTriggeredRuleKey);
+      if (hit) {
+        lastTriggeredRuleKey = hit.key;
+        executeScheduleRule(hit.rule);
+      }
+    }
+
+    // Poll PC Telemetry when Telemetry tab is open
+    if (settings.activeMode === 'telemetry') {
+      const live = telemetryDemoMode ? null : await bridgeDriver.fetchTelemetry(settings.bridgeUrl);
+      if (live) {
+        telemetrySnapshot = live;
+        telemetryStatusBadge.textContent = '● Live Bridge';
+        telemetryStatusBadge.className =
+          'px-2.5 py-1 rounded-full bg-emerald-950/70 text-emerald-300 border border-emerald-700/50';
+      } else {
+        const s = performance.now() * 0.001;
+        telemetrySnapshot = {
+          cpuLoad: Math.round(28 + 26 * Math.sin(s * 0.45) + 12 * Math.sin(s * 1.3)),
+          gpuLoad: Math.round(45 + 30 * Math.sin(s * 0.35 + 1.2)),
+          gpuTemp: Math.round(52 + 18 * Math.sin(s * 0.25 + 0.5)),
+          ramLoad: 44,
+          gpuName: telemetryDemoMode ? 'Demo Simulation Mode' : 'Demo (run python bridge.py for live)',
+          live: false,
+        };
+        telemetryStatusBadge.textContent = 'Demo Simulation';
+        telemetryStatusBadge.className =
+          'px-2.5 py-1 rounded-full bg-amber-950/60 text-amber-300 border border-amber-700/50';
+      }
+      telCpuVal.textContent = `${Math.round(telemetrySnapshot.cpuLoad)}%`;
+      telGpuTempVal.textContent = `${Math.round(telemetrySnapshot.gpuTemp)}°C`;
+      telGpuLoadVal.textContent = `${Math.round(telemetrySnapshot.gpuLoad)}%`;
+      telRamVal.textContent = `${Math.round(telemetrySnapshot.ramLoad)}%`;
+      telGpuNameVal.textContent = telemetrySnapshot.gpuName;
+    }
+
+    // Poll Webhook Alerts + 2-Way Phone Sync if bridge or sync active
+    if (twoWaySyncEnabled || bridgeDriver.getStatus() === 'connected' || settings.activeMode === 'focus') {
+      const incoming = await bridgeDriver.pollAlert(settings.bridgeUrl);
+      if (incoming && incoming.id > lastSeenAlertId) {
+        lastSeenAlertId = incoming.id;
+        activeAlert = incoming.alert;
+      }
+    }
+
+    if (twoWaySyncEnabled) {
+      const remote = await bridgeDriver.fetchRemoteState(settings.bridgeUrl);
+      if (remote && remote.updatedAt && remote.updatedAt > lastRemoteStateTs) {
+        lastRemoteStateTs = remote.updatedAt;
+        suppressStatePush = true;
+        try {
+          if (typeof remote.isPowerOn === 'boolean' && remote.isPowerOn !== settings.isPowerOn) {
+            settings.isPowerOn = remote.isPowerOn;
+            updatePowerUI();
+          }
+          if (typeof remote.brightness === 'number' && Math.abs(remote.brightness - settings.brightness) > 0.01) {
+            settings.brightness = Math.max(0.05, Math.min(1, remote.brightness));
+            brightnessInput.value = String(Math.round(settings.brightness * 100));
+            brightnessValue.textContent = `${Math.round(settings.brightness * 100)}%`;
+          }
+          if (typeof remote.speed === 'number' && Math.abs(remote.speed - settings.animationSpeed) > 0.02) {
+            settings.animationSpeed = Math.max(0.25, Math.min(2.5, remote.speed));
+            speedInput.value = String(settings.animationSpeed);
+            speedValue.textContent = `${settings.animationSpeed.toFixed(1)}x`;
+          }
+          if (typeof remote.sceneId === 'string' && remote.sceneId !== settings.selectedSceneId) {
+            settings.selectedSceneId = remote.sceneId;
+            renderSceneCards();
+          }
+          if (typeof remote.mode === 'string' && remote.mode !== settings.activeMode) {
+            setMode(remote.mode as AppMode, false);
+          }
+        } finally {
+          suppressStatePush = false;
+        }
+      }
+    }
+  }, 1500);
 }
 
 // Main Animation & Multi-Backend Hardware Stream Loop
@@ -1863,6 +2707,24 @@ function animate(now: number) {
     else if (activeHw === 'bridge') txFpsBadge.textContent = `TX ${bridgeDriver.getTxFps()} FPS`;
   }
 
+  // Pomodoro countdown tick
+  if (pomoRunning) {
+    const dtSec = Math.max(0, (now - pomoLastTickMs) * 0.001);
+    pomoLastTickMs = now;
+    pomoRemainingSec -= dtSec;
+    if (pomoRemainingSec <= 0) {
+      const completedPhase = pomoPhase;
+      pomoPhase = pomoPhase === 'work' ? 'break' : 'work';
+      pomoRemainingSec = (pomoPhase === 'work' ? settings.pomodoro.workMinutes : settings.pomodoro.breakMinutes) * 60;
+      triggerLocalAlert(
+        completedPhase === 'work' ? settings.pomodoro.breakColor : settings.pomodoro.workColor,
+        4000,
+        'pulse'
+      );
+    }
+    updatePomodoroUI();
+  }
+
   let framePixels: RGB[];
 
   if (!settings.isPowerOn) {
@@ -1870,6 +2732,16 @@ function animate(now: number) {
     activeSceneTitle.textContent = '⏻ Lights Off (Standby)';
     playlistCurrentNum.textContent = 'Power Off';
     playlistProgressBar.style.width = '0%';
+  } else if (sunriseStartMs !== null) {
+    const progress = Math.min(1, (now - sunriseStartMs) / Math.max(1000, sunriseDurationMs));
+    framePixels = renderSunriseFrame(settings.ledCount, progress, t);
+    activeSceneTitle.textContent = `🌅 Sunrise Wake-Up Ramp (${Math.round(progress * 100)}%)`;
+    playlistCurrentNum.textContent = 'Circadian Sunrise';
+    playlistProgressBar.style.width = `${progress * 100}%`;
+    if (progress >= 1) {
+      sunriseStartMs = null;
+      previewSunriseBtn.textContent = '🌅 Preview Sunrise Ramp';
+    }
   } else if (isHwTestActive) {
     const testRes = renderHardwareTestFrame(settings.ledCount, (now - hwTestStartTime) * 0.001);
     framePixels = testRes.pixels;
@@ -1909,13 +2781,53 @@ function animate(now: number) {
     activeSceneTitle.textContent = `🧩 Daisy-Chain Zones (${activeZ}/${settings.chainSegments.length} Active)`;
     playlistCurrentNum.textContent = `${settings.chainSegments.length} Mixed Segments`;
     playlistProgressBar.style.width = '100%';
+  } else if (settings.activeMode === 'painter') {
+    ensurePainterPixelsLength();
+    framePixels = renderPainterFrame(
+      settings.painterPixels,
+      settings.ledCount,
+      settings.painterMotion,
+      settings.painterSpeed,
+      t
+    );
+    activeSceneTitle.textContent = `🖌️ Pixel Painter (${settings.painterMotion})`;
+    playlistCurrentNum.textContent = 'Click & drag above to paint';
+    playlistProgressBar.style.width = '100%';
+  } else if (settings.activeMode === 'telemetry') {
+    framePixels = renderTelemetryFrame(
+      settings.ledCount,
+      telemetrySnapshot,
+      t,
+      Math.max(1, settings.chainSegments.length),
+      settings.telemetryCpuStrips
+    );
+    activeSceneTitle.textContent = `🌡️ CPU ${Math.round(telemetrySnapshot.cpuLoad)}% • GPU ${Math.round(telemetrySnapshot.gpuTemp)}°C`;
+    playlistCurrentNum.textContent = telemetrySnapshot.live ? 'Live PC Telemetry' : 'Demo Telemetry';
+    playlistProgressBar.style.width = `${Math.min(100, Math.max(0, telemetrySnapshot.gpuLoad))}%`;
+  } else if (settings.activeMode === 'focus') {
+    const totalSec = Math.max(
+      1,
+      (pomoPhase === 'work' ? settings.pomodoro.workMinutes : settings.pomodoro.breakMinutes) * 60
+    );
+    const elapsedProg = Math.max(0, Math.min(1, 1 - pomoRemainingSec / totalSec));
+    framePixels = renderPomodoroFrame(settings.ledCount, pomoPhase, elapsedProg, settings.pomodoro, t);
+    activeSceneTitle.textContent = `🍅 Pomodoro ${pomoPhase === 'work' ? 'Focus' : 'Break'} (${pomoTimerDisplay.textContent})`;
+    playlistCurrentNum.textContent = pomoRunning ? 'Timer Running' : 'Timer Paused';
+    playlistProgressBar.style.width = `${(1 - elapsedProg) * 100}%`;
   } else if (settings.activeMode === 'screen') {
     framePixels = screenDriver.sampleFrame(settings.ledCount, settings.screenSmoothing, settings.fourSidedMonitor);
     activeSceneTitle.textContent = '🖥️ Screen Edge Ambilight Mirroring';
     playlistCurrentNum.textContent = settings.fourSidedMonitor ? '4-Sided Screen Mirror' : '3-Sided Screen Mirror';
     playlistProgressBar.style.width = '100%';
   } else if (settings.activeMode === 'audio') {
-    framePixels = audioDriver.sampleFrame(settings.ledCount, settings.audioSensitivity, t, settings.audioStyle);
+    const segLengths = settings.chainSegments.map((s) => s.ledCount);
+    framePixels = audioDriver.sampleFrame(
+      settings.ledCount,
+      settings.audioSensitivity,
+      t,
+      settings.audioStyle,
+      segLengths
+    );
     activeSceneTitle.textContent = '🎵 Sound & Music Reactive Visualizer';
     playlistCurrentNum.textContent = `Audio Reactive (${settings.audioStyle})`;
     playlistProgressBar.style.width = '100%';
@@ -1923,14 +2835,36 @@ function animate(now: number) {
     framePixels = new Array<RGB>(settings.ledCount).fill([0, 0, 0]);
   }
 
-  // 0. Apply Heterogeneous Daisy-Chain Topology across all animated modes (mixed lengths, per-strip reverse/mirror/brightness/mute)
+  // 0. Apply Heterogeneous Daisy-Chain Topology across animated modes
   if (
     settings.isPowerOn &&
     settings.activeMode !== 'zones' &&
+    settings.activeMode !== 'painter' &&
     settings.applyChainToAllModes &&
     settings.chainSegments.length > 0
   ) {
     framePixels = applyChainTopology(framePixels, settings.chainSegments);
+  }
+
+  // 0.5 Global Color Grading (Hue Shift, Saturation/Pastel, Temporal Smoothing) & Beat-Sync Pulse Overlay
+  if (settings.isPowerOn) {
+    const beatBoost =
+      settings.beatPulseOverlay && audioDriver.getRunning()
+        ? audioDriver.getBassBeatEnergy(settings.audioSensitivity)
+        : 0;
+    framePixels = applyPostProcessing(framePixels, prevGradedFrame, settings.colorGrading, beatBoost);
+    prevGradedFrame = framePixels;
+
+    // Non-destructive Webhook / Pomodoro Alert Overlay
+    if (activeAlert) {
+      if (now - activeAlert.startedAtMs >= activeAlert.durationMs) {
+        activeAlert = null;
+      } else {
+        framePixels = applyAlertOverlay(framePixels, activeAlert, now);
+      }
+    }
+  } else {
+    prevGradedFrame = null;
   }
 
   // 1. Power limiter estimate & Virtual Simulator Canvas

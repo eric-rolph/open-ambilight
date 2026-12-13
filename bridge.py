@@ -1,5 +1,5 @@
 """
-Open Ambilight v2.1 - Universal Hardware & Network LED Bridge.
+Open Ambilight v3.0 - Universal Hardware, Telemetry & Network LED Bridge.
 Serves the built web UI (dist/) and forwards RGB/RGBW frames posted to POST /api/frame
 simultaneously to any combination of:
   1) MSI Mystic Light 761-byte Motherboard ARGB (--msi-jargb 1|2|3|jaf)
@@ -9,6 +9,12 @@ simultaneously to any combination of:
   5) DDP 60 FPS (--ddp-ip <IP>) -> Distributed Display Protocol on UDP 4048 (WLED, QuinLED, Falcon, Kulp, FPP, ESPixelStick)
   6) Art-Net DMX 60 FPS (--artnet-ip <IP>) -> Multi-universe Art-Net 4 on UDP 6454 (PixLite, Advatek, Madrix, Stage/DMX)
   7) sACN / E1.31 60 FPS (--sacn-ip <IP>) -> Multi-universe Streaming ACN on UDP 5568 (Falcon F16V4, HolidayCoro, ESPixelStick)
+
+Also exposes v3.0 Companion APIs (zero extra hardware required):
+  - GET  /api/telemetry -> Live CPU load, RAM load, NVIDIA GPU temp/load
+  - GET  /api/info      -> LAN URL for Phone Remote QR Code
+  - GET/POST /api/state -> 2-way Desktop <-> Phone state synchronization
+  - GET/POST /api/alert -> Webhook alert pulse overlay (Pomodoro, Discord, Home Assistant, CI/CD)
 """
 
 from __future__ import annotations
@@ -20,6 +26,8 @@ import json
 import os
 import socket
 import struct
+import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -545,6 +553,186 @@ class SacnBridge:
             self._sock = None
 
 
+class TelemetryPoller:
+    """Zero-dependency background PC telemetry collector (CPU, RAM, NVIDIA GPU temp/load)."""
+
+    def __init__(self, interval_sec: float = 1.5) -> None:
+        self._interval = interval_sec
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._prev_idle = 0
+        self._prev_kernel = 0
+        self._prev_user = 0
+        self._snapshot: dict[str, Any] = {
+            "cpuLoad": 0.0,
+            "gpuLoad": 0.0,
+            "gpuTemp": 0.0,
+            "ramLoad": 0.0,
+            "gpuName": "Detecting...",
+            "live": True,
+        }
+        self._psutil: Any = None
+        try:
+            import psutil  # type: ignore[import-untyped]
+            self._psutil = psutil
+            psutil.cpu_percent(interval=None)
+        except Exception:
+            self._psutil = None
+
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _read_win_cpu_ram(self) -> tuple[float, float]:
+        cpu = 0.0
+        ram = 0.0
+        if sys.platform != "win32":
+            return cpu, ram
+        try:
+            class FILETIME(ctypes.Structure):
+                _fields_ = [("dwLowDateTime", ctypes.c_uint32), ("dwHighDateTime", ctypes.c_uint32)]
+
+            def ft_to_int(ft: FILETIME) -> int:
+                return (ft.dwHighDateTime << 32) | ft.dwLowDateTime
+
+            idle_ft, kernel_ft, user_ft = FILETIME(), FILETIME(), FILETIME()
+            if ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle_ft), ctypes.byref(kernel_ft), ctypes.byref(user_ft)):
+                idle = ft_to_int(idle_ft)
+                kernel = ft_to_int(kernel_ft)
+                user = ft_to_int(user_ft)
+                if self._prev_kernel or self._prev_user:
+                    d_idle = idle - self._prev_idle
+                    d_total = (kernel - self._prev_kernel) + (user - self._prev_user)
+                    if d_total > 0:
+                        cpu = max(0.0, min(100.0, (1.0 - (d_idle / d_total)) * 100.0))
+                self._prev_idle, self._prev_kernel, self._prev_user = idle, kernel, user
+        except Exception:
+            pass
+
+        try:
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_uint32),
+                    ("dwMemoryLoad", ctypes.c_uint32),
+                    ("ullTotalPhys", ctypes.c_uint64),
+                    ("ullAvailPhys", ctypes.c_uint64),
+                    ("ullTotalPageFile", ctypes.c_uint64),
+                    ("ullAvailPageFile", ctypes.c_uint64),
+                    ("ullTotalVirtual", ctypes.c_uint64),
+                    ("ullAvailVirtual", ctypes.c_uint64),
+                    ("ullAvailExtendedVirtual", ctypes.c_uint64),
+                ]
+
+            ms = MEMORYSTATUSEX()
+            ms.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
+                ram = float(ms.dwMemoryLoad)
+        except Exception:
+            pass
+        return cpu, ram
+
+    def _read_nvidia_gpu(self) -> tuple[str, float, float]:
+        try:
+            kwargs: dict[str, Any] = {
+                "capture_output": True,
+                "text": True,
+                "timeout": 1.2,
+            }
+            if sys.platform == "win32":
+                kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+            res = subprocess.run(
+                [
+                    "nvidia-smi",
+                    "--query-gpu=name,temperature.gpu,utilization.gpu",
+                    "--format=csv,noheader,nounits",
+                ],
+                **kwargs,
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                parts = [p.strip() for p in res.stdout.strip().splitlines()[0].split(",")]
+                if len(parts) >= 3:
+                    return parts[0], float(parts[1]), float(parts[2])
+        except Exception:
+            pass
+        return "No NVIDIA GPU", 0.0, 0.0
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            if self._psutil is not None:
+                try:
+                    cpu = float(self._psutil.cpu_percent(interval=None))
+                    ram = float(self._psutil.virtual_memory().percent)
+                except Exception:
+                    cpu, ram = self._read_win_cpu_ram()
+            else:
+                cpu, ram = self._read_win_cpu_ram()
+            gpu_name, gpu_temp, gpu_load = self._read_nvidia_gpu()
+            with self._lock:
+                self._snapshot = {
+                    "cpuLoad": round(cpu, 1),
+                    "gpuLoad": round(gpu_load, 1),
+                    "gpuTemp": round(gpu_temp, 1),
+                    "ramLoad": round(ram, 1),
+                    "gpuName": gpu_name,
+                    "live": True,
+                }
+            self._stop.wait(self._interval)
+
+    def get_snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._snapshot)
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
+class BridgeStateStore:
+    """Thread-safe shared UI state (2-way phone sync) and active webhook alert queue."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._state: dict[str, Any] = {"updatedAt": 0}
+        self._alert: dict[str, Any] | None = None
+        self._alert_id = 0
+
+    def get_state(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._state)
+
+    def update_state(self, patch: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            for k in ("mode", "sceneId", "brightness", "isPowerOn", "speed", "solidColor"):
+                if k in patch:
+                    self._state[k] = patch[k]
+            self._state["updatedAt"] = int(time.time() * 1000)
+            return dict(self._state)
+
+    def trigger_alert(self, color: str = "#22d3ee", duration_ms: int = 2500, style: str = "pulse") -> dict[str, Any]:
+        with self._lock:
+            self._alert_id += 1
+            dur = max(400, min(30000, int(duration_ms)))
+            now = time.time()
+            self._alert = {
+                "id": self._alert_id,
+                "color": str(color or "#22d3ee"),
+                "duration": dur,
+                "style": style if style in ("pulse", "flash", "wipe") else "pulse",
+                "expires_at": now + (dur / 1000.0) + 1.5,
+            }
+            return dict(self._alert)
+
+    def get_active_alert(self) -> dict[str, Any]:
+        with self._lock:
+            if not self._alert or time.time() > self._alert["expires_at"]:
+                return {"active": False, "id": self._alert_id}
+            return {
+                "active": True,
+                "id": self._alert["id"],
+                "color": self._alert["color"],
+                "duration": self._alert["duration"],
+                "style": self._alert["style"],
+            }
+
+
 class ReusableThreadingHTTPServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = True
 
@@ -558,6 +746,10 @@ def make_handler(
     ddp_bridge: DdpBridge,
     artnet_bridge: ArtNetBridge,
     sacn_bridge: SacnBridge,
+    telemetry: TelemetryPoller,
+    state_store: BridgeStateStore,
+    lan_url: str,
+    port: int,
 ):
     outputs = [msi_bridge, openrgb_bridge, serial_bridge, wled_bridge, ddp_bridge, artnet_bridge, sacn_bridge]
 
@@ -566,8 +758,9 @@ def make_handler(
             super().__init__(*args, directory=dist_dir, **kwargs)
 
         def log_message(self, format: str, *args: Any) -> None:
-            if args and isinstance(args[0], str) and "/api/frame" in args[0]:
-                return
+            if args and isinstance(args[0], str):
+                if any(p in args[0] for p in ("/api/frame", "/api/telemetry", "/api/state", "/api/alert")):
+                    return
             super().log_message(format, *args)
 
         def _cors_headers(self) -> None:
@@ -613,12 +806,54 @@ def make_handler(
                     }
                 )
                 return
+            if self.path == "/api/info":
+                self._send_json(
+                    {
+                        "lan_url": lan_url,
+                        "local_url": f"http://localhost:{port}",
+                        "port": port,
+                    }
+                )
+                return
+            if self.path == "/api/telemetry":
+                self._send_json(telemetry.get_snapshot())
+                return
+            if self.path == "/api/state":
+                self._send_json(state_store.get_state())
+                return
+            if self.path == "/api/alert":
+                self._send_json(state_store.get_active_alert())
+                return
             if self.path == "/api/openrgb/devices":
                 self._send_json({"connected": openrgb_bridge.connected, "zones": openrgb_bridge.list_zones()})
                 return
             super().do_GET()
 
         def do_POST(self) -> None:
+            if self.path == "/api/state":
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                    data = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+                    updated = state_store.update_state(data if isinstance(data, dict) else {})
+                    self._send_json({"ok": True, "state": updated})
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=400)
+                return
+
+            if self.path == "/api/alert":
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                    data = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+                    alert = state_store.trigger_alert(
+                        color=data.get("color", "#22d3ee"),
+                        duration_ms=int(data.get("duration", 2500)),
+                        style=str(data.get("style", "pulse")),
+                    )
+                    self._send_json({"ok": True, "alert": alert})
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=400)
+                return
+
             if self.path == "/api/openrgb/select":
                 if not openrgb_bridge.connected:
                     self._send_json({"error": "OpenRGB bridge is not enabled"}, status=503)
@@ -687,11 +922,16 @@ def start_server(args: argparse.Namespace) -> None:
     artnet_bridge = ArtNetBridge(ip=args.artnet_ip, start_universe=args.artnet_universe)
     sacn_bridge = SacnBridge(ip=args.sacn_ip, start_universe=args.sacn_universe)
 
+    telemetry = TelemetryPoller(interval_sec=1.5)
+    state_store = BridgeStateStore()
     local_ip = get_local_ip()
+    lan_url = f"http://{local_ip}:{args.port}"
     print("=" * 68)
-    print("Open Ambilight v2.1 - Universal Hardware & Network LED Bridge")
+    print("Open Ambilight v3.0 - Universal Hardware, Telemetry & Network Bridge")
     print(f"Desktop URL:   http://localhost:{args.port}")
-    print(f"Phone/Android: http://{local_ip}:{args.port}")
+    print(f"Phone/Android: {lan_url}")
+    print(f"Telemetry API: http://localhost:{args.port}/api/telemetry")
+    print(f"Webhook Alert: POST http://localhost:{args.port}/api/alert")
     if msi_bridge.connected:
         print(f"  [+] MSI ARGB HID:  {msi_bridge.header_name} ({msi_bridge.hw_leds} LEDs, 761-byte native)")
     if openrgb_bridge.connected:
@@ -707,11 +947,22 @@ def start_server(args: argparse.Namespace) -> None:
     if sacn_bridge.connected:
         print(f"  [+] sACN / E1.31:  {args.sacn_ip}:5568 (start universe {args.sacn_universe})")
     if not any(b.connected for b in [msi_bridge, openrgb_bridge, serial_bridge, wled_bridge, ddp_bridge, artnet_bridge, sacn_bridge]):
-        print("  [!] No hardware attached. Pass --msi-jargb 1, --openrgb, --serial-port COMx, --wled-ip, --ddp-ip, --artnet-ip, or --sacn-ip.")
+        print("  [i] Running in Telemetry + Webhook + 2-Way Sync mode (no hardware attached).")
     print("=" * 68)
 
     handler = make_handler(
-        dist_dir, serial_bridge, msi_bridge, openrgb_bridge, wled_bridge, ddp_bridge, artnet_bridge, sacn_bridge
+        dist_dir,
+        serial_bridge,
+        msi_bridge,
+        openrgb_bridge,
+        wled_bridge,
+        ddp_bridge,
+        artnet_bridge,
+        sacn_bridge,
+        telemetry,
+        state_store,
+        lan_url,
+        args.port,
     )
     try:
         with ReusableThreadingHTTPServer(("0.0.0.0", args.port), handler) as httpd:
@@ -719,15 +970,16 @@ def start_server(args: argparse.Namespace) -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        telemetry.stop()
         for b in [msi_bridge, openrgb_bridge, serial_bridge, wled_bridge, ddp_bridge, artnet_bridge, sacn_bridge]:
             b.close()
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Open Ambilight v2.1 Universal Hardware & Network LED Bridge")
+    parser = argparse.ArgumentParser(description="Open Ambilight v3.0 Universal Hardware, Telemetry & Network LED Bridge")
     parser.add_argument("--port", type=int, default=8080, help="HTTP server port (default: 8080)")
     parser.add_argument("--msi-jargb", default=None, help="Native MSI Mystic Light 761-byte HID (1, 2, 3, or jaf)")
-    parser.add_argument("--msi-leds", type=int, default=96, help="Initial MSI ARGB LED count (default: 96)")
+    parser.add_argument("--msi-leds", type=int, default=120, help="Initial MSI ARGB LED count (default: 120)")
     parser.add_argument("--hidapi-dll", default=None, help="Optional explicit path to hidapi DLL")
     parser.add_argument("--openrgb", action="store_true", help="Enable universal OpenRGB SDK output (ASUS/Gigabyte/ASRock/MSI/Corsair/Razer/etc.)")
     parser.add_argument("--openrgb-host", default="127.0.0.1", help="OpenRGB SDK host (default: 127.0.0.1)")

@@ -74,7 +74,35 @@ export class WebHidAsusDriver {
         return false;
       }
 
-      const dev = devices[0];
+      return await this.openDevice(devices[0]);
+    } catch (err: any) {
+      this.updateStatus(
+        'error',
+        `${err?.message || 'Failed to open ASUS Aura USB device'}. Close Armoury Crate / OpenRGB before connecting.`
+      );
+      await this.disconnect();
+      return false;
+    }
+  }
+
+  public async tryAutoReconnect(channel = 0): Promise<boolean> {
+    if (!this.isSupported() || this.status === 'connected') return false;
+    try {
+      const hid = (navigator as any).hid;
+      const granted: any[] = (await hid.getDevices?.()) || [];
+      const match = granted.find((d) => d.vendorId === ASUS_VID && ASUS_AURA_PIDS.includes(d.productId));
+      if (!match) return false;
+      this.channel = Math.max(0, Math.min(3, Math.floor(channel)));
+      this.consecutiveErrors = 0;
+      return await this.openDevice(match);
+    } catch {
+      return false;
+    }
+  }
+
+  private async openDevice(dev: any): Promise<boolean> {
+    try {
+      const hid = (navigator as any).hid;
       if (!dev.opened) {
         await dev.open();
       }

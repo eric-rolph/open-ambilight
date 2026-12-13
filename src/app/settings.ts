@@ -17,9 +17,9 @@ export const MAX_AUDIO_SENSITIVITY = 3.0;
 export const MIN_WHITE_BALANCE = 0.4;
 export const MAX_WHITE_BALANCE = 1.0;
 
-export const VALID_MODES: readonly AppMode[] = ['playlist', 'scene', 'solid', 'zones', 'screen', 'audio'];
+export const VALID_MODES: readonly AppMode[] = ['playlist', 'scene', 'solid', 'zones', 'painter', 'screen', 'audio', 'telemetry', 'focus'];
 export const VALID_COLOR_ORDERS: readonly AppSettings['colorOrder'][] = ['RGB', 'GRB', 'BGR', 'BRG', 'RBG', 'GBR', 'GRBW', 'RGBW'];
-export const VALID_AUDIO_STYLES: readonly AudioVisualizerStyle[] = ['spectrum', 'wave', 'vu'];
+export const VALID_AUDIO_STYLES: readonly AudioVisualizerStyle[] = ['spectrum', 'wave', 'vu', 'bands'];
 export const VALID_PREVIEW_LAYOUTS: readonly PreviewLayout[] = ['strips', 'strip', 'monitor'];
 export const VALID_BAUD_RATES: readonly number[] = [115200, 230400, 500000, 921600];
 
@@ -82,10 +82,20 @@ export const DEFAULT_SETTINGS: Readonly<AppSettings> = {
   startOffset: 0,
   whiteBalance: [1.0, 1.0, 1.0],
   hardwareBackend: 'webhid-msi',
+  autoReconnect: true,
   msiHeader: 'jargb1',
   asusChannel: 0,
   wledHost: '192.168.1.50',
   bridgeUrl: 'http://localhost:8080',
+  colorGrading: { hueShift: 0, saturation: 1.0, temporalSmoothing: 0.0 },
+  beatPulseOverlay: false,
+  scheduleEnabled: false,
+  scheduleRules: [],
+  painterMotion: 'static',
+  painterSpeed: 1.0,
+  painterPixels: [],
+  pomodoro: { workMinutes: 25, breakMinutes: 5, workColor: '#38bdf8', breakColor: '#34d399' },
+  telemetryCpuStrips: 2,
 };
 
 export function createDefaultSettings(): AppSettings {
@@ -97,6 +107,10 @@ export function createDefaultSettings(): AppSettings {
     zones: DEFAULT_SETTINGS.zones.map((z) => ({ ...z })),
     chainSegments: DEFAULT_SETTINGS.chainSegments.map((s) => ({ ...s })),
     whiteBalance: [...DEFAULT_SETTINGS.whiteBalance] as [number, number, number],
+    colorGrading: { ...DEFAULT_SETTINGS.colorGrading },
+    scheduleRules: DEFAULT_SETTINGS.scheduleRules.map((r) => ({ ...r })),
+    painterPixels: [...DEFAULT_SETTINGS.painterPixels],
+    pomodoro: { ...DEFAULT_SETTINGS.pomodoro },
   };
 }
 

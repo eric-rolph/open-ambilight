@@ -80,7 +80,38 @@ export class WebHidMsiDriver {
         return false;
       }
 
-      const dev = devices[0];
+      return await this.openDevice(devices[0], headerId, this.configuredLedCount);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to open MSI Mystic Light WebHID device';
+      this.updateStatus('error', `${msg}. Make sure no other app (OpenRGB / MSI Center / Python script) is holding the controller.`);
+      await this.disconnect();
+      return false;
+    }
+  }
+
+  /**
+   * Zero-click reconnect using previously granted WebHID device permissions.
+   * Requires no user gesture and never opens a browser permission dialog.
+   */
+  public async tryAutoReconnect(ledCount = 96, headerId: MsiHeaderId = 'jargb1'): Promise<boolean> {
+    if (!this.isSupported() || this.status === 'connected') return false;
+    try {
+      const hid = (navigator as any).hid;
+      const granted: any[] = (await hid.getDevices?.()) || [];
+      const match = granted.find((d) => d.vendorId === MSI_VID && d.productId === MSI_PID_761);
+      if (!match) return false;
+      this.headerId = headerId;
+      this.configuredLedCount = Math.max(1, Math.min(240, ledCount));
+      this.consecutiveErrors = 0;
+      return await this.openDevice(match, headerId, this.configuredLedCount);
+    } catch {
+      return false;
+    }
+  }
+
+  private async openDevice(dev: any, headerId: MsiHeaderId, ledCount: number): Promise<boolean> {
+    try {
+      const hid = (navigator as any).hid;
       if (!dev.opened) {
         await dev.open();
       }
@@ -100,7 +131,7 @@ export class WebHidMsiDriver {
         // ignore
       }
 
-      const configPayload = encodeMsi761ConfigReport(this.configuredLedCount);
+      const configPayload = encodeMsi761ConfigReport(ledCount);
       await dev.sendFeatureReport(0x50, configPayload);
 
       this.txCount = 0;

@@ -1,8 +1,8 @@
 export type RGB = [number, number, number]; // 0.0 to 1.0
 
-export type AppMode = 'playlist' | 'scene' | 'solid' | 'zones' | 'screen' | 'audio';
+export type AppMode = 'playlist' | 'scene' | 'solid' | 'zones' | 'painter' | 'screen' | 'audio' | 'telemetry' | 'focus';
 
-export type AudioVisualizerStyle = 'spectrum' | 'wave' | 'vu';
+export type AudioVisualizerStyle = 'spectrum' | 'wave' | 'vu' | 'bands';
 
 export type PreviewLayout = 'strips' | 'monitor' | 'strip';
 
@@ -49,6 +49,63 @@ export interface ChainSegment {
   colorOrder: 'inherit' | ColorOrder; // Override wire color order for mixed-chipset daisy chains
   enabled: boolean; // Mute/hide segment (e.g. hidden cable-routing LEDs)
   zoneColor: string; // Independent color used in Multi-Zone Painter mode
+}
+
+export type PainterMotion = 'static' | 'scroll' | 'breathe' | 'twinkle' | 'mirror';
+
+export interface ColorGradingConfig {
+  hueShift: number; // -180 to +180 degrees
+  saturation: number; // 0.0 (grayscale) to 1.5 (vivid), <0.7 = soft pastel
+  temporalSmoothing: number; // 0.0 (instant) to 0.85 (creamy smooth motion)
+}
+
+export interface CustomPattern {
+  id: string;
+  name: string;
+  pixels: string[]; // hex color per LED
+  motion: PainterMotion;
+  speed: number;
+}
+
+export type ScheduleAction =
+  | 'playlist'
+  | 'soothing'
+  | 'theatrical'
+  | 'circadian'
+  | 'sunrise'
+  | 'power_off';
+
+export interface ScheduleRule {
+  id: string;
+  enabled: boolean;
+  time: string; // "HH:MM" 24-hour
+  label: string;
+  action: ScheduleAction;
+  brightness?: number;
+  dimToWarm?: boolean;
+}
+
+export interface PomodoroConfig {
+  workMinutes: number;
+  breakMinutes: number;
+  workColor: string;
+  breakColor: string;
+}
+
+export interface PcTelemetrySnapshot {
+  cpuLoad: number; // 0..100
+  gpuLoad: number; // 0..100
+  gpuTemp: number; // Celsius
+  ramLoad: number; // 0..100
+  gpuName: string;
+  live: boolean;
+}
+
+export interface AlertOverlay {
+  color: string;
+  startedAtMs: number;
+  durationMs: number;
+  style: 'pulse' | 'flash' | 'wipe';
 }
 
 export interface UserProfile {
@@ -106,8 +163,18 @@ export interface AppSettings {
   startOffset: number;
   whiteBalance: [number, number, number];
   hardwareBackend: HardwareBackend;
+  autoReconnect: boolean;
   msiHeader: MsiHeaderId;
   asusChannel: number; // 0, 1, 2 for ASUS Aura Gen2 ARGB headers
   wledHost: string; // e.g. 192.168.1.50 or wled.local
   bridgeUrl: string;
+  colorGrading: ColorGradingConfig;
+  beatPulseOverlay: boolean;
+  scheduleEnabled: boolean;
+  scheduleRules: ScheduleRule[];
+  painterMotion: PainterMotion;
+  painterSpeed: number;
+  painterPixels: string[];
+  pomodoro: PomodoroConfig;
+  telemetryCpuStrips: number; // how many strips mapped to CPU (rest to GPU)
 }
