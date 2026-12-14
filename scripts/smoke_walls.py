@@ -1,0 +1,119 @@
+"""Exercise Wall Studio in Chrome with synthetic local media and no equipment."""
+import io
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+from PIL import Image
+from playwright.sync_api import expect, sync_playwright
+
+base = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5191/').rstrip('/') + '/'
+# Make both sources inside the browser, using the same file input as a user.
+generate = """async video => {
+    const c = document.createElement('canvas'), ctx = c.getContext('2d');
+    c.width=800; c.height=400;
+    ctx.fillStyle='#00ef20'; ctx.fillRect(0,0,800,200);
+    ctx.fillStyle='#0405ee'; ctx.fillRect(0,200,800,200);
+    let blob;
+    if (video) {
+        const stream = c.captureStream(30);
+        const recorder = new MediaRecorder(stream, {mimeType:'video/webm'});
+        const data = [];
+        recorder.ondataavailable = e => data.push(e.data);
+        const done = new Promise(resolve => recorder.onstop = resolve);
+        recorder.start();
+        for (let i=0;i<18;i++) {
+            ctx.fillStyle='#00ef20'; ctx.fillRect(i,0,1,1);
+            await new Promise(resolve => setTimeout(resolve,35));
+        }
+        recorder.stop();
+        await done;
+        stream.getTracks().forEach(t => t.stop());
+        blob = new Blob(data,{type:'video/webm'});
+    } else blob = await new Promise(resolve => c.toBlob(resolve));
+    const input = document.querySelector('#file'), transfer = new DataTransfer();
+    transfer.items.add(new File([blob],video?'test.webm':'test.png',{type:blob.type}));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change'));
+}"""
+
+
+def run(page):
+    faults, unexpected = [], []
+    page.on('pageerror', lambda e: faults.append(str(e)))
+    page.on('console', lambda e: faults.append(e.text) if e.type in ('error', 'warning') else None)
+    page.on('request', lambda r: unexpected.append(r.url) if r.method != 'GET' or (
+        r.url.startswith('http') and not r.url.startswith(base)) else None)
+    page.set_default_timeout(8000)
+    page.goto(base + 'walls.html?view=rig')
+    q = page.locator
+    expect(q('#stage-gpu')).to_be_visible()
+    expect(q('#work')).to_have_attribute('aria-pressed', 'true')
+    page.click('#work')
+    for i in range(5):
+        page.select_option('#seat', index=i)
+    page.check('#mesh')
+    page.click('#feed')
+    for i in range(9):
+        q('#scenes button').nth(i).click()
+        expect(q('#heading')).to_contain_text(f'{i+1:02} ·')
+        assert int(q('#gain').input_value()) > 0
+    page.click('#home')
+    expect(q('#heading')).to_contain_text('Dusk')
+    for i in range(4):
+        q('#looks button').nth(i).click()
+        expect(q('#looks button').nth(i)).to_have_attribute('aria-pressed', 'true')
+
+    def sample():
+        page.wait_for_timeout(210)
+        img = Image.open(io.BytesIO(q('#video').screenshot())).convert('RGB')
+        x, y = img.width // 2, img.height // 3
+        return img.getpixel((x, y)), img.getpixel((x, img.height - y))
+
+    for movie in (False, True):
+        page.evaluate(generate, movie)
+        expect(q('#pick span')).to_have_text('test.webm' if movie else 'test.png')
+        q('#mix').fill('100')
+        a, b = sample()
+        assert a[1] > 190 and b[2] > 190 and a[2] < 80 and b[1] < 80, (a, b)
+        page.click('#black')
+        assert sample() == ((0, 0, 0),) * 2
+        page.click('#black')
+        page.click('#stage')
+        page.click('#play')
+        page.wait_for_function("Number(document.querySelector('#seek').value) > .35")
+        page.click('#play')
+        expect(q('#stage-gpu')).to_be_visible()
+        page.click('#feed')
+        page.click('#home')
+    q('#amount').fill('23')
+    page.select_option('#mask', index=2)
+    with page.expect_download() as result:
+        page.click('#save')
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp) / 'test.json'
+        result.value.save_as(path)
+        data = json.loads(path.read_text(encoding='utf-8'))
+        assert 'test.webm' not in str(data) and data['scenes'][0]['amount'] == 23
+        page.click('#reset')
+        q('#score').set_input_files(path)
+        expect(q('#amount')).to_have_value('23')
+        expect(q('#mix')).to_be_disabled()
+        assert page.eval_on_selector('#mask', 's => s.selectedIndex') == 2
+        path.write_text('{}', encoding='utf-8')
+        q('#score').set_input_files(path)
+        expect(q('#status')).to_contain_text('Choose a Nightfall')
+        expect(q('#amount')).to_have_value('23')
+    for width in (375, 768, 1080):
+        page.set_viewport_size({'width': width, 'height': 800})
+        assert page.evaluate('document.body.scrollWidth <= innerWidth'), width
+    assert not faults, faults
+    assert not unexpected, unexpected
+    print('Passed 3D inspection, nine sections, four looks, image and video orientation, cut, playback, score reload, invalid file, responsive layout and request isolation.')
+
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(channel='chrome', headless=True, args=['--mute-audio'])
+    run(browser.new_page(viewport={'width': 1360, 'height': 820}))
+    browser.close()

@@ -8,7 +8,7 @@ import { hazeRange } from './haze';
 import { SheetPlan, Sheets } from './sheets';
 import { Emitters, emitVertex, emitFragment, headScale, lampRGB } from './emitters';
 import { AdaptiveQuality, resolution, rayBudget, tiers, type Settings } from './quality';
-import { cameraFor, type Viewpoint } from './camera';
+import { cameraFor, type Camera, type Viewpoint } from './camera';
 import { attributes, Pass, Target, fullscreen, randomTexture } from './gl';
 import venueVS from './venue.vert?raw';
 import venueFS from './venue.frag?raw';
@@ -101,6 +101,10 @@ class Surfaces {
       t.destroy();
   }
 }
+
+// Draw optional scenic video in the geometry pass, before beam occlusion
+// and deck reflections. Never copy its texture into fixture output buffers.
+export type SurfaceDraw = (gl: GL, camera: Camera, width: number, height: number) => void;
 
 /** Deferred forward light volumes. The show engine is authoritative. The renderer
  * reads the same Frame that leaves the desk and never changes output bytes. */
@@ -266,6 +270,7 @@ export class Renderer {
     ratio: number,
     haze: boolean,
     now: number,
+    surface?: SurfaceDraw,
   ) {
     const gl = this.gl;
     const v = show.venue;
@@ -369,6 +374,7 @@ export class Renderer {
     gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_INT, 0);
     this.fixtures.use().camera(c, v, w, h);
     this.emitters.draw(show, frame, this.fixtures.program, black);
+    if (!black && surface) surface(gl, c, w, h);
     gl.disable(gl.DEPTH_TEST);
     targets.cones.bind();
     gl.clear(gl.COLOR_BUFFER_BIT);

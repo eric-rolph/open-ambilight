@@ -1,0 +1,85 @@
+import { Pass } from '../studio/gpu/gl';
+import type { Camera } from '../studio/gpu/camera';
+import type { wallFrame } from './score';
+import { study, wall } from './rig';
+import vertex from './wall.vert?raw';
+import fragment from './wall.frag?raw';
+
+type GL = WebGL2RenderingContext;
+export type Source = HTMLVideoElement | ImageBitmap;
+export type Frame = ReturnType<typeof wallFrame> & {
+  source?: Source; mix: number; mask: number; mesh: boolean;
+};
+
+const feed = `out vec2 vUV;
+void main(){
+  vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
+  gl_Position=vec4(p*2.-1.,0.,1.);
+  vUV=vec2(p.x,1.-p.y);
+}`;
+
+export class Display {
+  private pass: Pass;
+  private texture: WebGLTexture;
+  private last?: Source;
+  private lastTime = -1;
+  constructor(private gl: GL, stage = false) {
+    this.pass = new Pass(gl, 'Wall surface', stage ? vertex : feed,
+      (stage ? '#define STAGE\n' : '') + fragment);
+    this.texture = gl.createTexture()!;
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  }
+  draw(f: Frame, camera?: Camera, w = 0, h = 0) {
+    const gl = this.gl, p = this.pass.use();
+    const color = (name: string, value: string) => {
+      const rgb = parseInt(value.slice(1), 16);
+      gl.uniform3f(p.u(name), (rgb >> 16) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255);
+    };
+    color('ink', f.ink);
+    color('flare', f.flare);
+    gl.uniform3fv(p.u('stems'), f.stems);
+    p.float('seconds', f.seconds);
+    p.float('gain', f.gain / 100);
+    p.float('detail', f.detail / 100);
+    p.float('amount', f.amount / 100);
+    p.int('look', f.look);
+    p.int('maskMode', f.mask);
+    p.int('mesh', +f.mesh);
+    p.texture('media', 7, this.texture);
+    const src = f.source;
+    const video = src instanceof HTMLVideoElement ? src : undefined;
+    if (src && (!video || video.readyState >= 2)) {
+      const time = video?.currentTime ?? 0;
+      if (src !== this.last || time !== this.lastTime || video?.paused) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
+        this.last = src;
+        this.lastTime = time;
+      }
+      p.float('mediaAspect', video ? video.videoWidth / video.videoHeight : src.width / src.height);
+    } else if (!src && this.last) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      this.last = undefined;
+    }
+    p.float('sourceMix', src && this.last === src ? f.mix / 100 : 0);
+    if (camera) {
+      p.camera(camera, study, w, h);
+      gl.uniform4f(p.u('wallSize'), wall.columns, wall.rows, wall.cabinet, wall.thickness);
+      gl.uniform2f(p.u('origin'), study.height - wall.elevation - wall.rows * wall.cabinet, wall.depth);
+      gl.bindVertexArray(null);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, wall.columns * wall.rows);
+    } else {
+      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+      p.draw();
+    }
+  }
+  destroy() {
+    this.gl.deleteTexture(this.texture);
+    this.pass.destroy();
+  }
+}

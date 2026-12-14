@@ -3,7 +3,7 @@ import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
   base: './',
-  build: { rollupOptions: { input: ['index.html', 'classic.html', 'follow.html'] } },
+  build: { rollupOptions: { input: ['index.html', 'classic.html', 'follow.html', 'walls.html'] } },
   plugins: [
     tailwindcss(),
     {

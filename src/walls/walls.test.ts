@@ -1,0 +1,58 @@
+import { expect, it } from 'vitest';
+import { arrange, levels, loadScore, wallFrame, type Score } from './score';
+import { raster, rehearsal, study, wall } from './rig';
+import { validateSet } from '../studio/scenic';
+import { fxSourceX } from '../studio/fx';
+import { nightfallRecordingShow } from '../studio/nightfallRecording';
+
+it('derives a separate render-only study without changing the festival patch', () => {
+  const { show, sources } = rehearsal();
+  expect(study.height).toBeCloseTo(12.8524, 6);
+  expect(raster).toEqual([1792, 896]);
+  expect(wall.elevation + wall.cabinet * wall.rows).toBeLessThan(study.height);
+  expect(show.fixtures).toHaveLength(272);
+  expect(show.fixtures.some(f => f.kind === 'matrix')).toBe(false);
+  expect(nightfallRecordingShow().fixtures).toHaveLength(400);
+  validateSet(show.set!, show.venue);
+  const bodies = show.set!.filter(p => p.name.endsWith(' body') && p.name !== 'Hoist body');
+  expect(bodies).toHaveLength(sources.size);
+  expect([...sources.values()].some(s => s.length > 1)).toBe(true);
+  for (const clip of show.effects!) {
+    for (let i = 0; i < clip.count; i++) {
+      const x = fxSourceX(clip, i) * study.width;
+      const outlet = show.set!.find(p => p.name === clip.kind + ' outlet' &&
+        Math.abs(p.x - x) < .00001 && p.z === clip.depth * study.depth);
+      expect(outlet?.y).toBeCloseTo((1 - clip.y) * study.height);
+    }
+  }
+});
+
+it('uses the measured musical grid and deterministic, bounded instrument levels after seeks', () => {
+  const scenes = arrange();
+  expect(scenes).toHaveLength(9);
+  const first = scenes[2].time, second = scenes[6].time;
+  expect(first).toBeCloseTo(30.205, 3);
+  expect(second).toBeCloseTo(120.194, 3);
+  const hit = wallFrame(scenes, first);
+  expect(hit.gain).toBeGreaterThan(80);
+  expect(wallFrame(scenes, first - .05).gain).toBeLessThan(22);
+  expect(wallFrame(scenes, first + 1).seconds).toBeGreaterThan(0);
+  expect(wallFrame(scenes, second + 1).seconds).toBeLessThan(0);
+  expect(wallFrame(scenes, 182.72).gain).toBe(0);
+  for (let i = 0; i < 183; i++) expect(levels(i).every(x => x >= 0 && x <= 1)).toBe(true);
+  expect(wallFrame(scenes, first)).toEqual(hit);
+});
+
+it('round trips a bounded wall-only document and ignores unknown directives', () => {
+  const score: Score = { format: 'open-ambilight/walls-1', scenes: arrange(), mix: 35, mesh: true, mask: 1 };
+  score.scenes[3].flare = '#12ab34';
+  const json = JSON.stringify(score);
+  expect(loadScore({ ...JSON.parse(json), route: 'external' })).toEqual(score);
+  for (const patch of [{ time: 17 }, { speed: 9999 }, { ink: 'url(bad)' }, { look: 4 }, { amount: NaN }]) {
+    const modified = JSON.parse(json);
+    Object.assign(modified.scenes[0], patch);
+    expect(() => loadScore(modified)).toThrow();
+  }
+  expect(() => loadScore({ ...score, mask: -1 })).toThrow();
+  expect(() => loadScore({ ...score, scenes: [] })).toThrow();
+})

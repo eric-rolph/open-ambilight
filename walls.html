@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Wall Studio · Open Ambilight</title>
+    <link rel="icon" href="./studio.svg" />
+  </head>
+  <body>
+    <header>
+      <a href="./" class="brand" aria-label="Back to Open Ambilight"><img src="./studio.svg" width="30" height="30" alt="" />Open Ambilight</a>
+      <h1>Wall Studio</h1>
+      <span class="tag">Preview only</span>
+      <div class="spacer"></div>
+      <button id="open" title="Open a wall score" aria-label="Open score"><i data-icon="FolderOpen"></i><span>Open</span></button>
+      <input type="file" id="score" accept=".json" hidden />
+      <button id="save" class="solid" title="Save a JSON score without media" aria-label="Save score"><i data-icon="Download"></i><span>Save score</span></button>
+      <a class="link" href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/wall-studio.md" target="_blank" rel="noopener" aria-label="Research and plan" title="Research and plan"><i data-icon="BookOpen"></i></a>
+    </header>
+    <main>
+      <section class="monitor" aria-label="Video preview">
+        <div class="bar">
+          <div class="switch"><button id="feed" aria-pressed="true"><i data-icon="Monitor"></i>Wall</button><button id="stage" aria-pressed="false"><i data-icon="Box"></i>3D stage</button></div>
+          <div class="spacer"></div>
+          <button id="work" hidden aria-pressed="false" title="Inspect the rig under work lights">Work lights</button>
+          <button id="black" aria-pressed="false" title="Cut the wall only"><i data-icon="EyeOff"></i>Cut wall</button>
+          <button id="full" title="Fullscreen" aria-label="Fullscreen preview"><i data-icon="Maximize"></i></button>
+        </div>
+        <div id="screen">
+          <canvas id="video" aria-label="Wall feed"></canvas>
+          <div id="house" hidden><canvas id="venue" aria-label="Simulated Nightfall stage"></canvas></div>
+          <p role="status" id="status" hidden></p>
+        </div>
+        <div class="bar info">
+          <span class="dot"></span><span id="readout">1,792 × 896</span><span class="info-extra">16 × 8 cabinets</span>
+          <div class="spacer"></div>
+          <label id="maskLabel">Mask<select id="mask" aria-label="Mask"><option>Full wall</option><option>Four bands</option><option>Protect center</option></select></label>
+          <label id="seatLabel" hidden>Camera<select id="seat" aria-label="Camera"><option>Front</option><option>Left</option><option>Right</option><option>Upper seats</option><option>Close</option></select></label>
+          <label id="meshLabel" hidden><input id="mesh" type="checkbox">Open mesh</label>
+        </div>
+      </section>
+      <section class="transport" aria-label="Music and scenes">
+        <div class="bar">
+          <button id="home" title="Return to start" aria-label="Return to start"><i data-icon="SkipBack"></i></button>
+          <button id="play" title="Play or pause · Space" aria-label="Play"><i data-icon="Play"></i></button>
+          <button id="mute" title="Mute audio" aria-label="Mute audio"><i data-icon="Volume2"></i></button>
+          <b>Nightfall</b><span id="clock">0:00.0</span><span class="total">/ 3:02.7</span>
+          <div class="spacer"></div><small>Playback includes flashing lights</small>
+        </div>
+        <div class="timeline">
+          <canvas id="wave" width="2200" height="94"></canvas>
+          <input type="range" id="seek" aria-label="Song position in seconds" min="0" step=".001" max="182.72" value="0" />
+          <div id="scenes"></div>
+          <div id="cursor"></div>
+        </div>
+        <div class="bar bottom">
+          <strong>AI stem analysis</strong>
+          <span class="meter">Kick<meter min="0" max="1"></meter></span>
+          <span class="meter">Bass<meter min="0" max="1"></meter></span>
+          <span class="meter">Other<meter min="0" max="1"></meter></span>
+          <div class="spacer"></div><small>128 BPM</small>
+        </div>
+      </section>
+      <aside>
+        <div class="group">
+          <div class="bar"><h2 id="heading">01 · Dusk</h2><div class="spacer"></div><button id="reset" title="Restore this scene"><i data-icon="RotateCcw"></i>Reset</button></div>
+          <div id="looks"></div>
+          <div class="palette"><label>Palette</label><input type="color" id="ink" aria-label="Shadow color" /><div id="gradient"></div><input type="color" id="flare" aria-label="Highlight color" /></div>
+          <div id="params"></div>
+        </div>
+        <div class="group">
+          <div class="bar"><h2>Media layer</h2><div class="spacer"></div><span class="quiet">All scenes</span></div>
+          <div class="bar">
+            <button id="pick"><i data-icon="ImagePlus"></i><span>Choose image or video</span></button>
+            <button hidden id="clear" aria-label="Remove media"><i data-icon="X"></i></button>
+          </div>
+          <input id="file" type="file" hidden accept="image/png,image/jpeg,image/webp,image/avif,video/*" />
+          <div id="blend"></div>
+          <p>Files stay in this tab. Reopen your media after loading a score.</p>
+        </div>
+      </aside>
+    </main>
+    <script type="module" src="./src/walls/app.ts"></script>
+  </body>
+</html>

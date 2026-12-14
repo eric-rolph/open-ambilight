@@ -1,5 +1,9 @@
 # Open Ambilight Studio 6
 
+[Try Wall Studio](https://eric-rolph.github.io/open-ambilight/walls.html) · [Video, equipment and rigging plan](docs/wall-studio.md)
+
+Rehearse Nightfall on a simulated 16 × 8 cabinet wall. Mix a local photo or video with animated looks, edit a passage and inspect it in 3D. The experiment runs separately from device output. Playback includes flashing lights.
+
 [Play Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall) · [Play Who Else Did You Tell by Eric Rolph](https://eric-rolph.github.io/open-ambilight/?show=who-else) · [Edit the demos or render an MP4](docs/concert-demos.md)
 
 The second show contains flashing lights and simulated lasers. Start with SoundCloud, a local copy of the song or a silent preview. The two demos save changes independently.

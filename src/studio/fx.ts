@@ -34,6 +34,11 @@ export type EffectClip = {
   seed: number;
 };
 export const fxLimit = 2048;
+export function fxSourceX(f: EffectClip, i: number, count = f.count) {
+  const row = count > 1 ? (2 * i) / (count - 1) - 1 : 0;
+  return f.x + Math.min(f.x, 1 - f.x) * f.spread * row;
+}
+
 export function fxLevel(c: EffectClip, t: number) {
   const elapsed = t - c.start;
   if (!c.enabled || elapsed < 0 || elapsed >= c.duration) return 0;

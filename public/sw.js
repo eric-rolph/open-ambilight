@@ -3,7 +3,7 @@
 self.studioAssets = [];
 try { importScripts('./studio-precache.js'); } catch { /* source-only development */ }
 const CACHE_NAME = 'open-ambilight-offline-v18';
-const CORE_SHELL = ['./', './index.html', './classic.html', './follow.html', './studio.svg', './manifest.json', './assets/favicon.svg', './favicon.svg'];
+const CORE_SHELL = ['./', './index.html', './classic.html', './follow.html', './walls.html', './studio.svg', './manifest.json', './assets/favicon.svg', './favicon.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

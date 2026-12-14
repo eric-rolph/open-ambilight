@@ -1,5 +1,5 @@
 import type { Show } from '../model';
-import { fxLevel, type EffectClip } from '../fx';
+import { fxLevel, fxSourceX, type EffectClip } from '../fx';
 import type { Camera } from './camera';
 import { attributes, Pass, type Target } from './gl';
 import volumeVertex from './fxVolume.vert?raw';
@@ -63,7 +63,6 @@ export class FxPlan {
       const end = Math.round((this.seen[group] += f.count) * Math.min(1, limits[group] / demand));
       const count = end - this.counts[group];
       if (!count) continue;
-      const extent = Math.min(f.x, 1 - f.x) * f.spread;
       const rgb = Number.parseInt(f.color.slice(1), 16);
       const r = ((rgb >> 16) / 255) ** 2;
       const g = (((rgb >> 8) & 255) / 255) ** 2;
@@ -76,7 +75,7 @@ export class FxPlan {
       for (let i = 0; i < count; i++) {
         const row = count > 1 ? (2 * i) / (count - 1) - 1 : 0;
         const d = this.data;
-        d[j++] = (f.x + extent * row) * venue.width;
+        d[j++] = fxSourceX(f, i, count) * venue.width;
         d[j++] = f.y * venue.height;
         d[j++] = f.depth * venue.depth;
         d[j++] = k;
