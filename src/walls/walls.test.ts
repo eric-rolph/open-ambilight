@@ -109,3 +109,20 @@ it('saves manual flash edits and strips extra content, rejects overlapping expos
   for (const change of [{time: 2.15},{time: Infinity},{time: 4,kind: 9},{time: 6,strength: -1}])
     expect(() => loadScore({...score,events:[a,{...a,...change}]})).toThrow();
 });
+
+it('previews a wall cut without altering the show or leaving an effects override attached',()=>{
+  const wall=new DemoWall({gpu:{layer:new EventTarget()}} as unknown as Stage);
+  const festival=nightfallRecordingShow();
+  const original=structuredClone(festival.effects);
+  const edit:Score={format:'open-ambilight/walls-1',scenes:arrange(),mask:0,mix:0,mesh:false};
+  edit.scenes[2].laser='wave';
+  wall.attach(festival,32,true,edit);
+  const preview=wall.renderShow(festival);
+  expect(preview.effects?.filter(c=>c.kind==='laser')).toMatchObject([{pattern:'wave'}]);
+  expect(festival.effects).toEqual(original);
+  wall.detach();
+  expect(wall.renderShow(festival)).toBe(festival);
+  const other=whoElseShow();
+  wall.attach(other,51.5,true,edit);
+  expect(wall.renderShow(other)).toBe(other);
+});

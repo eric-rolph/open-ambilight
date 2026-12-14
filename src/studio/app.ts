@@ -433,6 +433,7 @@ function boot(study = false) {
 const history = new History(boot(), projectKey);
 let s = history.show;
 graphics.hasWall = () => !!(nightfallExample || originalExample || concertExample || home) && !!demoTrack(s);
+graphics.canEditWall = () => graphics.hasWall() && demoTrack(s) === 'recording';
 function attachNightfall(playing: boolean) {
   const scale = recordingLength / s.duration;
   const grid = s.beatSha256 === recordingHash
@@ -4492,9 +4493,9 @@ function tick(now: number) {
       if (graphics.wall !== 'off' && graphics.hasWall() && !media.active && !comparison && !director &&
         !stack && !solo && !blackout && !run && !playbacks.running && !dmx.connected && !strip.connected && !selected &&
         (audio.recordingHash === recordingHash || (audio.source === 'demo' && originalExample) || concertExample))
-        demoWall.attach(s, t, graphics.wall === 'full');
+        demoWall.attach(s, t, graphics.wall === 'full', graphics.wallEdit);
       try {
-        scene.render(s, frame, selected, blackout, moving ? now : 0);
+        scene.render(demoWall.renderShow(s), frame, selected, blackout, moving ? now : 0);
       } finally {
         demoWall.detach();
       }
