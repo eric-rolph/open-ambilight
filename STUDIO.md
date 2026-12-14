@@ -258,6 +258,8 @@ The receiver handles ArtDmx and unsynchronized, non-preview sACN data with start
 
 ## Output paths
 
+To split or mirror a patch across controllers, open **Live prep → Universe routing**. The [festival network study](https://eric-rolph.github.io/open-ambilight/?show=routes) maps 58 occupied universes to five example nodes. [Review and export the routes](docs/show-network.md) separately from your show. Use `--studio-routes routes.json` with `--studio-dmx` in place of the single-target flags below.
+
 Use the optional [DMX source address](docs/show-network.md) to bind Art-Net and sACN sender sockets to a chosen local IPv4 address. Check actual routing on the rehearsal network.
 
 [Manual haze and fog](docs/manual-atmosphere.md) is an optional local bridge function for one supported machine on an exclusive universe. It requires a separate operator hold. Atmospheric clips, lasers, plumes, flame and other effects on the visual timeline never activate equipment.

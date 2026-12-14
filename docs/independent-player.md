@@ -52,6 +52,24 @@ This path requires all fixtures enabled, a compatible lighting-only Art-Net or s
 
 Use a trusted local workstation. The desk is loopback-only. A browser session key rotates on package changes, and commands check cue and revision. Local programs and people who can open the desk on that machine can control the show. There are no separate operator roles.
 
+### Review a multi-node show
+
+For [split or mirrored universes](show-network.md), put the snapshot and `routes.json` in the player directory. Inspect both together before requesting a connection.
+
+```powershell
+node player.mjs "Show.oap" --inspect --routes routes.json > review.json
+```
+
+Check `ports` for each fixture’s channel intervals and destination outputs. Check `coverage` for gaps, mirrors, occupied counts in route order and packet count per frame. A missing universe writes the report, exits with an error and omits `reviewSha256`. Repair the plan and repeat the review.
+
+The original `sha256` identifies just the snapshot. For routed output, use the full **reviewSha256** covering both the snapshot and the ordered route plan. Start the local bridge separately with the same route file. Only after operator review, use the following form.
+
+```powershell
+node player.mjs "Show.oap" --routes routes.json --bridge http://127.0.0.1:8091 --review FULL_REVIEW_SHA256 --open
+```
+
+The player checks the bridge’s plan at GO. A mismatched or missing plan prevents lighting output. Rehearsal without a bridge needs only the snapshot. There is no network configuration inside the snapshot.
+
 ## Verify timing and recovery
 
 The supervisor targets 40 lighting frames per second. It sends the same timestamps and commands to two renderer threads and compares state and encoded bytes before publication. One surviving renderer can continue. A disagreement, both renderers lost, an expired frame or a failed link stops playback. Both renderers share the same machine and process. Loss of the supervisor, power or operating system still needs an independent fallback.
