@@ -1,15 +1,18 @@
 import { recordingGrid, recordingLength, recordingMap } from '../studio/nightfallRecording';
 
+import type { laserPatterns } from '../studio/fx';
 import { exposure, scoreFlashes, flashNames, type Flash } from '../studio/flashScore';
 export const looks = ['Eclipse', 'Arcade', 'Gold dust', 'Gravity', 'Skyline', 'Aurora'];
 export type Scene = {
+  slot?: number; inPoint?: number; pinned?: boolean; transition?: 'cut' | 'dip';
+  laser?: 'score' | 'off' | typeof laserPatterns[number];
   name: string; time: number; look: number; ink: string; flare: string;
   speed: number; detail: number; amount: number; gain: number; flash: number; power: number;
 };
 
-const map = recordingMap();
-export const flashes = scoreFlashes(map);
-const music = map.study!;
+export const nightMap = recordingMap();
+export const flashes = scoreFlashes(nightMap);
+const music = nightMap.study!;
 const beat = 60 / recordingGrid.bpm;
 const sections: [number, string, number, string, string][] = [
   [0, 'Dusk', 0, '#5858dc', '#ff9447'],
@@ -57,16 +60,20 @@ export function arrange(): Scene[] {
 export function sceneAt(scenes: Scene[], t: number) {
   return Math.max(0, scenes.findLastIndex(s => s.time <= t));
 }
-export function wallFrame(scenes: Scene[], t: number, events: Flash[] = flashes) {
-  const i = sceneAt(scenes, t), scene = scenes[i];
-  const next = scenes[i + 1];
+export function wallFrame(scenes: Scene[], t: number, events: Flash[] = flashes,
+  duration = recordingLength, stems = levels(t), hold?: Scene) {
+  const i = sceneAt(scenes, t), scene = hold ?? scenes[i];
+  const next = hold ? undefined : scenes[i + 1];
   // Withdraw briefly before the two main downbeats. Keep the returning
   // tunnel moving in the opposite direction and let the last echo decay.
-  const fall = next ? clamp((next.time - t) / (next.look === 1 ? 0.24 : 0.5)) :
-    clamp((recordingLength - t) / 2.5);
-  const rise = i && ![2, 3, 6, 7].includes(i) ? clamp((t - scene.time) / 0.5) : 1;
-  return { ...scene, seconds: (t - scene.time) * scene.speed / 100 * (i === 6 ? -1 : 1),
-    gain: scene.gain * fall * rise, stems: levels(t), photo: exposure(events, t, scene.flash, scene.power) };
+  const fall = next ? (next.transition === 'cut' ? 1 :
+    clamp((next.time - t) / Math.min(next.look === 1 ? .24 : .5, (next.time-scene.time)/2))) :
+    clamp((duration - t) / Math.min(2.5, Math.max(.05,(duration-scene.time)/2)));
+  const rise = !hold && i && scene.transition !== 'cut' && (scene.transition === 'dip' || ![2,3,6,7].includes(i)) ?
+    clamp((t - scene.time) / Math.min(.5,((next?.time ?? duration)-scene.time)/2)) : 1;
+  const reverse = scene.name === 'Firebreak';
+  return { ...scene, seconds: ((scene.inPoint ?? 0) + t - scene.time) * scene.speed / 100 * (reverse ? -1 : 1),
+    gain: scene.gain * fall * rise, stems, photo: exposure(events, t, scene.flash, scene.power) };
 }
 
 export type Score = { format: 'open-ambilight/walls-1'; scenes: Scene[]; mask: number; mix: number; mesh: boolean; blend?: number; fit?: number; events?: Flash[] };
