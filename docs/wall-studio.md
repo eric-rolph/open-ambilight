@@ -7,6 +7,35 @@
 
 Start with one complete rehearsal. A visual artist, lighting director and camera operator should be able to review the same frame, make different edits and recall it tomorrow. A home user should be able to drag a photo onto a surface, press play and change the look without opening a patch sheet.
 
+## Rehearse a video cue
+
+**Playback includes flashing lights.** [Open the source deck](https://eric-rolph.github.io/open-ambilight/walls.html?panel=sources) or [pause at the first camera hit](https://eric-rolph.github.io/open-ambilight/walls.html?panel=flashes&at=30.28). The flat feed and 3D stage share the same image. The 16 × 8 wall is a visualization. Nothing in this page controls equipment.
+
+1. Pick a section under the waveform. In **Looks**, select Eclipse, Arcade, Gold dust, Gravity, Skyline or Aurora. Tune its colors, motion, detail, music response and brightness. The palette and parameters apply to that section.
+2. Open **Sources**. Add up to six files or feeds. Select a slot to preview it silently. The slot marked PGM is the source currently on the wall. **Take** changes the media layer immediately or on the next beat or bar of the recording. A queued take waits for playback. Cancel it with the same button or seek to another time.
+3. Choose Normal, Screen, Add or Duotone. **Fill** crops, **Fit** keeps the entire picture with the generator visible in unused space, and **Mirror** reflects one half across the center. The mix applies across sections. File clips loop against song time, including after a seek. Live inputs keep their own time. **Clear wall layer** returns to the generator. Remove a feed with × to stop it.
+4. In **Flashes**, use **Next flash** to audition a marked point. Pick Photographers, Split banks, Iris or Shutter sweep to override the pattern for the section. **Fire once** previews a hit. To edit timing, pause and drag the playhead, then **Add at playhead**. Choose a cue from the list to jump to it, then **Remove here**. The flash reset restores that section’s suggested timing, pattern and power where spacing permits. The transport switch mutes the added wall flashes across the song. Other stage effects and source media can still flash.
+5. Save to JSON. Reopen the score and reconnect media explicitly. The file holds scene settings, framing, blend, mask, mix, mesh and flash edits. Files, feed names, addresses, permissions, player state and live takes stay out of it. The original score format is accepted with additional flashes disabled for older scenes. Its four generator slots now use the new artwork.
+
+### Inputs and playback
+
+The deck borrows the distinction between [live sources](https://resolume.com/support/sources), [beat-synchronized clips](https://resolume.com/support/en/7/clips) and [layer compositing](https://resolume.com/support/en/layers) from Resolume. It supports one media layer over one generated background plus the flash pass.
+
+| Source | Operation |
+| --- | --- |
+| Images and video | Add JPEG, PNG, WebP, AVIF or browser-decodable video such as MP4 and WebM. The device texture limit, 8,192 px edge and 16,777,216 pixel total apply. |
+| Web media | Use a direct HTTPS URL. Remote images need a recognized extension. Streams ending in .m3u8 use native HLS or [hls.js](https://github.com/video-dev/hls.js). The origin must allow [cross-origin video](https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/crossOrigin), including playlist and segment requests. A failed load leaves the current source in place. Losing the active feed returns to the generator. |
+| Camera and screen | Grant video permission for a camera or [choose a window or display](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getDisplayMedia). Only share content you have permission to use. Live capture continues until the source is removed, sharing ends or you leave the page. |
+| YouTube | Open a video, live link or playlist in the [standard embedded player](https://developers.google.com/youtube/player_parameters) for reference. Channel links open a route to choose a video or playlist. The [player stays intact](https://developers.google.com/youtube/terms/required-minimum-functionality). Only direct media with pixel access goes to the GPU mixer. |
+
+### What chooses the flashes
+
+Nightfall combines authored sections with precomputed HTDemucs instrument separation and measured transients. A deterministic planner ranks attacks by band and musical role. It leaves space in breakdowns, favors bright attacks on builds and gives the release priority over preceding notes. The default score has 31 hits over 182.72 seconds. Manual score edits require at least 1.3 seconds of separation. This interval covers only these cues. Screen content, manual operation and other lights require separate review.
+
+In Studio, select **Musical accents → Camera flashes** on a song with detected hits to generate editable fixture layers. Check the masks and levels before using any output. This option uses normal intensity keyframes and retains the underlying motion. It needs eligible pixels, rings, arches or spots. The regular concert direction remains available.
+
+**Verification.** Run `npm test`, `npm run build` and `npm run preview -- --port 5191`. Run `python scripts/smoke_walls.py` for scene, media, timing and persistence checks. Run `python scripts/smoke_wall_streams.py` with FFmpeg, Chrome and Playwright to serve a synthetic HLS test pattern on loopback and test a simulated camera. Five short Windows Chrome runs on AMD Radeon Graphics with Vulkan at a 1,510 × 730 stage drawing buffer produced approximately 150–165 wall draws per second. This measures submissions. Displayed frame pacing, M1 performance, live signal chains, venue output and lighting safety have not been certified.
+
 ## 1. What the evidence supports
 
 | Evidence | Consequence for this product |

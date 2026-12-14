@@ -5,6 +5,12 @@ Open the audio menu in Studio or choose a demo from the Show menu. Each link use
 1. [Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall) plays the extended 3:02.720 recording on the 400-fixture concert rig. Click the speaker to join the show at its current position. With reduced motion enabled, also press Play.
 2. [Who Else Did You Tell](https://eric-rolph.github.io/open-ambilight/?show=who-else) by Eric Rolph has **flashing strobes and simulated lasers**. It opens paused in Preview. The score has 91 cues, 400 fixtures, 22 laser clips and two short fog clips. The recording stays on [SoundCloud](https://soundcloud.com/eric-rolph-420853742/who-else-did-you-tell).
 
+## Video and flashes
+
+**These demos include flashing lights.** On the stock 3D stages, open the GPU settings and choose **Demo wall**. **Visuals only** disables the additional wall flashes. **Fixture view** shows the normal fixture rendering. Other lights, strobes and media may still flash. Reduced motion starts with the added wall flashes off.
+
+The homepage, extended and original Nightfall arrangements and Who Else Did You Tell each use their own timing. The 3D wall is a rehearsal overlay. It yields to fixture inspection, physical device connections, pixel mapping, the Director preview and console input. The 120-pixel demo keeps its strip. [Wall Studio](wall-studio.md#rehearse-a-video-cue) saves independent score files for extended Nightfall. Edits there stay separate from the Studio project.
+
 ## Nightfall
 
 The homepage opens the extended score on 48 fixtures. On the first visit after the upgrade, **Resume saved show** brings back an earlier project and its set list. **Back to Studio** returns to the new homepage. The two autosaves stay separate. Click the song title and choose **Nightfall** for the 400-fixture concert. **Use Nightfall on this rig** keeps your fixtures and fits your existing cue times to the recording. Open **Show Director** for a new score based on the 32 musical passages.
