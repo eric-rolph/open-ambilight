@@ -91,7 +91,9 @@ def run(page):
     page.click('#deleteHit')
     expect(q('#marks i')).to_have_count(count)
     page.click('#nextHit')
-    expect(q('#heading')).to_contain_text('Rise')
+    expect(q('#heading')).to_contain_text('Open water')
+    expect(q('#clock')).to_have_text('0:30.2')
+    expect(q('#hitList button').first).to_contain_text('Strobe bars')
     q('#patterns button').nth(2).click()
     q('#power').fill('48')
     page.click('#home')
@@ -142,7 +144,7 @@ def run(page):
         result.value.save_as(path)
         data = json.loads(path.read_text(encoding='utf-8'))
         assert 'test.webm' not in str(data) and data['scenes'][0]['amount'] == 23
-        assert data['blend']==2 and data['fit']==2 and data['scenes'][1]['power']==48
+        assert data['blend']==2 and data['fit']==2 and data['scenes'][2]['power']==48
         page.click('#reset')
         q('#score').set_input_files(path)
         expect(q('#amount')).to_have_value('23')

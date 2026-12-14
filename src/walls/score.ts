@@ -1,7 +1,7 @@
 import { recordingGrid, recordingLength, recordingMap } from '../studio/nightfallRecording';
 
 import type { laserPatterns } from '../studio/fx';
-import { exposure, scoreFlashes, flashNames, type Flash } from '../studio/flashScore';
+import { exposure, scoreFlashes, flashNames, shutterSweep, type Flash } from '../studio/flashScore';
 // IDs are persisted in native scores and LOOK reels. Append new entries.
 export const firstPattern = 6;
 export const looks = [
@@ -34,17 +34,22 @@ export const nightMap = recordingMap();
 // Only the wall changes its choreography. Do not alter the fixture score.
 export function wallFlashes(map: Parameters<typeof scoreFlashes>[0]) {
   let release = 0;
-  return scoreFlashes(map).map((event, i) => {
+  const accents = scoreFlashes(map).map((event, i) => {
     const downbeat = map.moments.some(m =>
       (m.scene === 'drop' || m.scene === 'finale') && m.time === event.time);
     const kind = downbeat ? [6, 7, 2, 4][release++ % 4] :
       event.kind === 3 ? [3, 7, 6, 2][i % 4] : event.kind;
     return { ...event, kind };
   });
+  // Filter after assigning patterns so the remaining hits keep their original
+  // timing and look. Explicit shutter sweeps in hand-edited scores still play.
+  return accents.filter(event => event.kind !== shutterSweep);
 }
 export const flashes = wallFlashes(nightMap);
 const music = nightMap.study!;
-const beat = 60 / recordingGrid.bpm;
+// Match the exact release times. Converting back from BPM can put the first
+// flash of a drop a fraction of a sample inside the preceding build.
+const { beat } = recordingGrid;
 const sections: [number, string, number, string, string][] = [
   [0, 'Dusk', 0, '#5858dc', '#ff9447'],
   [32, 'Rise', 2, '#9844ff', '#ffc060'],

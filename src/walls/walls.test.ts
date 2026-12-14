@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { arrange, flashes, looks, levels, loadScore, wallFrame, type Score } from './score';
-import { flashNames } from '../studio/flashScore';
+import { arrange, flashes, looks, levels, loadScore, nightMap, wallFrame, type Score } from './score';
+import { flashNames, scoreFlashes, shutterSweep } from '../studio/flashScore';
 import { festivalFace, festivalNightfall, raster, rehearsal, study, wall } from './rig';
 import { validateSet } from '../studio/scenic';
 import { fxSourceX } from '../studio/fx';
@@ -75,10 +75,25 @@ it('round trips a bounded wall-only document and ignores unknown directives', ()
   expect(() => loadScore({ ...score, scenes: [] })).toThrow();
 });
 
+it('omits automatic white sweeps from the wall while preserving explicit sweeps and other attacks', () => {
+  const scenes = arrange();
+  const fixtureHits = scoreFlashes(nightMap);
+  const sweeps = fixtureHits.filter(f => f.kind === shutterSweep);
+  expect(sweeps).toHaveLength(11);
+  expect(flashes.map(f => f.time)).toEqual(fixtureHits.filter(f => f.kind !== shutterSweep).map(f => f.time));
+  expect(flashes.some(f => f.kind === shutterSweep)).toBe(false);
+  for (const hit of sweeps) {
+    const time = hit.time + .1;
+    expect(wallFrame(scenes, time).photo).toBeUndefined();
+    expect(wallFrame(scenes, time, [hit]).photo?.kind).toBe(shutterSweep);
+  }
+});
+
 it('reserves exposure for releases and measured attacks with clean seeks and quiet breaks', () => {
   const scenes = arrange();
   for (const i of [2, 3, 6, 7]) {
     const t = scenes[i].time;
+    expect(wallFrame(scenes, t).photo?.age).toBe(0);
     expect(wallFrame(scenes, t).photo?.power).toBeCloseTo(.82);
     expect(wallFrame(scenes, t).gain).toBeGreaterThan(80);
     expect(wallFrame(scenes, t + .6).photo).toBeUndefined();

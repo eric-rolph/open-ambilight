@@ -21,7 +21,7 @@ const study = readStudy(learned, recordingHash, recordingLength);
 const pickup = 0.208725;
 const beat = 0.4686925;
 const bpm = 60 / beat;
-export const recordingGrid = { bpm, offset: pickup };
+export const recordingGrid = { bpm, offset: pickup, beat };
 const at = (n: number) => pickup + beat * n;
 const bytes = (data: string) => Uint8Array.from(atob(data), c => c.charCodeAt(0));
 const values = bytes(features.envelopes);

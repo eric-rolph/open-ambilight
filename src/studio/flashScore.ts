@@ -1,6 +1,7 @@
 import type { MusicHit, SongMap } from './songScan';
 
 export const flashNames = ['Off', 'Director', 'Photographers', 'Split banks', 'Iris', 'Shutter sweep', 'Strobe bars', 'Pixel burst'];
+export const shutterSweep = 5;
 export type Flash = { time: number; kind: number; strength: number };
 
 // Pick attacks, not a free-running oscillator. One exposure per phrase window,
@@ -36,7 +37,7 @@ export function scoreFlashes(map: Pick<SongMap, 'moments' | 'hits' | 'duration' 
         const rank = hit.strength * weight;
         if (rank > best) { best = rank; pick = hit; }
       }
-      if (pick) add(pick.time, build ? 5 : groove ? 2 : 3, Math.min(.9, .3 + .54 * best));
+      if (pick) add(pick.time, build ? shutterSweep : groove ? 2 : 3, Math.min(.9, .3 + .54 * best));
     }
   }
   return out;

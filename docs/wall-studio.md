@@ -81,7 +81,7 @@ The deck borrows the distinction between [live sources](https://resolume.com/sup
 
 ### What chooses the flashes
 
-Nightfall combines authored sections with precomputed HTDemucs instrument separation and measured transients. A deterministic planner ranks attacks by band and musical role. It leaves space in breakdowns, favors bright attacks on builds and gives the release priority over preceding notes. The default score has 31 hits over 182.72 seconds. Manual score edits require at least 1.3 seconds of separation. This interval covers only these cues. Screen content, manual operation and other lights require separate review.
+Nightfall combines authored sections with precomputed HTDemucs instrument separation and measured transients. A deterministic planner ranks attacks by band and musical role. It leaves space in breakdowns and gives the release priority over preceding notes. The default wall score has 20 hits over 182.72 seconds, starting at the first drop. **Shutter sweep** is available for manual cues only. Manual score edits require at least 1.3 seconds of separation. This interval covers only these cues. Screen content, manual operation and other lights require separate review.
 
 In Studio, select **Musical accents → Camera flashes** on a song with detected hits to generate editable fixture layers. Check the masks and levels before using any output. This option uses normal intensity keyframes and retains the underlying motion. It needs eligible pixels, rings, arches or spots. The regular concert direction remains available.
 
