@@ -1,15 +1,16 @@
 import type { Source } from './display';
-import { recordingGrid } from '../studio/nightfallRecording';
+import type { Reels } from './director';
 import { decode, nextTake, parseSource, release, validSize } from './inputs';
 
-type Clip = { name: string; source: Source };
+type Clip = { name: string; source: Source; slot: number; linked: boolean };
 const node = (id: string) => document.getElementById(id)!;
 const field = (id: string) => node(id) as HTMLInputElement;
 const button = (id: string) => node(id) as HTMLButtonElement;
 const movie = (c?: Clip) => c?.source instanceof HTMLVideoElement ? c.source : undefined;
 
-export function createDeck(song: HTMLAudioElement, maxEdge: number, update: (take?: boolean) => void,
-  message: (text: string) => void) {
+export function createDeck(song: HTMLAudioElement, maxEdge: number, update: () => void,
+  message: (text: string) => void, grid: () => { offset:number; bpm:number },
+  take: (slot:number, at:number) => void, resume: () => void) {
   const slots: Clip[] = [];
   let program: Clip | undefined, preview: Clip | undefined;
   let queued: { clip: Clip; at: number } | undefined;
@@ -17,15 +18,16 @@ export function createDeck(song: HTMLAudioElement, maxEdge: number, update: (tak
   const monitor = node('monitor');
   const player = node('player') as HTMLIFrameElement;
 
-  function render(take = false) {
+  let offset = 0;
+  function render() {
     const clips = node('clips');
     clips.replaceChildren();
-    slots.forEach((clip, i) => {
+    slots.forEach((clip) => {
       const pick = document.createElement('button');
       const flag = document.createElement('b'), label = document.createElement('span');
-      flag.textContent = clip === program ? 'PGM' : clip === queued?.clip ? 'CUE' : '0' + (i+1);
+      flag.textContent = clip === program ? 'PGM' : clip === queued?.clip ? 'CUE' : '0' + clip.slot;
       label.textContent = clip.name;
-      pick.title = clip.name;
+      pick.title = 'Slot ' + clip.slot + ' · ' + clip.name;
       pick.setAttribute('aria-pressed', String(clip === preview));
       pick.append(flag, label);
       pick.onclick = () => { preview = clip; render(); };
@@ -51,7 +53,7 @@ export function createDeck(song: HTMLAudioElement, maxEdge: number, update: (tak
       monitor.append(c);
     } else if (preview) monitor.append(preview.source);
     sync(true);
-    update(take);
+    update();
   }
   function remove(clip: Clip) {
     const i = slots.indexOf(clip);
@@ -71,9 +73,10 @@ export function createDeck(song: HTMLAudioElement, maxEdge: number, update: (tak
   function sync(seek = false) {
     const t = song.currentTime;
     if (queued && !song.paused && t >= queued.at) {
-      program = queued.clip;
+      const { clip, at } = queued;
       queued = undefined;
-      render(true);
+      take(clip.slot, at);
+      render();
       return;
     }
     for (const clip of slots) {
@@ -85,7 +88,7 @@ export function createDeck(song: HTMLAudioElement, maxEdge: number, update: (tak
       const running = live || (on ? !song.paused : cue);
       if (!running && !v.paused) v.pause();
       if (on && !live) {
-        const target = t % v.duration;
+        const target = ((t + offset) % v.duration + v.duration) % v.duration;
         if (Number.isFinite(target) && (seek || !v.seeking && Math.abs(v.currentTime - target) > .18))
           v.currentTime = target;
       }
@@ -138,7 +141,8 @@ export function createDeck(song: HTMLAudioElement, maxEdge: number, update: (tak
         const source = await decode(src, maxEdge, aborter.signal);
         if (revision !== id) { release(source); return; }
         const name = item instanceof File ? item.name : net?.name ?? (item === 'screen' ? 'Screen share' : 'Camera');
-        const clip = { name, source };
+        const slot = [1,2,3,4,5,6].find(n=>!slots.some(c=>c.slot===n))!;
+        const clip = { name, source, slot, linked:false };
         if (source instanceof HTMLVideoElement) {
           source.onseeked = () => { if (clip === program) update(); };
           source.onerror = () => failure(clip);
@@ -175,21 +179,54 @@ export function createDeck(song: HTMLAudioElement, maxEdge: number, update: (tak
   node('connect').onsubmit = e => { e.preventDefault(); void add(['url']); };
   node('closeYT').onclick = closeReference;
   node('clear').onclick = () => { if (preview) remove(preview); };
-  node('return').onclick = () => { queued = program = undefined; render(); };
+  node('return').onclick = () => { queued = undefined; resume(); render(); };
   node('take').onclick = () => {
     if (queued) { queued = undefined; render(); return; }
     if (!preview || preview === program) return;
     const beats = Number(field('snap').value);
     if (beats) {
-      const at = nextTake(song.currentTime, recordingGrid.offset, recordingGrid.bpm, beats);
+      const at = nextTake(song.currentTime, grid().offset, grid().bpm, beats);
       if (at >= song.duration) { message('No more beats. Select Now.'); return; }
       queued = { clip: preview, at };
-    } else program = preview;
-    render(!beats);
+    } else take(preview.slot, song.currentTime);
+    render();
   };
   window.addEventListener('pagehide', clear);
   return {
-    clear, sync, get source() { return program?.source; },
+    clear, sync,
+    items: () => slots.map(({slot,name,linked})=>({slot,name,linked})),
+    link(slot:number) {
+      const c=slots.find(c=>c.slot===slot);
+      if (!c) throw Error('Add the media to Sources first.');
+      c.linked=true;
+    },
+    follow(slot:number, shift:number, live=false) {
+      const next=slots.find(c=>c.slot===slot && (live || c.linked));
+      if(program===next && (!next || shift===offset)) return;
+      program=next;
+      offset=shift;
+      render();
+    },
+    reels(): Reels {
+      const ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true})!;
+      ctx.canvas.width=16;
+      ctx.canvas.height=9;
+      return slots.flatMap(({source,slot})=>{
+        if (source instanceof HTMLVideoElement && !source.loop) return [];
+        ctx.clearRect(0,0,16,9);
+        ctx.drawImage(source,0,0,16,9);
+        const pixels=ctx.getImageData(0,0,16,9).data;
+        let brightness=0, color=0;
+        for(let i=0;i<pixels.length;i+=4){
+          const r=pixels[i],g=pixels[i+1],b=pixels[i+2];
+          brightness+=.213*r+.715*g+.072*b;
+          color+=Math.max(r,g,b)-Math.min(r,g,b);
+        }
+        const scale=255*16*9;
+        return [{slot,brightness:brightness/scale,color:color/scale,moving:source instanceof HTMLVideoElement}];
+      });
+    },
+    get source() { return program?.source; },
     get live() { return movie(program)?.loop === false; },
     cancel() { if (queued) { queued = undefined; render(); } },
 

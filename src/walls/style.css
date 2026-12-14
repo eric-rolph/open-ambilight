@@ -206,3 +206,85 @@ button:disabled { opacity:.45; cursor:default }
 .cueEditor button { flex:1; font-size:12px; padding-inline:3px }
 #hitList { display:grid; gap:1px; margin-top:8px }
 #hitList button { justify-content:flex-start; min-height:26px; text-align:left; font-size:12px; font-variant-numeric:tabular-nums; color:var(--accent) }
+
+/* The transport stays available while the inspector scrolls. */
+main { grid-template-columns:minmax(0,1fr) clamp(340px,27vw,408px) }
+#trackName, #cueName { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#trackName { max-width:24% }
+#play, #clock, #home, #mute { flex-shrink:0 }
+.liveBar,.brief { display:flex; align-items:center; gap:8px }
+.liveBar { padding:3px 0 6px; border-top:1px solid var(--line); padding-top:8px }
+.liveBar button { font-size:12px; padding:4px 10px }
+#modeHint { color:var(--mint); font-size:12px }
+#go { font-weight:700; letter-spacing:.06em }
+#go svg,.tabs svg,#directPanel svg { width:14px; height:14px }
+#live[aria-pressed=true] { background:var(--mint); color:#102021 }
+#record span { width:7px; height:7px; border-radius:50%; background:#ff788b }
+#record[aria-pressed=true] { background:#982e49; color:white }
+#record[aria-pressed=true] span { background:white }
+.liveBar:has(#record[aria-pressed=true]) #modeHint { color:#ff97ab }
+#undo,#redo { padding-inline:5px }
+#scenes { overflow:hidden; gap:0 }
+#scenes button { border:none; box-shadow:inset -1px 0 #17181d }
+#scenes button[aria-pressed=true], #scenes button:hover { box-shadow:inset 0 0 0 2px var(--accent) }
+.tabs { gap:3px; padding-inline:10px }
+.tabs button { padding-inline:5px; gap:5px; font-size:12px }
+#directPanel .bar { min-height:46px; gap:5px }
+#directPanel button { font-size:12px; min-height:30px; gap:6px }
+.brief>* { flex:1; min-width:0; min-height:34px }
+#mediaOption { margin-top:12px; font-size:12px }
+#mediaOption input { margin:0 }
+#draftHint { margin-top:5px; font-size:11px }
+#edl { color:var(--mint); padding-inline:3px }
+#decisions { background:#17181e; overflow:auto; scrollbar-width:thin; max-height:clamp(148px,24vh,280px);
+  position:relative; border-radius:6px; border:1px solid var(--line); scrollbar-color:#565968 transparent }
+#decisions button { display:grid; grid-template-columns:5px 48px minmax(0,1fr) auto 10px; text-align:left;
+  width:100%; padding:6px 9px; border-radius:0; border-bottom:1px solid #292b32 }
+#decisions button:last-child { border-bottom:0 }
+#decisions button[aria-pressed=true] { background:#39362b; color:var(--accent) }
+#decisions button:focus-visible { outline-offset:-2px }
+#decisions span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+#decisions time { font-size:11px; font-variant-numeric:tabular-nums; color:var(--sub) }
+#decisions i { height:19px; border-radius:2px }
+#decisions b { color:var(--mint); font-size:10px }
+#decisions small { font-size:11px }
+.editTop { margin-top:5px }
+.editTop button { padding-inline:6px; flex-shrink:0 }
+#pin[aria-pressed=true] { color:var(--mint) }
+#pin[aria-pressed=true] svg { fill:var(--mint) }
+#directPanel #evidence { margin:0 0 12px; text-transform:capitalize; color:var(--mint); font-size:11px }
+.fields { display:grid; grid-template-columns:1fr 1fr; gap:10px 12px }
+.fields label { display:grid; font-size:11px; gap:5px; color:var(--sub); min-width:0 }
+.fields input, .fields select { width:100%; min-width:0; font:12px Inter; color:#ececf3; height:32px }
+.fields input { background:#17181e; border:1px solid #393b45; padding:6px; border-radius:5px; cursor:text; font-variant-numeric:tabular-nums }
+.fields input:disabled { opacity:.55 }
+.wide { grid-column:1/-1 }
+@media (max-width:1050px){
+  #modeHint { font-size:11px }
+  .liveBar { flex-wrap:wrap; gap:4px }
+  .liveBar button { padding-inline:8px }
+  #music span,.info-extra,.transport small { display:none }
+  main { grid-template-columns:minmax(0,1fr) 316px }
+  #flashStatus span { display:none }
+}
+@media(max-width:800px){
+  header .tag, header .link { display:none }
+  #modeHint { order:5; flex-basis:100%; margin:2px 4px 0 }
+  .liveBar button { padding-inline:7px }
+  .transport .bar:first-child small { display:none }
+  #trackName { max-width:21% }
+  #decisions { max-height:205px }
+  #nightfall { font-size:11px; padding:2px }
+}
+@media(max-width:520px){
+  .transport .bar:first-child { gap:3px }
+  .transport b { margin:0 2px }
+  .total { display:none }
+  #trackName { font-size:12px }
+  #flashStatus { margin-left:auto }
+  .liveBar button { padding-inline:5px; gap:5px }
+  .liveBar { gap:2px }
+  #music, #open, #save { padding-inline:6px }
+  .tabs button { padding-inline:3px }
+  #directPanel { padding-bottom:36px }
+}

@@ -71,7 +71,7 @@ export class PreviewPanel {
       ${field('Preview quality', select('preview.quality', modes, v.quality, 'Preview quality'))}
       ${this.hasWall() ? field('Demo wall', select('preview.wall', {
         full: 'Visuals + wall flashes', steady: 'Visuals only', off: 'Fixture view',
-      }, this.wall, 'Demo wall')) + '<small><a href="./walls.html" target="_blank" rel="noopener">Mix sources in Wall Studio ↗</a></small>' : ''}
+      }, this.wall, 'Demo wall')) + '<small><a href="./walls.html" target="_blank" rel="noopener">Direct video and lasers in Wall Studio ↗</a></small>' : ''}
       <small id="gpu-status">${esc(g.details)}</small>
       <div class="preview-controls" ${!g.active ? 'hidden' : ''}>
         ${range('preview.room', v.room, 'Venue ambient light')}

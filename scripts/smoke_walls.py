@@ -64,6 +64,7 @@ def run(page):
         assert int(q('#gain').input_value()) > 0
     page.click('#home')
     expect(q('#heading')).to_contain_text('Dusk')
+    page.click('#looksTab')
     for i in range(6):
         q('#looks button').nth(i).click()
         expect(q('#looks button').nth(i)).to_have_attribute('aria-pressed', 'true')

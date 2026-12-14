@@ -12,8 +12,11 @@
       <h1>Wall Studio</h1>
       <span class="tag">Preview only</span>
       <div class="spacer"></div>
+      <button id="music" title="Analyze local music and start a new score" aria-label="Load music"><i data-icon="Music"></i><span>Load music</span></button>
+      <input type="file" id="audioFile" accept="audio/*" hidden />
+      <button id="nightfall" hidden>Nightfall</button>
       <button id="open" title="Open a wall score" aria-label="Open score"><i data-icon="FolderOpen"></i><span>Open</span></button>
-      <input type="file" id="score" accept=".json" hidden />
+      <input type="file" id="score" accept=".json,.edl" hidden />
       <button id="save" class="solid" title="Save a JSON score without media" aria-label="Save score"><i data-icon="Download"></i><span>Save score</span></button>
       <a class="link" href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/wall-studio.md" target="_blank" rel="noopener" aria-label="Research and plan" title="Research and plan"><i data-icon="BookOpen"></i></a>
     </header>
@@ -44,8 +47,20 @@
           <button id="home" title="Return to start" aria-label="Return to start"><i data-icon="SkipBack"></i></button>
           <button id="play" title="Play or pause · Space" aria-label="Play"><i data-icon="Play"></i></button>
           <button id="mute" title="Mute audio" aria-label="Mute audio"><i data-icon="Volume2"></i></button>
-          <b>Nightfall</b><span id="clock">0:00.0</span><span class="total">/ 3:02.7</span>
+          <b id="trackName">Nightfall</b><span id="clock">0:00.0</span><span class="total" id="length">/ 3:02.7</span>
           <div class="spacer"></div><button id="flashStatus" title="Toggle wall flashes"><i data-icon="Zap"></i><span>Wall flashes</span></button><small>Flashing lights</small>
+        </div>
+        <div class="liveBar">
+          <div class="switch" aria-label="Playback mode">
+            <button id="script" aria-pressed="true" title="Follow the song clock and cancel any queued take">Script</button>
+            <button id="live" aria-pressed="false" title="Hold the current look and take cues by hand">Live</button>
+            <button id="record" aria-pressed="false" title="Write upcoming takes to the decision list"><span></span>Record</button>
+          </div>
+          <button class="solid" id="go" title="Take the next cue without seeking">GO <i data-icon="SkipForward"></i></button>
+          <span id="modeHint" role="status">Following song</span>
+          <div class="spacer"></div>
+          <button id="undo" title="Undo · Ctrl Z" aria-label="Undo"><i data-icon="Undo2"></i></button>
+          <button id="redo" title="Redo · Ctrl Shift Z" aria-label="Redo"><i data-icon="Redo2"></i></button>
         </div>
         <div class="timeline">
           <div id="marks" aria-hidden="true"></div>
@@ -55,27 +70,61 @@
           <div id="cursor"></div>
         </div>
         <div class="bar bottom">
-          <strong>AI stem analysis</strong>
+          <strong id="analysis">AI stem analysis</strong>
           <span class="meter">Kick<meter min="0" max="1"></meter></span>
           <span class="meter">Bass<meter min="0" max="1"></meter></span>
           <span class="meter">Other<meter min="0" max="1"></meter></span>
-          <div class="spacer"></div><small>128 BPM</small>
+          <div class="spacer"></div><small id="bpm">128 BPM</small>
         </div>
       </section>
       <aside>
         <nav class="tabs" aria-label="Wall controls">
-          <button id="looksTab" aria-pressed="true">Looks</button>
+          <button id="directTab" aria-pressed="true"><i data-icon="Sparkles"></i>Director</button>
+          <button id="looksTab" aria-pressed="false">Looks</button>
           <button id="sourcesTab" aria-pressed="false">Sources</button>
           <button id="flashTab" aria-pressed="false">Flashes</button>
         </nav>
-        <div class="group" id="looksPanel">
+        <div class="group" id="directPanel">
+          <div class="bar"><h2>AI director</h2><div class="spacer"></div><span class="tag">Local</span></div>
+          <div class="brief">
+            <select id="brief" aria-label="Creative direction">
+              <option value="concert">Concert</option><option value="cinema">Cinematic</option><option value="club">Club</option>
+            </select>
+            <button class="primary" id="draft"><i data-icon="Sparkles"></i>Redraft</button>
+          </div>
+          <label id="mediaOption"><input type="checkbox" id="useMedia">Include deck clips</label>
+          <p id="draftHint">Pins protect your edits and guide similar cues.</p>
+          <div class="bar"><h2>Decision list</h2><span class="quiet" id="cueTotal"></span><div class="spacer"></div>
+            <button id="edl" title="Export cuts at 30 fps non-drop"><i data-icon="Download"></i>EDL</button>
+          </div>
+          <div id="decisions" aria-label="Video cues"></div>
+          <div class="bar editTop">
+            <h2 id="cueName"></h2><div class="spacer"></div>
+            <button id="pin" aria-pressed="false"><i data-icon="Pin"></i><span>Pin</span></button>
+            <button id="retry" class="solid" title="Try a different look just here"><i data-icon="Shuffle"></i>Retry</button>
+          </div>
+          <p id="evidence"></p>
+          <div class="fields">
+            <label>Start · s<input id="start" type="number" min="0" step="0.01"></label>
+            <label>Source in · s<input id="inPoint" type="number" min="0" max="86400" step="0.01"></label>
+            <label class="wide">Wall source<select id="route"></select></label>
+            <label>Transition<select id="transition"><option value="cut">Cut</option><option value="dip">Dip to black</option></select></label>
+            <label>3D lasers<select id="laser"><option value="score">Stage score</option><option value="off">Off</option></select></label>
+          </div>
+          <div class="bar cueEditor">
+            <button id="split" class="solid"><i data-icon="Scissors"></i>Split here</button>
+            <button id="removeCue" title="Extend the previous cue through this one">Delete cue</button>
+          </div>
+          <p>Change colors and motion in Looks. Switch to 3D stage to see lasers. Save score keeps the full edit. EDL saves cuts only.</p>
+        </div>
+        <div class="group" id="looksPanel" hidden>
           <div class="bar"><h2 id="heading">01 · Dusk</h2><div class="spacer"></div><button id="reset" title="Restore this scene"><i data-icon="RotateCcw"></i>Reset</button></div>
           <div id="looks"></div>
           <div class="palette"><label>Palette</label><input type="color" id="ink" aria-label="Shadow color" /><div id="gradient"></div><input type="color" id="flare" aria-label="Highlight color" /></div>
           <div id="params"></div>
         </div>
         <div class="group" id="sourcesPanel" hidden>
-          <div class="bar"><h2>Source deck</h2><div class="spacer"></div><button id="return" disabled>Clear wall layer</button></div>
+          <div class="bar"><h2>Source deck</h2><div class="spacer"></div><button id="return" disabled>Follow script</button></div>
           <div id="onair" class="feedLabel">Generator on wall</div>
           <div id="audition" hidden>
             <div id="monitor"></div>
@@ -105,7 +154,7 @@
             <select id="composite" aria-label="Blend mode"><option>Normal</option><option>Screen</option><option>Add</option><option>Duotone</option></select>
             <select id="fit" aria-label="Framing"><option>Fill</option><option>Fit</option><option>Mirror</option></select>
           </div>
-          <p>Take sends the selected source to the preview wall. Clips loop with Nightfall. Live feeds stay connected until removed with ×. Scores exclude all media and links.</p>
+          <p>Take sends the selected source to the preview wall. Script returns to the song clock. Record writes takes into the list. Clips loop from their source in point. Live feeds stay connected until removed with ×. Scores exclude all media and links.</p>
           <button hidden id="stopAll" class="solid">Remove all &amp; stop feeds</button>
         </div>
         <div class="group" id="flashPanel" hidden>
@@ -118,7 +167,7 @@
           <div class="bar cueEditor"><button class="solid" id="insertHit">Add at playhead</button><button class="solid" id="deleteHit">Remove here</button></div>
           <p id="cueCount"></p>
           <div id="hitList" aria-label="Scene flash cues"></div>
-          <p>Director follows the separated instruments and song sections. Choose a pattern to override its choice in this scene. Fire once auditions without recording. Pause and scrub to add a cue or select one below to remove it.</p>
+          <p>Director follows musical hits and song sections. Choose a pattern to override its choice in this scene. Fire once auditions without recording. Pause and scrub to add a cue or select one below to remove it.</p>
           <p>Other stage lights and imported footage can still flash.</p>
         </div>
       </aside>

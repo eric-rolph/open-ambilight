@@ -1,19 +1,24 @@
 import './style.css';
 import { createElement, Volume2, VolumeX, FolderOpen, Download, BookOpen, Monitor, Box, EyeOff,
-  Maximize, SkipBack, Play, Pause, RotateCcw, ImagePlus, Camera, Zap, X } from 'lucide';
+  Maximize, SkipBack, Play, Pause, RotateCcw, ImagePlus, Camera, Zap, X, Pin, Music, Undo2, Redo2, Sparkles, Shuffle, Scissors, SkipForward } from 'lucide';
 import { Stage } from '../studio/stage';
 import { ShowEngine } from '../studio/engine';
 import { cueAt } from '../studio/model';
 import { cueDuration } from '../studio/transition';
 import { cameraAngles } from '../studio/gpu/camera';
 import { defaults } from '../studio/gpu/quality';
-import { recordingLength, recordingPeaks, recordingAnalysis } from '../studio/nightfallRecording';
+import { recordingAnalysis } from '../studio/nightfallRecording';
 import track from '../studio/nightfall-extended.mp3?url';
-import { rehearsal, raster } from './rig';
-import { arrange, flashes, sceneAt, wallFrame, looks, loadScore, type Score } from './score';
+import { raster } from './rig';
+import { arrange, flashes, sceneAt, wallFrame, looks, type Score, type Scene } from './score';
 import { Display, type Frame } from './display';
 import { createDeck } from './deck';
-import { flashNames } from '../studio/flashScore';
+import { Session } from './session';
+import { analyze, analysisAt, venue, effectsFor, demo } from './music';
+import { draft, explain, type Track, type Brief } from './director';
+import { insert, retime, endOf, saveList, loadList, cmx, readCmx } from './edl';
+import { laserPatterns } from '../studio/fx';
+import { flashNames, scoreFlashes } from '../studio/flashScore';
 
 const el = (id: string) => document.getElementById(id)!;
 const input = (id: string) => el(id) as HTMLInputElement;
@@ -21,7 +26,7 @@ const canvas = (id: string) => el(id) as HTMLCanvasElement;
 const select = (id: string) => el(id) as HTMLSelectElement;
 const pressed = (b: Element, yes: boolean) => b.setAttribute('aria-pressed', String(yes));
 const icons = { Volume2, FolderOpen, Download, BookOpen, Monitor, Box, EyeOff, Maximize,
-  SkipBack, Play, RotateCcw, ImagePlus, Camera, Zap, X };
+  SkipBack, Play, RotateCcw, ImagePlus, Camera, Zap, X, Pin, Music, Undo2, Redo2, Sparkles, Shuffle, Scissors, SkipForward };
 document.querySelectorAll<HTMLElement>('[data-icon]').forEach(i =>
   i.replaceWith(createElement(icons[i.dataset.icon as keyof typeof icons])));
 let timer = 0;
@@ -31,14 +36,19 @@ function message(text: string, sticky = false) {
   el('status').hidden = false;
   if (!sticky) timer = window.setTimeout(() => el('status').hidden = true, 4200);
 }
-const length = recordingLength;
 const clock = (t: number) => Math.floor(t / 60) + ':' + (Math.floor(t * 10) % 600 / 10).toFixed(1).padStart(4, '0');
 const rangeKeys = ['speed', 'detail', 'amount', 'gain', 'power'] as const;
 type Key = typeof rangeKeys[number] | 'mix';
 
 function run(gl: WebGL2RenderingContext) {
-  const { show } = rehearsal();
   const song = new Audio(track);
+  let session=new Session(demo);
+  let {score,length}=session;
+  let music=demo;
+  let automatic=flashes;
+  let show=venue(music);
+  let base=show.effects??[];
+  let variant=0;
   const stage = new Stage(canvas('venue'), invalidate);
   const engine = new ShowEngine();
   engine.prepare(show.fixtures);
@@ -47,16 +57,26 @@ function run(gl: WebGL2RenderingContext) {
   const video = canvas('video');
   const maxEdge = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE));
   const original = arrange();
-  let score: Score = { format: 'open-ambilight/walls-1', scenes: arrange(), mesh: false, mask: 0, mix: 0 };
   let scene = 0, cut = false, stageView = false, pending = 0;
   let work = false;
   let flat = new Display(gl), surface: Display | undefined, current: Frame;
-  const deck = createDeck(song, maxEdge, take => {
-    if (take && !score.mix) score.mix = 100;
+  let sources='';
+  const deck = createDeck(song, maxEdge, () => {
     input('mix').disabled = !deck.source;
-    setRange('mix', score.mix);
+    const inventory=JSON.stringify(deck.items());
+    if(sources!==inventory){
+      sources=inventory;
+      if(session.manualSource && !deck.items().some(c=>c.slot===session.active(song.currentTime).slot))
+        session.modeTo('script',song.currentTime);
+      refresh();
+    }
     invalidate();
-  }, message);
+  }, message, ()=>music.map, (slot,at)=>attempt(()=>{
+    session.take(session.index(at),at,slot);
+    if(session.mode==='record') deck.link(slot);
+    if(!score.mix) score.mix=100;
+    refresh();
+  }), ()=>mode('script'));
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let enabled = !reduced.matches, manual = -Infinity, lastShot = -Infinity;
   let previousHit = -1;
@@ -74,11 +94,14 @@ function run(gl: WebGL2RenderingContext) {
   function draw(now: number) {
     pending = 0;
     const t = Math.min(length, song.currentTime);
-    const next = sceneAt(score.scenes, t);
+    const next = session.index(t);
     if (next !== scene) { scene = next; refresh(); }
     deck.sync();
+    const active=session.active(t);
+    deck.follow(active.slot??0,(active.inPoint??0)-active.time,session.manualSource);
+    const bands=music===demo?undefined:analysisAt(music.map,t);
     const { mask, mix, mesh, blend, fit } = score;
-    current = { ...wallFrame(score.scenes, t, score.events), source: deck.source, mask, mix, mesh, blend, fit };
+    current = { ...wallFrame(score.scenes, t, timeline(),length,bands?.stems,session.mode==='live'?active:undefined), source: deck.source, mask, mix, mesh, blend, fit };
     const age = Math.max(0, (now - manual) / 1000);
     if (current.photo?.seed !== suppress) suppress = -1;
     if (!enabled || cut || work) current.photo = undefined;
@@ -101,7 +124,7 @@ function run(gl: WebGL2RenderingContext) {
       const frame = engine.render({ show, cue, previous, time: t, cueAge: age,
         previousAge: previous ? t - previous.time : undefined, motionTime: t,
         mix: previous && fade ? Math.min(1, age / fade) : 1,
-        audio: recordingAnalysis(t, 1), blackout: work });
+        audio: bands?.audio??recordingAnalysis(t, 1), blackout: work });
       stage.render(show, work ? { ...frame, fxTime: undefined } : frame, '', false, now);
       if (!stage.gpu.active && canvas('venue').clientWidth) {
         toggle(false);
@@ -156,8 +179,8 @@ function run(gl: WebGL2RenderingContext) {
     stage.elevation = Math.max(1, Math.min(45, stage.elevation + e.movementY * .19));
     invalidate();
   };
-  input('mesh').onchange = () => { score.mesh = input('mesh').checked; invalidate(); };
-  select('mask').onchange = () => { score.mask = select('mask').selectedIndex; invalidate(); };
+  input('mesh').onchange = () => { edit(()=>{score.mesh=input('mesh').checked;}); };
+  select('mask').onchange = () => { edit(()=>{score.mask=select('mask').selectedIndex;}); };
 
   function seek(t: number) {
     manual = -Infinity;
@@ -170,7 +193,7 @@ function run(gl: WebGL2RenderingContext) {
   input('seek').oninput = () => seek(input('seek').valueAsNumber);
   el('home').onclick = () => seek(0);
   function play() {
-    if (song.paused) void song.play().catch(() => message('Could not start Nightfall. Check audio playback.'));
+    if (song.paused) void song.play().catch(() => message('Could not start the song. Check audio playback.'));
     else song.pause();
   }
   song.onplay = song.onpause = () => {
@@ -180,7 +203,7 @@ function run(gl: WebGL2RenderingContext) {
     invalidate();
   };
   song.onseeked = invalidate;
-  song.onerror = () => message('Nightfall is unavailable. Reload when online.', true);
+  song.onerror = () => message('Song unavailable. Reload or choose another track.', true);
   el('play').onclick = play;
   el('mute').onclick = () => {
     song.muted = !song.muted;
@@ -189,29 +212,184 @@ function run(gl: WebGL2RenderingContext) {
     el('mute').setAttribute('aria-label', el('mute').title);
   };
   document.onkeydown = e => {
+    if ((e.metaKey||e.ctrlKey) && e.code==='KeyZ' && !(e.target as Element)?.closest('input')) {
+      e.preventDefault();
+      history(e.shiftKey);
+    }
     if (e.code === 'Space' && !e.repeat && !(e.target as Element)?.closest('button,input,select,a')) {
       e.preventDefault();
       play();
     }
   };
-  const wave = canvas('wave').getContext('2d')!;
-  const peaks = recordingPeaks();
-  wave.fillStyle = '#9298b4';
-  for (let x = 0; x < 2200; x += 4) {
-    const y = 2 + 44 * peaks[Math.floor(x * peaks.length / 2200)];
-    wave.fillRect(x, 47 - y, 2.7, 2 * y);
+  function waveform(){
+    const wave = canvas('wave').getContext('2d')!;
+    const {peaks}=music;
+    wave.clearRect(0,0,2200,94);
+    wave.fillStyle = '#9298b4';
+    for (let x = 0; x < 2200; x += 4) {
+      const y = 2 + 44 * peaks[Math.floor(x * peaks.length / 2200)];
+      wave.fillRect(x, 47 - y, 2.7, 2 * y);
+    }
+    input('seek').max=String(length);
+    el('length').textContent='/ '+clock(length);
+    el('analysis').textContent=music===demo?'AI stem analysis':'Band analysis';
+    el('bpm').textContent=Math.round(music.map.bpm)+' BPM';
   }
-  const blocks = score.scenes.map((s, i) => {
-    const b = document.createElement('button');
-    b.textContent = s.name;
-    b.dataset.number = String(i + 1);
-    b.style.flexGrow = String((score.scenes[i + 1]?.time ?? length) - s.time);
-    b.title = clock(s.time) + ' · ' + s.name;
-    // Show the settled look when auditioning a fade on a stopped transport.
-    b.onclick = () => seek(s.time + (song.paused && i && score.scenes[i].look !== 1 ? .5 : .001));
-    el('scenes').append(b);
-    return b;
-  });
+  function audition(i:number) {
+    const item=score.scenes[i];
+    if (session.mode!=='script') return attempt(()=>{
+      deck.cancel();
+      session.take(i,song.currentTime);
+      refresh();
+    });
+    const span=endOf(score.scenes,i,length)-item.time;
+    seek(item.time+Math.min(span*.45,song.paused && i && item.transition!=='cut'?.5:.001));
+  }
+  const number=(n:number)=>String(n+1).padStart(2,'0');
+  function list() {
+    const rows=el('decisions'), blocks=el('scenes');
+    if(rows.children.length!==score.scenes.length){
+      rows.replaceChildren();
+      blocks.replaceChildren();
+      score.scenes.forEach((_,i)=>{
+        const b=document.createElement('button');
+        b.dataset.number=number(i);
+        const row=document.createElement('button');
+        row.innerHTML='<i></i><time></time><span></span><small></small><b></b>';
+        row.onclick=b.onclick=()=>audition(i);
+        rows.append(row);
+        blocks.append(b);
+      });
+    }
+    const items=deck.items();
+    score.scenes.forEach((item,i)=>{
+      const b=blocks.children[i] as HTMLButtonElement;
+      const row=rows.children[i] as HTMLButtonElement;
+      b.style.flexGrow=String(endOf(score.scenes,i,length)-item.time);
+      b.textContent=item.name;
+      b.title=clock(item.time)+' · '+item.name;
+      b.style.setProperty('--bg',`linear-gradient(125deg,${item.ink}87,${item.flare}66)`);
+      pressed(b,scene===i);
+      pressed(row,scene===i);
+      row.title=b.title;
+      row.querySelector('i')!.style.background=`linear-gradient(160deg,${item.ink},${item.flare})`;
+      row.querySelector('time')!.textContent=clock(item.time);
+      row.querySelector('span')!.textContent=item.name;
+      const linked=items.find(c=>c.linked && c.slot===item.slot);
+      row.querySelector('small')!.textContent=item.slot?(linked?'Slot ':'Offline ')+item.slot:looks[item.look];
+      row.querySelector('b')!.textContent=item.pinned?'◆':'';
+      row.setAttribute('aria-label',b.title+' · '+row.querySelector('small')!.textContent+(item.pinned?' · pinned':''));
+      if(i===scene && !rows.matches(':hover')){
+        const y=row.offsetTop;
+        if(y<rows.scrollTop || y+row.offsetHeight>rows.scrollTop+rows.clientHeight)
+          rows.scrollTop=y-row.offsetHeight;
+      }
+    });
+    el('cueTotal').textContent=String(score.scenes.length);
+  }
+  function attempt(action:()=>void){
+    try{ action(); }
+    catch(e){ message(e instanceof Error?e.message:'Could not make that edit.'); refresh(); }
+  }
+  function mode(which:Session['mode']){
+    deck.cancel();
+    session.modeTo(which,song.currentTime);
+    refresh();
+  }
+  for(const k of ['script','live','record'] as const)
+    el(k).onclick=()=>mode(session.mode===k?'script':k);
+  el('go').onclick=()=>attempt(()=>{deck.cancel();session.go(song.currentTime);refresh();});
+  function history(redo:boolean){
+    const time=session.restore(song.currentTime,redo);
+    if(time===undefined) return;
+    score=session.score;
+    deck.cancel();
+    if(song.paused) seek(time);
+    refresh();
+  }
+  el('undo').onclick=()=>history(false);
+  el('redo').onclick=()=>history(true);
+  function edit(fn:()=>void, structural=false){
+    attempt(()=>{
+      const t=song.currentTime;
+      session.change(t,fn);
+      if(structural) mode('script');
+      else refresh();
+    });
+  }
+  function update(fields:Partial<Scene>){
+    edit(()=>Object.assign(score.scenes[scene],fields,{pinned:true}));
+  }
+  function generate(single=false){
+    attempt(()=>{
+      const reels=input('useMedia').checked?deck.reels():[];
+      if(input('useMedia').checked && !reels.length) return message('Add an image or loop in Sources, or turn off Include deck clips.');
+      const next=draft(score.scenes,music.map,select('brief').value as Brief,++variant,reels,single?scene:undefined);
+      const changed=next.filter((s,i)=>!s.pinned && (!single || i===scene));
+      for(const c of changed) if(c.slot) deck.link(c.slot);
+      edit(()=>{
+        score.scenes=next;
+        if(changed.some(c=>c.slot) && !score.mix) score.mix=100;
+      },true);
+      message(`Draft ${variant} · ${changed.length} ${single?'cue':'cues'} updated. Undo to compare.`);
+    });
+  }
+  el('draft').onclick=()=>generate();
+  el('retry').onclick=()=>generate(true);
+  el('pin').onclick=()=>edit(()=>{score.scenes[scene].pinned=!score.scenes[scene].pinned;});
+  el('split').onclick=()=>edit(()=>{score.scenes=insert(score.scenes,song.currentTime,length);},true);
+  el('removeCue').onclick=()=>edit(()=>{if(scene) score.scenes.splice(scene,1);},true);
+  input('start').onchange=()=>edit(()=>{
+    const t=input('start').valueAsNumber;
+    retime(score.scenes,scene,t,length);
+    seek(t+.001);
+  },true);
+  input('inPoint').onchange=()=>{
+    const v=input('inPoint').valueAsNumber;
+    if(!(v>=0 && v<=86400)) {message('Set source in between 0 and 86400 seconds.');refresh();return;}
+    update({inPoint:v});
+  };
+  select('transition').onchange=()=>update({transition:select('transition').value as Scene['transition']});
+  for(const p of laserPatterns) select('laser').add(new Option(p[0].toUpperCase()+p.slice(1),p));
+  select('laser').onchange=()=>update({laser:select('laser').value as Scene['laser']});
+  select('route').onchange=()=>{
+    const slot=Number(select('route').value);
+    if(slot===-1) { el('sourcesTab').click(); refresh(); return; }
+    edit(()=>{
+      if(slot) deck.link(slot);
+      if(slot && !score.mix) score.mix=100;
+      Object.assign(score.scenes[scene],{slot,pinned:true});
+    },true);
+  };
+  function controls(item:Scene){
+    const options=[new Option('Generator · '+looks[item.look],'0')];
+    const clips=deck.items();
+    for (const c of clips) options.push(new Option(`${c.linked?'':'Link '}${c.slot} · ${c.name}`,String(c.slot)));
+    const offline=item.slot && !clips.some(c=>c.slot===item.slot && c.linked);
+    if(offline) options.push(new Option('Offline · Slot '+item.slot,'offline'));
+    options.push(new Option('+ Add sources…','-1'));
+    select('route').replaceChildren(...options);
+    select('route').value=offline?'offline':String(item.slot??0);
+    const pinned=!!item.pinned;
+    pressed(el('pin'),pinned);
+    el('pin').querySelector('span')!.textContent=pinned?'Pinned':'Pin';
+    input('retry').disabled=pinned;
+    input('draft').disabled=score.scenes.every(c=>c.pinned);
+    input('start').value=String(+item.time.toFixed(3));
+    input('start').disabled=input('removeCue').disabled=scene===0;
+    input('inPoint').value=String(+(item.inPoint??0).toFixed(3));
+    select('transition').value=item.transition??([2,3,6,7].includes(scene)?'cut':'dip');
+    select('laser').value=item.laser??'score';
+    el('cueName').textContent=number(scene)+' · '+item.name;
+    el('evidence').textContent=explain(music.map,item,endOf(score.scenes,scene,length));
+    el('draftHint').textContent=pinned?'Pinned. Unpin to let the Director change this cue.':'Manual edits pin a cue and guide similar sections.';
+    input('undo').disabled=!session.canUndo;
+    input('redo').disabled=!session.canRedo;
+    for(const k of ['script','live','record']) pressed(el(k),session.mode===k);
+    el('modeHint').textContent=session.mode==='script'?(offline?'Offline slot · generator fallback':'Following song'):
+      session.mode==='live'?'Holding · Script to return':'Armed · takes write cuts';
+    list();
+  }
 
   // Thumbnails use the actual generators, once at initialization.
   video.width = 320; video.height = 160;
@@ -225,9 +403,7 @@ function run(gl: WebGL2RenderingContext) {
     thumb.getContext('2d')!.drawImage(video, 0, 0);
     tile.append(thumb, title);
     tile.onclick = () => {
-      const s = score.scenes[scene];
-      Object.assign(s, { look, ink: preset.ink, flare: preset.flare });
-      refresh();
+      update({look,ink:preset.ink,flare:preset.flare});
     };
     el('looks').append(tile);
     return tile;
@@ -247,26 +423,30 @@ function run(gl: WebGL2RenderingContext) {
     el(k === 'mix' ? 'blend' : k === 'power' ? 'flashRange' : 'params').append(label);
     input(k).oninput = () => {
       const value = input(k).valueAsNumber;
-      if (k === 'mix') score.mix = value;
-      else score.scenes[scene][k] = value;
-      setRange(k, value);
-      if (k === 'power' || k === 'gain') refreshFlashes();
+      session.change(song.currentTime,()=>{
+        if(k==='mix') score.mix=value;
+        else Object.assign(score.scenes[scene],{[k]:value,pinned:true});
+      },k+scene);
+      setRange(k,value);
+      input('undo').disabled=!session.canUndo;
+      input('redo').disabled=!session.canRedo;
+      if(k==='power'||k==='gain') refreshFlashes();
       invalidate();
     };
+    input(k).onchange=()=>{session.finish();refresh();};
   }
   for (const k of ['ink', 'flare'] as const) input(k).oninput = () => {
-    score.scenes[scene][k] = input(k).value;
+    session.change(song.currentTime,()=>Object.assign(score.scenes[scene],{[k]:input(k).value,pinned:true}),k+scene);
     refresh();
   };
   function refresh() {
-    const s = score.scenes[scene];
-    blocks.forEach((b, i) => {
-      pressed(b, scene === i);
-      const item = score.scenes[i];
-      b.style.setProperty('--bg', `linear-gradient(125deg,${item.ink}87,${item.flare}66)`);
-    });
+    const t=song.currentTime;
+    scene=session.index(t);
+    const s=score.scenes[scene];
+    controls(s);
+    show.effects=effectsFor(base,session.active(t),session.end(scene),music.map.bpm);
     tiles.forEach((tile, i) => pressed(tile, s.look === i));
-    el('heading').textContent = '0' + (scene + 1) + ' · ' + s.name;
+    el('heading').textContent = number(scene) + ' · ' + s.name;
     input('ink').value = s.ink;
     input('flare').value = s.flare;
     el('gradient').style.background = `linear-gradient(to right, ${s.ink}, ${s.flare})`;
@@ -280,25 +460,30 @@ function run(gl: WebGL2RenderingContext) {
     input('mesh').checked = score.mesh;
     invalidate();
   }
-  el('reset').onclick = () => { score.scenes[scene] = { ...original[scene] }; refresh(); };
-  select('fit').onchange = () => { score.fit = select('fit').selectedIndex; invalidate(); };
-  select('composite').onchange = () => { score.blend = select('composite').selectedIndex; invalidate(); };
-  const tabs = ['looks', 'sources', 'flash'];
+  el('reset').onclick=()=>edit(()=>{
+    const s=score.scenes[scene];
+    const first=session.first[sceneAt(session.first,s.time)];
+    score.scenes[scene]={...first,time:s.time,name:s.name};
+  });
+  select('fit').onchange=()=>edit(()=>{score.fit=select('fit').selectedIndex;});
+  select('composite').onchange=()=>edit(()=>{score.blend=select('composite').selectedIndex;});
+  const tabs = ['direct','looks', 'sources', 'flash'];
   for (const id of tabs) el(id + 'Tab').onclick = () => {
     for (const other of tabs) {
       pressed(el(other + 'Tab'), id === other);
       el(other + 'Panel').hidden = other !== id;
     }
     document.querySelector('aside')!.scrollTop = 0;
+    if(id==='direct') refresh();
   };
   const patterns = flashNames.map((name, kind) => {
     const b = document.createElement('button');
     b.textContent = name;
-    b.onclick = () => { score.scenes[scene].flash = kind; refresh(); };
+    b.onclick = () => update({flash:kind});
     el('patterns').append(b);
     return b;
   });
-  const timeline = () => score.events ?? flashes;
+  const timeline = () => score.events ?? automatic;
   function activeHits() {
     return timeline().filter(hit => {
       const item = score.scenes[sceneAt(score.scenes, hit.time)];
@@ -361,50 +546,102 @@ function run(gl: WebGL2RenderingContext) {
     const kind = score.scenes[scene].flash;
     if (time >= length || timeline().some(f => Math.abs(f.time - time) < 1.3))
       return message('Leave at least 1.3 seconds between wall flashes.');
-    score.events = [...timeline(), { time, kind: kind > 1 ? kind : 2, strength: 1 }].sort((a,b) => a.time - b.time);
+    session.change(time,()=>{score.events = [...timeline(), { time, kind: kind > 1 ? kind : 2, strength: 1 }].sort((a,b) => a.time - b.time);});
     if (song.paused) seek(time + .076);
     refresh();
   };
   el('deleteHit').onclick = () => {
     const i = timeline().findIndex(f => Math.abs(f.time - song.currentTime) <= .3);
     if (i < 0) return message('Choose a cue in the list or move within 0.3 seconds of its mark.');
-    score.events = timeline().filter((_, n) => i !== n);
-    refresh();
+    edit(()=>{score.events = timeline().filter((_, n) => i !== n);});
   };
-  el('flashReset').onclick = () => {
+  el('flashReset').onclick = () => edit(()=>{
     if (score.events) {
       const inside = (t: number) => sceneAt(score.scenes,t) === scene;
-      const restored = flashes.filter(f => inside(f.time));
+      const restored = automatic.filter(f => inside(f.time));
       const keep = score.events.filter(f => !inside(f.time));
       score.events = keep.concat(restored.filter(f => keep.every(g => Math.abs(g.time-f.time)>=1.3)))
         .sort((a,b) => a.time - b.time);
     }
-    Object.assign(score.scenes[scene], { flash: 1, power: 82 });
-    refresh();
-  };
-  el('save').onclick = () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(score, null, 2)], { type: 'application/json' }));
-    a.download = 'Nightfall.walls.json';
+    Object.assign(score.scenes[scene], { flash: 1, power: 82, pinned:true });
+  });
+  function download(data:string,suffix:string){
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([data],{type:suffix==='edl'?'text/plain':'application/json'}));
+    a.download=(music===demo?'Nightfall':'Show')+'.'+suffix;
     a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-  };
-  el('open').onclick = () => input('score').click();
-  input('score').onchange = async () => {
-    const file = input('score').files?.[0];
-    input('score').value = '';
-    if (!file) return;
+    setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+  }
+  el('save').onclick=()=>download(saveList(score,music.hash),'walls.json');
+  el('edl').onclick=()=>attempt(()=>download(cmx(score.scenes,length),'edl'));
+  el('open').onclick=()=>input('score').click();
+  input('score').onchange=async()=>{
+    const file=input('score').files?.[0];
+    input('score').value='';
+    if(!file) return;
     try {
-      if (file.size > 64000) throw Error();
-      const next = loadScore(JSON.parse(await file.text()));
+      if(file.size>1024*1024) throw Error('Choose a score up to 1 MB.');
+      const data=await file.text();
+      const list=file.name.toLowerCase().endsWith('.edl');
+      const next:Score=list?
+        {format:'open-ambilight/walls-1',scenes:readCmx(data,length),mesh:false,mix:100,mask:0}:
+        loadList(JSON.parse(data),music.hash,length);
       song.pause();
       deck.clear();
-      score = next;
-      refresh();
-      message(score.mix ? 'Score opened. Take a source to restore the mix.' : 'Score opened.');
-    } catch { message('Choose a Nightfall wall score saved from this page.'); }
+      session.change(song.currentTime,()=>{session.score=score=next;});
+      mode('script');
+      message(next.scenes.some(c=>c.slot)?'Opened. Add media in slot order and link each slot in Director.':
+        list?'Cuts opened and pinned. Flash cues off.':'Score opened.');
+    } catch(e) {
+      message(e instanceof Error && /matching|continuous|1 MB/.test(e.message)?e.message:
+        music===demo?'Choose a Nightfall wall score or compatible .edl.':'Choose a valid score for this song.');
+    }
   };
+  let localURL='';
+  function switchTrack(next:Track,file?:File){
+    const nextSession=new Session(next);
+    const stageShow=venue(next);
+    song.pause();
+    deck.cancel();
+    if(localURL) URL.revokeObjectURL(localURL);
+    localURL=file?URL.createObjectURL(file):'';
+    song.src=localURL||track;
+    music=next;
+    session=nextSession;
+    ({score,length}=session);
+    show=stageShow;
+    base=show.effects??[];
+    automatic=music===demo?flashes:scoreFlashes(next.map);
+    engine.prepare(show.fixtures);
+    stage.prepare(show.fixtures);
+    variant=0;
+    previousHit=suppress=-1;
+    select('brief').value='concert';
+    el('trackName').textContent=file?.name??'Nightfall';
+    el('nightfall').hidden=!file;
+    waveform();
+    seek(0);
+    refresh();
+    message(`Draft ready · ${score.scenes.length} cues at ${Math.round(music.map.bpm)} BPM.`);
+  }
+  el('music').onclick=()=>input('audioFile').click();
+  const replaceSong=()=>!session.canUndo || confirm('Start a new score? Save any edits you want to keep before changing music.');
+  el('nightfall').onclick=()=>{if(replaceSong())switchTrack(demo);};
+  input('audioFile').onchange=async()=>{
+    const file=input('audioFile').files?.[0];
+    input('audioFile').value='';
+    if(!file || !replaceSong()) return;
+    input('music').disabled=input('nightfall').disabled=true;
+    song.pause();
+    message('Analyzing the music locally…',true);
+    try{ switchTrack(await analyze(file),file); }
+    catch(e){message(e instanceof Error?e.message:'Unable to analyze this track.');}
+    finally{input('music').disabled=input('nightfall').disabled=false;}
+  };
+  window.addEventListener('pagehide',e=>{if(localURL && !e.persisted)URL.revokeObjectURL(localURL);});
+  waveform();
   const params = new URLSearchParams(location.search);
+  if (params.get('panel') === 'looks') el('looksTab').click();
   if (params.get('panel') === 'sources') el('sourcesTab').click();
   if (params.get('panel') === 'flashes') el('flashTab').click();
   const view = params.get('view');

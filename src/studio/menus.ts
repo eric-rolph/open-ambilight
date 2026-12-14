@@ -40,7 +40,7 @@ export function mediaMenu(deck: import('./media').MediaDeck, s: Show) {
     ${field('Map to', select('media.target', { all: 'All fixtures', ...targetOptions }, deck.target, 'Media target'))}
     ${range('media.opacity', deck.opacity, 'Opacity')}
     <p>The source stays in this tab. Reload your file after opening the show again.</p>
-    <p><a href="./walls.html" target="_blank" rel="noopener">Try Wall Studio with Nightfall ↗</a> · Separate 3D video preview, no device output.</p>
+    <p><a href="./walls.html" target="_blank" rel="noopener">Wall Studio · AI video director ↗</a> · Edit cues, rehearse live takes and export EDLs. Preview only.</p>
     <div class="row wrap">${btn('mediaLoad', 'FolderOpen', deck.active ? 'Replace file' : 'Choose file', 'Open local image or video', 'primary')}
     ${deck.video ? btn('mediaRestart', 'RotateCcw', 'Restart', 'Restart video from here', 'box') : ''}
     ${deck.active ? btn('mediaStop', 'X', 'Clear', 'Remove mapping', 'box') : ''}</div>`,
