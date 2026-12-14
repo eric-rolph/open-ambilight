@@ -21,7 +21,7 @@ it('derives a separate render-only study without changing the festival patch', (
     for (let i = 0; i < clip.count; i++) {
       const x = fxSourceX(clip, i) * study.width;
       const outlet = show.set!.find(p => p.name === clip.kind + ' outlet' &&
-        Math.abs(p.x - x) < .00001 && p.z === clip.depth * study.depth);
+        Math.abs(p.x - x) < .00001 && p.z === clip.depth * study.depth + .04);
       expect(outlet?.y).toBeCloseTo((1 - clip.y) * study.height);
     }
   }

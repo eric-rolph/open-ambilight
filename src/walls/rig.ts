@@ -58,8 +58,9 @@ export function rehearsal() {
       sources.set(key, [clip.id]);
       const hung = clip.kind === 'laser';
       const size = hung ? 0.36 : 0.48;
-      piece(clip.kind + ' body', x, y, depth + size / 2, size * 1.2, size, size, 'box', '#394152');
-      piece(clip.kind + ' outlet', x, y, depth, size * 0.52, size * 0.43, 0.055, 'box', '#111624');
+      piece(clip.kind + ' body', x, y, depth + size / 2 + .055, size * 1.2, size, size, 'box', '#394152');
+      // Leave the optical origin ahead of the housing in the depth buffer.
+      piece(clip.kind + ' outlet', x, y, depth + .04, size * 0.52, size * 0.43, 0.055, 'box', '#111624');
       if (hung) piece('Projector mount', x, y + 0.26, depth + 0.18, 0.059, 0.52, 0.06);
       else if (y > size / 2)
         piece('FX stand', x, (y - size / 2) / 2, depth + size / 2, 0.28, y - size / 2, 0.27);

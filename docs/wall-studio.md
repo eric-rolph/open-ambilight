@@ -91,6 +91,16 @@ These are dependency gates. Advance only after the evidence exists. A failed gat
 
 ## 6. First rehearsal report
 
+### Laser rehearsal
+
+Compare the [amber cones](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&at=27), [cyan fans](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&at=32.5), [jade sheets](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&at=46.8) and [last wave](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&at=153.4). Links open paused. Playback includes flashing lights. Switch between Front and Upper seats to see the sheet change with viewing angle. Cut the wall to isolate the beam shapes, or select Work lights to inspect the simulated projector positions.
+
+The [Cloonee](https://www.laserlightcompany.com/red-rocks-comes-alive-with-cloonee-lasers-and-the-hellbent-showcase/) and [Rebelution](https://www.laserlightcompany.com/under-the-colorado-sky-rebelution-and-lasers-take-on-red-rocks/) production photos at Red Rocks informed the fan spacing and contrast at the source. The shared WebGL preview models an apparent scan over time. Its brightness and atmospheric scattering are artistic approximations. It does not simulate individual scanner mirrors or produce laser hardware signals.
+
+Studio's effects timeline controls the pattern, tint, source positions and speed. At speed 1 the main sweep runs over 16 beats. At speed 0 it holds its shape while the air moves. Reducing global haze to zero leaves the aperture and any light scattered by local fog or haze cues. Run `python scripts/smoke_lasers.py` to check these shaders in an isolated Chrome canvas.
+
+### Original experiment
+
 **Scope of the experiment at `6312e2a`.** [Edit the feed](https://eric-rolph.github.io/open-ambilight/walls.html), [see the stage](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage) or [inspect the rig](https://eric-rolph.github.io/open-ambilight/walls.html?view=rig). Playback includes flashing lights. Start paused, select **Open water**, then compare **Firebreak**. Drag in the stage view or change cameras. **Work lights** isolates the hardware. **Cut wall** leaves the conventional show running.
 
 The experiment replaces the 128 proxy matrices with 128 instanced 3D cabinets in a separate rehearsal. The other 272 lights use the Studio engine. The wall has a native 1,792 × 896 flat view and a camera-dependent render in the stage’s depth pass. The open mesh option approximates transmission with a screen-space pattern. Truss, cabinet and machine bodies are schematic. The same position calculation drives Nightfall’s virtual effects and the outlet placement. Some supports are inferred. No certified rig, physical feed or automatic hardware control is included.

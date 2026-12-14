@@ -314,9 +314,12 @@ function run(gl: WebGL2RenderingContext) {
       message(score.mix ? 'Score opened. Choose your local media to restore the mix.' : 'Score opened.');
     } catch { message('Choose a Nightfall wall score saved from this page.'); }
   };
-  const view = new URLSearchParams(location.search).get('view');
+  const params = new URLSearchParams(location.search);
+  const view = params.get('view');
   if (view === 'stage' || view === 'rig') toggle(true);
   if (view === 'rig') workLight(true);
+  const at = Number(params.get('at'));
+  if (at > 0 && at < length) seek(at);
   refresh();
 }
 try {

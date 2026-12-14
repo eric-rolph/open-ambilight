@@ -160,7 +160,7 @@ function atmosphere() {
   };
   add('haze', 'Twilight', 0, 32, '#7089ff', { intensity: 0.22 });
   add('laser', 'Draw in', 48, 15.5, '#ffc471', { count: 2, pattern: 'cone', fadeIn: 3 });
-  add('laser', 'First fan', 64, 16, '#37ffef', { spread: 0.98, volume: 0.85 });
+  add('laser', 'First fan', 64, 16, '#37ffef', { spread: 0.74, volume: 0.85 });
   add('laser', 'Jade mirror', 96, 12, '#10fca2', { pattern: 'sheet', count: 2, speed: 0.58 });
   add('laser', 'Crossing violet', 128, 24, '#af62ff', { pattern: 'wave', count: 3 });
   add('fog', 'Piano mist', 192, 27, '#819bff', { count: 2, fadeIn: 2, fadeOut: 5, intensity: 0.46 });

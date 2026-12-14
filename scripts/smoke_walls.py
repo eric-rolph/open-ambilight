@@ -46,10 +46,13 @@ def run(page):
     page.on('request', lambda r: unexpected.append(r.url) if r.method != 'GET' or (
         r.url.startswith('http') and not r.url.startswith(base)) else None)
     page.set_default_timeout(8000)
-    page.goto(base + 'walls.html?view=rig')
+    page.goto(base + 'walls.html?view=rig&at=32.5')
     q = page.locator
     expect(q('#stage-gpu')).to_be_visible()
     expect(q('#work')).to_have_attribute('aria-pressed', 'true')
+    expect(q('#heading')).to_contain_text('Open water')
+    expect(q('#clock')).to_have_text('0:32.5')
+    expect(q('#play')).to_have_attribute('aria-label', 'Play')
     page.click('#work')
     for i in range(5):
         page.select_option('#seat', index=i)
