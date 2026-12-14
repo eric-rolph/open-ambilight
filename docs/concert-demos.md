@@ -7,7 +7,7 @@ Open the audio menu in Studio or choose a demo from the Show menu. Each link use
 
 ## Nightfall
 
-Fresh Studio projects open the same score on the smaller 48-fixture rig. If you already have a saved project, click the song title and choose **Nightfall** for the concert. **Use Nightfall on this rig** keeps your fixtures and fits your existing cue times to the recording. Open **Show Director** for a new score based on the 32 musical passages.
+The homepage opens the extended score on 48 fixtures. On the first visit after the upgrade, **Resume saved show** brings back an earlier project and its set list. **Back to Studio** returns to the new homepage. The two autosaves stay separate. Click the song title and choose **Nightfall** for the 400-fixture concert. **Use Nightfall on this rig** keeps your fixtures and fits your existing cue times to the recording. Open **Show Director** for a new score based on the 32 musical passages.
 
 | Listen for | Follow the lights |
 | --- | --- |

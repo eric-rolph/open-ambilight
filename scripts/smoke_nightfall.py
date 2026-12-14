@@ -34,13 +34,14 @@ with sync_playwright() as pw:
     page.on("pageerror", lambda e: errors.append(e.stack))
     page.set_default_timeout(25000)
     # Observe the real audio node, including the point at which the monitor joins.
-    page.add_init_script("""window.starts = [];
+    monitor = """window.starts = [];
         const start = AudioBufferSourceNode.prototype.start;
         AudioBufferSourceNode.prototype.start = function(...args) {
             window.starts.push({seconds:this.buffer.duration, stereo:this.buffer.numberOfChannels,
                                 offset:args[1],state:this.context.state});
             return start.apply(this, args);
-        };""")
+        };"""
+    page.add_init_script(monitor)
     page.goto(base, wait_until="domcontentloaded")
     expect(page.locator("#wave")).to_have_attribute("data-duration", "182.72")
     expect(page.locator("#status")).to_contain_text("48 fixtures")
@@ -107,4 +108,36 @@ with sync_playwright() as pw:
     expect(page.locator("#cue-now")).to_contain_text("First light")
     assert not errors, errors
     print("Offline show, stereo monitor and loop through the end of the recording passed.")
+    # Simulate a separate, returning visitor with the old synth as their
+    # saved homepage. Keep the previous concert key independent as well.
+    upgrade = browser.new_page(reduced_motion="reduce", service_workers="block")
+    upgrade.add_init_script(monitor)
+    upgrade.on("pageerror", lambda e: errors.append(e.stack))
+    upgrade.goto(base + "?show=nightfall-original", wait_until="domcontentloaded")
+    set_level(upgrade, 0.47)
+    saved = upgrade.evaluate("""key => {
+      const old = localStorage[key + '-nightfall'];
+      localStorage[key] = old;
+      localStorage[key + '-running-order'] = 'untouched';
+      return old;
+    }""", key)
+    upgrade.goto(base, wait_until="domcontentloaded")
+    expect(upgrade.locator("#wave")).to_have_attribute("data-duration", "182.72")
+    expect(upgrade.locator(".clip")).to_have_count(32)
+    upgrade.click("#play")
+    attach(upgrade)
+    upgrade.click("#play")
+    set_level(upgrade, 0.53)
+    upgrade.click('#camera [data-act="switchHome"]')
+    upgrade.wait_for_url(base + "?show=workspace")
+    expect(upgrade.locator(master)).to_have_value("0.47")
+    expect(upgrade.locator("#wave")).to_have_attribute("data-duration", "120")
+    assert upgrade.evaluate("k=>localStorage[k]", key) == saved
+    assert upgrade.evaluate("k=>localStorage[k+'-running-order']", key) == "untouched"
+    upgrade.click(".project")
+    upgrade.click('#dialog [data-act="switchHome"]')
+    upgrade.wait_for_url(base)
+    expect(upgrade.locator(master)).to_have_value("0.53")
+    assert not errors, errors
+    print("Pre-upgrade save and running order preserved alongside the new homepage recording.")
     browser.close()

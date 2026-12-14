@@ -721,7 +721,18 @@ input[type='range']::-webkit-slider-thumb {
   font-size: 11px;
   gap: 6px;
 }
-#camera button:after,
+#camera button.home-switch {
+  color: #e1d4ff;
+  border-color: #9578cc77;
+}
+@media (max-width: 500px) {
+  #camera button.home-switch {
+    font-size: 0;
+    gap: 0;
+    padding: 6px;
+  }
+}
+#camera button:not(.home-switch):after,
 .audio:after {
   content: '';
   width: 5px;

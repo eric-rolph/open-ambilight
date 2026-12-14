@@ -54,7 +54,7 @@ import {
   validateShow,
 } from './model';
 import { createShow, migrateClassic, fixture, makeLayer, palettes, fromSheet } from './presets';
-import { History, storeKey } from './history';
+import { History, homeProject, storeKey } from './history';
 import { parseMSC, validMSCList } from './msc';
 import { attachAtmosphere } from './atmospherePanel';
 import { MidiChase } from './chase';
@@ -268,6 +268,9 @@ const autoBenchmark = festival && !concertExample && options.get('bench') === '1
 // Give the new arrangement its own save. The original link in the menu
 // still opens any edits made under the former Nightfall storage key.
 const saveName = nightfallExample ? 'nightfall-extended' : originalExample ? 'nightfall' : exampleType;
+const home = example ? undefined : homeProject(
+  recordingHash, exampleType === 'workspace', options.has('reopen') || location.hash === '#director',
+);
 const projectKey = autoBenchmark
   ? storeKey + '-benchmark-' + exampleType
   : example
@@ -280,7 +283,7 @@ const projectKey = autoBenchmark
         : stackRig === 'sandstone'
           ? ''
           : '-' + stackRig)
-    : storeKey;
+    : home!.key;
 let restoredPathExample = false;
 function boot(study = false) {
   try {
@@ -756,6 +759,8 @@ function stageViews() {
   byId('camera').innerHTML =
     `<div class="row">${scene.view === 'stage' ? btn('camera', 'Orbit', cameraAngles.find((a) => a.yaw === scene.yaw && a.elevation === scene.elevation)?.name ?? 'Orbit view', 'Choose camera') : scene.view === 'plot' ? btn('plan', 'PencilRuler', scene.plan ? 'Top plan' : 'Front elevation', 'Switch between front and top plots') : '<small>Patch order</small>'}</div>
     ${audio.streaming ? '<button type="button" popovertarget="concert-player">SoundCloud</button>' : ''}
+    ${home?.switchLabel && mode === 'design' && !expanded && !run && !deskInput.active
+      ? btn('switchHome', 'History', home.switchLabel, home.switchLabel, 'home-switch') : ''}
     ${scene.view === 'stage' && !deskInput.active ? graphics.button() : '<span id="fps"></span>'}`;
   if (scene.view !== 'stage' || deskInput.active) graphics.close();
   byId('stage').classList.toggle('dark', blackout);
@@ -3134,8 +3139,15 @@ async function act(action: string) {
     }
     case 'changes':
       return openChangeBook(mode === 'live' ? playbacks.materialize() : s);
+    case 'switchHome':
+      if (!home?.switchLabel) return;
+      notLive();
+      if (chase || msc) throw Error('Stop external sync before changing shows.');
+      if (!history.saved && !confirm('Changes could not be saved locally. Leave this show?')) return;
+      audio.pause();
+      return location.assign(home.destination);
     case 'project':
-      return menus.project(s, history.saved, patch);
+      return menus.project(s, history.saved, patch, home?.switchLabel);
     case 'help':
       return menus.guide();
     case 'new':
@@ -4595,7 +4607,7 @@ else if (arcExample && !autoBenchmark) {
   safe(() => editProduction('palettes'));
 } else if (deskExample) switchMode('live');
 else render();
-if ((nightfallExample || originalExample) && !autoBenchmark)
+if ((nightfallExample || originalExample || (home && audio.recordingHash)) && !autoBenchmark)
   toast('Use the speaker button to hear Nightfall.', 4500);
 if (autoBenchmark) graphics.start(audio.playing);
 requestAnimationFrame(tick);

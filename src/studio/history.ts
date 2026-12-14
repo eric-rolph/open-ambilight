@@ -1,6 +1,40 @@
 import { validateShow, type Show } from './model';
 
 export const storeKey = 'open-ambilight-studio-6';
+
+// Choose the home slot once. A visitor can then switch to a local recording,
+// build their own show and reload without being sent back to the demo.
+export function homeProject(recording: string, previous = false, resume = false) {
+  const home = storeKey + '-home-extended';
+  const choice = storeKey + '-home-slot';
+  let split = false;
+  try {
+    const selected = localStorage.getItem(choice);
+    const hasHome = !!(localStorage.getItem(home) || localStorage.getItem(home + '-running-order'));
+    split = selected === home || hasHome;
+    if (!split && selected !== storeKey) {
+      const project = localStorage.getItem(storeKey);
+      if (project) {
+        // Keep pre-upgrade projects and their set lists byte-for-byte intact.
+        // Do not guess from a user-editable title, duration or fixture count.
+        split = true;
+        split = JSON.parse(project)?.beatSha256 !== recording;
+      }
+      localStorage.setItem(choice, split ? home : storeKey);
+    }
+    if (resume && !hasHome) previous = true;
+  } catch {
+    // Reading a damaged project or failing to store the choice must never
+    // require deleting a save. A full store can still open both projects.
+  }
+  const saved = split && previous;
+  return {
+    key: split && !saved ? home : storeKey,
+    switchLabel: !split ? '' : saved ? 'Back to Studio' : 'Resume saved show',
+    destination: saved ? './' : './?show=workspace',
+  };
+}
+
 export class History {
   private undoStack: string[] = [];
   private redoStack: string[] = [];
