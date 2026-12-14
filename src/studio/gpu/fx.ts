@@ -6,6 +6,9 @@ import volumeVertex from './fxVolume.vert?raw';
 import volumeFragment from './fxVolume.frag?raw';
 import detailVertex from './fxDetail.vert?raw';
 import detailFragment from './fxDetail.frag?raw';
+import air from './air.glsl?raw';
+import bounds from './fxBounds.glsl?raw';
+import visibility from './visibility.glsl?raw';
 
 // One record per source. All trajectory, turbulence and projection work runs
 // on the GPU. There is no simulation history to reset on seek or loop.
@@ -39,7 +42,7 @@ export class FxPlan {
   }
   rate(group: number, tier: number) {
     if (group < 2) return 1;
-    if (group === 2) return 21; // up to 19 rays, a continuous veil and a source glow
+    if (group === 2) return 21; // 20 sectors or ribbons, plus the projector aperture
     return Math.min(maxQuads, Math.floor(budget[tier] / Math.max(1, this.counts[3])));
   }
   populate(show: Show, time: number | undefined, black: boolean) {
@@ -71,6 +74,9 @@ export class FxPlan {
       // Fog banks overlap heavily. Limit optical density at close spacings
       // while retaining the same source positions and timeline envelope.
       const overlap = group === 0 ? count * (0.25 + f.spread * 0.52) : 1;
+      // A projector bank shares one rhythmic sweep. Each projector keeps
+      // its own seed for fine detail. Other families use clip age and length.
+      const phase = group === 2 ? sourceSeed(f, 0) : t;
       let j = this.first(group) + this.counts[group] * fxStride;
       for (let i = 0; i < count; i++) {
         const row = count > 1 ? (2 * i) / (count - 1) - 1 : 0;
@@ -89,8 +95,8 @@ export class FxPlan {
         d[j++] = sourceSeed(f, i);
         d[j++] = pattern[f.pattern];
         d[j++] = row;
-        d[j++] = t;
-        d[j++] = f.duration;
+        d[j++] = phase;
+        d[j++] = group === 2 ? count : f.duration;
       }
       total += count;
       this.counts[group] = end;
@@ -109,6 +115,7 @@ function sourceSeed(f: EffectClip, index: number) {
 type GL = WebGL2RenderingContext;
 export class FxRenderer {
   readonly plan = new FxPlan();
+  private time = 0;
   private readonly volume: Pass;
   private readonly detail: Pass;
   private readonly instances: WebGLBuffer;
@@ -116,8 +123,10 @@ export class FxRenderer {
   private readonly vaos: WebGLVertexArrayObject[] = [];
 
   constructor(private gl: GL) {
-    this.volume = new Pass(gl, 'Stage atmosphere', volumeVertex, volumeFragment);
-    this.detail = new Pass(gl, 'Stage particles', detailVertex, detailFragment);
+    this.volume = new Pass(gl, 'Stage atmosphere', bounds + '\n' + volumeVertex, air + '\n' + volumeFragment);
+    this.detail = new Pass(gl, 'Stage particles', detailVertex, [
+      '#define MIST_MAX ' + limits[0], air, bounds, visibility, detailFragment,
+    ].join('\n'));
     this.indices = gl.createBuffer()!;
     this.instances = gl.createBuffer()!;
     const triangles = new Uint16Array(maxQuads * 6);
@@ -139,6 +148,7 @@ export class FxRenderer {
 
   prepare(show: Show, time: number | undefined, black: boolean) {
     if (!this.plan.populate(show, time, black)) return;
+    this.time = time ?? 0;
     const { gl, plan } = this;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
     for (let i = 0; i < 4; i++) {
@@ -169,8 +179,15 @@ export class FxRenderer {
     pass.texture('uDepth', 0, geometry.textures[2]);
     pass.texture('uNoise', 6, noise);
     pass.float('uScale', scale);
-    if (fine) pass.float('uHaze', haze);
-    else {
+    if (fine) {
+      pass.float('uHaze', haze);
+      pass.float('uAirTime', this.time);
+      pass.float('uTempo', show.bpm / 60);
+      const mist = plan.counts[2] ? plan.counts[0] : 0;
+      pass.int('uMistCount', mist);
+      if (mist) gl.uniform4fv(pass.u('uMist[0]'), plan.data, plan.first(0), mist * fxStride);
+      pass.int('uScenic', show.scenic && show.venue.backdrop !== 'black' ? 1 : 0);
+    } else {
       gl.uniform3f(pass.u('uAmbient'), ambient[0], ambient[1], ambient[2]);
       pass.int('uSteps', [4, 6, 8, 11][tier]);
     }

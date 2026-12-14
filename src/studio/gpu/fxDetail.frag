@@ -1,10 +1,31 @@
 flat in vec4 power;
-flat in vec3 info;
+flat in vec3 info,emitter;
+in float fold;
 in vec2 uv;
 in vec3 world;
 uniform sampler2D uDepth;
-uniform float uScale,uHaze;
+uniform float uScale,uHaze,uAirTime;
+uniform int uMistCount;
+uniform vec4 uMist[MIST_MAX*4];
 out vec4 outColor;
+
+// Use the actual fog and haze fields at this point along the beam. A
+// foreground cloud on the other side of the stage must not light it up.
+float localMist(vec3 point) {
+    float mass=0.;
+    for(int i=0;i<MIST_MAX;i++) {
+        if(i>=uMistCount)break;
+        vec4 source=uMist[i*4],flow=uMist[i*4+2];
+        vec3 center,extent;
+        fxBounds(source,flow,uMist[i*4+3],center,extent);
+        vec3 a=(point-center)/extent;
+        float falloff=1.-dot(a,a);
+        if(falloff<=0.)continue;
+        float n=airDensity(a,int(source.w),flow.x,flow.w*47.);
+        mass+=sq(falloff)*n*(.34+1.39*flow.z)*uMist[i*4+1].w;
+    }
+    return min(mass,1.6);
+}
 
 void main() {
     int k=int(info.x);
@@ -17,27 +38,46 @@ void main() {
     float alpha=0.;
     float energy=1.;
     vec3 color=power.rgb;
-    if(k==4||k==10) {
+    if(k==4||k==10||k==12) {
         float s=uv.y;
-        vec2 cloud=vec2(world.x+.36*world.z,world.y+.18*world.x);
-        vec2 wind=vec2(.25,-.045)*info.y;
-        float density=noise2(cloud*.54+wind);
-        density=.58+.59*density+.25*noise2(cloud*2.65+wind*3.4+density);
-        float atmosphere=(.36+.94*uHaze)*density*(1.-smoothstep(.72,1.,s));
+        vec3 path=world-emitter;
+        float travel=max(.001,length(path));
+        float phase=sat(dot(path/travel,normalize(uEye-world)));
+        // Nearby rays share the same billowing air, even in overlapping cues.
+        // Drift follows the show clock, independent of scan speed or phase.
+        vec3 air=world*vec3(.48,.73,.44)+uAirTime*vec3(.27,.055,-.11);
+        float body=field(air);
+        float swirl=field(air.yzx*2.45+1.7*body);
+        float fine=field(air.zxy*5.8+swirl);
+        float density=.15+1.49*smoothstep(.17,.82,.62*body+.26*swirl+.12*fine);
+        float forward=.65+.40*sq(phase)+.41*sq(sq(sq(phase)));
+        float extinction=exp(-s*(.47+.53*uHaze));
+        float airLight=sqrt(uHaze*sq(density)+2.2*localMist(world));
+        float scatter=airLight*forward*extinction*(1.-smoothstep(.67,1.,s));
+        scatter*=sat((visible(emitter,world)-.06)/.94);
         if(k==4) {
-            float q=abs(uv.x);
-            float core=exp(-sq(q*6.2));
-            float halo=exp(-sq(q*2.35));
-            energy=(core*.86+halo*.13)*atmosphere*(.66+.34*smoothstep(.03,.44,s));
+            float px=abs(uv.x)*info.z;
+            float sigma=clamp(length(vec2(.50,(.005+.00056*travel)*uFocal/depth)),.50,2.1);
+            float core=exp(-.5*sq(px/sigma));
+            float halo=exp(-.5*sq(px/(sigma*3.7)));
+            energy=scatter*(1.34*core+.146*halo)*(.74+.26*smoothstep(.0,.07,s));
+            color=mix(color,vec3(max(color.r,max(color.g,color.b))),.14*core*smoothstep(.5,1.85,scatter));
         } else {
-            float x=uv.x/max(.001,s);
-            float interference=.49+.34*sq(cos(x*18.+info.y*2.))+.17*sq(sin(61.*x-info.y));
-            float edge=1.-smoothstep(.74,1.,abs(x));
-            energy=.32*interference*atmosphere*edge;
+            // The path through a sheet is longer at grazing angles. Limit
+            // the peak at tangency to avoid a flash as a sweep turns edge-on.
+            float u=uv.x/max(.0001,s);
+            float grazing=k==12?abs(fold/max(.0001,s)):info.z;
+            float column=.45+.62*inversesqrt(.035+sq(grazing*2.8));
+            float a=k==12?u*6.2831853:u;
+            float stripe=.69+.20*sq(cos(9.*a+info.y*2.))+.11*sq(sin(34.*a-info.y));
+            float rim=k==12?1.:1.-smoothstep(.94,1.,abs(u));
+            energy=(k==12?.23:.33)*scatter*column*stripe*rim/(.66+1.35*s);
         }
     } else if(k==11) {
-        energy=exp(-sq(r*2.6))*.38+exp(-sq(r*8.))*1.3;
-        color=mix(color,vec3(1.),.38);
+        // A white-hot aperture sits inside a softer halo of the selected hue.
+        float core=exp(-sq(r*10.5));
+        energy=core*2.6+exp(-sq(r*4.1))*.87+exp(-sq(r*2.1))*.27;
+        color=mix(color,vec3(max(color.r,max(color.g,color.b))),.72*core);
     } else if(k==5||k==6) {
         float width=.45+.55*uv.y;
         float tip=exp(-sq((uv.y-.94)*9.));

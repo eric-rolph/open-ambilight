@@ -65,6 +65,26 @@ describe('GPU timeline source packing', () => {
     expect(plan.data[j + 3 * fxStride + 8]).toBe(0);
   });
 
+  it('synchronizes each laser bank without losing individual detail or the fog clock', () => {
+    const plan = new FxPlan();
+    const show = stage(
+      source('laser', { count: 4, pattern: 'wave', speed: 0 }),
+      source('laser', { count: 2, seed: 717 }),
+      source('fog', { speed: 0.5 }),
+    );
+    plan.populate(show, 5, false);
+    const lane = (i: number) => plan.first(2) + i * fxStride;
+    const phases = [0, 1, 2, 3, 4, 5].map(i => plan.data[lane(i) + 14]);
+    expect(new Set(phases.slice(0, 4)).size).toBe(1);
+    expect(phases[4]).toBe(phases[5]);
+    expect(phases[0]).not.toBe(phases[4]);
+    expect(plan.data[lane(0) + 15]).toBe(4);
+    expect(plan.data[lane(5) + 15]).toBe(2);
+    expect(plan.data[lane(3) + 8]).toBe(0);
+    expect(plan.data[plan.first(0) + 14]).toBe(3);
+    expect(plan.data[plan.first(0) + 15]).toBe(8);
+  });
+
   it('uses the timeline envelope and master once and drops every stale instance on blackout or seek', () => {
     const plan = new FxPlan();
     const show = stage(source('flame'));
