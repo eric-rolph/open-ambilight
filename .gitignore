@@ -29,8 +29,6 @@ __pycache__/
 .env.*.local
 .music-env/
 *.music.json
-cloudflare-worker/wrangler.local.toml
-cloudflare-worker/.wrangler/
 
 # Locally built Windows application audio meter
 /scripts/spotify_meter.exe

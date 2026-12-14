@@ -1,243 +1,151 @@
 # Open Ambilight Studio 6
 
-[Try Wall Studio](https://eric-rolph.github.io/open-ambilight/walls.html) · [Video, equipment and rigging plan](docs/wall-studio.md)
+**Production lighting design, WebGL 2 volumetric 3D pre-visualization, video wall direction, camera followspot tracking, and local show control — running in the browser and Node.js with no cloud account required.**
 
-[Compare Nightfall’s original and 62-shot Club edits](https://eric-rolph.github.io/open-ambilight/walls.html?cut=club&view=stage&at=31) · [See the Club edit in Studio](https://eric-rolph.github.io/open-ambilight/?show=nightfall&cut=club&at=31)
+[![Build & Deploy](https://github.com/eric-rolph/open-ambilight/actions/workflows/deploy.yml/badge.svg)](https://github.com/eric-rolph/open-ambilight/actions/workflows/deploy.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7.x-3178C6.svg)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-8.x-646CFF.svg)](https://vitejs.dev/)
+[![WebGL 2](https://img.shields.io/badge/Renderer-WebGL%202-00c2ff.svg)](STUDIO.md#gpu-stage-and-frame-test)
+[![Protocols](https://img.shields.io/badge/Control-DMX%20%C2%B7%20Art--Net%204%20%C2%B7%20sACN-10b981.svg)](docs/show-network.md)
+[![Exchange](https://img.shields.io/badge/Exchange-GDTF%20%C2%B7%20MVR%20%C2%B7%20OTIO-a855f7.svg)](docs/production-exchange.md)
 
-The local Director drafts video decisions from your music. Pin a look, redraft, switch between A and B, take over live or record takes into the script. Save a full wall score or export a 30 fps cut list. [Editing and playback guide](docs/wall-studio.md#direct-an-edit).
+[Live Studio](https://eric-rolph.github.io/open-ambilight/) · [Wall Studio](https://eric-rolph.github.io/open-ambilight/walls.html) · [Followspot Desk](https://eric-rolph.github.io/open-ambilight/follow.html) · [Independent Player](https://eric-rolph.github.io/open-ambilight/Open-Ambilight-Player.zip) · [Looking for Classic? → open-ambilight-classic](https://github.com/eric-rolph/open-ambilight-classic)
 
-Rehearse Nightfall on a simulated 16 × 8 cabinet wall. [Preview a source](https://eric-rolph.github.io/open-ambilight/walls.html?panel=sources), switch on a beat, or [edit the photographer flashes](https://eric-rolph.github.io/open-ambilight/walls.html?panel=flashes&at=30.28). The demo wall runs separately from device output. **Playback includes flashing lights.**
+---
 
-[Play Nightfall](https://eric-rolph.github.io/open-ambilight/) · [Play Who Else Did You Tell by Eric Rolph](https://eric-rolph.github.io/open-ambilight/?show=who-else) · [Edit the demos or render an MP4](docs/concert-demos.md)
+## Workspaces at a Glance
 
-The second show contains flashing lights and simulated lasers. Start with SoundCloud, a local copy of the song or a silent preview. The two demos save changes independently.
+| Workspace | Launch | What It Does |
+| --- | --- | --- |
+| **Show Studio** | [Open live](https://eric-rolph.github.io/open-ambilight/) | 3D stage pre-vis, layered cue programming, fixture patching, live playback desk, timecode sync & paperwork |
+| **Wall Studio** | [Open live](https://eric-rolph.github.io/open-ambilight/walls.html) | 16 × 8 cabinet video wall, music-led local Director cuts, A/B audition, 6-slot source deck & 30 fps EDL exchange |
+| **Followspot Desk** | [Web preview](https://eric-rolph.github.io/open-ambilight/follow.html) · [Python 3.11+ ZIP](https://eric-rolph.github.io/open-ambilight/Open-Ambilight-Followspot.zip) | On-device MediaPipe pose tracking, 4-corner deck calibration, Solo/Group/Split coverage, manual takeover & local OSC relay |
+| **Independent Show Player** | [Node.js 22+ ZIP](https://eric-rolph.github.io/open-ambilight/Open-Ambilight-Player.zip) | Detached dual-renderer timeline and GO-stack playback (`.oap`) with ArtTimeCode chase that keeps running when the browser closes |
+| **Local AI Director** | `python scripts/launch_studio.py --director` | Optional loopback LM Studio / multi-provider assistant, Windows Spotify Desktop audio meter & local stem analysis |
 
-Press **V** to [light a lyric](docs/lyrics.md). Try the eight repeats of the question in the second demo, or import LRC, SRT, WebVTT or plain text for your own music.
+> **Interactive rehearsals (zero install):** [Play Nightfall (400 fixtures)](https://eric-rolph.github.io/open-ambilight/) · [Who Else Did You Tell](https://eric-rolph.github.io/open-ambilight/?show=who-else) · [120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=strip&at=99) · [Wall Club Edit (62 shots)](https://eric-rolph.github.io/open-ambilight/walls.html?cut=club&view=stage&at=31) · [Red Rocks Studies](docs/red-rocks.md) · [400-Fixture Frame Test](https://eric-rolph.github.io/open-ambilight/?show=festival&at=100&bench=1) *(Note: concert and video-wall demos contain flashing lights and simulated lasers.)*
 
-[Edit the festival rig](https://eric-rolph.github.io/open-ambilight/?show=positions) · [Open the theatre](https://eric-rolph.github.io/open-ambilight/?show=positions&rig=theatre) · [Lighting positions guide](docs/stage-geometry.md#move-a-lighting-position)
+---
 
-Drag the center of a truss in 3D or slide a single light along it. Choose **Check focus** and click a mark in Plan. Try **Raise truss 1 by 0.5 m** in the direction field.
+## Core Production Capabilities
 
-[Draw a crossing](https://eric-rolph.github.io/open-ambilight/?show=paths) · [Try six followspots on a 400-fixture rig](https://eric-rolph.github.io/open-ambilight/?show=paths&rig=festival) · [Focus paths guide](docs/focus-paths.md)
+### 3D Stage & WebGL 2 Volumetric Pre-Vis
+- **Real-Time Volumetric Beams & Lasers:** Hybrid WebGL 2 rasterization and shader ray tracing intersects view rays with finite fixture cones through moving haze, renders continuous laser surfaces, bloom, single-bounce deck reflections, and targets 60 fps via **Adaptive** quality scaling (with automatic Canvas 2D fallback).
+- **Large-Scale & Touring Rigs:** Ships with 17 starter rig templates — from single 96/120-LED desk strips to a 400-fixture outdoor festival stage (`Nightfall`, 3:02.720, 32 editable cues, timed concert cameras) and a 200,000-pixel wall stress rig.
+- **Red Rocks Production Studies:** Editable rigs translating real touring inventories — [Linear Waves](https://eric-rolph.github.io/open-ambilight/?show=waves&at=41) (120× GLP X4 Bar 20 + 12× JDC1), [Sandstone](https://eric-rolph.github.io/open-ambilight/?show=sandstone&at=44) (88× Ayrton Rivale), and [Profile Texture](https://eric-rolph.github.io/open-ambilight/?show=breakup&at=24) (32× Vari-Lite VL3600).
+- **3D Set, Scenery & Multitrack FX:** Build stages, attach fixtures to movable trusses/positions, import OBJ, ASCII DXF, GLB, and embedded glTF meshes, and score a 10-effect multitrack visual timeline ([Sky bloom](https://eric-rolph.github.io/open-ambilight/?show=effects&at=41)).
 
-Drag a numbered point in 3D, **Shift-drag** to move across the deck or drag a diamond to change timing. Try **Move key 2 upstage 1 m** and compare **Original** with **Draft** before applying.
+### Programming, Cues & Musical Direction
+- **Show Director & Song Arc (`A`):** Scans local audio files in a browser worker (up to 2 hours / 90 section boundaries) or follows live PC/tab/mic/Spotify Desktop audio to draft layered cues. Draw brightness, width, and movement curves across the song and compare **Original** vs. **Draft** before applying ([Song arc demo](https://eric-rolph.github.io/open-ambilight/?show=arc&cue=9)).
+- **Timecode Studio (`Y`):** Align cues, FX clips, and recorded playbacks to frame markers, inspect or export LTC WAV tracks, chase live forward/reverse LTC audio, follow forward MIDI Time Code (24 / 25 / 29.97 DF / 30 fps), or rehearse Art-Net 4 ArtTimeCode ([Timecode demo](https://eric-rolph.github.io/open-ambilight/?show=sync&cue=9)).
+- **Split Cue Timing (`I`), Move-in-Black & Motor Rehearsal:** Program 5 shared timing lanes, 6 group windows, 12 individual fixture controls, and multipart cues; prepare fixtures silently with early, late, or referenced [Move in Black](https://eric-rolph.github.io/open-ambilight/?show=marks&cue=4) marks; audit simulated pan/tilt arrival times before downbeats ([Motor rehearsal](https://eric-rolph.github.io/open-ambilight/?show=motors)).
+- **Cue Stacks, Live Playbacks & Set Lists (`L`):** Run manual GO, follow-after-fade, beat, or audio-hit triggers with a second-window Cue Monitor ([Curtain call](https://eric-rolph.github.io/open-ambilight/?show=stack)); busk 64 programmable playback slots across a 5-page live desk ([Live desk](https://eric-rolph.github.io/open-ambilight/?show=desk&at=41)); sequence multi-song sets with standby transitions ([Set list](https://eric-rolph.github.io/open-ambilight/?show=setlist&at=45.3)).
+- **Shared Palettes (`P`), Cue Balance (`M`) & Rig Transfer:** Link color, movement, intensity, beam, framing, group, and focus palettes across cues and playbacks ([Palette study](https://eric-rolph.github.io/open-ambilight/?show=palettes&at=45.3)); rebalance looks by position or fixture family; clone shows across visiting rigs ([88 → 400 fixture transfer](https://eric-rolph.github.io/open-ambilight/?show=tour)).
+- **Lyrics (`V`), Focus Paths, Reference Studio & Show Assistant (`Ctrl+K`):** Import LRC, SRT, WebVTT, or plain-text lyrics for phrase-linked cues; draw 3D crossing paths ([Focus paths](https://eric-rolph.github.io/open-ambilight/?show=paths)); turn local reference videos into measured cue drafts ([Reference studio](https://eric-rolph.github.io/open-ambilight/?show=reference&study=cabin) · [42-frame review](https://eric-rolph.github.io/open-ambilight/reference-review.html)); revise rigs, layers, and timing via reviewed commands or local/cloud AI models.
 
-[Try Followspot in 3D](https://eric-rolph.github.io/open-ambilight/?show=followspot) · [Open the standalone desk](https://eric-rolph.github.io/open-ambilight/follow.html) · [Download Followspot for Python 3.11+](https://eric-rolph.github.io/open-ambilight/Open-Ambilight-Followspot.zip) · [Calibration and OSC](docs/followspot.md)
+### Video Wall Studio (`walls.html`)
+- **Simulated 16 × 8 Cabinet Wall:** Preview a `1,792 × 896` video wall flat or inside the 3D concert stage alongside synchronized simulated lasers (preview-only; never drives physical equipment directly).
+- **Music-Led Local Director:** Drafts video decision lists from local audio (or precomputed HTDemucs/Harmonix stem studies) using **Concert**, **Cinematic**, or **Club** briefs. Pin looks to protect them, redraft or retry unpinned shots, and flip between **A · Previous** and **B · Draft** at the exact same playhead.
+- **Live Source Deck & Flash Cues:** Load up to 6 local images/videos, CORS-enabled HTTPS/HLS (`.m3u8`) streams, camera, or screen capture (plus embedded YouTube reference playback); audition silently and **Take** now, on the next beat, or next bar across **Script**, **Live**, and **Record** modes. Edit beat-synced wall flashes (*Photographers*, *Split banks*, *Iris*, *Shutter sweep*, *Strobe bars*, *Pixel burst*).
+- **Portable Exchange:** Save native `open-ambilight/walls-2` JSON scores (keeping media paths and URLs out of exports) or export 30 fps non-drop CMX-style EDL cut lists (validated with OpenTimelineIO).
 
-Try **Group 1 and 3**, switch to **3D rig**, then **Take by hand** to move the focus. Start with the sample or use a camera for on-device tracking. For a venue change, [edit a DXF ground plan](docs/stage-geometry.md), [direct set changes](docs/show-assistant.md) or [audition new looks](docs/choreography.md).
+### Followspot & Camera Tracking (`follow.html`)
+- **On-Device Vision Tracking:** Uses MediaPipe Pose Landmarker in a browser worker (up to 6 performers; video frames never leave the device) with 4-corner deck perspective calibration.
+- **Operator-Guided Coverage:** Switch between **Solo**, **Group**, and **Split** pools, adjust beam diameter and height, **Take by hand** at any moment, record performer crossings into Studio Focus Paths, or output position data to external desks via the standalone Python 3.11+ OSC relay (`scripts/follow_osc.py`).
 
-[Study a Red Rocks show](https://eric-rolph.github.io/open-ambilight/?show=reference&study=cabin) · [Try a Broadway scene](https://eric-rolph.github.io/open-ambilight/?show=reference&study=play) · [Compare the 42 measured frames](https://eric-rolph.github.io/open-ambilight/reference-review.html)
+### Industry Standards, Patching & Hardware Output
+- **Patch Studio (`U`) & Show Exchange:** Import manufacturer **GDTF** and **Open Fixture Library** drafts, round-trip **MVR 1.6** fixture subsets and targeted plot revisions, exchange FX timelines via **OpenTimelineIO**, export fixture/cue/circuit CSV schedules, and print booth paperwork packets.
+- **DMX, Art-Net 4, sACN & Strip Output:** Transmit reviewed multi-universe patches via `bridge.py --studio-dmx` over **Art-Net 4** (UDP 6454) and **sACN / E1.31** (UDP 5568) with multi-node universe routing and mirroring, preview an incoming external Art-Net/sACN console read-only (`scripts/console_input.py`), accept MIDI (Notes, CC, MTC, MSC) and OSC, or drive LED strips via WLED, DDP, Web Serial (`Adalight`/`TPM2` with [`firmware/open_ambilight_universal.ino`](./firmware/open_ambilight_universal.ino)), and WebHID (`MSI`/`ASUS`).
+- **Independent Show Player (`.oap`):** Export a timeline or GO stack to a standalone Node.js 22+ dual-renderer player with explicit review hashing (`reviewSha256`), loopback ArtTimeCode practice kit (`?show=clock`), and local journal — keeping lighting running even if the browser closes.
 
-Open **Program → Create → [Reference studio](docs/reference-studio.md)** to turn a local clip into editable cues. Measure the rendered stage, audition proposals and refine the draft. The [study notes](docs/reference-studio.md#rehearsal-results-and-limits) explain the AI comparison and where the results still differ from the recordings.
+> **Format ceilings & production scope:** Studio validates up to **8,192 fixtures**, **250,000 pixels**, **512 cues**, **24 layers/cue**, and **4,096 occupied universes**. Today, Studio is built for lighting design, music studies, cue programming, rig transfer, and rehearsal (and smaller verified installations); keep a commissioned console and proven failover path in primary control on touring or theatrical performances. See [WORKFLOWS.md](./WORKFLOWS.md) and [docs/production-readiness.md](./docs/production-readiness.md) for detailed limits and acceptance checks.
 
-[Download the independent player](https://eric-rolph.github.io/open-ambilight/Open-Ambilight-Player.zip) for Node.js 22+. In Studio choose the show name → **Live prep → Independent player**. Export a song timeline or theatrical GO stack. The [local desk](docs/independent-player.md) keeps lighting running when the browser closes. Reopen a player file in Studio to edit or rescore the show.
+---
 
-[Shape the first drop on 400 fixtures](https://eric-rolph.github.io/open-ambilight/?show=arc&cue=9) or [edit 120 pixels](https://eric-rolph.github.io/open-ambilight/?show=arc&cue=9&rig=strip). Press **A** for [Song arc](docs/song-arc.md). Draw the brightness curve, adjust movement and width, lock a favorite passage or try **Direct → Two drops → Preview directions**. Choose **Layers** to keep selected colors during palette changes. In [Set list](docs/set-lists.md#score-existing-songs-and-refine-the-draft), choose **Assistant → Score set** to score the music across a set. Open any proposed song to refine its arc before applying. The Windows launcher adds AI scoring and follow-up edits.
+## Quick Start
 
-[Line up the drop on 400 fixtures](https://eric-rolph.github.io/open-ambilight/?show=sync&cue=9) or [try it on 120 pixels](https://eric-rolph.github.io/open-ambilight/?show=sync&rig=strip&cue=9). In [Timecode Studio](docs/timecode-studio.md), choose **Direct → Early drop → Preview edits** and compare **Original** with **Draft**. Press **Y** in your own show to align cues, visual effects and recorded playbacks. Inspect or export a linear timecode WAV, then rehearse with a live LTC or MIDI clock.
+### 1. Hosted Web App (Zero Install)
+Open **[https://eric-rolph.github.io/open-ambilight/](https://eric-rolph.github.io/open-ambilight/)** in a modern Chromium browser (Chrome or Edge recommended for WebGL 2, WebMIDI, Web Serial, and WebHID). Studio starts safely in **Preview** mode with all hardware outputs disconnected.
 
-[Rehearse a move in black](https://eric-rolph.github.io/open-ambilight/?show=marks&cue=4) on 400 fixtures or [try the smaller stage](https://eric-rolph.github.io/open-ambilight/?show=marks&cue=4&rig=theatre). Use [Move in black](docs/move-in-black.md) to prepare focus and beam settings under a solo, then bring up the heads together. Drag a bank or ask “Make the mark slower”.
+### 2. Local Studio Launcher
+Build once and run the loopback Studio workspace (`http://127.0.0.1:5191/`) with local instrument analysis and zero automatic lighting output:
 
-[Check motor arrivals across a touring show](https://eric-rolph.github.io/open-ambilight/?show=motors). Compare the original moves with earlier position finishes, inspect each head and [edit the result](docs/cue-timing.md#rehearse-the-motors).
-
-[Time a 400-fixture sweep](https://eric-rolph.github.io/open-ambilight/?show=timing&cue=4) or [send it down a 120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=timing&rig=strip&cue=4). Press **I** to [edit cue timing](docs/cue-timing.md). Move the heads first, change color later and compare the result with the original at the same musical instant.
-
-[Choreograph a festival drop](https://eric-rolph.github.io/open-ambilight/?show=motion&cue=9) or [try the same score on 120 pixels](https://eric-rolph.github.io/open-ambilight/?show=motion&rig=strip&cue=9). Press **J** to [edit movement on the beat](docs/choreography.md). Pick a returning phrase, compare the draft with the original and trim the movement across every repeat.
-
-[Inspect a 400-fixture touring patch](https://eric-rolph.github.io/open-ambilight/?show=patch). Click **DMX** and choose cue 9 to inspect the simulated output. Press **U** from any unlocked show to [route selected fixtures, edit profiles and merge crew worksheets](docs/patch-studio.md). Apply a reviewed patch to an entire set from **Set list → Check**.
-
-[Recolor the festival drop](https://eric-rolph.github.io/open-ambilight/?show=balance&cue=9) or [try a 120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=balance&rig=strip&cue=9). Choose **Color story → Prism → Preview story**, then **Follow** to play through the song. Press **M** in a show to [compare levels and edit cues](docs/cue-balance.md) by fixture type and stage position.
-
-[Move Nightfall from 88 to 400 fixtures](https://eric-rolph.github.io/open-ambilight/?show=tour). Open **Compare**, try **Capability + Backline** and use **Review rig** to hear and inspect each look. Save the map for a whole set. The [rig transfer guide](docs/rig-transfer.md) covers fixture matching, manual edits, local AI recommendations and cue checks.
-
-[Call Nightfall · Curtain call](https://eric-rolph.github.io/open-ambilight/?show=stack) with **GO + play**. Let a fresh kick take the drop. Call the piano break at 1:15 and the bows at 1:58. [Program a cue stack](docs/cue-stack.md), record a rehearsal and use the called times on your timeline. Try the same score on a [120-pixel strip](https://eric-rolph.github.io/open-ambilight/?show=stack&rig=strip) or [400-fixture festival rig](https://eric-rolph.github.io/open-ambilight/?show=stack&rig=festival).
-
-[Rehearse Nightfall · Live set](https://eric-rolph.github.io/open-ambilight/?show=setlist&at=45.3). Compare two arrangements of the same track with a silent changeover between them. Press **L** in Studio to [build a set list](docs/set-lists.md) from music files or saved shows.
-
-[Try shared palettes](https://eric-rolph.github.io/open-ambilight/?show=palettes&at=45.3). Change **Electric horizon** across two musical peaks and two playback slots, or drag **Vocal mark** to refocus eight moving heads. Press **P** in any Studio show to [build a palette library](docs/shared-palettes.md).
-
-[Open Studio](https://eric-rolph.github.io/open-ambilight/) · [Create a show from music](https://eric-rolph.github.io/open-ambilight/#director) · [Try 120 LEDs](https://eric-rolph.github.io/open-ambilight/?show=strip&at=99) · [Try 400 fixtures](https://eric-rolph.github.io/open-ambilight/?show=festival&at=39) · [Classic](https://eric-rolph.github.io/open-ambilight-classic/)
-
-[Classic 3D Designer](https://eric-rolph.github.io/open-ambilight-classic/#designer) includes editable homes, stages, GeoJSON footprints, LED paths and [portable scene files](docs/classic-scene-format.md). [Classic Music Director](docs/classic-music.md) brings the Studio cue engine to individual strips and 3D layouts.
-
-[Open the live desk](https://eric-rolph.github.io/open-ambilight/?show=desk&at=41) and press **Replay** to rehearse the first drop. Eight playbacks follow Nightfall’s score through 83 editable actions. Use the [playback guide](docs/live-playbacks.md) to layer your own chases, control them with MIDI and record a pass on a strip or a full rig.
-
-[Rehearse Sky bloom](https://eric-rolph.github.io/open-ambilight/?show=effects&at=41) with 400 fixtures and a [multitrack effects timeline](docs/effects-timeline.md). Press **E** to score, place and trim visual effects. Choose **Set** to [build a stage or load a mesh](docs/stage-geometry.md). **Production exchange** [shares a complete ZIP or separate rigs, scenes, effects, geometry and power schedules](docs/production-exchange.md).
-
-**New show** offers 17 starting rigs. Pick a music file for a timed performance or share PC audio to follow a live source. The hosted Show Director uses in-browser analysis. Choose **Keep these cues** to edit and export your show. The [production workflow guide](WORKFLOWS.md) describes patch exchange, venue rehearsals, live operation and current limits.
-
-Open [Show assistant](docs/show-assistant.md) with **Ctrl+K** or **⌘K**. Plan changes to the rig, colors, movement and timing, compare the two versions on stage, then apply the steps together. Every browser supports editable commands. The Windows launcher adds freeform requests with [local or hosted models and a fallback](docs/ai-connections.md). The [Red Rocks studies](docs/red-rocks.md) include editable plots, fixture packages and listening points.
-
-Click the show name to choose **Design**, **Program** or **Live prep**. Review the [circuit schedule](docs/circuit-book.md), compare [rehearsal snapshots](docs/rehearsal-diff.md) and check the [production assessment](docs/production-readiness.md) against the needs of your venue.
-
-Design a show in layers, patch fixtures, prepare operator paperwork and run cues from one local workspace. **Nightfall** opens in Preview on the outdoor stage with 400 fixtures, a synchronized pattern wall and 32 editable cues. Choose **Play from start** for the complete 3:02.720 concert with sound. The camera stays head-on by default. Open **Front view** and choose **Concert camera** for timed camera moves. Use **Design**, **Show Director**, **Patch**, **Cues** and **Live** across the same show. [Open the original two-minute study and its saved edits](https://eric-rolph.github.io/open-ambilight/?show=nightfall-original).
-
-[AI Director](http://127.0.0.1:5191/#director) scans local songs, follows live music including Spotify Desktop on Windows and composes editable, layered cues. Run `python scripts/launch_studio.py --director` to open it with local LM Studio support. The [director guide](STUDIO.md#direct-a-song-with-ai) covers model setup, color harmonies, manual accents, preview and timing limitations.
-
-Read the [Studio guide](STUDIO.md) for desktop and venue templates, Classic imports, layer selection, beat and bar launches, MIDI mapping, MVR exchange, output setup and offline tests.
-
-```sh
+```bash
+git clone https://github.com/eric-rolph/open-ambilight.git
+cd open-ambilight
 npm ci
 npm run build
 python scripts/launch_studio.py
 ```
 
-To use the Classic editor with Spotify Desktop on Windows, run `python scripts/launch_studio.py --classic --director`. The launcher opens [Classic Music Director](http://127.0.0.1:5191/classic.html#music) and requests local LM Studio support. Choose **Spotify** for desktop input. For a local model, expand **Fine-tune music & motion** and choose a local AI composer. Use `--classic` alone to open the 3D Designer.
+For source development with hot reload:
 
-The launcher serves the built app at [127.0.0.1:5191](http://127.0.0.1:5191/) without starting a hardware bridge. For source development, use `npm run dev -- --host 127.0.0.1`. The Classic workspace is available from the project menu or `classic.html`.
-
-### GPU stage
-
-[Red Rocks lighting studies](docs/red-rocks.md) · [Linear waves](https://eric-rolph.github.io/open-ambilight/?show=waves&at=41) · [Sandstone](https://eric-rolph.github.io/open-ambilight/?show=sandstone&at=44) · [Profile texture](https://eric-rolph.github.io/open-ambilight/?show=breakup&at=24) · [Touring fixtures](docs/touring-fixtures.md)
-
-[Watch the outdoor finale](https://eric-rolph.github.io/open-ambilight/?show=festival&at=101) or [run the 400-fixture frame test](https://eric-rolph.github.io/open-ambilight/?show=festival&at=100&bench=1). Click the frame-rate badge to adjust quality, exposure, haze, bloom and reflections. Adaptive quality targets 60 fps. The [rendering guide](STUDIO.md#gpu-stage-and-frame-test) explains the WebGL 2 ray tracing, quality limits and test results.
-
-## Classic strip controller
-
-The original setup and hardware reference below describes the Classic workspace. Its output modes and limits differ from Studio.
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![WebHID API](https://img.shields.io/badge/WebHID-MSI%20Mystic%20Light-00e5ff.svg)](https://developer.mozilla.org/en-US/docs/Web/API/WebHID_API)
-[![Web Serial API](https://img.shields.io/badge/Web%20Serial-Adalight-brightgreen.svg)](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API)
-[![PWA Ready](https://img.shields.io/badge/PWA-Installable-purple.svg)](https://web.dev/progressive-web-apps/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue.svg)](https://www.typescriptlang.org/)
-[![Vite](https://img.shields.io/badge/Vite-8.x-646CFF.svg)](https://vitejs.dev/)
-
-> **Universal in-browser addressable LED Studio for MSI Motherboard ARGB (`JARGB_V2`), USB Adalight strips, Screen Mirroring, Music Visualizer, Multi-Zone Strip Painter, and 23-Scene Light Show — Windows 11 to Android OS.**
-
-🔗 **Live Web App:** [https://eric-rolph.github.io/open-ambilight-classic/](https://eric-rolph.github.io/open-ambilight-classic/)
-
----
-
-## 🌟 Overview
-
-**Open Ambilight** is a modern, zero-install Web Application and Progressive Web App (PWA) designed to control USB-connected Ambilight LED Strip Kits (WS2812B, SK6812, WS2811, Arduino / CH340) directly from your browser at a rock-solid 60 FPS.
-
-Using the standard W3C **Web Serial API**, you can plug your LED strip into any Windows 11 PC (Chrome, Edge, Opera, or Brave) or Android device via USB-OTG, open the web app, click **"Connect USB Strip"**, and immediately control your lights with zero drivers or background Python software required!
-
----
-
-## ✨ Features
-
-### 🎮 1. The 23-Scene Light Show
-Every scene is rendered in real-time with sub-pixel physics, collision dynamics, and authentic color calibration:
-* **Retro Games:**
-  * 🍄 **Super Mario Bros.** — Mario hits the pulsing Question block, releases the bouncing Starman, and sprints invincible in flashing rainbow glory to the castle flagpole!
-  * 🦔 **Sonic the Hedgehog** — Sonic revs his Spin Dash with friction sparks, scoops up spinning golden rings, slams a red spring bumper, and smashes Badniks!
-  * 🟡 **1D Pac-Man Arcade Chase** — Pac-Man chomping dots while pursued by ghosts; eats a flashing Power Pellet and turns to hunt the blue ghosts!
-  * 🐸 **Frogger: Highway & River** — Neon lime-green frog hops rhythmically across multi-lane rushing traffic, navigates river logs, and lands on the goal lilypad.
-  * 🐍 **1D Snake Game Auto-Hunter** — Autonomous growing rainbow snake slithering across the strip, hunting apples and growing longer.
-* **Arcade Action:**
-  * 🎯 **Nerf Dart Dueling Blasters** — Opposite-end duels with authentic blue foam, scarlet rubber tips, variable flight velocities, and snappy kinetic collision explosions!
-  * 🧱 **1D Breakout Brick-Smasher** — Paddle ball tracking with shattering rainbow brick particle showers.
-  * 🐉 **Dragon vs. Phoenix Beam Clash** — Azure dragon breath vs. crimson phoenix plasma in a crackling energy tug-of-war.
-  * 🚀 **Micro Spaceship Dogfight** — Two fighters executing tactical evasive maneuvers and red laser bursts with shield impacts.
-  * 🚨 **Rainbow KITT Scanner** — Knight Rider cyclon scanner with chromatic trails and turnaround afterburner flares.
-* **Cosmic & Particle Physics:**
-  * ⚛️ **Large Hadron Collider** — Counter-rotating relativistic proton beams smashing in a brilliant subatomic quark shower.
-  * 🌌 **Black Hole Accretion Disk** — Gravitational matter spiral into an event horizon erupting into relativistic quasar plasma jets.
-  * 🌀 **Wormhole Portal Teleportation** — Aperture-style blue and orange portals with velocity-preserved light packet teleportation.
-  * 🎱 **Elastic Rainbow Billiards** — Physics-accurate conservation of momentum across colored billiard spheres.
-  * 📊 **Rainbow Quicksort Visualizer** — Live randomized color spectrum sorted using animated pivot comparisons.
-  * 🚀 **Warp-Drive Hyper-Chase** — Relativistic starfield accelerating toward hyper-speed light warp with blue-shifted compression.
-* **Ambient & Flow:**
-  * 🌌 **Hyper-Breathing Aurora** — Deep multi-phase northern lights with subtle stellar sparkles.
-  * 💥 **Supernova Shockwaves** — Core-collapse stellar detonations blasting expanding neon shock rings.
-  * ☄️ **Dueling Laser Comets** — Twin high-speed comets with chromatic ion tails sweeping across the strip.
-  * 🧬 **Double-Helix DNA Weave** — Two counter-scrolling intertwining wave ribbons simulating a rotating 3D DNA molecule.
-  * ⚡ **Electric Lightning Storm** — High-voltage electric discharges with jagged leader strokes and fading afterglow.
-  * 🎆 **Firework Mortar Shells** — Gravity-curved mortar launches bursting at their apex into glittering cascading crackles.
-  * 🧪 **Thermal Lava Lamp Metaballs** — Heated thermal blobs floating, merging, and dividing with fluid surface tension.
-
----
-
-### 🖥️ 2. Multi-Layout Live Hardware Simulator
-* Switch between **Multi-Strip Grid** (e.g., `4 × 24 = 96 LEDs`), **3/4-Sided Monitor Perimeter Halo**, and **Linear Strip** with hover RGB pixel inspection and real-time UI + Hardware TX FPS telemetry.
-* Built-in **1-Click Strip Diagnostic Test** (Solid Red → Green → Blue → White → Full Rainbow Sweep) to verify every physical LED end-to-end.
-
-### 🎨 3. Full Pro Studio LED Controls
-* **3 Hardware Output Backends:**
-  1. **MSI Motherboard ARGB (Direct WebHID):** Zero-install browser control of MSI X870 / B850 / Z890 761-byte Mystic Light headers (`JARGB_V2_1`, `JARGB_V2_2`, `JARGB_V2_3`, `JAF_1`).
-  2. **USB Serial Strip (Web Serial):** Direct Adalight protocol for Arduino / ESP32 / CH340 USB strips.
-  3. **Wi-Fi / Local Companion Bridge (`bridge.py`):** Control your PC's motherboard ARGB or USB strip wirelessly from Android, iOS, or any desktop browser.
-* **Custom Playlist Studio:** Toggle individual scenes in/out of rotation, **Shuffle Mode**, **★ Favorites**, quick category presets (All / Retro Games / Chill Ambient / Favorites), **Global Speed Slider (`0.25x–2.5x`)**, Scene Duration & Crossfade controls.
-* **Multi-Stop Gradient Designer & Solid Moods:** Build 2–4 stop animated gradients (*Flow*, *Center Mirror*, *Breathe*, *Neon Chase*, *Static*), 8 curated gradient recipes, plus 16M-color picker & 9 solid mood presets.
-* **Independent Multi-Zone Strip Painter:** Split your chain into 2, 3, 4 (`4 × 24`), or 6 independent strip zones with individual color, brightness, and on/off toggles.
-* **Screen Ambilight Mirroring & Music Reactive FFT:** 3/4-sided `getDisplayMedia` capture with EMA smoothing, plus Microphone & Tab/System Audio visualizers (Spectrum, Bass Shockwave, Stereo VU).
-* **Profiles, Power, Sleep Timer & Shortcuts:** Master Power/Blackout (`P`), Sleep Timer (15m–2h with smooth 30s fade-out), Custom Profile Save/Load/Export/Import JSON, White Balance RGB gains, Start LED offset, Reverse direction, and Gamma 2.2 correction.
-
-### 📱 4. Cross-Platform for Windows 11 & Android OS
-* **Windows 11 (Chrome, Edge, Opera, Brave):** Direct one-click USB connection via Web Serial API.
-* **Android OS (USB-OTG):** Connect your Ambilight kit to your Android phone/tablet using a USB-OTG cable and control it in Chrome for Android!
-* **Android OS (Wi-Fi Companion):** Run the included lightweight `python bridge.py` companion script on your PC to control your lights wirelessly from your phone's browser from anywhere on your home network!
-* **PWA Installable:** Install as a standalone native app on Windows 11 and Android home screens.
-
----
-
-## 🚀 Quick Start
-
-### Option A: Use the Web App (No Install)
-1. Open **[https://eric-rolph.github.io/open-ambilight-classic/](https://eric-rolph.github.io/open-ambilight-classic/)** in Chrome or Edge.
-2. Plug your Ambilight USB kit into your PC or Android OTG adapter.
-3. Click **"Connect USB Strip"** in the top-right corner.
-4. Select your device's COM port (e.g., `USB-SERIAL CH340` or `Arduino`).
-5. Your physical lights are now live!
-
-### Option B: Run Locally from Source
 ```bash
-# Clone the repository
-git clone https://github.com/eric-rolph/open-ambilight.git
-cd open-ambilight
-
-# Install dependencies
-npm install
-
-# Start local development server
-npm run dev
+npm run dev -- --host 127.0.0.1
 ```
 
-### Option C: Wi-Fi Remote Control for Android / Mobile (MSI ARGB or USB Strip)
-Control your PC's motherboard `JARGB_V2_1` strip (or USB Serial strip) wirelessly from your Android phone or any browser:
+### 3. Local AI Director & Spotify Desktop (Windows)
+Start Studio with the local AI Director companion (`127.0.0.1:5193`), optional LM Studio auto-start (`127.0.0.1:1234`), and on-demand Windows Spotify Desktop process audio capture:
+
 ```bash
-# For MSI X870 / B850 / Z890 Motherboard ARGB (4x24 = 96 LEDs on JARGB_V2_1):
-python bridge.py --msi-jargb 1 --msi-leds 96
+python scripts/launch_studio.py --director
+```
 
-# Or for a USB Serial Adalight strip:
-python bridge.py --serial-port COM5 --baud 115200
+Configure local (LM Studio, Ollama) or cloud providers and fallback rules inside **AI Director → AI connections** ([setup guide](docs/ai-connections.md)).
 
-# Opens local server at http://<YOUR-PC-IP>:8080
-# Open that URL on your phone's mobile browser, pick "Wi-Fi / Local Bridge", and click Connect!
+### 4. Independent Player & DMX Bridge
+Run a detached rehearsal or reviewed Art-Net/sACN output on Node.js 22+ and Python 3.11+:
+
+```bash
+# Start the local Independent Player desk (http://127.0.0.1:5194/)
+npm run player -- --open
+
+# Or start the local Art-Net / sACN DMX bridge for reviewed patches
+python bridge.py --port 8091 --studio-dmx --artnet-ip CONTROLLER_IP
+python bridge.py --port 8091 --studio-dmx --sacn-ip CONTROLLER_IP
 ```
 
 ---
 
-## 🔌 Universal Hardware Compatibility Matrix (v2.1)
+## Documentation Map
 
-### 1. Addressable LED Chipsets & Pixel Formats
-* **All 6 RGB Byte Orders:** `RGB`, `GRB`, `BGR`, `BRG`, `RBG`, `GBR`
-* **4-Channel RGBW Strips:** `GRBW` and `RGBW` with automatic RGB → RGBW white extraction (`SK6812 RGBW`, `WS2814`, `TM1814`)
-* **Supported LED Chips:** `WS2812B` / `NeoPixel`, `SK6812` (RGB & RGBW), `WS2811` (12V `BRG`), `WS2813`, `WS2815` (12V dual-data), `APA102` / `SK9822` / `HD107S` (DotStar SPI), `UCS1903`
-* **Safety:** Built-in **Smart Current / Power Limiter** (500 mA USB 2.0 → 3,000 mA Motherboard Header → 10,000 mA External PSU) + live amperage estimate + adjustable Gamma (`1.0–2.8`).
+Start with **[STUDIO.md](./STUDIO.md)** (complete operator handbook) and **[WORKFLOWS.md](./WORKFLOWS.md)** (production pipeline comparison & acceptance checks), or jump directly to a topic:
 
-### 2. Motherboards & PC RGB Ecosystems
-| Motherboard / Brand | How to Connect | Zero-Install? |
-|---|---|---|
-| **MSI 800-Series** (X870 / X870E / B850 / B840 / Z890 / B860) | **WebHID** (`MSI Motherboard ARGB`) or `bridge.py --msi-jargb 1` | Yes (Chrome/Edge) |
-| **ASUS Aura USB** (ROG Strix / TUF / Prime / ProArt Z590–Z890, X570–X870, B550–B850) | **WebHID** (`ASUS Aura Motherboard`) or `bridge.py --openrgb` | Yes (Chrome/Edge) |
-| **Gigabyte RGB Fusion 2.0, ASRock Polychrome, Older MSI, EVGA, Biostar** | `bridge.py --openrgb` (with live Device/Zone picker in the Web UI!) | Via OpenRGB SDK |
-| **PC RGB Hubs & Peripherals** (Corsair iCUE, Razer Chroma ARGB, Lian Li, NZXT, Cooler Master, GPUs, RAM) | `bridge.py --openrgb` | Via OpenRGB SDK |
-
-### 3. Microcontrollers & Dedicated LED Controllers
-| Controller / Ecosystem | Protocol | Connection |
-|---|---|---|
-| **Arduino Uno / Nano / Mega, ESP32, ESP8266, RP2040 / Raspberry Pi Pico, Teensy, STM32** | **Adalight** & **TPM2** | **Web Serial** (direct USB / Android OTG) or `bridge.py --serial-port COMx --serial-protocol adalight\|tpm2` — flash [`firmware/open_ambilight_universal.ino`](./firmware/open_ambilight_universal.ino) |
-| **WLED** (ESP32, ESP8266, Athom, QuinLED Dig-Uno/Dig-Quad, Gledopto, MagWLED) | **HTTP JSON** & **60 FPS UDP DRGB/DNRGB/DRGBW** | **Direct Wi-Fi** (`WLED Wi-Fi Controller`) or `bridge.py --wled-ip <IP>` |
-| **QuinLED, Falcon, Kulp, FPP, xLights, ESPixelStick** | **DDP (UDP 4048)** | `bridge.py --ddp-ip <IP>` |
-| **PixLite, Advatek, Madrix, Commercial DMX Pixel Controllers** | **Art-Net 4 (UDP 6454)** | `bridge.py --artnet-ip <IP> --artnet-universe 0` |
-| **Falcon F16V4, Kulp, HolidayCoro, ESPixelStick, WLED** | **sACN / E1.31 (UDP 5568)** | `bridge.py --sacn-ip <IP> --sacn-universe 1` |
+| Area | Guides |
+| --- | --- |
+| **Design, Stage & Fixtures** | [Stage Geometry & Positions](docs/stage-geometry.md) · [Patch Studio](docs/patch-studio.md) · [Touring Fixtures](docs/touring-fixtures.md) · [VL3600 Profile](docs/vl3600.md) · [Red Rocks Studies](docs/red-rocks.md) · [Rig Transfer](docs/rig-transfer.md) · [Circuit Schedule](docs/circuit-book.md) |
+| **Programming & Music** | [Song Arc](docs/song-arc.md) · [Cue Timing & Parts](docs/cue-timing.md) · [Move in Black](docs/move-in-black.md) · [Choreography](docs/choreography.md) · [Cue Balance](docs/cue-balance.md) · [Shared Palettes](docs/shared-palettes.md) · [Focus Paths](docs/focus-paths.md) · [Effects Timeline](docs/effects-timeline.md) · [Lyrics](docs/lyrics.md) · [Reference Studio](docs/reference-studio.md) · [Music & Rehearsal](docs/music-and-rehearsal.md) |
+| **AI & Assistants** | [Show Assistant (`Ctrl+K`)](docs/show-assistant.md) · [AI Connections & Privacy](docs/ai-connections.md) · [Concert Demos & MP4 Render](docs/concert-demos.md) |
+| **Live Control & Timecode** | [Cue Stack](docs/cue-stack.md) · [Live Playbacks](docs/live-playbacks.md) · [Set Lists](docs/set-lists.md) · [Timecode Studio (LTC/MTC)](docs/timecode-studio.md) · [MIDI Input](docs/midi-input.md) · [Independent Player (.oap)](docs/independent-player.md) · [Rehearsal Diff](docs/rehearsal-diff.md) |
+| **Video Wall & Followspot** | [Wall Studio](docs/wall-studio.md) · [Followspot Tracking](docs/followspot.md) · [Followspot OSC Relay](docs/follow-osc.md) |
+| **Exchange, Network & Scope** | [Production Exchange (MVR/OTIO/ZIP)](docs/production-exchange.md) · [Show Network & Universe Routing](docs/show-network.md) · [Manual Atmosphere (Haze/Fog)](docs/manual-atmosphere.md) · [Production Readiness](docs/production-readiness.md) |
 
 ---
 
-## 📜 License
+## Looking for the Consumer LED Strip / Ambilight Controller?
 
-Distributed under the **MIT License**. See [`LICENSE`](./LICENSE) for full details.
+The consumer desktop & home LED strip controller — featuring zero-install **WS2812B / SK6812 USB Adalight** control, **MSI (`JARGB_V2`) & ASUS Aura** motherboard WebHID ARGB, **Ambilight screen mirroring**, **multi-zone strip painter**, **3D holiday home designer**, and the **23-scene retro/arcade/cosmic light show** — now lives in its own dedicated repository:
+
+- **Repository:** **[eric-rolph/open-ambilight-classic](https://github.com/eric-rolph/open-ambilight-classic)**
+- **Live Web App:** **[https://eric-rolph.github.io/open-ambilight-classic/](https://eric-rolph.github.io/open-ambilight-classic/)**
+
+Existing bookmarks to `classic.html` redirect automatically (preserving query parameters and hashes). You can also import saved Classic backups into Studio 6 via **Open show** or **Bring in Classic stage**.
+
+---
+
+## Testing & Verification
+
+```bash
+npm test                                   # Vitest unit & integration suites
+node --test scripts/test_player_host.mjs   # Independent player continuity checks
+npm run build                              # TypeScript check + Vite bundle + Player ZIP
+python scripts/package_follow.py           # Package standalone Followspot ZIP
+python -m unittest discover -s tests       # Python bridge, DMX, AI & plan tests
+```
+
+---
+
+## License
+
+Distributed under the **MIT License**. See [`LICENSE`](./LICENSE) for full details. Third-party notices for bundled runtimes (including Google MediaPipe Tasks Vision under Apache-2.0) are included in [`public/Apache-2.0.txt`](./public/Apache-2.0.txt).

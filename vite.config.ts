@@ -1,11 +1,9 @@
 import { defineConfig } from 'vite';
-import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
   base: './',
   build: { rollupOptions: { input: ['index.html', 'classic.html', 'follow.html', 'walls.html'] } },
   plugins: [
-    tailwindcss(),
     {
       name: 'studio-precache',
       apply: 'build',

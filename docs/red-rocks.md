@@ -50,7 +50,7 @@ A **House** path holds the recorded or base pan and tilt in the physical stream.
 1. Open **Design → Refine**, **Cues → Refine** or **Refine & keep** in Show Director. For the first pass, target a single layer and cue. For a recurring look, select a musical section and a matching group of fixtures.
 2. Try “Teal and amber. 20% dimmer, half speed, 6° beams, fade 1.5s.” Select **Review changes**. Compare **Original** and **Proposed** on the stage and inspect the changes for each cue. Uncheck **Cue fade** if the existing cut should stay on the downbeat.
 3. Choose **Apply**. Use Undo or Redo for the whole revision. For one-off exceptions, edit the layer by hand. Save the show to keep a separate version.
-4. On GitHub Pages, quick commands use a limited vocabulary in the browser. The Windows launcher with the local director lets a model interpret a brief. Both routes support palettes, effects, movement, speed, travel, phase, spread, intensity, audio response, blend, gobo, zoom and cue fade. Neither can change wiring, bypass review or connect output. In Classic see [Music director](classic-music.md).
+4. On GitHub Pages, quick commands use a limited vocabulary in the browser. The Windows launcher with the local director lets a model interpret a brief. Both routes support palettes, effects, movement, speed, travel, phase, spread, intensity, audio response, blend, gobo, zoom and cue fade. Neither can change wiring, bypass review or connect output. In Classic see [Open Ambilight Classic](https://github.com/eric-rolph/open-ambilight-classic).
 
 ## Operator assessment
 

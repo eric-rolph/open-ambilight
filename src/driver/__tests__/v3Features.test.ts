@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyAlertOverlay, applyPostProcessing, rgbToHsv } from '../postProcess';
-import { DEFAULT_SCHEDULE_RULES, findTriggeredRule, formatTimeHHMM, renderSunriseFrame } from '../../app/scheduler';
 import { renderPainterFrame, renderPomodoroFrame, renderTelemetryFrame } from '../../engine/focusMode';
-import { generateQrSvg } from '../../components/qrCode';
 import { RGB } from '../../types';
 
 describe('v3.0 Global Color Grading & Alert Overlay', () => {
@@ -50,26 +48,6 @@ describe('v3.0 Global Color Grading & Alert Overlay', () => {
     expect(h).toBeCloseTo(2 / 3, 2);
     expect(s).toBeCloseTo(1, 2);
     expect(v).toBeCloseTo(1, 2);
-  });
-});
-
-describe('v3.0 Daily Scheduler & Circadian Sunrise Ramp', () => {
-  it('formats HH:MM and triggers matching enabled rule once per minute', () => {
-    const dt = new Date(2026, 5, 10, 7, 0, 5);
-    expect(formatTimeHHMM(dt)).toBe('07:00');
-    const hit = findTriggeredRule(DEFAULT_SCHEDULE_RULES, dt, null);
-    expect(hit).not.toBeNull();
-    expect(hit?.rule.action).toBe('sunrise');
-
-    const dup = findTriggeredRule(DEFAULT_SCHEDULE_RULES, dt, hit!.key);
-    expect(dup).toBeNull();
-  });
-
-  it('progresses sunrise ramp from dim dawn to bright warm daylight', () => {
-    const start = renderSunriseFrame(24, 0.05, 0);
-    const end = renderSunriseFrame(24, 1.0, 10);
-    const avgLum = (px: RGB[]) => px.reduce((s, c) => s + c[0] + c[1] + c[2], 0) / px.length;
-    expect(avgLum(end)).toBeGreaterThan(avgLum(start) * 4);
   });
 });
 
@@ -121,15 +99,5 @@ describe('v3.0 Pixel Painter, Telemetry & Pomodoro Engines', () => {
     // Remaining half (LED #0) is clearly lit cyan; completed half (LED #99) is dim resting backdrop
     expect(pixels[0][2]).toBeGreaterThan(0.45);
     expect(pixels[99][2]).toBeLessThan(0.12);
-  });
-});
-
-describe('v3.0 Offline QR SVG Generator', () => {
-  it('generates valid scannable inline SVG for LAN URLs', () => {
-    const svg = generateQrSvg('http://192.168.1.42:8080', 120);
-    expect(svg.startsWith('<svg ')).toBe(true);
-    expect(svg).toContain('viewBox="0 0 ');
-    expect(svg).toContain('<rect x=');
-    expect(svg.endsWith('</svg>')).toBe(true);
   });
 });
