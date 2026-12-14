@@ -127,6 +127,7 @@ const groups: { name: string; items: Command[] }[] = [
         'U',
         'dmx universe routing worksheet',
       ],
+      ['routes', 'Radio', 'Universe routing', 'Split or mirror Art-Net and sACN', '', 'dmx bridge network node ports remap address outputs ipv4 controllers'],
       ['tour', 'Cable', 'Rig transfer', 'Fit this show to another rig', '', 'remap clone adapt'],
       [
         'media',
@@ -337,7 +338,7 @@ function phaseGroups(key: Phase) {
       ['03 · Rehearse', 'sync', 'timing', 'motorAudit', 'followSpot', 'marks', 'stackEdit', 'setlist', 'changes'],
     ],
     prep: [
-      ['01 · Check the rig', 'preflight', 'circuits', 'patchStudio', 'tour'],
+      ['01 · Check the rig', 'preflight', 'circuits', 'patchStudio', 'routes', 'tour'],
       ['02 · Rehearse', 'stackEdit', 'timing', 'motorAudit', 'followSpot', 'marks', 'sync', 'setlist'],
       ['03 · Handoff', 'independent', 'changes', 'files', 'packages'],
     ],

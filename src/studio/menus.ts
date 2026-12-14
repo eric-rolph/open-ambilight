@@ -6,6 +6,7 @@ import { schemes, harmony, hue, type Rule } from './harmony';
 import { createShow, palettes, templates } from './presets';
 import { dialog, btn, esc, field, icon, input, open, select, range, type Icon } from './ui';
 import { type StudioAudio, isLauncher } from './audio';
+import type { RoutePlan } from './dmxRoutes';
 import type { StripOptions } from './strip';
 const item = (act: string, i: Icon, title: string, sub = '') =>
   `<button type="button" class="menuitem" data-act="${esc(act)}">${icon(i, 19)}<span>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${icon('ChevronRight', 14)}</button>`;
@@ -269,7 +270,7 @@ export function consoleOptions() {
   );
 }
 export const localOutputs = () => ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
-export function output(o: StripOptions, dmx: boolean, connected: string, busy: boolean, err: string) {
+export function output(o: StripOptions, dmx: boolean, connected: string, busy: boolean, err: string, plan?: RoutePlan) {
   if (connected) {
     open(
       'Live output',
@@ -279,12 +280,17 @@ export function output(o: StripOptions, dmx: boolean, connected: string, busy: b
   }
   const isHid = o.backend.startsWith('webhid');
   const unavailable = dmx && !localOutputs();
+  const routing = plan
+    ? item('routes', 'Cable', 'Review universe routes', plan.routes.length + (plan.routes.length === 1 ? ' route' : ' routes') + ' · Selected for this tab')
+    : item('routes', 'Cable', 'Universe routing', 'Split, mirror or remap universes across controllers');
   const settings = unavailable
-    ? `<p>Patched DMX requires local Studio. Export this show, open it locally and connect the updated DMX bridge. The web edition can edit, patch and preview the same show.</p><p><a href="https://github.com/eric-rolph/open-ambilight/blob/main/STUDIO.md#output-paths" target="_blank" rel="noopener">Local setup guide ↗</a></p>`
+    ? `<p>Patched DMX requires local Studio. Export this show and any route file separately. Open both in local Studio to use the DMX bridge. The web edition can edit, patch and preview the same show.</p><p><a href="https://github.com/eric-rolph/open-ambilight/blob/main/STUDIO.md#output-paths" target="_blank" rel="noopener">Local setup guide ↗</a></p>`
     : dmx
       ? `${field('Local DMX bridge', input('out.bridgeUrl', o.bridgeUrl, 'Local bridge URL'))}
-    <p>Start the updated bridge with <code>--studio-dmx</code> and a configured <code>--artnet-ip</code> or <code>--sacn-ip</code>. U1 maps to the starting universe on that output.</p>
-    <p>Manual fog or haze is optional on the local bridge. It needs a separate reserved universe. Reopen Live output for the operator panel. <a href="https://github.com/eric-rolph/open-ambilight/blob/main/STUDIO.md#output-paths" target="_blank" rel="noopener">Setup & limits ↗</a></p>
+    ${plan
+      ? '<p>Start the local bridge with <code>--studio-dmx --studio-routes routes.json</code>. Both copies must match. The plan carries lighting only.</p>'
+      : `<p>Start the updated bridge with <code>--studio-dmx</code> and a configured <code>--artnet-ip</code> or <code>--sacn-ip</code>. U1 maps to the starting universe on that output.</p>
+    <p>Manual fog or haze is optional on the local bridge. It needs a separate reserved universe. Reopen Live output for the operator panel. <a href="https://github.com/eric-rolph/open-ambilight/blob/main/STUDIO.md#output-paths" target="_blank" rel="noopener">Setup & limits ↗</a></p>`}
     <p>Generic head channels are pan coarse/fine, tilt coarse/fine, dimmer, red, green and blue. Verify personality, movement and addresses before sending.</p>
     ${err ? `<p class="warn">${esc(err)}</p>` : ''}`
       : `<div class="pair">${field('Physical LEDs', input('out.count', o.count, 'Physical LED count', 1, isHid ? 240 : o.backend === 'wled' ? 256 : 1000, 1))}
@@ -299,7 +305,8 @@ export function output(o: StripOptions, dmx: boolean, connected: string, busy: b
   open(
     'Output routing',
     `${field('Destination', select('device', { 'webhid-msi': 'MSI ARGB · WebHID', 'webhid-asus': 'ASUS Aura · WebHID', serial: 'USB strip · Serial', wled: 'WLED · Wi-Fi', bridge: 'Strip bridge · RGB stream', dmx: 'Patched DMX · Art-Net / sACN' }, dmx ? 'dmx' : o.backend, 'Destination'))}
-    ${settings}${unavailable ? '' : `<div class="end">${btn('connect', 'Power', busy ? 'Connecting…' : 'Connect & send', 'Connect & send', 'primary', busy || (dmx && err) ? 'disabled' : '')}</div>`}
+    ${dmx ? routing : ''}${settings}${unavailable ? '' : `<div class="end">${btn('connect', 'Power', busy ? 'Connecting…' : 'Connect & send', 'Connect & send', 'primary', busy || (dmx && err) ? 'disabled' : '')}</div>`}
+    ${!dmx ? routing : ''}
     ${isLauncher() ? item('consoleOptions', 'Radio', 'Preview an external console', 'Read-only · Art-Net or sACN unicast') : ''}`,
   );
 }

@@ -132,6 +132,8 @@ let mvrSource: File | undefined;
 let pendingLayout = '';
 import { ConsoleInput } from './consoleInput';
 import { DmxOutput } from './dmx';
+import type { RoutePlan } from './dmxRoutes';
+import { editRoutes } from './routeEditor';
 import { StripOutput, stripOptions } from './strip';
 import { autoPatch, buildPatch } from './patch';
 import {
@@ -185,6 +187,7 @@ let queued: { index: number; at: number } | undefined;
 let analysis = audio.tick();
 const strip = new StripOutput(outputError);
 const dmx = new DmxOutput(outputError);
+let reviewedRoutes: { plan: RoutePlan; layout: string } | undefined;
 const outputOptions = stripOptions();
 let addressed = false,
   connecting = false,
@@ -1311,7 +1314,10 @@ async function changeSource(source: StudioSource, v?: File | string) {
   toast((reattached ? 'Recording matched · Kept the saved timing for ' : 'Using ') + audio.title);
 }
 function route() {
-  menus.output(outputOptions, addressed, connection, connecting, patch.errors[0] || '');
+  const problem = reviewedRoutes && reviewedRoutes.layout !== patch.layoutKey
+    ? 'Patch changed. Review the universe routes before connecting.'
+    : '';
+  menus.output(outputOptions, addressed, connection, connecting, patch.errors[0] || problem, reviewedRoutes?.plan);
   if (dmx.connected && !run && !stack) attachAtmosphere(dialog, dmx);
 }
 function closeConsole() {
@@ -1354,6 +1360,8 @@ async function connect(verified = false) {
   if (!s.fixtures.length) throw Error('Add fixtures before connecting.');
   if (addressed && !menus.localOutputs()) throw Error('Open local Studio to send DMX.');
   if (addressed && !patch.valid) throw Error(patch.errors[0]);
+  if (addressed && reviewedRoutes && reviewedRoutes.layout !== patch.layoutKey)
+    throw Error('Patch changed. Review the universe routes before connecting.');
   if (addressed && patch.requiresReview) {
     if (!verified || patch.layoutKey !== pendingLayout) {
       pendingLayout = patch.layoutKey;
@@ -1368,7 +1376,11 @@ async function connect(verified = false) {
   header();
   try {
     connection = addressed
-      ? await dmx.connect(outputOptions.bridgeUrl, patch.requiresReview ? patch.layoutKey : undefined)
+      ? await dmx.connect(
+          outputOptions.bridgeUrl,
+          patch.requiresReview ? patch.layoutKey : undefined,
+          reviewedRoutes && { plan: reviewedRoutes.plan, patch },
+        )
       : await strip.connect({ ...outputOptions });
     toast('Output connected · ' + connection);
   } finally {
@@ -2700,7 +2712,7 @@ function startRun(list: SetList, index: number, player: StudioAudio, replayTakes
   if (session.issue) report(session.issue + ' Set limited to Preview.');
 }
 const runActions = new Set(
-  'stackStart stackLocate stackHold stackFinish stackLoad stackExit stackLooks stackRate stackPause runGo runExit black outputs connect verifiedConnect disconnect close follow back next go cue play muteAudio camera angle fog view plan resetCamera expand graphics previewReset bench benchSave help monitor playbackToggle stopMidi ltc midi playbackMidi listen chase locate msc left right closePanels launch solo resetLevels buskColor releaseLook releaseAll preflight'.split(
+  'stackStart stackLocate stackHold stackFinish stackLoad stackExit stackLooks stackRate stackPause runGo runExit black outputs routes connect verifiedConnect disconnect close follow back next go cue play muteAudio camera angle fog view plan resetCamera expand graphics previewReset bench benchSave help monitor playbackToggle stopMidi ltc midi playbackMidi listen chase locate msc left right closePanels launch solo resetLevels buskColor releaseLook releaseAll preflight'.split(
     ' ',
   ),
 );
@@ -3175,6 +3187,16 @@ async function act(action: string) {
       return previewConsole();
     case 'stopConsole':
       return closeConsole();
+    case 'routes': {
+      if (locked()) throw Error('Disconnect output before reviewing routes.');
+      const layout = patch.layoutKey;
+      return editRoutes(patch, reviewedRoutes?.plan, (plan) => {
+        if (locked() || layout !== patch.layoutKey) throw Error('Patch changed. Reopen Universe routing.');
+        reviewedRoutes = plan ? {plan, layout} : undefined;
+        addressed = true;
+        route();
+      });
+    }
     case 'outputs':
       return route();
     case 'verifiedConnect':

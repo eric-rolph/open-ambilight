@@ -60,7 +60,7 @@ async function loadRoutes(path) {
   const f = await stat(path);
   if (!f.isFile() || f.size > 65536) throw Error('Choose a routes JSON file up to 64 KiB.');
   const bytes = await readFile(path);
-  return parseRoutePlan(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  return parseRoutePlan(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
 }
 const routePlan = values.routes ? await loadRoutes(values.routes) : undefined;
 const template = await readFile(new URL('./player-console.html', import.meta.url), 'utf8');

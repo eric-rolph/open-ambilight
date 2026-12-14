@@ -1,0 +1,349 @@
+import { type DmxRoute, type RoutePlan, parseRoutePlan, routeCoverage, validateRoutePlan } from './dmxRoutes';
+import { distributeRoutes, patchPorts, routeLabels, routeWorksheet, targetsFor } from './routePatch';
+import type { Patch } from './patch';
+import { dialog, download, esc, icon, open, opts, type Icon } from './ui';
+import './routeEditor.css';
+
+function button(action: string, glyph: Icon, title: string, label = title, cls = '') {
+  return `<button type="button" data-router="${action}" title="${title}" aria-label="${title}" class="${cls}">${icon(glyph)}${label}</button>`;
+}
+function number(label: string, value: number, min = 1, max = 32768) {
+  return `<input type="number" min="${min}" max="${max}" step="1" aria-label="${label}" value="${Number.isFinite(value) ? value : ''}">`;
+}
+function address(label: string, ip: string) {
+  return `<input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="15" placeholder="192.0.2.11" aria-label="${label}" value="${esc(ip)}">`;
+}
+function protocol(label: string, v: DmxRoute['protocol']) {
+  return `<select aria-label="${label}">${opts(routeLabels, v)}</select>`;
+}
+const print = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const EMPTY = '—';
+export function editRoutes(
+  patch: Patch,
+  previous: RoutePlan | undefined,
+  submit: (plan: RoutePlan | undefined) => void,
+) {
+  const ports = patchPorts(patch);
+  const universes = patch.universes;
+  const total = ports.length;
+  const first = universes[0] ?? 1;
+  const last = universes.at(-1) ?? 1;
+  const fallback: DmxRoute = {
+    protocol: 'artnet',
+    ip: '',
+    first,
+    last: Math.min(first + 4095, last),
+    start: 0,
+  };
+  let draft = previous ? structuredClone(previous.routes) : [fallback];
+  let inspected = first;
+  let page = 0;
+  let changed = false;
+  const pageSize = window.innerWidth <= 760 ? 12 : 48;
+  let matches = ports;
+  let plan: RoutePlan | undefined;
+  let coverage: ReturnType<typeof routeCoverage> | undefined;
+  let ready = false;
+  let revision = 0;
+  open(
+    'Universe routing',
+    `<div class="ur-root">
+  <div class="ur-tools">
+    <span>${icon('Cable', 17)} <strong>${patch.rows.length.toLocaleString()} ${patch.rows.length === 1 ? 'fixture' : 'fixtures'}</strong> · ${total} ${total === 1 ? 'universe' : 'universes'}</span>
+    ${button('load', 'Upload', 'Import JSON')}
+    <input type="file" accept=".json,application/json" hidden>
+    ${button('sheet', 'Table2', 'Port list CSV')}
+    ${button('save', 'Download', 'Save JSON', 'Save JSON', 'box')}
+  </div>
+  <div class="ur-head">
+   <div><h3>Controller routes <small class="ur-count"></small></h3><p>Map a Studio range to consecutive outputs on one node.</p></div>
+   ${button('auto', 'Rows3', 'Auto-split', 'Auto-split', 'box')}
+   ${button('add', 'Plus', 'Add route', 'Add route', 'box')}
+  </div>
+  <div class="ur-auto" hidden>
+    <label>Protocol${protocol('Split protocol', 'artnet')}</label>
+    <label>First node IPv4${address('First node IPv4', previous?.routes[0]?.ip ?? '')}</label>
+    <label>Universes per node${number('Universes per node', 8, 1, 4096)}</label>
+    <label>Start on each node${number('Start on each node', 0, 0, 63999)}</label>
+    ${button('split', 'Check', 'Replace draft', 'Replace draft', 'box')}
+    <p>Pack occupied universes in order. Each new node increments the last IPv4 number by one.</p>
+  </div>
+  <p class="ur-error" role="alert" hidden></p>
+  <div class="ur-table">
+    <div class="ur-labels"><span>#</span><span>First U</span><span>Last U</span><span></span><span>Protocol</span><span>Node IPv4</span><span>Start</span><span>End</span><span>In use</span><span></span></div>
+    <div class="ur-rows"></div>
+  </div>
+  <div class="ur-status" role="status"></div>
+  <div class="ur-head ur-sub"><h3>Patch trace</h3>
+    <div class="ur-key"><span>Routed</span><span>Mirrored</span><span>Missing</span></div>
+    <input type="search" class="ur-filter" aria-label="Find universe or fixture" placeholder="Find U# or fixture" maxlength="100">
+    <div class="ur-nav">${button('prev', 'ArrowLeft', 'Previous universes', '')}<small></small>${button('next', 'ChevronRight', 'Next universes', '')}</div>
+  </div>
+  <div class="ur-ports"></div>
+  <div class="ur-trace"></div>
+  <div class="ur-footer">
+    <p>${previous ? 'Edits replace the selected plan when you apply.' : 'Applies to this tab only. Save JSON for the local bridge.'} <a target="_blank" rel="noopener" href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/show-network.md">Setup guide ↗</a></p>
+    ${previous ? button('clear', 'X', 'Clear selection') : ''}
+    ${button('use', 'Check', 'Use plan', 'Use plan', 'primary')}
+  </div>
+ </div>`,
+  );
+  dialog.classList.add('ur-dialog');
+  const root = dialog.querySelector<HTMLElement>('.ur-root')!;
+  const find = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
+  const action = (key: string) => find<HTMLButtonElement>(`[data-router="${key}"]`);
+  const rows = find('.ur-rows');
+  const auto = find('.ur-auto');
+  const autoInputs = auto.querySelectorAll('input');
+  const autoProtocol = find<HTMLSelectElement>('.ur-auto select');
+  const file = find<HTMLInputElement>('input[type=file]');
+  const msg = find('.ur-error');
+  function flag(text = '') {
+    msg.hidden = !text;
+    msg.textContent = text;
+  }
+  function drawRows() {
+    rows.innerHTML = draft
+      .map((r, i) => {
+        const n = i + 1;
+        return `<div class="ur-row" data-idx="${i}">
+      <strong>${n}</strong>
+      <label data-label="First U">${number('First Studio universe ' + n, r.first)}</label>
+      <label data-label="Last U">${number('Last Studio universe ' + n, r.last)}</label>
+      ${icon('ArrowRight', 15)}
+      <label data-label="Protocol">${protocol('Protocol ' + n, r.protocol)}</label>
+      <label data-label="Node IPv4">${address('Node IPv4 ' + n, r.ip)}</label>
+      <label data-label="Start">${number('First output ' + n, r.start, r.protocol === 'artnet' ? 0 : 1, r.protocol === 'artnet' ? 32767 : 63999)}</label>
+      <span class="ur-stop"></span><span class="ur-usage"></span>
+      <div>${button('copy', 'Copy', 'Mirror route ' + n, '')}${button('remove', 'Trash2', 'Remove route ' + n, '')}</div>
+    </div>`;
+      })
+      .join('');
+    find('.ur-count').textContent = String(draft.length);
+    action('add').disabled = draft.length >= 128;
+    rows
+      .querySelectorAll<HTMLButtonElement>('[data-router=copy]')
+      .forEach((b) => (b.disabled = draft.length >= 128));
+    rows
+      .querySelectorAll<HTMLButtonElement>('[data-router=remove]')
+      .forEach((b) => (b.disabled = draft.length === 1));
+    check();
+  }
+  const filter = find<HTMLInputElement>('.ur-filter');
+  filter.oninput = () => {
+    const query = filter.value.trim().toLowerCase();
+    matches = !query
+      ? ports
+      : ports.filter((p) =>
+          /^u?\d+$/.test(query)
+            ? p.universe === Number(query.replace(/^u/, ''))
+            : p.pieces.some((piece) => piece.name.toLowerCase().includes(query)),
+        );
+    page = 0;
+    inspected = matches[0]?.universe ?? -1;
+    drawPorts();
+  };
+  function drawPorts() {
+    const total = matches.length;
+    const nav = find('.ur-nav');
+    nav.hidden = total <= pageSize;
+    action('prev').disabled = !page;
+    action('next').disabled = (page + 1) * pageSize >= total;
+    const offset = page * pageSize;
+    const visible = matches.slice(offset, offset + pageSize);
+    nav.querySelector('small')!.textContent = `${offset + 1}–${offset + visible.length} / ${total}`;
+    find('.ur-ports').innerHTML = visible
+      .map(({ universe: u, slots, pieces }) => {
+        const copies = plan ? targetsFor(plan, u).length : 0;
+        const kind = !plan ? 'idle' : copies === 0 ? 'gap' : copies > 1 ? 'copy' : 'ok';
+        const desc = !plan ? 'Pending' : copies ? copies + (copies > 1 ? ' routes' : ' route') : 'No route';
+        return `<button type="button" data-port="${u}" class="ur-${kind}" aria-label="U${u} · ${desc}" aria-pressed="${u === inspected}" title="${pieces.length} fixtures · ${slots} channels · ${desc}">U${u}<i style="width:${Math.min(100, (slots * 100) / 512)}%"></i></button>`;
+      })
+      .join('');
+    if (!total && ports.length) find('.ur-ports').textContent = 'No matching universes or fixtures.';
+    const port = matches.find((p) => p.universe === inspected);
+    const trace = find('.ur-trace');
+    if (!port) {
+      trace.hidden = true;
+      return;
+    }
+    trace.hidden = false;
+    const targets = plan ? targetsFor(plan, port.universe) : [];
+    trace.innerHTML = `<div class="ur-source"><b>U${port.universe}</b><span>${port.slots} / 512 ch</span></div>
+    <div class="ur-pieces">${port.pieces.map((p) => `<span title="${esc(p.name)}"><b>${p.first}${p.first === p.last ? '' : '–' + p.last}</b>${esc(p.name)}</span>`).join('')}</div>
+    ${icon('ArrowRight', 16)}
+    <div class="ur-targets">${targets.map((t) => `<span>${esc(t.protocol)} · ${esc(t.ip)} <b>U${t.output}</b></span>`).join('') || (plan ? 'No destination' : 'Awaiting a valid route')}</div>`;
+  }
+  function check() {
+    plan = undefined;
+    coverage = undefined;
+    let issue = '';
+    try {
+      plan = validateRoutePlan({ version: 1, routes: draft });
+      coverage = routeCoverage(plan, universes);
+      if (coverage.missing.length)
+        issue =
+          'No route for ' +
+          coverage.missing
+            .slice(0, 5)
+            .map((u) => 'U' + u)
+            .join(', ') +
+          (coverage.missing.length > 5 ? ' and ' + (coverage.missing.length - 5) + ' more' : '') +
+          '.';
+    } catch (e) {
+      issue = print(e);
+    }
+    if (!patch.valid || !total) issue = patch.errors[0] || 'Add fixtures to the patch first.';
+    rows.querySelectorAll<HTMLElement>('.ur-row').forEach((el, i) => {
+      const r = draft[i],
+        end = r.start + r.last - r.first;
+      el.querySelector('.ur-stop')!.textContent =
+        Number.isInteger(end) && r.last >= r.first ? String(end) : EMPTY;
+      el.querySelector('.ur-usage')!.textContent = coverage ? String(coverage.used[i]) : EMPTY;
+      el.classList.toggle('ur-invalid', changed && issue.startsWith('Route ' + (i + 1) + ' '));
+    });
+    ready = !issue;
+    const hint = !previous && !changed && patch.valid && total;
+    const status = find('.ur-status');
+    status.dataset.state = ready ? 'ok' : hint ? 'idle' : 'gap';
+    status.innerHTML = hint
+      ? icon('PencilRuler') + 'Enter your controller address, import a route file or choose Auto-split.'
+      : ready && coverage
+        ? `${icon('Check')}<b>All ${total} mapped</b><span>${coverage.mirrored.length} mirrored</span><span>${coverage.packets} packets per frame</span>${coverage.used.includes(0) ? '<span>Unused routes · ' + coverage.used.filter((n) => !n).length + '</span>' : ''}`
+        : icon('CircleOff') + '<b>' + esc(issue) + '</b>';
+    action('save').disabled = action('use').disabled = action('sheet').disabled = !ready;
+    drawPorts();
+  }
+  function touch() {
+    changed = true;
+    revision++;
+    flag();
+  }
+  function replace(next: DmxRoute[]) {
+    touch();
+    draft = next;
+    auto.hidden = true;
+    action('auto').setAttribute('aria-expanded', 'false');
+    drawRows();
+  }
+  function focusAddress(index: number) {
+    rows.querySelector<HTMLInputElement>(`[data-idx="${index}"] input[type=text]`)?.focus();
+  }
+  rows.oninput = (e) => {
+    const target = e.target as HTMLInputElement;
+    const row = target.closest<HTMLElement>('.ur-row')!;
+    const index = Number(row.dataset.idx);
+    const [from, to, ip, start] = row.querySelectorAll('input');
+    const protocol = row.querySelector('select')!.value as DmxRoute['protocol'];
+    if (target.tagName === 'SELECT') {
+      const sacn = protocol === 'sacn';
+      if (start.value === (sacn ? '0' : '1')) start.value = sacn ? '1' : '0';
+      start.min = sacn ? '1' : '0';
+      start.max = sacn ? '63999' : '32767';
+    }
+    draft[index] = {
+      first: from.valueAsNumber,
+      last: to.valueAsNumber,
+      ip: ip.value.trim(),
+      protocol,
+      start: start.valueAsNumber,
+    };
+    touch();
+    check();
+  };
+  autoProtocol.onchange = () => (autoInputs[2].value = autoProtocol.value === 'sacn' ? '1' : '0');
+  file.onchange = async () => {
+    const data = file.files?.[0];
+    if (!data) return;
+    file.value = '';
+    const request = ++revision;
+    try {
+      if (data.size > 65536) throw Error('Choose a route plan of 64 KiB or less.');
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+        await data.arrayBuffer(),
+      );
+      if (!root.isConnected || request !== revision) return;
+      replace(parseRoutePlan(text).routes);
+    } catch (e) {
+      if (request === revision) flag(print(e));
+    }
+  };
+  root.onclick = (e) => {
+    const target = (e.target as Element).closest<HTMLButtonElement>('button');
+    if (!target || target.disabled) return;
+    const index = Number(target.closest<HTMLElement>('[data-idx]')?.dataset.idx);
+    if (target.dataset.port) {
+      inspected = Number(target.dataset.port);
+      drawPorts();
+      find(`[data-port="${inspected}"]`).focus({ preventScroll: true });
+      return;
+    }
+    try {
+      switch (target.dataset.router) {
+        case 'prev':
+        case 'next':
+          page += target.dataset.router === 'prev' ? -1 : 1;
+          inspected = matches[page * pageSize].universe;
+          drawPorts();
+          break;
+        case 'auto':
+          auto.hidden = !auto.hidden;
+          action('auto').setAttribute('aria-expanded', String(!auto.hidden));
+          flag();
+          if (!auto.hidden) {
+            autoInputs[0].value = draft[0].ip;
+            autoInputs[0].focus();
+          }
+          break;
+        case 'split':
+          replace(
+            distributeRoutes(
+              universes,
+              autoProtocol.value as DmxRoute['protocol'],
+              autoInputs[0].value.trim(),
+              autoInputs[1].valueAsNumber,
+              autoInputs[2].valueAsNumber,
+            ).routes,
+          );
+          break;
+        case 'load':
+          file.click();
+          break;
+        case 'add': {
+          const start = universes.find((u) => draft.every((r) => u < r.first || u > r.last)) ?? first;
+          const stop = universes.find((u) => u > start && draft.some((r) => u >= r.first && u <= r.last));
+          replace([
+            ...draft,
+            { ...fallback, first: start, last: Math.min(stop ? stop - 1 : last, start + 4095) },
+          ]);
+          focusAddress(draft.length - 1);
+          break;
+        }
+        case 'copy': {
+          const r = draft[index];
+          replace([...draft.slice(0, index + 1), { ...r, ip: '' }, ...draft.slice(index + 1)]);
+          focusAddress(index + 1);
+          break;
+        }
+        case 'remove':
+          replace(draft.filter((_, i) => i !== index));
+          break;
+        case 'clear':
+          submit(undefined);
+          break;
+        case 'save':
+          if (ready && plan) download('routes.json', JSON.stringify(plan, null, 2) + '\n');
+          break;
+        case 'sheet':
+          if (ready && plan) download('controller-ports.csv', routeWorksheet(plan, ports), 'text/csv');
+          break;
+        case 'use':
+          if (ready && plan) submit(plan);
+          break;
+      }
+    } catch (err) {
+      flag(print(err));
+    }
+  };
+  drawRows();
+}
