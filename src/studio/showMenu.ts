@@ -205,7 +205,7 @@ const groups: { name: string; items: Command[] }[] = [
         'Show check',
         'Review cue and patch issues',
         '',
-        'preflight verify errors warnings',
+        'preflight verify errors warnings virtual rig rehearsal offline receiver DMX',
       ],
       ['followSpot', 'Scan', 'Followspot', 'Track performers or take by hand', '', 'tracking camera follow spot group performer operator hand real time'],
       ['motorAudit', 'Gauge', 'Motor rehearsal', 'Check pan and tilt at each cue', '', 'timing travel late arrival movers rehearsal lag speed settle'],

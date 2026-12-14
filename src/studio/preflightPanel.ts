@@ -73,6 +73,9 @@ export function openPreflight(s: Show, p: Patch, allowCueJump = true) {
     <div style="min-width:0;overflow-wrap:anywhere"><h3>${esc(s.name)}</h3><p>${esc(summary)}</p></div>
     <button type="button" class="box" id="preflightExport" title="Save full report as text">${icon('Download')} Export</button></div>
     <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">${counts}</div>
+    ${allowCueJump && p.valid ? '<div class="row">' +
+      btn('rigRehearsal', 'Monitor', 'Rehearse virtual rig', 'Test the timeline without lighting equipment', 'box') +
+      '<small>Compare DMX, blackout and dropped frames offline.</small></div>' : ''}
     ${allowCueJump ? '' : '<small>Editing links are hidden during a set, active output or timecode chase.</small>'}
     ${
       allowCueJump && s.cues.length > 1 && s.fixtures.some((f) => f.enabled && hasMotor(f))

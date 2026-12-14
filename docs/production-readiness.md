@@ -4,6 +4,8 @@
 
 The project format accepts 8,192 fixtures, 250,000 pixels, 512 cues and 24 layers per cue. The addressed path caps occupied universes at 4,096 within protocol ranges. These are validation ceilings. They do not predict frame rate, network throughput, timecode stability or compatibility with any specific rig.
 
+Run [virtual rig rehearsal](music-and-rehearsal.md) to compare the player with a DMX receiver, exercise the bridge in memory and identify fixture modes that need more work.
+
 ## Working from the same show
 
 Click the project name. **Design**, **Program** and **Live prep** group tools by task. Search spans every group. These views do not change the OS, firewall, device permissions, GPU settings or network adapter.

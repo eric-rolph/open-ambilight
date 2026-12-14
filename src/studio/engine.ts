@@ -510,6 +510,7 @@ export class ShowEngine {
   // A separate drive prevents a preview yoke's momentum leaking into a
   // physical cue when exiting, crossfading or muting a houseward look.
   readonly outputAim = new Map<string, Aim>();
+  private readonly intensityOnly = new Set<string>();
   private outputDrives = new Map<string, HeadDrive>();
   private temp = new Uint8Array(0);
   private mixBuffer = new Float64Array(0);
@@ -538,12 +539,17 @@ export class ShowEngine {
     this.frame.rgb.clear();
     this.frame.aim.clear();
     this.outputAim.clear();
+    this.intensityOnly.clear();
     this.ranks = rankHeads(fixtures);
     for (const id of this.drives.keys()) if (!this.ranks.has(id)) this.drives.delete(id);
     for (const id of this.outputDrives.keys()) if (!this.ranks.has(id)) this.outputDrives.delete(id);
     const stripDesk = fixtures.every((f) => f.kind === 'strip');
     const single = fixtures.length === 1;
     for (const f of fixtures) {
+      const channels = f.personality?.channels;
+      if (channels ? channels.some(c => c.role === 'dimmer') &&
+        !channels.some(c => ['red','green','blue','white','cyan','magenta','yellow'].includes(c.role))
+        : f.profile === 'dimmer') this.intensityOnly.add(f.id);
       this.frame.rgb.set(f.id, new Uint8Array(f.ledCount * 3));
       this.frame.aim.set(f.id, { pan: f.pan, tilt: f.tilt });
       this.outputAim.set(f.id, motorPose(f, this.frame.aim.get(f.id)!));
@@ -866,6 +872,12 @@ export class ShowEngine {
       }
       const ink = words?.[f.group];
       if (ink) tintLyric(ink, f, rgb, count === 1);
+      // Intensity-only fixtures cannot display the RGB tint of a cue.
+      // Show each cell's transmitted peak value in the preview as well.
+      if (this.intensityOnly.has(f.id)) {
+        for (let k = 0; k < rgb.length; k += 3)
+          rgb[k] = rgb[k + 1] = rgb[k + 2] = Math.max(rgb[k], rgb[k + 1], rgb[k + 2]);
+      }
       if (preview && physical) {
         marks?.apply(ordinal, f, rgb, preview, physical, overridden);
         const pickup = p.pickups?.get(f.id);

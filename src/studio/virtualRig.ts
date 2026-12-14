@@ -1,0 +1,160 @@
+import { paintConsole } from './consoleInput';
+import type { Frame } from './engine';
+import { encodeDmx, type Patch } from './patch';
+import { PlayerCore } from './playerCore';
+import { playerSignal } from './playerRenderer';
+import type { PlayerPlan } from './playerPackage';
+import { recordingAnalysis, recordingHash, recordingLength } from './nightfallRecording';
+
+export const rigHz = 40;
+type Receiver = NonNullable<Parameters<typeof paintConsole>[1]>;
+export type RigInput = { plan: PlayerPlan; bins?: Uint8Array };
+export type RigReport = ReturnType<typeof rehearseRig>;
+
+// Reconstruct the console receiver's input from wire records. Never use the
+// encoder's slot offsets to decide what the receiver should see.
+export function receiveRig(data: Uint8Array, patch: Patch, rx: Receiver) {
+  const view = new DataView(data.buffer, data.byteOffset, data.length);
+  const bad = Error('Damaged DMX directory or universe records.');
+  if (data.length < 8 || ![0x4f414431, 0x4f414432].includes(view.getUint32(0)) ||
+      view.getUint16(4) !== patch.universes.length || data.length < 8 + 514 * patch.universes.length) throw bad;
+  let cursor = 8;
+  for (const u of patch.universes) {
+    if (view.getUint16(cursor) !== u) throw bad;
+    const prior = rx.records.get(u);
+    if (prior) prior.slots = data.subarray(cursor + 2, cursor + 514);
+    else rx.records.set(u, { slots: data.subarray(cursor + 2, cursor + 514), expires: Infinity });
+    cursor += 514;
+  }
+}
+
+export function rehearseRig(
+  { plan, bins = new Uint8Array() }: RigInput,
+  progress?: (fraction: number) => void,
+  capture?: (data: Uint8Array, tick: number) => void,
+) {
+  const { show } = plan;
+  const measured = show.beatSha256 === recordingHash && Math.abs(show.duration - recordingLength) < 0.001;
+  const signal = measured ? (t: number) => recordingAnalysis(t, plan.sensitivity) : playerSignal(plan, bins);
+  const player = new PlayerCore(show, 'timeline', signal);
+  const patch = player.patch;
+  const receiver: Receiver = { protocol: 'Art-Net', start: 0, records: new Map() };
+  const returned: Frame = { rgb: new Map(), aim: new Map() };
+  // Levels already include the faders. Apply unity when decoding the wire image.
+  const neutral = { ...show, master: 1, levels: { ...show.levels } };
+  for (const f of show.fixtures) neutral.levels[f.group] = 1;
+  const frames = Math.ceil(show.duration * rigHz);
+  const cues = show.cues.map(c => ({ name: c.name, time: c.time, peakLit: 0, samples: 0, blackout: false }));
+  const axes = patch.rows.map(({ fixture, custom }) => {
+    const roles = new Set(custom?.mode.channels.map(ch => ch.role));
+    const roll = Math.sin(fixture.rotation * Math.PI / 180);
+    const vertical = fixture.optic === 'batten' && !roles.has('pan') && Math.abs(roll) > 0.707;
+    const tolerance = (range: number, fine: boolean) => range / (fine ? 131070 : 255) + 1e-6;
+    return {
+      pan: custom ? roles.has('pan') && tolerance(custom.mode.panRange, roles.has('panFine')) : fixture.profile === 'head' && 0.004,
+      tilt: custom ? roles.has('tilt') && tolerance(custom.mode.tiltRange, roles.has('tiltFine')) : fixture.profile === 'head' && 0.004,
+      sign: vertical ? Math.sign(roll) : 0,
+    };
+  });
+  const stats = patch.rows.map(({ id, fixture }) => ({
+    id, name: fixture.name, universe: fixture.dmxUniverse, address: fixture.dmxChannel,
+    maxColorError: 0, maxAngleError: 0, firstMismatch: -1, firstLit: -1,
+  }));
+  let wire: Uint8Array<ArrayBuffer> | undefined, dark: Uint8Array<ArrayBuffer> | undefined;
+  let priorCue = -1, darkErrors = 0, positionErrors = 0, maxLit = 0, affectedSlots = 0, lost = 0;
+  const times = new Float64Array(frames);
+  const held = new Map<number, Uint8Array>();
+  const begin = performance.now();
+  player.command('go', 0);
+  for (let tick = 0; tick < frames; tick++) {
+    const start = performance.now();
+    const frame = player.tick(tick * 25);
+    const index = player.status().cue - 1, cue = cues[index];
+    if (!cue) throw Error('The player left the cue list.');
+    for (const aim of frame.aim.values())
+      if (![aim.pan, aim.tilt, aim.zoom ?? 0, aim.iris ?? 1, aim.frost ?? 0].every(Number.isFinite))
+        throw Error('Invalid motor target in cue ' + (index + 1));
+    wire = encodeDmx(patch, frame.rgb, false, frame.aim, wire);
+    receiveRig(wire, patch, receiver);
+    paintConsole(returned, receiver, 0, patch, neutral);
+    let lit = 0;
+    for (const [i, { fixture: f, id, custom }] of patch.rows.entries()) {
+      const src = frame.rgb.get(id), dst = returned.rgb.get(id)!;
+      const s = stats[i];
+      let delta = 0, peak = 0;
+      if (!src || src.length !== dst.length) throw Error('Missing fixture buffer for ' + f.name);
+      for (let k = 0; k < src.length; k++) {
+        const value = !custom && f.profile === 'dimmer' ? Math.max(src[0], src[1], src[2]) : src[k];
+        peak = Math.max(peak, dst[k]);
+        delta = Math.max(delta, Math.abs(dst[k] - value));
+      }
+      if (peak > 0) {
+        lit++;
+        if (s.firstLit < 0) s.firstLit = tick / rigHz;
+      }
+      s.maxColorError = Math.max(s.maxColorError, delta);
+      const { pan, tilt, sign } = axes[i];
+      let angleMismatch = false;
+      if ((pan || tilt) && f.enabled) {
+        const intended = frame.aim.get(id) ?? f, actual = returned.aim.get(id)!;
+        const panError = pan ? Math.abs(intended.pan - actual.pan) : 0;
+        const tiltError = tilt ? Math.abs(intended.tilt - (sign ? sign * actual.pan : actual.tilt)) : 0;
+        s.maxAngleError = Math.max(s.maxAngleError, panError, tiltError);
+        angleMismatch = panError > (pan || 0) || tiltError > (tilt || 0);
+      }
+      if ((delta > 2 || angleMismatch) && s.firstMismatch < 0) s.firstMismatch = tick / rigHz;
+    }
+    times[tick] = performance.now() - start;
+    cue.peakLit = Math.max(cue.peakLit, lit);
+    maxLit = Math.max(maxLit, lit);
+    // Independent fault scenario. Hold the final good frame for three
+    // samples at each change and measure how much stale data it would show.
+    const drop = index > 0 && cue.samples < 3 && held.size > 0;
+    if (drop) lost++;
+    for (const [u, { slots }] of receiver.records) {
+      let last = held.get(u);
+      if (!last) held.set(u, last = new Uint8Array(512));
+      if (drop) {
+        for (let j = 0; j < 512; j++) if (slots[j] !== last[j]) affectedSlots++;
+      } else last.set(slots);
+    }
+    cue.samples++;
+    capture?.(wire, tick);
+    // Probe during a look, rather than testing only an already-dark first frame.
+    if (index !== priorCue || (!cue.blackout && lit)) {
+      dark = encodeDmx(patch, frame.rgb, true, frame.aim, dark);
+      receiveRig(dark, patch, receiver);
+      paintConsole(returned, receiver, 0, patch, neutral);
+      for (const row of patch.rows) {
+        if (returned.rgb.get(row.id)!.some(x => x !== 0)) darkErrors++;
+        if (row.custom) {
+          const offset = row.spans[0].offset;
+          row.custom.mode.channels.forEach((ch, j) => {
+            if (['pan','tilt','panFine','tiltFine'].includes(ch.role) && wire![offset+j] !== dark![offset+j])
+              positionErrors++;
+          });
+        } else if (row.fixture.profile === 'head') {
+          const offset = row.spans[0].offset;
+          for (let k = offset; k < offset + 4; k++) if (wire[k] !== dark[k]) positionErrors++;
+        }
+      }
+      cue.blackout = lit > 0;
+    }
+    priorCue = index;
+    if (tick % 40 === 0) progress?.((tick + 1) / frames);
+  }
+  const elapsedMs = performance.now() - begin;
+  times.sort();
+  const mismatches = stats.filter(s => s.firstMismatch >= 0);
+  const universes = patch.universes.length;
+  return {
+    name: show.name, frames, hz: rigHz, duration: show.duration, universes, fixtures: stats.length,
+    signal: measured ? 'Nightfall measured' : plan.audio, customModes: patch.rows.filter(r => r.custom).length,
+    packetsPerSecond: universes * rigHz, elapsedMs, p99Ms: times[Math.floor(frames * 0.99)],
+    overBudget: times.filter(t => t > 25).length,
+    maxLit, darkErrors, positionErrors, blackoutsUnderLight: cues.filter(c => c.blackout).length,
+    lostFrames: lost, staleSlotSamples: affectedSlots, mismatches,
+    neverLit: stats.filter((s, i) => patch.rows[i].fixture.enabled && s.firstLit < 0),
+    missingCues: cues.filter(c => !c.samples).length, cues,
+  };
+}

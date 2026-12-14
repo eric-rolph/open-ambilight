@@ -3534,6 +3534,11 @@ async function act(action: string) {
       notLive();
       return openPlayerPanel(mode === 'live' ? playbacks.materialize() : s, audio, v === 'clock');
     }
+    case 'rigRehearsal': {
+      if (stack || run || locked() || chase) throw Error('Stop active output and external playback before rehearsing.');
+      const { virtualRigPanel } = await import('./virtualRigPanel');
+      return virtualRigPanel(mode === 'live' ? playbacks.materialize() : s, audio);
+    }
     case 'preflight':
       return openPreflight(
         mode === 'live' ? playbacks.materialize() : s,
