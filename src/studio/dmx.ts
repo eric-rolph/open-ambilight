@@ -1,3 +1,4 @@
+import { checkRouteHandshake, type RoutePlan } from './dmxRoutes';
 import { validFraming } from './framing';
 import { encodeDmx, type Aim, type Aims, type Colors, type Patch } from './patch';
 import { isAtmosphere, ManualAtmosphere } from './atmosphere';
@@ -31,7 +32,9 @@ async function post(url: string, token: string, body?: Uint8Array<ArrayBuffer>) 
   }
   const data = await res.json().catch(() => null);
   if (!res.ok || data?.ok !== true) {
-    throw new Error(data?.error || 'Start a local bridge with --studio-dmx and --artnet-ip or --sacn-ip.');
+    throw new Error(
+      data?.error || 'Start a local bridge with --studio-dmx and --studio-routes, --artnet-ip or --sacn-ip.',
+    );
   }
   return data;
 }
@@ -66,7 +69,11 @@ export class DmxOutput {
 
   /** reviewedLayout is supplied only after an operator has reviewed this exact
    * set of addresses and assignments. It expires with the session. */
-  async connect(address: string, reviewedLayout?: string): Promise<string> {
+  async connect(
+    address: string,
+    reviewedLayout?: string,
+    routing?: { plan: RoutePlan; patch: Patch },
+  ): Promise<string> {
     if (this.opening || this.session) throw new Error('DMX is already open or connecting.');
     const input = address.trim();
     const url = new URL(/^https?:\/\//i.test(input) ? input : 'http://' + input);
@@ -82,35 +89,53 @@ export class DmxOutput {
       throw new Error('Use a local bridge address such as http://127.0.0.1:8080.');
     }
 
+    // Snapshot before awaiting the bridge. Pin even a generic patch to the route review.
+    const review = routing && {
+      valid: routing.patch.valid,
+      plan: structuredClone(routing.plan),
+      universes: [...routing.patch.universes],
+      layout: routing.patch.layoutKey,
+    };
+    if (
+      review &&
+      (!review.valid || !review.universes.length || (reviewedLayout && reviewedLayout !== review.layout))
+    )
+      throw Error('Check the route plan against the current patch.');
     this.opening = true;
     this.cancelled = false;
     try {
       const endpoint = url.origin + '/api/studio/dmx';
       const data = await post(endpoint + '/open', 'open');
-      if (
-        data.version !== 1 ||
-        !data.token ||
-        !Array.isArray(data.outputs) ||
-        !data.outputs.length ||
-        !Number.isInteger(data.maxUniverse) ||
-        !Number.isInteger(data.maxUniverses)
-      ) {
-        throw new Error('This bridge does not support Studio DMX.');
-      }
-      if (this.cancelled) {
+      if (!data.token || typeof data.token !== 'string')
+        throw Error('This bridge does not support Studio DMX.');
+      try {
+        if (
+          !Array.isArray(data.outputs) ||
+          !data.outputs.length ||
+          !Number.isInteger(data.maxUniverse) ||
+          !Number.isInteger(data.maxUniverses)
+        ) {
+          throw Error('This bridge does not support Studio DMX.');
+        }
+        if (this.cancelled) throw Error('DMX connection cancelled.');
+        checkRouteHandshake(data.version, data.routePlan, review?.plan, review?.universes ?? []);
+        if (
+          review &&
+          (review.universes.length > data.maxUniverses || review.universes.at(-1)! > data.maxUniverse)
+        ) {
+          throw Error('The route plan exceeds the bridge capacity.');
+        }
+        if (reviewedLayout && data.holdMask !== true)
+          throw Error('Update the local Studio bridge for custom fixture modes.');
+        if (
+          data.atmosphere !== undefined &&
+          (review || data.outputs.length !== 1 || !isAtmosphere(data.atmosphere, data.maxUniverse))
+        ) {
+          throw Error('Check the dedicated atmosphere configuration on the bridge.');
+        }
+      } catch (e) {
         await post(endpoint + '/stop', data.token);
-        throw new Error('DMX connection cancelled.');
-      }
-      if (reviewedLayout && data.holdMask !== true) {
-        await post(endpoint + '/stop', data.token);
-        throw new Error('Update the local Studio bridge for custom fixture modes.');
-      }
-      if (
-        data.atmosphere !== undefined &&
-        (data.outputs.length !== 1 || !isAtmosphere(data.atmosphere, data.maxUniverse))
-      ) {
-        await post(endpoint + '/stop', data.token);
-        throw Error('Check the dedicated atmosphere configuration on the bridge.');
+        throw e;
       }
       const session: Session = (this.session = {
         endpoint,
@@ -128,12 +153,17 @@ export class DmxOutput {
           },
         );
       this.held.clear();
-      this.layout = '';
+      this.layout = review?.layout ?? '';
       this.busy = this.dark = this.pendingBlackout = false;
       this.lastSent = -Infinity;
       this.count = this.rate = 0;
       this.lastSample = performance.now();
-      return data.outputs.join(' + ');
+      return (
+        data.outputs.join(' + ') +
+        (review
+          ? ' · ' + review.plan.routes.length + (review.plan.routes.length === 1 ? ' route' : ' routes')
+          : '')
+      );
     } finally {
       this.opening = false;
     }

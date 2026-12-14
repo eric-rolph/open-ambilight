@@ -34,6 +34,70 @@ afterEach(() => {
 });
 
 describe('Studio output via simulated local bridge', () => {
+  const plan = {
+    version: 1 as const,
+    routes: [{ protocol: 'artnet' as const, ip: '192.0.2.11', first: 1, last: 1, start: 0 }],
+  };
+  const routed = { ...caps, version: 2, routePlan: plan, outputs: ['Art-Net'] };
+  it.each([
+    ['legacy bridge ignoring a plan', caps, true],
+    ['unexpected destinations', routed, false],
+    [
+      'changed address',
+      { ...routed, routePlan: { ...plan, routes: [{ ...plan.routes[0], ip: '192.0.2.12' }] } },
+      true,
+    ],
+    [
+      'unexpected effects unit',
+      { ...routed, atmosphere: { version: 1, kind: 'haze-2dx', universe: 2, channel: 1 } },
+      true,
+    ],
+    ['bad capacity', { ...routed, maxUniverses: 0 }, true],
+    ['unknown version', { ...routed, version: 3 }, true],
+  ] as const)('releases an unused lease on %s', async (_, reply, expected) => {
+    const send = vi.fn().mockResolvedValueOnce(Response.json(reply)).mockResolvedValueOnce(success());
+    vi.stubGlobal('fetch', send);
+    const out = new DmxOutput(vi.fn());
+    await expect(out.connect(url, undefined, expected ? { plan, patch } : undefined)).rejects.toThrow();
+    out.send(patch, rgb);
+    expect(send.mock.calls.map(([endpoint]) => endpoint)).toEqual([root + '/open', root + '/stop']);
+    expect(out.connected).toBe(false);
+  });
+
+  it('pins the patch even before the first routed frame and never connects with gaps', async () => {
+    const changed = buildPatch([{ ...head, dmxUniverse: 2 }]);
+    const send = vi.fn(async (path: string) => (path.endsWith('/open') ? Response.json(routed) : success()));
+    vi.stubGlobal('fetch', send);
+    const error = vi.fn();
+    const out = new DmxOutput(error);
+    await expect(out.connect(url, undefined, { plan, patch: changed })).rejects.toThrow();
+    expect(await out.connect(url, undefined, { plan, patch })).toBe('Art-Net · 1 route');
+    out.send(changed, rgb);
+    expect(error).toHaveBeenCalledWith(expect.stringMatching(/patch changed/i));
+    expect(send.mock.calls.map(([endpoint]) => endpoint)).toEqual([
+      root + '/open',
+      root + '/stop',
+      root + '/open',
+      root + '/stop',
+    ]);
+    expect(out.connected).toBe(false);
+  });
+
+  it('keeps the Studio address on the wire for the reviewed bridge to route', async () => {
+    const response = { ...routed, routePlan: { ...plan, routes: [{ ...plan.routes[0], start: 118 }] } };
+    const send = vi.fn(async (path: string, _init: RequestInit) =>
+      path.endsWith('/open') ? Response.json(response) : success(),
+    );
+    vi.stubGlobal('fetch', send);
+    const out = new DmxOutput(vi.fn());
+    await out.connect(url, undefined, { plan: response.routePlan, patch });
+    out.send(patch, rgb);
+    const [endpoint, init] = send.mock.calls[1];
+    expect(endpoint).toBe(root);
+    expect([...(init.body as Uint8Array).slice(8, 10)]).toEqual([0, 1]);
+    await out.disconnect();
+  });
+
   it('blackouts every channel except the reviewed mechanical mask on a 400-fixture mixed rig', async () => {
     const modes = touringModes();
     const fixtures = autoPatch(
