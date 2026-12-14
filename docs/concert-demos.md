@@ -15,7 +15,7 @@ The homepage, extended and original Nightfall arrangements and Who Else Did You 
 
 ## Nightfall
 
-The homepage combines the 32 editable cues and 12 effects clips with the pattern wall on a 48 m wide outdoor stage. **Concert camera** follows 32 timed shots. Drag or zoom to take control. Choose **Concert camera** from the camera menu to rejoin at the current song position.
+The homepage combines the 32 editable cues and 12 effects clips with the pattern wall on a 48 m wide outdoor stage. **Front view** keeps the camera fixed head-on. To follow the 32 timed shots, open **Front view** and choose **Concert camera**. Switch back to **Front view** at any time or drag or zoom to take control. Reloading the homepage restores **Front view**.
 
 **Resume saved show** brings back the previous project and its set list. If two earlier projects exist, the Show menu also offers **Earlier workspace**. **Back to Studio** returns to the homepage. The [standalone Nightfall project](https://eric-rolph.github.io/open-ambilight/?show=nightfall) also keeps its own save.
 

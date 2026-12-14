@@ -441,8 +441,7 @@ const nightfallCamera = cameraTrack(recordingLength, nightfallShots);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const cameraAvailable = () => graphics.canEditWall() && s.fixtures.length === 400 &&
   audio.recordingHash === recordingHash && mode === 'design' && !deskInput.active;
-let concertCamera = !!home && !home.saved && !reducedMotion.matches && !options.has('reopen') &&
-  !location.hash && s.fixtures.length === 400 && demoTrack(s) === 'recording';
+let concertCamera = false;
 reducedMotion.addEventListener('change', event => {
   if (event.matches && concertCamera) {
     concertCamera = false;
