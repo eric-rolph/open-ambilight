@@ -6,6 +6,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { unpackPlayer, PLAYER_RATE, buildPatch, routeCoverage, validateRoutePlan } from './playerRuntime.mjs';
 import { PlayerBridge } from './playerBridge.mjs';
+import { listenClock, reviewClock } from './playerTimecode.mjs';
 
 const period = 1000 / PLAYER_RATE;
 const audioLabel = { recording: 'Recording analysis', clock: 'Show clock', nightfall: 'Nightfall analysis' };
@@ -50,22 +51,33 @@ export class PlayerHost {
       digest,
       name: show.name,
       audio: audioLabel[plan.audio],
-      recording: plan.audio === 'recording' && !options.bridge ? show.beatSha256 : undefined,
+      recording:
+        plan.audio === 'recording' && !options.bridge && !options.timecode ? show.beatSha256 : undefined,
       rate: PLAYER_RATE,
       fixtures: show.fixtures.length,
       universes: patch.universes,
       review: patch.requiresReview,
       cues: show.cues.map(({ name, time, fade }) => ({ name, time, fade })),
     };
+    let routing;
+    if (options.routePlan !== undefined) {
+      routing = reviewRoutes(digest, patch.universes, options.routePlan);
+      if (routing.coverage.missing.length)
+        throw Error('Missing route for U' + routing.coverage.missing[0] + '. Check --inspect --routes.');
+    }
+    const clockReview =
+      options.timecode === undefined
+        ? undefined
+        : reviewClock(digest, plan.mode, show.duration, options.timecode, routing);
+    if (clockReview) host.info.timecode = clockReview.timecode;
     if (options.bridge) {
-      let routing;
-      if (options.routePlan !== undefined) {
-        routing = reviewRoutes(digest, patch.universes, options.routePlan);
-        if (routing.coverage.missing.length)
-          throw Error('Missing route for U' + routing.coverage.missing[0] + '. Check --inspect --routes.');
-        if (options.review !== routing.reviewSha256)
-          throw Error('Review the show and routes together. Supply reviewSha256 from --inspect --routes.');
-        host.info.reviewSha256 = routing.reviewSha256;
+      const review = clockReview ?? routing;
+      if (review) {
+        if (options.review !== review.reviewSha256)
+          throw Error(
+            'Review the show with its clock and route options. Supply reviewSha256 from --inspect.',
+          );
+        host.info.reviewSha256 = review.reviewSha256;
       } else if (options.review !== digest)
         throw Error('Review this exact snapshot first. Supply its complete SHA-256 with --review.');
       host.bridge = new PlayerBridge(options.bridge, patch, routing?.routePlan);
@@ -92,7 +104,19 @@ export class PlayerHost {
         rate: PLAYER_RATE,
         output: options.bridge || null,
         reviewSha256: host.info.reviewSha256,
+        timecode: host.info.timecode,
       });
+      if (host.info.timecode) {
+        host.clock = await listenClock(
+          host.info.timecode,
+          show.duration,
+          (error) => void host.stop('ArtTimeCode input failed. ' + message(error)),
+        );
+        if (host.closing) {
+          host.clock.close();
+          throw Error(host.fault || 'Player closed during clock setup.');
+        }
+      }
       // Never transfer the same backing store to both workers. Each owns a
       // separate parsed show, analyzer, executor rack and motion state.
       const ready = Array.from({ length: host.redundant ? 2 : 1 }, (_, i) => host.spawn(i + 1, plan, bins));
@@ -178,6 +202,7 @@ export class PlayerHost {
     const routes = this.bridge?.routePlan?.routes.length;
     return {
       ...this.current,
+      external: this.clock?.sample(performance.now()),
       sampleAge: this.frameTime === undefined ? 0 : (performance.now() - this.frameTime) / 1000,
       ...(this.closing
         ? {
@@ -237,16 +262,31 @@ export class PlayerHost {
     this.timer = setTimeout(wake, Math.max(1, this.deadline - performance.now()));
   }
 
+  // Recheck after any async bridge connection and again on the dispatch frame.
+  // A new lock may point to a different section even when the held cue is unchanged.
+  joinIssue(action, generation, external) {
+    if (!external) return;
+    if (action === 'seek') return 'Locate on the external clock.';
+    if (action !== 'go' && action !== 'resume' && !(action === 'restore' && this.current.state === 'playing'))
+      return;
+    if (!external.locked || generation !== external.generation || external.position === null)
+      return 'Check ArtTimeCode lock and confirm the incoming position again.';
+    if (action !== 'restore' && external.position >= this.current.duration)
+      return 'Move timecode before the end of the show.';
+  }
+
   dispatch() {
     const seq = ++this.seq;
     const job = this.waiting;
     this.waiting = undefined;
-    if (job && !job.urgent && (job.revision !== this.revision || job.cue !== this.current.cue)) {
-      job.reject(Error('Cue changed. Check the current cue and try again.'));
+    const t = performance.now();
+    const external = this.clock?.sample(t);
+    const issue = job && this.joinIssue(job.command.action, job.generation, external);
+    if (job && !job.urgent && (issue || job.revision !== this.revision || job.cue !== this.current.cue)) {
+      job.reject(Error(issue || 'Cue changed. Check the current cue and try again.'));
     } else if (job) this.executing = job;
     const command = this.executing?.command;
-    const t = performance.now();
-    const row = { completed: false, t, command, expiresAt: t + (this.initial ? 5000 : 250) };
+    const row = { completed: false, t, command, external, expiresAt: t + (this.initial ? 5000 : 250) };
     this.results.set(seq, row);
     row.guard = setTimeout(
       () => {
@@ -254,7 +294,7 @@ export class PlayerHost {
       },
       this.initial ? 5000 : 250,
     );
-    for (const w of this.workers) w.worker.postMessage({ seq, t, command });
+    for (const w of this.workers) w.worker.postMessage({ seq, t, command, external });
   }
 
   receive(w, { seq, status, packet, error, elapsed }) {
@@ -285,6 +325,7 @@ export class PlayerHost {
     this.results.delete(seq);
     const { status, packet, error, elapsed } = row.candidate;
     const changed = this.current?.cue !== status.cue;
+    const syncHold = status.syncHold && !this.current?.syncHold;
     this.current = status;
     this.frameTime = row.t;
     if (this.initial) {
@@ -302,8 +343,14 @@ export class PlayerHost {
           'Operator · ' +
             row.command.action +
             (row.command.value === undefined ? '' : ' ' + row.command.value),
-          { command: row.command, clock: row.t },
+          { command: row.command, clock: row.t, external: row.external },
         );
+      } else if (syncHold) {
+        this.revision++;
+        this.note('Timecode held · confirm position before resuming', {
+          clock: row.t,
+          external: row.external,
+        });
       } else if (changed) {
         this.revision++;
         this.note('Cue ' + status.cue + ' · ' + status.name, { clock: row.t });
@@ -329,6 +376,7 @@ export class PlayerHost {
           clock: row.t,
           frames: this.frames,
           missed: this.missed,
+          external: row.external,
           frameSha256: createHash('sha256').update(packet).digest('hex'),
           sent: this.bridge?.sent || 0,
           skipped: this.bridge?.skipped || 0,
@@ -346,7 +394,7 @@ export class PlayerHost {
 
   async command(input) {
     if (!input || typeof input.action !== 'string') throw Error('Choose a player command.');
-    const { action, value, revision, cue } = input;
+    const { action, value, revision, cue, generation } = input;
     if (
       !['go', 'back', 'load', 'hold', 'seek', 'pause', 'resume', 'stop', 'blackout', 'restore'].includes(
         action,
@@ -369,6 +417,8 @@ export class PlayerHost {
     if (this.closing) throw Error('Player stopped.');
     if (!urgent && (revision !== this.revision || cue !== this.current.cue))
       throw Error('Cue changed. Check the current cue and try again.');
+    const issue = this.joinIssue(action, generation, this.clock?.sample(performance.now()));
+    if (issue) throw Error(issue);
     if (urgent && this.bridge) this.bridge.pending = undefined;
     if (this.waiting || this.executing || this.opening || this.releasing) {
       if (!urgent) throw Error('Another player command is pending.');
@@ -381,7 +431,7 @@ export class PlayerHost {
     if (this.bridge && action === 'go' && !this.bridge.token) {
       if (
         this.current.manualBlackout ||
-        (this.current.mode === 'timeline' && this.current.time >= this.current.duration)
+        (!this.clock && this.current.mode === 'timeline' && this.current.time >= this.current.duration)
       )
         throw Error('Restore the player and seek before the end before GO.');
       this.opening = this.bridge.open();
@@ -398,7 +448,7 @@ export class PlayerHost {
       }
     }
     return new Promise((resolve, reject) => {
-      this.waiting = { command: { action, value }, revision, cue, urgent, resolve, reject };
+      this.waiting = { command: { action, value }, revision, cue, generation, urgent, resolve, reject };
       if (!this.active && !this.executing) {
         this.active = true;
         const now = performance.now();
@@ -432,6 +482,7 @@ export class PlayerHost {
   stop(fault = null) {
     if (this.closing) return this.done;
     this.closing = true;
+    this.clock?.close();
     this.active = false;
     clearTimeout(this.timer);
     this.fault = fault;

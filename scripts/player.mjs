@@ -8,9 +8,11 @@ import {
   PLAYER_LIMIT,
   buildPatch,
   parseRoutePlan,
+  parseArtClock,
   patchPorts,
   targetsFor,
 } from './playerRuntime.mjs';
+import { reviewClock } from './playerTimecode.mjs';
 import { PlayerHost, reviewRoutes } from './playerHost.mjs';
 
 const { values, positionals } = parseArgs({
@@ -21,6 +23,7 @@ const { values, positionals } = parseArgs({
     journal: { type: 'string' },
     bridge: { type: 'string' },
     routes: { type: 'string' },
+    timecode: { type: 'string' },
     review: { type: 'string' },
     inspect: { type: 'boolean' },
     open: { type: 'boolean' },
@@ -41,7 +44,8 @@ if (values.help) {
   console.log(
     'npm run player -- [snapshot.oap] [--port 5194] [--single] [--open] [--inspect] [--journal new.jsonl]\n' +
       'Rehearsal by default. Only a named file can use --bridge http://127.0.0.1:8091 --review <snapshot SHA-256>.\n' +
-      'For a routed bridge add --routes routes.json to both --inspect and playback. Use --review <reviewSha256>.',
+      'For timeline chase add --timecode timecode.json. For routed output add --routes routes.json.\n' +
+      'Supply the same options to --inspect and playback. For bridge output use --review <reviewSha256>.',
   );
   process.exit(0);
 }
@@ -50,6 +54,7 @@ if (
   !Number.isInteger(port) ||
   port < 1024 ||
   port > 65535 ||
+  (values.timecode !== undefined && (!values.timecode || !file)) ||
   (values.routes !== undefined && (!values.routes || !file || (!values.inspect && !values.bridge))) ||
   (!file && (values.bridge || values.review || values.inspect || values.journal)) ||
   !!values.review !== !!values.bridge
@@ -62,11 +67,19 @@ async function loadRoutes(path) {
   const bytes = await readFile(path);
   return parseRoutePlan(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
 }
+async function loadClock(path) {
+  const f = await stat(path);
+  if (!f.isFile() || f.size > 4096) throw Error('Choose a timecode JSON file up to 4 KiB.');
+  return parseArtClock(
+    new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await readFile(path)),
+  );
+}
+const timecode = values.timecode ? await loadClock(values.timecode) : undefined;
 const routePlan = values.routes ? await loadRoutes(values.routes) : undefined;
 const template = await readFile(new URL('./player-console.html', import.meta.url), 'utf8');
 const welcome = await readFile(new URL('./player-open.html', import.meta.url), 'utf8');
 async function install(bytes) {
-  const target = await PlayerHost.create(bytes, { ...values, routePlan, reload: !file });
+  const target = await PlayerHost.create(bytes, { ...values, routePlan, timecode, reload: !file });
   if (shutting) {
     await target.stop();
     throw Error('Player closing.');
@@ -82,7 +95,11 @@ async function install(bytes) {
       ' fixtures',
   );
   console.log('SHA-256  ' + host.info.digest + '\nJournal  ' + host.journal);
-  if (host.info.reviewSha256) console.log('Show and routes SHA-256  ' + host.info.reviewSha256);
+  if (timecode)
+    console.log(
+      `ArtTimeCode  ${timecode.source} → ${timecode.bind}:6454 · stream ${timecode.stream} · ${timecode.rate} · ${timecode.start}`,
+    );
+  if (host.info.reviewSha256) console.log('Review SHA-256  ' + host.info.reviewSha256);
 }
 if (file) {
   const f = await stat(file);
@@ -104,6 +121,7 @@ if (file) {
         {
           sha256: digest,
           ...routing,
+          ...(timecode ? reviewClock(digest, plan.mode, plan.show.duration, timecode, routing) : {}),
           mode: plan.mode,
           audio: plan.audio,
           name: plan.show.name,

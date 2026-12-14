@@ -13,6 +13,7 @@ import { finished } from 'node:stream/promises';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { createJiti } from 'jiti';
 import { PlayerHost, reviewRoutes } from './playerHost.mjs';
+import { reviewClock } from './playerTimecode.mjs';
 import { PlayerBridge } from './playerBridge.mjs';
 
 const jiti = createJiti(import.meta.url);
@@ -180,6 +181,144 @@ test('rejects stale or malformed commands before acquiring a bridge lease', asyn
   }
   assert.equal(openings, 0);
   assert.equal(h.seq, 0);
+});
+
+const clockConfig = {
+  version: 1,
+  protocol: 'artnet',
+  bind: '127.0.0.1',
+  source: '127.0.0.1',
+  stream: 1,
+  rate: '25',
+  start: '01:00:00:00',
+};
+
+test('clock review binds the show, optional routes, source and clock offset without a listener', async (t) => {
+  const show = createShow('strip120');
+  const { bytes, digest } = await packPlayer({ show, mode: 'timeline', audio: 'clock', sensitivity: 1 });
+  const config = clockConfig;
+  const base = reviewClock(digest, 'timeline', show.duration, config);
+  assert.notEqual(base.reviewSha256, digest);
+  const opts = { timecode: config, bridge: 'http://127.0.0.1:8091', review: digest };
+  await assert.rejects(PlayerHost.create(bytes, opts), /reviewSha256/);
+  const routePlan = {
+    version: 1,
+    routes: [{ protocol: 'artnet', ip: '192.0.2.2', first: 1, last: 1, start: 0 }],
+  };
+  const routing = reviewRoutes(digest, [1], routePlan);
+  const combined = reviewClock(digest, 'timeline', show.duration, config, routing);
+  assert.notEqual(base.reviewSha256, combined.reviewSha256);
+  assert.notEqual(routing.reviewSha256, combined.reviewSha256);
+  assert.equal(
+    reviewClock(digest, 'timeline', show.duration, config, reviewRoutes(digest, [2], routePlan)).reviewSha256,
+    undefined,
+  );
+  for (const override of [
+    { source: '127.0.0.2' },
+    { bind: '127.0.0.2' },
+    { stream: 0 },
+    { rate: '24' },
+    { start: '02:00:00:00' },
+  ]) {
+    await assert.rejects(
+      PlayerHost.create(bytes, {
+        ...opts,
+        routePlan,
+        timecode: { ...config, ...override },
+        review: combined.reviewSha256,
+      }),
+      /reviewSha256/,
+    );
+  }
+  assert.throws(() => reviewClock(digest, 'stack', show.duration, config), /timeline/);
+  const folder = await mkdtemp(join(tmpdir(), 'oa-clock-test-'));
+  const file = join(folder, 'timecode.json'),
+    routesFile = join(folder, 'routes.json'),
+    snapshot = join(folder, 'show.oap');
+  t.after(async () => {
+    for (const f of [file, routesFile, snapshot]) await rm(f, { force: true });
+    await rmdir(folder);
+  });
+  await writeFile(snapshot, bytes);
+  await writeFile(routesFile, JSON.stringify(routePlan));
+  await writeFile(file, JSON.stringify(config));
+  const inspect = () =>
+    spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL('./player.mjs', import.meta.url)),
+        snapshot,
+        '--inspect',
+        '--routes',
+        routesFile,
+        '--timecode',
+        file,
+      ],
+      { encoding: 'utf8', timeout: 15000, windowsHide: true },
+    );
+  const run = inspect();
+  assert.equal(run.status, 0, run.stderr);
+  const report = JSON.parse(run.stdout);
+  assert.equal(report.reviewSha256, combined.reviewSha256);
+  assert.deepEqual(report.timecode, config);
+  await writeFile(file, JSON.stringify({ ...config, stream: 300 }));
+  assert.notEqual(inspect().status, 0);
+});
+
+test('requires a fresh lock before GO and again after waiting for an output lease', async (t) => {
+  const { h, respond, writes, workers } = rig(t);
+  const messages = [];
+  workers.forEach((w) => (w.worker.postMessage = (v) => messages.push(v)));
+  let sample = { locked: false, generation: 8, position: null };
+  h.clock = { sample: () => ({ ...sample }), close() {} };
+  let opens = 0;
+  h.bridge.token = undefined;
+  h.bridge.open = async () => {
+    opens++;
+    h.bridge.token = 'local';
+    sample = { locked: true, generation: 9, position: 6 };
+  };
+  const go = (generation) => h.command({ action: 'go', cue: 1, revision: 0, generation });
+  await assert.rejects(go(8), /lock/);
+  sample = { locked: true, generation: 8, position: 0 };
+  await assert.rejects(go(7), /lock/);
+  await assert.rejects(request(h, 'seek', 1), /external clock/);
+  assert.equal(opens, 0);
+  await assert.rejects(go(8), /lock/);
+  assert.equal(opens, 1);
+  assert.equal(messages.length, 2);
+  assert.deepEqual(messages[0], messages[1]);
+  assert.equal(messages[0].command, undefined);
+  for (const i of [0, 1]) respond(i, { status: state('ready') });
+  await nextTurn();
+  assert.equal(h.status().outputActive, false);
+  assert.deepEqual(writes, []);
+});
+
+test('both workers get the same complete timecode sample and a hold expires the last desk revision', async (t) => {
+  const { h, respond, workers } = rig(t);
+  const messages = [];
+  workers.forEach((w) => (w.worker.postMessage = (v) => messages.push(v)));
+  let sample = { locked: true, generation: 1, position: 4.5 };
+  h.clock = { sample: () => ({ ...sample }), close() {} };
+  const go = h.command({ action: 'go', cue: 1, revision: 0, generation: 1 });
+  assert.deepEqual(messages[0].external, sample);
+  assert.deepEqual(messages[0], messages[1]);
+  for (const i of [0, 1]) respond(i, { status: { ...state(), time: 4.5 } });
+  const previous = await go;
+  clearTimeout(h.timer);
+  sample = { locked: false, generation: 2, position: 4.5 };
+  h.dispatch();
+  for (const i of [0, 1])
+    respond(i, { status: { ...state('paused'), time: 4.5, syncHold: true, blackout: false } });
+  assert.equal(h.status().revision, previous.revision + 1);
+  assert.equal(h.status().time, 4.5);
+  sample = { locked: true, generation: 2, position: 1 };
+  await assert.rejects(
+    h.command({ action: 'resume', cue: 1, revision: previous.revision, generation: 2 }),
+    /changed/,
+  );
+  await assert.rejects(h.command({ action: 'resume', cue: 1, revision: h.revision, generation: 1 }), /lock/);
 });
 
 test('urgent stop during a connection releases the late lease without dispatching', async (t) => {

@@ -2,6 +2,14 @@
 import { createJiti } from 'jiti';
 const runtime = await createJiti(import.meta.url).import('../src/studio/playerRuntime.ts');
 export const {
+  codeDigits,
+  formatCode,
+  parseCode,
+  cadence,
+  ArtClock,
+  parseArtClock,
+  validateArtClock,
+  validateChaseDuration,
   PlayerRenderer,
   unpackPlayer,
   PLAYER_LIMIT,

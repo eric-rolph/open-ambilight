@@ -38,6 +38,7 @@ for (const f of [
   'playerHost.mjs',
   'playerWorker.mjs',
   'playerBridge.mjs',
+  'playerTimecode.mjs',
   'player-console.html',
   'player-open.html',
 ]) {
