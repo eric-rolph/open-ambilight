@@ -138,3 +138,17 @@ describe('measured accents', () => {
     }
   });
 });
+
+it('writes short, editable camera accents on detected peaks and the release', () => {
+  for (const template of ['arena', 'amphitheatre', 'strip120']) {
+    const show = draft('photographic', template);
+    for (const [index, cue] of show.cues.entries()) {
+      const layer = cue.layers.find(l => l.name.startsWith('Camera flash'))!;
+      expect(layer.mask?.length).toBeGreaterThan(0);
+      expect(layer.inheritMotion).toBe(true);
+      const beat = index ? 0 : 1.283 * 2;
+      expect(sampleChoreography(layer, beat).level).toBeGreaterThan(.6);
+      expect(sampleChoreography(layer, beat + .5).level).toBe(0);
+    }
+  }
+});

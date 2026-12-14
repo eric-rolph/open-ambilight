@@ -5,8 +5,11 @@ import { makeLayer } from './presets';
 import { leadOf } from './figures';
 import { hue, pigment } from './harmony';
 
+import { scoreFlashes } from './flashScore';
+
 export const accentStyles = {
   concert: 'Concert · trade banks',
+  photographic: 'Camera flashes · accent musical hits',
   detail: 'Subtle · highlight notes',
   off: 'Off · section looks only',
 };
@@ -100,6 +103,11 @@ export function scoreAccents(
   const reserved = new Set(cues.flatMap(c => c.layers.flatMap(l => l.mask ?? [])));
   const rig = banks(fixtures.filter(f => !reserved.has(f.id)));
   if (!rig.roles.size) return;
+  const flashes = style === 'photographic' ? scoreFlashes(map) : [];
+  const flashBank = fixtures.filter(f => f.enabled && !reserved.has(f.id) &&
+    f.focus !== 'Key light' && ['matrix', 'strip', 'ring', 'arch', 'spot'].includes(f.kind));
+  const tiles = flashBank.filter(f => f.kind === 'matrix');
+  const lamps = tiles.length ? tiles : flashBank;
   const concert = style === 'concert';
   const bps = map.bpm / 60;
   let cursor = 0, peak = 0;
@@ -150,6 +158,23 @@ export function scoreAccents(
       });
       cue.layers.unshift(layer);
     };
+    if (style === 'photographic') {
+      if (!lamps.length || quiet) continue;
+      const accents = flashes.filter(f => f.time >= cue.time && f.time < end - .18);
+      // Split the pixels into two interleaved sets. Drop hits take both.
+      for (const side of [0, 1]) {
+        const mask = lamps.filter((_, n) => n % 2 === side).slice(0, 64).map(f => f.id);
+        const strikes = accents.filter((f, n) => f.kind === 4 || f.time === cue.time ||
+          lamps.length === 1 || (turn + n) % 2 === side)
+          .map(f => ({ at: (f.time - cue.time) * bps, level: f.strength }));
+        if (!mask.length || !strikes.length) continue;
+        const tint = side ? '#ffeedc' : '#e3f5ff';
+        add({ name: 'Camera flash · ' + (side ? 'B' : 'A'), target: 'all', mask,
+          colors: [tint, tint, tint], level: .55 + .38 * contrast,
+          choreography: envelope(selectHits(strikes, beats, 8, bps), beats, .19 * bps) });
+      }
+      continue;
+    }
     // Keep alternate fixtures dark enough that the answer reads against
     // a steady fan. Shorten the last lift only when a release follows.
     if (concert && !quiet && !rig.strip) {

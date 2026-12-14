@@ -7,7 +7,8 @@ import fragment from './wall.frag?raw';
 
 type GL = WebGL2RenderingContext;
 export type Source = HTMLVideoElement | ImageBitmap;
-export type Frame = ReturnType<typeof wallFrame> & {
+export type Frame = Omit<ReturnType<typeof wallFrame>, 'photo'> & {
+  photo?: ReturnType<typeof wallFrame>['photo']; blend?: number; fit?: number;
   source?: Source; mix: number; mask: number; mesh: boolean;
 };
 
@@ -49,6 +50,10 @@ export class Display {
     p.float('detail', f.detail / 100);
     p.float('amount', f.amount / 100);
     p.int('look', f.look);
+    p.int('composite', f.blend ?? 0);
+    p.int('fitMode', f.fit ?? 0);
+    const hit = f.photo;
+    gl.uniform4f(p.u('photo'), hit?.age ?? 0, hit?.seed ?? 0, hit?.kind ?? 0, hit?.power ?? 0);
     p.int('maskMode', f.mask);
     p.int('mesh', +f.mesh);
     p.texture('media', 7, this.texture);

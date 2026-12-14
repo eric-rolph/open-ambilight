@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { arrange, levels, loadScore, wallFrame, type Score } from './score';
+import { arrange, flashes, levels, loadScore, wallFrame, type Score } from './score';
 import { raster, rehearsal, study, wall } from './rig';
 import { validateSet } from '../studio/scenic';
 import { fxSourceX } from '../studio/fx';
@@ -48,11 +48,26 @@ it('round trips a bounded wall-only document and ignores unknown directives', ()
   score.scenes[3].flare = '#12ab34';
   const json = JSON.stringify(score);
   expect(loadScore({ ...JSON.parse(json), route: 'external' })).toEqual(score);
-  for (const patch of [{ time: 17 }, { speed: 9999 }, { ink: 'url(bad)' }, { look: 4 }, { amount: NaN }]) {
+  for (const patch of [{ time: 17 }, { speed: 9999 }, { ink: 'url(bad)' }, { look: 6 }, { amount: NaN }, { flash: 6 }, { power: -10 }]) {
     const modified = JSON.parse(json);
     Object.assign(modified.scenes[0], patch);
     expect(() => loadScore(modified)).toThrow();
   }
   expect(() => loadScore({ ...score, mask: -1 })).toThrow();
   expect(() => loadScore({ ...score, scenes: [] })).toThrow();
-})
+});
+
+it('reserves exposure for releases and measured attacks with clean seeks and quiet breaks', () => {
+  const scenes = arrange();
+  for (const i of [2, 3, 6, 7]) {
+    const t = scenes[i].time;
+    expect(wallFrame(scenes, t).photo?.power).toBeCloseTo(.82);
+    expect(wallFrame(scenes, t).gain).toBeGreaterThan(80);
+    expect(wallFrame(scenes, t + .6).photo).toBeUndefined();
+    scenes[i].flash = 0;
+    expect(wallFrame(scenes, t).photo).toBeUndefined();
+  }
+  expect(flashes.length).toBeGreaterThan(9);
+  expect(flashes.every((f,i) => !i || f.time - flashes[i-1].time >= 1.29)).toBe(true);
+  expect(flashes.some(f => f.time >= scenes[4].time && f.time < scenes[5].time)).toBe(false);
+});
