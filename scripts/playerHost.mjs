@@ -4,12 +4,25 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { unpackPlayer, PLAYER_RATE, buildPatch } from './playerRuntime.mjs';
+import { unpackPlayer, PLAYER_RATE, buildPatch, routeCoverage, validateRoutePlan } from './playerRuntime.mjs';
 import { PlayerBridge } from './playerBridge.mjs';
 
 const period = 1000 / PLAYER_RATE;
 const audioLabel = { recording: 'Recording analysis', clock: 'Show clock', nightfall: 'Nightfall analysis' };
 const message = (e) => String(e?.message || e).slice(0, 300);
+
+// The show remains portable. Only the local review binds its digest to a venue's
+// resolved destinations. Whitespace and JSON key order do not change that review.
+export function reviewRoutes(digest, universes, value) {
+  const routePlan = validateRoutePlan(value);
+  const coverage = routeCoverage(routePlan, universes);
+  const reviewSha256 = coverage.missing.length
+    ? undefined
+    : createHash('sha256')
+        .update('Open Ambilight player routes v1\n' + digest + '\n' + JSON.stringify(routePlan))
+        .digest('hex');
+  return { routePlan, universes, coverage, reviewSha256 };
+}
 
 export class PlayerHost {
   workers = new Set();
@@ -45,9 +58,17 @@ export class PlayerHost {
       cues: show.cues.map(({ name, time, fade }) => ({ name, time, fade })),
     };
     if (options.bridge) {
-      if (options.review !== digest)
+      let routing;
+      if (options.routePlan !== undefined) {
+        routing = reviewRoutes(digest, patch.universes, options.routePlan);
+        if (routing.coverage.missing.length)
+          throw Error('Missing route for U' + routing.coverage.missing[0] + '. Check --inspect --routes.');
+        if (options.review !== routing.reviewSha256)
+          throw Error('Review the show and routes together. Supply reviewSha256 from --inspect --routes.');
+        host.info.reviewSha256 = routing.reviewSha256;
+      } else if (options.review !== digest)
         throw Error('Review this exact snapshot first. Supply its complete SHA-256 with --review.');
-      host.bridge = new PlayerBridge(options.bridge, patch);
+      host.bridge = new PlayerBridge(options.bridge, patch, routing?.routePlan);
     }
     host.reload = !!options.reload;
     host.redundant = !options.single;
@@ -70,6 +91,7 @@ export class PlayerHost {
         mode: plan.mode,
         rate: PLAYER_RATE,
         output: options.bridge || null,
+        reviewSha256: host.info.reviewSha256,
       });
       // Never transfer the same backing store to both workers. Each owns a
       // separate parsed show, analyzer, executor rack and motion state.
@@ -153,6 +175,7 @@ export class PlayerHost {
 
   status() {
     const sorted = this.times.slice().sort((a, b) => a - b);
+    const routes = this.bridge?.routePlan?.routes.length;
     return {
       ...this.current,
       sampleAge: this.frameTime === undefined ? 0 : (performance.now() - this.frameTime) / 1000,
@@ -174,7 +197,10 @@ export class PlayerHost {
       p95: +(sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)] || 0).toFixed(2),
       renderers: this.workers.size,
       redundant: this.redundant,
-      bridge: this.bridge ? this.bridge.outputs || 'Bridge selected' : null,
+      bridge: this.bridge
+        ? (this.bridge.outputs || 'Bridge selected') +
+          (routes ? ' · ' + routes + (routes === 1 ? ' route' : ' routes') : '')
+        : null,
       sent: this.bridge?.sent || 0,
       skipped: this.bridge?.skipped || 0,
       outputActive: !!this.bridge?.token,

@@ -2,3 +2,5 @@
 export { PlayerRenderer } from './playerRenderer';
 export { unpackPlayer, PLAYER_LIMIT, PLAYER_RATE } from './playerPackage';
 export { buildPatch } from './patch';
+export { parseRoutePlan, validateRoutePlan, routeCoverage, checkRouteHandshake } from './dmxRoutes';
+export { patchPorts, targetsFor } from './routePatch';

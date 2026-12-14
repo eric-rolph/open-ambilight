@@ -4,13 +4,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, rmdir } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { finished } from 'node:stream/promises';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { createJiti } from 'jiti';
-import { PlayerHost } from './playerHost.mjs';
+import { PlayerHost, reviewRoutes } from './playerHost.mjs';
 import { PlayerBridge } from './playerBridge.mjs';
 
 const jiti = createJiti(import.meta.url);
@@ -224,6 +226,142 @@ test('the pending bridge frame has its own deadline while awaiting an acknowledg
   assert.equal(bridge.sent, 1);
   assert.equal(errors.length, 1);
   assert.match(errors[0], /expired/i);
+});
+
+const localBridge = 'http://127.0.0.1:8091';
+const route = { protocol: 'artnet', ip: '192.0.2.14', first: 1, last: 1, start: 0 };
+const routes = { version: 1, routes: [route, { ...route, protocol: 'sacn', start: 10 }] };
+const moved = { version: 1, routes: [{ ...route, ip: '192.0.2.15' }] };
+const gap = { version: 1, routes: [{ ...route, first: 2, last: 3 }] };
+
+function simulatedBridge(expected, actual, overrides) {
+  const bridge = new PlayerBridge(localBridge, { valid: true, rows: [], universes: [1] }, expected);
+  const calls = [];
+  bridge.post = async (path, token) => {
+    calls.push([path, token]);
+    if (path === '/open')
+      return {
+        version: actual ? 2 : 1,
+        token: 'test-only',
+        outputs: ['Art-Net', 'sACN'],
+        routePlan: actual,
+        maxUniverse: 32768,
+        maxUniverses: 4096,
+        ...overrides,
+      };
+    return { universes: 1 };
+  };
+  return { bridge, calls };
+}
+
+test('releases an incompatible lease before any lighting frames', async () => {
+  for (const [expected, actual, overrides] of [
+    [undefined, routes],
+    [routes, undefined],
+    [routes, moved],
+    [routes, { version: 1, routes: [] }],
+    [gap, gap],
+    [routes, routes, { atmosphere: {} }],
+    [routes, routes, { maxUniverses: 0 }],
+    [routes, routes, { version: 1 }],
+  ]) {
+    const { bridge, calls } = simulatedBridge(expected, actual, overrides);
+    await assert.rejects(bridge.open());
+    assert.equal(bridge.token, undefined);
+    assert.deepEqual(calls, [
+      ['/open', 'open'],
+      ['/stop', 'test-only'],
+    ]);
+  }
+});
+
+test('both matching routed and legacy bridges accept a single packed frame per tick', async () => {
+  for (const expected of [routes, undefined]) {
+    const { bridge, calls } = simulatedBridge(expected, expected);
+    await bridge.open();
+    bridge.send(Uint8Array.of(1), false, assert.fail, performance.now() + 1000);
+    await nextTurn();
+    await bridge.close();
+    assert.equal(bridge.sent, 1);
+    assert.deepEqual(calls, [
+      ['/open', 'open'],
+      ['', 'test-only'],
+      ['/stop', 'test-only'],
+    ]);
+  }
+});
+
+test('inspection binds a separate review to the show and the normalized route plan', async (t) => {
+  const show = createShow('strip120');
+  const { bytes, digest } = await packPlayer({ show, mode: 'timeline', audio: 'clock', sensitivity: 1 });
+  const folder = await mkdtemp(join(tmpdir(), 'studio-player-routes-'));
+  const snapshot = join(folder, 'show.oap');
+  const file = join(folder, 'routes.json');
+  const journal = join(folder, 'journal.jsonl');
+  let host;
+  t.after(async () => {
+    if (host) {
+      await host.stop();
+      await finished(host.out);
+    }
+    for (const f of [snapshot, file, journal]) await rm(f, { force: true });
+    await rmdir(folder);
+  });
+  await writeFile(snapshot, bytes);
+  const inspect = async (plan, status) => {
+    await writeFile(file, JSON.stringify(plan));
+    const cli = fileURLToPath(new URL('./player.mjs', import.meta.url));
+    const run = spawnSync(process.execPath, [cli, snapshot, '--inspect', '--routes', file], {
+      encoding: 'utf8',
+      timeout: 15000,
+      windowsHide: true,
+    });
+    assert.equal(run.status, status, run.stderr);
+    return JSON.parse(run.stdout);
+  };
+  const incomplete = await inspect(gap, 1);
+  assert.deepEqual(incomplete.coverage.missing, [1]);
+  assert.equal(incomplete.reviewSha256, undefined);
+  assert.deepEqual(incomplete.ports[0].targets, []);
+  const report = await inspect(routes, 0);
+  assert.equal(report.sha256, digest);
+  assert.deepEqual(report.universes, [1]);
+  assert.deepEqual(report.routePlan, routes);
+  assert.deepEqual(report.coverage, { missing: [], mirrored: [1], packets: 2, used: [1, 1] });
+  assert.equal(report.ports[0].slots, 360);
+  assert.deepEqual(report.ports[0].targets, [
+    { number: 1, protocol: 'Art-Net', ip: route.ip, output: 0 },
+    { number: 2, protocol: 'sACN', ip: route.ip, output: 10 },
+  ]);
+  assert.match(report.reviewSha256, /^[0-9a-f]{64}$/);
+  assert.notEqual(report.reviewSha256, digest);
+  const reordered = { routes: routes.routes.map(({ start, ...rest }) => ({ start, ...rest })), version: 1 };
+  assert.equal(report.reviewSha256, reviewRoutes(digest, [1], reordered).reviewSha256);
+  assert.notEqual(report.reviewSha256, reviewRoutes('0'.repeat(64), [1], routes).reviewSha256);
+  const options = { bridge: localBridge, journal, routePlan: routes, review: report.reviewSha256 };
+  await assert.rejects(PlayerHost.create(bytes, { ...options, review: digest }), /reviewSha256/);
+  await assert.rejects(PlayerHost.create(bytes, { ...options, routePlan: moved }), /reviewSha256/);
+  await assert.rejects(PlayerHost.create(bytes, { ...options, routePlan: gap }), /Missing route/);
+  host = await PlayerHost.create(bytes, options);
+  assert.equal(host.info.reviewSha256, report.reviewSha256);
+  assert.equal(host.status().outputActive, false);
+  assert.match(host.status().bridge, /2 routes/);
+  assert.equal(host.status().sent, 0);
+  // Simulate the bridge starting with another patch after the local review.
+  const mismatch = simulatedBridge(routes, moved);
+  host.bridge.post = mismatch.bridge.post;
+  await assert.rejects(request(host, 'go'), /route/i);
+  assert.equal(host.status().state, 'stopped');
+  assert.equal(host.status().outputActive, false);
+  assert.equal(host.status().sent, 0);
+  assert.deepEqual(mismatch.calls, [
+    ['/open', 'open'],
+    ['/stop', 'test-only'],
+  ]);
+  await finished(host.out);
+  const first = JSON.parse((await readFile(journal, 'utf8')).split('\n')[0]);
+  assert.equal(first.digest, digest);
+  assert.equal(first.reviewSha256, report.reviewSha256);
 });
 
 for (const mode of ['timeline', 'stack'])

@@ -1,7 +1,9 @@
+import { checkRouteHandshake } from './playerRuntime.mjs';
+
 // Only the supervisor can own the existing Studio DMX lease. Rehearsal
 // never constructs this class. A lost session is never reacquired on a timer.
 export class PlayerBridge {
-  constructor(address, patch) {
+  constructor(address, patch, routePlan) {
     const url = new URL(address);
     if (
       url.protocol !== 'http:' ||
@@ -16,6 +18,7 @@ export class PlayerBridge {
       throw Error('Use a loopback Studio DMX bridge such as http://127.0.0.1:8091.');
     this.endpoint = url.origin + '/api/studio/dmx';
     this.patch = patch;
+    this.routePlan = routePlan;
     this.sent = 0;
     this.skipped = 0;
     if (!patch.valid || !patch.universes.length || patch.rows.some((r) => !r.fixture.enabled))
@@ -40,20 +43,23 @@ export class PlayerBridge {
     const data = await this.post('/open', 'open');
     if (typeof data.token !== 'string' || !data.token) throw Error('Missing bridge lease.');
     this.token = data.token;
-    if (
-      data.version !== 1 ||
-      !Array.isArray(data.outputs) ||
-      !data.outputs.length ||
-      data.outputs.some((v) => !['Art-Net', 'sACN'].includes(v)) ||
-      (this.patch.requiresReview && data.holdMask !== true) ||
-      data.atmosphere !== undefined ||
-      !Number.isInteger(data.maxUniverse) ||
-      !Number.isInteger(data.maxUniverses) ||
-      data.maxUniverses < this.patch.universes.length ||
-      data.maxUniverse < this.patch.universes.at(-1)
-    ) {
+    try {
+      checkRouteHandshake(data.version, data.routePlan, this.routePlan, this.patch.universes);
+      if (
+        !Array.isArray(data.outputs) ||
+        !data.outputs.length ||
+        data.outputs.some((v) => !['Art-Net', 'sACN'].includes(v)) ||
+        (this.patch.requiresReview && data.holdMask !== true) ||
+        data.atmosphere !== undefined ||
+        !Number.isInteger(data.maxUniverse) ||
+        !Number.isInteger(data.maxUniverses) ||
+        data.maxUniverses < this.patch.universes.length ||
+        data.maxUniverse < this.patch.universes.at(-1)
+      )
+        throw Error('Use a compatible, lighting-only Studio bridge with enough universes.');
+    } catch (error) {
       await this.close();
-      throw Error('Use a compatible, lighting-only Studio bridge with enough universes.');
+      throw error;
     }
     this.outputs = data.outputs.join(' + ');
   }
