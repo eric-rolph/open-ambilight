@@ -73,8 +73,9 @@ class Desk(bridge.StudioDmx):
 
 
 @contextmanager
-def simulated_bridge():
-    desk = Desk()
+def simulated_bridge(desk=None):
+    if desk is None:
+        desk = Desk()
 
     class Server(HTTPServer):
         def service_actions(self):
@@ -134,16 +135,21 @@ def wait_for(check, what, timeout=6):
 
 
 @contextmanager
-def player(snapshot, bridge_port):
-    with snapshot.open("rb") as f:
-        f.seek(-32, os.SEEK_END)
-        digest = f.read().hex()
+def player(snapshot, bridge_port, routing=None):
+    if routing:
+        routes, digest = routing
+    else:
+        with snapshot.open("rb") as f:
+            f.seek(-32, os.SEEK_END)
+            digest = f.read().hex()
     with socket.socket() as s:
         s.bind((HOST, 0))
         port = s.getsockname()[1]
     origin = f"http://{HOST}:{port}"
     command = ["node", "scripts/player.mjs", str(snapshot), "--port", str(port),
                "--bridge", f"http://{HOST}:{bridge_port}", "--review", digest]
+    if routing:
+        command.extend(["--routes", str(routes)])
     env = {**os.environ, "NODE_USE_ENV_PROXY": "0", "NO_PROXY": HOST}
     with TemporaryDirectory(prefix="oap-smoke-") as journal_home:
         with run_console(command, {**env, "HOME": journal_home, "USERPROFILE": journal_home}, port, origin) as api:
@@ -167,14 +173,14 @@ def run_console(command, env, port, origin):
         key = wait_for(ready, "player console", 25).group(1).decode()
         headers = {"X-Player-Key": key, "Origin": origin, "Content-Type": "application/json"}
 
-        def api(action=None):
+        def api(action=None, *, expected=200):
             path, body = "/api/state", None
             if action:
                 state = api()
                 body = json.dumps({"action": action, "cue": state["cue"], "revision": state["revision"]})
                 path = "/api/command"
             code, raw = request(port, path, body, headers)
-            assert code == 200, (action, code, raw[:200])
+            assert code == expected, (action, code, raw[:200])
             return json.loads(raw)
 
         yield api
@@ -188,8 +194,8 @@ def run_console(command, env, port, origin):
             process.wait()
 
 
-def exercise(snapshot, lose_link):
-    with simulated_bridge() as (desk, port), player(snapshot, port) as api:
+def exercise(snapshot, lose_link, *, desk=None, routing=None):
+    with simulated_bridge(desk) as (desk, port), player(snapshot, port, routing) as api:
         def steady():
             count, frames, held = desk.capture()
             if count > since + 2 and held and frames[-1] == frames[-2]:
