@@ -2,6 +2,7 @@ import { type DmxRoute, type RoutePlan, parseRoutePlan, routeCoverage, validateR
 import { distributeRoutes, patchPorts, routeLabels, routeWorksheet, targetsFor } from './routePatch';
 import type { Patch } from './patch';
 import { dialog, download, esc, icon, open, opts, type Icon } from './ui';
+import practicePlan from './festival.routes.json?raw';
 import './routeEditor.css';
 
 function button(action: string, glyph: Icon, title: string, label = title, cls = '') {
@@ -21,6 +22,7 @@ const EMPTY = '—';
 export function editRoutes(
   patch: Patch,
   previous: RoutePlan | undefined,
+  practice: boolean,
   submit: (plan: RoutePlan | undefined) => void,
 ) {
   const ports = patchPorts(patch);
@@ -35,10 +37,14 @@ export function editRoutes(
     last: Math.min(first + 4095, last),
     start: 0,
   };
-  let draft = previous ? structuredClone(previous.routes) : [fallback];
+  let draft = previous
+    ? structuredClone(previous.routes)
+    : practice
+      ? parseRoutePlan(practicePlan).routes
+      : [fallback];
   let inspected = first;
   let page = 0;
-  let changed = false;
+  let changed = practice;
   const pageSize = window.innerWidth <= 760 ? 12 : 48;
   let matches = ports;
   let plan: RoutePlan | undefined;
@@ -56,7 +62,7 @@ export function editRoutes(
     ${button('save', 'Download', 'Save JSON', 'Save JSON', 'box')}
   </div>
   <div class="ur-head">
-   <div><h3>Controller routes <small class="ur-count"></small></h3><p>Map a Studio range to consecutive outputs on one node.</p></div>
+   <div><h3>Controller routes <small class="ur-count"></small></h3><p>${practice ? 'Practice addresses · Trace U1 to two nodes, then compare U17.' : 'Map a Studio range to consecutive outputs on one node.'}</p></div>
    ${button('auto', 'Rows3', 'Auto-split', 'Auto-split', 'box')}
    ${button('add', 'Plus', 'Add route', 'Add route', 'box')}
   </div>
@@ -209,7 +215,7 @@ export function editRoutes(
     status.innerHTML = hint
       ? icon('PencilRuler') + 'Enter your controller address, import a route file or choose Auto-split.'
       : ready && coverage
-        ? `${icon('Check')}<b>All ${total} mapped</b><span>${coverage.mirrored.length} mirrored</span><span>${coverage.packets} packets per frame</span>${coverage.used.includes(0) ? '<span>Unused routes · ' + coverage.used.filter((n) => !n).length + '</span>' : ''}`
+        ? `${icon('Check')}<b>${total === 1 ? '1 universe mapped' : 'All ' + total + ' mapped'}</b><span>${coverage.mirrored.length} mirrored</span><span>${coverage.packets} ${coverage.packets === 1 ? 'packet' : 'packets'} per frame</span>${coverage.used.includes(0) ? '<span>Unused routes · ' + coverage.used.filter((n) => !n).length + '</span>' : ''}`
         : icon('CircleOff') + '<b>' + esc(issue) + '</b>';
     action('save').disabled = action('use').disabled = action('sheet').disabled = !ready;
     drawPorts();

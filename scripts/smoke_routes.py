@@ -146,12 +146,21 @@ with sync_playwright() as pw:
     action("clear").click()
     expect(page.locator("#dialog")).not_to_contain_text("Selected for this tab")
     page.keyboard.press("Escape")
+    before = list(requests)
+    page.goto(base + "?show=routes", wait_until="domcontentloaded", timeout=40000)
+    expect(page.locator(".ur-targets")).to_contain_text("192.0.2.31")
+    expect(page.locator(".ur-status")).to_contain_text("74 packets")
+    page.locator('[data-port="17"]').click()
+    expect(page.locator(".ur-targets")).to_contain_text("192.0.2.12")
+    expect(page.locator(".ur-targets")).not_to_contain_text("sACN")
+    page.keyboard.press("Escape")
+    assert requests == before
     page.set_viewport_size({"width": 390, "height": 800})
     page.goto(base + "?show=strip", wait_until="domcontentloaded", timeout=40000)
     app("outputs")
     app("routes")
     field("Node IPv4 1").fill("192.0.2.11")
-    expect(page.locator(".ur-status")).to_contain_text("All 1 mapped")
+    expect(page.locator(".ur-status")).to_contain_text("1 universe mapped")
     expect(page.locator(".ur-source")).to_contain_text("360 / 512")
     for selector in (".ur-table", "#dialog"):
         assert page.locator(selector).evaluate("e=>e.scrollWidth<=e.clientWidth+1"), selector

@@ -254,6 +254,7 @@ const festival =
   stackExample ||
   paletteDemo ||
   deskExample ||
+  exampleType === 'routes' ||
   exampleType === 'festival' ||
   exampleType === 'effects';
 const example = isStudy(exampleType) || festival || exampleType === 'strip' || exampleType === 'storm';
@@ -2918,6 +2919,9 @@ async function act(action: string) {
     case 'stripMotionDemo':
       notLive();
       return location.assign('./?show=motion&cue=9' + (a === 'stripMotionDemo' ? '&rig=strip' : ''));
+    case 'routesDemo':
+      notLive();
+      return location.assign('./?show=routes');
     case 'tourDemo':
       notLive();
       return location.assign('./?show=tour');
@@ -3190,9 +3194,9 @@ async function act(action: string) {
     case 'routes': {
       if (locked()) throw Error('Disconnect output before reviewing routes.');
       const layout = patch.layoutKey;
-      return editRoutes(patch, reviewedRoutes?.plan, (plan) => {
+      return editRoutes(patch, reviewedRoutes?.plan, v === 'practice', (plan) => {
         if (locked() || layout !== patch.layoutKey) throw Error('Patch changed. Reopen Universe routing.');
-        reviewedRoutes = plan ? {plan, layout} : undefined;
+        reviewedRoutes = plan ? { plan, layout } : undefined;
         addressed = true;
         route();
       });
@@ -4514,6 +4518,9 @@ else if (arcExample && !autoBenchmark) {
   render();
   const requested = Number(options.get('cue') ?? 9) - 1;
   safe(() => editProduction('motion', Number.isInteger(requested) && s.cues[requested] ? requested : 0));
+} else if (exampleType === 'routes' && !autoBenchmark) {
+  render();
+  safe(() => act('routes:practice'));
 } else if (patchExample && !autoBenchmark) {
   render();
   safe(() => editProduction('patchStudio'));

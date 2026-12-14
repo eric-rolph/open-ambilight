@@ -274,6 +274,7 @@ const groups: { name: string; items: Command[] }[] = [
       ['frameDemo', 'Maximize', 'Cut light', 'Beam framing', '', 'demo blade framing shutter shape'],
       ['motionDemo', 'Activity', 'Festival drop', '400 fixtures', '', 'demo choreography stage'],
       ['stripMotionDemo', 'Waves', '120 LEDs', 'Ribbon', '', 'demo led strip home'],
+      ['routesDemo', 'Radio', 'Festival network', 'Trace five controller routes', '', 'demo ports split mirror dmx nodes'],
       ['tourDemo', 'ArrowRight', 'Rig tour', '88 to 400 fixtures', '', 'demo clone'],
       ['stackDemo', 'ListVideo', 'Call a show', 'Curtain call', '', 'demo cue stack live go'],
       ['setDemo', 'ListMusic', 'Full set', '3 numbers', '', 'demo setlist nightfall standby'],

@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "routes": [
+    {
+      "protocol": "artnet",
+      "ip": "192.0.2.11",
+      "first": 1,
+      "last": 16,
+      "start": 0
+    },
+    {
+      "protocol": "sacn",
+      "ip": "192.0.2.31",
+      "first": 1,
+      "last": 16,
+      "start": 101
+    },
+    {
+      "protocol": "artnet",
+      "ip": "192.0.2.12",
+      "first": 17,
+      "last": 32,
+      "start": 0
+    },
+    {
+      "protocol": "artnet",
+      "ip": "192.0.2.13",
+      "first": 33,
+      "last": 48,
+      "start": 0
+    },
+    {
+      "protocol": "artnet",
+      "ip": "192.0.2.14",
+      "first": 49,
+      "last": 58,
+      "start": 0
+    }
+  ]
+}
