@@ -42,91 +42,154 @@ void spot(vec3 p,vec2 quad,vec2 radius,float spin) {
     gl_Position.xy+=2.*delta*gl_Position.w/uResolution;
 }
 
-// One continuous sweep per bank. Time is clip-local and speed-scaled, so
-// pausing or seeking never depends on the duration of the previous frame.
+// The scan is a curve on the plane perpendicular to the projector axis.
+// Emit the same curve twice, as a continuous swept surface and as discrete
+// dwell points. Both representations share the same apex, pose and clock.
+uniform vec4 uScan[LASER_MAX]; // rays, opening, down, spectrum
+out vec3 scanTint;
+const float tau=6.28318530718;
+
+vec2 traceShape(int shape,float u,float phase,float row,float pose) {
+    float x=u*2.-1.;
+    if(shape==1||shape==5||shape==4) {
+        float theta=tau*u+phase;
+        float aspect=shape==1?.57+.13*cos(2.*phase):.82;
+        float radius=shape==4?.78+.19*cos(6.*theta+phase):.82;
+        if(shape==5)radius+=.103*cos(3.*theta-phase*2.);
+        return vec2(1.,aspect)*turn(theta)*radius;
+    }
+    if(shape==3) return vec2(x,(.27+.12*pose)*sin(tau*u*1.4-2.*phase+row));
+    if(shape==6) {
+        // Two counter-rotating combs pivot through one another.
+        float bank=u<.5?-1.:1.;
+        float lane=fract(min(u,.99999)*2.)*2.-1.;
+        return vec2(lane,bank*(.36*cos(phase)+lane*(.24+.44*sin(phase))));
+    }
+    if(shape==7) {
+        float a=7.6*u-2.*phase+.5*row;
+        return vec2(x+.105*sin(2.*a),.31*cos(a)+.11*sin(2.*a+phase));
+    }
+    if(shape==0)x+=.11*sin(tau*u*2.)*cos(phase);
+    return vec2(x,0.);
+}
+
+// Offset the hue from the chosen swatch. Preserve peak and saturation,
+// including true black, and close the gamut continuously around a ring.
+vec3 spectrum(vec3 rgb,float offset) {
+    if(offset==0.)return rgb;
+    vec3 c=sqrt(rgb);
+    float hi=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b)),d=hi-lo;
+    if(d<.0001)return rgb;
+    float h=hi==c.r?(c.g-c.b)/d:hi==c.g?2.+(c.b-c.r)/d:4.+(c.r-c.g)/d;
+    vec3 wheel=clamp(abs(fract(h/6.+offset+vec3(0.,.6666667,.3333333))*6.-3.)-1.,0.,1.);
+    vec3 result=lo+d*wheel;
+    return result*result;
+}
 void laser(int id,vec2 quad) {
     int pat=int(layoutFx.x);
-    float row=layoutFx.y, spread=motion.y, amount=motion.z;
-    float cycle=motion.x*uTempo*(6.2831853/16.);
-    float offset=layoutFx.z*6.2831853;
-    float drift=cycle+offset;
-    float width=(.065+.59*spread)*(.78+.22*cos(2.*cycle));
-    float roll=row*(.30+.34*sin(drift))+.13*sin(cycle*2.);
-    float sweep=-row*(.53+.24*sin(drift))+.12*sin(2.*cycle);
-    float y=.16-.59*source.y/uSize.y+.17*sin(drift+.75);
-    if(pat==2) {
-        roll+=.38*sin(cycle+row*1.3);
-        width*=1.25;
+    vec4 scan=uScan[gl_InstanceID];
+    float row=layoutFx.y, amount=motion.z;
+    float beat=motion.x*uTempo;
+    float cycle=beat*(tau/16.);
+    float offset=layoutFx.z*tau;
+    // Keep each release legible for a beat, then fold, cross and reopen.
+    // Periodic easing is continuous in both angle and angular velocity.
+    float drift=cycle-.19*sin(4.*cycle);
+    float wave=sin(drift);
+    float counter=cos(2.*drift);
+    float pose=.5+.5*counter;
+    float pulse=pow(.5+.5*cos(beat*tau),3.);
+    float width=(.042+.74*scan.y)*(.64+.36*pose);
+    float hand=row>0.?-1.:1.;
+    float roll=hand*((.29+.42*wave)+.09*sin(2.*cycle+offset));
+    float sweep=-row*(.60-.21*counter)+hand*.06*sin(drift+offset);
+    if(abs(row)<.001) {
+        roll=.14*sin(2.*cycle+offset);
+        sweep=.08*sin(drift+offset);
+    }
+    float y=.016-.52*(source.y/uSize.y-.34)+.096*sin(drift+offset)+.80*(scan.z-.5);
+    if(pat==0&&layoutFx.w>=3.) {
+        // Trade the middle and outside banks over two bars. Give the
+        // center blades a different pitch so they clear the lead image.
+        y+=.19*(1.-abs(row))*counter;
+        roll*=1.-2.*smoothstep(.05,.64,1.-abs(row));
+        width*=.85+.15*abs(row);
+    }
+    if(pat==1||pat==5||pat==4) {
+        sweep=-row*(.76+.13*wave)+hand*.045*sin(drift+offset);
+        roll+=drift*hand;
+        width*=pat==5?.87:.96;
+    } else if(pat==2||pat==7) {
+        roll=-row*(.24+.43*cos(drift))+hand*.065*sin(drift+offset);
+        y+=.06;
+        sweep-=row*.15;
+        width*=1.24;
+    } else if(pat==3) {
+        roll=-row*.19+hand*.15*sin(2.*cycle);
+        width*=1.13;
     }
     vec3 axis=normalize(vec3(sweep,y,-1.));
     vec3 R=normalize(vec3(1.,0.,sweep));
     vec3 U=cross(R,axis);
     vec3 across=R*cos(roll)+U*sin(roll);
     vec3 vertical=U*cos(roll)-R*sin(roll);
-    float reach=min(max(uSize.x,uSize.y),max(1.3*uSize.z,uSize.y*2.2))*(.41+.85*amount);
+    across*=hand;
+    float reach=max(uSize.x,max(1.36*uSize.z,uSize.y*2.2))*(.52+.96*amount);
     vec3 toEye=normalize(uEye-source.xyz);
     power=tint;
-    info=vec3(4.,cycle+motion.w*.4,0.);
-    if(id==20) {
-        // The visible emitter is independent of the room's haze setting.
+    info=vec3(4.,cycle,0.);
+    if(id==48) {
         info.x=11.;
-        float aperture=clamp(.034*uFocal/max(.01,dot(source.xyz-uEye,uForward)),.78,2.5);
-        spot(source.xyz,quad,vec2(17.*aperture),0.);
+        float aperture=clamp(.034*uFocal/max(.01,dot(source.xyz-uEye,uForward)),.8,2.75);
+        spot(source.xyz,quad,vec2(29.,18.)*aperture,0.);
         return;
     }
     if(uHaze<=0.&&uMistCount==0)return;
     power.w*=mix(.4,1.,amount)*min(1.,5./layoutFx.w);
-    if(pat==1) {
-        // A scanned closed ellipse. Two triangles per quad share corner 1
-        // at the projector, with three consecutive samples on the far rim.
+    bool ring=pat==1||pat==4||pat==5;
+    float phase=drift+.35*sin(cycle+offset);
+    float steps=scan.x;
+    if(id<24) {
+        if(pat==6||pat==4)return;
+        // Two triangular sectors per quad. Match vertices on adjoining
+        // sectors and interpolate a signed incidence to find tangent folds.
         int corner=gl_VertexID&3;
         float s=corner==1?0.:1.;
-        float phase=(float(id)*2.+max(0.,float(corner-1)))*.025;
-        float a=6.2831853*phase;
-        vec2 ring=turn(a);
-        float aspect=.49+.12*sin(drift*2.);
-        float radius=width*.82;
-        vec3 radial=across*ring.x+vertical*(ring.y*aspect);
-        vec3 normalCone=normalize(across*ring.x+vertical*(ring.y/aspect)-axis*radius);
-        // Interpolate the incidence at the rim for a smooth glancing edge.
-        fold=s*dot(toEye,normalCone);
-        world=source.xyz+(axis+radius*radial)*reach*s;
+        float u=(float(id)*2.+max(0.,float(corner-1)))/48.;
+        vec2 ray=traceShape(pat,u,phase,row,pose);
+        vec2 tangent=traceShape(pat,u+.002,phase,row,pose)-traceShape(pat,u-.002,phase,row,pose);
+        vec3 dir=axis+width*(across*ray.x+vertical*ray.y);
+        vec3 norm=normalize(cross(dir,across*tangent.x+vertical*tangent.y));
+        fold=s*dot(toEye,norm);
+        world=source.xyz+dir*reach*s;
         gl_Position=uVP*vec4(world,1.);
-        uv=vec2(phase*s,s);
-        info.x=12.;
+        uv=vec2(u*s,s);
+        info=vec3(ring?12.:10.,phase,steps);
+        scanTint=s*spectrum(tint.rgb,scan.w*(ring?.49*cos(tau*u+phase):(u-.5)));
+        power.w*=pat==0?.018:pat==3?.042:pat==5?.28:1.;
         return;
     }
-    if(id==19) {
-        if(pat!=2&&pat!=0)return;
-        float side=quad.x*2.-1.;
-        world=source.xyz+(axis+side*across*width)*quad.y*reach;
-        uv=vec2(side*quad.y,quad.y);
-        gl_Position=uVP*vec4(world,1.);
-        info.x=10.;
-        info.z=abs(dot(toEye,vertical));
-        power.w*=pat==2?1.:.032;
-        return;
+    int n=id-24;
+    if(float(n)>=steps)return;
+    float u=float(n)/(steps-1.);
+    if(ring) u=float(n)/steps;
+    if(pat==6) {
+        float halfN=floor(steps*.5);
+        u=float(n)<halfN?.499*float(n)/max(1.,halfN-1.):.5+.499*(float(n)-halfN)/(steps-halfN-1.);
     }
-    int count=pat==2?2:pat==4?18:11;
-    if(id>=count)return;
-    float u=float(id)/float(count-1);
-    vec2 ray=vec2(u*2.-1.,0.);
-    if(pat==4) {
-        float a=float(id)*6.2831853/float(count)+cycle;
-        ray=turn(a)*(.74+.24*cos(5.*a+drift));
-        ray.y*=.77;
-    } else if(pat==0) {
-        // Bunch adjacent lines into small combs as the fan opens.
-        ray.x+=.064*sin(u*12.56637)*sin(2.*cycle+offset);
-    } else if(pat==3) {
-        ray.y=.33*sin(8.7*u-3.*cycle+row+offset);
-    }
+    vec2 ray=traceShape(pat,u,phase,row,pose);
     vec3 dir=normalize(axis+width*(across*ray.x+vertical*ray.y));
-    // Preserve subpixel lines across resolution tiers, with enough support
-    // for a much wider, low energy halo around the very narrow core.
-    power.w*=(pat==2?.44:1.)*(.66+.34*sq(cos(info.y*2.+u*3.14159)));
-    float size=clamp(uResolution.y/740.,.85,2.2);
-    info.z=7.5*size;
+    float runner=.5+.5*cos(tau*u*(ring?2.:1.)-4.*cycle+abs(row)*1.2);
+    float dwell=.63+.37*sq(runner);
+    // The two endpoints of an open scan carry more energy at turnaround.
+    if(pat==2||pat==7)dwell*=n==0||float(n)==steps-1.?.69:.04+.26*pow(runner,5.);
+    if(pat==1)dwell*=.04+.14*pow(runner,6.);
+    if(pat==5)dwell*=.48+.52*sq(cos(tau*u*2.+cycle*3.));
+    float tintPhase=ring?.49*cos(tau*u+phase):u-.5;
+    power.rgb=spectrum(tint.rgb,scan.w*tintPhase);
+    power.w*=dwell*dwell*(.85+.15*pulse)*min(1.,16./steps);
+    float size=clamp(uResolution.y/760.,.82,2.35);
+    info.z=9.2*size;
     ribbon(source.xyz,source.xyz+reach*dir,quad,info.z);
 }
 
@@ -245,6 +308,7 @@ void main() {
     gl_Position=vec4(2.,2.,2.,1.);
     emitter=source.xyz;
     fold=0.;
+    scanTint=vec3(0.);
     world=source.xyz;
     uv=corner;
     info=vec3(0.);

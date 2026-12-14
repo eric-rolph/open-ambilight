@@ -24,6 +24,21 @@ function stage(...effects: EffectClip[]) {
 }
 
 describe('GPU timeline source packing', () => {
+  it('packs laser parameters per source and keeps the settings aligned across the bank limit', () => {
+    const p = new FxPlan();
+    const s = stage(source('laser', { count: 32, pattern: 'tunnel', rays: 17, opening: .5 }),
+      source('laser', { count: 32, pattern: 'liquid', rays: 8, incline: .75, spectrum: .25 }));
+    p.populate(s, 5, false);
+    expect(p.counts[2]).toBe(48);
+    for (let i = 0; i < 48; i++) {
+      const scan = p.scans.slice(i*4,i*4+4);
+      expect(scan[0]).toBe(i < 24 ? 17 : 8);
+      expect(scan[1]).toBeCloseTo(i < 24 ? .5 : .76);
+      expect(scan[2]).toBe(i < 24 ? .5 : .75);
+      expect(scan[3]).toBe(i < 24 ? 0 : .25);
+    }
+  });
+
   it('projects an off-center row in metres and converts tint to linear RGB', () => {
     const plan = new FxPlan();
     const f = source('laser', {
@@ -141,7 +156,7 @@ describe('GPU timeline source packing', () => {
     expect(plan.data.every(Number.isFinite)).toBe(true);
     expect(plan.rate(3, 0) * plan.counts[3]).toBeLessThanOrEqual(4096);
     expect(plan.rate(3, 3) * plan.counts[3]).toBeLessThanOrEqual(18432);
-    expect(plan.rate(2, 0)).toBe(21);
+    expect(plan.rate(2, 0)).toBe(49);
     const row = stage(source('fog', { count: 32, spread: 1 }));
     expect(plan.populate(row, 4, false)).toBe(8);
     expect(plan.data[0]).toBe(0);

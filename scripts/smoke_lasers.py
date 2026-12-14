@@ -12,8 +12,8 @@ const code = `
 import { FxRenderer } from '/src/studio/gpu/fx';
 import { cameraFor } from '/src/studio/gpu/camera';
 import { Target, randomTexture } from '/src/studio/gpu/gl';
-import { makeFx, fxPatterns } from '/src/studio/fx';
-window.fx = { FxRenderer, cameraFor, Target, randomTexture, makeFx, fxPatterns };
+import { makeFx, laserPatterns } from '/src/studio/fx';
+window.fx = { FxRenderer, cameraFor, Target, randomTexture, makeFx, laserPatterns };
 `;
 const result = await build({
   configFile: false, logLevel: 'error',
@@ -25,7 +25,7 @@ process.stdout.write(result.output[0].code);
 """
 
 check = """() => {
-    const {FxRenderer, cameraFor, Target, randomTexture, makeFx, fxPatterns} = window.fx;
+    const {FxRenderer, cameraFor, Target, randomTexture, makeFx, laserPatterns} = window.fx;
     const gl = document.createElement('canvas').getContext('webgl2');
     const w=512, h=300, scene=new Target(gl,w,h,'geometry'), out=new Target(gl,w,h,'rgba');
     const noise=randomTexture(gl), renderer=new FxRenderer(gl);
@@ -35,8 +35,8 @@ check = """() => {
     const cloud={...makeFx('haze',0,10,120,10), seed:552, count:1, y:.5, depth:.65,
         intensity:1, volume:1, spread:1, pattern:'fan'};
     const show={venue,master:1,bpm:120,scenic:false};
-    function frame({pattern='fan', mist, haze=.7, black=false, depth=1, color=laser.color, time=2}={}) {
-        show.effects=[{...laser,pattern,color}];
+    function frame({pattern='fan', mist, haze=.7, black=false, depth=1, color=laser.color, time=2, controls={}}={}) {
+        show.effects=[{...laser,pattern,color,...controls}];
         if(mist) show.effects.push(mist);
         scene.bind();
         gl.clearDepth(depth);
@@ -56,13 +56,20 @@ check = """() => {
         }
         return {sum,lit,hash};
     }
-    const patterns=fxPatterns.map(pattern=>frame({pattern}));
+    const patterns=laserPatterns.map(pattern=>frame({pattern}));
     const dry=frame({haze:0}), cloudOnly=frame({mist:cloud,haze:0});
     const remote=frame({mist:{...cloud,kind:'fog',y:.99,volume:0,depth:.99,spread:0},haze:0});
     const unlit=[frame({black:true}),frame({depth:0}),frame({color:'#000000'}),frame({time:11})];
+    const variations=[frame({controls:{rays:3}}),frame({controls:{incline:.32}}),
+        frame({controls:{opening:.3}}),frame({controls:{spectrum:.7}})];
+    for (const pattern of laserPatterns) {
+        const controls={spectrum:1,rays:24};
+        unlit.push(frame({pattern,controls,color:'#000000'}),frame({pattern,controls,depth:0}));
+        if (frame({pattern,controls,haze:0}).hash!==dry.hash) throw Error('Dry room emitted light');
+    }
     const replay=frame();
     renderer.destroy();out.destroy();scene.destroy();gl.deleteTexture(noise);
-    return {patterns,dry,cloudOnly,remote,unlit,replay};
+    return {patterns,variations,dry,cloudOnly,remote,unlit,replay};
 }"""
 
 root = Path(__file__).resolve().parents[1]
@@ -73,11 +80,12 @@ with sync_playwright() as pw:
     page.add_script_tag(content=script)
     result = page.evaluate(check)
     patterns, dry = result['patterns'], result['dry']
-    assert len({p['hash'] for p in patterns}) == 5, result
+    assert len({p['hash'] for p in patterns}) == 8, result
+    assert len({p['hash'] for p in [patterns[0], *result['variations']]}) == 5, result
     assert all(p['lit'] > dry['lit'] > 0 for p in patterns), result
     assert all(p['sum'] == 0 for p in result['unlit']), result
     assert result['cloudOnly']['lit'] > dry['lit'], result
     assert result['remote'] == dry, result
     assert result['replay'] == patterns[0], result
-    print('Five distinct patterns, dry aperture, local and remote mist, depth, blackout, black tint and seek passed.')
+    print('Eight distinct patterns, editable laser controls, dry aperture, local and remote mist, depth, blackout, black tint and seek passed.')
     browser.close()

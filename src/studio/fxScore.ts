@@ -3,7 +3,7 @@ import { visibleColors } from './arcColor';
 import type { SongMap, Scene } from './songScan';
 import { section, inks } from './revision';
 import { sceneNames } from './score';
-import { type EffectClip, type EffectKind, fxKinds, fxPatterns, makeFx, validateEffects } from './fx';
+import { type EffectClip, type EffectKind, fxKinds, patternsFor, makeFx, validateEffects } from './fx';
 
 export const fxStyles = { festival: 'Festival', club: 'Laser club', cinema: 'Cinema', winter: 'Winter' };
 export type FxStyle = keyof typeof fxStyles;
@@ -188,8 +188,11 @@ export function fxCommand(show: Show, line: string, index: number, map?: SongMap
     else if (key === 'name') c.name = arg;
     else if (key === 'color')
       c.color = Object.hasOwn(inks, arg.toLowerCase()) ? inks[arg.toLowerCase()] : arg;
-    else if (key === 'pattern' && fxPatterns.includes(arg as EffectClip['pattern']))
+    else if (key === 'pattern' && patternsFor(c.kind).includes(arg))
       c.pattern = arg as EffectClip['pattern'];
+    else if (c.kind === 'laser' && key === 'rays' && /^\d+$/.test(arg)) c.rays = +arg;
+    else if (c.kind === 'laser' && (key === 'opening' || key === 'incline' || key === 'spectrum') &&
+      /^\d+(\.\d+)?%$/.test(arg)) c[key] = parseFloat(arg) / 100;
     else if (key === 'start' || key === 'duration' || key === 'fadein' || key === 'fadeout')
       c[key === 'fadein' ? 'fadeIn' : key === 'fadeout' ? 'fadeOut' : key] = seconds(arg);
     else if ((key === 'count' || key === 'speed' || key === 'seed') && /^\d+(\.\d+)?$/.test(arg))

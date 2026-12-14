@@ -1,5 +1,5 @@
 import type { Show } from '../model';
-import { fxLevel, fxSourceX, type EffectClip } from '../fx';
+import { fxLevel, fxSourceX, laserControls, type EffectClip } from '../fx';
 import type { Camera } from './camera';
 import { attributes, Pass, type Target } from './gl';
 import volumeVertex from './fxVolume.vert?raw';
@@ -25,7 +25,7 @@ const kind = {
   snow: 8,
   bubbles: 9,
 };
-const pattern = { fan: 0, cone: 1, sheet: 2, wave: 3, burst: 4 };
+const pattern = { fan: 0, cone: 1, sheet: 2, wave: 3, burst: 4, tunnel: 5, braid: 6, liquid: 7 };
 const maxQuads = 384;
 const limits = [8, 48, 48, 64];
 const offsets = limits.map((_, i) => limits.slice(0, i).reduce((sum, n) => sum + n, 0));
@@ -33,6 +33,7 @@ const budget = [4096, 6144, 12288, 18432];
 const lane = (k: number) => (k < 2 ? 0 : k < 4 ? 1 : k === 4 ? 2 : 3);
 
 export class FxPlan {
+  readonly scans = new Float32Array(limits[2] * 4);
   readonly data = new Float32Array((offsets[3] + limits[3]) * fxStride);
   readonly counts = new Uint16Array(4);
   private readonly demand = new Uint32Array(4);
@@ -42,7 +43,7 @@ export class FxPlan {
   }
   rate(group: number, tier: number) {
     if (group < 2) return 1;
-    if (group === 2) return 21; // 20 sectors or ribbons, plus the projector aperture
+    if (group === 2) return 49; // 24 curved sectors, 24 individual rays and the aperture
     return Math.min(maxQuads, Math.floor(budget[tier] / Math.max(1, this.counts[3])));
   }
   populate(show: Show, time: number | undefined, black: boolean) {
@@ -80,6 +81,13 @@ export class FxPlan {
       let j = this.first(group) + this.counts[group] * fxStride;
       for (let i = 0; i < count; i++) {
         const row = count > 1 ? (2 * i) / (count - 1) - 1 : 0;
+        if (group === 2) {
+          const base = (this.counts[group] + i) * 4;
+          this.scans[base] = f.rays ?? laserControls.rays;
+          this.scans[base + 1] = f.opening ?? laserControls.opening;
+          this.scans[base + 2] = f.incline ?? laserControls.incline;
+          this.scans[base + 3] = f.spectrum ?? laserControls.spectrum;
+        }
         const d = this.data;
         d[j++] = fxSourceX(f, i, count) * venue.width;
         d[j++] = f.y * venue.height;
@@ -124,7 +132,7 @@ export class FxRenderer {
 
   constructor(private gl: GL) {
     this.volume = new Pass(gl, 'Stage atmosphere', bounds + '\n' + volumeVertex, air + '\n' + volumeFragment);
-    this.detail = new Pass(gl, 'Stage particles', detailVertex, [
+    this.detail = new Pass(gl, 'Stage particles', '#define LASER_MAX ' + limits[2] + '\n' + detailVertex, [
       '#define MIST_MAX ' + limits[0], air, bounds, visibility, detailFragment,
     ].join('\n'));
     this.indices = gl.createBuffer()!;
@@ -180,6 +188,7 @@ export class FxRenderer {
     pass.texture('uNoise', 6, noise);
     pass.float('uScale', scale);
     if (fine) {
+      if (plan.counts[2]) gl.uniform4fv(pass.u('uScan[0]'), plan.scans, 0, plan.counts[2] * 4);
       pass.float('uHaze', haze);
       pass.float('uAirTime', this.time);
       pass.float('uTempo', show.bpm / 60);

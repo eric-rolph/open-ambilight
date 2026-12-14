@@ -8,7 +8,8 @@ import {
   type EffectClip,
   type EffectKind,
   fxKinds,
-  fxPatterns,
+  patternsFor,
+  laserControls,
   fxLevel,
   makeFx,
   retimeFx,
@@ -23,7 +24,6 @@ const round = (n: number) => +n.toFixed(4);
 const position = (n: number) => round(n * 100) + '%';
 const button = (id: string, title: string, i: Icon, text = '') =>
   `<button id="fx-${id}" type="button" title="${title}" aria-label="${title}">${icon(i, 15)}${text}</button>`;
-const patterns = Object.fromEntries(fxPatterns.map((p) => [p, p[0].toUpperCase() + p.slice(1)]));
 const colors: Record<EffectKind, string> = {
   laser: '#57e7cc',
   flame: '#ff9065',
@@ -348,10 +348,12 @@ export function openFxPanel(
    <h3>Score the whole song</h3><p>Choose a style and use Score FX. The arrangement follows musical sections, cue colors and tempo. Undo lets you compare styles.</p>`;
       return;
     }
+    const patterns = Object.fromEntries(patternsFor(c.kind).map(p => [p, p[0].toUpperCase() + p.slice(1)]));
+    const values = { ...laserControls, ...c };
     const number = (key: keyof EffectClip, name: string, min = 0, max = duration, step = 0.01) =>
-      `<label>${name}<input type="number" min="${min}" max="${max}" step="${step}" data-f="${key}" value="${round(+c[key])}"></label>`;
+      `<label>${name}<input type="number" min="${min}" max="${max}" step="${step}" data-f="${key}" value="${round(+values[key])}"></label>`;
     const slider = (key: keyof EffectClip, name: string, limit = 1) =>
-      `<label class="fx-slider"><span>${name}</span><input type="range" data-f="${key}" min="0" max="${limit}" step=".01" value="${c[key]}" style="--pct:${position(+c[key] / limit)}"><output>${limit === 1 ? Math.round(+c[key] * 100) + '%' : round(+c[key]) + '×'}</output></label>`;
+      `<label class="fx-slider"><span>${name}</span><input type="range" data-f="${key}" min="0" max="${limit}" step=".01" value="${values[key]}" style="--pct:${position(+values[key] / limit)}"><output>${limit === 1 ? Math.round(+values[key] * 100) + '%' : round(+values[key]) + '×'}</output></label>`;
     fields.innerHTML = `<div class="fx-title"><b>${draft.effects.indexOf(c) + 1} · ${fxKinds[c.kind]}</b>
   ${button('enabled', c.enabled ? 'Mute clip' : 'Unmute clip', c.enabled ? 'Eye' : 'EyeOff')}${button('copy', 'Duplicate clip', 'Copy')}${button('remove', 'Delete clip', 'Trash2')}</div>
   <div class="fx-name"><input type="text" maxlength="128" aria-label="Clip name" data-f="name" value="${esc(c.name)}"><input type="color" aria-label="Effect color" data-f="color" value="${c.color}"></div>
@@ -359,6 +361,9 @@ export function openFxPanel(
   <h3>Appearance</h3>
   ${slider('intensity', 'Intensity')}${slider('volume', 'Volume')}${slider('spread', 'Spread')}${slider('speed', 'Speed', 4)}
   <div class="fx-pairs"><label>Shape<select data-f="pattern">${opts(patterns, c.pattern)}</select></label>${number('count', 'Sources', 1, 32, 1)}</div>
+  ${c.kind === 'laser' ? `<h3>Laser image</h3>
+  ${slider('opening', 'Opening')}${slider('incline', 'Aim down')}${slider('spectrum', 'Spectrum')}
+  <div class="fx-pairs">${number('rays', 'Ray count', 3, 24, 1)}<p>Zero spectrum keeps the clip color.</p></div>` : ''}
   <h3>Row center</h3>${slider('x', 'Across')}${slider('y', 'From top')}${slider('depth', 'Upstage')}
   <div class="fx-pairs">${number('seed', 'Variation', 0, 65535, 1)}<label>Effect<select data-f="kind">${opts(fxKinds, c.kind)}</select></label></div>`;
     $('remove').onclick = remove;
@@ -392,7 +397,7 @@ export function openFxPanel(
         if (el.type === 'number' || el.type === 'range') {
           if (el.value === '') {
             if (commit) {
-              el.value = String(c[key]);
+              el.value = String(c[key] ?? values[key]);
               saved = undefined;
             }
             return;
@@ -400,13 +405,15 @@ export function openFxPanel(
           Object.assign(c, { [key]: +el.value });
           if (key === 'duration') retimeFx(c, c.start, c.duration);
         } else Object.assign(c, { [key]: el.value.trim() });
+        if (key === 'kind' && !patternsFor(c.kind).includes(c.pattern)) c.pattern = 'fan';
         try {
           validateEffects(draft.effects, duration);
         } catch (e) {
+          if (!Object.hasOwn(old, key)) delete c[key];
           Object.assign(c, old);
           if (commit) {
             tell('Check the value. Keep both fades within the clip and the clip inside the show.');
-            el.value = String(c[key]);
+            el.value = String(c[key] ?? values[key]);
             saved = undefined;
           }
           return;

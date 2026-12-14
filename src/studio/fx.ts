@@ -12,6 +12,9 @@ export const fxKinds = {
 } as const;
 export type EffectKind = keyof typeof fxKinds;
 export const fxPatterns = ['fan', 'cone', 'sheet', 'wave', 'burst'] as const;
+export const laserPatterns = [...fxPatterns, 'tunnel', 'braid', 'liquid'] as const;
+export const patternsFor = (kind: EffectKind): readonly string[] => kind === 'laser' ? laserPatterns : fxPatterns;
+export const laserControls = { rays: 13, opening: .76, incline: .5, spectrum: 0 } as const;
 export type EffectClip = {
   id: string;
   name: string;
@@ -30,7 +33,13 @@ export type EffectClip = {
   depth: number;
   count: number;
   enabled: boolean;
-  pattern: (typeof fxPatterns)[number];
+  pattern: (typeof laserPatterns)[number];
+  // Optional visual controls keep older scores playable. Incline moves the
+  // projected image down as the slider increases. It never addresses hardware.
+  rays?: number;
+  opening?: number;
+  incline?: number;
+  spectrum?: number;
   seed: number;
 };
 export const fxLimit = 2048;
@@ -121,7 +130,9 @@ export function validateEffects(clips: EffectClip[], duration: number): void {
       !label(c.name) ||
       typeof c.kind !== 'string' ||
       !Object.hasOwn(fxKinds, c.kind) ||
-      !fxPatterns.includes(c.pattern) ||
+      !patternsFor(c.kind).includes(c.pattern) ||
+      (c.rays !== undefined && (!Number.isInteger(c.rays) || c.rays < 3 || c.rays > 24)) ||
+      [c.opening, c.incline, c.spectrum].some(v => v !== undefined && !range(v)) ||
       typeof c.enabled !== 'boolean' ||
       typeof c.color !== 'string' ||
       !/^#[a-f\d]{6}$/i.test(c.color) ||

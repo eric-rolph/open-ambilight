@@ -1,6 +1,7 @@
 flat in vec4 power;
 flat in vec3 info,emitter;
 in float fold;
+in vec3 scanTint;
 in vec2 uv;
 in vec3 world;
 uniform sampler2D uDepth;
@@ -45,39 +46,49 @@ void main() {
         float phase=sat(dot(path/travel,normalize(uEye-world)));
         // Nearby rays share the same billowing air, even in overlapping cues.
         // Drift follows the show clock, independent of scan speed or phase.
-        vec3 air=world*vec3(.48,.73,.44)+uAirTime*vec3(.27,.055,-.11);
+        vec3 air=world*vec3(.43,.78,.39)+uAirTime*vec3(.27,.055,-.11);
+        float wind=field(air*.54);
+        air.y+=.68*wind;
         float body=field(air);
         float swirl=field(air.yzx*2.45+1.7*body);
         float fine=field(air.zxy*5.8+swirl);
-        float density=.15+1.49*smoothstep(.17,.82,.62*body+.26*swirl+.12*fine);
-        float forward=.65+.40*sq(phase)+.41*sq(sq(sq(phase)));
-        float extinction=exp(-s*(.47+.53*uHaze));
+        float density=.26+1.28*smoothstep(.19,.81,.44*body+.28*swirl+.12*fine+.16*wind);
+        float forward=.65+.43*sq(phase)+.74*sq(sq(sq(phase)));
+        float extinction=exp(-travel*(.012+.016*uHaze));
         float airLight=sqrt(uHaze*sq(density)+2.2*localMist(world));
-        float scatter=airLight*forward*extinction*(1.-smoothstep(.67,1.,s));
+        float scatter=airLight*forward*extinction*(1.-smoothstep(.69,1.,s));
         scatter*=sat((visible(emitter,world)-.06)/.94);
         if(k==4) {
+            // Pixel footprint integrates the core across a reconstruction
+            // filter. Keep the skirt broad enough to read in a wide shot.
             float px=abs(uv.x)*info.z;
-            float sigma=clamp(length(vec2(.50,(.005+.00056*travel)*uFocal/depth)),.50,2.1);
+            float sigma=clamp(length(vec2(.52,(.004+.00047*travel)*uFocal/depth)),.52,2.1);
             float core=exp(-.5*sq(px/sigma));
-            float halo=exp(-.5*sq(px/(sigma*3.7)));
-            energy=scatter*(1.34*core+.146*halo)*(.74+.26*smoothstep(.0,.07,s));
-            color=mix(color,vec3(max(color.r,max(color.g,color.b))),.14*core*smoothstep(.5,1.85,scatter));
+            float halo=.174*exp(-.5*sq(px/(sigma*3.65)))+.034*exp(-.5*sq(px/(sigma*7.1)));
+            energy=scatter*(1.58*core+halo)*(.66+.34*smoothstep(.0,.13,s));
+            color=mix(color,vec3(max(color.r,max(color.g,color.b))),.045*core*smoothstep(.7,2.2,scatter));
         } else {
-            // The path through a sheet is longer at grazing angles. Limit
-            // the peak at tangency to avoid a flash as a sweep turns edge-on.
             float u=uv.x/max(.0001,s);
-            float grazing=k==12?abs(fold/max(.0001,s)):info.z;
-            float column=.45+.62*inversesqrt(.035+sq(grazing*2.8));
-            float a=k==12?u*6.2831853:u;
-            float stripe=.69+.20*sq(cos(9.*a+info.y*2.))+.11*sq(sin(34.*a-info.y));
-            float rim=k==12?1.:1.-smoothstep(.94,1.,abs(u));
-            energy=(k==12?.23:.33)*scatter*column*stripe*rim/(.66+1.35*s);
+            color=scanTint/max(.0001,s);
+            float grazing=abs(fold/max(.0001,s));
+            float column=.37+.76*inversesqrt(.018+sq(grazing*2.6));
+            float a=u*6.2831853;
+            float samples=k==12?info.z:info.z-1.;
+            // A continuous film, traversed by narrow bands of light. Suppress
+            // comb aliasing where the scan converges on its source.
+            float tooth=pow(.5+.5*cos(a*samples),9.)*(1.-smoothstep(.07,.52,fwidth(u)*samples));
+            float lobe=pow(.5+.5*cos(3.*a-4.*info.y),4.);
+            float stripe=.53+.27*tooth+.35*lobe+.16*sq(sin(5.*a+info.y));
+            float rim=k==12?1.:smoothstep(0.,.025,min(u,1.-u));
+            energy=(k==12?.185:.255)*scatter*column*stripe*rim/(.78+1.54*s);
         }
     } else if(k==11) {
-        // A white-hot aperture sits inside a softer halo of the selected hue.
-        float core=exp(-sq(r*10.5));
-        energy=core*2.6+exp(-sq(r*4.1))*.87+exp(-sq(r*2.1))*.27;
-        color=mix(color,vec3(max(color.r,max(color.g,color.b))),.72*core);
+        vec2 q=uv*vec2(1.61,1.);
+        float rr=dot(q,q);
+        float core=exp(-rr*142.);
+        float flare=.35*exp(-abs(q.y)*48.-abs(q.x)*2.9);
+        energy=core*3.4+exp(-rr*17.)*.98+exp(-rr*4.4)*.32+flare;
+        color=mix(color,vec3(max(color.r,max(color.g,color.b))),.75*core);
     } else if(k==5||k==6) {
         float width=.45+.55*uv.y;
         float tip=exp(-sq((uv.y-.94)*9.));
