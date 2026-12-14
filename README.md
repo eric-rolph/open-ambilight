@@ -2,6 +2,10 @@
 
 [Try Wall Studio](https://eric-rolph.github.io/open-ambilight/walls.html) · [Video, equipment and rigging plan](docs/wall-studio.md)
 
+[Compare Nightfall’s original and 62-shot Club edits](https://eric-rolph.github.io/open-ambilight/walls.html?cut=club&view=stage&at=31) · [See the Club edit in Studio](https://eric-rolph.github.io/open-ambilight/?show=nightfall&cut=club&at=31)
+
+The local Director drafts video decisions from your music. Pin a look, redraft, switch between A and B, take over live or record takes into the script. Save a full wall score or export a 30 fps cut list. [Editing and playback guide](docs/wall-studio.md#direct-an-edit).
+
 Rehearse Nightfall on a simulated 16 × 8 cabinet wall. [Preview a source](https://eric-rolph.github.io/open-ambilight/walls.html?panel=sources), switch on a beat, or [edit the photographer flashes](https://eric-rolph.github.io/open-ambilight/walls.html?panel=flashes&at=30.28). The demo wall runs separately from device output. **Playback includes flashing lights.**
 
 [Play Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall) · [Play Who Else Did You Tell by Eric Rolph](https://eric-rolph.github.io/open-ambilight/?show=who-else) · [Edit the demos or render an MP4](docs/concert-demos.md)

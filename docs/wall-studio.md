@@ -7,15 +7,52 @@
 
 Start with one complete rehearsal. A visual artist, lighting director and camera operator should be able to review the same frame, make different edits and recall it tomorrow. A home user should be able to drag a photo onto a surface, press play and change the look without opening a patch sheet.
 
+## Direct an edit
+
+**Playback includes flashing lights.** [Compare two Nightfall edits at the first drop](https://eric-rolph.github.io/open-ambilight/walls.html?cut=club&view=stage&at=31). Switch between **A · Previous** and **B · Draft 1** without changing the playhead. A has nine sections. B pins the opening, then takes 62 shots through the same music. Select the version to edit or save. The next manual edit ends the comparison. Use Undo and Redo to revisit earlier edits.
+
+1. Start with Nightfall or **Load music**. Choose browser-decodable audio from 5 seconds to 15 minutes, up to 256 MB. Save edits before changing music. The browser analyzes the recording locally, draws the waveform, drafts cues and prepares the 3D preview. Nightfall includes a precomputed HTDemucs and Harmonix analysis. Other files use measured sections and band attacks. To add isolated instruments, load the matching analysis JSON made by [the Studio music tool](../scripts/music_study.py) under Director, then redraft. The audio file hash and duration must match.
+2. Pick **Concert**, **Cinematic** or **Club**. **Keep cuts** preserves the existing timing. **Follow phrases** and **Fast cuts** can replace earlier automatic subdivisions with new boundaries on musical changes and strong attacks. Select **Redraft** for the whole arrangement or **Retry** to change one unpinned cue. These choices apply in Script mode.
+3. Select a decision or a colored strip. The musical readout describes the section and relative signal levels. Zoom from Fit to 32× to inspect short cuts. Use **Split here**, edit the start or source in point in seconds, rename the cue, choose a cut or dip, and check laser patterns in **3D stage**. Delete extends the preceding shot. The first shot starts at zero. Manual changes to a look pin it. Select **Pinned** to release it. The list holds 512 cues and the history holds 50 edits.
+4. For media, load sources first. **Use deck clips** lets the Director use images and looping video. It samples a small frame locally, ranks brightness, color and motion type against the music, and avoids repeating the same slot when possible. Live feeds require a manual choice. Use **Wall source** to assign the current shot yourself. Each clip loops from its source in point relative to the cut. The generator stays available beneath the media.
+5. [Rehearse in Studio](https://eric-rolph.github.io/open-ambilight/?show=nightfall&cut=club&at=31). Open the GPU rendering panel and select **Club cut**, **Open edit** or **Original**. This Nightfall preview uses generators, masks, flash decisions and simulated lasers. Media slots fall back to their generator. The preview is temporary and leaves the project, device frame and original show effects intact. Keep the native score for further editing.
+
+### Script, live operation and recording
+
+[grandMA3 timecode](https://help.malighting.com/grandMA3/2.3/HTML/timecode.html) illustrates clock-driven playback. The [Glass Animals tour crew](https://www.disguise.one/sites/default/files/2024-12/Case%20Study_Live%20Events_Glass%20Animals%20World%20Tour.pdf#page=5) divided visuals into short manually triggered segments to follow a variable performance. Wall Studio combines these approaches with [beat-aligned source changes](https://resolume.com/support/en/7/clips).
+
+| Mode | What the operator does | What happens |
+| --- | --- | --- |
+| Script | Press Play, scrub, or select a cue | The song clock selects the edit and the corresponding source time. GO or a source Take enters Live. |
+| Live | Hold the current look, press GO, choose a row or take a source | The wall follows the operator while the song and stage cues continue. Script cancels the pending take and rejoins at the current song position. |
+| Record | Arm Record and use GO, select a row, or take a source now, on a beat or on a bar | A take writes a pinned cut at its scheduled time. GO follows the order at arm time. Successive takes can shorten the preceding take in that pass. Existing pins are protected. Return to Script to disarm. |
+
+Record captures decisions. It does not capture camera frames, stream content, manual flash taps or every fader movement. This page uses the song as its clock. External LTC/MTC chase, redundant media servers and equipment output remain outside this rehearsal.
+
+### What the Director decides
+
+The browser uses a small nearest-neighbor model. Its initial examples are nine designed Nightfall shots. It compares section roles, measured rhythm, bass, tonal content, energy and position in the song, including upcoming releases. Pinned cues become stronger examples when the musical context is similar. The Studio song-arc planner shapes palettes, motion and brightness. Rules select subdivisions, laser gestures and flash accents. There is no remote inference or image generation in this pass. The result is a concrete list that can play without running a model on every frame. A pin protects a cue from redrafting and recording. Explicit edits still work.
+
+### Save and exchange
+
+- **Save score** writes `open-ambilight/walls-2` JSON. It includes the song hash, cue times, logical slots, generator settings, motion, colors, pins, flash timing, simulated laser choices and compositing settings. To reopen a custom score, load the exact audio first, then open its score. Reattach a separated study for the same instrument response. Older Nightfall scores still open.
+- Media, file paths, source names and URLs stay out of the score. Reopen files in slot order and explicitly link each used slot under **Wall source**. One link restores all references to that slot. Reopening a score releases active feeds. Undo restores edits only.
+- **EDL** writes a constrained [CMX-style](https://github.com/OpenTimelineIO/otio-cmx3600-adapter) single video track at 30 fps non-drop. It uses `LOOK0001` through `LOOK0006` and `SLOT0001` through `SLOT0006`. Each event is a cut. Dips, palettes, pins, flashes, layered effects and media are outside that format. Reimport requires contiguous record times from zero through the rounded song duration, matching source and record spans and these logical reel IDs. Imported events start pinned with wall flashes off. Other editors need corresponding rendered media for those reels.
+- The Club sample was read independently with OpenTimelineIO 0.18.1 and its CMX adapter. All 62 reel IDs, source starts and record boundaries agreed with the native score at 30 fps, for 5,482 frames. This tests the interchange subset only.
+
+### Reproduce the edit checks
+
+Build and serve as below. With Chrome, FFmpeg and Python Playwright installed, run `python scripts/smoke_wall_director.py http://127.0.0.1:5191/`. This covers A/B switching at a fixed time, protected shots, manual GO, record, history, zoom, clip seeks, explicit relinking, custom audio, both files and Studio preview. Eight three-second Club samples in headless Windows Chrome on AMD Radeon Graphics via Vulkan at 1,472 × 679 returned 95th-percentile animation callback intervals from 6.1 to 12.2 ms. No measured interval exceeded 25 ms. These are short browser measurements. They do not verify displayed frame rate on an M1, end-to-end sync or a physical venue.
+
 ## Rehearse a video cue
 
 **Playback includes flashing lights.** [Open the source deck](https://eric-rolph.github.io/open-ambilight/walls.html?panel=sources) or [pause at the first camera hit](https://eric-rolph.github.io/open-ambilight/walls.html?panel=flashes&at=30.28). The flat feed and 3D stage share the same image. The 16 × 8 wall is a visualization. Nothing in this page controls equipment.
 
 1. Pick a section under the waveform. In **Looks**, select Eclipse, Arcade, Gold dust, Gravity, Skyline or Aurora. Tune its colors, motion, detail, music response and brightness. The palette and parameters apply to that section.
 2. Open **Sources**. Add up to six files or feeds. Select a slot to preview it silently. The slot marked PGM is the source currently on the wall. **Take** changes the media layer immediately or on the next beat or bar of the recording. A queued take waits for playback. Cancel it with the same button or seek to another time.
-3. Choose Normal, Screen, Add or Duotone. **Fill** crops, **Fit** keeps the entire picture with the generator visible in unused space, and **Mirror** reflects one half across the center. The mix applies across sections. File clips loop against song time, including after a seek. Live inputs keep their own time. **Clear wall layer** returns to the generator. Remove a feed with × to stop it.
+3. Choose Normal, Screen, Add or Duotone. **Fill** crops, **Fit** keeps the entire picture with the generator visible in unused space, and **Mirror** reflects one half across the center. The mix applies across sections. File clips loop against song time, including after a seek. Live inputs keep their own time. **Follow script** returns to the current scripted cue. Remove a feed with × to stop it.
 4. In **Flashes**, use **Next flash** to audition a marked point. Pick Photographers, Split banks, Iris or Shutter sweep to override the pattern for the section. **Fire once** previews a hit. To edit timing, pause and drag the playhead, then **Add at playhead**. Choose a cue from the list to jump to it, then **Remove here**. The flash reset restores that section’s suggested timing, pattern and power where spacing permits. The transport switch mutes the added wall flashes across the song. Other stage effects and source media can still flash.
-5. Save to JSON. Reopen the score and reconnect media explicitly. The file holds scene settings, framing, blend, mask, mix, mesh and flash edits. Files, feed names, addresses, permissions, player state and live takes stay out of it. The original score format is accepted with additional flashes disabled for older scenes. Its four generator slots now use the new artwork.
+5. Save to JSON. Reopen the score and reconnect media explicitly. The file holds scene settings, framing, blend, mask, mix, mesh and flash edits. Files, feed names, addresses, permissions, player state and unrecorded live takes stay out of it. The original score format is accepted with additional flashes disabled for older scenes. Its four generator slots now use the new artwork.
 
 ### Inputs and playback
 
@@ -134,7 +171,7 @@ Studio's effects timeline controls the pattern, tint, source positions and speed
 
 The experiment replaces the 128 proxy matrices with 128 instanced 3D cabinets in a separate rehearsal. The other 272 lights use the Studio engine. The wall has a native 1,792 × 896 flat view and a camera-dependent render in the stage’s depth pass. The open mesh option approximates transmission with a screen-space pattern. Truss, cabinet and machine bodies are schematic. The same position calculation drives Nightfall’s virtual effects and the outlet placement. Some supports are inferred. No certified rig, physical feed or automatic hardware control is included.
 
-Each of nine passages has a look, two colors and four controls. The local score combines authored sections and palettes with music-response settings derived from Nightfall’s precomputed HTDemucs separation. No prompt model generates these scenes. The image or muted loop is a single layer shared across the whole song. Set media mix to 100% for the untreated source before brightness and masks. Save the score to JSON and reselect local media after opening it. Asset and cue timing are fixed to Nightfall. The prototype has no general timeline editor or show export.
+The original nine passages remain available alongside the editable Director workflow above. The rehearsal uses one generated background, a single media layer and a flash pass. Set the mix to 100% for an untreated source before brightness and masks.
 
 **First critique.** Cabinet seams broke into dashes in wide shots. Screen-space filtering reduced the artifact. Selecting a scene at rest could land on black, so paused jumps now preview the settled fade. A work-light view exposes bodies that vanished during playback. The next review should measure visibility from the upper seats and test an angled surface and a performer crossing.
 
