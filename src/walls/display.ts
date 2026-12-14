@@ -2,7 +2,7 @@ import { Pass } from '../studio/gpu/gl';
 import type { Venue } from '../studio/model';
 import type { Camera } from '../studio/gpu/camera';
 import type { wallFrame } from './score';
-import { study, wall } from './rig';
+import { festivalFace, study, wall } from './rig';
 import vertex from './wall.vert?raw';
 import fragment from './wall.frag?raw';
 
@@ -76,13 +76,13 @@ export class Display {
     p.float('sourceMix', src && this.last === src ? f.mix / 100 : 0);
     if (camera) {
       p.camera(camera, venue ?? study, w, h);
-      const width = venue ? venue.width * (arena ? .60 : .462) / wall.columns : wall.cabinet;
-      const height = venue ? venue.height * (arena ? .61 : .516) / wall.rows : wall.cabinet;
+      const width = venue ? venue.width * (arena ? .60 : festivalFace.width) / wall.columns : wall.cabinet;
+      const height = venue ? venue.height * (arena ? .61 : festivalFace.height) / wall.rows : wall.cabinet;
       gl.uniform4f(p.u('wallSize'), wall.columns, wall.rows, width, wall.thickness);
       p.float('tileHeight', height);
       gl.uniform2f(p.u('origin'),
-        venue ? venue.height * (arena ? .205 : .316) : study.height - wall.elevation - wall.rows * wall.cabinet,
-        venue ? venue.depth * (arena ? .973 : .947) : wall.depth);
+        venue ? venue.height * (arena ? .205 : festivalFace.y) : study.height - wall.elevation - wall.rows * wall.cabinet,
+        venue ? venue.depth * (arena ? .973 : festivalFace.depth) : wall.depth);
       gl.bindVertexArray(null);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, wall.columns * wall.rows);
     } else {

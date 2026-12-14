@@ -349,7 +349,7 @@ function phaseGroups(key: Phase) {
   const commands = new Map(groups.flatMap((g) => g.items.map((cmd) => [cmd[0], cmd] as const)));
   return sets[key].map(([name, ...items]) => ({ name, items: items.map((id) => commands.get(id)!) }));
 }
-export function project(s: Show, saved: boolean, patch: Patch = buildPatch(s.fixtures), switchLabel = '') {
+export function project(s: Show, saved: boolean, patch: Patch = buildPatch(s.fixtures), switchLabel = '', olderWorkspace = false) {
   let phase: Phase = 'all';
   const entries = (p: Phase) =>
     phaseGroups(p)
@@ -379,7 +379,7 @@ export function project(s: Show, saved: boolean, patch: Patch = buildPatch(s.fix
  ${entries(phase)}
  <p class="sm-empty" hidden>No matches. Try “music”, “patch” or “strip”.</p>
  </div>
- <div class="sm-foot">${switchLabel ? btn('switchHome', 'History', switchLabel) : ''}${btn('classic', 'House', 'Open Classic') + btn('help', 'CircleHelp', 'Quick guide & shortcuts')}
+ <div class="sm-foot">${olderWorkspace ? btn('switchHome:older', 'History', 'Earlier workspace') : ''}${switchLabel ? btn('switchHome', 'History', switchLabel) : ''}${btn('classic', 'House', 'Open Classic') + btn('help', 'CircleHelp', 'Quick guide & shortcuts')}
  <small class="${saved ? '' : 'sm-warning'}">${saved ? 'Autosaved locally. Exports exclude audio and device access.' : 'Storage full. Export before closing.'}</small></div>`,
   );
   dialog.className = 'show-menu';

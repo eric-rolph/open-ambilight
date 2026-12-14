@@ -2,36 +2,39 @@ import { validateShow, type Show } from './model';
 
 export const storeKey = 'open-ambilight-studio-6';
 
-// Choose the home slot once. A visitor can then switch to a local recording,
-// build their own show and reload without being sent back to the demo.
-export function homeProject(recording: string, previous = false, resume = false) {
-  const home = storeKey + '-home-extended';
-  const choice = storeKey + '-home-slot';
-  let split = false;
+// A returning user can have both a workspace and a separate extended
+// Nightfall project, each with its own set list. Leave both slots intact.
+// Fresh installs retain the ordinary workspace key (also used by the launcher).
+export function homeProject(view: string | null, resume = false) {
+  const extended = storeKey + '-home-extended';
+  const festival = storeKey + '-home-festival';
+  const choice = storeKey + '-festival-slot';
+  let main = festival, workspace = false, priorHome = false, savedFestival = false;
   try {
+    const exists = (key: string) => !!(localStorage.getItem(key) || localStorage.getItem(key + '-running-order'));
+    workspace = exists(storeKey);
+    priorHome = exists(extended);
+    savedFestival = exists(festival);
     const selected = localStorage.getItem(choice);
-    const hasHome = !!(localStorage.getItem(home) || localStorage.getItem(home + '-running-order'));
-    split = selected === home || hasHome;
-    if (!split && selected !== storeKey) {
-      const project = localStorage.getItem(storeKey);
-      if (project) {
-        // Keep pre-upgrade projects and their set lists byte-for-byte intact.
-        // Do not guess from a user-editable title, duration or fixture count.
-        split = true;
-        split = JSON.parse(project)?.beatSha256 !== recording;
-      }
-      localStorage.setItem(choice, split ? home : storeKey);
+    if (!savedFestival && (selected === storeKey || (!selected && !workspace && !priorHome))) {
+      // If the choice cannot be stored, keep the dedicated key on reload.
+      if (!selected) localStorage.setItem(choice, storeKey);
+      main = storeKey;
     }
-    if (resume && !hasHome) previous = true;
-  } catch {
-    // Reading a damaged project or failing to store the choice must never
-    // require deleting a save. A full store can still open both projects.
-  }
-  const saved = split && previous;
+  } catch { /* Private browsing can disable local storage. */ }
+  const previous = main !== storeKey && (workspace || priorHome);
+  const resumeOld = resume && !savedFestival && previous;
+  const key = view === 'workspace' ? storeKey
+    : view === 'workspace-extended' && priorHome ? extended
+    : resumeOld ? (priorHome ? extended : storeKey) : main;
+  const saved = key !== main;
   return {
-    key: split && !saved ? home : storeKey,
-    switchLabel: !split ? '' : saved ? 'Back to Studio' : 'Resume saved show',
-    destination: saved ? './' : './?show=workspace',
+    key,
+    saved,
+    switchLabel: saved ? 'Back to Studio' : previous ? 'Resume saved show' : '',
+    destination: saved ? './' : priorHome ? './?show=workspace-extended' : './?show=workspace',
+    // Both earlier projects remain one click away from the Show menu.
+    olderWorkspace: previous && !saved && priorHome && workspace,
   };
 }
 

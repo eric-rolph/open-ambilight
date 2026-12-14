@@ -26,6 +26,8 @@ import { CueStack, nextRecall, type Recall } from './cueStack';
 import { createStackDemo } from './stackRecipes';
 import { openStackEditor, stackPanel, stackMini, syncStack } from './stackPanel';
 import { cameraAngles } from './gpu/camera';
+import { cameraTrack } from './cameraTrack';
+import nightfallShots from '../../scripts/nightfall-extended.cameras.json';
 import { configureStudy } from './rockPatch';
 import { isStudy } from './rockPlots';
 import { harmony, type Rule } from './harmony';
@@ -171,6 +173,7 @@ import * as panel from './panels';
 import { arrangeToMusic } from './phrases';
 import { type Launch, launchDelay, CueMonitor } from './desk';
 import * as menus from './menus';
+import { festivalNightfall } from '../walls/rig';
 import { DemoWall, demoTrack } from '../walls/demo';
 
 const root = byId('studio');
@@ -275,7 +278,7 @@ const mix = nightfallExample && ['concert', 'base', 'stems'].includes(options.ge
 const saveName = nightfallExample ? 'nightfall-extended' + (mix ? '-' + mix : '')
   : originalExample ? 'nightfall' : exampleType;
 const home = example ? undefined : homeProject(
-  recordingHash, exampleType === 'workspace', options.has('reopen') || location.hash === '#director',
+  exampleType, options.has('reopen') || location.hash === '#director',
 );
 const projectKey = autoBenchmark
   ? storeKey + '-benchmark-' + exampleType
@@ -428,12 +431,24 @@ function boot(study = false) {
     }
     return validateShow(rig);
   }
-  return example ? validateShow(JSON.parse(storm)) : nightfallRecordingShow('arena');
+  return example ? validateShow(JSON.parse(storm)) : festivalNightfall();
 }
 const history = new History(boot(), projectKey);
 let s = history.show;
 graphics.hasWall = () => !!(nightfallExample || originalExample || concertExample || home) && !!demoTrack(s);
 graphics.canEditWall = () => graphics.hasWall() && demoTrack(s) === 'recording';
+const nightfallCamera = cameraTrack(recordingLength, nightfallShots);
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const cameraAvailable = () => graphics.canEditWall() && s.fixtures.length === 400 &&
+  audio.recordingHash === recordingHash && mode === 'design' && !deskInput.active;
+let concertCamera = !!home && !home.saved && !reducedMotion.matches && !options.has('reopen') &&
+  !location.hash && s.fixtures.length === 400 && demoTrack(s) === 'recording';
+reducedMotion.addEventListener('change', event => {
+  if (event.matches && concertCamera) {
+    concertCamera = false;
+    stageViews();
+  }
+});
 function attachNightfall(playing: boolean) {
   const scale = recordingLength / s.duration;
   const grid = s.beatSha256 === recordingHash
@@ -448,6 +463,7 @@ function attachNightfall(playing: boolean) {
     if (audio !== deck || audio.recordingHash !== recordingHash) return;
     dirty = true;
     if (!ready) transport();
+    else if (home && !home.saved && audio.muted) stageViews();
   });
 }
 if (s.fixtures.length === 1 && s.fixtures[0].kind === 'strip' && s.fixtures[0].ledCount === 120)
@@ -625,6 +641,7 @@ function notLive() {
   if (locked()) throw Error('Disconnect the output before changing the rig or replacing the show.');
 }
 function resetScene() {
+  concertCamera = false;
   exitStack();
   playbacks.leave();
   endDirection();
@@ -756,6 +773,11 @@ function header() {
   historyButtons();
   lockRig();
 }
+function offerFullSong() {
+  return home && !home.saved && cameraAvailable() && scene.view === 'stage' &&
+    audio.muted && audio.fileBuffer && !run && !stack && !chase && !msc &&
+    !locked() && !playbacks.running && !blackout && !selected;
+}
 function stageViews() {
   byId('views').innerHTML = `<div class="segment">${(
     [
@@ -768,8 +790,9 @@ function stageViews() {
     .join('')}</div>
     <div class="row tools">${deskInput.active ? '' : btn('fx', 'Waves', 'FX', 'Effects timeline (E)', 'fx-launch') + btn('buildSet', 'PencilRuler', 'Set', 'Set designer', 'fx-launch') + btn('packages', 'FolderOpen', '', 'Production exchange')}${scene.view === 'stage' ? btn('fog', 'Wind', '', 'Toggle haze', scene.fog ? 'active' : '') + btn('resetCamera', 'Scan', '', 'Reset camera') : ''}${deskInput.active ? '' : btn('expand', 'Expand', '', 'Expand stage (F)')}</div>`;
   byId('camera').innerHTML =
-    `<div class="row">${scene.view === 'stage' ? btn('camera', 'Orbit', cameraAngles.find((a) => a.yaw === scene.yaw && a.elevation === scene.elevation)?.name ?? 'Orbit view', 'Choose camera') : scene.view === 'plot' ? btn('plan', 'PencilRuler', scene.plan ? 'Top plan' : 'Front elevation', 'Switch between front and top plots') : '<small>Patch order</small>'}</div>
+    `<div class="row">${scene.view === 'stage' ? btn('camera', 'Orbit', concertCamera && cameraAvailable() ? 'Concert camera' : cameraAngles.find((a) => a.yaw === scene.yaw && a.elevation === scene.elevation)?.name ?? 'Orbit view', 'Choose camera') : scene.view === 'plot' ? btn('plan', 'PencilRuler', scene.plan ? 'Top plan' : 'Front elevation', 'Switch between front and top plots') : '<small>Patch order</small>'}</div>
     ${audio.streaming ? '<button type="button" popovertarget="concert-player">SoundCloud</button>' : ''}
+    ${offerFullSong() ? btn('fullSong', 'Volume2', 'Play from start', 'Play Nightfall from the beginning with sound', 'full-song') : ''}
     ${home?.switchLabel && mode === 'design' && !expanded && !run && !deskInput.active
       ? btn('switchHome', 'History', home.switchLabel, home.switchLabel, 'home-switch') : ''}
     ${scene.view === 'stage' && !deskInput.active ? graphics.button() : '<span id="fps"></span>'}`;
@@ -3170,9 +3193,9 @@ async function act(action: string) {
       if (chase || msc) throw Error('Stop external sync before changing shows.');
       if (!history.saved && !confirm('Changes could not be saved locally. Leave this show?')) return;
       audio.pause();
-      return location.assign(home.destination);
+      return location.assign(v === 'older' && home.olderWorkspace ? './?show=workspace' : home.destination);
     case 'project':
-      return menus.project(s, history.saved, patch, home?.switchLabel);
+      return menus.project(s, history.saved, patch, home?.switchLabel, home?.olderWorkspace);
     case 'help':
       return menus.guide();
     case 'new':
@@ -3428,8 +3451,20 @@ async function act(action: string) {
       transport();
       dirty = true;
       return;
+    case 'fullSong':
+      if (!offerFullSong()) return;
+      cancelLaunch();
+      if (await audio.playRecordingFromStart()) {
+        follow = true;
+        previous = undefined;
+        updateCurrent(0);
+        stageViews();
+        transport();
+      }
+      return;
     case 'muteAudio':
       audio.setMuted(!audio.muted);
+      if (home) stageViews();
       transport();
       return;
     case 'loop':
@@ -3639,9 +3674,15 @@ async function act(action: string) {
     case 'camera':
       return open(
         'Stage camera',
-        `<div class="choices">${cameraAngles.map(({ name: label }, j) => btn('angle:' + j, 'Orbit', label, label, 'box')).join('')}</div>`,
+        `<div class="choices">${cameraAvailable() ? btn('concertCamera', 'Clapperboard', 'Concert camera', 'Follow the Nightfall camera sequence', 'box') : ''}${cameraAngles.map(({ name: label }, j) => btn('angle:' + j, 'Orbit', label, label, 'box')).join('')}</div>`,
       );
+    case 'concertCamera':
+      if (!cameraAvailable()) return;
+      concertCamera = true;
+      stageViews();
+      return;
     case 'angle':
+      concertCamera = false;
       scene.reset();
       scene.yaw = cameraAngles[i].yaw;
       scene.elevation = cameraAngles[i].elevation;
@@ -3649,6 +3690,7 @@ async function act(action: string) {
       stageViews();
       return;
     case 'resetCamera':
+      concertCamera = false;
       scene.reset();
       stageViews();
       return;
@@ -4198,6 +4240,7 @@ canvas.onpointermove = (e) => {
     dirty = true;
   }
   if (scene.view === 'stage') {
+    concertCamera = false;
     scene.yaw = clamp(drag.yaw + dx * 0.22, -75, 75);
     scene.elevation = clamp(drag.elevation - dy * 0.2, -10, 65);
     dirty = true;
@@ -4222,6 +4265,10 @@ canvas.onpointerup = canvas.onpointercancel = () => {
 canvas.onwheel = (e) => {
   if (scene.view !== 'stage') return;
   e.preventDefault();
+  if (concertCamera) {
+    concertCamera = false;
+    stageViews();
+  }
   scene.zoom = clamp(scene.zoom * Math.exp(-e.deltaY * 0.001), 0.4, 2.8);
   dirty = true;
 };
@@ -4490,6 +4537,11 @@ function tick(now: number) {
     });
     if (media.active) media.apply(frame, s, mediaTime(), audio.playing || !!chase, blackout, solo);
     if (mode === 'design' || mode === 'live' || mode === 'conduct') {
+      // Hold the view while inspecting fixtures or rehearsing external control.
+      if (concertCamera && cameraAvailable() && scene.view === 'stage' && follow && !drag && !selected &&
+          !chase && !stack && !run && !locked() && !comparison && !playbacks.running &&
+          scene.gpu.settings.quality !== 'canvas')
+        Object.assign(scene, nightfallCamera(t));
       if (graphics.wall !== 'off' && graphics.hasWall() && !media.active && !comparison && !director &&
         !stack && !solo && !blackout && !run && !playbacks.running && !dmx.connected && !strip.connected && !selected &&
         (audio.recordingHash === recordingHash || (audio.source === 'demo' && originalExample) || concertExample))
@@ -4548,13 +4600,14 @@ if (concertExample) {
   // Never run Nightfall or begin the concert behind the opt-in screen.
   void audio.standby('clock', s.duration, s.bpm, s.beatOffset ?? 0);
 } else if (s.beatSha256 === recordingHash) {
-  attachNightfall(!matchMedia('(prefers-reduced-motion: reduce)').matches);
+  attachNightfall(!reducedMotion.matches);
 } else {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) audio.pause();
+  if (reducedMotion.matches) audio.pause();
   audio.setBpm(s.bpm);
 }
 refreshPatch();
 if (example || audio.recordingHash) {
+  if (home && cameraAvailable()) Object.assign(scene, cameraAngles[0]);
   if (isStudy(exampleType) || festival) {
     const { yaw, elevation, zoom } = cameraAngles[concertExample || nightfallExample ? 6 : exampleType === 'waves' ? 0 : 5];
     Object.assign(scene, { yaw, elevation, zoom });
@@ -4661,7 +4714,9 @@ else if (arcExample && !autoBenchmark) {
 } else if (deskExample) switchMode('live');
 else render();
 if ((nightfallExample || originalExample || (home && audio.recordingHash)) && !autoBenchmark)
-  toast('Flashing lights · Use the speaker button to hear Nightfall. GPU settings control wall flashes.', 6000);
+  toast(home && !home.saved && cameraAvailable()
+    ? 'Flashing lights · Play from start for the full song, or use the speaker to join now.'
+    : 'Flashing lights · Use the speaker button to hear Nightfall. GPU settings control wall flashes.', 6000);
 if (autoBenchmark) graphics.start(audio.playing);
 requestAnimationFrame(tick);
 document.addEventListener('visibilitychange', () => {

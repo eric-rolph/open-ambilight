@@ -1,13 +1,27 @@
 import { expect, it } from 'vitest';
 import { arrange, flashes, looks, levels, loadScore, wallFrame, type Score } from './score';
 import { flashNames } from '../studio/flashScore';
-import { raster, rehearsal, study, wall } from './rig';
+import { festivalFace, festivalNightfall, raster, rehearsal, study, wall } from './rig';
 import { validateSet } from '../studio/scenic';
 import { fxSourceX } from '../studio/fx';
 import type { Stage } from '../studio/stage';
 import { whoElseShow } from '../studio/whoElse';
 import { DemoWall } from './demo';
 import { nightfallRecordingShow } from '../studio/nightfallRecording';
+
+it('fits the wall and equipment to the full Nightfall stage without removing the pixel patch', () => {
+  const show = festivalNightfall();
+  const { width, height, depth } = show.venue;
+  expect(show.fixtures.map(f => f.id)).toEqual(nightfallRecordingShow().fixtures.map(f => f.id));
+  expect(show.fixtures.filter(f => f.kind === 'matrix')).toHaveLength(128);
+  expect(show.cues).toHaveLength(32);
+  expect(show.effects).toHaveLength(12);
+  validateSet(show.set!, show.venue);
+  const header = show.set!.find(p => p.name === 'Wall header')!;
+  expect(header.width).toBeCloseTo(width * festivalFace.width + .4);
+  expect(header.y - header.height / 2).toBeCloseTo(height * (1 - festivalFace.y));
+  expect(header.z).toBeCloseTo(depth * festivalFace.depth + wall.thickness / 2);
+});
 
 it('derives a separate render-only study without changing the festival patch', () => {
   const { show, sources } = rehearsal();

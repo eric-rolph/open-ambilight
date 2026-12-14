@@ -13,23 +13,36 @@ export const wall = {
 };
 export const raster = [wall.columns * wall.pitchPixels, wall.rows * wall.pitchPixels] as const;
 
+// The Studio wall and its suspension share the same stage-relative bounds.
+// Face coordinates use the renderer's top-down Y axis.
+export const festivalFace = { width: .462, height: .516, y: .316, depth: .947 };
+
+export function festivalNightfall() {
+  const show = nightfallRecordingShow('amphitheatre', 'concert', true);
+  const { width, height, depth } = show.venue;
+  return dressStage(show, width * festivalFace.width, height * (1 - festivalFace.y), depth * festivalFace.depth).show;
+}
+
 // This derived show is for the lab only. The original patch and its matrix
 // samples stay intact in Studio. Supply one depth-tested face per cabinet.
 export function rehearsal() {
   const show = nightfallRecordingShow();
   show.venue = { ...study };
   show.fixtures = show.fixtures.filter(f => f.kind !== 'matrix');
+  return dressStage(show, wall.columns * wall.cabinet, wall.elevation + wall.rows * wall.cabinet, wall.depth);
+}
+
+function dressStage(show: ReturnType<typeof nightfallRecordingShow>, span: number, top: number, front: number) {
   const parts: SetPiece[] = [];
-  const { width: w, height: h, depth: d } = study;
+  const { width: w, height: h, depth: d } = show.venue;
   function piece(name: string, x: number, y: number, z: number, width: number, height: number,
     depth: number, kind: SetPiece['kind'] = 'box', color = '#515968') {
     parts.push({ name, id: 'wall-' + parts.length, x, y, z, width, height, depth,
       kind, color, yaw: 0, pitch: 0, roll: 0 });
   }
-  const top = wall.elevation + wall.rows * wall.cabinet;
-  const z = wall.depth + wall.thickness / 2;
-  piece('Wall header', w / 2, top + 0.18, z, 16.4, 0.36, 0.36, 'truss');
-  for (const x of [-7.35, 0, 7.35]) {
+  const z = front + wall.thickness / 2;
+  piece('Wall header', w / 2, top + 0.18, z, span + 0.4, 0.36, 0.36, 'truss');
+  for (const x of [0.65 - span / 2, 0, span / 2 - 0.65]) {
     piece('Header drop', w / 2 + x, (h + top) / 2, z, 0.045, h - top, 0.045);
     piece('Hoist body', w / 2 + x, top + 0.49, z, 0.32, 0.28, 0.24);
   }
@@ -41,8 +54,9 @@ export function rehearsal() {
       piece('Deck base', f.x * w, y / 2, f.depth * d, 0.46, y, 0.45, 'box', '#222535');
     }
   }
-  for (const y of [0.3, 0.835]) piece('Pixel support', w / 2, h * (1 - y), d * 0.78 + 0.18, 25.6, 0.1, 0.11);
-  for (const x of [-12, 0, 12])
+  const railScale = w / study.width;
+  for (const y of [0.3, 0.835]) piece('Pixel support', w / 2, h * (1 - y), d * 0.78 + 0.18, 25.6 * railScale, 0.1, 0.11);
+  for (const x of [-12 * railScale, 0, 12 * railScale])
     piece('Pixel rail drop', w / 2 + x, h * 0.565, d * 0.78 + 0.18, 0.04, h * 0.8, 0.04);
   piece('Apron rail', w / 2, 0.05, 0.075 * d + 0.07, w, 0.1, 0.14);
 

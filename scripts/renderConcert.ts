@@ -8,13 +8,12 @@ import { cueAt, validateShow, type Show } from '../src/studio/model';
 import { cueDuration } from '../src/studio/transition';
 import { activeRoles, demoMap, initialDirection, musicScore, stageMap } from '../src/studio/score';
 import { createShow, templates } from '../src/studio/presets';
-import { cameraAngles, type Viewpoint } from '../src/studio/gpu/camera';
+import { cameraTrack, type Shot } from '../src/studio/cameraTrack';
 import { DEMO_RATE, Nightfall, NIGHTFALL_LENGTH } from '../src/studio/nightfall';
 import { nightfallRecordingShow, recordingAnalysis } from '../src/studio/nightfallRecording';
 import { playerSignal } from '../src/studio/playerRenderer';
 import { createSpectrum, PLAYER_AUDIO_HZ, PLAYER_AUDIO_BINS } from '../src/studio/playerAudioSpectrum';
 
-type Shot = Viewpoint & { time: number; endYaw?: number; endElevation?: number; endZoom?: number };
 type Options = {
   show?: Show;
   template: string;
@@ -28,29 +27,6 @@ type Options = {
   bitrate: number;
   exposure: number;
 };
-
-function director(show: Show, shots?: Shot[]) {
-  shots ??= [{ time: 0, ...cameraAngles[0] }];
-  if (!Array.isArray(shots) || shots[0]?.time !== 0) throw Error('Start the camera list at zero.');
-  for (const [i, shot] of shots.entries()) {
-    const { time, yaw, elevation, zoom, endZoom = zoom, endYaw = yaw, endElevation = elevation } = shot;
-    if (![time, yaw, elevation, zoom, endYaw, endElevation, endZoom].every(Number.isFinite)
-      || time >= show.duration || (i && time <= shots[i - 1].time) || Math.min(zoom, endZoom) <= 0)
-      throw Error('Invalid camera ' + (i + 1));
-  }
-  let i = 0;
-  return (t: number) => {
-    while (shots[i + 1]?.time <= t) i++;
-    const { time, yaw, elevation, zoom, endYaw = yaw, endElevation = elevation, endZoom = zoom } = shots[i];
-    const x = (t - time) / ((shots[i + 1]?.time ?? show.duration) - time);
-    const m = x * x * (3 - 2 * x);
-    return {
-      yaw: yaw + (endYaw - yaw) * m,
-      elevation: elevation + (endElevation - elevation) * m,
-      zoom: zoom + (endZoom - zoom) * m,
-    };
-  };
-}
 
 async function send(path: string, data: BodyInit) {
   const response = await fetch(path, { method: 'POST', body: data });
@@ -113,7 +89,7 @@ async function renderConcert(opts: Options) {
     opts.show ?? (extended ? nightfallRecordingShow()
       : opts.template === 'nightfall' ? nightfallShow() : createShow(opts.template)),
   );
-  const camera = director(show, opts.cameras);
+  const camera = cameraTrack(show.duration, opts.cameras);
   const audio = await soundtrack(show, opts.recording, extended);
   const duration = Math.min(audio.duration - start, show.duration - start, opts.length ?? Infinity);
   const count = Math.ceil(duration * fps - 1e-7);

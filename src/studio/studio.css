@@ -672,6 +672,7 @@ input[type='range']::-webkit-slider-thumb {
   top: 14px;
 }
 #camera {
+  container-type: inline-size;
   bottom: 12px;
 }
 #views button,
@@ -732,7 +733,29 @@ input[type='range']::-webkit-slider-thumb {
     padding: 6px;
   }
 }
-#camera button:not(.home-switch):after,
+#camera button.full-song {
+  background: #32294ce8;
+  color: #f1eaff;
+  border-color: #ac8bf78c;
+  padding: 7px 11px;
+  white-space: nowrap;
+}
+#camera button.full-song:hover { background: #4a3c6d }
+@container (max-width: 400px) {
+  #camera button.full-song {
+    position: absolute;
+    bottom: 38px;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+#camera:has(.home-switch) .full-song {
+  position: absolute;
+  bottom: 38px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+#camera button:not(.home-switch, .full-song):after,
 .audio:after {
   content: '';
   width: 5px;

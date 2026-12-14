@@ -640,6 +640,24 @@ export class StudioAudio {
     this.playing = true;
   }
 
+  /** Start the decoded demo at sample zero after audio permission arrives.
+   * The speaker control still joins a running preview at its current time. */
+  async playRecordingFromStart() {
+    const buffer = this.recording?.buffer;
+    if (!buffer) return false;
+    const output = this.playback ??= new Playback(openContext());
+    const request = this.revision;
+    if (output.context.state !== 'running' && !(await resumeForPlay(output.context)))
+      throw Error('Allow audio in this tab to hear the recording.');
+    if (output !== this.playback || request !== this.revision) return false;
+    this.pause();
+    this.seek(0);
+    output.buffer = buffer;
+    this.muted = false;
+    this.start();
+    return true;
+  }
+
   async play() {
     if (this.playing || this.loading) return;
     if (this.recording) {

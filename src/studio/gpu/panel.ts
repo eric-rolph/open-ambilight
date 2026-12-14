@@ -121,7 +121,7 @@ export class PreviewPanel {
                 'Demo wall',
               ),
             ) +
-            '<small><a href="./walls.html" target="_blank" rel="noopener">Direct video and lasers in Wall Studio ↗</a></small>'
+            '<small><a href="./walls.html?view=stage&amp;panel=looks" target="_blank" rel="noopener">Direct video and lasers in Wall Studio ↗</a></small>'
           : ''
       }
       ${
