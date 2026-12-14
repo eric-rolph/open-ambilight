@@ -4,6 +4,8 @@ import { cueDuration } from './transition';
 import { type Moment, type Scene, type SongMap, scanTrack, envelopeMap } from './songScan';
 import { arrangeMap } from './motif';
 import { playerMap } from './playerMap';
+import { readStudy, withStudy, studyBrief } from './stemStudy';
+import { reference } from './audioIdentity';
 import { recordingHash, recordingMap } from './nightfallRecording';
 import { Listener, moment } from './listen';
 import {
@@ -112,6 +114,39 @@ export class Director {
   }
   get canStop() {
     return !!this.job && !!this.writing && !this.writing.signal.aborted && this.job !== 'Scanning the track';
+  }
+  analysisFile?: unknown;
+  async separate() {
+    const file = this.audio.pickedFile;
+    if (!isLauncher() || !file || !this.map) throw Error('Scan an audio file in local Studio first.');
+    if (file.size > 160 * 1024 * 1024 || this.map.duration > 900 || this.map.duration < 5)
+      throw Error('Choose 5 seconds to 15 minutes of music up to 160 MiB.');
+    if (this.pending) throw Error('Wait for the current scan or stop scoring first.');
+    this.writing?.abort();
+    this.writing = new AbortController();
+    const signal = this.writing.signal;
+    this.job = 'Separating instruments locally · first use downloads weights';
+    this.planAt = 0;
+    this.problem = '';
+    this.redraw();
+    try {
+      const res = await fetch('http://127.0.0.1:5197/api/stems', {
+        method: 'POST', body: file, headers: { 'X-Studio-Input': 'stems', 'Content-Type': 'application/octet-stream' },
+        credentials: 'omit', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(1220000)]),
+      });
+      const data = await res.json();
+      if (signal.aborted || file !== this.audio.pickedFile) return;
+      if (!res.ok) throw Error(data.error || 'Local analysis failed.');
+      this.attachStudy(data);
+    } catch (error) {
+      if (!signal.aborted) this.problem = error instanceof TypeError
+        ? 'Open the local Studio launcher with instrument analysis installed.' : String(error);
+    } finally {
+      if (!signal.aborted) {
+        this.job = '';
+        this.redraw();
+      }
+    }
   }
   stopScoring() {
     if (!this.canStop) return;
@@ -433,6 +468,7 @@ export class Director {
       this.audio.source,
       Math.round(this.duration),
       this.brief,
+      this.map?.study?.sha256,
       this.direction.style,
       this.direction.quality,
       this.available,
@@ -495,7 +531,7 @@ export class Director {
         {
           deep: this.direction.quality === 'deep',
           track: this.track.slice(0, 512),
-          brief: (this.brief + continuity).slice(0, 1560),
+          brief: (this.brief + continuity + (this.map?.study ? studyBrief(this.map.study) : '')).slice(0, 1560),
           style: styles[this.direction.style],
           roles: this.available,
           live: this.live,
@@ -537,6 +573,15 @@ export class Director {
     this.job = this.audio.fileBuffer && !this.map && !this.scanIssue ? 'Scanning the track' : '';
     this.rebuild();
     this.planAt = this.automatic ? performance.now() + 650 : 0;
+  }
+  attachStudy(raw: unknown) {
+    const file = this.audio.pickedFile;
+    if (!file || !this.map) throw Error('Scan a music file first.');
+    const study = readStudy(raw, reference(file).sha256, this.map.duration);
+    this.map = withStudy(this.map, study);
+    this.analysisFile = raw;
+    this.scanIssue = '';
+    this.rebuild();
   }
   private compose(map: SongMap, concept: Concept) {
     // Onsets are in seconds. Recompute their beat positions when the user

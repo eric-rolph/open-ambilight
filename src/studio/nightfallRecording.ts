@@ -7,11 +7,15 @@ import { activeRoles, builtIn, chapters, initialDirection, orchestrate } from '.
 import type { Scene, SongMap } from './songScan';
 import features from './nightfallFeatures.json';
 import { measureHits } from './musicHits';
+import { scoreDynamics } from './songDynamics';
+import { readStudy, withStudy } from './stemStudy';
+import learned from './nightfallStudy.json';
 
 // This recording is separate from the tempo-variable two-minute synthesis
 // used by the patch, clock and programming studies.
 export const recordingHash = features.sha256;
 export const recordingLength = 182.72;
+const study = readStudy(learned, recordingHash, recordingLength);
 // Least-squares fit to 202 kick transients. The pickup matters even when the
 // transport rounds the nominal tempo to 128 BPM.
 const pickup = 0.208725;
@@ -116,7 +120,7 @@ const song: Passage[] = [
   [384, 'outro', 'Last pluck', 'glass', 'solid', 'hold', 'Follow the final echo all the way to black.'],
 ];
 
-export function recordingMap(): SongMap {
+export function recordingMap(deep = true): SongMap {
   const moments = song.map(([n, scene, , palette, , , reason], i) => {
     const time = n ? at(n) : 0;
     const end = song[i + 1] ? at(song[i + 1][0]) : recordingLength;
@@ -142,7 +146,8 @@ export function recordingMap(): SongMap {
     const time = at(n), strength = recordingAnalysis(time, 1).kickOnset;
     if (strength > 0) hits.push({ time, band: 'low', strength });
   }
-  return { bpm, offset: pickup, duration: recordingLength, moments, hits: hits.sort((a, b) => a.time - b.time) };
+  const source = { bpm, offset: pickup, duration: recordingLength, moments, hits: hits.sort((a, b) => a.time - b.time) };
+  return deep ? withStudy(source, study, true) : source;
 }
 
 function atmosphere() {
@@ -169,10 +174,10 @@ function atmosphere() {
 }
 
 export function nightfallRecordingShow(
-  template: 'amphitheatre' | 'arena' = 'amphitheatre', accents: AccentStyle = 'concert',
+  template: 'amphitheatre' | 'arena' = 'amphitheatre', accents: AccentStyle = 'concert', deep = true,
 ): Show {
   const show = createShow(template);
-  const map = recordingMap();
+  const map = recordingMap(deep);
   const rig = activeRoles(show.fixtures);
   const concept = builtIn('prism');
   concept.title = 'Nightfall';
@@ -271,5 +276,6 @@ export function nightfallRecordingShow(
     return cue;
   });
   scoreAccents(show.cues, map, show.fixtures, accents, 1, 0.88);
+  if (deep && accents === 'concert') scoreDynamics(show.cues, map, show.fixtures, 'long', 1, 0.88);
   return validateShow(show);
 }

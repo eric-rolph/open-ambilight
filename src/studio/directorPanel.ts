@@ -1,4 +1,6 @@
 import { accentStyles } from './accentScore';
+import { horizons } from './songDynamics';
+import { sectionAt } from './stemStudy';
 import { beamStyles, framingStyles } from './beamScore';
 import { usesCloud, modelName, session, connectionLabel } from './modelConnection';
 import { arcColors, arcPalettes, arcShapes } from './arcLook';
@@ -34,7 +36,7 @@ export function board(d: Director) {
     `<div class="bar"><h2>${icon('SlidersHorizontal')}Direction</h2>${btn('aiInfo', 'CircleHelp', '', 'About Show Director')}</div>
     <section class="props score-settings">
       <button data-act="models" class="mp-launch box ${usesCloud() ? 'mp-cloud' : ''}" title="${esc(isLauncher() ? connectionLabel() : 'Set up local and cloud models')}">${icon('Cpu', 15)}AI connections<span>${esc(isLauncher() ? (usesCloud() ? 'Cloud on' : modelName()) : 'Setup')}</span></button>
-      ${isLauncher() ? `<div class="dir-mode">${select('ai.quality', session() ? { quick: 'Quick · Selected model', deep: 'Detailed · Selected model', offline: 'Browser · no model' } : { quick: 'Quick · Qwen 2.5', deep: 'Detailed · Inkling', offline: 'Browser · no model' }, d.direction.quality, 'Design model')}</div>` : ''}
+      ${isLauncher() ? `<div class="dir-mode">${select('ai.quality', session() ? { quick: 'Quick · Selected model', deep: 'Detailed · Selected model', offline: 'Browser · no text model' } : { quick: 'Quick · Qwen 2.5', deep: 'Detailed · Inkling', offline: 'Browser · no model' }, d.direction.quality, 'Design model')}</div>` : ''}
       ${field('Art direction', select('ai.style', styles, d.direction.style, 'Art direction'))}
       ${
         isLauncher()
@@ -46,6 +48,14 @@ export function board(d: Director) {
       ${btn('aiWrite', 'Sparkles', 'Generate show', 'Generate show', 'primary')}
       <button data-act="aiStop" class="box" hidden>Stop scoring</button>
       <div id="director-state" role="status"></div>
+      ${!d.live && (d.audio.source === 'file' || d.map?.hits?.length) ? `
+      <div class="labelrow"><h3>Musical structure</h3></div>
+      <p id="study-summary"></p>
+      ${d.audio.pickedFile ? `<div class="row" style="flex-wrap:wrap">
+      ${isLauncher() ? btn('stemRun', 'AudioLines', 'Separate instruments', 'Process this file on this PC', 'box') : ''}
+      ${btn('stemRead', 'FolderOpen', 'Open analysis', 'Import matching .music.json from local Studio', 'box')}
+      <button class="box" data-act="stemSave" hidden>Save analysis</button></div>` : ''}
+      ${field('Look ahead', select('ai.horizon', horizons, d.direction.horizon ?? 'long', 'Look ahead'))}` : ''}
       <div class="grade">
       ${field('Harmony', select('ai.rule', { auto: 'Original', ...schemes }, d.direction.rule, 'Color harmony'))}
       ${field('Spectrum', select('ai.rainbow', { story: 'Follow story', peaks: 'Rainbow peaks', finale: 'Finale only', none: 'Palette only' }, d.direction.rainbow, 'Spectrum'))}</div>
@@ -161,6 +171,26 @@ export function refreshBoard(d: Director) {
   const l = grade(d.look, d.direction);
   const colors = d.cue.arc && arcColors(d.cue.arc.palette);
   const stop = document.querySelector<HTMLButtonElement>('[data-act=aiStop]');
+  const summary = document.getElementById('study-summary');
+  if (summary) {
+    const study = d.map?.study;
+    const pickup = d.cue?.layers.find(l => l.name.startsWith('Pickup ·'));
+    summary.textContent = (study
+      ? 'HTDemucs · 4 stems · ' + study.sections.length + ' sections · ' + sectionAt(study, d.seconds + 0.12).replace(/^inst$/, 'instrumental')
+      : !d.map ? 'Scanning the file…' : isLauncher()
+        ? 'Browser scan. Separate on this PC for drums, bass, vocals and accompaniment.'
+        : 'Browser scan. Import a matching .music.json from local Studio for four separated instruments.') +
+      (pickup ? ' · ' + pickup.name : '');
+    const horizon = document.querySelector<HTMLSelectElement>('[data-key="ai.horizon"]');
+    if (horizon) horizon.disabled = d.direction.accents !== 'concert';
+    for (const id of ['stemRun', 'stemRead', 'stemSave']) {
+      const action = document.querySelector<HTMLButtonElement>('[data-act="' + id + '"]');
+      if (action) {
+        if (id === 'stemSave') action.hidden = !d.analysisFile;
+        action.disabled = d.pending || !d.map;
+      }
+    }
+  }
   if (stop) stop.hidden = !d.canStop;
   const scope = document.querySelector<HTMLSelectElement>('[data-key="ai.articulation"]');
   if (scope) scope.disabled = !d.automatic;
@@ -174,7 +204,7 @@ export function refreshBoard(d: Director) {
     ? p.model.split('/').pop()
     : d.live && d.automatic && !d.ready
       ? 'AI · waiting for music'
-      : 'Browser analysis · no AI model';
+      : d.map?.study ? 'Neural stems · browser score' : 'Browser analysis · no AI model';
   const job = d.audio.loading ? 'Loading audio' : d.job;
   const explain = d.audio.loading
     ? 'The previous score stays in place until the new input is ready.'
@@ -282,7 +312,7 @@ export function updateMeter(d: Director, a: AudioAnalysisFrame) {
 }
 export function directorInfo() {
   return `<p>Show Director runs while this workspace is open. Choose Song arc to compare and edit individual cues or Keep cues to take the score into Studio.</p>
-   <h3>Music file</h3><p>Pick a song on this computer. Studio analyzes its rhythm, tone and energy, then generates timed cues. Generate show creates a new variation with the same musical timing. Browser analysis uses no AI model and keeps the audio on this device.</p>
+   <h3>Music file</h3><p>Pick a song on this computer. Studio analyzes its rhythm, tone and energy, then generates timed cues. Generate show creates a new variation with the same musical timing. For a four-stem score, select Separate instruments in the local launcher or open a matching .music.json analysis. Audio stays on this device. Concert uses the lookahead setting. Stop scoring discards a pending result while local inference may finish in the background.</p>
    <h3>PC audio</h3><p>In desktop Chrome or Edge, choose a music tab and enable tab audio. For desktop apps on Windows, choose Entire Screen and enable system audio. Studio discards video immediately. Check the meters and adjust Input gain. Each musical change is detected as it happens. Pause ends sharing.</p>
    <h3>Direct the show</h3><p>Choose Hold a look to override the current cue. Follow restores automatic changes. Hit drop fires the accent immediately. For timed audio, use the colored blocks to jump to a section.</p>
    ${isLauncher() ? '<h3>Spotify Desktop</h3><p>Choose Spotify and play music in the Windows desktop app on this computer. Studio reads the frequency levels from Spotify. It does not start or stop Spotify playback. Keep cues and edit takes the performance into Song arc.</p><h3>AI connections</h3><p>Music files use a section design followed by individual cue scoring. Choose Sections only to skip that pass. The launcher defaults to LM Studio. AI connections can select a primary and fallback provider. Studio sends the selected model your brief, track label, musical measurements and fixture groups. Audio stays out of the prompt. While the model writes, the browser score keeps playing. With a Spotify clock, this session remembers detected and marked hits for the next play.</p>' : ''}`;

@@ -15,6 +15,7 @@ export interface Moment {
 
 export type MusicHit = { time: number; strength: number; band: 'low' | 'mid' | 'high' };
 export interface SongMap {
+  study?: import('./stemStudy').Study;
   bpm: number;
   /** Offset in seconds, modulo the beat period. */
   offset: number;

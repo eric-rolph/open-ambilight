@@ -31,6 +31,7 @@ import { isStudy } from './rockPlots';
 import { harmony, type Rule } from './harmony';
 import { Director } from './director';
 import { board, refreshBoard, directorInfo, updateMeter } from './directorPanel';
+import { maxStudyBytes } from './stemStudy';
 import { chapters, activeRoles, demoMap, initialDirection, musicScore, stageMap } from './score';
 import storm from './storm.show.json?raw';
 import type { StageGroupRole, StageFixtureKind, AudioAnalysisFrame } from '../types';
@@ -267,7 +268,7 @@ const example = isStudy(exampleType) || festival || exampleType === 'strip' || e
 const autoBenchmark = festival && !concertExample && options.get('bench') === '1';
 // Give the new arrangement its own save. The original link in the menu
 // still opens any edits made under the former Nightfall storage key.
-const mix = nightfallExample && (options.get('mix') === 'concert' || options.get('mix') === 'base')
+const mix = nightfallExample && ['concert', 'base', 'stems'].includes(options.get('mix') ?? '')
   ? options.get('mix') : undefined;
 const saveName = nightfallExample ? 'nightfall-extended' + (mix ? '-' + mix : '')
   : originalExample ? 'nightfall' : exampleType;
@@ -305,7 +306,9 @@ function boot(study = false) {
     toast('The previous show could not be loaded. Starting in preview.', 6000);
   }
   if (concertExample) return whoElseShow();
-  if (nightfallExample) return nightfallRecordingShow('amphitheatre', mix === 'base' ? 'off' : 'concert');
+  if (nightfallExample) return nightfallRecordingShow(
+    'amphitheatre', mix === 'base' ? 'off' : 'concert', !mix || mix === 'stems',
+  );
   if (arcExample) {
     const study = syncStudy(
       stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show),
@@ -1216,6 +1219,13 @@ function load(type: string, accept: string) {
     safe(async () => {
       const f = file.files?.[0];
       if (!f) return;
+      if (type === 'stemStudy') {
+        if (f.size > maxStudyBytes) throw Error('Choose an analysis smaller than 1 MiB.');
+        const active = director;
+        const raw = JSON.parse(await f.text());
+        if (active && active === director && !active.pending) active.attachStudy(raw);
+        return;
+      }
       if (type === 'media') {
         await media.open(f);
         dirty = true;
@@ -3369,7 +3379,7 @@ async function act(action: string) {
       if (chase || msc) throw Error('Stop external sync before opening a demo.');
       if (!history.saved && !confirm('Changes could not be saved locally. Open a demo and leave this show?'))
         return;
-      if (v === 'concert' || v === 'base') {
+      if (v === 'concert' || v === 'base' || v === 'stems') {
         const at = audio.recordingHash === recordingHash ? audio.time : 0;
         audio.pause();
         return location.assign('./?show=nightfall&mix=' + v + '&at=' + at.toFixed(3));
@@ -3509,6 +3519,13 @@ async function act(action: string) {
       return director?.seek(i);
     case 'aiStop':
       return director?.stopScoring();
+    case 'stemRun':
+      return director?.separate();
+    case 'stemRead':
+      return load('stemStudy', '.json');
+    case 'stemSave':
+      if (director?.analysisFile) download('track.music.json', JSON.stringify(director.analysisFile));
+      return;
     case 'aiWrite':
       return director?.design(true);
     case 'independent': {

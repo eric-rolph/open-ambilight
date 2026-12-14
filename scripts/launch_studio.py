@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, Thread
 from pathlib import Path
 
 from spotify_source import SpotifySource
+from music_service import MusicServer
 from ai_director import serve as serve_director, PORT as DIRECTOR_PORT
 
 ROOT = Path(__file__).resolve().parents[1] / "dist"
@@ -140,6 +141,11 @@ def main():
                 print("AI Director ready. LM Studio is the default. Other providers require selection in AI connections.")
             except OSError as exc:
                 print(f"AI Director unavailable. {exc}")
+        try:
+            serve(MusicServer())
+            print("Local instrument analysis ready on 127.0.0.1:5197.")
+        except OSError as exc:
+            print(f"Local instrument analysis port unavailable. {exc}")
         ai_workspace = "--director" in sys.argv
         if ai_workspace:
             start_local_model_server()

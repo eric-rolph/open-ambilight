@@ -27,6 +27,8 @@ __pycache__/
 *.pyc
 .env.local
 .env.*.local
+.music-env/
+*.music.json
 cloudflare-worker/wrangler.local.toml
 cloudflare-worker/.wrangler/
 

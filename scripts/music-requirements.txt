@@ -1,0 +1,9 @@
+# Optional. Use a separate environment with a matching PyTorch build.
+all-in-one-infer==3.1.0
+demucs-infer==4.4.0
+madmom-infer==0.2.0
+julius==0.2.8
+torch>=2.8
+soundfile>=0.13
+scipy>=1.14
+numpy>=1.26

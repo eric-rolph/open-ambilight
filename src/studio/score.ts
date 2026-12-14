@@ -1,3 +1,4 @@
+import { scoreDynamics, type Horizon } from './songDynamics';
 import { scoreAccents, type AccentStyle } from './accentScore';
 import { scoreBeams, scoreFrames, type framingStyles, type beamStyles } from './beamScore';
 import { clamp, effects, roles, type Layer, type Cue, type Colors, type Fixture, uid } from './model';
@@ -261,6 +262,7 @@ export function validateConcept(input: any): Concept {
 }
 
 export type Direction = {
+  horizon?: Horizon;
   accents?: AccentStyle;
   style: Style;
   rule: 'auto' | Rule;
@@ -273,6 +275,7 @@ export type Direction = {
   rainbow: 'story' | 'peaks' | 'finale' | 'none';
 };
 export const initialDirection: Direction = {
+  horizon: 'long',
   accents: 'concert',
   style: 'prism',
   rule: 'auto',
@@ -600,6 +603,8 @@ export function stageMap(
     return cue;
   });
   if (fixtures) scoreAccents(cues, map, fixtures, dir.accents ?? 'concert', dir.motion, dir.contrast, dir.rule === 'auto');
+  if (fixtures && (dir.accents ?? 'concert') === 'concert')
+    scoreDynamics(cues, map, fixtures, dir.horizon ?? 'long', dir.motion, dir.contrast);
   return cues;
 }
 export function demoMap(duration: number, bpm: number): SongMap {
