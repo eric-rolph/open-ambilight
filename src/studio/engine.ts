@@ -6,6 +6,7 @@ import { EMPTY_AUDIO_ANALYSIS } from '../driver/audioReactive';
 import { computeFixtureLedCoords } from '../engine/stageDesigner';
 import { clamp, type Cue, type Layer, type Show, type Fixture } from './model';
 import { motionTable, project, samples, type Maps, type Motion } from './motion';
+import { activeLyrics, tintLyric } from './lyrics';
 import { overlayPickup, type Pickup } from './followRoute';
 import { blendPose, HeadDrive, rankHeads, targetPose, lens, type Aim } from './heads';
 import { beamDefaults, fitBeam } from './beamControl';
@@ -732,6 +733,7 @@ export class ShowEngine {
             ),
           }
         : layers;
+    const words = show.lyrics?.length ? activeLyrics(show.lyrics, p.fxTime ?? p.time) : undefined;
     const buses = this.compileExecutors(p, bpm);
     const marks = this.markFrame(p, bpm, skipped && recall?.origin);
     // A recorded live look is now part of the cue. Only transient overlays
@@ -862,6 +864,8 @@ export class ShowEngine {
       else if (!graded && (prev || intensity !== 1)) {
         finishBase(rgb, prev ? this.temp : undefined, mix, intensity);
       }
+      const ink = words?.[f.group];
+      if (ink) tintLyric(ink, f, rgb, count === 1);
       if (preview && physical) {
         marks?.apply(ordinal, f, rgb, preview, physical, overridden);
         const pickup = p.pickups?.get(f.id);

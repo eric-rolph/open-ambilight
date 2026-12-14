@@ -12,6 +12,7 @@ import { validateExecutors, scaleTake, type Executor, type TakeEvent } from './e
 import { validateBalance, type CueBalance } from './balance';
 import { validateArc, type ArcLook } from './arcLook';
 import { validateLiveReading, type LiveReading } from './arcLive';
+import { validateLyrics, scaleLyrics, type LyricLine } from './lyrics';
 import { type EffectClip, validateEffects, scaleEffects } from './fx';
 import { type SetPiece, validateSet } from './scenic';
 import { housePaths } from './aerial';
@@ -235,6 +236,7 @@ export interface Cue {
   focus: Record<string, { pan: number; tilt: number }>;
 }
 export interface Show {
+  lyrics?: LyricLine[];
   referencePassages?: ReferencePassage[];
   timecode?: ClockSettings;
   library?: LibraryEntry[];
@@ -375,6 +377,7 @@ export function validateShow(s: Show): Show {
     throw Error('Choose a valid Open Ambilight Studio show.');
   if (s.timecode !== undefined) validateClock(s.timecode, s.duration);
   validateRig(s.fixtures, s.venue);
+  if (s.lyrics !== undefined) validateLyrics(s.lyrics, s.duration);
   if (s.effects !== undefined) validateEffects(s.effects, s.duration);
   if (s.set !== undefined) validateSet(s.set, s.venue);
   validateCueStack(s);
@@ -510,6 +513,7 @@ export function fitToTrack(show: Show, duration: number) {
   const scale = duration / show.duration;
   if (show.beatOffset !== undefined) show.beatOffset = scaledPickup(show.beatOffset, scale, show.bpm);
   if (show.timecode) show.timecode = scaleClock(show.timecode, scale, duration);
+  if (show.lyrics) show.lyrics = scaleLyrics(show.lyrics, scale);
   if (show.effects) show.effects = scaleEffects(show.effects, scale);
   if (show.take) show.take = scaleTake(show.take, scale, duration);
   for (const c of show.cues) c.time = Math.min(duration - 1e-8, c.time * scale);
