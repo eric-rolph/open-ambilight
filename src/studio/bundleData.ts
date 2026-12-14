@@ -42,6 +42,7 @@ export type ProductionBundle = Base &
         beatSha256?: string;
         timecode?: Show['timecode'];
         referencePassages?: Show['referencePassages'];
+        lyrics?: Show['lyrics'];
         master: number;
         levels: Show['levels'];
         effects?: EffectClip[];
@@ -139,6 +140,7 @@ function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBund
         beatSha256: show.beatSha256,
         ...(show.timecode ? { timecode: structuredClone(show.timecode) } : {}),
         referencePassages: show.referencePassages,
+        lyrics: show.lyrics,
         cues,
         master,
         levels,
@@ -385,7 +387,7 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
         common +
           rigFields +
           (b.kind === 'show'
-            ? ' cues duration bpm beatOffset beatSha256 timecode referencePassages master levels effects executors take library'
+            ? ' cues duration bpm beatOffset beatSha256 timecode referencePassages lyrics master levels effects executors take library'
             : ''),
       );
       const fixtures = unpackRig(b),
@@ -479,6 +481,7 @@ export function nativeShow(b: Extract<ProductionBundle, { kind: 'show' }>, fixtu
     ...(b.beatOffset === undefined ? {} : { beatOffset: b.beatOffset }),
     ...(b.timecode === undefined ? {} : { timecode: structuredClone(b.timecode) }),
     ...(b.referencePassages === undefined ? {} : { referencePassages: b.referencePassages }),
+    ...(b.lyrics === undefined ? {} : { lyrics: b.lyrics }),
     ...(b.beatSha256 === undefined ? {} : { beatSha256: b.beatSha256 }),
     master,
     levels,
@@ -586,6 +589,8 @@ export function bundleSummary(b: ProductionBundle): string {
           (b.effects?.length ?? 0) +
           ' previews · ' +
           seconds(b.duration);
+      if (b.kind === 'show' && b.lyrics?.length)
+        stats += ' · ' + b.lyrics.length + (b.lyrics.length === 1 ? ' lyric line' : ' lyric lines');
   }
   if (b.kind === 'show' || b.kind === 'cues' || b.kind === 'playbacks') {
     if (b.kind !== 'playbacks') {

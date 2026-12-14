@@ -28,6 +28,7 @@ import {
 import type { Show } from './model';
 import { buildPatch } from './patch';
 import { exportOtio, importOtio } from './otio';
+import { lyricLrc } from './lyricImport';
 
 export {
   bundleFormat,
@@ -127,6 +128,13 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
   const native = JSON.stringify(nativeShow(recovery, show.fixtures));
   if (native.length <= maxJson && strToU8(native).length <= maxJson) add('show.json', native);
   else notes.push('The expanded native show is too large for a second copy. Use production.json.');
+  if (recovery.lyrics?.length) {
+    notes.push('The full show includes lyric text, including untimed lines, and all saved lighting accents.');
+    if (recovery.lyrics.some((line) => line.time !== undefined)) {
+      add('music/lyrics.lrc', lyricLrc(recovery.lyrics));
+      notes.push('music/lyrics.lrc contains only timed text. Restore production.json to recover the accents.');
+    }
+  }
   if (show.fixtures.length) {
     const patch = buildPatch(show.fixtures);
     if (!patch.valid) notes.push('Patch needs reconciliation before use. ' + patch.errors[0]);

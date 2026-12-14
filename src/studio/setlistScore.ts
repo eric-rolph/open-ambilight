@@ -124,6 +124,7 @@ export function scoreSong(base: Show, map: SongMap, name: string, options: Setli
   const {
     cues: oldCues,
     effects: oldEffects,
+    lyrics: oldLyrics,
     take: oldTake,
     beatSha256: oldRecording,
     timecode: oldClock,

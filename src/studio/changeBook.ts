@@ -13,6 +13,7 @@ export const areas = [
   'Focus',
   'Layers',
   'Song arc',
+  'Lyrics',
   'Palettes',
   'Playbacks',
   'Visual FX',
@@ -94,6 +95,43 @@ function itemSummary(v: Ref) {
   return v.name;
 }
 const address = (f: Fixture) => `U${f.dmxUniverse} · ${String(f.dmxChannel).padStart(3, '0')}`;
+
+type Line = NonNullable<Show['lyrics']>[number];
+
+// LRC has no stable IDs. Align the two sequences to distinguish an inserted
+// line from a mass retime. Exact timestamps break ties between repeated words.
+// The validated 1,024-line limit caps the alignment table at about 2 MiB.
+function alignLyrics(old: Line[], next: Line[]) {
+  const cost = (a: Line, b: Line) =>
+    a.text === b.text ? (a.time === b.time ? 0 : 1) : a.time === b.time ? 2 : 4;
+  const score = Array.from({ length: old.length + 1 }, () => new Uint16Array(next.length + 1));
+  for (let i = 0; i <= old.length; i++) score[i][0] = 2 * i;
+  for (let j = 0; j <= next.length; j++) score[0][j] = 2 * j;
+  for (let i = 1; i <= old.length; i++)
+    for (let j = 1; j <= next.length; j++)
+      score[i][j] = Math.min(
+        score[i - 1][j] + 2,
+        score[i][j - 1] + 2,
+        score[i - 1][j - 1] + cost(old[i - 1], next[j - 1]),
+      );
+  const rows: [number, number][] = [];
+  let i = old.length,
+    j = next.length;
+  while (i || j) {
+    if (j && score[i][j] === score[i][j - 1] + 2) rows.push([-1, --j]);
+    else if (i && score[i][j] === score[i - 1][j] + 2) rows.push([--i, -1]);
+    else rows.push([--i, --j]);
+  }
+  return rows.reverse();
+}
+
+function lineSummary({ time, text, accent }: Line) {
+  const where = time === undefined ? 'Untimed' : seconds(time);
+  const look = accent
+    ? [accent.target, accent.shape, accent.color, percent(accent.level), seconds(accent.duration)].join(' ')
+    : 'No accent';
+  return [where, text, look].join(' · ');
+}
 
 /** Compare two validated shows. IDs are scoped to the owning object. List
  * insertions don't cause every item below the insertion to look moved. */
@@ -262,6 +300,7 @@ export function compareRehearsals(earlier: Show, current: Show): ChangeReport {
     'levels',
     'venue',
     'timecode',
+    'lyrics',
     'set',
     'library',
     'executors',
@@ -278,6 +317,22 @@ export function compareRehearsals(earlier: Show, current: Show): ChangeReport {
     s.timecode ? formatCode(s.timecode.origin, s.timecode.rate) + ' · ' + s.timecode.rate + ' fps' : 'Off';
   changed(show, 'Timecode origin', clock(earlier), clock(current));
   fields({ ...show, item: 'Timecode markers' }, earlier.timecode?.markers, current.timecode?.markers);
+  const oldLines = earlier.lyrics ?? [],
+    nextLines = current.lyrics ?? [];
+  if (!equal(oldLines, nextLines)) {
+    for (const [i, j] of alignLyrics(oldLines, nextLines)) {
+      const before = oldLines[i],
+        after = nextLines[j];
+      const item: Item = {
+        area: 'Lyrics',
+        id: '',
+        item: 'Line ' + ((after ? j : i) + 1) + ' · ' + (after ?? before).text,
+      };
+      if (!before) add(item, 'Added', 'Lyric', '—', lineSummary(after));
+      else if (!after) add(item, 'Removed', 'Lyric', lineSummary(before), '—');
+      else fields(item, before, after);
+    }
+  }
   const oldPatch = buildPatch(earlier.fixtures),
     newPatch = buildPatch(current.fixtures);
   type Position = { id: string; name: string; slot: number };
