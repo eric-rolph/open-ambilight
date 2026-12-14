@@ -45,9 +45,10 @@
           <button id="play" title="Play or pause · Space" aria-label="Play"><i data-icon="Play"></i></button>
           <button id="mute" title="Mute audio" aria-label="Mute audio"><i data-icon="Volume2"></i></button>
           <b>Nightfall</b><span id="clock">0:00.0</span><span class="total">/ 3:02.7</span>
-          <div class="spacer"></div><small>Playback includes flashing lights</small>
+          <div class="spacer"></div><button id="flashStatus" title="Toggle wall flashes"><i data-icon="Zap"></i><span>Wall flashes</span></button><small>Flashing lights</small>
         </div>
         <div class="timeline">
+          <div id="marks" aria-hidden="true"></div>
           <canvas id="wave" width="2200" height="94"></canvas>
           <input type="range" id="seek" aria-label="Song position in seconds" min="0" step=".001" max="182.72" value="0" />
           <div id="scenes"></div>
@@ -62,21 +63,61 @@
         </div>
       </section>
       <aside>
-        <div class="group">
+        <nav class="tabs" aria-label="Wall controls">
+          <button id="looksTab" aria-pressed="true">Looks</button>
+          <button id="sourcesTab" aria-pressed="false">Sources</button>
+          <button id="flashTab" aria-pressed="false">Flashes</button>
+        </nav>
+        <div class="group" id="looksPanel">
           <div class="bar"><h2 id="heading">01 · Dusk</h2><div class="spacer"></div><button id="reset" title="Restore this scene"><i data-icon="RotateCcw"></i>Reset</button></div>
           <div id="looks"></div>
           <div class="palette"><label>Palette</label><input type="color" id="ink" aria-label="Shadow color" /><div id="gradient"></div><input type="color" id="flare" aria-label="Highlight color" /></div>
           <div id="params"></div>
         </div>
-        <div class="group">
-          <div class="bar"><h2>Media layer</h2><div class="spacer"></div><span class="quiet">All scenes</span></div>
-          <div class="bar">
-            <button id="pick"><i data-icon="ImagePlus"></i><span>Choose image or video</span></button>
-            <button hidden id="clear" aria-label="Remove media"><i data-icon="X"></i></button>
+        <div class="group" id="sourcesPanel" hidden>
+          <div class="bar"><h2>Source deck</h2><div class="spacer"></div><button id="return" disabled>Clear wall layer</button></div>
+          <div id="onair" class="feedLabel">Generator on wall</div>
+          <div id="audition" hidden>
+            <div id="monitor"></div>
+            <div class="bar">
+              <select id="snap" aria-label="Take timing"><option value="0">Now</option><option value="1">Next beat</option><option value="4">Next bar</option></select>
+              <button id="take" class="primary">Take</button>
+              <button id="clear" title="Remove selected source and stop its feed" aria-label="Remove source"><i data-icon="X"></i></button>
+            </div>
+            <div id="scheduled" hidden></div>
+            <div id="clips"></div>
           </div>
-          <input id="file" type="file" hidden accept="image/png,image/jpeg,image/webp,image/avif,video/*" />
+          <div class="bar">
+            <button id="pick" title="Add files to deck"><i data-icon="ImagePlus"></i><span>Add files</span></button>
+            <button id="camera" title="Camera" aria-label="Camera"><i data-icon="Camera"></i></button>
+            <button id="share" title="Share a screen or window" aria-label="Screen share"><i data-icon="Monitor"></i></button>
+          </div>
+          <input id="file" type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/avif,video/*" />
+          <form id="connect"><input id="address" type="url" required autocomplete="off" aria-label="Media or YouTube address" placeholder="https://…" /><button class="solid">Open</button></form>
+          <div id="reference" hidden>
+            <div class="bar"><a id="watch" target="_blank" rel="noopener">Open on YouTube ↗</a><div class="spacer"></div><button id="closeYT" aria-label="Close YouTube"><i data-icon="X"></i></button></div>
+            <iframe id="player" title="YouTube reference" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+            <p id="ytHint"></p>
+          </div>
+          <p>Drop images or video, or open an HTTPS media link with CORS enabled. HLS streams use .m3u8. YouTube opens in a separate player.</p>
           <div id="blend"></div>
-          <p>Files stay in this tab. Reopen your media after loading a score.</p>
+          <div class="bar">
+            <select id="composite" aria-label="Blend mode"><option>Normal</option><option>Screen</option><option>Add</option><option>Duotone</option></select>
+            <select id="fit" aria-label="Framing"><option>Fill</option><option>Fit</option><option>Mirror</option></select>
+          </div>
+          <p>Take sends the selected source to the preview wall. Clips loop with Nightfall. Live feeds stay connected until removed with ×. Scores exclude all media and links.</p>
+          <button hidden id="stopAll" class="solid">Remove all &amp; stop feeds</button>
+        </div>
+        <div class="group" id="flashPanel" hidden>
+          <div class="bar"><h2 id="flashScene">Flash cues</h2><div class="spacer"></div><button id="flashReset">Reset</button></div>
+          <label class="enable"><input type="checkbox" id="enable" /> Enable wall flashes</label>
+          <p>For this scene</p>
+          <div id="patterns"></div>
+          <div id="flashRange"></div>
+          <div class="bar"><button id="fire" class="primary"><i data-icon="Zap"></i>Fire once</button><button class="solid" id="nextHit">Next flash →</button></div>
+          <p id="cueCount"></p>
+          <p>Director follows the separated instruments and song sections. Choose a pattern to override its choice in this scene. Fire once auditions without recording.</p>
+          <p>Other stage lights and imported footage can still flash.</p>
         </div>
       </aside>
     </main>

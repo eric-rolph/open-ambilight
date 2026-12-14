@@ -64,7 +64,7 @@ def run(page):
         assert int(q('#gain').input_value()) > 0
     page.click('#home')
     expect(q('#heading')).to_contain_text('Dusk')
-    for i in range(4):
+    for i in range(6):
         q('#looks button').nth(i).click()
         expect(q('#looks button').nth(i)).to_have_attribute('aria-pressed', 'true')
 
@@ -74,9 +74,35 @@ def run(page):
         x, y = img.width // 2, img.height // 3
         return img.getpixel((x, y)), img.getpixel((x, img.height - y))
 
+    page.click('#flashTab')
+    assert q('#marks i').count() >= 10
+    page.click('#flashStatus')
+    expect(q('#marks i')).to_have_count(0)
+    page.click('#flashStatus')
+    page.click('#nextHit')
+    expect(q('#heading')).to_contain_text('Rise')
+    q('#patterns button').nth(2).click()
+    q('#power').fill('48')
+    page.click('#home')
+    page.click('#sourcesTab')
     for movie in (False, True):
         page.evaluate(generate, movie)
-        expect(q('#pick span')).to_have_text('test.webm' if movie else 'test.png')
+        expect(q('#clips [aria-pressed=true] span')).to_have_text('test.webm' if movie else 'test.png')
+        if movie:
+            expect(q('#onair')).to_contain_text('test.png')
+            page.select_option('#snap', value='4')
+            page.click('#take')
+            expect(q('#scheduled')).to_be_visible()
+            page.click('#home')
+            expect(q('#scheduled')).to_be_hidden()
+            page.select_option('#snap', value='1')
+            page.click('#take')
+            page.click('#play')
+            expect(q('#onair')).to_contain_text('test.webm')
+            page.click('#play')
+        else:
+            expect(q('#mix')).to_be_disabled()
+            page.click('#take')
         q('#mix').fill('100')
         a, b = sample()
         assert a[1] > 190 and b[2] > 190 and a[2] < 80 and b[1] < 80, (a, b)
@@ -90,6 +116,12 @@ def run(page):
         expect(q('#stage-gpu')).to_be_visible()
         page.click('#feed')
         page.click('#home')
+    q('#file').set_input_files(dict(name='bad.dat', mimeType='text/plain', buffer=b'invalid'))
+    expect(q('#status')).to_contain_text('Cannot open')
+    expect(q('#onair')).to_contain_text('test.webm')
+    page.select_option('#composite',index=2)
+    page.select_option('#fit', index=2)
+    page.click('#looksTab')
     q('#amount').fill('23')
     page.select_option('#mask', index=2)
     with page.expect_download() as result:
@@ -99,6 +131,7 @@ def run(page):
         result.value.save_as(path)
         data = json.loads(path.read_text(encoding='utf-8'))
         assert 'test.webm' not in str(data) and data['scenes'][0]['amount'] == 23
+        assert data['blend']==2 and data['fit']==2 and data['scenes'][1]['power']==48
         page.click('#reset')
         q('#score').set_input_files(path)
         expect(q('#amount')).to_have_value('23')
@@ -108,12 +141,16 @@ def run(page):
         q('#score').set_input_files(path)
         expect(q('#status')).to_contain_text('Choose a Nightfall')
         expect(q('#amount')).to_have_value('23')
+    page.click('#sourcesTab')
+    expect(q('#clips button')).to_have_count(0)
+    page.emulate_media(reduced_motion='reduce')
+    expect(q('#flashStatus')).to_have_attribute('aria-pressed','false')
     for width in (375, 768, 1080):
         page.set_viewport_size({'width': width, 'height': 800})
         assert page.evaluate('document.body.scrollWidth <= innerWidth'), width
     assert not faults, faults
     assert not unexpected, unexpected
-    print('Passed 3D inspection, nine sections, four looks, image and video orientation, cut, playback, score reload, invalid file, responsive layout and request isolation.')
+    print('Passed 3D inspection, nine sections, six looks, flash cues, beat takes, cancelled bar takes, fallback, image and video orientation, cut, playback, score reload, invalid file, responsive layout and request isolation.')
 
 
 with sync_playwright() as pw:

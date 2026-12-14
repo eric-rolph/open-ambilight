@@ -165,3 +165,41 @@ meter::-webkit-meter-bar { background: #424452; border: 0 }
   .monitor .bar button { padding-inline: 4px; font-size: 11px }
   .group { padding-inline: 12px }
 }
+
+.tabs { display:flex; gap:6px; padding:10px 14px 0; border-bottom:1px solid var(--line); background:var(--panel); position:sticky; top:0; z-index:3 }
+.tabs button { flex:1; border-radius:0; padding-bottom:11px; border-bottom:2px solid transparent; color:var(--sub) }
+.tabs [aria-pressed=true] { border-bottom-color:var(--accent); color:var(--accent) }
+aside .group { border:none; min-width:0 }
+.primary { color:#18191d; background:var(--accent); flex:1 }
+.primary:hover { background:#ffe89e }
+button:disabled { opacity:.45; cursor:default }
+#return, #flashReset { font-size:12px; color:var(--sub) }
+#onair, #scheduled { font-size:12px; color:var(--mint); padding:8px 0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#scheduled { color:var(--accent) }
+#monitor { background:#0a0b0f; aspect-ratio:2; display:grid; position:relative }
+#monitor>* { width:100%; height:100%; position:absolute; object-fit:contain }
+#monitor::after { content:'PREVIEW'; position:absolute; top:6px; left:6px; color:#fff; background:#0b0d13c9; padding:4px; font:10px Inter; letter-spacing:.08em }
+#clips, #patterns { display:grid; gap:5px; grid-template-columns:repeat(2,minmax(0,1fr)); margin:8px 0 }
+#clips button, #patterns button, #camera, #share, #clear, #flashStatus { background:#272930; border-color:#41434e; font-size:12px }
+#clips b { color:var(--mint); font-size:10px }
+#clips span { text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+#clips [aria-pressed=true], #patterns [aria-pressed=true], #flashStatus[aria-pressed=true] { color:var(--accent); border-color:#a88a39 }
+#connect { display:flex; gap:6px; margin-top:6px }
+#address { min-width:0; flex:1; padding:8px; background:#16171d; border:1px solid #434650; border-radius:5px; cursor:text }
+#watch { color:var(--mint) }
+#player { width:100%; height:210px; border:none }
+#sourcesPanel select { flex:1; min-width:0 }
+#patterns { gap:8px }
+#patterns button { min-height:46px }
+.enable { padding:12px 0; border-block:1px solid var(--line) }
+#marks { position:absolute; inset:0 0 auto; height:8px; pointer-events:none }
+#marks i { position:absolute; width:3px; height:7px; background:var(--accent) }
+#flashStatus { min-height:26px; font-size:11px }
+#flashStatus svg { width:13px; height:13px }
+#flashStatus[aria-pressed=true] svg { fill:currentColor }
+@media(max-width:800px){
+  #looks { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  #looks canvas { aspect-ratio:1.8 }
+  .tabs { position:static }
+  #flashStatus span { display:none }
+}

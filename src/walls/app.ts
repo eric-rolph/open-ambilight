@@ -1,6 +1,6 @@
 import './style.css';
 import { createElement, Volume2, VolumeX, FolderOpen, Download, BookOpen, Monitor, Box, EyeOff,
-  Maximize, SkipBack, Play, Pause, RotateCcw, ImagePlus, X } from 'lucide';
+  Maximize, SkipBack, Play, Pause, RotateCcw, ImagePlus, Camera, Zap, X } from 'lucide';
 import { Stage } from '../studio/stage';
 import { ShowEngine } from '../studio/engine';
 import { cueAt } from '../studio/model';
@@ -10,9 +10,10 @@ import { defaults } from '../studio/gpu/quality';
 import { recordingLength, recordingPeaks, recordingAnalysis } from '../studio/nightfallRecording';
 import track from '../studio/nightfall-extended.mp3?url';
 import { rehearsal, raster } from './rig';
-import { arrange, sceneAt, wallFrame, looks, loadScore, type Score } from './score';
-import { Display, type Frame, type Source } from './display';
-import { decode, release } from './local';
+import { arrange, flashes, sceneAt, wallFrame, looks, loadScore, type Score } from './score';
+import { Display, type Frame } from './display';
+import { createDeck } from './deck';
+import { flashNames } from '../studio/flashScore';
 
 const el = (id: string) => document.getElementById(id)!;
 const input = (id: string) => el(id) as HTMLInputElement;
@@ -20,7 +21,7 @@ const canvas = (id: string) => el(id) as HTMLCanvasElement;
 const select = (id: string) => el(id) as HTMLSelectElement;
 const pressed = (b: Element, yes: boolean) => b.setAttribute('aria-pressed', String(yes));
 const icons = { Volume2, FolderOpen, Download, BookOpen, Monitor, Box, EyeOff, Maximize,
-  SkipBack, Play, RotateCcw, ImagePlus, X };
+  SkipBack, Play, RotateCcw, ImagePlus, Camera, Zap, X };
 document.querySelectorAll<HTMLElement>('[data-icon]').forEach(i =>
   i.replaceWith(createElement(icons[i.dataset.icon as keyof typeof icons])));
 let timer = 0;
@@ -32,7 +33,7 @@ function message(text: string, sticky = false) {
 }
 const length = recordingLength;
 const clock = (t: number) => Math.floor(t / 60) + ':' + (Math.floor(t * 10) % 600 / 10).toFixed(1).padStart(4, '0');
-const rangeKeys = ['speed', 'detail', 'amount', 'gain'] as const;
+const rangeKeys = ['speed', 'detail', 'amount', 'gain', 'power'] as const;
 type Key = typeof rangeKeys[number] | 'mix';
 
 function run(gl: WebGL2RenderingContext) {
@@ -47,9 +48,18 @@ function run(gl: WebGL2RenderingContext) {
   const maxEdge = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE));
   const original = arrange();
   let score: Score = { format: 'open-ambilight/walls-1', scenes: arrange(), mesh: false, mask: 0, mix: 0 };
-  let scene = 0, cut = false, stageView = false, pending = 0, request = 0;
+  let scene = 0, cut = false, stageView = false, pending = 0;
   let work = false;
-  let flat = new Display(gl), surface: Display | undefined, current: Frame, source: Source | undefined;
+  let flat = new Display(gl), surface: Display | undefined, current: Frame;
+  const deck = createDeck(song, maxEdge, take => {
+    if (take && !score.mix) score.mix = 100;
+    input('mix').disabled = !deck.source;
+    setRange('mix', score.mix);
+    invalidate();
+  }, message);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let enabled = !reduced.matches, manual = -Infinity, lastShot = -Infinity;
+  let previousHit = -1;
   const meters = document.querySelectorAll('meter');
   stage.gpu.surface = (ctx, camera, w, h) => {
     surface ??= new Display(ctx, true);
@@ -60,23 +70,23 @@ function run(gl: WebGL2RenderingContext) {
   video.addEventListener('webglcontextrestored', () => { flat = new Display(gl); el('status').hidden = true; invalidate(); });
 
   function invalidate() { if (!pending) pending = requestAnimationFrame(draw); }
-  function syncVideo(seek = false) {
-    if (!(source instanceof HTMLVideoElement)) return;
-    const v = source, target = song.currentTime % v.duration;
-    if (song.paused) v.pause();
-    if (seek || (!v.seeking && Math.abs(v.currentTime - target) > .15)) v.currentTime = target;
-    if (!song.paused && v.paused && !v.ended)
-      void v.play().catch(err => {
-        if (source === v && err.name !== 'AbortError') { song.pause(); message('Could not play this video. Try MP4 or WebM.'); }
-      });
-  }
   function draw(now: number) {
     pending = 0;
     const t = Math.min(length, song.currentTime);
     const next = sceneAt(score.scenes, t);
     if (next !== scene) { scene = next; refresh(); }
-    syncVideo();
-    current = { ...wallFrame(score.scenes, t), source, mask: score.mask, mix: score.mix, mesh: score.mesh };
+    deck.sync();
+    const { mask, mix, mesh, blend, fit } = score;
+    current = { ...wallFrame(score.scenes, t), source: deck.source, mask, mix, mesh, blend, fit };
+    const age = Math.max(0, (now - manual) / 1000);
+    if (!enabled || cut || work) current.photo = undefined;
+    else if (age < .55) {
+      current.photo = { age, kind: current.flash > 1 ? current.flash : 2,
+        seed: Math.floor(manual) % 997, power: current.flash ? current.power / 100 : 0 };
+    } else if (current.photo) {
+      if (current.photo.seed !== previousHit && now - lastShot < 1000) current.photo = undefined;
+      else if (current.photo.seed !== previousHit) { previousHit = current.photo.seed; lastShot = now; }
+    }
     if (cut || work) current.gain = 0;
     meters.forEach((meter, i) => meter.value = current.stems[i]);
     input('seek').value = String(t);
@@ -95,7 +105,7 @@ function run(gl: WebGL2RenderingContext) {
         message('3D unavailable. Showing the wall feed.');
       }
     } else flat.draw(current);
-    if (!song.paused) invalidate();
+    if (!song.paused || deck.live || age < .55) invalidate();
   }
   function workLight(enabled: boolean) {
     work = enabled;
@@ -147,8 +157,10 @@ function run(gl: WebGL2RenderingContext) {
   select('mask').onchange = () => { score.mask = select('mask').selectedIndex; invalidate(); };
 
   function seek(t: number) {
+    manual = -Infinity;
+    deck.cancel();
     song.currentTime = Math.max(0, Math.min(length, t));
-    syncVideo(true);
+    deck.sync(true);
     invalidate();
   }
   input('seek').oninput = () => seek(input('seek').valueAsNumber);
@@ -160,7 +172,7 @@ function run(gl: WebGL2RenderingContext) {
   song.onplay = song.onpause = () => {
     el('play').replaceChildren(createElement(song.paused ? Play : Pause));
     el('play').setAttribute('aria-label', song.paused ? 'Play' : 'Pause');
-    syncVideo(true);
+    deck.sync(true);
     invalidate();
   };
   song.onseeked = invalidate;
@@ -226,14 +238,15 @@ function run(gl: WebGL2RenderingContext) {
   for (const k of [...rangeKeys, 'mix'] as const) {
     const label = document.createElement('label');
     label.className = 'slider';
-    const names = { speed: 'Motion', amount: 'Music response', detail: 'Detail', gain: 'Brightness', mix: 'Media mix' };
+    const names = { speed: 'Motion', amount: 'Music response', detail: 'Detail', gain: 'Brightness', power: 'Flash intensity', mix: 'Media mix' };
     label.innerHTML = `${names[k]}<output id="${k}-value"></output><input type="range" id="${k}" max="${k === 'speed' ? 200 : 100}" min="0" />`;
-    el(k === 'mix' ? 'blend' : 'params').append(label);
+    el(k === 'mix' ? 'blend' : k === 'power' ? 'flashRange' : 'params').append(label);
     input(k).oninput = () => {
       const value = input(k).valueAsNumber;
       if (k === 'mix') score.mix = value;
       else score.scenes[scene][k] = value;
       setRange(k, value);
+      if (k === 'power') refreshFlashes();
       invalidate();
     };
   }
@@ -254,43 +267,84 @@ function run(gl: WebGL2RenderingContext) {
     input('flare').value = s.flare;
     el('gradient').style.background = `linear-gradient(to right, ${s.ink}, ${s.flare})`;
     for (const k of rangeKeys) setRange(k, s[k]);
-    input('mix').disabled = !source;
+    input('mix').disabled = !deck.source;
+    select('composite').selectedIndex = score.blend ?? 0;
+    select('fit').selectedIndex = score.fit ?? 0;
+    refreshFlashes();
     setRange('mix', score.mix);
     select('mask').selectedIndex = score.mask;
     input('mesh').checked = score.mesh;
     invalidate();
   }
   el('reset').onclick = () => { score.scenes[scene] = { ...original[scene] }; refresh(); };
-  el('pick').onclick = () => input('file').click();
-  el('clear').onclick = () => { void changeSource(); };
-  async function changeSource(file?: File) {
-    const id = ++request;
-    try {
-      const next = file ? await decode(file, maxEdge) : undefined;
-      if (request !== id) { release(next); return; }
-      release(source);
-      source = next;
-      if (source instanceof HTMLVideoElement) {
-        source.onseeked = invalidate;
-        source.onerror = () => { void changeSource(); message('Video decoding stopped. Try another clip.'); };
-      }
-      el('pick').querySelector('span')!.textContent = file?.name ?? 'Choose image or video';
-      el('clear').hidden = !source;
-      score.mix = next ? (score.mix || 65) : 0;
-      syncVideo(true);
-      refresh();
-    } catch { if (request === id) message('Cannot decode this file. Try a smaller JPEG, PNG, MP4 or WebM.'); }
-  }
-  input('file').onchange = () => {
-    const f = input('file').files?.[0];
-    if (f) void changeSource(f);
-    input('file').value = '';
+  select('fit').onchange = () => { score.fit = select('fit').selectedIndex; invalidate(); };
+  select('composite').onchange = () => { score.blend = select('composite').selectedIndex; invalidate(); };
+  const tabs = ['looks', 'sources', 'flash'];
+  for (const id of tabs) el(id + 'Tab').onclick = () => {
+    for (const other of tabs) {
+      pressed(el(other + 'Tab'), id === other);
+      el(other + 'Panel').hidden = other !== id;
+    }
+    document.querySelector('aside')!.scrollTop = 0;
   };
-  document.ondragover = e => e.preventDefault();
-  document.ondrop = e => {
-    e.preventDefault();
-    const f = e.dataTransfer?.files[0];
-    if (f) void changeSource(f);
+  const patterns = flashNames.map((name, kind) => {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.onclick = () => { score.scenes[scene].flash = kind; refresh(); };
+    el('patterns').append(b);
+    return b;
+  });
+  function activeHits() {
+    return flashes.filter(hit => {
+      const item = score.scenes[sceneAt(score.scenes, hit.time)];
+      return item.flash && item.power && item.gain;
+    });
+  }
+  function refreshFlashes() {
+    const item = score.scenes[scene];
+    el('flashScene').textContent = item.name;
+    input('enable').checked = enabled;
+    pressed(el('flashStatus'), enabled);
+    el('flashStatus').setAttribute('aria-label', 'Toggle wall flashes');
+    el('flashStatus').querySelector('span')!.textContent = enabled ? 'Wall flashes on' : 'Wall flashes off';
+    patterns.forEach((b, i) => pressed(b, item.flash === i));
+    const events = enabled ? activeHits() : [];
+    el('marks').replaceChildren(...events.map(hit => {
+      const mark = document.createElement('i');
+      mark.style.left = (100 * hit.time / length) + '%';
+      return mark;
+    }));
+    const count = events.filter(hit => sceneAt(score.scenes, hit.time) === scene).length;
+    el('cueCount').textContent = enabled ? count + ' automatic flashes here · ' + events.length + ' in the song' :
+      'Wall flashes disabled for this session.';
+    (el('fire') as HTMLButtonElement).disabled = !enabled || !item.flash || !item.power || !item.gain;
+    (el('nextHit') as HTMLButtonElement).disabled = events.length === 0;
+  }
+  function enable(on: boolean) {
+    manual = -Infinity;
+    enabled = on;
+    refreshFlashes();
+    invalidate();
+  }
+  reduced.onchange = e => { if (e.matches) enable(false); };
+  input('enable').onchange = () => enable(input('enable').checked);
+  el('flashStatus').onclick = () => enable(!enabled);
+  el('fire').onclick = () => {
+    if (cut || work) return message('Restore the wall and switch off work lights first.');
+    const now = performance.now();
+    if (now - lastShot < 1100) return;
+    manual = lastShot = now;
+    previousHit = -1;
+    invalidate();
+  };
+  el('nextHit').onclick = () => {
+    const hits = activeHits();
+    const hit = hits.find(h => h.time > song.currentTime + .1) ?? hits[0];
+    if (hit) seek(hit.time + .076);
+  };
+  el('flashReset').onclick = () => {
+    Object.assign(score.scenes[scene], { flash: 1, power: 82 });
+    refresh();
   };
   el('save').onclick = () => {
     const a = document.createElement('a');
@@ -308,13 +362,15 @@ function run(gl: WebGL2RenderingContext) {
       if (file.size > 64000) throw Error();
       const next = loadScore(JSON.parse(await file.text()));
       song.pause();
-      await changeSource();
+      deck.clear();
       score = next;
       refresh();
-      message(score.mix ? 'Score opened. Choose your local media to restore the mix.' : 'Score opened.');
+      message(score.mix ? 'Score opened. Take a source to restore the mix.' : 'Score opened.');
     } catch { message('Choose a Nightfall wall score saved from this page.'); }
   };
   const params = new URLSearchParams(location.search);
+  if (params.get('panel') === 'sources') el('sourcesTab').click();
+  if (params.get('panel') === 'flashes') el('flashTab').click();
   const view = params.get('view');
   if (view === 'stage' || view === 'rig') toggle(true);
   if (view === 'rig') workLight(true);

@@ -178,18 +178,23 @@ vec3 flashLight(vec2 p) {
     float blast=exp(-max(0.,age-.055)*14.);
     if(photo.z==2.){
         // A bank of press cameras with diffraction spikes and horizontal halation.
-        vec2 tile=p*vec2(5.,3.)+vec2(.5,0.);
-        vec2 cell=floor(tile);
-        float r=hash(cell+seed);
-        vec2 q=fract(tile)-.5+.32*(vec2(hash(cell-seed),r)-.5);
-        float delay=r*.095;
-        float dt=age-delay;
-        float a=step(0.,dt)*exp(-max(0.,dt-.044)*13.);
-        vec2 u=turn(.74)*q;
-        float glint=.005/(.0008+abs(u.x*u.y)*5.+dot(u,u)*.16);
-        glint+=line(q.y,.006)*exp(-abs(q.x)*4.)*2.3;
-        float lens=exp(-length(q)*10.);
-        return cold*(.14*blast+step(.32,r)*a*((glint+lens*1.7)*(1.-smoothstep(.18,.339,length(q)))));
+        vec3 light=vec3(0.);
+        for(int i=0;i<12;i++){
+            // Stratify the sources across the width but use continuous height.
+            // Allow glints to cross both the section and cabinet boundaries.
+            vec2 key=vec2(seed,float(i));
+            vec2 pos=vec2((float(i)+hash(key))/6.-1.,hash(key+8.)*.86-.43);
+            vec2 q=p-pos;
+            float r=hash(key-4.),dt=age-r*.105;
+            float power=step(0.,dt)*exp(-max(0.,dt-.03)*16.);
+            float radius=length(q)*mix(7.,17.,hash(key+3.));
+            vec2 d=turn(.56+.48*r)*q;
+            float glint=exp(-min(abs(d.x),abs(d.y))*460.-radius*2.7);
+            float streak=exp(-abs(q.y)*720.-abs(q.x)*13.);
+            vec3 tint=mix(cold,vec3(1.,.87,.74),r);
+            light+=tint*power*(.86*glint+streak+3.7*exp(-radius*5.)+.42*exp(-radius));
+        }
+        return light+blast*.13*cold;
     }
     if(photo.z==3.)return cold*blast*(.06+1.45*smoothstep(.18,.78,abs(p.x)));
     if(photo.z==4.)return mix(cold,vec3(1.),.5)*blast*(.24+1.9*exp(-dot(p,p)*4.));
