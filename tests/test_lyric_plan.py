@@ -26,8 +26,16 @@ class LyricPlanTests(unittest.TestCase):
         self.assertEqual(query["response_format"]["json_schema"]["name"], "lyric_accents")
         payload = json.loads(query["messages"][1]["content"])
         self.assertEqual(payload["brief"], request()["brief"])
-        self.assertEqual(payload["selection"]["lines"][0], LINE)
+        self.assertEqual(payload["selection"]["lines"][0], {"line": 1, **LINE})
         self.assertEqual(len(payload["selection"]["lines"]), 2)
+
+    def test_new_accents_require_the_full_look_and_allow_studio_color_names(self, complete):
+        selection = request(lines=[{**LINE, "accent": None}])
+        complete.return_value = {"commands": ["line 1 pink sweep 1.2s 90% all"]}
+        self.assertEqual(ai.direct(selection), complete.return_value)
+        complete.return_value = {"commands": ["line 1 sweep"]}
+        with self.assertRaises(ai.ModelError):
+            ai.direct(selection)
 
     def test_rejects_out_of_scope_or_invalid_fields_before_inference(self, complete):
         for summary in ({"bpm": True}, {"bpm": 39}, {"lyrics": []}, {"lines": []},
