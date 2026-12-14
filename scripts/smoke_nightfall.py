@@ -44,11 +44,23 @@ with sync_playwright() as pw:
     page.add_init_script(monitor)
     page.goto(base, wait_until="domcontentloaded")
     expect(page.locator("#wave")).to_have_attribute("data-duration", "182.72")
-    expect(page.locator("#status")).to_contain_text("48 fixtures")
+    expect(page.locator("#status")).to_contain_text("400 fixtures")
     expect(page.locator(".clip")).to_have_count(32)
     page.wait_for_function("document.querySelector('#time').textContent > '00:00.25'")
     assert page.evaluate("window.starts.length") == 0
     assert attach(page)["offset"] > 0
+    page.click('[data-act="muteAudio"]')
+    camera = page.locator('[data-act="camera"]')
+    expect(camera).to_contain_text("Concert camera")
+    page.click('[data-act="fullSong"]')
+    page.wait_for_function("window.starts.length >= 2")
+    assert page.evaluate("window.starts.at(-1).offset") == 0
+    page.locator("#scene").hover()
+    page.mouse.wheel(0, -12)
+    expect(camera).not_to_contain_text("Concert camera")
+    camera.click()
+    page.click('[data-act="concertCamera"]')
+    expect(camera).to_contain_text("Concert camera")
     page.click("#play")
     set_level(page, 0.62)
     page.reload(wait_until="domcontentloaded")
@@ -139,6 +151,8 @@ with sync_playwright() as pw:
     upgrade.goto(base, wait_until="domcontentloaded")
     expect(upgrade.locator("#wave")).to_have_attribute("data-duration", "182.72")
     expect(upgrade.locator(".clip")).to_have_count(32)
+    expect(upgrade.locator('[data-act="camera"]')).not_to_contain_text("Concert camera")
+    expect(upgrade.locator("#play")).to_have_attribute("title", "Play (Space)")
     upgrade.click("#play")
     attach(upgrade)
     upgrade.click("#play")
@@ -155,4 +169,22 @@ with sync_playwright() as pw:
     expect(upgrade.locator(master)).to_have_value("0.53")
     assert not errors, errors
     print("Pre-upgrade save and running order preserved alongside the new homepage recording.")
+    # Install a second, distinct save from the previous Nightfall release.
+    upgrade.evaluate("""k => {
+      const old = JSON.parse(localStorage[k]);
+      old.master = 0.38;
+      localStorage[k + '-home-extended'] = JSON.stringify(old);
+    }""", key)
+    upgrade.reload(wait_until="domcontentloaded")
+    upgrade.click('#camera [data-act="switchHome"]')
+    upgrade.wait_for_url(base + "?show=workspace-extended")
+    expect(upgrade.locator(master)).to_have_value("0.38")
+    upgrade.click('#camera [data-act="switchHome"]')
+    upgrade.wait_for_url(base)
+    upgrade.click(".project")
+    upgrade.click('#dialog [data-act="switchHome:older"]')
+    upgrade.wait_for_url(base + "?show=workspace")
+    expect(upgrade.locator(master)).to_have_value("0.47")
+    assert not errors, errors
+    print("Both earlier workspaces remain accessible from the full concert.")
     browser.close()

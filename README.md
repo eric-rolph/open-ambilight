@@ -8,7 +8,7 @@ The local Director drafts video decisions from your music. Pin a look, redraft, 
 
 Rehearse Nightfall on a simulated 16 × 8 cabinet wall. [Preview a source](https://eric-rolph.github.io/open-ambilight/walls.html?panel=sources), switch on a beat, or [edit the photographer flashes](https://eric-rolph.github.io/open-ambilight/walls.html?panel=flashes&at=30.28). The demo wall runs separately from device output. **Playback includes flashing lights.**
 
-[Play Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall) · [Play Who Else Did You Tell by Eric Rolph](https://eric-rolph.github.io/open-ambilight/?show=who-else) · [Edit the demos or render an MP4](docs/concert-demos.md)
+[Play Nightfall](https://eric-rolph.github.io/open-ambilight/) · [Play Who Else Did You Tell by Eric Rolph](https://eric-rolph.github.io/open-ambilight/?show=who-else) · [Edit the demos or render an MP4](docs/concert-demos.md)
 
 The second show contains flashing lights and simulated lasers. Start with SoundCloud, a local copy of the song or a silent preview. The two demos save changes independently.
 
@@ -70,7 +70,7 @@ Open [Show assistant](docs/show-assistant.md) with **Ctrl+K** or **⌘K**. Plan 
 
 Click the show name to choose **Design**, **Program** or **Live prep**. Review the [circuit schedule](docs/circuit-book.md), compare [rehearsal snapshots](docs/rehearsal-diff.md) and check the [production assessment](docs/production-readiness.md) against the needs of your venue.
 
-Design a show in layers, patch fixtures, prepare operator paperwork and run cues from one local workspace. **Nightfall** opens in Preview with the extended 3:02.720 recording and 32 editable cues. Click the speaker to listen. Use **Design**, **Show Director**, **Patch**, **Cues** and **Live** across the same show. [Open the original two-minute study and its saved edits](https://eric-rolph.github.io/open-ambilight/?show=nightfall-original).
+Design a show in layers, patch fixtures, prepare operator paperwork and run cues from one local workspace. **Nightfall** opens in Preview on the outdoor stage with 400 fixtures, a synchronized pattern wall and 32 editable cues. Choose **Play from start** for the complete 3:02.720 concert with sound. Drag or zoom to take over from **Concert camera**. Use **Design**, **Show Director**, **Patch**, **Cues** and **Live** across the same show. [Open the original two-minute study and its saved edits](https://eric-rolph.github.io/open-ambilight/?show=nightfall-original).
 
 [AI Director](http://127.0.0.1:5191/#director) scans local songs, follows live music including Spotify Desktop on Windows and composes editable, layered cues. Run `python scripts/launch_studio.py --director` to open it with local LM Studio support. The [director guide](STUDIO.md#direct-a-song-with-ai) covers model setup, color harmonies, manual accents, preview and timing limitations.
 
