@@ -17,7 +17,8 @@ Also exposes v3.0 Companion APIs (zero extra hardware required):
   - GET/POST /api/alert -> Webhook alert pulse overlay (Pomodoro, Discord, Home Assistant, CI/CD)
   - POST /api/studio/dmx[/open|/stop] -> addressed Art-Net/sACN, loopback only
     with --studio-dmx. This reserves those two outputs for Studio until restart.
-    --dmx-source-ip binds both UDP outputs to a specific local IPv4 address.
+    --studio-routes FILE splits or mirrors universe ranges between unicast nodes.
+    --dmx-source-ip binds every DMX output to a specific local IPv4 address.
 """
 
 from __future__ import annotations
@@ -723,13 +724,125 @@ def read_dmx_frame(raw: bytes, max_universe: int) -> tuple[dict[int, bytes], dic
     return data, dark
 
 
+def _route_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("Duplicate key in Studio routes")
+    return obj
+
+
+def _validate_route_plan(plan: Any) -> None:
+    """Validate the entire file, including expanded limits, before opening sockets."""
+    if (not isinstance(plan, dict) or plan.keys() != {"version", "routes"}
+            or type(plan["version"]) is not int or plan["version"] != 1):
+        raise ValueError("Expected a Studio routes file with version 1 and routes")
+    if not isinstance(plan["routes"], list) or not 1 <= len(plan["routes"]) <= 128:
+        raise ValueError("Use 1 to 128 Studio routes")
+    sources: set[tuple[str, str, int]] = set()
+    targets: set[tuple[str, str, int]] = set()
+    for i, row in enumerate(plan["routes"], 1):
+        if not isinstance(row, dict) or row.keys() != {"protocol", "ip", "first", "last", "start"}:
+            raise ValueError(f"Route {i} requires protocol, ip, first, last and start only")
+        protocol, ip = row["protocol"], row["ip"]
+        if protocol not in ("artnet", "sacn"):
+            raise ValueError(f"Route {i} requires artnet or sacn")
+        try:
+            address = ipaddress.IPv4Address(ip) if isinstance(ip, str) else None
+        except ValueError:
+            address = None
+        if (address is None or str(address) != ip or not 1 <= address.packed[0] <= 223
+                or not 1 <= address.packed[-1] <= 254):
+            raise ValueError(f"Route {i} requires a unicast IPv4 address ending in 1–254")
+        first, last, start = row["first"], row["last"], row["start"]
+        if not all(type(value) is int for value in (first, last, start)) or not 1 <= first <= last <= 32768:
+            raise ValueError(f"Route {i} needs integer universes with 1 <= first <= last <= 32768")
+        low, high = (0, 32767) if protocol == "artnet" else (1, 63999)
+        if start < low or start + last - first > high:
+            raise ValueError(f"Route {i} requires output universes in {low}–{high}")
+        if len(sources) + last - first + 1 > STUDIO_MAX_UNIVERSES:
+            raise ValueError(f"Routes may cover at most {STUDIO_MAX_UNIVERSES} universes including mirrors")
+        for u in range(first, last + 1):
+            source = protocol, ip, u
+            target = protocol, ip, start + u - first
+            if source in sources:
+                raise ValueError(f"Route {i} repeats Studio U{u} on {protocol} {ip}")
+            if target in targets:
+                raise ValueError(f"Route {i} overlaps output universe {target[2]} on {protocol} {ip}")
+            sources.add(source)
+            targets.add(target)
+
+
+class StudioRoutes:
+    """A fixed, sparse universe map with one sender per protocol and destination."""
+
+    @classmethod
+    def from_file(cls, path: str, source_ip: str | None = None) -> StudioRoutes:
+        with open(path, "rb") as file:
+            raw = file.read(65537)
+        if len(raw) > 65536:
+            raise ValueError("Studio routes file must be 65536 bytes or less")
+        try:
+            plan = json.loads(raw.decode("utf-8"), object_pairs_hook=_route_object)
+        except RecursionError as exc:
+            raise ValueError("Invalid nested Studio routes file") from exc
+        return cls(plan, source_ip)
+
+    def __init__(self, plan: dict[str, Any], source_ip: str | None = None) -> None:
+        _validate_route_plan(plan)
+        self.plan = {"version": 1, "routes": [dict(row) for row in plan["routes"]]}
+        self.senders: dict[tuple[str, str], ArtNetBridge | SacnBridge] = {}
+        self.targets: dict[int, list[tuple[ArtNetBridge | SacnBridge, int]]] = {}
+        protocols = set()
+        try:
+            for row in self.plan["routes"]:
+                key = row["protocol"], row["ip"]
+                protocols.add(row["protocol"])
+                if key not in self.senders:
+                    factory = ArtNetBridge if row["protocol"] == "artnet" else SacnBridge
+                    sender = self.senders[key] = factory(ip=row["ip"], source_ip=source_ip)
+                    # Never let a backed-up interface stall the next destination or watchdog.
+                    sender._sock.setblocking(False)
+                for u in range(row["first"], row["last"] + 1):
+                    output = row["start"] + u - row["first"]
+                    self.targets.setdefault(u, []).append((self.senders[key], output))
+        except Exception:
+            self.close()
+            raise
+        self.outputs = [name for code, name in (("artnet", "Art-Net"), ("sacn", "sACN")) if code in protocols]
+
+    def transmit(self, data: dict[int, bytes], terminate: bool) -> None:
+        failure = None
+        for u, slots in data.items():
+            for sender, output in self.targets[u]:
+                try:
+                    if isinstance(sender, SacnBridge):
+                        sender.send_universe(output, slots, terminate)
+                    elif not terminate:
+                        sender.send_universe(output, slots)
+                except OSError as exc:
+                    # A failed stream must not prevent blackout on the others.
+                    failure = OSError(f"DMX send failed at {sender.ip}:{sender.port} universe {output}. {exc}")
+        if failure:
+            raise failure
+
+    def close(self) -> None:
+        for sender in self.senders.values():
+            sender.close()
+
+
 class StudioDmx:
     """One writer, fixed destinations from CLI, and a blackout watchdog."""
 
-    def __init__(self, artnet: ArtNetBridge, sacn: SacnBridge, atmosphere: str | None = None) -> None:
+    def __init__(self, artnet: ArtNetBridge, sacn: SacnBridge, atmosphere: str | None = None,
+                 *, routes: StudioRoutes | None = None) -> None:
         self.artnet, self.sacn = artnet, sacn
+        self.routes = routes
         self.max_universe = 32768
         self.outputs = []
+        if routes:
+            if artnet.connected or sacn.connected or atmosphere is not None:
+                raise ValueError("Studio routes require dedicated lighting outputs")
+            self.outputs = routes.outputs
         if artnet.connected:
             self.outputs.append("Art-Net")
             self.max_universe = min(self.max_universe, 32768 - artnet.start_universe)
@@ -763,6 +876,9 @@ class StudioDmx:
                 self._last_input = time.monotonic()
                 answer = {"ok": True, "version": 1, "holdMask": True, "token": self._token, "outputs": self.outputs,
                           "maxUniverse": self.max_universe, "maxUniverses": STUDIO_MAX_UNIVERSES}
+                if self.routes:
+                    answer["version"] = 2
+                    answer["routePlan"] = self.routes.plan
                 if self.atmosphere:
                     answer["atmosphere"] = self.atmosphere.describe()
                     answer["maxUniverses"] = STUDIO_MAX_UNIVERSES - 1
@@ -812,6 +928,10 @@ class StudioDmx:
         elif path != STUDIO_ROUTE:
             raise ValueError("Invalid DMX request")
         data, dark = read_dmx_frame(body, self.max_universe)
+        if self.routes:
+            for u in data:
+                if u not in self.routes.targets:
+                    raise ValueError(f"No Studio route for U{u}")
         if unit:
             if unit.universe in data:
                 raise ValueError(f"U{unit.universe} is reserved exclusively for manual atmosphere")
@@ -829,7 +949,13 @@ class StudioDmx:
             # first on the wire so a busy lighting patch cannot defer a stop.
             slots = unit.slots(header, time.monotonic()) if header else DARK
             data = {unit.universe: slots, **data}
-        self._transmit(data)
+        try:
+            self._transmit(data)
+        except OSError:
+            if self.routes:
+                # End the lease and darken reachable mirrors immediately on a partial send.
+                self._stop()
+            raise
         self._last_input = time.monotonic()
         if unit and header:
             if self._last_input >= unit.until:
@@ -844,6 +970,9 @@ class StudioDmx:
         if wait > 0:
             time.sleep(wait)
         self._last_send = time.monotonic()
+        if self.routes:
+            self.routes.transmit(data, terminate)
+            return
         unit = self.atmosphere
         if unit and unit.nonce and self._last_send >= unit.until:
             # The rate limiter can outlive the remaining lease.
@@ -880,7 +1009,7 @@ class StudioDmx:
         failure = None
         # E1.31 receivers ignore levels in termination packets. First send real
         # dark data redundantly, then three termination packets on each stream.
-        for step in range(6 if self.sacn.connected else 3):
+        for step in range(6 if "sACN" in self.outputs else 3):
             try:
                 self._transmit(dark, terminate=step >= 3)
             except OSError as exc:
@@ -1552,7 +1681,7 @@ def make_handler(
                     self._send_json({"error": "Studio DMX requires a local page and bridge"}, 403)
                     return
                 if studio is None:
-                    self._send_json({"error": "Start the bridge with --studio-dmx and --artnet-ip or --sacn-ip."}, 503)
+                    self._send_json({"error": "Start with --studio-dmx and --studio-routes, --artnet-ip or --sacn-ip."}, 503)
                     return
                 try:
                     length = int(self.headers.get("Content-Length") or 0)
@@ -1673,11 +1802,28 @@ def _dmx_outputs(args: argparse.Namespace) -> tuple[ArtNetBridge, SacnBridge]:
 
 def start_server(args: argparse.Namespace) -> None:
     manual = getattr(args, "studio_atmosphere", None)
+    route_file = getattr(args, "studio_routes", None)
     if manual is not None and not args.studio_dmx:
         raise SystemExit("--studio-atmosphere requires --studio-dmx and a dedicated universe")
+    if route_file is not None:
+        if not args.studio_dmx:
+            raise SystemExit("--studio-routes requires --studio-dmx")
+        if args.artnet_ip is not None or args.sacn_ip is not None or manual is not None:
+            raise SystemExit("--studio-routes cannot be combined with --artnet-ip, --sacn-ip or --studio-atmosphere")
+        if args.artnet_universe != 0 or args.sacn_universe != 1:
+            raise SystemExit("Set output universes in --studio-routes instead of --artnet-universe or --sacn-universe")
+        try:
+            routes = StudioRoutes.from_file(route_file, getattr(args, "dmx_source_ip", None))
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"Cannot initialize --studio-routes. {exc}") from exc
+        try:
+            _serve(args, ArtNetBridge(), SacnBridge(), routes)
+        finally:
+            routes.close()
+        return
     if args.studio_dmx:
         if not (args.artnet_ip or args.sacn_ip):
-            raise SystemExit("--studio-dmx requires --artnet-ip and/or --sacn-ip")
+            raise SystemExit("--studio-dmx requires --studio-routes or --artnet-ip and/or --sacn-ip")
         if not 0 <= args.artnet_universe < 32768 or not 1 <= args.sacn_universe <= 63999:
             raise SystemExit("Invalid universe. Use 0–32767 for Art-Net or 1–63999 for sACN.")
         # Pin CLI targets once. A resolver delay inside the per-universe send loop
@@ -1689,7 +1835,12 @@ def start_server(args: argparse.Namespace) -> None:
                 args.sacn_ip = socket.gethostbyname(args.sacn_ip)
         except OSError as exc:
             raise SystemExit(f"Cannot resolve Studio DMX destination: {exc}") from exc
-    artnet_bridge, sacn_bridge = _dmx_outputs(args)
+    _serve(args, *_dmx_outputs(args))
+
+
+def _serve(args: argparse.Namespace, artnet_bridge: ArtNetBridge, sacn_bridge: SacnBridge,
+           routes: StudioRoutes | None = None) -> None:
+    manual = getattr(args, "studio_atmosphere", None)
     dist_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist")
     serial_bridge = SerialBridge(port=args.serial_port, baudrate=args.baud, protocol=args.serial_protocol)
     msi_bridge = Msi761Bridge(header=args.msi_jargb, hw_leds=args.msi_leds, hidapi_dll=args.hidapi_dll)
@@ -1703,7 +1854,7 @@ def start_server(args: argparse.Namespace) -> None:
     wled_bridge = WledUdpBridge(ip=args.wled_ip)
     ddp_bridge = DdpBridge(ip=args.ddp_ip)
     try:
-        studio = StudioDmx(artnet_bridge, sacn_bridge, manual) if args.studio_dmx else None
+        studio = StudioDmx(artnet_bridge, sacn_bridge, manual, routes=routes) if args.studio_dmx else None
     except ValueError as exc:
         artnet_bridge.close()
         sacn_bridge.close()
@@ -1745,6 +1896,12 @@ def start_server(args: argparse.Namespace) -> None:
         print(f"  [+] Art-Net DMX:     {args.artnet_ip}:6454 (start universe {args.artnet_universe})")
     if sacn_bridge.connected:
         print(f"  [+] sACN / E1.31:    {args.sacn_ip}:5568 (start universe {args.sacn_universe})")
+    if routes:
+        print(f"  [+] Studio routes:   {len(routes.targets)} source universes, {len(routes.senders)} destinations")
+        for row in routes.plan["routes"]:
+            end = row["start"] + row["last"] - row["first"]
+            protocol = "Art-Net" if row["protocol"] == "artnet" else "sACN"
+            print(f"      U{row['first']}-{row['last']} -> {protocol} {row['ip']} ({row['start']}-{end})")
     if studio:
         print("  [+] Art-Net/sACN reserved for Studio DMX on localhost. Disconnect before repatching.")
     if govee_bridge.connected:
@@ -1754,7 +1911,7 @@ def start_server(args: argparse.Namespace) -> None:
     if ha_bridge.connected:
         print(f"  [+] Home Assistant:  {args.ha_url} -> {args.ha_entity} (Matter/Zigbee/Hue/HomeKit)")
     all_bridges = [msi_bridge, openrgb_bridge, serial_bridge, wled_bridge, ddp_bridge, artnet_bridge, sacn_bridge, govee_bridge, lifx_bridge, ha_bridge]
-    if not any(b.connected for b in all_bridges):
+    if not routes and not any(b.connected for b in all_bridges):
         print("  [i] Running in Telemetry + Audio + Spotify + Webhook + 2-Way Sync mode (no hardware attached).")
     print("=" * 68)
 
@@ -1813,6 +1970,8 @@ if __name__ == "__main__":
     parser.add_argument("--dmx-source-ip", metavar="IPV4",
                         help="Bind Art-Net and sACN output to this local IPv4 address (default: OS selection)")
     parser.add_argument("--studio-dmx", action="store_true", help="Reserve Art-Net/sACN for addressed Studio output from localhost")
+    parser.add_argument("--studio-routes", metavar="FILE",
+                        help="Load Studio unicast routes from JSON for lighting only, instead of --artnet-ip/--sacn-ip")
     parser.add_argument("--studio-atmosphere", metavar="MODE:UNIVERSE:CHANNEL",
                         help="Opt in to manual haze-2dx or fog-1600 on one exclusive Studio universe")
     parser.add_argument("--artnet-universe", type=int, default=0, help="Art-Net starting universe (default: 0)")
