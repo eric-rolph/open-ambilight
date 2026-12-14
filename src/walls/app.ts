@@ -60,6 +60,7 @@ function run(gl: WebGL2RenderingContext) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let enabled = !reduced.matches, manual = -Infinity, lastShot = -Infinity;
   let previousHit = -1;
+  let suppress = -1;
   const meters = document.querySelectorAll('meter');
   stage.gpu.surface = (ctx, camera, w, h) => {
     surface ??= new Display(ctx, true);
@@ -77,13 +78,15 @@ function run(gl: WebGL2RenderingContext) {
     if (next !== scene) { scene = next; refresh(); }
     deck.sync();
     const { mask, mix, mesh, blend, fit } = score;
-    current = { ...wallFrame(score.scenes, t), source: deck.source, mask, mix, mesh, blend, fit };
+    current = { ...wallFrame(score.scenes, t, score.events), source: deck.source, mask, mix, mesh, blend, fit };
     const age = Math.max(0, (now - manual) / 1000);
+    if (current.photo?.seed !== suppress) suppress = -1;
     if (!enabled || cut || work) current.photo = undefined;
     else if (age < .55) {
       current.photo = { age, kind: current.flash > 1 ? current.flash : 2,
         seed: Math.floor(manual) % 997, power: current.flash ? current.power / 100 : 0 };
-    } else if (current.photo) {
+    } else if (current.photo?.seed === suppress) current.photo = undefined;
+    else if (current.photo) {
       if (current.photo.seed !== previousHit && now - lastShot < 1000) current.photo = undefined;
       else if (current.photo.seed !== previousHit) { previousHit = current.photo.seed; lastShot = now; }
     }
@@ -158,6 +161,7 @@ function run(gl: WebGL2RenderingContext) {
 
   function seek(t: number) {
     manual = -Infinity;
+    suppress = -1;
     deck.cancel();
     song.currentTime = Math.max(0, Math.min(length, t));
     deck.sync(true);
@@ -246,7 +250,7 @@ function run(gl: WebGL2RenderingContext) {
       if (k === 'mix') score.mix = value;
       else score.scenes[scene][k] = value;
       setRange(k, value);
-      if (k === 'power') refreshFlashes();
+      if (k === 'power' || k === 'gain') refreshFlashes();
       invalidate();
     };
   }
@@ -294,8 +298,9 @@ function run(gl: WebGL2RenderingContext) {
     el('patterns').append(b);
     return b;
   });
+  const timeline = () => score.events ?? flashes;
   function activeHits() {
-    return flashes.filter(hit => {
+    return timeline().filter(hit => {
       const item = score.scenes[sceneAt(score.scenes, hit.time)];
       return item.flash && item.power && item.gain;
     });
@@ -314,10 +319,18 @@ function run(gl: WebGL2RenderingContext) {
       mark.style.left = (100 * hit.time / length) + '%';
       return mark;
     }));
-    const count = events.filter(hit => sceneAt(score.scenes, hit.time) === scene).length;
-    el('cueCount').textContent = enabled ? count + ' automatic flashes here · ' + events.length + ' in the song' :
+    const here = events.filter(hit => sceneAt(score.scenes, hit.time) === scene);
+    el('hitList').replaceChildren(...here.map(hit => {
+      const b = document.createElement('button');
+      b.textContent = clock(hit.time) + ' · ' + flashNames[item.flash === 1 ? hit.kind : item.flash];
+      b.onclick = () => { song.pause(); seek(hit.time + .076); };
+      return b;
+    }));
+    const count = here.length;
+    el('cueCount').textContent = enabled ? count + ' cues here · ' + events.length + ' in the song' :
       'Wall flashes disabled for this session.';
-    (el('fire') as HTMLButtonElement).disabled = !enabled || !item.flash || !item.power || !item.gain;
+    for (const id of ['fire','insertHit','deleteHit'])
+      (el(id) as HTMLButtonElement).disabled = !enabled || !item.flash || !item.power || !item.gain;
     (el('nextHit') as HTMLButtonElement).disabled = events.length === 0;
   }
   function enable(on: boolean) {
@@ -333,6 +346,7 @@ function run(gl: WebGL2RenderingContext) {
     if (cut || work) return message('Restore the wall and switch off work lights first.');
     const now = performance.now();
     if (now - lastShot < 1100) return;
+    suppress = current?.photo?.seed ?? -1;
     manual = lastShot = now;
     previousHit = -1;
     invalidate();
@@ -342,7 +356,29 @@ function run(gl: WebGL2RenderingContext) {
     const hit = hits.find(h => h.time > song.currentTime + .1) ?? hits[0];
     if (hit) seek(hit.time + .076);
   };
+  el('insertHit').onclick = () => {
+    const time = song.currentTime;
+    const kind = score.scenes[scene].flash;
+    if (time >= length || timeline().some(f => Math.abs(f.time - time) < 1.3))
+      return message('Leave at least 1.3 seconds between wall flashes.');
+    score.events = [...timeline(), { time, kind: kind > 1 ? kind : 2, strength: 1 }].sort((a,b) => a.time - b.time);
+    if (song.paused) seek(time + .076);
+    refresh();
+  };
+  el('deleteHit').onclick = () => {
+    const i = timeline().findIndex(f => Math.abs(f.time - song.currentTime) <= .3);
+    if (i < 0) return message('Choose a cue in the list or move within 0.3 seconds of its mark.');
+    score.events = timeline().filter((_, n) => i !== n);
+    refresh();
+  };
   el('flashReset').onclick = () => {
+    if (score.events) {
+      const inside = (t: number) => sceneAt(score.scenes,t) === scene;
+      const restored = flashes.filter(f => inside(f.time));
+      const keep = score.events.filter(f => !inside(f.time));
+      score.events = keep.concat(restored.filter(f => keep.every(g => Math.abs(g.time-f.time)>=1.3)))
+        .sort((a,b) => a.time - b.time);
+    }
     Object.assign(score.scenes[scene], { flash: 1, power: 82 });
     refresh();
   };

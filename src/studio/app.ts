@@ -171,6 +171,7 @@ import * as panel from './panels';
 import { arrangeToMusic } from './phrases';
 import { type Launch, launchDelay, CueMonitor } from './desk';
 import * as menus from './menus';
+import { DemoWall, demoTrack } from '../walls/demo';
 
 const root = byId('studio');
 const scene = new Stage(byId<HTMLCanvasElement>('scene'), () => {
@@ -179,6 +180,7 @@ const scene = new Stage(byId<HTMLCanvasElement>('scene'), () => {
 const graphics = new PreviewPanel(scene, () => {
   dirty = true;
 });
+const demoWall = new DemoWall(scene);
 let audio = new StudioAudio((m) => toast(m, 6000));
 const engine = new ShowEngine();
 const wave = new Wave();
@@ -429,6 +431,7 @@ function boot(study = false) {
 }
 const history = new History(boot(), projectKey);
 let s = history.show;
+graphics.hasWall = () => !!(nightfallExample || originalExample || concertExample || home) && !!demoTrack(s);
 function attachNightfall(playing: boolean) {
   const scale = recordingLength / s.duration;
   const grid = s.beatSha256 === recordingHash
@@ -4478,7 +4481,15 @@ function tick(now: number) {
     });
     if (media.active) media.apply(frame, s, mediaTime(), audio.playing || !!chase, blackout, solo);
     if (mode === 'design' || mode === 'live' || mode === 'conduct') {
-      scene.render(s, frame, selected, blackout, moving ? now : 0);
+      if (graphics.wall !== 'off' && graphics.hasWall() && !media.active && !comparison && !director &&
+        !stack && !solo && !blackout && !run && !playbacks.running && !dmx.connected && !strip.connected && !selected &&
+        (audio.recordingHash === recordingHash || (audio.source === 'demo' && originalExample) || concertExample))
+        demoWall.attach(s, t, graphics.wall === 'full');
+      try {
+        scene.render(s, frame, selected, blackout, moving ? now : 0);
+      } finally {
+        demoWall.detach();
+      }
       rendered(now);
     }
     if (mode === 'design' && !selected && active()?.choreography) {
@@ -4641,7 +4652,7 @@ else if (arcExample && !autoBenchmark) {
 } else if (deskExample) switchMode('live');
 else render();
 if ((nightfallExample || originalExample || (home && audio.recordingHash)) && !autoBenchmark)
-  toast('Use the speaker button to hear Nightfall.', 4500);
+  toast('Flashing lights · Use the speaker button to hear Nightfall. GPU settings control wall flashes.', 6000);
 if (autoBenchmark) graphics.start(audio.playing);
 requestAnimationFrame(tick);
 document.addEventListener('visibilitychange', () => {

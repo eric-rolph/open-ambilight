@@ -3,6 +3,9 @@ import { arrange, flashes, levels, loadScore, wallFrame, type Score } from './sc
 import { raster, rehearsal, study, wall } from './rig';
 import { validateSet } from '../studio/scenic';
 import { fxSourceX } from '../studio/fx';
+import type { Stage } from '../studio/stage';
+import { whoElseShow } from '../studio/whoElse';
+import { DemoWall } from './demo';
 import { nightfallRecordingShow } from '../studio/nightfallRecording';
 
 it('derives a separate render-only study without changing the festival patch', () => {
@@ -70,4 +73,39 @@ it('reserves exposure for releases and measured attacks with clean seeks and qui
   expect(flashes.length).toBeGreaterThan(9);
   expect(flashes.every((f,i) => !i || f.time - flashes[i-1].time >= 1.29)).toBe(true);
   expect(flashes.some(f => f.time >= scenes[4].time && f.time < scenes[5].time)).toBe(false);
+});
+
+it('limits the preview surface to stock demo plots and preserves the authored question glyph', () => {
+  const gpu = { layer: new EventTarget(), surface: undefined };
+  const wall = new DemoWall({ gpu } as unknown as Stage);
+  const tell = whoElseShow();
+  wall.attach(tell, 0, true);
+  expect(gpu.surface).toBeUndefined();
+  wall.attach(tell, 51.5, true);
+  expect(gpu.surface).toBeTypeOf('function');
+  wall.detach();
+  const festival = nightfallRecordingShow();
+  wall.attach(festival, 32, true);
+  expect(gpu.surface).toBeTypeOf('function');
+  wall.detach();
+  festival.fixtures.find(f => f.kind === 'matrix')!.x += .05;
+  wall.attach(festival, 32, true);
+  expect(gpu.surface).toBeUndefined();
+  const small = nightfallRecordingShow('arena');
+  wall.attach(small, 32, false);
+  expect(gpu.surface).toBeTypeOf('function');
+  wall.detach();
+  small.master = 0;
+  wall.attach(small, 32, true);
+  expect(gpu.surface).toBeUndefined();
+});
+
+it('saves manual flash edits and strips extra content, rejects overlapping exposures', () => {
+  const score: Score = { format: 'open-ambilight/walls-1', scenes: arrange(), mask: 0, mesh: false, mix: 0 };
+  const a = {time: 2, kind: 2, strength: 1};
+  const loaded = loadScore({ ...score, events: [{...a, url: 'private'}, ...flashes] });
+  expect(loaded.events![0]).toEqual(a);
+  expect(wallFrame(loaded.scenes, 2, loaded.events).photo?.kind).toBe(2);
+  for (const change of [{time: 2.15},{time: Infinity},{time: 4,kind: 9},{time: 6,strength: -1}])
+    expect(() => loadScore({...score,events:[a,{...a,...change}]})).toThrow();
 });

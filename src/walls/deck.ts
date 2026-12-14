@@ -142,6 +142,7 @@ export function createDeck(song: HTMLAudioElement, maxEdge: number, update: (tak
         if (source instanceof HTMLVideoElement) {
           source.onseeked = () => { if (clip === program) update(); };
           source.onerror = () => failure(clip);
+          if (!source.loop) source.onended = () => failure(clip);
           if (source.srcObject instanceof MediaStream)
             source.srcObject.getVideoTracks().forEach(t => t.onended = () => failure(clip));
         }

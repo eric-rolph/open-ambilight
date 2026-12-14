@@ -1,4 +1,5 @@
 import { Pass } from '../studio/gpu/gl';
+import type { Venue } from '../studio/model';
 import type { Camera } from '../studio/gpu/camera';
 import type { wallFrame } from './score';
 import { study, wall } from './rig';
@@ -36,7 +37,7 @@ export class Display {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
   }
-  draw(f: Frame, camera?: Camera, w = 0, h = 0) {
+  draw(f: Frame, camera?: Camera, w = 0, h = 0, venue?: Venue, arena = false) {
     const gl = this.gl, p = this.pass.use();
     const color = (name: string, value: string) => {
       const rgb = parseInt(value.slice(1), 16);
@@ -73,9 +74,14 @@ export class Display {
     }
     p.float('sourceMix', src && this.last === src ? f.mix / 100 : 0);
     if (camera) {
-      p.camera(camera, study, w, h);
-      gl.uniform4f(p.u('wallSize'), wall.columns, wall.rows, wall.cabinet, wall.thickness);
-      gl.uniform2f(p.u('origin'), study.height - wall.elevation - wall.rows * wall.cabinet, wall.depth);
+      p.camera(camera, venue ?? study, w, h);
+      const width = venue ? venue.width * (arena ? .60 : .462) / wall.columns : wall.cabinet;
+      const height = venue ? venue.height * (arena ? .61 : .516) / wall.rows : wall.cabinet;
+      gl.uniform4f(p.u('wallSize'), wall.columns, wall.rows, width, wall.thickness);
+      p.float('tileHeight', height);
+      gl.uniform2f(p.u('origin'),
+        venue ? venue.height * (arena ? .205 : .316) : study.height - wall.elevation - wall.rows * wall.cabinet,
+        venue ? venue.depth * (arena ? .973 : .947) : wall.depth);
       gl.bindVertexArray(null);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, wall.columns * wall.rows);
     } else {

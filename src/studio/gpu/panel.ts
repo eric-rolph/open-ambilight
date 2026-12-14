@@ -3,6 +3,8 @@ import { icon, byId, range, select, field, btn, esc, toast, download } from '../
 import { modes, remember, statistics, defaults } from './quality';
 
 export class PreviewPanel {
+  hasWall = () => false;
+  wall = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'steady' : 'full';
   private panel = document.createElement('section');
   private run?: {
     start: number;
@@ -67,6 +69,9 @@ export class PreviewPanel {
           : ''
       }
       ${field('Preview quality', select('preview.quality', modes, v.quality, 'Preview quality'))}
+      ${this.hasWall() ? field('Demo wall', select('preview.wall', {
+        full: 'Visuals + wall flashes', steady: 'Visuals only', off: 'Fixture view',
+      }, this.wall, 'Demo wall')) + '<small><a href="./walls.html" target="_blank" rel="noopener">Mix sources in Wall Studio ↗</a></small>' : ''}
       <small id="gpu-status">${esc(g.details)}</small>
       <div class="preview-controls" ${!g.active ? 'hidden' : ''}>
         ${range('preview.room', v.room, 'Venue ambient light')}
@@ -118,6 +123,12 @@ export class PreviewPanel {
     this.panel.scrollTop = 0;
   }
   change(key: string, value: number | string, final: boolean) {
+    if (key === 'wall' && typeof value === 'string' && ['full', 'off', 'steady'].includes(value)) {
+      this.wall = value;
+      this.cancel('Test stopped because preview settings changed.');
+      this.invalidate();
+      return;
+    }
     const gpu = this.stage.gpu;
     if (!Object.hasOwn(gpu.settings, key)) return;
     this.cancel('Test stopped because preview settings changed.');

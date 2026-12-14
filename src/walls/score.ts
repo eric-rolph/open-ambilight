@@ -1,6 +1,6 @@
 import { recordingGrid, recordingLength, recordingMap } from '../studio/nightfallRecording';
 
-import { exposure, scoreFlashes, flashNames } from '../studio/flashScore';
+import { exposure, scoreFlashes, flashNames, type Flash } from '../studio/flashScore';
 export const looks = ['Eclipse', 'Arcade', 'Gold dust', 'Gravity', 'Skyline', 'Aurora'];
 export type Scene = {
   name: string; time: number; look: number; ink: string; flare: string;
@@ -57,7 +57,7 @@ export function arrange(): Scene[] {
 export function sceneAt(scenes: Scene[], t: number) {
   return Math.max(0, scenes.findLastIndex(s => s.time <= t));
 }
-export function wallFrame(scenes: Scene[], t: number) {
+export function wallFrame(scenes: Scene[], t: number, events: Flash[] = flashes) {
   const i = sceneAt(scenes, t), scene = scenes[i];
   const next = scenes[i + 1];
   // Withdraw briefly before the two main downbeats. Keep the returning
@@ -66,10 +66,10 @@ export function wallFrame(scenes: Scene[], t: number) {
     clamp((recordingLength - t) / 2.5);
   const rise = i && ![2, 3, 6, 7].includes(i) ? clamp((t - scene.time) / 0.5) : 1;
   return { ...scene, seconds: (t - scene.time) * scene.speed / 100 * (i === 6 ? -1 : 1),
-    gain: scene.gain * fall * rise, stems: levels(t), photo: exposure(flashes, t, scene.flash, scene.power) };
+    gain: scene.gain * fall * rise, stems: levels(t), photo: exposure(events, t, scene.flash, scene.power) };
 }
 
-export type Score = { format: 'open-ambilight/walls-1'; scenes: Scene[]; mask: number; mix: number; mesh: boolean; blend?: number; fit?: number };
+export type Score = { format: 'open-ambilight/walls-1'; scenes: Scene[]; mask: number; mix: number; mesh: boolean; blend?: number; fit?: number; events?: Flash[] };
 export function loadScore(input: unknown): Score {
   const x = input as Score;
   const template = arrange();
@@ -83,7 +83,12 @@ export function loadScore(input: unknown): Score {
       (s.flash === undefined || valid(s.flash, flashNames.length - 1)) &&
       (s.power === undefined || valid(s.power)) && valid(s.speed, 200) && valid(s.detail) && valid(s.gain) && valid(s.amount) && color(s.ink) && color(s.flare)
     )) throw Error('Choose a Nightfall wall score saved from this page.');
-  return { format: x.format, mask: x.mask, mix: x.mix, mesh: x.mesh, blend: x.blend, fit: x.fit,
+  const events = x.events;
+  if (events !== undefined && (!Array.isArray(events) || events.length > 141 ||
+      events.some((e,i) => !e || !Number.isFinite(e.time) || e.time < 0 || e.time >= recordingLength ||
+        (i > 0 && e.time - events[i-1].time < 1.29999) || !valid(e.kind, 5) || e.kind < 2 ||
+        !Number.isFinite(e.strength) || e.strength <= 0 || e.strength > 1))) throw Error('Invalid flash cue');
+  return { events: events?.map(({ time, kind, strength }) => ({ time, kind, strength })), format: x.format, mask: x.mask, mix: x.mix, mesh: x.mesh, blend: x.blend, fit: x.fit,
     scenes: template.map((s, i) => {
       const { look, ink, flare, speed, detail, gain, amount, flash = 0, power = 82 } = x.scenes[i];
       return { ...s, look, ink, flare, speed, detail, gain, amount, flash, power };

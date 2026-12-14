@@ -203,3 +203,6 @@ button:disabled { opacity:.45; cursor:default }
   .tabs { position:static }
   #flashStatus span { display:none }
 }
+.cueEditor button { flex:1; font-size:12px; padding-inline:3px }
+#hitList { display:grid; gap:1px; margin-top:8px }
+#hitList button { justify-content:flex-start; min-height:26px; text-align:left; font-size:12px; font-variant-numeric:tabular-nums; color:var(--accent) }

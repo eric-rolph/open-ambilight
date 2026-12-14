@@ -32,7 +32,7 @@ const streams = new WeakMap<HTMLVideoElement, Hls>();
 export function release(source?: Source) {
   if (!source) return;
   if (source instanceof ImageBitmap) { source.close(); return; }
-  source.onseeked = source.onloadeddata = source.onerror = null;
+  source.onended = source.onseeked = source.onloadeddata = source.onerror = null;
   streams.get(source)?.destroy();
   streams.delete(source);
   source.pause();

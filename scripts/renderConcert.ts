@@ -1,5 +1,6 @@
 /** Off-screen Studio timeline preview. Called only by render_concert.py. */
 import { Stage } from '../src/studio/stage';
+import { DemoWall } from '../src/walls/demo';
 import { ShowEngine } from '../src/studio/engine';
 import { PlaybackRack } from '../src/studio/executorRuntime';
 import { cueAt, validateShow, type Show } from '../src/studio/model';
@@ -143,6 +144,7 @@ async function renderConcert(opts: Options) {
   pointer.height = height;
   document.body.append(pointer);
   const stage = new Stage(pointer);
+  const demoWall = new DemoWall(stage);
   stage.gpu.settings.quality = 'cinema';
   stage.gpu.settings.exposure = opts.exposure;
   stage.gpu.settings.room = Math.min(1, 2 ** -opts.exposure);
@@ -166,7 +168,9 @@ async function renderConcert(opts: Options) {
     });
     if (i < 0) continue;
     Object.assign(stage, camera(t));
+    if (!opts.show) demoWall.attach(show, t, true);
     stage.render(show, frame, '', false, Math.max(0.001, 1000 * t));
+    demoWall.detach();
     if (!stage.gpu.active || layer.width !== width || layer.height !== height)
       throw Error('Cannot render stage at this size. ' + stage.gpu.details);
     if (i === 0) {
