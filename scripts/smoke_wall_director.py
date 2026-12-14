@@ -176,6 +176,11 @@ def run(p, root, output):
     expect(q('#wall-summary')).to_contain_text('Wall score · '+str(n))
     p.click('#wall-clear')
     expect(q('#wall-summary')).to_contain_text('Preview a Nightfall')
+    expect(q('#wall-clear')).to_have_attribute('aria-pressed','true')
+    p.click('#wall-scenic')
+    expect(q('#wall-summary')).to_contain_text('Scenery · 9')
+    expect(q('#wall-scenic')).to_have_attribute('aria-pressed','true')
+    assert q('#render-options').evaluate('e => e.scrollWidth <= e.clientWidth')
     p.click('#wall-club')
     expect(q('#wall-summary')).to_contain_text('Club · '+str(n))
     assert not errors, errors

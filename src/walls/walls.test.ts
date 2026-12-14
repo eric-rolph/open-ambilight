@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { arrange, flashes, levels, loadScore, wallFrame, type Score } from './score';
+import { arrange, flashes, looks, levels, loadScore, wallFrame, type Score } from './score';
+import { flashNames } from '../studio/flashScore';
 import { raster, rehearsal, study, wall } from './rig';
 import { validateSet } from '../studio/scenic';
 import { fxSourceX } from '../studio/fx';
@@ -51,7 +52,7 @@ it('round trips a bounded wall-only document and ignores unknown directives', ()
   score.scenes[3].flare = '#12ab34';
   const json = JSON.stringify(score);
   expect(loadScore({ ...JSON.parse(json), route: 'external' })).toEqual(score);
-  for (const patch of [{ time: 17 }, { speed: 9999 }, { ink: 'url(bad)' }, { look: 6 }, { amount: NaN }, { flash: 6 }, { power: -10 }]) {
+  for (const patch of [{ time: 17 }, { speed: 9999 }, { ink: 'url(bad)' }, { look: looks.length }, { amount: NaN }, { flash: flashNames.length }, { power: -10 }]) {
     const modified = JSON.parse(json);
     Object.assign(modified.scenes[0], patch);
     expect(() => loadScore(modified)).toThrow();

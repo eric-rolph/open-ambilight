@@ -3,7 +3,7 @@ import { recordingHash, recordingLength } from '../studio/nightfallRecording';
 import { demoMap } from '../studio/score';
 import { cmx, insert, endOf, readCmx, retime, saveList, loadList, sourceTime } from './edl';
 import { draft, initialCuts, recut } from './director';
-import { arrange, nightMap, wallFrame, type Score } from './score';
+import { arrange, firstPattern, lookPresets, looks, nightMap, wallFrame, type Score } from './score';
 
 const sample = (): Score => ({
   format: 'open-ambilight/walls-1',
@@ -121,5 +121,62 @@ it('allows every creative direction to reopen and conform with the same number o
     const data = JSON.parse(saveList(score, recordingHash));
     expect(loadList(data, recordingHash, recordingLength)).toEqual(score);
     expect(readCmx(cmx(score.scenes, recordingLength), recordingLength)).toHaveLength(score.scenes.length);
+  }
+});
+
+it('reopens every graphic reel, preserving old IDs and rejecting nonexistent looks and decks', () => {
+  const cuts = lookPresets().map((s, i) => ({ ...s, time: i * 3 }));
+  expect(cuts.map(s => looks[s.look])).toEqual(looks);
+  const text = cmx(cuts, recordingLength);
+  expect(text).toContain('LOOK0012  V');
+  expect(text).not.toContain('LOOK00012');
+  const loaded = readCmx(text, recordingLength);
+  expect(loaded.map(s => s.look)).toEqual(cuts.map(s => s.look));
+  expect(cmx(loaded, recordingLength)).toEqual(text);
+  for (const reel of ['LOOK0000', 'LOOK0013', 'SLOT0007', 'LOOK00012'])
+    expect(() => readCmx(text.replace('LOOK0001', reel), recordingLength)).toThrow();
+});
+
+it('keeps the demo and editor in sync and separates pattern and scenic directions', () => {
+  const cuts = initialCuts(nightMap);
+  expect(cuts.map(c => c.look)).toEqual([6, 7, 8, 9, 6, 7, 10, 11, 6]);
+  for (const t of [4, 30.28, 46, 102, 121, 154])
+    expect(wallFrame(cuts, t)).toMatchObject(wallFrame(arrange(), t));
+  expect(draft(cuts, nightMap, 'cinema', 1).every(c => c.look < firstPattern && !c.flash)).toBe(true);
+  for (const brief of ['concert', 'club'] as const)
+    expect(draft(cuts, nightMap, brief, 1).every(c => c.look >= firstPattern)).toBe(true);
+});
+
+it('drives patterns from local source beats through retiming, reversed motion, holds and splits', () => {
+  const a = initialCuts(nightMap);
+  Object.assign(a[0], { speed: 100, inPoint: 1 });
+  const frame = (t: number, bpm: number, cues = a) =>
+    wallFrame(cues, t, [], recordingLength, [0, 0, 0], undefined, bpm);
+  expect(frame(3, 120).beats).toBe(8);
+  expect(frame(3, 90).beats).toBe(6);
+  const split = insert(a, 2, recordingLength);
+  expect(frame(3, 90, split).beats).toBe(frame(3, 90).beats);
+  a[0].reverse = true;
+  expect(frame(3, 90).beats).toBe(-6);
+  a[0].speed = 0;
+  expect(Math.abs(frame(3, 120).beats)).toBe(0);
+  const hold = { ...a[0], time: 30, speed: 50 };
+  expect(wallFrame(a, 33, [], recordingLength, [0, 0, 0], hold, 90).beats).toBe(-3);
+});
+
+it('persists strobe bars and pixel bursts while honoring the cue mute and power', () => {
+  const score = sample();
+  const time = score.scenes[2].time;
+  expect(wallFrame(score.scenes, time).photo?.kind).toBe(6);
+  for (const kind of [6, 7]) {
+    score.events = [{ time, kind, strength: 0.5 }];
+    const restored = loadList(JSON.parse(saveList(score, recordingHash)), recordingHash, recordingLength);
+    const current = () => wallFrame(restored.scenes, time + 0.07, restored.events).photo;
+    expect(current()).toMatchObject({ kind, power: 0.41 });
+    restored.scenes[2].power = 0;
+    expect(current()).toBeUndefined();
+    restored.scenes[2].power = 100;
+    restored.scenes[2].flash = 0;
+    expect(current()).toBeUndefined();
   }
 });

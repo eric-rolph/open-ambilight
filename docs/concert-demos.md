@@ -9,6 +9,8 @@ Open the audio menu in Studio or choose a demo from the Show menu. Each link use
 
 **These demos include flashing lights.** On the stock 3D stages, open the GPU settings and choose **Demo wall**. **Visuals only** disables the additional wall flashes. **Fixture view** shows the normal fixture rendering. Other lights, strobes and media may still flash. Reduced motion starts with the added wall flashes off.
 
+Nightfall starts with **Patterns**. Switch to **Scenery** in GPU settings for the earlier landscapes and tunnel, or **Club cut** for a faster edit. [Compare them in Wall Studio](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&panel=looks&at=27). **Wall flashes** mutes the extra accents independently of the patterns.
+
 The homepage, extended and original Nightfall arrangements and Who Else Did You Tell each use their own timing. The 3D wall is a rehearsal overlay. It yields to fixture inspection, physical device connections, pixel mapping, the Director preview and console input. The 120-pixel demo keeps its strip. [Wall Studio](wall-studio.md#rehearse-a-video-cue) saves independent score files for extended Nightfall. Edits there stay separate from the Studio project.
 
 ## Nightfall
