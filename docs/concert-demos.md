@@ -2,8 +2,25 @@
 
 Open the audio menu in Studio or choose a demo from the Show menu. Each link uses its own browser save. Export a production ZIP before you move your edits to another machine.
 
-1. [Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall) plays the original two-minute instrumental. Click the speaker to hear it. The first build begins at 00:30, with drops at 00:45 and 01:45.
+1. [Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall) plays the extended 3:02.720 recording on the 400-fixture concert rig. Click the speaker to join the show at its current position. With reduced motion enabled, also press Play.
 2. [Who Else Did You Tell](https://eric-rolph.github.io/open-ambilight/?show=who-else) by Eric Rolph has **flashing strobes and simulated lasers**. It opens paused in Preview. The score has 91 cues, 400 fixtures, 22 laser clips and two short fog clips. The recording stays on [SoundCloud](https://soundcloud.com/eric-rolph-420853742/who-else-did-you-tell).
+
+## Nightfall
+
+Fresh Studio projects open the same score on the smaller 48-fixture rig. If you already have a saved project, click the song title and choose **Nightfall** for the concert. **Use Nightfall on this rig** keeps your fixtures and fits your existing cue times to the recording. Open **Show Director** for a new score based on the 32 musical passages.
+
+| Listen for | Follow the lights |
+| --- | --- |
+| [0:30.20 · First drop](https://eric-rolph.github.io/open-ambilight/?show=nightfall&at=27) | A brief cut separates the amber build from the cyan fan. |
+| [1:00.20 · Bass returns](https://eric-rolph.github.io/open-ambilight/?show=nightfall&at=57) | The overhead banks cross in violet. |
+| [1:30.20 · Piano break](https://eric-rolph.github.io/open-ambilight/?show=nightfall&at=88) | The beams close to a warm pair over low mist. |
+| [2:00.19 · Second drop](https://eric-rolph.github.io/open-ambilight/?show=nightfall&at=116) | A roll contracts into darkness, then the fans fly out. |
+| [2:30.19 · Final return](https://eric-rolph.github.io/open-ambilight/?show=nightfall&at=147) | The full spectrum opens above the audience. |
+| [3:00.19 · Last pluck](https://eric-rolph.github.io/open-ambilight/?show=nightfall&at=177) | Center stage follows the echo to black. |
+
+The web player uses a compressed stereo MP3. Stereo measurements, the beat grid and cue times are available before the monitor starts. The audio joins at the current position when decoding finishes. The first successful offline installation caches the MP3 with the application. The production ZIP contains the editable score and recording identity. It omits the audio itself.
+
+Use [Nightfall · Original show](https://eric-rolph.github.io/open-ambilight/?show=nightfall-original) to return to the two-minute synth arrangement and any edits saved under the old concert link. The programming studies retain their original timing and adjustable synth tempo.
 
 ## Play and edit the second show
 
@@ -27,6 +44,14 @@ Press **V** for [Lyrics](lyrics.md). The second show has 28 editable vocal landm
 ## Make a local movie
 
 Use the repository checkout with its npm dependencies installed, Python with Playwright, Chrome, and FFmpeg with ffprobe. These examples use offline WebGL 2 and WebCodecs. Each shot in the camera JSON lists a start time in seconds, yaw and elevation in degrees, zoom, and optional end values.
+
+Render the extended concert with its 32 camera shots. You can substitute a matching full-length 182.720-second WAV for the web mix.
+
+```sh
+python scripts/render_concert.py --template nightfall-extended --audio src/studio/nightfall-extended.mp3 --exposure 0.75 --output Extended.mp4
+```
+
+Render the original two-minute study and export its synthesized WAV with the following command.
 
 ```sh
 python scripts/render_concert.py --output Nightfall.mp4 --wav Nightfall.wav --cameras scripts/nightfall.cameras.json --exposure 1
