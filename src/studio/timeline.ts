@@ -70,7 +70,7 @@ export function timeline(s: Show, index: number, audio?: StudioAudio) {
     .join('');
   return `<div class="tracks">
     <div class="row">${currentCue}${btn('addCue', 'Plus', '', 'Record cue here')}</div>
-    <div class="row">${btn('source', 'AudioWaveform', 'Audio', 'Select audio source')}${btn('loadAudio', 'FileMusic', '', 'Load audio file')}</div>${btn('fx', 'Waves', 'FX' + (s.effects?.length ? ' · ' + s.effects.length : ''), 'Effects timeline (E)', 'fx-track')}</div>
+    <div class="row ly-audio">${btn('source', 'AudioWaveform', 'Audio', 'Select audio source')}${btn('lyrics','ListMusic','Lyrics','Edit lyric timing and accents (V)','ly-shortcut')}${btn('loadAudio', 'FileMusic', '', 'Load audio file')}</div>${btn('fx', 'Waves', 'FX' + (s.effects?.length ? ' · ' + s.effects.length : ''), 'Effects timeline (E)', 'fx-track')}</div>
     <div id="lanes"><div id="ruler" style="--step:${(step * 25) / duration}%">${ticks}${s.timecode?.markers.map((m) => `<i class="sync-flag" style="left:${(m.at * 100) / duration}%;border-top-color:${m.color}" title="${esc(m.name)}"></i>`).join('') ?? ''}${fx ? `<div class="fx-stripe">${fx}</div>` : ''}</div><div class="clips${compact ? ' compact-cues' : ''}">${clips}</div>
     <canvas id="wave" aria-label="Music waveform, drag to seek" title="${gridHint}" data-duration="${duration}" data-offset="${grid.offset}" data-step="${grid.step}"></canvas><div id="head"></div></div>`;
 }

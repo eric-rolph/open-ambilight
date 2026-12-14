@@ -80,6 +80,7 @@ const groups: { name: string; items: Command[] }[] = [
         'P',
         'aim beam intensity group',
       ],
+      ['lyrics', 'ListMusic', 'Lyrics', 'Time words and direct color accents', 'V', 'lrc srt vtt captions script vocal markers ai lighting'],
       ['fx', 'Waves', 'Effects timeline', 'Score and trim simulated effects', 'E', 'fx fog haze lasers pyro'],
     ],
   },
@@ -331,7 +332,7 @@ function phaseGroups(key: Phase) {
       ['03 · Review', 'preflight', 'motorAudit', 'changes', 'packages'],
     ],
     program: [
-      ['01 · Create', 'models', 'conduct', 'assist', 'arc', 'reference'],
+      ['01 · Create', 'models', 'conduct', 'assist', 'arc', 'lyrics', 'reference'],
       ['02 · Refine', 'palettes', 'motion', 'paths', 'balance', 'fx', 'media'],
       ['03 · Rehearse', 'sync', 'timing', 'motorAudit', 'followSpot', 'marks', 'stackEdit', 'setlist', 'changes'],
     ],

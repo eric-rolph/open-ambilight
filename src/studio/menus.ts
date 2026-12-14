@@ -90,6 +90,7 @@ export function music(a: StudioAudio) {
     ${item('concert:who-else', 'Disc3', 'Who Else Did You Tell', 'Eric Rolph · 3:27')}
     </div>
     <h3>Audio for this show</h3>
+    ${item('lyrics', 'ListMusic', 'Lyrics', 'Time the words and score color accents · V')}
     ${item('source:system', 'Monitor', 'Listen to PC or tab audio', 'Choose a playing tab or your entire screen and enable Share audio.')}
     ${item('loadAudio', 'FileMusic', 'Music file', 'Scan an entire song for builds, changes and drops')}
     ${isLauncher() ? item('source:spotify', 'AudioLines', 'Spotify Desktop', 'Only Spotify on this Windows PC') : ''}

@@ -77,6 +77,8 @@ import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
 import { whoElseShow } from './whoElse';
 import { concertPreview } from './concertPreview';
 import { openFxPanel } from './fxPanel';
+import { openLyrics } from './lyricPanel';
+import { scaleLyrics } from './lyrics';
 import { scoreFx } from './fxScore';
 import { PlaybackDesk } from './executorPanel';
 import { detachEdits, trimLibrary, unlinkLayer, selection as layerSelection } from './library';
@@ -272,6 +274,11 @@ function boot(study = false) {
     const saved = localStorage.getItem(projectKey);
     if (saved && !study) {
       const loaded = validateShow(JSON.parse(saved));
+      // Preserve edits in older copies of this demo. An explicit empty
+      // script records a user's choice to clear all of its landmarks.
+      if (concertExample && !loaded.lyrics && loaded.duration === 207.16 &&
+          loaded.name === 'Who Else Did You Tell' && loaded.cues[0].id === 'tell-q1')
+        loaded.lyrics = whoElseShow().lyrics;
       if (pathExample) restoredPathExample = true;
       return loaded;
     }
@@ -1287,6 +1294,10 @@ async function changeSource(source: StudioSource, v?: File | string) {
   } else {
     delete s.beatOffset;
     delete s.beatSha256;
+    if (
+      s.lyrics?.length &&
+      confirm('Remove the existing words and lighting accents for this audio source? Choose Cancel to keep them and fit their timing to the new track.')
+    ) s.lyrics = [];
     if (audio.seekable) fitToTrack(s, audio.duration);
     else audio.setLiveDuration(s.duration);
   }
@@ -1909,6 +1920,7 @@ function editProduction(
     | 'patchStudio'
     | 'balance'
     | 'tour'
+    | 'lyrics'
     | 'fx'
     | 'buildSet'
     | 'packages'
@@ -1972,6 +1984,7 @@ function editProduction(
         ...(s.timecode
           ? { timecode: scaleClock(s.timecode, snapshot.duration / s.duration, snapshot.duration) }
           : {}),
+        lyrics: scaleLyrics(s.lyrics, snapshot.duration / s.duration),
         effects: scaleEffects(s.effects, snapshot.duration / s.duration),
         take: scaleTake(s.take, snapshot.duration / s.duration, snapshot.duration),
       })
@@ -2040,6 +2053,8 @@ function editProduction(
                         ? 'Rig transferred · review the patch and focus before connecting. Undo restores the source.'
                         : task === 'palettes'
                           ? 'Saved palettes with Director cues'
+                          : task === 'lyrics'
+                            ? 'Lyrics and accents saved · Undo restores the previous show'
                           : task === 'fx'
                             ? 'Effects timeline saved · preview only'
                             : task === 'buildSet'
@@ -2261,6 +2276,8 @@ function editProduction(
     }
     return;
   }
+  if (task === 'lyrics' && (!audio.seekable || audio.loading || source?.live || msc || stack))
+    throw Error('Stop the cue stack and live inputs, then choose recorded music or a show clock for lyrics.');
   if (task === 'packages') return openPackages(base, source ? cueAt(base.cues, at) : current, apply);
   graphics.close();
   delete root.dataset.drawer;
@@ -2275,7 +2292,9 @@ function editProduction(
     transport();
     dirty = true;
   };
-  if (task === 'fx') {
+  if (task === 'lyrics') {
+    auditionPlan = openLyrics(base, at, audio, apply, close);
+  } else if (task === 'fx') {
     auditionPlan = openFxPanel(base, at, audio, source?.map, apply, close, frozen);
   } else {
     const initialAt = at;
@@ -2333,6 +2352,7 @@ function assist() {
         ...(s.timecode
           ? { timecode: scaleClock(s.timecode, snapshot.duration / s.duration, snapshot.duration) }
           : {}),
+        lyrics: scaleLyrics(s.lyrics, snapshot.duration / s.duration),
         effects: scaleEffects(s.effects, snapshot.duration / s.duration),
         take: scaleTake(s.take, snapshot.duration / s.duration, snapshot.duration),
         duration: snapshot.duration,
@@ -2464,6 +2484,7 @@ function refine() {
         duration,
         bpm,
         ...(s.timecode ? { timecode: scaleClock(s.timecode, duration / s.duration, duration) } : {}),
+        lyrics: scaleLyrics(s.lyrics, duration / s.duration),
         effects: scaleEffects(s.effects, duration / s.duration),
         take: scaleTake(s.take, duration / s.duration, duration),
       });
@@ -2796,6 +2817,7 @@ async function act(action: string) {
       'balance',
       'stackEdit',
       'setlist',
+      'lyrics',
       'fx',
       'packages',
       'buildSet',
@@ -2963,6 +2985,7 @@ async function act(action: string) {
     case 'patchStudio':
     case 'balance':
     case 'tour':
+    case 'lyrics':
     case 'fx':
     case 'packages':
     case 'buildSet':
@@ -3421,6 +3444,7 @@ async function act(action: string) {
         ...savedTiming(audio, director.map?.offset),
         bpm,
         ...(s.timecode ? { timecode: scaleClock(s.timecode, duration / s.duration, duration) } : {}),
+        lyrics: scaleLyrics(s.lyrics, duration / s.duration),
         effects: scaleEffects(s.effects, duration / s.duration),
         take: scaleTake(s.take, duration / s.duration, duration),
       });
@@ -3991,6 +4015,7 @@ document.addEventListener('keydown', (e) => {
             i: 'timing',
             a: 'arc',
             y: 'sync',
+            v: 'lyrics',
             e: 'fx',
             '?': 'help',
           } as Record<string, string>
