@@ -1,0 +1,21 @@
+[
+  {"time": 0, "yaw": 13, "elevation": 14, "zoom": 0.86, "endYaw": 7, "endElevation": 8, "endZoom": 0.92},
+  {"time": 7.5, "yaw": -24, "elevation": 5, "zoom": 1, "endYaw": -18, "endElevation": 5, "endZoom": 1.04},
+  {"time": 15, "yaw": 0, "elevation": 4, "zoom": 0.96, "endYaw": 0, "endElevation": 4, "endZoom": 1.04},
+  {"time": 22.5, "yaw": 21, "elevation": 8, "zoom": 0.98, "endYaw": 26, "endElevation": 12, "endZoom": 0.94},
+  {"time": 30, "yaw": -11, "elevation": 15, "zoom": 0.89, "endYaw": -4, "endElevation": 11, "endZoom": 0.97},
+  {"time": 37.5, "yaw": -24, "elevation": 4, "zoom": 1.04, "endYaw": -19, "endElevation": 3, "endZoom": 1.08},
+  {"time": 41.25, "yaw": 9, "elevation": 6, "zoom": 1.08, "endYaw": 6, "endElevation": 6, "endZoom": 1.15},
+  {"time": 45, "yaw": 0, "elevation": 4, "zoom": 0.94, "endYaw": 0, "endElevation": 6, "endZoom": 1},
+  {"time": 52.5, "yaw": -18, "elevation": 9, "zoom": 0.95, "endYaw": -24, "endElevation": 12, "endZoom": 0.92},
+  {"time": 56.25, "yaw": 19, "elevation": 4, "zoom": 1.01, "endYaw": 15, "endElevation": 4, "endZoom": 1.06},
+  {"time": 60, "yaw": 4, "elevation": 14, "zoom": 0.9, "endYaw": -3, "endElevation": 10, "endZoom": 0.97},
+  {"time": 67.5, "yaw": -16, "elevation": 4, "zoom": 1.06, "endYaw": -22, "endElevation": 5, "endZoom": 1.02},
+  {"time": 75, "yaw": 21, "elevation": 11, "zoom": 0.96, "endYaw": 10, "endElevation": 14, "endZoom": 0.87},
+  {"time": 90, "yaw": -23, "elevation": 11, "zoom": 0.9, "endYaw": -16, "endElevation": 8, "endZoom": 0.97},
+  {"time": 97.5, "yaw": 20, "elevation": 5, "zoom": 1, "endYaw": 18, "endElevation": 5, "endZoom": 1.04},
+  {"time": 101.25, "yaw": -9, "elevation": 6, "zoom": 1.04, "endYaw": -6, "endElevation": 6, "endZoom": 1.13},
+  {"time": 105, "yaw": 0, "elevation": 4, "zoom": 0.93, "endYaw": 0, "endElevation": 6, "endZoom": 0.99},
+  {"time": 112.5, "yaw": 19, "elevation": 8, "zoom": 0.98, "endYaw": 22, "endElevation": 8, "endZoom": 0.95},
+  {"time": 116.25, "yaw": 0, "elevation": 9, "zoom": 0.99, "endYaw": 0, "endElevation": 11, "endZoom": 0.89}
+]
