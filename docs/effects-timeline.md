@@ -4,6 +4,30 @@ Open [Sky bloom at 00:41](https://eric-rolph.github.io/open-ambilight/?show=effe
 
 At 00:43 a narrow fan and two spark fountains tighten the picture. The stage takes a short breath before the kick returns at 00:45. Plumes mark the first downbeat and a flame accent answers four beats later. At 01:45 the fountains span the deck. Watch the sky and then the paper falling over the apron.
 
+## Rehearse the lasers
+
+**Playback includes flashing lights.** Open the [first fan](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&at=32.5), [green liquid sheet](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&at=46.8), [gold tunnel](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&at=117.2) or [braided return](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&at=121.5). These camera studies open paused. Press Play to judge movement. Switch to Balcony to see how the banks cross.
+
+To edit the [concert show](https://eric-rolph.github.io/open-ambilight/?show=nightfall&at=32.5), press **E** and select a laser clip. The FX editor previews the stock demo wall in context. Existing saves retain their own clip choices.
+
+* **Shape** offers Fan, Cone, Sheet, Wave, Burst, Tunnel, Braid and Liquid. Tunnel rotates a rippled ring, Braid pivots two combs through each other and Liquid folds a thin surface into moving bands.
+* **Spread** positions the projectors along the row. **Opening** changes the width of each scan independently. **Aim down** adjusts the image vertically. **Ray count** accepts 3–24 rays per source. A sheet keeps most of its light in the surface.
+* **Spectrum** spreads hues around the clip swatch. At zero all rays keep the swatch. The studio models bands of colored light, a bright aperture, scattering in haze and the extra light seen along a grazing edge. This is a GPU approximation for design and rehearsal.
+* **Phrasing** changes the relationship to the clip’s beats. Flow keeps the sweep continuous. Beat fold gathers and reopens the fan. Chase moves emphasis along the curve. Trade banks passes the emphasis between the inner and outer projectors. Speed scales the sweep. Phrasing stays on the song tempo until you set speed to zero to freeze the image. Air still moves.
+
+Try this editable sequence in **FX assistant**. Preview the draft, compare with Original and use Apply to keep it.
+
+```text
+fx add laser drop 6
+fx last pattern tunnel
+fx last count 2
+fx last rays 16
+fx last opening 55%
+fx last incline 45%
+fx last spectrum 38%
+fx last phrasing chase
+```
+
 ## Edit the performance
 
 1. Choose **FX** above the stage or press **E**. The overview shows a waveform for available tracks, lighting cues and effect lanes. Click the ruler to seek. Click a clip to see it in progress. Space plays and pauses. A seekable source follows your preview. Cancel restores its previous position and playback state.
@@ -52,7 +76,7 @@ fx last name Tide
 | Set levels | `fx 2 volume 75%`, `fx 2 intensity 60%`, `fx 2 spread 45%` |
 | Organize | `fx 2 name Pickup`, `fx 2 duplicate 55`, `fx last mute`, `fx last unmute`, `fx 1 remove`, `fx clear` |
 
-Use the displayed one-based number or `last`. Numbers follow the clip list, so deleting a clip can renumber the rest. Start accepts elapsed seconds, mm:ss, `current` for the selected cue start, or the first matching section among `intro`, `groove`, `build`, `suspense`, `drop`, `breakdown`, `finale` and `outro`. Supported types are `laser`, `flame`, `spark`, `fog`, `haze`, `jet`, `confetti`, `snow`, `bubbles` and `firework`. Distribution shapes are `fan`, `cone`, `sheet`, `wave` and `burst`.
+Use the displayed one-based number or `last`. Numbers follow the clip list, so deleting a clip can renumber the rest. Start accepts elapsed seconds, mm:ss, `current` for the selected cue start, or the first matching section among `intro`, `groove`, `build`, `suspense`, `drop`, `breakdown`, `finale` and `outro`. Supported types are `laser`, `flame`, `spark`, `fog`, `haze`, `jet`, `confetti`, `snow`, `bubbles` and `firework`. All types support `fan`, `cone`, `sheet`, `wave` and `burst`. Lasers also support `tunnel`, `braid` and `liquid`.
 
 ## What the preview represents
 

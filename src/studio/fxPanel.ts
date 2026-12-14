@@ -10,6 +10,7 @@ import {
   fxKinds,
   patternsFor,
   laserControls,
+  laserPhrases,
   fxLevel,
   makeFx,
   retimeFx,
@@ -349,7 +350,7 @@ export function openFxPanel(
       return;
     }
     const patterns = Object.fromEntries(patternsFor(c.kind).map(p => [p, p[0].toUpperCase() + p.slice(1)]));
-    const values = { ...laserControls, ...c };
+    const values = { ...laserControls, ...c, phrasing: c.phrasing ?? 'flow' };
     const number = (key: keyof EffectClip, name: string, min = 0, max = duration, step = 0.01) =>
       `<label>${name}<input type="number" min="${min}" max="${max}" step="${step}" data-f="${key}" value="${round(+values[key])}"></label>`;
     const slider = (key: keyof EffectClip, name: string, limit = 1) =>
@@ -363,7 +364,7 @@ export function openFxPanel(
   <div class="fx-pairs"><label>Shape<select data-f="pattern">${opts(patterns, c.pattern)}</select></label>${number('count', 'Sources', 1, 32, 1)}</div>
   ${c.kind === 'laser' ? `<h3>Laser image</h3>
   ${slider('opening', 'Opening')}${slider('incline', 'Aim down')}${slider('spectrum', 'Spectrum')}
-  <div class="fx-pairs">${number('rays', 'Ray count', 3, 24, 1)}<p>Zero spectrum keeps the clip color.</p></div>` : ''}
+  <div class="fx-pairs">${number('rays', 'Ray count', 3, 24, 1)}<label>Phrasing<select data-f="phrasing">${opts(laserPhrases, c.phrasing ?? 'flow')}</select></label></div>` : ''}
   <h3>Row center</h3>${slider('x', 'Across')}${slider('y', 'From top')}${slider('depth', 'Upstage')}
   <div class="fx-pairs">${number('seed', 'Variation', 0, 65535, 1)}<label>Effect<select data-f="kind">${opts(fxKinds, c.kind)}</select></label></div>`;
     $('remove').onclick = remove;

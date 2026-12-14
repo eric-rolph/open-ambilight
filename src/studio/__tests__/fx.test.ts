@@ -137,6 +137,20 @@ describe('Visual effects track', () => {
     expect(context).toContain('FX 1 laser');
     expect(context).not.toContain(clip.id);
   });
+  it('round trips editable laser choreography without changing fixture cues', () => {
+    const { s, map } = festival();
+    const show = buildPlan(s, first, [
+      'fx add laser drop 4', 'fx last pattern tunnel', 'fx last rays 16', 'fx last phrasing chase',
+      'fx last spectrum 55%', 'fx last opening 43%', 'fx last incline 38%',
+    ].join('\n'), map).show;
+    expect(validateShow(JSON.parse(JSON.stringify(show))).effects?.[0]).toMatchObject({
+      pattern: 'tunnel', rays: 16, phrasing: 'chase', spectrum: .55, opening: .43, incline: .38,
+    });
+    expect(show.cues).toEqual(s.cues);
+    for (const bad of ['rays 2', 'rays 25', 'rays 3.5', 'phrasing unknown', 'spectrum 101%', 'incline -1%'])
+      expect(() => buildPlan(show, first, 'fx last ' + bad)).toThrow();
+    expect(() => buildPlan(s, first, 'fx add snow current 4\nfx last pattern braid')).toThrow();
+  });
   it('supports multiple edits to generated clips, including timing and cut', () => {
     const { s } = festival();
     const plan = buildPlan(

@@ -740,6 +740,10 @@ export function whoElseShow(): Show {
       y,
       speed,
       spread: count === 1 ? 0.92 : 0.68,
+      opening: count === 1 ? .86 : .65,
+      phrasing: pattern === 'braid' ? 'trade' : pattern === 'wave' ? 'chase' : pattern === 'fan' ? 'fold' : 'flow',
+      spectrum: n === 88 ? .92 : n >= 84 ? .22 : .08,
+      rays: pattern === 'tunnel' ? 16 : count > 2 ? 8 : 11,
       intensity: 0.88,
       volume: 0.84,
       depth: y > 0.65 ? 0.52 : 0.78,
@@ -752,7 +756,7 @@ export function whoElseShow(): Show {
   laser('First question', 28, 8, aqua, 'fan', 2, 0.28, 0.94);
   laser('Second question', 32, 8, pink, 'sheet', 3, 0.74, 0.78);
   laser('Chopped reply', 36, 12, amber, 'wave', 3, 0.35, 1.23);
-  laser('Echo chamber', 40, 12, citron, 'cone', 2, 0.69, 1.15);
+  laser('Echo chamber', 40, 12, citron, 'tunnel', 2, 0.69, 1.15);
   fx('Smoke · on the lyric', 'fog', 95.42, bar(56), ice, {
     volume: 0.83,
     intensity: 0.72,
@@ -761,20 +765,20 @@ export function whoElseShow(): Show {
   });
   laser('The wire', 55, 3.5, scarlet, 'sheet', 1, 0.44, 0.4);
   laser('Intercept', 56, 12, blue, 'fan', 4, 0.25, 0.97);
-  laser('Transfer', 60, 8, aqua, 'sheet', 2, 0.72, 1.26);
+  laser('Transfer', 60, 8, aqua, 'liquid', 2, 0.72, 1.26);
   laser('Scan', 74, 8, pink, 'sheet', 2, 0.38, 0.6);
   laser('Chop', 76, 13, amber, 'wave', 3, 0.74, 1.3);
   laser('Bass line', 80, 8, scarlet, 'sheet', 1, 0.4, 0.52);
   laser('Acceleration', 82, 7, citron, 'fan', 2, 0.6, 1.4);
-  laser('Breach · high', 84, 16, aqua, 'fan', 4, 0.24, 1.1);
+  laser('Breach · high', 84, 16, aqua, 'braid', 4, 0.24, 1.1);
   laser('Breach · low', 84, 8, pink, 'sheet', 2, 0.78, 0.84);
-  laser('Spectrum', 88, 12, citron, 'cone', 3, 0.35, 1.12);
+  laser('Spectrum', 88, 12, citron, 'tunnel', 3, 0.35, 1.12);
   laser('Shared · high', 92, 8, amber, 'wave', 3, 0.27, 1.16);
   laser('Shared · low', 92, 12, aqua, 'sheet', 2, 0.73, 0.87);
   laser('All sides', 96, 9, pink, 'fan', 4, 0.44, 1.24);
   laser('Final answer', 100, 8, citron, 'sheet', 4, 0.24, 0.93);
   laser('Final answer · reflection', 100, 12, pink, 'fan', 3, 0.74, 0.88);
-  laser('Ripple', 104, 8, aqua, 'wave', 3, 0.39, 1.06);
+  laser('Ripple', 104, 8, aqua, 'liquid', 3, 0.39, 1.06);
   fx('Residual mist', 'fog', 197.8, 205.8, mint, { volume: 0.54, intensity: 0.5, fadeIn: 1.8, fadeOut: 3.2 });
   return validateShow({
     ...show,

@@ -3,7 +3,7 @@ import { visibleColors } from './arcColor';
 import type { SongMap, Scene } from './songScan';
 import { section, inks } from './revision';
 import { sceneNames } from './score';
-import { type EffectClip, type EffectKind, fxKinds, patternsFor, makeFx, validateEffects } from './fx';
+import { type EffectClip, type EffectKind, fxKinds, laserPhrases, patternsFor, makeFx, validateEffects } from './fx';
 
 export const fxStyles = { festival: 'Festival', club: 'Laser club', cinema: 'Cinema', winter: 'Winter' };
 export type FxStyle = keyof typeof fxStyles;
@@ -84,9 +84,11 @@ export function scoreFx(show: Show, style: FxStyle, map?: SongMap) {
       });
     } else if (hit) {
       if (style === 'club') {
-        add('laser', 'Crossing planes', 0, 32, { pattern: 'sheet', count: 6, color: s.accent });
+        add('laser', 'Crossing planes', 0, 32, { pattern: alternate ? 'liquid' : 'sheet', count: 4, color: s.accent,
+          spectrum: finale ? .68 : .18, phrasing: 'trade', rays: 9 });
         add('jet', 'White accent', 0, 3);
-        add('laser', 'Answer', 8, 12, { pattern: 'wave', count: 2, color: '#a2ff5c', depth: 0.32 });
+        add('laser', 'Answer', 8, 12, { pattern: 'braid', count: 2, color: '#a2ff5c', depth: 0.32,
+          phrasing: 'chase', rays: 12, spectrum: .22 });
       } else if (style === 'cinema') {
         add('spark', 'Golden arc', 0, 9, { count: 5, speed: 0.75 });
         if (finale) add('firework', 'Curtain call', 4, 7, { color: '#ffe3a3' });
@@ -100,8 +102,9 @@ export function scoreFx(show: Show, style: FxStyle, map?: SongMap) {
         );
         add('laser', alternate ? 'Folding fans' : 'Ceiling sweep', 0, 24, {
           color: alternate ? '#39ffe4' : '#65eaff',
-          pattern: alternate ? 'fan' : 'wave',
-          count: 4,
+          pattern: finale ? 'braid' : alternate ? 'fan' : 'wave',
+          phrasing: finale ? 'trade' : alternate ? 'fold' : 'chase',
+          spectrum: finale ? .78 : .16, rays: 9, count: 4,
         });
         if (finale) {
           add('firework', 'Sky bloom', 4, 6, { count: 3, color: '#ffae54' });
@@ -111,7 +114,8 @@ export function scoreFx(show: Show, style: FxStyle, map?: SongMap) {
     } else if (lift) {
       add(style === 'cinema' ? 'fog' : 'laser', 'Gather', 0, 64, {
         color: s.accent,
-        pattern: 'cone',
+        pattern: style === 'club' ? 'tunnel' : 'cone',
+        ...(style === 'cinema' ? {} : { spectrum: .15, opening: .48 }),
         count: 3,
         spread: 0.54,
         speed: 1.4,
@@ -190,6 +194,8 @@ export function fxCommand(show: Show, line: string, index: number, map?: SongMap
       c.color = Object.hasOwn(inks, arg.toLowerCase()) ? inks[arg.toLowerCase()] : arg;
     else if (key === 'pattern' && patternsFor(c.kind).includes(arg))
       c.pattern = arg as EffectClip['pattern'];
+    else if (c.kind === 'laser' && key === 'phrasing' && Object.hasOwn(laserPhrases, arg))
+      c.phrasing = arg as keyof typeof laserPhrases;
     else if (c.kind === 'laser' && key === 'rays' && /^\d+$/.test(arg)) c.rays = +arg;
     else if (c.kind === 'laser' && (key === 'opening' || key === 'incline' || key === 'spectrum') &&
       /^\d+(\.\d+)?%$/.test(arg)) c[key] = parseFloat(arg) / 100;

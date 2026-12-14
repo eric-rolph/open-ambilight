@@ -370,6 +370,7 @@ function boot(study = false) {
       },
       groups,
     );
+    if (originalExample) rig.effects = scoreFx(rig, 'festival', map).filter(f => f.kind === 'laser');
     if (pathExample) return validateShow(festivalPaths(rig));
     if (beamExample) {
       const demo = packageDemo(rig);
@@ -1961,7 +1962,14 @@ function assistantStage(now: number, t: number) {
   });
   // Isolation is a display filter on the private rehearsal frame.
   if (previewHeads) for (const [id, color] of f.rgb) if (!previewHeads.has(id)) color.fill(0);
-  scene.render(show, f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0);
+  if (dialog.classList.contains('fx-editor') && graphics.wall !== 'off' && graphics.hasWall() &&
+    !isolatedStep && !blackout && !previewHeads && !media.active && !dmx.connected && !strip.connected)
+    demoWall.attach(show, at, graphics.wall === 'full');
+  try {
+    scene.render(show, f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0);
+  } finally {
+    demoWall.detach();
+  }
   if (dialog.classList.contains('rf-dialog')) readReferencePreview(show, at, blackout);
   if (dialog.classList.contains('fp-dialog')) readPathProbe(f, blackout, scene.gpu.active);
   if (fixture >= 0 && dialog.classList.contains('mk-dialog')) readMarkProbe(show, fixture, f, blackout);

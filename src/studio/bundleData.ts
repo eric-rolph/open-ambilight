@@ -302,7 +302,8 @@ function checkEffects(clips: EffectClip[], duration: number) {
   for (const clip of clips)
     fields(
       clip,
-      'id name kind start duration fadeIn fadeOut intensity volume spread speed color x y depth count enabled pattern seed',
+      'id name kind start duration fadeIn fadeOut intensity volume spread speed color x y depth count enabled pattern seed ' +
+      'rays opening incline spectrum phrasing',
     );
 }
 

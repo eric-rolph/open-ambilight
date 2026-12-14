@@ -159,16 +159,16 @@ function atmosphere() {
     clips.push({ ...clip, id: 'night-fx-' + n, name, color, seed: n * 107, ...props });
   };
   add('haze', 'Twilight', 0, 32, '#7089ff', { intensity: 0.22 });
-  add('laser', 'Draw in', 48, 15.5, '#ffc471', { count: 2, pattern: 'cone', fadeIn: 3 });
-  add('laser', 'First fan', 64, 16, '#37ffef', { spread: 0.74, volume: 0.85 });
-  add('laser', 'Jade mirror', 96, 12, '#10fca2', { pattern: 'sheet', count: 2, speed: 0.58 });
-  add('laser', 'Crossing violet', 128, 24, '#af62ff', { pattern: 'wave', count: 3 });
+  add('laser', 'Draw in', 48, 15.5, '#ffc471', { count: 2, pattern: 'cone', fadeIn: 3, opening: .42, spectrum: .11, rays: 9 });
+  add('laser', 'First fan', 64, 16, '#37ffef', { spread: 0.74, volume: 0.85, phrasing: 'fold', spectrum: .22, rays: 9, opening: .72 });
+  add('laser', 'Jade mirror', 96, 12, '#10fca2', { pattern: 'liquid', count: 2, speed: 0.58, rays: 14, spectrum: .17, opening: .55 });
+  add('laser', 'Crossing violet', 128, 24, '#af62ff', { pattern: 'wave', count: 3, phrasing: 'chase', rays: 11, spectrum: .30, opening: .62 });
   add('fog', 'Piano mist', 192, 27, '#819bff', { count: 2, fadeIn: 2, fadeOut: 5, intensity: 0.46 });
-  add('laser', 'Golden thread', 240, 15.5, '#ffbc54', { pattern: 'cone', count: 2, fadeIn: 4 });
+  add('laser', 'Golden thread', 240, 15.5, '#ffbc54', { pattern: 'tunnel', count: 2, fadeIn: 4, rays: 17, spectrum: .22, opening: .47 });
   add('jet', 'Lift', 256, 3, '#ffbc98', { count: 4, volume: 0.78 });
-  add('laser', 'Coral wings', 256, 16, '#ff447f', { pattern: 'fan', count: 4, volume: 0.85 });
-  add('laser', 'Counter sweep', 288, 14, '#67ffdb', { pattern: 'sheet', count: 3 });
-  add('laser', 'Last return', 320, 16, '#65faff', { pattern: 'wave', count: 5, speed: 0.7 });
+  add('laser', 'Coral wings', 256, 16, '#ff447f', { pattern: 'braid', count: 4, phrasing: 'trade', volume: 0.85, rays: 10, opening: .63, spectrum: .28 });
+  add('laser', 'Counter sweep', 288, 14, '#67ffdb', { pattern: 'sheet', count: 3, spectrum: .14, incline: .45 });
+  add('laser', 'Last return', 320, 16, '#65faff', { pattern: 'fan', count: 5, speed: 0.7, phrasing: 'trade', rays: 8, opening: .93, spectrum: .95, incline: .57 });
   add('confetti', 'Gold dust', 336, 16, '#ffd594', { intensity: 0.76, fadeOut: 3 });
   return clips;
 }

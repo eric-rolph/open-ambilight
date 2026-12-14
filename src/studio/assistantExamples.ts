@@ -196,6 +196,8 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
       ['Winter scene', 'fx score winter'],
       ['Cinematic air', 'fx score cinema'],
       ['Teal fan', 'fx add laser current 1\nfx last color #52ffdf\nfx last pattern fan'],
+      ['Spectral tunnel', 'fx add laser current 6\nfx last pattern tunnel\nfx last rays 16\nfx last spectrum 60%\nfx last phrasing chase'],
+      ['Liquid sky', 'fx add laser current 6\nfx last pattern liquid\nfx last count 2\nfx last color #16ff93\nfx last opening 66%'],
       ['Gold spark', 'fx add spark current 1\nfx last intensity 65%'],
     ],
     Desk: [

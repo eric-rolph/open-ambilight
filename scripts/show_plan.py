@@ -179,22 +179,30 @@ def _fx_rules(text, wants):
         if wants(words) and not wants("do not " + action + "|don't " + action):
             result.append((prefix + action, "fx N " + action))
     swatches = list(dict.fromkeys(re.findall(r"(?<!\w)" + COLOR + r"\b", text))) if not wants("layers?") else []
+    laser = not kinds or "laser" in kinds
+    shapes = "fan|cone|sheet|wave|burst" + ("|tunnel|braid|liquid" if laser else "")
+    extra = ("rays", "spectrum", "opening", "incline", "phrasing") if laser else ()
     for prop in ("start", "duration", "fadein", "fadeout", "speed", "count", "seed",
-                 "x", "y", "depth", "intensity", "volume", "spread", "color", "pattern", "name"):
+                 "x", "y", "depth", "intensity", "volume", "spread", "color", "pattern", "name", *extra):
         aliases = {"fadein": "fade in", "fadeout": "fade out", "color": "colour|#[0-9a-f]{6}",
-                   "name": "rename", "pattern": "fan|cone|sheet|wave|burst"}
+                   "name": "rename", "pattern": shapes, "incline": "aim down", "rays": "ray count",
+                   "phrasing": "flow|fold|chase|trade"}
         if not wants(prop + "|" + aliases.get(prop, prop)) and not (prop == "color" and swatches):
             continue
         if prop in ("start", "duration") and adding and not (numbers or wants("last")):
             continue
         fmt, example = NUMBER, "NUMBER"
-        if prop in ("x", "y", "depth", "intensity", "volume", "spread"):
+        if prop in ("x", "y", "depth", "intensity", "volume", "spread", "opening", "spectrum", "incline"):
             fmt, example = NUMBER + "%", "PERCENT%"
         elif prop == "color":
             fmt = choices(*swatches) if swatches else COLOR
             example = "|".join(swatches) if swatches else "#RRGGBB"
         elif prop == "pattern":
-            fmt, example = "(fan|cone|sheet|wave|burst)", "fan|cone|sheet|wave|burst"
+            fmt, example = "(" + shapes + ")", shapes
+        elif prop == "rays":
+            fmt, example = "([3-9]|1[0-9]|2[0-4])", "3..24"
+        elif prop == "phrasing":
+            fmt, example = "(flow|fold|chase|trade)", "flow|fold|chase|trade"
         elif prop == "name":
             fmt, example = LABEL, "LABEL"
         elif prop == "duration":

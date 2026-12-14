@@ -67,9 +67,10 @@ check = """() => {
         unlit.push(frame({pattern,controls,color:'#000000'}),frame({pattern,controls,depth:0}));
         if (frame({pattern,controls,haze:0}).hash!==dry.hash) throw Error('Dry room emitted light');
     }
+    const gestures=['flow','fold','chase','trade'].map(phrasing=>frame({time:2.25,controls:{phrasing}}));
     const replay=frame();
     renderer.destroy();out.destroy();scene.destroy();gl.deleteTexture(noise);
-    return {patterns,variations,dry,cloudOnly,remote,unlit,replay};
+    return {patterns,gestures,variations,dry,cloudOnly,remote,unlit,replay};
 }"""
 
 root = Path(__file__).resolve().parents[1]
@@ -80,6 +81,7 @@ with sync_playwright() as pw:
     page.add_script_tag(content=script)
     result = page.evaluate(check)
     patterns, dry = result['patterns'], result['dry']
+    assert len({p['hash'] for p in result['gestures']}) == 4, result
     assert len({p['hash'] for p in patterns}) == 8, result
     assert len({p['hash'] for p in [patterns[0], *result['variations']]}) == 5, result
     assert all(p['lit'] > dry['lit'] > 0 for p in patterns), result

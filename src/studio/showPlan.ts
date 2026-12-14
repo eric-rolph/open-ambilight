@@ -1132,6 +1132,8 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
           number(c.intensity * 100) +
           '% ' +
           c.color +
+          (c.kind === 'laser' ? ' ' + c.pattern + ' ' + (c.phrasing ?? 'flow') +
+            ' rays ' + (c.rays ?? 13) + ' spectrum ' + number(100 * (c.spectrum ?? 0)) + '%' : '') +
           (c.enabled ? '' : ' muted'),
       );
   }

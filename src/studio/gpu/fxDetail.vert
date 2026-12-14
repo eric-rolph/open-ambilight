@@ -46,6 +46,7 @@ void spot(vec3 p,vec2 quad,vec2 radius,float spin) {
 // Emit the same curve twice, as a continuous swept surface and as discrete
 // dwell points. Both representations share the same apex, pose and clock.
 uniform vec4 uScan[LASER_MAX]; // rays, opening, down, spectrum
+uniform vec2 uPhrase[LASER_MAX]; // articulation and musical beats, independent of sweep speed
 out vec3 scanTint;
 const float tau=6.28318530718;
 
@@ -89,6 +90,8 @@ void laser(int id,vec2 quad) {
     int pat=int(layoutFx.x);
     vec4 scan=uScan[gl_InstanceID];
     float row=layoutFx.y, amount=motion.z;
+    int gesture=int(uPhrase[gl_InstanceID].x);
+    float clockBeat=uPhrase[gl_InstanceID].y;
     float beat=motion.x*uTempo;
     float cycle=beat*(tau/16.);
     float offset=layoutFx.z*tau;
@@ -98,7 +101,9 @@ void laser(int id,vec2 quad) {
     float wave=sin(drift);
     float counter=cos(2.*drift);
     float pose=.5+.5*counter;
-    float pulse=pow(.5+.5*cos(beat*tau),3.);
+    float pulse=pow(.5+.5*cos(clockBeat*tau),3.);
+    float bar=clockBeat*tau*.25;
+    float trade=.5+.5*cos(bar+abs(row)*3.14159265);
     float width=(.042+.74*scan.y)*(.64+.36*pose);
     float hand=row>0.?-1.:1.;
     float roll=hand*((.29+.42*wave)+.09*sin(2.*cycle+offset));
@@ -128,6 +133,16 @@ void laser(int id,vec2 quad) {
         roll=-row*.19+hand*.15*sin(2.*cycle);
         width*=1.13;
     }
+    if(gesture==1) {
+        // Open into the accent, then gather over the following beat.
+        float open=.5+.5*cos(bar*2.-.62*sin(bar*2.));
+        width*=.48+.52*open;
+        roll+=hand*.15*(1.-open);
+    }
+    if(gesture==3) {
+        width*=.52+.48*trade;
+        sweep+=hand*.17*(1.-trade);
+    }
     vec3 axis=normalize(vec3(sweep,y,-1.));
     vec3 R=normalize(vec3(1.,0.,sweep));
     vec3 U=cross(R,axis);
@@ -137,6 +152,7 @@ void laser(int id,vec2 quad) {
     float reach=max(uSize.x,max(1.36*uSize.z,uSize.y*2.2))*(.52+.96*amount);
     vec3 toEye=normalize(uEye-source.xyz);
     power=tint;
+    if(gesture==3)power.w*=.11+.89*trade;
     info=vec3(4.,cycle,0.);
     if(id==48) {
         info.x=11.;
@@ -164,7 +180,7 @@ void laser(int id,vec2 quad) {
         world=source.xyz+dir*reach*s;
         gl_Position=uVP*vec4(world,1.);
         uv=vec2(u*s,s);
-        info=vec3(ring?12.:10.,phase,steps);
+        info=vec3(ring?12.:10.,gesture==2?bar:phase,steps);
         scanTint=s*spectrum(tint.rgb,scan.w*(ring?.49*cos(tau*u+phase):(u-.5)));
         power.w*=pat==0?.018:pat==3?.042:pat==5?.28:1.;
         return;
@@ -185,6 +201,10 @@ void laser(int id,vec2 quad) {
     if(pat==2||pat==7)dwell*=n==0||float(n)==steps-1.?.69:.04+.26*pow(runner,5.);
     if(pat==1)dwell*=.04+.14*pow(runner,6.);
     if(pat==5)dwell*=.48+.52*sq(cos(tau*u*2.+cycle*3.));
+    if(gesture==2) {
+        float travel=pow(.5+.5*cos(tau*u*2.-bar*2.),4.);
+        dwell*=.19+1.06*travel;
+    }
     float tintPhase=ring?.49*cos(tau*u+phase):u-.5;
     power.rgb=spectrum(tint.rgb,scan.w*tintPhase);
     power.w*=dwell*dwell*(.85+.15*pulse)*min(1.,16./steps);

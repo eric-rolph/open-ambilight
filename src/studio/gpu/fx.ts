@@ -26,6 +26,7 @@ const kind = {
   bubbles: 9,
 };
 const pattern = { fan: 0, cone: 1, sheet: 2, wave: 3, burst: 4, tunnel: 5, braid: 6, liquid: 7 };
+const phrasing = { flow: 0, fold: 1, chase: 2, trade: 3 };
 const maxQuads = 384;
 const limits = [8, 48, 48, 64];
 const offsets = limits.map((_, i) => limits.slice(0, i).reduce((sum, n) => sum + n, 0));
@@ -33,6 +34,7 @@ const budget = [4096, 6144, 12288, 18432];
 const lane = (k: number) => (k < 2 ? 0 : k < 4 ? 1 : k === 4 ? 2 : 3);
 
 export class FxPlan {
+  readonly phrases = new Float32Array(limits[2] * 2);
   readonly scans = new Float32Array(limits[2] * 4);
   readonly data = new Float32Array((offsets[3] + limits[3]) * fxStride);
   readonly counts = new Uint16Array(4);
@@ -83,6 +85,8 @@ export class FxPlan {
         const row = count > 1 ? (2 * i) / (count - 1) - 1 : 0;
         if (group === 2) {
           const base = (this.counts[group] + i) * 4;
+          this.phrases[base / 2] = phrasing[f.phrasing ?? 'flow'];
+          this.phrases[base / 2 + 1] = f.speed ? (t * show.bpm / 60) % 16 : 0;
           this.scans[base] = f.rays ?? laserControls.rays;
           this.scans[base + 1] = f.opening ?? laserControls.opening;
           this.scans[base + 2] = f.incline ?? laserControls.incline;
@@ -188,7 +192,10 @@ export class FxRenderer {
     pass.texture('uNoise', 6, noise);
     pass.float('uScale', scale);
     if (fine) {
-      if (plan.counts[2]) gl.uniform4fv(pass.u('uScan[0]'), plan.scans, 0, plan.counts[2] * 4);
+      if (plan.counts[2]) {
+        gl.uniform4fv(pass.u('uScan[0]'), plan.scans, 0, plan.counts[2] * 4);
+        gl.uniform2fv(pass.u('uPhrase[0]'), plan.phrases, 0, plan.counts[2] * 2);
+      }
       pass.float('uHaze', haze);
       pass.float('uAirTime', this.time);
       pass.float('uTempo', show.bpm / 60);

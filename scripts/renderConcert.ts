@@ -1,6 +1,7 @@
 /** Off-screen Studio timeline preview. Called only by render_concert.py. */
 import { Stage } from '../src/studio/stage';
 import { DemoWall } from '../src/walls/demo';
+import { scoreFx } from '../src/studio/fxScore';
 import { ShowEngine } from '../src/studio/engine';
 import { PlaybackRack } from '../src/studio/executorRuntime';
 import { cueAt, validateShow, type Show } from '../src/studio/model';
@@ -99,6 +100,7 @@ function nightfallShow() {
   const score = musicScore('prism', 0, rig.bpm, map.moments, groups);
   rig.name = 'Nightfall';
   rig.cues = stageMap(map, score, { ...initialDirection, rainbow: 'finale', framing: 'rig' }, groups);
+  rig.effects = scoreFx(rig, 'festival', map).filter(f => f.kind === 'laser');
   return rig;
 }
 
