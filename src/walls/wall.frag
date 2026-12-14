@@ -4,7 +4,7 @@ flat in int face;
 layout(location=1) out vec4 geometry;
 #endif
 layout(location=0) out vec4 base;
-uniform float seconds, amount, detail, gain, sourceMix, mediaAspect;
+uniform float beats, seconds, amount, detail, gain, sourceMix, mediaAspect;
 uniform int look, maskMode, mesh, composite, fitMode;
 uniform vec4 photo; // age, random seed, type and gain
 uniform vec3 ink, flare, stems;
@@ -172,10 +172,186 @@ vec3 aurora(vec2 p,float t,vec3 m) {
     float h=terrain(vec2(p.x*3.+t*.045,8.))*.44-.51;
     return mix(c,ink*.038,smoothstep(-.003,.003,h-p.y));
 }
+// Pattern motion runs on the source beat clock. Use a pixel footprint in
+// picture heights so highlights survive in the wide shot and thin out up close.
+float stroke(float d,float width,float px){
+    return 1.-smoothstep(max(0.,width-px),width+px,abs(d));
+}
+float stripe(float x){return abs(fract(x+.5)-.5);}
+vec3 hot(vec3 tint){return mix(tint,vec3(1.),.78);}
+vec3 silk(vec2 p,float t,vec3 m,float px){
+    // A luminous thread separates into independent harmonic traces.
+    float breath=sin(t*tau/16.);
+    float x=p.x, span=.07+.16*detail+.045*breath+.09*m.y;
+    vec3 c=vec3(0.);
+    for(int i=0;i<16;i++){
+        float v=float(i)/15.;
+        float u=v-.5;
+        float phase=x*(3.4+2.2*detail)+t*tau/12.+u*(1.8+1.4*breath);
+        float y=span*sin(phase)+.083*sin(x*7.4-t*tau/8.+u*4.)+u*.16;
+        float d=abs(p.y-y);
+        float wave=.5+.5*cos(x*4.-t*tau/4.+v*3.);
+        vec3 hue=mix(ink,flare,smoothstep(.1,.9,v+.28*sin(phase)));
+        float filament=stroke(d,.0026,px)*min(1.,.004/px);
+        c+=hue*((.13+.7*wave*wave)*filament+.07*exp(-d*43.));
+        float head=stripe(.36*x-t/8.+v*.05);
+        c+=hot(hue)*(.55+m.z)*exp(-head*32.)*filament;
+    }
+    return c*(.8+.25*m.x);
+}
+vec3 battens(vec2 p,float t,vec3 m,float px){
+    // Eight mirrored pairs. Chase from the wings, gather at the centre,
+    // then fan back out. Split the bars into dimmable LED cells.
+    float q=abs(p.x)*8.;
+    float id=floor(q), x=(fract(q)-.5)/8.;
+    float wing=.5-.5*cos(t*tau/8.);
+    float chase=exp(-abs(id-7.*wing)*1.05);
+    float phase=t*tau/4.-id*.69;
+    float body=.5+.5*cos(phase);
+    float h=.04+.15*body+.22*chase+.05*m.y+.08*m.x;
+    float y=abs(p.y);
+    float cells=8.+16.*detail;
+    float cut=1.-.86*stroke(stripe(p.y*cells)/cells,.003,px);
+    float edge=stroke(x,.009+.026*chase+.009*m.x,px);
+    float lineY=stroke(y,h,px);
+    vec3 hue=mix(ink,flare,.1+.9*chase);
+    vec3 c=hue*(.22+.66*body+.75*chase)*edge*lineY*cut;
+    c+=hot(hue)*stroke(y-h,.007,px)*stroke(x,.038,px);
+    c+=flare*stroke(abs(x)-.052,.002,px)*(.2+.5*body)*lineY;
+    c+=hue*(.13+.5*chase)*exp(-54.*abs(x)-24.*max(0.,y-h));
+    return c;
+}
+vec3 slipstream(vec2 p,float t,vec3 m,float px){
+    // An articulated V opens from a dark centre. A hot leading edge
+    // pulls a train of shorter echoes across each wing.
+    vec2 q=abs(p);
+    float open=.5-.5*cos(t*tau/16.);
+    // Four phrases. Open the chevrons, fold their direction, split
+    // the wings into staggered slices, and close them back together.
+    float phrase=mod(abs(t),64.);
+    float fold=smoothstep(14.,16.,phrase)-smoothstep(46.,48.,phrase);
+    float split=smoothstep(30.,32.,phrase)-smoothstep(45.,48.,phrase);
+    float pitch=(.34+.34*open+.16*m.y)*(1.-2.*fold);
+    float x=q.x-(q.y-.24)*pitch;
+    float rate=2.+floor(3.*detail);
+    float bank=floor(q.y*8.);
+    float u=x*rate-t*.5-.16*m.x+split*(.5*mod(bank,2.)+.09*sin(t*1.57+bank));
+    float id=floor(u);
+    float d=fract(u);
+    float edge=(d-.38)/rate;
+    float major=mod(id,3.)<.5?1.:0.;
+    float w=min(.33/rate,.029+.026*major+.022*m.x);
+    vec3 hue=mix(ink,flare,.15+.8*major);
+    float seam=1.-stroke(p.y,.009+.024*open,px);
+    float aperture=smoothstep(.014,.075,q.x-.07*open);
+    float cut=stroke(edge,w,px);
+    vec3 c=hue*cut*(.75+.38*major+.25*m.y);
+    c+=hot(hue)*stroke(edge-w,.006,px);
+    c+=hue*stroke(edge-min(.105,.51/rate),.005,px)*(.6+.4*m.z);
+    c+=hue*.30*exp(-30.*max(0.,abs(edge)-w));
+    float tracer=abs(q.y-(.05+.38*open));
+    c+=hot(flare)*stroke(tracer,.003,px)*(.22+.7*cut);
+    return c*seam*aperture*(1.-split*stroke(stripe(q.y*8.)/8.,.006,px));
+}
+vec3 rotor(vec2 p,float t,vec3 m,float px){
+    // Two counter-rotating layers of louvers and a black circular iris.
+    float r=length(p), a=atan(p.y,p.x+.00001)/tau;
+    float fan=8.+4.*floor(3.*detail);
+    float pupil=.13+.045*sin(t*tau/8.)+.08*m.x;
+    float unwind=.5-.5*cos(t*tau/64.);
+    float rotate=.32*sin(t*tau/64.)+.022*sin(t*tau/8.);
+    float u=(a+rotate+.18*r*(1.-2.*unwind))*fan;
+    float d=stripe(u)*tau*r/fan;
+    float open=.5+.5*cos(t*tau/8.);
+    float width=r*(.04+.076*open+.036*m.y);
+    float tip=.38+.065*cos(3.*(a-rotate)*tau+t*.31)+.035*m.z;
+    float band=smoothstep(pupil,pupil+.08,r)*(1.-smoothstep(tip,tip+px*2.,r));
+    vec3 hue=mix(ink,flare,.5+.5*cos((a+rotate)*tau*4.+t*tau/8.));
+    vec3 c=band*(hue*stroke(d,width,px)+hot(hue)*stroke(d-width,.003,px));
+    float rings=stripe((r-pupil)*5.-t*.5);
+    float outer=stripe((a-rotate*.8-.13*r)*fan*2.);
+    c+=mix(ink,flare,.6)*smoothstep(tip,tip+.05,r)*
+        (stroke(outer,.07,px*fan*.5)+.62*stroke(rings,.035,px*5.));
+    c+=hot(flare)*stroke(r-pupil,.007,px)+flare*.38*exp(-45.*abs(r-pupil));
+    c+=hue*.21*exp(-25.*abs(r-tip));
+    return c;
+}
+vec3 blades(vec2 p,float t,vec3 m,float px){
+    // Fold a pair of raked shutters into an X. Each face carries its
+    // own incandescent edge and a trail of fine parallel cuts.
+    float fold=sin(t*tau/16.);
+    float phrase=mod(abs(t),64.);
+    float swap=smoothstep(14.,16.,phrase)-smoothstep(46.,48.,phrase);
+    float fan=smoothstep(30.,32.,phrase)-smoothstep(58.,60.,phrase);
+    vec2 q=vec2(abs(p.x),p.y);
+    q.y=mix(q.y,abs(q.y),swap);
+    q.x=mix(q.x,abs(q.x-.5)+.25,fan);
+    vec3 c=vec3(0.);
+    for(int i=0;i<2;i++){
+        float side=i==0?1.:-1.;
+        float travel=q.x+.24*fold;
+        float skew=.76+.34*fold+.1*m.y;
+        float axis=travel+side*q.y*skew;
+        float stepper=axis*(1.4+.7*detail)-t*.25-.09*m.x;
+        float d=fract(stepper+.5)-.5;
+        float level=.5+.5*sin((side*q.y+q.x)*5.+t*tau/4.);
+        float width=.06+.13*level+.06*m.x;
+        float cap=smoothstep(.035,.22,q.x+side*q.y*.55+.04);
+        float solid=stroke(d,width,px*2.);
+        vec3 hue=mix(ink,flare,.13+.75*level);
+        float blaze=stroke(d-width,.018,px*2.);
+        float comb=stroke(stripe((d+.32)*16.),.09,px*28.)*stroke(d+.32,.1,px*2.);
+        c+=cap*(hue*(solid*(.42+.64*level)+.48*comb+.26*exp(-13.*abs(d-width)))+hot(hue)*blaze);
+    }
+    return c;
+}
+vec3 prism(vec2 p,float t,vec3 m,float px){
+    // Nested facets split into a spectrum. The four corner vanishing
+    // points move together, keeping the central silhouette legible.
+    float cycle=.5-.5*cos(t*tau/16.);
+    vec2 q=abs(p);
+    q=abs(turn(.82*cycle)*q);
+    float s=q.x+.78*q.y;
+    float r=max(q.x,q.y);
+    float dist=mix(s,1.21*r,.32+.28*sin(t*tau/8.));
+    float k=3.+floor(detail*4.);
+    float u=dist*k-t*.5-.16*m.x;
+    float edge=stripe(u)/k;
+    float facet=.5+.5*cos(9.*(q.x-q.y)+t*tau/4.);
+    vec3 spectrum=.5+.5*cos(tau*(dist*.84-t/16.+vec3(0.,.66,.33)));
+    vec3 hue=mix(mix(ink,flare,facet),spectrum*spectrum,.66);
+    float w=.011+.029*facet+.014*m.y;
+    vec3 c=hue*(1.32*stroke(edge,w,px)+.45*exp(-edge*29.));
+    c+=hot(hue)*stroke(edge-w,.004,px)*(.42+.68*facet);
+    c+=hue*.75*stroke(stripe(u-.37)/k,.004,px);
+    return c*smoothstep(.03,.13,dist);
+}
 vec3 flashLight(vec2 p) {
     float age=photo.x,seed=photo.y;
     vec3 cold=vec3(.84,.94,1.);
     float blast=exp(-max(0.,age-.055)*14.);
+    if(photo.z==6.){
+        // One synchronized shutter opening on selected cabinet columns.
+        // Each strip decays once, with a short tail in the neighbouring cells.
+        float x=abs(p.x)*8., bank=floor(x);
+        float d=abs(fract(x)-.5);
+        float gate=mod(bank+seed,3.)<1.?0.:1.;
+        float core=1.-smoothstep(.26,.39,d);
+        float peak=exp(-max(0.,age-.065)*20.);
+        vec3 strip=hot(cold)*peak*gate*(1.9*core+.28);
+        return strip+mix(flare,cold,.65)*(.11+.38*gate)*exp(-age*7.);
+    }
+    if(photo.z==7.){
+        // A single exposure scattered across individual pixel clusters.
+        vec2 cell=(p+vec2(1.,.5))*16.;
+        vec2 key=floor(cell)+seed;
+        float level=hash(key);
+        vec2 d=abs(fract(cell)-.5);
+        float tile=1.-smoothstep(.37,.49,max(d.x,d.y));
+        float peak=exp(-max(0.,age-.06)*(8.+23.*hash(key+8.)));
+        return mix(cold,hot(flare),hash(key-3.))*peak*
+               (2.25*tile*smoothstep(.55,.80,level)+.23*level);
+    }
     if(photo.z==2.){
         // A bank of press cameras with diffraction spikes and horizontal halation.
         vec3 light=vec3(0.);
@@ -187,7 +363,7 @@ vec3 flashLight(vec2 p) {
             vec2 q=p-pos;
             float r=hash(key-4.),dt=age-r*.105;
             float power=step(0.,dt)*exp(-max(0.,dt-.03)*16.);
-            float radius=length(q)*mix(7.,17.,hash(key+3.));
+            float radius=length(q)*mix(4.6,10.,hash(key+3.));
             vec2 d=turn(.56+.48*r)*q;
             float glint=exp(-min(abs(d.x),abs(d.y))*460.-radius*2.7);
             float streak=exp(-abs(q.y)*720.-abs(q.x)*13.);
@@ -216,17 +392,24 @@ void main(){
     }
     // Approximate openness in preview only. Never punch holes in the feed.
     if(mesh==1 && mod(floor(gl_FragCoord.x)+floor(gl_FragCoord.y),2.)==0.) discard;
-    geometry=vec4(.5,.5,0.,8./255.);
+    geometry=vec4(.5,.5,0.,10./255.);
 #endif
     vec2 p=(uv-vec2(.5))*vec2(2.,-1.);
     vec3 m=amount*stems;
+    float pixel=max(.0001,.55*max(fwidth(p.x),fwidth(p.y)));
     vec3 color;
     if(look==0) color=horizon(p,seconds,m);
     else if(look==1) color=arcade(p,seconds,m);
     else if(look==2) color=dust(p,seconds,m);
     else if(look==3) color=gravity(p,seconds,m);
     else if(look==4) color=skyline(p,seconds,m);
-    else color=aurora(p,seconds,m);
+    else if(look==5) color=aurora(p,seconds,m);
+    else if(look==6) color=silk(p,beats,m,pixel);
+    else if(look==7) color=battens(p,beats,m,pixel);
+    else if(look==8) color=slipstream(p,beats,m,pixel);
+    else if(look==9) color=rotor(p,beats,m,pixel);
+    else if(look==10) color=blades(p,beats,m,pixel);
+    else color=prism(p,beats,m,pixel);
     if(sourceMix>0.){
         vec2 ratio=vec2(2./mediaAspect,mediaAspect/2.);
         vec2 q=(uv-.5)*(fitMode==1?max(vec2(1.),ratio):min(vec2(1.),ratio));
@@ -239,7 +422,11 @@ void main(){
         if(composite==3) over=mix(ink*.11,flare,dot(src.rgb,vec3(.2126,.7152,.0722)));
         color=mix(color,over,sourceMix*src.a);
     }
-    if(photo.w>0.) color+=photo.w*flashLight(p);
+    if(photo.w>0.) {
+        // Leave black between the white blades, even over a bright source.
+        if(photo.z>=6.) color*=1.-.88*photo.w*exp(-max(0.,photo.x-.07)*14.);
+        color+=photo.w*flashLight(p);
+    }
     if(maskMode==1 && (abs(p.x)<.13 || (abs(p.x)>.62 && abs(p.x)<.75))) color=vec3(0.);
     if(maskMode==2) color*=smoothstep(.16,.4,length(p*vec2(1.,.83)+vec2(0.,.24)));
     base=vec4(clamp(color*gain*(1.+.15*m.x*(1.-sourceMix)),0.,1.),1.);

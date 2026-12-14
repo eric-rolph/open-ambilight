@@ -1,6 +1,6 @@
 import type { MusicHit, SongMap } from './songScan';
 
-export const flashNames = ['Off', 'Director', 'Photographers', 'Split banks', 'Iris', 'Shutter sweep'];
+export const flashNames = ['Off', 'Director', 'Photographers', 'Split banks', 'Iris', 'Shutter sweep', 'Strobe bars', 'Pixel burst'];
 export type Flash = { time: number; kind: number; strength: number };
 
 // Pick attacks, not a free-running oscillator. One exposure per phrase window,

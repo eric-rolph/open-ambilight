@@ -2,7 +2,12 @@ import { recordingGrid, recordingLength, recordingMap } from '../studio/nightfal
 
 import type { laserPatterns } from '../studio/fx';
 import { exposure, scoreFlashes, flashNames, type Flash } from '../studio/flashScore';
-export const looks = ['Eclipse', 'Arcade', 'Gold dust', 'Gravity', 'Skyline', 'Aurora'];
+// IDs are persisted in native scores and LOOK reels. Append new entries.
+export const firstPattern = 6;
+export const looks = [
+  'Eclipse', 'Arcade', 'Gold dust', 'Gravity', 'Skyline', 'Aurora',
+  'Silk', 'Battens', 'Slipstream', 'Rotor', 'Blades', 'Prism',
+];
 export type Scene = {
   reverse?: boolean;
   generated?: boolean;
@@ -25,7 +30,19 @@ export type Scene = {
 };
 
 export const nightMap = recordingMap();
-export const flashes = scoreFlashes(nightMap);
+// Keep the measured attack times, including the 1.3 s minimum spacing.
+// Only the wall changes its choreography. Do not alter the fixture score.
+export function wallFlashes(map: Parameters<typeof scoreFlashes>[0]) {
+  let release = 0;
+  return scoreFlashes(map).map((event, i) => {
+    const downbeat = map.moments.some(m =>
+      (m.scene === 'drop' || m.scene === 'finale') && m.time === event.time);
+    const kind = downbeat ? [6, 7, 2, 4][release++ % 4] :
+      event.kind === 3 ? [3, 7, 6, 2][i % 4] : event.kind;
+    return { ...event, kind };
+  });
+}
+export const flashes = wallFlashes(nightMap);
 const music = nightMap.study!;
 const beat = 60 / recordingGrid.bpm;
 const sections: [number, string, number, string, string][] = [
@@ -38,6 +55,19 @@ const sections: [number, string, number, string, string][] = [
   [256, 'Firebreak', 1, '#e12758', '#ffce6b'],
   [320, 'Spectrum', 5, '#5952ff', '#36fdc5'],
   [352, 'Last light', 0, '#4533ae', '#ff9279'],
+];
+// Each phrase has its own motion rate in multiples of the musical clock.
+// A returning figure echoes the opening during the break and the coda.
+const graphics: [look: number, ink: string, flare: string, speed: number][] = [
+  [6, '#7037ff', '#ffad52', 50],
+  [7, '#a412fc', '#ffb342', 100],
+  [8, '#133aff', '#43ffe9', 100],
+  [9, '#7e19ff', '#ff328d', 100],
+  [6, '#383dff', '#7ee3ff', 25],
+  [7, '#e61861', '#ffd455', 150],
+  [10, '#ff194d', '#ffbc35', 100],
+  [11, '#7023ff', '#32fcd6', 100],
+  [6, '#4030d1', '#ffa870', 50],
 ];
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 export function levels(t: number, lanes = music) {
@@ -53,7 +83,7 @@ export function levels(t: number, lanes = music) {
 
 // Musical landmarks and palettes are authored. The rhythm and density
 // controls are derived locally from precomputed HTDemucs stems.
-export function arrange(): Scene[] {
+export function arrange(style: 'patterns' | 'scenic' = 'patterns'): Scene[] {
   return sections.map(([n, name, look, ink, flare], index) => {
     const time = n === 0 ? 0 : recordingGrid.offset + n * beat;
     const end = sections[index + 1]?.[0] * beat + recordingGrid.offset || recordingLength;
@@ -67,22 +97,28 @@ export function arrange(): Scene[] {
     const drums = mean(music.drums),
       bass = mean(music.bass),
       melody = mean(music.other);
+    const graphic = style === 'patterns' && graphics[index];
     return {
       name,
       time,
-      look,
-      ink,
-      flare,
+      look: graphic ? graphic[0] : look,
+      ink: graphic ? graphic[1] : ink,
+      flare: graphic ? graphic[2] : flare,
       reverse: name === 'Firebreak',
       flash: 1,
       power: 82,
-      speed: Math.round(28 + 112 * clamp(2 * drums + 0.6 * bass)),
+      speed: graphic ? graphic[3] : Math.round(28 + 112 * clamp(2 * drums + 0.6 * bass)),
       detail: Math.round(23 + 70 * clamp(1.6 * melody + bass)),
       amount: Math.round(50 + 50 * clamp(2 * bass + drums)),
       gain: [94, 88, 93, 85, 63, 82, 95, 88, 74][index],
     };
   });
 }
+export function lookPresets() {
+  const all = [...arrange('scenic'), ...arrange()];
+  return looks.map((_, i) => all.find(s => s.look === i)!);
+}
+
 export function sceneAt(scenes: Scene[], t: number) {
   return Math.max(
     0,
@@ -96,12 +132,12 @@ export function wallFrame(
   duration = recordingLength,
   stems = levels(t),
   hold?: Scene,
+  bpm = recordingGrid.bpm,
 ) {
   const i = sceneAt(scenes, t),
     scene = hold ?? scenes[i];
   const next = hold ? undefined : scenes[i + 1];
-  // Withdraw briefly before the two main downbeats. Keep the returning
-  // tunnel moving in the opposite direction and let the last echo decay.
+  // Withdraw before the main downbeats and let the last echo decay.
   const fall = next
     ? next.transition === 'cut'
       ? 1
@@ -112,9 +148,11 @@ export function wallFrame(
       ? clamp((t - scene.time) / Math.min(0.5, ((next?.time ?? duration) - scene.time) / 2))
       : 1;
   const reverse = scene.reverse ?? scene.name === 'Firebreak';
+  const seconds = (((scene.inPoint ?? 0) + t - scene.time) * scene.speed / 100) * (reverse ? -1 : 1);
   return {
     ...scene,
-    seconds: ((((scene.inPoint ?? 0) + t - scene.time) * scene.speed) / 100) * (reverse ? -1 : 1),
+    seconds,
+    beats: seconds * bpm / 60,
     gain: scene.gain * fall * rise,
     stems,
     photo: exposure(events, t, scene.flash, scene.power),
@@ -173,7 +211,7 @@ export function loadScore(input: unknown): Score {
           e.time < 0 ||
           e.time >= recordingLength ||
           (i > 0 && e.time - events[i - 1].time < 1.29999) ||
-          !valid(e.kind, 5) ||
+          !valid(e.kind, flashNames.length - 1) ||
           e.kind < 2 ||
           !Number.isFinite(e.strength) ||
           e.strength <= 0 ||

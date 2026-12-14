@@ -133,6 +133,14 @@ void main() {
             light*=.15;
         }
     }else if(m==7)c=uRoom*diffuse*(uBlack?.03:.55);
+    else if(m==10){
+        // LED wall. Distinguish bright display faces from bare fixture lenses.
+        // Compress atmospheric highlights crossing the screen, keeping beams
+        // visible while preserving separation between lit and unlit cells.
+        float peak=max(light.r,max(light.g,light.b));
+        light*=.64/(1.+1.65*peak);
+        c=diffuse*(uBlack?0.:4.25)+uRoom*vec3(.0015);
+    }
     else c=diffuse*(uBlack?0.:m==9?6.1:2.35)+uRoom*vec3(.0015);
     if(uSteps>=12 && (m==1||m==3||m==6)){
         float visibility=contact(pos,n,viewDepth(z));

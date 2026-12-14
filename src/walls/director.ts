@@ -1,5 +1,5 @@
 import { type SongMap, type Scene as Role } from '../studio/songScan';
-import { arrange, nightMap, type Scene } from './score';
+import { arrange, firstPattern, nightMap, type Scene } from './score';
 import { endOf, limit } from './edl';
 import { paintArc } from '../studio/arcDesign';
 import { arcColors } from '../studio/arcLook';
@@ -62,6 +62,7 @@ function examples(cuts: Scene[], map: SongMap, human: boolean): Example[] {
   );
 }
 const library = examples(templates, nightMap, false);
+const scenic = examples(arrange('scenic'), nightMap, false);
 const stage: Record<Role, Scene['laser']> = {
   intro: 'off',
   groove: 'sheet',
@@ -97,7 +98,7 @@ export function draft(
   reels: Reels = [],
   only?: number,
 ) {
-  const training = [...library, ...examples(cuts, map, true)];
+  const training = [...(brief === 'cinema' ? scenic : library), ...examples(cuts, map, true)];
   const plan: Scene[] = [];
   const visits = new Map<Role, number>();
   let energy = 0;
@@ -151,7 +152,7 @@ export function draft(
         const d = e.vector.x.reduce((sum, v, k) => sum + (v - f.x[k]) ** 2, 0);
         const learned = e.human && f.scene === e.vector.scene && d < 1.6;
         const repeat = plan.at(-1)?.look === e.cue.look;
-        const preference = brief === 'cinema' ? [0, 4, 5] : brief === 'club' ? [1, 2, 3] : [];
+        const preference = brief === 'cinema' ? [0, 4, 5] : brief === 'club' ? [8, 9, 10, 11] : [];
         const bias = preference.includes(e.cue.look) ? -0.8 : 0;
         const variation = variant ? 0.86 * Math.cos((variant + 1) * (e.cue.look + 1) * 2.17 + i * 1.91) : 0;
         return {
@@ -205,6 +206,10 @@ export function draft(
         score.flare = colors[2];
       }
       score.speed = Math.round(0.48 * score.speed + 0.52 * arc.motion * tempo);
+      if (ref.look >= firstPattern) {
+        // Keep sweeps in time across tracks. Never quantize a hand-set speed.
+        score.speed = f.quiet ? 50 : f.lift && f.liftAhead ? 200 : f.impact && brief === 'club' ? 150 : 100;
+      }
       score.gain = Math.round(0.38 * score.gain + 0.62 * arc.level);
     }
     if (pick.e.human && pick.e.vector.scene === f.scene) {
@@ -235,7 +240,11 @@ export function draft(
 }
 
 export function initialCuts(map: SongMap) {
-  if (map === nightMap) return draft(templates, map, 'concert', 0);
+  if (map === nightMap) {
+    // Start with the same arrangement as the Studio demo. Slot zero tells
+    // the deck to return to the generator after a live take or undo.
+    return arrange().map(c => ({ ...c, slot: 0, inPoint: 0 }));
+  }
   const cuts: Scene[] = [];
   for (const m of map.moments) {
     if (

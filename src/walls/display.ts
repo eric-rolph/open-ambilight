@@ -47,6 +47,7 @@ export class Display {
     color('flare', f.flare);
     gl.uniform3fv(p.u('stems'), f.stems);
     p.float('seconds', f.seconds);
+    p.float('beats', f.beats);
     p.float('gain', f.gain / 100);
     p.float('detail', f.detail / 100);
     p.float('amount', f.amount / 100);

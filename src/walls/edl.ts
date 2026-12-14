@@ -1,7 +1,7 @@
 import { laserPatterns } from '../studio/fx';
 import { flashNames, type Flash } from '../studio/flashScore';
 import { recordingHash } from '../studio/nightfallRecording';
-import { arrange, loadScore, looks, sceneAt, type Scene, type Score } from './score';
+import { lookPresets, loadScore, looks, sceneAt, type Scene, type Score } from './score';
 
 // Record out is exclusive and always equals the next record in. Keeping the
 // first cut at zero makes a seek a pure lookup without replaying prior edits.
@@ -151,7 +151,7 @@ export function loadList(input: unknown, music: string, duration: number): Score
           e.time < 0 ||
           e.time >= duration ||
           (i && e.time - events[i - 1].time < 1.29999) ||
-          !valid(e.kind, 5) ||
+          !valid(e.kind, flashNames.length - 1) ||
           e.kind < 2 ||
           !Number.isFinite(e.strength) ||
           e.strength <= 0 ||
@@ -182,7 +182,7 @@ export function timecode(t: number) {
 export function cmx(cuts: Scene[], duration: number) {
   const rows = ['TITLE: OPEN AMBILIGHT', 'FCM: NON-DROP FRAME', ''];
   for (const [i, c] of cuts.entries()) {
-    const reel = c.slot ? 'SLOT000' + c.slot : 'LOOK000' + (c.look + 1);
+    const reel = c.slot ? 'SLOT000' + c.slot : 'LOOK' + String(c.look + 1).padStart(4, '0');
     const out = endOf(cuts, i, duration),
       start = Math.round((c.inPoint ?? 0) * 30);
     const span = Math.round(out * 30) - Math.round(c.time * 30);
@@ -205,7 +205,7 @@ export function cmx(cuts: Scene[], duration: number) {
 }
 export function readCmx(text: string, duration: number): Scene[] {
   const bad = Error(
-    'Use a continuous 30 fps non-drop V cut list starting at zero with LOOK0001–6 or SLOT0001–6 reels.',
+    'Use a continuous 30 fps non-drop V cut list starting at zero with LOOK0001–LOOK0012 or SLOT0001–SLOT0006 reels.',
   );
   const frame = (s: string) => {
     if (!/^\d\d:[0-5]\d:[0-5]\d:[0-2]\d$/.test(s)) throw bad;
@@ -213,7 +213,7 @@ export function readCmx(text: string, duration: number): Scene[] {
     return ((h * 60 + m) * 60 + sec) * 30 + f;
   };
   const cuts: Scene[] = [],
-    presets = arrange();
+    presets = lookPresets();
   let last = 0;
   for (const line of text.split(/\r?\n/)) {
     const row = line.trim();
@@ -224,7 +224,7 @@ export function readCmx(text: string, duration: number): Scene[] {
       !/^\d{1,3}$/.test(fields[0]) ||
       fields[2] !== 'V' ||
       fields[3] !== 'C' ||
-      !/^(LOOK|SLOT)000[1-6]$/.test(fields[1]) ||
+      !/^(LOOK[0-9]{4}|SLOT000[1-6])$/.test(fields[1]) ||
       cuts.length >= limit
     )
       throw bad;
@@ -238,9 +238,10 @@ export function readCmx(text: string, duration: number): Scene[] {
       start / 30 >= duration
     )
       throw bad;
-    const n = Number(fields[1].slice(-1)),
+    const n = Number(fields[1].slice(4)),
       slot = fields[1].startsWith('SLOT') ? n : 0;
-    const preset = presets.find((s) => s.look === (slot ? 0 : n - 1))!;
+    const preset = presets[slot ? 0 : n - 1];
+    if (!preset) throw bad;
     cuts.push({
       ...preset,
       time: start / 30,

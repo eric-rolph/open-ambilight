@@ -345,6 +345,15 @@
 #render-options .options-body {
   padding: 14px 16px;
 }
+#render-options .wall-edits {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+#render-options .wall-edits [aria-pressed='true'] {
+  border-color: var(--violet);
+  color: var(--violet);
+}
 #render-options #gpu-status {
   color: #8ae5d4;
   font-size: 11px;

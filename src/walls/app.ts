@@ -37,7 +37,7 @@ import { defaults } from '../studio/gpu/quality';
 import { recordingAnalysis } from '../studio/nightfallRecording';
 import track from '../studio/nightfall-extended.mp3?url';
 import { raster } from './rig';
-import { arrange, flashes, sceneAt, wallFrame, looks, levels, type Score, type Scene } from './score';
+import { arrange, firstPattern, lookPresets, wallFlashes, flashes, sceneAt, wallFrame, looks, levels, type Score, type Scene } from './score';
 import { Display, type Frame } from './display';
 import { createDeck } from './deck';
 import { Session } from './session';
@@ -47,7 +47,7 @@ import { maxStudyBytes, readStudy, withStudy } from '../studio/stemStudy';
 import { draft, explain, recut, type Pace, type Track, type Brief } from './director';
 import { insert, retime, endOf, saveList, cmx } from './edl';
 import { laserPatterns } from '../studio/fx';
-import { flashNames, scoreFlashes } from '../studio/flashScore';
+import { flashNames } from '../studio/flashScore';
 
 const el = (id: string) => document.getElementById(id)!;
 const input = (id: string) => el(id) as HTMLInputElement;
@@ -111,7 +111,7 @@ function run(gl: WebGL2RenderingContext) {
   Object.assign(stage.gpu.settings, defaults);
   const video = canvas('video');
   const maxEdge = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE));
-  const original = arrange();
+  const presets = lookPresets();
   let scene = 0,
     cut = false,
     stageView = false,
@@ -198,6 +198,7 @@ function run(gl: WebGL2RenderingContext) {
         length,
         music.map.study ? levels(t, music.map.study) : bands?.stems,
         session.mode === 'live' ? active : undefined,
+        music.map.bpm,
       ),
       source: deck.source,
       mask,
@@ -652,8 +653,8 @@ function run(gl: WebGL2RenderingContext) {
     title.textContent = name;
     thumb.width = 320;
     thumb.height = 160;
-    const preset = original.find((s) => s.look === look)!;
-    flat.draw({ ...preset, seconds: 2.4, stems: [0, 0.2, 0.4], mix: 0, mask: 0, mesh: false });
+    const preset = presets[look];
+    flat.draw({ ...preset, seconds: 2.4, beats: 3.4, stems: [0, 0.2, 0.4], mix: 0, mask: 0, mesh: false });
     thumb.getContext('2d')!.drawImage(video, 0, 0);
     tile.append(thumb, title);
     tile.onclick = () => {
@@ -662,6 +663,14 @@ function run(gl: WebGL2RenderingContext) {
     el('looks').append(tile);
     return tile;
   });
+  let lastLook = -1;
+  function bank(graphic: boolean) {
+    pressed(el('graphicsBank'), graphic);
+    pressed(el('scenicBank'), !graphic);
+    tiles.forEach((tile, i) => { tile.hidden = (i >= firstPattern) !== graphic; });
+  }
+  el('graphicsBank').onclick = () => bank(true);
+  el('scenicBank').onclick = () => bank(false);
   [video.width, video.height] = raster;
   function setRange(k: Key, value: number) {
     const r = input(k);
@@ -718,6 +727,10 @@ function run(gl: WebGL2RenderingContext) {
     const s = score.scenes[scene];
     controls(s);
     show.effects = effectsFor(base, session.active(t), session.end(scene), music.map.bpm);
+    if (lastLook !== s.look) {
+      bank(s.look >= firstPattern);
+      lastLook = s.look;
+    }
     tiles.forEach((tile, i) => pressed(tile, s.look === i));
     el('heading').textContent = number(scene) + ' · ' + s.name;
     input('ink').value = s.ink;
@@ -922,7 +935,7 @@ function run(gl: WebGL2RenderingContext) {
     ({ score, length } = session);
     show = stageShow;
     base = show.effects ?? [];
-    automatic = music === demo ? flashes : scoreFlashes(next.map);
+    automatic = music === demo ? flashes : wallFlashes(next.map);
     engine.prepare(show.fixtures);
     stage.prepare(show.fixtures);
     variant = 0;
@@ -967,7 +980,7 @@ function run(gl: WebGL2RenderingContext) {
       const data = JSON.parse(await file.text());
       const study = readStudy(data, music.hash, length);
       music.map = withStudy(music.map, study);
-      automatic = scoreFlashes(music.map);
+      automatic = wallFlashes(music.map);
       el('analysis').textContent = 'AI stem analysis';
       el('moreAnalysis').hidden = true;
       refresh();
@@ -981,7 +994,10 @@ function run(gl: WebGL2RenderingContext) {
   });
   waveform();
   const params = new URLSearchParams(location.search);
-  if (params.get('cut') === 'club') {
+  if (params.get('cut') === 'scenic') {
+    score.scenes = arrange('scenic');
+    select('brief').value = 'cinema';
+  } else if (params.get('cut') === 'club') {
     score.scenes[0].pinned = true;
     select('brief').value = 'club';
     select('pacing').value = 'fast';

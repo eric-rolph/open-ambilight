@@ -2,10 +2,10 @@ import type { Show } from '../studio/model';
 import type { Stage } from '../studio/stage';
 import { demoMap } from '../studio/score';
 import { recordingHash, recordingLength } from '../studio/nightfallRecording';
-import { exposure, scoreFlashes, type Flash } from '../studio/flashScore';
+import { exposure, type Flash } from '../studio/flashScore';
 import { effectsFor } from './playback';
 import { endOf } from './edl';
-import { arrange, wallFrame, sceneAt, type Scene, type Score } from './score';
+import { arrange, wallFlashes, wallFrame, sceneAt, type Scene, type Score } from './score';
 import { Display, type Frame } from './display';
 
 type Track = 'recording' | 'original' | 'tell';
@@ -61,7 +61,7 @@ function soundtrack(track: Track, s: Show) {
       [0, 5, 1, 3, 3, 2, 7, 4, 1, 1, 6][i],
       m.scene === 'suspense' ? 0 : 82,
     ]);
-    hits = scoreFlashes(map);
+    hits = wallFlashes(map);
   }
   return (t: number) => {
     const i = Math.max(
@@ -76,6 +76,7 @@ function soundtrack(track: Track, s: Show) {
     return {
       ...scene,
       seconds: ((t - start) * scene.speed) / 100,
+      beats: (t - start) * scene.speed * s.bpm / 6000,
       gain: level * Math.max(0, Math.min(1, (end - t) / 0.25)),
       stems: [kick, kick * 0.6, 0.3],
       photo: exposure(hits, t, 1, scene.power),

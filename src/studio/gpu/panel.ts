@@ -1,6 +1,6 @@
 import { openEdit } from '../../walls/playback';
 import { clubEdit } from '../../walls/director';
-import type { Score } from '../../walls/score';
+import { arrange, type Score } from '../../walls/score';
 import type { Stage } from '../stage';
 import { icon, byId, range, select, field, btn, esc, toast, download } from '../ui';
 import { modes, remember, statistics, defaults } from './quality';
@@ -15,10 +15,13 @@ export class PreviewPanel {
     this.editRevision++;
     this.wallEdit = edit;
     this.editTitle = title;
-    if (edit && this.wall === 'off') this.wall = 'steady';
+    if (this.wall === 'off') this.wall = 'steady';
     this.cancel('Test stopped because the wall edit changed.');
     this.content();
     this.invalidate();
+  }
+  private scenic(): Score {
+    return { format: 'open-ambilight/walls-1', scenes: arrange('scenic'), mesh: false, mask: 0, mix: 0 };
   }
   private club() {
     this.chooseWall(
@@ -52,7 +55,11 @@ export class PreviewPanel {
     private invalidate: () => void,
   ) {
     this.stage.fog = !!this.stage.gpu.settings.haze;
-    if (new URLSearchParams(location.search).get('cut') === 'club') {
+    const cut = new URLSearchParams(location.search).get('cut');
+    if (cut === 'scenic') {
+      this.wallEdit = this.scenic();
+      this.editTitle = 'Scenery';
+    } else if (cut === 'club') {
       this.wallEdit = { format: 'open-ambilight/walls-1', scenes: clubEdit(), mesh: false, mask: 0, mix: 0 };
       this.editTitle = 'Club';
     }
@@ -119,11 +126,12 @@ export class PreviewPanel {
       }
       ${
         this.canEditWall()
-          ? `<div class="row">
-        <button class="box" id="wall-club" type="button">Club cut</button>
+          ? `<div class="wall-edits" role="group" aria-label="Nightfall wall edit">
+        <button class="box" id="wall-clear" type="button" aria-pressed="${!this.wallEdit}">Patterns</button>
+        <button class="box" id="wall-scenic" type="button" aria-pressed="${!!this.wallEdit && this.editTitle === 'Scenery'}">Scenery</button>
+        <button class="box" id="wall-club" type="button" aria-pressed="${!!this.wallEdit && this.editTitle === 'Club'}">Club cut</button>
         <button class="box" id="wall-open" type="button">Open edit</button>
         <input type="file" accept=".edl,.json" hidden id="wall-file">
-        ${this.wallEdit ? '<button class="text" id="wall-clear" type="button">Original</button>' : ''}
       </div>
       <small id="wall-summary">${
         this.wallEdit
@@ -132,7 +140,7 @@ export class PreviewPanel {
             this.wallEdit.scenes.length +
             ' cuts · Preview only' +
             (this.wallEdit.scenes.some((c) => c.slot) ? '. Offline media slots use their generator.' : '')
-          : 'Preview a Nightfall wall score or 30 fps cut list.'
+          : 'Preview a Nightfall wall score or 30 fps cut list. Patterns active.'
       }</small>`
           : ''
       }
@@ -149,9 +157,10 @@ export class PreviewPanel {
       </div>`;
     const file = this.panel.querySelector<HTMLInputElement>('#wall-file');
     if (file) {
+      byId('wall-scenic').onclick = () => this.chooseWall(this.scenic(), 'Scenery');
       byId('wall-club').onclick = () => this.club();
       byId('wall-open').onclick = () => file.click();
-      if (this.wallEdit) byId('wall-clear').onclick = () => this.chooseWall();
+      byId('wall-clear').onclick = () => this.chooseWall();
       file.onchange = async () => {
         const chosen = file.files?.[0];
         file.value = '';
