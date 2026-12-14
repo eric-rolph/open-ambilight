@@ -148,7 +148,7 @@ const groups: { name: string; items: Command[] }[] = [
         'Independent player',
         'Run lighting outside the editor',
         '',
-        'standalone headless output offline snapshot export open oap control server rehearsal backup',
+        'standalone headless output offline snapshot export open oap control server rehearsal backup arttimecode lock',
       ],
       [
         'changes',
@@ -242,6 +242,7 @@ const groups: { name: string; items: Command[] }[] = [
         'demo story analysis music lighting',
       ],
       ['syncDemo', 'AudioWaveform', 'Timecode', 'Line up the drop', '', 'ltc clock'],
+      ['clockDemo', 'Radio', 'Follow a show clock', 'Rehearse ArtTimeCode with Nightfall', '', 'demo external player clock source chase rehearsal'],
       [
         'referenceDemo',
         'Clapperboard',

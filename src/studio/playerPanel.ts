@@ -7,6 +7,8 @@ import { matchesRecording } from './songTiming';
 import { reference } from './audioIdentity';
 import { preparePlayerAudio } from './playerAudio';
 import { packPlayer, type PlayerPlan } from './playerPackage';
+import { clockFields, attachClockFields } from './clockPanel';
+import { clockSnapshot, makeClockKit, portablePlayer } from './clockKit';
 import './playerPanel.css';
 
 const endpoint = 'http://127.0.0.1:5194';
@@ -31,7 +33,7 @@ function strip(s: Show) {
     .join('');
 }
 
-export function openPlayerPanel(source: Show, audio: StudioAudio) {
+export function openPlayerPanel(source: Show, audio: StudioAudio, practice = false) {
   const show = structuredClone(source);
   const patch = buildPatch(show.fixtures);
   const local = isLauncher();
@@ -62,17 +64,22 @@ export function openPlayerPanel(source: Show, audio: StudioAudio) {
       <button type="button" id="op-timeline" aria-pressed="true">${icon('AudioWaveform', 20)}<span>Timeline<small>Run by song time</small></span></button>
       <button type="button" id="op-stack" aria-pressed="false">${icon('ListVideo', 20)}<span>GO stack<small>Call cues and follows</small></span></button>
     </div>
-    <label class="op-input">Timing source<select id="op-audio">
+    ${clockFields(show, practice)}
+    <label class="op-input">Reactive layers<select id="op-audio">
       ${sourceLabel ? `<option value="${demo ? 'nightfall' : 'recording'}">${esc(sourceLabel)} · Analysis</option>` : ''}
-      <option value="clock">Show clock · No sound input</option>
+      <option value="clock">Beat grid · No sound input</option>
     </select></label>
     <div class="op-copy" id="op-copy"></div>
     <div class="op-help"><a href="./Open-Ambilight-Player.zip" download>Download player</a><span>Windows, Mac or Linux · Node.js 22+</span></div>
-    <details><summary>Running the player</summary>
+    <details id="op-internal-help"><summary>Running the player</summary>
       <p>Extract the ZIP. On Windows, double-click <b>Start player.cmd</b>. On Mac or Linux, run <code>node player.mjs --open</code> in the extracted folder. Choose a saved .oap file in <a href="${endpoint}/" target="_blank" rel="noopener">the local player</a>.</p>
       <p>Keep the player process open. Closing either tab leaves playback running. To edit a snapshot, choose Open show in Studio and select the .oap file.</p>
       <p>Rehearsal sends no device output. Only the analysis travels with the show. The optional audio monitor runs in your rehearsal tab. Video mapping, live inputs, manual controls and simulated stage effects stay in Studio. Re-export after editing.</p>
       <a href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/independent-player.md" target="_blank" rel="noopener">Setup and output checks</a>
+    </details>
+    <details id="op-clock-help" hidden><summary>How to rehearse with timecode</summary>
+      <p>Extract the kit. With Node.js 22+ installed, start the desk first, then the practice clock. Choose Play on the clock. Once locked, press GO on the desk. Try pausing or jumping the source and check the new cue before Resume.</p>
+      <p>For a separate sender use its IPv4 address and your local show adapter. The venue clock replaces the practice clock. <a href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/independent-player.md#follow-arttimecode" target="_blank" rel="noopener">Setup guide ↗</a></p>
     </details>
     <footer><progress id="op-progress" max="1" value="0" hidden></progress>
       <div id="op-status" role="status"></div>
@@ -104,12 +111,16 @@ export function openPlayerPanel(source: Show, audio: StudioAudio) {
         : !audio.seekable
           ? 'Live audio cannot travel with this snapshot. Load a recording for sound-driven layers.'
           : '';
+  const clockPanel = attachClockFields(show, refresh);
+  const external = () => mode === 'timeline' && clockPanel.selected();
+  let validClock = true;
   function busy(value: boolean) {
+    clockPanel.busy(value);
     cancel.hidden = !value;
     progress.hidden = !value;
     select.disabled = value;
     for (const b of buttons) b.disabled = value;
-    save.disabled = value || !allow || hasHitConflict();
+    save.disabled = value || !allow || hasHitConflict() || !validClock;
     if (send) send.disabled = save.disabled;
   }
   function report(text: string, warning = false) {
@@ -117,6 +128,11 @@ export function openPlayerPanel(source: Show, audio: StudioAudio) {
     status.classList.toggle('op-warning', warning);
   }
   function refresh() {
+    validClock = clockPanel.render(mode === 'timeline');
+    byId('op-clock-help').hidden = !external();
+    byId('op-internal-help').hidden = external();
+    save.innerHTML = icon('Download') + (external() ? 'Save clock kit' : 'Save player file');
+    save.className = external() || !local ? 'primary' : 'box';
     buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(mode === (i ? 'stack' : 'timeline'))));
     const n = show.take?.length ?? 0;
     const message =
@@ -125,34 +141,42 @@ export function openPlayerPanel(source: Show, audio: StudioAudio) {
           (n ? ' Includes ' + n + ' recorded playback actions.' : '')
         : 'Each GO calls the next cue. Automatic triggers remain active.' +
           (n ? ' Recorded playback actions stay on the timeline.' : '');
-    byId('op-copy').textContent =
-      message +
-      ' ' +
-      (select.value === 'clock'
-        ? 'Audio-driven layers receive silence.'
-        : select.value === 'nightfall'
-          ? 'Nightfall drives the lights without monitor sound.'
-          : hash || (track?.bins && track.beatSha256)
-            ? 'Music analysis drives the lights. Link the original file in rehearsal to hear it.'
-            : 'Music analysis drives the lights. Relink the song in Studio before export to enable monitor sound.');
+    byId('op-copy').textContent = external()
+      ? 'External timecode sets cue positions. A jump or signal loss holds the last look until you confirm Resume.'
+      : message +
+        ' ' +
+        (select.value === 'clock'
+          ? 'Audio-driven layers receive silence.'
+          : select.value === 'nightfall'
+            ? 'Nightfall drives the lights without monitor sound.'
+            : hash || (track?.bins && track.beatSha256)
+              ? 'Music analysis drives the lights. Link the original file in rehearsal to hear it.'
+              : 'Music analysis drives the lights. Relink the song in Studio before export to enable monitor sound.');
     const issue = !allow
       ? patch.errors[0] || 'Patch a fixture before export.'
       : hasHitConflict()
         ? 'A cue waits for an audio hit. Attach the recording or change its trigger.'
         : unavailable;
     launch.hidden = true;
-    if (send) send.hidden = false;
+    if (send) send.hidden = external();
     busy(false);
-    report(issue || 'This snapshot will run independently of Studio. Rehearsal sends no output.', !!issue);
+    report(
+      issue ||
+        (external()
+          ? 'ZIP includes the show, clock settings and cue sheet. Rehearsal sends no lighting output.'
+          : 'This snapshot will run independently of Studio. Rehearsal sends no output.'),
+      !!issue,
+    );
   }
   async function build(stage: boolean) {
-    if (controller || !allow || hasHitConflict()) return;
+    if (controller || !allow || hasHitConflict() || !validClock || (stage && external())) return;
     controller = new AbortController();
     const { signal } = controller;
     busy(true);
     launch.hidden = true;
     progress.value = 0;
     try {
+      const chase = external() ? clockPanel.config() : undefined;
       const kind = select.value as PlayerPlan['audio'];
       if (kind === 'recording' && !bins) {
         report('Analyzing the recording…');
@@ -163,13 +187,15 @@ export function openPlayerPanel(source: Show, audio: StudioAudio) {
       signal.throwIfAborted();
       progress.value = 0.9;
       report('Verifying the patch and show…');
+      const base =
+        kind === 'recording' && hash
+          ? { ...show, beatSha256: hash, beatOffset: show.beatOffset ?? pickup }
+          : show;
+      const exported = chase ? clockSnapshot(base, chase) : base;
       const { bytes, digest } = await packPlayer(
         {
           mode,
-          show:
-            kind === 'recording' && hash
-              ? { ...show, beatSha256: hash, beatOffset: show.beatOffset ?? pickup }
-              : show,
+          show: exported,
           audio: kind,
           sensitivity,
         },
@@ -177,7 +203,14 @@ export function openPlayerPanel(source: Show, audio: StudioAudio) {
       );
       signal.throwIfAborted();
       const id = digest.slice(0, 12);
-      if (!stage) {
+      if (chase) {
+        report('Preparing your timecode files…');
+        const portable = clockPanel.include() ? await portablePlayer(signal) : undefined;
+        signal.throwIfAborted();
+        const kit = makeClockKit(exported, bytes, chase, portable);
+        download(show.name + ' · ArtTimeCode.zip', kit.buffer as ArrayBuffer, 'application/zip');
+        report('Clock kit ready · Extract the ZIP and open Start here.txt.');
+      } else if (!stage) {
         download(show.name + ' · ' + mode + '.oap', bytes, 'application/octet-stream');
         report('Player file ready · ' + id + ' · Open it in the local player.');
         launch.hidden = !local;

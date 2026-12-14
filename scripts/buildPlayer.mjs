@@ -39,6 +39,8 @@ for (const f of [
   'playerWorker.mjs',
   'playerBridge.mjs',
   'playerTimecode.mjs',
+  'clockPractice.mjs',
+  'clock-practice.html',
   'player-console.html',
   'player-open.html',
 ]) {
@@ -85,6 +87,11 @@ The default player sends no fixture output. Keep the terminal open.
 Closing a browser tab leaves playback running. Reopen the desk to reconnect.
 Press Stop on the desk, confirm, then press Ctrl+C in the terminal to exit.
 Local journals are in .open-ambilight/player under your home folder.
+
+External clock rehearsal
+Extract your ArtTimeCode kit here. Run node player.mjs Show.oap --timecode timecode.json --open
+For a loopback kit, open a second terminal here and run node clockPractice.mjs timecode.json --open
+Click Play at the clock, check lock on the desk, then press GO. Stop the desk before closing.
 
 Full guide and limits
 https://github.com/eric-rolph/open-ambilight/blob/main/docs/independent-player.md

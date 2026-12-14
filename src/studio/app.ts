@@ -205,7 +205,7 @@ const nightfallExample = exampleType === 'nightfall';
 const variation =
   exampleType === 'copper' || exampleType === 'glacial' ? nightfallStudies[exampleType] : undefined;
 const arcExample = exampleType === 'arc';
-const syncExample = exampleType === 'sync';
+const syncExample = exampleType === 'sync' || exampleType === 'clock';
 const individualExample = exampleType === 'individual';
 const markExample = exampleType === 'marks';
 let followSpot: ReturnType<typeof openFollow> | undefined;
@@ -2933,6 +2933,9 @@ async function act(action: string) {
     case 'syncDemo':
       notLive();
       return location.assign('./?show=sync&cue=9');
+    case 'clockDemo':
+      notLive();
+      return location.assign('./?show=clock');
     case 'sync':
       return editProduction('sync');
     case 'travelDemo':
@@ -3445,7 +3448,7 @@ async function act(action: string) {
       notLive();
       const { openPlayerPanel } = await import('./playerPanel');
       notLive();
-      return openPlayerPanel(mode === 'live' ? playbacks.materialize() : s, audio);
+      return openPlayerPanel(mode === 'live' ? playbacks.materialize() : s, audio, v === 'clock');
     }
     case 'preflight':
       return openPreflight(
@@ -4493,6 +4496,9 @@ else if (arcExample && !autoBenchmark) {
   const requested = Number(options.get('cue') ?? 9) - 1;
   if (Number.isInteger(requested) && s.cues[requested]) current = requested;
   safe(() => editProduction('arc', current));
+} else if (exampleType === 'clock' && !autoBenchmark) {
+  render();
+  safe(() => act('independent:clock'));
 } else if (syncExample && !autoBenchmark) {
   render();
   const requested = Number(options.get('cue') ?? 9) - 1;

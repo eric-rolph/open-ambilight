@@ -174,3 +174,111 @@ dialog.op-player {
     }
   }
 }
+
+dialog.op-player {
+  & .op-network {
+    min-width: 0;
+    padding: 12px 13px;
+    display: grid;
+    gap: 12px;
+    margin: 12px 0 0;
+    border-radius: 9px;
+    border: 1px solid #393d52;
+    background: #171922;
+  }
+  & .op-wire,
+  & .op-pack {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  & .op-wire b {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 560;
+    color: var(--cyan);
+    margin-right: auto;
+  }
+  & .op-wire button {
+    font-size: 11px;
+    padding: 3px 6px;
+    color: #c6c8db;
+  }
+  & .op-bind,
+  & .op-origin {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(74px, 0.48fr);
+    gap: 12px;
+  }
+  & .op-origin {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  & .op-network :is(.op-bind, .op-origin) > * {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    color: #b1b5cd;
+    font-size: 11px;
+    gap: 4px;
+  }
+  & .op-network :is(input:not([type='checkbox']), select, output) {
+    color: var(--text);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    padding: 5px 8px;
+    background-color: #232632;
+    height: 34px;
+  }
+  & .op-network output {
+    background: none;
+    color: var(--cyan);
+    padding: 7px 0;
+  }
+  & .op-pack {
+    border-top: 1px solid #303443;
+    padding-top: 10px;
+    justify-content: space-between;
+    font-size: 12px;
+  }
+  & .op-pack input {
+    margin: 0;
+    accent-color: var(--violet);
+  }
+  & .op-pack span {
+    color: var(--muted);
+  }
+  & #op-clock-error {
+    font-size: 12px;
+  }
+  &:has(.op-network:not([hidden])) section {
+    gap: 11px;
+  }
+}
+@media (max-width: 550px) {
+  dialog.op-player {
+    & .op-wire b {
+      width: 100%;
+    }
+    & .op-bind,
+    & .op-origin {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    & .op-bind label:last-child,
+    & .op-origin > div {
+      grid-column: 1/-1;
+      flex-direction: row !important;
+      align-items: center;
+      justify-content: space-between;
+    }
+    & #op-stream {
+      width: 50%;
+    }
+    & .op-help {
+      gap: 4px;
+    }
+  }
+}
