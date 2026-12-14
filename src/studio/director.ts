@@ -4,6 +4,7 @@ import { cueDuration } from './transition';
 import { type Moment, type Scene, type SongMap, scanTrack, envelopeMap } from './songScan';
 import { arrangeMap } from './motif';
 import { playerMap } from './playerMap';
+import { recordingHash, recordingMap } from './nightfallRecording';
 import { Listener, moment } from './listen';
 import {
   activeRoles,
@@ -277,7 +278,15 @@ export class Director {
     this.track = audio.title;
     this.concept = builtIn(this.direction.style, this.variation);
     this.cue = orchestrate(this.active, this.concept, this.direction, this.available);
-    if (audio.source === 'demo') {
+    if (audio.recordingHash === recordingHash) {
+      // The measured phrase map is available before monitor decoding, even
+      // offline. Keep the same real drop points when the Director re-scores.
+      this.map = recordingMap();
+      this.duration = this.map.duration;
+      this.concept = this.browserScore();
+      this.rebuild();
+      this.planAt = performance.now() + 1700;
+    } else if (audio.source === 'demo') {
       this.map = audio.playerTrack?.bins
         ? arrangeMap(playerMap(audio.playerTrack.bins, audio.duration, audio.bpm, audio.gridOffset))
         : audio.silentClock
