@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="clock-key" content="__CLOCK_KEY__">
+<title>Practice clock • Open Ambilight</title>
+<style>
+:root{
+  color-scheme:dark;
+  --base:#101116;--desk:#191a21;--line:#313440;--muted:#b0b5c6;
+  --go:#71e2ca;--next:#beaaff;--alert:#ff929e;--armed:#ffc787;
+  font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;color:#edf0f9;background:var(--base)
+}
+*{box-sizing:border-box}
+body,h1,h2,p,dl,dd{margin:0}
+header,section,footer{padding:18px 22px}
+header{background:#181920;border-bottom:1px solid var(--line)}
+.wrap,main{max-width:620px;margin:auto}
+main{width:calc(100% - 24px);margin-block:20px;background:var(--desk);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.wrap,.line,.controls,form{display:flex;align-items:center;gap:10px}
+.wrap,.line{justify-content:space-between}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+header svg{width:27px;height:27px;color:var(--next)}
+header h1{flex:1;font-size:18px}
+h2,label{display:block;font-size:14px;font-weight:600;margin-bottom:10px}
+small,dt,p,footer{color:var(--muted);font-size:13px}
+section+section,footer{border-top:1px solid var(--line)}
+.readout{background:linear-gradient(108deg,#222334,#191b23)}
+#status{color:var(--armed);font-weight:600}
+#status::before{content:"";display:inline-block;background:currentColor;width:7px;height:7px;border-radius:50%;margin:0 7px 2px 0}
+.running #status{color:var(--go)}
+.offline #status,#issue{color:var(--alert)}
+#format{color:var(--next);font-weight:600}
+#code{display:block;font-size:clamp(34px,10vw,70px);letter-spacing:-.03em;line-height:1.25;font-weight:550}
+#position{font-size:16px;font-weight:600}
+.controls{margin-top:16px}
+button,input{font:inherit;touch-action:manipulation;border:1px solid #383b49;color:#f2f4fc;border-radius:7px;min-height:42px;padding:7px 14px}
+button{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;background:#2a2c37;font-weight:600}
+button:hover:enabled{filter:brightness(1.2)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid #eddbff;outline-offset:2px}
+.controls button{flex:1;min-height:48px;font-size:16px}
+#play{color:#102d27;border-color:transparent;background:var(--go)}
+#pause:enabled{background:#443426;color:#ffdfba;border-color:#805e39}
+input{flex:1;min-width:0;background:var(--base)}
+#locate{background:#38304b;border-color:#5a4d7f;color:#e2d6ff}
+#issue{margin-top:10px}
+.marks{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.marks button{flex-direction:column;gap:2px;padding:9px 2px}
+.marks small{color:var(--next)}
+p{margin-top:12px}
+dl{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:5px}
+dd{font-size:15px;font-weight:560}
+@media(max-width:480px){
+  header,section,footer{padding:14px}
+  header small{display:none}
+  .marks{grid-template-columns:repeat(3,1fr)}
+  .line{flex-wrap:wrap;gap:4px}
+  main{margin-block:10px}
+}
+</style>
+</head>
+<body>
+<header>
+<div class="wrap">
+  <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+  <h1>Practice clock</h1><small>Open Ambilight · ArtTimeCode</small>
+</div>
+</header>
+<main>
+<section class="readout" aria-label="Clock transport">
+  <div class="line"><span id="status" role="status">Connecting</span><span id="format"></span></div>
+  <output id="code" aria-live="off">––:––:––:––</output>
+  <div class="line"><span id="position"></span><small>127.0.0.1 · UDP 6454</small></div>
+  <div class="controls">
+    <button id="play" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4v16l13-8z"/></svg>Play</button>
+    <button id="pause" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></svg>Pause</button>
+  </div>
+  <p id="issue" role="alert" hidden></p>
+</section>
+<section>
+  <label for="seconds">Locate in seconds from show start</label>
+  <form>
+    <input id="seconds" type="number" step="any" min="-86398" max="86398" required value="0">
+    <button id="locate" disabled>Locate</button>
+  </form>
+  <p>Use a negative time for pre-roll. Locating while playing jumps the source immediately.</p>
+</section>
+<section>
+  <h2>Nightfall rehearsal marks</h2>
+  <div class="marks">
+    <button id="pre" data-time="-5" disabled>Pre-roll<small>−5 s</small></button>
+    <button id="zero" data-time="0" disabled>Start<small>0 s</small></button>
+    <button id="drop" data-time="45" disabled>Drop<small>45 s</small></button>
+    <button id="break" data-time="75" disabled>Break<small>75 s</small></button>
+    <button id="return" data-time="105" disabled>Return<small>105 s</small></button>
+  </div>
+  <p>Press Play here, then GO on the player when the clock locks. Pause stops the signal. After a jump or signal loss, check the player’s position and resume there.</p>
+</section>
+<footer>
+  <dl>
+    <div><dt>Show start</dt><dd id="start">—</dd></div>
+    <div><dt>Sent</dt><dd id="sent">—</dd></div>
+    <div><dt>Skipped</dt><dd id="skipped">—</dd></div>
+  </dl>
+  <p>Local timecode only. Closing this tab leaves the clock running. Press Ctrl+C in the clock terminal to stop it.</p>
+</footer>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const key=document.querySelector('meta[name=clock-key]').content;
+const buttons=document.querySelectorAll('button');
+let seq=0,timer,pending=false;
+function render(state){
+  document.body.className=state.playing?'running':'';
+  el('status').textContent=state.playing?'Sending':'Paused';
+  el('format').textContent=(state.rate==='29.97df'?'29.97 DF':state.rate)+' fps · Stream '+state.stream;
+  el('position').textContent=(state.position>0?'+':'')+state.position.toFixed(3)+' s';
+  for(const field of ['start','code','sent','skipped'])el(field).textContent=state[field];
+  for(const b of buttons)b.disabled=false;
+  el('play').disabled=state.playing;
+  el('pause').disabled=!state.playing;
+}
+async function update(command){
+  if(command&&pending)return;
+  clearTimeout(timer);
+  const id=++seq;
+  if(command){
+    pending=true;
+    for(const b of buttons)b.disabled=true;
+  }
+  try{
+    const response=await fetch(command?'/api/command':'/api/state',{
+      method:command?'POST':'GET',
+      headers:{'X-Clock-Key':key,'Content-Type':'application/json'},
+      body:command?JSON.stringify(command):undefined,redirect:'error',signal:AbortSignal.timeout(1500)
+    });
+    const state=await response.json();
+    if(id!==seq)return;
+    if(!response.ok)throw Error(state.error||'Clock unavailable.');
+    render(state);
+    el('issue').hidden=true;
+  }catch(e){
+    if(id!==seq)return;
+    document.body.className='offline';
+    el('status').textContent='Disconnected';
+    el('issue').textContent=e.message+' Check the clock terminal.';
+    el('issue').hidden=false;
+    for(const b of buttons)b.disabled=true;
+  }finally{
+    if(id===seq){
+      pending=false;
+      timer=setTimeout(()=>update(),document.body.className==='running'?90:350);
+    }
+  }
+}
+for(const action of ['play','pause'])el(action).onclick=()=>update({action});
+document.querySelector('form').onsubmit=event=>{
+  event.preventDefault();
+  update({action:'locate',value:el('seconds').valueAsNumber});
+};
+for(const b of document.querySelectorAll('[data-time]'))b.onclick=()=>{
+  el('seconds').value=b.dataset.time;
+  update({action:'locate',value:Number(b.dataset.time)});
+};
+update();
+</script>
+</body>
+</html>
