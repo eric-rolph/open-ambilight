@@ -48,7 +48,7 @@ export function mediaMenu(deck: import('./media').MediaDeck, s: Show) {
 export function guide() {
   open(
     'Quick guide',
-    `<h3>Rehearse a song</h3><p>The demo starts muted. Click the speaker to listen, or choose your own track under Demo track. Drag across its waveform to scrub. Each colored block holds a separate look. Drag its left edge to retime it. Hold Shift to snap to beats.</p>
+    `<h3>Rehearse a song</h3><p>The demo starts muted. Click the speaker to listen, or click the song title to choose a recording or change shows. Drag across its waveform to scrub. Each colored block holds a separate look. Drag its left edge to retime it. Hold Shift to snap to beats.</p>
     <h3>Shape a look</h3><p>Choose a layer to edit its palette and response to music. The top layer draws last. Drag layers to reorder. Use Target to pick a group or a range of fixture numbers. Hold keeps your current cue active while the music plays. Follow restores time-based changes.</p>
     <h3>Refine generated cues</h3><p>Choose Refine in Design or Refine &amp; keep in the Director. Choose a section and layers. Describe a palette, speed or movement, then review each change. Switch between Original and Proposed on stage, uncheck any changes to leave out and apply. Follow resumes the timeline.</p>
     <h3>Choreograph a phrase</h3><p>Click Motion in Layers to loop a cue, shape each beat and compare a draft on stage. Choose Same phrase to adjust returning hooks. Trim preserves your key times. Apply commits the complete draft as one change.</p>
@@ -96,7 +96,8 @@ export function music(a: StudioAudio) {
     ${item('loadAudio', 'FileMusic', 'Music file', 'Scan an entire song for builds, changes and drops')}
     ${isLauncher() ? item('source:spotify', 'AudioLines', 'Spotify Desktop', 'Only Spotify on this Windows PC') : ''}
     ${item('source:mic', 'Mic', 'Microphone or line input', 'Follow live instruments or an audio interface')}
-    ${item('source:demo', 'Music2', 'Rehearse with the original synth', 'Keep this rig and fit the cues to Nightfall · 2:00')}
+    ${item('source:nightfall', 'Music2', 'Use Nightfall on this rig', 'Fit existing cues to the extended mix · 3:02')}
+    ${item('source:demo', 'Music2', 'Use the original synth', 'Fit existing cues to the two-minute study')}
     ${isLauncher() ? item('bridgeAudio', 'Radio', 'Bridge input', 'Spectrum from a local companion bridge') : ''}
     ${range('sensitivity', a.sensitivity, 'Input gain', 3, '×', 0.2, 0.05)}
     <p>Music files and live inputs open the Director in Preview. Choose Keep cues to edit the result. Local files stay on your device. Demo shows have separate autosaves.</p>

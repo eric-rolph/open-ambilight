@@ -76,7 +76,7 @@ import { aimAtPoint, isLamp } from './heads';
 import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
 import recordingUrl from './nightfall-extended.mp3?url';
 import {
-  nightfallRecordingShow, recordingAnalysis, recordingHash, recordingLength, recordingPeaks,
+  nightfallRecordingShow, recordingAnalysis, recordingGrid, recordingHash, recordingLength, recordingPeaks,
 } from './nightfallRecording';
 import { whoElseShow } from './whoElse';
 import { concertPreview } from './concertPreview';
@@ -422,16 +422,18 @@ const history = new History(boot(), projectKey);
 let s = history.show;
 function attachNightfall(playing: boolean) {
   const scale = recordingLength / s.duration;
+  const grid = s.beatSha256 === recordingHash
+    ? { bpm: s.bpm / scale, offset: (s.beatOffset ?? 0) * scale }
+    : recordingGrid;
   const deck = audio;
   void deck.startRecording({
     url: recordingUrl, title: 'Nightfall', duration: recordingLength,
-    bpm: s.bpm / scale, offset: (s.beatOffset ?? 0) * scale, sha256: recordingHash,
+    ...grid, sha256: recordingHash,
     playing, peaks: recordingPeaks(), analysis: recordingAnalysis,
-  }).then(() => {
-    if (audio === deck && audio.recordingHash === recordingHash) {
-      dirty = true;
-      transport();
-    }
+  }).then(ready => {
+    if (audio !== deck || audio.recordingHash !== recordingHash) return;
+    dirty = true;
+    if (!ready) transport();
   });
 }
 if (s.fixtures.length === 1 && s.fixtures[0].kind === 'strip' && s.fixtures[0].ledCount === 120)
@@ -1301,25 +1303,29 @@ function load(type: string, accept: string) {
     });
   file.click();
 }
-async function changeSource(source: StudioSource, v?: File | string) {
+async function changeSource(source: StudioSource | 'nightfall', v?: File | string) {
   if (stack && (calls.recording || locked()))
     throw Error('Stop recording and disconnect output before changing the stack audio.');
   if (chase) throw Error('Stop timecode before changing the audio source.');
   if (source === 'file') toast('Decoding music and building waveform…');
-  const opening = audio.select(source, v);
-  // Source selection can wait on decoding or a browser permission prompt.
-  // Do not let the outgoing score present itself as the incoming song.
-  if (director) refreshBoard(director);
-  if (!(await opening)) {
+  if (source === 'nightfall') {
+    attachNightfall(true);
+  } else {
+    const opening = audio.select(source, v);
+    // Source selection can wait on decoding or a browser permission prompt.
+    // Do not let the outgoing score present itself as the incoming song.
     if (director) refreshBoard(director);
-    transport();
-    return;
+    if (!(await opening)) {
+      if (director) refreshBoard(director);
+      transport();
+      return;
+    }
   }
   calls.detach();
   const restartStack = !!stack;
   if (stack) exitStack();
   if (source === 'demo') audio.setBpm(s.bpm);
-  const reattached = matchesRecording(s, audio);
+  const reattached = source === 'nightfall' ? s.beatSha256 === recordingHash : matchesRecording(s, audio);
   if (reattached) {
     restoreSongGrid(s, audio);
   } else {
@@ -1331,12 +1337,18 @@ async function changeSource(source: StudioSource, v?: File | string) {
     ) s.lyrics = [];
     if (audio.seekable) fitToTrack(s, audio.duration);
     else audio.setLiveDuration(s.duration);
+    if (source === 'nightfall') {
+      s.bpm = recordingGrid.bpm;
+      s.beatOffset = recordingGrid.offset;
+      s.beatSha256 = recordingHash;
+    }
   }
   current = 0;
   previous = undefined;
   follow = true;
   if (director) beginDirection();
-  else if (!reattached && !locked() && source !== 'demo' && mode !== 'live') switchMode('conduct');
+  else if (!reattached && !locked() && source !== 'demo' && source !== 'nightfall' && mode !== 'live')
+    switchMode('conduct');
   commit();
   if (restartStack) startStack(0);
   toast((reattached ? 'Recording matched · Kept the saved timing for ' : 'Using ') + audio.title);
@@ -3138,6 +3150,11 @@ async function act(action: string) {
       if (isStudy(t) && val('studyMode') !== 'generic') next = configureStudy(next, t, val('studyMode'));
       if (customName) next.name = customName;
       if (audio.source === 'file') fitToTrack(next, audio.duration);
+      if (audio.recordingHash === recordingHash) {
+        next.bpm = audio.manualTempo ? audio.bpm : recordingGrid.bpm;
+        next.beatOffset = audio.manualTempo ? audio.gridOffset : recordingGrid.offset;
+        next.beatSha256 = recordingHash;
+      }
       dialog.close();
       replace(next);
       if (isStudy(t) || t === 'amphitheatre') {
@@ -3331,7 +3348,7 @@ async function act(action: string) {
       return;
     case 'source':
       if (chase) return chase instanceof LtcInput ? ltc() : midi();
-      return v ? changeSource(v as StudioSource) : menus.music(audio);
+      return v ? changeSource(v as StudioSource | 'nightfall') : menus.music(audio);
     case 'concert':
       notLive();
       if (chase || msc) throw Error('Stop external sync before opening a demo.');

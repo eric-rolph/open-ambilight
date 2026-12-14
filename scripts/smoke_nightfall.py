@@ -1,0 +1,110 @@
+"""Rehearse the packaged Nightfall recording in an isolated Chrome profile.
+Run against a production build served on localhost or GitHub Pages.
+"""
+import sys
+from playwright.sync_api import expect, sync_playwright
+
+base = (sys.argv[1] if len(sys.argv) > 1 else "http://localhost:5191/").rstrip("/") + "/"
+key = "open-ambilight-studio-6"
+master = '[data-key="master"]'
+
+
+def set_level(page, value):
+    page.locator(master).evaluate(
+        """(el, v) => { el.value = v; el.dispatchEvent(new Event('change', {bubbles:true})) }""", value
+    )
+
+
+def attach(page):
+    page.click('[data-act="muteAudio"]')
+    page.wait_for_function("window.starts.length > 0")
+    start = page.evaluate("window.starts.at(-1)")
+    assert abs(start["seconds"] - 182.72) < 0.002 and start["stereo"] == 2, start
+    assert start["state"] == "running", start
+    return start
+
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(
+        channel="chrome", headless=True, args=["--mute-audio", "--autoplay-policy=user-gesture-required"]
+    )
+    ctx = browser.new_context()
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(e.stack))
+    page.set_default_timeout(25000)
+    # Observe the real audio node, including the point at which the monitor joins.
+    page.add_init_script("""window.starts = [];
+        const start = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function(...args) {
+            window.starts.push({seconds:this.buffer.duration, stereo:this.buffer.numberOfChannels,
+                                offset:args[1],state:this.context.state});
+            return start.apply(this, args);
+        };""")
+    page.goto(base, wait_until="domcontentloaded")
+    expect(page.locator("#wave")).to_have_attribute("data-duration", "182.72")
+    expect(page.locator("#status")).to_contain_text("48 fixtures")
+    expect(page.locator(".clip")).to_have_count(32)
+    page.wait_for_function("document.querySelector('#time').textContent > '00:00.25'")
+    assert page.evaluate("window.starts.length") == 0
+    assert attach(page)["offset"] > 0
+    page.click("#play")
+    set_level(page, 0.62)
+    page.reload(wait_until="domcontentloaded")
+    expect(page.locator(master)).to_have_value("0.62")
+    expect(page.locator("#wave")).to_have_attribute("data-duration", "182.72")
+    print("Fresh Studio, muted motion, audible recording and root autosave passed.")
+
+    page.emulate_media(reduced_motion="reduce")
+    page.goto(base + "?show=nightfall-original", wait_until="domcontentloaded")
+    expect(page.locator("#wave")).to_have_attribute("data-duration", "120")
+    set_level(page, 0.71)
+    before = page.evaluate("key => localStorage[key]", key + "-nightfall")
+    assert before
+    page.goto(base + "?show=nightfall&at=119.8", wait_until="domcontentloaded")
+    expect(page.locator("#wave")).to_have_attribute("data-duration", "182.72")
+    expect(page.locator("#status")).to_contain_text("400 fixtures")
+    expect(page.locator("#play")).to_have_attribute("title", "Play (Space)")
+    page.click("#play")
+    start = attach(page)
+    assert 119.79 < start["offset"] < 130, start
+    expect(page.locator("#cue-now")).to_contain_text("Firebreak")
+    page.click("#play")
+    set_level(page, 0.65)
+    assert page.evaluate("key => JSON.parse(localStorage[key]).master", key + "-nightfall-extended") == 0.65
+    assert page.evaluate("key => localStorage[key]", key + "-nightfall") == before
+    page.click('[data-act="conduct"]')
+    expect(page.locator("#score-clips .clip")).to_have_count(32)
+    page.click('[data-act="design"]')
+    page.click("#transport .audio")
+    page.click('[data-act="concert:nightfall-original"]')
+    page.wait_for_url(base + "?show=nightfall-original")
+    expect(page.locator(master)).to_have_value("0.71")
+    print("400-fixture drop, reduced motion, Director and separate two-minute original passed.")
+
+    page.goto(base + "?show=strip", wait_until="domcontentloaded")
+    expect(page.locator("#wave")).to_have_attribute("data-duration", "120")
+    original = page.locator(".clip").all_text_contents()
+    page.click("#transport .audio")
+    page.click('[data-act="source:nightfall"]')
+    expect(page.locator("#wave")).to_have_attribute("data-duration", "182.72")
+    expect(page.locator("#status")).to_contain_text("120 pixels")
+    assert page.locator(".clip").all_text_contents() == original
+    attach(page)
+    page.reload(wait_until="domcontentloaded")
+    expect(page.locator("#wave")).to_have_attribute("data-duration", "182.72")
+    assert page.locator(".clip").all_text_contents() == original
+    print("120-pixel strip preserved its own cues across the recording change and reload.")
+
+    # Disconnect after installation. Use an unseen query to exercise navigation fallback.
+    page.wait_for_function("!!navigator.serviceWorker.controller")
+    ctx.set_offline(True)
+    page.goto(base + "?show=nightfall&at=182.4", wait_until="domcontentloaded")
+    expect(page.locator("#cue-now")).to_contain_text("Last pluck")
+    expect(page.locator(master)).to_have_value("0.65")
+    page.click("#play")
+    attach(page)
+    expect(page.locator("#cue-now")).to_contain_text("First light")
+    assert not errors, errors
+    print("Offline show, stereo monitor and loop through the end of the recording passed.")
+    browser.close()
