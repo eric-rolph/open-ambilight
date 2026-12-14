@@ -1,3 +1,4 @@
+import { accentStyles } from './accentScore';
 import { beamStyles, framingStyles } from './beamScore';
 import { usesCloud, modelName, session, connectionLabel } from './modelConnection';
 import { arcColors, arcPalettes, arcShapes } from './arcLook';
@@ -48,6 +49,9 @@ export function board(d: Director) {
       <div class="grade">
       ${field('Harmony', select('ai.rule', { auto: 'Original', ...schemes }, d.direction.rule, 'Color harmony'))}
       ${field('Spectrum', select('ai.rainbow', { story: 'Follow story', peaks: 'Rainbow peaks', finale: 'Finale only', none: 'Palette only' }, d.direction.rainbow, 'Spectrum'))}</div>
+      ${!d.live && (d.audio.source === 'file' || d.audio.recordingHash || d.map?.hits?.length)
+        ? field('Musical accents', select('ai.accents', accentStyles, d.direction.accents ?? 'concert', 'Musical accents'))
+        : ''}
       ${field('Framing', select('ai.framing', framingStyles, d.direction.framing ?? 'rig', 'Framing'))}
       ${field('Iris and frost', select('ai.beams', beamStyles, d.direction.beams ?? 'rig', 'Iris and frost'))}
       ${range('ai.contrast', d.direction.contrast, 'Contrast')}

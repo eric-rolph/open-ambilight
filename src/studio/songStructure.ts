@@ -1,4 +1,5 @@
 import type { Moment, Scene, SongMap } from './songScan';
+import { measureHits } from './musicHits';
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
 const tau = 2 * Math.PI;
@@ -471,7 +472,8 @@ export function classifySong(input: Envelopes): SongMap {
       ...(phrase ? { phrase: motif } : {}),
     };
   });
-  if (spectrumGrid) return { ...grid, duration, moments };
+  const hits = measureHits(hz, levels, bass, air);
+  if (spectrumGrid) return { ...grid, duration, moments, hits };
   const weights = new Float64Array(12);
   for (let i = 0; i < n; i++) weights[pitch[i]] += tone[i] * levels[i];
   const profile = {
@@ -481,7 +483,7 @@ export function classifySong(input: Envelopes): SongMap {
     pitch: weights.indexOf(Math.max(...weights)),
     attacks: clamp(attacks.length / Math.max(1, duration * 5)),
   };
-  return { ...grid, duration, moments, profile };
+  return { ...grid, duration, moments, profile, hits };
 }
 
 /** Weighted inter-onset intervals favor the main pulse over faster subdivisions.

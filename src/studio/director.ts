@@ -142,7 +142,7 @@ export class Director {
       this.rebuild();
     } else this.redraw();
     const rows = this.map.moments;
-    const cues = prior ? stageMap(this.map, concept, this.direction, this.available) : this.cues;
+    const cues = prior ? stageMap(this.map, concept, this.direction, this.available, this.show.fixtures) : this.cues;
     const s = { ...this.show, cues, bpm: this.bpm, beatOffset: this.map.offset, duration: this.duration };
     try {
       if (this.readings?.rows !== rows || this.readings.bpm !== s.bpm) {
@@ -541,7 +541,7 @@ export class Director {
   rebuild() {
     if (this.map) {
       this.moments = this.map.moments;
-      this.cues = stageMap(this.map, this.concept, this.direction, this.available);
+      this.cues = stageMap(this.map, this.concept, this.direction, this.available, this.show.fixtures);
       const counts = new Map<Scene, number>();
       if (this.decisions)
         this.cues.forEach((c, i) => {

@@ -1,3 +1,4 @@
+import { scoreAccents, type AccentStyle } from './accentScore';
 import { scoreBeams, scoreFrames, type framingStyles, type beamStyles } from './beamScore';
 import { clamp, effects, roles, type Layer, type Cue, type Colors, type Fixture, uid } from './model';
 import type { StageGroupRole } from '../types';
@@ -260,6 +261,7 @@ export function validateConcept(input: any): Concept {
 }
 
 export type Direction = {
+  accents?: AccentStyle;
   style: Style;
   rule: 'auto' | Rule;
   quality: 'quick' | 'deep' | 'offline';
@@ -271,6 +273,7 @@ export type Direction = {
   rainbow: 'story' | 'peaks' | 'finale' | 'none';
 };
 export const initialDirection: Direction = {
+  accents: 'concert',
   style: 'prism',
   rule: 'auto',
   quality: 'quick',
@@ -560,11 +563,13 @@ export function orchestrate(
   if (Object.keys(timing).length) cue.transition = timing;
   return cue;
 }
-export function stageMap(map: SongMap, concept: Concept, dir: Direction, available: StageGroupRole[]) {
+export function stageMap(
+  map: SongMap, concept: Concept, dir: Direction, available: StageGroupRole[], fixtures?: Fixture[],
+) {
   const counts = new Map<string, number>();
   const phrases = motifParts(map),
     identities = new Map<number, string>();
-  return map.moments.map((m, i) => {
+  const cues = map.moments.map((m, i) => {
     const count = counts.get(m.scene) ?? 0;
     counts.set(m.scene, count + 1);
     const phrase = phrases[i];
@@ -594,6 +599,8 @@ export function stageMap(map: SongMap, concept: Concept, dir: Direction, availab
     cue.fade = Math.min(cue.fade, ((map.moments[i + 1]?.time ?? map.duration) - m.time) * 0.6);
     return cue;
   });
+  if (fixtures) scoreAccents(cues, map, fixtures, dir.accents ?? 'concert', dir.motion, dir.contrast);
+  return cues;
 }
 export function demoMap(duration: number, bpm: number): SongMap {
   const bar = 240 / bpm;

@@ -118,6 +118,7 @@ export function scoreSong(base: Show, map: SongMap, name: string, options: Setli
     concept,
     { ...initialDirection, style: options.style, quality: 'offline' },
     groups,
+    base.fixtures,
   );
   // Disconnect draft objects from the base and sibling songs. Copy neither
   // the old cues nor their orphaned takes, especially for large setlists.

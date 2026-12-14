@@ -2,9 +2,11 @@ import type { AudioAnalysisFrame, SongSection } from '../types';
 import { type EffectClip, makeFx } from './fx';
 import { clamp, validateShow, type Colors, type Layer, type Show } from './model';
 import { createShow, makeLayer } from './presets';
+import { scoreAccents, type AccentStyle } from './accentScore';
 import { activeRoles, builtIn, chapters, initialDirection, orchestrate } from './score';
 import type { Scene, SongMap } from './songScan';
 import features from './nightfallFeatures.json';
+import { measureHits } from './musicHits';
 
 // This recording is separate from the tempo-variable two-minute synthesis
 // used by the patch, clock and programming studies.
@@ -131,7 +133,16 @@ export function recordingMap(): SongMap {
       confidence: 1, reason, motif: Object.keys(colors).indexOf(palette),
     };
   });
-  return { bpm, offset: pickup, duration: recordingLength, moments };
+  // Reuse the file scanner on the cached stereo envelopes, then include
+  // the confirmed kicks in this arrangement at their fitted sample times.
+  const band = (k: number) => Float32Array.from({ length: values.length / 8 }, (_, i) => values[i * 8 + k] / 255);
+  const hits = measureHits(features.hz, band(5), band(0), band(4), band(3))
+    .filter(h => h.band !== 'low');
+  for (let n = 0; n < 384; n++) {
+    const time = at(n), strength = recordingAnalysis(time, 1).kickOnset;
+    if (strength > 0) hits.push({ time, band: 'low', strength });
+  }
+  return { bpm, offset: pickup, duration: recordingLength, moments, hits: hits.sort((a, b) => a.time - b.time) };
 }
 
 function atmosphere() {
@@ -157,7 +168,9 @@ function atmosphere() {
   return clips;
 }
 
-export function nightfallRecordingShow(template: 'amphitheatre' | 'arena' = 'amphitheatre'): Show {
+export function nightfallRecordingShow(
+  template: 'amphitheatre' | 'arena' = 'amphitheatre', accents: AccentStyle = 'concert',
+): Show {
   const show = createShow(template);
   const map = recordingMap();
   const rig = activeRoles(show.fixtures);
@@ -256,5 +269,6 @@ export function nightfallRecordingShow(template: 'amphitheatre' | 'arena' = 'amp
     }
     return cue;
   });
+  scoreAccents(show.cues, map, show.fixtures, accents, 1, 0.88);
   return validateShow(show);
 }

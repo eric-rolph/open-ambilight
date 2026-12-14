@@ -13,12 +13,15 @@ export interface Moment {
   phrase?: number;
 }
 
+export type MusicHit = { time: number; strength: number; band: 'low' | 'mid' | 'high' };
 export interface SongMap {
   bpm: number;
   /** Offset in seconds, modulo the beat period. */
   offset: number;
   duration: number;
   moments: Moment[];
+  /** Detected transients in recording seconds. Kept local to the lighting composer. */
+  hits?: MusicHit[];
   /** Whole-track descriptors for browser composition, before per-band normalization. */
   profile?: { low: number; air: number; tone: number; pitch: number; attacks: number };
 }
