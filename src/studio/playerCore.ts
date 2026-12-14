@@ -7,10 +7,12 @@ import { buildPatch, type Patch } from './patch';
 import { cueDuration } from './transition';
 
 export type PlayerMode = 'timeline' | 'stack';
+export type ExternalPosition = { locked: boolean; generation: number; position: number | null };
 type State = 'ready' | 'playing' | 'paused' | 'ended' | 'stopped';
 
 /**
- * One detached show, driven only by a monotonic host clock (milliseconds).
+ * One detached show. The host timestamp (milliseconds) always drives motor
+ * travel. In chase mode only external frames can advance the timeline.
  * Track time, elapsed stack time and audio probe positions are in seconds.
  * Frames are borrowed until the next tick. The caller owns all transport I/O.
  */
@@ -31,6 +33,10 @@ export class PlayerCore {
   private timeline = 0;
   private motionMs = 0;
   private dirty = true;
+  private externalMode?: boolean;
+  private generation = 0;
+  private chasePosition = 0;
+  private syncHold = false;
 
   constructor(
     show: Show,
@@ -51,7 +57,11 @@ export class PlayerCore {
 
   private get blackout() {
     return (
-      this.manualBlackout || this.state === 'ready' || this.state === 'ended' || this.state === 'stopped'
+      this.manualBlackout ||
+      this.chasePosition < 0 ||
+      this.state === 'ready' ||
+      this.state === 'ended' ||
+      this.state === 'stopped'
     );
   }
 
@@ -93,18 +103,59 @@ export class PlayerCore {
         : (this.stack?.status ?? (this.take ? 'Timeline with recorded take' : 'Timeline')),
       blackout: this.blackout,
       manualBlackout: this.manualBlackout,
+      syncHold: this.syncHold,
+      preRoll: this.chasePosition < 0 && !done,
     };
   }
 
-  private checkClock(nowMs: number) {
+  private checkClock(nowMs: number, external?: ExternalPosition) {
     if (!Number.isFinite(nowMs) || nowMs < this.lastMs)
       throw Error('Player timestamps must be finite, nonnegative and monotonic.');
+    const chase = external !== undefined;
+    if (this.externalMode !== undefined && this.externalMode !== chase)
+      throw Error('The player clock source cannot change during a session.');
+    if (chase && this.stack) throw Error('External timecode requires timeline playback.');
+    if (
+      chase &&
+      (!external ||
+        typeof external.locked !== 'boolean' ||
+        !Number.isSafeInteger(external.generation) ||
+        external.generation < 0 ||
+        (external.position === null ? external.locked : !Number.isFinite(external.position)))
+    )
+      throw Error('Invalid external timecode sample.');
+    this.externalMode = chase;
+  }
+
+  private locate(position: number) {
+    this.chasePosition = position;
+    this.timeline = Math.max(0, Math.min(this.show.duration, position));
+    this.state = position >= this.show.duration ? 'ended' : 'playing';
+    this.dirty = true;
+  }
+
+  private follow(nowMs: number, external: ExternalPosition) {
+    if (this.state !== 'playing' || this.manualBlackout) return;
+    // The input can lose and regain lock between renders. Its generation
+    // catches these discontinuities even when both sampled frames are locked.
+    if (
+      !external.locked ||
+      external.position === null ||
+      external.generation !== this.generation ||
+      external.position < this.chasePosition
+    ) {
+      this.syncHold = true;
+      this.state = 'paused';
+      return;
+    }
+    if (this.chasePosition >= 0) this.motionMs += nowMs - this.lastMs;
+    this.locate(external.position);
   }
 
   // The running timeline uses an absolute anchor, so dropped frames never
   // stretch a song. The motor clock excludes paused time and does not seek.
   private advance(nowMs: number, sample = false) {
-    if (this.state !== 'playing' || this.manualBlackout || nowMs === this.lastMs) return;
+    if (this.externalMode || this.state !== 'playing' || this.manualBlackout || nowMs === this.lastMs) return;
     const delta = nowMs - this.lastMs;
     let audio: AudioAnalysisFrame | undefined;
     if (this.stack) {
@@ -124,7 +175,17 @@ export class PlayerCore {
     return audio;
   }
 
-  private start(nowMs: number) {
+  private start(nowMs: number, external?: ExternalPosition) {
+    if (external) {
+      if (!external.locked || external.position === null)
+        throw Error('Wait for timecode lock before following the source.');
+      if (external.position >= this.show.duration && !this.manualBlackout)
+        throw Error('Locate the source before the end of the timeline.');
+      this.syncHold = false;
+      this.generation = external.generation;
+      this.locate(external.position);
+      return;
+    }
     if (this.stack) this.stack.resume(nowMs);
     else {
       if (this.timeline >= this.show.duration) throw Error('Seek before the end of the timeline to play.');
@@ -133,8 +194,8 @@ export class PlayerCore {
     this.state = 'playing';
   }
 
-  command(action: string, nowMs: number, value?: number) {
-    this.checkClock(nowMs);
+  command(action: string, nowMs: number, value?: number, external?: ExternalPosition) {
+    this.checkClock(nowMs, external);
     if (this.state === 'stopped') throw Error('Player stopped. Start a new player.');
     if (action !== 'seek' && action !== 'load' && value !== undefined)
       throw Error('Only seek and load take a value.');
@@ -145,6 +206,7 @@ export class PlayerCore {
       case 'stop':
         this.state = 'stopped';
         this.manualBlackout = false;
+        this.syncHold = false;
         break;
       case 'blackout':
         this.advance(nowMs);
@@ -153,7 +215,7 @@ export class PlayerCore {
         break;
       case 'restore':
         if (!this.manualBlackout) throw Error('No manual blackout to restore.');
-        if (this.state === 'playing') this.start(nowMs);
+        if (this.state === 'playing') this.start(nowMs, external);
         this.manualBlackout = false;
         break;
       case 'pause':
@@ -164,9 +226,10 @@ export class PlayerCore {
         break;
       case 'resume':
         if (this.state !== 'paused') throw Error('Resume requires paused playback.');
-        this.start(nowMs);
+        this.start(nowMs, external);
         break;
       case 'seek':
+        if (external) throw Error('Locate on the external timecode source.');
         if (stack) throw Error('Seek is only available on the timeline.');
         if (value === undefined || !Number.isFinite(value) || value < 0 || value > this.show.duration)
           throw Error('Seek to a time within the show in seconds.');
@@ -193,7 +256,8 @@ export class PlayerCore {
         if (!stack) {
           if (action === 'back') throw Error('Back is only available in stack mode.');
           if (this.state === 'playing') throw Error('Timeline is already playing.');
-          this.start(nowMs);
+          if (external && this.state === 'paused') throw Error('Use Resume to rejoin external timecode.');
+          this.start(nowMs, external);
           break;
         }
         // CueStack samples the outgoing age itself. Ticking first could call
@@ -210,8 +274,9 @@ export class PlayerCore {
     this.lastMs = nowMs;
   }
 
-  tick(nowMs: number): Frame {
-    this.checkClock(nowMs);
+  tick(nowMs: number, external?: ExternalPosition): Frame {
+    this.checkClock(nowMs, external);
+    if (external) this.follow(nowMs, external);
     const sample = this.advance(nowMs, true);
     this.lastMs = nowMs;
     if (this.blackout) return this.dark;

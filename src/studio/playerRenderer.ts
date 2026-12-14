@@ -1,6 +1,6 @@
 import { validFraming } from './framing';
 import { EMPTY_AUDIO_ANALYSIS } from '../driver/audioReactive';
-import { PlayerCore } from './playerCore';
+import { PlayerCore, type ExternalPosition } from './playerCore';
 import { createPlayerProbe } from './playerAudio';
 import { encodeDmx } from './patch';
 import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
@@ -69,17 +69,17 @@ export class PlayerRenderer {
     this.core = new PlayerCore(plan.show, plan.mode, playerSignal(plan, bins));
   }
 
-  sample(t: number, command?: { action: string; value?: number }) {
+  sample(t: number, command?: { action: string; value?: number }, external?: ExternalPosition) {
     const player = this.core;
     let error: string | undefined;
     if (command) {
       try {
-        player.command(command.action, t, command.value);
+        player.command(command.action, t, command.value, external);
       } catch (e) {
         error = e instanceof Error ? e.message : 'Invalid player action.';
       }
     }
-    const frame = player.tick(t);
+    const frame = player.tick(t, external);
     const status = player.status();
     for (const a of frame.aim.values())
       if (
