@@ -135,7 +135,7 @@ def wait_for(check, what, timeout=6):
 
 
 @contextmanager
-def player(snapshot, bridge_port, routing=None):
+def player(snapshot, bridge_port, routing=None, *, timecode=None):
     if routing:
         routes, digest = routing
     else:
@@ -150,6 +150,8 @@ def player(snapshot, bridge_port, routing=None):
                "--bridge", f"http://{HOST}:{bridge_port}", "--review", digest]
     if routing:
         command.extend(["--routes", str(routes)])
+    if timecode:
+        command.extend(["--timecode", str(timecode)])
     env = {**os.environ, "NODE_USE_ENV_PROXY": "0", "NO_PROXY": HOST}
     with TemporaryDirectory(prefix="oap-smoke-") as journal_home:
         with run_console(command, {**env, "HOME": journal_home, "USERPROFILE": journal_home}, port, origin) as api:
@@ -173,11 +175,14 @@ def run_console(command, env, port, origin):
         key = wait_for(ready, "player console", 25).group(1).decode()
         headers = {"X-Player-Key": key, "Origin": origin, "Content-Type": "application/json"}
 
-        def api(action=None, *, expected=200):
+        def api(action=None, *, expected=200, generation=None):
             path, body = "/api/state", None
             if action:
                 state = api()
-                body = json.dumps({"action": action, "cue": state["cue"], "revision": state["revision"]})
+                data = {"action": action, "cue": state["cue"], "revision": state["revision"]}
+                if state.get("external") and action in {"go", "resume", "restore"}:
+                    data["generation"] = state["external"]["generation"] if generation is None else generation
+                body = json.dumps(data)
                 path = "/api/command"
             code, raw = request(port, path, body, headers)
             assert code == expected, (action, code, raw[:200])
