@@ -1866,6 +1866,41 @@ code {
 .clips .clip i[data-trim] {
   max-width: 35%;
 }
+/* Keep short cues on their actual musical boundaries. Only print cue numbers
+   when they fit. The lane header follows the selected cue by name. */
+.compact-cues .clip {
+  border-inline: 0;
+  border-radius: 1px;
+  box-shadow: inset 1px 0 #15151f;
+  container-type: inline-size;
+  text-indent: 0;
+  font-size: 0;
+  text-align: center;
+}
+.compact-cues .clip.selected {
+  box-shadow: inset 0 0 0 1px #eee;
+}
+.compact-cues .clip span {
+  display: none;
+  margin: 0;
+}
+@container (min-width: 21px) {
+  .compact-cues .clip span {
+    display: inline;
+    color: var(--text);
+    opacity: .9;
+  }
+}
+.tracks:has(.cue-now) {
+  grid-template-columns: minmax(0, 1fr);
+}
+#cue-now {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cue-now + button {
+  flex-shrink: 0;
+}
 @media (min-width: 741px) {
   .clip {
     padding-inline: 0;

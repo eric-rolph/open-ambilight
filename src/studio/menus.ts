@@ -84,14 +84,20 @@ export function music(a: StudioAudio) {
   open(
     'Audio source',
     `<p>${esc(a.inputStatus)} · ${a.playing ? 'Running' : 'Paused'}</p>
+    <h3>Demo shows</h3>
+    <div class="concert-choices">
+    ${item('concert:nightfall', 'Disc3', 'Nightfall', 'Original demo · 2:00')}
+    ${item('concert:who-else', 'Disc3', 'Who Else Did You Tell', 'Eric Rolph · 3:27')}
+    </div>
+    <h3>Audio for this show</h3>
     ${item('source:system', 'Monitor', 'Listen to PC or tab audio', 'Choose a playing tab or your entire screen and enable Share audio.')}
     ${item('loadAudio', 'FileMusic', 'Music file', 'Scan an entire song for builds, changes and drops')}
     ${isLauncher() ? item('source:spotify', 'AudioLines', 'Spotify Desktop', 'Only Spotify on this Windows PC') : ''}
     ${item('source:mic', 'Mic', 'Microphone or line input', 'Follow live instruments or an audio interface')}
-    ${item('source:demo', 'Disc3', 'Nightfall', 'Built-in two-minute rehearsal track')}
+    ${item('source:demo', 'Music2', 'Rehearse with Nightfall', 'Keep this rig and fit the cues to two minutes')}
     ${isLauncher() ? item('bridgeAudio', 'Radio', 'Bridge input', 'Spectrum from a local companion bridge') : ''}
     ${range('sensitivity', a.sensitivity, 'Input gain', 3, '×', 0.2, 0.05)}
-    <p>Music opens the Director in Preview. Choose Keep cues to edit the result. On a device without audio sharing, use a file or line input. Your audio stays on this device.</p>`,
+    <p>Music files and live inputs open the Director in Preview. Choose Keep cues to edit the result. Local files stay on your device. Demo shows have separate autosaves.</p>`,
   );
 }
 export function venue(s: Show) {

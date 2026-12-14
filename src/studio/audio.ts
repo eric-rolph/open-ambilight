@@ -11,6 +11,7 @@ import { PCInput } from './pcAudio';
 import { identifyAudio } from './audioIdentity';
 import type { PlayerPlan } from './playerPackage';
 import { createPlayerProbe, PLAYER_AUDIO_BINS } from './playerAudio';
+import type { SoundCloudTrack } from './soundCloudTrack';
 
 export type StudioSource = 'demo' | 'file' | 'mic' | 'system' | 'bridge' | 'spotify';
 export const isLauncher = () => globalThis.location?.origin === 'http://127.0.0.1:5191';
@@ -192,7 +193,25 @@ export class StudioAudio {
   title = titles.demo;
   peaks: Float32Array = scorePeaks(this.score);
   sensitivity = 1;
-  playing = true;
+  private stream?: SoundCloudTrack;
+  private running = true;
+  get playing() {
+    return this.stream?.playing ?? this.running;
+  }
+  set playing(playing: boolean) {
+    this.running = playing;
+  }
+  get streaming() {
+    return !!this.stream;
+  }
+  /** A streaming widget supplies a clock only. Never treat it as a decoded recording or Nightfall. */
+  attachStream(stream: SoundCloudTrack) {
+    if (!this.clockTrack || this.snapshot || this.stream) throw Error('Open the concert clock first.');
+    stream.seek(this.time);
+    stream.loop = this.repeat;
+    this.stream = stream;
+    this.muted = false;
+  }
   muted = true;
   loading = false;
 
@@ -229,6 +248,7 @@ export class StudioAudio {
     return this.repeat;
   }
   set loop(enabled: boolean) {
+    if (this.stream) this.stream.loop = enabled;
     this.position = this.time;
     this.started = this.clock();
     this.repeat = enabled;
@@ -241,7 +261,7 @@ export class StudioAudio {
   }
 
   get time() {
-    return this.positionAt(this.clock());
+    return this.stream?.time ?? this.positionAt(this.clock());
   }
 
   // Only the silent demonstration runs on the display clock. A delayed
@@ -511,6 +531,7 @@ export class StudioAudio {
 
   async play() {
     if (this.playing || this.loading || (this.source === 'file' && !this.fileBuffer)) return;
+    if (this.stream) return this.stream.play();
     if (!this.seekable) return this.open(this.source, this.bridgeUrl, true);
     if (this.playback && this.playback.context.state !== 'running') {
       const request = this.revision;
@@ -528,6 +549,7 @@ export class StudioAudio {
     this.revision++;
     this.loading = false;
     this.position = this.time;
+    this.stream?.pause();
     this.playing = false;
     this.playback?.stop();
     this.driver?.stop();
@@ -540,6 +562,7 @@ export class StudioAudio {
 
   seek(seconds: number) {
     if (!this.seekable || !Number.isFinite(seconds)) return;
+    if (this.stream) return this.stream.seek(seconds);
     this.position = Math.min(this.duration, Math.max(0, seconds));
     this.agc = createAgcOnsetState();
     this.last = EMPTY_AUDIO_ANALYSIS;
@@ -577,6 +600,11 @@ export class StudioAudio {
   }
 
   setMuted(muted: boolean) {
+    if (this.stream) {
+      this.stream.setMuted(muted);
+      this.muted = muted;
+      return;
+    }
     if (
       this.clockTrack ||
       !this.seekable ||
@@ -682,7 +710,10 @@ export class StudioAudio {
   }
 
   tick(continuousLive = false, time = this.time): AudioAnalysisFrame {
-    if (this.playing && !this.repeat && time >= this.duration && (!continuousLive || this.seekable))
+    if (
+      !this.stream && this.playing && !this.repeat &&
+      time >= this.duration && (!continuousLive || this.seekable)
+    )
       this.pause();
     if (this.clockTrack) {
       const track = this.snapshot;
@@ -736,6 +767,8 @@ export class StudioAudio {
   }
 
   private release() {
+    this.stream?.dispose();
+    this.stream = undefined;
     this.snapshot = undefined;
     this.pc?.close();
     this.pc = undefined;
