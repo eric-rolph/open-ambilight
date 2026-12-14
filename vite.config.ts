@@ -12,7 +12,7 @@ export default defineConfig({
       enforce: 'post',
       generateBundle(_, bundle) {
         const files = Object.keys(bundle)
-          .filter((path) => /\.(?:css|js|woff2)$/.test(path))
+          .filter((path) => /\.(?:css|js|woff2|mp3)$/.test(path))
           .sort();
         this.emitFile({
           type: 'asset',
