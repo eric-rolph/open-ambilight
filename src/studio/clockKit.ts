@@ -54,7 +54,7 @@ const launch = (command: string) =>
   );
 
 const playerCommand = 'player.mjs Show.oap --timecode timecode.json';
-const practiceCommand = 'clockPractice.mjs timecode.json';
+const practiceCommand = 'clockPractice.mjs timecode.json --show Show.oap';
 
 export function makeClockKit(show: Show, bytes: Uint8Array, config: ArtClockConfig, portable?: Uint8Array) {
   const timecode = validateArtClock(config);

@@ -90,7 +90,7 @@ Local journals are in .open-ambilight/player under your home folder.
 
 External clock rehearsal
 Extract your ArtTimeCode kit here. Run node player.mjs Show.oap --timecode timecode.json --open
-For a loopback kit, open a second terminal here and run node clockPractice.mjs timecode.json --open
+For a loopback kit, open a second terminal here and run node clockPractice.mjs timecode.json --show Show.oap --open
 Click Play at the clock, check lock on the desk, then press GO. Stop the desk before closing.
 
 Full guide and limits

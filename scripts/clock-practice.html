@@ -48,7 +48,14 @@ input{flex:1;min-width:0;background:var(--base)}
 #locate{background:#38304b;border-color:#5a4d7f;color:#e2d6ff}
 #issue{margin-top:10px}
 .marks{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
-.marks button{flex-direction:column;gap:2px;padding:9px 2px}
+.marks button{flex-direction:column;gap:2px;padding:9px 4px;min-width:0;overflow-wrap:anywhere}
+.marks button span{max-width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.marks button.current{border-color:var(--go);background:#1e3a37}
+#marksTitle{overflow-wrap:anywhere}
+#picks:not([hidden]){display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:end}
+#picks label{margin:0;min-width:0;font-size:12px;color:var(--muted)}
+#picks label:first-child{flex:1 1 245px}
+#picks select{display:block;font:inherit;font-size:13px;color:#edf0f9;padding:8px;border:1px solid #383b49;background:var(--base);border-radius:6px;margin-top:5px;min-height:42px;max-width:100%;width:100%}
 .marks small{color:var(--next)}
 p{margin-top:12px}
 dl{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:5px}
@@ -89,13 +96,18 @@ dd{font-size:15px;font-weight:560}
   <p>Use a negative time for pre-roll. Locating while playing jumps the source immediately.</p>
 </section>
 <section>
-  <h2>Nightfall rehearsal marks</h2>
+  <h2 id="marksTitle">Nightfall rehearsal marks</h2>
   <div class="marks">
     <button id="pre" data-time="-5" disabled>Pre-roll<small>−5 s</small></button>
     <button id="zero" data-time="0" disabled>Start<small>0 s</small></button>
     <button id="drop" data-time="45" disabled>Drop<small>45 s</small></button>
     <button id="break" data-time="75" disabled>Break<small>75 s</small></button>
     <button id="return" data-time="105" disabled>Return<small>105 s</small></button>
+  </div>
+  <div id="picks" hidden>
+    <label>Jump to a cue or marker<select id="pick"></select></label>
+    <label>Lead-in<select id="lead"><option value="0">None</option><option value="2">2 s</option><option value="5">5 s</option><option value="10">10 s</option></select></label>
+    <button id="jump" disabled>Locate</button>
   </div>
   <p>Press Play here, then GO on the player when the clock locks. Pause stops the signal. After a jump or signal loss, check the player’s position and resume there.</p>
 </section>
@@ -111,7 +123,7 @@ dd{font-size:15px;font-weight:560}
 <script>
 const el=id=>document.getElementById(id);
 const key=document.querySelector('meta[name=clock-key]').content;
-const buttons=document.querySelectorAll('button');
+const buttons=document.getElementsByTagName('button');
 let seq=0,timer,pending=false;
 function render(state){
   document.body.className=state.playing?'running':'';
@@ -122,6 +134,9 @@ function render(state){
   for(const b of buttons)b.disabled=false;
   el('play').disabled=state.playing;
   el('pause').disabled=!state.playing;
+  const marks=Array.from(document.querySelectorAll('[data-time]'));
+  const current=marks.findLast(b=>Number(b.dataset.time)<=state.position);
+  for(const b of marks)b.classList.toggle('current',b===current);
 }
 async function update(command){
   if(command&&pending)return;
@@ -161,11 +176,45 @@ document.querySelector('form').onsubmit=event=>{
   event.preventDefault();
   update({action:'locate',value:el('seconds').valueAsNumber});
 };
-for(const b of document.querySelectorAll('[data-time]'))b.onclick=()=>{
-  el('seconds').value=b.dataset.time;
-  update({action:'locate',value:Number(b.dataset.time)});
+function locate(value){
+  el('seconds').value=value;
+  update({action:'locate',value});
+}
+el('jump').onclick=()=>locate(Number(el('pick').value)-Number(el('lead').value));
+document.querySelector('.marks').onclick=e=>{
+  const mark=e.target.closest('button[data-time]');
+  if(mark&&!mark.disabled)locate(Number(mark.dataset.time));
 };
-update();
+async function readIndex(){
+  const response=await fetch('/api/marks',{headers:{'X-Clock-Key':key},redirect:'error',signal:AbortSignal.timeout(3000)});
+  if(!response.ok)throw Error('Cannot load show markers.');
+  const show=await response.json();
+  if(!show)return;
+  el('marksTitle').textContent=show.name;
+  const marks=document.querySelector('.marks');
+  marks.replaceChildren(el('pre'),el('zero'));
+  const shortcuts=show.markers.length?show.markers:show.cues.slice(1);
+  for(const mark of shortcuts.slice(0,8)){
+    const b=document.createElement('button');
+    b.type='button'; b.disabled=true; b.dataset.time=mark.at;
+    const title=document.createElement('span'), detail=document.createElement('small');
+    title.textContent=mark.name; detail.textContent=Number(mark.at.toFixed(3))+' s';
+    b.title=mark.name+' · '+mark.code;
+    b.append(title,detail);marks.append(b);
+  }
+  for(const [label,list] of [['Markers',show.markers],['Cues',show.cues]]){
+    if(!list.length)continue;
+    const group=document.createElement('optgroup');
+    group.label=label;
+    for(const mark of list)group.append(new Option(mark.code+' · '+mark.name,mark.at));
+    el('pick').append(group);
+  }
+  el('picks').hidden=false;
+}
+readIndex().then(()=>update()).catch(()=>{
+  el('issue').textContent='Reopen the practice clock to check the show file.';
+  el('issue').hidden=false;
+});
 </script>
 </body>
 </html>

@@ -6,12 +6,21 @@ import { createSocket } from 'node:dgram';
 import { randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { parseArtClock, codeDigits, formatCode, parseCode, cadence } from './playerRuntime.mjs';
+import {
+  parseArtClock,
+  codeDigits,
+  formatCode,
+  parseCode,
+  cadence,
+  unpackPlayer,
+  PLAYER_LIMIT,
+} from './playerRuntime.mjs';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     port: { type: 'string', default: '5196' },
+    show: { type: 'string' },
     open: { type: 'boolean' },
     help: { type: 'boolean' },
   },
@@ -19,7 +28,7 @@ const { values, positionals } = parseArgs({
 const port = Number(values.port);
 if (values.help || positionals.length !== 1 || !Number.isInteger(port) || port < 1024 || port > 65535) {
   console.log(
-    'node clockPractice.mjs timecode.json [--port 5196] [--open]\nUse 127.0.0.1 for both addresses. The clock starts paused.',
+    'node clockPractice.mjs timecode.json [--show Show.oap] [--port 5196] [--open]\nUse 127.0.0.1 for both addresses. The clock starts paused.',
   );
   process.exit(values.help ? 0 : 1);
 }
@@ -43,6 +52,26 @@ const page = (await readFile(new URL('./clock-practice.html', import.meta.url), 
 const [n, d] = cadence(config.rate);
 const frameMs = (1000 * d) / n;
 const start = parseCode(config.start, config.rate);
+async function readIndex(path) {
+  if (path === undefined) return null;
+  const f = await stat(path);
+  if (!f.isFile() || f.size > PLAYER_LIMIT) throw Error('Select a valid .oap snapshot.');
+  const { plan } = await unpackPlayer(await readFile(path));
+  if (plan.mode !== 'timeline') throw Error('Choose a timeline snapshot.');
+  const show = plan.show;
+  // Take the first label at or after a cue, so a snapped position does
+  // not start the rehearsal on the outgoing look.
+  function point(name, at) {
+    const index = Math.ceil((at * n) / d);
+    return { name, at: (index * d) / n, code: formatCode(start + index, config.rate) };
+  }
+  return {
+    name: show.name,
+    markers: (show.timecode?.markers ?? []).map((m) => point(m.name, m.at)).sort((a, b) => a.at - b.at),
+    cues: show.cues.map((c, i) => point(i + 1 + ' · ' + c.name, c.time)),
+  };
+}
+const index = await readIndex(values.show);
 const type = ['24', '25', '29.97df', '30'].indexOf(config.rate);
 const udp = createSocket('udp4');
 udp.bind({ address: local, port: 0, exclusive: true });
@@ -162,6 +191,7 @@ const server = createServer(
         return deny();
       if (req.method === 'GET' && req.url === '/') return reply(200, page, true);
       if (req.headers['x-clock-key'] !== key) return deny();
+      if (req.method === 'GET' && req.url === '/api/marks') return reply(200, index);
       if (req.method === 'GET' && req.url === '/api/state') return reply(200, status());
       if (req.method === 'POST' && req.url === '/api/command') {
         if (req.headers.origin !== origin || req.headers['content-type'] !== 'application/json')
