@@ -3243,12 +3243,6 @@ async function act(action: string) {
     case 'example':
       notLive();
       return location.assign('./?show=storm&at=39');
-    case 'classic':
-      notLive();
-      location.assign(
-        location.hostname === 'eric-rolph.github.io' ? '/open-ambilight-classic/' : './classic.html',
-      );
-      return;
     case 'legacy': {
       notLive();
       const saved = JSON.parse(localStorage.getItem('open-ambilight-settings-v2') || '{}');

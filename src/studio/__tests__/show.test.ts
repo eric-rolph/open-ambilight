@@ -5,7 +5,7 @@ import { createShow, templates, migrateClassic } from '../presets';
 import { cueAt, mergeRig, fitToTrack, summarize, validateShow, fixtureNumbers, resolveMask } from '../model';
 import { StudioAudio } from '../audio';
 import { ShowEngine } from '../engine';
-import { createDefaultSettings } from '../../app/settings';
+import type { AppSettings } from '../../types';
 import { AudioReactiveDriver, EMPTY_AUDIO_ANALYSIS } from '../../driver/audioReactive';
 
 afterEach(() => {
@@ -126,14 +126,51 @@ describe('Fixture selections', () => {
 });
 
 it('migrates a Classic console look without copying output addresses, credentials, or shared color references', () => {
-  const classic = createDefaultSettings();
-  classic.stageLayout.fixtures = createShow('four').fixtures;
-  classic.aiDirector.apiKey = 'test-token';
-  classic.concertRig.customPalette = ['#ee7755', '#c40404', '#ffff00'];
+  const classic: Partial<AppSettings> = {
+    brightness: 0.9,
+    wledHost: '192.168.1.99',
+    stageLayout: {
+      presetName: 'Desk',
+      useSpatialMapping: true,
+      stageSource: 'auto',
+      activeHolidayId: '',
+      fixtures: createShow('four').fixtures,
+    },
+    aiDirector: {
+      provider: 'offline',
+      cloudflareUrl: '',
+      cloudflareModel: '',
+      apiKey: 'test-token',
+      customBaseUrl: '',
+      customModel: '',
+      ollamaUrl: '',
+      ollamaModel: '',
+      styleDirective: '',
+      compactness: 'balanced',
+      customPromptTemplate: '',
+      autoDetectSpotify: false,
+    },
+    concertRig: {
+      genre: 'edm_redrocks',
+      palette: 'red_rocks',
+      customPalette: ['#ee7755', '#c40404', '#ffff00'],
+      wash: 'canyon_wash',
+      phaser: 'squeeze_fanout',
+      accent: 'none',
+      texture: 'none',
+      symmetry: 'linear',
+      transition: 'smooth_fade',
+      autoEvolve: false,
+      evolveBeats: 16,
+      useSectionDirector: false,
+      negativeSpaceScaling: false,
+      pitchSynesthesia: false,
+    },
+  };
   const show = migrateClassic(classic);
   expect(show.fixtures).toHaveLength(4);
   expect(JSON.stringify(show)).not.toContain('test-token');
-  expect(JSON.stringify(show)).not.toContain(classic.wledHost);
+  expect(JSON.stringify(show)).not.toContain(classic.wledHost!);
   show.cues[0].layers[0].colors[0] = '#ffffff';
   expect(show.cues[1].layers[0].colors[0]).toBe('#ee7755');
 });

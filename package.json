@@ -12,10 +12,7 @@
     "bench:studio": "jiti scripts/bench.ts"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.3",
-    "@types/three": "^0.187.0",
     "jiti": "^2.7.0",
-    "tailwindcss": "^4.3.3",
     "typescript": "~7.0.2",
     "vite": "^8.3.5",
     "vitest": "^4.1.0"
@@ -27,7 +24,6 @@
     "fflate": "^0.8.4",
     "hls.js": "^1.7.5",
     "lucide": "^1.64.0",
-    "three": "^0.187.0",
     "uuid": "^14.0.3"
   }
 }

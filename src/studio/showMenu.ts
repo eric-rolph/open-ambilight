@@ -379,7 +379,7 @@ export function project(s: Show, saved: boolean, patch: Patch = buildPatch(s.fix
  ${entries(phase)}
  <p class="sm-empty" hidden>No matches. Try “music”, “patch” or “strip”.</p>
  </div>
- <div class="sm-foot">${olderWorkspace ? btn('switchHome:older', 'History', 'Earlier workspace') : ''}${switchLabel ? btn('switchHome', 'History', switchLabel) : ''}${btn('classic', 'House', 'Open Classic') + btn('help', 'CircleHelp', 'Quick guide & shortcuts')}
+ <div class="sm-foot">${olderWorkspace ? btn('switchHome:older', 'History', 'Earlier workspace') : ''}${switchLabel ? btn('switchHome', 'History', switchLabel) : ''}<a class="sm-classic" href="https://eric-rolph.github.io/open-ambilight-classic/" target="_blank" rel="noopener noreferrer" title="Open Ambilight Classic (standalone repo)">${icon('House', 15)}Open Classic</a>${btn('help', 'CircleHelp', 'Quick guide & shortcuts')}
  <small class="${saved ? '' : 'sm-warning'}">${saved ? 'Autosaved locally. Exports exclude audio and device access.' : 'Storage full. Export before closing.'}</small></div>`,
   );
   dialog.className = 'show-menu';

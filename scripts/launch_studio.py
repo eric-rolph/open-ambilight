@@ -109,13 +109,23 @@ def start_local_model_server():
         print(f"Could not start local inference. Built-in direction is available. {exc}")
 
 
+CLASSIC_URL = "https://eric-rolph.github.io/open-ambilight-classic/"
+
+
 def workspace_url(args):
     if "--classic" in args:
-        return URL + "classic.html" + ("#music" if "--director" in args else "#designer")
+        return CLASSIC_URL + ("#music" if "--director" in args else "#designer")
     return URL + ("#director" if "--director" in args else "")
 
 
 def main():
+    if "--classic" in sys.argv:
+        target = workspace_url(sys.argv)
+        print("Open Ambilight Classic is now standalone at https://github.com/eric-rolph/open-ambilight-classic")
+        print(f"Classic web app: {target}")
+        if "--no-browser" not in sys.argv:
+            webbrowser.open(target)
+        return
     with ExitStack() as stack:
         def serve(server):
             stack.enter_context(server)

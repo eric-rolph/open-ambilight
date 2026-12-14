@@ -1,7 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { EMPTY_AUDIO_ANALYSIS as audio } from '../../driver/audioReactive';
-import { createScene } from '../../classic/modelDesign';
-import { importScene, exportScene } from '../../classic/modelIO';
 import { configureStudy, studyModes } from '../rockPatch';
 import { housePaths } from '../aerial';
 import { ShowEngine } from '../engine';
@@ -17,28 +15,16 @@ describe('Red Rocks production studies', () => {
     ['waves', 132],
     ['sandstone', 88],
     ['breakup', 32],
-  ] as const)('shares %s inventory and coordinates between editors', (id, n) => {
+  ] as const)('builds valid %s inventory, patch, and CSV round-trip', (id, n) => {
     const show = validateShow(createShow(id));
     expect(show.fixtures).toHaveLength(n);
     expect(buildPatch(show.fixtures).valid).toBe(true);
     expect(importCsv(exportCsv(show.fixtures))).toEqual(show.fixtures);
-    const scene = importScene(exportScene(createScene(id)));
-    const lights = scene.nodes.filter((q) => q.light);
-    expect(lights).toHaveLength(n);
-    show.fixtures.forEach((f, i) => {
-      const q = lights[i];
-      expect(q.name).toBe(f.name);
-      expect(q.light?.ledCount).toBe(f.ledCount);
-      expect(q.z).toBeCloseTo((0.5 - f.depth) * scene.depth);
-    });
     if (id === 'waves') {
-      expect(lights.filter((q) => q.light?.roll === 90)).toHaveLength(120);
-      expect(lights.filter((q) => q.light?.profile === 'hybrid')).toHaveLength(12);
-      expect(importScene(JSON.stringify(show)).nodes.filter((q) => q.light?.profile === 'batten')).toHaveLength(
-        120,
-      );
+      expect(show.fixtures.filter((f) => f.rotation === 90)).toHaveLength(120);
+      expect(show.fixtures.filter((f) => f.optic === 'hybrid')).toHaveLength(12);
     }
-    if (id === 'breakup') expect(lights.filter((q) => q.light?.breakup)).toHaveLength(12);
+    if (id === 'breakup') expect(show.fixtures.filter((f) => f.gobo && f.gobo !== 'open')).toHaveLength(12);
   });
   it.each(['waves', 'sandstone', 'breakup'] as const)(
     'builds reviewable, non-overlapping %s factory substitutions',

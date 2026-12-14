@@ -215,10 +215,23 @@ dialog.show-menu {
     flex-wrap: wrap;
     gap: 4px;
   }
-  & .sm-foot button {
+  & .sm-foot button,
+  & .sm-foot a.sm-classic {
     height: 32px;
     color: #c4c5df;
     font-size: 12px;
+  }
+  & .sm-foot a.sm-classic {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 9px;
+    border-radius: 6px;
+    text-decoration: none;
+  }
+  & .sm-foot a.sm-classic:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
   }
   & .sm-foot small {
     margin-left: auto;
@@ -290,7 +303,8 @@ dialog.show-menu {
     & .sm-file button svg {
       width: 14px;
     }
-    & .sm-foot button {
+    & .sm-foot button,
+    & .sm-foot a.sm-classic {
       font-size: 11.5px;
       padding: 0 5px;
     }
