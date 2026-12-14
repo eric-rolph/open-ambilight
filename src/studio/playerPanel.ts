@@ -59,7 +59,7 @@ export function openPlayerPanel(source: Show, audio: StudioAudio, practice = fal
     `
     <div class="op-title"><strong>${esc(show.name)}</strong><b>${clock(show.duration, true)}</b></div>
     <div class="op-strip" aria-label="Cue palettes and durations">${strip(show)}</div>
-    <div class="op-metrics">${show.cues.length} cues · ${count} of ${show.fixtures.length} fixtures enabled · ${patch.universes.length} universes</div>
+    <div class="op-metrics">${show.cues.length} ${show.cues.length === 1 ? 'cue' : 'cues'} · ${show.fixtures.length === 1 ? (count ? '1 fixture enabled' : '1 fixture muted') : count + ' of ' + show.fixtures.length + ' fixtures enabled'} · ${patch.universes.length} ${patch.universes.length === 1 ? 'universe' : 'universes'}</div>
     <div class="op-mode" role="group" aria-label="Playback mode">
       <button type="button" id="op-timeline" aria-pressed="true">${icon('AudioWaveform', 20)}<span>Timeline<small>Run by song time</small></span></button>
       <button type="button" id="op-stack" aria-pressed="false">${icon('ListVideo', 20)}<span>GO stack<small>Call cues and follows</small></span></button>
@@ -142,7 +142,7 @@ export function openPlayerPanel(source: Show, audio: StudioAudio, practice = fal
         : 'Each GO calls the next cue. Automatic triggers remain active.' +
           (n ? ' Recorded playback actions stay on the timeline.' : '');
     byId('op-copy').textContent = external()
-      ? 'External timecode sets cue positions. A jump or signal loss holds the last look until you confirm Resume.'
+      ? 'A jump or lost signal holds the last look until you confirm Resume. Monitor audio stays off.'
       : message +
         ' ' +
         (select.value === 'clock'

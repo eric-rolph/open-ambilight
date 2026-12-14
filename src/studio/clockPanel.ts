@@ -28,7 +28,7 @@ export function clockFields(show: Show, practice: boolean) {
     <label>Stream ID<input id="op-stream" type="number" value="0" min="0" max="255"></label>
    </div>
    <div class="op-origin">
-    <label>Frame rate<select id="op-rate">${supported ? '' : '<option value="">Choose a rate</option>'}${opts(rates, clock.rate)}</select></label>
+    <label>Frame rate<select id="op-rate">${supported ? '' : '<option value="">Choose a rate</option>'}${(['24', '25', '29.97df', '30'] as const).map((id) => opts({ [id]: rates[id] }, clock.rate)).join('')}</select></label>
     <label>Show start<input id="op-start" maxlength="11" spellcheck="false" value="${esc(atCode(clock, 0))}"></label>
     <div>End label<output id="op-end"></output></div>
    </div>

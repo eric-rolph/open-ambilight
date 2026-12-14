@@ -232,7 +232,7 @@ dialog.op-player {
     background-color: #232632;
     height: 34px;
   }
-  & .op-network output {
+  & .op-network #op-end {
     background: none;
     color: var(--cyan);
     padding: 7px 0;

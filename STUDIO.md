@@ -14,6 +14,8 @@ Click the show name for **All tools**, **Design**, **Program** or **Live prep**.
 
 Choose **Live prep → Independent player**. Save the timeline or GO stack as a `.oap` file, then load it in the [local player](docs/independent-player.md). Link the original song for monitor audio during rehearsal. Reopen the player file with **Open show** in Studio to revise the design or try another Director pass.
 
+[Rehearse Nightfall against a separate clock](https://eric-rolph.github.io/open-ambilight/?show=clock). Choose **Save clock kit** for a local ArtTimeCode source, the independent player, a 400-fixture show and a cue sheet. [Follow an external clock](docs/independent-player.md#follow-arttimecode) for one timeline with explicit rejoin after a jump or loss of signal.
+
 ## Create your first show
 
 1. Choose **New show**, pick a template and name the show. The six cards are shortcuts. **All templates** also includes Halloween, a DJ booth, a 200,000-pixel wall and other rigs. **Start with** offers editable cues, a file, live sound or manual playback. Export your current project first to keep a separate copy.
