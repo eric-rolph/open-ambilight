@@ -4,6 +4,8 @@
 
 The second show contains flashing lights and simulated lasers. Start with SoundCloud, a local copy of the song or a silent preview. The two demos save changes independently.
 
+Press **V** to [light a lyric](docs/lyrics.md). Try the eight repeats of the question in the second demo, or import LRC, SRT, WebVTT or plain text for your own music.
+
 [Edit the festival rig](https://eric-rolph.github.io/open-ambilight/?show=positions) · [Open the theatre](https://eric-rolph.github.io/open-ambilight/?show=positions&rig=theatre) · [Lighting positions guide](docs/stage-geometry.md#move-a-lighting-position)
 
 Drag the center of a truss in 3D or slide a single light along it. Choose **Check focus** and click a mark in Plan. Try **Raise truss 1 by 0.5 m** in the direction field.

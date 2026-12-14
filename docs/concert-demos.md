@@ -22,6 +22,8 @@ Open the audio menu in Studio or choose a demo from the Show menu. Each link use
 
 FX clips and audience-facing moves are visualization features. Review the generic fixture patch, positions and routing separately before any physical rehearsal.
 
+Press **V** for [Lyrics](lyrics.md). The second show has 28 editable vocal landmarks. Loop a line and compare new accents with the original.
+
 ## Make a local movie
 
 Use the repository checkout with its npm dependencies installed, Python with Playwright, Chrome, and FFmpeg with ffprobe. These examples use offline WebGL 2 and WebCodecs. Each shot in the camera JSON lists a start time in seconds, yaw and elevation in degrees, zoom, and optional end values.
