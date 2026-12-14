@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StudioAudio } from '../audio';
 import { DEMO_RATE, NIGHTFALL_LENGTH, Nightfall } from '../nightfall';
-import { AudioReactiveDriver } from '../../driver/audioReactive';
+import { AudioReactiveDriver, EMPTY_AUDIO_ANALYSIS } from '../../driver/audioReactive';
+import { reference } from '../audioIdentity';
 import { BridgeClientDriver } from '../../driver/bridgeClient';
 
 afterEach(() => {
@@ -29,13 +30,16 @@ function fakePlayback() {
     close = vi.fn(async () => {});
   const gain = { value: 0, cancelScheduledValues: vi.fn(), setTargetAtTime: vi.fn() };
   const decode = vi.fn(async () => decoded);
+  const device = { state: 'running', resume: vi.fn(async () => {}) };
   class Context {
-    state = 'running';
+    get state() {
+      return device.state;
+    }
     get currentTime() {
       return performance.now() / 1000;
     }
     close = close;
-    resume = async () => {};
+    resume = device.resume;
     decodeAudioData = decode;
     createGain = () => ({ gain, connect: vi.fn() });
     createBufferSource = () => ({ start, stop, connect: vi.fn(), disconnect: vi.fn() });
@@ -45,9 +49,210 @@ function fakePlayback() {
     });
   }
   vi.stubGlobal('AudioContext', Context);
+  vi.stubGlobal(
+    'OfflineAudioContext',
+    class {
+      decodeAudioData = decode;
+    },
+  );
   const file = { name: 'concert.wav', arrayBuffer: async () => new ArrayBuffer(1) } as File;
-  return { start, stop, close, gain, decode, decoded, file };
+  return { start, stop, close, gain, decode, decoded, file, device };
 }
+
+describe('Scored demo recording', () => {
+  const spec = {
+    url: './demo.mp3',
+    title: 'Nightfall',
+    sha256: '2bb8bf7259c4ea0edaef5b8552247e06dde993959d3d33e4a2b32f32e1144c0a',
+    duration: 12,
+    playing: true,
+    offset: 0.12,
+    bpm: 120,
+    peaks: new Float32Array([0.7]),
+    analysis: (time: number, gain: number) => ({ ...EMPTY_AUDIO_ANALYSIS, bass: (time / 12) * gain }),
+  };
+
+  it('starts on the display clock, joins the recording on gesture and retains the scored analysis', async () => {
+    const advance = fakeClock(),
+      { start, decoded, gain } = fakePlayback();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('track')));
+    const audio = new StudioAudio();
+    const opening = audio.startRecording(spec);
+    expect(audio.recordingHash).toBe(spec.sha256);
+    expect(audio.pickedFile).toBeUndefined();
+    expect(audio.peaks).toBe(spec.peaks);
+    expect(audio.source).toBe('file');
+    expect(audio.duration).toBe(spec.duration);
+    expect(audio.loading).toBe(false);
+    expect(audio.muted).toBe(true);
+    advance(2.5);
+    expect(audio.frameTime(2100)).toBe(2.1);
+    expect(audio.tick().bass).toBeCloseTo(2.5 / 12);
+    expect(await opening).toBe(true);
+    expect(audio.fileBuffer).toBe(decoded);
+    expect(audio.peaks[1023]).toBe(1);
+    expect(audio.pickedFile?.lastModified).toBe(0);
+    expect(reference(audio.pickedFile!)).toEqual({ name: 'Nightfall.mp3', size: 5, sha256: spec.sha256 });
+    expect(start).not.toHaveBeenCalled();
+    audio.setMuted(false);
+    expect(start).toHaveBeenCalledWith(0, 2.5);
+    expect(audio.frameTime(2200)).toBe(2.5);
+    audio.seek(6);
+    audio.sensitivity = 1.5;
+    expect(audio.tick().bass).toBe(0.75);
+    expect(audio.tick().beatPhase).toBeCloseTo(0.76);
+    audio.setMuted(true);
+    expect(gain.setTargetAtTime).toHaveBeenCalledWith(0, 2.5, 0.008);
+    advance(7);
+    expect(audio.time).toBe(1);
+    audio.loop = false;
+    advance(11);
+    audio.tick();
+    expect(audio.playing).toBe(false);
+    await audio.play();
+    expect(audio.time).toBe(0);
+    audio.dispose();
+    expect(audio.recordingHash).toBeUndefined();
+  });
+
+  it('accepts an early speaker gesture and keeps seeks, tempo and pause during fetch', async () => {
+    const advance = fakeClock(),
+      { start, device } = fakePlayback();
+    let deliver!: (response: Response) => void;
+    vi.stubGlobal(
+      'fetch',
+      () =>
+        new Promise<Response>((resolve) => {
+          deliver = resolve;
+        }),
+    );
+    device.state = 'suspended';
+    device.resume.mockImplementation(async () => {
+      device.state = 'running';
+    });
+    const audio = new StudioAudio();
+    const opening = audio.startRecording({ ...spec, playing: false });
+    audio.setMuted(false);
+    expect(device.resume).toHaveBeenCalledOnce();
+    advance(3);
+    expect(audio.time).toBe(0);
+    await audio.play();
+    audio.seek(8);
+    audio.setBpm(132);
+    advance(2);
+    audio.pause();
+    deliver(new Response('track'));
+    expect(await opening).toBe(true);
+    expect(start).not.toHaveBeenCalled();
+    expect(audio.bpm).toBe(132);
+    expect(audio.gridOffset).toBe(0);
+    await audio.play();
+    expect(start).toHaveBeenCalledWith(0, 10);
+    audio.dispose();
+  });
+
+  it('joins after a delayed decode only if the speaker is still enabled', async () => {
+    const advance = fakeClock();
+    for (const muted of [true, false]) {
+      const { start, decoded, decode } = fakePlayback();
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('track')));
+      let finish!: (buffer: typeof decoded) => void;
+      decode.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      );
+      const audio = new StudioAudio();
+      const loading = audio.startRecording(spec);
+      audio.setMuted(false);
+      audio.seek(8);
+      advance(6.75);
+      if (muted) audio.setMuted(true);
+      finish(decoded);
+      expect(await loading).toBe(true);
+      if (muted) expect(start).not.toHaveBeenCalled();
+      else expect(start).toHaveBeenCalledWith(0, 2.75);
+      audio.dispose();
+    }
+  });
+
+  it('keeps moving through a suspended output and joins at the latest position on resume', async () => {
+    const advance = fakeClock(),
+      { start, device } = fakePlayback();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('track')));
+    const audio = new StudioAudio();
+    await audio.startRecording(spec);
+    let resume!: () => void;
+    device.state = 'suspended';
+    device.resume.mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resume = resolve;
+        }),
+    );
+    audio.setMuted(false);
+    audio.seek(11);
+    advance(2.5);
+    expect(start).not.toHaveBeenCalled();
+    expect(audio.time).toBeCloseTo(1.5);
+    device.state = 'running';
+    resume();
+    await vi.waitFor(() => expect(start).toHaveBeenCalledWith(0, 1.5));
+    audio.dispose();
+  });
+
+  it('keeps mismatched bytes and lengths out of playback, then retries without resetting the clock', async () => {
+    const advance = fakeClock(),
+      { start, decode, decoded } = fakePlayback();
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response('different'))
+        .mockImplementation(async () => new Response('track')),
+    );
+    const onError = vi.fn();
+    const audio = new StudioAudio(onError);
+    expect(await audio.startRecording(spec)).toBe(false);
+    expect(audio.recordingHash).toBe(spec.sha256);
+    expect(decode).not.toHaveBeenCalled();
+    expect(audio.pickedFile).toBeUndefined();
+    expect(audio.playing).toBe(true);
+    decode.mockResolvedValueOnce({ ...decoded, duration: 120 });
+    audio.setMuted(false);
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledTimes(2));
+    expect(audio.muted).toBe(true);
+    expect(audio.fileBuffer).toBeUndefined();
+    advance(8.5);
+    audio.setMuted(false);
+    await vi.waitFor(() => expect(start).toHaveBeenCalledWith(0, 8.5));
+    audio.dispose();
+  });
+
+  it('discards a delayed decode after the operator selects a different track', async () => {
+    const { start, decode, decoded, file } = fakePlayback();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('track')));
+    let finish!: (buffer: typeof decoded) => void;
+    decode.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const onError = vi.fn();
+    const audio = new StudioAudio(onError);
+    const opening = audio.startRecording(spec);
+    audio.setMuted(false);
+    await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
+    await audio.select('file', file);
+    finish(decoded);
+    expect(await opening).toBe(false);
+    expect(start).toHaveBeenCalledOnce();
+    expect(audio.pickedFile).toBe(file);
+    expect(audio.recordingHash).toBeUndefined();
+    expect(onError).not.toHaveBeenCalled();
+    audio.dispose();
+  });
+});
 
 describe('Nightfall rehearsal', () => {
   it('uses one frame timestamp for silent demo motion, levels and beat regardless of callback delay', () => {

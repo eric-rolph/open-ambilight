@@ -16,6 +16,24 @@ import type { SoundCloudTrack } from './soundCloudTrack';
 export type StudioSource = 'demo' | 'file' | 'mic' | 'system' | 'bridge' | 'spotify';
 export const isLauncher = () => globalThis.location?.origin === 'http://127.0.0.1:5191';
 
+type RecordingSpec = {
+  url: string;
+  title: string;
+  duration: number;
+  bpm: number;
+  offset: number;
+  sha256: string;
+  playing: boolean;
+  peaks: Float32Array;
+  analysis?: (seconds: number, sensitivity: number) => AudioAnalysisFrame;
+};
+type Recording = {
+  spec: RecordingSpec;
+  cancel: AbortController;
+  pending: boolean;
+  buffer?: AudioBuffer;
+};
+
 const PEAK_COUNT = 1024;
 const titles = {
   demo: 'Nightfall',
@@ -102,12 +120,13 @@ class Playback {
     this.analyser.connect(this.gain).connect(context.destination);
   }
 
-  start(offset: number, loop: boolean, muted: boolean) {
+  start(offset: number, loop: boolean, muted: boolean, loopEnd?: number) {
     this.stop();
     if (!this.buffer) return;
     this.node = this.context.createBufferSource();
     this.node.buffer = this.buffer;
     this.node.loop = loop;
+    if (loopEnd !== undefined) this.node.loopEnd = loopEnd;
     this.gain.gain.cancelScheduledValues(this.context.currentTime);
     this.gain.gain.value = muted ? 0 : 1;
     this.node.connect(this.analyser);
@@ -148,6 +167,12 @@ export class StudioAudio {
     return this.clockTrack;
   }
   private mix?: Worker;
+  private recording?: Recording;
+  /** The selected score's identity even before decoding. Only pickedFile
+   * identifies an actual verified recording for exports and relinking. */
+  get recordingHash() {
+    return this.recording?.spec.sha256;
+  }
   private playback?: Playback;
   private driver?: AudioReactiveDriver;
   private pc?: PCInput;
@@ -175,7 +200,7 @@ export class StudioAudio {
     }
   }
   get fileBuffer() {
-    return this.source === 'file' ? this.playback?.buffer : undefined;
+    return this.source === 'file' ? this.recording?.buffer ?? this.playback?.buffer : undefined;
   }
 
   private revision = 0;
@@ -268,7 +293,7 @@ export class StudioAudio {
   // callback must not stretch a sweep and then rush its next frame. Once
   // playback starts the audio context remains the timing authority.
   frameTime(timestampMs: number) {
-    return this.source === 'demo' && !this.silentClock && !this.playback?.node
+    return (this.recording || (this.source === 'demo' && !this.silentClock)) && !this.playback?.node
       ? this.positionAt(timestampMs / 1000)
       : this.time;
   }
@@ -282,6 +307,91 @@ export class StudioAudio {
   /** Select a new source atomically. Older pickers and decodes cannot replace a newer selection. */
   async select(source: StudioSource, input?: File | string): Promise<boolean> {
     return this.open(source, input, false);
+  }
+
+  /** Start a scored recording immediately. Background decoding belongs to the
+   * recording, not a play request, so pause and seek never cancel it. */
+  startRecording(spec: RecordingSpec): Promise<boolean> {
+    this.pause();
+    this.release();
+    this.picked = undefined;
+    this.source = 'file';
+    this.clockTrack = false;
+    this.title = spec.title;
+    this.position = 0;
+    this.length = spec.duration;
+    this.peaks = spec.peaks;
+    this.taps = [];
+    this.restoreGrid(spec.bpm, spec.offset);
+    this.last = EMPTY_AUDIO_ANALYSIS;
+    this.agc = createAgcOnsetState();
+    this.repeat = this.muted = true;
+    this.recording = { spec, cancel: new AbortController(), pending: false };
+    if (spec.playing) this.start();
+    return this.loadRecording(this.recording);
+  }
+
+  private async loadRecording(recording: Recording) {
+    const { spec, cancel } = recording;
+    recording.pending = true;
+    try {
+      const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(45000)]);
+      const response = await fetch(spec.url, { signal });
+      if (!response.ok) throw Error('Audio unavailable.');
+      const bytes = await response.arrayBuffer();
+      signal.throwIfAborted();
+      const file = new File([bytes], spec.title + '.mp3', { type: 'audio/mpeg', lastModified: 0 });
+      const id = await identifyAudio(file, bytes, signal);
+      signal.throwIfAborted();
+      if (id.sha256 !== spec.sha256) throw Error('Unexpected recording.');
+      // No output device or autoplay permission needed until the speaker is clicked.
+      const context = new OfflineAudioContext(2, 1, 48000);
+      const buffer = await context.decodeAudioData(bytes);
+      signal.throwIfAborted();
+      if (!Number.isFinite(buffer.duration) || Math.abs(buffer.duration - spec.duration) > 0.1)
+        throw Error('Unexpected recording length.');
+      const peaks = await filePeaks(buffer, () => signal.aborted);
+      signal.throwIfAborted();
+      this.peaks = peaks;
+      this.picked = file;
+      recording.buffer = buffer;
+      this.joinRecording();
+      return true;
+    } catch {
+      if (!cancel.signal.aborted) {
+        this.muted = true;
+        this.onError(spec.title + ' audio unavailable. Lights continue. Click the speaker to retry.');
+      }
+      return false;
+    } finally {
+      recording.pending = false;
+    }
+  }
+
+  /** Decoding and speaker activation can finish in either order. Join at
+   * the live position, including any intervening seeks or loop points. */
+  private joinRecording() {
+    const output = this.playback;
+    if (!output || output.node || !this.recording?.buffer || this.muted) return;
+    output.buffer = this.recording.buffer;
+    if (!this.playing || output.context.state !== 'running') return;
+    this.position = this.time;
+    if (this.position >= this.duration) this.pause();
+    else this.start();
+  }
+
+  private async enableRecording(output: Playback, recording: Recording) {
+    if (!recording.pending && !recording.buffer) void this.loadRecording(recording);
+    if (output.context.state !== 'running') {
+      const resumed = await resumeForPlay(output.context);
+      if (output !== this.playback || this.muted) return;
+      if (!resumed) {
+        this.setMuted(true);
+        this.onError('Allow audio playback in this tab to listen.');
+        return;
+      }
+    }
+    this.joinRecording();
   }
 
   private async spectrum(source: StudioSource, url: string, opening = false) {
@@ -524,13 +634,21 @@ export class StudioAudio {
 
   private start() {
     if (this.position >= this.duration) this.position = 0;
-    this.playback?.start(this.position, this.repeat, this.muted);
+    if (this.recording && this.playback?.context.state !== 'running') this.playback?.stop();
+    else this.playback?.start(this.position, this.repeat, this.muted, this.recording?.spec.duration);
     this.started = this.clock();
     this.playing = true;
   }
 
   async play() {
-    if (this.playing || this.loading || (this.source === 'file' && !this.fileBuffer)) return;
+    if (this.playing || this.loading) return;
+    if (this.recording) {
+      this.start();
+      if (!this.muted && this.playback && this.playback.context.state !== 'running')
+        void this.enableRecording(this.playback, this.recording);
+      return;
+    }
+    if (this.source === 'file' && !this.fileBuffer) return;
     if (this.stream) return this.stream.play();
     if (!this.seekable) return this.open(this.source, this.bridgeUrl, true);
     if (this.playback && this.playback.context.state !== 'running') {
@@ -609,20 +727,23 @@ export class StudioAudio {
       this.clockTrack ||
       !this.seekable ||
       muted === this.muted ||
-      (this.source === 'file' && !this.fileBuffer)
+      (this.source === 'file' && !this.fileBuffer && !this.recording)
     )
       return;
     try {
       if (!this.playback) this.playback = new Playback(openContext());
       const output = this.playback;
-      if (!muted && output.context.state !== 'running') {
+      if (!muted && this.recording) {
+        this.muted = false;
+        void this.enableRecording(output, this.recording);
+      } else if (!muted && output.context.state !== 'running') {
         void output.context.resume().catch(() => {
           if (output !== this.playback) return;
           this.setMuted(true);
           this.onError('Allow audio playback in this tab to listen.');
         });
       }
-      if (!muted && !output.buffer && !this.mix) this.mixDemo();
+      if (!muted && !output.buffer && !this.mix && !this.recording) this.mixDemo();
       output.gain.gain.setTargetAtTime(muted ? 0 : 1, output.context.currentTime, 0.008);
       this.muted = muted;
     } catch {
@@ -724,6 +845,10 @@ export class StudioAudio {
       return this.grid(track?.sample?.(time) ?? EMPTY_AUDIO_ANALYSIS, time);
     }
     if (this.source === 'demo') return this.score.analysis(time, this.sensitivity);
+    if (this.recording?.spec.analysis) {
+      this.last = this.recording.spec.analysis(time, this.sensitivity);
+      return this.override ? this.grid(this.last, time) : this.last;
+    }
     if (!this.playing) return this.last;
     const ms = performance.now();
     if (this.pc) {
@@ -767,6 +892,8 @@ export class StudioAudio {
   }
 
   private release() {
+    this.recording?.cancel.abort();
+    this.recording = undefined;
     this.stream?.dispose();
     this.stream = undefined;
     this.snapshot = undefined;
