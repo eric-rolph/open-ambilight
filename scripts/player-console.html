@@ -62,6 +62,24 @@ section{background:var(--desk);border:1px solid var(--line);border-radius:12px;m
 #status{color:var(--go);font-weight:620}
 #mode{font-weight:620}
 #status{text-align:right}
+.control #tcPanel{padding-block:10px;background:#15161e;display:grid;gap:5px}
+.tcLine{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px}
+#tcCode{font-weight:630;font-size:clamp(21px,2vw,30px);line-height:1.18;letter-spacing:.015em}
+#tcState{color:var(--armed);display:inline-flex;align-items:center;gap:5px;font-weight:620}
+#tcState[data-state="locked"]{color:var(--go)}
+#tcState:is([data-state="lost"],[data-state="jump"],[data-state="rate"]){color:var(--alert)}
+#tcState:before{content:"";height:7px;width:7px;border-radius:50%;background:currentColor}
+#tcRate{color:var(--next);font-weight:600}
+#tcAge{margin-left:auto}
+#tcTarget{flex:1;min-width:115px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;font-size:13px}
+#tcAdvice{font-size:13px;color:var(--muted)}
+#tcPanel.attention #tcAdvice,.syncHold #status,.syncHold #nowNumber{color:var(--armed)}
+.syncHold .readout{background:linear-gradient(108deg,#312921,#191b23 80%)}
+#tcRejoin{padding:8px 10px;border-radius:6px;background:var(--base);color:var(--next);margin:0 0 18px;overflow-wrap:anywhere}
+.external .cue:disabled{cursor:default}
+.external .cue:hover:disabled:not(.current,.target){background:transparent}
+.external .transport:has(#resume:not([hidden])){grid-template-columns:minmax(0,1fr) auto}
+.external #resume{background:var(--next);color:#221736;font-size:17px}
 .readout{
   background:linear-gradient(108deg,#1a282d,#191b23 80%);flex:1;
   display:flex;flex-direction:column;justify-content:center;gap:6px;
@@ -189,6 +207,9 @@ dialog .line{justify-content:end}
   .events{gap:14px}
 }
 @media(max-width:460px){
+  .tcLine{gap:3px 8px}
+  #tcTarget,#tcState,#tcRate,#tcAge,#tcAdvice{font-size:12px}
+  #tcCode{font-size:19px}
   .transport button{padding-inline:6px;gap:4px;font-size:13px}
   .transport button:not(#go) svg,#blackout svg,#restore svg{display:none}
   #headings,.cue{grid-template-columns:28px minmax(0,1fr) 76px 50px;gap:4px;padding-inline:9px}
@@ -234,6 +255,11 @@ dialog .line{justify-content:end}
   <div class="desk">
     <section class="control" aria-label="Playback">
       <div class="line"><h2 id="mode">Playback</h2><span id="status">Waiting</span></div>
+      <div id="tcPanel" role="group" aria-label="External timecode" hidden>
+        <div class="tcLine"><span id="tcState" role="status"></span><small id="tcRate"></small><small id="tcAge"></small></div>
+        <div class="tcLine"><span id="tcCode" aria-label="Incoming timecode"></span><span id="tcTarget"></span></div>
+        <p id="tcAdvice"></p>
+      </div>
       <div class="readout">
         <div class="line time"><time id="clock" class="clock">00:00.0</time><small id="elapsed"></small></div>
         <div id="nowNumber">Current cue</div>
@@ -288,6 +314,8 @@ dialog .line{justify-content:end}
       <p id="route"></p><p id="traffic" class="note"></p>
       <p id="review"></p>
       <p class="note" id="audio"></p>
+      <p class="note" id="tcSource" hidden></p>
+      <p class="note" id="tcPackets" hidden></p>
       <div hidden id="monitor" role="group" aria-label="Rehearsal audio">
         <input type="file" id="song" hidden accept="audio/*">
         <button id="attach">Link original song</button>
@@ -303,6 +331,7 @@ dialog .line{justify-content:end}
 </main>
 <dialog id="confirm" aria-labelledby="question" aria-describedby="explain">
   <h2 id="question"></h2><p id="explain"></p>
+  <p id="tcRejoin" hidden></p>
   <div class="line"><button id="cancel" autofocus>Cancel</button><button id="accept">Confirm</button></div>
 </dialog>
 
@@ -324,8 +353,9 @@ const precise = seconds => {
 };
 const label = n => n > 0 ? 'Cue ' + n : 'Waiting for GO';
 const key = '__PLAYER_KEY__';
-let show, state, timer, lastLog, pending, selected, request = 0;
+let show, state, timer, lastLog, pending, pendingGeneration, selected, request = 0;
 let connected = false, follow = true, dragging = false, sending = false;
+let currentMark = 0, targetMark = 0, followMark = 0;
 const rows = [];
 
 // This optional cue monitor follows the desk. It never drives the show clock,
@@ -360,7 +390,7 @@ const monitor = (() => {
   };
   $('song').onchange = async () => {
     const file = $('song').files[0];
-    if (!file || !show.recording || !connected || state.state === 'stopped') return;
+    if (!file || !show.recording || show.timecode || !connected || state.state === 'stopped') return;
     clear();
     const id = serial;
     try {
@@ -396,7 +426,7 @@ const monitor = (() => {
     }
   };
   function followClock(s) {
-    $('monitor').hidden = !show?.recording || !!s?.bridge || s?.state === 'stopped';
+    $('monitor').hidden = !show?.recording || !!show?.timecode || !!s?.bridge || s?.state === 'stopped';
     if ($('monitor').hidden) { if (context) clear(); return; }
     $('attach').disabled = !connected;
     if (!buffer) return;
@@ -460,10 +490,23 @@ function buildList() {
   set('audio', Object.hasOwn(source,show.audio) ? source[show.audio] : show.audio || 'No recording');
   set('digest', 'Package ' + show.digest.slice(0,16));
   set('fullHash', show.digest);
+  const tc = show.timecode;
+  if (tc) {
+    document.body.classList.add('external');
+    $('tcPanel').hidden = $('tcSource').hidden = $('tcPackets').hidden = false;
+    $('list').setAttribute('aria-label','Timeline cues, read only');
+    $('list').tabIndex = 0;
+    $('selection').hidden = true;
+    const rate = tc.rate === '29.97df' ? '29.97 DF' : tc.rate;
+    set('tcRate','ArtTimeCode · ' + rate + ' fps');
+    set('tcSource','Source ' + tc.source + ' → ' + tc.bind + ' · Stream ' + tc.stream + ' · Start ' + tc.start);
+    document.querySelector('footer').textContent = 'The player follows the external source independently of this tab. Stop the show to end playback.';
+  }
   const fragment = document.createDocumentFragment();
   for (const [i, cue] of show.cues.entries()) {
     const row = document.createElement('button');
     row.className = 'cue';
+    row.disabled = !!tc;
     row.tabIndex = i ? -1 : 0;
     row.title = cue.name;
     row.setAttribute('aria-pressed', 'false');
@@ -503,7 +546,7 @@ function center(row) {
 function setFollow(value) {
   follow = value;
   $('follow').setAttribute('aria-pressed',String(value));
-  if (value && state) center(rows[(state.cue || state.next)-1]);
+  if (value && state) center(rows[followMark-1]);
 }
 $('follow').onclick = () => setFollow(!follow);
 for (const name of ['wheel','touchmove']) $('list').addEventListener(name, () => setFollow(false), {passive:true});
@@ -519,6 +562,7 @@ function selectRow(old, next, role) {
   }
 }
 function choose(i, time) {
+  if (show?.timecode) return;
   if (selected) rows[selected.index].setAttribute('aria-pressed','false');
   selected = i == null ? undefined : {index:i, time};
   if (selected) rows[i].setAttribute('aria-pressed','true');
@@ -532,6 +576,70 @@ $('seek').oninput = () => {
 };
 $('clear').onclick = () => choose();
 
+// The two clocks answer different questions. Rendered time is the last accepted
+// show frame. The incoming label may be moving independently during a hold.
+function canJoin(s, allowEnd = false) {
+  const input = s?.external;
+  return input?.locked === true && input.state === 'locked' &&
+    Number.isInteger(input.generation) && Number.isFinite(input.position) && (allowEnd || input.position < s.duration);
+}
+const inputCue = t => Math.max(0,show.cues.findLastIndex(cue => cue.time <= t)) + 1;
+function clockTarget(input, duration) {
+  if (!Number.isFinite(input?.position)) return 'Waiting for position';
+  const t = input.position;
+  if (t < 0) return 'Pre-roll  −' + precise(-t);
+  if (t >= duration) return 'Past show end';
+  const cue = inputCue(t);
+  return precise(t) + ' · ' + label(cue) + ' · ' + show.cues[cue-1].name;
+}
+function readClock(s) {
+  if (!show?.timecode) return;
+  const tc = show.timecode;
+  const stopped = s?.state === 'stopped';
+  const live = !!s && !stopped;
+  const input = live ? s.external : undefined;
+  const phase = input?.state ?? 'waiting';
+  const labels = {waiting:'Waiting', locking:'Acquiring', locked:'Locked', lost:'Signal lost',
+    jump:'Position jump', rate:'Rate mismatch'};
+  const active = s?.state === 'playing';
+  const paused = s?.state === 'paused';
+  const target = clockTarget(input,s?.duration);
+  const joining = pending === 'resume' || pending === 'restore' && active;
+  const ready = canJoin(s);
+  const heading = stopped ? 'Stopped' : !live ? 'Unavailable' : labels[phase] ?? 'Waiting';
+  if ($('tcState').dataset.state !== phase) $('tcState').dataset.state = phase;
+  set('tcState',heading);
+  set('tcCode',input?.code || '––:––:––:––');
+  set('tcAge',Number.isFinite(input?.ageMs) ?
+    (input.ageMs < 1000 ? Math.round(input.ageMs) + ' ms' : (input.ageMs/1000).toFixed(1) + ' s') + ' ago' : '');
+  set('tcTarget',!live ? '' : ready || phase === 'locked' ? target : input?.code ? 'Last received' : '');
+  $('tcTarget').title = $('tcTarget').textContent;
+  const counts = s?.external;
+  set('tcPackets',counts ? 'Input · ' + counts.accepted.toLocaleString() + ' accepted · ' +
+    counts.rejected.toLocaleString() + ' rejected' : '');
+  $('tcPanel').classList.toggle('attention',!!s?.syncHold || !ready && active);
+  document.body.classList.toggle('syncHold',live && !!s.syncHold);
+  const prefix = s?.syncHold ? 'Look held. ' : '';
+  const advise = !live ? (stopped ? 'Input closed.' : 'Reconnect to check the incoming clock.') :
+    s.manualBlackout && paused ? (s.preRoll ? 'Restore to remain in dark pre-roll.' : 'Restore light to return to the held cue.') :
+    s.manualBlackout && active && !ready && canJoin(s,true) ? 'Restore to finish the show in the dark.' :
+    !ready ? prefix + (phase === 'locked' ? 'Return the source to a position before the end.' :
+      phase === 'rate' ? 'Check the source frame rate.' :
+      phase === 'waiting' ? 'Waiting for ' + tc.source + ' · Stream ' + tc.stream + ' · Start ' + tc.start :
+      'Wait for continuous forward timecode.') :
+    s.manualBlackout ? (active ? 'Restore light to rejoin at the incoming position.' : 'Restore light before GO.') :
+    paused ? prefix + 'Resume to rejoin at the incoming position.' :
+    active ? (input.position < 0 ? 'Dark until ' + tc.start : 'Following external timecode · Start ' + tc.start) :
+    input.position < 0 ? 'GO starts pre-roll in the dark until ' + tc.start + '.' :
+    'GO joins at the incoming position · Start ' + tc.start;
+  set('tcAdvice',advise);
+  if (joining) {
+    if (!live || !canJoin(s,pending === 'restore') || input.generation !== pendingGeneration || pending === 'resume' && !paused) {
+      $('confirm').close();
+    } else set('tcRejoin',input.code + ' → ' + target);
+  }
+}
+
 function controls() {
   if (!state) return;
   const stack = state.mode === 'stack';
@@ -541,22 +649,26 @@ function controls() {
   const unavailable = stopped || !connected || sending;
   const frozen = unavailable || state.manualBlackout || !!state.fault;
   const stopDisabled = stopped || !connected || sending === 'stop';
+  const external = !!show.timecode;
+  const noLock = external && !canJoin(state);
   $('stop').disabled = stopDisabled;
   $('blackout').hidden = state.manualBlackout && !stopped && sending !== 'restore';
   $('blackout').disabled = stopDisabled || sending === 'blackout';
   $('restore').hidden = !$('blackout').hidden;
-  $('restore').disabled = unavailable || !!state.fault;
-  $('go').disabled = frozen || (stack ? !state.next : paused || playing || state.state === 'ended' || state.time >= state.duration);
+  $('restore').disabled = unavailable || !!state.fault || (playing && external && !canJoin(state,true));
+  $('go').hidden = external && paused;
+  $('go').disabled = frozen || (external ? noLock || !['ready','ended'].includes(state.state) :
+    stack ? !state.next : paused || playing || state.state === 'ended' || state.time >= state.duration);
   $('back').hidden = $('hold').hidden = !stack;
   $('back').disabled = frozen || state.cue <= 1 || state.state === 'ready';
   $('hold').disabled = frozen || !state.automatic;
   $('pause').hidden = paused;
   $('pause').disabled = frozen || !playing;
   $('resume').hidden = !paused;
-  $('resume').disabled = frozen || !paused;
-  $('scrub').hidden = stack;
-  $('seek').disabled = frozen;
-  if (!stack && !dragging) {
+  $('resume').disabled = frozen || !paused || noLock;
+  $('scrub').hidden = stack || external;
+  $('seek').disabled = frozen || external;
+  if (!stack && !external && !dragging) {
     const t = selected?.time ?? state.time;
     $('seek').value = t;
     set('at', precise(t) + ' / ' + precise(state.duration));
@@ -573,7 +685,9 @@ function controls() {
     set('target',stopped ? 'Show stopped' : 'Select a cue');
     set('hint',stopped ? 'Read only' : stack ? 'Choose the next GO' : 'Or move the timeline slider');
   }
-  $('accept').disabled = pending === 'stop' ? stopDisabled : unavailable;
+  $('accept').disabled = pending === 'stop' ? stopDisabled :
+    pending === 'restore' ? $('restore').disabled :
+    pending === 'resume' ? $('resume').disabled : unavailable;
 }
 // The player supplies RGB samples in patch order. Never imply a live frame
 // when the link is down, or hold a previous look during blackout.
@@ -608,7 +722,7 @@ function render(s) {
   const stack = s.mode === 'stack';
   const stopped = s.state === 'stopped';
   if (!before) {
-    if (!stack) {
+    if (!stack && !show.timecode) {
       $('seek').max = s.duration;
       for (const cue of show.cues) {
         const tick = document.createElement('i');
@@ -626,6 +740,7 @@ function render(s) {
   document.body.classList.add('online');
   document.body.classList.remove('offline');
   document.body.classList.toggle('dark',s.blackout);
+  readClock(s);
   set('mode', stack ? 'Cue stack' : s.detail?.startsWith('Timeline') ? s.detail : 'Timeline');
   set('link','Connected');
   $('notice').hidden = true;
@@ -644,12 +759,17 @@ function render(s) {
   $('traffic').hidden = !bridge || s.sent == null;
   if (bridge) set('traffic','Bridge frames sent ' + (s.sent ?? 0).toLocaleString() +
     ' • Skipped ' + (s.skipped ?? 0).toLocaleString());
+  const external = !!show.timecode;
+  const preRoll = external && s.state === 'playing' && s.blackout && !s.manualBlackout;
   set('status', s.manualBlackout ? 'Clock frozen • Blackout' :
+    external && !stopped && s.syncHold ? (s.blackout ? 'Signal hold • Blackout' : 'Signal hold') :
+    preRoll ? 'Pre-roll • Blackout' :
     s.state[0].toUpperCase() + s.state.slice(1) + (s.blackout ? ' • Blackout' : ''));
   set('clock',clock(s.time));
-  set('elapsed', stack ? 'Stack time' : 'of ' + precise(s.duration));
-  const waiting = stack && s.state === 'ready';
-  set('nowNumber',waiting ? 'Ready for GO' : label(s.cue));
+  set('elapsed', stack ? 'Stack time' : (external ? 'Show · ' : 'of ') + precise(s.duration));
+  const waiting = (stack || external) && s.state === 'ready';
+  set('nowNumber',waiting ? (external && !canJoin(s) ? 'Awaiting timecode' : 'Ready for GO') :
+    external && s.state === 'paused' ? 'Held · ' + label(s.cue) : label(s.cue));
   set('now',waiting ? 'Standing by' : (show.cues[s.cue-1]?.name ?? 'Stopped'));
   set('age','Cue time ' + clock(s.age));
   preview(s);
@@ -658,21 +778,39 @@ function render(s) {
   $('fade').style.transform = 'scaleX(' + s.mix + ')';
   $('fadeRail').setAttribute('aria-valuenow', mix);
   $('now').title = $('now').textContent;
-  set('nextNumber',s.next ? (stack ? 'Standby ' : 'Next cue ') + s.next : 'Up next');
-  set('next',show.cues[s.next-1]?.name ?? 'No further cues');
-  $('next').title = $('next').textContent;
-  const until = s.remaining ?? (stack ? null : show.cues[s.next-1]?.time - s.time);
-  set('remaining',stopped || !s.next ? '' : until != null ?
-    (stack && s.automatic ? 'Auto in ' : 'In ') + clock(until) : s.automatic ? 'Automatic' : 'On GO');
-  set('detail',stack ? s.detail : s.state === 'ended' ? 'Seek to replay the timeline.' :
-    s.next ? 'Starts at ' + precise(show.cues[s.next-1].time) : '');
-  selectRow(before?.cue,s.cue,'current');
-  selectRow(before?.next,s.next,'target');
-  if (follow && (!before || before.cue !== s.cue) && !$('list').contains(document.activeElement)) {
-    const i = (s.cue || s.next)-1;
-    center(rows[i]);
-    if (rows[i]) trackFocus(i);
+  // During holds the next cue in the file may have been skipped by the source.
+  const joining = external && !stopped && (s.state !== 'playing' || s.blackout);
+  const next = joining ? (canJoin(s) ? inputCue(s.external.position) : 0) : s.next;
+  if (joining) {
+    const when = s.state === 'paused' ? 'On Resume' : s.state === 'playing' ?
+      (s.manualBlackout ? 'On restore' : 'After pre-roll') : 'On GO';
+    set('nextNumber',next ? when + ' · ' + label(next) : 'Incoming cue');
+    set('next',next ? show.cues[next-1].name : '—');
+    set('remaining',next && s.external.position < 0 ? 'In ' + clock(-s.external.position) : '');
+    set('detail',next ? 'Starts at ' + precise(show.cues[next-1].time) : 'No playable position');
+  } else {
+    set('nextNumber',next ? (stack ? 'Standby ' : 'Next cue ') + next : 'Up next');
+    set('next',show.cues[next-1]?.name ?? 'No further cues');
+    const until = s.remaining ?? (stack ? null : show.cues[next-1]?.time - s.time);
+    set('remaining',stopped || !next ? '' : until != null ?
+      (stack && s.automatic ? 'Auto in ' : 'In ') + clock(until) : s.automatic ? 'Automatic' : 'On GO');
+    set('detail',stack ? s.detail : s.state === 'ended' ? 'Seek to replay the timeline.' :
+      next ? 'Starts at ' + precise(show.cues[next-1].time) : '');
   }
+  $('next').title = $('next').textContent;
+  const current = external && (waiting || preRoll || s.state === 'ended') ? 0 : s.cue;
+  const target = external && next === current ? 0 : next;
+  selectRow(currentMark,current,'current');
+  selectRow(targetMark,target,'target');
+  currentMark = current;
+  targetMark = target;
+  const focus = joining ? next || current : current || next;
+  if (follow && (!before || followMark !== focus) && !$('list').contains(document.activeElement)) {
+    const i = focus-1;
+    center(rows[i]);
+    if (!external && rows[i]) trackFocus(i);
+  }
+  followMark = focus;
   set('fps',s.fps.toFixed(1) + ' / ' + show.rate);
   set('frames',s.frames.toLocaleString());
   set('missed',s.missed.toLocaleString());
@@ -701,6 +839,15 @@ function render(s) {
 }
 function offline(error) {
   connected = false;
+  readClock();
+  if (show?.timecode) {
+    set('nextNumber','Incoming cue');
+    set('next','—');
+    set('remaining','');
+    set('detail','Position unavailable');
+    selectRow(targetMark,0,'target');
+    targetMark = 0;
+  }
   monitor.followClock();
   preview();
   document.body.classList.remove('online');
@@ -736,7 +883,7 @@ async function poll() {
     if (id === request) offline(error);
   } finally {
     if (id === request && !(state?.state === 'stopped' && state.reload)) {
-      schedule(!connected ? 1100 : state?.state === 'stopped' ? 750 : 250);
+      schedule(!connected ? 1100 : state?.state === 'stopped' ? 750 : show?.timecode ? 100 : 250);
     }
   }
 }
@@ -754,7 +901,9 @@ async function send(action, value) {
   $('issue').hidden = true;
   const target = selected;
   try {
-    const s = await api('command',{action, value, revision:state.revision, cue:state.cue});
+    const generation = show.timecode && ['go','resume','restore'].includes(action) ?
+      state.external?.generation : undefined;
+    const s = await api('command',{action, value, revision:state.revision, cue:state.cue, generation});
     if (id !== request) return;
     if ((action === 'seek' || action === 'load') && target === selected) choose();
     render(s);
@@ -775,9 +924,10 @@ async function send(action, value) {
   }
 }
 $('dismiss').onclick = () => { $('issue').hidden = true; };
-for (const action of ['go','pause','resume','back','hold','blackout']) {
+for (const action of ['go','pause','back','hold','blackout']) {
   $(action).onclick = () => send(action);
 }
+$('resume').onclick = () => show.timecode ? ask('resume') : send('resume');
 $('apply').onclick = () => {
   if (!selected) return;
   if (state.mode === 'stack') send('load', selected.index+1);
@@ -785,13 +935,20 @@ $('apply').onclick = () => {
 };
 function ask(action) {
   const stop = action === 'stop';
+  const resume = action === 'resume';
+  const joining = show.timecode && !stop && (resume || state.state === 'playing');
   pending = action;
-  set('question',stop ? 'Stop this show?' : 'Restore lighting?');
+  pendingGeneration = state.external?.generation;
+  $('tcRejoin').hidden = !joining;
+  if (joining) set('tcRejoin',state.external.code + ' → ' + clockTarget(state.external,state.duration));
+  set('question',stop ? 'Stop this show?' : resume ? 'Rejoin external timecode?' : 'Restore lighting?');
   set('explain',stop ? 'Stop ends this playback session. You will need to load the show again to run it.' :
+    joining ? 'Lighting will follow the incoming position at confirmation. Check the moving target below before rejoining.' :
     (state.state === 'playing' ? 'The clock and lighting will resume. Check the current cue before restoring.' :
-     state.state === 'paused' ? 'Lighting will return to the paused cue. The clock will stay paused.' :
+     state.state === 'paused' ? (state.preRoll ? 'The show will stay paused and dark in pre-roll.' :
+       'Lighting will return to the paused cue. The clock will stay paused.') :
      'The player will remain dark until playback starts.'));
-  set('accept',stop ? 'Stop show' : 'Restore light');
+  set('accept',stop ? 'Stop show' : resume ? 'Resume' : 'Restore light');
   $('accept').classList.toggle('danger', stop);
   controls();
   $('confirm').showModal();
@@ -799,7 +956,7 @@ function ask(action) {
 $('stop').onclick = () => ask('stop');
 $('restore').onclick = () => ask('restore');
 $('cancel').onclick = () => $('confirm').close();
-$('confirm').onclose = () => { pending = undefined; };
+$('confirm').onclose = () => { pending = pendingGeneration = undefined; };
 $('accept').onclick = () => {
   const action = pending;
   $('confirm').close();
@@ -813,6 +970,7 @@ document.addEventListener('keydown',event => {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && !sending && state?.state !== 'stopped') {
     connected = false;
+    readClock();
     document.body.classList.remove('online');
     set('link','Checking link');
     if (pending) $('confirm').close();
@@ -821,7 +979,7 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 window.addEventListener('resize', () => {
-  if (state && follow && !$('list').contains(document.activeElement)) center(rows[(state.cue || state.next)-1]);
+  if (state && follow && !$('list').contains(document.activeElement)) center(rows[followMark-1]);
 });
 poll();
 </script>
