@@ -101,6 +101,21 @@ describe('measured accents', () => {
     }
   });
 
+  it('alternates floor banks on full kicks and holds a regular half-time groove between drops', () => {
+    const s = nightfallRecordingShow();
+    const strikes = (i: number) => s.cues[i].layers.filter(l => l.name.startsWith('Bass ·'))
+      .flatMap(l => l.choreography!.keys.filter(k => k.level! >= 0.5).map(k => Math.round(k.at)))
+      .sort((a, b) => a - b);
+    for (const i of [6, 11, 22, 27]) {
+      expect(strikes(i)).toEqual(Array.from({ length: 16 }, (_, j) => j));
+      expect(strikes(i + 1)).toEqual([0, 2, 4, 6, 8, 10, 12, 14]);
+    }
+    const wall = s.cues[6].layers.find(l => l.name.startsWith('Canyon'))!;
+    expect(wall.mask).toHaveLength(24);
+    expect(s.fixtures.filter(f => wall.mask!.includes(f.id)).every(f => f.focus === 'Rock face')).toBe(true);
+    expect(nightfallRecordingShow('arena').cues[6].layers.some(l => l.name.startsWith('Canyon'))).toBe(false);
+  });
+
   it('keeps the original timing, effect tracks, holds, specials and final blackout on both rigs', () => {
     const map = recordingMap();
     for (const rig of ['arena', 'amphitheatre'] as const) {

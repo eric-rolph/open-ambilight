@@ -599,7 +599,7 @@ export function stageMap(
     cue.fade = Math.min(cue.fade, ((map.moments[i + 1]?.time ?? map.duration) - m.time) * 0.6);
     return cue;
   });
-  if (fixtures) scoreAccents(cues, map, fixtures, dir.accents ?? 'concert', dir.motion, dir.contrast);
+  if (fixtures) scoreAccents(cues, map, fixtures, dir.accents ?? 'concert', dir.motion, dir.contrast, dir.rule === 'auto');
   return cues;
 }
 export function demoMap(duration: number, bpm: number): SongMap {

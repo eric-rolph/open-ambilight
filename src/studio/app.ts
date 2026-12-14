@@ -267,7 +267,10 @@ const example = isStudy(exampleType) || festival || exampleType === 'strip' || e
 const autoBenchmark = festival && !concertExample && options.get('bench') === '1';
 // Give the new arrangement its own save. The original link in the menu
 // still opens any edits made under the former Nightfall storage key.
-const saveName = nightfallExample ? 'nightfall-extended' : originalExample ? 'nightfall' : exampleType;
+const mix = nightfallExample && (options.get('mix') === 'concert' || options.get('mix') === 'base')
+  ? options.get('mix') : undefined;
+const saveName = nightfallExample ? 'nightfall-extended' + (mix ? '-' + mix : '')
+  : originalExample ? 'nightfall' : exampleType;
 const home = example ? undefined : homeProject(
   recordingHash, exampleType === 'workspace', options.has('reopen') || location.hash === '#director',
 );
@@ -302,7 +305,7 @@ function boot(study = false) {
     toast('The previous show could not be loaded. Starting in preview.', 6000);
   }
   if (concertExample) return whoElseShow();
-  if (nightfallExample) return nightfallRecordingShow();
+  if (nightfallExample) return nightfallRecordingShow('amphitheatre', mix === 'base' ? 'off' : 'concert');
   if (arcExample) {
     const study = syncStudy(
       stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show),
@@ -3366,6 +3369,11 @@ async function act(action: string) {
       if (chase || msc) throw Error('Stop external sync before opening a demo.');
       if (!history.saved && !confirm('Changes could not be saved locally. Open a demo and leave this show?'))
         return;
+      if (v === 'concert' || v === 'base') {
+        const at = audio.recordingHash === recordingHash ? audio.time : 0;
+        audio.pause();
+        return location.assign('./?show=nightfall&mix=' + v + '&at=' + at.toFixed(3));
+      }
       if (v === 'who-else' || v === 'nightfall' || v === 'nightfall-original') {
         audio.pause();
         return location.assign('./?show=' + v);
@@ -3414,6 +3422,7 @@ async function act(action: string) {
       );
     case 'tempoAuto':
       audio.setBpm(0);
+      if (director?.map?.hits?.length) director.rebuild();
       if (s.beatOffset !== undefined) {
         delete s.beatOffset;
         delete s.beatSha256;
@@ -3422,6 +3431,7 @@ async function act(action: string) {
       return;
     case 'applyTempo':
       audio.setBpm(clamp(+val('tempo'), 40, 240));
+      if (director?.map?.hits?.length) director.rebuild();
       s.bpm = audio.bpm;
       Object.assign(s, savedTiming(audio));
       dialog.close();
@@ -3430,6 +3440,7 @@ async function act(action: string) {
     case 'tap':
       audio.tap();
       if (audio.manualTempo) {
+        if (director?.map?.hits?.length) director.rebuild();
         s.bpm = audio.bpm;
         Object.assign(s, savedTiming(audio));
         commit(false);

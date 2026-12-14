@@ -76,7 +76,22 @@ with sync_playwright() as pw:
     assert page.evaluate("key => localStorage[key]", key + "-nightfall") == before
     page.click('[data-act="conduct"]')
     expect(page.locator("#score-clips .clip")).to_have_count(32)
+    accents = page.locator('[data-key="ai.accents"]')
+    expect(accents).to_have_value("concert")
+    for style in ["off", "detail", "concert"]:
+        accents.select_option(style)
+        expect(page.locator("#score-clips .clip")).to_have_count(32)
     page.click('[data-act="design"]')
+    for mix, level in [("base", 0.58), ("concert", 0.74)]:
+        page.click("#transport .audio")
+        page.click('[data-act="concert:' + mix + '"]')
+        page.wait_for_url(base + "?show=nightfall&mix=" + mix + "&at=*")
+        expect(page.locator("#cue-now")).to_contain_text("Firebreak")
+        set_level(page, level)
+        layers = page.evaluate("k => JSON.parse(localStorage[k]).cues.flatMap(c=>c.layers.map(l=>l.name))",
+                               key + "-nightfall-extended-" + mix)
+        assert ("Bass · downstage" in layers) == (mix == "concert")
+        assert page.evaluate("k => JSON.parse(localStorage[k]).master", key + "-nightfall-extended") == 0.65
     page.click("#transport .audio")
     page.click('[data-act="concert:nightfall-original"]')
     page.wait_for_url(base + "?show=nightfall-original")

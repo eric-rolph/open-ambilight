@@ -3,6 +3,7 @@ import type { Choreography, Keyframe } from './choreography';
 import type { MusicHit, SongMap } from './songScan';
 import { makeLayer } from './presets';
 import { leadOf } from './figures';
+import { hue, pigment } from './harmony';
 
 export const accentStyles = {
   concert: 'Concert · trade banks',
@@ -21,10 +22,11 @@ function selectHits(notes: Hit[], span: number, limit: number, separation: numbe
   for (let part = 0; part < limit && index < notes.length; part++) {
     let best: Hit | undefined;
     const after = (result.at(-1)?.at ?? -Infinity) + separation;
-    while (index < notes.length && notes[index].at < (part + 1) * width) {
+    // Float roundoff at a bar line must not move a kick to the prior window.
+    while (index < notes.length && notes[index].at < (part + 1) * width - 1e-7) {
       const hit = notes[index++];
       if (hit.at < after || hit.at >= span - 0.08) continue;
-      if (!best || hit.level > best.level) best = hit;
+      if (!best || hit.level > best.level + 1e-7) best = hit;
     }
     if (best) result.push(best);
   }
@@ -76,8 +78,11 @@ function banks(fixtures: Fixture[]) {
   const roles = new Set(enabled.map(f => f.group));
   const bass = roles.has('floor') ? 'floor' : roles.has('ambient') ? 'ambient' : 'all';
   const pixel = roles.has('rim') ? 'rim' : roles.has('center') ? 'center' : 'all';
+  const walls = enabled.filter(f => f.kind === 'moving_head' && f.group === 'floor' &&
+    f.focus === 'Rock face' && f.tilt < -40).sort((a, b) => a.x - b.x || a.id.localeCompare(b.id));
   return {
     roles, bass, pixel, left, right, inner: pair(false), outer: pair(true),
+    walls: walls.slice(0, 48).map(f => f.id),
     strip: enabled.length === 1 && enabled[0].kind === 'strip',
     front: heads !== floor && floor.length >= 4 ? floor.slice(0, 48).map(f => f.id) : [],
   } as const;
@@ -89,6 +94,7 @@ const paths = ['canopy', 'lattice', 'wavefront', 'rake', 'zipper', 'flyout'] as 
 // layer data with masks and editable keyframes, never a hidden playback effect.
 export function scoreAccents(
   cues: Cue[], map: SongMap, fixtures: Fixture[], style: AccentStyle, motion: number, contrast: number,
+  autoColor = true,
 ) {
   if (style === 'off' || !map.hits?.length) return;
   const reserved = new Set(cues.flatMap(c => c.layers.flatMap(l => l.mask ?? [])));
@@ -114,6 +120,11 @@ export function scoreAccents(
     if (scene === 'suspense' || !selected.length || beats < 1 || beats > 1024 || cue.arc?.locked) continue;
     const lead = cue.layers[leadOf(cue)];
     const [dark, body, edge] = lead.colors;
+    // Keep the composer's accent when it already contrasts with the body.
+    // Never introduce a new hue if the designer chose a harmony rule.
+    const distance = Math.abs((hue(body) - hue(edge) + 540) % 360 - 180);
+    const counter = autoColor && distance < 85 && !quiet && contrast > 0.35
+      ? pigment(hue(body) + (turn % 2 ? 151 : 209), 0.9) : edge;
     const notes: Hit[] = [], kicks: Hit[] = [];
     for (const event of selected) {
       const at = (event.time - cue.time) * bps;
@@ -127,7 +138,9 @@ export function scoreAccents(
     const masks = mirror ? [rig.inner, rig.outer] : [rig.left, rig.right];
     const aerial = concert && masks.every(m => m.length) && motion > 0;
     const upper = selectHits(notes, beats, aerial ? 18 : 8, Math.max(0.3 * bps, quiet ? 1.35 : 0.64));
-    const lows = selectHits(kicks, beats, 10, Math.max(0.35 * bps, 0.8));
+    const splitBass = hit && rig.front.length >= 8 && motion > 0;
+    const lows = selectHits(kicks, beats, splitBass ? 20 : beats >= 15.9 && beats <= 16.1 ? 8 : 10,
+      Math.max(0.35 * bps, 0.8));
     let count = 0;
     const add = (part: Partial<Layer>) => {
       if (cue.layers.length >= 24) return;
@@ -150,38 +163,57 @@ export function scoreAccents(
           colors: [dark, body, dark], speed: 0.42 * motion, level: 0.52, signal: 'mid', amount: 0.45,
         });
       }
+      if (rig.walls.length && motion > 0) {
+        add({
+          name: 'Canyon · reflected color', target: 'floor', mask: [...rig.walls],
+          colors: [counter, counter, counter], blend: 'normal', effect: 'fan',
+          level: hit ? 0.98 : 0.82, signal: 'mid', amount: 0.2,
+          inheritMotion: false, speed: 0.46 * motion, travel: 0.5, phase: 0.85,
+          gobo: hit ? 'open' : turn % 2 ? 'petals' : 'bars', zoom: hit ? 17 : 12,
+        });
+      }
     }
     if (concert && !quiet && lows.length) {
       const floor = rig.front.length && motion > 0;
-      add({
-        name: 'Bass · downstage', target: rig.bass, colors: [edge, body, edge],
-        level: hit ? 0.97 : 0.78, effect: rig.strip ? 'radial' : 'solid',
-        ...(floor ? {
-          mask: [...rig.front], movement: paths[(turn + 2) % paths.length],
-          travel: Math.min(0.86, motion * 0.77), speed: clamp(Math.round(beats / 12), 1, 4),
-          zoom: 4.5, iris: 0.88, phase: 0.65, spread: 0.91,
-        } : { speed: motion }),
-        choreography: envelope(lows, beats, hit ? 1.25 : 0.91, hit ? 0.12 : 0),
-      });
+      // Split a big downstage line into interleaved mirror pairs. The first
+      // bank lands on the kick, the other gets the next one at full tempo.
+      const banks = splitBass ? 2 : 1;
+      for (let index = 0; index < banks; index++) {
+        const strikes = lows.filter((_, j) => j % banks === index);
+        if (!strikes.length) continue;
+        const color = index === 0 ? counter : edge;
+        add({
+          name: index ? 'Bass · reply' : 'Bass · downstage', target: rig.bass, colors: [color, body, edge],
+          level: hit ? 1 : 0.89, effect: rig.strip ? 'radial' : 'solid', blend: floor ? 'normal' : 'screen',
+          ...(floor ? {
+            mask: rig.front.filter((_, k, row) => Math.min(k, row.length - 1 - k) % banks === index),
+            movement: paths[(turn + 2) % paths.length],
+            travel: Math.min(0.86, motion * 0.77), speed: clamp(Math.round(beats / 12), 1, 4),
+            zoom: 4.5, iris: 0.88, phase: 0.65, spread: 0.91,
+          } : { speed: motion }),
+          choreography: envelope(strikes, beats, hit ? 1.4 : 0.91, hit ? 0.12 : 0),
+        });
+      }
     }
     const parts = aerial ? 2 : 1;
     for (let part = 0; part < parts; part++) {
       const hits = upper.filter((_, j) => j % parts === part).slice(0, 10);
       if (!hits.length) continue;
       const side = (part + turn) % 2;
-      const color = side ? edge : body;
+      const color = side ? counter : body;
       add({
         name: (part ? 'Answer' : 'Call') + ' · ' +
           (aerial ? (mirror ? ['Odd pairs', 'Even pairs'] : ['Left', 'Right'])[side] : 'Pixels'),
         target: aerial ? 'all' : rig.pixel,
-        colors: [color, color, color], level: concert ? 0.93 : 0.54,
+        colors: [color, color, color], level: concert ? 1 : 0.54,
+        blend: aerial && !quiet ? 'normal' : 'screen',
         ...(aerial ? {
           mask: [...masks[side]], movement: quiet ? 'pendulum' : paths[(turn + 1) % paths.length],
           speed: clamp(Math.round(beats / (quiet ? 22 : 12)), 1, 4), phase: mirror ? 0.56 : 0.22,
           travel: Math.min(0.97, motion * (quiet ? 0.35 : 0.91)), spread: 0.95,
-          zoom: quiet ? 7 : 3.5, iris: 0.94, frost: 0.07, gobo: 'open',
+          zoom: quiet ? 4.5 : 3.5, iris: 0.96, frost: 0.025, gobo: 'open',
         } : { effect: turn % 2 ? 'mirror' : 'tracer', speed: motion }),
-        choreography: envelope(hits, beats, quiet ? 1.7 : scene === 'build' ? 0.56 : 0.86),
+        choreography: envelope(hits, beats, quiet ? 2.1 : scene === 'build' ? 0.56 : 0.86),
       });
     }
     if (concert && scene === 'build' && (next === 'drop' || next === 'finale') && contrast > 0) {

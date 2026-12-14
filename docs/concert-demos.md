@@ -9,10 +9,20 @@ Open the audio menu in Studio or choose a demo from the Show menu. Each link use
 
 The homepage opens the extended score on 48 fixtures. On the first visit after the upgrade, **Resume saved show** brings back an earlier project and its set list. **Back to Studio** returns to the new homepage. The two autosaves stay separate. Click the song title and choose **Nightfall** for the 400-fixture concert. **Use Nightfall on this rig** keeps your fixtures and fits your existing cue times to the recording. Open **Show Director** for a new score based on the 32 musical passages.
 
+New shows open with the **Encore** lighting. To compare it with the previous arrangement, click the song title during Nightfall. Switch between [Encore](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=concert) and [Previous lighting](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=base) at the current song time. Both use the same recording and 400-fixture plot. Each link keeps a separate autosave, so you can open Encore even if you edited the older score. The preview includes bright, flashing effects.
+
+Listen to the first drop. The two halves of the floor rig take alternating kicks, then settle to half-time. The roof answers the upper notes. The same contrast returns in different colors on each release. On the amphitheatre plot, a dedicated wash colors the canyon independently of the floor beams.
+
+### Score your own recording
+
+Open **Music file** and choose **Show Director → Musical accents**. **Concert** assigns bass and upper attacks to different groups. **Subtle** keeps just a lighter note accent. **Off** leaves the section looks alone. On a single strip, the accents travel through the pixels. Use **Keep cues** to edit the resulting layers and their individual keyframes.
+
+The scanner estimates attacks from changing frequency bands. Overlapping instruments can share a peak. A bass accent may follow a synth as well as a kick. This pass needs a measured recording, so live inputs keep their real-time listening behavior. The accents use ordinary editable layers and require no model connection during playback.
+
 | Listen for | Follow the lights |
 | --- | --- |
 | [0:30.20 · First drop](https://eric-rolph.github.io/open-ambilight/?show=nightfall&at=27) | A brief cut separates the amber build from the cyan fan. |
-| [1:00.20 · Bass returns](https://eric-rolph.github.io/open-ambilight/?show=nightfall&at=57) | The overhead banks cross in violet. |
+| [1:00.20 · Bass returns](https://eric-rolph.github.io/open-ambilight/?show=nightfall&at=57) | Turquoise beams cross a pink and violet roof. |
 | [1:30.20 · Piano break](https://eric-rolph.github.io/open-ambilight/?show=nightfall&at=88) | The beams close to a warm pair over low mist. |
 | [2:00.19 · Second drop](https://eric-rolph.github.io/open-ambilight/?show=nightfall&at=116) | A roll contracts into darkness, then the fans fly out. |
 | [2:30.19 · Final return](https://eric-rolph.github.io/open-ambilight/?show=nightfall&at=147) | The full spectrum opens above the audience. |

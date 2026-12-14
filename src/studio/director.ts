@@ -142,7 +142,7 @@ export class Director {
       this.rebuild();
     } else this.redraw();
     const rows = this.map.moments;
-    const cues = prior ? stageMap(this.map, concept, this.direction, this.available, this.show.fixtures) : this.cues;
+    const cues = prior ? this.compose(this.map, concept) : this.cues;
     const s = { ...this.show, cues, bpm: this.bpm, beatOffset: this.map.offset, duration: this.duration };
     try {
       if (this.readings?.rows !== rows || this.readings.bpm !== s.bpm) {
@@ -538,10 +538,16 @@ export class Director {
     this.rebuild();
     this.planAt = this.automatic ? performance.now() + 650 : 0;
   }
+  private compose(map: SongMap, concept: Concept) {
+    // Onsets are in seconds. Recompute their beat positions when the user
+    // overrides the playback grid, without touching the measured source map.
+    const clock = map.hits?.length && this.audio.manualTempo ? { ...map, bpm: this.bpm } : map;
+    return stageMap(clock, concept, this.direction, this.available, this.show.fixtures);
+  }
   rebuild() {
     if (this.map) {
       this.moments = this.map.moments;
-      this.cues = stageMap(this.map, this.concept, this.direction, this.available, this.show.fixtures);
+      this.cues = this.compose(this.map, this.concept);
       const counts = new Map<Scene, number>();
       if (this.decisions)
         this.cues.forEach((c, i) => {

@@ -80,6 +80,16 @@ describe('Nightfall extended recording', () => {
       expect(director.duration).toBe(recordingLength);
       expect(director.map?.moments.map(m => m.time)).toEqual(show.cues.map(c => c.time));
       expect(director.count).toBe(32);
+      audio.setBpm(100);
+      director.rebuild();
+      const cue = director.cues[6];
+      const part = cue.layers.find(l => l.name.startsWith('Call'))!;
+      const note = part.choreography!.keys.find(k => k.level! > 0.4)!;
+      const time = cue.time + note.at * 60 / director.bpm;
+      expect(director.map?.hits?.some(h => Math.abs(h.time - time) < 1e-6)).toBe(true);
+      director.direction.accents = 'off';
+      director.rebuild();
+      expect(director.cues[6].layers.some(l => l.name.startsWith('Call'))).toBe(false);
     } finally {
       director.dispose();
       audio.dispose();

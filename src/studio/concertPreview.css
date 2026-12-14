@@ -2,15 +2,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.concert-mixes,
 .concert-choices {
   display: grid;
   gap: 6px;
 }
+.concert-mixes .menuitem,
 .concert-choices .menuitem {
   background: var(--well);
   margin: 0;
   padding-inline: 12px;
 }
+.concert-mixes .menuitem:hover,
 .concert-choices .menuitem:hover {
   background: #302b44;
 }

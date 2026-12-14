@@ -212,7 +212,7 @@ export function nightfallRecordingShow(
       // Narrow, lit specials keep the melody visible during rests. Hide
       // the change of scale by withdrawing the outer pair in the break.
       const piano = scene === 'breakdown';
-      cue.arc!.level = piano ? 78 : 86;
+      cue.arc!.level = accents === 'concert' ? (piano ? 92 : 98) : (piano ? 78 : 86);
       cue.arc!.shape = scene === 'outro' ? 'fall' : 'steady';
       const warm = piano ? '#ffd6b3' : '#ffae69';
       cue.layers.unshift(makeLayer({
@@ -223,7 +223,8 @@ export function nightfallRecordingShow(
       }));
       cue.layers.unshift(makeLayer({
         name: 'Blue hour', target: 'center', effect: 'aurora', speed: 0.32,
-        colors: [...colors[palette]], level: piano ? 0.36 : 0.58, signal: 'mid', amount: 0.38, blend: 'screen',
+        colors: [...colors[palette]], level: (piano ? 0.36 : 0.58) * (accents === 'concert' ? 0.62 : 1),
+        signal: 'mid', amount: 0.38, blend: 'screen',
       }));
       if (!piano) cue.layers.unshift(makeLayer({
         name: 'Edge silhouettes', mask: pair(0.07), movement: 'pendulum',

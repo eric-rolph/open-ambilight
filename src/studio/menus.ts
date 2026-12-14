@@ -90,6 +90,12 @@ export function music(a: StudioAudio) {
     ${item('concert:nightfall', 'Disc3', 'Nightfall', 'Extended mix · 3:02')}
     ${item('concert:who-else', 'Disc3', 'Who Else Did You Tell', 'Eric Rolph · 3:27')}
     </div>
+    ${a.recordingHash ? `<h3>Compare Nightfall lighting</h3>
+    <div class="concert-mixes">
+    ${item('concert:concert', 'AudioLines', 'Encore', 'Trading beams and bass accents')}
+    ${item('concert:base', 'Layers', 'Previous lighting', 'Same recording and 400-light rig')}
+    </div>
+    <p>Switch at the current song time. Each version saves edits separately.</p>` : ''}
     <h3>Audio for this show</h3>
     ${item('lyrics', 'ListMusic', 'Lyrics', 'Time the words and score color accents · V')}
     ${item('source:system', 'Monitor', 'Listen to PC or tab audio', 'Choose a playing tab or your entire screen and enable Share audio.')}
