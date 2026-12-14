@@ -1818,6 +1818,12 @@ def suggest_plan(data, model, complete, model_error):
         return suggest_timing(data, model, complete, model_error)
     if data["context"].startswith("Hanging v1\n"):
         return _select_hang(data, model, complete, model_error)
+    if data["context"].startswith("Lyrics v1\n"):
+        if __package__:
+            from .lyric_plan import suggest_lyrics
+        else:
+            from lyric_plan import suggest_lyrics
+        return suggest_lyrics(data, model, complete, model_error)
     if data["context"].startswith("Focus path v1\n"):
         if __package__:
             from .path_plan import suggest_path
