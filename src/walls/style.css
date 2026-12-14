@@ -288,3 +288,35 @@ main { grid-template-columns:minmax(0,1fr) clamp(340px,27vw,408px) }
   .tabs button { padding-inline:3px }
   #directPanel { padding-bottom:36px }
 }
+
+.pace { display:flex; justify-content:space-between; align-items:center; gap:9px; margin-top:9px }
+.pace select { font-size:12px; min-width:0; flex:1 }
+#mediaOption { margin-top:0; font-size:11px; gap:5px }
+#compare { margin-top:9px }
+#compare button { flex:1 }
+#compare [aria-pressed=true] { color:var(--mint) }
+#moreAnalysis { margin-top:8px }
+#moreAnalysis button { width:100% }
+#directPanel #draftHint { margin-top:8px }
+#directPanel #decisions { max-height:clamp(132px,21vh,280px) }
+@media(max-width:400px){
+  header:has(#nightfall:not([hidden])) .brand { display:none }
+  #modeHint { text-align:center }
+}
+
+#rolling { overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; scrollbar-color:#626571 #16171d; padding-bottom:1px }
+#zoom { font-size:11px; color:#e9ebf5; min-height:25px }
+#scenes button { container-type:inline-size; position:relative; font-size:11px }
+#scenes button::after { content:none }
+#scenes button.pinned::before { position:absolute; content:''; top:3px; left:3px; width:4px; height:4px; border-radius:50%; background:var(--mint) }
+#scenes span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding-inline:2px }
+@container (width < 50px) {
+  #scenes span { display:none }
+}
+#rename { padding-inline:3px; color:var(--sub) }
+#editName { width:100%; margin-bottom:8px; background:#17181e; padding:6px; border:1px solid #41444b; border-radius:4px; cursor:text }
+.reverse { margin-top:12px; color:var(--sub); font-size:12px }
+@media(max-width:500px) {
+  #analysis { font-size:10px; max-width:58px }
+  .bottom { gap:6px }
+}

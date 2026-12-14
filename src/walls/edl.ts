@@ -18,7 +18,8 @@ export function insert(cuts: Scene[], t: number, duration: number, take?: Scene)
   if (!replace && (cuts.length >= limit || t-previous.time < minimum || endOf(cuts,index,duration)-t < minimum))
     throw Error('Leave at least 0.1 s between cuts. A list holds up to 512 cues.');
   const item = take ? { ...take, time: replace ? previous.time : t, pinned:true, transition:'cut' as const } :
-    { ...previous, time:t, inPoint:sourceTime(previous,t), transition:'cut' as const, pinned:true };
+    { ...previous, time:t, generated:false, inPoint:sourceTime(previous,t), transition:'cut' as const, pinned:true };
+  if ((item.inPoint??0)>86400) throw Error('Move the source in point earlier before splitting.');
   const next = cuts.slice();
   next.splice(index + (replace ? 0 : 1), replace ? 1 : 0, item);
   return next;
@@ -41,18 +42,20 @@ export function loadList(input: unknown, music: string, duration: number): Score
   if (x?.format !== 'open-ambilight/walls-2' || !Array.isArray(x.scenes) || !x.scenes.length ||
       x.scenes.length>limit || x.scenes[0]?.time!==0 || !valid(x.mask,2) || !valid(x.mix) ||
       typeof x.mesh!=='boolean' || !valid(x.blend ?? 0,3) || !valid(x.fit ?? 0,2)) throw bad;
-  if (x.music !== music) throw Error('Load the matching song first. The score identifies music by its audio fingerprint.');
+  if (x.music !== music) throw Error('Load the matching song first. The score identifies the exact audio file by its SHA-256 hash.');
   const scenes = x.scenes.map((s,i): Scene => {
     if (!s || !Number.isFinite(s.time) || s.time>=duration || (i && s.time-x.scenes[i-1].time<.09999) ||
         !valid(s.look,looks.length-1) || !valid(s.speed,200) || !valid(s.detail) || !valid(s.amount) ||
         !valid(s.gain) || !valid(s.flash,flashNames.length-1) || !valid(s.power) || !color(s.ink) || !color(s.flare) ||
         typeof s.name!=='string' || !s.name.trim() || s.name.length>80 || /[\x00-\x1f]/.test(s.name) ||
         !valid(s.slot ?? 0,6) || !Number.isFinite(s.inPoint ?? 0) || (s.inPoint ?? 0)<0 || (s.inPoint ?? 0)>86400 ||
+        (s.reverse!==undefined && typeof s.reverse!=='boolean') ||
+        (s.generated!==undefined && typeof s.generated!=='boolean') ||
         (s.pinned!==undefined && typeof s.pinned!=='boolean') ||
         (s.transition!==undefined && !['cut','dip'].includes(s.transition)) ||
         !['score','off',...laserPatterns].includes(s.laser ?? 'score')) throw bad;
-    const { time,name,look,ink,flare,speed,detail,amount,gain,flash,power,pinned,slot,inPoint,transition,laser }=s;
-    return { time,name,look,ink,flare,speed,detail,amount,gain,flash,power,pinned,slot,inPoint,transition,laser };
+    const { time,name,look,ink,flare,speed,detail,amount,gain,flash,power,pinned,generated,reverse,slot,inPoint,transition,laser }=s;
+    return { time,name,look,ink,flare,speed,detail,amount,gain,flash,power,pinned,generated,reverse,slot,inPoint,transition,laser };
   });
   const events = x.events;
   if (events!==undefined && (!Array.isArray(events) || events.length>1+duration/1.29 || events.some((e,i)=>

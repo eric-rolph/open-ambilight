@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { recordingHash, recordingLength } from '../studio/nightfallRecording';
 import { demoMap } from '../studio/score';
 import { cmx, insert, endOf, readCmx, retime, saveList, loadList, sourceTime } from './edl';
-import { draft, initialCuts } from './director';
+import { draft, initialCuts, recut } from './director';
 import { arrange, nightMap, wallFrame, type Score } from './score';
 
 const sample = (): Score => ({
@@ -77,4 +77,31 @@ it('exports one continuous 30 fps V list and rejects gaps, unexpected reels and 
     expect(()=>readCmx(bad,recordingLength)).toThrow();
   }
   expect(()=>readCmx(list,161)).toThrow();
+});
+
+it('uses phrase boundaries and measured attacks for faster edits without trimming a protected shot',()=>{
+  const cuts=sample().scenes;
+  const fast=recut(cuts,nightMap,'fast');
+  const phrases=recut(cuts,nightMap,'phrases');
+  expect(fast.length).toBeGreaterThan(phrases.length);
+  expect(phrases.length).toBeGreaterThan(cuts.length);
+  const times=new Set([...nightMap.hits!,...nightMap.moments].map(m=>m.time));
+  expect(fast.filter(c=>c.generated).every(c=>times.has(c.time))).toBe(true);
+  expect(recut(fast,nightMap,'fast')).toEqual(fast);
+  const idx=fast.findIndex((c,i)=>c.generated && fast[i+1]?.generated);
+  expect(idx).toBeGreaterThan(0);
+  fast[idx].pinned=true;
+  const again=recut(fast,nightMap,'phrases');
+  expect(again[again.indexOf(fast[idx])+1].time).toBe(fast[idx+1].time);
+  expect(recut(fast,nightMap,'keep')).toEqual(fast);
+});
+it('allows every creative direction to reopen and conform with the same number of cuts',()=>{
+  for(const brief of ['cinema','club','concert'] as const){
+    const score=sample();
+    score.scenes=draft(recut(score.scenes,nightMap,'fast'),nightMap,brief,4,
+      [{slot:2,brightness:.55,color:.4,moving:true}]);
+    const data=JSON.parse(saveList(score,recordingHash));
+    expect(loadList(data,recordingHash,recordingLength)).toEqual(score);
+    expect(readCmx(cmx(score.scenes,recordingLength),recordingLength)).toHaveLength(score.scenes.length);
+  }
 });

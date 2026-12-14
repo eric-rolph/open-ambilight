@@ -62,19 +62,23 @@
           <button id="undo" title="Undo · Ctrl Z" aria-label="Undo"><i data-icon="Undo2"></i></button>
           <button id="redo" title="Redo · Ctrl Shift Z" aria-label="Redo"><i data-icon="Redo2"></i></button>
         </div>
-        <div class="timeline">
+        <div id="rolling"><div class="timeline">
           <div id="marks" aria-hidden="true"></div>
           <canvas id="wave" width="2200" height="94"></canvas>
           <input type="range" id="seek" aria-label="Song position in seconds" min="0" step=".001" max="182.72" value="0" />
           <div id="scenes"></div>
           <div id="cursor"></div>
-        </div>
+        </div></div>
         <div class="bar bottom">
           <strong id="analysis">AI stem analysis</strong>
           <span class="meter">Kick<meter min="0" max="1"></meter></span>
           <span class="meter">Bass<meter min="0" max="1"></meter></span>
           <span class="meter">Other<meter min="0" max="1"></meter></span>
           <div class="spacer"></div><small id="bpm">128 BPM</small>
+          <select id="zoom" title="Timeline zoom" aria-label="Timeline zoom">
+            <option value="1">Fit</option><option value="2">2×</option><option value="4">4×</option>
+            <option value="8">8×</option><option value="16">16×</option><option value="32">32×</option>
+          </select>
         </div>
       </section>
       <aside>
@@ -92,21 +96,28 @@
             </select>
             <button class="primary" id="draft"><i data-icon="Sparkles"></i>Redraft</button>
           </div>
-          <label id="mediaOption"><input type="checkbox" id="useMedia">Include deck clips</label>
+          <div class="pace">
+            <select id="pacing" aria-label="Edit pacing">
+              <option value="phrases">Follow phrases</option><option value="fast">Fast cuts</option><option value="keep">Keep cuts</option>
+            </select>
+            <label id="mediaOption"><input type="checkbox" id="useMedia">Use deck clips</label>
+          </div>
+          <div id="compare" hidden class="switch"><button id="oldVersion" aria-pressed="false">A · Previous</button><button id="newVersion" aria-pressed="true">B · Draft</button></div>
           <p id="draftHint">Pins protect your edits and guide similar cues.</p>
           <div class="bar"><h2>Decision list</h2><span class="quiet" id="cueTotal"></span><div class="spacer"></div>
             <button id="edl" title="Export cuts at 30 fps non-drop"><i data-icon="Download"></i>EDL</button>
           </div>
           <div id="decisions" aria-label="Video cues"></div>
           <div class="bar editTop">
-            <h2 id="cueName"></h2><div class="spacer"></div>
+            <h2 id="cueName"></h2><button id="rename" aria-label="Rename cue" title="Rename cue"><i data-icon="Pencil"></i></button><div class="spacer"></div>
             <button id="pin" aria-pressed="false"><i data-icon="Pin"></i><span>Pin</span></button>
             <button id="retry" class="solid" title="Try a different look just here"><i data-icon="Shuffle"></i>Retry</button>
           </div>
+          <input type="text" hidden id="editName" maxlength="80" aria-label="Cue name">
           <p id="evidence"></p>
           <div class="fields">
-            <label>Start · s<input id="start" type="number" min="0" step="0.01"></label>
-            <label>Source in · s<input id="inPoint" type="number" min="0" max="86400" step="0.01"></label>
+            <label>Start · s<input id="start" type="number" min="0" step="0.001"></label>
+            <label>Source in · s<input id="inPoint" type="number" min="0" max="86400" step="0.001"></label>
             <label class="wide">Wall source<select id="route"></select></label>
             <label>Transition<select id="transition"><option value="cut">Cut</option><option value="dip">Dip to black</option></select></label>
             <label>3D lasers<select id="laser"><option value="score">Stage score</option><option value="off">Off</option></select></label>
@@ -115,6 +126,11 @@
             <button id="split" class="solid"><i data-icon="Scissors"></i>Split here</button>
             <button id="removeCue" title="Extend the previous cue through this one">Delete cue</button>
           </div>
+          <div id="moreAnalysis" hidden>
+            <button id="importStudy" class="solid">Load separated stem analysis</button>
+            <input id="studyFile" type="file" accept=".json" hidden />
+            <p>Optional analysis from the Studio music tool for this exact audio file. Redraft to use the new evidence.</p>
+          </div>
           <p>Change colors and motion in Looks. Switch to 3D stage to see lasers. Save score keeps the full edit. EDL saves cuts only.</p>
         </div>
         <div class="group" id="looksPanel" hidden>
@@ -122,6 +138,7 @@
           <div id="looks"></div>
           <div class="palette"><label>Palette</label><input type="color" id="ink" aria-label="Shadow color" /><div id="gradient"></div><input type="color" id="flare" aria-label="Highlight color" /></div>
           <div id="params"></div>
+          <label class="reverse"><input id="reverse" type="checkbox">Reverse generator motion</label>
         </div>
         <div class="group" id="sourcesPanel" hidden>
           <div class="bar"><h2>Source deck</h2><div class="spacer"></div><button id="return" disabled>Follow script</button></div>

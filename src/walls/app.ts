@@ -1,6 +1,6 @@
 import './style.css';
 import { createElement, Volume2, VolumeX, FolderOpen, Download, BookOpen, Monitor, Box, EyeOff,
-  Maximize, SkipBack, Play, Pause, RotateCcw, ImagePlus, Camera, Zap, X, Pin, Music, Undo2, Redo2, Sparkles, Shuffle, Scissors, SkipForward } from 'lucide';
+  Maximize, SkipBack, Play, Pause, RotateCcw, ImagePlus, Camera, Zap, X, Pin, Music, Undo2, Redo2, Sparkles, Shuffle, Scissors, SkipForward, Pencil } from 'lucide';
 import { Stage } from '../studio/stage';
 import { ShowEngine } from '../studio/engine';
 import { cueAt } from '../studio/model';
@@ -10,12 +10,13 @@ import { defaults } from '../studio/gpu/quality';
 import { recordingAnalysis } from '../studio/nightfallRecording';
 import track from '../studio/nightfall-extended.mp3?url';
 import { raster } from './rig';
-import { arrange, flashes, sceneAt, wallFrame, looks, type Score, type Scene } from './score';
+import { arrange, flashes, sceneAt, wallFrame, looks, levels, type Score, type Scene } from './score';
 import { Display, type Frame } from './display';
 import { createDeck } from './deck';
 import { Session } from './session';
 import { analyze, analysisAt, venue, effectsFor, demo } from './music';
-import { draft, explain, type Track, type Brief } from './director';
+import { maxStudyBytes, readStudy, withStudy } from '../studio/stemStudy';
+import { draft, explain, recut, type Pace, type Track, type Brief } from './director';
 import { insert, retime, endOf, saveList, loadList, cmx, readCmx } from './edl';
 import { laserPatterns } from '../studio/fx';
 import { flashNames, scoreFlashes } from '../studio/flashScore';
@@ -26,7 +27,7 @@ const canvas = (id: string) => el(id) as HTMLCanvasElement;
 const select = (id: string) => el(id) as HTMLSelectElement;
 const pressed = (b: Element, yes: boolean) => b.setAttribute('aria-pressed', String(yes));
 const icons = { Volume2, FolderOpen, Download, BookOpen, Monitor, Box, EyeOff, Maximize,
-  SkipBack, Play, RotateCcw, ImagePlus, Camera, Zap, X, Pin, Music, Undo2, Redo2, Sparkles, Shuffle, Scissors, SkipForward };
+  SkipBack, Play, RotateCcw, ImagePlus, Camera, Zap, X, Pin, Music, Undo2, Redo2, Sparkles, Shuffle, Scissors, SkipForward, Pencil };
 document.querySelectorAll<HTMLElement>('[data-icon]').forEach(i =>
   i.replaceWith(createElement(icons[i.dataset.icon as keyof typeof icons])));
 let timer = 0;
@@ -101,7 +102,7 @@ function run(gl: WebGL2RenderingContext) {
     deck.follow(active.slot??0,(active.inPoint??0)-active.time,session.manualSource);
     const bands=music===demo?undefined:analysisAt(music.map,t);
     const { mask, mix, mesh, blend, fit } = score;
-    current = { ...wallFrame(score.scenes, t, timeline(),length,bands?.stems,session.mode==='live'?active:undefined), source: deck.source, mask, mix, mesh, blend, fit };
+    current = { ...wallFrame(score.scenes, t, timeline(),length,music.map.study?levels(t,music.map.study):bands?.stems,session.mode==='live'?active:undefined), source: deck.source, mask, mix, mesh, blend, fit };
     const age = Math.max(0, (now - manual) / 1000);
     if (current.photo?.seed !== suppress) suppress = -1;
     if (!enabled || cut || work) current.photo = undefined;
@@ -117,6 +118,7 @@ function run(gl: WebGL2RenderingContext) {
     meters.forEach((meter, i) => meter.value = current.stems[i]);
     input('seek').value = String(t);
     el('cursor').style.left = (100 * t / length) + '%';
+    if(!song.paused || recenter) center(t);
     el('clock').textContent = clock(t);
     if (stageView) {
       const index = cueAt(show.cues, t), cue = show.cues[index], previous = show.cues[index - 1];
@@ -182,7 +184,24 @@ function run(gl: WebGL2RenderingContext) {
   input('mesh').onchange = () => { edit(()=>{score.mesh=input('mesh').checked;}); };
   select('mask').onchange = () => { edit(()=>{score.mask=select('mask').selectedIndex;}); };
 
+  let recenter=false;
+  const rolling=el('rolling');
+  const zoom=select('zoom');
+  function center(t:number){
+    if(zoom.value!=='1'){
+      const x=t/length*rolling.scrollWidth;
+      if(recenter || x<rolling.scrollLeft || x>rolling.scrollLeft+rolling.clientWidth-4)
+        rolling.scrollLeft=x-rolling.clientWidth*(recenter?.45:.12);
+    }
+    recenter=false;
+  }
+  zoom.onchange=()=>{
+    (rolling.firstElementChild as HTMLElement).style.width=(Number(zoom.value)*100)+'%';
+    recenter=true;
+    invalidate();
+  };
   function seek(t: number) {
+    recenter=!input('seek').matches(':active');
     manual = -Infinity;
     suppress = -1;
     deck.cancel();
@@ -253,7 +272,7 @@ function run(gl: WebGL2RenderingContext) {
       blocks.replaceChildren();
       score.scenes.forEach((_,i)=>{
         const b=document.createElement('button');
-        b.dataset.number=number(i);
+        b.append(document.createElement('span'));
         const row=document.createElement('button');
         row.innerHTML='<i></i><time></time><span></span><small></small><b></b>';
         row.onclick=b.onclick=()=>audition(i);
@@ -266,9 +285,12 @@ function run(gl: WebGL2RenderingContext) {
       const b=blocks.children[i] as HTMLButtonElement;
       const row=rows.children[i] as HTMLButtonElement;
       b.style.flexGrow=String(endOf(score.scenes,i,length)-item.time);
-      b.textContent=item.name;
+      b.firstElementChild!.textContent=item.name;
+      b.dataset.number=number(i);
+      b.classList.toggle('pinned',!!item.pinned);
       b.title=clock(item.time)+' · '+item.name;
       b.style.setProperty('--bg',`linear-gradient(125deg,${item.ink}87,${item.flare}66)`);
+      b.setAttribute('aria-label',b.title);
       pressed(b,scene===i);
       pressed(row,scene===i);
       row.title=b.title;
@@ -299,14 +321,16 @@ function run(gl: WebGL2RenderingContext) {
   for(const k of ['script','live','record'] as const)
     el(k).onclick=()=>mode(session.mode===k?'script':k);
   el('go').onclick=()=>attempt(()=>{deck.cancel();session.go(song.currentTime);refresh();});
-  function history(redo:boolean){
-    const time=session.restore(song.currentTime,redo);
+  function history(redo:boolean,compare=false){
+    const time=session.restore(song.currentTime,redo,compare);
     if(time===undefined) return;
     score=session.score;
     deck.cancel();
-    if(song.paused) seek(time);
+    if(song.paused && !compare) seek(time);
     refresh();
   }
+  el('oldVersion').onclick=()=>{if(session.comparison==='B') history(false,true);};
+  el('newVersion').onclick=()=>{if(session.comparison==='A') history(true,true);};
   el('undo').onclick=()=>history(false);
   el('redo').onclick=()=>history(true);
   function edit(fn:()=>void, structural=false){
@@ -324,18 +348,42 @@ function run(gl: WebGL2RenderingContext) {
     attempt(()=>{
       const reels=input('useMedia').checked?deck.reels():[];
       if(input('useMedia').checked && !reels.length) return message('Add an image or loop in Sources, or turn off Include deck clips.');
-      const next=draft(score.scenes,music.map,select('brief').value as Brief,++variant,reels,single?scene:undefined);
+      const cuts=single?score.scenes:recut(score.scenes,music.map,select('pacing').value as Pace);
+      const next=draft(cuts,music.map,select('brief').value as Brief,++variant,reels,single?scene:undefined);
+      if(JSON.stringify(score.scenes)===JSON.stringify(next)) return message('This direction matches the current edit. Try another style.');
       const changed=next.filter((s,i)=>!s.pinned && (!single || i===scene));
       for(const c of changed) if(c.slot) deck.link(c.slot);
       edit(()=>{
         score.scenes=next;
         if(changed.some(c=>c.slot) && !score.mix) score.mix=100;
       },true);
-      message(`Draft ${variant} · ${changed.length} ${single?'cue':'cues'} updated. Undo to compare.`);
+      session.comparison='B';
+      el('newVersion').textContent='B · Draft '+variant;
+      refresh();
     });
   }
   el('draft').onclick=()=>generate();
   el('retry').onclick=()=>generate(true);
+  input('reverse').onchange=()=>update({reverse:input('reverse').checked});
+  const nameField=input('editName');
+  let naming:Scene;
+  el('rename').onclick=()=>{
+    naming=score.scenes[scene];
+    nameField.hidden=false;
+    nameField.value=naming.name;
+    nameField.select();
+    nameField.focus();
+  };
+  nameField.onkeydown=e=>{
+    if(e.key==='Escape') nameField.value=naming.name;
+    if(e.key==='Escape'||e.key==='Enter') nameField.blur();
+  };
+  nameField.onblur=()=>{
+    nameField.hidden=true;
+    const name=nameField.value.trim();
+    if(name && name!==naming.name && score.scenes.includes(naming))
+      edit(()=>{naming.name=name;naming.pinned=true;});
+  };
   el('pin').onclick=()=>edit(()=>{score.scenes[scene].pinned=!score.scenes[scene].pinned;});
   el('split').onclick=()=>edit(()=>{score.scenes=insert(score.scenes,song.currentTime,length);},true);
   el('removeCue').onclick=()=>edit(()=>{if(scene) score.scenes.splice(scene,1);},true);
@@ -354,6 +402,7 @@ function run(gl: WebGL2RenderingContext) {
   select('laser').onchange=()=>update({laser:select('laser').value as Scene['laser']});
   select('route').onchange=()=>{
     const slot=Number(select('route').value);
+    if(!Number.isInteger(slot)) return;
     if(slot===-1) { el('sourcesTab').click(); refresh(); return; }
     edit(()=>{
       if(slot) deck.link(slot);
@@ -373,16 +422,23 @@ function run(gl: WebGL2RenderingContext) {
     const pinned=!!item.pinned;
     pressed(el('pin'),pinned);
     el('pin').querySelector('span')!.textContent=pinned?'Pinned':'Pin';
-    input('retry').disabled=pinned;
-    input('draft').disabled=score.scenes.every(c=>c.pinned);
+    const scripted=session.mode==='script';
+    el('compare').hidden=!scripted || !session.comparison;
+    pressed(el('oldVersion'),session.comparison==='A');
+    pressed(el('newVersion'),session.comparison==='B');
+    input('retry').disabled=!scripted || pinned;
+    input('draft').disabled=!scripted || score.scenes.every(c=>c.pinned);
     input('start').value=String(+item.time.toFixed(3));
     input('start').disabled=input('removeCue').disabled=scene===0;
     input('inPoint').value=String(+(item.inPoint??0).toFixed(3));
     select('transition').value=item.transition??([2,3,6,7].includes(scene)?'cut':'dip');
     select('laser').value=item.laser??'score';
+    input('reverse').checked=item.reverse??item.name==='Firebreak';
     el('cueName').textContent=number(scene)+' · '+item.name;
+    el('cueName').title=item.name;
     el('evidence').textContent=explain(music.map,item,endOf(score.scenes,scene,length));
-    el('draftHint').textContent=pinned?'Pinned. Unpin to let the Director change this cue.':'Manual edits pin a cue and guide similar sections.';
+    el('draftHint').textContent=!scripted?'Return to Script to redraft. GO or tap a cue to take it now.':
+      session.comparison?'Compare A and B here. Editing or saving uses the selected version.':pinned?'Pinned. Unpin to let the Director change this cue.':'Manual edits pin a cue and guide similar sections.';
     input('undo').disabled=!session.canUndo;
     input('redo').disabled=!session.canRedo;
     for(const k of ['script','live','record']) pressed(el(k),session.mode===k);
@@ -572,7 +628,7 @@ function run(gl: WebGL2RenderingContext) {
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),3000);
   }
-  el('save').onclick=()=>download(saveList(score,music.hash),'walls.json');
+  el('save').onclick=()=>download(saveList({...score,events:timeline()},music.hash),'walls.json');
   el('edl').onclick=()=>attempt(()=>download(cmx(score.scenes,length),'edl'));
   el('open').onclick=()=>input('score').click();
   input('score').onchange=async()=>{
@@ -619,6 +675,7 @@ function run(gl: WebGL2RenderingContext) {
     select('brief').value='concert';
     el('trackName').textContent=file?.name??'Nightfall';
     el('nightfall').hidden=!file;
+    el('moreAnalysis').hidden=!!music.map.study;
     waveform();
     seek(0);
     refresh();
@@ -637,6 +694,23 @@ function run(gl: WebGL2RenderingContext) {
     try{ switchTrack(await analyze(file),file); }
     catch(e){message(e instanceof Error?e.message:'Unable to analyze this track.');}
     finally{input('music').disabled=input('nightfall').disabled=false;}
+  };
+  el('importStudy').onclick=()=>input('studyFile').click();
+  input('studyFile').onchange=async()=>{
+    const file=input('studyFile').files?.[0];
+    input('studyFile').value='';
+    if(!file) return;
+    try{
+      if(file.size>maxStudyBytes || music===demo) throw Error();
+      const data=JSON.parse(await file.text());
+      const study=readStudy(data,music.hash,length);
+      music.map=withStudy(music.map,study);
+      automatic=scoreFlashes(music.map);
+      el('analysis').textContent='AI stem analysis';
+      el('moreAnalysis').hidden=true;
+      refresh();
+      message('Instrument analysis loaded. Redraft to score with the separated stems.');
+    }catch{message('Choose the matching Studio instrument analysis JSON.');}
   };
   window.addEventListener('pagehide',e=>{if(localURL && !e.persisted)URL.revokeObjectURL(localURL);});
   waveform();

@@ -4,7 +4,7 @@ import type { laserPatterns } from '../studio/fx';
 import { exposure, scoreFlashes, flashNames, type Flash } from '../studio/flashScore';
 export const looks = ['Eclipse', 'Arcade', 'Gold dust', 'Gravity', 'Skyline', 'Aurora'];
 export type Scene = {
-  slot?: number; inPoint?: number; pinned?: boolean; transition?: 'cut' | 'dip';
+  reverse?: boolean; generated?: boolean; slot?: number; inPoint?: number; pinned?: boolean; transition?: 'cut' | 'dip';
   laser?: 'score' | 'off' | typeof laserPatterns[number];
   name: string; time: number; look: number; ink: string; flare: string;
   speed: number; detail: number; amount: number; gain: number; flash: number; power: number;
@@ -26,7 +26,7 @@ const sections: [number, string, number, string, string][] = [
   [352, 'Last light', 0, '#4533ae', '#ff9279'],
 ];
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
-export function levels(t: number) {
+export function levels(t: number, lanes = music) {
   // Short causal release evaluated at song time, independent of frame rate or seeks.
   function level(samples: Float32Array, decay: number) {
     let value = 0;
@@ -34,7 +34,7 @@ export function levels(t: number) {
       value = Math.max(value, (samples[i] ?? 0) * Math.exp((i - t * 50) / decay));
     return clamp(value);
   }
-  return [level(music.kick, 4), level(music.bass, 9), level(music.other, 8)];
+  return [level(lanes.kick, 4), level(lanes.bass, 9), level(lanes.other, 8)];
 }
 
 // Musical landmarks and palettes are authored. The rhythm and density
@@ -50,7 +50,7 @@ export function arrange(): Scene[] {
       return sum / (to - from);
     };
     const drums = mean(music.drums), bass = mean(music.bass), melody = mean(music.other);
-    return { name, time, look, ink, flare, flash: 1, power: 82,
+    return { name, time, look, ink, flare, reverse:name==='Firebreak', flash: 1, power: 82,
       speed: Math.round(28 + 112 * clamp(2 * drums + 0.6 * bass)),
       detail: Math.round(23 + 70 * clamp(1.6 * melody + bass)),
       amount: Math.round(50 + 50 * clamp(2 * bass + drums)),
@@ -71,7 +71,7 @@ export function wallFrame(scenes: Scene[], t: number, events: Flash[] = flashes,
     clamp((duration - t) / Math.min(2.5, Math.max(.05,(duration-scene.time)/2)));
   const rise = !hold && i && scene.transition !== 'cut' && (scene.transition === 'dip' || ![2,3,6,7].includes(i)) ?
     clamp((t - scene.time) / Math.min(.5,((next?.time ?? duration)-scene.time)/2)) : 1;
-  const reverse = scene.name === 'Firebreak';
+  const reverse = scene.reverse ?? scene.name === 'Firebreak';
   return { ...scene, seconds: ((scene.inPoint ?? 0) + t - scene.time) * scene.speed / 100 * (reverse ? -1 : 1),
     gain: scene.gain * fall * rise, stems, photo: exposure(events, t, scene.flash, scene.power) };
 }

@@ -23,6 +23,7 @@ export class Session {
     this.score={ format:'open-ambilight/walls-1', scenes:structuredClone(this.first),
       mask:0, mesh:false, mix:100 };
   }
+  comparison?:'A'|'B';
   get length(){ return this.music.map.duration; }
   get canUndo(){ return !!this.past.length; }
   get canRedo(){ return !!this.future.length; }
@@ -82,15 +83,17 @@ export class Session {
     edit();
     if(json===JSON.stringify(this.score)) return;
     this.lastRecord=undefined;
+    this.comparison=undefined;
     if(!group || group!==this.group) this.past.push({json,time:t});
     this.group=group;
     if(this.past.length>50) this.past.shift();
     this.future=[];
   }
-  restore(t:number,redo=false) {
+  restore(t:number,redo=false,compare=false) {
     const entry=(redo?this.future:this.past).pop();
     if(!entry) return;
     (redo?this.past:this.future).push({json:JSON.stringify(this.score),time:t});
+    this.comparison=compare?(redo?'B':'A'):undefined;
     this.finish();
     this.modeTo('script',t);
     this.score=JSON.parse(entry.json);
