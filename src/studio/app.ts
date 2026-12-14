@@ -74,6 +74,10 @@ import { Stage, type View } from './stage';
 import { StudioAudio, isLauncher, type StudioSource } from './audio';
 import { aimAtPoint, isLamp } from './heads';
 import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
+import recordingUrl from './nightfall-extended.mp3?url';
+import {
+  nightfallRecordingShow, recordingAnalysis, recordingHash, recordingLength, recordingPeaks,
+} from './nightfallRecording';
 import { whoElseShow } from './whoElse';
 import { concertPreview } from './concertPreview';
 import { openFxPanel } from './fxPanel';
@@ -202,6 +206,7 @@ const options = new URLSearchParams(location.search);
 const exampleType = options.get('show');
 const concertExample = exampleType === 'who-else';
 const nightfallExample = exampleType === 'nightfall';
+const originalExample = exampleType === 'nightfall-original';
 const variation =
   exampleType === 'copper' || exampleType === 'glacial' ? nightfallStudies[exampleType] : undefined;
 const arcExample = exampleType === 'arc';
@@ -237,6 +242,7 @@ const paletteDemo = exampleType === 'palettes' || !!variation || setExample;
 const deskExample = exampleType === 'desk';
 const festival =
   nightfallExample ||
+  originalExample ||
   concertExample ||
   followExample ||
   positionExample ||
@@ -259,12 +265,15 @@ const festival =
   exampleType === 'effects';
 const example = isStudy(exampleType) || festival || exampleType === 'strip' || exampleType === 'storm';
 const autoBenchmark = festival && !concertExample && options.get('bench') === '1';
+// Give the new arrangement its own save. The original link in the menu
+// still opens any edits made under the former Nightfall storage key.
+const saveName = nightfallExample ? 'nightfall-extended' : originalExample ? 'nightfall' : exampleType;
 const projectKey = autoBenchmark
   ? storeKey + '-benchmark-' + exampleType
   : example
     ? storeKey +
       '-' +
-      exampleType +
+      saveName +
       (refExample ? '-' + film : '') +
       ((markExample || positionExample) && options.get('rig') === 'theatre'
         ? '-theatre'
@@ -290,6 +299,7 @@ function boot(study = false) {
     toast('The previous show could not be loaded. Starting in preview.', 6000);
   }
   if (concertExample) return whoElseShow();
+  if (nightfallExample) return nightfallRecordingShow();
   if (arcExample) {
     const study = syncStudy(
       stackRig === 'strip120' ? createStackDemo('strip120') : packageDemo(balanceDemo().show),
@@ -331,7 +341,7 @@ function boot(study = false) {
   if (isStudy(exampleType)) return validateShow(createShow(exampleType));
   if (festival || exampleType === 'strip') {
     const rig = createShow(exampleType === 'strip' ? 'strip120' : 'amphitheatre');
-    if (nightfallExample) rig.name = 'Nightfall';
+    if (originalExample) rig.name = 'Nightfall';
     // This built-in tour has a fixed patch. Independent copies of the demo
     // and music scored on its clean Studio project must share its identities.
     if (setExample) rig.fixtures.forEach((f, i) => (f.id = 'nightfall-v1-' + (i + 1)));
@@ -406,10 +416,24 @@ function boot(study = false) {
     }
     return validateShow(rig);
   }
-  return example ? validateShow(JSON.parse(storm)) : createShow();
+  return example ? validateShow(JSON.parse(storm)) : nightfallRecordingShow('arena');
 }
 const history = new History(boot(), projectKey);
 let s = history.show;
+function attachNightfall(playing: boolean) {
+  const scale = recordingLength / s.duration;
+  const deck = audio;
+  void deck.startRecording({
+    url: recordingUrl, title: 'Nightfall', duration: recordingLength,
+    bpm: s.bpm / scale, offset: (s.beatOffset ?? 0) * scale, sha256: recordingHash,
+    playing, peaks: recordingPeaks(), analysis: recordingAnalysis,
+  }).then(() => {
+    if (audio === deck && audio.recordingHash === recordingHash) {
+      dirty = true;
+      transport();
+    }
+  });
+}
 if (s.fixtures.length === 1 && s.fixtures[0].kind === 'strip' && s.fixtures[0].ledCount === 120)
   outputOptions.count = 120;
 let patch = buildPatch(s.fixtures);
@@ -656,11 +680,14 @@ function replace(next: Show, player?: Awaited<ReturnType<typeof import('./player
   resetScene();
   mvrSource = undefined;
   if (player) audio.usePlayerTrack(player.plan, player.bins);
+  else if (s.beatSha256 === recordingHash && !audio.recordingHash && audio.seekable)
+    attachNightfall(audio.playing);
   else audio.clearPlayerTrack();
   follow = true;
   current = 0;
   if (audio.seekable) audio.seek(0);
-  if (!restoreSongGrid(s, audio)) audio.setBpm(audio.source === 'file' && s.beatSha256 ? 0 : s.bpm);
+  if (!restoreSongGrid(s, audio) && !(s.beatSha256 && s.beatSha256 === audio.recordingHash))
+    audio.setBpm(audio.source === 'file' && s.beatSha256 ? 0 : s.bpm);
   mode = 'design';
   scene.reset();
   scene.view = 'stage';
@@ -3310,7 +3337,7 @@ async function act(action: string) {
       if (chase || msc) throw Error('Stop external sync before opening a demo.');
       if (!history.saved && !confirm('Changes could not be saved locally. Open a demo and leave this show?'))
         return;
-      if (v === 'who-else' || v === 'nightfall') {
+      if (v === 'who-else' || v === 'nightfall' || v === 'nightfall-original') {
         audio.pause();
         return location.assign('./?show=' + v);
       }
@@ -4432,20 +4459,22 @@ function tick(now: number) {
               ? 'Eric Rolph · SoundCloud'
               : audio.silentClock
                 ? audio.title + ' · Silent'
-                : audio.title + ' · ' + (audio.source === 'demo' ? 'Demo' : audio.source);
+                : audio.title + ' · ' + (audio.recordingHash ? 'Extended demo' : audio.source === 'demo' ? 'Demo' : audio.source);
   }
 }
 if (concertExample) {
   // Never run Nightfall or begin the concert behind the opt-in screen.
   void audio.standby('clock', s.duration, s.bpm, s.beatOffset ?? 0);
+} else if (s.beatSha256 === recordingHash) {
+  attachNightfall(!matchMedia('(prefers-reduced-motion: reduce)').matches);
 } else {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) audio.pause();
   audio.setBpm(s.bpm);
 }
 refreshPatch();
-if (example) {
+if (example || audio.recordingHash) {
   if (isStudy(exampleType) || festival) {
-    const { yaw, elevation, zoom } = cameraAngles[concertExample ? 6 : exampleType === 'waves' ? 0 : 5];
+    const { yaw, elevation, zoom } = cameraAngles[concertExample || nightfallExample ? 6 : exampleType === 'waves' ? 0 : 5];
     Object.assign(scene, { yaw, elevation, zoom });
   }
   const at = Number(options.get('at'));
@@ -4549,7 +4578,8 @@ else if (arcExample && !autoBenchmark) {
   safe(() => editProduction('palettes'));
 } else if (deskExample) switchMode('live');
 else render();
-if (nightfallExample && !autoBenchmark) toast('Use the speaker button to hear Nightfall.', 4500);
+if ((nightfallExample || originalExample) && !autoBenchmark)
+  toast('Use the speaker button to hear Nightfall.', 4500);
 if (autoBenchmark) graphics.start(audio.playing);
 requestAnimationFrame(tick);
 document.addEventListener('visibilitychange', () => {

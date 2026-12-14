@@ -47,7 +47,7 @@ export function timeline(s: Show, index: number, audio?: StudioAudio) {
     { length: Math.ceil(duration / step) },
     (_, i) => `<span style="left:${(i * step * 100) / duration}%">${clock(i * step)}</span>`,
   ).join('');
-  const compact = s.cues.length > 36;
+  const compact = s.cues.length > 24;
   const currentCue = compact
     ? `<button type="button" data-act="cues" class="cue-now" aria-label="Open cue list" title="Open cue list">${icon('ListVideo')}<span id="cue-now">${pad(index + 1)} · ${esc(s.cues[index].name)}</span></button>`
     : btn('cues', 'ListVideo', 'Cues', 'Open cue list');

@@ -120,7 +120,7 @@ def run(page):
     page.click("#transport .audio")
     page.click('[data-act="concert:nightfall"]')
     page.wait_for_url(base + "?show=nightfall")
-    expect(page.locator("#transport .time small")).to_contain_text("02:00")
+    expect(page.locator("#transport .time small")).to_contain_text("03:02")
     expect(page.locator("#concert-player")).to_have_count(0)
     assert not errors, errors
     print("Concert preview, pause, seek, end, replay, separate autosave and mobile switch passed.")

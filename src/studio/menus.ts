@@ -87,7 +87,7 @@ export function music(a: StudioAudio) {
     `<p>${esc(a.inputStatus)} · ${a.playing ? 'Running' : 'Paused'}</p>
     <h3>Demo shows</h3>
     <div class="concert-choices">
-    ${item('concert:nightfall', 'Disc3', 'Nightfall', 'Original demo · 2:00')}
+    ${item('concert:nightfall', 'Disc3', 'Nightfall', 'Extended mix · 3:02')}
     ${item('concert:who-else', 'Disc3', 'Who Else Did You Tell', 'Eric Rolph · 3:27')}
     </div>
     <h3>Audio for this show</h3>
@@ -96,10 +96,11 @@ export function music(a: StudioAudio) {
     ${item('loadAudio', 'FileMusic', 'Music file', 'Scan an entire song for builds, changes and drops')}
     ${isLauncher() ? item('source:spotify', 'AudioLines', 'Spotify Desktop', 'Only Spotify on this Windows PC') : ''}
     ${item('source:mic', 'Mic', 'Microphone or line input', 'Follow live instruments or an audio interface')}
-    ${item('source:demo', 'Music2', 'Rehearse with Nightfall', 'Keep this rig and fit the cues to two minutes')}
+    ${item('source:demo', 'Music2', 'Rehearse with the original synth', 'Keep this rig and fit the cues to Nightfall · 2:00')}
     ${isLauncher() ? item('bridgeAudio', 'Radio', 'Bridge input', 'Spectrum from a local companion bridge') : ''}
     ${range('sensitivity', a.sensitivity, 'Input gain', 3, '×', 0.2, 0.05)}
-    <p>Music files and live inputs open the Director in Preview. Choose Keep cues to edit the result. Local files stay on your device. Demo shows have separate autosaves.</p>`,
+    <p>Music files and live inputs open the Director in Preview. Choose Keep cues to edit the result. Local files stay on your device. Demo shows have separate autosaves.</p>
+    ${item('concert:nightfall-original', 'History', 'Nightfall · Original show', 'Open your two-minute demo and saved edits')}`,
   );
 }
 export function venue(s: Show) {

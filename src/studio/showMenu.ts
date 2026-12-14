@@ -231,8 +231,9 @@ const groups: { name: string; items: Command[] }[] = [
   {
     name: 'Practice shows',
     items: [
-      ['concert:nightfall', 'Disc3', 'Nightfall', 'Original demo · 2:00', '', 'music rehearsal track'],
+      ['concert:nightfall', 'Disc3', 'Nightfall', 'Extended mix · 3:02', '', 'music rehearsal track'],
       ['concert:who-else', 'Disc3', 'Who Else Did You Tell', 'Eric Rolph · 3:27', '', 'demo concert music song laser strobe'],
+      ['concert:nightfall-original', 'History', 'Nightfall · Original show', 'Synth study · 2:00', '', 'demo previous saved edits'],
       [
         'arcDemo',
         'ChartSpline',
