@@ -1,13 +1,16 @@
 """Render a 3D Studio timeline to MP4 with local Chrome WebGL 2 and FFmpeg.
 
 Requires Python Playwright, Chrome with WebGL 2, FFmpeg, ffprobe and npm ci.
+python scripts/render_concert.py --template nightfall-extended --audio "Nightfall full recording.wav" --output Extended.mp4
 python scripts/render_concert.py --output Nightfall.mp4 --wav Nightfall.wav --cameras scripts/nightfall.cameras.json --exposure 1
 python scripts/render_concert.py --show show.json --audio song.wav --output concert.mp4
 Optional --cameras shots.json uses [{ "time": 0, "yaw": 0, "elevation": 7,
 "zoom": 1, "endZoom": 1.06 }]. Shots cut on absolute seconds and ease toward
 optional endYaw, endElevation and endZoom over the duration of the shot.
 Use --start and --length for a test clip. Playback stops at the end of the
-recording or show, whichever comes first. Nightfall is the default soundtrack.
+recording or show, whichever comes first. The default uses the original two-minute
+Nightfall mix. The extended template requires a local 182.720 s recording with
+the same intro and arrangement. It includes a camera edit unless overridden.
 Only the GPU stage view is supported. Single-strip Canvas 2D previews and live
 input do not render. No physical fixture outputs are opened.
 """
@@ -95,6 +98,11 @@ def main():
     parser.add_argument('--start', type=float, default=0)
     parser.add_argument('--length', type=float)
     args = parser.parse_args()
+    if args.template == 'nightfall-extended':
+        if not args.audio:
+            parser.error('Supply the full 182.720 s Nightfall recording with --audio.')
+        if not args.cameras:
+            args.cameras = ROOT / 'scripts/nightfall-extended.cameras.json'
     for tool in ['node', 'ffmpeg', 'ffprobe']:
         if not shutil.which(tool):
             parser.error(f'{tool} must be on the PATH.')
@@ -121,10 +129,10 @@ def main():
         video, pcm, movie = (Path(folder) / name for name in ['video.h264', 'audio.raw', 'concert.mp4'])
         report = capture(args, video, pcm)
         raw = [] if args.audio else ['-f', 'f32le', '-ar', str(report['rate']), '-ac', '2']
-        # Raw WebCodecs H.264 can advertise an unrelated time base. Supply the exact
-        # frame rate on input and verify both tracks after muxing.
+        # Specify both packet duration and timestamps. Without -framerate the
+        # raw H.264 demuxer may give the last packet a default 40 ms duration.
         subprocess.run([
-            'ffmpeg', '-loglevel', 'error', '-r', str(args.fps), '-i', video,
+            'ffmpeg', '-loglevel', 'error', '-framerate', str(args.fps), '-r', str(args.fps), '-i', video,
             *raw, '-ss', str(args.start), '-i', args.audio or pcm,
             '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '320k',
             '-ar', '48000', '-movflags', '+faststart', '-t', str(report['duration']), movie,

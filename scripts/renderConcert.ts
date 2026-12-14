@@ -8,6 +8,7 @@ import { activeRoles, demoMap, initialDirection, musicScore, stageMap } from '..
 import { createShow, templates } from '../src/studio/presets';
 import { cameraAngles, type Viewpoint } from '../src/studio/gpu/camera';
 import { DEMO_RATE, Nightfall, NIGHTFALL_LENGTH } from '../src/studio/nightfall';
+import { nightfallRecordingShow, recordingAnalysis } from '../src/studio/nightfallRecording';
 import { playerSignal } from '../src/studio/playerRenderer';
 import { createSpectrum, PLAYER_AUDIO_HZ, PLAYER_AUDIO_BINS } from '../src/studio/playerAudioSpectrum';
 
@@ -54,9 +55,10 @@ async function send(path: string, data: BodyInit) {
   if (!response.ok) throw Error('Cannot write ' + path);
 }
 
-async function soundtrack(show: Show, recording: boolean) {
+async function soundtrack(show: Show, recording: boolean, extended: boolean) {
   const plan = { mode: 'timeline' as const, sensitivity: 1, show };
   if (!recording) {
+    if (extended) throw Error('Supply the full-length Nightfall recording with --audio.');
     const [left, right] = new Nightfall(show.bpm).render();
     const stereo = new Float32Array(2 * left.length);
     for (let i = 0; i < left.length; i++) {
@@ -71,6 +73,13 @@ async function soundtrack(show: Show, recording: boolean) {
   }
   const context = new OfflineAudioContext(2, 1, 48000);
   const data = await context.decodeAudioData(await (await fetch('/recording')).arrayBuffer());
+  if (extended) {
+    // Match Studio's measured envelopes on partial renders and after seeks.
+    // Check the entire recording before applying --start or --length.
+    if (Math.abs(data.duration - show.duration) > 0.002)
+      throw Error(`Nightfall needs the full ${show.duration.toFixed(3)} s recording. Received ${data.duration.toFixed(3)} s.`);
+    return { rate: 0, duration: show.duration, at: (time: number) => recordingAnalysis(time, 1) };
+  }
   const spectrum = createSpectrum(data.numberOfChannels);
   const count = Math.ceil(data.duration * PLAYER_AUDIO_HZ);
   const bins = new Uint8Array(count * PLAYER_AUDIO_BINS);
@@ -81,7 +90,7 @@ async function soundtrack(show: Show, recording: boolean) {
   return { rate: 0, duration: data.duration, at: playerSignal({ ...plan, audio: 'recording' }, bins) };
 }
 
-// Match the Nightfall concert link in Studio, including its 400-fixture rig.
+// Keep the original two-minute concert and synthesized WAV export available.
 function nightfallShow() {
   const rig = createShow('amphitheatre');
   const groups = activeRoles(rig.fixtures);
@@ -94,13 +103,15 @@ function nightfallShow() {
 
 async function renderConcert(opts: Options) {
   const { width, height, fps, start, bitrate } = opts;
-  if (!opts.show && opts.template !== 'nightfall' && !Object.hasOwn(templates, opts.template))
+  const extended = !opts.show && opts.template === 'nightfall-extended';
+  if (!opts.show && !extended && opts.template !== 'nightfall' && !Object.hasOwn(templates, opts.template))
     throw Error('Unknown Studio template ' + opts.template);
   const show = validateShow(
-    opts.show ?? (opts.template === 'nightfall' ? nightfallShow() : createShow(opts.template)),
+    opts.show ?? (extended ? nightfallRecordingShow()
+      : opts.template === 'nightfall' ? nightfallShow() : createShow(opts.template)),
   );
   const camera = director(show, opts.cameras);
-  const audio = await soundtrack(show, opts.recording);
+  const audio = await soundtrack(show, opts.recording, extended);
   const duration = Math.min(audio.duration - start, show.duration - start, opts.length ?? Infinity);
   const count = Math.ceil(duration * fps - 1e-7);
   if (count < 1) throw Error('No audio and show overlap at this time.');
