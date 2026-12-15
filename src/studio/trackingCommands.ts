@@ -1,6 +1,6 @@
 import type { Cue, Show } from './model';
 import type { Executor } from './executors';
-import { asserted } from './playbackRules';
+import { asserted, priorityNames, type PriorityClass } from './playbackRules';
 import { equipment } from './equipment';
 import { isNative, nativeMap } from './nativeFrame';
 import { isWheel, isPrism, goboSlots, goboWheels, driveWidth } from './goboSlots';
@@ -12,6 +12,8 @@ import {
   editTracking,
   instruction,
   rowAttributes,
+  trackedSources,
+  validAttribute,
   trackingBounds,
   trackingIssue,
   type Attribute,
@@ -35,7 +37,75 @@ function parseValue(field: string, value?: string) {
   if (!/^-?\d{1,3}(?:\.\d{1,3})?°?$/.test(value)) throw Error('Use an angle in degrees.');
   return parseFloat(value);
 }
+function policyCommand(show: Show, line: string) {
+  const target = /^executor ([1-9]\d?)(?: step ([1-9]\d?))? (priority|assert) (.+)$/.exec(line.toLowerCase());
+  if (!target) return;
+  const [, slot, step, action, rule] = target;
+  const x = show.executors?.find((e) => e.slot === +slot);
+  if (!x || x.trackingPriority === undefined) throw Error('Choose a playback with tracking enabled.');
+  const entry = { executor: x.slot, title: 'Playback rules', detail: 'Executor ' + slot + ' · ' };
+  if (action === 'priority') {
+    const [tier, mode] = rule.split(' ') as [PriorityClass | 'numeric', string?];
+    if (
+      step ||
+      (tier !== 'numeric' && !Object.hasOwn(priorityNames, tier)) ||
+      (tier === 'numeric' || tier === 'htp'
+        ? rule !== tier
+        : !['soft', 'hard'].includes(mode ?? '') || rule !== tier + ' ' + mode)
+    )
+      throw Error('Use a priority class with soft or hard LTP, HTP, or numeric.');
+    if (tier === 'numeric') delete x.priorityClass;
+    else x.priorityClass = tier;
+    if (mode === 'hard') x.hardLtp = true;
+    else delete x.hardLtp;
+    return { ...entry, detail: entry.detail + 'Priority ' + rule };
+  }
+  if (!step) {
+    if (rule === 'off') delete x.assertAll;
+    else if (rule === 'all') x.assertAll = true;
+    else throw Error('Use Assert all or off on the playback, or choose a step.');
+    return { ...entry, detail: entry.detail + 'List Assert ' + rule };
+  }
+  const q = x.steps[+step - 1];
+  if (!q) throw Error('Choose an existing step.');
+  if (rule === 'off') delete q.assert;
+  else if (rule === 'all') q.assert = 'all';
+  else {
+    if (q.assert === 'all') throw Error('Clear the whole step Assert before selecting values.');
+    const a = q.assert ?? {};
+    const part = /^part ([1-9]\d?)$/.exec(rule);
+    if (part) {
+      const n = +part[1];
+      if (!q.transition?.parts?.some((p) => p.number === n)) throw Error('Choose an existing step part.');
+      if (!a.parts?.includes(n)) (a.parts ??= []).push(n);
+    } else {
+      const m = /^fixture ([1-9]\d{0,3})(?: (?:cell ([1-9]\d{0,5}) )?([a-z0-9]+))?$/.exec(rule);
+      const f = m && show.fixtures[+m[1] - 1];
+      if (!m || !f) throw Error('Choose an existing fixture or part.');
+      const row = trackedSources(x.steps, +step - 1).get(f.id);
+      const values = rowAttributes(row).filter((k) => row![k]!.value !== null && !trackingIssue(f, k));
+      if (!values.length) throw Error('No tracked values on this fixture at that step.');
+      const old = a.fixtures && Object.hasOwn(a.fixtures, f.id) ? a.fixtures[f.id] : undefined;
+      let pick: 'all' | Attribute[] = 'all';
+      if (m[3]) {
+        const attr = m[2]
+          ? 'cell:' + m[2] + ':' + m[3]
+          : (goboWheels.find((k) => k.toLowerCase() === m[3]) ?? m[3]);
+        if (!validAttribute(attr) || !values.includes(attr))
+          throw Error('Choose a carried parameter or cell at that step.');
+        if (old === 'all') throw Error('Clear the fixture Assert before selecting values.');
+        pick = [...new Set([...(old ?? []), attr])];
+      }
+      a.fixtures = { ...a.fixtures, [f.id]: pick };
+    }
+    q.assert = a;
+  }
+  return { ...entry, executorStep: +step, detail: entry.detail + 'Step ' + step + ' · Assert ' + rule };
+}
+
 export function trackingCommand(show: Show, line: string, current: number, selected?: number) {
+  const policy = policyCommand(show, line);
+  if (policy) return policy;
   const playback = /^executor\s+([1-9]\d*)\s+step\s+([1-9]\d*)\s+(.+)$/i.exec(line);
   const match = command.exec(playback ? 'cue ' + playback[2] + ' ' + playback[3] : line);
   if (!match) return;

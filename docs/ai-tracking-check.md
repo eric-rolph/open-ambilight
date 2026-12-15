@@ -31,3 +31,18 @@ Success prints a JSON report with the model, elapsed seconds per request, eleven
 The director limits the allowed targets, values and operations before generation. The model selects a color within that contract. Passing measures compatibility with these specific briefs. It does not measure free-form design skill, reliable live timing, browser interaction, networking, physical movement or actual optical output. Use measured request durations for planning time, and rehearse approved cues independently of model availability.
 
 For automated regression checks without a model, run `python -m unittest discover -s tests -p test_ai_tracking_check.py`. Those tests substitute replies at the provider boundary. The end-to-end fixture test requires the Node dependencies.
+
+## Let the model design a performance
+
+From a full checkout with Node dependencies installed and LM Studio serving the selected model, choose an unused output path.
+
+```powershell
+python scripts/check_direction.py --model qwen2.5-3b-instruct --output directed.show.json
+node node_modules/jiti/lib/jiti-cli.mjs scripts/rehearse_rig.ts directed.show.json rig-report.json
+```
+
+The first command asks for an original concept against the measured Nightfall arrangement and available equipment. Studio distributes the section choices across 32 cues and fits them to the patch. This exercise replaces the cue stack and leaves out the example’s stored tracking, playbacks, effects and take. The original project stays intact. Open the new file from the project menu. Compare the lead group, movement and palette across the first hook, break and return. A high count of unique frames can still mask a repetitive design.
+
+The score check samples one encoded frame 70% into each cue. The second command checks the entire generated timeline in memory at 40 Hz, including programmed blackout and simulated packet loss. Neither command opens live output.
+
+Selected hosted routes require `--provider` and `--allow-cloud`. Review the CLI disclosure first. The optional Cloudflare Cue Worker offers section cues only. Its adapter constructs missing sections locally. Other tasks, including [stored playback ownership edits](live-playbacks.md#propose-a-change-with-the-assistant), need a compatible connection. Interactive Studio can use a separately selected fallback. The score check insists on the requested model alone. The full local launcher provides these services. The static Operator viewer has no AI server.

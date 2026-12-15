@@ -14,6 +14,7 @@ import { playbackClaims } from '../playbackTracking';
 import { priorityNames, type PriorityClass } from '../playbackRules';
 import { remapFixtureTiming, removeFixtureTiming } from '../fixtureTimingRefs';
 import { parseBundle, exportBundle } from '../bundleData';
+import { buildPlan } from '../showPlan';
 
 const move = <T extends number | string | null>(value: T) =>
   ({ kind: 'move', owner: 'operator', value }) as const;
@@ -81,6 +82,32 @@ function setup(count = 4) {
   const go = (x: Executor, t: number) => rack.change(x, 'go', t, s.bpm);
   return { s, a, b, rack, render, go, engine };
 }
+
+it('previews ownership edits against carried values and rejects expansion of protected spans', () => {
+  const { s, a } = setup();
+  a.steps[0].tracking = { h: { pan: move(5) }, b: { 'cell:2:level': move(0.76) } };
+  const draft = (command: string) => buildPlan(s, { cue: 0, layer: 0, fixture: 0 }, command);
+  const pan = 'executor 1 step 2 assert fixture 1 pan';
+  const plan = draft(
+    [pan, 'executor 1 step 2 assert fixture 2 cell 2 level', 'executor 1 priority high hard'].join('\n'),
+  );
+  expect(a.steps[1].assert).toBeUndefined();
+  expect(plan.show.executors![0]).toMatchObject({ priorityClass: 'high', hardLtp: true });
+  expect(plan.show.executors![0].steps[1].assert).toEqual({ fixtures: { h: ['pan'], b: ['cell:2:level'] } });
+  expect(draft(pan).changes[0]).toMatchObject({ executor: 1, executorStep: 2 });
+  expect(JSON.stringify(plan.changes)).toContain('Step 2 / Assert');
+  expect(draft('executor 1 assert all').show.executors![0].assertAll).toBe(true);
+  expect(draft('executor 1 priority htp').show.executors![0].priorityClass).toBe('htp');
+  for (const command of [
+    'executor 1 priority htp hard',
+    'executor 1 step 3 assert part 9',
+    'executor 1 step 2 assert fixture 2 cell 4 level',
+  ])
+    expect(() => draft(command)).toThrow();
+  a.steps[0].tracking.h.pan!.protected = true;
+  for (const command of [pan, 'executor 1 priority high soft', 'executor 1 assert all'])
+    expect(() => draft(command)).toThrow(/protected/i);
+});
 
 describe('Independent tracked playbacks', () => {
   it('crossfades a released override into an intervening owner before returning to the parent', () => {

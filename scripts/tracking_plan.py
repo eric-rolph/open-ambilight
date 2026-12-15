@@ -27,6 +27,11 @@ MOTOR = r"(?:blade[1-4][ab]|moduleturn)"
 SPIN = r"[1-7]@(?:index(?:0|[1-9][0-9]?|100)|(?:step)?(?:forward|reverse)(?:[1-9][0-9]?|100))"
 ATTR = rf"(?:(?:cell {CELL} )?(?:level|color)|pan|tilt|zoom|gobo|fixedgobo|indexedgobo|secondgobo|prism[12]|{MOTOR})"
 PLAYBACK = re.compile(r"\b(?:executor|playback) ([1-9][0-9]?) step ([1-9][0-9]?)\b", re.I)
+OWNERSHIP = re.compile(
+    rf"(?:executor|playback) ([1-9][0-9]?) "
+    rf"(?:priority (?:htp|numeric|(?:lowest|low|normal|high|highest|swap|super) (?:soft|hard))"
+    rf"|assert (?:all|off)|step ([1-9][0-9]?) assert "
+    rf"(?:all|off|part [1-9][0-9]?|fixture ([1-9][0-9]{{0,3}})(?: ({ATTR}))?))")
 # Enumerate the first nonzero digit. The local decoder needs a regular grammar
 # without lookahead. Studio expresses darkness via level, never a black color.
 RGB = "#(" + "|".join("0" * n + "[1-9a-fA-F]" + "[0-9a-fA-F]" * (5 - n) for n in range(6)) + ")"
@@ -167,7 +172,8 @@ def tracking_rules(brief, context, literal, limit, max_line=240):
         return
     words = re.sub(r"[ \t]+", " ", (brief + "\n" + previous).lower())
     dense = re.search(r"\bcue \S+ levels\b|\bcurrent cue only,? (?:set )?fixtures\b", words)
-    if not dense and not re.search(r"\bfixtures?\b", words):
+    rules_edit = re.search(r"\b(?:executor|playback) \S+ (?:step \S+ )?(?:priority|assert)\b", words)
+    if not rules_edit and not dense and not re.search(r"\bfixtures?\b", words):
         return
     explicit = re.search(r"(?:^|[\n;]) *(?:please )?track\b|\bcue \S+ only\b|"
                          r"\b(?:block|release|clear) (?:the )?(?:selected )?fixture\b|"
@@ -175,7 +181,7 @@ def tracking_rules(brief, context, literal, limit, max_line=240):
     attribute = re.search(r"\bfixture \S+ (?:level|colou?r|intensity|dimmer|(?:at|to) [0-9.]+%)", words)
     if not attribute and re.search(r"\bcue\b", words):
         attribute = re.search(r"\bfixture \S+ (?:cell|pan|tilt|zoom|blade ?[1-4] ?[ab]|module ?turn|prism ?[12]|(?:circular|linear) prism|(?:(?:fixed|indexed|second) ?)?gobo)\b", words)
-    if not dense and not explicit and not PLAYBACK.search(words) and (
+    if not rules_edit and not dense and not explicit and not PLAYBACK.search(words) and (
             not attribute or re.search(r"\b(?:timing|mark|snap|delay|fan|part)\b", words)):
         return
     bounds = re.search(r"(?:^|\n)Show [^\n]*?, (\d{1,3}) cues, (\d{1,4}) fixtures, venue ", main)
@@ -188,6 +194,13 @@ def tracking_rules(brief, context, literal, limit, max_line=240):
     rules = []
     for i, line in enumerate(lines):
         line = " ".join(line.split())
+        policy = OWNERSHIP.fullmatch(line.lower())
+        if policy:
+            if (int(policy[1]) > 64 or int(policy[2] or 0) > 32 or int(policy[3] or 0) > fixtures
+                    or (policy[4] or "").startswith("cell ") and int(policy[4].split()[1]) > 250000):
+                raise ValueError("Use an existing executor, step and fixture.")
+            rules.append(policy[0].replace("playback ", "executor ", 1))
+            continue
         levels = _level_rule(line, i < len(old), cues, fixtures, literal, max_line)
         if levels:
             rules.append(levels)

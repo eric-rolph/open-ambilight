@@ -19,6 +19,17 @@ def request(brief, context=SHOW):
 
 
 class TrackingPlanTests(unittest.TestCase):
+    def test_ownership_drafts_never_expand_a_target_or_become_transport(self):
+        lines = ["executor 2 priority high soft", "executor 2 step 3 assert fixture 4 cell 5 color"]
+        ask = request("; ".join(lines).replace("executor", "Playback"))
+        self.assertEqual(ai.direct(ask, complete=Mock(return_value={"commands": lines}))["commands"], lines)
+        for replacement in ["executor 2 assert all", "executor 2 step 3 assert fixture 4", "executor 2 go"]:
+            with self.assertRaises(ai.ModelError):
+                ai.direct(ask, complete=Mock(return_value={"commands": [lines[0], replacement]}))
+        for bad in ["executor 2 priority htp hard", "executor 2 step 3 assert fixture 13", "executor 65 assert all"]:
+            with self.assertRaises(ValueError):
+                ai.direct(request(bad), complete=Mock(return_value={"commands": [bad]}))
+
     def test_fixture_and_emitter_attributes_are_bound_across_cues_and_playbacks(self):
         for brief, line in [
             ("Cue 2 only, set fixture 1 pan to -15.25 degrees", "cue 2 fixture 1 pan -15.25 only"),

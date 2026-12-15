@@ -368,6 +368,7 @@ function changes(base: Show, next: Show) {
     for (const key of keys) {
       const v = a[key as keyof T],
         w = b[key as keyof T];
+      if (key === 'assert') continue; // Expanded per step below, including partial masks.
       if (key === 'framing') {
         for (const row of framingChanges((a as Partial<Layer>).framing, (b as Partial<Layer>).framing))
           add(entry, prefix + row.label, row.before, row.after);
@@ -800,6 +801,18 @@ function changes(base: Show, next: Show) {
         layerChanges(entry, from, to, title + ' / ');
       }
       const beforeModifiers = entry.fields.length;
+      const scope = (q: Cue | undefined, numbers: Map<string, number>) => {
+        const a = q?.assert;
+        if (!a || a === 'all') return a === 'all' ? 'Whole step' : 'New moves only';
+        return [
+          ...(a.parts ?? []).map(n => 'Part ' + n),
+          ...Object.entries(a.fixtures ?? {}).map(([id, attrs]) =>
+            'Fixture ' + numbers.get(id) + ' · ' +
+            (attrs === 'all' ? 'All parameters' : attrs.map(attributeLabel).join(', '))),
+        ].join(' / ');
+      };
+      if (from?.assert || to?.assert)
+        add(entry, title + ' / Assert', scope(from, beforeNumbers), scope(to, afterNumbers));
       trackingChanges(entry, from, to, title + ' / ');
       if (
         from?.transition?.individual ||

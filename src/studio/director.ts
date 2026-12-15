@@ -1,4 +1,5 @@
 import type { AudioAnalysisFrame, StageGroupRole } from '../types';
+import { session } from './modelConnection';
 import { clamp, cueAt, type Cue, type Show } from './model';
 import { cueDuration } from './transition';
 import { carryTracking } from './trackingRebuild';
@@ -519,7 +520,10 @@ export class Director {
     if (fresh) this.variation++;
     this.problem = '';
     const key = this.requestKey();
-    const cached = plans.get(key);
+    // An explicit route can switch providers or recover from fallback between
+    // two identical briefs. Always ask that route, even on the same track.
+    const routed = session();
+    const cached = routed || develop ? undefined : plans.get(key);
     if (cached) {
       await this.setConcept(cached, signal);
       return;
@@ -556,6 +560,7 @@ export class Director {
         signal,
       );
       if (signal.aborted || this.abort.signal.aborted) return;
+      if (routed !== session()) throw Error('AI connections changed. Compose again with the new model.');
       const concept = validateConcept(data);
       if (develop) {
         // The current live look must finish on its own clock. Only score future entrances.
@@ -565,7 +570,7 @@ export class Director {
         this.redraw();
         return;
       }
-      remember(plans, key, concept);
+      if (!routed) remember(plans, key, concept);
       await this.setConcept(concept, signal);
     } catch (e) {
       if (signal.aborted || this.abort.signal.aborted) return;

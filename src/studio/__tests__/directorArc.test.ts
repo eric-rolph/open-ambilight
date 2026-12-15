@@ -2,6 +2,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { Director } from '../director';
 import { StudioAudio } from '../audio';
 import * as request from '../directorRequest';
+import * as connections from '../modelConnection';
 import * as scan from '../songScan';
 import * as music from '../arcMusic';
 import { moment } from '../listen';
@@ -149,6 +150,18 @@ const looks = (d: Director) => d.cues.map((c) => c.arc);
 const settle = () => new Promise<void>((done) => setTimeout(done, 0));
 
 describe('Automatic local recording direction', () => {
+  it('reconsults a selected model on a track cached with the default connection', async () => {
+    const { d, model } = file({ direction: { quality: 'quick' } });
+    await idle(d);
+    const count = () => model.mock.calls.filter(([, body]) => !('task' in body)).length;
+    expect(count()).toBe(1);
+    vi.spyOn(connections, 'session').mockReturnValue({
+      route: 'new-session', choices: [{ provider: 'lmstudio', model: 'chosen', local: true }],
+    });
+    await d.design();
+    await d.design();
+    expect(count()).toBe(3);
+  });
   it('uses measured cue evidence and publishes the full score only after both model batches validate', async () => {
     const last = pending<Reply>();
     const { d, batches, model, readings, map, buffer } = file({

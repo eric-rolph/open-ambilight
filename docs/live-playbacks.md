@@ -42,7 +42,41 @@ Click a slot name to edit it. An empty slot captures the current cue and tempora
 3. Store a different level on slot 3 with the same priority. Press **GO** on 1, then 3. Open either priority badge to inspect claims across pages. **Refresh** takes another sample. Fades and faders can reveal lower sources. Filter the list by fixture, attribute or playback. Each page shows up to 100 claims in fixture order. Competing claims appear in priority order within each fixture.
 4. Press **Assert** on 1 to reclaim its tracked values without advancing. Stop 1 to reveal 3, then stop 3 to return to the underlying stage. **Restore snapshots** removes that slot’s moves after confirmation. Remove recorded Assert events for that playback before restoring.
 
-Priorities run from 0 to 100. Higher values win. At equal priority the last move on each attribute wins. Carried values and unchanged blocks keep their original precedence. A cue-only restore is a move. **Assert** acts on the whole active playback and can be recorded and replayed. Unprogrammed attributes remain transparent. A released cell can fall back to its own fixture default. Tracked moves sit above the snapshot mix and below manual pickups and output gates. The main list remains the base. A later main-list GO does not steal a tracked playback’s attributes.
+### Reclaim only the values you need
+
+Suppose the band playback holds pan and color. A second playback takes both for the solo. At the return, the band should get its position back while the solo color stays on.
+
+1. Open the band playback’s priority badge. Under **Stored Assert** select the return step and choose **Selected values**.
+2. Pick the fixture and its tracked pan. Add it. Check the count of affected values and save. Run both playbacks again and GO to the return step. Inspect pan and color separately.
+3. To reclaim a wider selection, add more parameters, a whole fixture, or a numbered part already in the step. Use **Whole step** for all its active values. **Every step** overrides the step selections while checked. Turning it off reveals them again.
+
+Assert refreshes precedence for values this playback still holds. An unchanged block keeps the original precedence. A cue-only restore counts as a move. A release drops the claim and an empty cell can fall back to a fixture default. The immediate **Assert** button reclaims the whole active playback without advancing and can be recorded in a take. The more selective settings belong to stored steps.
+
+### Choose a priority and fader
+
+The classes in rising order are **Lowest, Low, Normal, High, Highest, HTP, Swap, Super**. The first five use the numeric priority (0–100) to break ties within the class, then the last move on each parameter wins. Existing numeric playbacks share the Normal tier and crossfade all parameters.
+
+| Setting | What happens with two tracked playbacks |
+| --- | --- |
+| Soft LTP | Moving the intensity master blends from the underlying level toward the new level. |
+| Hard LTP | The winning level scales from zero. At full attack a target of 40% with a half master yields 20%, even over a brighter source. |
+| HTP | The brightest scaled HTP level wins separately on each cell. Color and motion still use the latest move. |
+| Swap | Can take a level below the winning HTP level. |
+| Super | Highest tracked priority. Manual pickups, followspots, output limits and blackout remain above the tracked mix. |
+
+With named classes the master controls intensity. At zero the playback yields its claims. Bringing it back up can reclaim intensity. Tracked moves sit above the snapshot mix and main timeline. These classes arbitrate within the tracked playback rack. The main timeline remains the base when a new main cue begins.
+
+### Propose a change with the Assistant
+
+Use these commands together on a tracked two-step playback whose first fixture supports pan. Review the step and fixture changes before applying.
+
+```text
+executor 1 priority high soft
+executor 1 step 1 fixture 1 pan 38 track
+executor 1 step 2 assert fixture 1 pan
+```
+
+Use `executor 1 priority htp` or `executor 1 priority numeric` without a fader suffix. For Assert, `executor 1 assert all` enables every step and `executor 1 assert off` clears that override. Use `executor 1 step 2 assert off` to clear that step’s selections before replacing them. Selections such as `part 2` and `fixture 4 cell 3 color` add to the step. Studio rejects absent values and changes to protected ownership. These commands edit a draft and never trigger GO.
 
 ### Snapshot mixing
 
