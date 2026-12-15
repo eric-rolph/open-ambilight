@@ -9,6 +9,8 @@ import { buildPatch } from '../patch';
 import { writeGLB } from '../scenicGltf';
 import { exportGLB, importCAD } from '../scenicCad';
 import { glbMesh } from '../mvrMesh';
+import { freshTransfer, loadTransfer, serializeTransfer } from '../tourData';
+import { exportBundle } from '../bundleData';
 
 const xml = 'GeneralSceneDescription.xml';
 const show = productionNightfall(false, 'redrocks');
@@ -124,7 +126,14 @@ describe('verified return of a Studio touring plot from CAD', () => {
     const item = study.items[0];
     expect(item.source.mesh?.doubleSided).toBe(true);
     expect(item.preview.mesh?.doubleSided).toBe(true);
-    const saved = exportGLB({ ...show, set: [item.source] });
+    const withMesh = { ...show, set: [item.source] };
+    const production = JSON.parse(exportBundle(withMesh, 'show'));
+    expect(production.set[0].mesh.doubleSided).toBe(true);
+    const map = JSON.parse(serializeTransfer(show, freshTransfer(show, withMesh)));
+    expect(loadTransfer(show, map).destination.set?.[0].mesh?.doubleSided).toBe(true);
+    map.destination.set[0].mesh.doubleSided = 'false';
+    expect(() => loadTransfer(show, map)).toThrow();
+    const saved = exportGLB(withMesh);
     expect(glbMesh(new Uint8Array(saved)).doubleSided).toBe(true);
     const plot = unzipSync(exportPortablePlot(show.fixtures, show.venue, [item.source]));
     const file = Object.keys(plot).find((k) => k.endsWith('.glb'))!;

@@ -308,7 +308,7 @@ function checkSet(set: SetPiece[], venue: Venue, known: Set<string>) {
   validateSet(set, venue);
   for (const p of set) {
     fields(p, 'id name kind color x y z width height depth yaw pitch roll fixtureId hung mesh');
-    if (p.mesh) fields(p.mesh, 'vertices indices');
+    if (p.mesh) fields(p.mesh, 'vertices indices doubleSided');
     if (p.fixtureId !== undefined && !known.has(p.fixtureId))
       throw Error('A set piece refers to an unknown fixture.');
     if (p.hung?.some((id) => !known.has(id)))

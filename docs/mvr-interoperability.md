@@ -46,6 +46,8 @@ The offline regression also read an MA Demostage file and eight [Vectorworks Vis
 | Spiral Truss Hi | 4 | 164 |
 | Spiral Truss Lo | 4 | 164 |
 
+A separate Chrome test opened the MA Demostage MVR and matched 119 fixtures. It exercised undo, redo, a 250 mm edit, the changes-only report, a revised MVR and a saved tour map. The 54 scenic objects were reduced from 108,701 source triangles to 20,503 for the Studio preview. **Update original** retained all the embedded resources byte for byte after decompression. Keep the source archive when you need full geometry.
+
 The other three Vision archives contained scenery only. Studio opened 16, 4 and 4 scenic placements respectively. See [the console and CAD study](console-study.md#results-from-actual-exchange-files) for more detail. These results do not establish successful loading by a specific vendor application. Check on the actual recipient version in an offline workspace before delivery.
 
 ## Repeat the checks
