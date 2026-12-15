@@ -444,6 +444,7 @@ export class PlayerHost {
           row.expiresAt,
           this.info.pair ? {
             generation: row.external.generation,
+            labelAgeMs: row.external.ageMs + delay,
             position: row.external.position,
             cue: status.cue,
             healthy: this.workers.size === 2 && !error && status.state === 'playing' &&

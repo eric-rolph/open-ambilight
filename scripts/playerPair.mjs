@@ -129,7 +129,7 @@ export function pairReview(digest, mode, duration, value, routing, takeover = '2
   // Each host can bind a different local interface. All other fields must agree.
   const clock = { ...timecode, bind: undefined };
   const reviewSha256 = routing.reviewSha256 && createHash('sha256')
-    .update('Open Ambilight paired chase v2\n' + takeover + '\n' + routing.reviewSha256 + '\n' + JSON.stringify(clock))
+    .update('Open Ambilight paired chase v3\n' + takeover + '\n' + routing.reviewSha256 + '\n' + JSON.stringify(clock))
     .digest('hex');
   return { timecode, reviewSha256, pair: true, takeoverMs: Number(takeover) };
 }
@@ -210,13 +210,21 @@ export class PairArbiter {
     this.check(now);
     if (!roles.includes(role) || (role === 'primary' && this.owner === 'backup' && !this.recovering)) return false;
     const prev = this[role];
-    const { position, generation, cue } = sample;
+    const { position, generation, cue, labelAgeMs = 0 } = sample;
+    // Timecode labels are discrete. Their age includes both the wait for
+    // the desk tick and agreement between its two renderers. Compare the
+    // label cadence without interpreting variable render time as clock drift.
+    // All lease, alignment and handover checks still use actual arrival time.
+    const observed = now - labelAgeMs;
+    const drift = prev ? (position - prev.origin) * 1000 - (observed - prev.start) : 0;
     if (!Number.isFinite(position) || !Number.isSafeInteger(generation) || generation < 0 ||
-      !Number.isSafeInteger(cue) || cue <= 0 ||
+      !Number.isSafeInteger(cue) || cue <= 0 || !Number.isFinite(labelAgeMs) ||
+      labelAgeMs < 0 || labelAgeMs > freshness ||
       (prev && (prev.generation !== generation || position < prev.position ||
-        Math.abs((position - prev.origin) * 1000 - (now - prev.start)) > freshness))) {
+        (position === prev.position && now - prev.advanced > freshness) ||
+        Math.abs(drift) > freshness))) {
       this.stopped = true;
-      throw Error('Clock discontinuity on ' + role + '.');
+      throw Error(`Clock discontinuity on ${role}. Age ${Math.round(labelAgeMs)} ms, drift ${Math.round(drift)} ms.`);
     }
     // Either desk may be one frame across a cue boundary. Compare each with the
     // reviewed timeline at its own position, including the player's pre-roll clamp.
@@ -224,7 +232,8 @@ export class PairArbiter {
       this.stopped = true;
       throw Error('Timeline cue mismatch on ' + role + '.');
     }
-    const current = { at: now, position, generation, origin: prev?.origin ?? position, start: prev?.start ?? now };
+    const current = { at: now, position, generation, origin: prev?.origin ?? position, start: prev?.start ?? observed,
+      advanced: prev && position === prev.position ? prev.advanced : now };
     // Compare the first publication against the previous owner's last sample,
     // even while the outgoing backup continues chasing as a silent standby.
     if (role === this.owner && (this.awaitingBackup || this.awaitingPrimary)) {
@@ -486,12 +495,13 @@ export async function servePair(bytes, options, reviewRoutes) {
         return reply(200);
       } else if (req.url === '/pair/frame' && client.nonce && client.nonce === body.nonce) {
         client.nonce = undefined;
-        if (now - client.issued >= expiry || body.healthy !== true) {
+        if (now - client.issued >= expiry || body.healthy !== true ||
+            !Number.isFinite(body.labelAgeMs) || body.labelAgeMs < 0 || body.labelAgeMs + now - arrived > freshness) {
           void stop('Expired ' + role + ' sample.');
           return reply(409);
         }
         try {
-          if (arbiter.accept(role, body, now)) {
+          if (arbiter.accept(role, { ...body, labelAgeMs: body.labelAgeMs + (now - arrived) }, now)) {
             const actions = [body.replace, body.recover, body.transfer, body.failback].filter(Boolean).length;
             if (actions === 1 && bridge.sent > baseline && body.position >= 0 && now - lastAck < freshness) {
               if (body.replace === true && role === 'primary') authorized = seat.authorize(arbiter, now);

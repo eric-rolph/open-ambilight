@@ -37,15 +37,35 @@ jobs:
           npm run lab -- --rig strip120 --rig theatre --rig wall --out reports
       - name: Inspect the full Nightfall network stream
         run: python3 scripts/check_transport.py --full --output reports/transport.json
-      - name: Exercise paired playback through a loopback receiver
-        run: |
-          python3 -m venv "$RUNNER_TEMP/pair-venv"
-          "$RUNNER_TEMP/pair-venv/bin/python" -m pip install 'cryptography>=43,<51'
-          "$RUNNER_TEMP/pair-venv/bin/python" scripts/smoke_player_pair.py --tls --touring --report reports/pair.json
       - name: Preserve rehearsal evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: touring-lab-${{ github.run_attempt }}
           path: reports/*.json
+          retention-days: 14
+  paired:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node scripts/buildPlayer.mjs
+      - name: Exercise paired playback through a loopback receiver
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pair-venv"
+          "$RUNNER_TEMP/pair-venv/bin/python" -m pip install 'cryptography>=43,<51'
+          "$RUNNER_TEMP/pair-venv/bin/python" scripts/smoke_player_pair.py --tls --touring --packaged --report pair.json
+      - name: Preserve paired playback evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: paired-${{ github.run_attempt }}
+          path: pair.json
           retention-days: 14

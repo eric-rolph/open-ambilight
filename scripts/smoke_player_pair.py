@@ -8,6 +8,9 @@ from pathlib import Path
 import socket
 import subprocess
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+from functools import partial
+from hashlib import sha256
 import time
 from statistics import median
 import ssl
@@ -129,7 +132,16 @@ def secure_request(folder, port, path, body, headers, role):
             return reply.status, reply.read()
 
 
-def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=None):
+def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=None, packaged=False):
+    entry = ROOT / "scripts/player.mjs"
+    package_hash = None
+    if packaged:
+        kit = ROOT / "dist/Open-Ambilight-Player.zip"
+        package_hash = sha256(kit.read_bytes()).hexdigest()
+        with ZipFile(kit) as archive:
+            archive.extractall(folder / "player")
+        entry = folder / "player/player.mjs"
+    launch = partial(player, entry=entry)
     snapshot, (routes, _) = tour(folder) if touring else prepare(folder)
     plan = {**PLAN, "routes": [{**PLAN["routes"][0], "last": 101}]} if touring else PLAN
     universes = 101 if touring else 11
@@ -138,7 +150,7 @@ def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=Non
     clock.write_text(json.dumps(CLOCK), encoding="utf-8")
     other.write_text(json.dumps({**CLOCK, "bind": SECOND}), encoding="utf-8")
     routes.write_text(json.dumps(plan), encoding="utf-8")
-    base = ["node", "scripts/player.mjs", str(snapshot), "--routes", str(routes),
+    base = ["node", str(entry), str(snapshot), "--routes", str(routes),
             "--timecode", str(clock), "--pair", "authority"]
     if takeover_ms is not None:
         base.extend(["--takeover-ms", str(takeover_ms)])
@@ -169,7 +181,7 @@ def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=Non
         measurements = []
         def verdict():
             return {**desk.verdict(failure, len(report['fixtures']), measurements),
-                    "reviewSha256": review, "snapshotSha256": report["sha256"]}
+                    "reviewSha256": review, "snapshotSha256": report["sha256"], "packageSha256": package_hash}
 
         process = subprocess.Popen([*base, "--port", str(port), "--tickets", str(tickets),
                                     "--review", review, "--bridge", f"http://127.0.0.1:{bridge_port}"],
@@ -177,9 +189,9 @@ def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=Non
         try:
             wait_for(lambda: (tickets / "backup.json").exists(), "tickets")
             with (
-                player(snapshot, port, (routes, review), timecode=clock, pair=tickets / "primary.json",
+                launch(snapshot, port, (routes, review), timecode=clock, pair=tickets / "primary.json",
                        pair_tls=credential("primary"), takeover_ms=takeover_ms) as primary,
-                player(snapshot, port, (routes, review), timecode=other, pair=tickets / "backup.json",
+                launch(snapshot, port, (routes, review), timecode=other, pair=tickets / "backup.json",
                        pair_tls=credential("backup"), takeover_ms=takeover_ms) as backup,
                 socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender,
                 ExitStack() as restarts,
@@ -284,7 +296,7 @@ def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=Non
                         assert primary("replace",expected=400)["error"]
                         assert query("/pair/join", '{"review":"wrong"}', spare, "backup")[0]==409
                         assert query("/pair/join", review_body, old, "backup")[0]==409
-                        backup = restarts.enter_context(player(
+                        backup = restarts.enter_context(launch(
                             snapshot, port, (routes,review), timecode=other,
                             pair=tickets/"backup-spare.json",pair_tls=credential("backup"),takeover_ms=takeover_ms))
                         wait_for(lambda:backup()["external"]["locked"],"replacement clock lock")
@@ -350,7 +362,7 @@ def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=Non
                         assert query("/pair/join", '{"review":"wrong"}', returning)[0] == 409
                         if tls:
                             assert query("/pair/join", joining, returning, "backup")[0] == 403
-                        recovered = restarts.enter_context(player(
+                        recovered = restarts.enter_context(launch(
                             snapshot, port, (routes,review), timecode=clock,
                             pair=tickets/"primary-return.json", pair_tls=credential("primary"),takeover_ms=takeover_ms))
                         wait_for(lambda:recovered()["external"]["locked"], "recovery lock")
@@ -401,6 +413,7 @@ def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=Non
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--touring", action="store_true", help="Run with the extended 400-fixture Nightfall show")
+    parser.add_argument("--packaged", action="store_true", help="Test the built player ZIP on all stations")
     parser.add_argument("--tls", action="store_true", help="Use independent mTLS credentials on loopback")
     parser.add_argument("--browser", action="store_true", help="Drive handover, replacement and failback through Chrome")
     parser.add_argument("--takeover-ms", type=int, choices=(125,250), help="Primary watchdog in ms (default 250)")
@@ -425,9 +438,9 @@ if __name__ == "__main__":
                 if failure in ("handover", "replace", "failback") and options.browser:
                     from playwright.sync_api import sync_playwright
                     with sync_playwright() as pw, pw.chromium.launch(channel="chrome") as browser:
-                        result = run(Path(root), failure, options.touring, options.tls, browser, options.takeover_ms)
+                        result = run(Path(root), failure, options.touring, options.tls, browser, options.takeover_ms, options.packaged)
                 else:
-                    result = run(Path(root), failure, options.touring, options.tls, takeover_ms=options.takeover_ms)
+                    result = run(Path(root), failure, options.touring, options.tls, takeover_ms=options.takeover_ms, packaged=options.packaged)
                 evidence["scenarios"].append(result)
                 if options.max_sync_gap_ms and result["maxSyncGapMs"] > options.max_sync_gap_ms:
                     result["passed"] = False

@@ -141,7 +141,7 @@ def wait_for(check, what, timeout=6):
 
 @contextmanager
 def player(snapshot, bridge_port, routing=None, *, timecode=None, standby=False, pair=None, pair_tls=None,
-           takeover_ms=None):
+           takeover_ms=None, entry="scripts/player.mjs"):
     if routing:
         routes, digest = routing
     else:
@@ -153,7 +153,7 @@ def player(snapshot, bridge_port, routing=None, *, timecode=None, standby=False,
         port = s.getsockname()[1]
     origin = f"http://{HOST}:{port}"
     scheme = "https" if pair_tls else "http"
-    command = ["node", "scripts/player.mjs", str(snapshot), "--port", str(port),
+    command = ["node", str(entry), str(snapshot), "--port", str(port),
                "--bridge", f"{scheme}://{HOST}:{bridge_port}", "--review", digest]
     if pair_tls:
         command.extend(["--pair-tls", str(pair_tls)])

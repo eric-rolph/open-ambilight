@@ -420,6 +420,21 @@ test('changed generation, stalled or jumped position and malformed samples termi
   assert.throws(() => stalled.accept('backup', data(200), 330), /Clock discontinuity/);
 });
 
+test('chase separates variable render age from clock drift and still rejects stale or stalled labels', () => {
+  const gate = new PairArbiter(timeline);
+  const send = (ms, age) => gate.accept('primary', { ...data(ms), labelAgeMs: age }, ms + age);
+  assert.equal(send(0, 105), true);
+  assert.equal(send(160, 5), true);
+  // Residual network jitter of 30 ms after a much faster render.
+  assert.equal(gate.accept('primary', { ...data(240), labelAgeMs: 5 }, 215), true);
+  assert.throws(() => gate.accept('primary', { ...data(240), labelAgeMs: 124 }, 341), /Clock discontinuity/);
+  for (const labelAgeMs of [-1, NaN, null, 125.01, Infinity]) {
+    const pair = synchronized();
+    assert.throws(() => pair.accept('backup', { ...data(240), labelAgeMs }, 240), /Clock discontinuity/);
+    assert.equal(pair.stopped, true);
+  }
+});
+
 test('pair review is distinct, binds all but the local interface and requires sACN sync', () => {
   const clock = { version: 1, protocol: 'artnet', bind: '127.0.0.2', source: '127.0.0.2',
     stream: 7, rate: '25', start: '01:00:00:00' };
