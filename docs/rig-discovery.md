@@ -58,6 +58,8 @@ python scripts/rig_discovery.py rdm --interface 192.0.2.10/24 --node 192.0.2.20 
 
 The packet layouts follow the [Art-Net 4 specification](https://art-net.org.uk/downloads/art-net.pdf#page=27), including [the RDM gateway section](https://art-net.org.uk/downloads/art-net.pdf#page=94). See also the [ESTA standards catalogue](https://tsp.esta.org/tsp/documents/published_docs.php), [RDM packet offsets](https://github.com/ETCLabs/RDM/blob/main/include/rdm/message.h) and [parameter identifiers](https://github.com/ETCLabs/RDM/blob/main/include/rdm/defs.h).
 
+Use `--sensor-first 8 --sensor-limit 4` to read zero-based sensors 8–11. Both ArtRdm and RPT permit up to eight readings per responder per request, ending at the last advertised sensor.
+
 ## RDMnet
 
 ```powershell
@@ -80,6 +82,7 @@ python scripts/rig_discovery.py clients --interface 192.0.2.10/24 --node 192.0.2
 
 - `--device-uid` requests the device's own identity at the null endpoint. The optional mode and sensor flags work as above.
 - `--endpoint-limit 4` requests ENDPOINT_LIST and then ENDPOINT_RESPONDERS for the first four physical or virtual endpoints. The JSON records endpoint and responder list change numbers. A missing list means unqueried or unavailable. An empty array means an empty reply. The inspector never equates an endpoint ID with an Art-Net port address or Studio universe.
+- Use `--endpoint 18` instead of `--endpoint-limit` to select one advertised endpoint by number. Add `--endpoint-details` to read its universe, mode, label, RDM enablement, discovery state and known responder count. See [RDMnet commissioning](rdm-management.md#rdmnet-physical-endpoint-commissioning).
 - `--responder-limit 2` requests identity and any selected mode or sensor feedback for up to two downstream responders in total. Both limits default to zero and allow up to 32. Check the selected gateway's routing first.
 - The session allows 160 RPT requests and six seconds after TCP connect, with up to two seconds per response. Incomplete feedback produces warnings. Review partial rows individually. The receiver checks the RPT sender, endpoint, sequence number, original command and each RDM reply. It accepts ACK_OVERFLOW fragments within one notification.
 

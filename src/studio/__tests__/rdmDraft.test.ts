@@ -87,3 +87,38 @@ it('declines virtual, incomplete, duplicated, unsupported or ambiguous RPT ident
   expect(()=>makeRdmnetDraft(inventory,deviceCid,5,child.uid,'Practice wash')).toThrow('matches');
   expect(()=>makeRdmnetDraft(inventory,deviceCid,5,child.uid,' Front ')).toThrow('printable');
 });
+
+const peer={...child,uid:'7FF0:00000006',startAddress:107};
+const ready={...physical,endpointMode:'output',dmxUniverse:0,rdmEnabled:true,discoveryState:'idle',
+  deviceCount:2,responders:[peer,child]};
+const route=(overrides:object)=>({...inventory,brokers:[{...network,clients:[
+  {...gateway,endpoints:[{...ready,...overrides}]}
+]}]});
+const move=(overrides:object={},start='99')=>makeRdmnetDraft(route(overrides),deviceCid,5,child.uid,start,'startAddress');
+
+it('pins all physical RPT slots and accepts only verified, unpatched, complete output routes',()=>{
+  expect(move()).toMatchObject({schema:'open-ambilight/rdmnet-address-1',change:{startAddress:99},
+    slots:[{uid:child.uid,startAddress:20,footprint:8},{uid:peer.uid,startAddress:107,footprint:8}]});
+  for(const fields of [
+    {dmxUniverse:1},{dmxUniverse:65535},{dmxUniverse:undefined},{type:'virtual'},
+    {endpointMode:'disabled'},{endpointMode:'input'},{rdmEnabled:false},
+    {discoveryState:'incremental'},{discoveryState:'incomplete'},{deviceCount:1},{deviceCount:null},
+    {responders:[child,{...peer,subDevices:1}]},{responders:[child,{...peer,productCategory:0x300}]},
+    {responders:[child,{...peer,modelId:undefined}]},
+  ]) expect(()=>move(fields)).toThrow();
+  for (const bad of ['20','100','506','0','7.0']) expect(()=>move({},bad)).toThrow();
+  expect(edit(route({dmxUniverse:77})).change).toEqual({label:'Front wash'});
+});
+
+it('distinguishes unpatched, standard, composite, incomplete and changing endpoint reports',()=>{
+  const inspect=(fields:object)=>inspectInventory(createShow('blank'),
+    JSON.stringify({...route(fields),nodes:[],warnings:[]})).lines[2];
+  expect(inspect({}).detail).toContain('DMX unpatched');
+  expect(inspect({dmxUniverse:111}).detail).toContain('Universe 111');
+  expect(inspect({dmxUniverse:65535}).detail).toContain('Composite universe');
+  expect(inspect({deviceCount:null}).detail).toContain('count unknown');
+  expect(inspect({deviceCount:1}).issue).toBe(true);
+  expect(inspect({discoveryState:'incomplete'}).issue).toBe(true);
+  for(const fields of [{dmxUniverse:64000},{rdmEnabled:2},{endpointMode:'auto'},{discoveryState:'unknown'}])
+    expect(()=>inspect(fields)).toThrow();
+});

@@ -24,6 +24,10 @@ LABELS = {0x0080: "model", 0x0081: "manufacturer", 0x0082: "label"}
 SOFTWARE_LABEL, PERSONALITY_DESCRIPTION = 0x00C0, 0x00E1
 SENSOR_DEFINITION, SENSOR_VALUE = 0x0200, 0x0201
 ENDPOINT_LIST, ENDPOINT_RESPONDERS = 0x0900, 0x090B
+ENDPOINT_TO_UNIVERSE, ENDPOINT_MODE, ENDPOINT_LABEL = 0x0903, 0x0904, 0x0905
+RDM_TRAFFIC_ENABLE, DISCOVERY_STATE = 0x0906, 0x0907
+ENDPOINT_DETAIL = (ENDPOINT_TO_UNIVERSE, ENDPOINT_MODE, RDM_TRAFFIC_ENABLE, DISCOVERY_STATE)
+ENDPOINT_QUERIES = (*ENDPOINT_DETAIL, ENDPOINT_LABEL, ENDPOINT_RESPONDERS)
 MAX_SENSORS = 8
 MAX_NODES = 1024
 MAX_FIXTURES = 4096
@@ -199,7 +203,7 @@ def rdm_get(controller, fixture, tx, pid, param=b""):
         (pid in (DEVICE_INFO, *LABELS, SOFTWARE_LABEL, ENDPOINT_LIST) and param == b"")
         or (pid == PERSONALITY_DESCRIPTION and len(param) == 1 and param[0] > 0)
         or (pid in (SENSOR_DEFINITION, SENSOR_VALUE) and len(param) == 1 and param[0] != 255)
-        or (pid == ENDPOINT_RESPONDERS and len(param) == 2 and 1 <= int.from_bytes(param, "big") <= 63999)
+        or (pid in ENDPOINT_QUERIES and len(param) == 2 and 1 <= int.from_bytes(param, "big") <= 63999)
     ):
         raise ValueError("Expected one other responder and a supported inventory GET.")
     body = (
@@ -257,7 +261,7 @@ def response_data(msg, more=False):
 
 
 def decode_get(pid, param, payload):
-    if pid in (ENDPOINT_LIST, ENDPOINT_RESPONDERS):
+    if pid in (ENDPOINT_LIST, *ENDPOINT_QUERIES):
         return decode_endpoints(pid, param, payload)
     if pid in (SENSOR_DEFINITION, SENSOR_VALUE):
         if len(param) != 1 or payload[:1] != param:
@@ -410,7 +414,7 @@ def read_nodes(sock, local, to, universe, result):
         warn(result, "No matching ArtPollReply received.")
 
 
-def read_feedback(row, get, sensor_limit, result, mode_details=False):
+def read_feedback(row, get, sensor_limit, result, mode_details=False, sensor_first=0):
     for pid in (DEVICE_INFO, *LABELS):
         try:
             row.update(get(pid))
@@ -433,9 +437,15 @@ def read_feedback(row, get, sensor_limit, result, mode_details=False):
     if not sensor_limit or not row["sensors"]:
         return
     row["readings"] = []
-    if row["sensors"] > sensor_limit:
+    if sensor_first >= row["sensors"]:
+        warn(result, f"{row['uid']} · Sensor {sensor_first} is outside the reported range.")
+        return
+    stop = min(row["sensors"], sensor_first + sensor_limit)
+    if sensor_first:
+        warn(result, f"{row['uid']} · Requested sensors {sensor_first}–{stop - 1} of {row['sensors']}.")
+    elif row["sensors"] > sensor_limit:
         warn(result, f"{row['uid']} · Only the first {sensor_limit} sensor(s) requested.")
-    for number in range(min(row["sensors"], sensor_limit)):
+    for number in range(sensor_first, stop):
         try:
             param = bytes([number])
             sensor = get(SENSOR_DEFINITION, param)
@@ -454,7 +464,9 @@ def read_feedback(row, get, sensor_limit, result, mode_details=False):
             warn(result, f"{row['uid']} · Sensor {number} · {exc}")
 
 
-def read_rdm(sock, local, node, universe, controller, limit, result, sensor_limit=0, mode_details=False):
+def read_rdm(
+    sock, local, node, universe, controller, limit, result, sensor_limit=0, mode_details=False, sensor_first=0
+):
     packets = exchange(sock, local, node, tod_request(universe), 3)
     uids = read_table((raw for raw, _ in packets), universe, result)
     tx = secrets.randbelow(256)
@@ -478,7 +490,7 @@ def read_rdm(sock, local, node, universe, controller, limit, result, sensor_limi
                     return fields
             raise ValueError("No matching reply.")
 
-        read_feedback(row, get, sensor_limit, result, mode_details)
+        read_feedback(row, get, sensor_limit, result, mode_details, sensor_first)
     check_ports(result)
 
 
@@ -689,12 +701,28 @@ def decode_endpoints(pid, param, payload):
                 raise ValueError("Invalid or duplicate endpoint.")
             indexed[number] = {"number": number, "type": "physical" if kind else "virtual"}
         return {"endpointChange": int.from_bytes(payload[:4], "big"), "endpoints": list(indexed.values())}
-    if (
-        len(payload) < 6
-        or payload[:2] != param
-        or (len(payload) - 6) % 6
-        or len(payload) > 6 + 6 * MAX_FIXTURES
-    ):
+    if len(param) != 2 or payload[:2] != param or not 1 <= int.from_bytes(param, "big") <= 63999:
+        raise ValueError("Mismatched RPT endpoint.")
+    # E1.37-7 sections 6.4–6.8. Zero means unpatched, not sACN U1. Never derive a
+    # universe from the endpoint index, which belongs to a different namespace.
+    if pid == ENDPOINT_TO_UNIVERSE and len(payload) == 4:
+        universe = int.from_bytes(payload[2:], "big")
+        if universe <= 63999 or universe == 65535:
+            return {"dmxUniverse": universe}
+    if pid == ENDPOINT_MODE and len(payload) == 3 and payload[2] <= 2:
+        return {"endpointMode": ("disabled", "input", "output")[payload[2]]}
+    if pid == ENDPOINT_LABEL and 2 <= len(payload) <= 34:
+        return {"endpointLabel": clean(payload[2:])}
+    if pid == RDM_TRAFFIC_ENABLE and len(payload) == 3 and payload[2] <= 1:
+        return {"rdmEnabled": bool(payload[2])}
+    if pid == DISCOVERY_STATE and len(payload) == 5:
+        count, state = struct.unpack(">HB", payload[2:])
+        states = {0: "incomplete", 1: "incremental", 2: "full", 4: "idle"}
+        if state in states and (state or count == 0) and (count <= 63999 or count == 0xFFFF):
+            return {"discoveryState": states[state], "deviceCount": None if count == 0xFFFF else count}
+    if pid != ENDPOINT_RESPONDERS:
+        raise ValueError("Invalid endpoint detail response.")
+    if len(payload) < 6 or (len(payload) - 6) % 6 or len(payload) > 6 + 6 * MAX_FIXTURES:
         raise ValueError("Invalid RPT responder list.")
     uids = [uid_text(payload[i : i + 6]) for i in range(6, len(payload), 6)]
     if len(set(uids)) != len(uids):
@@ -806,16 +834,29 @@ def inspect_device(sock, end, cid, uid, broker, row, args, result):
 
     try:
         root = query(0, device)
-        read_feedback(row, root, args.sensor_limit, result, args.mode_details)
-        if not args.endpoint_limit:
+        sensor_first = getattr(args, "sensor_first", 0)
+        read_feedback(row, root, args.sensor_limit, result, args.mode_details, sensor_first)
+        selected = getattr(args, "endpoint", None)
+        if selected is None and not args.endpoint_limit:
             return
         row.update(root(ENDPOINT_LIST))
         remaining = args.responder_limit
         total = 0
-        if len(row["endpoints"]) > args.endpoint_limit:
+        ports = row["endpoints"][: args.endpoint_limit]
+        if selected is not None:
+            ports = [p for p in row["endpoints"] if p["number"] == selected]
+            if not ports:
+                raise ValueError(f"Endpoint {selected} missing from the gateway's current list.")
+        elif len(row["endpoints"]) > args.endpoint_limit:
             warn(result, f"Responder lists limited to the first {args.endpoint_limit} endpoints.")
-        for port in row["endpoints"][: args.endpoint_limit]:
+        for port in ports:
             number = port["number"]
+            if getattr(args, "endpoint_details", False) and port["type"] == "physical":
+                for pid in (*ENDPOINT_DETAIL, ENDPOINT_LABEL):
+                    try:
+                        port.update(root(pid, number.to_bytes(2, "big")))
+                    except ValueError as exc:
+                        warn(result, f"Endpoint {number} GET 0x{pid:04X} · {exc}")
             try:
                 listing = root(ENDPOINT_RESPONDERS, number.to_bytes(2, "big"))
             except ValueError as exc:
@@ -828,7 +869,12 @@ def inspect_device(sock, end, cid, uid, broker, row, args, result):
             for fixture in port["responders"][:remaining]:
                 target_uid = parse_uid(fixture["uid"])
                 read_feedback(
-                    fixture, query(number, target_uid), args.sensor_limit, result, args.mode_details
+                    fixture,
+                    query(number, target_uid),
+                    args.sensor_limit,
+                    result,
+                    args.mode_details,
+                    sensor_first,
                 )
                 remaining -= 1
         if total > args.responder_limit:
@@ -985,6 +1031,12 @@ def demo():
             {
                 "number": 5,
                 "type": "physical",
+                "endpointMode": "output",
+                "endpointLabel": "Practice output",
+                "rdmEnabled": True,
+                "dmxUniverse": 0,
+                "discoveryState": "idle",
+                "deviceCount": 1,
                 "responderChange": 2,
                 "responders": [
                     {
@@ -1018,6 +1070,8 @@ def discover(args):
         return result
     to = peer(local, args.node) if args.node else str(local.network.broadcast_address)
     if args.command in ("clients", "rdm"):
+        if not 0 <= args.sensor_first <= 254 or (args.sensor_first and not args.sensor_limit):
+            raise ValueError("Choose a first sensor from 0–254 and set --sensor-limit.")
         if not 0 <= args.sensor_limit <= MAX_SENSORS or (
             (args.sensor_limit or args.mode_details) and not args.controller_uid
         ):
@@ -1027,10 +1081,16 @@ def discover(args):
             parse_uid(args.device_uid)
         if not 0 <= args.endpoint_limit <= 32 or not 0 <= args.responder_limit <= 32:
             raise ValueError("Endpoint and responder limits must be 0–32.")
-        if (args.sensor_limit or args.endpoint_limit or args.mode_details) and not args.device_uid:
+        if args.endpoint is not None and not 1 <= args.endpoint <= 63999:
+            raise ValueError("Select one physical or virtual endpoint from 1–63999.")
+        if (
+            args.sensor_limit or args.endpoint_limit or args.endpoint or args.mode_details
+        ) and not args.device_uid:
             raise ValueError("Specify one --device-uid for RPT feedback.")
-        if args.responder_limit and not args.endpoint_limit:
-            raise ValueError("Set --endpoint-limit before requesting responder feedback.")
+        if (args.responder_limit or args.endpoint_details) and not (args.endpoint_limit or args.endpoint):
+            raise ValueError(
+                "Set --endpoint or --endpoint-limit before requesting endpoint details or responder feedback."
+            )
         result["brokers"].append(
             read_clients(
                 local,
@@ -1067,6 +1127,7 @@ def discover(args):
                 result,
                 args.sensor_limit,
                 args.mode_details,
+                args.sensor_first,
             )
     return result
 
@@ -1097,6 +1158,9 @@ def main(argv=None):
             )
         if command in ("rdm", "clients"):
             sub.add_argument(
+                "--sensor-first", type=int, default=0, help="First zero-based sensor index (0–254)."
+            )
+            sub.add_argument(
                 "--mode-details",
                 action="store_true",
                 help="Read firmware and active personality descriptions.",
@@ -1113,13 +1177,22 @@ def main(argv=None):
         if command == "brokers":
             sub.add_argument("--scope", help="Select one exact broker scope. Default all scopes.")
         if command == "clients":
+            sub.add_argument(
+                "--endpoint-details",
+                action="store_true",
+                help="Read physical endpoint routing, mode, label, RDM enable and discovery status.",
+            )
             sub.add_argument("--node", required=True, help="Explicit broker IPv4 address.")
             sub.add_argument("--port", required=True, type=int, help="Broker TCP port.")
             sub.add_argument("--scope", default="default", help="Scope at this broker.")
             sub.add_argument("--cid", required=True, help="Assigned controller component UUID.")
             sub.add_argument("--controller-uid", required=True, help="Unique static controller UID.")
             sub.add_argument("--device-uid", help="One listed RPT device for optional read-only feedback.")
-            sub.add_argument(
+            endpoints = sub.add_mutually_exclusive_group()
+            endpoints.add_argument(
+                "--endpoint", type=int, help="Read one exact endpoint ID, regardless of list order."
+            )
+            endpoints.add_argument(
                 "--endpoint-limit",
                 type=int,
                 default=0,

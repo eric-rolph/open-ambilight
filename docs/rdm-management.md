@@ -13,7 +13,7 @@ python -m unittest discover -s tests -p test_rdm_manage.py -v
 
 Draft and review never open a socket. The CLI rejects simulated reports for both live commands. Use a new filename for each draft. Review validates the exact proposed edit and reports its SHA-256 digest. Network identity, reachability, collisions with other equipment and device support remain unverified at this stage.
 
-To prepare the same files visually, open **Control coverage → Protocol checks → Inspect inventory** in Studio. Load the discovery JSON, expand **Prepare an RDM change**, select one responder, enter the desired value and choose **Save draft**. For an ArtRdm responder, select either Device label or DMX start. A physical RDMnet responder offers only Device label. Check the route displayed beside the review guide. For the practice report the third item is the downstream wash on endpoint 5. Studio saves a separate file without opening a device connection or modifying the patch. Use the corresponding local review command below.
+To prepare the same files visually, open **Control coverage → Protocol checks → Inspect inventory** in Studio. Load the discovery JSON, expand **Prepare an RDM change**, select one responder, enter the desired value and choose **Save draft**. For an ArtRdm responder, select either Device label or DMX start. For an RDMnet responder the DMX start option requires an idle, unpatched physical output and a complete slot inventory. Check the route displayed beside the review guide. For the practice report the third item is the downstream wash on endpoint 5. Studio saves a separate file without opening a device connection or modifying the patch. Use the corresponding local review command below.
 
 Both commissioning tools use a fresh random value for each five-minute confirmation. Immediately before attempting a SET, the operator’s local CLI exclusively creates a marker named with a token hash under `~/.open-ambilight/rdm-used`. If that marker already exists or storage fails, the CLI sends no SET. Every SET attempt consumes its confirmation, including a lost reply or interrupted run. Inspect the equipment and run a fresh check before retrying. This protection applies only to processes sharing that intact local profile. It cannot prevent reuse across hosts or accounts.
 
@@ -54,9 +54,11 @@ The tests use independent request vectors, a stateful fake responder and a UDP e
 
 The wire format follows the [Art-Net 4 ArtRdm packet](https://art-net.org.uk/downloads/art-net.pdf#page=103) and [device table](https://art-net.org.uk/downloads/art-net.pdf#page=96). See [ETC’s RDM constants](https://github.com/ETCLabs/RDM/blob/main/include/rdm/defs.h) and [message offsets](https://github.com/ETCLabs/RDM/blob/main/include/rdm/message.h).
 
-## RDMnet physical endpoint labels
+## RDMnet physical endpoint commissioning
 
-The [RDMnet tool](../scripts/rdmnet_manage.py) supports a narrower operation over E1.33 v1. It can rename one conventional downstream lighting fixture on a physical endpoint. It cannot modify a broker, gateway, endpoint, virtual responder, universe mapping or DMX address. Treat the endpoint number and its downstream slots as separate from Studio universe numbers. Keep the isolated bench and manual equipment checks described above. RPT does not establish that the physical output is idle.
+The [RDMnet tool](../scripts/rdmnet_manage.py) supports one label or DMX start address change on one downstream lighting fixture over E1.33 v1. Keep the isolated bench and manual checks described above. No gateway, universe mapping, virtual endpoint or routing writes are provided.
+
+For a start address, use `--start-address 99` in place of `--label "Front wash"`. The address draft records the slot map of all 1–32 static responders. Require a physical output with universe 0 (unpatched), RDM enabled and discovery idle with a matching device count. See [ANSI E1.37-7 §§6.4–6.8 and 6.12](https://tsp.esta.org/tsp/documents/docs/ANSI%20E1.37-7%20-%202019.pdf#page=18). The tool compares DEVICE_INFO and DMX_START_ADDRESS for each responder and checks for occupied slots. Subdevices and incomplete evidence block address changes. Check for non-RDM fixtures manually. Discovery cannot identify all slot users or prove isolation.
 
 Practice with the current sample inventory. No network connection is made.
 
@@ -70,7 +72,7 @@ For an approved isolated lighting bench, first collect a [direct clients invento
 
 ```powershell
 $Link = @('--interface', $Interface, '--node', $Broker, '--port', $Port, '--scope', $Scope, '--cid', $ControllerCid, '--controller-uid', $ControllerUid)
-python scripts/rig_discovery.py clients @Link --device-uid $DeviceUid --endpoint-limit 4 --responder-limit 8 --output clients.json
+python scripts/rig_discovery.py clients @Link --device-uid $DeviceUid --endpoint $Endpoint --endpoint-details --responder-limit 32 --output clients.json
 python scripts/rdmnet_manage.py draft clients.json --device-cid $DeviceCid --endpoint $Endpoint --uid $FixtureUid --label "Front wash" --output name.json
 python scripts/rdmnet_manage.py review name.json
 python scripts/rdmnet_manage.py check name.json @Link
@@ -84,6 +86,6 @@ After manual approval of the displayed values, set $Confirmation from the curren
 python scripts/rdmnet_manage.py apply name.json @Link --confirm $Confirmation
 ```
 
-Each session has a 12-second budget after TCP connect. The tool supports the same full-header RPT lists as discovery. It rejects redirects, missing membership and unsupported packet forms. The response decoder checks the exact command echo and sequence, source device CID and UID, endpoint, checksum and class. For a successful SET, it expects the [controller-wide notification](https://github.com/ETCLabs/RDMnet/blob/c59acb37b0248aa802c55d2dff522c47179f90df/src/rdmnet/core/client.c#L1568-L1582) and [embedded broadcast response](https://github.com/ETCLabs/RDMnet/blob/c59acb37b0248aa802c55d2dff522c47179f90df/src/rdmnet/core/client.c#L2453-L2468). This reply is visible to other controllers. All outgoing commands address only the selected recipient.
+Sessions allow 12 seconds for labels and 30 seconds for addresses after TCP connect. The tool supports the same full-header RPT lists as discovery. It rejects redirects, missing membership and unsupported packet forms. The response decoder checks the exact command echo and sequence, source device CID and UID, endpoint, checksum and class. For a successful SET, it expects the [controller-wide notification](https://github.com/ETCLabs/RDMnet/blob/c59acb37b0248aa802c55d2dff522c47179f90df/src/rdmnet/core/client.c#L1568-L1582) and [embedded broadcast response](https://github.com/ETCLabs/RDMnet/blob/c59acb37b0248aa802c55d2dff522c47179f90df/src/rdmnet/core/client.c#L2453-L2468). This reply is visible to other controllers. All outgoing commands address only the selected recipient.
 
-An independent TCP loopback simulator exercised the controller connection, client list, physical endpoint and responder queries, label acknowledgment, readback and disconnect. No live ETC device, third-party RPT gateway or physical wiring was involved.
+An independent TCP loopback simulator exercised the controller connection, client list, physical endpoint and responder queries, label and address acknowledgment, two-responder slot verification, readback and disconnect. No live ETC device, third-party RPT gateway or physical wiring was involved.

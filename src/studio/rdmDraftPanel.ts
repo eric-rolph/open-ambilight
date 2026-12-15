@@ -1,5 +1,5 @@
 import { download, esc } from './ui';
-import { makeRdmDraft, makeRdmnetDraft, rdmnetTargets, type Discovery, type Edit } from './rdmDraft';
+import { addressReady, makeRdmDraft, makeRdmnetDraft, rdmnetTargets, type Discovery, type Edit } from './rdmDraft';
 
 // Only invoked for discovery files after inspectInventory has accepted the report.
 export function mountRdmDraft(area:HTMLElement,data:Discovery,docs:string) {
@@ -29,11 +29,13 @@ export function mountRdmDraft(area:HTMLElement,data:Discovery,docs:string) {
     const index=Number(target.value);
     const route=rpt[index-art.length];
     const row=route ? route.row : art[index];
-    if(route) field.value='label';
-    field.disabled=!!route;
+    field.disabled=!!route&&!addressReady(route.port);
+    if(field.disabled) field.value='label';
     get('route').textContent=route
       ? 'RDMnet · '+route.broker.scope+' · '+route.client.uid+' · Endpoint '+route.port.number+
-        ' · Label only. Review with rdmnet_manage.py. '
+        (field.disabled?' · Label only. DMX moves require complete unpatched output details. ':
+          ' · DMX unpatched · '+route.port.deviceCount+' discovered. ')+
+        'Review with rdmnet_manage.py. '
       : 'ArtRdm · '+art[index].ip+' · Port address '+art[index].universe+' · Review with rdm_manage.py. ';
     const address=field.value==='startAddress';
     if(reset) {
@@ -45,7 +47,7 @@ export function mountRdmDraft(area:HTMLElement,data:Discovery,docs:string) {
     save.disabled=true;
     try {
       const draft=route
-        ? makeRdmnetDraft(data,route.client.cid,route.port.number,row.uid,next.value)
+        ? makeRdmnetDraft(data,route.client.cid,route.port.number,row.uid,next.value,field.value as Edit)
         : makeRdmDraft(data,row.uid,field.value as Edit,next.value);
       diff.textContent=current+' → '+(address?'slots '+next.value+'–'+(+next.value+row.footprint-1):'“'+next.value+'”')+
         (data.simulated?' · Example only':' · Requires live identity check');
@@ -59,7 +61,7 @@ export function mountRdmDraft(area:HTMLElement,data:Discovery,docs:string) {
   next.oninput=()=>render();
   save.onclick=()=>{
     const draft=render();
-    if(draft) download((draft.schema==='open-ambilight/rdmnet-label-1'?'RDMnet-':'RDM-')+draft.uid.replace(':','-')+(data.simulated?'-simulation':'')+'.json',JSON.stringify(draft,null,2));
+    if(draft) download((draft.schema.startsWith('open-ambilight/rdmnet-')?'RDMnet-':'RDM-')+draft.uid.replace(':','-')+(data.simulated?'-simulation':'')+'.json',JSON.stringify(draft,null,2));
   };
   area.querySelector('.cv-discovered')!.before(panel);
   render(true);

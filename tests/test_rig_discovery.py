@@ -277,6 +277,21 @@ class Packets(unittest.TestCase):
         self.assertIn("first 1", out["warnings"][0])
         self.assertIn("NACK", out["warnings"][1])
 
+    def test_sensor_page(self):
+        row, out = {"uid": "test"}, r.report()
+
+        def get(pid, param=b""):
+            if pid == r.DEVICE_INFO:
+                return {"sensors": 255}
+            if pid == r.SENSOR_DEFINITION:
+                return {"recordSupport": 0, "number": param[0], "normalMin": None, "normalMax": None}
+            if pid == r.SENSOR_VALUE:
+                return (param[0], 0, 0, 0)
+            return {}
+
+        r.read_feedback(row, get, 8, out, sensor_first=253)
+        self.assertEqual([s["value"] for s in row["readings"]], [253, 254])
+
     def test_active_personality_and_software_labels(self):
         row, out = {"uid": "test"}, r.report()
 
@@ -323,6 +338,37 @@ class Packets(unittest.TestCase):
             hashlib.sha256(request).hexdigest(),
             "8f15dfa6bf5cb08eb739b60c45c237825b6d96f68a31fbeb65cd951e722ea08b",
         )
+
+    def test_endpoint_detail_get_responses(self):
+        endpoint = b"\0\x12"
+        for pid, data, expected in (
+            (0x903, b"\0\0", {"dmxUniverse": 0}),
+            (0x903, b"\xff\xff", {"dmxUniverse": 65535}),
+            (0x903, b"\xf9\xff", {"dmxUniverse": 63999}),
+            (0x904, b"\x02", {"endpointMode": "output"}),
+            (0x905, b"A" * 32, {"endpointLabel": "A" * 32}),
+            (0x906, b"\0", {"rdmEnabled": False}),
+            (0x907, b"\xff\xff\x04", {"deviceCount": None, "discoveryState": "idle"}),
+            (0x907, b"\0\0\0", {"deviceCount": 0, "discoveryState": "incomplete"}),
+        ):
+            self.assertEqual(r.decode_get(pid, endpoint, endpoint + data), expected)
+            self.assertEqual(r.rdm_get(UID, FIX, 2, pid, endpoint)[24:-2], endpoint)
+            for wrong in (b"\0\0", b"\xff\xff"):
+                with self.assertRaises(ValueError):
+                    r.decode_get(pid, wrong, endpoint + data)
+                with self.assertRaises(ValueError):
+                    r.rdm_get(UID, FIX, 2, pid, wrong)
+        for pid, bad in [
+            (0x903, b"\xfa\0"),
+            (0x904, b"\x03"),
+            (0x905, b"A" * 33),
+            (0x906, b"\2"),
+            (0x907, b"\0\1\0"),
+            (0x907, b"\0\1\3"),
+            (0x907, b"\xfa\0\4"),
+        ]:
+            with self.assertRaises(ValueError):
+                r.decode_get(pid, endpoint, endpoint + bad)
 
 
 class Loopback(unittest.TestCase):
@@ -390,7 +436,10 @@ class Loopback(unittest.TestCase):
     def test_rpt_refuses_non_device(self):
         self.rpt_session(True, controller=True)
 
-    def rpt_session(self, feedback, controller=False):
+    def test_rpt_exact_endpoint(self):
+        self.rpt_session(True, exact=True)
+
+    def rpt_session(self, feedback, controller=False, exact=False):
         device_cid = bytes.fromhex("3210" * 8)
         child = bytes.fromhex("7ff1abcdef12")
 
@@ -420,6 +469,11 @@ class Loopback(unittest.TestCase):
                 (512, b"\0", bytes.fromhex("00000101 fe70 04e2 0000 02bc 01") + b"LED engine"),
                 (513, b"\0", bytes.fromhex("00 0190 0000 0000 0112")),
                 (0x900, b"", bytes.fromhex("00000009 001201 010000")),
+                (0x903, b"\0\x12", bytes.fromhex("0012 0000")),
+                (0x904, b"\0\x12", bytes.fromhex("0012 02")),
+                (0x906, b"\0\x12", bytes.fromhex("0012 01")),
+                (0x907, b"\0\x12", bytes.fromhex("0012 0002 04")),
+                (0x905, b"\0\x12", b"\0\x12Deck"),
                 (0x90B, b"\0\x12", (bytes.fromhex("0012 00000004") + child, bytes.fromhex("7ff1abcdef13"))),
                 (96, b"", INFO[:-1] + b"\0"),
                 (128, b"", b"Wash"),
@@ -427,7 +481,7 @@ class Loopback(unittest.TestCase):
                 (130, b"", b"Downstage"),
             ]
             for seq, (pid, param, payload) in enumerate(replies, 1):
-                endpoint, dest = (0, FIX) if seq <= 8 else (18, child)
+                endpoint, dest = (0, FIX) if seq <= 13 else (18, child)
                 heading = r.exact(sock, 16, end)
                 request = r.exact(sock, int.from_bytes(heading[12:], "big"), end)
                 self.assertEqual(request[3:23], b"\0\0\0\5" + CID)
@@ -493,8 +547,9 @@ class Loopback(unittest.TestCase):
                     FIX.hex(),
                     "--sensor-limit",
                     "1",
-                    "--endpoint-limit",
-                    "1",
+                    "--endpoint" if exact else "--endpoint-limit",
+                    "18" if exact else "1",
+                    "--endpoint-details",
                     "--responder-limit",
                     "1",
                 ]
@@ -537,11 +592,17 @@ class Loopback(unittest.TestCase):
                 self.assertEqual(row["endpointChange"], 9)
                 port = row["endpoints"][0]
                 self.assertEqual(port["type"], "physical")
+                self.assertEqual(port["endpointLabel"], "Deck")
+                self.assertEqual(port["endpointMode"], "output")
+                self.assertEqual(port["dmxUniverse"], 0)
+                self.assertTrue(port["rdmEnabled"])
+                self.assertEqual(port["discoveryState"], "idle")
+                self.assertEqual(port["deviceCount"], 2)
                 self.assertEqual(port["responderChange"], 4)
                 self.assertEqual(port["responders"][0]["model"], "Wash")
                 self.assertEqual(port["responders"][1], {"uid": "7FF1:ABCDEF13"})
                 self.assertNotIn("responders", row["endpoints"][1])
-                self.assertEqual(len(json.loads(out.getvalue())["warnings"]), 2)
+                self.assertEqual(len(json.loads(out.getvalue())["warnings"]), 1 if exact else 2)
                 return
             self.assertEqual(inv["cid"], BROKER.hex().upper())
             self.assertEqual(

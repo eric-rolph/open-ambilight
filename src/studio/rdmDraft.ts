@@ -4,7 +4,11 @@ type Responder = {
   label: string; startAddress: number;
 };
 type Row = Responder & { ip: string; universe: number };
-type Endpoint = { number: number; type: string; responderChange?: number; responders?: Responder[] };
+type Endpoint = {
+  number: number; type: string; responderChange?: number; responders?: Responder[];
+  endpointMode?: string; rdmEnabled?: boolean; discoveryState?: string;
+  dmxUniverse?: number; deviceCount?: number | null;
+};
 type Client = {
   cid: string; uid: string; role: string; bindingCid: string;
   endpointChange?: number; endpoints?: Endpoint[];
@@ -85,7 +89,15 @@ export function rdmnetTargets(data:Discovery) {
       (port.responders ?? []).map(row => ({broker,client,port,row}))));
 }
 
-export function makeRdmnetDraft(data:Discovery, deviceCid:string, endpoint:number, uid:string, value:string) {
+export function addressReady(port: Endpoint) {
+  return port.type==='physical' && port.endpointMode==='output' && port.rdmEnabled===true &&
+    port.dmxUniverse===0 && port.discoveryState==='idle' && port.deviceCount!=null &&
+    valid(port.deviceCount,1,32) && port.responders?.length===port.deviceCount;
+}
+
+export function makeRdmnetDraft(
+  data:Discovery, deviceCid:string, endpoint:number, uid:string, value:string, field:Edit='label'
+) {
   const matches=rdmnetTargets(data).filter(t => t.client.cid===deviceCid && t.port.number===endpoint &&
     canonical(t.row.uid)===canonical(uid));
   if (matches.length!==1 || matches[0].row.uid!==uid)
@@ -106,7 +118,30 @@ export function makeRdmnetDraft(data:Discovery, deviceCid:string, endpoint:numbe
   if (!valid(endpoint,1,63999) || endpointChange==null || !valid(endpointChange,0,0xffffffff) ||
       responderChange==null || !valid(responderChange,0,0xffffffff))
     throw Error('Refresh the endpoint and responder lists with change counters.');
-  return {schema:'open-ambilight/rdmnet-label-1', ...identity(data,row),
+  const route={...identity(data,row),
     ip:addresses[0], port:tcpPort, scope, brokerCid, brokerUid, deviceCid, deviceUid, bindingCid,
-    endpoint, endpointChange, responderChange, change:{label:changedLabel(row.label,value)}};
+    endpoint, endpointChange, responderChange};
+  if (field==='label') {
+    return {schema:'open-ambilight/rdmnet-label-1', ...route, change:{label:changedLabel(row.label,value)}};
+  }
+  if (field!=='startAddress' || !addressReady(port))
+    throw Error('Read endpoint details for a complete, DMX-unpatched RDM output.');
+  const next=Number(value);
+  if (!valid(next,1,513-row.footprint)||String(next)!==value)
+    throw Error('Start must be 1–'+(513-row.footprint)+'.');
+  if (next===row.startAddress) throw Error('The current start address matches.');
+  const seen=new Set([brokerUid,deviceUid]);
+  const occupied=new Set<number>();
+  const slots=port.responders!.map(other=>{
+    const current=identity(data,other);
+    if (seen.has(current.uid)) throw Error('Resolve duplicate responder identities.');
+    seen.add(current.uid);
+    const first=other===row?next:current.startAddress;
+    for (let slot=first;slot<first+current.footprint;slot++) {
+      if (occupied.has(slot)) throw Error('Overlapping endpoint ranges at slot '+slot+'.');
+      occupied.add(slot);
+    }
+    return {uid:current.uid,startAddress:current.startAddress,footprint:current.footprint};
+  }).sort((a,b)=>a.uid<b.uid?-1:a.uid>b.uid?1:0);
+  return {schema:'open-ambilight/rdmnet-address-1', ...route, slots, change:{startAddress:next}};
 }

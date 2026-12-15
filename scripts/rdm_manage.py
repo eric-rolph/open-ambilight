@@ -436,11 +436,10 @@ def cli_main(argv, description, prepare_draft, check_plan, execute, *, rpt=False
     prepare.add_argument("--uid", required=True)
     changes = prepare.add_mutually_exclusive_group(required=True)
     changes.add_argument("--label")
+    changes.add_argument("--start-address", type=int)
     if rpt:
         prepare.add_argument("--device-cid", required=True, help="Connected RPT gateway CID.")
         prepare.add_argument("--endpoint", required=True, type=int, help="Physical gateway endpoint.")
-    else:
-        changes.add_argument("--start-address", type=int)
     prepare.add_argument("--output", type=Path, help="New draft JSON path. Defaults to stdout.")
     for action, title in (
         ("review", "Inspect one change offline."),
