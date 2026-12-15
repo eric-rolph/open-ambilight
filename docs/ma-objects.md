@@ -13,7 +13,20 @@ Use this workflow when the lighting desk owns programming and a Studio rehearsal
 
 A desk cue numbered 7 maps to the seventh Studio cue. Check that this numbering convention fits your production. Only named positive integer cue numbers participate. OffCue, cue zero, fractional inserts, unnamed cues and numbers beyond the Studio stack keep their original XML. Repeated numeric identifiers block exchange.
 
-Saving updates the cue name and direct parts carrying exactly the same old name. Independent part labels, notes, timing, tracking, recipes, command strings, identifiers and fixture data stay in the file. Renaming a cue does **not** update external references, including a separate timecode export. Use the matching names when comparing timecode.
+Saving a Sequence alone updates the cue name and direct parts carrying exactly the same old name. Independent part labels, notes, timing, tracking, recipes, command strings, identifiers and fixture data stay in the file. This single-file operation does **not** update a separate timecode export. Use paired exchange when both files need to follow the same edits.
+
+### Paired sequence and timecode
+
+Start with two trusted exports from the same production, data pool and console version. Use the Sequence and Timecode together to review each cue’s label and seconds in one row. Choose the first-event clock if the console has a lead-in before cue 1. A cue with both fields revised counts once. Studio cues outside the pair remain in place.
+
+Studio joins the two sources before looking at the current Studio names. This lets the director rename cues and change their timing in the same pass. Saving updates the sequence labels and matching part names, the timecode destination labels and the corresponding event times. Both copies are checked together before delivery. Keep the files together and check all other references in the originating show.
+
+Pairing supports a narrower layout than opening files separately.
+
+- The track must identify the sequence by name. Every numbered cue must be a named whole number within the Studio stack with a unique label. Cue 7 maps to Studio position 7, even if IDs 2 through 6 are missing in the export.
+- The chosen track must contain one explicit Goto per numbered cue in increasing order, with distinct times, a single unshifted range and no Go+ or mixed commands.
+- Each destination name must agree with the sequence label. The reader also checks the numeric destination pattern seen in the examples below. It expects a shared three- or five-component numeric prefix and a final number equal to the whole cue number times 1,000. Any explicit numeric object field must agree with that prefix. Studio never constructs new identifiers.
+- Repeated or unresolved track targets, overlapping references to that sequence, absent destinations, mismatched versions and unsupported clocks block paired edits. Use single-file review for the supported parts of those exports. Matching these fields cannot prove that two independent exports came from the same show. Confirm the pool and the intended sequence on the console.
 
 ### Timecode
 
@@ -28,7 +41,7 @@ Choose **absolute** to use the file's event seconds. If the first command occurs
 
 The parser accepts the tested layouts of 1.x and 2.x object exports up to 16 MiB. Limits include 8,192 named integer cues or 512 tracks with 16,384 command events in supported tracks. For the patch, use MVR. Native `.show` restore, synthesizing a console show, emulating playback and physical output qualification are outside this workflow.
 
-The automated suite uses original synthetic fixtures. Run `npm test -- src/studio/__tests__/maObjects.test.ts` to check the 400-fixture Nightfall rig, all 32 cue mappings, copied fields, event ordering, clock selection and rejected cases.
+The automated suite uses original synthetic fixtures. Run `npm test -- src/studio/__tests__/maObjects.test.ts src/studio/__tests__/maPair.test.ts` to check the 400-fixture Nightfall rig, all 32 cue mappings, copied fields, event ordering, clock selection and rejected cases.
 
 Additional manual file checks used these pinned external examples. No third-party show data is bundled here.
 
@@ -39,4 +52,4 @@ Additional manual file checks used these pinned external examples. No third-part
 | [Older marker conversion](https://github.com/edendolev1/Reaper_Markers_GrandMA3/blob/4933ca3a1a23efa9691ca241b4ad7e8e9574ec2e/venv/Example_timecode.xml) | Five destinations matched, four times changed, first-event origin retained. |
 | [Go+ example](https://github.com/bozi6/hello-world/blob/2ce55daa1b4f5f3ab8b72689527d05d9a9f8af7c/ma3_xmls_factory/orig/vivaldi_timecode.xml) | Declined timing edits because no explicit Goto destination qualified. |
 
-An independent XML reader checked the four edited copies against the original elements and attributes. Reopening the copies in Studio returned zero pending edits against the intended revisions. These checks do not establish native onPC re-import, console playback or venue readiness.
+An independent XML reader checked the four single-object copies against the original elements and attributes. A second test paired the TrigIT files. Both labels and both corresponding Goto names changed together. One Goto moved and the one-hour origin stayed fixed. A synthetic 400-fixture Nightfall exercise changed six cue labels and corresponding part and destination names alongside 31 revised times. The independent reader verified those fields and found all remaining element names and attributes unchanged. Reopening each pair in Studio returned zero pending edits against the intended revision. These checks do not establish native onPC re-import, console playback or venue readiness.

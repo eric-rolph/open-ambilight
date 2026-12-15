@@ -18,7 +18,7 @@ const limit = 16 * 1024 * 1024;
 type Label = { number: number; value: string; fields: Element[] };
 type Event = { field: Element; at: number; destination?: string };
 type Track = { name: string; count: number; events: Event[]; origin: number; end: number };
-type Parsed = { raw: string; warnings: string[] } & (
+type Parsed = { raw: string; object: Element; warnings: string[] } & (
   | { kind: 'sequence'; tracks: { name: string; count: number }[]; labels: Label[] }
   | { kind: 'timecode'; tracks: Track[] }
 );
@@ -55,6 +55,7 @@ function sequence(obj: Element, raw: string, warnings: string[]): Parsed {
     warnings.push('Preserved without matching · ' + skipped + ' fractional, unlabelled or unsupported cues.');
   return {
     kind: 'sequence',
+    object: obj,
     raw,
     warnings,
     labels,
@@ -186,10 +187,11 @@ function timecode(obj: Element, raw: string, warnings: string[]): Parsed {
         skipped +
         ' with unsupported clocks, ranges, commands or targets.',
     );
-  return { kind: 'timecode', raw, warnings, tracks };
+  return { kind: 'timecode', raw, object: obj, warnings, tracks };
 }
 
-function parse(bytes: Uint8Array): Parsed | undefined {
+/** @internal Shared by single-object exchange and the stricter paired XML reader. */
+export function parseMaObjectXml(bytes: Uint8Array): Parsed | undefined {
   if (!bytes.length || bytes.length > limit) fail('Use a non-empty XML export up to 16 MiB.');
   const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   if (!/<GMA3[\s/>]/.test(raw)) return;
@@ -217,7 +219,7 @@ function parse(bytes: Uint8Array): Parsed | undefined {
 }
 
 export function scanMaObjects(bytes: Uint8Array) {
-  const data = parse(bytes);
+  const data = parseMaObjectXml(bytes);
   if (!data) return;
   const tracks = data.tracks.map(({ name, count }) => ({ name, count }));
   const count =
@@ -228,7 +230,7 @@ export function scanMaObjects(bytes: Uint8Array) {
 }
 
 function match(show: Show, bytes: Uint8Array, track?: string) {
-  const data = parse(bytes) ?? fail('Choose a grandMA3 object XML.');
+  const data = parseMaObjectXml(bytes) ?? fail('Choose a grandMA3 object XML.');
   const index = track === undefined ? 0 : data.tracks.findIndex((t) => t.name === track);
   if (index < 0) fail('Choose a track from this file.');
   const warnings: string[] = [];
@@ -308,10 +310,8 @@ function escaped(name: string) {
     .replaceAll("'", '&apos;');
 }
 
-export function saveMaObjects(show: Show, bytes: Uint8Array, track?: string): Uint8Array {
-  validateCueStack(show);
-  const data = match(show, bytes, track);
-  const { raw } = data;
+/** @internal Limited to existing attribute values from parseMaObjectXml. */
+export function maXmlCopy(raw: string) {
   // xmldom reports the opening quote. Translate normalized line numbers
   // back to the source, retaining its BOM, line endings and entity spelling.
   const lines = [raw.startsWith('\uFEFF') ? 1 : 0];
@@ -332,43 +332,60 @@ export function saveMaObjects(show: Show, bytes: Uint8Array, track?: string): Ui
     if (projected > limit) fail('The edited XML exceeds the 16 MiB limit.');
     edits.push({ start, end, text });
   }
+  function finish() {
+    let cursor = 0;
+    const parts: string[] = [];
+    for (const edit of edits.sort((a, b) => a.start - b.start)) {
+      if (edit.start < cursor) fail('Overlapping XML edits.');
+      parts.push(raw.slice(cursor, edit.start), edit.text);
+      cursor = edit.end;
+    }
+    parts.push(raw.slice(cursor));
+    const out = new TextEncoder().encode(parts.join(''));
+    if (out.length > limit) fail('The edited XML exceeds the 16 MiB limit.');
+    return out;
+  }
+  return {
+    label(record: Label, name: string) {
+      if (name !== record.value) for (const field of record.fields) replace(field, 'Name', escaped(name));
+    },
+    destination(event: Event, name: string) {
+      if (name !== event.destination) replace(event.field, 'CueDestination', escaped(name));
+    },
+    timing(selected: Track, matches: Map<number, Event>, show: Show) {
+      const proposed = new Map<Event, number>();
+      const { events, origin, end } = selected;
+      for (const [i, event] of matches) {
+        const at = origin + Math.round(show.cues[i].time * 1000);
+        if (at > end) fail('A Studio cue exceeds the exported time range.');
+        if (at === event.at) continue;
+        if (i === 0 || (origin && event === events[0]))
+          fail('Choose a clock that aligns the first Studio cue at zero without moving the origin.');
+        proposed.set(event, at);
+        replace(event.field, 'Time', stamp(at, event.field.getAttribute('Time')!));
+      }
+      // Preserve event order and all existing ties, including skipped commands.
+      for (let i = 1; i < events.length; i++) {
+        const a = events[i - 1],
+          b = events[i];
+        const x = proposed.get(a) ?? a.at,
+          y = proposed.get(b) ?? b.at;
+        if (x > y || (x === y) !== (a.at === b.at))
+          fail('Moving a Goto would cross, split or collide with another command event.');
+      }
+    },
+    finish,
+  };
+}
+
+export function saveMaObjects(show: Show, bytes: Uint8Array, track?: string): Uint8Array {
+  validateCueStack(show);
+  const data = match(show, bytes, track);
+  const writer = maXmlCopy(data.raw);
   if (data.kind === 'sequence') {
-    for (const { number, value, fields } of data.records) {
-      const name = show.cues[number - 1].name;
-      if (name !== value) for (const field of fields) replace(field, 'Name', escaped(name));
-    }
-  } else {
-    const proposed = new Map<Event, number>();
-    const { events, origin, end } = data.selected;
-    for (const [i, event] of data.matches) {
-      const at = origin + Math.round(show.cues[i].time * 1000);
-      if (at > end) fail('A Studio cue exceeds the exported time range.');
-      if (at === event.at) continue;
-      if (i === 0 || (origin && event === events[0]))
-        fail('Choose a clock that aligns the first Studio cue at zero without moving the origin.');
-      proposed.set(event, at);
-      replace(event.field, 'Time', stamp(at, event.field.getAttribute('Time')!));
-    }
-    // Preserve event order and all existing ties, including skipped commands.
-    for (let i = 1; i < events.length; i++) {
-      const a = events[i - 1],
-        b = events[i];
-      const x = proposed.get(a) ?? a.at,
-        y = proposed.get(b) ?? b.at;
-      if (x > y || (x === y) !== (a.at === b.at))
-        fail('Moving a Goto would cross, split or collide with another command event.');
-    }
-  }
-  if (!edits.length) return new Uint8Array(bytes);
-  let cursor = 0;
-  const parts: string[] = [];
-  for (const edit of edits.sort((a, b) => a.start - b.start)) {
-    if (edit.start < cursor) fail('Overlapping XML edits.');
-    parts.push(raw.slice(cursor, edit.start), edit.text);
-    cursor = edit.end;
-  }
-  parts.push(raw.slice(cursor));
-  const out = new TextEncoder().encode(parts.join(''));
+    for (const record of data.records) writer.label(record, show.cues[record.number - 1].name);
+  } else writer.timing(data.selected, data.matches, show);
+  const out = writer.finish();
   const check = reviewMaObjects(show, out, track);
   if (check.changed || check.rows !== (data.kind === 'sequence' ? data.records.length : data.matches.size))
     fail('Copy verification failed.');
