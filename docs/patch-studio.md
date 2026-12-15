@@ -44,7 +44,7 @@ A 16-bit dimmer or additive red, green, blue or white channel uses two slots. Ch
 
 Use **Modes** to choose a fixture or import a GDTF or JSON profile. Check the channel list against the installed mode. **Compare with new modes** runs all three placement policies using the new channel widths. **Replace modes** mutes replacements by default and can repatch them with the current Route settings. Verify power, focus and movement before enabling fixtures.
 
-When a GDTF file contains both supported and unavailable modes, **Review GDTF import** lists the rejected modes and explains each problem. Choose **Cancel** to leave the current draft untouched, or **Open supported drafts** to inspect the available modes. The reader supports one DMX break with up to 512 slots. An **Off** slot sends zero. Check reserved channels, wheels, shutter settings and device-specific functions in the manufacturer’s map. Importing a profile does not connect to a fixture.
+When a GDTF file contains both supported and unavailable modes, **Review GDTF import** lists the rejected modes and explains each problem. Choose **Cancel** to leave the current draft untouched, or **Open supported drafts** to inspect the available modes. Each draft supports one DMX break with up to 512 slots. A standalone file can also supply [independent numbered breaks](gdtf-breaks.md) for separate review and addressing. An **Off** slot sends zero. Check reserved channels, wheels, shutter settings and device-specific functions in the manufacturer’s map. Importing a profile does not connect to a fixture.
 
 For a complete plot, see [MVR import checks](production-exchange.md#mvr-import-checks). A plot needs its exact named modes. Studio will stop if one of them is unavailable.
 

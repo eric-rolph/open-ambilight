@@ -7,8 +7,8 @@ import { DOMParser, onWarningStopParsing, type Element } from '@xmldom/xmldom';
 import { unzipSync } from 'fflate';
 import { gdtfOptics, incompatibleOptics } from './gdtfOptics';
 import { gdtfFrame } from './gdtfFrame';
-import { modeFidelity } from './fixtureFidelity';
-import type { Channel, ChannelRole, Personality } from './personalities';
+import { declarationBudget, modeFidelity } from './fixtureFidelity';
+import { validatePersonality, type Channel, type ChannelRole, type Personality } from './personalities';
 
 const MiB = 1024 * 1024;
 const MAX_MODES = 128;
@@ -240,16 +240,79 @@ function references(geometries: Element[], root: string, inspect: (el: Element, 
   return { groups, members };
 }
 
-function gdtfMode(fixture: Element, mode: Element, incompatible: ReadonlySet<string>): Personality {
+interface BreakDraft {
+  number: number;
+  count: number;
+  channels: Element[];
+}
+
+/** A DMXChannel's offsets are local to its break. For manual import only, split
+ * simple independent channels before resolving offsets. References and mode
+ * relationships can reassign breaks or bind a channel to a different address. */
+function physicalBreaks(mode: Element): BreakDraft[] | undefined {
+  const channels = children(child(mode, 'DMXChannels'), 'DMXChannel');
+  if (!channels.some((c) => !['', '1', 'Overwrite'].includes(attr(c, 'DMXBreak')))) return;
+  const byBreak = new Map<number, Element[]>();
+  for (const node of channels) {
+    const raw = node.hasAttribute('DMXBreak') ? attr(node, 'DMXBreak') : '1';
+    if (!/^[1-9]\d?$/.test(raw) || Number(raw) > 32)
+      throw Error('Use explicit DMX breaks 1–32 without Overwrite or geometry references.');
+    const key = Number(raw);
+    if (!byBreak.has(key)) byBreak.set(key, []);
+    byBreak.get(key)!.push(node);
+  }
+  if (children(mode, 'Relations').some((r) => children(r).length))
+    throw Error('DMX breaks with linked channels require the original fixture software.');
+  return Array.from({ length: byBreak.size }, (_, i) => {
+    const channels = byBreak.get(i + 1);
+    if (!channels) throw Error('Missing DMX break ' + (i + 1) + '. Supply consecutive breaks starting at 1.');
+    return { number: i + 1, count: byBreak.size, channels };
+  });
+}
+
+function checkSplitDevice(fixture: Element, mode: Element) {
+  const names = [attr(fixture, 'Name'), attr(fixture, 'LongName'), attr(mode, 'Name')];
+  if (names.some((name) => /(?:^|[^a-z])(?:laser|pyro|flame|hazer|fogger|smoke|sparkular|co2)/i.test(name)) ||
+      /^(?:laserworld|magicfx|explo|showven|galaxis)$/i.test(attr(fixture, 'Manufacturer').replace(/\s+/g, '')))
+    throw Error('Specialist effects cannot be split into ordinary lighting profiles.');
+}
+
+function gdtfMode(
+  fixture: Element, mode: Element, incompatible: ReadonlySet<string>, part?: BreakDraft,
+): Personality {
   const geometry = attr(mode, 'Geometry');
   const details = modeFidelity(fixture, geometry);
-  const { groups: refs, members } = references(children(child(fixture, 'Geometries')), geometry, details.geometry);
+  const inspect = (el: Element, instance: string) => {
+    if (part && el.localName === 'GeometryReference')
+      throw Error('Multiple DMX breaks with geometry references need a reviewed mapping.');
+    if (part && el.localName === 'Laser')
+      throw Error('Specialist effects cannot be split into ordinary lighting profiles.');
+    details.geometry(el, instance);
+  };
+  const { groups: refs, members } = references(children(child(fixture, 'Geometries')), geometry, inspect);
   const slots = new Map<number, Slot>();
-  const channels = children(child(mode, 'DMXChannels'), 'DMXChannel');
+  const channels = part?.channels ?? children(child(mode, 'DMXChannels'), 'DMXChannel');
   const optics = gdtfOptics(mode, channels, incompatible);
-  const framing = refs.has('Head') ? undefined : gdtfFrame(fixture, mode, channels, incompatible);
+  const framing = part || refs.has('Head') ? undefined : gdtfFrame(fixture, mode, channels, incompatible);
   for (const node of channels) {
     const offset = attr(node, 'Offset');
+    const target = attr(node, 'Geometry');
+    const logical = children(node, 'LogicalChannel');
+    if (part) {
+      if (target && target !== geometry && !members.has(target))
+        throw Error('Unresolved geometry “' + label(target, 'unnamed') + '” on DMX break ' + part.number + '.');
+      for (const channel of logical) {
+        if (attr(channel, 'Master') && attr(channel, 'Master') !== 'None')
+          throw Error('A master-dependent channel cannot be split across independent DMX breaks.');
+        for (const item of [channel, ...children(channel, 'ChannelFunction')]) {
+          if (attr(item, 'ModeMaster'))
+            throw Error('A mode-dependent function cannot be split across independent DMX breaks.');
+          if (/^(?:laser|pyro|flame|haze|fog|smoke|sparkular|co2)/i.test(attr(item, 'Attribute')))
+            throw Error('Specialist effects cannot be split into ordinary lighting profiles.');
+        }
+      }
+    }
+    if (part || (offset && offset !== 'None')) checkGdtfOutput(logical);
     if (!offset || offset === 'None') {
       // A virtual channel describes the geometry, without one physical
       // address per instance. Store its definition once, even on a video wall.
@@ -258,17 +321,14 @@ function gdtfMode(fixture: Element, mode: Element, incompatible: ReadonlySet<str
     }
     const offsets = offset.split(',').map((n) => (/^\d+$/.test(n.trim()) ? Number(n.trim()) : NaN));
     if (offsets.length > 4 || !offsets.every(validCount)) throw Error('Invalid channel offset.');
-    const target = attr(node, 'Geometry');
     if (members.size && target && !members.has(target))
       throw Error(
         'Channel ' + offset + ' references an unknown geometry “' + label(target, 'unnamed') + '”.',
       );
     const instances = refs.get(target);
     const address = attr(node, 'DMXBreak') || '1';
-    if (address !== '1' && !(address === 'Overwrite' && instances))
+    if (address !== String(part?.number ?? 1) && !(address === 'Overwrite' && instances))
       throw Error('Multiple DMX breaks or unresolved geometry reference.');
-    const logical = children(node, 'LogicalChannel');
-    checkGdtfOutput(logical);
     const functions = children(logical[0], 'ChannelFunction');
     const attribute = attr(logical[0], 'Attribute') || attr(functions[0], 'Attribute');
     const fn = functions[0];
@@ -307,10 +367,11 @@ function gdtfMode(fixture: Element, mode: Element, incompatible: ReadonlySet<str
       });
     }
   }
+  const suffix = part ? ' · Break ' + part.number + ' of ' + part.count : '';
   const profile = draft(
     label(attr(fixture, 'Manufacturer'), 'Unknown'),
     label(attr(fixture, 'Name') || attr(fixture, 'LongName'), 'GDTF fixture'),
-    label(attr(mode, 'Name'), 'DMX mode'),
+    label(attr(mode, 'Name'), 'DMX mode').slice(0, 128 - suffix.length) + suffix,
     Array.from({ length: Math.max(0, ...slots.keys()) }, (_, i) => slots.get(i + 1) ?? blank()),
   );
   profile.fidelity = details.finish(profile.channels.length);
@@ -322,9 +383,16 @@ export interface GdtfMode {
   profile?: Personality;
   error?: string;
 }
+interface ImportMode extends GdtfMode {
+  breaks?: Personality[];
+}
 /** Report every declared mode, including unusable ones. MVR must resolve
  * an exact mode name rather than picking the first usable fallback. */
 export function readGdtfModes(bytes: Uint8Array, budget?: { remaining: number }): GdtfMode[] {
+  return parseGdtfModes(bytes, false, budget);
+}
+
+function parseGdtfModes(bytes: Uint8Array, split: boolean, budget?: { remaining: number }): ImportMode[] {
   if (bytes.length > 128 * MiB) throw Error('The GDTF file exceeds 128 MiB.');
   let found = false;
   const xml = unzipSync(bytes, {
@@ -359,11 +427,29 @@ export function readGdtfModes(bytes: Uint8Array, budget?: { remaining: number })
   const incompatible = incompatibleOptics(fixture);
   const modes = children(child(fixture, 'DMXModes'), 'DMXMode');
   if (!modes.length || modes.length > MAX_MODES) throw Error('Choose a fixture file with 1–128 modes.');
+  const reserve = declarationBudget();
+  let remainingParts = 256;
   return modes.map((mode) => {
     const name = attr(mode, 'Name');
     try {
       if (!name || name.length > 128) throw Error('Supply a DMX mode name of 1–128 characters.');
       if (children(mode, 'DMXChannels').length !== 1) throw Error('Expected one channel list.');
+      const parts = split ? physicalBreaks(mode) : undefined;
+      if (parts) {
+        checkSplitDevice(fixture, mode);
+        if ((remainingParts -= parts.length) < 0) throw Error('Limit split profiles to 256 breaks per file.');
+        const breaks = parts.map((part) => {
+          try {
+            const result = gdtfMode(fixture, mode, incompatible, part);
+            validatePersonality(result);
+            reserve(result.fidelity);
+            return result;
+          } catch (error) {
+            throw Error('Break ' + part.number + ' · ' + (error instanceof Error ? error.message : 'Invalid mode.'));
+          }
+        });
+        return { name, breaks };
+      }
       return { name, profile: gdtfMode(fixture, mode, incompatible) };
     } catch (err) {
       return { name, error: err instanceof Error ? err.message : 'Unsupported fixture mode.' };
@@ -372,13 +458,15 @@ export function readGdtfModes(bytes: Uint8Array, budget?: { remaining: number })
 }
 
 export function importGdtf(bytes: Uint8Array, skipped?: string[]): Personality[] {
-  const modes = readGdtfModes(bytes);
+  const modes = parseGdtfModes(bytes, true);
   const failures = modes.flatMap((m, i) =>
     m.error ? [label(m.name, 'Mode ' + (i + 1)) + ' · ' + m.error] : [],
   );
-  const drafts = modes.flatMap((m) => (m.profile ? [m.profile] : []));
+  const drafts = modes.flatMap((m) => m.breaks ?? (m.profile ? [m.profile] : []));
   if (!drafts.length) throw Error('No supported single-universe modes. ' + failures.slice(0, 3).join(' '));
-  if (new Set(drafts.map((p) => p.mode)).size !== drafts.length)
+  const supported = modes.filter((m) => !m.error);
+  if (new Set(drafts.map((p) => p.mode)).size !== drafts.length ||
+      new Set(supported.map((m) => m.name)).size !== supported.length)
     throw Error('Duplicate DMX mode names. Give every supported mode a unique name.');
   skipped?.push(...failures);
   return drafts;
