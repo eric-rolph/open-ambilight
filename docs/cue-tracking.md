@@ -11,6 +11,20 @@
 
 You can also open **Cue tracking** from a fixture inspector. Search by number or name. **With moves** limits the fixture menu to those with stored instructions. A lilac value is stored on that row. A teal arrow points to the source cue. A lock marks a value protected from assistant edits.
 
+## Work with a fixture
+
+The rehearsal copy patches a Rivale Profile in 42-channel mode at fixture 1. In **Position** watch pan narrow from 36° to 18° at Q02, then return at Q03. **Beam** narrows zoom from 26° to 8° for the same cue. Move either axis independently. The editor limits travel to the supported range of the selected fixture and Studio’s simulation. A quarter-turned motorized bar still uses its local **Tilt** control.
+
+| Bank | What changes |
+| --- | --- |
+| Light | Fixture level and RGB color supply defaults across the fixture. |
+| Position | Absolute pan and tilt in degrees. Releasing one axis leaves the other intact. |
+| Beam | Mapped zoom and six preview patterns, including open. Artwork is simulated and never selects a DMX wheel. |
+| Wheels | Explicit stationary positions from the selected factory chart. Slot 0 opens that wheel. Release returns to its patch setting. This affects DMX when output is connected. |
+| Emitters | Choose a one-based cell. Its own level and color take precedence over that stack’s fixture defaults. Release the cell field to inherit the parent. A dimmer-only cell offers level control. |
+
+The supported fixed wheels are Rivale 42/65, Proteus Lucius 43/68 and VL3600 49/54. The two VL3600 modes also expose indexed wheel selection. The gobo timing window switches positions discretely at halfway. It never sweeps through neighboring channel values. Changing the fixture mode requires revisiting any stored wheel moves. Studio does not simulate the exact physical artwork or command arbitrary rotation speeds.
+
 ## Choose how far an edit travels
 
 | Operation | What happens to this attribute on this fixture |
@@ -36,7 +50,7 @@ cue 4 fixture 2 color release
 With the local launcher and a model configured, try “Cue 2 only, set fixture 2 to 70%.” Review the proposed command and output before applying. Direct commands work without a model.
 
 - New operator moves default to **Protect from AI edits**. To unlock a carried instruction, jump to its source cue and clear the checkbox there. To protect only a later portion, store a block there. An assistant move can be protected without changing its recorded author.
-- A proposed edit to the current show cannot replace a protected instruction or shorten or extend its interval. The level and color are checked separately. A protected release preserves the decision to follow the layers. The layers themselves can still change.
+- A proposed edit to the current show cannot replace a protected instruction or shorten or extend its interval. Studio checks each lane separately, including playback steps. A protected release preserves the decision to follow the underlying look. The underlying look can still change.
 - While any instruction is protected, **Show Director** runs as a disconnected preview. **Keep cues** checks the generated boundaries and instructions. Director matches stable cue IDs first, then exact or unambiguous time matches within 10 ms. An unresolved boundary stops the save. Keep the existing timings or revise the conflicting instruction.
 - These locks apply to tracked programming in the existing score. A human can edit it, clear it, or deliberately replace the project. Export a show file before replacing a show.
 
@@ -44,7 +58,20 @@ With the local launcher and a model configured, try “Cue 2 only, set fixture 2
 
 The grid describes the main cue list before crossfades and masters. Level sets the peak RGB component on **every cell** of the chosen fixture. A nonzero value can light previously dark cells, including cells outside the current layer selection. They use white unless a color is tracked. Color preserves the peak of each cell, so it cannot light a dark fixture by itself. Use **0%** for darkness. Check the result on a moving image or a patterned strip before applying a fixture-wide override.
 
-The renderer resolves each side of a transition independently. Seek, GO, and the local player use the same instructions. Enabled state, solo, the fixture profile, other playbacks, later effects, masters and blackout can affect the final result. The trace currently covers **fixture level and RGB color on the main cue list**. Position, zoom, gobo, individual emitters, independent executor ownership and console-style Assert remain separate work.
+The renderer resolves each side of a transition independently. Seek, GO, and the local player use the same instructions. Enabled state, solo, the fixture profile, other playbacks, later effects, masters and blackout can affect the final result. Inspect competing sources under [Live → Track](live-playbacks.md#track-individual-attributes).
+
+Use these examples one at a time on unprotected fixtures with the required controls. The fourth command calls a physical fixed wheel on a supported profile. The last command requires a tracked playback with at least two steps.
+
+```text
+cue 2 fixture 1 pan -15 only
+cue 2 fixture 1 zoom 18 track
+cue 2 fixture 1 gobo dots only
+cue 2 fixture 1 fixedgobo 1 only
+cue 2 fixture 2 cell 3 color #0000ff track
+executor 1 step 2 fixture 1 tilt 12 only
+```
+
+For a repeatable model test, see [AI tracking check](ai-tracking-check.md). For the full show and local packet tests, see [rehearsal evidence](tracking-verification.md).
 
 A show file stores sparse `tracking` entries keyed by fixture ID on each cue. A missing attribute inherits its previous source. A stored `null` returns control to layers. Rig transfers remap fixture IDs. Review the transferred show against the actual patch before use.
 

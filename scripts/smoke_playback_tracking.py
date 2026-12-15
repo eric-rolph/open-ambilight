@@ -11,6 +11,8 @@ with sync_playwright() as pw:
     page.set_default_timeout(10000)
     errors = []
     page.on("pageerror", lambda e: errors.append(e.stack))
+    page.route("https://static.cloudflareinsights.com/**", lambda r: r.abort())
+    page.on("request", lambda r: errors.append(r.url) if r.method == "POST" else None)
     page.on("dialog", lambda d: d.accept())
     page.goto(base + "?show=desk&at=41", timeout=30000)
     q = page.locator

@@ -10,6 +10,9 @@ with sync_playwright() as pw:
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("request", lambda r: errors.append(r.url) if r.method == "POST" else None)
+    # Prevent the public site's optional analytics from loading in this
+    # disconnected test. Keep failing on any POST issued by Studio.
+    page.route("https://static.cloudflareinsights.com/**", lambda r: r.abort())
     page.goto(base + "?show=nightfall&mix=stems&at=116.2", wait_until="domcontentloaded")
     page.click('[data-act="conduct"]')
     expect(page.locator("#study-summary")).to_contain_text("HTDemucs")

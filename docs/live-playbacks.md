@@ -35,6 +35,17 @@ Click a slot name to edit it. An empty slot captures the current cue and tempora
 
 **Manual GO** waits for the next command. **Loop** repeats the sequence. **One shot** plays it once, then releases. Automatic steps last ⅛–64 beats at show tempo. Step fades are limited to the length of an automatic step. Fade in and fade out control the whole playback. **Exclusive** groups 1–8 release the other members on GO, including members on other pages. Zero allows layering.
 
+### Track individual attributes
+
+1. Open the [Nightfall Live desk](https://eric-rolph.github.io/open-ambilight/?show=desk&at=41). In disconnected rehearsal, choose **Track** next to a stored playback. Use slots 1 and 3 for the exercise. Slots 1 and 2 share an exclusive group and would release each other.
+2. Choose **Program moves**. On fixture 1, set a level in S01 and apply. The priority badge replaces **Track**. The original snapshots remain stored. Only tracked moves play on that slot. The name button edits stack order, step fades, launch settings and exclusivity. Added steps begin without moves.
+3. Store a different level on slot 3 with the same priority. Press **GO** on 1, then 3. Open either priority badge to inspect claims across pages. **Refresh** takes another sample. Fades and faders can reveal lower sources. The inspector shows the first 300 claims in fixture order and ranks competing claims within each fixture.
+4. Press **Assert** on 1 to reclaim its tracked values without advancing. Stop 1 to reveal 3, then stop 3 to return to the underlying stage. **Restore snapshots** removes that slot’s moves after confirmation. Remove recorded Assert events for that playback before restoring.
+
+Priorities run from 0 to 100. Higher values win. At equal priority the last move on each attribute wins. Carried values and unchanged blocks keep their original precedence. A cue-only restore is a move. **Assert** acts on the whole active playback and can be recorded and replayed. Unprogrammed attributes remain transparent. A released cell can fall back to its own fixture default. Tracked moves sit above the snapshot mix and below manual pickups and output gates. The main list remains the base. A later main-list GO does not steal a tracked playback’s attributes.
+
+### Snapshot mixing
+
 | Mix | Result on each addressed color channel |
 | --- | --- |
 | Highest (HTP) | Keep the brighter of the existing channel and the faded playback. |
@@ -71,4 +82,4 @@ Open **MIDI input**, select a device and channel, then choose **Use playback con
 
 Editing, recording and replay require disconnected output. Applying a plan or opening a package never starts playback. Manually launched playbacks can affect the normal lighting stream when the operator has already connected an output. Playback slots contain lighting looks only. They cannot fire special effects. Effects clips remain in the visualizer.
 
-The desk uses independent cue snapshots. It lacks shared sequence pools, console-native show exchange, synchronized backup desks, per-attribute tracking and automated failover. Before any venue use, verify fixture personalities, mechanical limits, clocks, transport and network performance on the actual equipment. Keep the established console and a recovery plan available.
+The desk supports independent cue snapshots and tracked playbacks. Shared sequence pools, console-native show exchange, synchronized backup desks and automated failover remain outside the tested workflow. Before any venue use, verify fixture personalities, mechanical limits, clocks, transport and network performance on the actual equipment. Keep the established console and a recovery plan available.
