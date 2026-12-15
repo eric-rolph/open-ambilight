@@ -102,7 +102,8 @@ export class DemoWall {
     return this.overlay ?? show;
   }
   private raster?: Frame['rgb'];
-  attach(show: Show, t: number, flashes: boolean, edit?: Score, output?: DeskFrame) {
+  attach(show: Show, t: number, flashes: boolean, edit?: Score, output?: DeskFrame,
+    process?: (frame: Frame) => Frame) {
     this.overlay = undefined;
     const track = demoTrack(show);
     if (!track || !(t >= 0 && t < show.duration) || !show.master || !show.levels.center) return;
@@ -200,9 +201,11 @@ export class DemoWall {
       frame.photo = undefined;
     }
     if (!flashes) frame.photo = undefined;
+    // Native pixels have already passed through the stage preview. Only process a procedural frame once.
+    const display = !native && process ? process(frame) : frame;
     this.stage.gpu.surface = (gl, camera, w, h) => {
       this.display ??= new Display(gl, true);
-      this.display.draw(frame, camera, w, h, show.venue, arena);
+      this.display.draw(display, camera, w, h, show.venue, arena);
     };
   }
   detach() {

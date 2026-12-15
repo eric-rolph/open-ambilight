@@ -231,8 +231,13 @@ main { grid-template-columns:minmax(0,1fr) clamp(340px,27vw,408px) }
 #scenes { overflow:hidden; gap:0 }
 #scenes button { border:none; box-shadow:inset -1px 0 #17181d }
 #scenes button[aria-pressed=true], #scenes button:hover { box-shadow:inset 0 0 0 2px var(--accent) }
-.tabs { gap:3px; padding-inline:10px }
-.tabs button { padding-inline:5px; gap:5px; font-size:12px }
+.tabs { gap:1px; padding-inline:5px }
+.tabs button { padding-inline:3px; gap:4px; font-size:12px }
+aside { container-type:inline-size }
+@container (max-width:330px) {
+  .tabs button { font-size:11px; padding-inline:2px }
+  #directTab svg { display:none }
+}
 #directPanel .bar { min-height:46px; gap:5px }
 #directPanel button { font-size:12px; min-height:30px; gap:6px }
 .brief>* { flex:1; min-width:0; min-height:34px }

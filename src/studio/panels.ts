@@ -348,7 +348,7 @@ export function live(
     left: `<div class="bar"><h2>${icon('ListVideo')}Playback</h2>${btn('preflight', 'Check', 'Show check', 'Show check', 'revise')}</div><div class="props"><div class="row">
     ${btn('back', 'SkipBack', '', 'Previous cue', 'box')}${btn('next', 'Play', 'Go', 'Go to next cue', 'primary go')}</div>
     ${btn('stackStart', 'ListVideo', 'Cue stack', 'Wait for GO or use automatic triggers', 'box')}${field('Launch cues', select('launch', launchModes, launch, 'Launch cues'))}<small>GO holds a cue. Use Follow to resume timed playback.</small><button class="box" id="pb-view" data-act="playbackToggle">Show timeline</button><div class="pads">${pads}</div></div><div class="props" id="busk">${busk(s, looks)}</div>`,
-    right: `<div class="bar"><h2>${icon('SlidersHorizontal')}Group levels</h2>${btn('resetLevels', 'RotateCcw', '', 'Reset group levels')}</div><div class="props">${faders}</div>
+    right: `<div class="bar"><h2>${icon('SlidersHorizontal')}Group levels</h2>${btn('resetLevels', 'RotateCcw', '', 'Reset group levels')}</div><div class="props">${btn('signals', 'AudioWaveform', 'Signals', 'Preview touch, MIDI, OSC and music routes', 'box')}${faders}</div>
       <div class="props">${btn('palettes', 'Layers', 'Shared palettes', 'Shared palettes (P)', 'box')}<h3>${icon('Music2')}Now playing</h3><strong id="liveCue"></strong><p id="liveNotes"></p>
       ${btn('media', 'Clapperboard', 'Pixel mapping', 'Video or image overlay', 'box')}
       ${btn('monitor', 'Monitor', 'Cue monitor', 'Open a second window for operators', 'box')}

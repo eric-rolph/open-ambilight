@@ -1,0 +1,350 @@
+/* Keep the stage visible. Signal colors follow the source and the shaped value. */
+.sig {
+  --s-in: #68e3cc;
+  --s-out: #bba4ff;
+  --s-sub: #b4b7c9;
+  --s-edge: #373945;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 14px 22px;
+  font: inherit;
+  color: #eff0f6;
+  font-size: 12px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.sig [hidden],
+.sig p:empty {
+  display: none !important;
+}
+.sig > *,
+.sig button,
+.sig input,
+.sig select,
+.sig label {
+  min-width: 0;
+}
+.sig .sig-top,
+.sig .sig-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sig .sig-top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel);
+  padding: 11px 0;
+  border-bottom: 1px solid var(--s-edge);
+}
+.sig-top strong {
+  font-size: 15px;
+}
+.sig-top span,
+.sig small,
+.sig p,
+.sig label {
+  font-size: 11px;
+  color: var(--s-sub);
+}
+.sig .sig-top span {
+  color: var(--s-in);
+  margin-right: auto;
+}
+.sig .sig-tools > select {
+  flex: 1;
+}
+.sig button,
+.sig select,
+.sig input[type='number'] {
+  background: #272933;
+  color: #ecedf6;
+  border: 1px solid #3a3e4b;
+  border-radius: 5px;
+  display: block;
+  min-height: 30px;
+  font: inherit;
+  line-height: 1.2;
+  padding: 5px 8px;
+}
+.sig button {
+  font-weight: 540;
+}
+.sig select {
+  appearance: auto;
+  padding: 4px;
+}
+.sig button:hover,
+.sig select:hover {
+  background: #343747;
+}
+.sig button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.sig button:focus-visible,
+.sig #sig-pad:focus-visible,
+.sig input:focus-visible,
+.sig select:focus-visible,
+.sig summary:focus-visible,
+.sig a:focus-visible {
+  outline: 2px solid var(--s-in);
+  outline-offset: 1px;
+}
+.sig button:is(#sig-undo, #sig-redo, #sig-close) {
+  font-size: 18px;
+  line-height: 1;
+  min-width: 31px;
+  padding: 4px;
+}
+.sig button#sig-add,
+.sig-tools > a:last-child {
+  margin-left: auto;
+}
+.sig #sig-bypass[aria-pressed='true'] {
+  background: #635326;
+  color: #fff1ac;
+}
+.sig #sig-pad {
+  position: relative;
+  aspect-ratio: 2.25;
+  overflow: hidden;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+  border-radius: 6px;
+  border: 1px solid #525669;
+  --x: 50%;
+  --y: 50%;
+  background:
+    linear-gradient(90deg, #ffffff14 1px, transparent 1px) 50% 50%/12.5% 25%,
+    linear-gradient(0deg, #ffffff14 1px, transparent 1px) 50% 50%/12.5% 25%,
+    linear-gradient(0deg, #0c101bfa, #0c101b38),
+    linear-gradient(90deg, #2c88a8, #7463da 54%, #d2568c);
+}
+.sig #sig-pad:before,
+.sig #sig-pad:after {
+  content: '';
+  position: absolute;
+  background: #d8edff82;
+}
+.sig #sig-pad:before {
+  left: var(--x);
+  width: 1px;
+  height: 100%;
+  top: 0;
+}
+.sig #sig-pad:after {
+  top: var(--y);
+  height: 1px;
+  width: 100%;
+  left: 0;
+}
+.sig-orb {
+  position: absolute;
+  top: var(--y);
+  left: var(--x);
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px solid white;
+  background: #12131e;
+  z-index: 1;
+  box-shadow: 0 0 0 6px #f8ffff20;
+}
+.held .sig-orb {
+  background: white;
+  box-shadow: 0 0 15px 7px #c3fbff75;
+}
+.sig #sig-pad span {
+  position: absolute;
+  bottom: 6px;
+  font-size: 11px;
+  z-index: 1;
+  text-shadow: 0 1px 3px #111;
+}
+#sig-xy {
+  left: 9px;
+}
+#sig-axes {
+  right: 9px;
+  color: var(--s-sub);
+}
+.sig #sig-list {
+  display: grid;
+  gap: 3px;
+}
+.sig .sig-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  background: #15161c;
+  border-radius: 5px;
+}
+.sig .sig-line.chosen {
+  border-color: #8983b8;
+  background: #272535;
+}
+.sig .sig-line input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--s-out);
+  margin: 0;
+}
+.sig .sig-line button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  padding: 6px 2px;
+  min-height: 32px;
+  gap: 6px;
+  background: none;
+  border: none;
+}
+.sig-line span:first-child,
+.sig-scope span:first-child {
+  color: var(--s-in);
+}
+.sig-line span:last-child,
+.sig-scope span:last-child {
+  color: var(--s-out);
+}
+.sig-line:has(:not(:checked)[type='checkbox']) button,
+.sig-muted :is(#sig-list, #sig-pad) {
+  opacity: 0.52;
+}
+.sig-line i {
+  flex: 1;
+  position: relative;
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    #68e3cc 0%,
+    #bba4ff calc(100% * var(--read, 0)),
+    #585769 calc(100% * var(--read, 0))
+  );
+}
+.sig-line i:after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: -2px;
+  width: 6px;
+  height: 6px;
+  background: var(--s-out);
+  border-radius: 50%;
+}
+.sig-line.silent i:after {
+  background: #77798b;
+}
+.sig-scope {
+  padding: 5px 8px;
+  background: #10111a;
+  border-radius: 5px;
+}
+.sig .sig-scope canvas {
+  display: block;
+  position: static;
+  width: 100%;
+  height: 46px;
+  pointer-events: none;
+  background: linear-gradient(#343344 1px, transparent 1px) 50% 50% / 100% 50%;
+}
+.sig-scope div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+.sig .sig-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+}
+.sig .sig-grid label {
+  display: grid;
+  gap: 3px;
+  align-items: center;
+}
+.sig .sig-grid :is(input, select) {
+  width: 100%;
+  font-size: 12px;
+}
+.sig .sig-grid input {
+  cursor: text;
+}
+.sig :is(#sig-remove, #sig-learn) {
+  width: 100%;
+}
+.sig #sig-learn {
+  margin-top: 8px;
+}
+.sig p {
+  margin: 7px 0 0;
+  line-height: 1.45;
+}
+.sig details {
+  padding: 9px 0;
+  border-block: 1px solid var(--s-edge);
+}
+.sig details .sig-tools,
+.sig #sig-port {
+  margin-top: 8px;
+}
+.sig details.sig-scale {
+  margin-top: 8px;
+  color: var(--s-sub);
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.sig .sig-scale .sig-grid {
+  margin-top: 6px;
+}
+.sig details button {
+  flex-shrink: 0;
+}
+.sig summary {
+  cursor: pointer;
+  font-weight: 580;
+  font-size: 12px;
+}
+.sig a {
+  display: inline;
+  color: var(--s-in);
+  font-size: 11px;
+}
+.sig #sig-status {
+  color: #ffe2a0;
+}
+#studio:has(.sig) #right > :not(.sig) {
+  display: none;
+}
+#studio:has(.sig) #right {
+  scrollbar-gutter: stable;
+}
+#studio:has(.sig) #right .sig {
+  display: grid;
+}
+#studio:has(.sig) #sig-close {
+  background: none;
+  border: none;
+}
+@media (min-width: 970px) {
+  #studio:has(.sig) {
+    --right: clamp(300px, 23vw, 365px);
+  }
+}
+@media (pointer: coarse) {
+  .sig button,
+  .sig select,
+  .sig input[type='number'],
+  .sig .sig-line button {
+    min-height: 36px;
+  }
+}

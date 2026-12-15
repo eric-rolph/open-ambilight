@@ -1,4 +1,6 @@
 import './style.css';
+import { Signals } from '../interaction/panel';
+import { wallPreview, preset as signalPreset } from '../interaction/routes';
 import {
   createElement,
   Volume2,
@@ -117,6 +119,9 @@ function run(gl: WebGL2RenderingContext) {
     stageView = false,
     pending = 0;
   let work = false;
+  let signals: Signals | undefined;
+  let signalsBypassed = false;
+  let routes = signalPreset(0, 'wall');
   let flat = new Display(gl),
     surface: Display | undefined,
     current: Frame;
@@ -207,6 +212,9 @@ function run(gl: WebGL2RenderingContext) {
       blend,
       fit,
     };
+    const [kick, bass, melody] = current.stems;
+    const signal = signals?.tick(now, { kick, bass, melody });
+    if (signal?.set.length) current = wallPreview(current, signal.set);
     const age = Math.max(0, (now - manual) / 1000);
     if (current.photo?.seed !== suppress) suppress = -1;
     if (!enabled || cut || work) current.photo = undefined;
@@ -255,7 +263,7 @@ function run(gl: WebGL2RenderingContext) {
         message('3D unavailable. Showing the wall feed.');
       }
     } else flat.draw(current);
-    if (!song.paused || deck.live || age < 0.55) invalidate();
+    if (!song.paused || deck.live || age < 0.55 || signal?.listen) invalidate();
   }
   function workLight(enabled: boolean) {
     work = enabled;
@@ -760,12 +768,22 @@ function run(gl: WebGL2RenderingContext) {
     edit(() => {
       score.blend = select('composite').selectedIndex;
     });
-  const tabs = ['direct', 'looks', 'sources', 'flash'];
+  const tabs = ['direct', 'looks', 'sources', 'flash', 'signals'];
   for (const id of tabs)
     el(id + 'Tab').onclick = () => {
       for (const other of tabs) {
         pressed(el(other + 'Tab'), id === other);
         el(other + 'Panel').hidden = other !== id;
+      }
+      if (id === 'signals' && !signals) {
+        signals = new Signals('wall', invalidate, () => el('looksTab').click(), routes, ['all'], signalsBypassed);
+        signals.mount(el('signalsPanel'));
+      } else if (id !== 'signals' && signals) {
+        routes = signals.lanes();
+        signalsBypassed = signals.bypassed;
+        signals.dispose();
+        signals = undefined;
+        invalidate();
       }
       document.querySelector('aside')!.scrollTop = 0;
       if (id === 'direct') refresh();
@@ -931,6 +949,9 @@ function run(gl: WebGL2RenderingContext) {
     localURL = file ? URL.createObjectURL(file) : '';
     song.src = localURL || track;
     music = next;
+    if (signals) el('looksTab').click();
+    signalsBypassed = false;
+    routes = signalPreset(0, 'wall');
     session = nextSession;
     ({ score, length } = session);
     show = stageShow;
@@ -1003,6 +1024,7 @@ function run(gl: WebGL2RenderingContext) {
     select('pacing').value = 'fast';
     generate();
   }
+  if (params.get('panel') === 'signals') el('signalsTab').click();
   if (params.get('panel') === 'looks') el('looksTab').click();
   if (params.get('panel') === 'sources') el('sourcesTab').click();
   if (params.get('panel') === 'flashes') el('flashTab').click();

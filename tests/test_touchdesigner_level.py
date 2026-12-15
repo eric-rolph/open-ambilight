@@ -1,7 +1,6 @@
 """Exercise the downloadable Execute DAT with operator doubles and the Studio OSC monitor."""
-import importlib.util
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 import unittest
 
 from scripts import show_protocols as wire
@@ -20,9 +19,9 @@ class Value:
 
 class PreviewLevel(unittest.TestCase):
     def setUp(self):
-        spec = importlib.util.spec_from_file_location("td_level", SCRIPT)
-        self.dat = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.dat)
+        # Load the DAT as text so tests leave no Python bytecode in public downloads.
+        self.dat = ModuleType("td_level")
+        exec(compile(SCRIPT.read_bytes(), str(SCRIPT), "exec"), self.dat.__dict__)
         self.now = 0
         self.dat.monotonic = lambda: self.now
         self.level = Value(0.25)

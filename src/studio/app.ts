@@ -22,6 +22,9 @@ import { openChangeBook } from './changeBookPanel';
 import { editedColor, keepLayerColor } from './arcColor';
 import '@fontsource-variable/inter';
 import './studio.css';
+import { Signals } from '../interaction/panel';
+import { LightPreview, preset as signalPreset, wallPreview } from '../interaction/routes';
+import { roles as signalGroups } from './stageGroups';
 import './director.css';
 import { StackCapture } from './stackCapture';
 import { CueStack, nextRecall, type Recall } from './cueStack';
@@ -685,7 +688,37 @@ function failed(e: unknown) {
 function notLive() {
   if (locked()) throw Error('Disconnect the output before changing the rig or replacing the show.');
 }
+let signals: Signals | undefined;
+let signalsBypassed = false;
+let signalRoutes = signalPreset(0, 'stage');
+let lightPreview = new LightPreview();
+function leaveSignals() {
+  if (!signals) return;
+  signalRoutes = signals.lanes();
+  signalsBypassed = signals.bypassed;
+  signals.dispose();
+  signals = undefined;
+  lightPreview = new LightPreview();
+  dirty = true;
+}
+function openSignals() {
+  if (locked() || playbacks.rehearsing || run || calls.recording || auditionPlan || midiDevices.size || chase || msc)
+    throw Error('Stop the output, other inputs and rehearsals before opening Signals.');
+  if (mode !== 'live') switchMode('live');
+  leaveSignals();
+  const side = byId('right');
+  signals = new Signals('stage', () => { dirty = true; }, () => {
+    leaveSignals();
+    side.scrollTop = 0;
+  }, signalRoutes, ['all', ...signalGroups.filter(role => s.fixtures.some(f => f.group === role))], signalsBypassed);
+  signals.mount(side);
+  side.scrollTop = 0;
+  if (innerWidth <= 860) root.dataset.drawer = 'right';
+}
 function resetScene() {
+  leaveSignals();
+  signalsBypassed = false;
+  signalRoutes = signalPreset(0, 'stage');
   concertCamera = false;
   seats.hide();
   if (scene.house) scene.reset();
@@ -877,6 +910,7 @@ function inspectors() {
       stackView();
     }
     byId('right').innerHTML = right;
+    signals?.mount(byId('right'));
     playbacks.updateToggle();
     liveText();
   }
@@ -943,6 +977,7 @@ function status() {
     <div class="row">${media.active ? btn('media', 'Clapperboard', 'Media', 'Pixel mapping', 'active') : ''}<span id="sync"></span><span id="saving">${run ? 'Temporary set controls' : history.saved ? (example ? 'Example autosave' : 'Local autosave') : 'Save failed'}</span>${btn('files', 'FileText', 'Paperwork', 'Import, export and print')}</div>`;
 }
 function render() {
+  if (signals && mode !== 'live') leaveSignals();
   layerIndex = clamp(layerIndex, 0, cue().layers.length - 1);
   root.dataset.mode = mode;
   root.classList.toggle('expanded', expanded);
@@ -968,6 +1003,7 @@ function switchMode(next: typeof mode) {
   graphics.close();
   if (next !== mode) {
     if (mode === 'live') {
+      leaveSignals();
       exitStack();
       playbacks.leave();
       stopMidi();
@@ -1482,6 +1518,7 @@ async function previewConsole() {
   }
 }
 async function connect(verified = false) {
+  if (signals) throw Error('Close the Signals preview before connecting lighting output.');
   if (director) {
     const reason = directorPreviewReason(s.cues);
     if (reason) throw Error(reason);
@@ -3549,9 +3586,13 @@ async function act(action: string) {
       return disconnect();
     case 'black':
       return performBlackout();
+    case 'signals':
+      return openSignals();
     case 'ltc':
+      if (signals) throw Error('Close the Signals preview first.');
       return ltc();
     case 'midi':
+      if (signals) throw Error('Close the Signals preview first.');
       return midi();
     case 'chase':
     case 'locate':
@@ -4671,6 +4712,11 @@ function tick(now: number) {
     assistantStage(now, t);
     return;
   }
+  if (signals && (locked() || run || calls.recording || playbacks.rehearsing || chase || msc || mode !== 'live'))
+    leaveSignals();
+  const signal = signals?.tick(now, analysis.active ? {
+    kick: analysis.kickOnset, bass: analysis.bass, melody: analysis.mid,
+  } : undefined);
   const executors = mode === 'live' && !deskInput.active ? playbacks.frame(t) : undefined;
   const moving = !!(
     followSpot ||
@@ -4751,6 +4797,7 @@ function tick(now: number) {
     dirty = false;
   } else if (
     dirty ||
+    signal?.redraw ||
     (run && dmx.connected) ||
     moving ||
     chase ||
@@ -4808,12 +4855,16 @@ function tick(now: number) {
           !chase && !stack && !run && !locked() && !comparison && !playbacks.running &&
           scene.gpu.settings.quality !== 'canvas')
         Object.assign(scene, nightfallCamera(t));
+      // Apply interactions to a copy handed only to the viewport. Keep engine.frame authoritative.
+      const preview = signal?.set.length && !blackout && !comparison
+        ? lightPreview.apply(s, frame, signal.set) : frame;
       if (graphics.wall !== 'off' && graphics.hasWall() && !media.active && !comparison && !director &&
         !stack && !solo && !blackout && !run && !playbacks.running && !dmx.connected && !strip.connected && !selected &&
         (audio.recordingHash === recordingHash || (audio.source === 'demo' && originalExample) || concertExample))
-        demoWall.attach(s, t, graphics.wall === 'full', graphics.wallEdit, frame);
+        demoWall.attach(s, t, graphics.wall === 'full', graphics.wallEdit, preview,
+          preview !== frame ? surface => wallPreview(surface, signal!.set, 'center') : undefined);
       try {
-        scene.render(demoWall.renderShow(s), frame, selected, blackout, moving ? now : 0);
+        scene.render(demoWall.renderShow(s), preview, selected, blackout, moving ? now : 0);
       } finally {
         demoWall.detach();
       }
@@ -4896,7 +4947,11 @@ if (example || audio.recordingHash) {
           );
   }
 }
-if (options.get('panel') === 'audience' && !autoBenchmark) {
+if (options.get('panel') === 'signals' && !autoBenchmark) {
+  audio.pause();
+  render();
+  safe(openSignals);
+} else if (options.get('panel') === 'audience' && !autoBenchmark) {
   audio.pause();
   mode = 'design';
   render();

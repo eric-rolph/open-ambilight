@@ -130,6 +130,7 @@ const groups: { name: string; items: Command[] }[] = [
         'dmx universe routing worksheet',
       ],
       ['routes', 'Radio', 'Universe routing', 'Split or mirror Art-Net and sACN', '', 'dmx bridge network node ports remap address outputs ipv4 controllers'],
+      ['signals', 'AudioWaveform', 'Signals', 'Preview touch, MIDI and music routes', '', 'interactive osc touchdesigner max vj learn'],
       ['coverage', 'Scan', 'Control coverage', 'Check laser cues, fixture modes and protocols', '', 'lasers simulation safety dmx output hardware profiles protocols fb4 ilda idn osc rdm art-net sacn'],
       ['audience', 'Eye', 'Audience review', 'Inspect laser paths and record specialist evidence', '', 'lasers audience seats crew performer occupied areas safety review handoff elevation'],
       ['tour', 'Cable', 'Rig transfer', 'Fit this show to another rig', '', 'remap clone adapt'],
@@ -351,7 +352,7 @@ function phaseGroups(key: Phase) {
     ],
     prep: [
       ['01 · Check the rig', 'preflight', 'audience', 'coverage', 'circuits', 'patchStudio', 'routes', 'tour'],
-      ['02 · Rehearse', 'stackEdit', 'timing', 'motorAudit', 'followSpot', 'marks', 'sync', 'setlist'],
+      ['02 · Rehearse', 'signals', 'stackEdit', 'timing', 'motorAudit', 'followSpot', 'marks', 'sync', 'setlist'],
       ['03 · Handoff', 'independent', 'changes', 'files', 'packages'],
     ],
   };
