@@ -25,11 +25,14 @@ import { StackCapture } from './stackCapture';
 import { CueStack, nextRecall, type Recall } from './cueStack';
 import { createStackDemo } from './stackRecipes';
 import { openStackEditor, stackPanel, stackMini, syncStack } from './stackPanel';
-import { cameraAngles } from './gpu/camera';
+import { cameraAngles, cameraFor } from './gpu/camera';
 import { cameraTrack } from './cameraTrack';
 import nightfallShots from '../../scripts/nightfall-extended.cameras.json';
 import { configureStudy } from './rockPatch';
 import { isStudy } from './rockPlots';
+import { isVenueStudy } from './venueStudies';
+import { housePanel } from './housePanel';
+import { houseFromQuery, houseLabel } from './redBowl';
 import { harmony, type Rule } from './harmony';
 import { Director } from './director';
 import { board, refreshBoard, directorInfo, updateMeter } from './directorPanel';
@@ -79,7 +82,7 @@ import { aimAtPoint, isLamp } from './heads';
 import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
 import recordingUrl from './nightfall-extended.mp3?url';
 import {
-  nightfallRecordingShow, recordingAnalysis, recordingGrid, recordingHash, recordingLength, recordingPeaks,
+  nightfallAtRedRocks, nightfallRecordingShow, recordingAnalysis, recordingGrid, recordingHash, recordingLength, recordingPeaks,
 } from './nightfallRecording';
 import { whoElseShow } from './whoElse';
 import { concertPreview } from './concertPreview';
@@ -272,14 +275,14 @@ const festival =
   exampleType === 'routes' ||
   exampleType === 'festival' ||
   exampleType === 'effects';
-const example = isStudy(exampleType) || festival || exampleType === 'strip' || exampleType === 'storm';
+const example = isStudy(exampleType) || isVenueStudy(exampleType) || festival || exampleType === 'strip' || exampleType === 'storm';
 const autoBenchmark = festival && !concertExample && options.get('bench') === '1';
 // Give the new arrangement its own save. The original link in the menu
 // still opens any edits made under the former Nightfall storage key.
-const nightfallMixes = ['concert', 'base', 'stems', 'counterpoint', 'voices'];
+const nightfallMixes = ['concert', 'base', 'stems', 'counterpoint', 'voices','redrocks'];
 const mix = nightfallExample && nightfallMixes.includes(options.get('mix') ?? '')
   ? options.get('mix') : undefined;
-const festivalMix = mix === 'counterpoint' || mix === 'voices';
+const festivalMix = mix === 'counterpoint' || mix === 'voices' || mix === 'redrocks';
 const transferStudy = festivalMix && options.get('panel') === 'transfer';
 const outputStudy = mix === 'voices' && options.get('panel') === 'output';
 // Keep rigs applied in the guided transfer separate from the song editor.
@@ -324,6 +327,7 @@ function boot(study = false) {
   if (concertExample) return whoElseShow();
   if (mix === 'counterpoint') return counterpoint();
   if (mix === 'voices') return threeVoices();
+  if (mix === 'redrocks') return nightfallAtRedRocks();
   if (nightfallExample) return nightfallRecordingShow(
     'amphitheatre', mix === 'base' ? 'off' : 'concert', !mix || mix === 'stems',
   );
@@ -365,7 +369,7 @@ function boot(study = false) {
   if (balanceExample) return stackRig === 'strip120' ? createStackDemo('strip120') : balanceDemo().show;
   if (tourExample) return createStackDemo();
   if (stackExample) return createStackDemo(stackRig);
-  if (isStudy(exampleType)) return validateShow(createShow(exampleType));
+  if (isStudy(exampleType) || isVenueStudy(exampleType)) return validateShow(createShow(exampleType));
   if (festival || exampleType === 'strip') {
     const rig = createShow(exampleType === 'strip' ? 'strip120' : 'amphitheatre');
     if (originalExample) rig.name = 'Nightfall';
@@ -457,6 +461,21 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const cameraAvailable = () => graphics.canEditWall() && s.fixtures.length === 400 &&
   audio.recordingHash === recordingHash && mode === 'design' && !deskInput.active;
 let concertCamera = false;
+const seats = housePanel({
+  root, time: () => trackTime(), refresh:stageViews,
+  current: () => scene.house && {...scene.house,offset:{yaw:scene.yaw,elevation:scene.elevation,zoom:scene.zoom}},
+  fov() {
+    const {clientWidth:w,clientHeight:h}=scene.canvas;
+    if (!w || !h) return 0;
+    return Math.atan(w/(2*cameraFor(s.venue,scene,w,h).focal))*360/Math.PI;
+  },
+  change(view) {
+    concertCamera = false;
+    scene.reset();
+    if (view) Object.assign(scene,{house:view,yaw:0,elevation:0},view.offset);
+    stageViews();
+  },
+});
 reducedMotion.addEventListener('change', event => {
   if (event.matches && concertCamera) {
     concertCamera = false;
@@ -471,7 +490,7 @@ function attachNightfall(playing: boolean) {
   const deck = audio;
   void deck.startRecording({
     url: recordingUrl, title: mix === 'counterpoint' ? 'Nightfall · Counterpoint' :
-      mix === 'voices' ? 'Nightfall · Three Voices' : 'Nightfall', duration: recordingLength,
+      mix === 'voices' ? 'Nightfall · Three Voices' : mix === 'redrocks' ? 'Nightfall · Red Rocks' : 'Nightfall', duration: recordingLength,
     ...grid, sha256: recordingHash,
     playing, peaks: recordingPeaks(), analysis: recordingAnalysis,
   }).then(ready => {
@@ -617,7 +636,7 @@ function previewDesk(fn: ReturnType<typeof openAssistant>) {
   graphics.close();
   delete root.dataset.drawer;
   const { view, yaw, elevation, zoom, plan } = scene;
-  originalCamera = { view, yaw, elevation, zoom, plan };
+  originalCamera = { view, yaw, elevation, zoom, plan, house:scene.house };
   auditionPlan = fn;
   dialog.addEventListener(
     'close',
@@ -657,6 +676,8 @@ function notLive() {
 }
 function resetScene() {
   concertCamera = false;
+  seats.hide();
+  if (scene.house) scene.reset();
   exitStack();
   playbacks.leave();
   endDirection();
@@ -794,6 +815,11 @@ function offerFullSong() {
     !locked() && !playbacks.running && !blackout && !selected;
 }
 function stageViews() {
+  const hasSeats = s.venue.backdrop === 'rock' && scene.view === 'stage' && !deskInput.active;
+  if (!hasSeats || mode==='patch' || mode==='cues') seats.hide();
+  if (s.venue.backdrop !== 'rock' && scene.house) scene.reset();
+  const cameraName = scene.house ? houseLabel(scene.house) : concertCamera && cameraAvailable()
+    ? 'Concert camera' : cameraAngles.find(a => a.yaw === scene.yaw && a.elevation === scene.elevation)?.name ?? 'Orbit view';
   byId('views').innerHTML = `<div class="segment">${(
     [
       ['stage', 'Box', '3D stage'],
@@ -805,7 +831,8 @@ function stageViews() {
     .join('')}</div>
     <div class="row tools">${deskInput.active ? '' : btn('fx', 'Waves', 'FX', 'Effects timeline (E)', 'fx-launch') + btn('buildSet', 'PencilRuler', 'Set', 'Set designer', 'fx-launch') + btn('packages', 'FolderOpen', '', 'Production exchange')}${scene.view === 'stage' ? btn('fog', 'Wind', '', 'Toggle haze', scene.fog ? 'active' : '') + btn('resetCamera', 'Scan', '', 'Reset camera') : ''}${deskInput.active ? '' : btn('expand', 'Expand', '', 'Expand stage (F)')}</div>`;
   byId('camera').innerHTML =
-    `<div class="row">${scene.view === 'stage' ? btn('camera', 'Orbit', concertCamera && cameraAvailable() ? 'Concert camera' : cameraAngles.find((a) => a.yaw === scene.yaw && a.elevation === scene.elevation)?.name ?? 'Orbit view', 'Choose camera') : scene.view === 'plot' ? btn('plan', 'PencilRuler', scene.plan ? 'Top plan' : 'Front elevation', 'Switch between front and top plots') : '<small>Patch order</small>'}</div>
+    `<div class="row">${scene.view === 'stage' ? btn('camera', 'Orbit', cameraName, 'Choose camera') : scene.view === 'plot' ? btn('plan', 'PencilRuler', scene.plan ? 'Top plan' : 'Front elevation', 'Switch between front and top plots') : '<small>Patch order</small>'}
+    ${hasSeats ? btn('seats','Eye','Seats','Red Rocks audience views',seats.active?'active':'',`aria-expanded="${seats.active}" aria-controls="house-view"`) : ''}</div>
     ${audio.streaming ? '<button type="button" popovertarget="concert-player">SoundCloud</button>' : ''}
     ${offerFullSong() ? btn('fullSong', 'Volume2', 'Play from start', 'Play Nightfall from the beginning with sound', 'full-song') : ''}
     ${home?.switchLabel && mode === 'design' && !expanded && !run && !deskInput.active
@@ -1912,7 +1939,7 @@ let rehearsal:
       frozen?: AudioAnalysisFrame;
     }
   | undefined;
-let originalCamera: Pick<Stage, 'view' | 'yaw' | 'elevation' | 'zoom' | 'plan'>;
+let originalCamera: Pick<Stage, 'view' | 'yaw' | 'elevation' | 'zoom' | 'plan' | 'house'>;
 function assistantStage(now: number, t: number) {
   const relative = director ? director.seconds / Math.max(1, director.duration) : t / s.duration;
   const {
@@ -1957,7 +1984,7 @@ function assistantStage(now: number, t: number) {
       scene.plan = camera === 'plan';
     } else {
       const { yaw, elevation, zoom } = cameraAngles[Number(camera)];
-      Object.assign(scene, { view: 'stage', yaw, elevation, zoom });
+      Object.assign(scene, { view: 'stage', yaw, elevation, zoom, house:undefined });
     }
   }
   const target = show.cues[index];
@@ -2413,7 +2440,7 @@ function editProduction(
   graphics.close();
   delete root.dataset.drawer;
   const { view, yaw, elevation, zoom, plan } = scene;
-  originalCamera = { view, yaw, elevation, zoom, plan };
+  originalCamera = { view, yaw, elevation, zoom, plan, house:scene.house };
   const close = () => {
     auditionPlan = undefined;
     rehearsal = undefined;
@@ -2456,7 +2483,7 @@ function editProduction(
         },
         apply,
         close,
-        view === 'stage' ? { yaw, elevation, zoom } : undefined,
+        view === 'stage' ? { yaw, elevation, zoom, house:scene.house } : undefined,
         !positionExample,
       );
     } catch (e) {
@@ -2503,7 +2530,7 @@ function assist(guide = false) {
   const pos = { cue: index, layer: ref, fixture: s.fixtures.findIndex((f) => f.id === selected) };
   let outputBins: Uint8Array | undefined;
   const { view, yaw, elevation, zoom, plan: top } = scene;
-  originalCamera = { view, yaw, elevation, zoom, plan: top };
+  originalCamera = { view, yaw, elevation, zoom, plan: top, house:scene.house };
   delete root.dataset.drawer;
   auditionPlan = openAssistant({
     show,
@@ -2567,7 +2594,7 @@ function assist(guide = false) {
       }
       if (plan.replaces) {
         resetScene();
-        originalCamera = { view: 'stage', yaw: 0, elevation: 7, zoom: 1, plan: false };
+        originalCamera = { view: 'stage', yaw: 0, elevation: 7, zoom: 1, plan: false, house:undefined };
       }
       if ((next.bpm !== show.bpm || plan.replaces) && !restoreSongGrid(next, audio))
         audio.setBpm(audio.source === 'file' && next.beatSha256 ? 0 : next.bpm);
@@ -2857,7 +2884,7 @@ function startRun(list: SetList, index: number, player: StudioAudio, replayTakes
   if (session.issue) report(session.issue + ' Set limited to Preview.');
 }
 const runActions = new Set(
-  'stackStart stackLocate stackHold stackFinish stackLoad stackExit stackLooks stackRate stackPause runGo runExit black outputs routes connect verifiedConnect disconnect close follow back next go cue play muteAudio camera angle fog view plan resetCamera expand graphics previewReset bench benchSave help monitor playbackToggle stopMidi ltc midi playbackMidi listen chase locate msc left right closePanels launch solo resetLevels buskColor releaseLook releaseAll preflight'.split(
+  'stackStart stackLocate stackHold stackFinish stackLoad stackExit stackLooks stackRate stackPause runGo runExit black outputs routes connect verifiedConnect disconnect close follow back next go cue play muteAudio camera seats angle fog view plan resetCamera expand graphics previewReset bench benchSave help monitor playbackToggle stopMidi ltc midi playbackMidi listen chase locate msc left right closePanels launch solo resetLevels buskColor releaseLook releaseAll preflight'.split(
     ' ',
   ),
 );
@@ -2923,6 +2950,7 @@ async function act(action: string) {
       'black',
       'fog',
       'camera',
+      'seats',
       'view',
       'plan',
       'resetCamera',
@@ -3463,7 +3491,8 @@ async function act(action: string) {
       if (v && nightfallMixes.includes(v)) {
         const at = audio.recordingHash === recordingHash ? audio.time : 0;
         audio.pause();
-        return location.assign('./?show=nightfall&mix=' + v + '&at=' + at.toFixed(3));
+        const audience = v==='redrocks' ? '&row=36&seat=94&eye=standing&crowd=seated' : '';
+        return location.assign('./?show=nightfall&mix=' + v + '&at=' + at.toFixed(3) + audience);
       }
       if (v === 'who-else' || v === 'nightfall' || v === 'nightfall-original') {
         audio.pause();
@@ -3717,17 +3746,26 @@ async function act(action: string) {
       scene.plan = !scene.plan;
       stageViews();
       return;
+    case 'seats':
+      if (s.venue.backdrop !== 'rock' || scene.view !== 'stage') return;
+      graphics.close();
+      if (seats.active && v !== 'open') {seats.hide();stageViews();}
+      else seats.open();
+      return;
     case 'camera':
       return open(
         'Stage camera',
-        `<div class="choices">${cameraAvailable() ? btn('concertCamera', 'Clapperboard', 'Concert camera', 'Follow the Nightfall camera sequence', 'box') : ''}${cameraAngles.map(({ name: label }, j) => btn('angle:' + j, 'Orbit', label, label, 'box')).join('')}</div>`,
+        `<div class="choices">${s.venue.backdrop==='rock' && !deskInput.active ? btn('seats:open','Eye','Choose a seat','Red Rocks audience views','box'):''}${cameraAvailable() ? btn('concertCamera', 'Clapperboard', 'Concert camera', 'Follow the Nightfall camera sequence', 'box') : ''}${cameraAngles.map(({ name: label }, j) => btn('angle:' + j, 'Orbit', label, label, 'box')).join('')}</div>`,
       );
     case 'concertCamera':
       if (!cameraAvailable()) return;
+      seats.hide();
+      scene.reset();
       concertCamera = true;
       stageViews();
       return;
     case 'angle':
+      seats.hide();
       concertCamera = false;
       scene.reset();
       scene.yaw = cameraAngles[i].yaw;
@@ -3736,11 +3774,13 @@ async function act(action: string) {
       stageViews();
       return;
     case 'resetCamera':
+      seats.hide();
       concertCamera = false;
       scene.reset();
       stageViews();
       return;
     case 'expand':
+      if (seats.active) {seats.hide();stageViews();}
       if (mode === 'design' || mode === 'live' || mode === 'conduct') {
         expanded = !expanded;
         root.classList.toggle('expanded', expanded);
@@ -4138,6 +4178,11 @@ document.addEventListener('focusin', (e) => {
   if (/^(layer\.|color\.|aim\.|fixture\.)/.test(key)) hold();
 });
 document.addEventListener('keydown', (e) => {
+  if (!dialog.open && seats.active && e.key === 'Escape' && !playbacks.rehearsing && !stack) {
+    seats.hide();
+    stageViews();
+    return;
+  }
   if (stack && !dialog.open && e.key === 'Enter' && !e.shiftKey && e.target === byId('cs-jump')) {
     e.preventDefault();
     if (!e.repeat) safe(() => act('stackLocate'));
@@ -4299,6 +4344,7 @@ canvas.onpointerup = canvas.onpointercancel = () => {
     return;
   }
   if (drag.f && mode === 'design' && (!drag.moved || scene.view === 'plot')) {
+    seats.hide();
     selectFixture(drag.f);
     if (drag.moved) safe(() => commit(true, true));
   } else if (!drag.moved) {
@@ -4307,6 +4353,7 @@ canvas.onpointerup = canvas.onpointercancel = () => {
   }
   drag = undefined;
   stageViews();
+  seats.syncLens();
 };
 canvas.onwheel = (e) => {
   if (scene.view !== 'stage') return;
@@ -4316,6 +4363,7 @@ canvas.onwheel = (e) => {
     stageViews();
   }
   scene.zoom = clamp(scene.zoom * Math.exp(-e.deltaY * 0.001), 0.4, 2.8);
+  seats.syncLens();
   dirty = true;
 };
 function scrub(e: PointerEvent) {
@@ -4762,6 +4810,10 @@ else if (arcExample && !autoBenchmark) {
   safe(() => editProduction('palettes'));
 } else if (deskExample) switchMode('live');
 else render();
+if (!autoBenchmark && !dialog.open && s.venue.backdrop === 'rock' && scene.view === 'stage') {
+  const requested = houseFromQuery(options);
+  if (requested) seats.open(requested);
+}
 if ((nightfallExample || originalExample || (home && audio.recordingHash)) && !autoBenchmark)
   toast(festivalDemo() && cameraAvailable()
     ? 'Flashing lights · Play from start for the full song, or use the speaker to join now.'

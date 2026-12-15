@@ -32,7 +32,7 @@ const rooms: Record<Room, Venue> = {
   orlando: { width: 18, height: 11, depth: 12, backdrop: 'stage' },
 };
 
-export function venuePlot(key: Study, lamp: typeof fixture, festival: () => Fixture[]) {
+export function venuePlot(key: Study, lamp: typeof fixture, festival: () => Fixture[], keepFestivalIds = false) {
   const room = roomOf(key);
   const venue = { ...rooms[room] };
   const { width: w, height: h, depth: d } = venue;
@@ -53,7 +53,7 @@ export function venuePlot(key: Study, lamp: typeof fixture, festival: () => Fixt
     };
     if (fixtures.length) {
       p.hung = fixtures.map((f, i) => {
-        const id = series + 'light-' + (lights.length + 1);
+        const id = keepFestivalIds && room === 'redrocks' ? f.id : series + 'light-' + (lights.length + 1);
         lights.push({
           ...f, id, name: owner + ' · ' + f.name,
           circuit: title + ' / ' + (1 + Math.floor(i / 4)),

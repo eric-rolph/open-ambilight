@@ -1,7 +1,8 @@
 import type { AudioAnalysisFrame, SongSection } from '../types';
 import { type EffectClip, makeFx } from './fx';
 import { clamp, validateShow, type Colors, type Layer, type Show } from './model';
-import { createShow, makeLayer } from './presets';
+import { createShow, fixture, makeLayer } from './presets';
+import { venuePlot } from './venueStudies';
 import { scoreAccents, type AccentStyle } from './accentScore';
 import { activeRoles, builtIn, chapters, initialDirection, orchestrate } from './score';
 import type { Scene, SongMap } from './songScan';
@@ -15,6 +16,14 @@ import learned from './nightfallStudy.json';
 // used by the patch, clock and programming studies.
 export const recordingHash = features.sha256;
 export const recordingLength = 182.72;
+
+// Build positions around the scored fixture IDs. The study sorts its own
+// fixture list by house/tour ownership. Nightfall keeps its cue and wall order.
+export function nightfallAtRedRocks(): Show {
+  const s = nightfallRecordingShow();
+  const {venue,set} = venuePlot('redrocks',fixture,()=>s.fixtures,true);
+  return validateShow({...s,venue,set});
+}
 const study = readStudy(learned, recordingHash, recordingLength);
 // Least-squares fit to 202 kick transients. The pickup matters even when the
 // transport rounds the nominal tempo to 128 BPM.

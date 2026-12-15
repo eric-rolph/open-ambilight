@@ -95,6 +95,7 @@ export function music(a: StudioAudio) {
     ${a.recordingHash ? `<h3>Compare Nightfall lighting</h3>
     <div class="concert-mixes">
     ${item('concert:voices', 'Layers', 'Three Voices', 'Wall, backline and ambient strips · 32 cues')}
+    ${item('concert:redrocks', 'Eye', 'Red Rocks', 'Editable touring plot · 70 audience rows')}
     ${item('concert:counterpoint', 'Grid3x3', 'Counterpoint', 'Festival rig · 32 editable LED wall cues')}
     ${item('concert:stems', 'Sparkles', 'Stem mix', 'Separated instruments and eight-bar lookahead')}
     ${item('concert:concert', 'AudioLines', 'Encore', 'Trading beams and bass accents')}
