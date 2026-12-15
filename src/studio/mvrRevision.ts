@@ -1,6 +1,7 @@
 import { XMLSerializer, type Element } from '@xmldom/xmldom';
 import { strToU8 } from 'fflate';
-import { readMvrDocument, rollBasis } from './mvr';
+import { readMvrDocument, rollBasis, stableUuid } from './mvr';
+import { matchesCadRig } from './mvrCad';
 import { validateRig, type Fixture, type Venue } from './model';
 import { buildPatch } from './patch';
 import { formatMatrix, localMatrix } from './mvrLocal';
@@ -50,6 +51,15 @@ function place(matrix: number[]) {
 const address = (f: Fixture) => f.dmxUniverse + '.' + f.dmxChannel;
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 + Math.abs(a) * 1e-10;
 const different = (a: number[], b: number[]) => a.some((n, i) => !near(n, b[i]));
+
+function sameNumbers(a: Fixture, b: Fixture) {
+  return (
+    a.mvr?.fixtureId === b.mvr?.fixtureId &&
+    a.mvr?.unitNumber === b.mvr?.unitNumber &&
+    a.mvr?.fixtureIdNumeric === b.mvr?.fixtureIdNumeric
+  );
+}
+
 function sameMode(a: Fixture, b: Fixture) {
   if (a.profile !== b.profile || a.ledCount !== b.ledCount) return false;
   const x = a.personality,
@@ -90,8 +100,20 @@ export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) 
     throw Error(
       'Fixture count differs from the source. Use the original plot without adding or removing fixtures.',
     );
-  const edits = new Map(fixtures.map((f) => [f.id.toLowerCase(), f]));
+  // A returned portable plot may have lost Studio metadata and acquired new
+  // library filenames and numbers. Only allow local IDs when the entire
+  // returned rig matches the generated profile bytes, modes and mount UUIDs.
+  const current = { fixtures, venue };
+  const cad = matchesCadRig(bytes, source, current);
+  const edits = new Map(fixtures.map((f) => [(cad ? stableUuid(f.id) : f.id).toLowerCase(), f]));
   if (edits.size !== fixtures.length) throw Error('Ambiguous fixture IDs. Check the original plot.');
+  if (!cad && source.fixtures.some((f) => !edits.has(f.id.toLowerCase()))) {
+    const exported = new Set(fixtures.map((f) => stableUuid(f.id).toLowerCase()));
+    if (source.fixtures.every((f) => exported.has(f.id.toLowerCase())))
+      throw Error(
+        'Fixture UUIDs match, but Studio could not verify all original planning profiles and modes. Compare the returned MVR before revising it.',
+      );
+  }
   const changes: MvrChange[] = [];
   const editsOnly: PlotEdit[] = [];
   const expected: number[][] = [];
@@ -108,21 +130,18 @@ export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) 
     const f = edits.get(before.id.toLowerCase());
     if (!f || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(uuid) || !/[1-9a-f]/i.test(uuid))
       throw Error('Cannot match the UUID for ' + before.name + '. Choose the original MVR for this rig.');
-    if (!sameMode(before, f))
+    if (!cad && !sameMode(before, f))
       throw Error(
         before.name +
           ' · Fixture mode or channel map changed. Match the original mode before updating the source.',
       );
-    if (
-      f.mvr?.fixtureId !== before.mvr?.fixtureId ||
-      f.mvr?.unitNumber !== before.mvr?.unitNumber ||
-      f.mvr?.fixtureIdNumeric !== before.mvr?.fixtureIdNumeric
-    )
+    if (!cad && !sameNumbers(f, before))
       throw Error(
         before.name + ' · Plot numbers differ. Choose the original file and reconcile fixture numbers.',
       );
     const spec = direct(node, 'GDTFSpec')?.textContent?.trim();
-    if (!spec || !f.personality) throw Error(before.name + ' · Choose a plot with embedded GDTF profiles.');
+    if (!spec || (!cad && !f.personality))
+      throw Error(before.name + ' · Choose a plot with embedded GDTF profiles.');
     modes.add(JSON.stringify([spec, direct(node, 'GDTFMode')?.textContent?.trim()]));
     originalNames.add(spec);
     if (!breakIndex)
@@ -152,14 +171,16 @@ export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) 
         delta.address = patch;
       }
     }
-    const moved = position(f, venue, source.floor);
+    // Reconstruct a Studio fixture exactly as exportMvr does. The lowest
+    // fixture in an external file need not be the original Studio deck datum.
+    const moved = position(f, venue, cad ? (venue.mvrFloorMm ?? 0) : source.floor);
     const rotated = f.rotation !== before.rotation;
     const original = world.slice(0, 9);
     const planar = rotated ? rollBasis(f.rotation, original) : original;
     // A hanging position can turn all three mount axes without changing
     // the front-view roll. Keep the source mount for ordinary plot edits.
     const linked = f.mvr?.sourceId === f.id && f.mvr.basis;
-    const basis = linked ? rollBasis(f.rotation, linked) : planar;
+    const basis = cad ? rollBasis(f.rotation, f.mvr?.basis) : linked ? rollBasis(f.rotation, linked) : planar;
     const goal = [...basis, ...moved];
     expected.push(goal);
     if (!breakIndex) shared.goal = goal;
@@ -217,7 +238,9 @@ export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) 
   const check = readMvrDocument(revised, venue);
   if (check.objects.length !== expected.length)
     throw Error('The returned plot changed size. No download was created.');
-  for (const [i, { world }] of check.objects.entries()) {
+  if (cad && !matchesCadRig(revised, check, current))
+    throw Error('Could not verify the revised CAD profile assignments. Keep the original file.');
+  for (const [i, { world, node }] of check.objects.entries()) {
     const original = source.fixtures[i];
     const fixture = check.fixtures[i];
     const desired = edits.get(original.id.toLowerCase())!;
@@ -225,7 +248,11 @@ export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) 
       fixture.id !== original.id ||
       fixture.name !== desired.name ||
       address(fixture) !== address(desired) ||
-      !sameMode(fixture, desired) ||
+      !sameNumbers(fixture, original) ||
+      !sameMode(fixture, cad ? original : desired) ||
+      ['GDTFSpec', 'GDTFMode'].some(
+        (field) => direct(node, field)?.textContent !== direct(source.objects[i].node, field)?.textContent,
+      ) ||
       different(expected[i], world)
     ) {
       throw Error('Could not verify the revised fixture ' + original.name + '. Keep the original file.');
