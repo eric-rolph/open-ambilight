@@ -275,7 +275,14 @@ function match(show: Show, bytes: Uint8Array, track?: string) {
       chunks.push(sheet.text.slice(cursor, cell.fieldStart), encode(value, cell));
       cursor = cell.fieldEnd;
     }
-    return sheet.write(chunks.join('') + sheet.text.slice(cursor));
+    const intended = chunks.join('') + sheet.text.slice(cursor);
+    const output = sheet.write(intended);
+    // Changing the last non-UTF-8 byte in an unmarked Latin-1 file can change encoding detection.
+    if (spreadsheet(output).text !== intended)
+      throw Error(
+        'The copy would reopen with different text. Export from Eos using UTF-8 or UTF-16 encoding.',
+      );
+    return output;
   };
   return { review, save };
 }

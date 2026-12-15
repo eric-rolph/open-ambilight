@@ -168,6 +168,16 @@ it.each(['latin', 'utf-16le', 'utf-16be'])(
   },
 );
 
+it('rejects a Latin-1 edit that would silently reopen as UTF-8', () => {
+  const s = stack(1);
+  const file = csv('1,1,1,,Café,,1,1,');
+  const latin = Uint8Array.from(file, (c) => c.charCodeAt(0));
+  s.cues[0].name = '\u00c3\u00a9';
+  expect(() => saveEosTargets(s, latin)).toThrow(/encoding/i);
+  const utf8 = saveEosTargets(s, bytes(file));
+  expect(reviewEosTargets(s, utf8).changed).toBe(0);
+});
+
 it('leaves patch and non-cue exports for the patch adapter', () => {
   expect(
     scanEosTargets(bytes(csv('2,,2,,Sub,,,,') + 'START_CHANNELS\nCHANNEL\n1\nEND_CHANNELS')),
