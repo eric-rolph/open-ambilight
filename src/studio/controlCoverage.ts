@@ -10,16 +10,16 @@ export const patchCaution = 'Keep specialist effects off lighting destinations. 
 // These describe product paths, never runtime detection, arming or approval.
 export const protocols = [
   ['Art-Net 4', 'In / out', 'ArtDmx unicast, mirrors, two-source HTP preview and directed ArtSync. ArtPoll and ArtRdm inventory run on the local PC.'],
-  ['sACN · E1.31', 'In / out', 'IPv4 unicast, multicast, universe discovery, priority and sync. Preview merges by universe or per-address priority and HTP. Manual standby or opt-in paired ArtTimeCode takeover with a shared output authority. No per-address priority output or automatic gateway failover.'],
+  ['sACN · E1.31', 'In / out', 'IPv4 unicast, multicast, discovery, priority and sync. Preview merges by universe or per-address priority and HTP. Manual standby or paired ArtTimeCode takeover over mutual TLS or a tunnel. One shared authority. No automatic gateway failover.'],
   ['DMX512', 'In / out', 'Network gateways or one ENTTEC DMX USB Pro 70304. Choose input or output on a dedicated USB adapter. No multi-port USB driver.'],
-  ['RDM / RDMnet', 'Read only', 'ArtTod, ArtRdm, broker discovery and RPT client, endpoint and responder lists. Optional GET snapshots include mode, firmware and sensors. No SET, serial RDM or continuous telemetry.'],
+  ['RDM / RDMnet', 'Limited SET', 'Inspect discovery, sensor and route reports. Prepare one edit for local commissioning with preflight and readback. ArtRdm supports label or start address. RDMnet supports a downstream physical responder label. No arbitrary SET, serial RDM or continuous telemetry.'],
   ['MIDI / MSC', 'In / file', 'Notes and CC input. Addressed lighting GO, STOP and RESUME in preview. Export sequenced GO messages as a MIDI file. No macro execution.'],
   ['LTC / MTC / ArtTimeCode', 'Partial', 'LTC chase and WAV export, MTC locate and forward chase. Independent player receives ArtTimeCode. Clock tests run in memory. No venue clock guarantee.'],
   ['OSC / PosiStageNet', 'In / out', 'Local monitor with explicit OSC and PSN destinations, read-only OSCQuery and position preview. Followspot uses separate OSC paths. Incoming trackers cannot move fixtures.'],
-  ['External consoles', 'External', 'Read-only grandMA3 Lua sequence comparison, executor and object feedback via OSC. Eos cues and faders, optional session and version queries. No native MA-Net3 or Eos session, shared programmer, control ownership or console failover.'],
-  ['GDTF / OFL / MVR', 'Files', 'OFL modes and up to 32 independent GDTF breaks per MVR mount. Virtual RGB dimmer checks and linked scenery placement edits. Complex dependencies and arbitrary geometry remain incomplete. No automatic equipment verification.'],
+  ['External consoles', 'External', 'grandMA3 host Lua captures, sequence and universe comparison, typed OSC feedback. Eos OSC over TCP or UDP with optional session queries and selection feedback. No native MA-Net3 or Eos session, shared programmer, control ownership or console failover.'],
+  ['GDTF / OFL / MVR', 'Files', 'OFL modes, nested emitter references, independent GDTF breaks, supported RGBW virtual dimmers, channel ranges and wheel inspection. Some switched functions and split bodies are inspection only. No automatic equipment verification.'],
   ['Pixels and serial', 'Output', 'Strip paths include WLED, DDP via the bridge, Adalight and TPM2. Strip conversion loses individual moving-head parameters.'],
-  ['ILDA / IDN', 'Partial', 'Exchange schematic ILDA artwork and inspect IDN-Hello identity. Laser and pyro review is simulation only. No IDN-RT stream, FB4 session, projector DAC or safety monitoring.'],
+  ['ILDA / IDN', 'Preview', 'Exchange schematic ILDA artwork, inspect IDN-Hello identity and view a copied IDN-RT graphic channel in Laser cues. No IDN transmission, FB4 session, projector DAC, pyro output or safety monitoring.'],
 ] as const;
 
 export function laserDemand(clips: readonly EffectClip[], design?:Show['projection']) {

@@ -7,6 +7,7 @@ import type { Show } from './model';
 import { btn, clock, dialog, download, esc, icon, open } from './ui';
 import './controlPanel.css';
 import { protocolTools, wireTools } from './protocolPanel';
+import { previewTools, wirePreview } from './idnPreviewPanel';
 import type { RoutePlan } from './dmxRoutes';
 
 const number = (v:number) => v.toLocaleString('en-US');
@@ -38,6 +39,7 @@ function laserView(report:Coverage) {
     ${limited.length ? `<details class="cv-limit"><summary>Preview reduced for ${+laser.limitedSeconds.toFixed(3) || '<0.001'} s · Show times</summary>
       ${limited.map(s=>`<p>${clock(s.from,true)} – ${clock(s.to,true)} · ${s.requested} requested, ${laserPreviewLimit} maximum</p>`).join('')}</details>` : ''}
     ${mark(fxCaution)}
+    ${previewTools()}
     ${btn('audience','Eye','Audience review','Inspect occupied areas and specialist evidence offline','box')}
     ${laser.rows.length ? `<p>${laser.rows.length} clips · Counts include overlapping banks before master and blackout. Choose a clip to edit it.</p>
       <div class="cv-laser-list">${laser.rows.map(({clip:c,index,status,vector})=>`
@@ -96,6 +98,7 @@ export function openControlPanel(show:Show, initial?:string,plan?:RoutePlan) {
     area.innerHTML=renderers[tab]();
     if(tab==='specialists') void openSpecialists(area,show);
     if(tab==='protocols') wireTools(area,show,plan);
+    if(tab==='lasers') wirePreview(area);
     if(tab==='patch') area.querySelector<HTMLButtonElement>('#cv-channels')!.onclick=()=>
       download('Channel audit.json',channelReport(show));
     area.scrollTop=0;
