@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "test": "vitest run",
+    "lab": "jiti scripts/touring_lab.ts",
     "build": "tsc && vite build && node scripts/buildPlayer.mjs",
     "preview": "vite preview",
     "player": "node scripts/player.mjs",

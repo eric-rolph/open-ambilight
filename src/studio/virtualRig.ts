@@ -15,6 +15,8 @@ export const rigHz = 40;
 type Receiver = NonNullable<Parameters<typeof paintConsole>[1]>;
 export type RigInput = { plan: PlayerPlan; bins?: Uint8Array };
 export type RigReport = ReturnType<typeof rehearseRig>;
+/** Borrowed buffers from the clean receiver, valid only during this callback. */
+export type RigObserver = (tick:number, cue:number, wire:Uint8Array, decoded:Frame, patch:Patch, cpuMs:number, music:number, attack:number) => void;
 
 type Optic = {
   key: 'focusDistance' | 'iris' | 'frost';
@@ -106,11 +108,18 @@ export function rehearseRig(
   { plan, bins = new Uint8Array() }: RigInput,
   progress?: (fraction: number) => void,
   capture?: (data: Uint8Array, tick: number) => void,
+  observe?: RigObserver,
 ) {
   const { show } = plan;
   const measured = show.beatSha256 === recordingHash && Math.abs(show.duration - recordingLength) < 0.001;
   const signal = measured ? (t: number) => recordingAnalysis(t, plan.sensitivity) : playerSignal(plan, bins);
-  const player = new PlayerCore(show, 'timeline', signal);
+  let music = 0, attack = 0;
+  const player = new PlayerCore(show, 'timeline', observe ? t => {
+    const sample = signal(t);
+    music = sample.overall;
+    attack = sample.kickOnset;
+    return sample;
+  } : signal);
   const patch = player.patch;
   const receiver: Receiver = { protocol: 'Art-Net', start: 0, records: new Map() };
   const returned: Frame = { rgb: new Map(), aim: new Map() };
@@ -223,6 +232,7 @@ export function rehearseRig(
       if ((delta > 2 || aimMismatch || s.wheelErrors) && s.firstMismatch < 0) s.firstMismatch = tick / rigHz;
     }
     times[tick] = performance.now() - start;
+    observe?.(tick, index, wire, returned, patch, times[tick], music, attack);
     cue.peakLit = Math.max(cue.peakLit, lit);
     maxLit = Math.max(maxLit, lit);
     // Independent fault scenario. Hold the final good frame for three
