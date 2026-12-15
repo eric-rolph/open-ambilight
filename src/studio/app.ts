@@ -4856,7 +4856,10 @@ function tick(now: number) {
     leaveSignals();
   const signal = signals?.tick(now, analysis.active ? {
     kick: analysis.kickOnset, bass: analysis.bass, melody: analysis.mid,
-  } : undefined, {time: Math.max(0, Math.min(t, s.duration)), duration: s.duration, playing: audio.playing});
+  } : undefined, {
+    time: Math.max(0, Math.min(t, s.duration)), duration: s.duration, playing: audio.playing,
+    bpm: s.bpm, beatOffset: s.beatOffset ?? 0,
+  });
   const executors = mode === 'live' && !deskInput.active ? playbacks.frame(t) : undefined;
   const moving = !!(
     followSpot ||

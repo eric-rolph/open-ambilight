@@ -173,7 +173,7 @@ def _literal_edits(data, indices):
             selected = [t["index"] for t in data["tracks"]
                         if (not controls or t["target"] in controls)
                         and (not groups or "all" in groups or t["zone"] in groups)]
-        text = re.sub(r"\b(?:the|it|set|make|by|to|at|on|for|only|please|then|both|tracks?)\b",
+        text = re.sub(r"\b(?:the|it|this|these|selected|gestures?|set|make|by|to|at|on|for|only|please|then|both|tracks?)\b",
                       " ", scope.sub(" ", clause))
         control = _literal_control(" ".join(text.split()))
         if not control or not selected or len(controls) > 1 or len(groups) > 1:

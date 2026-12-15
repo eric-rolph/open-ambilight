@@ -219,7 +219,7 @@ function run(gl: WebGL2RenderingContext) {
     };
     const [kick, bass, melody] = current.stems;
     const signal = signals?.tick(now, { kick, bass, melody }, {
-      time: t, duration: length, playing: !song.paused,
+      time: t, duration: length, playing: !song.paused, bpm: music.map.bpm, beatOffset: music.map.offset,
     });
     if (signal?.set.length) current = wallPreview(current, signal.set);
     const age = Math.max(0, (now - manual) / 1000);

@@ -125,6 +125,7 @@ class GestureRevision(unittest.TestCase):
             ("Advance 60ms, smooth by 20 percent", dict(shift=-60, smooth=20)),
             ("Soften both tracks by 25%, then push 45 ms later", dict(strength=75, shift=45)),
             ("Offset +5 points", dict(offset=5)),
+            ("Smooth this 60% and shift it 80 ms earlier", dict(smooth=60, shift=-80)),
         ):
             with self.subTest(phrase=phrase):
                 result = direct(dict(gesture_request(), brief=phrase), complete=model)
