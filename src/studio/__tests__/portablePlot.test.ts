@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { fixture, createShow } from '../presets';
 import { createPiece } from '../scenic';
 import { inspectMvr } from '../mvrScene';
 import { productionNightfall } from '../nightfallRig';
 import { exportPortablePlot, plotProfiles } from '../portablePlot';
 import { patchProfile } from '../patchProfile';
+import { exportMvr, importMvrForStudio } from '../mvr';
+import { importGdtf } from '../fixtureImport';
+import { touringModes, touringChart } from '../touring';
+import { readGLTF } from '../scenicGltf';
 import { productionZip, readBundle, importBundle } from '../bundle';
 
 const xml = (bytes: Uint8Array) => strFromU8(unzipSync(bytes)['description.xml']);
@@ -18,19 +22,172 @@ const venue = { width: 20, depth: 10, height: 8, mvrFloorMm: -350 };
 const head = fixture('moving_head', 'truss');
 
 describe('Portable plot planning profiles', () => {
-  it('accounts for every slot in each extended mode, including placeholders', () => {
-    const show = productionNightfall(false, 'redrocks');
+  it.each([
+    [false, 1872, 40440],
+    [true, 960, 37344],
+  ] as const)('accounts for every slot with unique library names, compact=%s', (compact, expected, total) => {
+    const show = productionNightfall(compact, 'redrocks');
     const plan = plotProfiles(show.fixtures);
     expect(plan.profiles).toHaveLength(7);
+    for (const field of ['Name', 'ShortName']) {
+      const names = plan.profiles.map(
+        (p) => xml(p.bytes).match(new RegExp('<FixtureType [^>]*\\b' + field + '="([^"]+)"'))![1],
+      );
+      expect(new Set(names.map((n) => n.slice(0, 30))).size).toBe(7);
+    }
     let reserved = 0;
     for (const p of plan.profiles) {
       expect(slots(p.bytes)).toEqual(Array.from({ length: p.slots }, (_, i) => i + 1));
       expect(xml(p.bytes).match(/<LogicalChannel Attribute="NoFeature"/g)?.length ?? 0).toBe(p.reserved);
       reserved += p.reserved * p.count;
     }
-    expect(reserved).toBe(8208);
-    expect(plan.slots).toBe(40440);
+    expect(reserved).toBe(expected);
+    expect(plan.slots).toBe(total);
     expect(plan.links).toHaveLength(400);
+  });
+  it('packages a single self-contained model and three plan symbols per fixture type', () => {
+    const show = productionNightfall(false, 'redrocks');
+    for (const p of plotProfiles(show.fixtures).profiles) {
+      const files = unzipSync(p.bytes);
+      expect(Object.keys(files)).toHaveLength(5);
+      expect(Object.values(files).reduce((n, f) => n + f.length, 0)).toBe(p.expanded);
+      const doc = xml(p.bytes);
+      expect(doc).toContain('<Geometry Name="Base" Model="Schematic"');
+      const [, w, d, h, file] = doc.match(
+        /<Model Name="Schematic" Length="([\d.]+)" Width="([\d.]+)" Height="([\d.]+)" PrimitiveType="Cube" File="(\w+)"/,
+      )!;
+      const verts: number[][] = [];
+      const raw = files['models/gltf/' + file + '.glb'];
+      readGLTF(new Uint8Array(raw).buffer, true, (a, b, c) => verts.push(a, b, c));
+      expect(verts.length).toBeGreaterThan(0);
+      expect(verts.length).toBeLessThanOrEqual(1200);
+      for (const [axis, span] of [+w, +h, +d].entries()) {
+        const values = verts.map((v) => v[axis]);
+        expect(Math.max(...values) - Math.min(...values)).toBeCloseTo(span, 6);
+        if (axis === 1) expect(Math.max(...values)).toBe(0);
+      }
+      for (const [folder, x, y] of [
+        ['svg', w, d],
+        ['svg_front', w, h],
+        ['svg_side', d, h],
+      ]) {
+        const symbol = strFromU8(files['models/' + folder + '/' + file + '.svg']);
+        expect(symbol).toContain('viewBox="0 0 ' + Math.round(+x * 1000) + ' ' + Math.round(+y * 1000) + '"');
+        expect(symbol).toContain('<path ');
+        expect(symbol).not.toMatch(/href|script|image/i);
+      }
+    }
+  });
+  it('a changed embedded model invalidates the saved profile even with the same description', () => {
+    const show = productionNightfall(false, 'redrocks');
+    const f = show.fixtures[0],
+      p = patchProfile(f);
+    const files = unzipSync(exportPortablePlot([f], show.venue));
+    const nested = unzipSync(files[p.file]);
+    nested['models/svg/profile.svg'] = strToU8('<svg/>');
+    files[p.file] = zipSync(nested, { level: 3, mtime: new Date(2020, 0, 1) });
+    const data = importMvrForStudio(zipSync(files), show.venue);
+    expect(data.fixtures[0].enabled).toBe(false);
+    expect(data.warnings.join()).toContain('profile changed');
+  });
+  it('reopens the original linked format only for a byte-identical profile', () => {
+    const s = productionNightfall(false, 'redrocks');
+    const f = s.fixtures[0];
+    const old = patchProfile(f, true);
+    expect(old.file).toBe('OA-Rivale-Profile-f09d17e2-a425-58f4-b38d-e6f7c1ef2360.gdtf');
+    const archive = unzipSync(exportMvr([f], s.venue, [old]));
+    const read = (profile: Uint8Array) =>
+      importMvrForStudio(zipSync({ ...archive, [old.file]: profile }), s.venue).fixtures[0];
+    expect(read(old.bytes)).toMatchObject({ id: f.id, enabled: true, personality: f.personality });
+    const changed = xml(old.bytes).replace('Manufacturer="Ayrton"', 'Manufacturer="Other"');
+    expect(read(zipSync({ 'description.xml': strToU8(changed) }))).toMatchObject({
+      enabled: false,
+      personality: { manufacturer: 'Other' },
+    });
+  });
+  function reviewed(catalog: string) {
+    const personality = touringModes().find((p) => p.catalog === catalog)!;
+    const p = patchProfile({ profile: 'head', ledCount: 1, personality });
+    const channels = importGdtf(p.bytes)[0].fidelity!.channels;
+    const at = (index: number) => channels.find((c) => c.offsets[0] === index)!;
+    return { at, channels, personality };
+  }
+  it('uses manufacturer intervals, dual-byte offsets and chart homes independent of the current look', () => {
+    const { at, personality } = reviewed('rivale-65');
+    expect(at(11).functions[0]).toMatchObject({
+      defaultValue: '32768/2',
+      physicalFrom: 4,
+      physicalTo: 52,
+      physicalUnit: 'Angle',
+    });
+    expect(at(17)).toMatchObject({ attribute: 'Color1', offsets: [17, 18] });
+    expect(at(17).functions[0].sets[1]).toMatchObject({ dmxFrom: '1024/2', name: 'Quarter CTB' });
+    expect(at(17).functions[1]).toMatchObject({ attribute: 'NoFeature', dmxFrom: '8192/2' });
+    expect(at(25).functions[0]).toMatchObject({ attribute: 'CTO', physicalUnit: 'Percent', physicalTo: 100 });
+    expect(at(32).functions[0].sets.at(-1)).toMatchObject({ dmxFrom: '70/1' });
+    expect(at(33).functions.map((f) => f.dmxFrom)).toEqual(['0/2', '32768/2', '48640/2', '49664/2']);
+    expect(at(33).functions[1].attribute).toBe('Gobo1PosRotate');
+    expect(at(37).functions[1]).toMatchObject({ attribute: 'NoFeature', dmxFrom: '49152/2' });
+    expect(at(47)).toMatchObject({ attribute: 'Blade1A', offsets: [47, 48] });
+    expect(at(63)).toMatchObject({ attribute: 'ShaperRot', offsets: [63, 64] });
+    expect(at(63).functions[0]).toMatchObject({ physicalFrom: -90, physicalTo: 90, defaultValue: '32768/2' });
+    expect(at(65).attribute).toBe('NoFeature');
+    const fixture = { profile: 'head' as const, ledCount: 1, personality };
+    const initial = patchProfile(fixture);
+    personality.channels[16].value = 29;
+    expect(patchProfile(fixture).file).toBe(initial.file);
+  });
+  it('retains distinct Lucius and Vari-Lite motor centers and selector dependencies', () => {
+    const lucius = reviewed('lucius-68').at;
+    expect(lucius(1).functions[0].defaultValue).toBe('32639/2');
+    expect(lucius(21)).toMatchObject({ attribute: 'Gobo3', offsets: [21, 22] });
+    expect(lucius(23).functions[1]).toMatchObject({ attribute: 'NoFeature', dmxFrom: '128/1' });
+    expect(lucius(63).initialFunction).toBe('Base_ShaperRot.ShaperRot.Parallel');
+    expect(lucius(63).functions[1]).toMatchObject({
+      physicalFrom: 0,
+      physicalTo: 0,
+      defaultValue: '32512/2',
+    });
+    const vl = reviewed('vl3600-54').at;
+    expect(vl(3).functions[0].defaultValue).toBe('32767/2');
+    expect(vl(21).functions[0]).toMatchObject({
+      attribute: 'Gobo2Pos',
+      modeMaster: 'Base_Gobo2',
+      modeFrom: '0/1',
+      modeTo: '40/1',
+    });
+    expect(vl(21).functions[2]).toMatchObject({
+      attribute: 'Gobo2PosRotate',
+      modeFrom: '41/1',
+      modeTo: '120/1',
+      dmxFrom: '32757/2',
+      defaultValue: '32767/2',
+    });
+    expect(vl(39).functions[1]).toMatchObject({
+      attribute: 'Prism1PosRotate',
+      modeMaster: 'Base_Prism1',
+      modeFrom: '11/1',
+      modeTo: '20/1',
+    });
+    expect(vl(44).functions[0].sets.map((x) => x.dmxFrom)).toEqual(['0/1', '11/1', '21/1', '26/1', '37/1']);
+    for (let i = 48; i <= 52; i++)
+      expect(vl(i).functions[0]).toMatchObject({ defaultValue: '255/1', attribute: 'NoFeature' });
+    expect(vl(54).attribute).toBe('NoFeature');
+  });
+  it('never advertises an effect interval as an open shutter, including the intermediate windows', () => {
+    for (const id of ['rivale-42', 'lucius-43', 'vl3600-49', 'rogue-r2x-wash-15', 'x4-bar-20-88']) {
+      const { channels, personality } = reviewed(id);
+      const shutter = channels.find((c) => c.attribute === 'Shutter1')!;
+      const open = touringChart(personality)!.open!;
+      const active = shutter.functions.find(
+        (f) => shutter.initialFunction === 'Base_Shutter1.Shutter1.' + f.name,
+      )!;
+      expect(active.defaultValue).toBe(personality.channels[shutter.offsets[0] - 1].value + '/1');
+      for (let n = 0; n < 256; n++) {
+        const fn = shutter.functions.findLast((f) => parseInt(f.dmxFrom) <= n)!;
+        expect(fn.attribute === 'Shutter1' && fn.physicalFrom === 1 && fn.physicalTo === 1).toBe(open(n));
+      }
+    }
   });
   it.each([
     ['rgb', 120, 360],

@@ -34,7 +34,7 @@ def run(page):
 
     page.goto(base + '?show=nightfall&mix=redrocks&panel=exchange&at=42', wait_until='domcontentloaded')
     expect(q('#fe-summary')).to_contain_text('7 profiles · 40,440')
-    expect(q('#fe-limit')).to_contain_text('8,208')
+    expect(q('#fe-limit')).to_contain_text('1,872')
     expect(q('.fe-summary')).to_contain_text('400 fixtures · 101 universes · 21 set pieces · 32 cues')
     for width in [320, 390, 1280, 1440]:
         page.set_viewport_size(dict(width=width, height=920))
@@ -55,6 +55,10 @@ def run(page):
         assert sum(n.endswith('.gdtf') for n in archive.namelist()) == 7
         assert sum(n.endswith('.glb') for n in archive.namelist()) == 21
         assert archive.read(profile['name']) == profile['buffer']
+    with ZipFile(BytesIO(profile['buffer'])) as archive:
+        assert archive.testzip() is None
+        assert 'models/gltf/profile.glb' in archive.namelist()
+        assert 'models/svg/profile.svg' in archive.namelist()
     q('[data-fe-tab="2"]').click()
     svg = download('svg')
     review(svg)
@@ -86,7 +90,7 @@ def run(page):
     expect(q('#mi-apply')).to_be_enabled()
     exchange()
     review(profile)
-    expect(q('#dialog')).to_contain_text('OA Rivale Profile')
+    expect(q('#dialog')).to_contain_text(re.compile(r'OA [0-9a-f]{8} Rivale Profile'))
     expect(q('#profileEnable')).not_to_be_checked()
     exchange()
     review(pack)

@@ -537,7 +537,7 @@ function parseMvr(
   // A linked export has both a portable GDTF and an editable Studio personality.
   // Use the latter only when the link and the whole recomputed profile agree.
   // Any replacement must take the normal external profile path, disabled.
-  const verified = new Map<string, { file: string; mode: string } | null>();
+  const verified = new Map<string, { file: string; mode: string }[]>();
   function matchesExport(extra: Extra, spec: string, mode: string) {
     if (!spec || !mode) return false;
     const { profile, personality, ledCount } = extra;
@@ -545,11 +545,15 @@ function parseMvr(
     if (!verified.has(signature)) {
       if (verified.size >= 256) throw Error('Too many distinct Studio patch profiles.');
       // patchProfile validates the personality and checks the device category.
-      const p = patchProfile({ profile, personality, ledCount });
-      verified.set(signature, findMode.matches(p.file, p.bytes) ? { file: p.file, mode: p.mode } : null);
+      // Match old exports byte for byte as well. A filename or a fixture UUID
+      // alone cannot establish that another editor left the mapping untouched.
+      const profiles = [false, true].flatMap((legacy) => {
+        const p = patchProfile({ profile, personality, ledCount }, legacy);
+        return findMode.matches(p.file, p.bytes) ? [{ file: p.file, mode: p.mode }] : [];
+      });
+      verified.set(signature, profiles);
     }
-    const p = verified.get(signature);
-    return !!p && p.file === spec && p.mode === mode;
+    return verified.get(signature)!.some((p) => p.file === spec && p.mode === mode);
   }
 
   // Preserve real distances. Expand the stage if foreign coordinates fall
