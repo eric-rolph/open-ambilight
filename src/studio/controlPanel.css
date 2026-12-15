@@ -66,6 +66,11 @@
   & .cv-actions label {font-size:11px;color:#bbc4dd;}
   & .cv-actions button {height:auto;padding:7px 11px;white-space:normal;}
   & .cv-actions #cv-filter {width:165px;}
+  & .rdm-draft {white-space:normal;}
+  & .rdm-draft label {max-width:100%;}
+  & .rdm-draft :is(input,select) {display:block;width:165px;max-width:100%;height:32px;}
+  & .rdm-draft #rdm-target {width:325px;}
+  & .rdm-draft #rdm-diff {margin-bottom:6px;color:#d9dcfb;}
   & .cv-work a,.cv-foot a {color:#c4b1ff;font-size:12px;}
   & #cv-results {white-space:pre-line;padding:12px;background:#151722;border-radius:6px;margin-top:12px;line-height:1.6;font-size:12px;color:#c4cfdf;}
   & #cv-results strong {color:#92ebd7;}

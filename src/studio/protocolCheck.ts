@@ -390,6 +390,31 @@ export function inspectInventory(show: Show, raw: string, plan?: RoutePlan) {
     }
   }
   const count = (n: number, name: string) => n + ' ' + name + (n === 1 ? '' : 's');
+  const scopes = new Map<string, Set<string>>();
+  const idKey = (key:string) => key.replace(/[-:]/g, '').toUpperCase();
+  for (const b of brokers) {
+    const scope = word(b.scope,'default'), id = idKey(word(b.cid));
+    if (id) {
+      const entries = scopes.get(scope) ?? new Set<string>();
+      entries.add(id);
+      scopes.set(scope, entries);
+    }
+  }
+  function mark(line:Line, reason:string) {
+    if (!line.detail.includes(reason)) line.detail += ' · ' + reason;
+    line.issue = true;
+  }
+  function remember(map:Map<string, Line>, id:string, line:Line, reason:string) {
+    if (!id) return;
+    const prior = map.get(id);
+    if (prior) { mark(line,reason); mark(prior,reason); }
+    else map.set(id,line);
+  }
+  function counter(key:unknown) {
+    if (key == null) return '';
+    if (!integer(key,0,0xffffffff)) throw Error('Invalid RPT list change counter.');
+    return ' · Revision ' + key;
+  }
   for (const b of brokers) {
     if (!integer(b.port, 1, 65535)) throw Error('Invalid broker port.');
     const addresses = b.addresses ?? [];
@@ -403,24 +428,32 @@ export function inspectInventory(show: Show, raw: string, plan?: RoutePlan) {
       word(b.uid),
       word(b.cid),
     ];
+    const clients = rows(b.clients ?? [],4096);
+    identity.push(b.clients==null ? 'Client list unavailable' : count(clients.length,'client'));
+    const multiple = (scopes.get(word(b.scope,'default'))?.size ?? 0) > 1;
+    if (multiple) identity.push('Multiple broker identities in this scope');
     lines.push({
       label: word(b.name, 'RDMnet broker'),
       detail: identity.filter(Boolean).join(' · '),
+      issue: multiple,
     });
-    for (const c of rows(b.clients ?? [], 4096)) {
+    const cids=new Map<string,Line>();
+    for (const c of clients) {
       if (lines.length >= 24000) throw Error('Too many client records.');
       const client = rptDetails(c);
       const endpoints = rows(c.endpoints ?? [], 4096);
       const fields = [client.detail, word(c.cid)];
+      if (word(c.bindingCid)) fields.push('Binding ' + word(c.bindingCid));
       if (c.role === 'device') {
         rptDevices++;
-        fields.push(c.endpoints == null ? 'Endpoint list unavailable' : count(endpoints.length, 'endpoint'));
+        fields.push((c.endpoints == null ? 'Endpoint list unavailable' : count(endpoints.length, 'endpoint'))+counter(c.endpointChange));
       }
       lines.push({
         label: 'RPT ' + word(c.role),
         detail: fields.filter(Boolean).join(' · '),
         issue: client.issue,
       });
+      remember(cids,idKey(word(c.cid)),lines[lines.length-1],'Duplicate client CID');
       samples += readingLines(c, lines);
       const seen = new Set<number>();
       for (const port of endpoints) {
@@ -439,12 +472,26 @@ export function inspectInventory(show: Show, raw: string, plan?: RoutePlan) {
           detail:
             word(c.label, word(c.uid)) +
             ' · ' +
-            (port.responders ? devices.length + ' downstream' : 'Responder list unavailable'),
+            (port.responders ? devices.length + ' downstream' : 'Responder list unavailable') + counter(port.responderChange),
         });
+        const uids=new Map<string,Line>();
+        const occupied = new Map<number, Line>();
         for (const device of devices) {
           if (++downstream > 4096 || lines.length >= 24000 || !word(device.uid))
             throw Error('Invalid RPT responder list.');
           lines.push({ label: 'Endpoint ' + port.number + ' · RDM', ...rptDetails(device) });
+          const line=lines[lines.length-1];
+          remember(uids,idKey(word(device.uid)),line,'Duplicate responder UID');
+          const first=device.startAddress;
+          if (integer(first,1,512) && integer(device.footprint,1,513-first)) {
+            for(let slot=first;slot<first+device.footprint;slot++) {
+              const prior=occupied.get(slot);
+              if(prior) {
+                mark(prior,'Address conflict on endpoint');
+                mark(line,'Address conflict on endpoint');
+              } else occupied.set(slot,line);
+            }
+          }
           samples += readingLines(device, lines);
         }
       }

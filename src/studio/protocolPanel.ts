@@ -8,6 +8,7 @@ import { atCode, getClock, rateName } from './syncClock';
 import { download, esc, icon, btn } from './ui';
 import { checkClocks, cueMidi, inspectInventory, mvrAddresses } from './protocolCheck';
 import { isLauncher } from './audio';
+import { mountRdmDraft } from './rdmDraftPanel';
 
 const docs = 'https://github.com/eric-rolph/open-ambilight/blob/main/docs/';
 const action = (id: string, label: string) =>
@@ -121,6 +122,7 @@ export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
       if (sheet && file.size > 32 * 1024 * 1024) throw Error('Equipment records are limited to 32 MiB.');
       if (!sheet && file.size > (mvr ? 128 : 8) * 1024 * 1024)
         throw Error('Maximum file size is 128 MiB for MVR or 8 MiB for JSON.');
+      const inventory = !sheet && !desk && !mvr ? await file.text() : undefined;
       const data = desk ? JSON.parse(await file.text()) : undefined;
       const saved = data?.schema === sessionFormat ? reviewSession(show, data) : undefined;
       const report = sheet ? reviewQualification(show,await file.text(),plan) : desk
@@ -129,7 +131,7 @@ export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
           : consoleSnapshot(show, data?.osc?.desks)
         : mvr
           ? mvrAddresses(show, new Uint8Array(await file.arrayBuffer()))
-          : inspectInventory(show, await file.text(), plan);
+          : inspectInventory(show, inventory!, plan);
       if (current !== generation) return;
       const { lines } = report;
       const warning = lines.filter((r) => r.issue).length;
@@ -158,6 +160,7 @@ export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
       }
       filter.oninput = render;
       render();
+      if (inventory) mountRdmDraft(output, JSON.parse(inventory), docs);
     } catch (e) {
       if (current === generation) fail(e);
     }
