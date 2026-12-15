@@ -170,6 +170,10 @@ it('includes every authored source when the preview is overbooked and refuses in
   expect(() => handoff(show, r, revision, run, cues.slice(1), true)).toThrow();
   expect(() => handoff(show, r, revision, run, [cues[0], cues[0]], true)).toThrow();
   expect(() => handoff(show, r, revision, run, [...cues].reverse(), true)).toThrow();
+  // A site change reuses the procedural clip objects but invalidates earlier geometry.
+  const changed = { ...r, height: r.height + 1 };
+  const newer = audienceStudy(show, changed);
+  expect(() => handoff(show, changed, revision, newer, cues, true)).toThrow();
   const data = handoff(show, r, revision, run, cues, true);
   expect(data.preview).toEqual({
     limit: laserPreviewLimit,
