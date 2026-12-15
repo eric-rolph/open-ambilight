@@ -297,6 +297,70 @@ describe('Studio output via simulated local bridge', () => {
     out.send(patch, rgb);
     expect(send).toHaveBeenCalledTimes(3);
   });
+
+  it.each([1, 3, '2', null])('disarms before queued output after an invalid universe count (%j)', async count => {
+    const split = buildPatch([head, { ...head, id: 'other', dmxUniverse: 7 }]);
+    const send = vi.fn(async (path: string) => {
+      if (path === root + '/open') return Response.json(caps);
+      if (path === root) return Response.json({ ok: true, universes: count });
+      return success();
+    });
+    vi.stubGlobal('fetch', send);
+    const errors = vi.fn();
+    const out = new DmxOutput(errors);
+    await out.connect(url);
+    out.send(split, rgb);
+    out.send(split, rgb, true);
+    await vi.waitFor(() => expect(out.connected).toBe(false));
+    expect(errors).toHaveBeenCalledWith(expect.stringMatching(/partial frame/i));
+    out.send(split, rgb);
+    expect(send.mock.calls.map(([path]) => path)).toEqual([root + '/open', root, root + '/stop']);
+  });
+
+  it('accepts exact counts, older replies without counts and separate manual replies', async () => {
+    for (const [hello, reply] of [
+      [caps, { ok: true, universes: 1 }],
+      [caps, { ok: true }],
+      [{ ...caps, outputs: ['Art-Net'], atmosphere: { version: 1, kind: 'haze-2dx', universe: 2, channel: 1 } },
+        { ok: true, universes: 2 }],
+    ] as const) {
+      const send = vi.fn(async (path: string) => {
+        if (path.endsWith('/open')) return Response.json(hello);
+        return path === root ? Response.json(reply) : success();
+      });
+      vi.stubGlobal('fetch', send);
+      const errors = vi.fn();
+      const out = new DmxOutput(errors);
+      await out.connect(url);
+      out.send(patch, rgb);
+      out.send(patch, rgb, true);
+      await vi.waitFor(() => expect(send.mock.calls.filter(([path]) => path === root)).toHaveLength(2));
+      expect(errors).not.toHaveBeenCalled();
+      expect(out.connected).toBe(true);
+      await out.disconnect();
+    }
+  });
+
+  it('ignores a late partial reply after a different session has opened', async () => {
+    let finish!: (response: Response) => void;
+    const delayed = new Promise<Response>((resolve) => { finish = resolve; });
+    const send = vi.fn(async (path: string) => {
+      if (path.endsWith('/open')) return Response.json(caps);
+      return path === root ? delayed : success();
+    });
+    vi.stubGlobal('fetch', send);
+    const errors = vi.fn();
+    const out = new DmxOutput(errors);
+    await out.connect(url);
+    out.send(patch, rgb);
+    await out.disconnect();
+    await out.connect(url);
+    finish(Response.json({ ok: true, universes: 0 }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(out.connected).toBe(true);
+    expect(errors).not.toHaveBeenCalled();
+    await out.disconnect();
+  });
 });
 
 describe('custom mode review in the current connection only', () => {
@@ -396,6 +460,15 @@ describe('custom mode review in the current connection only', () => {
       expect(errors).toHaveBeenCalledWith(expect.stringMatching(/position/));
     },
   );
+
+  it.each([-0.01, 1.01])('refuses out-of-range lens focus %s before the encoder clamps it', async focusDistance => {
+    const { out, frames, errors } = monitor();
+    await out.connect(url, custom.layoutKey);
+    out.send(custom, rgb, false, new Map([['h', { pan: 0, tilt: 0, focusDistance }]]));
+    expect(frames).toEqual([]);
+    expect(out.connected).toBe(false);
+    expect(errors).toHaveBeenCalledWith(expect.stringMatching(/position/));
+  });
 
   it('requires a fresh review when batten mounting changes even though channel order is identical', async () => {
     const { out, frames, errors } = monitor();

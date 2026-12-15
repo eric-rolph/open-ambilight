@@ -27,6 +27,8 @@ function label(text: unknown, fallback: string): string {
 }
 
 interface Slot extends Channel {
+  /** An unsupported mapping must exclude every mode that actually uses it. */
+  unavailable?: string;
   pixel?: string;
   /** Match a fine byte to its exact coarse channel, even with sparse offsets or a shuffled OFL mode. */
   sourceKey?: string;
@@ -168,6 +170,33 @@ function gdtfRole(attribute: string): ChannelRole {
   }
 }
 
+// GDTF defaults to 0..1 when the physical endpoints are absent. A mixed
+// intensity channel cannot be made dark by relabeling it Off, since the
+// encoder still writes zero to every parked slot.
+function checkGdtfOutput(logical: Element[]) {
+  for (const channel of logical) {
+    const parent = attr(channel, 'Attribute');
+    const functions = children(channel, 'ChannelFunction');
+    for (const fn of functions) {
+      const attribute = attr(fn, 'Attribute') || parent;
+      const light = (tag: string) => tag === 'Dimmer' || /^(?:ColorAdd_|ColorRGB_)/.test(tag);
+      const emits = light(attribute) || light(parent);
+      const travel = ['Pan', 'Tilt', 'Zoom'].includes(attribute);
+      if (!emits && !travel) continue;
+      const from = Number(fn.hasAttribute('PhysicalFrom') ? attr(fn, 'PhysicalFrom') || 'invalid' : 0);
+      const to = Number(fn.hasAttribute('PhysicalTo') ? attr(fn, 'PhysicalTo') || 'invalid' : 1);
+      if (emits) {
+        if (logical.length !== 1 || functions.length !== 1 || attr(fn, 'ModeMaster') ||
+            (parent && parent !== attribute) || !/^0+(?:\/[1-4]s?)?$/.test(attr(fn, 'DMXFrom') || '0') ||
+            from !== 0 || !Number.isFinite(to) || to <= 0)
+          throw Error('GDTF intensity and additive channels must start dark at DMX zero and increase without switching.');
+      } else if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) {
+        throw Error('Reversed or ambiguous GDTF ' + attribute + ' travel is unsupported.');
+      }
+    }
+  }
+}
+
 /** One-level geometry references are common for repeated pixels on bars and washes.
  * A referenced geometry can contain the child beam to which channels are assigned. */
 function references(geometries: Element[], root: string, inspect: (el: Element, instance: string) => void) {
@@ -239,6 +268,7 @@ function gdtfMode(fixture: Element, mode: Element, incompatible: ReadonlySet<str
     if (address !== '1' && !(address === 'Overwrite' && instances))
       throw Error('Multiple DMX breaks or unresolved geometry reference.');
     const logical = children(node, 'LogicalChannel');
+    checkGdtfOutput(logical);
     const functions = children(logical[0], 'ChannelFunction');
     const attribute = attr(logical[0], 'Attribute') || attr(functions[0], 'Attribute');
     const fn = functions[0];
@@ -360,10 +390,17 @@ interface Capability {
   wheel?: string;
   angleStart?: string;
   angleEnd?: string;
+  angle?: string;
+  brightness?: string;
+  brightnessStart?: string;
+  brightnessEnd?: string;
+  dmxRange?: number[];
   switchChannels?: unknown;
 }
 interface Definition {
   name?: string;
+  virtual?: boolean;
+  isVirtual?: boolean;
   capability?: Capability;
   capabilities?: Capability[];
   fineChannelAliases?: string[];
@@ -381,12 +418,68 @@ interface MatrixInsert {
 }
 interface Ofl {
   name: string;
+  categories?: string[];
   manufacturerKey?: string;
   manufacturer?: { name?: string } | string;
   availableChannels?: Record<string, Definition>;
   templateChannels?: Record<string, Definition>;
   matrix?: Matrix;
   modes: { name: string; channels: (string | null | MatrixInsert)[] }[];
+}
+
+const lightClasses = new Set([
+  'Color Changer', 'Moving Head', 'Dimmer', 'Strobe', 'Pixel Bar', 'Strip',
+  'Blinder', 'Flower', 'Scanner', 'Barrel Scanner', 'Matrix',
+]);
+function checkOflClass(fixture: Ofl) {
+  // Mixed devices also have ordinary color channels. A lighting classification
+  // cannot override an additional specialist function on the same unit.
+  const categories = fixture.categories;
+  if (categories !== undefined && (!Array.isArray(categories) ||
+      !categories.some(c => lightClasses.has(c)) ||
+      categories.some(c => !lightClasses.has(c) && !['Effect', 'Stand', 'Other'].includes(c))))
+    throw Error('This OFL category requires a specialist controller or a dedicated profile.');
+  // Older standalone JSON may omit categories.
+  if (/\b(?:lasers?|pyro(?:technics)?|flame[r]?|hazer|fogger|smoke|sparkular|co2)\b/i.test(fixture.name) ||
+      /^(?:laserworld|magicfx|explo|showven|galaxis)$/i.test(fixture.manufacturerKey ?? ''))
+    throw Error('Specialist effects cannot be imported as ordinary lighting fixtures.');
+}
+
+// A parked channel transmits zero. Dropping an unsupported dimmer to Off can
+// therefore still produce light. Reject the affected mode, including aliases
+// and resolved matrix keys, before constructing its editable channel map.
+function oflIssue(key: string, name: string, def: Definition): string | undefined {
+  const caps = def.capability ? [def.capability] : def.capabilities;
+  if (def.capability && def.capabilities) return 'Conflicting OFL capability definitions.';
+  if (def.virtual || def.isVirtual || /\bvirtual[\s_-]*(?:dimmer|intensity)\b/i.test(key + ' ' + name))
+    return 'Virtual channels cannot be mapped to physical dimmers.';
+  if (!Array.isArray(caps)) return;
+  for (const cap of caps) {
+    if (!cap) continue;
+    if (cap.switchChannels !== undefined) return 'Switched OFL assignments need a dedicated mode.';
+    if (['Fog', 'FogOutput', 'FogType', 'Pyro', 'Laser'].includes(cap.type ?? ''))
+      return 'Specialist effects require a separate controller.';
+    const intensity = cap.type === 'Intensity' || cap.type === 'ColorIntensity';
+    const angle = cap.type === 'Pan' || cap.type === 'Tilt' || cap.type === 'Zoom';
+    if (!intensity && !angle) continue;
+    if (caps.length !== 1 || cap.dmxRange !== undefined)
+      return 'Mixed or partial OFL intensity and travel ranges are unsupported.';
+    if (intensity) {
+      const { brightnessStart: a, brightnessEnd: b } = cap;
+      const implicit = a === undefined && b === undefined;
+      if (cap.brightness !== undefined ||
+          (!implicit && !((a === 'off' || a === '0%') && (b === 'bright' || b === '100%'))))
+        return 'Intensity must run from off to full. Reversed or partial dimmers are unsupported.';
+    } else {
+      const { angleStart: a, angleEnd: b } = cap;
+      if (cap.angle === undefined && a === undefined && b === undefined) continue;
+      if (cap.type === 'Zoom' && a === 'narrow' && b === 'wide' && cap.angle === undefined) continue;
+      const parse = (value?: string) => typeof value === 'string' && /^(-?\d+(?:\.\d+)?)(deg|%)$/.exec(value);
+      const start = parse(a), end = parse(b);
+      if (cap.angle !== undefined || !start || !end || start[2] !== end[2] || +start[1] >= +end[1])
+        return 'Reversed or ambiguous OFL ' + cap.type + ' travel is unsupported.';
+    }
+  }
 }
 
 function oflRole(name: string, definition: Definition): ChannelRole {
@@ -425,14 +518,15 @@ function oflTable(channels: Record<string, Definition> = {}) {
   for (const [key, def] of Object.entries(channels)) {
     const name = label(def?.name, key);
     const role = oflRole(name, def ?? {});
+    const unavailable = oflIssue(key, name, def ?? {});
     const cap = def?.capability ?? def?.capabilities?.[0];
     const angle = (v: unknown) => (typeof v === 'string' && v.endsWith('deg') ? Number(v.slice(0, -3)) : NaN);
     const travel = Math.abs(angle(cap?.angleEnd) - angle(cap?.angleStart));
     if (table.has(key)) throw Error('Ambiguous channel alias.');
-    table.set(key, { name: label(name, 'Reserved'), role, travel });
+    table.set(key, { name: label(name, 'Reserved'), role, travel, unavailable });
     def?.fineChannelAliases?.forEach((alias, i) => {
       if (table.has(alias)) throw Error('Ambiguous fine channel alias.');
-      table.set(alias, { name: label(alias, 'Fine'), role: i === 0 ? fineRole(role) : 'off', fineOf: key });
+      table.set(alias, { name: label(alias, 'Fine'), role: i === 0 ? fineRole(role) : 'off', fineOf: key, unavailable });
     });
   }
   return table;
@@ -505,6 +599,7 @@ export function importOfl(json: string, registryName?: string): Personality[] {
   const fixture: Ofl = JSON.parse(json.replace(/^\uFEFF/, ''));
   if (!Array.isArray(fixture?.modes) || (!fixture.availableChannels && !fixture.templateChannels))
     throw Error('Choose one Open Fixture Library fixture JSON file.');
+  checkOflClass(fixture);
   const manufacturer = label(
     registryName ?? (typeof fixture.manufacturer === 'string' ? fixture.manufacturer : fixture.manufacturer?.name),
     label(fixture.manufacturerKey, 'OFL'),
@@ -547,9 +642,9 @@ export function importOfl(json: string, registryName?: string): Personality[] {
       if (key === null) return slots.push(blank());
       if (typeof key !== 'string') throw Error('Invalid channel key.');
       const fullKey = pixel ? key.replaceAll('$pixelKey', () => pixel) : key;
-      const spec = resolved.get(fullKey) ??
-        available.get(fullKey) ??
-        (pixel ? templates.get(key) : undefined) ?? { name: key, role: 'off' };
+      const spec = resolved.get(fullKey) ?? available.get(fullKey) ?? (pixel ? templates.get(key) : undefined);
+      if (!spec) throw Error('Unresolved OFL channel. Review switched or virtual mappings.');
+      if (spec.unavailable) throw Error(spec.unavailable);
       const name = pixel ? spec.name.replaceAll('$pixelKey', () => pixel) : spec.name;
       const cell = pixel || spec.pixel;
       slots.push({

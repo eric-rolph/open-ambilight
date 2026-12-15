@@ -245,7 +245,7 @@ export class DmxOutput {
           (framing !== undefined && !validFraming(framing)) ||
           (iris !== undefined && !(iris >= 0 && iris <= 1)) ||
           (frost !== undefined && !(frost >= 0 && frost <= 1)) ||
-          (focusDistance !== undefined && !Number.isFinite(focusDistance))
+          (focusDistance !== undefined && !(Number.isFinite(focusDistance) && focusDistance >= 0 && focusDistance <= 1))
         ) {
           this.fail('Invalid position for “' + (fixture.name || id) + '”. Output stopped.');
           return;
@@ -264,10 +264,14 @@ export class DmxOutput {
       }
     }
     this.buffer = encodeDmx(patch, colors, blackout, this.held, this.buffer);
+    const expectedUniverses = patch.universes.length;
     this.busy = true;
     void (session.manual?.send(this.buffer) ?? post(session.endpoint, session.token, this.buffer))
-      .then(() => {
+      .then((reply) => {
         if (this.session !== session) return;
+        // Older bridges omit this count. Manual holds have their own reply contract.
+        if (!session.manual && reply.universes !== undefined && reply.universes !== expectedUniverses)
+          throw Error('DMX bridge acknowledged a partial frame. Check universe routing before reconnecting.');
         this.busy = false;
         this.count++;
         const end = performance.now();

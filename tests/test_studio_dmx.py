@@ -138,6 +138,28 @@ class StudioTest(unittest.TestCase):
         self.assertEqual(self.art._sock.packets[-1][0][18:], dark)
         self.assertEqual(self.sacn._sock.packets[-1][0][126:], dark)
 
+    def test_direct_unicast_write_failure_revokes_session_and_darkens_peer(self):
+        for failed, peer, header, count in (
+            (self.art, self.sacn, 126, 7),
+            (self.sacn, self.art, 18, 4),
+        ):
+            with self.subTest(failed=failed.ip):
+                self.desk = bridge.StudioDmx(self.art, self.sacn)
+                peer._sock.packets.clear()
+                token = self.connect()
+                with patch.object(failed._sock, "sendto", side_effect=OSError("adapter offline")) as send:
+                    self.assertEqual(self.post(self.route, token, self.data)[0], 502)
+                    # Even when blackout writes keep failing, the old writer must be revoked.
+                    self.assertEqual(self.post(self.route, token, self.data)[0], 403)
+                    self.assertEqual(send.call_count, 8 if failed is self.art else 14)
+                packets = [packet for packet, _ in peer._sock.packets]
+                self.assertEqual(len(packets), count * 2)
+                self.assertEqual([p[header:] for p in packets[1::2]], [self.live] + [self.dark] * (count - 1))
+                self.assertTrue(all(p[header:] == bytes(512) for p in packets[2::2]))
+                if peer is self.sacn:
+                    self.assertEqual([p[112] for p in packets[1::2]], [0, 0, 0, 0, 64, 64, 64])
+                self.assertNotEqual(self.connect(), token)
+
     def test_reject_entire_bad_frame_before_udp(self):
         token = self.connect()
         for bad in [

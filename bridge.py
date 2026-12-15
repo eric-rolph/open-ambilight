@@ -1002,9 +1002,9 @@ class StudioDmx:
         try:
             self._transmit(data)
         except OSError:
-            if self.routes or self.usb:
-                # End the lease and attempt blackout immediately on a partial send.
-                self._stop()
+            # Revoke the writer before attempting blackout on all reachable outputs.
+            # A direct unicast pair can fail partway through a frame just like a route.
+            self._stop()
             raise
         self._last_input = time.monotonic()
         if unit and header:
