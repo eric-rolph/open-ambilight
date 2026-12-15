@@ -90,12 +90,14 @@ def run(page, url):
     expect(q('#lv-apply')).to_be_disabled()
     expect(q('#lv-save')).to_be_disabled()
     q('[data-level="0"]').fill('65.1234')
+    q('[data-level="2"]').fill('2.7451')
     q('[data-pick="1"]').uncheck()
     q('#lv-scale').fill('50')
     q('#lv-look').select_option('2')
     q('#lv-look').select_option('0')
     expect(q('[data-level="0"]')).to_have_value('65.1234')
     expect(q('[data-result="0"]')).to_have_text('32.5617%')
+    expect(q('[data-result="2"]')).to_have_text('1.3726%')
     expect(q('[data-pick="1"]')).not_to_be_checked()
     revised = records(download('#lv-save'))
     assert len(revised) == len(rows)
@@ -104,7 +106,8 @@ def run(page, url):
             assert old == new
         else:
             assert old[:8] + old[9:] == new[:8] + new[9:]
-            assert Decimal(new[8]) == (Decimal('32.5617') if i == 0 else Decimal(old[8]) / 2)
+            expected = {0: Decimal('32.5617'), 2: Decimal('1.3726')}
+            assert Decimal(new[8]) == expected.get(i, Decimal(old[8]) / 2)
     q('[data-pick="1"]').check()
     copy = download('#lv-save')
     values = [Decimal(r[8]) / 100 for r in records(copy)[:400]]
@@ -140,6 +143,29 @@ def run(page, url):
         level = study['cues'][i // 400]['tracking'][key]['level']
         assert Decimal(str(level['value'])) == Decimal(record[8]) / 100
     undo()
+
+    # Visiting a protected cue temporarily removes a row from the proposal.
+    # It must not forget a manual edit or a different, deliberately skipped row.
+    locked = json.loads(json.dumps(original))
+    key = locked['fixtures'][0]['id']
+    locked['cues'][12].setdefault('tracking', {}).setdefault(key, {})['level'] = dict(
+        kind='move', value=0.2, owner='operator', protected=True)
+    q('#fe-file').set_input_files(dict(name='Locked.json', mimeType='application/json',
+                                      buffer=json.dumps(locked).encode()))
+    exchange()
+    open_csv(raw)
+    q('#lv-cue').select_option('11')
+    q('[data-level="0"]').fill('71.2345')
+    q('[data-pick="1"]').uncheck()
+    q('#lv-cue').select_option('12')
+    expect(q('#lv-total')).to_have_text('398 / 400 selected · 1 skipped')
+    expect(q('#lv-rows')).to_contain_text('Protected level')
+    q('#lv-cue').select_option('11')
+    expect(q('#lv-total')).to_have_text('399 / 400 selected')
+    expect(q('[data-pick="0"]')).to_be_checked()
+    expect(q('[data-level="0"]')).to_have_value('71.2345')
+    expect(q('[data-pick="1"]')).not_to_be_checked()
+    expect(q('#lv-apply')).to_be_enabled()
 
 
 if __name__ == '__main__':

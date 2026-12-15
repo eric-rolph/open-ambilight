@@ -98,7 +98,9 @@ export function levelReview(
     all = input('all');
   const fixture = (r: LookRow) => (r.fixture ? s.fixtures[r.fixture - 1] : undefined);
   const valid = (n: number) => Number.isFinite(n) && n >= 0 && n <= 100;
-  const effective = (i: number) => Number(((values[i] * Number(scale.value)) / 10000).toFixed(6));
+  // Scale in Eos 0.0001% units so half-steps round up even when a binary float falls just short.
+  const effective = (i: number) =>
+    Math.round((Math.round(values[i] * 10000) * Number(scale.value)) / 100) / 1_000_000;
   const pageSize = 40;
   let pending = 0;
   const before = get<HTMLCanvasElement>('before'),
@@ -237,11 +239,22 @@ export function levelReview(
     table();
   }
   // A/B different looks or aim a draft at another cue without losing edits.
-  const drafts = new Map<string, { values: number[]; selection: number[]; scale: string }>();
+  // Manual exclusions belong to the draft. Protection is specific to the target cue.
+  const excluded = new Set<number>();
+  const drafts = new Map<string, { values: number[]; excluded: number[]; scale: string }>();
+  function choose(i: number, include: boolean) {
+    if (include) {
+      excluded.delete(i);
+      chosen.add(i);
+    } else {
+      excluded.add(i);
+      chosen.delete(i);
+    }
+  }
   let loaded = '';
   function load(reset = false) {
     if (loaded && !reset)
-      drafts.set(loaded, { values: values.slice(), selection: [...chosen], scale: scale.value });
+      drafts.set(loaded, { values: values.slice(), excluded: [...excluded], scale: scale.value });
     loaded = '';
     a.notify();
     cancelAnimationFrame(pending);
@@ -254,24 +267,19 @@ export function levelReview(
       rows = mapLook(s, index, look, bytes);
       text('before-count', plotLevels(before, s, index) + ' lit');
       chosen.clear();
+      excluded.clear();
       values.length = 0;
-      rows.forEach((r, i) => {
-        values.push(percent(r.value));
-        if (!r.reason) chosen.add(i);
-      });
       filter.length = 4;
       for (const role of roles)
         if (rows.some((r) => fixture(r)?.group === role)) filter.add(new Option(groups[role], role));
       loaded = look.id;
       if (reset) drafts.delete(loaded);
       const draft = drafts.get(loaded);
-      if (draft) {
-        chosen.clear();
-        for (const i of draft.selection) if (!rows[i].reason) chosen.add(i);
-        draft.values.forEach((v, i) => {
-          values[i] = v;
-        });
-      }
+      for (const i of draft?.excluded ?? []) excluded.add(i);
+      rows.forEach((r, i) => {
+        values.push(draft?.values[i] ?? percent(r.value));
+        if (!r.reason && !excluded.has(i)) chosen.add(i);
+      });
       scale.value = draft?.scale ?? '100';
       filter.value = find.value = '';
       get('work').hidden = false;
@@ -284,19 +292,14 @@ export function levelReview(
     const target = e.target as HTMLInputElement;
     if (target.dataset.pick !== undefined) {
       const i = Number(target.dataset.pick);
-      if (target.checked) chosen.add(i);
-      else chosen.delete(i);
+      choose(i, target.checked);
       get('rows').querySelector<HTMLInputElement>(`[data-level="${i}"]`)!.disabled = !target.checked;
     } else if (target.dataset.level !== undefined)
       values[Number(target.dataset.level)] = target.validity.valid ? target.valueAsNumber : NaN;
     prepare();
   };
   all.onchange = () => {
-    for (const i of filtered)
-      if (!rows[i].reason) {
-        if (all.checked) chosen.add(i);
-        else chosen.delete(i);
-      }
+    for (const i of filtered) if (!rows[i].reason) choose(i, all.checked);
     table();
   };
   button('tracked').onclick = () => {
