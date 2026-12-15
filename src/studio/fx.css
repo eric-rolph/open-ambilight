@@ -154,6 +154,7 @@ body.fx-open
 #fx-live:empty {
   display: none;
 }
+#fx-live.fx-limited { color: #ffd18d; background: #332518f2; }
 #fx-info {
   white-space: normal;
   bottom: 12px;

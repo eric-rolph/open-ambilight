@@ -1,5 +1,5 @@
 import type { Show } from '../model';
-import { fxLevel, fxSourceX, laserControls, type EffectClip } from '../fx';
+import { fxLevel, fxSourceX, laserControls, laserPreviewLimit, type EffectClip } from '../fx';
 import type { Camera } from './camera';
 import { attributes, Pass, type Target } from './gl';
 import volumeVertex from './fxVolume.vert?raw';
@@ -28,7 +28,7 @@ const kind = {
 const pattern = { fan: 0, cone: 1, sheet: 2, wave: 3, burst: 4, tunnel: 5, braid: 6, liquid: 7 };
 const phrasing = { flow: 0, fold: 1, chase: 2, trade: 3 };
 const maxQuads = 384;
-const limits = [8, 48, 48, 64];
+const limits = [8, 48, laserPreviewLimit, 64];
 const offsets = limits.map((_, i) => limits.slice(0, i).reduce((sum, n) => sum + n, 0));
 const budget = [4096, 6144, 12288, 18432];
 const lane = (k: number) => (k < 2 ? 0 : k < 4 ? 1 : k === 4 ? 2 : 3);

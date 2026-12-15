@@ -16,6 +16,8 @@ export const laserPatterns = [...fxPatterns, 'tunnel', 'braid', 'liquid'] as con
 export const patternsFor = (kind: EffectKind): readonly string[] => kind === 'laser' ? laserPatterns : fxPatterns;
 export const laserPhrases = { flow: 'Flow', fold: 'Beat fold', chase: 'Chase', trade: 'Trade banks' };
 export const laserControls = { rays: 13, opening: .76, incline: .5, spectrum: 0 } as const;
+// Shared by the WebGL allocator, the FX monitor and the offline control report.
+export const laserPreviewLimit = 48;
 export type EffectClip = {
   id: string;
   name: string;

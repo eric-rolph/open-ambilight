@@ -415,6 +415,7 @@ export function reviewOutput(s: Show) {
   open(
     'Verify the patched modes',
     `<p>Each occupied universe sends all 512 slots, including zero for unused slots. Check the bridge’s universe offsets and confirm exclusive control. Verify slot order, fixed values, travel and movement clearance. Blackout clears off and fixed slots.</p>
+    <p class="warn">Use dedicated lighting destinations. Studio cannot identify connected devices. Keep lasers and hazardous effects off these routes. Blackout is a lighting command, never an emergency stop.</p>
     ${blocked ? '<p class="warn">No initial position for muted fixtures ' + muted.slice(0, 12).join(', ') + (muted.length > 12 ? ' and ' + (muted.length - 12) + ' more' : '') + '. Review and enable these fixtures or remove them from the patch before connecting.</p>' : ''}
     <details open><summary>Studio addresses · ${patch.rows.length} fixtures · ${patch.universes.length} universes</summary><div class="slots">${addresses}</div></details>
   ${modes

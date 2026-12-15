@@ -1,4 +1,5 @@
 import { fxCommand } from './fxScore';
+import { laserControls } from './fx';
 import { balanceZones, inZone, type BalanceGrade, type BalanceZone } from './balance';
 import { applyBalanceCommand } from './balancePlan';
 import { productionCommand } from './productionCommands';
@@ -1144,7 +1145,9 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
           '% ' +
           c.color +
           (c.kind === 'laser' ? ' ' + c.pattern + ' ' + (c.phrasing ?? 'flow') +
-            ' rays ' + (c.rays ?? 13) + ' spectrum ' + number(100 * (c.spectrum ?? 0)) + '%' : '') +
+            ' count ' + c.count + ' rays ' + (c.rays ?? laserControls.rays) + ' spectrum ' + number(100 * (c.spectrum ?? laserControls.spectrum)) + '%' +
+            ' opening ' + number(100 * (c.opening ?? laserControls.opening)) + '% incline ' + number(100 * (c.incline ?? laserControls.incline)) +
+            '% speed ' + number(c.speed) : '') +
           (c.enabled ? '' : ' muted'),
       );
   }

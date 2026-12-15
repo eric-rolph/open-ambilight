@@ -10,6 +10,7 @@ import {
   fxKinds,
   patternsFor,
   laserControls,
+  laserPreviewLimit,
   laserPhrases,
   fxLevel,
   makeFx,
@@ -45,6 +46,7 @@ export function openFxPanel(
   apply: (draft: Show) => void,
   close: () => void,
   frozen = false,
+  initialClip?: number,
 ) {
   const local = isLauncher();
   const draft = { ...base, effects: structuredClone(base.effects ?? []) };
@@ -687,6 +689,11 @@ export function openFxPanel(
   );
   if (frozen) $('follow').hidden = true;
   dialog.showModal();
+  if (initialClip !== undefined && draft.effects[initialClip]) {
+    const target = draft.effects[initialClip];
+    chosen = target.id;
+    seek(peak(target));
+  }
   draw();
   inspect();
   buttons();
@@ -718,7 +725,11 @@ export function openFxPanel(
       $('head').style.left = pct(at);
       $('cue').textContent = index + 1 + ' · ' + show.cues[index].name;
       const live = (show.effects ?? []).filter((c) => fxLevel(c, at) > 0);
-      const title = (before ? 'Original  /  ' : '') + live.map((c) => c.name).join('  ·  ');
+      const requested = live.reduce((n,c) => n + (c.kind === 'laser' ? c.count : 0), 0);
+      const limited = requested > laserPreviewLimit;
+      const warning = limited ? `WebGL shows ${laserPreviewLimit} of ${requested} virtual lasers · ` : '';
+      const title = warning + (before ? 'Original  /  ' : '') + live.map((c) => c.name).join('  ·  ');
+      $('live').classList.toggle('fx-limited', limited);
       if ($('live').textContent !== title) $('live').textContent = title;
       if (playing && +menu('zoom').value > 1) reveal();
     }
