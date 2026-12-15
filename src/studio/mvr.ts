@@ -129,6 +129,7 @@ export function exportMvr(
     units[uuid.toLowerCase()] = {
       generatedNumber,
       accessory: f.accessory,
+      prismFit: f.prismFit,
       pixelFeed: f.pixelFeed,
       personality: f.personality,
       optic: f.optic,
@@ -679,6 +680,7 @@ function parseMvr(
         extra;
       const fixture: Fixture = {
         accessory: extra.accessory,
+        prismFit: extra.prismFit,
         pixelFeed: extra.pixelFeed,
         personality: extra.personality,
         optic: extra.optic,

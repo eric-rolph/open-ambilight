@@ -217,6 +217,7 @@ export function productionReview(p: Compiled, meters: ArcEvidence[], source: str
       enabled: f.enabled,
       mode: f.personality ? [f.personality.manufacturer, f.personality.name, f.personality.mode] : f.profile,
       accessory: f.accessory,
+      prismFit: f.prismFit,
     })),
     cues: s.cues.map((c, i) => ({
       number: i + 1,

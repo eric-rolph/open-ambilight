@@ -55,6 +55,8 @@ export const moves = {
 export interface Fixture extends StageFixture {
   /** Rehearsal only. A fitted lens overrides the nominal beam angle. */
   accessory?: {name:string; transmission:number; angle?:number};
+  /** Per-mode optical estimates. Never part of an output calibration. */
+  prismFit?: { catalog: string; circular: number; linear: number; travel: number; rpm: number };
   /** Incoming procedural track after a rig transfer. Absent follows the physical bank. */
   pixelFeed?: PixelFeed;
   /** Standard MVR fields. Studio identity and patch order are independent of plot labels. */
@@ -355,6 +357,10 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
       !optics(f) ||
       // Wheel moves are cue and playback instructions, never fixture defaults.
       ['fixedGobo','indexedGobo','secondGobo','prism1','prism2'].some(key => Object.hasOwn(f,key)) ||
+      (f.prismFit !== undefined && (!f.prismFit ||
+        !stringIn(f.prismFit.catalog,96) || !numberIn(f.prismFit.circular,0.1,30) ||
+        !numberIn(f.prismFit.linear,0.1,30) || !numberIn(f.prismFit.travel,1,720) ||
+        !numberIn(f.prismFit.rpm,1,600))) ||
       (f.accessory !== undefined && (!f.accessory || !stringIn(f.accessory.name,96) ||
         !numberIn(f.accessory.transmission,0,1) ||
         (f.accessory.angle !== undefined && !numberIn(f.accessory.angle,1,120)))) ||

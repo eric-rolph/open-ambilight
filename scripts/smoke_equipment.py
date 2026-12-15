@@ -53,6 +53,16 @@ def run(page):
     q('#eq-angle').fill('26')
     q('#eq-gain').fill('73')
     expect(q('#eq-lens-view')).to_contain_text('4.62 m')
+    q('.eq-prisms summary').click()
+    q('#eq-rpm').fill('1200')
+    expect(q('#eq-save')).to_be_disabled()
+    q('#eq-estimate').click()
+    expect(q('#eq-rpm')).to_have_value('60')
+    q('#eq-rpm').fill('135')
+    q('#eq-linear').fill('7.5')
+    layout(['#eq-detail', '.eq-prisms'])
+    q('#eq-filter').fill('prism')
+    expect(q('#eq-channels')).to_contain_text('index / spin')
     q('#eq-filter').fill('pan')
     expect(q('#eq-channels')).not_to_contain_text('Tilt')
     q('#eq-match').check()
@@ -91,17 +101,19 @@ def run(page):
     expect(q('#dialog')).to_be_hidden()
     result = saved(page)
     assert result['fixtures'][0]['accessory'] == {'name': 'Breakup diffuser', 'angle': 26, 'transmission': .73}
+    assert result['fixtures'][0]['prismFit'] == {'catalog':'rivale-65','circular':6,'linear':7.5,'rpm':135,'travel':360}
     assert result['equipmentPreview']
     assert result['cues'][6]['arc']['palette'] == 'jade'
     q('#undo').click()
     before = saved(page)
     assert before['cues'][2] == result['cues'][2]
-    assert 'accessory' not in before['fixtures'][0]
+    assert 'accessory' not in before['fixtures'][0] and 'prismFit' not in before['fixtures'][0]
     assert all(e in result['effects'] for e in before['effects'])
     q('#redo').click()
     assert saved(page) == result
     page.reload(wait_until='domcontentloaded')
     expect(q('#eq-accessory')).to_have_value('Breakup diffuser')
+    expect(q('#eq-rpm')).to_have_value('135')
     page.keyboard.press('Escape')
     q('button.project').click()
     q('[data-phase=program]').click()

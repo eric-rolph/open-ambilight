@@ -226,6 +226,9 @@ dialog.equipment-panel {
   & .eq-lens > div {
     min-width: 0;
   }
+  & #eq .eq-prisms { margin: 12px 0; }
+  & #eq .eq-prisms[open] { display: grid; gap: 10px; }
+  & #eq .eq-prisms .eq-line { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
   & .eq-lens .eq-line {
     margin-top: 9px;
   }

@@ -1,3 +1,4 @@
+import { activeFit, prismOptics, emptyBasis, splitSlopes, facetBasis } from '../prismPreview';
 import { BodyStage } from './bodyStage';
 import type { Frame } from '../engine';
 import { clamp, type Show, type Fixture } from '../model';
@@ -134,6 +135,11 @@ export class Renderer {
   private count = 0;
   private casters: Float32Array = new Float32Array(0);
   private lamps: Fixture[] = [];
+  private splitters = new Map<string, NonNullable<ReturnType<typeof prismOptics>>>();
+  private slopes = new Float64Array(40);
+  private facet = emptyBasis();
+  private capacity = 0;
+  private expanded = 0;
   private surfaces?: Surfaces;
   private sceneryKey = '';
   private scenerySet?: Show['set'];
@@ -174,7 +180,17 @@ export class Renderer {
     matrixPixels: Map<string, Uint32Array>,
   ) {
     this.lamps = fixtures.filter(isLamp);
-    for (const batch of this.beams) batch.prepare(this.lamps.length);
+    this.splitters.clear();
+    this.capacity = this.lamps.length;
+    this.expanded = 0;
+    for (const f of this.lamps) {
+      const optics = prismOptics(f);
+      if (optics) {
+        this.splitters.set(f.id, optics);
+        this.capacity += optics.capacity - 1;
+      }
+    }
+    for (const batch of this.beams) batch.prepare(this.capacity);
     const ordinary=this.bodies.prepare(fixtures);
     this.emitters.prepare(ordinary, coords, matrixPixels);
     const strips = new SheetPlan(ordinary, coords);
@@ -198,7 +214,8 @@ export class Renderer {
     this.count = indices.length;
     this.dirty = false;
   }
-  private populate(show: Show, frame: Frame, black: boolean) {
+  private populate(show: Show, frame: Frame, black: boolean, seconds: number) {
+    this.expanded = 0;
     for (const batch of this.beams) batch.used = 0;
     if (black) return;
     const { width: W, height: H, depth: D } = show.venue;
@@ -207,11 +224,12 @@ export class Renderer {
     for (const f of this.lamps) {
       const b = frame.rgb.get(f.id);
       if (!f.enabled || !b) continue;
-      const aim = frame.aim.get(f.id) ?? f;
+      const programmed = frame.aim.get(f.id);
+      const aim = programmed ?? f;
       const gate = frameGate(aim.framing);
       if (gate && !gate.area) continue;
       const batch = gate
-        ? (this.beams[1] ??= new BeamBatch(this.gl, true, this.lamps.length))
+        ? (this.beams[1] ??= new BeamBatch(this.gl, true, this.capacity))
         : this.beams[0];
       const data = batch.data;
       let j = batch.used;
@@ -219,7 +237,8 @@ export class Renderer {
       const aperture=this.bodies.optics.get(f.id);
       const envelope = beamEnvelope(aim, f.accessory?.angle ?? aim.zoom ?? aperture?.angle ?? lens(f));
       if (!envelope.iris) continue;
-      const { ray, right, up } = aperture ?? axes(f, aim);
+      const base = aperture ?? axes(f, aim);
+      const { ray } = base;
       const a = aim.rotation ?? 0,
         c = Math.cos(a),
         s = Math.sin(a);
@@ -230,39 +249,50 @@ export class Renderer {
       const x0=aperture?.origin[0]??f.x*W+ray.x*size*.235;
       const y0=aperture?.origin[1]??height+ray.y*size*.235;
       const z0=aperture?.origin[2]??f.depth*D+ray.depth*size*.235;
-      // Keep the last visible fringe, including haze in the pit below the
-      // deck. Pixels beyond the bottom of the venue cannot catch a beam.
-      const lowerBound = ray.y - tangent * Math.sqrt(Math.max(0, 1 - ray.y * ray.y));
-      const groundLimit = lowerBound > 0 ? (H * 1.21 - y0 + radius) / lowerBound : Infinity;
-      const distance = Math.min(hazeRange(show.venue, z0, ray.depth, tangent), groundLimit);
-      if(distance<=0)continue;
-      data[j++] = x0;
-      data[j++] = y0;
-      data[j++] = z0;
-      data[j++] = radius;
-      data[j++] = ray.x;
-      data[j++] = ray.y;
-      data[j++] = ray.depth;
-      data[j++] = tangent;
-      // Both volumetric and lens-flare passes read this linear flux.
-      const transmission = f.accessory?.transmission ?? 1;
-      for (let i = 0; i < 3; i++, j++) data[j] *= data[j] * envelope.gain * transmission;
-      data[j++] = distance;
-      data[j++] = c * right.x + s * up.x;
-      data[j++] = c * right.y + s * up.y;
-      data[j++] = c * right.depth + s * up.depth;
-      data[j++] = pattern[aim.gobo ?? 'open'];
-      const deck = ray.y > 0 ? (H-y0) / ray.y : Infinity;
-      const rear = ray.depth > 0 ? (D-z0) / ray.depth : Infinity;
-      data[j++] =
-        aim.focusDistance === undefined
-          ? 0
-          : Math.min(1, Math.abs(Math.min(deck, rear, distance) / diag - aim.focusDistance) * 3.2);
-      data[j++] = gain * (f.kind === 'spot' ? 0.84 : 1);
-      data[j++] = envelope.frost;
-      if (gate) {
-        data[j++] = gate.area;
-        j = writeFramePlanes(data, j, gate, right, up);
+      const optics = this.splitters.get(f.id);
+      const count = optics ? splitSlopes(this.slopes, optics, programmed ?? {}, seconds, activeFit(f)) : 1;
+      this.expanded += count - 1;
+      // All images originate at the same lens. Share the linear light
+      // budget and recompute each ray's throw and focus independently.
+      const flux = envelope.gain * (f.accessory?.transmission ?? 1) / count;
+      const red = data[j+8] ** 2 * flux, green = data[j+9] ** 2 * flux, blue = data[j+10] ** 2 * flux;
+      for (let k = 0; k < count; k++) {
+        const { ray, right, up } = count === 1 ? base : facetBasis(this.facet, base, this.slopes[2*k], this.slopes[2*k+1]);
+        // Keep the last visible fringe, including haze in the pit below the
+        // deck. Pixels beyond the bottom of the venue cannot catch a beam.
+        const lowerBound = ray.y - tangent * Math.sqrt(Math.max(0, 1 - ray.y * ray.y));
+        const groundLimit = lowerBound > 0 ? (H * 1.21 - y0 + radius) / lowerBound : Infinity;
+        const distance = Math.min(hazeRange(show.venue, z0, ray.depth, tangent), groundLimit);
+        if(distance<=0)continue;
+        data[j++] = x0;
+        data[j++] = y0;
+        data[j++] = z0;
+        data[j++] = radius;
+        data[j++] = ray.x;
+        data[j++] = ray.y;
+        data[j++] = ray.depth;
+        data[j++] = tangent;
+        // Both volumetric and lens-flare passes read this linear flux.
+        data[j++] = red;
+        data[j++] = green;
+        data[j++] = blue;
+        data[j++] = distance;
+        data[j++] = c * right.x + s * up.x;
+        data[j++] = c * right.y + s * up.y;
+        data[j++] = c * right.depth + s * up.depth;
+        data[j++] = pattern[aim.gobo ?? 'open'];
+        const deck = ray.y > 0 ? (H-y0) / ray.y : Infinity;
+        const rear = ray.depth > 0 ? (D-z0) / ray.depth : Infinity;
+        data[j++] =
+          aim.focusDistance === undefined
+            ? 0
+            : Math.min(1, Math.abs(Math.min(deck, rear, distance) / diag - aim.focusDistance) * 3.2);
+        data[j++] = gain * (f.kind === 'spot' ? 0.84 : 1);
+        data[j++] = envelope.frost;
+        if (gate) {
+          data[j++] = gate.area;
+          j = writeFramePlanes(data, j, gate, right, up);
+        }
       }
       batch.used = j;
     }
@@ -301,7 +331,7 @@ export class Renderer {
       size.lw,
       size.lh,
       tier,
-      this.lamps.length + (this.sheets?.plan.rows.length ?? 0),
+      this.lamps.length + this.expanded + (this.sheets?.plan.rows.length ?? 0),
       settings.quality === 'auto',
     );
     const old = this.surfaces;
@@ -333,7 +363,7 @@ export class Renderer {
     }
     const c = cameraFor(v, pose, w, h);
     this.bodies.update(show,frame,black);
-    this.populate(show, frame, black);
+    this.populate(show, frame, black, airTime);
     let r = 0,
       g = 0,
       b = 0;

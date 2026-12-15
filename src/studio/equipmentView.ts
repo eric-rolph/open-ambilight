@@ -1,3 +1,5 @@
+import { activeFit, estimatedFit, prismOptics } from './prismPreview';
+import { wheelSelector, goboWheels, driveWidth, wheelNames } from './goboSlots';
 import { groups, profiles, type Fixture, type Show } from './model';
 import { capabilities, capabilityNames, equipment, type Inventory, gaps } from './equipment';
 import { esc, opts, clock, pad } from './ui';
@@ -88,17 +90,38 @@ export function instructions(s: Show, i: number, query: string) {
         : f.profile === 'rgb'
           ? ['Red', 'Green', 'Blue']
           : ['Red', 'Green', 'Blue', 'White'];
+  const drives = new Map<number,string>();
+  if (p && prismOptics(f)) for (const key of goboWheels) {
+    const index = wheelSelector(p,key), width = driveWidth(p,key);
+    if (index < 0 || !width) continue;
+    drives.set(index, wheelNames[key] + ' slots' + (key === 'prism1' && p.catalog?.startsWith('lucius-') ? ' + macros 1–16' : ''));
+    drives.set(index+1, wheelNames[key] + ' index / spin · ' + (width*8) + '-bit');
+    if (width === 2) drives.set(index+2, wheelNames[key] + ' fine');
+  }
   const channels = p
     ? p.channels.map(
-        (c) =>
+        (c,index) =>
           c.name +
           ' · ' +
-          c.role +
+          (drives.get(index) ?? c.role) +
           (c.cell ? ' · Cell ' + c.cell : '') +
           (c.value === undefined ? '' : ' · ' + c.value),
       )
     : simple;
   return `<div class="eq-slots">${channels.map((row, index) => (!q || row.toLowerCase().includes(q) ? `<span><b>${pad(index + 1)}</b> ${esc(row)}</span>` : '')).join('') || 'No matches'}</div>`;
+}
+function prismSettings(f:Fixture){
+  const optics = prismOptics(f);
+  if (!optics) return '';
+  const fit = activeFit(f) ?? estimatedFit;
+  const field = (key:keyof typeof estimatedFit,label:string,limit:number,step=1) =>
+    `<label>${label}<input type="number" required min="${step}" max="${limit}" step="any" id="eq-${key}" value="${fit[key]}"></label>`;
+  return `<details class="eq-prisms"><summary>Prism calibration · GPU preview</summary>
+    <small>Enter the angle from the centre ray to an outer image at each prism. Defaults are estimates. Rotation uses a linear speed curve.</small>
+    <div class="eq-line">${field('circular',optics.facets+'-facet radius °',30,0.1)}${field('linear','Linear half-span °',30,0.1)}</div>
+    <div class="eq-line">${field('travel','Index travel °',720)}${field('rpm','Maximum RPM',600)}</div>
+    <div class="eq-line"><small id="eq-prism-status">${activeFit(f)?'Custom values':'Estimated values'}</small><button type="button" id="eq-estimate">Reset estimates</button></div>
+    <small>Only this fixture and mode. Output values stay unchanged. Program moves under Tracking → Prisms.</small></details>`;
 }
 export function unitDetail(s: Show, i: number, patch: Patch) {
   if (i < 0) return '<p>Search for a different fixture or clear the group filter.</p>';
@@ -119,7 +142,7 @@ export function unitDetail(s: Show, i: number, patch: Patch) {
  <div class="eq-line"><label>Beam angle °<input type="number" min="1" max="120" step=".1" id="eq-angle" placeholder="Auto" value="${a?.angle ?? ''}"></label>
  <label>Transmission %<input type="number" min="0" max="100" step=".1" id="eq-gain" value="${a ? +(100 * a.transmission).toFixed(3) : 100}"></label></div>
  </div><div id="eq-lens-view"></div></div>
- <small>Preview only. A fitted angle overrides zoom. Clear the name to remove the accessory.</small>`
+ <small>Preview only. A fitted angle overrides zoom. Clear the name to remove the accessory.</small>${prismSettings(f)}`
      : ''
  }
  ${

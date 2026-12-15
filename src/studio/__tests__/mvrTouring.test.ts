@@ -26,6 +26,7 @@ describe('External plot exchange', () => {
     async (compact, universes, slots) => {
       const show = productionNightfall(compact, 'redrocks');
       show.fixtures[0].accessory = { name: 'Diffusion', transmission: 0.74, angle: 42 };
+      show.fixtures[0].prismFit = {catalog:show.fixtures[0].personality!.catalog!, circular:6, linear:7, travel:180, rpm:90};
       show.fixtures[192].pixelFeed = 'strip-floor';
       const bytes = exportPortablePlot(show.fixtures, show.venue, show.set);
       const unedited = await inspectMvr(bytes, venue);

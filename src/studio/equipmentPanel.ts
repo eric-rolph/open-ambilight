@@ -1,3 +1,4 @@
+import { estimatedFit } from './prismPreview';
 import { type Show, groups, validateShow } from './model';
 import type { Moment } from './songScan';
 import { buildPatch } from './patch';
@@ -153,6 +154,30 @@ export function openEquipment(
     };
     rows();
     input('filter').oninput = rows;
+    if (input('rpm')) {
+      const keys = Object.keys(estimatedFit) as (keyof typeof estimatedFit)[];
+      const updateFit = (restore = false) => {
+        const f = { ...fixtures[chosen] };
+        if (restore) {
+          for (const key of keys) input(key).value = String(estimatedFit[key]);
+          delete f.prismFit;
+        } else {
+          if (keys.some(key => !input(key).validity.valid)) {
+            el('prism-status').textContent = 'Check values and limits';
+            button('save').disabled = true;
+            return;
+          }
+          const fit = {...estimatedFit, catalog: f.personality!.catalog!};
+          for (const key of keys) fit[key] = input(key).valueAsNumber;
+          f.prismFit = fit;
+        }
+        el('prism-status').textContent = restore ? 'Estimated values' : 'Custom values';
+        fixtures[chosen] = f;
+        review();
+      };
+      for (const key of keys) input(key).oninput = () => updateFit();
+      button('estimate').onclick = () => updateFit(true);
+    }
     if (input('accessory')) {
       el('lens-view').innerHTML = lensView(fixtures[chosen]);
       const update = () => {
@@ -213,7 +238,7 @@ export function openEquipment(
       const n = fixtures.filter((f, i) => f !== s.fixtures[i]).length;
       const conflicts = compiled.show.projection ? projectionConflicts(compiled.show.projection).length : 0;
       const changed = counts.some(Boolean) || n || p.match !== !!s.equipmentPreview;
-      button('save').disabled = busy || !changed;
+      button('save').disabled = busy || !changed || !!el('detail').querySelector('.eq-prisms input:invalid');
       button('export').disabled = busy;
       button('save').textContent = plan ? 'Apply draft' : 'Apply';
       const summary = counts[0] + ' light · ' + counts[1] + ' pixel · ' + counts[2] + ' FX';
@@ -226,7 +251,7 @@ export function openEquipment(
             : plan
               ? summary + (n ? ' · ' + n + ' fittings' : '')
               : n
-                ? n + ' accessory changes'
+                ? n + ' optical changes'
                 : 'Unmapped controls are preview only.',
         !patch.valid || !!conflicts,
       );

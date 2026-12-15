@@ -11,7 +11,8 @@ const code = `
 import { Renderer } from '/src/studio/gpu/renderer';
 import { makeFx, fxKinds } from '/src/studio/fx';
 import { defaults } from '/src/studio/gpu/quality';
-window.stageTest = {Renderer, makeFx, fxKinds, defaults};
+import { touringModes } from '/src/studio/touring';
+window.stageTest = {Renderer, makeFx, fxKinds, defaults, touringModes};
 `;
 const result = await build({
     configFile:false, logLevel:'error',
@@ -39,10 +40,10 @@ check = """forceLdr => {
     renderer.prepare(show.fixtures,new Map(),new Map());
     const pixels=new Uint8Array(w*h*4);
     function shot({level=0,quality='high',fx=[],black=false,wall=false,
-                   time=2,now=1000,gate=1,haze=.64,gobo='open'}={}) {
+                   time=2,now=1000,gate=1,haze=.64,gobo='open',optics={}}={}) {
         show.effects=fx;
         frame.rgb.set(head.id,Uint8Array.of(level,level,level));
-        frame.aim.set(head.id,{...head,gobo});
+        frame.aim.set(head.id,{...head,gobo,...optics});
         head.accessory={name:'Test filter',transmission:gate};
         frame.fxTime=time;
         renderer.draw(show,frame,black,pose,{...defaults,quality,haze,room:0},w,h,1,true,now,
@@ -87,6 +88,17 @@ check = """forceLdr => {
     const low=shot({quality:'low',level:150}), cinema=shot({quality:'cinema',level:150});
     const ratio=low.energy/cinema.energy;
     if(!(ratio>.83&&ratio<1.17))throw Error('Shaft brightness jumps across quality tiers: '+ratio);
+    Object.assign(head,{rotation:0,profile:'head',ledCount:1,zoom:5,personality:window.stageTest.touringModes().find(m=>m.catalog==='rivale-65')});
+    renderer.prepare(show.fixtures,new Map(),new Map());
+    const ring={prism1:'rivale-65:1@forward25'}, line={prism2:'rivale-65:1@reverse50'};
+    const both={...ring,...line}, look=optics=>shot({level:150,haze:0,optics});
+    const views=[{},ring,line,both].map(look);
+    if(new Set(views.map(r=>r.hash)).size!==4)throw Error('Missing prism images');
+    if(views[3].hash!==look(both).hash)throw Error('Prism preview drifts on pause');
+    if(views[3].hash===shot({level:150,haze:0,optics:both,time:2.15}).hash)throw Error('Frozen prism drives');
+    head.prismFit={catalog:'rivale-65',circular:12,linear:8,travel:270,rpm:73};
+    if(views[3].hash===look(both).hash)throw Error('Prism calibration not applied');
+    if(shot({level:150,optics:both,black:true}).hash!==shot({black:true}).hash)throw Error('Prism blackout leaked light');
     const details=renderer.details;
     renderer.destroy();
     return {details,kinds:Object.keys(fxKinds).length,ratio};
@@ -103,7 +115,7 @@ with sync_playwright() as pw:
             result = page.evaluate(check, force_ldr)
             if force_ldr:
                 assert 'LDR' in result['details'], result
-            print(result['details'], result['kinds'], 'FX, filters, gobos, fog, replay and blackout passed.',
+            print(result['details'], result['kinds'], 'FX, filters, gobos, stacked prisms, calibration, fog, replay and blackout passed.',
                   'Performance/Cinema brightness ratio', round(result['ratio'], 3))
     finally:
         browser.close()

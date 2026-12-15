@@ -43,11 +43,13 @@ const COLUMNS = {
   settleSeconds: 'Settle time (s)',
   pixelFeed: 'Pixel feed',
   accessory: 'Lens accessory (JSON)',
+  prismFit: 'Prism preview (JSON)',
 } satisfies Record<keyof Fixture, string>;
 const keys = Object.keys(COLUMNS) as (keyof Fixture)[];
 const optional = new Set<keyof Fixture>([
   'pixelFeed',
   'accessory',
+  'prismFit',
   'zoom',
   'focusDistance',
   'gobo',
@@ -94,13 +96,13 @@ function cell(value: string | number | boolean): string {
 
 export function exportCsv(fixtures: readonly Fixture[]): string {
   validateRig([...fixtures]);
-  const columns = fixtures.some(f=>f.accessory) ? keys : keys.filter(k=>k!=='accessory');
+  const columns = keys.filter(k => (k !== 'accessory' && k !== 'prismFit') || fixtures.some(f => f[k]));
   const rows = fixtures.map((f, i) =>
     [
       i + 1,
       ...columns.map((key) => {
         if (f.personality && key === 'profile') return cell('custom/' + f.profile);
-        if (key === 'personality' || key === 'mvr' || key === 'framing' || key === 'accessory') return f[key] ? cell(JSON.stringify(f[key])) : '';
+        if (key === 'personality' || key === 'mvr' || key === 'framing' || key === 'accessory' || key === 'prismFit') return f[key] ? cell(JSON.stringify(f[key])) : '';
         return cell(f[key] ?? '');
       }),
     ].join(','),
@@ -292,11 +294,11 @@ export function parseRows(text: string): string[][] {
 }
 
 function parseCell(key: keyof Fixture, value: string, line: number) {
-  if (key === 'personality' || key === 'mvr' || key === 'framing' || key === 'accessory') {
+  if (key === 'personality' || key === 'mvr' || key === 'framing' || key === 'accessory' || key === 'prismFit') {
     try {
       return JSON.parse(value);
     } catch {
-      const field = key === 'mvr' ? 'MVR plot' : key === 'framing' ? 'framing' : key === 'accessory' ? 'lens accessory' : 'channel map';
+      const field = key === 'mvr' ? 'MVR plot' : key === 'framing' ? 'framing' : key === 'prismFit' ? 'prism calibration' : key === 'accessory' ? 'lens accessory' : 'channel map';
       throw Error('Invalid ' + field + ' JSON in row ' + line + '.');
     }
   } else if (numbers.has(key)) {
