@@ -146,9 +146,9 @@ Start with **[STUDIO.md](./STUDIO.md)** (complete operator handbook) and **[WORK
 
 ---
 
-## Looking for the Consumer LED Strip / Ambilight Controller?
+## Looking for the home LED strip controller?
 
-The consumer desktop & home LED strip controller — featuring zero-install **WS2812B / SK6812 USB Adalight** control, **MSI (`JARGB_V2`) & ASUS Aura** motherboard WebHID ARGB, **Ambilight screen mirroring**, **multi-zone strip painter**, **3D holiday home designer**, and the **23-scene retro/arcade/cosmic light show** — now lives in its own dedicated repository:
+The consumer desktop & home LED strip controller — featuring zero-install **WS2812B / SK6812 USB Adalight** control, **MSI (`JARGB_V2`) & ASUS Aura** motherboard WebHID ARGB, **screen edge lighting**, **multi-zone strip painter**, **3D holiday home designer**, and the **43-scene library** — now lives in its own dedicated repository:
 
 - **Repository:** **[eric-rolph/open-ambilight-classic](https://github.com/eric-rolph/open-ambilight-classic)**
 - **Live Web App:** **[https://eric-rolph.github.io/open-ambilight-classic/](https://eric-rolph.github.io/open-ambilight-classic/)**
@@ -171,4 +171,8 @@ python -m unittest discover -s tests       # Python bridge, DMX, AI & plan tests
 
 ## License
 
-Distributed under the **MIT License**. See [`LICENSE`](./LICENSE) for full details. Third-party notices for bundled runtimes (including Google MediaPipe Tasks Vision under Apache-2.0) are included in [`public/Apache-2.0.txt`](./public/Apache-2.0.txt).
+Open Ambilight is independently developed. Names of external products identify workflows and interoperability limits. No affiliation, endorsement or certification is claimed.
+
+Project code is distributed under the [MIT License](./LICENSE). See the [bundled software notices](https://eric-rolph.github.io/open-ambilight/third-party-notices.txt) and [independent design and interoperability guide](docs/independent-design.md). Check sharing rights separately for imported models, profiles, show data and media.
+
+ETC · [Trademark and patent info: etcconnect.com/IP](https://www.etcconnect.com/IP/)

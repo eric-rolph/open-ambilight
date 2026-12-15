@@ -76,3 +76,5 @@ Check the [Art-Net packet definitions](https://art-net.org.uk/downloads/art-net.
 3. Prove lighting interoperability with recorded traffic and isolated test receivers. Exercise conflicts, dropped data, loss of clock and failover before requiring equipment tests. Keep AI changes in a reviewable draft.
 
 The [laser isolation test](../src/studio/__tests__/laserIsolation.test.ts) compares pixel and addressed lighting bytes before and after assistant edits through blackout and recovery. The [browser exercise](../scripts/smoke_control_coverage.py) checks exports, clip selection and an overloaded rehearsal. Neither tests real projectors or establishes physical safety.
+
+ETC · [Trademark and patent info: etcconnect.com/IP](https://www.etcconnect.com/IP/)

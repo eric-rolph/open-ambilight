@@ -40,3 +40,5 @@ Testing covered the sample, a synthetic camera stream with a full-body photograp
 - [Vectorworks MVR exchange](https://app-help.vectorworks.net/2026/eng/VW2026_Guide/Export/Exporting_MVR%20files.htm) and [ETC fixture position estimation](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/19_Augment3d/03_Fixtures_in_Augment3d/FPE/Fixture_Position_Estimation_%28FPE%29.htm) illustrate separate steps for drawing exchange and fixture alignment. The camera calibration here solves the deck plane only. A [historic Red Rocks guide](https://d36mrdjqgt2aup.cloudfront.net/wp-content/uploads/2019/11/Red-Rocks-Venue-Guide-2019.pdf#page=29) illustrates a venue grid. Obtain current measurements for a show.
 
 The desk uses Google MediaPipe Tasks Vision under the [Apache License 2.0](../public/Apache-2.0.txt). The pose model is fetched separately on demand.
+
+ETC · [Trademark and patent info: etcconnect.com/IP](https://www.etcconnect.com/IP/)

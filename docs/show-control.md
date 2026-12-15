@@ -35,12 +35,14 @@ The self-test button always uses its own loopback sockets. No LAN devices partic
 | m, r | Four bytes of MIDI or RGBA as eight hexadecimal digits |
 | T, F, N, I | true, false, null, null |
 
-**ETC Eos** includes an [OSC ping](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/22_Show_Control/08_OSC/OSC_Dictionary.htm) preset. Check the Eos transmit address and receive port. Look for the matching payload on `/eos/out/ping`.
+The monitor’s **OSC ping** example for ETC Eos consoles uses the documented [OSC ping](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/22_Show_Control/08_OSC/OSC_Dictionary.htm) address. Check the Eos transmit address and receive port. Look for the matching payload on `/eos/out/ping`.
 
-**grandMA3** includes a [documented fader address](https://help.malighting.com/grandMA3/2.3/HTML/remote_inputs_osc.html). Review the case-sensitive prefix, page and fader identifiers, active assignments and integer range. The OSC examples do not join a native Eos or MA-Net3 session.
+The **OSC fader** example uses a [documented grandMA3 console address](https://help.malighting.com/grandMA3/2.5/HTML/remote_inputs_osc.html). Review the case-sensitive prefix, page and fader identifiers, active assignments and integer range. The OSC examples do not join a native Eos or MA-Net3 session.
 
 **OSCQuery** implements a local [HTTP address tree](https://github.com/Vidvox/OSCQueryProposal) for the three preview endpoints under `/open-ambilight/preview` while OSC reception is active. Query `/?HOST_INFO`, request `/` with Accept application/json, or select a method followed by `?TYPE` or `?VALUE`. HTTP only reads the latest values. No WebSocket streaming or mDNS advertising is implemented.
 
 **PosiStageNet** accepts [v2 info and data packets](https://github.com/vyv/psn-cpp) from one system. Complete frames expose tracker names, XYZ positions in metres, speed, orientation, status, acceleration, target position and timestamps when supplied. Sections of a multi-packet frame must contain disjoint tracker IDs and consistent headers. Incomplete frames expire after half a second. The monitor accepts up to 512 trackers per frame and 8 KiB per datagram. A single manual transmit submits an info packet and a position packet with the current timestamp. No automatic streaming, axis calibration, fixture assignment or motion output is provided. Dashboard polling at 250 ms supports inspection only.
 
 Run `python -m unittest discover -s tests -p test_show_control.py` for wire, API and local UDP tests. Verification used local sockets, the Python OSC library and simulated packets. LAN multicast membership was checked with a socket double. Hardware and native desk behavior remain unverified.
+
+ETC · [Trademark and patent info: etcconnect.com/IP](https://www.etcconnect.com/IP/)

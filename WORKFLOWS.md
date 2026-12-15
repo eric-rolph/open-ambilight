@@ -68,3 +68,5 @@ Each row links to a reference workflow. The center column is a way to try it tod
 ### What the automated checks measure
 
 The starter festival patch has 400 fixtures, 9,408 pixels and 58 occupied universes. A separate dense matrix exercises 200,000 pixels. The bench command measures composition and packing on the CPU. The browser smoke test checks packet contents in memory, channel review, the MIDI clock, blackout and disconnect. Neither is a venue network soak test. See [Studio checks](https://github.com/eric-rolph/open-ambilight/blob/main/STUDIO.md#scope-and-checks) for reproducible commands.
+
+ETC · [Trademark and patent info: etcconnect.com/IP](https://www.etcconnect.com/IP/)

@@ -52,3 +52,5 @@ python scripts/smoke_virtual_rig.py http://127.0.0.1:5284/
 | [Vectorworks Spotlight properties](https://app-help.vectorworks.net/2026/eng/VW2026_Guide/LightingDesign1/Lighting_device_properties.htm) | Tested patch validation, mode changes and fixture remapping | Native editable drawing fidelity, accessory and cell geometry, documentation and production paperwork |
 
 The independent review reproduced and retested a takeover from a hidden pan, interrupted linear and delayed fades, a dark move under color-only playback, a cell held under a new parent level, and both mounting directions of an upright X4 Bar. The reviewer also checked all 74 catalogued stationary positions including open across six factory modes. That evidence supports these rehearsal paths. It does not certify a touring console replacement.
+
+ETC · [Trademark and patent info: etcconnect.com/IP](https://www.etcconnect.com/IP/)
