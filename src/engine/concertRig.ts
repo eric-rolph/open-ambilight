@@ -7,9 +7,9 @@ import {
   ConcertTextureId,
   ConcertWashId,
   CueTransitionStyle,
-  MatricksSymmetryId,
   MusicGenreProfile,
   RGB,
+  StripSymmetryId,
 } from '../types';
 import { clamp01, hexToRgb, hsvToRgb } from './math';
 import { rgbToHsv } from '../driver/postProcess';
@@ -22,10 +22,11 @@ export interface ConcertPaletteSpec {
   accent: string;
 }
 
+// Preset IDs are part of saved shows and the cue API. Display names can evolve independently.
 export const CONCERT_PALETTES: readonly ConcertPaletteSpec[] = [
-  { id: 'red_rocks', name: 'Red Rocks Sandstone', primary: '#ff4d1a', secondary: '#25186b', accent: '#ffcf70' },
+  { id: 'red_rocks', name: 'Sandstone Sunset', primary: '#ff4d1a', secondary: '#25186b', accent: '#ffcf70' },
   { id: 'cyber_laser', name: 'Cyber Laser', primary: '#00f0ff', secondary: '#7c00ff', accent: '#ffffff' },
-  { id: 'odesza_gold', name: 'ODESZA Golden Hour', primary: '#ffb326', secondary: '#1449a8', accent: '#ff5c7c' },
+  { id: 'odesza_gold', name: 'Golden Hour', primary: '#ffb326', secondary: '#1449a8', accent: '#ff5c7c' },
   { id: 'bass_temple', name: 'Bass Temple UV', primary: '#39ff14', secondary: '#6b00d7', accent: '#e8ffff' },
   { id: 'blood_tungsten', name: 'Blood & Tungsten', primary: '#ff1224', secondary: '#ffb86b', accent: '#c7d9ff' },
   { id: 'outrun_neon', name: 'Outrun Midnight', primary: '#ff008c', secondary: '#00d9ff', accent: '#ffd43b' },
@@ -49,11 +50,11 @@ export const CONCERT_WASHES: readonly { id: ConcertWashId; name: string }[] = [
 ];
 
 export const CONCERT_PHASERS: readonly { id: ConcertPhaserId; name: string }[] = [
-  { id: 'squeeze_fanout', name: 'Red Rocks Squeeze & Fan-Out' },
+  { id: 'squeeze_fanout', name: 'Squeeze & Fan-Out' },
   { id: 'melody_comet', name: '🎹 Pitch-Tracking Melody Comet' },
   { id: 'truss_rocket', name: '🚀 5-Truss Rocket Climb' },
-  { id: 'daft_matrix', name: '🤖 Daft Punk / Justice Matrix' },
-  { id: 'odesza_drumline', name: '🥁 ODESZA Drumline Cadence' },
+  { id: 'daft_matrix', name: '🤖 Four-Beat Matrix' },
+  { id: 'odesza_drumline', name: '🥁 Drumline Cadence' },
   { id: 'laser_intersect', name: '✨ Interlocking Laser Fans' },
   { id: 'vocal_followspot', name: '🎤 Vocal Follow-Spot & Halo' },
   { id: 'moving_lasers', name: 'Moving-Head DMX Lasers' },
@@ -61,7 +62,7 @@ export const CONCERT_PHASERS: readonly { id: ConcertPhaserId; name: string }[] =
   { id: 'bpm_chase', name: 'BPM Escalating Chase (1/4→1/16)' },
   { id: 'bass_clash', name: 'Bass vs. Treble Clash' },
   { id: 'firework_bursts', name: 'Festival Firework Bursts' },
-  { id: 'color_bump', name: 'MA3 Stepped Color Bump' },
+  { id: 'color_bump', name: 'Stepped Color Bump' },
   { id: 'vocal_ribbons', name: 'Floating Vocal Ribbons' },
   { id: 'disco_marquee', name: '🪩 Disco / Funk 4-Step Marquee' },
   { id: 'orchestral_swell', name: '🎻 Cinematic Orchestral Swell' },
@@ -102,7 +103,7 @@ export const CONCERT_ACCENTS: readonly { id: ConcertAccentId; name: string }[] =
   { id: 'prism_kick', name: 'Prism Hue Kick' },
 ];
 
-export const CONCERT_SYMMETRIES: readonly { id: MatricksSymmetryId; name: string }[] = [
+export const CONCERT_SYMMETRIES: readonly { id: StripSymmetryId; name: string }[] = [
   { id: 'linear', name: 'Linear (1→N)' },
   { id: 'center_wings', name: 'Center Wings (Mirror)' },
   { id: 'dual_wings', name: 'Dual Wings (4-Way)' },
@@ -122,7 +123,7 @@ export interface GenreShowProfile {
   phasers: ConcertPhaserId[];
   accents: ConcertAccentId[];
   textures: ConcertTextureId[];
-  symmetries: MatricksSymmetryId[];
+  symmetries: StripSymmetryId[];
   allowDropVacuum: boolean;
   maxAccentGain: number;
 }
@@ -131,7 +132,7 @@ export const CONCERT_GENRES: readonly GenreShowProfile[] = [
   {
     id: 'auto',
     name: '🧠 Auto Director',
-    shortDesc: 'Adapts palettes, energy, textures & symmetries to any Spotify track live',
+    shortDesc: 'Adapts palettes, energy, textures and symmetry to live audio',
     palettes: CONCERT_PALETTES.map((p) => p.id),
     washes: CONCERT_WASHES.map((w) => w.id),
     phasers: CONCERT_PHASERS.map((p) => p.id),
@@ -143,7 +144,7 @@ export const CONCERT_GENRES: readonly GenreShowProfile[] = [
   },
   {
     id: 'edm_redrocks',
-    name: '⛰️ Red Rocks EDM',
+    name: '⛰️ Festival EDM',
     shortDesc: 'Squeeze builds, truss rockets, interlocking lasers, pyro drops & glitters',
     palettes: ['red_rocks', 'cyber_laser', 'odesza_gold', 'bass_temple', 'arctic_beam', 'festival_prism'],
     washes: ['velvet_void', 'canyon_wash', 'bass_horizon', 'liquid_plasma', 'eq_5band'],
@@ -157,7 +158,7 @@ export const CONCERT_GENRES: readonly GenreShowProfile[] = [
   {
     id: 'house_club',
     name: '🎛️ House / Techno / Disco',
-    shortDesc: 'Daft Punk matrices, disco mirror-ball, 4-step marquee, club strobes & ping-pong',
+    shortDesc: 'Geometric blocks, mirror ball, four-step marquee, club strobes and ping-pong',
     palettes: ['cyber_laser', 'outrun_neon', 'arctic_beam', 'bass_temple', 'royal_velvet', 'festival_prism'],
     washes: ['velvet_void', 'dual_stage', 'spectrum_curtain', 'eq_5band'],
     phasers: ['daft_matrix', 'disco_marquee', 'bpm_chase', 'laser_intersect', 'color_bump', 'moving_lasers', 'kick_shockwave', 'squeeze_fanout'],
@@ -287,11 +288,11 @@ export function mutateConcertLook(
 }
 
 /**
- * Applies GrandMA3-style MAtricks spatial symmetry & multi-strip transforms to a rendered canvas.
+ * Map rendered pixels into mirrored groups and repeating strip patterns.
  */
-export function applyMatricksSymmetry(
+export function applyStripSymmetry(
   source: RGB[],
-  symmetry: MatricksSymmetryId,
+  symmetry: StripSymmetryId,
   stripSegments?: number[],
   beatCount = 0
 ): RGB[] {
@@ -322,7 +323,7 @@ export function applyMatricksSymmetry(
     return out;
   }
 
-  // Multi-strip MAtricks (perfect for 5x24 or any heterogeneous daisy chain!)
+  // Fall back to one strip if the segments do not cover the frame.
   const segs =
     stripSegments && stripSegments.length > 0 && stripSegments.reduce((a, b) => a + b, 0) === n
       ? stripSegments
@@ -492,8 +493,7 @@ interface FireworkParticle {
 }
 
 /**
- * Stateful Red Rocks / GrandMA3 5-Layer Modular Concert Show Engine.
- * Supports automatic phrase & drop evolution with smooth crossfades + live LD punting.
+ * Render layered concert effects with phrase changes, crossfades and live overrides.
  */
 export class ModularConcertEngine {
   private rings: RingWave[] = [];
@@ -751,7 +751,7 @@ export class ModularConcertEngine {
     }
 
     if (phaser === 'daft_matrix') {
-      // Daft Punk / Justice crisp geometric block architecture snapping on every quarter-note beat!
+      // Cycle through left, right, alternating blocks and a central band.
       const step = a.beatCount % 4;
       const snap = 0.32 + a.kickOnset * 0.68 + a.snareOnset * 0.45;
       for (let i = 0; i < n; i++) {
@@ -782,7 +782,7 @@ export class ModularConcertEngine {
     }
 
     if (phaser === 'odesza_drumline') {
-      // ODESZA Marching Drumline: tight golden/white percussion blocks marching across strips + brass chorus bloom!
+      // March two percussion accents through five zones over a central swell.
       const cadenceStep = a.beatCount % 5;
       const hit = 0.25 + a.kickOnset * 0.8 + a.snareOnset * 0.65;
       const chorusSwell = a.songSection === 'drop' ? 0.55 : a.mid * 0.3;
@@ -802,7 +802,7 @@ export class ModularConcertEngine {
     }
 
     if (phaser === 'laser_intersect') {
-      // Counter-rotating overhead Red Rocks laser fans that flare blinding white wherever two beams intersect!
+      // Simulate counter-rotating fans with white highlights at intersections.
       const b1 = 0.5 + 0.45 * Math.sin(this.laserPhase * 0.95);
       const b2 = 0.5 - 0.45 * Math.sin(this.laserPhase * 1.18 + 0.6);
       const b3 = 0.5 + 0.44 * Math.cos(this.laserPhase * 0.72 + 1.9);
@@ -923,7 +923,7 @@ export class ModularConcertEngine {
     }
 
     if (phaser === 'squeeze_fanout') {
-      // Iconic Red Rocks technique: tighten inward during builds, explode wall-to-wall on drops!
+      // Tighten the pattern during builds and open it across the stage on drops.
       const tension = useSectionDirector ? a.buildTension : 0;
       const drop = useSectionDirector ? a.dropImpact : a.kickOnset * 0.5;
       const spread = a.songSection === 'build' ? Math.max(0.06, 0.42 * (1 - tension * 0.85)) : 0.16 + 0.34 * Math.max(drop, a.bass);
@@ -1055,7 +1055,7 @@ export class ModularConcertEngine {
     }
 
     if (phaser === 'color_bump') {
-      // Classic MA3 stepped 5-block alternating color bump tied to beat count!
+      // Advance a pair of contrasting blocks on each beat.
       const blocks = 5;
       const activeBlock = a.beatCount % blocks;
       const punch = 0.25 + a.kickOnset * 0.75 + a.snareOnset * 0.45;
@@ -1481,7 +1481,7 @@ export class ModularConcertEngine {
       return { pixels: out, mutatedConfig: null };
     }
 
-    // 2.5 Track-End Afterglow: between Spotify songs, dissolve gently into warm drifting starlight/embers!
+    // Dissolve into drifting embers between songs.
     if (analysis.silenceSec > 0.25) {
       const pal = CONCERT_PALETTES.find((p) => p.id === config.palette) || CONCERT_PALETTES[0];
       const c1 = hexToRgb(pal.primary);
@@ -1615,10 +1615,10 @@ export class ModularConcertEngine {
             ? 0.58
             : 0.82;
 
-    // 6. Compose 6 Orthogonal Layers: Wash -> Phaser -> MAtricks Symmetry -> Negative Space -> Accent -> Optical Texture/Strobe
+    // Apply spatial symmetry before scaling negative space and adding accents.
     let frame = this.renderWash(activeConfig.wash, n, c1, c2, c3, analysis, motionTime, sectionGain);
     this.applyPhaser(frame, activeConfig.phaser, c1, c2, c3, analysis, motionTime, activeConfig.useSectionDirector);
-    frame = applyMatricksSymmetry(frame, activeConfig.symmetry, stripSegments, analysis.beatCount);
+    frame = applyStripSymmetry(frame, activeConfig.symmetry, stripSegments, analysis.beatCount);
     if (activeConfig.negativeSpaceScaling && activeConfig.useSectionDirector) {
       frame = applyNegativeSpaceScaling(frame, analysis.songSection, analysis.buildTension, stripSegments);
     }

@@ -91,7 +91,7 @@ export type ConcertAccentId =
   | 'prism_kick'
   | 'pyro_cannon';
 
-export type MatricksSymmetryId =
+export type StripSymmetryId =
   | 'linear'
   | 'center_wings'
   | 'dual_wings'
@@ -109,7 +109,7 @@ export interface ConcertRigConfig {
   phaser: ConcertPhaserId;
   accent: ConcertAccentId;
   texture?: ConcertTextureId; // 6th orthogonal optical texture / sparkle / strobe layer
-  symmetry: MatricksSymmetryId;
+  symmetry: StripSymmetryId;
   transition?: CueTransitionStyle; // Musical cue transition style (snap_cut, blackout_slam, smooth_fade, center_wipe)
   sparkleDensity?: number; // 0..1 continuous Lighting DNA knob
   strobeIntensity?: number; // 0..1 continuous Lighting DNA knob
@@ -356,7 +356,7 @@ export interface AiCueStep {
   phaser: ConcertPhaserId;
   accent: ConcertAccentId;
   texture?: ConcertTextureId;
-  symmetry: MatricksSymmetryId;
+  symmetry: StripSymmetryId;
   transition?: CueTransitionStyle;
   sparkleDensity?: number;
   strobeIntensity?: number;
@@ -422,7 +422,7 @@ export interface AppSettings {
   applyGamma: boolean;
   dimmingCurve: DimmingCurve;
   gammaValue: number; // 1.0 to 2.8
-  dimToWarm: boolean; // Disney/Broadway incandescent red-shift when dimming
+  dimToWarm: boolean; // Simulate the warmer color of a dimmed incandescent lamp.
   spatialDither: boolean; // Sub-bit error diffusion for smooth low-end fades
   kelvin: number; // 1800K to 9000K blackbody color temperature
   maxCurrentMa: number; // 0 = unlimited, else safe mA cap (e.g. 3000 for JARGB_V2)

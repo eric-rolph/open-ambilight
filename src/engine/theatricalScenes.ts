@@ -5,7 +5,7 @@ import { kelvinToRgb, THEATRICAL_GEL_SWATCHES } from '../driver/protocol';
 export const THEATRICAL_SCENE_METADATA: SceneMeta[] = [
   {
     id: 'main_street_dusk',
-    name: 'Main Street Gaslight Dusk',
+    name: 'Gaslight Dusk',
     category: 'theatrical',
     defaultDuration: 32,
     description: 'Victorian dusk: deep twilight indigo negative space punctuated by warm 2200K flickering gas lanterns.',
@@ -13,7 +13,7 @@ export const THEATRICAL_SCENE_METADATA: SceneMeta[] = [
   },
   {
     id: 'bayou_moonrise',
-    name: 'Pirates Bayou Moonrise',
+    name: 'Bayou Moonrise',
     category: 'theatrical',
     defaultDuration: 32,
     description: 'Deep bayou moonlight with drifting fireflies, warm dock lantern shimmer, and rare soft distant horizon heat-lightning.',
@@ -24,7 +24,7 @@ export const THEATRICAL_SCENE_METADATA: SceneMeta[] = [
     name: 'McCandless Stage Wash',
     category: 'theatrical',
     defaultDuration: 30,
-    description: 'Classic Broadway warm/cool modeling: Bastard Amber (R02) key paired with Daylight Blue (R65) & Lavender fill gently shifting focus.',
+    description: 'A warm key and cool fill shift focus using RGB approximations of Bastard Amber (R02), Daylight Blue (R65) and lavender.',
     badge: 'Broadway',
   },
   {
@@ -40,12 +40,12 @@ export const THEATRICAL_SCENE_METADATA: SceneMeta[] = [
     name: 'Underwater Sunlight Caustics',
     category: 'theatrical',
     defaultDuration: 28,
-    description: 'Refracted sunlit caustic webs shimmering organically across deep Living Seas turquoise water.',
+    description: 'Rippling bands of refracted sunlight shimmer across deep turquoise water.',
     badge: 'Aquarium',
   },
   {
     id: 'tomorrowland_pulse',
-    name: 'Tomorrowland Kinetic Architecture',
+    name: 'Kinetic Facade',
     category: 'theatrical',
     defaultDuration: 28,
     description: 'Minimalist 6500K architectural white and electric-cyan telemetry pulses inspired by futuristic kinetic facade lighting.',
@@ -61,10 +61,10 @@ export const THEATRICAL_SCENE_METADATA: SceneMeta[] = [
   },
   {
     id: 'cinema_gel_fade',
-    name: 'Cinema Gel Crossfade (Rosco / LEE)',
+    name: 'Cinema Gel Crossfade',
     category: 'theatrical',
     defaultDuration: 32,
-    description: 'Museum-grade slow harmonic crossfades across authentic Rosco & LEE stage gel pairings with zero harsh RGB primaries.',
+    description: 'Slow crossfades through RGB approximations of amber, pink, lavender, blue and gold stage gels.',
     badge: 'Cinema',
   },
 ];
@@ -137,7 +137,7 @@ export function renderTheatricalScene(sceneId: string, numLeds: number, t: numbe
   const n = Math.max(1, numLeds);
 
   switch (sceneId) {
-    // 1. Main Street Gaslight Dusk (deep twilight negative space + warm 2200K flickering lanterns)
+    // 1. Gaslight Dusk (deep twilight negative space + warm 2200K flickering lanterns)
     case 'main_street_dusk': {
       const twilightDeep: RGB = [0.025, 0.03, 0.13];
       const twilightHorizon: RGB = [0.08, 0.05, 0.19];
@@ -170,7 +170,7 @@ export function renderTheatricalScene(sceneId: string, numLeds: number, t: numbe
       return out;
     }
 
-    // 2. Pirates Bayou Moonrise (deep blue moonlight + drifting fireflies + dock lanterns + rare distant sheet lightning)
+    // 2. Bayou Moonrise (deep blue moonlight + drifting fireflies + dock lanterns + rare distant sheet lightning)
     case 'bayou_moonrise': {
       const out: RGB[] = new Array(n);
       const moonBlue: RGB = [0.015, 0.05, 0.18];
@@ -272,7 +272,7 @@ export function renderTheatricalScene(sceneId: string, numLeds: number, t: numbe
       return out;
     }
 
-    // 5. Underwater Sunlight Caustics (Living Seas refracted light webs)
+    // 5. Underwater Sunlight Caustics
     case 'underwater_caustics': {
       const deepWater: RGB = [0.005, 0.08, 0.16];
       const midTeal: RGB = [0.02, 0.32, 0.44];
@@ -291,7 +291,7 @@ export function renderTheatricalScene(sceneId: string, numLeds: number, t: numbe
       return out;
     }
 
-    // 6. Tomorrowland Kinetic Architecture (cool 6500K white + sleek cyan telemetry sweeps)
+    // 6. Kinetic Facade (cool 6500K white + sleek cyan telemetry sweeps)
     case 'tomorrowland_pulse': {
       const baseSlate: RGB = [0.02, 0.04, 0.09];
       const archWhite = kelvinToRgb(6800);
@@ -343,7 +343,7 @@ export function renderTheatricalScene(sceneId: string, numLeds: number, t: numbe
       return out;
     }
 
-    // 8. Cinema Gel Crossfade (museum-grade slow fades across Rosco & LEE stage gels)
+    // 8. Cinema Gel Crossfade
     case 'cinema_gel_fade': {
       const gels = [
         hexToRgb(THEATRICAL_GEL_SWATCHES[0].hex), // Bastard Amber

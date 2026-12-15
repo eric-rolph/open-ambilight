@@ -10,10 +10,10 @@ import {
   ConcertTextureId,
   ConcertWashId,
   CueTransitionStyle,
-  MatricksSymmetryId,
   MusicGenreProfile,
   SongSection,
   StageGroupRole,
+  StripSymmetryId,
 } from '../types';
 import {
   CONCERT_ACCENTS,
@@ -111,15 +111,15 @@ export const AI_PROVIDER_CATALOG: readonly AiProviderInfo[] = [
 
 export const PROMPT_STYLE_PRESETS: readonly { label: string; directive: string }[] = [
   {
-    label: '⛰️ Red Rocks Epic',
+    label: '⛰️ Canyon Festival',
     directive: 'Use dramatic negative space in verses, build squeeze tension, and unleash lasers + pyro on drops.',
   },
   {
-    label: '🌌 ODESZA Cinematic',
+    label: '🌌 Cinematic Gold',
     directive: 'Warm golden swells, vocal follow-spot, drumline cadence, and wide center-wings halos.',
   },
   {
-    label: '🤖 Daft Punk Minimal',
+    label: '🤖 Minimal Geometry',
     directive: 'Crisp velvet void contrast, geometric matrix snaps, interlocking lasers, and ping-pong strips.',
   },
   {
@@ -226,7 +226,7 @@ export function buildCompactCuePrompt(
 
   const cueCount = compactness === 'compact' ? '4 cues' : compactness === 'rich' ? '6 cues' : '5 cues';
   const lines = [
-    `You are a headlining Red Rocks concert lighting designer choreographing the exact song "${track}" by "${artist}"${moodHint ? ` (${moodHint})` : ''}.`,
+    `Design an original concert light show for "${track}" by "${artist}"${moodHint ? ` (${moodHint})` : ''}. Name looks by their visual qualities.`,
     `Think about how THIS specific song actually sounds (its real tempo, signature synths/vocals/guitars, emotional contrast, build-ups, and drops) and design distinct looks for breakdown, verse, build, and drop sections (include at least 1 breakdown, 1 verse, 1 build, and 2 distinct drop/climax looks with realistic song timestamps and varied palettes, accents, and symmetries—never repeat the exact same look).`,
     `Return ONLY minified single-line valid JSON (no newlines, no markdown).`,
   ];
@@ -304,7 +304,7 @@ export function normalizeCueSheet(
         phaser: VALID_PHASERS.has(c?.phaser) ? (c.phaser as ConcertPhaserId) : 'squeeze_fanout',
         accent: VALID_ACCENTS.has(c?.accent) ? (c.accent as ConcertAccentId) : 'hihat_starlight',
         texture,
-        symmetry: VALID_SYMMETRIES.has(c?.symmetry) ? (c.symmetry as MatricksSymmetryId) : 'center_wings',
+        symmetry: VALID_SYMMETRIES.has(c?.symmetry) ? (c.symmetry as StripSymmetryId) : 'center_wings',
         transition: VALID_TRANSITIONS.has(c?.transition) ? (c.transition as CueTransitionStyle) : defaultTrans,
         sparkleDensity,
         strobeIntensity,
@@ -362,7 +362,7 @@ export function buildOfflineCueSheet(trackTitle: string, artist = '', moodHint =
       genre: 'house_club',
       palette: 'cyber_laser',
       bpm: 126,
-      storyArc: 'Minimalist velvet club pulse building into crisp Daft Punk geometric blocks & interlocking lasers.',
+      storyArc: 'A low club pulse builds into crisp geometric blocks and interlocking laser patterns.',
       source: 'offline',
       cues: [
         { atSec: 0, section: 'breakdown', label: 'Minimal Intro', wash: 'velvet_void', phaser: 'bpm_chase', accent: 'hihat_starlight', symmetry: 'ping_pong', groups: ['center'] },
@@ -400,7 +400,7 @@ export function buildOfflineCueSheet(trackTitle: string, artist = '', moodHint =
       genre: 'synthwave_pop',
       palette: 'odesza_gold',
       bpm: 118,
-      storyArc: 'Cinematic golden vocal spotlight rising into marching Red Rocks drumlines & festival fireworks.',
+      storyArc: 'A golden spot follows the vocal before a marching drumline leads into festival fireworks.',
       source: 'offline',
       cues: [
         { atSec: 0, section: 'breakdown', label: 'Cinematic Intro', wash: 'canyon_wash', phaser: 'vocal_followspot', accent: 'hihat_starlight', symmetry: 'center_wings', groups: ['center'] },
@@ -418,12 +418,12 @@ export function buildOfflineCueSheet(trackTitle: string, artist = '', moodHint =
     genre: 'edm_redrocks',
     palette: 'red_rocks',
     bpm: 128,
-    storyArc: 'Red Rocks Amphitheatre arc: dark canyon spotlight -> 5-tier truss squeeze -> explosive laser & pyro drop.',
+    storyArc: 'A lone spotlight gives way to five tiers of narrowing beams. The drop fills the stage with laser and pyro effects.',
     source: 'offline',
     cues: [
       { atSec: 0, section: 'breakdown', label: 'Canyon Intro', wash: 'velvet_void', phaser: 'vocal_followspot', accent: 'hihat_starlight', symmetry: 'center_wings', groups: ['center'] },
       { atSec: 28, section: 'verse', label: 'Bass Groove', wash: 'canyon_wash', phaser: 'kick_shockwave', accent: 'rim_flash', symmetry: 'ping_pong', groups: ['center', 'floor', 'wings'] },
-      { atSec: 56, section: 'build', label: 'Red Rocks Squeeze', wash: 'bass_horizon', phaser: 'squeeze_fanout', accent: 'snare_strobe', symmetry: 'strip_cascade', groups: ['truss', 'wings', 'center'] },
+      { atSec: 56, section: 'build', label: 'Truss Squeeze', wash: 'bass_horizon', phaser: 'squeeze_fanout', accent: 'snare_strobe', symmetry: 'strip_cascade', groups: ['truss', 'wings', 'center'] },
       { atSec: 78, section: 'drop', label: 'Pyro Laser Drop', palette: 'cyber_laser', wash: 'velvet_void', phaser: 'laser_intersect', accent: 'pyro_cannon', symmetry: 'center_wings', groups: ['center', 'wings', 'truss', 'floor', 'rim'] },
       { atSec: 132, section: 'drop', label: 'Full Rig Climax', palette: 'red_rocks', wash: 'eq_5band', phaser: 'truss_rocket', accent: 'blinders', symmetry: 'center_out_strips', groups: ['center', 'wings', 'truss', 'floor', 'rim'] },
     ],

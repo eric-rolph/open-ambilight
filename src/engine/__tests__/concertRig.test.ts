@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyMatricksSymmetry,
   applyNegativeSpaceScaling,
+  applyStripSymmetry,
   CONCERT_ACCENTS,
   CONCERT_GENRES,
   CONCERT_PALETTES,
@@ -15,6 +15,8 @@ import {
   mutateConcertLook,
   TOTAL_COMBINATIONS,
 } from '../concertRig';
+import { buildCompactCuePrompt, buildOfflineCueSheet, PROMPT_STYLE_PRESETS } from '../aiShowDirector';
+import { renderTheatricalScene, THEATRICAL_SCENE_METADATA } from '../theatricalScenes';
 import { analyzeSpectrumBins, createAgcOnsetState } from '../../driver/audioReactive';
 import { mergePeakHoldPixels } from '../../driver/webHidMsi';
 import { AudioAnalysisFrame, ConcertRigConfig, RGB } from '../../types';
@@ -39,13 +41,34 @@ const SAMPLE_DROP: AudioAnalysisFrame = {
   silenceSec: 0,
 };
 
-describe('Red Rocks / GrandMA3 6-Layer Modular Concert Engine (v5.0)', () => {
+describe('Modular concert engine', () => {
+  it('keeps saved preset IDs playable with descriptive display names', () => {
+    expect(CONCERT_PHASERS.find(p => p.id === 'color_bump')?.name).toBe('Stepped Color Bump');
+    expect(CONCERT_PHASERS.find(p => p.id === 'daft_matrix')?.name).toContain('Four-Beat Matrix');
+    expect(CONCERT_PHASERS.find(p => p.id === 'odesza_drumline')?.name).toContain('Drumline Cadence');
+    expect(CONCERT_PALETTES.find(p => p.id === 'odesza_gold')?.name).toBe('Golden Hour');
+    expect(THEATRICAL_SCENE_METADATA.find(s => s.id === 'tomorrowland_pulse')?.name).toBe('Kinetic Facade');
+    expect(renderTheatricalScene('tomorrowland_pulse', 24, 1)).toHaveLength(24);
+  });
+
+  it('retains supplied song credits while directing original looks', () => {
+    const artist = 'Daft Punk';
+    const sheet = buildOfflineCueSheet('Around the World', artist);
+    expect(sheet.artist).toBe(artist);
+    expect(sheet.cues.some(c => c.phaser === 'daft_matrix')).toBe(true);
+    expect(sheet.storyArc).not.toContain(artist);
+    expect(PROMPT_STYLE_PRESETS.map(p => p.label).join(' ')).not.toContain(artist);
+    const prompt = buildCompactCuePrompt('Around the World', artist);
+    expect(prompt).toContain(artist);
+    expect(prompt).toContain('original concert light show');
+  });
+
   it('exposes 1,327,104 orthogonal combinations across 6 layers', () => {
     expect(TOTAL_COMBINATIONS).toBe(12 * 8 * 18 * 8 * 8 * 12);
     expect(TOTAL_COMBINATIONS).toBe(1327104);
   });
 
-  it('renders valid normalized RGB pixels across every Wash, Phaser, Accent, Texture, Palette & MAtricks Symmetry', () => {
+  it('renders valid normalized RGB pixels across all washes, phasers, accents, textures, palettes and strip symmetries', () => {
     const engine = new ModularConcertEngine();
     const segs = [24, 24, 24, 24, 24];
     const baseCfg: ConcertRigConfig = {
@@ -91,12 +114,12 @@ describe('Red Rocks / GrandMA3 6-Layer Modular Concert Engine (v5.0)', () => {
     }
   });
 
-  it('applies MAtricks center_wings and per_strip symmetries accurately on a 5x24 chain', () => {
+  it('applies center_wings and per_strip symmetries accurately on a 5x24 chain', () => {
     const grad: RGB[] = Array.from({ length: 120 }, (_, i) => [i / 119, 0, 1 - i / 119]);
-    const wings = applyMatricksSymmetry(grad, 'center_wings', [24, 24, 24, 24, 24], 0);
+    const wings = applyStripSymmetry(grad, 'center_wings', [24, 24, 24, 24, 24], 0);
     expect(wings[0][0]).toBeCloseTo(wings[119][0], 2);
 
-    const perStrip = applyMatricksSymmetry(grad, 'per_strip', [24, 24, 24, 24, 24], 0);
+    const perStrip = applyStripSymmetry(grad, 'per_strip', [24, 24, 24, 24, 24], 0);
     // Strip 1 LED 0 matches Strip 2 LED 0 and Strip 5 LED 0!
     expect(perStrip[0]).toEqual(perStrip[24]);
     expect(perStrip[0]).toEqual(perStrip[96]);
