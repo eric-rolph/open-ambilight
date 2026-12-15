@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { readLightingCapture } from '../lightingCapture';
+import { compareCapture } from '../labCapture';
+import { buildPatch, encodeDmx } from '../patch';
+import { fixture } from '../presets';
 import { compareDestinations, drillAt, drillPhases, type Drill } from '../networkRehearsal';
 import type { RoutePlan } from '../dmxRoutes';
 
@@ -62,7 +65,7 @@ function art(mode: 'reply' | 'dmx' | 'sync', sequence = 0) {
   } else p[11] = 14;
   return p;
 }
-function ethernet(payload: Uint8Array, dst = 31) {
+function ethernet(payload: Uint8Array, dst = 31, src = 20) {
   const p = new Uint8Array(46 + payload.length),
     d = new DataView(p.buffer);
   d.setUint16(12, 0x8100);
@@ -70,14 +73,15 @@ function ethernet(payload: Uint8Array, dst = 31) {
   p[18] = 0x45;
   d.setUint16(20, 28 + payload.length);
   p[27] = 17;
-  p.set([192, 0, 2, 20, 192, 0, 2, dst], 30);
+  p.set([192, 0, 2, src, 192, 0, 2, dst], 30);
   d.setUint16(40, payload[0] === 65 ? 6454 : 5568);
   d.setUint16(42, 8 + payload.length);
   p.set(payload, 46);
   return p;
 }
-function pcap(rows: [number, Uint8Array, number?][]) {
-  const frames = rows.map(([, p, to]) => ethernet(p, to));
+type Row = [number, Uint8Array, number?, number?];
+function pcap(rows: Row[]) {
+  const frames = rows.map(([, p, to, from]) => ethernet(p, to, from));
   const buf = new ArrayBuffer(24 + frames.reduce((n, p) => n + p.length + 16, 0)),
     d = new DataView(buf);
   d.setUint32(0, 0xa1b2c3d4, true);
@@ -127,6 +131,200 @@ const plan: RoutePlan = {
   ],
 };
 const ports = [{ universe: 1, slots: 3, pieces: [{ first: 3, last: 5, name: 'test' }] }];
+
+// Real PCAP transport envelopes with hand-authored slot values. The expected
+// stream is built independently by the actual Studio encoder, with sparse U1/U3.
+function record(protocol: 'artnet' | 'sacn', universe: number, seq = 1, cid = 1, sync = 0, options = 0) {
+  const a = protocol === 'artnet',
+    offset = a ? 18 : 126;
+  const raw = new Uint8Array(offset + 512);
+  const d = new DataView(raw.buffer);
+  raw.set(a ? art('dmx', seq) : acn(cid, 'data', 100, seq, sync, options));
+  raw.fill(0, offset);
+  if (a) {
+    d.setUint16(14, universe, true);
+    d.setUint16(16, 512);
+  } else {
+    for (const at of [16, 38, 115]) d.setUint16(at, 0x7000 | (raw.length - at));
+    d.setUint16(113, universe);
+    d.setUint16(123, 513);
+  }
+  raw.set([23, 57, 198], offset + 509);
+  return raw;
+}
+describe('Offline touring capture comparison', () => {
+  const lamp = (u: number) =>
+    fixture('spot', 'truss', 0.5, 0.5, 0.5, {
+      id: String(u),
+      name: 'Wash ' + u,
+      dmxUniverse: u,
+      dmxChannel: 510,
+    });
+  const patch = buildPatch([lamp(1)]);
+  const wire = (p = patch) =>
+    encodeDmx(p, new Map(p.universes.map((u) => [String(u), Uint8Array.of(23, 57, 198)])));
+  const run = (rows: Row[], protocol: 'artnet' | 'sacn' = 'sacn', startMs = 0, p = patch) => {
+    const probe = compareCapture(
+      {
+        file: pcap(rows),
+        protocol,
+        firstUniverse: protocol === 'artnet' ? 0 : 101,
+        startMs,
+      },
+      5,
+      p,
+    );
+    for (let tick = 0; tick < 5; tick++) probe.check(tick, wire(p));
+    return probe.finish();
+  };
+
+  it.each(['artnet', 'sacn'] as const)(
+    'maps sparse %s ports and a shifted show start with wrapping sequences',
+    (protocol) => {
+      const a = protocol === 'artnet',
+        first = a ? 0 : 101;
+      const p = buildPatch([lamp(1), lamp(3)]);
+      const rows: Row[] = [
+        [200, record(protocol, first, 255)],
+        [201, record(protocol, first + 2, 255)],
+        [225, record(protocol, first, a ? 1 : 0)],
+        [226, record(protocol, first + 2, a ? 1 : 0)],
+      ];
+      const report = run(rows, protocol, 50, p);
+      expect(report).toMatchObject({
+        review: false,
+        first: 2,
+        last: 3,
+        compared: 2048,
+        gaps: 0,
+        mismatched: 0,
+      });
+      expect(report.ports.map((x) => x.universe)).toEqual([1, 3]);
+      expect(report.ports[1].maxSkewMs).toBe(1);
+      expect(run(rows.slice(0, -1), protocol, 50, p)).toMatchObject({ review: true, missing: 1 });
+      expect(run(rows, protocol, 100, p)).toMatchObject({ review: true, outside: 2 });
+      expect(() => run([[0, record(protocol, first + 1)]], protocol)).toThrow(/No active/);
+      expect(run([...rows, [226, record(protocol, first + 1)]], protocol, 50, p)).toMatchObject({
+        review: true,
+        other: 1,
+      });
+      expect(() => run(rows, protocol, 125, p)).toThrow(/show time/);
+    },
+  );
+
+  const single = () => record('sacn', 101);
+  const synced = () => record('sacn', 101, 1, 1, 600, 32);
+  const sync = () => acn(1, 'sync', 100, 0, 600);
+  it('never counts preview or stream termination as evidence of a valid output frame', () => {
+    for (const options of [128, 64]) {
+      const ignored = record('sacn', 101, 2, 1, 0, options);
+      expect(() => run([[0, ignored]])).toThrow(/No active/);
+      expect(
+        run([
+          [0, single()],
+          [25, ignored],
+        ]),
+      ).toMatchObject({ review: true, compared: 512 });
+    }
+  });
+  it('requires matching sync sender, CID, address and unicast recipient before the next frame', () => {
+    expect(
+      run([
+        [0, synced()],
+        [1, sync()],
+      ]),
+    ).toMatchObject({ review: false, unresolved: 0 });
+    for (const row of [
+      [1, acn(2, 'sync', 100, 0, 600)],
+      [1, acn(1, 'sync', 100, 0, 601)],
+      [1, sync(), 32],
+      [1, sync(), 31, 21],
+    ] as Row[])
+      expect(run([[0, synced()], row])).toMatchObject({ review: true, unresolved: 1 });
+    expect(
+      run([
+        [0, synced()],
+        [26, sync()],
+      ]),
+    ).toMatchObject({ review: true, unresolved: 0 });
+  });
+  it('requires ArtSync after entering synchronous mode, including the final frame', () => {
+    const rows: Row[] = [
+      [0, art('sync')],
+      [2, record('artnet', 0)],
+    ];
+    expect(run(rows, 'artnet')).toMatchObject({ review: true, unresolved: 1 });
+    expect(run([...rows, [4, art('sync'), 31, 21]], 'artnet')).toMatchObject({ review: true, unresolved: 1 });
+    expect(run([...rows, [4, art('sync')]], 'artnet')).toMatchObject({ review: false, unresolved: 0 });
+    expect(run([...rows, [4, art('sync'), 255]], 'artnet')).toMatchObject({ review: false, unresolved: 0 });
+    expect(run([...rows, [4, art('sync'), 32]], 'artnet')).toMatchObject({ review: true, unresolved: 1 });
+    expect(
+      run(
+        [
+          [0, art('sync')],
+          [4000, record('artnet', 0)],
+        ],
+        'artnet',
+      ).review,
+    ).toBe(false);
+  });
+  it('reports duplicated ticks, mixed routes, differing sender IDs and sequence discontinuities', () => {
+    for (const row of [
+      [25, single(), 31, 22],
+      [25, single(), 32],
+      [25, record('sacn', 101, 2, 2)],
+    ] as Row[]) {
+      expect(run([[0, single()], row])).toMatchObject({ review: true, ports: [{ ambiguous: 1 }] });
+    }
+    expect(
+      run([
+        [0, single()],
+        [5, record('sacn', 101, 2)],
+      ]),
+    ).toMatchObject({ review: true, ports: [{ duplicates: 1 }] });
+    expect(
+      run([
+        [0, single()],
+        [25, record('sacn', 101, 3)],
+      ]),
+    ).toMatchObject({ review: true, gaps: 1 });
+    expect(
+      run([
+        [0, single()],
+        [50, record('sacn', 101, 2)],
+      ]),
+    ).toMatchObject({ review: true, missing: 1 });
+  });
+  it('marks short frames and reports patched and unpatched slot drift by tick', () => {
+    const short = art('dmx');
+    short[14] = 0;
+    expect(run([[0, short]], 'artnet')).toMatchObject({ review: true, compared: 4, ports: [{ short: 1 }] });
+    const drift = single();
+    drift[126] = 42;
+    drift[637] = 197;
+    const report = run([[5, drift]], 'sacn', 25);
+    expect(report).toMatchObject({
+      review: true,
+      mismatched: 2,
+      samples: [
+        { tick: 1, channel: 1, fixture: 'Unpatched', expected: 0, observed: 42 },
+        { tick: 1, channel: 512, fixture: 'Wash 1', expected: 198, observed: 197 },
+      ],
+    });
+  });
+  it('cannot pass an unchecked capture or silently compare a wrong wire universe', () => {
+    const probe = compareCapture(
+      { file: pcap([[0, single()]]), protocol: 'sacn', firstUniverse: 101, startMs: 0 },
+      1,
+      patch,
+    );
+    expect(probe.finish().review).toBe(true);
+    const frame = wire();
+    expect(() => probe.check(0, frame.slice(0, -1))).toThrow(/complete/);
+    frame[9] = 2;
+    expect(() => probe.check(0, frame)).toThrow(/universe/);
+  });
+});
 
 describe('Lighting network rehearsal', () => {
   const drill: Drill = { primary: 100, standby: 90, incident: 'loss' };

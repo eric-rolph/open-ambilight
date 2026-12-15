@@ -1,4 +1,4 @@
-/** Offline metadata only. No sockets, no raw packet retention or replay. */
+/** Offline inspection. No sockets, raw packet retention in reports or replay. */
 export const CAPTURE_BYTES = 16 * 1024 * 1024;
 export const DATA_LOSS_MS = 2500;
 const bytesText = new TextDecoder();
@@ -150,7 +150,9 @@ function readRecords(file: ArrayBuffer, visit: (frame: Uint8Array, ms: number, l
   }
 }
 
-export function readLightingCapture(file: ArrayBuffer): LightingCapture {
+/** The optional lab observer borrows only validated data slots from the local file. */
+export type CaptureObserver = (event: Readonly<Data>, ms: number, slots: Uint8Array) => void;
+export function readLightingCapture(file: ArrayBuffer, observe?: CaptureObserver): LightingCapture {
   const streams = new Map<string, Stream>(),
     nodes = new Map<string, NodeReply>(),
     discovery = new Map<string, Listing>();
@@ -170,16 +172,40 @@ export function readLightingCapture(file: ArrayBuffer): LightingCapture {
     outOfOrder: 0,
   };
   let start: number | undefined;
-  const keySync = (s: Data) => (s.protocol === 'artnet' ? 'a' + s.id : 's' + s.id + '/' + s.sync);
-  function sync(key: string, t: number) {
-    for (const stream of waiting.get(key) ?? []) {
+  // Art-Net 4, ArtSync. A node starts asynchronous and returns to that
+  // state four seconds after its last ArtSync. Keep this per source/route.
+  const artClocks = new Map<string, number>();
+  // No subnet mask in a capture. Recognize only byte-aligned directed
+  // broadcasts covering this receiver and the limited broadcast address.
+  function broadcastKeys(to: string) {
+    const [a, b, c] = to.split('.');
+    return ['255.255.255.255', a + '.255.255.255', a + '.' + b + '.255.255', a + '.' + b + '.' + c + '.255'];
+  }
+  const requiresSync = new WeakSet<Stream>();
+  const keySync = (s: Data) =>
+    s.protocol === 'artnet' ? 'a' + s.from : 's' + s.from + '/' + s.id + '/' + s.sync;
+  function sync(key: string, t: number, to: string) {
+    const pending = waiting.get(key);
+    if (!pending) return;
+    for (const stream of pending) {
+      // The data and sync groups differ for multicast sACN. An unrelated
+      // unicast recipient cannot release the stream waiting on this one.
+      if (
+        to !== stream.to &&
+        (stream.protocol === 'artnet'
+          ? !broadcastKeys(stream.to).includes(to)
+          : to !== '239.255.' + (stream.sync >> 8) + '.' + (stream.sync & 255))
+      )
+        continue;
       stream.syncLast = t;
       stream.syncAfterLast = true;
       stream.syncMaxDelay = Math.max(stream.syncMaxDelay, t - stream.last);
+      pending.delete(stream);
     }
-    waiting.delete(key);
+    if (!pending.size) waiting.delete(key);
   }
-  function data(event: Data, t: number) {
+  function data(event: Data, t: number, slots: Uint8Array) {
+    if (!event.terminated) observe?.(event, t, slots);
     const key = [event.protocol, event.to, event.universe, event.id].join('/');
     const prev = streams.get(key),
       art = event.protocol === 'artnet';
@@ -209,14 +235,27 @@ export function readLightingCapture(file: ArrayBuffer): LightingCapture {
         event.sequence !== ((prev.sequence + 1) % 256 || (art ? 1 : 0))
       )
         stream.discontinuities++;
-      if (!prev.terminated && prev.sync && !prev.syncAfterLast) stream.unresolved++;
+      if (requiresSync.has(prev) && !prev.syncAfterLast) stream.unresolved++;
       Object.assign(stream, event, { last: t });
     }
     stream.packets++;
     if (!event.terminated) stream.shortest = Math.min(stream.shortest || event.slots, event.slots);
     stream.syncAfterLast = undefined;
+    requiresSync.delete(stream);
     if (!event.terminated && (art || event.sync)) {
-      if (event.sync) stream.syncRequests++;
+      if (
+        event.sync ||
+        (art &&
+          t -
+            Math.max(
+              artClocks.get(event.from + '/' + event.to) ?? -Infinity,
+              ...broadcastKeys(event.to).map((to) => artClocks.get(event.from + '/' + to) ?? -Infinity),
+            ) <
+            4000)
+      ) {
+        stream.syncRequests++;
+        requiresSync.add(stream);
+      }
       const syncKey = keySync(event);
       if (!waiting.has(syncKey)) waiting.set(syncKey, new Set());
       waiting.get(syncKey)!.add(stream);
@@ -284,7 +323,8 @@ export function readLightingCapture(file: ArrayBuffer): LightingCapture {
       if (op === 0x5200) {
         if (n !== 14) return 'invalid';
         report.artSync++;
-        sync('a' + from, t);
+        artClocks.set(from + '/' + to, t);
+        sync('a' + from, t, to);
         return;
       }
       if (op !== 0x5000) return 'unsupported';
@@ -304,6 +344,7 @@ export function readLightingCapture(file: ArrayBuffer): LightingCapture {
           terminated: false,
         },
         t,
+        raw.subarray(18),
       );
       return;
     }
@@ -328,7 +369,7 @@ export function readLightingCapture(file: ArrayBuffer): LightingCapture {
       const address = d.getUint16(45);
       if (n !== 49 || !address || address > 63999) return 'invalid';
       report.sacnSync++;
-      sync('s' + cid + '/' + address, t);
+      sync('s' + from + '/' + cid + '/' + address, t, to);
       return;
     }
     if (type === 8 && frameType === 2) {
@@ -367,6 +408,7 @@ export function readLightingCapture(file: ArrayBuffer): LightingCapture {
       options = raw[112];
     if (priority > 200 || address > 63999 || !universe || universe > 63999) return 'invalid';
     if (options & 128) return 'preview';
+    if (options & 32 && !address) return 'invalid';
     data(
       {
         protocol: 'sacn',
@@ -383,6 +425,7 @@ export function readLightingCapture(file: ArrayBuffer): LightingCapture {
         slots: n - 126,
       },
       t,
+      raw.subarray(126),
     );
   }
   readRecords(file, (frame, t, link) => {
@@ -392,11 +435,11 @@ export function readLightingCapture(file: ArrayBuffer): LightingCapture {
     report.duration = Math.max(report.duration, t - start);
     const skip = read(frame, report.duration, link);
     if (skip) report[skip]++;
-    if (streams.size + nodes.size + discovery.size + waiting.size > 16384)
+    if (streams.size + nodes.size + discovery.size + waiting.size + artClocks.size > 16384)
       throw Error('Filter the capture to fewer devices and streams.');
   });
   for (const stream of streams.values()) {
-    if (stream.sync && !stream.syncAfterLast && !stream.terminated) stream.unresolved++;
+    if (requiresSync.has(stream) && !stream.syncAfterLast) stream.unresolved++;
     stream.stale =
       stream.terminated || (stream.protocol === 'sacn' && report.duration - stream.last >= DATA_LOSS_MS);
     report.streams.push(stream);
