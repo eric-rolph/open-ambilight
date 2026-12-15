@@ -63,6 +63,26 @@ describe('MVR source revisions', () => {
       changes: [],
     });
     expect(result.bytes).toBeUndefined();
+    expect(result.report.edits).toEqual([]);
+  });
+
+  it('shares only edited values and UUIDs while keeping source class and mapping links in the full archive', () => {
+    const classId = '10000000-0000-0000-0000-000000000001';
+    const mappingId = '10000000-0000-0000-0000-000000000002';
+    const links = `<Classing>${classId}</Classing><Mappings><Mapping linkeddef="${mappingId}"/></Mappings>`;
+    const { bytes, fixtures } = plot(links);
+    fixtures[1].name = 'Custom fill';
+    fixtures[0].dmxChannel = 200;
+    const revised = reviseMvr(bytes, fixtures.toReversed(), venue);
+    expect(revised.report.edits).toEqual([
+      { uuid: fixtures[0].id, address: { universe: 1, channel: 200 } },
+      { uuid: fixtures[1].id, name: 'Custom fill' },
+    ]);
+    const text = JSON.stringify(revised.report);
+    for (const value of [classId, mappingId, 'Lamp', 'Keep this', 'Deck.glb', 'Notes.txt', 'L1', 'GDTF'])
+      expect(text).not.toContain(value);
+    const xml = strFromU8(unzipSync(revised.bytes!)[scene]);
+    expect(xml).toContain(links);
   });
 
   it('accepts re-ordered profile keys while preserving channel order', () => {
@@ -113,6 +133,8 @@ describe('MVR source revisions', () => {
     expect(result.changes).toHaveLength(1);
     expect(result.changes[0].position).toContain('2000, 2500, 5900 mm');
     expect(result.changes[0].position).toContain('90°');
+    expect(result.report.edits[0].worldPositionMm?.map(Math.round)).toEqual([2000,2500,5900]);
+    expect(result.report.edits[0].worldBasis).toHaveLength(9);
     const xml = strFromU8(unzipSync(result.bytes!)[scene]);
     for (const unchanged of [layer, group, lower]) expect(xml).toContain(unchanged);
     const local = xml.match(/<Fixture [^>]*>\s*<Matrix>([^<]+)<\/Matrix>/)![1];

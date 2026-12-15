@@ -12,15 +12,18 @@ export function openMvrRevision(source: File | undefined, current: () => Show) {
     <div class="mr-source"><div>${icon('Box', 22)}</div><div><strong id="mr-name"></strong><small id="mr-summary"></small></div>
       <input id="mr-file" type="file" accept=".mvr" hidden><button class="box" type="button" id="mr-pick">Choose original</button>
     </div>
-    <p>Update names, addresses, positions and roll. The copy keeps the original fixture IDs, modes, 3D models and other files.</p>
+    <p>Review names, addresses and placement. Share the changes with someone who already has the source plot.</p>
     <p id="mr-state" role="status"></p><div id="mr-review"></div>
+    <p><b>Changes only</b> includes fixture UUIDs and new values. <b>Revised MVR</b> also includes the original models, profiles and attachments. Check redistribution rights before sharing.</p>
     <footer><p>Save your Studio show separately for cues, focus, output settings and local scenery.</p>
+    <button class="box" type="button" id="mr-changes" disabled>${icon('FileText')}Changes only · JSON</button>
     <button class="primary" type="button" id="mr-download" disabled>${icon('Download')}Save revised MVR</button></footer>`,
     true,
   );
   dialog.classList.add('mr-panel');
   const picker = byId<HTMLInputElement>('mr-file');
   const target = byId<HTMLButtonElement>('mr-download');
+  const report = byId<HTMLButtonElement>('mr-changes');
   const state = byId('mr-state'),
     review = byId('mr-review');
   let runner: Worker | undefined;
@@ -81,26 +84,29 @@ export function openMvrRevision(source: File | undefined, current: () => Show) {
     </div>`,
       )
       .join('')}</div>`;
-    target.disabled = false;
-    target.onclick = () => {
+    target.disabled = report.disabled = false;
+    const save = (changesOnly: boolean) => {
       try {
         const now = current();
         if (stamp !== JSON.stringify([now.fixtures, now.venue]))
           throw Error('The plot changed during review. Reopen the comparison.');
-        download(file.name.replace(/\.mvr$/i, '') + ' · revised.mvr', bytes, 'application/zip');
+        if (changesOnly) download('plot-changes.json', JSON.stringify(data.report, null, 2));
+        else download(file.name.replace(/\.mvr$/i, '') + ' · revised.mvr', bytes, 'application/zip');
       } catch (error) {
         note(error instanceof Error ? error.message : 'Unable to save this revision.', true);
-        target.disabled = true;
+        target.disabled = report.disabled = true;
       }
     };
+    report.onclick = () => save(true);
+    target.onclick = () => save(false);
   }
   function compare(file: File) {
     release();
     byId('mr-name').textContent = file.name;
     byId('mr-summary').textContent = 'Source MVR · ' + (file.size / 1048576).toFixed(2) + ' MiB';
     byId('mr-pick').textContent = 'Change file';
-    target.disabled = true;
-    target.onclick = null;
+    target.disabled = report.disabled = true;
+    target.onclick = report.onclick = null;
     review.replaceChildren();
     if (file.size > 128 * 1024 * 1024) return note('Choose an MVR up to 128 MiB.', true);
     note('Matching fixtures and checking the revised archive…');
@@ -140,7 +146,7 @@ export function openMvrRevision(source: File | undefined, current: () => Show) {
     'close',
     () => {
       release();
-      target.onclick = null;
+      target.onclick = report.onclick = null;
       picker.onchange = null;
     },
     { once: true },

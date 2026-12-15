@@ -58,7 +58,7 @@ describe('MVR scene review', () => {
   });
 
   it('matches non-RFC plot UUIDs regardless of case without dropping cue programming', async () => {
-    const id = '00000000-2900-0000-1B20-0000000000AF';
+    const id = '00000000-0000-0000-0000-0000000000AD';
     const show = localShow();
     const data = await inspectMvr(archive(), show.venue);
     const incoming = data.rig!.fixtures[0];

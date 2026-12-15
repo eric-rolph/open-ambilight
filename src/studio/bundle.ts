@@ -116,6 +116,7 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
     'The palette sheet shows saved values and links. Cue and playback modules include their linked palettes.',
     'The playback sheet lists slots, steps and fixture targets. Recorded takes stay idle until replay is enabled manually in Preview.',
     'Keep this folder intact when sharing. Media and application preferences are not included.',
+    'Before sharing, confirm rights to the plot, models, profiles, text and show content. Keep required third-party credits and notices with the handoff.',
     'Fixture numbers match lighting/patch.csv and the power schedule. Check patch assignments before use.',
     'MVR transfers fixture layout and patch. Use the rig module for full Studio channel capabilities.',
     'Electrical totals are author-entered fixture estimates. Cable lengths are in metres.',

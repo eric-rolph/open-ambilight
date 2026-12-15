@@ -1,5 +1,6 @@
 /** Run locally with jiti scripts/check_mvr.ts <source.mvr>.
- * Read only. Neither the revised plot nor its embedded assets leave memory. */
+ * Default output contains only metrics. --browser-test supplies an in-memory
+ * revision to the local smoke test through a pipe, never writing to disk. */
 import { readFileSync, statSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { unzipSync } from 'fflate';
@@ -19,7 +20,7 @@ function resources(bytes: Uint8Array) {
   return unzipSync(bytes, { filter: (e) => e.name !== 'GeneralSceneDescription.xml' });
 }
 
-function run(path: string) {
+function run(path: string, browserTest: boolean) {
   const file = statSync(path);
   check(file.isFile() && file.size <= 128 * 1024 * 1024, 'Select one regular MVR file of at most 128 MiB.');
   const input = new Uint8Array(readFileSync(path));
@@ -34,6 +35,7 @@ function run(path: string) {
   const step = 250 / (venue.width * 1000);
   const moved = fixtures.findIndex(
     (f, i) =>
+      (!browserTest || (i === 0 && f.x + step <= 1)) &&
       (f.x + step <= 1 || f.x - step >= 0) &&
       !children(objects[i].node, 'ChildList').some((list) => children(list).length),
   );
@@ -120,6 +122,13 @@ function run(path: string) {
     parts.every((part) => Object.hasOwn(original, part.file)),
     'A referenced GLB is missing.',
   );
+  if (browserTest) {
+    check(!process.stdout.isTTY, 'Use --browser-test only with the local test harness.');
+    check(!scenery.issues.length && scenery.items.length > 0, 'Choose a plot with supported GLB scenery.');
+    process.stdout.write(JSON.stringify([fixtures.length, scenery.items.length]) + '\n');
+    process.stdout.write(revision.bytes);
+    return;
+  }
   console.log(
     JSON.stringify(
       {
@@ -153,8 +162,9 @@ function run(path: string) {
 
 try {
   const args = process.argv.slice(2);
-  check(args.length === 1 && /\.mvr$/i.test(args[0]), 'Usage: jiti scripts/check_mvr.ts <source.mvr>');
-  run(args[0]);
+  const browserTest = args.length === 2 && args[1] === '--browser-test';
+  check((args.length === 1 || browserTest) && /\.mvr$/i.test(args[0]), 'Usage: jiti scripts/check_mvr.ts <source.mvr>');
+  run(args[0], browserTest);
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'MVR verification failed.');
   process.exitCode = 1;

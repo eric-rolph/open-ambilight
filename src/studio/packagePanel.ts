@@ -51,7 +51,7 @@ export function openPackages(s: Show, selected: number, apply: (draft: Show, who
     `<div class="pkg">
  <strong>${esc(s.name)}</strong><p>${desc(s)}</p>
  <div class="pkg-row">${btn('archive', 'Production ZIP')}<button class="box" type="button" id="pkg-open">${icon('Upload', 15)} Import package</button><input id="pkg-file" type="file" hidden accept=".json,.zip,.otio"></div>
- <p>The ZIP includes Studio JSON, reusable modules and crew paperwork. Media and device connections stay local.</p>
+ <p>The ZIP includes Studio JSON, reusable modules and crew paperwork. Media and device connections stay local. Check sharing rights for scenery, profiles and show content before distributing files.</p>
  <div id="pkg-review" hidden></div>
  <h3>Export a module</h3>
  <div class="pkg-row"><select id="pkg-kind" aria-label="Module type">${opts(labels, 'rig')}</select>${btn('save', 'Save JSON')}</div>

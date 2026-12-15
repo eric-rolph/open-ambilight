@@ -14,6 +14,16 @@ export interface MvrChange {
   patch?: string;
 }
 
+// Construct the handoff from an explicit allowlist. The internal review has
+// original names, modes, before values and archive bytes that must stay out.
+type PlotEdit = {
+  uuid: string;
+  name?: string;
+  address?: { universe: number; channel: number };
+  worldPositionMm?: number[];
+  worldBasis?: number[];
+};
+
 function direct(node: Element, name: string) {
   for (let n = node.firstChild; n; n = n.nextSibling) {
     if (n.nodeType === 1 && (n as Element).localName === name) return n as Element;
@@ -82,6 +92,7 @@ export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) 
   const edits = new Map(fixtures.map((f) => [f.id.toLowerCase(), f]));
   if (edits.size !== fixtures.length) throw Error('Ambiguous fixture IDs. Check the original plot.');
   const changes: MvrChange[] = [];
+  const editsOnly: PlotEdit[] = [];
   const expected: number[][] = [];
   const doc = source.root.ownerDocument;
   const modes = new Set<string>();
@@ -111,10 +122,12 @@ export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) 
     modes.add(JSON.stringify([spec, f.personality.mode]));
     originalNames.add(spec);
     const change: MvrChange = { number: before.mvr?.fixtureId || String(i + 1), name: before.name };
+    const delta: PlotEdit = { uuid };
     if (before.name !== f.name) {
       if (/[\ud800-\udfff\ufffe\uffff]/u.test(f.name)) throw Error('Choose a valid XML fixture name.');
       node.setAttribute('name', f.name);
       change.rename = f.name;
+      delta.name = f.name;
     }
     if (address(before) !== address(f)) {
       const list = direct(node, 'Addresses');
@@ -125,6 +138,7 @@ export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) 
         ? address(f)
         : String((f.dmxUniverse - 1) * 512 + f.dmxChannel);
       change.patch = address(before) + ' → ' + address(f);
+      delta.address = { universe: f.dmxUniverse, channel: f.dmxChannel };
     }
     const moved = position(f, venue, source.floor);
     const rotated = f.rotation !== before.rotation;
@@ -153,11 +167,21 @@ export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) 
       if (rotated) parts.push(+before.rotation.toFixed(4) + '° → ' + +f.rotation.toFixed(4) + '°');
       if (different(basis, planar)) parts.push('3D mount orientation');
       change.position = parts.join(' · ');
+      if (different(moved, world.slice(9))) delta.worldPositionMm = moved;
+      if (different(basis, original)) delta.worldBasis = basis;
     }
-    if (change.position || change.patch || change.rename) changes.push(change);
+    if (change.position || change.patch || change.rename) {
+      changes.push(change);
+      editsOnly.push(delta);
+    }
   });
   const summary = {
     changes,
+    report: {
+      format: 'open-ambilight/plot-changes/1',
+      coordinates: 'Absolute MVR world XYZ in millimetres. Mount basis in U, V, W order. DMX universe and channel start at 1.',
+      edits: editsOnly,
+    },
     count: fixtures.length,
     modes: modes.size,
     profiles: originalNames.size,

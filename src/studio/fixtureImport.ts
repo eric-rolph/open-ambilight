@@ -420,7 +420,7 @@ function parseGdtfModes(bytes: Uint8Array, split: boolean, budget?: { remaining:
     },
   })['description.xml'];
   if (!xml?.length) throw Error('No description.xml in this GDTF archive.');
-  // Two fixtures in MA's Demostage_MVR include one C-string terminator
+  // Some embedded profiles include one C-string terminator
   // after the XML. Count the complete entry against the size budget above.
   const documentBytes = xml.at(-1) === 0 ? xml.subarray(0, -1) : xml;
   if (documentBytes.includes(0)) throw Error('Unexpected null byte in the GDTF description.');

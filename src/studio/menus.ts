@@ -22,7 +22,7 @@ export function files() {
     ${item('buildSet', 'Box', 'Set designer', 'Import or export OBJ, DXF and GLB')}
     ${item('profiles', 'Settings2', 'Fixture profiles', 'Import GDTF, Open Fixture Library JSON or a custom channel map')}
     ${item('importMvr', 'Upload', 'Import MVR', 'Choose fixtures, scenery, both or a position update')}
-    ${item('reviseMvr', 'FileText', 'Update MVR plot', 'Review changes and keep the original profiles and 3D models')}
+    ${item('reviseMvr', 'FileText', 'Update MVR plot', 'Save changes only or return a revised copy with its original assets')}
     ${item('exportMvr', 'Box', 'Export MVR', 'New fixture list without models or GDTF files')}
     ${item('importCsv', 'Table2', 'Import patch CSV', 'Use the columns in the exported sheet')}
     ${item('exportCsv', 'Download', 'Export patch CSV')}
@@ -80,7 +80,9 @@ export function guide() {
       ['?', 'Quick guide'],
     ]
       .map(([k, v]) => `<span>${v}</span><kbd>${k}</kbd>`)
-      .join('')}</div>`,
+      .join('')}</div>
+    <h3>About Studio</h3><p>This is an independent project. Product names identify external equipment and workflows. No vendor affiliation, certification or endorsement is claimed.</p>
+    <p><a href="./third-party-notices.txt" target="_blank" rel="noopener">Software licenses and notices</a> · <a href="https://www.etcconnect.com/IP/" target="_blank" rel="noopener noreferrer">ETC trademark and patent information</a></p>`,
   );
 }
 export function music(a: StudioAudio) {

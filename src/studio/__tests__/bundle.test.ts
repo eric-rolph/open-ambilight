@@ -98,6 +98,7 @@ describe('portable production modules', () => {
     expect(importBundle(createShow('blank'), await readBundle(new Blob([bytes])))).toEqual(s);
     expect(JSON.parse(strFromU8(files['show.json']))).toEqual(s);
     expect(strFromU8(files['README.txt'])).toContain('effects/markers.mid');
+    expect(strFromU8(files['README.txt'])).toContain('confirm rights to the plot');
     for (const key of ['rig', 'power', 'set', 'effects', 'cues'])
       expect(parseBundle(strFromU8(files['modules/' + key + '.json'])).kind).toBe(key);
     expect(importMvr(files['lighting/rig.mvr'], s.venue).fixtures[0].personality).toEqual(vl3600(true));
