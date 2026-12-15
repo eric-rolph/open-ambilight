@@ -107,7 +107,7 @@ void main(){
     if(!frameSegment(nearest,d,hit))discard;
 #endif
     float width=hit.y-hit.x;
-    float value=0.;
+    vec3 value=vec3(0.);
     float nearSurface=farHit-offset;
     vec3 samplePoint=nearest+d*nearSurface;
     float z=dot(samplePoint,axis.xyz);
@@ -116,15 +116,20 @@ void main(){
         float r=src.w+z*axis.w;
         float norm2=dot(samplePoint-axis.xyz*z,samplePoint-axis.xyz*z)/(r*r);
         vec3 n=normalize(geo.xyz*2.-1.);
-        float ndl=max(0.,-dot(n,axis.xyz));
+        vec3 incident=normalize(samplePoint);
+        float ndl=max(0.,-dot(n,incident));
         float spread=1./(1.+sq(z*.86/uSize.y)*.87+.15*r*r);
         float softness=mix(lens.x,1.,lens.z);
         float disk=(1.-smoothstep(.66-.5*softness,1.,norm2))*(1.-.33*norm2);
+        // A defocused wash rolls off across its field. Preserve focused
+        // shutters and gobo edges instead of blurring the finished picture.
+        float wash=pattern.w<.5?smoothstep(.13,.31,axis.w):0.;
+        disk=mix(disk,sq(sat(1.-norm2)),max(.9*wash,softness));
 #ifdef FRAMING
         disk*=frameMask(samplePoint,r,feather);
 #endif
-        float spec=pow(sat(dot(reflect(axis.xyz,n),-d)),type==1?22.:8.);
-        float bounce=mix(.18,1.,ndl)+spec*(type==1?1.4:.28);
+        float spec=pow(sat(dot(reflect(incident,n),-d)),type==1?22.:8.);
+        vec3 bounce=finishAt(uv,type)*mix(.065,1.,ndl)+spec*ndl*(type==1?.92:.19);
         float gain=type==1?.64:type==2?1.18:type==5?.07:type>=8?.02:.34;
         value=lens.y*4.3*gain*spread*disk*bounce*transmission(samplePoint,z,softness)*visible(src.xyz,src.xyz+samplePoint);
     }

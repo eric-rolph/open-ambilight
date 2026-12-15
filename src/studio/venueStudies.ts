@@ -1,4 +1,5 @@
 import type { Fixture, Venue } from './model';
+import { aimAtPoint } from './heads';
 import { autoPatch } from './patch';
 import { rockRoom } from './rockPlots';
 import { createPiece, type SetPiece } from './scenic';
@@ -116,22 +117,31 @@ export function venuePlot(key: Study, lamp: typeof fixture, festival: () => Fixt
   } else if (room === 'sydney') {
     for (let i = 0; i < 16; i++) {
       const x = 0.14 + 0.24 * (i % 4), z = 0.11 + 0.24 * Math.floor(i / 4), name = 'Pod ' + (i + 1);
-      const tilt = z < 0.5 ? -30 : 28;
+      // Stagger front and back keys across the playing area. Solving from
+      // actual fixture offsets keeps a negative tilt from reversing the pan.
+      const bank = Math.floor(i / 4);
+      const wash = lamp('spot', 'ambient', x - 0.025, 0.14, z, {
+        name: name + ' wash', focus: 'Stage wash', zoom: 35,
+      });
+      const profile = lamp('moving_head', 'truss', x + 0.025, 0.14, z, {
+        name: name + ' profile', zoom: 16,
+      });
+      const key = { x: .5 + .88 * (x - .5), y: 1, depth: [.43, .69, .18, .54][bank] };
+      const special = { x: .5 + .78 * (x - .5), y: 1, depth: [.61, .74, .27, .40][bank] };
       line(name, [
-        lamp('spot', 'ambient', x - 0.025, 0.14, z, {
-          name: name + ' wash', focus: 'Stage wash', pan: (0.5 - x) * 60, zoom: 35, tilt,
-        }),
-        lamp('moving_head', 'truss', x + 0.025, 0.14, z, {
-          name: name + ' profile', pan: (0.5 - x) * 90, tilt, zoom: 16,
-        }),
+        { ...wash, ...aimAtPoint(wash, venue, key) },
+        { ...profile, ...aimAtPoint(profile, venue, special) },
       ]);
     }
     for (const x of [0.04, 0.96]) {
       const side = x < 0.5 ? 'Left' : 'Right';
-      line(side + ' side light', Array.from({ length: 4 }, (_, i) =>
-        lamp('moving_head', 'wings', x, 0.24 + i * 0.15, 0.62, {
-          name: side + ' side ' + (i + 1), pan: (0.5 - x) * 135, tilt: 35, zoom: 19,
-        })), 'tower');
+      line(side + ' side light', Array.from({ length: 4 }, (_, i) => {
+        const unit = lamp('moving_head', 'wings', x, 0.24 + i * 0.15, 0.62, {
+          name: side + ' side ' + (i + 1), zoom: 19,
+        });
+        const mark = { x: x < .5 ? .61 : .39, y: 1, depth: .19 + i * .13 };
+        return { ...unit, ...aimAtPoint(unit, venue, mark) };
+      }), 'tower');
     }
     for (let i = 0; i < 3; i++) {
       const height = 0.22 * (i + 1);

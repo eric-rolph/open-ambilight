@@ -572,7 +572,9 @@ export class Emitters {
         instances[at++] = ray.depth;
         const rgb = dark || !f.enabled ? undefined : frame.rgb.get(f.id);
         const gate = frameGate(aim.framing);
-        lampRGB(rgb, instances, at, gate ? (aim.iris ?? 1) * Math.sqrt(gate.area) : aim.iris);
+        // The geometry pass stores square-root encoded lens colour.
+        const aperture = (aim.iris ?? 1) * Math.sqrt((gate?.area ?? 1) * (f.accessory?.transmission ?? 1));
+        lampRGB(rgb, instances, at, aperture);
         at += 3;
       }
       gl.bindVertexArray(this.lampVAO);

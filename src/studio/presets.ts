@@ -469,22 +469,24 @@ export function createShow(template = 'arena'): Show {
       const hall = template.startsWith('sydney');
       const arena = template.startsWith('orlando');
       const peak = i === 3 || i === 6;
+      const interlude = hall && i === 4;
       layers.length = 0;
       const looks = (['hold', 'pendulum', 'lattice', 'canopy', 'hold', 'wavefront', 'diamond'] as const)[i];
       const lead = arena ? 'center' : 'truss';
       if (present.has(lead)) layers.push(makeLayer({
         name: hall ? 'Pod profiles' : 'Overhead fan', target: lead, colors: [...pal],
-        effect: peak ? 'fan' : 'sweep', movement: looks, zoom: peak ? 6 : 17,
-        level: hall && !peak ? 0.48 : 0.86, speed: rate, travel: hall ? 0.44 : 0.8, signal: 'bass',
+        effect: peak ? 'fan' : 'sweep', movement: looks, zoom: peak ? 6 : interlude ? 14 : 17,
+        level: hall && !peak ? .74 : .86, speed: rate, travel: hall ? .44 : .8, signal: 'bass',
+        ...(hall && !peak ? { amount: .24 } : {}),
       }));
       if (present.has('wings')) layers.push(makeLayer({
         name: arena ? 'Middle echo' : 'Cross light', target: 'wings', colors: [pal[1], pal[2], pal[0]],
-        effect: 'mirror', movement: peak ? 'wavefront' : 'rake', zoom: 12, level: peak ? 0.85 : 0.43,
+        effect: 'mirror', movement: peak ? 'wavefront' : interlude ? 'hold' : 'rake', zoom: 12, level: peak ? 0.85 : 0.43,
         speed: rate * 0.72, signal: 'snareOnset',
       }));
       if (hall || arena) layers.push(makeLayer({
         name: hall ? 'Pod wash' : 'Spot key', target: hall ? 'ambient' : 'truss', colors: ['#ffe8d2', '#ffe5b4', '#fff5ea'],
-        effect: 'solid', signal: 'off', movement: 'hold', level: peak ? 0.38 : 0.64,
+        effect: 'solid', signal: 'off', movement: 'hold', level: interlude ? .32 : peak ? .38 : hall ? .51 : .64,
       }));
       for (const target of ['floor', 'rim', 'center', 'ambient'] as const) {
         if (!present.has(target) || target === lead || (target === 'ambient' && hall)) continue;

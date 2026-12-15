@@ -74,7 +74,7 @@ void main(){
         float mask=(1.-smoothstep(.7,1.,abs(s.x)))*(1.-smoothstep(.56,1.,abs(s.y)));
         float spreadLoss=1./(1.+.12*surface.z+.25*sq(scale.y));
         vec3 color=cells(s.x,1.,hybrid);
-        light+=color*(hybrid?2.7:1.65)*mask*gain*spreadLoss*visible(emitter,uEye+v*farHit);
+        light+=finishAt(uv,kind)*color*(hybrid?2.7:1.65)*mask*gain*spreadLoss*visible(emitter,uEye+v*farHit);
     }
     outColor=vec4(light*uGain*uLightScale,0.);
 }

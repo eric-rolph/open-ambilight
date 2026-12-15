@@ -44,7 +44,7 @@ check = """() => {
         renderer.prepare(show,time,black);
         out.bind();
         gl.clear(gl.COLOR_BUFFER_BIT);
-        renderer.draw(true,show,camera,scene,noise,2,.5,haze,[0,0,0]);
+        renderer.draw(true,show,camera,scene,noise,2,.5,haze,[0,0,0],new Float32Array());
         const p=new Uint8Array(w*h*4);
         gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,p);
         if(gl.getError()) throw new Error('WebGL error in laser pass');

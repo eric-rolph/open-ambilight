@@ -161,7 +161,7 @@ export class Sheets {
     haze: number,
     scale: number,
     casters: Float32Array,
-    now: number,
+    airTime: number,
   ) {
     const { gl, pass, plan } = this;
     const n = plan.populate(v, frame);
@@ -169,6 +169,7 @@ export class Sheets {
     pass.use().camera(c, v, gb.w, gb.h);
     pass.texture('uDepth', 0, gb.textures[2]);
     pass.texture('uGeometry', 1, gb.textures[1]);
+    pass.texture('uSurface', 2, gb.color);
     pass.texture('uNoise', 6, noise);
     pass.texture('uCells', 5, this.colors);
     gl.texSubImage2D(
@@ -186,7 +187,7 @@ export class Sheets {
     pass.float('uLightScale', scale);
     pass.float('uHaze', haze);
     pass.float('uGain', Math.min(1, Math.pow(26 / plan.rows.length, 0.56)));
-    pass.float('uTime', ((now || performance.now()) / 1000) % 8192);
+    pass.float('uTime', airTime);
     gl.bindVertexArray(this.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, plan.data, 0, n * STRIDE);

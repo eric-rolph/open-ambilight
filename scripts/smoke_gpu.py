@@ -200,6 +200,8 @@ def run_show(browser, site, name, query, args):
     def local_only(route):
         if route.request.url.startswith(site):
             route.continue_()
+        elif route.request.url == "https://static.cloudflareinsights.com/beacon.min.js":
+            route.fulfill(content_type="application/javascript", body="")
         else:
             errors.append("Unexpected network request outside the test server")
             route.abort()
@@ -281,7 +283,12 @@ def run_show(browser, site, name, query, args):
                 clips = page.locator("#lanes .clip")
                 # The final touring cue lasts less than the default warmup.
                 # Use the wide second drop clip to avoid a short clip's trim handle.
-                (clips.nth(17) if name in ("touring", "motion") else clips.last).click()
+                # Nightfall's short final decay loops back to the first cue
+                # during warmup. Sample the last sustained drop instead.
+                if name == "default" and clips.count() == 32:
+                    clips.nth(26).click()
+                else:
+                    (clips.nth(17) if name in ("touring", "motion") else clips.last).click()
             data = page.evaluate(MEASURE, {"seconds": args.seconds, "warmup": args.warmup,
                                            "timing": target, "drop": drop})
             if drop:
@@ -378,14 +385,14 @@ def main():
             if args.amd_vulkan:
                 browser = pw.chromium.launch(
                     channel="chrome", headless=True,
-                    args=["--enable-gpu", "--disable-software-rasterizer",
+                    args=["--mute-audio", "--enable-gpu", "--disable-software-rasterizer",
                           "--force-low-power-gpu", "--use-angle=vulkan"],
                     env={**os.environ, "VK_LOADER_DRIVERS_SELECT": "*amd-vulkan64.json"},
                 )
             elif args.browser == "webkit":
                 browser = pw.webkit.launch(headless=True)
             else:
-                browser = pw.chromium.launch(channel="chrome", headless=True)
+                browser = pw.chromium.launch(channel="chrome", headless=True, args=["--mute-audio"])
             print(f"{args.browser} {browser.version}, viewport "
                   f"{args.viewport['width']}x{args.viewport['height']} DPR {args.dpr:g}")
             try:

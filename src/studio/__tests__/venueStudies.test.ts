@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { moveHung } from '../hanging';
+import { along, axes } from '../heads';
 import { validateShow } from '../model';
 import { buildPatch } from '../patch';
 import { createShow, rig } from '../presets';
@@ -12,6 +13,24 @@ const examples = [
   ['sydney', 40, 64],
   ['orlando', 12, 72],
 ] as const;
+
+it('focuses every Sydney pod on the deck, with distinct front and back coverage', () => {
+  const { fixtures, venue } = createShow('sydney-house');
+  for (const group of ['ambient', 'truss']) {
+    const targets = fixtures.filter(f => f.group === group).map(f => {
+      const { ray } = axes(f, f);
+      const hit = along(f, venue, ray, (1 - f.y) * venue.height / ray.y);
+      expect(ray.y).toBeGreaterThan(0);
+      expect(hit.x).toBeGreaterThan(.15);
+      expect(hit.x).toBeLessThan(.85);
+      expect(hit.depth).toBeGreaterThan(.1);
+      expect(hit.depth).toBeLessThan(.8);
+      return hit.depth.toFixed(2);
+    });
+    expect(targets).toHaveLength(16);
+    expect(new Set(targets).size).toBe(4);
+  }
+});
 
 it.each(examples)('%s keeps house positions, addresses and IDs when adding the tour', (room, n, total) => {
   const house = createShow(room + '-house');

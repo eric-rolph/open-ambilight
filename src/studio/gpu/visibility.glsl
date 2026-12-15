@@ -1,5 +1,15 @@
 uniform int uCasterCount;
 uniform vec3 uCasters[12]; // Six centre / half-size pairs, in metres.
+uniform sampler2D uSurface;
+
+// Only the reflected component inherits the surface finish. Scattering in
+// front of dark scenery retains the colour of the light travelling through it.
+vec3 finishAt(vec2 coord, int kind){
+    vec3 tint=textureLod(uSurface,coord,0.).rgb;
+    if(kind==1)return vec3(.38+.33*dot(tint,vec3(.24,.60,.16))/.15);
+    if(kind==3 || kind==4 || kind==6)return mix(vec3(.105),vec3(1.),sqrt(tint));
+    return vec3(1.);
+}
 
 // The light buffer and depth buffer usually have different texel centres.
 // At grazing angles, applying nearest depth to a different ray moves the

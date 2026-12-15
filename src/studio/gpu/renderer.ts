@@ -306,6 +306,10 @@ export class Renderer {
       this.details = `WebGL 2 · ${t.label} · ${w}×${h} · rays ${lw}×${lh} · ${this.surfaces.scale === 1 ? 'HDR' : 'LDR'}`;
     }
     const targets = this.surfaces!;
+    // Drive suspended particles from the same clock as the FX clips, so
+    // redrawing a paused look or returning to a mark yields the same air.
+    const airTime = frame.fxTime !== undefined && frame.fxTime >= 0
+      ? frame.fxTime : ((now || performance.now()) / 1000) % 8192;
     const bowl = v.backdrop === 'rock' && !!pose.house;
     const key = [v.width, v.height, v.depth, v.backdrop, show.scenic, bowl].join('/');
     if (this.dirty || this.sceneryKey !== key || this.scenerySet !== show.set) {
@@ -328,6 +332,7 @@ export class Renderer {
       rb = 0;
     if (!black)
       for (const f of show.fixtures) {
+        if (!f.enabled) continue;
         const rgb = frame.rgb.get(f.id);
         if (!rgb) continue;
         // A single bright chase cell crossing the middle of a bar should
@@ -350,7 +355,8 @@ export class Renderer {
         // Light reflected back into the room follows the open gate area.
         if (isLamp(f)) {
           const aim = frame.aim.get(f.id) ?? f;
-          const throughput = clamp(aim.iris ?? 1) ** 2 * (frameGate(aim.framing)?.area ?? 1);
+          const throughput = clamp(aim.iris ?? 1) ** 2 * (frameGate(aim.framing)?.area ?? 1)
+            * (f.accessory?.transmission ?? 1);
           red *= throughput;
           green *= throughput;
           blue *= throughput;
@@ -398,9 +404,10 @@ export class Renderer {
       lights.camera(c, v, w, h);
       lights.texture('uDepth', 0, gb.textures[2]);
       lights.texture('uGeometry', 1, gb.textures[1]);
+      lights.texture('uSurface', 2, gb.color);
       lights.texture('uNoise', 6, this.noise);
       lights.float('uLightScale', targets.scale);
-      lights.float('uTime', ((now || performance.now()) / 1000) % 8192);
+      lights.float('uTime', airTime);
       lights.float('uHaze', haze ? settings.haze : 0);
       lights.shadows(this.casters);
       lights.int('uSamples', samples);
@@ -427,7 +434,7 @@ export class Renderer {
         haze ? settings.haze : 0,
         targets.scale,
         this.casters,
-        now,
+        airTime,
       );
       gl.disable(gl.BLEND);
     }

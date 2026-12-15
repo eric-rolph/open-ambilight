@@ -10,6 +10,12 @@ flat out vec3 energy;
 out vec2 local;
 void main(){
     vec4 clip=uVP*vec4(source.xyz,1.);
+    if(clip.w<=uPlanes.x){
+        gl_Position=vec4(2.,2.,0.,1.);
+        energy=vec3(0.);
+        local=vec2(0.);
+        return;
+    }
     vec2 center=clip.xy/clip.w;
     float z=viewDepth(textureLod(uDepth,center*.5+.5,0.).r);
     float frontal=dot(normalize(uEye-source.xyz),direction.xyz);
