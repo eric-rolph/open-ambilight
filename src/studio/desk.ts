@@ -114,7 +114,7 @@ export class CueMonitor {
       } else {
         label(
           'state',
-          (follow ? externalClock || 'Following track' : 'Manual hold') +
+          (externalClock?.startsWith('MSC ') ? externalClock : follow ? externalClock || 'Following track' : 'Manual hold') +
             ' · ' +
             cueDuration(c).toFixed(2) +
             ' s fade',

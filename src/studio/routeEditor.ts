@@ -260,7 +260,7 @@ export function editRoutes(
     status.innerHTML = hint
       ? icon('PencilRuler') + 'Enter your controller address, import a route file or choose Auto-split.'
       : ready && coverage
-        ? `${icon('Check')}<b>${total === 1 ? '1 universe mapped' : 'All ' + total + ' mapped'}</b><span>${coverage.mirrored.length} mirrored</span><span>${coverage.packets} ${coverage.packets === 1 ? 'packet' : 'packets'} per frame</span>${coverage.used.includes(0) ? '<span>Unused routes · ' + coverage.used.filter((n) => !n).length + '</span>' : ''}`
+        ? `${icon('Check')}<b>${total === 1 ? '1 universe mapped' : 'All ' + total + ' mapped'}</b><span>${coverage.mirrored.length} mirrored</span><span>${coverage.packets} ${plan?.transport ? 'data ' : ''}${coverage.packets === 1 ? 'packet' : 'packets'} per frame</span>${coverage.used.includes(0) ? '<span>Unused routes · ' + coverage.used.filter((n) => !n).length + '</span>' : ''}`
         : icon('CircleOff') + '<b>' + esc(issue) + '</b>';
     action('save').disabled = action('use').disabled = action('sheet').disabled = !ready;
     drawPorts();

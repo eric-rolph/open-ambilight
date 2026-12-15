@@ -1,7 +1,6 @@
 import { it, expect } from 'vitest';
 import { zipSync, strToU8 } from 'fflate';
-import { checkClocks, cueMidi, timePackets, inspectInventory } from '../protocolCheck';
-import { mvrAddresses } from '../protocolCheck';
+import { checkClocks, cueMidi, timePackets, inspectInventory, mvrAddresses } from '../protocolCheck';
 import { productionNightfall } from '../nightfallRig';
 import { rates, framesPerDay } from '../timecode';
 import { encodeMSC, readMSCCommand, parseMSC } from '../msc';
