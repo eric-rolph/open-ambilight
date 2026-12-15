@@ -412,12 +412,13 @@ def _sketch(prompt):
 def direct(data, *, complete=None, override=None):
     complete = complete or _complete
     quick_model = override or MODEL
-    if isinstance(data, dict) and data.get("task") == "signals":
+    if isinstance(data, dict) and data.get("task") in ("signals", "gesture_revision"):
         if __package__:
-            from .signal_plan import suggest_signals
+            from .signal_plan import suggest_gesture_revision, suggest_signals
         else:
-            from signal_plan import suggest_signals
-        return suggest_signals(data, quick_model, complete, ModelError)
+            from signal_plan import suggest_gesture_revision, suggest_signals
+        suggest_task = suggest_signals if data["task"] == "signals" else suggest_gesture_revision
+        return suggest_task(data, quick_model, complete, ModelError)
     if isinstance(data, dict) and data.get("task") == "pixel_feeds":
         if __package__:
             from .pixel_plan import suggest_feeds
