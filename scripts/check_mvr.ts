@@ -20,7 +20,7 @@ function resources(bytes: Uint8Array) {
   return unzipSync(bytes, { filter: (e) => e.name !== 'GeneralSceneDescription.xml' });
 }
 
-function run(path: string, browserTest: boolean) {
+function run(path: string, browserTest: boolean, crossCheck: boolean) {
   const file = statSync(path);
   check(file.isFile() && file.size <= 128 * 1024 * 1024, 'Select one regular MVR file of at most 128 MiB.');
   const input = new Uint8Array(readFileSync(path));
@@ -123,6 +123,22 @@ function run(path: string, browserTest: boolean) {
     parts.every((part) => Object.hasOwn(original, part.file)),
     'A referenced GLB is missing.',
   );
+  if (crossCheck) {
+    check(!process.stdout.isTTY, 'Use --cross-check only through the local cross-reader test.');
+    const rows = source.objects.map(({ node, breakIndex }, i) => {
+      const f = source.fixtures[i];
+      return [
+        node.getAttribute('uuid')?.toLowerCase(),
+        breakIndex,
+        f.dmxUniverse,
+        f.dmxChannel,
+        f.personality?.channels.length,
+      ];
+    });
+    process.stdout.write(JSON.stringify(rows) + '\n');
+    process.stdout.write(revision.bytes);
+    return;
+  }
   if (browserTest) {
     check(!process.stdout.isTTY, 'Use --browser-test only with the local test harness.');
     check(!scenery.issues.length && scenery.items.length > 0, 'Choose a plot with supported GLB scenery.');
@@ -165,8 +181,12 @@ function run(path: string, browserTest: boolean) {
 try {
   const args = process.argv.slice(2);
   const browserTest = args.length === 2 && args[1] === '--browser-test';
-  check((args.length === 1 || browserTest) && /\.mvr$/i.test(args[0]), 'Usage: jiti scripts/check_mvr.ts <source.mvr>');
-  run(args[0], browserTest);
+  const crossCheck = args.length === 2 && args[1] === '--cross-check';
+  check(
+    (args.length === 1 || browserTest || crossCheck) && /\.mvr$/i.test(args[0]),
+    'Usage: jiti scripts/check_mvr.ts <source.mvr>',
+  );
+  run(args[0], browserTest, crossCheck);
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'MVR verification failed.');
   process.exitCode = 1;

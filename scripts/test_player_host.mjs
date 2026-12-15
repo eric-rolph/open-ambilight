@@ -165,6 +165,29 @@ test('standby blocks promotion while stale, paused, dark, out of sync or in pre-
   assert.deepEqual(writes, []);
 });
 
+test('standby never publishes or hangs when an older render ends the timeline during a lease request', async (t) => {
+  const { h, cmd, frame, writes, respond } = standbyRig(t);
+  frame();
+  h.dispatch();
+  const rejected = assert.rejects(cmd('take'), /changed/);
+  await nextTurn();
+  respond(0, { status: state('ended') });
+  respond(1, { status: state('ended') });
+  await rejected;
+  await h.stop();
+  assert.equal(h.bridge.token, undefined);
+  assert.deepEqual(writes, []);
+});
+
+test('a frozen standby cannot keep an unused lease open', async (t) => {
+  const { h, cmd, frame, writes } = standbyRig(t);
+  frame();
+  await assert.rejects(cmd('take'), /Timed out/);
+  await h.stop();
+  assert.equal(h.bridge.token, undefined);
+  assert.deepEqual(writes, []);
+});
+
 test('waits for matching worker state and bytes, then publishes once', (t) => {
   const { h, writes, respond } = rig(t);
   h.dispatch();

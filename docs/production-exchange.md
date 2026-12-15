@@ -138,6 +138,10 @@ The browser reads up to 128 MiB per MVR (64 MiB for Transfer rig), 12 MiB per GL
 
 Studio previews fixture positions and planar roll. When you import an external plot, Studio retains each fixture’s original `FixtureID`, optional `FixtureIDNumeric` and `UnitNumber` through native saves, set lists, patch CSV and production archives. The UUID identifies the fixture. A unit label may occur on several fixtures. Duplicating a unit gives the copy a new identity and export number. Reordering the patch preserves imported numbers.
 
+### Independent reader check
+
+For a trusted local plot with linked fixture profiles, run `python scripts/cross_read_mvr.py "Plot.mvr"` with optional test dependencies `pymvr==1.0.7` and `pygdtf==1.4.5`. The check compares Studio’s UUID, DMX break, universe, starting slot and profile footprint with the two independent Python readers on the original and Studio's revision. It requires one movable fixture. The fixture list may be nested in groups. The revision and resources remain in memory. Only counts are printed. A discrepancy can reflect limitations in any reader. This does not compare meshes, optical simulation, control functions or vendor software operation.
+
 ### Independent DMX breaks
 
 **Specialist devices stay outside the lighting patch.** The standalone GDTF and MVR readers reject explicit laser geometry, recognized specialist equipment identifiers and specialist control attributes anywhere in the device, including another mode. A simple RGB or dimmer mode on that device also stays unavailable. The reader ignores scenic labels, wheel artwork and slot captions. A Studio archive can retain only part of the source description. Missing declarations, custom aliases and inaccurate profiles can conceal equipment type. Keep specialist hardware and its addresses isolated from all Studio lighting routes. No file check identifies connected hardware or authorizes its use.

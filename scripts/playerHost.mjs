@@ -364,6 +364,8 @@ export class PlayerHost {
       }
       // An open lease alone must never publish a standby frame. Also exclude
       // renders already in flight when the bridge returned its handshake.
+      if (this.takeRequest && (status.state !== 'playing' || !this.bridge?.token))
+        return void this.stop('Playback or output changed while taking control.');
       if (this.takeRequest && row.t >= this.takeRequest.after) {
         const problem = this.takeIssue(this.takeRequest);
         if (problem || !row.external?.locked || row.external.generation !== this.takeRequest.generation)
@@ -374,6 +376,7 @@ export class PlayerHost {
           external: row.external,
           frameSha256: createHash('sha256').update(packet).digest('hex'),
         });
+        clearTimeout(this.takeRequest.deadline);
         this.takeRequest.resolve();
         this.takeRequest = undefined;
       }
@@ -452,7 +455,11 @@ export class PlayerHost {
       const changed = this.takeIssue(input);
       if (changed) throw Error(changed);
       await new Promise((resolve, reject) => {
-        this.takeRequest = { ...input, resolve, reject, after: performance.now() };
+        const deadline = setTimeout(
+          () => void this.stop('Timed out waiting for a fresh standby frame.'),
+          250,
+        );
+        this.takeRequest = { ...input, resolve, reject, after: performance.now(), deadline };
       });
       return this.status();
     } catch (error) {
@@ -569,6 +576,7 @@ export class PlayerHost {
     clearTimeout(this.timer);
     this.fault = fault;
     this.revision++;
+    clearTimeout(this.takeRequest?.deadline);
     for (const action of [this.initial, this.waiting, this.executing, this.takeRequest])
       action?.reject(Error(fault || 'Player stopped.'));
     this.initial = this.waiting = this.executing = this.takeRequest = undefined;
