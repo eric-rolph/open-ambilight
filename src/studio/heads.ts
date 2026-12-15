@@ -216,6 +216,7 @@ export function targetPose(
     }
     if (l.gobo !== undefined) out.gobo = l.gobo;
     if (l.iris !== undefined) out.iris = l.iris;
+    if (l.focusDistance !== undefined) out.focusDistance = l.focusDistance;
     if (l.frost !== undefined) out.frost = l.frost;
     if (l.framing !== undefined) out.framing = l.framing;
   }
@@ -235,7 +236,7 @@ export function targetPose(
     out.tilt = clamp(out.tilt, -tilt, tilt);
   }
   if (out.gobo === undefined && f.gobo !== undefined) out.gobo = f.gobo;
-  if (f.focusDistance !== undefined) out.focusDistance = f.focusDistance;
+  if (out.focusDistance === undefined && f.focusDistance !== undefined) out.focusDistance = f.focusDistance;
   if (!chosen || f.optic === 'hybrid')
     return f.optic === 'hybrid' ? { pan: f.pan, tilt: f.tilt, zoom: f.zoom ?? 42 } : out;
   const l = chosen.layer;
@@ -516,7 +517,10 @@ export function blendPose(
     result.iris = at(from.iris ?? f.iris ?? 1, to.iris ?? f.iris ?? 1, fraction(detail?.iris ?? beam));
   if (from.frost !== undefined || to.frost !== undefined)
     result.frost = at(from.frost ?? f.frost ?? 0, to.frost ?? f.frost ?? 0, fraction(detail?.frost ?? beam));
-  if (f.focusDistance !== undefined) result.focusDistance = f.focusDistance;
+  if (from.focusDistance !== undefined || to.focusDistance !== undefined) {
+    const home = f.focusDistance ?? (f.personality && !f.personality.catalog ? 0 : 0.5);
+    result.focusDistance = at(from.focusDistance ?? home, to.focusDistance ?? home, fraction(beam));
+  } else if (f.focusDistance !== undefined) result.focusDistance = f.focusDistance;
   const pattern = fraction(detail?.gobo ?? beam) < 0.5 ? from : to;
   if (pattern.gobo) result.gobo = pattern.gobo;
   if (pattern.fixedGobo !== undefined) result.fixedGobo = pattern.fixedGobo;

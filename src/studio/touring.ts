@@ -91,7 +91,7 @@ const strike: Chart = {
 const glp = (highResolution: boolean): Chart => ({
   url:
     'https://glp.de/files/products/impression-x4-bar-20-product-data/impression_X4_Bar_20_User_Manual_v1.8_EN.pdf#page=' +
-    (highResolution ? 25 : 23),
+    (highResolution ? 26 : 23),
   manual: 'https://glp.de/en/products/discontinued/impression-x4-bar-20-en',
   note: 'Manual v1.8 · Verify tilt direction and pixel order. Use normal zoom (50° to 7°). On upright bars, +90° roll maps positive tilt to audience right. Check mounting before use.',
   beam: [50, 7],

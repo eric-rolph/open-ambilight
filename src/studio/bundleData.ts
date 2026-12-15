@@ -45,6 +45,7 @@ export type ProductionBundle = Base &
         timecode?: Show['timecode'];
         projection?: Show['projection'];
         equipmentPreview?: boolean;
+        outputAimPreview?: boolean;
         referencePassages?: Show['referencePassages'];
         lyrics?: Show['lyrics'];
         master: number;
@@ -146,6 +147,7 @@ function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBund
         ...(show.timecode ? { timecode: structuredClone(show.timecode) } : {}),
         projection: show.projection,
         equipmentPreview: show.equipmentPreview,
+        outputAimPreview: show.outputAimPreview,
         referencePassages: show.referencePassages,
         lyrics: show.lyrics,
         cues,
@@ -345,7 +347,7 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
     for (const l of c.layers) {
       fields(
         l,
-        'id name enabled target mask effect colors keepColor liveOverlay level speed spread signal amount blend phaser movement travel phase zoom iris frost framing gobo links point choreography focusPath inheritMotion',
+        'id name enabled target mask effect colors keepColor liveOverlay level speed spread signal amount blend phaser movement travel phase zoom iris frost focusDistance framing gobo links point choreography focusPath inheritMotion',
       );
       if (l.point !== undefined) fields(l.point, 'x y depth');
       if (l.links !== undefined) fields(l.links, 'color move beam level group point');
@@ -407,7 +409,7 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
         common +
           rigFields +
           (b.kind === 'show'
-            ? ' cues duration bpm beatOffset beatSha256 timecode referencePassages lyrics master levels effects executors take library projection equipmentPreview'
+            ? ' cues duration bpm beatOffset beatSha256 timecode referencePassages lyrics master levels effects executors take library projection equipmentPreview outputAimPreview'
             : ''),
       );
       const fixtures = unpackRig(b),
@@ -508,6 +510,7 @@ export function nativeShow(b: Extract<ProductionBundle, { kind: 'show' }>, fixtu
     ...(b.timecode === undefined ? {} : { timecode: structuredClone(b.timecode) }),
     ...(b.projection === undefined ? {} : { projection: structuredClone(b.projection) }),
     ...(b.equipmentPreview === undefined ? {} : { equipmentPreview: b.equipmentPreview }),
+    ...(b.outputAimPreview === undefined ? {} : { outputAimPreview: b.outputAimPreview }),
     ...(b.referencePassages === undefined ? {} : { referencePassages: b.referencePassages }),
     ...(b.lyrics === undefined ? {} : { lyrics: b.lyrics }),
     ...(b.beatSha256 === undefined ? {} : { beatSha256: b.beatSha256 }),

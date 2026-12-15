@@ -11,7 +11,7 @@ import { overlayPickup, type Pickup } from './followRoute';
 import { blendPose, HeadDrive, rankHeads, targetPose, lens, type Aim } from './heads';
 import { beamDefaults, fitBeam } from './beamControl';
 import { equipment, matchedPose, type Equipment } from './equipment';
-import { trackedAxis, motorPose } from './fixtureAxis';
+import { trackedAxis, motorPose, battenSign } from './fixtureAxis';
 import { zoomRange } from './touring';
 import type { ExecutorFrame } from './executors';
 import { mixClaims, playbackClaims } from './playbackTracking';
@@ -702,8 +702,8 @@ export class ShowEngine {
       (f, index, time, cueAge, live) => {
         const cue = show.cues[index];
         if (!cue) {
-          const { pan, tilt, zoom, iris, frost, framing, gobo } = f;
-          const home = { pan, tilt, zoom, iris, frost, framing, gobo };
+          const { pan, tilt, zoom, focusDistance, iris, frost, framing, gobo } = f;
+          const home = { pan, tilt, zoom, focusDistance, iris, frost, framing, gobo };
           if (f.personality?.catalog) beamDefaults(f.personality, home);
           return { preview: home, physical: home };
         }
@@ -974,8 +974,16 @@ export class ShowEngine {
           fitBeam(f.personality, physical);
         }
         if (show.equipmentPreview) preview = matchedPose(f, preview, this.fittings.get(f.id)!);
-        this.frame.aim.set(f.id, this.drives.get(f.id)!.update(preview, p.motionTime));
-        this.outputAim.set(f.id, this.outputDrives.get(f.id)!.update(motorPose(f, physical), p.motionTime));
+        const visual = this.drives.get(f.id)!.update(preview, p.motionTime);
+        const motors = this.outputDrives.get(f.id)!.update(motorPose(f, physical), p.motionTime);
+        this.outputAim.set(f.id, motors);
+        // Inspect the output drive AFTER damping. Never send the audience flyout
+        // back to the drive or apply a second round of preview smoothing to it.
+        if (show.outputAimPreview) {
+          const sign=battenSign(f);
+          const world=sign?{...motors,pan:sign*motors.tilt,tilt:f.tilt}:motors;
+          this.frame.aim.set(f.id,matchedPose(f,world,this.fittings.get(f.id)!));
+        } else this.frame.aim.set(f.id,visual);
       }
     }
     return this.frame;

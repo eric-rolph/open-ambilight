@@ -1,5 +1,7 @@
 import { controlCoverage, controlNotes, coverageText, fxCaution, gesture, patchCaution, protocols, type Coverage } from './controlCoverage';
 import { laserPreviewLimit } from './fx';
+import { channelReport } from './controlPatch';
+import { isNightfallRig } from './nightfallRig';
 import type { Show } from './model';
 import { btn, clock, dialog, download, esc, icon, open } from './ui';
 import './controlPanel.css';
@@ -44,7 +46,7 @@ function laserView(report:Coverage) {
     <div class="cv-foot">${btn('fx','Waves','Effects timeline')}<span>${report.other} other FX clips · All simulated</span></div>`;
 }
 
-function patchView({patch:p,fixtures}:Coverage) {
+function patchView({patch:p,fixtures}:Coverage, show:Show) {
   return `<div class="cv-heading"><h3>${number(fixtures)} fixtures</h3><span>${number(p.slots)} assigned slots · ${number(p.universes)} universes</span></div>
     ${p.valid ? '' : mark('Patch conflicts invalidate these totals. '+p.errors[0])}
     ${mark(patchCaution)}
@@ -53,10 +55,13 @@ function patchView({patch:p,fixtures}:Coverage) {
       <strong>${esc(g.name)}<small>${g.basis} · From #${g.first}</small></strong>
       <b>${number(g.count)} fixtures<small>${g.muted} muted</small></b>
       <span>${esc(g.controls.join(' · ') || 'No variable controls')}
-        <small>${number(g.slots)} slots · ${number(g.fixed)} fixed · ${number(g.off)} off</small>
+        <small>${number(g.slots)} slots${p.valid ? ' · '+number(g.slots-g.fixed-g.off)+' mapped' : ''} · ${number(g.held)} held · ${number(g.fixed-g.held)} fixed · ${number(g.off)} off</small>
         ${g.note ? `<em>${esc(g.note)}</em>` : ''}</span></div>`).join('')}</div>
-    <p>Fixed includes literal values and gated shutters. Off sends zero. A shutter gate cannot select a variable strobe rate. Check every mode against the fixture manual.</p>
-    <div class="cv-foot">${btn('patchStudio','Grid2x2','Patch studio')}${btn('profiles','Settings2','Fixture profiles')}</div>`;
+    <p>Mapped channels include selectable wheel positions. Held optics keep their patch settings. Fixed channels use a literal byte or a shutter gate. Off sends zero. Check each mode against its manual.</p>
+    <div class="cv-foot">
+      <button type="button" id="cv-channels" title="Download fixture addresses, channel roles, cells and manual links as JSON">${icon('Download',15)} Channel audit · JSON</button>
+      ${btn('patchStudio','Grid2x2','Patch studio')}${isNightfallRig(show) ? btn('rigModes','SlidersHorizontal','Touring modes') : ''}${btn('profiles','Settings2','Fixture profiles')}
+    </div>`;
 }
 
 function protocolView() {
@@ -70,7 +75,7 @@ function protocolView() {
 
 export function openControlPanel(show:Show, initial?:string) {
   const report=controlCoverage(show);
-  const renderers = {lasers:()=>laserView(report),patch:()=>patchView(report),protocols:protocolView};
+  const renderers = {lasers:()=>laserView(report),patch:()=>patchView(report,show),protocols:protocolView};
   open('Control coverage',`<div class="cv-title"><strong>${esc(report.name)}</strong>
     <button type="button" id="cv-save" title="Download a plain text brief with all three sections">${icon('Download',15)} Save report</button></div>
     <nav aria-label="Control coverage sections">${(Object.keys(tabs) as Tab[]).map(key=>
@@ -85,6 +90,8 @@ export function openControlPanel(show:Show, initial?:string) {
     for(const b of buttons) b.setAttribute('aria-pressed',String(b.dataset.cv===tab));
     area.setAttribute('aria-label',tabs[tab]);
     area.innerHTML=renderers[tab]();
+    if(tab==='patch') area.querySelector<HTMLButtonElement>('#cv-channels')!.onclick=()=>
+      download('Channel audit.json',channelReport(show));
     area.scrollTop=0;
   }
   for(const b of buttons) b.onclick=()=>select(b.dataset.cv as Tab);

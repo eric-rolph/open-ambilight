@@ -2,8 +2,8 @@ import type { Fixture } from './model';
 
 /** Axes that can receive the physical path sampled by Studio. */
 export function rateAxes(f: Fixture) {
-  const motor =
-    (f.kind === 'moving_head' || f.kind === 'spot' || f.optic === 'batten') && f.optic !== 'hybrid';
+  const motor = f.kind === 'moving_head' || f.kind === 'spot' || f.optic === 'batten' ||
+    (f.optic === 'hybrid' && !!f.personality);
   const controls = (role: 'pan' | 'tilt') =>
     motor && (f.personality ? f.personality.channels.some((ch) => ch.role === role) : f.profile === 'head');
   return { pan: controls('pan'), tilt: controls('tilt') };

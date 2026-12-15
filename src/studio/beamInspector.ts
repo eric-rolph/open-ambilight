@@ -114,17 +114,24 @@ export function beamInspector(fixtures: Fixture[], layer?: Layer) {
       <small><span>${inherited ? (defaults[key].size > 1 ? 'Mixed · ' : layer ? 'Rig · ' : 'Mode · ') : ''}</span>${description}</small>
     </div>`;
   };
+  const mappedFocus = targets.filter(f => f.personality?.channels.some(ch => ch.role === 'focus')).length;
+  const focusDefaults = new Set(targets.map(f => f.focusDistance ?? (f.personality && !f.personality.catalog ? 0 : 0.5)));
+  const focus = layer ? `<div class="beam-row" data-beam="focusDistance">
+    ${range('layer.focusDistance',layer.focusDistance ?? (focusDefaults.size===1?[...focusDefaults][0]:0.5),'Lens focus')}
+    <button type="button" data-act="inheritOptic:focusDistance" aria-label="Use rig for lens focus" title="Use rig" ${layer.focusDistance===undefined?'disabled':''}>${icon('RotateCcw',13)}</button>
+    <small><span>${layer.focusDistance===undefined?(focusDefaults.size>1?'Mixed · ':'Rig · '):''}</span>${mappedFocus?mappedFocus+' of '+targets.length+' mapped':'Preview only'}</small></div>` : '';
   const framing = source.framing ?? targets[0].framing;
   const frameText = framing ? frameName(framing) : 'Open';
   const mapped = targets.filter((f) => f.personality?.channels.some((ch) => ch.role === 'shaperRot')).length;
   const edit = `<button class="bf-open-editor" type="button" data-act="framing" title="Edit framing shutters">${icon('Maximize', 15)} Frame beam <strong>${source.framing ? '' : layer ? 'Rig · ' : 'Mode · '}${frameText}</strong></button><small class="bf-coverage">${mapped ? mapped + ' of ' + targets.length + ' heads mapped' : 'Framing preview only'}</small>`;
-  return `<div class="beam-shape"><div class="beam-sample" aria-hidden="true" style="--aperture:${source.iris ?? (defaults.iris.size === 1 ? [...defaults.iris][0] : 1)};--diffusion:${source.frost ?? (defaults.frost.size === 1 ? [...defaults.frost][0] : 0)}"></div><div>${one('iris', 'Iris diameter')}${one('frost', 'Frost')}</div></div>${edit}`;
+  return `<div class="beam-shape"><div class="beam-sample" aria-hidden="true" style="--aperture:${source.iris ?? (defaults.iris.size === 1 ? [...defaults.iris][0] : 1)};--diffusion:${source.frost ?? (defaults.frost.size === 1 ? [...defaults.frost][0] : 0)}"></div><div>${one('iris', 'Iris diameter')}${one('frost', 'Frost')}${focus}</div></div>${edit}`;
 }
 export function refreshBeam(el: HTMLInputElement, key: string, value: number) {
   const row = el.closest<HTMLElement>('.beam-row');
   if (!row) return;
   row.querySelector('button')!.disabled = false;
   row.querySelector('small span')!.textContent = '';
+  if (key === 'focusDistance') return;
   row
     .closest('.beam-shape')!
     .querySelector<HTMLElement>('.beam-sample')!

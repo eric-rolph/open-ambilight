@@ -46,7 +46,7 @@ export function equipment(f: Fixture) {
   const controls: Record<Capability, boolean> = {
     color: rgb || cmy,
     pan: lamp && (p ? slots.has('pan') : head),
-    tilt: pose && (p ? slots.has('tilt') : head),
+    tilt: (pose || f.optic === 'hybrid') && (p ? slots.has('tilt') : head),
     zoom: pose && slots.has('zoom'),
     focus: lamp && slots.has('focus'),
     iris: lamp && optics.some((x) => x.key === 'iris'),

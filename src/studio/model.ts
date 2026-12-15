@@ -163,6 +163,7 @@ export interface Layer {
   travel?: number;
   phase?: number;
   zoom?: number;
+  focusDistance?: number;
   iris?: number;
   frost?: number;
   framing?: Framing;
@@ -247,6 +248,7 @@ export interface Cue {
 export interface Show {
   projection?: ProjectionDesign;
   equipmentPreview?: boolean;
+  outputAimPreview?: boolean;
   lyrics?: LyricLine[];
   referencePassages?: ReferencePassage[];
   timecode?: ClockSettings;
@@ -282,6 +284,7 @@ function stringIn(v: unknown, length = 256, optional = false) {
 function optics(x: Fixture | Layer) {
   return (
     (x.framing === undefined || validFraming(x.framing)) &&
+    (x.focusDistance === undefined || numberIn(x.focusDistance, 0, 1)) &&
     (x.iris === undefined || numberIn(x.iris, 0, 1)) &&
     (x.frost === undefined || numberIn(x.frost, 0, 1)) &&
     (x.zoom === undefined || numberIn(x.zoom, 2, 60)) &&
@@ -335,7 +338,6 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
         !numberIn(f.accessory.transmission,0,1) ||
         (f.accessory.angle !== undefined && !numberIn(f.accessory.angle,1,120)))) ||
       (f.optic !== undefined && (f.kind !== 'strip' || !['batten', 'hybrid'].includes(f.optic))) ||
-      (f.focusDistance !== undefined && !numberIn(f.focusDistance, 0, 1)) ||
       !stringIn(f.id, 128) ||
       ids.has(f.id) ||
       !stringIn(f.name) ||
@@ -376,6 +378,7 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
 export function validateShow(s: Show): Show {
   if (s?.projection !== undefined) validateProjection(s.projection);
   if (s?.equipmentPreview !== undefined && typeof s.equipmentPreview !== 'boolean') throw Error('Check preview settings.');
+  if (s?.outputAimPreview !== undefined && typeof s.outputAimPreview !== 'boolean') throw Error('Check DMX aim preview.');
   if (
     s?.format !== 'open-ambilight/6' ||
     !s.venue ||

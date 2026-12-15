@@ -1,7 +1,10 @@
 import { profiles, type Fixture, type Show } from './model';
 import { buildPatch, type PatchRow } from './patch';
 import { isFrameRole } from './gdtfFrame';
-import type { Personality } from './personalities';
+import { holdRoles, type Channel, type Personality } from './personalities';
+import { touringChart, zoomRange } from './touring';
+import { wheelNames } from './goboSlots';
+import { pixelDecoder } from './pixelDecoder';
 
 interface ControlGroup {
   name: string;
@@ -10,7 +13,9 @@ interface ControlGroup {
   count: number;
   muted: number;
   slots: number;
+  /** Fixed count in the original coverage text includes held optical settings. */
   fixed: number;
+  held: number;
   off: number;
   controls: string[];
   first: number;
@@ -38,18 +43,41 @@ function modeKey(mode: Personality) {
   ]);
 }
 
+// The two editable decoder segments have no factory catalog id. Only attach
+// their reference when both the identity and the wire layout still match.
+const decoderModes = new Set([modeKey(pixelDecoder(8)), modeKey(pixelDecoder(64))]);
+function references(mode: Personality) {
+  const chart = touringChart(mode);
+  if (chart) return chart;
+  if (decoderModes.has(modeKey(mode))) return {
+    manual: 'https://support.enttec.com/user-manuals/pixelator-mini',
+    url: 'https://cdn.enttec.com/pdf/assets/70067/70067_PIXELATOR_MINI_USER_MANUAL_REVC.pdf#page=11',
+  };
+}
+
+type State = 'mapped' | 'held' | 'fixed' | 'off';
+// Static optical settings hold their patched byte. The disconnect hold mask
+// is a different property and also covers variable pan, tilt and optics.
+function channelState(ch: Channel, variableOptic: boolean): State {
+  if (variableOptic) return 'mapped';
+  if (ch.role === 'off') return 'off';
+  if (ch.role === 'shutterOpen' || ch.role === 'fixed') return 'fixed';
+  if (ch.role === 'optic' || ch.role === 'gobo' || ch.role === 'wheel') return 'held';
+  return 'mapped';
+}
+
 function describe(row: PatchRow) {
   const { custom, fixture } = row;
   if (!custom) {
     const valid = !fixture.personality && Object.hasOwn(genericOutputs, fixture.profile);
     const controls = valid ? [...genericOutputs[fixture.profile]] : ['Check profile'];
-    return { controls, fixed: 0, off: 0 };
+    return { controls, fixed: 0, held: 0, off: 0 };
   }
 
   const controls = new Set<string>();
   const roles = new Set(custom.mode.channels.map(ch => ch.role));
   const optics = new Map(custom.optics.map(map => [map.slot, map]));
-  let fixed = 0, off = 0;
+  let fixed = 0, held = 0, off = 0;
   if (roles.has('dimmer')) controls.add('Dimmer');
   const additive = ['red', 'green', 'blue', 'white'] as const;
   const subtractive = ['cyan', 'magenta', 'yellow'] as const;
@@ -66,32 +94,34 @@ function describe(row: PatchRow) {
       controls.add(axis[0].toUpperCase() + axis.slice(1) + (roles.has(`${axis}Fine`) ? ' 16-bit' : ''));
     }
   }
-  custom.mode.channels.forEach(({ role }, slot) => {
-    // writeCustom overrides only the mapped iris/frost stops after writing literals.
+  custom.mode.channels.forEach((ch, slot) => {
+    const { role } = ch;
     const optic = optics.get(slot);
-    if (optic) {
+    const wheel = custom.wheels?.get(slot);
+    const state = channelState(ch, !!(optic || wheel));
+    if (state === 'held') held++;
+    if (state === 'held' || state === 'fixed') fixed++;
+    if (state === 'off') off++;
+    if (wheel) controls.add(wheelNames[wheel.key] + ' slots');
+    else if (optic) {
       const label = optic.key === 'iris' ? 'Iris' : 'Frost';
       controls.add(label + (optic.stops ? ' stops' : ''));
-    } else if (role === 'off') off++;
-    else if (role === 'shutterOpen') {
-      fixed++; // One steady-open literal gated by light level, never variable strobe.
-      controls.add('Shutter gate');
-    } else if (role === 'fixed' || role === 'gobo' || role === 'wheel' || role === 'optic') fixed++;
+    } else if (role === 'shutterOpen') controls.add('Shutter gate');
     else if (isFrameRole(role)) controls.add('Framing');
   });
   if (custom.mode.cells > 1) controls.add(`${custom.mode.cells} cells`);
-  return { controls: [...controls], fixed, off };
+  return { controls: [...controls], fixed, held, off };
 }
 
 /** Report what encodeDmx can map, including allocations retained by muted fixtures. */
 export function controlPatch(s: Show) {
   const patch = buildPatch(s.fixtures);
   const groups = new Map<string, ControlGroup>();
-  let generic = 0, muted = 0, fixed = 0, off = 0;
+  let generic = 0, muted = 0, fixed = 0, held = 0, off = 0;
   patch.rows.forEach((row, index) => {
     const f = row.fixture;
     const mode = f.personality;
-    const key = mode ? (row.custom ? 'mode/' : 'invalid/') + modeKey(mode) : 'generic/' + f.profile;
+    const key = mode ? (row.custom ? 'mode/' : 'invalid/') + modeKey(mode) + '/' + (row.custom?.wheels?.size ?? 0) : 'generic/' + f.profile;
     let group = groups.get(key);
     if (!group) {
       const name = mode ? `${mode.manufacturer} ${mode.name} · ${mode.mode}` :
@@ -113,12 +143,139 @@ export function controlPatch(s: Show) {
   });
   for (const group of groups.values()) {
     group.fixed *= group.count;
+    group.held *= group.count;
     group.off *= group.count;
     fixed += group.fixed;
+    held += group.held;
     off += group.off;
   }
   return {
     valid: patch.valid, errors: patch.errors, universes: patch.universes.length, slots: patch.channels,
-    muted, generic, fixed, off, groups: [...groups.values()],
+    muted, generic, fixed, held, off, groups: [...groups.values()],
   };
+}
+
+const wireRoles = {
+  head: ['pan', 'panFine', 'tilt', 'tiltFine', 'dimmer', 'red', 'green', 'blue'],
+  rgb: ['red', 'green', 'blue'],
+  rgbw: ['red', 'green', 'blue', 'white'],
+  dimmer: ['dimmer'],
+} as const;
+
+function genericChannels(row: PatchRow) {
+  const layout = wireRoles[row.fixture.profile];
+  let cell = 0, slot = 0;
+  const channels = [];
+  // Span boundaries come from the encoder's allocator. Never carry a pixel
+  // across a 512-slot boundary or count padding as assigned light channels.
+  for (const span of row.spans) {
+    let channel = span.channel;
+    for (let n = 0; n < span.count; n++) {
+      cell++;
+      for (const role of layout) {
+        const name = (role[0].toUpperCase() + role.slice(1)).replace('Fine', ' fine');
+        const hold = holdRoles.has(role);
+        channels.push({
+          slot: ++slot, universe: span.universe, channel: channel++,
+          role, name, cell: row.fixture.profile === 'head' || row.fixture.profile === 'dimmer' ? null : cell,
+          state: 'mapped', holdOnLoss: hold,
+          ...(hold ? role.endsWith('Fine') ? { coarseSlot: slot - 1 } : { fineSlot: slot + 1 } : {}),
+        });
+      }
+    }
+  }
+  return channels;
+}
+
+function customChannels(row: PatchRow) {
+  const custom = row.custom!;
+  const { mode, optics, fineOffsets, wheels } = custom;
+  const options = touringChart(mode)?.options;
+  const coarse = new Map<number, number>();
+  fineOffsets.forEach((offset, i) => {
+    if (offset) coarse.set(i + offset, i + 1);
+  });
+  const start = row.spans[0];
+  return mode.channels.map((ch, index) => {
+    const beam = optics.find(o => o.slot === index);
+    const wheel = wheels?.get(index);
+    const state = channelState(ch, !!(beam || wheel));
+    const { name, role, cell, range } = ch;
+    const slot = index + 1;
+    const chart = options?.[name];
+    const byte = ch.value ?? 0;
+    return {
+      slot, universe: start.universe, channel: start.channel + index,
+      name, role, cell: cell ?? null, state, holdOnLoss: holdRoles.has(role),
+      coarseSlot: coarse.get(index),
+      fineSlot: fineOffsets[index] ? slot + fineOffsets[index] : undefined,
+      range,
+      ...(state === 'fixed' ? { byte, gate: role === 'shutterOpen' ? 'emitting' : 'live' } : {}),
+      ...(state === 'held' ? { byte, label: chart?.[byte] } : {}),
+      ...(state === 'off' ? { byte: 0 } : {}),
+      ...(beam ? { control: beam.key, stops: beam.stops, defaultByte: beam.stops ? byte : undefined } : {}),
+      ...(wheel ? {
+        control: wheel.key, defaultByte: byte,
+        positions: [...wheel.positions].map(([token, position]) => ({
+          token, byte: position, label: chart?.[position],
+        })),
+      } : {}),
+    };
+  });
+}
+
+/** A local patch audit, independent of current playback, network routes or
+ * connected devices. No new channel assignments are inferred from names. */
+export function channelReport(show: Show): string {
+  const patch = buildPatch(show.fixtures);
+  const totals = { fixtures: patch.rows.length, slots: patch.channels, mapped: 0, held: 0, fixed: 0, off: 0, unassigned: 0, muted: 0 };
+  const fixtures = patch.rows.map((row, i) => {
+    const f = row.fixture;
+    const mode = row.custom?.mode;
+    const declared = f.personality;
+    const chart = mode && references(mode);
+    if (!f.enabled) totals.muted++;
+    if (!row.spans.length) totals.unassigned += row.channels;
+    else if (row.custom) {
+      const summary = describe(row);
+      totals.fixed += summary.fixed - summary.held;
+      totals.held += summary.held;
+      totals.off += summary.off;
+      totals.mapped += row.channels - summary.fixed - summary.off;
+    } else totals.mapped += row.channels;
+    // Materialize a single fixture's rows at a time during serialization.
+    return { toJSON() {
+      return {
+        number: i + 1, id: f.id, name: f.name, unitNumber: f.mvr?.unitNumber,
+        fixtureId: f.mvr?.fixtureId, group: f.group, kind: f.kind, enabled: f.enabled,
+        outputTarget: f.outputTarget, profile: f.profile, cells: f.ledCount,
+        basis: declared ? mode ? mode.catalog ? 'Catalog' : 'Custom' : 'Invalid' : 'Generic',
+        manufacturer: declared?.manufacturer ?? null, model: declared?.name ?? null,
+        mode: declared?.mode ?? profiles[f.profile], catalog: mode?.catalog,
+        manual: chart?.manual, chart: chart?.url,
+        panRange: mode?.channels.some(c => c.role === 'pan') ? mode.panRange : f.profile === 'head' && !declared ? 360 : undefined,
+        tiltRange: mode?.channels.some(c => c.role === 'tilt') ? mode.tiltRange : f.profile === 'head' && !declared ? 180 : undefined,
+        zoomRange: mode?.channels.some(c => c.role === 'zoom') ? zoomRange(mode) : undefined,
+        address: f.dmxUniverse + '.' + f.dmxChannel,
+        endAddress: row.spans.length ? row.endUniverse + '.' + row.endChannel : null,
+        slots: row.channels, errors: row.errors,
+        channels: !row.spans.length ? [] : mode ? customChannels(row) : genericChannels(row),
+      };
+    } };
+  });
+  return JSON.stringify({
+    schema: 'open-ambilight/channel-audit/1', show: show.name,
+    valid: patch.valid, errors: patch.errors, universes: patch.universes, totals,
+    notes: [
+      'Software patch only. Hardware, firmware, physical addresses and network routes are unverified.',
+      'Slots, universe numbers, channels and cells start at one. Null cell denotes a master control.',
+      'Mapped includes continuous controls and selectable stops. Held uses a stationary patch setting.',
+      'Fixed uses the specified byte while its gate is active. Live requires active color data. Emitting additionally requires nonzero intensity.',
+      'Off and unused slots in each transmitted universe send zero. Muted fixtures retain their allocation.',
+      'holdOnLoss refers to the bridge disconnect mask. This is independent of the programmed byte.',
+      'Range lists DMX endpoints followed by physical endpoints. Coarse and fine references are local slot numbers.',
+      'Unassigned slots have no valid address span. Overlapping spans are listed with patch errors.',
+    ],
+    fixtures,
+  });
 }
