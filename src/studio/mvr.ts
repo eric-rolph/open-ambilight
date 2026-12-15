@@ -16,7 +16,15 @@ import { directMixWheel } from './gdtfAdditive';
 import { mvrProfileSets } from './mvrProfiles';
 import { patchProfile, pastPlanning } from './patchProfile';
 import { checkSavedLightingMode, SpecialistDeviceError } from './fixtureImport';
-import { roles, validateRig, validMvrBasis, type Fixture, type Venue } from './model';
+import {
+  roles,
+  validateRig,
+  validMvrBasis,
+  validFocusId,
+  type MvrFocusPoint,
+  type Fixture,
+  type Venue,
+} from './model';
 
 const FILE = 'GeneralSceneDescription.xml';
 const PROVIDER = 'Open Ambilight';
@@ -38,7 +46,7 @@ export function stableUuid(id: string): string {
 type Extra = Omit<
   Fixture,
   'name' | 'group' | 'x' | 'y' | 'depth' | 'rotation' | 'dmxUniverse' | 'dmxChannel' | 'mvr'
-> & { generatedNumber?: number };
+> & { generatedNumber?: number; annotatedFocusId?: string };
 interface Metadata {
   venue: Venue;
   units: Record<string, Extra>;
@@ -99,10 +107,21 @@ export function exportMvr(
     if (m.fixtureIdNumeric !== undefined) reserved.add(m.fixtureIdNumeric);
     if (m.unitNumber !== undefined) reserved.add(m.unitNumber);
   }
+  // A shared target is a distinct object, even if another target has the same label.
+  const targets = new Map<string, MvrFocusPoint>();
+  const layerId = uuidV5('layer', NS);
   let next = 1;
   const children = fixtures.map((f, i) => {
     const uuid = stableUuid(f.id);
     if (units[uuid.toLowerCase()]) throw new Error('Two fixture IDs identify the same MVR object.');
+    const target = f.mvr?.sourceId === f.id ? f.mvr.focusPoint : undefined;
+    if (target) {
+      const key = target.uuid.toLowerCase();
+      const prior = targets.get(key);
+      if (prior && (prior.name !== target.name || prior.world.some((v, j) => v !== target.world[j])))
+        throw Error('Conflicting definitions of shared MVR focus point ' + target.uuid + '.');
+      targets.set(key, prior ?? target);
+    }
     const labels = plotLabels(f);
     next = Math.max(next, i + 1);
     while (reserved.has(next)) next++;
@@ -155,6 +174,7 @@ export function exportMvr(
       circuit,
       cable,
       focus,
+      annotatedFocusId: target && focus !== target.name ? target.uuid : undefined,
       outputTarget,
     };
 
@@ -184,6 +204,7 @@ export function exportMvr(
       '<Function>' +
       escapeXml(f.group) +
       '</Function>' +
+      (target ? '<Focus>' + target.uuid + '</Focus>' : '') +
       '<FixtureID>' +
       escapeXml(fid) +
       '</FixtureID>' +
@@ -195,6 +216,24 @@ export function exportMvr(
     );
   });
 
+  for (const [key, point] of targets) {
+    if (key === layerId || units[key]) throw Error('MVR focus UUID collides with another object.');
+    const matrix = [0, 3, 6, 9].map((i) => '{' + point.world.slice(i, i + 3).join(',') + '}').join('');
+    const name = escapeXml(point.name)
+      .replaceAll('"', '&quot;')
+      .replaceAll('\t', '&#9;')
+      .replaceAll('\n', '&#10;')
+      .replaceAll('\r', '&#13;');
+    children.push(
+      '<FocusPoint uuid="' +
+        point.uuid +
+        '" name="' +
+        name +
+        '"><Matrix>' +
+        matrix +
+        '</Matrix></FocusPoint>',
+    );
+  }
   const metadata = escapeXml(
     JSON.stringify({
       venue,
@@ -214,7 +253,7 @@ export function exportMvr(
     metadata +
     '</Data></UserData>' +
     '<Scene><Layers><Layer uuid="' +
-    uuidV5('layer', NS) +
+    layerId +
     '" name="Lighting"><ChildList>' +
     children.join('\n') +
     '</ChildList></Layer></Layers></Scene></GeneralSceneDescription>';
@@ -505,7 +544,8 @@ function parseMvr(
   const mapped = new Set<string>();
   const starts = new Map<string, string>();
   const objects: MvrNode[] = [];
-  const focuses = new Map<string, string>();
+  const focuses = new Map<string, MvrFocusPoint>();
+  const objectIds = new Set<string>();
   function visit(node: Element, parent: number[], depth: number) {
     if (depth > 64) throw new Error('The MVR scene contains too many nested groups.');
     let world: number[];
@@ -519,12 +559,17 @@ function parseMvr(
         describe(node) + ' · ' + (error instanceof Error ? error.message : 'Invalid MVR transform.'),
       );
     }
+    const ref = node.getAttribute('uuid') ?? '';
+    const key = ref.toLowerCase();
+    if (ref && objectIds.has(key) && (focuses.has(key) || node.localName === 'FocusPoint'))
+      issue(describe(node), 'Duplicate FocusPoint UUID.');
+    if (ref) objectIds.add(key);
     if (node.localName === 'Fixture') {
       if (objects.length >= 8192) throw new Error('A rig may contain up to 8,192 fixtures.');
       objects.push({ node, world, parent });
     } else if (node.localName === 'FocusPoint') {
-      const ref = node.getAttribute('uuid');
-      if (ref) focuses.set(ref.toLowerCase(), node.getAttribute('name') ?? '');
+      if (!validFocusId(ref)) issue(describe(node), 'Invalid FocusPoint UUID.');
+      if (ref) focuses.set(key, { uuid: ref, name: node.getAttribute('name') ?? '', world });
     }
     for (const obj of children(child(node, 'ChildList'))) visit(obj, world, depth + 1);
   }
@@ -675,6 +720,9 @@ function parseMvr(
       }
       if (!address) warnings.add('Unaddressed fixtures are disabled at 1.1. Repatch them before enabling.');
       const group = content(node, 'Function').toLowerCase() as Fixture['group'];
+      const refs = children(node, 'Focus');
+      if (refs.length > 1 || (refs.length && (!content(node, 'Focus') || children(refs[0]).length)))
+        issue(label, 'Expected a single Focus reference.');
       const focus = focuses.get(content(node, 'Focus').toLowerCase());
       const { profile, kind, ledCount, width, height, pan, tilt, watts, circuit, cable, outputTarget } =
         extra;
@@ -707,7 +755,7 @@ function parseMvr(
         outputTarget,
         name: node.getAttribute('name') || 'Fixture ' + (content(node, 'FixtureID') || i + 1),
         group: roles.includes(group) ? group : 'ambient',
-        focus: focus ?? extra.focus,
+        focus: focus && focus.uuid !== saved?.annotatedFocusId ? focus.name : extra.focus,
         x: round(0.5 + m[9] / (venue.width * 1000)),
         depth: round(0.5 + m[10] / (venue.depth * 1000)),
         y: round(1 - (m[11] - floor) / (venue.height * 1000)),
@@ -719,6 +767,11 @@ function parseMvr(
       try {
         const fields = plotFields(node, m, id, saved?.generatedNumber);
         if (fields) fixture.mvr = fields;
+        if (focus && validFocusId(focus.uuid))
+          fixture.mvr = {
+            ...(fields ?? { sourceId: id }),
+            focusPoint: { ...focus, world: [...focus.world] },
+          };
       } catch (error) {
         if (!strict) throw error;
         issue(label, error instanceof Error ? error.message : 'Invalid MVR identification.');

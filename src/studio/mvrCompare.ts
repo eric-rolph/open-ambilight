@@ -19,6 +19,8 @@ interface Mount {
   breaks: number;
   address: string;
   world?: number[];
+  focusId: string;
+  focus?: { name: string; world: number[] };
   spec: string;
   mode: string;
   model?: string;
@@ -62,6 +64,7 @@ function inventory(bytes: Uint8Array) {
   const rows: Mount[] = [];
   let mounts = 0;
   const uuids = new Map<string, number>();
+  const targets = new Map<string, Mount['focus']>();
   const starts = new Map<string, Mount>();
   function add(node: Element, world: number[] | undefined, problem: string) {
     mounts++;
@@ -90,6 +93,7 @@ function inventory(bytes: Uint8Array) {
       uuid,
       name,
       fixtureID: text('FixtureID'),
+      focusId: text('Focus').toLowerCase(),
       numericID: text('FixtureIDNumeric'),
       unit: text('UnitNumber'),
       spec: text('GDTFSpec'),
@@ -156,6 +160,15 @@ function inventory(bytes: Uint8Array) {
         world = undefined;
       }
     if (node.localName === 'Fixture') add(node, world, problem);
+    if (node.localName === 'FocusPoint') {
+      const id = (node.getAttribute('uuid') ?? '').toLowerCase();
+      targets.set(
+        id,
+        world && !problem && !targets.has(id) && validId(id)
+          ? { name: node.getAttribute('name') ?? '', world }
+          : undefined,
+      );
+    }
     for (const child of children(lists[0])) visit(child, world, depth + 1, problem);
   }
   const scenes = children(root, 'Scene'),
@@ -164,8 +177,13 @@ function inventory(bytes: Uint8Array) {
   for (const layer of children(layers[0], 'Layer')) visit(layer, IDENTITY, 0);
   if (root.getElementsByTagNameNS('*', 'Fixture').length !== mounts)
     throw Error('Some fixtures have no valid layer or child list.');
-  for (const row of rows)
+  for (const row of rows) {
     if ((uuids.get(row.uuid.toLowerCase()) ?? 0) > 1) row.issues.push('Duplicate mount UUID.');
+    if (row.focusId) {
+      row.focus = targets.get(row.focusId);
+      if (!row.focus || uuids.has(row.focusId)) row.issues.push('Missing, duplicated or invalid FocusPoint.');
+    }
+  }
   return { rows, mounts };
 }
 
@@ -173,6 +191,13 @@ function differences(a: Mount, b: Mount, match: Match): ComparisonRow {
   const changes: string[] = [];
   const row: ComparisonRow = { match, studio: a, returned: b, changes };
   if (match !== 'uuid') changes.push('UUID');
+  if (a.focusId !== b.focusId) changes.push('Focus assignment');
+  else if (a.focus && b.focus) {
+    if (a.focus.name !== b.focus.name) changes.push('Focus label');
+    const delta = a.focus.world.map((v, i) => v - b.focus!.world[i]);
+    if (Math.hypot(...delta.slice(9)) > 0.001) changes.push('Focus position');
+    if (delta.slice(0, 9).some((v) => Math.abs(v) > 1e-6)) changes.push('Focus basis');
+  }
   for (const [field, title] of [
     ['name', 'Name'],
     ['fixtureID', 'Fixture ID'],
@@ -419,7 +444,10 @@ export function compareMvr(show: Rig, bytes: Uint8Array) {
         if (check(b.spec, link)) b.profileBytes = 'identical';
         else if (b.model?.includes(' · OA ') || b.spec.startsWith('OA-')) {
           if (!legacy.has(link.file))
-            legacy.set(link.file, pastPlanning.map((version) => patchProfile(f, version)));
+            legacy.set(
+              link.file,
+              pastPlanning.map((version) => patchProfile(f, version)),
+            );
           const original = legacy.get(link.file)!.find((p) => check(b.spec, p));
           if (original) {
             b.profileBytes = 'identical';

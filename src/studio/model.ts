@@ -64,6 +64,7 @@ export interface Fixture extends StageFixture {
     sourceId: string;
     fixtureId?: string;
     fixtureIdNumeric?: number;
+    focusPoint?: MvrFocusPoint;
     unitNumber?: number;
     /** World-space U, V and W before any subsequent Studio roll edit. */
     basis?: number[];
@@ -325,19 +326,49 @@ export function validMvrBasis(basis: number[]): boolean {
   const determinant = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
   return Number.isFinite(determinant) && Math.abs(determinant) >= 1e-10;
 }
+export interface MvrFocusPoint {
+  uuid: string;
+  name: string;
+  /** World-space MVR matrix. Translation in millimetres. */
+  world: number[];
+}
+
+export function validFocusId(id: string) {
+  return (
+    typeof id === 'string' &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) &&
+    /[1-9a-f]/i.test(id) &&
+    /[0-9a-e]/i.test(id)
+  );
+}
+function validFocusPoint(p: MvrFocusPoint) {
+  return (
+    p &&
+    typeof p === 'object' &&
+    Object.keys(p).every((k) => ['uuid', 'name', 'world'].includes(k)) &&
+    validFocusId(p.uuid) &&
+    stringIn(p.name, 256, true) &&
+    !/[\ud800-\udfff\ufffe\uffff]/u.test(p.name) &&
+    Array.isArray(p.world) &&
+    p.world.length === 12 &&
+    validMvrBasis(p.world.slice(0, 9)) &&
+    p.world.slice(9).every((v) => numberIn(v, -1e12, 1e12))
+  );
+}
 function validMvrFields(m: NonNullable<Fixture['mvr']>) {
   return (
     m &&
     typeof m === 'object' &&
     !Array.isArray(m) &&
     Object.keys(m).every((key) =>
-      ['sourceId', 'fixtureId', 'fixtureIdNumeric', 'unitNumber', 'basis'].includes(key),
+      ['sourceId', 'fixtureId', 'fixtureIdNumeric', 'unitNumber', 'basis', 'focusPoint'].includes(key),
     ) &&
     stringIn(m.sourceId, 128) &&
     (m.fixtureId === undefined ||
       (stringIn(m.fixtureId, 256, true) && !/[\ud800-\udfff\ufffe\uffff]/u.test(m.fixtureId))) &&
     (m.fixtureIdNumeric === undefined || Number.isSafeInteger(m.fixtureIdNumeric)) &&
     (m.unitNumber === undefined || Number.isSafeInteger(m.unitNumber)) &&
+    (m.focusPoint === undefined || validFocusPoint(m.focusPoint)) &&
     (m.basis === undefined || validMvrBasis(m.basis))
   );
 }
