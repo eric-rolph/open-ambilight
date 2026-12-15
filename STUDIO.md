@@ -256,7 +256,7 @@ python scripts/console_input.py --protocol sacn --interface PC_IPV4 --source DES
 
 Choose one protocol. **Preview → Preview an external console → Start preview** opens a read-only view. The receiver accepts unicast from one configured IPv4 sender. Use `--start-universe` to remap the first incoming universe. The default is 0 for Art-Net or 1 for sACN. Up to 4,096 mapped universes are accepted. The browser polls a local endpoint on port 5194. Missing or expired data goes dark after at most 2.5 seconds of recorded age. Fixture mute, master, group levels and solo still apply. The visual blackout affects Studio alone. Press **Esc** to exit and stop the receiver separately with **Ctrl+C**.
 
-The receiver handles ArtDmx and unsynchronized, non-preview sACN data with start code zero. It does not merge priorities, join multicast, support external sync packets or forward incoming frames to hardware.
+The commands above accept ordinary ArtDmx and unsynchronized, non-preview sACN data with start code zero. See [console input](docs/console-input.md) for multicast joins, per-address priority, source merging, sync and direct USB Pro input. Incoming frames stay in preview. Use [Protocol checks](docs/control-coverage.md#lighting-protocol-audit) to inspect discovery reports and clock labels, or start the [OSC and PosiStageNet monitor](docs/show-control.md) separately.
 
 ## Output paths
 

@@ -2,7 +2,7 @@
 
 Studio’s local Python bridge supports **DMX output on the original [ENTTEC DMX USB Pro, part 70304](https://www.enttec.com/product/dmx-usb-interfaces/dmx-usb-pro-professional-1u-usb-to-dmx512-converter/)**. The adapter provides one physical DMX line. Studio sends the entire selected universe and rejects a patch that occupies any other universe. For example, 120 RGB pixels occupy 360 slots. Patching them from channel 1 leaves 152 slots on that line.
 
-This implementation covers output only. It does not implement DMX input, RDM, adapter discovery, device identification, parameter changes, Open DMX USB or the Pro Mk2’s second port. Check the exact model and the [manufacturer’s driver and firmware instructions](https://support.enttec.com/user-manuals/dmx-usb-pro) before connecting.
+The bridge handles output. A separate [read-only console receiver](console-input.md#direct-dmx) supports input on a dedicated port. Pick one direction per adapter. Neither tool provides direct USB RDM, adapter discovery, device identification, parameter changes, Open DMX USB or the Pro Mk2’s second port. Check the exact model and the [manufacturer’s driver and firmware instructions](https://support.enttec.com/user-manuals/dmx-usb-pro) before connecting.
 
 ## Test without an adapter
 

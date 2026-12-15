@@ -46,6 +46,13 @@ jobs:
       - name: Test player continuity
         run: node --test scripts/test_player_host.mjs
 
+      - name: Rehearse protocol adapters and synchronized Nightfall cues offline
+        run: |
+          for suite in console_input console_merge dmx_transport dmx_usb_pro studio_dmx studio_routes show_control rig_discovery idn_monitor strip_protocols; do
+            python3 -m unittest discover -s tests -p "test_${suite}.py"
+          done
+          python3 scripts/check_transport.py --output "$RUNNER_TEMP/nightfall-transport.json"
+
       - name: Build Web App
         run: npm run build
 

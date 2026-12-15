@@ -1,5 +1,5 @@
 /** TypeScript side of scripts/check_transport.py. Files only, no live output. */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, writeFileSync, writeSync } from 'node:fs';
 import { checkRouteHandshake, parseRoutePlan, routeCoverage } from '../src/studio/dmxRoutes';
 import { decodeConsole, paintConsole } from '../src/studio/consoleInput';
 import { productionNightfall } from '../src/studio/nightfallRig';
@@ -12,7 +12,7 @@ const [task, path] = process.argv.slice(2);
 const read = (name: string) => JSON.parse(readFileSync(path + '/' + name + '.json', 'utf8'));
 const write = (name: string, value: unknown) =>
   writeFileSync(path + '/' + name + '.json', JSON.stringify(value));
-const show = productionNightfall();
+const show = productionNightfall(false, 'redrocks');
 const player = new PlayerCore(show, 'timeline', (t) => recordingAnalysis(t, 1));
 const patch = player.patch;
 const plan = parseRoutePlan(JSON.stringify(read('routes')));
@@ -27,7 +27,41 @@ if (
 )
   throw Error('Expected two complete routes across the 101-universe touring layout.');
 
-if (task === 'encode') {
+if (task === 'full') {
+  // Store one fixed-size player record at a time. Keep only cue metadata
+  // and the last independently encoded dark frame for release checks.
+  const fd = openSync(path + '/frames.oad', 'wx');
+  const rows = [];
+  let bytes = 0,
+    frames = 0;
+  player.command('go', 0);
+  try {
+    for (let ms = 0; ms < show.duration * 1000; ms += 25) {
+      const frame = player.tick(ms);
+      const data = encodeDmx(patch, frame.rgb, false, frame.aim);
+      if (!bytes) bytes = data.length;
+      if (data.length !== bytes || writeSync(fd, data) !== bytes) throw Error('Incomplete player record.');
+      if (player.status().cue === rows.length + 1) {
+        rows.push({ name: show.cues[rows.length].name, ms });
+      }
+      frames++;
+      if (ms + 25 >= show.duration * 1000)
+        writeFileSync(path + '/dark.oad', encodeDmx(patch, frame.rgb, true, frame.aim));
+    }
+  } finally {
+    closeSync(fd);
+  }
+  if (rows.length !== show.cues.length) throw Error('Continuous run missed a cue.');
+  write('samples', {
+    plan,
+    coverage,
+    fixtures: patch.rows.length,
+    slots: patch.channels,
+    rows,
+    frames,
+    bytes,
+  });
+} else if (task === 'encode') {
   const rows = [];
   player.command('go', 0);
   for (const [index, cue] of show.cues.entries()) {
@@ -46,7 +80,7 @@ if (task === 'encode') {
   }
   write('samples', { plan, coverage, fixtures: patch.rows.length, slots: patch.channels, rows });
 } else if (task === 'verify') {
-  const { handshake, pairs } = read('snapshots');
+  const { handshake, pairs, full } = read('snapshots');
   checkRouteHandshake(handshake.version, handshake.routePlan, plan, patch.universes, handshake);
   const neutral = { ...show, master: 1, levels: { ...show.levels } };
   for (const f of show.fixtures) neutral.levels[f.group] = 1;
@@ -61,8 +95,11 @@ if (task === 'encode') {
   let largestError = 0;
   if (pairs.length !== show.cues.length) throw Error('Missing a returned cue.');
   player.command('go', 0);
+  let next = 0;
   for (const { ms, art, sacn } of pairs) {
+    if (full) for (; next < ms; next += 25) player.tick(next);
     const source = player.tick(ms);
+    next = ms + 25;
     if (source.rgb.size !== 400) throw Error('Player output is missing fixtures.');
     const a = decode(art, 'Art-Net');
     const b = decode(sacn, 'sACN');

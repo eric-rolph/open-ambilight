@@ -43,6 +43,17 @@ afterEach(() => {
 });
 
 describe('read-only console preview', () => {
+  it('reads one USB Pro snapshot at its mapped Studio address and rejects an extra port', () => {
+    const usb = packet([[7, [126, 231], 500]], true);
+    usb[4] = 2;
+    const received = decodeConsole(usb, 1000);
+    expect(received.protocol).toBe('DMX USB');
+    expect(received.records.get(7)).toEqual({ slots: Uint8Array.of(126, 231), expires: 3000 });
+    const extra = packet([[7, [1]], [8, [2]]], true);
+    extra[4] = 2;
+    expect(() => decodeConsole(extra, 1000)).toThrow();
+  });
+
   it('verifies snapshots and per-universe ages independently', () => {
     const bytes = packet(
       [

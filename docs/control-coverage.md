@@ -24,7 +24,7 @@ These are event reports. A [local supplier's equipment inventory](https://brownn
 
 **Commercial playback.** A lighting desk can request stored content or playback parameters from a specialist server. A laser operator can also play live or follow timecode. [BEYOND server mode](https://wiki.pangolin.com/doku.php?id=beyond%3Admx_server), [FB4 modes](https://wiki.pangolin.com/doku.php?id=hardware%3Afb4%3Aquickstart) and [BEYOND projection zones](https://wiki.pangolin.com/doku.php?id=beyond%3Aprojection_zones-new) separate the desk, content, routing, geometric correction and projector. Hardware and firmware determine which interfaces exist. [MadLaser](https://madmapper.com/extensions/madlaser) also supports vector paths, SVG and image-derived graphics.
 
-**Different interfaces serve different jobs.** Art-Net and sACN transport channel levels. They do not define a vendor's cue library. The [ILDA standards](https://www.ilda.com/technical.htm) distinguish image files, an analog projector interface and [IDN digital networks](https://www.ilda.com/idn.htm). A DAC translates digital data into signals for a projector. Studio implements none of those laser interfaces. It has no native BEYOND, FB4 or Lasergraph DSP session, scanner dynamics, beam-width calibration or projector-specific zone data. The [visual clock](effects-timeline.md#edit-the-performance) keeps advancing during a manual cue hold if show time continues. A laser specialist must build and review the real performance separately.
+**Different interfaces serve different jobs.** Art-Net and sACN transport channel levels. They do not define a vendor's cue library. The [ILDA standards](https://www.ilda.com/technical.htm) distinguish image files, an analog projector interface and [IDN digital networks](https://www.ilda.com/idn.htm). A DAC translates digital data into signals for a projector. Studio can exchange [schematic ILDA artwork](ilda.md) and read [IDN-Hello identity](idn-monitor.md). It cannot stream a show to a projector. It has no native BEYOND, FB4 or Lasergraph DSP session, scanner dynamics, beam-width calibration or projector-specific zone data. The [visual clock](effects-timeline.md#edit-the-performance) keeps advancing during a manual cue hold if show time continues. A laser specialist must build and review the real performance separately.
 
 ## Audience safety in the United States
 
@@ -41,10 +41,29 @@ These are event reports. A [local supplier's equipment inventory](https://brownn
 
 | Function | Available | Material gaps |
 | --- | --- | --- |
-| [Addressed lighting](show-network.md) | [Local bridge](../bridge.py) outputs IPv4 unicast ArtDmx and sACN, including fixed routes and mirrors. The [preview receiver](../scripts/console_input.py) listens to one source at a time. [ENTTEC DMX USB Pro 70304](dmx-usb-pro.md) supports one selected output universe through the bridge. | Other USB adapters, USB input, ArtPoll, ArtSync, ArtRdm, sACN multicast participation, universe synchronization, priority merging, per-address priority and cross-host takeover. |
-| Fixture identity and control | [12 catalog modes](../src/studio/touring.ts), generic profiles, custom roles, selected GDTF and OFL imports, [MVR subsets](production-exchange.md). | RDM and RDMnet discovery and feedback, multi-break fixture import, complete manufacturer channel functions, arbitrary wheels, macros and optical effects. Fixed slots include gated shutter literals. Off slots send zero. |
-| Show control | [MIDI notes, CC, limited MSC GO and MTC input](midi-input.md), [LTC](timecode-studio.md), independent player [ArtTimeCode input](independent-player.md), [Follow OSC output](follow-osc.md). | General two-way OSC, OSCQuery, PosiStageNet, shared clock guarantees, native MA-Net3 or Eos sessions and partitioned multi-user programming. |
-| Strips and home lighting | [Strip conversion](../src/studio/strip.ts), WLED, DDP, Adalight, TPM2 and selected HID or home devices. | A resampled color strip cannot preserve fixture attributes. Some home integrations receive one averaged color. |
+| [Addressed lighting](dmx-transport.md) | ArtDmx unicast and directed ArtSync, sACN IPv4 unicast and multicast with source priority, universe announcements and sync. [Preview](console-input.md) accepts merged levels, including per-address priority. [DMX USB Pro 70304](dmx-usb-pro.md) supports a single universe in either direction on a dedicated adapter. | Other USB drivers, per-address priority output, IPv6 and automatic cross-host takeover. |
+| [Inventory](rig-discovery.md) | ArtPoll, cached ArtTod responses, selected ArtRdm GETs, RDMnet broker discovery and an RPT client list. | Direct serial RDM, remote address or mode changes, continuous telemetry and persistent broker management. |
+| Fixture files | [Catalog modes](../src/studio/touring.ts), generic profiles, custom roles, selected OFL modes, [independent GDTF breaks](gdtf-breaks.md), [MVR exchange](production-exchange.md) and break inspection. | Automated assembly of a multi-break MVR fixture, all channel functions, arbitrary wheels, macros and complete optical models. |
+| Show control | [MIDI notes, CC, directed MSC fades and MTC](midi-input.md), timed GO export, [LTC](timecode-studio.md), [ArtTimeCode input](independent-player.md), [OSC and PSN monitor](show-control.md) and [Follow OSC](follow-osc.md). | No tracking-to-motion automation in the monitor, physical clock guarantee, native MA-Net3 or Eos sessions or shared programming authority. |
+| Laser handoff | [ILDA files](ilda.md) and [IDN-Hello](idn-monitor.md) identification. | No IDN-RT streaming, DAC, vendor session or physical projector control. |
+| Strips and home lighting | [Strip conversion](../src/studio/strip.ts), WLED, DDP, Adalight, TPM2 and selected HID or home devices. | Strip output loses moving-head attributes. The bundled microcontroller firmware accepts RGB. Large WLED UDP frames above 367 RGBW pixels fold white into RGB. |
+
+### Rehearse without equipment
+
+Open [Nightfall → Protocols](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=coverage&tab=protocols). **Test clocks & cues** decodes the show's numbered GO events and two seconds of generated LTC, MTC and ArtTimeCode. At 23.976 or 29.97 non-drop, only LTC has a matching label among these implementations. Set the MSC device and optional list under **Show control**. The MIDI download contains executable cue messages. Keep it offline during review.
+
+Use **Inspect inventory** for a discovery JSON report, an IDN-Hello report or an MVR archive. Choose **Universe routing** first and apply a reviewed plan to compare RDM start addresses, footprint lengths and product names to the current Art-Net patch. Review mode numbers separately. A matching start or name does not establish channel compatibility. MVR checks include absolute and dotted addresses and repeated starts. The inspection does not expand symbols, infer fixture footprints or alter the patch. **Save review** includes all records even when the display is filtered.
+
+Run the following after installing project dependencies. The tests use simulated inputs and on-computer peers only.
+
+```powershell
+python scripts/check_transport.py --full --output nightfall-full.json
+python scripts/show_control.py --check
+python scripts/idn_monitor.py --check
+python scripts/rig_discovery.py demo --output inventory.json
+```
+
+The [full synchronized rehearsal](rig-discovery.md#rehearse-synchronized-output-offline) checks each of 7,309 simulated player frames across both routes. The [browser exercise](../scripts/smoke_protocols.py) checks the UI and file handoffs in Chrome with Playwright. Synthetic traffic cannot establish venue timing, physical delivery or fixture response.
 
 Check the [Art-Net packet definitions](https://art-net.org.uk/downloads/art-net.pdf#page=19), [ESTA control standards](https://tsp.esta.org/tsp/documents/published_docs.php), [grandMA3 network roles](https://help.malighting.com/grandMA3/2.5/HTML/network_design_protocols.html) and [Eos priority handling](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/03_Eos_System_Requirements_and_Setup/Eos_Networking_Overview/Network_Protocols/Control_Protocols.htm) when specifying a venue interface. File readers, gateways and native console sessions have different acceptance tests.
 

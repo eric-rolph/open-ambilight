@@ -19,13 +19,16 @@ From the repository root with Node, the project dependencies and Python installe
 
 ```powershell
 python scripts/check_transport.py --output Nightfall-synchronized.json
+python scripts/check_transport.py --full --output Nightfall-full.json
 ```
 
 The [integration check](../scripts/check_transport.py) runs the [Studio player and console decoder](../scripts/checkTransport.ts) on the 400-fixture Nightfall Extended show. It opens a version 2 route plan through the actual bridge, replacing UDP sockets with an in-memory recorder. Each of the 101 universes receives a unicast ArtDmx route and a multicast sACN route at priority 120. The test reserves sACN 63999 for synchronization.
 
 One 25 ms grid point near the middle of each cue supplies the 32 samples. The first batch establishes both synchronization clocks. The next 31 must retain the previous levels until each protocol receives its own valid pulse. The test inserts a wrong sender, incorrect sync address, foreign CID and stale sequence, checks all slots on both paths and returns the resulting 64 console snapshots to Studio. The shutdown check compares the bridge's three release frames with Studio's independently encoded blackout, including held motor positions. It also checks multicast withdrawal, stream termination and Art-Net expiry.
 
-The JSON is a verification record for your files. Use the separate inventory command above for Studio import. All datagrams stay in memory. This check exercises cue samples and a simulated clock. It cannot establish real-time performance, actual multicast delivery or physical fixture behavior.
+Use `--full` to examine every 25 ms tick of the Red Rocks show. Allow about 500 MiB of temporary disk space for the encoded player records. This checks 7,309 frames, 755,926,016 DMX bytes, sequence rollovers and discovery cadence. It also sends the first available frame of each cue back through the Studio console renderer for a color comparison.
+
+The JSON is a verification record for your files. Use the separate inventory command above for Studio import. All datagrams stay in memory. Both tests use a simulated clock. They cannot establish real-time performance, actual multicast delivery or physical fixture behavior.
 
 ## Art-Net and RDM
 

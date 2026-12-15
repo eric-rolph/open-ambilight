@@ -96,9 +96,10 @@ def snapshot(raw):
     return {u: slots for u, _, _, slots in entries}
 
 
-def frame(wire, expected, previous, art, sacn, row):
-    require(len(wire) == 204 + int(row == 0), "Expected a pair of complete synchronized batches.")
-    if row == 0:
+def frame(wire, expected, previous, art, sacn, row, capture=True):
+    advertised = len(wire) == 205
+    require(len(wire) == 204 + int(advertised) and (row or advertised), "Expected synchronized batches.")
+    if advertised:
         raw, dest = wire[-1]
         require(
             dest == DISCOVERY and struct.unpack(">102H", raw[120:]) == (*range(1, 102), 63999),
@@ -114,7 +115,7 @@ def frame(wire, expected, previous, art, sacn, row):
     require(dest == ART_SYNC and group == SACN_SYNC, "Wrong synchronization addresses.")
     require(
         console_input.sync_packet(pulse, True) == (b"", 0, 0)
-        and console_input.sync_packet(latch, False) == (wire[1][0][22:38], 63999, row),
+        and console_input.sync_packet(latch, False) == (wire[1][0][22:38], 63999, row % 256),
         "Incorrect ArtSync or E1.31 synchronization PDU.",
     )
     if previous:
@@ -134,7 +135,8 @@ def frame(wire, expected, previous, art, sacn, row):
     sacn.receive(latch, SOURCE)
     a, b = art.snapshot(), sacn.snapshot()
     require(snapshot(a) == expected and snapshot(b) == expected, "Returned slots differ from player output.")
-    return {"art": base64.b64encode(a).decode(), "sacn": base64.b64encode(b).decode()}
+    if capture:
+        return {"art": base64.b64encode(a).decode(), "sacn": base64.b64encode(b).decode()}
 
 
 def stop(wire, dark, art, sacn):
@@ -172,10 +174,23 @@ def stop(wire, dark, art, sacn):
     return {"artDmx": arts, "artSync": pulses, "sacn": sacs, "terminations": terms}
 
 
-def verify(folder):
+def records(folder, samples, full):
+    if not full:
+        for row in samples["rows"]:
+            yield row["ms"], base64.b64decode(row["data"])
+        return
+    with (folder / "frames.oad").open("rb") as stream:
+        for index in range(samples["frames"]):
+            data = stream.read(samples["bytes"])
+            require(len(data) == samples["bytes"], "Missing full-frame sample.")
+            yield index * 25, data
+        require(not stream.read(1), "Unexpected trailing player data.")
+
+
+def verify(folder, full=False):
     routefile = folder / "routes.json"
     routefile.write_text(json.dumps(PLAN), encoding="utf8")
-    ts(folder, "encode")
+    ts(folder, "full" if full else "encode")
     samples = json.loads((folder / "samples.json").read_text("utf8"))
     wire, pairs = [], []
     clock = Clock()
@@ -198,51 +213,67 @@ def verify(folder):
         art = console_input.MergeConsole("artnet", [SOURCE], synchronize=True)
         sacn = console_input.MergeConsole("sacn", [SOURCE], synchronize=True)
         previous = None
-        for i, row in enumerate(samples["rows"]):
-            encoded = base64.b64decode(row["data"])
+        captures = {row["ms"] for row in samples["rows"]}
+        last_discovery = None
+        frames = announcements = 0
+        for i, (ms, encoded) in enumerate(records(folder, samples, full)):
             expected = channels(encoded)
             clock.sleep(0.025)
             desk.request(api, token, encoded)
-            pairs.append({"ms": row["ms"], **frame(wire, expected, previous, art, sacn, i)})
+            if len(wire) == 205:
+                if last_discovery is not None:
+                    require(400 <= i-last_discovery <= 401, "Unexpected discovery cadence.")
+                last_discovery = i
+                announcements += 1
+            require(last_discovery is not None and i-last_discovery <= 400, "Missing discovery packet.")
+            pair = frame(wire, expected, previous, art, sacn, i, capture=ms in captures)
+            if pair:
+                pairs.append({"ms": ms, **pair})
+            frames += 1
             previous = expected
             wire.clear()
         desk.request(api + "/stop", token, b"")
-        shutdown = stop(wire, channels(base64.b64decode(samples["rows"][-1]["dark"])), art, sacn)
+        dark = (folder/"dark.oad").read_bytes() if full else base64.b64decode(samples["rows"][-1]["dark"])
+        shutdown = stop(wire, channels(dark), art, sacn)
         clock.sleep(4.5)
         require(not snapshot(art.snapshot()), "Art-Net did not expire.")
     (folder / "snapshots.json").write_text(
-        json.dumps({"handshake": opening, "pairs": pairs}), encoding="utf8"
+        json.dumps({"handshake": opening, "pairs": pairs, "full": full}), encoding="utf8"
     )
     ts(folder, "verify")
     decoded = json.loads((folder / "decoded.json").read_text("utf8"))
     return {
         "verified": True,
-        "show": "Nightfall Touring Extended",
+        "show": "Nightfall Touring Extended · Red Rocks",
         "fixtures": samples["fixtures"],
         "slots": samples["slots"],
         "universes": 101,
         "routePlan": PLAN,
         "cues": len(pairs),
         "playerSamples": [{"timeMs": row["ms"], "name": row["name"]} for row in samples["rows"]],
-        "packetsPerCue": 202,
-        "artSync": len(pairs),
-        "sacnSync": len(pairs),
-        "slotBytesCompared": len(pairs) * 202 * 512,
+        "frames": frames,
+        "levelPacketsPerFrame": 202,
+        "universeAnnouncements": announcements,
+        "artSync": frames,
+        "sacnSync": frames,
+        "slotBytesCompared": frames * 202 * 512,
         "slotMismatches": 0,
-        "heldUntilSync": len(pairs) - 1,
+        "heldUntilSync": frames - 1,
         "stop": shutdown,
         "console": decoded,
         "transport": "In-memory ArtDmx and multicast sACN, simulated clock, no network traffic",
-        "limitations": "One sample per cue. Excludes sustained playback, real networks, gateways and fixtures.",
+        "sampling": "Entire timeline at 40 Hz" if full else "One sample per cue",
+        "limitations": "Simulated clock. Excludes wall-clock timing, real networks, gateways and fixtures.",
     }
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="New JSON file, otherwise print the report.")
+    parser.add_argument("--full", action="store_true", help="Check every 25 ms frame, using temporary disk space.")
     args = parser.parse_args()
     with TemporaryDirectory() as tmp:
-        data = json.dumps(verify(Path(tmp)), indent=2)
+        data = json.dumps(verify(Path(tmp), args.full), indent=2)
     if args.output:
         with args.output.open("x", encoding="utf8") as out:
             out.write(data + "\n")
