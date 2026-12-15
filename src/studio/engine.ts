@@ -10,6 +10,7 @@ import { activeLyrics, tintLyric } from './lyrics';
 import { overlayPickup, type Pickup } from './followRoute';
 import { blendPose, HeadDrive, rankHeads, targetPose, lens, type Aim } from './heads';
 import { beamDefaults, fitBeam } from './beamControl';
+import { equipment, matchedPose, type Equipment } from './equipment';
 import { zoomRange } from './touring';
 import type { ExecutorFrame } from './executors';
 import { mixExecutor } from './executorMix';
@@ -525,6 +526,7 @@ export class ShowEngine {
   // physical cue when exiting, crossfading or muting a houseward look.
   readonly outputAim = new Map<string, Aim>();
   private readonly intensityOnly = new Set<string>();
+  private readonly fittings = new Map<string, Equipment>();
   private outputDrives = new Map<string, HeadDrive>();
   private temp = new Uint8Array(0);
   private mixBuffer = new Float64Array(0);
@@ -566,6 +568,7 @@ export class ShowEngine {
     this.frame.aim.clear();
     this.outputAim.clear();
     this.intensityOnly.clear();
+    this.fittings.clear();
     this.ranks = rankHeads(fixtures);
     for (const id of this.drives.keys()) if (!this.ranks.has(id)) this.drives.delete(id);
     for (const id of this.outputDrives.keys()) if (!this.ranks.has(id)) this.outputDrives.delete(id);
@@ -573,6 +576,7 @@ export class ShowEngine {
     const single = fixtures.length === 1;
     for (const f of fixtures) {
       const channels = f.personality?.channels;
+      if (this.ranks.has(f.id)) this.fittings.set(f.id, equipment(f));
       if (channels ? channels.some(c => c.role === 'dimmer') &&
         !channels.some(c => ['red','green','blue','white','cyan','magenta','yellow'].includes(c.role))
         : f.profile === 'dimmer') this.intensityOnly.add(f.id);
@@ -947,6 +951,7 @@ export class ShowEngine {
           fitBeam(f.personality, preview);
           fitBeam(f.personality, physical);
         }
+        if (show.equipmentPreview) preview = matchedPose(f, preview, this.fittings.get(f.id)!);
         this.frame.aim.set(f.id, this.drives.get(f.id)!.update(preview, p.motionTime));
         this.outputAim.set(f.id, this.outputDrives.get(f.id)!.update(motorPose(f, physical), p.motionTime));
       }

@@ -97,13 +97,13 @@ export function traceBeam(f: Fixture, v: Venue, aim: Aim) {
     }
   }
   const end = along(f, v, ray, distance);
-  const zoom = aim.zoom ?? lens(f);
+  const zoom = f.accessory?.angle ?? aim.zoom ?? lens(f);
   const { iris, frost, tangent, gain } = beamEnvelope(aim, zoom);
   const radius = 0.055 * iris + distance * tangent;
   const defocus =
     aim.focusDistance === undefined ? 0 : clamp(Math.abs(distance / diagonal - aim.focusDistance) * 4);
   const gate = frameGate(aim.framing);
-  return { end, radius, distance, ray, right, up, surface, zoom, defocus, iris, frost, gain, gate };
+  return { end, radius, distance, ray, right, up, surface, zoom, defocus, iris, frost, gain:gain*(f.accessory?.transmission??1), gate };
 }
 type Trace = ReturnType<typeof traceBeam>;
 

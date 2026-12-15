@@ -975,6 +975,28 @@ function stageRoof(mesh: Mesh, w: number, h: number, d: number) {
   }
 }
 
+// A generic rehearsal housing, separate from the surveyed rig. The front
+// window sits just behind the vector origin to avoid clipping its own rays.
+function projectorBodies(mesh: Mesh, show: Show) {
+  const { width, height, depth } = show.venue;
+  for (const p of show.projection?.projectors ?? []) {
+    const x = p.x * width, y = p.y * height, z = p.z * depth;
+    mesh.box([x, y, z + 0.224], [0.465, 0.25, 0.38], steel);
+    mesh.box([x, y, z + 0.027], [0.422, 0.217, 0.024], dark);
+    mesh.box([x, y, z + 0.012], [0.128, 0.106, 0.014], rgb(0x27394b));
+    const side = y > height * 0.7 ? 1 : -1;
+    for (const dx of [-0.247, 0.247]) {
+      mesh.box([x + dx, y + side * 0.10, z + 0.227], [0.026, 0.26, 0.074], edge);
+      mesh.box([x + dx * 0.61, y, z + 0.013], [0.076, 0.13, 0.014], steel);
+    }
+    const mount = y + side * 0.23;
+    mesh.box([x, mount, z + 0.227], [0.52, 0.026, 0.074], edge);
+    const anchor = side === 1 ? height : 0;
+    if (Math.abs(anchor - mount) > 0.01)
+      mesh.rod([x, mount, z + 0.227], [x, anchor, z + 0.227], 0.024, steel);
+  }
+}
+
 export function buildScenery(show: Show, bowl = false): { vertices: Float32Array; indices: Uint32Array } {
   const mesh = new Mesh();
   const { width: w, height: h, depth: d, backdrop } = show.venue;
@@ -993,6 +1015,7 @@ export function buildScenery(show: Show, bowl = false): { vertices: Float32Array
     booth(mesh, w, h, d);
   }
   if (scenic && !house) crowd(mesh, w, h, d);
+  if (show.projection) projectorBodies(mesh, show);
   // User geometry remains visible on the bare deck. Convert elevation to
   // the camera's downward Y and flip winding with the reflected axis.
   if (show.set?.length) {

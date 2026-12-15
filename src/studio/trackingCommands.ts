@@ -1,4 +1,5 @@
 import type { Show } from './model';
+import { equipment } from './equipment';
 import {
   attributes,
   describeMove,
@@ -21,6 +22,8 @@ export function trackingCommand(show: Show, line: string, current: number, selec
   const id = fixture.id,
     attr = match[3].toLowerCase() as Attribute;
   const operation = (match[5] ?? match[6]).toLowerCase() as Operation;
+  if (attr === 'color' && (operation === 'track' || operation === 'only') && !equipment(fixture).controls.color)
+    throw Error('Fixture '+(fixtureIndex+1)+' has no full color mapping. Use level or choose another fixture.');
   const value = match[4]?.endsWith('%') ? parseFloat(match[4]) / 100 : match[4];
   const cues = editTracking(show.cues, { id, index, attr, operation, owner: 'assistant', value });
   const last = cues.findIndex((cue, i) => i > index && instruction(cue, id, attr));

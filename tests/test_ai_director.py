@@ -42,6 +42,17 @@ def completion(value):
 
 
 class ScoreTests(unittest.TestCase):
+    def test_scoring_uses_only_enabled_capability_counts(self):
+        row = dict(units=4, color=3, pan=2, tilt=2, zoom=1, focus=0, iris=0,
+                   frost=0, framing=0, pixels=0, name='private vendor tag')
+        rows = [dict(row, role=group) for group in REQUEST['roles']]
+        result = ai.evidence(dict(REQUEST, equipment=rows))
+        self.assertEqual(result['equipment']['wings'], dict(units=4, color=3, pan=2, tilt=2, zoom=1))
+        self.assertNotIn('private vendor tag', json.dumps(result))
+        for invalid in (dict(color=5), dict(pan=-1), dict(zoom=True), dict(role='center'), dict(role='other')):
+            with self.assertRaises(ValueError):
+                ai.evidence(dict(REQUEST, equipment=[dict(rows[0], **invalid), rows[1]]))
+
     @patch.object(ai, "HTTPConnection")
     def test_local_structured_completion_and_exact_cue_order(self, connect):
         conn = connect.return_value

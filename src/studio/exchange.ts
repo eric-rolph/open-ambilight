@@ -94,17 +94,18 @@ function cell(value: string | number | boolean): string {
 
 export function exportCsv(fixtures: readonly Fixture[]): string {
   validateRig([...fixtures]);
+  const columns = fixtures.some(f=>f.accessory) ? keys : keys.filter(k=>k!=='accessory');
   const rows = fixtures.map((f, i) =>
     [
       i + 1,
-      ...keys.map((key) => {
+      ...columns.map((key) => {
         if (f.personality && key === 'profile') return cell('custom/' + f.profile);
         if (key === 'personality' || key === 'mvr' || key === 'framing' || key === 'accessory') return f[key] ? cell(JSON.stringify(f[key])) : '';
         return cell(f[key] ?? '');
       }),
     ].join(','),
   );
-  const csv = '\uFEFF' + ['No.,' + Object.values(COLUMNS).join(','), ...rows, ''].join('\r\n');
+  const csv = '\uFEFF' + ['No.,' + columns.map(k=>COLUMNS[k]).join(','), ...rows, ''].join('\r\n');
   if (new TextEncoder().encode(csv).length > 16 * 1024 * 1024)
     throw Error('The patch sheet exceeds 16 MiB. Save a Studio show instead.');
   return csv;

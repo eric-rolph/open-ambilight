@@ -3,6 +3,7 @@ import { createShow } from '../presets';
 import { validateShow } from '../model';
 import { makeFx } from '../fx';
 import { FxPlan, fxStride } from '../gpu/fx';
+import { buildScenery } from '../gpu/scenery';
 import { controlCoverage, coverageText } from '../controlCoverage';
 import {
   proposeProjection,
@@ -25,6 +26,18 @@ function rig() {
 }
 
 describe('Virtual projector design', () => {
+  it('keeps projector hardware registered with the simulated origin between cues', () => {
+    const s = rig();
+    const p = s.projection!.projectors[0];
+    const mesh = buildScenery(s);
+    const empty = buildScenery({ ...s, projection: undefined });
+    expect(mesh.indices.length).toBeGreaterThan(empty.indices.length);
+    const at = empty.vertices.length;
+    p.x += 0.1;
+    const moved = buildScenery(s);
+    expect(moved.vertices[at] - mesh.vertices[at]).toBeCloseTo(s.venue.width * 0.1);
+    expect(moved.vertices[at + 1]).toBe(mesh.vertices[at + 1]);
+  });
   it('bounds imported fields and refuses malformed or unexpected motion data', () => {
     const show = rig();
     expect(() => validateShow(JSON.parse(JSON.stringify(show)))).not.toThrow();

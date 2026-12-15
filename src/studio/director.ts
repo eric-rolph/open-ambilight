@@ -2,6 +2,7 @@ import type { AudioAnalysisFrame, StageGroupRole } from '../types';
 import { clamp, cueAt, type Cue, type Show } from './model';
 import { cueDuration } from './transition';
 import { carryTracking } from './trackingRebuild';
+import { fitGenerated, inventory, type Inventory } from './equipment';
 import { type Moment, type Scene, type SongMap, scanTrack, envelopeMap } from './songScan';
 import { arrangeMap } from './motif';
 import { playerMap } from './playerMap';
@@ -84,6 +85,7 @@ export class Director {
   private fadeAge = 0;
   private fade = 0;
   private available: StageGroupRole[] = [];
+  private readonly rig: Inventory;
   private abort = new AbortController();
   private writing?: AbortController;
   private lastMs = 0;
@@ -309,11 +311,13 @@ export class Director {
       this.variation = settings.variation;
     }
     this.available = activeRoles(show.fixtures);
+    this.rig = inventory(show.fixtures);
     this.duration = show.duration;
     this.setEngine();
     this.track = audio.title;
     this.concept = builtIn(this.direction.style, this.variation);
     this.cue = orchestrate(this.active, this.concept, this.direction, this.available);
+    fitGenerated([this.cue],this.rig);
     if (audio.recordingHash === recordingHash) {
       // The measured phrase map is available before monitor decoding, even
       // offline. Keep the same real drop points when the Director re-scores.
@@ -473,6 +477,7 @@ export class Director {
       this.direction.style,
       this.direction.quality,
       this.available,
+      this.rig.byGroup,
       this.variation,
       this.map?.moments.map((m) => [m.scene, m.time, m.phrase, m.motif, m.energy, m.bass, m.brightness]),
     ]);
@@ -535,6 +540,7 @@ export class Director {
           brief: (this.brief + continuity + (this.map?.study ? studyBrief(this.map.study) : '')).slice(0, 1560),
           style: styles[this.direction.style],
           roles: this.available,
+          equipment: this.rig.byGroup,
           live: this.live,
           variation: this.variation,
           bpm: this.bpm,
@@ -589,6 +595,7 @@ export class Director {
     // overrides the playback grid, without touching the measured source map.
     const clock = map.hits?.length && this.audio.manualTempo ? { ...map, bpm: this.bpm } : map;
     const cues = stageMap(clock, concept, this.direction, this.available, this.show.fixtures);
+    fitGenerated(cues, this.rig);
     carryTracking(this.show.cues, cues);
     return cues;
   }
@@ -670,6 +677,7 @@ export class Director {
     this.cue = offline
       ? this.cues[this.pointer]
       : orchestrate(m, this.concept, this.direction, this.available, this.occurrence);
+    if (!offline) fitGenerated([this.cue],this.rig);
     if (this.live && !this.held && this.rows.includes(m)) this.recorded.set(m, this.cue);
     this.age = Math.max(0, this.seconds - m.time);
     this.fadeAge = 0;
@@ -737,6 +745,7 @@ export class Director {
       if (reading) copy.live = reading;
       return copy;
     });
+    fitGenerated(cues,this.rig);
     carryTracking(this.show.cues, cues);
     return { cues, duration };
   }

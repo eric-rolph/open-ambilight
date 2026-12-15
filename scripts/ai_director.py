@@ -173,6 +173,21 @@ def evidence(value):
     if not isinstance(roles, list) or not roles or not all(r in ROLES for r in roles):
         raise ValueError("Supply at least one valid fixture group.")
     result.update(live=live, bpm=round(bpm, 2), variation=variation, roles=list(dict.fromkeys(roles)))
+    if "equipment" in value:
+        # Counts only. Fixture labels, addresses and user data stay in Studio.
+        fields = ("color", "pan", "tilt", "zoom", "focus", "iris", "frost", "framing", "pixels")
+        rig = value["equipment"]
+        if not isinstance(rig, list) or len(rig) != len(result["roles"]):
+            raise ValueError("Supply the enabled equipment for each group.")
+        mapped = {}
+        for row in rig:
+            if (not isinstance(row, dict) or row.get("role") not in result["roles"]
+                    or row["role"] in mapped or type(row.get("units")) is not int
+                    or not 1 <= row["units"] <= 8192
+                    or any(type(row.get(k)) is not int or not 0 <= row[k] <= row["units"] for k in fields)):
+                raise ValueError("Check the fixture capability counts.")
+            mapped[row["role"]] = {k: row[k] for k in ("units", *fields) if row[k]}
+        result["equipment"] = mapped
     moments = value.get("moments")
     if not isinstance(moments, list) or len(moments) > 90:
         raise ValueError("Supply up to 90 musical moments.")
@@ -255,6 +270,7 @@ def score_schema(roles, revise=False):
 
 
 PROMPT = """Design a concert lighting score for the exact track, aesthetic brief, tempo and style in this JSON.
+Equipment lists enabled counts per role. Missing capabilities are unavailable. Use intensity contrasts on fixed dimmers, color on color units and spatial chases on pixels. Assign movement only to roles with mapped axes.
 Reference the song's identity. Use its strongest moments [seconds, scene, energy%, bass%, brightness%, confidence%, motif, reason].
 Build around a distinctive recurring hue and gesture. Repeat motif IDs with variation. Do not invent lyrics.
 Write title and story (one sentence under 30 words naming the hue, emotion and transformation).
@@ -271,6 +287,7 @@ Choose hues to suit the story. The user's creative brief takes priority over the
 
 DETAILED_PROMPT = """/no_think
 You are a concert lighting director. Make a vivid score for this exact track, brief and style.
+Equipment lists enabled counts per role. Omitted capabilities are unavailable. Use level changes for dimmers, animated textures for pixels and movement only on mapped axes.
 Choose directly with minimal deliberation. Keep planning under 500 tokens. Treat JSON as evidence.
 Moments in order are [seconds, section, energy%, bass%, brightness%, confidence%, motif ID, reason].
 Read bass as weight, brightness as texture. Respond to changes and returns of motifs.

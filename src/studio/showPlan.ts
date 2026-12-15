@@ -7,6 +7,7 @@ import { isPositionRequest, setFocus, suggestSet } from './setDirection';
 import { maxCommand, planSteps } from './planSteps';
 import { attributes, describeMove, instruction } from './tracking';
 import { guardProtectedTracking, trackingCommand, trackingContext } from './trackingCommands';
+import { equipmentBrief, inventory } from './equipment';
 import { libraryCommand, paletteBrief, resolvePaletteName } from './libraryCommands';
 import { allUses, detachEdits, libraryKinds, type LibraryEntry, type LibraryKind } from './library';
 import type { Executor } from './executors';
@@ -998,6 +999,7 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
         number(frame.rotation)
       : '';
   rows.push('Fixture groups ' + groups.join(' / '));
+  rows.push(equipmentBrief(inventory(show.fixtures),focus));
   rows.push(...trackingContext(show,pos.cue,pos.fixture));
   if (focus && first.transition?.individual && Object.hasOwn(first.transition.individual, focus.id)) {
     const windows = first.transition.individual[focus.id];

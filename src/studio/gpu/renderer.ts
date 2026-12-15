@@ -208,7 +208,7 @@ export class Renderer {
       const data = batch.data;
       let j = batch.used;
       if (!lampRGB(b, data, j + 8)) continue;
-      const envelope = beamEnvelope(aim, aim.zoom ?? lens(f));
+      const envelope = beamEnvelope(aim, f.accessory?.angle ?? aim.zoom ?? lens(f));
       if (!envelope.iris) continue;
       const { ray, right, up } = axes(f, aim);
       const a = aim.rotation ?? 0,
@@ -232,7 +232,8 @@ export class Renderer {
       data[j++] = ray.depth;
       data[j++] = tangent;
       // Both volumetric and lens-flare passes read this linear flux.
-      for (let i = 0; i < 3; i++, j++) data[j] *= data[j] * envelope.gain;
+      const transmission = f.accessory?.transmission ?? 1;
+      for (let i = 0; i < 3; i++, j++) data[j] *= data[j] * envelope.gain * transmission;
       data[j++] = distance;
       data[j++] = c * right.x + s * up.x;
       data[j++] = c * right.y + s * up.y;
