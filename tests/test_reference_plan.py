@@ -66,6 +66,7 @@ class TestReferencePlan(unittest.TestCase):
         self.assertEqual([(r["n"], r["choice"]) for r in out],
                          [(1, "midnight"), (3, "ice"), (8, "gold"), (12, "blue")])
         payload = complete.call_args.args[0]
+        self.assertIn("original interpretation", payload["messages"][0]["content"])
         self.assertEqual(json.loads(payload["messages"][1]["content"])["music"], {"f8": marker})
         props = payload["response_format"]["json_schema"]["schema"]["properties"]
         self.assertEqual(props["f8"]["enum"], ["gold"])

@@ -543,6 +543,7 @@ def suggest_reference(data, model, complete, model_error):
         "properties": properties,
     }
     guide = COLOR_GUIDE if color else GUIDE
+    guide += "\nDesign an original interpretation using measured timing, contrast and motion. Preserve the operator's explicit settings.\n"
     if any("music" in f for f in frames):
         guide += MUSIC_GUIDE
     response = complete(

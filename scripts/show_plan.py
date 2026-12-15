@@ -848,7 +848,9 @@ def _copy_first(commands):
 
 
 def _messages(prompt, brief, context, *, include_summary=False):
-    messages = [{"role": "system", "content": prompt}]
+    names = ("Use descriptive names for newly invented looks. Preserve explicit user labels, "
+             "standard lighting terms and equipment identifiers. Do not invent vendor affiliations.\n")
+    messages = [{"role": "system", "content": names + prompt}]
     if "PHRASES" in prompt and "executor N step S" not in prompt:
         examples = [
             ("Blue and green aurora with an opening fan at half speed on all of the wings layers",

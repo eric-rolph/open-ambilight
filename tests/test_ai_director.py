@@ -64,6 +64,8 @@ class ScoreTests(unittest.TestCase):
         payload = json.loads(raw)
         self.assertEqual(payload["model"], ai.MODEL)
         self.assertEqual(payload["response_format"]["type"], "json_schema")
+        self.assertIn("Create original looks", payload["messages"][0]["content"])
+        self.assertIn("Create original looks", ai.DETAILED_PROMPT)
         prompt = json.loads(payload["messages"][1]["content"])
         self.assertEqual(prompt["track"], TRACK)
         self.assertNotIn("ignored", prompt)

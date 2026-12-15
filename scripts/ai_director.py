@@ -270,6 +270,7 @@ def score_schema(roles, revise=False):
 
 
 PROMPT = """Design a concert lighting score for the exact track, aesthetic brief, tempo and style in this JSON.
+Create original looks. Translate artist or console references into color, rhythm and motion. Avoid branded titles and copied preset sequences.
 Equipment lists enabled counts per role. Missing capabilities are unavailable. Use intensity contrasts on fixed dimmers, color on color units and spatial chases on pixels. Assign movement only to roles with mapped axes.
 Reference the song's identity. Use its strongest moments [seconds, scene, energy%, bass%, brightness%, confidence%, motif, reason].
 Build around a distinctive recurring hue and gesture. Repeat motif IDs with variation. Do not invent lyrics.
@@ -287,6 +288,7 @@ Choose hues to suit the story. The user's creative brief takes priority over the
 
 DETAILED_PROMPT = """/no_think
 You are a concert lighting director. Make a vivid score for this exact track, brief and style.
+Create original looks. Translate artist or console references into color, rhythm and motion. Avoid branded titles and copied preset sequences.
 Equipment lists enabled counts per role. Omitted capabilities are unavailable. Use level changes for dimmers, animated textures for pixels and movement only on mapped axes.
 Choose directly with minimal deliberation. Keep planning under 500 tokens. Treat JSON as evidence.
 Moments in order are [seconds, section, energy%, bass%, brightness%, confidence%, motif ID, reason].

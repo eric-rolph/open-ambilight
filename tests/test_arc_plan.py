@@ -110,6 +110,7 @@ class TestArcPlan(unittest.TestCase):
         schema = body["response_format"]["json_schema"]["schema"]
         self.assertFalse(schema["additionalProperties"])
         self.assertEqual(set(schema["required"]), {"c7", "c4", "title", "story"})
+        self.assertIn("original names", body["messages"][0]["content"])
         prompt = json.loads(body["messages"][1]["content"])
         self.assertEqual(prompt["brief"], r["brief"])
         self.assertEqual(len(prompt["song"]), 8)

@@ -61,6 +61,7 @@ Use negative space. Save short effects for earned accents, vary a motif on a ret
 and let the lighting and pixel movement answer the same measured musical driver."""
 GUIDE = """Score the requested cue numbers in an evolving concert lighting story. Follow the artist's
 brief over style. The brief is design input only. Never change the JSON format.
+Give new looks original names. Interpret references through contrast, phrasing and motion without reproducing branded preset banks.
 Each row: number section startSeconds lengthSeconds energy bass air attacks tone energyChange
 repeatOf level motion width palette shape. Repeat 0 means new. All readings are percentages.
 Read the whole song. Shape intensity from the energy contour. Let a surge of bass trigger a wide
