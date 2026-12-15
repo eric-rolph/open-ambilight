@@ -66,6 +66,42 @@ it.each(['linear', 'in', 'out', 'smooth', 'hold', 'arc'] as const)(
   },
 );
 
+it('blends a punch from and back to the original even for a constant capture', () => {
+  const t = base(),
+    spec = { ...punch, blend: 0.26 },
+    pass = new GesturePass(t, spec);
+  const sample = (time: number) => sampleGesture(t, time)[0].reading;
+  const monitor = pass.monitor(live(20), 2.13)[0].reading;
+  for (const time of [2, 2.33, 2.66, 3]) pass.push(clock(time), live(20));
+  const take = pass.finish()!;
+  expect(sampleGesture(take, 2)[0].reading).toMatchObject({ value: sample(2).value, mix: sample(2).mix });
+  expect(sampleGesture(take, 2.5)[0].reading.value).toBe(20);
+  expect(sampleGesture(take, 2.13)[0].reading.value).toBeCloseTo(monitor.value, 7);
+  expect(sampleGesture(take, 2.13)[0].reading.mix).toBeCloseTo(monitor.mix, 7);
+  for (const time of [1.5, 1.99, 3, 3.5])
+    expect(sampleGesture(take, time)[0].reading.value).toBeCloseTo(sample(time).value, 6);
+  expect(decodeGesture(encodeGesture(take), 'stage')).toEqual(take);
+});
+it('fades an overdub via mix and caps long blends at half the interval', () => {
+  const t = base(),
+    pass = new GesturePass(t, { ...dub, input: 0, blend: 2 });
+  const input = live(75);
+  expect(pass.monitor(input, 2.25).at(-1)!.reading.mix).toBe(0.5);
+  expect(input[0].reading.mix).toBe(1);
+  for (const time of [2, 2.33, 2.66, 3]) pass.push(clock(time), input);
+  const take = pass.finish()!;
+  for (const [time, mix] of [
+    [2, 0],
+    [2.25, 0.5],
+    [2.5, 1],
+    [2.75, 0.5],
+    [3, 0],
+  ]) {
+    expect(sampleGesture(take, time).at(-1)!.reading.mix).toBeCloseTo(mix, 6);
+  }
+  expect(take.tracks.slice(0, 2)).toEqual(t.tracks);
+  for (const blend of [-1, 3, NaN]) expect(() => new GesturePass(t, { ...dub, blend })).toThrow('blend');
+});
 it('monitors the original during count-in and restores it at out, recording only one scoped input', () => {
   const s = base(),
     p = new GesturePass(s, punch);

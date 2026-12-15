@@ -36,7 +36,7 @@ Stage music routes use the active audio analysis. Wall Studio reads its time-ali
 
 ### Add a pass or fix a section
 
-In **Keys → Overdub & punch in**, choose a record mode, live input, In and Out times in seconds, and an optional count-in of up to eight beats. The count-in is limited by the start of the song. Try 42–46 seconds on Nightfall. Use **Minimize** to watch the show as you perform.
+In **Keys → Overdub & punch in**, choose a record mode, live input, In and Out times in seconds, and an optional count-in of up to eight beats. The count-in is limited by the start of the song. Try 42–46 seconds on Nightfall. **Blend each end** defaults to **Cut** for precise hits. Choose 260 ms for a smoother entrance and exit. Fades are capped at half the range and become editable keys. Use **Minimize** to watch the show as you perform.
 
 - **New take** uses the regular Record button and replaces the take. Undo restores the previous one.
 - **Overdub** adds active inputs as tracks while the original plays. Select one input to isolate a move. A silent pass leaves the take alone.

@@ -32,6 +32,7 @@ def exercise(page, url, surface):
         q('#gest-in').fill('42')
         q('#gest-out').fill('43.5')
         q('#gest-lead').select_option('1')
+        q('#gest-blend').select_option('260')
         q('#gest-begin').click()
         expect(q('#gest-record')).to_have_attribute('aria-pressed', 'true')
         page.mouse.move(b['x'] + .8 * b['width'], b['y'] + .55 * b['height'])
@@ -55,6 +56,8 @@ def exercise(page, url, surface):
             keys = captured['tracks'][-1]['keys']
             assert keys[0]['time'] == 42 and keys[-1]['time'] == 43.5
         assert any(k['mix'] > .5 for k in keys)
+        assert next(k for k in keys if k['time'] == 42)['mix'] == 0
+        assert max(k['mix'] for k in keys if k['time'] == 43.5) == 0
         q('#gest-undo').click()
         assert saved() == original
 

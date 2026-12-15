@@ -181,6 +181,7 @@ export class GesturePanel {
       '<label>Out · s<input id="gest-out" type="number" min="0" step="any"></label>' +
       button('mark-out', 'Set out', 'Set out at the playhead') +
       button('range-reset', 'Fit', 'Use the selected track range') +
+      '<label title="Fade into and out of the pass, up to half its length">Blend each end<select id="gest-blend"><option value="0">Cut</option><option value="80">80 ms</option><option value="160">160 ms</option><option value="260">260 ms</option><option value="500">500 ms</option><option value="1000">1 second</option><option value="2000">2 seconds</option></select></label>' +
       '</div><p id="gest-method"></p>' +
       button('begin', 'Record pass', 'Record the selected range') +
       '</details>' +
@@ -266,6 +267,7 @@ export class GesturePanel {
         this.input(name).value = String(this.snap(this.clock.time));
         this.passFields();
       };
+      this.input(name).oninput = () => this.showRange();
       this.input(name).onchange = () => {
         const field = this.input(name);
         if (Number.isFinite(field.valueAsNumber)) field.value = String(this.snap(field.valueAsNumber));
@@ -403,6 +405,10 @@ export class GesturePanel {
           : 'Record creates a new take. Choose Overdub to add tracks or Punch in to replace a range.';
     this.get('begin').textContent = mode === 'punch' ? '● Punch in' : '● Overdub';
     this.tool('record').textContent = recording ? this.get('begin').textContent : '● Record';
+    this.showRange();
+  }
+  private showRange() {
+    const recording = this.input('mode').value !== 'replace';
     const a = this.input('in').valueAsNumber,
       b = this.input('out').valueAsNumber;
     this.get('span').textContent = recording && Number.isFinite(a + b) ? stamp(a) + ' – ' + stamp(b) : '';
@@ -415,6 +421,7 @@ export class GesturePanel {
     const spec: PassSpec = {
       mode: this.input('mode').value === 'punch' ? 'punch' : 'overdub',
       input: input === 'all' ? undefined : Number(input),
+      blend: Number(this.input('blend').value) / 1000,
       start: this.input('in').valueAsNumber,
       end: this.input('out').valueAsNumber,
       track: this.state.track,

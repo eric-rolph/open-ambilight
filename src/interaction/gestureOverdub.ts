@@ -20,6 +20,8 @@ export type PassSpec = {
   input?: number;
   start: number;
   end: number;
+  /** Edge crossfade per side in seconds. Zero preserves hard accents. */
+  blend?: number;
 };
 
 export function songBeat(clock: GestureClock) {
@@ -73,7 +75,8 @@ function after(keys: GestureKey[], at: number) {
 }
 
 function checkRange(base: GestureTake, spec: PassSpec) {
-  const { mode, start, end, track, input } = spec;
+  const { mode, start, end, track, input, blend = 0 } = spec;
+  if (!Number.isFinite(blend) || blend < 0 || blend > 2) throw Error('Use an edge blend of 0 to 2 seconds.');
   if (
     !Number.isFinite(start) ||
     !Number.isFinite(end) ||
@@ -96,6 +99,56 @@ function checkRange(base: GestureTake, spec: PassSpec) {
     throw Error('Choose a live input.');
 }
 
+function edgeWeight(spec: PassSpec, time: number) {
+  const duration = Math.min(spec.blend ?? 0, (spec.end - spec.start) / 2);
+  if (!duration) return 1;
+  const p = Math.max(0, Math.min(1, Math.min(time - spec.start, spec.end - time) / duration));
+  return p * p * (3 - 2 * p);
+}
+type Point = Pick<GestureKey, 'value' | 'mix'>;
+function crossfade(a: Point | undefined, b: Point, u: number) {
+  // Interpolate the actual contribution to the look, including returns to
+  // the underlying cue. An overdub fades its influence over the old layers.
+  if (!a) return { value: b.value, mix: b.mix * u };
+  if (u === 0) return { value: a.value, mix: a.mix };
+  if (u === 1) return { value: b.value, mix: b.mix };
+  const mix = (1 - u) * a.mix + u * b.mix;
+  const w = mix ? Math.min(1, (u * b.mix) / mix) : u;
+  const value = a.value + (b.value - a.value) * w;
+  return { value: Math.min(Math.max(a.value, b.value), Math.max(Math.min(a.value, b.value), value)), mix };
+}
+function softenEdges(keys: GestureKey[], spec: PassSpec, old?: GestureTrack) {
+  const width = Math.min(spec.blend ?? 0, (spec.end - spec.start) / 2);
+  if (!width) return keys;
+  // Recreate the joins after recording simplification so even a two-key
+  // sustained value has an editable fade. Preserve every interior key.
+  const count = Math.ceil(width * 60);
+  const edges = new Set<number>();
+  for (let i = 0; i <= count; i++) {
+    const dt = i === count ? width : (i * width) / count;
+    edges.add(spec.start + dt);
+    edges.add(i ? spec.end - dt : keys.at(-1)!.time);
+  }
+  const left = spec.start + width,
+    right = spec.end - width;
+  for (const k of keys) if (k.time <= left || k.time >= right) edges.add(k.time);
+  const blend = (time: number): GestureKey => {
+    const current = keyAt(keys, time);
+    const prior = old ? keyAt(old.keys, time) : undefined;
+    return {
+      ...crossfade(prior, current, edgeWeight(spec, time)),
+      time,
+      ease: time === keys.at(-1)!.time ? 'hold' : 'linear',
+    };
+  };
+  const times = [...edges].filter((t) => t >= spec.start && t < spec.end).sort((a, b) => a - b);
+  return [
+    ...times.filter((t) => t <= left).map(blend),
+    ...keys.filter((k) => k.time > left && k.time < right),
+    ...times.filter((t) => t > left).map(blend),
+  ];
+}
+
 /** One immutable edit. Captured input must span the full range. Stop or
  * discontinuity before the out point never erases a partial interval. */
 export function mergePass(base: GestureTake, capture: GestureTake, spec: PassSpec) {
@@ -113,7 +166,7 @@ export function mergePass(base: GestureTake, capture: GestureTake, spec: PassSpe
     const until = end - 0.000001;
     const body = keys.filter((k) => k.time < until);
     body.push({ ...keyAt(keys, until), ease: 'hold', time: until });
-    return { lane, keys: body };
+    return { lane, keys: softenEdges(body, spec, mode === 'punch' ? base.tracks[track] : undefined) };
   });
   const tracks = base.tracks.slice();
   if (mode === 'overdub') {
@@ -216,10 +269,15 @@ export class GesturePass {
     const previous = sampleGesture(this.base, time);
     if (time < this.spec.start || time >= this.spec.end) return previous;
     const live = this.capture(set);
-    if (this.spec.mode === 'overdub') return [...previous, ...live];
+    const u = edgeWeight(this.spec, time);
+    if (this.spec.mode === 'overdub')
+      return [
+        ...previous,
+        ...live.map(({ lane, reading }) => ({ lane, reading: { ...reading, mix: reading.mix * u } })),
+      ];
     previous[this.spec.track] = {
       lane: { ...this.base.tracks[this.spec.track].lane },
-      reading: { ...live[0].reading },
+      reading: { ...live[0].reading, ...crossfade(previous[this.spec.track].reading, live[0].reading, u) },
     };
     return previous;
   }
