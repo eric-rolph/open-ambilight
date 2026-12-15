@@ -1,0 +1,213 @@
+import { cueAt, type Show } from './model';
+import { recordingAnalysis } from './nightfallRecording';
+import { encodeDmx, type Patch, type PatchRow } from './patch';
+import { PlayerCore } from './playerCore';
+import { PLAYER_RATE } from './playerPackage';
+import { playerSignal } from './playerRenderer';
+
+export type TraceScope = 'frame' | 'cue' | 'show';
+export type TraceSource = 'measured' | 'recording' | 'nightfall' | 'clock';
+export type TraceRequest = {
+  before: Show; after: Show; scope: TraceScope; at: number;
+  audio: TraceSource; sensitivity: number; bins?: Uint8Array;
+};
+export type TracePeak = {
+  at: number; universe: number; channel: number; from: number; to: number;
+  beforeSlot: number; afterSlot: number; beforeOwner: number; afterOwner: number;
+};
+export type TraceRow = {
+  id: string; before: number; after: number;
+  slots: number; frames: number; first: number; last: number; peak?: TracePeak;
+  patch: 'added' | 'removed' | 'repatched' | 'mode' | '';
+};
+export type TraceBin = { at: number; count: number };
+export type TraceCue = TraceBin & { cue: number; first: number; last: number; frames: number; changed: number };
+export type TraceReport = {
+  scope: TraceScope; start: number; end: number; frames: number; rate: number;
+  audio: TraceSource; slots: number; universes: number[];
+  assigned: number; released: number; reassigned: number;
+  rows: TraceRow[]; bins: TraceBin[]; changed: number; compared: number;
+  cues: TraceCue[];
+};
+export type TraceUpdate = { done: number; total: number };
+
+function runner(show: Show, q: TraceRequest, start: number) {
+  const audio = q.audio;
+  const signal = audio === 'measured' ? (t: number) => recordingAnalysis(t,q.sensitivity)
+    : playerSignal({show,mode:'timeline',audio,sensitivity:q.sensitivity},q.bins ?? new Uint8Array());
+  const player = new PlayerCore(show,'timeline',signal);
+  player.command('go',0);
+  if (start) player.command('seek',0,Math.min(show.duration,start));
+  let packet: Uint8Array<ArrayBuffer> | undefined;
+  return {
+    patch: player.patch,
+    read(ms: number) {
+      const frame = player.tick(ms);
+      return packet = encodeDmx(player.patch,frame.rgb,player.status().blackout,frame.aim,packet);
+    },
+  };
+}
+
+export function traceWindow(q: TraceRequest) {
+  const duration = Math.max(q.before.duration,q.after.duration);
+  if (!Number.isFinite(q.at) || q.at < 0 || q.at >= duration) throw Error('Choose a position in the show.');
+  const cue = cueAt(q.after.cues,q.at);
+  const start = q.scope === 'cue' ? q.after.cues[cue].time : 0;
+  const end = q.scope === 'cue' ? q.after.cues[cue+1]?.time ?? q.after.duration : duration;
+  if (q.scope === 'frame') return { start:q.at, end:q.at, frames:1 };
+  // A cue check starts right on its GO, even between two regular song ticks.
+  return {start,end,frames:Math.max(1,Math.ceil((end-start)*PLAYER_RATE-1e-9))};
+}
+
+function route(a?: PatchRow,b?: PatchRow): TraceRow['patch'] {
+  if (!a) return 'added';
+  if (!b) return 'removed';
+  const x = a.fixture, y = b.fixture;
+  if (x.dmxChannel !== y.dmxChannel || x.dmxUniverse !== y.dmxUniverse) return 'repatched';
+  if (x.profile !== y.profile || x.ledCount !== y.ledCount ||
+    JSON.stringify(x.personality) !== JSON.stringify(y.personality)) return 'mode';
+  return '';
+}
+
+type Segment = {
+  offset: number; end: number; channel: number; row: TraceRow; local: number;
+};
+function segments(patch: Patch, rows: Map<string,TraceRow>) {
+  const result = new Map<number,Segment[]>();
+  for (const f of patch.rows) {
+    // Span counts are whole emitters for generic pixels and whole modes
+    // for personalities. Universe padding does not belong to a fixture.
+    const width = f.custom ? f.channels : f.channels / f.fixture.ledCount;
+    let local = 0;
+    for (const span of f.spans) {
+      const slots = span.count * width;
+      const parts = result.get(span.universe) ?? [];
+      parts.push({offset:span.offset,channel:span.channel,end:span.channel+slots,
+        row:rows.get(f.id)!,local});
+      result.set(span.universe,parts);
+      local += slots;
+    }
+  }
+  for (const parts of result.values()) parts.sort((a,b) => a.channel-b.channel);
+  return result;
+}
+
+type Range = {
+  universe: number; channel: number; count: number; x: Segment; y: Segment; seen: Uint8Array;
+};
+
+// Join spans at physical universe/channel boundaries, never by packet index.
+// A released address has no proposed value. Do not call it a zero or a fade.
+function comparePatch(a: Patch,b: Patch, report: TraceReport) {
+  const rows = new Map<string,TraceRow>();
+  const next = new Map(b.rows.map((r,i) => [r.id,i]));
+  function add(id: string, before: number) {
+    const after = next.get(id) ?? -1;
+    rows.set(id,{id,before,after,slots:0,frames:0,first:-1,last:-1,
+      patch:route(a.rows[before],b.rows[after])});
+  }
+  a.rows.forEach((r,i) => add(r.id,i));
+  b.rows.forEach(r => { if (!rows.has(r.id)) add(r.id,-1); });
+  const left = segments(a,rows), right = segments(b,rows);
+  const ranges: Range[] = [];
+  for (const [universe, list] of left) {
+    const other = right.get(universe);
+    if (!other) continue;
+    let i = 0, j = 0;
+    while (i < list.length && j < other.length) {
+      const x = list[i], y = other[j];
+      const channel = Math.max(x.channel,y.channel);
+      const count = Math.min(x.end,y.end)-channel;
+      if (count > 0) {
+        const seen = new Uint8Array(count);
+        ranges.push({universe,channel,count,x,y,seen});
+        report.compared += count;
+        if (x.row !== y.row || x.local-x.channel !== y.local-y.channel) report.reassigned += count;
+      }
+      if (x.end <= y.end) i++;
+      if (y.end <= x.end) j++;
+    }
+  }
+  report.assigned = b.channels-report.compared;
+  report.released = a.channels-report.compared;
+  return {ranges,rows};
+}
+
+function hit(row: TraceRow, at: number, range: Range, index: number, from: number, to: number, unseen: boolean) {
+  if (unseen) row.slots++;
+  let first = false;
+  if (row.last !== at) {
+    if (!row.frames) row.first = at;
+    row.frames++;
+    row.last = at;
+    first = true;
+  }
+  const p = row.peak;
+  if (!p || Math.abs(to-from) > Math.abs(p.to-p.from)) {
+    const {universe, channel, x, y} = range;
+    row.peak = {at,universe,channel:channel+index,from,to,
+      beforeOwner:x.row.before,afterOwner:y.row.after,
+      beforeSlot:x.local+channel+index-x.channel,afterSlot:y.local+channel+index-y.channel};
+  }
+  return first ? 1 : 0;
+}
+
+/** Render the two detached timelines with the playback engine and real
+ * encoder. Retain one strongest example per fixture, never a frame history. */
+export function traceOutput(q: TraceRequest, update?: (state: TraceUpdate) => void): TraceReport {
+  const {start,end,frames} = traceWindow(q);
+  if (q.audio === 'recording' && !q.bins?.length) throw Error('The audio analysis is missing.');
+  const a = runner(q.before,q,start), b = runner(q.after,q,start);
+  const bins = Array.from({length:Math.min(48,frames)}, () => ({at:-1,count:0}));
+  const report: TraceReport = {scope:q.scope,start,end,frames,rate:PLAYER_RATE,audio:q.audio,
+    slots:0,universes:[],assigned:0,released:0,reassigned:0,compared:0,rows:[],changed:0,bins,cues:[]};
+  const {ranges,rows} = comparePatch(a.patch,b.patch,report);
+  const universes = new Set<number>();
+  let last = -Infinity;
+  for (let frame = 0; frame < frames; frame++) {
+    const at = start + frame/PLAYER_RATE;
+    const ms = frame * (1000/PLAYER_RATE);
+    const left = a.read(ms), right = b.read(ms);
+    let count = 0;
+    for (const range of ranges) {
+      const {x,y,channel,seen} = range;
+      const ix = x.offset + channel-x.channel, iy = y.offset + channel-y.channel;
+      for (let i = 0; i < range.count; i++) {
+        const from = left[ix+i], to = right[iy+i];
+        if (from === to) continue;
+        const fresh = !seen[i];
+        if (fresh) {
+          seen[i] = 1;
+          report.slots++;
+          universes.add(range.universe);
+        }
+        count += hit(x.row,at,range,i,from,to,fresh);
+        if (x.row !== y.row) count += hit(y.row,at,range,i,from,to,fresh);
+      }
+    }
+    const bin = bins[Math.floor(frame*bins.length/frames)];
+    if (bin.at < 0 || count > bin.count) { bin.at = at; bin.count = count; }
+    const index = at >= q.after.duration ? -1 : cueAt(q.after.cues,at);
+    let cue = report.cues.at(-1);
+    if (!cue || cue.cue !== index) {
+      cue = {cue:index,at,count,frames:0,changed:0,first:-1,last:-1};
+      report.cues.push(cue);
+    }
+    cue.frames++;
+    if (count) {
+      if (!cue.changed) cue.first = at;
+      cue.changed++;
+      cue.last = at;
+      if (count > cue.count) { cue.at = at; cue.count = count; }
+    }
+    if (update && (frame === frames-1 || performance.now()-last >= 120)) {
+      last = performance.now();
+      update({done:frame+1,total:frames});
+    }
+  }
+  report.rows = [...rows.values()].filter(r => r.frames || r.patch);
+  report.rows.sort((x,y) => x.first-y.first || y.slots-x.slots || x.after-y.after);
+  report.changed = report.rows.filter(r => r.frames).length;
+  report.universes = [...universes].sort((a,b) => a-b);
+  return report;
+}
