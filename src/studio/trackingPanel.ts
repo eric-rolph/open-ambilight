@@ -180,10 +180,10 @@ export function openTracking(
         <p id="tk-hint"></p>
         <label class="tk-check" id="tk-guard"><input id="tk-protect" type="checkbox">Protect from AI edits</label>
         <div id="tk-impact" role="status"></div>
-        <button type="button" id="tk-stage" class="box">${icon('Plus', 14)} Add to draft</button>
       </div>
     </div>
     <div class="tk-foot">
+      <button type="button" id="tk-stage" class="box">${icon('Plus', 14)} Add to draft</button>
       <button type="button" id="tk-back">${icon('Undo2', 14)} Undo draft</button>
       <span id="tk-count"></span>
       <button type="button" data-act="close">Cancel</button>

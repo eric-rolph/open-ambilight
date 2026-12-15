@@ -2,7 +2,7 @@ import { replacePage } from './executorDesign';
 import type { Executor, ExecutorFrame } from './executors';
 import type { Show } from './model';
 import { playbackClaims } from './playbackTracking';
-import { attributeLabel, rowAttributes } from './tracking';
+import { attributeLabel, rowAttributes, trackLabel, type Instruction } from './tracking';
 import { byId, dialog, esc, icon, open, toast } from './ui';
 import './playbackTracking.css';
 
@@ -34,14 +34,17 @@ export function openPlaybackTracking(
         : 'Saving your first move switches this playback to tracking. Its original layer snapshots stay stored and stop playing.'
     }
       Higher priority wins. At equal priority, the most recent move wins. Assert reclaims carried values without advancing.</p>
-    ${x.exclusive ? `<p class="pt-exclusive">Exclusive group ${x.exclusive} · GO releases other playbacks in this group. Edit the slot name to change the group.</p>` : ''}
+    ${x.exclusive ? `<p class="pt-exclusive">Exclusive group ${x.exclusive} · GO releases other playbacks in this group. Click the playback name to change its group.</p>` : ''}
     <div class="pt-tools" id="pt-actions">
       <button class="primary" id="pt-edit">${icon('Rows3', 15)} Program moves</button>
       ${enabled ? '<button id="pt-save">Save priority</button><button id="pt-remove">Restore snapshots</button>' : ''}
     </div>
-    <div class="pt-tools"><h3>Active claims</h3><button id="pt-refresh">${icon('RotateCcw', 14)} Refresh</button></div>
-    <p>Sampled across all pages, strongest claim first. Faders and fades can reveal the values underneath. A release returns control to the next claim or the stage mix.</p>
+    <div class="pt-tools"><h3>Active claims</h3>
+      <input type="search" id="pt-filter" aria-label="Filter by fixture, attribute or playback" placeholder="Fixture, attribute or playback">
+      <button id="pt-refresh">${icon('RotateCcw', 14)} Refresh</button></div>
+    <p>All pages, highest priority first per fixture. Targets show programmed values before faders and fades. Release reveals the next claim or the stage mix.</p>
     <div id="pt-list"></div>
+    <div id="pt-pages" hidden><button id="pt-prev">Previous</button><span role="status" id="pt-range"></span><button id="pt-next">Next</button></div>
     <p>${readOnly ? 'Monitoring only. Return to disconnected rehearsal to edit.' : 'Saving stops running playbacks.'} Gobo artwork is preview only. Factory wheel moves affect mapped DMX channels.</p>
   </div>`,
     true,
@@ -92,27 +95,62 @@ export function openPlaybackTracking(
     };
   }
   if (readOnly) byId('pt-actions').remove();
-  function refresh() {
-    const claims = playbackClaims(sample());
+  const filter = byId<HTMLInputElement>('pt-filter');
+  let claims = playbackClaims(sample());
+  let offset = 0;
+  const pageSize = 100;
+  function draw() {
+    const query = filter.value.trim().toLowerCase();
     const rows: string[] = [];
     let count = 0;
     for (const f of show.fixtures) {
       const list = claims.get(f.id);
       if (!list) continue;
-      for (const c of list.reverse()) {
-        if (++count > 300) continue;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const c = list[i];
         const owner = c.bus.x;
+        const label = attributeLabel(c.attr);
+        if (
+          query &&
+          ![f.name, label, owner.name, String(owner.slot)].some((s) => s.toLowerCase().includes(query))
+        )
+          continue;
+        if (++count <= offset || count > offset + pageSize) continue;
+        const target = c.to === undefined ? 'Releasing' : trackLabel({ value: c.to } as Instruction, c.attr);
         rows.push(`<tr class="${owner.id === x.id ? 'pt-selected' : ''}">
-          <td>${esc(f.name)}</td><td>${esc(attributeLabel(c.attr))}</td>
+          <td>${esc(f.name)}</td><td>${esc(label)}</td><td>${esc(target)}</td>
           <td>${owner.slot} · ${esc(owner.name)}</td><td>S${c.source + 1}</td>
-          <td>P${owner.trackingPriority}</td><td>${c.to === undefined ? 'Releasing' : Math.round(c.frame.level * 100) + '%'}</td></tr>`);
+          <td>P${owner.trackingPriority}</td><td>${Math.round(c.frame.level * 100)}%</td></tr>`);
       }
     }
     byId('pt-list').innerHTML = count
-      ? `<table><thead><tr><th>Fixture</th><th>Attribute</th><th>Playback</th><th>Source</th><th>Priority</th><th>Fader</th></tr></thead>
-      <tbody>${rows.join('')}</tbody></table>${count > 300 ? '<p>Showing the first 300 of ' + count + ' claims.</p>' : ''}`
-      : '<p>No active tracking playbacks. Press GO on a programmed playback to inspect its claims.</p>';
+      ? `<table><thead><tr><th>Fixture</th><th>Attribute</th><th>Target</th><th>Playback</th><th>Source</th><th>Priority</th><th>Fader</th></tr></thead>
+      <tbody>${rows.join('')}</tbody></table>`
+      : query
+        ? '<p>No matching claims. Clear the search to see all active playbacks.</p>'
+        : '<p>No active tracking playbacks. Press GO on a programmed playback to inspect its claims.</p>';
+    byId('pt-list').scrollTop = 0;
+    byId('pt-pages').hidden = count <= pageSize;
+    byId('pt-range').textContent = offset + 1 + '–' + Math.min(offset + pageSize, count) + ' of ' + count;
+    byId<HTMLButtonElement>('pt-prev').disabled = !offset;
+    byId<HTMLButtonElement>('pt-next').disabled = offset + pageSize >= count;
   }
-  byId('pt-refresh').onclick = refresh;
-  refresh();
+  byId('pt-prev').onclick = () => {
+    offset -= pageSize;
+    draw();
+  };
+  byId('pt-next').onclick = () => {
+    offset += pageSize;
+    draw();
+  };
+  byId('pt-refresh').onclick = () => {
+    claims = playbackClaims(sample());
+    offset = 0;
+    draw();
+  };
+  filter.oninput = () => {
+    offset = 0;
+    draw();
+  };
+  draw();
 }

@@ -31,7 +31,7 @@
   opacity: 0.48;
 }
 #dialog.playback-tracking {
-  width: min(660px, 96vw);
+  width: min(760px, 96vw);
 }
 #pt {
   display: grid;
@@ -69,6 +69,29 @@
 }
 #pt h3 {
   margin: 0;
+}
+#pt-filter {
+  flex: 1;
+  min-width: 120px;
+}
+#pt-pages:not([hidden]) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+}
+#pt .pt-tools input {
+  border: 1px solid var(--line);
+  padding: 7px 10px;
+}
+@media (max-width: 520px) {
+  #pt header {
+    flex-wrap: wrap;
+  }
+  #pt-filter {
+    flex-basis: 100%;
+    order: 1;
+  }
 }
 .pt-tools {
   flex-wrap: wrap;

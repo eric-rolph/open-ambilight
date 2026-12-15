@@ -35,6 +35,12 @@ def rehearse(page, base):
                 element = q(selector)
                 if element.is_visible():
                     assert element.evaluate('e=>e.scrollWidth <= e.clientWidth+1'), (width, selector)
+            for key in ('stage', 'save'):
+                assert q('#tk-'+key).evaluate('''e=>{
+                    const box=e.getBoundingClientRect();
+                    return box.top>=0 && box.bottom<=innerHeight &&
+                        (e.disabled || e.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)));
+                }'''), (width, key)
 
     # Reel in independently on a profiled head. Errors must never enter the draft.
     expect(q('#tk-hardware')).to_contain_text('Rivale')

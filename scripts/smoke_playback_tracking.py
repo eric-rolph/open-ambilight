@@ -47,6 +47,13 @@ with sync_playwright() as pw:
     rows = q("#pt-list tbody tr")
     expect(rows).to_have_count(2)
     expect(rows.first).to_contain_text("3 ·")
+    expect(rows.first).to_contain_text("83%")
+    q("#pt-filter").fill("Violet")
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_contain_text("55%")
+    q("#pt-filter").fill("")
+    q("#pt-refresh").click()
+    expect(rows).to_have_count(2)
     if len(sys.argv) > 2:
         page.screenshot(path=str(Path(sys.argv[2]) / "ownership.png"))
     page.keyboard.press("Escape")
