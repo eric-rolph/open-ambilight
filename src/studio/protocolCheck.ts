@@ -467,12 +467,33 @@ export function inspectInventory(show: Show, raw: string, plan?: RoutePlan) {
         seen.add(port.number);
         const label = 'Endpoint ' + port.number + ' · ' + port.type;
         const devices = rows(port.responders ?? [], 4096);
+        const route = [word(port.endpointLabel)];
+        const mapped=port.dmxUniverse, enabled=port.rdmEnabled, state=port.discoveryState, count=port.deviceCount;
+        if (mapped!==undefined) {
+          if (!integer(mapped,0,63999) && mapped!==65535) throw Error('Invalid endpoint universe.');
+          route.push(mapped===0?'DMX unpatched':mapped===65535?'Composite universe':'Universe '+mapped);
+        }
+        if (port.endpointMode!==undefined) {
+          if (!['disabled','input','output'].includes(String(port.endpointMode))) throw Error('Invalid endpoint mode.');
+          route.push(word(port.endpointMode));
+        }
+        if (enabled!==undefined) {
+          if (typeof enabled!=='boolean') throw Error('Invalid RDM traffic state.');
+          route.push(enabled?'RDM enabled':'RDM disabled');
+        }
+        if (state!==undefined) {
+          if (!['idle','incremental','full','incomplete'].includes(String(state)) ||
+              (count!==null && !integer(count,0,63999))) throw Error('Invalid endpoint discovery state.');
+          route.push('Discovery '+state+' · '+(count===null?'count unknown':count+' discovered'));
+        }
+        const mismatch=!!port.responders && state==='idle' && count!=null && count!==devices.length;
+        if (mismatch) route.push('Device count differs from responder list');
         lines.push({
           label,
-          detail:
-            word(c.label, word(c.uid)) +
-            ' · ' +
+          detail:[word(c.label, word(c.uid)),...route,
             (port.responders ? devices.length + ' downstream' : 'Responder list unavailable') + counter(port.responderChange),
+          ].filter(Boolean).join(' · '),
+          issue:mismatch || state==='incomplete',
         });
         const uids=new Map<string,Line>();
         const occupied = new Map<number, Line>();
