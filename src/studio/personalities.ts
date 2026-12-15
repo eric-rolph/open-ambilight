@@ -201,6 +201,7 @@ export function applyPersonality(f: Fixture, p: Personality, enabled = false): F
   };
   if (stripOptic) applied.optic = stripOptic;
   else if (kind !== 'strip') delete applied.optic;
+  if (kind !== 'matrix' && kind !== 'strip') delete applied.pixelFeed;
   checkMeasuredMode(f, applied);
   return applied;
 }

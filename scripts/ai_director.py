@@ -393,6 +393,12 @@ def _sketch(prompt):
 def direct(data, *, complete=None, override=None):
     complete = complete or _complete
     quick_model = override or MODEL
+    if isinstance(data, dict) and data.get("task") == "pixel_feeds":
+        if __package__:
+            from .pixel_plan import suggest_feeds
+        else:
+            from pixel_plan import suggest_feeds
+        return suggest_feeds(data, quick_model, complete, ModelError)
     if isinstance(data, dict) and data.get("task") == "pixels":
         if __package__:
             from .pixel_plan import suggest_pixels

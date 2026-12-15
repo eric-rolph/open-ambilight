@@ -1,6 +1,7 @@
 import { openBalance } from './balancePanel';
 import { cueFor, withBalances } from './balancePlan';
 import { TourChoices } from './tourChoicePanel';
+import { TourPixelPanel, coverage } from './tourPixelPanel';
 import { TourMonitor, canMonitor } from './tourMonitor';
 import { fileProbe } from './fileProbe';
 import { fillTour } from './tourFill';
@@ -25,6 +26,7 @@ import { groups, roles, fixtureNumbers, resolveMask, type Show, type Fixture } f
 import { byId, esc, icon, opts, pad, clock, dialog, download, cueColor, type Icon } from './ui';
 import { autoPatch, buildPatch } from './patch';
 import { preflight } from './preflight';
+import { isLamp } from './heads';
 import { cameraAngles } from './gpu/camera';
 import './tour.css';
 
@@ -42,7 +44,7 @@ const lens = {
   plan: 'Top view',
   pixels: 'Pixels',
 };
-type Page = 'match' | 'rules' | 'compare' | 'checks';
+type Page = 'match' | 'rules' | 'pixels' | 'compare' | 'checks';
 const button = (id: string, glyph: Icon | null, text: string, title = text, css = '') =>
   `<button type="button" id="tr-${id}" title="${esc(title)}" aria-label="${esc(title)}" class="${css}">${glyph ? icon(glyph) : ''}${esc(text)}</button>`;
 const label = (id: string, caption: string, input: string) =>
@@ -54,6 +56,11 @@ const address = (f: Fixture) => f.dmxUniverse + '.' + String(f.dmxChannel).padSt
 const item = (i: number, f: Fixture) => '#' + (i + 1) + '  ' + f.name;
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const strip = (s: Show) => s.fixtures.length === 1 && s.fixtures[0].kind === 'strip';
+function template(key: string) {
+  const show = createShow(key);
+  if (key === 'arena') show.name = rigTemplates.arena;
+  return show;
+}
 
 export function openTour(
   source: Show,
@@ -75,6 +82,7 @@ export function openTour(
     abort = new AbortController(),
     { signal } = abort;
   const choices = new TourChoices(ai, music);
+  const pixels = new TourPixelPanel();
   const q = <T extends HTMLElement = HTMLElement>(id: string) => byId<T>('tr-' + id);
   const field = (id: string) => q<HTMLInputElement>(id);
   const btn = (id: string) => q<HTMLButtonElement>(id);
@@ -82,7 +90,8 @@ export function openTour(
     const el = q(id);
     if (el.textContent !== value) el.textContent = value;
   };
-  const first = source.fixtures.length === 400 ? 'sandstone' : 'amphitheatre';
+  const first = source.fixtures.length !== 400 ? 'amphitheatre'
+    : source.cues.some(c => c.pixels) ? 'arena' : 'sandstone';
   let version = 0,
     loadId = 0,
     tab: Page = 'match',
@@ -108,7 +117,8 @@ export function openTour(
       return { transfer, result: applyTour(score, t.destination, t.rules, t.aim, transfer.selection) };
     }
   }
-  let { transfer, result } = propose(freshTransfer(source, createShow(first)), true);
+  let { transfer, result } = propose(freshTransfer(source, template(first)), true);
+  if (result.pixels) tab = 'pixels';
   let patch = buildPatch(result.show.fixtures);
   let notes: string[] = [],
     clips: RigCheck | undefined,
@@ -152,7 +162,7 @@ export function openTour(
    <div class="tr-stage">
      <div class="tr-line tr-preview">
         <div class="tr-line tr-switch">${button('before', null, 'Original', 'View the original rig at this cue')}${button('after', null, 'New rig', 'View the destination rig at this cue')}</div>
-        ${select('camera', lens, 5, 'Preview camera')}
+        ${select('camera', lens, 0, 'Preview camera')}
      </div>
      <div class="tr-ghost"><span id="tr-preview-label"></span><span>Preview only</span></div>
      <div class="tr-transport">
@@ -169,7 +179,7 @@ export function openTour(
     <canvas id="tr-map" aria-label="Select the source fixture on the left and pin destinations on the right. Fixture numbers are also available in Match."></canvas>
    </div>
    <div class="tr-options">
-    <div class="tr-tabs"><button data-tr="match">Match</button><button data-tr="rules">Groups</button><button data-tr="compare">Compare</button><button data-tr="checks" id="tr-checks">Review</button></div>
+    <div class="tr-tabs"><button data-tr="match">Match</button><button data-tr="rules">Groups</button><button data-tr="pixels" id="tr-pixels" hidden>Pixels</button><button data-tr="compare">Compare</button><button data-tr="checks" id="tr-checks">Review</button></div>
     <div id="tr-settings"></div>
    </div>
    <div class="tr-foot"><div class="tr-status"><div id="tr-state" role="status"></div>${button('jump', null, 'Match ↓', 'Jump between the preview and the current panel')}</div>
@@ -384,7 +394,8 @@ export function openTour(
     scan = undefined;
     clips = undefined;
     const changed = dest() !== next.destination;
-    if (newRig) tab = 'match';
+    if (changed || newRig) pixels.reset();
+    if (newRig) tab = candidate.pixels ? 'pixels' : 'match';
     program = score;
     transfer = next;
     result = candidate;
@@ -397,7 +408,7 @@ export function openTour(
       field('filter').value = 'all';
       field('search').value = '';
       from = false;
-      field('camera').value = strip(result.show) ? 'pixels' : '5';
+      field('camera').value = strip(result.show) ? 'pixels' : '0';
     }
     refresh();
   }
@@ -454,18 +465,24 @@ export function openTour(
     applyDraft({ ...transfer, rules: next });
   }
   function settings() {
+    btn('pixels').hidden = !result.pixels;
+    if (!result.pixels && tab === 'pixels') tab = 'match';
+    if (tab !== 'pixels') pixels.cancel();
     for (const x of dialog.querySelectorAll<HTMLElement>('[data-tr]')) {
       x.classList.toggle('active', x.dataset.tr === tab);
       x.setAttribute('aria-pressed', String(x.dataset.tr === tab));
     }
     const total = notes.length + (clips?.rows.filter((r) => r.change).length ?? 0);
-    set('checks', 'Review' + (total ? ' · ' + total : ''));
+    set('checks', 'Review' + (total && !result.pixels ? ' · ' + total : ''));
+    btn('checks').title = total + ' items to review';
     const panel = q('settings');
     if (tab !== 'compare') choices.cancel();
     const old = panel.dataset.tab === tab ? panel.scrollTop : 0;
     panel.dataset.tab = tab;
     if (tab === 'match') assign(panel);
     if (tab === 'rules') routes(panel);
+    if (tab === 'pixels' && result.pixels)
+      pixels.open(panel, result.pixels, transfer.rules, previewCue(), ai, change);
     if (tab === 'compare')
       choices.open(panel, program, transfer, (option) =>
         attempt(() => {
@@ -626,6 +643,7 @@ export function openTour(
   }
   function review(panel: HTMLElement) {
     const changed = clips?.rows.filter((r) => !!r.change) ?? [];
+    const noHeads = dst().some(isLamp) ? 0 : changed.filter(row => row.change === 'No lit heads').length;
     const unused = clips?.unused ?? [];
     const unassigned = new Set(result.unassigned);
     const kinds = new Map(dst().map((f) => [f.id, f.kind]));
@@ -648,7 +666,9 @@ export function openTour(
     <p>${result.lostFocus} stored positions removed · ${result.emptyLayers} empty layers</p>
     ${different.length ? `<div class="tr-diff">${button('types', 'CircleHelp', different.length + ' sources changed fixture type', 'Filter sources by changed type', 'box')}<small>Check movement, optics and pixel counts. A different type can lose parts of a look even if it lights up.</small></div>` : ''}
     <div class="tr-line tr-section"><h3>Render check</h3>${button('scan', scan ? 'CircleStop' : 'Play', scan ? 'Stop' : clips ? 'Run again' : 'Run check', 'Compare light output in each cue and playback step', 'box')}</div>
+    ${result.pixels ? '<p id="tr-px-coverage">' + coverage(result.pixels) + ' · Pixel routing</p>' : ''}
     <p id="tr-progress">${scan ? 'Rendering…' : clips ? clips.rows.length + ' looks checked · ' + changed.length + ' changes to review · ' + unused.length + ' fixtures never lit' : 'Sample each look three times. Check for lost light before saving.'}</p>
+    ${noHeads ? `<p id="tr-head-note">This rig has no heads or spots. ${noHeads} ${noHeads === 1 ? 'look still lights' : 'looks still light'} other fixtures without the original beams.</p>` : ''}
     <p class="tr-signal">${icon('Music2', 13)} ${esc(soundtrack)}${music ? ' · sampled from file' : ''}</p>
     ${scan ? '' : button('balance', 'Gauge', 'Balance look', 'Adjust this look on the destination rig', 'box')}
     ${program === source ? '' : '<p>Cue balance edits are in the show. Map files only save fixture assignments.</p>'}
@@ -761,13 +781,18 @@ export function openTour(
       }
     }
   }
+  function previewCue() {
+    const s = before();
+    return selectedStep
+      ? (s.executors?.find((x) => x.slot === selectedStep!.slot)?.steps[selectedStep.step!] ?? s.cues[index])
+      : s.cues[index];
+  }
   function showPreview() {
     firstTarget = indexOfTarget(result, selected);
     const s = before(),
       f = from ? src[selected] : dst()[firstTarget];
-    const cue = selectedStep
-      ? (s.executors?.find((x) => x.slot === selectedStep!.slot)?.steps[selectedStep.step!] ?? s.cues[index])
-      : s.cues[index];
+    const cue = previewCue();
+    if (tab === 'pixels' && result.pixels) pixels.cue(q('settings'), result.pixels, cue);
     q('color').style.background = cueColor(cue);
     field('cue').querySelector('option[value="step"]')?.remove();
     if (selectedStep)
@@ -782,7 +807,7 @@ export function openTour(
         ? 'P' + selectedStep.slot + ' · ' + cue.name
         : f
           ? f.name + ' · ' + address(f)
-          : 'No paired fixture',
+          : result.pixels ? coverage(result.pixels) : 'No paired fixture',
     );
     btn('before').classList.toggle('active', from);
     btn('after').classList.toggle('active', !from);
@@ -790,7 +815,7 @@ export function openTour(
       btn(id).setAttribute('aria-pressed', String(btn(id).classList.contains('active')));
     const camera = field('camera');
     if (strip(s)) camera.value = 'pixels';
-    else if (camera.value === 'pixels' && strip(from ? result.show : source)) camera.value = '5';
+    else if (camera.value === 'pixels' && strip(from ? result.show : source)) camera.value = '0';
   }
   function duration() {
     return selectedStep
@@ -867,7 +892,7 @@ export function openTour(
               : 'Edit ↓'
             : tab === 'rules'
               ? 'Groups ↓'
-              : tab === 'compare'
+              : tab === 'pixels' ? 'Pixels ↓' : tab === 'compare'
                 ? 'Compare ↓'
                 : 'Review ↓',
       );
@@ -917,7 +942,7 @@ export function openTour(
   });
   choose('destination', (v) => {
     try {
-      if (v !== 'file') applyDraft(freshTransfer(source, createShow(v)), v, true, true);
+      if (v !== 'file') applyDraft(freshTransfer(source, template(v)), v, true, true);
     } finally {
       field('destination').value = preset;
     }
@@ -1006,7 +1031,7 @@ export function openTour(
   });
   control('try', () => {
     change(field('text').value);
-    tab = 'match';
+    tab = result.pixels && /^feed /im.test(field('text').value) ? 'pixels' : 'match';
     settings();
     set('response', 'Mapping updated. Inspect the draft or use Undo to restore the previous matches.');
   });
@@ -1038,7 +1063,7 @@ export function openTour(
   control('csv', () =>
     download(
       'Fixture-transfer.csv',
-      tourCsv(source, dest(), links(), transfer.selection),
+      tourCsv(source, dest(), links(), transfer.selection, result.pixels ? result.show.fixtures : undefined),
       'text/csv;charset=utf-8',
     ),
   );
@@ -1076,6 +1101,7 @@ export function openTour(
     'close',
     () => {
       choices.cancel();
+      pixels.cancel();
       monitor.close();
       document.body.style.removeProperty('--tr-scroll');
       resize.disconnect();

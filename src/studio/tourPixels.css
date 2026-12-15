@@ -1,0 +1,68 @@
+.tr-dialog .tr-tabs:has(#tr-pixels:not([hidden])) {
+  padding-inline: 5px;
+}
+.tr-dialog .tr-tabs:has(#tr-pixels:not([hidden])) button {
+  font-size: 11px;
+  padding-inline: 2px;
+}
+#tr-settings .tr-px {
+  display: grid;
+  gap: 11px;
+  grid-template-columns: minmax(0, 1fr);
+  line-height: 1.4;
+}
+#tr-settings .tr-px :is(h3,p,label) { margin: 0; }
+#tr-settings .tr-px h3 { font-size: 15px; }
+.tr-px .tr-line { justify-content: space-between; }
+.tr-px small, .tr-px-note { color: var(--tr-muted); font-size: 11px; }
+.tr-px b, .tr-px small { font-variant-numeric: tabular-nums; }
+.tr-px-summary { display: grid; gap: 5px; }
+.tr-px-summary b, #tr-px-coverage { color: var(--tr-mint); }
+.tr-px-summary meter {
+  width: 100%;
+  height: 9px;
+  background: transparent;
+}
+.tr-px-summary meter::-webkit-meter-bar { border: 0; background: #383b47; }
+.tr-px-summary meter::-webkit-meter-optimum-value { background: var(--tr-mint); }
+.tr-px-summary meter::-moz-meter-bar { background: var(--tr-mint); }
+#tr-settings .tr-px-summary p, #tr-settings .tr-px-warn, #tr-px-state {
+  color: #efc794;
+  font-size: 12px;
+}
+.tr-px-note b { color: #edf1ff; }
+.tr-px-card {
+  border: var(--tr-line);
+  background: #1c1e28;
+  border-radius: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  padding: 10px;
+}
+.tr-px-card b { font-size: 12px; }
+.tr-dialog .tr-px-card select { flex: 1; width: 0; min-width: 0; }
+.tr-px-card button[aria-pressed=true] { background: #38324c; color: #d6c4ff; }
+.tr-px-route {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 6px;
+  font-size: 11px;
+  align-items: center;
+  padding-block: 1px;
+}
+.tr-px-route i { width: 22px; height: 10px; border-radius: 3px; }
+.tr-px-route small { text-align: right; }
+.tr-px-ai, #tr-px-proposal:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+}
+.tr-px-ai { border-top: var(--tr-line); padding-top: 12px; }
+.tr-px-ai textarea { width: 100%; resize: vertical; font-size: 12px; }
+#tr-px-label { white-space: pre-line; color: var(--tr-mint); font-size: 12px; }
+#tr-px-text { font: 11px/1.4 ui-monospace, monospace; }
+#tr-settings .tr-px-ai textarea { min-height: 62px; padding: 7px; }
+#tr-px-ask { color: #d0bdff; }
+#tr-px-state:empty { display: none; }
+#tr-px-try { color: var(--tr-mint); }

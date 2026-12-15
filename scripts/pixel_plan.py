@@ -100,3 +100,54 @@ def suggest_pixels(data, model, complete, model_error):
         result.append(dict(n=int(key[1:]), pattern=pattern, palette=palette, level=int(level),
                            speed=int(speed), detail=int(detail), response=int(response)))
     return {"looks": result}
+
+
+def suggest_feeds(data, model, complete, model_error):
+    """Only disclose anonymous bank codes and counts. Enforce the operator's
+    selection on both sides of the model boundary."""
+    brief = data.get("brief")
+    if (set(data) != {"task", "brief", "inputs", "outputs", "editable"}
+            or not isinstance(brief, str) or not brief.strip() or len(brief) > 1600):
+        raise ValueError("Describe the pixel routing in up to 1,600 characters.")
+    inputs, outputs, editable = data["inputs"], data["outputs"], data["editable"]
+    for fields, stage in ((inputs, "source"), (outputs, "destination")):
+        if not isinstance(fields, dict) or not 1 <= len(fields) <= 12:
+            raise ValueError("Choose up to twelve " + stage + " pixel banks.")
+        for key, row in fields.items():
+            if (not isinstance(key, str) or not SURFACE.fullmatch(key) or "-" not in key
+                    or not isinstance(row, list) or len(row) != 3
+                    or type(row[0]) is not int or not 0 <= row[0] <= 8192
+                    or type(row[1]) is not int or not 0 <= row[1] <= 250000):
+                raise ValueError("Check the pixel bank names and counts.")
+            if stage == "source":
+                if type(row[2]) is not int or not 0 < row[2] <= 100000:
+                    raise ValueError("Choose a programmed input.")
+            elif not isinstance(row[2], str) or row[2] not in (*inputs, "auto", "layers"):
+                raise ValueError("Check the current pixel assignment.")
+    if (not isinstance(editable, list) or not editable or len(editable) > len(outputs)
+            or not all(isinstance(k, str) and k in outputs for k in editable)
+            or len(set(editable)) != len(editable)):
+        raise ValueError("Select destination banks to edit.")
+    choices = [*inputs, "layers", "auto"]
+    schema = {"type": "object", "required": editable, "additionalProperties": False,
+              "properties": {k: {"type": "string", "enum": choices} for k in editable}}
+    reply = complete({
+        "model": model,
+        "messages": [{"role": "system", "content": (
+            "Route programmed pixel looks to physical banks in a visiting lighting rig. "
+            "Return one input ID for each editable destination key. Values are [fixture count, "
+            "active LED count, source look count or current override]. Use auto to follow fixture "
+            "or group mapping. Use layers to bypass pixel patterns and play ordinary cue layers. "
+            "Matrix is the video wall, rim is backline, floor is footlights, wings are side towers. "
+            "Favor the wall on the largest central surface, and use other banks to keep distinct "
+            "supporting feeds. Keep current overrides when the brief does not call for a change. "
+            "Respect specific assignments in the brief. Only return permitted IDs."
+        )}, {"role": "user", "content": json.dumps(data, separators=(",", ":"))}],
+        "response_format": {"type": "json_schema", "json_schema": {
+            "name": "pixel_feeds", "strict": True, "schema": schema}},
+        "temperature": .1, "reasoning_effort": "none", "stream": False, "max_tokens": 80 + 28*len(editable),
+    })
+    if (not isinstance(reply, dict) or set(reply) != set(editable)
+            or any(value not in choices for value in reply.values())):
+        raise model_error("The model returned an unavailable feed or edited a protected bank.")
+    return {"feeds": reply}

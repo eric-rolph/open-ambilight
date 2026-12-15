@@ -36,6 +36,11 @@ export function pixelTitle(target: PixelTarget) {
   return group ? groups[group as StageGroupRole] + (kind === 'matrix' ? ' panels' : ' strips')
     : kind === 'matrix' ? 'Matrix wall' : 'All strips';
 }
+export function feedName(bank: PixelFeed) {
+  if (bank === 'layers') return 'Layers only';
+  if (bank === 'matrix-center') return 'Center wall';
+  return pixelTitle(bank);
+}
 export type PixelLook = {
   target: PixelTarget;
   pattern: PixelPattern;

@@ -23,6 +23,35 @@ def request():
 
 
 class TestPixelPlan(unittest.TestCase):
+    def test_route_proposal(self):
+        data = dict(task="pixel_feeds", inputs={"matrix-center": [128, 8192, 32]},
+                    outputs={"strip-center": [1, 120, "auto"], "strip-rim": [2, 80, "layers"]},
+                    editable=["strip-center"], brief="Put the wall on center.")
+        complete = Mock(return_value={"strip-center": "matrix-center"})
+        result = ai.direct(data, complete=complete, override="local")
+        self.assertEqual(result, {"feeds": complete.return_value})
+        sent = complete.call_args.args[0]
+        schema = sent["response_format"]["json_schema"]["schema"]
+        self.assertEqual(list(schema["properties"]), ["strip-center"])
+        self.assertEqual(schema["properties"]["strip-center"]["enum"], ["matrix-center", "layers", "auto"])
+        for bad in ({"strip-center": "auto", "strip-rim": "auto"}, {}, {"strip-center": "matrix-floor"},
+                    {"strip-center": ["matrix-center"]}, {"strip-center": "auto\\nreset"}):
+            with self.subTest(bad=bad), self.assertRaises(ai.ModelError):
+                ai.direct(data, complete=lambda _: bad, override="local")
+
+    def test_route_request_scope(self):
+        data = dict(task="pixel_feeds", inputs={"matrix-center": [0, 0, 32]},
+                    outputs={"strip-center": [1, 120, "auto"]}, editable=["strip-center"], brief="Restore")
+        complete = Mock()
+        for invalid in (dict(fixtures=["private"]), dict(brief=" "), dict(editable=[]),
+                        dict(editable=["strip-center"]*2), dict(editable=["strip-rim"]),
+                        dict(inputs={"matrix": [1, 8, 2]}), dict(inputs={"matrix-center": [1, 8, 0]}),
+                        dict(outputs={"strip-center": [True, 8, "auto"]}),
+                        dict(outputs={"strip-center": [1, 8, "strip-floor"]})):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                ai.direct({**data, **invalid}, complete=complete, override="local")
+        complete.assert_not_called()
+
     def test_complete(self):
         row = "orbit source 77 -50 3 65"
         complete = Mock(return_value={"c2": row})

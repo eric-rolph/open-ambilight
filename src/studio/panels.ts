@@ -1,4 +1,6 @@
 import { markable } from './marks';
+import { feedName, physicalBank } from './pixelLook';
+import { sourceFeeds } from './tourPixels';
 import { hasRates, rateAxes, motorTargets, type MotorRates } from './fixtureRates';
 import { beamInspector } from './beamInspector';
 import { colorInspector, colorStyle } from './arcLayers';
@@ -166,7 +168,20 @@ export function motorTiming(f: Fixture, fixtures: Fixture[]) {
     <div class="pair">${btn('motorClear', 'RotateCcw', 'Clear measurements', 'Clear measurements', 'box') + btn('motorApply', 'Check', 'Apply timing', 'Apply timing', 'primary')}</div>`;
 }
 
-export function fixturePanel(f: Fixture, c: Cue) {
+function pixelSelector(f: Fixture, show?: Show) {
+  const bank = physicalBank(f);
+  if (!bank || !show) return '';
+  const inputs = sourceFeeds(show).filter(x => x.looks || f.pixelFeed === x.bank);
+  if (!inputs.length && !f.pixelFeed) return '';
+  const values = {
+    auto: 'Follow group · ' + feedName(bank),
+    layers: 'Layers only',
+    ...Object.fromEntries(inputs.map(x => [x.bank,feedName(x.bank)])),
+  };
+  return field('Pixel feed',select('fixture.pixelFeed',values,f.pixelFeed ?? 'auto','Pixel feed for all cues'));
+}
+
+export function fixturePanel(f: Fixture, c: Cue, show?: Show) {
   const aim = Object.hasOwn(c.focus, f.id) ? c.focus[f.id] : f;
   const axes = rateAxes(f);
   const beam = f.kind === 'moving_head' || f.kind === 'spot';
@@ -176,6 +191,7 @@ export function fixturePanel(f: Fixture, c: Cue) {
     <div class="props">
       <div class="heading">${input('fixture.name', f.name, 'Fixture name')}</div>
       <div class="pair">${field('Type', select('fixture.kind', kinds, f.kind, 'Fixture type'))}${field('Group', select('fixture.group', groups, f.group, 'Fixture group'))}</div>
+      ${pixelSelector(f,show)}
       <div class="trio">${fieldN('x', 'Left') + fieldN('y', 'Top') + fieldN('depth', 'Depth')}</div>
       ${beam ? '' : `<div class="trio">${fieldN('width', 'Width', 0.001) + fieldN('height', 'Height', 0.001) + fieldN('rotation', 'Rotate °', -180, 180, 1)}</div>`}
       ${f.kind === 'strip' && !f.personality ? field('Strip optics', select('fixture.optic', { none: 'Pixels only', batten: 'Tilting batten', hybrid: 'Hybrid panel' }, f.optic ?? 'none', 'Strip optics')) : ''}

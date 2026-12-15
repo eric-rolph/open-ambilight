@@ -6,7 +6,7 @@ import type { LightScope } from './lightDirection';
 import type { Show } from './model';
 import { ensembleTracks, linkPixels, pixelSteps, pixelSurfaces, readPixels, scoredPixels } from './pixelCommands';
 import { directPixels, initialPixels, pixelFields, type PixelField } from './pixelDirection';
-import { paintPixels, patterns, pixelBrush, pixelKind, pixelLabels, pixelOn, pixelRanges,
+import { paintPixels, patterns, physicalBank, pixelInput, pixelBrush, pixelKind, pixelLabels, pixelOn, pixelRanges,
   pixelTargets, pixelTitle, type PixelLook, type PixelPattern, type PixelTarget } from './pixelLook';
 import { dialog, icon, opts } from './ui';
 
@@ -171,6 +171,13 @@ export function setupPixels(launcher: boolean, host: Host) {
     const overlap = base(kind) ? rows.filter(k => pixelKind(k) === kind && pixelOn(cue,k)) : [];
     el('hint').textContent = inherited ? 'Follows ' + label(pixelKind(kind)) + '. Editing creates a separate look.'
       : overlap.length ? 'Group looks take priority on ' + overlap.map(label).join(' and ') + '.' : '';
+    const routed = new Set<string>();
+    for (const f of show.fixtures) {
+      if (!f.enabled || !f.pixelFeed) continue;
+      const feed = pixelInput(f), bank = physicalBank(f);
+      if (feed && bank && (kind === feed || kind === pixelKind(feed))) routed.add(pixelTitle(bank));
+    }
+    if (routed.size) el('hint').prepend('Routed to ' + [...routed].join(', ') + '. ');
     el('target').textContent = scope.label + (scope.ids.length > 1 ?
       ' · ' + active.length + ' editable · showing cue ' + (first + 1) : active.length ? '' : ' · locked');
     color.value = p.palette;

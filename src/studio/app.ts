@@ -175,7 +175,7 @@ import { type Launch, launchDelay, CueMonitor } from './desk';
 import * as menus from './menus';
 import { festivalNightfall } from '../walls/rig';
 import { counterpoint, threeVoices } from './counterpoint';
-import { hasMatrix } from './pixelLook';
+import { hasMatrix, isPixelBank, physicalBank } from './pixelLook';
 import { DemoWall, demoTrack } from '../walls/demo';
 
 const root = byId('studio');
@@ -279,7 +279,9 @@ const nightfallMixes = ['concert', 'base', 'stems', 'counterpoint', 'voices'];
 const mix = nightfallExample && nightfallMixes.includes(options.get('mix') ?? '')
   ? options.get('mix') : undefined;
 const festivalMix = mix === 'counterpoint' || mix === 'voices';
-const saveName = nightfallExample ? 'nightfall-extended' + (mix ? '-' + mix : '')
+const transferStudy = festivalMix && options.get('panel') === 'transfer';
+// Keep rigs applied in the guided transfer separate from the song editor.
+const saveName = nightfallExample ? 'nightfall-extended' + (mix ? '-' + mix : '') + (transferStudy ? '-transfer' : '')
   : originalExample ? 'nightfall' : exampleType;
 const home = example ? undefined : homeProject(
   exampleType, options.has('reopen') || location.hash === '#director',
@@ -746,7 +748,7 @@ function replaceRig(list: Fixture[], venue: Venue = s.venue) {
 }
 function lockRig() {
   const inputs =
-    'input[data-key$=".dmxUniverse"], input[data-key$=".dmxChannel"], input[data-key$=".ledCount"], select[data-key$=".profile"], select[data-key="fixture.kind"]';
+    'input[data-key$=".dmxUniverse"], input[data-key$=".dmxChannel"], input[data-key$=".ledCount"], select[data-key$=".profile"], select[data-key="fixture.kind"], select[data-key="fixture.pixelFeed"]';
   document.querySelectorAll<HTMLInputElement>(inputs).forEach((el) => (el.disabled = locked()));
 }
 function header() {
@@ -820,7 +822,7 @@ function inspectors() {
     left.innerHTML = panel.layers(cue(), f ? -1 : layerIndex) + panel.rigPanel(s, selected, opened, rigQuery);
     left.scrollTop = top;
     right.innerHTML = f
-      ? panel.fixturePanel(f, cue())
+      ? panel.fixturePanel(f, cue(), s)
       : panel.layerPanel(active(), layerIndex, cue(), s.library, s.fixtures);
   } else if (mode === 'live') {
     const { left, right } = panel.live(s, current, solo, launch, looks);
@@ -1541,7 +1543,9 @@ function send() {
 
 function fixtureChange(f: Fixture, k: string, v: unknown) {
   if (k === 'rotation' && f.optic === 'batten') notLive();
-  if (['profile', 'kind', 'ledCount', 'dmxUniverse', 'dmxChannel', 'optic'].includes(k)) notLive();
+  if (['profile', 'kind', 'ledCount', 'dmxUniverse', 'dmxChannel', 'optic', 'pixelFeed'].includes(k)) notLive();
+  if (k === 'pixelFeed' && v !== 'auto' && v !== 'layers' && !isPixelBank(v))
+    throw Error('Choose a pixel feed from this show.');
   if (f.personality && ['kind', 'profile', 'ledCount', 'optic'].includes(k))
     throw Error('Edit the fixture mode or revert to a generic profile first.');
   const next = { ...f, [k]: v };
@@ -1558,6 +1562,7 @@ function fixtureChange(f: Fixture, k: string, v: unknown) {
   }
   Object.assign(f, next);
   if (!next.optic) delete f.optic;
+  if (!physicalBank(f) || (k === 'pixelFeed' && v === 'auto')) delete f.pixelFeed;
 }
 function update(el: HTMLInputElement, final: boolean) {
   if (deskInput.active) return;
@@ -4714,7 +4719,7 @@ else if (arcExample && !autoBenchmark) {
   render();
   const requested = Number(options.get('cue')) - 1;
   safe(() => editProduction('balance', Number.isInteger(requested) && s.cues[requested] ? requested : 16));
-} else if (tourExample && !autoBenchmark) {
+} else if ((tourExample || transferStudy) && !autoBenchmark) {
   render();
   safe(() => editProduction('tour'));
 } else if (stackExample && !autoBenchmark) {

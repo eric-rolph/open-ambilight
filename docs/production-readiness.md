@@ -12,7 +12,14 @@ On 14 December 2026, the [Counterpoint](show-assistant.md#pixel-design) mix ran 
 
 The [Three Voices](show-assistant.md#edit-several-surfaces-together) run added separate tracks on the 768 backline and 256 ambient LEDs. All 96 cue and surface settings matched the editable rehearsal draft. On the same 7,309-frame exercise the 99th percentile was 6.25 ms, with no computation overruns, missing cues, dark-state errors, position errors or decoded mismatches. A separate test changed just the backline, compared all 400 fixtures and removed the override. The encoded output returned to the original bytes.
 
-Reproduce with `scripts/rehearse_rig.ts` on the exported show and `scripts/check_wire.py` on its capture. The clock and packet transport are simulated. These timings exclude browser graphics, real network delivery, fixture processing and optical response. An M1 frame rate, calibrated wall appearance and live failover still need independent measurement.
+The [pixel transfer exercise](rig-transfer.md#route-the-pixel-score) used shows exported through the browser after saving and reopening each rig map. Both ran 7,309 frames at 40 Hz. Both runs completed with no missing cues, never-lit fixtures, computation overruns, dark-state errors, position errors or decoded mismatches. Each fault exercise deliberately dropped 93 frames.
+
+| Destination | Programmed looks routed | Universes | 99th percentile computation | Visual differences flagged in Review |
+| --- | --- | --- | --- | --- |
+| Arena · 48 fixtures | 96 of 96 after recovery | 8 | 2.53 ms | 0 threshold changes. The wall projects onto 64 center LEDs. |
+| Single 120-LED strip | 32 of 96 | 1 | 1.76 ms | 31 cues lose the moving beams. All 32 cues light the strip. |
+
+Reproduce with `scripts/smoke_tour_pixels.py` against the built site, `scripts/rehearse_rig.ts` on the exported shows and `scripts/check_wire.py` on their captures. Set `STUDIO_SAMPLE_DIR` to retain the browser exports. The clock and packet transport are simulated. These timings exclude browser graphics, real network delivery, fixture processing and optical response. An M1 frame rate, calibrated wall appearance and live failover still need independent measurement.
 
 ## Working from the same show
 

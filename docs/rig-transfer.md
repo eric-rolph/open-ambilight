@@ -29,6 +29,20 @@ In the demo, **Capability + Backline** keeps all 88 source movers, assigns 400 f
 
 With a running local model, choose **Recommend with AI**. Try “Keep the moving heads and use the full stage. Preserve quiet looks.” The companion receives your brief and the measurement table, including the match method and donor group. It can select only a measured map. Choosing **Try this map** puts the commands in the editor. Adjust any assignment, undo, or change the command text. For a fresh comparison from the original map, undo before trying another.
 
+## Route the pixel score
+
+[Rehearse Nightfall on the Arena rig](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=voices&panel=transfer&at=31). This opens **Show → Rig transfer → Pixels** at cue 7, *Open water*. The guided example saves its own local project, separate from the Three Voices editor. The source stays untouched while you audition the draft.
+
+1. Compare **Original** and **New rig**. The 400-fixture version has a wall, backline strips and ambient strips. Each has 32 programmed looks. The Arena starts with the ambient pattern on two banks and no wall. The meter reads **64 of 96**.
+2. Choose **Recover missing tracks**. Look for *Chevrons* on the 64 center LEDs, *Orbit* on the backline and *Ripple* on the ambient strips. Recovery uses spare or duplicate outputs, leaves at least one route for each playing feed, and skips pinned banks, locked banks and explicit feed choices. **Undo** restores the draft.
+3. Choose **Single strip · 120 pixels**. Select **Ambient strips** to play the ripple instead of the wall. Choose **Automatic** to return to the fixture match. One receiver can play one feed at a time. The other 64 looks stay in the show for a later assignment. A strip samples a line through a two-dimensional pattern. Expect different detail and motion.
+4. Run **Review rig**. Coverage counts programmed cue and playback looks with an enabled destination. A routed look can still be dark because of its level, the master, a group fader or the content of the pattern. Review samples actual RGB separately. A strip cannot reproduce moving beams.
+5. Save the map and export the show. After **Apply rig**, select a fixture in Design and use **Pixel feed** to change its assignment across the song. **Follow group** uses its physical type and group. The [pixel editor](show-assistant.md#pixel-design) edits the source pattern and identifies redirected outputs. Songs on the same physical patch can use different feeds.
+
+**Automatic** follows individual matches or the selected group policy. A group receiving incompatible feeds uses ordinary layers until you choose a feed. A manual choice takes priority for the whole bank, including spare fixtures. **Layers only** bypasses pixel patterns. Fixture CSV stores each explicit feed. The transfer CSV shows the resolved input on both sides.
+
+In the local launcher, lock the backline and ambient banks, then type “Put the wall on the center stage strips” under **Direct pixel routing**. Choose **Draft routes with AI**. The selected model receives the brief, bank identifiers, fixture and LED counts, programmed look counts, current overrides and editable bank list. Review the proposed path, edit its command if needed, then choose **Try routes**. Locks apply to this routing assistant and recovery during the draft. Manual edits remain available. The public site provides recovery and manual controls.
+
 ## Match your own plot
 
 Pick a destination template or choose **Open rig** for a Studio show, a [rig or whole production package](production-exchange.md), a saved map, a Studio fixture CSV or an MVR file. CSV uses the source venue dimensions. [MVR import checks](production-exchange.md#mvr-import-checks) run before a destination replaces the current transfer draft. Fix unmapped profiles, broken transforms and overlapping addresses in the source file. External GDTF fixtures start disabled. Verify modes, orientation and scenery before mapping cues.
@@ -71,7 +85,9 @@ Use **Groups** to redirect or skip a section. Pins take priority. Select a sourc
 | `clone 2-4 to 8-10` | Pair the fixtures in order. |
 | `skip 1-3`, `release 1-3` | Skip the sources or release their overrides. |
 | `fill all from truss` | Fill remaining destinations from Overhead after earlier assignments. |
-| `clear overrides` | Remove pins, skips and group routes while keeping the match method. |
+| `feed strip-center from matrix-center` | Send the center wall score to all center strips. |
+| `feed strip-center from layers`, `feed strip-center from auto` | Bypass patterns or restore automatic matching. |
+| `clear overrides` | Remove pins, skips, group routes and pixel feeds while keeping the match method. |
 
 With the Windows launcher and local model, enter “Match by capability then fill all from backline” in **AI mapping**. **Draft with AI** uses your brief, fixture counts, groups and match mode. Check the returned commands before choosing **Try edits**.
 
