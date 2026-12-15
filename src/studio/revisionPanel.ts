@@ -52,6 +52,7 @@ const caption: Record<keyof Revision, string> = {
   spread: 'Spread',
   amount: 'Audio amount',
   zoom: 'Zoom',
+  focusDistance: 'Lens focus',
   iris: 'Iris diameter',
   frost: 'Frost diffusion',
   gobo: 'Gobo',

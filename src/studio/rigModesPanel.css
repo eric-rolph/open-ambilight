@@ -1,0 +1,231 @@
+#dialog.rm-dialog {
+  width: min(930px, 96vw);
+  max-width: none;
+  max-height: 94dvh;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  background: #191b25;
+  --rim: #373945;
+  --pad: 22px;
+  &[open] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: hidden;
+  }
+  & .bar {
+    padding-inline: var(--pad);
+    border-bottom: 1px solid var(--rim);
+    height: 48px;
+  }
+  & section {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    padding: 0;
+    gap: 0;
+    min-width: 0;
+  }
+  & :is(button, a, select):focus-visible {
+    outline: 2px solid #82efde;
+    outline-offset: -1px;
+  }
+  & :is(.rm-top, .rm-foot, .rm-count, .rm-presets) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 9px;
+    flex-wrap: wrap;
+  }
+  & :is(.rm-top, .rm-foot) {
+    padding: 12px var(--pad);
+    background: #1f212d;
+    color: #afb5cb;
+    font-size: 12px;
+  }
+  & .rm-top strong {
+    margin-left: 6px;
+    color: #e6e8f1;
+    font-weight: 550;
+  }
+  & .rm-presets {
+    padding: 3px;
+    border-radius: 7px;
+    gap: 2px;
+    background: #10111a;
+  }
+  & .rm-presets button {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+  & .rm-presets button[aria-pressed='true'] {
+    background: #414054;
+    color: #e6dcff;
+  }
+  & #rm-scroll {
+    min-width: 0;
+    overflow: auto;
+    padding: 15px var(--pad);
+  }
+  & #rm-summary {
+    margin-bottom: 20px;
+  }
+  & .rm-count {
+    font-size: 12px;
+    color: #c5ccdb;
+    line-height: 1.4;
+  }
+  & .rm-count strong {
+    font-size: 20px;
+    color: #fff;
+    letter-spacing: -0.35px;
+    font-weight: 590;
+  }
+  & .rm-count b {
+    color: #8de8d5;
+    font-weight: 500;
+  }
+  & .rm-strip {
+    display: flex;
+    gap: 2px;
+    margin: 9px 0;
+    height: 12px;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  & .rm-row {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 1.12fr minmax(245px, 2.05fr) 0.9fr 1.12fr;
+    column-gap: 14px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--rim);
+  }
+  & .rm-row small {
+    display: block;
+    color: #bbc0d1;
+    font-size: 11.5px;
+    line-height: 1.4;
+    margin-top: 3px;
+  }
+  & .rm-row strong {
+    font-weight: 540;
+  }
+  & .rm-label {
+    padding-left: 11px;
+    border-left: 3px solid var(--bank);
+  }
+  & .rm-manual a {
+    color: #e3e6f1;
+    text-decoration: none;
+  }
+  & .rm-manual a:hover {
+    color: #a5f0eb;
+    text-decoration: underline;
+  }
+  & select {
+    display: block;
+    background: #292c3a;
+    color: #e3deff;
+    width: 100%;
+    max-width: 235px;
+    padding: 3px 6px;
+    margin-top: 4px;
+    font-size: 12px;
+    min-height: 26px;
+  }
+  & .rm-head {
+    padding-top: 0;
+    color: #a9afc8;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.65px;
+  }
+  & details {
+    font-size: 12px;
+    line-height: 1.55;
+    color: #c3c8dd;
+    margin-top: 15px;
+  }
+  & summary {
+    cursor: pointer;
+    color: #c9b9fa;
+  }
+  & .rm-aim {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 14px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  & .rm-aim input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    accent-color: #b4a0ef;
+  }
+  & .rm-aim small {
+    color: #bdc2d3;
+    font-size: 12px;
+    margin-left: 5px;
+  }
+  & #rm-error {
+    color: #ffbba7;
+  }
+  & .rm-foot {
+    border-top: 1px solid var(--rim);
+    justify-content: flex-start;
+  }
+  & .rm-foot button {
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  & .rm-foot span {
+    margin-inline: auto;
+  }
+  & #rm-changes.rm-repatch {
+    display: block;
+    color: #ffd095;
+  }
+  @media (max-width: 760px) {
+    --pad: 14px;
+    & .rm-foot span {
+      display: none;
+    }
+    & #rm-changes.rm-repatch {
+      order: -1;
+      flex-basis: 100%;
+    }
+    & .rm-row {
+      grid-template-columns: 1fr 1.4fr;
+      gap: 8px 10px;
+    }
+    & .rm-row > div {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    & .rm-head {
+      display: none;
+    }
+    & .rm-manual {
+      grid-row: 1/3;
+      grid-column: 2;
+      align-self: start;
+    }
+    & .rm-row > div:last-child {
+      grid-column: 2;
+      grid-row: 3;
+    }
+    & .rm-row > div:nth-child(3) {
+      grid-row: 3;
+    }
+    & .rm-top {
+      padding-block: 7px;
+    }
+    & .rm-foot button {
+      padding: 6px;
+    }
+    & #rm-summary {
+      margin-bottom: 6px;
+    }
+  }
+}

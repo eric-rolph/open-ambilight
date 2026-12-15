@@ -89,13 +89,15 @@ export function music(a: StudioAudio) {
     `<p>${esc(a.inputStatus)} · ${a.playing ? 'Running' : 'Paused'}</p>
     <h3>Demo shows</h3>
     <div class="concert-choices">
-    ${item('concert:nightfall', 'Disc3', 'Nightfall', 'Extended mix · 3:02')}
+    ${item('concert:touring', 'Disc3', 'Nightfall · Touring', '400 profiled units · 3:02')}
+    ${item('concert:nightfall', 'Disc3', 'Nightfall', 'Extended mix and saved edits · 3:02')}
     ${item('concert:who-else', 'Disc3', 'Who Else Did You Tell', 'Eric Rolph · 3:27')}
     </div>
     ${a.recordingHash ? `<h3>Compare Nightfall lighting</h3>
     <div class="concert-mixes">
     ${item('concert:voices', 'Layers', 'Three Voices', 'Wall, backline and ambient strips · 32 cues')}
     ${item('concert:redrocks', 'Eye', 'Red Rocks', 'Editable touring plot · 70 audience rows')}
+    ${item('concert:generic', 'Cable', 'Generic rig', 'Original Red Rocks patch · 58 universes')}
     ${item('concert:counterpoint', 'Grid3x3', 'Counterpoint', 'Festival rig · 32 editable LED wall cues')}
     ${item('concert:stems', 'Sparkles', 'Stem mix', 'Separated instruments and eight-bar lookahead')}
     ${item('concert:concert', 'AudioLines', 'Encore', 'Trading beams and bass accents')}
@@ -328,7 +330,7 @@ export function output(o: StripOptions, dmx: boolean, connected: string, busy: b
       ? `${field('Local DMX bridge', input('out.bridgeUrl', o.bridgeUrl, 'Local bridge URL'))}
     ${plan
       ? '<p>Start the local bridge with <code>--studio-dmx --studio-routes routes.json</code>. Both copies must match. The plan carries lighting only.</p>'
-      : `<p>Start the updated bridge with <code>--studio-dmx</code> and a configured <code>--artnet-ip</code> or <code>--sacn-ip</code>. U1 maps to the starting universe on that output.</p>
+      : `<p>Start the local bridge with <code>--studio-dmx</code> and a configured <code>--artnet-ip</code> or <code>--sacn-ip</code>. U1 maps to the starting network universe. ENTTEC DMX USB Pro 70304 uses <code>--dmx-usb-pro</code> with one selected universe.</p>
     <p>Manual fog or haze is optional on the local bridge. It needs a separate reserved universe. Reopen Live output for the operator panel. <a href="https://github.com/eric-rolph/open-ambilight/blob/main/STUDIO.md#output-paths" target="_blank" rel="noopener">Setup & limits ↗</a></p>`}
     <p>Generic head channels are pan coarse/fine, tilt coarse/fine, dimmer, red, green and blue. Verify personality, movement and addresses before sending.</p>
     ${err ? `<p class="warn">${esc(err)}</p>` : ''}`
@@ -343,7 +345,7 @@ export function output(o: StripOptions, dmx: boolean, connected: string, busy: b
     <p>The rig is sampled in fixture order across your physical strip. Choose a matching desktop template for one-to-one pixel control.</p>`;
   open(
     'Output routing',
-    `${field('Destination', select('device', { 'webhid-msi': 'MSI ARGB · WebHID', 'webhid-asus': 'ASUS Aura · WebHID', serial: 'USB strip · Serial', wled: 'WLED · Wi-Fi', bridge: 'Strip bridge · RGB stream', dmx: 'Patched DMX · Art-Net / sACN' }, dmx ? 'dmx' : o.backend, 'Destination'))}
+    `${field('Destination', select('device', { 'webhid-msi': 'MSI ARGB · WebHID', 'webhid-asus': 'ASUS Aura · WebHID', serial: 'USB strip · Serial', wled: 'WLED · Wi-Fi', bridge: 'Strip bridge · RGB stream', dmx: 'Patched DMX · Art-Net / sACN / USB Pro' }, dmx ? 'dmx' : o.backend, 'Destination'))}
     ${dmx ? routing : ''}${settings}${unavailable ? '' : `<div class="end">${btn('connect', 'Power', busy ? 'Connecting…' : 'Connect & send', 'Connect & send', 'primary', busy || (dmx && err) ? 'disabled' : '')}</div>`}
     ${!dmx ? routing : ''}
     ${isLauncher() ? item('consoleOptions', 'Radio', 'Preview an external console', 'Read-only · Art-Net or sACN unicast') : ''}`,

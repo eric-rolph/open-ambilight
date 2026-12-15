@@ -182,6 +182,7 @@ export type Revision = Partial<
     | 'spread'
     | 'amount'
     | 'zoom'
+    | 'focusDistance'
     | 'iris'
     | 'frost'
     | 'gobo'
@@ -200,6 +201,7 @@ const numbers = {
   spread: [0, 1],
   amount: [0, 1],
   zoom: [2, 60],
+  focusDistance: [0, 1],
   iris: [0, 1],
   frost: [0, 1],
   fade: [0, 120],
@@ -357,7 +359,7 @@ export function parseRevision(text: string, layer: Layer): Revision {
   if (/\b(?:not|except|without|don't|avoid|never|unless|exclude)\b/.test(raw))
     throw Error('Choose the scope below, then describe the changes in positive terms.');
   if (
-    /\b(?:intensity|level|travel|spread|amount|phase|speed|fade|zoom|iris|frost|diffusion)\s*(?:(?:to|at|of)\s*)?-\s*\d/.test(
+    /\b(?:intensity|level|travel|spread|amount|phase|speed|fade|zoom|lens focus|focus distance|iris|frost|diffusion)\s*(?:(?:to|at|of)\s*)?-\s*\d/.test(
       raw,
     )
   )
@@ -418,6 +420,7 @@ export function parseRevision(text: string, layer: Layer): Revision {
     ['phase', 'phase'],
     ['travel', 'travel'],
     ['zoom|lens|beam angle', 'zoom'],
+    ['lens focus|focus distance', 'focusDistance'],
     ['iris', 'iris'],
     ['frost|diffusion', 'frost'],
     ['fade|crossfade', 'fade'],
@@ -433,7 +436,7 @@ export function parseRevision(text: string, layer: Layer): Revision {
     );
     if (m) {
       const value = Number(m[1]);
-      const percentage = m[2] || ((key === 'iris' || key === 'frost') && value > 1);
+      const percentage = m[2] || ((key === 'iris' || key === 'frost' || key === 'focusDistance') && value > 1);
       edit[key] = value / (percentage ? 100 : 1);
     }
   }

@@ -177,7 +177,7 @@ import * as panel from './panels';
 import { arrangeToMusic } from './phrases';
 import { type Launch, launchDelay, CueMonitor } from './desk';
 import * as menus from './menus';
-import { festivalNightfall } from '../walls/rig';
+import { productionNightfall, releaseSampleWheels } from './nightfallRig';
 import { counterpoint, threeVoices } from './counterpoint';
 import { hasMatrix, isPixelBank, physicalBank } from './pixelLook';
 import { DemoWall, demoTrack } from '../walls/demo';
@@ -284,10 +284,10 @@ const example = isStudy(exampleType) || isVenueStudy(exampleType) || festival ||
 const autoBenchmark = festival && !concertExample && options.get('bench') === '1';
 // Give the new arrangement its own save. The original link in the menu
 // still opens any edits made under the former Nightfall storage key.
-const nightfallMixes = ['concert', 'base', 'stems', 'counterpoint', 'voices','redrocks'];
+const nightfallMixes = ['concert', 'base', 'stems', 'counterpoint', 'voices','redrocks','touring','generic'];
 const mix = nightfallExample && nightfallMixes.includes(options.get('mix') ?? '')
   ? options.get('mix') : undefined;
-const festivalMix = mix === 'counterpoint' || mix === 'voices' || mix === 'redrocks';
+const festivalMix = mix === 'counterpoint' || mix === 'voices' || mix === 'redrocks' || mix === 'touring' || (nightfallExample && !mix);
 const transferStudy = festivalMix && options.get('panel') === 'transfer';
 const outputStudy = mix === 'voices' && options.get('panel') === 'output';
 // Keep rigs applied in the guided transfer separate from the song editor.
@@ -331,10 +331,12 @@ function boot(study = false) {
   }
   if (concertExample) return whoElseShow();
   if (trackingExample) return trackingStudy(nightfallAtRedRocks());
-  if (productionExample) return nightfallAtRedRocks();
+  if (productionExample) return productionNightfall(false, 'redrocks');
   if (mix === 'counterpoint') return counterpoint();
   if (mix === 'voices') return threeVoices();
-  if (mix === 'redrocks') return nightfallAtRedRocks();
+  if (mix === 'redrocks') return productionNightfall(false, 'redrocks');
+  if (mix === 'generic') return nightfallAtRedRocks();
+  if (mix === 'touring' || (nightfallExample && !mix)) return productionNightfall();
   if (nightfallExample) return nightfallRecordingShow(
     'amphitheatre', mix === 'base' ? 'off' : 'concert', !mix || mix === 'stems',
   );
@@ -455,7 +457,7 @@ function boot(study = false) {
     }
     return validateShow(rig);
   }
-  return example ? validateShow(JSON.parse(storm)) : festivalNightfall();
+  return example ? validateShow(JSON.parse(storm)) : productionNightfall();
 }
 const history = new History(boot(), projectKey);
 let s = history.show;
@@ -497,7 +499,8 @@ function attachNightfall(playing: boolean) {
   const deck = audio;
   void deck.startRecording({
     url: recordingUrl, title: mix === 'counterpoint' ? 'Nightfall · Counterpoint' :
-      mix === 'voices' ? 'Nightfall · Three Voices' : mix === 'redrocks' ? 'Nightfall · Red Rocks' : 'Nightfall', duration: recordingLength,
+      mix === 'voices' ? 'Nightfall · Three Voices' : mix === 'redrocks' ? 'Nightfall · Red Rocks' :
+      mix === 'touring' ? 'Nightfall · Touring' : 'Nightfall', duration: recordingLength,
     ...grid, sha256: recordingHash,
     playing, peaks: recordingPeaks(), analysis: recordingAnalysis,
   }).then(ready => {
@@ -1412,6 +1415,9 @@ async function changeSource(source: StudioSource | 'nightfall', v?: File | strin
   if (reattached) {
     restoreSongGrid(s, audio);
   } else {
+    const released = !locked() && releaseSampleWheels(s);
+    if (released && confirm('Remove Nightfall’s demo wheel cues for the new music? Keeping the original wheel timings can prevent Show Director from replacing the score. Undo restores the previous cues.'))
+      s.cues = released;
     delete s.beatOffset;
     delete s.beatSha256;
     if (
@@ -1613,7 +1619,7 @@ function update(el: HTMLInputElement, final: boolean) {
         '--pct',
         ((value - Number(el.min)) * 100) / (Number(el.max) - Number(el.min)) + '%',
       );
-      if (k === 'iris' || k === 'frost') refreshBeam(el, k, value);
+      if (k === 'iris' || k === 'frost' || k === 'focusDistance') refreshBeam(el, k, value);
       const unit = el.dataset.unit;
       el.parentElement!.querySelector('output')!.textContent =
         String(unit === '%' ? Math.round(value * 100) : +value.toFixed(2)) + unit;
@@ -2068,6 +2074,7 @@ function assistantStage(now: number, t: number) {
 }
 function editProduction(
   task:
+    | 'rigModes'
     | 'equipment'
     | 'projection'
     | 'arc'
@@ -2097,7 +2104,7 @@ function editProduction(
   if (auditionPlan) return;
   const source = director;
   if (
-    (task === 'tour' || task === 'equipment' || task === 'projection' ||
+    (task === 'tour' || task === 'rigModes' || task === 'equipment' || task === 'projection' ||
       (task === 'motion' || task === 'paths') ||
       task === 'arc' ||
       task === 'sync' ||
@@ -2156,7 +2163,7 @@ function editProduction(
   const at = source?.seconds ?? trackTime();
   const apply = (next: Show, whole = false) => {
     notLive();
-    if ((task === 'equipment'||task==='projection') && history.changedElsewhere)
+    if ((task === 'equipment'||task==='projection'||task==='rigModes') && history.changedElsewhere)
       throw Error('Another tab changed the saved show. Reload Studio before applying.');
     if (
       chase ||
@@ -2183,12 +2190,12 @@ function editProduction(
     current = cueAt(s.cues, trackTime());
     layerIndex = 0;
     selected = '';
-    if (task === 'packages' || task === 'patchStudio' || task === 'tour') {
+    if (task === 'packages' || task === 'patchStudio' || task === 'rigModes' || task === 'tour') {
       stopMidi();
       looks.release(true);
       opened.clear();
     }
-    switchMode(task === 'patchStudio' ? 'patch' : 'design');
+    switchMode(task === 'patchStudio' || task === 'rigModes' ? 'patch' : 'design');
     commit(true, true);
     if (task==='equipment' || task==='projection') {
       if (history.saved) toast(task==='equipment'?'Production updated · Undo restores the previous show':'Virtual projectors saved · Simulation only');
@@ -2212,7 +2219,7 @@ function editProduction(
                   ? 'Focus paths applied · Undo restores the previous movement'
                 : task === 'motion'
                   ? 'Choreography saved · Undo restores the previous score'
-                  : task === 'patchStudio'
+                  : task === 'patchStudio' || task === 'rigModes'
                     ? 'Patch applied · Review before connecting. Undo restores the original rig.'
                     : task === 'balance'
                       ? 'Cue balance saved · Undo restores the previous looks'
@@ -2229,6 +2236,14 @@ function editProduction(
                               : 'Package imported · review the patch before connecting',
       );
   };
+  if (task==='rigModes') {
+    if (audio.seekable) audio.pause();
+    return import('./rigModesPanel').then(({openRigModes})=>{
+      if (dialog.open || stamp!==JSON.stringify(s) || director!==source || locked())
+        throw Error('Reopen Touring modes on the current show.');
+      openRigModes(base,next=>apply(next));
+    });
+  }
   if (task==='equipment' || task==='projection'){
     if (audio.seekable) audio.pause();
     const check=()=>{ if (stamp!==JSON.stringify(s)||director!==source||dialog.open) throw Error('Reopen the editor on the current show.'); };
@@ -3021,6 +3036,7 @@ async function act(action: string) {
       'changes',
       'circuits',
       'coverage',
+      'rigModes',
       'equipment',
       'projection',
       'patchStudio',
@@ -3247,6 +3263,7 @@ async function act(action: string) {
     case 'fx':
       return editProduction('fx', v ? i : undefined);
     case 'patchStudio':
+    case 'rigModes':
     case 'balance':
     case 'tour':
     case 'lyrics':
@@ -3790,7 +3807,13 @@ async function act(action: string) {
       const cues = keep ? s.cues : fromSheet(buildOfflineCueSheet(val('style')), s.duration);
       const arranged = val('timing') === 'music' ? arrangeToMusic(cues, audio.peaks, s.duration, +val('grid')) : cues;
       if (!keep) carryTracking(s.cues, arranged);
-      assertTrackingKept(s.cues, arranged, s.duration, s.duration);
+      try {
+        assertTrackingKept(s.cues, arranged, s.duration, s.duration);
+      } catch (error) {
+        if (keep || locked() || !releaseSampleWheels(s)) throw error;
+        if (!confirm('This arrangement changes the timing of Nightfall’s original wheel moves. Replace the score and remove the demo wheel moves? Undo restores them.')) return;
+        for (const q of arranged) delete q.tracking;
+      }
       s.cues = arranged;
       dialog.close();
       current = cueAt(s.cues, trackTime());
@@ -4197,7 +4220,7 @@ async function act(action: string) {
       return;
     }
     case 'inheritOptic': {
-      if (v !== 'iris' && v !== 'frost') return;
+      if (v !== 'iris' && v !== 'frost' && v !== 'focusDistance') return;
       const f = selectedFixture();
       const item = f ?? active();
       if (item[v] === undefined) return;
@@ -4829,6 +4852,10 @@ if (concertExample) {
   follow=false;
   render();
   safe(()=>act('tracking:'+current));
+} else if (options.get('panel') === 'modes' && !autoBenchmark) {
+  audio.pause();
+  render();
+  safe(()=>act('rigModes'));
 } else if (options.get('panel') === 'coverage' && !autoBenchmark) {
   audio.pause();
   render();

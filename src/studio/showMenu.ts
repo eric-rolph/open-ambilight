@@ -234,7 +234,9 @@ const groups: { name: string; items: Command[] }[] = [
   {
     name: 'Practice shows',
     items: [
-      ['concert:nightfall', 'Disc3', 'Nightfall', 'Extended mix · 3:02', '', 'music rehearsal track'],
+      ['concert:touring', 'Cable', 'Nightfall · Touring', '400 profiled units · 3:02', '', 'music rehearsal track production manufacturer patch'],
+      ['concert:nightfall', 'Disc3', 'Nightfall', 'Extended mix and saved edits · 3:02', '', 'music rehearsal track'],
+      ['concert:generic', 'Cable', 'Nightfall · Generic rig', 'Original Red Rocks patch · 58 universes', '', 'music rehearsal legacy comparison'],
       ['concert:counterpoint', 'Grid3x3', 'Nightfall · Counterpoint', '32 LED wall cues · 3:02', '', 'music ai pixel design festival matrix pattern'],
       ['concert:voices', 'Layers', 'Nightfall · Three Voices', 'Three pixel tracks · 3:02', '', 'music ai pixel design festival strips wall backline ambient'],
       ['concert:redrocks', 'Eye', 'Nightfall · Red Rocks', 'Editable touring plot and seat views · 3:02', '', 'venue audience seats crowd rig truss touring house stage'],

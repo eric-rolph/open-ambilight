@@ -380,7 +380,7 @@ function changes(base: Show, next: Show) {
       )
         continue;
       const display = (value: unknown) =>
-        (key === 'iris' || key === 'frost') && typeof value === 'number' ? number(value * 100) + '%' : value;
+        (key === 'iris' || key === 'frost' || key==='focusDistance') && typeof value === 'number' ? number(value * 100) + '%' : value;
       add(entry, prefix + (titles[key] ?? key[0].toUpperCase() + key.slice(1)), display(v), display(w));
     }
   }
@@ -1050,6 +1050,7 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     number(l.level * 100) +
     '% speed ' +
     number(l.speed) +
+    (l.focusDistance===undefined?'':' lens focus '+pct(l.focusDistance)) +
     (l.keepColor ? ' keep color' : ' follow arc') +
     frameInfo(l.framing);
   rows.push(

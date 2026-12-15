@@ -21,9 +21,9 @@ def inspect(page):
     with page.expect_download() as file:
         q('#cv-save').click()
     text = file.value.path().read_text(encoding='utf-8')
-    for part in ('Laser clips are visual only', 'First fan', '29184 allocated', 'Generic', 'RDMnet', 'FB4'):
+    for part in ('Laser clips are visual only', 'First fan', '40440 allocated', '0 generic', 'RDMnet', 'FB4'):
         assert part in text, part
-    for tab, part in [('patch', '192 fixtures'), ('protocols', 'RDMnet'), ('lasers', 'First fan')]:
+    for tab, part in [('patch', '96 fixtures'), ('protocols', 'RDMnet'), ('lasers', 'First fan')]:
         q(f'[data-cv="{tab}"]').click()
         expect(q('#cv-content')).to_contain_text(part)
         for w,h in [(320,640),(390,844),(768,890),(1440,920)]:

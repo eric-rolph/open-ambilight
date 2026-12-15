@@ -46,6 +46,18 @@ export function goboSlots(f: Fixture, attr: GoboWheel): GoboSlot[] {
   return slots.slice();
 }
 
+/** Only translate between footprints of the same product. Similar artwork
+ * or a coincident byte on another wheel is not a verified substitute. */
+export function matchingDetent(from: Fixture, to: Fixture, wheel: GoboWheel, token: string | null) {
+  const p=from.personality, q=to.personality;
+  if (!p?.catalog || !q?.catalog || p.manufacturer!==q.manufacturer || p.name!==q.name) return;
+  const choices=goboSlots(to,wheel);
+  if (!choices.length) return;
+  if (token===null) return null;
+  const prior=goboSlots(from,wheel).find(x=>x.value===token);
+  return choices.find(x=>x.label===prior?.label && x.byte===prior?.byte)?.value;
+}
+
 // Rehearsal approximations only. These are existing shader masks at fixed
 // orientations, not artwork files or physical rotation/index commands.
 // A chart name must match explicitly so adding a detent never shifts the art.

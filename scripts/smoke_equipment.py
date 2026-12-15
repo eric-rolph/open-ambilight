@@ -30,7 +30,9 @@ def run(page):
     q = page.locator
     page.goto(options.base.rstrip('/') + '/?show=equipment', wait_until='domcontentloaded', timeout=30000)
     expect(q('#eq-top')).to_contain_text('400 / 400', timeout=20000)
-    expect(q('#eq-detail')).to_contain_text('Fixed beam')
+    expect(q('#eq-detail')).to_contain_text('Rivale Profile')
+    expect(q('#eq-detail')).to_contain_text('4–52° beam')
+    expect(q('#eq-top')).to_contain_text('101 universes')
     expect(q('#eq-save')).to_be_disabled()
 
     def layout(keys):
@@ -58,7 +60,7 @@ def run(page):
     expect(q('#eq-graph button')).to_have_count(32)
     expect(q('#eq-graph button').first).to_be_visible()
     layout(['#eq-score', '#eq-editor', '#eq-cues'])
-    expect(q('#eq-width')).to_be_disabled()
+    expect(q('#eq-width')).to_be_enabled()
     q('#eq-none').click()
     expect(q('#eq-total')).to_have_text('0 light · 0 pixel · 0 FX')
     q('#eq-all').click()

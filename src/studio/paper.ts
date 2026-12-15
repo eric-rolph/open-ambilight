@@ -66,6 +66,7 @@ export function cueDetails(show: Show) {
       const motion = l.movement ? ' / ' + moves[l.movement] : '';
       const optic =
         (l.zoom === undefined ? '' : ' / ' + num(l.zoom) + '°') +
+        (l.focusDistance === undefined ? '' : ' / Lens focus ' + num(l.focusDistance * 100) + '%') +
         (l.iris === undefined ? '' : ' / Iris ' + num(l.iris * 100) + '%') +
         (l.frost === undefined ? '' : ' / Frost ' + num(l.frost * 100) + '%') +
         (l.framing ? ' / Frame ' + frameDescription(l.framing) : '') +

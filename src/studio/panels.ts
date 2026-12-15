@@ -1,3 +1,4 @@
+import { isNightfallRig } from './nightfallRig';
 import { markable } from './marks';
 import { feedName, physicalBank } from './pixelLook';
 import { sourceFeeds } from './tourPixels';
@@ -125,7 +126,7 @@ export function layerPanel(
       ${l.effect !== 'solid' ? range('layer.speed', l.speed, 'Speed', 4, '×', 0, 0.05) + range('layer.spread', l.spread, 'Spread') : ''}
       <div class="labelrow">Blend mode ${select('layer.blend', blends, l.blend, 'Blend mode')}</div>
     </div>
-    <details class="optics" ${(l.movement && l.movement !== 'auto') || l.gobo || l.zoom || l.iris !== undefined || l.frost !== undefined || l.framing ? 'open' : ''}>
+    <details class="optics" ${(l.movement && l.movement !== 'auto') || l.gobo || l.zoom || l.focusDistance !== undefined || l.iris !== undefined || l.frost !== undefined || l.framing ? 'open' : ''}>
       <summary>${icon('Spotlight')} Movement & optics</summary>
       <div class="props">
         <small>${l.focusPath?.active ? 'Focus path is active. Disable it in Focus paths to use regular movement.' : 'House paths preview audience beams. DMX holds the rig focus.'}</small>
@@ -256,6 +257,7 @@ export function patchSheet(s: Show, p: Patch, query: string, page: number) {
     <div class="metrics"><span>${p.pixels.toLocaleString()} pixels</span><span>${p.channels.toLocaleString()} channels</span><span>${p.universes.length} universes</span>
     <button data-act="circuits">${icon('Zap')}${watts.toLocaleString()} W · ${circuits.size} circuits · ${+cable.toFixed(1)} m cable ${icon('ChevronRight', 13)}</button></div>
     <div class="row wrap">${input('search', query, 'Search fixtures, groups or circuits').replace('type="text"', 'placeholder="Filter fixtures or circuits" type="search"')}
+    ${isNightfallRig(s)?btn('rigModes','Cable','Touring modes','Compare Nightfall fixture modes and universe allocations','box'):''}
     ${btn('equipment','SlidersHorizontal','Equipment','Inspect capabilities, optics and channels','box')}
     <span class="${err ? 'warn' : 'ok'}">${esc(err || 'No patch conflicts')}</span>
     ${pages > 1 ? btn('prevPage', 'ChevronRight', '', 'Previous fixtures', 'reverse', page ? '' : 'disabled') + `${page + 1} / ${pages}` + btn('nextPage', 'ChevronRight', '', 'Next fixtures', '', page >= pages - 1 ? 'disabled' : '') : ''}</div>

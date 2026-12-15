@@ -264,7 +264,7 @@ const lookup = (table: Record<string, string>, key: string) =>
     ([id, label]) => lower(id) === key || lower(label.replace('House · ', '')) === key,
   )?.[0];
 const numericControl = new RegExp(
-  `^(?:(?:level|intensity|brightness|amount|reactivity|travel|phase|spread|speed|iris|iris diameter|frost|diffusion) (?:to |at |of )?${number}(?:%| percent)?|(?:zoom|lens|beam angle) (?:to |at |of )?${number}(?:°| degrees?)?|(?:fade|crossfade) (?:to |at |of )?${number}(?:s| seconds?)?)$`,
+  `^(?:(?:level|intensity|brightness|amount|reactivity|travel|phase|spread|speed|lens focus|focus distance|iris|iris diameter|frost|diffusion) (?:to |at |of )?${number}(?:%| percent)?|(?:zoom|lens|beam angle) (?:to |at |of )?${number}(?:°| degrees?)?|(?:fade|crossfade) (?:to |at |of )?${number}(?:s| seconds?)?)$`,
 );
 const relative = new RegExp(
   `^(?:(${number})%? )?(faster|slower|dimmer|darker|brighter)(?: by (${number})%?)?$`,

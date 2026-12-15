@@ -104,10 +104,18 @@ export function equipmentBrief(rig: Inventory, focus?: Fixture) {
       ')',
   );
   const selected = focus ? equipment(focus) : undefined;
+  // Only expose trusted catalog IDs. Imported labels may contain arbitrary text.
+  const modes = new Map<string,number>();
+  for(const unit of rig.enabled) {
+    const mode=unit.f.personality?.catalog;
+    if(mode) modes.set(mode,1+(modes.get(mode)??0));
+  }
   return (
     'Enabled units and counts of mapped capabilities. Omitted controls unavailable. ' +
     (summary.join(' / ') || 'None') +
     '.' +
+    (modes.size ? ' Factory modes ' + [...modes].map(([id,n])=>id+' × '+n).join(', ')+
+      '. Stationary wheels only where listed. Lens focus is normalized travel.' : '') +
     (selected
       ? ' Selected fixture ' +
         (focus!.enabled
@@ -138,6 +146,7 @@ export function gaps(rig: Inventory, l: Layer) {
   };
   const keys = l.choreography?.keys ?? [];
   if (needsMotion(l)) warn('Fixed position', units.filter((x) => !x.controls.pan && !x.controls.tilt).length);
+  if (l.focusDistance !== undefined) warn('Lens focus unavailable', units.filter(x=>!x.controls.focus).length);
   for (const k of ['zoom', 'iris', 'frost', 'framing'] as const) {
     if (l[k] !== undefined || (k !== 'framing' && keys.some((key) => key[k] !== undefined)))
       warn(capabilityNames[k] + ' unavailable', units.filter((x) => !x.controls[k]).length);
@@ -182,6 +191,7 @@ export function fitGenerated(cues: Cue[], rig: Inventory) {
               .repeat(3),
         ) as Layer['colors'];
       delete l.gobo;
+      if (!has('focus')) delete l.focusDistance;
       if (!has('framing')) delete l.framing;
       const keys = l.choreography?.keys ?? [];
       for (const key of keys) {

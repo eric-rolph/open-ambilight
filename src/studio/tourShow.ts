@@ -15,6 +15,7 @@ import type { BalanceZone } from './balance';
 import { remapFixtureTiming } from './fixtureTimingRefs';
 import { serializeNative } from './fixtureStorage';
 import { reviewMarks } from './markReports';
+import { goboWheels, matchingDetent, wheelNames } from './goboSlots';
 import { laneBounds } from './timingDesk';
 import { lanes, type Transition } from './transition';
 import { leafLanes, partOwners } from './partClocks';
@@ -209,6 +210,7 @@ export function applyTour(
   const links: TourLink[] = structuredClone(mapRig(source.fixtures, destination.fixtures, rules));
   const { reserveFocus, reserveDerived } = transferBudget(source, destination, links, selection);
   const mapped = new Map(links.map((l) => [l.source, l.targets]));
+  const donorsByTarget = new Map(links.flatMap((l) => l.targets.map((id) => [id, l.source] as const)));
   const assigned = new Set(links.flatMap((l) => l.targets));
   const show: Show = structuredClone({
     ...source,
@@ -236,6 +238,7 @@ export function applyTour(
     partLost = findings(),
     markLost = findings(),
     trackingLost = findings(),
+    incompatibleWheel = findings(),
     levelChanges = findings(),
     emptyGroups = findings(),
     partial = findings(),
@@ -300,8 +303,34 @@ export function applyTour(
       (id, part) =>
         partLost.add(label + ' · Part ' + part.number + ' ' + part.name + ' · ' + src.get(id)!.name),
       (id) => markLost.add(label + ' · ' + src.get(id)!.name),
-      (id) => trackingLost.add(label + ' · ' + src.get(id)!.name),
+      (id) => {
+        const where = label + ' · ' + src.get(id)!.name;
+        if (goboWheels.some((wheel) => cue.tracking?.[id]?.[wheel]?.protected))
+          throw Error(where + ' needs a destination for a protected wheel move.');
+        trackingLost.add(where);
+      },
     );
+    // A target cannot run another manufacturer's stationary wheel token.
+    // Preserve compatible detents. Report incompatible lanes in the transfer
+    // draft so the operator must review before applying the new rig.
+    for (const [id, row] of Object.entries(cue.tracking ?? {})) {
+      const from = src.get(donorsByTarget.get(id)!)!, to = dst.get(id)!;
+      for (const wheel of goboWheels) {
+        const move = row[wheel];
+        if (!move) continue;
+        const mappedValue = matchingDetent(from, to, wheel, move.value);
+        if (mappedValue !== undefined) move.value = mappedValue;
+        else {
+          const where = label + ' · ' + to.name + ' · ' + wheelNames[wheel];
+          if (move.protected)
+            throw Error(where + ' has no equivalent for a protected wheel move. Choose a matching mode.');
+          delete row[wheel];
+          incompatibleWheel.add(where);
+        }
+      }
+      if (!Object.keys(row).length) delete cue.tracking![id];
+    }
+    if (cue.tracking && !Object.keys(cue.tracking).length) delete cue.tracking;
     const windows = cue.transition?.groups;
     if (!windows) return;
     const transition: Transition = { ...cue.transition };
@@ -524,6 +553,7 @@ export function applyTour(
   individualLost.report(warnings, 'Removed individual timing with no destination assignment');
   markLost.report(warnings, 'Removed marks with no destination assignment');
   trackingLost.report(warnings, 'Removed tracking with no destination assignment');
+  incompatibleWheel.report(warnings, 'Omitted incompatible gobo wheel moves. Review and reprogram these wheels');
   partLost.report(
     warnings,
     'Removed cue part members with no destination assignment. Empty parts are dropped. Check Follow timing',

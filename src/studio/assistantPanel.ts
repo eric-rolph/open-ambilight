@@ -227,7 +227,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
        <p><b>cue 2 layer 1 teal, gold, half speed</b><br>Use a cue number, 2-4, current, all or a section such as drop. Choose layers by number, group, current, all or lead.</p>
        <p><b>cue 2 move 0:14.5</b><br>Also try shift, duplicate, fade, hold, note, rename or remove. Insert at a specific time with <b>insert cue at 0:30 Hit</b>.</p>
        <p><b>cue 7 pixels matrix orbit source level 75 speed -50</b><br>Use matrix, strip or a group such as strip-rim. Source follows the lights. Try pixels strip-rim clear to remove just that override.</p>
-       <p><b>cue drop layer lead iris 100%, frost 0%</b><br>Open the iris and clear diffusion on each drop. Use <b>gobo iris</b> separately to preview concentric rings.</p>
+       <p><b>cue drop layer lead iris 100%, frost 0%, lens focus 62%</b><br>Open the iris, clear diffusion and set lens travel on each drop. Check the mapped heads in Equipment. Use <b>gobo iris</b> separately to preview concentric rings.</p>
        <p><b>cue 2 layer lead frame portrait, blade top 18%, frame rotate -8</b><br>Use frame open, box, portrait, letterbox, diamond, slit or trapezoid. Rotation runs from −90° to 90°.</p>
        <p><b>frame cuts 10 20 10 20, frame angles 0 -8 0 8</b><br>List top, right, bottom, left. Cuts are 0–100% and angles are −30° to 30°. Use <b>blade left angle -5</b> to change one edge.</p>
        <p><b>cue 2 add layer wings Highlights</b><br>New layers go on top. Layer actions include target, fixtures, rename, up, down, mute, unmute, duplicate and remove.</p>

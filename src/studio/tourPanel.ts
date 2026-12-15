@@ -117,13 +117,25 @@ export function openTour(
       return { transfer, result: applyTour(score, t.destination, t.rules, t.aim, transfer.selection) };
     }
   }
-  let { transfer, result } = propose(freshTransfer(source, template(first)), true);
+  // Some protected moves cannot transfer to the first example rig. Keep the
+  // picker available with an identity preview until a compatible rig is chosen.
+  let preset: string = first;
+  function initialDraft() {
+    try {
+      return propose(freshTransfer(source, template(first)), true);
+    } catch (e) {
+      const t = freshTransfer(source, structuredClone(source), ['Choose a compatible destination. ' + message(e)]);
+      t.rules = { mode: 'identity', roles: {}, pins: Object.fromEntries(source.fixtures.map((f) => [f.id, [f.id]])) };
+      preset = 'file';
+      return propose(t, true);
+    }
+  }
+  let { transfer, result } = initialDraft();
   if (result.pixels) tab = 'pixels';
   let patch = buildPatch(result.show.fixtures);
   let notes: string[] = [],
     clips: RigCheck | undefined,
     scan: AbortController | undefined;
-  let preset: string = first;
   let search = '',
     filter = 'all',
     page = 0,
