@@ -39,7 +39,7 @@ export class InteractionDesigner {
   constructor(
     private surface: Surface,
     private available: Zone[],
-    private apply: (draft: Routing) => void,
+    private apply: (draft: Routing, append: boolean) => void,
   ) {
     this.el.className = 'sg-design';
     this.el.innerHTML = `<div class="sg-line"><strong>Start with a direction</strong><span class="sg-fill"></span><button data-sample="0">Audience</button><button data-sample="1">Movement</button><button data-sample="2">MIDI</button></div>
@@ -47,7 +47,8 @@ export class InteractionDesigner {
    <div class="sg-line"><button id="design-model" class="sg-primary">Ask AI</button><button id="design-local" title="Generate from keywords, no model or network required">Draft offline</button><button id="design-cancel" hidden>Cancel</button><span id="design-provider"></span></div>
    <p>One direction per line. Touch simulates hand motion. Crowd response requires an external level via OSC or MIDI. ${isLauncher() ? 'Ask AI sends your directions, allowed groups and control constraints to the selected model.' : 'Ask AI needs the local Studio launcher. Offline drafting uses rules on this device.'}</p>
    <div id="design-message" role="status"></div><div id="design-preview"></div>
-   <div class="sg-line" id="design-action" hidden><p>Replaces routes and nodes. Suspends morph and take playback.</p><span class="sg-fill"></span><button id="design-apply" class="sg-primary">Use mappings</button></div>`;
+   <div class="sg-line" id="design-action" hidden><select id="design-mode" aria-label="Apply mode"><option value="replace">Replace routes</option><option value="append">Add to routes</option></select><p>Pauses morph and take playback.</p><span class="sg-fill"></span><button id="design-apply" class="sg-primary">Use mappings</button></div>`;
+    if (!isLauncher()) this.q('local').classList.add('sg-primary');
     this.brief.value = samples[surface][0];
     this.brief.oninput = () => this.reset();
     this.el.querySelectorAll<HTMLButtonElement>('[data-sample]').forEach(
@@ -64,9 +65,10 @@ export class InteractionDesigner {
     this.q('apply').onclick = () => {
       try {
         const draft = compileDraft(this.rows, this.hints, surface, available);
-        this.apply(draft);
+        this.apply(draft, this.q<HTMLSelectElement>('mode').value === 'append');
       } catch (e) {
-        this.message.textContent = String(e);
+        this.message.textContent = e instanceof Error ? e.message : String(e);
+        this.message.scrollIntoView({ block: 'nearest' });
       }
     };
     this.reset();

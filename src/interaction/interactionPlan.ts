@@ -1,4 +1,4 @@
-import { makeNode, validateGraph, type Graph } from './graph';
+import { graphBounds, makeNode, validateGraph, type Graph } from './graph';
 import {
   route,
   decode,
@@ -233,6 +233,42 @@ export function compileDraft(
   const lanes = decode(encode(surface, list), surface);
   return { lanes, graph: graph.nodes.length ? validateGraph(graph, lanes.length) : undefined };
 }
+/** Preserve existing wiring and avoid name collisions when adding a second design. */
+export function appendDesign(current: Routing, added: Routing): Routing {
+  const lanes = [...current.lanes, ...added.lanes];
+  if (lanes.length > limit)
+    throw Error('This would exceed eight routes. Remove mappings or replace the current design.');
+  if (!current.graph && !added.graph) return { lanes };
+  const nodes = [...(current.graph?.nodes ?? [])];
+  const outputs = [...(current.graph?.outputs ?? current.lanes.map(() => null))];
+  const incoming = added.graph?.nodes ?? [];
+  if (nodes.length + incoming.length > graphBounds.nodes) throw Error('This would exceed 32 nodes.');
+  const ids = new Map<string, string>();
+  let next = 1;
+  for (const n of incoming) {
+    while (nodes.some((old) => old.id === 'add' + next)) next++;
+    ids.set(n.id, 'add' + next++);
+  }
+  for (const node of incoming) {
+    const n = { ...node, id: ids.get(node.id)! };
+    if (n.a) n.a = ids.get(n.a)!;
+    if (n.b) n.b = ids.get(n.b)!;
+    // Find room for the new cards without rearranging the operator's graph.
+    const overlaps = () => nodes.some((old) => Math.abs(n.x - old.x) < 176 && Math.abs(n.y - old.y) < 100);
+    if (overlaps()) {
+      for (let i = 0; i <= graphBounds.nodes; i++) {
+        n.x = 24 + 204 * Math.floor(i / 18);
+        n.y = 20 + 116 * (i % 18);
+        if (!overlaps()) break;
+      }
+    }
+    nodes.push(n);
+  }
+  for (const id of added.graph?.outputs ?? added.lanes.map(() => null))
+    outputs.push(id ? ids.get(id)! : null);
+  return { lanes, graph: validateGraph({ nodes, outputs }, lanes.length) };
+}
+
 export function planBody(hints: Hint[], surface: Surface, zones: Zone[]) {
   return {
     task: 'signals',

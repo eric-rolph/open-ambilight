@@ -16,6 +16,8 @@
 
 Try [Nightfall](https://eric-rolph.github.io/open-ambilight/) with **Assistant** (Ctrl/Cmd+K). Type “Make the first drop glacier blue with 70% motion” and choose **Preview**. Follow up with “Make it 20% dimmer”. Compare the result with **Original** and edit each step. The local launcher also lets you [choose which controls AI can change](docs/show-assistant.md#direct-the-lights).
 
+[Perform a gesture on Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=signals&at=42). In **Signals**, arm **Record**, press **Play** and drag on the pad. Open **Keys** to edit the take. [Design AI mappings, morph between looks or wire a node graph](docs/signals.md). [Receive or publish local graphics](docs/gpu-sharing.md) in Wall Studio.
+
 [Watch Nightfall from row 36 at Red Rocks](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&row=36&seat=94&eye=standing&crowd=seated&at=32). Use **Seats** to compare views from 70 modeled rows, then open **Set** to move a touring truss with its lights. [Explore the six venue layouts and modeling assumptions](docs/venue-studies.md).
 
 [Open Nightfall’s touring patch](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=touring&panel=modes). Switch between 101 and 93 universes, change an individual bank and download the channel audit. [Inspect the seven banks and repeat the offline rehearsal](docs/nightfall-touring.md). Saved projects keep their existing patch.

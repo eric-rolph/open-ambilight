@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { directions, compileDraft, readDraft, planBody } from './interactionPlan';
+import { appendDesign, directions, compileDraft, readDraft, planBody } from './interactionPlan';
 import { GraphEngine } from './graph';
 import { blankGesture, GestureRecorder, sampleGesture } from './gestures';
 import { decodeSession, encodeSession } from './signalSession';
@@ -42,6 +42,20 @@ it('protects explicit controls while leaving room for AI timing and combined inp
     expect(() =>
       readDraft({ mappings: [rows[0], { ...rows[1], ...patch }, rows[2]] }, hints, 'stage', groups),
     ).toThrow();
+});
+it('appends multiple designs without reusing a graph ID or losing direct inputs', () => {
+  const left = build(),
+    right = build(),
+    merged = appendDesign(left, right);
+  expect(merged.lanes).toHaveLength(6);
+  expect(merged.graph!.outputs[2]).not.toBe(merged.graph!.outputs[5]);
+  expect(merged.graph!.outputs[0]).toBeNull();
+  const runtime = new GraphEngine(merged.graph!);
+  runtime.step(0, (k) => (k === 'osc' ? 0.8 : 0.5));
+  expect(runtime.input(5)).toBe(0.4);
+  expect(runtime.input(2)).toBe(0.4);
+  expect(() => appendDesign(merged, right)).toThrow('eight routes');
+  expect(left.graph!.nodes).toHaveLength(3);
 });
 it('keeps real MIDI numbers and named pattern pairs and rejects missing groups', () => {
   const list = directions(

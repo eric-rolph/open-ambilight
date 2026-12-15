@@ -12,6 +12,7 @@ import {
   encodeSession,
   sessionBytes,
 } from './signalSession';
+import { appendDesign } from './interactionPlan';
 import { InteractionDesigner } from './interactionDesigner';
 const workspaces = {
   design: 'Interaction designer',
@@ -118,18 +119,20 @@ export class Signals {
         <div class="sig-tools"><a href="./extras/Interaction.maxpat" download>Max patch ↓</a><a href="./extras/touchdesigner_level.py" download>TouchDesigner DAT ↓</a></div>
       </details>
       <div class="sig-tools"><button id="sig-save">Save session</button><button id="sig-load" title="Open Signals JSON or a Signals Max patch">Open</button><input type="file" id="sig-file" accept=".json,.maxpat" hidden><a href="${docs}signals.md" target="_blank" rel="noopener">Guide ↗</a></div>
-      <div class="sig-tools"><button id="sig-max">Max routes</button><a href="${docs}max-exchange.md" target="_blank" rel="noopener">Edit in Max ↗</a></div>
+      <div class="sig-tools"><button id="sig-max">Export Max patch</button><a href="${docs}max-exchange.md" target="_blank" rel="noopener">Edit in Max ↗</a></div>
       <p id="sig-status" role="status"></p>`;
     this.gestures = new GesturePanel(surface, refresh, host.transport, available);
     this.q('recorder').append(this.gestures.controls);
     this.morph = new MorphPanel(surface, available, refresh, host.session?.morph);
     this.graph = host.session?.graph;
     if (host.session?.take) this.gestures.load(host.session.take, host.session.replay);
-    this.designer = new InteractionDesigner(surface, available, (draft) => {
+    this.designer = new InteractionDesigner(surface, available, (draft, append) => {
+      const next = append ? appendDesign({ lanes: this.data, graph: this.graph }, draft) : draft;
+      const first = append ? this.data.length : 0;
       this.gestures.stop();
       this.gestures.replay(false);
       this.morph.load({ ...this.morph.model, enabled: false }, false);
-      this.replace(draft.lanes, 0, false, draft.graph);
+      this.replace(next.lanes, first, false, next.graph);
       this.hide();
       this.status('Design loaded. Edit any route or open Nodes to change its wiring.');
     });
@@ -137,9 +140,10 @@ export class Signals {
     this.dialog.setAttribute('role', 'region');
     this.dialog.setAttribute('aria-labelledby', 'sig-heading');
     this.dialog.hidden = true;
-    this.dialog.innerHTML = `<div class="sg-heading"><strong id="sig-heading"></strong><small id="sig-state"></small><span class="sg-fill"></span><button id="sig-back" aria-label="Undo graph">↶</button><button id="sig-forward" aria-label="Redo graph">↷</button><button id="sig-compact" aria-pressed="false">Fader only</button><button id="sig-expand" aria-pressed="false">Expand</button><button id="sig-hide" aria-label="Close tool">×</button></div><div class="sg-content"></div>`;
+    this.dialog.innerHTML = `<div class="sg-heading"><strong id="sig-heading"></strong><small id="sig-state"></small><span class="sg-fill"></span><button id="sig-live" hidden>Use live</button><button id="sig-back" aria-label="Undo graph">↶</button><button id="sig-forward" aria-label="Redo graph">↷</button><button id="sig-compact" aria-pressed="false">Fader only</button><button id="sig-expand" aria-pressed="false">Expand</button><button id="sig-hide" aria-label="Close tool">×</button></div><div class="sg-content"></div>`;
     for (const key of Object.keys(workspaces) as Workspace[])
       this.q(key).onclick = () => (this.tool === key ? this.hide() : this.open(key));
+    this.d('live').onclick = () => this.gestures.replay(false);
     this.d('back').onclick = () => this.undo(false);
     this.d('forward').onclick = () => this.undo(true);
     this.d('hide').onclick = () => this.hide();
@@ -630,7 +634,12 @@ export class Signals {
           ? this.io.cancelLearn()
           : this.io.learn((b) => this.patch({ source: b.kind, channel: b.channel, number: b.number }));
     }
-    if (midi || lane.source === 'osc') this.q<HTMLDetailsElement>('devices').open = true;
+    if (
+      midi ||
+      lane.source === 'osc' ||
+      this.graph?.nodes.some((n) => n.source && ['osc', 'note', 'cc'].includes(n.source))
+    )
+      this.q<HTMLDetailsElement>('devices').open = true;
     this.syncPorts();
     this.refresh();
   }
@@ -664,6 +673,7 @@ export class Signals {
     if (this.graphView && this.engine) this.graphView.meter(this.engine);
     this.q('morph').classList.toggle('has-morph', this.morph.model.enabled && !this.bypass);
     if (this.tool) {
+      this.d('live').hidden = !this.gestures.replaying || this.tool === 'keys' || this.bypass;
       const status = this.bypass
         ? 'Bypassed'
         : this.gestures.recording
