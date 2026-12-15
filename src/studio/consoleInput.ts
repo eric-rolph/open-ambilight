@@ -78,6 +78,7 @@ function customMode(
   rgb: Uint8Array,
   aim: Aim,
   gain: number,
+  mixWheel?: number,
 ) {
   // One mode may not span universes. Never invent a missing control byte.
   if (base + mode.channels.length > slots.length) return;
@@ -134,6 +135,7 @@ function customMode(
   )
     return;
   const chart = touringChart(mode);
+  if (mixWheel !== undefined && read(mixWheel) !== 0) return;
   if (chart?.open && !chart.open(read(global.fixed))) return;
   const master = gain * unit(global.dimmer, global.dimmerFine, 255);
   const cmy = global.cyan !== undefined || global.magenta !== undefined || global.yellow !== undefined;
@@ -236,7 +238,7 @@ export function paintConsole(
       if (record && record.expires > now) {
         if (custom) {
           const start = span.channel - 1;
-          customMode(custom.mode, f, record.slots, start, rgb, aim, gain);
+          customMode(custom.mode, f, record.slots, start, rgb, aim, gain, custom.mixWheel);
           if (custom.wheels && start + custom.mode.channels.length <= record.slots.length)
             for (const [index, wheel] of custom.wheels)
               for (const [token, byte] of wheel.positions)

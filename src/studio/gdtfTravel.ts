@@ -57,8 +57,10 @@ export function gdtfTravel(fixture: Element, mode: Element) {
     if (!endpoints.every((v) => /^-?\d+(?:\.\d+)?$/.test(v))) return;
     const [from, to] = endpoints.map(Number);
     if (attribute === 'Zoom') {
-      if (Math.min(from, to) < 2 || Math.max(from, to) > 60 || from === to) return;
-    } else if (from !== -to || Math.abs(from) < 0.5 || Math.abs(from) > 1080) return;
+      if (Math.min(from, to) < 2 || Math.max(from, to) > 60 || from === to)
+        throw Error('Reversed or invalid GDTF Zoom endpoints. Require distinct beam angles from 2° to 60°.');
+    } else if (from !== -to || Math.abs(from) < 0.5 || Math.abs(from) > 1080)
+      throw Error('Reversed or invalid GDTF ' + attribute + ' endpoints. Require centered travel from 1° to 2160°.');
     return [0, max, from, to];
   };
 }

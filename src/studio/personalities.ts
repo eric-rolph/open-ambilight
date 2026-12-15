@@ -1,6 +1,7 @@
 import type { Fixture } from './model';
 import { checkMeasuredMode } from './fixtureRates';
 import { validMotorRange } from './gdtfTravel';
+import { directMixWheel } from './gdtfAdditive';
 import { type FixtureFidelity, validateFidelity } from './fixtureFidelity';
 import { frameRoles, isFrameRole, validFrameRange, checkFrameLayout } from './gdtfFrame';
 import { checkTouring, touringChart } from './touring';
@@ -176,6 +177,7 @@ export function validatePersonality(p: Personality): void {
     if (!assigned.has('dimmer/0')) throw Error('Subtractive CMY needs a master dimmer for blackout.');
   }
   checkTouring(p);
+  directMixWheel(p);
 }
 
 export function personalityProfile(p: Personality): Fixture['profile'] {

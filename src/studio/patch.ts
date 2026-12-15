@@ -3,6 +3,7 @@ import type { Fixture } from './model';
 import type { Framing } from './framing';
 import { frameByte, isFrameRole } from './gdtfFrame';
 import { signedTravel } from './gdtfTravel';
+import { directMixWheel } from './gdtfAdditive';
 import { holdRoles, personalityProfile, validatePersonality, type Personality } from './personalities';
 import { touringChart, zoomRange } from './touring';
 import { goboSlots } from './goboSlots';
@@ -37,6 +38,7 @@ interface CustomMode {
   panSpan: number;
   tiltSpan: number;
   beam: readonly [number, number];
+  mixWheel?: number;
   hold: boolean;
   optics: BeamMap[];
   /** Signed slot distance from each coarse channel to its fine byte, or zero for 8-bit. */
@@ -193,7 +195,7 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
             if (slot !== undefined) fineOffsets[i] = slot - i;
           });
         row.custom = {
-          panSpan, tiltSpan, beam: zoomRange(mode),
+          panSpan, tiltSpan, beam: zoomRange(mode), mixWheel: directMixWheel(mode),
           mode, hold, fineOffsets, dimmers, whites, intensityOnly: isIntensityOnly(f), optics: beamControls(mode),
         };
         for (const key of ['fixedGobo', 'indexedGobo'] as const) {

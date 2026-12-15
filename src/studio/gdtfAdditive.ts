@@ -1,4 +1,5 @@
 import type { Element } from '@xmldom/xmldom';
+import type { Personality } from './personalities';
 
 const attr = (el: Element, key: string) => el.getAttribute(key)?.trim() ?? '';
 const children = (el: Element, tag: string) => Array.from(el.children).filter((n) => n.localName === tag);
@@ -65,4 +66,21 @@ export function additiveAtZero(fixture: Element, mode: Element, channels: Elemen
     emitters.add(ch);
   }
   return { wheel, emitters };
+}
+
+/** The reviewed direct-mixing channels are usable only while the corresponding
+ * virtual wheel is parked. A console may select some other mode on input. */
+export function directMixWheel(mode: Personality) {
+  const declared = mode.fidelity?.channels;
+  if (!declared) return;
+  const master = declared.find((ch) =>
+    /^ColorAdd_[RGBW]$/.test(ch.attribute) && ch.functions.length === 2 &&
+    ch.functions[0].modeMaster?.endsWith('_Color1') && ch.functions[1].attribute === 'NoFeature' &&
+    mode.channels[ch.offsets[0] - 1]?.role !== 'off',
+  )?.functions[0].modeMaster;
+  if (!master) return;
+  const wheel = declared.find((ch) => ch.attribute === 'Color1' && ch.geometry + '_Color1' === master);
+  if (!wheel || wheel.offsets.length !== 1 || mode.channels[wheel.offsets[0] - 1]?.role !== 'off')
+    throw Error('Direct RGBW mixing requires the virtual color wheel to stay Off at zero.');
+  return wheel.offsets[0] - 1;
 }
