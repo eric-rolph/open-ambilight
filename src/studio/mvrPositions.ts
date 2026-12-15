@@ -1,5 +1,6 @@
 import { MAX, NIL } from 'uuid';
 import { validateRig, type Fixture, type Show, type Venue } from './model';
+import { stableUuid } from './mvr';
 
 // MVR exporters also issue identifiers with non-RFC version and variant bits.
 const mvrId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -29,10 +30,10 @@ export function alignMvrIds(local: Fixture[], incoming: Fixture[]) {
   });
 }
 
-function fixtureKeys(fixtures: Fixture[], source: string) {
+function fixtureKeys(fixtures: Fixture[], source: string, exported = false) {
   const seen = new Set<string>();
   return fixtures.map((f) => {
-    const key = identity(f);
+    const key = identity(f) ?? (exported && !mvrId.test(f.id) ? stableUuid(f.id) : undefined);
     if (!key) return undefined;
     if (seen.has(key)) throw Error('Ambiguous fixture UUID in ' + source + ': ' + key);
     seen.add(key);
@@ -41,12 +42,17 @@ function fixtureKeys(fixtures: Fixture[], source: string) {
 }
 
 /** Apply only matching mount positions. Neither input is mutated or repatched. */
-export function positionUpdate(show: Show, rig: { fixtures: Fixture[]; venue: Venue }) {
+export function positionUpdate(
+  show: Show,
+  rig: { fixtures: Fixture[]; venue: Venue; exportedIds?: boolean },
+) {
   const source = new Map<string, Fixture>();
-  fixtureKeys(rig.fixtures, 'the imported rig').forEach((key, i) => {
+  // Studio restores local IDs when private data survives a CAD edit. Recreate
+  // their exact exported UUID only after the reader validated those bindings.
+  fixtureKeys(rig.fixtures, 'the imported rig', rig.exportedIds).forEach((key, i) => {
     if (key) source.set(key, rig.fixtures[i]);
   });
-  const current = fixtureKeys(show.fixtures, 'the current show');
+  const current = fixtureKeys(show.fixtures, 'the current show', true);
   validateRig([], rig.venue);
   validateRig([], show.venue);
   let matched = 0,

@@ -2,7 +2,8 @@
  * Fixture exchange subset of DIN SPEC 15801, MVR 1.6.
  * https://github.com/mvrdevelopment/spec/blob/main/mvr-spec.md
  *
- * Exports a fresh rig. No meshes, GDTFs, or vendor-specific data are copied.
+ * Exports a fresh rig. Optional links point to generated patch descriptions.
+ * No source meshes, GDTFs, or vendor-specific data are copied.
  * Standard XML fields own placement and patch. UserData only supplies controls
  * missing from that model, so another editor can move and repatch fixtures.
  */
@@ -13,6 +14,7 @@ import { buildPatch } from './patch';
 import { applyPersonality, type Personality } from './personalities';
 import { directMixWheel } from './gdtfAdditive';
 import { mvrProfileSets } from './mvrProfiles';
+import { patchProfile } from './patchProfile';
 import { checkSavedLightingMode, SpecialistDeviceError } from './fixtureImport';
 import { roles, validateRig, validMvrBasis, type Fixture, type Venue } from './model';
 
@@ -28,7 +30,7 @@ function escapeXml(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
-function stableUuid(id: string): string {
+export function stableUuid(id: string): string {
   // Maintain vendor UUIDs and give non-UUID local IDs a persistent identity.
   return UUID.test(id) && /[1-9a-f]/i.test(id) ? id : uuidV5('fixture/' + id, NS);
 }
@@ -40,6 +42,8 @@ type Extra = Omit<
 interface Metadata {
   venue: Venue;
   units: Record<string, Extra>;
+  linked?: boolean;
+  datumMm?: number;
 }
 
 export function rollOf(basis: number[]) {
@@ -78,8 +82,14 @@ function plotLabels(f: Fixture) {
     return m;
 }
 
-export function exportMvr(fixtures: readonly Fixture[], venue: Venue): Uint8Array<ArrayBuffer> {
+export function exportMvr(
+  fixtures: readonly Fixture[],
+  venue: Venue,
+  profiles?: readonly { file: string; mode: string }[],
+): Uint8Array<ArrayBuffer> {
   validateRig([...fixtures], venue);
+  if (profiles && profiles.length !== fixtures.length)
+    throw Error('Link each MVR fixture to one patch profile.');
   const units: Record<string, Extra> = {};
   const reserved = new Set<number>();
   for (const f of fixtures) {
@@ -118,6 +128,8 @@ export function exportMvr(fixtures: readonly Fixture[], venue: Venue): Uint8Arra
     } = f;
     units[uuid.toLowerCase()] = {
       generatedNumber,
+      accessory: f.accessory,
+      pixelFeed: f.pixelFeed,
       personality: f.personality,
       optic: f.optic,
       zoom: f.zoom,
@@ -148,12 +160,14 @@ export function exportMvr(fixtures: readonly Fixture[], venue: Venue): Uint8Arra
     // Floor center is (0, 0, 0). MVR uses mm with +Y upstage and +Z up.
     const x = (f.x - 0.5) * venue.width * 1000;
     const y = (f.depth - 0.5) * venue.depth * 1000;
-    const z = (1 - f.y) * venue.height * 1000;
+    const z = (1 - f.y) * venue.height * 1000 + (venue.mvrFloorMm ?? 0);
     const basis = rollBasis(f.rotation, f.mvr?.basis);
     const matrix = [basis.slice(0, 3), basis.slice(3, 6), basis.slice(6), [x, y, z]]
       .map((row) => '{' + row.join(',') + '}')
       .join('');
     const address = (f.dmxUniverse - 1) * 512 + f.dmxChannel;
+    const link = profiles?.[i];
+    if (profiles && (!link?.file || !link.mode)) throw Error('Incomplete MVR link for ' + f.name + '.');
     return (
       '<Fixture uuid="' +
       uuid +
@@ -162,7 +176,11 @@ export function exportMvr(fixtures: readonly Fixture[], venue: Venue): Uint8Arra
       '">' +
       '<Matrix>' +
       matrix +
-      '</Matrix><Function>' +
+      '</Matrix>' +
+      (link
+        ? '<GDTFSpec>' + escapeXml(link.file) + '</GDTFSpec><GDTFMode>' + escapeXml(link.mode) + '</GDTFMode>'
+        : '') +
+      '<Function>' +
       escapeXml(f.group) +
       '</Function>' +
       '<FixtureID>' +
@@ -176,7 +194,14 @@ export function exportMvr(fixtures: readonly Fixture[], venue: Venue): Uint8Arra
     );
   });
 
-  const metadata = escapeXml(JSON.stringify({ venue, units }));
+  const metadata = escapeXml(
+    JSON.stringify({
+      venue,
+      units,
+      linked: profiles ? true : undefined,
+      datumMm: venue.mvrFloorMm,
+    }),
+  );
   const xml =
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
     '<GeneralSceneDescription verMajor="1" verMinor="6" provider="' +
@@ -245,6 +270,15 @@ function readMetadata(root: Element): Metadata | null {
   if (!data) return null;
   const m: Metadata = JSON.parse(data.textContent ?? '');
   if (!m?.venue || !m?.units || typeof m.units !== 'object') throw new Error('Invalid Studio data in MVR.');
+  if (m.linked !== undefined && m.linked !== true) throw Error('Invalid Studio profile links in MVR.');
+  if (
+    m.datumMm !== undefined &&
+    (!Number.isFinite(m.datumMm) ||
+      m.datumMm < -1_000_000 ||
+      m.datumMm > 0 ||
+      m.datumMm !== m.venue.mvrFloorMm)
+  )
+    throw Error('Invalid MVR deck height.');
   return m;
 }
 
@@ -500,18 +534,39 @@ function parseMvr(
     throw Error('Some fixtures have no valid Layer or ChildList parent. Repair the MVR hierarchy.');
   const specs = new Set(objects.map(({ node }) => content(node, 'GDTFSpec')).filter(Boolean));
   const findMode = mvrProfileSets(bytes, specs);
+  // A linked export has both a portable GDTF and an editable Studio personality.
+  // Use the latter only when the link and the whole recomputed profile agree.
+  // Any replacement must take the normal external profile path, disabled.
+  const verified = new Map<string, { file: string; mode: string } | null>();
+  function matchesExport(extra: Extra, spec: string, mode: string) {
+    if (!spec || !mode) return false;
+    const { profile, personality, ledCount } = extra;
+    const signature = JSON.stringify([profile, personality, ledCount]);
+    if (!verified.has(signature)) {
+      if (verified.size >= 256) throw Error('Too many distinct Studio patch profiles.');
+      // patchProfile validates the personality and checks the device category.
+      const p = patchProfile({ profile, personality, ledCount });
+      verified.set(signature, findMode.matches(p.file, p.bytes) ? { file: p.file, mode: p.mode } : null);
+    }
+    const p = verified.get(signature);
+    return !!p && p.file === spec && p.mode === mode;
+  }
 
   // Preserve real distances. Expand the stage if foreign coordinates fall
   // outside it, rather than snapping an entire truss to the same edge.
   const { width, depth, height, backdrop } = metadata?.venue ?? fallback;
-  const venue = { width, depth, height, backdrop };
-  const floor = Math.min(0, ...objects.map((o) => o.world[11]));
+  const venue: Venue = { width, depth, height, backdrop };
+  // Old Studio exports normalized the deck to zero even when venue.mvrFloorMm
+  // existed. Only files with an explicit datum use the original world height.
+  const datum = metadata?.datumMm ?? 0;
+  const floor = Math.min(datum, ...objects.map((o) => o.world[11]));
+  if (metadata?.datumMm !== undefined) venue.mvrFloorMm = floor;
   for (const { world: m } of objects) {
     venue.width = fit(venue.width, Math.abs(m[9]) / 500);
     venue.depth = fit(venue.depth, Math.abs(m[10]) / 500);
     venue.height = fit(venue.height, (m[11] - floor) / 1000);
   }
-  if (floor < 0 || width !== venue.width || depth !== venue.depth || height !== venue.height) {
+  if (floor < datum || width !== venue.width || depth !== venue.depth || height !== venue.height) {
     warnings.add('The venue was fitted to the imported coordinates.');
   }
 
@@ -525,11 +580,23 @@ function parseMvr(
     // A vendor profile assignment invalidates the saved generic personality.
     const spec = content(node, 'GDTFSpec'),
       mode = content(node, 'GDTFMode');
-    const saved = UUID.test(uuid) && !spec && !mode ? metadata?.units[key] : undefined;
-    if (saved?.personality) checkSavedLightingMode(saved.personality);
+    const candidate = UUID.test(uuid) ? metadata?.units[key] : undefined;
+    const saved = metadata?.linked
+      ? candidate &&
+        typeof candidate.id === 'string' &&
+        stableUuid(candidate.id).toLowerCase() === key &&
+        matchesExport(candidate, spec, mode)
+        ? candidate
+        : undefined
+      : !spec && !mode
+        ? candidate
+        : undefined;
+    if (metadata?.linked && candidate && !saved)
+      warnings.add('The linked profile changed. Review the replacement as an external fixture.');
+    if (saved?.personality && !metadata?.linked) checkSavedLightingMode(saved.personality);
     // Even the legacy inspection path must not turn a known specialist
     // assignment into a generic fixture that could later be enabled.
-    if (!strict && spec) {
+    if (!strict && spec && !saved) {
       try {
         findMode(spec, mode || '(unassigned)');
       } catch (error) {
@@ -607,6 +674,8 @@ function parseMvr(
       const { profile, kind, ledCount, width, height, pan, tilt, watts, circuit, cable, outputTarget } =
         extra;
       const fixture: Fixture = {
+        accessory: extra.accessory,
+        pixelFeed: extra.pixelFeed,
         personality: extra.personality,
         optic: extra.optic,
         zoom: extra.zoom,

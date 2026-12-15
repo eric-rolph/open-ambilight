@@ -23,13 +23,20 @@ export function mvrProfileSets(bytes: Uint8Array, specs: Set<string>) {
     wanted.add(filename(spec));
   }
   if (wanted.size > 256) throw Error('Reduce this rig to 256 distinct linked GDTF files.');
+  const portableNames = new Set([...wanted].map((name) => name.toLowerCase()));
+  const entries = new Set<string>();
   const seen = new Set<string>();
   let size = 0;
   const files = wanted.size
     ? unzipSync(bytes, {
         filter: (entry) => {
+          // An editor extracting on a case-insensitive filesystem could otherwise
+          // use a different profile from the one selected during import.
+          const key = entry.name.toLowerCase();
+          if (!portableNames.has(key)) return false;
+          if (entries.has(key)) throw Error('Duplicate GDTF in MVR · ' + entry.name);
+          entries.add(key);
           if (!wanted.has(entry.name)) return false;
-          if (seen.has(entry.name)) throw Error('Duplicate GDTF in MVR · ' + entry.name);
           seen.add(entry.name);
           size += entry.originalSize;
           if (size > 64 * 1024 * 1024) throw Error('The linked GDTF archives exceed 64 MiB.');
@@ -41,7 +48,7 @@ export function mvrProfileSets(bytes: Uint8Array, specs: Set<string>) {
   const countDetails = declarationBudget();
   const catalog = new Map<string, GdtfMode[] | Error>();
   const validated = new Map<GdtfMode, Personality[]>();
-  return (spec: string, mode: string): Personality[] => {
+  function resolve(spec: string, mode: string): Personality[] {
     if (!spec)
       throw Error(
         mode
@@ -56,9 +63,10 @@ export function mvrProfileSets(bytes: Uint8Array, specs: Set<string>) {
       try {
         modes = readGdtfModes(files[name], budget);
       } catch (error) {
-        modes = error instanceof SpecialistDeviceError
-          ? error
-          : Error(name + ' · ' + (error instanceof Error ? error.message : 'Unreadable GDTF.'));
+        modes =
+          error instanceof SpecialistDeviceError
+            ? error
+            : Error(name + ' · ' + (error instanceof Error ? error.message : 'Unreadable GDTF.'));
       }
       catalog.set(name, modes);
     }
@@ -88,5 +96,13 @@ export function mvrProfileSets(bytes: Uint8Array, specs: Set<string>) {
     }
     for (const profile of profiles) countDetails(profile.fidelity);
     return profiles;
-  };
+  }
+  // Compare the whole nested ZIP, not just the mode label or a checksum supplied
+  // by the file. Reusing this reader keeps duplicate-name and byte limits intact.
+  function matches(spec: string, expected: Uint8Array) {
+    const name = filename(spec);
+    const actual = files[name];
+    return seen.has(name) && actual.length === expected.length && expected.every((b, i) => actual[i] === b);
+  }
+  return Object.assign(resolve, { matches });
 }

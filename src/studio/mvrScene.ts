@@ -1,12 +1,18 @@
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
-import { MvrImportError, readMvrDocument, readScene } from './mvr';
+import { MvrImportError, readMvrDocument, readScene, stableUuid } from './mvr';
 import { readModels } from './mvrArchive';
 import { mvrObjects, type MvrObject } from './mvrObjects';
 import { glbMesh, placeMesh, type MvrMesh } from './mvrMesh';
 import { maxTriangles, validateSet, type SetPiece } from './scenic';
 import type { Fixture, Venue } from './model';
 
-type Rig = { fixtures: Fixture[]; venue: Venue; warnings: string[]; fixtureCount?: number };
+type Rig = {
+  fixtures: Fixture[];
+  venue: Venue;
+  warnings: string[];
+  fixtureCount?: number;
+  exportedIds?: boolean;
+};
 export type ObjectStudy = {
   layer: string;
   category: string;
@@ -190,7 +196,19 @@ export async function inspectMvr(bytes: Uint8Array, fallback: Venue): Promise<Mv
   };
   try {
     const d = readMvrDocument(bytes, fallback);
-    data.rig = { fixtures: d.fixtures, venue: d.venue, warnings: d.warnings, fixtureCount: d.fixtureCount };
+    const exportedIds =
+      d.studio &&
+      d.objects.every(
+        ({ node }, i) =>
+          node.getAttribute('uuid')?.toLowerCase() === stableUuid(d.fixtures[i].id).toLowerCase(),
+      );
+    data.rig = {
+      fixtures: d.fixtures,
+      venue: d.venue,
+      warnings: d.warnings,
+      fixtureCount: d.fixtureCount,
+      exportedIds,
+    };
     data.origin = d.venue;
     data.floor = d.floor;
     root = d.root;
