@@ -6,7 +6,7 @@ import { signedTravel } from './gdtfTravel';
 import { directMixWheel } from './gdtfAdditive';
 import { holdRoles, personalityProfile, validatePersonality, type Personality } from './personalities';
 import { touringChart, zoomRange } from './touring';
-import { goboSlots } from './goboSlots';
+import { goboSlots, rotates, splitWheel, wheelMotion, wheelWord } from './goboSlots';
 
 export const MAX_UNIVERSE = 32768;
 const MAX_PIXELS = 250000;
@@ -33,6 +33,8 @@ export interface PatchRow {
   custom?: CustomMode;
 }
 interface CustomMode {
+  /** Zero-based selector followed by two non-held rotation bytes. */
+  rotatingSelector?: number;
   wheels?: Map<number, { key: 'fixedGobo' | 'indexedGobo'; positions: Map<string,number> }>;
   mode: Personality;
   panSpan: number;
@@ -204,6 +206,7 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
           if (index < 0) continue;
           const positions = new Map(goboSlots(f, key).map(option => [option.value, option.byte]));
           if (positions.size) (row.custom.wheels ??= new Map()).set(index, {key, positions});
+          if (positions.size && key === 'indexedGobo' && rotates(mode.catalog)) row.custom.rotatingSelector = index;
         }
         if (hold) headCount++;
       } catch (error) {
@@ -364,6 +367,8 @@ function writeCustom(
     // Never infer their bytes from a generic visual gobo or from an RGB triplet.
     switch (ch.role) {
       case 'off':
+      case 'goboMotion':
+      case 'goboMotionFine':
         continue;
       case 'pan':
         frame[slot] = pan >> 8;
@@ -395,6 +400,19 @@ function writeCustom(
         // setting. No caller can submit a raw byte or sweep across macros.
         const wheel = custom.wheels?.get(i);
         const token = wheel && aim[wheel.key];
+        if (wheel && i === custom.rotatingSelector && typeof token === 'string') {
+          const motion = wheelMotion(token);
+          const detent = motion && wheel.positions.get(splitWheel(token));
+          if (motion && detent) {
+            // Index zero on blackout, mute or missing data. Spin bytes are
+            // never kept in the bridge's disconnect hold mask.
+            const word = rgb ? wheelWord(motion) : 0;
+            frame[slot] = detent;
+            frame[slot + 1] = word >> 8;
+            frame[slot + 2] = word & 255;
+            continue;
+          }
+        }
         const position = wheel && token !== undefined ? wheel.positions.get(token) : undefined;
         frame[slot] = position ?? ch.value ?? 0;
         continue;

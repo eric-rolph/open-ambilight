@@ -39,6 +39,8 @@ export const channelRoles = [
   'shutterOpen',
   ...frameRoles,
   'gobo',
+  'goboMotion',
+  'goboMotionFine',
   'wheel',
   'optic',
   'fixed',
@@ -152,6 +154,8 @@ export function validatePersonality(p: Personality): void {
     if (ch.role === 'fixed' && ch.value === undefined)
       throw Error(`Enter the reviewed fixed value at slot ${i + 1}.`);
     if (ch.role === 'optic' && !p.catalog) throw Error('Held optics require a factory profile.');
+    if ((ch.role === 'goboMotion' || ch.role === 'goboMotionFine') && !p.catalog)
+      throw Error('Indexed motion requires a verified factory profile.');
     const key = ch.role + '/' + (ch.cell ?? 0);
     if (!rawRoles.has(ch.role) && ch.role !== 'off' && assigned.has(key))
       throw Error(`Duplicate ${ch.role} at slot ${i + 1}. Check the cell assignment.`);

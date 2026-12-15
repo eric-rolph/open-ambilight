@@ -1,7 +1,7 @@
 import type { Cue, Show } from './model';
 import type { Executor } from './executors';
 import { equipment } from './equipment';
-import { goboSlots, goboWheels } from './goboSlots';
+import { goboSlots, goboWheels, rotates } from './goboSlots';
 import {
   attributeLabel,
   cellAttribute,
@@ -53,9 +53,12 @@ export function trackingCommand(show: Show, line: string, current: number, selec
   if (attr === 'fixedGobo' || attr === 'indexedGobo') {
     if (match[5] !== undefined) {
       const slots = goboSlots(fixture, attr);
-      if (!/^(?:0|[1-9]\d?)$/.test(match[5]) || !slots[+match[5]])
+      const position = /^(0|[1-9]\d?)(@(index|forward|reverse)\d{1,3})?$/.exec(match[5]);
+      if (!position || !slots[+position[1]])
         throw Error('Choose a documented ' + attributeLabel(attr).toLowerCase() + ' slot on this fixture.');
-      value = slots[+match[5]].value;
+      const atHome = attr === 'indexedGobo' && +position[1] && rotates(fixture.personality?.catalog)
+        && position[2] === '@index0';
+      value = slots[+position[1]].value + (atHome ? '' : (position[2] ?? ''));
     }
   } else value = parseValue(field, match[5]);
   const issue = trackingIssue(fixture, attr, value);
@@ -99,6 +102,8 @@ export function trackingContext(show: Show, index: number, fixture: number) {
   for (const wheel of goboWheels) {
     const slots = goboSlots(f, wheel);
     if (slots.length) allowed.push(wheel.toLowerCase() + ' physical slots 0 to ' + (slots.length - 1));
+    if (slots.length && wheel === 'indexedGobo' && rotates(f.personality?.catalog))
+      allowed.push('Nonzero indexedgobo slot may append @index0–100, @forward1–100 or @reverse1–100 (percent), e.g. indexedgobo 2@forward25');
   }
   const cells = equipment(f).cells;
   if (cells > 1) {

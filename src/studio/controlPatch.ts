@@ -103,6 +103,7 @@ function describe(row: PatchRow) {
     if (state === 'held' || state === 'fixed') fixed++;
     if (state === 'off') off++;
     if (wheel) controls.add(wheelNames[wheel.key] + ' slots');
+    else if (role === 'goboMotion') controls.add('Gobo index / spin');
     else if (optic) {
       const label = optic.key === 'iris' ? 'Iris' : 'Frost';
       controls.add(label + (optic.stops ? ' stops' : ''));
@@ -199,6 +200,7 @@ function customChannels(row: PatchRow) {
   return mode.channels.map((ch, index) => {
     const beam = optics.find(o => o.slot === index);
     const wheel = wheels?.get(index);
+    const rotation = ch.role.startsWith('goboMotion');
     const state = channelState(ch, !!(beam || wheel));
     const { name, role, cell, range } = ch;
     const slot = index + 1;
@@ -210,6 +212,8 @@ function customChannels(row: PatchRow) {
       coarseSlot: coarse.get(index),
       fineSlot: fineOffsets[index] ? slot + fineOffsets[index] : undefined,
       range,
+      ...(rotation ? { control: 'indexedGobo', selectorSlot: custom.rotatingSelector! + 1,
+        part: index === custom.rotatingSelector! + 1 ? 'coarse' : 'fine', defaultByte: 0 } : {}),
       ...(state === 'fixed' ? { byte, gate: role === 'shutterOpen' ? 'emitting' : 'live' } : {}),
       ...(state === 'held' ? { byte, label: chart?.[byte] } : {}),
       ...(state === 'off' ? { byte: 0 } : {}),

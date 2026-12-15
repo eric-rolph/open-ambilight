@@ -115,7 +115,7 @@ export function equipmentBrief(rig: Inventory, focus?: Fixture) {
     (summary.join(' / ') || 'None') +
     '.' +
     (modes.size ? ' Factory modes ' + [...modes].map(([id,n])=>id+' × '+n).join(', ')+
-      '. Stationary wheels only where listed. Lens focus is normalized travel.' : '') +
+      '. Use only listed wheel functions. Lens focus is normalized travel.' : '') +
     (selected
       ? ' Selected fixture ' +
         (focus!.enabled
@@ -216,7 +216,7 @@ export function fitGenerated(cues: Cue[], rig: Inventory) {
 }
 
 /** Constrain rehearsal optics at the end of mixing. Never mutate the output pose. */
-export function matchedPose(f: Fixture, input: Aim, spec: Equipment): Aim {
+export function matchedPose(f: Fixture, input: Aim, spec: Equipment, seconds = 0): Aim {
   const aim = { ...input };
   const p = f.personality;
   const upright = !!battenSign(f);
@@ -228,7 +228,7 @@ export function matchedPose(f: Fixture, input: Aim, spec: Equipment): Aim {
   }
   if (!spec.controls.focus) delete aim.focusDistance;
   for (const k of ['iris', 'frost', 'framing'] as const) if (!spec.controls[k]) delete aim[k];
-  const art = spec.wheels && stationaryMask(spec.wheels, input);
+  const art = spec.wheels && stationaryMask(spec.wheels, input, seconds);
   if (art) {
     aim.gobo = art.gobo;
     aim.rotation = art.rotation;

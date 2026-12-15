@@ -6,8 +6,7 @@ export type GoboWheel = (typeof goboWheels)[number];
 export const wheelNames = { fixedGobo: 'Fixed gobo', indexedGobo: 'Indexed gobo' } as const;
 export type GoboSlot = { value: string; label: string; byte: number };
 
-// Only stationary, enumerated positions from the reviewed chart. The document
-// stores a mode and physical slot number, never an arbitrary channel value.
+// The document stores a mode and physical slot, never a raw wheel command.
 const catalog = new Map<string, GoboSlot[]>();
 function positions(mode: string, attr: GoboWheel) {
   const key = mode + '/' + attr;
@@ -27,10 +26,49 @@ function positions(mode: string, attr: GoboWheel) {
   return catalog.get(key);
 }
 
+// Ayrton V117 pp. 1–2 and Lucius DMX Traits p. 2. Only these modes use
+// a contiguous selection / coarse / fine triple with this transfer function.
+const rotationModes = new Set(['rivale-42','rivale-65','lucius-43','lucius-68']);
+export function rotates(mode?: string) {
+  return !!mode && rotationModes.has(mode);
+}
+export type Spin = 'index' | 'forward' | 'reverse';
+export type Rotation = { kind: Spin; percent: number };
+export const motionLabels = { index: 'Index', forward: 'Forward', reverse: 'Reverse' };
+export function splitWheel(value: string) {
+  const i = value.indexOf('@');
+  return i < 0 ? value : value.slice(0, i);
+}
+export function wheelMotion(value: string): Rotation | undefined {
+  const m = /^[a-z0-9-]+:[1-9]@(index|forward|reverse)(0|[1-9]\d?|100)$/.exec(value);
+  if (!m || !rotates(value.split(':',1)[0]) || (m[1] !== 'index' && !+m[2])) return;
+  return { kind: m[1] as Spin, percent: +m[2] };
+}
+export function wheelWord({ kind, percent }: Rotation) {
+  // Use the full stationary index range and avoid the no-rotation gap.
+  if (kind === 'index') return Math.round(32767 * percent / 100);
+  const speed = Math.round((62 * 256 - 1) * (percent - 1) / 99);
+  return kind === 'forward' ? 190 * 256 - 1 - speed : 194 * 256 + speed;
+}
+const words = new Map<number,string>();
+for (const kind of Object.keys(motionLabels) as Spin[]) {
+  for (let percent = kind === 'index' ? 0 : 1; percent <= 100; percent++) {
+    words.set(wheelWord({ kind, percent }), '@' + kind + percent);
+  }
+}
+export function wheelSuffix(word: number) {
+  return !word ? '' : words.get(word);
+}
+
 /** Resolve a serialized token when no patch is present (e.g. a cue bundle). */
 export function catalogGobo(attr: GoboWheel, token: unknown) {
   if (typeof token !== 'string') return;
-  return positions(token.split(':', 1)[0], attr)?.find((entry) => entry.value === token);
+  const motion = attr === 'indexedGobo' && wheelMotion(token);
+  const base = motion ? splitWheel(token) : token;
+  const entry = positions(base.split(':', 1)[0], attr)?.find((s) => s.value === base);
+  if (entry && motion)
+    return { ...entry, value: token, label: entry.label + ' · ' + motionLabels[motion.kind] + ' ' + motion.percent + '%' };
+  return entry;
 }
 
 export function goboSlots(f: Fixture, attr: GoboWheel): GoboSlot[] {
@@ -38,6 +76,7 @@ export function goboSlots(f: Fixture, attr: GoboWheel): GoboSlot[] {
   if (!mode?.catalog || f.profile !== 'head' || f.kind !== 'moving_head' || f.ledCount !== 1) return [];
   const slots = positions(mode.catalog, attr);
   if (!slots) return [];
+  if (!mode.channels.some(c => c.role === 'gobo' && c.name === wheelNames[attr])) return [];
   try {
     checkTouring(mode);
   } catch {
@@ -54,8 +93,11 @@ export function matchingDetent(from: Fixture, to: Fixture, wheel: GoboWheel, tok
   const choices=goboSlots(to,wheel);
   if (!choices.length) return;
   if (token===null) return null;
-  const prior=goboSlots(from,wheel).find(x=>x.value===token);
-  return choices.find(x=>x.label===prior?.label && x.byte===prior?.byte)?.value;
+  if (!catalogGobo(wheel,token)) return;
+  const base = splitWheel(token);
+  const prior = goboSlots(from,wheel).find(x => x.value === base);
+  const mapped = choices.find(x => x.label === prior?.label && x.byte === prior?.byte);
+  if (mapped) return mapped.value + token.slice(base.length);
 }
 
 // Rehearsal approximations only. These are existing shader masks at fixed
@@ -75,6 +117,13 @@ const masks = new Map<string, Mask>([
   ['7 · Deep forest', mask('petals', 19)],
   ['8 · Tree bark', mask('bars', 4)],
   ['9 · Mirror ball', mask('dots')],
+  ['1 · Dot line', mask('bars', 15)],
+  ['2 · Star field', mask('dots', 17)],
+  ['3 · Nested triangle', mask('prism', 30)],
+  ['4 · Infinite stairs', mask('bars', 42)],
+  ['5 · Bread stix', mask('bars', 8)],
+  ['6 · Circle of squares', mask('petals', 12)],
+  ['7 · Nested rings', mask('iris')],
   // Elation Lucius only numbers the slots. These distinct stand-ins show
   // cue changes without claiming a visual match to the installed glass.
   ['Gobo 1', mask('iris')],
@@ -135,6 +184,16 @@ function visible(wheel: Wheel | undefined, token: string | undefined) {
 
 /** The shader accepts one mask. Prefer a deployed indexed wheel, then the
  * fixed wheel. An explicit Open overrides that wheel's patched default. */
-export function stationaryMask(wheels: Wheels, aim: Partial<Record<GoboWheel, string>>) {
-  return visible(wheels.indexedGobo, aim.indexedGobo) ?? visible(wheels.fixedGobo, aim.fixedGobo);
+export function stationaryMask(wheels: Wheels, aim: Partial<Record<GoboWheel, string>>, seconds = 0) {
+  const token = aim.indexedGobo;
+  const motion = token && wheelMotion(token);
+  if (token && motion) {
+    const art = wheels.indexedGobo?.slots.get(splitWheel(token));
+    if (art && art.gobo !== 'open') {
+      // Illustrative orientation and speed only. Neither chart supplies an RPM curve.
+      const turns = motion.percent / 100 * (motion.kind === 'index' ? 1 : seconds * (motion.kind === 'forward' ? 1 : -1));
+      return { ...art, rotation: art.rotation + turns * Math.PI * 2 };
+    }
+  }
+  return visible(wheels.indexedGobo, token) ?? visible(wheels.fixedGobo, aim.fixedGobo);
 }

@@ -29,7 +29,7 @@ function plot(mode: string) {
 }
 
 describe('Stationary factory gobo slots', () => {
-  it('round trips all 74 exact wheel positions and forgets them when a frame expires', () => {
+  it('round trips all 104 exact wheel positions and forgets them when a frame expires', () => {
     let count = 0;
     for (const id of ['rivale-42','rivale-65','lucius-43','lucius-68','vl3600-49','vl3600-54']) {
       const show = plot(id), f = show.fixtures[0], patch = buildPatch(show.fixtures);
@@ -46,7 +46,7 @@ describe('Stationary factory gobo slots', () => {
         count++;
       }
     }
-    expect(count).toBe(74);
+    expect(count).toBe(104);
   });
   it('exposes only the exact mode and documented wheel, with slot zero open', () => {
     const f = head('rivale-42');
@@ -54,7 +54,7 @@ describe('Stationary factory gobo slots', () => {
     expect(rows[0]).toEqual({ label: 'Open', value: 'rivale-42:0', byte: 0 });
     expect(rows[1]).toEqual({ label: '1 · Tunnel', value: 'rivale-42:1', byte: 14 });
     expect(rows).toHaveLength(10);
-    expect(goboSlots(f, 'indexedGobo')).toEqual([]);
+    expect(goboSlots(f, 'indexedGobo')).toHaveLength(8);
     expect(goboSlots(head('lucius-68'), 'fixedGobo').at(-1)?.byte).toBe(74);
     expect(goboSlots(head('vl3600-54'), 'fixedGobo').at(-1)?.byte).toBe(220);
     expect(goboSlots(head('vl3600-49'), 'indexedGobo').at(-1)?.byte).toBe(38);
@@ -92,7 +92,7 @@ describe('Stationary factory gobo slots', () => {
   it('rejects unsupported wheels, unverified positions, raw bytes and protected overrides', () => {
     const s = plot('rivale-42');
     for (const choice of [
-      'indexedgobo 0',
+      'indexedgobo 8',
       'fixedgobo 10',
       'fixedgobo 14',
       'fixedgobo 1.0',

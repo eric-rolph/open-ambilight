@@ -1,7 +1,7 @@
 import { patterns, type Cue, type Fixture } from './model';
 import { equipment } from './equipment';
 import { panLimit, tiltLimit } from './focusPath';
-import { catalogGobo, goboSlots, goboWheels, wheelNames } from './goboSlots';
+import { catalogGobo, goboSlots, goboWheels, wheelNames, splitWheel } from './goboSlots';
 
 export const attributes = ['level', 'color', 'pan', 'tilt', 'zoom', 'gobo', ...goboWheels] as const;
 type CellField = 'level' | 'color';
@@ -99,7 +99,7 @@ export function trackingIssue(f: Fixture, attr: Attribute, value?: unknown): str
   } else if (attr === 'fixedGobo' || attr === 'indexedGobo') {
     const slots = goboSlots(f, attr);
     if (!slots.length) return 'No verified ' + wheelNames[attr].toLowerCase() + ' wheel on this mode.';
-    if (value != null && !slots.some((s) => s.value === value))
+    if (value != null && (typeof value !== 'string' || !slots.some((s) => s.value === splitWheel(value))))
       return 'Gobo position does not match this factory mode.';
   } else if (attr === 'color' || attr === 'pan' || attr === 'tilt' || attr === 'zoom') {
     if (!equipment(f).controls[attr]) return 'No ' + (attr === 'color' ? 'full color' : attr) + ' mapping.';

@@ -3,6 +3,7 @@ import type { StageGroupRole } from '../types';
 import type { Frame } from './engine';
 import type { Aim } from './heads';
 import { framePreset } from './framing';
+import { wheelSuffix } from './goboSlots';
 import { cuts, angles, framePosition, type FrameRole } from './gdtfFrame';
 import type { Fixture, Show } from './model';
 import type { Patch } from './patch';
@@ -242,7 +243,12 @@ export function paintConsole(
           if (custom.wheels && start + custom.mode.channels.length <= record.slots.length)
             for (const [index, wheel] of custom.wheels)
               for (const [token, byte] of wheel.positions)
-                if (record.slots[start + index] === byte) aim[wheel.key] = token;
+                if (record.slots[start + index] === byte) {
+                  const i = start + index;
+                  const suffix = index === custom.rotatingSelector && byte
+                    ? wheelSuffix((record.slots[i + 1] << 8) | record.slots[i + 2]) : '';
+                  if (suffix !== undefined) aim[wheel.key] = token + suffix;
+                }
         }
         else generic(f, record.slots, span.channel - 1, rgb, aim, gain, dest, span.count);
       }

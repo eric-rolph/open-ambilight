@@ -1,6 +1,6 @@
 import { groups, patterns, type Cue, type Show } from './model';
 import { equipment } from './equipment';
-import { goboSlots } from './goboSlots';
+import { goboSlots, rotates, wheelMotion, splitWheel } from './goboSlots';
 import {
   attributeLabel,
   cellAttribute,
@@ -177,6 +177,12 @@ export function openTracking(
         </div>
         <div id="tk-wheel-note" hidden>${icon('Disc3', 16)}<span>Physical wheel · These slots move the wheel when output is enabled. Preview artwork is separate under Beam.</span></div>
         <div id="tk-wheel" role="group" aria-label="Factory wheel slots" hidden></div>
+        <div id="tk-spin" class="tk-value" hidden>
+          <select id="tk-direction" aria-label="Gobo motion">
+            <option value="index">Index</option><option value="forward">Forward</option><option value="reverse">Reverse</option>
+          </select>
+          <input aria-label="Gobo index travel or speed percent" id="tk-rate" type="number" min="0" max="100" step="1" value="0"><span>%</span>
+        </div>
         <p id="tk-hint"></p>
         <label class="tk-check" id="tk-guard"><input id="tk-protect" type="checkbox">Protect from AI edits</label>
         <div id="tk-impact" role="status"></div>
@@ -340,9 +346,12 @@ export function openTracking(
       // An inherited position is informational. Require an explicit slot
       // selection even when re-storing that same position as a new move.
       const slots = goboSlots(f, attr);
+      const motion = typeof active?.value === 'string' && wheelMotion(active.value);
+      field<HTMLSelectElement>('direction').value = motion ? motion.kind : 'index';
+      input('rate').value = String(motion ? motion.percent : 0);
       field('wheel').innerHTML = slots.map(({value, label, byte}) =>
         `<button type="button" data-t-slot="${esc(value)}" title="${esc(label)} · DMX ${byte}"
-          ${active?.value === value ? 'aria-current="true"' : ''}>
+          ${typeof active?.value === 'string' && splitWheel(active.value) === value ? 'aria-current="true"' : ''}>
           <span>${esc(label)}</span><small>DMX ${byte}</small></button>`).join('');
       hint = 'Choose a factory slot to store a move. Release returns control to ' +
         (scope ? 'the underlying look.' : 'the patch.');
@@ -386,6 +395,11 @@ export function openTracking(
     field('gobo').hidden = !(usesValue && attr === 'gobo');
     field('wheel-note').hidden = !isWheel(attr);
     field('wheel').hidden = !(usesValue && isWheel(attr));
+    const spinning = usesValue && attr === 'indexedGobo' && rotates(unit().personality?.catalog)
+      && !!selectedSlot && !selectedSlot.endsWith(':0');
+    field('spin').hidden = !spinning;
+    const direction = field<HTMLSelectElement>('direction').value;
+    input('rate').min = direction === 'index' ? '0' : '1';
     if (isWheel(attr)) for (const b of field('wheel').querySelectorAll<HTMLButtonElement>('[data-t-slot]'))
       b.setAttribute('aria-pressed', String(b.dataset.tSlot === selectedSlot));
     for (const b of gobos) b.setAttribute('aria-pressed',String(b.dataset.tGobo === pattern));
@@ -403,11 +417,14 @@ export function openTracking(
         next = protectInstruction(current(), index, id(), attr, lock.checked);
       else if (dirty) {
         if (usesValue && isWheel(attr) && !selectedSlot) throw Error('Choose a factory slot for this move.');
+        if (spinning && (!input('rate').value || !input('rate').validity.valid))
+          throw Error('Choose a whole percent within the index (0–100) or rotation (1–100) range.');
+        const rate = input('rate').valueAsNumber;
         const value = !usesValue ? undefined
           : isLevel(attr) ? input('percent').valueAsNumber / 100
           : isColor(attr) ? input('hex').value.trim()
           : attr === 'gobo' ? pattern
-          : isWheel(attr) ? selectedSlot
+          : isWheel(attr) ? (spinning && rate ? selectedSlot + '@' + direction + rate : selectedSlot)
           : input('degrees').valueAsNumber;
         const issue = trackingIssue(unit(), attr, op === 'block' ? active?.value : value);
         if (op !== 'clear' && issue) throw Error(issue);
@@ -519,6 +536,11 @@ export function openTracking(
       dirty = true;
       update();
     };
+  field('direction').onchange = () => {
+    if (!input('rate').valueAsNumber) input('rate').value = '1';
+    update();
+  };
+  input('rate').oninput = update;
   field('wheel').onclick = (e) => {
     const slot = (e.target as Element).closest<HTMLButtonElement>('[data-t-slot]')?.dataset.tSlot;
     if (!slot || !isWheel(attr)) return;

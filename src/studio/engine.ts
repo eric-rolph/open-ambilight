@@ -971,7 +971,7 @@ export class ShowEngine {
           fitBeam(f.personality, preview);
           fitBeam(f.personality, physical);
         }
-        if (show.equipmentPreview) preview = matchedPose(f, preview, this.fittings.get(f.id)!);
+        if (show.equipmentPreview) preview = matchedPose(f, preview, this.fittings.get(f.id)!, time);
         const visual = this.drives.get(f.id)!.update(preview, p.motionTime);
         const motors = this.outputDrives.get(f.id)!.update(motorPose(f, physical), p.motionTime);
         this.outputAim.set(f.id, motors);
@@ -980,7 +980,7 @@ export class ShowEngine {
         if (show.outputAimPreview) {
           const sign=battenSign(f);
           const world=sign?{...motors,pan:sign*motors.tilt,tilt:f.tilt}:motors;
-          this.frame.aim.set(f.id,matchedPose(f,world,this.fittings.get(f.id)!));
+          this.frame.aim.set(f.id,matchedPose(f,world,this.fittings.get(f.id)!,time));
         } else this.frame.aim.set(f.id,visual);
       }
     }

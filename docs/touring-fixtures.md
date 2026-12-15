@@ -11,8 +11,8 @@ Choose **Add new fixtures** or **Swap listed fixtures**. For a swap, enter the f
 | Fixture and chart | Mode | Movement settings on the fixture | Studio control |
 | --- | --- | --- | --- |
 | [Vari-Lite VL3600 Profile IP](https://vari-lite.s3.eu-west-1.amazonaws.com/graphics/technical/documents/vl3600-profile-ip-dmx.pdf) | 16-bit 49 or Extended 54 | Verify 540° pan and 270° tilt | Dimmer, pan, tilt, focus, approximate zoom, CMY and stationary optics. See [mode notes](vl3600.md). |
-| [Elation Proteus Lucius](https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf) | Standard 43 or Extended 68 | Select 540° pan and verify 250° tilt | Pan, tilt, zoom, focus, dimmer, CMY and stationary optics |
-| [Ayrton Rivale Profile V117](https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf) | Standard 42 or Extended 65 | Select 540° pan and 270° tilt | Pan, tilt, zoom, focus, dimmer, CMY and stationary optics |
+| [Elation Proteus Lucius](https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf) | Standard 43 or Extended 68 | Select 540° pan and verify 250° tilt | Pan, tilt, zoom, focus, dimmer, CMY, rotating wheel 1 and stationary inserts |
+| [Ayrton Rivale Profile V117](https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf) | Standard 42 or Extended 65 | Select 540° pan and 270° tilt | Pan, tilt, zoom, focus, dimmer, CMY, rotating gobos and stationary inserts |
 | [CHAUVET Professional Rogue R2X Wash rev. 5](https://chauvetprofessional.com/wp-content/uploads/2019/10/Rogue_R2X_Wash_DMX_Chart_Rev5.pdf) | 15CH | Select 540° pan and 230° tilt | Pan, tilt, dimmer, RGBW and zoom for one wash |
 | [CHAUVET Professional STRIKE Array 4 rev. 3](https://chauvetprofessional.com/wp-content/uploads/2021/02/STRIKE_Array_4_DMX_Chart_Rev3.pdf) | 1 Ch or 4 Ch | Fixed position | One white intensity or four independent white intensities in channel order |
 | [GLP impression X4 Bar 20 v1.8](https://glp.de/files/products/impression-x4-bar-20-product-data/impression_X4_Bar_20_User_Manual_v1.8_EN.pdf#page=23) | SPix 88 or SPixH 89 | Tilt only, 210° travel, normal zoom direction | 20 independent RGBW cells, shared zoom and master dimmer |
@@ -20,11 +20,26 @@ Choose **Add new fixtures** or **Swap listed fixtures**. For a swap, enter the f
 
 Use these as operator-selected profiles. A stage study or fixture label alone does not identify the installed equipment or its firmware. Compare the actual model and revision with the linked chart before using any profile.
 
+## Programming rotating gobos
+
+Select a fixture in **Tracking → Wheels → Indexed** and choose a gobo. A nonzero slot on a current Rivale or Lucius profile reveals **Index**, **Forward** and **Reverse**. Index controls orientation in whole percentages of travel. The two rotation choices accept speed from 1% through 100%. The slot and its motion form a single protected move in the main stack or an executor step. **Open** clears that wheel. **Release** returns it to the underlying look.
+
+For example, the Assistant can draft `cue 2 fixture 1 indexedgobo 2@forward25 only` or `executor 1 step 2 fixture 1 indexedgobo 3@index50 track`. The equipment preview uses an illustrative rotation speed and one shader mask. It cannot predict calibrated RPM, installed artwork, stacked optics or exact angles.
+
+| Source | Standard selector and index | Extended selector and index | Stationary choices in Profiles |
+| --- | --- | --- | --- |
+| [Rivale V117, pp. 1–2](https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf#page=2) | 21, 22–23 | 32, 33–34 | Five-facet and linear prisms |
+| [Lucius, pp. 2–4](https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf#page=2) | 10, 11–12 | 15, 16–17 | Second rotating wheel held at index zero, four-facet and linear prisms |
+
+The selector uses seven Rivale or six Lucius detents plus open. High bytes 0–127 index the glass, 128–189 spin forward and 194–255 spin in reverse. Studio uses the paired fine channel. A blackout or missing color frame returns both drive bytes to zero, and the disconnect mask excludes both bytes. The console monitor recognizes Studio's exact speed and orientation settings. Other desk values may have no decoded move.
+
+Earlier saved profiles keep their original inactive slots. To enable the new assignments, choose the current factory mode in Profiles, restore any custom patch settings and review the resulting assignments before connecting. Blade motors, shake, rotating prisms, animation macros and continuous pan or tilt remain unmapped in these modes.
+
 ## Optics and output
 
 For a Lucius or Rivale, choose a stationary color wheel position, fixed gobo, CTO, iris or either frost in the profile editor. Each selection shows its wire byte. Open wheels, full iris and no CTO or frost are the defaults. Only the listed positions are accepted when loading a saved factory mode. Studio stores the selections with the fixture. **Save mode** exports a reusable copy.
 
-The profile and wash modes use paired pan and tilt channels. Positions are centered within the specified travel and the Studio controls can cover a smaller arc than the physical fixture. Continuous rotation is disabled. The profile modes also use paired zoom and focus channels. Focus is normalized lens travel. Zoom is a linear estimate between endpoints and clamps at the ends. Real lenses can have a different response.
+The profile and wash modes use paired pan and tilt channels. Positions are centered within the specified travel and the Studio controls can cover a smaller arc than the physical fixture. Continuous pan and tilt are disabled. The profile modes also use paired zoom and focus channels. Focus is normalized lens travel. Zoom is a linear estimate between endpoints and clamps at the ends. Real lenses can have a different response.
 
 - The [Lucius specification](https://assets.centryngroup.com/dl/files/PRL546__DL__008.pdf) lists 5.5° to 50°. Use the 540° option in the [fixture menu](https://assets.centryngroup.com/dl/files/ProteusLuciusUserManual.pdf). Standard uses focus on 21–22 and zoom on 23–24. Extended uses 29–30 and 31–32.
 - The [Rivale manual](https://www.ayrton.eu/wp-content/uploads/2024/04/RivaleProfile_Web_EN_Alu.pdf) describes selectable travel. Its [V117 chart](https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf) specifies 4° to 52°. Standard uses zoom on 10–11 and focus on 12–13. Extended uses 11–12 and 13–14.

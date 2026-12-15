@@ -19,7 +19,7 @@ const iris = { 0: 'Full diameter', 48: '¼ travel', 96: '½ travel', 143: '¾ tr
 const rivale: Chart = {
   url: 'https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf',
   manual: 'https://www.ayrton.eu/wp-content/uploads/2024/04/RivaleProfile_Web_EN_Alu.pdf',
-  note: 'V117 · Select 540° pan and 270° tilt on the fixture. Zoom uses 4–52°. Tracked fixed gobos override the patched position. Continuous rotation is off.',
+  note: 'V117 · Select 540° pan and 270° tilt. Zoom uses 4–52°. Use Tracking → Wheels for gobo position and rotation. Prism choices stay stationary.',
   beam: [4, 52],
   open: (n) => (n >= 11 && n <= 20) || (n >= 118 && n <= 126) || (n >= 181 && n <= 191) || n >= 246,
   options: {
@@ -45,6 +45,12 @@ const rivale: Chart = {
       84: '8 · Tree bark',
       94: '9 · Mirror ball',
     },
+    'Indexed gobo': {
+      0: 'Open', 14: '1 · Dot line', 24: '2 · Star field', 34: '3 · Nested triangle',
+      44: '4 · Infinite stairs', 54: '5 · Bread stix', 64: '6 · Circle of squares', 74: '7 · Nested rings',
+    },
+    'Prism 1': { 0: 'Open', 192: 'Circular · 5 facets' },
+    'Prism 2': { 0: 'Open', 192: 'Linear · 4 facets' },
     Iris: iris,
     CTO: amount,
     'Frost 1': amount,
@@ -54,7 +60,7 @@ const rivale: Chart = {
 const lucius: Chart = {
   url: 'https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf',
   manual: 'https://assets.centryngroup.com/dl/files/PRL546__DL__008.pdf',
-  note: 'Select 540° pan and verify 250° tilt. Zoom uses 5.5–50°. Choose static optics below. Preview patterns never change a wheel.',
+  note: 'Select 540° pan and verify 250° tilt. Zoom uses 5.5–50°. Tracking → Wheels controls rotating wheel 1. Wheel 2 and both prisms stay stationary.',
   beam: [5.5, 50],
   open: (n) => n % 64 >= 32,
   options: {
@@ -69,6 +75,10 @@ const lucius: Chart = {
       64: 'Gobo 6',
       74: 'Gobo 7',
     },
+    'Indexed gobo': { 0: 'Open', 14: 'Gobo 1', 24: 'Gobo 2', 34: 'Gobo 3', 44: 'Gobo 4', 54: 'Gobo 5', 64: 'Gobo 6' },
+    'Rotating gobo 2': { 0: 'Open', 14: 'Gobo 1', 24: 'Gobo 2', 34: 'Gobo 3', 44: 'Gobo 4', 54: 'Gobo 5', 64: 'Gobo 6', 74: 'Gobo 7' },
+    Prism: { 0: 'Open', 96: 'Circular · 4 facets' },
+    'Linear prism': { 0: 'Open', 160: 'Linear · 4 facets' },
     Iris: iris,
     CTO: amount,
     'Frost 1': amount,
@@ -109,7 +119,9 @@ const axes = () => [
 ];
 const intensity = () => [ch('Dimmer', 'dimmer'), ch('Dimmer fine', 'dimmerFine')];
 
-function profile(product: 'lucius' | 'rivale', extended: boolean): Personality {
+function profile(product: 'lucius' | 'rivale', extended: boolean, legacy = false): Personality {
+  const indexed = (oldName: string) => legacy ? ch(oldName) : optic('Indexed gobo', 0, 'gobo');
+  const insert = (name: string) => legacy ? ch(name) : optic(name);
   const fine = (name: string, role: ChannelRole = 'off') => (extended ? [ch(name + ' fine', role)] : []);
   const blades = ['1A', '1B', '2A', '2B', '3A', '3B', '4A', '4B'].flatMap((id) => [
     ch('Blade ' + id),
@@ -153,17 +165,17 @@ function profile(product: 'lucius' | 'rivale', extended: boolean): Personality {
         ch('CTP'),
         ...fine('CTP'),
         ...(extended ? [ch('Reserved'), ch('Reserved'), ch('Reserved')] : []),
-        ch('Rotating gobo'),
-        ch('Gobo index'),
-        ch('Gobo index fine'),
+        indexed('Rotating gobo'),
+        ch('Gobo index', legacy ? 'off' : 'goboMotion'),
+        ch('Gobo index fine', legacy ? 'off' : 'goboMotionFine'),
         optic('Fixed gobo', 0, 'gobo'),
         ch('Animation wheel'),
         optic('Iris'),
         ...fine('Iris'),
-        ch('Prism 1'),
+        insert('Prism 1'),
         ch('Index 1'),
         ...fine('Index 1'),
-        ch('Prism 2'),
+        insert('Prism 2'),
         ch('Index 2'),
         ...fine('Index 2'),
         optic('Frost 1'),
@@ -187,18 +199,18 @@ function profile(product: 'lucius' | 'rivale', extended: boolean): Personality {
       ...colors,
       optic('Color wheel', 0, 'wheel'),
       ...fine('Color wheel'),
-      ch('Rotating gobo 1'),
-      ch('Index 1'),
-      ch('Index 1 fine'),
-      ch('Rotating gobo 2'),
+      indexed('Rotating gobo 1'),
+      ch('Index 1', legacy ? 'off' : 'goboMotion'),
+      ch('Index 1 fine', legacy ? 'off' : 'goboMotionFine'),
+      insert('Rotating gobo 2'),
       ch('Index 2'),
       ch('Index 2 fine'),
       optic('Fixed gobo', 0, 'gobo'),
       ...fine('Fixed gobo'),
-      ch('Prism'),
+      insert('Prism'),
       ch('Prism index'),
       ...fine('Prism index'),
-      ch('Linear prism'),
+      insert('Linear prism'),
       ch('Linear index'),
       ...fine('Linear index'),
       ...focus,
@@ -290,6 +302,20 @@ function x4Bar(highResolution: boolean): Personality {
   };
 }
 const catalog = new Map<string, { template: Personality; chart: Chart }>();
+const previous = new Map<string, { template: Personality; chart: Chart }>();
+for (const product of ['rivale', 'lucius'] as const) for (const extended of [false, true]) {
+  const template = profile(product, extended, true);
+  const chart = product === 'rivale' ? rivale : lucius;
+  const options = Object.fromEntries(Object.entries(chart.options!).filter(([name]) =>
+    template.channels.some(ch => ch.name === name && ch.role !== 'off')));
+  previous.set(template.catalog!, { template, chart: { ...chart, options,
+    note: 'Legacy optics · Reapply the current factory mode to enable the indexed wheel and prisms.' } });
+}
+function reference(mode: Personality) {
+  if (!mode.catalog) return;
+  const old = previous.get(mode.catalog);
+  return old && !mode.channels.some(c => c?.name === 'Indexed gobo') ? old : catalog.get(mode.catalog);
+}
 function register(template: Personality, chart: Chart) {
   catalog.set(template.catalog!, { template, chart });
 }
@@ -342,7 +368,7 @@ export function touringModes(): Personality[] {
   return Array.from(catalog.values(), ({ template }) => structuredClone(template));
 }
 export function touringChart(mode: Personality) {
-  return mode.catalog ? catalog.get(mode.catalog)?.chart : undefined;
+  return reference(mode)?.chart;
 }
 const genericBeam = [2, 60] as const;
 export function zoomRange(mode: Personality): readonly [number, number] {
@@ -354,7 +380,7 @@ export function zoomRange(mode: Personality): readonly [number, number] {
 /** Compare a saved mode with the independent reference, including every muted slot. */
 export function checkTouring(mode: Personality) {
   if (mode.catalog === undefined) return;
-  const entry = catalog.get(mode.catalog);
+  const entry = reference(mode);
   if (!entry) throw Error('Unknown factory mode. Choose a fixture profile again.');
   const { template, chart } = entry;
   if (

@@ -59,6 +59,8 @@ const names: Record<ChannelRole, string> = {
   optic: 'Held optic',
   wheel: 'Color wheel',
   gobo: 'Gobo wheel',
+  goboMotion: 'Index / spin',
+  goboMotionFine: 'Index / spin fine',
   fixed: 'Fixed byte',
 };
 // Keep imported range proofs tied to their original slot. The editor can unmap
@@ -66,7 +68,7 @@ const names: Record<ChannelRole, string> = {
 const verified = (role: ChannelRole) =>
   isFrameRole(role) || role === 'iris' || role === 'frost' || role === 'shutterOpen';
 const options = Object.fromEntries(
-  channelRoles.filter((r) => r !== 'optic' && !verified(r)).map((r) => [r, names[r]]),
+  channelRoles.filter((r) => r !== 'optic' && !r.startsWith('goboMotion') && !verified(r)).map((r) => [r, names[r]]),
 );
 function opticalLabel(ch: Personality['channels'][number]) {
   if (ch.role === 'shutterOpen') return 'Open ' + ch.value;
@@ -135,7 +137,8 @@ function factoryControls(p: Personality) {
     .join('');
   const rows = p.channels
     .map((c, i) => {
-      const value = chart.options?.[c.name] ? 'Above' : c.cell ? 'Cell ' + c.cell : (c.value ?? '—');
+      const motion = c.role.startsWith('goboMotion');
+      const value = motion ? 'Tracking' : chart.options?.[c.name] ? 'Above' : c.cell ? 'Cell ' + c.cell : (c.value ?? '—');
       return `<div class="slot"><span>${i + 1}</span><small>${esc(c.name)}</small><small>${esc(names[c.role])}</small><small>${esc(value)}</small></div>`;
     })
     .join('');
@@ -239,7 +242,7 @@ export class ProfileDesk {
      <div class="pair">${field('Action', select('profileAction', { ...(s.fixtures.length ? { replace: 'Swap listed fixtures' } : {}), add: 'Add new fixtures' }, number ? 'replace' : 'add', 'Action'))}
      <div id="modeTarget"></div></div>
      <label class="check"><input id="profileEnable" type="checkbox">Enable these fixtures now. DMX output requires a separate review and connection.</label>
-     <p>Check every slot against the fixture manual. Imported mappings are drafts. Off sends zero. Steady shutters use the open byte only while lit. Iris, frost and framing show the allowed byte range and physical endpoints. Wheels stay at fixed positions.</p>
+     <p>Check every slot against the fixture manual. Imported mappings are drafts. Off sends zero. Steady shutters use the open byte only while lit. Wheels use the patched setting unless a tracked move overrides it.</p>
      ${btn('applyProfile', 'Check', 'Apply profile', 'Apply profile', 'primary')}`,
       true,
     );

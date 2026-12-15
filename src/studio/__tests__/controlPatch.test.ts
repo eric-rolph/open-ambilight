@@ -180,10 +180,10 @@ describe('DMX control coverage', () => {
     const s = createShow('strip120');
     s.fixtures = autoPatch([applyPersonality(spot(), mode), applyPersonality(spot(), mode)]);
     expect(controlPatch(s)).toMatchObject({
-      valid: true, generic: 0, muted: 2, fixed: 10, held: 8, off: 42, slots: 84,
+      valid: true, generic: 0, muted: 2, fixed: 14, held: 12, off: 32, slots: 84,
       groups: [{
-        basis: 'Catalog', count: 2, fixed: 10, held: 8, off: 42,
-        controls: ['Dimmer', 'CMY', 'Pan 16-bit', 'Tilt 16-bit', 'Zoom 16-bit', 'Focus 16-bit', 'Fixed gobo slots', 'Iris stops', 'Frost stops'],
+        basis: 'Catalog', count: 2, fixed: 14, held: 12, off: 32,
+        controls: ['Dimmer', 'CMY', 'Pan 16-bit', 'Tilt 16-bit', 'Zoom 16-bit', 'Focus 16-bit', 'Indexed gobo slots', 'Gobo index / spin', 'Fixed gobo slots', 'Iris stops', 'Frost stops'],
       }],
     });
   });
