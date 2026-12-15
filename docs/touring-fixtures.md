@@ -1,5 +1,7 @@
 # Touring fixture profiles
 
+Use [Equipment & score](equipment-and-score.md) to compare a selected mode with the controls available to the Director and the visualizer.
+
 Open **Studio → Patch → Profiles** and select a mode marked **Factory**. Compare the mode name, channel count, firmware and pan and tilt settings with the unit. Each profile links to the manufacturer's chart. **Locked channel map** shows the assignments. Factory here means a built-in mapping based on the published chart. These mappings have software tests only. No manufacturer certification or hardware testing is implied.
 
 Choose **Add new fixtures** or **Swap listed fixtures**. For a swap, enter the fixture numbers and check the patch for collisions. Studio preserves positions, groups and cue references. Repatching the entire rig changes addresses. Every fixture mode occupies one contiguous block in one universe. New assignments start muted unless you explicitly enable them. Changing the mode clears that checkbox.
