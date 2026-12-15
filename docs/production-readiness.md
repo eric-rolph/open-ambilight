@@ -8,6 +8,8 @@ The project format accepts 8,192 fixtures, 250,000 pixels, 512 cues and 24 layer
 
 Run [virtual rig rehearsal](music-and-rehearsal.md) to compare the player with a DMX receiver, exercise the bridge in memory and identify fixture modes that need more work.
 
+The [Nightfall touring rehearsal](nightfall-touring.md#repeat-the-software-checks) exercises the newer 101-universe patch. It includes a separate local UDP check for both lighting protocols. The 58-universe studies below use different configurations.
+
 ## LED wall rehearsal
 
 On 14 December 2026, the [Counterpoint](show-assistant.md#pixel-design) mix ran through the offline player model at 40 Hz for 182.72 seconds. The run exercised 400 fixtures, 58 universes and 32 cues. All 7,309 frames fit the 25 ms computation budget on the test Windows PC. The 99th percentile was 4.49 ms. The simulator found no missing cues, dark-state errors, position errors or decoded mismatches. It deliberately dropped 93 frames to exercise stale data and recovery. In memory, the Art-Net and sACN checks covered 425,488 and 427,054 packets respectively.

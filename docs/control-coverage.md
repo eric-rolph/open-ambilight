@@ -4,7 +4,7 @@
 
 Open the project menu and select **Live prep → Control coverage**. **Save report** writes a human-readable brief for the lighting designer, programmer and laser specialist. It describes the open project and software capabilities. It cannot verify wiring, measure exposure, approve a design or trigger a device.
 
-In the supplied Red Rocks Nightfall score, 8 laser clips request up to 5 simultaneous virtual sources. The 400 lighting fixtures are a separate patch. All are generic. The 192 heads have 16-bit pan and tilt, a dimmer and RGB. The 208 RGB fixtures include pixel arrays. Together they occupy 29,184 slots across 58 universes. Changing a projected fan on screen adds no laser addresses. Changing an ordinary lighting layer in the same edit can still change fixture output.
+In the supplied Red Rocks Nightfall score, 8 laser clips request up to 5 simultaneous virtual sources. The separate [touring patch](nightfall-touring.md) has 192 moving heads, 48 RGBW bars and 160 logical decoder segments. It occupies 40,440 slots across 101 universes in Extended mode. The [generic reference](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=generic) uses 29,184 slots across 58 universes. Changing a projected fan on screen adds no laser addresses. Changing an ordinary lighting layer in the same edit can still change fixture output.
 
 ## What designers actually bring
 
