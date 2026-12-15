@@ -59,6 +59,20 @@ const rig = () => importMvrForStudio(zipSync({
 }), { width: 18, height: 8, depth: 9 });
 
 describe('GDTF motor travel and zero-selected additive mixing', () => {
+  it('recognizes an unlinked 16-bit angular midpoint with an unset slot and keeps ambiguous links blocked', () => {
+    const center = data.replace('PhysicalTo="-270"/>', `PhysicalTo="-270">
+      <ChannelSet DMXFrom="0/2"/><ChannelSet DMXFrom="32768/2" WheelSlotIndex="-2147483648"/>
+      <ChannelSet DMXFrom="32769/2"/></ChannelFunction>`);
+    const [p] = importGdtf(archive(center));
+    expect(p.channels[0].range).toEqual([0,65535,270,-270]);
+    for (const invalid of [
+      center.replace('-2147483648', '1'),
+      center.replace('32768/2', '16384/2'),
+      center.replace('32769/2', '32770/2'),
+      center.replace('Name="Pan" Attribute="Pan"', 'Name="Pan" Attribute="Pan" Wheel="Palette"'),
+      center.replace('WheelSlotIndex="-2147483648"', 'WheelSlotIndex="-2147483648" PhysicalTo="120"'),
+    ]) expect(() => importGdtf(archive(invalid))).toThrow(/travel/);
+  });
   it('keeps the imported fixture muted and round-trips reversed angles through DMX when reviewed', () => {
     const { fixtures: [f], warnings } = rig();
     expect(f.enabled).toBe(false);

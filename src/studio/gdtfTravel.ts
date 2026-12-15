@@ -47,9 +47,16 @@ export function gdtfTravel(fixture: Element, mode: Element) {
     let prev = -1;
     for (const set of Array.from(fn.children)) {
       const match = /^(\d{1,5})\/([12])$/.exec(attr(set, 'DMXFrom'));
+      // Vision exports can mark one center label with INT_MIN for an unset
+      // wheel slot. GDTF only assigns slot meaning on a linked wheel. Limit
+      // this exception to the center byte pair of an unlinked angular motor.
+      const slot = attr(set, 'WheelSlotIndex');
+      const centerLabel = slot === '-2147483648' && attribute !== 'Zoom' && units.get(attribute) === 'Angle' &&
+        width === 2 && attr(set, 'DMXFrom') === '32768/2' && fn.children.length === 3 && prev === 0 &&
+        attr(fn.children[2], 'DMXFrom') === '32769/2';
       if (set.localName !== 'ChannelSet' || set.children.length || linked(set) ||
           set.hasAttribute('PhysicalFrom') || set.hasAttribute('PhysicalTo') ||
-          !['', '0'].includes(attr(set, 'WheelSlotIndex')) || !match || Number(match[2]) !== width ||
+          (slot && slot !== '0' && !centerLabel) || !match || Number(match[2]) !== width ||
           Number(match[1]) <= prev || Number(match[1]) > max || (prev === -1 && Number(match[1]) !== 0)) return;
       prev = Number(match[1]);
     }
