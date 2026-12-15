@@ -1,4 +1,4 @@
-import { allocFseq } from './fseq';
+import { allocFseq, readFseq } from './fseq';
 import { validFraming } from './framing';
 import type { Show } from './model';
 import { recordingAnalysis, recordingHash, recordingLength } from './nightfallRecording';
@@ -133,7 +133,7 @@ function capture(q: FseqRequest, progress?: FseqProgress) {
     if (done % every === 0 && done < warmup + frames) progress?.(done / (warmup + frames));
     return frame;
   }
-  function write(index: number, out: Uint8Array) {
+  function readPacket(index: number) {
     if (!Number.isInteger(index) || index < 0 || index >= frames)
       throw Error('Choose a frame within the FSEQ interval.');
     if (index < cursor) {
@@ -160,9 +160,13 @@ function capture(q: FseqRequest, progress?: FseqProgress) {
       packet = encodeDmx(player.patch, frame.rgb, player.status().blackout, frame.aim, packet);
       cursor = index;
     }
-    for (const { src, dst, length } of spans) out.set(packet!.subarray(src, src + length), dst);
+    return packet!;
   }
-  return { size, write };
+  function write(index: number, out: Uint8Array) {
+    const bytes = readPacket(index);
+    for (const { src, dst, length } of spans) out.set(bytes.subarray(src, src + length), dst);
+  }
+  return { size, write, readPacket, patch: player.patch };
 }
 
 /** Sample a caller-owned frame. Advance on the timeline, restart history for reverse seeks. */
@@ -183,4 +187,72 @@ export function renderFseq(req: FseqRequest, progress?: FseqProgress) {
   for (let i = 0; i < size.frames; i++) write(i, data.subarray(i * size.channels, (i + 1) * size.channels));
   progress?.(1);
   return file;
+}
+
+export type FseqComparison = {
+  frames: number;
+  channels: number;
+  stepMs: number;
+  mismatchedFrames: number;
+  mismatchedChannels: number;
+  changedValues: number;
+  maxDelta: number;
+  /** Zero-based file frame, one-based absolute channel. */
+  first?: { frame: number; channel: number; studio: number; file: number };
+};
+
+/** Compare against the encoded Studio packet directory, independent of the FSEQ writer's
+ * span routing. Checks muted fixtures and every address gap, including sparse holes. */
+export function compareFseq(req: FseqRequest, bytes: Uint8Array, progress?: FseqProgress): FseqComparison {
+  progress?.(0);
+  const file = readFseq(bytes);
+  const { size, readPacket, patch } = capture(req, progress);
+  const { frames, channels, stepMs } = size;
+  if (file.frames !== frames || file.channels !== channels || file.stepMs !== stepMs)
+    throw Error('The frame count, channel count and step must match the Studio interval.');
+  const result: FseqComparison = {
+    frames,
+    channels,
+    stepMs,
+    mismatchedFrames: 0,
+    mismatchedChannels: 0,
+    changedValues: 0,
+    maxDelta: 0,
+  };
+  const seen = new Uint8Array(channels),
+    studio = new Uint8Array(channels);
+  // Only disabled motion/custom fixtures can retain pose bytes, and neither splits
+  // across universes. A disabled strip may share its universe tail with other lights.
+  const muted = patch.rows
+    .filter((row) => !row.fixture.enabled && (row.custom || row.fixture.profile === 'head'))
+    .map((row) => {
+      const end = (row.endUniverse - 1) * 512 + row.endChannel;
+      return { start: end - row.channels, end };
+    });
+  for (let frame = 0; frame < frames; frame++) {
+    const actual = file.frame(frame),
+      packet = readPacket(frame);
+    const view = new DataView(packet.buffer, packet.byteOffset, packet.length);
+    for (let j = 0; j < view.getUint16(4); j++) {
+      const record = 8 + 514 * j,
+        offset = (view.getUint16(record) - 1) * 512;
+      studio.set(packet.subarray(record + 2, record + 2 + Math.min(512, channels - offset)), offset);
+    }
+    for (const span of muted) studio.fill(0, span.start, span.end);
+    let changed = false;
+    for (let k = 0; k < channels; k++) {
+      if (actual[k] === studio[k]) continue;
+      changed = true;
+      if (!seen[k]) {
+        seen[k] = 1;
+        result.mismatchedChannels++;
+      }
+      result.changedValues++;
+      result.maxDelta = Math.max(result.maxDelta, Math.abs(actual[k] - studio[k]));
+      result.first ??= { frame, channel: k + 1, studio: studio[k], file: actual[k] };
+    }
+    if (changed) result.mismatchedFrames++;
+  }
+  progress?.(1);
+  return result;
 }
