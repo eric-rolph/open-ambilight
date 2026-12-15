@@ -31,6 +31,7 @@ export function board(d: Director) {
   </div>
   ${preview ? `<p id="director-preview" role="status">${esc(preview)}</p>` : ''}
   <div id="concept"></div>
+  <div class="take director-actions">${btn('equipment:score','SlidersHorizontal','Production score','Coordinate light, pixels and virtual effects','box')}</div>
   <div class="take director-actions">
   ${btn('aiTake', 'Layers', 'Keep cues', 'Keep these cues', 'box') + btn('arc', 'ChartSpline', 'Song arc', 'Edit Song arc · A', 'box') + btn('refine', 'Sparkles', 'Refine & keep', 'Refine lighting', 'box')}</div>
   <div id="dir-view"></div>

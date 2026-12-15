@@ -218,6 +218,7 @@ export function fixturePanel(f: Fixture, c: Cue, show?: Show) {
       ${hasRates(f) ? `<small>${[f.panRate !== undefined && 'Pan ' + f.panRate + '°/s', f.tiltRate !== undefined && 'Tilt ' + f.tiltRate + '°/s', f.settleSeconds !== undefined && 'Settle ' + f.settleSeconds + ' s'].filter(Boolean).join(' · ')}</small>` : ''}
       ${btn('fixtureTime', 'Rows3', 'Fixture timing', 'Edit this fixture’s incoming cue timing', 'box')}
       ${btn('fixtureTracking', 'ListVideo', 'Cue tracking', 'Trace intensity and color across the cue list', 'box')}
+      ${btn('equipment', 'SlidersHorizontal', 'Equipment', 'Inspect mapped controls, optics and cells', 'box')}
       ${markable(f) ? btn('fixtureMark', 'Spotlight', 'Move in black', 'Prepare this fixture while dark', 'box') : ''}
       ${btn('isolate', 'Layers', 'Add layer for this fixture', 'Create a layer for this fixture', 'box')}
     </div>
@@ -255,6 +256,7 @@ export function patchSheet(s: Show, p: Patch, query: string, page: number) {
     <div class="metrics"><span>${p.pixels.toLocaleString()} pixels</span><span>${p.channels.toLocaleString()} channels</span><span>${p.universes.length} universes</span>
     <button data-act="circuits">${icon('Zap')}${watts.toLocaleString()} W · ${circuits.size} circuits · ${+cable.toFixed(1)} m cable ${icon('ChevronRight', 13)}</button></div>
     <div class="row wrap">${input('search', query, 'Search fixtures, groups or circuits').replace('type="text"', 'placeholder="Filter fixtures or circuits" type="search"')}
+    ${btn('equipment','SlidersHorizontal','Equipment','Inspect capabilities, optics and channels','box')}
     <span class="${err ? 'warn' : 'ok'}">${esc(err || 'No patch conflicts')}</span>
     ${pages > 1 ? btn('prevPage', 'ChevronRight', '', 'Previous fixtures', 'reverse', page ? '' : 'disabled') + `${page + 1} / ${pages}` + btn('nextPage', 'ChevronRight', '', 'Next fixtures', '', page >= pages - 1 ? 'disabled' : '') : ''}</div>
     </div>
@@ -278,6 +280,7 @@ export function cueSheet(s: Show, index: number) {
     ${btn('balance', 'Gauge', 'Cue balance', 'Adjust colors and brightness by zone · M', 'box')}${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'box')}${btn('conduct', 'Music2', 'Show Director', 'Generate from a song', 'box')}${btn('director', 'Sparkles', 'Auto arrange', 'Create cues using the offline director', 'box')}${btn('cueCsv', 'Download', 'Cue sheet', 'Export cue list CSV', 'box')}</div>
     <div class="row"><p>Select a cue to rehearse it. Times are in seconds.</p>
     ${btn('tracking','Rows3','Tracking','Track fixture level and color across cues','box',s.fixtures.length?'':'disabled')}
+    ${btn('equipment:score','ChartSpline','Production score','Direct lighting, pixels and simulated FX together','box')}
     ${btn('trackingDemo','ListMusic','Practice show','Open a separate Nightfall tracking example','box')}</div></div>
     <div class="table"><table class="cues"><thead><tr>${['Cue', 'Name', 'Start (s)', 'Fade (s)', 'Live trigger', 'Look', 'Focus', 'Operator / followspot notes', ''].map((s) => `<th>${s}</th>`).join('')}</tr></thead>
     <tbody>${s.cues

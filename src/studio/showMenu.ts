@@ -82,6 +82,8 @@ const groups: { name: string; items: Command[] }[] = [
       ],
       ['lyrics', 'ListMusic', 'Lyrics', 'Time words and direct color accents', 'V', 'lrc srt vtt captions script vocal markers ai lighting'],
       ['fx', 'Waves', 'Effects timeline', 'Score and trim simulated effects', 'E', 'fx fog haze lasers pyro'],
+      ['projection', 'Scan', 'Laser design', 'Virtual projectors, artwork, paths and review zones', '', 'laser formations audience performer crew simulation'],
+      ['equipment', 'SlidersHorizontal', 'Equipment & score', 'Review fixture capabilities and direct the production', '', 'equipment modes manufacturer fixture fidelity production AI cues video effects'],
     ],
   },
   {
@@ -336,12 +338,12 @@ function phaseGroups(key: Phase) {
   const sets: Record<Exclude<Phase, 'all'>, string[][]> = {
     draft: [
       ['01 · Layout', 'venue', 'buildSet', 'files', 'legacy'],
-      ['02 · Lighting', 'profiles', 'patchStudio', 'circuits', 'tour'],
+      ['02 · Lighting', 'profiles', 'equipment', 'patchStudio', 'circuits', 'tour'],
       ['03 · Review', 'preflight', 'motorAudit', 'changes', 'packages'],
     ],
     program: [
-      ['01 · Create', 'models', 'conduct', 'assist', 'arc', 'lyrics', 'reference'],
-      ['02 · Refine', 'palettes', 'motion', 'paths', 'balance', 'fx', 'media'],
+      ['01 · Create', 'models', 'conduct', 'equipment', 'assist', 'arc', 'lyrics', 'reference'],
+      ['02 · Refine', 'palettes', 'motion', 'paths', 'balance', 'fx', 'projection', 'media'],
       ['03 · Rehearse', 'sync', 'timing', 'motorAudit', 'followSpot', 'marks', 'stackEdit', 'setlist', 'changes'],
     ],
     prep: [

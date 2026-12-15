@@ -84,7 +84,7 @@ import { aimAtPoint, isLamp } from './heads';
 import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
 import recordingUrl from './nightfall-extended.mp3?url';
 import {
-  nightfallAtRedRocks, nightfallRecordingShow, recordingAnalysis, recordingGrid, recordingHash, recordingLength, recordingPeaks,
+  nightfallAtRedRocks, nightfallRecordingShow, recordingAnalysis, recordingGrid, recordingHash, recordingLength, recordingPeaks, recordingMap,
 } from './nightfallRecording';
 import { whoElseShow } from './whoElse';
 import { concertPreview } from './concertPreview';
@@ -227,6 +227,7 @@ const syncExample = exampleType === 'sync' || exampleType === 'clock';
 const individualExample = exampleType === 'individual';
 const markExample = exampleType === 'marks';
 const trackingExample = exampleType === 'tracking';
+const productionExample = exampleType === 'equipment' || exampleType === 'projection';
 let followSpot: ReturnType<typeof openFollow> | undefined;
 const followExample = exampleType === 'followspot';
 const pathExample = exampleType === 'paths';
@@ -268,6 +269,7 @@ const festival =
   timingExample ||
   markExample ||
   trackingExample ||
+  productionExample ||
   refExample ||
   patchExample ||
   balanceExample ||
@@ -329,6 +331,7 @@ function boot(study = false) {
   }
   if (concertExample) return whoElseShow();
   if (trackingExample) return trackingStudy(nightfallAtRedRocks());
+  if (productionExample) return nightfallAtRedRocks();
   if (mix === 'counterpoint') return counterpoint();
   if (mix === 'voices') return threeVoices();
   if (mix === 'redrocks') return nightfallAtRedRocks();
@@ -2064,6 +2067,8 @@ function assistantStage(now: number, t: number) {
 }
 function editProduction(
   task:
+    | 'equipment'
+    | 'projection'
     | 'arc'
     | 'sync'
     | 'timing'
@@ -2091,7 +2096,7 @@ function editProduction(
   if (auditionPlan) return;
   const source = director;
   if (
-    (task === 'tour' ||
+    (task === 'tour' || task === 'equipment' || task === 'projection' ||
       (task === 'motion' || task === 'paths') ||
       task === 'arc' ||
       task === 'sync' ||
@@ -2150,6 +2155,8 @@ function editProduction(
   const at = source?.seconds ?? trackTime();
   const apply = (next: Show, whole = false) => {
     notLive();
+    if ((task === 'equipment'||task==='projection') && history.changedElsewhere)
+      throw Error('Another tab changed the saved show. Reload Studio before applying.');
     if (
       chase ||
       source !== director ||
@@ -2182,6 +2189,10 @@ function editProduction(
     }
     switchMode(task === 'patchStudio' ? 'patch' : 'design');
     commit(true, true);
+    if (task==='equipment' || task==='projection') {
+      if (history.saved) toast(task==='equipment'?'Production updated · Undo restores the previous show':'Virtual projectors saved · Simulation only');
+      return;
+    }
     if (history.saved && task === 'reference') {
       toast('Reference cues applied · Undo restores your previous show');
       return;
@@ -2217,6 +2228,27 @@ function editProduction(
                               : 'Package imported · review the patch before connecting',
       );
   };
+  if (task==='equipment' || task==='projection'){
+    if (audio.seekable) audio.pause();
+    const check=()=>{ if (stamp!==JSON.stringify(s)||director!==source||dialog.open) throw Error('Reopen the editor on the current show.'); };
+    if(task==='projection')return import('./projectionPanel').then(({openProjection})=>{
+      check();
+      openProjection(base,(design,effects)=>{
+        const next={...base,effects};
+        if (design) next.projection=design;
+        else delete next.projection;
+        apply(next);
+      });
+    });
+    return import('./equipmentPanel').then(({openEquipment})=>{
+      check();
+      openEquipment(base, source?cueAt(base.cues,at):current, selected, next=>apply(next), {
+        buffer:audio.fileBuffer, moments:source?.map?.moments??(audio.recordingHash===recordingHash?recordingMap().moments:undefined),
+        demo: audio.source==='demo'&&!audio.silentClock,
+        bpm:audio.manualTempo&&audio.bpm?audio.bpm:base.bpm,
+      }, paletteIndex===1);
+    });
+  }
   if (task === 'palettes') {
     const idx = source ? cueAt(base.cues, at) : current;
     const initial = paletteIndex === undefined ? undefined : base.library?.[paletteIndex]?.id;
@@ -2988,6 +3020,8 @@ async function act(action: string) {
       'changes',
       'circuits',
       'coverage',
+      'equipment',
+      'projection',
       'patchStudio',
       'motion',
       'arc',
@@ -3205,6 +3239,10 @@ async function act(action: string) {
       return editProduction('motion', undefined, v === 'iris' || v === 'frost' ? v : undefined);
     case 'coverage':
       return openControlPanel(s, v);
+    case 'equipment':
+      return editProduction('equipment',v==='score'?1:0);
+    case 'projection':
+      return editProduction('projection');
     case 'fx':
       return editProduction('fx', v ? i : undefined);
     case 'patchStudio':
@@ -4735,14 +4773,14 @@ if (concertExample) {
   // Never run Nightfall or begin the concert behind the opt-in screen.
   void audio.standby('clock', s.duration, s.bpm, s.beatOffset ?? 0);
 } else if (s.beatSha256 === recordingHash) {
-  attachNightfall(!reducedMotion.matches && !trackingExample);
+  attachNightfall(!reducedMotion.matches && !trackingExample && !productionExample);
 } else {
   if (reducedMotion.matches) audio.pause();
   audio.setBpm(s.bpm);
 }
 refreshPatch();
 if (example || audio.recordingHash) {
-  if ((home || festivalMix || trackingExample) && cameraAvailable()) Object.assign(scene, cameraAngles[0]);
+  if (productionExample || trackingExample || ((home || festivalMix) && cameraAvailable())) Object.assign(scene, cameraAngles[0]);
   else if (isStudy(exampleType) || festival) {
     const { yaw, elevation, zoom } = cameraAngles[concertExample || nightfallExample ? 6 : exampleType === 'waves' ? 0 : 5];
     Object.assign(scene, { yaw, elevation, zoom });
@@ -4776,6 +4814,12 @@ if (concertExample) {
       render();
     },
   );
+} else if ((productionExample || ['equipment','projection'].includes(options.get('panel')??'')) && !autoBenchmark) {
+  audio.pause();
+  mode='design';
+  render();
+  const panel=options.get('panel')??exampleType;
+  safe(()=>act(panel==='projection'?'projection':options.get('tab')==='score'?'equipment:score':'equipment'));
 } else if ((trackingExample || options.get('panel') === 'tracking') && !autoBenchmark) {
   audio.pause();
   mode='cues';
