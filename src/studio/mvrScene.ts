@@ -14,6 +14,7 @@ export type ObjectStudy = {
   preview: SetPiece;
 };
 export type MvrStudy = {
+  geometryOnly?: boolean;
   rig?: Rig;
   fixtureErrors: string[];
   sceneryErrors: string[];
@@ -38,12 +39,16 @@ function bounds(vertices: number[]) {
     size: min.map((v, i) => Math.max(0.001, max[i] - v)),
   };
 }
+// Vectorworks uses the class “None” across otherwise distinct scenic layers.
+function objectGroup(obj: MvrObject) {
+  return obj.category && obj.category !== 'None' ? obj.category : obj.layer;
+}
 function piece(obj: MvrObject, raw: MvrMesh, ordinal: number): SetPiece {
   const { size, center } = bounds(raw.vertices);
   const [x, y, z] = center,
     [width, height, depth] = size;
   const vertices = raw.vertices.map((v, i) => (v - center[i % 3]) / size[i % 3]);
-  const label = obj.category || obj.layer;
+  const label = objectGroup(obj);
   const title = label === obj.name || obj.name === 'Geometry' ? label : label + ' · ' + obj.name;
   const name = title.slice(0, 116) + ' ' + ordinal;
   const color = /truss|pipe|support/i.test(name)
@@ -136,7 +141,7 @@ async function scenery(study: MvrStudy, bytes: Uint8Array, root: ReturnType<type
         throw Error('The expanded geometry exceeds 240,000 triangles. Export fewer layers.');
       }
       const raw = placeMesh(parts, study.origin, study.floor);
-      const key = object.category || object.layer;
+      const key = objectGroup(object);
       const n = (labels.get(key) ?? 0) + 1;
       const source = piece(object, raw, n);
       validateSet([source], study.origin);
@@ -194,6 +199,7 @@ export async function inspectMvr(bytes: Uint8Array, fallback: Venue): Promise<Mv
     // patch or a camera personality. Never downgrade to generic lighting.
     data.fixtureErrors = e instanceof MvrImportError ? e.issues : [message(e)];
     root = readScene(bytes);
+    data.geometryOnly = !root.getElementsByTagNameNS('*', 'Fixture').length;
   }
   try {
     await scenery(data, bytes, root);

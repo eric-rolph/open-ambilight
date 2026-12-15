@@ -110,7 +110,26 @@ Effect timing is relative to show zero. The CSV, caption track and marker file a
 
 ## MVR import checks
 
-Open **Show → Import & paperwork → Import MVR**. Studio checks the file before replacing the current rig. If **Resolve MVR conflicts** appears, choose **Save full report**, correct the source plot and import again. The working show stays unchanged.
+Open **Paperwork → Import MVR** while disconnected. Check the proposed result in **3D**, **Plan** and **Front**. Teal dots mark fixtures, including disabled ones. **Import notes → Save full report** lists conflicts and skipped objects. Cancel leaves the project alone. **Import selection** creates a single undo step.
+
+| Choose | Consequence |
+| --- | --- |
+| Rig + scenery | Replace the patch and load the selected scenery. Review any warning about cue layers losing all their targets. |
+| Fixtures only | Replace the patch. Keep the current set and detach anchors whose fixtures disappear. |
+| Scenery only | Keep the patch and cues. Replace the set or check **Keep current set pieces** to append. Use the checkboxes to choose classes by layer. Available even when the source fixture patch fails review, if readable geometry remains. |
+| Update XYZ | Apply only position changes for matching UUIDs. Amber rings highlight moved fixtures. The list gives signed deltas in MVR millimetres with Z up. Addresses, orientation, modes, enabled states, cues and scenery records remain unchanged. Attached scenery follows its fixture. |
+
+For a **different** touring rig, use [Patch → Transfer rig](rig-transfer.md) to map cue targets. Loading an MVR there brings the supported scenery into the destination and saved map. Direct patch replacement removes references to missing fixture IDs. An empty selection can leave a layer dark.
+
+The XYZ workflow requires a valid fixture import. Names and channel numbers do not establish identity. The reader accepts case differences and vendor UUIDs with nonstandard version bits. Missing IDs, duplicate IDs, ambiguous matches, differing fitted deck heights and out-of-bounds moves require review in the source plot. Check that both designs share an origin and orientation.
+
+### Scenic geometry
+
+Studio resolves nested MVR symbols and embedded GLB meshes on scene objects, trusses, supports and video screens. Select a class to see the resulting set with the current lights. Imported meshes are editable set pieces. Colors are estimates. Materials, embedded fixture body models, animated attachments, weight ratings and load paths require separate review. Studio does not infer physical attachment or load capacity from proximity.
+
+The browser reads up to 128 MiB per MVR (64 MiB for Transfer rig), 12 MiB per GLB and 240,000 triangles across placements. An individual object must fit the 24,000-triangle set limit. Studio uses the original mesh when the selected pieces fit. For larger sets it tries to reduce geometry for the Studio copy and displays both triangle counts. If the result still exceeds the limit, deselect classes or export fewer layers. Check the original for dimensions and clearances. The source archive remains unchanged.
+
+### Fixture checks
 
 - **Fixture identity and modes.** An unchanged Studio fixture can use its stored profile. For external fixtures, include a GDTF archive at the root of the MVR. Set `GDTFSpec` to its filename with or without the `.gdtf` extension. Set `GDTFMode` to the exact mode name. Missing, ambiguous and unsupported assignments block import. A new external assignment supersedes the Studio profile.
 - **Placement.** Layer, group and fixture matrices compose in scene order. An omitted matrix inherits the parent space. An empty, malformed or singular matrix blocks import. Resolve broken references and bake animated `ChildPosition` attachments into world-space transforms in the authoring application.
@@ -124,7 +143,7 @@ Studio previews fixture positions and planar roll. When you import an external p
 1. Import the external MVR. Keep that exact file alongside the Studio project. The browser holds a reference only for this session. After reopening a show or using Undo or Redo, choose the original again.
 2. Edit names, primary DMX addresses, positions or roll. Keep the original fixture set, UUIDs, fixture numbers, embedded GDTF assignments and channel maps. A venue resize can move every fixture. Check the full change list.
 3. Select **Show → Import & paperwork → Update MVR plot**. Check the source filename, fixture numbers, addresses and movements in millimetres. Studio converts world positions to the original parent space and rotates mount axes around world Y. It rereads the new archive and checks the resulting fixture values.
-4. Choose **Save revised MVR**. This creates a separate copy. Studio rewrites the scene XML, retains layers and hierarchy, and carries the other files through without changing their decoded contents. The ZIP compression and XML formatting can change. Studio does not render imported meshes or edit the source trusses. Check hanging hardware and orientation in the original design application. Save Studio cues, focus, local scenery and output settings separately.
+4. Choose **Save revised MVR**. This creates a separate copy. Studio rewrites the scene XML, retains layers and hierarchy, and carries the other files through without changing their decoded contents. The ZIP compression and XML formatting can change. The revised MVR preserves the original scenic models, including their full geometry. To keep Studio edits to scenery, save a Studio project or export the set separately. Check hanging hardware and orientation in the original design application.
 
 This workflow accepts a single primary address per fixture, valid UUIDs and supported embedded GDTF profiles. Archives must have flat filenames, at most 8,192 files and at most 128 MiB compressed, 192 MiB expanded and 32 MiB of scene XML. Moving fixtures with attached child objects requires the original authoring application.
 
@@ -132,7 +151,7 @@ This workflow accepts a single primary address per fixture, valid UUIDs and supp
 
 ### Check a handoff
 
-Use a copy of the show. Open each revision separately. Match fixtures by UUID, then compare fixture numbers, universe and start address, modes, position and mount orientation with the authoring file. A matching fixture count can hide renumbered positions or an earlier revision of a patch. Review scenery-only MVRs in the authoring tool. Studio’s fixture importer leaves the current patch unchanged when there are no fixtures.
+Use a copy of the show. Open each revision separately. Match fixtures by UUID, then compare fixture numbers, universe and start address, modes, position and mount orientation with the authoring file. A matching fixture count can hide renumbered positions or an earlier revision of a patch. See the [console and CAD study](console-study.md) for a repeatable round-trip check.
 
 For current [Eos and Augment3d workflows](https://support.etcconnect.com/ETC/Consoles/Augment3d/Where_is_the_latest_Vectorworks_Plugin_for_Augment3d%3F), use the original Vectorworks MVR with its model and profile data. In grandMA3, review an import using [Partial Show Read](https://help.malighting.com/grandMA3/2.5/HTML/sc_psr.html) in an offline copy with an empty programmer. Verify the receiving application’s patch before connecting hardware.
 

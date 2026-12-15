@@ -64,8 +64,9 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
     const selected = new Set(groups.map(([key]) => key));
     let mode: MvrMode = rig ? (hasSet ? 'both' : 'rig') : 'set';
     let camera: 'iso' | 'plan' | 'front' = 'iso';
+    const geometryFile = hasSet && study.geometryOnly;
     const notes = [
-      ...study.fixtureErrors.map((n) => 'Fixture import unavailable · ' + n),
+      ...(geometryFile ? [] : study.fixtureErrors.map((n) => 'Fixture import unavailable · ' + n)),
       ...study.sceneryErrors.map((n) => 'Scenery · ' + n),
       ...(rig?.warnings ?? []),
     ];
@@ -74,7 +75,18 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
     const unavailable = { both: !rig || !hasSet, rig: !rig, set: !hasSet, xyz: !rig };
     const countSet = show.set?.length ?? 0;
     const layerCount = new Set(groups.map(([, g]) => g.layer)).size;
-    host.innerHTML = `<div class="mi-title"><strong>${esc(file.name)}</strong><span>${rig ? rig.fixtures.length + ' fixtures' : 'No usable patch'} · ${study.items.length} objects · ${study.files} models</span></div>
+    const classLabel = (layer: string, category: string) => {
+      if (category === 'None') return esc(layer);
+      return (
+        esc(category) + (layerCount > 1 && category !== layer ? '<small>' + esc(layer) + '</small>' : '')
+      );
+    };
+    const rigLabel = rig
+      ? rig.fixtures.length + (rig.fixtures.length === 1 ? ' fixture' : ' fixtures')
+      : geometryFile
+        ? 'Scenery file'
+        : 'Patch needs review';
+    host.innerHTML = `<div class="mi-title"><strong>${esc(file.name)}</strong><span>${rigLabel} · ${study.items.length} objects · ${study.files} models</span></div>
     <div id="mi-modes" role="group" aria-label="Import options">${(Object.keys(modes) as MvrMode[])
       .map(
         (key) =>
@@ -95,7 +107,7 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
       </div>
       <div id="mi-list">
         <div id="mi-select"><div class="mi-title"><b>${layerCount === 1 && groups[0][1].layer ? esc(groups[0][1].layer) : 'Scenery'}</b><button type="button" id="mi-all">Clear all</button></div>
-          <div class="mi-scroll">${groups.map(([, g], i) => `<label><input type="checkbox" data-group="${i}" checked><span>${esc(g.category)}${layerCount > 1 ? '<small>' + esc(g.layer) + '</small>' : ''}</span><b>${g.count}</b></label>`).join('')}</div>
+          <div class="mi-scroll">${groups.map(([, g], i) => `<label><input type="checkbox" data-group="${i}" checked><span>${classLabel(g.layer, g.category)}</span><b>${g.count}</b></label>`).join('')}</div>
           <label ${countSet ? '' : 'hidden'}><input type="checkbox" id="mi-append"><span>Keep ${countSet} current set pieces</span></label>
         </div>
         <div id="mi-fixtures" hidden></div>

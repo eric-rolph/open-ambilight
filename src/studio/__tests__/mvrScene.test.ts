@@ -160,6 +160,19 @@ describe('MVR scene review', () => {
     expect(next.set).toHaveLength(2);
   });
 
+  it('recognizes a scenery-only file and names unclassified parts by layer', async () => {
+    const only = archive(objects, triangle, (xml) =>
+      xml
+        .replace(/<Fixture [\s\S]*?<\/Fixture>/, '')
+        .replace('<Geometries>', `<Classing>${uuid(33)}</Classing><Geometries>`)
+        .replace('</Layers>', `</Layers><AUXData><Class uuid="${uuid(33)}" name="None"/></AUXData>`),
+    );
+    const data = await inspectMvr(only, venue);
+    expect(data.geometryOnly).toBe(true);
+    expect(data.items[0].source.name).toMatch(/^Lighting/);
+    expect(data.items[0].category).toBe('None');
+  });
+
   it('isolates missing models from valid placements and lets a revision touch only matching XYZ', async () => {
     const show = localShow();
     show.fixtures.push(fixture('spot', 'truss', 0.5, 0.5, 0.5, { id: lamp, dmxChannel: 60, enabled: false }));
