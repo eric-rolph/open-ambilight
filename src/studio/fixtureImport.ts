@@ -7,6 +7,8 @@ import { DOMParser, onWarningStopParsing, type Element } from '@xmldom/xmldom';
 import { unzipSync } from 'fflate';
 import { gdtfOptics, incompatibleOptics } from './gdtfOptics';
 import { gdtfFrame } from './gdtfFrame';
+import { gdtfTravel } from './gdtfTravel';
+import { additiveAtZero } from './gdtfAdditive';
 import { declarationBudget, modeFidelity } from './fixtureFidelity';
 import { validatePersonality, type Channel, type ChannelRole, type Personality } from './personalities';
 
@@ -173,10 +175,11 @@ function gdtfRole(attribute: string): ChannelRole {
 // GDTF defaults to 0..1 when the physical endpoints are absent. A mixed
 // intensity channel cannot be made dark by relabeling it Off, since the
 // encoder still writes zero to every parked slot.
-function checkGdtfOutput(logical: Element[]) {
+function checkGdtfOutput(logical: Element[], motor?: Channel['range'], additive = false) {
   for (const channel of logical) {
     const parent = attr(channel, 'Attribute');
-    const functions = children(channel, 'ChannelFunction');
+    const declared = children(channel, 'ChannelFunction');
+    const functions = additive ? declared.slice(0, 1) : declared;
     for (const fn of functions) {
       const attribute = attr(fn, 'Attribute') || parent;
       const light = (tag: string) => tag === 'Dimmer' || /^(?:ColorAdd_|ColorRGB_)/.test(tag);
@@ -186,11 +189,12 @@ function checkGdtfOutput(logical: Element[]) {
       const from = Number(fn.hasAttribute('PhysicalFrom') ? attr(fn, 'PhysicalFrom') || 'invalid' : 0);
       const to = Number(fn.hasAttribute('PhysicalTo') ? attr(fn, 'PhysicalTo') || 'invalid' : 1);
       if (emits) {
-        if (logical.length !== 1 || functions.length !== 1 || attr(fn, 'ModeMaster') ||
+        if (logical.length !== 1 || functions.length !== 1 || (!additive && attr(fn, 'ModeMaster')) ||
             (parent && parent !== attribute) || !/^0+(?:\/[1-4]s?)?$/.test(attr(fn, 'DMXFrom') || '0') ||
             from !== 0 || !Number.isFinite(to) || to <= 0)
           throw Error('GDTF intensity and additive channels must start dark at DMX zero and increase without switching.');
-      } else if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) {
+      } else if (!Number.isFinite(from) || !Number.isFinite(to) || (from > to && !motor) ||
+          (attribute === 'Zoom' ? from < 0 || to > 180 : Math.abs(to - from) > 2160)) {
         throw Error('Reversed or ambiguous GDTF ' + attribute + ' travel is unsupported.');
       }
     }
@@ -293,6 +297,8 @@ function gdtfMode(
   const slots = new Map<number, Slot>();
   const channels = part?.channels ?? children(child(mode, 'DMXChannels'), 'DMXChannel');
   const optics = gdtfOptics(mode, channels, incompatible);
+  const motorRange = gdtfTravel(fixture, mode);
+  const conditional = part || refs.size ? undefined : additiveAtZero(fixture, mode, channels);
   const framing = part || refs.has('Head') ? undefined : gdtfFrame(fixture, mode, channels, incompatible);
   for (const node of channels) {
     const offset = attr(node, 'Offset');
@@ -312,7 +318,9 @@ function gdtfMode(
         }
       }
     }
-    if (part || (offset && offset !== 'None')) checkGdtfOutput(logical);
+    const motor = !part && !refs.has(target) ? motorRange(node, logical) : undefined;
+    const additive = conditional?.emitters.has(node);
+    if (part || (offset && offset !== 'None')) checkGdtfOutput(logical, motor, additive);
     if (!offset || offset === 'None') {
       // A virtual channel describes the geometry, without one physical
       // address per instance. Store its definition once, even on a video wall.
@@ -343,6 +351,8 @@ function gdtfMode(
     )
       role = 'off';
     if (functions.length > 1 && role !== 'gobo' && role !== 'wheel') role = 'off';
+    if (additive) role = gdtfRole(attribute);
+    if (node === conditional?.wheel) role = 'off';
     const from = attr(fn, 'PhysicalFrom'),
       to = attr(fn, 'PhysicalTo');
     const travel = from && to ? Math.abs(Number(to) - Number(from)) : undefined;
@@ -357,6 +367,7 @@ function gdtfMode(
         slots.set(index, {
           name,
           role: i === 0 ? role : i === 1 ? fineRole(role) : 'off',
+          ...(i === 0 && motor ? { range: motor } : undefined),
           ...(!instances ? optics.get(node) : undefined),
           ...framing?.get(node),
           pixel: key,

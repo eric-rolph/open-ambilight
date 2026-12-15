@@ -77,7 +77,7 @@ export function aimAtPoint(f: Fixture, v: Venue, point: Point): { pan: number; t
 }
 
 function zoomLimit(f: Fixture, value: number) {
-  if (!f.personality?.catalog) return value;
+  if (!f.personality || (!f.personality.catalog && !f.personality.channels.some((c) => c.role === 'zoom' && c.range))) return value;
   const [a, b] = zoomRange(f.personality);
   return clamp(value, Math.min(a, b), Math.max(a, b));
 }

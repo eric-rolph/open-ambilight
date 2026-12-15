@@ -599,7 +599,11 @@ function parseMvr(
       warnings.add(
         'Embedded GDTF profiles are disabled. Check each mode and channel against the fixture manual before enabling. Use Update MVR plot to preserve the original models in a revised copy.',
       );
-      if (p.channels.some((ch) => ch.role === 'shaperRot'))
+        if (p.fidelity?.channels.some((ch) => ch.attribute === 'ColorAdd_R' &&
+            ch.functions.some((fn) => fn.modeMaster?.endsWith('_Color1'))) &&
+            p.channels.some((ch) => ch.role === 'red'))
+          warnings.add(p.name + ' · Verify the virtual color wheel stays at zero for direct RGBW mixing.');
+        if (p.channels.some((ch) => ch.role === 'shaperRot'))
         warnings.add(
           'MAC Ultra Performance uses the manual’s top, right, bottom, left order. Verify orientation, firmware and STANDARD framing mode. Preview does not model blade collisions.',
         );

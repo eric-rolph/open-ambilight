@@ -345,7 +345,11 @@ export function touringChart(mode: Personality) {
   return mode.catalog ? catalog.get(mode.catalog)?.chart : undefined;
 }
 const genericBeam = [2, 60] as const;
-export const zoomRange = (mode: Personality) => touringChart(mode)?.beam ?? genericBeam;
+export function zoomRange(mode: Personality): readonly [number, number] {
+  if (mode.catalog) return touringChart(mode)?.beam ?? genericBeam;
+  const range = mode.channels.find((ch) => ch.role === 'zoom')?.range;
+  return range ? [range[2], range[3]] : genericBeam;
+}
 
 /** Compare a saved mode with the independent reference, including every muted slot. */
 export function checkTouring(mode: Personality) {

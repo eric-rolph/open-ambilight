@@ -1,5 +1,6 @@
 import type { Fixture } from './model';
 import { checkMeasuredMode } from './fixtureRates';
+import { validMotorRange } from './gdtfTravel';
 import { type FixtureFidelity, validateFidelity } from './fixtureFidelity';
 import { frameRoles, isFrameRole, validFrameRange, checkFrameLayout } from './gdtfFrame';
 import { checkTouring, touringChart } from './touring';
@@ -137,6 +138,10 @@ export function validatePersonality(p: Personality): void {
         v[2] === v[3]
       )
         throw Error(`Check the continuous ${ch.role} range at slot ${i + 1}.`);
+    } else if (ch.range !== undefined && ['pan', 'tilt', 'zoom'].includes(ch.role)) {
+      const fine = p.channels.some((c) => c?.role === ch.role + 'Fine');
+      if (p.catalog || !validMotorRange(ch, ch.role === 'pan' ? p.panRange : p.tiltRange, fine))
+        throw Error(`Check the continuous ${ch.role} travel at slot ${i + 1}.`);
     } else if (ch.range !== undefined) throw Error(`Unexpected optical range at slot ${i + 1}.`);
     if (ch.role === 'shutterOpen') {
       if (ch.value === undefined || !integer(ch.value, 1, 255))

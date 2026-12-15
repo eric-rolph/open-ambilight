@@ -154,7 +154,8 @@ function sameMount(a: Fixture, b: Fixture) {
     x.panRange === y.panRange &&
     x.tiltRange === y.tiltRange &&
     x.channels.length === y.channels.length &&
-    x.channels.every((ch, i) => ch.role === y.channels[i].role)
+    x.channels.every((ch, i) => ch.role === y.channels[i].role &&
+      JSON.stringify(ch.range) === JSON.stringify(y.channels[i].range))
   );
 }
 

@@ -9,6 +9,7 @@ import type { Patch } from './patch';
 import type { ChannelRole, Personality } from './personalities';
 import { beamLevel, beamControls } from './beamControl';
 import { touringChart, zoomRange } from './touring';
+import { signedTravel } from './gdtfTravel';
 
 const URL = 'http://127.0.0.1:5194/api/console';
 const TTL = 2500;
@@ -87,13 +88,13 @@ function customMode(
     aim.pan = angle(
       read(global.pan),
       global.panFine === undefined ? undefined : read(global.panFine),
-      mode.panRange,
+      signedTravel(mode.channels[global.pan], mode.panRange),
     );
   if (global.tilt !== undefined) {
     const tilt = angle(
       read(global.tilt),
       global.tiltFine === undefined ? undefined : read(global.tiltFine),
-      mode.tiltRange,
+      signedTravel(mode.channels[global.tilt], mode.tiltRange),
     );
     const roll = Math.sin((fixture.rotation * Math.PI) / 180);
     if (fixture.optic === 'batten' && global.pan === undefined && Math.abs(roll) > 0.707) {

@@ -50,7 +50,8 @@ export function sameMotorMode(a: Fixture, b: Fixture) {
     p.channels.length === q.channels.length &&
     p.channels.every(
       (c, i) =>
-        c.role === q.channels[i].role && c.cell === q.channels[i].cell && c.name === q.channels[i].name,
+        c.role === q.channels[i].role && c.cell === q.channels[i].cell && c.name === q.channels[i].name &&
+        JSON.stringify(c.range) === JSON.stringify(q.channels[i].range),
     )
   );
 }

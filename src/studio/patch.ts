@@ -2,6 +2,7 @@ import { beamControls, beamByte, type BeamMap } from './beamControl';
 import type { Fixture } from './model';
 import type { Framing } from './framing';
 import { frameByte, isFrameRole } from './gdtfFrame';
+import { signedTravel } from './gdtfTravel';
 import { holdRoles, personalityProfile, validatePersonality, type Personality } from './personalities';
 import { touringChart, zoomRange } from './touring';
 import { goboSlots } from './goboSlots';
@@ -33,6 +34,9 @@ export interface PatchRow {
 interface CustomMode {
   wheels?: Map<number, { key: 'fixedGobo' | 'indexedGobo'; positions: Map<string,number> }>;
   mode: Personality;
+  panSpan: number;
+  tiltSpan: number;
+  beam: readonly [number, number];
   hold: boolean;
   optics: BeamMap[];
   /** Signed slot distance from each coarse channel to its fine byte, or zero for 8-bit. */
@@ -174,7 +178,10 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
         const fineOffsets = new Int16Array(mode.channels.length);
         const fineSlots = new Map<string, number>();
         let hold = false;
+        let panSpan = mode.panRange, tiltSpan = mode.tiltRange;
         mode.channels.forEach(({ role, cell }, i) => {
+          if (role === 'pan') panSpan = signedTravel(mode.channels[i], panSpan);
+          if (role === 'tilt') tiltSpan = signedTravel(mode.channels[i], tiltSpan);
           if (role === 'dimmer') dimmers[cell ?? 0] = 1;
           if (role === 'white') whites[cell ?? 0] = 1;
           if (holdRoles.has(role)) hold = true;
@@ -186,6 +193,7 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
             if (slot !== undefined) fineOffsets[i] = slot - i;
           });
         row.custom = {
+          panSpan, tiltSpan, beam: zoomRange(mode),
           mode, hold, fineOffsets, dimmers, whites, intensityOnly: isIntensityOnly(f), optics: beamControls(mode),
         };
         for (const key of ['fixedGobo', 'indexedGobo'] as const) {
@@ -327,9 +335,9 @@ function writeCustom(
   framing?: Framing,
 ) {
   const { mode, dimmers, whites, intensityOnly, fineOffsets } = custom;
-  const pan = angle(aim.pan, mode.panRange / 2);
-  const tilt = angle(aim.tilt, mode.tiltRange / 2);
-  const [start, end] = zoomRange(mode);
+  const pan = angle(aim.pan, custom.panSpan / 2);
+  const tilt = angle(aim.tilt, custom.tiltSpan / 2);
+  const [start, end] = custom.beam;
   const zoom = ((aim.zoom ?? Math.min(start, end)) - start) / (end - start);
   const focus = aim.focusDistance ?? (mode.catalog ? 0.5 : 0);
   let red = 0,

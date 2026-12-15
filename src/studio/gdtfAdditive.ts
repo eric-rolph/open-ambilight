@@ -1,0 +1,68 @@
+import type { Element } from '@xmldom/xmldom';
+
+const attr = (el: Element, key: string) => el.getAttribute(key)?.trim() ?? '';
+const children = (el: Element, tag: string) => Array.from(el.children).filter((n) => n.localName === tag);
+const only = (el: Element, tag: string) => {
+  const list = children(el, tag);
+  return list.length === 1 ? list[0] : undefined;
+};
+const simple = (fn: Element) => !['DMXProfile', 'Filter', 'ColorSpace', 'Gamut'].some((k) => attr(fn, k));
+const unit = (fn: Element) =>
+  /^0(?:\.0+)?$/.test(attr(fn, 'PhysicalFrom')) && /^1(?:\.0+)?$/.test(attr(fn, 'PhysicalTo'));
+
+/** Resolve only a virtual color wheel parked at its explicitly open zero slot.
+ * All four 16-bit additive channels must have an exhaustive, disjoint pair
+ * of functions. Never infer the default from the name of a fixture or mode. */
+export function additiveAtZero(fixture: Element, mode: Element, channels: Element[]) {
+  if (children(mode, 'Relations').some((r) => r.children.length)) return;
+  const candidates = new Map<string, Element>();
+  for (const ch of channels) {
+    for (const l of children(ch, 'LogicalChannel')) {
+      const key = attr(l, 'Attribute');
+      if (!/^(?:Color1|Dimmer|ColorAdd_[RGBW])$/.test(key)) continue;
+      if (candidates.has(key) || !only(ch, 'LogicalChannel') || !attr(ch, 'Geometry') ||
+          attr(l, 'Snap') !== 'No' || (key !== 'Dimmer' && attr(l, 'Master') !== 'None')) return;
+      candidates.set(key, ch);
+    }
+  }
+  if (candidates.size !== 6) return;
+  const dimmer = candidates.get('Dimmer')!;
+  const intensity = only(only(dimmer, 'LogicalChannel')!, 'ChannelFunction');
+  if (!intensity || attr(intensity, 'Attribute') !== 'Dimmer' || !simple(intensity) || !unit(intensity) ||
+      attr(intensity, 'ModeMaster') || attr(intensity, 'DMXFrom') !== '0/2' ||
+      !/^\d+,\d+$/.test(attr(dimmer, 'Offset'))) return;
+
+  const wheel = candidates.get('Color1')!;
+  const key = attr(wheel, 'Geometry') + '_Color1';
+  const fn = only(only(wheel, 'LogicalChannel')!, 'ChannelFunction');
+  if (!fn || key.includes('.') || !/^\d+$/.test(attr(wheel, 'Offset')) ||
+      attr(wheel, 'InitialFunction') !== key + '.Color1.' + attr(fn, 'Name') ||
+      attr(fn, 'Attribute') !== 'Color1' || attr(fn, 'Default') !== '0/1' ||
+      attr(fn, 'DMXFrom') !== '0/1' || attr(fn, 'ModeMaster') || !simple(fn) || !attr(fn, 'Wheel')) return;
+  const sets = children(fn, 'ChannelSet');
+  if (sets.length < 2 || attr(sets[0], 'DMXFrom') !== '0/1' || attr(sets[1], 'DMXFrom') !== '1/1' ||
+      attr(sets[0], 'WheelSlotIndex') !== '1' || !/^no function$/i.test(attr(sets[0], 'Name')) ||
+      sets.slice(1).some((s) => !/^[1-9]\d{0,2}\/1$/.test(attr(s, 'DMXFrom')))) return;
+  const wheels = children(fixture, 'Wheels').flatMap((list) => children(list, 'Wheel'))
+    .filter((w) => attr(w, 'Name') === attr(fn, 'Wheel'));
+  if (wheels.length !== 1 || !/^open$/i.test(children(wheels[0], 'Slot')[0]?.getAttribute('Name') ?? '')) return;
+
+  const emitters = new Set<Element>();
+  for (const color of ['Red', 'Green', 'Blue', 'White']) {
+    const attribute = 'ColorAdd_' + color[0];
+    const ch = candidates.get(attribute)!;
+    const pair = children(only(ch, 'LogicalChannel')!, 'ChannelFunction');
+    if (pair.length !== 2 || !/^\d+,\d+$/.test(attr(ch, 'Offset')) ||
+        pair.some((f) => attr(f, 'ModeMaster') !== key || attr(f, 'DMXFrom') !== '0/2' ||
+          !unit(f) || !simple(f) || attr(f, 'Wheel'))) return;
+    const [on, off] = pair;
+    if (attr(on, 'Attribute') !== attribute || attr(on, 'Emitter') !== color ||
+        attr(on, 'ModeFrom') !== '0/1' || attr(on, 'ModeTo') !== '0/1' ||
+        attr(off, 'Attribute') !== 'NoFeature' || attr(off, 'Emitter') || off.children.length ||
+        attr(off, 'ModeFrom') !== '1/1' || attr(off, 'ModeTo') !== '255/1') return;
+    if (Array.from(on.children).some((set) => set.localName !== 'ChannelSet' ||
+        set.hasAttribute('PhysicalFrom') || set.hasAttribute('PhysicalTo') || !simple(set))) return;
+    emitters.add(ch);
+  }
+  return { wheel, emitters };
+}

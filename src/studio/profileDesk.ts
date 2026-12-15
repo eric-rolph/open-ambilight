@@ -72,7 +72,8 @@ function opticalLabel(ch: Personality['channels'][number]) {
   if (ch.role === 'shutterOpen') return 'Open ' + ch.value;
   if (!ch.range) return '—';
   const [start, end, from, to] = ch.range;
-  if (ch.role.endsWith('Rot')) return start + '–' + end + '<br>' + from + '→' + to + '°';
+  if (ch.role.endsWith('Rot') || ['pan', 'tilt', 'zoom'].includes(ch.role))
+    return start + '–' + end + '<br>' + from + '→' + to + '°';
   return start + '–' + end + '<br>' + Math.round(from * 100) + '→' + Math.round(to * 100) + '%';
 }
 const literal = (r: ChannelRole) => ['fixed', 'gobo', 'wheel', 'optic'].includes(r);
@@ -297,7 +298,7 @@ export class ProfileDesk {
       (el, i) =>
         (el.onchange = () => {
           const role = el.value as ChannelRole;
-          if (verified(role)) {
+          if (verified(role) || (p.channels[i].range && role === p.channels[i].role)) {
             el.nextElementSibling!.innerHTML = opticalLabel(p.channels[i]);
             return;
           }
@@ -334,7 +335,7 @@ export class ProfileDesk {
       cells: integer('pCells', 512),
       channels: this.draft.channels.map((_, i) => {
         const role = get('slotRole.' + i) as ChannelRole;
-        if (verified(role)) {
+        if (verified(role) || (this.draft.channels[i].range && this.draft.channels[i].role === role)) {
           const imported = this.draft.channels[i];
           if (imported.role !== role) throw Error('Reimport the verified channel map.');
           return { ...structuredClone(imported), name: get('slotName.' + i).trim() };
