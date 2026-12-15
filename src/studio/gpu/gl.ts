@@ -58,6 +58,10 @@ export class Pass {
   int(name: string, i: number) {
     this.gl.uniform1i(this.u(name), i);
   }
+  shadows(casters: Float32Array) {
+    this.int('uCasterCount', casters.length / 6);
+    if (casters.length) this.gl.uniform3fv(this.u('uCasters[0]'), casters);
+  }
   texture(name: string, unit: number, t: WebGLTexture) {
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0 + unit);

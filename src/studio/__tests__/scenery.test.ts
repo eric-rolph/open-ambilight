@@ -40,6 +40,27 @@ function inspect({ vertices: v, indices }: Scene) {
 }
 
 describe('WebGL venue scenery', () => {
+  it('casts shadows only from the geometry on the current stage', () => {
+    const stock = createShow('arena');
+    expect(buildScenery(stock).casters).toHaveLength(3 * 6);
+    expect(buildScenery({ ...stock, scenic: false }).casters).toHaveLength(0);
+    expect(buildScenery(createShow('orlando-house')).casters).toHaveLength(0);
+    const hall = createShow('sydney-house');
+    const boxes = hall.set!.filter(p => p.kind === 'box');
+    const { casters } = buildScenery(hall);
+    expect(casters).toHaveLength(3 * 6);
+    for (const p of boxes) {
+      const packed = [p.x, hall.venue.height - p.y, p.z, p.width / 2, p.height / 2, p.depth / 2];
+      expect(boxes.some((_, i) => packed.every((v, j) => Math.abs(casters[i * 6 + j] - v) < .00001))).toBe(true);
+    }
+    const moved = { ...boxes[0], x: 3 };
+    expect(buildScenery({ ...hall, set: [moved] }).casters[0]).toBe(3);
+    expect(buildScenery({ ...hall, set: [{ ...moved, yaw: 45 }] }).casters).toHaveLength(0);
+    const many = Array.from({ length: 12 }, (_, i) => ({ ...moved, width: i + 1 }));
+    const limited = buildScenery({ ...hall, set: many }).casters;
+    expect(limited).toHaveLength(6 * 6);
+    expect(limited[3]).toBe(6);
+  });
   it('places an undecorated, upward-facing deck at the metric venue bounds', () => {
     const show = createShow('desk');
     show.venue = { width: 14, height: 5, depth: 8 };

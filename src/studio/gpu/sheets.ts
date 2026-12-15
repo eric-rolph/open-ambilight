@@ -160,7 +160,7 @@ export class Sheets {
     noise: WebGLTexture,
     haze: number,
     scale: number,
-    scenic: boolean,
+    casters: Float32Array,
     now: number,
   ) {
     const { gl, pass, plan } = this;
@@ -182,7 +182,7 @@ export class Sheets {
       gl.UNSIGNED_BYTE,
       plan.cells,
     );
-    pass.int('uScenic', scenic ? 1 : 0);
+    pass.shadows(casters);
     pass.float('uLightScale', scale);
     pass.float('uHaze', haze);
     pass.float('uGain', Math.min(1, Math.pow(26 / plan.rows.length, 0.56)));

@@ -202,6 +202,7 @@ export class FxRenderer {
     scale: number,
     haze: number,
     ambient: readonly number[],
+    casters: Float32Array,
   ) {
     const { gl, plan } = this;
     const start = fine ? 2 : 0;
@@ -223,7 +224,7 @@ export class FxRenderer {
       const mist = plan.counts[2] ? plan.counts[0] : 0;
       pass.int('uMistCount', mist);
       if (mist) gl.uniform4fv(pass.u('uMist[0]'), plan.data, plan.first(0), mist * fxStride);
-      pass.int('uScenic', show.scenic && show.venue.backdrop !== 'black' ? 1 : 0);
+      pass.shadows(casters);
     } else {
       gl.uniform3f(pass.u('uAmbient'), ambient[0], ambient[1], ambient[2]);
       pass.int('uSteps', [4, 6, 8, 11][tier]);

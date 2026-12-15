@@ -42,6 +42,12 @@ class Mesh {
   data = new Float32Array(10240);
   count = 0;
   indices: number[] = [];
+  // Compact shadow proxies are registered with their visible geometry. Keep
+  // the cost of tracing every beam independent of the size of an imported set.
+  readonly casters: number[][] = [];
+  caster(center: V, size: V) {
+    this.casters.push([...center, ...mul(size, 0.5)]);
+  }
   push(p: V, n: V, c: V, m: Surface) {
     const i = this.count++;
     const off = i * 10;
@@ -377,6 +383,7 @@ function speakerArray(mesh: Mesh, x: number, w: number, h: number, d: number, s:
   }
   mesh.box([x, start, z], [width * 1.08, 0.009 * h, depth], steel);
   const pitch = 0.028 * h;
+  mesh.caster([x, start + 4.5 * pitch, z], [width, 9 * pitch, depth]);
   let y0 = start + 0.006 * h,
     z0 = z;
   for (let i = 0; i < 9; i++) {
@@ -560,7 +567,9 @@ function booth(mesh: Mesh, w: number, h: number, d: number) {
     z = 0.4815 * d;
   const width = 0.24 * w,
     depth = 0.117 * d;
-  mesh.box([x, (top + h) * 0.5, z], [width, h - top, depth], rgb(0x1d1f28), m);
+  const center: V = [x, (top + h) * 0.5, z], size: V = [width, h - top, depth];
+  mesh.box(center, size, rgb(0x1d1f28), m);
+  mesh.caster(center, size);
   mesh.box([x, top, z], [width * 1.024, 0.007 * h, depth * 1.036], steel, m);
   for (const offset of [-0.471, -0.235, 0, 0.235, 0.471]) {
     mesh.box([x + width * offset, 0.918 * h, 0.422 * d], [0.0016 * w, 0.152 * h, 0.002 * d], dark, m);
@@ -997,7 +1006,7 @@ function projectorBodies(mesh: Mesh, show: Show) {
   }
 }
 
-export function buildScenery(show: Show, bowl = false): { vertices: Float32Array; indices: Uint32Array } {
+export function buildScenery(show: Show, bowl = false) {
   const mesh = new Mesh();
   const { width: w, height: h, depth: d, backdrop } = show.venue;
   const scenic = show.scenic && backdrop !== 'black';
@@ -1021,14 +1030,28 @@ export function buildScenery(show: Show, bowl = false): { vertices: Float32Array
   if (show.set?.length) {
     const fixtures = new Map(show.fixtures.map((f) => [f.id, f]));
     const world = ([x, y, z]: V): V => [x, h - y, z];
+    const platforms: { center: V; size: V; volume: number }[] = [];
     for (const piece of show.set) {
       const center = origin(piece, show.venue, fixtures);
       if (!center) continue;
+      // Only solids exactly described by an axis-aligned box. A truss, an
+      // open mesh or the bounding box of a rotated wall would block empty air.
+      if ((piece.kind === 'box' || piece.kind === 'panel') && !piece.yaw && !piece.pitch && !piece.roll) {
+        const { width, height, depth } = piece;
+        if (center[1] + height / 2 > 0)
+          platforms.push({ center: world(center), size: [width, height, depth], volume: width * height * depth });
+      }
       const color = rgb(parseInt(piece.color.slice(1), 16));
       triangles(piece, center, (a, b, c, tint) => {
         mesh.facet(world(a), world(c), world(b), mul(color, tint), Surface.Hardware);
       });
     }
+    platforms.sort((a, b) => b.volume - a.volume);
+    for (const p of platforms.slice(0, 6 - mesh.casters.length)) mesh.caster(p.center, p.size);
   }
-  return { vertices: mesh.data.subarray(0, mesh.count * 10), indices: new Uint32Array(mesh.indices) };
+  return {
+    vertices: mesh.data.subarray(0, mesh.count * 10),
+    indices: new Uint32Array(mesh.indices),
+    casters: new Float32Array(mesh.casters.flat()),
+  };
 }

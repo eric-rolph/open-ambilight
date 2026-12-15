@@ -1,7 +1,26 @@
-uniform bool uScenic;
-float blocked(vec3 originPoint, vec3 end,vec3 center,vec3 halfExtent) {
+uniform int uCasterCount;
+uniform vec3 uCasters[12]; // Six centre / half-size pairs, in metres.
+
+// The light buffer and depth buffer usually have different texel centres.
+// At grazing angles, applying nearest depth to a different ray moves the
+// floor several centimetres, alternating lit and self-shadowed scanlines.
+// Intersect the known deck exactly. For planar set faces, reproject depth
+// from its native texel along the face normal to the continuous light ray.
+float receiverDepth(vec2 coord,vec3 view,float depth,vec4 geo){
+    int kind=int(geo.a*255.+.5);
+    if(kind==1 && abs(view.y)>.0001)return (uSize.y-uEye.y)/view.y;
+    if(kind==3 || kind==6){
+        vec3 normal=geo.xyz*2.-1.;
+        float facing=dot(normal,view);
+        if(abs(facing)>.05){
+            vec2 center=(floor(coord*uResolution)+.5)/uResolution;
+            return depth*dot(normal,viewVector(center))/facing;
+        }
+    }
+    return depth;
+}
+float blocked(vec3 originPoint, vec3 inv,vec3 center,vec3 halfExtent) {
     vec3 origin=originPoint-center;
-    vec3 inv=1./(end-originPoint+vec3(.000001));
     vec3 t=-origin*inv,r=abs(inv)*halfExtent;
     vec3 a=t-r,b=t+r;
     float entry=max(max(a.x,a.y),max(a.z,0.));
@@ -15,11 +34,12 @@ float visible(vec3 originPoint, vec3 end){
         vec2 crossing=mix(originPoint.xz,end.xz,(uSize.y-originPoint.y)/(end.y-originPoint.y));
         if(all(greaterThan(crossing,vec2(0.))) && all(lessThan(crossing,uSize.xz)))return 0.;
     }
-    if(!uScenic)return 1.;
-    // Trace shadow segments against the riser and both flown PA cabinets.
-    float occlusion=blocked(originPoint,end,vec3(.5,.9175,.4815)*uSize,vec3(.12,.0825,.0585)*uSize);
-    vec3 pa=vec3(.018,.125,.029)*uSize;
-    occlusion+=blocked(originPoint,end,vec3(.093,.31,.14)*uSize,pa);
-    occlusion+=blocked(originPoint,end,vec3(.907,.31,.14)*uSize,pa);
+    float occlusion=0.;
+    vec3 delta=end-originPoint;
+    vec3 inv=mix(vec3(-1.),vec3(1.),greaterThanEqual(delta,vec3(0.)))/max(abs(delta),vec3(1e-6));
+    for(int i=0;i<6;i++){
+        if(i>=uCasterCount)break;
+        occlusion+=blocked(originPoint,inv,uCasters[2*i],uCasters[2*i+1]);
+    }
     return 1.-.94*sat(occlusion);
 }

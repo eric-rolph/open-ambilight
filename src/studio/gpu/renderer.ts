@@ -129,6 +129,7 @@ export class Renderer {
   private float: boolean;
   private maxSize: number;
   private count = 0;
+  private casters: Float32Array = new Float32Array(0);
   private lamps: Fixture[] = [];
   private surfaces?: Surfaces;
   private sceneryKey = '';
@@ -181,7 +182,8 @@ export class Renderer {
   }
   private build(show: Show, bowl: boolean) {
     const gl = this.gl;
-    const { vertices, indices } = buildScenery(show,bowl);
+    const { vertices, indices, casters } = buildScenery(show, bowl);
+    this.casters = casters;
     gl.bindVertexArray(this.mesh);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.points);
     gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
@@ -400,7 +402,7 @@ export class Renderer {
       lights.float('uLightScale', targets.scale);
       lights.float('uTime', ((now || performance.now()) / 1000) % 8192);
       lights.float('uHaze', haze ? settings.haze : 0);
-      lights.int('uScenic', show.scenic && v.backdrop !== 'black' ? 1 : 0);
+      lights.shadows(this.casters);
       lights.int('uSamples', samples);
       gl.bindVertexArray(batch.quads);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lamps);
@@ -424,7 +426,7 @@ export class Renderer {
         this.noise,
         haze ? settings.haze : 0,
         targets.scale,
-        show.scenic && v.backdrop !== 'black',
+        this.casters,
         now,
       );
       gl.disable(gl.BLEND);
@@ -437,7 +439,7 @@ export class Renderer {
     const mist = haze ? settings.haze : 0;
     if (fx) {
       fx.prepare(show, frame.fxTime, black);
-      fx.draw(false, show, c, gb, this.noise, tier, targets.scale, mist, ambient);
+      fx.draw(false, show, c, gb, this.noise, tier, targets.scale, mist, ambient, this.casters);
     }
     targets.resolved.bind();
     const resolve = this.composite.use();
@@ -459,7 +461,7 @@ export class Renderer {
     gl.uniform3f(resolve.u('uSpillLeft'), lr * spill, lg * spill, lb * spill);
     gl.uniform3f(resolve.u('uSpillRight'), rr * spill, rg * spill, rb * spill);
     resolve.draw();
-    fx?.draw(true, show, c, gb, this.noise, tier, 0.5 * 2 ** (settings.exposure * 0.5), mist, ambient);
+    fx?.draw(true, show, c, gb, this.noise, tier, 0.5 * 2 ** (settings.exposure * 0.5), mist, ambient, this.casters);
     if (settings.bloom && !black) {
       this.blur(targets.resolved, targets.small, 0.76, 0, 0.057);
       this.blur(targets.small, targets.near, 0, 0.76, 0);

@@ -95,7 +95,8 @@ void main(){
     vec3 view=viewVector(uv);
     float mag=length(view);
     vec3 d=view/mag;
-    float farHit=viewDepth(texture(uDepth,uv).r)*mag;
+    vec4 geo=texture(uGeometry,uv);
+    float farHit=receiverDepth(uv,view,viewDepth(texture(uDepth,uv).r),geo)*mag;
     vec3 v=uEye-src.xyz;
     float offset=-dot(v,d);
     vec3 nearest=v+d*offset;
@@ -111,7 +112,6 @@ void main(){
     vec3 samplePoint=nearest+d*nearSurface;
     float z=dot(samplePoint,axis.xyz);
     if(abs(nearSurface-hit.y)<.003 && z>.04 && z<=flux.w){
-        vec4 geo=texture(uGeometry,uv);
         int type=int(geo.a*255.+.5);
         float r=src.w+z*axis.w;
         float norm2=dot(samplePoint-axis.xyz*z,samplePoint-axis.xyz*z)/(r*r);

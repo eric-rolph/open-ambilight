@@ -26,7 +26,8 @@ vec3 cells(float u,float diffusion,bool hybrid) {
 }
 void main(){
     vec3 v=viewVector(uv);
-    float farHit=viewDepth(texture(uDepth,uv).r);
+    vec4 geo=texture(uGeometry,uv);
+    float farHit=receiverDepth(uv,v,viewDepth(texture(uDepth,uv).r),geo);
     vec3 d=localPoint(v),p=localPoint(uEye-src.xyz);
     vec2 hit=vec2(0.,farHit);
     if(!clipPlane(p.z,d.z,hit)||!clipPlane(axial.w-p.z,-d.z,hit)) discard;
@@ -68,7 +69,6 @@ void main(){
         vec3 surface=p+d*farHit;
         vec2 scale=vec2(src.w,transverse.w)+surface.z*spread;
         vec2 s=surface.xy/scale;
-        vec4 geo=texture(uGeometry,uv);
         int kind=int(geo.a*255.+.5);
         float gain=kind==5?.2:kind>=8?.025:1.;
         float mask=(1.-smoothstep(.7,1.,abs(s.x)))*(1.-smoothstep(.56,1.,abs(s.y)));
