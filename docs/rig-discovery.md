@@ -1,0 +1,48 @@
+# Read a lighting inventory
+
+The [discovery tool](../scripts/rig_discovery.py) collects a single read-only snapshot. Studio's show file and output routes stay untouched. Normal startup never initiates these queries. Use an isolated lighting interface and a maintenance window approved by the operator. Even identity queries consume network and gateway time.
+
+## Try it offline
+
+```powershell
+python scripts/rig_discovery.py demo --output inventory.json
+python -m unittest discover -s tests -p test_rig_discovery.py -v
+```
+
+The demo makes no socket calls. It creates one fictional gateway with two DMX ports, a 65-slot profile on Art-Net 0, an 89-slot bar on Art-Net 1, and one broker with a connected RPT device. The JSON starts with `"schema": "open-ambilight/discovery-1"` and `"simulated": true`. All commands use this format. Omit `--output` to print JSON or use a new filename for each run. A valid report can be empty. Review `warnings` before making any decisions.
+
+## Art-Net and RDM
+
+The example IP addresses are documentation placeholders. Substitute the exact local adapter IP and CIDR prefix, the gateway IP and the gateway's own Art-Net port address. Read the latter from [Universe routing](show-network.md). Studio U1 can have a completely different on-wire address.
+
+```powershell
+python scripts/rig_discovery.py artnet --interface 192.0.2.10/24 --node 192.0.2.20 --output node.json
+python scripts/rig_discovery.py artnet --interface 192.0.2.10/24 --broadcast --output nodes.json
+python scripts/rig_discovery.py rdm --interface 192.0.2.10/24 --node 192.0.2.20 --universe 0 --output uids.json
+python scripts/rig_discovery.py rdm --interface 192.0.2.10/24 --node 192.0.2.20 --universe 0 --controller-uid $ControllerUid --limit 8 --output fixtures.json
+```
+
+- **artnet** sends one targeted ArtPoll to the specified node, or one directed broadcast to the selected subnet only with `--broadcast`. Optional `--universe` targets one address in 0–32767. The tool binds UDP 6454 and waits up to three seconds. Stop any other program holding that socket first. Review node name, bind index, report, transmitting, merge, short, sACN and RDM flags. These are node reports. A missing reply can indicate an unsupported query or blocked path.
+- **rdm** reads the gateway's cached ArtTodData for one ArtTodRequest. Partial or inconsistent blocks produce warnings. No flush or forced rediscovery occurs. A cached UID can be stale.
+- **Identity GET** requires your own unique, assigned controller UID in `$ControllerUid` using four hexadecimal digits, a colon and eight hexadecimal digits. The tool queries DEVICE_INFO and, after successful acknowledgment, model, manufacturer and label via ArtRdm. The default cap is 32 responders. `--limit` allows 1–512. A timeout, NACK, deferred response or unsupported field can leave a partial row. If a returned address overlaps another known fixture on the same gateway and universe, check the report. Zero-footprint devices have no start address. The report does not infer a manufacturer profile from a name.
+- The CLI accepts an explicit IPv4 interface on a /8 through /30 subnet. Target addresses must be on that subnet. It collects at most 1,024 node rows or 4,096 cached fixture UIDs. No SET commands, RDM sub-device queries, sensor readings, direct serial RDM, periodic node advertisement or browser-driven broadcast are implemented.
+
+The packet layouts follow the [Art-Net 4 specification](https://art-net.org.uk/downloads/art-net.pdf#page=27), including [the RDM gateway section](https://art-net.org.uk/downloads/art-net.pdf#page=94). See also the [ESTA standards catalogue](https://tsp.esta.org/tsp/documents/published_docs.php), [RDM packet offsets](https://github.com/ETCLabs/RDM/blob/main/include/rdm/message.h) and [parameter identifiers](https://github.com/ETCLabs/RDM/blob/main/include/rdm/defs.h).
+
+## RDMnet
+
+```powershell
+python -m pip install zeroconf==0.148.0
+python scripts/rig_discovery.py brokers --interface 192.0.2.10/24 --scope default --output brokers.json
+python scripts/rig_discovery.py clients --interface 192.0.2.10/24 --node 192.0.2.21 --port 8888 --scope default --controller-uid $ControllerUid --cid $ControllerCid --output clients.json
+```
+
+**brokers** uses the optional zeroconf package to look for local IPv4 DNS-SD advertisements on the specified interface. It filters by the exact advertised scope when provided, resolves up to 64 services and checks the version, UID, CID and endpoint. It never connects to an advertised endpoint automatically. See [RDMnet discovery](https://etclabs.github.io/RDMnetDocs/head/discovery.html) and [TXT record keys](https://github.com/ETCLabs/RDMnet/blob/main/src/rdmnet/disc/common.h).
+
+**clients** needs only Python. Choose one broker IP and its actual advertised TCP port. Set `$ControllerUid` to this inventory controller's unique static UID and `$ControllerCid` to its persistent component UUID. Never borrow another running controller's identity. This command briefly joins the specified scope as an RPT controller. Other clients may see it join and leave. It requests one Connected Client List, omits itself and sends Disconnect. Each listed client has a CID, UID, role and binding CID. A gateway entry does not enumerate downstream fixtures.
+
+The reader accepts E1.33 v1, one complete broker PDU per TCP block, full headers, a static controller UID and an RPT-only list. TCP fragmentation is supported. It rejects redirects, unsupported lists and unexpected messages. It implements no RPT command forwarding, EPT, TLS, LLRP recovery, dynamic UID allocation or persistent connection. Broker replies are unauthenticated. Check endpoint and scope independently. Treat labels, network addresses and identifiers as venue data when sharing a report.
+
+## Verification boundary
+
+Tests use independent binary examples, synthetic DNS-SD announcements and loopback UDP and TCP peers. They check bad checksums, malformed lengths, duplicate UIDs, reordered blocks, stale transactions, fragmented records, redirects, timeout handling and role decoding. Packet formats were also checked against [ETCLabs' published RDMnet message examples](https://github.com/ETCLabs/RDMnet/tree/main/tests/data/messages), including [the RPT client list](https://github.com/ETCLabs/RDMnet/blob/main/tests/data/messages/rpt_connected_client_list.data.txt). Actual multicast, gateways, fixture firmware and third-party brokers still require venue tests.
