@@ -4,12 +4,13 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { PlayerBridge } from './playerBridge.mjs';
 import { reviewClock } from './playerTimecode.mjs';
-import { PlayerRenderer, unpackPlayer, buildPatch } from './playerRuntime.mjs';
+import { PlayerRenderer, unpackPlayer, buildPatch, cueAt } from './playerRuntime.mjs';
 
 const secret = () => randomBytes(32).toString('hex');
 const roles = ['primary', 'backup'];
 const expiry = 250;
 const freshness = 125;
+const aligned = (a, b) => Math.abs((a.position - b.position) * 1000 - (a.at - b.at)) <= 85;
 
 // Ticket-bearing requests must never travel through an environment proxy.
 function requireDirectLoopback() {
@@ -35,20 +36,29 @@ export class PairArbiter {
   epoch = 1;
   matches = 0;
   stopped = false;
+  awaitingBackup = false;
+
+  constructor(show) {
+    this.show = show;
+  }
 
   eligible(now) {
     return !this.stopped && this.owner === 'primary' && this.matches >= 5 &&
       now - this.backup.at <= freshness &&
-      Math.abs((this.backup.position - this.primary.position) * 1000 -
-        (this.backup.at - this.primary.at)) <= 85;
+      aligned(this.primary, this.backup);
   }
 
   check(now) {
     if (this.stopped) throw Error('Pair stopped.');
     const last = this[this.owner];
+    if (this.awaitingBackup && now - last.at > freshness) {
+      this.stopped = true;
+      throw Error('Backup went stale before its first publication.');
+    }
     if (!last || now - last.at < expiry) return;
     if (this.eligible(now) && this.backup.position > last.position) {
       this.owner = 'backup';
+      this.awaitingBackup = true;
       this.epoch++;
       return;
     }
@@ -68,11 +78,26 @@ export class PairArbiter {
       this.stopped = true;
       throw Error('Clock discontinuity on ' + role + '.');
     }
-    this[role] = { at: now, position, generation, origin: prev?.origin ?? position, start: prev?.start ?? now };
+    // Either desk may be one frame across a cue boundary. Compare each with the
+    // reviewed timeline at its own position, including the player's pre-roll clamp.
+    if (position >= this.show.duration || cue !== cueAt(this.show.cues, Math.max(0, position)) + 1) {
+      this.stopped = true;
+      throw Error('Timeline cue mismatch on ' + role + '.');
+    }
+    const current = { at: now, position, generation, origin: prev?.origin ?? position, start: prev?.start ?? now };
+    // check() fences the primary based on the previous backup observation.
+    // Recheck the actual first frame, even if a timer already changed owner.
+    if (this.awaitingBackup) {
+      if (!aligned(this.primary, current)) {
+        this.stopped = true;
+        throw Error('Backup lost alignment before its first publication.');
+      }
+      this.awaitingBackup = false;
+    }
+    this[role] = current;
     if (this.owner === 'primary' && this.primary && this.backup) {
       const a = this.primary, b = this.backup;
-      const aligned = Math.abs((a.position - b.position) * 1000 - (a.at - b.at)) <= 85;
-      if (!aligned || now - b.at > freshness || (prev && now - prev.at > freshness))
+      if (!aligned(a, b) || now - b.at > freshness || (prev && now - prev.at > freshness))
         this.matches = 0;
       else if (role === 'backup' && now - a.at <= freshness && prev && position > prev.position)
         this.matches++;
@@ -163,7 +188,7 @@ export async function servePair(bytes, options, reviewRoutes) {
     throw Error('Check the paired review and route coverage.');
   const renderer = new PlayerRenderer(plan, bins);
   const bridge = new PlayerBridge(options.bridge, patch, routing.routePlan);
-  const arbiter = new PairArbiter();
+  const arbiter = new PairArbiter(plan.show);
   const clients = new Map();
   await mkdir(options.tickets, { mode: 0o700 });
   for (const role of roles) {

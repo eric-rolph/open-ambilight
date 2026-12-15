@@ -6,7 +6,11 @@ Experimental, opt-in automatic takeover for ordinary lighting. Default rehearsal
 
 Two computers follow the same ArtTimeCode, each with two independent rendering workers. A separate authority runs beside the Studio bridge and alone holds its lease. Only the authority may reach the lighting VLAN. Use one authority, one bridge and one reviewed synchronized sACN-only v2 route plan. Isolate both players from the lighting network and any direct bridge access. If either player can separately output to the same fixtures the design cannot fence it.
 
-Players report clock and cue after their workers agree. They cannot supply DMX values through this interface. The authority renders from its own verified timeline, preserving one motion clock and one stream identity. Each frame answers a short-lived, single-use challenge. Only one role drives output. After five advancing backup samples agree with primary timing within 85 ms, the desks indicate availability. A primary absence of 250 ms can transfer playback once, provided the backup still tracks the expected position, has advanced past the last primary position and was seen within 125 ms. The authority waits for a new backup frame and rejects returning primary commands. There is no automatic failback. Expect a visible hold during the gap.
+Players report clock and cue after their workers agree. They cannot supply DMX values through this interface. The authority renders from its own verified timeline, preserving one motion clock and one stream identity. Each frame answers a short-lived, single-use challenge. Only one role drives output.
+
+The authority checks each desk’s cue against the reviewed show at that desk’s exact timecode position. This allows the two desks to straddle a real cue boundary. A wrong cue on either desk ends the run, including during backup preparation.
+
+After five advancing backup samples agree with primary timing within 85 ms, the desks indicate availability. A primary absence of 250 ms can transfer playback once, provided the backup still tracks the expected position, has advanced past the last primary position and was seen within 125 ms. The authority rejects returning primary commands and waits for a new backup frame. That first frame must arrive within 125 ms of the preceding backup sample and remain within 85 ms of the position projected from the last primary frame. Otherwise the run ends. There is no automatic failback. Expect a visible hold during the gap.
 
 ## Rehearse without equipment
 

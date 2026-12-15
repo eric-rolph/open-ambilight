@@ -11,6 +11,7 @@ export const {
   validateArtClock,
   validateChaseDuration,
   PlayerRenderer,
+  cueAt,
   unpackPlayer,
   PLAYER_LIMIT,
   PLAYER_RATE,

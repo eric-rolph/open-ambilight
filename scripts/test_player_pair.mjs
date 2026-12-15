@@ -5,9 +5,10 @@ import { reviewClock } from './playerTimecode.mjs';
 import { reviewRoutes } from './playerHost.mjs';
 
 const data = (ms) => ({ position: 1 + ms / 1000, cue: 1, generation: 2 });
+const timeline = { duration: 20, cues: [{ time: 0 }, { time: 2 }] };
 
 function synchronized() {
-  const gate = new PairArbiter();
+  const gate = new PairArbiter(timeline);
   for (let ms = 0; ms <= 200; ms += 40) {
     assert.equal(gate.accept('primary', data(ms), ms), true);
     assert.equal(gate.accept('backup', data(ms), ms), false);
@@ -31,7 +32,7 @@ test('late primary is fenced before accepting the first backup publication, with
 test('no output on delayed watchdog, stale backup, cold start or divergence', () => {
   const delayed = synchronized();
   assert.throws(() => delayed.accept('backup', data(450), 450), /Owner lost/);
-  const cold = new PairArbiter();
+  const cold = new PairArbiter(timeline);
   cold.accept('primary', data(0), 0);
   cold.accept('backup', data(220), 220);
   assert.throws(() => cold.check(250), /Owner lost/);
@@ -39,6 +40,42 @@ test('no output on delayed watchdog, stale backup, cold start or divergence', ()
   for (let ms = 240; ms <= 440; ms += 40) diverged.accept('backup', data(ms + 95), ms);
   assert.equal(diverged.eligible(440), false);
   assert.throws(() => diverged.check(450), /Owner lost/);
+});
+
+test('review each cue against its own timeline position, including pre-roll and cue boundaries', () => {
+  const gate = new PairArbiter(timeline);
+  gate.accept('primary', data(-1050), 0);
+  gate.accept('backup', data(-1000), 0);
+  const boundary = synchronized();
+  for (let t = 240; t <= 960; t += 40) {
+    boundary.accept('primary', data(t), t);
+    const backup = data(t + 40);
+    if (t === 960) backup.cue = 2;
+    boundary.accept('backup', backup, t);
+  }
+  assert.equal(boundary.eligible(960), true);
+  for (const role of ['primary', 'backup']) {
+    const wrong = synchronized();
+    assert.throws(() => wrong.accept(role, { ...data(240), cue: 2 }, 240), /Timeline cue mismatch/);
+    assert.equal(wrong.eligible(240), false);
+    assert.throws(() => wrong.check(241), /Pair stopped/);
+  }
+  const ended = new PairArbiter(timeline);
+  assert.throws(() => ended.accept('backup', { ...data(19000), cue: 2 }, 0), /Timeline cue mismatch/);
+});
+
+test('recheck alignment and backup freshness on the first published frame after fencing', () => {
+  for (const watchdog of [false, true]) {
+    const gate = synchronized();
+    for (let t = 240; t <= 440; t += 40) gate.accept('backup', data(t), t);
+    if (watchdog) gate.check(450);
+    assert.throws(() => gate.accept('backup', data(580), 480), /lost alignment/);
+    assert.throws(() => gate.accept('primary', data(481), 481), /Pair stopped/);
+  }
+  const stale = synchronized();
+  for (let t = 240; t <= 360; t += 40) stale.accept('backup', data(t), t);
+  stale.check(450);
+  assert.throws(() => stale.accept('backup', data(490), 490), /Backup went stale/);
 });
 
 test('changed generation, stalled or jumped position and malformed samples terminate the run', () => {
