@@ -1,4 +1,5 @@
 import { validateShow, type Show } from './model';
+import { expandDeclarations, serializeNative } from './fixtureStorage';
 
 export const storeKey = 'open-ambilight-studio-6';
 
@@ -48,7 +49,7 @@ export class History {
     public show: Show,
     private readonly key = storeKey,
   ) {
-    this.current = JSON.stringify(validateShow(show));
+    this.current = serializeNative(validateShow(show));
     try { this.lastAutosave = localStorage.getItem(this.key); } catch { /* Offline editing still works. */ }
   }
   get changedElsewhere() {
@@ -84,12 +85,12 @@ export class History {
     }
   }
   cancel() {
-    this.show = JSON.parse(this.current);
+    this.show = expandDeclarations(JSON.parse(this.current));
   }
   commit() {
     let value: string;
     try {
-      value = JSON.stringify(validateShow(this.show));
+      value = serializeNative(validateShow(this.show));
     } catch (e) {
       this.cancel();
       throw e;
@@ -103,7 +104,7 @@ export class History {
     const next = (forward ? this.redoStack : this.undoStack).pop();
     if (!next) return;
     this.append(forward ? this.undoStack : this.redoStack);
-    this.show = JSON.parse(next);
+    this.show = expandDeclarations(JSON.parse(next));
     this.save(next);
   }
 }

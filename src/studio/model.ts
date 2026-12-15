@@ -1,5 +1,6 @@
 import { validatePassages, type ReferencePassage } from './referencePassages';
 import { validateRates } from './fixtureRates';
+import { expandDeclarations } from './fixtureStorage';
 import { validFraming, type Framing } from './framing';
 import { validateLibrary, trimLibrary, validPoint, type LibraryEntry, type LibraryLinks } from './library';
 import type { Point } from './heads';
@@ -395,6 +396,7 @@ export function validateShow(s: Show): Show {
   )
     throw Error('Choose a valid Open Ambilight Studio show.');
   if (s.timecode !== undefined) validateClock(s.timecode, s.duration);
+  expandDeclarations(s);
   validateRig(s.fixtures, s.venue);
   if (s.lyrics !== undefined) validateLyrics(s.lyrics, s.duration);
   if (s.effects !== undefined) validateEffects(s.effects, s.duration);

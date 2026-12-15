@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { strToU8, zipSync } from 'fflate';
 import { exportBundle, importBundle, parseBundle, productionZip, readBundle } from '../bundle';
 import { exportCsv, importCsv } from '../exchange';
 import { declarationBudget } from '../fixtureFidelity';
+import { History } from '../history';
+import { serializeTourShow } from '../tourShow';
 import { makeFx } from '../fx';
 import { validateShow } from '../model';
 import { buildPatch, encodeDmx } from '../patch';
@@ -53,6 +55,35 @@ const profile = () => importGdtf(zipSync({ 'description.xml': strToU8(descriptio
 const head = () => fixture('moving_head', 'truss', 0.4, 0.2, 0.6, { name: 'Front' });
 
 describe('Manufacturer declarations', () => {
+  it('stores a virtual definition once for a large referenced wall while preserving physical cell addresses', () => {
+    const references = Array.from(
+      { length: 100 },
+      (_, i) =>
+        '<GeometryReference Geometry="Cell" Name="P' +
+        i +
+        '"><Break DMXOffset="' +
+        (i + 1) +
+        '"/></GeometryReference>',
+    ).join('');
+    const sets = Array.from(
+      { length: 200 },
+      (_, i) => '<ChannelSet Name="S' + i + '" DMXFrom="' + i + '/1"/>',
+    ).join('');
+    const xml =
+      '<GDTF><FixtureType><Geometries><Geometry Name="Body">' +
+      references +
+      '</Geometry><Geometry Name="Cell"><Beam Name="Eye"/></Geometry></Geometries>' +
+      '<DMXModes><DMXMode Name="Wall" Geometry="Body"><DMXChannels>' +
+      '<DMXChannel Geometry="Eye" Offset="1" DMXBreak="Overwrite"><LogicalChannel Attribute="ColorAdd_R"/></DMXChannel>' +
+      '<DMXChannel Geometry="Eye"><LogicalChannel Attribute="Virtual"><ChannelFunction Name="Bank">' +
+      sets +
+      '</ChannelFunction></LogicalChannel></DMXChannel>' +
+      '</DMXChannels></DMXMode></DMXModes></FixtureType></GDTF>';
+    const [p] = importGdtf(zipSync({ 'description.xml': strToU8(xml) }));
+    expect(p.cells).toBe(100);
+    expect(p.fidelity!.channels).toHaveLength(101);
+    expect(p.fidelity!.channels.at(-1)!.functions[0].sets).toHaveLength(200);
+  });
   it('expands only the selected geometry and associates repeated cells in DMX significance order', () => {
     const p = profile();
     const d = p.fidelity!;
@@ -148,7 +179,7 @@ describe('Manufacturer declarations', () => {
     expect(importBundle(createShow('blank'), await readBundle(new Blob([productionZip(s)])))).toEqual(s);
     const data = JSON.parse(exportBundle(s, 'show'));
     data.projection.projectors[0].unknown = 'unexpected';
-    expect(() => parseBundle(JSON.stringify(data))).toThrow(/unexpected field/i);
+    expect(() => parseBundle(JSON.stringify(data))).toThrow(/unexpected field|virtual projector/i);
     delete data.projection.projectors[0].unknown;
     data.profiles[0].fidelity.channels[0].offsets = [999];
     expect(() => parseBundle(JSON.stringify(data))).toThrow(/GDTF/);
@@ -169,5 +200,76 @@ describe('Manufacturer declarations', () => {
     d.channels[0].attribute = 'Dimmer';
     d.channels[1].functions[0].physicalFrom = Infinity;
     expect(() => validatePersonality(p)).toThrow(/GDTF/);
+  });
+});
+
+function pair() {
+  const s = createShow('blank');
+  const p = profile();
+  s.fixtures = [applyPersonality(head(), p), applyPersonality(head(), p)];
+  s.fixtures[1].dmxChannel = 30;
+  // Preserve an operator's local review even when the source data is shared.
+  s.fixtures[1].personality!.channels[3].name = 'Reserved';
+  return s;
+}
+
+describe('Shared GDTF details in native shows', () => {
+  it('shares identical declarations only and keeps every slot inline for independent playback', () => {
+    const generic = createShow('strip120');
+    expect(serializeTourShow(generic)).toBe(JSON.stringify(generic));
+    const s = pair();
+    const packed = JSON.parse(serializeTourShow(s));
+    expect(packed.fixtureDeclarations).toHaveLength(1);
+    for (const [i, f] of packed.fixtures.entries()) {
+      expect(f.personality.fidelityRef).toBe(0);
+      expect(f.personality.fidelity).toBeUndefined();
+      expect(f.personality.channels).toEqual(s.fixtures[i].personality!.channels);
+    }
+    expect(validateShow(packed)).toEqual(s);
+    packed.fixtures[0].personality.fidelity.beams[0].beamAngle = 40;
+    expect(packed.fixtures[1].personality.fidelity.beams[0].beamAngle).toBe(18.5);
+    expect(JSON.parse(serializeTourShow(packed)).fixtureDeclarations).toBeUndefined();
+  });
+  it('checks all links before expanding any declaration', () => {
+    const sample = serializeTourShow(pair());
+    const missing = JSON.parse(sample);
+    delete missing.fixtureDeclarations;
+    expect(() => validateShow(missing)).toThrow(/Missing shared GDTF/);
+    const wrong = JSON.parse(sample);
+    wrong.fixtures[1].personality.mode = 'Another';
+    expect(() => validateShow(wrong)).toThrow(/shared GDTF/);
+    expect(wrong.fixtures[0].personality.fidelityRef).toBe(0);
+    const bad = JSON.parse(sample);
+    bad.fixtureDeclarations[0].fidelity = { fidelityRef: 0 };
+    expect(() => validateShow(bad)).toThrow(/GDTF/);
+    const outOfBounds = JSON.parse(sample);
+    outOfBounds.fixtures[1].personality.fidelityRef = 91;
+    expect(() => validateShow(outOfBounds)).toThrow(/shared GDTF/);
+    const unused = JSON.parse(sample);
+    unused.fixtureDeclarations.push(unused.fixtureDeclarations[0]);
+    expect(() => validateShow(unused)).toThrow(/shared GDTF/);
+  });
+  it('preserves profile metadata through autosave, undo, redo and cancellation', () => {
+    const bin = new Map();
+    vi.stubGlobal('localStorage', { getItem: bin.get.bind(bin), setItem: bin.set.bind(bin) });
+    try {
+      const s = pair();
+      const history = new History(s, 'compact');
+      const original = history.show.name;
+      history.show.name = 'Red Rocks';
+      history.commit();
+      expect(JSON.parse(bin.get('compact')).fixtureDeclarations).toHaveLength(1);
+      expect(validateShow(JSON.parse(bin.get('compact')))).toEqual(s);
+      history.move(false);
+      expect(history.show.name).toBe(original);
+      expect(history.show.fixtures[1].personality!.fidelity).toBeDefined();
+      history.move(true);
+      history.show.fixtures[1].personality!.fidelity!.beams.length = 0;
+      history.cancel();
+      expect(history.show).toEqual(s);
+      expect(history.changedElsewhere).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

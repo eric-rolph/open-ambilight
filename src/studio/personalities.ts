@@ -108,6 +108,7 @@ export function validatePersonality(p: Personality): void {
     throw Error('Use a manufacturer, fixture and mode name of 1–128 characters each.');
   if (!integer(p.cells, 1, 512) || !Array.isArray(p.channels) || !integer(p.channels.length, 1, 512))
     throw Error('Use 1–512 cells and 1–512 channels in one universe.');
+  if (Object.hasOwn(p, 'fidelityRef')) throw Error('Missing shared GDTF declaration for this fixture profile.');
   if (p.fidelity !== undefined) {
     if (p.catalog) throw Error('Factory modes cannot carry alternate GDTF declarations.');
     validateFidelity(p.fidelity, p.channels.length);

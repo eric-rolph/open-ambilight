@@ -13,6 +13,7 @@ import { routeTourPixels, type PixelReview } from './tourPixels';
 import { reviewBalance } from './bundleBalance';
 import type { BalanceZone } from './balance';
 import { remapFixtureTiming } from './fixtureTimingRefs';
+import { serializeNative } from './fixtureStorage';
 import { reviewMarks } from './markReports';
 import { laneBounds } from './timingDesk';
 import { lanes, type Transition } from './transition';
@@ -35,7 +36,7 @@ export class TourSizeError extends Error {}
 /** Use the same UTF-8 size limit as Studio's single-show reader, including
  * the final exported title. Pretty-printing can add many MiB to large rigs. */
 export function serializeTourShow(show: Show): string {
-  const text = JSON.stringify(show);
+  const text = serializeNative(show);
   if (text.length > maxShowBytes || encoder.encode(text).length > maxShowBytes)
     throw new TourSizeError(
       'This file exceeds the 16 MiB show limit. Split the show, reduce fixture masks or save the Reference score separately.',
