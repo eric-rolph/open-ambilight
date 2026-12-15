@@ -5,14 +5,14 @@ Use `.mid` or `.midi` when the audio team and lighting designer share a timeline
 ## Send timings to the audio team
 
 - **Fresh cue sheet** — use `music/cues.mid` from the production package. This type 0 sequence contains numbered markers, a track name, the show's nominal tempo, a 4/4 signature and an end time. It has no notes, device commands, routing, media or lighting looks. Studio uses 960 ticks per quarter note (PPQ), falling back to 480 for exceptionally long, fast shows.
-- **Existing session** — open the team's exported MIDI file and choose **Write cue markers to copy**. Pick Track 1 for players that read only conductor markers. In type 1, **New cue track** creates an isolated lane while preserving all existing tracks. The copy uses the source tempo map and division. Missing markers get labels such as `[OA 3] First drop`. Matched markers keep their original label and event type.
+- **Existing session** — open the team's exported MIDI file and choose **Write cue markers to copy** or **Save current Studio times**. Pick Track 1 for players that read only conductor markers. In type 1, **New cue track** creates an isolated lane while preserving all existing tracks. The copy uses the source tempo map and division. Missing markers get labels such as `[OA 3] First drop`. Matched markers keep their original label and event type.
 - **Check the handoff** — reopen the copy, select the correct track and compare. Confirm the full cue count, the first and last hits, and any tempo changes against the audio in the destination application. An existing file keeps its original end time unless a new hit extends beyond it. A new track spans the Studio show.
 
 **Rehearse third-party copies offline with outputs disconnected.** They retain the source's original performance, SysEx and private events. A receiving application can interpret cue points or markers as actions. Check routing, channel prefixes and any automation before playback.
 
 ## Bring edits back
 
-Open the edited sequence against the same show and choose the marker track. Studio matches a one-based `[OA n]` number first, otherwise an exact, unique Studio cue name. Review any changed label before applying timings, particularly after reordering Studio cues. Unmatched markers and unrelated Studio cues stay in place. Only cue start times are eligible for change. The first cue must start at zero and cue times must remain distinct, ordered and within the show.
+Open the edited sequence against the same show and choose the marker track. Studio matches a one-based `[OA n]` number first, otherwise an exact, unique Studio cue name. Review any changed label before applying timings, particularly after reordering Studio cues. Unmatched markers and unrelated Studio cues stay in place. Cue starts move by default. [Timing review](timing-review.md) lets you opt into additional Studio lanes. The first cue must start at zero and cue times must remain distinct, ordered and within the show.
 
 The preview reports the file tick and its elapsed time in seconds. A marker that already occupies the nearest tick preserves Studio's original precision. Studio rounds exact half ticks forward and rejects writes that collapse two cues onto one tick.
 
@@ -39,4 +39,10 @@ For an independent file check, Studio wrote all 32 Nightfall markers into copies
 | MPE_Pad | 0 | 480 | 0.514 ms |
 | Fresh Nightfall cue sheet | 0 | 960 | 0.242 ms |
 
-These are reader checks on MIDI files. Playback inside Max, other workstations, consoles and physical equipment still requires a destination-specific rehearsal. No third-party example files are bundled.
+No third-party example files are bundled. Other workstations, consoles and physical equipment still require destination-specific rehearsal.
+
+## Native Max 9 check
+
+Extract the music folder from the Studio ZIP. Keep `Cue monitor.maxpat` and `cues.mid` together. Open the patch in Max 9, choose the 16× check and watch the count and latest label. The patch reads [seq metadata](https://docs.cycling74.com/reference/seq/) with the MIDI byte outlet disconnected. There is no hardware, network or audio output. Use a fresh extraction for each revision to avoid stale files.
+
+On the Windows Max 9 desktop, the generated Nightfall pair showed marker 1 “First light”, marker 18 “Piano reflection” and finally marker 32 “Last pluck” with a count of 32. This verifies the monitor and the fresh MIDI file together at accelerated speed. It does not measure live latency or test the third-party files inside Max.

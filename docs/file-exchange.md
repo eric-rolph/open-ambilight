@@ -6,6 +6,8 @@ Choose **Open file** or drop one file on the panel. For matching files, **Studio
 
 The file readers work locally. Treat copies as private. They can contain unrelated show data, device settings, links and scripts retained from the original. Check every copy in an offline instance of the receiving program. Keep output disconnected.
 
+[Try the timing review](timing-review.md) to select individual hits, preview whether other lanes should follow, and save a proposed marker copy before changing Studio.
+
 ## Choose a file for the job
 
 | Job | Open in Studio | Save from Studio | Scope |
@@ -16,13 +18,16 @@ The file readers work locally. Treat copies as private. They can contain unrelat
 | [Fixture profiles](gdtf-planning.md) | Supported GDTF modes, OFL JSON and ZIP, Studio profiles | GDTF planning profile per distinct patch mode, Studio profile JSON | Each generated profile reserves slots for unknown functions. Its model and optics are incomplete. |
 | [USITT ASCII](usitt-exchange.md) | Conventional ASC dimmer patch and cue stack | ASC rehearsal copy | Opens a separate show with all dimmers disabled. Review directional timing and GO delays. Moving-light data stays in its original project. |
 | [ETC Eos patch](desk-exchange.md) | Eos CSV inventory and matching addresses | Address changes in an Eos CSV copy | Confirm channel identity and mode. An address without an end assumes the Studio width. |
+| [ETC Eos cue lists](eos-targets.md) | Parent cue labels, notes and eligible simple fades | Selected fields in an Eos CSV copy | Separate list and patch reviews. Reopen the revised copy before editing the other section. |
 | [ETC Augment3d](augment-exchange.md) | Supported flat scenes in A3D or ESF3D | World XYZ edits in a matching archive copy | Experimental. Opening a reference replaces the show with disabled position markers and temporary addresses. No Eos console programming or fixture modes. |
 | [QLC+](qlc-exchange.md) | QXW inventory and matching patch | QXW copy, or new generic dimmer workspace | Uses unique names and exact widths. Existing functions stay in the file. |
+| [grandMA3 objects](ma-objects.md) | Sequence labels or explicit Goto times from an XML export | Matching fields on a copy of one object | Confirm pool references offline. Go+ stays untouched. |
 | [grandMA2 positions](ma2-exchange.md) | Supported 3.x fixture layer XML | Matching XYZ edits in an XML copy | Single-instance placement references, disabled with temporary addresses. Keep programming and patch on the console. |
 | [Resolume](resolume.md) | Supported Arena and Avenue 6/7 AVC decks and Studio call CSV | Updated column labels in an AVC copy and editable cue call sheet | Human calls. Relink media and rehearse playback in Resolume. |
 | [Max](max-exchange.md) | MAXPAT inventory, supported Studio Signals mappings | New calibration patch from Stage or Wall Signals | Load supported controls in bypass. Open arbitrary graphs in Max. |
 | [Ground plan](svg-plot.md) | An edited Studio SVG | Layered SVG | Move fixture groups in X and depth. Keep all markers and the original stage frame. |
 | Scenery | Supported GLB, embedded glTF, OBJ and ASCII DXF | GLB, OBJ and DXF | Set geometry in metres. Check scale and axes. Keep parametric CAD and materials in the authoring project. |
+| [Standard MIDI](midi-exchange.md) | Type 0 or 1 Markers and Cue Points | New marker file, selected track or new type 1 track | Preserve musical events and follow the source tempo map. Production ZIP includes a Max 9 cue monitor. |
 | [REAPER](reaper-exchange.md) | RPP point markers | New cue project or edited project copy | Review cue times. Preserve unrelated content and regions in copies. Native REAPER playback remains unverified. |
 | [Ableton Live](ableton-exchange.md) | ALS arrangement locators | Update or add locators in a set copy | Constant tempo, aligned song start, unique names or numbered cues. |
 | [xLights](xlights-exchange.md) | XSQ timing track | Append one timing track to a sequence copy | Cue starts must fit the sequence grid. Effects remain in xLights. |
@@ -47,6 +52,7 @@ Nightfall is a Red Rocks–style example. Its inventory and placement are illust
 - Chrome reopened the exported MVR, GDTF and production ZIP. A 400-position SVG edit was applied and undone. A recovery test compared every serialized Studio show field. It excludes media and operator settings.
 - The linked format guides record separate fixture, scene, timing and cut-list tests. The Eos 400-channel worksheet and large QLC+ workspace are generated tests. Vendor samples are kept out of the repository.
 - [Spotlight returned all 400 fixtures](mvr-interoperability.md#spotlight-return) through a native VWX save and reopen. A separate browser test applies position, axes, name and address edits together, checks that the repatched fixture starts disabled, then undoes the edit and compares the exported archive byte for byte.
+- The [timing rehearsal](timing-review.md) applies 31 marker edits and 12 linked visual effects, checks Assistant and direct edits, and verifies the entire Studio project after Undo. Max 9 received all 32 new MIDI markers in the companion monitor.
 - The Max 9 desktop opened the exported Stage patch. The two sliders drove the expected hue and intensity ranges. The installation disabled saving. Other native reloads, third-party playback, rigging suitability and physical equipment still need qualification.
 - Repeat the 400-mount layer and Max checks with `python scripts/smoke_console_files.py http://127.0.0.1:5284/`. Run `python scripts/smoke_video_calls.py http://127.0.0.1:5284/` for the VJ planner, call sheet, mobile sizing, label copies and production recovery.
 
