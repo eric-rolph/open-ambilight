@@ -1,7 +1,7 @@
 import { sequenceReview, consoleSnapshot } from './consoleReview';
 import { reviewSession, sessionFormat } from './consoleSession';
 import { sessionTools, wireSession } from './consoleSessionPanel';
-import { qualificationSheet } from './qualification';
+import { qualificationSheet, reviewQualification } from './qualification';
 import { type Show } from './model';
 import { type RoutePlan } from './dmxRoutes';
 import { atCode, getClock, rateName } from './syncClock';
@@ -20,9 +20,11 @@ export function protocolTools(show: Show, plan?: RoutePlan) {
     ${btn('routes', 'Cable', 'Universe routing', 'Universe routing', 'box')}
     ${action('inventory', 'Inspect inventory')}
     ${action('qualification', 'Equipment check · CSV')}
+    ${action('evidence', 'Review completed CSV')}
     ${action('rehearse', 'Test clocks &amp; cues')}
   </div>
   <small>${plan ? plan.routes.length + ' reviewed routes · Compare reported addresses and footprints' : 'No reviewed routes · Choose a plan to match Art-Net addresses'} · <a href="${docs}rig-discovery.md" target="_blank" rel="noopener">Get device reports ↗</a></small>
+  <small>Compare documented observations with the current patch and routes. No equipment approval or output changes. <a href="${docs}equipment-qualification.md" target="_blank" rel="noopener">Recording guide ↗</a></small>
   <input type="file" hidden id="cv-infile" accept=".json,.mvr">
   <details><summary>Show control · ${show.cues.length} cues · ${atCode(clock, 0)} · ${rateName(clock.rate)} fps</summary>
     <div class="cv-actions">
@@ -89,12 +91,22 @@ export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
       fail(e);
     }
   };
-  let feedback = false;
+  let feedback = false, worksheet = false;
+  el('evidence').onclick = () => {
+    worksheet = true;
+    feedback = false;
+    el('infile').accept = '.csv';
+    el('infile').click();
+  };
   el('inventory').onclick = () => {
+    worksheet = false;
+    el('infile').accept = '.json,.mvr';
     feedback = false;
     el('infile').click();
   };
   el('feedback').onclick = () => {
+    worksheet = false;
+    el('infile').accept = '.json,.mvr';
     feedback = true;
     el('infile').click();
   };
@@ -104,13 +116,14 @@ export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
     if (!file) return;
     const current = ++generation;
     try {
-      const desk = feedback;
-      const mvr = !desk && /\.mvr$/i.test(file.name);
-      if (file.size > (mvr ? 128 : 8) * 1024 * 1024)
+      const desk = feedback, sheet = worksheet;
+      const mvr = !sheet && !desk && /\.mvr$/i.test(file.name);
+      if (sheet && file.size > 32 * 1024 * 1024) throw Error('Equipment records are limited to 32 MiB.');
+      if (!sheet && file.size > (mvr ? 128 : 8) * 1024 * 1024)
         throw Error('Maximum file size is 128 MiB for MVR or 8 MiB for JSON.');
       const data = desk ? JSON.parse(await file.text()) : undefined;
       const saved = data?.schema === sessionFormat ? reviewSession(show, data) : undefined;
-      const report = desk
+      const report = sheet ? reviewQualification(show,await file.text(),plan) : desk
         ? saved
           ? { ...saved, summary: 'Saved snapshot · ' + saved.summary }
           : consoleSnapshot(show, data?.osc?.desks)
@@ -124,7 +137,7 @@ export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
       output.innerHTML = `<strong>${report.simulated ? 'Simulation · ' : ''}${esc(report.summary)}</strong>
     <div class="cv-actions"><input type="search" id="cv-filter" placeholder="Filter inventory" aria-label="Filter inventory">${action('dump', 'Save review')}</div><small></small><div class="cv-discovered"></div>`;
       el('dump').onclick = () =>
-        download(desk ? 'Console review.json' : 'Inventory review.json', JSON.stringify(report, null, 2));
+        download(sheet ? 'Equipment record review.json' : desk ? 'Console review.json' : 'Inventory review.json', JSON.stringify(report, null, 2));
       const filter = el('filter');
       function render() {
         const q = filter.value.trim().toLowerCase();

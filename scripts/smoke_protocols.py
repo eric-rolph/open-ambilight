@@ -138,6 +138,12 @@ def inspect(p):
     assert len(worksheet.splitlines()) == 401 and "Art-Net 0" in worksheet and "sync 63999" in worksheet
     expect(result).to_contain_text("Footprint agrees")
     expect(result).to_contain_text("Check manufacturer")
+    with p.expect_file_chooser() as upload:
+        q("#cv-evidence").click()
+    upload.value.set_files({"name":"worksheet.csv","mimeType":"text/csv","buffer":worksheet.encode()})
+    expect(result).to_contain_text("0 of 400 matching span records")
+    expect(result).to_contain_text("No physical verification")
+    expect(result).to_contain_text("400 flagged overall")
     for width in [360, 740, 1440]:
         p.set_viewport_size({"width": width, "height": 900})
         assert q("#cv-content").evaluate("e=>e.scrollWidth<=e.clientWidth+1"), width

@@ -2,7 +2,7 @@ import { it, expect } from 'vitest';
 import { productionNightfall } from '../nightfallRig';
 import { createShow } from '../presets';
 import type { RoutePlan } from '../dmxRoutes';
-import { qualificationSheet } from '../qualification';
+import { qualificationSheet, reviewQualification } from '../qualification';
 
 const plan: RoutePlan = {
   version: 2,
@@ -31,6 +31,44 @@ function records(text: string) {
     return Object.fromEntries(keys.map((key, i) => [key, values[i]]));
   });
 }
+
+it('matches recorded results to routes and rejects adverse, incomplete, stale and duplicate records', () => {
+  const s = createShow('strip120');
+  const csv = qualificationSheet(s, plan),
+    source = JSON.stringify(s);
+  const [header] = csv.split('\r\n');
+  const entry = records(csv)[0];
+  const fields = Object.keys(entry);
+  const line = (record: Record<string, string>) =>
+    fields.map((key) => '"' + record[key].replaceAll('"', '""') + '"').join(',');
+  const review = (...rows: string[]) => reviewQualification(s, [header, ...rows].join('\r\n'), plan);
+  expect(review(line(entry)).lines[0].detail).toContain('Missing');
+  const filled = Object.fromEntries(
+    Object.entries(entry).map(([k, v], i) => [k, i < fields.indexOf('Serial or UID') ? v : v || 'Observed']),
+  );
+  filled.Disposition = 'Pass';
+  filled['UTC date and time'] = '2026-12-15T13:14:15Z';
+  const row = line(filled);
+  expect(review(row).lines[0].issue).toBe(false);
+  expect(review(row).summary).toContain('No physical verification');
+  expect(review(row, row).lines[0].detail).toContain('Duplicate');
+  expect(review().lines[0].detail).toContain('Missing');
+  expect(review(line({ ...filled, 'Fixture ID': 'no such unit' })).lines).toHaveLength(2);
+  for (const [key, value] of [
+    ['Operator', ''],
+    ['Evidence reference', 'N/A'],
+    ['Disposition', 'Hold'],
+    ['Signal loss and recovery', 'Failed on standby'],
+    ['Studio range', 'U1.12'],
+    ['Pan', 'ok'],
+    ['UTC date and time', '2026-02-31T00:00:00Z'],
+  ])
+    expect(review(line({ ...filled, [key]: value })).lines[0].issue, key).toBe(true);
+  expect(reviewQualification(s, header + '\n' + row).lines[0].detail).toContain('Assignment changed');
+  expect(() => review('bad,row')).toThrow(/columns/);
+  expect(() => reviewQualification(s, 'not a worksheet')).toThrow(/columns/);
+  expect(JSON.stringify(s)).toBe(source);
+});
 
 it('prepares all 400 tour fixtures with routed spans and only applicable verification fields', () => {
   const show = productionNightfall(false, 'redrocks');

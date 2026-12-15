@@ -249,8 +249,10 @@ export function exportCueCsv(show: Show): string {
 }
 
 // RFC 4180, plus the tab and semicolon delimiters common in spreadsheet exports.
-export function parseRows(text: string): string[][] {
-  if (text.length > 16 * 1024 * 1024) throw new Error('The patch sheet exceeds 16 MiB.');
+export function parseRows(text: string, kind: 'patch' | 'qualification' = 'patch'): string[][] {
+  const sheet = kind === 'qualification';
+  if (text.length > (sheet ? 32 : 16) * 1024 * 1024) throw new Error(sheet
+    ? 'The qualification sheet exceeds 32 MiB.' : 'The patch sheet exceeds 16 MiB.');
   const separator = text.match(/[,;\t]/)?.[0] ?? ',';
   const rows: string[][] = [];
   let row: string[] = [];
@@ -277,7 +279,8 @@ export function parseRows(text: string): string[][] {
       row.push(value);
       if (ch !== separator) {
         if (row.length > 1 || value.trim()) rows.push(row);
-        if (rows.length > 8193) throw new Error('A patch sheet may contain up to 8,192 fixtures.');
+        if (sheet ? rows.length > 16385 : rows.length > 8193) throw new Error(sheet
+          ? 'A qualification sheet may contain up to 16,384 spans.' : 'A patch sheet may contain up to 8,192 fixtures.');
         row = [];
         if (ch === '\r' && text[i + 1] === '\n') ++i;
       }

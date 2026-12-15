@@ -1,3 +1,4 @@
+import { parseRows } from './exchange';
 import type { Show } from './model';
 import { buildPatch, type PatchRow } from './patch';
 import { type RoutePlan, multicastAddress, syncBroadcast, validateRoutePlan } from './dmxRoutes';
@@ -150,10 +151,10 @@ function verification(row: PatchRow) {
     applicable(!!custom?.optics.some((c) => c.key === 'frost')),
     applicable(roles.has('gobo')),
     applicable(custom?.rotatingSelector !== undefined),
-    applicable(wheels.some(w => w.key === 'secondGobo')),
-    applicable(wheels.some(w => w.key === 'prism1')),
-    applicable(wheels.some(w => w.key === 'prism2')),
-    applicable(wheels.some(w => w.macros)),
+    applicable(wheels.some((w) => w.key === 'secondGobo')),
+    applicable(wheels.some((w) => w.key === 'prism1')),
+    applicable(wheels.some((w) => w.key === 'prism2')),
+    applicable(wheels.some((w) => w.macros)),
     applicable(roles.has('nativeMotor') || !!custom?.mode.channels.some((c) => isFrameRole(c.role))),
     applicable(roles.has('shutterOpen') || !!steady),
     applicable(roles.has('wheel') || roles.has('optic')),
@@ -214,4 +215,92 @@ export function qualificationSheet(show: Show, plan?: RoutePlan): string {
     }
   }
   return lines.join('\r\n') + '\r\n';
+}
+
+const column = (name: string) => header.indexOf(name);
+const firstCheck = column('Serial or UID');
+const required = header.slice(firstCheck, column('Notes'));
+function sheetRows(text: string) {
+  const [names, ...rows] = parseRows(text.replace(/^\uFEFF/, ''), 'qualification');
+  if (!names || names.length !== header.length || names.some((n, i) => n !== header[i]))
+    throw Error('Use the current Equipment check CSV with the original columns in order.');
+  if (rows.some((row) => row.length !== header.length))
+    throw Error('A qualification row has missing or extra columns.');
+  return rows;
+}
+function utcStamp(value: string) {
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(value)) return false;
+  const stamp = new Date(value);
+  return Number.isFinite(stamp.getTime()) && stamp.toISOString().slice(0, 19) === value.slice(0, 19);
+}
+
+/** Compare records only. No fixture, output or permission state is modified.
+ * Evidence contents stay with the original CSV and out of exported summaries. */
+export function reviewQualification(show: Show, text: string, plan?: RoutePlan) {
+  const rows = sheetRows(text);
+  const expected = sheetRows(qualificationSheet(show, plan));
+  const key = (row: string[]) => JSON.stringify([row[column('Fixture ID')], row[column('Span')]]);
+  const incoming = new Map<string, string[]>();
+  const duplicates = new Set<string>();
+  for (const row of rows) {
+    const id = key(row);
+    if (incoming.has(id)) duplicates.add(id);
+    else incoming.set(id, row);
+  }
+  const lines: { label: string; detail: string; issue: boolean }[] = [];
+  let recorded = 0;
+  for (const base of expected) {
+    const id = key(base),
+      row = incoming.get(id);
+    incoming.delete(id);
+    const label = '#' + base[1] + ' · ' + base[3] + ' · ' + base[column('Studio range')];
+    let detail = '';
+    if (!row) detail = 'Missing span';
+    else if (duplicates.has(id)) detail = 'Duplicate span';
+    else {
+      const changed = header.slice(0, firstCheck).filter((_, i) => row[i] !== base[i]);
+      const missing = required.filter((_, j) => {
+        const i = j + firstCheck;
+        return base[i] !== 'N/A' && /^(?:n\/?a|pending|unknown|untested|not tested|-|)$/i.test(row[i].trim());
+      });
+      const mismatch = required.some(
+        (_, j) => base[j + firstCheck] === 'N/A' && row[j + firstCheck] !== 'N/A',
+      );
+      const disposition = row[column('Disposition')].trim();
+      const failed = required.some((_, j) =>
+        /^(?:fail(?:ed|ure)?|hold|rejected|mismatch|fault|error)\b/i.test(row[j + firstCheck].trim()),
+      );
+      if (changed.length) detail = 'Assignment changed · ' + changed.join(', ');
+      else if (mismatch) detail = 'Applicability changed · Keep original N/A fields';
+      else if (failed) detail = 'Adverse observation or disposition';
+      else if (missing.length) detail = 'Missing · ' + missing.join(', ');
+      else if (!utcStamp(row[column('UTC date and time')].trim()))
+        detail = 'Use UTC time such as 2026-12-15T20:30:00Z';
+      else if (!/^pass$/i.test(disposition)) detail = 'Disposition needs review';
+      else if (['Unrouted', 'No route plan'].includes(base[column('Destinations')]))
+        detail = 'No reviewed output route for this span';
+    }
+    if (!detail) recorded++;
+    lines.push({
+      label,
+      detail: detail || 'Record present · Verify evidence independently',
+      issue: !!detail,
+    });
+  }
+  for (const [id, row] of incoming)
+    lines.push({
+      label: 'Unmatched · ' + row[column('Fixture ID')].slice(0, 96),
+      detail: duplicates.has(id) ? 'Duplicate unknown span' : 'Not in current patch',
+      issue: true,
+    });
+  lines.sort((a, b) => Number(b.issue) - Number(a.issue));
+  return {
+    simulated: false,
+    summary:
+      recorded +
+      ' of ' +
+      expected.length +
+      ' matching span records · Documentation only · No physical verification',
+    lines,
+  };
 }
