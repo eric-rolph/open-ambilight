@@ -1,5 +1,6 @@
-"""Hard-kill a chasing player. Loopback only. All lighting datagrams captured in memory."""
+"""Exercise paired loss, recovery and handback. Loopback only. Capture sACN in memory."""
 from contextlib import closing, ExitStack
+from collections import Counter
 import argparse
 import json
 import os
@@ -8,6 +9,7 @@ import socket
 import subprocess
 from tempfile import TemporaryDirectory
 import time
+from statistics import median
 import ssl
 from http.client import HTTPConnection, HTTPSConnection
 
@@ -22,10 +24,79 @@ SECOND = "127.0.0.3"
 class SplitClock:
     def __init__(self, sender):
         self.sender = sender
+        self.mute = False
 
     def sendto(self, packet, dest):
+        if self.mute:
+            return
         for host in (HOST, SECOND):
             self.sender.sendto(packet, (host, dest[1]))
+
+
+class PulseCapture(Capture):
+    """Timestamp complete synchronized frames at the simulated output, not the UI."""
+    def __init__(self, plan, universes):
+        self.expected = set(universes)
+        self.times = []
+        self.leases = set()
+        self.sequences = {}
+        self.terminations = Counter()
+        self.identities = set()
+        self.release_frames = 0
+        self.fail_universe = None
+        self.pulses_at_failure = None
+        super().__init__(plan)
+
+    def capture(self, packet, target):
+        # The base capture independently decodes wire addresses, sync and
+        # fixture bytes and rejects a changed source CID, group or priority.
+        size = super().capture(packet, target)
+        pulse = len(packet) == 49
+        self.identities.add(self.cid)
+        stream = 'sync' if pulse else int.from_bytes(packet[113:115], 'big') - 100
+        if not pulse and packet[112] & 0x40:
+            self.terminations[stream] += 1
+        seq = packet[44] if pulse else packet[111]
+        if stream == self.fail_universe and self._token:
+            self.pulses_at_failure = self.pulses
+            self.fail_universe = None
+            raise OSError("Injected universe send error")
+        if stream in self.sequences:
+            assert seq == (self.sequences[stream] + 1) % 256, (stream, seq)
+        self.sequences[stream] = seq
+        if pulse:
+            assert self._token
+            self.leases.add(self._token)
+            self.times.append(time.monotonic())
+        return size
+
+    def _transmit(self, data, terminate=False):
+        assert data.keys() == self.expected
+        if not self._token and not terminate:
+            self.release_frames += 1
+        super()._transmit(data, terminate)
+
+    def gaps(self, start):
+        times = self.times[max(0, start - 1):]
+        return [round((b-a)*1000, 3) for a,b in zip(times, times[1:])]
+
+    def record(self, measurements, name, first, elapsed):
+        gaps = self.gaps(first)
+        assert gaps
+        measurements.append(dict(event=name, reportedActiveMs=round(elapsed*1000, 3),
+                                 maxSyncGapMs=max(gaps), observedIntervals=len(gaps)))
+
+    def verdict(self, failure, fixtures, measurements):
+        assert len(self.leases) == len(self.identities) == 1 and self._token is None
+        assert self.release_frames == 3 and self.terminated == 3 * len(self.expected)
+        assert self.terminations == {universe: 3 for universe in self.expected}
+        assert self.pulses == len(self.times) and self.pulses > 1
+        gaps = sorted(self.gaps(1))
+        return dict(scenario=failure, passed=True, fixtures=fixtures, universes=len(self.expected),
+                    syncPulses=self.pulses, maxSyncGapMs=max(gaps), medianSyncGapMs=round(median(gaps),3),
+                    bridgeLeases=len(self.leases), sourceCids=len(self.identities), transferWindows=measurements,
+                    releaseFrames=self.release_frames, terminations=self.terminated,
+                    elapsedMs=round((time.monotonic()-self.times[0])*1000,3))
 
 
 def tour(folder):
@@ -58,7 +129,7 @@ def secure_request(folder, port, path, body, headers, role):
             return reply.status, reply.read()
 
 
-def run(folder, failure, touring=False, tls=False, browser=None):
+def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=None):
     snapshot, (routes, _) = tour(folder) if touring else prepare(folder)
     plan = {**PLAN, "routes": [{**PLAN["routes"][0], "last": 101}]} if touring else PLAN
     universes = 101 if touring else 11
@@ -69,8 +140,11 @@ def run(folder, failure, touring=False, tls=False, browser=None):
     routes.write_text(json.dumps(plan), encoding="utf-8")
     base = ["node", "scripts/player.mjs", str(snapshot), "--routes", str(routes),
             "--timecode", str(clock), "--pair", "authority"]
+    if takeover_ms is not None:
+        base.extend(["--takeover-ms", str(takeover_ms)])
     report = json.loads(subprocess.check_output([*base, "--inspect"], cwd=ROOT, timeout=30))
     assert report["pair"] and report["routePlan"] == plan
+    assert report["takeoverMs"] == (takeover_ms or 250)
     assert len(report["universes"]) == universes
     review = report["reviewSha256"]
     tickets = folder / "tickets"
@@ -91,7 +165,12 @@ def run(folder, failure, touring=False, tls=False, browser=None):
             return secure_request(identity, port, path, data, headers or {}, role)
         return request(port, path, data, headers)
 
-    with closing(Capture(plan)) as desk, simulated_bridge(desk) as (_, bridge_port):
+    with closing(PulseCapture(plan, report["universes"])) as desk, simulated_bridge(desk) as (_, bridge_port):
+        measurements = []
+        def verdict():
+            return {**desk.verdict(failure, len(report['fixtures']), measurements),
+                    "reviewSha256": review, "snapshotSha256": report["sha256"]}
+
         process = subprocess.Popen([*base, "--port", str(port), "--tickets", str(tickets),
                                     "--review", review, "--bridge", f"http://127.0.0.1:{bridge_port}"],
                                    cwd=ROOT, env={**os.environ, "NODE_USE_ENV_PROXY": "0"})
@@ -99,9 +178,9 @@ def run(folder, failure, touring=False, tls=False, browser=None):
             wait_for(lambda: (tickets / "backup.json").exists(), "tickets")
             with (
                 player(snapshot, port, (routes, review), timecode=clock, pair=tickets / "primary.json",
-                       pair_tls=credential("primary")) as primary,
+                       pair_tls=credential("primary"), takeover_ms=takeover_ms) as primary,
                 player(snapshot, port, (routes, review), timecode=other, pair=tickets / "backup.json",
-                       pair_tls=credential("backup")) as backup,
+                       pair_tls=credential("backup"), takeover_ms=takeover_ms) as backup,
                 socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender,
                 ExitStack() as restarts,
             ):
@@ -112,7 +191,8 @@ def run(folder, failure, touring=False, tls=False, browser=None):
                     page.goto(primary.origin)
                     page.get_by_text("Armed · primary", exact=True).wait_for()
                     assert page.locator("#handover").is_disabled()
-                with running_clock(SplitClock(sender), 25):
+                split = SplitClock(sender)
+                with running_clock(split, 25):
                     wait_for(lambda: primary()["external"]["locked"] and backup()["external"]["locked"], "lock")
                     assert desk._token is None and not desk.frames
                     def healthy(api):
@@ -135,21 +215,27 @@ def run(folder, failure, touring=False, tls=False, browser=None):
                         assert query("/pair/stop", "{}", headers, "backup")[0] == 403
                     assert query("/pair/frame", '{"nonce":"stale"}', headers)[0] == 409
                     assert query("/pair/join", json.dumps({"review": review}), headers)[0] == 409
-                    if failure == "authority":
-                        desk.disconnect.set()
-                        process.kill()
-                        process.wait(timeout=3)
+                    if failure in ("authority", "bridge", "clock", "universe"):
+                        if failure in ("authority", "bridge"):
+                            desk.disconnect.set()
+                        if failure == "authority":
+                            process.kill()
+                            process.wait(timeout=3)
+                        if failure == "clock":
+                            split.mute = True
+                        if failure == "universe":
+                            desk.fail_universe = report["universes"][universes//2]
                         wait_for(lambda: primary()["fault"] and backup()["fault"], "both players stopped")
                         wait_for(lambda: desk._token is None and desk.terminated == end_packets, "bridge expiry")
                         assert not primary()["outputActive"] and not backup()["outputActive"]
-                        print("PASS authority killed, both desks stopped and bridge expired")
-                        return
+                        if failure == "universe":
+                            assert desk.pulses == desk.pulses_at_failure, "partial frame synchronized"
+                        return verdict()
                     if failure == "stop":
                         assert not primary("stop")["fault"]
                         wait_for(lambda: backup()["fault"], "backup stopped")
                         assert desk._token is None and desk.terminated == end_packets
-                        print("PASS deliberate primary stop inhibited takeover")
-                        return
+                        return verdict()
                     if failure == "replace":
                         def credentials(file):
                             ticket = json.loads((tickets/file).read_text(encoding="utf-8"))
@@ -200,7 +286,7 @@ def run(folder, failure, touring=False, tls=False, browser=None):
                         assert query("/pair/join", review_body, old, "backup")[0]==409
                         backup = restarts.enter_context(player(
                             snapshot, port, (routes,review), timecode=other,
-                            pair=tickets/"backup-spare.json",pair_tls=credential("backup")))
+                            pair=tickets/"backup-spare.json",pair_tls=credential("backup"),takeover_ms=takeover_ms))
                         wait_for(lambda:backup()["external"]["locked"],"replacement clock lock")
                         assert not backup("go")["outputActive"]
                         wait_for(lambda:healthy(backup)["pair"].get("eligible"),"replacement qualification")
@@ -211,8 +297,6 @@ def run(folder, failure, touring=False, tls=False, browser=None):
                         assert query("/pair/join", review_body, spare, "backup")[0]==409
                         assert desk._token==token and not desk.terminated and desk.pulses > before+5
                         before=desk.pulses
-                        print("PASS backup loss, admission, old ticket fencing and independent standby lock")
-                    started = time.monotonic()
                     if failure == "handover":
                         wait_for(lambda: healthy(primary)["pair"].get("eligible"), "primary sees standby")
                         assert "synchronized standby" in backup("handover", expected=400)["error"]
@@ -221,14 +305,17 @@ def run(folder, failure, touring=False, tls=False, browser=None):
                             page.locator("#cancel").click()
                             assert primary()["outputActive"] and not backup()["outputActive"]
                             page.locator("#handover").click()
+                            before, started = desk.pulses, time.monotonic()
                             page.locator("#accept").click()
                             page.get_by_text("Primary retired.", exact=False).wait_for()
                             result = primary()
                         else:
+                            before, started = desk.pulses, time.monotonic()
                             result = primary("handover")
                         assert result["state"] == "stopped" and not result["fault"] and not result["outputActive"]
                         assert result["pair"]["planned"] and result["pair"]["owner"] == "backup"
                     else:
+                        before, started = desk.pulses, time.monotonic()
                         primary.process.kill()
                         primary.process.wait(timeout=3)
                     wait_for(lambda: healthy(backup)["outputActive"], "automatic takeover")
@@ -238,11 +325,74 @@ def run(folder, failure, touring=False, tls=False, browser=None):
                         assert query("/pair/stop", "{}", old, "backup")[0]==409
                     assert query("/pair/stop", "{}", headers)[0] == 409
                     wait_for(lambda: desk.pulses > before + 5, "continued output")
+                    desk.record(measurements, "handover" if failure == "handover" else "primary loss",
+                                before, elapsed)
                     assert desk._token == token and token and not desk.terminated
+                    if failure == "failback":
+                        returning = {"Authorization": "Bearer " + json.loads(
+                            (tickets / "primary-return.json").read_text(encoding="utf-8"))["ticket"]}
+                        joining = json.dumps({"review":review})
+                        assert query("/pair/join", joining, returning)[0] == 409
+                        assert backup("failback", expected=400)["error"]
+                        assert backup("recover", generation=-1, expected=400)["error"]
+                        if browser:
+                            page.goto(backup.origin)
+                            page.locator("#recover").click()
+                            page.locator("#cancel").click()
+                            assert backup()["pair"]["recovery"] == "available"
+                            page.locator("#recover").click()
+                            page.locator("#accept").click()
+                            page.get_by_text("Press GO on the returning primary", exact=False).wait_for()
+                        else:
+                            assert backup("recover")["pair"]["recovery"] == "open"
+                        assert query("/pair/join", joining, headers)[0] == 409
+                        assert query("/pair/stop", "{}", headers)[0] == 409
+                        assert query("/pair/join", '{"review":"wrong"}', returning)[0] == 409
+                        if tls:
+                            assert query("/pair/join", joining, returning, "backup")[0] == 403
+                        recovered = restarts.enter_context(player(
+                            snapshot, port, (routes,review), timecode=clock,
+                            pair=tickets/"primary-return.json", pair_tls=credential("primary"),takeover_ms=takeover_ms))
+                        wait_for(lambda:recovered()["external"]["locked"], "recovery lock")
+                        assert not recovered("go")["outputActive"]
+                        wait_for(lambda:healthy(backup)["pair"]["canReturn"], "handback alignment")
+                        assert healthy(backup)["outputActive"] and not recovered()["outputActive"]
+                        assert query("/pair/join", joining, returning)[0] == 409
+                        assert query("/pair/stop", "{}", headers)[0] == 409
+                        assert recovered("failback", expected=400)["error"]
+                        assert backup("failback", generation=-1, expected=400)["error"]
+                        if browser:
+                            page.locator("#failback").click()
+                            page.locator("#cancel").click()
+                            assert backup()["outputActive"] and not recovered()["outputActive"]
+                            page.locator("#failback").click()
+                            first, mark = desk.pulses, time.monotonic()
+                            page.locator("#accept").click()
+                        else:
+                            first, mark = desk.pulses, time.monotonic()
+                            assert not backup("failback")["outputActive"]
+                        wait_for(lambda:healthy(recovered)["outputActive"], "returned primary")
+                        returned = time.monotonic() - mark
+                        wait_for(lambda:healthy(backup)["pair"]["eligible"], "fresh standby qualification")
+                        assert not backup()["outputActive"] and recovered()["pair"]["epoch"] == 3
+                        assert desk._token == token and not desk.terminated
+                        assert query("/pair/stop", "{}", headers)[0] == 409
+                        desk.record(measurements, "operator failback", first, returned)
+                        first, mark = desk.pulses, time.monotonic()
+                        recovered.process.kill()
+                        recovered.process.wait(timeout=3)
+                        wait_for(lambda:healthy(backup)["outputActive"], "second takeover")
+                        regained = time.monotonic() - mark
+                        assert backup()["pair"]["epoch"] == 4 and backup()["pair"]["recovery"] == "spent"
+                        assert backup("recover", expected=400)["error"]
+                        assert query("/pair/stop", "{}", returning)[0] == 409
+                        assert query("/pair/stop", "{}", headers)[0] == 409
+                        wait_for(lambda:desk.pulses > first + 5, "second takeover output")
+                        desk.record(measurements, "second primary loss", first, regained)
+                        assert desk._token == token and not desk.terminated
                     assert not backup("blackout")["fault"]
                     assert desk._token is None and desk.terminated == end_packets
-                    print(f"PASS {failure}, backup reported active in {elapsed:.3f} s, "
-                          f"{desk.pulses} sync pulses, {universes} universes, one lease and {end_packets} final terminations")
+                    return verdict()
         finally:
             process.terminate()
             process.wait(timeout=5)
@@ -252,13 +402,47 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--touring", action="store_true", help="Run with the extended 400-fixture Nightfall show")
     parser.add_argument("--tls", action="store_true", help="Use independent mTLS credentials on loopback")
-    parser.add_argument("--browser", action="store_true", help="Drive handover and replacement through Chrome")
+    parser.add_argument("--browser", action="store_true", help="Drive handover, replacement and failback through Chrome")
+    parser.add_argument("--takeover-ms", type=int, choices=(125,250), help="Primary watchdog in ms (default 250)")
+    parser.add_argument("--max-sync-gap-ms", type=int, help="Fail if any interval between sync pulses exceeds this budget")
+    parser.add_argument("--report", type=Path, help="Save lab evidence to a new JSON file")
+    cases = ("primary","handover","replace","failback","stop","clock","universe","bridge","authority")
+    parser.add_argument("--scenario", choices=cases, action="append", help="Select individual scenarios")
     options = parser.parse_args()
-    for failure in ("primary", "handover", "replace", "stop", "authority"):
-        with TemporaryDirectory() as root:
-            if failure in ("handover", "replace") and options.browser:
-                from playwright.sync_api import sync_playwright
-                with sync_playwright() as pw, pw.chromium.launch(channel="chrome") as browser:
-                    run(Path(root), failure, options.touring, options.tls, browser)
-            else:
-                run(Path(root), failure, options.touring, options.tls)
+    if not __debug__:
+        parser.error("Run with Python assertions enabled.")
+    if options.max_sync_gap_ms is not None and options.max_sync_gap_ms <= 0:
+        parser.error("Choose a positive sync gap budget.")
+    if options.report and options.report.exists():
+        parser.error("Choose a new report path.")
+    evidence = dict(version=1, scope="One host, loopback ArtTimeCode, simulated sACN gateway",
+                    tls=options.tls, touring=options.touring, takeoverMs=options.takeover_ms or 250,
+                    maxSyncGapBudgetMs=options.max_sync_gap_ms, passed=False, scenarios=[])
+    try:
+        for failure in options.scenario or cases:
+            evidence["pending"] = failure
+            with TemporaryDirectory() as root:
+                if failure in ("handover", "replace", "failback") and options.browser:
+                    from playwright.sync_api import sync_playwright
+                    with sync_playwright() as pw, pw.chromium.launch(channel="chrome") as browser:
+                        result = run(Path(root), failure, options.touring, options.tls, browser, options.takeover_ms)
+                else:
+                    result = run(Path(root), failure, options.touring, options.tls, takeover_ms=options.takeover_ms)
+                evidence["scenarios"].append(result)
+                if options.max_sync_gap_ms and result["maxSyncGapMs"] > options.max_sync_gap_ms:
+                    result["passed"] = False
+                    result["error"] = f"Observed {result['maxSyncGapMs']} ms sync gap exceeds {options.max_sync_gap_ms} ms"
+                    raise SystemExit(f"FAIL {failure}: {result['error']}")
+                print(f"PASS {failure}, {result['fixtures']} fixtures, {result['universes']} universes, "
+                      f"one lease, {result['terminations']} terminations, {result['syncPulses']} sync pulses, "
+                      f"longest gap {result['maxSyncGapMs']} ms", flush=True)
+                for event in result["transferWindows"]:
+                    print(f"  {event['event']}, active in {event['reportedActiveMs']} ms, "
+                          f"longest gap {event['maxSyncGapMs']} ms", flush=True)
+        del evidence["pending"]
+        evidence["passed"] = True
+    finally:
+        if options.report:
+            with options.report.open("x", encoding="utf-8") as out:
+                json.dump(evidence, out, indent=2)
+                out.write("\n")

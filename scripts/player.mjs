@@ -22,6 +22,7 @@ const { values, positionals } = parseArgs({
     port: { type: 'string', default: '5194' },
     single: { type: 'boolean' },
     standby: { type: 'boolean' },
+    'takeover-ms': { type: 'string' },
     pair: { type: 'string' },
     'pair-tls': { type: 'string' },
     tickets: { type: 'string' },
@@ -52,6 +53,7 @@ if (values.help) {
       'For timeline chase add --timecode timecode.json. For routed output add --routes routes.json.\n' +
       'For operator takeover add --standby with --timecode and synchronized sACN --routes. GO stays silent.\n' +
       'For automatic takeover see automatic-standby.md. Use --pair authority --tickets <new-folder> or --pair <ticket.json>.\n' +
+      'Paired chase uses --takeover-ms 250 by default. Review --takeover-ms 125 separately for low-jitter links.\n' +
       'For a direct private link add --pair-tls <role.pair-tls.json> on each host. Players use --bridge https://<authority-ip>:<port>.\n' +
       'Supply the same options to --inspect and playback. For bridge output use --review <reviewSha256>.',
   );
@@ -61,6 +63,7 @@ if (
   positionals.length > 1 ||
   (values['pair-tls'] !== undefined && (!values.pair || !values['pair-tls'])) ||
   (values.pair !== undefined && (!values.pair || !values.routes || !values.timecode || values.single || values.standby)) ||
+  (values['takeover-ms'] !== undefined && (!values.pair || !['125','250'].includes(values['takeover-ms']))) ||
   (values.pair === 'authority' && (values.open || values.journal || (!values.inspect && !values.tickets))) ||
   (values.tickets !== undefined && values.pair !== 'authority') ||
   (values.standby && (!values.timecode || !values.routes || values.single)) ||
@@ -139,7 +142,9 @@ if (file) {
           sha256: digest,
           ...routing,
           ...(timecode
-            ? (values.pair ? pairReview : reviewClock)(digest, plan.mode, plan.show.duration, timecode, routing, values.standby)
+            ? values.pair
+              ? pairReview(digest, plan.mode, plan.show.duration, timecode, routing, values['takeover-ms'])
+              : reviewClock(digest, plan.mode, plan.show.duration, timecode, routing, values.standby)
             : {}),
           mode: plan.mode,
           audio: plan.audio,

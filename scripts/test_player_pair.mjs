@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BackupSeat, PairArbiter, PairLink, pairReview } from './playerPair.mjs';
+import { BackupSeat, PrimarySeat, PairArbiter, PairLink, pairReview } from './playerPair.mjs';
 import { reviewClock } from './playerTimecode.mjs';
 import { reviewRoutes } from './playerHost.mjs';
 import { peerMatches } from './playerTls.mjs';
@@ -97,8 +97,8 @@ test('stale primary, elapsed admission and exhausted spare cannot authorize back
 test('a replacement request is single-frame, cue-bound and never also a handover', async () => {
   for (const valid of [false,true]) {
     const messages = [], results = [];
-    const peer = Object.assign(new PairLink(), {role:'primary',token:'one',
-      pairRequest:{action:'replace',cue:1,generation:2,queued:performance.now(),finish:ok=>results.push(ok)},
+    const peer = Object.assign(new PairLink(), {role:'primary',token:'one',pair:{epoch:1,owner:'primary'},
+      pairRequest:{action:'replace',cue:1,generation:2,epoch:1,queued:performance.now(),finish:ok=>results.push(ok)},
       async post(path,body) {
         messages.push(body);
         return {nonce:'two',authorized:true,state:{epoch:1,owner:'primary',replacement:'open'}};
@@ -134,8 +134,8 @@ test('lost frame acknowledgements detach only the affected player, refusals stil
   }
 });
 
-function synchronized() {
-  const gate = new PairArbiter(timeline);
+function synchronized(takeoverMs) {
+  const gate = new PairArbiter(timeline, takeoverMs);
   for (let ms = 0; ms <= 200; ms += 40) {
     assert.equal(gate.accept('primary', data(ms), ms), true);
     assert.equal(gate.accept('backup', data(ms), ms), false);
@@ -143,6 +143,154 @@ function synchronized() {
   }
   return gate;
 }
+
+test('short primary watchdog needs recent aligned peer data and still waits for fresh publication', () => {
+  assert.throws(() => new PairArbiter(timeline,100), /watchdog/);
+  const fast = synchronized(125), normal = synchronized(), stale = synchronized(125);
+  for (let t=240;t<=320;t+=40) {
+    fast.accept('backup',data(t),t);
+    normal.accept('backup',data(t),t);
+  }
+  fast.check(324);
+  assert.equal(fast.owner,'primary');
+  normal.check(325);
+  assert.equal(normal.owner,'primary');
+  fast.check(325);
+  assert.equal(fast.owner,'backup');
+  assert.equal(fast.awaitingBackup,true);
+  assert.equal(fast.accept('backup',data(360),360),true);
+  assert.equal(fast.awaitingBackup,false);
+  stale.accept('backup',data(240),240);
+  assert.throws(() => stale.check(325),/synchronized/);
+  assert.equal(stale.stopped,true);
+});
+
+const returnSample = t => ({...data(t),generation:98});
+function recoveryGate(admit = true) {
+  const gate = synchronized(), seat = new PrimarySeat();
+  assert.equal(seat.current(gate),seat.first);
+  assert.equal(seat.authorize(gate,200),false);
+  assert.equal(gate.handover(200),true);
+  assert.equal(seat.current(gate),undefined);
+  assert.equal(seat.authorize(gate,205),false);
+  assert.equal(gate.accept('backup',data(240),240),true);
+  assert.equal(seat.join(seat.recovery,gate,255),false);
+  assert.equal(seat.authorize(gate,260),true);
+  assert.equal(seat.authorize(gate,261),false);
+  assert.equal(seat.join(seat.first,gate,262),false);
+  assert.equal(seat.join(seat.recovery,gate,265,250),false);
+  if (admit) {
+    assert.equal(seat.join(seat.recovery,gate,265),true);
+    assert.equal(seat.join(seat.recovery,gate,266),false);
+    assert.equal(seat.current(gate),seat.recovery);
+    assert.equal(gate.matches,0);
+    assert.equal(gate.primary,undefined);
+  }
+  return {gate,seat};
+}
+function alignedReturn() {
+  const {gate, seat} = recoveryGate();
+  for (let t=280; t<=480; t+=40) {
+    assert.equal(gate.accept('backup',data(t),t),true);
+    assert.equal(gate.accept('primary',returnSample(t),t),false);
+    seat.recovery.issued=t;
+    assert.equal(gate.canReturn(t),t===480);
+    assert.equal(gate.eligible(t),false);
+    if (t<480) assert.equal(gate.handover(t,t,true),false);
+  }
+  return {gate,seat};
+}
+
+test('recovery needs fresh primary alignment and an explicit reverse handover, then requalifies backup', () => {
+  const {gate,seat}=alignedReturn();
+  assert.equal(gate.handover(480),false);
+  assert.equal(gate.handover(480,440,true),false);
+  assert.equal(gate.handover(480,480,true),true);
+  assert.equal(gate.epoch,3);
+  assert.equal(gate.eligible(480),false);
+  assert.equal(gate.matches,0);
+  assert.equal(seat.current(gate),seat.recovery);
+  assert.equal(seat.status(gate,480),'returned');
+  assert.equal(gate.accept('primary',returnSample(480),488),false);
+  assert.equal(gate.accept('backup',data(520),520),false);
+  assert.equal(gate.matches,0);
+  for(let t=520;t<=720;t+=40) {
+    assert.equal(gate.accept('primary',returnSample(t),t),true);
+    assert.equal(gate.accept('backup',data(t),t),false);
+    assert.equal(gate.eligible(t), t===720);
+  }
+  for(let t=760;t<=960;t+=40) gate.accept('backup',data(t),t);
+  gate.check(970);
+  assert.equal(gate.owner,'backup');
+  assert.equal(gate.epoch,4);
+  assert.equal(seat.status(gate,970),'spent');
+  assert.equal(seat.current(gate),undefined);
+  assert.equal(gate.accept('primary',returnSample(975),975),false);
+  assert.equal(gate.accept('backup',data(980),980),true);
+  assert.equal(seat.authorize(gate,981),false);
+});
+
+test('backup loss during recovery never causes surprise automatic failback', () => {
+  const {gate} = alignedReturn();
+  for(let t=520;t<=720;t+=40) assert.equal(gate.accept('primary',returnSample(t),t),false);
+  assert.equal(gate.canReturn(720),false);
+  assert.throws(()=>gate.check(730), /Owner lost/);
+  assert.equal(gate.owner,'backup');
+  assert.equal(gate.stopped,true);
+});
+
+test('expired or silently lost recovery does not resurrect either primary credential', () => {
+  const unopened=recoveryGate(false);
+  assert.equal(unopened.seat.status(unopened.gate,60259),'open');
+  assert.equal(unopened.seat.status(unopened.gate,60260),'available');
+  assert.equal(unopened.seat.join(unopened.seat.recovery,unopened.gate,60260),false);
+  const {gate,seat}=alignedReturn();
+  seat.recovery.nonce='unused';
+  for(let t=520;t<=720;t+=40) gate.accept('backup',data(t),t);
+  assert.equal(seat.expire(gate,729),false);
+  assert.equal(seat.expire(gate,730),true);
+  assert.equal(seat.recovery.nonce,undefined);
+  assert.equal(gate.canReturn(730),false);
+  assert.equal(gate.matches,0);
+  assert.equal(seat.current(gate),undefined);
+  assert.equal(seat.authorize(gate,730),false);
+  assert.equal(seat.status(gate,730),'spent');
+  assert.equal(gate.accept('backup',data(740),740),true);
+});
+
+test('an unconfirmed first primary label after handback never publishes', () => {
+  for (const kind of ['late','drift']) {
+    const {gate}=alignedReturn();
+    assert.equal(gate.handover(480,480,true),true);
+    if (kind==='late') {
+      for (let t=520;t<=600;t+=40) gate.accept('backup',data(t),t);
+      assert.throws(()=>gate.accept('primary',returnSample(606),606), /went stale/);
+    } else assert.throws(()=>gate.accept('primary',returnSample(610),520), /lost alignment/);
+    assert.equal(gate.stopped,true);
+  }
+});
+
+test('a handback request is role, generation, sample and epoch bound and keeps the backup joined', async () => {
+  for (const fault of ['role','generation','cue','epoch','age','none']) {
+    const requests=[],results=[];
+    const peer=Object.assign(new PairLink(),{
+      token:'old',role:fault==='role'?'primary':'backup',pair:{epoch:2,owner:'backup'},
+      pairRequest:{action:'failback',cue:1,generation:2,epoch:fault==='epoch'?1:2,
+        queued:performance.now()-(fault==='age'?130:0),finish:ok=>results.push(ok)},
+      async post(path,body) {
+        requests.push(body);
+        return {nonce:'new',state:{planned:true,epoch:3,owner:'primary'}};
+      },
+    });
+    peer.send(null,false,assert.fail,performance.now()+500,
+      {...data(5),generation:fault==='generation'?5:2,cue:fault==='cue'?2:1,healthy:true});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(results,[fault==='none']);
+    assert.equal(requests[0].failback,fault==='none'||undefined);
+    assert.equal(peer.token,'new');
+    assert.equal(peer.active,false);
+  }
+});
 
 test('a planned handoff needs fresh agreement and fences stale, duplicate and returning primary frames', () => {
   const cold = new PairArbiter(timeline);
@@ -282,6 +430,10 @@ test('pair review is distinct, binds all but the local interface and requires sA
   };
   const routing = reviewRoutes('digest', [1], plan);
   const review = (config) => pairReview('digest', 'timeline', 10, config, routing).reviewSha256;
+  const watchdog = ms => pairReview('digest', 'timeline', 10, clock, routing, ms);
+  assert.equal(watchdog('250').reviewSha256,review(clock));
+  assert.notEqual(watchdog('125').reviewSha256,review(clock));
+  assert.throws(() => watchdog('100'),/takeover-ms/);
   assert.equal(review(clock), review({ ...clock, bind: '127.0.0.3' }));
   assert.notEqual(review(clock), review({ ...clock, stream: 8 }));
   assert.notEqual(review(clock), reviewClock('digest', 'timeline', 10, clock, routing, true).reviewSha256);

@@ -75,7 +75,9 @@ export class PlayerHost {
     const clockReview =
       options.timecode === undefined
         ? undefined
-        : (options.pair ? pairReview : reviewClock)(digest, plan.mode, show.duration, options.timecode, routing, options.standby);
+        : options.pair
+          ? pairReview(digest, plan.mode, show.duration, options.timecode, routing, options['takeover-ms'])
+          : reviewClock(digest, plan.mode, show.duration, options.timecode, routing, options.standby);
     host.standby = !!options.standby;
     if (host.standby) host.info.standby = true;
     if (clockReview) host.info.timecode = clockReview.timecode;
@@ -243,10 +245,14 @@ export class PlayerHost {
       sent: this.bridge?.sent || 0,
       skipped: this.bridge?.skipped || 0,
       pair: this.bridge?.pair && { ...this.bridge.pair,
+        active: this.bridge.pair.active === true &&
+          performance.now() - this.bridge.lastAck < (this.bridge.pair.takeoverMs ?? 250),
         joinMs: Math.max(0,Math.floor((this.bridge.pair.joinMs || 0) - (performance.now() - this.bridge.lastAck))) || 0,
         peerAgeMs: this.bridge.pair.peerAgeMs == null ? null :
           Math.round(this.bridge.pair.peerAgeMs + Math.max(0,performance.now()-this.bridge.lastAck)),
         eligible: !!this.bridge.pair.eligible &&
+          (this.bridge.pair.peerAgeMs ?? 0) + performance.now() - this.bridge.lastAck < (this.bridge.pair.peerLimitMs ?? 125),
+        canReturn: !!this.bridge.pair.canReturn &&
           (this.bridge.pair.peerAgeMs ?? 0) + performance.now() - this.bridge.lastAck < 125 },
       outputActive: this.info.pair ? this.bridge.active : !!this.bridge?.token && (!this.standby || (!!this.taken && this.bridge.sent > this.takeBaseline)),
       standby: !!this.standby && !this.taken,
@@ -413,7 +419,7 @@ export class PlayerHost {
           this.pairEpoch = this.bridge.pair.epoch;
           this.note('Paired playback owner · ' + this.bridge.pair.owner, { epoch: this.pairEpoch });
         }
-        if (this.bridge.pair?.epoch === 1 && this.bridge.pair.replacement !== this.pairSeat) {
+        if (this.bridge.pair?.owner === 'primary' && this.bridge.pair.replacement !== this.pairSeat) {
           this.pairSeat = this.bridge.pair.replacement;
           const event = {
             lost: 'Standby fenced. No qualified backup.',
@@ -421,6 +427,10 @@ export class PlayerHost {
             spent: 'Replacement fenced. No spare remains.',
           }[this.pairSeat];
           if (event) this.note(event, { standby: this.pairSeat });
+        }
+        if (this.bridge.pair?.owner === 'backup' && this.bridge.pair.recovery !== this.recoverySeat) {
+          this.recoverySeat = this.bridge.pair.recovery;
+          this.note('Primary recovery · ' + this.recoverySeat, { recovery: this.recoverySeat });
         }
         this.bridge.send(
           packet,
@@ -463,7 +473,7 @@ export class PlayerHost {
   takeIssue({ revision, cue, generation, sampledAt }, paired = false) {
     const clock = this.clock?.sample(performance.now());
     if (
-      (paired ? this.info.pair !== 'primary' : !this.standby) ||
+      (paired ? !this.info.pair || this.info.pair !== this.bridge?.pair?.owner : !this.standby) ||
       this.taken ||
       this.closing ||
       this.workers.size !== 2 ||
@@ -489,20 +499,32 @@ export class PlayerHost {
   async pairedCommand(input) {
     const link = this.bridge;
     const replace = input.action === 'replace';
-    if (this.pairPending || !link?.active || link.pair?.epoch !== 1 ||
-        (replace ? link.pair.replacement !== 'lost' : !link.pair.eligible) ||
+    const recover = input.action === 'recover';
+    const returning = input.action === 'failback';
+    const role = recover || returning ? 'backup' : 'primary';
+    const allowed = replace ? link?.pair?.replacement === 'lost' :
+      recover ? link?.pair?.recovery === 'available' :
+      returning ? link?.pair?.canReturn : link?.pair?.eligible;
+    if (this.pairPending || !link?.active || link.role !== role || !allowed ||
         performance.now() - link.lastAck >= 125 || this.takeIssue(input, true))
-      throw Error(replace ? 'Check primary output, timecode, lost standby and spare availability.' :
+      throw Error(recover || returning ? 'Check active backup output, synchronized returning primary and timecode.' :
+        replace ? 'Check primary output, timecode, lost standby and spare availability.' :
         'Check the active primary, current cue, timecode and synchronized standby.');
-    // The normal single-use primary frame carries the request. No independent
+    // The normal single-use owner frame carries the request. No independent
     // output connection and no retry on a missing acknowledgement.
     return new Promise((resolve, reject) => {
       const finish = async (accepted) => {
         if (this.pairPending !== finish) return;
         clearTimeout(timer);
         this.pairPending = link.pairRequest = undefined;
-        if (!accepted) return reject(Error(replace ? 'Backup admission unconfirmed. Check the primary desk.' :
+        if (!accepted) return reject(Error(recover ? 'Primary admission unconfirmed. Check the backup desk.' :
+          replace ? 'Backup admission unconfirmed. Check the primary desk.' :
           'Transfer unconfirmed. Check the active desk and authority.'));
+        if (recover || returning) {
+          this.note(recover ? 'Primary admission opened for 60 s. Keep the backup running.' :
+            'Operator returned playback to the recovered primary. Backup chasing silently.');
+          return resolve(this.status());
+        }
         if (replace) {
           this.note('Replacement standby admission opened for 60 s. Keep the primary running.');
           return resolve(this.status());
@@ -514,7 +536,7 @@ export class PlayerHost {
       const timer = setTimeout(() => finish(false), 1200);
       this.pairPending = finish;
       link.pairRequest = { action:input.action, cue:input.cue, generation:input.generation,
-        queued:performance.now(), finish };
+        epoch:link.pair.epoch, queued:performance.now(), finish };
     });
   }
 
@@ -560,6 +582,8 @@ export class PlayerHost {
         'take',
         'handover',
         'replace',
+        'recover',
+        'failback',
       ].includes(action)
     )
       throw Error('Unknown player command.');
@@ -572,7 +596,7 @@ export class PlayerHost {
     )
       throw Error('Invalid player command value.');
     const urgent = action === 'blackout' || action === 'stop';
-    if (action === 'handover' || action === 'replace') return this.pairedCommand(input);
+    if (['handover','replace','recover','failback'].includes(action)) return this.pairedCommand(input);
     if (this.info.pair && !urgent && (action !== 'go' || this.bridge.token))
       throw Error('Paired chase allows GO once. Blackout and Stop end the run.');
     if (action === 'stop' || (this.info.pair && action === 'blackout')) {

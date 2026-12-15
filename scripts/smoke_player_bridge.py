@@ -140,7 +140,8 @@ def wait_for(check, what, timeout=6):
 
 
 @contextmanager
-def player(snapshot, bridge_port, routing=None, *, timecode=None, standby=False, pair=None, pair_tls=None):
+def player(snapshot, bridge_port, routing=None, *, timecode=None, standby=False, pair=None, pair_tls=None,
+           takeover_ms=None):
     if routing:
         routes, digest = routing
     else:
@@ -156,6 +157,8 @@ def player(snapshot, bridge_port, routing=None, *, timecode=None, standby=False,
                "--bridge", f"{scheme}://{HOST}:{bridge_port}", "--review", digest]
     if pair_tls:
         command.extend(["--pair-tls", str(pair_tls)])
+    if takeover_ms is not None:
+        command.extend(["--takeover-ms", str(takeover_ms)])
     if routing:
         command.extend(["--routes", str(routes)])
     if standby:
@@ -192,9 +195,9 @@ def run_console(command, env, port, origin):
             if action:
                 state = api()
                 data = {"action": action, "cue": state["cue"], "revision": state["revision"]}
-                if action in {"take", "handover", "replace"}:
+                if action in {"take", "handover", "replace", "recover", "failback"}:
                     data["sampledAt"] = state["sampledAt"]
-                if state.get("external") and action in {"go", "resume", "restore", "take", "handover", "replace"}:
+                if state.get("external") and action in {"go", "resume", "restore", "take", "handover", "replace", "recover", "failback"}:
                     data["generation"] = state["external"]["generation"] if generation is None else generation
                 body = json.dumps(data)
                 path = "/api/command"

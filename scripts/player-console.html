@@ -319,6 +319,8 @@ dialog .line{justify-content:end}
       <p id="pairHealth" class="note" hidden></p>
       <button id="handover" hidden disabled>Hand over to backup</button>
       <button id="replace" hidden disabled>Allow replacement backup</button>
+      <button id="recover" hidden disabled>Admit returning primary</button>
+      <button id="failback" hidden disabled>Return to primary</button>
       <p id="traffic" class="note"></p>
       <p id="review"></p>
       <p class="note" id="audio"></p>
@@ -612,7 +614,7 @@ function readClock(s) {
   const active = s?.state === 'playing';
   const paused = s?.state === 'paused';
   const target = clockTarget(input,s?.duration);
-  const joining = ['take','handover','replace','resume'].includes(pending) || pending === 'restore' && active;
+  const joining = ['take','handover','replace','recover','failback','resume'].includes(pending) || pending === 'restore' && active;
   const ready = canJoin(s);
   const heading = stopped ? 'Stopped' : !live ? 'Unavailable' : labels[phase] ?? 'Waiting';
   if ($('tcState').dataset.state !== phase) $('tcState').dataset.state = phase;
@@ -643,8 +645,10 @@ function readClock(s) {
   set('tcAdvice',advise);
   if (joining) {
     if (!live || !canJoin(s,pending === 'restore') || input.generation !== pendingGeneration ||
-        (['take','handover','replace'].includes(pending) && pendingRevision !== s.revision) ||
+        (['take','handover','replace','recover','failback'].includes(pending) && pendingRevision !== s.revision) ||
         pending === 'resume' && !paused || pending === 'handover' && !s.pair?.eligible ||
+        pending === 'recover' && s.pair?.recovery !== 'available' ||
+        pending === 'failback' && !s.pair?.canReturn ||
         pending === 'replace' && s.pair?.replacement !== 'lost') {
       $('confirm').close();
     } else set('tcRejoin',input.code + ' → ' + target);
@@ -664,9 +668,17 @@ function controls() {
   const noLock = external && !canJoin(state);
   $('standby').hidden = $('take').hidden = !state.standby || stopped;
   const lost = state.pair?.replacement === 'lost';
-  $('handover').hidden = state.pair?.role !== 'primary' || stopped ||
+  const backupOwns = state.pair?.owner === 'backup';
+  const returning = backupOwns && state.pair.role === 'backup' && !stopped;
+  $('recover').hidden = !returning || state.pair.recovery !== 'available';
+  $('failback').hidden = !returning || state.pair.recovery !== 'aligning';
+  const blocked = !state.outputActive || !playing || frozen || noLock || state.blackout ||
+    state.renderers !== 2 || state.syncHold;
+  $('recover').disabled = $('recover').hidden || blocked;
+  $('failback').disabled = $('failback').hidden || blocked || !state.pair.canReturn;
+  $('handover').hidden = state.pair?.role !== 'primary' || stopped || backupOwns || state.pair.returning ||
     ['lost','open','spent'].includes(state.pair?.replacement);
-  $('replace').hidden = state.pair?.role !== 'primary' || stopped || !lost;
+  $('replace').hidden = state.pair?.role !== 'primary' || stopped || !lost || backupOwns;
   $('replace').disabled = $('replace').hidden || !state.outputActive || !playing ||
     frozen || noLock || state.blackout || state.renderers !== 2 || state.syncHold;
   $('handover').disabled = $('handover').hidden || !state.outputActive || !state.pair?.eligible ||
@@ -711,6 +723,8 @@ function controls() {
   }
   $('accept').disabled = pending === 'stop' ? stopDisabled :
     pending === 'handover' ? $('handover').disabled :
+    pending === 'recover' ? $('recover').disabled :
+    pending === 'failback' ? $('failback').disabled :
     pending === 'replace' ? $('replace').disabled :
     pending === 'take' ? $('take').disabled :
     pending === 'restore' ? $('restore').disabled :
@@ -774,7 +788,8 @@ function render(s) {
   $('black').hidden = !s.manualBlackout || stopped;
   $('closed').hidden = !stopped;
   $('reopen').hidden = !stopped || !s.reload;
-  if (stopped) set('stopMessage',s.pair?.planned && s.pair.role === 'primary' ?
+  if (stopped) set('stopMessage',s.pair?.planned && s.pair.role === 'primary' && s.pair.owner === 'backup' &&
+    s.pair.recovery !== 'aligning' && !s.fault ?
     'Primary retired. Verify output on the backup desk.' :
     s.releasePending ? 'Stopping the show. Waiting for bridge release.' :
     s.reload ? 'Playback stopped.' : 'Playback stopped. Restart the player to repeat this show.');
@@ -786,8 +801,15 @@ function render(s) {
     stopped ? 'Stopped' : !bridge ? 'Rehearsal' : s.awaitingFirstFrame ? 'Awaiting bridge acknowledgement' :
     s.outputActive ? 'Bridge active' : s.taking ? 'Taking output' : s.standby ? 'Silent standby' : 'Bridge armed');
   const pairing = s.pair && !stopped && !s.fault && !s.releasePending;
-  $('pairHealth').hidden = !pairing || s.pair.epoch !== 1;
-  if (pairing && s.pair.epoch === 1) set('pairHealth',
+  $('pairHealth').hidden = !pairing || !s.pair.owner;
+  if (pairing && s.pair.owner === 'backup') set('pairHealth',
+    s.pair.recovery === 'available' ? 'No standby. Use primary-return.json for controlled recovery.' :
+    s.pair.recovery === 'open' ? 'Press GO on the returning primary within ' + Math.ceil(s.pair.joinMs/1000) + ' s.' :
+    s.pair.recovery === 'aligning' ?
+      'Operator return only · ' + Math.min(5,s.pair.matches) + '/5 aligned samples' +
+      (s.pair.peerAgeMs == null ? '' : ' · Peer age ' + s.pair.peerAgeMs + ' ms · Backup offset ' + s.pair.skewMs + ' ms') :
+    'Primary return ticket spent. No standby remains for this run.');
+  if (pairing && s.pair.owner === 'primary') set('pairHealth', (s.pair.takeoverMs || 250) + ' ms watchdog · ' + (
     s.pair.replacement === 'lost' ? 'Backup disconnected and fenced. No standby is available.' :
     s.pair.replacement === 'spent' ? 'Replacement disconnected and fenced. No standby remains for this run.' :
     s.pair.replacement === 'open' ? (s.pair.joinMs > 0 ?
@@ -796,11 +818,14 @@ function render(s) {
     s.pair.peerAgeMs == null ? 'Waiting for the other desk' :
     (s.pair.replacement === 'replaced' ? 'Replacement · ' : '') +
     'Peer age ' + s.pair.peerAgeMs + ' ms · Backup offset ' + s.pair.skewMs + ' ms · ' +
-    Math.min(5,s.pair.matches) + '/5 aligned samples');
+    Math.min(5,s.pair.matches) + '/5 aligned samples'));
   if (pairing) set('output', s.outputActive ? 'On air · ' + s.pair.role :
     s.pair.owner && s.pair.owner !== s.pair.role ? 'Silent · ' + s.pair.role : 'Armed · ' + s.pair.role);
-  set('route',pairing ? (s.pair.epoch === 2 ? (s.outputActive ? 'Backup owns output · primary fenced' :
+  set('route',pairing ? (s.pair.owner === 'backup' ? (s.pair.active ?
+    (s.pair.canReturn ? 'Backup owns output · return ready' : 'Backup owns output · original primary fenced') :
     'Primary fenced · backup output unconfirmed') :
+    s.pair.returning ? 'Wait for backup admission before GO' :
+    s.pair.epoch === 3 && !s.pair.active ? 'Return pending · primary output unconfirmed' :
     s.pair.eligible ? 'Automatic takeover ready' :
     !s.pair.owner && s.pair.role === 'backup' ? 'Start the primary before GO' : 'Automatic takeover unavailable') :
     bridge ? s.bridge : 'No hardware output');
@@ -951,9 +976,9 @@ async function send(action, value) {
   $('issue').hidden = true;
   const target = selected;
   try {
-    const generation = show.timecode && ['go','resume','restore','take','handover','replace'].includes(action) ?
+    const generation = show.timecode && ['go','resume','restore','take','handover','replace','recover','failback'].includes(action) ?
       state.external?.generation : undefined;
-    const s = await api('command',{action, value, revision:state.revision, cue:state.cue, generation, sampledAt:['take','handover','replace'].includes(action)?state.sampledAt:undefined});
+    const s = await api('command',{action, value, revision:state.revision, cue:state.cue, generation, sampledAt:['take','handover','replace','recover','failback'].includes(action)?state.sampledAt:undefined});
     if (id !== request) return;
     if ((action === 'seek' || action === 'load') && target === selected) choose();
     render(s);
@@ -1011,7 +1036,7 @@ function ask(action) {
   }
   if (action === 'handover') {
     set('question','Transfer playback to the backup desk?');
-    set('explain','This retires the primary for this run. A brief hold is possible. Verify output on the backup. If the backup loses lock, the pair stops.');
+    set('explain','This retires the current primary ticket. A brief hold is possible. Verify output on the backup. If the backup loses lock, the pair stops.');
     set('accept','Retire primary and transfer');
   }
   if (action === 'replace') {
@@ -1019,13 +1044,25 @@ function ask(action) {
     set('explain','The old backup is fenced. The primary keeps output. Confirm that the replacement uses backup-spare.json with the same review and clock. It will have 60 seconds to join and must regain alignment before takeover.');
     set('accept','Allow for 60 seconds');
   }
-  $('accept').classList.toggle('danger', stop || action === 'take' || action === 'handover');
+  if (action === 'recover') {
+    set('question','Admit a fresh primary desk?');
+    set('explain','Verify the old desk is isolated. A fresh primary with primary-return.json and the matching review has 60 seconds to join silently. The backup keeps control until you explicitly return playback.');
+    set('accept','Admit for 60 seconds');
+  }
+  if (action === 'failback') {
+    set('question','Return playback to the recovered primary?');
+    set('explain','Confirm the primary is healthy and the crew is ready. Output can hold briefly. The backup will follow silently. Verify that automatic takeover becomes ready again before relying on it.');
+    set('accept','Return playback');
+  }
+  $('accept').classList.toggle('danger', stop || ['take','handover','failback'].includes(action));
   controls();
   $('confirm').showModal();
 }
 $('take').onclick = () => ask('take');
 $('handover').onclick = () => ask('handover');
 $('replace').onclick = () => ask('replace');
+$('recover').onclick = () => ask('recover');
+$('failback').onclick = () => ask('failback');
 $('stop').onclick = () => ask('stop');
 $('restore').onclick = () => ask('restore');
 $('cancel').onclick = () => $('confirm').close();
