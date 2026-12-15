@@ -35,6 +35,7 @@ it('counts each physical channel once and skips headers and universe padding on 
   expect(r.rows[0]).toMatchObject({slots:360,frames:1,first:1,last:1,
     peak:{universe:72,channel:508,from:255,to:0,beforeSlot:0,afterSlot:0}});
   expect(slotLabel(q.before,q.after,r.rows[0])).toBe('LED 1 · Red');
+  expect(Object.keys(r.rows[0].attributes)).toEqual(['color']);
   expect(q.before.master).toBe(1);
 });
 
@@ -116,10 +117,27 @@ it('compares the physical, fine-channel packet of a commercial profile without c
   expect(r.compared).toBe(s.fixtures[0].personality!.channels.length);
   expect(r.slots).toBeGreaterThan(0);
   expect(r.slots).toBe(before.filter((v,i) => after[i] !== v).length);
+  expect(r.rows[0].attributes.position).toBeDefined();
   const peak = r.rows[0].peak!;
   expect(peak.from).toBe(before[peak.channel-1]);
   expect(peak.to).toBe(after[peak.channel-1]);
   expect(slotLabel(q.before,q.after,r.rows[0])).toBe(channelName(s.fixtures[0],peak.channel-1));
+});
+
+it('retains the smaller shutter and fixed-channel changes under a larger dimmer change', () => {
+  const s = rig();
+  s.fixtures = [applyPersonality(fixture('spot','center',.5,.5,.5,{id:'a',dmxUniverse:1,dmxChannel:1}),{
+    name:'Test',manufacturer:'Test',mode:'Three',panRange:180,tiltRange:90,cells:1,
+    channels:[{name:'Dimmer',role:'dimmer'},{name:'Gate',role:'shutterOpen',value:10},
+      {name:'Reserved',role:'fixed',value:2}],
+  },true)];
+  const q = options(s);
+  q.after.fixtures[0].enabled = false;
+  const r = traceOutput(q);
+  expect(r.rows[0].peak).toMatchObject({channel:1,from:255,to:0});
+  expect(r.rows[0].attributes.shutter).toMatchObject({channel:2,from:10,to:0});
+  expect(r.rows[0].attributes.control).toMatchObject({channel:3,from:2,to:0});
+  expect(traceCsv(s,q.after,r)).toContain('Dimmer, Shutter, Fixed / off');
 });
 
 it('distinguishes a layer hidden by the backline track from a 48-strip edit in the festival show', () => {

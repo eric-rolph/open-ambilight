@@ -68,6 +68,10 @@
 .ot-summary div + div { border-left: 1px solid #383b4b; }
 .ot-summary b { display: block; font-size: 22px; line-height: 1.2; color: #f5f6ff; letter-spacing: -.035em; }
 .ot-summary div:first-child b { color: var(--cyan); }
+.ot-attributes { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 12px; color: #b0b6ca; }
+#sa-output-panel .ot-attributes button { padding: 3px 7px; height: auto; gap: 5px; }
+#sa-output-panel .ot-attributes button[aria-pressed=true] { border-color: var(--cyan); color: var(--cyan); }
+.ot-attributes :is([data-attribute=shutter],[data-attribute=control]) { color: #ffc280; }
 .ot-graph {
   position: relative;
   background: repeating-linear-gradient(0deg,#343647 0 1px,transparent 1px 16px);

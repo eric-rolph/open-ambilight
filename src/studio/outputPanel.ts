@@ -1,5 +1,5 @@
 import { cueAt, groups, roles, type Fixture, type Show } from './model';
-import { addressOf, layerCoverage, outside, signalLabels, slotAddress, slotLabel, traceCsv } from './outputReview';
+import { addressOf, attributeLabels, layerCoverage, outside, signalLabels, slotAddress, slotLabel, traceCsv, type Attribute } from './outputReview';
 import type { TraceReport, TraceRequest, TraceRow, TraceScope, TraceUpdate } from './outputTrace';
 import type { ShowPlan } from './showPlan';
 import { download, esc, icon, opts } from './ui';
@@ -24,12 +24,12 @@ const patchNames = {added:'Added', removed:'Removed', repatched:'Repatched', mod
 const size = 10;
 const caption = (s: Show,i: number) => i < 0 ? 'After end' : (i+1) + ' · ' + s.cues[i].name;
 
-function card(r: TraceRow, index: number, a: Show, b: Show, expected: string) {
+function card(r: TraceRow, index: number, a: Show, b: Show, expected: string, attribute?: Attribute) {
   const x = a.fixtures[r.before], y = b.fixtures[r.after];
-  const f = y ?? x, peak = r.peak;
+  const f = y ?? x, peak = attribute ? r.attributes[attribute] : r.peak;
   const address = r.patch ? addressOf(x) + ' → ' + addressOf(y) : addressOf(f);
   const flagged = outside(r,a,b,expected);
-  const label = slotLabel(a,b,r);
+  const label = slotLabel(a,b,r,peak);
   const mark = [groups[f.group],patchNames[r.patch],flagged ? 'Outside' : ''].filter(Boolean).join(' · ');
   return `<div class="ot-row${flagged ? ' ot-out' : ''}">
     <div class="ot-line"><strong>${esc(f.name)}</strong><small>${address}</small></div>
@@ -46,12 +46,21 @@ function summary(r: TraceReport,b: Show) {
   const peak = Math.max(1,...r.bins.map(bin => bin.delta));
   const affected = r.cues.filter(c => c.changed);
   const patchCount = r.rows.filter(t => t.patch).length;
+  const attrs = (Object.keys(attributeLabels) as Attribute[]).map(k => {
+    const count = r.rows.filter(t => t.attributes[k]).length;
+    return count ? `<button type="button" data-attribute="${k}" aria-pressed="false"
+      title="Inspect ${attributeLabels[k]} changes on ${qty(count,'fixture')}">${attributeLabels[k]} <b>${n(count)}</b></button>` : '';
+  }).join('');
   return `<div class="ot-line ot-meta"><b>${esc(scope)}</b><span>${qty(r.frames,'frame')}</span></div>
     <div class="ot-summary" aria-label="Changed output">
       <div><b>${n(r.changed)}</b>Fixtures</div>
       <div><b>${n(r.slots)}</b>DMX slots</div>
       <div><b>${n(r.universes.length)}</b>Universes</div>
     </div>
+    ${attrs ? `<div class="ot-attributes" role="group" aria-label="Filter by changed control">
+      <span>Fixtures by control</span>${attrs}</div>` : ''}
+    ${r.rows.some(t => t.attributes.shutter || t.attributes.control)
+      ? '<p class="ot-warning">Review changed shutter or fixed channels against the fixture mode before playback.</p>' : ''}
     ${r.bins.length > 1 ? `<div class="ot-graph" aria-label="Peak sum of absolute DMX changes per interval">
       ${r.bins.map((bin,i) => `<button type="button" data-bin="${i}" title="${time(bin.at)} · ${qty(bin.count,'fixture')}" aria-label="Inspect ${time(bin.at)}, ${qty(bin.count,'fixture')} changed"><i style="height:${Math.max(4,Math.round(bin.delta/peak*100))}%" class="${bin.count ? 'lit' : ''}"></i></button>`).join('')}
       <i id="ot-now" hidden></i>
@@ -175,6 +184,8 @@ export function outputPanel(host: Host) {
     if (jump) jump.onchange = () => { if (jump.value) host.seek(+jump.value); };
     if (!report.rows.length) { $<HTMLDetailsElement>('method').open = true; return; }
     const watch = $<HTMLSelectElement>('group'), find = $<HTMLInputElement>('find');
+    const controls = panel.querySelectorAll<HTMLButtonElement>('[data-attribute]');
+    let attribute: Attribute | undefined;
     let page = 0;
     find.value = query;
     const index = (f?: Fixture) => f ? [f.name,groups[f.group],addressOf(f)].join(' ').toLowerCase() : '';
@@ -190,7 +201,9 @@ export function outputPanel(host: Host) {
       toggle.textContent = unexpected.length ? qty(unexpected.length,'fixture')+' outside '+groups[expected as Fixture['group']]+
         (onlyOutside ? ' · Show all' : ' · Inspect') : 'All changes within this group';
       const text = query.trim().toLowerCase();
-      const rows = report.rows.filter((r,i) => (!onlyOutside || outside(r,a,b,expected)) && names[i].includes(text));
+      controls.forEach(el => el.setAttribute('aria-pressed',String(el.dataset.attribute === attribute)));
+      const rows = report.rows.filter((r,i) => (!onlyOutside || outside(r,a,b,expected)) &&
+        (!attribute || r.attributes[attribute]) && names[i].includes(text));
       const pages = Math.ceil(rows.length/size);
       page = Math.max(0,Math.min(page,pages-1));
       if (!rows.length) setSolo();
@@ -198,21 +211,27 @@ export function outputPanel(host: Host) {
       button('solo').disabled = !rows.length;
       button('solo').setAttribute('aria-pressed',String(!!solo));
       button('solo').innerHTML = icon(solo ? 'EyeOff' : 'Eye',14)+(solo ? ' End solo' : ' Isolate');
-      $('matches').textContent = qty(rows.length,'fixture');
+      $('matches').textContent = qty(rows.length,'fixture') + (attribute ? ' · '+attributeLabels[attribute] : '');
       $('pages').hidden = pages < 2;
       $('page').textContent = (page+1)+' / '+pages;
       button('prev').disabled = !page;
       button('next').disabled = page+1 >= pages;
       const list = $('list');
       const visible = rows.slice(page*size,page*size+size);
-      list.innerHTML = visible.map((row,i) => card(row,i,a,b,expected)).join('') ||
+      list.innerHTML = visible.map((row,i) => card(row,i,a,b,expected,attribute)).join('') ||
         '<p>No matching fixtures. Clear the filters to see all changes.</p>';
       list.querySelectorAll<HTMLButtonElement>('[data-peak]').forEach(el => el.onclick = () => {
-        host.seek(visible[Number(el.dataset.peak)].peak!.at);
+        const row = visible[Number(el.dataset.peak)];
+        host.seek((attribute ? row.attributes[attribute] : row.peak)!.at);
         list.querySelectorAll('[data-peak]').forEach(item => item.classList.toggle('chosen',item === el));
       });
     }
     const refresh = () => { page = 0; filter(); };
+    controls.forEach(el => el.onclick = () => {
+      const key = el.dataset.attribute as Attribute;
+      attribute = attribute === key ? undefined : key;
+      refresh();
+    });
     watch.onchange = () => { expected = watch.value; onlyOutside = false; showTrial(); refresh(); };
     find.oninput = () => { query = find.value; refresh(); };
     button('outside').onclick = () => { onlyOutside = !onlyOutside; refresh(); };

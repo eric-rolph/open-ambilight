@@ -365,6 +365,12 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
   action('versions').addEventListener('click',outputs.close,{capture:true});
   action('open').addEventListener('click',outputs.close,{capture:true});
   dialog.addEventListener('cancel',outputs.cancel);
+  // A second native cancel can be non-cancelable. Escape should reliably
+  // return to the draft, even after reopening the check with the keyboard.
+  const escapeReport = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing) outputs.cancel(e);
+  };
+  dialog.addEventListener('keydown',escapeReport);
   const scrub = $<HTMLInputElement>('scrub');
   scrub.oninput = () => {
     const c = visible.cues[current],
@@ -768,6 +774,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
   const cleanup = () => {
     outputs.clear();
     dialog.removeEventListener('cancel',outputs.cancel);
+    dialog.removeEventListener('keydown',escapeReport);
     controller?.abort();
     roll.compact.removeEventListener('change',refreshRoll);
     dialog.classList.remove('show-assistant');

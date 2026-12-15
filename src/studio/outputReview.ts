@@ -4,6 +4,11 @@ import type { TraceReport, TraceRow, TraceSource } from './outputTrace';
 import type { Step } from './showPlan';
 import { csv } from './tourData';
 
+export const attributeLabels = {
+  shutter:'Shutter', control:'Fixed / off', position:'Position', intensity:'Dimmer', color:'Color', beam:'Beam',
+};
+export type Attribute = keyof typeof attributeLabels;
+
 export const signalLabels: Record<TraceSource,string> = {
   measured:'Nightfall analysis', recording:'Recorded spectrum', nightfall:'Demo synthesizer', clock:'Beat clock only',
 };
@@ -17,8 +22,7 @@ export function channelName(f: Fixture, offset: number): string {
   const color = ['Red','Green','Blue','White'][offset%width];
   return f.ledCount === 1 ? color : 'LED ' + (1+Math.floor(offset/width)) + ' · ' + color;
 }
-export function slotLabel(before: Show, after: Show, r: TraceRow) {
-  const p = r.peak;
+export function slotLabel(before: Show, after: Show, r: TraceRow, p = r.peak) {
   if (!p) return '';
   const a = before.fixtures[p.beforeOwner], b = after.fixtures[p.afterOwner];
   const old = channelName(a,p.beforeSlot), next = channelName(b,p.afterSlot);
@@ -69,14 +73,14 @@ export function traceCsv(before: Show, after: Show, r: TraceReport, group = '') 
     'Changed addresses','New addresses','Released addresses','Reassigned addresses','Intended group',
     'Fixture ID','Original fixture','Proposed fixture','Group before','Group after','Outside group',
     'Start before','Start after','Patch change','Changed slots','Changed frames','First seconds','Last seconds',
-    'Peak seconds','Universe','Channel','Attribute at peak','Byte before','Byte after',
+    'Peak seconds','Universe','Channel','Attribute at peak','Byte before','Byte after','Changed controls',
   ]];
   for (const row of r.rows) {
     const a = before.fixtures[row.before], b = after.fixtures[row.after], p = row.peak;
     rows.push([...metadata,row.id,a?.name ?? '',b?.name ?? '',a ? groups[a.group] : '',b ? groups[b.group] : '',
       group ? outside(row,before,after,group) ? 'yes' : 'no' : '',addressOf(a),addressOf(b),row.patch,row.slots,row.frames,
       p ? row.first : '', p ? row.last : '',p?.at ?? '',p?.universe ?? '',p?.channel ?? '',slotLabel(before,after,row),
-      p?.from ?? '',p?.to ?? '']);
+      p?.from ?? '',p?.to ?? '',Object.keys(row.attributes).map(k => attributeLabels[k as Attribute]).join(', ')]);
   }
   if (!r.rows.length) rows.push([...metadata,...Array(rows[0].length-metadata.length).fill('')]);
   return csv(rows);

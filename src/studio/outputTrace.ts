@@ -1,9 +1,10 @@
-import { cueAt, type Show } from './model';
+import { cueAt, type Fixture, type Show } from './model';
 import { recordingAnalysis } from './nightfallRecording';
 import { encodeDmx, type Patch, type PatchRow } from './patch';
 import { PlayerCore } from './playerCore';
 import { PLAYER_RATE } from './playerPackage';
 import { playerSignal } from './playerRenderer';
+import type { Attribute } from './outputReview';
 
 export type TraceScope = 'frame' | 'cue' | 'show';
 export type TraceSource = 'measured' | 'recording' | 'nightfall' | 'clock';
@@ -15,8 +16,25 @@ export type TracePeak = {
   at: number; universe: number; channel: number; from: number; to: number;
   beforeSlot: number; afterSlot: number; beforeOwner: number; afterOwner: number;
 };
+function channelClass(f: Fixture, slot: number): Attribute {
+  if (!f.personality) {
+    if (f.profile === 'head') return slot < 4 ? 'position' : slot === 4 ? 'intensity' : 'color';
+    return f.profile === 'dimmer' ? 'intensity' : 'color';
+  }
+  switch (f.personality.channels[slot].role) {
+    case 'shutterOpen': return 'shutter';
+    case 'fixed': case 'off': return 'control';
+    case 'dimmer': case 'dimmerFine': return 'intensity';
+    case 'pan': case 'panFine': case 'tilt': case 'tiltFine': return 'position';
+    case 'red': case 'redFine': case 'green': case 'greenFine': case 'blue': case 'blueFine':
+    case 'cyan': case 'cyanFine': case 'magenta': case 'magentaFine': case 'yellow': case 'yellowFine':
+    case 'white': case 'whiteFine': case 'wheel': return 'color';
+    default: return 'beam';
+  }
+}
 export type TraceRow = {
   id: string; before: number; after: number;
+  attributes: Partial<Record<Attribute,TracePeak>>;
   slots: number; frames: number; first: number; last: number; peak?: TracePeak;
   patch: 'added' | 'removed' | 'repatched' | 'mode' | '';
 };
@@ -70,7 +88,7 @@ function route(a?: PatchRow,b?: PatchRow): TraceRow['patch'] {
 }
 
 type Segment = {
-  offset: number; end: number; channel: number; row: TraceRow; local: number;
+  offset: number; end: number; channel: number; row: TraceRow; local: number; fixture: Fixture;
 };
 function segments(patch: Patch, rows: Map<string,TraceRow>) {
   const result = new Map<number,Segment[]>();
@@ -83,7 +101,7 @@ function segments(patch: Patch, rows: Map<string,TraceRow>) {
       const slots = span.count * width;
       const parts = result.get(span.universe) ?? [];
       parts.push({offset:span.offset,channel:span.channel,end:span.channel+slots,
-        row:rows.get(f.id)!,local});
+        row:rows.get(f.id)!,local,fixture:f.fixture});
       result.set(span.universe,parts);
       local += slots;
     }
@@ -103,7 +121,7 @@ function comparePatch(a: Patch,b: Patch, report: TraceReport) {
   const next = new Map(b.rows.map((r,i) => [r.id,i]));
   function add(id: string, before: number) {
     const after = next.get(id) ?? -1;
-    rows.set(id,{id,before,after,slots:0,frames:0,first:-1,last:-1,
+    rows.set(id,{id,before,after,slots:0,frames:0,first:-1,last:-1,attributes:{},
       patch:route(a.rows[before],b.rows[after])});
   }
   a.rows.forEach((r,i) => add(r.id,i));
@@ -133,7 +151,7 @@ function comparePatch(a: Patch,b: Patch, report: TraceReport) {
   return {ranges,rows};
 }
 
-function hit(row: TraceRow, at: number, range: Range, index: number, from: number, to: number, unseen: boolean) {
+function hit(row: TraceRow, at: number, unseen: boolean) {
   if (unseen) row.slots++;
   let first = false;
   if (row.last !== at) {
@@ -142,14 +160,28 @@ function hit(row: TraceRow, at: number, range: Range, index: number, from: numbe
     row.last = at;
     first = true;
   }
-  const p = row.peak;
-  if (!p || Math.abs(to-from) > Math.abs(p.to-p.from)) {
-    const {universe, channel, x, y} = range;
-    row.peak = {at,universe,channel:channel+index,from,to,
-      beforeOwner:x.row.before,afterOwner:y.row.after,
-      beforeSlot:x.local+channel+index-x.channel,afterSlot:y.local+channel+index-y.channel};
-  }
   return first ? 1 : 0;
+}
+
+function stronger(delta: number, peak?: TracePeak) {
+  return !peak || delta > Math.abs(peak.to-peak.from);
+}
+
+// Track each end of a reassigned address independently. A small shutter
+// change should still be inspectable when a larger color change masks it.
+function remember(range: Range, index: number, at: number, from: number, to: number) {
+  const {universe,channel,x,y} = range;
+  const beforeSlot = x.local+channel+index-x.channel, afterSlot = y.local+channel+index-y.channel;
+  const a = channelClass(x.fixture,beforeSlot), b = channelClass(y.fixture,afterSlot);
+  const delta = Math.abs(to-from);
+  const old = stronger(delta,x.row.attributes[a]), next = stronger(delta,y.row.attributes[b]);
+  if (!old && !next) return;
+  const peak = {at,universe,channel:channel+index,from,to,beforeOwner:x.row.before,afterOwner:y.row.after,
+    beforeSlot,afterSlot};
+  if (old) x.row.attributes[a] = peak;
+  if (next) y.row.attributes[b] = peak;
+  if (stronger(delta,x.row.peak)) x.row.peak = peak;
+  if (stronger(delta,y.row.peak)) y.row.peak = peak;
 }
 
 /** Render the two detached timelines with the playback engine and real
@@ -182,8 +214,9 @@ export function traceOutput(q: TraceRequest, update?: (state: TraceUpdate) => vo
           report.slots++;
           universes.add(range.universe);
         }
-        count += hit(x.row,at,range,i,from,to,fresh);
-        if (x.row !== y.row) count += hit(y.row,at,range,i,from,to,fresh);
+        count += hit(x.row,at,fresh);
+        if (x.row !== y.row) count += hit(y.row,at,fresh);
+        remember(range,i,at,from,to);
       }
     }
     const bin = bins[Math.floor(frame*bins.length/frames)];
