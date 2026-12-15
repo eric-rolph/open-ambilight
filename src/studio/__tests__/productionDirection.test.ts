@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { neutralArc } from '../arcLook';
 import { arcFallback, type ArcEvidence } from '../arcMusic';
+import { makeFx } from '../fx';
 import { validateShow } from '../model';
 import { recordingMap } from '../nightfallRecording';
 import { productionNightfall } from '../nightfallRig';
@@ -156,7 +157,26 @@ describe('Production direction from musical evidence to review', () => {
     const result = compileProduction(s, next, policy, kit);
     expect(result.decisions[1].effect).toBeUndefined();
     expect(result.show.effects?.some((c) => c.kind === 'fog' && c.start === 11)).toBe(false);
-    expect(result.decisions[3].effect).toBe(compiled.decisions[3].effect);
+    // This 96-beat show has room for two new accents, both impacts.
+    expect(compiled.decisions[3].effect).toBe('fog');
+    expect(result.decisions[3].effect).toBeUndefined();
+    expect(result.decisions.flatMap((d, i) => (d.effect ? [i] : []))).toEqual([2, 5]);
+    expect(notes.find((n) => n.index === 3)?.reason).toMatch(/48 beats/);
+    const scoped = productionNotes(
+      s,
+      compiled,
+      plan,
+      story,
+      ids.filter((i) => i !== 3),
+      policy,
+    );
+    expect(refineDirection(plan, scoped)[3]).toEqual(before[3]);
+    const authored = makeFx('fog', 18.25, 24, s.bpm, 2);
+    const original = { ...s, effects: [authored] };
+    const draft = compileProduction(original, plan, policy, kit);
+    const revised = refineDirection(plan, productionNotes(original, draft, plan, story, ids, policy));
+    const final = compileProduction(original, revised, policy, kit).show;
+    expect(final.effects?.filter((e) => e.kind === 'fog')).toEqual([authored]);
   });
   it('stages all four Nightfall entrances as a developing theme on the 400-fixture Red Rocks rig', () => {
     const s = productionNightfall(false, 'redrocks');
