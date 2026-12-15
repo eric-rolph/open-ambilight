@@ -123,6 +123,11 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
       ['Center focus', shared('point', 'Downstage', [m(w / 2), 0, m(d * 0.15)].join(' '))],
       ...(show.fixtures.length ? [['Fixture group', shared('group', 'Accent', selection)]] : []),
     ],
+    ...(show.fixtures.length ? { Tracking: [
+      ['Level for one cue', `cue current fixture ${first} level 70% only`],
+      ['Carry a warm color', `cue current fixture ${first} color #ff9960 track`],
+      ['Return to layers', `cue current fixture ${first} level release\ncue current fixture ${first} color release`],
+    ] } : {}),
     Timing: [
       ...marks,
       ...(show.fixtures.length

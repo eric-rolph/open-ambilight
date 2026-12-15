@@ -217,6 +217,7 @@ export function fixturePanel(f: Fixture, c: Cue, show?: Show) {
       ${axes.pan || axes.tilt || hasRates(f) ? btn('motorTiming', 'Gauge', 'Motor timing', 'Motor timing', 'box') : ''}
       ${hasRates(f) ? `<small>${[f.panRate !== undefined && 'Pan ' + f.panRate + '°/s', f.tiltRate !== undefined && 'Tilt ' + f.tiltRate + '°/s', f.settleSeconds !== undefined && 'Settle ' + f.settleSeconds + ' s'].filter(Boolean).join(' · ')}</small>` : ''}
       ${btn('fixtureTime', 'Rows3', 'Fixture timing', 'Edit this fixture’s incoming cue timing', 'box')}
+      ${btn('fixtureTracking', 'ListVideo', 'Cue tracking', 'Trace intensity and color across the cue list', 'box')}
       ${markable(f) ? btn('fixtureMark', 'Spotlight', 'Move in black', 'Prepare this fixture while dark', 'box') : ''}
       ${btn('isolate', 'Layers', 'Add layer for this fixture', 'Create a layer for this fixture', 'box')}
     </div>
@@ -275,7 +276,9 @@ export function cueSheet(s: Show, index: number) {
   const heads = s.fixtures.some(markable);
   return `<div class="sheetheader"><div class="row"><h1>Cue list</h1>${btn('addCue', 'Plus', 'Record cue', 'Record a copy at the playhead', 'primary')}
     ${btn('balance', 'Gauge', 'Cue balance', 'Adjust colors and brightness by zone · M', 'box')}${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'box')}${btn('conduct', 'Music2', 'Show Director', 'Generate from a song', 'box')}${btn('director', 'Sparkles', 'Auto arrange', 'Create cues using the offline director', 'box')}${btn('cueCsv', 'Download', 'Cue sheet', 'Export cue list CSV', 'box')}</div>
-    <p>Times are in seconds. Each cue holds an editable layer stack and optional focus positions. Select a cue to rehearse it.</p></div>
+    <div class="row"><p>Select a cue to rehearse it. Times are in seconds.</p>
+    ${btn('tracking','Rows3','Tracking','Track fixture level and color across cues','box',s.fixtures.length?'':'disabled')}
+    ${btn('trackingDemo','ListMusic','Practice show','Open a separate Nightfall tracking example','box')}</div></div>
     <div class="table"><table class="cues"><thead><tr>${['Cue', 'Name', 'Start (s)', 'Fade (s)', 'Live trigger', 'Look', 'Focus', 'Operator / followspot notes', ''].map((s) => `<th>${s}</th>`).join('')}</tr></thead>
     <tbody>${s.cues
       .map(
@@ -287,7 +290,8 @@ export function cueSheet(s: Show, index: number) {
       <td>${i ? input('cue.' + i + '.time', c.time, 'Start time', 0, s.duration, 0.001) : '0.00'}</td>
       <td><div class="tm-cue-field">${input('cue.' + i + '.fade', c.fade, 'Fade', 0, 120, 0.001)}${btn('timing:' + i, 'Rows3', '', c.transition ? 'Edit split timing · I' : 'Cue timing · I', c.transition ? 'tm-split' : '')}</div></td>
       <td>${btn('stackEdit:' + i, null, i ? triggerLabel(c.trigger) : 'GO', 'Edit Live trigger', 'box')}</td><td><button data-act="editCue:${i}"><i style="background:${cueColor(c)}"></i>${c.layers.length} layers ${icon('SquarePen', 13)}</button></td>
-      <td>${Object.keys(c.focus).length} stored${heads ? btn('marks:' + i, 'Spotlight', c.marks ? Object.keys(c.marks).length + ' marks' : '', 'Move in black · ' + c.name, 'box') : ''}</td>
+      <td>${Object.keys(c.focus).length} stored${heads ? btn('marks:' + i, 'Spotlight', c.marks ? Object.keys(c.marks).length + ' marks' : '', 'Move in black · ' + c.name, 'box') : ''}
+      ${c.tracking ? btn('tracking:'+i,'Rows3',Object.keys(c.tracking).length+' tracked','Review tracking · '+c.name,'box'):''}</td>
       <td><textarea rows="2" data-key="cue.${i}.notes" aria-label="Operator notes" maxlength="4000">${esc(c.notes)}</textarea></td>
       <td>${btn('deleteCue:' + i, 'Trash2', '', 'Delete ' + c.name, '', s.cues.length === 1 ? 'disabled' : '')}</td></tr>`,
       )

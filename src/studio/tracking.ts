@@ -178,6 +178,24 @@ export function editTracking(cues: readonly Cue[], edit: Edit): Cue[] {
   return next;
 }
 
+/** Changing protection must never convert a release, block or restore into a move. */
+export function protectInstruction(
+  cues: readonly Cue[],
+  index: number,
+  id: string,
+  attr: Attribute,
+  protect: boolean,
+) {
+  const stored = instruction(cues[index], id, attr);
+  if (!stored) throw Error('Select the source cue to change its protection.');
+  const updated = { ...stored };
+  if (protect) updated.protected = true;
+  else delete updated.protected;
+  const next = cues.slice();
+  next[index] = put(cues[index], id, attr, updated);
+  return next;
+}
+
 export function trackLabel(move?: Instruction) {
   if (move?.value == null) return 'Layers';
   return typeof move.value === 'number' ? +(move.value * 100).toFixed(3) + '%' : move.value.toUpperCase();

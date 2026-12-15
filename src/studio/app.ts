@@ -6,6 +6,7 @@ import { filmKey } from './referenceStudies';
 import { travelStudy } from './travelExample';
 import { openMarks, readMarkProbe } from './markPanel';
 import { assertTrackingKept, carryTracking } from './trackingRebuild';
+import { trackingStudy } from './trackingStudy';
 import { markStudy } from './markStudy';
 import { partStudy } from './partStudy';
 import { cueDuration } from './transition';
@@ -225,6 +226,7 @@ const arcExample = exampleType === 'arc';
 const syncExample = exampleType === 'sync' || exampleType === 'clock';
 const individualExample = exampleType === 'individual';
 const markExample = exampleType === 'marks';
+const trackingExample = exampleType === 'tracking';
 let followSpot: ReturnType<typeof openFollow> | undefined;
 const followExample = exampleType === 'followspot';
 const pathExample = exampleType === 'paths';
@@ -265,6 +267,7 @@ const festival =
   syncExample ||
   timingExample ||
   markExample ||
+  trackingExample ||
   refExample ||
   patchExample ||
   balanceExample ||
@@ -325,6 +328,7 @@ function boot(study = false) {
     toast('The previous show could not be loaded. Starting in preview.', 6000);
   }
   if (concertExample) return whoElseShow();
+  if (trackingExample) return trackingStudy(nightfallAtRedRocks());
   if (mix === 'counterpoint') return counterpoint();
   if (mix === 'voices') return threeVoices();
   if (mix === 'redrocks') return nightfallAtRedRocks();
@@ -3131,6 +3135,36 @@ async function act(action: string) {
       const ids = selectedFixture() ? [selected] : layerSelection(s, active());
       return editProduction('timing', current, undefined, ids);
     }
+    case 'trackingDemo':
+      notLive();
+      if (!history.saved && !confirm('Changes could not be saved locally. Open the practice show?')) return;
+      return location.assign('./?show=tracking&cue=2');
+    case 'fixtureTracking':
+    case 'tracking': {
+      notLive();
+      if (chase || stack || run || director) throw Error('Finish playback or direction before editing tracking.');
+      const base=s, start=JSON.stringify(s);
+      const index=v && s.cues[i]?i:current;
+      const id=a==='fixtureTracking'?selected : Object.keys(s.cues[index].tracking??{})[0] ??
+        s.cues.map(q=>Object.keys(q.tracking??{})[0]).find(Boolean);
+      const {openTracking}=await import('./trackingPanel');
+      if(dialog.open || s!==base) return;
+      openTracking(base,index,id, (cues,focus)=>{
+        notLive();
+        if (history.changedElsewhere)
+          throw Error('Another tab changed the saved show. Reload Studio before applying your edits.');
+        if(chase || stack || run || director || JSON.stringify(s)!==start)
+          throw Error('The show changed. Close Tracking and review the project before applying.');
+        s=history.show=validateShow({...s,cues});
+        hold();
+        current=focus;
+        layerIndex=0;
+        previous=undefined;
+        commit();
+        if (history.saved) toast('Tracking saved · Holding '+cue().name+'. Follow resumes the timeline.');
+      });
+      return;
+    }
     case 'followSpot': {
       if (deskInput.active || media.active || connecting) throw Error('Finish connecting and stop media or console input first.');
       const originalView = scene.view;
@@ -4693,14 +4727,14 @@ if (concertExample) {
   // Never run Nightfall or begin the concert behind the opt-in screen.
   void audio.standby('clock', s.duration, s.bpm, s.beatOffset ?? 0);
 } else if (s.beatSha256 === recordingHash) {
-  attachNightfall(!reducedMotion.matches);
+  attachNightfall(!reducedMotion.matches && !trackingExample);
 } else {
   if (reducedMotion.matches) audio.pause();
   audio.setBpm(s.bpm);
 }
 refreshPatch();
 if (example || audio.recordingHash) {
-  if ((home || festivalMix) && cameraAvailable()) Object.assign(scene, cameraAngles[0]);
+  if ((home || festivalMix || trackingExample) && cameraAvailable()) Object.assign(scene, cameraAngles[0]);
   else if (isStudy(exampleType) || festival) {
     const { yaw, elevation, zoom } = cameraAngles[concertExample || nightfallExample ? 6 : exampleType === 'waves' ? 0 : 5];
     Object.assign(scene, { yaw, elevation, zoom });
@@ -4734,6 +4768,14 @@ if (concertExample) {
       render();
     },
   );
+} else if ((trackingExample || options.get('panel') === 'tracking') && !autoBenchmark) {
+  audio.pause();
+  mode='cues';
+  const requested=Number(options.get('cue')??(trackingExample?2:1))-1;
+  current=Number.isInteger(requested)&&s.cues[requested]?requested:0;
+  follow=false;
+  render();
+  safe(()=>act('tracking:'+current));
 } else if (options.get('panel') === 'coverage' && !autoBenchmark) {
   audio.pause();
   render();

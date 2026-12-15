@@ -1,0 +1,439 @@
+dialog.tracking-panel {
+  width: min(1060px, 96vw);
+  max-height: 94dvh;
+  --edge: #383e50;
+  --muted: #acb4cc;
+  --stored: #c9b7ff;
+  --carried: #7de1d4;
+  font-variant-numeric: tabular-nums;
+  & [hidden] {
+    display: none !important;
+  }
+  & section {
+    padding: 14px 18px 0;
+  }
+  & .bar,
+  & .tk-foot {
+    z-index: 3;
+  }
+  & #tk {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  & .tk-pick,
+  & .tk-check,
+  & .tk-foot,
+  & .tk-value,
+  & .tk-key,
+  & .tk-key span {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  & .tk-pick > label {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 12px;
+    color: #cbd1df;
+    min-width: 0;
+  }
+  & .tk-pick > label:first-child {
+    flex: 1;
+  }
+  & .tk-pick select {
+    width: 100%;
+    font-size: 13px;
+  }
+  & #tk-find {
+    width: 154px;
+    min-width: 0;
+  }
+  & .tk-check {
+    cursor: pointer;
+    white-space: nowrap;
+    flex: none;
+  }
+  & .tk-check input {
+    width: 16px;
+    height: 16px;
+    accent-color: #b09af9;
+    margin: 0;
+  }
+  & .tk-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.65fr) minmax(341px, 1fr);
+    gap: 16px;
+  }
+  & .tk-left,
+  & .tk-right {
+    border: 1px solid var(--edge);
+    border-radius: 9px;
+    overflow: hidden;
+    min-width: 0;
+  }
+  & .tk-left {
+    background: #12151e;
+    display: flex;
+    flex-direction: column;
+  }
+  & .tk-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.91fr) minmax(0, 1fr);
+    border-bottom: 1px solid #2e3240;
+  }
+  & .tk-head {
+    background: #252934;
+    color: #c6cce0;
+    flex: none;
+    font-weight: 600;
+    font-size: 12px;
+  }
+  & .tk-head span {
+    padding: 10px 11px;
+  }
+  & #tk-table {
+    flex: auto;
+    position: relative;
+    overflow: auto;
+    scrollbar-width: thin;
+    height: clamp(288px, 47vh, 485px);
+    overscroll-behavior: contain;
+  }
+  & .tk-line button {
+    display: flex;
+    gap: 7px;
+    justify-content: flex-start;
+    position: relative;
+    border-radius: 0;
+    min-height: 50px;
+    white-space: normal;
+    font-size: 12px;
+    text-align: left;
+    min-width: 0;
+    padding: 6px 10px;
+  }
+  & .tk-line button:focus-visible {
+    outline-offset: -3px;
+  }
+  & .tk-line button:hover {
+    background: #2d3345;
+  }
+  & .tk-name span {
+    min-width: 0;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    color: #e0e3ee;
+  }
+  & .tk-name b {
+    color: #9da7bf;
+    min-width: 19px;
+  }
+  & .tk-name small {
+    display: block;
+    color: var(--muted);
+    font-size: 10px;
+  }
+  & .tk-cell {
+    color: #8b96ab;
+    border-left: 1px solid #2b303e;
+  }
+  & .tk-cell i {
+    width: 10px;
+    height: 10px;
+    flex: none;
+    border-radius: 3px;
+  }
+  & .tk-cell b {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    background: currentColor;
+    height: 2px;
+    opacity: 0.8;
+    pointer-events: none;
+  }
+  & .tk-cell small {
+    font-size: 10px;
+    color: #a6afc8;
+    margin-left: auto;
+  }
+  & .tk-cell svg {
+    flex: none;
+    color: #f5c688;
+  }
+  & .tk-current {
+    background: #22293c;
+  }
+  & .tk-current .tk-name {
+    box-shadow: inset 3px 0 #beacff;
+  }
+  & .tk-current .tk-name b {
+    color: #dbccff;
+  }
+  & .tk-selected {
+    box-shadow: inset 0 0 0 1px #bda5ff;
+    background: #362e50;
+  }
+  & .tk-proposed {
+    background-image: linear-gradient(to right, #f5c688 3px, #f5c6881a 3px);
+  }
+  & .tk-empty {
+    padding: 16px;
+    color: var(--muted);
+  }
+  & .tk-stored,
+  & .tk-key span:first-child {
+    color: var(--stored);
+  }
+  & .tk-carry,
+  & .tk-key span:nth-child(2) {
+    color: var(--carried);
+  }
+  & .tk-key {
+    padding: 10px 13px;
+    gap: 19px;
+    border-top: 1px solid var(--edge);
+    color: #e2bf93;
+    font-size: 11px;
+    flex-wrap: wrap;
+  }
+  & .tk-right {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    background: #171a24;
+  }
+  & #tk-title {
+    font-size: 15px;
+    margin: 0;
+    color: #f3f4fc;
+    overflow-wrap: anywhere;
+  }
+  & .tk-tabs,
+  & #tk-ops {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 4px;
+    background: #10131c;
+    padding: 3px;
+    border-radius: 8px;
+  }
+  & .tk-tabs button,
+  & #tk-ops button {
+    padding: 8px 4px;
+    font-size: 12px;
+  }
+  & #tk-ops {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  & #tk-ops button {
+    flex: 1;
+  }
+  & [aria-pressed='true'] {
+    background: #393153;
+    color: #efebff;
+    box-shadow: inset 0 0 0 1px #8272bd;
+  }
+  & #tk-origin {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    min-height: 25px;
+    color: #c4cce3;
+    font-size: 12px;
+  }
+  & #tk-jump {
+    background: #233538;
+    color: var(--carried);
+    font-size: 11px;
+    padding: 5px 8px;
+  }
+  & #tk-jump:disabled {
+    opacity: 1;
+    color: var(--stored);
+    background: #352f48;
+    cursor: default;
+  }
+  & .tk-value {
+    gap: 7px;
+  }
+  & #tk-percent {
+    width: 85px;
+    text-align: right;
+  }
+  & #tk-fader {
+    flex: 1;
+    min-width: 50px;
+    appearance: auto;
+    accent-color: #ba9dff;
+    background: transparent;
+    height: 32px;
+  }
+  & #tk-fader::-webkit-slider-thumb {
+    appearance: auto;
+  }
+  & #tk-picker {
+    flex: 1;
+    height: 38px;
+    padding: 1px;
+  }
+  & #tk-hex {
+    width: 112px;
+    text-transform: uppercase;
+  }
+  & #tk-explain,
+  & #tk-hint,
+  & #tk-count,
+  & #tk-impact {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--muted);
+    margin: 0;
+  }
+  & #tk-hint {
+    font-size: 11px;
+  }
+  & #tk-guard {
+    font-size: 12px;
+  }
+  & #tk-impact {
+    margin-top: auto;
+    border-top: 1px solid var(--edge);
+    padding-top: 11px;
+    min-height: 45px;
+  }
+  & #tk-impact.tk-pending {
+    color: var(--carried);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  & #tk-impact.tk-error {
+    color: #ffc688;
+  }
+  & .tk-foot {
+    position: sticky;
+    bottom: 0;
+    background: #1c1e27;
+    padding: 12px 0;
+    border-top: 1px solid var(--edge);
+  }
+  & #tk-count {
+    margin-right: auto;
+  }
+  @media (max-width: 930px) {
+    & section {
+      padding: 12px 10px 0;
+    }
+    & .tk-grid {
+      gap: 10px;
+      grid-template-columns: minmax(0, 1fr) 315px;
+    }
+    & .tk-right {
+      padding: 12px;
+    }
+    & .tk-line button {
+      gap: 4px;
+      padding: 5px 6px;
+    }
+    & .tk-cell {
+      flex-wrap: wrap;
+    }
+    & .tk-cell small {
+      order: 3;
+      flex-basis: 100%;
+    }
+    & #tk-ops button {
+      font-size: 11px;
+    }
+  }
+  @media (max-width: 755px) {
+    & .tk-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & #tk-table {
+      height: clamp(155px, 26vh, 280px);
+    }
+    & .tk-pick {
+      flex-wrap: wrap;
+    }
+    & .tk-pick > label:first-child {
+      flex-basis: 100%;
+    }
+    & .tk-pick > label:nth-child(2) {
+      flex: 1;
+    }
+    & #tk-find {
+      width: 100%;
+    }
+    & .tk-right {
+      gap: 9px;
+    }
+    & .tk-key {
+      justify-content: space-around;
+      padding: 7px;
+      gap: 5px;
+    }
+    & .tk-key span {
+      gap: 4px;
+    }
+    & .tk-head span {
+      padding: 6px;
+    }
+    & .tk-line {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr) minmax(0, 0.88fr);
+    }
+    & #tk-count {
+      display: none;
+    }
+    & #tk-back {
+      margin-right: auto;
+    }
+    & .tk-foot {
+      gap: 4px;
+      padding: 7px 0;
+    }
+    & .tk-foot button {
+      font-size: 11px;
+      padding: 7px 5px;
+    }
+    & #tk-ops {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+    & #tk-ops button {
+      min-width: 0;
+      padding-inline: 0;
+    }
+  }
+  @media (max-width: 410px) {
+    & #tk-ops {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+    & #tk-ops button {
+      grid-column: span 2;
+    }
+    & #tk-ops button:nth-child(-n + 2) {
+      grid-column: span 3;
+    }
+    & .tk-cell svg {
+      position: absolute;
+      right: 5px;
+      bottom: 6px;
+      width: 10px;
+    }
+    & .tk-cell {
+      font-size: 11px;
+      padding-inline: 4px;
+    }
+    & .tk-cell i {
+      width: 7px;
+      height: 7px;
+    }
+  }
+}
