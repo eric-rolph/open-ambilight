@@ -5,23 +5,32 @@ import { ArtClock, validateArtClock, validateChaseDuration } from './playerRunti
 
 // The timing input changes when the lighting will run. Bind a live review to
 // that choice as well as the snapshot (and ordered routes, when present).
-export function reviewClock(digest, mode, duration, value, routing) {
+export function reviewClock(digest, mode, duration, value, routing, standby = false) {
   if (mode !== 'timeline')
     throw Error('ArtTimeCode needs a timeline snapshot. GO stacks use the local clock.');
   const timecode = validateArtClock(value);
   validateChaseDuration(duration, timecode.rate);
+  if (standby) {
+    const plan = routing?.routePlan;
+    if (
+      plan?.version !== 2 ||
+      !plan.transport.sacnSync ||
+      plan.routes.some((route) => route.protocol !== 'sacn')
+    )
+      throw Error('Standby needs a reviewed v2 sACN-only plan with synchronization.');
+  }
   const reviewSha256 =
     routing && !routing.reviewSha256
       ? undefined
       : createHash('sha256')
           .update(
-            'Open Ambilight ArtTimeCode v1\n' +
+            (standby ? 'Open Ambilight manual standby v1\n' : 'Open Ambilight ArtTimeCode v1\n') +
               (routing?.reviewSha256 ?? digest) +
               '\n' +
               JSON.stringify(timecode),
           )
           .digest('hex');
-  return { timecode, reviewSha256 };
+  return { timecode, reviewSha256, ...(standby ? { standby: true } : {}) };
 }
 
 // Receive only. No socket exists for --inspect or for ordinary player sessions.

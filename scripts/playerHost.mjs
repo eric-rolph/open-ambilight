@@ -65,10 +65,14 @@ export class PlayerHost {
       if (routing.coverage.missing.length)
         throw Error('Missing route for U' + routing.coverage.missing[0] + '. Check --inspect --routes.');
     }
+    if (options.standby && (!options.bridge || !options.timecode || options.single))
+      throw Error('Standby needs a reviewed bridge, two renderers and external timecode.');
     const clockReview =
       options.timecode === undefined
         ? undefined
-        : reviewClock(digest, plan.mode, show.duration, options.timecode, routing);
+        : reviewClock(digest, plan.mode, show.duration, options.timecode, routing, options.standby);
+    host.standby = !!options.standby;
+    if (host.standby) host.info.standby = true;
     if (clockReview) host.info.timecode = clockReview.timecode;
     if (options.bridge) {
       const review = clockReview ?? routing;
@@ -103,6 +107,7 @@ export class PlayerHost {
         mode: plan.mode,
         rate: PLAYER_RATE,
         output: options.bridge || null,
+        standby: host.standby,
         reviewSha256: host.info.reviewSha256,
         timecode: host.info.timecode,
       });
@@ -228,7 +233,9 @@ export class PlayerHost {
         : null,
       sent: this.bridge?.sent || 0,
       skipped: this.bridge?.skipped || 0,
-      outputActive: !!this.bridge?.token,
+      outputActive: !!this.bridge?.token && (!this.standby || !!this.taken),
+      standby: !!this.standby && !this.taken,
+      taking: !!this.takeRequest,
       releasePending: !!this.releasing,
       reload: this.reload && this.closed,
       fault: this.fault,
@@ -355,12 +362,32 @@ export class PlayerHost {
         this.revision++;
         this.note('Cue ' + status.cue + ' · ' + status.name, { clock: row.t });
       }
+      // An open lease alone must never publish a standby frame. Also exclude
+      // renders already in flight when the bridge returned its handshake.
+      if (this.takeRequest && row.t >= this.takeRequest.after) {
+        const problem = this.takeIssue(this.takeRequest);
+        if (problem || !row.external?.locked || row.external.generation !== this.takeRequest.generation)
+          return void this.stop(problem || 'Clock changed during takeover.');
+        this.taken = true;
+        this.revision++;
+        this.note('Operator took output', {
+          external: row.external,
+          frameSha256: createHash('sha256').update(packet).digest('hex'),
+        });
+        this.takeRequest.resolve();
+        this.takeRequest = undefined;
+      }
       if (status.state === 'ended' || status.state === 'ready') {
+        this.taken = false;
         this.active = false;
         clearTimeout(this.timer);
         if (this.bridge?.token) void this.release();
         if (status.state === 'ended') this.note('End of timeline');
-      } else if (this.bridge?.token && (status.blackout || !this.waiting?.urgent)) {
+      } else if (
+        (!this.standby || this.taken) &&
+        this.bridge?.token &&
+        (status.blackout || !this.waiting?.urgent)
+      ) {
         this.bridge.send(
           packet,
           status.blackout,
@@ -392,13 +419,67 @@ export class PlayerHost {
     if (!this.active && this.waiting && !this.closing) this.dispatch();
   }
 
+  takeIssue({ revision, cue, generation }) {
+    const clock = this.clock?.sample(performance.now());
+    if (
+      !this.standby ||
+      this.taken ||
+      this.closing ||
+      this.workers.size !== 2 ||
+      this.current.state !== 'playing' ||
+      this.current.blackout ||
+      this.current.syncHold ||
+      !clock?.locked ||
+      clock.generation !== generation ||
+      !Number.isFinite(clock.position) ||
+      clock.position < 0 ||
+      clock.position >= this.current.duration ||
+      Math.abs(this.current.time - clock.position) > 0.125 ||
+      performance.now() - this.frameTime > 125 ||
+      !Number.isFinite(this.frameTime) ||
+      revision !== this.revision ||
+      cue !== this.current.cue
+    )
+      return 'Standby needs two renderers chasing the confirmed cue with a current timecode lock.';
+  }
+
+  async takeOutput(input) {
+    const problem = this.takeIssue(input);
+    if (problem) throw Error(problem);
+    try {
+      this.opening = this.bridge.open();
+      await this.opening;
+      const changed = this.takeIssue(input);
+      if (changed) throw Error(changed);
+      await new Promise((resolve, reject) => {
+        this.takeRequest = { ...input, resolve, reject, after: performance.now() };
+      });
+      return this.status();
+    } catch (error) {
+      if (!this.closing) await this.stop('Takeover canceled. ' + message(error));
+      throw error;
+    } finally {
+      this.opening = undefined;
+    }
+  }
+
   async command(input) {
     if (!input || typeof input.action !== 'string') throw Error('Choose a player command.');
     const { action, value, revision, cue, generation } = input;
     if (
-      !['go', 'back', 'load', 'hold', 'seek', 'pause', 'resume', 'stop', 'blackout', 'restore'].includes(
-        action,
-      )
+      ![
+        'go',
+        'back',
+        'load',
+        'hold',
+        'seek',
+        'pause',
+        'resume',
+        'stop',
+        'blackout',
+        'restore',
+        'take',
+      ].includes(action)
     )
       throw Error('Unknown player command.');
     if (
@@ -428,7 +509,8 @@ export class PlayerHost {
       }
       if (this.waiting) this.waiting.reject(Error('Canceled by blackout.'));
     }
-    if (this.bridge && action === 'go' && !this.bridge.token) {
+    if (action === 'take') return this.takeOutput(input);
+    if (!this.standby && this.bridge && action === 'go' && !this.bridge.token) {
       if (
         this.current.manualBlackout ||
         (!this.clock && this.current.mode === 'timeline' && this.current.time >= this.current.duration)
@@ -487,9 +569,9 @@ export class PlayerHost {
     clearTimeout(this.timer);
     this.fault = fault;
     this.revision++;
-    for (const action of [this.initial, this.waiting, this.executing])
+    for (const action of [this.initial, this.waiting, this.executing, this.takeRequest])
       action?.reject(Error(fault || 'Player stopped.'));
-    this.initial = this.waiting = this.executing = undefined;
+    this.initial = this.waiting = this.executing = this.takeRequest = undefined;
     for (const r of this.results.values()) clearTimeout(r.guard);
     this.results.clear();
     for (const w of this.workers) this.drop(w, 'Stopped');

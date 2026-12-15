@@ -135,7 +135,7 @@ def wait_for(check, what, timeout=6):
 
 
 @contextmanager
-def player(snapshot, bridge_port, routing=None, *, timecode=None):
+def player(snapshot, bridge_port, routing=None, *, timecode=None, standby=False):
     if routing:
         routes, digest = routing
     else:
@@ -150,6 +150,8 @@ def player(snapshot, bridge_port, routing=None, *, timecode=None):
                "--bridge", f"http://{HOST}:{bridge_port}", "--review", digest]
     if routing:
         command.extend(["--routes", str(routes)])
+    if standby:
+        command.append("--standby")
     if timecode:
         command.extend(["--timecode", str(timecode)])
     env = {**os.environ, "NODE_USE_ENV_PROXY": "0", "NO_PROXY": HOST}
@@ -180,7 +182,7 @@ def run_console(command, env, port, origin):
             if action:
                 state = api()
                 data = {"action": action, "cue": state["cue"], "revision": state["revision"]}
-                if state.get("external") and action in {"go", "resume", "restore"}:
+                if state.get("external") and action in {"go", "resume", "restore", "take"}:
                     data["generation"] = state["external"]["generation"] if generation is None else generation
                 body = json.dumps(data)
                 path = "/api/command"
@@ -188,6 +190,7 @@ def run_console(command, env, port, origin):
             assert code == expected, (action, code, raw[:200])
             return json.loads(raw)
 
+        api.origin = origin
         yield api
     finally:
         if process.poll() is None:

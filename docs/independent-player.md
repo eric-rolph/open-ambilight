@@ -125,6 +125,20 @@ node player.mjs "Show.oap" --routes routes.json --bridge http://127.0.0.1:8091 -
 
 The player checks the bridge’s plan at GO. A mismatched or missing plan prevents lighting output. Rehearsal without a bridge needs only the snapshot. There is no network configuration inside the snapshot.
 
+## Manual standby on a second computer
+
+Use an independent operator and a second copy of the same timeline package. Compare the full package digests. The standby needs its own reviewed local bridge, synchronized sACN-only v2 routes and an ArtTimeCode feed. Check all destination mappings, priorities, source identities, timecode origin, rate and stream on both computers. Use independent interfaces. The review digest covers the standby role, so an ordinary playback review cannot enable it.
+
+```powershell
+node player.mjs Show.oap --inspect --standby --timecode clock.json --routes backup.json
+```
+
+Supply the same options with `--bridge` and `--review` as in the preceding section, removing `--inspect`. **GO** follows timecode with two renderers. It sends no lighting and requests no lease. Verify the moving cue, package, clock, renderer count and preview. Confirm the primary has been isolated independently before selecting **Take lighting output**. Cancel leaves the standby silent. The command checks the confirmed cue, clock generation, current position, fresh frame and both renderers. After the bridge responds, another pair of matching frames is required. A failed connection or interrupted promotion stops this player. A successful takeover keeps the normal output controls until Stop or the end. Another GO after the end starts silent again.
+
+No peer heartbeat, remote fencing, automatic takeover, seamless phase matching or cross-host blackout exists. Each bridge has its own lease. Another source may still own the receiver, even after the interface reports an active bridge. Silent standby cannot black out a primary. A workstation holding a signal may keep transmitting. Keep a commissioned primary and independently tested recovery path. Rehearse recovery with all hardware isolated.
+
+Run `python scripts/smoke_standby.py --browser` to exercise the standalone desk, loopback clock, real workers, cancellation and manual transfer through the bridge with simulated lighting sockets. Omit `--browser` for the API-only check. `python scripts/check_transport.py` tests the separate case of two concurrent sources at the simulated receiver, including 51 of 101 universes losing the primary independently.
+
 ## Verify timing and recovery
 
 The supervisor targets 40 lighting frames per second. It sends the same timestamps and commands to two renderer threads and compares state and encoded bytes before publication. One surviving renderer can continue. A disagreement, both renderers lost, an expired frame or a failed link stops playback. Both renderers share the same machine and process. Loss of the supervisor, power or operating system still needs an independent fallback.

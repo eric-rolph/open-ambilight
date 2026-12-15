@@ -311,7 +311,11 @@ dialog .line{justify-content:end}
     <div>
       <h2>Show file</h2>
       <p id="patch"></p>
-      <p id="route"></p><p id="traffic" class="note"></p>
+      <p id="route"></p>
+      <div id="standby" hidden>
+        <p class="note">Standby follows the clock silently. Verify the primary is isolated before taking output.</p>
+        <button id="take" hidden disabled>Take lighting output</button>
+      </div><p id="traffic" class="note"></p>
       <p id="review"></p>
       <p class="note" id="audio"></p>
       <p class="note" id="tcSource" hidden></p>
@@ -353,7 +357,7 @@ const precise = seconds => {
 };
 const label = n => n > 0 ? 'Cue ' + n : 'Waiting for GO';
 const key = '__PLAYER_KEY__';
-let show, state, timer, lastLog, pending, pendingGeneration, selected, request = 0;
+let show, state, timer, lastLog, pending, pendingGeneration, pendingRevision, selected, request = 0;
 let connected = false, follow = true, dragging = false, sending = false;
 let currentMark = 0, targetMark = 0, followMark = 0;
 const rows = [];
@@ -604,7 +608,7 @@ function readClock(s) {
   const active = s?.state === 'playing';
   const paused = s?.state === 'paused';
   const target = clockTarget(input,s?.duration);
-  const joining = pending === 'resume' || pending === 'restore' && active;
+  const joining = pending === 'take' || pending === 'resume' || pending === 'restore' && active;
   const ready = canJoin(s);
   const heading = stopped ? 'Stopped' : !live ? 'Unavailable' : labels[phase] ?? 'Waiting';
   if ($('tcState').dataset.state !== phase) $('tcState').dataset.state = phase;
@@ -634,7 +638,7 @@ function readClock(s) {
     'GO joins at the incoming position · Start ' + tc.start;
   set('tcAdvice',advise);
   if (joining) {
-    if (!live || !canJoin(s,pending === 'restore') || input.generation !== pendingGeneration || pending === 'resume' && !paused) {
+    if (!live || !canJoin(s,pending === 'restore') || input.generation !== pendingGeneration || (pending === 'take' && pendingRevision !== s.revision) || pending === 'resume' && !paused) {
       $('confirm').close();
     } else set('tcRejoin',input.code + ' → ' + target);
   }
@@ -651,6 +655,9 @@ function controls() {
   const stopDisabled = stopped || !connected || sending === 'stop';
   const external = !!show.timecode;
   const noLock = external && !canJoin(state);
+  $('standby').hidden = $('take').hidden = !state.standby || stopped;
+  $('take').disabled = !state.standby || !playing || frozen || noLock || state.blackout ||
+    state.renderers !== 2 || state.taking || state.releasePending || state.syncHold;
   $('stop').disabled = stopDisabled;
   $('blackout').hidden = state.manualBlackout && !stopped && sending !== 'restore';
   $('blackout').disabled = stopDisabled || sending === 'blackout';
@@ -686,6 +693,7 @@ function controls() {
     set('hint',stopped ? 'Read only' : stack ? 'Choose the next GO' : 'Or move the timeline slider');
   }
   $('accept').disabled = pending === 'stop' ? stopDisabled :
+    pending === 'take' ? $('take').disabled :
     pending === 'restore' ? $('restore').disabled :
     pending === 'resume' ? $('resume').disabled : unavailable;
 }
@@ -754,7 +762,7 @@ function render(s) {
   const bridge = s.bridge != null;
   $('output').classList.toggle('armed',bridge && !stopped);
   set('output', s.fault && bridge ? 'Bridge fault' : s.releasePending ? 'Releasing' :
-    stopped ? 'Stopped' : !bridge ? 'Rehearsal' : s.outputActive ? 'Bridge active' : 'Bridge armed');
+    stopped ? 'Stopped' : !bridge ? 'Rehearsal' : s.outputActive ? 'Bridge active' : s.standby ? 'Silent standby' : 'Bridge armed');
   set('route',bridge ? s.bridge : 'No hardware output');
   $('traffic').hidden = !bridge || s.sent == null;
   if (bridge) set('traffic','Bridge frames sent ' + (s.sent ?? 0).toLocaleString() +
@@ -901,7 +909,7 @@ async function send(action, value) {
   $('issue').hidden = true;
   const target = selected;
   try {
-    const generation = show.timecode && ['go','resume','restore'].includes(action) ?
+    const generation = show.timecode && ['go','resume','restore','take'].includes(action) ?
       state.external?.generation : undefined;
     const s = await api('command',{action, value, revision:state.revision, cue:state.cue, generation});
     if (id !== request) return;
@@ -939,6 +947,7 @@ function ask(action) {
   const joining = show.timecode && !stop && (resume || state.state === 'playing');
   pending = action;
   pendingGeneration = state.external?.generation;
+  pendingRevision = state.revision;
   $('tcRejoin').hidden = !joining;
   if (joining) set('tcRejoin',state.external.code + ' → ' + clockTarget(state.external,state.duration));
   set('question',stop ? 'Stop this show?' : resume ? 'Rejoin external timecode?' : 'Restore lighting?');
@@ -949,10 +958,16 @@ function ask(action) {
        'Lighting will return to the paused cue. The clock will stay paused.') :
      'The player will remain dark until playback starts.'));
   set('accept',stop ? 'Stop show' : resume ? 'Resume' : 'Restore light');
-  $('accept').classList.toggle('danger', stop);
+  if (action === 'take') {
+    set('question','Take lighting output at the current timecode?');
+    set('explain','Confirm the primary output is isolated, the package and routes match, and the crew is ready. This sends live lighting levels. No other source is stopped automatically.');
+    set('accept','Primary isolated · Take output');
+  }
+  $('accept').classList.toggle('danger', stop || action === 'take');
   controls();
   $('confirm').showModal();
 }
+$('take').onclick = () => ask('take');
 $('stop').onclick = () => ask('stop');
 $('restore').onclick = () => ask('restore');
 $('cancel').onclick = () => $('confirm').close();

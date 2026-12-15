@@ -187,6 +187,76 @@ def records(folder, samples, full):
         require(not stream.read(1), "Unexpected trailing player data.")
 
 
+def rehearse_loss(folder, samples, full):
+    """Separate CIDs, unequal priorities, one missing branch and two clock domains."""
+    clock = Clock()
+    primary, backup = SOURCE, "192.0.2.2"
+    console = console_input.MergeConsole("sacn", [primary, backup], synchronize=True)
+    senders = {peer: bridge.SacnBridge(priority=priority, synchronization=63999)
+               for peer, priority in [(primary, 120), (backup, 90)]}
+    require(senders[primary]._cid != senders[backup]._cid, "Duplicate sender identity.")
+    with closing(records(folder, samples, full)) as data:
+        frames = [channels(next(data)[1]) for _ in range(4)]
+    a, b, c, d = frames
+    # Make the sender observable even if a fixture happens to be dark or stationary.
+    alt = {u: bytes(x ^ 1 for x in levels) for u, levels in c.items()}
+    odd = {u for u in a if u % 2}
+    mixed = {u: (alt if u in odd else b)[u] for u in a}
+    packets = checks = 0
+
+    def check(expected, reason):
+        nonlocal checks
+        require(snapshot(console.snapshot()) == expected, reason)
+        checks += 1
+
+    def send(peer, frame, *, subset=None, pulse=True, terminate=False):
+        nonlocal packets
+        stream = senders[peer]
+        def deliver(packet, _):
+            nonlocal packets
+            packets += 1
+            console.receive(packet, peer)
+        # SacnBridge has no target and no socket. Feed its encoded wire bytes directly.
+        stream._send = deliver
+        for u, levels in frame.items():
+            if subset is None or u in subset:
+                stream.send_universe(u, levels, terminate)
+        if pulse:
+            stream.synchronize()
+
+    with patch.object(console_input, "time", clock):
+        send(primary, a)
+        send(backup, a)
+        check(a, "Mirrored initial frame changed.")
+        clock.sleep(.025)
+        send(primary, b, pulse=False)
+        send(backup, alt)
+        check(a, "Backup sync released the primary.")
+        send(primary, {})
+        check(b, "Primary sync failed.")
+        clock.sleep(1.25)
+        send(primary, b, subset=set(a) - odd)
+        send(backup, alt)
+        clock.sleep(1.249)
+        check(b, "Primary expired early.")
+        clock.sleep(.002)
+        check(mixed, "Partial universe loss incorrectly changed unaffected branches.")
+        send(backup, alt)
+        clock.sleep(1.25)
+        check(alt, "Backup failed after total primary loss.")
+        send(primary, d)
+        check(d, "Primary did not regain priority.")
+        send(primary, d, terminate=True, pulse=False)
+        check(alt, "Termination failed to relinquish primary.")
+        clock.sleep(2.501)
+        check({}, "Loss of both sources retained stale channels.")
+    return dict(verified=True, universeChecks=checks, simulatedPackets=packets,
+                priorities=[120, 90], partialLossUniverses=len(odd), totalLossUniverses=len(a),
+                lastPrimaryMs=2499, firstBackupMs=2501, explicitTermination=True,
+                isolatedSync=True, primaryReturn=True, bothExpired=True,
+                scope="In-memory receiver arbitration. No automatic sender failover.")
+
+
 def verify(folder, full=False):
     routefile = folder / "routes.json"
     routefile.write_text(json.dumps(PLAN), encoding="utf8")
@@ -258,6 +328,7 @@ def verify(folder, full=False):
         "sacnSync": frames,
         "slotBytesCompared": frames * 202 * 512,
         "slotMismatches": 0,
+        "redundancy": rehearse_loss(folder, samples, full),
         "heldUntilSync": frames - 1,
         "stop": shutdown,
         "console": decoded,

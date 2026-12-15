@@ -69,6 +69,102 @@ function rig(t) {
   return { h, workers, writes, respond };
 }
 
+function standbyRig(t) {
+  const desk = rig(t);
+  const { h } = desk;
+  const clock = { locked: true, generation: 1, position: 0 };
+  h.standby = true;
+  h.bridge.token = undefined;
+  h.bridge.open = async () => {
+    h.bridge.token = 'acquired';
+  };
+  h.clock = { sample: () => ({ ...clock }), close() {} };
+  const cmd = (action) => h.command({ action, revision: h.revision, cue: h.current.cue, generation: 1 });
+  const frame = (status = state()) => {
+    h.dispatch();
+    for (const [index, w] of desk.workers.entries()) if (h.workers.has(w)) desk.respond(index, { status });
+  };
+  return { ...desk, clock, cmd, frame };
+}
+
+test('standby review is distinct and requires synchronized sACN routes', () => {
+  const plan = {
+    version: 2,
+    transport: { sourceIp: '192.0.2.1', artSyncPrefix: 0, sacnSync: 63888, sacnPriority: 95 },
+    routes: [{ protocol: 'sacn', ip: '192.0.2.2', first: 1, last: 1, start: 1 }],
+  };
+  const review = (routes, standby = true) =>
+    reviewClock('digest', 'timeline', 10, clockConfig, routes, standby).reviewSha256;
+  const r = reviewRoutes('digest', [1], plan);
+  assert.notEqual(review(r), review(r, false));
+  assert.throws(() => review(), /sACN/);
+  plan.transport.sacnSync = 0;
+  assert.throws(() => review(reviewRoutes('digest', [1], plan)), /sACN/);
+});
+
+test('timecode GO is silent until explicit takeover and a new pair of agreed frames', async (t) => {
+  const { h, cmd, respond, frame, writes } = standbyRig(t);
+  const go = cmd('go');
+  clearTimeout(h.timer);
+  respond(0);
+  respond(1);
+  await go;
+  assert.equal(h.bridge.token, undefined);
+  h.dispatch();
+  const take = cmd('take');
+  await nextTurn();
+  assert.equal(h.status().outputActive, false);
+  respond(0);
+  respond(1);
+  assert.deepEqual(writes, []);
+  frame();
+  assert.equal((await take).outputActive, true);
+  assert.deepEqual(writes, [{ byte: 31, dark: false }]);
+  frame(state('ended'));
+  await nextTurn();
+  assert.equal(h.status().standby, true);
+  assert.equal(h.bridge.token, undefined);
+});
+
+for (const fault of ['clock', 'cue', 'renderer', 'blackout', 'stop', 'late clock', 'divergence']) {
+  test('standby cancels takeover on ' + fault, async (t) => {
+    const { h, clock, cmd, frame, writes, workers, respond } = standbyRig(t);
+    frame();
+    const rejected = assert.rejects(cmd('take'));
+    if (fault === 'clock') clock.locked = false;
+    await nextTurn();
+    if (fault === 'renderer') h.drop(workers[1], 'simulated loss');
+    if (fault === 'late clock') clock.generation++;
+    if (fault === 'blackout' || fault === 'stop') await cmd(fault);
+    else if (fault === 'divergence') {
+      h.dispatch();
+      respond(0);
+      respond(1, { packet: Uint8Array.of(55) });
+    } else if (!h.closing) frame({ ...state(), cue: fault === 'cue' ? 2 : 1 });
+    await rejected;
+    await h.stop();
+    assert.equal(h.bridge.token, undefined);
+    assert.deepEqual(writes, []);
+  });
+}
+
+test('standby blocks promotion while stale, paused, dark, out of sync or in pre-roll', async (t) => {
+  const { h, cmd, frame, clock, writes } = standbyRig(t);
+  await assert.rejects(cmd('take'), /Standby/);
+  frame();
+  h.frameTime -= 150;
+  await assert.rejects(cmd('take'), /Standby/);
+  frame({ ...state(), blackout: true });
+  await assert.rejects(cmd('take'), /Standby/);
+  frame();
+  clock.position = 1;
+  await assert.rejects(cmd('take'), /Standby/);
+  clock.position = -0.02;
+  await assert.rejects(cmd('take'), /Standby/);
+  assert.equal(h.bridge.token, undefined);
+  assert.deepEqual(writes, []);
+});
+
 test('waits for matching worker state and bytes, then publishes once', (t) => {
   const { h, writes, respond } = rig(t);
   h.dispatch();
@@ -395,7 +491,11 @@ function simulatedBridge(expected, actual, overrides) {
 
 test('the player accepts only a dedicated USB Pro matching its occupied universe', async () => {
   const usb = {
-    outputs: ['ENTTEC DMX USB Pro · U1'], maxUniverse: 1, maxUniverses: 1, usbUniverse: 1, holdMask: true,
+    outputs: ['ENTTEC DMX USB Pro · U1'],
+    maxUniverse: 1,
+    maxUniverses: 1,
+    usbUniverse: 1,
+    holdMask: true,
   };
   const { bridge } = simulatedBridge(undefined, undefined, usb);
   await bridge.open();
@@ -414,7 +514,10 @@ test('the player accepts only a dedicated USB Pro matching its occupied universe
   ]) {
     const rejected = simulatedBridge(undefined, undefined, { ...usb, ...override });
     await assert.rejects(rejected.bridge.open());
-    assert.deepEqual(rejected.calls, [['/open', 'open'], ['/stop', 'test-only']]);
+    assert.deepEqual(rejected.calls, [
+      ['/open', 'open'],
+      ['/stop', 'test-only'],
+    ]);
   }
 });
 

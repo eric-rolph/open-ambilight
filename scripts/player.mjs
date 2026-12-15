@@ -20,6 +20,7 @@ const { values, positionals } = parseArgs({
   options: {
     port: { type: 'string', default: '5194' },
     single: { type: 'boolean' },
+    standby: { type: 'boolean' },
     journal: { type: 'string' },
     bridge: { type: 'string' },
     routes: { type: 'string' },
@@ -45,12 +46,14 @@ if (values.help) {
     'npm run player -- [snapshot.oap] [--port 5194] [--single] [--open] [--inspect] [--journal new.jsonl]\n' +
       'Rehearsal by default. Only a named file can use --bridge http://127.0.0.1:8091 --review <snapshot SHA-256>.\n' +
       'For timeline chase add --timecode timecode.json. For routed output add --routes routes.json.\n' +
+      'For operator takeover add --standby with --timecode and synchronized sACN --routes. GO stays silent.\n' +
       'Supply the same options to --inspect and playback. For bridge output use --review <reviewSha256>.',
   );
   process.exit(0);
 }
 if (
   positionals.length > 1 ||
+  (values.standby && (!values.timecode || !values.routes || values.single)) ||
   !Number.isInteger(port) ||
   port < 1024 ||
   port > 65535 ||
@@ -87,7 +90,11 @@ async function install(bytes) {
   host = target;
   session = nonce();
   console.log(
-    (host.bridge ? 'Bridge selected' : 'Rehearsal') +
+    (host.standby
+      ? 'Standby • GO follows timecode without output'
+      : host.bridge
+        ? 'Bridge selected'
+        : 'Rehearsal') +
       '  ' +
       host.info.name +
       '  ' +
@@ -121,7 +128,9 @@ if (file) {
         {
           sha256: digest,
           ...routing,
-          ...(timecode ? reviewClock(digest, plan.mode, plan.show.duration, timecode, routing) : {}),
+          ...(timecode
+            ? reviewClock(digest, plan.mode, plan.show.duration, timecode, routing, values.standby)
+            : {}),
           mode: plan.mode,
           audio: plan.audio,
           name: plan.show.name,
