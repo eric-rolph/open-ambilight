@@ -3,6 +3,9 @@ import type { Frame } from '../studio/engine';
 import type { Show } from '../studio/model';
 import { shift } from '../studio/harmony';
 import type { Frame as Wall } from '../walls/display';
+import { panLimit, tiltLimit } from '../studio/focusPath';
+import { zoomRange } from '../studio/touring';
+import { lens, isLamp } from '../studio/heads';
 import { clamp01 } from '../engine/math';
 
 export const sources = {
@@ -22,6 +25,12 @@ export const targets = {
   detail: 'Detail',
   amount: 'Response',
   mix: 'Media mix',
+  composition: 'Pattern blend',
+  pan: 'Pan',
+  tilt: 'Tilt',
+  zoom: 'Beam zoom',
+  iris: 'Iris',
+  frost: 'Diffusion',
 };
 export const curves = { linear: 'Linear', soft: 'Ease in/out', slow: 'Slow start', fast: 'Fast start' };
 export const shapes = { follow: 'Follow', gate: 'Gate', pulse: 'One shot' };
@@ -49,9 +58,13 @@ export type Lane = {
   cooldown: number;
   channel: number;
   number: number;
+  patternA?: number;
+  patternB?: number;
 };
 export const targetsFor = (surface: Surface): Target[] =>
-  surface === 'wall' ? ['hue', 'gain', 'detail', 'amount', 'mix'] : ['hue', 'gain'];
+  surface === 'wall'
+    ? ['hue', 'gain', 'detail', 'amount', 'mix', 'composition']
+    : ['hue', 'gain', 'pan', 'tilt', 'zoom', 'iris', 'frost'];
 export const limit = 8;
 export function route(source: Source = 'x', target: Target = 'hue', extra: Partial<Lane> = {}): Lane {
   return {
@@ -73,6 +86,7 @@ export function route(source: Source = 'x', target: Target = 'hue', extra: Parti
     cooldown: 350,
     channel: 1,
     number: source === 'cc' ? 1 : 60,
+    ...(target === 'composition' ? { patternA: -1, patternB: 11, low: 0 } : {}),
     ...extra,
   };
 }
@@ -129,10 +143,11 @@ export function decode(text: string, surface: Surface): Lane[] {
       max = l?.target === 'hue' ? 180 : 100;
     if (
       !l ||
-      Object.keys(l).some((k) => !Object.hasOwn(route(), k)) ||
+      Object.keys(l).some((k) => !Object.hasOwn(route('x', l.target), k)) ||
       typeof l.on !== 'boolean' ||
       !key(sources, l.source) ||
       !targetsFor(surface).includes(l.target) ||
+      (l.target === 'composition' && (!numeric(l.patternA, -1, 11) || !numeric(l.patternB, -1, 11))) ||
       !key(zones, l.zone) ||
       (surface === 'wall' && l.zone !== 'all') ||
       !key(shapes, l.shape) ||
@@ -164,7 +179,7 @@ export class Envelope {
   private previous = 0;
   private wasActive = false;
   readonly reading: Reading = { raw: 0, shaped: 0, mix: 0, value: 0, present: false };
-  step(l: Lane, now: number, input?: number): Reading {
+  step(l: Lane, now: number, input?: number, isNote = l.source === 'note'): Reading {
     const r = this.reading;
     const dt = this.at < 0 ? 16 : Math.max(0, now - this.at);
     this.at = now;
@@ -180,8 +195,7 @@ export class Envelope {
       }
     }
     // A MIDI note-off relinquishes its parameter. CC or OSC zero is a real position.
-    const active =
-      (r.present && (l.source !== 'note' || r.raw > 0)) || (l.on && l.shape === 'pulse' && now < this.until);
+    const active = (r.present && (!isNote || r.raw > 0)) || (l.on && l.shape === 'pulse' && now < this.until);
     let v = l.shape === 'pulse' ? Number(now < this.until) : l.shape === 'gate' ? Number(this.latched) : x;
     if (l.curve === 'slow') v *= v;
     if (l.curve === 'fast') v = Math.sqrt(v);
@@ -219,8 +233,21 @@ export function mapped(set: ReadingSet, zone: Zone, target: Target, base: number
 }
 export function wallPreview(frame: Wall, set: ReadingSet, zone: Zone = 'all'): Wall {
   const hue = mapped(set, zone, 'hue', 0);
+  const pair = set.findLast(
+    ({ lane, reading }) => lane.target === 'composition' && lane.on && reading.mix > 0,
+  );
+  let patterns: Partial<Wall> = {};
+  if (pair) {
+    const { lane, reading } = pair;
+    const a = lane.patternA! < 0 ? frame.look : lane.patternA!,
+      b = lane.patternB! < 0 ? frame.look : lane.patternB!;
+    const amount = reading.value / 100;
+    // When touch releases, fade both selected patterns back into the underlying score.
+    patterns = { patterns: [a, b], weights: [(1 - amount) * reading.mix, amount * reading.mix] };
+  }
   return {
     ...frame,
+    ...patterns,
     ink: hue ? shift(frame.ink, hue) : frame.ink,
     flare: hue ? shift(frame.flare, hue) : frame.flare,
     gain: mapped(set, zone, 'gain', frame.gain),
@@ -257,11 +284,47 @@ export class LightPreview {
     if (!set.some(({ reading }) => reading.mix)) return frame;
     const adjustments = new Map(roles.map((z) => [z, [mapped(set, z, 'hue', 0), mapped(set, z, 'gain', 1)]]));
     const rgb = new Map(frame.rgb);
+    let aim = frame.aim;
+    const optics = set.filter(
+      ({ lane, reading }) =>
+        lane.on && reading.mix > 0 && ['pan', 'tilt', 'zoom', 'iris', 'frost'].includes(lane.target),
+    );
 
     for (const f of show.fixtures) {
       const source = frame.rgb.get(f.id),
         adjust = adjustments.get(f.group);
-      if (!f.enabled || !source || !adjust) continue;
+      if (!f.enabled || !adjust) continue;
+      const pose = frame.aim.get(f.id);
+      if (optics.length && pose && isLamp(f)) {
+        const next = { ...pose };
+        for (const { lane, reading } of optics) {
+          if (lane.zone !== 'all' && lane.zone !== f.group) continue;
+          const at = (base: number, lo: number, hi: number) =>
+            base + (lo + ((hi - lo) * reading.value) / 100 - base) * reading.mix;
+          switch (lane.target) {
+            case 'pan':
+              next.pan = at(next.pan, -panLimit(f), panLimit(f));
+              break;
+            case 'tilt':
+              next.tilt = at(next.tilt, -tiltLimit(f), tiltLimit(f));
+              break;
+            case 'zoom': {
+              const [a, b] = f.personality ? zoomRange(f.personality) : [2, 60];
+              next.zoom = at(next.zoom ?? lens(f), a, b);
+              break;
+            }
+            case 'iris':
+              next.iris = at(next.iris ?? f.iris ?? 1, 0, 1);
+              break;
+            case 'frost':
+              next.frost = at(next.frost ?? f.frost ?? 0, 0, 1);
+              break;
+          }
+        }
+        if (aim === frame.aim) aim = new Map(aim);
+        aim.set(f.id, next);
+      }
+      if (!source) continue;
       const [hue, gain] = adjust;
       if (!hue && gain === 1) continue;
       let copy = this.cache.get(f.id);
@@ -272,6 +335,6 @@ export class LightPreview {
       rotate(source, copy, hue, gain);
       rgb.set(f.id, copy);
     }
-    return { ...frame, rgb };
+    return { ...frame, rgb, aim };
   }
 }

@@ -5,6 +5,8 @@ layout(location=1) out vec4 geometry;
 #endif
 layout(location=0) out vec4 base;
 uniform float beats, seconds, amount, detail, gain, sourceMix, mediaAspect;
+uniform ivec2 patternPair;
+uniform vec2 patternWeight;
 uniform int look, maskMode, mesh, composite, fitMode;
 uniform vec4 photo; // age, random seed, type and gain
 uniform vec3 ink, flare, stems;
@@ -402,19 +404,29 @@ void main(){
     vec2 p=(uv-vec2(.5))*vec2(2.,-1.);
     vec3 m=amount*stems;
     float pixel=max(.0001,.55*max(fwidth(p.x),fwidth(p.y)));
+    vec3 result=vec3(0.);
+    // One branch per contributing pattern. Apply media, flashes and gain once, after mixing.
+    int layers=patternWeight.y>0.?3:patternWeight.x>0.?2:1;
+    for(int i=0; i<layers; ++i){
+    float weight=i==0?max(0.,1.-patternWeight.x-patternWeight.y):i==1?patternWeight.x:patternWeight.y;
+    if(weight<=0.) continue;
+    int pattern=i==0?look:i==1?patternPair.x:patternPair.y;
     vec3 color;
-    if(look==0) color=horizon(p,seconds,m);
-    else if(look==1) color=arcade(p,seconds,m);
-    else if(look==2) color=dust(p,seconds,m);
-    else if(look==3) color=gravity(p,seconds,m);
-    else if(look==4) color=skyline(p,seconds,m);
-    else if(look==5) color=aurora(p,seconds,m);
-    else if(look==6) color=silk(p,beats,m,pixel);
-    else if(look==7) color=battens(p,beats,m,pixel);
-    else if(look==8) color=slipstream(p,beats,m,pixel);
-    else if(look==9) color=rotor(p,beats,m,pixel);
-    else if(look==10) color=blades(p,beats,m,pixel);
+    if(pattern==0) color=horizon(p,seconds,m);
+    else if(pattern==1) color=arcade(p,seconds,m);
+    else if(pattern==2) color=dust(p,seconds,m);
+    else if(pattern==3) color=gravity(p,seconds,m);
+    else if(pattern==4) color=skyline(p,seconds,m);
+    else if(pattern==5) color=aurora(p,seconds,m);
+    else if(pattern==6) color=silk(p,beats,m,pixel);
+    else if(pattern==7) color=battens(p,beats,m,pixel);
+    else if(pattern==8) color=slipstream(p,beats,m,pixel);
+    else if(pattern==9) color=rotor(p,beats,m,pixel);
+    else if(pattern==10) color=blades(p,beats,m,pixel);
     else color=prism(p,beats,m,pixel);
+    result+=weight*color;
+    }
+    vec3 color=result;
     if(sourceMix>0.){
         vec2 ratio=vec2(2./mediaAspect,mediaAspect/2.);
         vec2 q=(uv-.5)*(fitMode==1?max(vec2(1.),ratio):min(vec2(1.),ratio));

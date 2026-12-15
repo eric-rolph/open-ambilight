@@ -11,6 +11,7 @@ export type Source = HTMLVideoElement | ImageBitmap;
 export type Frame = Omit<ReturnType<typeof wallFrame>, 'photo'> & {
   photo?: ReturnType<typeof wallFrame>['photo']; blend?: number; fit?: number;
   source?: Source; mix: number; mask: number; mesh: boolean;
+  patterns?: [number,number]; weights?: [number,number];
   rgb?: { width: number; height: number; data: Uint8Array<ArrayBuffer> };
 };
 
@@ -53,6 +54,10 @@ export class Display {
     p.float('detail', f.detail / 100);
     p.float('amount', f.amount / 100);
     p.int('look', f.rgb ? -1 : f.look);
+    const [a, b] = f.patterns ?? [f.look, f.look];
+    const [wa, wb] = f.weights ?? [0, 0];
+    gl.uniform2i(p.u('patternPair'), a, b);
+    gl.uniform2f(p.u('patternWeight'), wa, wb);
     p.int('composite', f.blend ?? 0);
     p.int('fitMode', f.fit ?? 0);
     const hit = f.photo;

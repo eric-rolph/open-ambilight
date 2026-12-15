@@ -312,6 +312,7 @@ function graph(surface: Surface, lanes: Lane[]) {
   };
 }
 export function exportMax(surface: Surface, lanes: Lane[]) {
+  if (lanes.some(l=>l.target==='composition')) throw Error('Pattern pairs need a Signals session. Save the session to keep the two looks.');
   return JSON.stringify({ patcher: graph(surface, decode(encode(surface, lanes), surface)) }, null, 2);
 }
 
