@@ -5,10 +5,12 @@ import re
 if __package__:
     from .creative_edit import FRAMING, FRAME_HELP
     from .mark_plan import PROMPT as MARK_PROMPT, mark_rules
+    from .tracking_plan import PROMPT as TRACK_PROMPT, RGB as TRACK_RGB, tracking_rules
     from .arc_commands import arc_rule, requests_arc, show_arc_rules
 else:
     from creative_edit import FRAMING, FRAME_HELP
     from mark_plan import PROMPT as MARK_PROMPT, mark_rules
+    from tracking_plan import PROMPT as TRACK_PROMPT, RGB as TRACK_RGB, tracking_rules
     from arc_commands import arc_rule, requests_arc, show_arc_rules
 
 MAX_ACTIONS = 24
@@ -1863,6 +1865,7 @@ def suggest_plan(data, model, complete, model_error):
     arc = False
     cue_timing = False
     marking = False
+    tracking = False
     if balancing:
         pattern, prompt, size = _balance_grammar(data["brief"], data["context"])
         literal, new_bank = None, None
@@ -1871,6 +1874,11 @@ def suggest_plan(data, model, complete, model_error):
         set_rules, prompt = grammar(data["brief"].strip(), data["context"])
         pattern = "^" + choices(*set_rules) + "$"
         size, literal, new_bank = len(set_rules), None, None
+    elif (set_rules := tracking_rules(data["brief"], data["context"], _literal_pattern, MAX_ACTIONS)):
+        tracking = True
+        pattern = "^" + choices(*set_rules) + "$"
+        size, literal, new_bank = len(set_rules), None, None
+        prompt = TRACK_PROMPT + "\n".join(set_rules).replace(TRACK_RGB, "<RGB>").replace("[.]", ".")
     elif (set_rules := mark_rules(data["brief"], data["context"], CUE, _literal_pattern, MAX_ACTIONS)):
         marking = True
         pattern = "^" + choices(*set_rules) + "$"
@@ -1908,7 +1916,7 @@ def suggest_plan(data, model, complete, model_error):
     if not (cue_timing or marking) and re.search(r"\b(frame|framing|blades?|shutters?)\b", data["brief"], re.I):
         prompt += "\n" + FRAME_HELP
     messages = _messages(prompt, data["brief"].strip(), "" if balancing else data["context"].strip(),
-                         include_summary=marking or (arc and "|" in pattern))
+                         include_summary=marking or tracking or (arc and "|" in pattern))
     if new_bank:
         messages[-1]["content"] += "\nThe first command must be add, before positioning the new fixtures."
     if "start TEMPLATE" in prompt:
@@ -1939,6 +1947,8 @@ def suggest_plan(data, model, complete, model_error):
         if len(commands) != size or not all(
                 isinstance(c, str) and len(c) <= MAX_LINE and re.fullmatch(rule, c)
                 for rule, c in zip(set_rules, commands)):
+            if tracking:
+                raise model_error("The model changed a tracking target, operation or value. Review the requested edit.")
             if marking:
                 raise model_error("The model changed a mark target, timing or attribute. Review the requested move.")
             if cue_timing:

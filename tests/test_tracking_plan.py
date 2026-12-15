@@ -1,0 +1,95 @@
+"""Fixture tracking proposals under each model route. No network or device access."""
+import re
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import ai_director as ai
+
+
+SHOW = ("All numbers start at 1. Current cue 4 layer 1, selected fixture 3.\n"
+        "Show 120 BPM, 180 s, master 80%, 5 cues, 12 fixtures, venue 34x14x20 m.\n"
+        "Fixture 3 level from cue 2 · 20% · Move · Operator · Protected")
+
+
+def request(brief, context=SHOW):
+    return {"task": "plan", "brief": brief, "context": context}
+
+
+class TrackingPlanTests(unittest.TestCase):
+    def test_exact_and_spoken_requests_generate_a_bounded_schema(self):
+        for brief, line in [
+            ("Track fixture 3 at 40% from cue 1", "cue 1 fixture 3 level 40% track"),
+            ("Cue 2 only, set fixture 3 to 70%", "cue 2 fixture 3 level 70% only"),
+            ("Track a deep blue color on fixture 4 from cue 3", "cue 3 fixture 4 color #1428AD track"),
+            ("Release fixture 3 level at cue 4", "cue 4 fixture 3 level release"),
+            ("Please block fixture 4 colour on cue 2.", "cue 2 fixture 4 color block"),
+            ("Clear fixture 1 color on cue 4", "cue 4 fixture 1 color clear"),
+            ("Track the selected fixture at 52.125 percent from the current cue",
+             "cue current fixture selected level 52.125% track"),
+            ("On cue 2 only, set fixture 3 to amber", "cue 2 fixture 3 color #F4B300 only"),
+            ("cue current fixture selected color #fFa300 only", "cue current fixture selected color #fFa300 only"),
+            ("cue 4 fixture 3 level 0% track", "cue 4 fixture 3 level 0% track"),
+            ("cue 5 fixture 3 color release", "cue 5 fixture 3 color release"),
+        ]:
+            with self.subTest(brief=brief):
+                complete = Mock(return_value={"commands": [line]})
+                self.assertEqual(ai.direct(request(brief), complete=complete), complete.return_value)
+                body = complete.call_args.args[0]
+                self.assertIn("Operator · Protected", body["messages"][-1]["content"])
+                spec = body["response_format"]["json_schema"]["schema"]["properties"]["commands"]
+                self.assertEqual((spec["minItems"], spec["maxItems"]), (1, 1))
+                self.assertTrue(re.fullmatch(spec["items"]["pattern"], line))
+                self.assertFalse(re.fullmatch(spec["items"]["pattern"], line + " extra"))
+                if "#1428AD" in line:
+                    self.assertFalse(re.fullmatch(spec["items"]["pattern"], line.replace("#1428AD", "#000000")))
+
+    def test_provider_preserves_prior_commands_and_order(self):
+        first = "cue 1 fixture 1 color #abc123 track"
+        second = "cue 2 fixture 3 level 66.5% only"
+        third = "cue 4 fixture 4 level release"
+        data = request("Cue 2 only, set fixture 3 to 66.5%; Release fixture 4 level at cue 4",
+                       SHOW + "\nPrevious draft:\n" + first)
+        complete = Mock(return_value={"commands": [first, second, third]})
+        self.assertEqual(ai.direct(data, complete=complete, override="provider/test"), complete.return_value)
+        self.assertEqual(complete.call_args.args[0]["model"], "provider/test")
+        for wrong in [[second, third], [first, third, second], [first, second, second],
+                      [first.replace("#abc123", "#123abc"), second, third]]:
+            complete.return_value = {"commands": wrong}
+            with self.assertRaises(ai.ModelError):
+                ai.direct(data, complete=complete)
+
+    def test_provider_cannot_change_target_mode_attribute_or_level(self):
+        data = request("Track fixture 3 at 40.5% from cue 1")
+        line = "cue 1 fixture 3 level 40.5% track"
+        for wrong in [line.replace("cue 1", "cue 2"), line.replace("fixture 3", "fixture selected"),
+                      line.replace("40.5", "40.6"), line.replace("40.5", "40x5"),
+                      line.replace("track", "only"), "cue 1 fixture 3 level clear",
+                      "cue 1 fixture 3 color #abc123 track", line + "\nmaster 30", "connect"]:
+            with self.subTest(wrong=wrong), self.assertRaises(ai.ModelError):
+                ai.direct(data, complete=Mock(return_value={"commands": [wrong]}), override="provider/test")
+        for wrong in ["#000000", "#fff", "navy", "60%", "#12345678"]:
+            with self.subTest(wrong=wrong), self.assertRaises(ai.ModelError):
+                ai.direct(request("Track deep blue on fixture 4 from cue 3"),
+                          complete=Mock(return_value={"commands": [f"cue 3 fixture 4 color {wrong} track"]}))
+
+    def test_rejects_ambiguous_or_unrequested_edits_before_inference(self):
+        complete = Mock()
+        for brief in [
+            "Set fixture 3 to 70% on cue 2", "cue 2 fixture 3 level 70%", "track fixture 3 at 80%",
+            "track fixtures 3-5 at 90% from cue 1", "cue 2 fixture 3 level 100.001% track",
+            "cue 4 fixture 13 color #112233 only", "cue 6 fixture 3 level clear",
+            "cue 2 fixture 3 level #ffffff only", "cue 1 fixture 2 color 88% only",
+            "cue 1 fixture 3 color #000000 track", "Track fixture 1 at -2% from cue 3",
+            "Track fixture 3 at 50% from cue 1 only", "Track fixture 1 at 0% from cue 1; master 0",
+            "Track fixture 1 at 70% from cue 1 and enable hardware", "cue 1 fixture 2 level block; connect",
+            "Track red on fixture 1 from cue 2 then go", "cue 1 fixture 3 level clear\n" * 25,
+        ]:
+            with self.subTest(brief=brief), self.assertRaises(ValueError):
+                ai.direct(request(brief), complete=complete)
+        for context in [SHOW.replace(", selected fixture 3", ""), SHOW + "\nPrevious draft:\nmaster 50"]:
+            with self.assertRaises(ValueError):
+                ai.direct(request("cue 1 fixture selected level 60% track", context), complete=complete)
+        complete.assert_not_called()
