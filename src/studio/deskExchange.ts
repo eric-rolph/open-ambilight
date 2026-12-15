@@ -3,7 +3,15 @@ import { buildPatch, MAX_UNIVERSE } from './patch';
 
 // Read an Eos spreadsheet as an envelope. Only rewrite the numeric address spans
 // so unsupported sections, quoting, labels, line endings and encoding survive.
-type Cell = { text: string; start: number; end: number };
+export type Cell = {
+  text: string;
+  start: number;
+  end: number;
+  /** Whole field, including any quotes. Addresses use the trimmed inner span above. */
+  fieldStart: number;
+  fieldEnd: number;
+  quoted: boolean;
+};
 type Address = {
   universe: number;
   channel: number;
@@ -23,7 +31,7 @@ export interface DeskChange {
 }
 const label = (universe: number, channel: number) => universe + '/' + channel;
 
-function spreadsheet(bytes: Uint8Array) {
+export function spreadsheet(bytes: Uint8Array) {
   if (bytes.length > 16 * 1024 * 1024) throw Error('Choose an Eos CSV up to 16 MiB.');
   const le = bytes[0] === 255 && bytes[1] === 254,
     be = bytes[0] === 254 && bytes[1] === 255;
@@ -47,6 +55,8 @@ function spreadsheet(bytes: Uint8Array) {
   }
   if (text.includes('\0')) throw Error('Expected a CSV text export. Include a BOM for UTF-16 files.');
   const write = (value: string) => {
+    if (raw && /[^\u0000-\u00ff]/.test(value))
+      throw Error('The edited text does not fit Latin-1. Export a UTF-8 or UTF-16 CSV from Eos.');
     const data =
       le || be
         ? new Uint8Array(value.length * 2)
@@ -61,13 +71,13 @@ function spreadsheet(bytes: Uint8Array) {
     result.set(bytes.subarray(0, start));
     result.set(data, start);
     if (result.length > 16 * 1024 * 1024)
-      throw Error('The result exceeds 16 MiB. Export Patch only from Eos.');
+      throw Error('The result exceeds 16 MiB. Export fewer sections from Eos.');
     return result;
   };
   return { text, write };
 }
 
-function* records(s: string) {
+export function* records(s: string) {
   let i = 0;
   while (i < s.length) {
     const row: Cell[] = [];
@@ -97,6 +107,9 @@ function* records(s: string) {
       const text = (quoted ? value.replaceAll('""', '"') : value).trim();
       row.push({
         text,
+        fieldStart: quoted ? start - 1 : start,
+        fieldEnd: quoted ? end + 1 : end,
+        quoted,
         start: start + (value.length - value.trimStart().length),
         end: start + value.trimEnd().length,
       });
