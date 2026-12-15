@@ -1,0 +1,136 @@
+{
+  "schema": "open-ambilight/discovery-1",
+  "simulated": true,
+  "nodes": [
+    {
+      "ip": "192.0.2.20",
+      "name": "Practice gateway",
+      "bind": 1,
+      "report": "#0001 [0001] Normal",
+      "ports": [
+        {
+          "address": 0,
+          "transmitting": true,
+          "merging": false,
+          "short": false,
+          "sacn": false,
+          "rdm": true
+        },
+        {
+          "address": 1,
+          "transmitting": true,
+          "merging": false,
+          "short": false,
+          "sacn": false,
+          "rdm": true
+        }
+      ]
+    }
+  ],
+  "fixtures": [
+    {
+      "ip": "192.0.2.20",
+      "universe": 0,
+      "uid": "7FF0:00000001",
+      "manufacturer": "Example",
+      "model": "Profile",
+      "modelId": 100,
+      "softwareVersionId": 1,
+      "productCategory": 258,
+      "subDevices": 0,
+      "label": "Practice 1",
+      "startAddress": 1,
+      "footprint": 65,
+      "personality": 2,
+      "personalityCount": 2,
+      "sensors": 1,
+      "readings": [
+        {
+          "number": 0,
+          "description": "LED engine",
+          "type": 0,
+          "unit": 1,
+          "prefix": 1,
+          "min": -400,
+          "max": 1250,
+          "normalMin": 0,
+          "normalMax": 700,
+          "recordSupport": 2,
+          "value": 523,
+          "lowest": 222,
+          "highest": 551
+        }
+      ]
+    },
+    {
+      "ip": "192.0.2.20",
+      "universe": 1,
+      "uid": "7FF0:00000002",
+      "manufacturer": "Example",
+      "model": "Pixel bar",
+      "modelId": 101,
+      "softwareVersionId": 1,
+      "productCategory": 257,
+      "subDevices": 0,
+      "label": "Practice 2",
+      "startAddress": 1,
+      "footprint": 89,
+      "personality": 2,
+      "personalityCount": 2
+    }
+  ],
+  "brokers": [
+    {
+      "name": "Practice broker",
+      "host": "practice.local",
+      "port": 8888,
+      "scope": "default",
+      "addresses": [
+        "192.0.2.21"
+      ],
+      "cid": "00112233445546778899AABBCCDDEEFF",
+      "uid": "7FF0:00000003",
+      "clients": [
+        {
+          "cid": "00112233445546778899AABBCCDDEEF1",
+          "uid": "7FF0:00000004",
+          "role": "device",
+          "bindingCid": "00000000000000000000000000000000",
+          "label": "Practice gateway",
+          "endpointChange": 3,
+          "endpoints": [
+            {
+              "number": 5,
+              "type": "physical",
+              "endpointMode": "output",
+              "endpointLabel": "Practice output",
+              "rdmEnabled": true,
+              "dmxUniverse": 0,
+              "discoveryState": "idle",
+              "deviceCount": 1,
+              "responderChange": 2,
+              "responders": [
+                {
+                  "uid": "7FF0:00000005",
+                  "model": "Practice wash",
+                  "modelId": 102,
+                  "softwareVersionId": 1,
+                  "productCategory": 257,
+                  "subDevices": 0,
+                  "personality": 1,
+                  "personalityCount": 1,
+                  "label": "Practice wash",
+                  "startAddress": 20,
+                  "footprint": 8
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "warnings": [
+    "Simulated inventory. No devices were queried."
+  ]
+}

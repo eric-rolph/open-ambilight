@@ -51,7 +51,7 @@ jobs:
 
       - name: Rehearse protocol adapters and synchronized Nightfall cues offline
         run: |
-          for suite in console_session console_input console_merge dmx_transport dmx_usb_pro studio_dmx studio_routes show_control rig_discovery rdm_manage rdmnet_manage idn_monitor idn_preview strip_protocols gobo_slot_plan tracking_plan production_direction ai_tracking_check interaction_max touchdesigner_level video_plan signal_plan shared_gpu studio_assets; do
+          for suite in console_session console_input console_merge dmx_transport dmx_usb_pro studio_dmx studio_routes show_control rig_discovery rdm_manage rdmnet_manage idn_monitor idn_preview clock_send strip_protocols gobo_slot_plan tracking_plan production_direction ai_tracking_check interaction_max touchdesigner_level video_plan signal_plan shared_gpu studio_assets; do
             python3 -m unittest discover -s tests -p "test_${suite}.py"
           done
           python3 scripts/smoke_standby.py

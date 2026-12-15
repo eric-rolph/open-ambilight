@@ -10,9 +10,10 @@ ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 PACKAGE = DIST / "Open-Ambilight-Operator.zip"
 TOOLS = """operator_view studio_assets rig_discovery rdm_manage rdmnet_manage
-           console_session console_input console_stream show_protocols idn_monitor idn_preview"""
+           console_session console_input console_stream show_protocols idn_monitor idn_preview clock_send"""
 GUIDES = """rig-discovery rdm-management console-session console-input idn-preview equipment-qualification
-            automatic-standby independent-player control-coverage gdtf-breaks gdtf-planning"""
+            automatic-standby independent-player control-coverage gdtf-breaks gdtf-planning
+            ofl-archives mvr-interoperability profile-exchange ilda idn-monitor timecode-studio midi-input"""
 SHELL = """index.html follow.html classic.html walls.html reference-review.html studio.svg manifest.json
            favicon.svg icons.svg assets/favicon.svg studio-precache.js sw.js Apache-2.0.txt
            third-party-notices.txt Open-Ambilight-Player.zip"""
@@ -27,13 +28,18 @@ Only the static viewer starts. It uses the same browser storage as a local Studi
 at this address. Save any work before opening the sample.
 
 Practice without equipment
-  1. On the Protocols tab choose Inspect inventory and open practice.json.
+  1. On the Protocols tab choose RDM practice, or inspect practice.json.
   2. Expand Prepare an RDM change. Select a fixture, edit its label and save
      a draft. For a command-line review see docs/rdm-management.md. Simulated
      inventories cannot be commissioned.
   3. Under Console feedback try either example. See docs/console-session.md.
   4. Switch to Laser cues and choose View sample. Save and reopen a capture.
      For the optional read-only monitor see docs/idn-preview.md.
+  5. Try Timecode Studio for clock handoff. See docs/timecode-studio.md.
+     clock_send.py inspects only unless explicitly instructed to send.
+     Sending timecode can trigger equipment. Keep rehearsals isolated.
+  6. Choose Fixture profiles for GDTF and OFL, or Laser artwork for offline
+     ILDA exchange. See docs/profile-exchange.md and docs/ilda.md.
 
 Limits
   This kit includes selected helpers, not the full local bridge or source tree.
@@ -50,6 +56,8 @@ Full source, test suites and guides
 
 
 def bundle():
+    if demo() != json.loads((ROOT / "src/studio/practiceInventory.json").read_text(encoding="utf-8")):
+        raise ValueError("Update the Studio practice inventory to match rig_discovery.demo()")
     assets = json.loads((DIST / "studio-precache.js").read_text(encoding="utf-8")
                         .split("=", 1)[1].strip().removesuffix(";"))
     files = {"dist/" + name for name in SHELL.split()}

@@ -9,6 +9,7 @@ import { download, esc, icon, btn } from './ui';
 import { checkClocks, cueMidi, inspectInventory, mvrAddresses } from './protocolCheck';
 import { isLauncher } from './audio';
 import { mountRdmDraft } from './rdmDraftPanel';
+import practiceInventory from './practiceInventory.json';
 
 const docs = 'https://github.com/eric-rolph/open-ambilight/blob/main/docs/';
 const action = (id: string, label: string) =>
@@ -17,6 +18,12 @@ export function protocolTools(show: Show, plan?: RoutePlan) {
   const clock = getClock(show);
   return `<div class="cv-work">
   <div class="cv-heading"><h3>${icon('Activity', 16)} Protocol checks</h3><span>Offline · ${show.fixtures.length} fixtures</span></div>
+  <div class="cv-launch">
+    <button type="button" id="cv-practice">${icon('Radio',16)}<strong>RDM practice</strong><small>Try a simulated patch</small></button>
+    <button type="button" data-act="sync">${icon('Activity')}<strong>Timecode Studio</strong><small>LTC · MTC · ArtTimeCode</small></button>
+    <button type="button" data-act="profiles">${icon('Settings2')}<strong>Fixture profiles</strong><small>GDTF · OFL</small></button>
+    <button type="button" data-act="projection">${icon('Scan')}<strong>Laser artwork</strong><small>Review ILDA frames</small></button>
+  </div>
   <div class="cv-actions">
     ${btn('routes', 'Cable', 'Universe routing', 'Universe routing', 'box')}
     ${action('inventory', 'Inspect inventory')}
@@ -36,7 +43,7 @@ export function protocolTools(show: Show, plan?: RoutePlan) {
     </div>
     <small>Directed GO messages at cue times. Review the file offline before loading it into a sequencer. It can trigger equipment.</small>
     <div class="cv-actions">${isLauncher() ? action('monitor', 'Read monitor') + '<a href="http://127.0.0.1:5199/" target="_blank" rel="noopener">Open OSC &amp; PSN ↗</a>' : '<a href="' + docs + 'show-control.md" target="_blank" rel="noopener">Local OSC &amp; PSN setup ↗</a>'}
-    ${btn('projection', 'Scan', 'Laser artwork', 'Laser artwork', 'box')}${btn('profiles', 'Settings2', 'Fixture profiles', 'Fixture profiles', 'box')}</div>
+    </div>
     <div class="cv-actions">
       ${action('sequence', 'Compare sequence · Lua')}
       ${action('feedback', 'Read OSC snapshot')}
@@ -112,13 +119,17 @@ export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
     feedback = true;
     el('infile').click();
   };
-  el('infile').onchange = async () => {
-    const file = el('infile').files?.[0];
-    el('infile').value = '';
-    if (!file) return;
+  el('infile').onchange = () => {
+    const file=el('infile').files?.[0];
+    el('infile').value='';
+    if(file) void inspect(file,feedback,worksheet);
+  };
+  el('practice').onclick=()=>{
+    void inspect(new File([JSON.stringify(practiceInventory)],'practice.json'),false,false,true);
+  };
+  async function inspect(file:File,desk:boolean,sheet:boolean,practice=false) {
     const current = ++generation;
     try {
-      const desk = feedback, sheet = worksheet;
       const mvr = !sheet && !desk && /\.mvr$/i.test(file.name);
       if (sheet && file.size > 32 * 1024 * 1024) throw Error('Equipment records are limited to 32 MiB.');
       if (!sheet && file.size > (mvr ? 128 : 8) * 1024 * 1024)
@@ -162,6 +173,12 @@ export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
       filter.oninput = render;
       render();
       if (inventory) mountRdmDraft(output, JSON.parse(inventory), docs);
+      if(practice) {
+        const draft=output.querySelector<HTMLDetailsElement>('.rdm-draft');
+        if(draft) draft.open=true;
+        output.scrollIntoView({block:'nearest'});
+        output.querySelector<HTMLSelectElement>('#rdm-target')?.focus({preventScroll:true});
+      }
     } catch (e) {
       if (current === generation) fail(e);
     }

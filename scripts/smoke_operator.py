@@ -26,6 +26,13 @@ def verify(root):
     for name in TOOLS.split():
         if name not in ("studio_assets", "console_stream", "show_protocols"):
             run(name, "--help")
+    clock = dict(version=1,protocol="artnet",source="127.0.0.2",bind="127.0.0.3",rate="29.97df",
+                 stream=7,start="00:01:00;02")
+    (root / "test-clock.json").write_text(json.dumps(clock),encoding="utf-8")
+    assert b"No network access" in run("clock_send","test-clock.json","--frames","10")
+    assert b"No MIDI access" in run("clock_send","test-clock.json","--frames","10",
+                                     "--midi-port","Test only","--device","14")
+    assert len(json.loads(run("idn_monitor","--check","--services"))["serviceMap"]["services"])==2
     for name, target in [
         ("rdm_manage", ["--uid", "7FF0:00000001"]),
         ("rdmnet_manage", ["--device-cid", "00112233445546778899AABBCCDDEEF1", "--endpoint", "5",

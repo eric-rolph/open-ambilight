@@ -109,7 +109,7 @@ export function mountIldReview(host: HTMLElement, sequence: IldSequence) {
       f.flattened ? '3D' : '2D',
       f.format < 2 ? 'Indexed' : 'True color',
       f.section[24] * 256 + f.section[25] + ' points',
-      f.strokes.length + ' XY strokes',
+      f.strokes.length + (f.strokes.length === 1 ? ' XY stroke' : ' XY strokes'),
       f.unknownColors ? 'Missing palette entries shown in mint' : '',
       f.isolated ? f.isolated + ' isolated points outside the outline' : '',
     ]
@@ -153,6 +153,7 @@ export function mountIldReview(host: HTMLElement, sequence: IldSequence) {
     pause();
     draw(select.selectedIndex);
   };
+  select.onfocus = pause;
   plane.onchange = () => {
     pause();
     const i = strokes.selectedIndex;
@@ -188,12 +189,14 @@ export function mountIldReview(host: HTMLElement, sequence: IldSequence) {
     }
   };
   box.hidden = false;
+  q('apply').disabled = true;
   draw(0);
   return {
     selected,
     close() {
       pause();
       box.hidden = true;
+      q('apply').disabled = false;
       ctx.clearRect(0, 0, 840, 840);
       step.onclick = scrub.oninput = plane.onchange = null;
     },

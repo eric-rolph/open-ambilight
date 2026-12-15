@@ -62,6 +62,12 @@
   & .cv-work details {border-top:var(--cv-border);margin-top:11px;padding-top:9px;}
   & .cv-work summary {cursor:pointer;color:#ccd3ec;font-size:12px;}
   & .cv-actions {display:flex;flex-wrap:wrap;align-items:end;gap:7px;margin:11px 0;}
+  & .cv-launch {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:7px;margin-top:12px;}
+  & .cv-launch button {display:grid;align-items:center;justify-content:start;text-align:left;grid-template-columns:18px minmax(0,1fr);gap:4px 8px;background:#171b28;border:1px solid #3e455e;height:auto;padding:11px;white-space:normal;}
+  & .cv-launch button:is(:hover,:focus-visible) {border-color:#8ed4d1;background:#212c39;}
+  & .cv-launch button svg {color:#93e8db;}
+  & .cv-launch button small {grid-column:2;font-size:11px;}
+  & .cv-launch button strong {font-weight:550;font-size:12px;}
   & .cv-actions input {display:block;width:94px;max-width:100%;height:32px;}
   & .cv-actions input[hidden] {display:none;}
   & .cv-actions label {font-size:11px;color:#bbc4dd;}

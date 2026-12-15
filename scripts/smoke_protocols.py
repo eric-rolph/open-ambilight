@@ -112,6 +112,9 @@ def inspect(p):
     q("#cv-infile").set_input_files(payload(idn_monitor.check()))
     expect(result).to_contain_text("IDN-Hello identification only")
     expect(result).to_contain_text("Rehearsal")
+    q("#cv-infile").set_input_files(payload(idn_monitor.check(services=True)))
+    expect(result).to_contain_text("Service 9 · Side")
+    expect(result).to_contain_text("Relay 4 · Remote")
     q("#cv-content [data-act=routes]").click()
     q(".ur-root input[type=file]").set_input_files(payload(plan))
     expect(q("#ur-enabled")).to_be_checked()
@@ -156,7 +159,36 @@ def inspect(p):
     assert artwork[:8] == b"ILDA\0\0\0\5"
     q("#pj-ildfile").set_input_files({"name": "trace.ild", "mimeType": "application/octet-stream", "buffer": artwork})
     expect(q("#pj-ildpreview")).to_be_visible()
+    expect(q("#pj-apply")).to_be_disabled()
+    with p.expect_download() as saved:
+        q("#pj-original").click()
+    assert saved.value.path().read_bytes()==artwork
+    with p.expect_download() as saved:
+        q("#pj-cut").click()
+    assert saved.value.path().read_bytes()==artwork
+    q("[data-pj=ildcancel]").click()
+    # Three synthetic color frames. Verify scrub and range export on the real editor.
+    blocks = []
+    for i in range(3):
+        block = bytearray(artwork[:-32])
+        block[27], block[29] = i, 3
+        block[45:48] = bytes([0, 240, 100+i])
+        blocks.append(block)
+    sequence=b"".join(blocks)+artwork[-32:]
+    q("#pj-ildfile").set_input_files({"name":"sequence.ild","mimeType":"application/octet-stream","buffer":sequence})
+    expect(q("#pj-counter")).to_contain_text("1 / 3")
+    q("#pj-ildframe").select_option("1")
+    expect(q("#pj-counter")).to_contain_text("2 / 3")
+    q("#pj-from").fill("2")
+    with p.expect_download() as saved:
+        q("#pj-cut").click()
+    out=saved.value.path().read_bytes()
+    assert out[27]==0 and out[29]==2 and out[45:48]==bytes([0,240,101])
+    assert out[len(block)+47]==102
+    if args.output:
+        q("#dialog").screenshot(path=args.output/"ILDA-review.png")
     q("[data-pj=ilduse]").click()
+    expect(q("#pj-apply")).to_be_enabled()
     q("[data-pj=undo]").click()
     p.keyboard.press("Escape")
     q("button.project").click()

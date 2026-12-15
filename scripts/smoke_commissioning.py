@@ -68,7 +68,14 @@ def check(page, local):
     for index, helper in [(0,"rdm_manage.py"),(2,"rdmnet_manage.py")]:
         q("#rdm-target").select_option(index=index)
         if index:
-            expect(q("#rdm-field")).to_be_disabled()
+            expect(q("#rdm-field")).to_be_enabled()
+            q("#rdm-field").select_option("startAddress")
+            q("#rdm-next").fill("99")
+            with page.expect_download() as move:
+                q("#rdm-export").click()
+            readback = subprocess.check_output([sys.executable,str(scripts / helper),"review",str(move.value.path())])
+            assert json.loads(readback)["draft"]["change"] == {"startAddress":99}
+            q("#rdm-field").select_option("label")
         q("#rdm-next").fill("Touring rear")
         for width in [390, 768, 1440]:
             viewport(width)
@@ -81,6 +88,10 @@ def check(page, local):
         reviewed = json.loads(content)
         assert reviewed["draft"]["simulated"]
         assert reviewed["draft"]["change"] == {"label":"Touring rear"}
+    q("#cv-practice").click()
+    expect(q("#rdm-target")).to_be_visible()
+    expect(q("#cv-results")).to_contain_text("Simulation")
+    viewport(390)
     q("[data-cv=lasers]").click()
     q("#idn-example").click()
     expect(q("#idn-info")).to_contain_text("361 samples")
