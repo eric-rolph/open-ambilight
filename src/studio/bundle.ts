@@ -29,6 +29,8 @@ import {
 import type { Show } from './model';
 import { buildPatch } from './patch';
 import { exportOtio, importOtio } from './otio';
+import { exportReaper } from './reaperExchange';
+import { exportSvgPlot } from './svgPlot';
 import { lyricLrc } from './lyricImport';
 
 export {
@@ -234,6 +236,22 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
     'Individual timing bypasses group delays and stagger. Start and end percentages use the assigned part window or the base fade. A family can affect multiple windows.',
     'Delay is measured from GO and includes the part offset. Hold snaps at the end. Chase times use project BPM. An initial GO with no prior step has no incoming fade.',
   );
+  // Keep optional exchange copies last so an oversized worksheet or
+  // incompatible marker title cannot prevent recovery of the master.
+  function optional(path: string, build: () => Uint8Array, note: string) {
+    try {
+      const bytes = build();
+      if (expanded + bytes.length > 127 * 1024 * 1024) throw Error('Insufficient package space.');
+      add(path,bytes);
+      notes.push(path + ' · ' + note);
+    } catch(e) {
+      notes.push('Omitted ' + path + '. ' + (e instanceof Error ? e.message : 'Export separately.'));
+    }
+  }
+  if (show.fixtures.length) optional('lighting/plan.svg', () => strToU8(exportSvgPlot(show)),
+    'Editable ground plan. Keep the frame and fixture groups intact when moving fixtures.');
+  optional('music/cues.rpp', () => exportReaper(show),
+    'REAPER cue markers from zero at project tempo. This copy has no tracks or audio.');
   notes.push('Files', '', ...Object.keys(entries).sort(), '');
   add('README.txt', notes.join('\r\n'));
   const archive = zipSync(entries, { level: 3 });

@@ -10,6 +10,8 @@ import {
   type BundleKind,
   type ProductionBundle,
 } from '../bundle';
+import { exportReaper } from '../reaperExchange';
+import { exportSvgPlot } from '../svgPlot';
 import { createSetItem, emptySet, parseSet, serializeSet } from '../setlist';
 import { makeFigure } from '../figures';
 import { type Show, validateShow } from '../model';
@@ -98,6 +100,8 @@ describe('portable production modules', () => {
     expect(importBundle(createShow('blank'), await readBundle(new Blob([bytes])))).toEqual(s);
     expect(JSON.parse(strFromU8(files['show.json']))).toEqual(s);
     expect(strFromU8(files['README.txt'])).toContain('effects/markers.mid');
+    expect(strFromU8(files['lighting/plan.svg'])).toEqual(exportSvgPlot(s));
+    expect(files['music/cues.rpp']).toEqual(exportReaper(s));
     expect(strFromU8(files['README.txt'])).toContain('confirm rights to the plot');
     for (const key of ['rig', 'power', 'set', 'effects', 'cues'])
       expect(parseBundle(strFromU8(files['modules/' + key + '.json'])).kind).toBe(key);
