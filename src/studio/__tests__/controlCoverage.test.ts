@@ -43,6 +43,8 @@ describe('Laser rehearsal report', () => {
     expect(brief).toContain('First fan');
     expect(brief).toContain('Generic');
     expect(brief).toContain('visual only');
+    expect(brief).toContain('No native MA-Net3 or Eos session');
+    expect(brief).toContain('https://www.etcconnect.com/IP/');
     expect(s).toEqual(original);
   });
   it('reports over-budget windows and neutralizes embedded line breaks in clip labels', () => {

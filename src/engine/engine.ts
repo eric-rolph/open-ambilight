@@ -105,7 +105,7 @@ export const SCENE_METADATA: SceneMeta[] = [
     name: 'Wormhole Portal Teleportation',
     category: 'cosmic-physics',
     defaultDuration: 22,
-    description: 'Aperture-style blue and orange portals with high-velocity light packets teleporting across space.',
+    description: 'Bright pulses jump between blue and orange portals.',
     badge: 'Physics',
   },
   {
@@ -158,10 +158,10 @@ export const SCENE_METADATA: SceneMeta[] = [
   },
   {
     id: 'kitt_scanner',
-    name: 'Rainbow KITT Scanner',
+    name: 'Rainbow sweep',
     category: 'arcade-action',
     defaultDuration: 18,
-    description: 'Knight Rider style cyclon scanner with rainbow chromatic trails and turnaround afterburner flares.',
+    description: 'A moving light leaves a rainbow trail and flares each time it changes direction.',
     badge: 'Retro',
   },
   {
@@ -1093,7 +1093,7 @@ export class AnimationEngine {
     return pixels;
   }
 
-  // --- 20. Rainbow KITT Scanner ---
+  // --- 20. Rainbow sweep ---
   private renderKittScanner(t: number): RGB[] {
     const n = this.numLeds;
     const pixels: RGB[] = Array.from({ length: n }, () => [0, 0, 0]);

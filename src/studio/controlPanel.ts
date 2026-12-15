@@ -73,7 +73,7 @@ function protocolView(show:Show,plan?:RoutePlan) {
     <div class="cv-protocols">${protocols.map(([name,state,detail])=>`<div>
       <strong>${name}</strong><b class="${['Missing','Visual only','Partial','External'].includes(state)?'cv-gap':''}">${state}</b>
       <span>${detail}</span></div>`).join('')}</div>
-    <div class="cv-foot"><a href="${controlNotes}" target="_blank" rel="noopener">Protocol guides ↗</a></div>`;
+    <div class="cv-foot"><a href="${controlNotes}" target="_blank" rel="noopener">Protocol guides ↗</a><a href="https://www.etcconnect.com/IP/" target="_blank" rel="noopener noreferrer">ETC trademark and patent info ↗</a></div>`;
 }
 
 export function openControlPanel(show:Show, initial?:string,plan?:RoutePlan) {

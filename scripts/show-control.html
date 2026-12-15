@@ -86,8 +86,8 @@
             <select id="preset">
               <option value="custom">Custom OSC</option>
               <option value="level">Studio preview level</option>
-              <option value="eos">ETC Eos · Ping</option>
-              <option value="ma">grandMA3 · Fader</option>
+              <option value="eos">OSC ping · ETC Eos console</option>
+              <option value="ma">OSC fader · grandMA3 console</option>
               <option value="psn">PSN · Tracker pair</option>
             </select>
           </label>
@@ -114,7 +114,8 @@ python scripts/show_control.py --osc-listen 9000 --allow-osc 127.0.0.1 9000 --ps
             Use a type tag and matching JSON item for each OSC argument. Use <code>i</code> for integer,
             <code>f</code> for float and <code>s</code> for text. Use <code>[]</code> for no arguments.
             Addresses and prefixes are case-sensitive. Desk examples use OSC over UDP. They do not establish a
-            console session.
+            console session. Examples are independently implemented. No vendor endorsement is claimed.
+            ETC trademark and patent info · etcconnect.com/IP
           </p>
           <p>
             Every send requires preview and confirmation. UDP submission cannot verify reception. OSCQuery

@@ -16,7 +16,7 @@ export const protocols = [
   ['MIDI / MSC', 'In / file', 'Notes and CC input. Addressed lighting GO, STOP and RESUME in preview. Export sequenced GO messages as a MIDI file. No macro execution.'],
   ['LTC / MTC / ArtTimeCode', 'Partial', 'LTC chase and WAV export, MTC locate and forward chase. Independent player receives ArtTimeCode. Clock tests run in memory. No venue clock guarantee.'],
   ['OSC / PosiStageNet', 'In / out', 'Local monitor with explicit OSC and PSN destinations, read-only OSCQuery and position preview. Followspot uses separate OSC paths. Incoming trackers cannot move fixtures.'],
-  ['MA-Net3 / ETC Eos', 'External', 'Desk handoff via OSC, MIDI and lighting protocols. No native session membership, shared programmer, control ownership or console failover.'],
+  ['External consoles', 'External', 'OSC examples for grandMA3 and ETC Eos consoles. No native MA-Net3 or Eos session, shared programmer, control ownership or console failover.'],
   ['GDTF / OFL / MVR', 'Files', 'Review individual OFL modes, explicit GDTF breaks and MVR addresses. Linked MVR mode import requires one break. No automatic equipment verification.'],
   ['Pixels and serial', 'Output', 'Strip paths include WLED, DDP via the bridge, Adalight and TPM2. Strip conversion loses individual moving-head parameters.'],
   ['ILDA / IDN', 'Partial', 'Exchange schematic ILDA artwork and inspect IDN-Hello identity. Stage effects are visual only. No IDN-RT stream, FB4 session, projector DAC or safety monitoring.'],
@@ -86,6 +86,8 @@ export function coverageText(report:Coverage) {
     ...patch.groups.map(g =>
       `${g.basis}   ${line(g.name)}   first fixture #${g.first}   ${g.count} fixtures, ${g.muted} muted   ${g.slots} slots, ${g.fixed} fixed, ${g.off} off   ${g.controls.join(', ') || 'No variable controls'}${g.note ? '\n    '+g.note : ''}`),
     '', 'Protocol support across Studio and local tools',
-    ...protocols.map(p=>p.join('   ')), '', 'References and scope', controlNotes, '',
+    ...protocols.map(p=>p.join('   ')), '', 'References and scope', controlNotes,
+    'Independent project. No vendor endorsement or certification is claimed.',
+    'ETC trademark and patent info · https://www.etcconnect.com/IP/', '',
   ].join('\n');
 }

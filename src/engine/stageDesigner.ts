@@ -77,7 +77,7 @@ export function createStagePreset(presetKey: string): StageFixture[] {
 
   if (presetKey === 'smart_living_room') {
     return [
-      mk(1, 'TV Ambilight Arch', 'arch', 'center', 48, 0.5, 0.44, 0.46, 0.22, 0, 'primary', 0, 1),
+      mk(1, 'TV backlight arch', 'arch', 'center', 48, 0.5, 0.44, 0.46, 0.22, 0, 'primary', 0, 1),
       mk(2, 'Ceiling Cove Strip', 'strip', 'truss', 36, 0.5, 0.14, 0.82, 0.04, 0, 'wled', 0, 1),
       mk(3, 'Govee Floor Lamp L', 'spot', 'wings', 12, 0.13, 0.68, 0.08, 0.24, 0, 'govee', 0, 1),
       mk(4, 'LIFX Floor Lamp R', 'spot', 'wings', 12, 0.87, 0.68, 0.08, 0.24, 0, 'lifx', 0, 1),
