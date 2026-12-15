@@ -7,6 +7,7 @@ import { inspectMvr } from '../mvrScene';
 import { createShow, fixture } from '../presets';
 import { createPiece, maxTriangles } from '../scenic';
 import { writeGLB } from '../scenicGltf';
+import { readTourFile, serializeTransfer, loadTransfer } from '../tourData';
 
 const scene = 'GeneralSceneDescription.xml';
 const venue = { width: 20, height: 10, depth: 12 };
@@ -45,6 +46,17 @@ function localShow() {
 }
 
 describe('MVR scene review', () => {
+  it('carries the same scene through an alternate-rig transfer and its saved map', async () => {
+    const original = localShow();
+    const data = archive();
+    const file = { name: 'venue.mvr', size: data.length, arrayBuffer: async () => data.buffer } as File;
+    const transfer = await readTourFile(original, file);
+    expect(transfer.destination.set).toHaveLength(2);
+    const saved = loadTransfer(original, JSON.parse(serializeTransfer(original, transfer)));
+    expect(saved.destination.set).toEqual(transfer.destination.set);
+    expect(original.fixtures[0].id).toBe('local');
+  });
+
   it('matches non-RFC plot UUIDs regardless of case without dropping cue programming', async () => {
     const id = '00000000-2900-0000-1B20-0000000000AF';
     const show = localShow();

@@ -1,0 +1,190 @@
+import type { Fixture, Venue } from './model';
+import { origin, triangles, type Point3, type SetPiece } from './scenic';
+
+type View = 'plan' | 'front' | 'iso';
+type Face = { a: Point3; b: Point3; c: Point3; depth: number; area: number; fill: string };
+
+// Orthographic projected metres, down the page, then toward the viewer.
+function project(view: View, x: number, y: number, z: number): Point3 {
+  if (view === 'plan') return [x, -z, y];
+  if (view === 'front') return [x, -y, -z];
+  const cos = Math.sqrt(3) / 2;
+  const across = cos * x + 0.5 * z,
+    toward = 0.5 * x - cos * z;
+  return [across, 0.5 * toward - cos * y, cos * toward + 0.5 * y];
+}
+
+/** Review the selected geometry without changing scene cameras or patch state. */
+export function drawMvr(
+  canvas: HTMLCanvasElement,
+  venue: Venue,
+  set: SetPiece[],
+  fixtures: Fixture[],
+  view: View,
+  prior?: Fixture[],
+): void {
+  const width = canvas.clientWidth,
+    height = canvas.clientHeight;
+  if (!width || !height) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+  ctx.fillStyle = '#10131d';
+  ctx.fillRect(0, 0, width, height);
+
+  const { width: w, height: h, depth: d } = venue;
+  let minX = Infinity,
+    maxX = -Infinity,
+    minY = Infinity,
+    maxY = -Infinity;
+  function include(x: number, y: number, z: number) {
+    const p = project(view, x, y, z);
+    minX = Math.min(minX, p[0]);
+    maxX = Math.max(maxX, p[0]);
+    minY = Math.min(minY, p[1]);
+    maxY = Math.max(maxY, p[1]);
+    return p;
+  }
+  // Frame the actual plot in 3D. Empty overhead space is useful only in elevation.
+  for (const x of [0, w])
+    for (const y of view === 'front' ? [0, h] : [0]) for (const z of [0, d]) include(x, y, z);
+  const byId = new Map(fixtures.map((f) => [f.id, f]));
+  const centers = fixtures.map((f) => include(f.x * w, (1 - f.y) * h, f.depth * d));
+  const faces: Face[] = [];
+  for (const piece of set) {
+    const center = origin(piece, venue, byId);
+    if (!center) continue;
+    const rgb = parseInt(piece.color.slice(1), 16);
+    const shades: string[] = [];
+    triangles(piece, center, (pa, pb, pc, tint) => {
+      const a = include(...pa),
+        b = include(...pb),
+        c = include(...pc);
+      const x = b[0] - a[0],
+        y = b[1] - a[1],
+        z = b[2] - a[2];
+      const u = c[0] - a[0],
+        v = c[1] - a[1],
+        r = c[2] - a[2];
+      const nx = y * r - z * v,
+        ny = z * u - x * r,
+        nz = x * v - y * u;
+      if (nz === 0) return;
+      // Two-sided shading also preserves open surfaces from CAD exports.
+      const light = Math.abs(0.38 * nx + 0.52 * ny - 0.76 * nz) / Math.hypot(nx, ny, nz);
+      const tone = Math.round(20 * tint * (0.44 + 0.57 * light));
+      const channel = (byte: number) => Math.round(((byte & 255) * tone) / 20);
+      const fill = (shades[tone] ??=
+        'rgb(' + channel(rgb >> 16) + ',' + channel(rgb >> 8) + ',' + channel(rgb) + ')');
+      faces.push({ a, b, c, depth: a[2] + b[2] + c[2], area: Math.abs(nz) / 2, fill });
+    });
+  }
+
+  const front = view === 'front';
+  const left = front ? 43 : 13,
+    right = 13,
+    pad = front ? 14 : 22;
+  const scale = Math.max(
+    0.001,
+    Math.min((width - left - right) / (maxX - minX), (height - 2 * pad) / (maxY - minY)),
+  );
+  const ox = (width + left - right - scale * (minX + maxX)) / 2;
+  const oy = (height - scale * (minY + maxY)) / 2;
+  const sx = (p: Point3) => ox + p[0] * scale,
+    sy = (p: Point3) => oy + p[1] * scale;
+  const span = front ? h : d;
+  const grid = (x: number, t: number) => (front ? project(view, x, t, 0) : project(view, x, 0, t));
+  const line = (a: Point3, b: Point3) => {
+    ctx.moveTo(sx(a), sy(a));
+    ctx.lineTo(sx(b), sy(b));
+  };
+  // Pick a 1/2/5 metre interval with readable spacing on small screens.
+  const unit = Math.max(1, 12 / scale);
+  const decade = 10 ** Math.floor(Math.log10(unit));
+  const step = decade * (unit <= decade ? 1 : unit <= 2 * decade ? 2 : unit <= 5 * decade ? 5 : 10);
+  ctx.beginPath();
+  for (let x = step; x < w; x += step) line(grid(x, 0), grid(x, span));
+  for (let t = step; t < span; t += step) line(grid(0, t), grid(w, t));
+  ctx.lineWidth = 0.7;
+  ctx.strokeStyle = '#273045';
+  ctx.stroke();
+  ctx.beginPath();
+  line(grid(0, 0), grid(0, span));
+  line(grid(0, span), grid(w, span));
+  line(grid(w, span), grid(w, 0));
+  ctx.strokeStyle = '#64738d';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  faces.sort((a, b) => a.depth - b.depth);
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 0.55;
+  ctx.strokeStyle = '#becce932';
+  for (const f of faces) {
+    ctx.beginPath();
+    line(f.a, f.b);
+    ctx.lineTo(sx(f.c), sy(f.c));
+    ctx.closePath();
+    ctx.fillStyle = f.fill;
+    ctx.fill();
+    if (f.area * scale * scale >= 2) ctx.stroke();
+  }
+  ctx.beginPath();
+  line(grid(0, 0), grid(w, 0));
+  ctx.strokeStyle = '#97a9c7';
+  ctx.lineWidth = 1.15;
+  ctx.stroke();
+
+  // Plot centres over the models, including hidden fixtures. Batch paths
+  // to keep a dense patch legible without one stroke per instrument.
+  const radius = Math.max(
+    1.05,
+    Math.min(3, Math.sqrt((width * height) / Math.max(1, centers.length)) * 0.105),
+  );
+  ctx.strokeStyle = '#071725';
+  ctx.fillStyle = '#72f9ed';
+  ctx.lineWidth = Math.min(2, radius * 0.85);
+  for (let i = 0; i < centers.length; i += 256) {
+    ctx.beginPath();
+    for (let j = i; j < Math.min(i + 256, centers.length); j++) {
+      const x = sx(centers[j]),
+        y = sy(centers[j]);
+      ctx.moveTo(x + radius, y);
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+    ctx.fill();
+  }
+
+  if (prior) {
+    ctx.strokeStyle = '#ffc784';
+    ctx.lineWidth = 1.75;
+    ctx.beginPath();
+    fixtures.forEach((f, i) => {
+      const before = prior[i];
+      if (f === before) return;
+      const p = centers[i];
+      line(project(view, before.x * w, (1 - before.y) * h, before.depth * d), p);
+      ctx.moveTo(sx(p) + radius + 3, sy(p));
+      ctx.arc(sx(p), sy(p), radius + 3, 0, Math.PI * 2);
+    });
+    ctx.stroke();
+  }
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.fillStyle = '#adbbd4';
+  ctx.textBaseline = 'middle';
+  if (front) {
+    ctx.textAlign = 'right';
+    for (const level of [0, h]) {
+      const p = grid(0, level);
+      ctx.fillText(+level.toFixed(2) + ' m', sx(p) - 6, sy(p), left - 8);
+    }
+  } else {
+    ctx.textAlign = 'center';
+    if (view === 'plan') ctx.fillText('Upstage', sx(grid(w / 2, d)), sy(grid(w / 2, d)) - 11);
+    ctx.fillText('Front', sx(grid(w / 2, 0)), sy(grid(w / 2, 0)) + 13);
+  }
+}

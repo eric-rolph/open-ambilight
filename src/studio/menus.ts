@@ -17,11 +17,11 @@ export { project } from './showMenu';
 export function files() {
   open(
     'Show paperwork',
-    `<h3>Fixture exchange</h3><p>Import replaces the rig. You can undo it. MVR checks fixture modes, transforms and addresses first. Review embedded GDTF profiles before use. The editor loads fixtures only.</p>
+    `<h3>Fixture exchange</h3><p>Preview an MVR before importing. Check fixture modes, transforms and addresses before enabling imported profiles. CSV replaces the rig.</p>
     ${item('packages', 'FolderOpen', 'Production exchange', 'Modules, ZIP, CSV, MIDI markers and WebVTT')}
     ${item('buildSet', 'Box', 'Set designer', 'Import or export OBJ, DXF and GLB')}
     ${item('profiles', 'Settings2', 'Fixture profiles', 'Import GDTF, Open Fixture Library JSON or a custom channel map')}
-    ${item('importMvr', 'Upload', 'Import MVR')}
+    ${item('importMvr', 'Upload', 'Import MVR', 'Choose fixtures, scenery, both or a position update')}
     ${item('reviseMvr', 'FileText', 'Update MVR plot', 'Review changes and keep the original profiles and 3D models')}
     ${item('exportMvr', 'Box', 'Export MVR', 'New fixture list without models or GDTF files')}
     ${item('importCsv', 'Table2', 'Import patch CSV', 'Use the columns in the exported sheet')}

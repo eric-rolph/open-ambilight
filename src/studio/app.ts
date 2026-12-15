@@ -149,8 +149,6 @@ import { StripOutput, stripOptions } from './strip';
 import { autoPatch, buildPatch } from './patch';
 import {
   importCsv,
-  importMvrForStudio,
-  MvrImportError,
   exportCsv,
   exportMvr,
   exportCueCsv,
@@ -1352,42 +1350,25 @@ function load(type: string, accept: string) {
       if (type === 'csv') replaceRig(importCsv(await f.text()));
       if (type === 'mvr') {
         const start = JSON.stringify(s);
-        const bytes = new Uint8Array(await f.arrayBuffer());
-        notLive();
-        if (JSON.stringify(s) !== start)
-          throw Error('The show changed while reading the MVR. Review your edits before importing again.');
-        let data;
-        try {
-          data = importMvrForStudio(bytes, s.venue);
-        } catch (error) {
-          if (!(error instanceof MvrImportError)) throw error;
-          const issues = error.issues;
-          open(
-            'Resolve MVR conflicts',
-            `<p>The current rig is unchanged. Resolve the following ${issues.length} issues in the source and import again.</p>
-          <button type="button" class="box" id="mvrDownload">Save full report</button>
-          <ol>${issues
-            .slice(0, 50)
-            .map((issue) => '<li>' + esc(issue) + '</li>')
-            .join('')}</ol>
-          ${issues.length > 50 ? '<p>Showing the first 50 conflicts.</p>' : ''}`,
-            true,
-          );
-          byId('mvrDownload').onclick = () =>
-            download('MVR conflicts.txt', issues.join('\r\n'), 'text/plain');
-          return;
+        const { openMvrImport } = await import('./mvrImportPanel');
+        function unchanged() {
+          notLive();
+          if (run || JSON.stringify(s) !== start)
+            throw Error('The show changed during review. Import the MVR again to refresh the preview.');
         }
-        notLive();
-        replaceRig(data.fixtures, data.venue);
-        mvrSource = f;
-        if (data.warnings.length)
-          open(
-            'Review imported rig',
-            data.warnings
-              .slice(0, 12)
-              .map((w) => `<p>${esc(w)}</p>`)
-              .join(''),
-          );
+        unchanged();
+        if (dialog.open) throw Error('Finish the current edit before importing the MVR.');
+        openMvrImport(f, s, (next, action) => {
+          unchanged();
+          s = history.show = validateShow(next);
+          resetScene();
+          mode = action === 'rig' ? 'patch' : 'design';
+          scene.reset();
+          scene.view = 'stage';
+          commit(true, true);
+          if (action === 'both' || action === 'rig') mvrSource = f;
+          toast(action === 'xyz' ? 'Updated matching fixture positions' : 'Imported MVR selection');
+        });
       }
     });
   file.click();
@@ -3944,7 +3925,11 @@ async function act(action: string) {
       return;
     }
     case 'duplicateFixture':
-      if (f) addFixtures([{ ...f, id: uid(), x: clamp(f.x + 0.04), name: f.name + ' copy' }], f.id);
+      if (f) {
+        const id = uid();
+        const mvr = f.mvr?.basis ? {sourceId: id, basis: [...f.mvr.basis]} : undefined;
+        addFixtures([{ ...f, id, mvr, x: clamp(f.x + 0.04), name: f.name + ' copy' }], f.id);
+      }
       return;
     case 'removeFixture':
       if (f) {

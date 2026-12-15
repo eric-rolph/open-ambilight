@@ -1,6 +1,8 @@
 import { validateBundle, exportBundle, maxJson, type ProductionBundle } from './bundleData';
 import { readBundle } from './bundle';
-import { importCsv, importMvrForStudio } from './exchange';
+import { importCsv, MvrImportError } from './exchange';
+import { readMvrFile } from './mvrReader';
+import { mvrDraft, sceneGroups } from './mvrDraft';
 import { groups, kinds, validateShow, type Show, type Fixture } from './model';
 import { createShow } from './presets';
 import { venueTemplates } from './venueStudies';
@@ -246,19 +248,20 @@ export function loadTransfer(source: Show, data: unknown): Transfer {
     notes: ['Saved map loaded. Check the destination patch and stored focus before applying.'],
   };
 }
-export async function readTourFile(source: Show, file: File): Promise<Transfer> {
+export async function readTourFile(source: Show, file: File, signal?: AbortSignal): Promise<Transfer> {
   if (file.size > 64 * 1024 * 1024) throw Error('Choose a file smaller than 64 MiB.');
   const ext = file.name.split('.').at(-1)?.toLowerCase();
   const name = file.name.replace(/\.[^.]+$/, '').slice(0, 256) || 'Visiting rig';
   if (ext === 'zip') return freshTransfer(source, unpack(await readBundle(file)));
   if (ext === 'mvr') {
-    const { fixtures, venue, warnings } = importMvrForStudio(
-      new Uint8Array(await file.arrayBuffer()),
-      source.venue,
-    );
-    return freshTransfer(source, { ...createShow('blank'), name, fixtures, venue }, [
-      'MVR imports the supported fixture layout and address subset. Review real modes, focus and scenic elements.',
-      ...warnings,
+    const study = await readMvrFile(file, source.venue, signal);
+    if (!study.rig) throw new MvrImportError(study.fixtureErrors);
+    const groups = new Set(sceneGroups(study).keys());
+    const draft = mvrDraft(createShow('blank'), study, groups.size ? 'both' : 'rig', groups);
+    return freshTransfer(source, { ...draft.next, name }, [
+      `MVR · ${draft.added} scenic objects · ${draft.drawn} of ${draft.original} triangles. Verify modes and focus.`,
+      ...study.sceneryErrors.map(note => 'Scenery · ' + note),
+      ...study.rig.warnings,
     ]);
   }
   if (file.size > maxJson) throw Error('Use a JSON or CSV file of up to 32 MiB.');

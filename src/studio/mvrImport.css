@@ -1,0 +1,246 @@
+dialog.mi-panel {
+  --plot-height: clamp(252px, 42vh, 406px);
+  --border: #393f50;
+  --hint: #adb7ce;
+  --aqua: #72f9ed;
+  width: min(1050px, 96vw);
+  max-height: 94dvh;
+  font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  & [hidden] {
+    display: none !important;
+  }
+  & section {
+    padding-bottom: 0;
+  }
+  & p {
+    margin: 0;
+    color: var(--hint);
+  }
+  & .mi-title,
+  & .mi-angles,
+  & footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  & .mi-title {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  & .mi-title > strong {
+    font-size: 15px;
+  }
+  & .mi-title span,
+  & footer span,
+  & small {
+    color: var(--hint);
+  }
+  & #mi-modes {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    background: #12141c;
+    padding: 4px;
+    border-radius: 8px;
+  }
+  & button[aria-pressed] {
+    font-size: 13px;
+    padding: 8px 5px;
+    color: #c1cade;
+  }
+  & button[aria-pressed='true'] {
+    color: var(--aqua);
+    background: #1d393f;
+    box-shadow: inset 0 0 0 1px #32717a;
+  }
+  & #mi-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  & #mi-body > p:only-child {
+    padding-bottom: 18px;
+  }
+  & #mi-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(238px, 27vw, 300px);
+    gap: 12px;
+  }
+  & #mi-drawing,
+  & #mi-list {
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: #141721;
+    min-width: 0;
+    overflow: hidden;
+  }
+  & #mi-plot {
+    display: block;
+    width: 100%;
+    height: var(--plot-height);
+  }
+  & .mi-angles {
+    height: 44px;
+    padding: 4px 8px;
+    border-top: 1px solid var(--border);
+    gap: 3px;
+  }
+  & .mi-angles span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--aqua);
+    margin-right: auto;
+    font-size: 12px;
+  }
+  & .mi-angles button {
+    padding: 5px 12px;
+  }
+  & #mi-list {
+    height: calc(var(--plot-height) + 46px);
+  }
+  & #mi-select,
+  & #mi-fixtures {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  & #mi-list .mi-title,
+  & #mi-fixtures > strong {
+    padding: 5px 12px;
+    border-bottom: 1px solid var(--border);
+    line-height: 32px;
+  }
+  & #mi-all {
+    font-size: 12px;
+    color: var(--aqua);
+  }
+  & .mi-scroll {
+    flex: 1;
+    overflow: auto;
+    scrollbar-width: thin;
+    overscroll-behavior: contain;
+  }
+  & #mi-list label,
+  & #mi-list p {
+    display: flex;
+    padding: 9px 12px;
+    gap: 10px;
+    align-items: center;
+    color: #d7deef;
+    border-bottom: 1px solid #262c3b;
+  }
+  & #mi-list label {
+    cursor: pointer;
+  }
+  & #mi-list .mi-move {
+    display: block;
+  }
+  & #mi-list .mi-move small {
+    display: block;
+    font-size: 12px;
+    color: #ffc784;
+  }
+  & #mi-list label:hover {
+    background: #252b39;
+  }
+  & #mi-list label b {
+    margin-left: auto;
+    color: var(--hint);
+  }
+  & #mi-list label small {
+    display: block;
+    font-size: 11px;
+  }
+  & #mi-list input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    flex: none;
+    accent-color: var(--aqua);
+  }
+  & #mi-select > label {
+    border-top: 1px solid var(--border);
+    border-bottom: 0;
+  }
+  & #mi-summary {
+    font-weight: 600;
+  }
+  & #mi-limit {
+    margin-top: -7px;
+    font-size: 12px;
+  }
+  & #mi-targets {
+    border-left: 2px solid currentColor;
+    padding-left: 9px;
+  }
+  & .mi-alert,
+  & [role='alert'] {
+    color: #ffc78b;
+  }
+  & summary {
+    cursor: pointer;
+    color: #c9b8ff;
+  }
+  & #mi-notes {
+    margin-top: 8px;
+  }
+  & ul {
+    max-height: 154px;
+    overflow: auto;
+    padding-left: 22px;
+    margin: 6px 0;
+  }
+  & li {
+    margin-block: 4px;
+    color: var(--hint);
+  }
+  & footer {
+    position: sticky;
+    bottom: 0;
+    background: #1c1e27;
+    padding: 12px 0;
+    justify-content: flex-end;
+    border-top: 1px solid var(--border);
+  }
+  & footer span {
+    margin-right: auto;
+    font-size: 12px;
+  }
+  @media (max-width: 720px) {
+    --plot-height: clamp(205px, 32vh, 286px);
+    & section {
+      padding: 12px 10px 0;
+    }
+    & #mi-body {
+      gap: 9px;
+    }
+    & #mi-modes {
+      grid-template-columns: 1fr 1fr;
+    }
+    & #mi-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & #mi-list {
+      height: 208px;
+    }
+    & .mi-angles button {
+      padding-inline: 6px;
+      min-width: 30px;
+    }
+    & .mi-angles span {
+      font-size: 11px;
+    }
+    & footer {
+      flex-wrap: wrap;
+      gap: 5px;
+      padding-block: 7px;
+    }
+    & footer span {
+      flex-basis: 100%;
+    }
+  }
+}

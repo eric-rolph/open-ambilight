@@ -955,7 +955,7 @@ export function openTour(
     field('file').value = '';
     feedback('Reading ' + file.name + '…');
     try {
-      const data = await readTourFile(source, file);
+      const data = await readTourFile(source, file, signal);
       if (signal.aborted || ticket !== loadId) return;
       applyDraft(data, 'file', true, true);
     } catch (e) {
