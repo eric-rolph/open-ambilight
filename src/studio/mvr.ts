@@ -13,7 +13,7 @@ import { v5 as uuidV5 } from 'uuid';
 import { buildPatch } from './patch';
 import { applyPersonality, type Personality } from './personalities';
 import { directMixWheel } from './gdtfAdditive';
-import { mvrProfileSets } from './mvrProfiles';
+import { mvrProfileSets, type GdtfMatch } from './mvrProfiles';
 import { patchProfile, pastPlanning } from './patchProfile';
 import { checkSavedLightingMode, SpecialistDeviceError } from './fixtureImport';
 import {
@@ -583,9 +583,9 @@ function parseMvr(
   // A linked export has both a portable GDTF and an editable Studio personality.
   // Use the latter only when the link and the whole recomputed profile agree.
   // Any replacement must take the normal external profile path, disabled.
-  const verified = new Map<string, { file: string; mode: string }[]>();
+  const verified = new Map<string, { file: string; mode: string; match: GdtfMatch }[]>();
   function matchesExport(extra: Extra, spec: string, mode: string) {
-    if (!spec || !mode) return false;
+    if (!spec || !mode) return;
     const { profile, personality, ledCount } = extra;
     const signature = JSON.stringify([profile, personality, ledCount]);
     if (!verified.has(signature)) {
@@ -595,11 +595,12 @@ function parseMvr(
       // alone cannot establish that another editor left the mapping untouched.
       const profiles = ([false, ...pastPlanning] as const).flatMap((legacy) => {
         const p = patchProfile({ profile, personality, ledCount }, legacy);
-        return findMode.matches(p.file, p.bytes) ? [{ file: p.file, mode: p.mode }] : [];
+        const match = findMode.matches(p.file, p.bytes);
+        return match ? [{ file: p.file, mode: p.mode, match }] : [];
       });
       verified.set(signature, profiles);
     }
-    return verified.get(signature)!.some((p) => p.file === spec && p.mode === mode);
+    return verified.get(signature)!.find((p) => p.file === spec && p.mode === mode)?.match;
   }
 
   // Preserve real distances. Expand the stage if foreign coordinates fall
@@ -631,16 +632,11 @@ function parseMvr(
     const spec = content(node, 'GDTFSpec'),
       mode = content(node, 'GDTFMode');
     const candidate = UUID.test(uuid) ? metadata?.units[key] : undefined;
-    const saved = metadata?.linked
-      ? candidate &&
-        typeof candidate.id === 'string' &&
-        stableUuid(candidate.id).toLowerCase() === key &&
-        matchesExport(candidate, spec, mode)
-        ? candidate
-        : undefined
-      : !spec && !mode
-        ? candidate
-        : undefined;
+    const match = metadata?.linked && candidate && typeof candidate.id === 'string' &&
+      stableUuid(candidate.id).toLowerCase() === key ? matchesExport(candidate, spec, mode) : undefined;
+    const saved = (metadata?.linked ? match : !spec && !mode) ? candidate : undefined;
+    if (match === 'repacked')
+      warnings.add('Repacked GDTF with identical files. Studio controls retained and affected fixtures disabled for review.');
     if (metadata?.linked && candidate && !saved)
       warnings.add('The linked profile changed. Review the replacement as an external fixture.');
     if (saved?.personality && !metadata?.linked) checkSavedLightingMode(saved.personality);
@@ -762,7 +758,7 @@ function parseMvr(
         rotation: rollOf(m),
         dmxUniverse: address?.[0] ?? 1,
         dmxChannel: address?.[1] ?? 1,
-        enabled: address ? extra.enabled : false,
+        enabled: address && match !== 'repacked' ? extra.enabled : false,
       };
       try {
         const fields = plotFields(node, m, id, saved?.generatedNumber);

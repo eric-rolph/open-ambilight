@@ -2,6 +2,47 @@ import { unzipSync } from 'fflate';
 import { readGdtfModes, SpecialistDeviceError, type GdtfMode } from './fixtureImport';
 import { declarationBudget } from './fixtureFidelity';
 import { validatePersonality, type Personality } from './personalities';
+import { checksumReader, verify } from './mvrArchive';
+
+export type GdtfMatch = 'identical' | 'repacked';
+const equal = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+// A CAD writer can change ZIP order, timestamp or compression while leaving
+// every resource intact. Only compare against a freshly generated Studio mode.
+// The known files bound all allocation, including before the CRC checks.
+function repacked(actual: Uint8Array, expected: Uint8Array, budget: { remaining: number }) {
+  if (budget.remaining <= 0) return false;
+  try {
+    const original = unzipSync(expected);
+    const checksum = checksumReader(actual);
+    const entries = new Map<string, { originalSize: number; crc: number }>();
+    const returned = unzipSync(actual, {
+      filter: ({ name, originalSize, attrs, size, compression }) => {
+        if (
+          !Object.hasOwn(original, name) ||
+          entries.has(name) ||
+          originalSize !== original[name].length ||
+          (compression === 0 && size !== originalSize) ||
+          (attrs & 0x10) ||
+          (attrs >>> 28 && attrs >>> 28 !== 8) ||
+          (budget.remaining -= originalSize) < 0
+        )
+          throw Error('The returned GDTF contents differ.');
+        entries.set(name, { originalSize, crc: checksum() });
+        return true;
+      },
+    });
+    if (entries.size !== Object.keys(original).length) return false;
+    for (const [name, item] of entries) {
+      verify(name, returned[name], item);
+      if (!equal(original[name], returned[name])) return false;
+    }
+    return true;
+  } catch {
+    // An unsupported ZIP variant or an invalid archive cannot establish identity.
+    return false;
+  }
+}
 /** The enclosing MVR may contain hundreds of unrelated meshes, fixture
  * descriptions and vendor files. Read only the named GDTFs; never look
  * outside this archive or resolve a fixture name to a network resource. */
@@ -97,12 +138,13 @@ export function mvrProfileSets(bytes: Uint8Array, specs: Set<string>) {
     for (const profile of profiles) countDetails(profile.fidelity);
     return profiles;
   }
-  // Compare the whole nested ZIP, not just the mode label or a checksum supplied
-  // by the file. Reusing this reader keeps duplicate-name and byte limits intact.
-  function matches(spec: string, expected: Uint8Array) {
+  const compareBudget = { remaining: 64 * 1024 * 1024 };
+  function matches(spec: string, expected: Uint8Array): GdtfMatch | undefined {
     const name = filename(spec);
     const actual = files[name];
-    return seen.has(name) && actual.length === expected.length && expected.every((b, i) => actual[i] === b);
+    if (!seen.has(name)) return;
+    if (equal(expected, actual)) return 'identical';
+    if (repacked(actual, expected, compareBudget)) return 'repacked';
   }
   return Object.assign(resolve, { matches });
 }

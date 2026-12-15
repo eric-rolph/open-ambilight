@@ -23,7 +23,7 @@ function metadataOnly(row: ComparisonRow) {
     row.changes.every(
       (field) =>
         ['Fixture ID', 'Numeric ID', 'Unit'].includes(field) ||
-        (field === 'Profile link' && row.returned?.profileBytes === 'identical'),
+        (field === 'Profile link' && ['identical', 'repacked'].includes(row.returned?.profileBytes ?? '')),
     )
   );
 }
@@ -39,7 +39,8 @@ function side(m?: ComparisonRow['studio']) {
  <small>${esc(m.uuid || 'No UUID')}</small>
  <small>${esc(m.model || '')}</small>
  <small>${esc(m.spec || 'No profile link')}</small>
- ${m.profileBytes ? 'Planning profile bytes ' + (m.profileBytes === 'changed' ? 'differ from Studio' : 'identical') : ''}</details></div>`;
+ ${m.profileBytes === 'repacked' ? 'GDTF repacked · all files identical' :
+    m.profileBytes ? 'Planning profile bytes ' + (m.profileBytes === 'changed' ? 'differ from Studio' : 'identical') : ''}</details></div>`;
 }
 function line(r: ComparisonRow) {
   const movement =

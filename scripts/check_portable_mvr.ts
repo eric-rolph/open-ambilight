@@ -5,6 +5,8 @@ import { exportPortablePlot } from '../src/studio/portablePlot';
 import { stableUuid, readMvrDocument } from '../src/studio/mvr';
 import { positionUpdate } from '../src/studio/mvrPositions';
 import { inspectMvr } from '../src/studio/mvrScene';
+import { applyCadRevision } from '../src/studio/mvrCad';
+import { compareMvr } from '../src/studio/mvrCompare';
 
 async function run() {
   const [action, variant] = process.argv.slice(2);
@@ -26,13 +28,21 @@ async function run() {
     process.stdout.write(exportPortablePlot(fixtures, venue, set));
     return;
   }
-  if (action !== 'return') throw Error('Unsupported mode.');
+  if (action !== 'return' && action !== 'repacked') throw Error('Unsupported mode.');
   const data = new Uint8Array(readFileSync(0));
   const source = readMvrDocument(data, venue);
   if (source.studio || source.fixtures.some((f) => f.enabled))
     throw Error('Expected an external disabled patch.');
-  const imported = await inspectMvr(data, venue);
+  const imported = await inspectMvr(data, venue, show);
   if (!imported.rig || imported.sceneryErrors.length) throw Error('Cannot read the returned MVR.');
+  const review = compareMvr(show, data);
+  const expected = action === 'repacked' ? 'repacked' : 'identical';
+  if (!imported.rig.cadMatch || review.totals.issues ||
+      review.rows.some((r) => r.returned?.profileBytes !== expected))
+    throw Error('The independent writer changed one or more fixture files or assignments.');
+  const cad = applyCadRevision(show, imported);
+  if (cad.changed !== 1 || cad.show.fixtures.some((f, i) => f.id !== fixtures[i].id))
+    throw Error('The CAD merge must preserve all Studio IDs and revise a single mount.');
   const update = positionUpdate(show, imported.rig);
   if (
     update.changed !== 1 ||

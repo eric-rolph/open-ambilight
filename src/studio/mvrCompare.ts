@@ -3,7 +3,7 @@ import type { Element } from '@xmldom/xmldom';
 import { v5 } from 'uuid';
 import type { Show } from './model';
 import { children, exportMvr, IDENTITY, readScene, transform } from './mvr';
-import { mvrProfileSets } from './mvrProfiles';
+import { mvrProfileSets, type GdtfMatch } from './mvrProfiles';
 import { plotProfiles } from './portablePlot';
 import { patchProfile, pastPlanning } from './patchProfile';
 
@@ -25,7 +25,7 @@ interface Mount {
   mode: string;
   model?: string;
   slots?: number;
-  profileBytes?: 'identical' | 'changed';
+  profileBytes?: GdtfMatch | 'changed';
   issues: string[];
 }
 type Match = 'uuid' | 'number' | 'name' | 'missing' | 'unexpected' | 'ambiguous';
@@ -213,7 +213,8 @@ function differences(a: Mount, b: Mount, match: Match): ComparisonRow {
   )
     changes.push('Profile link');
   if (b.profileBytes === 'changed') changes.push('Profile bytes');
-  if (a.model && b.model && a.model !== b.model && b.profileBytes !== 'identical') changes.push('Model');
+  if (a.model && b.model && a.model !== b.model && (!b.profileBytes || b.profileBytes === 'changed'))
+    changes.push('Model');
   if (a.slots !== undefined && b.slots !== undefined && a.slots !== b.slots) changes.push('Footprint');
   const u = a.world,
     v = b.world;
@@ -381,10 +382,10 @@ export function compareMvr(show: Rig, bytes: Uint8Array) {
   } catch (e) {
     warnings.push('Embedded profile check unavailable. ' + message(e));
   }
-  const seen = new Map<string, boolean>();
+  const seen = new Map<string, GdtfMatch | undefined>();
   const check = (name: string, p: ReturnType<typeof patchProfile>) => {
     const k = JSON.stringify([name, p.file]);
-    if (!seen.has(k)) seen.set(k, !!resolve?.matches(name, p.bytes));
+    if (!seen.has(k)) seen.set(k, resolve?.matches(name, p.bytes));
     return seen.get(k);
   };
   for (const m of file.rows) {
@@ -440,9 +441,9 @@ export function compareMvr(show: Rig, bytes: Uint8Array) {
       const f = show.fixtures[a.row - 1];
       const link = links?.[a.row - 1];
       if (link && resolve && b.spec) {
-        // CAD edits frequently rename an otherwise byte-identical GDTF file.
-        if (check(b.spec, link)) b.profileBytes = 'identical';
-        else if (b.model?.includes(' · OA ') || b.spec.startsWith('OA-')) {
+        // CAD editors frequently rename or repackage unchanged profiles.
+        b.profileBytes = check(b.spec, link);
+        if (!b.profileBytes && (b.model?.includes(' · OA ') || b.spec.startsWith('OA-'))) {
           if (!legacy.has(link.file))
             legacy.set(
               link.file,
@@ -450,7 +451,7 @@ export function compareMvr(show: Rig, bytes: Uint8Array) {
             );
           const original = legacy.get(link.file)!.find((p) => check(b.spec, p));
           if (original) {
-            b.profileBytes = 'identical';
+            b.profileBytes = check(b.spec, original);
             if (b.spec.replace(/\.gdtf$/i, '') === original.file.slice(0, -5)) a.spec = original.file;
           } else if (b.slots !== undefined && a.model !== b.model) b.profileBytes = 'changed';
         }
@@ -467,6 +468,8 @@ export function compareMvr(show: Rig, bytes: Uint8Array) {
     if (row.match === 'uuid' && row.changes.length) totals.changed++;
     if (a?.issues.length || b?.issues.length) totals.issues++;
   }
+  const repacked = rows.filter((row) => row.returned?.profileBytes === 'repacked').length;
+  if (repacked) warnings.push(`Repacked GDTF on ${repacked} fixture${repacked === 1 ? '' : 's'} · all files identical`);
   return {
     format: 'open-ambilight.mvr-comparison/1',
     studioRows: baseline.rows.length,

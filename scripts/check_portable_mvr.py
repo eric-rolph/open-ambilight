@@ -21,7 +21,21 @@ def studio(action, variant, data=b""):
         input=data, cwd=ROOT, timeout=90)
 
 
-def move_first(raw):
+def repack_profile(raw):
+    # Recreate the GDTF with a different ZIP implementation and reversed
+    # directory order. All actual members must remain byte-identical.
+    out = BytesIO()
+    with ZipFile(BytesIO(raw)) as source:
+        with ZipFile(out, "w", ZIP_DEFLATED) as revised:
+            for path in reversed(source.namelist()):
+                revised.writestr(path, source.read(path))
+        with ZipFile(out) as check:
+            if out.getvalue() == raw or any(source.read(p) != check.read(p) for p in source.namelist()):
+                raise ValueError("Expected only GDTF container edits")
+    return out.getvalue()
+
+
+def move_first(raw, repack=False):
     # Round trip the entire scene through pymvr, deliberately omitting private
     # Studio metadata. Preserve the embedded GLBs and fixture archives.
     doc = pymvr.GeneralSceneDescription(BytesIO(raw))
@@ -34,11 +48,12 @@ def move_first(raw):
         revised.writestr(SCENE, ElementTree.tostring(writer.xml_root, encoding="utf-8", xml_declaration=True))
         for path in source.namelist():
             if path != SCENE:
-                revised.writestr(path, source.read(path))
+                item = source.read(path)
+                revised.writestr(path, repack_profile(item) if repack and path.endswith(".gdtf") else item)
     return out.getvalue()
 
 
-def check(variant, universes, slots):
+def check(variant, universes, slots, repack=False):
     header, data = studio("send", variant).split(b"\n", 1)
     source = json.loads(header)
     expected = {(key, 0): (u, c, size) for key, u, c, size, *_ in source["records"]}
@@ -48,11 +63,11 @@ def check(variant, universes, slots):
     original, placements, profiles = read(data)
     if original != expected or profiles != 7:
         raise ValueError("Independent reading of patch disagrees with original")
-    revised = move_first(data)
+    revised = move_first(data, repack)
     after, moved, count = read(revised)
     if after != expected or count != profiles:
         raise ValueError("Writer changed the patch")
-    returned = json.loads(studio("return", variant, revised))
+    returned = json.loads(studio("repacked" if repack else "return", variant, revised))
     rows = {row[0]: row[1:] for row in returned["records"]}
     if len(rows) != 400 or returned["scenery"] != source["scenery"]:
         raise ValueError("Returned fixture or scenic inventory differs")
@@ -65,10 +80,11 @@ def check(variant, universes, slots):
                                    (rows[key][3 + axis], edited)):
                 if not math.isclose(actual, target, abs_tol=1e-6, rel_tol=0):
                     raise ValueError("Fixture origin shifted during exchange")
-    return dict(mode=variant, fixtures=len(rows), profiles=profiles, universes=universes, slots=slots,
+    return dict(mode=variant, fixtures=len(rows), profiles=profiles, repacked=repack, universes=universes, slots=slots,
                 scenery=returned["scenery"], movedMm=250, unexpectedChanges=0)
 
 
 if __name__ == "__main__":
     for setup in [("extended", 101, 40440), ("compact", 93, 37344)]:
         print(json.dumps(check(*setup)))
+        print(json.dumps(check(*setup, repack=True)))

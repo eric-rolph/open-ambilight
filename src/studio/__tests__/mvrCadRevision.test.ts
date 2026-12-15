@@ -5,6 +5,7 @@ import { productionNightfall } from '../nightfallRig';
 import { exportPortablePlot } from '../portablePlot';
 import { readMvrDocument, stableUuid, rollBasis } from '../mvr';
 import { matchesCadRig } from '../mvrCad';
+import { compareMvr, mvrComparisonCsv } from '../mvrCompare';
 import { reviseMvr } from '../mvrRevision';
 
 const scene = 'GeneralSceneDescription.xml';
@@ -42,6 +43,62 @@ function returned(data: Uint8Array, adjust: (xml: string) => string = (s) => s) 
 const original = exportPortablePlot(fixtures, venue);
 const plot = returned(original);
 describe('Studio revisions to returned portable CAD plots', () => {
+  it('reconciles renamed and recompressed GDTFs, retaining the returned bytes on update', () => {
+    const files = unzipSync(plot);
+    const name = 'Library@Type 0.gdtf';
+    const originalBytes = files[name];
+    files[name] = zipSync(Object.fromEntries(Object.entries(unzipSync(originalBytes)).reverse()), { level: 0 });
+    expect(files[name].length).not.toBe(originalBytes.length);
+    const data = zipSync(files);
+    const rig = { fixtures, venue };
+    const review = compareMvr(rig, data);
+    expect(review.totals.issues).toBe(0);
+    expect(review.warnings.join(' ')).toContain('Repacked GDTF on 2 fixtures');
+    expect(review.rows.map((r) => r.returned?.profileBytes)).toEqual(['repacked', 'repacked']);
+    expect(review.rows.some((r) => r.changes.includes('Model'))).toBe(false);
+    expect(mvrComparisonCsv(review)).toContain('repacked');
+    const doc = readMvrDocument(data, venue);
+    expect(doc.fixtures.every((f) => !f.enabled)).toBe(true);
+    expect(matchesCadRig(data, doc, rig)).toBe(true);
+    const changed = reviseMvr(data, [{ ...fixtures[0], x: 0.51 }, fixtures[1]], venue);
+    expect(changed.changes).toHaveLength(1);
+    expect(unzipSync(changed.bytes!)[name]).toEqual(files[name]);
+  });
+  it('restores Studio controls but mutes recompressed profile imports pending review', () => {
+    const files = unzipSync(original);
+    const name = Object.keys(files).find((f) => f.endsWith('.gdtf'))!;
+    files[name] = zipSync(unzipSync(files[name]), { level: 0 });
+    const doc = readMvrDocument(zipSync(files), venue);
+    expect(doc.warnings.join(' ')).toContain('Repacked GDTF');
+    expect(doc.fixtures).toEqual(fixtures.map((f) => ({ ...f, enabled: false })));
+  });
+  it.each(['extra', 'missing', 'changed', 'duplicate', 'CRC', 'symlink'])(
+    'declines a repacked profile with %s resource evidence',
+    (reason) => {
+      const files = unzipSync(plot);
+      const name = 'Library@Type 0.gdtf';
+      const nested = unzipSync(files[name]);
+      const asset = Object.keys(nested).find((k) => k.endsWith('.svg'))!;
+      if (reason === 'missing') delete nested[asset];
+      if (reason === 'changed') nested[asset][0] ^= 1;
+      if (reason === 'extra') nested['other.svg'] = new Uint8Array();
+      if (reason === 'duplicate') nested[asset.toUpperCase()] = nested[asset];
+      const repack = zipSync(reason === 'symlink'
+        ? { ...nested, [asset]: [nested[asset], { os: 3, attrs: 0xa1ff0000 }] }
+        : nested, { level: 0 });
+      if (reason === 'CRC') repack[new DataView(repack.buffer).getUint32(repack.length - 6, true) + 16] ^= 1;
+      if (reason === 'duplicate') {
+        const old = strToU8(asset.toUpperCase());
+        for (let i = 0; i < repack.length; i++)
+          if (old.every((b, j) => repack[i + j] === b)) repack.set(strToU8(asset), i);
+      }
+      files[name] = repack;
+      const data = zipSync(files);
+      const rig = { fixtures, venue };
+      expect(matchesCadRig(data, readMvrDocument(data, venue), rig)).toBe(false);
+      expect(compareMvr(rig, data).rows.some((r) => r.returned?.profileBytes === 'repacked')).toBe(false);
+    },
+  );
   it('retains CAD identities, labels and resources when editing one local fixture in the 400-fixture show', () => {
     const show = productionNightfall(false, 'redrocks');
     const bytes = returned(exportPortablePlot(show.fixtures, show.venue, show.set));
