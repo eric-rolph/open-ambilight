@@ -1,0 +1,21 @@
+# Move fixture mounts in Blender
+
+[Open Nightfall in Design & video](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=exchange&view=design&at=42). This exchange takes placement edits from a 3D application back to the programmed rig. Studio writes a self-contained glTF Binary file. Blender owns the native BLEND project. Keep both that project and the Studio production ZIP.
+
+## Send and return a plot
+
+1. In **Show file → File exchange → Design & video**, choose **Save 3D plot**. The production ZIP also includes `lighting/mounts.glb` when available. The separate `scenery/set.glb` contains geometry only.
+2. Import the plot into an empty Blender scene. Each fixture has an individually selectable object. Its origin is the mount. The symbols illustrate equipment categories. Use the [fixture inspector](fixture-inspection.md) for a posed model or [MVR](mvr-interoperability.md) to transfer fixture definitions.
+3. In Object Mode, translate mount objects. Keep the reference mesh, all fixtures, origins and custom properties. Names can change. Avoid joining meshes, applying transforms, changing units, adding objects or scaling the stage. The coordinates are in metres. Blender X runs right, Y runs upstage and Z is height above the local deck.
+4. Save your BLEND file. Export a separate GLB with the default Y-up convention and enable **Include → Custom Properties**. This retains the identifiers in glTF extras. See [Blender’s glTF documentation](https://docs.blender.org/manual/en/dev/addons/scene_gltf2.html).
+5. Open **Review GLB** against the same Studio layout. Inspect the plan and front elevations. The ring follows the file location of the highlighted fixture. Axis shifts are signed millimetres. The last column reports total distance. Compare the original and incoming coordinates in metres.
+6. To apply a subset, **Clear filtered** with all groups visible, filter by group, name or number, then check individual rows or **Select filtered**. A filter never removes prior selections. Review the count outside the filter. **Save draft ZIP** leaves the current project untouched. **Edit in Assistant** sends up to 24 selected positions as editable local commands. Larger selections can be applied together or saved in the draft.
+7. Apply to the offline project and review focus, linked set pieces, fixture clearance and hang points. Undo restores the preceding project. Export a fresh 3D plot before your next pass.
+
+Only positions are imported. Profile, name, patch, optics, orientation, cue data and mesh edits stay where they were authored. Studio reads world-space object origins, including supported hierarchy transforms. It checks the reference, original layout key, identities, geometry bounds and venue limits. Changes within 0.05 mm on a single axis are treated as float rounding. A bounding box check cannot prove that two meshes are identical. Keep files under 12 MiB. Ordinary untagged GLBs open as scenery via **Open file**. The dedicated **Review GLB** route requires a tagged plot.
+
+## Verified return
+
+The 400-fixture, 101-universe Nightfall rehearsal used the official [Blender Python runtime](https://pypi.org/project/bpy/) 5.3.1 on Windows. The test imported the browser download, saved and reopened a BLEND project and exported four GLBs. The unchanged export produced zero moves. One renamed object returned at +250 mm right, +120 mm upstage and +150 mm height. The full revision moved 400 objects on all three axes. All returned coordinates agreed with Blender's world positions within 0.01 mm. Stripped identifiers and a stale layout were rejected. A two-mount draft and its Assistant version retained every unrelated show field. Both that edit and the full direct import passed Undo.
+
+Run `python scripts/smoke_fixture_plot.py http://127.0.0.1:5191/ --bpy PATH_TO_ISOLATED_PYTHON` against a local build. Use Python Playwright with Chrome for the outer test and an isolated Python 3.13 environment with bpy 5.3.1 for the background Blender process. The separate process starts empty and uses a temporary directory. The test never uses your open Blender project. It checks this specific path, including mobile widths. Other Blender versions, CAD exporters and physical installations need separate tests.

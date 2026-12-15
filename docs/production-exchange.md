@@ -2,7 +2,7 @@
 
 Use the production ZIP for a complete handoff. Use individual JSON modules when another designer needs only the plot, a set, the power schedule, a palette library, a cue range, the playback bank or the effects timeline. All conversions run locally. The package contains design data, including fixture names, addresses, palette names and settings, cue notes, recorded playback events and circuit labels. Review those fields before sharing. Audio, video, credentials and application preferences stay outside the package.
 
-Where supported, the ZIP also includes the [TouchDesigner cue table](touchdesigner-table.md) in `video/cues.tsv`, the editable [ground plan](svg-plot.md) in `lighting/plan.svg` and the [REAPER marker project](reaper-exchange.md) in `music/cues.rpp`. Extract the [MIDI cue file and Max 9 monitor](midi-exchange.md#native-max-9-check) together from `music/`. See README.txt inside the ZIP for any omissions.
+Where supported, the ZIP also includes the [TouchDesigner cue table](touchdesigner-table.md) in `video/cues.tsv`, the [3D mount plot](fixture-plot-3d.md) in `lighting/mounts.glb`, the editable [ground plan](svg-plot.md) in `lighting/plan.svg` and the [REAPER marker project](reaper-exchange.md) in `music/cues.rpp`. Extract the [MIDI cue file and Max 9 monitor](midi-exchange.md#native-max-9-check) together from `music/`. See README.txt inside the ZIP for any omissions.
 
 Shows with [focus paths](focus-paths.md) include a `lighting/focus-paths.csv` worksheet for the crew. It lists timed positions in metres, fixture numbers and individual overrides. The JSON in the ZIP is the editable source. Importing the show also restores paths on recorded playback steps.
 

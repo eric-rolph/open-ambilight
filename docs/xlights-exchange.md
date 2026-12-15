@@ -1,6 +1,6 @@
 # xLights timing tracks
 
-Use a UTF-8, fixed-point xLights `.xsq` sequence as a template. Studio reads regular single-layer [timing tracks](https://manual.xlights.org/xlights/chapters/chapter-four-sequencer/timing-tracks) and writes a new one in a copy of the same sequence. Timing marks are guides. Existing model effects, palettes, audio references and channel layouts stay in the template. This workflow does not render xLights effects or generate FSEQ output.
+Use a UTF-8, fixed-point xLights `.xsq` sequence as a template. Studio reads regular single-layer [timing tracks](https://manual.xlights.org/xlights/chapters/chapter-four-sequencer/timing-tracks) and writes a new one in a copy of the same sequence. Timing marks are guides. Existing model effects, palettes, audio references and channel layouts stay in the template. For playback samples, use the separate [FSEQ rehearsal](fseq-rehearsal.md) to open a rendered sequence, inspect channels or render an original Studio show.
 
 ## Move cue boundaries in xLights
 

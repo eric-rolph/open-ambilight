@@ -10,6 +10,8 @@ The file readers work locally. Treat copies as private. They can contain unrelat
 
 [Try the intensity review](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=exchange&view=levels&at=61) to compare three looks against a 400-fixture rig. Check fixture matches, change individual levels, scale selections and send the result to the Assistant or save a revised CSV. Each source look has its own draft until you leave the levels review.
 
+[Edit 400 mounts in 3D](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=exchange&view=design&at=42) or [render and verify the complete show](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=exchange&view=frames&at=42). For an offline rehearsal, compare a returned file with the unchanged production before accepting any changes.
+
 ## Choose a file for the job
 
 | Job | Open in Studio | Save from Studio | Scope |
@@ -29,11 +31,13 @@ The file readers work locally. Treat copies as private. They can contain unrelat
 | [Resolume](resolume.md) | Supported Arena and Avenue 6/7 AVC decks and Studio call CSV | Updated column labels in an AVC copy and editable cue call sheet | Human calls. Relink media and rehearse playback in Resolume. |
 | [TouchDesigner](touchdesigner-table.md) | Studio TSV cue table with returned edits | New TSV or names and starts in a revised copy | Check ID and ordinal. Returned custom columns and reference fields stay in the copy. |
 | [Max](max-exchange.md) | MAXPAT inventory, supported Studio Signals mappings | New calibration patch from Stage or Wall Signals | Load supported controls in bypass. Open arbitrary graphs in Max. |
+| [Blender fixture plot](fixture-plot-3d.md) | Tagged Studio GLB returned with Custom Properties | Individually selectable mount objects and a stage reference | Review XYZ moves, select fixtures, save a draft or edit a selection in Assistant. Native BLEND files stay in Blender. |
 | [Ground plan](svg-plot.md) | An edited Studio SVG | Layered SVG | Move fixture groups in X and depth. Keep all markers and the original stage frame. |
 | Scenery | Supported GLB, embedded glTF, OBJ and ASCII DXF | GLB, OBJ and DXF | Set geometry in metres. Check scale and axes. Keep parametric CAD and materials in the authoring project. |
 | [Standard MIDI](midi-exchange.md) | Type 0 or 1 Markers and Cue Points | New marker file, selected track or new type 1 track | Preserve musical events and follow the source tempo map. Production ZIP includes a Max 9 cue monitor. |
 | [REAPER](reaper-exchange.md) | RPP point markers | New cue project or edited project copy | Review cue times. Preserve unrelated content and regions in copies. Native REAPER playback remains unverified. |
 | [Ableton Live](ableton-exchange.md) | ALS arrangement locators | Update or add locators in a set copy | Constant tempo, aligned song start, unique names or numbered cues. |
+| [xLights and Falcon Player](fseq-rehearsal.md) | FSEQ v1/v2 rendered channels, including supported sparse or compressed data | Full timeline, excerpt or file range as dense v2 | Check absolute slots, step through the rig or capture levels and colors into one cue. No original effect layers. |
 | [xLights](xlights-exchange.md) | XSQ timing track | Append one timing track to a sequence copy | Cue starts must fit the sequence grid. Effects remain in xLights. |
 | [Wall Studio](wall-interchange.md) | Wall score, OTIO or CMX 3600 EDL in [Wall Studio](https://eric-rolph.github.io/open-ambilight/walls.html?panel=direct) | Wall score, OTIO and CMX 3600 at six rates | One continuous track of cuts. Relink sources. Keep the native score for procedural looks. |
 | [Simulated effects](production-exchange.md) | Studio FX OTIO via Production exchange | FX OTIO, marker MIDI, CSV, WebVTT | Keep Studio metadata for returning edits. This OTIO timeline is separate from the video wall. |
@@ -51,6 +55,8 @@ Keep native grandMA show backups, Vectorworks VWX drawings, full Eos programming
 
 Nightfall is a Red Rocks–style example. Its inventory and placement are illustrative. The extended and compact rigs each have 400 fixtures, 9,600 pixels, seven profiles and 21 scenic pieces. Extended uses 40,440 slots across 101 universes. Of these, **696 are fully reserved** and 1,080 more have unmapped ranges. Compact uses 37,344 slots across 93 universes. See the [mode coverage table](gdtf-planning.md).
 
+- [Blender 5.3.1](fixture-plot-3d.md) saved and reopened the rig as a native BLEND project. All 400 mounts matched the returned GLB. A two-mount selection passed through Assistant and a 400-mount edit passed directly. Undo restored the original project.
+- [Full-song FSEQ](fseq-rehearsal.md) returned all 377,027,456 values through Studio and the native Falcon Player file reader. Simulated effects stay in Studio. This test verifies uncompressed file decoding only.
 - Independent MVR and GDTF readers checked identities, addresses and footprints. A second writer removed private data and moved one fixture 250 mm in each variant. All 400 fixtures matched and only the expected position changed. The [vendor sample log](mvr-interoperability.md) covers a further 164 fixture entries across six fixture plots.
 - The [fixture rehearsal](fixture-inspection.md) checks 192 moving heads, seven modes, and exact recovery after a focus edit. The [REAPER check](reaper-exchange.md) verifies 32 cue markers, 31 timing revisions and unchanged project content outside the marker edits.
 - Chrome reopened the exported MVR, GDTF and production ZIP. A 400-position SVG edit was applied and undone. A recovery test compared every serialized Studio show field. It excludes media and operator settings.
