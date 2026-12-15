@@ -547,7 +547,7 @@ function parseMvr(
       // patchProfile validates the personality and checks the device category.
       // Match old exports byte for byte as well. A filename or a fixture UUID
       // alone cannot establish that another editor left the mapping untouched.
-      const profiles = [false, true].flatMap((legacy) => {
+      const profiles = ([false, 'v2', true] as const).flatMap((legacy) => {
         const p = patchProfile({ profile, personality, ledCount }, legacy);
         return findMode.matches(p.file, p.bytes) ? [{ file: p.file, mode: p.mode }] : [];
       });

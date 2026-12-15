@@ -1,6 +1,7 @@
 import { children, readMvrDocument, rollBasis, stableUuid } from './mvr';
 import { mvrProfileSets } from './mvrProfiles';
 import { plotProfiles } from './portablePlot';
+import { patchProfile } from './patchProfile';
 import { buildPatch } from './patch';
 import { positionUpdate } from './mvrPositions';
 import { validateShow, type Show, type Fixture } from './model';
@@ -26,21 +27,31 @@ export function matchesCadRig(
     return false;
   try {
     const links = plotProfiles(current.fixtures).links;
-    const byId = new Map(current.fixtures.map((f, i) => [stableUuid(f.id).toLowerCase(), links[i]]));
+    const byId = new Map(
+      current.fixtures.map((f, i) => [stableUuid(f.id).toLowerCase(), { f, profile: links[i] }]),
+    );
     if (byId.size !== doc.fixtureCount) return false;
     const specs = doc.objects.map(({ node }) => children(node, 'GDTFSpec')[0]?.textContent?.trim() ?? '');
     const resolve = mvrProfileSets(bytes, new Set(specs));
     const verified = new Map<string, string>();
+    const previous = new Map<string, ReturnType<typeof patchProfile>>();
     for (const [i, { node, breakCount }] of doc.objects.entries()) {
       const uuid = node.getAttribute('uuid')?.toLowerCase();
       const spec = specs[i];
       const mode = children(node, 'GDTFMode')[0]?.textContent?.trim();
       if (!uuid || !spec || breakCount !== 1 || uuid !== doc.fixtures[i].id.toLowerCase()) return false;
-      const profile = byId.get(uuid);
-      if (!profile || mode !== profile.mode) return false;
+      const entry = byId.get(uuid);
+      if (!entry || mode !== entry.profile.mode) return false;
+      const { profile, f } = entry;
       byId.delete(uuid);
       if (!verified.has(spec)) {
-        if (!resolve.matches(spec, profile.bytes)) return false;
+        if (!resolve.matches(spec, profile.bytes)) {
+          // A previously delivered drawing can still contain v2, even after
+          // the console has renamed every profile. Always compare its bytes.
+          if (!previous.has(profile.file)) previous.set(profile.file, patchProfile(f, 'v2'));
+          const old = previous.get(profile.file)!;
+          if (mode !== old.mode || !resolve.matches(spec, old.bytes)) return false;
+        }
         verified.set(spec, profile.file);
       }
       if (verified.get(spec) !== profile.file) return false;

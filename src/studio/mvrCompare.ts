@@ -398,7 +398,7 @@ export function compareMvr(show: Rig, bytes: Uint8Array) {
   checkSpans(baseline.rows);
   checkSpans(file.rows);
   const rows = pair(baseline.rows, file.rows);
-  const legacy = new Map<string, ReturnType<typeof patchProfile>>();
+  const legacy = new Map<string, ReturnType<typeof patchProfile>[]>();
   const totals = {
     uuid: 0,
     number: 0,
@@ -418,9 +418,9 @@ export function compareMvr(show: Rig, bytes: Uint8Array) {
         // CAD edits frequently rename an otherwise byte-identical GDTF file.
         if (check(b.spec, link)) b.profileBytes = 'identical';
         else if (b.model?.includes(' · OA ') || b.spec.startsWith('OA-')) {
-          if (!legacy.has(link.file)) legacy.set(link.file, patchProfile(f, true));
-          const original = legacy.get(link.file)!;
-          if (check(b.spec, original)) {
+          if (!legacy.has(link.file)) legacy.set(link.file, [patchProfile(f, 'v2'), patchProfile(f, true)]);
+          const original = legacy.get(link.file)!.find((p) => check(b.spec, p));
+          if (original) {
             b.profileBytes = 'identical';
             if (b.spec.replace(/\.gdtf$/i, '') === original.file.slice(0, -5)) a.spec = original.file;
           } else if (b.slots !== undefined && a.model !== b.model) b.profileBytes = 'changed';

@@ -5,6 +5,10 @@ import { exportPortablePlot } from '../portablePlot';
 import { inspectMvr } from '../mvrScene';
 import { mvrDraft } from '../mvrDraft';
 import { defaultCad } from '../mvrCad';
+import { exportMvr } from '../mvr';
+import { patchProfile } from '../patchProfile';
+import { compareMvr } from '../mvrCompare';
+import { reviseMvr } from '../mvrRevision';
 import { buildPatch } from '../patch';
 import { writeGLB } from '../scenicGltf';
 import { exportGLB, importCAD } from '../scenicCad';
@@ -41,6 +45,25 @@ const moved = (s: string) =>
 const read = (bytes: Uint8Array) => inspectMvr(bytes, show.venue, show);
 
 describe('verified return of a Studio touring plot from CAD', () => {
+  it('keeps v2 planning profiles linked in Studio masters and renamed CAD copies', async () => {
+    const cache = new Map<string, ReturnType<typeof patchProfile>>();
+    const links = show.fixtures.map((f) => {
+      const key = JSON.stringify(f.personality);
+      if (!cache.has(key)) cache.set(key, patchProfile(f, 'v2'));
+      return cache.get(key)!;
+    });
+    const archive = unzipSync(exportMvr(show.fixtures, show.venue, links));
+    for (const link of links) archive[link.file] = link.bytes;
+    const v2 = zipSync(archive);
+    expect((await read(v2)).rig?.fixtures.map((f) => f.id)).toEqual(show.fixtures.map((f) => f.id));
+    const cad = foreign(moved, v2);
+    expect((await read(cad)).rig?.cadMatch).toBe(true);
+    const report = compareMvr(show, cad);
+    expect(report.rows.filter((r) => r.returned?.profileBytes === 'identical')).toHaveLength(400);
+    const revised = reviseMvr(cad, show.fixtures, show.venue);
+    expect(revised.changes).toHaveLength(1);
+    expect(reviseMvr(revised.bytes!, show.fixtures, show.venue).changes).toHaveLength(0);
+  }, 20000);
   it('requires an external archive and handles 400 equivalent renames without replacing programming', async () => {
     expect((await read(source)).rig?.cadMatch).toBeFalsy();
     const study = await read(foreign());
