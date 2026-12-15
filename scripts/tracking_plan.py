@@ -24,7 +24,7 @@ GOBO = r"(?:open|iris|prism|bars|petals|dots)"
 WHEELS = {"fixedgobo": 10, "indexedgobo": 7, "secondgobo": 7, "prism1": 1, "prism2": 1}
 MACRO = r"macro(?:[1-9]|1[0-6])"
 MOTOR = r"(?:blade[1-4][ab]|moduleturn)"
-SPIN = r"[1-7]@(?:index(?:0|[1-9][0-9]?|100)|(?:forward|reverse)(?:[1-9][0-9]?|100))"
+SPIN = r"[1-7]@(?:index(?:0|[1-9][0-9]?|100)|(?:step)?(?:forward|reverse)(?:[1-9][0-9]?|100))"
 ATTR = rf"(?:(?:cell {CELL} )?(?:level|color)|pan|tilt|zoom|gobo|fixedgobo|indexedgobo|secondgobo|prism[12]|{MOTOR})"
 PLAYBACK = re.compile(r"\b(?:executor|playback) ([1-9][0-9]?) step ([1-9][0-9]?)\b", re.I)
 # Enumerate the first nonzero digit. The local decoder needs a regular grammar
@@ -96,9 +96,10 @@ def _parse(line, prior):
     macro = re.fullmatch(r"prism1 (?:to )?macro ?([1-9]|1[0-6])", value)
     if macro:
         return cue, fixture, "prism1", "macro" + macro[1], mode
-    motion = re.fullmatch(r"(indexedgobo|secondgobo|prism[12]) (?:to )?(?:slot )?([1-7]) (index|forward|reverse) (?:at )?([0-9]{1,3})%", value)
+    motion = re.fullmatch(r"(indexedgobo|secondgobo|prism[12]) (?:to )?(?:slot )?([1-7]) "
+                          r"(index|(?:step )?(?:forward|reverse)) (?:at )?([0-9]{1,3})%", value)
     if motion:
-        return cue, fixture, motion[1], motion[2] + "@" + motion[3] + motion[4], mode
+        return cue, fixture, motion[1], motion[2] + "@" + motion[3].replace(" ", "") + motion[4], mode
     wheel = re.fullmatch(r"(fixedgobo|indexedgobo|secondgobo|prism[12]) (?:to )?(?:slot )?([0-9]{1,2})", value)
     if wheel:
         return cue, fixture, wheel[1], wheel[2], mode
@@ -216,7 +217,8 @@ def tracking_rules(brief, context, literal, limit, max_line=240):
         elif attr == "prism1" and re.fullmatch(MACRO, value):
             rule = value + " " + mode
         elif (attr in WHEELS and attr != "fixedgobo" and re.fullmatch(SPIN, value)
-              and int(value[0]) <= WHEELS[attr]):
+              and int(value[0]) <= WHEELS[attr]
+              and not (attr == "secondgobo" and "@step" in value and int(value[0]) > 3)):
             rule = value + " " + mode
         elif attr in WHEELS:
             # The UI checks the exact patched mode before permitting a draft.

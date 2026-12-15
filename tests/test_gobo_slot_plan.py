@@ -40,12 +40,26 @@ class GoboSlotPlanTests(unittest.TestCase):
             with self.assertRaises(ai.ModelError):
                 ai.direct(data, complete=complete)
 
+    def test_stepped_motion_preserves_selector_bank_and_direction(self):
+        for brief, command in [
+            ("Track fixture 97 second gobo slot 3 step reverse at 38% from cue 3",
+             "cue 3 fixture 97 secondgobo 3@stepreverse38 track"),
+            ("cue 3 fixture 97 prism1 1@stepforward100 only", "cue 3 fixture 97 prism1 1@stepforward100 only"),
+        ]:
+            data = {"task": "plan", "context": "Studio", "brief": brief}
+            complete = Mock(return_value={"commands": [command]})
+            self.assertEqual(ai.direct(data, complete=complete), complete.return_value)
+            complete.return_value = {"commands": [command.replace("@step", "@")]}
+            with self.assertRaises(ai.ModelError):
+                ai.direct(data, complete=complete)
+
     def test_raw_or_out_of_catalog_values_do_not_reach_the_model(self):
         complete = Mock()
         for field in ["fixedgobo 14", "indexedgobo 8", "indexedgobo 3.3", "fixedgobo 01", "fixedgobo 0%",
                       "blade1b -1%", "blade1b 101%", "blade5a 20%", "blade1a 30", "moduleturn -101%",
                       "indexedgobo 0@forward20", "indexedgobo 3@reverse0", "indexedgobo 2@index101",
-                      "fixedgobo 1@reverse40"]:
+                      "fixedgobo 1@reverse40", "prism1 1@stepreverse0", "secondgobo 4@stepforward10",
+                      "indexedgobo 1@stepindex50", "fixedgobo 1@stepforward20"]:
             with self.assertRaises(ValueError):
                 ai.direct({"task": "plan", "context": "Studio", "brief": f"cue 2 fixture 1 {field} track"},
                           complete=complete)
