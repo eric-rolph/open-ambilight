@@ -452,8 +452,41 @@ dialog.tracking-panel {
   & #tk-hint {
     font-size: 11px;
   }
+  & #tk-range,
   & #tk-guard {
     font-size: 12px;
+  }
+  & #tk-selection {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 10px;
+    row-gap: 6px;
+    padding: 10px;
+    margin-top: 8px;
+    background: #11141d;
+    border-radius: 7px;
+  }
+  & #tk-selection label {
+    flex: 1 1 74px;
+    min-width: 0;
+    color: var(--stored);
+  }
+  & #tk-selection input {
+    display: block;
+    width: 100%;
+    margin-top: 5px;
+    padding-inline: 6px;
+    font-size: 12px;
+    min-width: 0;
+  }
+  & #tk-order {
+    flex-basis: 100%;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 1.4;
+  }
+  & #tk-impact {
+    overflow-wrap: anywhere;
   }
   & #tk-impact {
     margin-top: auto;

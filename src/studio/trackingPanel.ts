@@ -1,4 +1,5 @@
 import { groups, patterns, type Cue, type Show } from './model';
+import { editTrackingRange, sameInstruction } from './trackingRange';
 import { equipment } from './equipment';
 import { isNative, nativeLanes, nativeLabel, nativeMap, type NativeLane } from './nativeFrame';
 import { activeBlades } from './bladeCalibration';
@@ -68,7 +69,7 @@ const plates: Record<Pattern, string> = {
 const field = <T extends HTMLElement = HTMLElement>(key: string) => dialog.querySelector<T>('#tk-' + key)!;
 const input = (key: string) => field<HTMLInputElement>(key);
 const btn = (key: string) => field<HTMLButtonElement>(key);
-function cell(t: Trace | undefined, index: number, attr: Attribute, num: (i: number) => string, issue?: string) {
+function cell(t: Trace | undefined, index: number, attr: Attribute, num: (i: number) => string, issue?: string, fallback?: string) {
   if (issue) return `<button type="button" class="tk-cell" data-t-lane="${attr}" title="${esc(issue)}" disabled>—</button>`;
   const local = t?.index === index;
   const label = !t
@@ -84,8 +85,10 @@ function cell(t: Trace | undefined, index: number, attr: Attribute, num: (i: num
             : 'Move';
   const color = isColor(attr) && typeof t?.value === 'string' ? `<i style="background:${esc(t.value)}"></i>` : '';
   const bar = isLevel(attr) && typeof t?.value === 'number' ? `<b style="width:${t.value * 100}%"></b>` : '';
-  const tip = t ? num(t.index) + ' · ' + describeMove(t, attr) : 'No stored value';
-  const value = esc(trackLabel(t, attr));
+  const name = trackLabel(t, attr);
+  const resolved = t?.value == null && fallback ? fallback : name;
+  const tip = t ? num(t.index) + ' · ' + describeMove(t, attr).replace(name, resolved) : 'No stored value';
+  const value = esc(resolved);
   return `<button type="button" class="tk-cell ${local ? 'tk-stored' : t ? 'tk-carry' : ''}" data-t-lane="${attr}" title="${esc(tip)}"
     aria-label="${num(index)} ${attributeLabel(attr)} ${value} · ${esc(tip)}">${bar}${color}${value}
     <small>${!local && t ? '↳ ' : ''}${label}</small>${t?.protected ? icon('LockKeyhole', 11) : ''}</button>`;
@@ -105,7 +108,9 @@ export function openTracking(
   let bank: Bank = 'light', emitter = 1, pattern: Pattern = 'open';
   let second = false;
   let blade: NativeLane = 'blade1a';
-  const explain = (k: Operation) => k === 'release' && scope
+  const explain = (k: Operation) => k === 'release' && bank === 'emitters'
+    ? 'Return this cell to the fixture value until its next move.'
+    : k === 'release' && scope
     ? 'Let go of this attribute until the next move on this playback.'
     : k === 'release' && (bank === 'wheels' || bank === 'prisms')
     ? 'Return to the patched wheel setting until the next move.'
@@ -177,7 +182,7 @@ export function openTracking(
         <p id="tk-explain"></p>
         <div id="tk-level" class="tk-value">
           <input aria-label="Fixture intensity" id="tk-fader" type="range" min="0" max="100" step="0.1">
-          <input aria-label="Level percent" id="tk-percent" type="number" min="0" max="100" step="0.001"><span>%</span>
+          <input aria-label="Level percent" id="tk-percent" type="number" min="0" max="100" step="0.0001"><span>%</span>
         </div>
         <div id="tk-color" class="tk-value">
           <input aria-label="Color picker" type="color" id="tk-picker">
@@ -199,6 +204,15 @@ export function openTracking(
           <input aria-label="Gobo index travel or speed percent" id="tk-rate" type="number" min="0" max="100" step="1" value="0"><span>%</span>
         </div>
         <p id="tk-hint"></p>
+        <div id="tk-range">
+          <label class="tk-check"><input type="checkbox" id="tk-multi">Apply to a range</label>
+          <div id="tk-selection" hidden>
+            <label>Fixtures<input type="text" id="tk-units" maxlength="42000" placeholder="1-8, 12" autocomplete="off"></label>
+            <label id="tk-cell-range">Cells<input type="text" id="tk-numbers" maxlength="42000" placeholder="1-8, 12" autocomplete="off"></label>
+            <label id="tk-fan"><span></span><input type="number" id="tk-end" step="any" placeholder="Same"></label>
+            <small id="tk-order"></small>
+          </div>
+        </div>
         <label class="tk-check" id="tk-guard"><input id="tk-protect" type="checkbox">Protect from AI edits</label>
         <div id="tk-impact" role="status"></div>
       </div>
@@ -217,6 +231,7 @@ export function openTracking(
     filter = input('find'),
     picker = field<HTMLSelectElement>('fixture');
   const lock = input('protect');
+  const multi = input('multi');
   const ops = dialog.querySelectorAll<HTMLButtonElement>('[data-t-op]');
   const tabs = dialog.querySelectorAll<HTMLButtonElement>('.tk-tabs button');
   const bankButtons = dialog.querySelectorAll<HTMLButtonElement>('[data-t-bank]');
@@ -327,12 +342,18 @@ export function openTracking(
       columns = lanes().map((key, j) => ({
         key, trace: traceFixture(cues, id(), key), issue: tabs[j].disabled ? tabs[j].title : undefined,
       }));
+    const parent = bank === 'emitters' ? (['level','color'] as const).map(k => traceFixture(cues, id(), k)) : undefined;
     const top = host.scrollTop;
     host.innerHTML = cues
       .map(
         (cue, i) => `<div data-t-index="${i}" class="tk-line${i === index ? ' tk-current' : ''}">
       <button type="button" class="tk-name" title="${esc(cue.name)}"><b>${pad(i + 1)}</b><span>${esc(cue.name)}<small>${clock(cue.time, true)}</small></span></button>
-      ${columns.map(c => cell(c.trace[i], i, c.key, num, c.issue)).join('')}</div>`,
+      ${columns.map((c, j) => {
+        const row = c.trace[i], fallback = parent?.[j][i];
+        const inherited = !c.issue && row?.value == null && fallback?.value != null;
+        const text = inherited ? 'Fixture ' + trackLabel(fallback, j ? 'color' : 'level') : undefined;
+        return cell(row, i, c.key, num, c.issue, text ?? (scope ? 'Unclaimed' : undefined));
+      }).join('')}</div>`,
       )
       .join('');
     host.scrollTop = top;
@@ -349,18 +370,29 @@ export function openTracking(
   }
   function reset() {
     dirty = false;
+    multi.checked = false;
+    input('units').value = String(fixture + 1);
+    input('numbers').value = String(emitter);
+    input('end').value = '';
     op = 'track';
     selectedSlot = undefined;
     browse();
     const active = source();
     const f = unit();
+    const parentKey = isColor(attr) ? 'color' : 'level';
+    const parent = bank === 'emitters' && active?.value == null
+      ? traceFixture(current(), id(), parentKey)[index] : undefined;
+    const startValue = active?.value ?? parent?.value;
     field('title').textContent = num(index) + ' · ' + current()[index].name + (bank === 'emitters' ? ' · Cell ' + emitter : '');
     field('origin').innerHTML = active
       ? `<button id="tk-jump" type="button" ${active.index === index ? 'disabled' : ''}>${active.index === index ? 'Stored here' : 'From ' + num(active.index) + ' ↗'}</button>
-      <span>${esc(describeMove(active, attr))}</span>`
+      <span>${esc(active.value === null && (scope || bank === 'emitters')
+        ? describeMove(active, attr).replace(trackLabel(active, attr), 'Released') : describeMove(active, attr))}</span>`
       : scope ? 'No move on this playback' : isWheel(attr) ? 'Follows the patched wheel setting'
       : isNative(attr) ? 'At home · ' + trackLabel(undefined, attr)
       : bank === 'emitters' ? 'Follows the fixture' : 'Follows the animated layers';
+    if (parent?.value != null)
+      field('origin').append(' · Fixture ' + trackLabel(parent, parentKey) + ' from ' + num(parent.index));
     if (active)
       btn('jump').onclick = () => {
         keepPending();
@@ -410,7 +442,7 @@ export function openTracking(
         el.setAttribute('aria-label', (isNative(attr) ? nativeLabel(attr) : 'Level') + ' percent' + (key === 'fader' ? ' slider' : ''));
       }
       input('fader').value = input('percent').value = String(
-        typeof active?.value === 'number' ? +(active.value * 100).toFixed(3) : isNative(attr) ? 0 : 50,
+        typeof startValue === 'number' ? +(startValue * 100).toFixed(4) : isNative(attr) ? 0 : 50,
       );
       hint = attr === 'moduleturn' ? '−100% to +100% travel · 0% centered · nominal ±' + nativeMap(f.personality)?.arc + '°'
         : isNative(attr) ? '0% open · 100% full travel. The opposite end has its own track.'
@@ -418,7 +450,7 @@ export function openTracking(
         ? 'Sets fixture brightness before masters. Individual cell moves take precedence.'
         : 'Overrides fixture level on cell ' + emitter + ' before masters.';
     } else {
-      input('hex').value = input('picker').value = typeof active?.value === 'string' ? active.value : '#ffb577';
+      input('hex').value = input('picker').value = typeof startValue === 'string' ? startValue : '#ffb577';
       hint = attr === 'color' ? 'Keeps each cell’s brightness.' : 'Changes only cell ' + emitter + ' while preserving brightness.';
     }
     field('hint').textContent = (f.enabled ? '' : 'Fixture disabled. ') + (trackingIssue(f, attr) ?? hint);
@@ -440,6 +472,14 @@ export function openTracking(
       b.disabled = k === 'clear' ? !stored : !!unsupported || (k === 'block' && !active);
     }
     const usesValue = !unsupported && (op === 'only' || op === 'track');
+    const fan = usesValue && (isLevel(attr) || isNative(attr) || isAngle(attr));
+    field('range').hidden = !!unsupported && op !== 'clear';
+    field('selection').hidden = !multi.checked;
+    field('cell-range').hidden = bank !== 'emitters';
+    field('fan').hidden = !fan;
+    field('fan').querySelector('span')!.textContent = isAngle(attr) ? 'Fan end °' : 'Fan end %';
+    field('order').textContent = 'Include the selection. Enter ranges like 1-8, 12 or 8-1.' +
+      (fan ? ' Values follow the entered order' + (bank === 'emitters' ? ', cells first.' : '.') : '');
     field('level').hidden = !(usesValue && (isLevel(attr) || isNative(attr)));
     field('color').hidden = !(usesValue && isColor(attr));
     field('angle').hidden = !(usesValue && isAngle(attr));
@@ -482,9 +522,12 @@ export function openTracking(
     impact.className = '';
     impact.textContent = wording('Select a value or an operation to see which cues change.');
     let next: Cue[] | undefined;
+    let group: ReturnType<typeof editTrackingRange> | undefined;
     let rangeEnd = -1;
     try {
-      if (!dirty && stored && !!active.protected !== lock.checked)
+      if (!dirty && multi.checked)
+        impact.textContent = 'Choose a value or operation for the range.';
+      else if (!dirty && stored && !!active.protected !== lock.checked)
         next = protectInstruction(current(), index, id(), attr, lock.checked);
       else if (dirty) {
         if (usesValue && isWheel(attr) && !selectedSlot) throw Error('Choose a factory slot for this move.');
@@ -497,26 +540,35 @@ export function openTracking(
           : attr === 'gobo' ? pattern
           : isWheel(attr) ? (spinning && direction !== 'home' && (rate || vl) ? selectedSlot + '@' + direction + rate : selectedSlot)
           : input('degrees').valueAsNumber;
-        const issue = trackingIssue(unit(), attr, op === 'block' ? active?.value : value);
-        if (op !== 'clear' && issue) throw Error(issue);
-        next = editTracking(current(), {
-          id: id(),
+        const edit = {
           index,
           attr,
           operation: op,
           value,
-          owner: 'operator',
           protect: lock.checked,
-        });
+        };
+        if (multi.checked) {
+          const end = input('end');
+          if (fan && end.validity.badInput) throw Error('Enter a valid fan end.');
+          group = editTrackingRange(current(), show.fixtures, {
+            ...edit, fixture, fixtures: input('units').value, cells: bank === 'emitters' ? input('numbers').value : undefined,
+            end: fan && end.value ? end.valueAsNumber / (isAngle(attr) ? 1 : 100) : undefined,
+          });
+          next = group.cues;
+        } else {
+          const issue = trackingIssue(unit(), attr, op === 'block' ? active?.value : value);
+          if (op !== 'clear' && issue) throw Error(issue);
+          next = editTracking(current(), { ...edit, id: id(), owner: 'operator' });
+        }
       }
       if (next) {
         const prior = current();
         const after = traceFixture(next, id(), attr);
         if (
-          next.every(
+          group ? !group.changed : next.every(
             (cue, i) =>
               cue === prior[i] ||
-              describeMove(instruction(cue, id(), attr), attr) === describeMove(instruction(prior[i], id(), attr),attr),
+              sameInstruction(instruction(cue, id(), attr), instruction(prior[i], id(), attr)),
           )
         )
           impact.textContent = 'This instruction is already stored.';
@@ -526,13 +578,26 @@ export function openTracking(
           const last = end < 0 ? next.length - 1 : end - 1;
           rangeEnd = last;
           const range = num(index) + (last > index ? '–' + num(last) : '');
-          const returnAt = end >= 0 ? ' · ' + num(end) + ' ' + trackLabel(after[end], attr) : ' · through end';
+          const effective = (trace: Trace | undefined, cues: Cue[], i: number) => {
+            if (trace?.value == null) {
+              if (bank === 'emitters') {
+                const key = isColor(attr) ? 'color' : 'level';
+                const parent = traceFixture(cues, id(), key)[i];
+                if (parent?.value != null) return 'Fixture ' + trackLabel(parent, key);
+              }
+              if (scope) return 'Unclaimed';
+            }
+            return trackLabel(trace, attr);
+          };
+          const returnAt = end >= 0 ? ' · ' + num(end) + ' ' + effective(after[end], next, end) : ' · through end';
           const change = !dirty
             ? lock.checked
               ? 'Protect'
               : 'Allow AI edits'
-            : trackLabel(active, attr) + ' → ' + trackLabel(after[index], attr);
-          impact.textContent = range + ' · ' + change + returnAt;
+            : effective(active, prior, index) + ' → ' + effective(after[index], next, index);
+          impact.textContent = group ? num(index) + ' · ' + group.changed + ' of ' + group.count + ' changed' +
+            (group.restores ? ' · ' + group.restores + ' restored at ' + num(index + 1) : '') +
+            ' · ' + group.samples.join(' → ') : range + ' · ' + change + returnAt;
           impact.className = 'tk-pending';
         }
       }
@@ -666,6 +731,13 @@ export function openTracking(
     update();
   };
   lock.onchange = update;
+  multi.onchange = update;
+  // Selecting addresses by itself must never stage a default value.
+  input('units').oninput = input('numbers').oninput = update;
+  input('end').oninput = () => {
+    dirty = true;
+    update();
+  };
   filter.oninput = chooseOptions;
   input('used').onchange = chooseOptions;
   picker.onchange = () => {

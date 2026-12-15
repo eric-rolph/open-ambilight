@@ -39,6 +39,18 @@ The supported fixed wheels are Rivale 42/65, Proteus Lucius 43/68 and [VL3600 49
 
 **Add to draft** puts a proposal into the list for inspection. **Undo draft** clears the current proposal or undoes the last staged edit. Studio checks for changes in another tab before saving. If a conflict appears, keep a note of your draft and reload the current project before reapplying it.
 
+## Program a range in a single edit
+
+In **Cues → Tracking**, or when editing a tracked playback step, select an attribute and turn on **Apply to a range**. Include the selected fixture and, for emitters, the selected cell. Use Studio numbers in the order you want, including descending runs like `8-1` and lists like `1, 3, 5-8`. Each number can appear once. A draft can target up to 8,192 fixture and cell combinations per edit.
+
+Try the following in the Nightfall tracking rehearsal.
+
+1. At Q02, choose fixture 1 and **Position → Pan**. Set **Fixtures** to `1-7`, enter −30° in the angle control and 30° in **Fan end**. Choose **Cue only**. Fixture 4 lands at 0°. The draft adds six restores at Q03 because fixture 1 already has an instruction there. **Add to draft** keeps all seven edits together.
+2. At Q02, choose fixture 193 and **Emitters → Level**, cell 1. Select **Apply to a range**, set **Fixtures** to `193-194`, **Cells** to `4-1`, the level to 10% and **Fan end** to 80%. The fan runs through the four cells of fixture 193 before moving to fixture 194. Leave the end blank for a uniform value.
+3. Check the preview for the first, middle and last targets. The table highlights the selected lane. Other lanes can have different tracking boundaries. **Add to draft** resets the range so a subsequent edit starts with one target. **Undo draft** discards the entire last range. **Apply** commits all staged changes together.
+
+Numeric fans interpolate levels, angles and native motor travel linearly. RGB colors, patterns, wheel selections and speeds repeat unchanged. Studio checks every selected target before staging any of them. A wheel selection can cross modes of the same product only if the named slot, DMX detent and required drive agree. Blocks capture each target's own tracked value. Clear requires a stored instruction at every target. When a cell returns to a tracked fixture value, its row shows that value and the editor identifies the source cue. In a playback, **Unclaimed** lets other sources compete for the lane.
+
 ## Direct an assistant
 
 Open **Show assistant** with **Ctrl+K** or **Cmd+K**. Use **Examples → Tracking**, or review a command on an unprotected fixture. For example, these three steps give fixture 2 a blue wash, put a single peak on cue 2 and let the layers choose its color again in cue 4.

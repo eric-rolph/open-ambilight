@@ -234,18 +234,35 @@ export function trackingAt(cues: readonly Cue[], cue: Cue): ReadonlyMap<string, 
   return result;
 }
 
-function put(cue: Cue, id: string, attr: Attribute, move: Instruction | undefined, owned = false) {
-  const copy = owned && cue.tracking ? cue.tracking : { ...cue.tracking };
-  const row = { ...(Object.hasOwn(copy, id) ? copy[id] : {}) };
-  if (move) Object.assign(row, { [attr]: move });
-  else delete row[attr];
-  if (Object.keys(row).length)
-    Object.defineProperty(copy, id, { value: row, writable: true, enumerable: true, configurable: true });
-  else delete copy[id];
-  const next = { ...cue };
-  if (move || Object.keys(copy).length) next.tracking = copy;
-  else delete next.tracking;
-  return next;
+// A single fixture can have thousands of emitters. Copy its row only once,
+// then remove empty rows after all writes, including mixed clear/write batches.
+function writer(original: readonly Cue[]) {
+  const cues = original.slice();
+  const cleared = new Map<number, Set<string>>();
+  function put(i: number, id: string, attr: Attribute, move?: Instruction) {
+    if (cues[i] === original[i]) cues[i] = { ...original[i], tracking: { ...original[i].tracking } };
+    const table = cues[i].tracking!;
+    let row = Object.hasOwn(table, id) ? table[id] : undefined;
+    if (!row || row === original[i].tracking?.[id]) {
+      row = { ...row };
+      Object.defineProperty(table, id, { value: row, writable: true, enumerable: true, configurable: true });
+    }
+    if (move) Object.assign(row, { [attr]: move });
+    else {
+      delete row[attr];
+      if (!cleared.has(i)) cleared.set(i, new Set());
+      cleared.get(i)!.add(id);
+    }
+  }
+  function finish() {
+    for (const [i, ids] of cleared) {
+      const table = cues[i].tracking!;
+      for (const id of ids) if (!Object.keys(table[id]).length) delete table[id];
+      if (!Object.keys(table).length) delete cues[i].tracking;
+    }
+    return cues;
+  }
+  return { cues, put, finish };
 }
 
 export type Edit = {
@@ -264,12 +281,12 @@ export function editTracking(cues: readonly Cue[], edit: Edit): Cue[] {
 
 /** Same semantics as sequential edits. Clone each affected cue's sparse table once per batch. */
 export function editTrackingBatch(cues: readonly Cue[], edits: readonly Edit[]): Cue[] {
-  const next = cues.slice();
-  for (const edit of edits) applyEdit(cues, next, edit);
-  return next;
+  const batch = writer(cues);
+  for (const edit of edits) applyEdit(batch, edit);
+  return batch.finish();
 }
 
-function applyEdit(original: readonly Cue[], cues: Cue[], edit: Edit) {
+function applyEdit({ cues, put }: ReturnType<typeof writer>, edit: Edit) {
   const { id, index, attr, operation, owner } = edit;
   if (!validAttribute(attr)) throw Error('Invalid fixture tracking attribute.');
   if (!Number.isInteger(index) || !cues[index] || !id) throw Error('Select a fixture and cue.');
@@ -286,7 +303,7 @@ function applyEdit(original: readonly Cue[], cues: Cue[], edit: Edit) {
       'Protected ' + attr + ' from cue ' + (prior.index + 1) + '. Review the source in Cues → Tracking.',
     );
   const write = (i: number, move?: Instruction) => {
-    cues[i] = put(cues[i], id, attr, move, cues[i] !== original[i]);
+    put(i, id, attr, move);
   };
   if (operation === 'clear') {
     if (prior?.index !== index) throw Error('This cue has no stored ' + attr + ' to clear.');
@@ -333,9 +350,9 @@ export function protectInstruction(
   const updated = { ...stored };
   if (protect) updated.protected = true;
   else delete updated.protected;
-  const next = cues.slice();
-  next[index] = put(cues[index], id, attr, updated);
-  return next;
+  const batch = writer(cues);
+  batch.put(index, id, attr, updated);
+  return batch.finish();
 }
 
 export function trackLabel(move?: Instruction, attr?: Attribute) {
@@ -346,7 +363,7 @@ export function trackLabel(move?: Instruction, attr?: Attribute) {
   if (attr === 'pan' || attr === 'tilt' || attr === 'zoom') return move.value + '°';
   if (attr === 'gobo') return patterns[move.value as Gobo];
   return typeof move.value === 'number'
-    ? +(move.value * 100).toFixed(attr === 'level' ? 4 : 3) + '%'
+    ? +(move.value * 100).toFixed(4) + '%'
     : move.value.toUpperCase();
 }
 
