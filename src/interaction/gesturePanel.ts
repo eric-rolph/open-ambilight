@@ -110,7 +110,11 @@ export class GesturePanel {
     });
   }
   previewRevision(take?: GestureTake) {
-    this.revision = take && !this.bypassed ? this.checkedRevision(take) : undefined;
+    // Previews are immutable products of revisedTake, never raw file or provider
+    // data. Avoid serializing up to 12 MiB on every fader movement. Validate
+    // and deep-copy the result once on acceptance.
+    this.revision = take && !this.bypassed && !this.recording && this.state.take ? take : undefined;
+    this.tool('replay').disabled = !!this.revision || this.recording || !this.state.take;
     if (this.playingRevision) {
       if (!this.revision) this.endRevision();
       else {
@@ -121,6 +125,7 @@ export class GesturePanel {
     if (!this.disposed) this.refresh();
   }
   private endRevision() {
+    if (this.revision) this.tool('replay').disabled = this.recording || !this.state.take;
     this.revision = undefined;
     if (this.playingRevision) {
       this.audition = undefined;
@@ -207,7 +212,9 @@ export class GesturePanel {
       '<p id="gest-status" role="status"></p>';
     this.el.insertBefore(this.controls, this.get('open').parentElement);
     this.tool('record').onclick = () => (this.recording ? this.stop() : this.record());
-    this.tool('replay').onclick = () => this.replay(!this.replaying);
+    this.tool('replay').onclick = () => {
+      if (!this.previewingRevision) this.replay(!this.replaying);
+    };
     this.tool('play').hidden = !transport.play;
     this.tool('play').onclick = () => this.transport.play?.(!this.clock.playing);
     this.get('undo').onclick = () => this.undo();
@@ -637,9 +644,12 @@ export class GesturePanel {
       const revised = sampleGesture(this.revision, clock.time);
       return revised.length ? revised : set;
     }
+    return this.program(set, clock.time);
+  }
+  program(set: ReadingSet, time: number) {
     if (this.replaying) {
       const take = this.state.take!;
-      const sample = sampleGesture(take, clock.time);
+      const sample = sampleGesture(take, time);
       if (sample.length) return sample;
     }
     return set;
@@ -687,7 +697,7 @@ export class GesturePanel {
     this.tool('record').setAttribute('aria-pressed', String(this.recording));
     this.tool('record').textContent = this.recording ? '■ Stop' : '● Record';
     this.tool('replay').setAttribute('aria-pressed', String(this.replaying));
-    this.tool('replay').disabled = !ready;
+    this.tool('replay').disabled = !ready || this.previewingRevision;
     this.tool('replay').title = this.replaying
       ? 'Return to live routes'
       : 'Use the recorded take at its song times';

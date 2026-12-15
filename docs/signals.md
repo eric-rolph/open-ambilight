@@ -4,7 +4,7 @@
 
 Both links open paused. **Playback includes flashing lights.** Drag on the pad to explore the paused look. Move horizontally to shift color and vertically to scale intensity. Release to fade back to the cue. Keyboard users can focus the pad, hold Space or Enter and use the arrow keys.
 
-Signals is a rehearsal tool. Stage changes the viewport while the panel is open. It leaves cues, motor commands and physical lighting output untouched. In Wall Studio, a separately enabled clean video publisher includes the visible Signals result. Review all clips before enabling it. Disconnect lighting output and stop other console inputs and rehearsals before opening **Live → Signals** in Studio. In Wall Studio choose the **Signals** tab.
+Signals is a rehearsal tool. Stage changes the viewport while the panel is open. It leaves cues, motor commands and physical lighting output untouched. In Wall Studio, a separately enabled clean video publisher includes the committed Signals mix. The draft monitor and the Original / Revision comparison remain local. The song clock is shared, so a seek, **Play pass** or a playback change still affects that feed. Review all clips before enabling it. Disconnect lighting output and stop other console inputs and rehearsals before opening **Live → Signals** in Studio. In Wall Studio choose the **Signals** tab.
 
 ## Start with a gesture
 
@@ -34,6 +34,23 @@ Stage music routes use the active audio analysis. Wall Studio reads its time-ali
 3. **Play take** auditions the recorded passage once when the song is seekable. **Take** uses the recorded controls during their span and live routes elsewhere. Turn it off to perform over the same passage. A recorded pass works without the sensor. **Undo** in Keys can recover a replaced pass.
 4. Recording samples the rendered control values at about 30 Hz when frames are available and preserves sharp changes before simplifying the curves. A take holds up to 16 tracks, 120,000 keys and 12 MiB. Saving the session finalizes any open pass. The timeline stores seconds, independent of tempo changes.
 
+### Add a pass or fix a section
+
+In **Keys → Overdub & punch in**, choose a record mode, live input, In and Out times in seconds, and an optional count-in of up to eight beats. The count-in is limited by the start of the song. Try 42–46 seconds on Nightfall. Use **Minimize** to watch the show as you perform.
+
+- **New take** uses the regular Record button and replaces the take. Undo restores the previous one.
+- **Overdub** adds active inputs as tracks while the original plays. Select one input to isolate a move. A silent pass leaves the take alone.
+- **Punch in** replaces the selected track only inside the range. Choose a live input with the same destination and group. Curves crossing the boundaries retain their original easing outside the punch. Split curves can include an optional `phase` pair in the saved keys. Older builds may reject these files.
+- Stopping a bounded pass early, seeking backward or jumping more than half a second cancels it. The previous take remains available. **Snap** places individual edits on the song grid using its beat offset. Snap off preserves free timing.
+
+### Compare a take with an AI edit
+
+Open **Keys → AI refine** after recording or loading a take. Start with one selected track. Check any others you want to edit. Try “Smooth this 60% and shift it 80 ms earlier”. **Ask AI** sends the brief, surface, tempo and summaries of selected tracks to the configured model through the local launcher. Each summary contains an index, destination, group, key count, range, mean influence and duration. Audio, keyframes and sensor samples stay on the machine. The model proposes bounded adjustments. The browser generates the actual keys.
+
+**Draft offline** recognizes simple controls on the checked tracks. Try “25% softer”, “snap 75%” or “offset +10 points”. For different treatment on different tracks, select one at a time or use the per-track sliders. **Influence** scales the recorded mix. **Smooth** damps local changes while retaining holds and gaps. **Timing** moves up to one second and tapers near a song boundary when needed. **Grid pull** attracts keys to sixteenth notes. **Value offset** changes the level in percentage points or rotates hue in degrees.
+
+The upper plot shows value and the lower plot shows influence. Use **Original** and **Revision** during **Play pass** to compare. **Minimize** leaves those controls on screen. **Keep edits** makes one undoable edit. **Discard** leaves the original untouched. **Save session** during review always stores the committed take.
+
 ## Design an interaction
 
 In **AI design**, write one direction per line. For the Nightfall stage, try this brief.
@@ -45,6 +62,10 @@ In **AI design**, write one direction per line. For the Nightfall stage, try thi
 > Audience applause via OSC scales a kick pulse on backline intensity.
 
 **Draft offline** runs keyword rules in the browser, including GitHub Pages. **Ask AI** uses the local Studio launcher and its active model connection. The default is LM Studio. A configured cloud route may send direction text, available group IDs and parameter constraints to a provider. The request excludes song data, clips and input samples. Recognized explicit choices are fixed before the model fills the remaining fields. An invalid response leaves the routing unchanged.
+
+Choose **Revise existing** to change part of a design. Check the routes to lock and try “Route 2, slower with a 1.2 second release”. A timing edit retains existing graph connections. Specify a new input to rewire that route. Review source, target, range, group and timing before applying. If the route list changes underneath the draft, reopen the designer.
+
+**Audition** runs the draft on the stage or wall. The **Draft monitor** shows the resulting controls. Simulate a missing sensor by checking **OSC level** and moving the fader. For a multiplied input, also start the song or simulate **Kick**. Separate MIDI channels and controller numbers have separate faders. **Stop audition**, editing a field, bypassing or closing the editor clears the temporary inputs. Simulations never become recorded data or saved routes. Apply the mappings first to record a performance with the actual sources.
 
 Review up to eight mappings, edit ranges and timing, remove a suggestion or multiply two inputs. **Add to routes** preserves existing wiring. **Replace routes** starts a fresh design. **Use mappings** applies the reviewed draft and pauses morph and take playback. To test the audience example with no external sensor, change the OSC modifier to **Touch X**, play, then hold and move on the pad. The real crowd input needs an external analyzer feeding OSC or MIDI. Hand height maps to Touch Y unless you connect a different source. No camera analysis starts automatically.
 
@@ -80,4 +101,4 @@ External motion and animatronics would require a separate, qualified control sys
 
 ## Verification
 
-Run `npm test`, then `npm run build`. With Playwright and Chrome installed and local ports 5191 and 5199 free, run `python scripts/smoke_signals.py`. It uses an isolated loopback OSC sender and synthetic Web MIDI. With the local Studio launcher running, use `python scripts/smoke_gestures.py http://127.0.0.1:5191/` for recording, editing, audition, file exchange and mobile checks. See the companion guides for native Max and video bridge checks.
+Run `npm test`, then `npm run build`. With Playwright and Chrome installed and local ports 5191 and 5199 free, run `python scripts/smoke_signals.py`. It uses an isolated loopback OSC sender and synthetic Web MIDI. With the local Studio launcher running, use `python scripts/smoke_gestures.py http://127.0.0.1:5191/` for recording, editing, audition, file exchange and mobile checks. Run `python scripts/smoke_gesture_overdub.py http://127.0.0.1:5191/` for punch continuity, count-in, undo and overdub. Run `python scripts/smoke_interaction_design.py http://127.0.0.1:5191/` for locked routes, audition, simulated inputs, take comparisons, saved sessions and an intercepted video publisher. See the companion guides for native Max and video bridge checks.

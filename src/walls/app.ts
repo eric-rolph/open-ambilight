@@ -221,7 +221,6 @@ function run(gl: WebGL2RenderingContext) {
     const signal = signals?.tick(now, { kick, bass, melody }, {
       time: t, duration: length, playing: !song.paused, bpm: music.map.bpm, beatOffset: music.map.offset,
     });
-    if (signal?.set.length) current = wallPreview(current, signal.set);
     const age = Math.max(0, (now - manual) / 1000);
     if (current.photo?.seed !== suppress) suppress = -1;
     if (!enabled || cut || work) current.photo = undefined;
@@ -241,6 +240,8 @@ function run(gl: WebGL2RenderingContext) {
       }
     }
     if (cut || work) current.gain = 0;
+    const baseWall = current;
+    if (signal?.set.length) current = wallPreview(baseWall, signal.set);
     meters.forEach((meter, i) => (meter.value = current.stems[i]));
     input('seek').value = String(t);
     el('cursor').style.left = (100 * t) / length + '%';
@@ -270,7 +271,13 @@ function run(gl: WebGL2RenderingContext) {
         message('3D unavailable. Showing the wall feed.');
       }
     }
-    if (!stageView || publisher.ready) {
+    // Publish the committed mix even when auditioning a different look locally.
+    // capture() copies pixels synchronously before its first async encode.
+    if (publisher.ready && signal?.programSet) {
+      flat.draw(signal.programSet.length ? wallPreview(baseWall, signal.programSet) : baseWall);
+      publisher.capture();
+      if (!stageView) flat.draw(current);
+    } else if (!stageView || publisher.ready) {
       flat.draw(current);
       publisher.capture();
     }

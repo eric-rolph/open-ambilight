@@ -517,20 +517,37 @@ export function reviseDesign({ current, locked }: Revision, added: Routing, hint
   return { lanes, graph: result?.nodes.length ? result : undefined };
 }
 
-export function missingInputs(draft: Routing, available: (source: Source) => boolean): Source[] {
-  const inputs = new Set<Source>();
+// Only inputs reachable from an enabled destination belong in the monitor.
+function connectedInputs(draft: Routing) {
+  const bindings = new Map<string, { source: Source; channel: number; number: number }>();
+  const include = (source: Source, channel: number, number: number) =>
+    bindings.set(bindingKey(source, channel, number), { source, channel, number });
   const roots: (string | null)[] = [];
-  draft.lanes.forEach((l, i) => {
-    if (!l.on) return;
-    const output = draft.graph?.outputs[i];
-    if (output) roots.push(output);
-    else inputs.add(l.source);
+  draft.lanes.forEach((lane, i) => {
+    if (!lane.on) return;
+    const root = draft.graph?.outputs[i];
+    if (root) roots.push(root);
+    else include(lane.source, lane.channel, lane.number);
   });
   if (draft.graph) {
     const live = connected(draft.graph, roots);
-    for (const n of draft.graph.nodes) if (live.has(n.id) && n.source) inputs.add(n.source);
+    for (const n of draft.graph.nodes)
+      if (live.has(n.id) && n.kind === 'input') include(n.source!, n.channel!, n.number!);
   }
-  return [...inputs].filter((s) => !available(s));
+  return bindings;
+}
+export function rehearsalSources(draft: Routing) {
+  const inputs = connectedInputs(draft);
+  for (const pad of ['x', 'y', 'down']) inputs.delete(pad);
+  return inputs;
+}
+export function bindingKey(source: Source, channel: number, number: number) {
+  return source === 'note' || source === 'cc' ? source + '-' + channel + '-' + number : source;
+}
+
+export function missingInputs(draft: Routing, available: (source: Source) => boolean): Source[] {
+  const sources = new Set(Array.from(connectedInputs(draft).values(), (i) => i.source));
+  return [...sources].filter((s) => !available(s));
 }
 
 export function planBody(hints: Hint[], surface: Surface, zones: Zone[]) {

@@ -162,7 +162,9 @@ export class TakeRefiner {
     if (this.q('play').textContent !== text) this.q('play').textContent = text;
     const play = this.q<HTMLButtonElement>('play');
     if (play.disabled !== unavailable) play.disabled = unavailable;
-    this.q<HTMLButtonElement>('apply').disabled = unavailable || !this.hasChanges() || !!this.request;
+    const apply = this.q<HTMLButtonElement>('apply');
+    const disabled = unavailable || !this.hasChanges() || !!this.request;
+    if (apply.disabled !== disabled) apply.disabled = disabled;
   }
   private check() {
     if (!this.base || this.editor.selection()?.take !== this.base || this.editor.recording)

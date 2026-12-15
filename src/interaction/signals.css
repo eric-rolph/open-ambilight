@@ -1,3 +1,71 @@
+.sig.auditioning
+  > :is(.sig-tools:has(#sig-preset), .sig-tools:has(#sig-add), #sig-list, #sig-editor, .sig-scope) {
+  display: none;
+}
+#sig-rehearsal {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px solid #356e64;
+  background: #152526;
+}
+#sig-rehearsal strong {
+  color: var(--s-in);
+}
+#sig-rehearsal-stop {
+  margin-left: auto;
+  font-size: 11px;
+}
+#sig-rehearsal .rehearsal-inputs {
+  max-height: 145px;
+  overflow: auto;
+}
+#sig-rehearsal .rehearsal-inputs > div,
+#sig-rehearsal .rehearsal-meter {
+  display: grid;
+  grid-template-columns: minmax(94px, 1.4fr) minmax(42px, 1fr) 36px;
+  align-items: center;
+  gap: 5px;
+}
+#sig-rehearsal .rehearsal-inputs > div {
+  min-height: 27px;
+}
+#sig-rehearsal label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #dce8e8;
+}
+#sig-rehearsal input {
+  grid-column: auto;
+  accent-color: var(--s-in);
+  --violet: var(--s-in);
+  margin: 0;
+}
+#sig-rehearsal input[type='range'] {
+  width: 100%;
+}
+#sig-rehearsal input:disabled {
+  opacity: 0.28;
+}
+#sig-rehearsal output {
+  font-size: 11px;
+  text-align: right;
+  color: #beefe7;
+}
+#sig-rehearsal .rehearsal-meter span {
+  height: 4px;
+  background: #34434e;
+  border-radius: 2px;
+  overflow: hidden;
+}
+#sig-rehearsal .rehearsal-meter i {
+  height: 100%;
+  display: block;
+  width: 0;
+  background: var(--s-in);
+}
 /* Keep the stage visible. Signal colors follow the source and the shaped value. */
 .sig {
   --s-in: #68e3cc;

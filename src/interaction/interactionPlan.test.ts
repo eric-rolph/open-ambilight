@@ -5,6 +5,7 @@ import {
   readDraft,
   reviseDesign,
   missingInputs,
+  rehearsalSources,
   planBody,
   type Revision,
 } from './interactionPlan';
@@ -71,6 +72,21 @@ it('retains shared graph roots and drafts, reclaims unused nodes and rewrites ne
   engine.step(50, (s) => (s === 'bass' ? 0.8 : 0.5));
   expect(engine.input(1)).toBeCloseTo(0.4);
   expect(result.lanes[1]).toMatchObject({ low: 30, high: 80, zone: 'truss' });
+});
+it('rehearses separate MIDI channels and numbers, deduplicates music and leaves the touch pad live', () => {
+  const draft = {
+    lanes: [
+      route('x', 'hue'),
+      route('cc', 'pan', { channel: 2, number: 9 }),
+      route('cc', 'tilt', { channel: 1, number: 9 }),
+      route('note', 'zoom', { channel: 2, number: 9 }),
+      route('bass', 'gain'),
+      route('bass', 'iris'),
+      route('osc', 'frost', { on: false }),
+    ],
+  };
+  expect([...rehearsalSources(draft).keys()]).toEqual(['cc-2-9', 'cc-1-9', 'note-2-9', 'bass']);
+  expect([...rehearsalSources(current).keys()]).toEqual(['osc']);
 });
 it('recognizes sensor dependencies only for enabled and connected routes', () => {
   expect(missingInputs(current, () => false)).toEqual(['osc']);

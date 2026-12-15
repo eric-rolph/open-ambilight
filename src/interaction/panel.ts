@@ -1,5 +1,6 @@
 import './signals.css';
 import './workbench.css';
+import { Rehearsal } from './rehearsal';
 import { TakeRefiner } from './takeRefiner';
 import { GesturePanel } from './gesturePanel';
 import { type GestureClock, type GestureTransport } from './gestures';
@@ -81,7 +82,7 @@ export class Signals {
   private refining = false;
   private clock: GestureClock = { duration: 0, time: 0, playing: false };
   private hasMusic = false;
-  private audition?: { draft: Routing; engine?: GraphEngine; env: Envelope[] };
+  private audition?: { rehearsal: Rehearsal; draft: Routing; engine?: GraphEngine; env: Envelope[] };
   private graph?: Graph;
   private engineKey = '';
   private engine?: GraphEngine;
@@ -108,6 +109,7 @@ export class Signals {
     this.el.innerHTML = `<div class="sig-top"><strong>Signals</strong><span>Preview</span><button id="sig-bypass" aria-pressed="false">Bypass</button><button id="sig-close" title="Close Signals" aria-label="Close Signals">×</button></div>
       <div class="sg-switch"><button id="sig-design">AI design</button><button id="sig-keys">Keys</button><button id="sig-morph">Morph</button><button id="sig-nodes">Nodes</button></div>
       <div id="sig-recorder"></div>
+      <section id="sig-rehearsal" hidden aria-label="Draft monitor"></section>
       <div class="sig-tools"><select id="sig-preset" aria-label="Signal preset">${presets.map((p, i) => option(String(i), p)).join('')}<option value="" disabled>Custom</option></select><button id="sig-undo" title="Undo route edit" aria-label="Undo route edit">↶</button><button id="sig-redo" title="Redo route edit" aria-label="Redo route edit">↷</button></div>
       <div id="sig-pad" role="button" tabindex="0" aria-label="Touch pad. Drag or hold Space and use arrow keys.">
         <div class="sig-orb"></div><span id="sig-xy">Hold and drag</span><span id="sig-axes"></span>
@@ -139,7 +141,7 @@ export class Signals {
       (draft, append) => {
         const next = append ? appendDesign({ lanes: this.data, graph: this.graph }, draft) : draft;
         const first = append ? this.data.length : 0;
-        this.gestures.stop();
+        if (this.gestures.recording) throw Error('Finish the recording before applying a new design.');
         this.gestures.replay(false);
         this.morph.load({ ...this.morph.model, enabled: false }, false);
         this.replace(next.lanes, first, false, next.graph);
@@ -159,10 +161,22 @@ export class Signals {
         preview: (draft) => {
           if (draft && (this.bypass || this.gestures.recording))
             throw Error(this.bypass ? 'Resume Signals to audition.' : 'Stop recording to audition a design.');
+          this.audition?.rehearsal.close();
+          this.el.classList.toggle('auditioning', !!draft);
           this.audition = draft
-            ? { draft, engine: draft.graph ? new GraphEngine(draft.graph) : undefined, env: [] }
+            ? {
+                draft,
+                rehearsal: new Rehearsal(
+                  this.q('rehearsal'),
+                  draft,
+                  () => this.designer.closePreview(),
+                  this.refresh,
+                ),
+                engine: draft.graph ? new GraphEngine(draft.graph) : undefined,
+                env: [],
+              }
             : undefined;
-          this.showPad(draft?.lanes, draft?.graph ?? (draft ? undefined : this.graph));
+          this.showPad(draft?.lanes, draft ? draft.graph : this.graph);
           this.refresh();
         },
       },
@@ -182,6 +196,7 @@ export class Signals {
       this.d('expand').hidden = folded;
     };
     this.d('refine').onclick = () => {
+      if (this.dialog.classList.contains('monitor')) this.d('monitor').click();
       if (this.refining) {
         this.open('keys');
         return;
@@ -610,7 +625,8 @@ export class Signals {
     this.q('total').textContent = this.data.length + ' / ' + limit;
     this.d('back').disabled = !this.history.length;
     this.d('forward').disabled = !this.future.length;
-    this.showPad(this.data, this.graph);
+    const routing = this.audition?.draft ?? { lanes: this.data, graph: this.graph };
+    this.showPad(routing.lanes, routing.graph);
     const list = this.q('list');
     list.replaceChildren();
     this.data.forEach((l, i) => {
@@ -744,11 +760,12 @@ export class Signals {
       graph: Graph | undefined,
       engine: GraphEngine | undefined,
       envelopes: Envelope[],
+      input = read,
     ) => {
-      if (engine && !this.bypass) engine.step(now, read);
+      if (engine && !this.bypass) engine.step(now, input);
       return lanes.map((lane, i) => {
         const wired = graph?.outputs[i];
-        const value = wired ? engine?.input(i) : read(lane.source, lane.channel, lane.number);
+        const value = wired ? engine?.input(i) : input(lane.source, lane.channel, lane.number);
         const env = (envelopes[i] ??= new Envelope());
         return { lane, reading: env.step(lane, now, value, !wired && lane.source === 'note') };
       });
@@ -758,9 +775,14 @@ export class Signals {
     // Reserve dormant tracks during capture so switching on a morph is recordable.
     const extra = this.gestures.recording && !morph.length ? morphValues(this.morph.model) : morph;
     // Run the saved show in parallel. Audition never changes recording inputs or saved routing.
-    const saved = this.gestures.tick([...this.result, ...extra], clock, this.bypass, this.result.length);
+    const inputs = [...this.result, ...extra];
+    const saved = this.gestures.tick(inputs, clock, this.bypass, this.result.length);
+    const programSet = this.gestures.previewingRevision
+      ? this.gestures.program(inputs, clock.time)
+      : undefined;
     const a = this.audition;
-    const set = a ? measure(a.draft.lanes, a.draft.graph, a.engine, a.env) : saved;
+    const set = a ? measure(a.draft.lanes, a.draft.graph, a.engine, a.env, a.rehearsal.read(read)) : saved;
+    a?.rehearsal.update(set, now);
     const active = !this.bypass && set.some((item) => item.lane.on && item.reading.mix > 0);
     if (this.graphView && this.engine) this.graphView.meter(this.engine);
     this.q('morph').classList.toggle('has-morph', this.morph.model.enabled && !this.bypass);
@@ -830,6 +852,8 @@ export class Signals {
     this.prior = active;
     return {
       set: active ? set : [],
+      // A separately enabled wall publisher must never transmit test faders or A/B edits.
+      programSet: a ? saved : programSet,
       redraw,
       listen: !!(
         this.audition ||
