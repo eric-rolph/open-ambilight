@@ -42,6 +42,7 @@ import { raster } from './rig';
 import { arrange, firstPattern, lookPresets, wallFlashes, flashes, sceneAt, wallFrame, looks, levels, type Score, type Scene } from './score';
 import { Display, type Frame } from './display';
 import { createDeck } from './deck';
+import { mountPublisher } from './sharedGpu';
 import { Session } from './session';
 import { openEdit, effectsFor } from './playback';
 import { analyze, analysisAt, venue, demo } from './music';
@@ -122,6 +123,7 @@ function run(gl: WebGL2RenderingContext) {
     pending = 0;
   let work = false;
   let signals: Signals | undefined;
+  let signalSession: ReturnType<Signals['snapshot']> | undefined;
   let signalsBypassed = false;
   let routes = signalPreset(0, 'wall');
   let flat = new Display(gl),
@@ -156,6 +158,7 @@ function run(gl: WebGL2RenderingContext) {
       }),
     () => mode('script'),
   );
+  const publisher = mountPublisher(video, invalidate);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let enabled = !reduced.matches,
     manual = -Infinity,
@@ -215,7 +218,9 @@ function run(gl: WebGL2RenderingContext) {
       fit,
     };
     const [kick, bass, melody] = current.stems;
-    const signal = signals?.tick(now, { kick, bass, melody });
+    const signal = signals?.tick(now, { kick, bass, melody }, {
+      time: t, duration: length, playing: !song.paused,
+    });
     if (signal?.set.length) current = wallPreview(current, signal.set);
     const age = Math.max(0, (now - manual) / 1000);
     if (current.photo?.seed !== suppress) suppress = -1;
@@ -264,7 +269,11 @@ function run(gl: WebGL2RenderingContext) {
         toggle(false);
         message('3D unavailable. Showing the wall feed.');
       }
-    } else flat.draw(current);
+    }
+    if (!stageView || publisher.ready) {
+      flat.draw(current);
+      publisher.capture();
+    }
     if (!song.paused || deck.live || age < 0.55 || signal?.listen) invalidate();
   }
   function workLight(enabled: boolean) {
@@ -778,9 +787,13 @@ function run(gl: WebGL2RenderingContext) {
         el(other + 'Panel').hidden = other !== id;
       }
       if (id === 'signals' && !signals) {
-        signals = new Signals('wall', invalidate, () => el('looksTab').click(), routes, ['all'], signalsBypassed);
+        signals = new Signals('wall', invalidate, () => el('looksTab').click(), routes, ['all'], signalsBypassed, {
+          session: signalSession,
+          transport: { seek, play: start => { if (start === song.paused) play(); } },
+        });
         signals.mount(el('signalsPanel'));
       } else if (id !== 'signals' && signals) {
+        signalSession = signals.snapshot();
         routes = signals.lanes();
         signalsBypassed = signals.bypassed;
         signals.dispose();
@@ -971,9 +984,11 @@ function run(gl: WebGL2RenderingContext) {
     if (localURL) URL.revokeObjectURL(localURL);
     localURL = file ? URL.createObjectURL(file) : '';
     song.src = localURL || track;
+    publisher.stop();
     music = next;
     if (signals) el('looksTab').click();
     signalsBypassed = false;
+    signalSession = undefined;
     routes = signalPreset(0, 'wall');
     session = nextSession;
     ({ score, length } = session);

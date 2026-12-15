@@ -1,6 +1,7 @@
 import type { Source } from './display';
 import type { Reels } from './director';
 import { decode, nextTake, parseSource, release, validSize } from './inputs';
+import { mountShared, openShared, type SharedInput } from './sharedGpu';
 
 type Clip = { name: string; source: Source; slot: number; linked: boolean };
 const node = (id: string) => document.getElementById(id)!;
@@ -25,6 +26,7 @@ export function createDeck(
     busy = false;
   const monitor = node('monitor');
   const player = node('player') as HTMLIFrameElement;
+  const clearPairing = mountShared(node('sharedGpu'), (input) => add([input]));
 
   let offset = 0;
   function render() {
@@ -125,10 +127,11 @@ export function createDeck(
     queued = preview = program = undefined;
     for (const clip of slots.splice(0)) release(clip.source);
     closeReference();
+    clearPairing();
     field('address').value = '';
     render();
   }
-  async function add(inputs: (File | 'camera' | 'screen' | 'url')[]) {
+  async function add(inputs: (File | SharedInput | 'camera' | 'screen' | 'url')[]) {
     if (busy) {
       message('Wait for the current source to open.');
       return;
@@ -139,6 +142,7 @@ export function createDeck(
       if (id !== revision) return;
       const aborter = (pending = new AbortController());
       let timeout = 0;
+      const shared = typeof item === 'object' && !(item instanceof File);
       try {
         const net = item === 'url' ? parseSource(field('address').value.trim()) : undefined;
         if (net?.type === 'reference') {
@@ -159,6 +163,7 @@ export function createDeck(
         }
         node('stopAll').hidden = false;
         node('pick').querySelector('span')!.textContent = 'Opening source…';
+        const feed = shared ? await openShared(item, maxEdge, aborter.signal) : undefined;
         const src =
           item === 'camera'
             ? await navigator.mediaDevices.getUserMedia({ video: true, audio: false })
@@ -166,7 +171,7 @@ export function createDeck(
               ? await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
               : item instanceof File
                 ? item
-                : net!;
+                : feed?.stream ?? net!;
         timeout = window.setTimeout(() => aborter.abort(), 20000);
         const source = await decode(src, maxEdge, aborter.signal);
         if (revision !== id) {
@@ -174,7 +179,9 @@ export function createDeck(
           return;
         }
         const name =
-          item instanceof File ? item.name : (net?.name ?? (item === 'screen' ? 'Screen share' : 'Camera'));
+          item instanceof File
+            ? item.name
+            : (feed?.name ?? net?.name ?? (item === 'screen' ? 'Screen share' : 'Camera'));
         const slot = [1, 2, 3, 4, 5, 6].find((n) => !slots.some((c) => c.slot === n))!;
         const clip = { name, source, slot, linked: false };
         if (source instanceof HTMLVideoElement) {
@@ -189,12 +196,15 @@ export function createDeck(
         slots.push(clip);
         preview = clip;
         if (net) field('address').value = '';
-      } catch {
+      } catch (error) {
+        if (shared) aborter.abort();
         if (revision === id)
           message(
-            item === 'camera' || item === 'screen'
-              ? 'Capture unavailable or cancelled. Check browser permission.'
-              : 'Cannot open this source. Use a supported file or an HTTPS media URL with CORS enabled.',
+            shared && error instanceof Error
+              ? error.message
+              : item === 'camera' || item === 'screen'
+                ? 'Capture unavailable or cancelled. Check browser permission.'
+                : 'Cannot open this source. Use a supported file or an HTTPS media URL with CORS enabled.',
           );
       } finally {
         clearTimeout(timeout);

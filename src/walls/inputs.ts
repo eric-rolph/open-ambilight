@@ -1,5 +1,6 @@
 import type { Source } from './display';
 import type Hls from 'hls.js';
+import { releaseShared } from './sharedGpu';
 
 export function parseSource(value: string) {
   const u = new URL(value);
@@ -36,8 +37,10 @@ export function release(source?: Source) {
   streams.get(source)?.destroy();
   streams.delete(source);
   source.pause();
-  if (source.srcObject instanceof MediaStream)
+  if (source.srcObject instanceof MediaStream) {
+    releaseShared(source.srcObject);
     source.srcObject.getTracks().forEach(t => { t.onended = null; t.stop(); });
+  }
   source.srcObject = null;
   if (source.src.startsWith('blob:')) URL.revokeObjectURL(source.src);
   source.removeAttribute('src');
