@@ -33,6 +33,10 @@ def verify(root):
     assert b"No MIDI access" in run("clock_send","test-clock.json","--frames","10",
                                      "--midi-port","Test only","--device","14")
     assert len(json.loads(run("idn_monitor","--check","--services"))["serviceMap"]["services"])==2
+    run("rdm_watch", "demo", "--output", "practice.jsonl")
+    trace = [json.loads(line) for line in (root / "practice.jsonl").read_text(encoding="utf8").splitlines()]
+    assert trace[0]["simulated"] and trace[0]["samples"] == 12 and trace[-1]["finished"] == "complete"
+    assert sum("error" in row for row in trace) == 2 and trace[-2]["value"] == 523
     for name, target in [
         ("rdm_manage", ["--uid", "7FF0:00000001"]),
         ("rdmnet_manage", ["--device-cid", "00112233445546778899AABBCCDDEEF1", "--endpoint", "5",
