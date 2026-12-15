@@ -21,6 +21,10 @@ Start with two trusted exports from the same production, data pool and console v
 
 Studio joins the two sources before looking at the current Studio names. This lets the director rename cues and change their timing in the same pass. Saving updates the sequence labels and matching part names, the timecode destination labels and the corresponding event times. Both copies are checked together before delivery. Keep the files together and check all other references in the originating show.
 
+The first checkbox column selects **times**. The **File names** checkbox selects all revised labels. Each new label also has its own checkbox below the current name, including cue 1. A protected tracking span blocks timing edits that would change it. Keep the labels selected and clear the affected time checkboxes to review a names-only revision. Assistant timing commands are available when all name changes are deselected.
+
+Save both XML files together in a ZIP. Reopen the ZIP directly in Studio, or extract `paired-sequence.xml` and `paired-timecode.xml` for offline checks. The return archive requires exactly those two files at its root. Studio checks their sizes and CRCs before opening them.
+
 Pairing supports a narrower layout than opening files separately.
 
 - The track must identify the sequence by name. Every numbered cue must be a named whole number within the Studio stack with a unique label. Cue 7 maps to Studio position 7, even if IDs 2 through 6 are missing in the export.

@@ -18,6 +18,9 @@ dialog.file-exchange .cf {
   & .cf-key span:nth-child(2) {
     margin-right: auto;
   }
+  & .cf-head {
+    column-gap: 16px;
+  }
   & label,
   & input[type='checkbox'],
   & summary,
@@ -97,10 +100,27 @@ dialog.file-exchange .cf {
     padding: 5px 8px;
     vertical-align: middle !important;
   }
-  & .cf-grid td:nth-child(2) span {
+  & .cf-grid td:nth-child(2) > span {
     color: #9da4ba;
     display: inline-block;
     min-width: 23px;
+  }
+  & .cf-grid .cf-name {
+    flex-wrap: nowrap;
+    align-items: baseline;
+    gap: 12px;
+    margin-top: 3px;
+    color: #9da4ba;
+  }
+  & .cf-grid .cf-name input {
+    flex-shrink: 0;
+    align-self: center;
+  }
+  & .cf-grid .cf-name input:checked + span {
+    color: var(--cyan);
+  }
+  & #cf-name-count {
+    color: var(--cyan);
   }
   & .cf-grid td:nth-child(4) {
     color: inherit;
