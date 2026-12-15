@@ -7,6 +7,7 @@ import { DOMParser, onWarningStopParsing, type Element } from '@xmldom/xmldom';
 import { unzipSync } from 'fflate';
 import { gdtfOptics, incompatibleOptics } from './gdtfOptics';
 import { checkDependencies } from './gdtfDependencies';
+import { resolveGdtfGeometry, type BreakDraft } from './gdtfGeometry';
 import { gdtfFrame } from './gdtfFrame';
 import { gdtfTravel } from './gdtfTravel';
 import { additiveAtZero } from './gdtfAdditive';
@@ -207,79 +208,6 @@ function checkGdtfOutput(logical: Element[], motor?: Channel['range'], additive 
   }
 }
 
-/** One-level geometry references are common for repeated pixels on bars and washes.
- * A referenced geometry can contain the child beam to which channels are assigned. */
-function references(geometries: Element[], root: string, inspect: (el: Element, instance: string) => void) {
-  const byName = new Map(geometries.map((el) => [attr(el, 'Name'), el]));
-  if (byName.size !== geometries.length) throw Error('Duplicate root geometry name.');
-  const members = new Set<string>();
-  const groups = new Map<string, Array<{ base: number; key: string }>>();
-  const start = byName.get(root);
-  let budget = 8192;
-  function visit(el: Element, depth: number, instance?: { base: number; key: string }) {
-    if (--budget < 0 || depth > 64) throw Error('Geometry tree too complex.');
-    const name = attr(el, 'Name');
-    if (el.localName === 'GeometryReference') {
-      const target = attr(el, 'Geometry');
-      if (instance || !target) throw Error('Unresolved or nested geometry reference.');
-      const breaks = children(el, 'Break');
-      if (breaks.length > 1 || (attr(breaks[0], 'DMXBreak') || '1') !== '1')
-        throw Error('Multiple DMX breaks are not supported.');
-      // GDTF DMXAddress permits either an absolute integer or Universe.Address.
-      // Only universe one is valid inside the single-break footprint.
-      const offset = attr(breaks[0], 'DMXOffset') || '1';
-      const base = Number(/^(?:0*1\.)?(\d+)$/.exec(offset)?.[1]);
-      if (!validCount(base)) throw Error('Invalid referenced channel offset.');
-      const info = { base: base - 1, key: name || '#' + budget };
-      inspect(el, info.key);
-      const model = byName.get(target);
-      if (!model) throw Error('Unknown referenced geometry “' + label(target, 'unnamed') + '”.');
-      visit(model, depth + 1, info);
-      return;
-    }
-    inspect(el, instance?.key ?? '');
-    if (name) members.add(name);
-    if (instance && name) {
-      if (!groups.has(name)) groups.set(name, []);
-      groups.get(name)!.push(instance);
-    }
-    for (const part of children(el)) visit(part, depth + 1, instance);
-  }
-  if (start) visit(start, 0);
-  else if (geometries.length) throw Error('The mode does not identify a root geometry.');
-  return { groups, members };
-}
-
-interface BreakDraft {
-  number: number;
-  count: number;
-  channels: Element[];
-}
-
-/** A DMXChannel's offsets are local to its break. For independent modes, split
- * simple independent channels before resolving offsets. References and mode
- * relationships can reassign breaks or bind a channel to a different address. */
-function physicalBreaks(mode: Element): BreakDraft[] | undefined {
-  const channels = children(child(mode, 'DMXChannels'), 'DMXChannel');
-  if (!channels.some((c) => !['', '1', 'Overwrite'].includes(attr(c, 'DMXBreak')))) return;
-  const byBreak = new Map<number, Element[]>();
-  for (const node of channels) {
-    const raw = node.hasAttribute('DMXBreak') ? attr(node, 'DMXBreak') : '1';
-    if (!/^[1-9]\d?$/.test(raw) || Number(raw) > 32)
-      throw Error('Use explicit DMX breaks 1–32 without Overwrite or geometry references.');
-    const key = Number(raw);
-    if (!byBreak.has(key)) byBreak.set(key, []);
-    byBreak.get(key)!.push(node);
-  }
-  if (children(mode, 'Relations').some((r) => children(r).length))
-    throw Error('DMX breaks with linked channels require the original fixture software.');
-  return Array.from({ length: byBreak.size }, (_, i) => {
-    const channels = byBreak.get(i + 1);
-    if (!channels) throw Error('Missing DMX break ' + (i + 1) + '. Supply consecutive breaks starting at 1.');
-    return { number: i + 1, count: byBreak.size, channels };
-  });
-}
-
 export class SpecialistDeviceError extends Error {
   constructor() {
     super('Specialist effects are simulation-only. Remove this device from the lighting patch.');
@@ -328,18 +256,16 @@ export function checkSavedLightingMode(p: Personality) {
 }
 
 function gdtfMode(
-  fixture: Element, mode: Element, incompatible: ReadonlySet<string>, part?: BreakDraft,
+  fixture: Element, mode: Element, incompatible: ReadonlySet<string>,
+  layout: ReturnType<typeof resolveGdtfGeometry>, draftPart: BreakDraft,
 ): Personality {
   const geometry = attr(mode, 'Geometry');
   const details = modeFidelity(fixture, geometry);
-  const inspect = (el: Element, instance: string) => {
-    if (part && el.localName === 'GeometryReference')
-      throw Error('Multiple DMX breaks with geometry references need a reviewed mapping.');
-    details.geometry(el, instance);
-  };
-  const { groups: refs, members } = references(children(child(fixture, 'Geometries')), geometry, inspect);
+  const { groups: refs, members, parts } = layout;
+  const part = parts.length > 1 ? draftPart : undefined;
+  for (const { el, instance } of layout.nodes) details.geometry(el, instance);
   const slots = new Map<number, Slot>();
-  const channels = part?.channels ?? children(child(mode, 'DMXChannels'), 'DMXChannel');
+  const channels = draftPart.channels;
   const mapped = new Map<Element, ChannelRole>();
   const optics = gdtfOptics(mode, channels, incompatible);
   const motorRange = gdtfTravel(fixture, mode);
@@ -372,14 +298,7 @@ function gdtfMode(
     }
     const offsets = offset.split(',').map((n) => (/^\d+$/.test(n.trim()) ? Number(n.trim()) : NaN));
     if (offsets.length > 4 || !offsets.every(validCount)) throw Error('Invalid channel offset.');
-    if (members.size && target && !members.has(target))
-      throw Error(
-        'Channel ' + offset + ' references an unknown geometry “' + label(target, 'unnamed') + '”.',
-      );
-    const instances = refs.get(target);
-    const address = attr(node, 'DMXBreak') || '1';
-    if (address !== String(part?.number ?? 1) && !(address === 'Overwrite' && instances))
-      throw Error('Multiple DMX breaks or unresolved geometry reference.');
+    const instances = draftPart.instances.get(node);
     const functions = children(logical[0], 'ChannelFunction');
     const attribute = attr(logical[0], 'Attribute') || attr(functions[0], 'Attribute');
     const fn = functions[0];
@@ -423,7 +342,7 @@ function gdtfMode(
     }
   }
   if (!part) checkDependencies(mode, channels, mapped);
-  const suffix = part ? ' · Break ' + part.number + ' of ' + part.count : '';
+  const suffix = part ? ' · Break ' + part.number + ' of ' + parts.length : '';
   const profile = draft(
     label(attr(fixture, 'Manufacturer'), 'Unknown'),
     label(attr(fixture, 'Name') || attr(fixture, 'LongName'), 'GDTF fixture'),
@@ -486,12 +405,13 @@ export function readGdtfModes(bytes: Uint8Array, budget?: { remaining: number })
     try {
       if (!name || name.length > 128) throw Error('Supply a DMX mode name of 1–128 characters.');
       if (children(mode, 'DMXChannels').length !== 1) throw Error('Expected one channel list.');
-      const parts = physicalBreaks(mode);
-      if (parts) {
+      const layout = resolveGdtfGeometry(children(child(fixture, 'Geometries')), mode);
+      const { parts } = layout;
+      if (parts.length > 1) {
         if ((remainingParts -= parts.length) < 0) throw Error('Limit split profiles to 256 breaks per file.');
         const breaks = parts.map((part) => {
           try {
-            const result = gdtfMode(fixture, mode, incompatible, part);
+            const result = gdtfMode(fixture, mode, incompatible, layout, part);
             validatePersonality(result);
             reserve(result.fidelity);
             return result;
@@ -501,7 +421,7 @@ export function readGdtfModes(bytes: Uint8Array, budget?: { remaining: number })
         });
         return { name, breaks };
       }
-      return { name, profile: gdtfMode(fixture, mode, incompatible) };
+      return { name, profile: gdtfMode(fixture, mode, incompatible, layout, parts[0]) };
     } catch (err) {
       return { name, error: err instanceof Error ? err.message : 'Unsupported fixture mode.' };
     }

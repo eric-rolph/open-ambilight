@@ -275,10 +275,19 @@ export function inspectBodies(entries: Pick[] | File, start = 0, desk?: PoseDesk
       .join('');
     const beams = b.beams.filter((a) => !a.glow),
       mapped = b.beams.filter((a) => a.cell).length;
+    const assignments = new Map<number, Set<number>>();
+    for (const { dmxBreak, cell } of b.beams) if (dmxBreak && cell) {
+      if (!assignments.has(dmxBreak)) assignments.set(dmxBreak, new Set());
+      assignments.get(dmxBreak)!.add(cell);
+    }
     el('beams').textContent = [
       beams.length ? beams.length + (beams.length === 1 ? ' beam' : ' beams') : '',
       b.beams.length > beams.length ? b.beams.length - beams.length + ' luminous surfaces' : '',
-      mapped ? mapped + ' mapped cells' : '',
+      assignments.size
+        ? [...assignments].sort(([a], [b]) => a - b)
+          .map(([n, cells]) => 'Break ' + n + ' · ' + cells.size + (cells.size === 1 ? ' cell' : ' cells'))
+          .join(' / ')
+        : mapped ? mapped + ' mapped emitters' : '',
       beams[0]?.radius ? 'Ø ' + nice(2 * beams[0].radius) + ' mm' : '',
       beams[0]?.angle ? +beams[0].angle.toFixed(2) + '°' : '',
     ]

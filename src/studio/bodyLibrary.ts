@@ -52,6 +52,9 @@ export function clearBodies() {
   linked.clear();
 }
 export function readyBody(f: Fixture, body: EquipmentBody) {
+  // Split assemblies have local cell indices. One row cannot provide all
+  // of their pixel streams, even if the per-break cell counts happen to match.
+  if ((body.breakCount ?? 1) > 1 || body.beams.some(b => b.dmxBreak !== undefined)) return false;
   if (!body.parts.length || !body.beams.length || body.beams.length > 1024) return false;
   if (
     body.beams.some(

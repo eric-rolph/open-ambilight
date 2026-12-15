@@ -256,9 +256,11 @@ export type EquipmentPart = {
 export type EquipmentBody = {
   name: string;
   mode: string;
+  /** One shape covering multiple independently patched rows. */
+  breakCount?:number;
   parts: EquipmentPart[];
   pan?: Hinge;
   tilt?: Hinge;
-  beams: { name: string; origin: Vector3; direction: Vector3; radius: number; cell?:number; glow?:boolean; angle?:number; joint: EquipmentPart['joint'] }[];
+  beams: { name: string; origin: Vector3; direction: Vector3; radius: number; cell?:number; dmxBreak?:number; glow?:boolean; angle?:number; joint: EquipmentPart['joint'] }[];
   warnings: string[];
 };

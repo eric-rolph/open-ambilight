@@ -5,6 +5,7 @@ import { DOMParser, onWarningStopParsing, type Element } from '@xmldom/xmldom';
 import { unzipSync } from 'fflate';
 import { checksumReader, verify } from './mvrArchive';
 import { equipmentMesh } from './equipmentMesh';
+import { validatePersonality } from './personalities';
 import { readGdtfModes } from './fixtureImport';
 import type { EquipmentBody as Equipment, EquipmentPart, Vector3 } from './equipment';
 
@@ -262,74 +263,71 @@ type Item = {
   parent?: Item;
   joint: Joint;
   axis?: 'pan' | 'tilt';
-  reference?: Element;
+  instance: string;
 };
 
-// Cross-check one-level referenced cells against the DMX reader's assignments.
-// The model can still be displayed without a compatible DMX patch. Never replace
-// a missing or conflicting channel identity with a traversal index.
+// A cell belongs to a specific geometry instance and break. Consume the
+// importer's resolved slots, including defaults, nested references and any
+// reordering. A guessed traversal index would silently cross-wire pixels.
+type Cell = { cell: number; dmxBreak?: number };
 function cellAssignments(
   bytes: Uint8Array,
   mode: string,
   channels: Element,
   items: Item[],
   warn: (s: string) => void,
+  body: Equipment,
 ) {
-  const out = new Map<string, number>();
-  const targets = items.filter((i) => i.node.localName === 'Beam' && i.reference);
-  if (!channels || targets.length < 2) return out;
+  const out = new Map<string, Cell>();
+  const targets = items.filter(i => i.node.localName === 'Beam');
+  if (!channels || !targets.length) return out;
+  const emitter = /^(?:ColorAdd_[RGBW]|ColorRGB_(?:Red|Green|Blue)|Dimmer)$/;
+  const relevant = children(channels, 'DMXChannel').some(ch =>
+    !['', 'None'].includes(attr(ch, 'Offset')) && children(ch, 'LogicalChannel').some(logical =>
+      emitter.test(attr(logical, 'Attribute')) ||
+      children(logical, 'ChannelFunction').some(fn => emitter.test(attr(fn, 'Attribute')))));
+  if (!relevant) return out;
+  if (targets.length === 1 && !children(channels, 'DMXChannel').some(ch => !['', '1'].includes(attr(ch, 'DMXBreak')))) return out;
   const warnUnmatched = () => warn('Some emitter cells lack a verified patch. They use the fixture color.');
   try {
-    const p = readGdtfModes(bytes).find((m) => m.name === mode)?.profile;
-    if (!p?.fidelity || p.cells < 2) {
-      if (!p) warnUnmatched();
+    const source = readGdtfModes(bytes).find(m => m.name === mode);
+    const profiles = source?.breaks ?? (source?.profile ? [source.profile] : []);
+    if (!profiles.length) {
+      warnUnmatched();
       return out;
     }
-    const physical = new Map<number, { instance: string; geometry: string; attribute: string }>();
-    for (const c of p.fidelity.channels) if (c.instance && c.offsets.length) physical.set(c.offsets[0], c);
-    const controls = new Map<string, { offset: number; attribute: string }[]>();
-    for (const ch of children(channels, 'DMXChannel')) {
-      const geometry = attr(ch, 'Geometry');
-      const offset = Number(attr(ch, 'Offset').split(',')[0]);
-      if (!offset) continue;
-      const logical = children(ch, 'LogicalChannel');
-      if (logical.length !== 1) continue;
-      const attribute = attr(logical[0], 'Attribute');
-      if (!/^(?:ColorAdd_[RGBW]|ColorRGB_(?:Red|Green|Blue)|Dimmer)$/.test(attribute)) continue;
-      if (!controls.has(geometry)) controls.set(geometry, []);
-      controls.get(geometry)!.push({ offset, attribute });
+    const split = profiles.length > 1;
+    if (split) body.breakCount = profiles.length;
+    if (!split && profiles[0].cells < 2) return out;
+    const bindings = new Map<string, Cell | null>();
+    for (const [i, p] of profiles.entries()) {
+      validatePersonality(p);
+      for (const declaration of p.fidelity!.channels) {
+        if (!emitter.test(declaration.attribute) || !declaration.offsets.length) continue;
+        const { geometry, instance, offsets } = declaration;
+        const key = JSON.stringify([instance, geometry]);
+        const cell = p.channels[offsets[0] - 1].cell ?? (p.cells === 1 ? 1 : undefined);
+        const prev = bindings.get(key);
+        const dmxBreak = split ? i + 1 : undefined;
+        if (!cell || prev === null || (prev && (prev.cell !== cell || prev.dmxBreak !== dmxBreak))) {
+          bindings.set(key, null);
+          continue;
+        }
+        bindings.set(key, dmxBreak ? { cell, dmxBreak } : { cell });
+      }
     }
     for (const item of targets) {
-      const ref = item.reference!;
-      const breaks = children(ref, 'Break');
-      if (breaks.length !== 1 || !['1', ''].includes(attr(breaks[0], 'DMXBreak'))) continue;
-      const base = Number(/^(?:0*1\.)?(\d+)$/.exec(attr(breaks[0], 'DMXOffset'))?.[1]);
-      if (!(base >= 1 && base <= 512)) continue;
-      const geometry = attr(item.node, 'Name'),
-        instance = attr(ref, 'Name');
-      const linked = controls.get(geometry);
-      if (!linked?.length) continue;
-      let cell: number | undefined;
-      const verified = linked.every((c) => {
-        const slot = base - 1 + c.offset;
-        const identity = physical.get(slot),
-          ch = p.channels[slot - 1];
-        if (
-          !identity ||
-          identity.instance !== instance ||
-          identity.geometry !== geometry ||
-          identity.attribute !== c.attribute ||
-          !ch?.cell ||
-          ch.cell > p.cells ||
-          (cell && ch.cell !== cell)
-        )
-          return false;
-        cell = ch.cell;
-        return true;
-      });
-      if (verified && cell) out.set(item.name, cell);
+      // A parent geometry can own the emitter controls. Only inherit within
+      // this exact instance, never from the master of another reference.
+      for (let node: Item | undefined = item; node && node.instance === item.instance; node = node.parent) {
+        const binding = bindings.get(JSON.stringify([item.instance, attr(node.node, 'Name')]));
+        if (binding === undefined) continue;
+        if (binding) out.set(item.name, binding);
+        break;
+      }
     }
     if (out.size !== targets.length) warnUnmatched();
+    if (split) warn('Cell numbers are local to each DMX break. Inspect this model as a complete assembly.');
   } catch {
     out.clear();
     warnUnmatched();
@@ -386,7 +384,6 @@ export function readEquipment(bytes: Uint8Array, mode: string): Equipment {
     base = identity,
     label = '',
     override = '',
-    reference?: Element,
   ) {
     if (++visits > 8192 || depth > 64) throw Error('Geometry references exceed the GDTF complexity limit.');
     const tag = node.localName ?? '';
@@ -406,18 +403,18 @@ export function readEquipment(bytes: Uint8Array, mode: string): Equipment {
       const target = geometries.get(attr(node, 'Geometry'));
       if (!target) throw Error('Unresolved GDTF geometry reference.');
       if (pan.has(name) || tilt.has(name)) warn('Motor channels on geometry references stay at rest.');
-      traverse(target, depth + 1, parent, matrix, path, model, label ? undefined : node);
+      traverse(target, depth + 1, parent, matrix, path, model);
     } else {
       if (paths.has(path)) throw Error('Duplicate geometry name in the selected GDTF mode.');
       paths.add(path);
-      const item: Item = { node, name: path, matrix, model, parent, joint: 'fixed', reference };
+      const item: Item = { node, name: path, matrix, model, parent, joint: 'fixed', instance: label };
       items.push(item);
       if (tag === 'Laser') warn('Specialist emitter omitted. Only passive geometry can be inspected.');
       const nodes = children(node);
       if ((edges += nodes.length) > 16384) throw Error('GDTF geometry contains too many links.');
       for (const child of nodes) {
         if (['Protocol', 'PinPatch', 'Break'].includes(child.localName ?? '')) continue;
-        traverse(child, depth + 1, item, matrix, label, '', reference);
+        traverse(child, depth + 1, item, matrix, label);
       }
     }
     chain.delete(node);
@@ -494,7 +491,7 @@ export function readEquipment(bytes: Uint8Array, mode: string): Equipment {
     return shape;
   }
 
-  const cells = cellAssignments(bytes, mode, channels, items, warn);
+  const cells = cellAssignments(bytes, mode, channels, items, warn, result);
   let count = 0;
   for (const { node, name, model, matrix, joint } of items) {
     if (node.localName === 'Beam') {
@@ -518,7 +515,7 @@ export function readEquipment(bytes: Uint8Array, mode: string): Equipment {
         radius,
         angle,
         ...(glow ? { glow } : {}),
-        ...(cells.has(name) ? { cell: cells.get(name) } : {}),
+        ...cells.get(name),
       });
       // The renderer provides the lens. Keep rectangular cells and custom
       // artwork without duplicating thin cylindrical apertures.
