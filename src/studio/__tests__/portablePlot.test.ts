@@ -23,28 +23,32 @@ const head = fixture('moving_head', 'truss');
 
 describe('Portable plot planning profiles', () => {
   it.each([
-    [false, 1872, 40440],
-    [true, 960, 37344],
-  ] as const)('accounts for every slot with unique library names, compact=%s', (compact, expected, total) => {
-    const show = productionNightfall(compact, 'redrocks');
-    const plan = plotProfiles(show.fixtures);
-    expect(plan.profiles).toHaveLength(7);
-    for (const field of ['Name', 'ShortName']) {
-      const names = plan.profiles.map(
-        (p) => xml(p.bytes).match(new RegExp('<FixtureType [^>]*\\b' + field + '="([^"]+)"'))![1],
-      );
-      expect(new Set(names.map((n) => n.slice(0, 30))).size).toBe(7);
-    }
-    let reserved = 0;
-    for (const p of plan.profiles) {
-      expect(slots(p.bytes)).toEqual(Array.from({ length: p.slots }, (_, i) => i + 1));
-      expect(xml(p.bytes).match(/<LogicalChannel Attribute="NoFeature"/g)?.length ?? 0).toBe(p.reserved);
-      reserved += p.reserved * p.count;
-    }
-    expect(reserved).toBe(expected);
-    expect(plan.slots).toBe(total);
-    expect(plan.links).toHaveLength(400);
-  });
+    [false, 696, 1080, 40440],
+    [true, 408, 840, 37344],
+  ] as const)(
+    'accounts for every slot with unique library names, compact=%s',
+    (compact, expected, partial, total) => {
+      const show = productionNightfall(compact, 'redrocks');
+      const plan = plotProfiles(show.fixtures);
+      expect(plan.profiles).toHaveLength(7);
+      for (const field of ['Name', 'ShortName']) {
+        const names = plan.profiles.map(
+          (p) => xml(p.bytes).match(new RegExp('<FixtureType [^>]*\\b' + field + '="([^"]+)"'))![1],
+        );
+        expect(new Set(names.map((n) => n.slice(0, 30))).size).toBe(7);
+      }
+      let reserved = 0;
+      for (const p of plan.profiles) {
+        expect(slots(p.bytes)).toEqual(Array.from({ length: p.slots }, (_, i) => i + 1));
+        expect(xml(p.bytes).match(/<LogicalChannel Attribute="NoFeature"/g)?.length ?? 0).toBe(p.reserved);
+        reserved += p.reserved * p.count;
+      }
+      expect(reserved).toBe(expected);
+      expect(plan.profiles.reduce((n, p) => n + p.partial * p.count, 0)).toBe(partial);
+      expect(plan.slots).toBe(total);
+      expect(plan.links).toHaveLength(400);
+    },
+  );
   it('packages a single self-contained model and three plan symbols per fixture type', () => {
     const show = productionNightfall(false, 'redrocks');
     for (const p of plotProfiles(show.fixtures).profiles) {
@@ -122,7 +126,8 @@ describe('Portable plot planning profiles', () => {
     });
     expect(at(17)).toMatchObject({ attribute: 'Color1', offsets: [17, 18] });
     expect(at(17).functions[0].sets[1]).toMatchObject({ dmxFrom: '1024/2', name: 'Quarter CTB' });
-    expect(at(17).functions[1]).toMatchObject({ attribute: 'NoFeature', dmxFrom: '8192/2' });
+    expect(at(17).functions[1]).toMatchObject({ attribute: 'Color1WheelIndex', dmxFrom: '8192/2' });
+    expect(at(17).functions[2]).toMatchObject({ attribute: 'Color1WheelSpin', dmxFrom: '32768/2' });
     expect(at(25).functions[0]).toMatchObject({ attribute: 'CTO', physicalUnit: 'Percent', physicalTo: 100 });
     expect(at(32).functions[0].sets.at(-1)).toMatchObject({ dmxFrom: '70/1' });
     expect(at(33).functions.map((f) => f.dmxFrom)).toEqual(['0/2', '32768/2', '48640/2', '49664/2']);
@@ -141,7 +146,7 @@ describe('Portable plot planning profiles', () => {
     const lucius = reviewed('lucius-68').at;
     expect(lucius(1).functions[0].defaultValue).toBe('32639/2');
     expect(lucius(21)).toMatchObject({ attribute: 'Gobo3', offsets: [21, 22] });
-    expect(lucius(23).functions[1]).toMatchObject({ attribute: 'NoFeature', dmxFrom: '128/1' });
+    expect(lucius(23).functions[1]).toMatchObject({ attribute: 'Prism1Macro', dmxFrom: '128/1' });
     expect(lucius(63).initialFunction).toBe('Base_ShaperRot.ShaperRot.Parallel');
     expect(lucius(63).functions[1]).toMatchObject({
       physicalFrom: 0,
@@ -170,8 +175,10 @@ describe('Portable plot planning profiles', () => {
       modeTo: '20/1',
     });
     expect(vl(44).functions[0].sets.map((x) => x.dmxFrom)).toEqual(['0/1', '11/1', '21/1', '26/1', '37/1']);
-    for (let i = 48; i <= 52; i++)
-      expect(vl(i).functions[0]).toMatchObject({ defaultValue: '255/1', attribute: 'NoFeature' });
+    for (let i = 48; i <= 52; i++) {
+      expect(vl(i).initialFunction).toBe('Base_' + vl(i).attribute + '.' + vl(i).attribute + '.Follow cue');
+      expect(vl(i).functions.at(-1)).toMatchObject({ defaultValue: '255/1', name: 'Follow cue' });
+    }
     expect(vl(54).attribute).toBe('NoFeature');
   });
   it('never advertises an effect interval as an open shutter, including the intermediate windows', () => {

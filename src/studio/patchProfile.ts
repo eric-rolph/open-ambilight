@@ -6,10 +6,11 @@ import { validatePersonality, type Channel, type Personality, type ChannelRole }
 import { zoomRange } from './touring';
 import { planningHome, planningOptic, type Segment } from './patchOptics';
 import { patchModel } from './patchModel';
+import { planningFunctions } from './patchFunctions';
 
 // GDTF 1.2, https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md
-// A patch description for rig exchange. No manufacturer macros, wheel
-// libraries, fixture meshes or claims about optical output.
+// A patch description for rig exchange. No manufacturer artwork, service
+// controls, executable commands or claims about optical output.
 type Unit = Pick<Fixture, 'profile' | 'personality' | 'ledCount'>;
 const namespace = 'c8d45c25-46c2-4968-a3b1-9de50b74290a';
 const identity = '{1,0,0,0}{0,1,0,0}{0,0,1,0}{0,0,0,1}';
@@ -88,12 +89,15 @@ function attrInfo(ch: Channel, p: Personality) {
   const [from, to] = axis ? (ch.range?.slice(2) ?? [-span / 2, span / 2]) : beam ? zoomRange(p) : [0, 1];
   return { attr, group, axis, from, to, unit: axis || beam ? 'Angle' : 'None' };
 }
-export function patchProfile(f: Unit, legacy = false) {
+export function patchProfile(f: Unit, version: boolean | 'v2' = false) {
+  const legacy = version === true;
+  const current = version === false;
   const p = f.personality ?? generic(f);
   validatePersonality(p);
   checkSavedLightingMode(p);
   const defs = new Map<string, string>(),
-    groups = new Set<string>(),
+    groups = new Map<string, Set<string>>(),
+    activation = new Set<string>(),
     parts = new Set<string>(),
     keys = new Set<string>();
   const secondary = new Map<string, number>();
@@ -103,17 +107,50 @@ export function patchProfile(f: Unit, legacy = false) {
   let reserved = 0,
     partial = 0;
   const fine = new Set<number>();
+  const wheels: string[] = [];
+  const labelFor = (s: string) => name(s.replaceAll('¼', 'Quarter').replaceAll('½', 'Half'));
   function define(attr: string, group: string, unit: string) {
-    groups.add(group);
+    // GDTF Annex B relationships. Only reference a parent attribute if
+    // this mode actually declares it, including single-function wheels.
+    let feature = group,
+      links = '';
+    if (current) {
+      const component = /^Color(Add|Sub)_/.test(attr);
+      if (component) unit = 'ColorComponent';
+      if (attr.endsWith('MSpeed')) group = 'Control';
+      else if (/^Gobo\d/.test(attr) && !attr.endsWith('Mode')) group = 'Gobo';
+      else if (/^Color\d/.test(attr) && !attr.endsWith('Mode')) group = 'Color';
+      feature = group === 'Position' ? 'PanTilt' : component || attr.startsWith('ColorMacro') ? 'RGB' : group;
+      const parent = attr.replace(
+        /(SelectShake|WheelSpin|WheelShake|WheelIndex|PosRotate|PosShake|Macro)$/,
+        (suffix) => (suffix.startsWith('Pos') ? 'Pos' : ''),
+      );
+      if (parent !== attr && defs.has(parent)) links += ' MainAttribute="' + parent + '"';
+      let active = '';
+      if (attr === 'Pan' || attr === 'Tilt') active = 'PanTilt';
+      else if (component || (/^Color\d/.test(attr) && group === 'Color')) active = 'ColorRGB';
+      else if (/^Blade\d|^ShaperRot$/.test(attr)) active = 'Shaper';
+      else if (/^Prism\d/.test(attr) && !attr.endsWith('Pos')) active = 'Prism';
+      else if (/^(Gobo|AnimationSystem)\d(Pos)?$/.test(parent)) active = parent;
+      if (active) {
+        activation.add(active);
+        links += ' ActivationGroup="' + active + '"';
+      }
+    }
+    if (!groups.has(group)) groups.set(group, new Set());
+    groups.get(group)!.add(feature);
     const physical = !legacy && unit === 'None' ? '' : ' PhysicalUnit="' + unit + '"';
-    defs.set(attr, `<Attribute Name="${attr}" Pretty="${attr}" Feature="${group}.${group}"${physical}/>`);
+    defs.set(
+      attr,
+      `<Attribute Name="${attr}" Pretty="${attr}" Feature="${group}.${feature}"${physical}${links}/>`,
+    );
   }
   const channels = p.channels
     .map((ch, i) => {
       if (fine.has(i) || (ch.role.endsWith('Fine') && Object.hasOwn(attributes, ch.role.slice(0, -4))))
         return '';
       const basic = attrInfo(ch, p);
-      const optic = legacy ? undefined : planningOptic(p, i);
+      const optic = legacy ? undefined : current ? planningFunctions(p, i) : planningOptic(p, i);
       const { axis, from, to } = basic;
       const attr = optic?.attr ?? basic.attr,
         group = optic?.group ?? basic.group,
@@ -134,6 +171,10 @@ export function patchProfile(f: Unit, legacy = false) {
       if (keys.has(key)) throw Error('Duplicate attribute ' + key + '. Check the cell assignments.');
       keys.add(key);
       define(attr, group, unit);
+      if (optic?.slots)
+        wheels.push(
+          `<Wheel Name="${attr}">${optic.slots.map((s) => '<Slot Name="' + labelFor(s) + '"/>').join('')}</Wheel>`,
+        );
       const def = axis ? (end ? 32768 : 128) : 0;
       if (!legacy) {
         const home = optic?.home ?? planningHome(p, i, def);
@@ -155,17 +196,20 @@ export function patchProfile(f: Unit, legacy = false) {
               ? ` ModeMaster="${s.mode[0]}" ModeFrom="${s.mode[1]}/1" ModeTo="${s.mode[2]}/1"`
               : '';
             const sets = s.sets
-              ?.map(
-                ([v, label]) =>
-                  `<ChannelSet Name="${name(label.replaceAll('¼', 'Quarter').replaceAll('½', 'Half'))}" DMXFrom="${v * scale}/${n}"/>`,
-              )
+              ?.map(([v, label, data]) => {
+                const slot = data?.slot ? ' WheelSlotIndex="' + data.slot + '"' : '';
+                const physical =
+                  data?.from === undefined ? '' : ` PhysicalFrom="${data.from}" PhysicalTo="${data.to}"`;
+                return `<ChannelSet Name="${labelFor(label)}" DMXFrom="${v * scale}/${n}"${slot}${physical}/>`;
+              })
               .join('');
             const phys =
               (s.from === 0 && s.to === 1 && !optic) || s.attr === 'NoFeature'
                 ? ''
                 : ` PhysicalFrom="${s.from ?? 0}" PhysicalTo="${s.to ?? 1}"`;
             const original = j === 0 && !ch.cell ? ' OriginalAttribute="' + xml(ch.name) + '"' : '';
-            return `<ChannelFunction Name="${s.name}" Attribute="${id}"${original} DMXFrom="${lo}/${n}" Default="${d}/${n}"${phys}${mode}${sets ? '>' + sets + '</ChannelFunction>' : '/>'}`;
+            const wheel = s.wheel ? ' Wheel="' + s.wheel + '"' : '';
+            return `<ChannelFunction Name="${s.name}" Attribute="${id}"${original} DMXFrom="${lo}/${n}" Default="${d}/${n}"${phys}${mode}${wheel}${sets ? '>' + sets + '</ChannelFunction>' : '/>'}`;
           })
           .join('');
         const link = ch.cell ? '' : ' InitialFunction="' + initial + '"';
@@ -176,19 +220,31 @@ export function patchProfile(f: Unit, legacy = false) {
     })
     .join('');
   const features = [...groups]
-    .map((g) => `<FeatureGroup Name="${g}" Pretty="${g}"><Feature Name="${g}"/></FeatureGroup>`)
+    .map(
+      ([g, items]) =>
+        `<FeatureGroup Name="${g}" Pretty="${g}">${[...items].map((t) => '<Feature Name="' + t + '"/>').join('')}</FeatureGroup>`,
+    )
     .join('');
   const geometry = [...parts].map((g) => `<Geometry Name="${g}" Position="${identity}"/>`).join('');
   const drawing = legacy ? undefined : patchModel(p);
   const model = drawing ? ' Model="Schematic"' : '';
-  const body = `<AttributeDefinitions><ActivationGroups/><FeatureGroups>${features}</FeatureGroups><Attributes>${[...defs.values()].join('')}</Attributes></AttributeDefinitions>${drawing?.model ?? ''}<Geometries><Geometry Name="Base"${model} Position="${identity}">${geometry}</Geometry></Geometries>`;
+  const wheelList = wheels.length ? '<Wheels>' + wheels.join('') + '</Wheels>' : '';
+  const active = activation.size
+    ? '<ActivationGroups>' +
+      [...activation].map((a) => '<ActivationGroup Name="' + a + '"/>').join('') +
+      '</ActivationGroups>'
+    : '<ActivationGroups/>';
+  const body = `<AttributeDefinitions>${active}<FeatureGroups>${features}</FeatureGroups><Attributes>${[...defs.values()].join('')}</Attributes></AttributeDefinitions>${wheelList}${drawing?.model ?? ''}<Geometries><Geometry Name="Base"${model} Position="${identity}">${geometry}</Geometry></Geometries>`;
   const mode = name(p.mode);
   const label = name(p.name);
   const title = p.manufacturer + ' ' + p.name + ' · ' + p.mode;
   // Some CAD tools key their library by manufacturer and name, discarding
   // even a different fixture UUID. Keep the mode fingerprint before the label
   // so truncated library names still distinguish e.g. 8- and 64-cell fixtures.
-  const uid = v5((legacy ? '' : 'planning-v2\n') + title + '\n' + body + channels, namespace);
+  const uid = v5(
+    (legacy ? '' : current ? 'planning-v3\n' : 'planning-v2\n') + title + '\n' + body + channels,
+    namespace,
+  );
   const display = legacy ? 'OA ' + label : 'OA ' + uid.slice(0, 8) + ' ' + label;
   const note = legacy ? '' : ' Schematic icon only. Do not use for clearance or rigging.';
   const text = `<?xml version="1.0" encoding="UTF-8"?><GDTF DataVersion="1.2"><FixtureType Name="${display}" Manufacturer="${xml(p.manufacturer)}" ShortName="${display}" LongName="${xml(title)}" Description="Open Ambilight planning profile. Verify against the manufacturer mode. NoFeature reserves unmapped slots.${note}" FixtureTypeID="${uid}" CanHaveChildren="Yes">${body}<DMXModes><DMXMode Name="${mode}" Geometry="Base" Description="Patch reference"><DMXChannels>${channels}</DMXChannels><Relations/><FTMacros/></DMXMode></DMXModes></FixtureType></GDTF>`;

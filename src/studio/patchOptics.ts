@@ -12,10 +12,11 @@ export interface Segment {
   attr?: string;
   from?: number;
   to?: number;
-  sets?: [number, string][];
+  sets?: [number, string, { slot?: number; from?: number; to?: number }?][];
+  wheel?: string;
   mode?: [string, number, number];
 }
-interface Optic {
+export interface Optic {
   attr: string;
   group: string;
   home?: number;
@@ -23,6 +24,7 @@ interface Optic {
   unit?: string;
   segments?: Segment[];
   words?: boolean;
+  slots?: string[];
 }
 
 const reserved = (start: number): Segment => ({ start, name: 'Reserved ' + start, attr: 'NoFeature' });

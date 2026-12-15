@@ -36,7 +36,7 @@ def run(page):
 
     page.goto(base + '?show=nightfall&mix=redrocks&panel=exchange&at=42', wait_until='domcontentloaded')
     expect(q('#fe-summary')).to_contain_text('7 profiles · 40,440')
-    expect(q('#fe-limit')).to_contain_text('1,872')
+    expect(q('#fe-limit')).to_contain_text('696')
     expect(q('.fe-summary')).to_contain_text('400 fixtures · 101 universes · 21 set pieces · 32 cues')
     for width in [320, 390, 1280, 1440]:
         page.set_viewport_size(dict(width=width, height=920))
