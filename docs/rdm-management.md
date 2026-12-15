@@ -13,6 +13,8 @@ python -m unittest discover -s tests -p test_rdm_manage.py -v
 
 Draft and review never open a socket. The CLI rejects simulated reports for both live commands. Use a new filename for each draft. Review validates the exact proposed edit and reports its SHA-256 digest. Network identity, reachability, collisions with other equipment and device support remain unverified at this stage.
 
+To prepare the same files visually, open **Control coverage → Protocol checks → Inspect inventory** in Studio. Load the discovery JSON, expand **Prepare an RDM change**, select one responder, enter the desired value and choose **Save draft**. For an ArtRdm responder, select either Device label or DMX start. A physical RDMnet responder offers only Device label. Check the route displayed beside the review guide. For the practice report the third item is the downstream wash on endpoint 5. Studio saves a separate file without opening a device connection or modifying the patch. Use the corresponding local review command below.
+
 ## Dedicated bench only
 
 Keep the rig disconnected from playback and isolate a single approved lighting port. Stop other Art-Net clients sharing UDP 6454 on that adapter. Confirm the gateway’s real port address, node IP and fixture UID from independent equipment records. Use your assigned static controller UID. Never try this on a shared or live rig. Exclude lasers, pyrotechnics and other specialist equipment. RDM device categories are self-reported. They cannot prove what is attached.

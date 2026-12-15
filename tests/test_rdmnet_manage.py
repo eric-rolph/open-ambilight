@@ -2,8 +2,10 @@
 
 import io
 import json
+import shutil
 import socket
 import struct
+import subprocess
 import tempfile
 import time
 import unittest
@@ -65,6 +67,29 @@ def notification(cmd, sequence, endpoint, payload, *, status=0, outer=None, inne
 
 
 class RptMessages(unittest.TestCase):
+    def test_studio_export_matches_both_offline_tools(self):
+        root = Path(__file__).resolve().parents[1]
+        if not shutil.which("node") or not (root / "node_modules" / "jiti").is_dir():
+            self.skipTest("Install Studio dependencies for the cross-language draft test.")
+        source = """
+            const jiti = require('jiti').createJiti(process.cwd() + '/probe.cjs');
+            const drafts = jiti('./src/studio/rdmDraft.ts');
+            const data = JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+            const gateway = data.brokers[0].clients[0], port = gateway.endpoints[0];
+            console.log(JSON.stringify([
+                drafts.makeRdmDraft(data, data.fixtures[0].uid, 'startAddress', '99'),
+                drafts.makeRdmnetDraft(data, gateway.cid, port.number, port.responders[0].uid, 'Wash 12')
+            ]));
+        """
+        inventory = rig.demo()
+        result = subprocess.check_output(
+            ["node", "-e", source], cwd=root, input=json.dumps(inventory).encode(), timeout=20
+        )
+        art, rpt = json.loads(result)
+        expected = net.manage.draft(inventory, inventory["fixtures"][0]["uid"], {"startAddress": 99})
+        self.assertEqual(net.manage.validate(art), expected)
+        self.assertEqual(net.validate(rpt), demo())
+
     def test_set_ack_has_two_different_broadcast_destinations(self):
         request = net.manage.command(SOURCE, CHILD, 5, 0x82, "Wash 12")
 

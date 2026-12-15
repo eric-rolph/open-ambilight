@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {makeRdmDraft} from '../rdmDraft';
+import {makeRdmDraft,makeRdmnetDraft,rdmnetTargets,type Discovery} from '../rdmDraft';
 import {inspectInventory} from '../protocolCheck';
 import {createShow} from '../presets';
 
@@ -7,7 +7,7 @@ const fixture={uid:'7FF0:00000001',ip:'192.0.2.20',universe:0,productCategory:0x
   modelId:100,softwareVersionId:1,personality:2,footprint:65,startAddress:1,label:'Practice 1'};
 const other={...fixture,uid:'7FF0:00000002',startAddress:130};
 const report={schema:'open-ambilight/discovery-1',simulated:true,fixtures:[fixture,other]};
-const addr=(s:string,data=report)=>makeRdmDraft(data,fixture.uid,'startAddress',s);
+const addr=(s:string,data:Discovery=report)=>makeRdmDraft(data,fixture.uid,'startAddress',s);
 
 it('creates only a single reviewed field, including the current identity and simulation origin',()=>{
   const draft=makeRdmDraft(report,fixture.uid,'label','Front 1');
@@ -47,4 +47,43 @@ it('retains list provenance and flags scoped identity and address conflicts',()=
   expect(lines[4].detail).toContain('Address conflict');
   expect(lines.at(-1)?.detail).toContain('Client list unavailable');
   expect(read({scope:'other',clients:[]}).at(-1)).toMatchObject({issue:false,detail:expect.stringContaining('0 clients')});
+});
+
+const deviceCid='00112233445546778899AABBCCDDEEF1';
+const deviceUid='7FF0:00000004';
+const child={...fixture,uid:'7FF0:00000005',label:'Practice wash',footprint:8,startAddress:20,
+  modelId:102,productCategory:0x101,personality:1};
+const physical={number:5,type:'physical',responderChange:2,responders:[child]};
+const gateway={cid:deviceCid,uid:deviceUid,role:'device',bindingCid:'0'.repeat(32),
+  endpointChange:3,endpoints:[physical]};
+const network={cid:'00112233445546778899AABBCCDDEEFF',uid:'7FF0:00000003',scope:'default',
+  addresses:['192.0.2.21'],port:8888,clients:[gateway]};
+const inventory={...report,fixtures:[],brokers:[network]};
+const edit=(data:Discovery)=>makeRdmnetDraft(data,deviceCid,5,child.uid,'Front wash');
+
+it('preserves the scoped RPT route separately from the physical responder identity',()=>{
+  expect(rdmnetTargets(inventory).map(r=>r.row.label)).toEqual(['Practice wash']);
+  expect(edit(inventory)).toEqual({
+    schema:'open-ambilight/rdmnet-label-1',simulated:true,ip:'192.0.2.21',scope:'default',port:8888,
+    brokerCid:network.cid,brokerUid:network.uid,deviceCid,deviceUid,bindingCid:gateway.bindingCid,
+    endpoint:5,endpointChange:3,responderChange:2,uid:child.uid,label:'Practice wash',
+    footprint:8,personality:1,modelId:102,softwareVersionId:1,startAddress:20,change:{label:'Front wash'},
+  });
+  expect(child.label).toBe('Practice wash');
+});
+
+it('declines virtual, incomplete, duplicated, unsupported or ambiguous RPT identities',()=>{
+  const endpoint=(changes:Partial<typeof physical>)=>({...gateway,endpoints:[{...physical,...changes}]});
+  for(const clients of [
+    [],[gateway,gateway],[gateway,{...gateway,cid:'A'.repeat(32)}],
+    [{...gateway,role:'controller'}],[{...gateway,endpointChange:undefined}],
+    [{...gateway,bindingCid:'unknown'}],[{...gateway,uid:'FFFD:ABCDFFFF'}],
+    [endpoint({type:'virtual'})],[endpoint({responderChange:undefined})],
+    [endpoint({responders:[child,{...child,uid:child.uid.toLowerCase()}]})],
+    [endpoint({responders:[{...child,productCategory:0x0300}]})],
+  ]) expect(()=>edit({...inventory,brokers:[{...network,clients}]})).toThrow();
+  expect(()=>edit({...inventory,brokers:[network,network]})).toThrow();
+  expect(()=>edit({...inventory,brokers:[{...network,addresses:[]}]})).toThrow();
+  expect(()=>makeRdmnetDraft(inventory,deviceCid,5,child.uid,'Practice wash')).toThrow('matches');
+  expect(()=>makeRdmnetDraft(inventory,deviceCid,5,child.uid,' Front ')).toThrow('printable');
 });
