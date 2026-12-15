@@ -1,0 +1,170 @@
+.gestures,
+.gesture-controls {
+  color: #f1f2fa;
+  font-size: 12px;
+  line-height: 1.4;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.gestures,
+#gest-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+.gestures[hidden],
+.gesture-controls[hidden],
+.gestures #gest-editor[hidden],
+.gestures [hidden],
+.gesture-controls [hidden] {
+  display: none !important;
+}
+.gestures :is(.gest-title, .gest-line, .gest-actions, .gest-legend),
+.gesture-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+.gestures .gest-title {
+  justify-content: space-between;
+}
+.gestures .gest-title strong {
+  font-size: 14px;
+}
+.gestures :is(.gest-title output, .gest-legend output, p, label) {
+  color: #b7bdce;
+}
+.gestures :is(button, select, input[type='number']),
+.gesture-controls button {
+  background: #272933;
+  color: #ebedf8;
+  display: block;
+  font: inherit;
+  border: 1px solid #3d404d;
+  border-radius: 6px;
+  padding: 5px 8px;
+  min-height: 31px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.gestures button,
+.gesture-controls button {
+  cursor: pointer;
+  flex: 1 1 auto;
+}
+.gestures :is(button, select):hover,
+.gesture-controls button:hover {
+  background: #363946;
+}
+.gestures button:disabled,
+.gesture-controls button:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+.gestures :is(button, input, canvas, select):focus-visible,
+.gesture-controls button:focus-visible {
+  outline: 2px solid #7ae7d3;
+  outline-offset: 1px;
+}
+.gesture-controls #gest-record {
+  color: #ffacb3;
+}
+.gesture-controls #gest-record[aria-pressed='true'] {
+  background: #76293e;
+  color: white;
+  border-color: #c95e79;
+}
+.gestures #gest-active[aria-pressed='true'],
+.gesture-controls #gest-replay[aria-pressed='true'] {
+  color: #d8fff9;
+  background: #16493f;
+  border-color: #499a88;
+}
+.gestures #gest-empty {
+  background: #1c1d27;
+  border: 1px dashed #45485d;
+  padding: 14px;
+  border-radius: 6px;
+}
+.gestures p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.gestures #gest-status {
+  color: #ffdfa1;
+}
+.gestures #gest-status:empty {
+  display: none;
+}
+.gestures .gest-legend {
+  gap: 10px;
+  font-size: 11px;
+  justify-content: space-between;
+}
+.gestures .gest-legend span:first-child {
+  color: #bba5ff;
+}
+.gestures .gest-legend span:nth-child(2) {
+  color: #64dbc8;
+}
+.gestures #gest-count {
+  margin-left: auto;
+}
+.gestures #gest-track {
+  flex: 1 1 0;
+  width: 0;
+  text-overflow: ellipsis;
+}
+.gestures #gest-active {
+  flex: 0 0 auto;
+  min-width: 45px;
+}
+.gestures #gest-audition {
+  background: #463862;
+  border-color: #8569b1;
+}
+.gestures #gest-canvas {
+  position: static;
+  display: block;
+  width: 100%;
+  height: clamp(126px, 20vh, 220px);
+  pointer-events: auto;
+  background: #11131d;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px #383c4e;
+  touch-action: none;
+  cursor: crosshair;
+}
+.gestures #gest-seek {
+  margin: 0;
+  min-width: 0;
+  width: 100%;
+  accent-color: #c0adff;
+}
+.gestures .gest-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 106px), 1fr));
+  gap: 7px;
+}
+.gestures .gest-grid label {
+  display: grid;
+  gap: 3px;
+  font-size: 11px;
+  min-width: 0;
+}
+.gestures .gest-grid :is(select, input) {
+  width: 100%;
+}
+.gestures :is(#gest-undo, #gest-redo, #gest-prev, #gest-next) {
+  font-size: 16px;
+  line-height: 1;
+}
+@media (pointer: coarse) {
+  .gestures button,
+  .gesture-controls button {
+    min-height: 38px;
+  }
+}
