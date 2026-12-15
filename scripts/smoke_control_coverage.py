@@ -21,7 +21,8 @@ def inspect(page):
     with page.expect_download() as file:
         q('#cv-save').click()
     text = file.value.path().read_text(encoding='utf-8')
-    for part in ('Laser clips are visual only', 'First fan', '40440 allocated', '0 generic', 'RDMnet', 'FB4'):
+    for part in ('Laser clips are visual only', 'First fan', '40440 allocated', '0 generic', 'RDMnet',
+                 'ILDA / IDN', 'No stream output, projector control, pyro output'):
         assert part in text, part
     q('[data-cv=specialists]').click()
     expect(q('.sp-entry')).to_have_count(12)
@@ -47,6 +48,33 @@ def inspect(page):
     stale = dict(note_data, revision="0"*64)
     q('#sp-file').set_input_files({'name':'wrong.json','mimeType':'application/json','buffer':json.dumps(stale).encode()})
     expect(q('#sp-result')).to_contain_text("Different production revision")
+    q('[data-sp="0"]').click()
+    q('[data-edit=note]').last.fill('Independent note')
+    q('[data-sp="1"]').click()
+    with page.expect_download() as laser_notes:
+        q('#sp-team-save').click()
+    packet = json.loads(laser_notes.value.path().read_text(encoding='utf-8-sig'))
+    assert packet['entries'][0] == note_data['entries'][0]
+    packet['entries'][0][1]['note'] = 'Incoming <b>revision</b>'
+    q('#sp-incoming').set_input_files({'name':'team.json','mimeType':'application/json',
+                                      'buffer':json.dumps(packet).encode()})
+    expect(q('#sp-apply')).to_be_disabled()
+    expect(q('#sp-comparison')).to_contain_text('Incoming <b>revision</b>')
+    expect(q('#sp-comparison b')).to_have_count(0)
+    for w in (320, 390, 768, 1440):
+        page.set_viewport_size({'width':w,'height':900})
+        for selector in ('#sp-review-merge','#sp-comparison','#cv-content'):
+            assert q(selector).evaluate('e=>e.scrollWidth<=e.clientWidth+1'),(w,selector)
+    q('#sp-cancel').click()
+    expect(q('[data-edit=note]').first).to_have_value('Review <opening>')
+    q('#sp-incoming').set_input_files({'name':'team.json','mimeType':'application/json',
+                                      'buffer':json.dumps(packet).encode()})
+    q('#sp-comparison [value=incoming]').first.check()
+    q('#sp-apply').click()
+    expect(q('[data-edit=note]').first).to_have_value('Incoming <b>revision</b>')
+    q('[data-sp="0"]').click()
+    expect(q('[data-edit=note]').last).to_have_value('Independent note')
+    print('Team merge, conflicting note comparison, cancel, external text and choice passed.')
     for tab, part in [('specialists','Simulation only'), ('patch', '96 fixtures'), ('protocols', 'RDMnet'), ('lasers', 'First fan')]:
         q(f'[data-cv="{tab}"]').click()
         expect(q('#cv-content')).to_contain_text(part)

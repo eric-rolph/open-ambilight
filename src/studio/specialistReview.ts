@@ -7,6 +7,8 @@ export const dispositions = ['Needs review', 'Revise preview', 'Omit from brief'
 export type Direction = { owner: string; note: string; status: (typeof dispositions)[number] };
 export const blankDirection = (): Direction => ({ owner: '', note: '', status: 'Needs review' });
 export type Directions = Map<string, Direction>;
+export const reviewTeams = ['All', 'Laser', 'Pyro', 'Other FX'] as const;
+type Team = (typeof reviewTeams)[number];
 export const boundary =
   'Simulation only. No device instructions, firing data, exposure assessment or clearance.';
 const line = (s: string) => s.replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, ' ');
@@ -107,6 +109,60 @@ export function readDirections(show: Show, revision: string, text: string): Dire
     notes.set(pair[0], pair[1]);
   }
   return notes;
+}
+
+function scopedRows(show: Show, team: Team) {
+  if (!reviewTeams.includes(team)) throw Error('Select a review team.');
+  return specialistRows(show).filter((r) => team === 'All' || r.team === team);
+}
+
+export function teamDirections(show: Show, revision: string, notes: Directions, team: Team) {
+  const selected: Directions = new Map();
+  for (const { id } of scopedRows(show, team)) {
+    const d = notes.get(id);
+    if (d) selected.set(id, d);
+  }
+  return saveDirections(show, revision, selected);
+}
+
+export type MergeChoice = 'local' | 'incoming';
+const equal = (a: Direction, b: Direction) => a.status === b.status && a.owner === b.owner && a.note === b.note;
+
+/** Preview all incoming records against one snapshot. Each clip is atomic:
+ * never associate a discussion status with another person's note. */
+export function mergeDirections(show: Show, revision: string, local: Directions, text: string, team: Team) {
+  const incoming = readDirections(show, revision, text);
+  const before = structuredClone(local);
+  const changes: {
+    row: ReturnType<typeof specialistRows>[number]; current: Direction; value: Direction; conflict: boolean;
+  }[] = [];
+  let skipped = incoming.size, unchanged = 0;
+  for (const row of scopedRows(show, team)) {
+    const value = incoming.get(row.id);
+    if (!value) continue;
+    skipped--;
+    const current = before.get(row.id) ?? blankDirection();
+    if (equal(value, current) || equal(value, blankDirection())) {
+      unchanged++;
+      continue;
+    }
+    changes.push({ row, current, value, conflict: !equal(current, blankDirection()) });
+  }
+  const conflicts = changes.filter((c) => c.conflict).length;
+  return {
+    changes, conflicts, unchanged, skipped,
+    apply(choices: ReadonlyMap<string, MergeChoice>) {
+      if (local.size !== before.size || [...before].some(([id, d]) => !local.has(id) || !equal(local.get(id)!, d)))
+        throw Error('Local notes changed. Reopen the merge preview.');
+      const next = new Map(local);
+      for (const { row, conflict, value } of changes) {
+        const choice = conflict ? choices.get(row.id) : 'incoming';
+        if (choice === 'incoming') next.set(row.id, value);
+        else if (choice !== 'local') throw Error('Resolve every conflict before applying.');
+      }
+      return next;
+    },
+  };
 }
 
 export function reviewBrief(show: Show, revision: string, notes: Directions) {

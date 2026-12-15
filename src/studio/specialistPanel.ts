@@ -5,6 +5,10 @@ import {
   blankDirection,
   boundary,
   dispositions,
+  mergeDirections,
+  reviewTeams,
+  teamDirections,
+  type MergeChoice,
   readDirections,
   reviewBrief,
   saveDirections,
@@ -34,11 +38,11 @@ export async function openSpecialists(area: HTMLElement, show: Show) {
     };
     const rows = specialistRows(show),
       id = revision.slice(0, 10);
-    const teams = ['All', 'Laser', 'Pyro', 'Other FX'];
+    const teams = reviewTeams;
     container.className = 'sp-review';
     container.innerHTML = `<div class="cv-heading"><h3>Specialist review</h3><span>Rev ${id} · ${rateName(getClock(show).rate)} fps</span></div>
       <p class="cv-warning">${icon('CircleHelp', 16)} <span>${boundary}</span></p>
-      <div class="sp-tools">
+      <div id="sp-main"><div class="sp-tools">
         <div class="cv-actions">
           <button class="box" id="sp-brief">${icon('Download', 14)} Discussion brief</button>
           <button class="box" id="sp-notes">Save notes</button>
@@ -49,10 +53,18 @@ export async function openSpecialists(area: HTMLElement, show: Show) {
         <small>Notes stay in this tab for three recent revisions. Save them separately before closing or editing the show. Omitting a clip only changes the brief.</small>
       </div>
       <div class="sp-tabs">${teams.map((team, i) => `<button data-sp="${i}">${team} <b>${rows.filter((r) => !i || r.team === team).length}</b></button>`).join('')}</div>
+      <div class="cv-actions">
+        <button class="box" id="sp-team-save" hidden>Save team</button>
+        <button class="box" id="sp-merge">Merge notes</button>
+        <input type="file" id="sp-incoming" hidden accept=".json"/>
+      </div>
       <small>Overlaps count other active simulations. Choose a clip to edit its preview.</small>
+      </div>
       <p id="sp-result" role="status"></p>
+      <div id="sp-review-merge" hidden></div>
+      <div id="sp-list">
       <div id="sp-grid"></div><div class="cv-foot"><button class="box" id="sp-before">Previous</button>
-        ${btn('fx', 'Waves', 'Effects timeline')}<button class="box" id="sp-after">Next</button></div>`;
+        ${btn('fx', 'Waves', 'Effects timeline')}<button class="box" id="sp-after">Next</button></div></div>`;
     const q = (selector: string) => container.querySelector<HTMLInputElement>(selector)!;
     const result = q('#sp-result'),
       grid = q('#sp-grid');
@@ -67,6 +79,9 @@ export async function openSpecialists(area: HTMLElement, show: Show) {
       for (const b of container.querySelectorAll<HTMLButtonElement>('[data-sp]'))
         b.setAttribute('aria-pressed', String(Number(b.dataset.sp) === team));
       const visible = rows.filter((r) => !team || r.team === teams[team]);
+      q('#sp-team-save').hidden = team === 0;
+      q('#sp-team-save').textContent = 'Save ' + teams[team] + ' notes';
+      q('#sp-merge').textContent = team ? 'Merge ' + teams[team] + ' notes' : 'Merge notes';
       q('#sp-before').disabled = page === 0;
       q('#sp-after').disabled = (page + 1) * count >= visible.length;
       grid.innerHTML =
@@ -103,8 +118,10 @@ export async function openSpecialists(area: HTMLElement, show: Show) {
     grid.oninput = gridInput;
     for (const b of container.querySelectorAll<HTMLButtonElement>('[data-sp]'))
       b.onclick = () => {
+        edits++;
         team = Number(b.dataset.sp);
         page = 0;
+        message('');
         render();
       };
     for (const step of [-1, 1])
@@ -114,6 +131,104 @@ export async function openSpecialists(area: HTMLElement, show: Show) {
         area.scrollTop = 0;
       };
     const error = (e: unknown) => message(e instanceof Error ? e.message : 'Could not process review.');
+    q('#sp-team-save').onclick = () => {
+      try {
+        const name = teams[team];
+        download(name + ' notes ' + id + '.json', teamDirections(show, revision, notes, name));
+        message(name + ' notes exported · ' + id);
+      } catch (e) {
+        error(e);
+      }
+    };
+    const incoming = q('#sp-incoming');
+    q('#sp-merge').onclick = () => incoming.click();
+    incoming.onchange = async () => {
+      const f = incoming.files?.[0];
+      incoming.value = '';
+      if (!f) return;
+      const version = ++edits;
+      try {
+        if (f.size > 6 * 1024 * 1024) throw Error('Choose a notes file under 6 MiB.');
+        const text = await f.text();
+        if (!container.isConnected || version !== edits) return;
+        const plan = mergeDirections(show, revision, notes, text, teams[team]);
+        const n = plan.changes.length;
+        const summary = teams[team] + ' · ' + (n - plan.conflicts) + ' new · ' + plan.conflicts +
+          ' conflicting · ' + plan.unchanged + ' unchanged or empty · ' + plan.skipped + ' outside filter';
+        message(summary);
+        if (!n) return;
+        const pane = q('#sp-review-merge');
+        const choices = new Map<string, MergeChoice>();
+        q('#sp-main').hidden = q('#sp-list').hidden = true;
+        pane.hidden = false;
+        pane.innerHTML = `<div class="sp-tools">
+          <strong>Review notes · ${esc(f.name)}</strong>
+          <p>Choose which complete note to keep for each conflict. New notes will be added together.</p>
+          <div class="cv-actions"><button class="box" id="sp-cancel">Cancel</button>
+          <button class="box" id="sp-apply">Apply merge</button></div>
+          <small id="sp-progress" role="status"></small></div>
+          <div id="sp-comparison"></div>
+          <div class="cv-foot"><button class="box" id="sp-back">Previous</button>
+          <small id="sp-merge-page"></small><button class="box" id="sp-next">Next</button></div>`;
+        const describe = (d: Direction) => `<strong>${esc(d.owner || 'Unassigned')} · ${esc(d.status)}</strong>
+          <span>${esc(d.note || 'No note')}</span>`;
+        let offset = 0;
+        const progress = () => {
+          const pending = plan.conflicts - choices.size;
+          q('#sp-apply').disabled = pending > 0;
+          q('#sp-progress').textContent = pending ? pending + ' choices remaining' : 'Ready to merge';
+        };
+        const compare = () => {
+          const end = Math.min(n, offset + count);
+          q('#sp-comparison').innerHTML = plan.changes.slice(offset, end)
+            .map(({ row, current, value, conflict }, i) => {
+              const pick = (source: MergeChoice, label: string, d: Direction) =>
+                `<label><input type="radio" name="sp-${row.index}" value="${source}" data-pick="${offset + i}"
+                ${choices.get(row.id) === source ? 'checked' : ''}><span>${label}${describe(d)}</span></label>`;
+              return `<fieldset><legend>FX ${row.index + 1} · ${esc(row.name)} · ${row.team}</legend>
+                <small>${esc(row.cue)} · ${row.when}</small>
+                ${conflict ? '<div>' + pick('local', 'Keep local', current) + pick('incoming', 'Use incoming', value) + '</div>'
+                  : '<div class="sp-add">New note' + describe(value) + '</div>'}</fieldset>`;
+            }).join('');
+          q('#sp-back').disabled = !offset;
+          q('#sp-next').disabled = end >= n;
+          q('#sp-merge-page').textContent = (offset + 1) + '–' + end + ' of ' + n;
+          area.scrollTop = 0;
+          progress();
+        };
+        q('#sp-comparison').onchange = (e) => {
+          const input = e.target as HTMLInputElement;
+          const key = plan.changes[Number(input.dataset.pick)].row.id;
+          choices.set(key, input.value as MergeChoice);
+          progress();
+        };
+        q('#sp-next').onclick = () => { offset += count; compare(); };
+        q('#sp-back').onclick = () => { offset -= count; compare(); };
+        const close = (status: string) => {
+          pane.replaceChildren();
+          pane.hidden = true;
+          q('#sp-main').hidden = q('#sp-list').hidden = false;
+          message(status);
+          render();
+          area.scrollTop = 0;
+        };
+        q('#sp-cancel').onclick = () => close('Merge cancelled. Local notes unchanged.');
+        q('#sp-apply').onclick = () => {
+          try {
+            notes = plan.apply(choices);
+            keep();
+            edits++;
+            const kept = [...choices.values()].filter((v) => v === 'local').length;
+            close('Merged ' + (n - kept) + ' notes · Kept ' + kept + ' local choices. Save notes to keep a copy.');
+          } catch (e) {
+            error(e);
+          }
+        };
+        compare();
+      } catch (e) {
+        error(e);
+      }
+    };
     q('#sp-notes').onclick = () => {
       try {
         download('Rehearsal notes ' + id + '.json', saveDirections(show, revision, notes));
@@ -140,7 +255,7 @@ export async function openSpecialists(area: HTMLElement, show: Show) {
       const f = file.files?.[0];
       file.value = '';
       if (!f) return;
-      const version = edits;
+      const version = ++edits;
       try {
         if (f.size > 6 * 1024 * 1024) throw Error('Choose a notes file under 6 MiB.');
         const draft = readDirections(show, revision, await f.text());

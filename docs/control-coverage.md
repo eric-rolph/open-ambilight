@@ -14,6 +14,8 @@ Assign an owner and capture creative alternatives. **Discussed** requires both f
 
 **Save notes** keeps the notes separately from the player. Share them with the exact saved Studio project. Loading the notes checks the project and audience review revision first. Any design change, including site, patch or timing edits, can require a new review. The notes contain names and comments, so inspect them before sharing. A browser refresh clears the temporary notes. The briefing has no automatic import or output path.
 
+For parallel review, select **Laser**, **Pyro** or **Other FX** and save that team's notes. **Merge notes** previews an incoming file against the active filter across all pages. **All** considers every team. Empty, unchanged and out-of-scope entries leave existing notes alone. Choose **Keep local** or **Use incoming** for every conflict. Each choice preserves a complete owner, status and note together. **Apply merge** adds the new notes and selected changes in one operation. **Cancel** leaves the draft unchanged. Use **Save notes** for the combined file. **Load notes** still replaces the entire review after confirmation.
+
 ## What designers actually bring
 
 | Production | Documented arrangement | Design lesson |
