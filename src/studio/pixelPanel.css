@@ -29,6 +29,120 @@
 #sa-px-target, #sa-px-message { line-height: 1.45; overflow-wrap: anywhere }
 #sa-px-message.sa-failed { color: #ffbf9b }
 #sa-px summary small { font-weight: 450; font-size: 11px }
+#sa-px-tracks:not([hidden]) {
+  display: grid;
+  gap: 4px;
+  margin: 9px 0 5px;
+}
+#sa-px-tracks button {
+  display: grid;
+  grid-template-columns: 44px minmax(0,1fr) auto 38px;
+  gap: 8px;
+  align-items: center;
+  height: auto;
+  min-height: 34px;
+  text-align: left;
+  padding: 4px 9px 4px 5px;
+  border: 1px solid #353846;
+  background: #20232e;
+  font-size: 12px;
+}
+#sa-px-tracks button:hover { border-color: #9c89bf }
+#sa-px-tracks button[aria-pressed=true] { border-color: var(--violet); background: #332b45 }
+#sa-px-tracks span { min-width: 0; white-space: normal; line-height: 1.25 }
+#sa-px-tracks canvas {
+  width: 44px;
+  height: 22px;
+  border-radius: 3px;
+  background: repeating-linear-gradient(120deg,#323541,#323541 2px,#232633 2px,#232633 6px);
+}
+#sa-px-tracks small, #sa-px-hint {
+  color: #b8bdce;
+  font-size: 11px;
+  font-weight: 400;
+}
+#sa-px-tracks output { color: var(--cyan); text-align: right; font-variant-numeric: tabular-nums }
+#sa-px-ensemble:not([hidden]) {
+  width: 100%;
+  height: 29px;
+  font-size: 11.5px;
+  border: 1px dashed #686077;
+  color: #d9ccff;
+  background: transparent;
+}
+#sa-px-ensemble:enabled:hover { background: #302841 }
+#sa-px-ensemble:disabled { display: none }
+#sa-px-hint:not(:empty) { margin: -1px 0 8px; line-height: 1.35 }
+#sa-px-roll {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 7px;
+}
+#sa-px-roll small { margin-left: auto; color: #b8bdce; font-size: 11px }
+@media (max-width: 760px), (max-height: 560px) {
+  #sa-px #sa-px-roll { display: none }
+}
+@media (min-width: 761px) and (min-height: 561px) {
+  body.sa-open:has(#sa-ribbon[data-lanes="1"]) { --sa-base: 178px }
+  body.sa-open:has(#sa-ribbon[data-lanes="2"]) { --sa-base: 206px }
+  body.sa-open:has(#sa-ribbon[data-lanes="3"]) { --sa-base: 234px }
+  body.sa-open:has(#sa-ribbon[data-lanes="4"]) { --sa-base: 262px }
+}
+#dialog #sa-ribbon[data-lanes] {
+  display: grid;
+  grid-auto-rows: 28px;
+  height: calc(var(--sa-base) - 110px);
+  overflow: auto;
+  scroll-padding: 28px 0 0 84px;
+  overscroll-behavior: contain;
+  align-content: start;
+}
+#sa-ribbon[data-lanes] [data-jump] { position: sticky; top: 0; z-index: 2; opacity: .88 }
+#sa-ribbon[data-lanes] [data-jump][aria-pressed=true] { opacity: 1; box-shadow: inset 0 2px white }
+#sa-ribbon .sa-track-label {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  background: #1d202b;
+  font-size: 11px;
+  font-weight: 500;
+  padding-left: 7px;
+  color: #d4d6e4;
+  border-bottom: 1px solid #10121b;
+}
+#sa-ribbon .sa-track-label:first-child { top: 0; z-index: 4 }
+#sa-ribbon .sa-pixel-lane {
+  grid-column: 2 / -1;
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  background: #10121b;
+}
+#sa-ribbon .sa-pixel-lane canvas { position: absolute; inset: 1px 0; width: 100%; height: 24px; pointer-events: none }
+#sa-ribbon .sa-pixel-lane button {
+  display: block;
+  background: transparent;
+  box-shadow: inset -1px 0 #12141d;
+  border: 0;
+  opacity: 1;
+}
+#sa-ribbon .sa-pixel-lane .sa-track-empty { background: #252835; box-shadow: inset -1px -1px #11141c }
+#sa-ribbon .sa-pixel-lane button::after {
+  content: '';
+  position: absolute;
+  height: 2px;
+  width: var(--level,0);
+  background: #cbcde3;
+  left: 0;
+  bottom: 1px;
+}
+#sa-ribbon .sa-pixel-lane button:hover { background: #f6edff35 }
+#sa-ribbon .sa-pixel-lane button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--cyan) }
+#sa-ribbon .sa-pixel-lane button:focus-visible { outline: 2px solid white; outline-offset: -3px }
 .sa-px-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0,1fr));
@@ -70,6 +184,21 @@
 #sa-px .sa-actions { flex-wrap: wrap; gap: 4px; justify-content: flex-start }
 #sa-px .sa-actions button { background: #272936; height: 29px; padding: 5px 8px }
 #sa-px .sa-actions button:hover { background: #383b4e }
+#sa-px-clipboard:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+  padding: 6px;
+  border: 1px solid #50436c;
+  background: #282438;
+  border-radius: 6px;
+}
+#sa-px-clipboard span { flex: 1 0 104px; padding: 0 4px; font-size: 11px }
+#sa-px-clipboard button { padding: 4px 6px; height: 28px; font-size: 11px }
+#sa-px-paste { background: var(--violet); color: #18142a }
+#sa-px-message:not(:empty) { margin-top: 6px }
 #sa-px p { margin: 9px 0 12px; font-size: 11.5px }
 #sa-px-ai-controls { padding-top: 10px; border-top: 1px solid var(--line); margin-top: 10px }
 #sa-px-brief { margin-top: 5px }
@@ -85,6 +214,8 @@
 #sa-px-ai-controls legend { margin-bottom: 6px; color: #c5c7d5 }
 #sa-px-ai { color: #eee7ff; background: #302843; border-color: #51446b }
 @media(max-width: 400px) {
+  #sa-px-tracks button { gap: 5px; font-size: 11px; grid-template-columns: 33px minmax(0,1fr) auto 34px }
+  #sa-px-tracks canvas { width: 33px }
   #sa-px { padding: 0 7px }
   #sa-px summary { gap: 4px; font-size: 12px }
   .sa-px-grid { column-gap: 9px }

@@ -15,6 +15,8 @@ import { directLighting, lightFields, lightScopes, lightSteps, readDirection, ty
 import type { SongMap } from './songScan';
 import { assistantExamples } from './assistantExamples';
 import { linkPixels } from './pixelCommands';
+import { pixelOn } from './pixelLook';
+import { pixelRibbon } from './pixelRibbon';
 import { pixelControls, setupPixels } from './pixelPanel';
 import './pixelPanel.css';
 import { checkAnchor, historyLimit, rehearsal, type Rehearsal } from './assistantVersions';
@@ -174,7 +176,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       <details class="sa-help"><summary>What can I ask?</summary>
        <p>Choose a target or name it first. Try “Cues 2–4 amber at 60% light”, “Make it wider” or “20% less motion”. Relative adjustments move by 15 percentage points unless specified. Drops include finales.</p>
        <p>Preview uses local rules. Follow-ups adjust the draft. Select another cue on the ribbon to change the target. Locked cues stay protected.</p>
-       <p>Try “First drop wall orbit ember speed 50” or “Pixels level 40”. Pixel design below lets you choose the surface and change a setting at a time.</p>
+       <p>Try “First drop wall orbit ember speed 50”, “Backline strips facets speed -40” or “Whole song pixels fill empty tracks”. Choose a surface below to refine one setting.</p>
        ${launcher ? `<p>Draft with AI sends your request, timing, musical features and cue settings to ${esc(connectionLabel())}. For rig, layer or FX requests, use Full show AI below.</p>` : ''}
       </details>
     </section>
@@ -219,7 +221,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
        <p>Choose an example to add a line, then edit the numbers and names. Step numbers refer to the updated show. <b>current</b> follows your original selection.</p>
        <p><b>cue 2 layer 1 teal, gold, half speed</b><br>Use a cue number, 2-4, current, all or a section such as drop. Choose layers by number, group, current, all or lead.</p>
        <p><b>cue 2 move 0:14.5</b><br>Also try shift, duplicate, fade, hold, note, rename or remove. Insert at a specific time with <b>insert cue at 0:30 Hit</b>.</p>
-       <p><b>cue 7 pixels matrix orbit source level 75 speed -50</b><br>Use matrix or strip. Source follows the lights. Detail runs from 1 to 8. Negative speeds reverse direction. Use pixels clear to restore layers.</p>
+       <p><b>cue 7 pixels matrix orbit source level 75 speed -50</b><br>Use matrix, strip or a group such as strip-rim. Source follows the lights. Try pixels strip-rim clear to remove just that override.</p>
        <p><b>cue drop layer lead iris 100%, frost 0%</b><br>Open the iris and clear diffusion on each drop. Use <b>gobo iris</b> separately to preview concentric rings.</p>
        <p><b>cue 2 layer lead frame portrait, blade top 18%, frame rotate -8</b><br>Use frame open, box, portrait, letterbox, diamond, slit or trapezoid. Rotation runs from −90° to 90°.</p>
        <p><b>frame cuts 10 20 10 20, frame angles 0 -8 0 8</b><br>List top, right, bottom, left. Cuts are 0–100% and angles are −30° to 30°. Use <b>blade left angle -5</b> to change one edge.</p>
@@ -374,13 +376,17 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       icon('Check') + (isDirector ? 'Apply &amp; keep' : 'Apply changes');
     pick.value = String(i);
     const ribbon = $('ribbon');
-    const buttons = ribbon.querySelectorAll('button');
+    const buttons = ribbon.querySelectorAll<HTMLButtonElement>('[data-jump]');
     buttons.forEach((el, j) => el.setAttribute('aria-pressed', String(i === j)));
     // Give short hits a real click target. Track progress inside the active
     // cue since the expanded buttons no longer scale linearly with time.
     const hit = buttons[i];
     hit.appendChild(ribbon.querySelector('i')!);
-    if (hit.offsetLeft < ribbon.scrollLeft) ribbon.scrollLeft = hit.offsetLeft;
+    revealCue(hit);
+  }
+  function revealCue(hit: HTMLElement) {
+    const ribbon = $('ribbon'), gutter = roll.gutter();
+    if (hit.offsetLeft < ribbon.scrollLeft + gutter) ribbon.scrollLeft = hit.offsetLeft - gutter;
     else if (hit.offsetLeft + hit.offsetWidth > ribbon.scrollLeft + ribbon.clientWidth)
       ribbon.scrollLeft = hit.offsetLeft + hit.offsetWidth - ribbon.clientWidth;
   }
@@ -414,12 +420,9 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       .querySelectorAll('button')
       .forEach(
         (el, i) =>
-          (el.onclick = () => {
-            jump(i);
-            refreshIndex(i);
-            targetCue(i);
-          }),
+          (el.onclick = e => selectCell(i,e.shiftKey)),
       );
+    refreshRoll();
     refreshIndex(active);
     markTargets();
   }
@@ -668,6 +671,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
         at = previous.at;
         camera.value = previous.camera;
         refreshIndex(cueAt(result.show.cues, at));
+        if (pixelDesk.expanded()) pixelDesk.refresh(false);
         transport();
       }
       checkpoint();
@@ -733,6 +737,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
   const closePanel = () => dialog.close();
   const cleanup = () => {
     controller?.abort();
+    roll.compact.removeEventListener('change',refreshRoll);
     dialog.classList.remove('show-assistant');
     document.body.classList.remove('sa-open');
     close();
@@ -792,7 +797,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     const base = plan?.show ?? show;
     const scope = lightChoices[targets.selectedIndex];
     const ids = new Map(scope?.ids.map(i => [base.cues[i]?.id, !!base.cues[i]?.arc?.locked]));
-    $('ribbon').querySelectorAll('button').forEach((b, i) => {
+    $('ribbon').querySelectorAll('[data-jump]').forEach((b, i) => {
       const id = visible.cues[i].id;
       b.toggleAttribute('data-target', ids.has(id));
       b.toggleAttribute('data-locked', !!ids.get(id));
@@ -821,12 +826,20 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     markTargets();
     pixelDesk.refresh();
   }
-  function targetCue(index: number) {
+  function selectCell(index: number, extend: boolean) {
+    jump(index);
+    refreshIndex(index);
+    targetCue(index,extend);
+  }
+  function targetCue(index: number, extend = false) {
     lightTask?.abort();
     const base = plan?.show ?? show;
     const i = base.cues.findIndex(c => c.id === visible.cues[index].id);
     if (i < 0) return lightStatus('Choose a cue in the proposed show.', true);
-    selectLighting(i);
+    if (extend) {
+      const a = Math.min(lightIndex,i), b = Math.max(lightIndex,i);
+      selectLighting(lightIndex,{label: 'Cues ' + (a+1) + '–' + (b+1), ids:Array.from({length:b-a+1},(_,j) => a+j)});
+    } else selectLighting(i);
     lightStatus('');
   }
   function refreshLighting() {
@@ -852,10 +865,28 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       (base.beatSha256 === recordingHash ? recordingMap().moments : undefined);
     return arcFallback(base, moments);
   }
+  const roll = pixelRibbon($('ribbon'), (index, target, extend) => {
+    pixelDesk.choose(target);
+    selectCell(index,extend);
+  });
+  function refreshRoll() {
+    roll.draw(visible,pixelDesk.expanded());
+    if (!pixelDesk.expanded()) return;
+    const base = plan?.show ?? show;
+    const selection = lightChoices[targets.selectedIndex];
+    const ids = new Set(selection?.ids.map(i => base.cues[i]?.id));
+    roll.select(pixelDesk.target(),visible.cues.flatMap((cue,i) => ids.has(cue.id) ? [i] : []));
+    const hit = $('ribbon').querySelector<HTMLElement>('[data-jump="' + current + '"]');
+    if (hit) revealCue(hit);
+  }
+  roll.compact.addEventListener('change',refreshRoll);
   const pixelDesk = setupPixels(launcher, {
     state: () => ({ show: plan?.show ?? show, steps: lines.value, scope: lightChoices[targets.selectedIndex],
       pending: !plan && !!lines.value.trim(), busy: !!controller, refine: !!lastLight?.pixels }),
     meters,
+    aim: scope => selectLighting(scope.ids[0], scope),
+    timeline: refreshRoll,
+    playhead: () => visible.cues[current]?.id,
     begin(task) {
       const disabled = applyBtn.disabled;
       controller = lightTask = task;
@@ -923,7 +954,8 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       } else next = directLighting(base, edit);
       const change = lightSteps(base, next, edit.scope, previous, fields);
       const surface = pixelDesk.link();
-      const unscored = edit.scope.ids.filter(i => !base.cues[i].pixels && !base.cues[i].arc?.locked);
+      const unscored = !surface ? [] : edit.scope.ids.filter(i =>
+        !pixelOn(base.cues[i],surface) && !base.cues[i].arc?.locked);
       if (surface && unscored.length) change.text = linkPixels(unscored, surface, change.text);
       const result = buildPlan(show, pos, change.text, map);
       const summary = (ai ? 'AI · ' : '') + stepCount(change.changed, 'cue') + ' changed' +
