@@ -1,3 +1,5 @@
+import { exportOflMode } from './oflExport';
+import { patchProfile } from './patchProfile';
 import { driveLabels } from './goboSlots';
 import { declarationBudget } from './fixtureFidelity';
 import { isFrameRole } from './gdtfFrame';
@@ -7,6 +9,7 @@ import {
   type ChannelRole,
   type Personality,
   applyPersonality,
+  personalityProfile,
   cellRoles,
   channelRoles,
   importGdtf,
@@ -223,6 +226,7 @@ function reviewImports(modes: Personality[], skipped: string[], format: 'GDTF' |
 }
 export class ProfileDesk {
   private modes: Personality[] = [];
+  private sources = new WeakMap<Personality[], File>();
   private draft!: Personality;
   start(s: Show, number = 0, imported: Personality[] = []) {
     const current = number ? s.fixtures[number - 1]?.personality : undefined;
@@ -239,6 +243,12 @@ export class ProfileDesk {
       `<div class="row wrap">${btn('readProfile', 'Upload', 'Import GDTF or JSON', 'Import GDTF, Open Fixture Library JSON or a saved mode', 'box')}
       <button type="button" class="box" id="ofl-browse">Browse OFL ZIP</button>
       ${btn('saveProfile', 'Download', 'Save mode', 'Download a channel profile', 'box')}</div>
+      <div class="row wrap">
+      <button type="button" class="box" id="export-gdtf">Planning GDTF</button>
+      <button type="button" class="box" id="export-ofl">OFL JSON</button>
+      <button type="button" class="box" id="export-source" hidden>Original file</button>
+      <small>Single-mode exports. Save mode keeps Studio settings and declarations.</small>
+      </div>
       <input type="file" accept=".zip" id="ofl-file" hidden>
       <p><a class="profile-link" href="https://open-fixture-library.org/download.ofl" target="_blank" rel="noopener noreferrer">Download Open Fixture Library ↗</a> · Open the ZIP locally to search manufacturers, fixtures and modes.</p>
       <p id="ofl-message" role="status" hidden></p>
@@ -252,6 +262,41 @@ export class ProfileDesk {
       true,
     );
     dialog.classList.add('profileDialog');
+    const source = this.sources.get(imported);
+    const original = dialog.querySelector<HTMLButtonElement>('#export-source')!;
+    const message = dialog.querySelector<HTMLElement>('#ofl-message')!;
+    const resetExports = () => {
+      message.hidden = true;
+      original.hidden = !source || +get('profileMode') >= imported.length;
+    };
+    if (source) {
+      original.title = 'Unedited import · ' + source.name;
+      original.onclick = () => download(source.name, source, source.type || 'application/octet-stream');
+    }
+    resetExports();
+    for (const format of ['ofl', 'gdtf']) {
+      dialog.querySelector<HTMLButtonElement>('#export-' + format)!.onclick = () => {
+        message.hidden = false;
+        try {
+          const p = this.read();
+          if (format === 'ofl') {
+            const text = exportOflMode(p);
+            download(label(p) + '.ofl.json', text);
+            message.textContent = 'OFL assignments checked · ' + p.channels.length +
+              ' slots. Pixel order is linear. Off slots are empty. Manufacturer is in the comment.';
+          } else {
+            const plan = patchProfile({ personality: p, profile: personalityProfile(p), ledCount: p.cells });
+            const review = plan.slots + ' slots · ' + plan.reserved + ' reserved · ' + plan.partial +
+              ' approximate. Planning geometry and channels only. Vendor resources and functions are not bundled.';
+            message.textContent = review;
+            if ((plan.reserved || plan.partial) && !window.confirm(review + '\nDownload planning GDTF?')) return;
+            download(plan.file, plan.bytes, 'application/octet-stream');
+          }
+        } catch (error) {
+          message.textContent = error instanceof Error ? error.message : 'Check this mode before export.';
+        }
+      };
+    }
     const file = dialog.querySelector<HTMLInputElement>('#ofl-file')!;
     dialog.querySelector<HTMLButtonElement>('#ofl-browse')!.onclick = () => file.click();
     file.onchange = async () => {
@@ -283,6 +328,7 @@ export class ProfileDesk {
     this.draw();
     dialog.querySelector('[data-key="profileAction"]')!.addEventListener('change', target);
     dialog.querySelector('[data-key="profileMode"]')!.addEventListener('change', () => {
+      resetExports();
       this.draft = this.modes[+get('profileMode')];
       dialog.querySelector<HTMLInputElement>('#profileEnable')!.checked = false;
       this.draw();
@@ -395,18 +441,22 @@ export class ProfileDesk {
       const modes = importGdtf(new Uint8Array(await file.arrayBuffer()), skipped);
       if ((skipped.length || modes.some(m=>/ · Break \d+ of \d+$/.test(m.mode))) && !(await reviewImports(modes, skipped, 'GDTF')))
         throw Error('Import cancelled. Your channel maps are unchanged.');
+      this.sources.set(modes, file);
       return modes;
     }
     const text = (await file.text()).replace(/^\uFEFF/, '');
     const value = JSON.parse(text);
     if (value && Array.isArray(value.channels)) {
       validatePersonality(value);
-      return [value as Personality];
+      const modes = [value as Personality];
+      this.sources.set(modes, file);
+      return modes;
     }
     const skipped: string[] = [];
     const modes = importOfl(text, undefined, skipped);
     if (skipped.length && !(await reviewImports(modes, skipped, 'OFL')))
       throw Error('Import cancelled. Your channel maps are unchanged.');
+    this.sources.set(modes, file);
     return modes;
   }
   apply(s: Show) {
