@@ -18,7 +18,8 @@ Also exposes v3.0 Companion APIs (zero extra hardware required):
   - POST /api/studio/dmx[/open|/stop] -> addressed DMX, loopback only
     with --studio-dmx. Studio owns the selected DMX outputs until restart.
     --dmx-usb-pro PORT outputs one patch universe on an ENTTEC DMX USB Pro.
-    --studio-routes FILE splits or mirrors universe ranges between unicast nodes.
+    --studio-routes FILE splits or mirrors universe ranges. Version 2 routes add
+    ArtSync and sACN priority, synchronized output and multicast discovery.
     --dmx-source-ip binds every DMX output to a specific local IPv4 address.
 """
 
@@ -452,7 +453,7 @@ class DdpBridge:
             self._sock = None
 
 
-def _dmx_socket(source_ip: str | None) -> socket.socket:
+def _dmx_socket(source_ip: str | None, source_port: int = 0) -> socket.socket:
     """Use the OS-selected route by default. An explicit source is mandatory once requested."""
     if source_ip is None:
         return socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -464,7 +465,7 @@ def _dmx_socket(source_ip: str | None) -> socket.socket:
         raise ValueError("--dmx-source-ip requires a local unicast IPv4 address.")
     udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        udp.bind((str(address), 0))
+        udp.bind((str(address), source_port))
         # Some operating systems select a multicast interface separately from
         # the socket's source address. Keep both on the requested interface.
         udp.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, address.packed)
@@ -474,16 +475,25 @@ def _dmx_socket(source_ip: str | None) -> socket.socket:
     return udp
 
 
+def _send_lighting_packet(udp: socket.socket, packet: bytes, destination: tuple[str, int]) -> None:
+    # UDP sends a complete datagram or fails. Treat a partial write as a fault
+    # even for a transport adapter that reports the count without raising.
+    sent = udp.sendto(packet, destination)
+    if isinstance(sent, int) and sent != len(packet):
+        raise OSError(f"Incomplete datagram to {destination[0]}:{destination[1]}")
+
+
 class ArtNetBridge:
     """60 FPS Art-Net 4 ArtDmx sender (UDP port 6454) with automatic multi-universe splitting."""
 
     def __init__(self, ip: str | None = None, start_universe: int = 0, port: int = 6454,
-                 *, source_ip: str | None = None) -> None:
+                 *, source_ip: str | None = None, shared_socket: socket.socket | None = None) -> None:
         self.ip = ip
         self.start_universe = start_universe
         self.port = port
         self._sequences: dict[int, int] = {}
-        self._sock = _dmx_socket(source_ip) if ip else None
+        self._owned = shared_socket is None
+        self._sock = shared_socket if shared_socket is not None else (_dmx_socket(source_ip) if ip else None)
 
     @property
     def connected(self) -> bool:
@@ -493,7 +503,7 @@ class ArtNetBridge:
         seq = self._sequences.get(universe, 1)
         header = b"Art-Net\x00" + struct.pack("<H", 0x5000) + struct.pack(">HBB", 14, seq, 0)
         header += struct.pack("<H", universe) + struct.pack(">H", len(data))
-        self._sock.sendto(header + data, (self.ip, self.port))
+        _send_lighting_packet(self._sock, header + data, (self.ip, self.port))
         self._sequences[universe] = (seq % 255) + 1
 
     def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
@@ -512,18 +522,33 @@ class ArtNetBridge:
 
     def close(self) -> None:
         if self._sock:
-            self._sock.close()
+            if self._owned:
+                self._sock.close()
             self._sock = None
+
+
+def _sacn_group(universe: int) -> str:
+    return f"239.255.{universe >> 8}.{universe & 255}"
+
+
+_ACN_PREAMBLE = b"\x00\x10\x00\x00ASC-E1.17\x00\x00\x00"
+_SACN_NAME = b"Open Ambilight Studio".ljust(64, b"\x00")
 
 
 class SacnBridge:
     """60 FPS Streaming ACN / E1.31 sender (UDP port 5568) with automatic multi-universe splitting."""
 
     def __init__(self, ip: str | None = None, start_universe: int = 1, port: int = 5568,
-                 *, source_ip: str | None = None) -> None:
+                 *, source_ip: str | None = None, priority: int = 100,
+                 synchronization: int = 0, multicast: bool = False) -> None:
         self.ip = ip
         self.start_universe = max(1, start_universe)
         self.port = port
+        self.priority = priority
+        self.synchronization = synchronization
+        self.multicast = multicast
+        self._sync_sequence = 0
+        self._advertise_at = 0.0
         self._cid = uuid.uuid4().bytes
         self._sequences: dict[int, int] = {}
         self._sock = _dmx_socket(source_ip) if ip else None
@@ -532,26 +557,24 @@ class SacnBridge:
     def connected(self) -> bool:
         return self._sock is not None and bool(self.ip)
 
-    def _build_e131_packet(self, universe: int, dmx_data: bytes, terminate: bool = False) -> bytes:
+    def _build_e131_packet(self, universe: int, dmx_data: bytes, terminate: bool = False,
+                           *, release: bool = False) -> bytes:
         prop_count = 1 + len(dmx_data)  # Start code (0x00) + channel bytes
         dmp_len = 10 + prop_count
         framing_len = 77 + dmp_len
         root_len = 22 + framing_len
 
-        root = (
-            struct.pack(">HH", 0x0010, 0x0000)
-            + b"ASC-E1.17\x00\x00\x00"
-            + struct.pack(">H", 0x7000 | root_len)
-            + struct.pack(">I", 0x00000004)
-            + self._cid
-        )
-        source_name = b"Open Ambilight Studio".ljust(64, b"\x00")
+        root = _ACN_PREAMBLE + struct.pack(">HI", 0x7000 | root_len, 4) + self._cid
+        # E1.31 §6.2.6 bit 5 allows a fallback when synchronization is lost.
+        # Release frames bypass synchronization entirely, even on sync failure.
+        sync = 0 if release or terminate else self.synchronization
+        options = 0x40 if terminate else (0x20 if sync else 0)
         sequence = self._sequences.get(universe, 0)
         framing = (
             struct.pack(">H", 0x7000 | framing_len)
             + struct.pack(">I", 0x00000002)
-            + source_name
-            + struct.pack(">BHBBH", 100, 0, sequence, 0x40 if terminate else 0, universe)
+            + _SACN_NAME
+            + struct.pack(">BHBBH", self.priority, sync, sequence, options, universe)
         )
         dmp = (
             struct.pack(">H", 0x7000 | dmp_len)
@@ -561,10 +584,44 @@ class SacnBridge:
         )
         return root + framing + dmp
 
-    def send_universe(self, universe: int, data: bytes, terminate: bool = False) -> None:
-        packet = self._build_e131_packet(universe, data, terminate)
-        self._sock.sendto(packet, (self.ip, self.port))
+    def _send(self, packet: bytes, universe: int) -> None:
+        destination = _sacn_group(universe) if self.multicast else self.ip
+        _send_lighting_packet(self._sock, packet, (destination, self.port))
+
+    def send_universe(self, universe: int, data: bytes, terminate: bool = False,
+                      *, release: bool = False) -> None:
+        packet = self._build_e131_packet(universe, data, terminate, release=release)
+        self._send(packet, universe)
         self._sequences[universe] = (self._sequences.get(universe, 0) + 1) & 0xFF
+
+    def _extended(self, vector: int, payload: bytes) -> bytes:
+        # E1.31 tables 4-2 and 4-3. Lengths start at the flags of that PDU.
+        root = _ACN_PREAMBLE + struct.pack(">HI", 0x7000 | (28 + len(payload)), 8) + self._cid
+        return root + struct.pack(">HI", 0x7000 | (6 + len(payload)), vector) + payload
+
+    def synchronize(self) -> None:
+        if self.synchronization:
+            payload = struct.pack(">BHxx", self._sync_sequence, self.synchronization)
+            self._send(self._extended(1, payload), self.synchronization)
+            self._sync_sequence = (self._sync_sequence + 1) & 255
+
+    def advertise(self, universes: list[int]) -> None:
+        """Announce only the active multicast outputs for this CID."""
+        if not self.multicast:
+            return
+        now = time.monotonic()
+        if (universes and now < self._advertise_at) or (not universes and not self._advertise_at):
+            return
+        if universes and self.synchronization:
+            universes.append(self.synchronization)
+        universes.sort()
+        last = max(0, (len(universes) - 1) // 512)
+        for page in range(last + 1):
+            part = universes[page * 512:(page + 1) * 512]
+            pdu = struct.pack(">HIBB", 0x7000 | (8 + 2 * len(part)), 1, page, last)
+            payload = _SACN_NAME + bytes(4) + pdu + struct.pack(f">{len(part)}H", *part)
+            self._send(self._extended(2, payload), 64214)
+        self._advertise_at = now + 10.0 if universes else 0.0
 
     def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
         if not self.connected or len(raw_bytes) < bpp:
@@ -769,28 +826,66 @@ def _route_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return obj
 
 
-def _validate_route_plan(plan: Any) -> None:
+def _route_ip(value: Any, label: str) -> ipaddress.IPv4Address:
+    try:
+        ip = ipaddress.IPv4Address(value) if isinstance(value, str) else None
+    except ValueError:
+        ip = None
+    if (ip is None or str(ip) != value or not 1 <= ip.packed[0] <= 223
+            or not 1 <= ip.packed[-1] <= 254):
+        raise ValueError(f"{label} requires a unicast IPv4 address ending in 1–254")
+    return ip
+
+
+def _art_subnet(options: Any) -> ipaddress.IPv4Network | None:
+    if not isinstance(options, dict) or options.keys() != {
+            "sourceIp", "artSyncPrefix", "sacnPriority", "sacnSync"}:
+        raise ValueError("Specify sourceIp, artSyncPrefix, sacnPriority and sacnSync in transport")
+    ip = _route_ip(options["sourceIp"], "Transport sourceIp")
+    prefix, priority, sync = options["artSyncPrefix"], options["sacnPriority"], options["sacnSync"]
+    if type(priority) is not int or not 0 <= priority <= 200:
+        raise ValueError("sACN priority must be an integer from 0 through 200")
+    if type(sync) is not int or not 0 <= sync <= 63999:
+        raise ValueError("Use 0 to disable sACN synchronization or an integer address from 1 through 63999")
+    if type(prefix) is not int or (prefix != 0 and not 8 <= prefix <= 30):
+        raise ValueError("Use 0 to disable ArtSync or an integer subnet prefix from 8 through 30")
+    if not prefix:
+        return None
+    subnet = ipaddress.IPv4Network((ip, prefix), strict=False)
+    if ip in (subnet.network_address, subnet.broadcast_address):
+        raise ValueError("ArtSync sourceIp must be a host on the selected subnet")
+    return subnet
+
+
+def _validate_route_plan(plan: Any) -> ipaddress.IPv4Network | None:
     """Validate the entire file, including expanded limits, before opening sockets."""
-    if (not isinstance(plan, dict) or plan.keys() != {"version", "routes"}
-            or type(plan["version"]) is not int or plan["version"] != 1):
-        raise ValueError("Expected a Studio routes file with version 1 and routes")
+    if (not isinstance(plan, dict) or type(plan.get("version")) is not int
+            or plan["version"] not in (1, 2)):
+        raise ValueError("Expected a Studio routes file with version 1 or 2")
+    extended = plan["version"] == 2
+    if plan.keys() != ({"version", "routes", "transport"} if extended else {"version", "routes"}):
+        raise ValueError("Unexpected Studio route fields. Only version 2 requires transport")
+    options = plan.get("transport")
+    subnet = _art_subnet(options) if extended else None
     if not isinstance(plan["routes"], list) or not 1 <= len(plan["routes"]) <= 128:
         raise ValueError("Use 1 to 128 Studio routes")
     sources: set[tuple[str, str, int]] = set()
     targets: set[tuple[str, str, int]] = set()
+    sacn: dict[int, bool] = {}
+    art = False
     for i, row in enumerate(plan["routes"], 1):
         if not isinstance(row, dict) or row.keys() != {"protocol", "ip", "first", "last", "start"}:
             raise ValueError(f"Route {i} requires protocol, ip, first, last and start only")
         protocol, ip = row["protocol"], row["ip"]
         if protocol not in ("artnet", "sacn"):
             raise ValueError(f"Route {i} requires artnet or sacn")
-        try:
-            address = ipaddress.IPv4Address(ip) if isinstance(ip, str) else None
-        except ValueError:
-            address = None
-        if (address is None or str(address) != ip or not 1 <= address.packed[0] <= 223
-                or not 1 <= address.packed[-1] <= 254):
-            raise ValueError(f"Route {i} requires a unicast IPv4 address ending in 1–254")
+        multicast = extended and protocol == "sacn" and ip == "multicast"
+        if not multicast:
+            address = _route_ip(ip, f"Route {i}")
+            if protocol == "artnet":
+                art = True
+                if subnet and (address not in subnet or address in (subnet.network_address, subnet.broadcast_address)):
+                    raise ValueError(f"Route {i} needs an Art-Net host on {subnet} for ArtSync")
         first, last, start = row["first"], row["last"], row["start"]
         if not all(type(value) is int for value in (first, last, start)) or not 1 <= first <= last <= 32768:
             raise ValueError(f"Route {i} needs integer universes with 1 <= first <= last <= 32768")
@@ -806,8 +901,18 @@ def _validate_route_plan(plan: Any) -> None:
                 raise ValueError(f"Route {i} repeats Studio U{u} on {protocol} {ip}")
             if target in targets:
                 raise ValueError(f"Route {i} overlaps output universe {target[2]} on {protocol} {ip}")
+            if extended and protocol == "sacn":
+                if target[2] == options["sacnSync"]:
+                    raise ValueError(f"Route {i} uses the reserved sACN synchronization universe")
+                if sacn.setdefault(target[2], multicast) != multicast:
+                    raise ValueError(f"Route {i} mixes unicast and multicast on sACN universe {target[2]}")
             sources.add(source)
             targets.add(target)
+    if subnet and not art:
+        raise ValueError("ArtSync requires an Art-Net route")
+    if extended and not sacn and (options["sacnSync"] or options["sacnPriority"] != 100):
+        raise ValueError("sACN priority or synchronization requires an sACN route")
+    return subnet
 
 
 class StudioRoutes:
@@ -826,8 +931,16 @@ class StudioRoutes:
         return cls(plan, source_ip)
 
     def __init__(self, plan: dict[str, Any], source_ip: str | None = None) -> None:
-        _validate_route_plan(plan)
-        self.plan = {"version": 1, "routes": [dict(row) for row in plan["routes"]]}
+        subnet = _validate_route_plan(plan)
+        self.plan = {"version": plan["version"], "routes": [dict(row) for row in plan["routes"]]}
+        settings = plan.get("transport")
+        if settings:
+            if source_ip is not None and source_ip != settings["sourceIp"]:
+                raise ValueError("--dmx-source-ip must match the reviewed transport sourceIp")
+            source_ip = settings["sourceIp"]
+            self.plan["transport"] = dict(settings)
+        self._art_udp: socket.socket | None = None
+        self.art_sync = str(subnet.broadcast_address) if subnet else None
         self.senders: dict[tuple[str, str], ArtNetBridge | SacnBridge] = {}
         self.targets: dict[int, list[tuple[ArtNetBridge | SacnBridge, int]]] = {}
         protocols = set()
@@ -836,8 +949,20 @@ class StudioRoutes:
                 key = row["protocol"], row["ip"]
                 protocols.add(row["protocol"])
                 if key not in self.senders:
-                    factory = ArtNetBridge if row["protocol"] == "artnet" else SacnBridge
-                    sender = self.senders[key] = factory(ip=row["ip"], source_ip=source_ip)
+                    if row["protocol"] == "artnet":
+                        if settings and self._art_udp is None:
+                            # Art-Net 4 uses UDP 6454 in both directions. One socket
+                            # per pinned interface keeps the sync and data sources equal.
+                            self._art_udp = _dmx_socket(source_ip, 6454)
+                        sender = ArtNetBridge(ip=row["ip"], source_ip=source_ip, shared_socket=self._art_udp)
+                    else:
+                        sender = SacnBridge(ip=row["ip"], source_ip=source_ip,
+                                            priority=settings["sacnPriority"] if settings else 100,
+                                            synchronization=settings["sacnSync"] if settings else 0,
+                                            multicast=row["ip"] == "multicast")
+                    self.senders[key] = sender
+                    if isinstance(sender, SacnBridge) and sender.multicast:
+                        sender._sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
                     # Never let a backed-up interface stall the next destination or watchdog.
                     sender._sock.setblocking(False)
                 for u in range(row["first"], row["last"] + 1):
@@ -848,24 +973,60 @@ class StudioRoutes:
             raise
         self.outputs = [name for code, name in (("artnet", "Art-Net"), ("sacn", "sACN")) if code in protocols]
 
-    def transmit(self, data: dict[int, bytes], terminate: bool) -> None:
+    def _pulse(self) -> None:
+        # Limit SO_BROADCAST to OpSync. A mismatched subnet must never make
+        # an ArtDmx packet eligible for broadcast on the pinned interface.
+        udp = self._art_udp
+        udp.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        try:
+            _send_lighting_packet(udp, b"Art-Net\0\x00\x52\x00\x0e\x00\x00", (self.art_sync, 6454))
+        finally:
+            udp.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 0)
+
+    def transmit(self, data: dict[int, bytes], terminate: bool, *, release: bool = False) -> None:
         failure = None
+        art = False
+        active: dict[SacnBridge, list[int]] = {}
         for u, slots in data.items():
             for sender, output in self.targets[u]:
                 try:
                     if isinstance(sender, SacnBridge):
-                        sender.send_universe(output, slots, terminate)
+                        sender.send_universe(output, slots, terminate, release=release)
+                        if sender.multicast or sender.synchronization:
+                            active.setdefault(sender, []).append(output)
                     elif not terminate:
                         sender.send_universe(output, slots)
+                        art = True
                 except OSError as exc:
                     # A failed stream must not prevent blackout on the others.
                     failure = OSError(f"DMX send failed at {sender.ip}:{sender.port} universe {output}. {exc}")
+        # Never deliberately latch an incomplete live frame. On failure the
+        # Studio session revokes its token and attempts release on every output.
+        if not terminate and art and self.art_sync and (not failure or release):
+            try:
+                self._pulse()
+            except OSError as exc:
+                failure = OSError(f"ArtSync failed at {self.art_sync}:6454. {exc}")
+        if not failure:
+            for sender, universes in active.items():
+                try:
+                    if terminate:
+                        sender.advertise([])
+                    elif not release:
+                        sender.synchronize()
+                        sender.advertise(universes)
+                except OSError as exc:
+                    failure = OSError(f"sACN sync or discovery failed at {sender.ip}:{sender.port}. {exc}")
+                    break
         if failure:
             raise failure
 
     def close(self) -> None:
         for sender in self.senders.values():
             sender.close()
+        if self._art_udp is not None:
+            self._art_udp.close()
+            self._art_udp = None
 
 
 class StudioDmx:
@@ -1024,7 +1185,8 @@ class StudioDmx:
             self.usb.transmit(data[self.usb.universe])
             return
         if self.routes:
-            self.routes.transmit(data, terminate)
+            # _stop revokes the token before it sends the hold-mask release.
+            self.routes.transmit(data, terminate, release=self._token is None)
             return
         unit = self.atmosphere
         if unit and unit.nonce and self._last_send >= unit.until:
@@ -1972,6 +2134,12 @@ def _serve(args: argparse.Namespace, artnet_bridge: ArtNetBridge, sacn_bridge: S
         print(f"  [+] sACN / E1.31:    {args.sacn_ip}:5568 (start universe {args.sacn_universe})")
     if routes:
         print(f"  [+] Studio routes:   {len(routes.targets)} source universes, {len(routes.senders)} destinations")
+        transport = routes.plan.get("transport")
+        if transport:
+            print(f"      Source {transport['sourceIp']} · ArtSync {routes.art_sync or 'off'}"
+                  f" · sACN priority {transport['sacnPriority']} · sACN sync {transport['sacnSync'] or 'off'}")
+            if ("sacn", "multicast") in routes.senders:
+                print("      sACN IPv4 multicast, TTL 1, discovery 239.255.250.214:5568")
         for row in routes.plan["routes"]:
             end = row["start"] + row["last"] - row["first"]
             protocol = "Art-Net" if row["protocol"] == "artnet" else "sACN"
@@ -2051,7 +2219,7 @@ if __name__ == "__main__":
     parser.add_argument("--dmx-usb-universe", metavar="N", type=int,
                         help="Only occupied Studio universe for --dmx-usb-pro (1–32768, default 1)")
     parser.add_argument("--studio-routes", metavar="FILE",
-                        help="Load Studio unicast routes from JSON for lighting only, instead of --artnet-ip/--sacn-ip")
+                        help="Studio routes JSON (v1 unicast, v2 ArtSync, priority, sync and multicast) for lighting only")
     parser.add_argument("--studio-atmosphere", metavar="MODE:UNIVERSE:CHANNEL",
                         help="Opt in to manual haze-2dx or fog-1600 on one exclusive Studio universe")
     parser.add_argument("--artnet-universe", type=int, default=0, help="Art-Net starting universe (default: 0)")

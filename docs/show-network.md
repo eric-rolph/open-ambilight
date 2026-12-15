@@ -15,6 +15,8 @@ The example uses practice addresses. No plan is selected on load. The public sit
 
 Addresses stay outside show files, snapshots and automatic saves. Keep the route file with the local venue handoff. The bridge reads its own copy at startup. Neither the show nor a browser request can reprogram its destinations.
 
+For a pinned interface, [ArtSync](art-sync.md), sACN universe priority, synchronization or IPv4 multicast, expand **Synchronization & multicast**. Enable the advanced settings and follow the [version 2 transport guide](dmx-transport.md). The planned packet count covers data copies only. Include pulses and discovery traffic in your network budget. For read-only receiver operation, see [console input](console-input.md).
+
 ## Rehearse source loss and inspect a capture
 
 Open **Universe routing → Network rehearsal**. The [festival study](https://eric-rolph.github.io/open-ambilight/?show=routes) has 74 planned destination and universe pairs. You can return to the routing draft with **Routes**. The panel works offline. It never opens a socket, probes a device or configures a sender.
@@ -26,7 +28,7 @@ Open **Universe routing → Network rehearsal**. The [festival study](https://er
 - **Controller feedback.** [Art-Net 4](https://art-net.org.uk/downloads/art-net.pdf) ArtPollReply records show the most recent report for each advertised IP and bind index. Inspect port addresses, reported activity, merge and short flags. An absent reply can reflect where and when the file was recorded.
 - **Source discovery.** [E1.31 Universe Discovery](https://tsp.esta.org/tsp/documents/docs/ANSI_E1-31-2018.pdf#page=34) lists advertised universes by sender and page. One page may represent only part of a sender's inventory. An advertisement alone does not prove a receiver is present.
 - **Synchronization.** An ArtSync pulse is correlated by source IPv4. A requested [E1.31 synchronization](https://tsp.esta.org/tsp/documents/docs/ANSI_E1-31-2018.pdf#page=30) pulse must match the sender CID and synchronization address. The report counts requests without a matching pulse before the next frame or capture end. Inspect the recording boundaries, clock, sender settings and loss before diagnosing missed cues.
-- **Patch coverage.** Compare each planned unicast IP, protocol and output universe against observed ArtDmx or sACN level packets. Review the highest patched slot, sequence discontinuities, sACN timeout gaps, explicit terminations and tied universe priorities. The priority candidate uses the last eligible packets in the file. The panel skips preview data and alternate start codes including per-address priority. Multicast and broadcast streams are listed separately from direct unicast evidence. Changing the draft never changes a device.
+- **Patch coverage.** Compare each planned IP, protocol and output universe against observed ArtDmx or sACN level packets. For multicast, the planner derives each group from its output universe. Review the highest patched slot, sequence discontinuities, sACN timeout gaps, explicit terminations and tied universe priorities. The priority candidate uses the last eligible packets in the file. The panel skips preview data and alternate start codes including per-address priority. Changing the draft never changes a device.
 
 ## Use a reviewed file locally
 
@@ -55,11 +57,11 @@ This example splits four Studio universes over two nodes and mirrors U1 on a thi
 }
 ```
 
-Use UTF-8 JSON without a byte order mark, up to 64 KiB. Use the exact keys shown and integer notation. The editor and bridge accept 1–128 rows, Studio U1–32768, Art-Net 0–32767 and sACN 1–63999. Route files use dotted decimal IPv4 with first octet 1–223 and last octet 1–254. No hostnames or multicast. Use individually assigned node addresses. The software does not know your subnet mask. The sum of range lengths, including mirrors and unused numbers inside a range, is limited to 4,096. This is a validation limit. Check timing under load separately.
+Use UTF-8 JSON without a byte order mark, up to 64 KiB. Use the exact keys shown and integer notation. The editor and bridge accept 1–128 rows, Studio U1–32768, Art-Net 0–32767 and sACN 1–63999. Route files use dotted decimal IPv4 with first octet 1–223 and last octet 1–254. Use individually assigned node addresses. The special value `multicast` requires a version 2 sACN row. The sum of range lengths, including mirrors and unused numbers inside a range, is limited to 4,096. This is a validation limit. Check timing under load separately.
 
 ## Choose a source address for show output
 
-When a computer has separate adapters for the venue and the general network, use `--dmx-source-ip` to specify the IPv4 address assigned to the local show adapter. Both Art-Net and sACN senders use that address. Omit the option to leave source selection to the operating system.
+When a computer has separate adapters for the venue and the general network, use `--dmx-source-ip` to specify the IPv4 address assigned to the local show adapter. Both Art-Net and sACN senders use that address. For direct output and version 1 plans, omitting it lets the operating system choose. Version 2 always uses the reviewed interface. If you also provide the CLI flag it must match the plan.
 
 ### Single-target bridge options
 
