@@ -4,6 +4,7 @@ import { balanceZones, inZone, type BalanceGrade, type BalanceZone } from './bal
 import { applyBalanceCommand } from './balancePlan';
 import { productionCommand } from './productionCommands';
 import { isPositionRequest, setFocus, suggestSet } from './setDirection';
+import { conformCommand } from './cueConform';
 import { maxCommand, planSteps } from './planSteps';
 import { attributeLabel, rowAttributes, describeMove, instruction } from './tracking';
 import { guardProtectedTracking, trackingCommand, trackingContext } from './trackingCommands';
@@ -387,6 +388,19 @@ function changes(base: Show, next: Show) {
   compare(show, base, next);
   compare(show, base.venue, next.venue, 'Venue · ');
   for (const key of roles) add(show, groups[key], base.levels[key], next.levels[key]);
+  // Report linked timing changes even for fields outside the cue and FX lists.
+  const times = (label: string, old: (number | undefined)[], now: (number | undefined)[]) => {
+    if (old.length !== now.length) return;
+    let count = 0;
+    now.forEach((t, i) => {
+      if (t === undefined || old[i] === undefined || t === old[i]) return;
+      if (++count <= 12) add(show, label + ' ' + (i + 1) + ' (s)', old[i], t);
+    });
+    if (count > 12) add(show, label + ' · additional edits', 0, count - 12);
+  };
+  times('Clock marker', base.timecode?.markers.map(m => m.at) ?? [], next.timecode?.markers.map(m => m.at) ?? []);
+  times('Lyric', base.lyrics?.map(l => l.time) ?? [], next.lyrics?.map(l => l.time) ?? []);
+  times('Take event', base.take?.map(e => e.at) ?? [], next.take?.map(e => e.at) ?? []);
   if (show.fields.length) entries.push(show);
   const beforeNumbers = new Map(base.fixtures.map((f, i) => [f.id, i + 1]));
   const afterNumbers = new Map(next.fixtures.map((f, i) => [f.id, i + 1]));
@@ -862,6 +876,7 @@ export function buildPlan(original: Show, pos: PlanPosition, text: string, map?:
         palette ??
         trackingCommand(show, line, cue, selected) ??
         applyBalanceCommand(show, line, cue) ??
+        conformCommand(show, line) ??
         showCommand(show, line, replaces ? undefined : map) ??
         productionCommand(show, line, cue) ??
         fxCommand(show, line, cue, replaces ? undefined : map) ??
@@ -963,6 +978,7 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     focus = show.fixtures[pos.fixture];
   const previous = draft.trim() ? '\nPrevious draft:\n' + planSteps(draft).join('\n') : '';
   const rows = [
+    'Timing edits: conform 2-4 shift -80ms or conform 2=13.5 3=22.75 (seconds). Cue 1 fixed. Optional suffix "with fx lyrics markers take" follows cue timing for chosen lanes only.',
     'All numbers start at 1. Current cue ' +
       (pos.cue + 1) +
       ' layer ' +

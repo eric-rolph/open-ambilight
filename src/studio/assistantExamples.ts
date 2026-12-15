@@ -192,6 +192,7 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
       ['Quick fades', 'cue all fade 0.35'],
       ['Every 8 bars', 'insert cues every 8 bars'],
       ['Scale to 3 min', 'retime 180'],
+      ...(show.cues.length > 1 && show.cues[1].time > 0.1 ? [['Earlier hit with FX', 'conform 2 shift -80ms with fx']] : []),
       ['Tempo', 'bpm 135'],
     ],
     Rig: [
