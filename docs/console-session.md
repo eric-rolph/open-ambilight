@@ -1,8 +1,25 @@
 # Observe console feedback
 
-Open **Control coverage → Protocols → Console feedback**. Try either example without contacting a desk. For saved data, expand **Show control → Read OSC snapshot**. The local launcher also offers **Watch local desk**. Watching reads an existing Python helper. No page can select the desk, start queries, issue playback commands or route incoming data to outputs through this helper.
+Open **Control coverage → Protocols → Console feedback**. Choose **Set up observer** to generate a command for your desk and local interface. Copying it leaves the network untouched. Try either example without contacting a desk. For saved data, expand **Show control → Read OSC snapshot**. The local launcher also offers **Watch local desk**. Watching reads an existing Python helper. No page can select the desk, start queries, issue playback commands or route incoming data to outputs through this helper.
 
-## One desk at a time
+## Eos over TCP
+
+Choose OSC TCP on an authorized rehearsal system with OSC reception and transmission enabled. Check the TCP mode and port configured on that Eos version. Use exactly one of these loopback examples from the repository root. For a remote peer, supply the desk IPv4 address with `--source` and the local network interface with `--interface`.
+
+```powershell
+python scripts/console_session.py --desk eos --source 127.0.0.1 --eos-tcp 3032 --framing length
+python scripts/console_session.py --desk eos --source 127.0.0.1 --eos-tcp 3037 --framing slip --watch-focus
+```
+
+TCP uses a bidirectional OSC connection. Every new connection gets a fresh ping challenge. Only a valid echo unlocks session and version reads. Optional `--watch-focus` requests `/eos/subscribe/param/pan/tilt` once after a valid echo on each connection. It attempts to cancel that subscription on orderly shutdown. A dropped connection cannot confirm cancellation. No cue, key, fader or programming commands are sent.
+
+- The panel distinguishes TCP connection state from recent echo status. A connected socket can still have no confirmed Eos replies. Link number and failure count cover this helper run.
+- A ten-second echo gap, invalid framing, socket failure or disconnect clears observations and restarts the connection with bounded backoff. Each frame is limited to 16 KiB. Match OSC 1.0 packet length or OSC 1.1 SLIP explicitly. No automatic port or framing discovery runs.
+- The monitor shows active channel, active wheel, subscribed parameters with reported ranges, cue text and both global and list-specific cue progress. Progress is transition completion. Parameter messages omit fixture identity and units. Channel events invalidate older wheel and parameter rows. No feedback is assigned automatically to a fixture.
+
+See [ETC TCP setup](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/22_Show_Control/08_OSC/Using_OSC_with_Eos/Eos_OSC_Setup.htm), [ETC port details](https://support.etcconnect.com/ETC/Consoles/Eos_Family/Software_and_Programming/TCP_port_for_OSC_communication_with_Eos_Software), [OSC stream sizing](https://opensoundcontrol.stanford.edu/spec-1_0.html) and [SLIP escaping](https://www.rfc-editor.org/rfc/rfc1055.html). OSC peers are unauthenticated. Use a trusted isolated network.
+
+## UDP monitoring
 
 Run from the repository root with Python 3.11 or later. These examples use loopback addresses and illustrative ports. Match your desk's configured UDP OSC output destination to the helper's interface and listen port. For a separate computer, set `--interface` to the computer's local show-network IPv4 address and `--source` to the desk's IPv4 address. Use an isolated network. Source filtering and matching a ping token do not authenticate a console.
 
@@ -10,15 +27,15 @@ Run from the repository root with Python 3.11 or later. These examples use loopb
 python scripts/console_session.py --desk eos --source 127.0.0.1 --listen 8099
 ```
 
-This listens passively for Eos cue events, active levels, pending cue parts and cue text. The most recent number per list and event type replaces its predecessor. Exact event label matches, duplicates and missing labels are reported against the open Studio show. Verify cue numbers, timing and playback ownership separately.
+This listens passively for Eos cue events, active cue progress, pending cue parts and cue text. The most recent number per list and event type replaces its predecessor. Exact event label matches, duplicates and missing labels are reported against the open Studio show. Verify cue numbers, timing and playback ownership separately.
 
-For a two-way check, **only when authorized**, add `--eos-query 8098` with the actual Eos input port. Eos must have OSC input and output enabled and route replies to the helper. This option sends a new random `/eos/ping` about once a second. A matching echo enables `/eos/get/session` and `/eos/get/version` at most once every five seconds during normal operation. These are the only three messages the helper sends. Replies are bounded raw values with their OSC type tags. Session and version replies have a two-second window and no transaction IDs. No backup state is inferred. No echo means no confirmed query link, even if cue packets arrive. See the [ETC Eos OSC dictionary](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/22_Show_Control/08_OSC/OSC_Dictionary.htm).
+For a two-way check, **only when authorized**, add `--eos-query 8098` with the actual Eos input port. Eos must have OSC input and output enabled and route replies to the helper. This option sends a new random `/eos/ping` about once a second. A matching echo enables `/eos/get/session` and `/eos/get/version` at most once every five seconds during normal operation. These are the only three messages the UDP helper sends. Replies are bounded raw values with their OSC type tags. Session and version replies have a two-second window and no transaction IDs. No backup state is inferred. No echo means no confirmed query link, even if cue packets arrive. See the [ETC Eos OSC dictionary](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/22_Show_Control/08_OSC/OSC_Dictionary.htm).
 
 ```powershell
 python scripts/console_session.py --desk ma3 --source 127.0.0.1 --listen 8099 --prefix gma3 --fader-range 255
 ```
 
-grandMA3 observation is always passive. Match the case-sensitive OSC prefix or omit the option for no prefix. Omit `--fader-range` for raw executor values. When specified, match the desk's FaderRange. The helper recognizes the standard Fader and Page/Fader addresses with integer values, and dotted numeric object addresses with button, absolute fader or relative delta arguments. Deltas are shown separately. Object paths depend on the local desk directory. Verify each path there before associating it with a sequence. Use single UDP messages with the standard address names. See [MA Lighting's OSC reference](https://help.malighting.com/grandMA3/2.5/HTML/remote_inputs_osc.html).
+grandMA3 observation is always passive. Match the case-sensitive OSC prefix or omit the option for no prefix. Omit `--fader-range` for raw executor values. When specified, match the desk's FaderRange. The helper recognizes Fader, Encoder and Key forms with optional DataPool and Page addresses. Inputs show observed packets without claiming playback. Dotted object feedback includes button state with optional cue text, physical and onscreen faders and relative deltas. The general monitor preserves a possible one-part prefix without verifying it. The dedicated helper enforces the configured prefix. Object paths depend on the local desk directory. Verify each path there before associating it with a sequence. Use single UDP messages with the standard address names. See [MA Lighting's OSC reference](https://help.malighting.com/grandMA3/2.5/HTML/remote_inputs_osc.html) and [message examples](https://help.malighting.com/grandMA3/2.5/HTML/osc_advanced_examples.html).
 
 ## Check a link
 
@@ -27,7 +44,7 @@ grandMA3 observation is always passive. Match the case-sensitive OSC prefix or o
 3. In an isolated rehearsal, pause the source. After three seconds without a matching echo or passive update, the panel marks readings for review. After ten seconds it hides prior rows. An idle passive console may simply have no changes. Confirm fresh data returns when the source resumes.
 4. **Save snapshot** captures up to 64 latest readings with their ages. Files may include desk addresses, session details and cue names. Review before sharing. **Stop watching** ends browser polling. **Ctrl+C in the helper terminal** ends the listener and any Eos queries.
 
-Run `python -m unittest discover -s tests -p test_console_session.py` for source filtering, missed and replayed echoes, simulated link recovery, MA decoding, and UDP/HTTP loopback tests. No physical desk, vendor software session or network failover is qualified by these checks.
+Run `python -m unittest discover -s tests -p test_console_session.py` for source filtering, missed and replayed echoes, simulated link recovery, MA decoding, UDP/HTTP loopback and two Eos TCP peer simulations. The TCP tests disconnect mid-message and replay an old echo on the next connection. No physical desk, vendor software session or network failover is qualified by these checks.
 
 ## Boundaries
 

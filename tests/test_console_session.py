@@ -1,14 +1,17 @@
 """OSC compatibility and isolated transport exercises. No external network or equipment."""
 
+from contextlib import redirect_stderr
 from http.client import HTTPConnection
+from io import StringIO
 import json
 import socket
 import threading
 import time
 import unittest
 
-from scripts.console_session import Desk, ORIGIN, monitor, server
-from scripts.show_protocols import decode_osc, encode_osc
+from scripts.console_session import Desk, ORIGIN, FOCUS, monitor, monitor_tcp, parse_args, server
+from scripts.console_stream import OscStream, framed
+from scripts.show_protocols import decode_osc, encode_osc, OSC_LIMIT, OscMonitor
 
 
 HOST = "127.0.0.1"
@@ -145,6 +148,197 @@ class Feedback(unittest.TestCase):
                     for worker in workers:
                         worker.join(2)
                         self.assertFalse(worker.is_alive())
+
+
+class ConsoleInputs(unittest.TestCase):
+    def test_snapshot_and_desk_agree_on_feedback_and_inputs(self):
+        eos = [
+            ("/eos/out/active/cue/", "f", [0.5], "Cue progress"),
+            ("/eos/out/active/cue", "f", [1.0], "Cue progress"),
+            ("/eos/out/active/cue/text", "s", ["2/1 Dawn 5.0"], "Cue text"),
+            ("/eos/out/pending/cue/text", "s", ["2/2 Day 5.0"], "Cue text"),
+            ("/eos/out/active/chan", "is", [17, "Wash"], "Channel"),
+            ("/eos/out/active/wheel/2", "sif", ["Tilt [12]", 2, 12], "Wheel"),
+            ("/eos/out/param/tilt", "fff", [12, -180, 180], "Parameter"),
+            ("/eos/out/param/pan", "fff", [-45, -270, 270], "Parameter"),
+        ]
+        ma = [
+            ("/13.13.1.6.42", "sis", ["Flash", 1, "Dawn 5 River 17"], "Button"),
+            ("/13.13.1.6.42", "sif", ["Master", 1, 62.5], "Object fader"),
+            ("/13.13.1.6.42", "sii", ["Master", 0, -5], "Fader delta"),
+            ("/DataPool4/Page3/Fader212", "f", [62.5], "Executor"),
+            ("/DataPool4/Fader212", "T", [True], "Executor"),
+            ("/Encoder212", "f", [-12.5], "Encoder input"),
+            ("/Page3/Key212", "F", [False], "Key input"),
+        ]
+        for name, messages, prefix in [("eos", eos, ""), ("ma3", ma, ""), ("ma3", ma, "Pit")]:
+            desk = Desk(name, HOST, prefix=prefix)
+            monitor = OscMonitor()
+            for index, (path, tags, args, kind) in enumerate(messages):
+                packet = encode_osc(("/" + prefix if prefix else "") + path, tags, args)
+                monitor.accept(packet, index)
+                self.assertEqual(desk.receive(packet, HOST, index), [])
+                rows = desk.snapshot(index)["rows"]
+                self.assertEqual(rows[0]["kind"], kind)
+                self.assertEqual(rows, monitor.status(index)["desks"])
+                if tags == "sis":
+                    self.assertIn(args[2], rows[0]["value"])
+            if name == "eos":
+                channel = encode_osc("/eos/out/active/chan", "is", [19, "Profile"])
+                desk.receive(channel, HOST, 9)
+                monitor.accept(channel, 9)
+                rows = desk.snapshot(9)["rows"]
+                self.assertEqual(rows, monitor.status(9)["desks"])
+                self.assertFalse({"Parameter", "Wheel"}.intersection(r["kind"] for r in rows))
+
+    def test_bad_shapes_and_ranges_do_not_become_feedback(self):
+        cases = [
+            ("/eos/out/active/cue", "i", [1]),
+            ("/eos/out/active/cue", "f", [1.1]),
+            ("/eos/out/active/wheel/0", "sif", ["pan", 2, 3]),
+            ("/eos/out/active/wheel/1", "sif", ["pan", 7, 3]),
+            ("/eos/out/param/pan", "fff", [500, 0, 300]),
+            ("/eos/out/param/pan", "f", [30]),
+            ("/eos/out/active/chan", "is", [-1, "Bad"]),
+            ("/DataPool1/Encoder1", "i", [-101]),
+            ("/DataPool1/Page1/Key1", "i", [2]),
+            ("/Page1/Fader1", "f", [-1]),
+            ("/13.13.1.6.42", "sis", ["Flash", 2, "Dawn"]),
+            ("/13.13.1.6.42", "sif", ["Master", 8, 50]),
+            ("/cmd", "s", ["test"]),
+        ]
+        listener = OscMonitor()
+        for path, tags, args in cases:
+            packet = encode_osc(path, tags, args)
+            desk = Desk("eos" if path.startswith("/eos/") else "ma3", HOST)
+            desk.receive(packet, HOST, 0)
+            listener.accept(packet, 0)
+            self.assertEqual(desk.snapshot(0)["ignored"], 1)
+            self.assertEqual(listener.status(0)["desks"], [], path)
+        packet = encode_osc("/eos/out/event/cue/1/5/fire", "s", ["A" * 129])
+        listener.accept(packet, 0)
+        self.assertTrue(listener.status(0)["desks"][0]["value"].startswith("Long label"))
+
+
+class StreamTests(unittest.TestCase):
+    def test_exact_wire_and_partial_frames(self):
+        data = b"\x00\x01\xc0\xdbABCD"
+        for form, expected in [
+            ("length", b"\x00\x00\x00\x08" + data),
+            ("slip", b"\xc0\x00\x01\xdb\xdc\xdb\xddABCD\xc0"),
+        ]:
+            self.assertEqual(framed(data, form), expected)
+            for split in range(1, len(expected)):
+                reader = OscStream(form)
+                self.assertEqual(list(reader.feed(expected[:split])), [])
+                self.assertEqual(list(reader.feed(expected[split:] + expected)), [data, data])
+            reader = OscStream(form)
+            self.assertEqual([v for c in expected for v in reader.feed(bytes([c]))], [data])
+        for form, raw in [
+            ("length", b"\x00\x00\x00\x00"),
+            ("length", b"\x00\x00\x00\x09"),
+            ("length", b"\x00\x10\x00\x00"),
+            ("slip", b"\xc0\xdb\x00"),
+            ("slip", b"\xc0abc\xc0"),
+            ("slip", b"x" * (OSC_LIMIT + 1)),
+        ]:
+            with self.assertRaises(ValueError):
+                list(OscStream(form).feed(raw))
+
+    def test_cli_keeps_udp_passive_and_subscription_explicit(self):
+        args = ["--desk", "eos", "--source", HOST]
+        _, desk = parse_args(args + ["--listen", "8099"])
+        self.assertEqual(desk.queries(0), [])
+        self.assertNotIn("stream", desk.snapshot(0))
+        _, desk = parse_args(args + ["--eos-tcp", "3032", "--framing", "length"])
+        self.assertFalse(desk.watch_focus)
+        self.assertEqual(desk.snapshot(0)["stream"]["port"], 3032)
+        for invalid in [
+            ["--listen", "8099", "--watch-focus"],
+            ["--eos-tcp", "3032"],
+            ["--eos-tcp", "0", "--framing", "length"],
+            ["--eos-tcp", "3032", "--framing", "slip", "--eos-query", "8000"],
+            ["--eos-tcp", "3032", "--framing", "slip", "--desk", "ma3"],
+        ]:
+            with self.assertRaises(SystemExit), redirect_stderr(StringIO()):
+                parse_args(args + invalid)
+
+    @staticmethod
+    def receive(peer, reader):
+        while True:
+            data = peer.recv(8192)
+            if not data:
+                return
+            for packet in reader.feed(data):
+                yield decode_osc(packet)[0]
+
+    def test_eos_tcp_reconnect_isolates_echo_metadata_and_observations(self):
+        for framing in ("length", "slip"):
+            with self.subTest(framing=framing), socket.socket() as eos:
+                eos.bind((HOST, 0))
+                eos.listen(1)
+                eos.settimeout(4)
+                stop = threading.Event()
+                desk = Desk("eos", HOST, eos_query=eos.getsockname()[1], framing=framing, watch_focus=True)
+                worker = threading.Thread(target=monitor_tcp, args=(desk, HOST, stop))
+                worker.start()
+                previous = None
+                try:
+                    for generation in (1, 2):
+                        with eos.accept()[0] as peer:
+                            peer.settimeout(2)
+                            messages = self.receive(peer, OscStream(framing))
+                            request = next(messages)
+                            self.assertEqual(request["path"], "/eos/ping")
+                            reply = framed(encode_osc("/eos/out/ping", "s", request["args"]), framing)
+                            with desk.lock:
+                                state = desk.snapshot(time.monotonic())
+                            self.assertEqual(state["stream"]["connection"], generation)
+                            self.assertEqual(state["stream"]["state"], "connected")
+                            self.assertEqual(state["rows"], [])
+                            self.assertEqual(state["status"], "waiting")
+                            if previous:
+                                self.assertNotEqual(reply, previous)
+                                peer.sendall(previous)
+                            peer.sendall(reply[:3])
+                            peer.sendall(reply[3:])
+                            for expected in ("/eos/get/session", "/eos/get/version", FOCUS):
+                                request = next(messages)
+                                self.assertEqual(request["path"], expected)
+                                self.assertEqual(request["args"], [1] if expected == FOCUS else [])
+                            payload = b"".join(
+                                framed(encode_osc(*data), framing)
+                                for data in [
+                                    ("/eos/out/get/version", "s", ["peer"]),
+                                    ("/eos/out/param/pan", "fff", [-6, -10, 10]),
+                                ]
+                            )
+                            peer.sendall(payload)
+                            for _ in range(100):
+                                with desk.lock:
+                                    state = desk.snapshot(time.monotonic())
+                                if len(state["rows"]) == 2:
+                                    break
+                                time.sleep(0.005)
+                            self.assertEqual(state["status"], "responding")
+                            self.assertEqual(state["ignored"], generation - 1)
+                            self.assertEqual(state["stream"]["failures"], generation - 1)
+                            self.assertEqual([r["kind"] for r in state["rows"]], ["Parameter", "Version"])
+                            previous = reply
+                            if generation == 2:
+                                stop.set()
+                                goodbye = next(messages)
+                                self.assertEqual((goodbye["path"], goodbye["args"]), (FOCUS, [0]))
+                            else:
+                                # Drop mid-message. No state or partial bytes may cross connections.
+                                peer.sendall(payload[:3])
+                finally:
+                    stop.set()
+                    worker.join(3)
+                self.assertFalse(worker.is_alive())
+                state = desk.snapshot(time.monotonic())
+                self.assertEqual(state["stream"]["state"], "stopped")
+                self.assertEqual(state["rows"], [])
 
 
 if __name__ == "__main__":

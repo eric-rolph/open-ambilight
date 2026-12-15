@@ -338,23 +338,108 @@ class PsnMonitor:
         )
 
 
+def ma_signal(event, prefix, fader_range):
+    """Observe one MA message. Executor inputs are distinct from object feedback.
+
+    The general monitor has no binding profile. Preserve its possible one-part
+    prefix literally. A dedicated Desk always requires its exact configured prefix.
+    """
+    if event["timeTag"] is not None:
+        return
+    path, tags, args = event["path"], event["tags"], event["args"]
+    if prefix is None:
+        first, _, rest = path[1:].partition("/")
+        prefix = (
+            first
+            if rest and re.fullmatch(r"[A-Za-z0-9_.-]{1,48}", first)
+            and not re.fullmatch(r"(?:DataPool|Page)\d+", first)
+            else ""
+        )
+    base = "/" + prefix + "/" if prefix else "/"
+    if not path.startswith(base):
+        return
+    addr = path[len(base):]
+    fixture = re.fullmatch(
+        r"(?:DataPool[1-9]\d{0,5}/)?(?:Page[1-9]\d{0,5}/)?(Fader|Encoder|Key)[1-9]\d{0,5}", addr
+    )
+    if fixture and tags in ("i", "f", "T", "F"):
+        n = int(args[0]) if tags in ("T", "F") else args[0]
+        if fixture[1] == "Key":
+            if n in (0, 1):
+                return "Key input", path, "Pressed" if n else "Released"
+            return
+        if fixture[1] == "Encoder":
+            if tags in ("i", "f") and -100 <= n <= 100:
+                return "Encoder input", path, f"{n:+g}%"
+            return
+        if n < 0 or (fader_range and n > fader_range):
+            return
+        raw = str(n) if type(n) is int else f"{n:.8g}"
+        val = f"{raw} raw" if not fader_range else f"{raw}/{fader_range} · {n / fader_range:.1%}"
+        return "Executor", path, val
+    # Console-local object paths are opaque. Never infer sequence or cue IDs.
+    if not re.fullmatch(r"\d{1,6}(?:\.\d{1,6}){1,14}", addr) or tags not in ("si", "sis", "sif", "sii"):
+        return
+    name, mode = args[:2]
+    if not re.fullmatch(r"[\w +.-]{1,48}", name):
+        return
+    address = path + " · " + name
+    if tags in ("si", "sis") and mode in (0, 1):
+        state = "Pressed" if mode else "Released"
+        if tags == "sis":
+            label = args[2] if len(args[2]) <= 128 else args[2][:127] + "…"
+            state += " · " + label
+        return "Button", address, state
+    if tags == "sif" and mode in (1, 3) and 0 <= args[2] <= 100:
+        # Preserve the physical display from the original snapshot format.
+        return "Object fader", address, f"{args[2]:.1f}%" + (" · Onscreen" if mode == 1 else "")
+    if tags == "sii" and 0 <= mode <= 3 and -100 <= args[2] <= 100:
+        return "Fader delta", address, f"{args[2]:+d}% · mode {mode}"
+
+
 def console_reading(event):
-    """Recognize selected desk outputs. Never infer a GO or a normalized fader."""
+    """Decode only recognized feedback and passive MA inputs. No command execution."""
     if event["timeTag"] not in (None, "1"):
         return
     path, tags, args = event["path"], event["tags"], event["args"]
+    if not path.startswith("/eos/out/"):
+        return ma_signal(event, None, None)
     cue = r"([0-9]{1,6})/([0-9]{1,6}(?:\.[0-9]{1,4})?)"
     if match := re.fullmatch(r"/eos/out/event/cue/" + cue + r"/(fire|resume|stop)", path):
         if tags == "s":
-            return "Eos event", match[1] + "/" + match[2], match[3] + " · " + args[0][:128]
+            value = match[3] + " · " + args[0] if len(args[0]) <= 128 else "Long label · " + args[0][:128] + "…"
+            return "Eos event", match[1] + "/" + match[2], value
     elif match := re.fullmatch(r"/eos/out/active/cue/" + cue, path):
         if tags == "f" and 0 <= args[0] <= 1:
             return "Eos active", match[1] + "/" + match[2], f"{args[0]:.1%}"
     elif match := re.fullmatch(r"/eos/out/pending/cue/" + cue + r"(?:/([0-9]{1,6}))?", path):
         if not tags:
             return "Eos pending", match[1] + "/" + match[2], ("Part " + match[3] if match[3] else "Pending")
-    elif re.fullmatch(r"/(?:gma3/)?Page[1-9][0-9]{0,5}/Fader[1-9][0-9]{0,5}", path) and tags == "i":
-        return "Page fader", path, str(args[0]) + " raw"
+    elif path in ("/eos/out/active/cue", "/eos/out/active/cue/"):
+        if tags == "f" and 0 <= args[0] <= 1:
+            return "Cue progress", "Global", f"{args[0]:.1%}"
+    elif path in ("/eos/out/active/cue/text", "/eos/out/pending/cue/text") and tags == "s":
+        return "Cue text", path.split("/")[3], args[0][:160]
+    elif path == "/eos/out/active/chan" and tags == "is" and args[0] >= 0:
+        return "Channel", str(args[0]), args[1][:160]
+    elif match := re.fullmatch(r"/eos/out/active/wheel/([1-9]\d{0,5})", path):
+        if tags == "sif" and 1 <= args[1] <= 6:
+            return "Wheel", match[1], f"{args[0][:96]} · group {args[1]} · {args[2]:.8g}"
+    elif match := re.fullmatch(r"/eos/out/param/([A-Za-z0-9_.-]{1,48})", path):
+        if tags == "fff" and args[1] <= args[0] <= args[2]:
+            return "Parameter", match[1], f"{args[0]:.8g} · range {args[1]:.8g} to {args[2]:.8g}"
+
+
+def console_key(kind, address, rows):
+    """Latest event per list and kind. Parameter observations cannot identify a fixture."""
+    if kind == "Channel":
+        # Treat a selection notification as a boundary, even when a channel repeats.
+        for key in list(rows):
+            if key[0] in ("Channel", "Wheel", "Parameter"):
+                del rows[key]
+    if kind in ("Version", "Session"):
+        return kind, ""
+    return kind, address.split("/")[0] if kind.startswith("Eos ") else address
 
 
 class OscMonitor:
@@ -370,7 +455,7 @@ class OscMonitor:
             self.events.appendleft((event, now))
             if reading := console_reading(event):
                 kind, address, value = reading
-                key = (kind, address if kind == "Page fader" else address.split("/")[0])
+                key = console_key(kind, address, self.desks)
                 self.desks.pop(key, None)
                 if len(self.desks) >= 64:
                     self.desks.pop(next(iter(self.desks)))

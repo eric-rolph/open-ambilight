@@ -1,6 +1,6 @@
 import type { Show } from './model';
 
-const clean = (value: string) => value.replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g, ' ').trim();
+const clean = (value: string) => value.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, ' ').trim();
 
 // No user text in executable Lua syntax. Each UTF-8 byte is a three-digit decimal escape.
 function literal(value: string) {
@@ -73,23 +73,85 @@ end
 }
 
 type Signal = { kind: string; address: string; value: string; ageMs: number };
-const kinds = ['Eos event', 'Eos pending', 'Eos active', 'Page fader'];
+export const deskKinds = {
+  eos: [
+    'Eos event',
+    'Eos pending',
+    'Eos active',
+    'Cue text',
+    'Cue progress',
+    'Parameter',
+    'Wheel',
+    'Channel',
+  ],
+  ma3: ['Executor', 'Button', 'Object fader', 'Fader delta', 'Encoder input', 'Key input'],
+};
+const control =
+  /^\/(?:[\w.-]{1,48}\/)?(?:DataPool[1-9]\d{0,5}\/)?(?:Page[1-9]\d{0,5}\/)?(Fader|Encoder|Key)[1-9]\d{0,5}$/;
+const object = /^\/(?:[\w.-]{1,48}\/)?\d{1,6}(?:\.\d{1,6}){1,14} · [\p{L}\p{N}_ +.-]{1,48}$/u;
+
 function validSignal(s: Signal) {
   if (
     !s ||
-    !kinds.includes(s.kind) ||
     typeof s.value !== 'string' ||
-    s.value.length > 160 ||
+    // Python limits text in Unicode code points. JavaScript counts UTF-16 units.
+    s.value.length > 320 ||
+    Array.from(s.value).length > 160 ||
     typeof s.address !== 'string' ||
-    s.address.length > 64 ||
+    s.address.length > 256 ||
     !Number.isSafeInteger(s.ageMs) ||
     s.ageMs < 0
   )
     return false;
-  return s.kind === 'Page fader'
-    ? /^\/(?:gma3\/)?Page\d{1,6}\/Fader\d{1,6}$/.test(s.address)
-    : /^\d{1,6}\/\d{1,6}(?:\.\d{1,4})?$/.test(s.address);
+  switch (s.kind) {
+    case 'Page fader': // Previously saved monitor snapshots.
+      return /^\/(?:gma3\/)?Page\d{1,6}\/Fader\d{1,6}$/.test(s.address);
+    case 'Executor':
+      return control.exec(s.address)?.[1] === 'Fader';
+    case 'Encoder input':
+      return control.exec(s.address)?.[1] === 'Encoder';
+    case 'Key input':
+      return control.exec(s.address)?.[1] === 'Key';
+    case 'Button':
+    case 'Object fader':
+    case 'Fader delta':
+      return object.test(s.address);
+    case 'Cue text':
+      return ['active', 'pending'].includes(s.address);
+    case 'Cue progress':
+      return s.address === 'Global';
+    case 'Channel':
+      return /^\d{1,10}$/.test(s.address);
+    case 'Wheel':
+      return /^[1-9]\d{0,5}$/.test(s.address);
+    case 'Parameter':
+      return /^[\w.-]{1,48}$/.test(s.address);
+    case 'Eos active':
+    case 'Eos event':
+    case 'Eos pending':
+      return /^\d{1,6}\/\d{1,6}(?:\.\d{1,4})?$/.test(s.address);
+    default:
+      return false;
+  }
 }
+
+export function signalName(kind: string) {
+  switch (kind) {
+    case 'Executor':
+      return 'Fader input';
+    case 'Eos active':
+      return 'Eos transition';
+    case 'Parameter':
+      return 'Selected parameter';
+    case 'Wheel':
+      return 'Active wheel';
+    case 'Channel':
+      return 'Active channel';
+    default:
+      return kind;
+  }
+}
+
 export function consoleSnapshot(show: Pick<Show, 'cues'>, signals: unknown) {
   if (!Array.isArray(signals) || signals.length > 64 || !signals.every(validSignal))
     throw Error('Choose a valid console monitor snapshot.');
@@ -98,7 +160,7 @@ export function consoleSnapshot(show: Pick<Show, 'cues'>, signals: unknown) {
     const value = clean(s.value);
     let match = '';
     if (s.kind === 'Eos event') {
-      const label = /^(fire|stop|resume) · (.+)$/.exec(value)?.[2]?.trim();
+      const label = s.value.length > 160 ? undefined : /^(fire|stop|resume) · (.+)$/.exec(value)?.[2]?.trim();
       const matches = show.cues.flatMap((c, i) => (label && clean(c.name) === label ? [i + 1] : []));
       match =
         matches.length === 1
@@ -108,7 +170,7 @@ export function consoleSnapshot(show: Pick<Show, 'cues'>, signals: unknown) {
             : ' · No matching label';
     }
     return {
-      label: s.kind + ' · ' + s.address,
+      label: signalName(s.kind) + ' · ' + s.address,
       detail: value + match + ' · ' + (s.ageMs / 1000).toFixed(2) + ' s old at capture',
       issue: s.ageMs > 2000 || (s.kind === 'Eos event' && !match.startsWith(' · Studio label #')),
     };
