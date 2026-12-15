@@ -32,6 +32,8 @@ Open [Nightfall · Counterpoint](https://eric-rolph.github.io/open-ambilight/?sh
 3. Choose a color scheme to give the wall its own palette. **Follow lights** takes the cue palette or its enabled color layers. To design lights and pixels together, enable **Add matching pixels to lighting drafts** before a lighting request. Existing pixel settings are kept. **Match music** deliberately rescores the selected cues using section, motion and phrase shape.
 4. Choose **Apply changes** to make one undoable edit, or save a version before testing another idea. The website also supports direct requests such as `First drop wall orbit ember speed -50` and `Pixels level 40`. On a [120-LED strip](https://eric-rolph.github.io/open-ambilight/?show=strip), try `Pixels ripple prism speed 60`.
 
+In the local launcher, **Direct the pixels** can keep exact numbers while the model chooses the other settings. Try `Set the pattern to Blades at exactly 92 speed.` A checked **Keep exact · Speed 92** means Studio will enforce that value after validating the model response. Uncheck it to give the model discretion. For a range of cues, write `All selected cues, speed=-50, detail=4, level=70%, response=25%`. Only displayed values are enforced. Protected controls and locked cues stay protected. You can still adjust the sliders or reverse the motion after generation.
+
 ### Edit several surfaces together
 
 Open [Three Voices](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=voices). The three rows under the stage show what the matrix wall, backline and ambient strips do at each cue. Each column represents one cue regardless of duration. A short white bar shows level. Empty cells use the existing lighting layers.
@@ -58,6 +60,23 @@ Surface names use `matrix` or `strip`. Add the patch group suffix `-truss`, `-wi
 Speed ranges from −200 to 200. At 100 the motion clock advances a cycle in four beats. At zero the spatial phase holds, and music response can still animate it. Set response to zero for a still frame. Detail runs from 1 to 8. Level and music response run from 0 to 100%.
 
 The pattern replaces the selected surface's base RGB before fades, gains, master and blackout. Programmed matrix cues take priority over the Nightfall demo wall. [Wall Studio](wall-studio.md) video edits remain separate. A pattern is a light cue at the rig's LED resolution. It does not export an HD media file.
+
+## Output check
+
+After previewing a draft, select **Output check**. The two versions play in a background worker using Studio’s playback engine and DMX encoder. The check sends no commands to devices.
+
+1. [Start with the Nightfall exercise](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=voices&panel=output&at=32). The brief is a warmer backline. Cue 7 has two edits. Select **12 fixtures outside Backline** and **Isolate**. Choose a fixture’s time to inspect its largest channel change. Use **Original** and **Proposed** to compare that moment. Isolating fixtures only affects the stage preview.
+2. Open **Try without a step** and choose step 2. Studio rebuilds the draft and reruns the check. The affected count falls from 60 fixtures to 48, all on the backline. **Undo** restores the omitted step. If an edit depends on an earlier command, review the remaining steps together.
+3. With just the backline edit, choose **Whole show**. Look at cue 8 in the list of changed cues. Its opening fade still contains the previous look. Check the next entrance before applying. **CSV** exports all affected fixtures and patch changes, including rows hidden by the current filter.
+4. Press Escape to return to editing. Try `cue 7 layer 1 level 0%` by itself. That layer is covered by the backline pixel feed. A changed cue can produce zero changed DMX values.
+
+**At cursor** takes one sample. **This cue** starts on the proposed cue and samples at 40 Hz. Both begin with a seek. **Whole show** starts both timelines at zero and includes earlier movement, fades and recorded playback actions. The graph shows the largest sum of absolute byte differences in each interval. A high bar may reflect movement, intensity or color. Selecting it jumps to that sample.
+
+The comparison counts each shared universe and channel once if its encoded byte differs at any sample. Unused padding is excluded. Added, released and reassigned channels are reported separately. A released channel has no new value. Confirm its actual behavior on the receiving system. If the owner changes, both affected fixtures can appear for the same channel.
+
+**Fixtures by control** separates position, dimmer, color, beam, shutter and fixed channels. Choose a control to filter the fixtures and jump to each fixture’s largest difference for that control. A fixture can appear under several controls. On an RGB strip, lowering brightness changes the color channels. Shutter and fixed channel changes get a separate warning. Check them against the fixture mode.
+
+Check the signal label. A matching recording uses its analysis. Without a matching source, a beat clock cannot reproduce live input. Manual GO timing, unrecorded fader moves, media, simulated effects, network delivery and physical output are outside the comparison. A head moving on the visualizer is an illustration of the cue. Use the channel evidence to check encoded values.
 
 ## Compare versions at the same beat
 

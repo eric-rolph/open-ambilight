@@ -21,6 +21,12 @@ The [pixel transfer exercise](rig-transfer.md#route-the-pixel-score) used shows 
 
 Reproduce with `scripts/smoke_tour_pixels.py` against the built site, `scripts/rehearse_rig.ts` on the exported shows and `scripts/check_wire.py` on their captures. Set `STUDIO_SAMPLE_DIR` to retain the browser exports. The clock and packet transport are simulated. These timings exclude browser graphics, real network delivery, fixture processing and optical response. An M1 frame rate, calibrated wall appearance and live failover still need independent measurement.
 
+## Checking the impact of a draft
+
+In the [output exercise](show-assistant.md#output-check), a two-step edit in cue 7 changed 2,352 shared DMX slots on 60 fixtures during 300 samples. Dropping the footlight step left 2,304 slots on 48 backline strips. The 7,309-sample comparison found changes in cues 7 and 8 because of the fade. All 29,184 assigned addresses were shared by both patches. Run `python scripts/smoke_output_trace.py http://127.0.0.1:5284/ --full` against the preview build to repeat the exercise in Chrome.
+
+A local Qwen2.5 3B Instruct session initially produced Blades but omitted a requested speed. With **Keep exact** active the validated draft used speed 92. Manual reversal gave −92 without another request. In both cue checks all affected fixtures were on the backline. This is one controlled example of a model working with operator constraints.
+
 ## Working from the same show
 
 Click the project name. **Design**, **Program** and **Live prep** group tools by task. Search spans every group. These views do not change the OS, firewall, device permissions, GPU settings or network adapter.

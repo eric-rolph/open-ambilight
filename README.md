@@ -22,6 +22,8 @@ Play [Nightfall · Counterpoint](https://eric-rolph.github.io/open-ambilight/?sh
 
 [Move the show to another rig](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=voices&panel=transfer&at=31) opens cue 7 in **Rig transfer → Pixels**. Choose **Recover missing tracks** to put the wall score on the Arena’s center strips. Try **Single strip · 120 pixels** to audition one track at a time. [Read the routing guide](docs/rig-transfer.md#route-the-pixel-score).
 
+[Check a proposed edit](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=voices&panel=output&at=32) opens **Assistant → Output check** with a warmer backline and an unintended change to the footlights. Inspect the 12 fixtures outside Backline, try without step 2 and check the fade into the next cue. [See what the comparison measures](docs/show-assistant.md#output-check).
+
 ## Workspaces at a Glance
 
 | Workspace | Launch | What It Does |

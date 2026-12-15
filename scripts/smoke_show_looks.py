@@ -26,6 +26,7 @@ def test_desk(browser, site, strip, out):
             route.abort()
 
     page.context.route("**/*", isolate)
+    page.route("https://static.cloudflareinsights.com/beacon.min.js", lambda route: route.abort())
 
     def el(key):
         return page.locator("#cm-" + key)
