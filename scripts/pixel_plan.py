@@ -8,6 +8,7 @@ else:
     from arc_plan import PALETTES, _compact, _validate
 
 PATTERNS = ("silk", "chevrons", "orbit", "blades", "ripple", "facets")
+SURFACE = re.compile(r"(matrix|strip)(-(truss|wings|center|floor|rim|ambient))?")
 VALUES = {
     "pattern": "(" + "|".join(PATTERNS) + ")",
     "palette": "(" + "|".join(PALETTES) + ")",
@@ -17,6 +18,10 @@ VALUES = {
     "response": "(100|[1-9]?[0-9])",
 }
 GUIDE = """Design an LED surface to complement the existing lighting. Score ONLY the requested cN keys.
+The requested surface is your only editable track. Other tracks in supporting are read only.
+Each supporting row lists surface, pattern, palette, level, speed, detail and response.
+Rim strips are backline rails. Ambient strips should leave the foreground clear.
+Use other tracks to time counter-movements and contrast, respecting the brief and protected fields.
 Rows: cue number, section, start seconds, duration, energy, bass, air, attacks, tone, energy change,
 return of earlier cue number or zero, lighting level, motion, width, palette and shape.
 Follow the brief within the allowed fields. Preserve the current look when making small changes.
@@ -42,22 +47,37 @@ def _settings(value):
 
 
 def suggest_pixels(data, model, complete, model_error):
-    base = {k: v for k, v in data.items() if k not in ("surface", "current", "allow")}
+    base = {k: v for k, v in data.items() if k not in ("surface", "current", "allow", "supporting")}
     targets = _validate({**base, "task": "arc"})
     current, allow = data.get("current"), data.get("allow")
     keys = ["c" + str(row["n"]) for row in targets]
-    if (data.get("surface") not in ("matrix", "strip") or not isinstance(current, dict)
+    surface = data.get("surface")
+    if (not isinstance(surface, str) or not SURFACE.fullmatch(surface) or not isinstance(current, dict)
             or set(current) != set(keys) or not isinstance(allow, list) or not allow
             or any(k not in VALUES for k in allow if isinstance(k, str))
             or not all(isinstance(k, str) for k in allow) or len(allow) != len(set(allow))):
         raise ValueError("Choose a surface and editable controls for the selected cues.")
+    supporting = data.get("supporting", {})
+    if not isinstance(supporting, dict) or not set(supporting).issubset(keys):
+        raise ValueError("Only attach supporting tracks for selected cues.")
+    for tracks in supporting.values():
+        if not isinstance(tracks, list) or len(tracks) > 13:
+            raise ValueError("Check the supporting tracks.")
+        seen = {surface}
+        for row in tracks:
+            if (not isinstance(row, list) or len(row) != 7 or not isinstance(row[0], str)
+                    or not SURFACE.fullmatch(row[0]) or row[0] in seen):
+                raise ValueError("Each supporting track must identify another surface.")
+            seen.add(row[0])
+            _settings(dict(zip(VALUES, row[1:])))
     rules = {}
     for key in keys:
         row = current[key]
         _settings(row)
         fields = [pattern if k in allow else str(row[k]) for k, pattern in VALUES.items()]
         rules[key] = "^" + " ".join(fields) + "$"
-    context = {**json.loads(_compact(base)), "surface": data["surface"], "current": current, "allowed": allow}
+    context = {**json.loads(_compact(base)), "surface": surface, "current": current,
+               "supporting": supporting, "allowed": allow}
     schema = {"type": "object", "required": keys, "additionalProperties": False,
               "properties": {k: {"type": "string", "pattern": rules[k]} for k in keys}}
     reply = complete({

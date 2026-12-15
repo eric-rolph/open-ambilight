@@ -17,7 +17,7 @@ import { BalanceImage, neutralGrade, type CueBalance } from './balance';
 import { resolveChoreography, sampleChoreography } from './choreography';
 import { arcColors, arcLevel } from './arcLook';
 import { arcLayerColors } from './arcColor';
-import { paintPixels, pixelBrush, pixelMaps, type PixelBrush, type PixelMap, type PixelTarget } from './pixelLook';
+import { hasMatrix, paintPixels, pixelBrush, pixelLooks, pixelMaps, type PixelBrush, type PixelMap, type PixelTarget } from './pixelLook';
 import { compilePartClocks, fixtureTiming, transitionPixels, type Transition } from './transition';
 import type { Recall } from './cueStack';
 import { MarkRuntime } from './markRuntime';
@@ -39,7 +39,7 @@ type PixelMaps = Maps & { local: Uint16Array };
 type Projection = PixelMaps & { runs?: ReturnType<typeof repeatedSamples> };
 type Clock = Pick<Playback, 'cue' | 'previous' | 'time' | 'cueAge'> & { previousAge?: number };
 type CompiledLook = { rows: RenderLayer[]; balance?: CueBalance; aperture?: Float32Array;
-  pixels?: { brush: PixelBrush; maps: Map<string, PixelMap> } };
+  pixels?: Map<PixelTarget, { brush: PixelBrush; maps: Map<string, PixelMap> }> };
 type CompiledExecutor = {
   frame: ExecutorFrame;
   layers: CompiledLook;
@@ -635,15 +635,18 @@ export class ShowEngine {
       });
     let pixels: CompiledLook['pixels'];
     if (cue.pixels) {
-      const target = cue.pixels.target;
-      if (!this.surfaces.has(target)) this.surfaces.set(target, pixelMaps(show.fixtures, target, f => {
-        const custom = this.projections?.get(f.id);
-        return custom?.length === f.ledCount ? custom : computeFixtureLedCoords(f, f.ledCount);
-      }));
       // Use the score grid so consecutive cues on the same surface stay
       // phase aligned. A manual GO advances on its own cue-age clock.
       const beat = (cue.time + age - (show.beatOffset ?? 0)) * bpm / 60;
-      pixels = { brush: pixelBrush(cue, cue.pixels, beat, audio), maps: this.surfaces.get(target)! };
+      pixels = new Map();
+      for (const track of pixelLooks(cue)) {
+        const { target } = track;
+        if (!this.surfaces.has(target)) this.surfaces.set(target, pixelMaps(show.fixtures, target, f => {
+          const custom = this.projections?.get(f.id);
+          return custom?.length === f.ledCount ? custom : computeFixtureLedCoords(f, f.ledCount);
+        }));
+        pixels.set(target, { brush: pixelBrush(cue, track, beat, audio), maps: this.surfaces.get(target)! });
+      }
     }
     return { rows, pixels, balance: arcBalance(show, cue, age, bpm, executor), aperture: arc && aperture(arc.width) };
   }
@@ -743,7 +746,7 @@ export class ShowEngine {
     const outgoing = skipped ? { ...p, previous, previousAge: recall!.originAge + (p.cueAge ?? 0) } : p;
     const prev =
       fading && !this.recalls.frozen ? this.compile(outgoing, p.audio, bpm, show, true) : undefined;
-    this.frame.matrixImage = cue.pixels?.target === 'matrix' || (fading && previous?.pixels?.target === 'matrix');
+    this.frame.matrixImage = hasMatrix(cue) || (fading && hasMatrix(previous));
     const transition = fading ? (cue.transition ?? (recall ? linearFade : undefined)) : undefined;
     const parts = transition && compilePartClocks(transition, mix, cue.fade);
     // A prepositioned path holds the incoming yoke at its arrival phase
@@ -920,13 +923,20 @@ export class ShowEngine {
   }
   private paint(look: CompiledLook, f: Fixture, out: Uint8Array, maps: Projection, image?: BalanceImage) {
     const { rows: layers, balance, aperture } = look;
-    const surface = look.pixels?.maps.get(f.id);
+    // A group override wins regardless of command or file order. Removing
+    // it reveals the continuous parent image at the same beat and position.
+    let track;
+    if (look.pixels && (f.kind === 'matrix' || f.kind === 'strip')) {
+      const local = look.pixels.get(`${f.kind}-${f.group}`);
+      track = local?.maps.has(f.id) ? local : look.pixels.get(f.kind);
+    }
+    const surface = track?.maps.get(f.id);
     let bottom: RenderLayer | undefined;
     let stacked = !!surface;
     const runs = !surface && image && maps.runs && !layers.some((row) => row.field === 'stars') ? maps.runs : undefined;
     const projected = runs?.maps ?? maps;
     if (runs) out = image === this.front ? runs.front : runs.back;
-    if (surface) paintPixels(out, surface, look.pixels!.brush);
+    if (surface) paintPixels(out, surface, track!.brush);
     for (const row of layers) {
       if (surface && !row.layer.liveOverlay) continue;
       if (!applies(row, f)) continue;

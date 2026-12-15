@@ -43,6 +43,22 @@ class TestPixelPlan(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ai.ModelError):
                 ai.direct(request(), complete=lambda _: bad)
 
+    def test_tracks_are_compact_read_only_context(self):
+        wall = ["matrix", "silk", "source", 88, 100, 4, 50]
+        data = dict(request(), surface="strip-rim", supporting={"c2": [wall]})
+        complete = Mock(return_value={"c2": "orbit source 77 -50 3 65"})
+        reply = ai.direct(data, complete=complete)
+        self.assertNotIn("target", reply["looks"][0])
+        content = complete.call_args.args[0]["messages"][1]["content"]
+        self.assertIn('"surface":"strip-rim"', content)
+        self.assertIn('["matrix","silk","source",88,100,4,50]', content)
+        complete.reset_mock()
+        for bad in [{"c1": [wall]}, {"c2": [wall, wall]}, {"c2": [["strip-rim"] + wall[1:]]},
+                    {"c2": [wall + ["injected"]]}, {"c2": [wall[:-1] + [101]]}, "bad", None]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                ai.direct(dict(data, supporting=bad), complete=complete)
+        complete.assert_not_called()
+
     def test_reject_bad_selection_before_request(self):
         complete = Mock()
         for key, value in [("targets", [6]), ("current", {}), ("surface", "head"),

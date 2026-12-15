@@ -46,7 +46,7 @@ import { localRequest } from './director';
 import { framingChanges, section } from './revision';
 import { frameDescription } from './framing';
 import { arcPalettes, arcShapes, neutralArc } from './arcLook';
-import { pixelLabels, type PixelLook } from './pixelLook';
+import { pixelLabels, pixelLooks, pixelOn, pixelTitle, type PixelLook } from './pixelLook';
 import { alterArc, arcOf } from './arcPlan';
 
 export type Step = {
@@ -450,11 +450,13 @@ function changes(base: Show, next: Show) {
     [l.target, l.effect, l.colors.join(' '), number(l.level * 100) + '%'].join(' · ') +
     (l.keepColor ? ' · Keep layer color' : '');
   function arcChanges(entry: Change, from?: Cue, to?: Cue, prefix = '') {
-    if (from?.pixels || to?.pixels) {
+    const surfaces = new Set([...pixelLooks(from), ...pixelLooks(to)].map(p => p.target));
+    for (const target of surfaces) {
+      const old = from && pixelOn(from,target), next = to && pixelOn(to,target);
       for (const key of Object.keys(pixelLabels) as (keyof PixelLook)[]) {
         const value = (p?: PixelLook) => !p ? undefined : key === 'palette' && p.palette === 'source'
           ? 'Follow lights' : p[key];
-        add(entry, prefix + 'Pixels · ' + pixelLabels[key], value(from?.pixels), value(to?.pixels));
+        add(entry, prefix + 'Pixels · ' + pixelTitle(target) + ' · ' + pixelLabels[key], value(old), value(next));
       }
     }
     if (!from?.arc && !to?.arc) return;

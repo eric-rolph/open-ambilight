@@ -1,13 +1,18 @@
 import { arcPalettes } from './arcLook';
 import { arcOf, sectionOf } from './arcPlan';
 import type { Cue, Show } from './model';
-import { patterns, pixelDefaults, pixelRanges, validatePixelLook, type PixelLook, type PixelTarget } from './pixelLook';
+import { isPixelTarget, patterns, pixelDefaults, pixelKind, pixelKinds, pixelLooks, pixelOn, pixelRanges,
+  pixelTargets, setPixelTrack, validatePixelLook, type PixelLook, type PixelTarget } from './pixelLook';
+import { roles } from './stageGroups';
 import { maxCommand, maxSteps, planSteps } from './planSteps';
 
 export function pixelSurfaces(show: Show) {
-  const counts = { matrix: 0, strip: 0 };
-  for (const f of show.fixtures)
-    if (f.enabled && (f.kind === 'strip' || f.kind === 'matrix')) counts[f.kind] += f.ledCount;
+  const counts = Object.fromEntries(pixelTargets.map(t => [t, 0])) as Record<PixelTarget,number>;
+  for (const f of show.fixtures) {
+    if (!f.enabled || (f.kind !== 'strip' && f.kind !== 'matrix')) continue;
+    counts[f.kind] += f.ledCount;
+    counts[`${f.kind}-${f.group}`] += f.ledCount;
+  }
   return counts;
 }
 
@@ -42,7 +47,7 @@ export function readPixels(words: string, prior: PixelLook) {
   for (let i = 0; i < tokens.length; i++) {
     const part = tokens[i];
     let key: keyof PixelLook;
-    if (part === 'matrix' || part === 'strip') {
+    if (isPixelTarget(part)) {
       key = 'target';
       value.target = part;
     } else if (Object.hasOwn(patterns, part)) {
@@ -61,6 +66,39 @@ export function readPixels(words: string, prior: PixelLook) {
   validatePixelLook(value);
   return value;
 }
+// Complete the arrangement from the cue's actual lead track. Write concrete
+// settings so later edits never silently change another surface.
+export function ensembleTracks(cue: Cue, next: Cue | undefined, available: ReturnType<typeof pixelSurfaces>) {
+  const result: PixelLook[] = [];
+  const lead = pixelLooks(cue).find(p => available[p.target]) ??
+    scoredPixels(cue, available.matrix ? 'matrix' : 'strip', next);
+  for (const kind of pixelKinds) {
+    if (!available[kind] || pixelOn(cue, kind)) continue;
+    const zones = roles.map(g => `${kind}-${g}` as const).filter(t => available[t]);
+    const separate = zones.length > 1 || zones.some(t => pixelOn(cue,t));
+    const targets = kind === 'strip' && separate ? zones : [kind];
+    if (targets.length === 1 && zones.every(t => pixelOn(cue,t))) continue;
+    for (const target of targets) {
+      if (pixelOn(cue,target)) continue;
+      if (target === lead.target || (!available.matrix && !cue.pixels && !result.length)) {
+        result.push({...lead, target});
+        continue;
+      }
+      const ambient = target.endsWith('-ambient') || target.endsWith('-floor');
+      const still = Math.abs(lead.speed) < 30 || lead.level <= 12;
+      const pattern = ambient ? (still ? 'silk' : 'ripple')
+        : still ? 'silk' : lead.pattern === 'facets' || lead.pattern === 'blades' ? 'chevrons' : 'facets';
+      result.push({
+        ...lead, target, pattern, level: Math.round(lead.level * (ambient ? .42 : .72)),
+        speed: Math.round(lead.speed * (ambient ? .25 : -.5)),
+        detail: Math.max(1, lead.detail - (ambient ? 2 : 1)),
+        response: Math.round(lead.response * (ambient ? .45 : .9)),
+      });
+    }
+  }
+  return result;
+}
+
 export function pixelCommand(show: Show, selected: number[], words: string) {
   const choices = words.toLowerCase().split('|').map(x => x.trim());
   if (choices.length !== 1 && choices.length !== selected.length)
@@ -71,15 +109,24 @@ export function pixelCommand(show: Show, selected: number[], words: string) {
     const cue = show.cues[i];
     if (cue.arc?.locked) { locked++; continue; }
     const spec = choices.length === 1 ? choices[0] : choices[n];
-    const old = cue.pixels;
-    const link = /^link (matrix|strip)$/.exec(spec);
-    const image = link ? old ?? scoredPixels(cue, link[1] as PixelTarget, show.cues[i + 1])
-      : spec === 'clear' ? undefined : readPixels(spec, old ?? pixelDefaults);
-    if (image && !available[image.target])
-      throw Error('No enabled ' + (image.target === 'matrix' ? 'matrix tiles' : 'LED strips') + ' on this rig.');
-    if (JSON.stringify(old) === JSON.stringify(image)) continue;
-    if (image) cue.pixels = image;
-    else delete cue.pixels;
+    if (spec === 'ensemble') {
+      const added = ensembleTracks(cue,show.cues[i+1],available);
+      if (!added.length) continue;
+      for (const look of added) setPixelTrack(cue,look.target,look);
+    } else {
+      const explicit = spec.split(/\s+/).find(isPixelTarget);
+      if (!explicit && cue.pixelTracks)
+        throw Error('Choose a pixel surface, for example “pixels matrix level 60” or “pixels strip-rim clear”.');
+      const target = explicit ?? cue.pixels?.target ?? (available.matrix ? 'matrix' : 'strip');
+      const old = pixelOn(cue,target);
+      const inherited = pixelOn(cue,pixelKind(target));
+      const clear = spec === 'clear' || spec === target + ' clear';
+      const image = spec === 'link ' + target ? old ?? scoredPixels(cue,target,show.cues[i+1])
+        : clear ? undefined : readPixels(spec, { ...(old ?? inherited ?? pixelDefaults), target });
+      if (image && !available[image.target]) throw Error('No enabled ' + image.target + ' surface on this rig.');
+      if (JSON.stringify(old) === JSON.stringify(image)) continue;
+      setPixelTrack(cue,target,image);
+    }
     if (first < 0) first = i;
     changed++;
   }
@@ -90,23 +137,24 @@ export function pixelCommand(show: Show, selected: number[], words: string) {
 
 /** Append one short link per contiguous passage. Existing wall work
  * stays independent unless the operator specifically edits its controls. */
-export function linkPixels(ids: number[], target: PixelTarget, previous: string) {
+export function linkPixels(ids: number[], target: PixelTarget | 'ensemble', previous: string) {
   const ranges: number[][] = [];
   for (const i of ids) {
     const last = ranges.at(-1);
     if (last && last[1] === i) last[1]++;
     else ranges.push([i + 1, i + 1]);
   }
-  const steps = ranges.map(([a,b]) => 'cue ' + a + (a !== b ? '-' + b : '') + ' pixels link ' + target);
+  const command = target === 'ensemble' ? target : 'link ' + target;
+  const steps = ranges.map(([a,b]) => 'cue ' + a + (a !== b ? '-' + b : '') + ' pixels ' + command);
   return planSteps([previous, ...steps].join('\n')).join('\n');
 }
 
 export function pixelSteps(show: Show, ids: number[], changes: (i: number) => PixelLook | undefined,
-  previous = '', refineLast = false) {
+  previous = '', refineLast = false, surface?: PixelTarget) {
   const steps = previous.trim() ? planSteps(previous) : [];
   // Repeated slider changes on one cue are one editable instruction.
   // Restrict replacement to the last automatically generated pixel step.
-  const replace = refineLast && ids.length === 1 && steps.at(-1)?.startsWith('cue ' + (ids[0]+1) + ' pixels ');
+  let replace = false;
   const groups: { a: number; b: number; command: string }[] = [];
   let changed = 0, locked = 0;
   const available = pixelSurfaces(show);
@@ -118,17 +166,21 @@ export function pixelSteps(show: Show, ids: number[], changes: (i: number) => Pi
       validatePixelLook(p);
       if (!available[p.target]) throw Error('Choose a pixel surface on the current rig.');
     }
-    if (p && cue.pixels && Object.keys(p).every(k => p[k as keyof PixelLook] === cue.pixels![k as keyof PixelLook]))
-      continue;
-    const before = replace && p ? undefined : cue.pixels;
+    const target = p?.target ?? surface ?? cue.pixels?.target;
+    if (!target) continue;
+    if (surface && target !== surface) throw Error('The edit targeted another surface.');
+    const current = pixelOn(cue,target);
+    if (p && current && Object.keys(p).every(k => p[k as keyof PixelLook] === current[k as keyof PixelLook])) continue;
+    replace = refineLast && ids.length === 1 && !!steps.at(-1)?.startsWith('cue ' + (i+1) + ' pixels ' + target + ' ');
+    const before = replace && p ? undefined : current;
     const command = p ? [
-      p.target !== before?.target && p.target, p.pattern !== before?.pattern && p.pattern,
+      p.target, p.pattern !== before?.pattern && p.pattern,
       p.palette !== before?.palette && p.palette,
       ...Object.keys(pixelRanges).map(field => {
         const key = field as keyof typeof pixelRanges;
         return p[key] !== before?.[key] && key + ' ' + p[key];
       }),
-    ].filter(Boolean).join(' ') : before ? 'clear' : '';
+    ].filter(Boolean).join(' ') : before ? target + ' clear' : '';
     if (!command) continue;
     changed++;
     const last = groups.at(-1);

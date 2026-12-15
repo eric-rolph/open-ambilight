@@ -1,4 +1,5 @@
-import type { AudioAnalysisFrame } from '../types';
+import type { AudioAnalysisFrame, StageGroupRole } from '../types';
+import { groups, roles } from './stageGroups';
 import type { Colors, Cue, Fixture } from './model';
 import { arcColors, arcPalettes, type ArcPalette } from './arcLook';
 
@@ -6,7 +7,22 @@ export const patterns = {
   silk: 'Silk', chevrons: 'Chevrons', orbit: 'Orbit', blades: 'Blades', ripple: 'Ripple', facets: 'Facets',
 };
 export type PixelPattern = keyof typeof patterns;
-export type PixelTarget = 'matrix' | 'strip';
+export type PixelKind = 'matrix' | 'strip';
+export type PixelTarget = PixelKind | `${PixelKind}-${StageGroupRole}`;
+export const pixelKinds: PixelKind[] = ['matrix', 'strip'];
+export const pixelTargets: PixelTarget[] = [...pixelKinds, ...pixelKinds.flatMap(kind =>
+  roles.map(role => `${kind}-${role}` as const))];
+export function isPixelTarget(value: unknown): value is PixelTarget {
+  return pixelTargets.includes(value as PixelTarget);
+}
+export function pixelKind(target: PixelTarget): PixelKind {
+  return target.startsWith('matrix') ? 'matrix' : 'strip';
+}
+export function pixelTitle(target: PixelTarget) {
+  const [kind, group] = target.split('-');
+  return group ? groups[group as StageGroupRole] + (kind === 'matrix' ? ' panels' : ' strips')
+    : kind === 'matrix' ? 'Matrix wall' : 'All strips';
+}
 export type PixelLook = {
   target: PixelTarget;
   pattern: PixelPattern;
@@ -31,7 +47,7 @@ export function validatePixelLook(value: unknown): asserts value is PixelLook {
   if (!p || typeof p !== 'object' || Array.isArray(p) ||
       Object.keys(p).some(k => !Object.hasOwn(pixelLabels, k)) ||
       !Object.keys(pixelLabels).every(k => Object.hasOwn(p, k)) ||
-      (p.target !== 'matrix' && p.target !== 'strip') ||
+      !isPixelTarget(p.target) ||
       typeof p.pattern !== 'string' || !Object.hasOwn(patterns, p.pattern) ||
       typeof p.palette !== 'string' || !Object.hasOwn(arcPalettes, p.palette))
     throw Error('Choose a pixel surface, pattern and palette.');
@@ -40,6 +56,39 @@ export function validatePixelLook(value: unknown): asserts value is PixelLook {
     if (!Number.isInteger(p[k]) || p[k] < lo || p[k] > hi)
       throw Error(`Pixel ${k} must be a whole number from ${lo} to ${hi}.`);
   }
+}
+
+export function validatePixelTracks(cue: Cue) {
+  if (cue.pixels !== undefined) validatePixelLook(cue.pixels);
+  if (cue.pixelTracks === undefined) return;
+  if (!cue.pixels || !Array.isArray(cue.pixelTracks) || !cue.pixelTracks.length ||
+      cue.pixelTracks.length >= pixelTargets.length) throw Error('Check the additional pixel tracks.');
+  const seen = new Set([cue.pixels.target]);
+  for (const p of cue.pixelTracks) {
+    validatePixelLook(p);
+    if (seen.has(p.target)) throw Error('Use one pixel look per surface.');
+    seen.add(p.target);
+  }
+}
+
+export function pixelLooks(cue?: Cue) {
+  return cue?.pixels ? [cue.pixels, ...cue.pixelTracks ?? []] : [];
+}
+export function pixelOn(cue: Cue, target: PixelTarget) {
+  return cue.pixels?.target === target ? cue.pixels : cue.pixelTracks?.find(p => p.target === target);
+}
+export function hasMatrix(cue?: Cue) {
+  return !!cue?.pixels && (pixelKind(cue.pixels.target) === 'matrix' ||
+    !!cue.pixelTracks?.some(p => pixelKind(p.target) === 'matrix'));
+}
+export function setPixelTrack(cue: Cue, target: PixelTarget, value?: PixelLook) {
+  const tracks = pixelLooks(cue).filter(p => p.target !== target);
+  if (value) tracks.push(value);
+  tracks.sort((a,b) => pixelTargets.indexOf(a.target) - pixelTargets.indexOf(b.target));
+  if (tracks.length) cue.pixels = tracks[0];
+  else delete cue.pixels;
+  if (tracks.length > 1) cue.pixelTracks = tracks.slice(1);
+  else delete cue.pixelTracks;
 }
 
 export function pixelColors(cue: Cue, p: PixelLook): Colors {
@@ -68,7 +117,9 @@ export type PixelMap = { xy: Float32Array; footprint: number };
 // for rotation, wiring order, and any supplied per-emitter projection.
 export function pixelMaps(fixtures: Fixture[], target: PixelTarget,
   coordinates: (fixture: Fixture) => readonly { x: number; y: number }[]) {
-  const parts = fixtures.filter(f => f.kind === target).map(f => ({ f, points: coordinates(f) }));
+  const [kind, group] = target.split('-');
+  const parts = fixtures.filter(f => f.kind === kind && (!group || f.group === group))
+    .map(f => ({ f, points: coordinates(f) }));
   let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity, count = 0;
   for (const { points } of parts) {
     count += points.length;
@@ -87,7 +138,7 @@ export function pixelMaps(fixtures: Fixture[], target: PixelTarget,
       xy[2 * i] = width > .00001 ? 2 * (pt.x - left) / width - 1 : 0;
       xy[2 * i + 1] = height > .00001 ? (pt.y - top) / height - .5 : 0;
     }
-    const footprint = target === 'strip' ? 1 / count : Math.sqrt(2 / count);
+    const footprint = kind === 'strip' ? 1 / count : Math.sqrt(2 / count);
     out.set(f.id, { xy, footprint });
   }
   return out;

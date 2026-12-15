@@ -4,14 +4,16 @@ import type { ArcEvidence } from './arcMusic';
 import { localRequest } from './directorRequest';
 import type { Show } from './model';
 import { scoredPixels } from './pixelCommands';
-import { pixelLabels, validatePixelLook, type PixelLook, type PixelTarget } from './pixelLook';
+import { pixelKind, pixelLabels, pixelLooks, pixelOn, validatePixelLook, type PixelLook, type PixelTarget } from './pixelLook';
 
 export type PixelField = Exclude<keyof PixelLook, 'target'>;
 export const pixelFields = (Object.keys(pixelLabels) as (keyof PixelLook)[])
   .filter((k): k is PixelField => k !== 'target');
 
 export function initialPixels(s: Show, index: number, target: PixelTarget) {
-  return { ...(s.cues[index].pixels ?? scoredPixels(s.cues[index], target, s.cues[index + 1])), target };
+  const cue = s.cues[index];
+  return { ...(pixelOn(cue,target) ?? pixelOn(cue,pixelKind(target)) ??
+    scoredPixels(cue, target, s.cues[index + 1])), target };
 }
 
 export async function directPixels(s: Show, meters: ArcEvidence[], ids: number[], target: PixelTarget,
@@ -29,8 +31,13 @@ export async function directPixels(s: Show, meters: ArcEvidence[], ids: number[]
       const { target: _, ...controls } = initialPixels(s, i, target);
       return ['c' + (i + 1), controls];
     }));
+    // The other tracks are read-only design context. No rig labels or
+    // addresses are needed, and only the chosen surface can be returned.
+    const supporting = Object.fromEntries(batch.map(i => ['c' + (i+1),
+      pixelLooks(s.cues[i]).filter(p => p.target !== target).map(p =>
+        [p.target,p.pattern,p.palette,p.level,p.speed,p.detail,p.response])]));
     const reply = await localRequest('direct', {
-      task: 'pixels', surface: target, style, brief, allow, current,
+      task: 'pixels', surface: target, style, brief, allow, current, supporting,
       bpm: s.bpm, duration: s.duration, cues: arcContext(s, meters, batch), targets: batch.map(i => i + 1),
     }, signal);
     signal.throwIfAborted();

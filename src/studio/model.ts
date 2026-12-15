@@ -11,7 +11,8 @@ import { trimFixtureTiming } from './fixtureTimingRefs';
 import { validateExecutors, scaleTake, type Executor, type TakeEvent } from './executors';
 import { validateBalance, type CueBalance } from './balance';
 import { validateArc, type ArcLook } from './arcLook';
-import { validatePixelLook, type PixelLook } from './pixelLook';
+import { validatePixelTracks, type PixelLook } from './pixelLook';
+import { roles } from './stageGroups';
 import { validateLiveReading, type LiveReading } from './arcLive';
 import { validateLyrics, scaleLyrics, type LyricLine } from './lyrics';
 import { type EffectClip, validateEffects, scaleEffects } from './fx';
@@ -84,15 +85,7 @@ export interface Venue {
   height: number;
   depth: number;
 }
-export const roles = ['truss', 'wings', 'center', 'floor', 'rim', 'ambient'] as const;
-export const groups: Record<StageGroupRole, string> = {
-  truss: 'Overhead',
-  wings: 'Side towers',
-  center: 'Center stage',
-  floor: 'Footlights',
-  rim: 'Backline',
-  ambient: 'Ambient',
-};
+export { groups, roles } from './stageGroups';
 export const kinds: Record<StageFixtureKind, string> = {
   strip: 'LED strip',
   moving_head: 'Moving head',
@@ -226,8 +219,10 @@ export interface Cue {
   marks?: Record<string, Mark>;
   balance?: CueBalance;
   arc?: ArcLook;
-  /** Procedural RGB image on the selected matrix tiles or strips. */
+  /** First pixel track, preserving the single-surface show format. */
   pixels?: PixelLook;
+  /** Additional surfaces, one per kind or kind and stage group. */
+  pixelTracks?: PixelLook[];
   /** Measured summary from a kept Director performance, in the original cue interval. */
   live?: LiveReading;
   id: string;
@@ -401,7 +396,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     if (c.marks !== undefined) validateMarks(c.marks, fixtureIds);
     if (c.balance !== undefined) validateBalance(c.balance);
     if (c.arc !== undefined) validateArc(c.arc);
-    if (c.pixels !== undefined) validatePixelLook(c.pixels);
+    validatePixelTracks(c);
     if (c.live !== undefined) validateLiveReading(c.live);
     if (
       c.phraseFamily !== undefined &&

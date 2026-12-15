@@ -175,6 +175,7 @@ import { type Launch, launchDelay, CueMonitor } from './desk';
 import * as menus from './menus';
 import { festivalNightfall } from '../walls/rig';
 import { counterpoint } from './counterpoint';
+import { hasMatrix } from './pixelLook';
 import { DemoWall, demoTrack } from '../walls/demo';
 
 const root = byId('studio');
@@ -441,7 +442,7 @@ const history = new History(boot(), projectKey);
 let s = history.show;
 graphics.hasWall = () => !!(nightfallExample || originalExample || concertExample || home) && !!demoTrack(s);
 graphics.canEditWall = () => graphics.hasWall() && demoTrack(s) === 'recording';
-graphics.pixelCues = () => s.cues.filter(c => c.pixels?.target === 'matrix').length;
+graphics.pixelCues = () => s.cues.filter(hasMatrix).length;
 const festivalDemo = () => (home && !home.saved) || mix === 'counterpoint';
 const nightfallCamera = cameraTrack(recordingLength, nightfallShots);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
