@@ -1,8 +1,32 @@
 import type { Show } from './model';
 import { consoleSnapshot, deskKinds } from './consoleReview';
+import { buildPatch } from './patch';
 
 export const sessionFormat = 'open-ambilight/console-session-1';
 type Row = { kind: string; address: string; value: string; ageMs: number };
+type PatchTarget = { channel: number; part: number };
+type PatchReading = PatchTarget & {
+  ageMs: number;
+  index: number;
+  uid: string;
+  label: string;
+  manufacturer: string;
+  model: string;
+  start: number;
+  intensity: number;
+  end: number | null;
+  partCount: number;
+  position?: { xyz: number[]; orientation: number[]; fpe: number };
+  beam?: {
+    angle: number;
+    color: string;
+    shutters: number[];
+    gobo: string;
+    name: string;
+    rotation: number;
+    hidden: boolean;
+  };
+};
 type Snapshot = {
   schema: string;
   desk: 'eos' | 'ma3';
@@ -15,6 +39,7 @@ type Snapshot = {
   ignored: number;
   sendErrors: number;
   rows: Row[];
+  patch?: PatchReading;
   stream?: {
     framing: 'length' | 'slip';
     state: 'connecting' | 'connected' | 'retrying' | 'stopped';
@@ -22,6 +47,7 @@ type Snapshot = {
     connection: number;
     failures: number;
     watchFocus: boolean;
+    watchPatch?: PatchTarget;
   };
 };
 
@@ -31,7 +57,120 @@ const metadata = ['Session', 'Version'];
 const kinds = { eos: [...deskKinds.eos, ...metadata], ma3: deskKinds.ma3 };
 const clean = (s: string) => s.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, ' ').trim();
 
-export function reviewSession(show: Pick<Show, 'cues'>, data: unknown) {
+const validTarget = (p: PatchTarget) =>
+  p && validCount(p.channel) && p.channel >= 1 && p.channel <= 999999 && validCount(p.part) && p.part <= 9999;
+const absolute = (n: number) => validCount(n) && n <= 16777216;
+const dmx = (n: number) => (n ? 'U' + Math.ceil(n / 512) + '.' + (1 + ((n - 1) % 512)) : 'unassigned');
+const vector = (a: number[], n: number) => Array.isArray(a) && a.length === n && a.every(Number.isFinite);
+const rounded = (n: number) => +n.toFixed(3);
+
+function patchDetails(s: Snapshot, fixtures: Show['fixtures'] | undefined) {
+  const t = s.stream?.watchPatch;
+  const p = s.patch;
+  if (t !== undefined && !validTarget(t)) throw Error('Invalid Eos patch target.');
+  if (p === undefined) return [];
+  if (
+    !p ||
+    !t ||
+    !['responding', 'stale'].includes(s.status) ||
+    !validCount(p.ageMs) ||
+    p.channel !== t.channel ||
+    p.part !== t.part ||
+    !Number.isSafeInteger(p.index) ||
+    p.index < -1 ||
+    !validText(p.uid) ||
+    !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(p.uid) ||
+    ![p.label, p.manufacturer, p.model].every(validText) ||
+    !absolute(p.start) ||
+    !absolute(p.intensity) ||
+    !validCount(p.partCount) ||
+    p.partCount > 9999 ||
+    (p.end !== null && (!absolute(p.end) || p.end < p.start || Boolean(p.end) !== Boolean(p.start)))
+  )
+    throw Error('Invalid Eos patch reading.');
+  const age = ' · ' + (p.ageMs / 1000).toFixed(2) + ' s old at capture';
+  const issue = s.status === 'stale' || p.ageMs >= 5000;
+  const lines = [
+    {
+      label:
+        'Eos patch · Channel ' + p.channel + ' part ' + p.part + ' · ' + (clean(p.label) || 'Unlabelled'),
+      detail:
+        [clean(p.manufacturer), clean(p.model), p.partCount + (p.partCount === 1 ? ' part' : ' parts')]
+          .filter(Boolean)
+          .join(' · ') + age,
+      issue,
+    },
+  ];
+  const range = dmx(p.start) + (p.end === null ? ' · End unknown' : p.end ? ' – ' + dmx(p.end) : '');
+  let review = !p.start || !p.end;
+  let comparison = '';
+  if (fixtures && p.start) {
+    // A shared address is only a candidate. Never link by label, UID or Eos channel number.
+    const matches = fixtures.filter((f) => (f.dmxUniverse - 1) * 512 + f.dmxChannel === p.start);
+    comparison = matches.length ? 'Ambiguous Studio start' : 'No Studio fixture at this start';
+    review ||= matches.length !== 1;
+    if (matches.length === 1) {
+      const local = buildPatch(matches).rows[0];
+      const end = (local.endUniverse - 1) * 512 + local.endChannel;
+      const same = !local.errors.length && end === p.end && local.channels === end - p.start + 1;
+      review ||= !same;
+      comparison =
+        'Studio candidate · ' +
+        clean(matches[0].name) +
+        (local.errors.length
+          ? ' · Invalid patch'
+          : same
+            ? ' · Same span'
+            : ' · Check span ending ' + dmx(end));
+    }
+  }
+  lines.push({
+    label: 'DMX ' + range + ' · Intensity ' + dmx(p.intensity),
+    detail: comparison ? comparison + ' · Before routing only' : 'Desk addresses only',
+    issue: issue || review,
+  });
+  const a = p.position;
+  if (a !== undefined) {
+    if (!a || !vector(a.xyz, 3) || !vector(a.orientation, 3) || !Number.isSafeInteger(a.fpe))
+      throw Error('Invalid Augment3d position.');
+    lines.push({
+      label: 'Augment3d · XYZ ' + a.xyz.map(rounded).join(', '),
+      detail: 'Orientation ' + a.orientation.map(rounded).join(', ') + ' · FPE ' + a.fpe + age,
+      issue,
+    });
+  }
+  const b = p.beam;
+  if (b !== undefined) {
+    if (
+      !b ||
+      ![b.angle, b.rotation].every(Number.isFinite) ||
+      ![b.color, b.gobo, b.name].every(validText) ||
+      typeof b.hidden !== 'boolean' ||
+      !Array.isArray(b.shutters) ||
+      b.shutters.length > 32 ||
+      b.shutters.length % 2 ||
+      !b.shutters.every(Number.isFinite)
+    )
+      throw Error('Invalid Augment3d beam.');
+    lines.push({
+      label: 'Augment3d · Beam ' + rounded(b.angle) + '°' + (b.hidden ? ' · Hidden' : ''),
+      detail:
+        [
+          clean(b.color),
+          b.shutters.length / 2 + ' shutters',
+          clean(b.gobo),
+          clean(b.name),
+          'Rotation ' + rounded(b.rotation) + '°',
+        ]
+          .filter(Boolean)
+          .join(' · ') + age,
+      issue,
+    });
+  }
+  return lines;
+}
+
+export function reviewSession(show: Pick<Show, 'cues'> & Partial<Pick<Show, 'fixtures'>>, data: unknown) {
   const s = data as Snapshot;
   if (
     !s ||
@@ -137,7 +276,12 @@ export function reviewSession(show: Pick<Show, 'cues'>, data: unknown) {
       issue: expected === 'stale' || r.ageMs >= 10000,
     };
   });
-  return { summary, lines, simulated: false };
+  lines.push(...patchDetails(s, show.fixtures));
+  const waiting =
+    tcp?.watchPatch && !s.patch
+      ? ' · Awaiting patch ' + tcp.watchPatch.channel + ' part ' + tcp.watchPatch.part
+      : '';
+  return { summary: summary + waiting, lines, simulated: false };
 }
 
 export function sampleSession(show: Pick<Show, 'cues'>, desk: Snapshot['desk']): Snapshot {
@@ -204,6 +348,7 @@ type ObserverOptions = {
   focus: boolean;
   prefix: string;
   faderRange: string;
+  patch?: { channel: string; part: string };
 };
 
 function monitorIp(text: string) {
@@ -238,6 +383,12 @@ export function observerCommand(opts: ObserverOptions) {
   ];
   if (tcp) args.push('--framing', transport);
   if (focus) args.push('--watch-focus');
+  if (opts.patch) {
+    const { channel, part } = opts.patch;
+    if (!tcp || !/^[1-9]\d{0,5}$/.test(channel) || !/^(0|[1-9]\d{0,3})$/.test(part))
+      throw Error('For Eos TCP choose channel 1–999999 and part 0–9999.');
+    args.push('--patch', channel, part);
+  }
   if (ma) {
     if (prefix && !/^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,47}$/.test(prefix))
       throw Error('Use a short prefix with letters, numbers, dots, underscores or internal hyphens.');

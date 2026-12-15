@@ -85,6 +85,8 @@ it('builds opt-in observer commands using validated arguments only', () => {
     faderRange: '',
   };
   expect(observerCommand(base)).toContain('--eos-tcp 3032 --framing length');
+  expect(observerCommand(base)).not.toContain('--patch');
+  expect(observerCommand({ ...base, patch: { channel: '17', part: '0' } })).toContain('--patch 17 0');
   expect(observerCommand({ ...base, transport: 'slip', focus: true })).toContain(
     '--framing slip --watch-focus',
   );
@@ -92,6 +94,10 @@ it('builds opt-in observer commands using validated arguments only', () => {
     '--listen 3032 --prefix Mix --fader-range 255',
   );
   for (const change of [
+    { patch: { channel: '0', part: '1' } },
+    { patch: { channel: '1;exit', part: '1' } },
+    { patch: { channel: '1', part: '-1' } },
+    { patch: { channel: '1', part: '1' }, transport: 'udp' },
     { source: '192.0.2.15' },
     { transport: 'udp', focus: true },
     { source: '127.0.0.1&cmd' },
@@ -105,6 +111,58 @@ it('builds opt-in observer commands using validated arguments only', () => {
   ]) {
     expect(() => observerCommand({ ...base, ...change })).toThrow();
   }
+});
+
+it('compares Eos channel parts with pre-route Studio spans and requires matching TCP evidence', () => {
+  const show = createShow('strip120');
+  Object.assign(show.fixtures[0], { dmxUniverse: 2, dmxChannel: 1 });
+  const base = sampleSession(show, 'eos');
+  const watchPatch = { channel: 17, part: 1 };
+  const patch = {
+    ...watchPatch,
+    uid: '00000000-0000-0000-0000-000000000017',
+    index: -1,
+    label: 'Wash',
+    manufacturer: 'Maker',
+    model: 'Panel',
+    start: 513,
+    intensity: 0,
+    end: 872,
+    partCount: 1,
+    ageMs: 180,
+    position: { xyz: [1, 2, 3], orientation: [4, 5, 6], fpe: 1 },
+    beam: {
+      angle: 8,
+      color: 'Amber',
+      shutters: [0.25, 12],
+      gobo: '1',
+      name: 'Moon',
+      rotation: 12,
+      hidden: false,
+    },
+  };
+  const data = { ...base, stream: { ...base.stream, watchPatch }, patch };
+  const result = reviewSession(show, data);
+  const lines = result.lines.slice(-4);
+  expect(lines[0].detail).toContain('Maker · Panel');
+  expect(lines[1].label).toContain('U2.1 – U2.360');
+  expect(lines[1].detail).toContain('Same span');
+  expect(lines[1].issue).toBe(false);
+  expect(lines[2].detail).toContain('4, 5, 6');
+  expect(lines[3].detail).toContain('Moon');
+  expect(reviewSession(show, { ...data, patch: undefined }).summary).toContain('Awaiting patch 17');
+  for (const end of [null, 831])
+    expect(reviewSession(show, { ...data, patch: { ...patch, end } }).lines.at(-3)?.issue).toBe(true);
+  for (const change of [
+    { end: 512 },
+    { part: 0 },
+    { uid: 'bad' },
+    { position: null },
+    { beam: { ...patch.beam, shutters: [1] } },
+  ])
+    expect(() => reviewSession(show, { ...data, patch: { ...patch, ...change } })).toThrow();
+  expect(() => reviewSession(show, { ...base, patch })).toThrow();
+  expect(() => reviewSession(show, { ...sampleSession(show, 'ma3'), patch })).toThrow();
 });
 
 it('recognizes both monitor families and keeps inputs separate from feedback', () => {

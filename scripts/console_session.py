@@ -29,13 +29,121 @@ FRESH, LOST, PERIOD = 3, 10, 1
 SCHEMA = "open-ambilight/console-session-1"
 FOCUS = "/eos/subscribe/param/pan/tilt"
 META = {"/eos/out/get/session": "Session", "/eos/out/get/version": "Version"}
+PATCH_TAGS = "issssiii" + "s" * 11 + "ii"
+UID = re.compile(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
+
+
+class PatchRead:
+    """One Eos TCP /get/patch/channel/part request. No text fields, gel or notes are retained."""
+
+    def __init__(self, channel, part, now):
+        self.path = f"/eos/get/patch/{channel}/{part}"
+        self.prefix = self.path.replace("/get/", "/out/get/") + "/"
+        self.started = now
+        self.target = dict(channel=channel, part=part)
+        self.parts = []
+        self.patch = None
+        self.extra = {}
+
+    def accept(self, path, tags, args, now):
+        if not path.startswith(self.prefix) or now - self.started >= 2:
+            return False
+        suffix = path[len(self.prefix) :]
+        portion = re.fullmatch(r"list/([0-9]{1,2})/([0-9]{1,2})", suffix)
+        if portion:
+            # OSC list convention. Only accept consecutive parts on this TCP stream.
+            start, count = map(int, portion.groups())
+            if (
+                start != len(self.parts)
+                or not count
+                or start + count > len(PATCH_TAGS)
+                or len(args) != count
+                or tags != PATCH_TAGS[start : start + count]
+            ):
+                return False
+            values = self.parts + args
+            if len(values) >= 2 and (values[0] < -1 or not UID.fullmatch(values[1])):
+                return False
+            if len(values) >= 20:
+                first, intensity = values[5:7]
+                end = values[20] if len(values) == 21 else None
+                if (
+                    not 0 <= first <= 16777216
+                    or not 0 <= intensity <= 16777216
+                    or not 0 <= values[19] <= 9999
+                    or (end is not None and (not first <= end <= 16777216 or bool(first) != bool(end)))
+                ):
+                    return False
+                self.patch = dict(
+                    **self.target,
+                    index=values[0],
+                    uid=values[1].lower(),
+                    label=values[2][:160],
+                    manufacturer=values[3][:160],
+                    model=values[4][:160],
+                    start=first,
+                    intensity=intensity,
+                    end=end,
+                    partCount=values[19],
+                )
+                self.received = now
+            self.parts = [None if 7 <= i <= 18 else v for i, v in enumerate(values)]
+            return True
+        # ETC's OSC Get and Dictionary spell the Augment3d suffix differently.
+        aux = re.fullmatch(r"augment(?:ed)?3d/(position|beam)", suffix)
+        if (
+            not aux
+            or aux[1] in self.extra
+            or not tags.startswith("is")
+            or args[0] < -1
+            or not UID.fullmatch(args[1])
+        ):
+            return False
+        if aux[1] == "position":
+            if tags != "isffffffi":
+                return False
+            value = dict(xyz=args[2:5], orientation=args[5:8], fpe=args[8])
+        else:
+            if not tags.startswith("isfsi") or not 0 <= args[4] <= 16:
+                return False
+            if tags[:-1] != "isfsi" + "ff" * args[4] + "ssf" or tags[-1] not in "TF":
+                return False
+            value = dict(
+                angle=args[2],
+                color=args[3][:80],
+                shutters=args[5:-4],
+                gobo=args[-4][:80],
+                name=args[-3][:80],
+                rotation=args[-2],
+                hidden=args[-1],
+            )
+        self.extra[aux[1]] = (args[0], args[1].lower(), value)
+        return True
+
+    def snapshot(self, now):
+        if not self.patch:
+            return None
+        data = dict(self.patch, ageMs=max(0, int(1000 * (now - self.received))))
+        for key, (index, uid, value) in self.extra.items():
+            if uid == data["uid"] and index == data["index"]:
+                data[key] = value
+        return data
 
 
 class Desk:
     """Single transport owner. The HTTP reader shares a lock, never a socket or a command queue."""
 
     def __init__(
-        self, desk, source, *, eos_query=None, prefix="", fader_range=None, framing=None, watch_focus=False
+        self,
+        desk,
+        source,
+        *,
+        eos_query=None,
+        prefix="",
+        fader_range=None,
+        framing=None,
+        watch_focus=False,
+        patch=None,
     ):
         if desk not in ("eos", "ma3") or (
             eos_query is not None and (desk != "eos" or not 1 <= eos_query <= 65535)
@@ -51,6 +159,16 @@ class Desk:
             raise ValueError("TCP needs an Eos query port and length or SLIP framing")
         if watch_focus and not framing:
             raise ValueError("Focus subscription requires Eos TCP")
+        if patch is not None and (
+            not framing
+            or not isinstance(patch, (tuple, list))
+            or len(patch) != 2
+            or not all(type(n) is int for n in patch)
+            or not 1 <= patch[0] <= 999999
+            or not 0 <= patch[1] <= 9999
+        ):
+            raise ValueError("Patch monitoring requires Eos TCP, channel 1–999999 and part 0–9999")
+        self.watch_patch = tuple(patch) if patch is not None else None
         self.framing, self.watch_focus = framing, watch_focus
         self.connection = self.failures = 0
         self.desk, self.source, self.port = desk, ipv4(source), eos_query
@@ -62,6 +180,7 @@ class Desk:
 
     def reset_link(self, state):
         self.link_state = state
+        self.patch_read = None
         self.subscribed = False
         self.rows.clear()
         self.echo = self.last = self.rtt = self.challenge = None
@@ -87,6 +206,7 @@ class Desk:
             self.rejected += 1
             return []
         replies = []
+        outstanding = self.patch_read
         for event in events:
             path, tags, args = event["path"], event["tags"], event["args"]
             if event["timeTag"] not in (None, "1"):
@@ -107,9 +227,16 @@ class Desk:
                     self.next_info = now + 5
                     self.expect = set(META)
                     replies = [encode_osc(p.replace("/out/", "/"), "", []) for p in META]
+                    if self.watch_patch:
+                        self.patch_read = PatchRead(*self.watch_patch, now)
+                        replies.append(encode_osc(self.patch_read.path, "", []))
                 if self.watch_focus and not self.subscribed:
                     replies.append(encode_osc(FOCUS, "i", [1]))
                     self.subscribed = True
+                continue
+            elif path.startswith("/eos/out/get/patch/"):
+                if not outstanding or not outstanding.accept(path, tags, args, now):
+                    self.rejected += 1
                 continue
             elif path in META:
                 # OSC does not echo a transaction ID for metadata. Show bounded raw values.
@@ -184,6 +311,13 @@ class Desk:
                 failures=self.failures,
                 watchFocus=self.watch_focus,
             )
+            if self.watch_patch:
+                channel, part = self.watch_patch
+                result["stream"]["watchPatch"] = dict(channel=channel, part=part)
+                if self.patch_read and status in ("responding", "stale"):
+                    patch = self.patch_read.snapshot(now)
+                    if patch:
+                        result["patch"] = patch
         return result
 
 
@@ -312,7 +446,7 @@ def server(desk, port=5209):
 
 
 def parse_args(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--desk", required=True, choices=("eos", "ma3"))
     parser.add_argument("--source", required=True, type=ipv4, help="Console IPv4 address")
     parser.add_argument("--interface", type=ipv4, default="127.0.0.1")
@@ -323,6 +457,13 @@ def parse_args(argv=None):
     )
     parser.add_argument("--framing", choices=("length", "slip"), help="Eos OSC 1.0 length or 1.1 SLIP")
     parser.add_argument("--watch-focus", action="store_true", help="Subscribe to Eos pan and tilt on TCP")
+    parser.add_argument(
+        "--patch",
+        type=int,
+        nargs=2,
+        metavar=("CHANNEL", "PART"),
+        help="Read one Eos channel part after a matching TCP ping",
+    )
     parser.add_argument("--eos-query", type=int, help="Opt in to ping/session/version over UDP to this port")
     parser.add_argument("--prefix", default="", help="MA OSC prefix without slash")
     parser.add_argument("--fader-range", type=int, help="MA FaderRange, otherwise only raw values are shown")
@@ -341,6 +482,7 @@ def parse_args(argv=None):
             eos_query=args.eos_tcp if args.framing else args.eos_query,
             framing=args.framing,
             watch_focus=args.watch_focus,
+            patch=args.patch,
             prefix=args.prefix,
             fader_range=args.fader_range,
         )
@@ -358,6 +500,8 @@ def main():
         try:
             if desk.framing:
                 focus = " · pan and tilt requested" if desk.watch_focus else ""
+                if desk.watch_patch:
+                    focus += f" · patch {desk.watch_patch[0]} part {desk.watch_patch[1]}"
                 print(f"Eos OSC TCP {desk.framing} · {desk.source}:{desk.port}{focus} · Ctrl+C to stop")
                 monitor_tcp(desk, args.interface, stop)
             else:

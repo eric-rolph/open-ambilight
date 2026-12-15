@@ -15,9 +15,83 @@ from scripts.show_protocols import decode_osc, encode_osc, OSC_LIMIT, OscMonitor
 
 
 HOST = "127.0.0.1"
+UID = "00000000-0000-0000-0000-000000000017"
+PATCH = "/eos/out/get/patch/17/1/"
+TYPES = "issssiii" + "s" * 11 + "ii"
+VALUES = [-1, UID, "House", "Maker", "Wash", 513, 514, 97, "Gel"] + ["Private"] * 10 + [2, 537]
 
 
 class Feedback(unittest.TestCase):
+    def test_patch_joins_only_current_channel_part_and_matching_uid_and_index(self):
+        desk = Desk("eos", HOST, eos_query=3032, framing="length", patch=(17, 1))
+        desk.connection = 1
+        desk.reset_link("connected")
+        packet = encode_osc(PATCH + "list/0/21", TYPES, VALUES)
+        desk.receive(packet, HOST, 0)
+        self.assertNotIn("patch", desk.snapshot(0))
+
+        def confirm(t):
+            ping = decode_osc(desk.queries(t)[0])[0]
+            replies = desk.receive(encode_osc("/eos/out/ping", "s", ping["args"]), HOST, t + 0.1)
+            return [decode_osc(r)[0]["path"] for r in replies]
+
+        self.assertEqual(confirm(0), ["/eos/get/session", "/eos/get/version", "/eos/get/patch/17/1"])
+        for path, tags, args in [
+            (PATCH.replace("/17/", "/18/") + "list/0/21", TYPES, VALUES),
+            (PATCH.replace("/17/1/", "/17/0/") + "list/0/21", TYPES, VALUES),
+            (PATCH + "list/0/20", TYPES, VALUES),
+            (PATCH + "list/0/21", TYPES, VALUES[:-1] + [512]),
+            (PATCH + "list/0/21", TYPES, [-1, "invalid", *VALUES[2:]]),
+            (PATCH + "list/0/21", "f" + TYPES[1:], VALUES),
+            (PATCH + "list/8/13", TYPES[8:], VALUES[8:]),
+            (PATCH + "augment3d/beam", "isfsissfF", [-1, UID, 8, "", 4, "", "", 0, False]),
+        ]:
+            desk.receive(encode_osc(path, tags, args), HOST, 0.2)
+        self.assertEqual(desk.rejected, 9)
+        desk.receive(packet, "127.0.0.2", 0.3)
+        desk.receive(encode_osc(PATCH + "list/0/8", TYPES[:8], VALUES[:8]), HOST, 0.35)
+        self.assertNotIn("patch", desk.snapshot(0.35))
+        desk.receive(
+            encode_osc(PATCH + "augmented3d/position", "isffffffi", [-1, UID, 1, 2, 3, 4, 5, 6, 7]),
+            HOST,
+            0.36,
+        )
+        desk.receive(encode_osc(PATCH + "list/8/13", TYPES[8:], VALUES[8:]), HOST, 0.4)
+        desk.receive(
+            encode_osc(
+                PATCH + "augment3d/beam",
+                "isfsiffssfF",
+                [-1, UID, 8, "Amber", 1, 0.25, 12, "1", "Moon", 7, False],
+            ),
+            HOST,
+            0.5,
+        )
+        result = desk.snapshot(0.6)
+        self.assertNotIn("Private", json.dumps(result))
+        record = result["patch"]
+        self.assertEqual(record["position"]["orientation"], [4, 5, 6])
+        self.assertEqual(record["beam"]["shutters"], [0.25, 12])
+        self.assertEqual(record["beam"]["name"], "Moon")
+        self.assertEqual(record["partCount"], 2)
+        self.assertEqual([record[k] for k in ("start", "intensity", "end")], [513, 514, 537])
+        self.assertEqual(confirm(1), [])
+        self.assertNotIn("patch", desk.snapshot(12))
+        confirm(13)
+        self.assertNotIn("patch", desk.snapshot(13.2))
+        desk.receive(encode_osc(PATCH + "list/0/20", TYPES[:20], VALUES[:20]), HOST, 13.3)
+        desk.receive(
+            encode_osc(PATCH + "augment3d/position", "isffffffi", [-1, UID[:-1] + "9", 1, 2, 3, 4, 5, 6, 7]),
+            HOST,
+            13.4,
+        )
+        desk.receive(encode_osc(PATCH + "list/20/1", "i", [537]), HOST, 15.2)
+        record = desk.snapshot(15.2)["patch"]
+        self.assertNotIn("position", record)
+        self.assertNotIn("beam", record)
+        self.assertIsNone(record["end"])
+        desk.reset_link("retrying")
+        self.assertNotIn("patch", desk.snapshot(16))
+
     def test_eos_receipt_liveness_and_recovery(self):
         desk = Desk("eos", HOST, eos_query=5000)
         ping = desk.queries(0)[0]
@@ -253,7 +327,13 @@ class StreamTests(unittest.TestCase):
         _, desk = parse_args(args + ["--eos-tcp", "3032", "--framing", "length"])
         self.assertFalse(desk.watch_focus)
         self.assertEqual(desk.snapshot(0)["stream"]["port"], 3032)
+        _, desk = parse_args(args + ["--eos-tcp", "3032", "--framing", "length", "--patch", "5", "0"])
+        self.assertEqual(desk.snapshot(0)["stream"]["watchPatch"], {"channel": 5, "part": 0})
         for invalid in [
+            ["--listen", "8099", "--patch", "1", "1"],
+            ["--eos-tcp", "3032", "--framing", "length", "--patch", "0", "0"],
+            ["--eos-tcp", "3032", "--framing", "length", "--patch", "1", "-1"],
+            ["--eos-tcp", "3032", "--framing", "length", "--pat", "1", "1"],
             ["--listen", "8099", "--watch-focus"],
             ["--eos-tcp", "3032"],
             ["--eos-tcp", "0", "--framing", "length"],
@@ -279,7 +359,14 @@ class StreamTests(unittest.TestCase):
                 eos.listen(1)
                 eos.settimeout(4)
                 stop = threading.Event()
-                desk = Desk("eos", HOST, eos_query=eos.getsockname()[1], framing=framing, watch_focus=True)
+                desk = Desk(
+                    "eos",
+                    HOST,
+                    eos_query=eos.getsockname()[1],
+                    framing=framing,
+                    watch_focus=True,
+                    patch=(17, 1),
+                )
                 worker = threading.Thread(target=monitor_tcp, args=(desk, HOST, stop))
                 worker.start()
                 previous = None
@@ -297,18 +384,25 @@ class StreamTests(unittest.TestCase):
                             self.assertEqual(state["stream"]["state"], "connected")
                             self.assertEqual(state["rows"], [])
                             self.assertEqual(state["status"], "waiting")
+                            self.assertNotIn("patch", state)
                             if previous:
                                 self.assertNotEqual(reply, previous)
                                 peer.sendall(previous)
                             peer.sendall(reply[:3])
                             peer.sendall(reply[3:])
-                            for expected in ("/eos/get/session", "/eos/get/version", FOCUS):
+                            for expected in (
+                                "/eos/get/session",
+                                "/eos/get/version",
+                                "/eos/get/patch/17/1",
+                                FOCUS,
+                            ):
                                 request = next(messages)
                                 self.assertEqual(request["path"], expected)
                                 self.assertEqual(request["args"], [1] if expected == FOCUS else [])
                             payload = b"".join(
                                 framed(encode_osc(*data), framing)
                                 for data in [
+                                    (PATCH + "list/0/21", TYPES, VALUES),
                                     ("/eos/out/get/version", "s", ["peer"]),
                                     ("/eos/out/param/pan", "fff", [-6, -10, 10]),
                                 ]
@@ -321,6 +415,7 @@ class StreamTests(unittest.TestCase):
                                     break
                                 time.sleep(0.005)
                             self.assertEqual(state["status"], "responding")
+                            self.assertEqual(state["patch"]["label"], "House")
                             self.assertEqual(state["ignored"], generation - 1)
                             self.assertEqual(state["stream"]["failures"], generation - 1)
                             self.assertEqual([r["kind"] for r in state["rows"]], ["Parameter", "Version"])
