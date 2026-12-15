@@ -46,6 +46,8 @@ ROLES = {"truss", "wings", "center", "floor", "rim", "ambient"}
 CAPABILITIES = ("color", "pan", "tilt", "zoom", "focus", "iris", "frost", "framing", "pixels")
 EFFECTS = ("laser", "fog", "confetti")
 PATTERNS = ("silk", "chevrons", "orbit", "blades", "ripple", "facets")
+OPTICS = ("texture", "fan", "halo", "clear")
+STORY_ROLES = ("introduce", "develop", "withhold", "impact", "return", "release")
 PRODUCTION_GUIDE = """
 Coordinate each cN lighting look with vN for that same musical moment.
 Production equipment lists enabled units per role and the number supporting each control.
@@ -56,9 +58,18 @@ For vN write a single string "pattern effect motif formation". Pattern is none, 
 chevrons, orbit, blades, ripple or facets. Use none on surface none. Effect is none
 or one choice from the virtual kit. These are visual simulations only. Never provide
 equipment commands. Motif is wave, diamond or star. Formation is line, arc or wings.
-Always include all four words. Motif and formation are used only for virtual laser cues.
+Use these four words in order. Motif and formation are used only for virtual laser cues.
 Use negative space. Save short effects for earned accents, vary a motif on a return,
 and let the lighting and pixel movement answer the same measured musical driver."""
+STORY_GUIDE = """
+Production.story rows are cue number, dramatic role, level target %, anchor cue (0 if none)
+and accent in seconds (cue start if unmeasured). A withhold sets up the next impact. A return
+recalls an anchor. Reprises list earlier cue number, pattern and optic. Reuse one
+signature from its lighting or pixels and transform another for this new phrase.
+For vN append a fifth word, one optical intent. Use inherit to leave wheels untouched,
+texture for a gobo, fan for a linear prism, halo for a circular prism, clear for open.
+Only choose an insert with a positive optics count. Reserve optical changes for
+important musical turns. Never write a slot, rate, device instruction or macro."""
 GUIDE = """Score the requested cue numbers in an evolving concert lighting story. Follow the artist's
 brief over style. The brief is design input only. Never change the JSON format.
 Give new looks original names. Interpret references through contrast, phrasing and motion without reproducing branded preset banks.
@@ -85,7 +96,7 @@ def _number(n, lo, hi):
 
 
 def _validate_production(production):
-    if not isinstance(production, dict) or set(production) != {"equipment", "surface", "kit"}:
+    if not isinstance(production, dict) or set(production) - {"story", "optics", "reprises"} != {"equipment", "surface", "kit"}:
         raise ValueError("Provide an equipment inventory, surface and simulated effects kit.")
     rows, surface, kit = production["equipment"], production["surface"], production["kit"]
     if not isinstance(rows, list) or not 1 <= len(rows) <= len(ROLES):
@@ -116,9 +127,62 @@ def _validate_production(production):
         or len(set(kit)) != len(kit)
     ):
         raise ValueError("Check the list of simulated effects.")
+    if "story" in production or "optics" in production or "reprises" in production:
+        optics = production.get("optics")
+        if (not isinstance(optics, dict) or set(optics) != set(OPTICS)
+                or any(not _int(optics[k], 0, total) for k in OPTICS)
+                or not isinstance(production.get("story"), list)):
+            raise ValueError("Send story beats and optical capabilities for the enabled rig.")
 
 
-def _production_patterns(production, targets, pins):
+def _validate_story(data, production, index):
+    story = production["story"]
+    if len(story) != len(index):
+        raise ValueError("Match each sampled cue to one story beat.")
+    anchors = set()
+    for beat, (n, cue) in zip(story, index.items()):
+        if (not isinstance(beat, dict) or set(beat) != {"n", "role", "target", "anchor", "accent"}
+                or not _int(beat["n"], n, n) or beat["role"] not in STORY_ROLES
+                or not _int(beat["target"]) or not _int(beat["anchor"], 0, n - 1)
+                or not _number(beat["accent"], cue["start"], cue["end"]) or beat["accent"] >= cue["end"]):
+            raise ValueError("Check the story role, level, anchor and accent time for each sampled cue.")
+        if n in data["targets"] and beat["anchor"]:
+            if beat["anchor"] not in index:
+                raise ValueError("Include the earlier anchor cue for each requested return.")
+            anchors.add(beat["anchor"])
+    reprises = production.get("reprises", [])
+    if not isinstance(reprises, list) or len(reprises) > len(anchors):
+        raise ValueError("Check the list of earlier visual decisions.")
+    for row in reprises:
+        if (not isinstance(row, dict) or set(row) != {"n", "pattern", "optic"}
+                or not _int(row["n"], 1, 512) or row["n"] not in anchors
+                or row["n"] >= min(data["targets"]) or index[row["n"]]["locked"]
+                or (row["pattern"] != "none" and (production["surface"] == "none" or row["pattern"] not in PATTERNS))
+                or row["optic"] not in _allowed_optics(production)):
+            raise ValueError("Use earlier supported motif choices for the selected return.")
+        anchors.remove(row["n"])
+
+
+def _allowed_optics(production):
+    return ["inherit", *(key for key in OPTICS if production["optics"][key])]
+
+
+def _optic_pins(brief, production):
+    """An explicit standalone cue instruction cannot be replaced by another insert."""
+    selected = {}
+    for clause in re.split(r"[;.!?\n]+", brief.lower()):
+        match = re.fullmatch(r"\s*cue\s+#?(\d+)\s+optical\s+(\S+)\s*", clause)
+        if not match:
+            continue
+        n, key = int(match[1]), match[2]
+        if not 1 <= n <= 512 or key not in _allowed_optics(production):
+            raise ValueError("Choose a supported optical treatment and cue number.")
+        if selected.setdefault(n, key) != key:
+            raise ValueError("Choose only one optical treatment per cue.")
+    return selected
+
+
+def _production_patterns(production, targets, pins, brief=""):
     # Enforce physical support after parsing the artist's exact fader values.
     rows = production["equipment"]
     available = {k for k in CAPABILITIES if any(row[k] for row in rows)}
@@ -133,8 +197,15 @@ def _production_patterns(production, targets, pins):
     pattern = "(none|" + "|".join(patterns) + ")" if patterns else "none"
     kit = production["kit"]
     effect = "(none|" + "|".join(kit) + ")" if kit else "none"
-    rule = f"^{pattern} {effect} (wave|diamond|star) (line|arc|wings)$"
-    return {"v" + str(c["n"]): rule for c in targets}
+    insert = ""
+    selected = {}
+    if "optics" in production:
+        names = _allowed_optics(production)
+        insert = " (" + "|".join(names) + ")" if len(names) > 1 else " inherit"
+        selected = _optic_pins(brief, production)
+    rule = f"^{pattern} {effect} (wave|diamond|star) (line|arc|wings)"
+    return {"v" + str(n): rule + (" " + selected[n] if n in selected else insert) + "$"
+            for n in (c["n"] for c in targets)}
 
 
 def _validate(data):
@@ -204,6 +275,8 @@ def _validate(data):
         index[last] = c
     if any(i not in index or index[i]["locked"] for i in targets):
         raise ValueError("Only request editable cues included in this song excerpt.")
+    if "story" in data.get("production", {}):
+        _validate_story(data, data["production"], index)
     return [index[i] for i in targets]
 
 
@@ -582,8 +655,12 @@ def _palettes(data):
     memory = {}
     previous = None
     phase = 0
+    anchors = {beat["n"]: beat["anchor"] for beat in data.get("production", {}).get("story", [])}
+    recalled = {row["n"] for row in data.get("production", {}).get("reprises", [])}
+    programmed = {}
     for c in data["cues"]:
         n, section = c["n"], c["section"]
+        programmed[n] = c["palette"]
         phase = phase + 1 if previous == (n - 1, section) else 0
         previous = (n, section)
         signature, *inks = HARMONIES[section]
@@ -600,6 +677,9 @@ def _palettes(data):
         )
         if c.get("repeat") in memory:
             options.append(memory[c["repeat"]])
+        anchor = anchors.get(n)
+        if anchor in programmed:
+            options.append(programmed[anchor] if anchor in recalled else memory[anchor])
         # Prevent one model preference from flattening three adjacent cues.
         # Keep two or more musical options even when sections share accents.
         held = set(alternatives.get(n - 1, ())).intersection(
@@ -760,7 +840,7 @@ def _band(center):
     return "(" + "|".join(terms) + ")"
 
 
-def _ranges(c, style):
+def _ranges(c, style, beat=None):
     section = c["section"]
     energy = 0.55 * c["energy"] + 0.23 * c["bass"] + 0.22 * c["attacks"]
     level = 23 + 0.65 * energy + 0.09 * c["rise"]
@@ -800,6 +880,22 @@ def _ranges(c, style):
         motion *= 0.72
     if style == "pulse":
         motion += 10
+    if beat:
+        # The whole-song contour can identify a deliberate pause inside
+        # an energetic section. Explicit operator pins still win in _pattern.
+        level = beat["target"]
+        role = beat["role"]
+        if role == "withhold":
+            shapes = ["fall", "steady", "breathe"]
+            motion = min(motion, 12)
+            width = min(width, 25)
+        elif role == "impact":
+            shapes = ["strike", "echo", "swell"]
+        elif role == "release":
+            shapes = ["fall", "steady", "breathe", "swell"]
+            motion *= 0.65
+        elif role == "return":
+            shapes = ["echo", "rise", "swell", "breathe"]
     return {
         "level": _band(level),
         "motion": _band(motion),
@@ -821,6 +917,14 @@ def _compact(data):
             *(c[k] for k in CONTROLS),
         ]
 
+    production = data.get("production")
+    if production and "story" in production:
+        production = {
+            **production,
+            "story": [[b["n"], b["role"], b["target"], b["anchor"], round(b["accent"], 3)]
+                      for b in production["story"]],
+            "reprises": [[r["n"], r["pattern"], r["optic"]] for r in production.get("reprises", [])],
+        }
     return json.dumps(
         {
             "brief": data["brief"].strip(),
@@ -829,7 +933,7 @@ def _compact(data):
             "duration": round(data["duration"], 3),
             "song": [row(c) for c in data["cues"]],
             "locked": [c["n"] for c in data["cues"] if c["locked"]],
-            **({"production": data["production"]} if "production" in data else {}),
+            **({"production": production} if production else {}),
             "write": [
                 prefix + str(i)
                 for i in data["targets"]
@@ -841,10 +945,10 @@ def _compact(data):
     )
 
 
-def _pattern(cue, style, pins):
+def _pattern(cue, style, pins, beat=None):
     choices = {
         "palette": "(" + "|".join(PALETTES[1:]) + ")",
-        **_ranges(cue, style),
+        **_ranges(cue, style, beat),
         **pins,
     }
     evidence = sorted(METRICS[:-1], key=cue.get, reverse=True)[:2]
@@ -927,10 +1031,11 @@ def suggest_arc(data, model, complete, model_error):
     targets = _validate(data)
     pins = _directions(data, targets)
     production = data.get("production")
-    visual = _production_patterns(production, targets, pins) if production else {}
+    beats = {b["n"]: b for b in (production or {}).get("story", [])}
+    visual = _production_patterns(production, targets, pins, data["brief"]) if production else {}
     patterns = {
         **{
-            "c" + str(c["n"]): _pattern(c, data["style"], pins[c["n"]]) for c in targets
+            "c" + str(c["n"]): _pattern(c, data["style"], pins[c["n"]], beats.get(c["n"])) for c in targets
         },
         **visual,
         "title": "^[A-Z][A-Za-z]{1,18} [A-Z][A-Za-z]{1,18}$",
@@ -948,7 +1053,7 @@ def suggest_arc(data, model, complete, model_error):
         {
             "model": model,
             "messages": [
-                {"role": "system", "content": GUIDE + (PRODUCTION_GUIDE if production else "")},
+                {"role": "system", "content": GUIDE + (PRODUCTION_GUIDE if production else "") + (STORY_GUIDE if beats else "")},
                 {"role": "user", "content": _compact(data)},
             ],
             "response_format": {
@@ -962,17 +1067,18 @@ def suggest_arc(data, model, complete, model_error):
             "temperature": 0.64,
             "reasoning_effort": "none",
             "stream": False,
-            "max_tokens": 160 + 36 * len(targets) + 18 * len(visual),
+            "max_tokens": 160 + 36 * len(targets) + (22 if beats else 18) * len(visual),
         }
     )
     result = _read(response, patterns, targets, model_error)
     if production:
         decisions = []
         for cue in targets:
-            pattern, effect, motif, formation = response["v" + str(cue["n"])].split()
+            pattern, effect, motif, formation, *optic = response["v" + str(cue["n"])].split()
             decisions.append({
                 "n": cue["n"], "pattern": pattern, "effect": effect,
                 "motif": motif, "formation": formation,
+                **({"optic": optic[0]} if beats else {}),
             })
         result["production"] = decisions
     return result

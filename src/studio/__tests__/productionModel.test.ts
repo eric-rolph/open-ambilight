@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { aiArc } from '../arcPlan';
+import { aiArc, arcContext } from '../arcPlan';
 import { arcFallback } from '../arcMusic';
 import { inventory } from '../equipment';
 import { localRequest } from '../directorRequest';
@@ -78,5 +78,97 @@ describe('Joint AI production choices', () => {
     expect(() => blank.read({ production: [] }, [0])).toThrow();
     blank.read({ production: [{ ...v, pattern: 'none', effect: 'none' }] }, [0]);
     expect(blank.choices.get(0)?.pattern).toBeUndefined();
+  });
+
+  it('carries a verified motif across 16-cue pages and bounds long-song context', async () => {
+    const show = createShow('four');
+    show.fixtures = [wall];
+    show.duration = 512;
+    show.cues = Array.from({ length: 512 }, (_, i) => ({
+      ...show.cues[0],
+      id: 'q' + i,
+      time: i,
+      name: 'Cue ' + i,
+    }));
+    const story = show.cues.map((_, i) => ({
+      role: i === 399 ? 'return' : 'develop',
+      target: 64,
+      ...(i === 399 ? { anchor: 13 } : {}),
+      accent: i + 0.423,
+      reason: 'private observation',
+    }));
+    const batch = productionBatch(rig, 'matrix', ['fog'], { story, optics: {} });
+    const targets = [...Array.from({ length: 16 }, (_, i) => i), 399];
+    const request = vi.mocked(localRequest);
+    request.mockClear();
+    for (const ids of [targets.slice(0, 16), targets.slice(16)])
+      request.mockResolvedValueOnce({
+        title: 'Northern shore',
+        story: 'Recall the blue motif.',
+        looks: ids.map((i) => ({
+          n: i + 1,
+          ...neutralArc(),
+          palette: 'glacier',
+          level: 68,
+          shape: 'echo',
+          reason: 'Echo.',
+        })),
+        production: ids.map((i) => ({ ...v, n: i + 1, optic: 'inherit' })),
+      });
+    await aiArc(
+      show,
+      arcFallback(show),
+      targets,
+      'tide',
+      'Bring back the opening motif.',
+      new AbortController().signal,
+      () => {},
+      batch,
+    );
+    expect(request).toHaveBeenCalledTimes(2);
+    const data = request.mock.calls[1][1] as {
+      production: { story: unknown[]; reprises: unknown[] };
+      cues: { n: number; palette: string }[];
+    };
+    expect(data.production.story).toHaveLength(48);
+    expect(data.production.story).toContainEqual({
+      n: 400,
+      role: 'return',
+      anchor: 14,
+      target: 64,
+      accent: 399.423,
+    });
+    expect(data.production.reprises).toEqual([{ n: 14, pattern: 'orbit', optic: 'inherit' }]);
+    expect(data.cues.find((c) => c.n === 14)?.palette).toBe('glacier');
+    expect(JSON.stringify(data)).not.toContain('private observation');
+    expect(JSON.stringify(data).length).toBeLessThan(30000);
+    expect(batch.choices.size).toBe(17);
+  });
+
+  it('refuses unsupported and malformed optical intent pages without leaking partial choices', () => {
+    const story = [0, 1].map(() => ({ role: 'develop', target: 64, accent: 0 }));
+    for (const bad of ['fan', 'halo', 'macro1', '1@reverse30', null, {}, [], true, '__proto__']) {
+      const batch = productionBatch(rig, 'matrix', ['fog'], { story, optics: {} });
+      expect(() =>
+        batch.read(
+          {
+            production: [
+              { ...v, optic: 'inherit' },
+              { ...v, n: 2, optic: bad },
+            ],
+          },
+          [0, 1],
+        ),
+      ).toThrow();
+      expect(batch.choices.size).toBe(0);
+    }
+    expect(() => productionBatch(rig, 'matrix', [], { story, optics: { fan: 1 } })).toThrow();
+    const show = createShow('four');
+    const batch = productionBatch(rig, 'matrix', ['fog'], { story, optics: {} });
+    expect(() => batch.contextFor(arcContext(show, arcFallback(show), [0]), [0])).toThrow();
+    expect(() => batch.read({ production: [v] }, [0])).toThrow();
+    expect(() =>
+      productionBatch(rig, 'matrix', ['fog']).read({ production: [{ ...v, optic: 'fan' }] }, [0]),
+    ).toThrow();
   });
 });

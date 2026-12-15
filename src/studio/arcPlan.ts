@@ -242,7 +242,7 @@ export function arcRows(s: Show, meters: ArcEvidence[], ids: number[]) {
     };
   });
 }
-export function arcContext(s: Show, meters: ArcEvidence[], target: number[]) {
+export function arcContext(s: Show, meters: ArcEvidence[], target: number[], anchors: number[] = []) {
   const order = new Set<number>(target);
   const add = (i: number) => {
     if (order.size < 48 && i >= 0 && i < s.cues.length) order.add(i);
@@ -251,6 +251,8 @@ export function arcContext(s: Show, meters: ArcEvidence[], target: number[]) {
   add(s.cues.length - 1);
   add(target[0] - 1);
   add(target.at(-1)! + 1);
+  // Keep the actual source look in view even on long songs and sparse edits.
+  for (const i of anchors) add(i);
   const parts = s.cues.map(sectionOf);
   for (const role of [
     'peaks',
@@ -322,7 +324,12 @@ export async function aiArc(
   brief: string,
   signal: AbortSignal,
   progress: (n: number, m: number) => void,
-  production?: { context: object; read: (response: unknown, ids: number[]) => void },
+  production?: {
+    context: object;
+    anchors?: (ids: number[]) => number[];
+    contextFor?: (cues: ReturnType<typeof arcRows>, targets: number[]) => object;
+    read: (response: unknown, ids: number[]) => void;
+  },
 ): Promise<ArcResult> {
   const targets = [...new Set(ids)].sort((a, b) => a - b).filter((i) => !s.cues[i].arc?.locked);
   if (!targets.length) throw Error('Choose at least one unlocked cue.');
@@ -335,16 +342,17 @@ export async function aiArc(
     signal.throwIfAborted();
     progress(i / 16 + 1, Math.ceil(targets.length / 16));
     const current = targets.slice(i, i + 16);
+    const rows = arcContext(show, meters, current, production?.anchors?.(current));
     const result = await localRequest(
       'direct',
       {
         task: 'arc',
-        ...(production ? { production: production.context } : {}),
+        ...(production ? { production: production.contextFor?.(rows, current) ?? production.context } : {}),
         style,
         brief: direction,
         bpm: s.bpm,
         duration: s.duration,
-        cues: arcContext(show, meters, current),
+        cues: rows,
         ...(s.cues.length > 48 ? { sections: s.cues.map(sectionOf) } : {}),
         targets: current.map((n) => n + 1),
       },
