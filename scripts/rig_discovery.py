@@ -799,7 +799,8 @@ def rpt_response(data, broker_cid, device_cid, device, endpoint, seq, cmd):
     return decode_get(int.from_bytes(cmd[21:23], "big"), cmd[24:-2], payload)
 
 
-def inspect_device(sock, end, cid, uid, broker, row, args, result):
+def rpt_reader(sock, end, cid, uid, broker, row):
+    """Create read-only endpoint queries sharing one transaction budget per broker session."""
     device_cid = bytes.fromhex(row["cid"])
     device = parse_uid(row["uid"])
     seq = 0
@@ -832,6 +833,12 @@ def inspect_device(sock, end, cid, uid, broker, row, args, result):
 
         return get
 
+    return query
+
+
+def inspect_device(sock, end, cid, uid, broker, row, args, result):
+    device = parse_uid(row["uid"])
+    query = rpt_reader(sock, end, cid, uid, broker, row)
     try:
         root = query(0, device)
         sensor_first = getattr(args, "sensor_first", 0)

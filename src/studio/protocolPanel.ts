@@ -9,6 +9,7 @@ import { download, esc, icon, btn } from './ui';
 import { checkClocks, cueMidi, inspectInventory, mvrAddresses } from './protocolCheck';
 import { isLauncher } from './audio';
 import { mountRdmDraft } from './rdmDraftPanel';
+import { sensorTools, wireSensor } from './rdmWatchPanel';
 import practiceInventory from './practiceInventory.json';
 
 const docs = 'https://github.com/eric-rolph/open-ambilight/blob/main/docs/';
@@ -27,6 +28,7 @@ export function protocolTools(show: Show, plan?: RoutePlan) {
   <div class="cv-actions">
     ${btn('routes', 'Cable', 'Universe routing', 'Universe routing', 'box')}
     ${action('inventory', 'Inspect inventory')}
+    <button type="button" class="box" id="cv-watch" aria-controls="rdm-scope" aria-expanded="false">Sensor watch</button>
     ${action('qualification', 'Equipment check · CSV')}
     ${action('evidence', 'Review completed CSV')}
     ${action('rehearse', 'Test clocks &amp; cues')}
@@ -35,6 +37,7 @@ export function protocolTools(show: Show, plan?: RoutePlan) {
   <small>${plan ? plan.routes.length + ' reviewed routes · Compare reported addresses and footprints' : 'No reviewed routes · Choose a plan to match Art-Net addresses'} · <a href="${docs}rig-discovery.md" target="_blank" rel="noopener">Get device reports ↗</a></small>
   <small>Compare documented observations with the current patch and routes. No equipment approval or output changes. <a href="${docs}equipment-qualification.md" target="_blank" rel="noopener">Recording guide ↗</a></small>
   <input type="file" hidden id="cv-infile" accept=".json,.mvr">
+  ${sensorTools(docs)}
   <details><summary>Show control · ${show.cues.length} cues · ${atCode(clock, 0)} · ${rateName(clock.rate)} fps</summary>
     <div class="cv-actions">
       <label>MSC device <input type="number" id="cv-device" min="0" max="111" value="0"></label>
@@ -58,6 +61,7 @@ export function protocolTools(show: Show, plan?: RoutePlan) {
 
 export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
   wireSession(area, show);
+  wireSensor(area);
   const el = (key: string) => area.querySelector<HTMLInputElement>('#cv-' + key)!;
   const output = el('results');
   let generation = 0;

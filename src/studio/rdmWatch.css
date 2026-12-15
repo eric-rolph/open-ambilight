@@ -1,0 +1,11 @@
+#dialog.cv-dialog {
+  & #cv-watch[aria-expanded=true] {color:#91f2e3; border-color:#7de0ce;}
+  & #rdm-scope {border-top:var(--cv-border);padding-top:10px;margin-top:10px;}
+  & #rdm-scope button[hidden] {display:none;}
+  & #rw-state {font-size:12px;color:#c4b1ff;}
+  & #rw-state.rw-warning {color:#ffcf99;}
+  & #rw-graph:not(:empty) {margin-top:6px;}
+  & #rw-graph figure {margin:8px 0 5px;}
+  & #rw-graph figcaption {gap:6px;text-align:center;}
+  & .rw-events {max-height:120px;overflow:auto;}
+}

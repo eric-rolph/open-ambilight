@@ -162,6 +162,17 @@ const units = [
   'IRE',
   'B',
 ];
+export function sensorMeasure(unitCode: number, code: number) {
+  const power = [0, 1, 2, 3, 6, 9, 12, 15, 18, 21, 24];
+  const exponent = code <= 10 ? -power[code] : code >= 17 ? power[code - 16] : undefined;
+  const unit = units[unitCode] ?? 'unit ' + unitCode;
+  return (value: unknown) => {
+    if (!integer(value, -32768, 32767)) throw Error('Invalid RDM value.');
+    const amount =
+      exponent === undefined ? value + ' (prefix ' + code + ')' : Number(value + 'e' + exponent);
+    return (amount + ' ' + unit).trim();
+  };
+}
 function readingLines(row: Record<string, unknown>, lines: Line[]) {
   const readings = rows(row.readings ?? [], 8);
   const seen = new Set<number>();
@@ -186,16 +197,7 @@ function readingLines(row: Record<string, unknown>, lines: Line[]) {
     )
       throw Error('Invalid RDM normal range.');
     const outside = (low !== null && s.value < Number(low)) || (high !== null && s.value > Number(high));
-    const power = [0, 1, 2, 3, 6, 9, 12, 15, 18, 21, 24];
-    const code = s.prefix;
-    const exponent = code <= 10 ? -power[code] : code >= 17 ? power[code - 16] : undefined;
-    const unit = units[s.unit] ?? 'unit ' + s.unit;
-    function measure(value: unknown) {
-      if (!integer(value, -32768, 32767)) throw Error('Invalid RDM value.');
-      const amount =
-        exponent === undefined ? value + ' (prefix ' + code + ')' : Number(value + 'e' + exponent);
-      return (amount + ' ' + unit).trim();
-    }
+    const measure = sensorMeasure(s.unit, s.prefix);
     const details = [measure(s.value)];
     if (low !== null) details.push('Normal min ' + measure(low));
     if (high !== null) details.push('Normal max ' + measure(high));

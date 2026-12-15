@@ -50,7 +50,7 @@ python scripts/rig_discovery.py rdm --interface 192.0.2.10/24 --node 192.0.2.20 
 
 Add `--mode-details` to an identity request for the firmware label and active DMX personality description. Check the returned mode name alongside the Studio mode. The reader flags a difference between the personality footprint and DEVICE_INFO. Names alone cannot establish equivalence.
 
-Add `--sensor-limit 2` for the first two reported sensors per requested device. The limit is 0–8, default 0. Start with one responder. Each sensor adds two sequential GETs. The reader pairs SENSOR_DEFINITION with SENSOR_VALUE by number. JSON retains the raw signed values, units, SI prefix, available extrema and recorded value, and UTC collection time. Studio converts the scale and flags values outside device-reported normal limits. Missing limits remain unknown. These are historical samples, with no ongoing monitoring or automatic action.
+Add `--sensor-limit 2` for the first two reported sensors per requested device. The limit is 0–8, default 0. Start with one responder. Each sensor adds two sequential GETs. The reader pairs SENSOR_DEFINITION with SENSOR_VALUE by number. JSON retains the raw signed values, units, SI prefix, available extrema and recorded value, and UTC collection time. Studio converts the scale and flags values outside device-reported normal limits. Missing limits remain unknown. For repeated observations use [Sensor watch](#sensor-watch).
 
 ```powershell
 python scripts/rig_discovery.py rdm --interface 192.0.2.10/24 --node 192.0.2.20 --universe 0 --controller-uid $ControllerUid --limit 1 --mode-details --sensor-limit 2 --output sample.json
@@ -89,6 +89,30 @@ python scripts/rig_discovery.py clients --interface 192.0.2.10/24 --node 192.0.2
 This reader supports E1.33 v1, one complete message per TCP block, full headers, a static controller UID and an RPT-only list. TCP fragmentation is supported. It rejects redirects and unsupported lists. It implements no EPT, TLS, LLRP recovery, dynamic UID allocation or persistent connection. Broker replies are unauthenticated. Check endpoint and scope independently. Treat labels, network addresses and identifiers as venue data when sharing a report.
 
 See [ESTA's endpoint model](https://tsp.esta.org/tsp/documents/docs/ANSI%20E1.37-7%20-%202019.pdf#page=18), [ETC's RDMnet controller guide](https://etclabs.github.io/RDMnetDocs/head/using_controller.html) and the [published RPT GET example](https://github.com/ETCLabs/RDMnet/blob/main/tests/data/messages/rdm_get_command.data.txt).
+
+## Sensor watch
+
+In **Protocols → Sensor watch → Try example**, inspect a simulated LED engine rising above its reported 70 °C limit. Two lost replies break the graph. A recovery marks the next actual value. **Save copy** preserves the source trace, including failures. The graph shows the reported value at each successful poll. It does not predict temperatures or operate equipment.
+
+The [local recorder](../scripts/rdm_watch.py) writes a new JSON Lines file with one header, one line per attempt, and a final state. The offline example makes no network calls.
+
+```powershell
+python scripts/rdm_watch.py demo --output example.jsonl
+```
+
+Select **Open trace** for a static review on any supported browser. In a browser with a [local file picker](https://developer.mozilla.org/en-US/docs/Web/API/Window/showOpenFilePicker), choose **Follow local file** and select a growing recorder file. Studio reads it approximately once a second while the panel is open. No file is uploaded. Browser throttling or a sleeping computer can delay updates. A red dashed mark indicates a missed read. Amber marks indicate out-of-range readings. Stale means no new record arrived within the configured interval plus ten seconds. An incomplete final line is ignored while following. Replacing a trace with a different file stops review. **Stop following** stops only the display. Use Ctrl+C in the recorder terminal to end collection early.
+
+For an approved bench, first review a discovery report and confirm the selected fixture, sensor index, controller identifiers, interface and gateway or broker with the operator. Use an isolated network with ordinary lighting only. Leave specialist equipment disconnected. These examples use documentation addresses. Use the Art-Net port address on the gateway, or the physical endpoint and downstream UID on RDMnet.
+
+```powershell
+python scripts/rdm_watch.py artnet --interface 192.0.2.10/24 --node 192.0.2.20 --universe 0 --controller-uid $ControllerUid --uid $FixtureUid --sensor 0 --samples 12 --interval 15 --output art.jsonl
+python scripts/rdm_watch.py rpt --interface 192.0.2.10/24 --node 192.0.2.21 --port 8888 --scope default --cid $ControllerCid --controller-uid $ControllerUid --device-uid $DeviceUid --endpoint 5 --uid $FixtureUid --sensor 0 --samples 12 --interval 15 --output rpt.jsonl
+```
+
+- For an RPT lighting fixture's own sensor omit `--endpoint` and use its UID for both device and fixture. Each RPT attempt uses a new short session and client list. For downstream requests the recorder also checks physical endpoint membership. ArtRdm uses only the named unicast gateway and requires UDP 6454 on the selected adapter.
+- The recorder queries one sensor on one fixture, checking DEVICE_INFO and SENSOR_DEFINITION on every read. It pins device information, sensor definition and, for RPT, broker and client identities on first observation. A changed identity or definition stops recording. A timeout produces a gap. A subsequent read can recover. The recorder sends no SETs. Identities and readings remain self-reported. See [ETC's controller guide](https://etclabs.github.io/RDMnetDocs/head/using_controller.html) and [E1.20 identifiers](https://github.com/ETCLabs/RDM/blob/main/include/rdm/defs.h#L106).
+- Choose 1–360 attempts. The pause between attempts is 5–300 seconds for ArtRdm or 15–300 for RPT. The default is twelve attempts, fifteen seconds apart plus response times. A missed reply or early stop yields exit status 1 with a reviewable record. Out-of-range values are valid measurements. Keep the file private because it includes network and equipment identifiers.
+- Tests use loopback UDP and TCP responders, with deliberate loss, definition changes and a changed broker identity. The Chrome test uses a browser-local test file to exercise refresh, stale data and file replacement. This is bounded polling for maintenance and rehearsal. Continuous venue telemetry, real broker load, physical sensor accuracy and response latency are unqualified.
 
 ## Verification boundary
 

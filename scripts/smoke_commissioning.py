@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright, expect
 
@@ -57,6 +58,55 @@ def check(page, local):
         for name in ("#cv-content", "#dialog"):
             assert q(name).evaluate("e=>e.scrollWidth<=e.clientWidth+1"),(width,name)
 
+    q("#cv-watch").click()
+    q("#rw-demo").click()
+    expect(q("#rw-graph")).to_contain_text("52.3 °C")
+    expect(q("#rw-state")).to_contain_text("Simulation")
+    with tempfile.TemporaryDirectory() as folder:
+        trace = Path(folder)/"sensor.jsonl"
+        subprocess.run([sys.executable,str(scripts/"rdm_watch.py"),"demo","--output",str(trace)],
+                       check=True,stderr=subprocess.PIPE)
+        q("#rw-file").set_input_files(str(trace))
+        expect(q("#rw-graph")).to_contain_text("2 outside reported range · 2 missed")
+        with page.expect_download() as item:
+            q("#rw-save").click()
+        assert item.value.path().read_bytes()==trace.read_bytes()
+        for width in [360,768,1440]:
+            viewport(width)
+        if args.output:
+            q("#rdm-scope").scroll_into_view_if_needed()
+            q("#dialog").screenshot(path=args.output/"sensor-watch.png")
+        # Replace only the picker in this isolated test browser. A real origin-private
+        # file handle lets us verify repeated getFile(), loss, recovery, and replacement.
+        rows=[json.loads(row) for row in trace.read_text().splitlines()]
+        if q("#rw-follow").count():
+            page.evaluate("""async rows=>{
+              const file=await (await navigator.storage.getDirectory()).getFileHandle('test.jsonl',{create:true});
+              const update=async data=>{
+                const writer=await file.createWritable();
+                await writer.write(data.map(x=>JSON.stringify(x)).join('\\n')+'\\n');
+                await writer.close();
+              };
+              const header={...rows[0],simulated:false,start:Date.now()-30000};
+              const records=[header,{...rows[1],at:header.start}];
+              window.advance=()=>{records.push({at:Date.now(),error:'Timeout'});return update(records)};
+              window.recover=()=>update([...records,{at:Date.now(),value:515}]);
+              window.replace=()=>update(rows);
+              window.showOpenFilePicker=async()=>[file];
+              await update(records);
+            }""",rows)
+            q("#rw-follow").click()
+            expect(q("#rw-state")).to_contain_text("Stale")
+            page.evaluate("window.advance()")
+            expect(q("#rw-state")).to_contain_text("Missing reading")
+            expect(q("#rw-graph")).to_contain_text("No reading")
+            page.evaluate("window.recover()")
+            expect(q("#rw-state")).to_contain_text("Following file")
+            expect(q("#rw-graph")).to_contain_text("Signal recovered")
+            page.evaluate("window.replace()")
+            expect(q("#rw-state")).to_contain_text("replaced")
+            expect(q("#rw-save")).to_be_hidden()
+    q("#cv-watch").click()
     q("#cv-infile").set_input_files({"name":"review.json","mimeType":"application/json",
                                      "buffer":json.dumps(demo()).encode()})
     q(".rdm-draft summary").click()
@@ -128,7 +178,7 @@ def check(page, local):
     else:
         expect(q("#idn-watch")).to_have_count(0)
     assert not errors and not blocked,(errors,blocked)
-    print("PASS", "local" if local else "public", "Studio RDM and RDMnet drafts, IDN capture and isolation")
+    print("PASS", "local" if local else "public", "RDM sensor watch, RDM and RDMnet drafts, IDN capture and isolation")
 
 
 with sync_playwright() as pw:
