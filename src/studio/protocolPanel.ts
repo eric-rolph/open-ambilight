@@ -1,4 +1,6 @@
 import { sequenceReview, consoleSnapshot } from './consoleReview';
+import { reviewSession, sessionFormat } from './consoleSession';
+import { sessionTools, wireSession } from './consoleSessionPanel';
 import { qualificationSheet } from './qualification';
 import { type Show } from './model';
 import { type RoutePlan } from './dmxRoutes';
@@ -36,14 +38,15 @@ export function protocolTools(show: Show, plan?: RoutePlan) {
       ${action('feedback', 'Read OSC snapshot')}
       <a href="${docs}show-control.md#sequence-comparison" target="_blank" rel="noopener">Console review guide ↗</a>
     </div>
-    <small>Download a read-only label check for the selected grandMA3 sequence. Load a local Show monitor snapshot to review Eos cue and page fader feedback. No session connection.</small>
+    <small>Download a read-only label check for the selected grandMA3 sequence. Read saved OSC snapshots from Show monitor or Console feedback. No native session connection.</small>
     <small>Inspect an ArtPoll, RDM, RDMnet or IDN-Hello report, or an MVR scene to check all DMX breaks. No patch changes.</small>
   </details>
   <div id="cv-results" aria-live="polite" hidden></div>
-  </div>`;
+  </div>${sessionTools(isLauncher(), docs)}`;
 }
 
 export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
+  wireSession(area, show);
   const el = (key: string) => area.querySelector<HTMLInputElement>('#cv-' + key)!;
   const output = el('results');
   let generation = 0;
@@ -105,8 +108,12 @@ export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
       const mvr = !desk && /\.mvr$/i.test(file.name);
       if (file.size > (mvr ? 128 : 8) * 1024 * 1024)
         throw Error('Maximum file size is 128 MiB for MVR or 8 MiB for JSON.');
+      const data = desk ? JSON.parse(await file.text()) : undefined;
+      const saved = data?.schema === sessionFormat ? reviewSession(show, data) : undefined;
       const report = desk
-        ? consoleSnapshot(show, JSON.parse(await file.text())?.osc?.desks)
+        ? saved
+          ? { ...saved, summary: 'Saved snapshot · ' + saved.summary }
+          : consoleSnapshot(show, data?.osc?.desks)
         : mvr
           ? mvrAddresses(show, new Uint8Array(await file.arrayBuffer()))
           : inspectInventory(show, await file.text(), plan);
