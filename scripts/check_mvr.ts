@@ -42,7 +42,8 @@ function run(path: string, browserTest: boolean) {
   check(moved >= 0, 'No independent fixture can move 250 mm horizontally within the venue.');
   const edited = structuredClone(fixtures);
   const direction = edited[moved].x + step <= 1 ? 1 : -1;
-  edited[moved].x += direction * step;
+  const rowCount = objects[moved].breakCount;
+  for (let row = moved; row < moved + rowCount; row++) edited[row].x += direction * step;
   const revision = reviseMvr(input, edited, venue);
   check(
     revision.bytes && revision.changes.length === 1 && revision.changes[0].position,
@@ -51,7 +52,7 @@ function run(path: string, browserTest: boolean) {
   const result = readMvrDocument(revision.bytes, venue);
   const update = positionUpdate({ ...createShow('blank'), fixtures, venue }, result);
   check(
-    update.matched === fixtures.length && update.changed === 1,
+    update.matched === fixtures.length && update.changed === rowCount,
     'XYZ update did not match the original plot.',
   );
   check(
@@ -100,7 +101,7 @@ function run(path: string, browserTest: boolean) {
     }
     check(isDeepStrictEqual(before.parent, after.parent), 'Parent transform changed' + where);
     for (const [axis, value] of before.world.entries()) {
-      const expected = value + (i === moved && axis === 9 ? direction * 250 : 0);
+      const expected = value + (before.node === objects[moved].node && axis === 9 ? direction * 250 : 0);
       check(Math.abs(expected - after.world[axis]) <= 1e-6, 'Unexpected mount or position change' + where);
     }
   }
@@ -125,14 +126,15 @@ function run(path: string, browserTest: boolean) {
   if (browserTest) {
     check(!process.stdout.isTTY, 'Use --browser-test only with the local test harness.');
     check(!scenery.issues.length && scenery.items.length > 0, 'Choose a plot with supported GLB scenery.');
-    process.stdout.write(JSON.stringify([fixtures.length, scenery.items.length]) + '\n');
+    process.stdout.write(JSON.stringify([fixtures.length, scenery.items.length, rowCount]) + '\n');
     process.stdout.write(revision.bytes);
     return;
   }
   console.log(
     JSON.stringify(
       {
-        fixtures: fixtures.length,
+        fixtures: source.fixtureCount,
+        patchRows: fixtures.length,
         profiles: revision.profiles,
         modes: revision.modes,
         universes: patch.universes.length,
@@ -148,7 +150,7 @@ function run(path: string, browserTest: boolean) {
         horizontalDeltaMm: direction * 250,
         matchedUuids: update.matched,
         updatedPositions: update.changed,
-        unchangedPositions: fixtures.length - 1,
+        unchangedPositions: fixtures.length - rowCount,
         unchangedMounts: fixtures.length,
         unchangedAddresses: fixtures.length,
         unchangedPlotNumbers: fixtures.length,

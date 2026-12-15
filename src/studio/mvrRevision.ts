@@ -20,6 +20,7 @@ type PlotEdit = {
   uuid: string;
   name?: string;
   address?: { universe: number; channel: number };
+  addresses?: { break: number; universe: number; channel: number }[];
   worldPositionMm?: number[];
   worldBasis?: number[];
 };
@@ -98,10 +99,13 @@ export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) 
   const modes = new Set<string>();
   const originalNames = new Set<string>();
   if (!doc) throw Error('Missing scene document.');
-  source.objects.forEach(({ node, world, parent }, i) => {
+  // A multi-break fixture has several independently addressed Studio rows but
+  // exactly one source node, mount, name and UUID. Write that shared data once.
+  let shared: { name: string; change: MvrChange; delta: PlotEdit; goal?: number[] };
+  source.objects.forEach(({ node, world, parent, address: addr, breakIndex, breakCount }, i) => {
     const uuid = node.getAttribute('uuid') || '';
     const before = source.fixtures[i];
-    const f = edits.get(uuid.toLowerCase());
+    const f = edits.get(before.id.toLowerCase());
     if (!f || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(uuid) || !/[1-9a-f]/i.test(uuid))
       throw Error('Cannot match the UUID for ' + before.name + '. Choose the original MVR for this rig.');
     if (!sameMode(before, f))
@@ -119,26 +123,34 @@ export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) 
       );
     const spec = direct(node, 'GDTFSpec')?.textContent?.trim();
     if (!spec || !f.personality) throw Error(before.name + ' · Choose a plot with embedded GDTF profiles.');
-    modes.add(JSON.stringify([spec, f.personality.mode]));
+    modes.add(JSON.stringify([spec, direct(node, 'GDTFMode')?.textContent?.trim()]));
     originalNames.add(spec);
-    const change: MvrChange = { number: before.mvr?.fixtureId || String(i + 1), name: before.name };
-    const delta: PlotEdit = { uuid };
-    if (before.name !== f.name) {
+    if (!breakIndex)
+      shared = {
+        name: f.name,
+        change: { number: before.mvr?.fixtureId || String(i + 1), name: before.name },
+        delta: { uuid },
+      };
+    const { change, delta } = shared;
+    if (!breakIndex && before.name !== f.name) {
       if (/[\ud800-\udfff\ufffe\uffff]/u.test(f.name)) throw Error('Choose a valid XML fixture name.');
       node.setAttribute('name', f.name);
       change.rename = f.name;
       delta.name = f.name;
     }
     if (address(before) !== address(f)) {
-      const list = direct(node, 'Addresses');
-      const addr = list && direct(list, 'Address');
-      if (!addr || addr.getElementsByTagName('*').length)
-        throw Error(before.name + ' · Expected one simple DMX address.');
       addr.textContent = addr.textContent?.includes('.')
         ? address(f)
         : String((f.dmxUniverse - 1) * 512 + f.dmxChannel);
-      change.patch = address(before) + ' → ' + address(f);
-      delta.address = { universe: f.dmxUniverse, channel: f.dmxChannel };
+      const line = address(before) + ' → ' + address(f);
+      const patch = { universe: f.dmxUniverse, channel: f.dmxChannel };
+      if (breakCount > 1) {
+        change.patch = [change.patch, 'MVR break ' + breakIndex + ' · ' + line].filter(Boolean).join(' / ');
+        (delta.addresses ??= []).push({ break: breakIndex, ...patch });
+      } else {
+        change.patch = line;
+        delta.address = patch;
+      }
     }
     const moved = position(f, venue, source.floor);
     const rotated = f.rotation !== before.rotation;
@@ -150,7 +162,12 @@ export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) 
     const basis = linked ? rollBasis(f.rotation, linked) : planar;
     const goal = [...basis, ...moved];
     expected.push(goal);
-    if (different(goal, world)) {
+    if (!breakIndex) shared.goal = goal;
+    else if (shared.name !== f.name || different(shared.goal!, goal))
+      throw Error(
+        before.name + ' · All breaks share one source fixture. Match their names, positions and orientation.',
+      );
+    if (!breakIndex && different(goal, world)) {
       if (direct(node, 'ChildList')?.getElementsByTagName('*').length)
         throw Error(
           before.name + ' · Move the parent and its attached objects in the source design application.',
@@ -170,7 +187,7 @@ export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) 
       if (different(moved, world.slice(9))) delta.worldPositionMm = moved;
       if (different(basis, original)) delta.worldBasis = basis;
     }
-    if (change.position || change.patch || change.rename) {
+    if (breakIndex === breakCount - 1 && (change.position || change.patch || change.rename)) {
       changes.push(change);
       editsOnly.push(delta);
     }
@@ -178,11 +195,15 @@ export function reviseMvr(bytes: Uint8Array, fixtures: Fixture[], venue: Venue) 
   const summary = {
     changes,
     report: {
-      format: 'open-ambilight/plot-changes/1',
-      coordinates: 'Absolute MVR world XYZ in millimetres. Mount basis in U, V, W order. DMX universe and channel start at 1.',
+      format: editsOnly.some((edit) => edit.addresses)
+        ? 'open-ambilight/plot-changes/2'
+        : 'open-ambilight/plot-changes/1',
+      coordinates:
+        'Absolute MVR world XYZ in millimetres. Mount basis in U, V, W order. DMX universe and channel start at 1. MVR breaks start at 0.',
       edits: editsOnly,
     },
-    count: fixtures.length,
+    count: source.fixtureCount,
+    patchRows: fixtures.length,
     modes: modes.size,
     profiles: originalNames.size,
     scenery: source.root.getElementsByTagNameNS('*', 'SceneObject').length,

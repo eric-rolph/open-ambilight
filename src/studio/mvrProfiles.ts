@@ -6,6 +6,15 @@ import { validatePersonality, type Personality } from './personalities';
  * descriptions and vendor files. Read only the named GDTFs; never look
  * outside this archive or resolve a fixture name to a network resource. */
 export function mvrProfiles(bytes: Uint8Array, specs: Set<string>) {
+  const resolve = mvrProfileSets(bytes, specs);
+  return (spec: string, mode: string): Personality => {
+    const profiles = resolve(spec, mode);
+    if (profiles.length !== 1) throw Error('This mode requires all ' + profiles.length + ' DMX breaks.');
+    return profiles[0];
+  };
+}
+
+export function mvrProfileSets(bytes: Uint8Array, specs: Set<string>) {
   const wanted = new Set<string>();
   const filename = (spec: string) => (/\.gdtf$/i.test(spec) ? spec : spec + '.gdtf');
   for (const spec of specs) {
@@ -31,8 +40,8 @@ export function mvrProfiles(bytes: Uint8Array, specs: Set<string>) {
   const budget = { remaining: 32 * 1024 * 1024 };
   const countDetails = declarationBudget();
   const catalog = new Map<string, GdtfMode[] | string>();
-  const validated = new Map<GdtfMode, Personality>();
-  return (spec: string, mode: string): Personality => {
+  const validated = new Map<GdtfMode, Personality[]>();
+  return (spec: string, mode: string): Personality[] => {
     if (!spec)
       throw Error(
         mode
@@ -68,13 +77,14 @@ export function mvrProfiles(bytes: Uint8Array, specs: Set<string>) {
       );
     if (matches.length > 1) throw Error('Ambiguous GDTF mode “' + mode + '” in ' + name + '.');
     const match = matches[0];
-    if (!match.profile) throw Error(name + ' · ' + mode + ' · ' + match.error);
-    if (!validated.has(match)) {
-      validatePersonality(match.profile);
-      validated.set(match, match.profile);
+    let profiles = validated.get(match);
+    if (!profiles) {
+      profiles = match.breaks ?? (match.profile ? [match.profile] : []);
+      if (!profiles.length) throw Error(name + ' · ' + mode + ' · ' + match.error);
+      for (const profile of profiles) validatePersonality(profile);
+      validated.set(match, profiles);
     }
-    const profile = validated.get(match)!;
-    countDetails(profile.fidelity);
-    return profile;
+    for (const profile of profiles) countDetails(profile.fidelity);
+    return profiles;
   };
 }

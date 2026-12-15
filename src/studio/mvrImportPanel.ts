@@ -81,8 +81,12 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
         esc(category) + (layerCount > 1 && category !== layer ? '<small>' + esc(layer) + '</small>' : '')
       );
     };
+    const units = rig?.fixtureCount ?? rig?.fixtures.length;
+    const split = rig && units !== rig.fixtures.length;
     const rigLabel = rig
-      ? rig.fixtures.length + (rig.fixtures.length === 1 ? ' fixture' : ' fixtures')
+      ? units +
+        (units === 1 ? ' fixture' : ' fixtures') +
+        (split ? ' · ' + rig.fixtures.length + ' patch rows' : '')
       : geometryFile
         ? 'Scenery file'
         : 'Patch needs review';
@@ -179,7 +183,7 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
         } else {
           if (mode !== 'set') {
             summary.push(
-              `Replaces ${show.fixtures.length} fixtures with ${next.fixtures.length} · ${muted} disabled`,
+              `Replaces ${show.fixtures.length} ${split ? 'patch rows' : 'fixtures'} with ${next.fixtures.length} · ${muted} disabled`,
             );
             const counts = new Map<string, number>();
             for (const f of next.fixtures) {

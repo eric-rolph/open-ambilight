@@ -41,7 +41,8 @@ export function openMvrRevision(source: File | undefined, current: () => Show) {
     const { changes, bytes } = data;
     byId('mr-summary').textContent =
       data.count +
-      ' fixtures · ' +
+      (data.count === 1 ? ' fixture · ' : ' fixtures · ') +
+      (data.patchRows !== data.count ? data.patchRows + ' patch rows · ' : '') +
       data.profiles +
       ' profiles · ' +
       data.layers +

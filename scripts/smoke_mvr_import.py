@@ -13,11 +13,14 @@ from playwright.sync_api import expect, sync_playwright
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('base', nargs='?', default='http://127.0.0.1:5284/')
 parser.add_argument('--plot', '--ma-demo', type=Path, help='Authorized local MVR with GLB scenery and an independent first fixture')
+parser.add_argument('--breaks', action='store_true', help='Generate a two-break fixture for a shared mount revision')
 parser.add_argument('--capture', type=Path, help='Optional local directory for Studio screenshots')
 args = parser.parse_args()
 base = args.base.rstrip('/') + '/'
 if args.plot and urlsplit(base).hostname not in ('127.0.0.1', '::1'):
     parser.error('Local plots are restricted to a loopback preview.')
+if args.plot and args.breaks:
+    parser.error('Choose either a local plot or the generated two-break fixture.')
 if args.capture:
     args.capture.mkdir(parents=True, exist_ok=True)
 scene = 'GeneralSceneDescription.xml'
@@ -32,16 +35,19 @@ def archive(files):
 
 
 def sample(x):
-    profile = archive({'description.xml': """<GDTF DataVersion="1.2"><FixtureType Manufacturer="Studio" Name="Test">
+    extra = ('''<DMXChannel DMXBreak="2" Offset="1" Geometry="Body"><LogicalChannel Attribute="ColorAdd_R">
+        <ChannelFunction Attribute="ColorAdd_R"/></LogicalChannel></DMXChannel>''' if args.breaks else '')
+    second = '<Address break="1">7.1</Address>' if args.breaks else ''
+    profile = archive({'description.xml': f"""<GDTF DataVersion="1.2"><FixtureType Manufacturer="Studio" Name="Test">
         <Geometries><Geometry Name="Body"/></Geometries><DMXModes><DMXMode Name="Basic" Geometry="Body">
         <DMXChannels><DMXChannel Offset="1" Geometry="Body"><LogicalChannel Attribute="Dimmer">
-        <ChannelFunction Attribute="Dimmer"/></LogicalChannel></DMXChannel></DMXChannels></DMXMode>
+        <ChannelFunction Attribute="Dimmer"/></LogicalChannel></DMXChannel>{extra}</DMXChannels></DMXMode>
         </DMXModes></FixtureType></GDTF>"""})
     xml = f"""<GeneralSceneDescription verMajor="1" verMinor="6"><Scene><Layers><Layer><ChildList>
         <Fixture name="Lamp" uuid="00000000-0000-0000-0000-0000000000AD">
         <Matrix>{{1,0,0}}{{0,1,0}}{{0,0,1}}{{{x},0,4000}}</Matrix>
         <GDTFSpec>Basic.gdtf</GDTFSpec><GDTFMode>Basic</GDTFMode><FixtureID>1</FixtureID>
-        <Addresses><Address break="0">513</Address></Addresses></Fixture>
+        <Addresses>{second}<Address break="0">513</Address></Addresses></Fixture>
         <SceneObject name="Deck" uuid="a55ac248-066c-415c-bb9a-c26c704bc2cc">
         <Geometries><Geometry3D fileName="deck.glb"/></Geometries></SceneObject>
         </ChildList></Layer></Layers></Scene></GeneralSceneDescription>"""
@@ -59,14 +65,15 @@ def sample(x):
 
 def plots():
     if not args.plot:
-        return sample(0), sample(250), 1, 1
+        count = 2 if args.breaks else 1
+        return sample(0), sample(250), count, 1, count
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(['node', 'node_modules/jiti/lib/jiti-cli.mjs', 'scripts/check_mvr.ts',
                              str(args.plot.resolve()), '--browser-test'], cwd=root, stdout=subprocess.PIPE,
                             check=True, timeout=90)
     header, revised = result.stdout.split(b'\n', 1)
-    count, objects = json.loads(header)
-    return args.plot.read_bytes(), revised, count, objects
+    count, objects, moved = json.loads(header)
+    return args.plot.read_bytes(), revised, count, objects, moved
 
 
 def inspect(page):
@@ -86,7 +93,7 @@ def inspect(page):
     page.set_default_timeout(15000)
     q = page.locator
     page.goto(base+'?show=nightfall&mix=redrocks', wait_until='domcontentloaded', timeout=30000)
-    original, revision, count, objects = plots()
+    original, revision, count, objects, moved = plots()
     name = args.plot.name if args.plot else 'Study.mvr'
 
     def review(buf):
@@ -115,6 +122,8 @@ def inspect(page):
     before = save()
     review(original)
     print(q('#mi-summary').inner_text())
+    if args.breaks:
+        expect(q('#mi-body > .mi-title')).to_contain_text('1 fixture · 2 patch rows')
     expect(q('#mi-targets')).to_contain_text('Transfer rig')
     for w, h in [(320, 640), (390, 844), (768, 890), (1440, 920)]:
         page.set_viewport_size({'width': w, 'height': h})
@@ -142,24 +151,30 @@ def inspect(page):
     first = save()
     assert len(first['fixtures']) == count and len(first['set']) == objects
     assert all(not f['enabled'] for f in first['fixtures'])
+    if args.breaks:
+        assert [f['dmxUniverse'] for f in first['fixtures']] == [2, 7]
     triangles = sum(len(p['mesh']['indices'])//3 for p in first['set'])
     assert 0 < triangles <= 24000
     capture('stage')
     review(revision)
     q('[data-mi=xyz]').click()
-    expect(q('#mi-summary')).to_contain_text(f'{count} UUIDs matched · 1 position changed')
-    expect(q('#mi-fixtures small')).to_have_text('X +250 mm')
+    suffix = '' if moved == 1 else 's'
+    expect(q('#mi-summary')).to_contain_text(f'{count} UUIDs matched · {moved} position{suffix} changed')
+    expect(q('#mi-fixtures small')).to_have_text(['X +250 mm'] * moved)
     capture('xyz')
     q('#mi-apply').click()
     expect(q('#dialog')).not_to_be_visible()
     second = save()
-    x = second['fixtures'][0]['x']
-    assert abs((x-first['fixtures'][0]['x'])*first['venue']['width']-.25) < 1e-7
-    second['fixtures'][0]['x'] = first['fixtures'][0]['x']
-    assert first == second, 'Update changed more than one X coordinate'
+    for row in range(moved):
+        x = second['fixtures'][row]['x']
+        assert abs((x-first['fixtures'][row]['x'])*first['venue']['width']-.25) < 1e-7
+        second['fixtures'][row]['x'] = first['fixtures'][row]['x']
+    assert first == second, 'Update changed more than the shared mount'
     q('[data-act=files]:visible').first.click()
     q('#dialog [data-act=reviseMvr]').click()
     expect(q('#mr-changes')).to_be_enabled()
+    if args.breaks:
+        expect(q('#mr-summary')).to_contain_text('1 fixture · 2 patch rows')
     for w, h in [(320, 640), (768, 890), (1440, 920)]:
         page.set_viewport_size({'width': w, 'height': h})
         assert q('#dialog').evaluate('d=>d.scrollWidth<=d.clientWidth+1')
@@ -174,6 +189,9 @@ def inspect(page):
         q('#mr-download').click()
     with ZipFile(full.value.path()) as out, ZipFile(io.BytesIO(original)) as source:
         assert all(out.read(k) == source.read(k) for k in source.namelist() if k != scene)
+        if args.breaks:
+            assert out.read(scene).count(b'<Fixture ') == 1
+            assert b'<Address break="1">7.1</Address><Address break="0">513</Address>' in out.read(scene)
     page.keyboard.press('Escape')
     q('#undo').click()
     assert save() == first
@@ -193,7 +211,7 @@ def inspect(page):
     q('#redo').click()
     assert save() == first
     assert not errors and not writes, (errors, writes)
-    print(f'{count} matched, 1 moved 250 mm, {objects} objects, {triangles} triangles. '
+    print(f'{count} matched, {moved} rows moved 250 mm, {objects} objects, {triangles} triangles. '
           'Cancel, undo, redo, changes-only JSON, full archive, layout and network isolation passed.')
 
 

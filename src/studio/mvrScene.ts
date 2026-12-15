@@ -6,7 +6,7 @@ import { glbMesh, placeMesh, type MvrMesh } from './mvrMesh';
 import { maxTriangles, validateSet, type SetPiece } from './scenic';
 import type { Fixture, Venue } from './model';
 
-type Rig = { fixtures: Fixture[]; venue: Venue; warnings: string[] };
+type Rig = { fixtures: Fixture[]; venue: Venue; warnings: string[]; fixtureCount?: number };
 export type ObjectStudy = {
   layer: string;
   category: string;
@@ -190,7 +190,7 @@ export async function inspectMvr(bytes: Uint8Array, fallback: Venue): Promise<Mv
   };
   try {
     const d = readMvrDocument(bytes, fallback);
-    data.rig = { fixtures: d.fixtures, venue: d.venue, warnings: d.warnings };
+    data.rig = { fixtures: d.fixtures, venue: d.venue, warnings: d.warnings, fixtureCount: d.fixtureCount };
     data.origin = d.venue;
     data.floor = d.floor;
     root = d.root;

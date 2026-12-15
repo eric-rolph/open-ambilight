@@ -15,9 +15,9 @@ Each draft has its own channel map and review state. Studio does not automatical
 
 The standalone reader supports up to 32 consecutive numbered breaks per mode, starting at 1, with up to 512 slots per break. These are Studio limits. Every break must pass profile validation independently, including a usable intensity or color channel. The reader checks the full mode before offering any break. Missing, overlapping, unsupported or dependent channels can exclude that mode while other valid modes remain available. The file has a 256-break expansion budget and a 16 MiB limit for expanded split declarations.
 
-Separate break drafts exclude geometry references, linked relations, mode-dependent switches and known specialist effect identifiers. Single-break profiles retain the existing one-level reference reader. A valid draft does not establish hardware compatibility. The [MVR reader](production-exchange.md#mvr-import-checks) still requires an exact single-break profile. It never substitutes the first part of a split mode.
+Separate break drafts exclude geometry references, linked relations, mode-dependent switches and known specialist effect identifiers. Single-break profiles retain the existing one-level reference reader. A valid draft does not establish hardware compatibility. The [MVR reader](production-exchange.md#independent-dmx-breaks) accepts complete independent modes with a matching address for every break. It never substitutes the first part of a split mode.
 
-Run `npm test -- gdtfBreaks fixtureImportGuards mvrReview` to check draft numbering, independent fine offsets, 1,024 slots, rejected partial mappings, muted assignments and embedded profile matching.
+Run `npm test -- gdtfBreaks fixtureImportGuards mvrReview mvrBreaks` to check draft numbering, independent fine offsets, 1,024 slots, rejected partial mappings, muted assignments and embedded profile matching.
 
 ## Review motor direction and direct mixing
 

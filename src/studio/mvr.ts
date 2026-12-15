@@ -10,9 +10,9 @@ import { DOMParser, onWarningStopParsing, type Element } from '@xmldom/xmldom';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { v5 as uuidV5 } from 'uuid';
 import { buildPatch } from './patch';
-import { applyPersonality } from './personalities';
+import { applyPersonality, type Personality } from './personalities';
 import { directMixWheel } from './gdtfAdditive';
-import { mvrProfiles } from './mvrProfiles';
+import { mvrProfileSets } from './mvrProfiles';
 import { roles, validateRig, validMvrBasis, type Fixture, type Venue } from './model';
 
 const FILE = 'GeneralSceneDescription.xml';
@@ -322,17 +322,34 @@ function plotFields(node: Element, world: number[], sourceId: string, generated?
   if (m.fixtureId !== undefined || m.basis) return m;
 }
 
-function addressOf(node: Element, warnings: Set<string>, strict = false): [number, number] | undefined {
+// Independent Studio rows use the same ordering as the GDTF break array.
+// Accept only a complete set of MVR breaks 0..n-1. XML order is immaterial.
+function breakAddresses(node: Element, warnings: Set<string>, strict: boolean) {
   const addresses = children(child(node, 'Addresses'), 'Address');
-  if (strict) {
-    if (children(node, 'Addresses').length > 1) throw Error('Multiple address lists.');
-    if (addresses.length > 1) throw Error('Multiple DMX addresses or breaks. Use a single-break profile.');
-    const key = addresses[0]?.getAttribute('break');
-    if (key !== null && key !== undefined && !/^0+$/.test(key)) throw Error('Missing primary DMX break 0.');
+  if (!strict) {
+    if (addresses.length > 1)
+      warnings.add('Only the primary DMX address was imported for fixtures with multiple breaks.');
+    return [addresses.find((a) => (a.getAttribute('break') ?? '0') === '0') ?? addresses[0]];
   }
-  if (addresses.length > 1)
-    warnings.add('Only the primary DMX address was imported for fixtures with multiple breaks.');
-  const selected = addresses.find((a) => (a.getAttribute('break') ?? '0') === '0') ?? addresses[0];
+  if (children(node, 'Addresses').length > 1) throw Error('Multiple address lists.');
+  if (child(child(node, 'Addresses'), 'Network'))
+    warnings.add('Network addresses remain in the source plot. Configure Studio output routes separately.');
+  if (!addresses.length) throw Error('Missing DMX address. Assign an address in the source rig.');
+  if (addresses.length > 32) throw Error('Use at most 32 independent DMX breaks per fixture.');
+  const sorted: Element[] = [];
+  for (const a of addresses) {
+    const key = a.getAttribute('break') ?? '0';
+    if (!/^\d+$/.test(key) || Number(key) >= 32) throw Error('Use MVR DMX breaks 0–31.');
+    if (sorted[+key]) throw Error('Multiple DMX addresses for break ' + key + '.');
+    if (children(a).length) throw Error('Expected a simple DMX address on break ' + key + '.');
+    sorted[+key] = a;
+  }
+  if (!sorted[0]) throw Error('Missing primary DMX break 0.');
+  if (sorted.length !== addresses.length) throw Error('Use consecutive DMX breaks starting at break 0.');
+  return sorted;
+}
+
+function addressOf(selected: Element | undefined, strict: boolean): [number, number] | undefined {
   const addr = selected?.textContent?.trim();
   if (!addr || addr === '0') {
     if (strict) throw Error('Missing DMX address. Assign an address in the source rig.');
@@ -404,9 +421,16 @@ interface MvrNode {
   world: number[];
   parent: number[];
 }
+interface PatchNode extends MvrNode {
+  address: Element;
+  breakIndex: number;
+  breakCount: number;
+}
 interface MvrDocument {
   root: Element;
-  objects: MvrNode[];
+  /** One entry per Studio patch row, sharing a node for multi-break fixtures. */
+  objects: PatchNode[];
+  fixtureCount: number;
   floor: number;
   studio: boolean;
 }
@@ -474,7 +498,7 @@ function parseMvr(
   if (strict && root.getElementsByTagNameNS('*', 'Fixture').length !== objects.length)
     throw Error('Some fixtures have no valid Layer or ChildList parent. Repair the MVR hierarchy.');
   const specs = new Set(objects.map(({ node }) => content(node, 'GDTFSpec')).filter(Boolean));
-  const findMode = strict ? mvrProfiles(bytes, specs) : undefined;
+  const findMode = strict ? mvrProfileSets(bytes, specs) : undefined;
 
   // Preserve real distances. Expand the stage if foreign coordinates fall
   // outside it, rather than snapping an entire truss to the same edge.
@@ -491,7 +515,8 @@ function parseMvr(
   }
 
   const ids = new Set<string>();
-  const fixtures = objects.map(({ node, world: m }, i): Fixture => {
+  const rows: PatchNode[] = [];
+  const fixtures = objects.flatMap(({ node, world: m, parent }, i): Fixture[] => {
     const uuid = node.getAttribute('uuid') ?? '';
     const key = uuid.toLowerCase();
     if (uuid && ids.has(key)) throw new Error('Duplicate fixture UUID in the MVR scene.');
@@ -508,126 +533,169 @@ function parseMvr(
         'External fixtures are disabled. Check generic profiles and patch before enabling. GDTFs and meshes are omitted.',
       );
     const extra = saved ?? generic(node, uuid || uuidV5('import/' + i, NS));
-    let address: [number, number] | undefined;
+    let addresses: Element[] = [];
+    let profiles: Personality[] | undefined;
     try {
-      address = addressOf(node, warnings, strict);
-      if (
-        address &&
-        (!Number.isInteger(address[0]) ||
-          address[0] < 1 ||
-          address[0] > 32768 ||
-          address[1] < 1 ||
-          address[1] > 512)
-      )
-        throw Error('DMX address ' + address.join('.') + ' exceeds the patch range.');
+      addresses = breakAddresses(node, warnings, strict);
     } catch (error) {
-      if (!strict) throw error;
-      issue(label, error instanceof Error ? error.message : 'Invalid address.');
-      address = undefined;
+      issue(label, error instanceof Error ? error.message : 'Invalid address list.');
     }
-    if (!address) warnings.add('Unaddressed fixtures are disabled at 1.1. Repatch them before enabling.');
-    const group = content(node, 'Function').toLowerCase() as Fixture['group'];
-    const focus = focuses.get(content(node, 'Focus').toLowerCase());
-    const { id, profile, kind, ledCount, width, height, pan, tilt, watts, circuit, cable, outputTarget } =
-      extra;
-    const fixture: Fixture = {
-      personality: extra.personality,
-      optic: extra.optic,
-      zoom: extra.zoom,
-      iris: extra.iris,
-      frost: extra.frost,
-      framing: extra.framing,
-      panRate: extra.panRate,
-      tiltRate: extra.tiltRate,
-      settleSeconds: extra.settleSeconds,
-      focusDistance: extra.focusDistance,
-      gobo: extra.gobo,
-      id,
-      profile,
-      kind,
-      ledCount,
-      width,
-      height,
-      pan,
-      tilt,
-      watts,
-      circuit,
-      cable,
-      outputTarget,
-      name: node.getAttribute('name') || 'Fixture ' + (content(node, 'FixtureID') || i + 1),
-      group: roles.includes(group) ? group : 'ambient',
-      focus: focus ?? extra.focus,
-      x: round(0.5 + m[9] / (venue.width * 1000)),
-      depth: round(0.5 + m[10] / (venue.depth * 1000)),
-      y: round(1 - (m[11] - floor) / (venue.height * 1000)),
-      rotation: rollOf(m),
-      dmxUniverse: address?.[0] ?? 1,
-      dmxChannel: address?.[1] ?? 1,
-      enabled: address ? extra.enabled : false,
-    };
-    try {
-      const fields = plotFields(node, m, id, saved?.generatedNumber);
-      if (fields) fixture.mvr = fields;
-    } catch (error) {
-      if (!strict) throw error;
-      issue(label, error instanceof Error ? error.message : 'Invalid MVR identification.');
-    }
-    if (!strict) return fixture;
-    if (node.getAttribute('multipatch'))
-      issue(label, 'Multipatch requires a shared fixture identity. Resolve it before import.');
-    if (children(node, 'GDTFSpec').length > 1 || children(node, 'GDTFMode').length > 1)
-      issue(label, 'Multiple GDTF assignments.');
-    if (content(node, 'Focus') && focus === undefined) issue(label, 'Unresolved Focus reference.');
-    if (!child(node, 'Matrix')) warnings.add('Fixtures without a Matrix inherit the parent origin.');
-    if (fixture.mvr?.basis && rollBasis(fixture.rotation).some((v, j) => Math.abs(v - m[j]) > 1e-7))
-      warnings.add(
-        'Studio previews planar roll. MVR export preserves the world-space mount axes and applies roll edits.',
+    if (strict && !saved)
+      try {
+        profiles = findMode!(spec, mode);
+      } catch (error) {
+        issue(label, error instanceof Error ? error.message : 'Could not map the selected GDTF mode.');
+      }
+    if (!addresses.length || (strict && !saved && !profiles)) return [];
+    if (addresses.length !== (profiles?.length ?? 1)) {
+      issue(
+        label,
+        'DMX break count mismatch. Found ' +
+          addresses.length +
+          ' addresses for ' +
+          (profiles?.length ?? 1) +
+          ' required breaks.',
       );
-    if (address) {
-      const at = address.join('.');
-      const earlier = starts.get(at);
-      if (earlier) issue(label, 'Duplicate DMX address ' + at + ' with ' + earlier + '.');
-      else starts.set(at, label);
+      return [];
     }
-    if (saved) {
-      if (address) mapped.add(id);
-      return fixture;
-    }
-    try {
-      const p = findMode!(spec, mode);
-      const resolved = applyPersonality(fixture, p, false);
-      if (address) mapped.add(id);
+    if (rows.length + addresses.length > 8192)
+      throw Error('A rig may contain up to 8,192 patch rows, including breaks.');
+    if (addresses.length > 1)
       warnings.add(
-        'Embedded GDTF profiles are disabled. Check each mode and channel against the fixture manual before enabling. Use Update MVR plot to preserve the original models in a revised copy.',
+        'Independent breaks create separate disabled patch rows at one mount. MVR break 0 maps to GDTF break 1. Keep names and placement identical for Update MVR plot. Fresh MVR exports list rows separately.',
       );
-      if (directMixWheel(p) !== undefined)
-        warnings.add(p.name + ' · Verify the virtual color wheel stays at zero for direct RGBW mixing.');
-      if (p.channels.some((ch) => ch.role === 'shaperRot'))
+    return addresses.map((element, breakIndex): Fixture => {
+      rows.push({ node, world: m, parent, address: element, breakIndex, breakCount: addresses.length });
+      // Keep the original UUID on the primary row. Other row identities survive
+      // reordering, repatching and changes to the spelling of a source UUID.
+      const id = breakIndex ? uuidV5('break/' + key + '/' + breakIndex, NS) : extra.id;
+      if (breakIndex) {
+        if (ids.has(id)) throw Error('Derived break UUID collides with another fixture in the MVR scene.');
+        ids.add(id);
+      }
+      let address: [number, number] | undefined;
+      try {
+        address = addressOf(element, strict);
+        if (
+          address &&
+          (!Number.isInteger(address[0]) ||
+            address[0] < 1 ||
+            address[0] > 32768 ||
+            address[1] < 1 ||
+            address[1] > 512)
+        )
+          throw Error('DMX address ' + address.join('.') + ' exceeds the patch range.');
+      } catch (error) {
+        if (!strict) throw error;
+        issue(label + ' · break ' + breakIndex, error instanceof Error ? error.message : 'Invalid address.');
+        address = undefined;
+      }
+      if (!address) warnings.add('Unaddressed fixtures are disabled at 1.1. Repatch them before enabling.');
+      const group = content(node, 'Function').toLowerCase() as Fixture['group'];
+      const focus = focuses.get(content(node, 'Focus').toLowerCase());
+      const { profile, kind, ledCount, width, height, pan, tilt, watts, circuit, cable, outputTarget } =
+        extra;
+      const fixture: Fixture = {
+        personality: extra.personality,
+        optic: extra.optic,
+        zoom: extra.zoom,
+        iris: extra.iris,
+        frost: extra.frost,
+        framing: extra.framing,
+        panRate: extra.panRate,
+        tiltRate: extra.tiltRate,
+        settleSeconds: extra.settleSeconds,
+        focusDistance: extra.focusDistance,
+        gobo: extra.gobo,
+        id,
+        profile,
+        kind,
+        ledCount,
+        width,
+        height,
+        pan,
+        tilt,
+        watts,
+        circuit,
+        cable,
+        outputTarget,
+        name: node.getAttribute('name') || 'Fixture ' + (content(node, 'FixtureID') || i + 1),
+        group: roles.includes(group) ? group : 'ambient',
+        focus: focus ?? extra.focus,
+        x: round(0.5 + m[9] / (venue.width * 1000)),
+        depth: round(0.5 + m[10] / (venue.depth * 1000)),
+        y: round(1 - (m[11] - floor) / (venue.height * 1000)),
+        rotation: rollOf(m),
+        dmxUniverse: address?.[0] ?? 1,
+        dmxChannel: address?.[1] ?? 1,
+        enabled: address ? extra.enabled : false,
+      };
+      try {
+        const fields = plotFields(node, m, id, saved?.generatedNumber);
+        if (fields) fixture.mvr = fields;
+      } catch (error) {
+        if (!strict) throw error;
+        issue(label, error instanceof Error ? error.message : 'Invalid MVR identification.');
+      }
+      if (!strict) return fixture;
+      if (node.getAttribute('multipatch'))
+        issue(label, 'Multipatch requires a shared fixture identity. Resolve it before import.');
+      if (children(node, 'GDTFSpec').length > 1 || children(node, 'GDTFMode').length > 1)
+        issue(label, 'Multiple GDTF assignments.');
+      if (content(node, 'Focus') && focus === undefined) issue(label, 'Unresolved Focus reference.');
+      if (!child(node, 'Matrix')) warnings.add('Fixtures without a Matrix inherit the parent origin.');
+      if (fixture.mvr?.basis && rollBasis(fixture.rotation).some((v, j) => Math.abs(v - m[j]) > 1e-7))
         warnings.add(
-          'MAC Ultra Performance uses the manual’s top, right, bottom, left order. Verify orientation, firmware and STANDARD framing mode. Preview does not model blade collisions.',
+          'Studio previews planar roll. MVR export preserves the world-space mount axes and applies roll edits.',
         );
-      if (p.channels.some((ch) => ch.role === 'off' && /^(Blade[1-4](?:A|B|Rot)|ShaperRot)\b/.test(ch.name)))
+      if (address) {
+        const at = address.join('.');
+        const earlier = starts.get(at);
+        if (earlier) issue(label, 'Duplicate DMX address ' + at + ' with ' + earlier + '.');
+        else starts.set(at, label);
+      }
+      if (saved) {
+        if (address) mapped.add(id);
+        return fixture;
+      }
+      try {
+        const p = profiles![breakIndex];
+        const resolved = applyPersonality(fixture, p, false);
+        if (address) mapped.add(id);
         warnings.add(
-          'Unverified framing layout. Blade and rotation channels left Off. Verify zero values on the console.',
+          'Embedded GDTF profiles are disabled. Check each mode and channel against the fixture manual before enabling. Use Update MVR plot to preserve the original models in a revised copy.',
         );
-      const off = p.channels.flatMap((c, j) => (c.role === 'off' ? [j + 1] : []));
-      if (off.length)
-        warnings.add(
-          p.name +
-            ' · ' +
-            p.mode +
-            ' · ' +
-            off.length +
-            ' off slots send zero (' +
-            off.slice(0, 12).join(', ') +
-            (off.length > 12 ? '…' : '') +
-            ').',
-        );
-      return resolved;
-    } catch (error) {
-      issue(label, error instanceof Error ? error.message : 'Could not map the selected GDTF mode.');
-      return fixture;
-    }
+        if (directMixWheel(p) !== undefined)
+          warnings.add(p.name + ' · Verify the virtual color wheel stays at zero for direct RGBW mixing.');
+        if (p.channels.some((ch) => ch.role === 'shaperRot'))
+          warnings.add(
+            'MAC Ultra Performance uses the manual’s top, right, bottom, left order. Verify orientation, firmware and STANDARD framing mode. Preview does not model blade collisions.',
+          );
+        if (
+          p.channels.some((ch) => ch.role === 'off' && /^(Blade[1-4](?:A|B|Rot)|ShaperRot)\b/.test(ch.name))
+        )
+          warnings.add(
+            'Unverified framing layout. Blade and rotation channels left Off. Verify zero values on the console.',
+          );
+        const off = p.channels.flatMap((c, j) => (c.role === 'off' ? [j + 1] : []));
+        if (off.length)
+          warnings.add(
+            p.name +
+              ' · ' +
+              p.mode +
+              ' · ' +
+              off.length +
+              ' off slots send zero (' +
+              off.slice(0, 12).join(', ') +
+              (off.length > 12 ? '…' : '') +
+              ').',
+          );
+        return resolved;
+      } catch (error) {
+        issue(label, error instanceof Error ? error.message : 'Could not map the selected GDTF mode.');
+        return fixture;
+      }
+    });
   });
   if (strict) {
     const patch = buildPatch(fixtures.filter((f) => mapped.has(f.id)));
@@ -638,6 +706,6 @@ function parseMvr(
     if (issues.length) throw new MvrImportError(issues);
   }
   validateRig(fixtures, venue);
-  capture?.({ root, objects, floor, studio: !!metadata });
+  capture?.({ root, objects: rows, fixtureCount: objects.length, floor, studio: !!metadata });
   return { fixtures, venue, warnings: [...warnings] };
 }

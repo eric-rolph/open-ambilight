@@ -253,7 +253,7 @@ interface BreakDraft {
   channels: Element[];
 }
 
-/** A DMXChannel's offsets are local to its break. For manual import only, split
+/** A DMXChannel's offsets are local to its break. For independent modes, split
  * simple independent channels before resolving offsets. References and mode
  * relationships can reassign breaks or bind a channel to a different address. */
 function physicalBreaks(mode: Element): BreakDraft[] | undefined {
@@ -396,17 +396,12 @@ export interface GdtfMode {
   name: string;
   profile?: Personality;
   error?: string;
-}
-interface ImportMode extends GdtfMode {
+  /** Complete, validated independent profiles in GDTF break order starting at 1. */
   breaks?: Personality[];
 }
 /** Report every declared mode, including unusable ones. MVR must resolve
  * an exact mode name rather than picking the first usable fallback. */
 export function readGdtfModes(bytes: Uint8Array, budget?: { remaining: number }): GdtfMode[] {
-  return parseGdtfModes(bytes, false, budget);
-}
-
-function parseGdtfModes(bytes: Uint8Array, split: boolean, budget?: { remaining: number }): ImportMode[] {
   if (bytes.length > 128 * MiB) throw Error('The GDTF file exceeds 128 MiB.');
   let found = false;
   const xml = unzipSync(bytes, {
@@ -448,7 +443,7 @@ function parseGdtfModes(bytes: Uint8Array, split: boolean, budget?: { remaining:
     try {
       if (!name || name.length > 128) throw Error('Supply a DMX mode name of 1–128 characters.');
       if (children(mode, 'DMXChannels').length !== 1) throw Error('Expected one channel list.');
-      const parts = split ? physicalBreaks(mode) : undefined;
+      const parts = physicalBreaks(mode);
       if (parts) {
         checkSplitDevice(fixture, mode);
         if ((remainingParts -= parts.length) < 0) throw Error('Limit split profiles to 256 breaks per file.');
@@ -472,7 +467,7 @@ function parseGdtfModes(bytes: Uint8Array, split: boolean, budget?: { remaining:
 }
 
 export function importGdtf(bytes: Uint8Array, skipped?: string[]): Personality[] {
-  const modes = parseGdtfModes(bytes, true);
+  const modes = readGdtfModes(bytes);
   const failures = modes.flatMap((m, i) =>
     m.error ? [label(m.name, 'Mode ' + (i + 1)) + ' · ' + m.error] : [],
   );
