@@ -17,6 +17,7 @@ import { BalanceImage, neutralGrade, type CueBalance } from './balance';
 import { resolveChoreography, sampleChoreography } from './choreography';
 import { arcColors, arcLevel } from './arcLook';
 import { arcLayerColors } from './arcColor';
+import { paintPixels, pixelBrush, pixelMaps, type PixelBrush, type PixelMap, type PixelTarget } from './pixelLook';
 import { compilePartClocks, fixtureTiming, transitionPixels, type Transition } from './transition';
 import type { Recall } from './cueStack';
 import { MarkRuntime } from './markRuntime';
@@ -37,7 +38,8 @@ type Tables = { entries: Cache[]; used: number; stamp: number };
 type PixelMaps = Maps & { local: Uint16Array };
 type Projection = PixelMaps & { runs?: ReturnType<typeof repeatedSamples> };
 type Clock = Pick<Playback, 'cue' | 'previous' | 'time' | 'cueAge'> & { previousAge?: number };
-type CompiledLook = { rows: RenderLayer[]; balance?: CueBalance; aperture?: Float32Array };
+type CompiledLook = { rows: RenderLayer[]; balance?: CueBalance; aperture?: Float32Array;
+  pixels?: { brush: PixelBrush; maps: Map<string, PixelMap> } };
 type CompiledExecutor = {
   frame: ExecutorFrame;
   layers: CompiledLook;
@@ -48,6 +50,8 @@ type CompiledExecutor = {
   outgoing: number;
 };
 export interface Frame {
+  /** The preview must show actual matrix values instead of the demo shader. */
+  matrixImage?: boolean;
   fxTime?: number;
   rgb: Map<string, Uint8Array>;
   aim: Map<string, Aim>;
@@ -520,6 +524,8 @@ export class ShowEngine {
   private back = new BalanceImage();
   private recalls = new RecallMix();
   private marks?: MarkRuntime;
+  private surfaces = new Map<PixelTarget, Map<string, PixelMap>>();
+  private projections?: ReadonlyMap<string, { x: number; y: number }[]>;
 
   get marking() {
     return !!this.marks?.marking;
@@ -532,6 +538,8 @@ export class ShowEngine {
   }
 
   prepare(fixtures: Fixture[], projections?: ReadonlyMap<string, { x: number; y: number }[]>) {
+    this.surfaces.clear();
+    this.projections = projections;
     this.recalls = new RecallMix();
     this.invalidateMarks();
     const old = this.spatial;
@@ -625,7 +633,19 @@ export class ShowEngine {
         }
         return row;
       });
-    return { rows, balance: arcBalance(show, cue, age, bpm, executor), aperture: arc && aperture(arc.width) };
+    let pixels: CompiledLook['pixels'];
+    if (cue.pixels) {
+      const target = cue.pixels.target;
+      if (!this.surfaces.has(target)) this.surfaces.set(target, pixelMaps(show.fixtures, target, f => {
+        const custom = this.projections?.get(f.id);
+        return custom?.length === f.ledCount ? custom : computeFixtureLedCoords(f, f.ledCount);
+      }));
+      // Use the score grid so consecutive cues on the same surface stay
+      // phase aligned. A manual GO advances on its own cue-age clock.
+      const beat = (cue.time + age - (show.beatOffset ?? 0)) * bpm / 60;
+      pixels = { brush: pixelBrush(cue, cue.pixels, beat, audio), maps: this.surfaces.get(target)! };
+    }
+    return { rows, pixels, balance: arcBalance(show, cue, age, bpm, executor), aperture: arc && aperture(arc.width) };
   }
 
   private markFrame(p: Playback, bpm: number, skipped?: number) {
@@ -723,6 +743,7 @@ export class ShowEngine {
     const outgoing = skipped ? { ...p, previous, previousAge: recall!.originAge + (p.cueAge ?? 0) } : p;
     const prev =
       fading && !this.recalls.frozen ? this.compile(outgoing, p.audio, bpm, show, true) : undefined;
+    this.frame.matrixImage = cue.pixels?.target === 'matrix' || (fading && previous?.pixels?.target === 'matrix');
     const transition = fading ? (cue.transition ?? (recall ? linearFade : undefined)) : undefined;
     const parts = transition && compilePartClocks(transition, mix, cue.fade);
     // A prepositioned path holds the incoming yoke at its arrival phase
@@ -899,29 +920,33 @@ export class ShowEngine {
   }
   private paint(look: CompiledLook, f: Fixture, out: Uint8Array, maps: Projection, image?: BalanceImage) {
     const { rows: layers, balance, aperture } = look;
+    const surface = look.pixels?.maps.get(f.id);
     let bottom: RenderLayer | undefined;
-    let stacked = false;
-    const runs = image && maps.runs && !layers.some((row) => row.field === 'stars') ? maps.runs : undefined;
+    let stacked = !!surface;
+    const runs = !surface && image && maps.runs && !layers.some((row) => row.field === 'stars') ? maps.runs : undefined;
     const projected = runs?.maps ?? maps;
     if (runs) out = image === this.front ? runs.front : runs.back;
+    if (surface) paintPixels(out, surface, look.pixels!.brush);
     for (const row of layers) {
+      if (surface && !row.layer.liveOverlay) continue;
       if (!applies(row, f)) continue;
-      if (!bottom) {
-        bottom = row;
-        continue;
-      }
       if (!stacked) {
+        if (!bottom) { bottom = row; continue; }
         copyLayer(out, bottom, projected);
         stacked = true;
       }
       compositeLayer(out, row, projected);
     }
-    if (!bottom) return false;
-    if (aperture && f.kind === 'strip' && f.ledCount > 1) {
-      if (!stacked) {
-        copyLayer(out, bottom, projected);
-        stacked = true;
+    const crop = aperture && f.kind === 'strip' && f.ledCount > 1;
+    if (!stacked) {
+      if (!bottom) return false;
+      if (image && !crop) {
+        image.set(f, bottom.overBlack, bottom.local ? maps.local : maps[bottom.field], balance);
+        return true;
       }
+      copyLayer(out, bottom, projected);
+    }
+    if (crop) {
       const index = projected.local;
       // Even short bars have no central emitter. Keep the closest pair
       // inside the iris instead of accidentally extinguishing the bar.
@@ -933,14 +958,7 @@ export class ShowEngine {
         out[j + 2] = Math.round(out[j + 2] * gain);
       }
     }
-    if (image) {
-      image.set(
-        f,
-        stacked ? out : bottom.overBlack,
-        stacked ? runs?.indices : bottom.local ? maps.local : maps[bottom.field],
-        balance,
-      );
-    } else if (!stacked) copyLayer(out, bottom, maps);
+    if (image) image.set(f, out, runs?.indices, balance);
     return true;
   }
 }

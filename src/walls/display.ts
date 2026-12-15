@@ -11,6 +11,7 @@ export type Source = HTMLVideoElement | ImageBitmap;
 export type Frame = Omit<ReturnType<typeof wallFrame>, 'photo'> & {
   photo?: ReturnType<typeof wallFrame>['photo']; blend?: number; fit?: number;
   source?: Source; mix: number; mask: number; mesh: boolean;
+  rgb?: { width: number; height: number; data: Uint8Array<ArrayBuffer> };
 };
 
 const feed = `out vec2 vUV;
@@ -51,7 +52,7 @@ export class Display {
     p.float('gain', f.gain / 100);
     p.float('detail', f.detail / 100);
     p.float('amount', f.amount / 100);
-    p.int('look', f.look);
+    p.int('look', f.rgb ? -1 : f.look);
     p.int('composite', f.blend ?? 0);
     p.int('fitMode', f.fit ?? 0);
     const hit = f.photo;
@@ -61,7 +62,11 @@ export class Display {
     p.texture('media', 7, this.texture);
     const src = f.source;
     const video = src instanceof HTMLVideoElement ? src : undefined;
-    if (src && (!video || video.readyState >= 2)) {
+    if (f.rgb) {
+      const { width, height, data } = f.rgb;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      this.last = undefined;
+    } else if (src && (!video || video.readyState >= 2)) {
       const time = video?.currentTime ?? 0;
       if (src !== this.last || time !== this.lastTime || video?.paused) {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);

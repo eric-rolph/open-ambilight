@@ -1,4 +1,5 @@
 import type { Show } from '../studio/model';
+import type { Frame as DeskFrame } from '../studio/engine';
 import type { Stage } from '../studio/stage';
 import { demoMap } from '../studio/score';
 import { recordingHash, recordingLength } from '../studio/nightfallRecording';
@@ -100,7 +101,8 @@ export class DemoWall {
   renderShow(show: Show) {
     return this.overlay ?? show;
   }
-  attach(show: Show, t: number, flashes: boolean, edit?: Score) {
+  private raster?: Frame['rgb'];
+  attach(show: Show, t: number, flashes: boolean, edit?: Score, output?: DeskFrame) {
     this.overlay = undefined;
     const track = demoTrack(show);
     if (!track || !(t >= 0 && t < show.duration) || !show.master || !show.levels.center) return;
@@ -114,12 +116,17 @@ export class DemoWall {
     )
       return;
     const arena = show.fixtures.length === 48;
+    const native = output?.matrixImage;
+    // Use the emitters themselves on other plots. A generic overlay must
+    // never obscure a programmed, muted or differently mapped surface.
+    if (native && arena) return;
     if (!arena) {
       let n = 0;
       for (const f of show.fixtures) {
         if (f.kind !== 'matrix') continue;
         if (
-          !f.enabled ||
+          !f.enabled || (native && (f.ledCount !== 64 || f.width !== .027 || f.height !== .059 ||
+            f.rotation || ('projection' in f && f.projection) || output.rgb.get(f.id)?.length !== 192)) ||
           f.group !== 'center' ||
           Math.abs(f.depth - 0.96) > 0.001 ||
           Math.abs(f.x - (0.285 + ((n % 16) * 0.43) / 15)) > 0.001 ||
@@ -135,7 +142,7 @@ export class DemoWall {
       this.frame = soundtrack(track, show);
       this.key = key;
     }
-    const list = track === 'recording' ? edit : undefined;
+    const list = track === 'recording' && !native ? edit : undefined;
     const frame: Frame = {
       ...(list ? wallFrame(list.scenes, t, list.events) : this.frame(t)),
       mix: 0,
@@ -168,6 +175,30 @@ export class DemoWall {
       }
     }
     frame.gain *= show.master * show.levels.center * (arena ? 0.72 : 0.85);
+    if (native) {
+      // 64 RGB points per cabinet, wired in alternating rows. Mirror the
+      // plotting rule in computeFixtureLedCoords, including its partial row.
+      const columns = Math.round(Math.sqrt(64 * .027 / .059)), rows = Math.ceil(64 / columns);
+      const width = 16 * columns, height = 8 * rows;
+      const raster = this.raster ??= { width, height, data: new Uint8Array(width * height * 4) };
+      let tile = 0;
+      for (const f of show.fixtures) {
+        if (f.kind !== 'matrix') continue;
+        const bytes = output.rgb.get(f.id)!;
+        for (let i = 0; i < 64; i++) {
+          const r = Math.floor(i / columns), c = r % 2 ? columns - 1 - i % columns : i % columns;
+          const dest = ((Math.floor(tile / 16) * rows + r) * width + tile % 16 * columns + c) * 4;
+          raster.data[dest] = bytes[i * 3];
+          raster.data[dest + 1] = bytes[i * 3 + 1];
+          raster.data[dest + 2] = bytes[i * 3 + 2];
+          raster.data[dest + 3] = 255;
+        }
+        tile++;
+      }
+      frame.rgb = raster;
+      frame.gain = 100;
+      frame.photo = undefined;
+    }
     if (!flashes) frame.photo = undefined;
     this.stage.gpu.surface = (gl, camera, w, h) => {
       this.display ??= new Display(gl, true);

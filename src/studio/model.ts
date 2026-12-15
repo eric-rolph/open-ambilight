@@ -11,6 +11,7 @@ import { trimFixtureTiming } from './fixtureTimingRefs';
 import { validateExecutors, scaleTake, type Executor, type TakeEvent } from './executors';
 import { validateBalance, type CueBalance } from './balance';
 import { validateArc, type ArcLook } from './arcLook';
+import { validatePixelLook, type PixelLook } from './pixelLook';
 import { validateLiveReading, type LiveReading } from './arcLive';
 import { validateLyrics, scaleLyrics, type LyricLine } from './lyrics';
 import { type EffectClip, validateEffects, scaleEffects } from './fx';
@@ -225,6 +226,8 @@ export interface Cue {
   marks?: Record<string, Mark>;
   balance?: CueBalance;
   arc?: ArcLook;
+  /** Procedural RGB image on the selected matrix tiles or strips. */
+  pixels?: PixelLook;
   /** Measured summary from a kept Director performance, in the original cue interval. */
   live?: LiveReading;
   id: string;
@@ -398,6 +401,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     if (c.marks !== undefined) validateMarks(c.marks, fixtureIds);
     if (c.balance !== undefined) validateBalance(c.balance);
     if (c.arc !== undefined) validateArc(c.arc);
+    if (c.pixels !== undefined) validatePixelLook(c.pixels);
     if (c.live !== undefined) validateLiveReading(c.live);
     if (
       c.phraseFamily !== undefined &&

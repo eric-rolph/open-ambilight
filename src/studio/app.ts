@@ -1978,7 +1978,7 @@ function assistantStage(now: number, t: number) {
           ]
         : undefined,
     show,
-    cue: isolatedStep ? { ...target, layers: [], focus: {} } : target,
+    cue: isolatedStep ? { ...target, layers: [], focus: {}, pixels: undefined } : target,
     previous: isolatedStep || (balancedPreview && !followMusic) ? undefined : show.cues[index - 1],
     fxTime: isolatedStep ? -1 : at,
     mix: !isolatedStep && (!balancedPreview || followMusic) && fade ? clamp(age / fade) : 1,
@@ -1993,7 +1993,7 @@ function assistantStage(now: number, t: number) {
   const previewWall = nightfallPreview && !executor && !replayTake && !director && fixture < 0;
   if ((dialog.classList.contains('fx-editor') || previewWall) && graphics.wall !== 'off' && graphics.hasWall() &&
     !isolatedStep && !blackout && !previewHeads && !media.active && !dmx.connected && !strip.connected)
-    demoWall.attach(show, at, graphics.wall === 'full', previewWall ? graphics.wallEdit : undefined);
+    demoWall.attach(show, at, graphics.wall === 'full', previewWall ? graphics.wallEdit : undefined, f);
   try {
     scene.render(demoWall.renderShow(show), f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0);
   } finally {
@@ -4552,7 +4552,7 @@ function tick(now: number) {
       if (graphics.wall !== 'off' && graphics.hasWall() && !media.active && !comparison && !director &&
         !stack && !solo && !blackout && !run && !playbacks.running && !dmx.connected && !strip.connected && !selected &&
         (audio.recordingHash === recordingHash || (audio.source === 'demo' && originalExample) || concertExample))
-        demoWall.attach(s, t, graphics.wall === 'full', graphics.wallEdit);
+        demoWall.attach(s, t, graphics.wall === 'full', graphics.wallEdit, frame);
       try {
         scene.render(demoWall.renderShow(s), frame, selected, blackout, moving ? now : 0);
       } finally {

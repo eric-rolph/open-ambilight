@@ -393,6 +393,11 @@ void main(){
     // Approximate openness in preview only. Never punch holes in the feed.
     if(mesh==1 && mod(floor(gl_FragCoord.x)+floor(gl_FragCoord.y),2.)==0.) discard;
     geometry=vec4(.5,.5,0.,10./255.);
+    if(look==-1){
+        // Final desk RGB already includes fade, balance, master and blackout.
+        base=vec4(texture(media,uv).rgb*(1.-seam),1.);
+        return;
+    }
 #endif
     vec2 p=(uv-vec2(.5))*vec2(2.,-1.);
     vec3 m=amount*stems;

@@ -32,6 +32,7 @@ import { cueDuration } from './transition';
 import { editedColor, keepLayerColor } from './arcColor';
 import { changeArc, setLocks } from './arcPlan';
 import { arcScope, directArc } from './arcWords';
+import { pixelCommand } from './pixelCommands';
 
 type Result = { title: string; detail: string; cueIndex?: number; layerIndex?: number; previewTime?: number };
 type Selection = { value: string; quoted: boolean; rest: string };
@@ -509,6 +510,8 @@ export function applyCueCommand(show: Show, line: string, active: number, layer:
   if (every) return subdivide(show, seconds(every[1], show.bpm));
   if (!/^cues?\s+/i.test(input)) throw Error('Try insert cue at 0:30 Lights up.');
   const { selected, action, arc, locking, locked } = cueEdit(show.cues, input, active);
+  const pixels = /^pixels\s+(.+)$/i.exec(action);
+  if (pixels) return pixelCommand(show, selected, pixels[1]);
   if (arc) {
     const value = lower(arc);
     if (/\.\s+[a-z]/.test(value)) throw Error('Use one arc direction per command.');
