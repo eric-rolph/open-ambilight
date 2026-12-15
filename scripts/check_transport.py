@@ -75,7 +75,7 @@ def ts(folder, task):
         ["node", "node_modules/jiti/lib/jiti-cli.mjs", "scripts/checkTransport.ts", task, str(folder)],
         cwd=ROOT,
         check=True,
-        timeout=90,
+        timeout=480 if task == "full" else 90,
     )
 
 

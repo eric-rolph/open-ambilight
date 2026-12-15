@@ -14,7 +14,7 @@ The [Nightfall touring rehearsal](nightfall-touring.md#repeat-the-software-check
 
 ## Nightfall qualification update · 15 December 2026
 
-The extended rig assigns 40,440 slots. Of those, 37,056 respond to mapped controls, 744 hold settings, 240 are fixed or gated and 2,400 send zero. A zero byte can have a physical function. Review each mode and patch before use. Earlier projects keep their saved assignments. Reselect the current factory mode to opt into [native blade and wheel travel](touring-fixtures.md), then verify the resulting patch and custom settings.
+The extended rig assigns 40,440 slots. Of those, 37,176 respond to mapped controls, 744 hold settings, 240 are fixed or gated and 2,280 send zero. A zero byte can have a physical function. Review each mode and patch before use. Earlier projects keep their saved assignments. Reselect the current factory mode to opt into [native blade and wheel travel and fine iris](touring-fixtures.md), then verify the resulting patch and custom settings. The [touring rig lab](touring-lab.md) lists inactive slots and checks receiver behavior offline.
 
 | Evidence | Limit |
 | --- | --- |

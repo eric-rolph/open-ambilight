@@ -12,6 +12,8 @@ Click the show name for **All tools**, **Design**, **Program** or **Live prep**.
 
 ## Run a rehearsal outside the editor
 
+For an offline equipment check, open **All tools → Touring rig lab**. [Compare a show with a baseline](docs/touring-lab.md), inject a fault or replay recorded network traffic without connecting to a device.
+
 Choose **Live prep → Independent player**. Save the timeline or GO stack as a `.oap` file, then load it in the [local player](docs/independent-player.md). Link the original song for monitor audio during rehearsal. Reopen the player file with **Open show** in Studio to revise the design or try another Director pass.
 
 [Rehearse Nightfall against a separate clock](https://eric-rolph.github.io/open-ambilight/?show=clock). Choose **Save clock kit** for a local ArtTimeCode source, the independent player, a 400-fixture show and a cue sheet. [Follow an external clock](docs/independent-player.md#follow-arttimecode) for one timeline with explicit rejoin after a jump or loss of signal.

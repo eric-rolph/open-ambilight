@@ -41,7 +41,7 @@ Open the project menu, search for **Show check**, then choose **Rehearse virtual
 
 ### Repeat the wire test
 
-Use new output names. The optional binary file contains one length-prefixed Studio frame per tick and can be large. The stress fixture uses all 12 built-in touring modes across 399 devices plus a 100,000-pixel strip. Its 10-second synthetic timeline exercises 626 universes. An arbitrary `show.json` uses a clock unless it matches the packaged recording.
+Use new output names. The optional binary file contains one length-prefixed Studio frame per tick and can be large. The ten-second stress test cycles through the installed touring modes across 399 devices plus a 100,000-pixel strip. The report gives the resulting universe count. An arbitrary `show.json` uses a clock unless it matches the packaged recording. For receiver faults, musical markers and packet comparisons, see the [touring rig lab](touring-lab.md).
 
 ```powershell
 npx jiti scripts/rehearse_rig.ts nightfall report.json nightfall.oad

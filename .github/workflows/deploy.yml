@@ -46,6 +46,11 @@ jobs:
       - name: Run Unit Tests
         run: npm test
 
+      - name: Exercise both small rigs and check repeatability
+        run: |
+          npm run lab -- --out "$RUNNER_TEMP/first-pass"
+          npm run lab -- --baseline "$RUNNER_TEMP/first-pass" --out "$RUNNER_TEMP/repeat"
+
       - name: Test player continuity
         run: node --test scripts/test_player_host.mjs scripts/test_player_pair.mjs
 
