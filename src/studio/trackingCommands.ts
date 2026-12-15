@@ -1,4 +1,5 @@
 import type { Cue, Show } from './model';
+import { editTrackingRange } from './trackingRange';
 import type { Executor } from './executors';
 import { asserted, priorityNames, type PriorityClass } from './playbackRules';
 import { equipment } from './equipment';
@@ -22,7 +23,7 @@ import {
 } from './tracking';
 
 const command =
-  /^cue\s+(current|[1-9]\d*)\s+fixture\s+(selected|[1-9]\d*)\s+(?:cell\s+([1-9]\d{0,5})\s+)?(level|color|pan|tilt|zoom|gobo|fixedgobo|indexedgobo|secondgobo|prism1|prism2|blade[1-4][ab]|moduleturn)\s+(?:(\S+)\s+(track|only)|(block|release|clear))$/i;
+  /^cue\s+(current|[1-9]\d*)\s+fixtures?\s+(selected|[1-9]\d*(?:-[1-9]\d*)?)\s+(?:cells?\s+([1-9]\d{0,5}(?:-[1-9]\d{0,5})?)\s+)?(level|color|pan|tilt|zoom|gobo|fixedgobo|indexedgobo|secondgobo|prism1|prism2|blade[1-4][ab]|moduleturn)\s+(?:(\S+)(?:\s+to\s+(\S+))?\s+(track|only)|(block|release|clear))$/i;
 function parseValue(field: string, value?: string) {
   if (!value) return;
   if (isNative(field)) {
@@ -114,7 +115,7 @@ export function trackingCommand(show: Show, line: string, current: number, selec
     throw Error('Choose an existing playback with tracking enabled.');
   const stack = x?.steps ?? show.cues;
   const index = match[1].toLowerCase() === 'current' ? current : +match[1] - 1;
-  const fixtureIndex = match[2].toLowerCase() === 'selected' ? (selected ?? 0) - 1 : +match[2] - 1;
+  const fixtureIndex = match[2].toLowerCase() === 'selected' ? (selected ?? 0) - 1 : parseInt(match[2], 10) - 1;
   const fixture = show.fixtures[fixtureIndex];
   if (!fixture || !stack[index])
     throw Error('Select an existing ' + (x ? 'step' : 'cue') + ' and fixture by number.');
@@ -123,9 +124,9 @@ export function trackingCommand(show: Show, line: string, current: number, selec
   let attr: Attribute = goboWheels.find((wheel) => wheel.toLowerCase() === field) ?? (field as Attribute);
   if (match[3]) {
     if (field !== 'level' && field !== 'color') throw Error('Choose level or color on a cell.');
-    attr = cellAttribute(+match[3], field);
+    attr = cellAttribute(parseInt(match[3], 10), field);
   }
-  const operation = (match[6] ?? match[7]).toLowerCase() as Operation;
+  const operation = (match[7] ?? match[8]).toLowerCase() as Operation;
   let value: string | number | undefined;
   if (isWheel(attr)) {
     if (match[5] !== undefined) {
@@ -139,6 +140,27 @@ export function trackingCommand(show: Show, line: string, current: number, selec
       value = slot.value + (atHome ? '' : (position[2] ?? ''));
     }
   } else value = parseValue(field, match[5]);
+  if (match[2].includes('-') || match[3]?.includes('-') || match[6]) {
+    if (match[6] && typeof value !== 'number') throw Error('Choose numeric endpoints for a fan.');
+    const result = editTrackingRange(stack, show.fixtures, {
+      fixture: fixtureIndex,
+      fixtures: match[2].toLowerCase() === 'selected' ? String(fixtureIndex + 1) : match[2],
+      cells: match[3],
+      index, attr, operation, value, owner: 'assistant',
+      end: match[6] ? Number(parseValue(field, match[6])) : undefined,
+    });
+    if (x) x.steps = result.cues;
+    else show.cues = result.cues;
+    return {
+      title: match[6] ? 'Tracking fan' : 'Tracking range',
+      detail: (x ? 'Playback ' + x.slot + ' · Step ' : 'Cue ') + (index + 1) + ' · ' +
+        result.changed + ' of ' + result.count + ' changed · ' + result.samples.join(' / ') +
+        (result.restores ? ' · ' + result.restores + ' restores' : '') +
+        (attr === 'gobo' ? ' · Preview only' : isWheel(attr) ? ' · Physical wheel' : ''),
+      ...(x ? { executor: x.slot, executorStep: index + 1 } : { cueIndex: index }),
+      fixtureIndex,
+    };
+  }
   const issue = trackingIssue(fixture, attr, value);
   if (issue && operation !== 'clear') throw Error('Fixture ' + (fixtureIndex + 1) + ' · ' + issue);
   const cues = editTracking(stack, { id, index, attr, operation, owner: 'assistant', value });

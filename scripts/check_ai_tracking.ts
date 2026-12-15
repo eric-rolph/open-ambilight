@@ -34,8 +34,9 @@ const cellPos = { ...pos, fixture: 1 };
 
 let stage = 'plan and save';
 function verify(commands: Record<string, string[]>) {
-  const { aim, pattern, level, color, playback, optics } = commands;
-  const draft = buildPlan(show, pos, [...aim, ...optics, ...pattern, ...level, ...color, ...playback].join('\n'));
+  const { aim, pattern, level, color, playback, optics, fan, assertion } = commands;
+  const draft = buildPlan(show, pos, [...aim, ...optics, ...pattern, ...level, ...color, ...playback,
+    ...fan, ...assertion].join('\n'));
   const saved = validateShow(JSON.parse(JSON.stringify(draft.show)));
   const { cues } = saved;
   stage = 'cue tracking and restore';
@@ -100,8 +101,21 @@ function verify(commands: Record<string, string[]>) {
   assert.equal(active.aim.get(head.id)?.zoom, 18);
   assert.equal(active.aim.get(head.id)?.gobo, 'dots');
   assert.deepEqual([...active.rgb.get(strip.id)!.slice(6, 9)], pixel);
-  rack.change(executor, 'off', 2, saved.bpm);
-  const offPan = renderAt(3).aim.get(head.id)?.pan;
+  stage = 'emitter fan and selective ownership';
+  const peaks = (f: typeof active) => [3,4,5].map(i => Math.max(...f.rgb.get(strip.id)!.slice(3*i,3*i+3)));
+  const fanPeaks = peaks(active);
+  assert.deepEqual(fanPeaks, [51,128,204]);
+  assert.deepEqual(executor.steps[1].assert, { fixtures: { [strip.id]: ['cell:5:level'] } });
+  const competing = { ...makeExecutor(2, cues.slice(0, 1)), trackingPriority: 50, attack: 0, release: 0 };
+  competing.steps[0].tracking = { [strip.id]: { level: { kind: 'move', owner: 'operator', value: 1 } } };
+  rack.change(competing, 'go', 1.2, saved.bpm);
+  assert.deepEqual(peaks(renderAt(1.4)), [255,255,255]);
+  rack.change(executor, 'go', 2, saved.bpm);
+  const reclaimed = peaks(renderAt(5));
+  assert.deepEqual(reclaimed, [255,128,255]);
+  rack.change(competing, 'off', 5.1, saved.bpm);
+  rack.change(executor, 'off', 5.2, saved.bpm);
+  const offPan = renderAt(6).aim.get(head.id)?.pan;
   assert.equal(offPan, -15);
   assert.equal(engine.outputAim.get(head.id)?.pan, -15);
 
@@ -124,6 +138,7 @@ function verify(commands: Record<string, string[]>) {
     blue: shade,
     decoded: { pan, tilt, zoom, pixel, indexedGobo: pose.indexedGobo, blade4b:pose.native?.blade4b, moduleturn:pose.native?.moduleturn },
     executor: { goPan, offPan },
+    emitters: { fanPeaks, reclaimed },
     rejected: ['protected pan', 'missing cell', 'unmapped zoom', 'unmapped optics'],
   };
 }

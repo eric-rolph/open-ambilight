@@ -30,6 +30,33 @@ const cells = { index: 1, fixture: 4, fixtures: '5,6', cells: '3-1', attr: 'cell
   operation: 'track', value: 0.1, end: 0.6 } as const;
 
 describe('Range editing across fixture and cell programming', () => {
+  it('previews assistant fans and physical wheel assignments, refusing any protected or incompatible member', () => {
+    const s = plot();
+    s.executors = [{ ...makeExecutor(2, s.cues), trackingPriority: 50 }];
+    const pos = { cue: 0, fixture: 0, layer: 0 };
+    const draft = buildPlan(s, pos, [
+      'cue 2 fixtures 3-1 pan -20 to 20 only',
+      'cue 2 fixtures 1-3 indexedgobo 2@reverse33 track',
+      'executor 2 step 1 fixtures 5-6 cells 2-1 level 10% to 70% track',
+      'executor 2 step 2 fixtures 5-6 cells 1-2 color #3200ff only',
+    ].join('\n'));
+    const main = draft.show.cues;
+    expect(main[1].tracking!.f0.pan).toMatchObject({ owner: 'assistant', value: 20 });
+    expect(main[1].tracking!.f1.pan?.value).toBe(0);
+    expect(main[1].tracking!.f1.indexedGobo?.value).toBe('rivale-65:2@reverse33');
+    expect(main[2].tracking!.f2.pan?.kind).toBe('restore');
+    const steps = draft.show.executors![0].steps;
+    expect(steps[0].tracking!.left['cell:2:level']?.value).toBe(0.1);
+    expect(steps[0].tracking!.right['cell:1:level']?.value).toBe(0.7);
+    expect(steps[1].tracking!.right['cell:2:color']?.value).toBe('#3200ff');
+    expect(steps[2].tracking!.right['cell:2:color']?.value).toBeNull();
+    s.cues = editTracking(s.cues, { id:'f1', attr:'pan', index:0, value:13, operation:'track', owner:'operator' });
+    const before = structuredClone(s);
+    expect(() => buildPlan(s,pos,'cue 2 fixtures 3-1 pan -20 to 20 only')).toThrow(/protected pan/i);
+    expect(() => buildPlan(s,pos,'cue 2 fixtures 1-4 indexedgobo 2 track')).toThrow(/matching wheel/);
+    expect(() => buildPlan(s,pos,'cue 2 fixtures 1-3 gobo bars to dots only')).toThrow(/numeric/);
+    expect(s).toEqual(before);
+  });
   it('preserves individual baselines, next instructions and AI protection for every target', () => {
     const s = plot();
     s.cues = editTrackingBatch(s.cues, [

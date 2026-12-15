@@ -85,6 +85,19 @@ cue 2 fixture 2 cell 3 color #0000ff track
 executor 1 step 2 fixture 1 tilt 12 only
 ```
 
+### Use ranges in the assistant
+
+These are examples for a compatible patch. The first line fans three heads across the stage, the second selects the same wheel position on matching models, and the third gives three emitters separate levels. The fourth asks the second step to reclaim only the middle emitter's level.
+
+```text
+cue 2 fixtures 1-3 pan -30 to 30 only
+cue 2 fixtures 1-3 indexedgobo 2@reverse33 track
+executor 1 step 1 fixture 4 cells 4-6 level 20% to 80% track
+executor 1 step 2 assert fixture 4 cell 5 level
+```
+
+Reverse the range to reverse its order. A numeric fan interpolates linearly, with fixtures first and cells inside each fixture. Use one contiguous range per selector in the assistant. The manual editor also accepts lists. Each command supports up to 8,192 targets. A protected or incompatible member stops the whole proposal. Each accepted target becomes a separate editable move. The assistant cannot fire a live Assert.
+
 For a repeatable model test, see [AI tracking check](ai-tracking-check.md). For the full show and local packet tests, see [rehearsal evidence](tracking-verification.md).
 
 A show file stores sparse `tracking` entries keyed by fixture ID on each cue. A missing attribute inherits its previous source. A stored `null` returns control to layers. Rig transfers remap fixture IDs. Review the transferred show against the actual patch before use.

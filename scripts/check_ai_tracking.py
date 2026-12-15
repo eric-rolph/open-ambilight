@@ -1,4 +1,4 @@
-"""Exercise a real local Studio provider against a synthetic, in-memory cue stack."""
+"""Exercise a chosen Studio provider against a synthetic, in-memory cue stack."""
 import argparse
 import json
 from pathlib import Path
@@ -22,6 +22,8 @@ BRIEFS = {
     "level": ("strip", "Track fixture 2 cell 3 at 40% from cue 2"),
     "color": ("strip", "Track fixture 2 cell 3 color blue from cue 2"),
     "playback": ("head", "executor 1 step 1 fixture 1 pan 38 track"),
+    "fan": ("strip", "executor 1 step 1 fixture 2 cells 4-6 level 20% to 80% track"),
+    "assertion": ("strip", "executor 1 step 2 assert fixture 2 cell 5 level"),
 }
 
 
@@ -39,13 +41,17 @@ def studio(*args, commands=None):
     return report
 
 
-def check(provider, model):
+def check(provider, model, cloud=False):
     book = model_routes.RouteBook()
-    # The real route book enforces loopback before discovery. No cloud opt-in or fallback.
-    connection = {"choices": [{"provider": provider, "model": model}], "allowCloud": False}
+    if provider == model_routes.api.cue_worker.ID:
+        raise ValueError("The cue worker scores sections only. Use check_direction.py.")
+    connection = {"choices": [{"provider": provider, "model": model}], "allowCloud": cloud}
     if model not in book.configure({"action": "discover", **connection})["models"]:
-        raise ValueError("Model not in the local catalog. Choose an installed chat model.")
-    route = book.configure({"action": "select", **connection})["route"]
+        raise ValueError("Model not in the selected provider catalog." if cloud else
+                         "Model not in the local catalog. Choose an installed chat model.")
+    selection = book.configure({"action": "select", **connection})
+    route = selection["route"]
+    expected = selection["choices"][0]
     try:
         context = studio("context")
         commands = {}
@@ -59,22 +65,24 @@ def check(provider, model):
                 )
             except (ai_director.ModelError, ValueError) as exc:
                 raise ValueError(f"{name} request failed: {exc}") from None
-            if reply["fallback"] or reply["used"] != {"provider": provider, "model": model, "local": True}:
+            if reply["fallback"] or reply["used"] != expected:
                 raise ValueError("Unexpected model route.")
             commands[name] = reply["result"]["commands"]
             seconds[name] = round(time.monotonic() - start, 3)
-        return {"provider": provider, "model": model, "seconds": seconds, **studio(commands=commands)}
+        return {**expected, "seconds": seconds, **studio(commands=commands)}
     finally:
         book.clear()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--provider", choices=("lmstudio", "ollama", "custom"), default="lmstudio")
-    parser.add_argument("--model", required=True, help="Installed local model ID from AI connections")
+    parser.add_argument("--provider", default="lmstudio")
+    parser.add_argument("--model", required=True, help="Model ID from AI connections")
+    parser.add_argument("--allow-cloud", action="store_true",
+                        help="Allow only the named provider to receive synthetic fixture context and briefs. Charges may apply.")
     args = parser.parse_args()
     try:
-        print(json.dumps(check(args.provider, args.model), indent=2))
+        print(json.dumps(check(args.provider, args.model, args.allow_cloud), indent=2))
     except (ai_director.ModelError, model_routes.api.ProviderError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
         raise SystemExit(f"Tracking check failed: {exc}") from None
 

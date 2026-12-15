@@ -1,10 +1,10 @@
-# Rehearse AI tracking with a local model
+# Rehearse AI tracking with a selected model
 
-Use this check to qualify a model for **drafting** before an operator reviews its changes. It makes six real model requests using a synthetic Rivale Profile in 42-channel mode, an eight-cell RGB strip and one tracked playback. All show edits and output bytes stay in memory. It does not read your show, connect to lighting devices or change your Studio settings.
+Use this check to evaluate a model for **drafting** before an operator reviews its changes. It makes eight model requests using a synthetic Rivale Profile in 42-channel mode, an eight-cell RGB strip and one tracked playback. All show edits and output bytes stay in memory. It does not read your show, connect to lighting devices or change your Studio settings.
 
 ## Run it
 
-Use a local inference server that runs the model on your computer. A loopback proxy can still forward requests elsewhere. The check refuses remote provider URLs, requires a model in the server’s catalog and has no fallback.
+The default check requires a local inference server. A loopback proxy can still forward requests elsewhere. The selected model must appear in the provider catalog. Fallback is disabled. To test a configured hosted chat provider, supply its ID, the model ID and `--allow-cloud`. Only synthetic programming briefs and rig summaries are used. Provider charges can apply. The Cloudflare Cue Worker serves section scores and is excluded from this editing check.
 
 From a source checkout with Python, Node and the project dependencies installed (`npm ci`), start your local server and use the exact ID shown under [AI connections](ai-connections.md). For example, with LM Studio on port 1234 and a loaded model named `qwen2.5-3b-instruct`, run
 
@@ -16,7 +16,7 @@ For an installed Ollama model use `--provider ollama`. An OpenAI-compatible loca
 
 ## Read the result
 
-Success prints a JSON report with the model, elapsed seconds per request, eleven validated commands, the chosen blue, decoded values, playback positions and rejected edits. A failure exits nonzero. Check the named request or assertion stage before using that model for a rehearsal.
+Success prints a JSON report with the route, elapsed seconds per request, thirteen validated commands, the chosen blue, decoded values, playback positions and rejected edits. A failure exits nonzero. Check the named request or assertion stage before using that model for a rehearsal.
 
 | Check | Expected behavior |
 | --- | --- |
@@ -26,6 +26,7 @@ Success prints a JSON report with the model, elapsed seconds per request, eleven
 | Emitter | The model chooses a blue-dominant color for cell 3. Only that cell gets a stored level of 40%. Pure blue decodes to RGB [0, 0, 102] at unity master. |
 | Output | Studio reloads the serialized draft, renders cue 2, encodes a DMX frame and decodes it through its console receiver. Pan, tilt and zoom must be within 0.005° of their targets. |
 | Ownership | Executor 1 takes pan to 38° while the main cue retains tilt, zoom, gobo and the emitter look. Off returns pan to −15°. |
+| Fan and Assert | Executor 1 sets cells 4–6 to 20%, 50% and 80%. A competing playback takes the strip to full. Step 2 reclaims cell 5 alone. The three resulting peaks are 255, 128 and 255. |
 | Stale drafts | Studio rejects the proposed edits after an operator protects pan, the strip shrinks to two cells, or a replacement head lacks zoom. |
 
 The director limits the allowed targets, values and operations before generation. The model selects a color within that contract. Passing measures compatibility with these specific briefs. It does not measure free-form design skill, reliable live timing, browser interaction, networking, physical movement or actual optical output. Use measured request durations for planning time, and rehearse approved cues independently of model availability.
@@ -41,7 +42,7 @@ python scripts/check_direction.py --model qwen2.5-3b-instruct --output directed.
 node node_modules/jiti/lib/jiti-cli.mjs scripts/rehearse_rig.ts directed.show.json rig-report.json
 ```
 
-The first command asks for an original concept against the measured Nightfall arrangement and available equipment. Studio distributes the section choices across 32 cues and fits them to the patch. This exercise replaces the cue stack and leaves out the example’s stored tracking, playbacks, effects and take. The original project stays intact. Open the new file from the project menu. Compare the lead group, movement and palette across the first hook, break and return. A high count of unique frames can still mask a repetitive design.
+The first command asks for an original concept against the measured Nightfall arrangement and available equipment. Set `--variation` to a fresh positive integer for a new interpretation, including on caching workers. Studio distributes the section choices across 32 cues and fits them to the patch. This exercise replaces the cue stack and leaves out the example’s stored tracking, playbacks, effects and take. The original project stays intact. Open the new file from the project menu. Compare the lead group, movement and palette across the first hook, break and return. A high count of unique frames can still mask a repetitive design.
 
 The score check samples one encoded frame 70% into each cue. The second command checks the entire generated timeline in memory at 40 Hz, including programmed blackout and simulated packet loss. Neither command opens live output.
 

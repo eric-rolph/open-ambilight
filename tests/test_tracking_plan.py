@@ -19,6 +19,32 @@ def request(brief, context=SHOW):
 
 
 class TrackingPlanTests(unittest.TestCase):
+    def test_timing_and_range_grammars_stay_distinct(self):
+        from tracking_plan import tracking_rules
+        for line in ["cue 1 fixtures 1-3 pan from 10% to 80%", "cue 1 fixtures 1-2 delay pan until 20%"]:
+            self.assertIsNone(tracking_rules(line, SHOW, re.escape, 24))
+        for line in ["cue 1 fixture selected cells 1-4 level 20% to 80% only",
+                     "cue 1 fixtures 1-2 color blue only"]:
+            draft = {"commands": [line.replace("blue", "#132aff")]}
+            self.assertEqual(ai.direct(request(line), complete=Mock(return_value=draft)), draft)
+
+    def test_ranges_are_bound_before_generation_and_cannot_be_widened(self):
+        for line in ["cue 2 fixtures 3-1 pan -12.5 to 12.5 only",
+                     "executor 1 step 2 fixture 2 cells 3-8 level 80% to 20% track",
+                     "cue 1 fixtures 2-3 indexedgobo 2@reverse33 track",
+                     "cue 2 fixtures 2-3 cells 4-6 color release"]:
+            complete = Mock(return_value={"commands": [line]})
+            self.assertEqual(ai.direct(request(line), complete=complete)["commands"], [line])
+            with self.assertRaises(ai.ModelError):
+                ai.direct(request(line), complete=Mock(return_value={"commands": [line.replace("-", "-1", 1)]}))
+        stub = Mock()
+        for bad in ["cue 2 fixtures 3-13 pan -12 to 12 only", "cue 2 fixtures 1-3 pan -12 to 181 track",
+                    "cue 3 fixtures 1-2 cells 1-5000 level 0% to 100% only",
+                    "cue 2 fixtures 1-3 cells 1-4 zoom 15 only", "cue 2 fixtures 1-2 fixedgobo 1 to 2 track"]:
+            with self.assertRaises(ValueError):
+                ai.direct(request(bad), complete=stub)
+        stub.assert_not_called()
+
     def test_ownership_drafts_never_expand_a_target_or_become_transport(self):
         lines = ["executor 2 priority high soft", "executor 2 step 3 assert fixture 4 cell 5 color"]
         ask = request("; ".join(lines).replace("executor", "Playback"))

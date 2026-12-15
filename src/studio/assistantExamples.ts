@@ -43,6 +43,18 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
     }
     example('Accent cell 1', cellAttribute(1, 'color'), '#47f5cc', '#47f5cc');
     example('Dim cell 2', cellAttribute(2, 'level'), 0.25, '25%');
+    const cells = Math.min(unit.ledCount, 8);
+    if (cells > 1 && Array.from({ length: cells }, (_, i) => cellAttribute(i + 1, 'level')).every((k) =>
+      !trackingIssue(unit, k) && !traceFixture(show.cues, unit.id, k)[pos.cue]?.protected))
+      tracking.push(['Fan cell levels', 'cue current fixture ' + first + ' cells 1-' + cells + ' level 20% to 80% only']);
+    let fan = first - 1;
+    while (fan < last) {
+      const f = show.fixtures[fan];
+      if (!f.enabled || trackingIssue(f, 'pan', -18) || trackingIssue(f, 'pan', 18) ||
+          traceFixture(show.cues, f.id, 'pan')[pos.cue]?.protected) break;
+      fan++;
+    }
+    if (fan > first) tracking.push(['Fan moving heads', 'cue current fixtures ' + first + '-' + fan + ' pan -18 to 18 only']);
     if (release.length) tracking.push(['Release tracked values', release.join('\n')]);
     const x = show.executors?.find((e) => e.trackingPriority !== undefined && !e.steps[0].tracking?.[unit.id]?.level?.protected);
     if (x) tracking.push(['Playback ' + x.slot + ' level', 'executor ' + x.slot + ' step 1 fixture ' + first + ' level 65% only']);
