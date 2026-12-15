@@ -170,10 +170,10 @@ export function applyModeToSelection(
 }
 /** Both import entry points can already be inside a modal. Keep that
  * editor intact and let the operator inspect every rejected mode. */
-function reviewGdtf(modes: Personality[], skipped: string[]) {
+function reviewImports(modes: Personality[], skipped: string[], format: 'GDTF' | 'OFL') {
   const review = document.createElement('dialog');
   review.className = 'wide';
-  review.setAttribute('aria-label', 'Review GDTF import');
+  review.setAttribute('aria-label', 'Review ' + format + ' import');
   const rows = modes.map((p) => {
     const off = p.channels.filter((c) => c.role === 'off').length;
     return (
@@ -186,7 +186,7 @@ function reviewGdtf(modes: Personality[], skipped: string[]) {
       '</li>'
     );
   });
-  review.innerHTML = `<div class="bar"><h2>Review GDTF import</h2></div>
+  review.innerHTML = `<div class="bar"><h2>Review ${format} import</h2></div>
   <section style="overflow-wrap:anywhere">
    <h3>Unavailable modes · ${skipped.length}</h3>
    <ul>${skipped.map((error) => '<li>' + esc(error) + '</li>').join('')}</ul>
@@ -385,7 +385,7 @@ export class ProfileDesk {
     if (binary) {
       const skipped: string[] = [];
       const modes = importGdtf(new Uint8Array(await file.arrayBuffer()), skipped);
-      if ((skipped.length || modes.some(m=>/ · Break \d+ of \d+$/.test(m.mode))) && !(await reviewGdtf(modes, skipped)))
+      if ((skipped.length || modes.some(m=>/ · Break \d+ of \d+$/.test(m.mode))) && !(await reviewImports(modes, skipped, 'GDTF')))
         throw Error('Import cancelled. Your channel maps are unchanged.');
       return modes;
     }
@@ -395,7 +395,11 @@ export class ProfileDesk {
       validatePersonality(value);
       return [value as Personality];
     }
-    return importOfl(text);
+    const skipped: string[] = [];
+    const modes = importOfl(text, undefined, skipped);
+    if (skipped.length && !(await reviewImports(modes, skipped, 'OFL')))
+      throw Error('Import cancelled. Your channel maps are unchanged.');
+    return modes;
   }
   apply(s: Show) {
     const p = this.read(),

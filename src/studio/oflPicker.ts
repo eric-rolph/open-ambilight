@@ -86,15 +86,23 @@ export function chooseOflModes(archive: OflArchive): Promise<Personality[]> {
       modes.textContent = 'No matches. Try another manufacturer or search term.';
       return;
     }
-    let drafts;
+    let drafts: Personality[] = [];
+    const skipped: string[] = [];
     try {
-      drafts = entry.read();
+      drafts = entry.read(skipped);
     } catch (error) {
-      modes.textContent = error instanceof Error ? error.message : 'Cannot read fixture modes.';
-      return;
+      if (!skipped.length) {
+        modes.textContent = error instanceof Error ? error.message : 'Cannot read fixture modes.';
+        return;
+      }
     }
-    if (drafts.length < entry.modes.length)
-      modes.append(entry.modes.length - drafts.length + ' unavailable modes omitted.');
+    if (skipped.length) {
+      const reasons = document.createElement('details');
+      reasons.open = !drafts.length;
+      reasons.innerHTML = '<summary>Unavailable modes · ' + skipped.length + '</summary>' +
+        skipped.map(text => '<p class="ofl-issue">' + esc(text) + '</p>').join('');
+      modes.append(reasons);
+    }
     drafts.forEach((mode, i) => {
       const id = entry.key + ':' + i;
       const off = mode.channels.filter((c) => c.role === 'off').length;

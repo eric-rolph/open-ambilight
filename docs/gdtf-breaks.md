@@ -18,3 +18,11 @@ The standalone reader supports up to 32 consecutive numbered breaks per mode, st
 Separate break drafts exclude geometry references, linked relations, mode-dependent switches and known specialist effect identifiers. Single-break profiles retain the existing one-level reference reader. A valid draft does not establish hardware compatibility. The [MVR reader](production-exchange.md#mvr-import-checks) still requires an exact single-break profile. It never substitutes the first part of a split mode.
 
 Run `npm test -- gdtfBreaks fixtureImportGuards mvrReview` to check draft numbering, independent fine offsets, 1,024 slots, rejected partial mappings, muted assignments and embedded profile matching.
+
+## Review motor direction and direct mixing
+
+Single-break GDTF import can preserve decreasing travel for independent 8-bit or 16-bit centered pan and tilt functions and for zoom endpoints between 2° and 60°. Read the degree endpoints in DMX order before enabling a fixture. Verify direction, allowed travel and the installed mode separately.
+
+One supported conditional RGBW layout has a virtual color wheel with an explicit open slot at zero. Its four 16-bit emitter functions operate at zero only. The reader checks the inactive alternatives, master and wheel declarations. Studio requires the wheel to stay Off at zero. Console preview suppresses this mix when the incoming wheel is nonzero. This does not provide general switched-channel support.
+
+The grandMA3 onPC 2.5.1 demo MVR loaded 119 muted fixtures and 54 scenic objects in a local software test. The browser matched all 119 fixture IDs on revision, applied a single 250 mm shift and restored the show with Undo. This is file interoperability only. The sample remains on the machine where it was installed.

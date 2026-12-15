@@ -27,7 +27,7 @@ export type OflEntry = {
   categories: string[];
   modes: string[];
   search: string;
-  read: () => Personality[];
+  read: (skipped?: string[]) => Personality[];
 };
 export type OflArchive = {
   entries: OflEntry[];
@@ -123,7 +123,7 @@ export function readOflArchive(bytes: Uint8Array): OflArchive {
         search: normalized(
           [key, manufacturer, name, nameOf(raw.shortName), ...categories, ...modes].join(' '),
         ),
-        read: () => importOfl(text.decode(data), manufacturer),
+        read: (skipped) => importOfl(text.decode(data), manufacturer, skipped),
       });
     } catch {
       // Repository redirects and unsupported documents are never substitute profiles.

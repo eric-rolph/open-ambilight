@@ -94,4 +94,35 @@ describe('Open Fixture Library ZIP', () => {
       readOflArchive(zipSync({ 'acme/basic.json': new Uint8Array(8 * 1024 * 1024 + 1) }, { level: 0 })),
     ).toThrow(/8 MiB/);
   });
+  it('explains exclusions and keeps the beam endpoints at the resolution of each selected mode', () => {
+    const lamp = {
+      ...dimmer,
+      availableChannels: {
+        ...dimmer.availableChannels,
+        Lens: {
+          capability: { type: 'Zoom', angleStart: '3.6deg', angleEnd: '53deg' },
+          fineChannelAliases: ['Lens fine'],
+        },
+        Hue: { capability: { type: 'Intensity' } },
+        Saturation: { capability: { type: 'Intensity' } },
+      },
+      modes: [
+        { name: 'Basic', channels: ['Dimmer', 'Lens'] },
+        { name: 'Smooth', channels: ['Lens fine', 'Dimmer', 'Lens'] },
+        { name: 'Bad pair', channels: ['Dimmer', 'Lens fine'] },
+        { name: 'HSI', channels: ['Hue', 'Saturation', 'Dimmer'] },
+      ],
+    };
+    const entry = readOflArchive(zip({ 'manufacturers.json': registry, 'acme/lamp.json': lamp })).entries[0];
+    const skipped: string[] = [];
+    const modes = entry.read(skipped);
+    expect(modes).toHaveLength(2);
+    for (const mode of modes) validatePersonality(mode);
+    expect(modes[0].channels[1].range).toEqual([0, 255, 3.6, 53]);
+    expect(modes[1].channels[2].range).toEqual([0, 65535, 3.6, 53]);
+    expect(skipped).toEqual([
+      expect.stringContaining('Bad pair · Zoom'),
+      expect.stringContaining('HSI · Hue'),
+    ]);
+  });
 });

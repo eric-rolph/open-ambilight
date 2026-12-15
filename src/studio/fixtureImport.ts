@@ -37,6 +37,7 @@ interface Slot extends Channel {
   fineOf?: string;
   /** Physical range for pan / tilt. */
   travel?: number;
+  beamDegrees?: [number, number];
 }
 const intensity = (role: ChannelRole) => ['red', 'green', 'blue', 'white', 'dimmer'].includes(role);
 const fineRole = (role: ChannelRole): ChannelRole =>
@@ -109,7 +110,7 @@ function draft(manufacturer: string, name: string, mode: string, slots: Slot[]):
   return { manufacturer, name, mode, cells: Math.max(1, cells.size), panRange, tiltRange, channels };
 }
 
-function readModes<T>(modes: T[], read: (m: T) => Personality): Personality[] {
+function readModes<T extends {name?: string}>(modes: T[], read: (m: T) => Personality, skipped?: string[]): Personality[] {
   if (!modes.length || modes.length > maxOflModes) throw Error('Choose an OFL fixture with 1–256 modes.');
   const drafts: Personality[] = [];
   let issue = '';
@@ -118,7 +119,9 @@ function readModes<T>(modes: T[], read: (m: T) => Personality): Personality[] {
       drafts.push(read(mode));
     } catch (error) {
       // A multi-break or >512-slot extended mode must not hide a supported basic mode.
-      issue ||= error instanceof Error ? error.message : 'Unsupported fixture mode.';
+      const reason = error instanceof Error ? error.message : 'Unsupported fixture mode.';
+      issue ||= reason;
+      skipped?.push(label(mode?.name, 'DMX mode') + ' · ' + reason);
     }
   }
   if (!drafts.length) throw Error('No supported single-universe modes. ' + issue);
@@ -561,6 +564,8 @@ function oflIssue(key: string, name: string, def: Definition): string | undefine
     const intensity = cap.type === 'Intensity' || cap.type === 'ColorIntensity';
     const angle = cap.type === 'Pan' || cap.type === 'Tilt' || cap.type === 'Zoom';
     if (!intensity && !angle) continue;
+    if (cap.type === 'Intensity' && /\b(hue|saturation)\b/i.test(key + ' ' + name))
+      return 'Hue and saturation cannot be driven as dimmer channels.';
     if (caps.length !== 1 || cap.dmxRange !== undefined)
       return 'Mixed or partial OFL intensity and travel ranges are unsupported.';
     if (intensity) {
@@ -622,7 +627,10 @@ function oflTable(channels: Record<string, Definition> = {}) {
     const angle = (v: unknown) => (typeof v === 'string' && v.endsWith('deg') ? Number(v.slice(0, -3)) : NaN);
     const travel = Math.abs(angle(cap?.angleEnd) - angle(cap?.angleStart));
     if (table.has(key)) throw Error('Ambiguous channel alias.');
-    table.set(key, { name: label(name, 'Reserved'), role, travel, unavailable });
+    const lo = angle(cap?.angleStart), hi = angle(cap?.angleEnd);
+    const beamDegrees: Slot['beamDegrees'] = role === 'zoom' && lo >= 2 && lo < hi && hi <= 60
+      ? [lo, hi] : undefined;
+    table.set(key, { name: label(name, 'Reserved'), role, travel, unavailable, beamDegrees });
     def?.fineChannelAliases?.forEach((alias, i) => {
       if (table.has(alias)) throw Error('Ambiguous fine channel alias.');
       table.set(alias, { name: label(alias, 'Fine'), role: i === 0 ? fineRole(role) : 'off', fineOf: key, unavailable });
@@ -693,7 +701,7 @@ function pixelOrder(matrix: Matrix, order: MatrixInsert['repeatFor'], lookupOnly
   return pixels.map((p) => p.key);
 }
 
-export function importOfl(json: string, registryName?: string): Personality[] {
+export function importOfl(json: string, registryName?: string, skipped?: string[]): Personality[] {
   if (json.length > 8 * MiB) throw Error('The OFL JSON exceeds 8 MiB.');
   const fixture: Ofl = JSON.parse(json.replace(/^\uFEFF/, ''));
   if (!Array.isArray(fixture?.modes) || (!fixture.availableChannels && !fixture.templateChannels))
@@ -775,6 +783,13 @@ export function importOfl(json: string, registryName?: string): Personality[] {
         for (const ch of key.templateChannels) for (const pixel of pixels) add(ch, pixel);
       } else throw Error('Unknown matrix channel order.');
     }
+    // Determine resolution from the selected mode. Aliases in the library
+    // alone do not mean this mode actually carries a second byte.
+    const fineZoom = slots.find(s => s.role === 'zoomFine');
+    const zoom = slots.find(s => s.role === 'zoom');
+    if (fineZoom && (!zoom || fineZoom.fineOf !== zoom.sourceKey))
+      throw Error('Zoom fine byte has no matching coarse channel.');
+    if (zoom?.beamDegrees) zoom.range = [0, fineZoom ? 65535 : 255, ...zoom.beamDegrees];
     return draft(manufacturer, label(fixture.name, 'OFL fixture'), label(mode.name, 'DMX mode'), slots);
-  });
+  }, skipped);
 }
