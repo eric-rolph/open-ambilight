@@ -42,6 +42,25 @@ def completion(value):
 
 
 class ScoreTests(unittest.TestCase):
+    def test_revision_changes_the_handoff_without_inventing_unavailable_roles(self):
+        import re
+        draft = sample_score()
+        draft["finale"] = "Radiant Sky A8FF4B 6C98F2 FA8033 fan wings 93 25"
+        revised = dict(draft, finale=draft["finale"].replace("wings", "center"))
+        replies = [draft, revised]
+
+        def generate(payload):
+            if len(replies) == 1:
+                props = payload["response_format"]["json_schema"]["schema"]["properties"]
+                self.assertIn("another group", json.loads(payload["messages"][1]["content"])["revision"])
+                self.assertFalse(re.fullmatch(props["finale"]["pattern"], draft["finale"]))
+                self.assertTrue(re.fullmatch(props["finale"]["pattern"], revised["finale"]))
+                self.assertFalse(re.fullmatch(props["finale"]["pattern"], revised["finale"].replace("center","floor")))
+            return replies.pop(0)
+
+        score = ai.direct(dict(REQUEST, roles=["wings","center","truss"]), complete=generate)
+        self.assertEqual(score["looks"][6]["lead"], "center")
+
     def test_scoring_uses_only_enabled_capability_counts(self):
         row = dict(units=4, color=3, pan=2, tilt=2, zoom=1, focus=0, iris=0,
                    frost=0, framing=0, pixels=0, name='private vendor tag')

@@ -352,7 +352,7 @@ def _complete(payload):
         conn.close()
 
 
-def _penalty(score, brief):
+def _penalty(score, brief, roles=()):
     looks = score["looks"]
     palettes = [tuple(look["colors"]) for look in looks]
     repeated = sum(len(set(colors)) < 3 for colors in palettes)
@@ -360,6 +360,12 @@ def _penalty(score, brief):
     if len({look["name"].split()[-1] for look in looks}) < 4:
         repeated += 2
     if looks[4]["effect"] == looks[6]["effect"] or palettes[4] == palettes[6]:
+        repeated += 3
+    if len(roles) > 1 and len({look["lead"] for look in looks}) < 2:
+        repeated += 3
+    if len(roles) > 2 and looks[4]["lead"] == looks[6]["lead"]:
+        repeated += 2
+    if min(looks[i]["level"] for i in (4, 6)) - looks[3]["level"] < .45:
         repeated += 3
     if len(set(palettes)) < 5 or len({look["effect"] for look in looks}) < 4:
         repeated += 3
@@ -372,7 +378,7 @@ def _penalty(score, brief):
     return repeated
 
 
-def _revision(prompt):
+def _revision(prompt, best=None):
     # Long repeated grooves can cause a small model to duplicate the same
     # answer. Reframe around the most confident, strongest cue in each scene.
     strongest = {}
@@ -381,10 +387,20 @@ def _revision(prompt):
         prior = strongest.get(scene)
         if prior is None or (row[5], row[2]) > (prior[5], prior[2]):
             strongest[scene] = row
+    notes = ["Give each chapter its own noun. Change the hue, movement and lead for the finale."]
+    if best:
+        looks = best["looks"]
+        drop, finale = looks[4], looks[6]
+        if len({look["name"].split()[-1] for look in looks}) < 4:
+            notes.append("Use different second words for each look. Keep the motif in the lighting.")
+        if len(prompt["roles"]) > 1 and drop["lead"] == finale["lead"]:
+            notes.append("Keep the drop on " + drop["lead"] + ". Pass the finale to another group.")
+        if drop["colors"] == finale["colors"] or drop["effect"] == finale["effect"]:
+            notes.append("Invert the drop contrast and change the finale effect.")
     return {
         **prompt,
         "moments": sorted(strongest.values()),
-        "revision": "Eight distinctive names and palettes. Change the hue, movement and lead for the finale.",
+        "revision": " ".join(notes),
     }
 
 
@@ -480,8 +496,21 @@ def direct(data, *, complete=None, override=None):
     for attempt in range(2):
         if attempt:
             payload["temperature"] = 0.86
-            payload["messages"][1]["content"] = json.dumps(_revision(prompt), separators=(",", ":"), ensure_ascii=False)
-            payload["response_format"]["json_schema"]["schema"] = score_schema(roles, revise=True)
+            payload["messages"][1]["content"] = json.dumps(_revision(prompt, best), separators=(",", ":"), ensure_ascii=False)
+            schema = score_schema(roles, revise=True)
+            if best:
+                drop = best["looks"][4]
+                # Never add a role or effect outside the original vocabulary.
+                # The existing schema cannot express a dependency on an earlier key.
+                alternatives = [r for r in roles if r != drop["lead"]]
+                props = schema["properties"]
+                if alternatives:
+                    props["drop"]["pattern"] = look_pattern(
+                        [drop["lead"]], *_DYNAMICS["drop"], _MOODS["drop"], _MOVES["drop"].split())
+                props["finale"]["pattern"] = look_pattern(
+                    alternatives or roles, *_DYNAMICS["finale"], _MOODS["finale"],
+                    [fx for fx in _MOVES["finale"].split() if fx != drop["effect"]])
+            payload["response_format"]["json_schema"]["schema"] = schema
         try:
             candidate = complete(payload)
         except ModelError:
@@ -490,7 +519,7 @@ def direct(data, *, complete=None, override=None):
             raise
         try:
             score = parse_score(candidate, roles, model)
-            cost = _penalty(score, prompt["brief"])
+            cost = _penalty(score, prompt["brief"], roles)
             if cost < penalty:
                 best, penalty = score, cost
             if penalty < 2:
