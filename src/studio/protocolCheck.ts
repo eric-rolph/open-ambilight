@@ -1,39 +1,15 @@
 import { children, readScene } from './mvr';
 import { type Show } from './model';
 import { encodeMSC, readMSCCommand, validMSCList } from './msc';
-import { ArtClock, type ArtClockConfig } from './artTimeCode';
+import { ArtClock } from './artTimeCode';
 import { MtcReader } from './mtc';
-import { codeDigits, formatCode, fps, framesPerDay } from './timecode';
+import { formatCode, fps, framesPerDay } from './timecode';
+import { supported, timePackets } from './clockWire';
+export { timePackets } from './clockWire';
 import { ltcWav, inspectLtc } from './ltc';
 import { getClock } from './syncClock';
 import { buildPatch } from './patch';
 import type { RoutePlan } from './dmxRoutes';
-
-type Rate = ArtClockConfig['rate'];
-const supported: Rate[] = ['24', '25', '29.97df', '30'];
-
-export function timePackets(rate: Rate, frame: number, device: number, stream: number) {
-  const type = supported.indexOf(rate);
-  if (
-    type < 0 ||
-    !Number.isInteger(stream) ||
-    stream < 0 ||
-    stream > 255 ||
-    !Number.isInteger(device) ||
-    device < 0 ||
-    device > 127
-  )
-    throw Error('Invalid clock destination or rate.');
-  const [h, m, s, f] = codeDigits(frame, rate);
-  const hr = h | (type << 5);
-  const art = Uint8Array.of(65, 114, 116, 45, 78, 101, 116, 0, 0, 151, 0, 14, 0, stream, f, s, m, h, type);
-  const locate = Uint8Array.of(240, 127, device, 1, 1, hr, m, s, f, 247);
-  const quarter = Array.from({ length: 8 }, (_, i) => {
-    const b = [f, s, m, hr][i >> 1];
-    return Uint8Array.of(241, (i << 4) | (i & 1 ? b >> 4 : b & 15));
-  });
-  return { art, locate, quarter };
-}
 
 function vlq(value: number) {
   if (!Number.isInteger(value) || value < 0 || value > 0xfffffff) throw Error('MIDI delta out of range.');
