@@ -157,7 +157,7 @@ function patchDetails(s: Snapshot, fixtures: Show['fixtures'] | undefined) {
       detail:
         [
           clean(b.color),
-          b.shutters.length / 2 + ' shutters',
+          b.shutters.length === 2 ? '1 shutter' : b.shutters.length / 2 + ' shutters',
           clean(b.gobo),
           clean(b.name),
           'Rotation ' + rounded(b.rotation) + '°',
