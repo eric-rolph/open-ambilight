@@ -512,11 +512,24 @@ export function applyCueCommand(show: Show, line: string, active: number, layer:
   if (arc) {
     const value = lower(arc);
     if (/\.\s+[a-z]/.test(value)) throw Error('Use one arc direction per command.');
-    const next = locking
-      ? setLocks(show, selected, value === 'lock')
-      : value === 'reset'
-        ? changeArc(show, selected, () => undefined)
-        : directArc(show, selected, 'selected ' + value);
+    let next: Show;
+    if (value.includes('|')) {
+      const looks = value.split('|').map(v => v.trim());
+      if (!/^cues?\s+\d+-\d+\s+arc\b/i.test(input) ||
+          looks.length !== selected.length || looks.some(v => !v))
+        throw Error('Give one look per cue in a numbered range, separated by |.');
+      next = show;
+      for (const [n, i] of selected.entries()) {
+        if (!show.cues[i].arc?.locked) next = directArc(next, [i], 'selected ' + looks[n]);
+      }
+      if (locked === selected.length) throw Error('All matching cues are locked.');
+    } else {
+      next = locking
+        ? setLocks(show, selected, value === 'lock')
+        : value === 'reset'
+          ? changeArc(show, selected, () => undefined)
+          : directArc(show, selected, 'selected ' + value);
+    }
     const changed = selected.filter((i) => next.cues[i] !== show.cues[i]);
     show.cues = next.cues;
     return {

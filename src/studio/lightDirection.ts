@@ -1,12 +1,14 @@
 import { type Show } from './model';
-import { type ArcLook } from './arcLook';
 import { percent, type Dimension } from './arcDesign';
+import { arcPalettes, arcShapes } from './arcLook';
 import { arcOf, changeArc, sectionOf } from './arcPlan';
 import { arcScope, directArc } from './arcWords';
-import { maxSteps, planSteps } from './planSteps';
+import { maxCommand, maxSteps, planSteps } from './planSteps';
 
 export type LightScope = { label: string; ids: number[] };
 export type LightEdit = { scope: LightScope; words: string };
+export const lightFields = { palette: 'Color', shape: 'Shape', level: 'Light', motion: 'Motion', width: 'Width' };
+export type LightField = keyof typeof lightFields;
 
 function passage(show: Show, i: number) {
   const part = sectionOf(show.cues[i]);
@@ -109,15 +111,22 @@ export function directLighting(show: Show, { scope, words }: LightEdit) {
 
 // Compile the editable values only. Model explanations never become executable
 // text. Adjacent equal edits share a step, preserving the 24-step plan limit.
-export function lightSteps(before: Show, after: Show, scope: LightScope, previous = '') {
+export function lightSteps(before: Show, after: Show, scope: LightScope, previous = '',
+  fields = Object.keys(lightFields) as LightField[]) {
   const groups: { start: number; end: number; command: string }[] = [];
+  const diffs = new Map<LightField, string[]>();
   let changed = 0, locked = 0;
   for (const i of scope.ids) {
     const a = arcOf(before.cues[i]), b = arcOf(after.cues[i]);
     if (a.locked) { locked++; continue; }
-    const fields: (keyof ArcLook)[] = ['palette', 'shape', 'level', 'motion', 'width'];
-    const command = fields.filter(k => a[k] !== b[k]).map(k =>
-      k === 'palette' || k === 'shape' ? b[k] : k + ' ' + b[k]).join(' ');
+    const command = fields.filter(k => a[k] !== b[k]).map(k => {
+      const diff = k === 'palette' ? arcPalettes[a.palette] + ' → ' + arcPalettes[b.palette]
+        : k === 'shape' ? arcShapes[a.shape] + ' → ' + arcShapes[b.shape]
+        : lightFields[k] + ' ' + a[k] + ' → ' + b[k] + '%';
+      if (!diffs.has(k)) diffs.set(k, []);
+      diffs.get(k)!.push(diff);
+      return k === 'palette' || k === 'shape' ? b[k] : k + ' ' + b[k];
+    }).join(' ');
     if (!command) continue;
     changed++;
     const last = groups.at(-1);
@@ -127,10 +136,31 @@ export function lightSteps(before: Show, after: Show, scope: LightScope, previou
   if (!changed) throw Error(locked === scope.ids.length
     ? 'All targeted cues are locked. Choose an unlocked section.'
     : 'Those cues already have this look. Try another value.');
-  const commands = groups.map(({ start, end, command }) =>
-    'cue ' + (start + 1) + (start !== end ? '-' + (end + 1) : '') + ' arc ' + command);
-  const text = [previous.trim(), ...commands].filter(Boolean).join('\n');
-  if (text.split('\n').length > maxSteps)
+  const line = ({ start, end, command }: typeof groups[number]) =>
+    'cue ' + (start + 1) + (start !== end ? '-' + (end + 1) : '') + ' arc ' + command;
+  const prior = previous.trim() ? planSteps(previous) : [];
+  // Pack adjacent singletons only when necessary. Never bridge a gap,
+  // include a locked cue or rewrite an existing step.
+  if (prior.length + groups.length > maxSteps) {
+    for (let i = 0; i < groups.length - 1; i++) {
+      const current = groups[i];
+      if (current.start !== current.end) continue;
+      while (i + 1 < groups.length) {
+        const next = groups[i + 1];
+        if (next.start !== next.end || next.start !== current.end + 1) break;
+        const joined = { ...current, end: next.end, command: current.command + ' | ' + next.command };
+        if (line(joined).length > maxCommand) break;
+        Object.assign(current, joined);
+        groups.splice(i + 1, 1);
+      }
+    }
+  }
+  if (prior.length + groups.length > maxSteps)
     throw Error('This would exceed 24 steps. Choose a smaller range or use Song arc for a full score.');
-  return { text: planSteps(text).join('\n'), changed, locked, first: groups[0].start };
+  const text = [...prior, ...groups.map(line)].join('\n');
+  // State what actually passed the operator's filters. Model prose can
+  // describe excluded settings, or only the first batch of a longer song.
+  const summary = [...diffs].map(([k, values]) => changed === 1 ? values[0]
+    : lightFields[k] + ' ' + values.length).join(' · ');
+  return { text: planSteps(text).join('\n'), changed, locked, first: groups[0].start, summary };
 }

@@ -270,6 +270,18 @@ body.sa-open
 #sa-light-review { margin-left: auto }
 #sa-light .sa-help { margin: 4px 0 0; border-top: none; color: #c1c4d6; font-size: 12px; line-height: 1.5 }
 #sa-light .sa-help summary { font-size: 12px; padding: 5px 0 8px }
+#sa-light-options { margin-top: 8px }
+#sa-light-options summary small { color: #b6bdd5; margin-left: 6px; font-weight: 400 }
+#sa-light-options fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 8px 0;
+  padding: 0;
+  border: 0;
+}
+#sa-light-options legend { color: #cbcddd; margin-bottom: 5px; font-size: 12px }
+#sa-light-options label { display: flex; align-items: center; gap: 5px; cursor: pointer; font-size: 12px }
 #sa-looks {
   display: grid;
   grid-template-columns: repeat(3, 1fr) 1.25fr;

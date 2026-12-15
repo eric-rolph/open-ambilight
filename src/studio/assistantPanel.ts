@@ -10,7 +10,8 @@ import { aiArc, arcOf } from './arcPlan';
 import { arcFallback } from './arcMusic';
 import { arcColors, arcPalettes } from './arcLook';
 import { recordingHash, recordingMap } from './nightfallRecording';
-import { directLighting, lightScopes, lightSteps, readDirection, type LightScope } from './lightDirection';
+import { arcStyles, type ArcStyle } from './arcDesign';
+import { directLighting, lightFields, lightScopes, lightSteps, readDirection, type LightField, type LightScope } from './lightDirection';
 import type { SongMap } from './songScan';
 import { assistantExamples } from './assistantExamples';
 import { directSet, setFocus, suggestSet } from './setDirection';
@@ -131,6 +132,15 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
       </div>
       <div id="sa-light-status" role="status"></div>
       <div id="sa-light-last" hidden><span></span>${button('light-revise', 'Revise', 'Undo2', 'title="Undo this direction and revise its wording"')}</div>
+      ${launcher ? `<details id="sa-light-options">
+        <summary>AI settings <small>${esc(connectionLabel())}</small></summary>
+        <div class="sa-field"><label for="sa-light-style">Art direction</label>
+          <select id="sa-light-style">${opts(arcStyles, 'festival')}</select></div>
+        <fieldset><legend>Allow AI to change</legend>
+          ${Object.entries(lightFields).map(([k,v]) =>
+            `<label><input type="checkbox" value="${k}" checked>${v}</label>`).join('')}
+        </fieldset>
+      </details>` : ''}
       <details class="sa-help"><summary>What can I ask?</summary>
        <p>Choose a target or name it first. Try “Cues 2–4 amber at 60% light”, “Make it wider” or “20% less motion”. Relative adjustments move by 15 percentage points unless specified. Drops include finales.</p>
        <p>Preview uses local rules. Follow-ups adjust the draft. Select another cue on the ribbon to change the target. Locked cues stay protected.</p>
@@ -720,8 +730,11 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     const priorIndex = lightIndex;
     try {
       const edit = readDirection(base, lightIndex, prior, prompt);
-      let next: Show, story = '';
+      let next: Show, fields: LightField[] | undefined;
       if (ai) {
+        fields = Array.from($('light-options').querySelectorAll<HTMLInputElement>('input:checked'),
+          el => el.value as LightField);
+        if (!fields.length) throw Error('Allow AI to change at least one setting.');
         if (edit.scope !== prior) selectLighting(edit.scope.ids[0], edit.scope);
         const wasDisabled = applyBtn.disabled;
         controller = lightTask = task;
@@ -735,17 +748,17 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
         }, { once: true });
         const moments = plan?.replaces ? undefined : map?.moments ??
           (base.beatSha256 === recordingHash ? recordingMap().moments : undefined);
-        const result = await aiArc(base, arcFallback(base, moments), edit.scope.ids, 'festival',
+        const style = $<HTMLSelectElement>('light-style').value as ArcStyle;
+        const result = await aiArc(base, arcFallback(base, moments), edit.scope.ids, style,
           prompt, task.signal, (i, n) => lightStatus(`Drafting ${edit.scope.label} · ${i} of ${n}`));
         if (task.signal.aborted) return;
         if (!dialog.open || previous !== lines.value) { task.abort(); return; }
         next = result.show;
-        story = result.story;
       } else next = directLighting(base, edit);
-      const change = lightSteps(base, next, edit.scope, previous);
+      const change = lightSteps(base, next, edit.scope, previous, fields);
       const result = buildPlan(show, pos, change.text, map);
-      const summary = stepCount(change.changed, 'cue') + ' changed' +
-        (change.locked ? ' · ' + change.locked + ' locked and skipped' : '') + (story ? '. ' + story : '');
+      const summary = (ai ? 'AI · ' : '') + stepCount(change.changed, 'cue') + ' changed' +
+        (change.locked ? ' · ' + change.locked + ' locked and skipped' : '') + ' · ' + change.summary;
       if (ai) task.abort();
       setDraft(change.text, undefined, { prompt, scope: edit.scope, summary, first: change.first });
       if (followup) followup.checked = true;
@@ -761,7 +774,10 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     }
   }
   action('light-preview').onclick = () => directLights(false);
-  if (launcher) action('light-ai').onclick = () => directLights(true);
+  if (launcher) {
+    action('light-ai').onclick = () => directLights(true);
+    $('light-options').onchange = () => lightTask?.abort();
+  }
   lightWords.oninput = () => { lightTask?.abort(); lightStatus(''); };
   lightWords.onkeydown = e => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {

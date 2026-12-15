@@ -2,6 +2,27 @@
 
 Use **Ctrl+K** or **Cmd+K** in Studio, or choose **Show file > Show assistant**. Disconnect output, stop timecode chase and let any pending Director score finish first.
 
+## Direct the lights
+
+On [Nightfall](https://eric-rolph.github.io/open-ambilight/), open **Assistant**. Choose **First drop** or name the target in your first direction. Select **Preview** or press **Ctrl/Cmd+Enter** after each line.
+
+```text
+Make the first drop glacier blue with 70% motion
+Make it 20% dimmer
+Give it less motion
+```
+
+The first drop is cue 7, **Open water**. The second direction reduces its light from 98% to 78%. The third reduces motion from 70% to 55%. A relative change uses percentage points, defaults to 15 and stays between 0 and 100. **Revise** restores the previous draft and puts the last request back in the text box. Undo and Redo move between drafts.
+
+- **Target** shows which cues the next direction will affect. A leading cue number, range or musical section takes precedence. Follow-ups keep the target until you choose another one. Clicking a cue on the preview ribbon or choosing a preview cue retargets your next edit. Following playback alone never expands the selection.
+- **This drop** refers to the current passage. **Drops & finales** includes all releases. The ribbon underlines targeted cues in teal and locked cues in amber. Use Song arc to change locks. Try `Cues 2–4 amber with 60% light` or `Make the builds narrower`.
+- **Preview** uses a browser parser for colors, shapes, light, motion and width. Submit one direction at a time. Color shortcuts and **Less motion** preview immediately. **Review** shows the proposed steps and differences. The change counts reflect the validated fields.
+- **Original** and **Proposed** compare the same song position. If you view the original or move away from an edit, **View proposal** brings the change back before you apply it. Choose **Apply changes** to commit one undoable edit. **Cancel** discards the draft. Save the steps before closing if you want to return to an unfinished draft.
+
+The [local launcher](ai-connections.md) adds **Draft with AI** for open-ended lighting directions. Check **AI settings** for the selected provider, choose an art direction and uncheck any fields to protect. For example, allow only **Motion** and **Width** to keep your colors and intensity. This limits the resulting edit. The model still receives your brief, musical measurements or estimates, existing cue settings and timing. It receives no audio from this control. A connected cloud provider receives the request if selected. Cancel a request with **Stop drafting**.
+
+AI requests use up to 16 unlocked targets per batch. The assistant previews a result only after all batches pass validation. On long drafts, a numbered range may contain a separate look for each cue. For example, `cue 3-5 arc gold | moon | prism` sets three looks in order. Edit each one by hand. A locked cue retains its position in that list. If 24 steps cannot hold the result, use a smaller target or the Song arc editor.
+
 ## Shape a song with an editable draft
 
 Press **A** in Studio for [Song arc](song-arc.md). Choose a range or **Whole song**. Use **Direct** on the website for short cue directions or **AI → Draft with AI** in the local launcher for a written brief. Review the result on the graph, adjust individual cues and lock the ones you want to keep.
@@ -358,7 +379,7 @@ Use the piece number shown in [Set designer](stage-geometry.md) or `last` for P.
 
 ## Local AI and offline use
 
-Manual steps and examples run in Studio without a model. For **Ask AI**, use the Windows launcher and choose [AI connections](ai-connections.md). The default model is `qwen2.5-3b-instruct`. Describe the target and change in up to 1,600 characters, then choose **Draft with AI**. **Ctrl/Cmd+Enter** in the brief drafts a plan. **Revise these steps** includes your previous draft. The returned list replaces the editor contents and opens a preview. Save a draft first if you want to keep it.
+Manual steps and examples run in Studio without a model. For broader changes to rigs, layers, effects and timing, open **Full show AI** in the Windows launcher and choose [AI connections](ai-connections.md). The default model is `qwen2.5-3b-instruct`. Describe the target and change in up to 1,600 characters, then choose **Draft with AI**. **Ctrl/Cmd+Enter** in this brief drafts a plan. **Revise these steps** includes your previous draft. The returned list replaces the editor contents and opens a preview. Save a draft first if you want to keep it.
 
 The local service receives the brief and a summary of up to 6,000 characters including any requested draft. This can include cue and fixture names, timing, levels, colors, up to 16 shared palette names and types, up to eight playback summaries and up to ten set pieces with dimensions. The summary omits recorded gestures, internal IDs, mesh filenames and vertex data. Audio stays in Studio. AI drafting supports a subset of the commands. Studio validates both kinds of draft with the same planner. If a suggestion misses a detail or the model is unavailable, edit the lines directly.
 
