@@ -16,6 +16,7 @@ export interface PreflightItem {
   /** Zero-based indices for the current show. */
   cueIndex?: number;
   fixtureIndex?: number;
+  audience?: boolean;
 }
 
 const examples = (items: string[], limit = 4) =>
@@ -53,9 +54,16 @@ export function preflight(s: Show, patch: Patch): PreflightItem[] {
     severity: PreflightItem['severity'],
     title: string,
     detail: string,
-    where: Pick<PreflightItem, 'cueIndex' | 'fixtureIndex'> = {},
+    where: Pick<PreflightItem, 'cueIndex' | 'fixtureIndex' | 'audience'> = {},
   ) => items.push({ severity, title, detail, ...where });
 
+  if (s.projection || s.effects?.some((c) => c.kind === 'laser'))
+    add(
+      'review',
+      'Laser audience review',
+      'Review occupied areas at every elevation with a qualified laser safety specialist. Simulation cannot assess exposure or authorize emission.',
+      { audience: true },
+    );
   const conflicts: number[] = [];
   const failures: number[] = [];
   const messages = new Set<string>();

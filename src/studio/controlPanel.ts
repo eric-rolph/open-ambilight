@@ -37,6 +37,7 @@ function laserView(report:Coverage) {
     ${limited.length ? `<details class="cv-limit"><summary>Preview reduced for ${+laser.limitedSeconds.toFixed(3) || '<0.001'} s · Show times</summary>
       ${limited.map(s=>`<p>${clock(s.from,true)} – ${clock(s.to,true)} · ${s.requested} requested, ${laserPreviewLimit} maximum</p>`).join('')}</details>` : ''}
     ${mark(fxCaution)}
+    ${btn('audience','Eye','Audience review','Inspect occupied areas and specialist evidence offline','box')}
     ${laser.rows.length ? `<p>${laser.rows.length} clips · Counts include overlapping banks before master and blackout. Choose a clip to edit it.</p>
       <div class="cv-laser-list">${laser.rows.map(({clip:c,index,status,vector})=>`
       <button type="button" class="cv-cue" data-act="fx:${index}" title="Edit FX ${index+1} in the effects timeline">

@@ -1,4 +1,5 @@
 import './fx.css';
+import { openAudience } from './audiencePanel';
 import { projectionFor } from './projection';
 import { clamp, cueAt, type Show } from './model';
 import { visibleColors } from './arcColor';
@@ -367,11 +368,17 @@ export function openFxPanel(
   ${slider('intensity', 'Intensity')}${slider('volume', 'Volume')}${slider('spread', 'Spread')}${slider('speed', 'Speed', 4)}
   <div class="fx-pairs"><label>Shape<select data-f="pattern">${opts(patterns, c.pattern)}</select></label>${number('count', 'Sources', 1, 32, 1)}</div>
   ${c.kind === 'laser' ? `<h3>Laser image</h3>
+  ${button('audience', 'Audience review for this draft', 'Eye', 'Audience review')}
   ${slider('opening', 'Opening')}${slider('incline', 'Aim down')}${slider('spectrum', 'Spectrum')}
   <div class="fx-pairs">${number('rays', 'Ray count', 3, 24, 1)}<label>Phrasing<select data-f="phrasing">${opts(laserPhrases, c.phrasing ?? 'flow')}</select></label></div>` : ''}
   <h3>Row center</h3>${slider('x', 'Across')}${slider('y', 'From top')}${slider('depth', 'Upstage')}
   <div class="fx-pairs">${number('seed', 'Variation', 0, 65535, 1)}<label>Effect<select data-f="kind">${opts(fxKinds, c.kind)}</select></label></div>`;
     $('remove').onclick = remove;
+    if (c.kind === 'laser')
+      $('audience').onclick = () => {
+        seek(at);
+        openAudience(draft, { clipId: c.id });
+      };
     $('copy').onclick = () => {
       const t = c.start + c.duration;
       if (t >= duration) {

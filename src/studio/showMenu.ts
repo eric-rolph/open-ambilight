@@ -131,6 +131,7 @@ const groups: { name: string; items: Command[] }[] = [
       ],
       ['routes', 'Radio', 'Universe routing', 'Split or mirror Art-Net and sACN', '', 'dmx bridge network node ports remap address outputs ipv4 controllers'],
       ['coverage', 'Scan', 'Control coverage', 'Check laser cues, fixture modes and protocols', '', 'lasers simulation safety dmx output hardware profiles protocols fb4 ilda idn osc rdm art-net sacn'],
+      ['audience', 'Eye', 'Audience review', 'Inspect laser paths and record specialist evidence', '', 'lasers audience seats crew performer occupied areas safety review handoff elevation'],
       ['tour', 'Cable', 'Rig transfer', 'Fit this show to another rig', '', 'remap clone adapt'],
       [
         'media',
@@ -349,7 +350,7 @@ function phaseGroups(key: Phase) {
       ['03 · Rehearse', 'sync', 'timing', 'motorAudit', 'followSpot', 'marks', 'stackEdit', 'setlist', 'changes'],
     ],
     prep: [
-      ['01 · Check the rig', 'preflight', 'coverage', 'circuits', 'patchStudio', 'routes', 'tour'],
+      ['01 · Check the rig', 'preflight', 'audience', 'coverage', 'circuits', 'patchStudio', 'routes', 'tour'],
       ['02 · Rehearse', 'stackEdit', 'timing', 'motorAudit', 'followSpot', 'marks', 'sync', 'setlist'],
       ['03 · Handoff', 'independent', 'changes', 'files', 'packages'],
     ],

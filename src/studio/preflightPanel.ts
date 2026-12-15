@@ -23,7 +23,9 @@ function line(item: PreflightItem, allowCueJump: boolean) {
         )
       : fixtureIndex !== undefined && allowCueJump
         ? btn('patch', 'Table2', 'Patch', 'Open the fixture patch', 'box')
-        : '';
+        : item.audience && allowCueJump
+          ? btn('audience', 'Eye', 'Audience review', 'Inspect occupied areas and specialist evidence offline', 'box')
+          : '';
   return `<div style="display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line)">
     <div style="flex:1;min-width:0;overflow-wrap:anywhere"><strong style="font-size:13px">${esc(item.title)}</strong>
     <p style="margin:4px 0 0;line-height:1.45;color:var(--muted)">${esc(item.detail)}</p></div>${control}</div>`;

@@ -34,7 +34,7 @@ import { configureStudy } from './rockPatch';
 import { isStudy } from './rockPlots';
 import { isVenueStudy } from './venueStudies';
 import { housePanel } from './housePanel';
-import { houseFromQuery, houseLabel } from './redBowl';
+import { houseFromQuery, houseLabel, seatAt } from './redBowl';
 import { harmony, type Rule } from './harmony';
 import { Director } from './director';
 import { board, refreshBoard, directorInfo, updateMeter } from './directorPanel';
@@ -127,6 +127,7 @@ import { createPiece } from './scenic';
 import { openAssistant } from './assistantPanel';
 import { openFollow } from './followPanel';
 import { openPreflight } from './preflightPanel';
+import { openAudience } from './audiencePanel';
 import { reviewEdits } from './revisionPanel';
 import { ProfileDesk, reviewOutput } from './profileDesk';
 import './production.css';
@@ -2087,6 +2088,55 @@ function checkDirectorDraft(cues: Cue[], duration: number) {
   if (director?.freshWheels && releaseSampleWheels(s)) return;
   assertTrackingKept(s.cues, cues, s.duration, duration);
 }
+function reviewAudience() {
+  const offline = () => {
+    if (locked() || run || stack || chase || msc || midiDevices.size || director || playbacks.running ||
+        auditionPlan || queued || media.active || audio.loading || !audio.seekable)
+      throw Error('Audience review needs an idle offline show. Stop outputs, live inputs and playback, then choose a demo or file.');
+  };
+  offline();
+  if (audio.playing) audio.pause();
+  let source = s;
+  let stamp = JSON.stringify(s);
+  const check = () => {
+    offline();
+    if (audio.playing || s !== source || stamp !== JSON.stringify(s))
+      throw Error('The show or playback changed. Reopen Audience review.');
+    if (history.changedElsewhere)
+      throw Error('Another tab changed the saved show. Reload Studio before applying.');
+  };
+  openAudience(s, {
+    save(records) {
+      check();
+      s = history.show = validateShow({ ...s, audienceRecords: structuredClone(records) });
+      commit();
+      source = s;
+      stamp = JSON.stringify(s);
+      if (!history.saved) throw Error('Review updated in memory only. Export your show before closing.');
+    },
+    view(row, time, mix) {
+      check();
+      if (s.venue.backdrop !== 'rock') throw Error('Seat preview requires the Red Rocks venue.');
+      const at = clamp(time, 0, s.duration - 1e-6);
+      playAt(at);
+      previous = undefined;
+      solo = undefined;
+      follow = true;
+      current = cueAt(s.cues, at);
+      layerIndex = 0;
+      selected = '';
+      scene.view = 'stage';
+      switchMode('design');
+      seats.open({ ...seatAt(row), view: mix ? 'mix' : 'seat', standing: true });
+      dirty = true;
+    },
+    edit(index) {
+      check();
+      if (s.effects?.[index]?.kind !== 'laser') throw Error('Reopen Audience review to select a laser clip.');
+      editProduction('fx', index);
+    },
+  });
+}
 function editProduction(
   task:
     | 'rigModes'
@@ -3051,6 +3101,7 @@ async function act(action: string) {
       'changes',
       'circuits',
       'coverage',
+      'audience',
       'rigModes',
       'equipment',
       'projection',
@@ -3271,6 +3322,8 @@ async function act(action: string) {
       return editProduction('motion', undefined, v === 'iris' || v === 'frost' ? v : undefined);
     case 'coverage':
       return openControlPanel(s, v, reviewedRoutes?.layout === patch.layoutKey ? reviewedRoutes.plan : undefined);
+    case 'audience':
+      return reviewAudience();
     case 'equipment':
       return editProduction('equipment',v==='score'?1:0);
     case 'projection':
@@ -4843,7 +4896,12 @@ if (example || audio.recordingHash) {
           );
   }
 }
-if (concertExample) {
+if (options.get('panel') === 'audience' && !autoBenchmark) {
+  audio.pause();
+  mode = 'design';
+  render();
+  safe(() => act('audience'));
+} else if (concertExample) {
   render();
   concertPreview(
     s, audio,

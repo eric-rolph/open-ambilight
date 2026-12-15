@@ -10,6 +10,7 @@ import { validateTransition, type Transition } from './transition';
 import { validateMarks, type Mark } from './marks';
 import { validateTracking, type TrackingRow } from './tracking';
 import { validateProjection, type ProjectionDesign } from './projection';
+import { validateRecords, type AudienceRecords } from './audienceRecords';
 import { trimFixtureTiming } from './fixtureTimingRefs';
 import { validateExecutors, scaleTake, type Executor, type TakeEvent } from './executors';
 import { validateBalance, type CueBalance } from './balance';
@@ -247,6 +248,7 @@ export interface Cue {
 }
 export interface Show {
   projection?: ProjectionDesign;
+  audienceRecords?: AudienceRecords;
   equipmentPreview?: boolean;
   outputAimPreview?: boolean;
   lyrics?: LyricLine[];
@@ -377,6 +379,7 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
 }
 export function validateShow(s: Show): Show {
   if (s?.projection !== undefined) validateProjection(s.projection);
+  if (s?.audienceRecords !== undefined) validateRecords(s.audienceRecords);
   if (s?.equipmentPreview !== undefined && typeof s.equipmentPreview !== 'boolean') throw Error('Check preview settings.');
   if (s?.outputAimPreview !== undefined && typeof s.outputAimPreview !== 'boolean') throw Error('Check DMX aim preview.');
   if (

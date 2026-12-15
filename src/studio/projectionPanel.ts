@@ -1,4 +1,5 @@
 import { clock, dialog, download, esc, open } from './ui';
+import { openAudience } from './audiencePanel';
 import { makeFx, type EffectClip } from './fx';
 import type { Show } from './model';
 import {
@@ -226,11 +227,11 @@ export function openProjection(
     flaggedSources = new Set(hits.map((c) => c.projector - 1));
     const missing = report.missingAreas;
     $('risk').innerHTML =
-      `<div class="pj-tools"><strong>${hits.length ? hits.length + ' potential overlaps' : missing.length ? 'Incomplete area review' : 'No modeled overlaps found'}</strong><span class="pj-spacer"></span>${tab !== 'zones' ? button('review', 'Review areas') : ''}</div>
+      `<div class="pj-tools"><strong>Local zones · ${hits.length ? hits.length + ' potential overlaps' : missing.length ? 'Incomplete area review' : 'No modeled overlaps found'}</strong><span class="pj-spacer"></span>${tab !== 'zones' ? button('review', 'Review areas') : ''}${button('audience', 'Audience review')}</div>
   ${missing.length ? `<p>Missing areas · ${missing.join(', ')}</p>` : ''}
   ${report.missing.length ? `<p>${report.missing.length} linked clips missing. Review the timeline selection.</p>` : ''}
   ${hits.length ? `<div class="pj-list">${hits.map((c) => button('zone-' + (c.zone - 1), esc(c.source) + ' → ' + esc(c.area))).join('')}</div>` : ''}
-  <p>${clips.length > report.clips.length ? `${clips.length - report.clips.length} unlinked clips excluded. ` : ''}Full motion bounds for this design only. Example zones require specialist review. No exposure assessment or safety clearance.</p>`;
+  <p>${clips.length > report.clips.length ? `${clips.length - report.clips.length} unlinked clips excluded. ` : ''}Local zones exclude uphill seating. Open Audience review to inspect elevations. Example zones require specialist review. No exposure assessment or safety clearance.</p>`;
     root.querySelector<HTMLButtonElement>('[data-pj=undo]')!.disabled = !history.length;
   }
   function draw() {
@@ -496,6 +497,18 @@ export function openProjection(
     error('');
     const cmd = btn.dataset.pj!;
     const [key, value] = cmd.split('-');
+    if (key === 'audience') {
+      stop();
+      try {
+        validateProjection(d);
+        const clip = clips.find((c) => projectionFor(d, c));
+        if (!clip) throw Error('Choose a laser clip in this show first.');
+        openAudience({ ...show, projection: d, effects }, { clipId: clip.id });
+      } catch (err) {
+        error(err);
+      }
+      return;
+    }
     if (key === 'play') {
       if (playing) return stop();
       playing = true;
