@@ -45,3 +45,84 @@ export function goboSlots(f: Fixture, attr: GoboWheel): GoboSlot[] {
   }
   return slots.slice();
 }
+
+// Rehearsal approximations only. These are existing shader masks at fixed
+// orientations, not artwork files or physical rotation/index commands.
+// A chart name must match explicitly so adding a detent never shifts the art.
+type Mask = { readonly gobo: NonNullable<Fixture['gobo']>; readonly rotation: number };
+const mask = (gobo: Mask['gobo'], degrees = 0): Mask => ({ gobo, rotation: degrees * Math.PI / 180 });
+const masks = new Map<string, Mask>([
+  ['Open', mask('open')],
+  // Ayrton Rivale fixed wheel.
+  ['1 · Tunnel', mask('iris')],
+  ['2 · Smoke rings', mask('prism')],
+  ['3 · Fireworks', mask('petals')],
+  ['4 · Abstract square', mask('dots', 45)],
+  ['5 · Iron filings', mask('bars', 32)],
+  ['6 · Lost in the brain', mask('prism', 22)],
+  ['7 · Deep forest', mask('petals', 19)],
+  ['8 · Tree bark', mask('bars', 4)],
+  ['9 · Mirror ball', mask('dots')],
+  // Elation Lucius only numbers the slots. These distinct stand-ins show
+  // cue changes without claiming a visual match to the installed glass.
+  ['Gobo 1', mask('iris')],
+  ['Gobo 2', mask('bars')],
+  ['Gobo 3', mask('dots')],
+  ['Gobo 4', mask('petals')],
+  ['Gobo 5', mask('prism')],
+  ['Gobo 6', mask('bars', 45)],
+  ['Gobo 7', mask('dots', 35)],
+  // Vari-Lite VL3600 fixed wheel.
+  ['1 · Leafy breakup', mask('petals', 16)],
+  ['2 · Medium circle', mask('iris')],
+  ['3 · Square pile', mask('dots', 45)],
+  ['4 · Confusion', mask('prism', 21)],
+  ['5 · Dust', mask('dots', 8)],
+  ['6 · Neurons', mask('prism', 53)],
+  ['7 · Radial breakup', mask('petals')],
+  ['8 · Staples', mask('bars', 59)],
+  ['9 · Blobs', mask('prism')],
+  ['10 · Pipes breakup', mask('bars')],
+  // Vari-Lite VL3600 indexed wheel.
+  ['1 · Night sky', mask('dots', 17)],
+  ['2 · New twirler', mask('petals', 21)],
+  ['3 · Bricked out', mask('bars', 37)],
+  ['4 · Horizontal slits', mask('bars', 90)],
+  ['5 · Super alpha rays', mask('petals')],
+  ['6 · Reverse honeycomb', mask('dots', 30)],
+  ['7 · On the rocks', mask('prism', 26)],
+]);
+
+type Wheel = { slots: ReadonlyMap<string, Mask>; patched?: Mask };
+type Wheels = Partial<Record<GoboWheel, Wheel>>;
+
+/** Resolve chart validity, names and patched defaults once when fitting the rig. */
+export function previewWheels(f: Fixture): Wheels {
+  const result: Wheels = {};
+  for (const key of goboWheels) {
+    const channel = f.personality?.channels.find(c => c.role === 'gobo' && c.name === wheelNames[key]);
+    if (!channel) continue;
+    const slots = new Map<string, Mask>();
+    let patched: Mask | undefined;
+    for (const entry of goboSlots(f, key)) {
+      const art = masks.get(entry.label);
+      if (!art) continue;
+      slots.set(entry.value, art);
+      if (entry.byte === channel.value) patched = art;
+    }
+    if (slots.size) result[key] = { slots, patched };
+  }
+  return result;
+}
+
+function visible(wheel: Wheel | undefined, token: string | undefined) {
+  if (!wheel) return;
+  const art = (token && wheel.slots.get(token)) || wheel.patched;
+  return art?.gobo === 'open' ? undefined : art;
+}
+
+/** The shader accepts one mask. Prefer a deployed indexed wheel, then the
+ * fixed wheel. An explicit Open overrides that wheel's patched default. */
+export function stationaryMask(wheels: Wheels, aim: Partial<Record<GoboWheel, string>>) {
+  return visible(wheels.indexedGobo, aim.indexedGobo) ?? visible(wheels.fixedGobo, aim.fixedGobo);
+}

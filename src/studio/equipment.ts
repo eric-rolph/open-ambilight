@@ -1,6 +1,7 @@
 import type { Fixture, Cue, Layer } from './model';
 import type { Aim } from './heads';
 import { battenSign } from './fixtureAxis';
+import { previewWheels, stationaryMask } from './goboSlots';
 import { roles } from './stageGroups';
 import { beamControls } from './beamControl';
 import { frameRoles } from './gdtfFrame';
@@ -68,6 +69,7 @@ export function equipment(f: Fixture) {
     color,
     cells,
     feed,
+    wheels: slots.has('gobo') ? previewWheels(f) : undefined,
     range: width ? ([Math.min(...width), Math.max(...width)] as const) : undefined,
   };
 }
@@ -216,7 +218,11 @@ export function matchedPose(f: Fixture, input: Aim, spec: Equipment): Aim {
   }
   if (!spec.controls.focus) delete aim.focusDistance;
   for (const k of ['iris', 'frost', 'framing'] as const) if (!spec.controls[k]) delete aim[k];
-  delete aim.gobo;
+  const art = spec.wheels && stationaryMask(spec.wheels, input);
+  if (art) {
+    aim.gobo = art.gobo;
+    aim.rotation = art.rotation;
+  } else delete aim.gobo;
   if (!spec.range) {
     const beams = p?.fidelity?.beams;
     const angle = beams?.length === 1 ? beams[0].beamAngle : undefined;
