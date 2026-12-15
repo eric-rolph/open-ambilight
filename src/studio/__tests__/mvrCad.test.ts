@@ -67,6 +67,12 @@ describe('verified return of a Studio touring plot from CAD', () => {
     });
     const label = run({ xyz: false, axes: false, name: true, patch: false });
     expect(label.next.fixtures[0]).toEqual({ ...a, name: 'New special' });
+    const skipped = run({ ...defaultCad, name: true, patch: true, excluded: new Set([0]) });
+    expect(skipped.next).toBe(show);
+    expect(skipped.update?.differences?.map((d) => d.summary).slice(0, 2)).toEqual([
+      'X +250 mm',
+      'Roll 0° → 90°',
+    ]);
     const complete = run({ ...defaultCad, name: true, patch: true }).next;
     expect(complete.fixtures[0]).toMatchObject({
       dmxUniverse: 102,
@@ -94,6 +100,22 @@ describe('verified return of a Studio touring plot from CAD', () => {
     const result = mvrDraft(project, study, 'cad', new Set());
     expect(result.update?.matched).toBe(400);
     expect(result.next.fixtures[0].mvr?.fixtureId).toBeUndefined();
+  });
+  it('disallows an incomplete address swap but leaves the pair available', async () => {
+    const pair = show.fixtures.slice(0, 2);
+    const addresses = pair.map((f) => (f.dmxUniverse - 1) * 512 + f.dmxChannel).reverse();
+    const swapped = foreign((text) =>
+      text.replace(/<Address break="0">\d+/g, (start) =>
+        addresses.length ? '<Address break="0">' + addresses.shift() : start,
+      ),
+    );
+    const study = await read(swapped);
+    const edits = { ...defaultCad, patch: true };
+    expect(mvrDraft(show, study, 'cad', new Set(), false, edits).update?.changed).toBe(2);
+    expect(() =>
+      mvrDraft(show, study, 'cad', new Set(), false, { ...edits, excluded: new Set([1]) }),
+    ).toThrow();
+    expect(show.fixtures[0].dmxChannel).toBe(1);
   });
   it('keeps double-sided scenic geometry visible through MVR and plain GLB exchanges', async () => {
     const glb = writeGLB(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 1]), true);

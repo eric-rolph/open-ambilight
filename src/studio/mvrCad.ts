@@ -58,9 +58,16 @@ export const cadFields = {
   patch: 'DMX address',
 } as const;
 export type CadField = keyof typeof cadFields;
-export type CadOptions = Record<CadField, boolean>;
+export type CadOptions = Record<CadField, boolean> & { excluded?: ReadonlySet<number> };
 export const defaultCad: CadOptions = { xyz: true, axes: true, name: false, patch: false };
-type CadChange = { fixture: string; field: CadField; before: string; after: string };
+export type CadChange = {
+  row: number;
+  fixture: string;
+  field: CadField;
+  before: string;
+  after: string;
+  summary?: string;
+};
 type Revision = NonNullable<MvrStudy['rig']>;
 const address = (f: Fixture) => f.dmxUniverse + '.' + f.dmxChannel;
 const sourceId = (f: Fixture) => stableUuid(f.id).toLowerCase();
@@ -93,16 +100,28 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
     const incoming = refs.get(sourceId(f));
     if (!incoming) throw Error('No match for ' + f.name + '.');
     const move = revision.show.fixtures[i];
-    const offer = (field: CadField, before: string, after: string) => {
-      differences.push({ fixture: f.name, field, before, after });
-      return options[field];
+    const offer = (field: CadField, before: string, after: string, summary?: string) => {
+      differences.push({ row: i, fixture: f.name, field, before, after, summary });
+      return options[field] && !options.excluded?.has(i);
     };
-    if (move !== f && offer('xyz', point(f), point(move))) edit = move;
+    if (move !== f) {
+      const offsets = [(move.x - f.x) * width, (move.depth - f.depth) * depth, (f.y - move.y) * height];
+      const delta = offsets.flatMap((d, axis) => {
+        const mm = Number((d * 1000).toFixed(3));
+        return mm ? ['XYZ'[axis] + ' ' + (mm > 0 ? '+' : '') + mm + ' mm'] : [];
+      });
+      if (offer('xyz', point(f), point(move), delta.join(' · '))) edit = move;
+    }
     const was = rollBasis(f.rotation, f.mvr?.basis);
     const now = rollBasis(incoming.rotation, incoming.mvr?.basis);
     if (now.some((v, j) => Math.abs(v - was[j]) > 1e-6)) {
       const describe = (v: number[]) => [0, 3, 6].map((k) => vector(v.slice(k, k + 3), 6)).join(' / ');
-      if (offer('axes', describe(was), describe(now))) {
+      const roll = rollBasis(incoming.rotation, was);
+      const degrees = (n: number) => Number(n.toFixed(3)) + '°';
+      const label = now.every((v, j) => Math.abs(v - roll[j]) <= 1e-6)
+        ? 'Roll ' + degrees(f.rotation) + ' → ' + degrees(incoming.rotation)
+        : '3D mount orientation';
+      if (offer('axes', describe(was), describe(now), label)) {
         edit = {
           ...edit,
           rotation: incoming.rotation,

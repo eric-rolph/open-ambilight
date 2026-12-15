@@ -1,5 +1,5 @@
 import { dialog, download, esc, icon, open } from './ui';
-import { cadFields, defaultCad, type CadField } from './mvrCad';
+import { cadFields, defaultCad, type CadField, type CadChange } from './mvrCad';
 import { openMvrCompare } from './mvrComparePanel';
 import { drawMvr } from './mvrDrawing';
 import { mvrDraft, sceneGroups, type MvrMode } from './mvrDraft';
@@ -70,7 +70,8 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
       groups = Array.from(sceneGroups(study)),
       hasSet = groups.length > 0;
     const selected = new Set(groups.map(([key]) => key));
-    const cad = { ...defaultCad };
+    const cad = { ...defaultCad, excluded: new Set<number>() };
+    let cadPage = 0;
     let mode: MvrMode = rig?.cadMatch ? 'cad' : rig ? (hasSet ? 'both' : 'rig') : 'set';
     let camera: 'iso' | 'plan' | 'front' = 'iso';
     const geometryFile = hasSet && study.geometryOnly;
@@ -181,6 +182,71 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
         );
       else canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
     };
+    function listEdits(all: CadChange[]) {
+      const groups = new Map<number, CadChange[]>();
+      for (const d of all) {
+        if (!groups.has(d.row)) groups.set(d.row, []);
+        groups.get(d.row)!.push(d);
+      }
+      const entries = [...groups];
+      const size = 50;
+      const start = cadPage * size;
+      const list = el('fixtures');
+      const one = ([row, edits]: [number, CadChange[]]) => {
+        const selected = !cad.excluded.has(row);
+        const changes = edits
+          .map((d) => {
+            const included = selected && cad[d.field];
+            const detail = esc(d.before) + ' → ' + esc(d.after);
+            const text = d.summary ? esc(d.summary) : cadFields[d.field] + ' · ' + detail;
+            return `<div class="mi-delta ${included ? '' : 'mi-skip'}">${
+              d.summary
+                ? `<details><summary>${text}${included ? '' : ' · excluded'}</summary>${detail}</details>`
+                : text + (included ? '' : ' · excluded')
+            }</div>`;
+          })
+          .join('');
+        return `<div class="mi-unit"><label><input type="checkbox" data-row="${row}" ${selected ? 'checked' : ''}><span>#${row + 1} · ${esc(edits[0].fixture)}</span></label>${changes}</div>`;
+      };
+      list.innerHTML = entries.length
+        ? `<div class="mi-title"><b>${entries.length - cad.excluded.size} of ${entries.length} selected</b><button type="button" id="mi-toggle">${cad.excluded.size ? 'Select all' : 'Clear all'}</button></div>
+         <div class="mi-scroll">${entries
+           .slice(start, start + size)
+           .map(one)
+           .join('')}</div>
+         ${entries.length > size ? `<div class="mi-title"><button type="button" id="mi-prev" ${start ? '' : 'disabled'}>Previous</button>${start + 1}–${Math.min(entries.length, start + size)}<button type="button" id="mi-next" ${start + size >= entries.length ? 'disabled' : ''}>Next</button></div>` : ''}`
+        : '<strong>Matches this show</strong><div class="mi-scroll"><p>No position, orientation, name or patch changes. Use Compare MVR to review labels and profile filenames.</p></div>';
+      if (!entries.length) return;
+      const redraw = (selector: string) => {
+        const top = list.querySelector('.mi-scroll')!.scrollTop;
+        refresh();
+        list.querySelector('.mi-scroll')!.scrollTop = top;
+        list.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+      };
+      button('toggle').onclick = () => {
+        if (cad.excluded.size) cad.excluded.clear();
+        else for (const [row] of entries) cad.excluded.add(row);
+        redraw('#mi-toggle');
+      };
+      if (entries.length > size) {
+        button('prev').onclick = () => {
+          cadPage--;
+          refresh();
+        };
+        button('next').onclick = () => {
+          cadPage++;
+          refresh();
+        };
+      }
+      for (const box of list.querySelectorAll<HTMLInputElement>('input[data-row]')) {
+        box.onchange = () => {
+          const row = Number(box.dataset.row);
+          if (box.checked) cad.excluded.delete(row);
+          else cad.excluded.add(row);
+          redraw(`input[data-row="${row}"]`);
+        };
+      }
+    }
     function refresh() {
       const geometry = mode === 'both' || mode === 'set';
       el('cad').hidden = mode !== 'cad';
@@ -190,7 +256,7 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
       el('summary').className = '';
       el('limit').textContent = '';
       el('targets').hidden = true;
-      el('fixtures').replaceChildren();
+      if (mode !== 'cad') el('fixtures').replaceChildren();
       target.disabled = true;
       draft = undefined;
       for (const b of host.querySelectorAll<HTMLButtonElement>('button[data-mi]'))
@@ -207,25 +273,15 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
             el('count-' + field).textContent = String(n);
             host.querySelector<HTMLInputElement>('[data-cad="' + field + '"]')!.disabled = !n;
           }
+          const included = (d: CadChange) => cad[d.field] && !cad.excluded.has(d.row);
+          const excluded = all.filter((d) => !included(d)).length;
           summary.push(
-            `${update.matched} verified fixtures · ${update.changed} to update · ${all.filter((d) => !cad[d.field]).length} edits excluded`,
+            `${update.matched} verified fixtures · ${update.changed} to update · ${excluded} edits excluded`,
           );
-          el('fixtures').innerHTML =
-            `<strong>${all.length ? 'Changes in this file' : 'Matches this show'}</strong><div class="mi-scroll">${
-              all.length
-                ? all
-                    .slice(0, 500)
-                    .map(
-                      (d) =>
-                        `<p class="mi-move ${cad[d.field] ? '' : 'mi-skip'}">${esc(d.fixture)}<small>${cadFields[d.field]}${cad[d.field] ? '' : ' · excluded'}<br>${esc(d.before)} → ${esc(d.after)}</small></p>`,
-                    )
-                    .join('')
-                : '<p>No position, orientation, name or patch changes. Use Compare MVR to review labels and profile filenames.</p>'
-            }${all.length > 500 ? '<p>Showing the first 500 edits. Open Compare MVR for the complete list.</p>' : ''}</div>`;
-          el('limit').textContent =
-            cad.patch && all.some((d) => d.field === 'patch')
-              ? 'Repatched fixtures will be disabled. Verify the revised patch before enabling them.'
-              : 'Recheck attachment points and focus after changing placement. Mount axes are preserved in MVR. Studio previews planar roll.';
+          listEdits(all);
+          el('limit').textContent = all.some((d) => d.field === 'patch' && included(d))
+            ? 'Repatched fixtures will be disabled. Verify the revised patch before enabling them.'
+            : 'Recheck attachment points and focus after changing placement. Mount axes are preserved in MVR. Studio previews planar roll.';
         } else if (update) {
           summary.push(
             `${update.matched} UUIDs matched · ${update.changed} position${update.changed === 1 ? '' : 's'} changed · ${update.unmatched} local only · ${update.ignored} source only`,
@@ -284,6 +340,16 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
         el('summary').textContent = summary.join('  /  ');
         target.disabled = !!update && !update.changed;
       } catch (error) {
+        if (mode === 'cad' && rig?.cadMatch) {
+          // A partial address swap can overlap another fixture. Keep the full
+          // selector available to finish the swap or deselect the patch.
+          try {
+            const plan = mvrDraft(show, study, mode, selected, false, { ...cad, patch: false });
+            if (plan.update?.differences) listEdits(plan.update.differences);
+          } catch {
+            el('fixtures').replaceChildren();
+          }
+        }
         el('summary').textContent = errorText(error);
         el('summary').className = 'mi-alert';
       }
