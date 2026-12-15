@@ -7,6 +7,7 @@ import { hazeRange } from './haze';
 import vertex from './sheet.vert?raw';
 import fragment from './sheet.frag?raw';
 import visibility from './visibility.glsl?raw';
+import air from './air.glsl?raw';
 
 type Point = { x: number; y: number };
 type GL = WebGL2RenderingContext;
@@ -122,7 +123,7 @@ export class Sheets {
     private gl: GL,
     public plan: SheetPlan,
   ) {
-    this.pass = new Pass(gl, 'Batten sheets', vertex, visibility + '\n' + fragment);
+    this.pass = new Pass(gl, 'Batten sheets', vertex, [visibility, air, fragment].join('\n'));
     this.buffer = gl.createBuffer()!;
     this.vao = attributes(gl, this.buffer, [4, 4, 4, 4], 1);
     gl.bufferData(gl.ARRAY_BUFFER, plan.data.byteLength, gl.DYNAMIC_DRAW);

@@ -46,13 +46,7 @@ void main() {
         float phase=sat(dot(path/travel,normalize(uEye-world)));
         // Nearby rays share the same billowing air, even in overlapping cues.
         // Drift follows the show clock, independent of scan speed or phase.
-        vec3 air=world*vec3(.43,.78,.39)+uAirTime*vec3(.27,.055,-.11);
-        float wind=field(air*.54);
-        air.y+=.68*wind;
-        float body=field(air);
-        float swirl=field(air.yzx*2.45+1.7*body);
-        float fine=field(air.zxy*5.8+swirl);
-        float density=.26+1.28*smoothstep(.19,.81,.44*body+.28*swirl+.12*fine+.16*wind);
+        float density=shaftDensity(world,uAirTime,true);
         float forward=.65+.43*sq(phase)+.74*sq(sq(sq(phase)));
         float extinction=exp(-travel*(.012+.016*uHaze));
         float airLight=sqrt(uHaze*sq(density)+2.2*localMist(world));

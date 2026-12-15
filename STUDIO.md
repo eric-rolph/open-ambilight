@@ -291,7 +291,11 @@ Open the [festival finale](https://eric-rolph.github.io/open-ambilight/?show=fes
 
 **Adaptive · 60 fps** adjusts the resolution and the number of samples inside each beam as frame times change. It can reduce quality under sustained load and retry higher quality after stable playback. **Performance** skips the floor reflection pass. **High** and **Cinema** hold a fixed quality budget for judging looks. The panel reports the actual scene and light buffer sizes. Select **Canvas 2D** for compatibility or use **Reset** to retry GPU rendering. Plot, Pixels and the single-strip magnifier stay in 2D.
 
-The GPU path combines WebGL 2 rasterization and shader ray tracing. It intersects view rays with finite cones and integrates light through moving haze up to the nearest visible surface. Simplified volumes cast shadows from the riser and PA stacks. The reflective deck traces a single bounce through the on-screen depth buffer. Off-camera objects can be missing from reflections. Fixtures use illustrative lens geometry and gobo masks. This preview cannot predict measured lux, glare limits or long-throw performance. It does not simulate full global illumination. Large rigs use sampled diodes with a maximum of 65,536 visible samples across the patch.
+The GPU path combines WebGL 2 rasterization and shader ray tracing. It intersects view rays with finite cones and integrates light through moving haze up to the nearest visible surface. Wide washes feather into one another. The surface finish affects the reflected colour, while the air in front keeps the beam colour. Spots, battens and simulated lasers share the same moving haze. Returning to the same timeline position restores its drift.
+
+Compare [Sydney's quiet wash](https://eric-rolph.github.io/open-ambilight/?show=sydney-house&at=89.03) with [the aerial look](https://eric-rolph.github.io/open-ambilight/?show=sydney-house&at=57). To check just the focus on the deck, turn off atmospheric haze and reduce reflections. Restore haze to judge the shafts. The new Sydney house and touring templates focus the pods on staggered marks across the playing area. Existing saved projects retain their programmed angles and cue levels.
+
+Light paths check the deck and up to six simplified solid shadow casters. The stock booth and two speaker arrays occupy three slots only on sets that contain them. Remaining slots use the largest unrotated boxes and panels above the deck by volume. Other objects still occlude the camera but do not cast these shadows. The reflective deck traces a single bounce through the on-screen depth buffer. Off-camera objects can be missing from reflections. Fixtures use illustrative lens geometry and gobo masks. This preview cannot predict measured lux, glare limits or long-throw performance. It does not simulate full global illumination. Large rigs use sampled diodes with a maximum of 65,536 visible samples across the patch.
 
 ### Check a computer before rehearsal
 
@@ -301,6 +305,8 @@ The GPU path combines WebGL 2 rasterization and shader ray tracing. It intersect
 4. For a repeatable Chrome check after building, run `python scripts/smoke_gpu.py --viewport 1280x800 --dpr 2 --min-fps 60`. The script checks two shows, two cues per show and repeated venue loads on a temporary loopback server. It requires Chrome and Python Playwright. Optionally run `python -m playwright install webkit` and use `--browser webkit` to test that browser engine on the current machine. Use `--screenshots work/stage` for comparison images. A simulated pixel ratio does not reproduce another computer's GPU.
 
 On a Windows PC with two graphics adapters and an AMD Vulkan driver, add `--amd-vulkan` to the Chrome check to filter drivers in the test process. Confirm the printed device ID belongs to the intended GPU. The check fails if the renderer does not identify itself as AMD Vulkan. This leaves normal browser profiles and system graphics preferences unchanged.
+
+For visual regression checks, run `python scripts/smoke_illumination.py` to exercise the GPU effects, filters, fog, blackout and replay in isolation. Run `python scripts/smoke_stage_light.py http://127.0.0.1:5284/` with a Studio preview at that address to measure striping and false shadows in the Sydney frame at 1:29.03. Both checks need Chrome and Python Playwright. The second also needs Pillow.
 
 ## Scope and checks
 

@@ -91,24 +91,32 @@ float transmission(vec3 point,float depth,float softness){
     return mix(.055+.945*mask,.54,mix(softness*.78,1.,lens.z));
 }
 
+float shaftCore(vec3 radial,float radius){
+    float profile=sat(1.-dot(radial,radial)/(radius*radius));
+    return profile*mix(.10+.9*sq(profile)*profile,.35+.65*profile,lens.z);
+}
+
 void main(){
     vec3 view=viewVector(uv);
     float mag=length(view);
     vec3 d=view/mag;
-    vec4 geo=texture(uGeometry,uv);
-    float farHit=receiverDepth(uv,view,viewDepth(texture(uDepth,uv).r),geo)*mag;
     vec3 v=uEye-src.xyz;
     float offset=-dot(v,d);
     vec3 nearest=v+d*offset;
     vec2 hit;
-    if(!segment(nearest,d,offset,farHit,hit))discard;
+    if(!segment(nearest,d,offset,uPlanes.y*mag,hit))discard;
 #ifdef FRAMING
     float feather=.008+.13*lens.x+.21*lens.z;
     if(!frameSegment(nearest,d,hit))discard;
 #endif
+    // On a house-facing cue the enclosing quad can cover the viewport.
+    // Fetch the G-buffer only for rays that really intersect the open cone.
+    vec4 geo=textureLod(uGeometry,uv,0.);
+    float nearSurface=receiverDepth(uv,view,viewDepth(textureLod(uDepth,uv,0.).r),geo)*mag-offset;
+    hit.y=min(hit.y,nearSurface);
+    if(hit.y<=hit.x)discard;
     float width=hit.y-hit.x;
     vec3 value=vec3(0.);
-    float nearSurface=farHit-offset;
     vec3 samplePoint=nearest+d*nearSurface;
     float z=dot(samplePoint,axis.xyz);
     if(abs(nearSurface-hit.y)<.003 && z>.04 && z<=flux.w){
@@ -147,11 +155,15 @@ void main(){
         float scatter=.52+1.18*sq(phase)+1.17*sq(sq(sq(phase)));
         for(int i=0;i<4;i++){
             if(i>=uSamples)break;
-            vec3 p=nearest+d*(hit.x+(float(i)+.5)*localStep);
+            float t=hit.x+(float(i)+.5)*localStep;
+            // A central chord through a focused cone averages about 43%
+            // of its peak. Sample at ±0.227 of the chord to match this
+            // integral when the adaptive budget falls to one or two steps.
+            if(uSamples==2)t+=(i==0?.023:-.023)*width;
+            vec3 p=nearest+d*t;
             float h=max(0.,dot(p,axis.xyz));
             float radius=src.w+h*axis.w;
             vec3 radial=p-axis.xyz*h;
-            float profile=sat(1.-dot(radial,radial)/(radius*radius));
             float falloff=1./(1.+h*(.41/uSize.y)+radius*radius*.32);
             // A soft tail avoids an artificial glowing disc where the
             // finite integration volume ends in otherwise empty air.
@@ -160,16 +172,18 @@ void main(){
 #ifdef FRAMING
             shape*=frameMask(p,radius,feather);
 #endif
-            float core=profile*mix(.10+.9*sq(profile)*profile,.35+.65*profile,lens.z);
+            float core;
+            if(uSamples==1){
+                // Share gobo, attenuation and haze work across the two taps.
+                vec3 shift=d*(width*.227);
+                float axial=dot(shift,axis.xyz);
+                vec3 side=shift-axis.xyz*axial;
+                core=.5*(shaftCore(radial-side,radius-axial*axis.w)+shaftCore(radial+side,radius+axial*axis.w));
+            }else core=shaftCore(radial,radius);
             radiance+=core*shape*tail*falloff*localStep/max(.07,radius);
         }
         vec3 mid=nearest+d*(.5*(hit.x+hit.y))+src.xyz;
-        vec2 cloud=vec2(mid.x+.48*mid.z,mid.y+.25*mid.x)*1.22;
-        vec2 wind=vec2(.24,-.052)*uTime;
-        float drift=noise2(.58*cloud+wind);
-        float humidity=.52+.68*drift;
-        humidity+=.24*noise2(cloud*3.7+wind*3.55+drift*1.8);
-        if(uSamples>=3)humidity+=.11*(noise2(cloud*11.1+wind*11.+drift*3.5)-.5);
+        float humidity=.38+.64*shaftDensity(mid,uTime,uSamples>=3);
         float concentration=mix(1.,mix(.6,1.32,narrow),house);
         float density=radiance/(1.+.18*radiance);
         value+=density*humidity*visible(src.xyz,mid)*scatter*concentration*uHaze*lens.y;

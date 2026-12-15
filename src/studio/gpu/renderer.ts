@@ -16,6 +16,7 @@ import venueFS from './venue.frag?raw';
 import beamVS from './beam.vert?raw';
 import beamFS from './beam.frag?raw';
 import visibility from './visibility.glsl?raw';
+import air from './air.glsl?raw';
 import flareVS from './flare.vert?raw';
 import flareFS from './flare.frag?raw';
 import resolveFS from './resolve.frag?raw';
@@ -40,7 +41,7 @@ class BeamBatch {
     capacity = 0,
   ) {
     const flag = framed ? '#define FRAMING\n' : '';
-    this.lighting = new Pass(gl, 'Rays', flag + beamVS, flag + visibility + '\n' + beamFS);
+    this.lighting = new Pass(gl, 'Rays', flag + beamVS, [flag, visibility, air, beamFS].join('\n'));
     const layout = framed ? [4, 4, 4, 4, 4, 4, 4, 4, 4] : [4, 4, 4, 4, 3];
     this.stride = layout.reduce((n, k) => n + k, 0);
     this.buffer = gl.createBuffer()!;
@@ -262,6 +263,9 @@ export class Renderer {
     pass.texture('uSource', 0, src.color);
     pass.float('uCut', cut);
     this.gl.uniform2f(pass.u('uStep'), x / out.w, y / out.h);
+    this.gl.uniform2f(pass.u('uPair'),
+      Math.max(0, 1 - out.w / src.w) / src.w,
+      Math.max(0, 1 - out.h / src.h) / src.h);
     pass.draw();
   }
   draw(
@@ -470,9 +474,9 @@ export class Renderer {
     resolve.draw();
     fx?.draw(true, show, c, gb, this.noise, tier, 0.5 * 2 ** (settings.exposure * 0.5), mist, ambient, this.casters);
     if (settings.bloom && !black) {
-      this.blur(targets.resolved, targets.small, 0.76, 0, 0.057);
+      this.blur(targets.resolved, targets.small, 1, 0, 0.057);
       this.blur(targets.small, targets.near, 0, 0.76, 0);
-      this.blur(targets.near, targets.tiny, 1.23, 0, 0);
+      this.blur(targets.near, targets.tiny, 1, 0, 0);
       this.blur(targets.tiny, targets.far, 0, 1.23, 0);
     }
     const dw = gl.canvas.width,

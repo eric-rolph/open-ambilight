@@ -7,7 +7,10 @@ uniform sampler2D uSurface;
 vec3 finishAt(vec2 coord, int kind){
     vec3 tint=textureLod(uSurface,coord,0.).rgb;
     if(kind==1)return vec3(.38+.33*dot(tint,vec3(.24,.60,.16))/.15);
-    if(kind==3 || kind==4 || kind==6)return mix(vec3(.105),vec3(1.),sqrt(tint));
+    if(kind==2)return .53+tint*.76;
+    if(kind==3 || kind==4)return mix(vec3(.105),vec3(1.),sqrt(tint));
+    if(kind==6)return .24*sqrt(tint);
+    if(kind==5)return vec3(.22);
     return vec3(1.);
 }
 
@@ -44,6 +47,7 @@ float visible(vec3 originPoint, vec3 end){
         vec2 crossing=mix(originPoint.xz,end.xz,(uSize.y-originPoint.y)/(end.y-originPoint.y));
         if(all(greaterThan(crossing,vec2(0.))) && all(lessThan(crossing,uSize.xz)))return 0.;
     }
+    if(uCasterCount==0)return 1.;
     float occlusion=0.;
     vec3 delta=end-originPoint;
     vec3 inv=mix(vec3(-1.),vec3(1.),greaterThanEqual(delta,vec3(0.)))/max(abs(delta),vec3(1e-6));

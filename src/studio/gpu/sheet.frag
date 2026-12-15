@@ -26,16 +26,18 @@ vec3 cells(float u,float diffusion,bool hybrid) {
 }
 void main(){
     vec3 v=viewVector(uv);
-    vec4 geo=texture(uGeometry,uv);
-    float farHit=receiverDepth(uv,v,viewDepth(texture(uDepth,uv).r),geo);
     vec3 d=localPoint(v),p=localPoint(uEye-src.xyz);
-    vec2 hit=vec2(0.,farHit);
+    vec2 hit=vec2(0.,uPlanes.y);
     if(!clipPlane(p.z,d.z,hit)||!clipPlane(axial.w-p.z,-d.z,hit)) discard;
     vec2 spread=vec2(lateral.w,abs(atlas.w));
     vec2 extent=vec2(src.w,transverse.w)+spread*p.z;
     vec2 slope=spread*d.z;
     if(!clipPlane(extent.x-p.x,slope.x-d.x,hit)||!clipPlane(extent.x+p.x,slope.x+d.x,hit)) discard;
     if(!clipPlane(extent.y-p.y,slope.y-d.y,hit)||!clipPlane(extent.y+p.y,slope.y+d.y,hit)) discard;
+    vec4 geo=textureLod(uGeometry,uv,0.);
+    float farHit=receiverDepth(uv,v,viewDepth(textureLod(uDepth,uv,0.).r),geo);
+    hit.y=min(hit.y,farHit);
+    if(hit.y<=hit.x)discard;
     bool hybrid=atlas.w<0.;
     vec3 light=vec3(0.);
     float t=.5*(hit.x+hit.y);
@@ -54,7 +56,7 @@ void main(){
         float density=width/(radius.y+.26*width);
         float tail=1.-smoothstep(.66,1.,z/axial.w);
         float loss=1./(1.+.39*z/uSize.y+radius.y*radius.y*.32);
-        float mist=.66+.66*noise2(world.xy+world.z*vec2(.51,.34)+uTime*vec2(.24,-.052));
+        float mist=.45+.57*shaftDensity(world,uTime,false);
         vec3 beam=cells(q.x,smoothstep(.2,.84,z/axial.w),hybrid);
         float intensity=hybrid?.76:1.14;
         light+=beam*intensity*clear*mist*coverage*focus*loss*tail*density*uHaze;

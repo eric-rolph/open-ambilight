@@ -47,21 +47,31 @@ vec3 deckReflection(vec3 pos,vec3 d,vec3 normal) {
                 p=clip.xy*(.5/clip.w)+.5;
                 if(clip.w>viewDepth(textureLod(uDepth,p,0.).r)) dist=mid; else prev=mid;
             }
-            visibility=1.-smoothstep(.42,1.28,dist/reach);
+            // Reproject the confirmed hit. The final binary-search sample
+            // can still be in empty air, especially around a thin truss.
+            clip=uVP*vec4(pos+dir*dist,1.);
+            p=clip.xy*(.5/clip.w)+.5;
+            float error=abs(clip.w-viewDepth(textureLod(uDepth,p,0.).r));
+            float confidence=1.-smoothstep(.03,.07+1.5*(dist-prev),error);
+            visibility=confidence*(1.-smoothstep(.42,1.04,dist/reach));
             break;
         }
     }
     if(visibility<=0.)return vec3(0.);
-    vec3 light=textureLod(uLight,p,0.).rgb/uLightScale;
+    int m=int(textureLod(uGeometry,p,0.).a*255.+.5);
+    if(m<2)return vec3(0.);
+    vec2 offset=vec2(1.,2.)*(.5+dist/reach)/uResolution;
+    // Reflected scatter is a soft highlight on a brushed surface. Never
+    // copy a full-strength silhouette of haze in front of black hardware.
+    vec4 scatter=.5*textureLod(uLight,p,0.)+.25*(textureLod(uLight,p+offset,0.)+textureLod(uLight,p-offset,0.));
+    vec3 light=scatter.rgb*((m==3||m==5||m==6?.12:.48)/uLightScale);
     vec3 tint=textureLod(uBase,p,0.).rgb;
-    float m=textureLod(uGeometry,p,0.).a;
-    if(m*255.>7.5) {
+    if(m>=8) {
         // Smear bright reflected diodes along the brushed deck.
-        vec2 offset=vec2(1.,2.)*(.5+dist/reach)/uResolution;
         tint=.50*tint+.25*(textureLod(uBase,p+offset,0.).rgb+textureLod(uBase,p-offset,0.).rgb);
     }
     float wetness=.71+.29*noise2(pos.xz*vec2(28.,3.));
-    return (light*.76+tint*tint*(m*255.>7.5?.84:.075*uRoom))*visibility*wetness*pow(1.-abs(d.y),3.);
+    return (light+tint*tint*(m>=8?.84:.075*uRoom)*(1.-sat(scatter.a)))*visibility*wetness*pow(1.-abs(d.y),3.);
 }
 
 // Six short horizons around contact points on the deck and hardware.
@@ -93,7 +103,8 @@ void main() {
     vec3 albedo=texture(uBase,uv).rgb;
     vec3 diffuse=albedo*albedo;
     vec3 c;
-    vec3 light=texture(uLight,uv).rgb/uLightScale;
+    vec4 volume=texture(uLight,uv);
+    vec3 light=volume.rgb/uLightScale;
     float trim=sat(1.-abs(dot(d,n)));
     float key=sat(dot(n,vec3(.375,-.71,-.59)));
     if(m==0)c=sky(d)*uRoom;
@@ -106,12 +117,10 @@ void main() {
         float moon=.046+.14*key+.12*sq(trim);
         c=uRoom*(diffuse*moon*(1.-.62*h)+vec3(.003,.004,.013)*(.6+key));
         c+=.08*(.43+key)*uAmbient*albedo;
-        light*=.53+albedo*.76;
     }else if(m==3||m==6){
         c=uRoom*diffuse*(.055+.20*key+.36*sq(trim))*vec3(.55,.75,1.16);
         c+=uAmbient*(.008+.052*pow(trim,4.));
         c+=uRoom*vec3(.021,.026,.038)*pow(sat(dot(reflect(d,n),vec3(-.64,-.68,.35))),16.);
-        if(m==6)light*=.24;
     }else if(m==4){
         c=uRoom*diffuse*(.42+.34*key)+uAmbient*(.008+.024*key);
     }else if(m==5){
@@ -127,10 +136,8 @@ void main() {
             float crown=sat(-n.y)*(.35+.65*trim);
             float edgeLight=(rim*.61+crown*.088+.003)*height/(1.+1.15*distanceToStage);
             c+=spill*edgeLight;
-            light*=.22;
         }else {
             c+=uAmbient*(.001+rim*.29);
-            light*=.15;
         }
     }else if(m==7)c=uRoom*diffuse*(uBlack?.03:.55);
     else if(m==10){
@@ -145,9 +152,10 @@ void main() {
     if(uSteps>=12 && (m==1||m==3||m==6)){
         float visibility=contact(pos,n,viewDepth(z));
         c*=visibility;
-        light*=mix(1.,visibility,.56);
     }
-    c+=light;
+    // Premultiplied clouds have already attenuated the other light passes.
+    // Their opacity must also occlude scenery and wall emission behind them.
+    c=c*(1.-sat(volume.a))+light;
     // Square-root encoded scene radiance retains the toe and bright headroom
     // in an RGBA8 target on devices without filterable floating-point buffers.
     pixel=vec4(sqrt(clamp(c*exp2(uExposure)*.25,0.,1.)),1.);
