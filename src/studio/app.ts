@@ -2511,6 +2511,8 @@ function assist() {
     },
     apply(plan, position) {
       notLive();
+      if (history.changedElsewhere)
+        throw Error('Another tab changed the saved show. Save your steps and reload Studio before applying.');
       if (
         chase ||
         source !== director ||
@@ -2545,6 +2547,7 @@ function assist() {
         switchMode('live');
       } else switchMode('design');
       commit(true, true);
+      if (!history.saved) return false;
       toast(
         'Applied ' +
           plan.steps.length +
@@ -2555,6 +2558,7 @@ function assist() {
           '. Undo restores the saved show.',
         4800,
       );
+      return true;
     },
   });
 }

@@ -1,4 +1,5 @@
 """Exercise local A/B previews and recovery, including an untrusted browser store."""
+import json
 import sys
 from playwright.sync_api import sync_playwright, expect
 
@@ -45,6 +46,13 @@ def exercise(browser):
     q("#sa-keep").click()
     expect(q("#sa-storage")).to_contain_text("already in use")
     expect(q("[data-load]")).to_have_count(2)
+    q("#sa-handoff summary").click()
+    with page.expect_download() as transfer:
+        q("#sa-send").click()
+    packet = transfer.value.path().read_bytes()
+    assert prompt.encode() not in packet
+    assert len(json.loads(packet)["versions"]) == 2
+    q("#sa-handoff summary").click()
     q("#sa-hide-shelf").click()
     q("#sa-scrub").evaluate("el=>{el.value='.72';el.dispatchEvent(new Event('input'))}")
     expect(q("#sa-play")).to_have_attribute("aria-label", "Play preview")
@@ -133,6 +141,69 @@ def exercise(browser):
             assert q(sel).evaluate("el=>el.scrollWidth<=el.clientWidth+1"), (width, sel)
     assert not errors, errors
     print("Original target, Apply, Undo, stale version export, protection reset, deletion and mobile sizes passed.")
+    page.close()
+
+    page = browser.new_page(viewport={"width": 1280, "height": 820}, reduced_motion="reduce",
+                            service_workers="block")
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("https://static.cloudflareinsights.com/**", lambda r: r.abort())
+    page.goto(url, wait_until="domcontentloaded")
+    q = page.locator
+    enter()
+    q("#sa-versions").click()
+    q("#sa-handoff summary").click()
+    expect(q("#sa-receive")).to_be_enabled()
+
+    def send(payload):
+        q("#sa-packet").set_input_files({"name": "tour.versions.json", "mimeType": "application/json",
+                                         "buffer": payload})
+
+    damaged = json.loads(packet)
+    damaged["versions"][-1]["draft"]["text"] = "unknown command"
+    send(json.dumps(damaged).encode())
+    expect(q("#sa-transfer-status")).to_contain_text("Unknown command")
+    expect(q("[data-load]")).to_have_count(0)
+    send(packet)
+    expect(q("#sa-transfer-status")).to_contain_text("Imported 2")
+    expect(q("#sa-apply")).to_be_disabled()
+    expect(q("[data-load]")).to_have_count(2)
+    send(json.dumps(json.loads(packet), indent=4).encode())
+    expect(q("#sa-transfer-status")).to_contain_text("already match")
+    q("#sa-compare").select_option("Ember")
+    expect(q("#sa-lines")).to_have_value(second)
+    request("Make it 20% dimmer")
+    assert q("#sa-lines").input_value().endswith("cue 7 arc level 78")
+    page.evaluate("k=>localStorage.setItem(k,'updated in another tab')", key)
+    q("#sa-apply").click()
+    expect(q("#sa-error")).to_contain_text("Another tab")
+    assert page.evaluate("k=>localStorage.getItem(k)", key) == "updated in another tab"
+    assert not errors, errors
+    print("Transfer to a clean browser, all-or-nothing import, duplicate handling and cross-tab conflict passed.")
+    page.close()
+
+    page = browser.new_page(viewport={"width": 1180, "height": 820}, reduced_motion="reduce",
+                            service_workers="block")
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.route("https://static.cloudflareinsights.com/**", lambda r: r.abort())
+    page.add_init_script("""for(const key of ['indexedDB', 'sessionStorage']){
+        Object.defineProperty(window, key, {get(){throw new DOMException('Disabled', 'SecurityError')}})
+    }""")
+    page.goto(url, wait_until="domcontentloaded")
+    q = page.locator
+    enter()
+    request(prompt)
+    q("#sa-versions").click()
+    expect(q("#sa-keep")).to_be_disabled()
+    expect(q("#sa-storage")).to_contain_text("unavailable")
+    expect(q("#sa-saved-state")).to_have_text("Save steps to keep")
+    with page.expect_download() as fallback:
+        q("#sa-download").click()
+    assert fallback.value.path().read_text() == first
+    q("#sa-apply").click()
+    expect(q("#dialog")).to_be_hidden()
+    assert page.evaluate("k=>JSON.parse(localStorage[k]).cues[6].arc.motion", key) == 70
+    assert not errors, errors
+    print("Blocked draft storage preserves preview, steps download and show autosave.")
     page.close()
 
 

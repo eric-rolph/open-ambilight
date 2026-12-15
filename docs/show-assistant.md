@@ -17,11 +17,30 @@ The first drop is cue 7, **Open water**. The second direction reduces its light 
 - **Target** shows which cues the next direction will affect. A leading cue number, range or musical section takes precedence. Follow-ups keep the target until you choose another one. Clicking a cue on the preview ribbon or choosing a preview cue retargets your next edit. Following playback alone never expands the selection.
 - **This drop** refers to the current passage. **Drops & finales** includes all releases. The ribbon underlines targeted cues in teal and locked cues in amber. Use Song arc to change locks. Try `Cues 2–4 amber with 60% light` or `Make the builds narrower`.
 - **Preview** uses a browser parser for colors, shapes, light, motion and width. Submit one direction at a time. Color shortcuts and **Less motion** preview immediately. **Review** shows the proposed steps and differences. The change counts reflect the validated fields.
-- **Original** and **Proposed** compare the same song position. If you view the original or move away from an edit, **View proposal** brings the change back before you apply it. Choose **Apply changes** to commit one undoable edit. **Cancel** discards the draft. Save the steps before closing if you want to return to an unfinished draft.
+- **Original** and **Proposed** compare the same song position. If you view the original or move away from an edit, **View proposal** brings the change back before you apply it. Choose **Apply changes** to commit one undoable edit. **Cancel** discards the working draft. **Esc** keeps the last preview in this tab.
 
 The [local launcher](ai-connections.md) adds **Draft with AI** for open-ended lighting directions. Check **AI settings** for the selected provider, choose an art direction and uncheck any fields to protect. For example, allow only **Motion** and **Width** to keep your colors and intensity. This limits the resulting edit. The model still receives your brief, musical measurements or estimates, existing cue settings and timing. It receives no audio from this control. A connected cloud provider receives the request if selected. Cancel a request with **Stop drafting**.
 
 AI requests use up to 16 unlocked targets per batch. The assistant previews a result only after all batches pass validation. On long drafts, a numbered range may contain a separate look for each cue. For example, `cue 3-5 arc gold | moon | prism` sets three looks in order. Edit each one by hand. A locked cue retains its position in that list. If 24 steps cannot hold the result, use a smaller target or the Song arc editor.
+
+## Compare versions at the same beat
+
+1. In Nightfall, preview `Make the first drop glacier blue with 70% motion`. Open **Versions** under the stage, name the look **Ice strike** and choose **Save version**.
+2. Try `Make it ember with 34% motion and 72% width`. Save this as **Ember sweep**. You can also save a version after editing steps by hand or drafting with the local launcher.
+3. Scrub to pause on the beat you want to compare. Use the selector beside **Proposed** to switch versions at that time. Select **Original** to see the starting point. Choosing a name inside **Versions** jumps to the edit instead. If the new show ends before the comparison time, the preview jumps to its edit.
+4. Refine the result with another request or edit its steps. **Undo** and **Redo** inside the assistant move through drafts. **Apply changes** makes one edit to the Studio show. Removals and replacements require fresh confirmation each time.
+
+**Esc** and **×** keep the last successful preview in this tab. After reopening the assistant or reloading the page, choose **Resume** to review it again. This includes up to 24 previous drafts and any redo steps. Unpreviewed text, request history, audio, AI settings and approval checks stay out of recovery. Use **Save** at the top to download unfinished steps before closing the tab. **Cancel** discards the working draft and keeps named versions.
+
+Named versions live in this browser’s IndexedDB. Each one remembers the original cue, layer and fixture selection for commands like `current`. A saved lighting direction also keeps the target cues for your next instruction. A changed show makes earlier versions export-only. You can download their steps, check their targets and preview them manually against the new show.
+
+### Move versions to another computer
+
+Open **Versions → Transfer versions** and choose **Export versions**. The `.versions.json` file contains names, creation times, editable commands, target positions and a fingerprint of the source. Check the steps before sharing them, since notes and names can contain private details. Transfer the source separately with **Save source show**.
+
+Open the same original show on the second computer, then choose **Import versions**. The original IDs, patch, cues and any active Director analysis must match. Studio validates each version in a copy of the show before saving the group. An invalid step or a conflicting name stops the import. Matching copies are skipped. Imports support up to 128 versions and 2 MiB per file. Choose a version to preview it. Importing never applies changes or requests another model response.
+
+Use a single editing tab for each show. If the autosave changes elsewhere while you rehearse, **Apply** stops. Download the steps, reload the current project and check the differences before applying.
 
 ## Shape a song with an editable draft
 

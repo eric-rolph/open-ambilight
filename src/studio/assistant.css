@@ -231,18 +231,24 @@ body.sa-open
   border-radius: 5px;
 }
 #sa-name:focus { outline: 1px solid var(--violet) }
-#sa-storage, #sa-shelf p {
+#sa-storage, #sa-shelf p, #sa-transfer-status {
   margin: 8px 0;
   line-height: 1.45;
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-#sa-storage { color: var(--cyan) }
-#sa-storage.sa-failed { color: #ffbf9b }
+#sa-storage, #sa-transfer-status { color: var(--cyan) }
+#sa-shelf .sa-failed { color: #ffbf9b }
+.sa-transfer { display: flex; flex-wrap: wrap; gap: 4px }
+.sa-transfer button { padding-inline: 5px; border: 1px solid var(--line) }
+#sa-handoff summary { color: #d4c2ff }
+#sa-handoff p { margin-top: 0 }
 .sa-version { border-top: 1px solid var(--line); padding: 4px 0 }
 .sa-version [data-load] { height: auto; justify-content: flex-start; white-space: normal }
 .sa-version i { width: 38px; height: 26px; border-radius: 3px; flex: none }
 .sa-version button:disabled { opacity: .7 }
+.sa-version small + small { color: #969dac; font-size: 11px }
+.sa-version [aria-pressed=true] small + small { color: #a8d6d5 }
 @media (min-width: 761px) and (max-width: 1200px) {
   #sa-size { display: none }
 }

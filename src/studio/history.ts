@@ -42,12 +42,19 @@ export class History {
   private undoStack: string[] = [];
   private redoStack: string[] = [];
   private current: string;
+  private lastAutosave: string | null | undefined;
   saved = true;
   constructor(
     public show: Show,
     private readonly key = storeKey,
   ) {
     this.current = JSON.stringify(validateShow(show));
+    try { this.lastAutosave = localStorage.getItem(this.key); } catch { /* Offline editing still works. */ }
+  }
+  get changedElsewhere() {
+    if (this.lastAutosave === undefined) return false;
+    try { return this.lastAutosave !== localStorage.getItem(this.key); }
+    catch { return false; }
   }
   get undoable() {
     return this.undoStack.length > 0;
@@ -70,6 +77,7 @@ export class History {
     this.current = next;
     try {
       localStorage.setItem(this.key, next);
+      this.lastAutosave = next;
       this.saved = true;
     } catch {
       this.saved = false;

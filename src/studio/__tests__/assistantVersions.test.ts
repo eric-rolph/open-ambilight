@@ -1,6 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { festivalNightfall } from '../../walls/rig';
-import { checkAnchor, readRehearsal, readVersion, rehearsal, rehearsalBase, writeRehearsal } from '../assistantVersions';
+import {
+  checkAnchor, exportVersions, importVersions, readRehearsal, readVersion, rehearsal, rehearsalBase, writeRehearsal,
+} from '../assistantVersions';
+import { History } from '../history';
 import { validateShow } from '../model';
 import { createShow } from '../presets';
 import { buildPlan } from '../showPlan';
@@ -70,4 +73,28 @@ it('keeps a reproducible FX pattern between rehearsals while allowing a manual s
   expect(run().seed).toBe(first.seed);
   expect(run().id).not.toBe(first.id);
   expect(run('\nfx last seed 201')).toHaveProperty('seed', 201);
+});
+
+it('transfers portable steps with anchors but excludes project state and untrusted fields', () => {
+  const body = exportVersions(base, [{ ...item, draft: { ...step, ...{ prompt: 'SECRET' } } }]);
+  expect(body).not.toMatch(/SECRET|project|colors|approval/);
+  expect(importVersions(body, base)).toEqual([{ name: item.name, draft: step, created: item.created }]);
+  expect(() => importVersions(body, 'changed')).toThrow(/source show/);
+  expect(() => importVersions(exportVersions(base, [item, item]), base)).toThrow(/names/);
+  expect(() => importVersions(body.replace(text, 'x'.repeat(241)), base)).toThrow();
+});
+
+it('distinguishes an external project save during review from local edits and undo', () => {
+  const bin = new Map();
+  vi.stubGlobal('localStorage', { getItem: bin.get.bind(bin), setItem: bin.set.bind(bin) });
+  bin.set('slot', null);
+  const local = new History(createShow(), 'slot');
+  expect(local.changedElsewhere).toBe(false);
+  local.show.name = 'Desk A';
+  local.commit();
+  expect(local.changedElsewhere).toBe(false);
+  local.move(false);
+  expect(local.changedElsewhere).toBe(false);
+  bin.set('slot', 'updated by the second desk');
+  expect(local.changedElsewhere).toBe(true);
 });

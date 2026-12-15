@@ -1,10 +1,14 @@
 import { swatches } from './arcGraph';
+import { arcOf } from './arcPlan';
 import {
-  readRehearsal, readVersions, rehearsalBase, removeVersion, saveVersion, writeRehearsal,
+  readRehearsal, readVersions, rehearsalBase, removeVersion, saveVersions, writeRehearsal,
+  checkAnchor, exportVersions, importVersions, packetLimit,
   type Rehearsal, type SessionDraft, type Version,
 } from './assistantVersions';
 import type { Show } from './model';
 import type { SongMap } from './songScan';
+import { buildPlan } from './showPlan';
+import { serializeTourShow } from './tourShow';
 import { clock, dialog, download, esc, icon } from './ui';
 
 type Config = {
@@ -15,6 +19,12 @@ type Config = {
   restore: (draft: Rehearsal, history?: SessionDraft, compare?: boolean) => void;
 };
 
+function thumbnail(show: Show, cue: number) {
+  const target = show.cues[cue];
+  const { level, motion, width } = arcOf(target);
+  return { colors: swatches(target), cue, time: target.time, look: { level, motion, width } };
+}
+
 export function rehearsalShelf({ show, projectKey, map, factory, restore }: Config) {
   const find = <T extends HTMLElement = HTMLElement>(id: string) => dialog.querySelector<T>('#sa-' + id)!;
   const shelf = find('shelf'), saved = find('saved'), storage = find('storage');
@@ -22,8 +32,11 @@ export function rehearsalShelf({ show, projectKey, map, factory, restore }: Conf
   const state = find('saved-state'), lines = find<HTMLTextAreaElement>('lines');
   const name = find<HTMLInputElement>('name'), keep = find<HTMLButtonElement>('keep');
   const compare = find<HTMLSelectElement>('compare');
+  const send = find<HTMLButtonElement>('send'), receive = find<HTMLButtonElement>('receive');
+  const packet = find<HTMLInputElement>('packet'), progress = find('transfer-status');
+  let transferring = false;
   let base: string | undefined, versions: Version[] = [];
-  let current: Pick<Version, 'draft' | 'cue' | 'time' | 'colors'> | undefined;
+  let current: Pick<Version, 'draft' | 'cue' | 'time' | 'colors' | 'look'> | undefined;
   let working: SessionDraft | undefined, discarded = false, saving = false;
   let unavailable = '', sessionError = '';
   const fallback = 'Use Save to download steps.';
@@ -54,6 +67,8 @@ export function rehearsalShelf({ show, projectKey, map, factory, restore }: Conf
 
   function render() {
     const matching = versions.filter(v => v.base === base);
+    send.disabled = transferring || !matching.length;
+    receive.disabled = transferring || !base || !!unavailable;
     const active = current && matching.find(v => v.draft.text === current!.draft.text &&
       JSON.stringify(v.draft.pos) === JSON.stringify(current!.draft.pos) &&
       JSON.stringify(v.draft.focus) === JSON.stringify(current!.draft.focus));
@@ -67,10 +82,13 @@ export function rehearsalShelf({ show, projectKey, map, factory, restore }: Conf
     saved.innerHTML = versions.map((v, i) => {
       const same = v.base === base;
       const label = same ? 'Cue ' + (v.cue + 1) + ' · ' + clock(v.time, true) : 'Show changed · export only';
+      const look = v.look;
+      const detail = same && look && v.draft.focus ?
+        `<small>Light ${look.level}% · Motion ${look.motion}% · Width ${look.width}%</small>` : '';
       return `<div class="sa-version">
         <button type="button" data-load="${i}" aria-pressed="${v === active}" ${same ? '' : 'disabled'}>
           <i style="background:linear-gradient(110deg,${v.colors.join(',')})"></i>
-          <span>${esc(v.name)}<small>${label}</small></span>
+          <span>${esc(v.name)}<small>${label}</small>${detail}</span>
         </button>
         <button type="button" data-export="${i}" title="Download steps" aria-label="Download ${esc(v.name)} steps">${icon('Download')}</button>
         <button type="button" data-remove="${i}" title="Remove version" aria-label="Remove ${esc(v.name)}">${icon('Trash2')}</button>
@@ -98,6 +116,62 @@ export function rehearsalShelf({ show, projectKey, map, factory, restore }: Conf
     versions = await readVersions(projectKey);
     if (shelf.isConnected) render();
   }
+  function report(message: string, failed = false) {
+    progress.textContent = message;
+    progress.classList.toggle('sa-failed', failed);
+  }
+  find('source').onclick = () => {
+    try { download(show.name + '.show.json', serializeTourShow(show)); }
+    catch (e) { report(e instanceof Error ? e.message : 'Could not export the show.', true); }
+  };
+  send.onclick = async () => {
+    try {
+      const matching = versions.filter(v => v.base === base);
+      const source = await rehearsalBase('transfer', show, map);
+      if (!shelf.isConnected || !dialog.open) return;
+      download(show.name + '.versions.json', exportVersions(source, matching));
+      report('Exported ' + matching.length + ' for this show.');
+    } catch (e) { report(e instanceof Error ? e.message : 'Could not export versions.', true); }
+  };
+  receive.onclick = () => { packet.value = ''; packet.click(); };
+  packet.onchange = async () => {
+    const file = packet.files?.[0];
+    if (!file || !base || transferring) return;
+    transferring = true;
+    send.disabled = receive.disabled = true;
+    try {
+      if (file.size > packetLimit) throw Error('Version files can be up to 2 MiB.');
+      const source = await rehearsalBase('transfer', show, map);
+      const incoming = importVersions(await file.text(), source);
+      const existing = await readVersions(projectKey);
+      const batch: Version[] = [];
+      for (const [i, entry] of incoming.entries()) {
+        const prior = existing.find(v => v.base === base && v.name === entry.name);
+        if (prior && JSON.stringify(prior.draft) === JSON.stringify(entry.draft)) continue;
+        if (prior) throw Error('“' + entry.name + '” already has different steps. No versions imported.');
+        report(`Checking ${i + 1} of ${incoming.length}…`);
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        if (!shelf.isConnected || !dialog.open) return;
+        const { pos, text, focus } = entry.draft;
+        checkAnchor(show, pos);
+        const result = buildPlan(show, pos, text, map);
+        if (focus && !focus.ids.every(index => result.show.cues[index]))
+          throw Error('Missing cues in “' + entry.name + '”.');
+        const cue = focus?.first ?? result.position.cue;
+        batch.push({ ...entry, ...thumbnail(result.show, cue), project: projectKey, base });
+      }
+      if (batch.length) await saveVersions(batch);
+      await refresh();
+      report(batch.length ? 'Imported ' + batch.length + '. Choose a name to preview.' :
+        'All versions already match.');
+    } catch (e) {
+      report(e instanceof DOMException ? 'Could not store the versions. Check available space and names.' :
+        e instanceof Error ? e.message : 'Choose a Studio versions file.', true);
+    } finally {
+      transferring = false;
+      render();
+    }
+  };
   saved.onclick = async e => {
     const button = (e.target as Element).closest('button');
     if (!button || button.disabled) return;
@@ -117,8 +191,8 @@ export function rehearsalShelf({ show, projectKey, map, factory, restore }: Conf
         await removeVersion(versions[+confirm]);
         await refresh();
       } catch {
-        render();
-        status('Could not remove this version. Try again.', true);
+        await refresh().catch(() => render());
+        status('Could not remove this version. Check for changes in another tab.', true);
       }
     } else render();
   };
@@ -134,7 +208,7 @@ export function rehearsalShelf({ show, projectKey, map, factory, restore }: Conf
     saving = true;
     status('Saving…');
     try {
-      await saveVersion(version);
+      await saveVersions([version]);
       if (name.value.trim() === title) name.value = '';
       await refresh();
       status('Saved “' + title + '” in this browser.');
@@ -217,8 +291,7 @@ export function rehearsalShelf({ show, projectKey, map, factory, restore }: Conf
       working = value;
       current = undefined;
       if (proposed && index !== undefined) {
-        const cue = proposed.cues[index];
-        current = { draft: value.current, colors: swatches(cue), cue: index, time: cue.time };
+        current = { draft: value.current, ...thumbnail(proposed, index) };
       }
       persist();
       render();

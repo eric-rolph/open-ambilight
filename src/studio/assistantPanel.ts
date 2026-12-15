@@ -46,7 +46,7 @@ type Config = {
   isDirector: boolean;
   frozen?: boolean;
   input: string;
-  apply: (plan: ShowPlan, pos: PlanPosition) => void;
+  apply: (plan: ShowPlan, pos: PlanPosition) => boolean;
   close: () => void;
 };
 const button = (id: string, label: string, glyph?: Icon, extra = '') =>
@@ -127,6 +127,16 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       <div class="sa-name-row"><input type="text" id="sa-name" maxlength="48" placeholder="Name this version">
         ${button('keep', 'Save version', 'Save', 'class="box" disabled')}</div>
       <div id="sa-storage" role="status"></div>
+      <details id="sa-handoff"><summary>Transfer versions</summary>
+        <p>Open the same source show on the other computer. The versions file includes editable steps and saved targets. Loading it leaves your show untouched.</p>
+        <div class="sa-transfer">
+          ${button('send', 'Export versions', 'Download', 'disabled')}
+          ${button('receive', 'Import versions', 'Upload', 'disabled')}
+          ${button('source', 'Save source show', 'Download')}
+        </div>
+        <input id="sa-packet" type="file" accept=".json,application/json" hidden>
+        <div id="sa-transfer-status" role="status"></div>
+      </details>
       <div id="sa-saved"></div>
       <p>Pick a name here to jump to its cue. Use the selector under the stage to compare at the same time. Esc keeps your last preview in this tab. Cancel discards the working draft.</p>
     </section>
@@ -1115,8 +1125,8 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     try {
       const index = proposed ? current : cueAt(plan.show.cues, at);
       const indexLayer = index === plan.position.cue ? plan.position.layer : 0;
-      apply(plan, { ...plan.position, cue: index, layer: indexLayer });
-      versions.discard();
+      const saved = apply(plan, { ...plan.position, cue: index, layer: indexLayer });
+      if (saved) versions.discard();
       closePanel();
     } catch (e) {
       warning(e instanceof Error ? e.message : 'Could not apply changes.');

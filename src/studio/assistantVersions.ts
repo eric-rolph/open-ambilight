@@ -18,6 +18,7 @@ export type Version = {
   created: number;
   draft: Rehearsal;
   colors: string[];
+  look?: { level: number; motion: number; width: number };
   cue: number;
   time: number;
 };
@@ -95,7 +96,13 @@ export function readVersion(item: Version, project: string): Version {
       !item.colors.every(c => typeof c === 'string' && /^#[\da-f]{6}$/i.test(c)))
     throw Error('Invalid rehearsal version.');
   const { base, name, created, colors, cue, time } = item;
-  return { project, base, name: name.trim(), created, colors, cue, time, draft: readDraft(item.draft) };
+  const value: Version = { project, base, name: name.trim(), created, colors, cue, time, draft: readDraft(item.draft) };
+  if (item.look) {
+    const { level, motion, width } = item.look;
+    if ([level, motion, width].every(n => Number.isFinite(n) && n >= 0 && n <= 100))
+      value.look = { level, motion, width };
+  }
+  return value;
 }
 
 // A store apart from the project autosave quota. A unique key and add()
@@ -123,12 +130,28 @@ async function transaction<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore)
   }
 }
 
-export function saveVersion(item: Version) {
-  const value = readVersion(item, item.project);
-  return transaction('readwrite', data => data.add(value));
+export function saveVersions(items: Version[]) {
+  // add() is intentional. If another window claims a name during an
+  // import, IndexedDB aborts the whole batch rather than replacing it.
+  if (!items.length) throw Error('Choose at least one version.');
+  const values = items.map(item => readVersion(item, items[0].project));
+  return transaction('readwrite', data => values.map(value => data.add(value)).at(-1)!);
 }
 export function removeVersion(item: Version) {
-  return transaction('readwrite', data => data.delete([item.project, item.base, item.name]));
+  return transaction('readwrite', data => {
+    // A second tab may have deleted and reused this name since the list
+    // opened. Check the version and remove it within a single transaction.
+    const key = [item.project, item.base, item.name];
+    const get = data.get(key);
+    get.onsuccess = () => {
+      const current = get.result as Version | undefined;
+      if (!current) return;
+      if (current.created !== item.created || JSON.stringify(current.draft) !== JSON.stringify(item.draft))
+        return data.transaction.abort();
+      data.delete(key);
+    };
+    return get;
+  });
 }
 export async function readVersions(project: string) {
   const rows = await transaction('readonly', data => data.index('byProject').getAll(project));
@@ -137,4 +160,41 @@ export async function readVersions(project: string) {
     try { result.push(readVersion(row, project)); } catch { /* Isolate a damaged record. */ }
   }
   return result.sort((a, b) => b.created - a.created);
+}
+
+// Portable bundles omit the local project key, thumbnails and preview state.
+// Recompute presentation and validation from the destination's show. Require
+// the exact file IDs here, even when a demo has generated fresh copies.
+const format = 'open-ambilight/rehearsal-versions/1';
+export const packetLimit = 2 * 1024 * 1024;
+type Portable = Pick<Version, 'name' | 'draft' | 'created'>;
+
+export function exportVersions(source: string, items: Version[]) {
+  const versions = items.map(v => {
+    const { name, draft, created } = readVersion(v, items[0].project);
+    if (v.base !== items[0].base) throw Error('Choose versions from one show.');
+    return { name, draft, created };
+  });
+  const text = JSON.stringify({ format, source, versions }, null, 2);
+  if (!versions.length || versions.length > 128 || new TextEncoder().encode(text).length > packetLimit)
+    throw Error('Use up to 128 versions and 2 MiB per transfer.');
+  return text;
+}
+
+export function importVersions(text: string, source: string): Portable[] {
+  if (text.length > packetLimit || new TextEncoder().encode(text).length > packetLimit)
+    throw Error('Version files can be up to 2 MiB.');
+  const packet = JSON.parse(text);
+  if (packet?.format !== format || !Array.isArray(packet.versions) || !packet.versions.length ||
+      packet.versions.length > 128) throw Error('Choose a Studio versions file.');
+  if (packet.source !== source)
+    throw Error('Different source show. Open the original show and matching analysis first.');
+  const names = new Set<string>();
+  return packet.versions.map(({ name, draft, created }: Portable) => {
+    if (typeof name !== 'string' || !name.trim() || name.length > 48 || name !== name.trim() ||
+        names.has(name) || !Number.isSafeInteger(created) || created < 0 || !draft?.text)
+      throw Error('Check version names, times and steps.');
+    names.add(name);
+    return { name, created, draft: readDraft(draft) };
+  });
 }
