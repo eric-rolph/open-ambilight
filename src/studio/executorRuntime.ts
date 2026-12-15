@@ -1,6 +1,6 @@
 import type { Executor, ExecutorFrame, TakeEvent } from './executors';
 import { maxTake } from './executors';
-import { clamp, type Show } from './model';
+import { clamp, type Cue, type Show } from './model';
 import { cueDuration } from './transition';
 export type EventType = TakeEvent['action'];
 type Run = {
@@ -81,6 +81,12 @@ export function auditionExecutor(x: Executor, bpm: number, t: number, which?: nu
   const d = x.steps.length * span(x, bpm);
   const r: Run = { x, step: 0, born: 0, since: 0, origin: 1, pressed: false, latched: true };
   return frame(r, x.mode === 'once' ? t % d : t, x.level, bpm);
+}
+
+/** Keep playback pixels entirely on the executor fader, including looks
+ * with their own palette that can light up without any supporting layers. */
+export function isolatedBackground(cue: Cue): Cue {
+  return { ...cue, layers: [], focus: {}, pixels: undefined, pixelTracks: undefined };
 }
 
 /** Inspect one step over an empty stage. Multiply would absorb every color

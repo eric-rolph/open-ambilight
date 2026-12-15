@@ -767,6 +767,8 @@ export class ShowEngine {
         : layers;
     const words = show.lyrics?.length ? activeLyrics(show.lyrics, p.fxTime ?? p.time) : undefined;
     const buses = this.compileExecutors(p, bpm);
+    if (buses?.some(({frame}) => hasMatrix(frame.cue) || (frame.mix < 1 && hasMatrix(frame.previous))))
+      this.frame.matrixImage = true;
     const marks = this.markFrame(p, bpm, skipped && recall?.origin);
     // A recorded live look is now part of the cue. Only transient overlays
     // take precedence over the mark on their respective fixture masks.

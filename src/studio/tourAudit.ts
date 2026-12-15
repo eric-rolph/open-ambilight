@@ -1,6 +1,6 @@
 import type { AudioAnalysisFrame } from '../types';
 import { type Cue, type Show } from './model';
-import { isolatedExecutor } from './executorRuntime';
+import { isolatedBackground, isolatedExecutor } from './executorRuntime';
 import { isLamp } from './heads';
 import { ShowEngine } from './engine';
 import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
@@ -63,7 +63,7 @@ export function cueChecks(source: Show, dest: Show, music?: Probe) {
     step?: number,
   ): Sample {
     const x = slot ? s.executors?.find((x) => x.slot === slot) : undefined;
-    const cue = x ? { ...c, layers: [], focus: {} } : c;
+    const cue = x ? isolatedBackground(c) : c;
     const all = new Set<string>(),
       heads = new Set<string>();
     let peak = 0,

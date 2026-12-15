@@ -1,6 +1,6 @@
 import { balanceZones, inZone, type BalanceZone } from './balance';
 import { ShowEngine } from './engine';
-import { isolatedExecutor } from './executorRuntime';
+import { isolatedBackground, isolatedExecutor } from './executorRuntime';
 import type { Show } from './model';
 import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
 import type { Probe } from './tourAudit';
@@ -108,7 +108,7 @@ let idleEngine: ShowEngine | undefined;
 export function measureLook(show: Show, look: BalanceLook, music?: Probe): BalanceMeter {
   const { cue, executor, step, start, length } = locate(show, look);
   const active = { ...cue, layers: cue.layers.map((l) => ({ ...l, mask: l.mask?.slice() })) };
-  const base = executor ? { ...cue, layers: [], focus: {} } : active;
+  const base = executor ? isolatedBackground(cue) : active;
   const song = music ? undefined : new Nightfall(Math.round(show.bpm));
   const engine = idleEngine ?? new ShowEngine();
   idleEngine = undefined;

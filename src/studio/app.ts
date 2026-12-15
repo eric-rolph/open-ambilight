@@ -100,7 +100,7 @@ import { openLibrary } from './libraryPanel';
 import { designSongPage } from './songPlaybacks';
 import { generatePage } from './executorDesign';
 import { scaleTake } from './executors';
-import { PlaybackRack, auditionExecutor, isolatedExecutor } from './executorRuntime';
+import { PlaybackRack, auditionExecutor, isolatedBackground, isolatedExecutor } from './executorRuntime';
 import { scaleEffects } from './fx';
 import { songGrid, snapBeat, restoreSongGrid, savedTiming, matchesRecording } from './songTiming';
 import { openTiming } from './timingPanel';
@@ -1987,7 +1987,7 @@ function assistantStage(now: number, t: number) {
           ]
         : undefined,
     show,
-    cue: isolatedStep ? { ...target, layers: [], focus: {}, pixels: undefined } : target,
+    cue: isolatedStep ? isolatedBackground(target) : target,
     previous: isolatedStep || (balancedPreview && !followMusic) ? undefined : show.cues[index - 1],
     fxTime: isolatedStep ? -1 : at,
     mix: !isolatedStep && (!balancedPreview || followMusic) && fade ? clamp(age / fade) : 1,

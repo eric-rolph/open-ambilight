@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
 import { EMPTY_AUDIO_ANALYSIS as audio } from '../../driver/audioReactive';
 import { threeVoices } from '../counterpoint';
+import { measureLook } from '../balanceMeter';
+import { cueChecks } from '../tourAudit';
+import { isolatedBackground, isolatedExecutor } from '../executorRuntime';
 import { ShowEngine } from '../engine';
 import { exportCsv, importCsv } from '../exchange';
 import { makeExecutor } from '../executorDesign';
@@ -113,6 +116,27 @@ it('retains disconnected cue and executor programming for a later transfer', () 
   expect(restored.pixels).toMatchObject({total:99,lost:[]});
   expect(pixelLooks(restored.show.executors![0].steps[0])).toEqual(pixelLooks(s.cues[6]));
   expect(restored.warnings.some(w => w.includes('outside the fixture map'))).toBe(true);
+});
+
+it('isolates fixed-palette playback pixels at the saved fader in the preview, audit and balance meter', () => {
+  const {show} = plan(threeVoices());
+  const x = makeExecutor(1,[show.cues[6]]);
+  show.executors = [x];
+  x.steps[0].pixels!.palette = 'ember';
+  const meter = (level: number) => {
+    x.level = level;
+    const value = measureLook(show,{cue:0,slot:1,step:0}).zones.all.peak;
+    expect(cueChecks(show,show).run(32).after.peak).toBeCloseTo(value*255);
+    return value;
+  };
+  expect(meter(0)).toBe(0);
+  expect(meter(.5)).toBeCloseTo(meter(1)/2,2);
+  const e = new ShowEngine();
+  e.prepare(show.fixtures);
+  const step = isolatedExecutor(x,show.bpm,1);
+  const frame = e.render({show,cue:isolatedBackground(step.cue),time:1,audio,mix:1,blackout:false,executors:[step]});
+  expect(frame.matrixImage).toBe(true);
+  expect(frame.rgb.get(show.fixtures[0].id)!.some(Boolean)).toBe(true);
 });
 
 it('leaves disabled and unassigned LEDs out of coverage and treats converging group feeds as ambiguous', () => {
