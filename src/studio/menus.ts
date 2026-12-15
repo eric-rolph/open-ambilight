@@ -305,7 +305,7 @@ export function consoleOptions() {
   open(
     'Preview an external console',
     `<p>Run <code>python scripts/console_input.py --help</code> on the local Studio PC to choose the protocol, receiving interface, desk address and first universe.</p>
-    <p>Send unicast from your desk to the receiver. Match the patch before starting. Unseen or expired universes go dark. Enabled fixtures, master, group levels and solo still apply.</p>
+    <p>Choose Art-Net, sACN or a dedicated DMX USB Pro. The receiver can join sACN groups, merge sources and wait for sync. Match the patch before starting. Unseen or expired universes go dark.</p>
     <p>Preview disables outputs and editing. Blackout dims this screen only. The music clock continues in the background. Exit with Esc.</p>
     ${submit('startConsole', 'Start preview', 'Radio')}`,
   );
@@ -348,6 +348,6 @@ export function output(o: StripOptions, dmx: boolean, connected: string, busy: b
     `${field('Destination', select('device', { 'webhid-msi': 'MSI ARGB · WebHID', 'webhid-asus': 'ASUS Aura · WebHID', serial: 'USB strip · Serial', wled: 'WLED · Wi-Fi', bridge: 'Strip bridge · RGB stream', dmx: 'Patched DMX · Art-Net / sACN / USB Pro' }, dmx ? 'dmx' : o.backend, 'Destination'))}
     ${dmx ? routing : ''}${settings}${unavailable ? '' : `<div class="end">${btn('connect', 'Power', busy ? 'Connecting…' : 'Connect & send', 'Connect & send', 'primary', busy || (dmx && err) ? 'disabled' : '')}</div>`}
     ${!dmx ? routing : ''}
-    ${isLauncher() ? item('consoleOptions', 'Radio', 'Preview an external console', 'Read-only · Art-Net or sACN unicast') : ''}`,
+    ${isLauncher() ? item('consoleOptions', 'Radio', 'Preview an external console', 'Read-only · Art-Net, sACN or DMX USB') : ''}`,
   );
 }

@@ -13,7 +13,7 @@ import { touringChart, zoomRange } from './touring';
 const URL = 'http://127.0.0.1:5194/api/console';
 const TTL = 2500;
 interface Snapshot {
-  protocol: 'Art-Net' | 'sACN';
+  protocol: 'Art-Net' | 'sACN' | 'DMX USB';
   start: number;
   records: Map<number, { slots: Uint8Array; expires: number }>;
 }
@@ -21,12 +21,12 @@ interface Snapshot {
 export function decodeConsole(bytes: Uint8Array, now: number): Snapshot {
   const invalid = new Error('Invalid console preview data.');
   const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
-  if (bytes.length < 10 || data.getUint32(0) !== 0x4f414331 || bytes[4] > 1 || bytes[5] !== 0) throw invalid;
-  const protocol = bytes[4] ? 'sACN' : 'Art-Net';
+  if (bytes.length < 10 || data.getUint32(0) !== 0x4f414331 || bytes[4] > 2 || bytes[5] !== 0) throw invalid;
+  const protocol = (['Art-Net','sACN','DMX USB'] as const)[bytes[4]];
   const start = data.getUint16(6),
     count = data.getUint16(8);
   const max = bytes[4] ? 63999 : 32767;
-  if (count > 4096 || start < bytes[4] || start > max) throw invalid;
+  if (count > 4096 || (bytes[4] && start < 1) || start > max || (bytes[4] === 2 && (count>1 || start!==1))) throw invalid;
   const records: Snapshot['records'] = new Map();
   let i = 10;
   for (let n = 0; n < count; n++) {
@@ -270,7 +270,7 @@ export class ConsoleInput {
     const now = performance.now();
     for (const record of data.records.values()) if (record.expires > now) count++;
     return (
-      `${data.protocol} ${data.start} → U1 · ` +
+      (data.protocol === 'DMX USB' ? 'DMX USB · ' : `${data.protocol} ${data.start} → U1 · `) +
       (count ? `${count} live universe${count === 1 ? '' : 's'}` : 'Waiting for console')
     );
   }

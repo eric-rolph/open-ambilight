@@ -1,7 +1,7 @@
-"""Opt-in console preview. Receive unicast ArtDmx or E1.31 from one configured IPv4 source.
+"""Opt-in preview of ArtDmx, sACN or ENTTEC USB Pro DMX input.
 
 Example: python scripts/console_input.py --protocol artnet --interface 192.168.1.20 --source 192.168.1.10
-Stop with Ctrl+C. No network discovery, multicast, output, rebroadcast or recording.
+Stop with Ctrl+C. No lighting output, rebroadcast or recording.
 See https://art-net.org.uk/downloads/art-net.pdf and
 https://tsp.esta.org/tsp/documents/docs/ANSI_E1-31-2018.pdf.
 """
@@ -29,6 +29,10 @@ class Reading:
     identity: bytes
     slots: bytes
     terminated: bool = False
+    priority: int = 100
+    sync: int = 0
+    fallback: bool = False
+    pap: bool = False
 
 
 def artdmx(raw: bytes) -> Reading | None:
@@ -43,8 +47,8 @@ def artdmx(raw: bytes) -> Reading | None:
     return Reading(universe, sequence, raw[13:14], raw[18:])
 
 
-def sacn(raw: bytes) -> Reading | None:
-    """Only unsynchronized DMX start code zero, without priority merging or per-address priority."""
+def sacn(raw: bytes, *, extended=False) -> Reading | None:
+    """Single-source callers default to ordinary, unsynchronized level data."""
     if not 126 <= len(raw) <= 638 or raw[:16] != b"\0\x10\0\0ASC-E1.17\0\0\0":
         return None
     if raw[18:22] != b"\0\0\0\x04" or raw[40:44] != b"\0\0\0\x02":
@@ -54,12 +58,17 @@ def sacn(raw: bytes) -> Reading | None:
         if field != (0x7000 | (len(raw) - offset)):
             return None
     priority, sync, sequence, options, universe = struct.unpack_from(">BHBBH", raw, 108)
-    if priority > 200 or sync or options & 0xA0 or not 1 <= universe <= 63999:
+    if (priority > 200 or sync > 63999 or options & 0x80 or not 1 <= universe <= 63999
+            or (not extended and (sync or options & 0x20))):
         return None
     count, = struct.unpack_from(">H", raw, 123)
-    if raw[117:123] != b"\x02\xa1\0\0\0\x01" or count != len(raw) - 125 or raw[125]:
+    if raw[117:123] != b"\x02\xa1\0\0\0\x01" or count != len(raw) - 125:
         return None
-    return Reading(universe, sequence, raw[22:38], raw[126:], bool(options & 0x40))
+    pap = raw[125] == 0xdd and extended
+    if (raw[125] and not pap) or (pap and (sync or max(raw[126:], default=0) > 200)):
+        return None
+    return Reading(universe, sequence, raw[22:38], raw[126:], bool(options & 0x40),
+                   priority, sync, bool(options & 0x20), pap)
 
 
 def ipv4(value: str) -> str:
@@ -127,7 +136,8 @@ class Console:
             now = time.monotonic()
             self._expire(now)
             records = list(self._data.items())
-        out = bytearray(struct.pack(">4sBBHH", b"OAC1", int(self.protocol == "sacn"), 0, self.start, len(records)))
+        tag = {"artnet": 0, "sacn": 1, "usb": 2}[self.protocol]
+        out = bytearray(struct.pack(">4sBBHH", b"OAC1", tag, 0, self.start, len(records)))
         for u, (ts, packet) in records:
             out.extend(struct.pack(">HHH", u, int((now - ts) * 1000), len(packet.slots)))
             out.extend(packet.slots)
@@ -167,33 +177,291 @@ def handler(console: Console):
     return Web
 
 
+@dataclass
+class Stream:
+    sequence: int
+    seen: float
+    levels: tuple[float, Reading] | None = None
+    pending: tuple[float, Reading] | None = None
+    priorities: tuple[float, bytes] | None = None
+
+
+def sync_packet(data, art):
+    if art:
+        if (len(data) == 14 and data[:10] == b"Art-Net\0\0R"
+                and int.from_bytes(data[10:12], 'big') >= 14):
+            return b'', 0, 0
+    elif (len(data) == 49 and data[:22] == b"\0\x10\0\0ASC-E1.17\0\0\0\x70\x21\0\0\0\x08"
+          and data[38:44] == b"\x70\x0b\0\0\0\x01" and data[47:] == b"\0\0"):
+        address = int.from_bytes(data[45:47], 'big')
+        if 1 <= address <= 63999:
+            return data[22:38], address, data[44]
+
+
+def stale_sequence(previous, current, art):
+    if art and not (previous and current):
+        return False
+    return (previous - current) % (255 if art else 256) < 20
+
+
+class MergeConsole(Console):
+    """An explicit allowlist with HTP slot merge. Publication happens under one lock."""
+    def __init__(self, protocol, sources, start=None, *, synchronize=True):
+        if not 1 <= len(sources) <= 16:
+            raise ValueError("Choose 1 to 16 source addresses")
+        super().__init__(protocol, sources[0], start)
+        self.sources = frozenset(ipv4(s) for s in sources)
+        self.synchronize = synchronize
+        self.art = protocol == 'artnet'
+        self._streams: dict[int, dict[tuple[str, bytes], Stream]] = {}
+        self._clocks = {}
+        self._clock_timeout = 4.0 if self.art else TIMEOUT
+        self._count = 0
+
+    def _clock(self, sender, identity, group):
+        return sender, b'' if self.art else identity, group
+
+    def _sync(self, now, sender, packet):
+        cid, address, seq = packet
+        key = self._clock(sender, cid, address)
+        prior = self._clocks.get(key)
+        if prior is None and len(self._clocks) >= MAX_RECORDS:
+            return
+        if (not self.art and prior and now - prior[0] < TIMEOUT
+                and stale_sequence(prior[1], seq, False)):
+            return
+        self._clocks[key] = (now, seq)
+        for bank in self._streams.values():
+            for (peer, identity), state in bank.items():
+                if state.pending and self._clock(peer, identity, state.pending[1].sync) == key:
+                    state.levels, state.pending = state.pending, None
+
+    def receive(self, raw, sender):
+        if sender not in self.sources:
+            return
+        sync = sync_packet(raw, self.art) if self.synchronize else None
+        pkt = artdmx(raw) if self.art else sacn(raw, extended=True)
+        if not pkt and not sync:
+            return
+        with self._lock:
+            now = time.monotonic()
+            if now >= self._expire_at:
+                self._expire(now)
+                self._expire_at = now + .5
+            if sync:
+                self._sync(now, sender, sync)
+                return
+            u = pkt.universe - self.start + 1
+            if not 1 <= u <= 32768:
+                return
+            identity = (sender, pkt.identity)
+            bank = self._streams.get(u, {})
+            state = bank.get(identity)
+            if state and now - state.seen < TIMEOUT and stale_sequence(state.sequence, pkt.sequence, self.art):
+                return
+            if pkt.terminated:
+                if state:
+                    del bank[identity]
+                    self._count -= 1
+                    if not bank:
+                        del self._streams[u]
+                return
+            if not state:
+                if (len(bank) >= (2 if self.art else 16) or self._count >= MAX_RECORDS * 2
+                        or (not bank and len(self._streams) >= MAX_RECORDS)):
+                    return
+                self._count += 1
+            if not state or now - state.seen >= TIMEOUT:
+                state = self._streams.setdefault(u, {})[identity] = Stream(pkt.sequence, now)
+            state.seen, state.sequence = now, pkt.sequence
+            if pkt.pap:
+                state.priorities = now, pkt.slots
+                return
+            # Once a second ArtDMX source is merged ArtSync is ignored.
+            if self.art and len(bank) > 1:
+                for other in bank.values():
+                    if other.pending:
+                        other.levels, other.pending = other.pending, None
+            elif self.synchronize and (self.art or pkt.sync):
+                clock = self._clocks.get(self._clock(sender, pkt.identity, pkt.sync))
+                if clock and (now - clock[0] < self._clock_timeout or (not self.art and not pkt.fallback)):
+                    state.pending = now, pkt
+                    return
+            state.levels, state.pending = (now, pkt), None
+
+    def _expire(self, now):
+        active = set()
+        for u, bank in list(self._streams.items()):
+            for ident, state in list(bank.items()):
+                if now - state.seen >= TIMEOUT:
+                    del bank[ident]
+                    self._count -= 1
+                    continue
+                if state.priorities and now - state.priorities[0] >= TIMEOUT:
+                    state.priorities = None
+                for attr in ('levels','pending'):
+                    value = getattr(state, attr)
+                    if value and now - value[0] >= TIMEOUT:
+                        setattr(state, attr, None)
+                    elif value:
+                        active.add(self._clock(*ident, value[1].sync))
+            if not bank:
+                del self._streams[u]
+        for key, clock in list(self._clocks.items()):
+            if now - clock[0] >= self._clock_timeout and key not in active:
+                del self._clocks[key]
+
+    def snapshot(self):
+        with self._lock:
+            now = time.monotonic()
+            self._expire(now)
+            out = bytearray(struct.pack(">4sBBHH", b"OAC1", int(not self.art), 0, self.start, 0))
+            n = 0
+            for u, bank in self._streams.items():
+                slots = bytearray()
+                best = [-1] * 512
+                latest = None
+                for state in bank.values():
+                    if not state.levels:
+                        continue
+                    ts, packet = state.levels
+                    levels, pap = packet.slots, state.priorities
+                    if len(levels) > len(slots):
+                        slots.extend(bytes(len(levels) - len(slots)))
+                    latest = max(latest or ts, ts)
+                    if not pap and len(bank) == 1:
+                        slots[:] = levels
+                        break
+                    for i, level in enumerate(levels):
+                        if pap and (i >= len(pap[1]) or not pap[1][i]):
+                            continue
+                        priority = pap[1][i] if pap else packet.priority
+                        if priority > best[i] or (priority == best[i] and level > slots[i]):
+                            slots[i], best[i] = level, priority
+                if latest is not None:
+                    out.extend(struct.pack(">HHH", u, int((now-latest)*1000), len(slots)))
+                    out.extend(slots)
+                    n += 1
+            struct.pack_into(">H", out, 8, n)
+            return bytes(out)
+
+
+class UsbConsole(Console):
+    """Receive label 5 only. Widget errors, alternate codes and partial messages never refresh levels."""
+    def __init__(self, universe):
+        super().__init__('sacn', HOST, 1)
+        if not 1 <= universe <= 32768:
+            raise ValueError("Choose a Studio USB universe from 1 to 32768")
+        self.protocol = 'usb'
+        self.universe = universe
+        self.buf = bytearray()
+
+    def feed(self, data):
+        self.buf.extend(data)
+        while self.buf:
+            pos = self.buf.find(b'\x7e')
+            if pos == -1:
+                self.buf.clear()
+                return
+            del self.buf[:pos]
+            if len(self.buf) < 4:
+                return
+            length, = struct.unpack_from('<H', self.buf, 2)
+            if length > 600:
+                del self.buf[:1]
+                continue
+            if len(self.buf) < 5 + length:
+                return
+            if self.buf[4 + length] != 0xe7:
+                del self.buf[:1]
+                continue
+            if self.buf[1] == 5 and 3 <= length <= 514 and self.buf[4:6] == b'\0\0':
+                with self._lock:
+                    self._data[self.universe] = time.monotonic(), Reading(
+                        self.universe, 0, b'usb', bytes(self.buf[6:4 + length]))
+            del self.buf[:5 + length]
+
+
+def join_groups(sock, interface, ranges):
+    groups = set()
+    for text in ranges:
+        first, sep, last = text.partition('-')
+        if not first.isdecimal() or (sep and not last.isdecimal()):
+            raise ValueError("Use --join U or --join FIRST-LAST")
+        lo, hi = int(first), int(last) if sep else int(first)
+        if not 1 <= lo <= hi <= 63999 or hi - lo >= 512:
+            raise ValueError("Choose up to 512 sACN groups in 1–63999")
+        groups.update(range(lo, hi+1))
+    if len(groups) > 512:
+        raise ValueError("At most 512 joined groups")
+    for u in sorted(groups):
+        group = bytes([239, 255, u >> 8, u & 255])
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, group + socket.inet_aton(interface))
+
+
 def main() -> None:
+    import contextlib
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--protocol", required=True, choices=PORTS)
-    parser.add_argument("--interface", required=True, type=ipv4, help="Local IPv4 address to receive on")
-    parser.add_argument("--source", required=True, type=ipv4, help="Console IPv4 address to accept")
+    parser.add_argument("--protocol", required=True, choices=[*PORTS, 'usb'])
+    parser.add_argument("--interface", type=ipv4, help="Local IPv4 address to receive on")
+    parser.add_argument("--source", type=ipv4, action='append', help="Allowed desk IPv4, repeat for merge")
     parser.add_argument("--start-universe", type=int, help="Wire universe mapped to Studio universe 1")
+    parser.add_argument("--merge", action="store_true", help="Merge explicitly allowed streams by priority and HTP")
+    parser.add_argument("--sync", action="store_true", help="Process sync frames in the merge receiver")
+    parser.add_argument("--join", action="append", default=[], help="Join sACN groups (1-16 or 100), repeat for sync group")
+    parser.add_argument("--usb-port", help="Dedicated ENTTEC DMX USB Pro port for input")
+    parser.add_argument("--usb-universe", type=int, help="Destination Studio universe for USB, default 1")
     args = parser.parse_args()
-    try:
-        console = Console(args.protocol, args.source, args.start_universe)
-    except ValueError as exc:
-        parser.error(str(exc))
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
-        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
-            udp.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        udp.bind((args.interface, PORTS[args.protocol]))
-        udp.settimeout(0.5)
+    usb = args.protocol == 'usb'
+    if usb:
+        if not args.usb_port or args.source or args.interface or args.sync or args.merge or args.join or args.start_universe is not None:
+            parser.error("USB requires --usb-port and accepts only --usb-universe")
+    elif args.usb_port or args.usb_universe is not None or not args.source or not args.interface:
+        parser.error("Network input needs --interface and --source, without USB options")
+    elif args.join and args.protocol != 'sacn':
+        parser.error("Only sACN can join multicast groups")
+    elif len(args.source) > 1 and not args.merge:
+        parser.error("Multiple desks require --merge")
+    with contextlib.ExitStack() as stack:
+        try:
+            if usb:
+                import serial
+                console = UsbConsole(1 if args.usb_universe is None else args.usb_universe)
+                port = stack.enter_context(serial.Serial(args.usb_port, baudrate=57600, timeout=.05,
+                                                         write_timeout=.25, exclusive=True))
+                if port.write(b'\x7e\x08\x01\x00\x00\xe7') != 6:
+                    raise OSError("Could not select USB receive mode")
+                print(f"DMX USB Pro preview on {args.usb_port} to U{console.universe}.", flush=True)
+            else:
+                if args.merge or args.sync:
+                    console = MergeConsole(args.protocol, args.source, args.start_universe, synchronize=args.sync)
+                else:
+                    console = Console(args.protocol, args.source[0], args.start_universe)
+                udp = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+                if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                    udp.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                udp.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2 * 1024 * 1024)
+                # Wildcard bind lets the OS deliver packets addressed to the
+                # multicast group or subnet broadcast, still filtered by source.
+                wildcard = args.join or (args.sync and args.protocol == 'artnet')
+                udp.bind(('', PORTS[args.protocol]) if wildcard else (args.interface, PORTS[args.protocol]))
+                join_groups(udp, args.interface, args.join)
+                udp.settimeout(.5)
+                print(f"Preview only. {args.protocol} from {args.source}. Wire {console.start} maps to Studio U1.", flush=True)
+        except (ValueError, ImportError, OSError) as exc:
+            parser.error(str(exc))
         with ThreadingHTTPServer((HOST, PORT), handler(console)) as web:
             threading.Thread(target=web.serve_forever, daemon=True).start()
-            print(f"Preview only. {args.protocol} from {args.source} on {args.interface}. "
-                  f"Universe {console.start} maps to Studio 1. Ctrl+C stops the receiver.", flush=True)
             try:
                 while True:
-                    try:
-                        raw, (peer, _) = udp.recvfrom(65535)
-                    except socket.timeout:
-                        continue
-                    console.receive(raw, peer)
+                    if usb:
+                        console.feed(port.read(max(1, min(port.in_waiting, 8192))))
+                    else:
+                        try:
+                            raw, (peer, _) = udp.recvfrom(65535)
+                        except socket.timeout:
+                            continue
+                        console.receive(raw, peer)
             except KeyboardInterrupt:
                 pass
             finally:
