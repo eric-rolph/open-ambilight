@@ -1,21 +1,42 @@
 import { validFraming } from './framing';
 import { EMPTY_AUDIO_ANALYSIS } from '../driver/audioReactive';
 import { PlayerCore, type ExternalPosition } from './playerCore';
-import { createPlayerProbe } from './playerAudio';
+import { createPlayerProbe, PLAYER_AUDIO_BINS, PLAYER_AUDIO_HZ } from './playerAudio';
 import { encodeDmx } from './patch';
 import { Nightfall, NIGHTFALL_LENGTH } from './nightfall';
+import { recordingAnalysis, recordingHash, recordingLength } from './nightfallRecording';
 import type { PlayerPlan } from './playerPackage';
+
+/** Shared by the portable player and Studio's silent snapshot transport.
+ * The bundled recording has measured envelopes and an authored pickup.
+ * Its hash never replaces the mandatory OAP spectrum or its size checks. */
+export function snapshotProbe(
+  show: Pick<PlayerPlan['show'], 'beatSha256' | 'duration'>,
+  bins: Uint8Array,
+  sensitivity: number,
+) {
+  const probe = createPlayerProbe(bins, sensitivity);
+  const measured = show.beatSha256 === recordingHash && Math.abs(show.duration - recordingLength) < 0.001;
+  if (!measured) return { sample: probe, measured };
+  const duration = bins.length / (PLAYER_AUDIO_BINS * PLAYER_AUDIO_HZ);
+  if (Math.abs(duration - show.duration) > 0.13) throw Error('Recording length does not match the show.');
+  const gain = Number.isFinite(sensitivity) ? sensitivity : 1;
+  const sample = (t: number) =>
+    t >= 0 && t < duration ? recordingAnalysis(t, gain) : EMPTY_AUDIO_ANALYSIS;
+  return { sample, measured };
+}
 
 export function playerSignal({ show, audio, sensitivity }: PlayerPlan, bins: Uint8Array) {
   if (audio === 'nightfall') {
     const score = new Nightfall(show.bpm);
     return (t: number) => (t < NIGHTFALL_LENGTH ? score.analysis(t, sensitivity) : EMPTY_AUDIO_ANALYSIS);
   }
-  const probe = audio === 'recording' ? createPlayerProbe(bins, sensitivity) : undefined;
+  const probe = audio === 'recording' ? snapshotProbe(show, bins, sensitivity) : undefined;
+  if (probe?.measured) return probe.sample;
   return (t: number) => {
     const beat = Math.max(0, ((t - (show.beatOffset ?? 0)) * show.bpm) / 60);
     return {
-      ...(probe ? probe(t) : EMPTY_AUDIO_ANALYSIS),
+      ...(probe ? probe.sample(t) : EMPTY_AUDIO_ANALYSIS),
       bpmEstimate: show.bpm,
       beatCount: Math.floor(beat),
       beatPhase: beat % 1,

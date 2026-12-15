@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createShow, fixture } from '../presets';
 import { packPlayer, PLAYER_RATE, unpackPlayer, type PlayerPlan } from '../playerPackage';
-import { playerSignal, previewSamples } from '../playerRenderer';
+import { PlayerRenderer, playerSignal, previewSamples } from '../playerRenderer';
+import { PlayerCore } from '../playerCore';
+import { encodeDmx } from '../patch';
+import { nightfallRecordingShow, recordingAnalysis, recordingLength } from '../nightfallRecording';
 import { StudioAudio } from '../audio';
 import { savedTiming } from '../songTiming';
 
@@ -93,6 +96,73 @@ describe('player interchange', () => {
     expect((await unpackPlayer(revision.bytes)).bins.every((x, i) => x === bins[i])).toBe(true);
     await audio.select('demo');
     expect(audio.playerTrack).toBeUndefined();
+    audio.dispose();
+  });
+});
+
+describe('bundled Nightfall snapshots', () => {
+  const plan: PlayerPlan = {
+    mode: 'timeline', audio: 'recording', sensitivity: 0.78, show: nightfallRecordingShow('arena'),
+  };
+  // Silent spectra distinguish the generic FFT path from the measured score.
+  const bins = new Uint8Array(256 * Math.ceil(PLAYER_RATE * recordingLength));
+  it('reopens the measured pickup, builds, drops and breakdown in Studio and the player', async () => {
+    const loaded = await unpackPlayer((await packPlayer(plan, bins)).bytes);
+    const sample = playerSignal(loaded.plan, loaded.bins);
+    const audio = new StudioAudio();
+    audio.usePlayerTrack(loaded.plan, loaded.bins);
+    for (const at of [0.001, 0.208725, 30.204, 91, 119.85, 120.196, 150.195, 182.7, 60.202]) {
+      const measured = recordingAnalysis(at, plan.sensitivity);
+      expect(sample(at)).toEqual(measured);
+      expect(audio.tick(false, at)).toEqual(measured);
+    }
+    audio.sensitivity = 1.4;
+    expect(audio.tick(false, 119.85)).toEqual(recordingAnalysis(119.85, 1.4));
+    audio.setBpm(115);
+    expect(audio.tick(false, 119.85)).toMatchObject({ bpmEstimate: 115, songSection: 'build' });
+    audio.dispose();
+  });
+
+  it('encodes the same fixture bytes as a timeline fed the rehearsal signal', () => {
+    const renderer = new PlayerRenderer(plan, bins);
+    const core = new PlayerCore(plan.show, 'timeline', (t) => recordingAnalysis(t, plan.sensitivity));
+    core.command('go', 0);
+    for (const t of [0, 200, 22000, 30225, 60000, 60225, 91000, 119850, 120200, 150200, 182700]) {
+      const { packet } = renderer.sample(t, t === 0 ? { action: 'go' } : undefined);
+      const { rgb, aim } = core.tick(t);
+      expect(packet).toEqual(encodeDmx(core.patch, rgb, false, aim));
+    }
+  });
+
+  it('requires valid recording spectra even with matching identity and keeps the previous transport on failure', () => {
+    const audio = new StudioAudio();
+    audio.usePlayerTrack(plan, bins);
+    for (const invalid of [new Uint8Array(), new Uint8Array(256), bins.subarray(1)]) {
+      expect(() => playerSignal(plan, invalid)).toThrow(/length/);
+      expect(() => audio.usePlayerTrack(plan, invalid)).toThrow(/length/);
+      expect(audio.playerTrack?.bins).toBe(bins);
+    }
+    audio.dispose();
+  });
+
+  it('keeps other recordings, clock-only snapshots and the two-minute synth separate', () => {
+    const audio = new StudioAudio();
+    for (const show of [
+      { ...plan.show, beatSha256: 'a'.repeat(64) },
+      { ...plan.show, duration: recordingLength + 0.05 },
+    ]) {
+      const other = { ...plan, show };
+      audio.usePlayerTrack(other, bins);
+      expect(playerSignal(other, bins)(30.204).overall).toBe(0);
+      expect(audio.tick(false, 30.204).overall).toBe(0);
+    }
+    for (const kind of ['clock', 'nightfall'] as const) {
+      const other = { ...plan, audio: kind };
+      const empty = new Uint8Array();
+      audio.usePlayerTrack(other, empty);
+      expect(playerSignal(other, empty)(150.195).active).toBe(false);
+      if (kind === 'clock') expect(audio.tick(false, 150.195).active).toBe(false);
+    }
     audio.dispose();
   });
 });

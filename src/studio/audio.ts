@@ -10,7 +10,8 @@ import { DEMO_RATE, NIGHTFALL_LENGTH, Nightfall } from './nightfall';
 import { PCInput } from './pcAudio';
 import { identifyAudio } from './audioIdentity';
 import type { PlayerPlan } from './playerPackage';
-import { createPlayerProbe, PLAYER_AUDIO_BINS } from './playerAudio';
+import { PLAYER_AUDIO_BINS } from './playerAudio';
+import { snapshotProbe } from './playerRenderer';
 import type { SoundCloudTrack } from './soundCloudTrack';
 
 export type StudioSource = 'demo' | 'file' | 'mic' | 'system' | 'bridge' | 'spotify';
@@ -154,7 +155,9 @@ export class StudioAudio {
     beatSha256?: string;
     bins?: Uint8Array;
     gain: number;
-    sample?: ReturnType<typeof createPlayerProbe>;
+    probe?: ReturnType<typeof snapshotProbe>;
+    bpm: number;
+    offset: number;
   };
   get playerTrack() {
     return this.snapshot;
@@ -521,7 +524,7 @@ export class StudioAudio {
    * session so the timeline and Director can use it through successive edits. */
   usePlayerTrack({ show, mode, audio, sensitivity }: PlayerPlan, bins: Uint8Array) {
     const recording = audio === 'recording';
-    const sample = recording ? createPlayerProbe(bins, sensitivity) : undefined;
+    const probe = recording ? snapshotProbe(show, bins, sensitivity) : undefined;
     this.pause();
     this.release();
     this.picked = undefined;
@@ -543,7 +546,9 @@ export class StudioAudio {
       beatSha256: show.beatSha256,
       bins: recording ? bins : undefined,
       gain: sensitivity,
-      sample,
+      probe,
+      bpm: this.override,
+      offset: this.beatOffset,
     };
     this.peaks = this.clockTrack ? new Float32Array(PEAK_COUNT) : scorePeaks(this.score);
     if (recording) {
@@ -857,10 +862,15 @@ export class StudioAudio {
     if (this.clockTrack) {
       const track = this.snapshot;
       if (track?.bins && track.gain !== this.sensitivity) {
-        track.sample = createPlayerProbe(track.bins, this.sensitivity);
+        track.probe = snapshotProbe(
+          { beatSha256: track.beatSha256, duration: this.length }, track.bins, this.sensitivity,
+        );
         track.gain = this.sensitivity;
       }
-      return this.grid(track?.sample?.(time) ?? EMPTY_AUDIO_ANALYSIS, time);
+      const sample = track?.probe?.sample(time) ?? EMPTY_AUDIO_ANALYSIS;
+      // Keep the original measured grid until an operator changes tempo or pickup.
+      if (track?.probe?.measured && track.bpm === this.override && track.offset === this.beatOffset) return sample;
+      return this.grid(sample, time);
     }
     if (this.source === 'demo') return this.score.analysis(time, this.sensitivity);
     if (this.recording?.spec.analysis) {

@@ -1,4 +1,7 @@
 import { paintConsole } from './consoleInput';
+import { beamControls } from './beamControl';
+import { holdRoles } from './personalities';
+import type { Fixture } from './model';
 import { zoomRange } from './touring';
 import type { Frame } from './engine';
 import { encodeDmx, type Patch } from './patch';
@@ -11,6 +14,75 @@ export const rigHz = 40;
 type Receiver = NonNullable<Parameters<typeof paintConsole>[1]>;
 export type RigInput = { plan: PlayerPlan; bins?: Uint8Array };
 export type RigReport = ReturnType<typeof rehearseRig>;
+
+type Optic = {
+  key: 'focusDistance' | 'iris' | 'frost';
+  coarse: number;
+  fine?: number;
+  stops?: number[];
+  start: number;
+  steps: number;
+  from: number;
+  to: number;
+  fallback: number;
+};
+
+// Work from the fixture's channel list and patch address, independently of
+// the encoder's span offsets, fine-byte table and quantization functions.
+function mappedOptics(f: Fixture): Optic[] {
+  const mode = f.personality;
+  if (!mode || !f.enabled) return [];
+  const out: Optic[] = [];
+  const base = f.dmxChannel - 1;
+  const focus = mode.channels.findIndex(c => c.role === 'focus');
+  if (focus >= 0) {
+    const fine = mode.channels.findIndex(c => c.role === 'focusFine');
+    out.push({
+      key: 'focusDistance', coarse: base + focus, fine: fine >= 0 ? base + fine : undefined,
+      start: 0, steps: fine >= 0 ? 65535 : 255, from: 0, to: 1, fallback: mode.catalog ? 0.5 : 0,
+    });
+  }
+  for (const { key, slot, range, stops } of beamControls(mode)) {
+    if (stops) {
+      const steps = stops.length - 1;
+      const position = stops.indexOf(mode.channels[slot].value ?? 0);
+      if (position < 0) throw Error('Unmapped stationary ' + key + ' on ' + f.name);
+      out.push({ key, coarse: base + slot, stops, start: 0, steps, from: 0, to: 1, fallback: position / steps });
+    } else if (range) {
+      const [start, end, from, to] = range;
+      out.push({ key, coarse: base + slot, start, steps: end - start, from, to, fallback: key === 'iris' ? 1 : 0 });
+    }
+  }
+  return out;
+}
+
+function opticStats(probe: Optic) {
+  return { key: probe.key, samples: 0, defaults: 0, byteErrors: 0, levelErrors: 0, maxLevelError: 0 };
+}
+
+function checkOptic(
+  probe: Optic, stats: ReturnType<typeof opticStats>, slots: Uint8Array,
+  target: number | undefined, received: number | undefined,
+) {
+  stats.samples++;
+  if (target === undefined) stats.defaults++;
+  const { start, steps, from, to, stops, coarse, fine } = probe;
+  // Reversed physical intervals and partial travel are valid. Only the
+  // in-range portion of a request can be attained by this profile.
+  const unit = Math.max(0, Math.min(1, ((target ?? probe.fallback) - from) / (to - from)));
+  const index = Math.round(start + unit * steps);
+  const raw = fine === undefined ? slots[coarse] : slots[coarse] * 256 + slots[fine];
+  if (raw !== (stops ? stops[index] : index)) stats.byteErrors++;
+  const level = from + unit * (to - from);
+  const tolerance = Math.abs(to - from) / (2 * steps) + 1e-12;
+  if (received === undefined || !Number.isFinite(received)) stats.levelErrors++;
+  else {
+    const error = Math.abs(level - received);
+    stats.maxLevelError = Math.max(stats.maxLevelError, error);
+    if (error > tolerance) stats.levelErrors++;
+  }
+  return !!(stats.byteErrors || stats.levelErrors);
+}
 
 // Reconstruct the console receiver's input from wire records. Never use the
 // encoder's slot offsets to decide what the receiver should see.
@@ -53,14 +125,16 @@ export function rehearseRig(
     const tolerance = (range: number, fine: boolean) => range / (fine ? 131070 : 255) + 1e-6;
     const zoom = custom && roles.has('zoom') ? zoomRange(custom.mode) : undefined;
     return {
+      optics: mappedOptics(fixture),
       zoom: zoom && tolerance(Math.abs(zoom[1]-zoom[0]), roles.has('zoomFine')),
       pan: custom ? roles.has('pan') && tolerance(custom.mode.panRange, roles.has('panFine')) : fixture.profile === 'head' && 0.004,
       tilt: custom ? roles.has('tilt') && tolerance(custom.mode.tiltRange, roles.has('tiltFine')) : fixture.profile === 'head' && 0.004,
       sign: vertical ? Math.sign(roll) : 0,
     };
   });
-  const stats = patch.rows.map(({ id, fixture }) => ({
+  const stats = patch.rows.map(({ id, fixture }, i) => ({
     id, name: fixture.name, universe: fixture.dmxUniverse, address: fixture.dmxChannel,
+    optics: axes[i].optics.map(opticStats),
     maxColorError: 0, maxAngleError: 0, maxZoomError: 0, wheelErrors: 0, firstMismatch: -1, firstLit: -1,
   }));
   let wire: Uint8Array<ArrayBuffer> | undefined, dark: Uint8Array<ArrayBuffer> | undefined;
@@ -76,7 +150,7 @@ export function rehearseRig(
     const index = player.status().cue - 1, cue = cues[index];
     if (!cue) throw Error('The player left the cue list.');
     for (const aim of frame.aim.values())
-      if (![aim.pan, aim.tilt, aim.zoom ?? 0, aim.iris ?? 1, aim.frost ?? 0].every(Number.isFinite))
+      if (![aim.pan, aim.tilt, aim.zoom ?? 0, aim.focusDistance ?? 0, aim.iris ?? 1, aim.frost ?? 0].every(Number.isFinite))
         throw Error('Invalid motor target in cue ' + (index + 1));
     wire = encodeDmx(patch, frame.rgb, false, frame.aim, wire);
     receiveRig(wire, patch, receiver);
@@ -98,15 +172,24 @@ export function rehearseRig(
       }
       s.maxColorError = Math.max(s.maxColorError, delta);
       const { pan, tilt, sign } = axes[i];
-      let angleMismatch = false;
+      let aimMismatch = false;
       if ((pan || tilt) && f.enabled) {
         const intended = frame.aim.get(id) ?? f, actual = returned.aim.get(id)!;
         const panError = pan ? Math.abs(intended.pan - actual.pan) : 0;
         const tiltError = tilt ? Math.abs(intended.tilt - (sign ? sign * actual.pan : actual.tilt)) : 0;
         s.maxAngleError = Math.max(s.maxAngleError, panError, tiltError);
-        angleMismatch = panError > (pan || 0) || tiltError > (tilt || 0);
+        aimMismatch = panError > (pan || 0) || tiltError > (tilt || 0);
       }
       const intended = frame.aim.get(id), actual = returned.aim.get(id);
+      const optics = axes[i].optics;
+      if (optics.length) {
+        const slots = receiver.records.get(f.dmxUniverse)!.slots;
+        for (let j = 0; j < optics.length; j++) {
+          const probe = optics[j];
+          if (checkOptic(probe, s.optics[j], slots, (intended ?? f)[probe.key], actual?.[probe.key]))
+            aimMismatch = true;
+        }
+      }
       const zoomTolerance = axes[i].zoom;
       if (f.enabled && intended?.zoom !== undefined && zoomTolerance) {
         zoomSamples++;
@@ -114,7 +197,7 @@ export function rehearseRig(
         const expected = Math.max(Math.min(...range), Math.min(Math.max(...range), intended.zoom));
         const error = Math.abs(expected - (actual?.zoom ?? -1));
         s.maxZoomError = Math.max(s.maxZoomError, error);
-        angleMismatch ||= error > zoomTolerance;
+        aimMismatch ||= error > zoomTolerance;
       }
       if (f.enabled && custom?.wheels && intended) for (const wheel of custom.wheels.values()) {
         const target = intended[wheel.key];
@@ -122,7 +205,7 @@ export function rehearseRig(
         wheelSamples++;
         if (actual?.[wheel.key] !== target) s.wheelErrors++;
       }
-      if ((delta > 2 || angleMismatch || s.wheelErrors) && s.firstMismatch < 0) s.firstMismatch = tick / rigHz;
+      if ((delta > 2 || aimMismatch || s.wheelErrors) && s.firstMismatch < 0) s.firstMismatch = tick / rigHz;
     }
     times[tick] = performance.now() - start;
     cue.peakLit = Math.max(cue.peakLit, lit);
@@ -150,7 +233,7 @@ export function rehearseRig(
         if (row.custom) {
           const offset = row.spans[0].offset;
           row.custom.mode.channels.forEach((ch, j) => {
-            if (['pan','tilt','panFine','tiltFine','zoom','zoomFine','gobo'].includes(ch.role) && wire![offset+j] !== dark![offset+j])
+            if (holdRoles.has(ch.role) && wire![offset+j] !== dark![offset+j])
               positionErrors++;
           });
         } else if (row.fixture.profile === 'head') {
@@ -166,6 +249,15 @@ export function rehearseRig(
   const elapsedMs = performance.now() - begin;
   times.sort();
   const mismatches = stats.filter(s => s.firstMismatch >= 0);
+  const samples = { focusDistance: 0, iris: 0, frost: 0 };
+  const defaults = { focusDistance: 0, iris: 0, frost: 0 };
+  let opticalByteErrors = 0, opticalLevelErrors = 0;
+  for (const fixture of stats) for (const optic of fixture.optics) {
+    samples[optic.key] += optic.samples;
+    defaults[optic.key] += optic.defaults;
+    opticalByteErrors += optic.byteErrors;
+    opticalLevelErrors += optic.levelErrors;
+  }
   const universes = patch.universes.length;
   return {
     name: show.name, frames, hz: rigHz, duration: show.duration, universes, fixtures: stats.length,
@@ -173,6 +265,9 @@ export function rehearseRig(
     packetsPerSecond: universes * rigHz, elapsedMs, p99Ms: times[Math.floor(frames * 0.99)],
     overBudget: times.filter(t => t > 25).length,
     maxLit, darkErrors, positionErrors, wheelSamples, zoomSamples, blackoutsUnderLight: cues.filter(c => c.blackout).length,
+    focusSamples: samples.focusDistance, irisSamples: samples.iris, frostSamples: samples.frost,
+    focusDefaults: defaults.focusDistance, irisDefaults: defaults.iris, frostDefaults: defaults.frost,
+    opticalByteErrors, opticalLevelErrors,
     lostFrames: lost, staleSlotSamples: affectedSlots, mismatches,
     neverLit: stats.filter((s, i) => patch.rows[i].fixture.enabled && s.firstLit < 0),
     missingCues: cues.filter(c => !c.samples).length, cues,

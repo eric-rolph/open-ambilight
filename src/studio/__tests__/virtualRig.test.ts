@@ -1,6 +1,8 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import * as receiver from '../consoleInput';
+import * as transport from '../patch';
 import { autoPatch, buildPatch, encodeDmx } from '../patch';
-import { applyPersonality } from '../personalities';
+import { applyPersonality, type Personality } from '../personalities';
 import { createShow, fixture, makeLayer } from '../presets';
 import { touringModes } from '../touring';
 import { receiveRig, rehearseRig } from '../virtualRig';
@@ -26,7 +28,7 @@ it('rehearses two holds and a burst interruption without changing or arming a sp
   const source = structuredClone(s);
   const r = rehearseRig({ plan: { show: s, audio: 'clock', mode: 'timeline', sensitivity: 1 } });
   expect(r).toMatchObject({ universes: 2, frames: 80, blackoutsUnderLight: 2, lostFrames: 3, mismatches: [],
-    neverLit: [], missingCues: 0, darkErrors: 0, positionErrors: 0 });
+    neverLit: [], missingCues: 0, darkErrors: 0, positionErrors: 0, focusSamples: 0, irisSamples: 0, frostSamples: 0 });
   expect(r.staleSlotSamples).toBeGreaterThan(0);
   expect(s).toEqual(source);
 });
@@ -59,4 +61,124 @@ it('refuses damaged DMX records and invalid patches', () => {
   expect(() => receiveRig(frame, p, rx)).toThrow();
   s.fixtures.push({ ...s.fixtures[0], id: 'collision' });
   expect(() => rehearseRig({ plan: { show: s, audio: 'clock', mode: 'timeline', sensitivity: 1 } })).toThrow();
+});
+
+function opticalShow(fine = true) {
+  const mode: Personality = {
+    name: 'Variable beam', manufacturer: 'Test', mode: 'Optical', cells: 1, panRange: 540, tiltRange: 270,
+    channels: [
+      { name: 'Fine before coarse', role: fine ? 'focusFine' : 'off' },
+      { name: 'Red', role: 'red' }, { name: 'Green', role: 'green' }, { name: 'Blue', role: 'blue' },
+      { name: 'Focus', role: 'focus' },
+      { name: 'Aperture', role: 'iris', range: [5, 205, 1, 0.2] },
+      { name: 'Diffusion', role: 'frost', range: [13, 173, 0, 0.8] },
+    ],
+  };
+  const s = show();
+  const f = applyPersonality(fixture('spot', 'truss'), mode, true);
+  f.focusDistance = fine ? 0.4 : 0.5;
+  s.fixtures = autoPatch([f], 23, 506);
+  Object.assign(s.cues[0].layers[0], { iris: 0.6, frost: 0.4 });
+  Object.assign(s.cues[1].layers[0], { iris: 0.01, frost: 0.94 });
+  return { plan: { show: s, audio: 'clock', mode: 'timeline', sensitivity: 1 } } as const;
+}
+
+it.each([false, true])('checks 8/16-bit focus, reversed iris and clipped frost at slot 512 (fine %s)', fine => {
+  const samples: number[][] = [];
+  const result = rehearseRig(opticalShow(fine), undefined, (data, i) => {
+    if (i === 0 || i === 79) samples.push([data[515], data[519], data[520], data[521]]);
+  });
+  const focus = fine ? [102, 102] : [0, 128];
+  expect(samples).toEqual([[...focus, 105, 93], [...focus, 205, 173]]);
+  expect(result).toMatchObject({
+    focusSamples: 80, irisSamples: 80, frostSamples: 80, focusDefaults: 0, irisDefaults: 0, frostDefaults: 0,
+    positionErrors: 0, opticalByteErrors: 0, opticalLevelErrors: 0, mismatches: [],
+  });
+});
+
+it('distinguishes default levels from targets and ignores unmapped and muted units', () => {
+  const s = show();
+  const mode = touringModes().find(m => m.catalog === 'rivale-42')!;
+  s.fixtures = autoPatch([
+    ...s.fixtures,
+    applyPersonality(fixture('moving_head', 'truss'), mode, true),
+    applyPersonality(fixture('moving_head', 'truss'), mode, false),
+  ]);
+  const result = rehearseRig({ plan: { show: s, audio: 'clock', mode: 'timeline', sensitivity: 1 } });
+  expect(result).toMatchObject({
+    focusSamples: 80, irisSamples: 80, frostSamples: 80, focusDefaults: 80, irisDefaults: 80, frostDefaults: 80,
+    positionErrors: 0, mismatches: [],
+  });
+});
+
+it('counts an authored focus change separately from the open cue default', () => {
+  const input = opticalShow();
+  const s = input.plan.show;
+  delete s.fixtures[0].focusDistance;
+  s.cues[1].layers[0].focusDistance = 0.8;
+  const values: number[] = [];
+  const result = rehearseRig(input, undefined, (bytes, tick) => {
+    if (tick === 0 || tick === 79) values.push(bytes[519] * 256 + bytes[515]);
+  });
+  expect(values).toEqual([0, 52428]);
+  expect(result).toMatchObject({ focusSamples: 80, focusDefaults: 40, mismatches: [] });
+});
+
+it('flags a wrong focus byte even if it sits exactly at half-step tolerance', () => {
+  const real = transport.encodeDmx;
+  const encoder = vi.spyOn(transport, 'encodeDmx').mockImplementation((...args) => {
+    const frame = real(...args);
+    frame[519] = 127; // 0.5 rounds up to 128. Both are within the permitted receiver error.
+    return frame;
+  });
+  try {
+    const result = rehearseRig(opticalShow(false));
+    expect(result).toMatchObject({ opticalByteErrors: 80, opticalLevelErrors: 0 });
+    expect(result.mismatches[0]?.optics[0]).toMatchObject({ key: 'focusDistance', byteErrors: 80 });
+  } finally {
+    encoder.mockRestore();
+  }
+});
+
+it('detects a one-bit fine focus error and an invalid iris byte in the emitted packet', () => {
+  const real = transport.encodeDmx;
+  const encoder = vi.spyOn(transport, 'encodeDmx').mockImplementation((...args) => {
+    const frame = real(...args);
+    if (!args[2]) {
+      frame[515] ^= 1;
+      frame[520] = 255;
+    }
+    return frame;
+  });
+  try {
+    const result = rehearseRig(opticalShow());
+    expect(result.positionErrors).toBe(4);
+    expect(result.opticalByteErrors).toBe(160);
+    expect(result.opticalLevelErrors).toBe(160);
+    expect(result.mismatches).toMatchObject([{ firstMismatch: 0, optics: [
+      { key: 'focusDistance', byteErrors: 80, levelErrors: 80 },
+      { key: 'iris', byteErrors: 80, levelErrors: 80 },
+      { key: 'frost', byteErrors: 0, levelErrors: 0 },
+    ] }]);
+  } finally {
+    encoder.mockRestore();
+  }
+});
+
+it('detects a bad receiver even if the transmitted bytes were correct', () => {
+  const real = receiver.paintConsole;
+  const decoder = vi.spyOn(receiver, 'paintConsole').mockImplementation((...args) => {
+    const frame = real(...args);
+    for (const aim of frame.aim.values()) aim.frost = (aim.frost ?? 0) + 0.003;
+    return frame;
+  });
+  try {
+    const result = rehearseRig(opticalShow());
+    // A 0.8 span over 160 steps gives a half-step of 0.0025.
+    expect(result.opticalByteErrors).toBe(0);
+    expect(result.opticalLevelErrors).toBe(80);
+    expect(result.mismatches[0]?.optics[2]).toMatchObject({ key: 'frost', byteErrors: 0, levelErrors: 80 });
+  } finally {
+    decoder.mockRestore();
+  }
 });

@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync, openSync, writeSync, closeSync } from 'nod
 import { validateShow } from '../src/studio/model';
 import { nightfallAtRedRocks, nightfallRecordingShow } from '../src/studio/nightfallRecording';
 import { trackingStudy } from '../src/studio/trackingStudy';
+import { productionNightfall } from '../src/studio/nightfallRig';
 import { makeExecutor } from '../src/studio/executorDesign';
 import { editTracking } from '../src/studio/tracking';
 import { rehearseRig } from '../src/studio/virtualRig';
@@ -50,8 +51,9 @@ function trackingExercise() {
 }
 
 const [input, output, capture] = process.argv.slice(2);
-if (!input || !output) throw Error('jiti scripts/rehearse_rig.ts nightfall|tracking|stress|show.json report.json [capture.oad]');
+if (!input || !output) throw Error('jiti scripts/rehearse_rig.ts nightfall|production|tracking|stress|show.json report.json [capture.oad]');
 const show = input === 'nightfall' ? nightfallRecordingShow()
+  : input === 'production' ? productionNightfall()
   : input === 'tracking' ? trackingExercise()
   : input === 'stress' ? festivalStress()
   : validateShow(JSON.parse(readFileSync(input, 'utf8').replace(/^\uFEFF/, '')));
