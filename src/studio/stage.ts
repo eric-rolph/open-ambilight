@@ -27,11 +27,11 @@ function dot(g: Ctx, p: Pt, r: number, color: string) {
   g.fill();
 }
 const color = (b: Uint8Array, j = 0, alpha = 1) => `rgba(${b[j]},${b[j + 1]},${b[j + 2]},${alpha})`;
-const texture = (w: number, h: number, draw: (g: Ctx) => void) => {
+const texture = (w: number, h: number, draw?: (g: Ctx) => void) => {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  draw(c.getContext('2d')!);
+  draw?.(c.getContext('2d')!);
   return c;
 };
 function rng(seed: number) {
@@ -245,6 +245,7 @@ export class Stage {
   private g: Ctx;
   private hits: { p: Pt; f: Fixture }[] = [];
   private fogMap = haze();
+  private beamSprite?: Ctx;
   private backdrop?: { camera: string; image: HTMLCanvasElement };
   private spectators?: { camera: string; image: HTMLCanvasElement };
   private probe?: (x: number, y: number) => void;
@@ -492,11 +493,25 @@ export class Stage {
       const stride = Math.ceil(points.length / budget);
       const curve = points.filter((_, i) => i % stride === 0).map((v) => P(v.x, v.y, f.depth));
       this.curve(curve, f, b, selected === f.id, U, fixtures.length < 180, stride);
-      if (!darkness && scenic && f.y > 0.85 && fixtures.length < 180) {
-        glow(g, P(f.x, 1, 0.15), U * 115, U * 16, color(b), 0.4);
+      if (!darkness && f.enabled && scenic && f.y > 0.85 && fixtures.length < 180) {
+        // Reflect the actual colour distribution under the source. Sampling
+        // only LED 1 placed the same bright patch downstage for every strip.
+        const count = Math.min(curve.length, 10);
+        g.save();
+        g.clip(deckPath);
+        g.globalCompositeOperation = 'screen';
+        for (let i = 0; i < count; i++) {
+          const j = Math.floor((i + 0.5) * curve.length / count);
+          const point = points[j * stride];
+          const pixel = this.matrixPixels.get(f.id)?.[j * stride] ?? Math.floor((j * f.ledCount) / curve.length);
+          glow(g, P(point.x, 1, f.depth), U * 74, U * 11, color(b, 3 * pixel), 0.59 / count);
+        }
+        g.restore();
       }
     }
-    lightRig(g, P, show.venue, lamps, U, this.fog, darkness, deckPath, wall);
+    if (this.fog && !darkness && lamps.length && !this.beamSprite)
+      this.beamSprite = texture(192, 128).getContext('2d')!;
+    lightRig(g, P, show.venue, lamps, U, this.fog, darkness, deckPath, wall, this.beamSprite);
     if (scenic && !house && !show.set?.some(p => p.id.startsWith('venue-'))) {
       this.booth(P, U, frame, fixtures);
       if (this.spectators?.camera !== camera) {
@@ -512,8 +527,10 @@ export class Stage {
         let red = 0,
           green = 0,
           blue = 0;
-        for (const { b, aim } of lamps) {
-          const throughput = clamp(aim.iris ?? 1) ** 2 * (frameGate(aim.framing)?.area ?? 1);
+        for (const { f, b, aim } of lamps) {
+          if (!f.enabled) continue;
+          const throughput = clamp(aim.iris ?? 1) ** 2 * (frameGate(aim.framing)?.area ?? 1)
+            * (f.accessory?.transmission ?? 1);
           red += b[0] * throughput;
           green += b[1] * throughput;
           blue += b[2] * throughput;
@@ -668,14 +685,25 @@ export class Stage {
       g.lineWidth = 4 * u;
       g.stroke();
       g.globalCompositeOperation = 'lighter';
-      for (const [size, alpha] of [
-        [31, 0.066],
-        [14, 0.14],
-        [6, 0.32],
-      ]) {
-        g.lineWidth = size * u;
-        g.strokeStyle = color(b, sample(Math.floor(n / 2)), alpha);
-        g.stroke();
+      // Follow the actual pixels around curves and closed loops. Weight by
+      // projected pitch so closely spaced diodes do not wash out the core.
+      // Average each bucket so a moving chase cannot fall between samples.
+      const step = Math.ceil(n / 96);
+      for (let i = 0; i < n; i += step) {
+        const count = Math.min(n - i, step);
+        let red = 0, green = 0, blue = 0;
+        for (let k = i; k < i + count; k++) {
+          const j = sample(k);
+          red += b[j];
+          green += b[j + 1];
+          blue += b[j + 2];
+        }
+        if (!red && !green && !blue) continue;
+        const p = pts[i], next = pts[i + step] ?? pts[i - step];
+        const pitch = Math.hypot(next.x - p.x, next.y - p.y) / u;
+        const c = 'rgb(' + red / count + ',' + green / count + ',' + blue / count + ')';
+        glow(g, p, 17 * u, 17 * u, c, Math.min(0.19, pitch * 0.013));
+        glow(g, p, 5.8 * u, 5.8 * u, c, Math.min(0.48, pitch * 0.10));
       }
     }
     for (let i = 0; i < n; i++) {

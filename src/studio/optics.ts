@@ -190,26 +190,27 @@ function footprint(
     g.clip();
   }
   const hasGobo = aim.gobo && aim.gobo !== 'open';
-  const strength = Math.min(1, exposure * (hasGobo ? 2.5 : 1)) * Math.sqrt(ray[surface]) * gain;
-  const halo = g.createRadialGradient(0, 0, 0, 0, 0, 1.5);
+  // A broad wash distributes light across a much larger area. Temper its
+  // peak before blending overlapping pools on the low dynamic range canvas.
+  const spread = 1 / (1 + 0.21 * radius ** 2 + 0.34 * (raycast.distance / v.height) ** 2);
+  const strength = Math.min(1, exposure * (hasGobo ? 2.5 : 1)) * Math.sqrt(ray[surface]) * gain * spread;
+  const halo = g.createRadialGradient(0, 0, 0, 0, 0, 1.06 + defocus * 0.18);
   halo.addColorStop(0, color);
-  halo.addColorStop(0.48 - 0.23 * defocus, color);
-  halo.addColorStop(0.81 + 0.18 * defocus, 'transparent');
+  halo.addColorStop(0.64 - 0.48 * defocus, color);
+  halo.addColorStop(1, 'transparent');
   g.fillStyle = halo;
-  g.globalAlpha = strength * (hasGobo ? 0.18 + defocus * 0.34 : 0.82 - defocus * 0.37);
+  g.globalAlpha = strength * (hasGobo ? 0.18 + defocus * 0.34 : 0.9 - defocus * 0.37);
   g.fillRect(-1.5, -1.5, 3, 3);
-  g.fillStyle = color;
-  g.globalAlpha = strength * (hasGobo ? 0.94 : 0.34) * (1 - defocus);
   if (hasGobo) {
+    g.fillStyle = color;
+    g.globalAlpha = strength * 0.94 * (1 - defocus);
     if (aim.rotation) g.rotate(aim.rotation);
     pattern(g, aim.gobo);
-  } else {
-    g.beginPath();
-    g.arc(0, 0, 0.94, 0, tau);
-    g.fill();
   }
   g.restore();
 }
+
+const lampRadius = (u: number, dense: boolean) => u * (dense ? 3.6 : 6.1);
 
 function shaft(
   g: Ctx,
@@ -223,6 +224,7 @@ function shaft(
   u: number,
   exposure: number,
   dense: boolean,
+  sprite?: Ctx,
 ) {
   const { right, up, end, radius, zoom, surface } = trace;
   const dx = q.x - p.x,
@@ -253,15 +255,30 @@ function shaft(
     }
     density = Math.min(1, (2 * trace.gate.area) / Math.max(1e-8, hi - lo));
   }
-  const source = u * 2.5 * trace.iris;
+  const r = lampRadius(u, dense);
+  const aperture = 0.98 * r;
+  if (len <= aperture) return;
+  const source = Math.min(1, (r * 0.62 * trace.iris) / w);
   g.save();
   g.translate(p.x, p.y);
   g.rotate(Math.atan2(dy, dx));
-  const grad = g.createLinearGradient(0, 0, surface ? len * 1.31 : len, 0);
+  g.translate(aperture, 0);
+  g.scale(len - aperture, w);
+  // Work in normalized coordinates with the visible lens at x=0. Isolate
+  // the alpha mask so feathering one shaft never erases its neighbours.
+  const ctx = sprite ?? g;
+  if (sprite) {
+    ctx.save();
+    const { width, height } = ctx.canvas;
+    ctx.clearRect(0, 0, width, height);
+    ctx.translate(0, height / 2);
+    ctx.scale(width, height / 2);
+  }
+  const grad = ctx.createLinearGradient(0, 0, surface ? 1.28 : 1, 0);
   grad.addColorStop(0, color);
-  grad.addColorStop(0.1, color);
+  grad.addColorStop(0.08, color);
   grad.addColorStop(1, 'transparent');
-  g.fillStyle = grad;
+  ctx.fillStyle = grad;
   const strength = exposure * clamp(Math.sqrt(10 / zoom), 0.43, 1.12) * trace.gain * density;
   const draw = (a: number, b: number, opacity: number) => {
     if (trace.gate) {
@@ -269,33 +286,46 @@ function shaft(
       b = Math.min(b, hi);
       if (a >= b) return;
     }
-    g.globalAlpha = Math.min(1, opacity * strength);
-    g.beginPath();
-    g.moveTo(0, source * a);
-    g.lineTo(len, w * a);
-    g.lineTo(len, w * b);
-    g.lineTo(0, source * b);
-    g.fill();
+    ctx.globalAlpha = Math.min(1, opacity * strength);
+    ctx.beginPath();
+    ctx.moveTo(0, source * a);
+    ctx.lineTo(1, a);
+    ctx.lineTo(1, b);
+    ctx.lineTo(0, source * b);
+    ctx.fill();
   };
-  if (!dense) draw(-1.52, 1.52, 0.07);
-  draw(-1, 1, (dense ? 0.38 : 0.25) * (1 - trace.frost * 0.7));
-  if (trace.frost) draw(-0.82, 0.82, trace.frost * 0.18);
-  draw(-0.66, 0.66, 0.23);
-  if (!dense) {
-    draw(-0.37, 0.37, 0.17);
-    draw(-0.16, 0.16, 0.11);
-  }
+  draw(-1, 1, 0.79 * (1 - trace.frost * 0.42));
   if (aim.gobo && aim.gobo !== 'open') {
     for (let j = 0; j < 4; j++) {
       const offset = 0.8 * Math.sin((aim.rotation ?? 0) + (j * tau) / 4);
       draw(offset - 0.062, offset + 0.062, 0.23 * (1 - trace.frost));
     }
   }
+  if (sprite) {
+    // Each ray from the virtual apex has a constant normalized distance
+    // from the optical axis. Use that angle for a smooth radial profile.
+    const slope = 1 - source;
+    const conic = slope > 0.02 && typeof ctx.createConicGradient === 'function';
+    const mask = conic
+      ? ctx.createConicGradient(Math.PI, -source / slope, 0)
+      : ctx.createLinearGradient(0, -1, 0, 1);
+    for (const [v, a] of [[1, 0], [0.76, 0.14], [0.48, 0.49], [0.2, 0.88], [0, 1]]) {
+      const offset = conic ? Math.atan(v * slope) / tau : v / 2;
+      mask.addColorStop(0.5 - offset, 'rgba(0,0,0,' + a + ')');
+      if (offset) mask.addColorStop(0.5 + offset, 'rgba(0,0,0,' + a + ')');
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.fillStyle = mask;
+    ctx.fillRect(0, -1, 1, 2);
+    ctx.restore();
+    g.drawImage(ctx.canvas, 0, -1, 1, 2);
+  }
   g.restore();
 }
 
 function hardware(g: Ctx, f: Fixture, p: Pt, q: Pt, color: string, lit: boolean, u: number, dense: boolean) {
-  const r = u * (dense ? 3.6 : 6.1);
+  const r = lampRadius(u, dense);
   const sign = f.group === 'floor' ? -1 : 1;
   g.save();
   g.translate(p.x, p.y);
@@ -325,12 +355,12 @@ function hardware(g: Ctx, f: Fixture, p: Pt, q: Pt, color: string, lit: boolean,
   if (lit) {
     g.translate(r * 0.98, 0);
     g.globalCompositeOperation = 'lighter';
-    const size = (dense ? 4.2 : 7.8) * r;
+    const size = (dense ? 3.4 : 5.4) * r;
     const flare = g.createRadialGradient(0, 0, 0, 0, 0, size);
     flare.addColorStop(0, color);
     flare.addColorStop(1, 'transparent');
     g.fillStyle = flare;
-    g.globalAlpha = dense ? 0.7 : 0.95;
+    g.globalAlpha = dense ? 0.52 : 0.62;
     g.fillRect(-size, -size, 2 * size, 2 * size);
     if (!dense) {
       g.rotate(-Math.atan2(q.y - p.y, q.x - p.x));
@@ -351,6 +381,7 @@ export function lightRig(
   black: boolean,
   deck: Path2D,
   wall: Path2D,
+  sprite?: Ctx,
 ) {
   const dense = lamps.length > 80;
   const exposure = clamp((36 / Math.max(1, lamps.length)) ** 0.86, 0.075, 1);
@@ -358,20 +389,21 @@ export function lightRig(
     const trace = traceBeam(f, v, aim);
     const { end } = trace;
     const q = P(end.x, end.y, end.depth);
-    const clear = trace.iris * Math.sqrt(trace.gate?.area ?? 1);
-    const lit = !black && clear > 0 && b[0] + b[1] + b[2] > 2;
+    const clear = trace.iris * Math.sqrt(trace.gate?.area ?? 1) * (f.accessory?.transmission ?? 1);
+    const lit = !black && f.enabled && clear > 0 && b[0] + b[1] + b[2] > 2;
     const color = 'rgb(' + b[0] + ',' + b[1] + ',' + b[2] + ')';
     const lensColor =
       clear === 1 ? color : 'rgb(' + b[0] * clear + ',' + b[1] * clear + ',' + b[2] * clear + ')';
     return { f, p, q, aim, trace, lit, color, lensColor };
   });
   g.save();
-  g.globalCompositeOperation = 'lighter';
+  // Screen keeps the hue of overlapping saturated beams in an 8-bit preview.
+  g.globalCompositeOperation = 'screen';
   for (const { p, q, aim, trace, lit, color } of spots) {
     if (!lit) continue;
     if (trace.surface)
       footprint(g, P, v, q, aim, color, trace, trace.surface === 'y' ? deck : wall, exposure);
-    if (fog) shaft(g, P, v, p, q, aim, color, trace, u, exposure, dense);
+    if (fog) shaft(g, P, v, p, q, aim, color, trace, u, exposure, dense, sprite);
   }
   g.restore();
   for (const { f, p, q, lensColor, lit } of spots) hardware(g, f, p, q, lensColor, lit, u, dense);
