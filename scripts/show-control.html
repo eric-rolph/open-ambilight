@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Show monitor · Open Ambilight</title>
+    <link rel="stylesheet" href="/control.css" />
+    <script src="/control.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand"><span class="mark">∧</span>Open Ambilight</div>
+      <span class="desk">Show monitor</span>
+      <nav><button id="check">Run loopback test</button><button id="save">Save snapshot</button></nav>
+    </header>
+    <main>
+      <div class="route">
+        <strong id="service">Connecting…</strong><span id="route"></span
+        ><span>Incoming data · Preview only</span>
+      </div>
+      <output id="notice" role="status"></output>
+      <section class="streams">
+        <article>
+          <div class="heading">
+            <h1>OSC</h1>
+            <span id="osc-state" class="pill">Off</span>
+          </div>
+          <div class="bar">
+            <label>UDP port<input id="osc-port" type="number" min="1024" max="65535" value="9000" /></label>
+            <button id="osc-toggle" class="primary">Listen</button>
+            <a id="query" target="_blank" rel="noopener" href="/open-ambilight/preview">OSCQuery ↗</a>
+          </div>
+          <div id="osc-metrics" class="metrics"></div>
+          <div class="table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Address</th>
+                  <th>Types</th>
+                  <th>Arguments</th>
+                  <th>Age</th>
+                </tr>
+              </thead>
+              <tbody id="events"></tbody>
+            </table>
+          </div>
+          <p>Recent messages appear here. Bundles show their original time tags in the snapshot.</p>
+        </article>
+        <article>
+          <div class="heading">
+            <h1>PosiStageNet</h1>
+            <span id="psn-state" class="pill">Off</span>
+          </div>
+          <div class="bar">
+            <label>UDP port<input id="psn-port" type="number" min="1024" max="65535" value="56565" /></label>
+            <button id="psn-toggle" class="primary">Listen</button>
+            <span id="group"></span>
+          </div>
+          <div id="psn-metrics" class="metrics"></div>
+          <div class="table">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Tracker</th>
+                  <th>X · m</th>
+                  <th>Y · m</th>
+                  <th>Z · m</th>
+                  <th>Age</th>
+                </tr>
+              </thead>
+              <tbody id="trackers"></tbody>
+            </table>
+          </div>
+          <p id="system"></p>
+        </article>
+      </section>
+      <article>
+        <div class="heading">
+          <h1>Message composer</h1>
+          <span id="target"></span>
+        </div>
+        <div class="compose">
+          <label
+            >Message
+            <select id="preset">
+              <option value="custom">Custom OSC</option>
+              <option value="level">Studio preview level</option>
+              <option value="eos">ETC Eos · Ping</option>
+              <option value="ma">grandMA3 · Fader</option>
+              <option value="psn">PSN · Tracker pair</option>
+            </select>
+          </label>
+          <label id="path-label"><span>OSC address</span><input id="path" spellcheck="false" /></label>
+          <label id="types-label"><span>Type tags</span><input id="tags" spellcheck="false" /></label>
+          <label id="args-label"><span>JSON arguments</span><input id="args" spellcheck="false" /></label>
+        </div>
+        <p id="hint"></p>
+        <div class="bar action">
+          <button id="preview" class="primary">Preview bytes</button>
+          <button id="send" disabled>Send once</button>
+          <span id="policy"></span>
+        </div>
+        <pre id="bytes" hidden></pre>
+        <details>
+          <summary>Routing and message formats</summary>
+          <p>
+            Set a single destination when starting the adapter. Stop the running instance first. For an
+            isolated test, run the command below, then send a Studio preview level or PSN tracker pair.
+          </p>
+          <pre>
+python scripts/show_control.py --osc-listen 9000 --allow-osc 127.0.0.1 9000 --psn-listen 56565 --allow-psn 127.0.0.1 56565</pre>
+          <p>
+            Use a type tag and matching JSON item for each OSC argument. Use <code>i</code> for integer,
+            <code>f</code> for float and <code>s</code> for text. Use <code>[]</code> for no arguments.
+            Addresses and prefixes are case-sensitive. Desk examples use OSC over UDP. They do not establish a
+            console session.
+          </p>
+          <p>
+            Every send requires preview and confirmation. UDP submission cannot verify reception. OSCQuery
+            exposes three preview values over loopback while OSC reception is on.
+          </p>
+        </details>
+      </article>
+    </main>
+  </body>
+</html>
