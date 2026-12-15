@@ -8,9 +8,10 @@ import webbrowser
 from contextlib import ExitStack
 from functools import partial
 from http.client import HTTPConnection
-from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from studio_assets import StudioAssets
 from spotify_source import SpotifySource
 from music_service import MusicServer
 from ai_director import serve as serve_director, PORT as DIRECTOR_PORT
@@ -135,7 +136,7 @@ def main():
         if not is_running(PORT):
             if not (ROOT / "index.html").is_file():
                 raise SystemExit("Run npm run build in the project folder first.")
-            handler = partial(SimpleHTTPRequestHandler, directory=str(ROOT))
+            handler = partial(StudioAssets, directory=str(ROOT))
             serve(ThreadingHTTPServer((HOST, PORT), handler))
             print(f"Open Ambilight Studio at {URL}")
         if sys.platform == "win32" and not is_running(METER_PORT):

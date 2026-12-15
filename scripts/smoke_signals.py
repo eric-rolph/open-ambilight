@@ -6,7 +6,7 @@ python scripts/smoke_signals.py https://eric-rolph.github.io/open-ambilight/
 import json
 from contextlib import contextmanager, ExitStack
 from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 import socket
 import sys
@@ -15,6 +15,7 @@ from threading import Thread
 from playwright.sync_api import expect, sync_playwright
 from show_control import ShowControlServer, Control
 from show_protocols import encode_osc
+from studio_assets import StudioAssets
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = 'http://127.0.0.1:5191/'
@@ -29,7 +30,7 @@ Object.defineProperty(navigator, 'requestMIDIAccess', {value:async () => {
 """
 
 
-class Assets(SimpleHTTPRequestHandler):
+class Assets(StudioAssets):
     def log_message(self, *args):
         pass
 
