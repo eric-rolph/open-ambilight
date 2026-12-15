@@ -27,7 +27,33 @@ The normal run exercises 48 fixtures on 11 sparse universes. The touring option 
 
 The drill uses loopback ArtTimeCode, separate player and authority processes and a simulated bridge with an in-memory packet sink. It requires loopback addresses 127.0.0.2 and 127.0.0.3 on UDP 6454.
 
-## Setup on a controlled test network
+## Direct connections between hosts
+
+For two separate players and one authority, choose either mutual TLS on a private control network or the tunnel method below. The output bridge and both desk interfaces always remain on loopback. The authority is still a single point of failure. Do not put either desk on the lighting VLAN.
+
+Use the same snapshot, build, synchronized route file and clock source on all three hosts. Review with the inspection command below. On a trusted machine with Python and the cryptography package, create three short-lived identities in a new directory outside the checkout. Use an owner-only parent directory, including restrictive ACLs on Windows. Substitute the authority's exact private control address. Only allow the two chosen hosts through the firewall.
+
+~~~sh
+python provision_pair.py private-run --host 192.168.10.4 --port 5195 --days 7
+~~~
+
+Move each private identity securely to its corresponding host only. On Unix restrict the identity to its owner. Ensure accurate host clocks and enough certificate life for the whole performance. Keep the two new run tickets separate from these files. Start the authority with its own identity and the reviewed local bridge.
+
+~~~sh
+node player.mjs show.oap --routes routes.json --timecode clock.json --pair authority --port 5195 --pair-tls authority.pair-tls.json --tickets new-tickets --bridge http://127.0.0.1:8091 --review REVIEW
+~~~
+
+Privately distribute each single-run ticket from new-tickets to its matching player. On the primary use the following command. On the backup replace both primary filenames with their backup counterparts.
+
+~~~sh
+node player.mjs show.oap --routes routes.json --timecode clock.json --pair primary.json --pair-tls primary.pair-tls.json --bridge https://192.168.10.4:5195 --review REVIEW --open
+~~~
+
+Use the same lock, GO, stop and recovery procedure below. This path uses TLS 1.3 with a private issuer, server IP verification and role-specific peer fingerprints. Tickets are bound to both certificates. No automatic downgrade or reconnection occurs. Reissue all three identities if a key is lost or exposed. Never share credentials with a project, journal or bug report.
+
+For an isolated exercise in the source checkout, run `python scripts/smoke_player_pair.py --tls --touring` after building the player. The test creates temporary identities, rejects a backup certificate paired with the primary ticket, kills the primary, verifies deliberate stop and tests authority failure. This is a three-process loopback exercise with a simulated output bridge. Timing across separate hosts remains unverified.
+
+## Tunnel setup on a controlled test network
 
 Use the same player build, show snapshot, route file and clock configuration everywhere. Only the clock's local bind address may differ. Review each interface locally. The authority reads the clock configuration for review only. Both players must independently receive the same source, stream, rate and start. In the unpacked player directory inspect the review hash and resolved destinations on every host.
 

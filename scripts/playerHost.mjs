@@ -90,7 +90,7 @@ export class PlayerHost {
       } else if (options.review !== digest)
         throw Error('Review this exact snapshot first. Supply its complete SHA-256 with --review.');
       host.bridge = options.pair
-        ? await PairLink.create(options.bridge, options.pair, options.review, patch, routing.routePlan)
+        ? await PairLink.create(options.bridge, options.pair, options.review, patch, routing.routePlan, options['pair-tls'])
         : new PlayerBridge(options.bridge, patch, routing?.routePlan);
       if (options.pair) host.info.pair = host.bridge.role;
     }

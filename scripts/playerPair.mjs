@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { PlayerBridge } from './playerBridge.mjs';
 import { reviewClock } from './playerTimecode.mjs';
+import { readPairTls, pairServer, peerMatches, pairTransport } from './playerTls.mjs';
 import { PlayerRenderer, unpackPlayer, buildPatch, cueAt } from './playerRuntime.mjs';
 
 const secret = () => randomBytes(32).toString('hex');
@@ -111,25 +112,30 @@ export class PairArbiter {
 export class PairLink {
   sent = 0;
   skipped = 0;
-  static async create(address, file, review, patch, routePlan) {
+  static async create(address, file, review, patch, routePlan, identity) {
     requireDirectLoopback();
     const url = new URL(address);
-    if (url.origin !== address || url.hostname !== '127.0.0.1' || url.protocol !== 'http:' || !url.port)
+    if (!identity && (url.origin !== address || url.hostname !== '127.0.0.1' || url.protocol !== 'http:' || !url.port))
       throw Error('Use the loopback port of the authenticated tunnel to the authority.');
     // Apply the same patch validation as a direct connection.
-    new PlayerBridge(address, patch, routePlan);
+    new PlayerBridge(identity ? 'http://127.0.0.1:8091' : address, patch, routePlan);
     let credentials;
     try { credentials = JSON.parse(await readFile(file, 'utf8')); }
     catch { throw Error('Cannot read the pair ticket.'); }
     const { ticket, role, reviewSha256 } = credentials ?? {};
     if (!roles.includes(role) || typeof ticket !== 'string' || !/^[a-f0-9]{64}$/.test(ticket) ||
         review !== reviewSha256) throw Error('Invalid ticket for this review.');
+    const tls = await readPairTls(identity, role, address);
+    if (credentials.authority !== tls?.pins.authority || credentials.client !== tls?.fingerprint)
+      throw Error('Ticket requires matching pair identities. No transport fallback.');
     return Object.assign(new PairLink(), {
-      address, ticket, role, review, routePlan, outputs: 'Paired chase · ' + role, pair: { role },
+      transport: tls ? pairTransport(tls) : undefined,
+      address, ticket, role, review, routePlan, outputs: (tls ? 'Paired TLS · ' : 'Paired chase · ') + role, pair: { role },
     });
   }
 
   async post(path, body) {
+    if (this.transport) return this.transport.post(path, body, this.ticket);
     const response = await fetch(this.address + '/pair/' + path, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(900),
       headers: { Authorization: 'Bearer ' + this.ticket, 'Content-Type': 'application/json' },
@@ -174,7 +180,7 @@ export class PairLink {
   async close() {
     if (!this.token) return;
     this.token = undefined;
-    await this.post('stop', {});
+    try { await this.post('stop', {}); } finally { this.transport?.destroy(); }
   }
 }
 
@@ -190,10 +196,13 @@ export async function servePair(bytes, options, reviewRoutes) {
   const bridge = new PlayerBridge(options.bridge, patch, routing.routePlan);
   const arbiter = new PairArbiter(plan.show);
   const clients = new Map();
+  const tls = await readPairTls(options['pair-tls'], 'authority', options.port);
+  const bind = tls?.host ?? '127.0.0.1';
   await mkdir(options.tickets, { mode: 0o700 });
   for (const role of roles) {
     const ticket = secret();
-    await writeFile(join(options.tickets, role + '.json'), JSON.stringify({ role, ticket, reviewSha256 }),
+    await writeFile(join(options.tickets, role + '.json'), JSON.stringify({ role, ticket, reviewSha256,
+      authority: tls?.fingerprint, client: tls?.pins[role] }),
       { flag: 'wx', mode: 0o600 });
     clients.set('Bearer ' + ticket, { role });
   }
@@ -234,14 +243,16 @@ export async function servePair(bytes, options, reviewRoutes) {
     }
   }
 
-  const server = createServer({ requestTimeout: 2000, headersTimeout: 1500, maxHeaderSize: 4096 }, async (req, res) => {
+  const config = { requestTimeout: 2000, headersTimeout: 1500, maxHeaderSize: 4096 };
+  const handle = async (req, res) => {
     const reply = (code, data = {}) => {
       res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(data));
     };
     const client = clients.get(req.headers.authorization);
     const size = Number(req.headers['content-length']);
-    if (!client || req.headers.origin !== undefined || req.method !== 'POST' || req.socket.remoteAddress !== '127.0.0.1' ||
+    if (!client || req.headers.origin !== undefined || req.method !== 'POST' ||
+      (tls ? !peerMatches(tls, req.socket, client.role) : req.socket.remoteAddress !== '127.0.0.1') ||
       !Number.isInteger(size) || size <= 0 || size > 2048 || req.headers['transfer-encoding'])
       return reply(403);
     const { role } = client;
@@ -296,10 +307,11 @@ export async function servePair(bytes, options, reviewRoutes) {
       if (req.url === '/pair/join' && role === 'primary' && opening && armedAt === undefined) void stop('Bridge unavailable.');
       reply(409);
     }
-  });
+  };
+  const server = tls ? pairServer(tls, config, handle) : createServer(config, handle);
   server.maxConnections = 16;
-  server.listen(Number(options.port), '127.0.0.1', () =>
-    console.log('Paired chase authority · 127.0.0.1:' + options.port + ' · review ' + reviewSha256));
+  server.listen(Number(options.port), bind, () =>
+    console.log('Paired chase authority · ' + (tls ? 'mTLS ' : '') + bind + ':' + options.port + ' · review ' + reviewSha256));
   const timer = setInterval(() => {
     if (!arbiter.stopped) {
       try { watch(performance.now()); } catch { /* watch closes the lease */ }

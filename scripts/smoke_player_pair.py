@@ -8,6 +8,8 @@ import socket
 import subprocess
 from tempfile import TemporaryDirectory
 import time
+import ssl
+from http.client import HTTPSConnection
 
 from smoke_clock_bridge import CLOCK, HOST, running_clock
 from smoke_player_bridge import ROOT, player, request, simulated_bridge, wait_for
@@ -44,7 +46,19 @@ def tour(folder):
     return snapshot, (folder / "routes.json", None)
 
 
-def run(folder, failure, touring=False):
+def secure_request(folder, port, path, body, headers, role):
+    identity = json.loads((folder / (role + ".pair-tls.json")).read_text())
+    context = ssl.create_default_context(cadata=identity["ca"])
+    credentials = folder / (role + ".pem")
+    credentials.write_text(identity["key"] + identity["cert"], encoding="ascii")
+    context.load_cert_chain(credentials)
+    with closing(HTTPSConnection("127.0.0.1", port, context=context, timeout=3)) as client:
+        client.request("POST", path, body, headers)
+        with client.getresponse() as reply:
+            return reply.status, reply.read()
+
+
+def run(folder, failure, touring=False, tls=False):
     snapshot, (routes, _) = tour(folder) if touring else prepare(folder)
     plan = {**PLAN, "routes": [{**PLAN["routes"][0], "last": 101}]} if touring else PLAN
     universes = 101 if touring else 11
@@ -63,6 +77,20 @@ def run(folder, failure, touring=False):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
+    identity = folder / "identities"
+    if tls:
+        from provision_pair import provision
+        provision(identity, "127.0.0.1", port)
+        base.extend(["--pair-tls", str(identity / "authority.pair-tls.json")])
+
+    def credential(role):
+        return identity / (role + ".pair-tls.json") if tls else None
+
+    def query(path, data, headers=None, role="primary"):
+        if tls:
+            return secure_request(identity, port, path, data, headers or {}, role)
+        return request(port, path, data, headers)
+
     with closing(Capture(plan)) as desk, simulated_bridge(desk) as (_, bridge_port):
         process = subprocess.Popen([*base, "--port", str(port), "--tickets", str(tickets),
                                     "--review", review, "--bridge", f"http://127.0.0.1:{bridge_port}"],
@@ -70,8 +98,10 @@ def run(folder, failure, touring=False):
         try:
             wait_for(lambda: (tickets / "backup.json").exists(), "tickets")
             with (
-                player(snapshot, port, (routes, review), timecode=clock, pair=tickets / "primary.json") as primary,
-                player(snapshot, port, (routes, review), timecode=other, pair=tickets / "backup.json") as backup,
+                player(snapshot, port, (routes, review), timecode=clock, pair=tickets / "primary.json",
+                       pair_tls=credential("primary")) as primary,
+                player(snapshot, port, (routes, review), timecode=other, pair=tickets / "backup.json",
+                       pair_tls=credential("backup")) as backup,
                 socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender,
             ):
                 sender.bind((HOST, 0))
@@ -86,9 +116,11 @@ def run(folder, failure, touring=False):
                     token, before = desk._token, desk.pulses
                     headers = {"Authorization": "Bearer " + json.loads(
                         (tickets / "primary.json").read_text(encoding="utf-8"))["ticket"]}
-                    assert request(port, "/pair/stop", "{}")[0] == 403
-                    assert request(port, "/pair/frame", '{"nonce":"stale"}', headers)[0] == 409
-                    assert request(port, "/pair/join", json.dumps({"review": review}), headers)[0] == 409
+                    assert query("/pair/stop", "{}")[0] == 403
+                    if tls:
+                        assert query("/pair/stop", "{}", headers, "backup")[0] == 403
+                    assert query("/pair/frame", '{"nonce":"stale"}', headers)[0] == 409
+                    assert query("/pair/join", json.dumps({"review": review}), headers)[0] == 409
                     if failure == "authority":
                         desk.disconnect.set()
                         process.kill()
@@ -110,7 +142,7 @@ def run(folder, failure, touring=False):
                     wait_for(lambda: backup()["outputActive"], "automatic takeover")
                     elapsed = time.monotonic() - started
                     assert backup()["pair"]["epoch"] == 2
-                    assert request(port, "/pair/stop", "{}", headers)[0] == 409
+                    assert query("/pair/stop", "{}", headers)[0] == 409
                     wait_for(lambda: desk.pulses > before + 5, "continued output")
                     assert desk._token == token and token and not desk.terminated
                     assert not backup("blackout")["fault"]
@@ -125,7 +157,8 @@ def run(folder, failure, touring=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--touring", action="store_true", help="Run with the extended 400-fixture Nightfall show")
+    parser.add_argument("--tls", action="store_true", help="Use independent mTLS credentials on loopback")
     options = parser.parse_args()
     for failure in ("primary", "stop", "authority"):
         with TemporaryDirectory() as root:
-            run(Path(root), failure, options.touring)
+            run(Path(root), failure, options.touring, options.tls)

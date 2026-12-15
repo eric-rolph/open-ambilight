@@ -37,6 +37,7 @@ __pycache__/
 .env.*.local
 .music-env/
 *.music.json
+*.pair-tls.json
 
 # Local deployment state can remain in checkouts from before the Classic split.
 /cloudflare-worker/wrangler.local.toml

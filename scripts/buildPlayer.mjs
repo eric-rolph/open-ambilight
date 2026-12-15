@@ -39,6 +39,8 @@ for (const f of [
   'playerWorker.mjs',
   'playerBridge.mjs',
   'playerPair.mjs',
+  'playerTls.mjs',
+  'provision_pair.py',
   'playerTimecode.mjs',
   'clockPractice.mjs',
   'clock-practice.html',
@@ -73,6 +75,8 @@ files['Start player.cmd'] = strToU8(
 files['Read me.txt'] = strToU8(`Open Ambilight · Local lighting player
 
 Use Node.js 22 or newer. Extract the entire ZIP before starting.
+For cross-host automatic standby, read automatic-standby.md before setup.
+Direct mutual TLS uses provision_pair.py with Python and cryptography for provisioning only.
 Windows — double-click Start player.cmd.
 Mac or Linux — open a terminal in this folder and run node player.mjs --open
 The local desk opens at http://127.0.0.1:5194/

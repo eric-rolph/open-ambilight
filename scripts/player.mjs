@@ -23,6 +23,7 @@ const { values, positionals } = parseArgs({
     single: { type: 'boolean' },
     standby: { type: 'boolean' },
     pair: { type: 'string' },
+    'pair-tls': { type: 'string' },
     tickets: { type: 'string' },
     journal: { type: 'string' },
     bridge: { type: 'string' },
@@ -51,12 +52,14 @@ if (values.help) {
       'For timeline chase add --timecode timecode.json. For routed output add --routes routes.json.\n' +
       'For operator takeover add --standby with --timecode and synchronized sACN --routes. GO stays silent.\n' +
       'For automatic takeover see automatic-standby.md. Use --pair authority --tickets <new-folder> or --pair <ticket.json>.\n' +
+      'For a direct private link add --pair-tls <role.pair-tls.json> on each host. Players use --bridge https://<authority-ip>:<port>.\n' +
       'Supply the same options to --inspect and playback. For bridge output use --review <reviewSha256>.',
   );
   process.exit(0);
 }
 if (
   positionals.length > 1 ||
+  (values['pair-tls'] !== undefined && (!values.pair || !values['pair-tls'])) ||
   (values.pair !== undefined && (!values.pair || !values.routes || !values.timecode || values.single || values.standby)) ||
   (values.pair === 'authority' && (values.open || values.journal || (!values.inspect && !values.tickets))) ||
   (values.tickets !== undefined && values.pair !== 'authority') ||
