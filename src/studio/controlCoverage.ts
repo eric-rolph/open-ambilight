@@ -81,7 +81,7 @@ export function coverageText(report:Coverage) {
     `${fixtures} fixtures, ${patch.generic} generic, ${patch.muted} muted, ${patch.slots} allocated slots, ${patch.universes} universes.`,
     'Fixed includes literals and gated shutter values. Off slots send zero. Totals include muted fixtures.',
     ...patch.groups.map(g =>
-      `${g.basis}   ${line(g.name)}   first fixture #${g.first}   ${g.count} fixtures, ${g.muted} muted   ${g.slots} slots, ${g.fixed} fixed, ${g.off} off   ${g.controls.join(', ') || 'No variable controls'}`),
+      `${g.basis}   ${line(g.name)}   first fixture #${g.first}   ${g.count} fixtures, ${g.muted} muted   ${g.slots} slots, ${g.fixed} fixed, ${g.off} off   ${g.controls.join(', ') || 'No variable controls'}${g.note ? '\n    '+g.note : ''}`),
     '', 'Protocol support across Studio and local tools',
     ...protocols.map(p=>p.join('   ')), '', 'References and scope', controlNotes, '',
   ].join('\n');

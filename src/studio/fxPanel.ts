@@ -727,7 +727,7 @@ export function openFxPanel(
       const live = (show.effects ?? []).filter((c) => fxLevel(c, at) > 0);
       const requested = live.reduce((n,c) => n + (c.kind === 'laser' ? c.count : 0), 0);
       const limited = requested > laserPreviewLimit;
-      const warning = limited ? `WebGL shows ${laserPreviewLimit} of ${requested} virtual lasers · ` : '';
+      const warning = limited ? `WebGL limit · ${laserPreviewLimit} of ${requested} virtual sources · ` : '';
       const title = warning + (before ? 'Original  /  ' : '') + live.map((c) => c.name).join('  ·  ');
       $('live').classList.toggle('fx-limited', limited);
       if ($('live').textContent !== title) $('live').textContent = title;

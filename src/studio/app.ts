@@ -87,6 +87,7 @@ import {
 import { whoElseShow } from './whoElse';
 import { concertPreview } from './concertPreview';
 import { openFxPanel } from './fxPanel';
+import { openControlPanel } from './controlPanel';
 import { openLyrics } from './lyricPanel';
 import { scaleLyrics } from './lyrics';
 import { scoreFx } from './fxScore';
@@ -2453,7 +2454,7 @@ function editProduction(
   if (task === 'lyrics') {
     auditionPlan = openLyrics(base, at, audio, apply, close);
   } else if (task === 'fx') {
-    auditionPlan = openFxPanel(base, at, audio, source?.map, apply, close, frozen);
+    auditionPlan = openFxPanel(base, at, audio, source?.map, apply, close, frozen, paletteIndex);
   } else {
     const initialAt = at;
     let preview = base,
@@ -2988,6 +2989,7 @@ async function act(action: string) {
       'models',
       'changes',
       'circuits',
+      'coverage',
       'patchStudio',
       'motion',
       'arc',
@@ -3173,11 +3175,14 @@ async function act(action: string) {
       return editProduction('paths');
     case 'motion':
       return editProduction('motion', undefined, v === 'iris' || v === 'frost' ? v : undefined);
+    case 'coverage':
+      return openControlPanel(s, v);
+    case 'fx':
+      return editProduction('fx', v ? i : undefined);
     case 'patchStudio':
     case 'balance':
     case 'tour':
     case 'lyrics':
-    case 'fx':
     case 'packages':
     case 'buildSet':
       return editProduction(a);
@@ -4735,6 +4740,10 @@ if (concertExample) {
       render();
     },
   );
+} else if (options.get('panel') === 'coverage' && !autoBenchmark) {
+  audio.pause();
+  render();
+  openControlPanel(s, options.get('tab') ?? undefined);
 } else if (positionExample && !autoBenchmark) {
   render();
   safe(() => editProduction('buildSet'));

@@ -1,0 +1,94 @@
+import { controlCoverage, controlNotes, coverageText, fxCaution, gesture, patchCaution, protocols, type Coverage } from './controlCoverage';
+import { laserPreviewLimit } from './fx';
+import type { Show } from './model';
+import { btn, clock, dialog, download, esc, icon, open } from './ui';
+import './controlPanel.css';
+
+const number = (v:number) => v.toLocaleString('en-US');
+const flags = (c:Coverage) => c.laser.spans.filter(s=>s.requested>laserPreviewLimit);
+const tabs = {lasers:'Laser cues', patch:'Fixture modes', protocols:'Protocols'};
+type Tab = keyof typeof tabs;
+const mark = (s:string) => `<p class="cv-warning">${icon('CircleHelp',16)}<span>${esc(s)}</span></p>`;
+
+function chart({duration,laser}:Coverage) {
+  const width=1000, h=62;
+  const x=(time:number) => time/duration*width;
+  const height=(n:number) => n/Math.max(laser.peak,1)*h;
+  const label=`Peak of ${laser.peak} virtual laser sources before master and blackout`;
+  const blocks=laser.spans.map(({from,to,requested})=>{
+    const y=height(requested);
+    const fill=requested>laserPreviewLimit?'#ffc574':'#62dac9';
+    return `<rect fill="${fill}" x="${x(from)}" width="${Math.max(.65,x(to-from))}" y="${h-y}" height="${y}"><title>${clock(from,true)} – ${clock(to,true)} · ${requested} virtual sources</title></rect>`;
+  });
+  return `<figure aria-label="${label}"><svg viewBox="0 -3 1000 68" role="img" aria-label="${label}" preserveAspectRatio="none">
+    <path d="M0 62H1000M0 31H1000M0 0H1000M250 0V62M500 0V62M750 0V62" stroke="#333b4e" fill="none"/>
+      ${blocks.join('')}</svg>
+    <figcaption>${[0,.25,.5,.75,1].map(v=>`<span>${clock(duration*v)}</span>`).join('')}</figcaption></figure>`;
+}
+
+function laserView(report:Coverage) {
+  const {laser}=report, limited=flags(report);
+  return `<div class="cv-heading"><h3>Virtual laser sources</h3><span>Peak <b>${laser.peak}</b> · WebGL limit ${laserPreviewLimit}</span></div>
+    ${laser.rows.length ? chart(report) : ''}
+    ${limited.length ? `<details class="cv-limit"><summary>Preview reduced for ${+laser.limitedSeconds.toFixed(3) || '<0.001'} s · Show times</summary>
+      ${limited.map(s=>`<p>${clock(s.from,true)} – ${clock(s.to,true)} · ${s.requested} requested, ${laserPreviewLimit} maximum</p>`).join('')}</details>` : ''}
+    ${mark(fxCaution)}
+    ${laser.rows.length ? `<p>${laser.rows.length} clips · Counts include overlapping banks before master and blackout. Choose a clip to edit it.</p>
+      <div class="cv-laser-list">${laser.rows.map(({clip:c,index,status})=>`
+      <button type="button" class="cv-cue" data-act="fx:${index}" title="Edit FX ${index+1} in the effects timeline">
+        <time>${clock(c.start,true)}</time><i style="background:${c.color}"></i>
+        <strong>${esc(c.name || 'Laser')}<small>FX ${index+1} · ${+c.duration.toFixed(2)} s</small></strong>
+        <span>${esc(gesture(c))}</span><b>${status==='Scored' ? c.count+(c.count===1?' source':' sources') : status}</b>${icon('ChevronRight',15)}
+      </button>`).join('')}</div>` :
+        '<p>This show has no laser clips. Open the effects timeline to add one for rehearsal.</p>'}
+    <div class="cv-foot">${btn('fx','Waves','Effects timeline')}<span>${report.other} other FX clips · All simulated</span></div>`;
+}
+
+function patchView({patch:p,fixtures}:Coverage) {
+  return `<div class="cv-heading"><h3>${number(fixtures)} fixtures</h3><span>${number(p.slots)} assigned slots · ${number(p.universes)} universes</span></div>
+    ${p.valid ? '' : mark('Patch conflicts invalidate these totals. '+p.errors[0])}
+    ${mark(patchCaution)}
+    <p>${number(p.generic)} generic fixtures. A preview can show more than the mapped controls below. Counts include ${p.muted} muted fixtures.</p>
+    <div class="cv-modes">${p.groups.map(g=>`<div>
+      <strong>${esc(g.name)}<small>${g.basis} · From #${g.first}</small></strong>
+      <b>${number(g.count)} fixtures<small>${g.muted} muted</small></b>
+      <span>${esc(g.controls.join(' · ') || 'No variable controls')}
+        <small>${number(g.slots)} slots · ${number(g.fixed)} fixed · ${number(g.off)} off</small>
+        ${g.note ? `<em>${esc(g.note)}</em>` : ''}</span></div>`).join('')}</div>
+    <p>Fixed includes literal values and gated shutters. Off sends zero. A shutter gate cannot select a variable strobe rate. Check every mode against the fixture manual.</p>
+    <div class="cv-foot">${btn('patchStudio','Grid2x2','Patch studio')}${btn('profiles','Settings2','Fixture profiles')}</div>`;
+}
+
+function protocolView() {
+  return `<h3>Studio and local tools</h3>
+    <p>These capabilities describe the software. This report does not scan your network or verify a connection.</p>
+    <div class="cv-protocols">${protocols.map(([name,state,detail])=>`<div>
+      <strong>${name}</strong><b class="${['Missing','Visual only','Partial'].includes(state)?'cv-gap':''}">${state}</b>
+      <span>${detail}</span></div>`).join('')}</div>
+    <div class="cv-foot">${btn('routes','Radio','Universe routing')}</div>`;
+}
+
+export function openControlPanel(show:Show, initial?:string) {
+  const report=controlCoverage(show);
+  const renderers = {lasers:()=>laserView(report),patch:()=>patchView(report),protocols:protocolView};
+  open('Control coverage',`<div class="cv-title"><strong>${esc(report.name)}</strong>
+    <button type="button" id="cv-save" title="Download a plain text brief with all three sections">${icon('Download',15)} Save report</button></div>
+    <nav aria-label="Control coverage sections">${(Object.keys(tabs) as Tab[]).map(key=>
+      `<button type="button" data-cv="${key}" aria-controls="cv-content">${tabs[key]}</button>`).join('')}</nav>
+    <div id="cv-content" role="region" tabindex="0"></div>
+    <div class="cv-note"><span>Project review only · Hardware unverified</span>
+    <a target="_blank" rel="noopener noreferrer" href="${controlNotes}">Safety &amp; sources ↗</a></div>`);
+  dialog.classList.add('cv-dialog');
+  const area=dialog.querySelector<HTMLElement>('#cv-content')!;
+  const buttons=dialog.querySelectorAll<HTMLButtonElement>('button[data-cv]');
+  function select(tab:Tab) {
+    for(const b of buttons) b.setAttribute('aria-pressed',String(b.dataset.cv===tab));
+    area.setAttribute('aria-label',tabs[tab]);
+    area.innerHTML=renderers[tab]();
+    area.scrollTop=0;
+  }
+  for(const b of buttons) b.onclick=()=>select(b.dataset.cv as Tab);
+  dialog.querySelector<HTMLButtonElement>('#cv-save')!.onclick=()=>
+    download('Control coverage.txt',coverageText(report),'text/plain;charset=utf-8');
+  select(initial==='lasers'||initial==='protocols'||initial==='patch' ? initial : report.laser.rows.length ? 'lasers':'patch');
+}

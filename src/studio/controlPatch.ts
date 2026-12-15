@@ -5,6 +5,7 @@ import type { Personality } from './personalities';
 
 interface ControlGroup {
   name: string;
+  note?: string;
   basis: 'Generic' | 'Catalog' | 'Custom';
   count: number;
   muted: number;
@@ -20,6 +21,12 @@ const genericOutputs: Record<Fixture['profile'], string[]> = {
   rgbw: ['RGBW'],
   dimmer: ['Dimmer'],
   head: ['Pan 16-bit', 'Tilt 16-bit', 'Dimmer', 'RGB'],
+};
+const modeNotes: Record<Fixture['profile'],string> = {
+  head: 'Preview zoom, gobos, focus and framing have no slots in this mode.',
+  rgb: 'Intensity is baked into RGB. No separate dimmer or strobe channel.',
+  rgbw: 'Intensity is baked into RGBW. No separate dimmer or strobe channel.',
+  dimmer: 'Only brightness reaches the fixture. Preview colors are lost.',
 };
 
 // Match mode identity and every wire assignment independently of JSON key order.
@@ -91,6 +98,7 @@ export function controlPatch(s: Show) {
         Object.hasOwn(profiles, f.profile) ? profiles[f.profile] : 'Unknown profile';
       group = {
         name, basis: !mode ? 'Generic' : row.custom?.mode.catalog ? 'Catalog' : 'Custom',
+        note: !mode && Object.hasOwn(modeNotes,f.profile) ? modeNotes[f.profile] : undefined,
         count: 0, muted: 0, slots: 0, first: index + 1, ...describe(row),
       };
       groups.set(key, group);

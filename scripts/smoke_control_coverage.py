@@ -1,0 +1,83 @@
+"""Exercise the control report and laser editor in isolated Chrome with all audio muted."""
+import argparse
+import json
+from playwright.sync_api import expect, sync_playwright
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('base', nargs='?', default='http://127.0.0.1:5284/')
+base = parser.parse_args().base.rstrip('/') + '/'
+
+
+def inspect(page):
+    page.route('https://static.cloudflareinsights.com/**', lambda route: route.abort())
+    errors, writes = [], []
+    page.on('pageerror', lambda error: errors.append(error.stack))
+    page.on('request', lambda request: writes.append(request.url) if request.method == 'POST' else None)
+    page.set_default_timeout(12000)
+    q = page.locator
+    page.goto(base+'?show=nightfall&mix=redrocks&panel=coverage', wait_until='domcontentloaded', timeout=30000)
+    expect(q('.cv-cue')).to_have_count(8)
+    expect(q('.cv-heading b')).to_have_text('5')
+    with page.expect_download() as file:
+        q('#cv-save').click()
+    text = file.value.path().read_text(encoding='utf-8')
+    for part in ('Laser clips are visual only', 'First fan', '29184 allocated', 'Generic', 'RDMnet', 'FB4'):
+        assert part in text, part
+    for tab, part in [('patch', '192 fixtures'), ('protocols', 'RDMnet'), ('lasers', 'First fan')]:
+        q(f'[data-cv="{tab}"]').click()
+        expect(q('#cv-content')).to_contain_text(part)
+        for w,h in [(320,640),(390,844),(768,890),(1440,920)]:
+            page.set_viewport_size({'width':w,'height':h})
+            for key in ['#dialog','#dialog nav','#cv-content']:
+                assert q(key).evaluate('e=>e.scrollWidth<=e.clientWidth+1'),(tab,key,w)
+    def coverage():
+        q('button.project').click()
+        q('[data-phase=prep]').click()
+        q('[data-act=coverage]').click()
+        expect(q('#cv-content')).to_be_visible()
+    names=q('.cv-cue strong').evaluate_all('els=>els.map(el=>el.firstChild.textContent)')
+    for i, name in enumerate(names):
+        if i:
+            coverage()
+        q('.cv-cue').nth(i).click()
+        expect(q('[data-f=name]')).to_have_value(name)
+        q('#fx-cancel').click()
+    print('All eight laser cues opened in FX. Export and all sections passed at four viewport sizes.')
+
+    # Make an overloaded rehearsal in memory. No connection or hardware commands.
+    q('button.project').click()
+    with page.expect_download() as file:
+        q('#dialog [data-act=save]').click()
+    data = json.loads(file.value.path().read_text(encoding='utf-8-sig'))
+    page.keyboard.press('Escape')
+    laser = next(c for c in data['effects'] if c['kind']=='laser')
+    data['effects'] = [dict(laser, count=32, id=str(i), name='<em>Test</em>') for i in range(2)]
+    data['name']='Offline stress test'
+    q('button.project').click()
+    with page.expect_file_chooser() as chooser:
+        q('#dialog [data-act=open]').click()
+    chooser.value.set_files({'name':'stress.show.json','mimeType':'application/json','buffer':json.dumps(data).encode()})
+    expect(q('button.project span')).to_have_text(data['name'])
+    coverage()
+    expect(q('.cv-heading b')).to_have_text('64')
+    expect(q('.cv-limit')).to_be_visible()
+    expect(q('.cv-cue em')).to_have_count(0)
+    q('.cv-cue').last.click()
+    expect(q('#fx-live')).to_contain_text('48 of 64')
+    q('#fx-enabled').click()
+    expect(q('#fx-live')).not_to_contain_text('48 of 64')
+    q('#fx-apply').click()
+    coverage()
+    expect(q('.cv-heading b')).to_have_text('32')
+    expect(q('.cv-limit')).to_have_count(0)
+    assert not errors and not writes, (errors,writes)
+    print('Overlapping banks, WebGL limit, mute, report refresh, escaped labels and no POSTs passed.')
+
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(channel='chrome', headless=True, args=['--mute-audio'])
+    try:
+        inspect(browser.new_page(viewport={'width':1440,'height':920},service_workers='block',
+                                 reduced_motion='reduce', locale='en-US'))
+    finally:
+        browser.close()
