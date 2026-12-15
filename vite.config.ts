@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { notices, noticesFile } from './scripts/thirdPartyNotices.mjs';
 
 export default defineConfig({
   base: './',
@@ -9,8 +10,10 @@ export default defineConfig({
       apply: 'build',
       enforce: 'post',
       generateBundle(_, bundle) {
+        this.emitFile({ type: 'asset', fileName: noticesFile, source: notices(process.cwd()) });
         const files = Object.keys(bundle)
           .filter((path) => /\.(?:css|js|woff2|mp3)$/.test(path))
+          .concat(noticesFile)
           .sort();
         this.emitFile({
           type: 'asset',
