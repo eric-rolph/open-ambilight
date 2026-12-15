@@ -129,7 +129,13 @@ export class InteractionDesigner {
     this.renderLocks();
   }
   closePreview() {
-    this.controller?.abort();
+    if (this.controller) {
+      this.controller.abort();
+      this.controller = undefined;
+      this.q('cancel').hidden = true;
+      this.q<HTMLButtonElement>('model').disabled = !isLauncher();
+      this.message.textContent = '';
+    }
     if (!this.auditioning) return;
     this.auditioning = false;
     this.q('audition').textContent = 'Audition';
@@ -270,6 +276,9 @@ export class InteractionDesigner {
           throw Error('Name an input such as bass, kick, hand height, CC 11 or audience applause.');
         this.rows = hints.map((h) => h.fallback);
       }
+      // Rendering ends the previous audition. Detach this completed request
+      // first so it cannot cancel its own result or leave Ask AI disabled.
+      this.controller = undefined;
       this.message.textContent =
         (model ? 'AI draft' : 'Offline draft') +
         ' · ' +
@@ -284,6 +293,7 @@ export class InteractionDesigner {
         (model ? ' Try Draft offline.' : '');
     } finally {
       if (!controller.signal.aborted) {
+        this.controller = undefined;
         this.q('cancel').hidden = true;
         this.q<HTMLButtonElement>('model').disabled = !isLauncher();
       }

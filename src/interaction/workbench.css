@@ -98,7 +98,7 @@
   overscroll-behavior: contain;
 }
 .signal-workbench
-  :is(.sg-heading, .sig-morph, .sg-design)
+  :is(.sg-heading, .sig-morph, .sg-design, .take-refiner)
   :is(button, select, input:not([type='range']), textarea) {
   background: #252733;
   border: 1px solid #434656;
@@ -110,13 +110,13 @@
   line-height: 1.3;
   padding: 5px 8px;
 }
-.signal-workbench :is(.sg-heading, .sig-morph, .sg-design) button {
+.signal-workbench :is(.sg-heading, .sig-morph, .sg-design, .take-refiner) button {
   cursor: pointer;
 }
-.signal-workbench :is(.sg-heading, .sig-morph, .sg-design) button:hover {
+.signal-workbench :is(.sg-heading, .sig-morph, .sg-design, .take-refiner) button:hover {
   background: #353849;
 }
-.signal-workbench :is(.sg-heading, .sig-morph, .sg-design) button:disabled {
+.signal-workbench :is(.sg-heading, .sig-morph, .sg-design, .take-refiner) button:disabled {
   opacity: 0.44;
   cursor: default;
 }

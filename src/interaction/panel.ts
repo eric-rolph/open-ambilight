@@ -1,5 +1,6 @@
 import './signals.css';
 import './workbench.css';
+import { TakeRefiner } from './takeRefiner';
 import { GesturePanel } from './gesturePanel';
 import { type GestureClock, type GestureTransport } from './gestures';
 import { GraphEngine, graphPreset, type Graph } from './graph';
@@ -76,6 +77,11 @@ export class Signals {
   private gestures: GesturePanel;
   private morph: MorphPanel;
   private designer: InteractionDesigner;
+  private refiner: TakeRefiner;
+  private refining = false;
+  private clock: GestureClock = { duration: 0, time: 0, playing: false };
+  private hasMusic = false;
+  private audition?: { draft: Routing; engine?: GraphEngine; env: Envelope[] };
   private graph?: Graph;
   private engineKey = '';
   private engine?: GraphEngine;
@@ -122,27 +128,73 @@ export class Signals {
       <div class="sig-tools"><button id="sig-max">Export Max patch</button><a href="${docs}max-exchange.md" target="_blank" rel="noopener">Edit in Max ↗</a></div>
       <p id="sig-status" role="status"></p>`;
     this.gestures = new GesturePanel(surface, refresh, host.transport, available);
+    this.refiner = new TakeRefiner(this.gestures, () => this.open('keys'));
     this.q('recorder').append(this.gestures.controls);
     this.morph = new MorphPanel(surface, available, refresh, host.session?.morph);
     this.graph = host.session?.graph;
     if (host.session?.take) this.gestures.load(host.session.take, host.session.replay);
-    this.designer = new InteractionDesigner(surface, available, (draft, append) => {
-      const next = append ? appendDesign({ lanes: this.data, graph: this.graph }, draft) : draft;
-      const first = append ? this.data.length : 0;
-      this.gestures.stop();
-      this.gestures.replay(false);
-      this.morph.load({ ...this.morph.model, enabled: false }, false);
-      this.replace(next.lanes, first, false, next.graph);
-      this.hide();
-      this.status('Design loaded. Edit any route or open Nodes to change its wiring.');
-    });
+    this.designer = new InteractionDesigner(
+      surface,
+      available,
+      (draft, append) => {
+        const next = append ? appendDesign({ lanes: this.data, graph: this.graph }, draft) : draft;
+        const first = append ? this.data.length : 0;
+        this.gestures.stop();
+        this.gestures.replay(false);
+        this.morph.load({ ...this.morph.model, enabled: false }, false);
+        this.replace(next.lanes, first, false, next.graph);
+        this.hide();
+        this.status('Design loaded. Edit any route or open Nodes to change its wiring.');
+      },
+      {
+        current: () => ({ lanes: this.data, graph: this.graph }),
+        available: (s) =>
+          s === 'osc'
+            ? this.io.read('osc', 0, 0) !== undefined
+            : s === 'note' || s === 'cc'
+              ? !!this.io.port
+              : ['kick', 'bass', 'melody'].includes(s)
+                ? this.hasMusic
+                : true,
+        preview: (draft) => {
+          if (draft && (this.bypass || this.gestures.recording))
+            throw Error(this.bypass ? 'Resume Signals to audition.' : 'Stop recording to audition a design.');
+          this.audition = draft
+            ? { draft, engine: draft.graph ? new GraphEngine(draft.graph) : undefined, env: [] }
+            : undefined;
+          this.showPad(draft?.lanes, draft?.graph ?? (draft ? undefined : this.graph));
+          this.refresh();
+        },
+      },
+    );
     this.dialog.className = 'signal-workbench';
     this.dialog.setAttribute('role', 'region');
     this.dialog.setAttribute('aria-labelledby', 'sig-heading');
     this.dialog.hidden = true;
-    this.dialog.innerHTML = `<div class="sg-heading"><strong id="sig-heading"></strong><small id="sig-state"></small><span class="sg-fill"></span><button id="sig-live" hidden>Use live</button><button id="sig-back" aria-label="Undo graph">↶</button><button id="sig-forward" aria-label="Redo graph">↷</button><button id="sig-compact" aria-pressed="false">Fader only</button><button id="sig-expand" aria-pressed="false">Expand</button><button id="sig-hide" aria-label="Close tool">×</button></div><div class="sg-content"></div>`;
+    this.dialog.innerHTML = `<div class="sg-heading"><strong id="sig-heading"></strong><small id="sig-state"></small><span class="sg-fill"></span><button id="sig-refine" hidden>AI refine</button><button id="sig-monitor" aria-pressed="false" hidden title="Fold the editor to see the show">Minimize</button><button id="sig-live" hidden>Use live</button><button id="sig-back" aria-label="Undo graph">↶</button><button id="sig-forward" aria-label="Redo graph">↷</button><button id="sig-compact" aria-pressed="false">Fader only</button><button id="sig-expand" aria-pressed="false">Expand</button><button id="sig-hide" aria-label="Close tool">×</button></div><div class="sg-content"></div>`;
     for (const key of Object.keys(workspaces) as Workspace[])
       this.q(key).onclick = () => (this.tool === key ? this.hide() : this.open(key));
+    this.d('monitor').onclick = () => {
+      if (this.dialog.classList.contains('expanded')) this.d('expand').click();
+      const folded = this.dialog.classList.toggle('monitor');
+      this.d('monitor').textContent = folded ? 'Restore' : 'Minimize';
+      this.d('monitor').setAttribute('aria-pressed', String(folded));
+      this.d('expand').hidden = folded;
+    };
+    this.d('refine').onclick = () => {
+      if (this.refining) {
+        this.open('keys');
+        return;
+      }
+      if (!this.refiner.open(this.clock)) return;
+      this.refining = true;
+      this.dialog.classList.add('refining');
+      this.body.replaceChildren(this.refiner.el);
+      this.body.scrollTop = 0;
+      this.d('heading').textContent = 'Refine take';
+      this.d('refine').textContent = 'Back to keys';
+      this.refresh();
+    };
     this.d('live').onclick = () => this.gestures.replay(false);
     this.d('back').onclick = () => this.undo(false);
     this.d('forward').onclick = () => this.undo(true);
@@ -170,7 +222,7 @@ export class Signals {
         e.code === 'KeyZ' &&
         !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
       ) {
-        if (this.tool === 'keys') this.gestures.undo(e.shiftKey);
+        if (this.tool === 'keys' && !this.refining) this.gestures.undo(e.shiftKey);
         if (this.tool === 'morph') this.morph.undo(e.shiftKey);
         if (this.tool === 'nodes') this.undo(e.shiftKey);
         e.preventDefault();
@@ -194,6 +246,7 @@ export class Signals {
     this.q('redo').onclick = () => this.undo(true);
     this.q('bypass').onclick = () => {
       this.bypass = !this.bypass;
+      this.designer.closePreview();
       this.q('bypass').setAttribute('aria-pressed', String(this.bypass));
       this.q('bypass').textContent = this.bypass ? 'Resume' : 'Bypass';
       this.el.classList.toggle('sig-muted', this.bypass);
@@ -344,6 +397,11 @@ export class Signals {
   }
   private hide() {
     const old = this.tool;
+    this.designer.closePreview();
+    if (this.refining) this.refiner.close();
+    this.refining = false;
+    this.dialog.classList.remove('refining');
+    if (this.dialog.classList.contains('monitor')) this.d('monitor').click();
     this.tool = undefined;
     this.graphView?.dispose();
     this.graphView = undefined;
@@ -365,6 +423,13 @@ export class Signals {
     this.dialog.hidden = false;
     this.dialog.dataset.tool = key;
     this.d('heading').textContent = workspaces[key];
+    this.d('monitor').hidden = key !== 'design' && key !== 'keys';
+    this.d('refine').hidden = key !== 'keys';
+    this.d('refine').textContent = 'AI refine';
+    this.d('refine').disabled = !this.gestures.selection() || this.gestures.recording;
+    this.d('refine').title = this.d('refine').disabled
+      ? 'Record or open a take first'
+      : 'Compare and revise selected tracks';
     if (this.dialog.classList.contains('compact')) this.d('compact').click();
     this.d('compact').hidden = key !== 'morph';
     this.d('back').hidden = this.d('forward').hidden = key !== 'nodes';
@@ -389,6 +454,8 @@ export class Signals {
         key === 'keys' ? this.gestures.el : key === 'morph' ? this.morph.el : this.designer.el,
       );
     }
+    if (key === 'design') this.designer.open();
+    this.body.scrollTop = 0;
     this.d('hide').focus({ preventScroll: true });
     this.refresh();
   }
@@ -396,6 +463,8 @@ export class Signals {
     return this.data.map((l) => ({ ...l }));
   }
   dispose() {
+    this.refiner.close();
+    this.designer.closePreview();
     this.disposed = true;
     this.graphView?.dispose();
     this.dialog.remove();
@@ -412,6 +481,10 @@ export class Signals {
     this.pointer = undefined;
     this.io.release();
     this.engine?.reset();
+    if (this.audition) {
+      this.audition.engine?.reset();
+      this.audition.env = [];
+    }
     this.morph.clear();
     this.env = [];
     this.trace = [];
@@ -455,6 +528,7 @@ export class Signals {
   }
   private replace(next: Lane[], index: number, keepFields = false, graph?: Graph) {
     if (!next.length || next.length > limit) return;
+    this.designer.closePreview();
     this.history.push({ lanes: this.data, graph: this.graph });
     if (!graph && this.graph && next.length !== this.data.length && next.some((l) => this.data.includes(l)))
       graph = { ...this.graph, outputs: next.map((l) => this.graph!.outputs[this.data.indexOf(l)] ?? null) };
@@ -469,6 +543,7 @@ export class Signals {
   private undo(redo: boolean) {
     const prev = (redo ? this.future : this.history).pop();
     if (!prev) return;
+    this.designer.closePreview();
     (redo ? this.history : this.future).push({ lanes: this.data, graph: this.graph });
     this.data = prev.lanes;
     this.env = [];
@@ -535,11 +610,7 @@ export class Signals {
     this.q('total').textContent = this.data.length + ' / ' + limit;
     this.d('back').disabled = !this.history.length;
     this.d('forward').disabled = !this.future.length;
-    const assigned =
-      this.data.some((l, i) => l.on && !this.graph?.outputs[i] && ['down', 'x', 'y'].includes(l.source)) ||
-      !!this.graph?.nodes.some((n) => n.source && ['x', 'y', 'down'].includes(n.source));
-    this.q('axes').textContent = assigned ? 'X / Y' : 'Pad unassigned';
-    this.q('pad').hidden = !assigned;
+    this.showPad(this.data, this.graph);
     const list = this.q('list');
     list.replaceChildren();
     this.data.forEach((l, i) => {
@@ -643,7 +714,17 @@ export class Signals {
     this.syncPorts();
     this.refresh();
   }
+  private showPad(lanes: Lane[] = this.data, graph?: Graph) {
+    const assigned =
+      lanes.some((l, i) => l.on && !graph?.outputs[i] && ['down', 'x', 'y'].includes(l.source)) ||
+      !!graph?.nodes.some((n) => n.source && ['x', 'y', 'down'].includes(n.source));
+    this.q('axes').textContent = assigned ? 'X / Y' : 'Pad unassigned';
+    this.q('pad').hidden = !assigned;
+  }
   tick(now: number, music: Music | undefined, clock: GestureClock) {
+    this.clock = clock;
+    this.hasMusic = !!music;
+    if (this.audition && (this.bypass || this.gestures.recording)) this.designer.closePreview();
     const touch = (this.pressed || this.tap) && !document.hidden;
     this.tap = false;
     const read = (k: Source, channel: number, number: number) =>
@@ -658,31 +739,56 @@ export class Signals {
           : k === 'kick' || k === 'bass' || k === 'melody'
             ? music?.[k]
             : this.io.read(k, channel, number);
-    if (this.engine && !this.bypass) this.engine.step(now, read);
-    this.result = this.data.map((lane, i) => {
-      const direct = read(lane.source, lane.channel, lane.number);
-      const value = this.graph?.outputs[i] ? this.engine?.input(i) : direct;
-      const env = (this.env[i] ??= new Envelope());
-      return { lane, reading: env.step(lane, now, value, !this.graph?.outputs[i] && lane.source === 'note') };
-    });
+    const measure = (
+      lanes: Lane[],
+      graph: Graph | undefined,
+      engine: GraphEngine | undefined,
+      envelopes: Envelope[],
+    ) => {
+      if (engine && !this.bypass) engine.step(now, read);
+      return lanes.map((lane, i) => {
+        const wired = graph?.outputs[i];
+        const value = wired ? engine?.input(i) : read(lane.source, lane.channel, lane.number);
+        const env = (envelopes[i] ??= new Envelope());
+        return { lane, reading: env.step(lane, now, value, !wired && lane.source === 'note') };
+      });
+    };
+    this.result = measure(this.data, this.graph, this.engine, this.env);
     const morph = this.morph.tick(now, this.result, this.bypass);
     // Reserve dormant tracks during capture so switching on a morph is recordable.
     const extra = this.gestures.recording && !morph.length ? morphValues(this.morph.model) : morph;
-    const set = this.gestures.tick([...this.result, ...extra], clock, this.bypass, this.result.length);
+    // Run the saved show in parallel. Audition never changes recording inputs or saved routing.
+    const saved = this.gestures.tick([...this.result, ...extra], clock, this.bypass, this.result.length);
+    const a = this.audition;
+    const set = a ? measure(a.draft.lanes, a.draft.graph, a.engine, a.env) : saved;
     const active = !this.bypass && set.some((item) => item.lane.on && item.reading.mix > 0);
     if (this.graphView && this.engine) this.graphView.meter(this.engine);
     this.q('morph').classList.toggle('has-morph', this.morph.model.enabled && !this.bypass);
     if (this.tool) {
-      this.d('live').hidden = !this.gestures.replaying || this.tool === 'keys' || this.bypass;
+      if (this.tool === 'keys') {
+        const disabled = !this.refining && (!this.gestures.selection() || this.gestures.recording);
+        if (disabled !== this.d('refine').disabled) {
+          this.d('refine').disabled = disabled;
+          this.d('refine').title = disabled
+            ? 'Record or open a take first'
+            : 'Compare and revise selected tracks';
+        }
+        if (this.refining) this.refiner.tick(this.bypass);
+      }
+      this.d('live').hidden = !!a || !this.gestures.replaying || this.tool === 'keys' || this.bypass;
       const status = this.bypass
         ? 'Bypassed'
         : this.gestures.recording
           ? clock.playing
             ? 'Recording'
             : 'Armed'
-          : this.gestures.replaying
-            ? 'Take enabled'
-            : 'Live preview';
+          : a
+            ? 'Auditioning draft'
+            : this.gestures.previewingRevision
+              ? 'Comparing'
+              : this.gestures.replaying
+                ? 'Take enabled'
+                : 'Live preview';
       if (this.d('state').textContent !== status) this.d('state').textContent = status;
     }
     // A paused wall only schedules frames through the tail. Always draw the final return.
@@ -726,6 +832,7 @@ export class Signals {
       set: active ? set : [],
       redraw,
       listen: !!(
+        this.audition ||
         this.io.port ||
         this.io.oscEnabled ||
         active ||

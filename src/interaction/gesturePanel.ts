@@ -635,7 +635,7 @@ export class GesturePanel {
     if (monitor) return monitor;
     if (this.revision) {
       const revised = sampleGesture(this.revision, clock.time);
-      if (revised.length) return revised;
+      return revised.length ? revised : set;
     }
     if (this.replaying) {
       const take = this.state.take!;
