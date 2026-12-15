@@ -1,4 +1,5 @@
 import type { Show } from '../model';
+import { projectionFor, projectionCenter, projectionLimits } from '../projection';
 import { fxLevel, fxSourceX, laserControls, laserPreviewLimit, type EffectClip } from '../fx';
 import type { Camera } from './camera';
 import { attributes, Pass, type Target } from './gl';
@@ -34,6 +35,8 @@ const budget = [4096, 6144, 12288, 18432];
 const lane = (k: number) => (k < 2 ? 0 : k < 4 ? 1 : k === 4 ? 2 : 3);
 
 export class FxPlan {
+  readonly art = new Float32Array(projectionLimits.points * 2);
+  artLength = 0;
   readonly phrases = new Float32Array(limits[2] * 2);
   readonly scans = new Float32Array(limits[2] * 4);
   readonly data = new Float32Array((offsets[3] + limits[3]) * fxStride);
@@ -51,11 +54,12 @@ export class FxPlan {
   populate(show: Show, time: number | undefined, black: boolean) {
     const { effects, venue, master } = show;
     this.counts.fill(0);
+    this.artLength = 0;
     if (black || !(master > 0) || !effects?.length || time === undefined || !Number.isFinite(time)) return 0;
     this.demand.fill(0);
     this.seen.fill(0);
     for (const f of effects) {
-      if (fxLevel(f, time) > 0) this.demand[lane(kind[f.kind])] += f.count;
+      if (fxLevel(f, time) > 0) this.demand[lane(kind[f.kind])] += projectionFor(show.projection, f)?.projectors.length ?? f.count;
     }
     let total = 0;
     for (const f of effects) {
@@ -66,9 +70,18 @@ export class FxPlan {
       // Thin overloaded families proportionally across the whole plot. In
       // particular, don't lose all the sources on one side of a wide row.
       const demand = this.demand[group];
-      const end = Math.round((this.seen[group] += f.count) * Math.min(1, limits[group] / demand));
+      const design = projectionFor(show.projection, f);
+      const sources = design?.projectors.length ?? f.count;
+      const end = Math.round((this.seen[group] += sources) * Math.min(1, limits[group] / demand));
       const count = end - this.counts[group];
       if (!count) continue;
+      if (design && !this.artLength) {
+        this.artLength = design.art.length;
+        design.art.forEach((p, idx) => {
+          this.art[idx * 2] = (p.x * 2 - 1) * design.radius * venue.width;
+          this.art[idx * 2 + 1] = (p.y * 2 - 1) * design.radius * venue.height;
+        });
+      }
       const rgb = Number.parseInt(f.color.slice(1), 16);
       const r = ((rgb >> 16) / 255) ** 2;
       const g = (((rgb >> 8) & 255) / 255) ** 2;
@@ -83,6 +96,7 @@ export class FxPlan {
       let j = this.first(group) + this.counts[group] * fxStride;
       for (let i = 0; i < count; i++) {
         const row = count > 1 ? (2 * i) / (count - 1) - 1 : 0;
+        const projector = design?.projectors[Math.round((1 + row) * (sources - 1) / 2)];
         if (group === 2) {
           const base = (this.counts[group] + i) * 4;
           this.phrases[base / 2] = phrasing[f.phrasing ?? 'flow'];
@@ -91,11 +105,17 @@ export class FxPlan {
           this.scans[base + 1] = f.opening ?? laserControls.opening;
           this.scans[base + 2] = f.incline ?? laserControls.incline;
           this.scans[base + 3] = f.spectrum ?? laserControls.spectrum;
+          if (design && projector) {
+            const center = projectionCenter(design, projector, t * show.bpm * f.speed / 60);
+            this.scans[base] = center.x * venue.width;
+            this.scans[base + 1] = center.y * venue.height;
+            this.scans[base + 2] = design.depth * venue.depth;
+          }
         }
         const d = this.data;
-        d[j++] = fxSourceX(f, i, count) * venue.width;
-        d[j++] = f.y * venue.height;
-        d[j++] = f.depth * venue.depth;
+        d[j++] = (projector?.x ?? fxSourceX(f, i, count)) * venue.width;
+        d[j++] = (projector?.y ?? f.y) * venue.height;
+        d[j++] = (projector?.z ?? f.depth) * venue.depth;
         d[j++] = k;
         d[j++] = r;
         d[j++] = g;
@@ -105,9 +125,9 @@ export class FxPlan {
         d[j++] = f.spread;
         d[j++] = f.volume;
         d[j++] = sourceSeed(f, i);
-        d[j++] = pattern[f.pattern];
-        d[j++] = row;
-        d[j++] = phase;
+        d[j++] = design ? 8 : pattern[f.pattern];
+        d[j++] = design ? design.art.length : row;
+        d[j++] = design ? Number(design.closed) : phase;
         d[j++] = group === 2 ? count : f.duration;
       }
       total += count;
@@ -136,7 +156,7 @@ export class FxRenderer {
 
   constructor(private gl: GL) {
     this.volume = new Pass(gl, 'Stage atmosphere', bounds + '\n' + volumeVertex, air + '\n' + volumeFragment);
-    this.detail = new Pass(gl, 'Stage particles', '#define LASER_MAX ' + limits[2] + '\n' + detailVertex, [
+    this.detail = new Pass(gl, 'Stage particles', '#define LASER_MAX ' + limits[2] + '\n#define ART_MAX ' + projectionLimits.points + '\n' + detailVertex, [
       '#define MIST_MAX ' + limits[0], air, bounds, visibility, detailFragment,
     ].join('\n'));
     this.indices = gl.createBuffer()!;
@@ -195,6 +215,7 @@ export class FxRenderer {
       if (plan.counts[2]) {
         gl.uniform4fv(pass.u('uScan[0]'), plan.scans, 0, plan.counts[2] * 4);
         gl.uniform2fv(pass.u('uPhrase[0]'), plan.phrases, 0, plan.counts[2] * 2);
+        if (plan.artLength) gl.uniform2fv(pass.u('uArt[0]'), plan.art, 0, plan.artLength * 2);
       }
       pass.float('uHaze', haze);
       pass.float('uAirTime', this.time);

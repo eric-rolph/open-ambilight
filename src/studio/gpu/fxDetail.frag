@@ -82,6 +82,9 @@ void main() {
             float rim=k==12?1.:smoothstep(0.,.025,min(u,1.-u));
             energy=(k==12?.185:.255)*scatter*column*stripe*rim/(.78+1.54*s);
         }
+    } else if(k==13) {
+        float px=abs(uv.x)*info.z;
+        energy=(1.05*exp(-.7*px*px)+.20*exp(-.045*px*px))*visible(emitter,world);
     } else if(k==11) {
         vec2 q=uv*vec2(1.61,1.);
         float rr=dot(q,q);

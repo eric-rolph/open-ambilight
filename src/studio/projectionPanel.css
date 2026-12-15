@@ -1,0 +1,229 @@
+dialog.projection-panel {
+  width: min(1110px, 96vw);
+  max-height: 94dvh;
+  font-variant-numeric: tabular-nums;
+  & section {
+    padding: 14px 18px 0;
+  }
+  & #pj {
+    display: grid;
+    gap: 12px;
+    grid-template-columns: minmax(0, 1fr);
+    font-size: 12px;
+    color: #c1c9dc;
+  }
+  & #pj [hidden] {
+    display: none;
+  }
+  & .pj-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 14px;
+  }
+  & .pj-left,
+  & .pj-right {
+    border-radius: 10px;
+    border: 1px solid #383d50;
+    background: #161923;
+    padding: 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+  & #pj-tabs,
+  .pj-tools,
+  & #pj-legend {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  & .pj-spacer {
+    flex: 1;
+  }
+  & #pj-tabs {
+    background: #11141f;
+    border-radius: 8px;
+    padding: 4px;
+  }
+  & #pj-tabs button {
+    flex: 1;
+    padding: 9px 12px;
+    font-size: 13px;
+  }
+  & #pj button {
+    padding: 7px 10px;
+    min-width: 0;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  & #pj button[aria-pressed='true'] {
+    background: #3c345a;
+    color: #efeaff;
+    box-shadow: inset 0 0 0 1px #8273bc;
+  }
+  & #pj .pj-tools button[aria-pressed='false'],
+  & #pj-edit .pj-tools button {
+    background: #242937;
+  }
+  & #pj button:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px #85e2d2;
+  }
+  & .pj-badge {
+    background: #17423c;
+    color: #8feeda;
+    padding: 6px 10px;
+    border-radius: 6px;
+  }
+  & #pj strong {
+    font-size: 13px;
+    color: #e1e6f3;
+  }
+  & #pj-time {
+    flex: 1;
+    min-width: 55px;
+    accent-color: #bfaffc;
+    appearance: auto;
+    background: transparent;
+  }
+  & #pj-time::-webkit-slider-thumb {
+    appearance: auto;
+  }
+  & #pj-draw {
+    display: block;
+    touch-action: none;
+    user-select: none;
+    background: radial-gradient(ellipse at center, #152538, #090c15);
+    border-radius: 8px;
+    width: 100%;
+    aspect-ratio: 728/438;
+    max-height: max(240px, 39dvh);
+  }
+  & #pj-draw text {
+    font-size: 13px;
+    font-weight: 600;
+    paint-order: stroke;
+    stroke: #0e1220;
+    stroke-width: 3px;
+  }
+  & #pj-draw text:not([fill]) {
+    fill: #f2f5ff;
+  }
+  & #pj-draw g[data-handle] {
+    cursor: grab;
+  }
+  & #pj-draw g[data-handle]:hover circle:last-of-type {
+    fill: #fff;
+    stroke: #9ff0f6;
+  }
+  & #pj-legend {
+    gap: 12px;
+    justify-content: center;
+    font-size: 11px;
+  }
+  & #pj-edit,
+  & #pj-clips,
+  & #pj-risk {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  & #pj-clips,
+  & #pj-risk {
+    border-top: 1px solid #393e4f;
+    padding-top: 12px;
+  }
+  & #pj-risk strong,
+  & #pj-error {
+    color: #ffd6a7;
+  }
+  & #pj p {
+    font-size: 12px;
+    line-height: 1.5;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  & #pj-error:empty {
+    display: none;
+  }
+  & .pj-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  & #pj label {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12px;
+    min-width: 0;
+    color: #bdc6df;
+    overflow-wrap: anywhere;
+  }
+  & #pj input:not([type='checkbox']),
+  & #pj select {
+    min-width: 0;
+    width: 100%;
+    font-size: 13px;
+  }
+  & #pj label:has(input[type='checkbox']) {
+    flex-direction: row;
+    align-items: center;
+    cursor: pointer;
+    gap: 8px;
+    padding-block: 4px;
+  }
+  & #pj input[type='checkbox'] {
+    accent-color: #b29afa;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    flex: none;
+  }
+  & .pj-list {
+    max-height: 122px;
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  & #pj-risk .pj-list button {
+    font-size: 11px;
+    color: #ffc88f;
+  }
+  & #pj footer {
+    position: sticky;
+    bottom: 0;
+    background: #1c1e27;
+    padding: 10px 0;
+    border-top: 1px solid #363c4b;
+    z-index: 2;
+  }
+  @media (max-width: 800px) {
+    & #pj-draw text {
+      font-size: 19px;
+    }
+    & section {
+      padding: 10px 10px 0;
+    }
+    & .pj-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & .pj-left,
+    & .pj-right {
+      padding: 9px;
+    }
+    & #pj-tabs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    & #pj .pj-tools button {
+      font-size: 11px;
+      padding: 6px;
+    }
+    & #pj-legend {
+      gap: 5px;
+    }
+  }
+}

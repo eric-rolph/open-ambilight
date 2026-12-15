@@ -46,6 +46,7 @@ void spot(vec3 p,vec2 quad,vec2 radius,float spin) {
 // Emit the same curve twice, as a continuous swept surface and as discrete
 // dwell points. Both representations share the same apex, pose and clock.
 uniform vec4 uScan[LASER_MAX]; // rays, opening, down, spectrum
+uniform vec2 uArt[ART_MAX]; // artwork offsets in venue space
 uniform vec2 uPhrase[LASER_MAX]; // articulation and musical beats, independent of sweep speed
 out vec3 scanTint;
 const float tau=6.28318530718;
@@ -89,6 +90,37 @@ vec3 spectrum(vec3 rgb,float offset) {
 void laser(int id,vec2 quad) {
     int pat=int(layoutFx.x);
     vec4 scan=uScan[gl_InstanceID];
+    // Virtual vector preview uses the same envelope as the review workspace.
+    // A ribbon on the drawing plane traces each edge, with haze to the source.
+    if(pat==8) {
+        power=tint;
+        if(id==48) {
+            info.x=11.;
+            float aperture=clamp(.034*uFocal/max(.01,dot(source.xyz-uEye,uForward)),.8,2.75);
+            spot(source.xyz,quad,vec2(29.,18.)*aperture,0.);
+            return;
+        }
+        int n=int(layoutFx.y);
+        int i=id%24;
+        if(i>=n)return;
+        vec3 a=scan.xyz+vec3(uArt[i],0.);
+        float phase=float(i)/float(n);
+        power.rgb=spectrum(tint.rgb,scan.w*(phase-.5));
+        power.w*=mix(.4,1.,motion.z)*min(1.,5./layoutFx.w);
+        info.z=8.*clamp(uResolution.y/760.,.82,2.35);
+        if(id<24) {
+            if(i==n-1&&layoutFx.z<.5)return;
+            vec3 b=scan.xyz+vec3(uArt[(i+1)%n],0.);
+            power.w/=layoutFx.w;
+            info.x=13.;
+            ribbon(a,b,quad,info.z);
+        } else {
+            if(uHaze<=0.&&uMistCount==0)return;
+            info.x=4.;
+            ribbon(source.xyz,a,quad,info.z);
+        }
+        return;
+    }
     float row=layoutFx.y, amount=motion.z;
     int gesture=int(uPhrase[gl_InstanceID].x);
     float clockBeat=uPhrase[gl_InstanceID].y;

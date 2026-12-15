@@ -1,4 +1,5 @@
 import './fx.css';
+import { projectionFor } from './projection';
 import { clamp, cueAt, type Show } from './model';
 import { visibleColors } from './arcColor';
 import { isLauncher } from './audio';
@@ -362,6 +363,7 @@ export function openFxPanel(
   <div class="fx-name"><input type="text" maxlength="128" aria-label="Clip name" data-f="name" value="${esc(c.name)}"><input type="color" aria-label="Effect color" data-f="color" value="${c.color}"></div>
   <div class="fx-pairs">${number('start', 'Start · s')}${number('duration', 'Length · s', 0.001)}${number('fadeIn', 'Fade in · s')}${number('fadeOut', 'Fade out · s')}</div>
   <h3>Appearance</h3>
+  ${projectionFor(draft.projection,c)?`<p>Laser design controls this clip’s shape, motion and projector positions. The row and pattern settings below apply when the design is removed.</p>`:''}
   ${slider('intensity', 'Intensity')}${slider('volume', 'Volume')}${slider('spread', 'Spread')}${slider('speed', 'Speed', 4)}
   <div class="fx-pairs"><label>Shape<select data-f="pattern">${opts(patterns, c.pattern)}</select></label>${number('count', 'Sources', 1, 32, 1)}</div>
   ${c.kind === 'laser' ? `<h3>Laser image</h3>
@@ -725,7 +727,7 @@ export function openFxPanel(
       $('head').style.left = pct(at);
       $('cue').textContent = index + 1 + ' · ' + show.cues[index].name;
       const live = (show.effects ?? []).filter((c) => fxLevel(c, at) > 0);
-      const requested = live.reduce((n,c) => n + (c.kind === 'laser' ? c.count : 0), 0);
+      const requested = live.reduce((n,c) => n + (c.kind === 'laser' ? projectionFor(show.projection,c)?.projectors.length ?? c.count : 0), 0);
       const limited = requested > laserPreviewLimit;
       const warning = limited ? `WebGL limit · ${laserPreviewLimit} of ${requested} virtual sources · ` : '';
       const title = warning + (before ? 'Original  /  ' : '') + live.map((c) => c.name).join('  ·  ');

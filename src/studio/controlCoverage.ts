@@ -1,4 +1,5 @@
 import { controlPatch } from './controlPatch';
+import { projectionFor } from './projection';
 import { laserControls, laserPhrases, laserPreviewLimit, type EffectClip } from './fx';
 import type { Show } from './model';
 
@@ -21,17 +22,19 @@ export const protocols = [
   ['Projection / laser FX', 'Visual only', 'No BEYOND or FB4 integration, ILDA frame exchange, IDN stream, projector DAC or hardware safety monitoring.'],
 ] as const;
 
-export function laserDemand(clips: readonly EffectClip[]) {
+export function laserDemand(clips: readonly EffectClip[], design?:Show['projection']) {
   const events = new Map<number,number>();
   const add = (time:number, change:number) => events.set(time,(events.get(time) ?? 0) + change);
-  const rows = clips.flatMap((c, index) => {
+  const rows = clips.flatMap((original, index) => {
+    const projection = projectionFor(design,original);
+    const c = projection ? {...original,count:projection.projectors.length} : original;
     if (c.kind !== 'laser') return [];
     const status = !c.enabled ? 'Muted' : !c.intensity ? 'Zero level' : 'Scored';
     if (status === 'Scored') {
       add(c.start, c.count);
       add(c.start + c.duration, -c.count);
     }
-    return [{clip:c, index, status}];
+    return [{clip:c, index, status, vector:!!projection}];
   }).sort((a,b) => a.clip.start - b.clip.start || a.index - b.index);
   // Count open intervals, coalescing simultaneous starts/ends. A fade has
   // positive gain in the interior and still needs all of its sources.
@@ -53,7 +56,7 @@ export function laserDemand(clips: readonly EffectClip[]) {
 export function controlCoverage(show:Show) {
   return {
     name:show.name, fixtures:show.fixtures.length, duration:show.duration,
-    patch:controlPatch(show), laser:laserDemand(show.effects ?? []),
+    patch:controlPatch(show), laser:laserDemand(show.effects ?? [],show.projection),
     other:(show.effects ?? []).filter(f => f.kind !== 'laser').length,
   };
 }
@@ -73,8 +76,8 @@ export function coverageText(report:Coverage) {
     `Peak virtual sources ${laser.peak} before master and blackout. WebGL limit ${laserPreviewLimit}.`,
     ...laser.spans.filter(s => s.requested > laserPreviewLimit).map(s =>
       `Reduced preview from ${sec(s.from)} to ${sec(s.to)}   ${s.requested} sources requested`),
-    ...laser.rows.map(({clip:c,index,status}) =>
-      `FX ${index+1}   ${sec(c.start)} – ${sec(c.start+c.duration)}   ${status}   ${line(c.name)}   ${c.color}   ${gesture(c)}   ${c.count} virtual sources`),
+    ...laser.rows.map(({clip:c,index,status,vector}) =>
+      `FX ${index+1}   ${sec(c.start)} – ${sec(c.start+c.duration)}   ${status}   ${line(c.name)}   ${c.color}   ${vector?'Custom artwork and path':gesture(c)}   ${c.count} virtual sources`),
     '', 'Lighting patch', patchCaution,
     patch.valid ? 'Address check passed in software.' : 'Address check failed. Resolve patch errors before using these totals.',
     ...patch.errors.map(line),

@@ -34,11 +34,11 @@ function laserView(report:Coverage) {
       ${limited.map(s=>`<p>${clock(s.from,true)} – ${clock(s.to,true)} · ${s.requested} requested, ${laserPreviewLimit} maximum</p>`).join('')}</details>` : ''}
     ${mark(fxCaution)}
     ${laser.rows.length ? `<p>${laser.rows.length} clips · Counts include overlapping banks before master and blackout. Choose a clip to edit it.</p>
-      <div class="cv-laser-list">${laser.rows.map(({clip:c,index,status})=>`
+      <div class="cv-laser-list">${laser.rows.map(({clip:c,index,status,vector})=>`
       <button type="button" class="cv-cue" data-act="fx:${index}" title="Edit FX ${index+1} in the effects timeline">
         <time>${clock(c.start,true)}</time><i style="background:${c.color}"></i>
         <strong>${esc(c.name || 'Laser')}<small>FX ${index+1} · ${+c.duration.toFixed(2)} s</small></strong>
-        <span>${esc(gesture(c))}</span><b>${status==='Scored' ? c.count+(c.count===1?' source':' sources') : status}</b>${icon('ChevronRight',15)}
+        <span>${vector?'Custom artwork and path':esc(gesture(c))}</span><b>${status==='Scored' ? c.count+(c.count===1?' source':' sources') : status}</b>${icon('ChevronRight',15)}
       </button>`).join('')}</div>` :
         '<p>This show has no laser clips. Open the effects timeline to add one for rehearsal.</p>'}
     <div class="cv-foot">${btn('fx','Waves','Effects timeline')}<span>${report.other} other FX clips · All simulated</span></div>`;

@@ -24,18 +24,20 @@ export const projectionLimits = { sources: 32, zones: 24, points: 24 };
 const valid = (v: number, lo = 0, hi = 1) => Number.isFinite(v) && v >= lo && v <= hi;
 const label = (v: string) => typeof v === 'string' && v.trim() && v.length <= 128 && !/[\x00-\x1f]/.test(v);
 const pt = (p: Dot) => p && valid(p.x) && valid(p.y);
-const keys = (v: object, names: string[]) => Object.keys(v).every(k=>names.includes(k));
-const pointOnly = (p: Dot) => pt(p) && keys(p,['x','y']);
+const keys = (v: object, names: string[]) => Object.keys(v).every((k) => names.includes(k));
+const pointOnly = (p: Dot) => pt(p) && keys(p, ['x', 'y']);
 const list = <T>(a: T[], min: number, max: number, fn: (v: T) => unknown) =>
   Array.isArray(a) && a.length >= min && a.length <= max && Array.from(a).every(fn);
 export function validateProjection(d: ProjectionDesign) {
   if (
-    !d || !keys(d,['projectors','zones','clipIds','art','closed','path','depth','radius','beats']) ||
+    !d ||
+    !keys(d, ['projectors', 'zones', 'clipIds', 'art', 'closed', 'path', 'depth', 'radius', 'beats']) ||
     !list(
       d.projectors,
       1,
       projectionLimits.sources,
-      (p) => pt(p) && keys(p,['x','y','z','phase','name']) && valid(p.z) && valid(p.phase) && label(p.name),
+      (p) =>
+        pt(p) && keys(p, ['x', 'y', 'z', 'phase', 'name']) && valid(p.z) && valid(p.phase) && label(p.name),
     )
   )
     throw Error('Check virtual projector positions, names and phase.');
@@ -46,7 +48,7 @@ export function validateProjection(d: ProjectionDesign) {
       projectionLimits.zones,
       (p) =>
         pt(p) &&
-        keys(p,['x','y','z','w','h','d','name','kind']) &&
+        keys(p, ['x', 'y', 'z', 'w', 'h', 'd', 'name', 'kind']) &&
         valid(p.z, -1, 1) &&
         valid(p.w, 0.001, 1) &&
         valid(p.h, 0.001, 1) &&
