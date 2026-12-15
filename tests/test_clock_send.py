@@ -25,6 +25,16 @@ CFG = dict(
 
 
 class ClockSender(unittest.TestCase):
+    def test_transmit_needs_the_complete_explicit_flag(self):
+        for flag in ["--s", "--se", "--sen"]:
+            with patch.object(sys, "argv", ["clock_send", "example.json", "--frames", "2", flag]), \
+                    patch.object(Path, "open") as reading, patch.object(socket, "socket") as udp, \
+                    redirect_stderr(io.StringIO()) as output, self.assertRaises(SystemExit):
+                clock.main()
+            self.assertIn("unrecognized arguments", output.getvalue())
+            reading.assert_not_called()
+            udp.assert_not_called()
+
     def test_boundaries(self):
         cfg, start = clock.parse(json.dumps(CFG).encode())
         self.assertEqual(start, 1800)

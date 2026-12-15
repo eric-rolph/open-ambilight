@@ -138,7 +138,7 @@ def mtc(cfg, start, count, device, emit, now=time.monotonic_ns, sleep=time.sleep
 
 
 def main():
-    cli = argparse.ArgumentParser(description=__doc__)
+    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("clock", type=Path)
     cli.add_argument("--frames", type=int, required=True, help="1 to 1080000 frames, including any pre-roll")
     cli.add_argument("--preroll", type=int, default=0, help="Start this many frames before the show")
