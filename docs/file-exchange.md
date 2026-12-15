@@ -2,11 +2,13 @@
 
 [Open the 400-fixture Nightfall rehearsal](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=exchange&at=42) or select **Show file → File exchange**. Stop playback and work offline. Save a **Production ZIP** first. Keep the original project and media together.
 
-Choose **Open file** or drop one file on the panel. For matching files, **Studio** shows current values and **File** shows incoming values. **Apply to Studio** takes values from the file. **Save … to copy** goes in the other direction. It writes the current Studio values into a new copy of the selected file. Check the direction before applying. To send back edits later, reopen the same source file. Review and save the copy before applying incoming values that could replace your edits.
+Choose **Open file** or drop a file on the panel. For a grandMA3 sequence and its timecode, select both XML files together. For matching files, **Studio** shows current values and **File** shows incoming values. **Apply to Studio** takes values from the file. **Save … to copy** goes in the other direction. It writes the current Studio values into a new copy of the selected file. Check the direction before applying. To send back edits later, reopen the same source file. Review and save the copy before applying incoming values that could replace your edits.
 
 The file readers work locally. Treat copies as private. They can contain unrelated show data, device settings, links and scripts retained from the original. Check every copy in an offline instance of the receiving program. Keep output disconnected.
 
 [Try the timing review](timing-review.md) to select individual hits, preview whether other lanes should follow, and save a proposed marker copy before changing Studio.
+
+[Try the intensity review](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=exchange&view=levels&at=61) to compare three looks against a 400-fixture rig. Check fixture matches, change individual levels, scale selections and send the result to the Assistant or save a revised CSV. Each source look has its own draft until you leave the levels review.
 
 ## Choose a file for the job
 
@@ -19,9 +21,10 @@ The file readers work locally. Treat copies as private. They can contain unrelat
 | [USITT ASCII](usitt-exchange.md) | Conventional ASC dimmer patch and cue stack | ASC rehearsal copy | Opens a separate show with all dimmers disabled. Review directional timing and GO delays. Moving-light data stays in its original project. |
 | [ETC Eos patch](desk-exchange.md) | Eos CSV inventory and matching addresses | Address changes in an Eos CSV copy | Confirm channel identity and mode. An address without an end assumes the Studio width. |
 | [ETC Eos cue lists](eos-targets.md) | Parent cue labels, notes and eligible simple fades | Selected fields in an Eos CSV copy | Separate list and patch reviews. Reopen the revised copy before editing the other section. |
+| [ETC Eos levels](eos-levels.md) | Static subs, presets and complete literal cues | Intensity edits to one look in a CSV copy | Compare against a Studio cue or open a [separate study](eos-study.md). Explicit tracking, effects and mixed parameter looks stay with the console. |
 | [ETC Augment3d](augment-exchange.md) | Supported flat scenes in A3D or ESF3D | World XYZ edits in a matching archive copy | Experimental. Opening a reference replaces the show with disabled position markers and temporary addresses. No Eos console programming or fixture modes. |
 | [QLC+](qlc-exchange.md) | QXW inventory and matching patch | QXW copy, or new generic dimmer workspace | Uses unique names and exact widths. Existing functions stay in the file. |
-| [grandMA3 objects](ma-objects.md) | Sequence labels or explicit Goto times from an XML export | Matching fields on a copy of one object | Confirm pool references offline. Go+ stays untouched. |
+| [grandMA3 objects](ma-objects.md) | Sequence labels and explicit Goto times, individually or as paired XML | Single-object XML or both revised XMLs in a ZIP | Confirm pool references offline. Pairing requires an unambiguous sequence and explicit Goto track. |
 | [grandMA2 positions](ma2-exchange.md) | Supported 3.x fixture layer XML | Matching XYZ edits in an XML copy | Single-instance placement references, disabled with temporary addresses. Keep programming and patch on the console. |
 | [Resolume](resolume.md) | Supported Arena and Avenue 6/7 AVC decks and Studio call CSV | Updated column labels in an AVC copy and editable cue call sheet | Human calls. Relink media and rehearse playback in Resolume. |
 | [Max](max-exchange.md) | MAXPAT inventory, supported Studio Signals mappings | New calibration patch from Stage or Wall Signals | Load supported controls in bypass. Open arbitrary graphs in Max. |
@@ -54,6 +57,7 @@ Nightfall is a Red Rocks–style example. Its inventory and placement are illust
 - [Spotlight returned all 400 fixtures](mvr-interoperability.md#spotlight-return) through a native VWX save and reopen. A separate browser test applies position, axes, name and address edits together, checks that the repatched fixture starts disabled, then undoes the edit and compares the exported archive byte for byte.
 - The [timing rehearsal](timing-review.md) applies 31 marker edits and 12 linked visual effects, checks Assistant and direct edits, and verifies the entire Studio project after Undo. Max 9 received all 32 new MIDI markers in the companion monitor.
 - The Max 9 desktop opened the exported Stage patch. The two sliders drove the expected hue and intensity ranges. The installation disabled saving. Other native reloads, third-party playback, rigging suitability and physical equipment still need qualification.
+- Run `python scripts/smoke_levels.py http://127.0.0.1:5191/` and `python scripts/smoke_ma_pair.py http://127.0.0.1:5191/` against a local build. They verify 1,200 static levels, 400 moves and restorations, direct and Assistant returns, paired XML, unsupported references, revised ZIP contents, small screens and Undo. These tests use generated data. No console, live provider or equipment is connected.
 - Repeat the 400-mount layer and Max checks with `python scripts/smoke_console_files.py http://127.0.0.1:5284/`. Run `python scripts/smoke_video_calls.py http://127.0.0.1:5284/` for the VJ planner, call sheet, mobile sizing, label copies and production recovery.
 
 Run `npm test` and `npm run build`. For the independent MVR test install the optional Python dependencies in the [plot guide](mvr-interoperability.md) and run `python scripts/check_portable_mvr.py`. With Python Playwright and Google Chrome, run `python scripts/smoke_file_exchange.py http://127.0.0.1:5284/` against a local preview on that port. The browser test uses only generated data.

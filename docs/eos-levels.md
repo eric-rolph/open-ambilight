@@ -9,6 +9,17 @@ Use a CSV exported by Eos to review a submaster, preset or fully recorded cue. R
 3. Verify channel identities against the [patch](desk-exchange.md). A zero is a recorded intensity. Missing channels supply no instruction. Changing a submaster's recorded values does not model its physical fader, priorities or merge rules.
 4. Save edits to a separate copy. Reopen the copy to check the exact target and intensity values. Verify related presets, effects and downstream cue states offline. Eos [tracking can propagate changes](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/04_System_Basics/Important_Concepts.htm).
 
+## Compare the show and edit a copy
+
+[Open the Nightfall exercise](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=exchange&view=levels&at=61), or choose **File exchange → Consoles → Practice levels**. The three practice looks are original CSV exercises generated from the current rig's positions and groups. Keep these exercises in Studio.
+
+- Compare **Center pool**, **Wing silhouettes** and **Broken skyline** against a cue. The two plots sample the brightest pixel at direct cue entry with group and master levels applied. They exclude live audio, fades and optics.
+- Verify the channel list. Studio uses numeric MVR fixture IDs if present and otherwise uses fixture order. Duplicated identities stop transfer. Supplied footprint mismatches, protected moves, individual cell overrides and incomplete intensity mappings appear under **Needs review**. **Layer** indicates procedural intensity, which is different from an explicit zero. Disabled fixtures stay disabled.
+- Select individual channels or filter by group. The header checkbox changes all matches across pages. **Use tracked values** copies the selected recorded Studio intensities into the draft, skipping procedural layers. **Scale** applies after individual changes. Use 100% to return the exact recorded values.
+- **Save edited CSV** writes the selected levels into one source look, leaving the other rows intact. **Apply to cue** holds a cue with editable moves and restores the previous tracking at the next cue when needed. The cue-only behavior belongs to Studio. Eos may track changes forward.
+- **Edit in Assistant** opens an editable local draft such as `cue 12 levels 1-5=65 6=25.1234`. The numbers here are Studio fixture ordinals. No CSV labels or notes enter these commands. Drafts exceeding the 24-step limit require a smaller selection. Inspect the draft before applying.
+- **Study all looks** uses the source CSV to open a [separate rehearsal show](eos-study.md). Save any edits and reopen the revised CSV first to study your changes.
+
 ## Scope
 
 Each editable target must have one matching parent and one literal intensity per recorded channel. The current reader expects the 18-column levels schema with reference, timing, mark, track and effect columns. Columns may be reordered. Percentages range from 0 to 100, with up to four decimal places. The reader accepts sparse subs and presets. A cue requires a unique intensity for every channel in the exported patch. Include every channel even if its level is zero. The file cannot establish whether the exported patch covers the entire venue.
