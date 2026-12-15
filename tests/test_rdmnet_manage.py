@@ -203,6 +203,9 @@ class RptMessages(unittest.TestCase):
 
 class TcpLoopback(unittest.TestCase):
     def test_pinned_gateway_label_roundtrip(self):
+        self.enterContext(
+            patch.object(Path, "home", return_value=Path(self.enterContext(tempfile.TemporaryDirectory())))
+        )
         label = b"Practice wash"
         writes = []
 
@@ -264,6 +267,8 @@ class TcpLoopback(unittest.TestCase):
             )
             run.result()
             self.assertEqual(result["status"], "verified")
+            with self.assertRaisesRegex(ValueError, "already consumed"):
+                net.manage.consume(proof["confirm"])
             self.assertEqual(result["after"]["label"], "Wash 12")
             self.assertEqual(writes, [b"Wash 12"])
 

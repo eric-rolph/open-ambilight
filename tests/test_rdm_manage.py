@@ -265,8 +265,8 @@ class Offline(unittest.TestCase):
             for token in [
                 None,
                 "false",
-                str(int(time.time()) - 301) + "-" + "0" * 24,
-                str(int(time.time()) + 300) + "-" + "f" * 24,
+                str(int(time.time()) - 301) + "-" + "0" * 16 + "-" + "0" * 24,
+                str(int(time.time()) + 300) + "-" + "f" * 16 + "-" + "f" * 24,
             ]:
                 with self.assertRaises(ValueError):
                     manage.commission(BASE, LOCAL, IP, CTRL, apply=True, confirm=token)
@@ -287,6 +287,8 @@ class Offline(unittest.TestCase):
 
 class Commissioning(unittest.TestCase):
     def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(Path, "home", return_value=self.home))
         self.peer = Peer()
         self.enterContext(patch.object(rig, "exchange", self.peer.exchange))
         self.enterContext(patch.object(socket, "socket"))
@@ -340,10 +342,38 @@ class Commissioning(unittest.TestCase):
             self.peer.start = 1
             self.peer.writes.clear()
             self.peer.failure = failure
-            result = self.commission(confirm=self.commission()["confirm"])
+            token = self.commission()["confirm"]
+            result = self.commission(confirm=token)
             self.assertEqual(result["status"], "unverified")
             self.assertEqual(result["acknowledged"], failure == "stale")
+            self.peer.start = 1
+            with self.assertRaisesRegex(ValueError, "already consumed"):
+                self.commission(confirm=token)
             self.assertEqual(len(self.peer.writes), 1)
+
+    def test_simultaneous_apply_consumes_one_token_once(self):
+        token = self.commission()["confirm"]
+
+        def reserve(_):
+            try:
+                manage.consume(token)
+                return True
+            except ValueError as exc:
+                self.assertIn("already consumed", str(exc))
+                return False
+
+        with ThreadPoolExecutor(4) as pool:
+            self.assertEqual(sum(pool.map(reserve, range(8))), 1)
+        self.assertNotEqual(self.commission()["confirm"], token)
+
+    def test_unavailable_storage_never_sends_set(self):
+        token = self.commission()["confirm"]
+        with (
+            patch.object(manage.os, "fsync", side_effect=OSError("disk full")),
+            self.assertRaisesRegex(ValueError, "storage"),
+        ):
+            self.commission(confirm=token)
+        self.assertFalse(self.peer.writes)
 
     def test_cli_nonzero_exit_and_receipt_when_ack_lost(self):
         self.peer.failure = "lost"
@@ -363,6 +393,9 @@ class Commissioning(unittest.TestCase):
 
 class Loopback(unittest.TestCase):
     def test_private_udp_label_roundtrip(self):
+        self.enterContext(
+            patch.object(Path, "home", return_value=Path(self.enterContext(tempfile.TemporaryDirectory())))
+        )
         peer = Peer()
         plan = {**BASE, "change": {"label": "Stage Right"}}
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as gateway:

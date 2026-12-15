@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import os
 import re
 import secrets
 import socket
@@ -333,12 +334,29 @@ def digest(value):
 
 
 def stamp(token):
-    if not isinstance(token, str) or not re.fullmatch(r"\d{10}-[0-9a-f]{24}", token):
+    if not isinstance(token, str) or not re.fullmatch(r"[0-9]{10}-[0-9a-f]{16}-[0-9a-f]{24}", token):
         raise ValueError("Use the confirmation token from a successful check.")
     issued = int(token[:10])
     if not 0 <= time.time() - issued < VALID_SECONDS:
         raise ValueError("Confirmation expired or invalid. Run check again.")
     return issued
+
+
+def consume(token):
+    """Reserve a single SET attempt in this operator's local profile, even if the ACK is lost."""
+    stamp(token)
+    try:
+        folder = Path.home() / ".open-ambilight" / "rdm-used"
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # Exclusive creation is the decision point across concurrent CLI processes.
+        with (folder / digest(token)).open("xb") as marker:
+            marker.write(b"1")
+            marker.flush()
+            os.fsync(marker.fileno())
+    except FileExistsError as exc:
+        raise ValueError("Confirmation already consumed or storage blocked. Run check again.") from exc
+    except (OSError, RuntimeError) as exc:
+        raise ValueError("Cannot reserve local confirmation storage. No SET attempted.") from exc
 
 
 def commission(plan, local, node, controller, *, apply=False, confirm=None):
@@ -372,7 +390,8 @@ def transact(connection, plan, responder, receipt, apply, confirm):
     issued = stamp(confirm) if apply else int(time.time())
     # Review checksum, not authentication. A different route, responder set,
     # device identity, slot allocation, controller, or draft needs a new check.
-    token = f"{issued}-{digest([issued, receipt, evidence])[:24]}"
+    nonce = confirm.split("-")[1] if apply else secrets.token_hex(8)
+    token = f"{issued}-{nonce}-{digest([issued, nonce, receipt, evidence])[:24]}"
     receipt.update(
         route=evidence["route"],
         responderCount=len(evidence["responders"]),
@@ -387,6 +406,7 @@ def transact(connection, plan, responder, receipt, apply, confirm):
         raise TimeoutError("Insufficient time for SET and readback. No SET attempted.")
     name, desired = next(iter(plan["change"].items()))
     pid = DEVICE_LABEL if name == "label" else DMX_START_ADDRESS
+    consume(token)
     receipt.update(attemptedAt=int(time.time()), acknowledged=False)
     try:
         connection.query(responder, pid, desired)
