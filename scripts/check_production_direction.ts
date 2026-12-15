@@ -8,7 +8,7 @@ import { autoPatch, buildPatch, encodeDmx } from '../src/studio/patch';
 import { applyPersonality } from '../src/studio/personalities';
 import { createShow, fixture } from '../src/studio/presets';
 import { productionBatch } from '../src/studio/productionModel';
-import { opticalInventory, orchestrateOptics } from '../src/studio/productionOptics';
+import { opticalInventory } from '../src/studio/productionOptics';
 import { directProduction, compileProduction } from '../src/studio/productionScore';
 import { touringModes } from '../src/studio/touring';
 import { trackingAt } from '../src/studio/tracking';
@@ -77,6 +77,7 @@ if (process.argv[2] === 'context') {
     plan,
     {
       lighting: true,
+      optics: true,
       pixels: true,
       effects: true,
       projection: false,
@@ -91,11 +92,8 @@ if (process.argv[2] === 'context') {
   const optics = targets.map((i) => batch.choices.get(i)?.optic ?? 'inherit');
   assert.deepEqual(optics, ['inherit', 'fan', 'inherit']);
   assert(draft.show.effects?.every((e) => e.kind === 'fog') ?? true);
-  const replay = orchestrateOptics(
-    { ...show, cues: show.cues.map((c, i) => ({ ...c, arc: draft.show.cues[i].arc })) },
-    optics,
-  );
-  const { cues, fixtures } = validateShow(replay.show);
+  assert.equal(draft.decisions[1].optics?.applied,1);
+  const { cues, fixtures } = validateShow(draft.show);
   const head = fixtures[0];
   const track = trackingAt(cues, cues[1])?.get(head.id);
   assert.match(track?.prism2 ?? '', /^rivale-42:1@index\d+$/);

@@ -167,7 +167,9 @@ export function lensView(f: Fixture) {
 }
 export const pal = (s: Show, d: Proposal, i: number) =>
   arcColors(d.light.palette) ?? s.cues[i].layers.at(-1)!.colors;
-export function cueEditor(s: Show, index: number, rig: Inventory, d: Proposal, m: ArcEvidence, kit: Sim[]) {
+import {inserts} from './productionDirection';
+import type {opticalInventory} from './productionOptics';
+export function cueEditor(s: Show, index: number, rig: Inventory, d: Proposal, m: ArcEvidence, kit: Sim[], lenses:ReturnType<typeof opticalInventory>) {
   const c = s.cues[index],
     l = d.light;
   const select = (key: string, title: string, options: Record<string, string>, v: string, disabled = false) =>
@@ -177,12 +179,15 @@ export function cueEditor(s: Show, index: number, rig: Inventory, d: Proposal, m
     .flatMap((l) => gaps(rig, l).map((g) => l.name + ' · ' + g));
   return `<div class="eq-line"><h3>${pad(index + 1)} · ${esc(c.name)}</h3><small>${clock(c.time, true)}</small></div>
  <p>${esc(sectionOf(c))} · Energy ${m.energy}% · Bass ${m.bass}% · Air ${m.air}%</p>
- <p>${esc(d.reason)}</p>
+
  <fieldset ${c.arc?.locked ? 'disabled' : ''}><label class="eq-check"><input type="checkbox" id="eq-use" ${d.use ? 'checked' : ''}>${c.arc?.locked ? 'Locked in Song arc' : 'Include this cue'}</label>
  <div class="eq-line">${select('palette', 'Palette', arcPalettes, l.palette, !rig.counts.color)}${select('shape', 'Envelope', arcShapes, l.shape)}</div>
  ${(['level', 'motion', 'width'] as const).map((k) => `<label class="eq-range">${k === 'level' ? 'Level' : k === 'width' ? 'Width' : 'Motion'}<input type="range" id="eq-${k}" value="${l[k]}" min="0" max="100" ${(k === 'width' && !rig.counts.zoom) || (k === 'motion' && !rig.counts.pan && !rig.counts.tilt) ? 'disabled' : ''}><output>${l[k]}%</output></label>`).join('')}
  <div class="eq-line">${select('pattern', 'Pixel pattern', { '': 'Keep', ...patterns }, d.pattern ?? '', !d.surface)}${select('effect', 'Virtual effect', { '': 'None', ...Object.fromEntries(kit.map((k) => [k, fxKinds[k]])) }, d.effect ?? '', !kit.length)}</div>
+ <div class="eq-line">${select('optic','Optics', Object.fromEntries(Object.entries(inserts).filter(([k])=>k==='inherit'||lenses[k as keyof typeof lenses]).map(([k,v])=>[k,k==='inherit'?v:v+' · '+lenses[k as keyof typeof lenses]])),d.optic??'inherit',!lenses.clear)}
+ <label id="eq-accent">FX offset (s)<input type="number" id="eq-offset" value="${+(d.peak-c.time).toFixed(4)}" step="any" min="0" max="${Math.max(0,(s.cues[index+1]?.time??s.duration)-c.time-.05)}"></label></div>
+ <small id="eq-optical-note"></small>
  <div id="eq-vector" hidden><div class="eq-line">${select('motif', 'Drawing', { star: 'Star', wave: 'Wave', diamond: 'Diamond' }, d.motif)}${select('formation', 'Formation', { line: 'Line', arc: 'Arc', wings: 'Wings' }, d.formation)}</div><small>Shared by new laser clips. Refine in Laser design after applying.</small></div>
- <small id="eq-accent">FX accent ${clock(d.peak, true)} · ${m.peak === d.peak ? 'Measured attack' : 'Cue boundary'}</small></fieldset>
+ </fieldset>
  ${issues.length ? `<details><summary>${issues.length} existing layer limits</summary>${issues.map((t) => `<p>${esc(t)}</p>`).join('')}</details>` : ''}`;
 }

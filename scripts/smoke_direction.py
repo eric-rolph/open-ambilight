@@ -1,0 +1,123 @@
+"""Exercise the production score on an isolated build. Optional model test uses loopback only."""
+import argparse
+import json
+import threading
+from functools import partial
+from http.server import ThreadingHTTPServer
+
+from playwright.sync_api import sync_playwright, expect
+from studio_assets import StudioAssets
+
+
+class Server(StudioAssets):
+    def log_message(self, *args):
+        pass
+
+    def copyfile(self, a, b):
+        try:
+            super().copyfile(a, b)
+        except ConnectionError:
+            pass
+
+
+def exported(page, selector):
+    with page.expect_download() as event:
+        page.locator(selector).click()
+    return json.loads(event.value.path().read_text(encoding='utf-8-sig'))
+
+
+def run(p, local_model):
+    errors, posts = [], []
+    p.on('pageerror', lambda e: errors.append(str(e)))
+    p.on('request', lambda r: posts.append(r.url) if r.method == 'POST' else None)
+    # No external connections in either mode.
+    p.route('**/*', lambda r: r.continue_() if r.request.url.startswith(
+        ('http://127.0.0.1:5191/', 'http://127.0.0.1:5193/api/direct')) else r.abort())
+    p.set_default_timeout(15000)
+    q = p.locator
+    p.goto('http://127.0.0.1:5191/?show=equipment&tab=score', wait_until='domcontentloaded')
+    cues = q('#eq-graph button')
+    expect(cues).to_have_count(32, timeout=25000)
+    cues.nth(6).click()
+    expect(q('#eq-optical-note')).to_contain_text('120 programmed')
+    expect(q('#eq-story')).to_contain_text('Impact')
+    expect(q('#eq-proposed')).to_have_attribute('aria-pressed', 'true')
+    expect(q('#eq-time')).to_contain_text('00:30')
+    time = q('#eq-time').inner_text()
+    q('#eq-original').click()
+    expect(q('#eq-original')).to_have_attribute('aria-pressed', 'true')
+    q('#eq-proposed').click()
+    expect(q('#eq-time')).to_have_text(time)
+    if local_model:
+        q('#eq-settings summary').click()
+        q('#eq-scope').select_option('family')
+        q('#eq-brief').fill('A warm amber sunrise at each impact. Cue 7 optical halo.')
+        q('#eq-model').click()
+        expect(q('#eq-model')).to_be_enabled(timeout=150000)
+        print(q('#eq-message').inner_text(), q('#eq-source').inner_text(), q('#eq-story').inner_text())
+        expect(q('#eq-story')).to_contain_text('AI')
+        expect(q('#eq-optic')).to_have_value('halo')
+        report = exported(p, '#eq-export')
+        targeted = [c['number'] for c in report['cues'] if c['decision'].get('origin') == 'AI']
+        assert targeted == [7, 12, 23, 28], targeted
+        assert posts == ['http://127.0.0.1:5193/api/direct']
+        print('Local model passed across four related impacts on 400 fixtures.')
+        q('#eq-undo').click()
+        q('#eq-scope').select_option('song')
+        q('#eq-settings summary').click()
+    q('#eq-palette').select_option('jade')
+    q('#eq-level').press('ArrowLeft')
+    expect(q('#eq-pin')).to_be_checked()
+    q('#eq-learn').click()
+    expect(q('#eq-message')).to_contain_text('3 cues updated')
+    cues.nth(11).click()
+    expect(q('#eq-story')).to_contain_text('Learned from cue 7')
+    expect(q('#eq-palette')).to_have_value('jade')
+    q('#eq-settings summary').click()
+    data = exported(p, '#eq-carry')
+    assert data['format'] == 'open-ambilight.direction/1'
+    assert 'fixtures' not in data
+    q('#eq-undo').click()
+    expect(q('#eq-palette')).not_to_have_value('jade')
+
+    def load():
+        q('#eq-file').set_input_files(dict(name='direction.json', mimeType='application/json',
+                                           buffer=json.dumps(data).encode()))
+
+    load()
+    expect(q('#eq-message')).to_contain_text('31 cues loaded')
+    expect(q('#eq-palette')).to_have_value('jade')
+    data['cues'][0]['time'] = 100
+    load()
+    expect(q('#eq-message')).to_contain_text('Check timing')
+    expect(q('#eq-palette')).to_have_value('jade')
+    q('#eq-optics').uncheck()
+    assert all('optics' not in c['decision'] for c in exported(p, '#eq-export')['cues'])
+    if not local_model:
+        assert not posts, posts
+    assert not errors, errors
+    print('A/B time, seeded edits, learned scope, undo, portable file, bad timing and optical isolation passed.')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--local-model', action='store_true',
+                        help='Use the Studio default LM Studio model on this machine.')
+    args = parser.parse_args()
+    with ThreadingHTTPServer(('127.0.0.1', 5191), partial(Server, directory='dist')) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        director = None
+        if args.local_model:
+            import ai_director
+            director = ai_director.serve()
+        try:
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch(channel='chrome', headless=True, args=['--mute-audio'])
+                run(browser.new_page(viewport={'width': 1440, 'height': 960}, service_workers='block'),
+                    args.local_model)
+                browser.close()
+        finally:
+            if director:
+                director.shutdown()
+                director.server_close()
+            server.shutdown()

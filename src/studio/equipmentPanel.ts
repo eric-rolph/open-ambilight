@@ -10,7 +10,12 @@ import { filterRig, fixtureList, unitDetail, instructions, lensView, cueEditor, 
 import { arcFallback, scanArc } from './arcMusic';
 import { measureDemo } from './arcDemo';
 import { NIGHTFALL_LENGTH } from './nightfall';
-import { aiArc, composeArc } from './arcPlan';
+import { productionStory } from './productionStory';
+import { learnDirection } from './productionTaste';
+import { productionPreview } from './productionPreview';
+import { opticalInventory } from './productionOptics';
+import { chapters, scopeNames, treatments, directStory, draftTargets, importDirection, exportDirection, type Scope, type Treatment } from './productionDirection';
+import { aiArc } from './arcPlan';
 import { arcStyles, type ArcStyle } from './arcDesign';
 import type { ArcPalette, ArcShape } from './arcLook';
 import type { PixelKind, PixelPattern } from './pixelLook';
@@ -39,7 +44,7 @@ export function openEquipment(
   index: number,
   selected: string,
   save: (show: Show) => void,
-  track: { buffer?: AudioBuffer; moments?: Moment[]; demo: boolean; bpm: number },
+  track: { recording?: boolean; buffer?: AudioBuffer; moments?: Moment[]; demo: boolean; bpm: number },
   score: boolean,
 ) {
   const rig = inventory(s.fixtures),
@@ -50,6 +55,8 @@ export function openEquipment(
   const pinned = new Set<number>();
   const usable = !!ids.length && !!rig.enabled.length;
   const sim = virtualKit(s);
+  const lenses=opticalInventory(s);
+  const examples=new Map<number,{before:Proposal;after:Proposal}>();
   let chosen = Math.max(
     0,
     s.fixtures.findIndex((f) => f.id === selected),
@@ -62,6 +69,8 @@ export function openEquipment(
       ? 'Live readings + estimates'
       : 'Cue estimates';
   let meters = arcFallback(s, track.moments);
+  let story=productionStory(s,meters);
+  let preview:ReturnType<typeof productionPreview>|undefined;
   let plan: Proposal[] | undefined, compiled: Compiled | undefined;
   const life = new AbortController(),
     signal = life.signal;
@@ -70,6 +79,7 @@ export function openEquipment(
   const kit = () => (['laser', 'fog', 'confetti'] as Sim[]).filter((k) => input(k).checked);
   const surface = () => (val('surface') as PixelKind) || undefined;
   const policy = (): Policies => ({
+    optics: input('optics').checked,
     lighting: input('lighting').checked,
     pixels: input('pixels').checked,
     replacePixels: input('replace').checked,
@@ -94,14 +104,16 @@ export function openEquipment(
    <div id="eq-list"></div></div>
    <div class="eq-card" id="eq-detail"></div></div>
   <div id="eq-score" hidden>
-    <div class="eq-line eq-score-tools"><select id="eq-style" aria-label="Creative direction">${opts(arcStyles, 'festival')}</select><select id="eq-surface" aria-label="Pixel surface">${opts({ ...Object.fromEntries(surfaces.map((k) => [k, k === 'matrix' ? 'Matrix wall' : 'LED strips'])), '': 'No pixel feed' }, surfaces[0] ?? '')}</select>
-     <button id="eq-draft" class="primary">${icon('Sparkles', 15)}Redraft</button><button id="eq-undo" class="box" disabled>Undo redraft</button><span id="eq-source"></span></div>
-    <details id="eq-settings"><summary>Scoring options & AI brief</summary>
-    <div class="eq-line eq-wrap"><strong>Apply to</strong>${check('lighting', 'Unlocked light arcs', true)}${check('pixels', 'Pixel tracks', !!surfaces.length, !surfaces.length)}${check('replace', 'Replace existing pixels', false, !surfaces.length)}${check('effects', 'Virtual FX', true)}${check('vectors', 'Design new vectors', !s.projection, !!s.projection)}</div>
+    <div class="eq-line eq-score-tools"><select id="eq-scope" aria-label="Redraft scope">${opts(scopeNames,'song')}</select><select id="eq-style" aria-label="Creative direction">${opts(arcStyles, 'festival')}</select><select id="eq-treatment" aria-label="Arrangement">${opts(treatments,'build')}</select><select id="eq-surface" aria-label="Pixel surface">${opts({ ...Object.fromEntries(surfaces.map((k) => [k, k === 'matrix' ? 'Matrix wall' : 'LED strips'])), '': 'No pixel feed' }, surfaces[0] ?? '')}</select>
+     <button id="eq-draft" class="primary">${icon('Sparkles', 15)}Redraft</button><button id="eq-learn" title="Use your pinned changes as examples for musically similar cues" class="box" disabled>Learn from edits</button><button id="eq-undo" class="box" disabled>Undo redraft</button><span id="eq-source"></span></div>
+    <details id="eq-settings"><summary>${isLauncher()?'AI brief · ':''}Scoring options & portable direction</summary>
+    <div class="eq-line eq-wrap"><strong>Apply to</strong>${check('lighting', 'Unlocked light arcs', true)}${check('optics', 'Tracked optics', !!lenses.clear,!lenses.clear)}${check('pixels', 'Pixel tracks', !!surfaces.length, !surfaces.length)}${check('replace', 'Replace existing pixels', false, !surfaces.length)}${check('effects', 'Virtual FX', true)}${check('vectors', 'Design new vectors', !s.projection, !!s.projection)}</div>
     <div class="eq-line eq-wrap"><strong>Simulated equipment</strong>${check('laser', 'Laser', sim.includes('laser'))}${check('fog', 'Fog', sim.includes('fog'))}${check('confetti', 'Confetti', sim.includes('confetti'))}<small>Existing FX clips stay in place. No hardware output.</small></div>
     ${isLauncher() ? `<div class="eq-line"><input type="text" id="eq-brief" aria-label="AI direction" maxlength="760" placeholder="Describe the emotional arc and key moments"><button id="eq-model" class="box">Ask configured AI</button></div><small>Uses the current AI connection with cue summaries and equipment counts.</small>` : '<small>Hosted Studio scores locally using musical rules. Open the local launcher for a model-directed brief.</small>'}
+    <div class="eq-line eq-wrap"><button class="box" id="eq-carry">Save direction</button><button class="box" id="eq-load">Load direction</button><input type="file" id="eq-file" accept=".json" hidden><small>Transfer the draft between rigs with matching cue times. Loading respects scope, pins and locks.</small></div>
     </details>
-    <div class="eq-grid"><div class="eq-card eq-select"><div id="eq-graph" aria-label="Energy across the show"></div><div class="eq-line"><strong>Decisions</strong><small id="eq-total"></small><button id="eq-all">All</button><button id="eq-none">None</button></div><div id="eq-cues"></div></div>
+    <div class="eq-grid"><div class="eq-card eq-select"><div id="eq-graph" aria-label="Energy across the show"></div><div class="eq-line"><small id="eq-total"></small><button id="eq-all">All</button><button id="eq-none">None</button></div><div id="eq-cues"></div></div>
+    <div class="eq-card" id="eq-stage"><div id="eq-preview"></div><div id="eq-story"></div></div>
     <div class="eq-card" id="eq-editor"></div></div>
   </div>
   <div class="eq-line eq-foot">${check('match', 'Match preview to patch', !!s.equipmentPreview)}<span id="eq-message" role="status"></span><button id="eq-export" class="box">Review JSON</button><button data-act="close">Cancel</button><button id="eq-save" class="primary">Apply</button></div></div>`,
@@ -119,6 +131,8 @@ export function openEquipment(
     el('rig').hidden = page !== 'rig';
     el('score').hidden = page !== 'score';
     for (const k of ['rig', 'score']) button(k + '-tab').setAttribute('aria-pressed', String(page === k));
+    if(page==='score')preview??=productionPreview(el('preview'),s,track,signal);
+    else preview?.pause();
     if (page === 'score' && !plan && !busy) draft();
     if (page === 'score' && plan) paintCue();
   }
@@ -237,7 +251,8 @@ export function openEquipment(
       ];
       const n = fixtures.filter((f, i) => f !== s.fixtures[i]).length;
       const conflicts = compiled.show.projection ? projectionConflicts(compiled.show.projection).length : 0;
-      const changed = counts.some(Boolean) || n || p.match !== !!s.equipmentPreview;
+      const moved=changes.reduce((sum,c)=>sum+(c.optics?.applied??0),0);
+      const changed = moved || counts.some(Boolean) || n || p.match !== !!s.equipmentPreview;
       button('save').disabled = busy || !changed || !!el('detail').querySelector('.eq-prisms input:invalid');
       button('export').disabled = busy;
       button('save').textContent = plan ? 'Apply draft' : 'Apply';
@@ -249,7 +264,7 @@ export function openEquipment(
           : conflicts
             ? conflicts + ' projected overlaps · Specialist review required'
             : plan
-              ? summary + (n ? ' · ' + n + ' fittings' : '')
+              ? summary + (moved?' · '+moved+' optical moves':'') + (n ? ' · ' + n + ' fittings' : '')
               : n
                 ? n + ' optical changes'
                 : 'Unmapped controls are preview only.',
@@ -259,7 +274,43 @@ export function openEquipment(
       fail(e);
     }
   }
+  function learnStatus(){
+    const count=[...examples.keys()].filter(i=>plan?.[i].use&&pinned.has(i)).length;
+    button('learn').disabled=busy||!count;
+    button('learn').textContent='Learn from edits'+(count?' · '+count:'');
+  }
+  function explain(){
+    if(!plan||page!=='score') return;
+    const d=plan[index], b=story[index], c=s.cues[index], row=compiled?.decisions[index];
+    const a=b.anchor;
+    const previousLevel=compiled?.show.cues[index-1]?.arc?.level??100;
+    const delta=(compiled?.show.cues[index]?.arc?.level??100)-previousLevel;
+    const current=compiled?.show.cues[index];
+    const status=c.arc?.locked?'Locked':!d.use?'Original':d.origin??'Score';
+    const selected=story.flatMap((v,i)=>v.role==='impact'?[i]:[]);
+    const suggested=selected.filter(i=>i>index)[0]??selected[0];
+    const reason=status==='Original'||status==='Locked'?'Original programming retained.':d.reason;
+    el('story').innerHTML=`<div class="eq-line eq-wrap"><strong>${chapters[b.role]}</strong><span>${status}</span>
+    ${index && current?`<small>${delta>0?'+':''}${delta} level points</small>`:''}
+    ${a===undefined?'':`<button data-eq-cue="${a}">Theme · ${pad(a+1)}</button>`}
+    ${suggested!==undefined&&suggested!==index?`<button data-eq-cue="${suggested}">Next impact · ${pad(suggested+1)}</button>`:''}</div>
+    <p>${esc(reason)}</p>
+    ${d.adaptation?`<small class="warn">${esc(d.adaptation)}</small>`:''}
+    ${c.videoCall?`<small>Video call · ${esc(c.videoCall.deck)} / ${esc(c.videoCall.label)} · Review only</small>`:''}`;
+    const label=el('optical-note');
+    if(label){
+      const notes=[row?.optics?.detail??(!lenses.clear?'No verified wheel slots on this rig.':!policy().optics?'Optical scoring disabled.':''),
+        !policy().lighting?'Light arcs disabled.':'',
+        row?.note.trim(), d.effect && !policy().effects?'Virtual FX disabled.':'',
+        d.pattern && !policy().pixels?'Pixel scoring disabled.':''].filter(Boolean);
+      label.textContent=notes.join(' · ');
+      label.hidden=!notes.length;
+    }
+    preview?.update(compiled?.show,index,meters[index],d.peak);
+    learnStatus();
+  }
   function paintList(scroll = false) {
+    explain();
     if (!plan) return;
     const host = el('cues'),
       top = host.scrollTop;
@@ -269,7 +320,7 @@ export function openEquipment(
           change = compiled?.decisions[i];
         const colors = pal(s, d, i);
         return `<button data-eq-cue="${i}" aria-pressed="${index === i}" class="${d.use ? '' : 'muted'}">
-      <b>${pad(i + 1)}</b><span>${esc(c.name)}<small>${clock(c.time, true)} · ${esc(change?.note || d.light.shape)}${pinned.has(i) ? ' · Pinned' : ''}</small></span>
+      <b>${pad(i + 1)}</b><span>${esc(c.name)}<small>${clock(c.time, true)} · ${esc(change?.note || chapters[story[i].role])}${pinned.has(i) ? ' · Pinned' : ''}</small></span>
       <span>${change?.effect ? esc(change.effect) : ''}${change?.pixels ? ' ▦' : ''}</span>
       <span class="eq-swatch">${colors.map((color) => `<i style="background:${esc(color)}"></i>`).join('')}</span>
       <b>${d.use ? d.light.level + '%' : '–'}</b></button>`;
@@ -289,7 +340,7 @@ export function openEquipment(
     if (!plan) return;
     const d = plan[index];
     const editor = el('editor');
-    editor.innerHTML = cueEditor(s, index, rig, d, meters[index], kit());
+    editor.innerHTML = cueEditor(s, index, rig, d, meters[index], kit(),lenses);
     const vector = () => {
       el('vector').hidden =
         !!s.projection ||
@@ -306,11 +357,15 @@ export function openEquipment(
       );
       input('pin').onchange = () => {
         if (input('pin').checked) pinned.add(index);
-        else pinned.delete(index);
+        else {pinned.delete(index);examples.delete(index)}
+        learnStatus();
         paintList();
       };
     }
     const protect = () => {
+      if(!examples.has(index))examples.set(index,{before:structuredClone(d),after:d});
+      else examples.get(index)!.after=d;
+      d.origin='Edited';
       pinned.add(index);
       if (input('pin')) input('pin').checked = true;
     };
@@ -331,11 +386,24 @@ export function openEquipment(
       d.pattern = (val('pattern') as PixelPattern) || undefined;
       d.formation = val('formation') as Proposal['formation'];
       d.motif = val('motif') as Proposal['motif'];
+      d.optic=val('optic') as Proposal['optic'];
       review();
       vector();
       paintList();
     };
-    for (const key of ['use', 'palette', 'shape', 'effect', 'pattern', 'motif', 'formation'])
+    input('offset').onchange=()=>{
+      const offset=input('offset');
+      if(!offset.validity.valid||!Number.isFinite(offset.valueAsNumber)){
+        offset.value=String(+(d.peak-s.cues[index].time).toFixed(4));
+        message('Choose a time inside this cue.',true);
+        return;
+      }
+      protect();
+      d.peak=s.cues[index].time+offset.valueAsNumber;
+      review();
+      paintList();
+    };
+    for (const key of ['optic','use', 'palette', 'shape', 'effect', 'pattern', 'motif', 'formation'])
       input(key).onchange = edit;
     paintList(scroll);
   }
@@ -346,11 +414,50 @@ export function openEquipment(
       paintCue(true);
     }
   };
-  el('cues').onclick = el('graph').onclick = pick;
+  el('story').onclick = el('cues').onclick = el('graph').onclick = pick;
+  const targets=()=>draftTargets(s,story,pinned,plan,val('scope') as Scope,index);
   let previous: Proposal[] | undefined;
+  function propose(rows:Proposal[]){
+    previous=plan;
+    plan=rows;
+    button('undo').disabled=!previous;
+    review();
+    paintCue(true);
+  }
+  button('learn').onclick=()=>{
+    if(!plan||busy)return;
+    try{
+      const sources = new Map([...examples].filter(([i])=>plan?.[i].use&&pinned.has(i)));
+      const result=learnDirection(sources,plan,story,meters,targets(),s);
+      if(!result.changed)throw Error('No close matches in scope. Edit a color, level, movement, pattern or optic and try Whole song.');
+      propose(result.rows);
+      message('Learned from your edits · '+result.changed+' cues updated. Review the draft before applying.');
+    }catch(e){fail(e)}
+  };
+  button('carry').onclick=()=>{
+    if(plan)download('Creative direction.json',JSON.stringify(exportDirection(s,plan),null,2));
+  };
+  button('load').onclick=()=>input('file').click();
+  input('file').onchange=async()=>{
+    const file=input('file').files?.[0];
+    input('file').value='';
+    if(!file||!plan||busy)return;
+    setBusy(true);
+    try{
+      if(file.size>2_000_000)throw Error('Choose a direction file under 2 MB.');
+      const text=await file.text();
+      if(signal.aborted)return;
+      const rows=importDirection(text,s,plan,targets(),surface(),kit());
+      const loaded=rows.filter((r,i)=>r!==plan?.[i]);
+      setBusy(false);
+      propose(rows);
+      message(loaded.length+' cues loaded · '+loaded.filter(r=>r.adaptation).length+' adapted to this rig');
+    }catch(e){if(!signal.aborted){setBusy(false);fail(e)}}
+  };
   button('undo').onclick = () => {
     if (!previous) return;
-    plan = previous;
+    plan = previous.map((row,i)=>pinned.has(i)&&plan?.[i]?plan[i]:row);
+    el('source').textContent=source;
     previous = undefined;
     button('undo').disabled = true;
     review();
@@ -358,11 +465,13 @@ export function openEquipment(
   };
   function setBusy(on: boolean) {
     busy = on;
-    for (const id of ['draft', 'all', 'none']) button(id).disabled = on || !usable;
+    for (const id of ['draft', 'all', 'none','load','carry']) button(id).disabled = on || !usable;
     if (button('model')) button('model').disabled = on || !usable;
     button('undo').disabled = on || !previous;
     input('surface').disabled = on;
-    input('style').disabled = on;
+    input('style').disabled = input('scope').disabled = input('treatment').disabled = on;
+    el('cues').inert=el('graph').inert=el('story').inert=on;
+    learnStatus();
     el('settings').inert = on;
     el('editor').inert = on;
     el('source').textContent = source;
@@ -374,17 +483,27 @@ export function openEquipment(
       return;
     }
     try {
-      const target = ids.filter((i) => !pinned.has(i) && (!plan || plan[i].use));
+      const target = targets();
       if (!target.length) throw Error('Include at least one unpinned row to redraft.');
-      const scored = model ?? composeArc(s, meters, target, style());
-      previous = plan;
-      plan = directProduction(s, meters, scored, surface(), kit());
-      if (choices) for (const [i, choice] of choices) Object.assign(plan[i], choice);
-      if (previous) for (const [i, old] of previous.entries()) if (pinned.has(i) || !old.use) plan[i] = old;
-      button('undo').disabled = !previous;
-      if (!model) el('source').textContent = source;
-      review();
-      paintCue(true);
+      if(model && choices && plan){
+        const scored=directProduction(s,meters,model,surface(),kit());
+        const rows=plan.slice(),p=policy();
+        for(const i of target){
+          const choice=choices.get(i);
+          if(!choice)throw Error('Incomplete model response. The draft is unchanged.');
+          const d={...scored[i],...choice,origin:'AI' as const};
+          const keep=plan[i];
+          if(!p.lighting)d.light=keep.light;
+          if(!p.pixels)d.pattern=keep.pattern;
+          if(!p.optics)d.optic=keep.optic;
+          if(!p.effects)Object.assign(d,{effect:keep.effect,motif:keep.motif,formation:keep.formation,peak:keep.peak});
+          rows[i]=d;
+        }
+        propose(rows);
+      } else{
+        el('source').textContent=source;
+        propose(directStory(s,meters,story,target,style(),val('treatment') as Treatment,surface(),kit(),lenses,plan));
+      }
     } catch (e) {
       fail(e);
     }
@@ -409,6 +528,7 @@ export function openEquipment(
   };
   for (const k of [
     'lighting',
+    'optics',
     'pixels',
     'replace',
     'effects',
@@ -438,10 +558,12 @@ export function openEquipment(
           rig,
           current.pixels ? surface() : undefined,
           current.effects ? kit() : [],
+          {story,optics:current.optics?lenses:{}}
         );
-        const target = ids.filter((i) => !pinned.has(i) && (plan?.[i].use ?? true));
+        const target = targets();
+        const context=plan?{...s,cues:s.cues.map((c,i)=>plan?.[i]?.use&&!c.arc?.locked?{...c,arc:plan[i].light}:c)}:s;
         const result = await aiArc(
-          s,
+          context,
           meters,
           target,
           style(),
@@ -468,7 +590,7 @@ export function openEquipment(
     };
   button('export').onclick = () => {
     if (compiled)
-      download('Production review.json', JSON.stringify(productionReview(compiled, meters, source), null, 2));
+      download('Production review.json', JSON.stringify({...productionReview(compiled, meters, source), story, scoring:policy(), adaptations:plan?.flatMap((d,i)=>d.adaptation?[{cue:i+1,reason:d.adaptation}]:[])}, null, 2));
   };
   button('save').onclick = () => {
     if (!compiled || busy) return;
@@ -492,6 +614,7 @@ export function openEquipment(
       .then((rows) => {
         if (signal.aborted) return;
         meters = rows;
+        story=productionStory(s,meters);
         source = 'Measured audio';
         setBusy(false);
         renderPage();

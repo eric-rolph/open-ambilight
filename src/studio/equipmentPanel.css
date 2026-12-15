@@ -375,6 +375,49 @@ dialog.equipment-panel {
   & #eq-message.warn {
     color: #ffd08f;
   }
+  &:has(#eq-score:not([hidden])) {
+    width: min(1430px,97vw);
+    max-width:97vw;
+  }
+  & #eq #eq-score .eq-grid {
+    gap:10px;
+    grid-template-columns:minmax(255px, .91fr) minmax(0,1.72fr) minmax(306px, 1fr);
+  }
+  & #eq-score .eq-card { height:clamp(485px,calc(94dvh - 280px),690px); }
+  & #eq .eq-score-tools select {min-width:110px}
+  & #eq-score #eq-source {max-width:275px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  & #eq-score #eq-cues button {gap:6px;padding-inline:11px;}
+  & #eq-score .eq-swatch i {width:10px;height:23px;}
+  & #eq-cues button span small {overflow:hidden;text-overflow:ellipsis}
+  & #eq-score #eq-stage {padding:0;gap:0;background:#10141e;}
+  & #eq-preview {display:grid;grid-template-columns:minmax(0,1fr);}
+  & .eq-ab, & .eq-transport {padding:10px 14px;gap:6px;background:#161b26;}
+  & .eq-screen {background:#06080e;isolation:isolate;position:relative;}
+  & .eq-screen canvas {height:auto;position:static;max-width:100%;pointer-events:none;}
+  & #eq-source-note {margin-left:auto;text-align:right;}
+  & #eq-preview #eq-scrub {width:20px;accent-color:var(--mint);}
+  & #eq-preview output {min-width:64px;white-space:nowrap;margin-inline:3px;font-family:ui-monospace,monospace;color:var(--mint);}
+  & #eq-story {padding:14px 16px;display:grid;gap:7px;overflow-wrap:anywhere;}
+  & #eq-story .eq-line {gap:7px;}
+  & #eq-story strong {font-size:16px;color:#f1f2ff;}
+  & #eq-story span {font-size:11px;color:var(--mint);margin-right:auto;}
+  & #eq-story p {font-size:13px;line-height:1.55;color:#c8d1e5;}
+  & #eq-story button {color:var(--ink);padding-inline:7px;background:#25253c;}
+  & #eq-story small.warn {color:#ffd08f;}
+  & #eq-editor {gap:9px;}
+  & #eq-optical-note {color:var(--mint);}
+  & #eq-editor fieldset {gap:9px;}
+  & #eq-editor .eq-check {color:#e0e5f6;}
+  & #eq-editor > .eq-check {border-top:1px solid var(--edge);padding-top:12px;}
+  @media(min-width:891px) and (max-width:1110px){
+    & #eq #eq-score .eq-grid {grid-template-columns:minmax(245px,.78fr) minmax(0,1fr) minmax(270px,.87fr);}
+    & #eq #eq-score .eq-line{gap:5px}
+    & #eq #eq-score .eq-card:not(.eq-select,#eq-stage){padding:11px;}
+    & #eq-cues button span:nth-child(3){display:none;}
+    & #eq-preview .eq-ab {flex-wrap:wrap;}
+    & #eq-preview .eq-line {padding-inline:8px;}
+    & #eq-score #eq-cues button {gap:4px;}
+  }
   @media (max-width: 890px) {
     & section {
       padding: 10px 10px 0;
@@ -386,6 +429,8 @@ dialog.equipment-panel {
     & .eq-card.eq-select {
       height: 285px;
     }
+    & #eq #eq-score .eq-card.eq-select {height:285px;}
+    & #eq #eq-score #eq-stage {padding:0;}
     & #eq .eq-card:not(.eq-select) {
       height: auto;
       overflow: visible;
@@ -404,6 +449,11 @@ dialog.equipment-panel {
     }
   }
   @media (max-width: 520px) {
+    & #eq .eq-ab {flex-wrap:wrap;}
+    & #eq .eq-score-tools {display:grid;grid-template-columns:1fr 1fr;}
+    & #eq .eq-score-tools > * {width:100%;min-width:0;}
+    & #eq #eq-source {text-align:right;}
+    & #eq .eq-transport {padding:8px;gap:3px;}
     & #eq-top nav {
       width: 100%;
       gap: 4px;

@@ -7,11 +7,15 @@ import { type Inventory, inventory, gaps } from './equipment';
 import { type EffectClip, makeFx } from './fx';
 import { proposeProjection, projectionReview, type Formation, type Motif } from './projection';
 import { guardProtectedTracking } from './trackingCommands';
+import { orchestrateOptics, type OpticalIntent } from './productionOptics';
 import { buildPatch } from './patch';
 
 export type Sim = 'laser' | 'fog' | 'confetti';
 export type Proposal = {
   use: boolean;
+  origin?: 'Score' | 'AI' | 'Edited' | 'Imported' | 'Learned';
+  optic?: OpticalIntent;
+  adaptation?: string;
   light: ArcLook;
   surface?: PixelKind;
   pattern?: PixelPattern;
@@ -104,6 +108,7 @@ export function directProduction(
 
 export type Policies = {
   lighting: boolean;
+  optics?: boolean;
   pixels: boolean;
   replacePixels: boolean;
   effects: boolean;
@@ -112,7 +117,7 @@ export type Policies = {
 };
 export type Compiled = {
   show: Show;
-  decisions: { light: boolean; pixels: boolean; effect?: Sim; note: string }[];
+  decisions: { light: boolean; pixels: boolean; effect?: Sim; note: string; origin?:Proposal['origin']; intent?:OpticalIntent; optics?: ReturnType<typeof orchestrateOptics>['rows'][number] }[];
 };
 export function compileProduction(
   s: Show,
@@ -130,6 +135,8 @@ export function compileProduction(
   const cues = s.cues.map((c, i) => {
     const d = plan[i];
     const result: Compiled['decisions'][number] = { light: false, pixels: false, note: '' };
+    if (d.origin) result.origin = d.origin;
+    if (d.optic) result.intent = d.optic;
     decisions.push(result);
     if (c.arc?.locked || !d.use) {
       result.note = c.arc?.locked ? 'Locked' : 'Skipped';
@@ -196,6 +203,12 @@ export function compileProduction(
     show.projection = proposeProjection(show, vector.formation, vector.motif, ids[0].count);
     show.projection.clipIds = ids.map((e) => e.id);
   }
+  if(policy.optics && plan.some(d=>d.use && d.optic && d.optic!=='inherit')){
+    const excluded=new Set(plan.flatMap((d,i)=>!d.use||s.cues[i].arc?.locked?[i]:[]));
+    const optical=orchestrateOptics(show,plan.map(d=>d.optic??'inherit'),excluded);
+    show.cues=optical.show.cues;
+    optical.rows.forEach((row,i)=>{if(!excluded.has(i)&&plan[i].optic && plan[i].optic!=='inherit') decisions[i].optics=row});
+  }
   guardProtectedTracking(s, show);
   return { show: validateShow(show), decisions };
 }
@@ -226,6 +239,7 @@ export function productionReview(p: Compiled, meters: ArcEvidence[], source: str
       reading: meters[i],
       decision: p.decisions[i],
       arc: c.arc,
+      videoCall: c.videoCall,
       pixels: pixelLooks(c),
       gaps: c.layers.filter((l) => l.enabled).flatMap((l) => gaps(rig, l).map((g) => l.name + ' · ' + g)),
     })),

@@ -2503,7 +2503,7 @@ function editProduction(
     return import('./equipmentPanel').then(({openEquipment})=>{
       check();
       openEquipment(base, source?cueAt(base.cues,at):current, selected, next=>apply(next), {
-        buffer:audio.fileBuffer, moments:source?.map?.moments??(audio.recordingHash===recordingHash?recordingMap().moments:undefined),
+        buffer:audio.fileBuffer, recording:audio.recordingHash === recordingHash, moments:source?.map?.moments??(audio.recordingHash===recordingHash?recordingMap().moments:undefined),
         demo: audio.source==='demo'&&!audio.silentClock,
         bpm:audio.manualTempo&&audio.bpm?audio.bpm:base.bpm,
       }, paletteIndex===1);
