@@ -35,7 +35,7 @@ describe('Matched stationary wheel preview', () => {
         positions++;
       }
     }
-    expect(positions).toBe(120);
+    expect(positions).toBe(128);
   });
 
   it('prepares patched values once and never infers glass from another mode or an invalid map', () => {

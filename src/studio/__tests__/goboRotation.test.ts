@@ -179,7 +179,8 @@ describe('Factory optical drives', () => {
     const preview = (time: number) => matchedPose(f, pose, equipment(f), time).rotation!;
     expect(preview(1) - preview(0)).toBeCloseTo(-Math.PI);
     expect(trackingIssue(f, 'fixedGobo', value)).toBeTruthy();
-    expect(trackingIssue(rig('vl3600-54').fixtures[0], 'indexedGobo', 'vl3600-54:1@forward50')).toBeTruthy();
+    expect(trackingIssue(rig('vl3600-54').fixtures[0], 'indexedGobo', 'vl3600-54:1@forward50')).toBeUndefined();
+    expect(trackingIssue(f, 'indexedGobo', 'lucius-43:1@stepforward50')).toBeTruthy();
   });
 
   it('does not treat unexpected fixture properties as stored wheel instructions', () => {

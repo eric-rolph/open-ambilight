@@ -109,7 +109,11 @@ it('prepares all 400 tour fixtures with routed spans and only applicable verific
     'sACN 255 239.255.0.255 multicast from 192.0.2.10 priority 120 sync 63999',
   );
   expect(rows[7].Destinations).toContain('sACN 256 239.255.1.0');
-  expect(rows[96]).toMatchObject({ Manufacturer: 'Vari-Lite', 'Gobo rotation': 'N/A', Framing: '' });
+  expect(rows[96]).toMatchObject({
+    Manufacturer: 'Vari-Lite', 'Gobo rotation': '', 'Second gobo selection and rotation': '',
+    'Circular prism and rotation': '', 'Linear prism and rotation': '',
+    'Prism macros and blackout': 'N/A', Framing: '',
+  });
   expect(rows[192]).toMatchObject({
     'Cell order': '',
     Cells: '64',

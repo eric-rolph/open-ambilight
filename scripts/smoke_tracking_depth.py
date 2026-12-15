@@ -226,6 +226,47 @@ def rehearse(page, base):
     print('Tracking depth passed. Bounds, draft, restore, block, release, clear, undo, export, reload and mobile layouts.')
 
 
+def rehearse_vl(page, base):
+    """Exercise all selector banks on the first Vari-Lite in the touring rig."""
+    q = page.locator
+    page.goto(base.rstrip('/') + '/?show=nightfall&mix=redrocks&panel=tracking&cue=3',
+              wait_until='domcontentloaded')
+    expect(q('#tk-title')).to_contain_text('Q03', timeout=20000)
+    q('#tk-find').fill('97')
+    expect(q('#tk-hardware')).to_contain_text('VL3600')
+    q('[data-t-bank=wheels]').click()
+    q('#tk-rotating').select_option('2')
+    expect(q('[data-t-attr=secondGobo]')).to_contain_text('VLFX')
+    slot = q('[data-t-slot="vl3600-54:3"]')
+    slot.click()
+    expect(q('#tk-direction')).to_have_value('home')
+    expect(q('#tk-rate')).to_be_disabled()
+    expect(slot).to_contain_text('DMX 68')
+    q('#tk-direction').select_option('forward')
+    expect(slot).to_contain_text('DMX 148')
+    q('#tk-direction').select_option('stepreverse')
+    q('#tk-rate').fill('38')
+    expect(slot).to_contain_text('DMX 228')
+    expect(q('#tk-impact')).to_contain_text('Step Reverse 38%')
+    q('#tk-stage').click()
+    q('[data-t-bank=prisms]').click()
+    q('[data-t-attr=prism1]').click()
+    q('[data-t-slot="vl3600-54:1"]').click()
+    q('#tk-direction').select_option('index')
+    q('#tk-rate').fill('0')
+    expect(q('#tk-impact')).to_contain_text('Index 0%')
+    for width in (320, 390, 1440):
+        page.set_viewport_size({'width': width, 'height': 920})
+        for selector in ('#dialog', '#tk-wheel', '#tk-spin', '#tk-editor'):
+            assert q(selector).evaluate('e=>e.scrollWidth <= e.clientWidth+1'), (width, selector)
+    q('#tk-save').click()
+    show = download(page)
+    row = show['cues'][2]['tracking'][show['fixtures'][96]['id']]
+    assert row['prism1']['value'] == 'vl3600-54:1@index0', row
+    assert row['secondGobo']['value'] == 'vl3600-54:3@stepreverse38', row
+    print('VL3600 passed. Selector banks, VLFX, prism index zero, saved cues and mobile layouts.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('base', nargs='?', default='http://127.0.0.1:5293/')
@@ -256,6 +297,7 @@ def main():
             page = context.new_page()
             page.on('pageerror', lambda e: errors.append(e.stack))
             rehearse(page, base)
+            rehearse_vl(page, base)
             assert not errors and not writes, (errors, writes)
         finally:
             browser.close()

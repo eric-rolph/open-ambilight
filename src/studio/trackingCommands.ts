@@ -2,7 +2,8 @@ import type { Cue, Show } from './model';
 import type { Executor } from './executors';
 import { equipment } from './equipment';
 import { isNative, nativeMap } from './nativeFrame';
-import { isWheel, isPrism, goboSlots, goboWheels, rotates } from './goboSlots';
+import { isWheel, isPrism, goboSlots, goboWheels, driveWidth } from './goboSlots';
+import { isVl, vlNames } from './vlOptics';
 import {
   attributeLabel,
   cellAttribute,
@@ -58,11 +59,11 @@ export function trackingCommand(show: Show, line: string, current: number, selec
   if (isWheel(attr)) {
     if (match[5] !== undefined) {
       const slots = goboSlots(fixture, attr);
-      const position = /^(0|[1-9]\d?|macro(?:[1-9]|1[0-6]))(@(index|forward|reverse)\d{1,3})?$/.exec(match[5]);
+      const position = /^(0|[1-9]\d?|macro(?:[1-9]|1[0-6]))(@(index|(?:step)?(?:forward|reverse))\d{1,3})?$/.exec(match[5]);
       const slot = position && slots.find(s => s.value.endsWith(':' + position[1]));
       if (!position || !slot)
         throw Error('Choose a documented ' + attributeLabel(attr).toLowerCase() + ' slot on this fixture.');
-      const atHome = attr !== 'fixedGobo' && +position[1] && rotates(fixture.personality?.catalog)
+      const atHome = +position[1] && driveWidth(fixture.personality!, attr) && !isVl(fixture.personality?.catalog)
         && position[2] === '@index0';
       value = slot.value + (atHome ? '' : (position[2] ?? ''));
     }
@@ -84,7 +85,7 @@ export function trackingCommand(show: Show, line: string, current: number, selec
       ' · Fixture ' +
       (fixtureIndex + 1) +
       ' · ' +
-      attributeLabel(attr) +
+      (isWheel(attr) && isVl(fixture.personality?.catalog) ? vlNames[attr] : attributeLabel(attr)) +
       ' · ' +
       describeMove(move, attr) +
       (attr === 'gobo'
@@ -107,11 +108,13 @@ export function trackingContext(show: Show, index: number, fixture: number) {
   if (!trackingIssue(f, 'gobo')) allowed.push('gobo preview only');
   if (nativeMap(f.personality))
     allowed.push('Native blade1a, blade1b through blade4b 0% to 100%, moduleturn -100% to 100%. Fixture order only. Never infer projected orientation.');
+  if (isVl(f.personality?.catalog) && goboSlots(f, 'secondGobo').length)
+    allowed.push('VL3600 indexedgobo = Gobo 2, secondgobo = VLFX animation, prism1 = triangular, prism2 = flat. Nonzero rotating slots also accept @stepforward1–100 or @stepreverse1–100 for Mega Stepping. A bare slot uses midpoint index.');
   for (const wheel of goboWheels) {
     const slots = goboSlots(f, wheel);
     if (slots.length) allowed.push(wheel.toLowerCase() + ' physical slots 0 to ' + (isPrism(wheel) ? 1 : slots.length - 1));
     if (slots.some(s => s.value.endsWith(':macro1'))) allowed.push('prism1 macro1 through macro16 only on explicit request, no spin');
-    if (slots.length && wheel !== 'fixedGobo' && rotates(f.personality?.catalog))
+    if (slots.length && driveWidth(f.personality!, wheel))
       allowed.push('Nonzero ' + wheel.toLowerCase() + ' slot may append @index0–100, @forward1–100 or @reverse1–100 (percent), e.g. ' + wheel.toLowerCase() + ' 1@forward25');
   }
   const cells = equipment(f).cells;

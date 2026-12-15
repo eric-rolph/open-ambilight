@@ -45,7 +45,7 @@ const options: Record<string, Record<number, string>> = {
 export const vl3600Chart = {
   url: 'https://vari-lite.s3.eu-west-1.amazonaws.com/graphics/technical/documents/vl3600-profile-ip-dmx.pdf',
   manual: 'https://vari-lite.s3.eu-west-1.amazonaws.com/manuals/vl3600-profile-ip-series-users.pdf',
-  note: 'Match the VL3600 Profile IP channel count. Extended 54 ch is the factory default. Verify 540° pan, 270° tilt and zoom direction. The 5.5–50° zoom scale is approximate. Wheel choices are stationary.',
+  note: 'Match the VL3600 Profile IP channel count. Extended 54 ch is the factory default. Verify 540° pan, 270° tilt and zoom direction. The 5.5–50° zoom scale is approximate. Program Gobo 2, VLFX and dual prism motion in Tracking.',
   beam: [5.5, 50] as const,
   open: (n: number) => (n >= 0 && n <= 5) || (n >= 126 && n <= 130) || (n >= 246 && n <= 250),
   options,

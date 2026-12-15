@@ -44,14 +44,14 @@ describe('Optical orchestration', () => {
       fixture('moving_head', 'floor'),
       { ...head('muted'), enabled: false },
     );
-    expect(opticalInventory(s)).toEqual({ enabled: 5, texture: 3, fan: 2, halo: 2, clear: 3 });
+    expect(opticalInventory(s)).toEqual({ enabled: 5, texture: 3, fan: 3, halo: 3, clear: 3 });
     const before = structuredClone(s);
     const draft = orchestrateOptics(s, ['texture', 'fan', 'halo', 'inherit']);
     expect(s).toEqual(before);
     expect(draft.rows.map((r) => [r.applied, r.kept, r.unavailable])).toEqual([
       [3, 0, 2],
-      [2, 0, 3],
-      [2, 0, 3],
+      [3, 0, 2],
+      [3, 0, 2],
       [0, 0, 0],
     ]);
     const { cues } = validateShow(JSON.parse(JSON.stringify(draft.show)));
@@ -63,7 +63,7 @@ describe('Optical orchestration', () => {
     expect(trackingAt(cues, cues[2])?.get('a')).toEqual({ prism1: 'rivale-42:1@reverse20' });
     expect(trackingAt(cues, cues[3])).toBeUndefined();
     s.fixtures[0].personality!.channels[27].name = 'wrong channel';
-    expect(opticalInventory(s).fan).toBe(1);
+    expect(opticalInventory(s).fan).toBe(2);
   });
 
   it('spreads split angles by position and mirrors spins according to arc motion', () => {
@@ -219,11 +219,11 @@ describe('Optical orchestration', () => {
   it('compiles all 32 Nightfall cues for both factory footprints with room for export', () => {
     const tour = productionNightfall(false, 'redrocks');
     const intents = tour.cues.map((_, i) => (['halo', 'fan', 'texture', 'inherit'] as const)[i % 4]);
-    expect(opticalInventory(tour)).toEqual({ enabled: 400, texture: 168, halo: 120, fan: 120, clear: 168 });
+    expect(opticalInventory(tour)).toEqual({ enabled: 400, texture: 168, halo: 168, fan: 168, clear: 168 });
     const d = orchestrateOptics(tour, intents);
-    expect(d.rows[0].applied).toBe(96);
+    expect(d.rows[0].applied).toBe(144);
     expect(d.rows[0].kept).toBe(24);
-    expect(d.rows[0].unavailable).toBe(280);
+    expect(d.rows[0].unavailable).toBe(232);
     expect(d.rows.reduce((sum, r) => sum + r.applied, 0)).toBeGreaterThan(2000);
     const compact = configureNightfall(d.show, modePreset(true));
     expect(buildPatch(compact.fixtures).valid).toBe(true);

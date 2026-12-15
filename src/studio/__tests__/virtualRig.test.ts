@@ -44,6 +44,16 @@ it('rehearses tracked macro and dual wheel moves through darkness without false 
   expect(r).toMatchObject({wheelSamples:240, mismatches:[], darkErrors:0, positionErrors:0});
 });
 
+it('checks VL stepped and indexed effects through live and zero-level frames', () => {
+  const s = show();
+  s.fixtures = [applyPersonality(fixture('moving_head', 'truss'),touringModes().find(m=>m.catalog==='vl3600-54')!, true)];
+  for (const move of ['indexedgobo 1@stepforward50','secondgobo 2@reverse10','prism1 1@index0','prism2 1@index50'])
+    trackingCommand(s, 'cue 1 fixture 1 '+move+' track',0);
+  trackingCommand(s,'cue 2 fixture 1 level 0% track',0);
+  const r = rehearseRig({ plan: { show: s, audio: 'clock', mode: 'timeline', sensitivity: 1 } });
+  expect(r).toMatchObject({wheelSamples:320, mismatches:[], darkErrors:0, positionErrors:0});
+});
+
 it('round trips all touring modes and displays the actual intensity-only cells in neutral light', () => {
   const s = show();
   s.fixtures = autoPatch(touringModes().map(m => applyPersonality(fixture('moving_head', 'truss'), m, true)));

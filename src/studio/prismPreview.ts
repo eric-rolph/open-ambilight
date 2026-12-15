@@ -1,6 +1,7 @@
 import type { Fixture } from './model';
 import type { Aim, Point } from './heads';
-import { goboSlots, wheelMotion, wheelSelector, splitWheel } from './goboSlots';
+import { goboSlots, wheelMotion, wheelSelector, splitWheel, previewTurns } from './goboSlots';
+import { isVl } from './vlOptics';
 
 // Rehearsal estimates until an operator enters observations. Angles are
 // deflections from the main axis, not beam diameters or zoom settings.
@@ -21,7 +22,7 @@ export function prismOptics(f: Fixture) {
   const ring = insert('prism1'),
     line = insert('prism2');
   if (!ring || !line) return;
-  const facets = p.catalog.startsWith('rivale-') ? 5 : 4;
+  const facets = isVl(p.catalog) ? 3 : p.catalog.startsWith('rivale-') ? 5 : 4;
   return { ring, line, facets, capacity: facets * 4 };
 }
 
@@ -33,8 +34,9 @@ function angle(insert: Insert, token: string | undefined, time: number, fit: Fit
   if (splitWheel(token) !== insert.token) return;
   const m = wheelMotion(token);
   if (!m) return 0;
-  const arc = m.kind === 'index' ? fit.travel : (m.kind === 'forward' ? 6 : -6) * fit.rpm * time;
-  return m.percent * 0.01 * arc * rad;
+  if (m.kind !== 'index') return previewTurns(m, time, fit.rpm) * Math.PI * 2;
+  const start = isVl(token.split(':', 1)[0]) ? 0.5 : 0;
+  return (m.percent * 0.01 - start) * fit.travel * rad;
 }
 
 // Write up to 20 lateral slopes in the housing's own pupil frame.

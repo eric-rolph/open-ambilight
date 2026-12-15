@@ -8,6 +8,7 @@ import { holdRoles, personalityProfile, validatePersonality, type Personality } 
 import { touringChart, zoomRange } from './touring';
 import { goboSlots, goboWheels, type GoboWheel, wheelSelector, driveWidth, splitWheel, wheelMotion, wheelWord } from './goboSlots';
 import { nativeMap, writeNative, type NativeFrame, type NativeMap } from './nativeFrame';
+import { isVl, vlSelector, vlWord } from './vlOptics';
 
 export const MAX_UNIVERSE = 32768;
 const MAX_PIXELS = 250000;
@@ -37,7 +38,8 @@ interface CustomMode {
   native?: NativeMap;
   /** Zero-based selector followed by two non-held rotation bytes. */
   rotatingSelector?: number;
-  wheels?: Map<number, { key: GoboWheel; positions: Map<string,number>; drive: 0 | 1 | 2; macros: boolean }>;
+  wheels?: Map<number, { key: GoboWheel; positions: Map<string,number>; drive: 0 | 1 | 2; macros: boolean; banked: boolean }>;
+  banked?: boolean;
   drives?: Map<number, { key: GoboWheel; selector: number; width: number }>;
   mode: Personality;
   panSpan: number;
@@ -215,7 +217,9 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
           if (!positions.size) continue;
           const drive = driveWidth(mode, key);
           const macros = positions.has(mode.catalog + ':macro1');
-          (row.custom.wheels ??= new Map()).set(index, { key, positions, drive, macros });
+          const banked = !!drive && isVl(mode.catalog);
+          if (banked) row.custom.banked = true;
+          (row.custom.wheels ??= new Map()).set(index, { key, positions, drive, macros, banked });
           if (key === 'indexedGobo' && drive) row.custom.rotatingSelector = index;
           for (let j = 1; j <= drive; j++)
             (row.custom.drives ??= new Map()).set(index + j, {key, selector: index, width: drive});
@@ -311,6 +315,9 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
 
 // A selector sharing a range with a running macro must return to Open on loss.
 export function holdChannel(custom: CustomMode, slot: number) {
+  // On VL fixtures DMX zero in rotation mode commands full speed. Clear
+  // the selector and both drive bytes together on a bridge disconnect.
+  if (custom.banked && (custom.drives?.has(slot) || custom.wheels?.get(slot)?.banked)) return false;
   return holdRoles.has(custom.mode.channels[slot].role) && !custom.wheels?.get(slot)?.macros;
 }
 
@@ -377,6 +384,24 @@ function writeCustom(
     const ch = mode.channels[i];
     const slot = offset + i;
     const fine = fineOffsets[i];
+    if (custom.banked) {
+      const wheel = custom.wheels?.get(i);
+      if (wheel?.banked) {
+        const token = programmed?.[wheel.key];
+        const motion = typeof token === 'string' ? wheelMotion(token) : undefined;
+        const position = typeof token === 'string'
+          ? wheel.positions.get(motion ? splitWheel(token) : token) : undefined;
+        // Preserve index moves in the dark. A running effect parks at the
+        // documented midpoint in the matching static bank instead.
+        const active = position && (master || motion?.kind === 'index') ? motion : undefined;
+        const drive = vlWord(active);
+        frame[slot] = vlSelector(wheel.key, position ?? ch.value ?? 0, active);
+        frame[slot + 1] = drive >> 8;
+        frame[slot + 2] = drive & 255;
+        i += 2;
+        continue;
+      }
+    }
     if (ch.range && isFrameRole(ch.role)) {
       frame[slot] = frameByte(ch.role, ch.range, framing);
       continue;

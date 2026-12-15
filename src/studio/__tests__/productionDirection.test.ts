@@ -209,7 +209,7 @@ describe('Production direction from musical evidence to review', () => {
     expect(hits.map((x) => x.arc!.width)).toEqual([64, 74, 84, 100]);
     expect(new Set(hits.map((x) => x.arc!.palette)).size).toBe(1);
     expect(hits.map((x) => x.decision.intent)).toEqual(['fan', 'halo', 'fan', 'halo']);
-    expect(hits.map((x) => x.decision.optics!.applied)).toEqual([120, 96, 120, 96]);
+    expect(hits.map((x) => x.decision.optics!.applied)).toEqual([168, 144, 168, 144]);
     expect(new Set(hits.map((x) => x.pixels.find((p) => p.target === 'matrix')!.pattern)).size).toBe(4);
     for (const hit of hits) {
       const lead = review.cues[hit.number - 2];

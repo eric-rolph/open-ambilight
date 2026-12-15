@@ -66,7 +66,11 @@ describe('Channel audit export', () => {
     expect(slots[17]).toMatchObject({ state: 'mapped', name: 'Fixed gobo', control: 'fixedGobo' });
     expect(slots[19]).toMatchObject({ state: 'mapped', name: 'Indexed gobo', control: 'indexedGobo' });
     expect(slots[19].positions[7]).toMatchObject({ token: 'vl3600-54:7', byte: 38, label: '7 · On the rocks' });
-    expect(slots[23]).toMatchObject({ state: 'held', name: 'Indexed VLFX', byte: 0 });
+    expect(slots[23]).toMatchObject({ state: 'mapped', name: 'Indexed VLFX', control: 'secondGobo', defaultByte: 0 });
+    expect(slots[23].positions[3]).toMatchObject({ byte: 68, spinByte: 148, stepByte: 228 });
+    expect(slots[24]).toMatchObject({ state: 'mapped', defaultByte: 127, bits: 16, holdOnLoss: false });
+    expect(slots[25]).toMatchObject({ state: 'mapped', defaultByte: 255, bits: 16, holdOnLoss: false });
+    expect(slots[37]).toMatchObject({ state: 'mapped', role: 'optic', control: 'prism1', holdOnLoss: false });
     expect(slots[27]).toMatchObject({ state: 'mapped', control: 'iris', stops: [200, 150, 100, 50, 0] });
     expect(slots[28]).toMatchObject({ role: 'nativeMotor', state: 'mapped', control: 'blade1a' });
     const bar = audit.fixtures[s.fixtures.findIndex(f => f.personality?.catalog === 'x4-bar-20-89')];

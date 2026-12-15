@@ -1,6 +1,7 @@
 import { wheelNames, wheelSuffix, wheelWord, type GoboWheel, type Spin } from './goboSlots';
 import type { Aim } from './heads';
 import type { PatchRow } from './patch';
+import { isVl, readVl, vlNames } from './vlOptics';
 
 type Wheels = NonNullable<NonNullable<PatchRow['custom']>['wheels']>;
 
@@ -65,8 +66,22 @@ export function readWheels(
   aim: Aim, slots: Uint8Array, base: number, mode: string, wheels: Wheels,
 ) {
   let warning: string | undefined;
-  for (const [i, { key, drive, positions }] of wheels) {
+  for (const [i, { key, drive, positions, banked }] of wheels) {
     const at = base + i;
+    if (banked || (isVl(mode) && key === 'fixedGobo')) {
+      const control = key === 'fixedGobo' ? slots[at + 1]
+        : key === 'indexedGobo' || key === 'secondGobo' ? slots[at + 3] : 0;
+      const value = readVl(key, slots[at], (slots[at + 1] << 8) | slots[at + 2]);
+      const baseToken = value && mode + ':' + value.slot;
+      if (control > 10) warning ??= vlNames[key] + ' · unsupported wheel control ' + control;
+      else if (!value || !baseToken || !positions.has(baseToken))
+        warning ??= vlNames[key] + ' · unsupported selector ' + slots[at];
+      else {
+        aim[key] = baseToken + (value.suffix ?? '');
+        if (value.suffix === undefined) warning ??= vlNames[key] + ' · stopped at an unknown angle';
+      }
+      continue;
+    }
     const token = selector(mode, key, slots[at], positions);
     if (!token) {
       warning ??= wheelNames[key] + ' · unsupported selector ' + slots[at];

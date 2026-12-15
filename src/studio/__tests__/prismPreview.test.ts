@@ -21,6 +21,8 @@ describe('GPU prism rehearsal', () => {
     ['rivale-65', 5],
     ['lucius-43', 4],
     ['lucius-68', 4],
+    ['vl3600-49', 3],
+    ['vl3600-54', 3],
   ] as const)('%s lays out every image in the pupil frame', (id, count) => {
     const f = lamp(id),
       optics = prismOptics(f)!;

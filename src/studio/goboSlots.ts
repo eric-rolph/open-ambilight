@@ -1,5 +1,6 @@
 import type { Fixture } from './model';
 import { checkTouring, touringChart, touringModes } from './touring';
+import { isVl, vlInserts, vlNames, vlSelector } from './vlOptics';
 
 export const goboWheels = ['fixedGobo', 'indexedGobo', 'secondGobo', 'prism1', 'prism2'] as const;
 export type GoboWheel = (typeof goboWheels)[number];
@@ -15,6 +16,8 @@ export const isPrism = (key: string) => key === 'prism1' || key === 'prism2';
 type Mode = NonNullable<Fixture['personality']>;
 function channelName(mode: Mode, key: GoboWheel) {
   if (key === 'fixedGobo' || key === 'indexedGobo') return wheelNames[key];
+  if (isVl(mode.catalog) && mode.channels[28]?.role === 'nativeMotor')
+    return key === 'secondGobo' ? 'Indexed VLFX' : vlNames[key];
   if (mode.catalog === 'lucius-43' || mode.catalog === 'lucius-68')
     return key === 'secondGobo' ? 'Rotating gobo 2' : key === 'prism1' ? 'Prism' : 'Linear prism';
   if (isPrism(key) && (mode.catalog === 'rivale-42' || mode.catalog === 'rivale-65'))
@@ -22,12 +25,14 @@ function channelName(mode: Mode, key: GoboWheel) {
 }
 export function wheelSelector(mode: Mode, key: GoboWheel) {
   const name = channelName(mode, key);
-  const role = key === 'fixedGobo' || key === 'indexedGobo' ? 'gobo' : 'optic';
+  const role = isVl(mode.catalog) ? (isPrism(key) ? 'off' : 'gobo')
+    : key === 'fixedGobo' || key === 'indexedGobo' ? 'gobo' : 'optic';
   return name ? mode.channels.findIndex((ch) => ch.role === role && ch.name === name) : -1;
 }
 // Only for a validated selector on a checked factory personality.
 export function driveWidth(mode: Mode, key: GoboWheel): 0 | 1 | 2 {
-  if (key === 'fixedGobo' || !rotates(mode.catalog)) return 0;
+  if (key === 'fixedGobo' || !rotates(mode.catalog) ||
+      (isVl(mode.catalog) && mode.channels[28]?.role !== 'nativeMotor')) return 0;
   if (isPrism(key) && (mode.catalog === 'lucius-43' || mode.catalog === 'rivale-42')) return 1;
   return 2;
 }
@@ -45,14 +50,15 @@ export function driveLabels(p?: Mode) {
     const index = wheelSelector(p, key),
       width = driveWidth(p, key);
     if (index < 0 || !width) continue;
+    const label = isVl(p.catalog) ? vlNames[key] : wheelNames[key];
     labels.set(
       index,
-      wheelNames[key] +
+      label +
         ' slots' +
         (key === 'prism1' && p.catalog.startsWith('lucius-') ? ' + macros 1–16' : ''),
     );
-    labels.set(index + 1, wheelNames[key] + ' index / spin · ' + width * 8 + '-bit');
-    if (width === 2) labels.set(index + 2, wheelNames[key] + ' fine');
+    labels.set(index + 1, label + ' index / spin · ' + width * 8 + '-bit');
+    if (width === 2) labels.set(index + 2, label + ' fine');
   }
   return labels;
 }
@@ -67,7 +73,8 @@ function positions(mode: string, attr: GoboWheel) {
       for (const wheel of goboWheels) {
         const name = channelName(template, wheel);
         if (!name) continue;
-        const chart = touringChart(template)?.options?.[name];
+        const chart = isVl(template.catalog) && isPrism(wheel)
+          ? vlInserts[name] : touringChart(template)?.options?.[name];
         if (!chart || wheelSelector(template, wheel) < 0) continue;
         const slots = Object.entries(chart).map(([byte, label], slot) =>
           Object.freeze({ value: template.catalog + ':' + slot, label, byte: Number(byte) }),
@@ -95,19 +102,26 @@ function positions(mode: string, attr: GoboWheel) {
 // transfer function applies to the documented gobo and prism drives.
 const rotationModes = new Set(['rivale-42', 'rivale-65', 'lucius-43', 'lucius-68']);
 export function rotates(mode?: string) {
-  return !!mode && rotationModes.has(mode);
+  return isVl(mode) || (!!mode && rotationModes.has(mode));
 }
 export type Spin = 'index' | 'forward' | 'reverse';
-export type Rotation = { kind: Spin; percent: number };
+export type Rotation = { kind: Spin; percent: number; stepped?: true };
 export const motionLabels = { index: 'Index', forward: 'Forward', reverse: 'Reverse' };
 export function splitWheel(value: string) {
   const i = value.indexOf('@');
   return i < 0 ? value : value.slice(0, i);
 }
 export function wheelMotion(value: string): Rotation | undefined {
-  const m = /^[a-z0-9-]+:[1-9]@(index|forward|reverse)(0|[1-9]\d?|100)$/.exec(value);
-  if (!m || !rotates(value.split(':', 1)[0]) || (m[1] !== 'index' && !+m[2])) return;
-  return { kind: m[1] as Spin, percent: +m[2] };
+  const m = /^([a-z0-9-]+):[1-9]@(step)?(index|forward|reverse)(0|[1-9]\d?|100)$/.exec(value);
+  if (!m || !rotates(m[1]) || (m[3] !== 'index' && !+m[4])) return;
+  if (m[2] && (!isVl(m[1]) || m[3] === 'index')) return;
+  return { kind: m[3] as Spin, percent: +m[4], ...(m[2] ? { stepped: true as const } : {}) };
+}
+// A repeatable visual approximation. The manufacturer specifies neither
+// a speed curve nor the number of steps per turn for the stepped effect.
+export function previewTurns(m: Rotation, seconds: number, rpm = 60) {
+  const turns = (m.percent / 100) * seconds * rpm / 60 * (m.kind === 'forward' ? 1 : -1);
+  return m.stepped ? Math.trunc(turns * 12) / 12 : turns;
 }
 export function wheelWord({ kind, percent }: Rotation) {
   // Use the full stationary index range and avoid the no-rotation gap.
@@ -138,7 +152,8 @@ export function catalogGobo(attr: GoboWheel, token: unknown) {
     return {
       ...entry,
       value: token,
-      label: entry.label + ' · ' + motionLabels[motion.kind] + ' ' + motion.percent + '%',
+      byte: isVl(base.split(':', 1)[0]) ? vlSelector(attr, entry.byte, motion) : entry.byte,
+      label: entry.label + ' · ' + (motion.stepped ? 'Step ' : '') + motionLabels[motion.kind] + ' ' + motion.percent + '%',
     };
   return entry;
 }
@@ -167,6 +182,7 @@ export function matchingDetent(from: Fixture, to: Fixture, wheel: GoboWheel, tok
   if (!choices.length) return;
   if (token === null) return null;
   if (!catalogGobo(wheel, token)) return;
+  if (wheelMotion(token) && (!driveWidth(p, wheel) || !driveWidth(q, wheel))) return;
   const base = splitWheel(token);
   const prior = goboSlots(from, wheel).find((x) => x.value === base);
   const mapped = choices.find((x) => x.label === prior?.label && x.byte === prior?.byte);
@@ -225,6 +241,10 @@ const masks = new Map<string, Mask>([
   ['5 · Super alpha rays', mask('petals')],
   ['6 · Reverse honeycomb', mask('dots', 30)],
   ['7 · On the rocks', mask('prism', 26)],
+  // VLFX animation inserts. These stand-ins do not reproduce the glass.
+  ['1 · Amoeboid chamber', mask('petals', 28)],
+  ['2 · Dichrofusion', mask('prism', 17)],
+  ['3 · Concurrent', mask('bars', 11)],
 ]);
 
 type Wheel = { slots: ReadonlyMap<string, Mask>; patched?: Mask };
@@ -266,9 +286,9 @@ export function stationaryMask(wheels: Wheels, aim: Partial<Record<GoboWheel, st
       const art = wheels[key]?.slots.get(splitWheel(token));
       if (art && art.gobo !== 'open') {
         // Illustrative orientation and speed only. Neither chart supplies an RPM curve.
-        const turns =
-          (motion.percent / 100) *
-          (motion.kind === 'index' ? 1 : seconds * (motion.kind === 'forward' ? 1 : -1));
+        const turns = motion.kind === 'index'
+          ? motion.percent / 100 - (isVl(token.split(':', 1)[0]) ? 0.5 : 0)
+          : previewTurns(motion, seconds);
         return { ...art, rotation: art.rotation + turns * Math.PI * 2 };
       }
     }

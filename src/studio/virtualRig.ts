@@ -203,8 +203,11 @@ export function rehearseRig(
       if (f.enabled && custom?.wheels && intended) for (const wheel of custom.wheels.values()) {
         let target = intended[wheel.key];
         if (target === undefined) continue;
-        if (target.endsWith('@index0')) target = splitWheel(target);
-        if (wheel.drive && wheel.key !== 'indexedGobo' && !src.some(Boolean)) {
+        if (wheel.banked) {
+          const motion = wheelMotion(target);
+          if (motion && motion.kind !== 'index' && !src.some(Boolean)) target = splitWheel(target);
+        } else if (target.endsWith('@index0')) target = splitWheel(target);
+        if (wheel.drive && !wheel.banked && wheel.key !== 'indexedGobo' && !src.some(Boolean)) {
           target = target.includes(':macro') ? custom.mode.catalog + ':0' : splitWheel(target);
         }
         wheelSamples++;

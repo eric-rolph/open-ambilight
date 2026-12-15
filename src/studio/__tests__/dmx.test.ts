@@ -164,7 +164,7 @@ describe('Studio output via simulated local bridge', () => {
     await out.disconnect();
   });
 
-  it('blackouts every channel except the reviewed mechanical mask on a 400-fixture mixed rig', async () => {
+  it('blackouts a 400-fixture rig using the hold mask and centered VL drive defaults', async () => {
     const modes = touringModes();
     const fixtures = autoPatch(
       Array.from({ length: 400 }, (_, i) =>
@@ -203,6 +203,16 @@ describe('Studio output via simulated local bridge', () => {
     for (let u = 0; u < layout.universes.length; u++) {
       for (let slot = 0; slot < 512; slot++) {
         if (!(live[mask + 64 * u + (slot >> 3)] & (1 << (slot & 7)))) expected[10 + 514 * u + slot] = 0;
+      }
+    }
+    // Disconnect clears all three banked bytes together. A connected VL
+    // blackout still sends the chart's midpoint with the rotation bank off.
+    for (const row of layout.rows) if (row.custom?.mode.catalog?.startsWith('vl3600-')) {
+      const base = row.spans[0].offset;
+      for (const selector of [20,24,38,41]) {
+        const start = base + selector - 1;
+        expect(Array.from(expected.subarray(start, start + 3))).toEqual([0,0,0]);
+        expected.set([127,255], start + 1);
       }
     }
     expect(dark).toEqual(expected);

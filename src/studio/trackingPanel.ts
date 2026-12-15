@@ -1,7 +1,8 @@
 import { groups, patterns, type Cue, type Show } from './model';
 import { equipment } from './equipment';
 import { isNative, nativeLanes, nativeLabel, nativeMap, type NativeLane } from './nativeFrame';
-import { isWheel, isPrism, goboSlots, rotates, wheelMotion, splitWheel } from './goboSlots';
+import { isWheel, isPrism, goboSlots, driveWidth, wheelMotion, splitWheel } from './goboSlots';
+import { isVl, vlNames, vlSelector } from './vlOptics';
 import {
   attributeLabel,
   cellAttribute,
@@ -273,7 +274,11 @@ export function openTracking(
     ].filter(Boolean).join(' · ');
     field('cells').hidden = bank !== 'emitters';
     field('rotor').hidden = bank !== 'wheels' || !available('secondGobo');
-    field<HTMLSelectElement>('rotating').value = second ? '2' : '1';
+    const vl = isVl(f.personality?.catalog);
+    const rotor = field<HTMLSelectElement>('rotating');
+    rotor.options[0].text = vl ? 'Gobo 2' : 'Gobo 1';
+    rotor.options[1].text = vl ? 'VLFX animation' : 'Gobo 2';
+    rotor.value = second ? '2' : '1';
     field('blades').hidden = bank !== 'blades';
     if (bank === 'blades') {
       const selector = field<HTMLSelectElement>('blade');
@@ -299,13 +304,14 @@ export function openTracking(
     }
     const keys = lanes();
     attr = available(keys[slot]) ? keys[slot] : keys.find(available) ?? keys[0];
-    const title = (key: Attribute) => key === 'fixedGobo' ? 'Fixed' : key === 'indexedGobo' ? 'Indexed'
+    const title = (key: Attribute) => key === 'fixedGobo' ? 'Fixed' : vl && isWheel(key) ? vlNames[key]
+      : key === 'indexedGobo' ? 'Indexed'
       : isColor(key) ? 'Color' : isLevel(key) ? 'Level' : attributeLabel(key);
     tabs.forEach((b, i) => {
       const key = keys[i];
       b.dataset.tAttr = key;
       b.textContent = title(key);
-      b.title = trackingIssue(f, key) ?? attributeLabel(key);
+      b.title = trackingIssue(f, key) ?? (vl && isWheel(key) ? vlNames[key] : attributeLabel(key));
       b.disabled = !available(key);
       b.setAttribute('aria-pressed', String(key === attr));
     });
@@ -374,10 +380,16 @@ export function openTracking(
       // selection even when re-storing that same position as a new move.
       const slots = goboSlots(f, attr);
       const motion = typeof active?.value === 'string' && wheelMotion(active.value);
-      field<HTMLSelectElement>('direction').value = motion ? motion.kind : 'index';
-      input('rate').value = String(motion ? motion.percent : 0);
+      const vl = isVl(f.personality?.catalog);
+      const direction = field<HTMLSelectElement>('direction');
+      direction.options.length = 3;
+      if (vl) direction.add(new Option('Home · midpoint', 'home'));
+      if (vl) direction.add(new Option('Step forward', 'stepforward'));
+      if (vl) direction.add(new Option('Step reverse', 'stepreverse'));
+      direction.value = motion ? (motion.stepped ? 'step' : '') + motion.kind : vl ? 'home' : 'index';
+      input('rate').value = String(motion ? motion.percent : vl ? 50 : 0);
       field('wheel').innerHTML = slots.map(({value, label, byte}) =>
-        `<button type="button" data-t-slot="${esc(value)}" title="${esc(label)} · DMX ${byte}"
+        `<button type="button" data-t-slot="${esc(value)}" data-t-byte="${byte}" title="${esc(label)} · DMX ${byte}"
           ${typeof active?.value === 'string' && splitWheel(active.value) === value ? 'aria-current="true"' : ''}>
           <span>${esc(label)}</span><small>DMX ${byte}</small></button>`).join('');
       hint = 'Choose a factory slot to store a move. Release returns control to ' +
@@ -429,19 +441,33 @@ export function openTracking(
     field('gobo').hidden = !(usesValue && attr === 'gobo');
     field('wheel-note').hidden = !isWheel(attr);
     field('wheel').hidden = !(usesValue && isWheel(attr));
-    if (isWheel(attr)) field('wheel-note').querySelector('span')!.textContent = isPrism(attr)
+    const vl = isVl(unit().personality?.catalog);
+    if (isWheel(attr)) field('wheel-note').querySelector('span')!.textContent = vl && attr !== 'fixedGobo'
+      ? vlNames[attr] + ' · Physical optic. Home uses the midpoint. Step selects Mega Stepping. Preview motion is approximate.'
+      : isPrism(attr)
       ? 'Physical prism · Split angles are approximate. Macros run the fixture’s own sequence and aren’t simulated.'
       : 'Physical wheel · These slots move the wheel when output is enabled. Preview artwork is separate under Beam.';
     const driveName = isPrism(attr) ? 'Prism' : 'Gobo';
     field('direction').setAttribute('aria-label',driveName+' motion');
     input('rate').setAttribute('aria-label',driveName+' index travel or speed percent');
-    const spinning = usesValue && isWheel(attr) && attr !== 'fixedGobo' && !selectedSlot?.includes(':macro') && rotates(unit().personality?.catalog)
+    const spinning = usesValue && isWheel(attr) && !selectedSlot?.includes(':macro') && unit().personality && driveWidth(unit().personality!, attr)
       && !!selectedSlot && !selectedSlot.endsWith(':0');
     field('spin').hidden = !spinning;
     const direction = field<HTMLSelectElement>('direction').value;
-    input('rate').min = direction === 'index' ? '0' : '1';
-    if (isWheel(attr)) for (const b of field('wheel').querySelectorAll<HTMLButtonElement>('[data-t-slot]'))
+    input('rate').disabled = direction === 'home';
+    input('rate').min = direction === 'index' || direction === 'home' ? '0' : '1';
+    if (isWheel(attr)) for (const b of field('wheel').querySelectorAll<HTMLButtonElement>('[data-t-slot]')) {
       b.setAttribute('aria-pressed', String(b.dataset.tSlot === selectedSlot));
+      if (vl && attr !== 'fixedGobo') {
+        const detent = Number(b.dataset.tByte);
+        const value = spinning && direction !== 'home' && direction !== 'index'
+          ? vlSelector(attr, detent, { kind: 'forward', percent: 1, stepped: direction.startsWith('step') ? true : undefined })
+          : detent;
+        const note = 'DMX ' + value;
+        b.querySelector('small')!.textContent = note;
+        b.title = b.querySelector('span')!.textContent + ' · ' + note;
+      }
+    }
     for (const b of gobos) b.setAttribute('aria-pressed',String(b.dataset.tGobo === pattern));
     field('hint').hidden = !usesValue;
     field('guard').hidden = op === 'clear' || !!unsupported;
@@ -457,14 +483,14 @@ export function openTracking(
         next = protectInstruction(current(), index, id(), attr, lock.checked);
       else if (dirty) {
         if (usesValue && isWheel(attr) && !selectedSlot) throw Error('Choose a factory slot for this move.');
-        if (spinning && (!input('rate').value || !input('rate').validity.valid))
+        if (spinning && direction !== 'home' && (!input('rate').value || !input('rate').validity.valid))
           throw Error('Choose a whole percent within the index (0–100) or rotation (1–100) range.');
         const rate = input('rate').valueAsNumber;
         const value = !usesValue ? undefined
           : isLevel(attr) || isNative(attr) ? input('percent').valueAsNumber / 100
           : isColor(attr) ? input('hex').value.trim()
           : attr === 'gobo' ? pattern
-          : isWheel(attr) ? (spinning && rate ? selectedSlot + '@' + direction + rate : selectedSlot)
+          : isWheel(attr) ? (spinning && direction !== 'home' && (rate || vl) ? selectedSlot + '@' + direction + rate : selectedSlot)
           : input('degrees').valueAsNumber;
         const issue = trackingIssue(unit(), attr, op === 'block' ? active?.value : value);
         if (op !== 'clear' && issue) throw Error(issue);
@@ -589,7 +615,9 @@ export function openTracking(
       update();
     };
   field('direction').onchange = () => {
-    if (!input('rate').valueAsNumber) input('rate').value = '1';
+    const mode = field<HTMLSelectElement>('direction').value;
+    if (mode === 'home') input('rate').value = '50';
+    else if (mode !== 'index' && !input('rate').valueAsNumber) input('rate').value = '1';
     update();
   };
   input('rate').oninput = update;

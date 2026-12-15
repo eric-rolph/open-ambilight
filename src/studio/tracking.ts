@@ -2,7 +2,7 @@ import { patterns, type Cue, type Fixture } from './model';
 import { equipment } from './equipment';
 import { nativeLanes, nativeLabel, nativeMap, isNative, validNative, type NativeLane, type NativeFrame } from './nativeFrame';
 import { panLimit, tiltLimit } from './focusPath';
-import { isWheel, catalogGobo, goboSlots, goboWheels, wheelNames, splitWheel } from './goboSlots';
+import { isWheel, catalogGobo, goboSlots, goboWheels, wheelNames, splitWheel, driveWidth } from './goboSlots';
 
 export const attributes = ['level', 'color', 'pan', 'tilt', 'zoom', 'gobo', ...goboWheels, ...nativeLanes] as const;
 type CellField = 'level' | 'color';
@@ -117,6 +117,8 @@ export function trackingIssue(f: Fixture, attr: Attribute, value?: unknown): str
     if (!slots.length) return 'No verified ' + wheelNames[attr].toLowerCase() + ' wheel on this mode.';
     if (value != null && (typeof value !== 'string' || !slots.some((s) => s.value === splitWheel(value))))
       return 'Gobo position does not match this factory mode.';
+    if (typeof value === 'string' && value.includes('@') && !driveWidth(f.personality!, attr))
+      return 'No verified rotation drive for this wheel on the selected profile.';
   } else if (attr === 'color' || attr === 'pan' || attr === 'tilt' || attr === 'zoom') {
     if (!equipment(f).controls[attr]) return 'No ' + (attr === 'color' ? 'full color' : attr) + ' mapping.';
   }

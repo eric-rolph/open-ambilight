@@ -28,7 +28,7 @@ function units(show: Pick<Show, 'fixtures'>): Unit[] {
             key,
             open: open.value,
             slots,
-            inserted: mode.channels[wheelSelector(mode, key)].value !== open.byte,
+            inserted: (mode.channels[wheelSelector(mode, key)].value ?? 0) !== open.byte,
             drive: !!driveWidth(mode, key),
           });
         }

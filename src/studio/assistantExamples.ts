@@ -1,4 +1,5 @@
 import { studyRecipes } from './nightfallStudies';
+import { isVl } from './vlOptics';
 import { balanceZones, inZone, type BalanceZone } from './balance';
 import { type PlanPosition } from './showPlan';
 import { type Show } from './model';
@@ -35,7 +36,10 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
     if (mode) {
       example('Turn the circular prism', 'prism1', mode + ':1@forward20', '1@forward20');
       example('Index the linear prism', 'prism2', mode + ':1@index40', '1@index40');
-      example('Rotate gobo wheel 2', 'secondGobo', mode + ':1@reverse15', '1@reverse15');
+      if (isVl(mode)) {
+        example('Rotate gobo wheel 2', 'indexedGobo', mode + ':1@reverse15', '1@reverse15');
+        example('Step the VLFX animation', 'secondGobo', mode + ':2@stepforward25', '2@stepforward25');
+      } else example('Rotate gobo wheel 2', 'secondGobo', mode + ':1@reverse15', '1@reverse15');
     }
     example('Accent cell 1', cellAttribute(1, 'color'), '#47f5cc', '#47f5cc');
     example('Dim cell 2', cellAttribute(2, 'level'), 0.25, '25%');

@@ -45,7 +45,7 @@ describe('Stationary factory gobo slots', () => {
     next.cues[1].tracking!.lamp.prism1!.protected=true;
     expect(()=>buildPlan(next,pos,'cue 2 fixture 1 prism1 macro1 only')).toThrow(/protect/i);
     expect(()=>buildPlan(plot('rivale-65'),pos,'cue 2 fixture 1 prism1 macro1 only')).toThrow();
-    expect(()=>buildPlan(plot('vl3600-49'),pos,'cue 2 fixture 1 prism1 1@reverse5 track')).toThrow();
+    expect(()=>buildPlan(plot('vl3600-49'),pos,'cue 2 fixture 1 prism1 macro1 track')).toThrow();
   });
 
   it('round trips all 104 exact wheel positions and forgets them when a frame expires', () => {

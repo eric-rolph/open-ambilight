@@ -71,10 +71,10 @@ describe('Nightfall touring patch', () => {
     const report = JSON.parse(channelReport(s));
     expect(report.totals).toMatchObject({
       fixtures: 400,
-      mapped: 36528,
-      held: 1176,
+      mapped: 37056,
+      held: 744,
       fixed: 240,
-      off: 2496,
+      off: 2400,
       muted: 0,
     });
     expect(report.fixtures[0].channels).toHaveLength(65);
