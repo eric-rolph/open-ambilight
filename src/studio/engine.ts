@@ -17,7 +17,7 @@ import { BalanceImage, neutralGrade, type CueBalance } from './balance';
 import { resolveChoreography, sampleChoreography } from './choreography';
 import { arcColors, arcLevel } from './arcLook';
 import { arcLayerColors } from './arcColor';
-import { hasMatrix, paintPixels, pixelBrush, pixelLooks, pixelMaps, type PixelBrush, type PixelMap, type PixelTarget } from './pixelLook';
+import { hasMatrix, paintPixels, pixelBrush, pixelInput, pixelKind, pixelLooks, pixelMaps, type PixelBrush, type PixelMap, type PixelTarget } from './pixelLook';
 import { compilePartClocks, fixtureTiming, transitionPixels, type Transition } from './transition';
 import type { Recall } from './cueStack';
 import { MarkRuntime } from './markRuntime';
@@ -525,6 +525,7 @@ export class ShowEngine {
   private recalls = new RecallMix();
   private marks?: MarkRuntime;
   private surfaces = new Map<PixelTarget, Map<string, PixelMap>>();
+  private routedMatrix = false;
   private projections?: ReadonlyMap<string, { x: number; y: number }[]>;
 
   get marking() {
@@ -539,6 +540,7 @@ export class ShowEngine {
 
   prepare(fixtures: Fixture[], projections?: ReadonlyMap<string, { x: number; y: number }[]>) {
     this.surfaces.clear();
+    this.routedMatrix = fixtures.some(f => f.kind === 'matrix' && f.pixelFeed !== undefined);
     this.projections = projections;
     this.recalls = new RecallMix();
     this.invalidateMarks();
@@ -746,7 +748,7 @@ export class ShowEngine {
     const outgoing = skipped ? { ...p, previous, previousAge: recall!.originAge + (p.cueAge ?? 0) } : p;
     const prev =
       fading && !this.recalls.frozen ? this.compile(outgoing, p.audio, bpm, show, true) : undefined;
-    this.frame.matrixImage = hasMatrix(cue) || (fading && hasMatrix(previous));
+    this.frame.matrixImage = this.routedMatrix || hasMatrix(cue) || (fading && hasMatrix(previous));
     const transition = fading ? (cue.transition ?? (recall ? linearFade : undefined)) : undefined;
     const parts = transition && compilePartClocks(transition, mix, cue.fade);
     // A prepositioned path holds the incoming yoke at its arrival phase
@@ -926,9 +928,10 @@ export class ShowEngine {
     // A group override wins regardless of command or file order. Removing
     // it reveals the continuous parent image at the same beat and position.
     let track;
-    if (look.pixels && (f.kind === 'matrix' || f.kind === 'strip')) {
-      const local = look.pixels.get(`${f.kind}-${f.group}`);
-      track = local?.maps.has(f.id) ? local : look.pixels.get(f.kind);
+    const bank = look.pixels && pixelInput(f);
+    if (look.pixels && bank) {
+      const local = look.pixels.get(bank);
+      track = local?.maps.has(f.id) ? local : look.pixels.get(pixelKind(bank));
     }
     const surface = track?.maps.get(f.id);
     let bottom: RenderLayer | undefined;

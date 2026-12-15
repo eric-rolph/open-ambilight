@@ -9,6 +9,7 @@ import {
   type Show,
 } from './model';
 import { mapRig, type TourLink, type TourRules } from './tourMap';
+import { routeTourPixels, type PixelReview } from './tourPixels';
 import { reviewBalance } from './bundleBalance';
 import type { BalanceZone } from './balance';
 import { remapFixtureTiming } from './fixtureTimingRefs';
@@ -18,6 +19,7 @@ import { lanes, type Transition } from './transition';
 import { leafLanes, partOwners } from './partClocks';
 
 export interface TourResult {
+  pixels?: PixelReview;
   show: Show;
   links: TourLink[];
   warnings: string[];
@@ -219,6 +221,7 @@ export function applyTour(
     after = members(show.fixtures);
   const unassigned = after.get('all')!.filter((id) => !assigned.has(id));
   const warnings: string[] = [];
+  const pixels = routeTourPixels(source,show,links,rules,selection,warnings);
   const empty = findings(),
     disabled = findings(),
     merged = findings(),
@@ -575,5 +578,5 @@ export function applyTour(
   validateShow(show);
   serializeTourShow(show);
   reviewMarks(show, warnings);
-  return { show, links, warnings, lostFocus, emptyLayers: empty.count, unassigned };
+  return { show, links, warnings, lostFocus, emptyLayers: empty.count, unassigned, pixels };
 }

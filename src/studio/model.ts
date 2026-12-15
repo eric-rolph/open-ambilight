@@ -11,7 +11,7 @@ import { trimFixtureTiming } from './fixtureTimingRefs';
 import { validateExecutors, scaleTake, type Executor, type TakeEvent } from './executors';
 import { validateBalance, type CueBalance } from './balance';
 import { validateArc, type ArcLook } from './arcLook';
-import { validatePixelTracks, type PixelLook } from './pixelLook';
+import { isPixelBank, physicalBank, validatePixelTracks, type PixelLook, type PixelFeed } from './pixelLook';
 import { roles } from './stageGroups';
 import { validateLiveReading, type LiveReading } from './arcLive';
 import { validateLyrics, scaleLyrics, type LyricLine } from './lyrics';
@@ -49,6 +49,8 @@ export const moves = {
   ...housePaths,
 };
 export interface Fixture extends StageFixture {
+  /** Incoming procedural track after a rig transfer. Absent follows the physical bank. */
+  pixelFeed?: PixelFeed;
   /** Standard MVR fields. Studio identity and patch order are independent of plot labels. */
   mvr?: {
     sourceId: string;
@@ -341,6 +343,8 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
     )
       throw Error(`Check the name, dimensions, profile and address of fixture ${i + 1}.`);
     validateRates(f, f.name);
+    if (f.pixelFeed !== undefined && (!physicalBank(f) || (f.pixelFeed !== 'layers' && !isPixelBank(f.pixelFeed))))
+      throw Error('Check the incoming pixel feed on fixture ' + (i+1) + '.');
     if (f.mvr !== undefined && !validMvrFields(f.mvr))
       throw Error('Check the MVR fixture identifiers or basis for ' + f.name + '.');
     if (f.personality !== undefined) {

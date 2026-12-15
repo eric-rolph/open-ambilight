@@ -4,6 +4,8 @@ import { importCsv, importMvrForStudio } from './exchange';
 import { groups, kinds, validateShow, type Show, type Fixture } from './model';
 import { createShow } from './presets';
 import { mapRig, type TourRules, type TourLink } from './tourMap';
+import { checkFeeds } from './tourPixels';
+import { physicalBank, pixelInput } from './pixelLook';
 
 export type Transfer = {
   saved?: boolean;
@@ -51,10 +53,12 @@ export function tourCsv(
   destination: Show,
   links: TourLink[],
   selection: Transfer['selection'],
+  routed?: Fixture[],
 ) {
   const target = new Map(destination.fixtures.map((f, i) => [f.id, i]));
   const used = new Set<string>();
   const columns = ['No.', 'Fixture', 'Group', 'Type', 'Mode', 'Address', 'Pixels', 'Enabled', 'ID'];
+  if (routed) columns.push('Pixel feed');
   function describe(f?: Fixture, i = 0) {
     return f
       ? [
@@ -69,6 +73,7 @@ export function tourCsv(
           f.ledCount,
           f.enabled ? 'yes' : 'no',
           f.id,
+          ...(routed ? [physicalBank(f) ? pixelInput(f) ?? 'layers' : ''] : []),
         ]
       : columns.map(() => '');
   }
@@ -89,11 +94,11 @@ export function tourCsv(
     for (const id of targets) {
       const j = target.get(id)!;
       used.add(id);
-      rows.push([...base, reasons[reason], ...from, ...describe(destination.fixtures[j], j)]);
+      rows.push([...base, reasons[reason], ...from, ...describe(routed?.[j] ?? destination.fixtures[j], j)]);
     }
   });
   destination.fixtures.forEach((f, i) => {
-    if (!used.has(f.id)) rows.push([...base, 'No source', ...describe(), ...describe(f, i)]);
+    if (!used.has(f.id)) rows.push([...base, 'No source', ...describe(), ...describe(routed?.[i] ?? f, i)]);
   });
   return csv(rows);
 }
@@ -146,10 +151,12 @@ function stamp(f: Fixture) {
     f.personality?.name ?? '',
     f.personality?.mode ?? '',
     f.personality?.manufacturer ?? '',
+    ...(f.pixelFeed ? [f.pixelFeed] : []),
   ];
 }
 export function serializeTransfer(source: Show, t: Transfer) {
   const assignments = mapRig(source.fixtures, t.destination.fixtures, t.rules).map((x) => x.targets);
+  checkFeeds(source,t.rules);
   const ids = new Map(source.fixtures.map((f, i) => [f.id, i]));
   const pins = Object.entries(t.rules.pins).map(([id, targets]) => [ids.get(id)!, targets]);
   // Do not remember opt-in transfer of stored angles across sessions.
@@ -163,6 +170,7 @@ export function serializeTransfer(source: Show, t: Transfer) {
       aim: t.aim === 'clear' ? 'clear' : 'same',
       mode: t.rules.mode,
       roles: t.rules.roles,
+      feeds: t.rules.feeds,
       pins,
     },
     null,
@@ -192,6 +200,7 @@ export function loadTransfer(source: Show, data: unknown): Transfer {
           'aim',
           'mode',
           'roles',
+          'feeds',
           'pins',
           'assignments',
         ].includes(k),
@@ -219,8 +228,9 @@ export function loadTransfer(source: Show, data: unknown): Transfer {
       return [source.fixtures[p[0]].id, p[1]];
     }),
   );
-  const rules = { mode: o.mode, roles: o.roles, pins } as TourRules;
+  const rules = { mode: o.mode, roles: o.roles, pins, ...(Object.hasOwn(o,'feeds') ? {feeds:o.feeds} : {}) } as TourRules;
   const resolved = mapRig(source.fixtures, destination.fixtures, rules).map((x) => x.targets);
+  checkFeeds(source,rules);
   if (JSON.stringify(resolved) !== JSON.stringify(o.assignments))
     throw Error(
       'Assignments changed since the map was saved. Check source fixture IDs and regenerate the map.',

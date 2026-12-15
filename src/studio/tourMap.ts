@@ -1,10 +1,12 @@
 import type { StageGroupRole } from '../types';
 import { roles, validateRig, type Fixture } from './model';
+import { isPixelBank, physicalBank, type PixelBank, type PixelFeed } from './pixelLook';
 
 export type TourRules = {
   mode: 'identity' | 'spatial' | 'spread' | 'capability';
   roles: Partial<Record<StageGroupRole, StageGroupRole | null>>;
   pins: Record<string, string[]>;
+  feeds?: Partial<Record<PixelBank,PixelFeed>>;
 };
 export type TourLink = {
   source: string;
@@ -71,8 +73,8 @@ export function validateRules(
   value: unknown,
 ): TourRules {
   const fields = keys(value, 'tour rules');
-  if (fields.length !== 3 || !['mode', 'roles', 'pins'].every((key) => fields.includes(key)))
-    throw Error('Supply only mode, roles and pins for the tour map.');
+  if (fields.length !== (fields.includes('feeds') ? 4 : 3) || !['mode', 'roles', 'pins'].every((key) => fields.includes(key)))
+    throw Error('Supply only mode, roles and pins plus optional pixel feeds for the tour map.');
   const rules = value as TourRules;
   if (!['identity', 'spatial', 'spread', 'capability'].includes(rules.mode))
     throw Error('Choose identity, spatial, spread or capability mapping.');
@@ -82,6 +84,15 @@ export function validateRules(
   }
   const from = rigIds(source, 'source');
   const to = rigIds(destination, 'destination');
+  if (fields.includes('feeds')) {
+    const outputs = new Set(destination.map(physicalBank));
+    for (const bank of keys(rules.feeds, 'pixel feeds')) {
+      if (!isPixelBank(bank) || !outputs.has(bank)) throw Error('Unknown destination pixel bank.');
+      const value = rules.feeds![bank];
+      if (value !== 'layers' && !isPixelBank(value))
+        throw Error('Unknown source pixel feed.');
+    }
+  }
   const claimed = new Set<string>();
   for (const id of keys(rules.pins, 'manual pins')) {
     if (!from.has(id)) throw Error('Unknown source fixture in manual pins. Refresh the map.');

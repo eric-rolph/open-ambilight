@@ -4,6 +4,8 @@ import { groups, roles, type Fixture, type Show } from './model';
 import { maxCommand, maxSteps, planSteps } from './showPlan';
 import { fillTour } from './tourFill';
 import { validateRules, type TourRules } from './tourMap';
+import { isPixelBank } from './pixelLook';
+import { checkFeeds } from './tourPixels';
 
 function available(fixtures: readonly Fixture[]) {
   const present = new Set(fixtures.map((f) => f.group));
@@ -53,6 +55,7 @@ export function applyTourCommands(
     to = available(dst);
   const mapped = new Set<StageGroupRole>();
   const assigned = new Set<string>();
+  const feeds = new Set<string>();
   let pins = new Map(Object.entries(draft.pins));
   let mode: TourRules['mode'] | undefined;
   for (const [i, raw] of lines.entries()) {
@@ -61,6 +64,7 @@ export function applyTourCommands(
       const match = /^match (identity|spatial|spread|capability)$/.exec(line);
       const map = /^map (.+?) to (.+)$/.exec(line);
       const fill = /^fill (.+?) from (.+)$/.exec(line);
+      const pixel = /^feed (\S+) from (\S+)$/.exec(line);
       const clone = /^clone (.+?) to (.+)$/.exec(line);
       const edit = /^(skip|release) (.+)$/.exec(line);
       if (match || line === 'spread the rig across all matching fixtures') {
@@ -69,9 +73,23 @@ export function applyTourCommands(
         mode = draft.mode = next;
       } else if (line === 'clear overrides') {
         draft.roles = {};
+        delete draft.feeds;
+        feeds.clear();
         pins.clear();
         mapped.clear();
         assigned.clear();
+      } else if (pixel) {
+        const [,bank,input] = pixel;
+        if (!isPixelBank(bank) || !(isPixelBank(input) || input === 'layers' || input === 'auto'))
+          throw Error('Use a pixel bank, for example “feed strip-floor from matrix-center”.');
+        if (feeds.has(bank)) throw Error('Choose one pixel feed per destination.');
+        feeds.add(bank);
+        if (input === 'auto') {
+          delete draft.feeds?.[bank];
+          if (draft.feeds && !Object.keys(draft.feeds).length) delete draft.feeds;
+        } else (draft.feeds ??= {})[bank] = input;
+        validateRules(src,dst,draft);
+        checkFeeds(source,draft);
       } else if (fill) {
         const target = fill[1] === 'all' ? 'all' : group(fill[1], to, 'destination');
         const donor = group(fill[2], from, 'source');
@@ -115,7 +133,7 @@ export function applyTourCommands(
           }
         });
       } else {
-        throw Error('Use match, map, fill, clone, skip, release or clear overrides.');
+        throw Error('Use match, map, feed, fill, clone, skip, release or clear overrides.');
       }
     } catch (error) {
       throw Error(

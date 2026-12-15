@@ -1,7 +1,7 @@
 import { arcPalettes } from './arcLook';
 import { arcOf, sectionOf } from './arcPlan';
 import type { Cue, Show } from './model';
-import { isPixelTarget, patterns, pixelDefaults, pixelKind, pixelKinds, pixelLooks, pixelOn, pixelRanges,
+import { isPixelTarget, patterns, pixelDefaults, pixelInput, pixelKind, pixelKinds, pixelLooks, pixelOn, pixelRanges,
   pixelTargets, setPixelTrack, validatePixelLook, type PixelLook, type PixelTarget } from './pixelLook';
 import { roles } from './stageGroups';
 import { maxCommand, maxSteps, planSteps } from './planSteps';
@@ -9,9 +9,10 @@ import { maxCommand, maxSteps, planSteps } from './planSteps';
 export function pixelSurfaces(show: Show) {
   const counts = Object.fromEntries(pixelTargets.map(t => [t, 0])) as Record<PixelTarget,number>;
   for (const f of show.fixtures) {
-    if (!f.enabled || (f.kind !== 'strip' && f.kind !== 'matrix')) continue;
-    counts[f.kind] += f.ledCount;
-    counts[`${f.kind}-${f.group}`] += f.ledCount;
+    const bank = pixelInput(f);
+    if (!f.enabled || !bank) continue;
+    counts[pixelKind(bank)] += f.ledCount;
+    counts[bank] += f.ledCount;
   }
   return counts;
 }

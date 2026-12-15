@@ -41,9 +41,11 @@ const COLUMNS = {
   panRate: 'Pan rate (deg/s)',
   tiltRate: 'Tilt rate (deg/s)',
   settleSeconds: 'Settle time (s)',
+  pixelFeed: 'Pixel feed',
 } satisfies Record<keyof Fixture, string>;
 const keys = Object.keys(COLUMNS) as (keyof Fixture)[];
 const optional = new Set<keyof Fixture>([
+  'pixelFeed',
   'zoom',
   'focusDistance',
   'gobo',

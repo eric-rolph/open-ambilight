@@ -8,7 +8,9 @@ export const patterns = {
 };
 export type PixelPattern = keyof typeof patterns;
 export type PixelKind = 'matrix' | 'strip';
-export type PixelTarget = PixelKind | `${PixelKind}-${StageGroupRole}`;
+export type PixelBank = `${PixelKind}-${StageGroupRole}`;
+export type PixelTarget = PixelKind | PixelBank;
+export type PixelFeed = PixelBank | 'layers';
 export const pixelKinds: PixelKind[] = ['matrix', 'strip'];
 export const pixelTargets: PixelTarget[] = [...pixelKinds, ...pixelKinds.flatMap(kind =>
   roles.map(role => `${kind}-${role}` as const))];
@@ -17,6 +19,17 @@ export function isPixelTarget(value: unknown): value is PixelTarget {
 }
 export function pixelKind(target: PixelTarget): PixelKind {
   return target.startsWith('matrix') ? 'matrix' : 'strip';
+}
+export function isPixelBank(value: unknown): value is PixelBank {
+  return isPixelTarget(value) && value !== pixelKind(value);
+}
+export function physicalBank(f: Fixture): PixelBank | undefined {
+  return f.kind === 'matrix' || f.kind === 'strip' ? `${f.kind}-${f.group}` : undefined;
+}
+// A transferred fixture can sample a different canvas from its physical
+// type. Its real patch, geometry, emitter order and group faders stay local.
+export function pixelInput(f: Fixture): PixelBank | undefined {
+  return f.pixelFeed === 'layers' ? undefined : f.pixelFeed ?? physicalBank(f);
 }
 export function pixelTitle(target: PixelTarget) {
   const [kind, group] = target.split('-');
@@ -117,8 +130,10 @@ export type PixelMap = { xy: Float32Array; footprint: number };
 // for rotation, wiring order, and any supplied per-emitter projection.
 export function pixelMaps(fixtures: Fixture[], target: PixelTarget,
   coordinates: (fixture: Fixture) => readonly { x: number; y: number }[]) {
-  const [kind, group] = target.split('-');
-  const parts = fixtures.filter(f => f.kind === kind && (!group || f.group === group))
+  const parts = fixtures.filter(f => {
+    const bank = pixelInput(f);
+    return bank && (target === bank || target === pixelKind(bank));
+  })
     .map(f => ({ f, points: coordinates(f) }));
   let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity, count = 0;
   for (const { points } of parts) {
@@ -138,7 +153,7 @@ export function pixelMaps(fixtures: Fixture[], target: PixelTarget,
       xy[2 * i] = width > .00001 ? 2 * (pt.x - left) / width - 1 : 0;
       xy[2 * i + 1] = height > .00001 ? (pt.y - top) / height - .5 : 0;
     }
-    const footprint = kind === 'strip' ? 1 / count : Math.sqrt(2 / count);
+    const footprint = f.kind === 'strip' ? 1 / count : Math.sqrt(2 / count);
     out.set(f.id, { xy, footprint });
   }
   return out;
