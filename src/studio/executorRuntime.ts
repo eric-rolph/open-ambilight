@@ -368,6 +368,18 @@ export class PlaybackRack {
   }
 }
 
+/** Check event-time ownership in stable order before accepting take-editor changes. */
+export function inactiveReclaim(s: Show) {
+  if (!s.take?.some((e) => e.action === 'reclaim')) return;
+  const rack = new PlaybackRack(() => s.fixtures);
+  const byId = new Map(s.executors?.map((x) => [x.id, x]));
+  for (const e of s.take) {
+    const x = byId.get(e.executor);
+    if (!x) continue;
+    if (rack.change(x, e.action, e.at, s.bpm, e.value, e.target) === false) return e;
+  }
+}
+
 export class TakeRecorder {
   readonly events: TakeEvent[] = [];
   constructor(readonly start: number) {}

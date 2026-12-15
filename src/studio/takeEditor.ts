@@ -1,6 +1,7 @@
 import { dialog, icon, open, opts } from './ui';
 import { maxTake, type TakeEvent } from './executors';
 import { attributeLabel, rowAttributes, type Attribute } from './tracking';
+import { inactiveReclaim } from './executorRuntime';
 import { validateShow, type Show } from './model';
 import './takeEditor.css';
 
@@ -325,6 +326,12 @@ export function openTakeEditor(s: Show, save: (next: Show) => void, seek: (t: nu
       }
       const next = { ...s, take: [...draft].sort((a, b) => a.at - b.at) };
       validateShow(next);
+      const inactive = inactiveReclaim(next);
+      if (inactive) {
+        const i = draft.indexOf(inactive);
+        render(i);
+        return tell('Event ' + (i + 1) + ' has no active claim at this time. Check GO, release and step timing.', true);
+      }
       save(next);
       dialog.close();
     } catch (e) {

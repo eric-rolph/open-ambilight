@@ -515,7 +515,8 @@ export class PlaybackDesk {
       };
       return openPlaybackTracking(s, x, this.rack.status(x, stamp(), s.bpm).step,
         () => this.rack.sample(stamp(), s.bpm), this.save, readOnly,
-        x.trackingPriority !== undefined && (!readOnly || recording) ? reclaim : undefined);
+        x.trackingPriority !== undefined && !this.replay && !this.saving && !this.h.setTakes() &&
+          this.h.available() ? reclaim : undefined, !!recording);
     }
     if (a === 'record' && this.rec) return this.finish();
     if (a === 'replay' && this.replay) return this.stopReplay();

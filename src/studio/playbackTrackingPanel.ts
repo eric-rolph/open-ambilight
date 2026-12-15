@@ -16,6 +16,7 @@ export function openPlaybackTracking(
   save: (next: Show) => void,
   readOnly = false,
   reclaim?: (target: ClaimTarget, expectedStep: number) => boolean,
+  recording = false,
 ) {
   const enabled = x.trackingPriority !== undefined;
   const moves = x.steps.reduce(
@@ -47,11 +48,11 @@ export function openPlaybackTracking(
       <input type="search" id="pt-filter" aria-label="Filter by fixture, attribute or playback" placeholder="Fixture, attribute or playback">
       <button id="pt-refresh">${icon('RotateCcw', 14)} Refresh</button></div>
     <p>All pages, in priority order. Values precede fades and faders. HTP compares actual levels per cell. The source shows the stored move and any later Assert.</p>
-    ${reclaim ? `<div id="pt-live"><strong>${readOnly ? 'Recording' : 'Live Assert'}</strong>
+    ${reclaim ? `<div id="pt-live"><strong>${recording ? 'Recording' : 'Live Assert'}</strong>
       <span id="pt-result" role="status">Reclaim a parameter or a fixture from playback ${x.slot}. Priority rules still apply.</span></div>` : ''}
     <div id="pt-list"></div>
     <div id="pt-pages" hidden><button id="pt-prev">Previous</button><span role="status" id="pt-range"></span><button id="pt-next">Next</button></div>
-    <p>${readOnly ? (reclaim ? 'Targeted Asserts are recorded in the take.' : 'Monitoring only. Return to disconnected rehearsal to edit.') : 'Saving stops running playbacks.'} Gobo artwork is preview only. Factory wheel moves affect mapped DMX channels.</p>
+    <p>${recording ? 'Targeted Asserts are recorded in the take.' : readOnly ? 'Return to disconnected rehearsal to edit stored moves.' : 'Saving stops running playbacks.'} Gobo artwork is preview only. Factory wheel moves affect mapped DMX channels.</p>
   </div>`,
     true,
   );
@@ -118,7 +119,7 @@ export function openPlaybackTracking(
   let claims = playbackClaims(sample());
   let offset = 0;
   const pageSize = 100;
-  function draw() {
+  function draw(): void {
     const query = filter.value.trim().toLowerCase();
     const rows: string[] = [];
     const actions: { target: ClaimTarget; step: number; label: string }[] = [];
@@ -162,6 +163,10 @@ export function openPlaybackTracking(
           <td>${owner.slot} · ${esc(owner.name)}</td><td>S${c.source + 1}${c.reclaimed !== undefined ? ' · Assert S' + (c.reclaimed + 1) : ''}</td>
           <td>${esc(labelPriority(owner))}</td><td>${Math.round(c.frame.level * 100)}%</td></tr>`);
       }
+    }
+    if (offset && offset >= count) {
+      offset = Math.max(0, Math.floor((count - 1) / pageSize) * pageSize);
+      return draw();
     }
     byId('pt-list').innerHTML = count
       ? `<table><thead><tr><th>Fixture</th><th>Attribute</th><th>Target</th>${reclaim ? '<th>Reclaim</th>' : ''}<th>Playback</th><th>Source</th><th>Priority</th><th>Fader</th></tr></thead>

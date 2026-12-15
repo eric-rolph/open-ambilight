@@ -3,7 +3,7 @@ import { EMPTY_AUDIO_ANALYSIS as audio } from '../../driver/audioReactive';
 import { exportBundle, importBundle, parseBundle } from '../bundle';
 import { ShowEngine } from '../engine';
 import { makeExecutor } from '../executorDesign';
-import { PlaybackRack, TakeRecorder } from '../executorRuntime';
+import { inactiveReclaim, PlaybackRack, TakeRecorder } from '../executorRuntime';
 import { remapTake, type ClaimTarget, type Executor, type ExecutorFrame } from '../executors';
 import { mergeRig, validateShow } from '../model';
 import { autoPatch } from '../patch';
@@ -57,6 +57,15 @@ function setup() {
 }
 
 describe('selective live Assert', () => {
+  it('reports a recorded Assert outside an active span, including same-time GO and release order', () => {
+    const { s, a } = setup();
+    const go = { at: 0, executor: a.id, action: 'go' } as const;
+    const pick = { ...go, action: 'reclaim', target: { fixture: 'h', attr: 'pan' } } as const;
+    expect(inactiveReclaim({ ...s, take: [pick, go] })).toBe(pick);
+    expect(inactiveReclaim({ ...s, take: [go, pick] })).toBeUndefined();
+    expect(inactiveReclaim({ ...s, take: [go, go, go, pick] })).toBe(pick);
+    expect(inactiveReclaim({ ...s, take: [go, { ...go, action: 'off' }, pick] })).toBe(pick);
+  });
   it('reclaims each axis and optical lane separately on carried values without a GO', () => {
     const { s, a, b, rack, at, take, view } = setup();
     rack.change(a, 'go', 0, s.bpm);

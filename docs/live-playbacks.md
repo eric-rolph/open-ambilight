@@ -50,7 +50,15 @@ Suppose the band playback holds pan and color. A second playback takes both for 
 2. Pick the fixture and its tracked pan. Add it. Check the count of affected values and save. Run both playbacks again and GO to the return step. Inspect pan and color separately.
 3. To reclaim a wider selection, add more parameters, a whole fixture, or a numbered part already in the step. Use **Whole step** for all its active values. **Every step** overrides the step selections while checked. Turning it off reveals them again.
 
-Assert refreshes precedence for values this playback still holds. An unchanged block keeps the original precedence. A cue-only restore counts as a move. A release drops the claim and an empty cell can fall back to a fixture default. The immediate **Assert** button reclaims the whole active playback without advancing and can be recorded in a take. The more selective settings belong to stored steps.
+Assert refreshes precedence for values this playback still holds. An unchanged block keeps the original precedence. A cue-only restore counts as a move. A release drops the claim and an empty cell can fall back to a fixture default.
+
+### Reclaim a single value during playback
+
+1. Start two tracked playbacks with conflicting moves. Open **Track** on the playback you want to bring forward. Scroll to **Active claims** and filter by fixture, parameter or playback. This table is a snapshot. Use **Refresh** to follow a chase.
+2. On a highlighted row choose **Assert** for just that parameter. **Fixture** reclaims all the active tracked values on that fixture, including those hidden by a filter. The strip's **Assert** button reclaims the entire playback. None of these controls advance the step. Higher priority and HTP rules still apply.
+3. During recording, open **Edit recorded events** after stopping. **Assert selection** keeps a fixture ID and either a parameter or **All tracked**. Change the parameter, shift the timing or duplicate the event. Applying the take checks GO order, release and active values at the resulting time. A released value cannot be recalled with Assert.
+
+Replay and set takeover are monitor-only. A changed step or stopped playback invalidates an open selection. An operator can still perform a live Assert while editing stored moves is locked. A targeted Assert uses the new `reclaim` event. Update Studio and any independent players together. Older players can reject takes containing the new event. See the [two-receiver rehearsal](tracking-wire.md).
 
 ### Choose a priority and fader
 
