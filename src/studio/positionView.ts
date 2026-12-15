@@ -4,6 +4,7 @@ import { pieceNames } from './scenic';
 import { icon, esc, opts, type Icon } from './ui';
 import { views } from './scenicPlot';
 import { isLauncher } from './audio';
+import { fixtureDxfPanel } from './dxfFixturePanel';
 export const tools = {
   box: 'Box',
   panel: 'RectangleHorizontal',
@@ -97,6 +98,7 @@ export function positionView(show: Show) {
        <select aria-label="Export format" data-sc="format">${opts({ obj: 'OBJ', dxf: 'DXF', glb: 'GLB' }, 'obj')}</select>
        ${button('export', 'Download', 'Export set')}</div>
    </details>
+   ${fixtureDxfPanel()}
   </section>
   <form data-sc="direction" class="sc-flex">${icon('Sparkles', 18)}
     <input class="sc-fill" data-sc="brief" aria-label="Set direction" placeholder="Move it up 0.5 m" autocomplete="off" maxlength="480">

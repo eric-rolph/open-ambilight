@@ -1,0 +1,58 @@
+#df-panel .df-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+#df-panel .df-grid :is(input, select) {
+  display: block;
+  width: 100%;
+}
+#df-panel :is(#df-name, #df-errors, #df-status, #df-moves) {
+  overflow-wrap: anywhere;
+}
+#df-panel #df-name {
+  color: var(--sc-ink);
+}
+#df-moves,
+#df-errors {
+  padding: 5px;
+  margin-top: 6px;
+  overflow: auto;
+  max-height: 24dvh;
+  background: #0c111b;
+  border-radius: 6px;
+}
+#df-moves label {
+  display: flex;
+  gap: 6px;
+  padding: 6px 2px;
+  cursor: pointer;
+}
+#df-moves input {
+  flex: none;
+}
+#df-moves span {
+  min-width: 0;
+}
+#df-moves small {
+  display: block;
+  max-width: 100%;
+  font-family: monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#df-moves label + label {
+  border-top: var(--sc-line);
+}
+#df-moves strong {
+  color: #e0dafa;
+}
+#df-moves label:has(:checked) strong {
+  color: var(--sc-ink);
+}
+#df-errors {
+  white-space: pre-line;
+  font-size: 11px;
+  color: #ffce99;
+}

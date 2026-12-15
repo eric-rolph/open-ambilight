@@ -18,6 +18,7 @@ import { dialog, download, esc } from './ui';
 import { createPiece, fitPiece, origin, pieceNames, triangles, validateSet, type SetPiece } from './scenic';
 import { exportDXF, exportGLB, exportOBJ, importCAD, maxCadBytes } from './scenicCad';
 import { importGroundPlan } from './scenicGround';
+import { wireFixtureDxf } from './dxfFixturePanel';
 import { dragged, drawPlot, views, type Plot, type View } from './scenicPlot';
 
 type Edit = { set: SetPiece[]; selected: number; fixtures: Show['fixtures'] };
@@ -145,6 +146,12 @@ export function openSetEditor(
     message,
     listen.signal,
   );
+  const refreshFixtureDxf = wireFixtureDxf(
+    draft,
+    (fixtures) => replace({ ...edit, fixtures }),
+    message,
+    listen.signal,
+  );
   const info = () => {
     const count = current()?.hung?.length ?? 0;
     if (test && count) {
@@ -166,6 +173,7 @@ export function openSetEditor(
   function controls(keepFields = false) {
     const p = current();
     mounts.refresh();
+    refreshFixtureDxf();
     $('guides').setAttribute('aria-pressed', String(!guides.hasAttribute('hidden')));
     $('undo').disabled = !past.length;
     $('redo').disabled = !future.length;
