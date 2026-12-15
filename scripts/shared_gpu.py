@@ -70,27 +70,38 @@ class SpoutSource:
         self.size = None
         self.transport = 'Spout'
         if name:
-            self.check_sender()
+            self.check_sender(starting=True)
             rx.setReceiverName(name)
 
     def senders(self):
         return self.receiver.getSenderList()
 
-    def check_sender(self):
+    missing_since = None
+
+    def check_sender(self, *, starting=False):
         # A sender may be updating shared metadata. Never read without a
         # successful exact-name check, even if another sender is active.
         for attempt in range(3):
             info = self.receiver.getSenderInfo(self.name)
             if info is not None and self.name in self.senders():
                 check_size(info.width, info.height)
-                return
+                self.missing_since = None
+                return True
             if attempt < 2:
                 time.sleep(.008)
+        # Metadata can briefly disappear while the native sender is busy. Skip
+        # the frame, never switch to a different sender or read an unchecked one.
+        now = time.monotonic()
+        if self.missing_since is None:
+            self.missing_since = now
+        if not starting and now - self.missing_since < .35:
+            return False
         raise RuntimeError('Selected sender is unavailable. Use --list to check its name.')
 
     def image(self):
         from PIL import Image
-        self.check_sender()
+        if not self.check_sender():
+            return None
         rx = self.receiver
         received = rx.receiveImage(self.buffer, self.format, False, 0)
         if rx.isUpdated():

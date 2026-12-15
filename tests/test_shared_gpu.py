@@ -6,9 +6,9 @@ import json
 import time
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from scripts.shared_gpu import Bridge, HOST, PAGES, MAX_JPEG, PUBLISH_SIZE, check_size, origin, sender_name
+from scripts.shared_gpu import Bridge, SpoutSource, HOST, PAGES, MAX_JPEG, PUBLISH_SIZE, check_size, origin, sender_name
 
 try:
     from PIL import Image
@@ -69,6 +69,27 @@ class TestLoopback(unittest.TestCase):
         for dims in [(0, 2), (-1, 1024), (8192, 8), (4096, 2161)]:
             with self.assertRaises(ValueError):
                 check_size(*dims)
+
+    @patch("scripts.shared_gpu.time.sleep")
+    def test_busy_source_is_skipped_without_following_another_sender(self, _sleep):
+        source = SpoutSource.__new__(SpoutSource)
+        source.receiver = Mock()
+        source.name = "chosen"
+        source.receiver.getSenderInfo.return_value = Mock(width=1280, height=640)
+        source.receiver.getSenderList.return_value = ["another"]
+        with self.assertRaises(RuntimeError):
+            source.check_sender(starting=True)
+        self.assertFalse(source.check_sender())
+        source.receiver.receiveImage.assert_not_called()
+        source.receiver.getSenderList.return_value = ["chosen"]
+        self.assertTrue(source.check_sender())
+        self.assertIsNone(source.missing_since)
+        source.receiver.getSenderInfo.return_value = None
+        self.assertFalse(source.check_sender())
+        source.missing_since -= 1
+        with self.assertRaises(RuntimeError):
+            source.check_sender()
+        source.receiver.receiveImage.assert_not_called()
 
     def test_no_ambient_access(self):
         with bridge() as server:
