@@ -12,6 +12,7 @@ import { asserted, priorityRank } from './playbackRules';
 type Source = { value: NonNullable<Instruction['value']>; index: number; reclaimed?: number };
 type Stack = Map<string, Map<Attribute, Source>>;
 type Bus = NonNullable<ExecutorFrame['tracking']>;
+type PixelOrigins = { weights: Float64Array; values: Float64Array };
 type Claim = {
   bus: Bus;
   attr: Attribute;
@@ -22,6 +23,8 @@ type Claim = {
   returning?: boolean;
   excluded?: Set<number>;
   fromWeight?: number;
+  pixels?: PixelOrigins;
+  rgb?: number[];
   source: number;
   reclaimed?: number;
   from?: Source['value'];
@@ -120,17 +123,20 @@ export function playbackClaims(frames: readonly ExecutorFrame[]) {
         // opposite endpoint. Exclude it from that bus's blanket dimmer.
         const from = a?.get(attr) ?? (cell ? a?.get(field) : undefined);
         const to = b?.get(attr) ?? (cell ? b?.get(field) : undefined);
-        const origin =
-          bus.origins?.get(id)?.get(attr) ?? (cell ? bus.origins?.get(id)?.get(field) : undefined);
+        const origin = from &&
+          (bus.origins?.get(id)?.get(attr) ?? (cell ? bus.origins?.get(id)?.get(field) : undefined));
         const source = (to ?? from!).index;
         const priorStep = bus.x.assertAll
           ? bus.prior
           : from && 'reclaimed' in from
             ? from.reclaimed
             : undefined;
-        const priorStamp = from && (origin?.stamp ?? bus.claim(priorStep ?? from.index, true));
+        const priorStamp = from &&
+          (origin?.stamp ?? bus.claim(priorStep ?? from.index, true, id, cell && !a?.has(attr) ? field : attr));
         const reclaimed = to && (bus.x.assertAll ? bus.step : to.reclaimed);
-        const claim = to ? bus.claim(reclaimed ?? source, false) : priorStamp!;
+        const claim = to
+          ? bus.claim(reclaimed ?? source, false, id, cell && !b?.has(attr) ? field : attr)
+          : priorStamp!;
         const raised = (attr === 'level' || attr.endsWith(':level')) && bus.raised;
         const effective = (stamp: ClaimStamp) =>
           raised && (raised.at > stamp.at || (raised.at === stamp.at && raised.serial > stamp.serial))
@@ -148,6 +154,8 @@ export function playbackClaims(frames: readonly ExecutorFrame[]) {
           priorStamp: priorStamp && effective(priorStamp),
           returning: !!cell && !!a?.get(attr) && !b?.get(attr) && !!to,
           fromWeight: origin?.weight,
+          pixels: origin?.pixels,
+          rgb: origin?.rgb,
           excluded: attr === 'color' || attr === 'level' ? reserved[attr] : undefined,
           from: from?.value,
           to: to?.value,
@@ -159,7 +167,8 @@ export function playbackClaims(frames: readonly ExecutorFrame[]) {
     // Returning a cell to the blanket can expose an intermediate owner.
     // Fade the outgoing cell over that owner at its old precedence.
     for (const c of claims) {
-      if (!c.returning || !c.priorStamp || c.bus.x.priorityClass === 'htp') continue;
+      if (!c.returning || !c.priorStamp || (c.bus.x.priorityClass === 'htp' && c.attr.endsWith(':level')))
+        continue;
       const own = { ...c, stamp: c.priorStamp };
       const field = c.attr.endsWith(':level') ? 'level' : 'color';
       if (
@@ -179,50 +188,44 @@ export function playbackClaims(frames: readonly ExecutorFrame[]) {
     // A newly winning move fades up through the visible lower owner, not
     // from this sequence's previously hidden target.
     const winners = new Map<Attribute, Claim>();
+    // Only index exceptional cells. A newer fixture claim may leave a hole
+    // for an older cell, or for a blanket from yet another playback.
+    const cells = { level: new Map<number, Claim | undefined>(), color: new Map<number, Claim | undefined>() };
+    function takeOver(c: Claim, lower: Claim) {
+      c.takeoverLevel = typeof lower.to === 'number' ? lower.to : undefined;
+      c.from = undefined;
+      c.pixels = undefined;
+      c.rgb = undefined;
+      c.fromWeight = 0;
+    }
     let split: Claim[] | undefined;
     for (const c of claims) {
       const peakDimmer = c.bus.x.priorityClass === 'htp' && (c.attr === 'level' || c.attr.endsWith(':level'));
-      if (!peakDimmer && c.priorStamp && c.to !== undefined) {
-        const old = { ...c, stamp: c.priorStamp };
-        const other = winners.get(c.attr);
-        const parent = c.cell && winners.get(c.attr.endsWith('level') ? 'level' : 'color');
-        if (
-          (other && compare(other, old) > 0) ||
-          (parent && !parent.excluded?.has(c.cell) && compare(parent, old) > 0)
-        ) {
-          const lower =
-            parent && !parent.excluded?.has(c.cell) && (!other || compare(parent, other) > 0)
-              ? parent
-              : other;
-          if (lower && typeof lower.to === 'number') c.takeoverLevel = lower.to;
-          c.from = undefined;
-          c.fromWeight = 0;
-        } else if (c.attr === 'level' || c.attr === 'color') {
-          // A broad Assert may take just a few pixels back from another
-          // playback. Keep every uncontested pixel on its own old value.
-          for (const child of winners.values()) {
-            if (
-              !child.cell ||
-              !child.attr.endsWith(':' + c.attr) ||
-              c.excluded!.has(child.cell) ||
-              compare(child, old) <= 0
-            )
-              continue;
-            c.excluded!.add(child.cell);
-            const local = {
-              ...c,
-              cell: child.cell,
-              attr: child.attr,
-              excluded: undefined,
-              from: undefined,
-              fromWeight: 0,
-              takeoverLevel: typeof child.to === 'number' ? child.to : undefined,
-            };
-            (split ??= []).push(local);
-            winners.set(local.attr, local);
+      const old = !peakDimmer && c.priorStamp && c.to !== undefined && { ...c, stamp: c.priorStamp };
+      const field = c.attr.endsWith('level') ? 'level' : 'color';
+      const sparse = cells[field];
+      const other = c.cell
+        ? (sparse.has(c.cell) ? sparse.get(c.cell) : winners.get(field))
+        : winners.get(c.attr);
+      const taking = old && other && compare(other, old) > 0;
+      if (c.cell) sparse.set(c.cell, c);
+      else if (c.excluded) {
+        for (const cell of c.excluded) if (!sparse.has(cell)) sparse.set(cell, other);
+        for (const [cell, lower] of sparse) {
+          if (c.excluded.has(cell)) continue;
+          const localTake = old && lower && compare(lower, old) > 0;
+          if (!old || (!!taking === !!localTake && (!localTake || lower === other))) {
+            sparse.set(cell, c);
+            continue;
           }
+          c.excluded.add(cell);
+          const local: Claim = { ...c, cell, attr: `cell:${cell}:${field}`, excluded: undefined };
+          if (localTake) takeOver(local, lower!);
+          (split ??= []).push(local);
+          sparse.set(cell, local);
         }
       }
+      if (taking) takeOver(c, other!);
       winners.set(c.attr, c);
     }
     if (split) {
@@ -248,22 +251,23 @@ function pixelClock(t: Timing, lane: 'up' | 'down' | 'color', pixel: number, cou
   );
 }
 
-function contribution(c: Claim, mix: number) {
-  return (c.from === undefined ? 0 : (c.fromWeight ?? 1) * (1 - mix)) + (c.to === undefined ? 0 : mix);
+function contribution(c: Claim, mix: number, k = 0) {
+  const prior = c.pixels?.weights[k] ?? c.fromWeight ?? 1;
+  return (c.from === undefined ? 0 : prior * (1 - mix)) + (c.to === undefined ? 0 : mix);
 }
-function weight(c: Claim, mix: number) {
+function weight(c: Claim, mix: number, k = 0) {
   // A dedicated intensity master leaves LTP color and motion fully in
   // control until the playback is released. Preserve legacy crossfaders.
   if (c.bus.x.priorityClass && c.attr !== 'level' && !c.attr.endsWith(':level'))
-    return clamp(c.frame.envelope ?? 1) * contribution(c, mix);
-  return clamp(c.frame.level) * contribution(c, mix);
+    return clamp(c.frame.envelope ?? 1) * contribution(c, mix, k);
+  return clamp(c.frame.level) * contribution(c, mix, k);
 }
-function fraction(c: Claim, mix: number) {
-  return c.fromWeight === undefined || c.to === undefined ? mix : mix / (contribution(c, mix) || 1);
+function fraction(c: Claim, mix: number, k = 0) {
+  return c.fromWeight === undefined || c.to === undefined ? mix : mix / (contribution(c, mix, k) || 1);
 }
-function numberAt(c: Claim, mix: number) {
-  const a = Number(c.from ?? c.to);
-  return a + (Number(c.to ?? c.from) - a) * fraction(c, mix);
+function numberAt(c: Claim, mix: number, k = 0) {
+  const a = c.pixels?.values[k] ?? Number(c.from ?? c.to);
+  return a + (Number(c.to ?? a) - a) * fraction(c, mix, k);
 }
 function color(s: string) {
   const hex = Number.parseInt(s.slice(1), 16);
@@ -285,6 +289,31 @@ function poseClock(
   return time.detail?.[lane] ?? (lane === 'pan' || lane === 'tilt' ? time.position : time.beam);
 }
 
+// A spatial fade has no single outgoing level or color. Keep one compact
+// snapshot per blanket, indexed by emitter, even if the next step introduces
+// a local override. Color values stay in linear mixing space until output.
+function capturePixels(c: Claim, time: Timing | undefined, count: number, hue: boolean): PixelOrigins {
+  const weights = new Float64Array(count);
+  const values = new Float64Array(count * (hue ? 3 : 1));
+  const a = hue && (c.rgb ?? color(String(c.from ?? c.to)));
+  const b = hue && color(String(c.to ?? c.from));
+  for (let k = 0; k < count; k++) {
+    const before = c.pixels?.values[k] ?? c.from ?? c.takeoverLevel ?? 0;
+    const lane = hue ? 'color' : Number(c.to ?? 0) >= Number(before) ? 'up' : 'down';
+    const mix = time ? pixelClock(time, lane, k, count) : c.frame.mix;
+    weights[k] = contribution(c, mix, k);
+    if (!a || !b) values[k] = numberAt(c, mix, k);
+    else {
+      const t = fraction(c, mix, k);
+      for (let j = 0; j < 3; j++) {
+        const left = c.pixels?.values[3 * k + j] ?? a[j];
+        values[3 * k + j] = left + ((c.to === undefined ? left : b[j]) - left) * t;
+      }
+    }
+  }
+  return { weights, values };
+}
+
 /** Freeze a partial manual GO once, including how much of the underlying
  * playback is still visible. Repeated GO cannot build a chain of old frames. */
 export function captureMoves(frames: ExecutorFrame[], id: string, rig: Fixture[] = []): InterruptedMoves {
@@ -295,12 +324,15 @@ export function captureMoves(frames: ExecutorFrame[], id: string, rig: Fixture[]
       if (c.bus.x.id !== id) continue;
       let mix = c.frame.mix;
       const { attr, frame } = c;
-      if (frame.cue.transition) {
+      let pixels: PixelOrigins | undefined;
+      const k = Math.max(0, c.cell - 1);
+      if (frame.cue.transition || c.pixels) {
         const ordinal = indices.get(key) ?? 0;
         const f = indices.has(key)
           ? rig[ordinal]
           : ({ id: key, group: 'center', kind: 'spot', ledCount: 1, x: 0.5 } as const);
-        const time = fixtureTiming(frame.cue.transition, mix, f, ordinal, rig.length || 1, c.parts);
+        const time = frame.cue.transition &&
+          fixtureTiming(frame.cue.transition, mix, f, ordinal, rig.length || 1, c.parts);
         if (
           attr === 'pan' ||
           attr === 'tilt' ||
@@ -310,29 +342,40 @@ export function captureMoves(frames: ExecutorFrame[], id: string, rig: Fixture[]
           isNative(attr)
         )
           mix = poseClock(attr, time, mix);
-        else {
+        else if (!c.cell && (time?.pixels || c.pixels)) {
+          pixels = capturePixels(c, time, f.ledCount, attr === 'color');
+        } else if (time) {
           const lane =
             attr === 'color' || attr.endsWith(':color')
               ? 'color'
-              : Number(c.to ?? 0) >= Number(c.from ?? c.takeoverLevel ?? 0)
+              : Number(c.to ?? 0) >= Number(c.pixels?.values[k] ?? c.from ?? c.takeoverLevel ?? 0)
                 ? 'up'
                 : 'down';
-          mix = pixelClock(time, lane, Math.max(0, c.cell - 1), f.ledCount);
+          mix = pixelClock(time, lane, k, f.ledCount);
         }
       }
-      const w = contribution(c, mix);
+      // A wheel has a detent, never a partially owned slot. Retaining a
+      // fractional weight advances the next snap before its halfway mark.
+      const discrete = attr === 'gobo' || isWheel(attr);
+      const w = discrete ? Number(weight(c, mix) >= 0.5) : contribution(c, mix, k);
       // Keep even a zero-weight cell when its own blanket would otherwise
       // fill the gap on an interrupted GO during a delay.
-      if (!w && !c.cell) continue;
-      const t = fraction(c, mix);
+      if (!w && !c.cell && !pixels) continue;
+      const t = fraction(c, mix, k);
       const a = c.from ?? c.to!,
         b = c.to ?? c.from!;
       let value: string | number;
-      if (typeof a === 'number') value = numberAt(c, mix);
-      else if (attr === 'gobo' || isWheel(attr)) value = t < 0.5 ? a : b;
+      let rgb: number[] | undefined;
+      if (typeof a === 'number') value = numberAt(c, mix, k);
+      else if (discrete) value = t < 0.5 ? a : b;
       else {
         const rhs = color(String(b));
-        const rgb = color(a).map((v, i) => v + (rhs[i] - v) * t);
+        // Keep the unnormalized floating-point mix alongside the inspector
+        // swatch. Normalization before a soft crossfader can flash white.
+        rgb = (c.rgb ?? color(a)).map((v, i) => {
+          const left = c.pixels?.values[k * 3 + i] ?? v;
+          return left + ((c.to === undefined ? left : rhs[i]) - left) * t;
+        });
         const peak = Math.max(...rgb);
         value =
           '#' +
@@ -346,7 +389,7 @@ export function captureMoves(frames: ExecutorFrame[], id: string, rig: Fixture[]
       }
       let row = result.get(key);
       if (!row) result.set(key, (row = new Map()));
-      row.set(c.attr, { value, weight: w, stamp: c.stamp, index: c.source });
+      row.set(c.attr, { value, weight: w, stamp: c.stamp, index: c.source, pixels, rgb });
     }
   return result;
 }
@@ -411,34 +454,35 @@ export function mixClaims(
         continue;
       }
       if (!dest || (attr !== lane && !attr.endsWith(':' + lane))) continue;
-      const a = lane === 'color' ? color(String(c.from ?? c.to)) : undefined;
+      const a = lane === 'color' ? (c.rgb ?? color(String(c.from ?? c.to))) : undefined;
       const b = lane === 'color' ? color(String(c.to ?? c.from)) : undefined;
       const end = cell || f.ledCount;
       for (let k = cell ? cell - 1 : 0; k < end; k++) {
         if (c.excluded?.has(k + 1)) continue;
         const i = k * 3;
         const peak = Math.max(dest[i], dest[i + 1], dest[i + 2]);
-        const origin = c.from ?? c.takeoverLevel ?? (c.bus.x.priorityClass === 'htp' ? 0 : peak / 255);
+        const origin =
+          c.pixels?.values[k] ?? c.from ?? c.takeoverLevel ?? (c.bus.x.priorityClass === 'htp' ? 0 : peak / 255);
         const rising = Number(c.to ?? 0) >= Number(origin);
         const mix = time
           ? pixelClock(time, lane === 'color' ? lane : rising ? 'up' : 'down', k, f.ledCount)
           : frame.mix;
-        const w = weight(c, mix);
+        const w = weight(c, mix, k);
         if (!w) continue;
         if (!a || !b) {
           const mode = c.bus.x.priorityClass;
-          const target = numberAt(c, mix) * 255;
+          const target = numberAt(c, mix, k) * 255;
           let level = peak + w * (target - peak);
           if (mode === 'htp' && htp) {
             // Retain the lower look during attack/release only. Track
             // coverage separately so two half-masters don't add together.
             if (!htp[i + 1]) htp[i] = peak;
-            const envelope = clamp(frame.envelope ?? 1) * contribution(c, mix);
+            const envelope = clamp(frame.envelope ?? 1) * contribution(c, mix, k);
             htp[i + 1] = Math.max(htp[i + 1], envelope);
             htp[i + 2] = Math.max(htp[i + 2], w * target);
             level = htp[i] * (1 - htp[i + 1]) + htp[i + 2];
           } else if (c.bus.x.hardLtp) {
-            const envelope = clamp(frame.envelope ?? 1) * contribution(c, mix);
+            const envelope = clamp(frame.envelope ?? 1) * contribution(c, mix, k);
             level = peak + envelope * (target * clamp(frame.master ?? frame.level) - peak);
           }
           if (peak) for (let j = i; j < i + 3; j++) dest[j] *= level / peak;
@@ -448,8 +492,12 @@ export function mixClaims(
             for (let j = 0; j < 3; j++) dest[i + j] = level * (ratios ? ratios[j] : 1);
           }
         } else if (peak) {
-          const t = fraction(c, mix);
-          for (let j = 0; j < 3; j++) dest[i + j] += w * (peak * (a[j] + t * (b[j] - a[j])) - dest[i + j]);
+          const t = fraction(c, mix, k);
+          for (let j = 0; j < 3; j++) {
+            const left = c.pixels?.values[i + j] ?? a[j];
+            const target = c.to === undefined ? left : left + t * (b[j] - left);
+            dest[i + j] += w * (peak * target - dest[i + j]);
+          }
           const scale = peak / Math.max(dest[i], dest[i + 1], dest[i + 2]);
           for (let j = i; j < i + 3; j++) dest[j] *= scale;
         }

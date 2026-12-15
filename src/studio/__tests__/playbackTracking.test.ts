@@ -110,6 +110,107 @@ it('previews ownership edits against carried values and rejects expansion of pro
 });
 
 describe('Independent tracked playbacks', () => {
+  it('returns an HTP cell color to the intervening owner without losing the intensity maximum', () => {
+    const { a, b, go, render } = setup();
+    a.priorityClass = b.priorityClass = 'htp';
+    a.steps[0].tracking = { b: { color: move('#00ff00'), level: move(0.8) } };
+    b.steps[0].tracking = { b: { color: move('#0000ff'), level: move(0.4) } };
+    a.steps[1].tracking = { b: { 'cell:2:color': move('#ff0000') } };
+    a.steps[2].tracking = { b: { 'cell:2:color': move(null) } };
+    a.steps[2].fade = 2;
+    go(a, 0);
+    go(b, 1);
+    go(a, 2);
+    go(a, 3);
+    expect([3, 4, 5].map((t) => render(t).bar.slice(0, 6))).toEqual([
+      [0, 0, 204, 204, 0, 0],
+      [0, 0, 204, 204, 0, 204],
+      [0, 0, 204, 0, 0, 204],
+    ]);
+  });
+  it('preserves the already visible emitter when a broad Assert wins back only its siblings', () => {
+    const { a, b, go, render } = setup();
+    b.steps[0].tracking = { b: { 'cell:2:level': move(0.2), 'cell:2:color': move('#0000ff') } };
+    a.steps[0].tracking = { b: { level: move(0.8), color: move('#ff0000') } };
+    b.steps[1].tracking = { b: { level: move(0.4), color: move('#00ff00') } };
+    a.steps[1].assert = 'all';
+    a.steps[1].fade = 2;
+    go(b, 0);
+    go(a, 1);
+    go(b, 2);
+    expect(render(2.9).bar.slice(0, 6)).toEqual([0, 102, 0, 204, 0, 0]);
+    go(a, 3);
+    expect([3, 4, 5].map((t) => render(t).bar.slice(0, 6))).toEqual([
+      [0, 102, 0, 204, 0, 0],
+      [153, 153, 0, 204, 0, 0],
+      [204, 0, 0, 204, 0, 0],
+    ]);
+  });
+  it('freezes a staggered strip by emitter across interrupted GO, override, release and seek', () => {
+    const { a, rack, s, render } = setup(120);
+    s.fixtures = [s.fixtures[1]];
+    delete s.cues[0].tracking;
+    a.steps[0].tracking = { b: { level: move(0.2), color: move('#ff0000') } };
+    a.steps[1].tracking = { b: { level: move(1), color: move('#0000ff') } };
+    a.steps[1].transition = { order: 'left', stagger: 0.6 };
+    a.steps[2].tracking = {
+      b: { level: move(0.5), color: move('#00ff00'), 'cell:120:level': move(1), 'cell:120:color': move('#ffff00') },
+    };
+    for (const step of a.steps) step.fade = 2;
+    s.take = [0, 1].map((at) => ({ at, action: 'go', executor: a.id }));
+    validateShow(s);
+    const sample = (t: number) => render(t, { executors: rack.read(s, t) }).bar;
+    const wave = sample(2);
+    expect(wave.slice(0, 3)).toEqual([0, 0, 255]);
+    expect(wave.slice(-3)).toEqual([51, 0, 0]);
+    s.take = [...s.take, { at: 2, action: 'go', executor: a.id }];
+    expect(sample(2)).toEqual(wave);
+    const handover = sample(3);
+    s.take = [...s.take, { at: 3, action: 'go', executor: a.id }];
+    expect(sample(3)).toEqual(handover);
+    expect(sample(5).slice(-3)).toEqual([51, 0, 0]);
+    expect(sample(2)).toEqual(wave);
+  });
+  it('starts the next wheel clock at the visible detent even after an interrupted takeover', () => {
+    for (const elapsed of [0.25, 0.75]) {
+      const { s, a, b, go, render, engine } = setup();
+      a.steps[0].tracking = { h: { fixedGobo: move('rivale-42:1'), gobo: move('iris') } };
+      b.steps[0].tracking = { h: { fixedGobo: move('rivale-42:2'), gobo: move('dots') } };
+      a.steps[1].tracking = { h: { fixedGobo: move('rivale-42:3'), gobo: move('bars') } };
+      a.steps[2].tracking = { h: { fixedGobo: move('rivale-42:4'), gobo: move('petals') } };
+      a.steps[1].fade = a.steps[2].fade = 1;
+      validateShow(s);
+      const patch = buildPatch(s.fixtures);
+      const sample = (t: number) => {
+        const { preview } = render(t);
+        return [preview.gobo, encodeDmx(patch, engine.frame.rgb, false, engine.outputAim)[10 + 23]];
+      };
+      go(a, 0);
+      go(b, 0.5);
+      go(a, 1);
+      const next = 1 + elapsed;
+      const visible = elapsed < 0.5 ? ['dots', 24] : ['bars', 34];
+      expect(sample(next)).toEqual(visible);
+      go(a, next);
+      expect(sample(next + 0.49)).toEqual(visible);
+      expect(sample(next + 0.5)).toEqual(['petals', 44]);
+    }
+  });
+  it('holds the exact chromaticity through a rapid GO with a half-level crossfader', () => {
+    const { a, go, render } = setup();
+    a.level = 0.5;
+    a.steps[0].tracking = { b: { color: move('#00ff00') } };
+    a.steps[1].tracking = { b: { color: move('#0000ff') } };
+    a.steps[2].tracking = { b: { color: move('#ffff00') } };
+    a.steps[1].fade = a.steps[2].fade = 2;
+    go(a, 0);
+    go(a, 1);
+    const held = render(2).bar;
+    expect(held.slice(0, 3)).toEqual([255, 128, 128]);
+    go(a, 2);
+    expect(render(2).bar).toEqual(held);
+    expect(render(4).bar.slice(0, 3)).toEqual([255, 128, 0]);
+  });
   it('crossfades a released override into an intervening owner before returning to the parent', () => {
     const { a, b, go, render } = setup();
     a.steps[0].tracking = { b: { level: move(0.8) } };
