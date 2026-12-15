@@ -46,11 +46,8 @@ function checkName(name: string) {
     throw Error('Unsafe MVR filename. Keep all files at the root of the archive.');
 }
 
-/** Replace only the scene. Embedded profiles, models and other resources are opaque bytes. */
-export function replaceScene(bytes: Uint8Array, scene: Uint8Array): Uint8Array<ArrayBuffer> {
+function directory(bytes: Uint8Array, replacementSize = 0) {
   if (bytes.length > 128 * MiB) throw Error('The MVR file exceeds 128 MiB.');
-  if (!scene.length || scene.length > 32 * MiB)
-    throw Error('Provide a non-empty MVR scene of up to 32 MiB.');
 
   const names = new Set<string>();
   const nextChecksum = checksumReader(bytes);
@@ -76,21 +73,42 @@ export function replaceScene(bytes: Uint8Array, scene: Uint8Array): Uint8Array<A
         resources += originalSize;
       }
       entries.set(name, { ...entry, crc: nextChecksum() });
-      if (resources + Math.max(scene.length, entries.get(XML)?.originalSize ?? 0) > 192 * MiB)
+      if (resources + Math.max(replacementSize, entries.get(XML)?.originalSize ?? 0) > 192 * MiB)
         throw Error('The expanded MVR archive exceeds 192 MiB.');
       return false;
     },
   });
   if (!entries.has(XML)) throw Error('No GeneralSceneDescription.xml in the MVR archive.');
+  return entries;
+}
+
+function verify(name: string, data: Uint8Array, entry: {originalSize:number,crc:number}) {
+  if (data?.length !== entry.originalSize) throw Error('Incomplete file in MVR archive: ' + name);
+  const stream = new ZipPassThrough(name);
+  stream.ondata = () => {};
+  stream.push(data, true);
+  if ((stream.crc >>> 0) !== entry.crc) throw Error('MVR checksum mismatch for ' + name);
+}
+
+export function readModels(bytes: Uint8Array, names: Set<string>) {
+  const entries = directory(bytes);
+  const models = unzipSync(bytes,{filter:({name,originalSize}) =>
+    names.has(name) && /\.glb$/i.test(name) && originalSize <= 12 * MiB});
+  for (const [name, data] of Object.entries(models)) verify(name,data,entries.get(name)!);
+  return models;
+}
+
+/** Replace only the scene. Embedded profiles, models and other resources are opaque bytes. */
+export function replaceScene(bytes: Uint8Array, scene: Uint8Array): Uint8Array<ArrayBuffer> {
+  if (!scene.length || scene.length > 32 * MiB)
+    throw Error('Provide a non-empty MVR scene of up to 32 MiB.');
+  const entries = directory(bytes,scene.length);
 
   const files = unzipSync(bytes);
   const output: Zippable = Object.create(null);
-  for (const [name, { originalSize, mtime, crc }] of entries) {
-    if (files[name]?.length !== originalSize) throw Error('Incomplete file in MVR archive: ' + name);
-    const stream = new ZipPassThrough(name);
-    stream.ondata = () => {};
-    stream.push(files[name], true);
-    if ((stream.crc >>> 0) !== crc) throw Error('MVR checksum mismatch for ' + name);
+  for (const [name, entry] of entries) {
+    verify(name,files[name],entry);
+    const {mtime} = entry;
     // Use the ZIP epoch when a vendor omits its timestamp or exceeds fflate's date range.
     const year = mtime.getFullYear();
     output[name] = [

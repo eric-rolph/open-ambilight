@@ -195,7 +195,7 @@ export function exportMvr(fixtures: readonly Fixture[], venue: Venue): Uint8Arra
   return zipSync({ [FILE]: data }, { level: 3 });
 }
 
-function readScene(bytes: Uint8Array): Element {
+export function readScene(bytes: Uint8Array): Element {
   if (bytes.length > 128 * 1024 * 1024) throw new Error('The MVR file exceeds 128 MiB.');
   let found = false;
   const file = unzipSync(bytes, {
@@ -225,7 +225,7 @@ function readScene(bytes: Uint8Array): Element {
   return root;
 }
 
-function children(node: Element | undefined, name?: string): Element[] {
+export function children(node: Element | undefined, name?: string): Element[] {
   const result: Element[] = [];
   for (let el = node?.firstChild; el; el = el.nextSibling) {
     if (el.nodeType === 1 && (!name || (el as Element).localName === name)) result.push(el as Element);
@@ -248,9 +248,9 @@ function readMetadata(root: Element): Metadata | null {
 
 // Basis vectors U, V, W followed by origin O. The parent transforms each
 // local vector but only translates the origin.
-const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+export const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
 
-function transform(node: Element, parent: number[]): number[] {
+export function transform(node: Element, parent: number[]): number[] {
   const fields = children(node, 'Matrix');
   if (!fields.length) return parent; // An omitted optional matrix is identity.
   if (fields.length !== 1 || children(fields[0]).length)
