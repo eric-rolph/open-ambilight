@@ -1,6 +1,12 @@
 import { decode, encode, limit, type Lane, type ReadingSet, type Surface, type Zone } from './routes';
 
-export type GestureClock = { time: number; duration: number; playing: boolean };
+export type GestureClock = {
+  time: number;
+  duration: number;
+  playing: boolean;
+  bpm?: number;
+  beatOffset?: number;
+};
 export type GestureTransport = { seek?: (seconds: number) => void; play?: (playing: boolean) => void };
 export const easing = {
   linear: 'Linear',
@@ -10,7 +16,14 @@ export const easing = {
   hold: 'Hold',
   arc: 'Hue arc',
 };
-export type GestureKey = { time: number; value: number; mix: number; ease: keyof typeof easing };
+/** Phase retains the original easing interval if a punch splits a curve. */
+export type GestureKey = {
+  time: number;
+  value: number;
+  mix: number;
+  ease: keyof typeof easing;
+  phase?: [number, number];
+};
 export type GestureTrack = { lane: Lane; keys: GestureKey[] };
 const schema = 'open-ambilight/gestures-1';
 export type GestureTake = {
@@ -35,7 +48,16 @@ export const valueBounds = (l: Lane): [number, number] => (l.target === 'hue' ? 
 
 function validateKey(k: GestureKey, l: Lane, duration: number) {
   if (
-    !exact(k, ['time', 'value', 'mix', 'ease']) ||
+    !exact(
+      k,
+      k?.phase === undefined ? ['time', 'value', 'mix', 'ease'] : ['time', 'value', 'mix', 'ease', 'phase'],
+    ) ||
+    (k.phase !== undefined &&
+      (!Array.isArray(k.phase) ||
+        k.phase.length !== 2 ||
+        !bounded(k.phase[0], 0, 1) ||
+        !bounded(k.phase[1], 0, 1) ||
+        k.phase[0] >= k.phase[1])) ||
     !bounded(k.time, 0, duration) ||
     !bounded(k.value, ...valueBounds(l)) ||
     !bounded(k.mix, 0, 1) ||
@@ -127,7 +149,7 @@ export function span(t: GestureTake) {
     Math.max(...t.tracks.map((r) => r.keys.at(-1)!.time)),
   ] as const;
 }
-function lowerBound(keys: GestureKey[], time: number) {
+export function lowerBound(keys: GestureKey[], time: number) {
   let lo = 0,
     hi = keys.length;
   while (lo < hi) {
@@ -151,16 +173,21 @@ export function keyAt(keys: GestureKey[], time: number): GestureKey {
   const a = keys[i - 1],
     b = keys[i];
   const x = (time - a.time) / (b.time - a.time);
-  const u =
-    a.ease === 'hold'
-      ? 0
-      : a.ease === 'smooth'
-        ? x * x * (3 - 2 * x)
-        : a.ease === 'in'
-          ? x * x
-          : a.ease === 'out'
-            ? x * (2 - x)
-            : x;
+  // Evaluate a retained fraction of the source curve after punching into it.
+  // F(t)-F(start) is factored to minimize cancellation for short intervals.
+  const lo = a.phase?.[0] ?? 0,
+    hi = a.phase?.[1] ?? 1;
+  const p = lo + (hi - lo) * x;
+  const factor = (t: number) =>
+    a.ease === 'smooth'
+      ? 3 * (t + lo) - 2 * (t * t + t * lo + lo * lo)
+      : a.ease === 'in'
+        ? t + lo
+        : a.ease === 'out'
+          ? 2 - t - lo
+          : 1;
+  const scale = factor(hi);
+  const u = a.ease === 'hold' ? 0 : scale <= Number.EPSILON ? x : clamp((x * factor(p)) / scale);
   const d = b.value - a.value;
   const shortest = a.ease === 'arc' && Math.abs(d) > 180;
   const raw = a.value + (shortest ? d - 360 * Math.sign(d) : d) * u;

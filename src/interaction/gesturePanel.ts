@@ -1,4 +1,5 @@
 import './gesturePanel.css';
+import { GesturePass, compatibleInput, snapTime, songBeat, type PassSpec } from './gestureOverdub';
 import { sources, targets, zones, type Surface, type Zone, type ReadingSet } from './routes';
 import {
   GestureRecorder,
@@ -49,6 +50,10 @@ export class GesturePanel {
   private history: Snapshot[] = [];
   private future: Snapshot[] = [];
   private recorder?: GestureRecorder;
+  private pass?: GesturePass;
+  private revision?: GestureTake;
+  private lastTempo?: number;
+  private passLanes: ReadingSet = [];
   private recordedRoutes?: number;
   private lastPaint = -Infinity;
   private drag?: Drag;
@@ -56,7 +61,7 @@ export class GesturePanel {
   private disposed = false;
   private opening = 0;
   private resize?: ResizeObserver;
-  private audition?: { start: number; end: number; last?: number };
+  private audition?: { start: number; end: number; last?: number; revision?: boolean };
   private get = <E extends HTMLElement = HTMLElement>(key: string) =>
     this.el.querySelector<E>('#gest-' + key)!;
   private input = (key: string) => this.get<HTMLInputElement>(key);
@@ -75,6 +80,68 @@ export class GesturePanel {
   }
   get replaying() {
     return !!this.state.take && this.state.replay && !this.recording;
+  }
+  get previewingRevision() {
+    return this.revision !== undefined;
+  }
+  get playingRevision() {
+    return !!this.audition?.revision;
+  }
+  selection() {
+    const { take, track } = this.state;
+    return take ? { take, track } : undefined;
+  }
+  private checkedRevision(take: GestureTake) {
+    if (this.disposed || this.recording || !this.state.take)
+      throw Error('Stop recording and select a take first.');
+    const copy = decodeGesture(encodeGesture(take), this.surface, this.available);
+    if (copy.duration !== this.state.take.duration)
+      throw Error('Choose a revision on the same song timeline.');
+    return copy;
+  }
+  acceptRevision(take: GestureTake) {
+    const safe = this.checkedRevision(take);
+    const track = Math.min(this.state.track, safe.tracks.length - 1);
+    this.commit({
+      take: safe,
+      track,
+      index: nearestKey(safe.tracks[track].keys, this.clock.time),
+      replay: true,
+    });
+  }
+  previewRevision(take?: GestureTake) {
+    this.revision = take && !this.bypassed ? this.checkedRevision(take) : undefined;
+    if (this.playingRevision) {
+      if (!this.revision) this.endRevision();
+      else {
+        const [start, end] = span(this.revision);
+        this.audition = { ...this.audition!, start, end };
+      }
+    }
+    if (!this.disposed) this.refresh();
+  }
+  private endRevision() {
+    this.revision = undefined;
+    if (this.playingRevision) {
+      this.audition = undefined;
+      if (!this.disposed) this.transport.play?.(false);
+    }
+  }
+  playRevision() {
+    if (this.playingRevision) {
+      this.audition = undefined;
+      this.transport.play?.(false);
+      this.time();
+      return;
+    }
+    if (!this.revision || this.recording || this.bypassed || !this.transport.seek || !this.transport.play)
+      throw Error('Choose a revision and resume Signals with a seekable song.');
+    const [start, end] = span(this.revision);
+    if (end > this.clock.duration) throw Error('Revision extends past the song.');
+    this.audition = { start, end, revision: true };
+    this.transport.seek(start);
+    this.transport.play(true);
+    this.time();
   }
   constructor(
     private surface: Surface,
@@ -100,8 +167,21 @@ export class GesturePanel {
       button('redo', '↷', 'Redo gesture edit') +
       '</div>' +
       '<div id="gest-empty"><strong>Perform with the song</strong><p>Record touch, audio or controller moves. Use New to draw a take by hand.</p></div>' +
+      '<details id="gest-pass" hidden><summary>Overdub &amp; punch in <small id="gest-span"></small></summary>' +
+      '<div class="gest-grid"><label>Record mode<select id="gest-mode"><option value="replace">New take</option><option value="overdub">Overdub</option><option value="punch">Punch in</option></select></label>' +
+      '<label class="gest-source" id="gest-input-wrap">Live input<select id="gest-input"></select></label>' +
+      '<label id="gest-lead-wrap">Count-in<select id="gest-lead"><option value="0">None</option><option value="1">1 beat</option><option value="2">2 beats</option><option value="4">4 beats</option><option value="8">8 beats</option></select></label></div>' +
+      '<div id="gest-range" class="gest-line"><label>In · s<input id="gest-in" type="number" min="0" step="any"></label>' +
+      button('mark-in', 'Set in', 'Set in at the playhead') +
+      '<label>Out · s<input id="gest-out" type="number" min="0" step="any"></label>' +
+      button('mark-out', 'Set out', 'Set out at the playhead') +
+      button('range-reset', 'Fit', 'Use the selected track range') +
+      '</div><p id="gest-method"></p>' +
+      button('begin', 'Record pass', 'Record the selected range') +
+      '</details>' +
       '<div id="gest-editor" hidden><div class="gest-line"><select id="gest-track" aria-label="Recorded track"></select>' +
       button('active', 'On', 'Enable or mute this track') +
+      '<select id="gest-grid" aria-label="Snap key timing to music"><option value="0">Snap off</option><option value="1">Beat</option><option value="2">½ beat</option><option value="3">⅓ beat</option><option value="4">¼ beat</option><option value="8">⅛ beat</option></select>' +
       '<select id="gest-zoom" aria-label="Timeline zoom"><option value="1">Fit</option><option value="2">2×</option><option value="8">8×</option><option value="32">32×</option><option value="128">128×</option></select></div>' +
       '<div class="gest-legend"><span>● Value</span><span>● Mix</span><output id="gest-count"></output></div>' +
       '<canvas id="gest-canvas" width="960" height="324" tabindex="0" aria-label="Keyframes. Arrow keys select keys and adjust value. Delete removes the selected key."></canvas>' +
@@ -163,12 +243,28 @@ export class GesturePanel {
     this.get('track').onchange = () => {
       this.state.track = Number(this.input('track').value);
       this.state.index = nearestKey(this.track!.keys, this.clock.time);
+      this.input('in').value = '';
       this.render();
     };
     this.get('zoom').onchange = () => {
       this.zoom = Number(this.input('zoom').value);
       this.paint();
     };
+    this.get('mode').onchange = () => this.passFields(true);
+    this.get('begin').onclick = () => this.record();
+    this.get('range-reset').onclick = () => this.passFields(true);
+    this.get('grid').onchange = () => this.paint();
+    for (const name of ['in', 'out']) {
+      this.get('mark-' + name).onclick = () => {
+        this.input(name).value = String(this.snap(this.clock.time));
+        this.passFields();
+      };
+      this.input(name).onchange = () => {
+        const field = this.input(name);
+        if (Number.isFinite(field.valueAsNumber)) field.value = String(this.snap(field.valueAsNumber));
+        this.passFields();
+      };
+    }
     this.input('seek').hidden = !transport.seek;
     this.input('seek').oninput = () => this.seek(Number(this.input('seek').value));
     this.get('active').onclick = () => {
@@ -215,10 +311,17 @@ export class GesturePanel {
           this.status('Use a number inside the displayed range.');
           return;
         }
-        this.edit({
+        const key = {
           ...this.key,
-          [id]: id === 'ease' ? n.value : Number(n.value) / (id === 'mix' ? 100 : 1),
-        });
+          [id]:
+            id === 'ease'
+              ? n.value
+              : id === 'time'
+                ? this.snap(Number(n.value))
+                : Number(n.value) / (id === 'mix' ? 100 : 1),
+        };
+        if (id === 'ease') delete key.phase;
+        this.edit(key);
       };
     this.chartEvents();
     if (typeof ResizeObserver !== 'undefined') {
@@ -246,12 +349,91 @@ export class GesturePanel {
   private status(s: string) {
     this.get('status').textContent = s;
   }
+  private snap(time: number) {
+    return snapTime(time, this.clock, Number(this.input('grid').value));
+  }
+  private passFields(reset = false) {
+    if (!this.track || this.recording) return;
+    const mode = this.input('mode').value,
+      recording = mode !== 'replace';
+    for (const id of ['range', 'lead-wrap', 'input-wrap', 'begin']) this.get(id).hidden = !recording;
+    const source = this.get<HTMLSelectElement>('input'),
+      last = source.value;
+    const options: HTMLOptionElement[] = [];
+    if (mode === 'overdub') options.push(new Option('All active routes', 'all'));
+    for (const [i, { lane: l }] of this.live.entries()) {
+      if (!l.on || (mode === 'punch' && !compatibleInput(this.track.lane, l))) continue;
+      options.push(
+        new Option(
+          i +
+            1 +
+            ' · ' +
+            sources[l.source] +
+            ' → ' +
+            targets[l.target] +
+            (l.zone === 'all' ? '' : ' · ' + zones[l.zone]),
+          String(i),
+        ),
+      );
+    }
+    if (!options.length) options.push(new Option('No matching input', ''));
+    source.replaceChildren(...options);
+    if (!reset && options.some((o) => o.value === last)) source.value = last;
+    this.input('lead').disabled = !songBeat(this.clock);
+    this.input('grid').disabled = !songBeat(this.clock);
+    const { keys } = this.track;
+    if (reset || !this.input('in').value) {
+      this.input('in').value = String(keys[0].time);
+      this.input('out').value = String(keys.at(-1)!.time);
+    }
+    this.get('method').textContent =
+      mode === 'punch'
+        ? 'Replace track ' +
+          (this.state.track + 1) +
+          ' only between In and Out. Match its target and group. Stopping early cancels the pass.'
+        : mode === 'overdub'
+          ? 'Listen to the existing take while adding active input as new tracks. Stopping early cancels the pass.'
+          : 'Record creates a new take. Choose Overdub to add tracks or Punch in to replace a range.';
+    this.get('begin').textContent = mode === 'punch' ? '● Punch in' : '● Overdub';
+    this.tool('record').textContent = recording ? this.get('begin').textContent : '● Record';
+    const a = this.input('in').valueAsNumber,
+      b = this.input('out').valueAsNumber;
+    this.get('span').textContent = recording && Number.isFinite(a + b) ? stamp(a) + ' – ' + stamp(b) : '';
+    this.paint();
+  }
+  private beginPass() {
+    if (!this.transport.play || !this.transport.seek) throw Error('Use a seekable song for range recording.');
+    const input = this.input('input').value;
+    if (!input) throw Error('Enable a live route with the same target, group and pattern pair.');
+    const spec: PassSpec = {
+      mode: this.input('mode').value === 'punch' ? 'punch' : 'overdub',
+      input: input === 'all' ? undefined : Number(input),
+      start: this.input('in').valueAsNumber,
+      end: this.input('out').valueAsNumber,
+      track: this.state.track,
+    };
+    if (Math.abs(this.clock.duration - this.state.take!.duration) > 0.00001)
+      throw Error('Use the song this take was recorded on.');
+    const pass = new GesturePass(this.state.take!, spec, this.available);
+    const lead = Number(this.input('lead').value) * (songBeat(this.clock) ?? 0);
+    this.opening++;
+    this.audition = undefined;
+    this.pass = pass;
+    this.recorder = pass.recorder;
+    this.render();
+    this.status('Armed for ' + stamp(spec.start) + ' – ' + stamp(spec.end));
+    this.transport.seek(Math.max(0, spec.start - lead));
+    this.transport.play(true);
+    this.refresh();
+  }
   take() {
     return this.state.take ? structuredClone(this.state.take) : undefined;
   }
   load(take?: GestureTake, replay = true) {
     const safe = take ? decodeGesture(encodeGesture(take), this.surface, this.available) : undefined;
     this.stop();
+    this.input('mode').value = 'replace';
+    this.input('in').value = '';
     this.commit({ take: safe, index: 0, track: 0, replay: !!safe && replay });
   }
   async openFile(file: File) {
@@ -268,6 +450,7 @@ export class GesturePanel {
     }
   }
   private commit(next: Snapshot) {
+    this.endRevision();
     this.audition = undefined;
     this.opening++;
     this.history.push({ ...this.state });
@@ -288,6 +471,7 @@ export class GesturePanel {
   }
   undo(redo = false) {
     if (this.recording) return;
+    this.endRevision();
     this.audition = undefined;
     const next = (redo ? this.future : this.history).pop();
     if (!next) return;
@@ -304,6 +488,11 @@ export class GesturePanel {
       this.status('Resume Signals before recording.');
       return;
     }
+    this.endRevision();
+    if (this.state.take && this.input('mode').value !== 'replace') {
+      this.attempt(() => this.beginPass());
+      return;
+    }
     this.opening++;
     this.audition = undefined;
     this.recorder = new GestureRecorder(this.surface, this.available);
@@ -313,6 +502,34 @@ export class GesturePanel {
   }
   stop(message = 'Recording stopped') {
     if (!this.recorder) return;
+    if (this.pass) {
+      const pass = this.pass;
+      this.pass = undefined;
+      this.recorder = undefined;
+      this.recordedRoutes = undefined;
+      this.render();
+      this.attempt(() => {
+        const take = pass.finish();
+        if (!take) {
+          this.status(message.includes('Original take') ? message : 'Pass cancelled. Original take kept.');
+          return;
+        }
+        const track = pass.spec.mode === 'overdub' ? pass.base.tracks.length : pass.spec.track;
+        this.commit({
+          take,
+          track,
+          index: nearestKey(take.tracks[track].keys, pass.spec.start),
+          replay: true,
+        });
+        this.status(
+          pass.spec.mode === 'overdub'
+            ? 'Overdub added. Prior tracks unchanged.'
+            : 'Selected range replaced. Other tracks unchanged.',
+        );
+      });
+      if (!this.disposed) this.refresh();
+      return;
+    }
     const take = this.recorder.finish();
     // Omit silent, reserved morph tracks if the fader was never used.
     const count = this.recordedRoutes;
@@ -332,6 +549,7 @@ export class GesturePanel {
   }
   replay(on: boolean) {
     if (this.recording) return;
+    this.endRevision();
     this.audition = undefined;
     this.state.replay = on && !!this.state.take;
     this.status(this.state.replay ? 'Take active at the recorded song times.' : 'Live routes active.');
@@ -340,6 +558,7 @@ export class GesturePanel {
   }
   dispose() {
     this.disposed = true;
+    this.endRevision();
     this.opening++;
     this.resize?.disconnect();
     this.stop();
@@ -354,6 +573,19 @@ export class GesturePanel {
     this.clock = { ...clock };
     this.live = set;
     this.bypassed = bypassed;
+    if (bypassed) this.endRevision();
+    if (!this.recording && this.state.take) {
+      if (
+        clock.bpm !== this.lastTempo ||
+        set.length !== this.passLanes.length ||
+        set.some(({ lane }, i) => this.passLanes[i].lane !== lane)
+      ) {
+        this.passLanes = set;
+        this.lastTempo = clock.bpm;
+        this.passFields();
+      }
+    }
+    let monitor: ReadingSet | undefined;
     if (this.audition) {
       const { start, end, last } = this.audition;
       if (
@@ -373,9 +605,21 @@ export class GesturePanel {
       if (bypassed) this.stop('Bypassed');
       else {
         try {
-          if (clock.playing) this.recordedRoutes ??= routeCount;
-          const result = this.recorder!.push(clock, set);
-          if (result) this.stop(stopReason(result));
+          if (this.pass) {
+            const pass = this.pass;
+            const result = pass.push(clock, set);
+            if (result) {
+              this.stop(result);
+              if (pass.complete) {
+                this.transport.play?.(false);
+                this.transport.seek?.(pass.spec.end);
+              }
+            } else monitor = pass.monitor(set, clock.time);
+          } else {
+            if (clock.playing) this.recordedRoutes ??= routeCount;
+            const result = this.recorder!.push(clock, set);
+            if (result) this.stop(stopReason(result));
+          }
         } catch (e) {
           this.stop();
           this.status(e instanceof Error ? e.message : 'Check recorded routes.');
@@ -388,6 +632,11 @@ export class GesturePanel {
       this.time();
     }
     if (bypassed) return [];
+    if (monitor) return monitor;
+    if (this.revision) {
+      const revised = sampleGesture(this.revision, clock.time);
+      if (revised.length) return revised;
+    }
     if (this.replaying) {
       const take = this.state.take!;
       const sample = sampleGesture(take, clock.time);
@@ -401,9 +650,28 @@ export class GesturePanel {
     this.tool('play').textContent = this.clock.playing ? 'Pause' : 'Play';
     this.get('audition').textContent = this.audition ? 'Pause take' : 'Play take';
     if (this.recording) {
-      this.tool('record').textContent = this.recorder!.armed ? '● Armed' : '■ Stop';
+      const lead = this.pass ? this.pass.spec.start - this.clock.time : 0;
+      this.tool('record').textContent = this.recorder!.armed
+        ? lead > 0
+          ? '● ' + Math.ceil(lead / (songBeat(this.clock) ?? 1))
+          : '● Armed'
+        : this.pass
+          ? '■ Cancel'
+          : '■ Stop';
+      if (this.pass && lead > 0)
+        this.status(
+          'Count-in · ' + stamp(lead) + ' to ' + (this.pass.spec.mode === 'punch' ? 'punch' : 'overdub'),
+        );
       if (!this.recorder!.armed)
         this.status('Recording · ' + stamp(this.recorder!.until - this.recorder!.first!));
+      if (this.pass) {
+        const { start, end } = this.pass.spec;
+        this.get('clock').textContent = stamp(this.clock.time) + ' / ' + stamp(end);
+        this.get('clock').style.setProperty(
+          '--progress',
+          String(100 * clamp((this.clock.time - start) / (end - start))) + '%',
+        );
+      }
     }
     if (this.state.take && !this.recording) {
       this.input('seek').max = String(this.clock.duration);
@@ -414,6 +682,7 @@ export class GesturePanel {
 
   private render() {
     this.drag = undefined;
+    this.get('clock').classList.toggle('in-pass', !!this.pass);
     const ready = !!this.state.take && !this.recording;
     this.tool('record').setAttribute('aria-pressed', String(this.recording));
     this.tool('record').textContent = this.recording ? '■ Stop' : '● Record';
@@ -423,6 +692,7 @@ export class GesturePanel {
       ? 'Return to live routes'
       : 'Use the recorded take at its song times';
     this.get('editor').hidden = !ready;
+    this.get('pass').hidden = !ready;
     this.get('empty').hidden = !!this.state.take || this.recording;
     for (const id of ['new', 'open']) this.input(id).disabled = this.recording;
     this.input('save').disabled = !ready;
@@ -448,6 +718,9 @@ export class GesturePanel {
       );
       track.value = String(this.state.track);
       this.fields();
+      this.passFields();
+    } else if (!this.recording) {
+      this.input('mode').value = 'replace';
     }
     this.time();
   }
@@ -506,6 +779,7 @@ export class GesturePanel {
   }
   private add(time: number, value?: number) {
     if (!this.track) return;
+    time = this.snap(time);
     const k = keyAt(this.track.keys, time);
     this.edit({ ...k, value: fixed(value ?? k.value), mix: value === undefined ? fixed(k.mix) : 1 }, true);
   }
@@ -553,7 +827,7 @@ export class GesturePanel {
       const lower = this.track.keys[this.state.index - 1]?.time,
         upper = this.track.keys[this.state.index + 1]?.time;
       const time = clamp(
-        p.time,
+        this.snap(p.time),
         lower === undefined ? 0 : lower + 0.000001,
         upper === undefined ? this.state.take!.duration : upper - 0.000001,
       );
@@ -626,6 +900,28 @@ export class GesturePanel {
       ctx.lineTo(px, h - 9);
     }
     ctx.stroke();
+    const interval = songBeat(this.clock);
+    const division = Number(this.input('grid').value);
+    if (interval && division) {
+      let step = interval / division;
+      while ((step / length) * w < 10) step *= 2;
+      const offset = Number.isFinite(this.clock.beatOffset) ? this.clock.beatOffset! : 0;
+      ctx.fillStyle = '#bba5ff33';
+      const gridStart = offset + Math.ceil((start - offset) / step) * step;
+      for (let j = 0; j <= w && gridStart + j * step <= end; j++)
+        ctx.fillRect(x(gridStart + j * step), 8, 1, h - 16);
+    }
+    if (this.input('mode').value !== 'replace') {
+      const from = Math.max(start, this.input('in').valueAsNumber),
+        until = Math.min(end, this.input('out').valueAsNumber);
+      if (from < until) {
+        ctx.fillStyle = '#ff827c1a';
+        ctx.fillRect(x(from), 1, x(until) - x(from), h - 2);
+        ctx.fillStyle = '#ff978e';
+        ctx.fillRect(x(from), 1, 1.5, h - 2);
+        ctx.fillRect(x(until), 1, 1.5, h - 2);
+      }
+    }
     const keys = track.keys;
     const i = this.state.index;
     const original = keys[i];

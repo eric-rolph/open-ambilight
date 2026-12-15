@@ -122,6 +122,59 @@
   flex: 0 0 auto;
   min-width: 45px;
 }
+.gestures #gest-pass {
+  border-block: 1px solid #393949;
+  padding: 8px 0;
+}
+.gestures #gest-pass summary {
+  color: #ddd3fa;
+  cursor: pointer;
+  font-weight: 550;
+}
+.gestures #gest-span {
+  color: #ffb7ba;
+  font-variant-numeric: tabular-nums;
+  margin-left: 7px;
+}
+.gestures #gest-clock.in-pass {
+  background: linear-gradient(to right, #572b3e var(--progress, 0%), #2b242e var(--progress, 0%));
+  border-radius: 4px;
+  padding: 4px 7px;
+  color: #fff;
+}
+.gestures #gest-pass[open] > :not(summary) {
+  margin-top: 8px;
+}
+.gestures #gest-pass .gest-grid {
+  grid-template-columns: 1fr 2fr 1fr;
+}
+.gestures #gest-range label {
+  flex: 1 1 82px;
+}
+.gestures #gest-range input {
+  width: 100%;
+}
+.gestures #gest-range button {
+  align-self: end;
+}
+.gestures #gest-begin {
+  background: #572b3e;
+  border-color: #95536b;
+  color: #ffc1c7;
+  width: 100%;
+}
+.gestures #gest-begin:hover {
+  background: #713849;
+}
+@media (max-width: 700px) {
+  .gestures #gest-pass .gest-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gestures .gest-source {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+}
 .gestures #gest-audition {
   background: #463862;
   border-color: #8569b1;
