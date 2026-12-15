@@ -114,7 +114,7 @@ function speaker(g: Ctx, p: Pt, u: number, dir: number) {
 
 // Preview a smaller rectangular sample of a large matrix. A straight stride
 // through the source buffer aliases rows and reverses alternate scan lines.
-function matrixIndex(f: Fixture, n: number) {
+export function matrixIndex(f: Fixture, n: number) {
   const columns = (size: number) =>
     Math.max(2, Math.round(Math.sqrt(size * (f.width / Math.max(0.05, f.height)))));
   const src = columns(f.ledCount),
