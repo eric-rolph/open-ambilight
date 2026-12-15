@@ -56,6 +56,7 @@ export function editRoutes(
     `<div class="ur-root">
   <div class="ur-tools">
     <span>${icon('Cable', 17)} <strong>${patch.rows.length.toLocaleString()} ${patch.rows.length === 1 ? 'fixture' : 'fixtures'}</strong> · ${total} ${total === 1 ? 'universe' : 'universes'}</span>
+    ${button('rehearse', 'Activity', 'Network rehearsal', 'Network rehearsal', 'box')}
     ${button('load', 'Upload', 'Import JSON')}
     <input type="file" accept=".json,application/json" hidden>
     ${button('sheet', 'Table2', 'Port list CSV')}
@@ -286,6 +287,13 @@ export function editRoutes(
     }
     try {
       switch (target.dataset.router) {
+        case 'rehearse': {
+          const task = ++revision;
+          void import('./networkPanel').then(({ networkPanel }) => {
+            if (root.isConnected && dialog.open && task === revision) networkPanel(root, ports, plan);
+          }).catch((err) => flag(print(err)));
+          break;
+        }
         case 'prev':
         case 'next':
           page += target.dataset.router === 'prev' ? -1 : 1;
