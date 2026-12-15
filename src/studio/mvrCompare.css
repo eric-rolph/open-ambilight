@@ -1,0 +1,130 @@
+dialog.wide.mc-panel {
+  width: min(940px, 96vw);
+  max-height: 94dvh;
+  & [hidden] {
+    display: none !important;
+  }
+  & section {
+    gap: 11px;
+  }
+  & p {
+    font-size: 13px;
+    color: #bcc2d7;
+    line-height: 1.5;
+    margin: 0;
+  }
+  & .mc-line {
+    display: flex;
+    gap: 9px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  & #mc-review {
+    display: grid;
+    gap: 10px;
+  }
+  & .mc-line span,
+  & input[type='search'] {
+    flex: 1;
+    min-width: 105px;
+    overflow-wrap: anywhere;
+  }
+  & input[type='search'],
+  & select {
+    height: 32px;
+    max-width: 100%;
+    font-size: 13px;
+  }
+  & #mc-title {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  & #mc-state,
+  & .mc-uuid {
+    color: #7ee7d1;
+  }
+  & #mc-state.mc-warn,
+  & .mc-warn,
+  & .mc-number,
+  & .mc-name,
+  & .mc-ambiguous {
+    color: #ffbf91;
+  }
+  & .mc-missing,
+  & .mc-unexpected {
+    color: #f9a2bb;
+  }
+  & .mc-scroll {
+    max-height: 44dvh;
+    overflow: auto;
+    border: 1px solid #393e4f;
+    border-radius: 8px;
+  }
+  & header,
+  & article {
+    display: grid;
+    grid-template-columns: minmax(103px, 0.9fr) repeat(2, minmax(120px, 1.5fr));
+    gap: 10px;
+    min-width: 405px;
+    padding: 11px 12px;
+    font-size: 13px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  & header {
+    position: sticky;
+    top: 0;
+    background: #242631;
+    color: #ccd3e9;
+    z-index: 1;
+  }
+  & article + article {
+    border-top: 1px solid #353948;
+  }
+  & small,
+  & #mc-count {
+    display: block;
+    color: #b5bcd3;
+    font-size: 12px;
+  }
+  & summary {
+    color: #cdb9ff;
+    cursor: pointer;
+    font-size: 12px;
+  }
+  & article .mc-warn {
+    grid-column: 1/-1;
+    font-size: 12px;
+  }
+  & #mc-list > p {
+    padding: 14px;
+  }
+  @media (max-width: 550px) {
+    & section {
+      padding: 12px;
+    }
+    & header,
+    & article {
+      min-width: 0;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      padding: 9px;
+    }
+    & header b:first-child {
+      display: none;
+    }
+    & article > div:first-child {
+      grid-column: 1/-1;
+    }
+    & article > div:first-child small {
+      display: inline;
+      margin-left: 8px;
+    }
+    & #mc-review {
+      min-width: 0;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & .mc-scroll {
+      max-height: 38dvh;
+    }
+  }
+}

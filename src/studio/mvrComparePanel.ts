@@ -1,0 +1,215 @@
+import type { Show } from './model';
+import { byId, dialog, download, esc, icon, open } from './ui';
+import { mvrComparisonCsv, type ComparisonRow, type MvrComparison } from './mvrCompare';
+import './mvrCompare.css';
+
+const labels = {
+  uuid: 'UUID match',
+  number: 'ID candidate',
+  name: 'Name candidate',
+  missing: 'Missing',
+  unexpected: 'Unexpected',
+  ambiguous: 'Ambiguous',
+};
+const fmt = (v: number) => String(Number(v.toFixed(3)));
+const hasIssue = (row: ComparisonRow) => !!(row.studio?.issues.length || row.returned?.issues.length);
+function side(m?: ComparisonRow['studio']) {
+  if (!m) return '<div>—</div>';
+  return `<div><strong>#${m.row} · ${esc(m.name || 'Unnamed')}</strong>
+ <small>ID ${esc(m.fixtureID || '—')} · Numeric ${esc(m.numericID || '—')} · Unit ${esc(m.unit || '—')}</small>
+ DMX ${esc(m.address || '—')} · Break ${m.break} · ${m.slots ?? '?'} slots
+ <small>${esc(m.mode || 'No mode')}</small>
+ ${m.world ? m.world.slice(9).map(fmt).join(', ') + ' mm' : 'Unknown pose'}
+ <details><summary>Identity & profile</summary>
+ <small>${esc(m.uuid || 'No UUID')}</small>
+ <small>${esc(m.model || '')}</small>
+ <small>${esc(m.spec || 'No profile link')}</small>
+ ${m.profileBytes ? 'Planning profile bytes ' + (m.profileBytes === 'changed' ? 'differ from Studio' : 'identical') : ''}</details></div>`;
+}
+function line(r: ComparisonRow) {
+  const movement =
+    r.distanceMm !== undefined && r.distanceMm > 0.001
+      ? fmt(r.distanceMm) + ' mm · Δ ' + r.deltaMm!.map(fmt).join(', ')
+      : '';
+  const direction =
+    r.axisDegrees !== undefined && r.axisDegrees > 0.001 ? fmt(r.axisDegrees) + '° axis change' : '';
+  return `<article><div><strong class="mc-${r.match}">${labels[r.match]}</strong>
+ <small>${r.changes.join(' · ') || (r.match === 'uuid' ? 'No measured change' : '')}</small>
+ ${movement}<br>${direction}</div>${side(r.studio)}${side(r.returned)}
+ ${[r.studio, r.returned].map((m, i) => (m?.issues.length ? `<div class="mc-warn">${i ? 'Returned' : 'Studio'} · ${esc(m.issues.join(' '))}</div>` : '')).join('')}</article>`;
+}
+
+export function openMvrCompare(show: Show, source?: File) {
+  open(
+    'Compare an MVR return',
+    `
+ <div class="mc-line"><span id="mc-title">Studio · ${show.fixtures.length} patch rows</span>
+ <input type="file" accept=".mvr" hidden id="mc-file"><button id="mc-pick" class="box" type="button">${icon('Box')} Choose MVR</button></div>
+ <p>Read-only review. Only unique UUIDs establish identity. Confirm number and name candidates manually. World coordinates use X, Y, Z in millimetres.</p>
+ <p id="mc-state" role="status">Choose a returned MVR to inspect changes, even with missing GDTFs.</p>
+ <div id="mc-review" hidden>
+ <div class="mc-line"><select id="mc-filter" aria-label="Filter differences"></select>
+ <input id="mc-search" type="search" aria-label="Search fixtures" placeholder="Name, ID, mode, DMX…">
+ <button id="mc-csv" class="box" type="button">${icon('Download')} CSV</button>
+ <button id="mc-json" class="box" type="button">${icon('Download')} JSON</button></div>
+ <div class="mc-scroll" tabindex="0"><header><b>Comparison</b><b>Studio</b><b>Returned MVR</b></header><div id="mc-list"></div></div>
+ <div class="mc-line"><span id="mc-count" aria-live="polite"></span><button type="button" id="mc-prev" class="box">Previous</button><button type="button" id="mc-next" class="box">Next</button></div>
+ <p>Downloads include the full inventory. Compare fixture placement and patch here. Use the import checks separately to assess compatibility.</p></div>`,
+    true,
+  );
+  dialog.classList.add('mc-panel');
+  const picker = byId<HTMLInputElement>('mc-file'),
+    state = byId('mc-state'),
+    title = byId('mc-title'),
+    review = byId('mc-review'),
+    filter = byId<HTMLSelectElement>('mc-filter'),
+    search = byId<HTMLInputElement>('mc-search'),
+    list = byId('mc-list'),
+    prev = byId<HTMLButtonElement>('mc-prev'),
+    next = byId<HTMLButtonElement>('mc-next'),
+    json = byId('mc-json'),
+    csv = byId('mc-csv');
+  let worker: Worker | undefined, timer: ReturnType<typeof setTimeout> | undefined;
+  function release() {
+    worker?.terminate();
+    worker = undefined;
+    clearTimeout(timer);
+    search.oninput = filter.onchange = prev.onclick = next.onclick = json.onclick = csv.onclick = null;
+  }
+  function display(report: MvrComparison, file: File) {
+    const { rows, totals: t } = report;
+    const filters: [string, (r: ComparisonRow) => boolean][] = [
+      ['All rows', () => true],
+      ['Review issues', hasIssue],
+      ['DMX or footprint', (r) => r.changes.some((s) => ['DMX', 'Footprint'].includes(s))],
+      ['Position or axes', (r) => r.changes.some((s) => ['Position', 'Orientation', 'Scale'].includes(s))],
+      [
+        'Mode or profile',
+        (r) => r.changes.some((s) => ['Mode', 'Model', 'Profile link', 'Profile bytes'].includes(s)),
+      ],
+      ['UUID with changes', (r) => r.match === 'uuid' && !!r.changes.length],
+      ['Manual candidates', (r) => r.match === 'name' || r.match === 'number'],
+      ['Ambiguous', (r) => r.match === 'ambiguous'],
+      ['Missing', (r) => r.match === 'missing'],
+      ['Unexpected', (r) => r.match === 'unexpected'],
+    ];
+    state.textContent = [
+      report.returnedMounts + ' mounts returned',
+      t.uuid + ' UUID matches (' + t.changed + ' changed)',
+      rows.filter((r) => r.match === 'uuid' && r.changes.includes('DMX')).length + ' repatched',
+      rows.filter((r) => r.match === 'uuid' && r.changes.includes('Position')).length + ' moved',
+      rows.filter((r) => r.match === 'uuid' && r.changes.includes('Orientation')).length + ' reoriented',
+      rows.filter((r) => r.match === 'uuid' && r.changes.includes('Mode')).length + ' mode changes',
+      t.number && t.number + ' ID candidates',
+      t.name && t.name + ' name candidates',
+      t.ambiguous && t.ambiguous + ' ambiguous',
+      t.missing && t.missing + ' missing',
+      t.unexpected && t.unexpected + ' unexpected',
+      t.issues + ' with issues',
+      ...report.warnings,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    filter.innerHTML = filters
+      .map(([name, test], i) => `<option value="${i}">${name} · ${rows.filter(test).length}</option>`)
+      .join('');
+    filter.value = t.issues ? '1' : '0';
+    search.value = '';
+    const indexed = rows.map((r) =>
+      [r.studio, r.returned]
+        .map((m) =>
+          m
+            ? [
+                m.name,
+                m.uuid,
+                m.fixtureID,
+                m.numericID,
+                m.unit,
+                m.address,
+                m.mode,
+                m.model,
+                m.spec,
+                ...m.issues,
+              ].join(' ')
+            : '',
+        )
+        .join(' ')
+        .toLowerCase(),
+    );
+    let page = 0;
+    const size = 30;
+    function render() {
+      const q = search.value.trim().toLowerCase(),
+        test = filters[+filter.value][1];
+      const visible = rows.filter((r, i) => test(r) && (!q || indexed[i].includes(q)));
+      const start = page * size,
+        end = Math.min(start + size, visible.length);
+      list.innerHTML = visible.slice(start, end).map(line).join('') || '<p>No matching rows.</p>';
+      list.parentElement!.scrollTop = 0;
+      byId('mc-count').textContent = visible.length
+        ? start + 1 + '–' + end + ' of ' + visible.length
+        : '0 results';
+      prev.disabled = page === 0;
+      next.disabled = end >= visible.length;
+    }
+    prev.onclick = () => {
+      page--;
+      render();
+    };
+    next.onclick = () => {
+      page++;
+      render();
+    };
+    search.oninput = filter.onchange = () => {
+      page = 0;
+      render();
+    };
+    const name = file.name.replace(/\.mvr$/i, '') + ' · comparison';
+    csv.onclick = () => download(name + '.csv', mvrComparisonCsv(report), 'text/csv;charset=utf-8');
+    json.onclick = () => download(name + '.json', JSON.stringify(report, null, 2));
+    review.hidden = false;
+    render();
+  }
+  function load(file: File) {
+    release();
+    review.hidden = true;
+    list.replaceChildren();
+    title.textContent = file.name + ' · ' + show.fixtures.length + ' Studio rows';
+    const fail = (message: string) => {
+      release();
+      state.textContent = message;
+      state.classList.add('mc-warn');
+    };
+    if (file.size > 128 * 1024 * 1024) return fail('Choose an MVR up to 128 MiB.');
+    state.classList.remove('mc-warn');
+    state.textContent = 'Checking placement, addresses and profiles…';
+    try {
+      const job = (worker = new Worker(new URL('./mvrCompare.worker.ts', import.meta.url), {
+        type: 'module',
+      }));
+      job.onerror = job.onmessageerror = () => {
+        if (job === worker) fail('Comparison stopped. Try a smaller plot.');
+      };
+      job.onmessage = ({ data }) => {
+        if (job !== worker) return;
+        release();
+        if (!review.isConnected) return;
+        if (!data.report) return fail(data.error || 'Unable to read the MVR.');
+        display(data.report, file);
+      };
+      timer = setTimeout(() => fail('Comparison timed out. Try a smaller plot.'), 60000);
+      job.postMessage({ fixtures: show.fixtures, venue: show.venue, file });
+    } catch (e) {
+      fail(e instanceof Error ? e.message : 'Cannot start comparison.');
+    }
+  }
+  byId('mc-pick').onclick = () => {
+    picker.value = '';
+    picker.click();
+  };
+  picker.onchange = () => {
+    if (picker.files?.[0]) load(picker.files[0]);
+  };
+  dialog.addEventListener('close', release, { once: true });
+  if (source) load(source);
+}
