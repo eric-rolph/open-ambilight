@@ -4,7 +4,7 @@ export type Preview = {
   gaps:number; discontinuities:number; ackRequests:number; state:string; ageMs:number|null;
   frame:null | {
     kind:'wave'|'frame'; samples:number; clipped:boolean; segments:Segment[]; service:number;
-    durationUs:number; timestampUs:number;
+    durationUs:number; timestampUs:number; fragments?:number; flattened?:boolean;
   };
 };
 
@@ -20,6 +20,8 @@ export function checkedPreview(data:unknown):Preview {
   const f=p.frame;
   if (f===null && p.ageMs===null) return p;
   if(!f || p.port===null || !whole(p.ageMs,500)|| !whole(f.service,255) ||
+     (f.fragments!==undefined&&!whole(f.fragments,256,1))||
+     (f.flattened!==undefined&&typeof f.flattened!=='boolean')||
      !whole(f.timestampUs,0xffffffff)||!whole(f.durationUs,0xffffff)||
      (f.kind!=='wave'&&f.kind!=='frame')||!whole(f.samples,8192)||typeof f.clipped!=='boolean'||
      !Array.isArray(f.segments)||f.segments.length>Math.min(f.samples,1500)||

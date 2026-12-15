@@ -67,7 +67,7 @@ class PreviewTest(unittest.TestCase):
         self.assertIsNotNone(self.read(sample(),1.2,("127.0.0.1",4000))["frame"])
 
     def test_corrupt_and_unsupported_packets_do_not_leave_old_art(self):
-        for bad in [sample(2)[:-1],sample(2,mode=3),sample(2,kind=3),sample(2,payload=b"\0"),
+        for bad in [sample(2)[:-1],sample(2,mode=3),sample(2,kind=4),sample(2,payload=b"\0"),
                     sample(2,desc=b"\0"*16),sample(2,desc=b"\xff"*16),sample(2,flags=17),
                     sample(2,payload=END_SAMPLE),sample(2,payload=END_SAMPLE*8193)]:
             self.setUp()
@@ -83,6 +83,51 @@ class PreviewTest(unittest.TestCase):
         self.assertEqual(len(state["frame"]["segments"]),1500)
         self.assertEqual(self.read(sample(2,mode=1,payload=payload,timestamp=0))["discontinuities"],0)
         self.assertEqual(self.read(sample(3,mode=1,payload=payload,timestamp=10))["discontinuities"],1)
+
+    def test_frame_reassembly_at_byte_boundaries_and_timestamp_wrap(self):
+        def continuation(seq, timestamp, last, body, channel=3):
+            return struct.pack(">BBHHBBI",64,0,seq,len(body)+8,(192 if last else 128)+channel,
+                               0xc0,timestamp)+body
+        self.read(sample())
+        raw=ORIGIN_SAMPLE+END_SAMPLE
+        state=self.read(sample(2,kind=3,timestamp=0xffffffff,payload=raw[:3]))
+        self.assertIsNone(state["frame"])
+        self.assertIsNone(self.read(continuation(3,0,False,raw[3:9]))["frame"])
+        self.read(continuation(4,55,True,b"x",channel=4))
+        state=self.read(continuation(5,1,True,raw[9:]))
+        self.assertEqual(state["frame"]["segments"],[(-32768,0,32767,291,32,176,255)])
+        self.assertEqual(state["frame"]["timestampUs"],0xffffffff)
+        self.assertEqual(state["frame"]["fragments"],3)
+        self.assertEqual(state["received"],2)
+        self.assertIsNone(self.read(continuation(6,2,True,raw))["frame"])
+        for seq,stamp in [(8,17),(9,1)]:
+            self.read(sample(7,kind=3,payload=raw[:6]))
+            self.assertIsNone(self.read(continuation(seq,stamp,True,raw[6:]))["frame"])
+            self.setUp()
+        self.read(sample(kind=3))
+        self.read(sample(2,channel=5),.3)
+        self.assertIsNone(self.read(continuation(3,1,True,raw),.51)["frame"])
+        self.assertIsNotNone(self.read(sample(4),.52)["frame"])
+
+    def test_fragment_flood_and_abort_drop_partial_art(self):
+        self.read(sample(kind=3))
+        for i in range(1,257):
+            state=self.read(struct.pack(">BBHHBBIB",64,0,i+1,9,131,0xc0,i,0))
+        self.assertEqual(state["rejected"],1)
+        self.assertIsNone(self.p.pending)
+        self.read(sample(258,kind=3))
+        self.read(bytes.fromhex("4600 0103"))
+        self.assertIsNone(self.p.pending)
+
+    def test_xyz_24bit_hint_and_monochrome(self):
+        desc=bytes.fromhex("4200 4010 4010 4210 4220 4100 5c10 0000")
+        payload=bytes(7)+bytes.fromhex("812345 01 05 10 ff")
+        frame=self.read(sample(desc=desc,payload=payload))["frame"]
+        self.assertTrue(frame["flattened"])
+        self.assertEqual(frame["segments"],[(0,0,-32477,256,63,63,63)])
+        desc=bytes.fromhex("4200 4210 4101 527e")
+        body=bytes(4)+bytes.fromhex("01 02 41 ff ff ff 00 ff")
+        self.assertEqual(self.read(sample(2,desc=desc,payload=body))["frame"]["segments"],[(0,0,256,512,63,0,0)])
 
     def test_loopback_only_udp_no_ack_and_origin_checked_http(self):
         stop = Event()

@@ -16,6 +16,8 @@ ORIGIN = "http://127.0.0.1:5191"
 SCHEMA = "open-ambilight/idn-preview-1"
 FRESH = 0.5
 MAX_SEGMENTS = 1500
+MAX_FRAGMENT_BYTES = 512 * 1024
+MAX_FRAGMENTS = 256
 
 
 def layout(raw):
@@ -24,9 +26,9 @@ def layout(raw):
     previous = None
     size = 0
     for (tag,) in struct.iter_unpack(">H", raw):
-        if tag == 0x4010 and previous and fields[previous][1] == 1:
-            fields[previous] = (size - 1, 2)
-            previous = None
+        if tag == 0x4010 and previous and fields[previous][1] < 4:
+            start, width = fields[previous]
+            fields[previous] = (start, width + 1)
             size += 1
             continue
         previous = None
@@ -35,17 +37,18 @@ def layout(raw):
         if tag == 0x4000:
             size += 1
             continue
-        key = {0x4200: "x", 0x4210: "y", 0x5C10: "i"}.get(tag)
+        key = {0x4200: "x", 0x4210: "y", 0x4220: "z", 0x5C10: "i", 0x5C20: "brush",
+               0x4100: "scale", 0x4101: "hint"}.get(tag)
         if 0x5000 <= tag <= 0x53FF:
             nm = tag & 1023
             if 380 <= nm <= 780:
                 key = "b" if nm < 500 else "g" if nm < 590 else "r"
-        if not key or key in fields:
+        if not key or key in fields or (key in ("scale","hint") and {"scale","hint"} & fields.keys()):
             raise ValueError("Unsupported or duplicate graphic descriptor")
         fields[key] = size, 1
-        previous = key
+        previous = key if key not in ("scale","hint") else None
         size += 1
-    if not {"x", "y"} <= fields.keys() or not {"r", "g", "b"} & fields.keys():
+    if not {"x", "y"} <= fields.keys() or not {"r", "g", "b", "i"} & fields.keys():
         raise ValueError("Missing XY or color")
     return fields, size
 
@@ -67,12 +70,16 @@ def segments(body, config, first, wave):
             start, width = fields[key]
             at = offset + start
             if key in ("x", "y"):
-                return int.from_bytes(body[at:at + width], "big", signed=True) << (16 - width * 8)
+                return int.from_bytes(body[at:at + min(2, width)], "big", signed=True) << (8 if width == 1 else 0)
             return body[at]  # preview uses high byte only
 
         point = (value("x"), value("y"))
-        intensity = value("i", 255)
-        rgb = tuple(value(key) * intensity // 255 for key in "rgb")
+        hint = value("hint", value("scale"))
+        intensity = value("i", 255) >> (2 * ((hint >> 4) & 3)) if "i" in fields else 255
+        if "hint" in fields and not hint & 1:
+            intensity = 0
+        rgb = tuple((value(key) >> (2 * (hint >> 6))) * intensity // 255 for key in "rgb") \
+            if {"r", "g", "b"} & fields.keys() else (intensity,) * 3
         if prev is not None and any(rgb) and prev != point:
             if len(result) < MAX_SEGMENTS:
                 result.append((*prev, *point, *rgb))
@@ -96,6 +103,7 @@ class Preview:
 
     def clear(self, reason, new_link=False):
         self.last_point = self.config = self.expected = self.seen = self.frame = None
+        self.pending = None
         self.reason = reason
         if new_link:
             self.sequence = self.link_time = None
@@ -106,6 +114,9 @@ class Preview:
             self.clear("Stream expired", new_link=True)
         elif self.seen is not None and now - self.seen >= FRESH:
             self.clear("Channel stale")
+        elif self.pending and now - self.pending[0] >= FRESH:
+            self.rejected += 1
+            self.clear("Incomplete frame expired")
 
     def feed(self, data, source, now):
         with self.lock:
@@ -147,10 +158,30 @@ class Preview:
             raise ValueError("Invalid channel header")
         if route & 63 != self.channel:
             return
-        if kind not in (0, 1, 2):
-            raise ValueError("Fragmented or unsupported data")
+        if kind not in (0, 1, 2, 3, 0xc0):
+            raise ValueError("Unsupported data")
         body = data[8:]
-        if route & 64:
+        fragments = 1
+        if kind == 0xc0:
+            # IDN-Stream §2.2: continuation timestamps advance by one per
+            # fragment, not by sample duration. CCLF now indicates the end.
+            if not self.pending or not body:
+                raise ValueError("Unexpected frame fragment")
+            started, base, fragments, chunk = self.pending
+            if (timestamp != (base + fragments) & 0xffffffff or fragments >= MAX_FRAGMENTS
+                    or len(chunk) + len(body) > MAX_FRAGMENT_BYTES):
+                raise ValueError("Invalid frame fragment sequence or size")
+            chunk.extend(body)
+            fragments += 1
+            if not route & 64:
+                self.pending = (started, base, fragments, chunk)
+                return
+            self.pending = None
+            timestamp, body, kind = base, chunk, 2
+        elif self.pending:
+            self.pending = None
+            self.rejected += 1
+        if fragments == 1 and route & 64:
             if len(body) < 4:
                 raise ValueError("Missing configuration")
             words, flags, service, mode = body[:4]
@@ -172,6 +203,13 @@ class Preview:
             body = body[end:]
         if not kind and not body:
             return
+        if kind == 3:
+            if not self.config or self.config[1] != 2 or not body:
+                raise ValueError("Missing frame configuration or data")
+            self.pending = (now, timestamp, 1, bytearray(body))
+            self.seen = self.frame = None
+            self.reason = "Assembling frame"
+            return
         if not self.config or len(body) < 4:
             raise ValueError("Waiting for graphic configuration")
         service, mode, match, config = self.config
@@ -190,7 +228,8 @@ class Preview:
         self.received += 1
         self.reason = "Receiving graphic samples"
         self.frame = dict(kind="wave" if wave else "frame", timestampUs=timestamp, durationUs=duration,
-                          samples=count, service=service, clipped=clipped, segments=lines)
+                          samples=count, service=service, clipped=clipped, segments=lines,
+                          fragments=fragments, flattened="z" in config[0])
 
     def snapshot(self, now=None):
         with self.lock:

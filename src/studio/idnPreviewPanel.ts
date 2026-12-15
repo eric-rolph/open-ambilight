@@ -62,6 +62,8 @@ export function wirePreview(parent:HTMLElement) {
     if(el('link').textContent!==link) el('link').textContent=link;
     el('info').textContent=f?[p.peer+' / service '+f.service,
       f.kind+' · '+f.samples+' samples · '+(f.durationUs/1000).toFixed(2)+' ms',
+      f.fragments && f.fragments>1 ? f.fragments+' fragments reassembled' : '',
+      f.flattened?'Depth present · XY preview':'',
       'Timestamp '+f.timestampUs+' µs'+(live?' · '+p.ageMs+' ms old':''),
       f.clipped?'Drawing limited to 1,500 segments':''].filter(Boolean).join('\n'):p.peer;
     el('totals').textContent=p.received+(p.received===1?' chunk':' chunks')+' · '+p.gaps+' missing · '+p.rejected+' rejected · '+p.discontinuities+' wave timing gaps';

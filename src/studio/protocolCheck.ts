@@ -260,7 +260,32 @@ export function inspectInventory(show: Show, raw: string, plan?: RoutePlan) {
         (flags.filter((k) => data.flags[k]).join(', ') || 'No flags set'),
       issue: flags.slice(0, 4).some((k) => data.flags[k]),
     });
-    return { simulated: data.simulation, summary: 'IDN-Hello identification only', lines };
+    if (data.serviceMap === undefined)
+      return { simulated: data.simulation, summary: 'IDN-Hello identification only', lines };
+    const relays = rows(data.serviceMap?.relays, 255), services = rows(data.serviceMap?.services, 255);
+    const via = new Map<number,string>(), ids = new Set<number>(), defaults = new Set<number>();
+    const title = (v:unknown) => {
+      if (typeof v !== 'string' || new TextEncoder().encode(v).length > 20)
+        throw Error('Invalid IDN service name.');
+      return word(v, 'Unnamed');
+    };
+    for (const {relay,name} of relays) {
+      if (!integer(relay,1,255) || via.has(relay)) throw Error('Invalid IDN relay.');
+      via.set(relay,title(name));
+      lines.push({label:'Relay '+relay,detail:title(name)});
+    }
+    for (const entry of services) {
+      const {id,type,relay,name} = entry;
+      if (!integer(id,1,255) || ids.has(id) || !integer(type,0,255) || !integer(relay,0,255) ||
+          (relay && !via.has(relay)) || typeof entry.default !== 'boolean' ||
+          (entry.default && defaults.has(type))) throw Error('Invalid IDN service route.');
+      if(entry.default) defaults.add(type);
+      ids.add(id);
+      lines.push({label:'Service '+id+' · '+title(name),
+        detail:'Type '+type+(entry.default?' · Default':'')+(relay?' · Relay '+relay+' · '+via.get(relay):' · Local'),
+        issue:type===0});
+    }
+    return {simulated:data.simulation,summary:'IDN-Hello · '+services.length+' services · '+relays.length+' relays',lines};
   }
   if (
     data?.schema !== 'open-ambilight/discovery-1' ||

@@ -118,6 +118,23 @@ class IdnTest(unittest.TestCase):
         self.assertTrue(result["simulation"])
         self.assertEqual(result["unitId"], "01-123456789ABC")
 
+    def test_service_map_opt_in(self):
+        self.assertNotIn("serviceMap",idn.check())
+        table=idn.check(services=True)["serviceMap"]
+        self.assertEqual(table["relays"],[{"relay":4,"name":"Remote"}])
+        self.assertEqual(table["services"][1],dict(id=9,type=1,default=False,relay=4,name="Side"))
+        self.assertTrue(table["services"][0]["default"])
+
+    def test_service_map_rejects_broken_references_and_short_tables(self):
+        head=bytes.fromhex("1307abcd 04180002")
+        item=bytes([7,1,1,0])+bytes(20)
+        valid=head+item+bytes([8,1,0,0])+bytes(20)
+        self.assertEqual(len(idn.service_map(valid,0xabcd,7)["services"]),2)
+        for raw in [valid[:-1],valid+b"x",head+item*2,head+item+bytes([8,1,0,3])+bytes(20),
+                    head+item+bytes([8,1,1,0])+bytes(20),head+item+bytes([8,1,0,0])+b"a\0b"+bytes(17)]:
+            with self.assertRaises(ValueError):
+                idn.service_map(raw,0xabcd,7)
+
     def test_only_one_request_and_ignores_mismatches(self):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as desk:
             desk.bind((idn.HOST, 0))

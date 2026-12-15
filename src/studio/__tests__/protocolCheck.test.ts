@@ -6,6 +6,19 @@ import { rates, framesPerDay } from '../timecode';
 import { encodeMSC, readMSCCommand, parseMSC } from '../msc';
 
 const show = productionNightfall();
+it('validates IDN-Hello services and the entire relay path before inventory review',()=>{
+  const service = {id:7,relay:2,name:'Side',type:1,default:true};
+  const read = (services:unknown[]) => inspectInventory(show, JSON.stringify({
+    schema:'open-ambilight/idn-hello-1', simulation:true, version:'0.1', unitId:'01-123456789ABC',
+    flags:{malfunction:false,offline:false,excluded:false,occupied:false,realtime:true},peer:'127.0.0.1',
+    serviceMap:{relays:[{relay:2,name:'Remote'}],services}
+  }));
+  expect(read([service]).lines.at(-1)?.detail).toContain('Relay 2 · Remote');
+  expect(()=>read([service,service])).toThrow();
+  expect(()=>read([service,{...service,id:8}])).toThrow();
+  expect(()=>read([{...service,relay:3}])).toThrow();
+  expect(()=>read([{...service,name:'é'.repeat(11)}])).toThrow();
+});
 const ip = '192.0.2.20';
 const plan = { version: 1, routes: [{ protocol: 'artnet', ip, first: 1, last: 101, start: 0 }] } as const;
 const head = {
