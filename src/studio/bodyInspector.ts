@@ -30,6 +30,7 @@ const initial = (): View => ({
   light: true,
   explode: 0,
 });
+const key = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 const title = (s: string) => s.replace(/^OA [a-f0-9]{8} /i, '');
 function control(key: string, label: string, a: number, b: number) {
   return `<label><span>${label}</span><input type="range" min="${a}" max="${b}" id="bi-${key}"><output id="bi-val-${key}"></output></label>`;
@@ -347,7 +348,7 @@ export function inspectBodies(entries: Pick[] | File, start = 0, desk?: PoseDesk
     input('mode').innerHTML = items
       .map(
         (c, i) =>
-          `<option value="${i}">${esc(title(c.title))}${c.title.endsWith(c.mode) ? '' : ' · ' + esc(c.mode)}${c.count ? '  (' + c.count + ')' : ''}</option>`,
+          `<option value="${i}">${esc(title(c.title))}${key(c.mode) && key(c.title).endsWith(key(c.mode)) ? '' : ' · ' + esc(c.mode)}${c.count ? '  (' + c.count + ')' : ''}</option>`,
       )
       .join('');
     input('mode').value = String(index);

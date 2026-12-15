@@ -194,6 +194,17 @@ def run(page, url):
     expect(q('#dialog')).not_to_be_visible()
     exchange()
     expect(q('#fe-attached')).to_have_count(0)
+    # Reopen the source after an opt-out. Keep the whole show intact.
+    saved = project()
+    review()
+    expect(q('#mi-link')).to_contain_text('192')
+    q('#mi-link').click()
+    expect(q('#dialog')).to_be_hidden()
+    exchange()
+    assert project() == saved
+    q('#fe-unlink').click()
+    expect(q('#fe-attached')).to_have_count(0)
+    assert project() == saved
     assert len(choosers) == 1
 
 

@@ -4,6 +4,7 @@ import type { BodyLink } from './equipmentCatalog';
 import { stockBody } from './patchMoving';
 import { fixtureFrame, place } from './equipmentPose';
 import { isLamp } from './heads';
+import { stableUuid } from './mvr';
 
 type Bound = { studio?: boolean; key: string; body: EquipmentBody; source: string };
 const linked = new Map<string, Bound>();
@@ -15,8 +16,38 @@ const signature = (f: Fixture) =>
     f.personality?.manufacturer,
     f.personality?.name,
     f.personality?.mode,
-    f.personality?.channels.length,
+    f.personality?.catalog,
+    f.personality?.cells,
+    f.personality?.panRange,
+    f.personality?.tiltRange,
+    f.personality?.channels.map((c) => [c.role, c.cell, c.value, c.range]),
   ]);
+/** Reconnect an exact inventory without touching the patch. A verified CAD
+ * return already passed the full embedded file and UUID comparison. For
+ * other inputs require the same identities and complete editable slot map. */
+export function rematchBodies(
+  current: Fixture[],
+  rig: { fixtures: Fixture[]; cadMatch?: boolean },
+  entries: BodyLink[],
+) {
+  if (current.length !== rig.fixtures.length || !entries.length) return [];
+  const indexes = new Map(current.map((f, i) => [stableUuid(f.id).toLowerCase(), i]));
+  if (indexes.size !== current.length) return [];
+  const positions: number[] = [];
+  for (const f of rig.fixtures) {
+    const key = stableUuid(f.id).toLowerCase();
+    const to = indexes.get(key);
+    if (to === undefined || (!rig.cadMatch && signature(f) !== signature(current[to]))) return [];
+    positions.push(to);
+    indexes.delete(key);
+  }
+  return entries.flatMap((entry) => {
+    const rows = entry.rows
+      .map((i) => positions[i])
+      .filter((i) => current[i] && readyBody(current[i], entry.body));
+    return rows.length ? [{ ...entry, studio: entry.studio || rig.cadMatch, rows }] : [];
+  });
+}
 export function clearBodies() {
   linked.clear();
 }

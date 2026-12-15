@@ -44,7 +44,7 @@ export function openFileExchange(
   apply: (next: Show, whole?: 'reference' | 'stack') => void,
   next: OpenNext,
   initial?: File | 'video' | 'bodies',
-  desk?: Omit<PoseDesk, 'show'>,
+  desk?: Omit<PoseDesk, 'show'> & { unlink: () => void },
 ) {
   const patch = buildPatch(s.fixtures);
   const poseDesk = desk && { ...desk, show: s };
@@ -142,6 +142,14 @@ export function openFileExchange(
       if (attached.length) {
         get('gdtf-view').insertAdjacentHTML('beforebegin', choice('attached', 'Box', 'Source models'));
         on('attached', () => inspectBodies(attached, 0, poseDesk));
+        if (desk) {
+          get('attached').insertAdjacentHTML('afterend', choice('unlink', 'X', 'Unlink models'));
+          on('unlink', () => {
+            desk.unlink();
+            render(0);
+            notify('Source models released · reopen the source MVR to link again.');
+          });
+        }
       }
       try {
         const { profiles, slots, links } = plotProfiles(s.fixtures);

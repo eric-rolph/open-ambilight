@@ -2,7 +2,7 @@ import { dialog, download, esc, icon, open } from './ui';
 import { cadFields, defaultCad, type CadField, type CadChange } from './mvrCad';
 import { openMvrCompare } from './mvrComparePanel';
 import { inspectBodies } from './bodyInspector';
-import { readyBody, bindBodies } from './bodyLibrary';
+import { readyBody, bindBodies, rematchBodies } from './bodyLibrary';
 import { drawMvr } from './mvrDrawing';
 import { mvrDraft, sceneGroups, type MvrMode } from './mvrDraft';
 import type { MvrStudy } from './mvrScene';
@@ -44,6 +44,7 @@ export function openMvrImport(
   file: File,
   show: Show,
   apply: (next: Show, mode: MvrMode, bind?: () => void) => void,
+  linkOnly: (bind: () => void, count: number) => void,
 ) {
   open(
     'Review MVR',
@@ -82,6 +83,8 @@ export function openMvrImport(
     let camera: 'iso' | 'plan' | 'front' = 'iso';
     const geometryFile = hasSet && study.geometryOnly;
     const models = study.equipment?.profiles ?? [];
+    const matched = rig ? rematchBodies(show.fixtures, rig, models) : [];
+    const matchedCount = matched.reduce((n, l) => n + l.rows.length, 0);
     const ready = rig
       ? models.reduce((n, l) => n + l.rows.filter((i) => readyBody(rig.fixtures[i], l.body)).length, 0)
       : 0;
@@ -149,7 +152,8 @@ export function openMvrImport(
     ${
       models.length
         ? `<div id="mi-gear"><button id="mi-inspect" class="box">${icon('Box', 14)} Inspect ${models.length} fixture models</button>
-    <label id="mi-detail" ${!ready ? 'hidden' : ''}><input id="mi-use" type="checkbox" checked> Use source models on stage · ${ready} eligible <small>This session</small></label></div>`
+    <label id="mi-detail" ${!ready ? 'hidden' : ''}><input id="mi-use" type="checkbox" checked> Use source models on stage · ${ready} eligible <small>This session</small></label></div>
+    ${matchedCount ? `<div id="mi-connect"><div><b>Keep current show</b><p>Replace session models only. Patch, positions, cues and scenery stay unchanged.</p></div><button type="button" id="mi-link" class="box">Link ${matchedCount} models only</button></div>` : ''}`
         : ''
     }
     <div id="mi-summary" role="status"></div>
@@ -179,6 +183,17 @@ export function openMvrImport(
             models.findIndex((l) => !!l.body.tilt),
           ),
         );
+    if (matchedCount)
+      button('link').onclick = () => {
+        try {
+          linkOnly(() => bindBodies(show.fixtures, matched), matchedCount);
+          dialog.close();
+        } catch (e) {
+          el('summary').className = 'mi-alert';
+          el('summary').textContent = errorText(e);
+          button('link').disabled = true;
+        }
+      };
     if (notes.length)
       button('notes').onclick = () => download('MVR import notes.txt', notes.join('\r\n'), 'text/plain');
     button('compare').onclick = () => {
@@ -308,7 +323,7 @@ export function openMvrImport(
           listEdits(all);
           el('limit').textContent = all.some((d) => d.field === 'patch' && included(d))
             ? 'Repatched fixtures will be disabled. Verify the revised patch before enabling them.'
-            : 'Recheck attachment points and focus after changing placement. Mount axes are preserved in MVR. Studio previews planar roll.';
+            : 'Recheck attachment points and focus after changing placement. Mount axes are preserved in MVR. Detailed fixture models follow the mount axes.';
         } else if (update) {
           summary.push(
             `${update.matched} UUIDs matched · ${update.changed} position${update.changed === 1 ? '' : 's'} changed · ${update.unmatched} local only · ${update.ignored} source only`,

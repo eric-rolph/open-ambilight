@@ -300,6 +300,20 @@
     }
   }
 }
+#mi-connect {
+  display: flex;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: #222835;
+  font-size: 12px;
+}
+#mi-connect button {
+  color: #b8f0e4;
+}
 #mi-gear {
   display: flex;
   gap: 8px 16px;

@@ -1421,7 +1421,7 @@ function load(type: string, accept: string, supplied?: File): void {
         const { openMvrImport } = await import('./mvrImportPanel');
         function unchanged() {
           notLive();
-          if (run || JSON.stringify(s) !== start)
+          if (run || history.changedElsewhere || JSON.stringify(s) !== start)
             throw Error('The show changed during review. Import the MVR again to refresh the preview.');
         }
         unchanged();
@@ -1437,6 +1437,12 @@ function load(type: string, accept: string, supplied?: File): void {
           commit(true, true);
           if (action === 'both' || action === 'rig' || action === 'cad') mvrSource = f;
           toast(action === 'xyz' ? 'Updated matching fixture positions' : action === 'cad' ? 'Applied CAD revision · original Studio programming retained' : 'Imported MVR selection');
+        }, (bind, count) => {
+          unchanged();
+          bind();
+          scene.prepare(s.fixtures);
+          dirty = true;
+          toast('Linked models for ' + count + ' fixtures this session · show unchanged');
         });
       }
     });
@@ -1508,6 +1514,12 @@ async function exchangeFiles(initial?: File | 'video' | 'bodies') {
     load(target, '', f);
   }), initial, {
     cue: current,
+    unlink: () => {
+      unchanged();
+      clearBodies();
+      scene.prepare(s.fixtures);
+      dirty = true;
+    },
     send: (command) => {
       dialog.addEventListener('close', () => safe(() => {
         unchanged();

@@ -7,6 +7,7 @@ import {
   clearBodies,
   linkedBody,
   readyBody,
+  rematchBodies,
   stageBodies,
 } from '../bodyLibrary';
 import { equipmentCatalog } from '../equipmentCatalog';
@@ -152,12 +153,29 @@ describe('source model isolation', () => {
     expect(bodyInventory(fixtures)).toEqual([]);
   });
 
+  it('relinks by identity after reordering and address edits, rejecting mode drift or duplicates', () => {
+    const moved = [...fixtures]
+      .reverse()
+      .map((f) => ({ ...f, x: 0.4, enabled: false, dmxUniverse: f.dmxUniverse + 2 }));
+    const entries = rematchBodies(moved, doc, catalog.profiles);
+    bindBodies(moved, entries);
+    expect(entries.flatMap((m) => m.rows)).toHaveLength(192);
+    expect(linkedBody(moved.at(-1)!)?.body).toBe(parts(0));
+    expect(linkedBody(moved[0])).toBeUndefined();
+    expect(rematchBodies([moved[1], ...moved.slice(1)], doc, catalog.profiles)).toEqual([]);
+    expect(rematchBodies(moved.slice(1), doc, catalog.profiles)).toEqual([]);
+    const changed = structuredClone(moved);
+    changed.at(-1)!.personality!.channels[0].role = 'off';
+    expect(rematchBodies(changed, doc, catalog.profiles)).toEqual([]);
+    expect(linkedBody(changed.at(-1)!)).toBeUndefined();
+  });
+
   it('requires valid emitter addresses and keeps over-budget fixtures on standard geometry', () => {
     const tile = fixtures[192];
     const model = parts(192);
     const glow = { ...parts(0).beams[0], glow: true, cell: tile.ledCount };
     expect(readyBody(tile, { ...model, beams: [glow] })).toBe(true);
-    for (const cell of [undefined, 0, tile.ledCount + 1]) {
+    for (const cell of [undefined, 0, -1, 0.5, tile.ledCount + 1]) {
       expect(readyBody(tile, { ...model, beams: [{ ...glow, cell }] })).toBe(false);
     }
     const many = Array.from({ length: 2000 }, (_, i) => ({ ...fixtures[0], id: 'unit-' + i }));
