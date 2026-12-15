@@ -45,4 +45,8 @@ The first command asks for an original concept against the measured Nightfall ar
 
 The score check samples one encoded frame 70% into each cue. The second command checks the entire generated timeline in memory at 40 Hz, including programmed blackout and simulated packet loss. Neither command opens live output.
 
+Look at the section swatches under **Show Director → Harmony**. The lead hue count uses the middle swatch of each three-color palette. It ignores nearly neutral or very dark swatches and requires a 35° separation around the color wheel. This rehearsal flags fewer than three distinct lead hues. A limited palette can still suit a specific brief. These are palette diagnostics, independent of measured light or the final image.
+
+For more contrast, choose **Color arc** or add `--color-arc` to the score check. The first chromatic lead supplies the opening motif. The first drop uses its opposite and the finale spreads it across three hues. Neutral swatches keep their original values. Select **Original** before keeping the cues to undo the grade. The checker reports both counts and the colors used for each section.
+
 Selected hosted routes require `--provider` and `--allow-cloud`. Review the CLI disclosure first. The optional Cloudflare Cue Worker offers section cues only. Its adapter constructs missing sections locally. Other tasks, including [stored playback ownership edits](live-playbacks.md#propose-a-change-with-the-assistant), need a compatible connection. Interactive Studio can use a separately selected fallback. The score check insists on the requested model alone. The full local launcher provides these services. The static Operator viewer has no AI server.

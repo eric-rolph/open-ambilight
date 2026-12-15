@@ -9,7 +9,7 @@ import { directorPreviewReason } from './trackingRebuild';
 import { isLauncher } from './audio';
 import { schemes } from './harmony';
 import { byId, icon, btn, esc, field, select, range, clock } from './ui';
-import { sceneNames, chapters, styles, grade, type Look } from './score';
+import { sceneNames, chapters, styles, grade, colorRoot, hueCount, type Look } from './score';
 import { clamp, groups, effects } from './model';
 import type { AudioAnalysisFrame } from '../types';
 import type { Scene } from './songScan';
@@ -63,8 +63,9 @@ export function board(d: Director) {
       <button class="box" data-act="stemSave" hidden>Save analysis</button></div>` : ''}
       ${field('Look ahead', select('ai.horizon', horizons, d.direction.horizon ?? 'long', 'Look ahead'))}` : ''}
       <div class="grade">
-      ${field('Harmony', select('ai.rule', { auto: 'Original', ...schemes }, d.direction.rule, 'Color harmony'))}
+      ${field('Harmony', select('ai.rule', { auto: 'Original', arc: 'Color arc', ...schemes }, d.direction.rule, 'Color harmony'))}
       ${field('Spectrum', select('ai.rainbow', { story: 'Follow story', peaks: 'Rainbow peaks', finale: 'Finale only', none: 'Palette only' }, d.direction.rainbow, 'Spectrum'))}</div>
+      <div id="dir-colors"></div>
       ${!d.live && (d.audio.source === 'file' || d.audio.recordingHash || d.map?.hits?.length)
         ? field('Musical accents', select('ai.accents', accentStyles, d.direction.accents ?? 'concert', 'Musical accents'))
         : ''}
@@ -112,7 +113,7 @@ function landmarks(d: Director) {
         const name = sceneNames[d.moments[i].scene];
         const paint = colors
           ? 'linear-gradient(100deg,' + colors.join(',') + ')'
-          : stripe(grade(d.looks[chapters.indexOf(d.moments[i].scene)], d.direction));
+          : stripe(grade(d.looks[chapters.indexOf(d.moments[i].scene)], d.direction, colorRoot(d.looks)));
         const tip =
           'Jump to ' +
           name +
@@ -134,7 +135,34 @@ export function refreshBoard(d: Director) {
     <h2>${esc(p.title)}</h2><p>${esc(d.arcStory || p.story)}</p>${landmarks(d)}
     <div class="score-count">${icon('Layers', 13)}${d.count ? `${d.count} cue${d.count === 1 ? '' : 's'}${d.arcStory ? ' · AI arc' : ''} · ${d.live ? 'Live history' : d.scanIssue ? 'Waveform' : Math.round(d.bpm) + ' BPM'}` : d.live ? 'Waiting for music' : 'Analyzing music'}</div>`,
   );
-  const graded = d.looks.map((look) => grade(look, d.direction));
+  const root = colorRoot(d.looks);
+  const graded = d.looks.map((look) => grade(look, d.direction, root));
+  const count = hueCount(graded);
+  const advice =
+    d.direction.rule === 'arc'
+      ? count
+        ? 'The drop inverts the opening hue. The finale brings it back in a triad. Choose Original to restore.'
+        : 'Neutral swatches stay neutral. Choose Original to restore.'
+      : d.direction.rule === 'auto' && count > 0 && count < 3
+        ? 'Similar lead colors. Try Color arc for contrast between sections.'
+        : '';
+  updateHTML(
+    'dir-colors',
+    `<div class="dir-swatches" aria-label="Section palettes">${graded
+      .map(
+        (look, i) =>
+          `<button type="button" data-act="aiScene:${i}" style="background:${stripe(look)}"
+        title="Hold ${sceneNames[look.scene]} · ${look.colors.join(' ')}" aria-label="Hold ${sceneNames[look.scene]}"></button>`,
+      )
+      .join(
+        '',
+      )}</div><small>${count} lead hue${count === 1 ? '' : 's'} · ${graded.length} sections</small>${advice ? '<p>' + advice + '</p>' : ''}`,
+  );
+  byId('dir-colors')
+    .querySelectorAll('button')
+    .forEach((button, i) =>
+      button.setAttribute('aria-pressed', String(d.held && graded[i].scene === d.active.scene)),
+    );
   const cuelist = d.mapped && d.listMode === 'cues';
   updateHTML(
     'dir-view',
@@ -174,7 +202,7 @@ export function refreshBoard(d: Director) {
     .forEach((b, i) =>
       b.classList.toggle('now', cuelist ? !d.held && i === d.pointer : p.looks[i].scene === d.active.scene),
     );
-  const l = grade(d.look, d.direction);
+  const l = grade(d.look, d.direction, root);
   const colors = d.cue.arc && arcColors(d.cue.arc.palette);
   const stop = document.querySelector<HTMLButtonElement>('[data-act=aiStop]');
   const summary = document.getElementById('study-summary');

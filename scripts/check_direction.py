@@ -21,7 +21,7 @@ def studio(*args, score=None):
     return json.loads(child.stdout)
 
 
-def check(provider, model, cloud=False, output=None):
+def check(provider, model, cloud=False, output=None, color_arc=False):
     book = model_routes.RouteBook()
     choice = {'provider': provider, 'model': model}
     config = {'choices': [choice], 'allowCloud': cloud}
@@ -34,6 +34,8 @@ def check(provider, model, cloud=False, output=None):
         if reply['fallback'] or reply['used'] != route['choices'][0]:
             raise ValueError('Unexpected provider or fallback.')
         target = [str(Path(output).resolve())] if output else []
+        if color_arc:
+            target.append('--color-arc')
         measurements = studio(*target, score=reply['result'])
         return dict(route=reply['used'], seconds=elapsed, concept=reply['result'], **measurements)
     finally:
@@ -43,6 +45,7 @@ def check(provider, model, cloud=False, output=None):
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--model', required=True)
+    p.add_argument('--color-arc', action='store_true', help='Apply the reversible Studio Color arc harmony to the generated concept before staging.')
     p.add_argument('--provider', default='lmstudio')
     p.add_argument('--allow-cloud', action='store_true',
                    help='Allow the selected hosted account to receive the built-in Nightfall music measurements, title, brief and rig counts. Charges may apply.')
@@ -51,7 +54,7 @@ if __name__ == '__main__':
     if args.output and Path(args.output).exists():
         p.error('Choose an unused output filename.')
     try:
-        report = check(args.provider, args.model, args.allow_cloud, args.output)
+        report = check(args.provider, args.model, args.allow_cloud, args.output, args.color_arc)
         print(json.dumps(report, indent=2))
         if report['issues']:
             raise SystemExit('Review the reported direction issues.')

@@ -1,4 +1,5 @@
 import { scoreDynamics, type Horizon } from './songDynamics';
+import { hexToRgb } from '../engine/math';
 import { scoreAccents, type AccentStyle } from './accentScore';
 import { scoreBeams, scoreFrames, type framingStyles, type beamStyles } from './beamScore';
 import { clamp, effects, roles, type Layer, type Cue, type Colors, type Fixture, uid } from './model';
@@ -265,7 +266,7 @@ export type Direction = {
   horizon?: Horizon;
   accents?: AccentStyle;
   style: Style;
-  rule: 'auto' | Rule;
+  rule: 'auto' | 'arc' | Rule;
   quality: 'quick' | 'deep' | 'offline';
   articulation?: 'song' | 'sections';
   beams?: keyof typeof beamStyles;
@@ -286,15 +287,70 @@ export const initialDirection: Direction = {
   motion: 1,
   rainbow: 'story',
 };
+// The second color carries the body of the lead. Ignore very dark or near-gray
+// swatches. A change of value alone should never count as another hue.
+function visibleHue(hex: string) {
+  const rgb = hexToRgb(hex);
+  return Math.max(...rgb) - Math.min(...rgb) < 0.12 ? undefined : hue(hex);
+}
+export function hueCount(looks: readonly Look[]) {
+  const angles = looks.map((l) => visibleHue(l.colors[1])).filter((h) => h !== undefined);
+  // At most eight sections. Try each starting point to avoid splitting the
+  // reds at 0 degrees and to remove any dependence on cue ordering.
+  return Math.max(
+    0,
+    ...angles.map((first) => {
+      let last = 0,
+        count = 1;
+      for (const a of angles.map((h) => (h - first + 360) % 360).sort((a, b) => a - b)) {
+        if (a - last >= 35 && a <= 325) {
+          last = a;
+          count++;
+        }
+      }
+      return count;
+    }),
+  );
+}
+const colorPath: Record<Scene, [number, number, number, string]> = {
+  intro: [-20, 0, 21, 'First light'],
+  groove: [-6, 46, 176, 'Counterpoint'],
+  build: [40, 94, 130, 'Gathering speed'],
+  suspense: [90, 103, 114, 'Held breath'],
+  drop: [150, 180, 8, 'Inversion'],
+  breakdown: [-58, -42, -14, 'Afterimage'],
+  finale: [4, 120, 240, 'Wide return'],
+  outro: [-19, 0, 22, 'Last reflection'],
+};
+export function colorRoot(looks: readonly Look[]) {
+  for (const l of looks) {
+    for (const i of [1, 0, 2]) {
+      const h = visibleHue(l.colors[i]);
+      if (h !== undefined) return h;
+    }
+  }
+  return 0;
+}
 /** Grade the whole score from the light designer's original colors.
  * A harmony change is reversible. It never mutates the generated palette. */
-export function grade(look: Look, dir: Direction): Look {
+export function grade(look: Look, dir: Direction, root = colorRoot([look])): Look {
   const hit = look.scene === 'drop' || look.scene === 'finale';
-  const colors = dir.rule === 'auto' ? look.colors : harmony(hue(look.colors[1]), dir.rule);
+  const [shadow, body, accent, name] = colorPath[look.scene];
+  const colors =
+    dir.rule === 'auto'
+      ? look.colors
+      : dir.rule === 'arc'
+        ? (look.colors.map((hex, i) => {
+            // Preserve the model's value and saturation, including neutral
+            // highlights. Rotate chromatic swatches only.
+            const h = visibleHue(hex);
+            return h === undefined ? hex : shift(hex, root + [shadow, body, accent][i] - h);
+          }) as Colors)
+        : harmony(hue(look.colors[1]), dir.rule);
   const release = (dir.rainbow === 'peaks' && hit) || (dir.rainbow === 'finale' && look.scene === 'finale');
   const restrict = dir.rainbow !== 'story' && look.effect === 'rainbow';
   const effect = release ? 'rainbow' : restrict ? (hit ? 'vortex' : 'aurora') : look.effect;
-  return { ...look, colors, effect };
+  return { ...look, name: dir.rule === 'arc' ? name : look.name, colors, effect };
 }
 export function activeRoles(fixtures: Fixture[]) {
   return roles.filter((r) => fixtures.some((f) => f.group === r && f.enabled));
@@ -312,7 +368,7 @@ export function orchestrate(
   cueIndex = repeat,
 ): Cue {
   const scene = m.scene;
-  const look = grade(concept.looks[chapters.indexOf(scene)], dir);
+  const look = grade(concept.looks[chapters.indexOf(scene)], dir, dir.rule === 'arc' ? colorRoot(concept.looks) : 0);
   const isHit = scene === 'drop' || scene === 'finale';
   const soft = scene === 'breakdown' || scene === 'outro' || scene === 'intro';
   const hush = scene === 'suspense';
@@ -580,9 +636,10 @@ export function stageMap(
     const cue = orchestrate(m, concept, dir, available, phrase?.visit ?? count, length, phrase?.family, i);
     if (phrase) {
       const lead = cue.layers[leadOf(cue)];
-      const first = identities.get(phrase.family) ?? shift(lead.colors[1], (phrase.family * 67) % 360);
+      const lane = dir.rule === 'arc' ? 2 : 1;
+      const first = identities.get(phrase.family) ?? shift(lead.colors[lane], (phrase.family * 67) % 360);
       identities.set(phrase.family, first);
-      lead.colors[1] = first;
+      lead.colors[lane] = first;
       // Carry one recognizable accent into the new orchestration and let
       // the model keep its two remaining colors for this particular scene.
       const tag =

@@ -11,6 +11,8 @@ import {
   builtIn,
   demoMap,
   grade,
+  colorRoot,
+  hueCount,
   initialDirection,
   musicScore,
   stageMap,
@@ -146,6 +148,21 @@ describe('Hosted show creation', () => {
   });
 });
 describe('Show score', () => {
+  it('separates the major sections of a near-monochrome concept without changing the underlying model', () => {
+    const act = builtIn('prism');
+    for (const [i, look] of act.looks.entries())
+      look.colors = ['#111111', i % 2 ? '#fc1015' : '#900600', '#ffffff'];
+    const copy = structuredClone(act);
+    expect(hueCount(act.looks)).toBe(1);
+    const dir = { ...initialDirection, rule: 'arc' } as const;
+    const graded = act.looks.map((l) => grade(l, dir, colorRoot(act.looks)));
+    expect(hueCount(graded)).toBeGreaterThanOrEqual(5);
+    expect(graded.every((l) => l.colors[0] === '#111111' && l.colors[2] === '#ffffff')).toBe(true);
+    expect(Math.abs(hue(graded[4].colors[1]) - hue(graded[0].colors[1]))).toBeCloseTo(180, 0);
+    expect(graded[7].colors[1].slice(1, 3)).toBe('fc');
+    expect(stageMap(demoMap(120, 128), act, dir, [...roles]).some((c) => c.name === 'Inversion')).toBe(true);
+    expect(act).toEqual(copy);
+  });
   it('makes distinct harmonies with valid colors, including hues across the seam', () => {
     expect(library.length).toEqual(96);
     expect(new Set(library.map((v) => v.colors.join())).size).toEqual(96);

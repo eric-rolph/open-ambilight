@@ -536,6 +536,12 @@ dialog section.harmony-box {
   }
 }
 
+#dir-colors { font-variant-numeric: tabular-nums; color: var(--muted); }
+.dir-swatches { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; margin: 2px 0 4px; }
+.dir-swatches button { display: flex; min-width: 0; min-height: 24px; padding: 0; border-radius: 4px; border: 1px solid #ffffff18; }
+.dir-swatches button:is(:hover,:focus-visible) { border-color: white; }
+.dir-swatches [aria-pressed=true] { outline: 2px solid white; outline-offset: 1px; }
+#dir-colors p { margin: 4px 0 0; font-size: 12px; line-height: 1.45; color: #c8c9da; }
 .grade {
   display: grid;
   grid-template-columns: 1fr 1.16fr;
@@ -579,6 +585,7 @@ dialog section.harmony-box {
   padding: 0 4px;
   gap: 4px;
 }
+#studio[data-mode='conduct'] .director-actions button:only-child,
 #studio[data-mode='conduct'] .director-actions [data-act='refine'] {
   grid-column: 1/-1;
 }

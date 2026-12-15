@@ -3,7 +3,16 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { productionNightfall } from '../src/studio/nightfallRig';
 import { recordingAnalysis, recordingMap } from '../src/studio/nightfallRecording';
-import { activeRoles, initialDirection, stageMap, styles, validateConcept } from '../src/studio/score';
+import {
+  activeRoles,
+  initialDirection,
+  stageMap,
+  styles,
+  validateConcept,
+  grade,
+  colorRoot,
+  hueCount,
+} from '../src/studio/score';
 import { inventory, fitGenerated } from '../src/studio/equipment';
 import { validateShow } from '../src/studio/model';
 import { ShowEngine } from '../src/studio/engine';
@@ -32,14 +41,18 @@ if (process.argv[2] === 'context') {
 } else {
   const concept = validateConcept(JSON.parse(readFileSync(0, 'utf8')));
   assert(concept.looks.every((l) => roles.includes(l.lead)));
-  const cues = stageMap(map, concept, initialDirection, roles, source.fixtures);
+  const direction = { ...initialDirection };
+  if (process.argv.includes('--color-arc')) direction.rule = 'arc';
+  const root = colorRoot(concept.looks);
+  const looks = concept.looks.map((l) => grade(l, direction, root));
+  const cues = stageMap(map, concept, direction, roles, source.fixtures);
   fitGenerated(cues, rig);
   // Isolate this score from the sample's preprogrammed FX, executors and tracking.
   const show = validateShow(
     JSON.parse(
       JSON.stringify({
         ...source,
-        name: concept.title,
+        name: concept.title + (direction.rule === 'arc' ? ' · Color arc' : ''),
         cues,
         take: undefined,
         executors: undefined,
@@ -84,14 +97,15 @@ if (process.argv[2] === 'context') {
   });
   assert(frames.length === map.moments.length && frames.length >= 8);
   const effects = new Set(concept.looks.map((l) => l.effect)).size;
-  const palettes = new Set(concept.looks.map((l) => l.colors.join())).size;
+  const palettes = new Set(looks.map((l) => l.colors.join())).size;
   const leads = new Set(concept.looks.map((l) => l.lead)).size;
   const releases = frames.filter((f) => ['drop', 'finale'].includes(f.scene));
   const holds = frames.filter((f) => f.scene === 'suspense');
   assert(releases.length && releases.every((f) => f.lit));
   const different = new Set(frames.map((f) => f.digest)).size;
   const issues = [];
-  const [drop, finale] = [concept.looks[4], concept.looks[6]];
+  const [drop, finale] = [looks[4], looks[6]];
+  if (hueCount(looks) < 3) issues.push('Fewer than three distinct lead hues');
   if (drop.lead === finale.lead) issues.push('Finale repeats the drop lead');
   if (drop.effect === finale.effect || drop.colors.join() === finale.colors.join())
     issues.push('Climax repeats the drop');
@@ -104,7 +118,8 @@ if (process.argv[2] === 'context') {
     Math.max(...holds.map((f) => f.meanPeak)) >= Math.max(...releases.map((f) => f.meanPeak))
   )
     issues.push('Suspense as bright as climax');
-  if (process.argv[2]) writeFileSync(process.argv[2], JSON.stringify(show), { flag: 'wx' });
+  const output = process.argv.slice(2).find((arg) => arg !== '--color-arc');
+  if (output) writeFileSync(output, JSON.stringify(show), { flag: 'wx' });
   console.log(
     JSON.stringify({
       fixtures: show.fixtures.length,
@@ -112,6 +127,10 @@ if (process.argv[2] === 'context') {
       cues: frames.length,
       different,
       palettes,
+      harmony: direction.rule,
+      originalHues: hueCount(concept.looks),
+      leadHues: hueCount(looks),
+      sectionColors: looks.map((l) => ({ scene: l.scene, colors: l.colors })),
       effects,
       leads,
       issues,
