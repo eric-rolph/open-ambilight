@@ -121,3 +121,35 @@ it('respects locked cues, validates target availability and packs editable per-c
   revised.cues[0].pixels!.level = NaN;
   expect(() => validateShow(revised)).toThrow(/level/);
 });
+
+it('leaves room before a release and keeps a whole song editable after one pass', () => {
+  const s = festivalNightfall();
+  const ids = s.cues.map((_,i) => i);
+  const score = ids.map(i => scoredPixels(s.cues[i], 'matrix', s.cues[i+1]));
+  expect(score[5].speed).toBe(0);
+  expect(score[5].level).toBeLessThan(score[6].level / 5);
+  expect(score[16].level).toBeLessThan(score[15].level);
+  expect(score[31].level).toBeLessThan(score[30].level);
+  const draft = pixelSteps(s, ids, i => score[i]);
+  expect(draft.text.split('\n').length).toBeLessThanOrEqual(12);
+  const edited = buildPlan(s, pos, draft.text).show;
+  expect(edited.cues.map(c => c.pixels)).toEqual(score);
+  let text = draft.text;
+  for (let level = 20; level <= 45; level++) {
+    text = pixelSteps(edited, [6], i => ({ ...score[i], level }), text, true).text;
+  }
+  expect(text.split('\n').length).toBe(draft.text.split('\n').length + 1);
+  expect(buildPlan(s,pos,text).show.cues[6].pixels).toEqual({...score[6], level:45});
+});
+
+it('links the lighting only to unprogrammed cues and can restore the original layers', () => {
+  const s = festivalNightfall();
+  const keep = { ...pixelDefaults, palette:'ember' as const, speed:-80 };
+  s.cues[7].pixels = keep;
+  const linked = buildPlan(s, pos, 'cue 7-8 pixels link matrix').show;
+  expect(linked.cues[6].pixels?.palette).toBe('source');
+  expect(linked.cues[7].pixels).toEqual(keep);
+  const clear = pixelSteps(linked, [6,7], () => undefined);
+  const reset = buildPlan(linked,pos,clear.text).show;
+  expect(reset.cues.slice(6,8).every(c => !c.pixels)).toBe(true);
+});

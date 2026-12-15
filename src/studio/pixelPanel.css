@@ -1,0 +1,93 @@
+#sa-px-desk {
+  margin: -5px 0 10px;
+  font-size: 12px;
+}
+#sa-px-link-label {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  gap: 7px;
+  margin: 0 0 10px;
+  color: #c6cbdb;
+}
+#sa-px {
+  border: 1px solid #363a49;
+  border-radius: 8px;
+  background: #191c25;
+  padding: 0 11px;
+  scroll-margin-top: 8px;
+}
+#sa-px summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+}
+#sa-px summary::after { content: '＋'; margin-left: auto }
+#sa-px[open] summary::after { content: '−' }
+#sa-px summary svg, #sa-px-target, #sa-px-message { color: var(--cyan) }
+#sa-px-target, #sa-px-message { line-height: 1.45; overflow-wrap: anywhere }
+#sa-px-message.sa-failed { color: #ffbf9b }
+#sa-px summary small { font-weight: 450; font-size: 11px }
+.sa-px-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 8px 16px;
+  margin: 10px 0;
+}
+#sa-px label { font-weight: 500; color: #d7daea; font-size: 12px }
+.sa-px-grid select { width: 100%; font-size: 12px; margin-top: 5px }
+.sa-px-grid input[type=range] { width: 100%; margin: 4px 0 0; display: block }
+.sa-px-grid output {
+  float: right;
+  font-size: 12px;
+  color: var(--cyan);
+  font-variant-numeric: tabular-nums;
+}
+#sa-px-patterns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 13px 0;
+}
+#sa-px-patterns button {
+  height: auto;
+  padding: 0 0 5px;
+  flex-direction: column;
+  font-size: 11px;
+  gap: 5px;
+  border: 1px solid #363846;
+  background: #20222c;
+  overflow: hidden;
+}
+#sa-px-patterns canvas { display: block; width: 100%; height: auto; max-height: 52px }
+#sa-px-patterns button:hover { border-color: #9187ab }
+#sa-px-patterns button[aria-pressed=true] {
+  color: #f3edff;
+  border-color: var(--violet);
+  background: #352a49;
+}
+#sa-px .sa-actions { flex-wrap: wrap; gap: 4px; justify-content: flex-start }
+#sa-px .sa-actions button { background: #272936; height: 29px; padding: 5px 8px }
+#sa-px .sa-actions button:hover { background: #383b4e }
+#sa-px p { margin: 9px 0 12px; font-size: 11.5px }
+#sa-px-ai-controls { padding-top: 10px; border-top: 1px solid var(--line); margin-top: 10px }
+#sa-px-brief { margin-top: 5px }
+#sa-px-ai-controls fieldset {
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  margin: 8px 0 11px;
+}
+#sa-px-ai-controls label { display: flex; align-items: center; gap: 5px }
+#sa-px-ai-controls legend { margin-bottom: 6px; color: #c5c7d5 }
+#sa-px-ai { color: #eee7ff; background: #302843; border-color: #51446b }
+@media(max-width: 400px) {
+  #sa-px { padding: 0 7px }
+  #sa-px summary { gap: 4px; font-size: 12px }
+  .sa-px-grid { column-gap: 9px }
+  #sa-px .sa-actions button { font-size: 11px; padding-inline: 5px }
+  .sa-px-grid select { padding-inline: 4px }
+}

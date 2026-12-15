@@ -242,7 +242,7 @@ export function arcRows(s: Show, meters: ArcEvidence[], ids: number[]) {
     };
   });
 }
-function context(s: Show, meters: ArcEvidence[], target: number[]) {
+export function arcContext(s: Show, meters: ArcEvidence[], target: number[]) {
   const order = new Set<number>(target);
   const add = (i: number) => {
     if (order.size < 48 && i >= 0 && i < s.cues.length) order.add(i);
@@ -342,7 +342,7 @@ export async function aiArc(
         brief: direction,
         bpm: s.bpm,
         duration: s.duration,
-        cues: context(show, meters, current),
+        cues: arcContext(show, meters, current),
         ...(s.cues.length > 48 ? { sections: s.cues.map(sectionOf) } : {}),
         targets: current.map((n) => n + 1),
       },

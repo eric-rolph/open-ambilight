@@ -14,10 +14,13 @@ import { arcStyles, type ArcStyle } from './arcDesign';
 import { directLighting, lightFields, lightScopes, lightSteps, readDirection, type LightField, type LightScope } from './lightDirection';
 import type { SongMap } from './songScan';
 import { assistantExamples } from './assistantExamples';
+import { linkPixels } from './pixelCommands';
+import { pixelControls, setupPixels } from './pixelPanel';
+import './pixelPanel.css';
 import { checkAnchor, historyLimit, rehearsal, type Rehearsal } from './assistantVersions';
 import { rehearsalShelf } from './rehearsalShelf';
 import { directSet, setFocus, suggestSet } from './setDirection';
-import { buildPlan, needsConfirmation, suggestPlan, type PlanPosition, type ShowPlan } from './showPlan';
+import { buildPlan, needsConfirmation, suggestPlan, UnchangedPlan, type PlanPosition, type ShowPlan } from './showPlan';
 import { clock, dialog, download, esc, icon, opts, type Icon } from './ui';
 
 type Preview = {
@@ -171,9 +174,11 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       <details class="sa-help"><summary>What can I ask?</summary>
        <p>Choose a target or name it first. Try “Cues 2–4 amber at 60% light”, “Make it wider” or “20% less motion”. Relative adjustments move by 15 percentage points unless specified. Drops include finales.</p>
        <p>Preview uses local rules. Follow-ups adjust the draft. Select another cue on the ribbon to change the target. Locked cues stay protected.</p>
+       <p>Try “First drop wall orbit ember speed 50” or “Pixels level 40”. Pixel design below lets you choose the surface and change a setting at a time.</p>
        ${launcher ? `<p>Draft with AI sends your request, timing, musical features and cue settings to ${esc(connectionLabel())}. For rig, layer or FX requests, use Full show AI below.</p>` : ''}
       </details>
     </section>
+    ${pixelControls(launcher)}
     <details id="sa-set">
      <summary>${icon('Box', 15)}Set directions <small>Build &amp; adjust in 3D</small></summary>
      <div class="sa-field"><label for="sa-piece">Set piece</label>
@@ -214,6 +219,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
        <p>Choose an example to add a line, then edit the numbers and names. Step numbers refer to the updated show. <b>current</b> follows your original selection.</p>
        <p><b>cue 2 layer 1 teal, gold, half speed</b><br>Use a cue number, 2-4, current, all or a section such as drop. Choose layers by number, group, current, all or lead.</p>
        <p><b>cue 2 move 0:14.5</b><br>Also try shift, duplicate, fade, hold, note, rename or remove. Insert at a specific time with <b>insert cue at 0:30 Hit</b>.</p>
+       <p><b>cue 7 pixels matrix orbit source level 75 speed -50</b><br>Use matrix or strip. Source follows the lights. Detail runs from 1 to 8. Negative speeds reverse direction. Use pixels clear to restore layers.</p>
        <p><b>cue drop layer lead iris 100%, frost 0%</b><br>Open the iris and clear diffusion on each drop. Use <b>gobo iris</b> separately to preview concentric rings.</p>
        <p><b>cue 2 layer lead frame portrait, blade top 18%, frame rotate -8</b><br>Use frame open, box, portrait, letterbox, diamond, slit or trapezoid. Rotation runs from −90° to 90°.</p>
        <p><b>frame cuts 10 20 10 20, frame angles 0 -8 0 8</b><br>List top, right, bottom, left. Cuts are 0–100% and angles are −30° to 30°. Use <b>blade left angle -5</b> to change one edge.</p>
@@ -251,7 +257,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     brief = $<HTMLTextAreaElement>('brief');
   const followup = $<HTMLInputElement>('followup');
   type Direction = { prompt: string; index: number; ai: boolean };
-  type LightTurn = { prompt: string; scope: LightScope; summary: string; first: number };
+  type LightTurn = { prompt: string; scope: LightScope; summary: string; first: number; pixels?: boolean };
   type Draft = { text: string; pos: PlanPosition; request?: Direction; light?: LightTurn; saved?: Rehearsal };
   let lastRequest: Direction | undefined;
   let lastLight: LightTurn | undefined;
@@ -509,6 +515,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
        <p class="sa-counts">${result.universes} universes · ${result.pixels.toLocaleString()} pixels${muted ? ' · ' + muted + ' muted' : ''}</p>
        ${result.steps.some((s) => /\b(canopy|lattice|rake|zipper|search(lights)?|wavefront|flyout|opening fan|scissors|side sweep|tilt wave|fly out|rescore)\b/i.test(s.line)) ? '<p class="sa-notice">House movements steer the preview only. DMX holds the programmed focus.</p>' : ''}
        ${changed('fx') ? '<p class="sa-notice">Visual FX stay on the stage preview and cue sheets. No hardware commands.</p>' : ''}
+       ${result.steps.some(s => s.title === 'Pixel surface') ? '<p class="sa-notice">Pixel patterns replace the selected surface’s RGB layers. These values also reach connected outputs during playback.</p>' : ''}
        ${checks.length ? `<details class="sa-checks"><summary>Show check · ${checks.length} to review</summary>${checks.map((c) => `<p><b>${esc(c.title)}</b> ${esc(c.detail)}</p>`).join('')}</details>` : ''}
        ${result.changes.length > 10 ? `<div class="sa-filters"><input id="sa-find" type="search" placeholder="Find a name or field" aria-label="Filter changes"><select id="sa-type" aria-label="Type of change">${opts({ all: 'All changes', cue: 'Cues', fixture: 'Fixtures', fx: 'Visual effects', executor: 'Executors', palette: 'Palettes', set: 'Set pieces', show: 'Show settings' }, 'all')}</select></div>` : ''}
        <div class="sa-key"><span>Control</span><span>Original</span><span>Proposed</span></div><div id="sa-diff"></div>
@@ -657,7 +664,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
         transport();
       }
       checkpoint();
-      (prepared && set.open ? set : lastLight ? $('light') : area).scrollIntoView({ block: 'start' });
+      if (!lastLight?.pixels) (prepared && set.open ? set : lastLight ? $('light') : area).scrollIntoView({ block: 'start' });
     } catch (e) {
       clearPlan();
       warning(e instanceof Error ? e.message : 'Check the step order.');
@@ -805,6 +812,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     targets.replaceChildren(...lightChoices.map((c, i) => new Option(c.label, String(i))));
     targets.selectedIndex = selected;
     markTargets();
+    pixelDesk.refresh();
   }
   function targetCue(index: number) {
     lightTask?.abort();
@@ -829,7 +837,43 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     lightTask?.abort();
     lightStatus('');
     markTargets();
+    pixelDesk.refresh();
   };
+  function meters() {
+    const base = plan?.show ?? show;
+    const moments = plan?.replaces ? undefined : map?.moments ??
+      (base.beatSha256 === recordingHash ? recordingMap().moments : undefined);
+    return arcFallback(base, moments);
+  }
+  const pixelDesk = setupPixels(launcher, {
+    state: () => ({ show: plan?.show ?? show, steps: lines.value, scope: lightChoices[targets.selectedIndex],
+      pending: !plan && !!lines.value.trim(), busy: !!controller, refine: !!lastLight?.pixels }),
+    meters,
+    begin(task) {
+      const disabled = applyBtn.disabled;
+      controller = lightTask = task;
+      applyBtn.disabled = true;
+      task.signal.addEventListener('abort', () => {
+        controller = lightTask = undefined;
+        applyBtn.disabled = disabled;
+      }, { once: true });
+    },
+    commit(edit, scope, summary) {
+      let result: ShowPlan;
+      try { result = buildPlan(show, pos, edit.text, map); }
+      catch (e) {
+        if (!(e instanceof UnchangedPlan)) throw e;
+        setDraft('');
+        update();
+        selectLighting(edit.first, scope);
+        checkpoint();
+        return;
+      }
+      setDraft(edit.text, undefined, { prompt: '', scope, summary, first: edit.first, pixels: true });
+      if (followup) followup.checked = true;
+      previewPlan(result, scope.ids.includes(current));
+    },
+  });
   async function directLights(ai: boolean, shortcut?: string) {
     if (lightTask) { lightTask.abort(); return; }
     if (controller) return lightStatus('Finish or cancel the other draft first.', true);
@@ -843,6 +887,10 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     const priorIndex = lightIndex;
     try {
       const edit = readDirection(base, lightIndex, prior, prompt);
+      if (pixelDesk.direct(edit.words, edit.scope, ai)) {
+        lightWords.value = '';
+        return;
+      }
       let next: Show, fields: LightField[] | undefined;
       if (ai) {
         fields = Array.from($('light-options').querySelectorAll<HTMLInputElement>('input:checked'),
@@ -859,19 +907,21 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
           applyBtn.disabled = wasDisabled;
           lightStatus('Cancelled. Your draft is unchanged.');
         }, { once: true });
-        const moments = plan?.replaces ? undefined : map?.moments ??
-          (base.beatSha256 === recordingHash ? recordingMap().moments : undefined);
         const style = $<HTMLSelectElement>('light-style').value as ArcStyle;
-        const result = await aiArc(base, arcFallback(base, moments), edit.scope.ids, style,
+        const result = await aiArc(base, meters(), edit.scope.ids, style,
           prompt, task.signal, (i, n) => lightStatus(`Drafting ${edit.scope.label} · ${i} of ${n}`));
         if (task.signal.aborted) return;
         if (!dialog.open || previous !== lines.value) { task.abort(); return; }
         next = result.show;
       } else next = directLighting(base, edit);
       const change = lightSteps(base, next, edit.scope, previous, fields);
+      const surface = pixelDesk.link();
+      const unscored = edit.scope.ids.filter(i => !base.cues[i].pixels && !base.cues[i].arc?.locked);
+      if (surface && unscored.length) change.text = linkPixels(unscored, surface, change.text);
       const result = buildPlan(show, pos, change.text, map);
       const summary = (ai ? 'AI · ' : '') + stepCount(change.changed, 'cue') + ' changed' +
-        (change.locked ? ' · ' + change.locked + ' locked and skipped' : '') + ' · ' + change.summary;
+        (change.locked ? ' · ' + change.locked + ' locked and skipped' : '') + ' · ' + change.summary +
+        (surface && unscored.length ? ' · Pixels linked on ' + unscored.length : '');
       if (ai) task.abort();
       setDraft(change.text, undefined, { prompt, scope: edit.scope, summary, first: change.first });
       if (followup) followup.checked = true;

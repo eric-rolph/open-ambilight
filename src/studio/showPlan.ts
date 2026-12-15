@@ -802,6 +802,7 @@ function checkSelection(show: Show, pos: PlanPosition) {
   if (!Number.isInteger(pos.cue) || !Number.isInteger(pos.layer) || !show.cues[pos.cue]?.layers[pos.layer])
     throw Error('Select an existing cue and layer before planning.');
 }
+export class UnchangedPlan extends Error {}
 export function buildPlan(original: Show, pos: PlanPosition, text: string, map?: SongMap): ShowPlan {
   checkSelection(original, pos);
   const lines = planSteps(text);
@@ -902,7 +903,7 @@ export function buildPlan(original: Show, pos: PlanPosition, text: string, map?:
   const patch = buildPatch(show.fixtures);
   if (!patch.valid) throw Error(patch.errors[0] || 'Review the proposed patch.');
   const diff = changes(original, show);
-  if (!diff.length) throw Error('These steps leave the show unchanged.');
+  if (!diff.length) throw new UnchangedPlan('These steps leave the show unchanged.');
   const last = steps.at(-1);
   if (last?.title === 'Move in black' && 'cueIndex' in last) {
     const entry = diff.find((e) => e.type === 'cue' && e.cue === last.cueIndex);
