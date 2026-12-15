@@ -329,6 +329,10 @@ class OpenRgbBridge:
                 self._cli = None
 
 
+def _complete_pixels(raw: bytes, bpp: int) -> bool:
+    return bpp in (3, 4) and len(raw) >= bpp and len(raw) % bpp == 0
+
+
 class SerialBridge:
     """Thread-safe pyserial bridge supporting both Adalight and TPM2 protocols."""
 
@@ -351,20 +355,25 @@ class SerialBridge:
         return self._ser is not None and bool(getattr(self._ser, "is_open", False))
 
     def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
-        if not self.connected or len(raw_bytes) < bpp or len(raw_bytes) % bpp != 0:
+        if not self.connected or not _complete_pixels(raw_bytes, bpp):
             return 0
         num_leds = len(raw_bytes) // bpp
         if self.protocol == "tpm2":
             plen = len(raw_bytes)
-            packet = bytes([0xC9, 0xDA, (plen >> 8) & 0xFF, plen & 0xFF]) + raw_bytes + b"\x36"
+            if plen > 65535:
+                raise ValueError("TPM2 supports at most 65535 payload bytes.")
+            packet = b"\xc9\xda" + plen.to_bytes(2, "big") + raw_bytes + b"\x36"
         else:
             count = num_leds - 1
+            if count > 65535:
+                raise ValueError("Adalight supports at most 65536 pixels.")
             hi = (count >> 8) & 0xFF
             lo = count & 0xFF
             chk = hi ^ lo ^ 0x55
             packet = bytes([0x41, 0x64, 0x61, hi, lo, chk]) + raw_bytes
         with self._lock:
-            self._ser.write(packet)
+            if self._ser.write(packet) != len(packet):
+                raise OSError("Incomplete serial strip frame write.")
         return num_leds
 
     def close(self) -> None:
@@ -391,7 +400,7 @@ class WledUdpBridge:
         return self._sock is not None and bool(self.ip)
 
     def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
-        if not self.connected or len(raw_bytes) < bpp:
+        if not self.connected or not _complete_pixels(raw_bytes, bpp):
             return 0
         num_leds = len(raw_bytes) // bpp
         if bpp == 4 and num_leds <= 367:
@@ -433,7 +442,7 @@ class DdpBridge:
         return self._sock is not None and bool(self.ip)
 
     def send_frame(self, raw_bytes: bytes, bpp: int = 3) -> int:
-        if not self.connected or len(raw_bytes) < bpp:
+        if not self.connected or not _complete_pixels(raw_bytes, bpp):
             return 0
         data_type = 0x1B if bpp == 4 else 0x0B  # RGBW 8-bit vs RGB 8-bit
         max_payload = 1440  # Divisible by 3 and 4, fits standard 1500 MTU
@@ -1975,24 +1984,39 @@ def make_handler(
                 if length <= 0 or length > 65536:
                     self._send_json({"error": "Invalid frame length"}, status=400)
                     return
+                width = self.headers.get_all("X-Bytes-Per-Pixel", ["3"])
+                if width not in (["3"], ["4"]):
+                    raise ValueError("Expected 3 or 4 bytes per pixel.")
+                bpp = int(width[0])
+                self.connection.settimeout(2)
                 raw = self.rfile.read(length)
-                bpp = 4 if self.headers.get("X-Bytes-Per-Pixel") == "4" else 3
+                if len(raw) != length:
+                    raise ValueError("Incomplete strip frame body.")
                 ctype = (self.headers.get("Content-Type") or "").lower()
                 if "application/json" in ctype:
                     data = json.loads(raw.decode("utf-8"))
                     pixels = data.get("pixels") or []
                     rgb = bytearray()
                     for px in pixels:
-                        rgb.extend(max(0, min(255, int(c))) for c in px[:bpp])
+                        if not isinstance(px, list) or len(px) != bpp:
+                            raise ValueError("Pixel size does not match bytes per pixel.")
+                        rgb.extend(max(0, min(255, int(c))) for c in px)
                     raw_bytes = bytes(rgb)
                 else:
                     raw_bytes = raw
 
+                # Validate before any of the mirrored outputs see the frame.
+                if not _complete_pixels(raw_bytes, bpp):
+                    raise ValueError("Expected a non-empty frame of complete pixels.")
+                if serial_bridge.connected and serial_bridge.protocol == "tpm2" and len(raw_bytes) > 65535:
+                    raise ValueError("TPM2 supports at most 65535 payload bytes.")
                 leds = 0
                 for out in outputs:
                     if out.connected:
                         leds = out.send_frame(raw_bytes, bpp=bpp)
                 self._send_json({"ok": True, "leds": leds})
+            except OSError as exc:
+                self._send_json({"error": str(exc)}, status=502)
             except Exception as exc:
                 self._send_json({"error": str(exc)}, status=400)
 
