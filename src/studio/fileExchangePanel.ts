@@ -1,4 +1,5 @@
 import './fileExchange.css';
+import { finderMarkup, exchangeFinder } from './exchangeFinder';
 import { exportTable } from './touchTable';
 import { inspectPair } from './maPairReview';
 import { createEosStudy } from './eosStudy';
@@ -65,7 +66,7 @@ export function openFileExchange(
     'File exchange',
     `<div class="fe" id="fe">
   <div class="fe-summary"><div><strong>${esc(s.name)}</strong><small>${s.fixtures.length} fixtures · ${patch.universes.length} universes · ${s.set?.length ?? 0} set pieces · ${s.cues.length} cues</small></div>
-  ${choice('pick', 'FolderOpen', 'Open file', true)}<input type="file" id="fe-file" multiple accept="${fileTypes}" hidden>
+  ${finderMarkup}${choice('pick', 'FolderOpen', 'Open file', true)}<input type="file" id="fe-file" multiple accept="${fileTypes}" hidden>
   </div>
   <div class="fe-tabs" role="group" aria-label="Exchange formats">${targets.map(([t, i], n) => `<button type="button" data-fe-tab="${n}">${icon(i, 15)}${t}</button>`).join('')}</div>
   <div id="fe-body"></div><div id="fe-note" role="status" hidden></div>
@@ -80,9 +81,11 @@ export function openFileExchange(
     file = get<HTMLInputElement>('file'),
     status = get('note');
   const active = () => root.isConnected && dialog.open;
+  const find = exchangeFinder(root, render);
   let generation = 0;
   let closeFrames: (() => void) | undefined;
   function advance() {
+    find(false);
     closeFrames?.();
     closeFrames = undefined;
     return ++generation;
@@ -149,6 +152,7 @@ export function openFileExchange(
   };
   function render(tab: number) {
     advance();
+    find(true);
     notify();
     selectTab(tab);
     if (tab === 0) {

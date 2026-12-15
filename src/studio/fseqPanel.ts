@@ -21,6 +21,7 @@ type Host = {
   cue: number;
 };
 const count = (n: number) => n.toLocaleString('en-US');
+const quantity = (n: number, word: string) => count(n) + ' ' + word + (n === 1 ? '' : 's');
 const mib = (n: number) => (n < 1048576 ? Math.ceil(n / 1024) + ' KiB' : (n / 1048576).toFixed(1) + ' MiB');
 const btn = (key: string, label: string, symbol?: Icon, main = false) =>
   `<button type="button" id="fq-${key}" class="${main ? 'primary' : 'box'}">${symbol ? icon(symbol, 14) : ''}${label}</button>`;
@@ -174,7 +175,7 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
     const el = get('estimate');
     try {
       const m = fseqSize(show, val('start'), val('end'), +input('step').value);
-      el.innerHTML = `<b>${mib(m.bytes)}</b>${count(m.frames)} frames × ${count(m.channels)} channels<br>${m.enabled} enabled · ${m.universes.length} universes`;
+      el.innerHTML = `<b>${mib(m.bytes)}</b>${quantity(m.frames, 'frame')} × ${quantity(m.channels, 'channel')}<br>${m.enabled} enabled · ${quantity(m.universes.length, 'universe')}`;
       button('render').disabled = false;
     } catch (e) {
       el.textContent = fmt(e);
@@ -344,7 +345,7 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
       if (first) {
         seek(first.frame);
         view.locate(first.channel);
-        el.textContent = `First difference · frame ${first.frame + 1} · channel ${first.channel} · file ${first.file}, show ${first.studio}. ${count(changedValues)} differences across ${count(mismatchedFrames)} frames and ${count(mismatchedChannels)} channels · max Δ ${maxDelta}.`;
+        el.textContent = `First difference · frame ${first.frame + 1} · channel ${first.channel} · file ${first.file}, show ${first.studio}. ${quantity(changedValues, 'difference')} across ${quantity(mismatchedFrames, 'frame')} and ${quantity(mismatchedChannels, 'channel')} · max Δ ${maxDelta}.`;
       } else
         el.textContent = `Exact match · ${count(seq.frames * seq.channels)} channel values · ${sourceName[req.audio]} · ${seq.stepMs} ms`;
       el.classList.toggle('fq-warning', !!first);
@@ -394,7 +395,7 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
     const details = [...omitted, ...draft.skipped, ...marks];
     const el = get('draft');
     el.innerHTML = `<strong>Frame ${frame + 1} → Cue ${index + 1} · ${esc(show.cues[index].name)}</strong>
-    <p>${count(draft.fixtures)} fixtures · ${count(draft.cells)} cells · ${draft.clipped} clipped · ${omitted.length + draft.skipped.length} skipped · ${marks.length} mark changes</p>
+    <p>${quantity(draft.fixtures, 'fixture')} · ${quantity(draft.cells, 'cell')} · ${draft.clipped} clipped · ${omitted.length + draft.skipped.length} skipped · ${quantity(marks.length, 'mark change')}</p>
     ${draft.cells > 2000 ? '<p>Large per-cell edit. Save the draft ZIP before applying in case browser storage fills up.</p>' : ''}
     ${details.length ? `<details><summary>Review exceptions &amp; marks</summary>${details.map((x) => `<div>${esc(x)}</div>`).join('')}</details>` : ''}
     ${draft.fixtures ? `<div class="fq-row">${btn('apply', 'Apply to cue', 'Check', true)}${btn('zip', 'Save draft ZIP', 'Download')}${draft.steps && host.send ? btn('assist', 'Edit in Assistant', 'Sparkles') : ''}</div>` : ''}`;

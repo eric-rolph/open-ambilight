@@ -2,6 +2,8 @@
 
 [Open the 400-fixture Nightfall rehearsal](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=exchange&at=42) or select **Show file → File exchange**. Stop playback and work offline. Save a **Production ZIP** first. Keep the original project and media together.
 
+Use **Find an app or format** to search all four tabs. Enter an application, extension or filename such as `show.vwx`. Each result explains what opens and what you can save. Enter goes to the first matching tool. Esc clears your search.
+
 Choose **Open file** or drop a file on the panel. For a grandMA3 sequence and its timecode, select both XML files together. For matching files, **Studio** shows current values and **File** shows incoming values. **Apply to Studio** takes values from the file. **Save … to copy** goes in the other direction. It writes the current Studio values into a new copy of the selected file. Check the direction before applying. To send back edits later, reopen the same source file. Review and save the copy before applying incoming values that could replace your edits.
 
 The file readers work locally. Treat copies as private. They can contain unrelated show data, device settings, links and scripts retained from the original. Check every copy in an offline instance of the receiving program. Keep output disconnected.

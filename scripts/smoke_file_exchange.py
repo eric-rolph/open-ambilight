@@ -46,12 +46,25 @@ def run(page):
         assert q('#fe-profiles .fe-grid').evaluate('el => el.scrollWidth <= el.clientWidth + 1'), width
         assert q('#fe-profiles td:nth-child(2)').evaluate_all(
             'cells => cells.every(el => el.scrollWidth <= el.clientWidth + 1)'), width
+    search = q('#ef-query')
+    for term, target in [('tour.show','ma3'), ('Eos','eos'), ('venue.vwx','mvr'), ('stage.blend','mounts'),
+                         ('video.toe','td'), ('xLights','xsq'), ('sequence.fseq','frames'), ('.GDTF','gdtf-view')]:
+        search.fill(term)
+        search.press('Enter')
+        expect(q('#fe-' + target)).to_be_focused()
+        expect(q('.ef-match')).to_be_visible()
+    search.fill('unrecognized.unknown')
+    expect(q('.ef-list')).to_contain_text('No matching format')
+    search.press('Escape')
+    expect(search).to_have_value('')
+    expect(q('#dialog')).to_be_visible()
     profile = download('p0')
     plot = download('mvr')
     pack = download('zip')
     with ZipFile(BytesIO(pack['buffer'])) as archive:
         assert archive.testzip() is None
         assert archive.read('lighting/rig.mvr') == plot['buffer']
+        assert archive.read('lighting/mounts.glb')[:4] == b'glTF'
     with ZipFile(BytesIO(plot['buffer'])) as archive:
         assert archive.testzip() is None
         assert sum(n.endswith('.gdtf') for n in archive.namelist()) == 7
