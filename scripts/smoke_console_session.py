@@ -66,6 +66,39 @@ def check(page, local):
     expect(q("#desk-command")).to_contain_text("--listen 8099 --prefix Pit")
     expect(q("#desk-focus")).to_be_hidden()
     q("#desk-configure").click()
+    q("#desk-host-open").click()
+    q("#desk-universe").fill("1")
+    with page.expect_download() as event:
+        q("#desk-plugin").click()
+    assert b"local u = 1" in event.value.path().read_bytes()
+    capture = dict(
+        schema="open-ambilight/ma-observation-1",
+        universe=1,
+        slots="00" * 512,
+        host="6f6e5043",
+        subtype="",
+        build="",
+        showStatus="",
+        pool="",
+        page="",
+        sequence="<svg onload=alert(1)>".encode().hex(),
+        currentCue="",
+    )
+    with page.expect_file_chooser() as chooser:
+        q("#desk-load").click()
+    chooser.value.set_files(
+        {"name": "sample.json", "mimeType": "application/json", "buffer": json.dumps(capture).encode()}
+    )
+    expect(q("#desk-context")).to_contain_text("onPC")
+    expect(q("#desk-context svg")).to_have_count(0)
+    q("#desk-preview").click()
+    expect(q("#desk-difference")).to_contain_text("of 512 slots")
+    with page.expect_download() as event:
+        q("#desk-report").click()
+    assert json.loads(event.value.path().read_bytes())["universe"] == 1
+    q("#desk-position").fill("38")
+    expect(q("#desk-report")).to_be_disabled()
+    q("#desk-host-open").click()
     q("#desk-eos").click()
     expect(q("#desk-summary")).to_contain_text("TCP 1.0 length")
     expect(q("#desk-rows")).to_contain_text("Selected parameter")

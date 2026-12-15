@@ -37,6 +37,22 @@ python scripts/console_session.py --desk ma3 --source 127.0.0.1 --listen 8099 --
 
 grandMA3 observation is always passive. Match the case-sensitive OSC prefix or omit the option for no prefix. Omit `--fader-range` for raw executor values. When specified, match the desk's FaderRange. The helper recognizes Fader, Encoder and Key forms with optional DataPool and Page addresses. Inputs show observed packets without claiming playback. Dotted object feedback includes button state with optional cue text, physical and onscreen faders and relative deltas. The general monitor preserves a possible one-part prefix without verifying it. The dedicated helper enforces the configured prefix. Object paths depend on the local desk directory. Verify each path there before associating it with a sequence. Use single UDP messages with the standard address names. See [MA Lighting's OSC reference](https://help.malighting.com/grandMA3/2.5/HTML/remote_inputs_osc.html) and [message examples](https://help.malighting.com/grandMA3/2.5/HTML/osc_advanced_examples.html).
 
+## Capture a grandMA3 observation
+
+Choose **grandMA3 capture** in Console feedback. This separate workflow runs a short operator-invoked Lua component inside the host software. It needs no bridge, OSC configuration or network connection.
+
+1. Choose a desk universe from 1 to 1024. Select **Download Lua**. The component includes the chosen number and no Studio cue names or show data.
+2. Review the source before use. On an authorized grandMA3 test station, use a copy of the show. Put the Lua source in a plug-in component. Select the intended sequence and run the component once at a known static cue position. It reads host data and attempts to save one JSON file in the host library folder. It does not edit programming or send network messages.
+3. Locate the reported `OpenAmbilight_U…json` path in Command Line History. The plug-in checks up to 100 filenames for that universe. It stops if those names are occupied or the host cannot export. Treat the files as private show data.
+4. Choose **Read desk JSON** in Studio. Inspect the recorded host type, build, show-file status, DataPool, executor page, selected sequence and last activated cue. Missing context is left blank. Verify your session role on the actual desk. A loaded show cannot establish which station has authority.
+5. If a complete universe is present, choose a Studio cue and position. Select **Compare slots** and optionally **Save comparison**. The report lists each differing slot, the Studio fixture that owns it, both values and any unpatched differences. A missing universe stays unavailable. No zero-filled substitute is used.
+
+The comparison uses the same internal universe number in both applications before network remapping. Studio samples the offline cue preview with demo audio analysis, including fades but without prior drive history or live overrides. The captured values are a host snapshot, with no timecode or frame lock between the reads. Confirm patch, masks, held values, grants and overrides independently. A match at one instant cannot certify physical output.
+
+The component uses the published [grandMA3 Lua API](https://help.malighting.com/grandMA3/2.5/HTML/lua_objectfree.html), including [show-file status](https://help.malighting.com/grandMA3/2.5/HTML/lua_objectfree_getshowfilestatus.html), [last activated cue](https://help.malighting.com/grandMA3/2.5/HTML/lua_objectfree_getcurrentcue.html) and [DMX universe](https://help.malighting.com/grandMA3/2.5/HTML/lua_objectfree_getdmxuniverse.html). Only complete, granted 512-byte observations are compared. The vendor documents [JSON export limitations](https://help.malighting.com/grandMA3/2.5/HTML/lua_objectfree_exportjson.html). The component writes text and slot data as hex strings, and Studio rejects malformed files. No plug-in registration with MA-Net3 or station authorization is implied.
+
+For a software contract check, run `python scripts/smoke_console_host.py` with npm dependencies installed and the optional Python package `lupa` providing Lua 5.4. Seven simulated host cases exercise granted, unavailable, partial and invalid universes, missing cue, occupied names and export failure. The real host and desk still need verification.
+
 ## Check a link
 
 1. From the local launcher at `http://127.0.0.1:5191`, choose **Watch local desk**. The panel reads `http://127.0.0.1:5209/api/console-session` twice per second. Only local HTTP reads are supported.

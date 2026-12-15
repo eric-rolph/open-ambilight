@@ -1,3 +1,4 @@
+import { hostReader, readHostObservation, compareHostObservation, type HostObservation } from './consoleHost';
 import { observerCommand, reviewSession, sampleSession } from './consoleSession';
 import type { Show } from './model';
 import { download, esc } from './ui';
@@ -11,7 +12,28 @@ export function sessionTools(local: boolean, docs: string) {
       <button class="box" type="button" id="desk-configure" aria-expanded="false" aria-controls="desk-options">Set up observer</button>
       <button class="box" type="button" id="desk-eos">Eos example</button>
       <button class="box" type="button" id="desk-ma3">grandMA3 example</button>
+      <button class="box" type="button" id="desk-host-open" aria-expanded="false" aria-controls="desk-host">grandMA3 capture</button>
       <a target="_blank" rel="noopener" href="${docs}console-session.md">Setup guide ↗</a>
+    </div>
+    <div id="desk-host" hidden>
+      <small>Download a Lua component and run it on grandMA3 to save host details and one granted DMX universe. Read the JSON here. Studio stays offline.</small>
+      <div class="cv-actions">
+        <label>Desk universe<input type="number" min="1" max="1024" value="1" id="desk-universe"></label>
+        <button type="button" class="box" id="desk-plugin">Download Lua</button>
+        <button type="button" class="box" id="desk-load">Read desk JSON</button>
+        <input type="file" id="desk-file" accept=".json" hidden>
+      </div>
+      <div id="desk-context" style="white-space:pre-line" aria-live="polite"></div>
+      <div id="desk-compare" hidden>
+        <div class="cv-actions">
+          <label>Studio cue<select id="desk-cue" style="display:block;max-width:min(260px,58vw)"></select></label>
+          <label>Cue position %<input id="desk-position" type="number" value="50" min="0" max="100"></label>
+          <button type="button" class="box" id="desk-preview">Compare slots</button>
+          <button type="button" class="box" id="desk-report" disabled>Save comparison</button>
+        </div>
+        <small>Use the same universe number before routing. Studio samples the cue with demo analysis. Check cue alignment, held values and live overrides separately.</small>
+        <div id="desk-difference" class="cv-discovered" style="max-height:250px;overflow:auto"></div>
+      </div>
     </div>
     <div id="desk-options" hidden>
       <div class="cv-actions">
@@ -55,6 +77,105 @@ export function wireSession(area: HTMLElement, show: Show) {
     copy = el('copy'),
     command = el('command');
   const input = (id: string) => area.querySelector<HTMLInputElement>('#desk-' + id)!;
+  const host = el('host'),
+    toggle = el('host-open'),
+    context = el('context'),
+    diff = el('difference'),
+    compare = el('compare'),
+    report = el('report'),
+    cue = area.querySelector<HTMLSelectElement>('#desk-cue')!;
+  let observed: HostObservation | undefined;
+  let revision = 0;
+  const clearReport = () => {
+    diff.replaceChildren();
+    report.disabled = true;
+    report.onclick = null;
+  };
+  toggle.onclick = () => {
+    host.hidden = !host.hidden;
+    toggle.setAttribute('aria-expanded', String(!host.hidden));
+    if (!host.hidden && !cue.options.length) {
+      cue.replaceChildren(...show.cues.map((c, i) => new Option(i + 1 + ' · ' + c.name, String(i))));
+      const first = show.fixtures.find((f) => f.dmxUniverse >= 1 && f.dmxUniverse <= 1024);
+      input('universe').value = String(first?.dmxUniverse ?? 1);
+    }
+  };
+  el('plugin').onclick = () => {
+    try {
+      const u = input('universe').valueAsNumber;
+      download('Desk observation U' + u + '.lua', hostReader(u), 'text/plain;charset=utf-8');
+    } catch (e) {
+      context.textContent = (e as Error).message;
+      compare.hidden = true;
+      clearReport();
+    }
+  };
+  el('load').onclick = () => input('file').click();
+  input('file').onchange = async () => {
+    const file = input('file').files?.[0];
+    input('file').value = '';
+    if (!file) return;
+    const current = ++revision;
+    observed = undefined;
+    clearReport();
+    compare.hidden = true;
+    context.textContent = 'Reading desk observation…';
+    try {
+      if (file.size > 65536) throw Error('Desk observation files are limited to 64 KiB.');
+      const data = JSON.parse(await file.text());
+      if (current !== revision) return;
+      observed = readHostObservation(data);
+      const { context: c, universe, slots } = observed;
+      context.textContent = [
+        'Desk U' + universe + ' · ' + [c.host, c.subtype, c.build, c.showStatus].filter(Boolean).join(' · '),
+        'DataPool ' + (c.pool || '—') + ' · Page ' + (c.page || '—'),
+        'Selected sequence ' + (c.sequence || '—') + ' · Last activated cue ' + (c.currentCue || '—'),
+        slots.length
+          ? '512 observed slot values. Choose the corresponding Studio cue.'
+          : 'Desk values unavailable. Check the universe grant.',
+      ].join('\n');
+      compare.hidden = slots.length === 0;
+    } catch (e) {
+      if (current === revision)
+        context.textContent =
+          e instanceof SyntaxError ? 'Invalid JSON. Check the host export.' : (e as Error).message;
+    }
+  };
+  cue.onchange = clearReport;
+  input('position').oninput = clearReport;
+  el('preview').onclick = () => {
+    clearReport();
+    if (!observed) return;
+    try {
+      const result = compareHostObservation(
+        show,
+        observed,
+        Number(cue.value),
+        input('position').valueAsNumber / 100,
+      );
+      const count = result.differences.length;
+      const summary = document.createElement('strong');
+      summary.textContent =
+        count +
+        ' of 512 slots differ · ' +
+        result.patched +
+        ' patched · ' +
+        result.unpatchedDifferences +
+        ' differences outside the patch';
+      diff.append(summary);
+      for (const item of result.differences) {
+        const line = document.createElement('div');
+        line.textContent =
+          'Slot ' + item.slot + ' · ' + item.fixture + ' · Desk ' + item.desk + ' · Studio ' + item.studio;
+        diff.append(line);
+      }
+      report.disabled = false;
+      report.onclick = () =>
+        download('Desk comparison U' + result.universe + '.json', JSON.stringify(result, null, 2));
+    } catch (e) {
+      diff.textContent = (e as Error).message;
+    }
+  };
   const transport = area.querySelector<HTMLSelectElement>('#desk-transport')!;
   const refresh = () => {
     const kind = transport.value;
