@@ -216,6 +216,26 @@ function readingLines(row: Record<string, unknown>, lines: Line[]) {
 }
 
 function modeDetails(row: Record<string, unknown>, parts: string[]) {
+  const counters = [
+    [0x400, 'deviceHours', 'Device hours'],
+    [0x401, 'lampHours', 'Lamp hours'],
+    [0x402, 'lampStrikes', 'Lamp strikes'],
+    [0x405, 'powerCycles', 'Power cycles'],
+  ] as const;
+  const pids = row.supportedParameters;
+  if (pids !== undefined) {
+    if (!Array.isArray(pids) || pids.length > 1024 || new Set(pids).size !== pids.length ||
+        pids.some(pid => !integer(pid, 0, 65535))) throw Error('Invalid RDM parameter list.');
+    parts.push(pids.length + ' advertised PIDs' + (pids.length ?
+      ' · ' + pids.slice(0,16).map(pid=>'0x'+pid.toString(16).toUpperCase().padStart(4,'0')).join(' ') +
+      (pids.length > 16 ? ' …' : '') : ''));
+  }
+  for (const [pid, key, title] of counters) {
+    if (row[key] === undefined) continue;
+    if (!Array.isArray(pids) || !pids.includes(pid) || !integer(row[key], 0, 0xffffffff))
+      throw Error('Invalid RDM service counter.');
+    parts.push(title + ' ' + row[key]);
+  }
   if (integer(row.personality, 1, 255))
     parts.push(('Personality ' + row.personality + ' ' + word(row.personalityLabel)).trim());
   if (row.softwareLabel) parts.push('Firmware ' + word(row.softwareLabel));

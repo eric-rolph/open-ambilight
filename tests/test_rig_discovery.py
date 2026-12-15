@@ -169,6 +169,17 @@ class Packets(unittest.TestCase):
             with self.assertRaises(ValueError):
                 r.get_request(*args)
 
+    def test_advertised_service_counters_and_malformed_pid_lists(self):
+        for pid, data in [(80, b"\x01"), (80, b"\0\1" * 2), (80, bytes(2050)),
+                          (0x400, b"\0"), (0x405, bytes(5))]:
+            with self.assertRaises(ValueError):
+                r.decode_get(pid, b"", data)
+        with self.assertRaises(ValueError):
+            r.rdm_get(UID, FIX, 37, 0x400, b"\x01")
+        for pid, name in [(0x400, "deviceHours"), (0x401, "lampHours"),
+                          (0x402, "lampStrikes"), (0x405, "powerCycles")]:
+            self.assertEqual(r.decode_get(pid, b"", b"\xff" * 4), {name: 0xffffffff})
+
     def test_reject_corruption_misrouting_and_unsupported_responses(self):
         raw = response(INFO)
         for position in range(len(raw)):
@@ -394,12 +405,15 @@ class Loopback(unittest.TestCase):
                     (128, b"Profile"),
                     (129, b"Vendor"),
                     (130, b"Stage right"),
+                    (80, bytes.fromhex("0405 0400 8080")),
+                    (1024, bytes.fromhex("00010000")),
+                    (1029, bytes(4)),
                     (512, bytes.fromhex("00000101 fe70 04e2 0000 02bc 02") + b"LED engine"),
                     (513, bytes.fromhex("00 ffff fffe 002b 0000")),
                 ):
                     request, client = gateway.recvfrom(1024)
                     self.assertEqual(request[8:10], b"\0\x83")
-                    param = b"\0" if pid >= 512 else b""
+                    param = b"\0" if pid in (512, 513) else b""
                     self.assertEqual(request[43:-2], struct.pack(">BHB", 32, pid, len(param)) + param)
                     self.assertEqual(int.from_bytes(request[-2:], "big"), 204 + sum(request[24:-2]))
                     tx = request[38]
@@ -413,7 +427,7 @@ class Loopback(unittest.TestCase):
                     r.main(["artnet", *base])
                 self.assertEqual(json.loads(out.getvalue())["nodes"][0]["ip"], IP)
                 with redirect_stdout(io.StringIO()) as out:
-                    r.main(["rdm", *base, "--controller-uid", r.uid_text(UID), "--sensor-limit", "2"])
+                    r.main(["rdm", *base, "--controller-uid", r.uid_text(UID), "--sensor-limit", "2", "--service"])
                 remote.result()
                 inv = json.loads(out.getvalue())
                 self.assertIn("outside device-reported normal", inv["warnings"][0])
@@ -422,6 +436,10 @@ class Loopback(unittest.TestCase):
                 self.assertNotIn("recorded", sample)
                 self.assertFalse(inv["simulated"])
                 f = inv["fixtures"][0]
+                self.assertEqual(f["supportedParameters"], [1024, 1029, 0x8080])
+                self.assertEqual(f["deviceHours"], 65536)
+                self.assertEqual(f["powerCycles"], 0)
+                self.assertNotIn("lampHours", f)
                 self.assertEqual(
                     (f["model"], f["manufacturer"], f["label"], f["startAddress"]),
                     ("Profile", "Vendor", "Stage right", 1),
@@ -466,6 +484,8 @@ class Loopback(unittest.TestCase):
                 (128, b"", b"Profile"),
                 (129, b"", b"Vendor"),
                 (130, b"", b"Stage right"),
+                (80, b"", bytes.fromhex("0401")),
+                (1025, b"", bytes.fromhex("00000020")),
                 (512, b"\0", bytes.fromhex("00000101 fe70 04e2 0000 02bc 01") + b"LED engine"),
                 (513, b"\0", bytes.fromhex("00 0190 0000 0000 0112")),
                 (0x900, b"", bytes.fromhex("00000009 001201 010000")),
@@ -479,9 +499,11 @@ class Loopback(unittest.TestCase):
                 (128, b"", b"Wash"),
                 (129, b"", b"Vendor"),
                 (130, b"", b"Downstage"),
+                (80, b"", bytes.fromhex("0402")),
+                (1026, b"", bytes.fromhex("00000003")),
             ]
             for seq, (pid, param, payload) in enumerate(replies, 1):
-                endpoint, dest = (0, FIX) if seq <= 13 else (18, child)
+                endpoint, dest = (0, FIX) if seq <= 15 else (18, child)
                 heading = r.exact(sock, 16, end)
                 request = r.exact(sock, int.from_bytes(heading[12:], "big"), end)
                 self.assertEqual(request[3:23], b"\0\0\0\5" + CID)
@@ -545,6 +567,7 @@ class Loopback(unittest.TestCase):
                 [
                     "--device-uid",
                     FIX.hex(),
+                    "--service",
                     "--sensor-limit",
                     "1",
                     "--endpoint" if exact else "--endpoint-limit",
@@ -588,6 +611,8 @@ class Loopback(unittest.TestCase):
             if feedback:
                 row = inv["clients"][0]
                 self.assertEqual(row["readings"][0]["recorded"], 274)
+                self.assertEqual(row["lampHours"], 32)
+                self.assertEqual(row["endpoints"][0]["responders"][0]["lampStrikes"], 3)
                 self.assertNotIn("lowest", row["readings"][0])
                 self.assertEqual(row["endpointChange"], 9)
                 port = row["endpoints"][0]

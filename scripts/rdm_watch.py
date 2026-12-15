@@ -68,7 +68,7 @@ class Sensor:
     def sample(self, get):
         self.info = same(self.info, get(rig.DEVICE_INFO), "Device identity or mode")
         if (
-            self.info["productCategory"] not in (0x0100, 0x0101, 0x0102, 0x0103, 0x01FF)
+            self.info["productCategory"] not in rig.LIGHTING_CATEGORIES
             or self.number >= self.info["sensors"]
         ):
             raise Changed("Select a reported sensor on an ordinary lighting fixture.")

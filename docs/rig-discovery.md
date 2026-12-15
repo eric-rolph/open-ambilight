@@ -60,6 +60,8 @@ The packet layouts follow the [Art-Net 4 specification](https://art-net.org.uk/d
 
 Use `--sensor-first 8 --sensor-limit 4` to read zero-based sensors 8–11. Both ArtRdm and RPT permit up to eight readings per responder per request, ending at the last advertised sensor.
 
+Use `--service` with an identity query on either `rdm` or `clients` to read SUPPORTED_PARAMETERS on lighting fixtures. Only advertised device hours, lamp hours, lamp strikes and power cycle counters receive additional GETs. The reader does not reset counters or query unknown vendor PIDs. **Inspect inventory** shows the first sixteen advertised IDs and valid counter readings, including zero. The source JSON retains the full returned list up to 1,024 IDs. Unsupported, partial and unavailable responses remain distinct from a zero counter. Check [RDM parameter identifiers](https://www.rdmprotocol.org/rdm/developers/developer-resources/) and [the OLA service counter field definitions](https://github.com/OpenLightingProject/ola/blob/master/data/rdm/pids.proto#L4147).
+
 ## RDMnet
 
 ```powershell

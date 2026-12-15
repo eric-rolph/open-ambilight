@@ -40,6 +40,18 @@ const report = (...fixtures: unknown[]) =>
     warnings: [],
   });
 
+it('shows reported service counters without treating unadvertised PIDs as measured zeroes', () => {
+  const fixture = {...head, supportedParameters: [0x400,0x405,0x8080], deviceHours: 65536, powerCycles: 0};
+  const details = inspectInventory(show, report(fixture)).lines[0].detail;
+  expect(details).toContain('0x0400 0x0405 0x8080');
+  expect(details).toContain('Device hours 65536');
+  expect(details).toContain('Power cycles 0');
+  expect(details).not.toContain('Lamp hours');
+  for (const extra of [{lampHours: 0}, {deviceHours: -1}, {supportedParameters:[0x400,0x400]}]) {
+    expect(()=>inspectInventory(show, report({...fixture,...extra}))).toThrow();
+  }
+});
+
 it('emits individual MSC addresses and only accepts directed STOP/RESUME for the selected list', () => {
   for (const n of [1, 2, 3] as const) {
     const bytes = encodeMSC(11, 78, '3.2', n);

@@ -20,6 +20,9 @@ ART = b"Art-Net\0"
 PORT = 6454
 SERVICE = "_rdmnet._tcp.local."
 DEVICE_INFO = 0x0060
+SUPPORTED_PARAMETERS = 0x0050
+COUNTERS = {0x0400: "deviceHours", 0x0401: "lampHours", 0x0402: "lampStrikes", 0x0405: "powerCycles"}
+LIGHTING_CATEGORIES = (0x0100, 0x0101, 0x0102, 0x0103, 0x01FF)
 LABELS = {0x0080: "model", 0x0081: "manufacturer", 0x0082: "label"}
 SOFTWARE_LABEL, PERSONALITY_DESCRIPTION = 0x00C0, 0x00E1
 SENSOR_DEFINITION, SENSOR_VALUE = 0x0200, 0x0201
@@ -201,6 +204,7 @@ def rdm_get(controller, fixture, tx, pid, param=b""):
     uid_text(fixture)
     if controller == fixture or not (
         (pid in (DEVICE_INFO, *LABELS, SOFTWARE_LABEL, ENDPOINT_LIST) and param == b"")
+        or (pid in (SUPPORTED_PARAMETERS, *COUNTERS) and param == b"")
         or (pid == PERSONALITY_DESCRIPTION and len(param) == 1 and param[0] > 0)
         or (pid in (SENSOR_DEFINITION, SENSOR_VALUE) and len(param) == 1 and param[0] != 255)
         or (pid in ENDPOINT_QUERIES and len(param) == 2 and 1 <= int.from_bytes(param, "big") <= 63999)
@@ -261,6 +265,17 @@ def response_data(msg, more=False):
 
 
 def decode_get(pid, param, payload):
+    if pid == SUPPORTED_PARAMETERS:
+        if param or len(payload) % 2 or len(payload) > 2048:
+            raise ValueError("Invalid or oversized supported parameter list.")
+        codes = [entry[0] for entry in struct.iter_unpack(">H", payload)]
+        if len(set(codes)) != len(codes):
+            raise ValueError("Duplicate PID in supported parameter list.")
+        return {"supportedParameters": sorted(codes)}
+    if pid in COUNTERS:
+        if param or len(payload) != 4:
+            raise ValueError("Invalid service counter.")
+        return {COUNTERS[pid]: int.from_bytes(payload, "big")}
     if pid in (ENDPOINT_LIST, *ENDPOINT_QUERIES):
         return decode_endpoints(pid, param, payload)
     if pid in (SENSOR_DEFINITION, SENSOR_VALUE):
@@ -414,7 +429,7 @@ def read_nodes(sock, local, to, universe, result):
         warn(result, "No matching ArtPollReply received.")
 
 
-def read_feedback(row, get, sensor_limit, result, mode_details=False, sensor_first=0):
+def read_feedback(row, get, sensor_limit, result, mode_details=False, sensor_first=0, service=False):
     for pid in (DEVICE_INFO, *LABELS):
         try:
             row.update(get(pid))
@@ -434,6 +449,17 @@ def read_feedback(row, get, sensor_limit, result, mode_details=False, sensor_fir
                     warn(result, f"{row['uid']} · Personality and DEVICE_INFO footprints disagree.")
             except ValueError as exc:
                 warn(result, f"{row['uid']} · Personality description · {exc}")
+    if service and row["productCategory"] in LIGHTING_CATEGORIES:
+        try:
+            row.update(get(SUPPORTED_PARAMETERS))
+        except ValueError as exc:
+            warn(result, f"{row['uid']} · Supported parameters unavailable · {exc}")
+        for pid, name in COUNTERS.items():
+            if pid in row.get("supportedParameters", ()):
+                try:
+                    row.update(get(pid))
+                except ValueError as exc:
+                    warn(result, f"{row['uid']} · {name} · {exc}")
     if not sensor_limit or not row["sensors"]:
         return
     row["readings"] = []
@@ -465,7 +491,8 @@ def read_feedback(row, get, sensor_limit, result, mode_details=False, sensor_fir
 
 
 def read_rdm(
-    sock, local, node, universe, controller, limit, result, sensor_limit=0, mode_details=False, sensor_first=0
+    sock, local, node, universe, controller, limit, result, sensor_limit=0, mode_details=False,
+    sensor_first=0, service=False
 ):
     packets = exchange(sock, local, node, tod_request(universe), 3)
     uids = read_table((raw for raw, _ in packets), universe, result)
@@ -490,7 +517,7 @@ def read_rdm(
                     return fields
             raise ValueError("No matching reply.")
 
-        read_feedback(row, get, sensor_limit, result, mode_details, sensor_first)
+        read_feedback(row, get, sensor_limit, result, mode_details, sensor_first, service)
     check_ports(result)
 
 
@@ -842,7 +869,8 @@ def inspect_device(sock, end, cid, uid, broker, row, args, result):
     try:
         root = query(0, device)
         sensor_first = getattr(args, "sensor_first", 0)
-        read_feedback(row, root, args.sensor_limit, result, args.mode_details, sensor_first)
+        service = getattr(args, "service", False)
+        read_feedback(row, root, args.sensor_limit, result, args.mode_details, sensor_first, service)
         selected = getattr(args, "endpoint", None)
         if selected is None and not args.endpoint_limit:
             return
@@ -882,6 +910,7 @@ def inspect_device(sock, end, cid, uid, broker, row, args, result):
                     result,
                     args.mode_details,
                     sensor_first,
+                    service,
                 )
                 remaining -= 1
         if total > args.responder_limit:
@@ -1080,7 +1109,7 @@ def discover(args):
         if not 0 <= args.sensor_first <= 254 or (args.sensor_first and not args.sensor_limit):
             raise ValueError("Choose a first sensor from 0–254 and set --sensor-limit.")
         if not 0 <= args.sensor_limit <= MAX_SENSORS or (
-            (args.sensor_limit or args.mode_details) and not args.controller_uid
+            (args.sensor_limit or args.mode_details or args.service) and not args.controller_uid
         ):
             raise ValueError("Use a controller UID and request at most eight sensors.")
     if args.command == "clients":
@@ -1091,7 +1120,7 @@ def discover(args):
         if args.endpoint is not None and not 1 <= args.endpoint <= 63999:
             raise ValueError("Select one physical or virtual endpoint from 1–63999.")
         if (
-            args.sensor_limit or args.endpoint_limit or args.endpoint or args.mode_details
+            args.sensor_limit or args.endpoint_limit or args.endpoint or args.mode_details or args.service
         ) and not args.device_uid:
             raise ValueError("Specify one --device-uid for RPT feedback.")
         if (args.responder_limit or args.endpoint_details) and not (args.endpoint_limit or args.endpoint):
@@ -1135,6 +1164,7 @@ def discover(args):
                 args.sensor_limit,
                 args.mode_details,
                 args.sensor_first,
+                args.service,
             )
     return result
 
@@ -1164,6 +1194,10 @@ def main(argv=None):
                 "--universe", required=command == "rdm", type=int, help="Art-Net address, 0–32767."
             )
         if command in ("rdm", "clients"):
+            sub.add_argument(
+                "--service", action="store_true",
+                help="Read supported parameters and advertised hour, strike and cycle counters on lighting fixtures.",
+            )
             sub.add_argument(
                 "--sensor-first", type=int, default=0, help="First zero-based sensor index (0–254)."
             )
