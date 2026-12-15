@@ -14,6 +14,11 @@ on:
       - 'scripts/smoke_player_bridge.py'
       - 'scripts/smoke_player_pair.py'
       - 'scripts/check_transport.py'
+      - 'scripts/check_tracking_wire.py'
+      - 'scripts/tracking_wire.ts'
+      - 'scripts/tracking_plan.py'
+      - 'tests/test_tracking_wire.py'
+      - 'bridge.py'
 permissions:
   contents: read
 concurrency:
@@ -33,6 +38,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Verify tracking, emitter and playback ownership through independent Art-Net and sACN receivers
+        run: |
+          python3 -m unittest discover -s tests -p test_tracking_wire.py
+          python3 scripts/check_tracking_wire.py --bench-dir reports/bench --output reports/tracking-wire.json
       - name: Compare recording markers and 40 Hz output on five patches
         run: |
           npm run lab -- --rig extended --rig compact --strict-music --out reports
@@ -44,7 +53,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: touring-lab-${{ github.run_attempt }}
-          path: reports/*.json
+          path: reports/
           retention-days: 14
   paired:
     runs-on: ubuntu-latest

@@ -27,7 +27,11 @@ The tracking script adds a synthetic take to a copy of the practice score. Its t
 
 The UDP test sends a different synthetic frame through the Python bridge. It uses ephemeral ports on 127.0.0.1. Two cases cover operator Stop and a 2.5-second input timeout. The receivers verify 20 Art-Net and 32 sACN packets in total, including sparse universes, slot 512, packet sequence, dark output, held motion bytes and sACN stream termination. These tests do not measure plant latency, interference, multicast routing, node failover or actual fixture response.
 
-Use the [local AI check](ai-tracking-check.md) to retest a provider. One Qwen2.5 3B Instruct Q4_K_M run made five constrained requests on CPU in 34.827 seconds total. Studio validated eight commands. The model selected a blue shade. The brief prescribed the targets, operations and numeric values. Studio rejected a protected pan edit, an unavailable emitter and an unsupported zoom after rig changes. The model is suitable for testing a reviewed draft here. This run provides no evidence for timing a live cue from a network response.
+The [tracking wire rehearsal](tracking-wire.md) connects the actual player to the bridge and two local UDP receivers. A Windows run verified 920 pre-rendered frames, including individual cells, independently selected wheels, a change of owner on pan alone, handback and a backward seek. The receivers compared 3,786,752 bytes without discrepancies including stop and termination. Across runs the longest observed interval varied from about 26 to 51 ms. The simulated fixture results and blank qualification sheet are separate. There is no physical device evidence.
+
+The [AI tracking check](ai-tracking-check.md) made eight real requests to Qwen2.5 3B Instruct through LM Studio on CPU in 18.072 seconds total. Studio validated 13 commands. The model selected a blue shade. The brief prescribed the targets, operations and numeric values. After a competing full-strip level, the middle emitter alone returned to 50%. Studio rejected a protected pan, missing emitter, unsupported zoom and incompatible optics. This measures reviewed drafts. No live cue depends on inference timing.
+
+Separate open-ended Nightfall scores used the same local model and the configured Cloudflare Cue Worker. The worker supplied five sections and Studio inferred three others. Its first draft had one distinct lead hue. Applying Color arc to that response gave five. The local draft had four. On the extended 400-fixture patch each of the two final drafts ran 7,309 samples with no receiver differences and two CPU cycles over 25 ms. Neither draft selected a physical wheel. These single examples establish provider connectivity and editable output. They do not establish general artistic quality or hosted fixture-level editing.
 
 ### Test the interface
 
@@ -36,6 +40,7 @@ With a build running at the address below, Chrome and Python Playwright installe
 ```sh
 python scripts/smoke_tracking.py http://127.0.0.1:5284/
 python scripts/smoke_tracking_depth.py http://127.0.0.1:5284/
+python scripts/smoke_tracking_range.py http://127.0.0.1:5284/
 python scripts/smoke_playback_tracking.py http://127.0.0.1:5284/
 python scripts/smoke_playbacks.py http://127.0.0.1:5284/
 python scripts/smoke_virtual_rig.py http://127.0.0.1:5284/
@@ -46,7 +51,7 @@ python scripts/smoke_virtual_rig.py http://127.0.0.1:5284/
 | Reference workflow | Studio evidence | Remaining gap |
 | --- | --- | --- |
 | [Eos multicell control](https://www.etcconnect.com/webdocs/Controls/EosFamilyOnlineHelp/en/Content/08_Manual_Control/Multicell_Fixtures.htm) | Independent level and mapped RGB per emitter, fixtures and cells traced separately | Arbitrary per-cell parameter sets and Eos master semantics |
-| [Eos Assert](https://www.etcconnect.com/webdocs/Controls/EosFamilyOnlineHelp/en/Content/12_Cues_and_Cue_Lists/11_Multiple_Cue_Lists/01_Recording_to_a_New_Cue_List/Using_Assert.htm) | [Stored choices](live-playbacks.md#reclaim-only-the-values-you-need) per playback, step, existing part, fixture and tracked parameter, including cell level and color. Whole-playback manual Assert and take replay | Ad hoc partial selection during playback and full console list semantics |
+| [Eos Assert](https://www.etcconnect.com/webdocs/Controls/EosFamilyOnlineHelp/en/Content/12_Cues_and_Cue_Lists/11_Multiple_Cue_Lists/01_Recording_to_a_New_Cue_List/Using_Assert.htm) | [Stored choices](live-playbacks.md#reclaim-only-the-values-you-need) per playback, step, existing part, fixture and tracked parameter. Manual Assert for a playback, one fixture or individual values, including emitter level and color. Editable take replay | Console-specific list semantics and live multi-fixture selection in one press |
 | [grandMA3 playback](https://help.malighting.com/grandMA3/2.1/HTML/cue_playback.html) | Eight priority classes, per-cell HTP intensity and soft or hard LTP among tracked playbacks | Main timeline, programmer and snapshot arbitration comparable across all sources, native sessions and console-specific Goto behavior |
 | [Augment3d fixtures](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/19_Augment3d/03_Fixtures_in_Augment3d/Fixtures_in_Augment3d.htm) | Shared fixture IDs, [DXF fixture positions](dxf-fixture-positions.md), local motor transforms and [blade reference fits](blade-calibration.md) | Independent survey alignment, measured optical accuracy and actual wheel imagery |
 | [Vectorworks Spotlight properties](https://app-help.vectorworks.net/2026/eng/VW2026_Guide/LightingDesign1/Lighting_device_properties.htm) | Tested patch validation, mode changes and fixture remapping | Native editable drawing fidelity, accessory and cell geometry, documentation and production paperwork |
