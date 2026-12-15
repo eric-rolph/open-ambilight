@@ -322,6 +322,7 @@ export async function aiArc(
   brief: string,
   signal: AbortSignal,
   progress: (n: number, m: number) => void,
+  production?: { context: object; read: (response: unknown, ids: number[]) => void },
 ): Promise<ArcResult> {
   const targets = [...new Set(ids)].sort((a, b) => a - b).filter((i) => !s.cues[i].arc?.locked);
   if (!targets.length) throw Error('Choose at least one unlocked cue.');
@@ -338,6 +339,7 @@ export async function aiArc(
       'direct',
       {
         task: 'arc',
+        ...(production ? { production: production.context } : {}),
         style,
         brief: direction,
         bpm: s.bpm,
@@ -350,6 +352,7 @@ export async function aiArc(
     );
     signal.throwIfAborted();
     const plan = readProposals(result, current);
+    production?.read(result,current);
     show = changeArc(show, current, (old, j) => {
       const result = plan.edits.get(j)!;
       return equalArc({ ...old, reason: result.reason }, result) ? old : result;

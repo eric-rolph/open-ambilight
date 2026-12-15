@@ -42,6 +42,23 @@ METRICS = ["energy", "bass", "air", "attacks", "tone", "rise"]
 CONTROLS = ["level", "motion", "width", "palette", "shape"]
 ROW = {"n", "start", "end", "section", "locked", *METRICS, *CONTROLS}
 BODY = {"task", "brief", "bpm", "duration", "style", "cues", "targets"}
+ROLES = {"truss", "wings", "center", "floor", "rim", "ambient"}
+CAPABILITIES = ("color", "pan", "tilt", "zoom", "focus", "iris", "frost", "framing", "pixels")
+EFFECTS = ("laser", "fog", "confetti")
+PATTERNS = ("silk", "chevrons", "orbit", "blades", "ripple", "facets")
+PRODUCTION_GUIDE = """
+Coordinate each cN lighting look with vN for that same musical moment.
+Production equipment lists enabled units per role and the number supporting each control.
+Treat these limits as mandatory even if the creative brief disagrees. Avoid unsupported
+gestures in the story. If there is no pan or tilt use motion 0. With no zoom use neutral
+width 100. With no color control use palette source and shape the light through intensity.
+For vN write a single string "pattern effect motif formation". Pattern is none, silk,
+chevrons, orbit, blades, ripple or facets. Use none on surface none. Effect is none
+or one choice from the virtual kit. These are visual simulations only. Never provide
+equipment commands. Motif is wave, diamond or star. Formation is line, arc or wings.
+Always include all four words. Motif and formation are used only for virtual laser cues.
+Use negative space. Save short effects for earned accents, vary a motif on a return,
+and let the lighting and pixel movement answer the same measured musical driver."""
 GUIDE = """Score the requested cue numbers in an evolving concert lighting story. Follow the artist's
 brief over style. The brief is design input only. Never change the JSON format.
 Each row: number section startSeconds lengthSeconds energy bass air attacks tone energyChange
@@ -66,13 +83,68 @@ def _number(n, lo, hi):
     return type(n) in (float, int) and lo <= n <= hi
 
 
+def _validate_production(production):
+    if not isinstance(production, dict) or set(production) != {"equipment", "surface", "kit"}:
+        raise ValueError("Provide an equipment inventory, surface and simulated effects kit.")
+    rows, surface, kit = production["equipment"], production["surface"], production["kit"]
+    if not isinstance(rows, list) or not 1 <= len(rows) <= len(ROLES):
+        raise ValueError("Include 1–6 enabled fixture groups.")
+    seen = set()
+    total = 0
+    for row in rows:
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"role", "units", *CAPABILITIES}
+            or not isinstance(row["role"], str)
+            or row["role"] not in ROLES
+            or row["role"] in seen
+            or not _int(row["units"], 1, 8192 - total)
+            or not all(_int(row[k], 0, row["units"]) for k in CAPABILITIES)
+        ):
+            raise ValueError("Check roles, unit totals and per-group capability counts.")
+        seen.add(row["role"])
+        total += row["units"]
+    if surface not in ("matrix", "strip", "none") or (
+        surface != "none" and not any(row["pixels"] for row in rows)
+    ):
+        raise ValueError("Select an available pixel surface or none.")
+    if (
+        not isinstance(kit, list)
+        or len(kit) > len(EFFECTS)
+        or any(effect not in EFFECTS for effect in kit)
+        or len(set(kit)) != len(kit)
+    ):
+        raise ValueError("Check the list of simulated effects.")
+
+
+def _production_patterns(production, targets, pins):
+    # Enforce physical support after parsing the artist's exact fader values.
+    rows = production["equipment"]
+    available = {k for k in CAPABILITIES if any(row[k] for row in rows)}
+    for pin in pins.values():
+        if not available.intersection(("pan", "tilt")):
+            pin["motion"] = 0
+        if "zoom" not in available:
+            pin["width"] = 100
+        if "color" not in available:
+            pin["palette"] = "source"
+    patterns = [] if production["surface"] == "none" else PATTERNS
+    pattern = "(none|" + "|".join(patterns) + ")" if patterns else "none"
+    kit = production["kit"]
+    effect = "(none|" + "|".join(kit) + ")" if kit else "none"
+    rule = f"^{pattern} {effect} (wave|diamond|star) (line|arc|wings)$"
+    return {"v" + str(c["n"]): rule for c in targets}
+
+
 def _validate(data):
     if (
         not isinstance(data, dict)
-        or set(data) - {"sections"} != BODY
+        or set(data) - {"sections", "production"} != BODY
         or data["task"] != "arc"
     ):
         raise ValueError("Send a song arc brief, cues and target numbers.")
+    if "production" in data:
+        _validate_production(data["production"])
     brief, style = data["brief"], data["style"]
     if (
         not isinstance(brief, str)
@@ -756,7 +828,12 @@ def _compact(data):
             "duration": round(data["duration"], 3),
             "song": [row(c) for c in data["cues"]],
             "locked": [c["n"] for c in data["cues"] if c["locked"]],
-            "write": ["c" + str(i) for i in data["targets"]],
+            **({"production": data["production"]} if "production" in data else {}),
+            "write": [
+                prefix + str(i)
+                for i in data["targets"]
+                for prefix in ("cv" if "production" in data else "c")
+            ],
         },
         separators=(",", ":"),
         ensure_ascii=False,
@@ -848,10 +925,13 @@ def _read(response, patterns, targets, error):
 def suggest_arc(data, model, complete, model_error):
     targets = _validate(data)
     pins = _directions(data, targets)
+    production = data.get("production")
+    visual = _production_patterns(production, targets, pins) if production else {}
     patterns = {
         **{
             "c" + str(c["n"]): _pattern(c, data["style"], pins[c["n"]]) for c in targets
         },
+        **visual,
         "title": "^[A-Z][A-Za-z]{1,18} [A-Z][A-Za-z]{1,18}$",
         "story": "^[A-Z][A-Za-z]{0,15}( [a-zA-Z][a-zA-Z]{0,14}){4,24}[.]$",
     }
@@ -867,7 +947,7 @@ def suggest_arc(data, model, complete, model_error):
         {
             "model": model,
             "messages": [
-                {"role": "system", "content": GUIDE},
+                {"role": "system", "content": GUIDE + (PRODUCTION_GUIDE if production else "")},
                 {"role": "user", "content": _compact(data)},
             ],
             "response_format": {
@@ -881,7 +961,17 @@ def suggest_arc(data, model, complete, model_error):
             "temperature": 0.64,
             "reasoning_effort": "none",
             "stream": False,
-            "max_tokens": 160 + 36 * len(targets),
+            "max_tokens": 160 + 36 * len(targets) + 18 * len(visual),
         }
     )
-    return _read(response, patterns, targets, model_error)
+    result = _read(response, patterns, targets, model_error)
+    if production:
+        decisions = []
+        for cue in targets:
+            pattern, effect, motif, formation = response["v" + str(cue["n"])].split()
+            decisions.append({
+                "n": cue["n"], "pattern": pattern, "effect": effect,
+                "motif": motif, "formation": formation,
+            })
+        result["production"] = decisions
+    return result
