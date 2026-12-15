@@ -7,9 +7,14 @@ export { inspectLtc, type LtcReport } from './ltcInspect';
 // https://pub.smpte.org/latest/st12-1/st0012-1-2014.pdf
 const sync = Uint8Array.from([0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1]);
 
-/** Serialized bits in transmission order. User groups and color flags are clear. */
-export function ltcWord(frame: number, rate: Rate = '30'): Uint8Array {
+/** Binary groups 1–8 in transmission order, BGF=000 (uninterpreted). */
+export function ltcWord(frame: number, rate: Rate = '30', groups = '00000000'): Uint8Array {
+  if (!/^[\da-f]{8}$/i.test(groups)) throw Error('Use eight hexadecimal digits for user bits.');
   const bits = new Uint8Array(80);
+  for (let i = 0; i < 8; i++) {
+    const nibble = parseInt(groups[i], 16);
+    for (let b = 0; b < 4; b++) bits[8 * i + 4 + b] = (nibble >> b) & 1;
+  }
   const digits = codeDigits(frame, rate);
   for (let pair = 0; pair < 4; pair++) {
     const value = digits[3 - pair];
@@ -56,7 +61,13 @@ function header(samples: number, sampleRate: number) {
 /** Non-playing mono PCM16 WAV. The count is frames, not seconds. Every
  * edge is located from the absolute half-bit index to avoid accumulated
  * rounding drift at e.g. 44.1 kHz / 30000:1001. */
-export function ltcWav(startFrame: number, count: number, rate: Rate = '30', sampleRate = 48000): Blob {
+export function ltcWav(
+  startFrame: number,
+  count: number,
+  rate: Rate = '30',
+  sampleRate = 48000,
+  groups = '00000000',
+): Blob {
   const max = maxFrames(rate, sampleRate);
   if (!Number.isSafeInteger(startFrame) || startFrame < 0 || startFrame >= framesPerDay(rate))
     throw Error('Choose a valid LTC start address within one day.');
@@ -90,7 +101,7 @@ export function ltcWav(startFrame: number, count: number, rate: Rate = '30', sam
       }
     };
     for (let i = block; i < last; i++) {
-      const bits = ltcWord(startFrame + i, rate);
+      const bits = ltcWord(startFrame + i, rate, groups);
       for (let b = 0; b < 80; b++) {
         edge(160 * i + 2 * b);
         if (bits[b]) edge(160 * i + 2 * b + 1);

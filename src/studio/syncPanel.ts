@@ -8,6 +8,7 @@ import { serializeTourShow } from './tourShow';
 import { snapBeat, type BeatGrid } from './songTiming';
 import { fps, formatCode, parseCode, framesPerDay, type Rate } from './timecode';
 import { maxFrames, type LtcReport } from './ltc';
+import { mtcTrack, playerClock, supported as wireRates } from './clockWire';
 import {
   events,
   deltaCounts,
@@ -518,18 +519,24 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
     return { rate: c.rate, count, start: (first + framesPerDay(c.rate)) % framesPerDay(c.rate) };
   }
   function fileInfo() {
+    const unsupported = !wireRates.some(r => r === settings().rate);
+    el('wire-panel').hidden = unsupported;
+    text(el('wire-note'), unsupported
+      ? 'MTC and ArtTimeCode need 24, 25, 29.97 DF or 30 fps. No automatic conversion.'
+      : 'MTC and ArtTimeCode · Clock playback can trigger connected devices.');
     try {
       const { rate, count, start } = filePlan();
-      const over = count > maxFrames(rate);
+      const hz = +val('hz');
+      const over = count > maxFrames(rate, hz);
       text(
         el('export-info'),
         over
-          ? 'Over the one-hour file limit. Choose In view.'
+          ? 'Over the WAV size limit. Choose In view.'
           : formatCode(start, rate) +
               ' · ' +
               count.toLocaleString() +
               ' frames · ' +
-              ((count / fps(rate)) * 0.096).toFixed(1) +
+              ((count / fps(rate)) * hz * 2 / 1e6).toFixed(1) +
               ' MB',
       );
       button('render').disabled = over || !!worker;
@@ -540,7 +547,8 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
   }
   function wave(file?: File) {
     if (worker) throw Error('Wait for the previous WAV job.');
-    const plan = file ? { file, channel: +val('channel'), rate: settings().rate } : filePlan();
+    const plan = file ? { file, channel: +val('channel'), rate: settings().rate } :
+      { ...filePlan(), sampleRate: +val('hz'), groups: val('groups') };
     if (file) resetReport();
     const task = (worker = new Worker(new URL('./syncWave.worker.ts', import.meta.url), { type: 'module' }));
     const cleanup = () => {
@@ -583,7 +591,8 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
             r.count.toLocaleString() +
             ' frames · ' +
             r.breaks +
-            ' breaks\n' +
+            ' breaks\nUser bits · ' + (r.first.groups ?? '00000000') +
+            ' · ' + r.groupChanges + ' changes\n' +
             (valid
               ? 'Estimated at file start · ' + formatCode(start, rate)
               : 'Check direction, frame count and continuity.'),
@@ -601,7 +610,7 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
     };
     task.postMessage(plan);
     button('inspect').disabled = button('render').disabled = true;
-    say(file ? 'Reading timecode from the WAV…' : 'Rendering a 48 kHz timecode WAV…');
+    say(file ? 'Reading timecode from the WAV…' : 'Rendering a ' + (+val('hz') / 1000) + ' kHz timecode WAV…');
   }
   async function ask() {
     if (job) {
@@ -857,6 +866,20 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
     fileInfo();
   });
   change('portion', fileInfo);
+  change('hz', fileInfo);
+  bind('mtc', () => {
+    const {rate,start,count} = filePlan();
+    if (check('mtc-groups') && !val('groups')) throw Error('Use eight hexadecimal digits for user bits.');
+    const data = mtcTrack(rate, start, count, read('mtc-id'), check('mtc-groups') ? val('groups') : '');
+    download(draft.name + ' MTC ' + rateName(rate) + '.mid', data, 'audio/midi');
+    say('MTC · ' + formatCode(start,rate) + ' · ' + (count + count % 2) + ' frames in complete cycles.');
+  });
+  bind('art', () => {
+    const {rate,origin} = settings();
+    const config = playerClock(rate,origin,val('receiver'),val('source'),read('stream'));
+    download(draft.name + '.artclock.json', JSON.stringify(config,null,2));
+    say('ArtTimeCode · ' + config.start + ' · saved player settings. No packets sent.');
+  });
   input('preroll').oninput = fileInfo;
   change('wav', () => {
     const file = input('wav').files?.[0];

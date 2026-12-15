@@ -8,6 +8,7 @@ export interface LtcReport {
   sampleRate: number;
   duration: number;
   breaks: number;
+  groupChanges: number;
 }
 
 async function read(file: Blob, offset: number, length: number) {
@@ -85,6 +86,7 @@ export async function inspectLtc(file: Blob, rate: Rate = '30', channel = 0): Pr
   let first: LtcFrame | undefined,
     last: LtcFrame | undefined,
     breaks = 0,
+    groupChanges = 0,
     count = 0;
   const append = (frames: LtcFrame[]) => {
     for (const f of frames) {
@@ -95,6 +97,7 @@ export async function inspectLtc(file: Blob, rate: Rate = '30', channel = 0): Pr
           Math.abs(f.start - last.end) > period / 3)
       )
         breaks++;
+      if (last && f.groups !== last.groups) groupChanges++;
       first ??= f;
       last = f;
       count++;
@@ -117,5 +120,5 @@ export async function inspectLtc(file: Blob, rate: Rate = '30', channel = 0): Pr
   append(decoder.flush());
   if (!first || !last)
     throw Error('No complete LTC frames at this rate. Check the audio channel and drop-frame setting.');
-  return { first, last, count, sampleRate, duration: samples / sampleRate, breaks };
+  return { first, last, count, sampleRate, duration: samples / sampleRate, breaks, groupChanges };
 }

@@ -2087,7 +2087,8 @@ async function midi() {
       ${field('Channel', input('playbackChannel', playbackChannel || 1, 'Playback MIDI channel', 1, 16, 1))}
       ${btn('playbackMidi', 'SlidersHorizontal', 'Use playback controls', 'Use playback controls', 'box')}
       <h3>MIDI timecode</h3>
-      <p>Follow forward quarter frames for cues and motion. Select a live audio input first for music response. Local playback pauses. A stopped sender holds the last time. Leaving Live stops MIDI.</p>
+      ${chase instanceof MidiChase && chase.userBits ? '<p>Last received user bits · ' + esc(chase.userBits) + '</p>' : ''}
+      <p>Follow forward or reverse quarter frames for cues and motion. Select a live audio input first for music response. Local playback pauses. A stopped sender holds the last time. Leaving Live stops MIDI.</p>
       ${field('Show starts at (seconds)', input('mtcStart', chase?.offset ?? (s.timecode ? Math.round((s.timecode.origin / codeFps(s.timecode.rate)) * 1000) / 1000 : 0), 'Timecode start in seconds', 0, 86399.999, 0.001))}
       ${btn('chase', 'Radio', 'Follow timecode', 'Follow external MIDI timecode', 'box')}
       <details ${chase?.locateId !== undefined || msc ? 'open' : ''}><summary>Full Frame &amp; Show Control</summary>

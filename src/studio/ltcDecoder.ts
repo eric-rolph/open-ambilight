@@ -8,6 +8,8 @@ export type LtcFrame = {
   end: number;
   reverse: boolean;
   drop: boolean;
+  /** Raw hexadecimal groups 1–8, without assuming a date or text encoding. */
+  groups?: string;
 };
 
 export function checkSampleRate(hz: number) {
@@ -122,7 +124,17 @@ export class LtcDecoder {
     const code = pair(48, 2) + ':' + pair(32, 3) + ':' + pair(16, 3) + (drop ? ';' : ':') + pair(0, 2);
     try {
       const frame = parseCode(code, this.rate);
-      output.push({ frame, code, start: Math.round(first), end: Math.round(end), drop, reverse });
+      let groups = '';
+      for (let i = 4; i < 64; i += 8) groups += read(i, 4).toString(16);
+      output.push({
+        frame,
+        code,
+        start: Math.round(first),
+        end: Math.round(end),
+        drop,
+        reverse,
+        ...(groups === '00000000' ? {} : { groups: groups.toUpperCase() }),
+      });
     } catch {
       // Invalid BCD, reserved frame number, or illegal dropped label. Wait
       // for another in-band sync word instead of synthesizing a timestamp.

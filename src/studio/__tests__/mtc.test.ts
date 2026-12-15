@@ -50,7 +50,7 @@ describe('MTC forward quarter frames', () => {
     expect(read(fields.slice(4), reader, 40)).toEqual([{ rate: '24', seconds: 2 / 24 }]);
   });
 
-  it('rejects invalid labels, reverse, mid-cycle joins, missing and duplicate pieces', () => {
+  it('rejects invalid labels, mid-cycle joins, missing and duplicate pieces', () => {
     const msg = parts(0, 0, 0, 0, 4);
     for (const bad of [
       parts(0, 24, 0, 0, 0),
@@ -59,7 +59,6 @@ describe('MTC forward quarter frames', () => {
       parts(0, 0, 0, 0, 24),
       parts(1, 0, 0, 0, 25),
       parts(2, 0, 0, 0, 30),
-      [...msg].reverse(),
       msg.slice(1),
       msg.filter((_, i) => i !== 2),
       [...msg.slice(0, 3), ...msg.slice(2)],

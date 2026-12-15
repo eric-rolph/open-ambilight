@@ -109,10 +109,29 @@ export function syncView(s: Show, title: string, local: boolean, monitor: boolea
  <input id="tc-wav" type="file" accept=".wav" hidden>
  <div id="tc-report" hidden></div>
  ${b('tc-use', 'Use clock at file start')}
- <div class="cm-pair"><label>Export range${sel('portion', 'LTC export range', { song: 'Full song', window: 'In view', test: 'First 10 s' }, 'song')}</label>
+ <div class="tc-block"><strong>Clock export</strong>
+ <div class="cm-pair"><label>Export range${sel('portion', 'Clock export range', { song: 'Full song', window: 'In view', test: 'First 10 s' }, 'song')}</label>
  ${field('preroll', 'Pre-roll (s)', 'number', 'min="0" max="120" step="any" value="0"')}</div>
+ <div class="cm-pair"><label>Sample rate${sel('hz', 'LTC sample rate', {'44100':'44.1 kHz','48000':'48 kHz','96000':'96 kHz'},'48000')}</label>
+ ${field('groups','User bits · hex','text','maxlength="8" pattern="[0-9a-fA-F]{8}" value="00000000"')}</div>
  <small id="tc-export-info"></small>
  ${b('tc-render', 'Save LTC WAV', 'Download')}
+ </div>
+ <small id="tc-wire-note"></small>
+ <div id="tc-wire-panel" class="tc-block">
+ <strong>MIDI timecode</strong>
+ ${field('mtc-id','Full Frame device · 127 broadcasts','number','min="0" max="127" step="1" value="127"')}
+ ${check('mtc-groups','Include LTC user bits in MIDI',false)}
+ ${b('tc-mtc','Save MTC track · MIDI','Download')}
+ <small>Uses the export range. Choose a sequencer that passes F7 escapes. Quarter frames reach every device on the chosen port.</small>
+ <strong>ArtTimeCode</strong>
+ <div class="cm-pair">
+ ${field('source','Sender IPv4','text','value="127.0.0.2" maxlength="15"')}
+ ${field('receiver','Player IPv4','text','value="127.0.0.3" maxlength="15"')}</div>
+ ${field('stream','Stream · 0 is master','number','min="0" max="255" step="1" value="0"')}
+ ${b('tc-art','Save player clock · JSON','Download')}
+ <small>Uses the full show origin. The operator kit’s clock_send.py reads this config. Files alone never transmit.</small>
+ </div>
  </div>
  <div class="tc-block"><strong>Handoff</strong>
  ${b('tc-csv', 'Event sheet · CSV', 'FileText')}

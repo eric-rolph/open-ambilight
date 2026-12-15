@@ -40,6 +40,7 @@ export function openLtcPanel(host: Host) {
       <div class="ltc-reader">
         <div class="ltc-top"><span class="ltc-badge" role="status" id="ltc-status">Offline</span><span id="ltc-source"></span></div>
         <div id="ltc-code" aria-label="Last confirmed timecode">--:--:--:--</div>
+        <small id="ltc-groups"></small>
         <div class="ltc-bottom"><span>Show <b id="ltc-time"></b></span><span id="ltc-format"></span></div>
         <div class="ltc-meter" role="meter" aria-label="Audio peak level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="ltc-meter"></i></div>
       </div>
@@ -134,6 +135,7 @@ export function openLtcPanel(host: Host) {
     write('source', 'CH ' + field('channel').value + (status?.channels ? ' / ' + status.channels : ''));
     write('code', status?.code || (rateValue() === '29.97df' ? '--:--:--;--' : '--:--:--:--'));
     write('format', rateName(rateValue()) + ' fps');
+    write('groups', status?.groups ? 'User bits · ' + status.groups : '');
     write('time', clock(status?.position ?? host.position(), true));
     const peak = Math.round(Math.min(1, status?.level ?? 0) * 100);
     el('meter').style.width = peak + '%';

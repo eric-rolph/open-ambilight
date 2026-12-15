@@ -91,6 +91,7 @@ body.tc-open {
     border-top: var(--cm-line);
     padding-top: 14px;
   }
+  & #tc-wire-panel[hidden] { display: none; }
   & #tc-links {
     margin-top: 14px;
     gap: 9px;

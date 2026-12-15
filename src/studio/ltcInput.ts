@@ -219,6 +219,7 @@ export class LtcInput {
     return {
       state,
       code: this.last?.code ?? '',
+      groups: this.last ? this.last.groups ?? '00000000' : '',
       level: silent ? 0 : this.level,
       channels: this.channels,
       position: this.position(duration),
