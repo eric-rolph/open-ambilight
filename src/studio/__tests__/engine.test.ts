@@ -29,6 +29,22 @@ function rig(fixtures: Fixture[], layers: Layer[]) {
   return { engine, render, show, cue };
 }
 
+it('matches scalar blending and fader rounding across large tile and gain changes', () => {
+  const tile = fixture('matrix', 'center', 0.5, 0.5, 0.5, { ledCount: 10000 });
+  const reference = fixture('spot', 'center');
+  const glow = solid('#ffffff', { blend: 'add', level: 0.5 });
+  const { render, show } = rig([tile, reference], [glow, solid('#716386')]);
+  for (const level of [0.5, 0.02, 0.413, 0.5 - Number.EPSILON, 1]) {
+    glow.level = level;
+    for (const gain of [1, 0.913, 0.1, 0.913]) {
+      show.master = gain;
+      const { rgb } = render();
+      const target = rgb.get(reference.id)!;
+      expect(rgb.get(tile.id)!.every((v, i) => v === target[i % 3])).toBe(true);
+    }
+  }
+});
+
 describe('full-resolution spatial output', () => {
   it('maps the true serpentine row boundaries of a 100 × 100 tile, while keeping previews cheap', () => {
     const tile = fixture('matrix', 'center', 0.5, 0.5, 0.5, { width: 0.8, height: 0.8, ledCount: 10000 });

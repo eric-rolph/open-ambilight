@@ -36,6 +36,7 @@ type RenderLayer = Motion & {
   mask?: Set<string>;
   lut: Float32Array;
   overBlack: Uint8Array;
+  additiveExact?: boolean;
   amount: number;
   local: boolean;
 };
@@ -418,6 +419,31 @@ function compositeLayer(out: Uint8Array, row: RenderLayer, maps: Projection) {
   // Decode the mode once per layer. Each LED shares an index for all three
   // channels. Retain the existing quantization between successive layers.
   const mode = layer.blend;
+  // An additive field is shared by thousands of LEDs. Adding its
+  // pre-rounded value to a byte is exact except within an ulp of a half
+  // integer. In that case preserve the original order of operations.
+  if (mode === 'add' && indices.length >= 2048) {
+    if (row.additiveExact === undefined) {
+      row.additiveExact = true;
+      for (let i = 0; i < lut.length; i++) {
+        const x = 255 * (lut[i] * amount);
+        if (!(x >= 0) || Math.abs(x - Math.floor(x) - .5) < 1e-12) {
+          row.additiveExact = false;
+          break;
+        }
+      }
+    }
+    if (row.additiveExact) {
+      const add = row.overBlack;
+      for (let i = 0, j = 0; i < indices.length; i++, j += 3) {
+        const at = indices[i];
+        out[j] = Math.min(255, out[j] + add[at]);
+        out[j + 1] = Math.min(255, out[j + 1] + add[at + 1]);
+        out[j + 2] = Math.min(255, out[j + 2] + add[at + 2]);
+      }
+      return;
+    }
+  }
   const op = mode === 'normal' ? 0 : mode === 'screen' ? 1 : mode === 'add' ? 2 : 3;
   const keep = 1 - amount;
   for (let i = 0, j = 0; i < indices.length; i++, j += 3) {
@@ -482,7 +508,17 @@ function finishGraded(
   }
 }
 
-function finishBase(rgb: Uint8Array, prev: Uint8Array | undefined, mix: number, gain: number) {
+function finishBase(rgb: Uint8Array, prev: Uint8Array | undefined, mix: number, gain: number,
+                    lookup: { gain: number; table: Uint8Array }) {
+  if (!prev && rgb.length >= 6144) {
+    const { table } = lookup;
+    if (gain !== lookup.gain) {
+      for (let i = 0; i < 256; i++) table[i] = Math.round(gain * i);
+      lookup.gain = gain;
+    }
+    for (let j = 0; j < rgb.length; j++) rgb[j] = table[rgb[j]];
+    return;
+  }
   for (let j = 0; j < rgb.length; j++)
     rgb[j] = Math.round(gain * (prev ? prev[j] * (1 - mix) + rgb[j] * mix : rgb[j]));
 }
@@ -545,6 +581,7 @@ export class ShowEngine {
   private readonly fittings = new Map<string, Equipment>();
   private outputDrives = new Map<string, HeadDrive>();
   private temp = new Uint8Array(0);
+  private readonly gainLookup = { gain: NaN, table: new Uint8Array(256) };
   private mixBuffer = new Float64Array(0);
   private stepImage = { bytes: new Float64Array(0) };
   private stacked = new Uint8Array(0);
@@ -953,7 +990,7 @@ export class ShowEngine {
       }
       if (timing || buses) finishMix(rgb, !buses && capture ? capture.bytes : dest, intensity);
       else if (!graded && (prev || intensity !== 1)) {
-        finishBase(rgb, prev ? this.temp : undefined, mix, intensity);
+        finishBase(rgb, prev ? this.temp : undefined, mix, intensity, this.gainLookup);
       }
       const ink = words?.[f.group];
       if (ink) tintLyric(ink, f, rgb, count === 1);
