@@ -5,7 +5,7 @@ import type { ArcEvidence } from './arcMusic';
 import type { LightScope } from './lightDirection';
 import type { Show } from './model';
 import { ensembleTracks, linkPixels, pixelSteps, pixelSurfaces, readPixels, scoredPixels } from './pixelCommands';
-import { directPixels, initialPixels, pixelFields, type PixelField } from './pixelDirection';
+import { directPixels, exactPixels, initialPixels, pixelFields, type PixelField } from './pixelDirection';
 import { paintPixels, patterns, physicalBank, pixelInput, pixelBrush, pixelKind, pixelLabels, pixelOn, pixelRanges,
   pixelTargets, pixelTitle, type PixelLook, type PixelPattern, type PixelTarget } from './pixelLook';
 import { dialog, icon, opts } from './ui';
@@ -58,6 +58,7 @@ export function pixelControls(launcher: boolean) {
       ${launcher ? `<div id="sa-px-ai-controls">
         <label for="sa-px-brief">Direct the pixels</label>
         <textarea id="sa-px-brief" rows="2" maxlength="1600" placeholder="Slow spirals, then open into chevrons on the release"></textarea>
+        <label id="sa-px-exact" hidden><input type="checkbox" id="sa-px-pin" checked><span></span></label>
         <fieldset><legend>Allow AI to change</legend>${pixelFields.map(field =>
           `<label><input type="checkbox" value="${field}" ${field === 'palette' ? '' : 'checked'}>${pixelLabels[field]}</label>`
         ).join('')}</fieldset>
@@ -81,6 +82,16 @@ export function setupPixels(launcher: boolean, host: Host) {
   let copied: PixelLook | undefined;
   let reference = 0;
   const stop = () => task?.abort();
+  const fields = () => Array.from(el('ai-controls').querySelectorAll<HTMLInputElement>('fieldset input:checked'),
+    node => node.value as PixelField);
+  function showExact(count: number) {
+    if (!launcher) return;
+    const exact = exactPixels(brief.value.trim(),count,fields());
+    const label = el('exact');
+    label.hidden = !Object.keys(exact).length;
+    label.querySelector('span')!.textContent = 'Keep exact · ' + ranges.filter(k => exact[k] !== undefined)
+      .map(k => pixelLabels[k]+' '+exact[k]+(k === 'level' || k === 'response' ? '%' : '')).join(' · ');
+  }
   const draw = (canvas: HTMLCanvasElement, brush: ReturnType<typeof pixelBrush>) => {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -116,6 +127,7 @@ export function setupPixels(launcher: boolean, host: Host) {
   };
   function refresh(clearMessage = true) {
     const { show, scope } = host.state();
+    showExact(scope?.ids.length ?? 0);
     const counts = pixelSurfaces(show);
     const kinds = pixelTargets.filter(k => counts[k] && (k === pixelKind(k) ||
       counts[k] !== counts[pixelKind(k)] || chosen === k || show.cues.some(c => pixelOn(c,k))));
@@ -237,7 +249,8 @@ export function setupPixels(launcher: boolean, host: Host) {
     if (!launcher || pending || busy) return status('Finish or preview your other edit first.', true);
     if (!prompt) { brief.focus(); return status('Describe a pixel change first.', true); }
     const aim = selection ?? scope;
-    const fields = Array.from(el('ai-controls').querySelectorAll<HTMLInputElement>('input:checked'), node => node.value as PixelField);
+    showExact(aim.ids.length);
+    const allow = fields(), pin = el<HTMLInputElement>('pin').checked;
     const request = task = new AbortController();
     host.begin(request);
     const button = el('ai');
@@ -250,7 +263,7 @@ export function setupPixels(launcher: boolean, host: Host) {
     }, {once:true});
     try {
       const style = dialog.querySelector<HTMLSelectElement>('#sa-light-style')!.value as ArcStyle;
-      const edits = await directPixels(show, host.meters(), aim.ids, target(), style, prompt, fields, request.signal, status);
+      const edits = await directPixels(show, host.meters(), aim.ids, target(), style, prompt, allow, request.signal, status,pin);
       if (request.signal.aborted || !dialog.open || !box.isConnected) return;
       finished = true;
       request.abort();
@@ -310,11 +323,12 @@ export function setupPixels(launcher: boolean, host: Host) {
   el('forget').onclick = () => { copied = undefined; el('clipboard').hidden = true; status(); };
   if (launcher) {
     el('ai').onclick = () => void ask(brief.value.trim());
-    brief.oninput = stop;
+    const changed = () => { stop(); showExact(host.state().scope?.ids.length ?? 0); };
+    brief.oninput = changed;
     brief.onkeydown = e => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void ask(brief.value.trim()); }
     };
-    el('ai-controls').onchange = stop;
+    el('ai-controls').onchange = changed;
   }
   return {
     refresh,

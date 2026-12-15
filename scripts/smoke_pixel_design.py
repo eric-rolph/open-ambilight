@@ -70,9 +70,14 @@ def rehearse(browser, mode):
         assert all("palette" not in c["allow"] and "level" not in c["allow"] for c in calls)
         assert sum([c["targets"] for c in calls], []) == [n for n in range(1, 33) if n != 7]
         assert "Open water" not in json.dumps(calls)
-        direct("Reverse orbit")
+        direct("Reverse orbit on every cue, speed=92, level=5%")
         expect(message).to_contain_text("31 cues")
         expect(message).to_contain_text("1 locked")
+        expect(q("#sa-px-exact")).to_have_text("Keep exact · Speed 92")
+        expect(q("#sa-px-speed")).to_have_value("92")
+        q("#sa-px-pin").uncheck()
+        q("#sa-px-ai").click()
+        expect(q("#sa-px-speed")).to_have_value("-50")
         saved = lines.input_value()
         assert 1 < len(saved.splitlines()) <= 24 and "orbit" in saved
         direct("delay")
@@ -85,7 +90,7 @@ def rehearse(browser, mode):
             route.abort()
         q("#sa-cancel").click()
         assert not page.evaluate("k=>localStorage.getItem(k)", key)
-        print("Launcher passed with locked cue, two batches, protected fields, rejection and cancellation.")
+        print("Launcher passed with locked cue, two batches, exact values, opt-out, rejection and cancellation.")
     elif mode == "strip":
         expect(q("#sa-px-surface")).to_have_value("strip")
         expect(q("#sa-px-summary")).to_contain_text("120 LEDs")
