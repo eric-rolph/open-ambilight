@@ -16,6 +16,7 @@ import {
   type ZoneKind,
 } from './projection';
 import './projectionPanel.css';
+import { ildByteLimit, readIld, writeIld, type IldFrame } from './ilda';
 
 const tabs = { projectors: 'Projectors', art: 'Artwork', path: 'Animation', zones: 'Review zones' };
 type Tab = keyof typeof tabs;
@@ -55,6 +56,70 @@ export function openProjection(
     raf = 0;
   const view = () => d[tab];
   const isArt = () => tab === 'art';
+  let ild: IldFrame[] = [],
+    frameIndex = 0,
+    strokeIndex = 0,
+    readId = 0;
+  const selectedStroke = () => ild[frameIndex]?.strokes[strokeIndex];
+  function ildPanel() {
+    const frame = ild[frameIndex],
+      stroke = selectedStroke();
+    const tools =
+      '<div class="pj-tools">' +
+      button('ildopen', 'Open ILDA') +
+      button('ildsave', 'Save ILDA') +
+      '<input type="file" id="pj-ildfile" accept=".ild,.ilda" hidden></div>';
+    if (!frame)
+      return (
+        tools +
+        '<p>Offline schematic only · Save one 2D outline in the first selected clip color. Never use for projector playback.</p>'
+      );
+    const note = [
+      frame.flattened ? '3D flattened to XY' : '2D',
+      stroke && stroke.vertices > stroke.art.length
+        ? 'Reduced from ' + stroke.vertices + ' to ' + stroke.art.length + ' nodes'
+        : '',
+      frame.unknownColors ? 'Palette incomplete or missing' : '',
+      frame.isolated ? frame.isolated + ' isolated points omitted' : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    const points = stroke?.art.map((p) => [fmt(p.x * 96 + 2), fmt(p.y * 96 + 2)].join(',')).join(' ');
+    const shape = stroke && stroke.closed ? 'polygon' : 'polyline';
+    return `<label>ILDA frame<select id="pj-ildframe">${options(
+      ild.map(
+        (f, i) =>
+          i +
+          1 +
+          ' · ' +
+          (f.name || 'Untitled') +
+          ' · P' +
+          f.projector +
+          ' · ' +
+          f.strokes.length +
+          ' strokes',
+      ),
+      frameIndex,
+    )}</select></label>
+      <label>Visible stroke<select id="pj-ildstroke" ${stroke ? '' : 'disabled'}>${
+        stroke
+          ? options(
+              frame.strokes.map(
+                (s, i) => i + 1 + ' · ' + s.vertices + ' nodes · ' + (s.closed ? 'Closed' : 'Open'),
+              ),
+              strokeIndex,
+            )
+          : '<option>No continuous outline</option>'
+      }</select></label>
+      <div id="pj-ildpreview">${
+        stroke
+          ? `<svg role="img" aria-label="Selected stroke" width="100%" height="104" viewBox="0 0 100 100">
+          <rect width="100" height="100" rx="3" fill="#090e1b"/><${shape} fill="none" stroke="${stroke.color || '#86f6e4'}" stroke-width="1.6" points="${points}"/></svg>`
+          : ''
+      }
+        <p>${note}. Preview uses the first color when available. Import keeps timeline colors.</p></div>
+      <div class="pj-tools">${button('ilduse', 'Use stroke', undefined, !stroke) + button('ildcancel', 'Cancel import')}</div>`;
+  }
   const overhead = () => plan && !isArt();
   const undoPoint = () => {
     history.push(structuredClone(d));
@@ -139,6 +204,7 @@ export function openProjection(
       `<div class="pj-tools"><strong>${selected} ${n ? index + 1 + ' / ' + n : ''}</strong><span class="pj-spacer"></span>${button('add', '+ Add', undefined, n >= (isProj ? 32 : 24)) + button('delete', 'Remove', undefined, n <= min)}</div>
   ${n ? `<select id="pj-selected" aria-label="${selected}">${options(names, index)}</select>` : ''}
   ${isProj ? presets(['line', 'arc', 'wings']) : isArt() ? presets(['diamond', 'wave', 'star']) : ''}
+  ${isArt() ? ildPanel() : ''}
   ${fields}
   ${isArt() ? `<label><input type="checkbox" id="pj-closed" ${d.closed ? 'checked' : ''}> Join last to first</label>${units('radius', 'Artwork size %', d.radius, 200, 0.01, 0.5)}` : ''}
   ${tab === 'path' ? `<div class="pj-pair">${units('depth', 'Drawing plane · m', d.depth, l, -1) + units('beats', 'Loop · beats', d.beats, 1, 1, 128, 1)}</div><p>Motion eases between points, then loops. Each clip’s speed multiplies the base tempo.</p>` : ''}
@@ -317,6 +383,31 @@ export function openProjection(
     const t = e.target as HTMLInputElement;
     if (t.id === 'pj-time') return;
     error('');
+    if (t.id === 'pj-ildfile') {
+      const f = t.files?.[0];
+      if (!f) return;
+      const token = ++readId;
+      try {
+        if (f.size > ildByteLimit) throw Error('Select an ILDA file up to 4 MB.');
+        const data = await f.arrayBuffer();
+        if (!root.isConnected || token !== readId || !isArt()) return;
+        ild = readIld(data);
+        frameIndex = ild.findIndex((frame) => frame.strokes.length);
+        strokeIndex = 0;
+        render();
+      } catch (err) {
+        if (root.isConnected && token === readId) error(err);
+      }
+      t.value = '';
+      return;
+    }
+    if (t.id === 'pj-ildframe' || t.id === 'pj-ildstroke') {
+      if (t.id === 'pj-ildframe') {
+        frameIndex = Number(t.value);
+        strokeIndex = 0;
+      } else strokeIndex = Number(t.value);
+      return render();
+    }
     if (t.id === 'pj-selected') {
       index = +t.value;
       return render();
@@ -330,6 +421,8 @@ export function openProjection(
         if (!root.isConnected) return;
         const incoming = parsed?.design ?? parsed;
         validateProjection(incoming);
+        ild = [];
+        ++readId;
         undoPoint();
         d = incoming;
         index = 0;
@@ -421,6 +514,28 @@ export function openProjection(
       return;
     }
     if (key === 'import') return $('file').click();
+    if (key === 'ildopen') return $('ildfile').click();
+    if (key === 'ildcancel' || key === 'ilduse') {
+      const stroke = selectedStroke();
+      if (key === 'ilduse' && stroke) {
+        undoPoint();
+        d.art = structuredClone(stroke.art);
+        d.closed = stroke.closed;
+        index = 0;
+      }
+      ild = [];
+      return render();
+    }
+    if (key === 'ildsave') {
+      try {
+        const clip = clips.find((c) => projectionFor(d, c));
+        if (!clip) throw Error('Choose a timeline clip first.');
+        download('Artwork.schematic.ild', writeIld(d.art, d.closed, clip.color), 'application/octet-stream');
+      } catch (err) {
+        error(err);
+      }
+      return;
+    }
     if (key === 'export')
       return download(
         'projection-review.json',
@@ -428,6 +543,8 @@ export function openProjection(
       );
     if (key === 'apply' || key === 'reset') {
       try {
+        if (ild.length && key === 'apply')
+          throw Error('Use a stroke or cancel the ILDA import before applying.');
         if (key === 'apply') {
           validateProjection(d);
           if (!clips.some((c) => projectionFor(d, c))) throw Error('Select a clip in this show.');
@@ -441,6 +558,10 @@ export function openProjection(
     }
     if (key === 'tab' || key === 'review') {
       tab = key === 'review' ? 'zones' : (value as Tab);
+      if (!isArt()) {
+        ild = [];
+        ++readId;
+      }
       index = 0;
       if (tab === 'zones') plan = true;
       if (tab === 'path') plan = false;
