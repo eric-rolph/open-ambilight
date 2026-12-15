@@ -6,6 +6,12 @@ The project format accepts 8,192 fixtures, 250,000 pixels, 512 cues and 24 layer
 
 Run [virtual rig rehearsal](music-and-rehearsal.md) to compare the player with a DMX receiver, exercise the bridge in memory and identify fixture modes that need more work.
 
+## LED wall rehearsal
+
+On 14 December 2026, the [Counterpoint](show-assistant.md#pixel-design) mix ran through the offline player model at 40 Hz for 182.72 seconds. The run exercised 400 fixtures, 58 universes and 32 cues. All 7,309 frames fit the 25 ms computation budget on the test Windows PC. The 99th percentile was 4.49 ms. The simulator found no missing cues, dark-state errors, position errors or decoded mismatches. It deliberately dropped 93 frames to exercise stale data and recovery. In memory, the Art-Net and sACN checks covered 425,488 and 427,054 packets respectively.
+
+Reproduce with `scripts/rehearse_rig.ts` on the exported show and `scripts/check_wire.py` on its capture. The clock and packet transport are simulated. These timings exclude browser graphics, real network delivery, fixture processing and optical response. An M1 frame rate, calibrated wall appearance and live failover still need independent measurement.
+
 ## Working from the same show
 
 Click the project name. **Design**, **Program** and **Live prep** group tools by task. Search spans every group. These views do not change the OS, firewall, device permissions, GPU settings or network adapter.

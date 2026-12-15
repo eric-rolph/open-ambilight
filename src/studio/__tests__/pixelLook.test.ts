@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { EMPTY_AUDIO_ANALYSIS as audio } from '../../driver/audioReactive';
 import { festivalNightfall } from '../../walls/rig';
+import { counterpoint } from '../counterpoint';
 import { ShowEngine } from '../engine';
 import { type Show, validateShow } from '../model';
 import { neutralArc } from '../arcLook';
@@ -11,6 +12,21 @@ import { buildPlan } from '../showPlan';
 import { encodeDmx, buildPatch } from '../patch';
 
 const pos = { cue: 0, layer: 0, fixture: -1 };
+
+it('keeps the optional Counterpoint mix in step with the original Nightfall rig, music and cue ids', () => {
+  const original = festivalNightfall(), mix = validateShow(counterpoint());
+  expect(mix.cues).toHaveLength(32);
+  expect(new Set(mix.cues.map(c => c.pixels?.pattern))).toEqual(new Set(Object.keys(patterns)));
+  expect(mix.cues[21].name).toBe('Hold the breath');
+  expect(mix.cues[22].name).toBe('Firebreak');
+  expect(mix.cues[27].name).toBe('Full spectrum');
+  expect(mix.cues.every(c => c.pixels?.target === 'matrix')).toBe(true);
+  expect(original.cues.every(c => !c.pixels)).toBe(true);
+  expect(mix.cues.map(c => c.time)).toEqual(original.cues.map(c => c.time));
+  expect(mix.cues.map(c => c.id)).toEqual(original.cues.map(c => c.id));
+  expect(mix.beatSha256).toEqual(original.beatSha256);
+  expect(mix.fixtures.map(f => f.id)).toEqual(original.fixtures.map(f => f.id));
+});
 
 function setup(show: Show) {
   const engine = new ShowEngine();

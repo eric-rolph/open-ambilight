@@ -16,6 +16,8 @@
 
 Try [Nightfall](https://eric-rolph.github.io/open-ambilight/) with **Assistant** (Ctrl/Cmd+K). Type “Make the first drop glacier blue with 70% motion” and choose **Preview**. Follow up with “Make it 20% dimmer”. Compare the result with **Original** and edit each step. The local launcher also lets you [choose which controls AI can change](docs/show-assistant.md#direct-the-lights).
 
+Play [Nightfall · Counterpoint](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=counterpoint) for the full song with an editable 8,192-LED wall. In **Assistant → Pixel design**, select a cue and try **Orbit** or **Reverse**. [Direct a wall or strip](docs/show-assistant.md#pixel-design) with the same controls used by the local AI.
+
 ## Workspaces at a Glance
 
 | Workspace | Launch | What It Does |

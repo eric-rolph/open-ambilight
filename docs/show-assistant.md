@@ -23,6 +23,28 @@ The [local launcher](ai-connections.md) adds **Draft with AI** for open-ended li
 
 AI requests use up to 16 unlocked targets per batch. The assistant previews a result only after all batches pass validation. On long drafts, a numbered range may contain a separate look for each cue. For example, `cue 3-5 arc gold | moon | prism` sets three looks in order. Edit each one by hand. A locked cue retains its position in that list. If 24 steps cannot hold the result, use a smaller target or the Song arc editor.
 
+## Pixel design
+
+Open [Nightfall · Counterpoint](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=counterpoint), then **Assistant → Pixel design**. The full song has a fixed 32-cue draft prepared with a local model. It plays without calling a provider. Use the audio menu to compare Nightfall mixes at the current song time. Each mix saves separately.
+
+1. Click cue 22, **Hold the breath**, in the ribbon. The wall is down to 6%. Click cue 23, **Firebreak**, for the release. On a small screen use the cue selector.
+2. In **Pixel design**, choose **Orbit**, change **Detail** and click **Reverse**. The preview changes when you release a slider. **Original** and **Proposed** let you compare the same moment. **Use layers** removes the pixel override. The original layers stay in the project.
+3. Choose a color scheme to give the wall its own palette. **Follow lights** takes the cue palette or its enabled color layers. To design lights and pixels together, enable **Add matching pixels to lighting drafts** before a lighting request. Existing pixel settings are kept. **Match music** deliberately rescores the selected cues using section, motion and phrase shape.
+4. Choose **Apply changes** to make one undoable edit, or save a version before testing another idea. The website also supports direct requests such as `First drop wall orbit ember speed -50` and `Pixels level 40`. On a [120-LED strip](https://eric-rolph.github.io/open-ambilight/?show=strip), try `Pixels ripple prism speed 60`.
+
+In the [local launcher](ai-connections.md), choose the cue range and describe a change in **Direct the pixels**. For example, ask for “Hold slow ripples through the breakdown. Tighten the blades during the build and open the last hit into a spiral.” Uncheck controls to protect them. Color is protected by default. The model receives your brief, surface type, timing, section, numeric musical features and current settings through your chosen provider. This feature sends no audio. Locked cues are skipped. A cancelled or rejected batch leaves the previous draft intact.
+
+| Editable step | Result |
+| --- | --- |
+| `cue 7 pixels matrix orbit ember level 72 speed -50 detail 4 response 40` | Set a reverse spiral on the matrix. |
+| `cue 7-10 pixels level 48` | Change intensity only on programmed cues. Unprogrammed cues start from the default matrix settings. |
+| `cue 1-4 pixels link strip` | Add a musical pattern to cues without a pixel look. |
+| `cue 7 pixels clear` | Remove the override. |
+
+Each cue has one pixel surface, either the assembled matrix or the strips. Speed ranges from −200 to 200. At 100 a cycle lasts four beats. At zero the spatial phase holds, and music response can still animate it. Set response to zero for a still frame. Detail runs from 1 to 8. Level and music response run from 0 to 100%.
+
+The pattern replaces the selected surface's base RGB before fades, gains, master and blackout. Programmed matrix cues take priority over the Nightfall demo wall. [Wall Studio](wall-studio.md) video edits remain separate. A pattern is a light cue at the rig's LED resolution. It does not export an HD media file.
+
 ## Compare versions at the same beat
 
 1. In Nightfall, preview `Make the first drop glacier blue with 70% motion`. Open **Versions** under the stage, name the look **Ice strike** and choose **Save version**.

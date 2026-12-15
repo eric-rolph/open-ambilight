@@ -8,6 +8,7 @@ import { modes, remember, statistics, defaults } from './quality';
 export class PreviewPanel {
   hasWall = () => false;
   canEditWall = () => false;
+  pixelCues = () => 0;
   wallEdit?: Score;
   private editRevision = 0;
   private editTitle = '';
@@ -126,7 +127,8 @@ export class PreviewPanel {
       }
       ${
         this.canEditWall()
-          ? `<div class="wall-edits" role="group" aria-label="Nightfall wall edit">
+          ? `${this.pixelCues() ? '<small>Programmed matrix cues take priority over video edits. Choose Assistant → Pixel design → Use layers to restore the video on selected cues.</small>' : ''}
+        <div class="wall-edits" role="group" aria-label="Nightfall wall edit">
         <button class="box" id="wall-clear" type="button" aria-pressed="${!this.wallEdit}">Patterns</button>
         <button class="box" id="wall-scenic" type="button" aria-pressed="${!!this.wallEdit && this.editTitle === 'Scenery'}">Scenery</button>
         <button class="box" id="wall-club" type="button" aria-pressed="${!!this.wallEdit && this.editTitle === 'Club'}">Club cut</button>

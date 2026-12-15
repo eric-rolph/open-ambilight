@@ -1,6 +1,9 @@
 # Wall Studio · From a stage drawing to a performed show
 
 **Design and validation plan · 13 December 2026**
+
+For editable output to patched LEDs, use [Studio → Assistant → Pixel design](show-assistant.md#pixel-design). [Nightfall · Counterpoint](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=counterpoint) maps a local AI draft to 128 tiles. These cues override demo video for the selected passage. **Use layers** restores the prior rendering. Wall Studio edits remain a separate video rehearsal.
+
 [Open the Nightfall experiment](https://eric-rolph.github.io/open-ambilight/walls.html) · [Existing Red Rocks studies](red-rocks.md) · [Edit the rig](stage-geometry.md) · [Release limits](production-readiness.md)
 
 **The first design test** is a wide shot from halfway up the hill. During the first half minute, see the rocks through a thin band of amber light. Let the image expand just before the kick and open into a deep blue space on the hit. On the second drop, change the apparent scale and direction. In the break, bring the performer and skyline back. Now pause, turn off every emitter and orbit. Can you still tell what made each part of that image, where it was mounted and which cue controlled it?

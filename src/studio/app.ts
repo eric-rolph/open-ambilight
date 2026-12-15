@@ -174,6 +174,7 @@ import { arrangeToMusic } from './phrases';
 import { type Launch, launchDelay, CueMonitor } from './desk';
 import * as menus from './menus';
 import { festivalNightfall } from '../walls/rig';
+import { counterpoint } from './counterpoint';
 import { DemoWall, demoTrack } from '../walls/demo';
 
 const root = byId('studio');
@@ -273,7 +274,7 @@ const example = isStudy(exampleType) || festival || exampleType === 'strip' || e
 const autoBenchmark = festival && !concertExample && options.get('bench') === '1';
 // Give the new arrangement its own save. The original link in the menu
 // still opens any edits made under the former Nightfall storage key.
-const mix = nightfallExample && ['concert', 'base', 'stems'].includes(options.get('mix') ?? '')
+const mix = nightfallExample && ['concert', 'base', 'stems', 'counterpoint'].includes(options.get('mix') ?? '')
   ? options.get('mix') : undefined;
 const saveName = nightfallExample ? 'nightfall-extended' + (mix ? '-' + mix : '')
   : originalExample ? 'nightfall' : exampleType;
@@ -313,6 +314,7 @@ function boot(study = false) {
     toast('The previous show could not be loaded. Starting in preview.', 6000);
   }
   if (concertExample) return whoElseShow();
+  if (mix === 'counterpoint') return counterpoint();
   if (nightfallExample) return nightfallRecordingShow(
     'amphitheatre', mix === 'base' ? 'off' : 'concert', !mix || mix === 'stems',
   );
@@ -439,6 +441,8 @@ const history = new History(boot(), projectKey);
 let s = history.show;
 graphics.hasWall = () => !!(nightfallExample || originalExample || concertExample || home) && !!demoTrack(s);
 graphics.canEditWall = () => graphics.hasWall() && demoTrack(s) === 'recording';
+graphics.pixelCues = () => s.cues.filter(c => c.pixels?.target === 'matrix').length;
+const festivalDemo = () => (home && !home.saved) || mix === 'counterpoint';
 const nightfallCamera = cameraTrack(recordingLength, nightfallShots);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const cameraAvailable = () => graphics.canEditWall() && s.fixtures.length === 400 &&
@@ -457,14 +461,14 @@ function attachNightfall(playing: boolean) {
     : recordingGrid;
   const deck = audio;
   void deck.startRecording({
-    url: recordingUrl, title: 'Nightfall', duration: recordingLength,
+    url: recordingUrl, title: mix === 'counterpoint' ? 'Nightfall · Counterpoint' : 'Nightfall', duration: recordingLength,
     ...grid, sha256: recordingHash,
     playing, peaks: recordingPeaks(), analysis: recordingAnalysis,
   }).then(ready => {
     if (audio !== deck || audio.recordingHash !== recordingHash) return;
     dirty = true;
     if (!ready) transport();
-    else if (home && !home.saved && audio.muted) stageViews();
+    else if (festivalDemo() && audio.muted) stageViews();
   });
 }
 if (s.fixtures.length === 1 && s.fixtures[0].kind === 'strip' && s.fixtures[0].ledCount === 120)
@@ -775,7 +779,7 @@ function header() {
   lockRig();
 }
 function offerFullSong() {
-  return home && !home.saved && cameraAvailable() && scene.view === 'stage' &&
+  return festivalDemo() && cameraAvailable() && scene.view === 'stage' &&
     audio.muted && audio.fileBuffer && !run && !stack && !chase && !msc &&
     !locked() && !playbacks.running && !blackout && !selected;
 }
@@ -3421,7 +3425,7 @@ async function act(action: string) {
       if (chase || msc) throw Error('Stop external sync before opening a demo.');
       if (!history.saved && !confirm('Changes could not be saved locally. Open a demo and leave this show?'))
         return;
-      if (v === 'concert' || v === 'base' || v === 'stems') {
+      if (v === 'concert' || v === 'base' || v === 'stems' || v === 'counterpoint') {
         const at = audio.recordingHash === recordingHash ? audio.time : 0;
         audio.pause();
         return location.assign('./?show=nightfall&mix=' + v + '&at=' + at.toFixed(3));
@@ -3471,7 +3475,7 @@ async function act(action: string) {
       return;
     case 'muteAudio':
       audio.setMuted(!audio.muted);
-      if (home) stageViews();
+      if (home || mix === 'counterpoint') stageViews();
       transport();
       return;
     case 'loop':
@@ -4614,8 +4618,8 @@ if (concertExample) {
 }
 refreshPatch();
 if (example || audio.recordingHash) {
-  if (home && cameraAvailable()) Object.assign(scene, cameraAngles[0]);
-  if (isStudy(exampleType) || festival) {
+  if ((home || mix === 'counterpoint') && cameraAvailable()) Object.assign(scene, cameraAngles[0]);
+  else if (isStudy(exampleType) || festival) {
     const { yaw, elevation, zoom } = cameraAngles[concertExample || nightfallExample ? 6 : exampleType === 'waves' ? 0 : 5];
     Object.assign(scene, { yaw, elevation, zoom });
   }
@@ -4721,7 +4725,7 @@ else if (arcExample && !autoBenchmark) {
 } else if (deskExample) switchMode('live');
 else render();
 if ((nightfallExample || originalExample || (home && audio.recordingHash)) && !autoBenchmark)
-  toast(home && !home.saved && cameraAvailable()
+  toast(festivalDemo() && cameraAvailable()
     ? 'Flashing lights · Play from start for the full song, or use the speaker to join now.'
     : 'Flashing lights · Use the speaker button to hear Nightfall. GPU settings control wall flashes.', 6000);
 if (autoBenchmark) graphics.start(audio.playing);
