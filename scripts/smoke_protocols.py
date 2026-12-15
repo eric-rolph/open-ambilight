@@ -147,6 +147,15 @@ def inspect(p):
     expect(result).to_contain_text("0 of 400 matching span records")
     expect(result).to_contain_text("No physical verification")
     expect(result).to_contain_text("400 flagged overall")
+    with p.expect_file_chooser() as match:
+        q("#cv-match").click()
+    match.value.set_files(payload(report))
+    expect(result).to_contain_text("RDM comparison")
+    expect(result).to_contain_text("Simulation")
+    with p.expect_download() as review:
+        q("#cv-dump").click()
+    saved = json.loads(review.value.path().read_bytes())
+    assert saved["simulated"] and len(saved["lines"]) == 400
     for width in [360, 740, 1440]:
         p.set_viewport_size({"width": width, "height": 900})
         assert q("#cv-content").evaluate("e=>e.scrollWidth<=e.clientWidth+1"), width

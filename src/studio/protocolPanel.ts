@@ -131,7 +131,7 @@ export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
   el('practice').onclick=()=>{
     void inspect(new File([JSON.stringify(practiceInventory)],'practice.json'),false,false,true);
   };
-  async function inspect(file:File,desk:boolean,sheet:boolean,practice=false) {
+  async function inspect(file:File,desk:boolean,sheet:boolean,practice=false,discovery?: File) {
     const current = ++generation;
     try {
       const mvr = !sheet && !desk && /\.mvr$/i.test(file.name);
@@ -141,7 +141,8 @@ export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
       const inventory = !sheet && !desk && !mvr ? await file.text() : undefined;
       const data = desk ? JSON.parse(await file.text()) : undefined;
       const saved = data?.schema === sessionFormat ? reviewSession(show, data) : undefined;
-      const report = sheet ? reviewQualification(show,await file.text(),plan) : desk
+      if(discovery && discovery.size>8*1024*1024) throw Error('Choose a discovery report up to 8 MiB.');
+      const report = sheet ? reviewQualification(show,await file.text(),plan,await discovery?.text()) : desk
         ? saved
           ? { ...saved, summary: 'Saved snapshot · ' + saved.summary }
           : consoleSnapshot(show, data?.osc?.desks)
@@ -176,6 +177,18 @@ export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
       }
       filter.oninput = render;
       render();
+      if (sheet) {
+        const actions = output.querySelector('.cv-actions')!;
+        actions.insertAdjacentHTML('beforeend',action('match','Compare RDM inventory') +
+          '<input id="cv-match-file" type="file" hidden accept=".json">');
+        const selection=el('match-file');
+        el('match').onclick=()=>selection.click();
+        selection.onchange=()=>{
+          const report = selection.files?.[0];
+          selection.value='';
+          if(report) void inspect(file,false,true,false,report);
+        };
+      }
       if (inventory) mountRdmDraft(output, JSON.parse(inventory), docs);
       if(practice) {
         const draft=output.querySelector<HTMLDetailsElement>('.rdm-draft');

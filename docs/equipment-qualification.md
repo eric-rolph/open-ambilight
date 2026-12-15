@@ -24,3 +24,14 @@ Choose **Review completed CSV** beside the export. Use the original column order
 The comparison flags missing and duplicate spans, stale assignments, absent routes, incomplete fields, invalid timestamps and non-passing dispositions. A filled record cannot establish whether free-text observations are accurate, identify actual hardware or authenticate the operator. Verify the original evidence independently. The searchable local review omits the observation text and evidence references. Exported summaries can still identify fixtures and locations.
 
 Only patched lighting units appear. Simulated effects, laser and pyrotechnic systems are outside the worksheet’s scope. The export confers no equipment qualification or clearance for live use.
+
+## Compare the worksheet against discovery
+
+After **Review completed CSV**, choose **Compare RDM inventory** and open a [discovery report](rig-discovery.md) from the same setup. The additional check reads local files. It does not query or modify equipment. Simulated inventories remain marked in the review and export.
+
+- Enter a static responder UID in **Serial or UID**, with or without a colon. For example, `7FF0:00000001`. A UID reused across different Studio fixtures flags every affected row. A serial number alone cannot match a UID.
+- Use the reported firmware label or decimal software version ID for **Observed firmware** and the active personality label or decimal personality number for **Observed mode**. Studio compares these to the discovery report. Check the Studio mode against the actual manufacturer's chart separately.
+- A matching ArtRdm record requires an unambiguous UID, conventional lighting category, single span, matching address and footprint, gateway and port, and manufacturer and model names. Renamed models need manual review. Matching one reported route cannot verify other destinations or mirrors.
+- RDMnet physical endpoint records can confirm discrepancies in slot and identity data. Routing stays open for manual review because a broker address does not identify the lighting receiver. Multiple sightings, missing fields, overlaps and unsupported cases remain flagged.
+
+Use **Inspect inventory** separately for device warnings. A snapshot has no freshness or authenticity guarantee. The summary omits UIDs and raw evidence references. No comparison enables output.

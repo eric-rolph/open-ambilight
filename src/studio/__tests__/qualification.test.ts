@@ -3,6 +3,7 @@ import { productionNightfall } from '../nightfallRig';
 import { createShow } from '../presets';
 import type { RoutePlan } from '../dmxRoutes';
 import { qualificationSheet, reviewQualification } from '../qualification';
+import practice from '../practiceInventory.json';
 
 const plan: RoutePlan = {
   version: 2,
@@ -123,6 +124,39 @@ it('prepares all 400 tour fixtures with routed spans and only applicable verific
     Framing: 'N/A',
   });
   expect(rows[320]).toMatchObject({ Manufacturer: 'GLP', Tilt: '', Pan: 'N/A', 'Cell order': '' });
+});
+
+it('compares UID, firmware, personality and routed inventory without claiming physical evidence',()=>{
+  const s=productionNightfall(false,'redrocks');
+  s.fixtures=s.fixtures.slice(0,2);
+  const csv=qualificationSheet(s,plan);
+  const [header]=csv.split('\r\n');
+  const rows=records(csv);
+  const first=Object.keys(rows[0]).indexOf('Serial or UID');
+  const filled=rows.map((r,i)=>({
+    ...Object.fromEntries(Object.entries(r).map(([k,v],n)=>[k,n<first?v:v||'Checked'])),
+    'Serial or UID':i?'7FF000000002':'7ff0:00000001','Observed mode':'2','Observed firmware':'1',
+    Disposition:'Pass','UTC date and time':'2026-12-15T16:45:12Z',
+  }));
+  const make=()=>[header,...filled.map(r=>Object.values(r).map(v=>'"'+v.replaceAll('"','""')+'"').join(','))].join('\r\n');
+  const fixtures=practice.fixtures.map((x,i)=>({...x,manufacturer:'Ayrton',model:'Rivale Profile',
+    ip:'192.0.2.25',universe:0,footprint:65,startAddress:i?66:1}));
+  const compare=(list=fixtures)=>reviewQualification(s,make(),plan,JSON.stringify({...practice,fixtures:list}));
+  const report=compare();
+  expect(report.simulated).toBe(true);
+  expect(report.summary).toContain('2 of 2');
+  expect(JSON.stringify(report)).not.toContain('7ff0');
+  for (const [change,reason] of [
+    [{ip:'192.0.2.26'},'Gateway'],[{universe:1},'Gateway'],[{personality:1},'Personality'],
+    [{startAddress:2},'conflict'],[{footprint:60},'footprint'],[{model:'Other'},'manufacturer'],
+    [{softwareVersionId:5},'Firmware'],[{productCategory:0},'Incomplete'],
+  ] as const) expect(compare([{...fixtures[0],...change},fixtures[1]]).lines[0].detail).toContain(reason);
+  expect(compare([...fixtures,fixtures[0]]).lines[0].detail).toContain('Ambiguous');
+  expect(compare([]).lines[0].detail).toContain('absent');
+  filled[1]['Serial or UID']='7FF000000001';
+  expect(reviewQualification(s,make(),plan).lines.every(r=>r.detail.includes('multiple fixtures'))).toBe(true);
+  filled[0]['Serial or UID']='7FF000000005';
+  expect(compare().lines.some(r=>r.detail.includes('footprint'))).toBe(true);
 });
 
 it('lists only occupied slots of split strips and distinguishes absent routes from uncovered addresses', () => {

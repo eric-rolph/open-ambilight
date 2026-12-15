@@ -3,6 +3,8 @@ import type { Show } from './model';
 import { buildPatch, type PatchRow } from './patch';
 import { type RoutePlan, multicastAddress, syncBroadcast, validateRoutePlan } from './dmxRoutes';
 import { isFrameRole } from './gdtfFrame';
+import { inspectInventory } from './protocolCheck';
+import type { Discovery } from './rdmDraft';
 
 const header = [
   'Project',
@@ -236,18 +238,106 @@ function utcStamp(value: string) {
   return Number.isFinite(stamp.getTime()) && stamp.toISOString().slice(0, 19) === value.slice(0, 19);
 }
 
+function fixtureUid(value: unknown) {
+  if (typeof value !== 'string' || !/^[0-7][0-9a-f]{3}:?[0-9a-f]{8}$/i.test(value.trim())) return '';
+  const id = value.trim().replace(':','').toUpperCase();
+  return id.startsWith('0000') || id.endsWith('FFFFFFFF') ? '' : id;
+}
+
+type Part = Discovery['fixtures'][number] & {
+  personalityCount?:number; personalitySlots?:number; personalityLabel?:string; softwareLabel?:string;
+  manufacturer?:string; model?:string;
+};
+
+// Compare direct ArtRdm routes exactly. A broker's IP is not the lighting
+// receiver. Physical RPT outputs can corroborate a UID and footprint only.
+function inventoryIndex(show: Show, plan: RoutePlan | undefined, raw: string) {
+  const inspected = inspectInventory(show,raw,plan);
+  const data: Discovery = JSON.parse(raw);
+  if (data.schema !== 'open-ambilight/discovery-1') throw Error('Choose a lighting discovery report.');
+  type Reading = { device: Partial<Part>; direct: boolean; overlap: boolean };
+  const byId = new Map<string, Reading[]>();
+  const ports = new Map<string, Reading[]>();
+  function add(device:Partial<Part>,port:string,direct:boolean) {
+    const id=fixtureUid(device.uid);
+    const entry={device,direct,overlap:false};
+    if (id) {
+      if (!byId.has(id)) byId.set(id,[]);
+      byId.get(id)!.push(entry);
+    }
+    if (!ports.has(port)) ports.set(port,[]);
+    ports.get(port)!.push(entry);
+  }
+  for (const d of data.fixtures) add(d,d.ip+'/'+d.universe,true);
+  for (const broker of data.brokers ?? []) for (const client of broker.clients ?? [])
+    for (const port of client.endpoints ?? []) if (client.role==='device' && port.type==='physical')
+      for (const d of port.responders ?? []) add(d,'rpt/'+client.cid+'/'+port.number,false);
+  for (const entries of ports.values()) {
+    const occupied: Reading[] = [];
+    for (const r of entries) {
+      const {startAddress:a,footprint:n}=r.device;
+      if (!a || !n || !Number.isInteger(a) || !Number.isInteger(n) || a<1 || n<1 || a+n>513) continue;
+      for (let i=a; i<a+n;i++) {
+        if (occupied[i]) r.overlap = occupied[i].overlap = true;
+        occupied[i]=r;
+      }
+    }
+  }
+  const records = buildPatch(show.fixtures).rows;
+  const same = (a:unknown,b:unknown) => typeof a==='string' && typeof b==='string' &&
+    !!a.trim() && a.trim().toLowerCase()===b.trim().toLowerCase();
+  function verify(base:string[], row:string[]) {
+    const uid=fixtureUid(row[column('Serial or UID')]);
+    if (!uid) return 'Use a static RDM UID for inventory comparison';
+    const readings=byId.get(uid);
+    if (!readings) return 'UID absent from discovery';
+    if (readings.length!==1) return 'Ambiguous UID in discovery';
+    const {device:d,direct,overlap}=readings[0];
+    if(overlap) return 'Address conflict in discovery';
+    const patch=records[Number(base[1])-1];
+    if (patch.spans.length!==1) return 'Verify multi-universe fixture manually';
+    const span=patch.spans[0];
+    if (d.startAddress!==span.channel || d.footprint!==patch.channels ||
+        (d.personalitySlots!=null && d.personalitySlots!==patch.channels)) return 'Start or footprint differs';
+    const within=(v:unknown,min:number,max:number)=> typeof v==='number' && Number.isInteger(v) && v>=min && v<=max;
+    if (d.subDevices!==0 || !within(d.modelId,0,65535) || !within(d.softwareVersionId,0,0xffffffff) ||
+        !within(d.personality,1,255) || !within(d.personalityCount,d.personality!,255) ||
+        ![0x100,0x101,0x102,0x103,0x1ff].includes(d.productCategory ?? -1))
+      return 'Incomplete root-device evidence';
+    const firmware=row[column('Observed firmware')];
+    const mode=row[column('Observed mode')];
+    if (!same(firmware,d.softwareLabel) && !same(firmware,String(d.softwareVersionId))) return 'Firmware differs';
+    if (!same(mode,d.personalityLabel) && !same(mode,String(d.personality))) return 'Personality differs';
+    if (!direct) return 'RPT identity and slot data agree · Verify endpoint routing separately';
+    const route=plan?.routes.some(r=>r.protocol==='artnet' && r.ip===d.ip && r.first<=span.universe &&
+      r.last>=span.universe && r.start+span.universe-r.first===d.universe);
+    if (!route) return 'Gateway or Art-Net port differs';
+    if (!patch.custom || !same(d.manufacturer,patch.custom.mode.manufacturer) ||
+        !same(d.model,patch.custom.mode.name)) return 'Verify manufacturer and model';
+    return '';
+  }
+  return {simulate:data.simulated,verify, warnings:inspected.lines.filter(r=>r.issue).length};
+}
+
 /** Compare records only. No fixture, output or permission state is modified.
  * Evidence contents stay with the original CSV and out of exported summaries. */
-export function reviewQualification(show: Show, text: string, plan?: RoutePlan) {
+export function reviewQualification(show: Show, text: string, plan?: RoutePlan, inventory?:string) {
   const rows = sheetRows(text);
   const expected = sheetRows(qualificationSheet(show, plan));
+  const evidence = inventory===undefined ? undefined : inventoryIndex(show,plan,inventory);
   const key = (row: string[]) => JSON.stringify([row[column('Fixture ID')], row[column('Span')]]);
   const incoming = new Map<string, string[]>();
   const duplicates = new Set<string>();
+  const assigned = new Map<string,Set<string>>();
   for (const row of rows) {
     const id = key(row);
     if (incoming.has(id)) duplicates.add(id);
     else incoming.set(id, row);
+    const uid = fixtureUid(row[firstCheck]);
+    if (uid) {
+      if (!assigned.has(uid)) assigned.set(uid,new Set());
+      assigned.get(uid)!.add(row[column('Fixture ID')]);
+    }
   }
   const lines: { label: string; detail: string; issue: boolean }[] = [];
   let recorded = 0;
@@ -273,6 +363,7 @@ export function reviewQualification(show: Show, text: string, plan?: RoutePlan) 
         /^(?:fail(?:ed|ure)?|hold|rejected|mismatch|fault|error)\b/i.test(row[j + firstCheck].trim()),
       );
       if (changed.length) detail = 'Assignment changed · ' + changed.join(', ');
+      else if ((assigned.get(fixtureUid(row[firstCheck]))?.size ?? 0)>1) detail = 'UID assigned to multiple fixtures';
       else if (mismatch) detail = 'Applicability changed · Keep original N/A fields';
       else if (failed) detail = 'Adverse observation or disposition';
       else if (missing.length) detail = 'Missing · ' + missing.join(', ');
@@ -281,11 +372,13 @@ export function reviewQualification(show: Show, text: string, plan?: RoutePlan) 
       else if (!/^pass$/i.test(disposition)) detail = 'Disposition needs review';
       else if (['Unrouted', 'No route plan'].includes(base[column('Destinations')]))
         detail = 'No reviewed output route for this span';
+      else if (evidence) detail=evidence.verify(base,row);
     }
     if (!detail) recorded++;
     lines.push({
       label,
-      detail: detail || 'Record present · Verify evidence independently',
+      detail: detail || (evidence ? 'Record and ArtRdm snapshot agree · Verify evidence independently' :
+        'Record present · Verify evidence independently'),
       issue: !!detail,
     });
   }
@@ -297,12 +390,13 @@ export function reviewQualification(show: Show, text: string, plan?: RoutePlan) 
     });
   lines.sort((a, b) => Number(b.issue) - Number(a.issue));
   return {
-    simulated: false,
+    simulated: evidence?.simulate ?? false,
     summary:
       recorded +
       ' of ' +
       expected.length +
-      ' matching span records · Documentation only · No physical verification',
+      ' matching span records' + (evidence ? ' · RDM comparison · ' + evidence.warnings +
+        ' inventory flags to review separately' : '') + ' · Documentation only · No physical verification',
     lines,
   };
 }
