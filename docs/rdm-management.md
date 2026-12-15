@@ -49,3 +49,37 @@ It repeats the checks, compares their digest against the confirmation, then issu
 The tests use independent request vectors, a stateful fake responder and a UDP exchange restricted to IPv4 loopback. They cover both allowed parameters, changed inventory, duplicate identities, partial responses, malformed checksums, fixture replacement, asynchronous failures, overlap, readback mismatch and lost acknowledgments. No commercial gateway or fixture was used. There is no bulk SET, generic PID access, automatic addressing, personality change, identify, reset, firmware update, or direct serial support.
 
 The wire format follows the [Art-Net 4 ArtRdm packet](https://art-net.org.uk/downloads/art-net.pdf#page=103) and [device table](https://art-net.org.uk/downloads/art-net.pdf#page=96). See [ETC’s RDM constants](https://github.com/ETCLabs/RDM/blob/main/include/rdm/defs.h) and [message offsets](https://github.com/ETCLabs/RDM/blob/main/include/rdm/message.h).
+
+## RDMnet physical endpoint labels
+
+The [RDMnet tool](../scripts/rdmnet_manage.py) supports a narrower operation over E1.33 v1. It can rename one conventional downstream lighting fixture on a physical endpoint. It cannot modify a broker, gateway, endpoint, virtual responder, universe mapping or DMX address. Treat the endpoint number and its downstream slots as separate from Studio universe numbers. Keep the isolated bench and manual equipment checks described above. RPT does not establish that the physical output is idle.
+
+Practice with the current sample inventory. No network connection is made.
+
+```powershell
+python scripts/rdmnet_manage.py draft practice.json --device-cid 00112233445546778899AABBCCDDEEF1 --endpoint 5 --uid 7FF0:00000005 --label "Front wash" --output practice-label.json
+python scripts/rdmnet_manage.py review practice-label.json
+python -m unittest discover -s tests -p test_rdmnet_manage.py -v
+```
+
+For an approved isolated lighting bench, first collect a [direct clients inventory](rig-discovery.md#inspect-one-rpt-device). Use a unique assigned static controller UID and persistent controller CID. Identify one gateway by its RPT device UID and CID, one physical endpoint by number, and one complete responder by UID. Select the exact broker IPv4 address, TCP port and scope independently. The connection is unauthenticated. The commands below expect operator-supplied values for those variables, including the controller, gateway and responder identities.
+
+```powershell
+$Link = @('--interface', $Interface, '--node', $Broker, '--port', $Port, '--scope', $Scope, '--cid', $ControllerCid, '--controller-uid', $ControllerUid)
+python scripts/rig_discovery.py clients @Link --device-uid $DeviceUid --endpoint-limit 4 --responder-limit 8 --output clients.json
+python scripts/rdmnet_manage.py draft clients.json --device-cid $DeviceCid --endpoint $Endpoint --uid $FixtureUid --label "Front wash" --output name.json
+python scripts/rdmnet_manage.py review name.json
+python scripts/rdmnet_manage.py check name.json @Link
+```
+
+The live check reconnects and checks the broker CID and UID, gateway CID and UID, binding CID, physical endpoint, endpoint and responder change counters, full returned membership for the selected endpoint, fixture identity and current label. A changed UID, even a dynamic assignment for the same CID, needs fresh discovery. A simulated draft cannot make a connection.
+
+After manual approval of the displayed values, set $Confirmation from the current check. The same five-minute confirmation window, single SET attempt, immediate readback, exit statuses and post-change inspection apply.
+
+```powershell
+python scripts/rdmnet_manage.py apply name.json @Link --confirm $Confirmation
+```
+
+Each session has a 12-second budget after TCP connect. The tool supports the same full-header RPT lists as discovery. It rejects redirects, missing membership and unsupported packet forms. The response decoder checks the exact command echo and sequence, source device CID and UID, endpoint, checksum and class. For a successful SET, it expects the [controller-wide notification](https://github.com/ETCLabs/RDMnet/blob/c59acb37b0248aa802c55d2dff522c47179f90df/src/rdmnet/core/client.c#L1568-L1582) and [embedded broadcast response](https://github.com/ETCLabs/RDMnet/blob/c59acb37b0248aa802c55d2dff522c47179f90df/src/rdmnet/core/client.c#L2453-L2468). This reply is visible to other controllers. All outgoing commands address only the selected recipient.
+
+An independent TCP loopback simulator exercised the controller connection, client list, physical endpoint and responder queries, label acknowledgment, readback and disconnect. No live ETC device, third-party RPT gateway or physical wiring was involved.

@@ -13,6 +13,7 @@ import socket
 import struct
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 ART = b"Art-Net\0"
@@ -713,11 +714,15 @@ def rpt_request(cid, uid, device, endpoint, seq, cmd):
     return ACN + struct.pack(">I", len(root)) + root
 
 
-def rpt_response(data, broker_cid, device_cid, device, endpoint, seq, cmd):
+def rpt_payload(data, broker_cid, device_cid, device, endpoint, seq, cmd):
+    """Validate an RPT notification against its original command before decoding the PID."""
     if data[3:7] != b"\0\0\0\x05" or len(data) < 56:
         raise ValueError("Invalid RPT root or header.")
     vector, source, src_end, dest, dst_end, tx, reserved = struct.unpack_from(">I6sH6sHIB", data, 26)
-    if (source, src_end, dest, dst_end, tx) != (device, endpoint, cmd[9:15], 0, seq):
+    # A SET ACK is addressed to all controllers. Its embedded RDM response
+    # has the all-devices destination. The echoed command must still be ours.
+    set_ack = cmd[20] == 0x30 and dest == b"\xff\xfc" + b"\xff" * 4
+    if (source, src_end, dst_end, tx) != (device, endpoint, 0, seq) or (dest != cmd[9:15] and not set_ack):
         return None  # Unsolicited update, other endpoint or stale transaction.
     if reserved or int.from_bytes(data[51:54], "big") != 0xF00000 | (len(data) - 51):
         raise ValueError("Invalid RPT payload length or reserved field.")
@@ -742,10 +747,28 @@ def rpt_response(data, broker_cid, device_cid, device, endpoint, seq, cmd):
             raise ValueError("Invalid RPT command length.")
         msg = data[offset + 3 : offset + size]
         offset += size
-        if not matches(msg, dest, cmd[3:9], cmd[15], pid):
+        if cmd[20] == 0x30:
+            rdm_dest = b"\xff" * 6 if set_ack else cmd[9:15]
+            if (
+                msg[3:9] != rdm_dest
+                or msg[9:15] != cmd[3:9]
+                or msg[15] != cmd[15]
+                or msg[18:23] != b"\0\0\x31" + cmd[21:23]
+                or offset != len(data)
+                or (msg[16] == 0) != set_ack
+            ):
+                raise ValueError("Mismatched RPT SET response.")
+        elif not matches(msg, dest, cmd[3:9], cmd[15], pid):
             raise ValueError("Mismatched RPT response.")
         payload.extend(response_data(msg, more=offset < len(data)))
-    return decode_get(pid, cmd[24:-2], bytes(payload))
+    return bytes(payload)
+
+
+def rpt_response(data, broker_cid, device_cid, device, endpoint, seq, cmd):
+    payload = rpt_payload(data, broker_cid, device_cid, device, endpoint, seq, cmd)
+    if payload is None:
+        return None
+    return decode_get(int.from_bytes(cmd[21:23], "big"), cmd[24:-2], payload)
 
 
 def inspect_device(sock, end, cid, uid, broker, row, args, result):
@@ -814,7 +837,8 @@ def inspect_device(sock, end, cid, uid, broker, row, args, result):
         warn(result, "RPT inventory incomplete. " + str(exc))
 
 
-def read_clients(local, node, port, scope, cid, uid, *, args=None, result=None):
+@contextmanager
+def broker_session(local, node, port, scope, cid, uid, *, result=None, timeout=6):
     if not 1 <= port <= 65535:
         raise ValueError("Specify the broker TCP port.")
     connect = client_connect(cid, uid, scope)
@@ -822,7 +846,7 @@ def read_clients(local, node, port, scope, cid, uid, *, args=None, result=None):
         sock.bind((str(local.ip), 0))
         sock.settimeout(3)
         sock.connect((node, port))
-        end = time.monotonic() + 6
+        end = time.monotonic() + timeout
         sock.sendall(connect)
         sender, reply = receive_broker(sock, end, 2)
         if len(reply) != 16:
@@ -847,18 +871,7 @@ def read_clients(local, node, port, scope, cid, uid, *, args=None, result=None):
                 "uid": uid_text(broker_uid),
                 "clients": client_list(payload, cid),
             }
-            if args and args.device_uid:
-                target = uid_text(parse_uid(args.device_uid))
-                selected = [c for c in info["clients"] if c["uid"] == target]
-                if (
-                    len(selected) != 1
-                    or selected[0]["role"] != "device"
-                    or selected[0]["cid"] == info["cid"]
-                    or target in (info["uid"], uid_text(uid))
-                ):
-                    raise ValueError("Select one unique RPT device UID from the current client list.")
-                inspect_device(sock, end, cid, uid, sender, selected[0], args, result)
-            return info
+            yield sock, end, sender, info
         finally:
             try:
                 sock.sendall(broker_packet(cid, 14, b"\x00\x00"))
@@ -866,6 +879,22 @@ def read_clients(local, node, port, scope, cid, uid, *, args=None, result=None):
                 if result is None:
                     raise
                 warn(result, "RPT disconnect delivery could not be confirmed.")
+
+
+def read_clients(local, node, port, scope, cid, uid, *, args=None, result=None):
+    with broker_session(local, node, port, scope, cid, uid, result=result) as (sock, end, sender, info):
+        if args and args.device_uid:
+            target = uid_text(parse_uid(args.device_uid))
+            selected = [c for c in info["clients"] if c["uid"] == target]
+            if (
+                len(selected) != 1
+                or selected[0]["role"] != "device"
+                or selected[0]["cid"] == info["cid"]
+                or target in (info["uid"], uid_text(uid))
+            ):
+                raise ValueError("Select one unique RPT device UID from the current client list.")
+            inspect_device(sock, end, cid, uid, sender, selected[0], args, result)
+        return info
 
 
 def demo():
@@ -958,7 +987,19 @@ def demo():
                 "type": "physical",
                 "responderChange": 2,
                 "responders": [
-                    {"uid": "7FF0:00000005", "model": "Practice wash", "startAddress": 20, "footprint": 8}
+                    {
+                        "uid": "7FF0:00000005",
+                        "model": "Practice wash",
+                        "modelId": 102,
+                        "softwareVersionId": 1,
+                        "productCategory": 0x0101,
+                        "subDevices": 0,
+                        "personality": 1,
+                        "personalityCount": 1,
+                        "label": "Practice wash",
+                        "startAddress": 20,
+                        "footprint": 8,
+                    }
                 ],
             }
         ],

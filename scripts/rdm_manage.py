@@ -90,6 +90,10 @@ def validate(plan):
     if rig.uid_text(uid(plan["uid"])) != plan["uid"]:
         raise ValueError("Use the canonical uppercase UID with a colon.")
     number(plan["universe"], "Art-Net address", 0, 32767)
+    return validate_fixture(plan)
+
+
+def validate_fixture(plan):
     number(plan["modelId"], "Model", 0, 65535)
     number(plan["softwareVersionId"], "Firmware version", 0, 0xFFFFFFFF)
     number(plan["personality"], "Personality", 0, 255)
@@ -157,7 +161,7 @@ def draft(inventory, target, change):
     return plan
 
 
-def packet(universe, controller, fixture, tx, pid, change=None):
+def command(controller, fixture, tx, pid, change=None):
     """Only typed, root-level label and address management. No generic PID or raw SET."""
     if pid not in (rig.DEVICE_INFO, DEVICE_LABEL, DMX_START_ADDRESS):
         raise ValueError("Unsupported RDM parameter.")
@@ -181,9 +185,13 @@ def packet(universe, controller, fixture, tx, pid, change=None):
         + struct.pack(">BBBHBHB", tx, 1, 0, 0, command, pid, len(param))
         + param
     )
+    return msg + struct.pack(">H", sum(msg) & 0xFFFF)
+
+
+def packet(universe, controller, fixture, tx, pid, change=None):
     # ArtRdm excludes start code CC but the RDM checksum includes it.
     prefix = rig.header(0x8300) + b"\x01" + bytes(8) + rig.target(universe, 0)
-    return prefix + msg[1:] + struct.pack(">H", sum(msg) & 0xFFFF)
+    return prefix + command(controller, fixture, tx, pid, change)[1:]
 
 
 def response(raw, request):
@@ -201,11 +209,14 @@ def response(raw, request):
     if int.from_bytes(raw[10:12], "big") < 14 or raw[12] != 1:
         raise ValueError("Unsupported ArtRdm version.")
     payload = rig.response_data(b"\xcc" + raw[24:])
-    if request[43] == 0x30:
+    return decode(int.from_bytes(request[44:46], "big"), payload, request[43] == 0x30)
+
+
+def decode(pid, payload, writing=False):
+    if writing:
         if payload:
             raise ValueError("Expected a zero-length SET acknowledgment.")
         return True
-    pid = int.from_bytes(request[44:46], "big")
     if pid == DMX_START_ADDRESS:
         if len(payload) != 2:
             raise ValueError("Expected a two-byte DMX start address.")
@@ -352,46 +363,51 @@ def commission(plan, local, node, controller, *, apply=False, confirm=None):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.bind((str(local.ip), rig.PORT))
         connection = Gateway(sock, local, node, plan["universe"], sender)
-        evidence = connection.preflight(plan, responder)
-        issued = stamp(confirm) if apply else int(time.time())
-        # Review checksum, not authentication. A different route, responder set,
-        # device identity, slot allocation, controller, or draft needs a new check.
-        token = f"{issued}-{digest([issued, receipt, evidence])[:24]}"
-        receipt.update(
-            route=evidence["route"],
-            responderCount=len(evidence["responders"]),
-            before=evidence["current"],
-            checkedAt=issued,
-        )
-        if not apply:
-            return {**receipt, "status": "checked", "confirm": token, "expiresAt": issued + VALID_SECONDS}
-        if not hmac.compare_digest(confirm, token):
-            raise ValueError("Review no longer matches this plan or equipment. Run check again.")
-        if connection.deadline - time.monotonic() < 5:
-            raise TimeoutError("Insufficient time for SET and readback. No SET attempted.")
-        name, desired = next(iter(plan["change"].items()))
-        pid = DEVICE_LABEL if name == "label" else DMX_START_ADDRESS
-        receipt.update(attemptedAt=int(time.time()), acknowledged=False)
-        try:
-            connection.query(responder, pid, desired)
-            receipt["acknowledged"] = True
-            actual = connection.read_target(responder)
-            receipt["after"] = actual
-            if actual != {**evidence["current"], name: desired}:
-                raise ValueError("Readback differs from the expected identity or value.")
-        except (OSError, ValueError) as exc:
-            # Never resend a SET or assume a timeout means a rejected change.
-            return {
-                **receipt,
-                "status": "unverified",
-                "error": str(exc),
-                "action": "Inspect the responder and refresh inventory before any further change.",
-            }
+        return transact(connection, plan, responder, receipt, apply, confirm)
+
+
+def transact(connection, plan, responder, receipt, apply, confirm):
+    """One decision, no automated SET retries, immediate identity and value readback."""
+    evidence = connection.preflight(plan, responder)
+    issued = stamp(confirm) if apply else int(time.time())
+    # Review checksum, not authentication. A different route, responder set,
+    # device identity, slot allocation, controller, or draft needs a new check.
+    token = f"{issued}-{digest([issued, receipt, evidence])[:24]}"
+    receipt.update(
+        route=evidence["route"],
+        responderCount=len(evidence["responders"]),
+        before=evidence["current"],
+        checkedAt=issued,
+    )
+    if not apply:
+        return {**receipt, "status": "checked", "confirm": token, "expiresAt": issued + VALID_SECONDS}
+    if not hmac.compare_digest(confirm, token):
+        raise ValueError("Review no longer matches this plan or equipment. Run check again.")
+    if connection.deadline - time.monotonic() < 5:
+        raise TimeoutError("Insufficient time for SET and readback. No SET attempted.")
+    name, desired = next(iter(plan["change"].items()))
+    pid = DEVICE_LABEL if name == "label" else DMX_START_ADDRESS
+    receipt.update(attemptedAt=int(time.time()), acknowledged=False)
+    try:
+        connection.query(responder, pid, desired)
+        receipt["acknowledged"] = True
+        actual = connection.read_target(responder)
+        receipt["after"] = actual
+        if actual != {**evidence["current"], name: desired}:
+            raise ValueError("Readback differs from the expected identity or value.")
+    except (OSError, ValueError) as exc:
+        # Never resend a SET or assume a timeout means a rejected change.
+        return {
+            **receipt,
+            "status": "unverified",
+            "error": str(exc),
+            "action": "Inspect the responder and refresh inventory before any further change.",
+        }
     return {**receipt, "status": "verified", "verifiedAt": int(time.time())}
 
 
-def main(argv=None):
-    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+def cli_main(argv, description, prepare_draft, check_plan, execute, *, rpt=False):
+    cli = argparse.ArgumentParser(description=description, allow_abbrev=False)
     commands = cli.add_subparsers(dest="command", required=True)
     prepare = commands.add_parser(
         "draft", help="Prepare one change from a discovery-1 inventory offline.", allow_abbrev=False
@@ -400,7 +416,11 @@ def main(argv=None):
     prepare.add_argument("--uid", required=True)
     changes = prepare.add_mutually_exclusive_group(required=True)
     changes.add_argument("--label")
-    changes.add_argument("--start-address", type=int)
+    if rpt:
+        prepare.add_argument("--device-cid", required=True, help="Connected RPT gateway CID.")
+        prepare.add_argument("--endpoint", required=True, type=int, help="Physical gateway endpoint.")
+    else:
+        changes.add_argument("--start-address", type=int)
     prepare.add_argument("--output", type=Path, help="New draft JSON path. Defaults to stdout.")
     for action, title in (
         ("review", "Inspect one change offline."),
@@ -414,35 +434,50 @@ def main(argv=None):
                 "--interface", required=True, help="Local lighting IPv4 interface with CIDR prefix."
             )
             sub.add_argument("--controller-uid", required=True, help="Assigned static controller UID.")
-            sub.add_argument("--node", required=True, help="Reviewed unicast gateway IPv4 address.")
+            sub.add_argument("--node", required=True, help="Reviewed unicast peer IPv4 address.")
+            if rpt:
+                sub.add_argument("--cid", required=True, help="Persistent local controller CID.")
+                sub.add_argument("--scope", required=True, help="Reviewed broker scope.")
+                sub.add_argument("--port", required=True, type=int, help="Reviewed broker TCP port.")
         if action == "apply":
             sub.add_argument("--confirm", required=True, help="The exact confirmation token from check.")
     args = cli.parse_args(argv)
     try:
         if args.command == "draft":
-            change = {"label": args.label} if args.label is not None else {"startAddress": args.start_address}
-            result = draft(load_json(args.inventory, 8_388_608), args.uid, change)
+            change = (
+                {"label": args.label}
+                if getattr(args, "start_address", None) is None
+                else {"startAddress": args.start_address}
+            )
+            selector = {"device_cid": args.device_cid, "endpoint": args.endpoint} if rpt else {}
+            result = prepare_draft(load_json(args.inventory, 8_388_608), args.uid, change, **selector)
             if args.output:
                 with args.output.open("x", encoding="utf-8") as target:
                     target.write(json.dumps(result, indent=2) + "\n")
                 return 0
         else:
-            plan = validate(load_json(args.draft, 8192))
+            plan = check_plan(load_json(args.draft, 8192))
             if args.command == "review":
                 result = {"status": "offline", "draft": plan, "sha256": digest(plan)}
             else:
-                result = commission(
+                route = {"controller_cid": args.cid, "port": args.port, "scope": args.scope} if rpt else {}
+                result = execute(
                     plan,
                     rig.interface(args.interface),
                     args.node,
                     args.controller_uid,
                     apply=args.command == "apply",
                     confirm=getattr(args, "confirm", None),
+                    **route,
                 )
     except (ValueError, OSError, RecursionError) as exc:
         cli.error(str(exc))
     print(json.dumps(result, indent=2))
     return 3 if result.get("status") == "unverified" else 0
+
+
+def main(argv=None):
+    return cli_main(argv, __doc__, draft, validate, commission)
 
 
 if __name__ == "__main__":
