@@ -1,9 +1,9 @@
 # Review a returned MVR
 
-Keep the Studio show you sent open. In File exchange choose **Compare an MVR return**, then **Choose MVR**. The comparison runs locally against the current rig. It ignores the returned file’s private show data and does not replace the patch, enable hardware or send any output. No GDTF library or network connection is required.
+Keep the Studio show you sent open. In File exchange choose **Compare**, then **Choose MVR**. The comparison runs locally against the current rig. It ignores the returned file’s private show data and does not replace the patch, enable hardware or send any output. No GDTF library or network connection is required.
 
 1. Review **issues** first. A missing or unreadable profile still leaves names, identifiers, mode labels, DMX starts and usable positions available. A blank slot count means the footprint could not be established.
-2. Use **DMX or footprint** and **Position or axes** to distinguish operational changes from renaming. Use **Mode or profile** for renamed links and changed planning profiles. Open **Identity & profile** on either side for identifiers and links.
+2. **Rig changes** excludes differences limited to numeric IDs, fixture ID labels, unit numbers and filenames of byte-identical GDTFs. See those under **IDs or filenames only**. Keep a copy of those identifiers for console programming. Use **DMX or footprint** and **Position or axes** to distinguish operational changes from renaming. Use **Mode or profile** for renamed links and changed planning profiles. Open **Identity & profile** on either side for identifiers and links.
 3. Check **Manual candidates**, **Ambiguous**, **Missing** and **Unexpected** against the designer’s paperwork. The search box narrows the selected filter. Select **All rows** to search both inventories.
 4. Export **CSV** for a spreadsheet or **JSON** for the complete record including world matrices, warnings and unrounded deltas. Each download contains all rows regardless of pagination or filtering. JSON preserves labels as read. CSV quotes fields and prefixes formula-like text with an apostrophe.
 

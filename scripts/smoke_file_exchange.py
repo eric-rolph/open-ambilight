@@ -2,7 +2,9 @@
 from io import BytesIO
 import re
 import sys
-from zipfile import ZipFile
+from zipfile import ZipFile, ZIP_DEFLATED
+from xml.etree import ElementTree as ET
+import json
 
 from playwright.sync_api import sync_playwright, expect
 
@@ -102,6 +104,84 @@ def run(page):
     exchange()
     expect(q('#fe-summary')).to_contain_text('7 profiles · 40,440')
 
+    # A CAD program can change IDs' spelling and strip all private data.
+    name = 'GeneralSceneDescription.xml'
+    buf = BytesIO()
+    with ZipFile(BytesIO(plot['buffer'])) as source, ZipFile(buf, 'w', ZIP_DEFLATED) as revised:
+        root = ET.fromstring(source.read(name))
+        root.remove(root.find('UserData'))
+        for f in root.findall('.//Fixture'):
+            f.set('uuid', f.get('uuid').upper())
+            for field in ['FixtureIDNumeric', 'Function']:
+                f.remove(f.find(field))
+        f = root.find('.//Fixture')
+        uuid = f.get('uuid').lower()
+        f.set('name', 'Upstage special')
+        f.find('Addresses/Address').text = '51713'
+        m = f.find('Matrix')
+        x, y, z = m.text.split('{')[-1][:-1].split(',')
+        m.text = '{0,0,-1}{0,1,0}{1,0,0}{' + str(float(x)+250) + ',' + y + ',' + z + '}'
+        revised.writestr(name, ET.tostring(root, encoding='utf-8'))
+        for entry in source.namelist():
+            if entry != name:
+                revised.writestr(entry, source.read(entry))
+    cad = {**plot, 'buffer': buf.getvalue()}
+    review(cad)
+    expect(q('#mi-summary')).to_contain_text('400 verified fixtures · 1 to update · 2 edits excluded')
+    for width in [320, 390, 1280, 1440]:
+        page.set_viewport_size(dict(width=width, height=920))
+        assert q('#mi-body').evaluate('el => el.scrollWidth <= el.clientWidth + 1'), width
+    q('#mi-compare').click()
+    expect(q('#mc-state')).to_contain_text('1 repatched · 1 moved · 1 reoriented')
+    expect(q('#mc-state')).to_contain_text('399 with only ID or filename changes')
+    expect(q('#mc-filter')).to_have_value('2')
+    expect(q('#mc-list')).to_contain_text('Upstage special')
+    with page.expect_download() as result:
+        q('#mc-csv').click()
+    assert 'Upstage special' in result.value.path().read_text(encoding='utf-8')
+    exchange()
+    review(cad)
+    q('input[data-cad=name]').check()
+    q('input[data-cad=patch]').check()
+    expect(q('#mi-summary')).to_contain_text('0 edits excluded')
+    q('#mi-apply').click()
+    expect(q('#dialog')).not_to_be_visible()
+    exchange()
+    with ZipFile(BytesIO(download('mvr')['buffer'])) as saved:
+        after = ET.fromstring(saved.read(name))
+        first = after.find('.//Fixture')
+        assert first.get('name') == 'Upstage special'
+        assert first.findtext('Addresses/Address') == '51713'
+        assert first.get('uuid').lower() == uuid
+        assert first.findtext('Function') == 'truss'
+        assert json.loads(after.findtext('UserData/Data'))['units'][uuid]['enabled'] is False
+        assert len(after.findall('.//Fixture')) == 400 and len(after.findall('.//SceneObject')) == 21
+    expect(q('.fe-summary')).to_contain_text('32 cues')
+    review(cad)
+    expect(q('#mi-summary')).to_contain_text('0 to update')
+    expect(q('#mi-apply')).to_be_disabled()
+    page.keyboard.press('Escape')
+    q('button[data-act=undo]').click()
+    exchange()
+    assert download('mvr')['buffer'] == plot['buffer']
+    # A separate conventional desk exercise. Verify round trip and reject wrapped addresses.
+    q('[data-fe-tab="1"]').click()
+    asc = dict(name='desk.asc', mimeType='text/plain',
+               buffer=b'Ident 3:0\r\nPatch 1 1<1@HFF 2<513@100\r\nCue 1\r\nUp 1\r\nChan 1@H80 2@HFF\r\nEnddata\r\n')
+    review({**asc, 'buffer': asc['buffer'].replace(b'<513', b'<-513')})
+    expect(q('.fe-error')).to_be_visible()
+    expect(q('#fe-apply')).to_have_count(0)
+    review(asc)
+    expect(q('.fe-status').first).to_contain_text('2 patched dimmers')
+    q('#fe-apply').click()
+    expect(q('#dialog')).not_to_be_visible()
+    exchange()
+    q('[data-fe-tab="1"]').click()
+    copy = download('save-asc')
+    assert b'1@H80' in copy['buffer'] and b'2<513@100' in copy['buffer']
+    review(copy)
+    expect(q('.fe-status').first).to_contain_text('2 patched dimmers')
+
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel='chrome', headless=True, args=['--mute-audio'])
@@ -113,4 +193,4 @@ with sync_playwright() as pw:
     run(page)
     assert not errors, errors
     browser.close()
-    print('Pass · 400 fixtures, MVR, GDTF, SVG, production ZIP recovery, unsupported input and four viewports')
+    print('Pass · 400 fixtures, MVR, GDTF, SVG, production ZIP, CAD changes and undo, ASC, rejection and four viewports')

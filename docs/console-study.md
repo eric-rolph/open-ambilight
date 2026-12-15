@@ -4,7 +4,7 @@
 
 This study uses installed Vectorworks 2027 (32.2.0, build 893273) and grandMA3 onPC 2.5.1.1 resources, vendor documentation, eight Vision MVRs, one MA demo MVR and five ETC demo archives. It describes observable behavior and file structures. It makes no claim about private implementation code. The local ETC installer and demo files were available. An installed Eos executable could not be independently verified.
 
-All measurements below were made offline. Vendor operating sessions, a round trip back through each vendor GUI, live output, photometry and structural suitability remain unverified. The demo archives and installed product resources are excluded from the distribution. See the [independent design and interoperability guide](independent-design.md) for source boundaries and sharing options.
+All measurements below were made offline. The [Nightfall test](mvr-interoperability.md#spotlight-return) includes a Vectorworks Spotlight MVR import, a native VWX save and reopen, and an MVR export from that drawing. Other vendor GUI reloads, live output, photometry and structural suitability remain unverified. The demo archives and installed product resources are excluded from the distribution. See the [independent design and interoperability guide](independent-design.md) for source boundaries and sharing options.
 
 ## Follow one fixture
 

@@ -13,6 +13,21 @@ const labels = {
 };
 const fmt = (v: number) => String(Number(v.toFixed(3)));
 const hasIssue = (row: ComparisonRow) => !!(row.studio?.issues.length || row.returned?.issues.length);
+// Renaming the embedded file is common on return from CAD. Only discount
+// profile link changes after the linked GDTF itself has been verified.
+function metadataOnly(row: ComparisonRow) {
+  return (
+    row.match === 'uuid' &&
+    row.changes.length > 0 &&
+    !hasIssue(row) &&
+    row.changes.every(
+      (field) =>
+        ['Fixture ID', 'Numeric ID', 'Unit'].includes(field) ||
+        (field === 'Profile link' && row.returned?.profileBytes === 'identical'),
+    )
+  );
+}
+const rigChange = (r: ComparisonRow) => r.match === 'uuid' && !!r.changes.length && !metadataOnly(r);
 function side(m?: ComparisonRow['studio']) {
   if (!m) return '<div>—</div>';
   return `<div><strong>#${m.row} · ${esc(m.name || 'Unnamed')}</strong>
@@ -78,9 +93,12 @@ export function openMvrCompare(show: Show, source?: File) {
   }
   function display(report: MvrComparison, file: File) {
     const { rows, totals: t } = report;
+    const labelsOnly = rows.filter(metadataOnly).length;
     const filters: [string, (r: ComparisonRow) => boolean][] = [
       ['All rows', () => true],
       ['Review issues', hasIssue],
+      ['Rig changes', rigChange],
+      ['IDs or filenames only', metadataOnly],
       ['DMX or footprint', (r) => r.changes.some((s) => ['DMX', 'Footprint'].includes(s))],
       ['Position or axes', (r) => r.changes.some((s) => ['Position', 'Orientation', 'Scale'].includes(s))],
       [
@@ -95,7 +113,9 @@ export function openMvrCompare(show: Show, source?: File) {
     ];
     state.textContent = [
       report.returnedMounts + ' mounts returned',
-      t.uuid + ' UUID matches (' + t.changed + ' changed)',
+      t.uuid + ' UUID matches',
+      t.changed - labelsOnly + ' rig changes',
+      labelsOnly && labelsOnly + ' with only ID or filename changes',
       rows.filter((r) => r.match === 'uuid' && r.changes.includes('DMX')).length + ' repatched',
       rows.filter((r) => r.match === 'uuid' && r.changes.includes('Position')).length + ' moved',
       rows.filter((r) => r.match === 'uuid' && r.changes.includes('Orientation')).length + ' reoriented',
@@ -113,7 +133,11 @@ export function openMvrCompare(show: Show, source?: File) {
     filter.innerHTML = filters
       .map(([name, test], i) => `<option value="${i}">${name} · ${rows.filter(test).length}</option>`)
       .join('');
-    filter.value = t.issues ? '1' : '0';
+    filter.value = t.issues
+      ? '1'
+      : labelsOnly && t.changed > labelsOnly && t.uuid === rows.length
+        ? '2'
+        : '0';
     search.value = '';
     const indexed = rows.map((r) =>
       [r.studio, r.returned]
