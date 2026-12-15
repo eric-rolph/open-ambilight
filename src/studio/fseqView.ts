@@ -40,6 +40,10 @@ export function sequenceView(
     redraw = 0,
     disposed = false;
   let source: Fseq | undefined, mapping: ReturnType<typeof mapSequence> | undefined;
+  let autoCount = true;
+  input('count').oninput = () => {
+    autoCount = !input('count').value;
+  };
   let pixels = false,
     bytes: Uint8Array | undefined,
     selected = 1,
@@ -228,7 +232,7 @@ export function sequenceView(
     const max = Math.min(250000, Math.floor((source.channels - base + 1) / input('order').value.length));
     const count = input('count');
     count.max = String(max);
-    if (!count.value || count.valueAsNumber > max) count.value = String(Math.max(1, max));
+    if (autoCount) count.value = String(Math.max(1, max));
     if (pixels) return;
     mapping = mapSequence(show, source, layout as Packing, base);
     shot = mapping.rig;

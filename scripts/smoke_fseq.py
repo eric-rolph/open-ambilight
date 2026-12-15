@@ -42,6 +42,9 @@ def run(page, url):
     original = project()
     assert len(original['fixtures']) == 400 and len(original['cues']) == 32
 
+    # A failed import cannot remain the comparison source of a subsequent render.
+    q('#fe-file').set_input_files(dict(name='Invalid.fseq', mimeType='application/octet-stream', buffer=b'invalid'))
+    expect(q('#fq-alert')).to_be_visible()
     q('#fq-start').fill('0')
     q('#fq-start').press('Tab')
     q('#fq-end').fill('0.175')
@@ -92,6 +95,35 @@ def run(page, url):
     expect(q('#fq-apply')).to_be_enabled()
     # A review alone must leave every cue, fixture, effect and show setting intact.
     assert project() == original
+    # Verify the cue-only destination actually applied, then hold the same cue in a new render.
+    q('#fq-target').select_option('11')
+    expect(q('#fq-draft')).to_be_hidden()
+    q('#fq-scope').select_option('one')
+    q('#fq-mode').select_option('levels')
+    q('#fq-review').click()
+    expect(q('#fq-draft')).to_contain_text('Cue 12')
+    q('#fq-apply').click()
+    expect(q('#dialog')).to_be_hidden()
+
+    def exchange():
+        q('button.project').click()
+        q('#dialog [data-act=exchange]').first.click()
+        expect(q('#fe')).to_be_visible()
+
+    exchange()
+    edited = project()
+    assert edited['cues'][11] != original['cues'][11]
+    edited['cues'][11:13] = original['cues'][11:13]
+    assert edited == original
+    q('[data-fe-tab="3"]').click()
+    q('#fe-frames').click()
+    expect(q('#fq-point')).to_have_text(original['cues'][11]['name'])
+    q('#fq-cue').click()
+    assert abs(float(q('#fq-start').input_value()) - original['cues'][11]['time']) < 1e-6
+    page.keyboard.press('Escape')
+    q('button[data-act=undo]').click()
+    exchange()
+    assert project() == original
 
 
 if __name__ == '__main__':
@@ -99,7 +131,7 @@ if __name__ == '__main__':
         raise SystemExit('Tests require Python assertions.')
     with sync_playwright() as pw:
         br = pw.chromium.launch(channel='chrome', headless=True, args=['--mute-audio'])
-        page = br.new_page(reduced_motion='reduce', service_workers='block')
+        page = br.new_page(viewport={'width': 1440, 'height': 960}, reduced_motion='reduce', service_workers='block')
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
 
@@ -115,4 +147,4 @@ if __name__ == '__main__':
         run(page, sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5191/')
         assert not errors, errors
         br.close()
-        print('Pass · 400 fixtures, 7 frames × 51,584 channels, exact return, one-byte edit, cue review only')
+        print('Pass · 400 fixtures, 7 frames × 51,584 channels, exact return, one-byte edit, cue review, apply, hold and undo')

@@ -29,7 +29,8 @@ function layout(patch: Patch, duration: number, start: number, end: number, step
     end > duration
   )
     throw Error('Choose a nonempty interval inside this timeline.');
-  if (![25, 40, 50, 100].includes(stepMs)) throw Error('Use a frame interval of 25, 40, 50 or 100 ms.');
+  if (![20, 25, 40, 50, 100].includes(stepMs))
+    throw Error('Use a frame interval of 20, 25, 40, 50 or 100 ms.');
   if (!patch.valid) throw Error('Check the lighting patch. ' + patch.errors[0]);
   let last = 0,
     enabled = 0;

@@ -44,7 +44,7 @@ function editor(s: Show) {
   return `<div id="fq-setup"><h4>Render timeline</h4>
  <div class="fq-line">${btn('whole', 'Full show')}${btn('cue', 'Current cue')}${btn('test', '5 s sample')}</div>
  <div class="fq-line">${num('start', 'Start · s', 0)}${num('end', 'End · s', s.duration)}</div>
- <label>Frame interval<select id="fq-step"><option value="25">25 ms · 40 fps</option><option value="40">40 ms · 25 fps</option><option value="50">50 ms · 20 fps</option><option value="100">100 ms · 10 fps</option></select></label>
+ <label>Frame interval<select id="fq-step"><option value="20">20 ms · 50 fps</option><option value="25" selected>25 ms · 40 fps</option><option value="40">40 ms · 25 fps</option><option value="50">50 ms · 20 fps</option><option value="100">100 ms · 10 fps</option></select></label>
  <div id="fq-estimate"></div>
  <p>FSEQ v2 · Uncompressed. Starts at universe 1, channel 1. Includes address gaps. Audio, video and simulation effects stay in Studio.</p>
  ${btn('render', 'Render &amp; review', 'Play', true)}
@@ -103,12 +103,14 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
   let disposed = false,
     controller: AbortController | undefined,
     anim = 0;
-  let file: Fseq | undefined,
+  let original: File | undefined,
+    file: Fseq | undefined,
     raw: Uint8Array | undefined,
     fileName = '',
     frame = 0,
     decoded = false;
-  const view = sequenceView(root, show, host.at, invalidate, issue);
+  const anchor = cueAt(show.cues, host.at) === host.cue ? host.at : show.cues[host.cue].time;
+  const view = sequenceView(root, show, anchor, invalidate, issue);
   function alert(e?: unknown) {
     if (disposed) return;
     get('alert').hidden = !e;
@@ -235,6 +237,7 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
     const seq = readFseq(bytes);
     seq.frame(0);
     view.load(seq, !origin);
+    original = origin ? undefined : initial;
     raw = bytes;
     file = seq;
     fileName = name;
@@ -331,7 +334,7 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
       );
       const reportData = await compareFseqWorker(
         req,
-        initial ?? new Blob([data as Uint8Array<ArrayBuffer>]),
+        original ?? new Blob([data as Uint8Array<ArrayBuffer>]),
         signal,
         (n) => report('Comparing', n),
       );
@@ -411,11 +414,11 @@ export function fseqPanel(root: HTMLElement, show: Show, initial: File | undefin
   on('cancel', () => controller?.abort());
   on('whole', () => range(0, show.duration));
   on('cue', () => {
-    const n = cueAt(show.cues, host.at);
+    const n = host.cue;
     range(show.cues[n].time, show.cues[n + 1]?.time ?? show.duration);
   });
   on('test', () => {
-    const start = Math.min(host.at, Math.max(0, show.duration - 5));
+    const start = Math.min(anchor, Math.max(0, show.duration - 5));
     range(start, Math.min(show.duration, start + 5));
   });
   on('render', startRender);

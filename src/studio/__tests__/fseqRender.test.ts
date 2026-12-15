@@ -110,7 +110,7 @@ it('renders the actual 400-fixture Red Rocks profile patch from Nightfall audio 
   expect(s.effects?.length).toBeGreaterThan(0);
 });
 
-it.each([25, 40, 50, 100])(
+it.each([20, 25, 40, 50, 100])(
   'replays true motion, fades and executor take across forward and reverse seeks at %d ms',
   (stepMs) => {
     const s = rig();
