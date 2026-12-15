@@ -20,19 +20,77 @@ const rgb = (name = 'Lamp', n = 'Overwrite') =>
     <ChannelFunction Attribute="ColorAdd_${c}" DMXFrom="0/1"/></LogicalChannel></DMXChannel>`,
     )
     .join('');
-const archive = (parts: string, channels = rgb(), models = beam) =>
+const archive = (parts: string, channels = rgb(), models = beam, dependencies = '') =>
   zipSync({
     'description.xml': strToU8(`<GDTF DataVersion="1.2"><FixtureType Name="Pixel">
     <Models><Model Name="Lens" PrimitiveType="Cube" Length=".04" Width=".04" Height=".04"/></Models>
     <Geometries><Geometry Name="Main">${parts}</Geometry>${models}</Geometries>
-    <DMXModes><DMXMode Name="Tile" Geometry="Main"><DMXChannels>${channels}</DMXChannels></DMXMode></DMXModes>
+    <DMXModes><DMXMode Name="Tile" Geometry="Main"><DMXChannels>${channels}</DMXChannels>${dependencies}</DMXMode></DMXModes>
   </FixtureType></GDTF>`),
   });
 const modulePair = (west = '<Break/>') =>
   ref('East', 'Lamp', link('1.004'), 0.2) + ref('West', 'Lamp', west, -0.2);
 const pair = '<Geometry Name="Pair">' + modulePair() + '</Geometry>' + beam;
 
+const dimmer = `<DMXChannel Geometry="Lamp"><LogicalChannel Attribute="Dimmer" Master="Grand">
+  <ChannelFunction Attribute="Dimmer">
+    <ChannelSet DMXFrom="0/1" PhysicalTo="0"/>
+    <ChannelSet DMXFrom="1/1"/>
+    <ChannelSet DMXFrom="255/1" PhysicalFrom="1"/>
+  </ChannelFunction></LogicalChannel></DMXChannel>`;
+const links = '<Relations>' + ['R', 'G', 'B'].map((component) => {
+  const a = 'ColorAdd_' + component;
+  return `<Relation Master="Lamp_Dimmer" Follower="Lamp_${a}.${a}.${a} 1" Type="Multiply"/>`;
+}).join('') + '</Relations>';
+const split = ref('A', 'Lamp', link('4', 2)) + ref('B', 'Lamp', link('1', 1)) + ref('C', 'Lamp', link('1', 2));
+
 describe('GDTF geometry instance addressing', () => {
+  it('resolves default function names and an annotated virtual dimmer per physical cell across breaks', () => {
+    const data = archive(split, dimmer + rgb(), beam, links);
+    const profiles = importGdtf(data);
+    expect(profiles.map((p) => p.cells)).toEqual([1, 2]);
+    expect(profiles.map((p) => p.channels.length)).toEqual([3, 6]);
+    for (const p of profiles) {
+      const masters = p.fidelity!.channels.filter((c) => c.attribute === 'Dimmer');
+      expect(masters).toHaveLength(1);
+      expect(masters[0]).toMatchObject({ offsets: [], master: 'Grand' });
+    }
+    expect(readEquipment(data, 'Tile').beams.map((b) => [b.dmxBreak, b.cell])).toEqual([
+      [2, 2], [1, 1], [2, 1],
+    ]);
+    const fixtures = profiles.map((p, i) => applyPersonality(
+      fixture('spot', 'truss', .5, .5, .5, { id: 'strip' + i, dmxUniverse: i + 1, dmxChannel: 1 }), p, true,
+    ));
+    const patch = buildPatch(fixtures);
+    const frame = encodeDmx(patch, new Map([
+      [fixtures[0].id, Uint8Array.of(41, 17, 100)],
+      [fixtures[1].id, Uint8Array.of(255, 10, 3, 97, 66, 21)],
+    ]));
+    expect(patch.rows.map((r) => [...frame.slice(r.spans[0].offset, r.spans[0].offset + r.channels)])).toEqual([
+      [41, 17, 100], [255, 10, 3, 97, 66, 21],
+    ]);
+  });
+  it('validates independent direct groups and does not expose a partially linked break', () => {
+    const both = dimmer + rgb('Lamp', '1');
+    const direct = both + (dimmer + rgb('Lamp', '2')).replaceAll('Lamp', 'Fill');
+    const dual = links.replace('</Relations>', '') + links.replace('<Relations>', '').replaceAll('Lamp', 'Fill');
+    const read = (body: string, relations: string) =>
+      importGdtf(archive('<Beam Name="Lamp"/><Beam Name="Fill"/>', body, '', relations));
+    expect(read(direct, dual).map((p) => p.fidelity!.channels.filter((c) => !c.offsets.length).map((c) => c.geometry)))
+      .toEqual([['Lamp'], ['Fill']]);
+    for (const invalid of [
+      dual.replace('Multiply', 'Override'),
+      dual.replace('Lamp_ColorAdd_R.', 'Fill_ColorAdd_R.'),
+      dual.replace('ColorAdd_R 1', 'ColorAdd_R 2'),
+      dual.replace(/<Relation .*?\/>/, ''),
+    ]) expect(() => read(direct, invalid)).toThrow(/linked/);
+    for (const invalid of [
+      direct.replace('DMXBreak="2"', 'DMXBreak="1"'),
+      direct.replace('Master="Grand"', 'Master="Group"'),
+      direct.replace('PhysicalTo="0"', 'PhysicalTo="1"'),
+      direct.replace('DMXFrom="1/1"', 'DMXFrom="25/1"'),
+    ]) expect(() => read(invalid, dual)).toThrow();
+  });
   it('uses Table 49 defaults for both the beam and the RGB patch', () => {
     const implicit = archive(modulePair());
     const explicit = archive(modulePair(link('1')));

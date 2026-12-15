@@ -1,5 +1,6 @@
 import type { Element } from '@xmldom/xmldom';
 import type { ChannelRole } from './personalities';
+import type { BreakDraft } from './gdtfGeometry';
 
 const attr = (e: Element, key: string) => e.getAttribute(key)?.trim() ?? '';
 const children = (e: Element, tag: string) =>
@@ -9,6 +10,21 @@ const zero = (s: string) => /^0+(?:\/[1-4]s?)?$/.test(s || '0');
 const key = (ch: Element) =>
   attr(ch, 'Geometry') + '_' + (children(ch, 'LogicalChannel')[0]?.getAttribute('Attribute')?.trim() ?? '');
 const color = /^ColorAdd_[RGBW]$/;
+
+// Listing 1 in the GDTF spec annotates the virtual dimmer's two end
+// positions. These are labels on individual samples. Other physical ranges
+// could remap the response and cannot be handled as a direct multiplication.
+function linearSets(fn: Element, dimmer: boolean) {
+  const sets = Array.from(fn.children);
+  if (sets.some((s) => s.localName !== 'ChannelSet' || s.children.length)) return false;
+  if (sets.every((s) => !s.hasAttribute('PhysicalFrom') && !s.hasAttribute('PhysicalTo'))) return true;
+  return dimmer && sets.length === 3 && sets.every((s, i) =>
+    attr(s, 'DMXFrom') === ['0/1', '1/1', '255/1'][i] &&
+    (!s.hasAttribute('PhysicalFrom') || attr(s, 'PhysicalFrom') === (i === 2 ? '1' : '0')) &&
+    (!s.hasAttribute('PhysicalTo') || attr(s, 'PhysicalTo') === (i === 0 ? '0' : '1')) &&
+    (i !== 0 || s.hasAttribute('PhysicalTo')) && (i !== 2 || s.hasAttribute('PhysicalFrom')),
+  );
+}
 
 // https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md#relation
 // GDTF §Relation example: a virtual dimmer multiplies every physical RGB
@@ -28,7 +44,8 @@ function directRgb(channels: Element[], relations: Element[]) {
     const functions = children(logical[0], 'ChannelFunction');
     if (functions.length !== 1) return false;
     const fn = functions[0],
-      name = attr(fn, 'Name');
+      // Table 60 derives the name from the attribute and function number.
+      name = fn.hasAttribute('Name') ? attr(fn, 'Name') : attribute + ' 1';
     if (
       !name ||
       name.includes('.') ||
@@ -37,9 +54,7 @@ function directRgb(channels: Element[], relations: Element[]) {
       Number(attr(fn, 'PhysicalFrom') || 0) !== 0 ||
       Number(attr(fn, 'PhysicalTo') || 1) !== 1 ||
       ['ModeMaster', 'ModeFrom', 'ModeTo', 'DMXProfile', 'Wheel', 'Filter'].some((k) => attr(fn, k)) ||
-      Array.from(fn.children).some(
-        (s) => s.localName !== 'ChannelSet' || s.hasAttribute('PhysicalFrom') || s.hasAttribute('PhysicalTo'),
-      )
+      !linearSets(fn, attribute === 'Dimmer')
     )
       return false;
     const path = key(ch) + '.' + attribute + '.' + name;
@@ -80,10 +95,57 @@ function virtualMixes(channels: Element[], relations: Element[]) {
   }
   for (const r of relations) {
     const group = groups.get(attr(r, 'Master'));
-    if (!group) return false;
+    if (!group) return;
     group.links.push(r);
   }
-  return groups.size > 0 && [...groups.values()].every(({ emitters, links }) => directRgb(emitters, links));
+  if (groups.size && [...groups.values()].every(({ emitters, links }) => directRgb(emitters, links)))
+    return groups;
+}
+
+/** Resolve relations before splitting a mode. A virtual dimmer belongs to
+ * each physical instance of its geometry. It occupies no address. Every
+ * instance on every break must have its own complete set of color channels. */
+export function splitDependencies(mode: Element, parts: BreakDraft[]) {
+  const lists = children(mode, 'Relations');
+  const links = lists.flatMap((l) => Array.from(l.children));
+  const masters = new Set<Element>();
+  if (!links.length) return masters;
+  const error = Error('Split linked channels require a complete virtual dimmer Multiply group per cell and DMX break.');
+  if (lists.length !== 1 || links.some((l) => l.localName !== 'Relation')) throw error;
+  const channels = children(children(mode, 'DMXChannels')[0], 'DMXChannel');
+  const groups = virtualMixes(channels, links);
+  if (!groups) throw error;
+  const members = parts.map((p) => new Set(p.channels));
+  const omitted = parts.map(() => new Set<Element>());
+  for (const { emitters } of groups.values()) {
+    const master = emitters.find(virtual)!;
+    masters.add(master);
+    const colors = emitters.filter((ch) => !virtual(ch));
+    for (const [i, part] of parts.entries()) {
+      const inside = colors.filter((c) => members[i].has(c));
+      if (!inside.length) {
+        // A virtual channel without an explicit break defaults to 1 during
+        // geometry expansion. Only its actual cells own that declaration.
+        if (members[i].has(master)) {
+          if (master.hasAttribute('DMXBreak')) throw error;
+          omitted[i].add(master);
+        }
+        continue;
+      }
+      if (inside.length !== colors.length) throw error;
+      const expected = part.instances.get(colors[0]);
+      for (const c of colors.slice(1)) {
+        const refs = part.instances.get(c);
+        if (refs?.length !== expected?.length || refs?.some((ref, j) => ref.key !== expected![j].key))
+          throw error;
+      }
+      if (!members[i].has(master)) part.channels.push(master);
+    }
+  }
+  parts.forEach((p, i) => {
+    if (omitted[i].size) p.channels = p.channels.filter((ch) => !omitted[i].has(ch));
+  });
+  return masters;
 }
 
 export function checkDependencies(mode: Element, channels: Element[], mapped: Map<Element, ChannelRole>) {

@@ -144,7 +144,5 @@ export function resolveGdtfGeometry(geometries: Element[], mode: Element) {
     if (!entry) throw Error('Missing DMX break ' + (i + 1) + '. Supply consecutive breaks starting at 1.');
     return entry;
   });
-  if (parts.length > 1 && children(mode, 'Relations').some((r) => r.children.length))
-    throw Error('DMX breaks with linked channels require the original fixture software.');
   return { nodes, members, groups, parts };
 }

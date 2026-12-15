@@ -6,7 +6,7 @@
 import { DOMParser, onWarningStopParsing, type Element } from '@xmldom/xmldom';
 import { unzipSync } from 'fflate';
 import { gdtfOptics, incompatibleOptics } from './gdtfOptics';
-import { checkDependencies } from './gdtfDependencies';
+import { checkDependencies, splitDependencies } from './gdtfDependencies';
 import { resolveGdtfGeometry, type BreakDraft } from './gdtfGeometry';
 import { gdtfFrame } from './gdtfFrame';
 import { gdtfTravel } from './gdtfTravel';
@@ -258,6 +258,7 @@ export function checkSavedLightingMode(p: Personality) {
 function gdtfMode(
   fixture: Element, mode: Element, incompatible: ReadonlySet<string>,
   layout: ReturnType<typeof resolveGdtfGeometry>, draftPart: BreakDraft,
+  virtualMasters?: ReadonlySet<Element>,
 ): Personality {
   const geometry = attr(mode, 'Geometry');
   const details = modeFidelity(fixture, geometry);
@@ -279,10 +280,11 @@ function gdtfMode(
       if (target && target !== geometry && !members.has(target))
         throw Error('Unresolved geometry “' + label(target, 'unnamed') + '” on DMX break ' + part.number + '.');
       for (const channel of logical) {
-        if (attr(channel, 'Master') && attr(channel, 'Master') !== 'None')
+        const master = attr(channel, 'Master');
+        if (master && master !== 'None' && !(master === 'Grand' && virtualMasters?.has(node)))
           throw Error('A master-dependent channel cannot be split across independent DMX breaks.');
         for (const item of [channel, ...children(channel, 'ChannelFunction')]) {
-          if (attr(item, 'ModeMaster'))
+          if (['ModeMaster', 'ModeFrom', 'ModeTo'].some(k => item.hasAttribute(k)))
             throw Error('A mode-dependent function cannot be split across independent DMX breaks.');
         }
       }
@@ -409,9 +411,10 @@ export function readGdtfModes(bytes: Uint8Array, budget?: { remaining: number })
       const { parts } = layout;
       if (parts.length > 1) {
         if ((remainingParts -= parts.length) < 0) throw Error('Limit split profiles to 256 breaks per file.');
+        const virtualMasters = splitDependencies(mode, parts);
         const breaks = parts.map((part) => {
           try {
-            const result = gdtfMode(fixture, mode, incompatible, layout, part);
+            const result = gdtfMode(fixture, mode, incompatible, layout, part, virtualMasters);
             validatePersonality(result);
             reserve(result.fidelity);
             return result;
