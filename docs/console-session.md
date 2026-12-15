@@ -19,6 +19,12 @@ TCP uses a bidirectional OSC connection. Every new connection gets a fresh ping 
 
 See [ETC TCP setup](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/22_Show_Control/08_OSC/Using_OSC_with_Eos/Eos_OSC_Setup.htm), [ETC port details](https://support.etcconnect.com/ETC/Consoles/Eos_Family/Software_and_Programming/TCP_port_for_OSC_communication_with_Eos_Software), [OSC stream sizing](https://opensoundcontrol.stanford.edu/spec-1_0.html) and [SLIP escaping](https://www.rfc-editor.org/rfc/rfc1055.html). OSC peers are unauthenticated. Use a trusted isolated network.
 
+### Inspect one Eos channel
+
+For an authorized OSC TCP rehearsal, choose **Read one channel part every 5 seconds** in **Set up observer**. For example, add `--patch 17 1` for channel 17, part 1. After the ping exchange the helper requests only the selected patch record in addition to the configured health and focus queries. It accepts matching responses during a two-second window. When present, review label, manufacturer, type, part count, addresses and associated Augment3d position and beam fields. The Studio fixture comparison uses internal addresses before network routing. A matching footprint alone cannot establish a shared fixture identity, geometry calibration or output ownership.
+
+Use [ETC’s OSC dictionary](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/22_Show_Control/08_OSC/OSC_Dictionary.htm) and [OSC Get reference](https://www.etcconnect.com/webdocs/Controls/EosFamilyOnlineHelp/en/Content/22_Show_Control/08_OSC/Using_OSC_with_Eos/OSC_Third-Party_Integration/OSC_Get.htm) to check the target software version. Eos multi-console roles and MA-Net3 station membership remain external.
+
 ## UDP monitoring
 
 Run from the repository root with Python 3.11 or later. These examples use loopback addresses and illustrative ports. Match your desk's configured UDP OSC output destination to the helper's interface and listen port. For a separate computer, set `--interface` to the computer's local show-network IPv4 address and `--source` to the desk's IPv4 address. Use an isolated network. Source filtering and matching a ping token do not authenticate a console.
@@ -41,9 +47,9 @@ grandMA3 observation is always passive. Match the case-sensitive OSC prefix or o
 
 Choose **grandMA3 capture** in Console feedback. This separate workflow runs a short operator-invoked Lua component inside the host software. It needs no bridge, OSC configuration or network connection.
 
-1. Choose a desk universe from 1 to 1024. Select **Download Lua**. The component includes the chosen number and no Studio cue names or show data.
+1. Choose a desk universe from 1 to 1024 and select **Download Lua**, or use **Whole patch Lua** for all occupied Studio universes including split fixtures. Every requested universe must be in range. The component includes the universe numbers and no Studio cue names.
 2. Review the source before use. On an authorized grandMA3 test station, use a copy of the show. Put the Lua source in a plug-in component. Select the intended sequence and run the component once at a known static cue position. It reads host data and attempts to save one JSON file in the host library folder. It does not edit programming or send network messages.
-3. Locate the reported `OpenAmbilight_U…json` path in Command Line History. The plug-in checks up to 100 filenames for that universe. It stops if those names are occupied or the host cannot export. Treat the files as private show data.
+3. Locate the reported `OpenAmbilight_U…json` or `OpenAmbilight_Patch_…json` path in Command Line History. The plug-in checks up to 100 filenames. It stops if those names are occupied or the host cannot export. Treat the files as private show data.
 4. Choose **Read desk JSON** in Studio. Inspect the recorded host type, build, show-file status, DataPool, executor page, selected sequence and last activated cue. Missing context is left blank. Verify your session role on the actual desk. A loaded show cannot establish which station has authority.
 5. If a complete universe is present, choose a Studio cue and position. Select **Compare slots** and optionally **Save comparison**. The report lists each differing slot, the Studio fixture that owns it, both values and any unpatched differences. A missing universe stays unavailable. No zero-filled substitute is used.
 
@@ -51,7 +57,9 @@ The comparison uses the same internal universe number in both applications befor
 
 The component uses the published [grandMA3 Lua API](https://help.malighting.com/grandMA3/2.5/HTML/lua_objectfree.html), including [show-file status](https://help.malighting.com/grandMA3/2.5/HTML/lua_objectfree_getshowfilestatus.html), [last activated cue](https://help.malighting.com/grandMA3/2.5/HTML/lua_objectfree_getcurrentcue.html) and [DMX universe](https://help.malighting.com/grandMA3/2.5/HTML/lua_objectfree_getdmxuniverse.html). Only complete, granted 512-byte observations are compared. The vendor documents [JSON export limitations](https://help.malighting.com/grandMA3/2.5/HTML/lua_objectfree_exportjson.html). The component writes text and slot data as hex strings, and Studio rejects malformed files. No plug-in registration with MA-Net3 or station authorization is implied.
 
-For a software contract check, run `python scripts/smoke_console_host.py` with npm dependencies installed and the optional Python package `lupa` providing Lua 5.4. Seven simulated host cases exercise granted, unavailable, partial and invalid universes, missing cue, occupied names and export failure. The real host and desk still need verification.
+Whole-patch comparison samples the Studio cue once. The desk reads each requested universe sequentially, so compare held looks. Use the universe selector to inspect differences and missing grants. A desk universe outside the current Studio patch is reported separately. The saved JSON includes fixture IDs, span boundaries and differences as [slot, Studio, desk]. Unavailable and absent universes have no sample values. A partial comparison with zero differences is still incomplete.
+
+For a software contract check, run `python scripts/smoke_console_host.py` with npm dependencies installed and the optional Python package `lupa` providing Lua 5.4. Seven simulated host cases exercise granted, unavailable, partial and invalid universes, missing cue, occupied names and export failure. A separate 101-universe Nightfall case withholds one grant. The real host and desk still need verification.
 
 ## Check a link
 

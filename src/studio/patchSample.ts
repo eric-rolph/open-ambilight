@@ -14,9 +14,16 @@ export function previewCue(
   blackout: boolean,
   universe: number,
 ): Uint8Array {
-  if (!patch?.valid) throw Error(patch?.errors?.[0] ?? 'Resolve the patch before sampling a cue.');
   if (!Number.isInteger(universe) || universe < 1 || universe > MAX_UNIVERSE)
     throw Error('Select a universe from 1 to ' + MAX_UNIVERSE + '.');
+  return previewPatch(show, patch, cueIndex, fraction, blackout).get(universe) ?? new Uint8Array(512);
+}
+
+/** One render for a whole-patch comparison, even for sparse or split fixtures. */
+export function previewPatch(
+  show: Show, patch: Patch, cueIndex: number, fraction: number, blackout: boolean,
+) {
+  if (!patch?.valid) throw Error(patch?.errors?.[0] ?? 'Resolve the patch before sampling a cue.');
   if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1 || typeof blackout !== 'boolean')
     throw Error('Check the cue position and blackout setting.');
   validateShow(show);
@@ -27,7 +34,6 @@ export function previewCue(
   const draft = buildPatch(show.fixtures);
   if (!draft.valid) throw Error(draft.errors[0]);
   if (draft.layoutKey !== patch.layoutKey) throw Error('The patch has changed. Refresh the draft.');
-  if (!draft.universes.includes(universe)) return new Uint8Array(512);
 
   const cue = show.cues[cueIndex],
     previous = show.cues[cueIndex - 1];
@@ -65,12 +71,13 @@ export function previewCue(
   const packet = encodeDmx(draft, frame.rgb, blackout, engine.outputAim);
   // Offsets come from the encoder's patch compiler for both OAD formats,
   // including sparse universes and pixels carried from an earlier universe.
+  const result = new Map<number,Uint8Array>();
   for (const row of draft.rows) {
-    const span = row.spans.find((s) => s.universe === universe);
-    if (span) {
+    for (const span of row.spans) {
+      if (result.has(span.universe)) continue;
       const start = span.offset - (span.channel - 1);
-      return packet.slice(start, start + 512);
+      result.set(span.universe, packet.slice(start, start + 512));
     }
   }
-  throw Error('The selected universe has no valid patch spans.');
+  return result;
 }

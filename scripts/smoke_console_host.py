@@ -90,4 +90,38 @@ for variant in ("granted", "unavailable", "partial", "invalid", "occupied", "mis
         check=True,
     )
 
-print("Passed seven Lua 5.4 host simulations. No real console was used.")
+patch_reader = subprocess.check_output(
+    ["node","-e","""
+    const j=require('jiti').createJiti(process.cwd()+'/check.cjs');
+    const show=j('./src/studio/nightfallRig.ts').productionNightfall(false,'redrocks');
+    process.stdout.write(j('./src/studio/consoleHost.ts').patchReader(show));
+    """], encoding="utf8")
+env.variant = "patch"
+runtime.execute("""
+    exported=nil
+    function GetDMXUniverse(u, percent)
+        assert(u>=1 and u<=101 and percent==false)
+        if u==47 then return nil end
+        local bytes={}
+        for i=1,512 do bytes[i]=(i+u)%256 end
+        return bytes
+    end
+    function ExportJson(file,data)
+        assert(file=="mock/OpenAmbilight_Patch_1.json" and not exported)
+        exported=data
+        return true
+    end
+""")
+runtime.execute(patch_reader)()
+patch=dict(env.exported)
+assert patch["u47"] == "" and patch["u101"].startswith("6667")
+subprocess.run(["node","-e","""
+    const j=require('jiti').createJiti(process.cwd()+'/check.cjs');
+    const show=j('./src/studio/nightfallRig.ts').productionNightfall(false,'redrocks');
+    const {compareDeskPatch,readDeskFile}=j('./src/studio/consoleHost.ts');
+    const file=readDeskFile(JSON.parse(require('node:fs').readFileSync(0,'utf8')));
+    const result=compareDeskPatch(show,file,0,0.1);
+    if(result.expected!==101 || result.compared!==100 || result.rows[46].status!=='Unavailable' ||
+        result.rows[100].differences.length<100) process.exit(1);
+    """],input=json.dumps(patch),encoding="utf8",check=True)
+print("Passed seven single-universe Lua 5.4 cases and 101-universe capture with one missing grant. Simulated host.")

@@ -1,4 +1,4 @@
-import { hostReader, readHostObservation, compareHostObservation, type HostObservation } from './consoleHost';
+import { hostReader, patchReader, readDeskFile, compareHostObservation, compareDeskPatch } from './consoleHost';
 import { observerCommand, reviewSession, sampleSession } from './consoleSession';
 import type { Show } from './model';
 import { download, esc } from './ui';
@@ -16,10 +16,11 @@ export function sessionTools(local: boolean, docs: string) {
       <a target="_blank" rel="noopener" href="${docs}console-session.md">Setup guide ↗</a>
     </div>
     <div id="desk-host" hidden>
-      <small>Download a Lua component and run it on grandMA3 to save host details and one granted DMX universe. Read the JSON here. Studio stays offline.</small>
+      <small>Run the Lua component on a held grandMA3 look. Choose one universe or all patched universes. The desk reads them in sequence. Missing grants stay visible.</small>
       <div class="cv-actions">
         <label>Desk universe<input type="number" min="1" max="1024" value="1" id="desk-universe"></label>
         <button type="button" class="box" id="desk-plugin">Download Lua</button>
+        <button type="button" class="box" id="desk-whole">Whole patch Lua</button>
         <button type="button" class="box" id="desk-load">Read desk JSON</button>
         <input type="file" id="desk-file" accept=".json" hidden>
       </div>
@@ -52,6 +53,13 @@ export function sessionTools(local: boolean, docs: string) {
         <label id="desk-range-option" hidden>Fader range<input id="desk-range" maxlength="10" inputmode="numeric" placeholder="Raw"></label>
       </div>
       <label id="desk-focus-option"><input type="checkbox" id="desk-focus"> Subscribe to pan and tilt feedback</label>
+      <div id="desk-patch-option">
+        <label><input type="checkbox" id="desk-patch"> Read one channel part every 5 seconds</label>
+        <div id="desk-patch-inputs" hidden><div class="cv-actions">
+          <label>Channel<input id="desk-channel" inputmode="numeric" maxlength="6" value="1"></label>
+          <label>Part (0 for base)<input id="desk-part" inputmode="numeric" maxlength="4" value="1"></label>
+        </div><small>Compare desk addresses before routing. Includes Augment3d data when available.</small></div>
+      </div>
       <small id="desk-hint"></small>
       <div class="cv-actions"><button type="button" class="box" id="desk-copy">Copy command</button>
         <small>Run in the repository folder. Ctrl+C stops the helper.</small>
@@ -84,7 +92,7 @@ export function wireSession(area: HTMLElement, show: Show) {
     compare = el('compare'),
     report = el('report'),
     cue = area.querySelector<HTMLSelectElement>('#desk-cue')!;
-  let observed: HostObservation | undefined;
+  let observed: ReturnType<typeof readDeskFile> | undefined;
   let revision = 0;
   const clearReport = () => {
     diff.replaceChildren();
@@ -111,6 +119,15 @@ export function wireSession(area: HTMLElement, show: Show) {
     }
   };
   el('load').onclick = () => input('file').click();
+  el('whole').onclick = () => {
+    try {
+      download('Desk patch.lua', patchReader(show), 'text/plain;charset=utf-8');
+    } catch (e) {
+      context.textContent = (e as Error).message;
+      compare.hidden = true;
+      clearReport();
+    }
+  };
   input('file').onchange = async () => {
     const file = input('file').files?.[0];
     input('file').value = '';
@@ -121,20 +138,23 @@ export function wireSession(area: HTMLElement, show: Show) {
     compare.hidden = true;
     context.textContent = 'Reading desk observation…';
     try {
-      if (file.size > 65536) throw Error('Desk observation files are limited to 64 KiB.');
+      if (file.size > 2 * 1024 * 1024) throw Error('Desk observation files are limited to 2 MiB.');
       const data = JSON.parse(await file.text());
       if (current !== revision) return;
-      observed = readHostObservation(data);
-      const { context: c, universe, slots } = observed;
+      observed = readDeskFile(data);
+      const c = observed.context;
+      const label = 'samples' in observed ? 'Patch · ' + observed.samples.size + ' requested' :
+        'Desk U' + observed.universe;
       context.textContent = [
-        'Desk U' + universe + ' · ' + [c.host, c.subtype, c.build, c.showStatus].filter(Boolean).join(' · '),
+        label + ' · ' + [c.host, c.subtype, c.build, c.showStatus].filter(Boolean).join(' · '),
         'DataPool ' + (c.pool || '—') + ' · Page ' + (c.page || '—'),
         'Selected sequence ' + (c.sequence || '—') + ' · Last activated cue ' + (c.currentCue || '—'),
-        slots.length
+        'samples' in observed ? [...observed.samples.values()].filter(s=>s.length===512).length +
+          ' complete universes. Compare to identify gaps and changes.' : observed.slots.length
           ? '512 observed slot values. Choose the corresponding Studio cue.'
           : 'Desk values unavailable. Check the universe grant.',
       ].join('\n');
-      compare.hidden = slots.length === 0;
+      compare.hidden = 'slots' in observed && observed.slots.length === 0;
     } catch (e) {
       if (current === revision)
         context.textContent =
@@ -147,6 +167,44 @@ export function wireSession(area: HTMLElement, show: Show) {
     clearReport();
     if (!observed) return;
     try {
+      if ('samples' in observed) {
+        const result = compareDeskPatch(show,observed,Number(cue.value),input('position').valueAsNumber/100);
+        const title = document.createElement('strong');
+        title.textContent = result.compared + ' of ' + result.expected + ' patch universes compared · ' +
+          result.totalDifferences.toLocaleString() + ' slot differences · ' + result.unpatched + ' unpatched';
+        diff.append(title);
+        const issues = result.rows.filter(row=>row.status!=='Compared' || row.differences.length);
+        const select = document.createElement('select');
+        select.setAttribute('aria-label','Universe to inspect');
+        select.style.maxWidth='100%';
+        const details = document.createElement('div');
+        for (const r of issues) select.add(new Option('U' + r.universe + ' · ' +
+          (r.status==='Compared' ? r.differences.length + ' differences' : r.status),String(r.universe)));
+        if (issues.length) {
+          diff.append(document.createElement('br'),select,details);
+          const draw = () => {
+            const r = issues[select.selectedIndex];
+            details.replaceChildren();
+            if (r.status!=='Compared') {
+              details.textContent = r.status === 'Outside patch' ? 'Desk universe outside this Studio patch.' :
+                'No complete values. Check the console grant and the patch revision.';
+              return;
+            }
+            for (const [slot,studio,desk] of r.differences) {
+              const span = r.spans.find(s=>s.first<=slot && s.last>=slot);
+              const line = document.createElement('div');
+              line.textContent = 'U' + r.universe + '.' + slot + ' · ' + (span?.fixture ?? 'Unpatched') +
+                ' · Desk ' + desk + ' · Studio ' + studio;
+              details.append(line);
+            }
+          };
+          select.onchange = draw;
+          draw();
+        }
+        report.disabled = false;
+        report.onclick = () => download('Desk patch comparison.json', JSON.stringify(result));
+        return;
+      }
       const result = compareHostObservation(
         show,
         observed,
@@ -182,6 +240,9 @@ export function wireSession(area: HTMLElement, show: Show) {
     const tcp = kind === 'length' || kind === 'slip';
     el('prefix-option').hidden = el('range-option').hidden = kind !== 'ma3';
     el('focus-option').hidden = !tcp;
+    el('patch-option').hidden = !tcp;
+    const patch = tcp && input('patch').checked;
+    el('patch-inputs').hidden = !patch;
     el('side').textContent = tcp ? 'Desk port' : 'Local port';
     el('hint').textContent = tcp
       ? 'Match Eos framing and port. Running this command opens TCP and requests ping, version and session data.'
@@ -194,6 +255,7 @@ export function wireSession(area: HTMLElement, show: Show) {
         bind: input('bind').value,
         port: input('port').value,
         focus: tcp && input('focus').checked,
+        patch: patch ? { channel: input('channel').value, part: input('part').value } : undefined,
         prefix: input('prefix').value,
         faderRange: input('range').value,
       });
@@ -213,6 +275,7 @@ export function wireSession(area: HTMLElement, show: Show) {
     input('port').value =
       ({ length: '3032', slip: '3037' } as Record<string, string>)[transport.value] ?? '8099';
     input('focus').checked = false;
+    input('patch').checked = false;
     refresh();
   };
   copy.onclick = async () => {
@@ -266,7 +329,17 @@ export function wireSession(area: HTMLElement, show: Show) {
       reset();
       monitor.hidden = false;
       stop.textContent = 'Close';
-      render(sampleSession(show, desk), true);
+      const demo = sampleSession(show, desk);
+      if (demo.stream) {
+        demo.stream.watchPatch = { channel: 17, part: 1 };
+        demo.patch = {
+          channel: 17, part: 1, uid: '00000000-0000-0000-0000-000000000017', index: -1,
+          label: 'Example wash', manufacturer: 'Studio', model: 'Example RGBW', start: 513,
+          end: 516, intensity: 0, partCount: 1, ageMs: 190,
+          position: { xyz: [3, 1, 6], orientation: [10, 20, 0], fpe: 1 },
+        };
+      }
+      render(demo, true);
     };
   if (watch)
     watch.onclick = () => {

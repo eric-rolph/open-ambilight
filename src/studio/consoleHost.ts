@@ -1,8 +1,9 @@
 import type { Show } from './model';
 import { buildPatch } from './patch';
-import { previewCue } from './patchSample';
+import { previewCue, previewPatch } from './patchSample';
 
 const schema = 'open-ambilight/ma-observation-1';
+const rigSchema = 'open-ambilight/ma-patch-1';
 const keys = ['host', 'subtype', 'build', 'showStatus', 'pool', 'page', 'sequence', 'currentCue'] as const;
 const universeValid = (u: number) => Number.isInteger(u) && u >= 1 && u <= 1024;
 
@@ -10,42 +11,57 @@ const universeValid = (u: number) => Number.isInteger(u) && u >= 1 && u <= 1024;
  * Hex strings avoid quoting and array ambiguities in the host's ExportJson. */
 export function hostReader(universe: number) {
   if (!universeValid(universe)) throw Error('Select a grandMA3 universe from 1 to 1024.');
-  return `-- Open Ambilight: read host context and one universe. Exports a local file only.
+  return reader([universe], false);
+}
+
+export function patchReader(show: Show) {
+  const patch = buildPatch(show.fixtures);
+  if (!patch.valid) throw Error(patch.errors[0]);
+  if (!patch.universes.length || !patch.universes.every(universeValid))
+    throw Error('Whole-patch capture requires every Studio universe to be within 1–1024.');
+  return reader(patch.universes, true);
+}
+
+function reader(universes: number[], whole: boolean) {
+  const list = universes.join(',');
+  return `-- Open Ambilight: read host context and granted levels. Exports a local file only.
 return function()
-  local u = ${universe}
+  ${whole ? 'local requested = {' + list + '}' : 'local u = ' + list}
   local function read(fn)
     local ok, s = pcall(fn)
     if not ok or type(s) ~= "string" or #s > 1024 then return "" end
     return (s:gsub(".", function(c) return string.format("%02x", string.byte(c)) end))
   end
   local capture = {
-    schema = "${schema}", universe = u,
+    schema = "${whole ? rigSchema : schema}", ${whole ? 'requested = "' + list + '"' : 'universe = u'},
     host = read(HostType), subtype = read(HostSubType),
     build = read(function() return BuildDetails().BigVersion end),
     showStatus = read(GetShowFileStatus),
     pool = read(function() return DataPool().Name end),
     page = read(function() return CurrentExecPage().Name end),
     sequence = read(function() return SelectedSequence().Name end),
-    currentCue = read(function() return GetCurrentCue().Name end),
-    slots = ""
+    currentCue = read(function() return GetCurrentCue().Name end)
   }
-  local ok, levels = pcall(GetDMXUniverse, u, false)
-  if ok and type(levels) == "table" then
+  local function sample(u)
+    local ok, levels = pcall(GetDMXUniverse, u, false)
+    if not ok or type(levels) ~= "table" then return "" end
     local bytes = {}
     for n = 1, 512 do
       local v = levels[n]
       if type(v) ~= "number" or v < 0 or v > 255 or v ~= math.floor(v) then break end
       bytes[n] = string.format("%02x", v)
     end
-    if #bytes == 512 then capture.slots = table.concat(bytes) end
+    if #bytes == 512 then return table.concat(bytes) end
+    return ""
   end
+  ${whole ? 'for _, number in ipairs(requested) do capture["u" .. number] = sample(number) end' : 'capture.slots = sample(u)'}
   local directory = GetPath(Enums.PathType.Library)
   if not directory or directory == "" then
     Printf("Open Ambilight: no library directory")
     return
   end
   for n = 1, 100 do
-    local file = directory .. GetPathSeparator() .. "OpenAmbilight_U" .. u .. "_" .. n .. ".json"
+    local file = directory .. GetPathSeparator() .. "OpenAmbilight_${whole ? 'Patch' : 'U" .. u .. "' }_" .. n .. ".json"
     local exists = FileExists(file)
     if exists == false or exists == 0 then
       local saved = ExportJson(file, capture)
@@ -89,6 +105,68 @@ export function readHostObservation(data: unknown) {
 }
 
 export type HostObservation = ReturnType<typeof readHostObservation>;
+
+export function readDeskFile(data: unknown) {
+  const p = data as Record<string,unknown>;
+  if (p?.schema !== rigSchema) return readHostObservation(data);
+  if (typeof p.requested !== 'string' || p.requested.length > 5120)
+    throw Error('Missing list of captured universes.');
+  const ids = p.requested.split(',').map(Number);
+  if (ids.length > 1024 || !ids.every(universeValid) || ids.join(',') !== p.requested ||
+      new Set(ids).size !== ids.length) throw Error('Invalid or duplicate desk universe.');
+  const expected = new Set(['schema', 'requested', ...keys, ...ids.map(id => 'u' + id)]);
+  if (Object.keys(p).some(k => !expected.has(k))) throw Error('Unexpected data in desk capture.');
+  const {context} = readHostObservation({...p, schema, universe:ids[0], slots:''});
+  const samples = new Map<number, Uint8Array>();
+  for (const id of ids) {
+    const slots = bytes(p['u' + id]);
+    if (slots.length && slots.length !== 512) throw Error('Incomplete desk universe ' + id + '.');
+    samples.set(id, slots);
+  }
+  return {context, samples};
+}
+
+/** A grant is never inferred from silence. Differences stay compact for large shows. */
+export function compareDeskPatch(show: Show, desk: Extract<ReturnType<typeof readDeskFile>, {samples: unknown}>,
+  cue: number, fraction: number) {
+  const patch = buildPatch(show.fixtures);
+  const preview = previewPatch(show, patch, cue, fraction, false);
+  const scope = new Set([...patch.universes, ...desk.samples.keys()]);
+  const rows = Array.from(scope).sort((a,b) => a-b).map(universe => {
+    const observed = desk.samples.get(universe);
+    const expected = preview.get(universe);
+    const status = !expected ? 'Outside patch' : !observed ? 'Not captured' :
+      !observed.length ? 'Unavailable' : 'Compared';
+    const differences: [number,number,number][] = [];
+    const spans: {first:number; last:number; fixture:string; id:string; differences:number}[] = [];
+    let unpatched = 0;
+    if (expected && observed?.length === 512) {
+      const owners = new Int32Array(512).fill(-1);
+      for (const row of patch.rows) {
+        const part = row.spans.find(s=>s.universe===universe);
+        if (!part) continue;
+        const width = row.custom ? row.channels : row.channels / row.fixture.ledCount;
+        const last = part.channel - 1 + part.count * width;
+        owners.fill(spans.length, part.channel-1, last);
+        spans.push({first:part.channel,last,fixture:row.fixture.name,id:row.fixture.id,differences:0});
+      }
+      for(let i=0;i<512;i++) {
+        if (expected[i] === observed[i]) continue;
+        differences.push([i+1,expected[i],observed[i]]);
+        if(owners[i] < 0) unpatched++;
+        else spans[owners[i]].differences++;
+      }
+    }
+    return {universe,status,spans,unpatched,differences};
+  });
+  const compared = rows.filter(r=>r.status==='Compared').length;
+  return {schema:'open-ambilight/ma-patch-comparison-1', context:desk.context, project:show.name,
+    cue:cue+1, label:show.cues[cue].name,fraction, compared, expected:patch.universes.length,
+    totalDifferences:rows.reduce((sum,r)=>sum+r.differences.length,0),
+    unpatched:rows.reduce((sum,r)=>sum+r.unpatched,0), rows,
+    differenceFields:['slot','studio','desk'],
+    scope:'Sequential desk reads against one Studio preview. Compare a held look on matching internal universe numbers. No fixture or network verification.'};
+}
 
 /** Compare the literal desk universe to the same internal Studio universe.
  * Never use imported observations as playback data. */
