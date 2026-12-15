@@ -222,6 +222,7 @@ const groups: { name: string; items: Command[] }[] = [
         '',
         'packages zip electrics recovery modules import export',
       ],
+      ['exchange', 'FolderOpen', 'File exchange', 'Compare patches, plans and cue timing', '', 'import export open save files vectorworks grandMA3 Eos Augment3d QLC+ Ableton Live xLights GDTF MVR SVG ALS QXW CSV ESF3D XSQ'],
       [
         'files',
         'FileText',
@@ -341,7 +342,7 @@ function phaseGroups(key: Phase) {
   if (key === 'all') return groups;
   const sets: Record<Exclude<Phase, 'all'>, string[][]> = {
     draft: [
-      ['01 · Layout', 'venue', 'buildSet', 'files', 'legacy'],
+      ['01 · Layout', 'venue', 'buildSet', 'exchange', 'files', 'legacy'],
       ['02 · Lighting', 'profiles', 'equipment', 'patchStudio', 'circuits', 'tour'],
       ['03 · Review', 'preflight', 'motorAudit', 'changes', 'packages'],
     ],
@@ -353,7 +354,7 @@ function phaseGroups(key: Phase) {
     prep: [
       ['01 · Check the rig', 'preflight', 'audience', 'coverage', 'circuits', 'patchStudio', 'routes', 'tour'],
       ['02 · Rehearse', 'signals', 'stackEdit', 'timing', 'motorAudit', 'followSpot', 'marks', 'sync', 'setlist'],
-      ['03 · Handoff', 'independent', 'changes', 'files', 'packages'],
+      ['03 · Handoff', 'independent', 'changes', 'exchange', 'files', 'packages'],
     ],
   };
   const commands = new Map(groups.flatMap((g) => g.items.map((cmd) => [cmd[0], cmd] as const)));
@@ -372,7 +373,7 @@ export function project(s: Show, saved: boolean, patch: Patch = buildPatch(s.fix
     'Show file',
     `<div class="sm-file">
  <label>${icon('PencilRuler', 15)}${input('name', s.name, 'Project name')}</label>
- ${btn('new', 'Plus', 'New show', 'New show', 'box') + btn('open', 'FolderOpen', 'Open show', 'Open a Studio show, player snapshot (.oap) or Classic backup', 'box') + btn('save', 'Download', 'Export show', 'Export show', 'primary')}
+ ${btn('new', 'Plus', 'New show', 'New show', 'box') + btn('open', 'FolderOpen', 'Open show', 'Open a show, plot, fixture, sequence, timing file or player snapshot', 'box') + btn('save', 'Download', 'Export show', 'Export show', 'primary')}
  </div>
  <div class="sm-search">${icon('Search', 17)}<input type="search" autocomplete="off" aria-label="Find a tool or practice show" placeholder="Find a tool or practice show" spellcheck="false" maxlength="120"><small role="status"></small></div>
  <div class="sm-phase">

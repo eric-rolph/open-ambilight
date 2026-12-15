@@ -1,0 +1,211 @@
+import { unzipSync } from 'fflate';
+import { reviewDesk, saveDesk, scanDesk } from './deskExchange';
+import { reviewQlc, saveQlc, scanQlc } from './qlcExchange';
+import { readAugment, saveAugment } from './augmentExchange';
+import { reviewXlights, saveXlights, scanXlights } from './xlightsExchange';
+import { reviewAbleton, saveAbleton, scanAbleton } from './abletonExchange';
+import { reviewSvgPlot } from './svgPlot';
+import { createShow, makeLayer } from './presets';
+import { validateShow, type Show } from './model';
+
+export const fileTypes =
+  '.mvr,.gdtf,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio';
+export type Destination = 'mvr' | 'profile' | 'packages' | 'buildSet' | 'show' | 'csv';
+export type Changes = {
+  show: Show;
+  rows: number;
+  changed: number;
+  warnings: string[];
+  preview: { number: number; name: string; before: string; after: string; type?: string; profile?: string }[];
+};
+type Inventory = ReturnType<typeof scanDesk>['preview'];
+export type Review = {
+  title: string;
+  info: string;
+  warnings: string[];
+  inventory?: Inventory;
+  tracks?: { name: string; count: number }[];
+  compare?: (track?: string) => Changes;
+  copy?: () => Uint8Array;
+  copyLabel?: string;
+  reference?: Show;
+};
+const guide: Record<string, string> = {
+  show: 'In grandMA3, export the patch as MVR with fixture types. A .show backup also contains programming that MVR cannot transfer.',
+  ma2: 'Export the rig via an MVR-capable console or use an editable patch worksheet. A console backup cannot be restored in Studio.',
+  vwx: 'In Vectorworks Spotlight use Export MVR with GDTF fixtures and GLB models. Export a DXF separately for a ground plan.',
+  vsn: 'Open the Vision project in its source application and export an MVR plot from Spotlight.',
+  esf: 'Export an Eos patch CSV, or use a supported Eos 3.x .esf3d for fixture positions.',
+  dwg: 'Export an ASCII DXF ground plan or GLB mesh before opening in Set designer.',
+  toe: 'A TouchDesigner network runs in TouchDesigner. Use Signals for OSC input, or render video for Wall Studio.',
+  maxpat: 'Open the patch in Max and use Signals for MIDI or OSC. Studio does not execute patch code.',
+  avc: 'A Resolume composition needs its media and effects engine. Export media for Wall Studio and use OTIO or CMX for cut timing.',
+  edl: 'Open CMX cut lists in Wall Studio. Choose Design & video below.',
+  blend: 'Export a GLB mesh from Blender for Set designer.',
+  fbx: 'Convert the mesh to embedded GLB or OBJ in the authoring application.',
+};
+export const extension = (name: string) => name.split('.').at(-1)?.toLowerCase() ?? '';
+const max: Record<string, number> = { a3d: 64, esf3d: 64, als: 8, zip: 64, json: 32 };
+export async function inspectExchange(s: Show, file: File): Promise<Destination | Review> {
+  const ext = extension(file.name);
+  if (Object.hasOwn(guide, ext)) throw Error(guide[ext]);
+  if (!fileTypes.split(',').includes('.' + ext))
+    throw Error('Unknown project type. Choose a supported export from the format guide.');
+  if (ext === 'mvr') return 'mvr';
+  if (ext === 'gdtf') return 'profile';
+  if (ext === 'oap') return 'show';
+  if (ext === 'otio') return 'packages';
+  if (['obj', 'glb', 'gltf', 'dxf'].includes(ext)) return 'buildSet';
+  const size = max[ext] ?? 16;
+  if (!file.size || file.size > size * 1024 * 1024)
+    throw Error('Choose a non-empty file up to ' + size + ' MiB.');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const text = () => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  if (ext === 'zip') {
+    let count = 0,
+      production = false;
+    unzipSync(bytes, {
+      filter: (e) => {
+        if (++count > 8192) throw Error('Too many entries in the archive.');
+        if (e.name === 'production.json') production = true;
+        return false;
+      },
+    });
+    return production ? 'packages' : 'profile';
+  }
+  if (ext === 'json') {
+    const obj = JSON.parse(text());
+    if (obj?.format === 'open-ambilight/production/1') return 'packages';
+    if (obj?.format === 'open-ambilight/6' || (obj?.version === 2 && obj.settings)) return 'show';
+    if (Array.isArray(obj?.channels) || obj?.availableChannels || obj?.modes) return 'profile';
+    throw Error(
+      'Choose a Studio show, production module, fixture profile or Classic backup. Open other JSON in its own editor.',
+    );
+  }
+  if (ext === 'svg')
+    return {
+      title: 'SVG lighting plan',
+      info: 'Compare editable fixture positions with this show.',
+      warnings: [],
+      compare: () => reviewSvgPlot(s, text()),
+    };
+  if (ext === 'csv' || ext === 'qxw') {
+    const eos = ext === 'csv';
+    if (eos && /^No\.,["]?Name["]?,["]?Group["]?,/.test(new TextDecoder().decode(bytes.subarray(0, 64))))
+      return 'csv';
+    const { rows, unpatched, preview, warnings } = (eos ? scanDesk : scanQlc)(bytes);
+    return {
+      title: eos ? 'ETC Eos patch' : 'QLC+ workspace',
+      info: `${rows} fixtures · ${rows - unpatched} addressed · ${unpatched} unpatched`,
+      inventory: preview,
+      warnings,
+      compare: () => (eos ? reviewDesk : reviewQlc)(s, bytes),
+      copy: () => (eos ? saveDesk : saveQlc)(s, bytes),
+      copyLabel: 'Save Studio addresses to copy',
+    };
+  }
+  if (ext === 'xsq') {
+    const tracks = scanXlights(bytes);
+    return {
+      title: 'xLights sequence',
+      info: tracks.length + ' timing tracks · ' + s.cues.length + ' Studio cues',
+      warnings: [
+        'Save adds a named timing track rounded to the sequence frame grid. Effects remain in the sequence.',
+      ],
+      tracks,
+      compare: (name) => reviewXlights(s, bytes, name ?? ''),
+      copy: () => saveXlights(s, bytes),
+      copyLabel: 'Add cue track to copy',
+    };
+  }
+  if (ext === 'als') {
+    const d = scanAbleton(bytes);
+    return {
+      title: 'Ableton Live Set',
+      info: d.count + ' locators · ' + s.cues.length + ' Studio cues',
+      warnings: [
+        ...d.warnings,
+        'Only cue starts and matching arrangement locators transfer. Keep the original project and media.',
+      ],
+      compare: () => reviewAbleton(s, bytes),
+      copy: () => saveAbleton(s, bytes),
+      copyLabel: 'Write locators to copy',
+    };
+  }
+  if (ext !== 'a3d' && ext !== 'esf3d') throw Error('Unsupported exchange format.');
+  const { fixtures, venue, warnings } = readAugment(bytes);
+  const base = createShow('blank');
+  const reference = validateShow({
+    ...base,
+    name: 'Augment3d · ' + file.name.replace(/[\x00-\x1f]/g, ' ').slice(0, 180),
+    fixtures,
+    venue,
+    master: 0,
+    cues: [
+      { ...base.cues[0], name: 'Position reference', layers: [makeLayer({ level: 0, enabled: false })] },
+    ],
+  });
+  const source = new Map(fixtures.map((f) => [f.id, f]));
+  const currentById = new Map(s.fixtures.map((f) => [f.id, f]));
+  const matching =
+    s.fixtures.length === fixtures.length &&
+    s.fixtures.every(
+      (f) =>
+        source.has(f.id) &&
+        f.mvr?.sourceId === f.id &&
+        f.mvr.fixtureIdNumeric === source.get(f.id)!.mvr?.fixtureIdNumeric,
+    );
+  const xyz = (f: Show['fixtures'][number], v: Show['venue']) => [
+    (f.x - 0.5) * v.width,
+    (f.depth - 0.5) * v.depth,
+    (1 - f.y) * v.height + (v.mvrFloorMm ?? 0) / 1000,
+  ];
+  const coords = (v: number[]) => v.map((n) => n.toFixed(3)).join(', ');
+  const preview = fixtures.map((f) => {
+    const current = matching ? currentById.get(f.id) : undefined;
+    const address = coords(xyz(f, venue));
+    return {
+      number: f.mvr!.fixtureIdNumeric!,
+      name: f.name,
+      type: 'XYZ · m',
+      width: undefined,
+      address,
+      before: current ? coords(xyz(current, s.venue)) : address,
+      after: address,
+    };
+  });
+  return {
+    title: 'Augment3d positions · experimental',
+    info: fixtures.length + ' mounts · world XYZ in metres',
+    warnings: [
+      ...warnings,
+      matching
+        ? 'Saving a copy transfers Studio positions into the original scene. All other edits stay here.'
+        : 'Opening a reference replaces the current project. Export it first. To return moves, reopen this same source file after editing.',
+    ],
+    reference: matching ? undefined : reference,
+    inventory: matching ? undefined : preview,
+    compare: matching
+      ? () => {
+          const units = s.fixtures.map((f) => {
+            const p = xyz(source.get(f.id)!, venue);
+            return {
+              ...f,
+              x: 0.5 + p[0] / s.venue.width,
+              depth: 0.5 + p[1] / s.venue.depth,
+              y: 1 - (p[2] - (s.venue.mvrFloorMm ?? 0) / 1000) / s.venue.height,
+            };
+          });
+          return {
+            show: validateShow({ ...s, fixtures: units }),
+            rows: units.length,
+            changed: preview.filter((r) => r.before !== r.after).length,
+            preview,
+            warnings: [],
+          };
+        }
+      : undefined,
+    copy: matching ? () => saveAugment(s, bytes) : undefined,
+    copyLabel: 'Save Studio XYZ to copy',
+  };
+}

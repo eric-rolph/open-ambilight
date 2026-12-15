@@ -18,12 +18,13 @@ export function files() {
   open(
     'Show paperwork',
     `<h3>Fixture exchange</h3><p>Preview an MVR before importing. Check fixture modes, transforms and addresses before enabling imported profiles. CSV replaces the rig.</p>
+    ${item('exchange', 'FolderOpen', 'File exchange', 'MVR with GDTF and scenery, Eos, QLC+, SVG, xLights and Ableton Live')}
     ${item('packages', 'FolderOpen', 'Production exchange', 'Modules, ZIP, CSV, MIDI markers and WebVTT')}
     ${item('buildSet', 'Box', 'Set designer', 'Import or export OBJ, DXF and GLB')}
     ${item('profiles', 'Settings2', 'Fixture profiles', 'Import GDTF, Open Fixture Library JSON or a custom channel map')}
     ${item('importMvr', 'Upload', 'Import MVR', 'Choose fixtures, scenery, both or a position update')}
     ${item('reviseMvr', 'FileText', 'Update MVR plot', 'Save changes only or return a revised copy with its original assets')}
-    ${item('exportMvr', 'Box', 'Export MVR', 'New fixture list without models or GDTF files')}
+    ${item('exportMvr', 'Box', 'Export MVR', 'Portable plot with GDTF patch profiles and scenic meshes')}
     ${item('importCsv', 'Table2', 'Import patch CSV', 'Use the columns in the exported sheet')}
     ${item('exportCsv', 'Download', 'Export patch CSV')}
     ${item('cueCsv', 'ListMusic', 'Export cues & focus CSV')}

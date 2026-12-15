@@ -1,0 +1,391 @@
+import './fileExchange.css';
+import { btn, dialog, download, esc, icon, open, type Icon } from './ui';
+import {
+  extension,
+  fileTypes,
+  inspectExchange,
+  type Review,
+  type Destination,
+  type Changes,
+} from './fileExchange';
+import { plotProfiles, exportPortablePlot } from './portablePlot';
+import { exportSvgPlot } from './svgPlot';
+import { newQlc } from './qlcExchange';
+import { productionZip } from './bundle';
+import { exportGLB, exportDXF, exportOBJ } from './scenicCad';
+import { exportOtio } from './otio';
+import { buildPatch } from './patch';
+import { importCsv } from './exchange';
+import { mergeRig, validateShow, type Show } from './model';
+
+const guides = 'https://github.com/eric-rolph/open-ambilight/blob/main/docs/';
+const message = (e: unknown) => (e instanceof Error ? e.message : 'Unable to process this file.');
+const choice = (id: string, i: Icon, label: string, primary = false) =>
+  `<button type="button" id="fe-${id}" class="${primary ? 'primary' : 'box'}">${icon(i, 15)}${label}</button>`;
+const notes = (list: string[]) => [...new Set(list)].map((s) => `<p>${esc(s)}</p>`).join('');
+const guide = (slug: string, label: string) =>
+  `<a href="${guides}${slug}.md" target="_blank" rel="noopener">${esc(label)} ↗</a>`;
+type OpenNext = (to: Destination, f: File) => void;
+const targets = [
+  ['Rig & patch', 'Grid3x3'],
+  ['Consoles', 'SlidersHorizontal'],
+  ['Design & video', 'Clapperboard'],
+  ['Music & timing', 'AudioWaveform'],
+] as const;
+
+export function openFileExchange(
+  s: Show,
+  apply: (next: Show, whole?: boolean) => void,
+  next: OpenNext,
+  initial?: File,
+) {
+  const patch = buildPatch(s.fixtures);
+  open(
+    'File exchange',
+    `<div class="fe" id="fe">
+  <div class="fe-summary"><div><strong>${esc(s.name)}</strong><small>${s.fixtures.length} fixtures · ${patch.universes.length} universes · ${s.set?.length ?? 0} set pieces · ${s.cues.length} cues</small></div>
+  ${choice('pick', 'FolderOpen', 'Open file', true)}<input type="file" id="fe-file" accept="${fileTypes}" hidden>
+  </div>
+  <div class="fe-tabs" role="group" aria-label="Exchange formats">${targets.map(([t, i], n) => `<button type="button" data-fe-tab="${n}">${icon(i, 15)}${t}</button>`).join('')}</div>
+  <div id="fe-body"></div><div id="fe-note" role="status" hidden></div>
+  <div class="fe-foot"><span>${icon('LockKeyhole', 13)} Local files · originals stay intact</span>${guide('file-exchange', 'Formats & limits')}${choice('zip', 'Download', 'Production ZIP')}</div>
+ </div>`,
+    true,
+  );
+  dialog.classList.add('file-exchange');
+  const root = dialog.querySelector<HTMLElement>('#fe')!;
+  const get = <T extends HTMLElement = HTMLElement>(k: string) => root.querySelector<T>('#fe-' + k)!;
+  const body = get('body'),
+    file = get<HTMLInputElement>('file'),
+    status = get('note');
+  const active = () => root.isConnected && dialog.open;
+  let generation = 0;
+  const notify = (t = '', error = false) => {
+    status.hidden = !t;
+    status.classList.toggle('fe-error', error);
+    status.textContent = t;
+    if (t) status.scrollIntoView({ block: 'nearest' });
+  };
+  const on = (id: string, action: () => void) => {
+    get(id).onclick = () => {
+      try {
+        notify();
+        action();
+      } catch (e) {
+        notify(message(e), true);
+      }
+    };
+  };
+  const save = (name: string, data: BlobPart, mime = 'application/octet-stream') => {
+    download(name, data, mime);
+    notify('Download requested · ' + name);
+  };
+  const group = (title: string, desc: string, controls: string) =>
+    `<div class="fe-format"><div><strong>${title}</strong><p>${desc}</p></div><div class="fe-actions">${controls}</div></div>`;
+  const back = () => `<button type="button" id="fe-back">${icon('ArrowLeft', 14)} All formats</button>`;
+  const selectTab = (tab: number) => {
+    for (const b of root.querySelectorAll<HTMLButtonElement>('[data-fe-tab]'))
+      b.setAttribute('aria-pressed', String(Number(b.dataset.feTab) === tab));
+  };
+  const saveMvr = () => {
+    const scenery = get<HTMLInputElement>('scenery')?.checked ? s.set : [];
+    save(s.name + ' · Plot.mvr', exportPortablePlot(s.fixtures, s.venue, scenery), 'application/zip');
+  };
+  function render(tab: number) {
+    ++generation;
+    notify();
+    selectTab(tab);
+    if (tab === 0) {
+      body.innerHTML =
+        group(
+          'MVR · Touring plot',
+          'Vectorworks Spotlight, grandMA3, Capture and Eos. For a plot you received, update the original to keep its models and fixture profiles.',
+          btn('importMvr', 'Upload', 'Open MVR', 'Open MVR', 'box') +
+            btn('reviseMvr', 'FileText', 'Update original', 'Update original MVR', 'box'),
+        ) +
+        `<div class="fe-plot"><div class="fe-heading"><div><strong>New MVR with GDTF profiles</strong><small id="fe-summary"></small></div>${choice('mvr', 'Download', 'Save MVR', true)}</div>
+    <div id="fe-profiles"></div>
+    ${s.set?.length ? `<label><input type="checkbox" id="fe-scenery" checked> Include ${s.set.length} scenic objects as separate GLB meshes</label>` : ''}
+    <p id="fe-limit"></p></div>` +
+        group(
+          'Fixture library',
+          'Open GDTF or Open Fixture Library JSON and ZIP. Download an individual planning profile above.',
+          btn('profiles', 'Settings2', 'Profiles', 'Fixture profiles', 'box'),
+        ) +
+        group(
+          'Studio patch',
+          'Use Studio CSV for fixture details and editable channel maps.',
+          btn('importCsv', 'Upload', 'Open CSV', 'Import patch CSV', 'box') +
+            btn('exportCsv', 'Download', 'Save CSV', 'Export patch CSV', 'box'),
+        );
+      try {
+        const { profiles, slots } = plotProfiles(s.fixtures);
+        const reserved = profiles.reduce((n, p) => n + p.reserved * p.count, 0);
+        get('summary').textContent =
+          `${profiles.length} profiles · ${slots.toLocaleString('en-US')} occupied DMX slots`;
+        get('profiles').innerHTML =
+          `<div class="fe-grid"><table><thead><tr><th>Qty</th><th>Planning profile</th><th>Slots</th><th>Reserved</th><th>GDTF</th></tr></thead><tbody>${profiles.map((p, i) => `<tr><td>${p.count}</td><td>${esc(p.title)}</td><td>${p.slots}</td><td>${p.reserved}</td><td><button type="button" id="fe-p${i}" aria-label="Download ${esc(p.title)} GDTF" title="Download GDTF">${icon('Download', 15)}</button></td></tr>`).join('')}</tbody></table></div>`;
+        profiles.forEach((p, i) => on('p' + i, () => save(p.file, p.bytes, 'application/zip')));
+        get('limit').textContent =
+          (reserved ? reserved.toLocaleString('en-US') + ' slots are reserved across this rig. ' : '') +
+          'Planning profiles preserve the footprint. Use manufacturer profiles for full functions. Cues and editable set objects stay in the production ZIP.';
+        on('mvr', saveMvr);
+      } catch (e) {
+        get('limit').textContent = message(e);
+        get('limit').classList.add('fe-error');
+        get<HTMLButtonElement>('mvr').disabled = true;
+      }
+    } else if (tab === 1) {
+      body.innerHTML =
+        group(
+          'ETC Eos · CSV',
+          'Compare patched channel addresses. Apply to this rig or update an original CSV export. ' +
+            guide('desk-exchange', 'Eos columns'),
+          choice('eos', 'FolderOpen', 'Choose CSV'),
+        ) +
+        group(
+          'Augment3d · ESF3D / A3D',
+          'Experimental XYZ editor for flat scenes. Open disabled reference mounts, move them in Plot, then choose the original again to save a copy. ' +
+            guide('augment-exchange', 'Limits'),
+          choice('aug', 'FolderOpen', 'Choose scene'),
+        ) +
+        group(
+          'QLC+ · QXW',
+          'Match by unique fixture name and slot count. Return addresses to a copy. New files support generic dimmers only. ' +
+            guide('qlc-exchange', 'Details'),
+          choice('qlc', 'FolderOpen', 'Choose QXW') +
+            (s.fixtures.length && s.fixtures.every((f) => !f.personality && f.profile === 'dimmer')
+              ? choice('dimmers', 'Download', 'New QXW')
+              : ''),
+        ) +
+        group(
+          'grandMA3 · MVR',
+          'Export the patch as MVR on the console. Native .show backups and console programming require the original desk.',
+          btn('importMvr', 'Upload', 'Open MVR', 'Open MVR', 'box'),
+        );
+      on('eos', () => pick('.csv'));
+      on('aug', () => pick('.esf3d,.a3d'));
+      on('qlc', () => pick('.qxw'));
+      if (get('dimmers')) on('dimmers', () => save(s.name + '.qxw', newQlc(s)));
+    } else if (tab === 2) {
+      body.innerHTML =
+        group(
+          'Editable lighting plan · SVG',
+          'Move complete fixture groups in a vector editor. Bring back X and depth by ID. ' +
+            guide('svg-plot', 'Editing rules'),
+          choice('svg-open', 'Upload', 'Open SVG') + choice('svg', 'Download', 'Save SVG'),
+        ) +
+        group(
+          'CAD & 3D scenery',
+          'Import meshes and DXF plans in Set designer. Save the whole set as geometry in metres.',
+          btn('buildSet', 'Box', 'Set designer', 'Set designer', 'box') +
+            (s.set?.length
+              ? choice('glb', 'Download', 'GLB') +
+                choice('obj', 'Download', 'OBJ') +
+                choice('dxf', 'Download', 'DXF')
+              : ''),
+        ) +
+        group(
+          'Video wall · OTIO / CMX 3600',
+          'Edit cuts and relink offline sources in Wall Studio. ' +
+            guide('wall-interchange', 'Timeline guide'),
+          '<a class="box" href="./walls.html?panel=direct" target="_blank" rel="noopener">Wall Studio ↗</a>',
+        ) +
+        group(
+          'Visual effects · OTIO',
+          'Exchange simulated FX edits with an editor that preserves Studio metadata.',
+          btn('packages', 'FolderOpen', 'Import edits', 'Import edits', 'box') +
+            choice('otio', 'Download', 'Save OTIO'),
+        );
+      on('svg-open', () => pick('.svg'));
+      on('svg', () => save(s.name + '.svg', exportSvgPlot(s), 'image/svg+xml'));
+      if (s.set?.length) {
+        on('glb', () => save(s.name + '.glb', exportGLB(s), 'model/gltf-binary'));
+        on('obj', () => save(s.name + '.obj', exportOBJ(s), 'text/plain'));
+        on('dxf', () => save(s.name + '.dxf', exportDXF(s), 'application/dxf'));
+      }
+      on('otio', () => save(s.name + '.fx.otio', exportOtio(s), 'application/json'));
+    } else {
+      body.innerHTML =
+        group(
+          'Ableton Live · ALS',
+          'Match arrangement locators by cue name or number. Return cue markers to a constant-tempo Live Set. ' +
+            guide('ableton-exchange', 'Locator rules'),
+          choice('als', 'FolderOpen', 'Choose Live Set'),
+        ) +
+        group(
+          'xLights · XSQ',
+          'Use a timing track to move cue starts, or add a new timing track to a sequence. ' +
+            guide('xlights-exchange', 'Frame timing'),
+          choice('xsq', 'FolderOpen', 'Choose sequence'),
+        ) +
+        group(
+          'Effects & markers',
+          'Export preview timing as MIDI markers, CSV, WebVTT or OpenTimelineIO.',
+          btn('packages', 'FolderOpen', 'Production exchange', 'Production exchange', 'box'),
+        ) +
+        group(
+          'TouchDesigner & Max',
+          'Use local OSC or MIDI for rehearsal. These applications run their own patches.',
+          btn('signals', 'AudioWaveform', 'Signals', 'Signals', 'box'),
+        );
+      on('als', () => pick('.als'));
+      on('xsq', () => pick('.xsq'));
+    }
+  }
+  function present(r: Review, f: File) {
+    const ext = extension(f.name);
+    const index = r.tracks?.findIndex((t) => t.count === s.cues.length) ?? -1;
+    body.innerHTML = `<div class="fe-review">${back()}<div class="fe-heading"><strong>${esc(r.title)}</strong><small>${esc(f.name)}</small></div>
+  <div class="fe-status">${esc(r.info)}</div>
+  ${r.tracks?.length ? `<label>Timing track <select id="fe-track">${r.tracks.map(({ name, count }, i) => `<option value="${i}" ${i === index ? 'selected' : ''}>${esc(name)} · ${count} marks</option>`).join('')}</select></label>` : ''}
+  <div id="fe-diff"></div><div class="fe-actions">${r.copy ? choice('copy', 'Download', r.copyLabel!) : ''}${choice('apply', 'Check', r.reference ? 'Open reference rig' : 'Apply to Studio', true)}</div></div>`;
+    on('back', () => render(0));
+    if (r.copy)
+      on('copy', () =>
+        save(f.name.slice(0, -ext.length - 1) + ' - Studio copy.' + ext, new Uint8Array(r.copy!())),
+      );
+    const track = get<HTMLSelectElement>('track');
+    const paint = () => {
+      let comparison: Changes | undefined,
+        reason = '';
+      if (r.compare)
+        try {
+          comparison = r.compare(track ? r.tracks![+track.value].name : undefined);
+        } catch (e) {
+          reason = message(e);
+        }
+      const data =
+        comparison?.preview.map((row) => [
+          row.number,
+          row.name,
+          row.before,
+          row.after,
+          row.profile ?? '',
+          row.type ?? '',
+        ]) ??
+        r.inventory?.map((row) => [row.number, row.name, row.address, row.type, row.width ?? '']) ??
+        [];
+      const columns = comparison
+        ? [
+            '#',
+            'Name',
+            'Studio',
+            'File',
+            ...(comparison.preview[0]?.profile ? ['Studio profile', 'File profile'] : []),
+          ]
+        : ['#', 'Name', 'File', 'Type', 'Slots'];
+      const label = comparison ? `${comparison.rows} matched · ${comparison.changed} changed` : reason;
+      get('diff').innerHTML =
+        `<div class="fe-notes">${notes([...r.warnings, ...(comparison?.warnings ?? [])])}</div>
+   ${label ? `<strong class="${reason ? 'fe-error' : 'fe-status'}">${esc(label)}</strong>` : ''}
+   ${data.length ? `<div class="fe-grid"><table><thead><tr>${columns.map((x) => `<th>${x}</th>`).join('')}</tr></thead><tbody id="fe-page"></tbody></table></div><div class="fe-pages"><button type="button" id="fe-prev">Previous</button><small id="fe-range"></small><button type="button" id="fe-next">Next</button></div>` : ''}`;
+      if (data.length) {
+        let page = 0;
+        if (comparison) data.sort((a, b) => Number(b[2] !== b[3]) - Number(a[2] !== a[3]));
+        const display = () => {
+          const end = Math.min(page + 50, data.length);
+          get('page').innerHTML = data
+            .slice(page, end)
+            .map(
+              (row) =>
+                `<tr class="${comparison && row[2] !== row[3] ? 'fe-change' : ''}">${row
+                  .slice(0, columns.length)
+                  .map((v) => `<td>${esc(v)}</td>`)
+                  .join('')}</tr>`,
+            )
+            .join('');
+          get('range').textContent = `${page + 1}–${end} of ${data.length}`;
+          get<HTMLButtonElement>('prev').disabled = !page;
+          get<HTMLButtonElement>('next').disabled = end >= data.length;
+          get('page').closest('.fe-grid')!.scrollTop = 0;
+        };
+        on('prev', () => {
+          page -= 50;
+          display();
+        });
+        on('next', () => {
+          page += 50;
+          display();
+        });
+        display();
+      }
+      const ok = get<HTMLButtonElement>('apply');
+      ok.disabled = !r.reference && !comparison?.changed;
+      ok.hidden = !comparison && !r.reference;
+      if (r.copy && r.inventory && r.compare) get<HTMLButtonElement>('copy').disabled = !comparison;
+      on('apply', () => {
+        if (r.reference) apply(r.reference, true);
+        else if (comparison?.changed) apply(comparison.show);
+        dialog.close();
+      });
+    };
+    if (track)
+      track.onchange = () => {
+        notify();
+        paint();
+      };
+    paint();
+  }
+  async function read(f: File) {
+    const number = ++generation;
+    selectTab(-1);
+    notify();
+    body.innerHTML = '<p>Reading file…</p>';
+    try {
+      const r = await inspectExchange(s, f);
+      if (!active() || number !== generation) return;
+      if (typeof r !== 'string') return present(r, f);
+      if (r === 'csv') {
+        const fixtures = importCsv(await f.text());
+        if (!active() || number !== generation) return;
+        const draft = validateShow(mergeRig(s, fixtures));
+        body.innerHTML = group(
+          'Studio patch CSV',
+          `Replace the current rig with ${fixtures.length} fixtures. Cue references to missing fixtures will be removed.`,
+          choice('apply', 'Check', 'Replace rig', true),
+        );
+        on('apply', () => {
+          apply(draft);
+          dialog.close();
+        });
+        return;
+      }
+      dialog.addEventListener('close', () => next(r, f), { once: true });
+      dialog.close();
+    } catch (e) {
+      if (!active() || number !== generation) return;
+      body.innerHTML = `<div class="fe-review">${back()}<strong>${esc(f.name)}</strong><p class="fe-error" role="alert">${esc(message(e))}</p></div>`;
+      on('back', () => render(0));
+    }
+  }
+  const pick = (accept = fileTypes) => {
+    file.accept = accept;
+    file.click();
+  };
+  file.onchange = () => {
+    const f = file.files?.[0];
+    file.value = '';
+    if (f) void read(f);
+  };
+  on('pick', () => pick());
+  on('zip', () => save(s.name + '.production.zip', productionZip(s), 'application/zip'));
+  for (const b of root.querySelectorAll<HTMLButtonElement>('[data-fe-tab]'))
+    b.onclick = () => render(+b.dataset.feTab!);
+  root.ondragover = (e) => {
+    e.preventDefault();
+    root.classList.add('fe-drag');
+  };
+  root.ondragleave = (e) => {
+    if (!root.contains(e.relatedTarget as Node)) root.classList.remove('fe-drag');
+  };
+  root.ondrop = (e) => {
+    e.preventDefault();
+    root.classList.remove('fe-drag');
+    const fs = e.dataTransfer?.files;
+    if (fs?.length === 1) void read(fs[0]);
+    else notify('Drop one file at a time.', true);
+  };
+  if (initial) void read(initial);
+  else render(0);
+}

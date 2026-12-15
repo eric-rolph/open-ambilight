@@ -1,0 +1,314 @@
+dialog.file-exchange {
+  width: min(850px, 96vw);
+  max-height: 93dvh;
+  & [hidden] {
+    display: none !important;
+  }
+  & .bar {
+    border-bottom: 1px solid var(--line);
+    z-index: 3;
+  }
+  & section {
+    padding: 0;
+  }
+  & .fe {
+    padding: 17px 22px;
+    display: grid;
+    gap: 15px;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+  & .fe-drag {
+    outline: 2px dashed var(--cyan);
+    outline-offset: -6px;
+  }
+  & .fe-summary,
+  & .fe-heading,
+  & .fe-format,
+  & .fe-actions,
+  & .fe-foot,
+  & .fe-foot span,
+  & .fe-pages {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  & .fe-summary,
+  & .fe-heading,
+  & .fe-format {
+    justify-content: space-between;
+  }
+  & .fe-summary > div,
+  & .fe-format > div:first-child,
+  & .fe-heading > div {
+    flex: 1 1 202px;
+  }
+  & .fe-summary strong {
+    font-size: 18px;
+    font-weight: 620;
+    letter-spacing: -0.4px;
+  }
+  & small {
+    display: block;
+    font-size: 12px;
+    color: #b3b7c7;
+    line-height: 1.6;
+  }
+  & .fe-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid #414353;
+  }
+  & .fe-tabs button {
+    border-radius: 0;
+    padding: 11px 5px;
+    gap: 7px;
+    white-space: normal;
+    border-bottom: 2px solid transparent;
+  }
+  & .fe-tabs button[aria-pressed='true'] {
+    color: var(--text);
+    background: #b49aff0a;
+    border-color: var(--violet);
+  }
+  & #fe-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 13px;
+  }
+  & .fe-format + .fe-format {
+    border-top: 1px solid #333543;
+    padding-top: 13px;
+  }
+  & a {
+    color: #c9b6ff;
+    text-decoration: none;
+    font-weight: 520;
+  }
+  & a:hover {
+    text-decoration: underline;
+  }
+  & p {
+    font-size: 12px;
+    margin: 3px 0 0;
+    line-height: 1.55;
+    color: #b7bbcb;
+  }
+  & .fe-actions {
+    gap: 6px;
+  }
+  & .fe-plot,
+  & .fe-review,
+  & #fe-diff {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  & .fe-plot {
+    border: 1px solid #383c4e;
+    padding: 14px;
+    border-radius: 9px;
+    background: var(--well);
+  }
+  & .fe-plot label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+  & .fe-format p {
+    max-width: 62ch;
+  }
+  & .fe-grid {
+    max-height: min(32dvh, 305px);
+    overflow: auto;
+    border: 1px solid #323643;
+    border-radius: 5px;
+  }
+  & table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    background: #16181f;
+  }
+  & th,
+  & td {
+    text-align: left;
+    padding: 6px 10px;
+    min-width: 47px;
+    overflow-wrap: normal;
+  }
+  & th {
+    position: sticky;
+    top: 0;
+    color: #bdc3d5;
+    background: #252833;
+    font-size: 11px;
+    z-index: 1;
+    font-weight: 550;
+  }
+  & td:nth-child(2) {
+    min-width: 140px;
+    overflow-wrap: anywhere;
+  }
+  & #fe-diff td {
+    vertical-align: top;
+    max-width: 200px;
+    overflow-wrap: anywhere;
+  }
+  & #fe-diff td:nth-child(n + 5) {
+    min-width: 95px;
+  }
+  & #fe-profiles td:not(:nth-child(2)) {
+    width: 1%;
+    text-align: right;
+  }
+  & #fe-profiles td:last-child button {
+    color: var(--violet);
+    padding: 2px 7px;
+    margin: auto;
+  }
+  & tbody tr + tr {
+    border-top: 1px solid var(--line);
+  }
+  & tbody tr:hover {
+    background: #262836;
+  }
+  & .fe-change td:nth-child(4),
+  & .fe-status,
+  & #fe-note {
+    color: var(--cyan);
+  }
+  & #fe-note {
+    font-size: 12px;
+  }
+  & .fe-error,
+  & #fe-note.fe-error {
+    color: #ffbc94;
+    line-height: 1.55;
+  }
+  & .fe-pages {
+    justify-content: flex-end;
+  }
+  & .fe-pages button {
+    padding-block: 3px;
+  }
+  & #fe-back {
+    color: var(--violet);
+    justify-self: start;
+    padding-left: 0;
+  }
+  & .fe-review select {
+    max-width: 100%;
+  }
+  & .fe-foot {
+    border-top: 1px solid #343644;
+    padding-top: 13px;
+    font-size: 12px;
+    gap: 16px;
+  }
+  & .fe-foot span {
+    margin-right: auto;
+    color: var(--muted);
+    gap: 6px;
+  }
+  & .box,
+  & .primary {
+    min-height: 33px;
+    font-size: 12px;
+    padding: 7px 10px;
+    white-space: normal;
+  }
+  & .fe-notes:empty {
+    display: none;
+  }
+  & .fe-notes p:first-child {
+    margin: 0;
+  }
+}
+@media (max-width: 620px) {
+  dialog.file-exchange {
+    & .fe {
+      padding: 12px;
+      gap: 11px;
+    }
+    & .fe-summary > div {
+      flex-basis: 126px;
+    }
+    & .fe-tabs {
+      grid-template-columns: repeat(2, 1fr);
+    }
+    & .fe-tabs button {
+      justify-content: flex-start;
+      padding: 8px 4px;
+    }
+    & .fe-plot {
+      padding: 10px;
+    }
+    & .fe-foot {
+      gap: 9px;
+    }
+    & .fe-foot span {
+      width: 100%;
+    }
+    & .fe-format > div:first-child {
+      flex-basis: 100%;
+    }
+    & .fe-grid {
+      max-height: 36dvh;
+    }
+    & #fe-profiles thead {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+    & #fe-profiles :is(table, tbody) {
+      display: block;
+    }
+    & #fe-profiles tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto auto 34px;
+      align-items: center;
+      padding: 7px 6px;
+    }
+    & #fe-profiles tr td {
+      text-align: left;
+      min-width: 0;
+      width: auto;
+      padding: 2px 4px;
+    }
+    & #fe-profiles td:nth-child(2) {
+      grid-row: 1;
+      grid-column: 1 / 4;
+    }
+    & #fe-profiles td:last-child {
+      grid-row: 1 / 3;
+      grid-column: 4;
+      padding: 0;
+    }
+    & #fe-profiles td:nth-child(-n + 4):not(:nth-child(2)) {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    & #fe-profiles td:first-child::after {
+      content: ' units';
+    }
+    & #fe-profiles td:nth-child(3)::after {
+      content: ' slots';
+    }
+    & #fe-profiles td:nth-child(4)::after {
+      content: ' reserved';
+    }
+    & .fe-summary small {
+      font-size: 11px;
+    }
+    & td,
+    & th {
+      padding: 6px;
+    }
+  }
+}

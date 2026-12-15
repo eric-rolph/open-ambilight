@@ -156,9 +156,9 @@ import { autoPatch, buildPatch } from './patch';
 import {
   importCsv,
   exportCsv,
-  exportMvr,
   exportCueCsv,
 } from './exchange';
+import { exportPortablePlot } from './portablePlot';
 import { printPlan } from './paper';
 import {
   byId,
@@ -1337,14 +1337,22 @@ function addFixtures(list: Fixture[], copyTimingFrom?: string) {
   }
   commit(true, true);
 }
-function load(type: string, accept: string) {
+function load(type: string, accept: string, supplied?: File): void {
   const file = byId<HTMLInputElement>('importFile');
   file.value = '';
   file.accept = accept;
-  file.onchange = () =>
+  const read = (f?: File) =>
     safe(async () => {
-      const f = file.files?.[0];
       if (!f) return;
+      if (type === 'auto') {
+        if (/\.oap$/i.test(f.name)) return load('show', '', f);
+        if (/\.json$/i.test(f.name) && f.size <= 16 * 1024 * 1024) {
+          const data = JSON.parse(await f.text());
+          if (data?.format === 'open-ambilight/6' || (data?.version === 2 && data.settings))
+            return load('show', '', f);
+        }
+        return exchangeFiles(f);
+      }
       if (type === 'stemStudy') {
         if (f.size > maxStudyBytes) throw Error('Choose an analysis smaller than 1 MiB.');
         const active = director;
@@ -1428,7 +1436,64 @@ function load(type: string, accept: string) {
         });
       }
     });
+  if (supplied) return read(supplied);
+  file.onchange = () => read(file.files?.[0]);
   file.click();
+}
+async function exchangeFiles(initial?: File) {
+  const check = () => {
+    notLive();
+    if (run || auditionPlan || stack || chase || msc || director || calls.recording || playbacks.rehearsing || audio.loading)
+      throw Error('Finish the current rehearsal, live inputs, audio load or Director edit before exchanging files.');
+  };
+  check();
+  const stamp = JSON.stringify(s);
+  const { openFileExchange } = await import('./fileExchangePanel');
+  const unchanged = () => {
+    check();
+    if (history.changedElsewhere || JSON.stringify(s) !== stamp)
+      throw Error('Show changed during file review. Reopen File exchange.');
+  };
+  unchanged();
+  if (dialog.open) throw Error('Finish the current edit before exchanging files.');
+  openFileExchange(s, (next, whole) => {
+    unchanged();
+    if (whole) {
+      replace(next);
+      scene.view = 'plot';
+      scene.plan = true;
+      stageViews();
+      dirty = true;
+      if (history.saved) toast('Position reference · disabled fixtures and temporary addresses. Undo restores the previous show.', 5500);
+      return;
+    }
+    s = history.show = validateShow(next);
+    leaveSignals();
+    stopMidi();
+    looks.release(true);
+    selected = '';
+    solo = undefined;
+    previous = undefined;
+    current = cueAt(s.cues, trackTime());
+    follow = true;
+    layerIndex = 0;
+    switchMode('design');
+    commit(true, true);
+    if (history.saved) toast('File changes applied · Undo restores the previous show.');
+  }, (target, f) => safe(() => {
+    unchanged();
+    if (target === 'packages' || target === 'buildSet') {
+      editProduction(target);
+      const picker = dialog.querySelector<HTMLInputElement>(target === 'packages' ? '#pkg-file' : '[data-sc="file"]');
+      if (!dialog.open || !picker) throw Error('Open the editor again to review the file.');
+      const drop = new DataTransfer();
+      drop.items.add(f);
+      picker.files = drop.files;
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+      return;
+    }
+    load(target, '', f);
+  }), initial);
 }
 async function changeSource(source: StudioSource | 'nightfall', v?: File | string) {
   if (stack && (calls.recording || locked()))
@@ -3134,6 +3199,7 @@ async function act(action: string) {
       'tour',
       'independent',
       'reviseMvr',
+      'exchange',
       'models',
       'changes',
       'circuits',
@@ -3527,7 +3593,9 @@ async function act(action: string) {
     }
     case 'open':
       notLive();
-      return load('show', '.json,.oap');
+      return load('auto', '.json,.oap,.zip,.mvr,.gdtf,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.svg,.glb,.gltf,.obj,.dxf,.otio');
+    case 'exchange':
+      return exchangeFiles();
     case 'save':
       download(s.name + '.show.json', serializeTourShow(mode === 'live' ? playbacks.materialize() : s));
       return;
@@ -3545,9 +3613,11 @@ async function act(action: string) {
     case 'importCsv':
       notLive();
       return load('csv', '.csv');
-    case 'exportMvr':
-      download(s.name + '.mvr', exportMvr(s.fixtures, s.venue), 'application/zip');
+    case 'exportMvr': {
+      download(s.name + ' · Plot.mvr', exportPortablePlot(s.fixtures, s.venue, s.set), 'application/zip');
+      toast('Planning plot · Verify reserved slots and manufacturer modes in File exchange.', 5500);
       return;
+    }
     case 'reviseMvr': {
       notLive();
       const { openMvrRevision } = await import('./mvrRevisionPanel');
@@ -4947,7 +5017,11 @@ if (example || audio.recordingHash) {
           );
   }
 }
-if (options.get('panel') === 'signals' && !autoBenchmark) {
+if (options.get('panel') === 'exchange' && !autoBenchmark) {
+  audio.pause();
+  render();
+  safe(() => act('exchange'));
+} else if (options.get('panel') === 'signals' && !autoBenchmark) {
   audio.pause();
   render();
   safe(openSignals);

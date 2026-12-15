@@ -1,5 +1,6 @@
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { exportCsv, exportCueCsv, exportMvr } from './exchange';
+import { exportPortablePlot } from './portablePlot';
 import { exportOBJ, exportDXF, exportGLB } from './scenicCad';
 import { balanceRows } from './bundleBalance';
 import {
@@ -143,7 +144,16 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
     // authoring package must remain recoverable without these convenience copies.
     for (const [name, generate] of [
       ['lighting/patch.csv', () => exportCsv(show.fixtures)],
-      ['lighting/rig.mvr', () => exportMvr(show.fixtures, show.venue)],
+      ['lighting/rig.mvr', () => {
+        try {
+          const plot = exportPortablePlot(show.fixtures, show.venue, show.set);
+          notes.push('MVR includes planning profiles with reserved slots for unsupported functions and separate meshes for set pieces. Check manufacturer modes before use.');
+          return plot;
+        } catch (error) {
+          notes.push('Basic fixture-only MVR without profiles or scenery. Portable export unavailable. ' + (error instanceof Error ? error.message : 'Check the patch.'));
+          return exportMvr(show.fixtures, show.venue);
+        }
+      }],
     ] as const) {
       let data: string | Uint8Array;
       try {

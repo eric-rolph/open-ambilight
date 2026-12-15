@@ -22,7 +22,8 @@ function name(s: string) {
       .replace(/[^a-zA-Z0-9 \-]/g, ' ')
       .trim()
       .replace(/\s+/g, ' ')
-      .slice(0, 95) || 'Profile'
+      .slice(0, 95)
+      .trimEnd() || 'Profile'
   );
 }
 const attributes: Partial<Record<ChannelRole, string>> = {
