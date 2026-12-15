@@ -85,7 +85,21 @@ def inspect(p):
         args.output.mkdir(exist_ok=True, parents=True)
         (args.output / "Nightfall-rehearsal.mid").write_bytes(midi)
         q("#dialog").screenshot(path=args.output / "Protocols.png")
+    with p.expect_download() as download:
+        q("#cv-sequence").click()
+    script = download.value.path().read_text(encoding="utf-8-sig")
+    assert "SelectedSequence()" in script and "Cmd(" not in script
+    with p.expect_file_chooser() as chooser:
+        q("#cv-feedback").click()
+    chooser.value.set_files(payload({"osc": {"desks": [
+        {"kind": "Eos event", "address": "2/4.5", "value": "fire · First light", "ageMs": 90},
+        {"kind": "Page fader", "address": "/gma3/Page2/Fader201", "value": "125 raw", "ageMs": 5000},
+    ]}}))
+    expect(result).to_contain_text("Studio label #1")
+    expect(result).to_contain_text("Review · Page fader")
     report = rig_discovery.demo()
+    with p.expect_file_chooser():
+        q("#cv-inventory").click()
     q("#cv-infile").set_input_files(payload(report))
     expect(result).to_contain_text("Simulation")
     expect(result).to_contain_text("Review a route plan")
@@ -118,6 +132,10 @@ def inspect(p):
     q("[data-act=coverage]").click()
     q("[data-cv=protocols]").click()
     q("#cv-infile").set_input_files(payload(report))
+    with p.expect_download() as download:
+        q("#cv-qualification").click()
+    worksheet = download.value.path().read_text(encoding="utf-8-sig")
+    assert len(worksheet.splitlines()) == 401 and "Art-Net 0" in worksheet and "sync 63999" in worksheet
     expect(result).to_contain_text("Footprint agrees")
     expect(result).to_contain_text("Check manufacturer")
     for width in [360, 740, 1440]:

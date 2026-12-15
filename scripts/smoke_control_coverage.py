@@ -23,7 +23,31 @@ def inspect(page):
     text = file.value.path().read_text(encoding='utf-8')
     for part in ('Laser clips are visual only', 'First fan', '40440 allocated', '0 generic', 'RDMnet', 'FB4'):
         assert part in text, part
-    for tab, part in [('patch', '96 fixtures'), ('protocols', 'RDMnet'), ('lasers', 'First fan')]:
+    q('[data-cv=specialists]').click()
+    expect(q('.sp-entry')).to_have_count(12)
+    expect(q('#sp-file')).to_be_hidden()
+    q('[data-sp="1"]').click()
+    expect(q('.sp-entry')).to_have_count(8)
+    q('[data-edit=status]').first.select_option("Discussed")
+    q('#sp-notes').click()
+    expect(q('#sp-result')).to_contain_text("owner")
+    q('[data-edit=owner]').first.fill('Review team')
+    q('[data-edit=note]').first.fill('Review <opening>')
+    with page.expect_download() as notes:
+        q('#sp-notes').click()
+    note_data = json.loads(notes.value.path().read_text(encoding='utf-8-sig'))
+    assert len(note_data["entries"]) == 1 and "duration" not in str(note_data)
+    q('[data-edit=note]').first.fill('Changed')
+    page.once('dialog', lambda box: box.accept())
+    q('#sp-file').set_input_files(notes.value.path())
+    expect(q('[data-edit=note]').first).to_have_value("Review <opening>")
+    with page.expect_download() as brief:
+        q('#sp-brief').click()
+    assert 'Review <opening>' in brief.value.path().read_text(encoding='utf-8-sig')
+    stale = dict(note_data, revision="0"*64)
+    q('#sp-file').set_input_files({'name':'wrong.json','mimeType':'application/json','buffer':json.dumps(stale).encode()})
+    expect(q('#sp-result')).to_contain_text("Different production revision")
+    for tab, part in [('specialists','Simulation only'), ('patch', '96 fixtures'), ('protocols', 'RDMnet'), ('lasers', 'First fan')]:
         q(f'[data-cv="{tab}"]').click()
         expect(q('#cv-content')).to_contain_text(part)
         for w,h in [(320,640),(390,844),(768,890),(1440,920)]:

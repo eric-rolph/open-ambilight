@@ -1,3 +1,5 @@
+import { sequenceReview, consoleSnapshot } from './consoleReview';
+import { qualificationSheet } from './qualification';
 import { type Show } from './model';
 import { type RoutePlan } from './dmxRoutes';
 import { atCode, getClock, rateName } from './syncClock';
@@ -15,6 +17,7 @@ export function protocolTools(show: Show, plan?: RoutePlan) {
   <div class="cv-actions">
     ${btn('routes', 'Cable', 'Universe routing', 'Universe routing', 'box')}
     ${action('inventory', 'Inspect inventory')}
+    ${action('qualification', 'Equipment check · CSV')}
     ${action('rehearse', 'Test clocks &amp; cues')}
   </div>
   <small>${plan ? plan.routes.length + ' reviewed routes · Compare reported addresses and footprints' : 'No reviewed routes · Choose a plan to match Art-Net addresses'} · <a href="${docs}rig-discovery.md" target="_blank" rel="noopener">Get device reports ↗</a></small>
@@ -28,6 +31,12 @@ export function protocolTools(show: Show, plan?: RoutePlan) {
     <small>Directed GO messages at cue times. Review the file offline before loading it into a sequencer. It can trigger equipment.</small>
     <div class="cv-actions">${isLauncher() ? action('monitor', 'Read monitor') + '<a href="http://127.0.0.1:5199/" target="_blank" rel="noopener">Open OSC &amp; PSN ↗</a>' : '<a href="' + docs + 'show-control.md" target="_blank" rel="noopener">Local OSC &amp; PSN setup ↗</a>'}
     ${btn('projection', 'Scan', 'Laser artwork', 'Laser artwork', 'box')}${btn('profiles', 'Settings2', 'Fixture profiles', 'Fixture profiles', 'box')}</div>
+    <div class="cv-actions">
+      ${action('sequence', 'Compare sequence · Lua')}
+      ${action('feedback', 'Read OSC snapshot')}
+      <a href="${docs}show-control.md#sequence-comparison" target="_blank" rel="noopener">Console review guide ↗</a>
+    </div>
+    <small>Download a read-only label check for the selected grandMA3 sequence. Load a local Show monitor snapshot to review Eos cue and page fader feedback. No session connection.</small>
     <small>Inspect an ArtPoll, RDM, RDMnet or IDN-Hello report, or an MVR scene to check all DMX breaks. No patch changes.</small>
   </details>
   <div id="cv-results" aria-live="polite" hidden></div>
@@ -63,26 +72,52 @@ export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
       if (current === generation) fail(e);
     }
   };
-  el('inventory').onclick = () => el('infile').click();
+  el('qualification').onclick = () => {
+    try {
+      download('Equipment check.csv', qualificationSheet(show, plan), 'text/csv;charset=utf-8');
+    } catch (e) {
+      fail(e);
+    }
+  };
+  el('sequence').onclick = () => {
+    try {
+      download('Compare sequence.lua', sequenceReview(show), 'text/plain;charset=utf-8');
+    } catch (e) {
+      fail(e);
+    }
+  };
+  let feedback = false;
+  el('inventory').onclick = () => {
+    feedback = false;
+    el('infile').click();
+  };
+  el('feedback').onclick = () => {
+    feedback = true;
+    el('infile').click();
+  };
   el('infile').onchange = async () => {
     const file = el('infile').files?.[0];
     el('infile').value = '';
     if (!file) return;
     const current = ++generation;
     try {
-      const mvr = /\.mvr$/i.test(file.name);
+      const desk = feedback;
+      const mvr = !desk && /\.mvr$/i.test(file.name);
       if (file.size > (mvr ? 128 : 8) * 1024 * 1024)
         throw Error('Maximum file size is 128 MiB for MVR or 8 MiB for JSON.');
-      const report = mvr
-        ? mvrAddresses(show, new Uint8Array(await file.arrayBuffer()))
-        : inspectInventory(show, await file.text(), plan);
+      const report = desk
+        ? consoleSnapshot(show, JSON.parse(await file.text())?.osc?.desks)
+        : mvr
+          ? mvrAddresses(show, new Uint8Array(await file.arrayBuffer()))
+          : inspectInventory(show, await file.text(), plan);
       if (current !== generation) return;
       const { lines } = report;
       const warning = lines.filter((r) => r.issue).length;
       output.hidden = false;
       output.innerHTML = `<strong>${report.simulated ? 'Simulation · ' : ''}${esc(report.summary)}</strong>
     <div class="cv-actions"><input type="search" id="cv-filter" placeholder="Filter inventory" aria-label="Filter inventory">${action('dump', 'Save review')}</div><small></small><div class="cv-discovered"></div>`;
-      el('dump').onclick = () => download('Inventory review.json', JSON.stringify(report, null, 2));
+      el('dump').onclick = () =>
+        download(desk ? 'Console review.json' : 'Inventory review.json', JSON.stringify(report, null, 2));
       const filter = el('filter');
       function render() {
         const q = filter.value.trim().toLowerCase();
@@ -133,6 +168,9 @@ export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
             x.rejected +
             ' rejected',
         );
+        if (osc.desks)
+          for (const r of consoleSnapshot(show, osc.desks).lines.slice(0, 12))
+            lines.push(r.label + ' · ' + r.detail);
         for (const t of psn.trackers.slice(0, 8))
           lines.push(
             'Tracker ' +

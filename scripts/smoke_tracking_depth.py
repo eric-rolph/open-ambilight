@@ -79,7 +79,7 @@ def rehearse(page, base):
     bank('wheels')
     expect(q('#tk-wheel-note')).to_contain_text('Physical wheel')
     expect(q('[data-t-attr=fixedGobo]')).to_be_enabled()
-    expect(q('[data-t-attr=indexedGobo]')).to_be_disabled()
+    expect(q('[data-t-attr=indexedGobo]')).to_be_enabled()
     expect(cell(2, 'fixedGobo')).to_contain_text('Patch')
     expect(q('[data-t-slot][aria-pressed=true]')).to_have_count(0)
     q('[data-t-op=only]').click()
@@ -107,6 +107,24 @@ def rehearse(page, base):
     expect(cell(4, 'fixedGobo')).to_contain_text('Open')
     expect(cell(5, 'fixedGobo')).to_contain_text('Release')
     cell(2, 'fixedGobo').click()
+    q('[data-t-attr=indexedGobo]').click()
+    q('[data-t-op=only]').click()
+    q('[data-t-slot="rivale-42:2"]').click()
+    q('#tk-direction').select_option('reverse')
+    q('#tk-rate').fill('33')
+    layout()
+    q('#tk-stage').click()
+    expect(cell(2, 'indexedGobo')).to_contain_text('33%')
+    bank('blades')
+    q('#tk-blade').select_option('blade4b')
+    q('[data-t-op=only]').click()
+    q('#tk-percent').fill('23')
+    q('#tk-stage').click()
+    expect(cell(2, 'blade4b')).to_contain_text('23%')
+    q('[data-t-attr=moduleturn]').click()
+    q('#tk-percent').fill('-25')
+    q('#tk-stage').click()
+    layout()
     bank('beam')
     expect(cell(2, 'gobo')).to_contain_text('Dots')
     # A generic head can preview a gobo but has no zoom address.
@@ -163,7 +181,8 @@ def rehearse(page, base):
     assert row['tilt']['value'] == -14 and 'protected' not in row['tilt']
     assert row['zoom']['value'] == 15.5 and row['gobo']['value'] == 'dots'
     assert row['fixedGobo']['value'] == 'rivale-42:1' and row['fixedGobo']['protected']
-    assert 'indexedGobo' not in row
+    assert row['indexedGobo']['value'] == 'rivale-42:2@reverse33'
+    assert row['blade4b']['value'] == .23 and row['moduleturn']['value'] == -.25
     assert edited['cues'][2]['tracking'][first]['fixedGobo']['value'] is None
     assert edited['cues'][3]['tracking'][first]['fixedGobo']['value'] == 'rivale-42:0'
     assert edited['cues'][4]['tracking'][first]['fixedGobo']['value'] is None

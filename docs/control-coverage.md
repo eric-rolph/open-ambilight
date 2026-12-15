@@ -6,6 +6,14 @@ Open the project menu and select **Live prep → Control coverage**. **Save repo
 
 In the supplied Red Rocks Nightfall score, 8 laser clips request up to 5 simultaneous virtual sources. The separate [touring patch](nightfall-touring.md) has 192 moving heads, 48 RGBW bars and 160 logical decoder segments. It occupies 40,440 slots across 101 universes in Extended mode. The [generic reference](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=generic) uses 29,184 slots across 58 universes. Changing a projected fan on screen adds no laser addresses. Changing an ordinary lighting layer in the same edit can still change fixture output.
 
+## Specialist FX
+
+[Open the Nightfall review](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=coverage&tab=specialists). **Specialist FX** sorts simulated effects by timecode and links each row to its editable clip. Filter for lasers, pyro previews (flame, sparks and fireworks) or other FX. An overlap counts other visible simulations during the same time window. It gives no physical safety information.
+
+Assign an owner and capture creative alternatives. **Discussed** requires both fields and has no approval or playback effect. **Omit from brief** suppresses the clip detail only in the human-readable discussion export. Change or mute a preview in the effects editor. Use **Audience review** for occupied areas and evidence references.
+
+**Save notes** keeps the notes separately from the player. Share them with the exact saved Studio project. Loading the notes checks the project and audience review revision first. Any design change, including site, patch or timing edits, can require a new review. The notes contain names and comments, so inspect them before sharing. A browser refresh clears the temporary notes. The briefing has no automatic import or output path.
+
 ## What designers actually bring
 
 | Production | Documented arrangement | Design lesson |
@@ -43,11 +51,11 @@ Open [Audience review](https://eric-rolph.github.io/open-ambilight/?show=nightfa
 
 | Function | Available | Material gaps |
 | --- | --- | --- |
-| [Addressed lighting](dmx-transport.md) | ArtDmx unicast and directed ArtSync, sACN IPv4 unicast and multicast with source priority, universe announcements and sync. [Preview](console-input.md) accepts merged levels, including per-address priority. [DMX USB Pro 70304](dmx-usb-pro.md) supports a single universe in either direction on a dedicated adapter. | Other USB drivers, per-address priority output, IPv6 and automatic cross-host takeover. |
-| [Inventory](rig-discovery.md) | ArtPoll, cached ArtTod responses, selected ArtRdm GETs, RDMnet broker discovery and an RPT client list. | Direct serial RDM, remote address or mode changes, continuous telemetry and persistent broker management. |
-| Fixture files | [Catalog modes](../src/studio/touring.ts), generic profiles, custom roles, selected OFL modes, [independent GDTF breaks](gdtf-breaks.md), [MVR exchange](production-exchange.md) and break inspection. | Automated assembly of a multi-break MVR fixture, all channel functions, arbitrary wheels, macros and complete optical models. |
-| Show control | [MIDI notes, CC, directed MSC fades and MTC](midi-input.md), timed GO export, [LTC](timecode-studio.md), [ArtTimeCode input](independent-player.md), [OSC and PSN monitor](show-control.md) and [Follow OSC](follow-osc.md). | No tracking-to-motion automation in the monitor, physical clock guarantee, native MA-Net3 or Eos sessions or shared programming authority. |
-| Laser handoff | [ILDA files](ilda.md) and [IDN-Hello](idn-monitor.md) identification. | No IDN-RT streaming, DAC, vendor session or physical projector control. |
+| [Addressed lighting](dmx-transport.md) | ArtDmx unicast and directed ArtSync, sACN IPv4 unicast and multicast with source priority, universe announcements, sync and [manual standby](independent-player.md#manual-standby-on-a-second-computer). [Preview](console-input.md) accepts merged levels, including per-address priority. [DMX USB Pro 70304](dmx-usb-pro.md) supports a single universe in either direction on a dedicated adapter. | Other USB drivers, per-address priority output, IPv6 and automatic cross-host takeover. |
+| [Inventory](rig-discovery.md) | ArtPoll, cached ArtTod responses, selected ArtRdm GETs, RDMnet broker, RPT client, endpoint and responder discovery, selected mode and sensor snapshots, and an [equipment worksheet](equipment-qualification.md). | Direct serial RDM, remote address or mode changes, continuous telemetry and persistent broker management. |
+| Fixture files | [Catalog modes](../src/studio/touring.ts), generic profiles, custom roles, selected OFL modes, [independent GDTF breaks](gdtf-breaks.md), [MVR exchange](production-exchange.md) and multi-break revision on one mount. | Linked breaks, shared 3D housings, fresh multi-break assembly, arbitrary wheels, macros and complete optical models. |
+| Show control | [MIDI notes, CC, directed MSC fades and MTC](midi-input.md), timed GO export, [LTC](timecode-studio.md), [ArtTimeCode input](independent-player.md), [OSC feedback, read-only sequence comparison and PSN monitor](show-control.md) and [Follow OSC](follow-osc.md). | No tracking-to-motion automation in the monitor, physical clock guarantee, native MA-Net3 or Eos sessions or shared programming authority. |
+| [Specialist review](#specialist-fx) | Laser and pyro rehearsal notes, [ILDA files](ilda.md) and [IDN-Hello](idn-monitor.md) identification. | No IDN-RT streaming, DAC, vendor session or physical projector control. |
 | Strips and home lighting | [Strip conversion](../src/studio/strip.ts), WLED, DDP, Adalight, TPM2 and selected HID or home devices. | Strip output loses moving-head attributes. The bundled microcontroller firmware accepts RGB. Large WLED UDP frames above 367 RGBW pixels fold white into RGB. |
 
 ### Rehearse without equipment

@@ -1,4 +1,5 @@
 import { controlCoverage, controlNotes, coverageText, fxCaution, gesture, patchCaution, protocols, type Coverage } from './controlCoverage';
+import { openSpecialists } from './specialistPanel';
 import { laserPreviewLimit } from './fx';
 import { channelReport } from './controlPatch';
 import { isNightfallRig } from './nightfallRig';
@@ -10,7 +11,7 @@ import type { RoutePlan } from './dmxRoutes';
 
 const number = (v:number) => v.toLocaleString('en-US');
 const flags = (c:Coverage) => c.laser.spans.filter(s=>s.requested>laserPreviewLimit);
-const tabs = {lasers:'Laser cues', patch:'Fixture modes', protocols:'Protocols'};
+const tabs = {lasers:'Laser cues', patch:'Fixture modes', protocols:'Protocols', specialists:'Specialist FX'};
 type Tab = keyof typeof tabs;
 const mark = (s:string) => `<p class="cv-warning">${icon('CircleHelp',16)}<span>${esc(s)}</span></p>`;
 
@@ -78,7 +79,7 @@ function protocolView(show:Show,plan?:RoutePlan) {
 
 export function openControlPanel(show:Show, initial?:string,plan?:RoutePlan) {
   const report=controlCoverage(show);
-  const renderers = {lasers:()=>laserView(report),patch:()=>patchView(report,show),protocols:()=>protocolView(show,plan)};
+  const renderers = {lasers:()=>laserView(report),patch:()=>patchView(report,show),protocols:()=>protocolView(show,plan),specialists:()=>''};
   open('Control coverage',`<div class="cv-title"><strong>${esc(report.name)}</strong>
     <button type="button" id="cv-save" title="Download a plain text brief with all three sections">${icon('Download',15)} Save report</button></div>
     <nav aria-label="Control coverage sections">${(Object.keys(tabs) as Tab[]).map(key=>
@@ -93,6 +94,7 @@ export function openControlPanel(show:Show, initial?:string,plan?:RoutePlan) {
     for(const b of buttons) b.setAttribute('aria-pressed',String(b.dataset.cv===tab));
     area.setAttribute('aria-label',tabs[tab]);
     area.innerHTML=renderers[tab]();
+    if(tab==='specialists') void openSpecialists(area,show);
     if(tab==='protocols') wireTools(area,show,plan);
     if(tab==='patch') area.querySelector<HTMLButtonElement>('#cv-channels')!.onclick=()=>
       download('Channel audit.json',channelReport(show));
@@ -101,5 +103,5 @@ export function openControlPanel(show:Show, initial?:string,plan?:RoutePlan) {
   for(const b of buttons) b.onclick=()=>select(b.dataset.cv as Tab);
   dialog.querySelector<HTMLButtonElement>('#cv-save')!.onclick=()=>
     download('Control coverage.txt',coverageText(report),'text/plain;charset=utf-8');
-  select(initial==='lasers'||initial==='protocols'||initial==='patch' ? initial : report.laser.rows.length ? 'lasers':'patch');
+  select(initial==='specialists'||initial==='lasers'||initial==='protocols'||initial==='patch' ? initial : report.laser.rows.length ? 'lasers':'patch');
 }
