@@ -214,6 +214,7 @@ const groups: { name: string; items: Command[] }[] = [
       ],
       ['followSpot', 'Scan', 'Followspot', 'Track performers or take by hand', '', 'tracking camera follow spot group performer operator hand real time'],
       ['motorAudit', 'Gauge', 'Motor rehearsal', 'Check pan and tilt at each cue', '', 'timing travel late arrival movers rehearsal lag speed settle'],
+      ['rigLab', 'Gauge', 'Touring rig lab', 'Compare cues, fixtures and equipment failures offline', '', 'virtual timing capture testing rehearsal fault simulation pcap meter'],
       [
         'packages',
         'FolderOpen',
@@ -344,16 +345,16 @@ function phaseGroups(key: Phase) {
     draft: [
       ['01 · Layout', 'venue', 'buildSet', 'exchange', 'files', 'legacy'],
       ['02 · Lighting', 'profiles', 'equipment', 'patchStudio', 'circuits', 'tour'],
-      ['03 · Review', 'preflight', 'motorAudit', 'changes', 'packages'],
+      ['03 · Review', 'preflight', 'rigLab', 'motorAudit', 'changes', 'packages'],
     ],
     program: [
       ['01 · Create', 'models', 'conduct', 'equipment', 'assist', 'arc', 'lyrics', 'reference'],
       ['02 · Refine', 'palettes', 'motion', 'paths', 'balance', 'fx', 'projection', 'media'],
-      ['03 · Rehearse', 'sync', 'timing', 'motorAudit', 'followSpot', 'marks', 'stackEdit', 'setlist', 'changes'],
+      ['03 · Rehearse', 'rigLab', 'sync', 'timing', 'motorAudit', 'followSpot', 'marks', 'stackEdit', 'setlist', 'changes'],
     ],
     prep: [
       ['01 · Check the rig', 'preflight', 'audience', 'coverage', 'circuits', 'patchStudio', 'routes', 'tour'],
-      ['02 · Rehearse', 'signals', 'stackEdit', 'timing', 'motorAudit', 'followSpot', 'marks', 'sync', 'setlist'],
+      ['02 · Rehearse', 'rigLab', 'signals', 'stackEdit', 'timing', 'motorAudit', 'followSpot', 'marks', 'sync', 'setlist'],
       ['03 · Handoff', 'independent', 'changes', 'exchange', 'files', 'packages'],
     ],
   };

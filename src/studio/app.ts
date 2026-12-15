@@ -3268,6 +3268,7 @@ async function act(action: string) {
       'changes',
       'circuits',
       'coverage',
+      'rigLab',
       'audience',
       'rigModes',
       'equipment',
@@ -3994,6 +3995,12 @@ async function act(action: string) {
       const { openPlayerPanel } = await import('./playerPanel');
       notLive();
       return openPlayerPanel(mode === 'live' ? playbacks.materialize() : s, audio, v === 'clock');
+    }
+    case 'rigLab': {
+      if (stack || run || locked() || chase) throw Error('Stop active output and external playback before rehearsing.');
+      const { openLab } = await import('./labPanel');
+      if (stack || run || locked() || chase) throw Error('Stop active output and external playback before rehearsing.');
+      return openLab(mode === 'live' ? playbacks.materialize() : s, audio);
     }
     case 'rigRehearsal': {
       if (stack || run || locked() || chase) throw Error('Stop active output and external playback before rehearsing.');
@@ -5133,6 +5140,10 @@ if (options.get('panel') === 'exchange' && !autoBenchmark) {
   audio.pause();
   render();
   safe(()=>act('rigModes'));
+} else if (options.get('panel') === 'lab' && !autoBenchmark) {
+  audio.pause();
+  render();
+  safe(() => act('rigLab'));
 } else if (options.get('panel') === 'coverage' && !autoBenchmark) {
   audio.pause();
   render();

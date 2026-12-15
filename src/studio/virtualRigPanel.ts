@@ -46,6 +46,20 @@ function details(r: RigReport) {
     <button id="rig-save" class="primary">Save rehearsal report</button>`;
 }
 
+export async function prepareRig(snapshot: Show, audio: StudioAudio, signal: AbortSignal, progress: (p:number)=>void) {
+  const input: RigInput = { plan: { mode: 'timeline', show: snapshot, sensitivity: audio.sensitivity, audio: 'clock' } };
+  if (snapshot.beatSha256 !== recordingHash) {
+    if (audio.source === 'file' && audio.fileBuffer && Math.abs(audio.duration - snapshot.duration) < 0.1) {
+      input.bins = await preparePlayerAudio(audio.fileBuffer, signal, progress);
+      input.plan.audio = 'recording';
+    } else if (audio.playerTrack?.bins && Math.abs(audio.duration - snapshot.duration) < 0.1) {
+      input.bins = audio.playerTrack.bins;
+      input.plan.audio = 'recording';
+    } else if (audio.source === 'demo' && !audio.silentClock) input.plan.audio = 'nightfall';
+  }
+  return input;
+}
+
 export async function virtualRigPanel(show: Show, audio: StudioAudio) {
   const snapshot = structuredClone(show);
   open('Virtual rig rehearsal', `<div id="rig-result" aria-live="polite">
@@ -69,17 +83,7 @@ export async function virtualRigPanel(show: Show, audio: StudioAudio) {
     stop();
   };
   try {
-    const input: RigInput = { plan: { mode: 'timeline', show: snapshot, sensitivity: audio.sensitivity, audio: 'clock' } };
-    if (snapshot.beatSha256 !== recordingHash) {
-      if (audio.source === 'file' && audio.fileBuffer && Math.abs(audio.duration - snapshot.duration) < 0.1) {
-        status.textContent = 'Analyzing the attached recording…';
-        input.bins = await preparePlayerAudio(audio.fileBuffer, abort.signal, p => progress.value = p);
-        input.plan.audio = 'recording';
-      } else if (audio.playerTrack?.bins && Math.abs(audio.duration - snapshot.duration) < 0.1) {
-        input.bins = audio.playerTrack.bins;
-        input.plan.audio = 'recording';
-      } else if (audio.source === 'demo' && !audio.silentClock) input.plan.audio = 'nightfall';
-    }
+    const input = await prepareRig(snapshot, audio, abort.signal, p => progress.value = p);
     if (abort.signal.aborted) return;
     status.textContent = 'Comparing the patched channels with the rendered lights…';
     progress.value = 0;

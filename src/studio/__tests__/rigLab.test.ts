@@ -1,9 +1,30 @@
 import { expect, it } from 'vitest';
 import { buildPatch, autoPatch } from '../patch';
 import { makeLayer } from '../presets';
-import { defaultFaults, exampleInput, runLab } from '../rigLab';
+import { defaultFaults, exampleInput, runLab, labCoverage } from '../rigLab';
+
+it('reconciles fine iris, held settings and shutter gates with the touring patch audit', () => {
+  const banks = labCoverage(buildPatch(exampleInput('extended').plan.show.fixtures));
+  expect(banks.reduce((s, b) => s + b.mapped, 0)).toBe(37176);
+  expect(banks.reduce((s, b) => s + b.units * b.unmapped, 0)).toBe(2280);
+  expect(banks.reduce((s, b) => s + b.units * b.held, 0)).toBe(744);
+  expect(banks.reduce((s, b) => s + b.units * b.fixed, 0)).toBe(240);
+});
 import { compareLab, readBaseline } from '../labCompare';
 import { qualificationSheet } from '../qualification';
+
+it('uses independent markers and flags missing or late musical responses on user shows', () => {
+  const { input } = setup();
+  const markers = [
+    { time: 1, scene: 'drop', reason: 'Beat returns' },
+    { time: 1.6, scene: 'accent', reason: 'Final hit' },
+  ];
+  const r = runLab({ input, faults: [], markers });
+  expect(r.music.map((m) => m.issue)).toEqual(['Weak intensity lift', 'No cue within 50 ms']);
+  expect(r.music[1].slipMs).toBe(-600);
+  expect(() => runLab({ input, faults: [], markers: markers.reverse() })).toThrow(/ascending/);
+  expect(() => runLab({ input, faults: [], markers: [] })).toThrow(/musical markers/);
+});
 
 function setup() {
   const input = exampleInput('strip120');
@@ -91,6 +112,17 @@ it('does not claim a stationary head was exercised', () => {
   expect(run.failures.at(-1)).toMatchObject({ triggered: false, affected: 0, rejoinedMs: null });
   expect(run.review.join(' ')).toContain('No motor travel');
   expect(run.flags).toEqual([]);
+});
+it('measures missing output on the beat independently of the clean cue', () => {
+  const { input, f } = setup();
+  const r = runLab({
+    input,
+    faults: [{ ...f, kind: 'offline' }],
+    markers: [{ time: 1, scene: 'accent', reason: 'beat' }],
+  });
+  const hit = r.failures[0].impacts[0];
+  expect(hit).toMatchObject({ cue: 2, frames: 8, scene: 'accent', healthy: r.music[0].difference });
+  expect(hit.received).toBeCloseTo(-r.music[0].prior);
 });
 it('binds physical evidence to the fitted fixture settings', () => {
   const s = exampleInput('theatre').plan.show;

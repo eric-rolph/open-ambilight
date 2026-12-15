@@ -61,7 +61,7 @@ function references(mode: Personality) {
 type State = 'mapped' | 'held' | 'fixed' | 'off';
 // Static optical settings hold their patched byte. The disconnect hold mask
 // is a different property and also covers variable pan, tilt and optics.
-function channelState(ch: Channel, variableOptic: boolean): State {
+export function channelState(ch: Channel, variableOptic: boolean): State {
   if (variableOptic) return 'mapped';
   if (ch.role === 'off') return 'off';
   if (ch.role === 'shutterOpen' || ch.role === 'fixed') return 'fixed';

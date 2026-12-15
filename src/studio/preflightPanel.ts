@@ -78,6 +78,7 @@ export function openPreflight(s: Show, p: Patch, allowCueJump = true) {
     ${allowCueJump && p.valid ? '<div class="row">' +
       btn('rigRehearsal', 'Monitor', 'Rehearse virtual rig', 'Test the timeline without lighting equipment', 'box') +
       '<small>Compare DMX, blackout and dropped frames offline.</small></div>' : ''}
+    ${allowCueJump ? btn('rigLab','Gauge','Touring rig lab','Trace cues, inject faults and compare a capture offline','box') : ''}
     ${allowCueJump ? '' : '<small>Editing links are hidden during a set, active output or timecode chase.</small>'}
     ${
       allowCueJump && s.cues.length > 1 && s.fixtures.some((f) => f.enabled && hasMotor(f))

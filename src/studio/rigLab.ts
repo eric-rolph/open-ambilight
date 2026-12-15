@@ -1,4 +1,6 @@
 import { buildPatch, type Patch } from './patch';
+import { compareMeter } from './labMeter';
+import { channelState } from './controlPatch';
 import type { Show } from './model';
 import { createShow } from './presets';
 import { activePhotometry, photometricReading, referencePhotometry } from './photometry';
@@ -19,7 +21,13 @@ export const labRigs = {
   wall: '200,000-pixel wall',
 };
 export type LabRig = keyof typeof labRigs;
-export type LabRequest = { input: RigInput; faults: LabFault[]; capture?: LabCapture };
+export type LabRequest = {
+  input: RigInput;
+  faults: LabFault[];
+  capture?: LabCapture;
+  meterCsv?: string;
+  markers?: unknown;
+};
 export function exampleInput(key: Exclude<LabRig, 'current'>): RigInput {
   if (!Object.hasOwn(labRigs, key)) throw Error('Choose an available rehearsal rig.');
   const tour = key === 'extended' || key === 'compact';
@@ -70,7 +78,7 @@ export function defaultFaults(show: Show, patch: Patch) {
   return tests;
 }
 
-function coverage(p: Patch) {
+export function labCoverage(p: Patch) {
   const banks = new Map<
     string,
     {
@@ -80,6 +88,8 @@ function coverage(p: Patch) {
       profiled: boolean;
       slots: number;
       unmapped: number;
+      held: number;
+      mapped: number;
       fixed: number;
       disabled: number;
       calibrated: number;
@@ -95,14 +105,18 @@ function coverage(p: Patch) {
     const key = JSON.stringify([label, m?.catalog, m?.channels]);
     let b = banks.get(key);
     if (!b) {
-      const off =
-        m?.channels
-          .map((c, i) =>
-            c.role === 'off' && !r.custom?.drives?.has(i) && !r.custom?.wheels?.has(i)
-              ? i + 1 + ' ' + c.name
-              : '',
-          )
-          .filter(Boolean) ?? [];
+      const states =
+        m?.channels.map((c, i) =>
+          channelState(
+            c,
+            !!(
+              r.custom?.drives?.has(i) ||
+              r.custom?.wheels?.has(i) ||
+              r.custom?.optics.some((o) => o.slot === i || o.fine === i)
+            ),
+          ),
+        ) ?? [];
+      const off = m?.channels.flatMap((c, i) => (states[i] === 'off' ? [i + 1 + ' ' + c.name] : [])) ?? [];
       b = {
         label,
         catalog: m?.catalog,
@@ -110,16 +124,19 @@ function coverage(p: Patch) {
         profiled: !!m,
         slots: 0,
         unmapped: off.length,
-        fixed: m?.channels.filter((c) => c.role === 'fixed').length ?? 0,
+        fixed: states.filter((s) => s === 'fixed').length,
+        held: states.filter((s) => s === 'held').length,
+        mapped: 0,
         disabled: 0,
         calibrated: 0,
         motionMeasured: 0,
-        examples: off.slice(0, 12),
+        examples: off,
         declaredFunctions: m?.fidelity?.channels.reduce((n, c) => n + c.functions.length, 0) ?? 0,
       };
       banks.set(key, b);
     }
     b.units++;
+    b.mapped += r.channels - b.fixed - b.held - b.unmapped;
     b.slots += r.channels;
     if (!f.enabled) b.disabled++;
     if (activePhotometry(f)) b.calibrated++;
@@ -150,13 +167,40 @@ function cueMeter(name: string, time: number) {
   };
 }
 const hex = (value: number) => Math.min(255, Math.round(value)).toString(16).padStart(2, '0');
-function musicCheck(show: Show, measured: boolean, levels: Float32Array) {
+export type MusicalMarker = {
+  time: number;
+  scene: 'drop' | 'finale' | 'suspense' | 'breakdown' | 'accent';
+  reason: string;
+};
+export function validateMarkers(value: unknown, duration: number): MusicalMarker[] {
+  if (!Array.isArray(value) || !value.length || value.length > 512)
+    throw Error('Use a JSON array of 1–512 musical markers.');
+  return value.map((m, i) => {
+    if (
+      !Number.isFinite(m?.time) ||
+      m.time <= 0 ||
+      m.time >= duration ||
+      (i > 0 && m.time <= value[i - 1].time) ||
+      !['drop', 'finale', 'suspense', 'breakdown', 'accent'].includes(m.scene) ||
+      typeof m.reason !== 'string' ||
+      !m.reason.trim() ||
+      m.reason.length > 200
+    )
+      throw Error(
+        'Check time, scene and reason for musical marker ' +
+          (i + 1) +
+          '. Use ascending seconds inside the show.',
+      );
+    return { time: m.time, scene: m.scene, reason: m.reason };
+  });
+}
+export function musicCheck(show: Show, measured: boolean, levels: Float32Array, markers?: MusicalMarker[]) {
   // Use independent, recording-relative markers. Moving or deleting a cue
   // cannot move the musical reference or remove it from the audit.
-  if (!measured) return [];
-  const events = recordingMap(false).moments.filter((m) =>
-    ['drop', 'finale', 'breakdown', 'suspense'].includes(m.scene),
-  );
+  if (!measured && !markers) return [];
+  const events =
+    markers ??
+    recordingMap(false).moments.filter((m) => ['drop', 'finale', 'breakdown', 'suspense'].includes(m.scene));
   return events.map((m) => {
     const t = Math.ceil(m.time * 40);
     const index = show.cues.reduce(
@@ -168,7 +212,7 @@ function musicCheck(show: Show, measured: boolean, levels: Float32Array) {
     const after = levels.slice(t, t + 8);
     const mean = (samples: Float32Array) => samples.reduce((a, b) => a + b, 0) / (samples.length || 1);
     const difference = mean(after) - mean(before);
-    const rise = m.scene === 'drop' || m.scene === 'finale';
+    const rise = m.scene === 'drop' || m.scene === 'finale' || m.scene === 'accent';
     const issue =
       Math.abs(slipMs) > 50
         ? 'No cue within 50 ms'
@@ -180,7 +224,9 @@ function musicCheck(show: Show, measured: boolean, levels: Float32Array) {
               ? 'Weak intensity lift'
               : m.scene === 'suspense' && difference > 0
                 ? 'Suspension brightens'
-                : '';
+                : m.scene === 'breakdown' && difference > 0.015
+                  ? 'Breakdown brightens'
+                  : '';
     return {
       time: m.time,
       scene: m.scene,
@@ -195,8 +241,12 @@ function musicCheck(show: Show, measured: boolean, levels: Float32Array) {
   });
 }
 
-export function runLab({ input, faults, capture }: LabRequest, progress?: (x: number) => void) {
+export function runLab(
+  { input, faults, capture, meterCsv, markers }: LabRequest,
+  progress?: (x: number) => void,
+) {
   const { show } = input.plan;
+  const custom = markers === undefined ? undefined : validateMarkers(markers, show.duration);
   if (input.plan.mode !== 'timeline') throw Error('The lab requires timeline playback.');
   const patch = buildPatch(show.fixtures);
   if (!patch.valid) throw Error(patch.errors[0]);
@@ -234,7 +284,8 @@ export function runLab({ input, faults, capture }: LabRequest, progress?: (x: nu
   const firstSlots = new Uint8Array(patch.universes.length * 512);
   const varied = new Uint8Array(firstSlots.length);
   const vectorTests = runTouringVectors();
-  const banks = coverage(patch);
+  const banks = labCoverage(patch);
+  const meter = meterCsv === undefined ? undefined : compareMeter(show, meterCsv);
   let peakMs = 0,
     worst = 0;
   const result = rehearseRig(
@@ -343,8 +394,34 @@ export function runLab({ input, faults, capture }: LabRequest, progress?: (x: nu
     universe: u,
     changing: varied.subarray(i * 512, (i + 1) * 512).reduce((a, b) => a + b, 0),
   }));
-  const failures = probes.map((p) => p.finish());
-  const music = musicCheck(show, measured, levels);
+  const music = musicCheck(show, measured, levels, custom);
+  // Reconstruct the exact intensity change for each affected event, including
+  // faults that begin just before cue entry and leave a stale look on the beat.
+  const failures = probes.map((p) => {
+    const { errors, ...summary } = p.finish();
+    const impacts = music.flatMap((m) => {
+      const t = Math.ceil(m.time * 40);
+      const hits = errors.filter((e) => e.tick >= t - 7 && e.tick < t + 8);
+      if (!hits.length) return [];
+      const before =
+        hits.filter((e) => e.tick < t).reduce((n, e) => n + e.delta, 0) / (active.length * Math.min(7, t));
+      const after =
+        hits.filter((e) => e.tick >= t).reduce((n, e) => n + e.delta, 0) /
+        (active.length * Math.max(1, Math.min(8, total - t)));
+      return [
+        {
+          cue: m.cue,
+          time: m.time,
+          scene: m.scene,
+          frames: hits.length,
+          healthy: m.difference,
+          received: m.difference + after - before,
+          shift: after - before,
+        },
+      ];
+    });
+    return { ...summary, impacts };
+  });
   const reference = active.find((r) => referencePhotometry(r.fixture));
   const referenceLux = reference && referencePhotometry(reference.fixture);
   const lux = referenceLux
@@ -370,13 +447,15 @@ export function runLab({ input, faults, capture }: LabRequest, progress?: (x: nu
     flags.push('Reference illuminance mismatch');
   if (failures.some((f) => f.triggered && f.rejoinedMs === null)) flags.push('Receiver failed to rejoin');
   const review: string[] = [];
-  if (result.overBudget) review.push(result.overBudget + ' cycles over 25 ms');
+  if (result.overBudget)
+    review.push(result.overBudget + (result.overBudget === 1 ? ' cycle' : ' cycles') + ' over 25 ms');
   if (result.neverLit.length) review.push(result.neverLit.length + ' enabled fixtures stayed dark');
   if (failures.some((f) => !f.triggered)) review.push('No motor travel to test');
   if (failures.some((f) => f.triggered && !f.affected))
     review.push('An injected fault produced no decoded change');
   if (failures.some((f) => f.undecoded)) review.push('Unresolved values during fault');
   if (evidence?.review) review.push('Capture needs review');
+  if (meter?.review) review.push('Meter readings outside tolerance');
   if (music.some((m) => m.issue)) review.push('Check musical transitions');
   const unused = banks.reduce((n, b) => n + b.unmapped * b.units, 0);
   if (unused) review.push(unused.toLocaleString('en-US') + ' slots held off');
@@ -389,6 +468,7 @@ export function runLab({ input, faults, capture }: LabRequest, progress?: (x: nu
     cues,
     failures,
     music,
+    markerSource: custom ? 'Imported' : measured ? 'Nightfall' : 'None',
     trace,
     units,
     changes,
@@ -400,6 +480,7 @@ export function runLab({ input, faults, capture }: LabRequest, progress?: (x: nu
     vectorTests,
     lux,
     evidence,
+    meter,
   };
 }
 export type LabReport = ReturnType<typeof runLab>;

@@ -101,6 +101,7 @@ export function faultProbe(show: Show, patch: Patch, spec: LabFault, total: numb
   let end = f.start + f.duration;
   let pending = f.kind === 'stuck' && !!f.onMotion;
   const history = new Map<number, Uint8Array>();
+  const errors: { tick: number; count: number; delta: number }[] = [];
   const affected = new Map<
     string,
     { fixture: string; firstMs: number; peakColorError: number; aimError: number }
@@ -195,6 +196,7 @@ export function faultProbe(show: Show, patch: Patch, spec: LabFault, total: numb
         affected.set(id, prior);
       }
       if (count) {
+        errors.push({ tick, count, delta });
         if (first < 0) first = tick;
         last = tick;
         failureFrames++;
@@ -208,6 +210,7 @@ export function faultProbe(show: Show, patch: Patch, spec: LabFault, total: numb
         ? '#' + f.fixture + ' ' + rows[0].fixture.name
         : 'U' + f.universe + (f.kind === 'channel' ? '.' + f.channel + ' = ' + f.value : '');
       return {
+        errors,
         fault: f,
         target,
         triggered: !pending,

@@ -1,5 +1,5 @@
 /** Offline only. No output service or model. CI and Studio run the same receiver tests. */
-import { writeFileSync, readFileSync, mkdirSync } from 'node:fs';
+import { writeFileSync, readFileSync, mkdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildPatch } from '../src/studio/patch';
@@ -14,6 +14,12 @@ const { values } = parseArgs({
     baseline: { type: 'string' },
     rig: { type: 'string', multiple: true },
     show: { type: 'string' },
+    capture: { type: 'string' },
+    protocol: { type: 'string' },
+    first: { type: 'string' },
+    offset: { type: 'string' },
+    meter: { type: 'string' },
+    markers: { type: 'string' },
     'strict-timing': { type: 'boolean' },
     'strict-music': { type: 'boolean' },
     all: { type: 'boolean' },
@@ -30,6 +36,16 @@ if (
   throw Error(
     'Choose a unique --rig strip120, theatre, compact, extended or wall. Use --show path for a Studio show.',
   );
+if (chosen.length !== 1 && (values.capture || values.meter || values.markers))
+  throw Error('Choose exactly one show or rig to compare with evidence.');
+if (!values.capture && (values.first || values.offset || values.protocol))
+  throw Error('Supply --capture to use capture settings.');
+const protocol = values.protocol ?? 'artnet';
+if (protocol !== 'artnet' && protocol !== 'sacn') throw Error('Choose artnet or sacn.');
+function bounded(file: string, mib: number) {
+  if (statSync(file).size > mib * 1024 * 1024) throw Error('Input larger than ' + mib + ' MiB.');
+  return readFileSync(file);
+}
 if (values.out) mkdirSync(values.out, { recursive: true });
 for (const key of chosen) {
   const input: RigInput =
@@ -45,7 +61,20 @@ for (const key of chosen) {
       : exampleInput(key as Exclude<LabRig, 'current'>);
   const { show } = input.plan;
   const faults = defaultFaults(show, buildPatch(show.fixtures));
-  const report = runLab({ input, faults });
+  const report = runLab({
+    input,
+    faults,
+    markers: values.markers ? JSON.parse(bounded(values.markers, 1).toString('utf8')) : undefined,
+    meterCsv: values.meter ? bounded(values.meter, 1).toString('utf8') : undefined,
+    capture: values.capture
+      ? {
+          file: new Uint8Array(bounded(values.capture, 16)).buffer,
+          protocol,
+          firstUniverse: Number(values.first ?? (protocol === 'artnet' ? 0 : 1)),
+          startMs: Number(values.offset ?? 0),
+        }
+      : undefined,
+  });
   const { flags, review, result: r } = report;
   const comparison = values.baseline
     ? compareLab(report, readBaseline(JSON.parse(readFileSync(join(values.baseline, key + '.json'), 'utf8'))))
@@ -56,7 +85,9 @@ for (const key of chosen) {
   if (!faults.length || report.failures.some((f) => f.triggered && f.rejoinedMs === null))
     fail.push('Fault recovery missing');
   if (values['strict-timing'] && r.overBudget) fail.push('CPU time exceeded');
-  if (values['strict-music'] && report.music.some((m) => m.issue)) fail.push('Musical markers need review');
+  if (report.evidence?.review || report.meter?.review) fail.push('Submitted evidence needs review');
+  if (values['strict-music'] && (!report.music.length || report.music.some((m) => m.issue)))
+    fail.push('Musical markers missing or need review');
   if (values.out)
     writeFileSync(join(values.out, key + '.json'), JSON.stringify({ ...report, comparison, fail }, null, 2), {
       flag: 'wx',
