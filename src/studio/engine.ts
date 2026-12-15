@@ -26,6 +26,7 @@ import { compilePartClocks, fixtureTiming, transitionPixels, type Transition } f
 import type { Recall } from './cueStack';
 import { MarkRuntime } from './markRuntime';
 import { focusPathFrame } from './focusPath';
+import { isIntensityOnly } from './patch';
 
 const tau = Math.PI * 2;
 type RenderLayer = Motion & {
@@ -584,11 +585,8 @@ export class ShowEngine {
     const stripDesk = fixtures.every((f) => f.kind === 'strip');
     const single = fixtures.length === 1;
     for (const f of fixtures) {
-      const channels = f.personality?.channels;
       if (this.ranks.has(f.id)) this.fittings.set(f.id, equipment(f));
-      if (channels ? channels.some(c => c.role === 'dimmer') &&
-        !channels.some(c => ['red','green','blue','white','cyan','magenta','yellow'].includes(c.role))
-        : f.profile === 'dimmer') this.intensityOnly.add(f.id);
+      if (isIntensityOnly(f)) this.intensityOnly.add(f.id);
       this.frame.rgb.set(f.id, new Uint8Array(f.ledCount * 3));
       this.frame.aim.set(f.id, { pan: f.pan, tilt: f.tilt });
       this.outputAim.set(f.id, motorPose(f, this.frame.aim.get(f.id)!));

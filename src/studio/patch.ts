@@ -40,6 +40,7 @@ interface CustomMode {
   /** Index 0 is master. Other indices correspond to one-based cells. */
   dimmers: Uint8Array;
   whites: Uint8Array;
+  intensityOnly: boolean;
 }
 
 export interface Patch {
@@ -68,6 +69,15 @@ export type Aim = {
 };
 export type Aims = ReadonlyMap<string, Aim>;
 export type Colors = ReadonlyMap<string, Uint8Array>;
+
+/** A dedicated white emitter follows intensity, even when the look is saturated.
+ * Any color channel anywhere in the mode preserves the usual RGBW extraction. */
+export function isIntensityOnly(f: Fixture): boolean {
+  const channels = f.personality?.channels;
+  if (!channels) return f.profile === 'dimmer';
+  return channels.some(c => c.role === 'dimmer' || c.role === 'white') &&
+    !channels.some(c => ['red', 'green', 'blue', 'cyan', 'magenta', 'yellow'].includes(c.role));
+}
 
 function channelWidth(f: Fixture): number {
   if (f.personality !== undefined) {
@@ -175,7 +185,9 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
             const slot = fineSlots.get(role + '/' + (cell ?? 0));
             if (slot !== undefined) fineOffsets[i] = slot - i;
           });
-        row.custom = { mode, hold, fineOffsets, dimmers, whites, optics: beamControls(mode) };
+        row.custom = {
+          mode, hold, fineOffsets, dimmers, whites, intensityOnly: isIntensityOnly(f), optics: beamControls(mode),
+        };
         for (const key of ['fixedGobo', 'indexedGobo'] as const) {
           const name = key === 'fixedGobo' ? 'Fixed gobo' : 'Indexed gobo';
           const index = mode.channels.findIndex(ch => ch.role === 'gobo' && ch.name === name);
@@ -314,7 +326,7 @@ function writeCustom(
   rgb?: Uint8Array,
   framing?: Framing,
 ) {
-  const { mode, dimmers, whites, fineOffsets } = custom;
+  const { mode, dimmers, whites, intensityOnly, fineOffsets } = custom;
   const pan = angle(aim.pan, mode.panRange / 2);
   const tilt = angle(aim.tilt, mode.tiltRange / 2);
   const [start, end] = zoomRange(mode);
@@ -395,13 +407,14 @@ function writeCustom(
     const peak = Math.max(r, g, b);
     // Compensate for master and cell dimmers so brightness is applied exactly once.
     if (ch.role === 'dimmer') {
-      // Without another dimmer, peak / 255 maps to exactly peak × 257 on a 16-bit pair.
-      writeUnit(frame, slot, fine, peak / (cell && dimmers[0] ? master : 255));
+      // A shared white emitter can itself carry the master intensity.
+      const sharedWhite = intensityOnly && whites[0] && !whites[cell];
+      writeUnit(frame, slot, fine, peak / (cell && (dimmers[0] || sharedWhite) ? master : 255));
       continue;
     }
     const divisor = cell && dimmers[cell] ? peak : dimmers[0] ? master : 255;
     if (!divisor) continue;
-    const white = whites[cell] ? Math.min(r, g, b) : 0;
+    const white = whites[cell] ? (intensityOnly ? peak : Math.min(r, g, b)) : 0;
     switch (ch.role) {
       case 'red':
         writeUnit(frame, slot, fine, (r - white) / divisor);
