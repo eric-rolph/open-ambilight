@@ -1,44 +1,120 @@
-import type { Cue } from './model';
+import { patterns, type Cue, type Fixture } from './model';
+import { equipment } from './equipment';
+import { panLimit, tiltLimit } from './focusPath';
 
-export const attributes = ['level', 'color'] as const;
-export type Attribute = (typeof attributes)[number];
+export const attributes = ['level', 'color', 'pan', 'tilt', 'zoom', 'gobo'] as const;
+type CellField = 'level' | 'color';
+type CellAttribute = `cell:${number}:${CellField}`;
+export type Attribute = (typeof attributes)[number] | CellAttribute;
+type Gobo = NonNullable<Fixture['gobo']>;
 type Move<T> = {
   value: T | null;
   owner: 'operator' | 'assistant';
   kind: 'move' | 'restore' | 'block';
   protected?: true;
 };
-export type TrackingRow = { level?: Move<number>; color?: Move<string> };
+export type TrackingRow = {
+  level?: Move<number>;
+  color?: Move<string>;
+  pan?: Move<number>;
+  tilt?: Move<number>;
+  zoom?: Move<number>;
+  gobo?: Move<Gobo>;
+} & Partial<Record<`cell:${number}:level`, Move<number>>> &
+  Partial<Record<`cell:${number}:color`, Move<string>>>;
 export type Instruction = NonNullable<TrackingRow[Attribute]>;
-export type TrackedLook = { level?: number; color?: string };
+type CellLook = { level?: number; color?: string };
+export type TrackedLook = CellLook & {
+  pan?: number;
+  tilt?: number;
+  zoom?: number;
+  gobo?: Gobo;
+  cells?: ReadonlyMap<number, CellLook>;
+};
 export type Trace = Instruction & { index: number };
 export type Operation = 'track' | 'only' | 'release' | 'block' | 'clear';
+export function cellAttribute<N extends number, T extends CellField>(n: N, field: T): `cell:${N}:${T}` {
+  return `cell:${n}:${field}`;
+}
+export function rowAttributes(row?: TrackingRow): Attribute[] {
+  return row ? (Object.keys(row) as Attribute[]) : [];
+}
+function cellOf(attr: string) {
+  const match = /^cell:([1-9]\d{0,5}):(level|color)$/.exec(attr);
+  if (match && +match[1] <= 250000) return { n: +match[1], field: match[2] as CellField };
+}
+function validAttribute(key: string): key is Attribute {
+  return attributes.some((a) => a === key) || !!cellOf(key);
+}
+export function attributeLabel(attr: Attribute) {
+  const cell = cellOf(attr);
+  return cell ? 'Cell ' + cell.n + ' ' + cell.field : attr[0].toUpperCase() + attr.slice(1);
+}
+type Angle = 'pan' | 'tilt' | 'zoom';
+const limits = { pan: [-180, 180], tilt: [-90, 90], zoom: [2, 60] } as const;
+export function trackingBounds(f: Fixture, attr: Angle): readonly [number, number] {
+  if (attr === 'zoom') return equipment(f).range ?? limits.zoom;
+  const range = attr === 'pan' ? panLimit(f) : tiltLimit(f);
+  return [-range, range];
+}
+function valueIssue(attr: Attribute, v: unknown, f?: Fixture) {
+  if (attr === 'pan' || attr === 'tilt' || attr === 'zoom') {
+    const [lo, hi] = f ? trackingBounds(f, attr) : limits[attr];
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi)
+      return `Set ${attr} from ${lo}° to ${hi}°.`;
+  } else if (attr === 'gobo') {
+    if (typeof v !== 'string' || !Object.hasOwn(patterns, v)) return 'Choose a supported gobo pattern.';
+  } else if (attr === 'level' || attr.endsWith(':level')) {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1)
+      return 'Set a tracked level from 0% to 100%.';
+  } else if (typeof v !== 'string' || !/^#[a-f0-9]{6}$/i.test(v) || v === '#000000') {
+    return 'Choose a nonblack RGB color. Use 0% level for darkness.';
+  }
+}
+
+/** Match the actual output addresses, independent of the procedural pixel feed.
+ * An RGB master and a bank of local dimmers do not imply individual cell colors. */
+export function trackingIssue(f: Fixture, attr: Attribute, value?: unknown): string | undefined {
+  if (!validAttribute(attr)) return 'Choose a valid tracking attribute or one-based cell.';
+  const cell = cellOf(attr);
+  if (cell) {
+    if (f.ledCount < 2 || cell.n > f.ledCount)
+      return 'Choose a cell on a multi-cell fixture within its patch.';
+    if (f.personality) {
+      const roles = new Set(f.personality.channels.filter((c) => c.cell === cell.n).map((c) => c.role));
+      const rgb = roles.has('red') && roles.has('green') && roles.has('blue');
+      if (!rgb && (cell.field === 'color' || !roles.has('dimmer')))
+        return `Cell ${cell.n} has no independent ${cell.field} mapping.`;
+    } else if (f.profile !== 'rgb' && f.profile !== 'rgbw') return 'No independent cell mapping.';
+  } else if (attr === 'gobo') {
+    if (f.kind !== 'moving_head' && f.kind !== 'spot') return 'This fixture has no gobo preview.';
+  } else if (attr === 'color' || attr === 'pan' || attr === 'tilt' || attr === 'zoom') {
+    if (!equipment(f).controls[attr]) return 'No ' + (attr === 'color' ? 'full color' : attr) + ' mapping.';
+  }
+  if (value !== undefined && value !== null) return valueIssue(attr, value, f);
+}
 const record = (v: unknown): v is Record<string, unknown> =>
   !!v &&
   typeof v === 'object' &&
   !Array.isArray(v) &&
   (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
 function checkValue(attr: Attribute, v: unknown) {
-  if (attr === 'level') {
-    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1)
-      throw Error('Set a tracked level from 0% to 100%.');
-  } else if (typeof v !== 'string' || !/^#[a-f0-9]{6}$/i.test(v) || v === '#000000') {
-    throw Error('Choose a nonblack RGB color. Use 0% level for darkness.');
-  }
+  const issue = valueIssue(attr, v);
+  if (issue) throw Error(issue);
 }
 
-export function validateTracking(data: unknown, ids: ReadonlySet<string>) {
+export function validateTracking(
+  data: unknown,
+  ids: ReadonlySet<string>,
+  patch?: ReadonlyMap<string, Fixture>,
+) {
   if (!record(data) || !Object.keys(data).length) throw Error('Expected fixture tracking instructions.');
   for (const [id, row] of Object.entries(data)) {
     if (!ids.has(id)) throw Error('Tracked fixture is missing from the patch.');
-    if (
-      !record(row) ||
-      !Object.keys(row).length ||
-      Object.keys(row).some((k) => k !== 'level' && k !== 'color')
-    )
-      throw Error('Choose level or color for fixture tracking.');
-    for (const attr of attributes) {
-      if (!Object.hasOwn(row, attr)) continue;
+    const fixture = patch?.get(id);
+    if (!record(row) || !Object.keys(row).length) throw Error('Expected a tracking row.');
+    for (const attr of Object.keys(row)) {
+      if (!validAttribute(attr)) throw Error('Invalid fixture tracking attribute.');
       const v = row[attr];
       if (
         !record(v) ||
@@ -49,6 +125,10 @@ export function validateTracking(data: unknown, ids: ReadonlySet<string>) {
       )
         throw Error('Invalid tracking instruction.');
       if (v.value !== null) checkValue(attr, v.value);
+      if (fixture) {
+        const issue = trackingIssue(fixture, attr, v.value);
+        if (issue) throw Error(`${fixture.name} · ${attributeLabel(attr)} · ${issue}`);
+      }
     }
   }
 }
@@ -102,9 +182,20 @@ export function trackingAt(cues: readonly Cue[], cue: Cue): ReadonlyMap<string, 
   if (cache.endpoints.has(i)) return cache.endpoints.get(i);
   const look = new Map<string, TrackedLook>();
   for (const [id, row] of trackedSources(cues, i)) {
-    const level = row.level?.value ?? undefined,
-      color = row.color?.value ?? undefined;
-    if (level !== undefined || color !== undefined) look.set(id, { level, color });
+    const resolved: TrackedLook = {};
+    let cells: Map<number, CellLook> | undefined;
+    for (const attr of rowAttributes(row)) {
+      const value = row[attr]?.value;
+      if (value == null) continue;
+      const cell = cellOf(attr);
+      if (!cell) Object.assign(resolved, { [attr]: value });
+      else {
+        cells ??= new Map();
+        cells.set(cell.n, { ...cells.get(cell.n), [cell.field]: value });
+      }
+    }
+    if (cells) resolved.cells = cells;
+    if (Object.keys(resolved).length) look.set(id, resolved);
   }
   if (cache.endpoints.size >= 6) cache.endpoints.delete(cache.endpoints.keys().next().value!);
   const result = look.size ? look : undefined;
@@ -117,7 +208,7 @@ function put(cue: Cue, id: string, attr: Attribute, move: Instruction | undefine
   const row = { ...(Object.hasOwn(copy, id) ? copy[id] : {}) };
   if (move) Object.assign(row, { [attr]: move });
   else delete row[attr];
-  if (row.level || row.color)
+  if (Object.keys(row).length)
     Object.defineProperty(copy, id, { value: row, writable: true, enumerable: true, configurable: true });
   else delete copy[id];
   const next = { ...cue };
@@ -138,6 +229,7 @@ export type Edit = {
 
 export function editTracking(cues: readonly Cue[], edit: Edit): Cue[] {
   const { id, index, attr, operation, owner } = edit;
+  if (!validAttribute(attr)) throw Error('Invalid fixture tracking attribute.');
   if (!Number.isInteger(index) || !cues[index] || !id) throw Error('Select a fixture and cue.');
   const prior = traceFixture(cues, id, attr)[index];
   if (owner === 'assistant' && prior?.protected)
@@ -196,15 +288,17 @@ export function protectInstruction(
   return next;
 }
 
-export function trackLabel(move?: Instruction) {
+export function trackLabel(move?: Instruction, attr?: Attribute) {
   if (move?.value == null) return 'Layers';
+  if (attr === 'pan' || attr === 'tilt' || attr === 'zoom') return move.value + '°';
+  if (attr === 'gobo') return patterns[move.value as Gobo];
   return typeof move.value === 'number' ? +(move.value * 100).toFixed(3) + '%' : move.value.toUpperCase();
 }
 
-export function describeMove(m?: Instruction) {
+export function describeMove(m?: Instruction, attr?: Attribute) {
   if (!m) return 'Inherit';
   return [
-    trackLabel(m),
+    trackLabel(m, attr),
     m.kind === 'block' ? 'Block' : m.kind === 'restore' ? 'Restore' : m.value === null ? 'Release' : 'Move',
     m.owner === 'assistant' ? 'Assistant' : 'Operator',
     m.protected ? 'Protected' : '',

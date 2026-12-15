@@ -2,7 +2,7 @@ import { inZone, type BalanceZone } from './balance';
 import type { Fixture, Show, Cue } from './model';
 import { individualWindow, partFor, waveRank } from './transition';
 import { timingBudget } from './timingBudget';
-import { traceFixture } from './tracking';
+import { trackingAt } from './tracking';
 
 export const markLanes = ['pan', 'tilt', 'zoom', 'iris', 'frost', 'framing', 'gobo'] as const;
 export type MarkLane = (typeof markLanes)[number];
@@ -121,12 +121,11 @@ function planner(show: Show) {
   const sources = new Map(show.cues.map((q, i) => [q.id, i]));
   const grades = new Map<Cue, BalanceZone[]>();
   const anyTracking = show.cues.some(q=>q.tracking);
-  const levels = new Map<string,ReturnType<typeof traceFixture>>();
   function lit(q: Cue, f: Fixture) {
     if (anyTracking) {
-      if (!levels.has(f.id)) levels.set(f.id,traceFixture(show.cues,f.id,'level'));
-      const tracked=levels.get(f.id)![sources.get(q.id)!]?.value;
-      if (typeof tracked==='number') return tracked>0;
+      const tracked = trackingAt(show.cues, q)?.get(f.id);
+      if (tracked?.cells) for (const cell of tracked.cells.values()) if (cell.level) return true;
+      if (tracked?.level !== undefined) return tracked.level > 0;
     }
     if (q.arc?.level === 0) return false;
     if (q.balance) {

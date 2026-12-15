@@ -13,6 +13,7 @@ import { beamDefaults, fitBeam } from './beamControl';
 import { equipment, matchedPose, type Equipment } from './equipment';
 import { zoomRange } from './touring';
 import type { ExecutorFrame } from './executors';
+import { mixClaims, playbackClaims } from './playbackTracking';
 import { mixExecutor } from './executorMix';
 import { BalanceImage, neutralGrade, type CueBalance } from './balance';
 import { trackingAt, type TrackedLook } from './tracking';
@@ -317,7 +318,7 @@ function arcPose(
   preview: boolean,
 ): Aim {
   const aim = targetPose(f, show.venue, rank, cue, look.rows, time, audio, preview);
-  if (!cue.arc || f.optic === 'hybrid' || !f.enabled) return aim;
+  if (cue.arc && f.optic !== 'hybrid' && f.enabled) {
   const { width, motion } = cue.arc;
   if (width < 100 && look.rows.some((r) => r.layer.level && applies(r, f))) {
     const range = f.personality ? zoomRange(f.personality) : undefined;
@@ -331,6 +332,16 @@ function arcPose(
       tilt = (f.personality.tiltRange ?? 180) / 2;
     aim.pan = clamp(aim.pan, -pan, pan);
     aim.tilt = clamp(aim.tilt, -tilt, tilt);
+  }
+  }
+  const track = look.tracking?.get(f.id);
+  if (track) {
+    for (const axis of ['pan', 'tilt', 'zoom'] as const)
+      if (track[axis] !== undefined) aim[axis] = track[axis];
+    if (track.gobo !== undefined) {
+      aim.gobo = track.gobo;
+      aim.rotation = 0;
+    }
   }
   return aim;
 }
@@ -717,10 +728,11 @@ export class ShowEngine {
     return active ? this.marks : undefined;
   }
 
-  private compileExecutors(p: Playback, bpm: number) {
+  private compileExecutors(p: Playback, bpm: number, hasTracking: boolean) {
     if (!p.executors?.length || p.blackout || !p.show.master) return;
     const buses: CompiledExecutor[] = [];
     for (const frame of p.executors) {
+      if (frame.tracking) continue;
       if (
         !(frame.level > 0) ||
         !Number.isFinite(frame.level) ||
@@ -746,7 +758,7 @@ export class ShowEngine {
         outgoing: transition ? level : level * (1 - mix),
       });
     }
-    if (!buses.length) return;
+    if (!buses.length && !hasTracking) return;
     if (this.stacked.length < this.temp.length) this.stacked = new Uint8Array(this.temp.length);
     return buses;
   }
@@ -797,7 +809,11 @@ export class ShowEngine {
           }
         : layers;
     const words = show.lyrics?.length ? activeLyrics(show.lyrics, p.fxTime ?? p.time) : undefined;
-    const buses = this.compileExecutors(p, bpm);
+    const claims = !p.blackout && show.master && p.executors?.some(frame => frame.tracking)
+      ? playbackClaims(p.executors) : undefined;
+    const buses = this.compileExecutors(p, bpm, !!claims?.size);
+    if (claims?.size && show.fixtures.some(f => f.kind === 'matrix' && claims.has(f.id)))
+      this.frame.matrixImage = true;
     if (buses?.some(({frame}) => hasMatrix(frame.cue) || (frame.mix < 1 && hasMatrix(frame.previous))))
       this.frame.matrixImage = true;
     const marks = this.markFrame(p, bpm, skipped && recall?.origin);
@@ -926,6 +942,14 @@ export class ShowEngine {
           }
         }
       }
+      const owners = claims?.get(f.id);
+      if (owners?.length) {
+        // Do not write back into the interrupted-recall buffers.
+        if (preview) preview = { ...preview };
+        if (physical) physical = { ...physical };
+        mixClaims(owners, f, ordinal, count, dest, preview, physical, layers.tracking?.get(f.id));
+        overridden = true;
+      }
       if (timing || buses) finishMix(rgb, !buses && capture ? capture.bytes : dest, intensity);
       else if (!graded && (prev || intensity !== 1)) {
         finishBase(rgb, prev ? this.temp : undefined, mix, intensity);
@@ -972,7 +996,7 @@ export class ShowEngine {
     const surface = track?.maps.get(f.id);
     let bottom: RenderLayer | undefined;
     let stacked = !!surface;
-    const runs = !surface && image && maps.runs && !layers.some((row) => row.field === 'stars') ? maps.runs : undefined;
+    const runs = !surface && !tracked?.cells && image && maps.runs && !layers.some((row) => row.field === 'stars') ? maps.runs : undefined;
     const projected = runs?.maps ?? maps;
     if (runs) out = image === this.front ? runs.front : runs.back;
     if (surface) paintPixels(out, surface, track!.brush);
@@ -989,7 +1013,7 @@ export class ShowEngine {
     const crop = aperture && f.kind === 'strip' && f.ledCount > 1;
     if (!stacked) {
       if (!bottom) {
-        if (tracked?.level === undefined || !image) return false;
+        if (!image || (tracked?.level === undefined && !tracked?.cells)) return false;
         // An explicit level can light a fixture outside all layer masks.
         out.fill(0, 0, f.ledCount * 3);
         image.set(f, out, runs?.indices, undefined, tracked);

@@ -5,7 +5,7 @@ import { applyBalanceCommand } from './balancePlan';
 import { productionCommand } from './productionCommands';
 import { isPositionRequest, setFocus, suggestSet } from './setDirection';
 import { maxCommand, planSteps } from './planSteps';
-import { attributes, describeMove, instruction } from './tracking';
+import { attributeLabel, rowAttributes, describeMove, instruction } from './tracking';
 import { guardProtectedTracking, trackingCommand, trackingContext } from './trackingCommands';
 import { equipmentBrief, inventory } from './equipment';
 import { libraryCommand, paletteBrief, resolvePaletteName } from './libraryCommands';
@@ -391,6 +391,17 @@ function changes(base: Show, next: Show) {
   const beforeNumbers = new Map(base.fixtures.map((f, i) => [f.id, i + 1]));
   const afterNumbers = new Map(next.fixtures.map((f, i) => [f.id, i + 1]));
   const timingNumbers = new Map([...beforeNumbers, ...afterNumbers]);
+  function trackingChanges(entry: Change, before?: Cue, after?: Cue, prefix = '') {
+    if (!before?.tracking && !after?.tracking) return;
+    const units = new Set([...Object.keys(before?.tracking ?? {}), ...Object.keys(after?.tracking ?? {})]);
+    for (const id of units) {
+      const keys = new Set([...rowAttributes(before?.tracking?.[id]), ...rowAttributes(after?.tracking?.[id])]);
+      for (const attr of keys) {
+        add(entry, prefix + 'Fixture ' + timingNumbers.get(id) + ' · tracked ' + attributeLabel(attr).toLowerCase(),
+          describeMove(instruction(before, id, attr), attr), describeMove(instruction(after, id, attr), attr));
+      }
+    }
+  }
   const ids = (a: string[] | undefined, n: Map<string, number>) =>
     a ? a.map((id) => n.get(id) ?? '?').join(', ') || '∅' : 'Group';
   function palettes(s: Show) {
@@ -585,12 +596,7 @@ function changes(base: Show, next: Show) {
       compare(e, before, cue);
       layerChanges(e, before, cue);
     }
-    if (before?.tracking || cue.tracking) {
-      const ids=new Set([...Object.keys(before?.tracking??{}),...Object.keys(cue.tracking??{})]);
-      for (const id of ids) for(const attr of attributes)
-        add(e,'Fixture '+(afterNumbers.get(id)??beforeNumbers.get(id))+' · tracked '+attr,
-          describeMove(instruction(before,id,attr)),describeMove(instruction(cue,id,attr)));
-    }
+    trackingChanges(e, before, cue);
     const oldRows = e.fields.length;
     const previewPart = timingChanges(e, before?.transition, cue.transition);
     if (before?.transition?.parts || cue.transition?.parts)
@@ -779,6 +785,7 @@ function changes(base: Show, next: Show) {
         layerChanges(entry, from, to, title + ' / ');
       }
       const beforeModifiers = entry.fields.length;
+      trackingChanges(entry, from, to, title + ' / ');
       if (
         from?.transition?.individual ||
         to?.transition?.individual ||
@@ -1131,7 +1138,8 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     push(`Desk: ${show.executors.length} programmed slots. Use absolute slot numbers.`);
     for (const e of show.executors.slice(0, 8))
       push(
-        `Executor ${e.slot} ${clean(e.name, 22)} · ${e.steps.length} steps ${e.mode} ${e.beat} beats ${number(e.level * 100)}% ${e.blend}`,
+        `Executor ${e.slot} ${clean(e.name, 22)} · ${e.steps.length} steps ${e.mode} ${e.beat} beats ${number(e.level * 100)}% ` +
+          (e.trackingPriority === undefined ? e.blend : 'tracking priority ' + e.trackingPriority),
       );
   }
   if (show.set?.length) {

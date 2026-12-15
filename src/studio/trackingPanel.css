@@ -22,6 +22,10 @@ dialog.tracking-panel {
     gap: 14px;
   }
   & .tk-pick,
+  & .tk-browse,
+  & #tk-banks,
+  & #tk-cells,
+  & .tk-scope,
   & .tk-check,
   & .tk-foot,
   & .tk-value,
@@ -60,6 +64,65 @@ dialog.tracking-panel {
     height: 16px;
     accent-color: #b09af9;
     margin: 0;
+  }
+  & .tk-scope {
+    color: var(--stored);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  & .tk-browse {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  & #tk-banks {
+    padding: 3px;
+    background: #10131c;
+    gap: 3px;
+    border-radius: 8px;
+    min-width: 0;
+  }
+  & #tk-banks button {
+    position: relative;
+    gap: 7px;
+    padding: 8px 17px;
+    font-size: 12px;
+  }
+  & #tk-banks button.tk-has-moves::after {
+    content: '';
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 4px;
+    height: 4px;
+    background: var(--stored);
+    border-radius: 50%;
+  }
+  & #tk-hardware,
+  & #tk-cells {
+    color: var(--muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  & #tk-cells {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  & #tk-cells button {
+    background: #292d3b;
+    padding: 8px;
+  }
+  & #tk-cells button:hover:enabled {
+    background: #393153;
+  }
+  & #tk-cell {
+    width: 90px;
+    text-align: center;
+  }
+  & #tk-written {
+    width: 203px;
+    max-width: 100%;
+    margin-left: auto;
+    font-size: 12px;
   }
   & .tk-grid {
     display: grid;
@@ -139,6 +202,8 @@ dialog.tracking-panel {
   & .tk-cell {
     color: #8b96ab;
     border-left: 1px solid #2b303e;
+    overflow-wrap: anywhere;
+    flex-wrap: wrap;
   }
   & .tk-cell i {
     width: 10px;
@@ -263,11 +328,28 @@ dialog.tracking-panel {
   & .tk-value {
     gap: 7px;
   }
-  & #tk-percent {
-    width: 85px;
+  & #tk-gobo {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+  }
+  & #tk-gobo button {
+    display: flex;
+    flex-direction: column;
+    padding: 7px 2px;
+    font-size: 11px;
+    border: 1px solid var(--edge);
+  }
+  & #tk-gobo svg {
+    color: var(--stored);
+  }
+  & #tk-percent,
+  & #tk-degrees {
+    width: 90px;
     text-align: right;
   }
-  & #tk-fader {
+  & #tk-fader,
+  & #tk-angle-slider {
     flex: 1;
     min-width: 50px;
     appearance: auto;
@@ -275,7 +357,8 @@ dialog.tracking-panel {
     background: transparent;
     height: 32px;
   }
-  & #tk-fader::-webkit-slider-thumb {
+  & #tk-fader::-webkit-slider-thumb,
+  & #tk-angle-slider::-webkit-slider-thumb {
     appearance: auto;
   }
   & #tk-picker {
@@ -362,6 +445,23 @@ dialog.tracking-panel {
     & .tk-pick {
       flex-wrap: wrap;
     }
+    & #tk-banks {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      width: 100%;
+    }
+    & #tk-banks button {
+      gap: 4px;
+      padding: 7px 0;
+      min-width: 0;
+      font-size: 11px;
+    }
+    & #tk-hardware {
+      font-size: 11px;
+    }
+    & #tk-written {
+      width: 100%;
+    }
     & .tk-pick > label:first-child {
       flex-basis: 100%;
     }
@@ -409,6 +509,17 @@ dialog.tracking-panel {
     & #tk-ops button {
       min-width: 0;
       padding-inline: 0;
+    }
+  }
+  @media (max-width: 525px) {
+    & #tk-banks button {
+      flex-direction: column;
+    }
+    & #tk {
+      gap: 10px;
+    }
+    & #tk-cell {
+      width: 80px;
     }
   }
   @media (max-width: 410px) {

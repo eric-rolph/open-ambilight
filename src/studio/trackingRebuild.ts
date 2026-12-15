@@ -1,5 +1,5 @@
 import type { Cue } from './model';
-import { attributes, instruction } from './tracking';
+import { rowAttributes, instruction } from './tracking';
 
 const sameTime = (a: number, b: number) => Math.abs(a - b) <= 0.01 + 1e-9;
 
@@ -10,7 +10,7 @@ export function directorPreviewReason(cues: readonly Cue[]): string | undefined 
     cues.some(
       (cue) =>
         cue.tracking &&
-        Object.values(cue.tracking).some((row) => attributes.some((attr) => row[attr]?.protected)),
+        Object.values(cue.tracking).some((row) => rowAttributes(row).some((attr) => row[attr]?.protected)),
     )
   ) {
     return 'Director is preview only while cues are protected. Use Keep cues to check the draft, then play the saved cue list.';
@@ -87,7 +87,7 @@ export function assertTrackingKept(
       previous = index;
     }
     for (const [id, attrs] of Object.entries(old?.tracking ?? {})) {
-      for (const lane of attributes) {
+      for (const lane of rowAttributes(attrs)) {
         const move = attrs[lane];
         if (!move) continue;
         const kept = instruction(cue, id, lane);
@@ -102,7 +102,7 @@ export function assertTrackingKept(
       }
     }
     for (const [id, attrs] of Object.entries(cue.tracking ?? {})) {
-      for (const lane of attributes) {
+      for (const lane of rowAttributes(attrs)) {
         const move = attrs[lane];
         if (!move) continue;
         const key = lane + '/' + id;

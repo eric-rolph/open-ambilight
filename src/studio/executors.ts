@@ -15,14 +15,23 @@ export type Executor = {
   blend: keyof typeof mixes;
   motion: boolean;
   exclusive: number;
+  /** When present the step stack contributes sparse moves only. */
+  trackingPriority?: number;
 };
 export type TakeEvent = {
   at: number;
   executor: string;
-  action: 'go' | 'off' | 'level' | 'bump' | 'release';
+  action: 'go' | 'off' | 'level' | 'bump' | 'release' | 'assert';
   value?: number;
 };
+export type ClaimStamp = { at: number; serial: number };
 export type ExecutorFrame = {
+  tracking?: {
+    x: Executor;
+    step: number;
+    prior?: number;
+    claim: (source: number, previous: boolean) => ClaimStamp;
+  };
   cue: Cue;
   previous?: Cue;
   mix: number;
@@ -71,6 +80,8 @@ export function validateExecutors(s: DeskData): void {
       !valid(x.level, 0, 1) ||
       !valid(x.attack, 0, 30) ||
       !valid(x.release, 0, 30) ||
+      (x.trackingPriority !== undefined &&
+        (!Number.isInteger(x.trackingPriority) || !valid(x.trackingPriority, 0, 100))) ||
       typeof x.motion !== 'boolean' ||
       !Number.isInteger(x.exclusive) ||
       !valid(x.exclusive, 0, 8) ||
@@ -86,8 +97,8 @@ export function validateExecutors(s: DeskData): void {
     validateCueStack({ cues: x.steps, fixtures: s.fixtures, duration: 86400 });
     for (const cue of x.steps) {
       if (cue.marks !== undefined) throw Error('Marks belong to main cues only. Remove playback step marks.');
-      if (cue.tracking !== undefined)
-        throw Error('Tracking belongs to main cues only. Remove playback step tracking.');
+      if (cue.tracking !== undefined && x.trackingPriority === undefined)
+        throw Error('Snapshot mode keeps tracking in main cues only. Enable playback tracking first.');
       if (Object.keys(cue.focus).some((k) => !fixtures.has(k)))
         throw Error('Playback focus refers to a missing fixture.');
     }
@@ -101,7 +112,8 @@ export function validateExecutors(s: DeskData): void {
       !e ||
       !valid(e.at, at, s.duration) ||
       !ids.has(e.executor) ||
-      !['go', 'off', 'level', 'bump', 'release'].includes(e.action) ||
+      !['go', 'off', 'level', 'bump', 'release', 'assert'].includes(e.action) ||
+      (e.action === 'assert' && xs.find(x => x.id === e.executor)?.trackingPriority === undefined) ||
       (e.action === 'level' ? !valid(e.value, 0, 1) : e.value !== undefined)
     )
       throw Error('Check the recording. Events must be ordered, in range and linked to existing playbacks.');

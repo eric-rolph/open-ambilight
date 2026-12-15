@@ -5,6 +5,7 @@ import './takeEditor.css';
 
 const actions: Record<TakeEvent['action'], string> = {
   go: 'GO',
+  assert: 'Assert tracking',
   off: 'Off',
   level: 'Level',
   bump: 'Bump',

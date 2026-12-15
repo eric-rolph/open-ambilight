@@ -3,6 +3,7 @@ import { balanceZones, inZone, type BalanceZone } from './balance';
 import { type PlanPosition } from './showPlan';
 import { type Show } from './model';
 import { assessMarks, markable } from './marks';
+import { cellAttribute, traceFixture, trackingIssue, type Attribute } from './tracking';
 
 export function assistantExamples(show: Show, pos: PlanPosition) {
   const first = show.fixtures[pos.fixture] ? pos.fixture + 1 : 1;
@@ -13,6 +14,29 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
   const next = show.cues[pos.cue + 1]?.time ?? show.duration;
   const part = show.cues[pos.cue].transition?.parts?.[0];
   const marks: string[][] = [];
+  const tracking: string[][] = [];
+  const unit = show.fixtures[first - 1];
+  if (unit) {
+    const release: string[] = [];
+    function example(label: string, attr: Attribute, value: number | string, text: string, carry = false) {
+      const active = traceFixture(show.cues, unit.id, attr)[pos.cue];
+      if (trackingIssue(unit, attr, value) || active?.protected) return;
+      const prefix = 'cue current fixture ' + first + ' ' + attr.replaceAll(':', ' ') + ' ';
+      tracking.push([label, prefix + text + (carry ? ' track' : ' only')]);
+      if (active?.value != null) release.push(prefix + 'release');
+    }
+    example('Level for one cue', 'level', 0.7, '70%');
+    example('Carry a warm color', 'color', '#ff9960', '#ff9960', true);
+    example('Pan left', 'pan', -15, '-15');
+    example('Tilt up', 'tilt', 12, '12');
+    example('Narrow the beam', 'zoom', 10, '10');
+    example('Preview dots', 'gobo', 'dots', 'dots');
+    example('Accent cell 1', cellAttribute(1, 'color'), '#47f5cc', '#47f5cc');
+    example('Dim cell 2', cellAttribute(2, 'level'), 0.25, '25%');
+    if (release.length) tracking.push(['Release tracked values', release.join('\n')]);
+    const x = show.executors?.find((e) => e.trackingPriority !== undefined && !e.steps[0].tracking?.[unit.id]?.level?.protected);
+    if (x) tracking.push(['Playback ' + x.slot + ' level', 'executor ' + x.slot + ' step 1 fixture ' + first + ' level 65% only']);
+  }
   const moving = show.fixtures.flatMap((f, i) => (f.enabled && markable(f) ? [i] : []));
   if (moving.length && show.cues.length > 1) {
     const target = Math.max(1, pos.cue);
@@ -123,11 +147,7 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
       ['Center focus', shared('point', 'Downstage', [m(w / 2), 0, m(d * 0.15)].join(' '))],
       ...(show.fixtures.length ? [['Fixture group', shared('group', 'Accent', selection)]] : []),
     ],
-    ...(show.fixtures.length ? { Tracking: [
-      ['Level for one cue', `cue current fixture ${first} level 70% only`],
-      ['Carry a warm color', `cue current fixture ${first} color #ff9960 track`],
-      ['Return to layers', `cue current fixture ${first} level release\ncue current fixture ${first} color release`],
-    ] } : {}),
+    ...(tracking.length ? { Tracking: tracking } : {}),
     Timing: [
       ...marks,
       ...(show.fixtures.length

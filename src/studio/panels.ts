@@ -279,7 +279,7 @@ export function cueSheet(s: Show, index: number) {
   return `<div class="sheetheader"><div class="row"><h1>Cue list</h1>${btn('addCue', 'Plus', 'Record cue', 'Record a copy at the playhead', 'primary')}
     ${btn('balance', 'Gauge', 'Cue balance', 'Adjust colors and brightness by zone · M', 'box')}${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'box')}${btn('conduct', 'Music2', 'Show Director', 'Generate from a song', 'box')}${btn('director', 'Sparkles', 'Auto arrange', 'Create cues using the offline director', 'box')}${btn('cueCsv', 'Download', 'Cue sheet', 'Export cue list CSV', 'box')}</div>
     <div class="row"><p>Select a cue to rehearse it. Times are in seconds.</p>
-    ${btn('tracking','Rows3','Tracking','Track fixture level and color across cues','box',s.fixtures.length?'':'disabled')}
+    ${btn('tracking','Rows3','Tracking','Track level, color, position, beam and individual cells across cues','box',s.fixtures.length?'':'disabled')}
     ${btn('equipment:score','ChartSpline','Production score','Direct lighting, pixels and simulated FX together','box')}
     ${btn('trackingDemo','ListMusic','Practice show','Open a separate Nightfall tracking example','box')}</div></div>
     <div class="table"><table class="cues"><thead><tr>${['Cue', 'Name', 'Start (s)', 'Fade (s)', 'Live trigger', 'Look', 'Focus', 'Operator / followspot notes', ''].map((s) => `<th>${s}</th>`).join('')}</tr></thead>

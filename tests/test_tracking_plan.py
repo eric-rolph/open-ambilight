@@ -19,6 +19,47 @@ def request(brief, context=SHOW):
 
 
 class TrackingPlanTests(unittest.TestCase):
+    def test_fixture_and_emitter_attributes_are_bound_across_cues_and_playbacks(self):
+        for brief, line in [
+            ("Cue 2 only, set fixture 1 pan to -15.25 degrees", "cue 2 fixture 1 pan -15.25 only"),
+            ("Track fixture 2 tilt to 12° from cue 4", "cue 4 fixture 2 tilt 12 track"),
+            ("Track fixture 3 zoom 42 from cue 3", "cue 3 fixture 3 zoom 42 track"),
+            ("Track fixture 2 gobo dots from cue 4", "cue 4 fixture 2 gobo dots track"),
+            ("Track fixture 2 cell 3 color blue from cue 2", "cue 2 fixture 2 cell 3 color #003dff track"),
+            ("Cue 2 only, set fixture 3 cell 2 to 0%", "cue 2 fixture 3 cell 2 level 0% only"),
+            ("Release fixture 4 cell 3 level on cue 4", "cue 4 fixture 4 cell 3 level release"),
+            ("executor 1 step 1 fixture 1 pan 38 track", "executor 1 step 1 fixture 1 pan 38 track"),
+            ("Block fixture 3 cell 7 color at playback 4 step 8", "executor 4 step 8 fixture 3 cell 7 color block"),
+        ]:
+            with self.subTest(brief=brief):
+                complete = Mock(return_value={"commands": [line]})
+                self.assertEqual(ai.direct(request(brief), complete=complete), complete.return_value)
+                spec = complete.call_args.args[0]["response_format"]["json_schema"]["schema"]["properties"]["commands"]
+                self.assertTrue(re.fullmatch(spec["items"]["pattern"], line))
+        for line, replacement in [
+            ("cue 2 fixture 3 pan -15.25 only", "cue 2 fixture 3 pan -15x25 only"),
+            ("cue 2 fixture 3 gobo dots track", "cue 2 fixture 3 gobo bars track"),
+            ("cue 3 fixture 3 cell 2 level 0% track", "cue 3 fixture 3 cell 1 level 0% track"),
+            ("executor 1 step 2 fixture 1 tilt 13 track", "cue 2 fixture 1 tilt 13 track"),
+            ("executor 1 step 2 fixture 1 tilt 13 track", "executor 2 step 2 fixture 1 tilt 13 track"),
+        ]:
+            with self.subTest(replacement=replacement), self.assertRaises(ai.ModelError):
+                ai.direct(request(line), complete=Mock(return_value={"commands": [replacement]}))
+
+    def test_invalid_equipment_requests_never_reach_provider(self):
+        complete = Mock()
+        for brief in [
+            "cue 2 fixture 3 pan -181 track", "cue 2 fixture 3 tilt 91 only",
+            "cue 2 fixture 4 zoom 70 track", "cue 1 fixture 3 zoom 20% only",
+            "cue 1 fixture 3 cell 0 level 20% only", "cue 2 fixture 1 cell 3 gobo dots only",
+            "cue 1 fixture 4 cell 250001 level block", "cue 2 fixture 3 gobo 1 only",
+            "cue 1 fixture 2 color dots only", "cue 1 fixture 3 level 8 track",
+            "executor 65 step 1 fixture 1 gobo dots track", "executor 3 step 33 fixture 2 tilt 0 track",
+        ]:
+            with self.subTest(brief=brief), self.assertRaises(ValueError):
+                ai.direct(request(brief), complete=complete)
+        complete.assert_not_called()
+
     def test_exact_and_spoken_requests_generate_a_bounded_schema(self):
         for brief, line in [
             ("Track fixture 3 at 40% from cue 1", "cue 1 fixture 3 level 40% track"),

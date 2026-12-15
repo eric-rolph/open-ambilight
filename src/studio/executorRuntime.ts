@@ -1,4 +1,4 @@
-import type { Executor, ExecutorFrame, TakeEvent } from './executors';
+import type { ClaimStamp, Executor, ExecutorFrame, TakeEvent } from './executors';
 import { maxTake } from './executors';
 import { clamp, type Cue, type Show } from './model';
 import { cueDuration } from './transition';
@@ -14,6 +14,9 @@ type Run = {
   pressed: boolean;
   origin: number;
   off?: { at: number; from: number };
+  stamps?: ClaimStamp[];
+  priorStamps?: ClaimStamp[];
+  asserted?: ClaimStamp;
 };
 export interface PlaybackStatus {
   level: number;
@@ -46,6 +49,24 @@ function indexAt(r: Run, t: number, bpm: number) {
     progress: clamp(pos - k),
   };
 }
+// A GO claims only the parameters moved by this step. A carried value keeps
+// the time of its source step, including across simultaneous recorded GOs.
+function clock(r: Run, step: number, prior: number | undefined, start: number, bpm: number) {
+  const { x, stamps, priorStamps, asserted } = r;
+  const spanSeconds = span(x, bpm);
+  const launch = stamps?.[0] ?? { at: r.born, serial: 0 };
+  const claim = (source: number, previous: boolean) => {
+    let stamp: ClaimStamp;
+    if (x.mode === 'manual') stamp = (previous ? priorStamps : stamps)?.[source] ?? launch;
+    else {
+      const back = previous ? 1 + (prior ?? step) - source : step - source;
+      stamp = { at: start - back * spanSeconds, serial: launch.serial };
+    }
+    return asserted && (asserted.at > stamp.at ||
+      (asserted.at === stamp.at && asserted.serial > stamp.serial)) ? asserted : stamp;
+  };
+  return { x, step, prior, claim };
+}
 function frame(r: Run, t: number, level: number, bpm: number): ExecutorFrame {
   const { step, prior, age } = indexAt(r, t, bpm);
   const x = r.x,
@@ -54,6 +75,7 @@ function frame(r: Run, t: number, level: number, bpm: number): ExecutorFrame {
   const duration = cueDuration(cue);
   const fade = x.mode === 'manual' ? duration : Math.min(duration, span(x, bpm));
   return {
+    ...(x.trackingPriority === undefined ? {} : { tracking: clock(r, step, prior, t - age, bpm) }),
     cue,
     previous: prior === undefined ? undefined : x.steps[prior],
     mix: prior === undefined ? 1 : ramp(age, fade),
@@ -68,8 +90,10 @@ function frame(r: Run, t: number, level: number, bpm: number): ExecutorFrame {
 export function auditionExecutor(x: Executor, bpm: number, t: number, which?: number): ExecutorFrame {
   const exact = which !== undefined || x.mode === 'manual';
   const index = clamp((which ?? 1) - 1, 0, x.steps.length - 1);
+  const r: Run = { x, step: 0, born: 0, since: 0, origin: 1, pressed: false, latched: true };
   if (exact)
     return {
+      ...(x.trackingPriority === undefined ? {} : { tracking: clock(r, index, undefined, t, bpm) }),
       cue: x.steps[index],
       mix: 1,
       level: x.level,
@@ -79,7 +103,6 @@ export function auditionExecutor(x: Executor, bpm: number, t: number, which?: nu
       motion: x.motion,
     };
   const d = x.steps.length * span(x, bpm);
-  const r: Run = { x, step: 0, born: 0, since: 0, origin: 1, pressed: false, latched: true };
   return frame(r, x.mode === 'once' ? t % d : t, x.level, bpm);
 }
 
@@ -110,6 +133,7 @@ export function isolatedExecutor(x: Executor, bpm: number, time: number, step = 
 
 /** All times in seconds. Manual performance and deterministic replay share the same mixer. */
 export class PlaybackRack {
+  private serial = 0;
   private runs = new Map<string, Run>();
   private levels = new Map<string, number>();
   private waiting = new Map<string, { x: Executor; at: number }>();
@@ -146,6 +170,7 @@ export class PlaybackRack {
     };
   }
   reset() {
+    this.serial = 0;
     this.runs.clear();
     this.waiting.clear();
     this.levels.clear();
@@ -181,6 +206,11 @@ export class PlaybackRack {
   change(x: Executor, action: EventType, t: number, bpm: number, value?: number) {
     this.expire(t, bpm);
     const prior = this.runs.get(x.id);
+    if (action === 'assert') {
+      if (prior && !prior.off && x.trackingPriority !== undefined)
+        prior.asserted = { at: t, serial: ++this.serial };
+      return;
+    }
     if (action === 'level') {
       if (!Number.isFinite(value)) return;
       this.levels.set(x.id, clamp(value!));
@@ -232,6 +262,10 @@ export class PlaybackRack {
         pressed: action === 'bump',
         latched: action === 'go',
       };
+    }
+    if (x.trackingPriority !== undefined) {
+      r.priorStamps = r.stamps;
+      r.stamps = [...(r.stamps?.slice(0, r.step) ?? []), { at: t, serial: ++this.serial }];
     }
     // Recalled lanes take priority over previously launched replace and motion lanes.
     this.runs.delete(x.id);

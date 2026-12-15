@@ -410,6 +410,11 @@ export function validateShow(s: Show): Show {
 
 export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; duration: number }) {
   const fixtureIds = new Set(s.fixtures.map((f) => f.id));
+  // Cue bundles carry fixture references only. Resolve capabilities against
+  // the real patch after the bundle's references have been mapped.
+  const patch = new Map(s.fixtures
+    .filter((f): f is Fixture => 'profile' in f && 'ledCount' in f && 'kind' in f)
+    .map((f) => [f.id, f]));
   const unique = (xs: { id: string }[]) =>
     xs.every((x) => stringIn(x.id, 128)) && new Set(xs.map((x) => x.id)).size === xs.length;
   if (!unique(s.cues)) throw Error('Duplicate or invalid cue ID.');
@@ -417,7 +422,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     if (c.trigger !== undefined) validateTrigger(c.trigger);
     if (c.transition !== undefined) validateTransition(c.transition, fixtureIds);
     if (c.marks !== undefined) validateMarks(c.marks, fixtureIds);
-    if (c.tracking !== undefined) validateTracking(c.tracking, fixtureIds);
+    if (c.tracking !== undefined) validateTracking(c.tracking, fixtureIds, patch);
     if (c.balance !== undefined) validateBalance(c.balance);
     if (c.arc !== undefined) validateArc(c.arc);
     validatePixelTracks(c);
@@ -484,6 +489,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
 export function mergeRig(s: Show, list: Fixture[], venue = s.venue): Show {
   validateRig(list, venue);
   const ids = new Set(list.map((f) => f.id));
+  const patch = new Map(list.map((f) => [f.id, f]));
   const scenic = s.scenic && s.fixtures.some((f) => ids.has(f.id));
   const trim = (c: Cue): Cue => {
     const next = {
@@ -491,7 +497,11 @@ export function mergeRig(s: Show, list: Fixture[], venue = s.venue): Show {
       layers: c.layers.map((l) => (l.mask ? { ...l, mask: l.mask.filter((id) => ids.has(id)) } : l)),
       focus: Object.fromEntries(Object.entries(c.focus).filter(([id]) => ids.has(id))),
     };
-    return trimFixtureTiming(next, ids);
+    const trimmed = trimFixtureTiming(next, ids);
+    // Keep surviving identities without silently reinterpreting their moves
+    // on a smaller pixel bank or a different motor/optical personality.
+    if (trimmed.tracking) validateTracking(trimmed.tracking, ids, patch);
+    return trimmed;
   };
   const cues = s.cues.map(trim);
   const updates = s.executors

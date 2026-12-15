@@ -102,6 +102,7 @@ export class BalanceImage {
   ) {
     this.bytes = pixels;
     this.indices = indices;
+    if (track && track.level === undefined && !track.color && !track.cells?.size) track = undefined;
     if (!balance && !track) return;
     const kind = subtype(f);
     const all = balance?.all ?? neutralGrade;
@@ -115,7 +116,7 @@ export class BalanceImage {
 
     // A single-layer video wall can reuse its 512-entry spatial lookup
     // table. For a small fixture, visit only the samples it actually uses.
-    const indexed = indices && pixels.length < f.ledCount * 3;
+    const indexed = indices && !track?.cells?.size && pixels.length < f.ledCount * 3;
     const size = indexed ? pixels.length : f.ledCount * 3;
     if (this.scratch.length < size) this.scratch = new Float64Array(size);
     this.bytes = this.scratch;
@@ -137,6 +138,21 @@ export class BalanceImage {
 // the ratios, so an unlit pixel stays dark under a color change. Operate on
 // this endpoint's private image, never the layer LUT shared by other fixtures.
 function applyTracking(rgb: Float64Array, size: number, track: TrackedLook) {
+  // Resolve a cell from the original graded pixel. In particular, a cell can
+  // come up in its original hue even when the parent dimmer is parked at zero.
+  if (track.cells?.size) {
+    const parent = { level: track.level, color: track.color };
+    let start = 0;
+    for (const n of [...track.cells.keys()].sort((a, b) => a - b)) {
+      const at = (n - 1) * 3;
+      if (at >= size) break;
+      if (at > start) applyTracking(rgb.subarray(start, at), at - start, parent);
+      applyTracking(rgb.subarray(at, at + 3), 3, { ...parent, ...track.cells.get(n) });
+      start = at + 3;
+    }
+    if (start < size) applyTracking(rgb.subarray(start), size - start, parent);
+    return;
+  }
   const level = track.level === undefined ? undefined : track.level * 255;
   if (level === 0) return rgb.fill(0, 0, size);
   if (track.color) {

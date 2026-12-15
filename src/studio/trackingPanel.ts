@@ -1,11 +1,16 @@
-import { groups, type Cue, type Show } from './model';
+import { groups, patterns, type Cue, type Show } from './model';
+import { equipment } from './equipment';
 import {
-  attributes,
+  attributeLabel,
+  cellAttribute,
   describeMove,
   editTracking,
   instruction,
   protectInstruction,
+  rowAttributes,
   traceFixture,
+  trackingBounds,
+  trackingIssue,
   trackLabel,
   type Attribute,
   type Operation,
@@ -22,14 +27,39 @@ const help = {
   clear: 'Remove this instruction and inherit the preceding cue again.',
 };
 const modeNames = { track: 'Track', only: 'Cue only', block: 'Block', release: 'Release', clear: 'Clear' };
-const choices = (Object.keys(help) as Operation[])
-  .map((k) => `<button type="button" data-t-op="${k}" title="${help[k]}">${modeNames[k]}</button>`)
-  .join('');
-const num = (i: number) => 'Q' + pad(i + 1);
+const banks = {
+  light: ['Light', 'Sun'],
+  position: ['Position', 'Move'],
+  beam: ['Beam', 'Aperture'],
+  emitters: ['Emitters', 'Grid3x3'],
+} as const;
+type Bank = keyof typeof banks;
+function pair(bank: Bank, n: number): [Attribute, Attribute] {
+  switch (bank) {
+    case 'light': return ['level', 'color'];
+    case 'position': return ['pan', 'tilt'];
+    case 'beam': return ['zoom', 'gobo'];
+    case 'emitters': return [cellAttribute(n, 'level'), cellAttribute(n, 'color')];
+  }
+}
+const isColor = (attr: Attribute) => attr === 'color' || attr.endsWith(':color');
+const isLevel = (attr: Attribute) => attr === 'level' || attr.endsWith(':level');
+const isAngle = (attr: Attribute) => attr === 'pan' || attr === 'tilt' || attr === 'zoom';
+const lane = (attr: Attribute) => '[data-t-lane="' + attr + '"]';
+type Pattern = keyof typeof patterns;
+const plates: Record<Pattern, string> = {
+  open: '<circle cx="12" cy="12" r="9"/>',
+  iris: '<circle cx="12" cy="12" r="4"/>',
+  prism: '<circle cx="12" cy="6" r="4"/><circle cx="7" cy="15" r="4"/><circle cx="17" cy="15" r="4"/>',
+  bars: '<path d="M4 8h16v2H4zm-1 4h18v2H3zm2 4h14v2H5z" transform="rotate(-40 12 12)"/>',
+  petals: [0,60,120,180,240,300].map(a => `<ellipse cx="12" cy="6" rx="2" ry="3.8" transform="rotate(${a} 12 12)"/>`).join(''),
+  dots: [0,45,90,135,180,225,270,315].map(a => `<circle cx="12" cy="5" r="1.6" transform="rotate(${a} 12 12)"/>`).join('') + '<circle cx="12" cy="12" r="2"/>',
+};
 const field = <T extends HTMLElement = HTMLElement>(key: string) => dialog.querySelector<T>('#tk-' + key)!;
 const input = (key: string) => field<HTMLInputElement>(key);
 const btn = (key: string) => field<HTMLButtonElement>(key);
-function cell(t: Trace | undefined, index: number, attr: Attribute) {
+function cell(t: Trace | undefined, index: number, attr: Attribute, num: (i: number) => string, issue?: string) {
+  if (issue) return `<button type="button" class="tk-cell" data-t-lane="${attr}" title="${esc(issue)}" disabled>—</button>`;
   const local = t?.index === index;
   const label = !t
     ? ''
@@ -42,11 +72,11 @@ function cell(t: Trace | undefined, index: number, attr: Attribute) {
           : t.value === null
             ? 'Release'
             : 'Move';
-  const color = typeof t?.value === 'string' ? `<i style="background:${esc(t.value)}"></i>` : '';
-  const bar = typeof t?.value === 'number' ? `<b style="width:${t.value * 100}%"></b>` : '';
-  const tip = t ? num(t.index) + ' · ' + describeMove(t) : 'Follows the cue layers';
+  const color = isColor(attr) && typeof t?.value === 'string' ? `<i style="background:${esc(t.value)}"></i>` : '';
+  const bar = isLevel(attr) && typeof t?.value === 'number' ? `<b style="width:${t.value * 100}%"></b>` : '';
+  const tip = t ? num(t.index) + ' · ' + describeMove(t, attr) : 'No stored value';
   return `<button type="button" class="tk-cell ${local ? 'tk-stored' : t ? 'tk-carry' : ''}" data-t-lane="${attr}" title="${esc(tip)}"
-    aria-label="${num(index)} ${attr} ${trackLabel(t)} · ${esc(tip)}">${bar}${color}${trackLabel(t)}
+    aria-label="${num(index)} ${attributeLabel(attr)} ${trackLabel(t, attr)} · ${esc(tip)}">${bar}${color}${trackLabel(t, attr)}
     <small>${!local && t ? '↳ ' : ''}${label}</small>${t?.protected ? icon('LockKeyhole', 11) : ''}</button>`;
 }
 
@@ -55,8 +85,19 @@ export function openTracking(
   initial: number,
   fixtureId: string | undefined,
   save: (cues: Cue[], index: number) => void,
+  scope?: string,
 ) {
   if (!show.fixtures.length) throw Error('Add a fixture before opening Tracking.');
+  if (!show.cues[initial]) throw Error(scope ? 'Select a playback step first.' : 'Select a cue first.');
+  const num = (i: number) => (scope ? 'S' : 'Q') + pad(i + 1);
+  const wording = (s: string) => scope ? s.replaceAll('cue', 'step').replaceAll('Cue', 'Step') : s;
+  const explain = (k: Operation) => k === 'release' && scope
+    ? 'Let go of this attribute until the next move on this playback.'
+    : wording(help[k]);
+  const choices = (Object.keys(help) as Operation[])
+    .map((k) => `<button type="button" data-t-op="${k}" title="${explain(k)}">${wording(modeNames[k])}</button>`)
+    .join('');
+  let bank: Bank = 'light', emitter = 1, pattern: Pattern = 'open';
   const draft: Cue[][] = [show.cues];
   const current = () => draft[draft.length - 1];
   let index = initial,
@@ -69,28 +110,45 @@ export function openTracking(
     dirty = false,
     proposed: Cue[] | undefined;
   let first = true;
-  const id = () => show.fixtures[fixture].id;
+  const unit = () => show.fixtures[fixture];
+  const id = () => unit().id;
+  const lanes = () => pair(bank, emitter);
   const source = () => traceFixture(current(), id(), attr)[index];
   const fixtureNames = show.fixtures.map(
     (f, i) => `${i + 1} · ${f.name} · ${groups[f.group]}${f.enabled ? '' : ' · Disabled'}`,
   );
   open(
-    'Cue tracking',
+    scope ? 'Playback tracking' : 'Cue tracking',
     `<div id="tk">
+    ${scope ? `<div class="tk-scope">${icon('Layers',14)} ${esc(scope)}</div>` : ''}
     <div class="tk-pick">
       <label>Fixture<select id="tk-fixture" aria-label="Fixture"></select></label>
       <label>Find<input id="tk-find" type="search" placeholder="Number or name" autocomplete="off"></label>
       <label class="tk-check"><input id="tk-used" type="checkbox">With moves</label>
     </div>
+    <div class="tk-browse">
+      <div id="tk-banks" role="group" aria-label="Attribute family">
+        ${Object.entries(banks).map(([id, [label, glyph]]) => `<button type="button" data-t-bank="${id}">${icon(glyph,14)}${label}</button>`).join('')}
+      </div>
+      <div id="tk-hardware"></div>
+    </div>
+    <div id="tk-cells" hidden>
+      <label for="tk-cell">Cell</label>
+      <button type="button" id="tk-prev" aria-label="Previous cell">${icon('ArrowLeft',15)}</button>
+      <input id="tk-cell" type="number" min="1" step="1">
+      <button type="button" id="tk-next" aria-label="Next cell">${icon('ArrowRight',15)}</button>
+      <span id="tk-size"></span>
+      <select id="tk-written" aria-label="Jump to programmed cell"></select>
+    </div>
     <div class="tk-grid">
       <div class="tk-left">
-        <div class="tk-head tk-line"><span>Cue</span><span>Level</span><span>Color</span></div>
-        <div id="tk-table" aria-label="Main cue list"></div>
+        <div id="tk-head" class="tk-head tk-line"></div>
+        <div id="tk-table" aria-label="${scope ? 'Playback steps' : 'Main cue list'}"></div>
         <div class="tk-key"><span>● Stored</span><span>↳ Inherited</span><span>${icon('LockKeyhole', 12)} Protected</span></div>
       </div>
       <div class="tk-right" id="tk-editor">
         <h3 id="tk-title"></h3>
-        <div class="tk-tabs">${attributes.map((k, i) => `<button data-t-attr="${k}" type="button">${i ? 'Color' : 'Level'}</button>`).join('')}</div>
+        <div class="tk-tabs"><button type="button"></button><button type="button"></button></div>
         <div id="tk-origin"></div>
         <div id="tk-ops">${choices}</div>
         <p id="tk-explain"></p>
@@ -101,6 +159,13 @@ export function openTracking(
         <div id="tk-color" class="tk-value">
           <input aria-label="Color picker" type="color" id="tk-picker">
           <input aria-label="RGB hex" id="tk-hex" type="text" maxlength="7" spellcheck="false">
+        </div>
+        <div id="tk-angle" class="tk-value">
+          <input id="tk-angle-slider" type="range" step="0.1">
+          <input id="tk-degrees" type="number" step="any"><span>°</span>
+        </div>
+        <div id="tk-gobo" role="group" aria-label="Gobo preview">
+          ${(Object.keys(patterns) as Pattern[]).map(k => `<button type="button" data-t-gobo="${k}"><svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true" fill="currentColor">${plates[k]}</svg>${patterns[k]}</button>`).join('')}
         </div>
         <p id="tk-hint"></p>
         <label class="tk-check" id="tk-guard"><input id="tk-protect" type="checkbox">Protect from AI edits</label>
@@ -122,7 +187,10 @@ export function openTracking(
     picker = field<HTMLSelectElement>('fixture');
   const lock = input('protect');
   const ops = dialog.querySelectorAll<HTMLButtonElement>('[data-t-op]');
-  const tabs = dialog.querySelectorAll<HTMLButtonElement>('[data-t-attr]');
+  const tabs = dialog.querySelectorAll<HTMLButtonElement>('.tk-tabs button');
+  const bankButtons = dialog.querySelectorAll<HTMLButtonElement>('[data-t-bank]');
+  const gobos = dialog.querySelectorAll<HTMLButtonElement>('[data-t-gobo]');
+  const written = field<HTMLSelectElement>('written');
   function keepPending() {
     if (proposed) draft.push(proposed);
     proposed = undefined;
@@ -147,21 +215,75 @@ export function openTracking(
     first = true;
     reset();
   }
+  function browse() {
+    const f = unit();
+    const { cells, color } = equipment(f);
+    const programmed = new Set(current().flatMap((cue) => rowAttributes(cue.tracking?.[id()])));
+    const numbers = [...new Set([...programmed].filter(k => k.startsWith('cell:')).map(k => +k.split(':')[1]))].sort((a,b) => a - b);
+    const available = (a: Attribute) => programmed.has(a) || !trackingIssue(f, a);
+    const slot = Math.max(0, lanes().indexOf(attr));
+    if (emitter > cells && !numbers.includes(emitter)) emitter = 1;
+    for (const b of bankButtons) {
+      const k = b.dataset.tBank as Bank;
+      const keys = pair(k, emitter);
+      const used = k === 'emitters' ? numbers.length > 0 : keys.some(a => programmed.has(a));
+      b.classList.toggle('tk-has-moves', used);
+      b.disabled = picker.disabled || (!used && (k === 'emitters' ? cells < 2 : !keys.some(available)));
+      b.title = b.disabled
+        ? k === 'emitters' ? 'Choose a multi-cell fixture.' : keys.map(a => trackingIssue(f, a)).join(' ')
+        : banks[k][0] + (used ? ' · Contains moves' : '');
+      if (b.disabled && k === bank) bank = 'light';
+    }
+    for (const b of bankButtons) b.setAttribute('aria-pressed', String(b.dataset.tBank === bank));
+    field('hardware').textContent = picker.disabled ? '' : [
+      f.personality ? f.personality.manufacturer + ' ' + f.personality.name : f.kind.replace('_', ' '),
+      color,
+      cells > 1 ? cells + ' cells' : '',
+    ].filter(Boolean).join(' · ');
+    field('cells').hidden = bank !== 'emitters';
+    if (bank === 'emitters') {
+      input('cell').value = String(emitter);
+      input('cell').max = String(cells);
+      btn('prev').disabled = emitter <= 1;
+      btn('next').disabled = emitter >= cells;
+      field('size').textContent = 'of ' + cells;
+      written.disabled = !numbers.length;
+      written.replaceChildren(new Option(numbers.length ? 'Cells with moves' : 'No cells programmed', ''));
+      for (const n of numbers) {
+        const fields = ['level', 'color'] as const;
+        const names = fields.filter(key => programmed.has(cellAttribute(n,key)));
+        written.add(new Option('Cell ' + n + ' · ' + names.join(' + '), String(n)));
+      }
+    }
+    const keys = lanes();
+    attr = available(keys[slot]) ? keys[slot] : keys.find(available) ?? keys[0];
+    const title = (key: Attribute) => isColor(key) ? 'Color' : isLevel(key) ? 'Level' : attributeLabel(key);
+    tabs.forEach((b, i) => {
+      const key = keys[i];
+      b.dataset.tAttr = key;
+      b.textContent = title(key);
+      b.title = trackingIssue(f, key) ?? attributeLabel(key);
+      b.disabled = !available(key);
+      b.setAttribute('aria-pressed', String(key === attr));
+    });
+    field('head').innerHTML = [scope ? 'Step' : 'Cue', ...keys.map(title)].map(label => `<span>${label}</span>`).join('');
+  }
   function paintTable() {
     const cues = current(),
-      level = traceFixture(cues, id(), 'level'),
-      color = traceFixture(cues, id(), 'color');
+      columns = lanes().map((key, j) => ({
+        key, trace: traceFixture(cues, id(), key), issue: tabs[j].disabled ? tabs[j].title : undefined,
+      }));
     const top = host.scrollTop;
     host.innerHTML = cues
       .map(
         (cue, i) => `<div data-t-index="${i}" class="tk-line${i === index ? ' tk-current' : ''}">
       <button type="button" class="tk-name" title="${esc(cue.name)}"><b>${pad(i + 1)}</b><span>${esc(cue.name)}<small>${clock(cue.time, true)}</small></span></button>
-      ${cell(level[i], i, 'level')}${cell(color[i], i, 'color')}</div>`,
+      ${columns.map(c => cell(c.trace[i], i, c.key, num, c.issue)).join('')}</div>`,
       )
       .join('');
     host.scrollTop = top;
     const selected = host.children[index] as HTMLElement;
-    selected.querySelector('[data-t-lane=' + attr + ']')!.classList.add('tk-selected');
+    selected.querySelector(lane(attr))!.classList.add('tk-selected');
     if (
       first ||
       selected.offsetTop < host.scrollTop ||
@@ -174,30 +296,49 @@ export function openTracking(
   function reset() {
     dirty = false;
     op = 'track';
+    browse();
     const active = source();
-    const f = show.fixtures[fixture];
-    field('title').textContent = num(index) + ' · ' + current()[index].name;
+    const f = unit();
+    field('title').textContent = num(index) + ' · ' + current()[index].name + (bank === 'emitters' ? ' · Cell ' + emitter : '');
     field('origin').innerHTML = active
       ? `<button id="tk-jump" type="button" ${active.index === index ? 'disabled' : ''}>${active.index === index ? 'Stored here' : 'From ' + num(active.index) + ' ↗'}</button>
-      <span>${esc(describeMove(active))}</span>`
-      : 'Follows the animated layers';
+      <span>${esc(describeMove(active, attr))}</span>`
+      : scope ? 'No move on this playback' : bank === 'emitters' ? 'Follows the fixture' : 'Follows the animated layers';
     if (active)
       btn('jump').onclick = () => {
         keepPending();
         index = active.index;
         reset();
       };
-    for (const b of tabs) b.setAttribute('aria-pressed', String(b.dataset.tAttr === attr));
     lock.checked = active?.index === index ? !!active.protected : true;
-    input('fader').value = input('percent').value = String(
-      typeof active?.value === 'number' ? +(active.value * 100).toFixed(3) : 50,
-    );
-    input('hex').value = input('picker').value = typeof active?.value === 'string' ? active.value : '#ffb577';
-    field('hint').textContent = !f.enabled
-      ? 'This fixture is disabled. A stored value does not enable it.'
-      : attr === 'level'
-        ? 'Sets every cell before masters. Dark cells use white if no color is stored.'
-        : 'Keeps each cell’s brightness. A dimmer-only fixture stays grayscale.';
+    let hint: string;
+    if (isAngle(attr)) {
+      const [min, max] = trackingBounds(f,attr);
+      const start = Math.max(min, Math.min(max, f[attr] ?? min));
+      for (const key of ['angle-slider', 'degrees']) {
+        const control = input(key);
+        control.min = String(min);
+        control.max = String(max);
+        control.value = String(active?.value ?? start);
+        control.setAttribute('aria-label', attributeLabel(attr) + ' degrees' + (key === 'degrees' ? '' : ' slider'));
+      }
+      hint = `${min}° to ${max}° · ${attr === 'zoom' ? 'Beam angle' : 'Absolute ' + attr} on this fixture.`;
+    } else if (attr === 'gobo') {
+      pattern = (active?.value as Pattern | undefined) ?? f.gobo ?? 'open';
+      hint = 'Preview only. These patterns leave the physical wheel unchanged.' +
+        (show.equipmentPreview ? ' Turn off equipment matching to see them.' : '');
+    } else if (isLevel(attr)) {
+      input('fader').value = input('percent').value = String(
+        typeof active?.value === 'number' ? +(active.value * 100).toFixed(3) : 50,
+      );
+      hint = attr === 'level'
+        ? 'Sets fixture brightness before masters. Individual cell moves take precedence.'
+        : 'Overrides fixture level on cell ' + emitter + ' before masters.';
+    } else {
+      input('hex').value = input('picker').value = typeof active?.value === 'string' ? active.value : '#ffb577';
+      hint = attr === 'color' ? 'Keeps each cell’s brightness.' : 'Changes only cell ' + emitter + ' while preserving brightness.';
+    }
+    field('hint').textContent = (f.enabled ? '' : 'Fixture disabled. ') + (trackingIssue(f, attr) ?? hint);
     field('editor').hidden = picker.disabled;
     if (picker.disabled)
       host.innerHTML =
@@ -208,28 +349,38 @@ export function openTracking(
   function update() {
     const active = source(),
       stored = active?.index === index;
+    const unsupported = trackingIssue(unit(), attr);
     for (const b of ops) {
       const k = b.dataset.tOp;
       b.setAttribute('aria-pressed', String(k === op));
-      b.disabled = (k === 'block' && !active) || (k === 'clear' && !stored);
+      b.disabled = k === 'clear' ? !stored : !!unsupported || (k === 'block' && !active);
     }
-    const usesValue = op === 'only' || op === 'track';
-    field('level').hidden = !(usesValue && attr === 'level');
-    field('color').hidden = !(usesValue && attr === 'color');
+    const usesValue = !unsupported && (op === 'only' || op === 'track');
+    field('level').hidden = !(usesValue && isLevel(attr));
+    field('color').hidden = !(usesValue && isColor(attr));
+    field('angle').hidden = !(usesValue && isAngle(attr));
+    field('gobo').hidden = !(usesValue && attr === 'gobo');
+    for (const b of gobos) b.setAttribute('aria-pressed',String(b.dataset.tGobo === pattern));
     field('hint').hidden = !usesValue;
-    field('guard').hidden = op === 'clear';
-    field('explain').textContent = help[op];
+    field('guard').hidden = op === 'clear' || !!unsupported;
+    field('explain').textContent = unsupported && op !== 'clear' ? unsupported : explain(op);
     proposed = undefined;
     const impact = field('impact');
     impact.className = '';
-    impact.textContent = 'Select a value or an operation to see which cues change.';
+    impact.textContent = wording('Select a value or an operation to see which cues change.');
     let next: Cue[] | undefined;
     let rangeEnd = -1;
     try {
       if (!dirty && stored && !!active.protected !== lock.checked)
         next = protectInstruction(current(), index, id(), attr, lock.checked);
       else if (dirty) {
-        const value = attr === 'level' ? input('percent').valueAsNumber / 100 : input('hex').value.trim();
+        const value = !usesValue ? undefined
+          : isLevel(attr) ? input('percent').valueAsNumber / 100
+          : isColor(attr) ? input('hex').value.trim()
+          : attr === 'gobo' ? pattern
+          : input('degrees').valueAsNumber;
+        const issue = trackingIssue(unit(), attr, op === 'block' ? active?.value : value);
+        if (op !== 'clear' && issue) throw Error(issue);
         next = editTracking(current(), {
           id: id(),
           index,
@@ -247,7 +398,7 @@ export function openTracking(
           next.every(
             (cue, i) =>
               cue === prior[i] ||
-              describeMove(instruction(cue, id(), attr)) === describeMove(instruction(prior[i], id(), attr)),
+              describeMove(instruction(cue, id(), attr), attr) === describeMove(instruction(prior[i], id(), attr),attr),
           )
         )
           impact.textContent = 'This instruction is already stored.';
@@ -257,12 +408,12 @@ export function openTracking(
           const last = end < 0 ? next.length - 1 : end - 1;
           rangeEnd = last;
           const range = num(index) + (last > index ? '–' + num(last) : '');
-          const returnAt = end >= 0 ? ' · ' + num(end) + ' ' + trackLabel(after[end]) : ' · through end';
+          const returnAt = end >= 0 ? ' · ' + num(end) + ' ' + trackLabel(after[end], attr) : ' · through end';
           const change = !dirty
             ? lock.checked
               ? 'Protect'
               : 'Allow AI edits'
-            : trackLabel(active) + ' → ' + trackLabel(after[index]);
+            : trackLabel(active, attr) + ' → ' + trackLabel(after[index], attr);
           impact.textContent = range + ' · ' + change + returnAt;
           impact.className = 'tk-pending';
         }
@@ -273,7 +424,7 @@ export function openTracking(
     }
     for (const el of host.querySelectorAll('.tk-proposed')) el.classList.remove('tk-proposed');
     for (let i = index; i <= rangeEnd; i++) {
-      host.children[i].querySelector('[data-t-lane=' + attr + ']')?.classList.add('tk-proposed');
+      host.children[i].querySelector(lane(attr))?.classList.add('tk-proposed');
     }
     const total = draft.length - 1 + Number(!!proposed);
     btn('stage').disabled = !proposed;
@@ -291,16 +442,53 @@ export function openTracking(
     const button = (e.target as Element).closest('button');
     const line = button?.closest<HTMLElement>('[data-t-index]');
     if (!line || !button) return;
-    const lane = button.dataset.tLane as Attribute | undefined;
-    if (index === Number(line.dataset.tIndex) && (!lane || lane === attr)) return;
+    const key = button.dataset.tLane as Attribute | undefined;
+    if (index === Number(line.dataset.tIndex) && (!key || key === attr)) return;
     keepPending();
     index = Number(line.dataset.tIndex);
-    if (lane) attr = lane;
+    if (key) attr = key;
     reset();
     (
-      host.children[index].querySelector(lane ? '[data-t-lane=' + lane + ']' : '.tk-name') as HTMLElement
+      host.children[index].querySelector(key ? lane(key) : '.tk-name') as HTMLElement
     ).focus({ preventScroll: true });
   };
+  for (const b of bankButtons)
+    b.onclick = () => {
+      if (bank === b.dataset.tBank) return;
+      keepPending();
+      bank = b.dataset.tBank as Bank;
+      attr = lanes()[0];
+      reset();
+    };
+  function pickCell(n: number) {
+    if (n === emitter) return;
+    keepPending();
+    emitter = n;
+    attr = cellAttribute(n, isColor(attr) ? 'color' : 'level');
+    reset();
+  }
+  btn('prev').onclick = () => pickCell(Math.min(emitter - 1, unit().ledCount));
+  btn('next').onclick = () => pickCell(emitter + 1);
+  written.onchange = () => {
+    if (written.value) pickCell(+written.value);
+  };
+  input('cell').onchange = () => {
+    const control = input('cell');
+    if (control.value && control.checkValidity()) pickCell(control.valueAsNumber);
+    else {
+      control.reportValidity();
+      control.value = String(emitter);
+    }
+  };
+  input('cell').onkeydown = (event) => {
+    if (event.key === 'Enter') input('cell').blur();
+  };
+  for (const b of gobos)
+    b.onclick = () => {
+      pattern = b.dataset.tGobo as Pattern;
+      dirty = true;
+      update();
+    };
   for (const b of tabs)
     b.onclick = () => {
       if (attr === b.dataset.tAttr) return;
@@ -314,16 +502,15 @@ export function openTracking(
       dirty = true;
       update();
     };
-  input('fader').oninput = () => {
-    input('percent').value = input('fader').value;
-    dirty = true;
-    update();
-  };
-  input('percent').oninput = () => {
-    input('fader').value = input('percent').value;
-    dirty = true;
-    update();
-  };
+  for (const [a,b] of [['fader','percent'], ['angle-slider','degrees']]) {
+    const sync = (from: string, to: string) => () => {
+      input(to).value = input(from).value;
+      dirty = true;
+      update();
+    };
+    input(a).oninput = sync(a,b);
+    input(b).oninput = sync(b,a);
+  }
   input('picker').oninput = () => {
     input('hex').value = input('picker').value;
     dirty = true;
