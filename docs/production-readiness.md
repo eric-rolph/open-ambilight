@@ -10,6 +10,20 @@ Run [virtual rig rehearsal](music-and-rehearsal.md) to compare the player with a
 
 The [Nightfall touring rehearsal](nightfall-touring.md#repeat-the-software-checks) exercises the newer 101-universe patch. It includes a separate local UDP check for both lighting protocols. The 58-universe studies below use different configurations.
 
+## Nightfall qualification update · 15 December 2026
+
+The extended rig assigns 40,440 slots. Of those, 35,736 respond to mapped controls, 1,440 hold settings, 240 are fixed or gated and 3,024 send zero. A zero byte can have a physical function. Review each mode and patch before use. Earlier projects keep their saved assignments. Reselect the current factory mode to opt into [native blade and wheel travel](touring-fixtures.md), then verify the resulting patch and custom settings.
+
+| Evidence | Limit |
+| --- | --- |
+| 7,309 frames, 32 cues, 400 fixtures, 101 universes, 40 Hz. The Windows offline computation took 7.23 ms at the 99th percentile, with no frames over 25 ms. The fault test deliberately dropped 93 frames. | This measures computation on one PC. Wire latency, frame presentation, physical movement and optical alignment remain unmeasured. |
+| Full simulated transport compared 755,926,016 slot bytes with no differences. A separate UDP loopback test sampled one frame per cue. The [independent sACN receiver](reference-network.md) decoded every sampled slot in both network modes. | In the receiver loss simulation, the backup appeared after about 2.5 seconds without the primary. [Operator takeover](independent-player.md#manual-standby-on-a-second-computer) requires independent primary isolation. Automatic cross-host failover is unavailable. |
+| [RDMnet discovery](rig-discovery.md#verification-boundary) and device feedback worked with ETC's example broker and device. | The device reported no downstream endpoints or sensors. Physical gateway routing and sensor values need hardware tests. |
+| [MVR revision](gdtf-breaks.md) agreed with independent readers on fixture UUIDs, breaks, starts and widths for 164 fixtures and 9,353 slots across six local plots after an edit per plot. | No guarantee of rendering equivalence, general dependency support or native desk import. [Sequence comparison and OSC](show-control.md) are review tools. Native MA-Net3 and Eos sessions remain unavailable. |
+| Six real local Qwen 2.5 3B requests produced eleven constrained commands in the [synthetic rig test](ai-tracking-check.md). | This exercises editing and validation. It does not establish artistic quality or real-time performance. |
+
+Use **Control coverage → Protocols → Equipment check** to save a worksheet after route review. Leave results unfilled until observations exist. **Specialist FX** saves review notes and a simulation brief. The rehearsal and handoff provide no laser or pyrotechnic device control, exposure assessment, permission or clearance.
+
 ## LED wall rehearsal
 
 On 14 December 2026, the [Counterpoint](show-assistant.md#pixel-design) mix ran through the offline player model at 40 Hz for 182.72 seconds. The run exercised 400 fixtures, 58 universes and 32 cues. All 7,309 frames fit the 25 ms computation budget on the test Windows PC. The 99th percentile was 4.49 ms. The simulator found no missing cues, dark-state errors, position errors or decoded mismatches. It deliberately dropped 93 frames to exercise stale data and recovery. In memory, the Art-Net and sACN checks covered 425,488 and 427,054 packets respectively.
