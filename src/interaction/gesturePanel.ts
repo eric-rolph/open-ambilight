@@ -49,6 +49,7 @@ export class GesturePanel {
   private history: Snapshot[] = [];
   private future: Snapshot[] = [];
   private recorder?: GestureRecorder;
+  private recordedRoutes?: number;
   private lastPaint = -Infinity;
   private drag?: Drag;
   private zoom = 1;
@@ -313,6 +314,12 @@ export class GesturePanel {
   stop(message = 'Recording stopped') {
     if (!this.recorder) return;
     const take = this.recorder.finish();
+    // Omit silent, reserved morph tracks if the fader was never used.
+    const count = this.recordedRoutes;
+    this.recordedRoutes = undefined;
+    if (take && count !== undefined) {
+      take.tracks = take.tracks.filter((t, i) => i < count || t.keys.some((k) => k.mix > 0));
+    }
     this.recorder = undefined;
     if (take) {
       this.commit({ take, index: 0, track: 0, replay: true });
@@ -340,7 +347,7 @@ export class GesturePanel {
     this.controls.remove();
   }
 
-  tick(set: ReadingSet, clock: GestureClock, bypassed = false): ReadingSet {
+  tick(set: ReadingSet, clock: GestureClock, bypassed = false, routeCount = set.length): ReadingSet {
     if (this.disposed) return bypassed ? [] : set;
     const changed =
       this.clock.playing !== clock.playing || (!clock.playing && this.clock.time !== clock.time);
@@ -366,6 +373,7 @@ export class GesturePanel {
       if (bypassed) this.stop('Bypassed');
       else {
         try {
+          if (clock.playing) this.recordedRoutes ??= routeCount;
           const result = this.recorder!.push(clock, set);
           if (result) this.stop(stopReason(result));
         } catch (e) {

@@ -690,11 +690,13 @@ function notLive() {
   if (locked()) throw Error('Disconnect the output before changing the rig or replacing the show.');
 }
 let signals: Signals | undefined;
+let signalSession: ReturnType<Signals['snapshot']> | undefined;
 let signalsBypassed = false;
 let signalRoutes = signalPreset(0, 'stage');
 let lightPreview = new LightPreview();
 function leaveSignals() {
   if (!signals) return;
+  signalSession = signals.snapshot();
   signalRoutes = signals.lanes();
   signalsBypassed = signals.bypassed;
   signals.dispose();
@@ -711,7 +713,25 @@ function openSignals() {
   signals = new Signals('stage', () => { dirty = true; }, () => {
     leaveSignals();
     side.scrollTop = 0;
-  }, signalRoutes, ['all', ...signalGroups.filter(role => s.fixtures.some(f => f.group === role))], signalsBypassed);
+  }, signalRoutes, ['all', ...signalGroups.filter(role => s.fixtures.some(f => f.group === role))], signalsBypassed, {
+    session: signalSession,
+    transport: audio.seekable && !stack ? {
+      seek: t => {
+        if (stack || !audio.seekable) return;
+        playAt(t);
+        follow = true;
+        previous = undefined;
+        dirty = true;
+      },
+      play: start => safe(async () => {
+        if (stack || !audio.seekable) return;
+        if (start) await audio.play();
+        else audio.pause();
+        transport();
+        dirty = true;
+      }),
+    } : {},
+  });
   signals.mount(side);
   side.scrollTop = 0;
   if (innerWidth <= 860) root.dataset.drawer = 'right';
@@ -719,6 +739,7 @@ function openSignals() {
 function resetScene() {
   leaveSignals();
   signalsBypassed = false;
+  signalSession = undefined;
   signalRoutes = signalPreset(0, 'stage');
   concertCamera = false;
   seats.hide();
@@ -4835,7 +4856,7 @@ function tick(now: number) {
     leaveSignals();
   const signal = signals?.tick(now, analysis.active ? {
     kick: analysis.kickOnset, bass: analysis.bass, melody: analysis.mid,
-  } : undefined);
+  } : undefined, {time: Math.max(0, Math.min(t, s.duration)), duration: s.duration, playing: audio.playing});
   const executors = mode === 'live' && !deskInput.active ? playbacks.frame(t) : undefined;
   const moving = !!(
     followSpot ||

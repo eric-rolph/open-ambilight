@@ -1,4 +1,25 @@
 import './signals.css';
+import './workbench.css';
+import { GesturePanel } from './gesturePanel';
+import { type GestureClock, type GestureTransport } from './gestures';
+import { GraphEngine, graphPreset, type Graph } from './graph';
+import { graphPanel } from './graphPanel';
+import { MorphPanel, morphPreset, morphValues, patternOptions } from './morph';
+import {
+  type Routing,
+  type SignalSession,
+  decodeSession,
+  encodeSession,
+  sessionBytes,
+} from './signalSession';
+import { InteractionDesigner } from './interactionDesigner';
+const workspaces = {
+  design: 'Interaction designer',
+  keys: 'Gesture timeline',
+  morph: 'Parameter morph',
+  nodes: 'Signal graph',
+};
+type Workspace = keyof typeof workspaces;
 import { InteractionInputs } from './inputs';
 import { exportMax, maxPatchSize, readMax } from './maxExchange';
 import {
@@ -49,8 +70,21 @@ export class Signals {
   private bypass = false;
   private disposed = false;
   private opening = 0;
-  private history: Lane[][] = [];
-  private future: Lane[][] = [];
+  private history: Routing[] = [];
+  private future: Routing[] = [];
+  private gestures: GesturePanel;
+  private morph: MorphPanel;
+  private designer: InteractionDesigner;
+  private graph?: Graph;
+  private engineKey = '';
+  private engine?: GraphEngine;
+  private graphView?: ReturnType<typeof graphPanel>;
+  private dialog = document.createElement('section');
+  private tool?: Workspace;
+  private get body() {
+    return this.dialog.querySelector<HTMLElement>('.sg-content')!;
+  }
+  private d = (id: string) => this.dialog.querySelector<HTMLButtonElement>('#sig-' + id)!;
   private q = <T extends HTMLElement = HTMLElement>(id: string) => this.el.querySelector<T>('#sig-' + id)!;
   constructor(
     private surface: Surface,
@@ -59,11 +93,14 @@ export class Signals {
     initial: Lane[],
     private available: Zone[] = ['all'],
     bypassed = false,
+    host: { session?: SignalSession; transport?: GestureTransport } = {},
   ) {
     this.data = initial.map((l) => ({ ...l }));
     this.el.className = 'sig';
     this.el.setAttribute('aria-label', 'Signal routing');
     this.el.innerHTML = `<div class="sig-top"><strong>Signals</strong><span>Preview</span><button id="sig-bypass" aria-pressed="false">Bypass</button><button id="sig-close" title="Close Signals" aria-label="Close Signals">×</button></div>
+      <div class="sg-switch"><button id="sig-design">AI design</button><button id="sig-keys">Keys</button><button id="sig-morph">Morph</button><button id="sig-nodes">Nodes</button></div>
+      <div id="sig-recorder"></div>
       <div class="sig-tools"><select id="sig-preset" aria-label="Signal preset">${presets.map((p, i) => option(String(i), p)).join('')}<option value="" disabled>Custom</option></select><button id="sig-undo" title="Undo route edit" aria-label="Undo route edit">↶</button><button id="sig-redo" title="Redo route edit" aria-label="Redo route edit">↷</button></div>
       <div id="sig-pad" role="button" tabindex="0" aria-label="Touch pad. Drag or hold Space and use arrow keys.">
         <div class="sig-orb"></div><span id="sig-xy">Hold and drag</span><span id="sig-axes"></span>
@@ -80,14 +117,66 @@ export class Signals {
         <p>${this.io.oscAvailable ? 'Start OSC in the <a href="http://127.0.0.1:5199/" target="_blank" rel="noopener">local monitor ↗</a>.' : 'OSC requires <a href="' + docs + 'signals.md" target="_blank" rel="noopener">local Studio ↗</a>.'}</p>
         <div class="sig-tools"><a href="./extras/Interaction.maxpat" download>Max patch ↓</a><a href="./extras/touchdesigner_level.py" download>TouchDesigner DAT ↓</a></div>
       </details>
-      <div class="sig-tools"><button id="sig-save">Save routes</button><button id="sig-load" title="Open Signals JSON or a Signals Max patch">Open</button><input type="file" id="sig-file" accept=".json,.maxpat" hidden><a href="${docs}signals.md" target="_blank" rel="noopener">Guide ↗</a></div>
-      <div class="sig-tools"><button id="sig-max">Export Max patch</button><a href="${docs}max-exchange.md" target="_blank" rel="noopener">Edit in Max ↗</a></div>
+      <div class="sig-tools"><button id="sig-save">Save session</button><button id="sig-load" title="Open Signals JSON or a Signals Max patch">Open</button><input type="file" id="sig-file" accept=".json,.maxpat" hidden><a href="${docs}signals.md" target="_blank" rel="noopener">Guide ↗</a></div>
+      <div class="sig-tools"><button id="sig-max">Max routes</button><a href="${docs}max-exchange.md" target="_blank" rel="noopener">Edit in Max ↗</a></div>
       <p id="sig-status" role="status"></p>`;
+    this.gestures = new GesturePanel(surface, refresh, host.transport, available);
+    this.q('recorder').append(this.gestures.controls);
+    this.morph = new MorphPanel(surface, available, refresh, host.session?.morph);
+    this.graph = host.session?.graph;
+    if (host.session?.take) this.gestures.load(host.session.take, host.session.replay);
+    this.designer = new InteractionDesigner(surface, available, (draft) => {
+      this.gestures.stop();
+      this.gestures.replay(false);
+      this.morph.load({ ...this.morph.model, enabled: false }, false);
+      this.replace(draft.lanes, 0, false, draft.graph);
+      this.hide();
+      this.status('Design loaded. Edit any route or open Nodes to change its wiring.');
+    });
+    this.dialog.className = 'signal-workbench';
+    this.dialog.setAttribute('role', 'region');
+    this.dialog.setAttribute('aria-labelledby', 'sig-heading');
+    this.dialog.hidden = true;
+    this.dialog.innerHTML = `<div class="sg-heading"><strong id="sig-heading"></strong><small id="sig-state"></small><span class="sg-fill"></span><button id="sig-back" aria-label="Undo graph">↶</button><button id="sig-forward" aria-label="Redo graph">↷</button><button id="sig-compact" aria-pressed="false">Fader only</button><button id="sig-expand" aria-pressed="false">Expand</button><button id="sig-hide" aria-label="Close tool">×</button></div><div class="sg-content"></div>`;
+    for (const key of Object.keys(workspaces) as Workspace[])
+      this.q(key).onclick = () => (this.tool === key ? this.hide() : this.open(key));
+    this.d('back').onclick = () => this.undo(false);
+    this.d('forward').onclick = () => this.undo(true);
+    this.d('hide').onclick = () => this.hide();
+    this.d('compact').onclick = () => {
+      const compact = this.dialog.classList.toggle('compact');
+      this.d('compact').textContent = compact ? 'Edit A / B' : 'Fader only';
+      this.d('compact').setAttribute('aria-pressed', String(compact));
+      if (compact && this.dialog.classList.contains('expanded')) this.d('expand').click();
+    };
+    this.d('expand').onclick = () => {
+      const expanded = this.dialog.classList.toggle('expanded');
+      if (expanded && this.dialog.classList.contains('compact')) this.d('compact').click();
+      this.d('expand').textContent = expanded ? 'Compact' : 'Expand';
+      this.d('expand').setAttribute('aria-pressed', String(expanded));
+    };
+    this.dialog.onkeydown = (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.hide();
+      }
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.code === 'KeyZ' &&
+        !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
+      ) {
+        if (this.tool === 'keys') this.gestures.undo(e.shiftKey);
+        if (this.tool === 'morph') this.morph.undo(e.shiftKey);
+        if (this.tool === 'nodes') this.undo(e.shiftKey);
+        e.preventDefault();
+      }
+    };
     this.el.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        this.close();
+        this.tool ? this.hide() : this.close();
         return;
       }
       if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !(e.target instanceof HTMLInputElement)) {
@@ -105,6 +194,7 @@ export class Signals {
       this.q('bypass').textContent = this.bypass ? 'Resume' : 'Bypass';
       this.el.classList.toggle('sig-muted', this.bypass);
       this.clear();
+      if (this.bypass) this.gestures.stop('Bypassed');
       this.status(this.bypass ? 'Underlying look only.' : '');
     };
     this.q<HTMLSelectElement>('preset').onchange = () => {
@@ -121,7 +211,15 @@ export class Signals {
     this.q('osc').onclick = () => (this.io.oscEnabled ? this.io.stopOSC() : this.io.startOSC());
     const save = (max: boolean) => {
       const a = document.createElement('a');
-      const data = max ? exportMax(this.surface, this.data) : encode(this.surface, this.data);
+      if (max && this.graph?.outputs.some(Boolean))
+        return this.status('A graph is connected. Save the session to keep its wiring.');
+      let data: string;
+      try {
+        data = max ? exportMax(this.surface, this.data) : encodeSession(this.surface, this.snapshot());
+      } catch (e) {
+        this.status(String(e));
+        return;
+      }
       a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
       a.download = 'Signals-' + this.surface + (max ? '.maxpat' : '.json');
       a.click();
@@ -201,16 +299,21 @@ export class Signals {
     const max = /\.maxpat$/i.test(file.name);
     try {
       if (max && file.size > maxPatchSize) throw Error('Choose a Max patch up to 5 MiB.');
-      if (!max && file.size > 32768) throw Error('Choose a Signals file under 32 KB.');
+      if (!max && file.size > sessionBytes) throw Error('Choose a Signals session under 12.1 MiB.');
       const text = await file.text();
       if (this.disposed || ticket !== this.opening) return;
-      const imported = (max ? readMax : decode)(text, this.surface);
-      if (imported.some((l) => !this.available.includes(l.zone)))
+      const imported: SignalSession = max
+        ? { lanes: readMax(text, this.surface) }
+        : decodeSession(text, this.surface, this.available);
+      if (imported.lanes.some((l) => !this.available.includes(l.zone)))
         throw Error('This stage is missing a group in the file.');
       this.io.stopMidi();
       this.io.stopOSC();
       if (!this.bypass) this.q('bypass').click();
-      this.replace(imported, 0);
+      this.hide();
+      this.gestures.load(imported.take, imported.replay);
+      this.morph.load(imported.morph ?? morphPreset(this.surface, this.available));
+      this.replace(imported.lanes, 0, false, imported.graph);
       this.status(
         max
           ? 'Max routes loaded in bypass. Review and select Resume. No patch code runs.'
@@ -223,12 +326,77 @@ export class Signals {
   }
   mount(parent: HTMLElement) {
     parent.append(this.el);
+    document.body.append(this.dialog);
+  }
+  snapshot(): SignalSession {
+    this.gestures.stop();
+    return {
+      lanes: this.lanes(),
+      graph: this.graph,
+      morph: this.morph.model,
+      take: this.gestures.take(),
+      replay: this.gestures.replaying,
+    };
+  }
+  private hide() {
+    const old = this.tool;
+    this.tool = undefined;
+    this.graphView?.dispose();
+    this.graphView = undefined;
+    if (!this.graph) {
+      this.engine = undefined;
+      this.engineKey = '';
+    }
+    this.dialog.hidden = true;
+    this.body.replaceChildren();
+    if (old) {
+      this.q(old).setAttribute('aria-pressed', 'false');
+      this.q(old).focus({ preventScroll: true });
+    }
+  }
+  private open(key: Workspace) {
+    this.hide();
+    this.tool = key;
+    this.q(key).setAttribute('aria-pressed', 'true');
+    this.dialog.hidden = false;
+    this.dialog.dataset.tool = key;
+    this.d('heading').textContent = workspaces[key];
+    if (this.dialog.classList.contains('compact')) this.d('compact').click();
+    this.d('compact').hidden = key !== 'morph';
+    this.d('back').hidden = this.d('forward').hidden = key !== 'nodes';
+    const rect = this.el.getBoundingClientRect();
+    this.dialog.style.setProperty('--sg-offset', Math.max(12, innerWidth - rect.left + 10) + 'px');
+    if (key === 'nodes') {
+      const graph = this.graph ?? graphPreset(this.data);
+      this.engine ??= new GraphEngine(graph);
+      this.graphView = graphPanel(
+        this.body,
+        graph,
+        this.data,
+        (next) => this.replace(this.data, this.selected, false, next),
+        (i) => {
+          this.selected = i;
+          this.render();
+          this.q('editor').scrollIntoView({ block: 'nearest' });
+        },
+      );
+    } else {
+      this.body.append(
+        key === 'keys' ? this.gestures.el : key === 'morph' ? this.morph.el : this.designer.el,
+      );
+    }
+    this.d('hide').focus({ preventScroll: true });
+    this.refresh();
   }
   lanes() {
     return this.data.map((l) => ({ ...l }));
   }
   dispose() {
     this.disposed = true;
+    this.graphView?.dispose();
+    this.dialog.remove();
+    this.gestures.dispose();
+    this.designer.dispose();
     this.io.dispose();
     window.removeEventListener('blur', this.clear);
     window.removeEventListener('pagehide', this.clear);
@@ -239,6 +407,8 @@ export class Signals {
     this.pressed = this.tap = false;
     this.pointer = undefined;
     this.io.release();
+    this.engine?.reset();
+    this.morph.clear();
     this.env = [];
     this.trace = [];
     this.drawPad();
@@ -279,9 +449,13 @@ export class Signals {
     }
     this.refresh();
   }
-  private replace(next: Lane[], index: number, keepFields = false) {
+  private replace(next: Lane[], index: number, keepFields = false, graph?: Graph) {
     if (!next.length || next.length > limit) return;
-    this.history.push(this.data);
+    this.history.push({ lanes: this.data, graph: this.graph });
+    if (!graph && this.graph && next.length !== this.data.length && next.some((l) => this.data.includes(l)))
+      graph = { ...this.graph, outputs: next.map((l) => this.graph!.outputs[this.data.indexOf(l)] ?? null) };
+
+    this.graph = graph;
     if (this.history.length > 48) this.history.shift();
     this.future = [];
     this.data = next;
@@ -291,18 +465,32 @@ export class Signals {
   private undo(redo: boolean) {
     const prev = (redo ? this.future : this.history).pop();
     if (!prev) return;
-    (redo ? this.history : this.future).push(this.data);
-    this.data = prev;
-    this.selected = Math.min(this.selected, prev.length - 1);
+    (redo ? this.history : this.future).push({ lanes: this.data, graph: this.graph });
+    this.data = prev.lanes;
+    this.env = [];
+    this.graph = prev.graph;
+    this.selected = Math.min(this.selected, prev.lanes.length - 1);
     this.render();
   }
   private patch(diff: Partial<Lane>, keepFields = false) {
     const next = [...this.data],
       i = this.selected;
     next[i] = { ...next[i], ...diff };
+    if (diff.target) {
+      delete next[i].patternA;
+      delete next[i].patternB;
+      if (diff.target === 'composition') {
+        next[i].patternA = -1;
+        next[i].patternB = 11;
+      }
+    }
     try {
       decode(encode(this.surface, next), this.surface);
-      this.replace(next, i, keepFields);
+      const graph =
+        diff.source && this.graph
+          ? { ...this.graph, outputs: this.graph.outputs.map((v, j) => (j === i ? null : v)) }
+          : this.graph;
+      this.replace(next, i, keepFields, graph);
     } catch {
       this.render(keepFields);
       this.status(
@@ -314,6 +502,16 @@ export class Signals {
   }
   private render(keepFields = false) {
     this.io.cancelLearn();
+    const visible = this.graph ?? (this.graphView ? graphPreset(this.data) : undefined);
+    const key = visible
+      ? JSON.stringify({ nodes: visible.nodes.map(({ x, y, ...rest }) => rest), outputs: visible.outputs })
+      : '';
+    if (key !== this.engineKey) {
+      this.engineKey = key;
+      this.engine = visible ? new GraphEngine(visible) : undefined;
+      this.env = [];
+    }
+    if (visible) this.graphView?.update(visible, this.data);
     this.status('');
     const prior = new Map(this.result.map((row, i) => [row.lane, this.env[i]]));
     this.env = this.data.map((l) => prior.get(l) ?? new Envelope());
@@ -325,12 +523,17 @@ export class Signals {
     const current = presets.findIndex(
       (_, i) => encode(this.surface, preset(i, this.surface)) === encode(this.surface, this.data),
     );
-    this.q<HTMLSelectElement>('preset').value = current < 0 ? '' : String(current);
+    this.q<HTMLSelectElement>('preset').value =
+      current < 0 || this.graph?.outputs.some(Boolean) ? '' : String(current);
     this.q<HTMLButtonElement>('undo').disabled = !this.history.length;
     this.q<HTMLButtonElement>('redo').disabled = !this.future.length;
     this.q<HTMLButtonElement>('add').disabled = this.data.length >= limit;
     this.q('total').textContent = this.data.length + ' / ' + limit;
-    const assigned = this.data.some((l) => l.on && ['down', 'x', 'y'].includes(l.source));
+    this.d('back').disabled = !this.history.length;
+    this.d('forward').disabled = !this.future.length;
+    const assigned =
+      this.data.some((l, i) => l.on && !this.graph?.outputs[i] && ['down', 'x', 'y'].includes(l.source)) ||
+      !!this.graph?.nodes.some((n) => n.source && ['x', 'y', 'down'].includes(n.source));
     this.q('axes').textContent = assigned ? 'X / Y' : 'Pad unassigned';
     this.q('pad').hidden = !assigned;
     const list = this.q('list');
@@ -340,7 +543,7 @@ export class Signals {
       line.className = 'sig-line';
       line.classList.toggle('chosen', i === this.selected);
       line.innerHTML = `<input type="checkbox" aria-label="Enable route ${i + 1}" ${l.on ? 'checked' : ''}>
-      <button aria-pressed="${i === this.selected}" aria-label="Edit route ${i + 1}"><span>${label(l, this.surface)}</span><i></i><span>${targets[l.target]}</span></button>`;
+      <button aria-pressed="${i === this.selected}" aria-label="Edit route ${i + 1}"><span>${this.graph?.outputs[i] ? 'Node ' + this.graph.outputs[i] : label(l, this.surface)}</span><i></i><span>${targets[l.target]}</span></button>`;
       line.querySelector('button')!.onclick = () => {
         this.selected = i;
         this.render();
@@ -360,7 +563,8 @@ export class Signals {
       min = degrees ? -180 : 0,
       max = degrees ? 180 : 100,
       unit = degrees ? '°' : '%';
-    const midi = ['note', 'cc'].includes(lane.source);
+    const linked = this.graph?.outputs[this.selected];
+    const midi = !linked && ['note', 'cc'].includes(lane.source);
     const editor = this.q('editor');
     // Keep numeric fields mounted while tabbing, dragging the spinner or clicking another control.
     if (keepFields) {
@@ -370,11 +574,12 @@ export class Signals {
       this.refresh();
       return;
     }
-    editor.innerHTML = `<div class="sig-grid">
+    editor.innerHTML = `${linked ? '<p>Wired to ' + linked + '. Choose a direct input to disconnect.</p>' : ''}<div class="sig-grid">
       ${select('source', 'Input', keys, this.surface === 'wall' ? { ...sources, melody: 'Mid / other' } : sources)}${select('target', 'Control', targetsFor(this.surface), targets)}
       ${this.surface === 'stage' ? select('zone', 'Group', this.available, zones) : select('curve', 'Curve', Object.keys(curves), curves)}
       ${select('shape', 'Mode', Object.keys(shapes), shapes)}
       ${midi ? num('channel', 'Channel', 1, 16) + num('number', lane.source === 'cc' ? 'Controller' : 'Note', 0, 127) : ''}
+      ${lane.target === 'composition' ? select('patternA', 'Pattern A', Object.keys(patternOptions), patternOptions) + select('patternB', 'Pattern B', Object.keys(patternOptions), patternOptions) : ''}
       ${num('low', 'From ' + unit, min, max)}${num('high', 'To ' + unit, min, max)}
       ${num('attack', 'Attack ms', 0, 3000)}${num('release', 'Release ms', 0, 5000)}
       ${lane.shape !== 'follow' ? num('threshold', 'Trigger %', 1, 100) + num('reset', 'Rearm %', 0, 99) : ''}
@@ -388,16 +593,22 @@ export class Signals {
       </details>
       ${midi ? '<button id="sig-learn">Learn MIDI</button>' : ''}
       <p>${lane.target === 'gain' ? 'Intensity scales the existing look. ' : lane.target === 'mix' ? 'Choose a media source first. ' : ''}${lane.shape === 'pulse' ? 'One shot fires on a new crossing after rearm.' : lane.shape === 'gate' ? 'Cross the trigger to open. Fall to rearm to close.' : 'The last active route to a control wins.'}</p>`;
+    if (linked) this.q<HTMLSelectElement>('source').add(new Option('Graph · ' + linked, ''), 0);
     for (const el of editor.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-route]')) {
       const k = el.dataset.route as keyof Lane;
-      el.value = String(lane[k]);
+      el.value = linked && k === 'source' ? '' : String(lane[k]);
       el.onchange = () => {
         if (!el.value || !el.checkValidity()) {
           this.status('Choose a whole number within the range.');
           el.value = String(this.data[this.selected][k]);
           return;
         }
-        const diff: Partial<Lane> = { [k]: el instanceof HTMLInputElement ? Number(el.value) : el.value };
+        const diff: Partial<Lane> = {
+          [k]:
+            el instanceof HTMLInputElement || k === 'patternA' || k === 'patternB'
+              ? Number(el.value)
+              : el.value,
+        };
         if (diff.target && diff.target !== lane.target) {
           const d = route(lane.source, diff.target);
           diff.low = d.low;
@@ -423,14 +634,13 @@ export class Signals {
     this.syncPorts();
     this.refresh();
   }
-  tick(now: number, music?: Music) {
-    const touched = this.pressed || this.tap;
-    const touch = touched && !document.hidden;
+  tick(now: number, music: Music | undefined, clock: GestureClock) {
+    const touch = (this.pressed || this.tap) && !document.hidden;
     this.tap = false;
-    this.result = this.data.map((lane, i) => {
-      const k = lane.source;
-      const value =
-        k === 'x' || k === 'y' || k === 'down'
+    const read = (k: Source, channel: number, number: number) =>
+      this.bypass
+        ? undefined
+        : k === 'x' || k === 'y' || k === 'down'
           ? touch
             ? k === 'down'
               ? 1
@@ -438,11 +648,33 @@ export class Signals {
             : undefined
           : k === 'kick' || k === 'bass' || k === 'melody'
             ? music?.[k]
-            : this.io.read(k, lane.channel, lane.number);
+            : this.io.read(k, channel, number);
+    if (this.engine && !this.bypass) this.engine.step(now, read);
+    this.result = this.data.map((lane, i) => {
+      const direct = read(lane.source, lane.channel, lane.number);
+      const value = this.graph?.outputs[i] ? this.engine?.input(i) : direct;
       const env = (this.env[i] ??= new Envelope());
-      return { lane, reading: env.step(lane, now, this.bypass ? undefined : value) };
+      return { lane, reading: env.step(lane, now, value, !this.graph?.outputs[i] && lane.source === 'note') };
     });
-    const active = !this.bypass && this.result.some((item) => item.lane.on && item.reading.mix > 0);
+    const morph = this.morph.tick(now, this.result, this.bypass);
+    // Reserve dormant tracks during capture so switching on a morph is recordable.
+    const extra = this.gestures.recording && !morph.length ? morphValues(this.morph.model) : morph;
+    const set = this.gestures.tick([...this.result, ...extra], clock, this.bypass, this.result.length);
+    const active = !this.bypass && set.some((item) => item.lane.on && item.reading.mix > 0);
+    if (this.graphView && this.engine) this.graphView.meter(this.engine);
+    this.q('morph').classList.toggle('has-morph', this.morph.model.enabled && !this.bypass);
+    if (this.tool) {
+      const status = this.bypass
+        ? 'Bypassed'
+        : this.gestures.recording
+          ? clock.playing
+            ? 'Recording'
+            : 'Armed'
+          : this.gestures.replaying
+            ? 'Take enabled'
+            : 'Live preview';
+      if (this.d('state').textContent !== status) this.d('state').textContent = status;
+    }
     // A paused wall only schedules frames through the tail. Always draw the final return.
     if (
       now - this.lastPlot >= 40 ||
@@ -468,7 +700,7 @@ export class Signals {
       }
       this.q('raw').textContent = r.present ? 'Input ' + Math.round(r.raw * 100) + '%' : 'No input';
       this.q('out').textContent = r.mix
-        ? !r.present || (lane.source === 'note' && !r.raw)
+        ? !r.present || (!this.graph?.outputs[this.selected] && lane.source === 'note' && !r.raw)
           ? 'Releasing'
           : targets[lane.target] + ' ' + Math.round(r.value) + (lane.target === 'hue' ? '°' : '%')
         : 'Base look';
@@ -481,9 +713,16 @@ export class Signals {
     const redraw = this.prior || active;
     this.prior = active;
     return {
-      set: active ? this.result : [],
+      set: active ? set : [],
       redraw,
-      listen: !!(this.io.port || this.io.oscEnabled || active || redraw),
+      listen: !!(
+        this.io.port ||
+        this.io.oscEnabled ||
+        active ||
+        redraw ||
+        this.gestures.recording ||
+        this.graphView
+      ),
     };
   }
 }
