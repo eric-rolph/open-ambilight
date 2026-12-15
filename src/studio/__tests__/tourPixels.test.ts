@@ -11,6 +11,8 @@ import { validateShow, type Show } from '../model';
 import { pixelSurfaces } from '../pixelCommands';
 import { physicalBank, pixelInput, pixelLooks } from '../pixelLook';
 import { createShow } from '../presets';
+import { compatibleRig } from '../setlist';
+import { buildPatch } from '../patch';
 import { applyTourCommands } from '../tourCommands';
 import { freshTransfer, loadTransfer, serializeTransfer, tourCsv } from '../tourData';
 import { recoverPixels } from '../tourPixels';
@@ -94,6 +96,27 @@ it('applies per-bank changes atomically and preserves wiring in show, patch and 
   const copyShow = structuredClone(bypass.show);
   for (const c of copyShow.cues) { delete c.pixels; delete c.pixelTracks; }
   expect(rgb(bypass.show)).toEqual(rgb(copyShow));
+});
+
+it('rebinds feeds inside a bank without resetting the physical rig between songs', () => {
+  const s = threeVoices(), d = createShow('arena');
+  const a = plan(s,d,'feed strip-center from matrix-center').show;
+  const b = structuredClone(a);
+  const bar = b.fixtures.find(f => physicalBank(f) === 'strip-rim')!;
+  bar.pixelFeed = 'matrix-center';
+  expect(compatibleRig(a,b)).toBe(true);
+  expect(buildPatch(a.fixtures).layoutKey).toBe(buildPatch(b.fixtures).layoutKey);
+  const engine = new ShowEngine();
+  engine.prepare(a.fixtures);
+  const sample = (show: Show) => engine.render({show,cue:show.cues[6],previous:show.cues[5],time:32.62,
+    audio,mix:1,blackout:false}).rgb.get(bar.id)!.slice();
+  const first = sample(a);
+  const second = sample(b);
+  expect(second).not.toEqual(first);
+  expect(second).toEqual(at(b).rgb.get(bar.id));
+  expect(sample(a)).toEqual(first);
+  bar.dmxChannel++;
+  expect(compatibleRig(a,b)).toBe(false);
 });
 
 it('keeps all emitted channels unchanged on an identical rig', () => {

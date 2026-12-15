@@ -202,7 +202,8 @@ function equalSettings(a: unknown, b: unknown): boolean {
     Object.keys(y).every((k) => Object.hasOwn(x, k) || y[k] === undefined)
   );
 }
-function settings({ id, name, ...rig }: Fixture) {
+// Pixel feeds are per-song programming. The hardware layout stays fixed.
+function settings({ id, name, pixelFeed, ...rig }: Fixture) {
   return rig;
 }
 

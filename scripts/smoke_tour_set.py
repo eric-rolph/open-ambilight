@@ -38,9 +38,11 @@ def check_song(old, new, mapping):
     source_groups = {f["id"]: f["group"] for f in before["fixtures"]}
     target_groups = {f["id"]: f["group"] for f in after["fixtures"]}
     donors = {group: set() for group in groups}
+    origin = {}
     for source_id, destinations in routes.items():
         for destination in destinations:
             donors[target_groups[destination]].add(source_groups[source_id])
+            origin[destination] = source_groups[source_id]
 
     def expected_transition(cue):
         plan = dict(cue.get("transition", {}))
@@ -51,10 +53,39 @@ def check_song(old, new, mapping):
             if candidates:
                 key = dest if dest in candidates else min(candidates, key=groups.index)
                 mapped[dest] = windows[key]
-            elif dest not in source_groups.values() and dest in windows:
+            elif not donors[dest] and dest not in source_groups.values() and dest in windows:
                 mapped[dest] = windows[dest]
         if mapped:
             plan["groups"] = mapped
+        # Merged groups keep the displaced donor's timing as per-fixture
+        # windows. Check all five lanes independently using the destination
+        # geometry, including donors that used the entire fade.
+        overrides = {}
+        for i, fixture in enumerate(after["fixtures"]):
+            fid = fixture["id"]
+            group = fixture["group"]
+            if fid not in origin or group not in mapped:
+                continue
+            span = windows.get(origin[fid], {"start": 0, "end": 1})
+            if all(span[k] == mapped[group][k] for k in ("start", "end")):
+                continue
+            x = min(1, max(0, fixture["x"]))
+            index = i / (len(after["fixtures"]) - 1)
+            order = plan.get("order", "together")
+            rank = {"left": x, "right": 1-x, "center": abs(2*x-1), "edges": 1-abs(2*x-1),
+                    "forward": index, "reverse": 1-index, "together": 0}[order]
+            offset = plan.get("stagger", 0) if order != "together" else 0
+            width = span["end"] - span["start"]
+            first = span["start"] + width * offset * rank
+            overrides[fid] = {}
+            for lane in ("up", "down", "color", "position", "beam"):
+                row = dict(start=0, end=1, ease="linear")
+                row.update(plan.get(lane, {}))
+                for key in ("start", "end"):
+                    row[key] = min(1, first + width * (1-offset) * row[key])
+                overrides[fid][lane] = row
+        if overrides:
+            plan["individual"] = overrides
         return plan
 
     def check_cues(source, mapped):

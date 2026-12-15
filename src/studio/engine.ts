@@ -525,6 +525,7 @@ export class ShowEngine {
   private recalls = new RecallMix();
   private marks?: MarkRuntime;
   private surfaces = new Map<PixelTarget, Map<string, PixelMap>>();
+  private surfaceRig?: Fixture[];
   private routedMatrix = false;
   private projections?: ReadonlyMap<string, { x: number; y: number }[]>;
 
@@ -538,9 +539,14 @@ export class ShowEngine {
     this.marks = undefined;
   }
 
-  prepare(fixtures: Fixture[], projections?: ReadonlyMap<string, { x: number; y: number }[]>) {
+  private bindPixels(fixtures: Fixture[]) {
+    this.surfaceRig = fixtures;
     this.surfaces.clear();
     this.routedMatrix = fixtures.some(f => f.kind === 'matrix' && f.pixelFeed !== undefined);
+  }
+
+  prepare(fixtures: Fixture[], projections?: ReadonlyMap<string, { x: number; y: number }[]>) {
+    this.bindPixels(fixtures);
     this.projections = projections;
     this.recalls = new RecallMix();
     this.invalidateMarks();
@@ -729,6 +735,8 @@ export class ShowEngine {
   render(p: Playback) {
     this.frame.fxTime = p.fxTime ?? p.time;
     const { show, cue, mix, time } = p;
+    // Same-patch set changes keep the drive state but can reassign a pixel feed.
+    if (show.fixtures !== this.surfaceRig) this.bindPixels(show.fixtures);
     this.stamp++;
     const bpm =
       p.choreographyBpm && Number.isFinite(p.choreographyBpm) && p.choreographyBpm > 0
