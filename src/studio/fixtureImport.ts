@@ -7,6 +7,7 @@ import { DOMParser, onWarningStopParsing, type Element } from '@xmldom/xmldom';
 import { unzipSync } from 'fflate';
 import { gdtfOptics, incompatibleOptics } from './gdtfOptics';
 import { gdtfFrame } from './gdtfFrame';
+import { modeFidelity } from './fixtureFidelity';
 import type { Channel, ChannelRole, Personality } from './personalities';
 
 const MiB = 1024 * 1024;
@@ -167,7 +168,7 @@ function gdtfRole(attribute: string): ChannelRole {
 
 /** One-level geometry references are common for repeated pixels on bars and washes.
  * A referenced geometry can contain the child beam to which channels are assigned. */
-function references(geometries: Element[], root: string) {
+function references(geometries: Element[], root: string, inspect: (el: Element, instance: string) => void) {
   const byName = new Map(geometries.map((el) => [attr(el, 'Name'), el]));
   if (byName.size !== geometries.length) throw Error('Duplicate root geometry name.');
   const members = new Set<string>();
@@ -189,11 +190,13 @@ function references(geometries: Element[], root: string) {
       const base = Number(/^(?:0*1\.)?(\d+)$/.exec(offset)?.[1]);
       if (!validCount(base)) throw Error('Invalid referenced channel offset.');
       const info = { base: base - 1, key: name || '#' + budget };
+      inspect(el, info.key);
       const model = byName.get(target);
       if (!model) throw Error('Unknown referenced geometry “' + label(target, 'unnamed') + '”.');
       visit(model, depth + 1, info);
       return;
     }
+    inspect(el, instance?.key ?? '');
     if (name) members.add(name);
     if (instance && name) {
       if (!groups.has(name)) groups.set(name, []);
@@ -208,14 +211,20 @@ function references(geometries: Element[], root: string) {
 
 function gdtfMode(fixture: Element, mode: Element, incompatible: ReadonlySet<string>): Personality {
   const geometry = attr(mode, 'Geometry');
-  const { groups: refs, members } = references(children(child(fixture, 'Geometries')), geometry);
+  const details = modeFidelity(fixture, geometry);
+  const { groups: refs, members } = references(children(child(fixture, 'Geometries')), geometry, details.geometry);
   const slots = new Map<number, Slot>();
   const channels = children(child(mode, 'DMXChannels'), 'DMXChannel');
   const optics = gdtfOptics(mode, channels, incompatible);
   const framing = refs.has('Head') ? undefined : gdtfFrame(fixture, mode, channels, incompatible);
   for (const node of channels) {
     const offset = attr(node, 'Offset');
-    if (!offset || offset === 'None') continue; // virtual dimmer etc.
+    if (!offset || offset === 'None') {
+      // A virtual channel describes the geometry, without one physical
+      // address per instance. Store its definition once, even on a video wall.
+      details.channel(node, [], '');
+      continue;
+    }
     const offsets = offset.split(',').map((n) => (/^\d+$/.test(n.trim()) ? Number(n.trim()) : NaN));
     if (offsets.length > 4 || !offsets.every(validCount)) throw Error('Invalid channel offset.');
     const target = attr(node, 'Geometry');
@@ -246,6 +255,7 @@ function gdtfMode(fixture: Element, mode: Element, incompatible: ReadonlySet<str
       to = attr(fn, 'PhysicalTo');
     const travel = from && to ? Math.abs(Number(to) - Number(from)) : undefined;
     for (const { base, key } of instances ?? [{ base: 0, key: target === geometry ? '' : target }]) {
+      details.channel(node, offsets.map((n) => n + base), instances ? key : '');
       offsets.forEach((offset, i) => {
         const index = offset + base;
         if (!validCount(index) || slots.has(index))
@@ -265,12 +275,14 @@ function gdtfMode(fixture: Element, mode: Element, incompatible: ReadonlySet<str
       });
     }
   }
-  return draft(
+  const profile = draft(
     label(attr(fixture, 'Manufacturer'), 'Unknown'),
     label(attr(fixture, 'Name') || attr(fixture, 'LongName'), 'GDTF fixture'),
     label(attr(mode, 'Name'), 'DMX mode'),
     Array.from({ length: Math.max(0, ...slots.keys()) }, (_, i) => slots.get(i + 1) ?? blank()),
   );
+  profile.fidelity = details.finish(profile.channels.length);
+  return profile;
 }
 
 export interface GdtfMode {

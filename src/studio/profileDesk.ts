@@ -1,3 +1,4 @@
+import { declarationBudget } from './fixtureFidelity';
 import { isFrameRole } from './gdtfFrame';
 import { type Fixture, groups, resolveMask, type Show } from './model';
 import { btn, dialog, download, esc, field, input, open, select } from './ui';
@@ -159,6 +160,8 @@ export function applyModeToSelection(
   enabled: boolean,
 ) {
   const targets = new Set(ids);
+  const countDetails = declarationBudget();
+  for (const f of fixtures) countDetails((targets.has(f.id) ? p : f.personality)?.fidelity);
   const modified = fixtures.map((f) => (targets.has(f.id) ? applyPersonality(f, p, enabled) : f));
   return repatch ? autoPatch(modified) : modified;
 }
@@ -319,6 +322,11 @@ export class ProfileDesk {
         };
       }),
     };
+    // A reviewed role can legitimately differ from the GDTF declaration.
+    // A renamed fixture or a changed footprint is a new mode.
+    if (this.draft.fidelity && p.manufacturer === this.draft.manufacturer &&
+        p.name === this.draft.name && p.mode === this.draft.mode)
+      p.fidelity = structuredClone(this.draft.fidelity);
     if (validate) {
       if (p.channels.length !== integer('slotCount', 512))
         throw Error('Use Set slots to resize the channel list first.');
@@ -329,6 +337,7 @@ export class ProfileDesk {
   resize() {
     const p = this.read(false),
       count = integer('slotCount', 512);
+    if (p.channels.length !== count) delete p.fidelity;
     p.channels = p.channels.slice(0, count);
     while (p.channels.length < count)
       p.channels.push({ name: 'Slot ' + (p.channels.length + 1), role: 'off' });
@@ -367,6 +376,9 @@ export class ProfileDesk {
       const patch = buildPatch(s.fixtures);
       if (n + s.fixtures.length > 8192 || n * p.cells + patch.pixels > 250000)
         throw Error('Reduce the count for this rig.');
+      const countDetails = declarationBudget();
+      for (const f of s.fixtures) countDetails(f.personality?.fidelity);
+      countDetails(p.fidelity, n);
       const last = patch.rows.reduce((m, r) => Math.max(m, (r.endUniverse - 1) * 512 + r.endChannel), 0);
       const add = Array.from({ length: n }, (_, i) =>
         applyPersonality(

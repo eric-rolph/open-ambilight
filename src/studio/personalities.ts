@@ -1,5 +1,6 @@
 import type { Fixture } from './model';
 import { checkMeasuredMode } from './fixtureRates';
+import { type FixtureFidelity, validateFidelity } from './fixtureFidelity';
 import { frameRoles, isFrameRole, validFrameRange, checkFrameLayout } from './gdtfFrame';
 import { checkTouring, touringChart } from './touring';
 export { importGdtf, importOfl } from './fixtureImport';
@@ -54,6 +55,8 @@ export interface Channel {
 }
 
 export interface Personality {
+  /** Optional manufacturer metadata for review, separate from the editable slot map. */
+  fidelity?: FixtureFidelity;
   /** Factory mode ID. Its footprint and allowed optical choices are checked at load and patch time. */
   catalog?: string;
   manufacturer: string;
@@ -105,6 +108,10 @@ export function validatePersonality(p: Personality): void {
     throw Error('Use a manufacturer, fixture and mode name of 1–128 characters each.');
   if (!integer(p.cells, 1, 512) || !Array.isArray(p.channels) || !integer(p.channels.length, 1, 512))
     throw Error('Use 1–512 cells and 1–512 channels in one universe.');
+  if (p.fidelity !== undefined) {
+    if (p.catalog) throw Error('Factory modes cannot carry alternate GDTF declarations.');
+    validateFidelity(p.fidelity, p.channels.length);
+  }
   if (![p.panRange, p.tiltRange].every((n) => Number.isFinite(n) && n >= 1 && n <= 2160))
     throw Error('Enter full pan and tilt travel between 1° and 2,160°.');
   const roles = new Set<ChannelRole>();

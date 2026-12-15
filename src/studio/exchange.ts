@@ -42,10 +42,12 @@ const COLUMNS = {
   tiltRate: 'Tilt rate (deg/s)',
   settleSeconds: 'Settle time (s)',
   pixelFeed: 'Pixel feed',
+  accessory: 'Lens accessory (JSON)',
 } satisfies Record<keyof Fixture, string>;
 const keys = Object.keys(COLUMNS) as (keyof Fixture)[];
 const optional = new Set<keyof Fixture>([
   'pixelFeed',
+  'accessory',
   'zoom',
   'focusDistance',
   'gobo',
@@ -97,7 +99,7 @@ export function exportCsv(fixtures: readonly Fixture[]): string {
       i + 1,
       ...keys.map((key) => {
         if (f.personality && key === 'profile') return cell('custom/' + f.profile);
-        if (key === 'personality' || key === 'mvr' || key === 'framing') return f[key] ? cell(JSON.stringify(f[key])) : '';
+        if (key === 'personality' || key === 'mvr' || key === 'framing' || key === 'accessory') return f[key] ? cell(JSON.stringify(f[key])) : '';
         return cell(f[key] ?? '');
       }),
     ].join(','),
@@ -198,11 +200,11 @@ export function parseRows(text: string): string[][] {
 }
 
 function parseCell(key: keyof Fixture, value: string, line: number) {
-  if (key === 'personality' || key === 'mvr' || key === 'framing') {
+  if (key === 'personality' || key === 'mvr' || key === 'framing' || key === 'accessory') {
     try {
       return JSON.parse(value);
     } catch {
-      const field = key === 'mvr' ? 'MVR plot' : key === 'framing' ? 'framing' : 'channel map';
+      const field = key === 'mvr' ? 'MVR plot' : key === 'framing' ? 'framing' : key === 'accessory' ? 'lens accessory' : 'channel map';
       throw Error('Invalid ' + field + ' JSON in row ' + line + '.');
     }
   } else if (numbers.has(key)) {

@@ -1,5 +1,6 @@
 import { unzipSync } from 'fflate';
 import { readGdtfModes, type GdtfMode } from './fixtureImport';
+import { declarationBudget } from './fixtureFidelity';
 import { validatePersonality, type Personality } from './personalities';
 /** The enclosing MVR may contain hundreds of unrelated meshes, fixture
  * descriptions and vendor files. Read only the named GDTFs; never look
@@ -28,6 +29,7 @@ export function mvrProfiles(bytes: Uint8Array, specs: Set<string>) {
       })
     : {};
   const budget = { remaining: 32 * 1024 * 1024 };
+  const countDetails = declarationBudget();
   const catalog = new Map<string, GdtfMode[] | string>();
   const validated = new Map<GdtfMode, Personality>();
   return (spec: string, mode: string): Personality => {
@@ -71,6 +73,8 @@ export function mvrProfiles(bytes: Uint8Array, specs: Set<string>) {
       validatePersonality(match.profile);
       validated.set(match, match.profile);
     }
-    return validated.get(match)!;
+    const profile = validated.get(match)!;
+    countDetails(profile.fidelity);
+    return profile;
   };
 }

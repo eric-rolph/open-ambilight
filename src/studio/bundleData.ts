@@ -12,6 +12,7 @@ import {
   type Venue,
 } from './model';
 import { validatePersonality, type Personality } from './personalities';
+import { declarationBudget } from './fixtureFidelity';
 import { validateEffects, type EffectClip } from './fx';
 import { validateSet, type SetPiece } from './scenic';
 import { validateExecutors, maxPages, pageSize, maxTake, type Executor, type TakeEvent } from './executors';
@@ -42,6 +43,8 @@ export type ProductionBundle = Base &
         beatOffset?: number;
         beatSha256?: string;
         timecode?: Show['timecode'];
+        projection?: Show['projection'];
+        equipmentPreview?: boolean;
         referencePassages?: Show['referencePassages'];
         lyrics?: Show['lyrics'];
         master: number;
@@ -141,6 +144,8 @@ function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBund
         beatOffset: show.beatOffset,
         beatSha256: show.beatSha256,
         ...(show.timecode ? { timecode: structuredClone(show.timecode) } : {}),
+        projection: show.projection,
+        equipmentPreview: show.equipmentPreview,
         referencePassages: show.referencePassages,
         lyrics: show.lyrics,
         cues,
@@ -267,23 +272,26 @@ function unpackRig(data: Rig): Fixture[] {
   list(data.fixtures, 8192);
   list(data.profiles, data.fixtures.length);
   for (const profile of data.profiles) {
-    fields(profile, 'catalog manufacturer name mode cells panRange tiltRange channels');
+    fields(profile, 'catalog manufacturer name mode cells panRange tiltRange channels fidelity');
     validatePersonality(profile);
     for (const ch of profile.channels) fields(ch, 'role name value cell range');
   }
   const used = new Set<number>();
+  const countDetails = declarationBudget();
   let expanded = 0;
   const fixtures = data.fixtures.map((f) => {
     fields(
       f,
-      'id name kind group ledCount x y width height rotation outputTarget dmxUniverse dmxChannel enabled optic zoom iris frost framing focusDistance gobo depth watts circuit cable focus profile pan tilt panRate tiltRate settleSeconds profileIndex mvr pixelFeed',
+      'id name kind group ledCount x y width height rotation outputTarget dmxUniverse dmxChannel enabled optic zoom iris frost framing focusDistance gobo depth watts circuit cable focus profile pan tilt panRate tiltRate settleSeconds profileIndex mvr pixelFeed accessory',
     );
+    if (f.accessory !== undefined) fields(f.accessory, 'name transmission angle');
     const { profileIndex, ...rest } = f;
     if (profileIndex === undefined) return rest;
     if (!Number.isInteger(profileIndex) || profileIndex < 0 || profileIndex >= data.profiles.length)
       throw Error('Unknown fixture profile index.');
     used.add(profileIndex);
     const personality = data.profiles[profileIndex];
+    countDetails(personality.fidelity);
     expanded += personality.channels.length;
     if (expanded > 524288)
       throw Error('Split this rig into smaller packages. The expanded channel maps exceed 524,288 slots.');
@@ -399,7 +407,7 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
         common +
           rigFields +
           (b.kind === 'show'
-            ? ' cues duration bpm beatOffset beatSha256 timecode referencePassages lyrics master levels effects executors take library'
+            ? ' cues duration bpm beatOffset beatSha256 timecode referencePassages lyrics master levels effects executors take library projection equipmentPreview'
             : ''),
       );
       const fixtures = unpackRig(b),
@@ -412,6 +420,12 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
         checkPlaybackFields(b, known);
         checkLibraryFields(b.library);
         validateShow(nativeShow(b, fixtures));
+        if (b.projection) {
+          fields(b.projection, 'projectors zones clipIds art closed path depth radius beats');
+          for (const p of b.projection.projectors) fields(p, 'x y z name phase');
+          for (const z of b.projection.zones) fields(z, 'x y z w h d name kind');
+          for (const dot of [...b.projection.art, ...b.projection.path]) fields(dot, 'x y');
+        }
       }
       return fixtures;
     }
@@ -492,6 +506,8 @@ export function nativeShow(b: Extract<ProductionBundle, { kind: 'show' }>, fixtu
     bpm,
     ...(b.beatOffset === undefined ? {} : { beatOffset: b.beatOffset }),
     ...(b.timecode === undefined ? {} : { timecode: structuredClone(b.timecode) }),
+    ...(b.projection === undefined ? {} : { projection: structuredClone(b.projection) }),
+    ...(b.equipmentPreview === undefined ? {} : { equipmentPreview: b.equipmentPreview }),
     ...(b.referencePassages === undefined ? {} : { referencePassages: b.referencePassages }),
     ...(b.lyrics === undefined ? {} : { lyrics: b.lyrics }),
     ...(b.beatSha256 === undefined ? {} : { beatSha256: b.beatSha256 }),

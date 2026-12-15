@@ -8,6 +8,7 @@ import { validateChoreography, type Choreography } from './choreography';
 import { validateTransition, type Transition } from './transition';
 import { validateMarks, type Mark } from './marks';
 import { validateTracking, type TrackingRow } from './tracking';
+import { validateProjection, type ProjectionDesign } from './projection';
 import { trimFixtureTiming } from './fixtureTimingRefs';
 import { validateExecutors, scaleTake, type Executor, type TakeEvent } from './executors';
 import { validateBalance, type CueBalance } from './balance';
@@ -50,6 +51,8 @@ export const moves = {
   ...housePaths,
 };
 export interface Fixture extends StageFixture {
+  /** Rehearsal only. A fitted lens overrides the nominal beam angle. */
+  accessory?: {name:string; transmission:number; angle?:number};
   /** Incoming procedural track after a rig transfer. Absent follows the physical bank. */
   pixelFeed?: PixelFeed;
   /** Standard MVR fields. Studio identity and patch order are independent of plot labels. */
@@ -241,6 +244,8 @@ export interface Cue {
   focus: Record<string, { pan: number; tilt: number }>;
 }
 export interface Show {
+  projection?: ProjectionDesign;
+  equipmentPreview?: boolean;
   lyrics?: LyricLine[];
   referencePassages?: ReferencePassage[];
   timecode?: ClockSettings;
@@ -325,6 +330,9 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
     if (
       !f ||
       !optics(f) ||
+      (f.accessory !== undefined && (!f.accessory || !stringIn(f.accessory.name,96) ||
+        !numberIn(f.accessory.transmission,0,1) ||
+        (f.accessory.angle !== undefined && !numberIn(f.accessory.angle,1,120)))) ||
       (f.optic !== undefined && (f.kind !== 'strip' || !['batten', 'hybrid'].includes(f.optic))) ||
       (f.focusDistance !== undefined && !numberIn(f.focusDistance, 0, 1)) ||
       !stringIn(f.id, 128) ||
@@ -365,6 +373,8 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
   if (pixels > 250000) throw Error('Use up to 250,000 pixels per show.');
 }
 export function validateShow(s: Show): Show {
+  if (s?.projection !== undefined) validateProjection(s.projection);
+  if (s?.equipmentPreview !== undefined && typeof s.equipmentPreview !== 'boolean') throw Error('Check preview settings.');
   if (
     s?.format !== 'open-ambilight/6' ||
     !s.venue ||
