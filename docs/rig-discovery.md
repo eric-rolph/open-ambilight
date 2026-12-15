@@ -9,7 +9,7 @@ python scripts/rig_discovery.py demo --output inventory.json
 python -m unittest discover -s tests -p test_rig_discovery.py -v
 ```
 
-The demo makes no socket calls. It creates one fictional gateway with two DMX ports, a 65-slot profile on Art-Net 0, an 89-slot bar on Art-Net 1, and one broker with a connected RPT device. The JSON starts with `"schema": "open-ambilight/discovery-1"` and `"simulated": true`. All commands use this format. Omit `--output` to print JSON or use a new filename for each run. A valid report can be empty. Review `warnings` before making any decisions.
+The demo makes no socket calls. It creates one fictional gateway with two DMX ports, a 65-slot profile with a simulated 52.3 °C sensor reading, an 89-slot bar and a broker with a connected RPT device and downstream responder. The JSON starts with `"schema": "open-ambilight/discovery-1"` and `"simulated": true`. All commands use this format. Omit `--output` to print JSON or use a new filename for each run. A valid report can be empty. Review `warnings` before making decisions.
 
 In [Studio → Control coverage → Protocols](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=coverage&tab=protocols), select **Inspect inventory** and open the report. Select a reviewed route plan to relate Art-Net port addresses to Studio universes. The example devices deliberately use fictional names so you can see where the comparison asks for a model check.
 
@@ -44,7 +44,17 @@ python scripts/rig_discovery.py rdm --interface 192.0.2.10/24 --node 192.0.2.20 
 - **artnet** sends one targeted ArtPoll to the specified node, or one directed broadcast to the selected subnet only with `--broadcast`. Optional `--universe` targets one address in 0–32767. The tool binds UDP 6454 and waits up to three seconds. Stop any other program holding that socket first. Review node name, bind index, report, transmitting, merge, short, sACN and RDM flags. These are node reports. A missing reply can indicate an unsupported query or blocked path.
 - **rdm** reads the gateway's cached ArtTodData for one ArtTodRequest. Partial or inconsistent blocks produce warnings. No flush or forced rediscovery occurs. A cached UID can be stale.
 - **Identity GET** requires your own unique, assigned controller UID in `$ControllerUid` using four hexadecimal digits, a colon and eight hexadecimal digits. The tool queries DEVICE_INFO and, after successful acknowledgment, model, manufacturer and label via ArtRdm. The default cap is 32 responders. `--limit` allows 1–512. A timeout, NACK, deferred response or unsupported field can leave a partial row. If a returned address overlaps another known fixture on the same gateway and universe, check the report. Zero-footprint devices have no start address. The report does not infer a manufacturer profile from a name.
-- The CLI accepts an explicit IPv4 interface on a /8 through /30 subnet. Target addresses must be on that subnet. It collects at most 1,024 node rows or 4,096 cached fixture UIDs. No SET commands, RDM sub-device queries, sensor readings, direct serial RDM, periodic node advertisement or browser-driven broadcast are implemented.
+- The CLI accepts an explicit IPv4 interface on a /8 through /30 subnet. Target addresses must be on that subnet. It collects at most 1,024 node rows or 4,096 cached fixture UIDs. No SET commands, RDM sub-device queries, direct serial RDM, periodic node advertisement or browser-driven broadcast are implemented.
+
+### Read firmware, mode and sensors
+
+Add `--mode-details` to an identity request for the firmware label and active DMX personality description. Check the returned mode name alongside the Studio mode. The reader flags a difference between the personality footprint and DEVICE_INFO. Names alone cannot establish equivalence.
+
+Add `--sensor-limit 2` for the first two reported sensors per requested device. The limit is 0–8, default 0. Start with one responder. Each sensor adds two sequential GETs. The reader pairs SENSOR_DEFINITION with SENSOR_VALUE by number. JSON retains the raw signed values, units, SI prefix, available extrema and recorded value, and UTC collection time. Studio converts the scale and flags values outside device-reported normal limits. Missing limits remain unknown. These are historical samples, with no ongoing monitoring or automatic action.
+
+```powershell
+python scripts/rig_discovery.py rdm --interface 192.0.2.10/24 --node 192.0.2.20 --universe 0 --controller-uid $ControllerUid --limit 1 --mode-details --sensor-limit 2 --output sample.json
+```
 
 The packet layouts follow the [Art-Net 4 specification](https://art-net.org.uk/downloads/art-net.pdf#page=27), including [the RDM gateway section](https://art-net.org.uk/downloads/art-net.pdf#page=94). See also the [ESTA standards catalogue](https://tsp.esta.org/tsp/documents/published_docs.php), [RDM packet offsets](https://github.com/ETCLabs/RDM/blob/main/include/rdm/message.h) and [parameter identifiers](https://github.com/ETCLabs/RDM/blob/main/include/rdm/defs.h).
 
@@ -58,9 +68,24 @@ python scripts/rig_discovery.py clients --interface 192.0.2.10/24 --node 192.0.2
 
 **brokers** uses the optional zeroconf package to look for local IPv4 DNS-SD advertisements on the specified interface. It filters by the exact advertised scope when provided, resolves up to 64 services and checks the version, UID, CID and endpoint. It never connects to an advertised endpoint automatically. See [RDMnet discovery](https://etclabs.github.io/RDMnetDocs/head/discovery.html) and [TXT record keys](https://github.com/ETCLabs/RDMnet/blob/main/src/rdmnet/disc/common.h).
 
-**clients** needs only Python. Choose one broker IP and its actual advertised TCP port. Set `$ControllerUid` to this inventory controller's unique static UID and `$ControllerCid` to its persistent component UUID. Never borrow another running controller's identity. This command briefly joins the specified scope as an RPT controller. Other clients may see it join and leave. It requests one Connected Client List, omits itself and sends Disconnect. Each listed client has a CID, UID, role and binding CID. A gateway entry does not enumerate downstream fixtures.
+**clients** needs only Python. Choose one broker IP and its actual advertised TCP port. Set `$ControllerUid` to this inventory controller's unique static UID and `$ControllerCid` to its persistent component UUID. Never borrow another running controller's identity. This command briefly joins the specified scope as an RPT controller. Other clients may see it join and leave. It requests one Connected Client List, omits itself and sends Disconnect. Each listed client has a CID, UID, role and binding CID.
 
-The reader accepts E1.33 v1, one complete broker PDU per TCP block, full headers, a static controller UID and an RPT-only list. TCP fragmentation is supported. It rejects redirects, unsupported lists and unexpected messages. It implements no RPT command forwarding, EPT, TLS, LLRP recovery, dynamic UID allocation or persistent connection. Broker replies are unauthenticated. Check endpoint and scope independently. Treat labels, network addresses and identifiers as venue data when sharing a report.
+### Inspect one RPT device
+
+After reviewing the list, set `$DeviceUid` to a single device UID. Only use feedback queries with an approved lighting fixture or gateway. Leave specialist equipment disconnected. The command checks that the UID still identifies one device on the selected broker before querying it.
+
+```powershell
+python scripts/rig_discovery.py clients --interface 192.0.2.10/24 --node 192.0.2.21 --port 8888 --scope default --controller-uid $ControllerUid --cid $ControllerCid --device-uid $DeviceUid --mode-details --sensor-limit 2 --endpoint-limit 4 --responder-limit 2 --output device.json
+```
+
+- `--device-uid` requests the device's own identity at the null endpoint. The optional mode and sensor flags work as above.
+- `--endpoint-limit 4` requests ENDPOINT_LIST and then ENDPOINT_RESPONDERS for the first four physical or virtual endpoints. The JSON records endpoint and responder list change numbers. A missing list means unqueried or unavailable. An empty array means an empty reply. The inspector never equates an endpoint ID with an Art-Net port address or Studio universe.
+- `--responder-limit 2` requests identity and any selected mode or sensor feedback for up to two downstream responders in total. Both limits default to zero and allow up to 32. Check the selected gateway's routing first.
+- The session allows 160 RPT requests and six seconds after TCP connect, with up to two seconds per response. Incomplete feedback produces warnings. Review partial rows individually. The receiver checks the RPT sender, endpoint, sequence number, original command and each RDM reply. It accepts ACK_OVERFLOW fragments within one notification.
+
+This reader supports E1.33 v1, one complete message per TCP block, full headers, a static controller UID and an RPT-only list. TCP fragmentation is supported. It rejects redirects and unsupported lists. It implements no EPT, TLS, LLRP recovery, dynamic UID allocation or persistent connection. Broker replies are unauthenticated. Check endpoint and scope independently. Treat labels, network addresses and identifiers as venue data when sharing a report.
+
+See [ESTA's endpoint model](https://tsp.esta.org/tsp/documents/docs/ANSI%20E1.37-7%20-%202019.pdf#page=18), [ETC's RDMnet controller guide](https://etclabs.github.io/RDMnetDocs/head/using_controller.html) and the [published RPT GET example](https://github.com/ETCLabs/RDMnet/blob/main/tests/data/messages/rdm_get_command.data.txt).
 
 ## Verification boundary
 

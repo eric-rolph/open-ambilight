@@ -95,6 +95,21 @@ it('compares inventory only against reviewed routes and complete matching footpr
   expect(inspectInventory(show, raw).lines[0].detail).toContain('Review a route');
   const reviewed = { version: 1 as const, routes: [...plan.routes] };
   expect(inspectInventory(show, raw, reviewed).lines[0].issue).toBe(false);
+  const mismatch = inspectInventory(
+    show,
+    report({
+      ...head,
+      personality: 1,
+      personalityLabel: 'Standard',
+      personalitySlots: 42,
+      softwareLabel: '1.17',
+    }),
+    reviewed,
+  ).lines[0];
+  expect(mismatch.issue).toBe(true);
+  expect(mismatch.detail).toContain('Studio mode Extended');
+  expect(mismatch.detail).toContain('Personality 1 Standard');
+  expect(mismatch.detail).toContain('Footprints disagree');
   const rows = inspectInventory(
     show,
     report(
@@ -111,6 +126,70 @@ it('compares inventory only against reviewed routes and complete matching footpr
   expect(() => inspectInventory(show, report({ ...head, ip: 'bad' }))).toThrow();
   expect(() => inspectInventory(show, '{"schema":"unrelated"}')).toThrow();
 });
+it('shows signed RDM sensor values and independently flags exceeded device limits', () => {
+  const sensor = {
+    number: 0,
+    unit: 1,
+    prefix: 1,
+    description: 'LED engine',
+    value: -21,
+    normalMin: 0,
+    normalMax: null,
+    lowest: -32,
+    highest: 513,
+    sampledAt: '2026-12-15T09:00:00Z',
+  };
+  const row = { ...head, sensors: 1, readings: [sensor] };
+  const read = inspectInventory(show, report(row));
+  expect(read.lines[1].detail).toContain('-2.1 °C');
+  expect(read.lines[1].detail).toContain('Observed -3.2 °C to 51.3 °C');
+  expect(read.lines[1].issue).toBe(true);
+  expect(read.lines[1].detail).not.toContain('Normal max');
+  const raw = (values: unknown[]) => report({ ...row, readings: values });
+  for (const invalid of [
+    [sensor, sensor],
+    [{ ...sensor, value: 65535 }],
+    [{ ...sensor, number: 1 }],
+    [{ ...sensor, normalMax: -1 }],
+  ])
+    expect(() => inspectInventory(show, raw(invalid))).toThrow();
+  const unknown = inspectInventory(show, raw([{ ...sensor, unit: 245, prefix: 34, value: 100 }])).lines[1];
+  expect(unknown.detail).toContain('100 (prefix 34) unit 245');
+  expect(unknown.issue).toBe(false);
+});
+
+it('keeps RPT endpoints separate from Art-Net addresses even when their numbers coincide', () => {
+  const port = {
+    number: 1,
+    type: 'physical',
+    responders: [
+      {
+        ...head,
+        sensors: 1,
+        readings: [{ number: 0, prefix: 3, unit: 2, value: 24600, normalMin: null, normalMax: 25000 }],
+      },
+    ],
+  };
+  const review = (...endpoints: unknown[]) =>
+    inspectInventory(
+      show,
+      JSON.stringify({
+        ...JSON.parse(report()),
+        brokers: [{ port: 8888, host: ip, clients: [{ role: 'device', uid: '7FF0:00000010', endpoints }] }],
+      }),
+      { version: 1, routes: [...plan.routes] },
+    );
+  const data = review(port, { number: 2, type: 'virtual' });
+  expect(data.summary).toContain('1 downstream');
+  expect(data.lines[2].label).toBe('Endpoint 1 · physical');
+  expect(data.lines[3].detail).toContain('ch 1–65');
+  expect(data.lines[3].detail).not.toContain('Footprint agrees');
+  expect(data.lines[4].detail).toContain('24.6 V DC');
+  expect(data.lines[5].detail).toContain('Responder list unavailable');
+  expect(() => review(port, port)).toThrow();
+  expect(() => review({ ...port, number: 64000 })).toThrow();
+});
+
 it('reports all MVR breaks including duplicate addresses without expanding symbols or editing the patch', () => {
   const data = zipSync({
     'GeneralSceneDescription.xml': strToU8(

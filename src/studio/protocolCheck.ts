@@ -154,7 +154,112 @@ function ip(value: unknown) {
   return host;
 }
 
+// E1.20 A-13 and A-14. Keep unknown or manufacturer-specific codes visible.
+const units = [
+  '',
+  '°C',
+  'V DC',
+  'V AC peak',
+  'V AC RMS',
+  'A DC',
+  'A AC peak',
+  'A AC RMS',
+  'Hz',
+  'Ω',
+  'W',
+  'kg',
+  'm',
+  'm²',
+  'm³',
+  'kg/m³',
+  'm/s',
+  'm/s²',
+  'N',
+  'J',
+  'Pa',
+  's',
+  '°',
+  'sr',
+  'cd',
+  'lm',
+  'lx',
+  'IRE',
+  'B',
+];
+function readingLines(row: Record<string, unknown>, lines: Line[]) {
+  const readings = rows(row.readings ?? [], 8);
+  const seen = new Set<number>();
+  for (const s of readings) {
+    if (
+      lines.length >= 24000 ||
+      !integer(row.sensors, 1, 255) ||
+      !integer(s.number, 0, row.sensors - 1) ||
+      seen.has(s.number) ||
+      !integer(s.unit, 0, 255) ||
+      !integer(s.prefix, 0, 255) ||
+      !integer(s.value, -32768, 32767)
+    )
+      throw Error('Invalid RDM reading.');
+    seen.add(s.number);
+    const low = s.normalMin,
+      high = s.normalMax;
+    if (
+      (low !== null && !integer(low, -32768, 32767)) ||
+      (high !== null && !integer(high, -32768, 32767)) ||
+      (low !== null && high !== null && low > high)
+    )
+      throw Error('Invalid RDM normal range.');
+    const outside = (low !== null && s.value < Number(low)) || (high !== null && s.value > Number(high));
+    const power = [0, 1, 2, 3, 6, 9, 12, 15, 18, 21, 24];
+    const code = s.prefix;
+    const exponent = code <= 10 ? -power[code] : code >= 17 ? power[code - 16] : undefined;
+    const unit = units[s.unit] ?? 'unit ' + s.unit;
+    function measure(value: unknown) {
+      if (!integer(value, -32768, 32767)) throw Error('Invalid RDM value.');
+      const amount =
+        exponent === undefined ? value + ' (prefix ' + code + ')' : Number(value + 'e' + exponent);
+      return (amount + ' ' + unit).trim();
+    }
+    const details = [measure(s.value)];
+    if (low !== null) details.push('Normal min ' + measure(low));
+    if (high !== null) details.push('Normal max ' + measure(high));
+    if (outside) details.push('Outside reported range');
+    if (s.lowest !== undefined || s.highest !== undefined)
+      details.push('Observed ' + measure(s.lowest) + ' to ' + measure(s.highest));
+    if (s.recorded !== undefined) details.push('Recorded ' + measure(s.recorded));
+    if (s.sampledAt) details.push(word(s.sampledAt));
+    lines.push({
+      label: [word(row.uid), 'Sensor ' + s.number, word(s.description)].filter(Boolean).join(' · '),
+      detail: details.join(' · '),
+      issue: outside,
+    });
+  }
+  return readings.length;
+}
+
+function modeDetails(row: Record<string, unknown>, parts: string[]) {
+  if (integer(row.personality, 1, 255))
+    parts.push(('Personality ' + row.personality + ' ' + word(row.personalityLabel)).trim());
+  if (row.softwareLabel) parts.push('Firmware ' + word(row.softwareLabel));
+  if (row.personalitySlots === undefined) return false;
+  if (!integer(row.personalitySlots, 0, 512)) throw Error('Invalid personality footprint.');
+  if (row.personalitySlots === row.footprint) return false;
+  parts.push('Personality reports ' + row.personalitySlots + ' slots · Footprints disagree');
+  return true;
+}
+
+function rptDetails(row: Record<string, unknown>) {
+  const parts = [word(row.uid), word(row.label), word(row.manufacturer), word(row.model)];
+  if (integer(row.startAddress, 1, 512) && integer(row.footprint, 1, 513 - row.startAddress))
+    parts.push('ch ' + row.startAddress + '–' + (row.startAddress + row.footprint - 1));
+  const issue = modeDetails(row, parts);
+  if (integer(row.sensors, 0, 255)) parts.push(row.sensors + ' sensors reported');
+  return { detail: parts.filter(Boolean).join(' · '), issue };
+}
+
 export function inspectInventory(show: Show, raw: string, plan?: RoutePlan) {
+  let samples = 0,
+    downstream = 0;
   if (raw.length > 8 * 1024 * 1024) throw Error('Choose a report up to 8 MiB.');
   const data = JSON.parse(raw);
   const lines: Line[] = [];
@@ -253,11 +358,12 @@ export function inspectInventory(show: Show, raw: string, plan?: RoutePlan) {
           'U' + u + ' · ' + match.fixture.name,
           same ? 'Footprint agrees' : 'Expected ' + match.channels + ' slots',
           identity ? 'Names agree · Check mode' : 'Check manufacturer and model',
+          mode && f.personalityLabel ? 'Studio mode ' + mode.mode : '',
         );
         issue = !same || !identity;
       }
     }
-    if (integer(f.personality, 1, 255)) details.push('Personality ' + f.personality);
+    issue = modeDetails(f, details) || issue;
     if (integer(f.sensors, 0, 255)) details.push(f.sensors + ' sensors reported');
     const line = { label, detail: details.filter(Boolean).join(' · '), issue };
     if (integer(start, 1, 512) && integer(foot, 1, 513 - start)) {
@@ -267,6 +373,7 @@ export function inspectInventory(show: Show, raw: string, plan?: RoutePlan) {
       ranges.set(port, group);
     }
     lines.push(line);
+    samples += readingLines(f, lines);
   }
   for (const group of ranges.values()) {
     group.sort((a, b) => a.start - b.start);
@@ -288,13 +395,54 @@ export function inspectInventory(show: Show, raw: string, plan?: RoutePlan) {
       detail: word(b.host) + ' · ' + b.port + ' · ' + word(b.scope, 'default'),
     });
     for (const c of rows(b.clients ?? [], 4096)) {
-      if (lines.length >= 12000) throw Error('Too many client records.');
-      lines.push({ label: 'RPT ' + word(c.role), detail: word(c.uid) + ' · ' + word(c.cid) });
+      if (lines.length >= 24000) throw Error('Too many client records.');
+      const client = rptDetails(c);
+      lines.push({
+        label: 'RPT ' + word(c.role),
+        detail: client.detail + ' · ' + word(c.cid),
+        issue: client.issue,
+      });
+      samples += readingLines(c, lines);
+      const seen = new Set<number>();
+      for (const port of rows(c.endpoints ?? [], 4096)) {
+        if (
+          lines.length >= 24000 ||
+          !integer(port.number, 1, 63999) ||
+          seen.has(port.number) ||
+          (port.type !== 'physical' && port.type !== 'virtual')
+        )
+          throw Error('Invalid RPT endpoint.');
+        seen.add(port.number);
+        const label = 'Endpoint ' + port.number + ' · ' + port.type;
+        const devices = rows(port.responders ?? [], 4096);
+        lines.push({
+          label,
+          detail:
+            word(c.label, word(c.uid)) +
+            ' · ' +
+            (port.responders ? devices.length + ' downstream' : 'Responder list unavailable'),
+        });
+        for (const device of devices) {
+          if (++downstream > 4096 || lines.length >= 24000 || !word(device.uid))
+            throw Error('Invalid RPT responder list.');
+          lines.push({ label: 'Endpoint ' + port.number + ' · RDM', ...rptDetails(device) });
+          samples += readingLines(device, lines);
+        }
+      }
     }
   }
+  const count = (n: number, name: string) => n + ' ' + name + (n === 1 ? '' : 's');
   return {
     simulated: data.simulated,
-    summary: nodes.length + ' nodes · ' + fixtures.length + ' responders · ' + brokers.length + ' brokers',
+    summary: [
+      count(nodes.length, 'node'),
+      count(fixtures.length, 'Art-Net responder'),
+      count(brokers.length, 'broker'),
+      downstream ? downstream + ' downstream' : '',
+      samples ? count(samples, 'sensor reading') : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
     lines,
   };
 }

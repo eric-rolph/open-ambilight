@@ -247,6 +247,83 @@ class Packets(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     r.peer(LOCAL, node)
 
+    def test_sensor_bounds_and_incomplete_reads(self):
+        for pid, value in [(512, b"\xff"), (513, b""), (0x0202, b"\0"), (0x090B, b"\0\0"), (0x0900, b"\0")]:
+            with self.assertRaises(ValueError):
+                r.rdm_get(UID, FIX, 45, pid, value)
+        for pid, data in [
+            (512, bytes(12)),
+            (513, bytes(8)),
+            (512, bytes(12) + b"\x04"),
+            (513, b"\1" + bytes(8)),
+        ]:
+            with self.assertRaises(ValueError):
+                r.decode_get(pid, b"\0", data)
+        values = r.decode_get(512, b"\0", bytes.fromhex("00000100 8000 7fff 8000 7fff 00"))
+        for key in ("min", "max", "normalMin", "normalMax"):
+            self.assertIsNone(values[key])
+        out = r.report()
+        row = {"uid": "test"}
+
+        def get(pid, param=b""):
+            if pid == r.DEVICE_INFO:
+                return {"sensors": 3}
+            if pid == 513:
+                raise ValueError("NACK")
+            return {}
+
+        r.read_feedback(row, get, 1, out)
+        self.assertFalse(row["readings"])
+        self.assertIn("first 1", out["warnings"][0])
+        self.assertIn("NACK", out["warnings"][1])
+
+    def test_active_personality_and_software_labels(self):
+        row, out = {"uid": "test"}, r.report()
+
+        def get(pid, param=b""):
+            payload = {96: INFO, 192: b"1.17", 225: b"\2\0\x2aStandard"}.get(pid, b"")
+            packet = r.get_request(0x123, UID, FIX, 37, pid, param)
+            self.assertEqual(packet[43:-2], struct.pack(">BHB", 32, pid, len(param)) + param)
+            return r.get_reply(response(payload, pid=pid), 0x123, UID, FIX, 37, pid, param)
+
+        r.read_feedback(row, get, 0, out, mode_details=True)
+        self.assertEqual(
+            (row["softwareLabel"], row["personalityLabel"], row["personalitySlots"]), ("1.17", "Standard", 42)
+        )
+        self.assertIn("footprints disagree", out["warnings"][0])
+        with self.assertRaises(ValueError):
+            get(225, b"\1")
+
+    def test_endpoint_structure(self):
+        for bad in [
+            bytes(3),
+            bytes(7),
+            bytes(4) + bytes.fromhex("fa0001"),
+            bytes(4) + bytes.fromhex("000101") * 2,
+        ]:
+            with self.assertRaises(ValueError):
+                r.decode_get(0x900, b"", bad)
+        for bad in [bytes(6), b"\0\1" + bytes(4) + FIX * 2, b"\0\1" + bytes(5)]:
+            with self.assertRaises(ValueError):
+                r.decode_get(0x90B, b"\0\1", bad)
+
+    def test_rpt_request_envelope_matches_published_etc_vector(self):
+        # SHA-256 of ETCLabs/RDMnet tests/data/messages/rdm_get_command.data.txt.
+        # The reference encapsulates a DMX address read, outside our CLI allowlist.
+        cmd = bytes.fromhex("cc0118 123456789abc cba987654321 00000000002000f0000723")
+        request = r.rpt_request(
+            bytes.fromhex("b77539003c75446d93959dbdf0153eeb"),
+            cmd[9:15],
+            bytes.fromhex("12345678aaaa"),
+            4,
+            0x12345678,
+            cmd,
+        )
+        self.assertEqual(
+            hashlib.sha256(request).hexdigest(),
+            "8f15dfa6bf5cb08eb739b60c45c237825b6d96f68a31fbeb65cd951e722ea08b",
+        )
+
 
 class Loopback(unittest.TestCase):
     def test_end_to_end_artnet_and_rdm(self):
@@ -266,10 +343,19 @@ class Loopback(unittest.TestCase):
                 request, client = gateway.recvfrom(1024)
                 self.assertEqual(request[8:10], b"\0\x80")
                 gateway.sendto(table(FIX), client)
-                for pid, data in ((96, INFO), (128, b"Profile"), (129, b"Vendor"), (130, b"Stage right")):
+                for pid, data in (
+                    (96, INFO),
+                    (128, b"Profile"),
+                    (129, b"Vendor"),
+                    (130, b"Stage right"),
+                    (512, bytes.fromhex("00000101 fe70 04e2 0000 02bc 02") + b"LED engine"),
+                    (513, bytes.fromhex("00 ffff fffe 002b 0000")),
+                ):
                     request, client = gateway.recvfrom(1024)
                     self.assertEqual(request[8:10], b"\0\x83")
-                    self.assertEqual(request[43:47], bytes([32, 0, pid, 0]))
+                    param = b"\0" if pid >= 512 else b""
+                    self.assertEqual(request[43:-2], struct.pack(">BHB", 32, pid, len(param)) + param)
+                    self.assertEqual(int.from_bytes(request[-2:], "big"), 204 + sum(request[24:-2]))
                     tx = request[38]
                     gateway.sendto(response(data, tx ^ 1, pid), client)
                     gateway.sendto(response(data, tx, pid), client)
@@ -281,10 +367,13 @@ class Loopback(unittest.TestCase):
                     r.main(["artnet", *base])
                 self.assertEqual(json.loads(out.getvalue())["nodes"][0]["ip"], IP)
                 with redirect_stdout(io.StringIO()) as out:
-                    r.main(["rdm", *base, "--controller-uid", r.uid_text(UID)])
+                    r.main(["rdm", *base, "--controller-uid", r.uid_text(UID), "--sensor-limit", "2"])
                 remote.result()
                 inv = json.loads(out.getvalue())
-                self.assertFalse(inv["warnings"])
+                self.assertIn("outside device-reported normal", inv["warnings"][0])
+                sample = inv["fixtures"][0]["readings"][0]
+                self.assertEqual((sample["number"], sample["value"], sample["lowest"]), (0, -1, -2))
+                self.assertNotIn("recorded", sample)
                 self.assertFalse(inv["simulated"])
                 f = inv["fixtures"][0]
                 self.assertEqual(
@@ -293,6 +382,77 @@ class Loopback(unittest.TestCase):
                 )
 
     def test_fragmented_tcp_rdmnet(self):
+        self.rpt_session(False)
+
+    def test_rpt_end_to_end_feedback(self):
+        self.rpt_session(True)
+
+    def test_rpt_refuses_non_device(self):
+        self.rpt_session(True, controller=True)
+
+    def rpt_session(self, feedback, controller=False):
+        device_cid = bytes.fromhex("3210" * 8)
+        child = bytes.fromhex("7ff1abcdef12")
+
+        def pdu(body):
+            return struct.pack(">BH", 240, len(body) + 3) + body
+
+        def notify(seq, endpoint, cmd, fragments):
+            messages = [pdu(cmd)]
+            for i, payload in enumerate(fragments):
+                status = 3 if i < len(fragments) - 1 else 0
+                ans = bytes([204, 1, 24 + len(payload)]) + UID + cmd[3:9] + bytes([seq, status, 0, 0, 0, 33])
+                ans += cmd[21:23] + bytes([len(payload)]) + payload
+                messages.append(pdu(ans + struct.pack(">H", sum(ans))))
+            encoded = pdu(b"\0\0\0\x01" + b"".join(messages))
+            response = (
+                b"\0\0\0\3" + FIX + struct.pack(">H", endpoint) + UID + bytes(2) + struct.pack(">IB", seq, 0)
+            )
+            data = pdu(b"\0\0\0\5" + device_cid + pdu(response + encoded))
+            return b"ASC-E1.17\0\0\0" + struct.pack(">I", len(data)) + data
+
+        def respond(sock, end):
+            replies = [
+                (96, b"", INFO),
+                (128, b"", b"Profile"),
+                (129, b"", b"Vendor"),
+                (130, b"", b"Stage right"),
+                (512, b"\0", bytes.fromhex("00000101 fe70 04e2 0000 02bc 01") + b"LED engine"),
+                (513, b"\0", bytes.fromhex("00 0190 0000 0000 0112")),
+                (0x900, b"", bytes.fromhex("00000009 001201 010000")),
+                (0x90B, b"\0\x12", (bytes.fromhex("0012 00000004") + child, bytes.fromhex("7ff1abcdef13"))),
+                (96, b"", INFO[:-1] + b"\0"),
+                (128, b"", b"Wash"),
+                (129, b"", b"Vendor"),
+                (130, b"", b"Downstage"),
+            ]
+            for seq, (pid, param, payload) in enumerate(replies, 1):
+                endpoint, dest = (0, FIX) if seq <= 8 else (18, child)
+                heading = r.exact(sock, 16, end)
+                request = r.exact(sock, int.from_bytes(heading[12:], "big"), end)
+                self.assertEqual(request[3:23], b"\0\0\0\5" + CID)
+                self.assertEqual(
+                    request[26:51], b"\0\0\0\1" + UID + bytes(2) + FIX + struct.pack(">HIB", endpoint, seq, 0)
+                )
+                cmd = request[61:]
+                self.assertEqual(cmd[3:15], dest + UID)
+                self.assertEqual(
+                    cmd[15:-2], bytes([seq, 1, 0, 0, 0, 32]) + struct.pack(">HB", pid, len(param)) + param
+                )
+                self.assertEqual(int.from_bytes(cmd[-2:], "big"), sum(cmd[:-2]))
+                frags = payload if isinstance(payload, tuple) else (payload,)
+                packet = notify(seq, endpoint, cmd, frags)
+                if seq == 1:
+                    stale = notify(0, endpoint, cmd, frags)
+                    sock.sendall(stale)
+                    for i in (7, 51, 72, -3):
+                        corrupt = bytearray(packet[16:])
+                        corrupt[i] ^= 1
+                        with self.assertRaises(ValueError):
+                            r.rpt_response(corrupt, BROKER, device_cid, FIX, endpoint, seq, cmd)
+                sock.sendall(packet[:50])
+                sock.sendall(packet[50:])
+
         def packet(vector, body):
             # Independent short-form fixture with fixed full-header fields.
             return (
@@ -316,8 +476,10 @@ class Loopback(unittest.TestCase):
                 for data in (reply[:3], reply[3:18], reply[18:]):
                     sock.sendall(data)
                 self.assertEqual(r.exact(sock, 44, end)[-5:], b"\xf0\0\x05\0\x06")
-                entry = b"\xf0\0\x2e\0\0\0\x05" + bytes.fromhex("3210" * 8) + FIX + b"\0" + bytes(16)
+                entry = b"\xf0\0\x2e\0\0\0\x05" + device_cid + FIX + bytes([int(controller)]) + bytes(16)
                 sock.sendall(packet(15, b"") + packet(7, request[-46:] + entry))
+                if feedback and not controller:
+                    respond(sock, end)
                 self.assertEqual(r.exact(sock, 46, end)[-7:], b"\xf0\0\x07\0\x0e\0\0")
 
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server, ThreadPoolExecutor(1) as pool:
@@ -325,24 +487,62 @@ class Loopback(unittest.TestCase):
             server.settimeout(3)
             server.listen(1)
             remote = pool.submit(broker)
-            with redirect_stdout(io.StringIO()) as out:
-                r.main(
-                    [
-                        "clients",
-                        "--node",
-                        IP,
-                        "--interface",
-                        "127.0.0.1/8",
-                        "--port",
-                        str(server.getsockname()[1]),
-                        "--cid",
-                        CID.hex(),
-                        "--controller-uid",
-                        UID.hex(),
-                    ]
-                )
+            extra = (
+                [
+                    "--device-uid",
+                    FIX.hex(),
+                    "--sensor-limit",
+                    "1",
+                    "--endpoint-limit",
+                    "1",
+                    "--responder-limit",
+                    "1",
+                ]
+                if feedback
+                else []
+            )
+            with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+
+                def run():
+                    r.main(
+                        [
+                            "clients",
+                            *extra,
+                            "--node",
+                            IP,
+                            "--interface",
+                            "127.0.0.1/8",
+                            "--port",
+                            str(server.getsockname()[1]),
+                            "--cid",
+                            CID.hex(),
+                            "--controller-uid",
+                            UID.hex(),
+                        ]
+                    )
+
+                if controller:
+                    with self.assertRaises(SystemExit):
+                        run()
+                    self.assertIn("unique RPT device", err.getvalue())
+                    remote.result()
+                    return
+                run()
             remote.result()
             inv = json.loads(out.getvalue())["brokers"][0]
+            if feedback:
+                row = inv["clients"][0]
+                self.assertEqual(row["readings"][0]["recorded"], 274)
+                self.assertNotIn("lowest", row["readings"][0])
+                self.assertEqual(row["endpointChange"], 9)
+                port = row["endpoints"][0]
+                self.assertEqual(port["type"], "physical")
+                self.assertEqual(port["responderChange"], 4)
+                self.assertEqual(port["responders"][0]["model"], "Wash")
+                self.assertEqual(port["responders"][1], {"uid": "7FF1:ABCDEF13"})
+                self.assertNotIn("responders", row["endpoints"][1])
+                self.assertEqual(len(json.loads(out.getvalue())["warnings"]), 2)
+                return
             self.assertEqual(inv["cid"], BROKER.hex().upper())
             self.assertEqual(
                 inv["clients"],
