@@ -2,6 +2,8 @@
 
 Use the production ZIP for a complete handoff. Use individual JSON modules when another designer needs only the plot, a set, the power schedule, a palette library, a cue range, the playback bank or the effects timeline. All conversions run locally. The package contains design data, including fixture names, addresses, palette names and settings, cue notes, recorded playback events and circuit labels. Review those fields before sharing. Audio, video, credentials and application preferences stay outside the package.
 
+Where supported, the ZIP also includes the editable [ground plan](svg-plot.md) in `lighting/plan.svg` and the [REAPER marker project](reaper-exchange.md) in `music/cues.rpp`. See README.txt inside the ZIP for any omissions.
+
 Shows with [focus paths](focus-paths.md) include a `lighting/focus-paths.csv` worksheet for the crew. It lists timed positions in metres, fixture numbers and individual overrides. The JSON in the ZIP is the editable source. Importing the show also restores paths on recorded playback steps.
 
 Projects with [lighting positions](stage-geometry.md#move-a-lighting-position) include `lighting/hanging-positions.csv`. For an exact rig transfer, export the rig or whole production. Importing just the set transfers the links and keeps the receiving fixtures at their existing coordinates. Review the new local offsets and check any missing references. Geometry-only exports do not preserve these links.
@@ -125,7 +127,7 @@ The XYZ workflow requires a valid fixture import. Names and channel numbers do n
 
 ### Scenic geometry
 
-Studio resolves nested MVR symbols and embedded GLB meshes on scene objects, trusses, supports and video screens. Select a class to see the resulting set with the current lights. Imported meshes are editable set pieces. Colors are estimates. Materials, embedded fixture body models, animated attachments, weight ratings and load paths require separate review. Studio does not infer physical attachment or load capacity from proximity.
+Studio resolves nested MVR symbols and embedded GLB meshes on scene objects, trusses, supports and video screens. Select a class to see the resulting set with the current lights. Imported meshes are editable set pieces. Colors are estimates. The [fixture inspector](fixture-inspection.md) separately reads supported bodies from embedded GDTF files and can link them for this session. Materials, animated attachments, weight ratings and load paths require separate review. Studio does not infer physical attachment or load capacity from proximity.
 
 The browser reads up to 128 MiB per MVR (64 MiB for Transfer rig), 12 MiB per GLB and 240,000 triangles across placements. An individual object must fit the 24,000-triangle set limit. Studio uses the original mesh when the selected pieces fit. For larger sets it tries to reduce geometry for the Studio copy and displays both triangle counts. If the result still exceeds the limit, deselect classes or export fewer layers. Check the original for dimensions and clearances. The source archive remains unchanged.
 
