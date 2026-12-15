@@ -1,0 +1,303 @@
+#dialog.body-inspector {
+  width: min(1030px, 96vw);
+  max-height: 94dvh;
+  overflow: auto;
+  & section {
+    padding: 0;
+  }
+  & section > [hidden],
+  & #bi [hidden] {
+    display: none !important;
+  }
+}
+#bi {
+  --bi-line: #373c4b;
+  --bi-sub: #adb8d0;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 14px 18px;
+  font-size: 13px;
+  line-height: 1.42;
+  font-variant-numeric: tabular-nums;
+  & button {
+    font-size: 12px;
+    min-height: 32px;
+    justify-content: center;
+    gap: 6px;
+  }
+  & button[aria-pressed='true'] {
+    background: #3e3455;
+    color: #dfcdff;
+  }
+  & select {
+    min-width: 0;
+    flex: 1;
+    padding: 6px 8px;
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+  & .bi-top,
+  & .bi-foot,
+  & .bi-actions,
+  & .bi-light,
+  & .bi-view,
+  & #bi-parts {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  & #bi-back {
+    color: #c0acf9;
+    padding-inline: 4px 12px;
+  }
+  & p,
+  & h3 {
+    margin: 0;
+  }
+  & #bi-alert {
+    color: #efceb2;
+    overflow-wrap: anywhere;
+  }
+  & .bi-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(246px, 29%);
+    gap: 20px;
+  }
+  & .bi-left {
+    min-width: 0;
+  }
+  & #bi-stage {
+    border-radius: 9px;
+    border: 1px solid var(--bi-line);
+    overflow: hidden;
+    position: relative;
+    background: #10131b;
+  }
+  & #bi-canvas {
+    height: clamp(310px, 47vh, 496px);
+    display: block;
+    width: 100%;
+    cursor: grab;
+    touch-action: none;
+  }
+  & #bi-canvas:active {
+    cursor: grabbing;
+  }
+  & #bi-canvas:focus-visible {
+    outline: 1px solid #baa0ed;
+    outline-offset: -2px;
+  }
+  & #bi-axis {
+    position: absolute;
+    top: 16px;
+    left: 16px;
+    pointer-events: none;
+    display: grid;
+    color: #bcd2e4;
+    font-size: 12px;
+  }
+  & #bi-axis small {
+    color: #92a5c4;
+  }
+  & .bi-view,
+  & .bi-light {
+    position: absolute;
+    background: #181d2aeb;
+    border: 1px solid #424a5e;
+    border-radius: 7px;
+    padding: 2px;
+    gap: 0;
+  }
+  & .bi-view {
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 100%;
+    justify-content: center;
+  }
+  & .bi-view button,
+  & .bi-light button {
+    padding: 5px 10px;
+    font-size: 12px;
+    min-height: 27px;
+  }
+  & .bi-light {
+    top: 12px;
+    right: 12px;
+  }
+  & .bi-pose {
+    margin-top: 14px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 15px;
+    align-items: center;
+  }
+  & .bi-pose label {
+    display: grid;
+    grid-template-columns: 64px minmax(50px, 1fr) 49px;
+    gap: 8px;
+    align-items: center;
+    grid-column: 1;
+    color: var(--bi-sub);
+    font-size: 12px;
+    min-height: 29px;
+  }
+  & output {
+    text-align: right;
+    color: var(--cyan);
+  }
+  & input[type='range'] {
+    grid-column: 2;
+    height: 23px;
+    min-width: 0;
+    width: 100%;
+    margin: 0;
+  }
+  & .bi-actions {
+    grid-column: 2;
+    grid-row: 1/4;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  & .bi-info {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    overflow-wrap: anywhere;
+    padding: 7px 6px 0 0;
+  }
+  & .bi-info h3 {
+    font-size: 20px;
+    line-height: 1.15;
+    letter-spacing: -0.4px;
+  }
+  & .bi-info p,
+  & small,
+  & .bi-foot p {
+    color: var(--bi-sub);
+    font-size: 12px;
+  }
+  & #bi-source {
+    margin-top: -4px;
+  }
+  & .bi-measure {
+    border-block: 1px solid var(--bi-line);
+    padding: 14px 0;
+    margin: 6px 0;
+  }
+  & .bi-measure > div {
+    display: flex;
+    justify-content: space-between;
+    font-weight: 600;
+  }
+  & .bi-measure strong {
+    display: block;
+    font-size: clamp(15px, 2vw, 21px);
+    letter-spacing: -0.4px;
+    color: var(--cyan);
+    margin-top: 5px;
+  }
+  & #bi-parts {
+    margin-top: 8px;
+    gap: 3px;
+  }
+  & #bi-parts button {
+    padding: 4px 8px;
+    border: 1px solid var(--bi-line);
+    font-size: 11px;
+    min-height: 27px;
+  }
+  & #bi-list {
+    max-height: 144px;
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  & #bi-list > div {
+    display: flex;
+    gap: 8px;
+    padding: 6px 2px;
+    border-bottom: 1px solid #333846;
+  }
+  & #bi-list span {
+    flex: 1;
+    min-width: 0;
+  }
+  & #bi-list small {
+    min-width: 42px;
+    text-transform: capitalize;
+  }
+  & #bi-warnings summary {
+    cursor: pointer;
+    color: #c8afea;
+    font-size: 12px;
+  }
+  & #bi-warnings p {
+    margin-top: 6px;
+  }
+  & .bi-foot {
+    padding-top: 12px;
+    border-top: 1px solid var(--bi-line);
+    gap: 8px;
+  }
+  & .bi-foot p {
+    flex: 1 1 310px;
+    max-width: 68ch;
+    margin-right: auto;
+  }
+  @media (max-width: 760px) {
+    padding: 12px;
+    & .bi-cols {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+    }
+    & .bi-info {
+      padding: 0;
+    }
+    & #bi-canvas {
+      height: clamp(264px, 43vh, 390px);
+    }
+    & .bi-measure {
+      padding: 7px 0;
+    }
+    & .bi-top select {
+      order: 3;
+      flex: 1 1 100%;
+    }
+    & .bi-top {
+      justify-content: space-between;
+    }
+  }
+  @media (max-width: 480px) {
+    & .bi-pose {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & .bi-actions {
+      margin-top: 8px;
+      flex-direction: row;
+      grid-column: 1;
+      grid-row: 4;
+    }
+  }
+}
+#mi-gear {
+  display: flex;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+#mi-gear label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+#mi-gear button {
+  color: #d4b8ff;
+  font-size: 12px;
+}

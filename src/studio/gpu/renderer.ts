@@ -1,3 +1,4 @@
+import { BodyStage } from './bodyStage';
 import type { Frame } from '../engine';
 import { clamp, type Show, type Fixture } from '../model';
 import { isLamp, axes, lens } from '../heads';
@@ -121,6 +122,7 @@ export class Renderer {
   private post: Pass;
   private finish: Pass;
   private emitters: Emitters;
+  private bodies: BodyStage;
   private sheets?: Sheets;
   private fx?: FxRenderer;
   private mesh: WebGLVertexArrayObject;
@@ -136,7 +138,8 @@ export class Renderer {
   private sceneryKey = '';
   private scenerySet?: Show['set'];
   private dirty = true;
-  details = 'WebGL 2';
+  private description = 'WebGL 2';
+  get details(){return this.description+(this.bodies.count?' · '+this.bodies.count+' modeled fixtures':'');}
   constructor(readonly gl: GL) {
     this.float = !!(
       gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
@@ -146,6 +149,7 @@ export class Renderer {
       gl.getParameter(gl.MAX_TEXTURE_SIZE),
       gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
     );
+    this.bodies = new BodyStage(gl);
     this.venue = new Pass(gl, 'Venue', venueVS, venueFS);
     this.fixtures = new Pass(gl, 'Emitters', emitVertex, emitFragment);
     this.beams = [new BeamBatch(gl)];
@@ -171,8 +175,9 @@ export class Renderer {
   ) {
     this.lamps = fixtures.filter(isLamp);
     for (const batch of this.beams) batch.prepare(this.lamps.length);
-    this.emitters.prepare(fixtures, coords, matrixPixels);
-    const strips = new SheetPlan(fixtures, coords);
+    const ordinary=this.bodies.prepare(fixtures);
+    this.emitters.prepare(ordinary, coords, matrixPixels);
+    const strips = new SheetPlan(ordinary, coords);
     if (!strips.rows.length) {
       this.sheets?.destroy();
       this.sheets = undefined;
@@ -211,24 +216,29 @@ export class Renderer {
       const data = batch.data;
       let j = batch.used;
       if (!lampRGB(b, data, j + 8)) continue;
-      const envelope = beamEnvelope(aim, f.accessory?.angle ?? aim.zoom ?? lens(f));
+      const aperture=this.bodies.optics.get(f.id);
+      const envelope = beamEnvelope(aim, f.accessory?.angle ?? aim.zoom ?? aperture?.angle ?? lens(f));
       if (!envelope.iris) continue;
-      const { ray, right, up } = axes(f, aim);
+      const { ray, right, up } = aperture ?? axes(f, aim);
       const a = aim.rotation ?? 0,
         c = Math.cos(a),
         s = Math.sin(a);
       const tangent = envelope.tangent;
       const size = headScale(f, W, H);
       const height = Math.min(f.y * H, H - size * (f.group === 'floor' ? 0.387 : 0.275));
-      const radius = 0.116 * size * envelope.iris;
+      const radius = Math.max(.001,aperture?.radius??.116*size) * envelope.iris;
+      const x0=aperture?.origin[0]??f.x*W+ray.x*size*.235;
+      const y0=aperture?.origin[1]??height+ray.y*size*.235;
+      const z0=aperture?.origin[2]??f.depth*D+ray.depth*size*.235;
       // Keep the last visible fringe, including haze in the pit below the
       // deck. Pixels beyond the bottom of the venue cannot catch a beam.
       const lowerBound = ray.y - tangent * Math.sqrt(Math.max(0, 1 - ray.y * ray.y));
-      const groundLimit = lowerBound > 0 ? (H * 1.21 - height + radius) / lowerBound : Infinity;
-      const distance = Math.min(hazeRange(show.venue, f.depth * D, ray.depth, tangent), groundLimit);
-      data[j++] = f.x * W + ray.x * size * 0.235;
-      data[j++] = height + ray.y * size * 0.235;
-      data[j++] = f.depth * D + ray.depth * size * 0.235;
+      const groundLimit = lowerBound > 0 ? (H * 1.21 - y0 + radius) / lowerBound : Infinity;
+      const distance = Math.min(hazeRange(show.venue, z0, ray.depth, tangent), groundLimit);
+      if(distance<=0)continue;
+      data[j++] = x0;
+      data[j++] = y0;
+      data[j++] = z0;
       data[j++] = radius;
       data[j++] = ray.x;
       data[j++] = ray.y;
@@ -242,8 +252,8 @@ export class Renderer {
       data[j++] = c * right.y + s * up.y;
       data[j++] = c * right.depth + s * up.depth;
       data[j++] = pattern[aim.gobo ?? 'open'];
-      const deck = ray.y > 0 ? ((1 - f.y) * H) / ray.y : Infinity;
-      const rear = ray.depth > 0 ? ((1 - f.depth) * D) / ray.depth : Infinity;
+      const deck = ray.y > 0 ? (H-y0) / ray.y : Infinity;
+      const rear = ray.depth > 0 ? (D-z0) / ray.depth : Infinity;
       data[j++] =
         aim.focusDistance === undefined
           ? 0
@@ -307,7 +317,7 @@ export class Renderer {
         gl.canvas.height = display.h;
       }
       this.surfaces = new Surfaces(gl, w, h, lw, lh, this.float);
-      this.details = `WebGL 2 · ${t.label} · ${w}×${h} · rays ${lw}×${lh} · ${this.surfaces.scale === 1 ? 'HDR' : 'LDR'}`;
+      this.description = `WebGL 2 · ${t.label} · ${w}×${h} · rays ${lw}×${lh} · ${this.surfaces.scale === 1 ? 'HDR' : 'LDR'}`;
     }
     const targets = this.surfaces!;
     // Drive suspended particles from the same clock as the FX clips, so
@@ -322,6 +332,7 @@ export class Renderer {
       this.scenerySet = show.set;
     }
     const c = cameraFor(v, pose, w, h);
+    this.bodies.update(show,frame,black);
     this.populate(show, frame, black);
     let r = 0,
       g = 0,
@@ -392,6 +403,7 @@ export class Renderer {
       this.audience ??= new Spectators(gl);
       this.audience.render(c,v,w,h,this.noise,pose.house.crowd === 'standing');
     }
+    this.bodies.draw(c,show,w,h);
     this.fixtures.use().camera(c, v, w, h);
     this.emitters.draw(show, frame, this.fixtures.program, black);
     if (!black && surface) surface(gl, c, w, h);
@@ -505,6 +517,7 @@ export class Renderer {
   }
   destroy() {
     const gl = this.gl;
+    this.bodies.destroy();
     this.emitters.destroy();
     this.audience?.destroy();
     this.fx?.destroy();

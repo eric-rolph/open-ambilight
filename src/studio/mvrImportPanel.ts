@@ -1,6 +1,8 @@
 import { dialog, download, esc, icon, open } from './ui';
 import { cadFields, defaultCad, type CadField, type CadChange } from './mvrCad';
 import { openMvrCompare } from './mvrComparePanel';
+import { inspectBodies } from './bodyInspector';
+import { readyBody, bindBodies } from './bodyLibrary';
 import { drawMvr } from './mvrDrawing';
 import { mvrDraft, sceneGroups, type MvrMode } from './mvrDraft';
 import type { MvrStudy } from './mvrScene';
@@ -38,7 +40,11 @@ function positionRows(before: Show, next: Show) {
     .join('');
 }
 
-export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: MvrMode) => void) {
+export function openMvrImport(
+  file: File,
+  show: Show,
+  apply: (next: Show, mode: MvrMode, bind?: () => void) => void,
+) {
   open(
     'Review MVR',
     `<div id="mi-body"><p role="status">Reading ${esc(file.name)} and checking its fixture modes and 3D models…</p></div>`,
@@ -75,7 +81,12 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
     let mode: MvrMode = rig?.cadMatch ? 'cad' : rig ? (hasSet ? 'both' : 'rig') : 'set';
     let camera: 'iso' | 'plan' | 'front' = 'iso';
     const geometryFile = hasSet && study.geometryOnly;
+    const models = study.equipment?.profiles ?? [];
+    const ready = rig
+      ? models.reduce((n, l) => n + l.rows.filter((i) => readyBody(rig.fixtures[i], l.body)).length, 0)
+      : 0;
     const notes = [
+      ...(study.equipment?.warnings ?? []),
       ...(geometryFile ? [] : study.fixtureErrors.map((n) => 'Fixture import unavailable · ' + n)),
       ...study.sceneryErrors.map((n) => 'Scenery · ' + n),
       ...(rig?.warnings ?? []),
@@ -135,6 +146,12 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
         <div id="mi-fixtures" hidden></div>
       </div>
     </div>
+    ${
+      models.length
+        ? `<div id="mi-gear"><button id="mi-inspect" class="box">${icon('Box', 14)} Inspect ${models.length} fixture models</button>
+    <label id="mi-detail" ${!ready ? 'hidden' : ''}><input id="mi-use" type="checkbox" checked> Use source models on stage · ${ready} eligible <small>This session</small></label></div>`
+        : ''
+    }
     <div id="mi-summary" role="status"></div>
     <p class="mi-alert" id="mi-targets" hidden></p>
     <p class="mi-alert" ${study.sceneryErrors.length ? '' : 'hidden'}>Some scenery could not be read. Check the report for omissions.</p>
@@ -153,6 +170,15 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
       <button type="button" id="mi-compare">Compare MVR</button>
       <button type="button" data-act="close">Cancel</button>
       <button type="button" id="mi-apply" class="primary" disabled>Import selection</button></footer>`;
+    if (models.length)
+      button('inspect').onclick = () =>
+        inspectBodies(
+          models,
+          Math.max(
+            0,
+            models.findIndex((l) => !!l.body.tilt),
+          ),
+        );
     if (notes.length)
       button('notes').onclick = () => download('MVR import notes.txt', notes.join('\r\n'), 'text/plain');
     button('compare').onclick = () => {
@@ -250,6 +276,7 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
     function refresh() {
       const geometry = mode === 'both' || mode === 'set';
       el('cad').hidden = mode !== 'cad';
+      if (models.length) el('detail').hidden = !ready || (mode !== 'both' && mode !== 'rig');
       target.textContent = mode === 'cad' ? 'Apply revision' : 'Import selection';
       el('select').hidden = !geometry;
       el('fixtures').hidden = geometry;
@@ -392,7 +419,18 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
     target.onclick = () => {
       if (!draft || target.disabled) return;
       try {
-        apply(draft.next, mode);
+        apply(
+          draft.next,
+          mode,
+          mode === 'rig' || mode === 'both'
+            ? () => {
+                bindBodies(
+                  draft!.next.fixtures,
+                  models.length && el<HTMLInputElement>('use').checked ? models : [],
+                );
+              }
+            : undefined,
+        );
         dialog.close();
       } catch (error) {
         el('summary').className = 'mi-alert';

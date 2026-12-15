@@ -11,6 +11,8 @@ import {
 import { plotProfiles, exportPortablePlot } from './portablePlot';
 import { exportSvgPlot } from './svgPlot';
 import { saveUsitt } from './usittExchange';
+import { inspectBodies } from './bodyInspector';
+import { bodyInventory } from './bodyLibrary';
 import { exportReaper } from './reaperExchange';
 import { newQlc } from './qlcExchange';
 import { productionZip } from './bundle';
@@ -41,7 +43,7 @@ export function openFileExchange(
   s: Show,
   apply: (next: Show, whole?: 'reference' | 'stack') => void,
   next: OpenNext,
-  initial?: File | 'video',
+  initial?: File | 'video' | 'bodies',
 ) {
   const patch = buildPatch(s.fixtures);
   open(
@@ -108,14 +110,16 @@ export function openFileExchange(
             btn('compareMvr', 'Grid3x3', 'Compare', 'Compare a returned plot with Studio', 'box') +
             btn('reviseMvr', 'FileText', 'Update original', 'Update original MVR', 'box'),
         ) +
-        `<div class="fe-plot"><div class="fe-heading"><div><strong>New MVR with GDTF profiles</strong><small id="fe-summary"></small></div>${choice('mvr', 'Download', 'Save MVR', true)}</div>
+        `<div class="fe-plot"><div class="fe-heading"><div><strong>New MVR with GDTF profiles</strong><small id="fe-summary"></small></div><div class="fe-actions">${choice('inspect', 'Box', 'Inspect models')}${choice('mvr', 'Download', 'Save MVR', true)}</div></div>
     <div id="fe-profiles"></div>
     ${s.set?.length ? `<label><input type="checkbox" id="fe-scenery" checked> Include ${s.set.length} scenic objects as separate GLB meshes</label>` : ''}
     <p id="fe-limit"></p></div>` +
         group(
           'Fixture library',
           'Open GDTF or Open Fixture Library JSON and ZIP. Download an individual planning profile above.',
-          btn('profiles', 'Settings2', 'Profiles', 'Fixture profiles', 'box'),
+          choice('gdtf-view', 'Box', 'Inspect GDTF') +
+            btn('profiles', 'Settings2', 'Profiles', 'Fixture profiles', 'box') +
+            '<input type="file" accept=".gdtf" id="fe-bodyfile" hidden>',
         ) +
         group(
           'Studio patch',
@@ -123,6 +127,20 @@ export function openFileExchange(
           btn('importCsv', 'Upload', 'Open CSV', 'Import patch CSV', 'box') +
             btn('exportCsv', 'Download', 'Save CSV', 'Export patch CSV', 'box'),
         );
+      const upload = get<HTMLInputElement>('bodyfile');
+      on('gdtf-view', () => upload.click());
+      upload.onchange = () => {
+        const f = upload.files?.[0];
+        if (f) {
+          inspectBodies(f);
+          upload.value = '';
+        }
+      };
+      const attached = bodyInventory(s.fixtures);
+      if (attached.length) {
+        get('gdtf-view').insertAdjacentHTML('beforebegin', choice('attached', 'Box', 'Source models'));
+        on('attached', () => inspectBodies(attached));
+      }
       try {
         const { profiles, slots } = plotProfiles(s.fixtures);
         const reserved = profiles.reduce((n, p) => n + p.reserved * p.count, 0);
@@ -132,6 +150,17 @@ export function openFileExchange(
         get('profiles').innerHTML =
           `<div class="fe-grid"><table><thead><tr><th>Qty</th><th>Planning profile</th><th>Slots</th><th title="Fully reserved slots per unit">Reserved</th><th>GDTF</th></tr></thead><tbody>${profiles.map((p, i) => `<tr><td>${p.count}</td><td>${esc(p.title)}</td><td>${p.slots}</td><td>${p.reserved}</td><td><button type="button" id="fe-p${i}" aria-label="Download ${esc(p.title)} GDTF" title="Download GDTF">${icon('Download', 15)}</button></td></tr>`).join('')}</tbody></table></div>`;
         profiles.forEach((p, i) => on('p' + i, () => save(p.file, p.bytes, 'application/zip')));
+        on('inspect', () =>
+          inspectBodies(
+            profiles.map((p) => ({
+              title: p.title,
+              source: 'Studio planning model · ' + p.file,
+              mode: p.mode,
+              count: p.count,
+              file: new File([new Uint8Array(p.bytes)], p.file),
+            })),
+          ),
+        );
         get('limit').textContent =
           (reserved ? reserved.toLocaleString('en-US') + ' slots fully reserved. ' : '') +
           (partial ? partial.toLocaleString('en-US') + ' more have unmapped ranges. ' : '') +
@@ -141,6 +170,7 @@ export function openFileExchange(
         get('limit').textContent = message(e);
         get('limit').classList.add('fe-error');
         get<HTMLButtonElement>('mvr').disabled = true;
+        get<HTMLButtonElement>('inspect').disabled = true;
       }
     } else if (tab === 1) {
       body.innerHTML =
@@ -251,8 +281,9 @@ export function openFileExchange(
         ) +
         group(
           'REAPER · RPP',
-          'Exchange cue starts with project markers or build a marker project for the audio team. ' + guide('reaper-exchange','Marker rules'),
-          choice('rpp','FolderOpen','Open RPP')+choice('rpp-save','Download','Save RPP'),
+          'Exchange cue starts with project markers or build a marker project for the audio team. ' +
+            guide('reaper-exchange', 'Marker rules'),
+          choice('rpp', 'FolderOpen', 'Open RPP') + choice('rpp-save', 'Download', 'Save RPP'),
         ) +
         group(
           'xLights · XSQ',
@@ -278,8 +309,10 @@ export function openFileExchange(
           guide('signals', 'Signal routes'),
         );
       on('maxpat', () => pick('.maxpat'));
-      on('rpp',()=>pick('.rpp'));
-      on('rpp-save',()=>save(s.name+' - Cue markers.rpp',new Uint8Array(exportReaper(s)),'application/octet-stream'));
+      on('rpp', () => pick('.rpp'));
+      on('rpp-save', () =>
+        save(s.name + ' - Cue markers.rpp', new Uint8Array(exportReaper(s)), 'application/octet-stream'),
+      );
       on('als', () => pick('.als'));
       on('xsq', () => pick('.xsq'));
     }
@@ -478,7 +511,10 @@ export function openFileExchange(
     if (fs?.length === 1) void read(fs[0]);
     else notify('Drop one file at a time.', true);
   };
-  if (initial === 'video') openPlanner();
+  if (initial === 'bodies') {
+    render(0);
+    get('inspect').click();
+  } else if (initial === 'video') openPlanner();
   else if (initial) void read(initial);
   else render(0);
 }

@@ -1,6 +1,7 @@
 import { matchesCadRig, type CadRig } from './mvrCad';
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
 import { MvrImportError, readMvrDocument, readScene, stableUuid } from './mvr';
+import { equipmentCatalog, type BodyList } from './equipmentCatalog';
 import { readModels } from './mvrArchive';
 import { mvrObjects, type MvrObject } from './mvrObjects';
 import { glbMesh, placeMesh, type MvrMesh } from './mvrMesh';
@@ -23,6 +24,7 @@ export type ObjectStudy = {
 };
 export type MvrStudy = {
   geometryOnly?: boolean;
+  equipment?: BodyList;
   rig?: Rig;
   fixtureErrors: string[];
   sceneryErrors: string[];
@@ -215,6 +217,11 @@ export async function inspectMvr(bytes: Uint8Array, fallback: Venue, current?: C
     data.origin = d.venue;
     data.floor = d.floor;
     root = d.root;
+    try {
+      data.equipment = equipmentCatalog(bytes, d);
+    } catch (e) {
+      data.rig.warnings.push('Fixture geometry unavailable · ' + message(e));
+    }
   } catch (e) {
     // Scenery can be used in an existing project even if the file contains no
     // patch or a camera personality. Never downgrade to generic lighting.

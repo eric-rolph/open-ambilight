@@ -1,3 +1,4 @@
+import { clearBodies } from './bodyLibrary';
 import { serializeTourShow } from './tourShow';
 import { checkMeasuredMode, motorTargets, rateKeys, setMotorRates, type MotorRates } from './fixtureRates';
 import { openReferenceStudio } from './referencePanel';
@@ -790,6 +791,7 @@ function commit(redraw = true, rig = false) {
 function replace(next: Show, player?: Awaited<ReturnType<typeof import('./playerPackage').unpackPlayer>>) {
   notLive();
   s = history.show = validateShow(next);
+  clearBodies();
   resetScene();
   mvrSource = undefined;
   if (player) audio.usePlayerTrack(player.plan, player.bins);
@@ -809,6 +811,7 @@ function replace(next: Show, player?: Awaited<ReturnType<typeof import('./player
 function replaceRig(list: Fixture[], venue: Venue = s.venue) {
   notLive();
   s = history.show = mergeRig(s, list, venue);
+  clearBodies();
   mvrSource = undefined;
   resetScene();
   mode = 'patch';
@@ -1423,9 +1426,10 @@ function load(type: string, accept: string, supplied?: File): void {
         }
         unchanged();
         if (dialog.open) throw Error('Finish the current edit before importing the MVR.');
-        openMvrImport(f, s, (next, action) => {
+        openMvrImport(f, s, (next, action, bind) => {
           unchanged();
           s = history.show = validateShow(next);
+          bind?.();
           resetScene();
           mode = action === 'rig' ? 'patch' : 'design';
           scene.reset();
@@ -1440,7 +1444,7 @@ function load(type: string, accept: string, supplied?: File): void {
   file.onchange = () => read(file.files?.[0]);
   file.click();
 }
-async function exchangeFiles(initial?: File | 'video') {
+async function exchangeFiles(initial?: File | 'video' | 'bodies') {
   const check = () => {
     notLive();
     if (run || auditionPlan || stack || chase || msc || director || calls.recording || playbacks.rehearsing || audio.loading)
@@ -5037,7 +5041,7 @@ if (example || audio.recordingHash) {
 if (options.get('panel') === 'exchange' && !autoBenchmark) {
   audio.pause();
   render();
-  safe(() => options.get('video') === 'plan' ? exchangeFiles('video') : act('exchange'));
+  safe(() => options.get('video') === 'plan' ? exchangeFiles('video') : options.get('view') === 'fixtures' ? exchangeFiles('bodies') : act('exchange'));
 } else if (options.get('panel') === 'signals' && !autoBenchmark) {
   audio.pause();
   render();

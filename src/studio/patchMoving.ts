@@ -1,6 +1,7 @@
 import { strToU8 } from 'fflate';
 import { writeGLB } from './scenicGltf';
 import { zoomRange } from './touring';
+import type { EquipmentBody } from './equipment';
 import type { Personality } from './personalities';
 
 // Original, brand-independent moving symbols. Sections are in millimetres
@@ -28,9 +29,10 @@ function bevel(w: number, d: number, z: number, r: number, x = 0): Ring {
     [a, b - r],
   ].map(([u, v]) => [u + x, v, z]);
 }
-function shell(solids: Solid[]) {
+function shell(solids: Solid[], raw?: number[]) {
   const xyz: number[] = [];
-  const vertex = ([x, y, z]: Point) => xyz.push(x / 1000, z / 1000, -y / 1000);
+  const vertex = ([x, y, z]: Point) =>
+    raw ? raw.push(x / 1000, y / 1000, z / 1000) : xyz.push(x / 1000, z / 1000, -y / 1000);
   for (const rings of solids) {
     const first = rings[0],
       last = rings.at(-1)!;
@@ -56,6 +58,7 @@ function shell(solids: Solid[]) {
       }
     }
   }
+  if (raw) return new Uint8Array(0);
   return new Uint8Array(writeGLB(new Float32Array(xyz)));
 }
 
@@ -107,22 +110,15 @@ function part(name: string, file: string, solids: Solid[], files: Record<string,
   return `<Model Name="${name}" Length="${w / 1000}" Width="${d / 1000}" Height="${h / 1000}" PrimitiveType="Cube" File="${file}" SVGOffsetX="${w / 2}" SVGOffsetY="${d / 2}" SVGFrontOffsetX="${w / 2}" SVGFrontOffsetY="${top}" SVGSideOffsetX="${d / 2}" SVGSideOffsetY="${top}"/>`;
 }
 
-export function movingModel(p: Personality) {
-  const wash = p.channels.some((c) => c.role === 'white');
-  const files: Record<string, Uint8Array> = {};
+function design(wash: boolean) {
   const pan = 108,
     tilt = wash ? 282 : 372,
     lens = wash ? 112 : 265,
     radius = wash ? 146 : 105;
-  const base = part(
-    'BaseBody',
-    'base',
-    [
-      [bevel(430, 250, 0, 26), bevel(430, 250, -70, 26), bevel(382, 218, -92, 26)],
-      [round(97, -92), round(97, -pan)],
-    ],
-    files,
-  );
+  const base: Solid[] = [
+    [bevel(430, 250, 0, 26), bevel(430, 250, -70, 26), bevel(382, 218, -92, 26)],
+    [round(97, -92), round(97, -pan)],
+  ];
   const fork: Solid[] = [[bevel(425, 142, 0, 24), bevel(425, 142, -52, 24)]];
   for (const sign of [-1, 1]) {
     const x = sign * 194;
@@ -130,7 +126,7 @@ export function movingModel(p: Personality) {
     // Bearing along +X. The permutation (X,Y,Z) → (Z,X,Y) preserves winding.
     fork.push([round(57, 33), round(57, -33)].map((r) => r.map(([u, v, w]) => [x + w, u, v - tilt])));
   }
-  const yoke = part('YokeBody', 'yoke', fork, files);
+
   const barrel = wash
     ? [round(108, 116), round(151, 74), round(161, 0), round(161, -lens)]
     : [
@@ -141,6 +137,57 @@ export function movingModel(p: Personality) {
         round(125, -223),
         round(125, -lens),
       ];
+  return { pan, tilt, lens, radius, base, fork, barrel };
+}
+
+const stock = new Map<boolean, EquipmentBody>();
+/** Render the same original solids that travel in the plot. No ZIP parsing on startup. */
+export function stockBody(wash: boolean) {
+  let model = stock.get(wash);
+  if (model) return model;
+  const { pan, tilt, lens, radius, base, fork, barrel } = design(wash);
+  const parts: EquipmentBody['parts'] = [];
+  function append(name: string, joint: 'pan' | 'tilt' | 'fixed', solids: Solid[], shift: number) {
+    const vertices: number[] = [];
+    shell(solids, vertices);
+    for (let i = 2; i < vertices.length; i += 3) vertices[i] -= shift / 1000;
+    parts.push({
+      name,
+      joint,
+      source: 'primitive',
+      vertices,
+      indices: Array.from({ length: vertices.length / 3 }, (_, i) => i),
+    });
+  }
+  append('Base', 'fixed', base, 0);
+  append('Yoke', 'pan', fork, pan);
+  append('Head', 'tilt', [barrel], pan + tilt);
+  model = {
+    name: wash ? 'Wash' : 'Profile',
+    mode: 'Planning',
+    parts,
+    warnings: [],
+    pan: { origin: [0, 0, -pan / 1000], axis: [0, 0, 1] },
+    tilt: { origin: [0, 0, -(pan + tilt) / 1000], axis: [1, 0, 0] },
+    beams: [
+      {
+        name: 'Lens',
+        joint: 'tilt',
+        origin: [0, 0, -(pan + tilt + lens + 1) / 1000],
+        direction: [0, 0, -1],
+        radius: radius / 1000,
+      },
+    ],
+  };
+  stock.set(wash, model);
+  return model;
+}
+export function movingModel(p: Personality) {
+  const wash = p.channels.some((c) => c.role === 'white');
+  const files: Record<string, Uint8Array> = {};
+  const { pan, tilt, lens, radius, base: plate, fork, barrel } = design(wash);
+  const base = part('BaseBody', 'base', plate, files);
+  const yoke = part('YokeBody', 'yoke', fork, files);
   const head = part('HeadBody', wash ? 'wash' : 'profile', [barrel], files);
   const aperture = `<Model Name="Aperture" Length="${radius / 500}" Width="${radius / 500}" Height="0.002" PrimitiveType="Cylinder"/>`;
   const offset = (depth: number) => `{1,0,0,0}{0,1,0,0}{0,0,1,${-depth / 1000}}{0,0,0,1}`;
