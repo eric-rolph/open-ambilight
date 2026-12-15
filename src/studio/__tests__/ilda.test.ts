@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readIld, writeIld, ildByteLimit } from '../ilda';
+import { readIld, readIldSequence, writeIldRange, visitIldFrame, writeIld, ildByteLimit } from '../ilda';
 import { projectionLimits } from '../projection';
 
 function section(format: number, count: number, projector: number, raw: number[]) {
@@ -20,6 +20,48 @@ const three = [
 ];
 
 describe('ILDA artwork exchange', () => {
+  it('cuts a multi-projector sequence with depth, active palettes, hidden travel and multiple colors', () => {
+    const palette = section(2, 2, 1, [255, 0, 0, 0, 255, 0]);
+    const second = section(2, 2, 1, [0, 0, 255, 1, 2, 3]);
+    const frame = section(
+      0,
+      3,
+      1,
+      [0, 5, 0, 6, 0, 7, 64, 0, 0, 8, 0, 9, 0, 10, 0, 1, 0, 11, 0, 12, 0, 13, 128, 0],
+    );
+    const other = section(5, 1, 2, [0, 0, 0, 0, 192, 3, 2, 1]);
+    const data = file(palette, frame, other, frame, second, frame);
+    const seq = readIldSequence(data);
+    const out = writeIldRange(seq, 1, 3);
+    const cut = readIldSequence(out);
+    expect(cut.frames.map((f) => f.projector)).toEqual([2, 1, 1]);
+    expect(cut.frames.map((f) => f.section[27])).toEqual([0, 1, 2]);
+    expect(cut.frames.map((f) => f.section[29])).toEqual([3, 3, 3]);
+    expect(cut.frames[1].section.slice(32)).toEqual(seq.frames[0].section.slice(32));
+    const points: unknown[] = [];
+    visitIldFrame(cut.frames[1], 'XZ', (...p) => points.push(p));
+    expect(points).toEqual([
+      [5, 7, null],
+      [8, 10, '#00ff00'],
+      [11, 13, '#ff0000'],
+    ]);
+    expect(cut.frames[2].strokes[0].color).toBe('#010203');
+    expect(seq.frames[2].section[27]).toBe(0);
+    expect(() => writeIldRange(seq, 1, 0)).toThrow();
+    expect(() => writeIldRange(seq, 0, 4)).toThrow();
+    expect(() => visitIldFrame(cut.frames[0], 'XZ', () => {})).toThrow();
+    expect(readIldSequence(writeIldRange(seq, 1, 1)).frames[0].strokes).toHaveLength(0);
+  });
+  it('distinguishes legacy zero sector padding, inference and corruption', () => {
+    const frame = section(1, 2, 0, [0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 128, 1]);
+    const pad = Array(128).fill(0);
+    const seq = readIldSequence(new Uint8Array([...frame, ...pad, ...end, ...pad]).buffer);
+    expect(seq.padding).toBe(true);
+    expect(seq.inferredEnd).toBe(false);
+    expect(readIldSequence(new Uint8Array([...frame, ...pad]).buffer).inferredEnd).toBe(true);
+    expect(() => readIldSequence(file(frame, pad, [1]))).toThrow();
+    expect(() => readIldSequence(new Uint8Array([...frame, ...end, ...pad, 1]).buffer)).toThrow();
+  });
   it('writes a single preview frame, big endian coordinates, BGR bytes, blank boundaries and EOF', () => {
     const output = writeIld(three, false, '#129aFe');
     const raw = new Uint8Array(output);

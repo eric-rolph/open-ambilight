@@ -15,6 +15,34 @@ dialog.projection-panel {
   & #pj [hidden] {
     display: none;
   }
+  & #pj-sketch, & #pj-source {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+  }
+  & #pj-source canvas {
+    display: block;
+    width: min(100%, 49dvh);
+    justify-self: center;
+    border-radius: 6px;
+    background: repeating-linear-gradient(90deg, #313b4f55 0 1px, transparent 1px 10%),
+      repeating-linear-gradient(#313b4f55 0 1px, transparent 1px 10%), #090c15;
+    border: 1px solid #34394c;
+  }
+  & #pj #pj-source select { width: auto; }
+  & #pj #pj-scrub {
+    flex: 1;
+    min-width: 70px;
+    appearance: auto;
+    accent-color: #74e6d2;
+    background: transparent;
+  }
+  & #pj-counter { min-width: 7em; text-align: right; color: #74e6d2; }
+  & #pj-ildpreview {display: flex; align-items: center; gap: 12px;}
+  & #pj-ildpreview svg {flex: none; width: 78px; height: 78px; border-radius: 5px; background: #090c15;}
+  & #pj small {color: #a9b5ce; line-height: 1.5;}
+  & #pj hr {border: 0; border-top: 1px solid #393e4f; width: 100%; margin: 3px 0;}
+  & #pj .pj-caution {color: #ffd6a7;}
   & .pj-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 320px;

@@ -18,6 +18,15 @@ export interface IldFrame {
   unknownColors: boolean;
   strokes: IldStroke[];
   isolated: number;
+  /** Original IDTF records, independent of the reduced stage outline. */
+  section: Uint8Array;
+  palette?: { section: Uint8Array; colors: string[] };
+}
+export interface IldSequence {
+  source: ArrayBuffer;
+  frames: IldFrame[];
+  padding: boolean;
+  inferredEnd: boolean;
 }
 
 function same(a: Dot, b: Dot) {
@@ -65,15 +74,37 @@ function rgb(red: number, green: number, blue: number) {
   return '#' + ((red << 16) | (green << 8) | blue).toString(16).padStart(6, '0');
 }
 
-export function readIld(buffer: ArrayBuffer): IldFrame[] {
+export function readIld(buffer: ArrayBuffer) {
+  const { frames } = readIldSequence(buffer);
+  if (!frames.some((f) => f.strokes.length))
+    throw Error('No continuous visible stroke with at least two XY positions.');
+  return frames;
+}
+
+export function readIldSequence(buffer: ArrayBuffer): IldSequence {
   if (buffer.byteLength > ildByteLimit) throw Error('Select an ILDA file up to 4 MB.');
   const bytes = new DataView(buffer);
   const frames: IldFrame[] = [];
-  const palettes = new Map<number, string[]>();
+  const palettes = new Map<number, NonNullable<IldFrame['palette']>>();
+  let padding = false;
+  const complete = (inferredEnd = false) => {
+    if (!frames.length) throw Error('No ILDA image frames.');
+    return { source: buffer, frames, padding, inferredEnd };
+  };
   let offset = 0,
     records = 0,
     strokes = 0;
   while (offset + 32 <= bytes.byteLength) {
+    // Some early sector-oriented writers pad before and after EOF. Never
+    // scan past unknown nonzero data or infer missing point/color bytes.
+    if (frames.length && !bytes.getUint8(offset)) {
+      padding = true;
+      while (offset < bytes.byteLength && !bytes.getUint8(offset)) offset++;
+      if (offset === bytes.byteLength) return complete(true);
+      if (offset + 32 > bytes.byteLength) throw Error('Truncated ILDA header.');
+    }
+    if (bytes.getUint32(offset) === 0x4c415a52)
+      throw Error('This file uses LAZR. Export ILDA IDTF in the source application.');
     if (bytes.getUint32(offset) !== 0x494c4441) throw Error('Missing ILDA file header.');
     const format = bytes.getUint8(offset + 7),
       size = sizes[format];
@@ -86,20 +117,24 @@ export function readIld(buffer: ArrayBuffer): IldFrame[] {
       .trim();
     offset += 32;
     if (!count && format !== 2) {
-      if (offset !== bytes.byteLength) throw Error('Unexpected data after the ILDA end marker.');
-      if (!strokes) throw Error('No continuous visible stroke with at least two XY positions.');
-      return frames;
+      if (offset !== bytes.byteLength) {
+        if (new Uint8Array(buffer, offset).some(Boolean))
+          throw Error('Unexpected data after the ILDA end marker.');
+        padding = true;
+      }
+      return complete();
     }
     records += count;
     if (records > 250_000 || frames.length >= 4096)
       throw Error('Choose a shorter sequence of up to 250,000 records and 4,096 frames.');
     if (offset + size * count > bytes.byteLength) throw Error('Truncated ILDA section.');
+    const section = new Uint8Array(buffer, offset - 32, 32 + size * count);
     if (format === 2) {
       if (count < 2 || count > 256) throw Error('Expected 2 to 256 ILDA palette entries.');
       const palette = [];
       for (let i = 0; i < count; i++, offset += size)
         palette.push(rgb(bytes.getUint8(offset), bytes.getUint8(offset + 1), bytes.getUint8(offset + 2)));
-      palettes.set(projector, palette);
+      palettes.set(projector, { section, colors: palette });
       continue;
     }
     const frame: IldFrame = {
@@ -110,13 +145,15 @@ export function readIld(buffer: ArrayBuffer): IldFrame[] {
       strokes: [],
       unknownColors: false,
       isolated: 0,
+      section,
+      palette: format < 2 ? palettes.get(projector) : undefined,
     };
-    const palette = palettes.get(projector);
+    const palette = frame.palette?.colors;
     let path: Dot[] = [],
       color: string | undefined;
     function finish() {
       if (path.length >= 2) {
-        if (++strokes > 8192 || frame.strokes.length >= 1024)
+        if (++strokes > 65536 || frame.strokes.length >= 4096)
           throw Error('Too many ILDA strokes. Split the artwork into smaller files.');
         const closed = path.length > 2 && same(path[0], path.at(-1)!);
         frame.strokes.push({
@@ -158,6 +195,72 @@ export function readIld(buffer: ArrayBuffer): IldFrame[] {
     frames.push(frame);
   }
   throw Error('ILDA file has no complete end marker.');
+}
+
+// Extract a contiguous sequence without a lossy trip through the XY editor.
+// A palette can be defined well before the first retained frame, independently
+// for each projector. Preserve the complete indexed record, including Z.
+export function writeIldRange(sequence: IldSequence, start: number, end: number) {
+  if (
+    !Number.isInteger(start) ||
+    !Number.isInteger(end) ||
+    start < 0 ||
+    end < start ||
+    end >= sequence.frames.length
+  )
+    throw Error('Choose a valid first and last frame.');
+  const emitted = new Map<number, Uint8Array>();
+  const sections: Uint8Array[] = [];
+  let length = 32;
+  for (let i = start; i <= end; i++) {
+    const f = sequence.frames[i];
+    const palette = f.palette?.section;
+    if (palette && emitted.get(f.projector) !== palette) {
+      emitted.set(f.projector, palette);
+      sections.push(palette);
+      length += palette.byteLength;
+    }
+    const block = f.section.slice();
+    const header = new DataView(block.buffer);
+    header.setUint16(26, i - start);
+    header.setUint16(28, end - start + 1);
+    sections.push(block);
+    length += block.byteLength;
+  }
+  if (length > ildByteLimit) throw Error('Choose a shorter frame range.');
+  const output = new Uint8Array(length);
+  let offset = 0;
+  for (const part of sections) {
+    output.set(part, offset);
+    offset += part.byteLength;
+  }
+  output.set([73, 76, 68, 65, 0, 0, 0, sequence.frames[end].format], offset);
+  return output.buffer;
+}
+
+export type IldPlane = 'XY' | 'XZ' | 'YZ';
+export function visitIldFrame(
+  frame: IldFrame,
+  plane: IldPlane,
+  point: (x: number, y: number, color: string | null) => void,
+) {
+  const data = new DataView(frame.section.buffer, frame.section.byteOffset, frame.section.byteLength);
+  const hasDepth = frame.flattened;
+  if (!hasDepth && plane !== 'XY') throw Error('Depth view requires a 3D frame.');
+  for (let i = 32; i < data.byteLength; i += sizes[frame.format]) {
+    const flag = i + (hasDepth ? 6 : 4);
+    const color =
+      data.getUint8(flag) & 64
+        ? null
+        : frame.format < 2
+          ? (frame.palette?.colors[data.getUint8(flag + 1)] ?? '#86f6e4')
+          : rgb(data.getUint8(flag + 3), data.getUint8(flag + 2), data.getUint8(flag + 1));
+    point(
+      data.getInt16(i + (plane === 'YZ' ? 2 : 0)),
+      data.getInt16(i + (plane === 'XY' ? 2 : 4)),
+      color === '#000000' ? null : color,
+    );
+  }
 }
 
 export function writeIld(art: Dot[], closed: boolean, color: string): ArrayBuffer {

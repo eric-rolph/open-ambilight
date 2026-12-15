@@ -17,7 +17,8 @@ import {
   type ZoneKind,
 } from './projection';
 import './projectionPanel.css';
-import { ildByteLimit, readIld, writeIld, type IldFrame } from './ilda';
+import { ildByteLimit, readIldSequence, writeIld } from './ilda';
+import { sourceView, mountIldReview } from './ildReview';
 
 const tabs = { projectors: 'Projectors', art: 'Artwork', path: 'Animation', zones: 'Review zones' };
 type Tab = keyof typeof tabs;
@@ -57,69 +58,18 @@ export function openProjection(
     raf = 0;
   const view = () => d[tab];
   const isArt = () => tab === 'art';
-  let ild: IldFrame[] = [],
-    frameIndex = 0,
-    strokeIndex = 0,
-    readId = 0;
-  const selectedStroke = () => ild[frameIndex]?.strokes[strokeIndex];
+  let reader:ReturnType<typeof mountIldReview>|undefined, readId=0;
+  function finishReview(){
+    ++readId;
+    reader?.close();
+    reader=undefined;
+    $('sketch').hidden=false;
+    $('clips').hidden=false;
+  }
   function ildPanel() {
-    const frame = ild[frameIndex],
-      stroke = selectedStroke();
-    const tools =
-      '<div class="pj-tools">' +
-      button('ildopen', 'Open ILDA') +
-      button('ildsave', 'Save ILDA') +
-      '<input type="file" id="pj-ildfile" accept=".ild,.ilda" hidden></div>';
-    if (!frame)
-      return (
-        tools +
-        '<p>Offline schematic only · Save one 2D outline in the first selected clip color. Never use for projector playback.</p>'
-      );
-    const note = [
-      frame.flattened ? '3D flattened to XY' : '2D',
-      stroke && stroke.vertices > stroke.art.length
-        ? 'Reduced from ' + stroke.vertices + ' to ' + stroke.art.length + ' nodes'
-        : '',
-      frame.unknownColors ? 'Palette incomplete or missing' : '',
-      frame.isolated ? frame.isolated + ' isolated points omitted' : '',
-    ]
-      .filter(Boolean)
-      .join(' · ');
-    const points = stroke?.art.map((p) => [fmt(p.x * 96 + 2), fmt(p.y * 96 + 2)].join(',')).join(' ');
-    const shape = stroke && stroke.closed ? 'polygon' : 'polyline';
-    return `<label>ILDA frame<select id="pj-ildframe">${options(
-      ild.map(
-        (f, i) =>
-          i +
-          1 +
-          ' · ' +
-          (f.name || 'Untitled') +
-          ' · P' +
-          f.projector +
-          ' · ' +
-          f.strokes.length +
-          ' strokes',
-      ),
-      frameIndex,
-    )}</select></label>
-      <label>Visible stroke<select id="pj-ildstroke" ${stroke ? '' : 'disabled'}>${
-        stroke
-          ? options(
-              frame.strokes.map(
-                (s, i) => i + 1 + ' · ' + s.vertices + ' nodes · ' + (s.closed ? 'Closed' : 'Open'),
-              ),
-              strokeIndex,
-            )
-          : '<option>No continuous outline</option>'
-      }</select></label>
-      <div id="pj-ildpreview">${
-        stroke
-          ? `<svg role="img" aria-label="Selected stroke" width="100%" height="104" viewBox="0 0 100 100">
-          <rect width="100" height="100" rx="3" fill="#090e1b"/><${shape} fill="none" stroke="${stroke.color || '#86f6e4'}" stroke-width="1.6" points="${points}"/></svg>`
-          : ''
-      }
-        <p>${note}. Preview uses the first color when available. Import keeps timeline colors.</p></div>
-      <div class="pj-tools">${button('ilduse', 'Use stroke', undefined, !stroke) + button('ildcancel', 'Cancel import')}</div>`;
+    return '<div class="pj-tools">' + button('ildopen','Open ILDA') + button('ildsave','Save ILDA') +
+      '<input type="file" id="pj-ildfile" accept=".ild,.ilda" hidden></div>'+
+      '<p>Review original frames or save the draft XY outline in the first selected clip color. Offline exchange only.</p>';
   }
   const overhead = () => plan && !isArt();
   const undoPoint = () => {
@@ -132,11 +82,11 @@ export function openProjection(
  <div class="pj-tools"><span class="pj-badge">Simulation only</span><strong>${fmt(w)} × ${fmt(l)} m stage</strong><span class="pj-spacer"></span>${button('undo', 'Undo draft') + button('import', 'Import') + button('export', 'Review JSON')}<input id="pj-file" type="file" accept=".json,application/json" hidden></div>
  <nav id="pj-tabs"></nav>
  <div class="pj-layout">
- <div class="pj-left"><div class="pj-tools" id="pj-views"></div>
+ <div class="pj-left">${sourceView()}<div id="pj-sketch"><div class="pj-tools" id="pj-views"></div>
  <svg id="pj-draw" role="img" aria-label="Virtual projector and zone plot" viewBox="-24 -24 728 438"></svg>
  <div class="pj-tools">${button('play', 'Play loop')}<input id="pj-time" aria-label="Loop position" type="range" min="0" max="1" step=".001" value="0"><span id="pj-beat"></span></div>
  <div id="pj-legend"></div>
- <div id="pj-risk"></div>
+ <div id="pj-risk"></div></div>
  </div>
  <div class="pj-right">
  <div id="pj-edit"></div>
@@ -154,6 +104,7 @@ export function openProjection(
     $('error').textContent = e instanceof Error ? e.message : String(e);
   }
   function render() {
+    if(reader) finishReview();
     const top = $('clips').querySelector('.pj-list')?.scrollTop ?? 0;
     index = clip(index, 0, Math.max(0, view().length - 1));
     $('tabs').innerHTML = Object.entries(tabs)
@@ -382,7 +333,7 @@ export function openProjection(
   };
   root.onchange = async (e) => {
     const t = e.target as HTMLInputElement;
-    if (t.id === 'pj-time') return;
+    if (t.id === 'pj-time' || reader && t.closest('#pj-source, #pj-edit')) return;
     error('');
     if (t.id === 'pj-ildfile') {
       const f = t.files?.[0];
@@ -392,22 +343,16 @@ export function openProjection(
         if (f.size > ildByteLimit) throw Error('Select an ILDA file up to 4 MB.');
         const data = await f.arrayBuffer();
         if (!root.isConnected || token !== readId || !isArt()) return;
-        ild = readIld(data);
-        frameIndex = ild.findIndex((frame) => frame.strokes.length);
-        strokeIndex = 0;
-        render();
+        const sequence=readIldSequence(data);
+        stop();
+        $('sketch').hidden=true;
+        $('clips').hidden=true;
+        reader=mountIldReview(root,sequence);
       } catch (err) {
         if (root.isConnected && token === readId) error(err);
       }
       t.value = '';
       return;
-    }
-    if (t.id === 'pj-ildframe' || t.id === 'pj-ildstroke') {
-      if (t.id === 'pj-ildframe') {
-        frameIndex = Number(t.value);
-        strokeIndex = 0;
-      } else strokeIndex = Number(t.value);
-      return render();
     }
     if (t.id === 'pj-selected') {
       index = +t.value;
@@ -422,8 +367,7 @@ export function openProjection(
         if (!root.isConnected) return;
         const incoming = parsed?.design ?? parsed;
         validateProjection(incoming);
-        ild = [];
-        ++readId;
+        finishReview();
         undoPoint();
         d = incoming;
         index = 0;
@@ -529,14 +473,14 @@ export function openProjection(
     if (key === 'import') return $('file').click();
     if (key === 'ildopen') return $('ildfile').click();
     if (key === 'ildcancel' || key === 'ilduse') {
-      const stroke = selectedStroke();
+      const stroke = reader?.selected();
       if (key === 'ilduse' && stroke) {
         undoPoint();
         d.art = structuredClone(stroke.art);
         d.closed = stroke.closed;
         index = 0;
       }
-      ild = [];
+      finishReview();
       return render();
     }
     if (key === 'ildsave') {
@@ -556,7 +500,7 @@ export function openProjection(
       );
     if (key === 'apply' || key === 'reset') {
       try {
-        if (ild.length && key === 'apply')
+        if (reader && key === 'apply')
           throw Error('Use a stroke or cancel the ILDA import before applying.');
         if (key === 'apply') {
           validateProjection(d);
@@ -572,8 +516,7 @@ export function openProjection(
     if (key === 'tab' || key === 'review') {
       tab = key === 'review' ? 'zones' : (value as Tab);
       if (!isArt()) {
-        ild = [];
-        ++readId;
+        finishReview();
       }
       index = 0;
       if (tab === 'zones') plan = true;
@@ -601,6 +544,7 @@ export function openProjection(
     'close',
     () => {
       stop();
+      reader?.close();
       root.replaceChildren();
     },
     { once: true },
