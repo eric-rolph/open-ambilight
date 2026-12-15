@@ -3,7 +3,8 @@ import { buildPatch, type PatchRow } from './patch';
 import { isFrameRole } from './gdtfFrame';
 import { holdRoles, type Channel, type Personality } from './personalities';
 import { touringChart, zoomRange } from './touring';
-import { wheelNames } from './goboSlots';
+import { holdChannel } from './patch';
+import { wheelNames, catalogGobo } from './goboSlots';
 import { nativeLanes } from './nativeFrame';
 import { pixelDecoder } from './pixelDecoder';
 
@@ -99,11 +100,15 @@ function describe(row: PatchRow) {
     const { role } = ch;
     const optic = optics.get(slot);
     const wheel = custom.wheels?.get(slot);
-    const state = channelState(ch, !!(optic || wheel));
+    const state = channelState(ch, !!(optic || wheel || custom.drives?.has(slot)));
     if (state === 'held') held++;
     if (state === 'held' || state === 'fixed') fixed++;
     if (state === 'off') off++;
-    if (wheel) controls.add(wheelNames[wheel.key] + ' slots');
+    if (wheel) {
+      controls.add(wheelNames[wheel.key] + ' slots');
+      if (wheel.macros) controls.add('16 prism/gobo macros');
+      if (wheel.drive && wheel.key !== 'indexedGobo') controls.add(wheelNames[wheel.key] + ' index / spin');
+    }
     else if (role === 'goboMotion') controls.add('Gobo index / spin');
     else if (role === 'nativeMotor') controls.add('Native A/B blades + module');
     else if (optic) {
@@ -202,23 +207,23 @@ function customChannels(row: PatchRow) {
   return mode.channels.map((ch, index) => {
     const beam = optics.find(o => o.slot === index);
     const wheel = wheels?.get(index);
-    const rotation = ch.role.startsWith('goboMotion');
+    const rotation = custom.drives?.get(index);
     const motor = ch.role.startsWith('native') && custom.native;
-    const state = channelState(ch, !!(beam || wheel));
+    const state = channelState(ch, !!(beam || wheel || rotation));
     const { name, role, cell, range } = ch;
     const slot = index + 1;
     const chart = options?.[name];
     const byte = ch.value ?? 0;
     return {
       slot, universe: start.universe, channel: start.channel + index,
-      name, role, cell: cell ?? null, state, holdOnLoss: holdRoles.has(role),
+      name, role, cell: cell ?? null, state, holdOnLoss: holdChannel(custom, index),
       coarseSlot: coarse.get(index),
       fineSlot: fineOffsets[index] ? slot + fineOffsets[index] : undefined,
       range,
       ...(motor ? {control: nativeLanes[Math.floor((index - motor.offset) / motor.stride)],
         part: role === 'nativeTrim' ? 'fine' : 'coarse', bits: motor.stride * 8 } : {}),
-      ...(rotation ? { control: 'indexedGobo', selectorSlot: custom.rotatingSelector! + 1,
-        part: index === custom.rotatingSelector! + 1 ? 'coarse' : 'fine', defaultByte: 0 } : {}),
+      ...(rotation ? { control: rotation.key, selectorSlot: rotation.selector + 1, bits: rotation.width * 8,
+        part: index === rotation.selector + 1 ? 'coarse' : 'fine', defaultByte: 0 } : {}),
       ...(state === 'fixed' ? { byte, gate: role === 'shutterOpen' ? 'emitting' : 'live' } : {}),
       ...(state === 'held' ? { byte, label: chart?.[byte] } : {}),
       ...(state === 'off' ? { byte: 0 } : {}),
@@ -226,7 +231,7 @@ function customChannels(row: PatchRow) {
       ...(wheel ? {
         control: wheel.key, defaultByte: byte,
         positions: [...wheel.positions].map(([token, position]) => ({
-          token, byte: position, label: chart?.[position],
+          token, byte: position, label: chart?.[position] ?? catalogGobo(wheel.key, token)?.label,
         })),
       } : {}),
     };

@@ -1,6 +1,7 @@
 import { paintConsole } from './consoleInput';
 import { beamControls } from './beamControl';
-import { holdRoles } from './personalities';
+import { holdChannel } from './patch';
+import { splitWheel, wheelMotion, wheelWord } from './goboSlots';
 import type { Fixture } from './model';
 import { zoomRange } from './touring';
 import type { Frame } from './engine';
@@ -200,10 +201,21 @@ export function rehearseRig(
         aimMismatch ||= error > zoomTolerance;
       }
       if (f.enabled && custom?.wheels && intended) for (const wheel of custom.wheels.values()) {
-        const target = intended[wheel.key];
+        let target = intended[wheel.key];
         if (target === undefined) continue;
+        if (target.endsWith('@index0')) target = splitWheel(target);
+        if (wheel.drive && wheel.key !== 'indexedGobo' && !src.some(Boolean)) {
+          target = target.includes(':macro') ? custom.mode.catalog + ':0' : splitWheel(target);
+        }
         wheelSamples++;
-        if (actual?.[wheel.key] !== target) s.wheelErrors++;
+        const read = actual?.[wheel.key];
+        if (read === target) continue;
+        // Two adjacent percentages may encode the same 8-bit drive value.
+        const a = wheelMotion(target);
+        const b = read && wheelMotion(read);
+        if (wheel.drive === 1 && a && b && read && splitWheel(read) === splitWheel(target)
+            && (wheelWord(a) >> 8) === (wheelWord(b) >> 8)) continue;
+        s.wheelErrors++;
       }
       if ((delta > 2 || aimMismatch || s.wheelErrors) && s.firstMismatch < 0) s.firstMismatch = tick / rigHz;
     }
@@ -232,8 +244,8 @@ export function rehearseRig(
         if (returned.rgb.get(row.id)!.some(x => x !== 0)) darkErrors++;
         if (row.custom) {
           const offset = row.spans[0].offset;
-          row.custom.mode.channels.forEach((ch, j) => {
-            if (holdRoles.has(ch.role) && wire![offset+j] !== dark![offset+j])
+          row.custom.mode.channels.forEach((_, j) => {
+            if (holdChannel(row.custom!, j) && wire![offset+j] !== dark![offset+j])
               positionErrors++;
           });
         } else if (row.fixture.profile === 'head') {

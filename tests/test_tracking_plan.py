@@ -24,6 +24,9 @@ class TrackingPlanTests(unittest.TestCase):
             ("Cue 2 only, set fixture 1 pan to -15.25 degrees", "cue 2 fixture 1 pan -15.25 only"),
             ("Track fixture 2 tilt to 12° from cue 4", "cue 4 fixture 2 tilt 12 track"),
             ("Track fixture 3 zoom 42 from cue 3", "cue 3 fixture 3 zoom 42 track"),
+            ("Track fixture 2 circular prism slot 1 reverse at 25% from cue 4", "cue 4 fixture 2 prism1 1@reverse25 track"),
+            ("Cue 2 only, set fixture 1 prism 1 macro 16", "cue 2 fixture 1 prism1 macro16 only"),
+            ("Track fixture 2 second gobo 5 index 35% from cue 4", "cue 4 fixture 2 secondgobo 5@index35 track"),
             ("Track fixture 2 gobo dots from cue 4", "cue 4 fixture 2 gobo dots track"),
             ("Track fixture 2 cell 3 color blue from cue 2", "cue 2 fixture 2 cell 3 color #003dff track"),
             ("Cue 2 only, set fixture 3 cell 2 to 0%", "cue 2 fixture 3 cell 2 level 0% only"),
@@ -51,6 +54,8 @@ class TrackingPlanTests(unittest.TestCase):
         for brief in [
             "cue 2 fixture 3 pan -181 track", "cue 2 fixture 3 tilt 91 only",
             "cue 2 fixture 4 zoom 70 track", "cue 1 fixture 3 zoom 20% only",
+            "cue 2 fixture 2 prism2 macro1 track", "cue 2 fixture 2 prism1 2@reverse20 track",
+            "cue 2 fixture 2 prism1 macro17 track", "cue 2 fixture 2 prism2 1@reverse101 track",
             "cue 1 fixture 3 cell 0 level 20% only", "cue 2 fixture 1 cell 3 gobo dots only",
             "cue 1 fixture 4 cell 250001 level block", "cue 2 fixture 3 gobo 1 only",
             "cue 1 fixture 2 color dots only", "cue 1 fixture 3 level 8 track",

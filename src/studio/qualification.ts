@@ -37,6 +37,10 @@ const header = [
   'Frost',
   'Gobo selection',
   'Gobo rotation',
+  'Second gobo selection and rotation',
+  'Circular prism and rotation',
+  'Linear prism and rotation',
+  'Prism macros and blackout',
   'Framing',
   'Steady shutter',
   'Preset optics',
@@ -87,9 +91,9 @@ function slotRanges(row: PatchRow, role: 'off' | 'fixed') {
   const channels = row.custom?.mode.channels ?? [];
   const ranges: string[] = [];
   for (let i = 0; i < channels.length; i++) {
-    if (channels[i].role !== role) continue;
+    if (channels[i].role !== role || row.custom?.drives?.has(i)) continue;
     const first = i + 1;
-    while (channels[i + 1]?.role === role) i++;
+    while (channels[i + 1]?.role === role && !row.custom?.drives?.has(i + 1)) i++;
     ranges.push(first === i + 1 ? String(first) : first + '–' + (i + 1));
   }
   return ranges.length ? 'Slots ' + ranges.join(' / ') : '';
@@ -126,6 +130,7 @@ function verification(row: PatchRow) {
   const { fixture, custom } = row;
   const roles = new Set(custom?.mode.channels.map((c) => c.role) ?? []);
   const applicable = (supported: boolean) => (supported ? '' : 'N/A');
+  const wheels = [...(custom?.wheels?.values() ?? [])];
   const color = custom ? !custom.intensityOnly || roles.has('wheel') : fixture.profile !== 'dimmer';
   const genericHead = !custom && fixture.profile === 'head';
   const steady = custom?.mode.channels.some((ch) => ch.role === 'fixed' && ch.name === 'Steady open');
@@ -145,10 +150,14 @@ function verification(row: PatchRow) {
     applicable(!!custom?.optics.some((c) => c.key === 'frost')),
     applicable(roles.has('gobo')),
     applicable(custom?.rotatingSelector !== undefined),
+    applicable(wheels.some(w => w.key === 'secondGobo')),
+    applicable(wheels.some(w => w.key === 'prism1')),
+    applicable(wheels.some(w => w.key === 'prism2')),
+    applicable(wheels.some(w => w.macros)),
     applicable(roles.has('nativeMotor') || !!custom?.mode.channels.some((c) => isFrameRole(c.role))),
     applicable(roles.has('shutterOpen') || !!steady),
     applicable(roles.has('wheel') || roles.has('optic')),
-    applicable(roles.has('off') || roles.has('fixed')),
+    applicable(!!slotRanges(row, 'off') || roles.has('fixed')),
     '',
     '',
     '',

@@ -6,6 +6,7 @@ import { applyPersonality, type Personality } from '../personalities';
 import { createShow, fixture, makeLayer } from '../presets';
 import { touringModes } from '../touring';
 import { receiveRig, rehearseRig } from '../virtualRig';
+import { trackingCommand } from '../trackingCommands';
 import { ShowEngine } from '../engine';
 import { EMPTY_AUDIO_ANALYSIS } from '../../driver/audioReactive';
 
@@ -31,6 +32,16 @@ it('rehearses two holds and a burst interruption without changing or arming a sp
     neverLit: [], missingCues: 0, darkErrors: 0, positionErrors: 0, focusSamples: 0, irisSamples: 0, frostSamples: 0 });
   expect(r.staleSlotSamples).toBeGreaterThan(0);
   expect(s).toEqual(source);
+});
+
+it('rehearses tracked macro and dual wheel moves through darkness without false readback errors', () => {
+  const s = show();
+  s.fixtures = [applyPersonality(fixture('moving_head', 'truss'),touringModes().find(m=>m.catalog==='lucius-43')!, true)];
+  for (const move of ['prism1 macro8','prism2 1@forward45','secondgobo 5@reverse60'])
+    trackingCommand(s, 'cue 1 fixture 1 '+move+' track',0);
+  trackingCommand(s,'cue 2 fixture 1 level 0% track',0);
+  const r = rehearseRig({ plan: { show: s, audio: 'clock', mode: 'timeline', sensitivity: 1 } });
+  expect(r).toMatchObject({wheelSamples:240, mismatches:[], darkErrors:0, positionErrors:0});
 });
 
 it('round trips all touring modes and displays the actual intensity-only cells in neutral light', () => {

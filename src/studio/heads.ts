@@ -29,6 +29,9 @@ export interface Aim {
   /** Catalog-qualified positions, independent of simulated artwork. */
   fixedGobo?: string;
   indexedGobo?: string;
+  secondGobo?: string;
+  prism1?: string;
+  prism2?: string;
   rotation?: number;
 }
 export type HeadLayer = Motion & {
@@ -535,6 +538,9 @@ export function blendPose(
   if (pattern.gobo) result.gobo = pattern.gobo;
   if (pattern.fixedGobo !== undefined) result.fixedGobo = pattern.fixedGobo;
   if (pattern.indexedGobo !== undefined) result.indexedGobo = pattern.indexedGobo;
+  if (pattern.secondGobo !== undefined) result.secondGobo = pattern.secondGobo;
+  if (pattern.prism1 !== undefined) result.prism1 = pattern.prism1;
+  if (pattern.prism2 !== undefined) result.prism2 = pattern.prism2;
   if (pattern.rotation !== undefined) result.rotation = pattern.rotation;
   return result;
 }

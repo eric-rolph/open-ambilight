@@ -4,7 +4,7 @@ import { ShowEngine } from '../engine';
 import { equipment, matchedPose } from '../equipment';
 import { makeExecutor } from '../executorDesign';
 import { PlaybackRack } from '../executorRuntime';
-import { goboSlots, goboWheels } from '../goboSlots';
+import { goboSlots, goboWheels, isPrism } from '../goboSlots';
 import { validateShow } from '../model';
 import { buildPatch, encodeDmx } from '../patch';
 import { applyPersonality } from '../personalities';
@@ -22,7 +22,7 @@ describe('Matched stationary wheel preview', () => {
     for (const mode of ['rivale-42', 'rivale-65', 'lucius-43', 'lucius-68', 'vl3600-49', 'vl3600-54']) {
       const f = lamp(mode);
       const spec = equipment(f);
-      for (const key of goboWheels) for (const slot of goboSlots(f, key)) {
+      for (const key of goboWheels.filter(k => !isPrism(k))) for (const slot of goboSlots(f, key)) {
         const input = { pan: 0, tilt: 0, gobo: 'prism' as const, rotation: 3, [key]: slot.value };
         const aim = matchedPose(f, input, spec);
         if (slot.label === 'Open') expect(aim.gobo).toBeUndefined();
@@ -35,7 +35,7 @@ describe('Matched stationary wheel preview', () => {
         positions++;
       }
     }
-    expect(positions).toBe(104);
+    expect(positions).toBe(120);
   });
 
   it('prepares patched values once and never infers glass from another mode or an invalid map', () => {

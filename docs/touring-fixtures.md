@@ -29,11 +29,27 @@ For example, the Assistant can draft `cue 2 fixture 1 indexedgobo 2@forward25 on
 | Source | Standard selector and index | Extended selector and index | Stationary choices in Profiles |
 | --- | --- | --- | --- |
 | [Rivale V117, pp. 1–2](https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf#page=2) | 21, 22–23 | 32, 33–34 | Five-facet and linear prisms |
-| [Lucius, pp. 2–4](https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf#page=2) | 10, 11–12 | 15, 16–17 | Second rotating wheel held at index zero, four-facet and linear prisms |
+| [Lucius, pp. 2–4](https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf#page=2) | 10, 11–12 | 15, 16–17 | Second rotating wheel, four-facet and linear prisms |
 
 The selector uses seven Rivale or six Lucius detents plus open. High bytes 0–127 index the glass, 128–189 spin forward and 194–255 spin in reverse. Studio uses the paired fine channel. A blackout or missing color frame returns both drive bytes to zero, and the disconnect mask excludes both bytes. The console monitor recognizes Studio's exact speed and orientation settings. Other desk values may have no decoded move.
 
-Earlier saved profiles keep their original inactive slots. To enable the new assignments, choose the current factory mode in Profiles, restore any custom patch settings and review the resulting assignments before connecting. Shake, rotating prisms, animation macros and continuous pan or tilt remain unmapped in these modes.
+### Prism and secondary wheel cues
+
+Use **Tracking → Prisms** to insert, index or rotate either prism. Both can track independently across cues and executor steps. In **Wheels** on a Lucius, select Gobo 2 for the second rotating wheel. The patch settings still provide stationary defaults. An explicit Open overrides the default and Release gives it back.
+
+| Optic | Standard selector then drive | Extended selector then drive |
+| --- | --- | --- |
+| Rivale circular | 27, 28 | 39, 40–41 |
+| Rivale linear | 29, 30 | 42, 43–44 |
+| Lucius circular | 17, 18 | 23, 24–25 |
+| Lucius linear | 19, 20 | 26, 27–28 |
+| Lucius second gobo | 13, 14–15 | 18, 19–20 |
+
+The chart sources above cover these assignments. Standard prism drives have 8-bit resolution. Two speed percentages can produce the same byte. The console monitor shows a representative percentage for that byte. The Lucius circular selector also carries 16 manufacturer macros. They require a named cue choice, are unavailable as patch defaults, have no separate rotation and return to Open on blackout, zero intensity or loss of input. The bridge excludes that selector and all spin drives from disconnect hold. Recheck disconnect behavior at the downstream gateway and fixture.
+
+Try `cue 1 fixture 1 prism2 1@reverse30 only` or `cue 2 fixture 1 secondgobo 4@index60 track`. On a Lucius, `cue 3 fixture 1 prism1 macro6 only` requests a built-in sequence. The visualizer cannot reproduce the manufacturer's internal sequences. Review each macro on the correct fixture revision before use.
+
+Earlier saved profiles keep their original inactive slots. To enable the new assignments, choose the current factory mode in Profiles, restore any custom patch settings and review the resulting assignments before connecting. Shake, animation macros and continuous pan or tilt remain unmapped in these modes.
 
 ## Native blade motors
 

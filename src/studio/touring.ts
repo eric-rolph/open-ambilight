@@ -20,7 +20,7 @@ const iris = { 0: 'Full diameter', 48: '¼ travel', 96: '½ travel', 143: '¾ tr
 const rivale: Chart = {
   url: 'https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf',
   manual: 'https://www.ayrton.eu/wp-content/uploads/2024/04/RivaleProfile_Web_EN_Alu.pdf',
-  note: 'V117 · Select 540° pan and 270° tilt. Zoom uses 4–52°. Use Tracking → Wheels for gobo position and rotation. Prism choices stay stationary.',
+  note: 'V117 · Select 540° pan and 270° tilt. Zoom uses 4–52°. Use Tracking → Wheels for gobo position and rotation. Use Prisms for independent split and rotation.',
   beam: [4, 52],
   open: (n) => (n >= 11 && n <= 20) || (n >= 118 && n <= 126) || (n >= 181 && n <= 191) || n >= 246,
   options: {
@@ -61,7 +61,7 @@ const rivale: Chart = {
 const lucius: Chart = {
   url: 'https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf',
   manual: 'https://assets.centryngroup.com/dl/files/PRL546__DL__008.pdf',
-  note: 'Select 540° pan and verify 250° tilt. Zoom uses 5.5–50°. Tracking → Wheels controls rotating wheel 1. Wheel 2 and both prisms stay stationary.',
+  note: 'Select 540° pan and verify 250° tilt. Zoom uses 5.5–50°. Tracking → Wheels controls both rotating gobos. Prisms controls both drives and the 16 circular prism macros.',
   beam: [5.5, 50],
   open: (n) => n % 64 >= 32,
   options: {

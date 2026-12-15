@@ -6,7 +6,7 @@ import { signedTravel } from './gdtfTravel';
 import { directMixWheel } from './gdtfAdditive';
 import { holdRoles, personalityProfile, validatePersonality, type Personality } from './personalities';
 import { touringChart, zoomRange } from './touring';
-import { goboSlots, rotates, splitWheel, wheelMotion, wheelWord } from './goboSlots';
+import { goboSlots, goboWheels, type GoboWheel, wheelSelector, driveWidth, splitWheel, wheelMotion, wheelWord } from './goboSlots';
 import { nativeMap, writeNative, type NativeFrame, type NativeMap } from './nativeFrame';
 
 export const MAX_UNIVERSE = 32768;
@@ -37,7 +37,8 @@ interface CustomMode {
   native?: NativeMap;
   /** Zero-based selector followed by two non-held rotation bytes. */
   rotatingSelector?: number;
-  wheels?: Map<number, { key: 'fixedGobo' | 'indexedGobo'; positions: Map<string,number> }>;
+  wheels?: Map<number, { key: GoboWheel; positions: Map<string,number>; drive: 0 | 1 | 2; macros: boolean }>;
+  drives?: Map<number, { key: GoboWheel; selector: number; width: number }>;
   mode: Personality;
   panSpan: number;
   tiltSpan: number;
@@ -72,6 +73,9 @@ export type Aim = {
   tilt: number;
   fixedGobo?: string;
   indexedGobo?: string;
+  secondGobo?: string;
+  prism1?: string;
+  prism2?: string;
   zoom?: number;
   focusDistance?: number;
   iris?: number;
@@ -204,13 +208,17 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
           panSpan, tiltSpan, beam: zoomRange(mode), mixWheel: directMixWheel(mode),
           mode, hold, fineOffsets, dimmers, whites, intensityOnly: isIntensityOnly(f), optics: beamControls(mode),
         };
-        for (const key of ['fixedGobo', 'indexedGobo'] as const) {
-          const name = key === 'fixedGobo' ? 'Fixed gobo' : 'Indexed gobo';
-          const index = mode.channels.findIndex(ch => ch.role === 'gobo' && ch.name === name);
+        for (const key of goboWheels) {
+          const index = wheelSelector(mode, key);
           if (index < 0) continue;
           const positions = new Map(goboSlots(f, key).map(option => [option.value, option.byte]));
-          if (positions.size) (row.custom.wheels ??= new Map()).set(index, {key, positions});
-          if (positions.size && key === 'indexedGobo' && rotates(mode.catalog)) row.custom.rotatingSelector = index;
+          if (!positions.size) continue;
+          const drive = driveWidth(mode, key);
+          const macros = positions.has(mode.catalog + ':macro1');
+          (row.custom.wheels ??= new Map()).set(index, { key, positions, drive, macros });
+          if (key === 'indexedGobo' && drive) row.custom.rotatingSelector = index;
+          for (let j = 1; j <= drive; j++)
+            (row.custom.drives ??= new Map()).set(index + j, {key, selector: index, width: drive});
         }
         if (hold) headCount++;
       } catch (error) {
@@ -301,6 +309,11 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
   };
 }
 
+// A selector sharing a range with a running macro must return to Open on loss.
+export function holdChannel(custom: CustomMode, slot: number) {
+  return holdRoles.has(custom.mode.channels[slot].role) && !custom.wheels?.get(slot)?.macros;
+}
+
 /** OAD2 stores one bit per slot, least significant bit first, for holding
  * mechanical channels on disconnect. No color, dimmer or arbitrary fixed slots. */
 function makeHoldMask(rows: PatchRow[], count: number): Uint8Array {
@@ -311,7 +324,7 @@ function makeHoldMask(rows: PatchRow[], count: number): Uint8Array {
     const base = Math.floor((offset - HEADER_SIZE) / RECORD_SIZE) * 512 + channel - 1;
     const n = custom ? custom.mode.channels.length : 4;
     for (let i = 0; i < n; i++) {
-      if (!custom || holdRoles.has(custom.mode.channels[i].role))
+      if (!custom || holdChannel(custom, i))
         mask[(base + i) >> 3] |= 1 << ((base + i) & 7);
     }
   }
@@ -342,6 +355,7 @@ function writeCustom(
   aim: Aim,
   rgb?: Uint8Array,
   framing?: Framing,
+  programmed?: Aim,
 ) {
   const { mode, dimmers, whites, intensityOnly, fineOffsets } = custom;
   const pan = angle(aim.pan, custom.panSpan / 2);
@@ -401,30 +415,31 @@ function writeCustom(
         // Use a single steady-open value only while emitting. Never fade through effects.
         if (master) frame[slot] = ch.value!;
         continue;
+      case 'optic':
       case 'gobo': {
         // Only discrete factory detents. Unknown tokens retain the patched
         // setting. No caller can submit a raw byte or sweep across macros.
         const wheel = custom.wheels?.get(i);
-        const token = wheel && aim[wheel.key];
-        if (wheel && i === custom.rotatingSelector && typeof token === 'string') {
+        const token = wheel && programmed?.[wheel.key];
+        if (wheel?.drive && typeof token === 'string') {
           const motion = wheelMotion(token);
           const detent = motion && wheel.positions.get(splitWheel(token));
           if (motion && detent) {
             // Index zero on blackout, mute or missing data. Spin bytes are
             // never kept in the bridge's disconnect hold mask.
-            const word = rgb ? wheelWord(motion) : 0;
+            const word = rgb && (master || wheel.key === 'indexedGobo') ? wheelWord(motion) : 0;
             frame[slot] = detent;
             frame[slot + 1] = word >> 8;
-            frame[slot + 2] = word & 255;
+            if (wheel.drive === 2) frame[slot + 2] = word & 255;
             continue;
           }
         }
         const position = wheel && token !== undefined ? wheel.positions.get(token) : undefined;
-        frame[slot] = position ?? ch.value ?? 0;
+        frame[slot] = wheel?.macros && !master && position !== undefined && position >= 128
+          ? 0 : position ?? ch.value ?? 0;
         continue;
       }
       case 'wheel':
-      case 'optic':
         frame[slot] = ch.value ?? 0;
         continue;
       case 'fixed':
@@ -521,6 +536,7 @@ export function encodeDmx(
           aim,
           live ? rgb : undefined,
           aim.framing ?? fixture.framing,
+          aim === fixture ? undefined : aim,
         );
       }
       continue;

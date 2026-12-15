@@ -23,6 +23,9 @@ function copy<K extends MarkLane>(to: Aim, from: Aim, key: K) {
     to.rotation = from.rotation;
     to.fixedGobo = from.fixedGobo;
     to.indexedGobo = from.indexedGobo;
+    to.secondGobo = from.secondGobo;
+    to.prism1 = from.prism1;
+    to.prism2 = from.prism2;
   }
 }
 

@@ -2,7 +2,7 @@ import type { Cue, Show } from './model';
 import type { Executor } from './executors';
 import { equipment } from './equipment';
 import { isNative, nativeMap } from './nativeFrame';
-import { goboSlots, goboWheels, rotates } from './goboSlots';
+import { isWheel, isPrism, goboSlots, goboWheels, rotates } from './goboSlots';
 import {
   attributeLabel,
   cellAttribute,
@@ -18,7 +18,7 @@ import {
 } from './tracking';
 
 const command =
-  /^cue\s+(current|[1-9]\d*)\s+fixture\s+(selected|[1-9]\d*)\s+(?:cell\s+([1-9]\d{0,5})\s+)?(level|color|pan|tilt|zoom|gobo|fixedgobo|indexedgobo|blade[1-4][ab]|moduleturn)\s+(?:(\S+)\s+(track|only)|(block|release|clear))$/i;
+  /^cue\s+(current|[1-9]\d*)\s+fixture\s+(selected|[1-9]\d*)\s+(?:cell\s+([1-9]\d{0,5})\s+)?(level|color|pan|tilt|zoom|gobo|fixedgobo|indexedgobo|secondgobo|prism1|prism2|blade[1-4][ab]|moduleturn)\s+(?:(\S+)\s+(track|only)|(block|release|clear))$/i;
 function parseValue(field: string, value?: string) {
   if (!value) return;
   if (isNative(field)) {
@@ -55,15 +55,16 @@ export function trackingCommand(show: Show, line: string, current: number, selec
   }
   const operation = (match[6] ?? match[7]).toLowerCase() as Operation;
   let value: string | number | undefined;
-  if (attr === 'fixedGobo' || attr === 'indexedGobo') {
+  if (isWheel(attr)) {
     if (match[5] !== undefined) {
       const slots = goboSlots(fixture, attr);
-      const position = /^(0|[1-9]\d?)(@(index|forward|reverse)\d{1,3})?$/.exec(match[5]);
-      if (!position || !slots[+position[1]])
+      const position = /^(0|[1-9]\d?|macro(?:[1-9]|1[0-6]))(@(index|forward|reverse)\d{1,3})?$/.exec(match[5]);
+      const slot = position && slots.find(s => s.value.endsWith(':' + position[1]));
+      if (!position || !slot)
         throw Error('Choose a documented ' + attributeLabel(attr).toLowerCase() + ' slot on this fixture.');
-      const atHome = attr === 'indexedGobo' && +position[1] && rotates(fixture.personality?.catalog)
+      const atHome = attr !== 'fixedGobo' && +position[1] && rotates(fixture.personality?.catalog)
         && position[2] === '@index0';
-      value = slots[+position[1]].value + (atHome ? '' : (position[2] ?? ''));
+      value = slot.value + (atHome ? '' : (position[2] ?? ''));
     }
   } else value = parseValue(field, match[5]);
   const issue = trackingIssue(fixture, attr, value);
@@ -88,7 +89,7 @@ export function trackingCommand(show: Show, line: string, current: number, selec
       describeMove(move, attr) +
       (attr === 'gobo'
         ? ' · Preview only'
-        : attr === 'fixedGobo' || attr === 'indexedGobo'
+        : isWheel(attr)
           ? ' · Physical wheel'
           : ''),
     ...(x ? { executor: x.slot, executorStep: index + 1 } : { cueIndex: index }),
@@ -108,9 +109,10 @@ export function trackingContext(show: Show, index: number, fixture: number) {
     allowed.push('Native blade1a, blade1b through blade4b 0% to 100%, moduleturn -100% to 100%. Fixture order only. Never infer projected orientation.');
   for (const wheel of goboWheels) {
     const slots = goboSlots(f, wheel);
-    if (slots.length) allowed.push(wheel.toLowerCase() + ' physical slots 0 to ' + (slots.length - 1));
-    if (slots.length && wheel === 'indexedGobo' && rotates(f.personality?.catalog))
-      allowed.push('Nonzero indexedgobo slot may append @index0–100, @forward1–100 or @reverse1–100 (percent), e.g. indexedgobo 2@forward25');
+    if (slots.length) allowed.push(wheel.toLowerCase() + ' physical slots 0 to ' + (isPrism(wheel) ? 1 : slots.length - 1));
+    if (slots.some(s => s.value.endsWith(':macro1'))) allowed.push('prism1 macro1 through macro16 only on explicit request, no spin');
+    if (slots.length && wheel !== 'fixedGobo' && rotates(f.personality?.catalog))
+      allowed.push('Nonzero ' + wheel.toLowerCase() + ' slot may append @index0–100, @forward1–100 or @reverse1–100 (percent), e.g. indexedgobo 2@forward25');
   }
   const cells = equipment(f).cells;
   if (cells > 1) {

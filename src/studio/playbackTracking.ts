@@ -1,3 +1,4 @@
+import { isWheel, type GoboWheel } from './goboSlots';
 import type { ClaimStamp, ExecutorFrame, InterruptedMoves } from './executors';
 import type { Aim } from './heads';
 import { isNative, type NativeLane } from './nativeFrame';
@@ -177,13 +178,13 @@ function color(s: string) {
 }
 
 function poseClock(
-  attr: 'pan' | 'tilt' | 'zoom' | 'gobo' | 'fixedGobo' | 'indexedGobo' | NativeLane,
+  attr: 'pan' | 'tilt' | 'zoom' | 'gobo' | GoboWheel | NativeLane,
   time: Timing | undefined,
   mix: number,
 ) {
   if (!time) return mix;
   if (isNative(attr)) return time.detail?.framing ?? time.beam;
-  const lane = attr === 'fixedGobo' || attr === 'indexedGobo' ? 'gobo' : attr;
+  const lane = isWheel(attr) ? 'gobo' : attr;
   return time.detail?.[lane] ?? (lane === 'pan' || lane === 'tilt' ? time.position : time.beam);
 }
 
@@ -208,8 +209,7 @@ export function captureMoves(frames: ExecutorFrame[], id: string, rig: Fixture[]
           attr === 'tilt' ||
           attr === 'zoom' ||
           attr === 'gobo' ||
-          attr === 'fixedGobo' ||
-          attr === 'indexedGobo' || isNative(attr)
+          isWheel(attr) || isNative(attr)
         )
           mix = poseClock(attr, time, mix);
         else {
@@ -229,7 +229,7 @@ export function captureMoves(frames: ExecutorFrame[], id: string, rig: Fixture[]
         b = c.to ?? c.from!;
       let value: string | number;
       if (typeof a === 'number') value = numberAt(c, mix);
-      else if (attr === 'gobo' || attr === 'fixedGobo' || attr === 'indexedGobo') value = t < 0.5 ? a : b;
+      else if (attr === 'gobo' || isWheel(attr)) value = t < 0.5 ? a : b;
       else {
         const rhs = color(String(b));
         const rgb = color(a).map((v, i) => v + (rhs[i] - v) * t);
@@ -278,8 +278,7 @@ export function mixClaims(
         attr === 'tilt' ||
         attr === 'zoom' ||
         attr === 'gobo' ||
-        attr === 'fixedGobo' ||
-        attr === 'indexedGobo' || isNative(attr)
+        isWheel(attr) || isNative(attr)
       ) {
         if (lane === 'color' || !preview || !physical) continue;
         const mix = poseClock(attr, time, frame.mix);
@@ -289,7 +288,7 @@ export function mixClaims(
           if (isNative(attr)) {
             const start = aim.native?.[attr] ?? 0;
             aim.native = { ...aim.native, [attr]: start + (numberAt(c, mix) - start) * w };
-          } else if (attr === 'fixedGobo' || attr === 'indexedGobo') {
+          } else if (isWheel(attr)) {
             if (w >= 0.5) aim[attr] = String(fraction(c, mix) < 0.5 ? (c.from ?? c.to) : (c.to ?? c.from));
           } else if (attr === 'gobo') {
             if (w >= 0.5) {

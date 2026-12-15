@@ -350,6 +350,9 @@ function arcPose(
     }
     if (track.fixedGobo !== undefined) aim.fixedGobo = track.fixedGobo;
     if (track.indexedGobo !== undefined) aim.indexedGobo = track.indexedGobo;
+    if (track.secondGobo !== undefined) aim.secondGobo = track.secondGobo;
+    if (track.prism1 !== undefined) aim.prism1 = track.prism1;
+    if (track.prism2 !== undefined) aim.prism2 = track.prism2;
     for (const key of nativeLanes)
       if (track[key] !== undefined) (aim.native ??= {})[key] = track[key];
   }

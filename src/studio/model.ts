@@ -353,6 +353,8 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
     if (
       !f ||
       !optics(f) ||
+      // Wheel moves are cue and playback instructions, never fixture defaults.
+      ['fixedGobo','indexedGobo','secondGobo','prism1','prism2'].some(key => Object.hasOwn(f,key)) ||
       (f.accessory !== undefined && (!f.accessory || !stringIn(f.accessory.name,96) ||
         !numberIn(f.accessory.transmission,0,1) ||
         (f.accessory.angle !== undefined && !numberIn(f.accessory.angle,1,120)))) ||

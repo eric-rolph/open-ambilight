@@ -85,7 +85,7 @@ dialog.tracking-panel {
   & #tk-banks button {
     position: relative;
     gap: 7px;
-    padding: 8px 17px;
+    padding: 8px 11px;
     font-size: 12px;
   }
   & #tk-banks button.tk-has-moves::after {
@@ -98,6 +98,7 @@ dialog.tracking-panel {
     background: var(--stored);
     border-radius: 50%;
   }
+  & #tk-rotor,
   & #tk-blades {
     display: flex;
     flex-wrap: wrap;

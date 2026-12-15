@@ -59,7 +59,7 @@ def run(page, base, output):
     if output:
         q("#dialog").screenshot(path=output / "Nightfall-touring-modes.png")
     audit = save("#rm-json", "Nightfall-touring-channels.json")
-    assert audit["valid"] and audit["totals"]["mapped"] == 35736
+    assert audit["valid"] and audit["totals"]["mapped"] == 36528
     assert len(audit["fixtures"]) == 400 and len(audit["universes"]) == 101
     assert sum(len(row["channels"]) for row in audit["fixtures"]) == 40440
     show = save("#rm-show", "Nightfall-touring.show.json")

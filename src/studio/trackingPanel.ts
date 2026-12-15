@@ -1,7 +1,7 @@
 import { groups, patterns, type Cue, type Show } from './model';
 import { equipment } from './equipment';
 import { isNative, nativeLanes, nativeLabel, nativeMap, type NativeLane } from './nativeFrame';
-import { goboSlots, rotates, wheelMotion, splitWheel } from './goboSlots';
+import { isWheel, isPrism, goboSlots, rotates, wheelMotion, splitWheel } from './goboSlots';
 import {
   attributeLabel,
   cellAttribute,
@@ -34,16 +34,18 @@ const banks = {
   position: ['Position', 'Move'],
   beam: ['Beam', 'Aperture'],
   wheels: ['Wheels', 'Disc3'],
+  prisms: ['Prisms', 'Aperture'],
   blades: ['Blades', 'Maximize'],
   emitters: ['Emitters', 'Grid3x3'],
 } as const;
 type Bank = keyof typeof banks;
-function pair(bank: Bank, n: number, blade: NativeLane): [Attribute, Attribute] {
+function pair(bank: Bank, n: number, blade: NativeLane, second = false): [Attribute, Attribute] {
   switch (bank) {
     case 'light': return ['level', 'color'];
     case 'position': return ['pan', 'tilt'];
     case 'beam': return ['zoom', 'gobo'];
-    case 'wheels': return ['fixedGobo', 'indexedGobo'];
+    case 'wheels': return ['fixedGobo', second ? 'secondGobo' : 'indexedGobo'];
+    case 'prisms': return ['prism1', 'prism2'];
     case 'blades': return [blade, 'moduleturn'];
     case 'emitters': return [cellAttribute(n, 'level'), cellAttribute(n, 'color')];
   }
@@ -51,7 +53,6 @@ function pair(bank: Bank, n: number, blade: NativeLane): [Attribute, Attribute] 
 const isColor = (attr: Attribute) => attr === 'color' || attr.endsWith(':color');
 const isLevel = (attr: Attribute) => attr === 'level' || attr.endsWith(':level');
 const isAngle = (attr: Attribute) => attr === 'pan' || attr === 'tilt' || attr === 'zoom';
-const isWheel = (attr: Attribute) => attr === 'fixedGobo' || attr === 'indexedGobo';
 const lane = (attr: Attribute) => '[data-t-lane="' + attr + '"]';
 type Pattern = keyof typeof patterns;
 const plates: Record<Pattern, string> = {
@@ -100,10 +101,11 @@ export function openTracking(
   const num = (i: number) => (scope ? 'S' : 'Q') + pad(i + 1);
   const wording = (s: string) => scope ? s.replaceAll('cue', 'step').replaceAll('Cue', 'Step') : s;
   let bank: Bank = 'light', emitter = 1, pattern: Pattern = 'open';
+  let second = false;
   let blade: NativeLane = 'blade1a';
   const explain = (k: Operation) => k === 'release' && scope
     ? 'Let go of this attribute until the next move on this playback.'
-    : k === 'release' && bank === 'wheels'
+    : k === 'release' && (bank === 'wheels' || bank === 'prisms')
     ? 'Return to the patched wheel setting until the next move.'
     : k === 'release' && bank === 'blades'
     ? 'Return this motor to its open or centered position.'
@@ -126,7 +128,7 @@ export function openTracking(
   let first = true;
   const unit = () => show.fixtures[fixture];
   const id = () => unit().id;
-  const lanes = () => pair(bank, emitter, blade);
+  const lanes = () => pair(bank, emitter, blade, second);
   const source = () => traceFixture(current(), id(), attr)[index];
   const fixtureNames = show.fixtures.map(
     (f, i) => `${i + 1} · ${f.name} · ${groups[f.group]}${f.enabled ? '' : ' · Disabled'}`,
@@ -146,6 +148,7 @@ export function openTracking(
       </div>
       <div id="tk-hardware"></div>
     </div>
+    <div id="tk-rotor" hidden><label>Rotating wheel<select id="tk-rotating" aria-label="Rotating gobo wheel"><option value="1">Gobo 1</option><option value="2">Gobo 2</option></select></label></div>
     <div id="tk-blades" hidden>
       <label>Motor<select id="tk-blade" aria-label="Native blade end"></select></label>
       <small>Fixture numbering · Check orientation on the installed head. Projected cuts are separate.</small>
@@ -248,11 +251,12 @@ export function openTracking(
     const numbers = [...new Set([...programmed].filter(k => k.startsWith('cell:')).map(k => +k.split(':')[1]))].sort((a,b) => a - b);
     const available = (a: Attribute) => programmed.has(a) || !trackingIssue(f, a);
     const slot = Math.max(0, lanes().indexOf(attr));
+    if (!available('secondGobo')) second = false;
     if (emitter > cells && !numbers.includes(emitter)) emitter = 1;
     for (const b of bankButtons) {
       const k = b.dataset.tBank as Bank;
       const keys = pair(k, emitter, blade);
-      const used = k === 'emitters' ? numbers.length > 0 : k === 'blades'
+      const used = k === 'wheels' && programmed.has('secondGobo') ? true : k === 'emitters' ? numbers.length > 0 : k === 'blades'
         ? nativeLanes.some(a => programmed.has(a)) : keys.some(a => programmed.has(a));
       b.classList.toggle('tk-has-moves', used);
       b.disabled = picker.disabled || (!used && (k === 'emitters' ? cells < 2 : !keys.some(available)));
@@ -268,6 +272,8 @@ export function openTracking(
       cells > 1 ? cells + ' cells' : '',
     ].filter(Boolean).join(' · ');
     field('cells').hidden = bank !== 'emitters';
+    field('rotor').hidden = bank !== 'wheels' || !available('secondGobo');
+    field<HTMLSelectElement>('rotating').value = second ? '2' : '1';
     field('blades').hidden = bank !== 'blades';
     if (bank === 'blades') {
       const selector = field<HTMLSelectElement>('blade');
@@ -423,7 +429,10 @@ export function openTracking(
     field('gobo').hidden = !(usesValue && attr === 'gobo');
     field('wheel-note').hidden = !isWheel(attr);
     field('wheel').hidden = !(usesValue && isWheel(attr));
-    const spinning = usesValue && attr === 'indexedGobo' && rotates(unit().personality?.catalog)
+    if (isWheel(attr)) field('wheel-note').querySelector('span')!.textContent = isPrism(attr)
+      ? 'Physical prism · Split angles are approximate. Macros run the fixture’s own sequence and aren’t simulated.'
+      : 'Physical wheel · These slots move the wheel when output is enabled. Preview artwork is separate under Beam.';
+    const spinning = usesValue && isWheel(attr) && attr !== 'fixedGobo' && !selectedSlot?.includes(':macro') && rotates(unit().personality?.catalog)
       && !!selectedSlot && !selectedSlot.endsWith(':0');
     field('spin').hidden = !spinning;
     const direction = field<HTMLSelectElement>('direction').value;
@@ -535,6 +544,12 @@ export function openTracking(
       attr = lanes()[0];
       reset();
     };
+  field<HTMLSelectElement>('rotating').onchange = () => {
+    keepPending();
+    second = field<HTMLSelectElement>('rotating').value === '2';
+    attr = second ? 'secondGobo' : 'indexedGobo';
+    reset();
+  };
   field<HTMLSelectElement>('blade').onchange = () => {
     keepPending();
     blade = field<HTMLSelectElement>('blade').value as NativeLane;

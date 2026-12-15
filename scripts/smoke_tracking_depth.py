@@ -115,6 +115,15 @@ def rehearse(page, base):
     layout()
     q('#tk-stage').click()
     expect(cell(2, 'indexedGobo')).to_contain_text('33%')
+    bank('prisms')
+    q('[data-t-attr=prism2]').click()
+    q('[data-t-op=only]').click()
+    q('[data-t-slot="rivale-42:1"]').click()
+    q('#tk-direction').select_option('forward')
+    q('#tk-rate').fill('45')
+    layout()
+    q('#tk-stage').click()
+    expect(cell(2, 'prism2')).to_contain_text('45%')
     bank('blades')
     q('#tk-blade').select_option('blade4b')
     q('[data-t-op=only]').click()
@@ -182,6 +191,7 @@ def rehearse(page, base):
     assert row['zoom']['value'] == 15.5 and row['gobo']['value'] == 'dots'
     assert row['fixedGobo']['value'] == 'rivale-42:1' and row['fixedGobo']['protected']
     assert row['indexedGobo']['value'] == 'rivale-42:2@reverse33'
+    assert row['prism2']['value'] == 'rivale-42:1@forward45'
     assert row['blade4b']['value'] == .23 and row['moduleturn']['value'] == -.25
     assert edited['cues'][2]['tracking'][first]['fixedGobo']['value'] is None
     assert edited['cues'][3]['tracking'][first]['fixedGobo']['value'] == 'rivale-42:0'
