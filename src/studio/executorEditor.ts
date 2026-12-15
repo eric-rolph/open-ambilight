@@ -71,17 +71,18 @@ export function programSlot(
     box.innerHTML = `<div class="pe-foot"><button class="primary" type="submit">${icon('Check')}${title}</button>
    <span>Preview only</span>${stored ? action('delete', 'Delete playback', 'Trash2') : ''}</div><div id="pe-error" role="alert"></div>
     <div class="pe-fields">
-     ${control('x.name', 'Name', x.name)}${control('x.blend', 'Mix with stage', x.blend, mixes)}
+     ${control('x.name', 'Name', x.name)}${x.trackingPriority === undefined ? control('x.blend', 'Mix with stage', x.blend, mixes) : control('x.trackingPriority', 'Tracking priority', x.trackingPriority, undefined, 0, 100, 1)}
      ${control('x.mode', 'Step through', x.mode, modes)}${x.mode === 'manual' ? control('x.level', 'Start level (%)', Math.round(x.level * 100)) : control('x.beat', 'Beats per step', x.beat, undefined, 0.125, 64, 0.001)}
     </div>
     <div class="pe-fields pe-three">${control('x.attack', 'Fade in (s)', x.attack, undefined, 0, 30, 0.001)}${control('x.release', 'Fade out (s)', x.release, undefined, 0, 30, 0.001)}
      ${x.mode === 'manual' ? control('x.exclusive', 'Exclusive', x.exclusive, { 0: 'Off', ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, 'Group ' + (i + 1)])) }) : control('x.level', 'Start level (%)', Math.round(x.level * 100))}
     </div>
-    <div class="pe-fields">${check('x.motion', 'Drive movement', x.motion)}${x.mode === 'manual' ? '' : control('x.exclusive', 'Exclusive group · 0 off', x.exclusive, undefined, 0, 8, 1)}</div>
+    <div class="pe-fields">${x.trackingPriority === undefined ? check('x.motion', 'Drive movement', x.motion) : ''}${x.mode === 'manual' ? '' : control('x.exclusive', 'Exclusive group · 0 off', x.exclusive, undefined, 0, 8, 1)}</div>
     <h3>Stack · ${x.steps.length} / 32 ${x.mode === 'manual' ? '' : check('animate', 'Run in preview', animate)}</h3>
     <div class="pe-tools">${control('step', 'Selected step', step, names(x.steps))}${action('up', 'Move step earlier', 'ArrowUp')}${action('down', 'Move step later', 'ArrowDown')}${action('drop', 'Remove step', 'Trash2')}</div>
     <div class="pe-tools">${control('cue', 'Capture from', cue, { now: 'Current cue + live looks', ...names(s.cues) })}${action('add', 'Add cue to stack', 'Plus', 'Add')}${action('replace', 'Replace step with this cue', 'Repeat2')}</div>
     <div class="pe-fields">${control('c.name', 'Step name', c.name)}${control('c.fade', 'Step fade (s)', c.fade, undefined, 0, 120, 0.001)}</div>
+    ${x.trackingPriority !== undefined ? '<p>Only tracked moves play. Open the priority badge on the playback to program attributes. A captured step starts with no moves.</p>' : `
     <h3>Step ${step + 1} · Layers ${check('l.enabled', 'Enabled', l.enabled)}</h3>
     <div class="pe-tools">${control('layer', 'Edit layer', layer, names(c.layers))}${action('new', 'New layer', 'Plus')}${action('duplicate', 'Duplicate layer', 'Copy')}${action('remove', 'Remove layer', 'Trash2')}</div>
     <div class="pe-fields">
@@ -98,9 +99,10 @@ export function programSlot(
        <p>Choose any subset of the target group. Group changes clear this selection.</p>
        ${action('unmask', 'Clear the selection filter', 'RotateCcw', 'Use whole group')}
        <div class="pe-mask">${s.fixtures.map((f, i) => (l.target === 'all' || f.group === l.target || l.mask?.includes(f.id) ? check('mask.' + i, esc(f.name), !!l.mask?.includes(f.id)) : '')).join('')}</div></details>
+    `}
     <div class="pe-fields">${control('copy', 'Also store a copy', copy, { 0: 'No copy', ...free })}</div>
     <p>GO advances manual stacks. Launching a playback in an exclusive group fades out the others in that group. Step fades apply within the stack. Saving stops all running playbacks.</p>`;
-    refreshColor();
+    if (x.trackingPriority === undefined) refreshColor();
   };
   const validate = () => box.reportValidity();
   box.oninput = (e) => {
@@ -236,7 +238,9 @@ export function programSlot(
     if (!validate()) return;
     try {
       const items = [x];
-      if (copy) items.push({ ...x, id: uid(), slot: copy, steps: x.steps.map(snapshot) });
+      if (copy) items.push({ ...x, id: uid(), slot: copy, steps: x.steps.map((cue, i) => ({
+        ...snapshot(cue, i), ...(cue.tracking ? { tracking: structuredClone(cue.tracking) } : {}),
+      })) });
       save(replacePage(s, items));
       dialog.close();
     } catch (e) {

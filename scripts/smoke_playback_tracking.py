@@ -1,0 +1,71 @@
+"""Program two playback stacks and inspect equal-priority handoffs without connecting any devices."""
+import json
+import sys
+from pathlib import Path
+from playwright.sync_api import expect, sync_playwright
+
+base = sys.argv[1].rstrip('/') + '/'
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(channel="chrome", headless=True, args=["--mute-audio"])
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, service_workers="block")
+    page.set_default_timeout(10000)
+    errors = []
+    page.on("pageerror", lambda e: errors.append(e.stack))
+    page.on("dialog", lambda d: d.accept())
+    page.goto(base + "?show=desk&at=41", timeout=30000)
+    q = page.locator
+
+    def slot(n, key):
+        return q(f'[data-slot="{n}"] [data-pb="{key}"]')
+
+    def tracking(n):
+        slot(n,"tracking").click()
+        expect(q("#pt-priority")).to_be_visible()
+
+    def program(n, value):
+        tracking(n)
+        q("#pt-priority").fill("73")
+        q("#pt-edit").click()
+        expect(q(".tk-scope")).to_contain_text(f"Playback {n} ·")
+        expect(q("#tk-title")).to_contain_text("S01")
+        q("#tk-percent").fill(str(value))
+        q("#tk-save").click()
+        expect(slot(n,"tracking")).to_have_text("P73")
+
+    program(1, 55)
+    program(3, 83)
+    slot(1, "edit").click()
+    expect(q('[data-p="x.trackingPriority"]')).to_have_value("73")
+    expect(q('[data-p="x.blend"]')).to_have_count(0)
+    page.keyboard.press("Escape")
+    slot(1, "go").click()
+    slot(3, "go").click()
+    expect(slot(1,"assert")).to_be_enabled()
+    tracking(1)
+    rows = q("#pt-list tbody tr")
+    expect(rows).to_have_count(2)
+    expect(rows.first).to_contain_text("3 ·")
+    if len(sys.argv) > 2:
+        page.screenshot(path=str(Path(sys.argv[2]) / "ownership.png"))
+    page.keyboard.press("Escape")
+    slot(1,"assert").click()
+    tracking(1)
+    expect(rows.first).to_contain_text("1 ·")
+    page.keyboard.press("Escape")
+    slot(1,"off").click()
+    expect(slot(1,"assert")).to_be_disabled()
+    tracking(1)
+    q("#pt-remove").click()
+    expect(slot(1,"tracking")).to_have_text("Track")
+    q("button.project").click()
+    with page.expect_download() as export:
+        q("#dialog [data-act=save]").click()
+    data = json.loads(export.value.path().read_text(encoding="utf-8-sig"))
+    slots = {x["slot"]: x for x in data["executors"]}
+    assert "trackingPriority" not in slots[1] and "tracking" not in slots[1]["steps"][0]
+    assert slots[3]["trackingPriority"] == 73
+    assert next(iter(slots[3]["steps"][0]["tracking"].values()))["level"]["value"] == 0.83
+    assert not any(c.get("tracking") for c in data["cues"])
+    assert not errors, errors
+    print("Two playback stacks, GO, Assert, release, owner inspection and project export passed.")
+    browser.close()

@@ -1,0 +1,82 @@
+"""Exercise a real local Studio provider against a synthetic, in-memory cue stack."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import time
+
+if __package__:
+    from . import ai_director, model_routes
+else:
+    import ai_director
+    import model_routes
+
+
+ROOT = Path(__file__).resolve().parents[1]
+BRIEFS = {
+    "aim": ("head", "Cue 2 only, set fixture 1 pan to -15 degrees; "
+            "Track fixture 1 tilt to 12 degrees from cue 2; Track fixture 1 zoom to 18 degrees from cue 2"),
+    "pattern": ("head", "Track fixture 1 gobo dots from cue 2; Release fixture 1 gobo at cue 4"),
+    "level": ("strip", "Track fixture 2 cell 3 at 40% from cue 2"),
+    "color": ("strip", "Track fixture 2 cell 3 color blue from cue 2"),
+    "playback": ("head", "executor 1 step 1 fixture 1 pan 38 track"),
+}
+
+
+def studio(*args, commands=None):
+    """Both context and verdict come from Studio's TypeScript implementation."""
+    result = subprocess.run(
+        ["node", "node_modules/jiti/lib/jiti-cli.mjs", "scripts/check_ai_tracking.ts", *args],
+        cwd=ROOT, input=json.dumps(commands), capture_output=True, encoding="utf-8", timeout=30,
+    )
+    if result.returncode and not result.stdout:
+        raise ValueError("Could not start the Studio check. Install dependencies with npm ci.")
+    report = json.loads(result.stdout)
+    if result.returncode:
+        raise ValueError("Studio check failed during " + report.get("failed", "setup"))
+    return report
+
+
+def check(provider, model):
+    book = model_routes.RouteBook()
+    # The real route book enforces loopback before discovery. No cloud opt-in or fallback.
+    connection = {"choices": [{"provider": provider, "model": model}], "allowCloud": False}
+    if model not in book.configure({"action": "discover", **connection})["models"]:
+        raise ValueError("Model not in the local catalog. Choose an installed chat model.")
+    route = book.configure({"action": "select", **connection})["route"]
+    try:
+        context = studio("context")
+        commands = {}
+        seconds = {}
+        for name, (target, brief) in BRIEFS.items():
+            start = time.monotonic()
+            try:
+                reply = book.request(
+                    {"route": route, "input": {"task": "plan", "brief": brief, "context": context[target]}},
+                    ai_director.direct, ai_director.ModelError,
+                )
+            except (ai_director.ModelError, ValueError) as exc:
+                raise ValueError(f"{name} request failed: {exc}") from None
+            if reply["fallback"] or reply["used"] != {"provider": provider, "model": model, "local": True}:
+                raise ValueError("Unexpected model route.")
+            commands[name] = reply["result"]["commands"]
+            seconds[name] = round(time.monotonic() - start, 3)
+        return {"provider": provider, "model": model, "seconds": seconds, **studio(commands=commands)}
+    finally:
+        book.clear()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--provider", choices=("lmstudio", "ollama", "custom"), default="lmstudio")
+    parser.add_argument("--model", required=True, help="Installed local model ID from AI connections")
+    args = parser.parse_args()
+    try:
+        print(json.dumps(check(args.provider, args.model), indent=2))
+    except (ai_director.ModelError, model_routes.api.ProviderError, ValueError, OSError, subprocess.TimeoutExpired) as exc:
+        raise SystemExit(f"Tracking check failed: {exc}") from None
+
+
+if __name__ == "__main__":
+    main()
+

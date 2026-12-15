@@ -7,6 +7,7 @@ import { type Executor, type ExecutorFrame, modes } from './executors';
 import { openBuilder, type PagePreview } from './executorBuilder';
 import { programSlot } from './executorEditor';
 import { openTakeEditor } from './takeEditor';
+import { openPlaybackTracking } from './playbackTrackingPanel';
 import './executor.css';
 
 type Host = {
@@ -40,8 +41,9 @@ function tile(slot: number, x?: Executor) {
   const first = x.steps[0];
   const col = visibleColors(first, first.layers.find((l) => l.enabled) ?? first.layers[0]);
   return `<div class="pb-channel" style="--ink:${col[1]};--a:${col[0]};--b:${col[2]}" data-slot="${slot}">
- <button data-pb="edit" aria-label="Edit playback ${slot}" title="Edit ${esc(x.name)}">${index}<strong>${esc(x.name)}</strong>${icon('Ellipsis', 14)}</button>
- <div class="pb-info"><span>${modes[x.mode]}</span><small></small></div>
+ <div class="pb-heading"><button data-pb="edit" aria-label="Edit playback ${slot}" title="Edit ${esc(x.name)}">${index}<strong>${esc(x.name)}</strong></button>
+ ${button('tracking', 'Playback ' + slot + ' tracking and ownership', 'Rows3', x.trackingPriority === undefined ? 'Track' : 'P' + x.trackingPriority, x.trackingPriority === undefined ? '' : 'pb-tracked')}</div>
+ <div class="pb-info"><span>${modes[x.mode]}</span>${x.trackingPriority === undefined ? '' : button('assert', 'Assert ' + x.name + ' tracked values without advancing', undefined, 'Assert')}<small></small></div>
  <div class="pb-meter"><i></i></div>
  <label><input type="range" min="0" max="1" step="0.01" value="${x.level}" aria-label="Playback ${slot} level"><output>${percent(x.level)}</output></label>
  <div class="pb-pads">${button('go', `GO ${x.name} (${n})`, undefined, 'GO')}${button('flash', `Hold for full · Shift + ${n}`, 'Zap')}${button('off', 'Release ' + x.name, 'CircleStop')}</div></div>`;
@@ -221,7 +223,7 @@ export class PlaybackDesk {
     <div ${calls?'class="pb-no-stack"':''}>${button('record', 'Record playback actions', 'Circle', 'Rec')}${button('replay', 'Replay from here · Shift to restart', 'Play', 'Replay')}</div>
     <div>${button('clear', 'Release all pages (Esc)', 'CircleOff', 'Release all')}<small id="pb-count"></small></div>
   </div><div class="pb-bank">${Array.from({ length: 8 }, (_, i) => tile(this.nth(i + 1), this.slot(this.nth(i + 1)))).join('')}</div>`;
-    if(calls) for(const edit of el.querySelectorAll<HTMLButtonElement>('[data-pb="edit"]')){
+    if(calls) for(const edit of el.querySelectorAll<HTMLButtonElement>('[data-pb="edit"], [data-pb="tracking"]')){
        edit.disabled=true;edit.title='Exit Cue stack to edit playback programming';
     }
     if (h.setTakes()) {
@@ -285,11 +287,14 @@ export class PlaybackDesk {
         if (target.textContent !== text) target.textContent = text;
       };
       update(info, status);
+      const assert = tile.querySelector<HTMLButtonElement>('[data-pb=assert]');
+      if (assert) assert.disabled = this.replay || takes || !(v.on || v.bump);
       update(tile.querySelector('output')!, percent(v.level));
       update(
         tile.querySelector('small')!,
         x.steps.length > 1
           ? v.step + 1 + ' / ' + x.steps.length
+          : x.trackingPriority !== undefined ? ''
           : x.motion
             ? 'Move'
             : x.blend === 'htp'
@@ -477,7 +482,7 @@ export class PlaybackDesk {
       return;
     }
     if (a === 'clear' || (a === 'replay' && this.h.setTakes())) return this.clear();
-    if (a === 'go' || a === 'off') {
+    if (a === 'go' || a === 'off' || a === 'assert') {
       const x = this.slot(n);
       if (x) this.perform(x, a);
       return;
@@ -490,6 +495,13 @@ export class PlaybackDesk {
     this.h.editable();
     this.releaseHeld();
     const s = this.materialize();
+    if (a === 'tracking') {
+      const x = this.slot(n);
+      if (!x) return;
+      const at = now();
+      return openPlaybackTracking(s, x, this.rack.status(x, at, s.bpm).step,
+        () => this.rack.advance(now(), s.bpm, this.fired), this.save);
+    }
     if (a === 'sheet') return openTakeEditor(s, this.save, this.h.seek);
     if (a === 'edit') return programSlot(s, n, this.h.cue(), this.save, this.h.audition);
     if (a === 'build') return openBuilder(s, this.page, this.save, this.h.time, this.h.previewPage);

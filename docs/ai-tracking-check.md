@@ -1,0 +1,33 @@
+# Rehearse AI tracking with a local model
+
+Use this check to qualify a model for **drafting** before an operator reviews its changes. It makes five real model requests using a synthetic Rivale Profile in 42-channel mode, an eight-cell RGB strip and one tracked playback. All show edits and output bytes stay in memory. It does not read your show, connect to lighting devices or change your Studio settings.
+
+## Run it
+
+Use a local inference server that runs the model on your computer. A loopback proxy can still forward requests elsewhere. The check refuses remote provider URLs, requires a model in the server’s catalog and has no fallback.
+
+From a source checkout with Python, Node and the project dependencies installed (`npm ci`), start your local server and use the exact ID shown under [AI connections](ai-connections.md). For example, with LM Studio on port 1234 and a loaded model named `qwen2.5-3b-instruct`, run
+
+```sh
+python scripts/check_ai_tracking.py --provider lmstudio --model qwen2.5-3b-instruct
+```
+
+For an installed Ollama model use `--provider ollama`. An OpenAI-compatible local server can use `--provider custom` with `OPEN_AMBILIGHT_CUSTOM_BASE_URL` set to its numeric loopback API base, such as `http://127.0.0.1:8080/v1`. Configure any required key through the environment as described in AI connections. The Studio launcher and a browser are unnecessary for this check.
+
+## Read the result
+
+Success prints a JSON report with the model, elapsed seconds per request, eight validated commands, the chosen blue, decoded values, playback positions and rejected edits. A failure exits nonzero. Check the named request or assertion stage before using that model for a rehearsal.
+
+| Check | Expected behavior |
+| --- | --- |
+| Head and beam | Cue 2 pans to −15° for that cue only. Cue 3 restores the operator’s 27°. Tilt tracks at 12° and zoom at 18°. |
+| Pattern | Dots appear in the preview and release on cue 4. The physical wheel byte stays at open. |
+| Emitter | The model chooses a blue-dominant color for cell 3. Only that cell gets a stored level of 40%. Pure blue decodes to RGB [0, 0, 102] at unity master. |
+| Output | Studio reloads the serialized draft, renders cue 2, encodes a DMX frame and decodes it through its console receiver. Pan, tilt and zoom must be within 0.005° of their targets. |
+| Ownership | Executor 1 takes pan to 38° while the main cue retains tilt, zoom, gobo and the emitter look. Off returns pan to −15°. |
+| Stale drafts | Studio rejects the proposed edits after an operator protects pan, the strip shrinks to two cells, or a replacement head lacks zoom. |
+
+The director limits the allowed targets, values and operations before generation. The model selects a color within that contract. Passing measures compatibility with these specific briefs. It does not measure free-form design skill, reliable live timing, browser interaction, networking, physical movement or actual optical output. Use measured request durations for planning time, and rehearse approved cues independently of model availability.
+
+For automated regression checks without a model, run `python -m unittest discover -s tests -p test_ai_tracking_check.py`. Those tests substitute replies at the provider boundary. The end-to-end fixture test requires the Node dependencies.
+
