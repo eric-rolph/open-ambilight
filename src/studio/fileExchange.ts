@@ -4,6 +4,7 @@ import { reviewQlc, saveQlc, scanQlc } from './qlcExchange';
 import { readAugment, saveAugment } from './augmentExchange';
 import { reviewXlights, saveXlights, scanXlights } from './xlightsExchange';
 import { reviewAbleton, saveAbleton, scanAbleton } from './abletonExchange';
+import { scanReaper, reviewReaper, saveReaper } from './reaperExchange';
 import { readMa2, saveMa2 } from './ma2Exchange';
 import { scanMax, readMax } from '../interaction/maxExchange';
 import { isCallsHeader, reviewVideoCalls } from './exchange';
@@ -14,7 +15,7 @@ import { createShow, makeLayer } from './presets';
 import { validateShow, type Show } from './model';
 
 export const fileTypes =
-  '.mvr,.gdtf,.asc,.xml,.maxpat,.avc,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio';
+  '.mvr,.gdtf,.asc,.xml,.maxpat,.avc,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.rpp,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio';
 export type Destination = 'mvr' | 'profile' | 'packages' | 'buildSet' | 'show' | 'csv' | 'signals';
 export type Changes = {
   show: Show;
@@ -164,6 +165,17 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
       compare: (name) => reviewXlights(s, bytes, name ?? ''),
       copy: () => saveXlights(s, bytes),
       copyLabel: 'Add cue track to copy',
+    };
+  }
+  if (ext === 'rpp') {
+    const d=scanReaper(bytes);
+    return {
+      title:'REAPER project',
+      info:`${d.count} point markers · ${d.regions} regions · ${s.cues.length} Studio cues`,
+      warnings:[...d.warnings, 'Times start at project zero. Check the song start. Regions, tracks and media references stay in the copy.'],
+      compare:()=>reviewReaper(s,bytes),
+      copy:()=>saveReaper(s,bytes),
+      copyLabel:'Write markers to copy',
     };
   }
   if (ext === 'als') {

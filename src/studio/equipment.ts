@@ -240,3 +240,25 @@ export function matchedPose(f: Fixture, input: Aim, spec: Equipment, seconds = 0
   } else if (aim.zoom !== undefined) aim.zoom = Math.min(spec.range[1], Math.max(spec.range[0], aim.zoom));
   return aim;
 }
+
+/** Offline fixture geometry in the GDTF root frame, in metres. The moving
+ * model pivots around the supplied hinge axes in its unposed position. */
+export type Vector3 = [number, number, number];
+export type Hinge = { origin: Vector3; axis: Vector3 };
+export type EquipmentPart = {
+  name: string;
+  source: 'glb' | '3ds' | 'primitive';
+  joint: 'fixed' | 'pan' | 'tilt';
+  vertices: number[];
+  indices: number[];
+  doubleSided?: boolean;
+};
+export type EquipmentBody = {
+  name: string;
+  mode: string;
+  parts: EquipmentPart[];
+  pan?: Hinge;
+  tilt?: Hinge;
+  beams: { name: string; origin: Vector3; direction: Vector3; radius: number; cell?:number; glow?:boolean; angle?:number; joint: EquipmentPart['joint'] }[];
+  warnings: string[];
+};

@@ -5,7 +5,7 @@ const MiB = 1024 * 1024;
 
 // unzipSync visits entries in central-directory order without exposing their CRCs.
 // Use the directory because streamed ZIPs can leave checksums out of local headers.
-function checksumReader(bytes: Uint8Array) {
+export function checksumReader(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const u16 = (at: number) => view.getUint16(at, true);
   const u32 = (at: number) => view.getUint32(at, true);
@@ -82,7 +82,7 @@ function directory(bytes: Uint8Array, replacementSize = 0) {
   return entries;
 }
 
-function verify(name: string, data: Uint8Array, entry: {originalSize:number,crc:number}) {
+export function verify(name: string, data: Uint8Array, entry: {originalSize:number,crc:number}) {
   if (data?.length !== entry.originalSize) throw Error('Incomplete file in MVR archive: ' + name);
   const stream = new ZipPassThrough(name);
   stream.ondata = () => {};
@@ -96,6 +96,19 @@ export function readModels(bytes: Uint8Array, names: Set<string>) {
     names.has(name) && /\.glb$/i.test(name) && originalSize <= 12 * MiB});
   for (const [name, data] of Object.entries(models)) verify(name,data,entries.get(name)!);
   return models;
+}
+
+/** Read the selected fixture files without decompressing other resources. */
+export function readEquipmentFiles(bytes: Uint8Array, names: Set<string>) {
+  const entries = directory(bytes);
+  let total = 0;
+  const files = unzipSync(bytes, {filter:({name,originalSize}) => {
+    if (!names.has(name) || !/\.gdtf$/i.test(name)) return false;
+    if ((total += originalSize) > 64 * MiB) throw Error('Equipment exceeds 64 MiB. Export fewer profiles.');
+    return true;
+  }});
+  for (const [name, data] of Object.entries(files)) verify(name,data,entries.get(name)!);
+  return files;
 }
 
 /** Replace only the scene. Embedded profiles, models and other resources are opaque bytes. */

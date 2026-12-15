@@ -11,6 +11,7 @@ import {
 import { plotProfiles, exportPortablePlot } from './portablePlot';
 import { exportSvgPlot } from './svgPlot';
 import { saveUsitt } from './usittExchange';
+import { exportReaper } from './reaperExchange';
 import { newQlc } from './qlcExchange';
 import { productionZip } from './bundle';
 import { exportGLB, exportDXF, exportOBJ } from './scenicCad';
@@ -249,6 +250,11 @@ export function openFileExchange(
           choice('als', 'FolderOpen', 'Choose Live Set'),
         ) +
         group(
+          'REAPER · RPP',
+          'Exchange cue starts with project markers or build a marker project for the audio team. ' + guide('reaper-exchange','Marker rules'),
+          choice('rpp','FolderOpen','Open RPP')+choice('rpp-save','Download','Save RPP'),
+        ) +
+        group(
           'xLights · XSQ',
           'Use a timing track to move cue starts, or add a new timing track to a sequence. ' +
             guide('xlights-exchange', 'Frame timing'),
@@ -272,6 +278,8 @@ export function openFileExchange(
           guide('signals', 'Signal routes'),
         );
       on('maxpat', () => pick('.maxpat'));
+      on('rpp',()=>pick('.rpp'));
+      on('rpp-save',()=>save(s.name+' - Cue markers.rpp',new Uint8Array(exportReaper(s)),'application/octet-stream'));
       on('als', () => pick('.als'));
       on('xsq', () => pick('.xsq'));
     }
