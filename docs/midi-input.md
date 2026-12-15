@@ -1,5 +1,7 @@
 # MIDI input in Studio
 
+For note velocity, controller learning and visual parameter mapping, see [Signals](signals.md).
+
 In **Live**, open **MIDI input**, select the incoming port and choose one mode. Listening starts only after you select a mode. **Stop listening** releases the input. Leaving Live also stops it. Studio does not send MIDI in any of these modes.
 
 The two options under **Full Frame & Show Control** request separate System Exclusive (SysEx) permission. They require a browser with [Web MIDI and SysEx support](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/requestMIDIAccess). Regular notes, faders and quarter-frame chase use ordinary MIDI permission.

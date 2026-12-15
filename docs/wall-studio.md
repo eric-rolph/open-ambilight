@@ -1,5 +1,7 @@
 # Wall Studio · From a stage drawing to a performed show
 
+Use [Signals](signals.md) to rehearse touch, musical, MIDI and local OSC control over the wall.
+
 **Design and validation plan · 13 December 2026**
 
 For editable output to patched LEDs, use [Studio → Assistant → Pixel design](show-assistant.md#pixel-design). [Nightfall · Counterpoint](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=counterpoint) maps a local AI draft to 128 tiles. These cues override demo video for the selected passage. **Use layers** restores the prior rendering. Wall Studio edits remain a separate video rehearsal.

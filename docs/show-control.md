@@ -1,5 +1,7 @@
 # OSC and PosiStageNet show monitor
 
+To map the local OSC preview level to color and intensity, see [Signals](signals.md), [Max](interaction-max.md) and [TouchDesigner](interaction-touchdesigner.md).
+
 Run `python scripts/show_control.py` from the repository and open [Show monitor](http://127.0.0.1:5199/). This standalone adapter needs only Python 3.10 or newer. The local dashboard starts with both UDP listeners stopped. It never translates incoming traffic into cues or motion commands. **Stop** clears the corresponding stream. Close the process with Ctrl+C to close all sockets.
 
 You can also launch both programs together with `python scripts/launch_studio.py --show-control` after building Studio. In the local app at port 5191, choose **Live prep → Control coverage → Protocols → Show control → Read monitor** for a snapshot of the listeners and up to eight tracker positions. Refresh with another click. The public Pages version links to these instructions and never polls your machine.
