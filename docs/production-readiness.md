@@ -10,6 +10,8 @@ Run [virtual rig rehearsal](music-and-rehearsal.md) to compare the player with a
 
 On 14 December 2026, the [Counterpoint](show-assistant.md#pixel-design) mix ran through the offline player model at 40 Hz for 182.72 seconds. The run exercised 400 fixtures, 58 universes and 32 cues. All 7,309 frames fit the 25 ms computation budget on the test Windows PC. The 99th percentile was 4.49 ms. The simulator found no missing cues, dark-state errors, position errors or decoded mismatches. It deliberately dropped 93 frames to exercise stale data and recovery. In memory, the Art-Net and sACN checks covered 425,488 and 427,054 packets respectively.
 
+The [Three Voices](show-assistant.md#edit-several-surfaces-together) run added separate tracks on the 768 backline and 256 ambient LEDs. All 96 cue and surface settings matched the editable rehearsal draft. On the same 7,309-frame exercise the 99th percentile was 6.25 ms, with no computation overruns, missing cues, dark-state errors, position errors or decoded mismatches. A separate test changed just the backline, compared all 400 fixtures and removed the override. The encoded output returned to the original bytes.
+
 Reproduce with `scripts/rehearse_rig.ts` on the exported show and `scripts/check_wire.py` on its capture. The clock and packet transport are simulated. These timings exclude browser graphics, real network delivery, fixture processing and optical response. An M1 frame rate, calibrated wall appearance and live failover still need independent measurement.
 
 ## Working from the same show

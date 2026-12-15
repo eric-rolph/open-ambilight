@@ -32,16 +32,30 @@ Open [Nightfall · Counterpoint](https://eric-rolph.github.io/open-ambilight/?sh
 3. Choose a color scheme to give the wall its own palette. **Follow lights** takes the cue palette or its enabled color layers. To design lights and pixels together, enable **Add matching pixels to lighting drafts** before a lighting request. Existing pixel settings are kept. **Match music** deliberately rescores the selected cues using section, motion and phrase shape.
 4. Choose **Apply changes** to make one undoable edit, or save a version before testing another idea. The website also supports direct requests such as `First drop wall orbit ember speed -50` and `Pixels level 40`. On a [120-LED strip](https://eric-rolph.github.io/open-ambilight/?show=strip), try `Pixels ripple prism speed 60`.
 
-In the [local launcher](ai-connections.md), choose the cue range and describe a change in **Direct the pixels**. For example, ask for “Hold slow ripples through the breakdown. Tighten the blades during the build and open the last hit into a spiral.” Uncheck controls to protect them. Color is protected by default. The model receives your brief, surface type, timing, section, numeric musical features and current settings through your chosen provider. This feature sends no audio. Locked cues are skipped. A cancelled or rejected batch leaves the previous draft intact.
+### Edit several surfaces together
+
+Open [Three Voices](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=voices). The three rows under the stage show what the matrix wall, backline and ambient strips do at each cue. Each column represents one cue regardless of duration. A short white bar shows level. Empty cells use the existing lighting layers.
+
+* Select the backline at cue 7. The wall opens into chevrons while the rails turn in reverse. Click **Copy look**, click the ambient row at cue 8, then Shift-click cue 11. **Paste look** previews all six copied settings across those four cues. The source surface stays in place. A copied look lasts until you clear it or close the assistant.
+* Arrow keys move between cues and tracks. Hold Shift to extend the range. In a compact window, pick the surface beside the stage and use the cue selector, the target menu or a numbered prompt such as `Cues 8-11 ambient strips silk speed 25`. **Track timeline** switches the desktop view back to the time-scaled cue ribbon.
+* In Counterpoint, select **Whole song** and press **Fill 64 empty tracks**. This uses the existing lead pattern, its colors and speed to build supporting looks. Backline sweeps run in counter-motion. Ambient patterns move more slowly. The generated settings are independent and editable. Existing tracks and locked cues are preserved.
+* **Strip base** sets the shared image for strips without an override. A programmed group takes priority over that image. Select a group and use **Use base** to return to the shared look or **Use layers** if there is no base. The same rules apply to grouped matrix panels.
+
+In the [local launcher](ai-connections.md), choose the cue range and describe a change in **Direct the pixels**. For example, ask for “Hold slow ripples through the breakdown. Tighten the blades during the build and open the last hit into a spiral.” Uncheck controls to protect them. Color is protected by default. The provider receives your brief, surface type, timing, section, numeric musical features and current settings, including other tracks as read-only context. Only the selected surface is editable. This feature sends no audio. Locked cues are skipped. A cancelled or rejected batch leaves the previous draft intact.
 
 | Editable step | Result |
 | --- | --- |
 | `cue 7 pixels matrix orbit ember level 72 speed -50 detail 4 response 40` | Set a reverse spiral on the matrix. |
-| `cue 7-10 pixels level 48` | Change intensity only on programmed cues. Unprogrammed cues start from the default matrix settings. |
+| `cue 7-10 pixels matrix level 48` | Change intensity on the matrix. Leave strips alone. |
+| `cue 1-32 pixels ensemble` | Fill empty surfaces with complementary looks. |
+| `cue 7 pixels strip-rim orbit speed -50` | Apply a reverse spiral to the backline strips. |
+| `cue 8-11 pixels strip-ambient clear` | Remove only the ambient overrides. |
 | `cue 1-4 pixels link strip` | Add a musical pattern to cues without a pixel look. |
-| `cue 7 pixels clear` | Remove the override. |
+| `cue 7 pixels matrix clear` | Remove the shared matrix look. |
 
-Each cue has one pixel surface, either the assembled matrix or the strips. Speed ranges from −200 to 200. At 100 a cycle lasts four beats. At zero the spatial phase holds, and music response can still animate it. Set response to zero for a still frame. Detail runs from 1 to 8. Level and music response run from 0 to 100%.
+Surface names use `matrix` or `strip`. Add the patch group suffix `-truss`, `-wings`, `-center`, `-floor`, `-rim` or `-ambient` for a group override. Groups follow patch membership. An unqualified command is rejected on a cue with several tracks. Use an up-to-date player for multi-track shows. The first look stays in `cue.pixels` and additional looks are stored in `cue.pixelTracks`. A target can occur only once.
+
+Speed ranges from −200 to 200. At 100 the motion clock advances a cycle in four beats. At zero the spatial phase holds, and music response can still animate it. Set response to zero for a still frame. Detail runs from 1 to 8. Level and music response run from 0 to 100%.
 
 The pattern replaces the selected surface's base RGB before fades, gains, master and blackout. Programmed matrix cues take priority over the Nightfall demo wall. [Wall Studio](wall-studio.md) video edits remain separate. A pattern is a light cue at the rig's LED resolution. It does not export an HD media file.
 

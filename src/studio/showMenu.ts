@@ -233,6 +233,7 @@ const groups: { name: string; items: Command[] }[] = [
     items: [
       ['concert:nightfall', 'Disc3', 'Nightfall', 'Extended mix · 3:02', '', 'music rehearsal track'],
       ['concert:counterpoint', 'Grid3x3', 'Nightfall · Counterpoint', '32 LED wall cues · 3:02', '', 'music ai pixel design festival matrix pattern'],
+      ['concert:voices', 'Layers', 'Nightfall · Three Voices', 'Three pixel tracks · 3:02', '', 'music ai pixel design festival strips wall backline ambient'],
       ['concert:who-else', 'Disc3', 'Who Else Did You Tell', 'Eric Rolph · 3:27', '', 'demo concert music song laser strobe'],
       ['concert:nightfall-original', 'History', 'Nightfall · Original show', 'Synth study · 2:00', '', 'demo previous saved edits'],
       [

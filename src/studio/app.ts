@@ -174,7 +174,7 @@ import { arrangeToMusic } from './phrases';
 import { type Launch, launchDelay, CueMonitor } from './desk';
 import * as menus from './menus';
 import { festivalNightfall } from '../walls/rig';
-import { counterpoint } from './counterpoint';
+import { counterpoint, threeVoices } from './counterpoint';
 import { hasMatrix } from './pixelLook';
 import { DemoWall, demoTrack } from '../walls/demo';
 
@@ -275,8 +275,10 @@ const example = isStudy(exampleType) || festival || exampleType === 'strip' || e
 const autoBenchmark = festival && !concertExample && options.get('bench') === '1';
 // Give the new arrangement its own save. The original link in the menu
 // still opens any edits made under the former Nightfall storage key.
-const mix = nightfallExample && ['concert', 'base', 'stems', 'counterpoint'].includes(options.get('mix') ?? '')
+const nightfallMixes = ['concert', 'base', 'stems', 'counterpoint', 'voices'];
+const mix = nightfallExample && nightfallMixes.includes(options.get('mix') ?? '')
   ? options.get('mix') : undefined;
+const festivalMix = mix === 'counterpoint' || mix === 'voices';
 const saveName = nightfallExample ? 'nightfall-extended' + (mix ? '-' + mix : '')
   : originalExample ? 'nightfall' : exampleType;
 const home = example ? undefined : homeProject(
@@ -316,6 +318,7 @@ function boot(study = false) {
   }
   if (concertExample) return whoElseShow();
   if (mix === 'counterpoint') return counterpoint();
+  if (mix === 'voices') return threeVoices();
   if (nightfallExample) return nightfallRecordingShow(
     'amphitheatre', mix === 'base' ? 'off' : 'concert', !mix || mix === 'stems',
   );
@@ -443,7 +446,7 @@ let s = history.show;
 graphics.hasWall = () => !!(nightfallExample || originalExample || concertExample || home) && !!demoTrack(s);
 graphics.canEditWall = () => graphics.hasWall() && demoTrack(s) === 'recording';
 graphics.pixelCues = () => s.cues.filter(hasMatrix).length;
-const festivalDemo = () => (home && !home.saved) || mix === 'counterpoint';
+const festivalDemo = () => (home && !home.saved) || festivalMix;
 const nightfallCamera = cameraTrack(recordingLength, nightfallShots);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const cameraAvailable = () => graphics.canEditWall() && s.fixtures.length === 400 &&
@@ -462,7 +465,8 @@ function attachNightfall(playing: boolean) {
     : recordingGrid;
   const deck = audio;
   void deck.startRecording({
-    url: recordingUrl, title: mix === 'counterpoint' ? 'Nightfall · Counterpoint' : 'Nightfall', duration: recordingLength,
+    url: recordingUrl, title: mix === 'counterpoint' ? 'Nightfall · Counterpoint' :
+      mix === 'voices' ? 'Nightfall · Three Voices' : 'Nightfall', duration: recordingLength,
     ...grid, sha256: recordingHash,
     playing, peaks: recordingPeaks(), analysis: recordingAnalysis,
   }).then(ready => {
@@ -3426,7 +3430,7 @@ async function act(action: string) {
       if (chase || msc) throw Error('Stop external sync before opening a demo.');
       if (!history.saved && !confirm('Changes could not be saved locally. Open a demo and leave this show?'))
         return;
-      if (v === 'concert' || v === 'base' || v === 'stems' || v === 'counterpoint') {
+      if (v && nightfallMixes.includes(v)) {
         const at = audio.recordingHash === recordingHash ? audio.time : 0;
         audio.pause();
         return location.assign('./?show=nightfall&mix=' + v + '&at=' + at.toFixed(3));
@@ -3476,7 +3480,7 @@ async function act(action: string) {
       return;
     case 'muteAudio':
       audio.setMuted(!audio.muted);
-      if (home || mix === 'counterpoint') stageViews();
+      if (home || festivalMix) stageViews();
       transport();
       return;
     case 'loop':
@@ -4619,7 +4623,7 @@ if (concertExample) {
 }
 refreshPatch();
 if (example || audio.recordingHash) {
-  if ((home || mix === 'counterpoint') && cameraAvailable()) Object.assign(scene, cameraAngles[0]);
+  if ((home || festivalMix) && cameraAvailable()) Object.assign(scene, cameraAngles[0]);
   else if (isStudy(exampleType) || festival) {
     const { yaw, elevation, zoom } = cameraAngles[concertExample || nightfallExample ? 6 : exampleType === 'waves' ? 0 : 5];
     Object.assign(scene, { yaw, elevation, zoom });

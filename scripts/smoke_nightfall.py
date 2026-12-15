@@ -105,7 +105,7 @@ with sync_playwright() as pw:
         accents.select_option(style)
         expect(page.locator("#score-clips .clip")).to_have_count(32)
     page.click('[data-act="design"]')
-    for mix, level in [("base", 0.58), ("concert", 0.74), ("counterpoint", 0.68)]:
+    for mix, level in [("base", 0.58), ("concert", 0.74), ("counterpoint", 0.68), ("voices", 0.72)]:
         page.click("#transport .audio")
         page.click('[data-act="concert:' + mix + '"]')
         page.wait_for_url(base + "?show=nightfall&mix=" + mix + "&at=*")
@@ -113,7 +113,13 @@ with sync_playwright() as pw:
         set_level(page, level)
         layers = page.evaluate("k => JSON.parse(localStorage[k]).cues.flatMap(c=>c.layers.map(l=>l.name))",
                                key + "-nightfall-extended-" + mix)
-        if mix == "counterpoint":
+        if mix == "voices":
+            tracks = page.evaluate("k => JSON.parse(localStorage[k]).cues.map(c=>c.pixelTracks)",
+                                   key + "-nightfall-extended-voices")
+            assert len(tracks) == 32 and all(len(row) == 2 for row in tracks)
+            assert tracks[6][0]["speed"] == -50 and tracks[6][0]["pattern"] == "orbit"
+            assert page.evaluate("k => JSON.parse(localStorage[k]).master", key + "-nightfall-extended-counterpoint") == 0.68
+        elif mix == "counterpoint":
             looks = page.evaluate("k => JSON.parse(localStorage[k]).cues.map(c=>c.pixels)",
                                   key + "-nightfall-extended-counterpoint")
             assert len(looks) == 32 and len({look["pattern"] for look in looks}) == 6

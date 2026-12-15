@@ -1,4 +1,5 @@
 import { festivalNightfall } from '../walls/rig';
+import { pixelCommand } from './pixelCommands';
 import type { PixelPattern } from './pixelLook';
 
 // Saved result from the local director. A fixed score keeps this mix
@@ -45,5 +46,14 @@ export function counterpoint() {
     const [pattern, level, speed, detail, response] = score[i];
     cue.pixels = { target: 'matrix', palette: 'source', pattern, level, speed, detail, response };
   });
+  return show;
+}
+
+/** Reproduce the reviewed two-step draft against Counterpoint. Both
+ * steps use the same selection and validation as an operator edit. */
+export function threeVoices() {
+  const show = counterpoint();
+  pixelCommand(show,show.cues.map((_,i) => i),'ensemble');
+  pixelCommand(show,[6],'strip-rim orbit speed -50');
   return show;
 }
