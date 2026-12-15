@@ -6,6 +6,11 @@ import { cameraAngles } from './gpu/camera';
 import { clamp, cueAt, type Show } from './model';
 import { cueDuration } from './transition';
 import { gradientOf } from './arcGraph';
+import { aiArc, arcOf } from './arcPlan';
+import { arcFallback } from './arcMusic';
+import { arcColors, arcPalettes } from './arcLook';
+import { recordingHash, recordingMap } from './nightfallRecording';
+import { directLighting, lightScopes, lightSteps, readDirection, type LightScope } from './lightDirection';
 import type { SongMap } from './songScan';
 import { assistantExamples } from './assistantExamples';
 import { directSet, setFocus, suggestSet } from './setDirection';
@@ -107,6 +112,31 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
    <div class="sa-scroll">
     <div class="sa-reference"><span>${isDirector ? 'Director snapshot' : 'Editing'} · ${clock(cue.time, true)}</span><strong>${esc(context)}</strong>
      ${selected ? `<small>Fixture ${pos.fixture + 1} · ${esc(selected.name)}</small>` : ''}</div>
+    <section id="sa-light" aria-label="Lighting direction">
+      <div class="sa-field"><label for="sa-light-words">Direct the lights</label>
+        <select id="sa-target" aria-label="Cues to change"></select>
+      </div>
+      <div id="sa-target-info"></div>
+      <textarea id="sa-light-words" rows="2" maxlength="1600" aria-describedby="sa-target-info"
+        placeholder="Make the first drop glacier blue with 70% motion"></textarea>
+      <div id="sa-looks" aria-label="Lighting suggestions">
+       ${(['glacier', 'ember', 'prism'] as const).map(key =>
+         `<button type="button" data-look="${key}" title="Preview ${arcPalettes[key]}">${colorStrip(arcColors(key)!.join(' '))}${arcPalettes[key]}</button>`).join('')}
+       <button type="button" data-look="less motion">Less motion</button>
+      </div>
+      <div class="sa-actions">
+        ${button('light-preview', 'Preview', 'Eye', 'class="box" title="Preview locally (' + ctrl + ' + Enter)"')}
+        ${launcher ? button('light-ai', 'Draft with AI', 'Sparkles', 'class="box"') : ''}
+        ${button('light-review', 'Review', undefined, 'hidden')}
+      </div>
+      <div id="sa-light-status" role="status"></div>
+      <div id="sa-light-last" hidden><span></span>${button('light-revise', 'Revise', 'Undo2', 'title="Undo this direction and revise its wording"')}</div>
+      <details class="sa-help"><summary>What can I ask?</summary>
+       <p>Choose a target or name it first. Try “Cues 2–4 amber at 60% light”, “Make it wider” or “20% less motion”. Relative adjustments move by 15 percentage points unless specified. Drops include finales.</p>
+       <p>Preview uses local rules. Follow-ups adjust the draft. Select another cue on the ribbon to change the target. Locked cues stay protected.</p>
+       ${launcher ? `<p>Draft with AI sends your request, timing, musical features and cue settings to ${esc(connectionLabel())}. For rig, layer or FX requests, use Full show AI below.</p>` : ''}
+      </details>
+    </section>
     <details id="sa-set">
      <summary>${icon('Box', 15)}Set directions <small>Build &amp; adjust in 3D</small></summary>
      <div class="sa-field"><label for="sa-piece">Set piece</label>
@@ -126,11 +156,11 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     </details>
     ${
       launcher
-        ? `<div id="sa-model">
+        ? `<details id="sa-model"><summary>Full show AI</summary>
      <div class="sa-field"><label for="sa-brief">Ask AI</label><small>${esc(connectionLabel())}</small></div>
      <textarea id="sa-brief" maxlength="1600" rows="3" placeholder="Add a cyan chase to the side towers for the last cue. Let it fade in over two beats."></textarea>
      <div class="sa-actions"><label><input type="checkbox" id="sa-followup" disabled>Revise these steps</label>${button('ask', 'Draft with AI', 'Sparkles', 'class="box"')}</div>
-    </div>`
+    </details>`
         : ''
     }
     <div id="sa-compose">
@@ -184,8 +214,10 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     brief = $<HTMLTextAreaElement>('brief');
   const followup = $<HTMLInputElement>('followup');
   type Direction = { prompt: string; index: number; ai: boolean };
-  type Draft = { text: string; request?: Direction };
+  type LightTurn = { prompt: string; scope: LightScope; summary: string; first: number };
+  type Draft = { text: string; request?: Direction; light?: LightTurn };
   let lastRequest: Direction | undefined;
+  let lastLight: LightTurn | undefined;
   const drafts: Draft[] = [], future: Draft[] = [];
   const set = $<HTMLDetailsElement>('set'), piece = $<HTMLSelectElement>('piece'),
     direction = $<HTMLTextAreaElement>('direct');
@@ -197,13 +229,14 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
       $('last').querySelector('small')!.textContent = (lastRequest.ai ? 'AI · ' : 'Local · ') + lastRequest.prompt;
   }
   function saveDraft() {
-    drafts.push({ text: lines.value, request: lastRequest });
+    drafts.push({ text: lines.value, request: lastRequest, light: lastLight });
     if (drafts.length > 24) drafts.shift();
     future.length = 0;
   }
-  function setDraft(text: string, request?: Direction) {
+  function setDraft(text: string, request?: Direction, light?: LightTurn) {
     if (text !== lines.value) saveDraft();
     lastRequest = request;
+    lastLight = light;
     lines.value = text;
     historyButtons();
   }
@@ -287,6 +320,9 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
   function refreshIndex(i: number) {
     if (i === current) return;
     current = i;
+    const mustPreview = needsLightPreview();
+    applyBtn.innerHTML = mustPreview ? icon('Eye') + 'View proposal' :
+      icon('Check') + (isDirector ? 'Apply &amp; keep' : 'Apply changes');
     pick.value = String(i);
     $('ribbon')
       .querySelectorAll('button')
@@ -325,9 +361,15 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
           (el.onclick = () => {
             jump(i);
             refreshIndex(i);
+            targetCue(i);
           }),
       );
     refreshIndex(active);
+    markTargets();
+  }
+  function needsLightPreview() {
+    return plan && lastLight && (!proposed || (current !== lastLight.first &&
+      (!lastLight.scope.ids.includes(current) || !plan.changes.some(c => c.type === 'cue' && c.cue === current))));
   }
   function setExamples(on: boolean) {
     $('examples').hidden = !on;
@@ -358,6 +400,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     action('direct-review').hidden = true;
     $('turn').textContent = '';
     clearPlan();
+    refreshLighting();
     if (set.open) refreshSet();
   }
   function append(text: string) {
@@ -550,7 +593,8 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
         : parts.join(' · ') + ' changed';
       setExamples(false);
       area.hidden = false;
-      display(true, result.position.cue);
+      display(true, lastLight?.first ?? result.position.cue);
+      refreshLighting();
       if (changed('set')) stageView();
       const suggestion = result.steps.at(-1);
       if (suggestion?.line.match(/^desk\s+song\b/i)) previewExecutor(-1);
@@ -560,7 +604,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
         at = clamp(fxTime, 0, result.show.duration);
         if (['plan', 'plot', 'pixels', 'current'].includes(camera.value)) camera.value = '0';
       }
-      (prepared && set.open ? set : area).scrollIntoView({ block: 'start' });
+      (prepared && set.open ? set : lastLight ? $('light') : area).scrollIntoView({ block: 'start' });
     } catch (e) {
       clearPlan();
       warning(e instanceof Error ? e.message : 'Check the step order.');
@@ -577,10 +621,11 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
   action('exit').onclick = action('cancel').onclick = closePanel;
   function recall(from: Draft[], to: Draft[]) {
     if (!from.length) return;
-    to.push({ text: lines.value, request: lastRequest });
+    to.push({ text: lines.value, request: lastRequest, light: lastLight });
     const restored = from.pop()!;
     lines.value = restored.text;
     lastRequest = restored.request;
+    lastLight = restored.light;
     historyButtons();
     if (lines.value.trim()) previewPlan();
     else update();
@@ -596,6 +641,145 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     direction.value = prior.prompt;
     direction.focus();
     direction.select();
+  };
+  const lightWords = $<HTMLTextAreaElement>('light-words');
+  const targets = $<HTMLSelectElement>('target');
+  let lightChoices: LightScope[] = [];
+  let lightIndex = pos.cue;
+  let lightTask: AbortController | undefined;
+  function lightStatus(text: string, failed = false) {
+    $('light-status').textContent = text;
+    $('light-status').classList.toggle('sa-failed', failed);
+  }
+  function markTargets() {
+    const base = plan?.show ?? show;
+    const scope = lightChoices[targets.selectedIndex];
+    const ids = new Map(scope?.ids.map(i => [base.cues[i]?.id, !!base.cues[i]?.arc?.locked]));
+    $('ribbon').querySelectorAll('button').forEach((b, i) => {
+      const id = visible.cues[i].id;
+      b.toggleAttribute('data-target', ids.has(id));
+      b.toggleAttribute('data-locked', !!ids.get(id));
+    });
+    if (!scope) return;
+    const locked = scope.ids.filter(i => base.cues[i]?.arc?.locked).length;
+    const first = base.cues[scope.ids[0]];
+    if (!first) return;
+    const look = arcOf(first);
+    const summary = scope.ids.length === 1
+      ? `${arcPalettes[look.palette]} · Light ${look.level}% · Motion ${look.motion}% · Width ${look.width}%`
+      : stepCount(scope.ids.length, 'cue') + ' selected';
+    $('target-info').textContent = summary + (locked ? ' · ' + locked + ' locked' : '');
+  }
+  function selectLighting(index: number, scope?: LightScope) {
+    const base = plan?.show ?? show;
+    lightIndex = base.cues[index] ? index : 0;
+    lightChoices = lightScopes(base, lightIndex);
+    let selected = 0;
+    if (scope && scope.ids.every(i => base.cues[i])) {
+      selected = lightChoices.findIndex(c => c.label === scope.label && c.ids.join() === scope.ids.join());
+      if (selected < 0) selected = lightChoices.push(scope) - 1;
+    }
+    targets.replaceChildren(...lightChoices.map((c, i) => new Option(c.label, String(i))));
+    targets.selectedIndex = selected;
+    markTargets();
+  }
+  function targetCue(index: number) {
+    lightTask?.abort();
+    const base = plan?.show ?? show;
+    const i = base.cues.findIndex(c => c.id === visible.cues[index].id);
+    if (i < 0) return lightStatus('Choose a cue in the proposed show.', true);
+    selectLighting(i);
+    lightStatus('');
+  }
+  function refreshLighting() {
+    const pending = !plan && !!lines.value.trim();
+    selectLighting(plan ? lastLight?.first ?? plan.position.cue : pos.cue, plan ? lastLight?.scope : undefined);
+    action('light-review').hidden = !plan;
+    $('light-last').hidden = !lastLight || !plan;
+    $('light-last').querySelector('span')!.textContent = lastLight?.prompt ?? '';
+    lightStatus(pending ? 'Preview your editable steps first.' : lastLight?.summary ?? '');
+    lightWords.placeholder = plan ? 'Refine the draft, e.g. “Make it 15% dimmer”'
+      : lightChoices.some(c => c.label === 'First drop')
+        ? 'Make the first drop glacier blue with 70% motion' : 'Make this cue gold with 70% motion';
+  }
+  targets.onchange = () => {
+    lightTask?.abort();
+    lightStatus('');
+    markTargets();
+  };
+  async function directLights(ai: boolean, shortcut?: string) {
+    if (lightTask) { lightTask.abort(); return; }
+    if (controller) return lightStatus('Finish or cancel the other draft first.', true);
+    if (!plan && lines.value.trim()) return lightStatus('Preview your editable steps first.', true);
+    const prompt = shortcut ?? lightWords.value.trim();
+    if (!prompt) { lightWords.focus(); return lightStatus('Describe a change or choose a look.', true); }
+    const base = plan?.show ?? show;
+    const task = new AbortController();
+    const previous = lines.value;
+    const prior = lightChoices[targets.selectedIndex];
+    const priorIndex = lightIndex;
+    try {
+      const edit = readDirection(base, lightIndex, prior, prompt);
+      let next: Show, story = '';
+      if (ai) {
+        if (edit.scope !== prior) selectLighting(edit.scope.ids[0], edit.scope);
+        const wasDisabled = applyBtn.disabled;
+        controller = lightTask = task;
+        action('light-ai').textContent = 'Stop drafting';
+        applyBtn.disabled = true;
+        task.signal.addEventListener('abort', () => {
+          lightTask = controller = undefined;
+          action('light-ai').innerHTML = icon('Sparkles') + 'Draft with AI';
+          applyBtn.disabled = wasDisabled;
+          lightStatus('Cancelled. Your draft is unchanged.');
+        }, { once: true });
+        const moments = plan?.replaces ? undefined : map?.moments ??
+          (base.beatSha256 === recordingHash ? recordingMap().moments : undefined);
+        const result = await aiArc(base, arcFallback(base, moments), edit.scope.ids, 'festival',
+          prompt, task.signal, (i, n) => lightStatus(`Drafting ${edit.scope.label} · ${i} of ${n}`));
+        if (task.signal.aborted) return;
+        if (!dialog.open || previous !== lines.value) { task.abort(); return; }
+        next = result.show;
+        story = result.story;
+      } else next = directLighting(base, edit);
+      const change = lightSteps(base, next, edit.scope, previous);
+      const result = buildPlan(show, pos, change.text, map);
+      const summary = stepCount(change.changed, 'cue') + ' changed' +
+        (change.locked ? ' · ' + change.locked + ' locked and skipped' : '') + (story ? '. ' + story : '');
+      if (ai) task.abort();
+      setDraft(change.text, undefined, { prompt, scope: edit.scope, summary, first: change.first });
+      if (followup) followup.checked = true;
+      if (!shortcut) lightWords.value = '';
+      previewPlan(result);
+      lightWords.focus({ preventScroll: true });
+    } catch (e) {
+      if (task.signal.aborted) return;
+      if (ai) task.abort();
+      selectLighting(priorIndex, prior);
+      lightStatus((e instanceof Error ? e.message : 'Check the lighting direction.') +
+        (plan ? ' Previous draft kept.' : ''), true);
+    }
+  }
+  action('light-preview').onclick = () => directLights(false);
+  if (launcher) action('light-ai').onclick = () => directLights(true);
+  lightWords.oninput = () => { lightTask?.abort(); lightStatus(''); };
+  lightWords.onkeydown = e => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      void directLights(false);
+    }
+  };
+  $('looks').querySelectorAll<HTMLButtonElement>('[data-look]').forEach(b =>
+    b.onclick = () => directLights(false, b.dataset.look));
+  action('light-review').onclick = () => area.scrollIntoView({ block: 'start' });
+  action('light-revise').onclick = () => {
+    const prior = lastLight;
+    if (!prior) return;
+    recall(drafts, future);
+    selectLighting(prior.scope.ids[0], prior.scope);
+    lightWords.value = prior.prompt;
+    lightWords.focus();
+    lightWords.select();
   };
   function refreshSet(index?: number) {
     const staged = plan?.show ?? show;
@@ -783,11 +967,13 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     const index = Number(pick.value);
     jump(index);
     refreshIndex(index);
+    targetCue(index);
   };
   dialog.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((b, i) => (b.onclick = () => tab(i)));
   lines.onbeforeinput = () => { if (plan) saveDraft(); };
   lines.oninput = () => {
     lastRequest = undefined;
+    lastLight = undefined;
     future.length = 0;
     historyButtons();
     update();
@@ -801,6 +987,10 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
   review.onclick = () => previewPlan();
   applyBtn.onclick = () => {
     if (!plan || controller || applyBtn.disabled || !dialog.open) return;
+    if (needsLightPreview()) {
+      display(true, lastLight!.first);
+      return;
+    }
     try {
       const index = proposed ? current : cueAt(plan.show.cues, at);
       const indexLayer = index === plan.position.cue ? plan.position.layer : 0;
@@ -865,8 +1055,9 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
   tab(0);
   transport();
   clearPlan();
+  refreshLighting();
   if (!dialog.open) dialog.showModal();
-  (launcher ? brief : lines).focus({ preventScroll: true });
+  lightWords.focus({ preventScroll: true });
   return (now: number, track: number): Preview => {
     if (sync) at = clamp(track * visible.duration, 0, visible.duration - 0.00001);
     else if (playing && stamp) {

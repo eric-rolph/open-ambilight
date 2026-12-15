@@ -1946,8 +1946,11 @@ function assistantStage(now: number, t: number) {
   const fade = cueDuration(target);
   if (running) rehearsal.frozen = undefined;
   else rehearsal.frozen ??= structuredClone(analysis);
+  const nightfallPreview = dialog.classList.contains('show-assistant') &&
+    audio.recordingHash === recordingHash && demoTrack(show) === 'recording';
   const music =
     previewMusic ??
+    (nightfallPreview ? recordingAnalysis(at, audio.sensitivity) : undefined) ??
     rehearsal.demo?.analysis(
       (at * NIGHTFALL_LENGTH) / show.duration,
       balancedPreview ? 1 : audio.sensitivity,
@@ -1985,11 +1988,12 @@ function assistantStage(now: number, t: number) {
   });
   // Isolation is a display filter on the private rehearsal frame.
   if (previewHeads) for (const [id, color] of f.rgb) if (!previewHeads.has(id)) color.fill(0);
-  if (dialog.classList.contains('fx-editor') && graphics.wall !== 'off' && graphics.hasWall() &&
+  const previewWall = nightfallPreview && !executor && !replayTake && !director && fixture < 0;
+  if ((dialog.classList.contains('fx-editor') || previewWall) && graphics.wall !== 'off' && graphics.hasWall() &&
     !isolatedStep && !blackout && !previewHeads && !media.active && !dmx.connected && !strip.connected)
-    demoWall.attach(show, at, graphics.wall === 'full');
+    demoWall.attach(show, at, graphics.wall === 'full', previewWall ? graphics.wallEdit : undefined);
   try {
-    scene.render(show, f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0);
+    scene.render(demoWall.renderShow(show), f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0);
   } finally {
     demoWall.detach();
   }
@@ -2488,9 +2492,11 @@ function assist() {
         ? 'Live snapshot through ' + clock(show.duration, true) + '. Apply keeps only this recorded interval.'
         : audio.playerTrack?.bins
           ? 'Choose Follow to preview against the saved recording analysis. Relink the song to hear it.'
-          : audio.source === 'demo'
-            ? 'Demo cues use their own beat and energy. The song transport stays in place.'
-            : 'Loop uses the current audio input. Choose Follow to synchronize with playback.',
+          : audio.recordingHash === recordingHash && demoTrack(show) === 'recording'
+            ? 'Nightfall uses the recorded beat and instrument levels at the preview position. Follow returns to the song clock.'
+            : audio.source === 'demo'
+              ? 'Demo cues use their own beat and energy. The song transport stays in place.'
+              : 'Loop uses the current audio input. Choose Follow to synchronize with playback.',
     close() {
       auditionPlan = undefined;
       rehearsal = undefined;

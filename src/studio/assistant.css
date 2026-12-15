@@ -228,10 +228,83 @@ body.sa-open
 .sa-actions .box:hover {
   background: #483762;
 }
-#sa-model {
+#sa-light, #sa-model {
   border-bottom: 1px solid var(--line);
   margin: 0 0 14px;
   padding: 0 0 4px;
+}
+#sa-light { display: block; scroll-margin-top: 14px }
+#sa-light .sa-field label { flex-shrink: 0 }
+#sa-target {
+  min-width: 0;
+  max-width: 59%;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+#sa-target-info, #sa-light-status, #sa-light-last {
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+#sa-target-info {
+  color: #b9bdd1;
+  margin: 4px 0 9px;
+}
+#sa-light-status { color: var(--cyan) }
+#sa-light-status.sa-failed { color: #ffbf9b }
+#sa-light-last {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#sa-light-last span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#sa-light-last button { flex: none }
+#sa-light .sa-actions { justify-content: flex-start; flex-wrap: wrap; gap: 6px }
+#sa-light-review { margin-left: auto }
+#sa-light .sa-help { margin: 4px 0 0; border-top: none; color: #c1c4d6; font-size: 12px; line-height: 1.5 }
+#sa-light .sa-help summary { font-size: 12px; padding: 5px 0 8px }
+#sa-looks {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr) 1.25fr;
+  gap: 5px;
+  margin-top: 7px;
+}
+#sa-looks button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  padding: 6px;
+  gap: 4px;
+  color: #e1e3ef;
+  background: #252733;
+  line-height: 1.2;
+  font-size: 11px;
+  height: auto;
+  min-width: 0;
+  white-space: normal;
+}
+#sa-looks button:hover { background: #363749 }
+#sa-looks .sa-swatches { height: 5px; border-radius: 2px }
+#sa-examples .sa-tabs button { flex: 1 0 auto; padding: 4px 8px }
+#sa-ribbon button[data-target] {
+  opacity: 1;
+  box-shadow: inset 0 -3px var(--cyan), inset -1px 0 #15151a;
+}
+#sa-ribbon button[data-target][aria-pressed=true] span { background: #11131b; color: var(--cyan) }
+#sa-ribbon button[data-locked] { box-shadow: inset 0 -3px #f4c986, inset -1px 0 #15151a }
+#sa-light button:focus-visible, #sa-target:focus-visible { outline: 2px solid var(--violet) }
+@media (max-width: 375px) {
+  #sa-target { max-width: 52% }
+  #sa-looks button { padding-inline: 3px }
+  #sa-light .sa-actions .box { padding-inline: 8px }
 }
 #sa-set {
   margin: 0 0 14px;
