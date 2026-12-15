@@ -44,12 +44,14 @@ const COLUMNS = {
   pixelFeed: 'Pixel feed',
   accessory: 'Lens accessory (JSON)',
   prismFit: 'Prism preview (JSON)',
+  bladeFit: 'Blade calibration (JSON)',
 } satisfies Record<keyof Fixture, string>;
 const keys = Object.keys(COLUMNS) as (keyof Fixture)[];
 const optional = new Set<keyof Fixture>([
   'pixelFeed',
   'accessory',
   'prismFit',
+  'bladeFit',
   'zoom',
   'focusDistance',
   'gobo',
@@ -94,15 +96,24 @@ function cell(value: string | number | boolean): string {
   return '"' + (needsGuard.test(value) ? "'" : '') + value.replaceAll('"', '""') + '"';
 }
 
+const jsonColumns = {
+  personality: 'channel map',
+  mvr: 'MVR plot',
+  framing: 'framing',
+  accessory: 'lens accessory',
+  prismFit: 'prism calibration',
+  bladeFit: 'blade calibration',
+};
+const isJsonColumn = (key: keyof Fixture): key is keyof typeof jsonColumns => Object.hasOwn(jsonColumns, key);
 export function exportCsv(fixtures: readonly Fixture[]): string {
   validateRig([...fixtures]);
-  const columns = keys.filter(k => (k !== 'accessory' && k !== 'prismFit') || fixtures.some(f => f[k]));
+  const columns = keys.filter(k => (k !== 'accessory' && k !== 'prismFit' && k !== 'bladeFit') || fixtures.some(f => f[k]));
   const rows = fixtures.map((f, i) =>
     [
       i + 1,
       ...columns.map((key) => {
         if (f.personality && key === 'profile') return cell('custom/' + f.profile);
-        if (key === 'personality' || key === 'mvr' || key === 'framing' || key === 'accessory' || key === 'prismFit') return f[key] ? cell(JSON.stringify(f[key])) : '';
+        if (isJsonColumn(key)) return f[key] ? cell(JSON.stringify(f[key])) : '';
         return cell(f[key] ?? '');
       }),
     ].join(','),
@@ -297,11 +308,11 @@ export function parseRows(text: string, kind: 'patch' | 'qualification' = 'patch
 }
 
 function parseCell(key: keyof Fixture, value: string, line: number) {
-  if (key === 'personality' || key === 'mvr' || key === 'framing' || key === 'accessory' || key === 'prismFit') {
+  if (isJsonColumn(key)) {
     try {
       return JSON.parse(value);
     } catch {
-      const field = key === 'mvr' ? 'MVR plot' : key === 'framing' ? 'framing' : key === 'prismFit' ? 'prism calibration' : key === 'accessory' ? 'lens accessory' : 'channel map';
+      const field = jsonColumns[key];
       throw Error('Invalid ' + field + ' JSON in row ' + line + '.');
     }
   } else if (numbers.has(key)) {

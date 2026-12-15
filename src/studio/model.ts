@@ -2,6 +2,7 @@ import { validatePassages, type ReferencePassage } from './referencePassages';
 import { validateRates } from './fixtureRates';
 import { expandDeclarations } from './fixtureStorage';
 import { validFraming, type Framing } from './framing';
+import { bladeIssue, type BladeFit } from './bladeCalibration';
 import { validateLibrary, trimLibrary, validPoint, type LibraryEntry, type LibraryLinks } from './library';
 import type { Point } from './heads';
 import { validateFocusPath, type FocusPath } from './focusPath';
@@ -57,6 +58,8 @@ export interface Fixture extends StageFixture {
   accessory?: {name:string; transmission:number; angle?:number};
   /** Per-mode optical estimates. Never part of an output calibration. */
   prismFit?: { catalog: string; circular: number; linear: number; travel: number; rpm: number };
+  /** Native blade projection for rehearsal. No motor values live here. */
+  bladeFit?: BladeFit;
   /** Incoming procedural track after a rig transfer. Absent follows the physical bank. */
   pixelFeed?: PixelFeed;
   /** Standard MVR fields. Studio identity and patch order are independent of plot labels. */
@@ -418,6 +421,10 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
       !integer(f.ledCount, 1, ['head', 'dimmer'].includes(f.profile) ? 1 : 250000)
     )
       throw Error(`Check the name, dimensions, profile and address of fixture ${i + 1}.`);
+    if (f.bladeFit !== undefined) {
+      const error = bladeIssue(f.bladeFit);
+      if (error) throw Error('Fixture ' + (i + 1) + ' · ' + error);
+    }
     validateRates(f, f.name);
     if (f.pixelFeed !== undefined && (!physicalBank(f) || (f.pixelFeed !== 'layers' && !isPixelBank(f.pixelFeed))))
       throw Error('Check the incoming pixel feed on fixture ' + (i+1) + '.');

@@ -149,6 +149,7 @@ export function exportMvr(
       generatedNumber,
       accessory: f.accessory,
       prismFit: f.prismFit,
+      bladeFit: f.bladeFit,
       pixelFeed: f.pixelFeed,
       personality: f.personality,
       optic: f.optic,
@@ -725,6 +726,7 @@ function parseMvr(
       const fixture: Fixture = {
         accessory: extra.accessory,
         prismFit: extra.prismFit,
+        bladeFit: extra.bladeFit,
         pixelFeed: extra.pixelFeed,
         personality: extra.personality,
         optic: extra.optic,
