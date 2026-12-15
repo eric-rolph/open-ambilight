@@ -1,0 +1,298 @@
+import { describe, expect, it } from 'vitest';
+import { neutralArc } from '../arcLook';
+import { arcFallback, type ArcEvidence } from '../arcMusic';
+import { validateShow } from '../model';
+import { recordingMap } from '../nightfallRecording';
+import { productionNightfall } from '../nightfallRig';
+import { autoPatch } from '../patch';
+import { applyPersonality } from '../personalities';
+import { pixelLooks } from '../pixelLook';
+import { createShow, fixture } from '../presets';
+import { directStory, draftTargets, exportDirection, importDirection } from '../productionDirection';
+import { opticalInventory } from '../productionOptics';
+import { compileProduction, productionReview, virtualKit, type Policies, type Sim } from '../productionScore';
+import { productionStory } from '../productionStory';
+import { touringModes } from '../touring';
+import { trackingAt } from '../tracking';
+
+const policy: Policies = {
+  lighting: true,
+  optics: true,
+  pixels: true,
+  replacePixels: true,
+  effects: true,
+  projection: true,
+  match: true,
+};
+const kit: Sim[] = ['laser', 'fog'];
+
+function club(enabled = true) {
+  const s = createShow('blank');
+  const mode = touringModes().find((m) => m.catalog === 'rivale-42')!;
+  s.fixtures = autoPatch([
+    fixture('strip', 'floor'),
+    applyPersonality(fixture('moving_head', 'truss'), mode, enabled),
+  ]);
+  s.bpm = 120;
+  s.duration = 48;
+  s.cues = ['Opening', 'Build', 'Drop', 'Break', 'Build', 'Drop', 'Outro', 'Outro'].map((name, i) => ({
+    ...s.cues[0],
+    id: 'cue' + i,
+    name,
+    time: i * 6,
+    notes: '',
+  }));
+  const meters: ArcEvidence[] = [26, 53, 91, 24, 47, 90, 31, 9].map((energy, i) => ({
+    energy,
+    bass: energy,
+    air: energy,
+    attacks: energy,
+    tone: 56,
+    rise: 0,
+    peak: s.cues[i].time + 0.25,
+    reason: 'analysis',
+    repeat: i === 5 ? 2 : undefined,
+  }));
+  const story = productionStory(s, meters);
+  const ids = draftTargets(s, story, new Set(), undefined, 'song', 0);
+  const plan = directStory(
+    validateShow(s),
+    meters,
+    story,
+    ids,
+    'festival',
+    'build',
+    'strip',
+    kit,
+    opticalInventory(s),
+  );
+  return { s, meters, story, ids, plan };
+}
+
+describe('Production direction from musical evidence to review', () => {
+  it('stages all four Nightfall entrances as a developing theme on the 400-fixture Red Rocks rig', () => {
+    const s = productionNightfall(false, 'redrocks');
+    const source = JSON.stringify(s);
+    const meters = arcFallback(s, recordingMap().moments);
+    const story = productionStory(s, meters);
+    const ids = draftTargets(s, story, new Set(), undefined, 'song', 0);
+    const plan = directStory(
+      s,
+      meters,
+      story,
+      ids,
+      'festival',
+      'build',
+      'matrix',
+      virtualKit(s),
+      opticalInventory(s),
+    );
+    const compiled = compileProduction(s, plan, policy);
+    const review = productionReview(compiled, meters, 'Nightfall');
+    expect(review.fixtures).toHaveLength(400);
+    expect(review.patch.valid).toBe(true);
+    expect(review.cues).toHaveLength(32);
+    expect(review.cues[0].decision).toMatchObject({
+      origin: 'Score',
+      intent: 'texture',
+      optics: { applied: 144 },
+    });
+    const hits = [6, 11, 22, 27].map((i) => review.cues[i]);
+    expect(hits.map((x) => x.arc!.width)).toEqual([64, 74, 84, 100]);
+    expect(new Set(hits.map((x) => x.arc!.palette)).size).toBe(1);
+    expect(hits.map((x) => x.decision.intent)).toEqual(['fan', 'halo', 'fan', 'halo']);
+    expect(hits.map((x) => x.decision.optics!.applied)).toEqual([120, 96, 120, 96]);
+    expect(new Set(hits.map((x) => x.pixels.find((p) => p.target === 'matrix')!.pattern)).size).toBe(4);
+    for (const hit of hits) {
+      const lead = review.cues[hit.number - 2];
+      expect(hit.arc!.level - lead.arc!.level).toBeGreaterThan(40);
+      expect(hit.arc!.shape).toBe('strike');
+      expect(lead.arc).toMatchObject({ shape: 'fall', width: 15 });
+    }
+    expect(review.cues.at(-1)!.arc!.palette).toBe(review.cues[0].arc!.palette);
+    expect(JSON.stringify(s)).toBe(source);
+  });
+
+  it('toggles optics independently from the pixel feed, measured effect accents and lighting', () => {
+    const { s, plan } = club();
+    const enabled = compileProduction(s, plan, policy, kit);
+    const disabled = compileProduction(s, plan, { ...policy, optics: false }, kit);
+    const cues = enabled.show.cues,
+      key = s.fixtures[1].id;
+    expect(trackingAt(cues, cues[2])?.get(key)?.prism2).toMatch(/^rivale-42:/);
+    expect(trackingAt(cues, cues[5])?.get(key)?.prism1).toMatch(/^rivale-42:/);
+    expect(trackingAt(cues, cues[3])).toBeUndefined();
+    expect(disabled.show.cues.every((c) => !c.tracking)).toBe(true);
+    expect(disabled.decisions[2].optics).toBeUndefined();
+    for (const { show } of [enabled, disabled]) {
+      expect(show.effects?.map((x) => [x.kind, x.start])).toEqual([
+        ['laser', 12.25],
+        ['fog', 18.25],
+        ['laser', 30.25],
+      ]);
+      expect(show.projection?.clipIds).toHaveLength(2);
+      expect(show.cues[2].arc).toEqual(plan[2].light);
+      expect(pixelLooks(show.cues[2])[0]).toMatchObject({ target: 'strip', pattern: plan[2].pattern });
+    }
+    const muted = club(false);
+    expect(
+      muted.plan.every((x) => x.optic === 'inherit' && x.light.motion === 0 && x.light.width === 100),
+    ).toBe(true);
+    const repatch = compileProduction(muted.s, plan, policy, kit);
+    expect(repatch.decisions[2].optics).toMatchObject({ applied: 0, unavailable: 1 });
+    expect(repatch.show.cues.every((c) => !c.tracking)).toBe(true);
+  });
+
+  it('constrains a first-pass direction to one cue, including any generated restores', () => {
+    const { s, meters, story } = club();
+    const ids = draftTargets(s, story, new Set(), undefined, 'cue', 2);
+    const plan = directStory(s, meters, story, ids, 'festival', 'rhythm', 'strip', kit, opticalInventory(s));
+    expect(plan.flatMap((d, i) => (d.use ? [i] : []))).toEqual([2]);
+    expect(plan[2]).toMatchObject({ optic: 'halo', pattern: 'blades' });
+    const { show, decisions } = compileProduction(s, plan, policy, kit);
+    for (const [i, c] of s.cues.entries()) if (i !== 2) expect(show.cues[i]).toEqual(c);
+    expect(decisions[2].optics).toMatchObject({ applied: 0, kept: 1 });
+    expect(show.cues[2].arc).toEqual(plan[2].light);
+    expect(show.effects?.map((e) => e.start)).toEqual([meters[2].peak]);
+  });
+
+  it('redrafts only linked arrivals, retaining pinned human edits, skipped decisions and locked cues', () => {
+    const { s, meters, story, plan } = club();
+    const pins = new Set([2]);
+    plan[2].origin = 'Edited';
+    plan[2].light.palette = 'jade';
+    plan[4].use = false;
+    s.cues[1].arc = { ...neutralArc(), locked: true };
+    const targets = draftTargets(s, story, pins, plan, 'family', 5);
+    expect(targets).toEqual([5]);
+    expect(draftTargets(s, story, pins, plan, 'arrivals', 0)).toEqual([5]);
+    expect(draftTargets(s, story, pins, plan, 'cue', 2)).toEqual([]);
+    expect(draftTargets(s, story, pins, plan, 'song', 0)).toEqual([0, 3, 5, 6, 7]);
+    const before = structuredClone(plan);
+    const draft = directStory(
+      s,
+      meters,
+      story,
+      targets,
+      'noir',
+      'space',
+      'strip',
+      kit,
+      opticalInventory(s),
+      plan,
+    );
+    expect(draft[5].light).toMatchObject({ palette: 'jade', shape: 'swell' });
+    expect(draft.filter((_, i) => i !== 5)).toEqual(before.filter((_, i) => i !== 5));
+    expect(plan).toEqual(before);
+    const { show, decisions } = compileProduction(s, draft, policy, kit);
+    expect(show.cues[1]).toEqual(s.cues[1]);
+    expect(show.cues[4]).toEqual(s.cues[4]);
+    expect(decisions[0].optics).toMatchObject({ applied: 0, kept: 1 });
+    expect(decisions[2]).toMatchObject({ origin: 'Edited', optics: { applied: 1 } });
+    expect(show.cues[2].arc!.palette).toBe('jade');
+  });
+});
+
+describe('Portable production directions', () => {
+  it('round trips only artistic settings, preserving unselected local cues, pins and locks', () => {
+    const { s, plan } = club();
+    plan[0].use = false;
+    plan[2].light.palette = 'jade';
+    plan[2].light.reason = 'private request';
+    plan[2].reason = 'private request';
+    s.cues[3].arc = { ...neutralArc(), locked: true };
+    const file = exportDirection(s, plan);
+    const text = JSON.stringify(file);
+    expect(file.cues[3].use).toBe(false);
+    expect(text).not.toContain('private request');
+    expect(text).not.toContain(s.fixtures[1].id);
+    expect(text).not.toMatch(/tracking|personality|locked|fixture|projection|surface/);
+    const dest = club();
+    dest.plan[5].use = false;
+    dest.s.cues[6].arc = { ...neutralArc(), locked: true };
+    const selected = draftTargets(dest.s, dest.story, new Set([4]), dest.plan, 'song', 0);
+    const before = structuredClone(dest.plan);
+    const rows = importDirection(text, dest.s, dest.plan, selected, 'strip', kit);
+    expect(rows.flatMap((p, i) => (p.origin === 'Imported' ? [i] : []))).toEqual([1, 2, 7]);
+    for (const i of [0, 3, 4, 5, 6]) expect(rows[i]).toEqual(before[i]);
+    expect(rows[2]).toMatchObject({
+      origin: 'Imported',
+      optic: 'fan',
+      effect: 'laser',
+      light: { palette: 'jade' },
+    });
+    expect(exportDirection(dest.s, rows).cues[2]).toEqual(file.cues[2]);
+    expect(dest.plan).toEqual(before);
+    expect(() => importDirection(text, dest.s, dest.plan, [0, 3, 5, 6], 'strip', kit)).toThrow(
+      /No included cues/,
+    );
+  });
+
+  it('translates missing wheels into strip patterns without replacing explicit art or adding absent effects', () => {
+    const { s, plan } = club();
+    for (const i of [0, 2, 5]) delete plan[i].pattern;
+    const small = club(false);
+    const text = JSON.stringify(exportDirection(s, plan));
+    const rows = importDirection(text, small.s, small.plan, small.ids, 'strip', []);
+    expect([0, 2, 5].map((i) => rows[i].pattern)).toEqual(['facets', 'chevrons', 'orbit']);
+    expect(rows.every((p) => p.optic === 'inherit' && !p.effect)).toBe(true);
+    expect(rows[2].light).toMatchObject({ motion: 0, width: 100 });
+    expect(rows[2].adaptation).toMatch(/motion.*width.*translated.*laser/);
+    const { show } = compileProduction(small.s, rows, policy, []);
+    expect(pixelLooks(show.cues[5])[0].pattern).toBe('orbit');
+    expect(show.cues.every((c) => !c.tracking)).toBe(true);
+    expect(show.effects?.length ?? 0).toBe(0);
+    expect(show.projection).toBeUndefined();
+    plan[2].pattern = 'ripple';
+    const authored = JSON.stringify(exportDirection(s, plan));
+    expect(importDirection(authored, small.s, rows, [2], 'strip', [])[2].pattern).toBe('ripple');
+    const noFeed = importDirection(authored, small.s, rows, [2], undefined, [])[2];
+    expect(noFeed.pattern).toBeUndefined();
+    expect(noFeed.adaptation).toContain('No pixel feed');
+    expect(() => importDirection(text, small.s, rows, [2], 'matrix', [])).toThrow(/surface/);
+  });
+
+  it('rejects wrong timelines and peaks outside their own interval, including in unselected rows', () => {
+    const { s, plan } = club();
+    const data = exportDirection(s, plan);
+    const read = (x: unknown) => importDirection(JSON.stringify(x), s, plan, [0], 'strip', kit);
+    expect(() => read({ ...data, duration: s.duration + 0.1 })).toThrow(/duration/);
+    expect(() => read({ ...data, cues: data.cues.slice(1) })).toThrow(/duration|cue/);
+    const cue = data.cues[5];
+    for (const edit of [{ time: cue.time + 0.01 }, { peak: cue.time - 0.001 }, { peak: data.cues[6].time }]) {
+      const cues = [...data.cues];
+      cues[5] = { ...cue, ...edit };
+      expect(() => read({ ...data, cues })).toThrow(/timing/);
+    }
+    data.cues.at(-1)!.peak = s.duration;
+    expect(() => read(data)).toThrow(/timing/);
+  });
+
+  it('rejects foreign fields, forged protection, unsupported equipment choices and oversized input atomically', () => {
+    const { s, plan, ids } = club();
+    const snapshot = structuredClone({ s, plan });
+    const data = exportDirection(s, plan);
+    const read = (text: string) => importDirection(text, s, plan, ids, 'strip', kit);
+    const cue = data.cues.at(-1)!;
+    const bad = [
+      { tracking: {} },
+      { effect: 'pyro' },
+      { optic: 'macro' },
+      { pattern: 'constructor' },
+      { use: 1 },
+      { formation: 'arbitrary' },
+      { light: { ...cue.light, locked: true } },
+      { light: { ...cue.light, level: 101 } },
+      { light: { ...cue.light, palette: '__proto__' } },
+    ];
+    for (const edit of bad) {
+      const cues = [...data.cues.slice(0, -1), { ...cue, ...edit }];
+      expect(() => read(JSON.stringify({ ...data, cues }))).toThrow();
+    }
+    expect(() => read(JSON.stringify({ ...data, fixtures: [] }))).toThrow();
+    expect(() => read(JSON.stringify({ ...data, format: 'unrelated' }))).toThrow();
+    expect(() => read(' '.repeat(2_000_001) + JSON.stringify(data))).toThrow(/2 MB/);
+    expect(() => read(JSON.stringify({ ...data, notes: '灯'.repeat(670_000) }))).toThrow(/2 MB/);
+    expect({ s, plan }).toEqual(snapshot);
+  });
+});
