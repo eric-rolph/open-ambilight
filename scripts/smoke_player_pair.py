@@ -1,8 +1,9 @@
 """Exercise paired loss, recovery and handback. Loopback only. Capture sACN in memory."""
-from contextlib import closing, ExitStack
+from contextlib import closing, contextmanager, ExitStack
 from collections import Counter
 import argparse
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import socket
@@ -16,7 +17,7 @@ from statistics import median
 import ssl
 from http.client import HTTPConnection, HTTPSConnection
 
-from smoke_clock_bridge import CLOCK, HOST, running_clock
+from smoke_clock_bridge import CLOCK, HOST, send_label
 from smoke_player_bridge import ROOT, player, request, simulated_bridge, wait_for
 from smoke_player_routes import prepare
 from smoke_standby import Capture, PLAN
@@ -27,13 +28,56 @@ SECOND = "127.0.0.3"
 class SplitClock:
     def __init__(self, sender):
         self.sender = sender
-        self.mute = False
 
     def sendto(self, packet, dest):
-        if self.mute:
-            return
         for host in (HOST, SECOND):
             self.sender.sendto(packet, (host, dest[1]))
+
+
+def clock_source(stop, result):
+    """Separate the 25 fps source from the gateway's packet decoding and HTTP threads."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+        sender.bind((HOST, 0))
+        split = SplitClock(sender)
+        origin = time.monotonic()
+        previous = origin
+        frame = sent = 0
+        longest = 0.0
+        while not stop.wait(max(0, origin + frame / 25 - time.monotonic())):
+            # Never manufacture a burst to hide a missed label.
+            frame = max(frame, int((time.monotonic() - origin) * 25))
+            send_label(split, 25 + frame)
+            now = time.monotonic()
+            if sent:
+                longest = max(longest, now - previous)
+            previous = now
+            sent += 1
+            frame += 1
+        result.send(dict(sent=sent, omitted=frame-sent, maxSendGapMs=round(longest*1000, 3)))
+        result.close()
+
+
+@contextmanager
+def isolated_clock(stats):
+    # Never fork the gateway, its sockets or active threads into the source.
+    ctx = multiprocessing.get_context("spawn")
+    stop = ctx.Event()
+    read, write = ctx.Pipe(duplex=False)
+    with read, write, closing(ctx.Process(target=clock_source, args=(stop, write), daemon=True)) as proc:
+        proc.start()
+        write.close()
+        try:
+            yield stop
+        finally:
+            stop.set()
+            proc.join(3)
+            if proc.is_alive():
+                proc.kill()
+                proc.join()
+            if proc.exitcode != 0 or not read.poll():
+                raise RuntimeError(f"Isolated timecode source failed ({proc.exitcode})")
+            stats.update(read.recv())
+            print("ArtTimeCode source:", stats, flush=True)
 
 
 class PulseCapture(Capture):
@@ -132,7 +176,7 @@ def secure_request(folder, port, path, body, headers, role):
             return reply.status, reply.read()
 
 
-def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=None, packaged=False):
+def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=None, packaged=False, *, clock_stats=None):
     entry = ROOT / "scripts/player.mjs"
     package_hash = None
     if packaged:
@@ -193,18 +237,15 @@ def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=Non
                        pair_tls=credential("primary"), takeover_ms=takeover_ms) as primary,
                 launch(snapshot, port, (routes, review), timecode=other, pair=tickets / "backup.json",
                        pair_tls=credential("backup"), takeover_ms=takeover_ms) as backup,
-                socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender,
                 ExitStack() as restarts,
             ):
-                sender.bind((HOST, 0))
                 if browser:
                     page = browser.new_page()
                     page.set_default_timeout(5000)
                     page.goto(primary.origin)
                     page.get_by_text("Armed · primary", exact=True).wait_for()
                     assert page.locator("#handover").is_disabled()
-                split = SplitClock(sender)
-                with running_clock(split, 25):
+                with isolated_clock(clock_stats if clock_stats is not None else {}) as mute:
                     wait_for(lambda: primary()["external"]["locked"] and backup()["external"]["locked"], "lock")
                     assert desk._token is None and not desk.frames
                     def healthy(api):
@@ -234,7 +275,7 @@ def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=Non
                             process.kill()
                             process.wait(timeout=3)
                         if failure == "clock":
-                            split.mute = True
+                            mute.set()
                         if failure == "universe":
                             desk.fail_universe = report["universes"][universes//2]
                         wait_for(lambda: primary()["fault"] and backup()["fault"], "both players stopped")
@@ -434,13 +475,15 @@ if __name__ == "__main__":
     try:
         for failure in options.scenario or cases:
             evidence["pending"] = failure
+            source = evidence["pendingClock"] = {}
             with TemporaryDirectory() as root:
                 if failure in ("handover", "replace", "failback") and options.browser:
                     from playwright.sync_api import sync_playwright
                     with sync_playwright() as pw, pw.chromium.launch(channel="chrome") as browser:
-                        result = run(Path(root), failure, options.touring, options.tls, browser, options.takeover_ms, options.packaged)
+                        result = run(Path(root), failure, options.touring, options.tls, browser, options.takeover_ms, options.packaged, clock_stats=source)
                 else:
-                    result = run(Path(root), failure, options.touring, options.tls, takeover_ms=options.takeover_ms, packaged=options.packaged)
+                    result = run(Path(root), failure, options.touring, options.tls, takeover_ms=options.takeover_ms, packaged=options.packaged, clock_stats=source)
+                result["clockSource"] = evidence.pop("pendingClock")
                 evidence["scenarios"].append(result)
                 if options.max_sync_gap_ms and result["maxSyncGapMs"] > options.max_sync_gap_ms:
                     result["passed"] = False
