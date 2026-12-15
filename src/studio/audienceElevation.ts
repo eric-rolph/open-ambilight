@@ -1,16 +1,6 @@
-import { type Sweep, summarize } from './audienceReview';
+import { type Sweep, summarize, runs } from './audienceReview';
 import type { OccupiedArea } from './audienceRecords';
 import { esc } from './ui';
-
-export function runs(values: number[]) {
-  const parts: string[] = [];
-  for (let i = 0; i < values.length; i++) {
-    const start = values[i];
-    while (values[i + 1] === values[i] + 1) i++;
-    parts.push(start === values[i] ? String(start) : start + '–' + values[i]);
-  }
-  return parts.join(', ') || 'None flagged';
-}
 
 // Project the swept height interval on the elevation. Bound it against the
 // chart frame before drawing. Only the volume tests account for lateral aim.

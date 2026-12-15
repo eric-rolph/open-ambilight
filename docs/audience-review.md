@@ -2,6 +2,17 @@
 
 Open **Live prep → Audience review** to identify possible conflicts in the virtual show. Use the findings to brief the venue and the qualified laser safety lead. **Keep unresolved effects out of physical playback.** Studio cannot measure exposure, verify hardware protections, authorize a performance or stop laser emission.
 
+## Walk through Nightfall
+
+1. Open [Nightfall in Audience review](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=audience) with outputs disconnected. The unedited score has eight laser clips. Each has a possible overlap with both the modeled seating and the mix area. Performer occupancy is missing from this example.
+2. Choose **Uphill example**. A simulated level line passes above the mix area and intersects rows 26–29 under the example assumptions. This illustration stays out of the score and both exports. Return to a clip to inspect the actual design.
+3. Select one source or the whole clip. The side elevation collapses the left and right positions. Row flags come from three-dimensional volume checks. Select a row on the chart or with the slider. **Row view** and **Mix view** show the middle of the clip, which may differ from the moment of overlap.
+4. In **Occupied areas**, edit the assumed height and add rectangular volumes for people and platforms. Use stage-relative metres, with X and distance at the plan centre and base at the bottom. The initial 2.4 m occupancy is an editable assumption with no regulatory meaning. Check the location of every volume. Laser design zones are also included. On stages without the estimated bowl, only explicitly defined volumes are checked.
+5. In **Specialist handoff**, record the event, site, date, owners and references. **Link revision** associates a reference with the current show and occupancy assumptions. A change to the show, event, site, date or geometry marks previous links as earlier revisions. Editing a reference or owner unlinks that entry. Notes do not change the revision. The digest is a change detector and cannot authenticate a document or signature.
+6. **Save review** stores the records in the show. **Save brief** creates a readable text report. **Export JSON** includes per-source results, missing occupancy, clip states, preview limits and unresolved geometry. Both include personal names, references and notes. Share accordingly. The FX and Laser design editors open read-only draft reviews that leave the original editor intact.
+
+The check includes full motion cycles across all authored paths, independent of a camera, blackout, preview clipping and the apparent length of a beam. Muted and zero-level clips are listed separately. A procedural envelope can include positions outside a short clip. A source without a reliable forward projection is marked unresolved. External control, physical masks and real-world faults are outside the calculation.
+
 ## Read the venue from the stage uphill
 
 At Red Rocks the [venue reports a 100 ft rise](https://www.redrocksonline.com/our-story/history/) from stage to top row. A beam passing above the mix position can still meet the audience farther uphill. The [70-row study](venue-studies.md#walk-the-red-rocks-bowl) estimates the row curves, spacing, deck position and mix area. Obtain current elevations, accessible platforms, temporary structures and occupancy limits from the venue.

@@ -3,6 +3,7 @@ import {
   audienceStudy,
   evidenceState,
   handoff,
+  specialistBrief,
   occupiedAreas,
   summarize,
   uphillExample,
@@ -218,6 +219,13 @@ it('reviews the actual Nightfall bowl, retaining all 70 rows per authored laser 
   expect(cues.every((c) => c.sweep.rows.length === 70)).toBe(true);
   const result = handoff(show, r, revision, run, cues, false);
   expect(result.bowl).toMatch(/estimated/i);
+  const text = specialistBrief(result);
+  expect(text).toContain('8 of 8 scored');
+  expect(text).toContain('Mix rows 8–15');
+  expect(text).toContain('Audience rows 1–69');
+  expect(text).toContain('Missing occupied areas · performer');
+  expect(text).toContain('No operational clearance');
+  expect(text).toContain('Independent emergency stops');
   expect(result.cues.some((c) => c.sources.some((s) => s.possibleAudienceRows.length))).toBe(true);
   expect(result.cues.every((c) => c.sources.every((s, i) => s.id === i + 1))).toBe(true);
 });

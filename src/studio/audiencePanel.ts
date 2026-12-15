@@ -11,11 +11,14 @@ import {
   uphillExample,
   reviewLimits,
   handoff,
+  runs,
+  specialistBrief,
+  reviewSummary,
   summarize,
   evidenceState,
   type CueStudy,
 } from './audienceReview';
-import { elevation, runs } from './audienceElevation';
+import { elevation } from './audienceElevation';
 import { laserPreviewLimit } from './fx';
 import type { Show } from './model';
 import { clock, esc, icon, download } from './ui';
@@ -43,6 +46,7 @@ const dimensions = {
 };
 
 export function openAudience(show: Show, actions: Actions = {}) {
+  show = structuredClone(show);
   const records = structuredClone(show.audienceRecords ?? defaultRecords());
   let study = audienceStudy(show, records),
     cues: CueStudy[] = [];
@@ -87,6 +91,13 @@ export function openAudience(show: Show, actions: Actions = {}) {
       btn('cancel').textContent = dirty ? 'Discard' : 'Close';
     }
     btn('export').disabled = !revision || geometryChanged || cues.length !== study.demand.rows.length;
+    if (tab === 2) {
+      const complete = cues.length === study.demand.rows.length && !geometryChanged;
+      btn('brief').disabled = btn('export').disabled;
+      get('.ar-overview').textContent = complete
+        ? reviewSummary(study, cues)
+        : 'Reviewing ' + cues.length + ' of ' + study.demand.rows.length + ' clips…';
+    }
     if (tab === 2)
       for (const p of protections) {
         const e = records.entries[p.id],
@@ -242,8 +253,9 @@ export function openAudience(show: Show, actions: Actions = {}) {
  </div>`;
   }
   function evidence() {
-    return `<div class="ar-page"><div class="ar-title">Specialist handoff</div>
- <p>Keep documents with the production. Names, notes and references go into the show and JSON export. Links record the current revision only. No evidence is independently verified.</p>
+    return `<div class="ar-page"><div class="ar-row"><div class="ar-title">Specialist handoff</div>${button('brief', icon('Download') + ' Save brief', 'disabled')}</div>
+ <div class="ar-note ar-overview"></div>
+ <p>Keep documents with the production. Names, notes and references go into the show and both exports. Links record the current revision only. No evidence is independently verified.</p>
  <div class="ar-event">${field('Event', 'event', records.event, 'maxlength="128"') + field('Venue / site', 'site', records.site, 'maxlength="128"') + field('Show date', 'date', records.date, 'type="date"')}</div>
  <label>Site assumptions and unresolved items<textarea data-record="notes" maxlength="2000" rows="2">${esc(records.notes)}</textarea></label>
  ${protections
@@ -370,9 +382,11 @@ export function openAudience(show: Show, actions: Actions = {}) {
         modal.close();
         return;
       }
-      if (k === 'export') {
+      if (k === 'export' || k === 'brief') {
         const packet = handoff(show, records, revision, study, cues, !canSave || dirty);
-        download('audience-review-' + revision.slice(0, 10) + '.json', JSON.stringify(packet, null, 2));
+        const path = 'audience-review-' + revision.slice(0, 10);
+        if (k === 'brief') download(path + '.txt', specialistBrief(packet), 'text/plain;charset=utf-8');
+        else download(path + '.json', JSON.stringify(packet, null, 2));
         return;
       }
       if (k === 'view' || k === 'mix' || k === 'edit') {

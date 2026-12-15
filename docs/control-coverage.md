@@ -28,6 +28,8 @@ These are event reports. A [local supplier's equipment inventory](https://brownn
 
 ## Audience safety in the United States
 
+Open [Audience review](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=audience) to inspect uphill seating, the mix area and additional occupied volumes per clip. The [specialist handoff](audience-review.md) records evidence references and identifies changes to the production.
+
 **Never use the crowd view, beam opacity, model recommendations or a successful address check to decide that a laser effect is safe.** The Red Rocks audience rises above the deck. A sightline from the mix position says little about an upper row. Standing spectators, crew platforms, cameras, reflective surfaces and changed scenery can alter exposure. Reassess changes with the responsible laser safety specialist.
 
 - **Responsibility and permissions.** For Class IIIb and IV shows the [FDA describes the required reports, variance and approval letter](https://www.fda.gov/radiation-emitting-products/home-business-and-entertainment-products/laser-light-shows). Verify that the producer's actual approval covers the proposed effects. A certified projector alone is insufficient.

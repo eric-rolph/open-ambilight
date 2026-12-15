@@ -7,6 +7,16 @@ import { patternReview } from './patternReview';
 import { projectionConflicts, proposeProjection } from './projection';
 import { rockRoom } from './rockPlots';
 
+export function runs(values: number[]) {
+  const parts: string[] = [];
+  for (let i = 0; i < values.length; i++) {
+    const start = values[i];
+    while (values[i + 1] === values[i] + 1) i++;
+    parts.push(start === values[i] ? String(start) : start + '–' + values[i]);
+  }
+  return parts.join(', ') || 'None flagged';
+}
+
 export const reviewLimits = [
   'Virtual geometry only. No clearance, exposure assessment, device verification or authorization.',
   'Full motion envelopes can overstate intersections. Neither the artwork plane nor visual fade is a physical termination.',
@@ -133,6 +143,29 @@ export function evidenceState(r: AudienceRecords, id: string, revision: string) 
   if (!revision) return 'Revision unknown';
   return e.revision === revision ? 'Linked · unverified' : 'Earlier revision';
 }
+// Aggregate per clip, regardless of how many sources touch the same volume.
+export function reviewSummary(study: Study, cues: CueStudy[]) {
+  const scored = cues.filter((c) => c.status === 'Scored');
+  const n = scored.filter(
+    (c) =>
+      c.sweep.rows.some((r) => r.projectors.length || r.crew.length) || c.sweep.areas.some((a) => a.length),
+  ).length;
+  const unresolved = cues.filter((c) => c.sweep.unresolved.length).length;
+  return [
+    scored.length
+      ? `Possible overlaps in ${n} of ${scored.length} scored laser clips.`
+      : 'No scored laser clips.',
+    cues.length > scored.length
+      ? `${cues.length - scored.length} muted or zero-level clips reviewed separately.`
+      : '',
+    unresolved ? `${unresolved} clips have unresolved sources.` : '',
+    study.missing.length ? 'Missing occupied areas · ' + study.missing.join(', ') + '.' : '',
+    'Specialist review required.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 export function handoff(
   show: Show,
   r: AudienceRecords,
@@ -157,6 +190,7 @@ export function handoff(
     show: show.name,
     draft,
     revision,
+    summary: reviewSummary(study, cues),
     limits: reviewLimits,
     venue: show.venue,
     bowl: rock ? 'Estimated Red Rocks model · 70 rows, mix break 8–15' : 'No seating model',
@@ -191,4 +225,71 @@ export function handoff(
       }),
     })),
   };
+}
+
+export function specialistBrief(packet: ReturnType<typeof handoff>) {
+  const r = packet.records;
+  const lines = [
+    'OPEN AMBILIGHT    /    AUDIENCE REVIEW' + (packet.draft ? '    /    DRAFT' : ''),
+    packet.show + '    ·    ' + packet.created,
+    'Revision ' + packet.revision,
+    packet.summary,
+    '',
+    ...packet.limits,
+    '',
+    'SITE AND OCCUPANCY',
+    (r.event || 'Event unspecified') +
+      '   /   ' +
+      (r.site || 'Site unspecified') +
+      '   /   ' +
+      (r.date || 'Date unspecified'),
+    packet.bowl + (packet.bowl.startsWith('Estimated') ? ' · ' + r.height + ' m assumed occupancy' : ''),
+    packet.coordinates,
+    ...packet.occupiedAreas.map(
+      (a, i) =>
+        `${i + 1}. ${a.name} (${a.kind}, ${a.origin})    X ${a.x.toFixed(2)}    Distance ${a.distance.toFixed(2)}    Base ${a.rise.toFixed(2)}    W × D × H ${[a.width, a.depth, a.height].map((v) => v.toFixed(2)).join(' × ')}`,
+    ),
+    '',
+    'POSSIBLE OVERLAPS BY SOURCE    /    Seconds from show start',
+    ...packet.preview.overbooked.map(
+      (s) =>
+        `Preview limited from ${s.from.toFixed(2)} to ${s.to.toFixed(2)} s. All ${s.requested} requested sources reviewed.`,
+    ),
+  ];
+  for (const cue of packet.cues) {
+    lines.push(
+      '',
+      `${cue.start.toFixed(2)} – ${cue.end.toFixed(2)} s    ${cue.clip.name}    /    ${cue.status}    /    ${cue.method}`,
+    );
+    for (const s of cue.sources) {
+      const parts = ['  Source ' + s.id];
+      if (s.unresolved) parts.push('UNRESOLVED');
+      if (s.possibleAudienceRows.length) parts.push('Audience rows ' + runs(s.possibleAudienceRows));
+      if (s.possibleMixRows.length) parts.push('Mix rows ' + runs(s.possibleMixRows));
+      for (const a of s.possibleAreas) parts.push('Area ' + a.id + ' · ' + a.name + ' (' + a.kind + ')');
+      if (parts.length === 1) parts.push('None flagged within modeled geometry');
+      lines.push(parts.join('    /    '));
+    }
+  }
+  lines.push('', 'INDEPENDENT REVIEWS    /    Evidence unverified');
+  for (const p of packet.evidence) {
+    const e = r.entries[p.id];
+    lines.push(
+      '',
+      p.name + '    /    ' + p.state,
+      p.detail,
+      'Owner · ' + (e?.owner || 'Missing'),
+      'Reference · ' + (e?.reference || 'Missing'),
+    );
+    if (e?.revision) lines.push('Referenced revision ' + e.revision);
+    if (p.url) lines.push(p.url);
+  }
+  lines.push(
+    '',
+    'PRODUCTION NOTES',
+    r.notes || 'No notes supplied.',
+    '',
+    'Studio cannot stop laser emission. No operational clearance.',
+  );
+  return lines.join('\n');
 }

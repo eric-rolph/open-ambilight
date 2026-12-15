@@ -22,6 +22,8 @@ Try [Nightfall](https://eric-rolph.github.io/open-ambilight/) with **Assistant**
 
 [Check what reaches the rig](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=coverage). Open **Live prep → Control coverage** for the simulated laser cues, actual fixture mappings and protocol support. [Read the production comparison and audience safety notes](docs/control-coverage.md).
 
+[Inspect the uphill audience](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=audience). In **Live prep → Audience review**, compare the mix position with the estimated 70 rows, add crew and performer areas, and prepare a [specialist brief](docs/audience-review.md). Virtual geometry cannot determine exposure or authorize a show.
+
 [Test clocks and cues](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=coverage&tab=protocols), inspect a [device inventory](docs/rig-discovery.md), or rehearse [synchronized Art-Net and sACN](docs/dmx-transport.md). The [console preview](docs/console-input.md) and [OSC and PosiStageNet monitor](docs/show-control.md) run locally. See [which protocols are implemented and how to verify them](docs/control-coverage.md#lighting-protocol-audit).
 
 Play [Nightfall · Counterpoint](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=counterpoint) for the full song with an editable 8,192-LED wall. In **Assistant → Pixel design**, select a cue and try **Orbit** or **Reverse**. [Direct a wall or strip](docs/show-assistant.md#pixel-design) with the same controls used by the local AI.
