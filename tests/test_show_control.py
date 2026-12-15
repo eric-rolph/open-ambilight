@@ -231,6 +231,43 @@ class TrackerTests(unittest.TestCase):
 
 
 class LoopbackTests(unittest.TestCase):
+    def test_console_feedback_over_udp_is_read_only_and_list_scoped(self):
+        with closing(ctrl.Control()) as control, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as desk:
+            desk.bind((HOST, 0))
+            desk.settimeout(0.08)
+            control.osc.start(0)
+            messages = [("/eos/out/event/cue/2/4.5/fire", "s", ["Drop"]),
+                        ("/eos/out/active/cue/2/4.5", "f", [0.25]),
+                        ("/eos/out/pending/cue/2/5/2", "", []),
+                        ("/eos/out/active/cue/1/2", "f", [0.55]),
+                        ("/gma3/Page1/Fader201", "i", [254]),
+                        ("/Page1/Fader201", "i", [50]),
+                        ("/eos/out/active/cue/1/2", "f", [4.0]),
+                        ("/eos/out/active/cue/2/7", "f", [1.0])]
+            for msg in messages:
+                desk.sendto(wire.encode_osc(*msg), (HOST, control.osc.port))
+            wait(lambda: control.osc.received == len(messages))
+            rows = control.status()["osc"]["desks"]
+            self.assertEqual(len(rows), 6)
+            self.assertEqual([r["address"] for r in rows], [
+                "2/7", "/Page1/Fader201", "/gma3/Page1/Fader201", "1/2", "2/5", "2/4.5"])
+            self.assertEqual([r["value"] for r in rows], [
+                "100.0%", "50 raw", "254 raw", "55.0%", "Part 2", "fire · Drop"])
+            with self.assertRaises(socket.timeout):
+                desk.recvfrom(512)
+            control.osc.stop()
+            self.assertEqual(control.status()["osc"]["desks"], [])
+
+    def test_bounded_feedback_no_future_bundles(self):
+        listener = wire.OscMonitor()
+        for i in range(80):
+            listener.accept(wire.encode_osc("/Page2/Fader" + str(i+1), "i", [80]), 1)
+        listener.accept(b"#bundle\0" + struct.pack(">QI", 2, len(FADER)) + FADER, 1)
+        rows = listener.status(4)["desks"]
+        self.assertEqual(len(rows), 64)
+        self.assertEqual(rows[0]["address"], "/Page2/Fader80")
+        self.assertEqual(rows[-1]["ageMs"], 3000)
+
     def test_self_check(self):
         self.assertTrue(ctrl.verify()["verified"])
 

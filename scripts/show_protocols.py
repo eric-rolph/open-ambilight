@@ -338,16 +338,43 @@ class PsnMonitor:
         )
 
 
+def console_reading(event):
+    """Recognize selected desk outputs. Never infer a GO or a normalized fader."""
+    if event["timeTag"] not in (None, "1"):
+        return
+    path, tags, args = event["path"], event["tags"], event["args"]
+    cue = r"([0-9]{1,6})/([0-9]{1,6}(?:\.[0-9]{1,4})?)"
+    if match := re.fullmatch(r"/eos/out/event/cue/" + cue + r"/(fire|resume|stop)", path):
+        if tags == "s":
+            return "Eos event", match[1] + "/" + match[2], match[3] + " · " + args[0][:128]
+    elif match := re.fullmatch(r"/eos/out/active/cue/" + cue, path):
+        if tags == "f" and 0 <= args[0] <= 1:
+            return "Eos active", match[1] + "/" + match[2], f"{args[0]:.1%}"
+    elif match := re.fullmatch(r"/eos/out/pending/cue/" + cue + r"(?:/([0-9]{1,6}))?", path):
+        if not tags:
+            return "Eos pending", match[1] + "/" + match[2], ("Part " + match[3] if match[3] else "Pending")
+    elif re.fullmatch(r"/(?:gma3/)?Page[1-9][0-9]{0,5}/Fader[1-9][0-9]{0,5}", path) and tags == "i":
+        return "Page fader", path, str(args[0]) + " raw"
+
+
 class OscMonitor:
     def __init__(self):
         self.events = deque(maxlen=24)
         self.messages = 0
         self.values = {}
+        self.desks = {}
 
     def accept(self, raw, now):
         for event in decode_osc(raw):
             self.messages += 1
             self.events.appendleft((event, now))
+            if reading := console_reading(event):
+                kind, address, value = reading
+                key = (kind, address if kind == "Page fader" else address.split("/")[0])
+                self.desks.pop(key, None)
+                if len(self.desks) >= 64:
+                    self.desks.pop(next(iter(self.desks)))
+                self.desks[key] = (now, kind, address, value)
             path = event["path"]
             if path in METHODS and event["tags"] == METHODS[path][0]:
                 self.values[path] = event["args"]
@@ -355,6 +382,8 @@ class OscMonitor:
     def status(self, now):
         return dict(
             messages=self.messages,
+            desks=[dict(kind=k, address=a, value=v, ageMs=max(0, round((now - t) * 1000)))
+                   for t, k, a, v in reversed(self.desks.values())],
             events=[dict(event, ageMs=max(0, round((now - t) * 1000))) for event, t in self.events],
         )
 

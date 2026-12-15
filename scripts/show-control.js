@@ -145,6 +145,14 @@ function show(data) {
       state.error ||
       [state.received + ' packets', state.rejected + ' rejected', state.filtered + ' filtered'].join(' · ');
   }
+  const feedback = data.osc.desks || [];
+  byId('feedback').hidden = !feedback.length;
+  rows(
+    'desk-values',
+    feedback.map((r) => ({ ...r, stale: r.ageMs > 2000 })),
+    (r) => [r.kind, r.address, r.value, formatAge(r.ageMs)],
+    'No feedback',
+  );
   rows(
     'events',
     data.osc.events,
@@ -183,6 +191,7 @@ async function poll() {
           byId(id + '-state').className = 'pill';
           byId(id + '-state').textContent = 'Offline';
         }
+        byId('feedback').hidden = true;
         rows('events', [], null, 'Disconnected');
         rows('trackers', [], null, 'Disconnected');
       }

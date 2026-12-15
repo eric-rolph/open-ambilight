@@ -31,6 +31,16 @@
             <a id="query" target="_blank" rel="noopener" href="/open-ambilight/preview">OSCQuery ↗</a>
           </div>
           <div id="osc-metrics" class="metrics"></div>
+          <details id="feedback" open hidden>
+            <summary>Console feedback · Last observed</summary>
+            <div class="table">
+              <table>
+                <thead><tr><th>Signal</th><th>Address</th><th>Value</th><th>Age</th></tr></thead>
+                <tbody id="desk-values"></tbody>
+              </table>
+            </div>
+            <p>OSC address matches only. Fader ranges depend on the desk. Orange means over two seconds old. No cues are triggered.</p>
+          </details>
           <div class="table">
             <table>
               <thead>
