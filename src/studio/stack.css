@@ -104,6 +104,16 @@
   font-weight: 670;
   color: inherit;
 }
+#cs-live .cs-video {
+  color: #81e6db;
+  display: block;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#cs-live .cs-video:empty { display: none; }
 #cs-now,
 #cs-next,
 .cs-row span,

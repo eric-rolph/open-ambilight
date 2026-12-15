@@ -1,0 +1,202 @@
+/* Keep draft actions in view while the operator scrolls through the rig. */
+dialog.file-exchange:has(.vj-review) {
+  width: min(980px, 96vw);
+  & .fe-tabs,
+  & .fe-foot {
+    display: none;
+  }
+  & .fe {
+    gap: 8px;
+    padding-block: 12px;
+  }
+  & .fe-summary > div {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+  }
+  & .vj-review .vj-commit {
+    position: sticky;
+    bottom: 0;
+    background: var(--panel, #1d1f28);
+    padding: 7px 0;
+    border-top: 1px solid #36394b;
+    z-index: 1;
+  }
+  @media (min-width: 760px) {
+    & .vj-review:has(#vj-prompt:not([hidden])) .vj-scroll {
+      height: clamp(175px, calc(90dvh - 638px), 350px);
+    }
+    & .vj-review .vj-scroll {
+      height: clamp(200px, calc(90dvh - 546px), 420px);
+    }
+  }
+  @media (max-height: 650px) {
+    & .vj-review .vj-commit {
+      position: static;
+    }
+  }
+}
+
+dialog.file-exchange .vj-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  & .vj-head,
+  & .vj-head label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  & .vj-head {
+    justify-content: space-between;
+  }
+  & .vj-head > strong,
+  & #vj-active {
+    flex: 1 1 170px;
+  }
+  & input,
+  & select,
+  & textarea {
+    max-width: 100%;
+    min-width: 0;
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+  & .vj-head > label {
+    max-width: 100%;
+  }
+  & select {
+    max-width: min(235px, 60vw);
+  }
+  & textarea,
+  & input {
+    width: 100%;
+  }
+  & .vj-head > small,
+  & .vj-panes small {
+    color: #b2bbce;
+    font-size: 11px;
+  }
+  & .vj-panes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+    gap: 10px;
+  }
+  & .vj-panes > div,
+  & .vj-plan {
+    background: #14161e;
+    border: 1px solid #383d4c;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  & .vj-panes .vj-head {
+    padding: 7px 10px;
+    border-bottom: 1px solid #36394b;
+    background: #20222c;
+  }
+  & .vj-scroll {
+    height: clamp(184px, 33vh, 375px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  & .vj-scroll button {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 11px;
+    padding: 9px 12px;
+    text-align: left;
+    justify-content: flex-start;
+    white-space: normal;
+    font-size: 13px;
+    border-radius: 0;
+  }
+  & .vj-scroll button:hover {
+    background: #252838;
+  }
+  & .vj-scroll button span {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: 3px;
+  }
+  & .vj-scroll button span > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & .vj-cue,
+  & .vj-unit {
+    border-bottom: 1px solid #2a2d39;
+  }
+  & #vj-cues button {
+    box-shadow: inset 3px 0 var(--cue);
+  }
+  & .vj-scroll button[aria-pressed='true'] {
+    background: #312947;
+    outline: 1px solid #8064b8;
+    outline-offset: -1px;
+  }
+  & #vj-columns button[aria-pressed='true'] {
+    background: #173539;
+    outline-color: #438781;
+  }
+  & .vj-unit button > b,
+  & #vj-count,
+  & #vj-cues button span small {
+    color: var(--cyan);
+  }
+  & .vj-unit details {
+    padding: 0 12px 7px;
+  }
+  & summary {
+    cursor: pointer;
+    color: var(--violet);
+    font-size: 11px;
+  }
+  & input {
+    margin-top: 6px;
+  }
+  & .vj-plan {
+    background: #1e202c;
+    padding: 10px 12px;
+  }
+  & #vj-feedback {
+    margin-top: 8px;
+  }
+  & #vj-prompt {
+    margin-top: 10px;
+  }
+  & #vj-prompt p {
+    flex: 1 1 240px;
+  }
+  & #vj-back,
+  & #vj-order {
+    color: var(--violet);
+    font-size: 12px;
+    padding: 4px;
+  }
+  & button:focus-visible {
+    outline: 2px solid var(--cyan);
+    outline-offset: -3px;
+  }
+  @media (max-width: 600px) {
+    & .vj-panes {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & .vj-scroll {
+      height: 158px;
+    }
+    & .vj-panes .vj-head {
+      padding: 5px 8px;
+    }
+    & .vj-head > label {
+      flex: 1 1 100%;
+    }
+  }
+}

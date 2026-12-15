@@ -15,6 +15,8 @@ import { newQlc } from './qlcExchange';
 import { productionZip } from './bundle';
 import { exportGLB, exportDXF, exportOBJ } from './scenicCad';
 import { exportOtio } from './otio';
+import { planningDeck } from './resolume';
+import { videoReview } from './resolumePanel';
 import { buildPatch } from './patch';
 import { importCsv } from './exchange';
 import { mergeRig, validateShow, type Show } from './model';
@@ -38,7 +40,7 @@ export function openFileExchange(
   s: Show,
   apply: (next: Show, whole?: 'reference' | 'stack') => void,
   next: OpenNext,
-  initial?: File,
+  initial?: File | 'video',
 ) {
   const patch = buildPatch(s.fixtures);
   open(
@@ -172,10 +174,17 @@ export function openFileExchange(
               : ''),
         ) +
         group(
+          'grandMA2 · Layer XML',
+          'Open position references and return XYZ edits to the original layer. ' +
+            guide('ma2-exchange', 'Layer limits'),
+          choice('ma2', 'FolderOpen', 'Choose XML'),
+        ) +
+        group(
           'grandMA3 · MVR',
           'Export the patch as MVR on the console. Native .show backups and console programming require the original desk.',
           btn('importMvr', 'Upload', 'Open MVR', 'Open MVR', 'box'),
         );
+      on('ma2', () => pick('.xml'));
       on('asc', () => pick('.asc'));
       if (get('save-asc')) on('save-asc', () => save(s.name + '.asc', saveUsitt(s), 'text/plain'));
       on('eos', () => pick('.csv'));
@@ -201,6 +210,13 @@ export function openFileExchange(
               : ''),
         ) +
         group(
+          'Resolume · Arena & Avenue',
+          'Pair video columns with lighting cues, prepare VJ calls and save column labels in a copy. ' +
+            guide('resolume', 'Deck workflow'),
+          choice('avc', 'Clapperboard', 'Choose AVC') +
+            choice('vj-demo', 'Clapperboard', 'Plan without a file'),
+        ) +
+        group(
           'Video wall · OTIO / CMX 3600',
           'Edit cuts and relink offline sources in Wall Studio. ' +
             guide('wall-interchange', 'Timeline guide'),
@@ -212,6 +228,8 @@ export function openFileExchange(
           btn('packages', 'FolderOpen', 'Import edits', 'Import edits', 'box') +
             choice('otio', 'Download', 'Save OTIO'),
         );
+      on('avc', () => pick('.avc'));
+      on('vj-demo', openPlanner);
       on('svg-open', () => pick('.svg'));
       on('svg', () => save(s.name + '.svg', exportSvgPlot(s), 'image/svg+xml'));
       if (s.set?.length) {
@@ -240,16 +258,62 @@ export function openFileExchange(
           btn('packages', 'FolderOpen', 'Production exchange', 'Production exchange', 'box'),
         ) +
         group(
-          'TouchDesigner & Max',
-          'Use local OSC or MIDI for rehearsal. These applications run their own patches.',
-          btn('signals', 'AudioWaveform', 'Signals', 'Signals', 'box'),
+          'Max · MAXPAT',
+          'Inspect patches or exchange editable mapping controls through Signals. ' +
+            guide('max-exchange', 'Patch guide'),
+          choice('maxpat', 'FolderOpen', 'Open Max patch') +
+            btn('signals', 'AudioWaveform', 'Signals', 'Signals', 'box'),
+        ) +
+        group(
+          'TouchDesigner · OSC / MIDI',
+          'Use Signals for interactive rehearsal. Open the original network in TouchDesigner.',
+          guide('signals', 'Signal routes'),
         );
+      on('maxpat', () => pick('.maxpat'));
       on('als', () => pick('.als'));
       on('xsq', () => pick('.xsq'));
     }
   }
+  function openPlanner() {
+    ++generation;
+    selectTab(2);
+    openVideo(planningDeck(s), '');
+  }
+  function openVideo(video: NonNullable<Review['video']>, filename: string) {
+    videoReview(
+      body,
+      s,
+      video,
+      filename,
+      () => render(2),
+      (show) => {
+        apply(show);
+        dialog.close();
+      },
+      save,
+      notify,
+    );
+  }
   function present(r: Review, f: File) {
     const ext = extension(f.name);
+    if (r.video) {
+      selectTab(2);
+      return openVideo(r.video, f.name);
+    }
+    if (r.max) {
+      const { surface, tracks } = r.max;
+      body.innerHTML = `<div class="fe-review">${back()}<div class="fe-heading"><strong>${esc(r.title)}</strong><small>${esc(f.name)}</small></div><div class="fe-status">${esc(r.info)}</div>
+      <div class="fe-notes">${notes(r.warnings)}</div>
+      <div class="fe-grid"><table><thead><tr><th>Object category</th><th>Count</th></tr></thead><tbody>${tracks.map((t) => `<tr><td>${esc(t.name)}</td><td>${t.count}</td></tr>`).join('')}</tbody></table></div>
+      ${surface === 'stage' ? `<p>Replace the current signal routes in bypass. The patch itself will not run.</p><div class="fe-actions">${choice('signals', 'AudioWaveform', 'Load routes in Signals', true)}</div>` : surface === 'wall' ? '<p>Use Open in Wall Studio Signals to load these wall routes.</p><a href="./walls.html" target="_blank" rel="noopener">Wall Studio ↗</a>' : ''}</div>`;
+      on('back', () => render(3));
+      if (surface === 'stage')
+        on('signals', () => {
+          dialog.addEventListener('close', () => next('signals', f), { once: true });
+          dialog.close();
+        });
+      return;
+    }
     const index = r.tracks?.findIndex((t) => t.count === s.cues.length) ?? -1;
     body.innerHTML = `<div class="fe-review">${back()}<div class="fe-heading"><strong>${esc(r.title)}</strong><small>${esc(f.name)}</small></div>
   <div class="fe-status">${esc(r.info)}</div>
@@ -404,6 +468,7 @@ export function openFileExchange(
     if (fs?.length === 1) void read(fs[0]);
     else notify('Drop one file at a time.', true);
   };
-  if (initial) void read(initial);
+  if (initial === 'video') openPlanner();
+  else if (initial) void read(initial);
   else render(0);
 }

@@ -221,7 +221,24 @@ export function triggerLabel(t?: CueTrigger) {
   return t.value + (t.value === 1 ? ' beat' : ' beats');
 }
 
+/** Human VJ calls only. Retain source identity for matching after a deck reorder. */
+export interface VideoCall {
+  compositionId: string;
+  deckId: string;
+  columnId: string;
+  deck: string;
+  column: number;
+  label: string;
+}
+export function validateVideoCall(v: VideoCall) {
+  if (!v || typeof v !== 'object' || Array.isArray(v) ||
+    Object.keys(v).some(k=>!['compositionId','deckId','columnId','deck','column','label'].includes(k)) ||
+    ![v.compositionId,v.deckId,v.columnId].every(id=>typeof id==='string' && /^\d{1,24}$/.test(id)) ||
+    !integer(v.column,1,4096) || !stringIn(v.deck) || !stringIn(v.label))
+    throw Error('Check the video deck, column and cue label.');
+}
 export interface Cue {
+  videoCall?: VideoCall;
   /** Sparse main-stack instructions, keyed by fixture ID. Absence inherits. */
   tracking?: Record<string,TrackingRow>;
   /** Song-specific match across repeated phrases. Remains stable when notes change. */
@@ -425,6 +442,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     xs.every((x) => stringIn(x.id, 128)) && new Set(xs.map((x) => x.id)).size === xs.length;
   if (!unique(s.cues)) throw Error('Duplicate or invalid cue ID.');
   s.cues.forEach((c, i) => {
+    if (c.videoCall !== undefined) validateVideoCall(c.videoCall);
     if (c.trigger !== undefined) validateTrigger(c.trigger);
     if (c.transition !== undefined) validateTransition(c.transition, fixtureIds);
     if (c.marks !== undefined) validateMarks(c.marks, fixtureIds);

@@ -111,6 +111,15 @@ export function exportCsv(fixtures: readonly Fixture[]): string {
   return csv;
 }
 
+/** VJ's offline call sheet. Times are nominal if the operator waits for GO. */
+export function videoCallsCsv(s:Show) {
+  const rows = s.cues.map((c,i)=>{
+    const v = c.videoCall;
+    return [i+1,c.name,+c.time.toFixed(6),v?'Take':'Hold',v?.deck??'',v?.column??'',v?.label??'',v?.compositionId??'',v?.deckId??'',v?.columnId??''].map(cell).join(',');
+  });
+  return 'Cue,Name,Time (s),Video,Deck,Column,Label,Composition ID,Deck ID,Column ID\r\n'+rows.join('\r\n')+'\r\n';
+}
+
 /** Cue report for the stage manager. Fixture numbers refer to the patch sheet. */
 export function exportCueCsv(show: Show): string {
   validateShow(show);

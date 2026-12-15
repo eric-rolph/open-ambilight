@@ -1440,7 +1440,7 @@ function load(type: string, accept: string, supplied?: File): void {
   file.onchange = () => read(file.files?.[0]);
   file.click();
 }
-async function exchangeFiles(initial?: File) {
+async function exchangeFiles(initial?: File | 'video') {
   const check = () => {
     notLive();
     if (run || auditionPlan || stack || chase || msc || director || calls.recording || playbacks.rehearsing || audio.loading)
@@ -1487,6 +1487,10 @@ async function exchangeFiles(initial?: File) {
     if (history.saved) toast('File changes applied · Undo restores the previous show.');
   }, (target, f) => safe(() => {
     unchanged();
+    if (target === 'signals') {
+      openSignals();
+      return signals?.openFile(f);
+    }
     if (target === 'packages' || target === 'buildSet') {
       editProduction(target);
       const picker = dialog.querySelector<HTMLInputElement>(target === 'packages' ? '#pkg-file' : '[data-sc="file"]');
@@ -3599,7 +3603,7 @@ async function act(action: string) {
     }
     case 'open':
       notLive();
-      return load('auto', '.json,.oap,.zip,.mvr,.gdtf,.asc,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.svg,.glb,.gltf,.obj,.dxf,.otio');
+      return load('auto', '.json,.oap,.zip,.mvr,.gdtf,.asc,.xml,.avc,.maxpat,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.svg,.glb,.gltf,.obj,.dxf,.otio');
     case 'compareMvr': {
       notLive();
       const {openMvrCompare}=await import('./mvrComparePanel');
@@ -5033,7 +5037,7 @@ if (example || audio.recordingHash) {
 if (options.get('panel') === 'exchange' && !autoBenchmark) {
   audio.pause();
   render();
-  safe(() => act('exchange'));
+  safe(() => options.get('video') === 'plan' ? exchangeFiles('video') : act('exchange'));
 } else if (options.get('panel') === 'signals' && !autoBenchmark) {
   audio.pause();
   render();

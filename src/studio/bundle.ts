@@ -1,5 +1,5 @@
 import { strToU8, unzipSync, zipSync } from 'fflate';
-import { exportCsv, exportCueCsv, exportMvr } from './exchange';
+import { exportCsv, exportCueCsv, videoCallsCsv, exportMvr } from './exchange';
 import { exportPortablePlot } from './portablePlot';
 import { exportOBJ, exportDXF, exportGLB } from './scenicCad';
 import { balanceRows } from './bundleBalance';
@@ -167,6 +167,10 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
     }
   }
   add('lighting/cues.csv', exportCueCsv(show));
+  if (show.cues.some(c=>c.videoCall)) {
+    add('video/calls.csv',videoCallsCsv(show));
+    notes.push('Video calls are operator instructions. Verify the active Resolume deck, all media and column positions before rehearsal.','');
+  }
   add('lighting/playbacks.csv', playbacksCsv(show));
   if (!balanceRows(show).next().done) {
     add('lighting/balance.csv', balanceCsv(show));

@@ -4,14 +4,17 @@ import { reviewQlc, saveQlc, scanQlc } from './qlcExchange';
 import { readAugment, saveAugment } from './augmentExchange';
 import { reviewXlights, saveXlights, scanXlights } from './xlightsExchange';
 import { reviewAbleton, saveAbleton, scanAbleton } from './abletonExchange';
+import { readMa2, saveMa2 } from './ma2Exchange';
+import { scanMax, readMax } from '../interaction/maxExchange';
+import { readResolume } from './resolume';
 import { readUsitt } from './usittExchange';
 import { reviewSvgPlot } from './svgPlot';
 import { createShow, makeLayer } from './presets';
 import { validateShow, type Show } from './model';
 
 export const fileTypes =
-  '.mvr,.gdtf,.asc,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio';
-export type Destination = 'mvr' | 'profile' | 'packages' | 'buildSet' | 'show' | 'csv';
+  '.mvr,.gdtf,.asc,.xml,.maxpat,.avc,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio';
+export type Destination = 'mvr' | 'profile' | 'packages' | 'buildSet' | 'show' | 'csv' | 'signals';
 export type Changes = {
   show: Show;
   rows: number;
@@ -31,6 +34,8 @@ export type Review = {
   copyLabel?: string;
   reference?: Show;
   usitt?: ReturnType<typeof readUsitt>['preview'];
+  max?: ReturnType<typeof scanMax>;
+  video?: ReturnType<typeof readResolume>;
 };
 const guide: Record<string, string> = {
   show: 'In grandMA3, export the patch as MVR with fixture types. A .show backup also contains programming that MVR cannot transfer.',
@@ -40,14 +45,12 @@ const guide: Record<string, string> = {
   esf: 'Export an Eos patch CSV, or use a supported Eos 3.x .esf3d for fixture positions.',
   dwg: 'Export an ASCII DXF ground plan or GLB mesh before opening in Set designer.',
   toe: 'A TouchDesigner network runs in TouchDesigner. Use Signals for OSC input, or render video for Wall Studio.',
-  maxpat: 'Open the patch in Max and use Signals for MIDI or OSC. Studio does not execute patch code.',
-  avc: 'A Resolume composition needs its media and effects engine. Export media for Wall Studio and use OTIO or CMX for cut timing.',
   edl: 'Open CMX cut lists in Wall Studio. Choose Design & video below.',
   blend: 'Export a GLB mesh from Blender for Set designer.',
   fbx: 'Convert the mesh to embedded GLB or OBJ in the authoring application.',
 };
 export const extension = (name: string) => name.split('.').at(-1)?.toLowerCase() ?? '';
-const max: Record<string, number> = { a3d: 64, esf3d: 64, als: 8, zip: 64, json: 32 };
+const max: Record<string, number> = { maxpat: 5, avc: 32, a3d: 64, esf3d: 64, als: 8, zip: 64, json: 32 };
 export async function inspectExchange(s: Show, file: File): Promise<Destination | Review> {
   const ext = extension(file.name);
   if (Object.hasOwn(guide, ext)) throw Error(guide[ext]);
@@ -83,6 +86,23 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
     throw Error(
       'Choose a Studio show, production module, fixture profile or Classic backup. Open other JSON in its own editor.',
     );
+  }
+  if (ext === 'avc') {
+    const video = readResolume(bytes);
+    return { title: video.title, info: video.software, warnings: [], video };
+  }
+  if (ext === 'maxpat') {
+    const data = scanMax(text());
+    if (
+      data.surface === 'stage' &&
+      readMax(text(), 'stage').some((l) => l.zone !== 'all' && !s.fixtures.some((f) => f.group === l.zone))
+    ) {
+      data.warnings.push(
+        'One or more target groups are missing. Open a show with those groups to load these routes.',
+      );
+      data.surface = undefined;
+    }
+    return { title: data.title, info: data.info, warnings: data.warnings, max: data };
   }
   if (ext === 'asc') {
     const { show, channels, patched, rows, warnings, preview } = readUsitt(bytes);
@@ -147,12 +167,14 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
       copyLabel: 'Write locators to copy',
     };
   }
-  if (ext !== 'a3d' && ext !== 'esf3d') throw Error('Unsupported exchange format.');
-  const { fixtures, venue, warnings } = readAugment(bytes);
+  const ma2 = ext === 'xml';
+  if (!ma2 && ext !== 'a3d' && ext !== 'esf3d') throw Error('Unsupported exchange format.');
+  const product = ma2 ? 'grandMA2' : 'Augment3d';
+  const { fixtures, venue, warnings } = (ma2 ? readMa2 : readAugment)(bytes);
   const base = createShow('blank');
   const reference = validateShow({
     ...base,
-    name: 'Augment3d · ' + file.name.replace(/[\x00-\x1f]/g, ' ').slice(0, 180),
+    name: product + ' · ' + file.name.replace(/[\x00-\x1f]/g, ' ').slice(0, 180),
     fixtures,
     venue,
     master: 0,
@@ -168,6 +190,7 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
       (f) =>
         source.has(f.id) &&
         f.mvr?.sourceId === f.id &&
+        (!ma2 || f.mvr.fixtureId === source.get(f.id)!.mvr?.fixtureId) &&
         f.mvr.fixtureIdNumeric === source.get(f.id)!.mvr?.fixtureIdNumeric,
     );
   const xyz = (f: Show['fixtures'][number], v: Show['venue']) => [
@@ -190,7 +213,7 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
     };
   });
   return {
-    title: 'Augment3d positions · experimental',
+    title: product + ' positions · experimental',
     info: fixtures.length + ' mounts · world XYZ in metres',
     warnings: [
       ...warnings,
@@ -220,7 +243,7 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
           };
         }
       : undefined,
-    copy: matching ? () => saveAugment(s, bytes) : undefined,
+    copy: matching ? () => (ma2 ? saveMa2 : saveAugment)(s, bytes) : undefined,
     copyLabel: 'Save Studio XYZ to copy',
   };
 }

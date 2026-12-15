@@ -29,9 +29,11 @@ export function stackPanel(s: Show, x: CueStack, editable: boolean) {
   <div id="cs-head">
     <div class="cs-flags"><label id="cs-state"></label><span id="cs-age"></span></div>
     <strong id="cs-now"></strong>
+    <small class="cs-video" id="cs-video-now"></small>
     <div class="cs-line"><i id="cs-fade"></i></div>
     <div class="cs-flags"><label>Standby</label><span id="cs-eta"></span></div>
     <strong id="cs-next"></strong>
+    <small class="cs-video" id="cs-video-next"></small>
     <div class="cs-line"><i id="cs-progress"></i></div>
     <div id="cs-text"></div>
   </div>
@@ -83,6 +85,14 @@ export function syncStack(s: Show, x: CueStack, blocked: boolean, withSong: bool
   const go = withSong ? 'GO + play' : up ? 'GO  ' + pad(x.next + 1) : 'End';
   write('cs-state', state);
   write('cs-now', name(x.current));
+  const video = (c?: Cue) => c?.videoCall ? 'VJ · ' + c.videoCall.deck + ' / ' + c.videoCall.column + ' · ' + c.videoCall.label : c && s.cues.some(cue => cue.videoCall) ? 'VJ · Hold' : '';
+  for (const [id,text] of [['cs-video-now',video(cur)],['cs-video-next',video(up)]]) {
+    const line = byId(id);
+    if (line && line.textContent !== text) {
+      line.textContent = text;
+      line.title = text;
+    }
+  }
   write('cs-age', x.mix < 1 ? 'Fade ' + Math.round(100 * x.mix) + '%' : clock(x.age, true));
   write('cs-eta', countdown || (hit && up ? triggerLabel(up.trigger) : up ? 'GO' : ''));
   write('cs-next', up ? name(x.next) : 'End of stack');
