@@ -11,6 +11,22 @@ python -m unittest discover -s tests -p test_rig_discovery.py -v
 
 The demo makes no socket calls. It creates one fictional gateway with two DMX ports, a 65-slot profile on Art-Net 0, an 89-slot bar on Art-Net 1, and one broker with a connected RPT device. The JSON starts with `"schema": "open-ambilight/discovery-1"` and `"simulated": true`. All commands use this format. Omit `--output` to print JSON or use a new filename for each run. A valid report can be empty. Review `warnings` before making any decisions.
 
+In [Studio → Control coverage → Protocols](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=coverage&tab=protocols), select **Inspect inventory** and open the report. Select a reviewed route plan to relate Art-Net port addresses to Studio universes. The example devices deliberately use fictional names so you can see where the comparison asks for a model check.
+
+## Rehearse synchronized output offline
+
+From the repository root with Node, the project dependencies and Python installed, run
+
+```powershell
+python scripts/check_transport.py --output Nightfall-synchronized.json
+```
+
+The [integration check](../scripts/check_transport.py) runs the [Studio player and console decoder](../scripts/checkTransport.ts) on the 400-fixture Nightfall Extended show. It opens a version 2 route plan through the actual bridge, replacing UDP sockets with an in-memory recorder. Each of the 101 universes receives a unicast ArtDmx route and a multicast sACN route at priority 120. The test reserves sACN 63999 for synchronization.
+
+One 25 ms grid point near the middle of each cue supplies the 32 samples. The first batch establishes both synchronization clocks. The next 31 must retain the previous levels until each protocol receives its own valid pulse. The test inserts a wrong sender, incorrect sync address, foreign CID and stale sequence, checks all slots on both paths and returns the resulting 64 console snapshots to Studio. The shutdown check compares the bridge's three release frames with Studio's independently encoded blackout, including held motor positions. It also checks multicast withdrawal, stream termination and Art-Net expiry.
+
+The JSON is a verification record for your files. Use the separate inventory command above for Studio import. All datagrams stay in memory. This check exercises cue samples and a simulated clock. It cannot establish real-time performance, actual multicast delivery or physical fixture behavior.
+
 ## Art-Net and RDM
 
 The example IP addresses are documentation placeholders. Substitute the exact local adapter IP and CIDR prefix, the gateway IP and the gateway's own Art-Net port address. Read the latter from [Universe routing](show-network.md). Studio U1 can have a completely different on-wire address.
