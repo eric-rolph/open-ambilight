@@ -6,6 +6,7 @@
 import { DOMParser, onWarningStopParsing, type Element } from '@xmldom/xmldom';
 import { unzipSync } from 'fflate';
 import { gdtfOptics, incompatibleOptics } from './gdtfOptics';
+import { checkDependencies } from './gdtfDependencies';
 import { gdtfFrame } from './gdtfFrame';
 import { gdtfTravel } from './gdtfTravel';
 import { additiveAtZero } from './gdtfAdditive';
@@ -195,7 +196,9 @@ function checkGdtfOutput(logical: Element[], motor?: Channel['range'], additive 
         if (logical.length !== 1 || functions.length !== 1 || (!additive && attr(fn, 'ModeMaster')) ||
             (parent && parent !== attribute) || !/^0+(?:\/[1-4]s?)?$/.test(attr(fn, 'DMXFrom') || '0') ||
             from !== 0 || !Number.isFinite(to) || to <= 0)
-          throw Error('GDTF intensity and additive channels must start dark at DMX zero and increase without switching.');
+          throw Error('GDTF intensity and additive channels must start dark at DMX zero and increase without switching.' +
+            (attr(fn, 'ModeMaster') ? ' Unsupported ModeMaster on ' + label(attribute, 'intensity') + ' · ' +
+              label(attr(fn, 'ModeMaster'), 'unknown') + '.' : ''));
       } else if (!Number.isFinite(from) || !Number.isFinite(to) || (from > to && !motor) ||
           (attribute === 'Zoom' ? from < 0 || to > 180 : Math.abs(to - from) > 2160)) {
         throw Error('Reversed or ambiguous GDTF ' + attribute + ' travel is unsupported.');
@@ -337,6 +340,7 @@ function gdtfMode(
   const { groups: refs, members } = references(children(child(fixture, 'Geometries')), geometry, inspect);
   const slots = new Map<number, Slot>();
   const channels = part?.channels ?? children(child(mode, 'DMXChannels'), 'DMXChannel');
+  const mapped = new Map<Element, ChannelRole>();
   const optics = gdtfOptics(mode, channels, incompatible);
   const motorRange = gdtfTravel(fixture, mode);
   const conditional = part || refs.size ? undefined : additiveAtZero(fixture, mode, channels);
@@ -392,6 +396,7 @@ function gdtfMode(
     if (functions.length > 1 && role !== 'gobo' && role !== 'wheel') role = 'off';
     if (additive) role = gdtfRole(attribute);
     if (node === conditional?.wheel) role = 'off';
+    mapped.set(node, (!instances && optics.get(node)?.role) || framing?.get(node)?.role || role);
     const from = attr(fn, 'PhysicalFrom'),
       to = attr(fn, 'PhysicalTo');
     const travel = from && to ? Math.abs(Number(to) - Number(from)) : undefined;
@@ -417,6 +422,7 @@ function gdtfMode(
       });
     }
   }
+  if (!part) checkDependencies(mode, channels, mapped);
   const suffix = part ? ' · Break ' + part.number + ' of ' + part.count : '';
   const profile = draft(
     label(attr(fixture, 'Manufacturer'), 'Unknown'),
