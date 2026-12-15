@@ -8,6 +8,7 @@ import { conformCommand } from './cueConform';
 import { maxCommand, planSteps } from './planSteps';
 import { attributeLabel, rowAttributes, describeMove, instruction } from './tracking';
 import { guardProtectedTracking, trackingCommand, trackingContext } from './trackingCommands';
+import { levelCommand, levelContext } from './levelCommand';
 import { equipmentBrief, inventory } from './equipment';
 import { libraryCommand, paletteBrief, resolvePaletteName } from './libraryCommands';
 import { allUses, detachEdits, libraryKinds, type LibraryEntry, type LibraryKind } from './library';
@@ -874,6 +875,7 @@ export function buildPlan(original: Show, pos: PlanPosition, text: string, map?:
       const palette = libraryCommand(show, resolved, cue, j);
       const step: Step | undefined =
         palette ??
+        levelCommand(show, line, cue) ??
         trackingCommand(show, line, cue, selected) ??
         applyBalanceCommand(show, line, cue) ??
         conformCommand(show, line) ??
@@ -1081,6 +1083,7 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     rows.push(line);
     return true;
   }
+  push(levelContext(show, pos.cue));
   if (first.marks) {
     for (const { label, after } of markReview(show).get(pos.cue)?.slice(0, 8) ?? [])
       if (!push('Current cue ' + label + ' · ' + after)) break;

@@ -225,8 +225,8 @@ export function trackingAt(cues: readonly Cue[], cue: Cue): ReadonlyMap<string, 
   return result;
 }
 
-function put(cue: Cue, id: string, attr: Attribute, move: Instruction | undefined) {
-  const copy = { ...cue.tracking };
+function put(cue: Cue, id: string, attr: Attribute, move: Instruction | undefined, owned = false) {
+  const copy = owned && cue.tracking ? cue.tracking : { ...cue.tracking };
   const row = { ...(Object.hasOwn(copy, id) ? copy[id] : {}) };
   if (move) Object.assign(row, { [attr]: move });
   else delete row[attr];
@@ -234,7 +234,7 @@ function put(cue: Cue, id: string, attr: Attribute, move: Instruction | undefine
     Object.defineProperty(copy, id, { value: row, writable: true, enumerable: true, configurable: true });
   else delete copy[id];
   const next = { ...cue };
-  if (Object.keys(copy).length) next.tracking = copy;
+  if (move || Object.keys(copy).length) next.tracking = copy;
   else delete next.tracking;
   return next;
 }
@@ -250,19 +250,39 @@ export type Edit = {
 };
 
 export function editTracking(cues: readonly Cue[], edit: Edit): Cue[] {
+  return editTrackingBatch(cues, [edit]);
+}
+
+/** Same semantics as sequential edits. Clone each affected cue's sparse table once per batch. */
+export function editTrackingBatch(cues: readonly Cue[], edits: readonly Edit[]): Cue[] {
+  const next = cues.slice();
+  for (const edit of edits) applyEdit(cues, next, edit);
+  return next;
+}
+
+function applyEdit(original: readonly Cue[], cues: Cue[], edit: Edit) {
   const { id, index, attr, operation, owner } = edit;
   if (!validAttribute(attr)) throw Error('Invalid fixture tracking attribute.');
   if (!Number.isInteger(index) || !cues[index] || !id) throw Error('Select a fixture and cue.');
-  const prior = traceFixture(cues, id, attr)[index];
+  let prior: Trace | undefined;
+  for (let i = index; i >= 0; i--) {
+    const active = instruction(cues[i], id, attr);
+    if (active) {
+      prior = { ...active, index: i };
+      break;
+    }
+  }
   if (owner === 'assistant' && prior?.protected)
     throw Error(
       'Protected ' + attr + ' from cue ' + (prior.index + 1) + '. Review the source in Cues → Tracking.',
     );
-  const next = cues.slice();
+  const write = (i: number, move?: Instruction) => {
+    cues[i] = put(cues[i], id, attr, move, cues[i] !== original[i]);
+  };
   if (operation === 'clear') {
     if (prior?.index !== index) throw Error('This cue has no stored ' + attr + ' to clear.');
-    next[index] = put(cues[index], id, attr, undefined);
-    return next;
+    write(index);
+    return;
   }
   let value = edit.value;
   if (operation === 'block') {
@@ -277,7 +297,7 @@ export function editTracking(cues: readonly Cue[], edit: Edit): Cue[] {
     value: operation === 'release' ? null : operation === 'block' ? prior!.value : value,
     ...(owner === 'operator' && edit.protect !== false ? { protected: true } : {}),
   } as Instruction;
-  next[index] = put(cues[index], id, attr, move);
+  write(index, move);
   // Capture the pre-edit value, including a release. An existing next move
   // already forms a boundary, even if it looks numerically identical.
   if (operation === 'only' && cues[index + 1] && !instruction(cues[index + 1], id, attr)) {
@@ -287,9 +307,8 @@ export function editTracking(cues: readonly Cue[], edit: Edit): Cue[] {
       value: prior?.value ?? null,
       ...(prior?.protected ? { protected: true } : {}),
     } as Instruction;
-    next[index + 1] = put(cues[index + 1], id, attr, restore);
+    write(index + 1, restore);
   }
-  return next;
 }
 
 /** Changing protection must never convert a release, block or restore into a move. */
@@ -317,7 +336,9 @@ export function trackLabel(move?: Instruction, attr?: Attribute) {
   if (move?.value == null) return 'Layers';
   if (attr === 'pan' || attr === 'tilt' || attr === 'zoom') return move.value + '°';
   if (attr === 'gobo') return patterns[move.value as Gobo];
-  return typeof move.value === 'number' ? +(move.value * 100).toFixed(3) + '%' : move.value.toUpperCase();
+  return typeof move.value === 'number'
+    ? +(move.value * 100).toFixed(attr === 'level' ? 4 : 3) + '%'
+    : move.value.toUpperCase();
 }
 
 export function describeMove(m?: Instruction, attr?: Attribute) {

@@ -1724,7 +1724,7 @@ def _cue_timing_rules(brief, context):
     groups = re.search(r"(?:^|\n)Fixture groups ([^\n]*)", context)
     if groups:
         summary["groups"] = re.findall(r"\b" + GROUP + r" \(\d+\)", groups[1])
-    selected = re.match(r"All numbers start at 1\. Current cue \d+ layer \d+, selected fixture (\d+)\.", context)
+    selected = re.search(r"^All numbers start at 1\. Current cue \d+ layer \d+, selected fixture (\d+)\.", context, re.M)
     if selected:
         summary["selection"] = selected[1]
     rules = []
@@ -1882,7 +1882,7 @@ def suggest_plan(data, model, complete, model_error):
         set_rules, prompt = grammar(data["brief"].strip(), data["context"])
         pattern = "^" + choices(*set_rules) + "$"
         size, literal, new_bank = len(set_rules), None, None
-    elif (set_rules := tracking_rules(data["brief"], data["context"], _literal_pattern, MAX_ACTIONS)):
+    elif (set_rules := tracking_rules(data["brief"], data["context"], _literal_pattern, MAX_ACTIONS, MAX_LINE)):
         tracking = True
         pattern = "^" + choices(*set_rules) + "$"
         size, literal, new_bank = len(set_rules), None, None
@@ -1933,6 +1933,10 @@ def suggest_plan(data, model, complete, model_error):
     # Require JSON escapes around titles and literal backslashes there only.
     # Validate decoded commands below with the original, stricter scope rules.
     wire_pattern = pattern.replace(r'\\', r'\\\\').replace('"', r'\\"')
+    token_limit = 1300
+    if tracking and any(" levels " in row for row in set_rules):
+        # A complete 400-fixture cue can exceed the default reply budget.
+        token_limit = min(6144, max(token_limit, sum(len(row) + 5 for row in set_rules) + 32))
     schema = {"type": "object", "additionalProperties": False, "required": ["commands"],
               "properties": {"commands": {"type": "array", "minItems": size if set_rules else 1, "maxItems": size,
                                           "items": {"type": "string", "pattern": wire_pattern}}}}
@@ -1942,7 +1946,7 @@ def suggest_plan(data, model, complete, model_error):
         "response_format": {"type": "json_schema", "json_schema": {
             "name": "show_plan", "strict": True, "schema": schema,
         }},
-        "reasoning_effort": "none", "temperature": 0.05, "max_tokens": 1300, "stream": False,
+        "reasoning_effort": "none", "temperature": 0.05, "max_tokens": token_limit, "stream": False,
     })
     commands = response.get("commands") if isinstance(response, dict) and set(response) == {"commands"} else None
     if (literal and isinstance(commands, list) and 1 <= len(commands) <= 5
