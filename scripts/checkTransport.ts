@@ -27,6 +27,28 @@ if (
 )
   throw Error('Expected two complete routes across the 101-universe touring layout.');
 
+// Disconnect is a different operation from operator blackout. The VL3600
+// parks each inactive drive at index midpoint during a commanded blackout.
+// A disconnect must drop the entire selector/drive triplet. Assert the
+// factory chart offsets directly, independently of the bridge hold mask.
+function releaseFrame(frame: Frame) {
+  const release = encodeDmx(patch, frame.rgb, true, frame.aim);
+  let banks = 0;
+  for (const row of patch.rows) {
+    if (row.custom?.mode.catalog !== 'vl3600-54') continue;
+    const base = row.spans[0].offset;
+    for (const [channel, limit] of [[20,40],[24,79],[38,10],[41,10]]) {
+      const i = base + channel - 1;
+      if (release[i] > limit || release[i+1] !== 127 || release[i+2] !== 255)
+        throw Error('Unexpected Nightfall blackout on VL3600 channel ' + channel + '.');
+      release.fill(0,i,i+3);
+      banks++;
+    }
+  }
+  if (banks !== 48*4) throw Error('Expected four VL3600 drives on each of 48 fixtures.');
+  return release;
+}
+
 if (task === 'full') {
   // Store one fixed-size player record at a time. Keep only cue metadata
   // and the last independently encoded dark frame for release checks.
@@ -46,7 +68,7 @@ if (task === 'full') {
       }
       frames++;
       if (ms + 25 >= show.duration * 1000)
-        writeFileSync(path + '/dark.oad', encodeDmx(patch, frame.rgb, true, frame.aim));
+        writeFileSync(path + '/dark.oad', releaseFrame(frame));
     }
   } finally {
     closeSync(fd);
@@ -70,7 +92,7 @@ if (task === 'full') {
     const frame = player.tick(t);
     if (player.status().cue !== index + 1) throw Error('Unexpected player cue.');
     const data = encodeDmx(patch, frame.rgb, false, frame.aim);
-    const dark = encodeDmx(patch, frame.rgb, true, frame.aim);
+    const dark = releaseFrame(frame);
     rows.push({
       name: cue.name,
       ms: t,
