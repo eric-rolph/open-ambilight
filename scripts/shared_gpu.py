@@ -9,6 +9,7 @@ import io
 import json
 import re
 import secrets
+import socket
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -321,7 +322,23 @@ class Handler(BaseHTTPRequestHandler):
         if (self.headers.get_all('Content-Type') != ['image/jpeg'] or 'Transfer-Encoding' in self.headers
                 or len(sizes) != 1 or not re.fullmatch(r'[1-9][0-9]{0,6}', sizes[0])
                 or int(sizes[0]) > MAX_JPEG):
-            return self.reply(400)
+            # On Windows a close with unread POST data can reset the stream
+            # before the browser receives the rejection. Send the response
+            # first, then allow only a small, time-bounded drain. Never trust
+            # a rejected Content-Length or wait for the claimed frame size.
+            self.close_connection = True
+            self.reply(400)
+            with contextlib.suppress(OSError):
+                self.connection.shutdown(socket.SHUT_WR)
+                deadline = time.monotonic() + 0.05
+                for _ in range(8):
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        break
+                    self.connection.settimeout(left)
+                    if not self.rfile.read1(8192):
+                        break
+            return
         length = int(sizes[0])
         data = self.rfile.read(length)
         if len(data) != length:

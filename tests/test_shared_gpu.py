@@ -122,6 +122,10 @@ class TestLoopback(unittest.TestCase):
             self.assertEqual(call(server, 'info', 'OPTIONS', **preflight)[0], 403)
             self.assertEqual(call(server, 'publish', 'POST', b'x', **{'Content-Length': str(MAX_JPEG+1)})[0], 400)
             self.assertEqual(call(server, 'publish', 'POST', b'x', **{'Content-Type': 'image/png'})[0], 400)
+            # The client writes headers and body separately. Each response
+            # must be readable even if the server rejects before the body arrives.
+            for size in (1, 4096, 16384):
+                self.assertEqual(call(server, 'publish', 'POST', b'x' * size, **{'Content-Type': 'image/png'})[0], 400)
             self.assertEqual(call(server, 'publish', 'POST', b'')[0], 400)
             self.assertEqual(call(server, 'stop', 'POST', Authorization='Bearer x')[0], 401)
             self.assertFalse(server.stopped)
