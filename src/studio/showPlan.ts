@@ -5,6 +5,8 @@ import { applyBalanceCommand } from './balancePlan';
 import { productionCommand } from './productionCommands';
 import { isPositionRequest, setFocus, suggestSet } from './setDirection';
 import { maxCommand, planSteps } from './planSteps';
+import { attributes, describeMove, instruction } from './tracking';
+import { guardProtectedTracking, trackingCommand, trackingContext } from './trackingCommands';
 import { libraryCommand, paletteBrief, resolvePaletteName } from './libraryCommands';
 import { allUses, detachEdits, libraryKinds, type LibraryEntry, type LibraryKind } from './library';
 import type { Executor } from './executors';
@@ -582,6 +584,12 @@ function changes(base: Show, next: Show) {
       compare(e, before, cue);
       layerChanges(e, before, cue);
     }
+    if (before?.tracking || cue.tracking) {
+      const ids=new Set([...Object.keys(before?.tracking??{}),...Object.keys(cue.tracking??{})]);
+      for (const id of ids) for(const attr of attributes)
+        add(e,'Fixture '+(afterNumbers.get(id)??beforeNumbers.get(id))+' · tracked '+attr,
+          describeMove(instruction(before,id,attr)),describeMove(instruction(cue,id,attr)));
+    }
     const oldRows = e.fields.length;
     const previewPart = timingChanges(e, before?.transition, cue.transition);
     if (before?.transition?.parts || cue.transition?.parts)
@@ -844,6 +852,7 @@ export function buildPlan(original: Show, pos: PlanPosition, text: string, map?:
       const palette = libraryCommand(show, resolved, cue, j);
       const step: Step | undefined =
         palette ??
+        trackingCommand(show, line, cue, selected) ??
         applyBalanceCommand(show, line, cue) ??
         showCommand(show, line, replaces ? undefined : map) ??
         productionCommand(show, line, cue) ??
@@ -879,6 +888,7 @@ export function buildPlan(original: Show, pos: PlanPosition, text: string, map?:
   });
   detachEdits(show);
   validateShow(show);
+  if (!replaces) guardProtectedTracking(original,show);
   if (checkMotion.size) {
     const inactive = (show.executors ?? [])
       .filter((x) => !x.motion)
@@ -988,6 +998,7 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
         number(frame.rotation)
       : '';
   rows.push('Fixture groups ' + groups.join(' / '));
+  rows.push(...trackingContext(show,pos.cue,pos.fixture));
   if (focus && first.transition?.individual && Object.hasOwn(first.transition.individual, focus.id)) {
     const windows = first.transition.individual[focus.id];
     rows.push(

@@ -5,6 +5,7 @@ import { readReferencePreview } from './referenceProbe';
 import { filmKey } from './referenceStudies';
 import { travelStudy } from './travelExample';
 import { openMarks, readMarkProbe } from './markPanel';
+import { assertTrackingKept, carryTracking } from './trackingRebuild';
 import { markStudy } from './markStudy';
 import { partStudy } from './partStudy';
 import { cueDuration } from './transition';
@@ -1229,6 +1230,7 @@ function addCue() {
   const next = structuredClone(cue());
   // A captured look has a different run-up. Never inherit its source cue or mark timings.
   delete next.marks;
+  delete next.tracking;
   next.id = uid();
   next.name = 'Cue ' + pad(s.cues.length + 1);
   next.time = t;
@@ -2114,6 +2116,7 @@ function editProduction(
   const track = source?.track;
   const lock = source?.synced;
   const snapshot = source?.snapshot;
+  if (snapshot) assertTrackingKept(s.cues, snapshot.cues, s.duration, snapshot.duration);
   const frozen = !!source?.live && !source.synced;
   const base = snapshot
     ? validateShow({
@@ -2484,6 +2487,7 @@ function assist(guide = false) {
   const track = source?.track;
   const lock = source?.synced;
   const snapshot = source?.snapshot;
+  if (snapshot) assertTrackingKept(s.cues, snapshot.cues, s.duration, snapshot.duration);
   const show = snapshot
     ? validateShow({
         ...s,
@@ -2617,6 +2621,7 @@ function refine() {
   if (chase) throw Error('Stop timecode chase before auditioning edits.');
   if (director?.pending) throw Error('Wait for the current score to finish.');
   const snapshot = director?.snapshot;
+  if (snapshot) assertTrackingKept(s.cues, snapshot.cues, s.duration, snapshot.duration);
   const cues = snapshot?.cues ?? s.cues;
   if (!cues.length) throw Error('Wait for the first cue.');
   const index = director ? cueAt(cues, director.seconds) : current;
@@ -3662,6 +3667,7 @@ async function act(action: string) {
       notLive();
       if (director.pending) throw Error('Wait for the score to finish before keeping cues.');
       const { cues, duration } = director.snapshot;
+      assertTrackingKept(s.cues, cues, s.duration, duration);
       const bpm = clamp(director.bpm, 40, 240);
       const next = validateShow({
         ...s,
@@ -3701,7 +3707,10 @@ async function act(action: string) {
     case 'applyDirector': {
       const keep = val('style') === 'keep';
       const cues = keep ? s.cues : fromSheet(buildOfflineCueSheet(val('style')), s.duration);
-      s.cues = val('timing') === 'music' ? arrangeToMusic(cues, audio.peaks, s.duration, +val('grid')) : cues;
+      const arranged = val('timing') === 'music' ? arrangeToMusic(cues, audio.peaks, s.duration, +val('grid')) : cues;
+      if (!keep) carryTracking(s.cues, arranged);
+      assertTrackingKept(s.cues, arranged, s.duration, s.duration);
+      s.cues = arranged;
       dialog.close();
       current = cueAt(s.cues, trackTime());
       previous = undefined;

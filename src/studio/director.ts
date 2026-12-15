@@ -1,6 +1,7 @@
 import type { AudioAnalysisFrame, StageGroupRole } from '../types';
 import { clamp, cueAt, type Cue, type Show } from './model';
 import { cueDuration } from './transition';
+import { carryTracking } from './trackingRebuild';
 import { type Moment, type Scene, type SongMap, scanTrack, envelopeMap } from './songScan';
 import { arrangeMap } from './motif';
 import { playerMap } from './playerMap';
@@ -587,7 +588,9 @@ export class Director {
     // Onsets are in seconds. Recompute their beat positions when the user
     // overrides the playback grid, without touching the measured source map.
     const clock = map.hits?.length && this.audio.manualTempo ? { ...map, bpm: this.bpm } : map;
-    return stageMap(clock, concept, this.direction, this.available, this.show.fixtures);
+    const cues = stageMap(clock, concept, this.direction, this.available, this.show.fixtures);
+    carryTracking(this.show.cues, cues);
+    return cues;
   }
   rebuild() {
     if (this.map) {
@@ -734,6 +737,7 @@ export class Director {
       if (reading) copy.live = reading;
       return copy;
     });
+    carryTracking(this.show.cues, cues);
     return { cues, duration };
   }
   update(a: AudioAnalysisFrame, now: number, t: number) {
