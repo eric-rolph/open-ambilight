@@ -1,6 +1,11 @@
 """Mutation checks for the player-to-wire acceptance test. No sockets."""
 import base64
+import csv
+import hashlib
+import json
+from pathlib import Path
 import shutil
+from tempfile import TemporaryDirectory
 import unittest
 
 from scripts import check_tracking_wire as wire
@@ -10,7 +15,45 @@ from scripts import check_tracking_wire as wire
 class TrackingWireTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.frames = wire.render()
+        cls.artifacts = {}
+        cls.frames = wire.render(cls.artifacts)
+
+    def test_bench_is_the_tested_show_with_blank_unrouted_equipment_records(self):
+        saved = json.loads(self.artifacts["Tracking.show.json"])
+        self.assertEqual(saved["format"], "open-ambilight/6")
+        self.assertEqual(len(saved["fixtures"]), 3)
+        self.assertEqual(sum(e["action"] == "reclaim" for e in saved["take"]), 3)
+        self.assertEqual(saved["master"], 1)
+        sheet = self.artifacts["Equipment-check.csv"].decode("utf-8-sig")
+        rows = list(csv.DictReader(sheet.splitlines()))
+        self.assertEqual([r["Fixture ID"] for r in rows], ["head", "wash", "strip", "strip"])
+        for row in rows:
+            self.assertEqual(row["Project"], saved["name"])
+            self.assertEqual(row["Destinations"], "No route plan")
+            fields = list(row)[list(row).index("Serial or UID"):]
+            self.assertTrue(all(row[k] in ("", "N/A") for k in fields))
+            self.assertEqual(row["Disposition"], "")
+
+    def test_bench_links_the_report_to_both_files_and_preserves_existing_records(self):
+        report = dict(frames=len(self.frames), slotBytesCompared=0, p99IntervalMs=0, maxIntervalMs=0,
+                      oad2Sha256="test-only")
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "bench"
+            wire.write_bench(folder, self.artifacts, report)
+            result = json.loads((folder / "Loopback.json").read_bytes())
+            self.assertFalse(result["physicalVerification"])
+            text = (folder / "Expected-results.md").read_text(encoding="utf-8")
+            for start, phase, _ in wire.LOOKS:
+                self.assertIn(f"| {start / 1000:.3f} | {phase} |", text)
+            self.assertIn("Green 60% | Red 100%", text)
+            self.assertIn("Yellow 80% | Cyan 40%", text)
+            for name, data in self.artifacts.items():
+                self.assertEqual((folder / name).read_bytes(), data)
+                digest = hashlib.sha256(data).hexdigest()
+                self.assertEqual(result["benchFiles"][name], digest)
+                self.assertIn(digest, text)
+            with self.assertRaises(FileExistsError):
+                wire.write_bench(folder, self.artifacts, report)
 
     def corrupt(self, ms, byte, message):
         frames = list(self.frames)

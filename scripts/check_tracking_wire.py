@@ -267,26 +267,133 @@ def loopback(checked, stop):
                 "maxIntervalMs": round(gaps[-1], 3)}
 
 
-def render():
+def render(artifacts=None):
     with TemporaryDirectory() as folder:
         path = Path(folder) / "frames.json"
-        subprocess.run(["node", "node_modules/jiti/lib/jiti-cli.mjs", "scripts/tracking_wire.ts", str(path)],
-                       check=True, cwd=ROOT, timeout=60)
+        args = ["node", "node_modules/jiti/lib/jiti-cli.mjs", "scripts/tracking_wire.ts", str(path)]
+        if artifacts is not None:
+            args.append(folder)
+        subprocess.run(args, check=True, cwd=ROOT, timeout=60)
+        if artifacts is not None:
+            for name in ("Tracking.show.json", "Equipment-check.csv"):
+                artifacts[name] = (path.parent / name).read_bytes()
         return json.loads(path.read_bytes())
+
+
+def swatch(rgb):
+    peak = max(rgb)
+    if not peak:
+        return "Off"
+    color = {(1, 0, 0): "Red", (0, 1, 0): "Green", (0, 0, 1): "Blue", (1, 1, 1): "White",
+             (1, 1, 0): "Yellow", (0, 1, 1): "Cyan"}[tuple(v // peak for v in rgb)]
+    return f"{color} {round(peak * 100 / 255)}%"
+
+
+def expected_results(report):
+    lines = [
+        "# Tracking bench | Expected output",
+        "",
+        "**Software rehearsal only. Four physical spans remain unverified.** Open "
+        "[Tracking.show.json](Tracking.show.json) in Studio with hardware output disconnected. "
+        "The three virtual fixtures are enabled, the master is at 100% and some cells reach full level. "
+        "No output route is included. Keep the original file for comparison.",
+        "",
+        "Choose **Live → Replay** for the recorded playback handoffs. Playing the main cues alone "
+        "omits A and B. The table uses target angles in degrees. A moving head takes time to reach "
+        "its target. The JSON report records the actual motor words at each event.",
+        "",
+        "## Cue and playback decisions",
+        "",
+        "| Show time (s) | Decision | Pan | Tilt | Zoom | Fixed slot | Indexed slot and motion | Wash 3 | Strip 3 |",
+        "| ---: | --- | ---: | ---: | ---: | ---: | --- | --- | --- |",
+    ]
+    drives = {0: "Open", 0x4000: "2 · index 50%", 0xBDFF: "4 · forward 1%",
+              0xC200: "6 · reverse 1%", 0x7FFF: "5 · index 100%"}
+    for start, label, look in LOOKS:
+        pan, tilt, zoom = look.pose
+        fixed = str(look.fixed // 10) if look.fixed else "Open"
+        lines.append(f"| {start / 1000:.3f} | {label} | {pan}° | {tilt}° | {zoom}° | {fixed} "
+                     f"| {drives[look.drive]} | {swatch(look.zone)} | {swatch(look.pixel)} |")
+    lines.extend([
+        "",
+        "## Check adjacent channels",
+        "",
+        "- **Rivale · U1.471–512** stays white at 80%. Blade 4B holds at 23% and the module at −25%. "
+        "The preview dots never select a physical wheel. The indexed slot numbers above refer to the actual mapping.",
+        "- **Rogue · U7.55–108** holds pan and tilt at 0° and zoom at 20°. Zones 1, 2 and 4 are red "
+        "at 100%. Zone 5 stays white at 100%.",
+        "- **RGB strip · U3.507–512 and U4.1–6** has green cells 1 and 4 and blue cell 2, all at 20%. "
+        "Cell 3 starts on U4.1.",
+        "- **Cue-only fan, 2.000–4.000 s** overrides the neighboring levels once. In cell order 2, 1, 4 "
+        "the wash receives 100%, 80%, 60% and the strip receives 40%, 20%, 0%. Cell 3 follows the table. "
+        "Each cell restores its prior level at 4.000 s.",
+        "",
+        "## Extra player checks",
+        "",
+        "The automated test seeks at host time 21.000 s to show time 12.400 s, just after the three "
+        "selective pickups. At host time 22.500 s it freezes the clock for 250 ms, blacks out all emitters, "
+        "parks the wheel drive and holds position. Restore resumes at show time 13.900 s. "
+        "These player commands are external to the saved take. Stop sends three dark repeats per universe "
+        "and three sACN terminations.",
+        "",
+        "## Physical record",
+        "",
+        "[Equipment-check.csv](Equipment-check.csv) is a blank planning worksheet. The loopback run supplies "
+        "no physical observations. After separate patch and route review, export a fresh worksheet from "
+        "**Control coverage → Protocols → Equipment check** for the actual hardware. An unrouted sheet "
+        "cannot qualify a span. Keep equipment observations separate from these expectations.",
+        "",
+        "## Linked software evidence",
+        "",
+        f"The [receiver report](Loopback.json) covers {report['frames']} player frames and "
+        f"{report['slotBytesCompared']:,} slot bytes across Art-Net and sACN. The measured interval "
+        f"between completed receiver sets reached {report['p99IntervalMs']:.3f} ms at p99 and "
+        f"{report['maxIntervalMs']:.3f} ms at maximum. These timings exclude rendering, network switches "
+        "and physical fixtures.",
+        "",
+        "| Material | SHA-256 |",
+        "| --- | --- |",
+    ])
+    for name, digest in report["benchFiles"].items():
+        lines.append(f"| {name} | `{digest}` |")
+    lines.append(f"| Rendered OAD2 stream | `{report['oad2Sha256']}` |")
+    return "\n".join(lines) + "\n"
+
+
+def write_bench(folder, artifacts, report):
+    report["benchFiles"] = {name: hashlib.sha256(data).hexdigest() for name, data in artifacts.items()}
+    report["physicalVerification"] = False
+    folder.mkdir(parents=True, exist_ok=False)
+    for name, data in artifacts.items():
+        with (folder / name).open("xb") as handle:
+            handle.write(data)
+    with (folder / "Expected-results.md").open("x", encoding="utf-8") as handle:
+        handle.write(expected_results(report))
+    with (folder / "Loopback.json").open("x", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=2)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--bench-dir", type=Path,
+                        help="Create a fresh folder with the tested Studio show, expectations and blank worksheet.")
     args = parser.parse_args()
     if args.output and args.output.exists():
         parser.error("Choose a fresh report path.")
-    checked, stop, visits = verify(render())
+    if args.bench_dir and args.bench_dir.exists():
+        parser.error("Choose a fresh bench folder.")
+    if args.output and args.bench_dir and args.output.resolve().is_relative_to(args.bench_dir.resolve()):
+        parser.error("Choose a separate output path for the additional report.")
+    artifacts = {} if args.bench_dir else None
+    checked, stop, visits = verify(render(artifacts))
     wire = loopback(checked, stop)
     report = {"verified": True, "scope": "Pre-rendered 40 Hz player. Local UDP only. No hardware.",
               "frames": len(checked), "universes": UNIVERSES,
               "oad2Sha256": hashlib.sha256(b"".join(raw for raw, _ in checked)).hexdigest(),
               **wire, "events": visits}
+    if args.bench_dir:
+        write_bench(args.bench_dir, artifacts, report)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with args.output.open("x", encoding="utf-8") as handle:

@@ -8,10 +8,19 @@ Use Node 22, Python 3.11 or later and a checkout with dependencies installed by 
 
 ```sh
 python -m unittest discover -s tests -p test_tracking_wire.py
-python scripts/check_tracking_wire.py --output reports/tracking-wire.json
+python scripts/check_tracking_wire.py --output reports/tracking-wire.json --bench-dir reports/bench
 ```
 
 The first command tests the checker with deliberately corrupted pose, wheel, cell, blackout, hold mask and clock data in memory. The second runs 920 real player samples through the local bridge. It exits with an error at the first discrepancy. The report includes a digest of the rendered OAD2 output and a list of programmed events. A different digest is a reason to inspect the motion trajectory even when both runs pass.
+
+## Reopen the exact program
+
+The optional `--bench-dir` writes to a new directory after the receiver checks succeed. Specify any separate `--output` file outside that directory. The show has enabled lights at unity master, including full-level cells. Leave hardware output disconnected.
+
+1. Open **Tracking.show.json** in Studio. The player was loaded from this exact serialization. Choose **Live → Replay** from the beginning to include the recorded actions. The take has two named playbacks, with the fixtures separated on stage for inspection.
+2. Compare **Expected-results.md** against the cues. Its target angles, wheel numbers and individual cell levels come from the independent receiver expectations. The seek, blackout and restore are extra player commands outside the recorded take.
+3. Inspect **Loopback.json** for motor words, packet counts, timing, and SHA-256 digests of the show, blank worksheet and player output.
+4. Keep **Equipment-check.csv** as a blank reference. All four spans lack a reviewed route and physical observations. The checker rejects an export if even one blank span passes Studio review. For an actual rig, generate a new [worksheet](equipment-qualification.md) after reviewing the hardware patch and routing. Simulated results cannot complete that record.
 
 ## Inspect the rig
 

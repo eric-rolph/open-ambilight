@@ -1,47 +1,63 @@
 /** Render a small reference program through the portable player. No sockets.
  * The Python receiver owns all independent slot, timing and ownership checks. */
 import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { makeExecutor } from '../src/studio/executorDesign';
 import { validateShow } from '../src/studio/model';
 import { applyPersonality } from '../src/studio/personalities';
 import { PlayerRenderer } from '../src/studio/playerRenderer';
 import { createShow, fixture, makeLayer } from '../src/studio/presets';
+import { qualificationSheet, reviewQualification } from '../src/studio/qualification';
+import { serializeTourShow } from '../src/studio/tourShow';
 import { touringModes } from '../src/studio/touring';
 import { trackingCommand } from '../src/studio/trackingCommands';
 import { editTrackingRange } from '../src/studio/trackingRange';
 
 const show = createShow('blank');
-show.name = 'Wire rehearsal';
+show.name = 'Tracking bench · Offline rehearsal';
+show.outputAimPreview = true;
+show.equipmentPreview = true;
 show.master = 1;
 show.duration = 24;
 function lamp(id: string, catalog: string, dmxUniverse: number, dmxChannel: number) {
   const mode = touringModes().find((p) => p.catalog === catalog)!;
   return applyPersonality(
-    fixture('moving_head', 'truss', 0.5, 0.5, 0.5, { id, dmxUniverse, dmxChannel }), mode, true,
+    fixture('moving_head', 'truss', id === 'head' ? 0.35 : 0.65, 0.18, 0.55, {
+      id, dmxUniverse, dmxChannel, name: id === 'head' ? 'Rivale · Profile' : 'Rogue · Five zones',
+    }), mode, true,
   );
 }
 // Head ends on slot 512. The RGB strip splits exactly between cells 2 and 3.
 show.fixtures = [
   lamp('head', 'rivale-42', 1, 471),
   lamp('wash', 'rogue-r2x-wash-54-ms', 7, 55),
-  fixture('strip', 'rim', 0.5, 0.8, 0.2, { id: 'strip', dmxUniverse: 3, dmxChannel: 507, ledCount: 4 }),
+  fixture('strip', 'rim', 0.5, 0.8, 0.2, {
+    id: 'strip', name: 'RGB · Universe split', dmxUniverse: 3, dmxChannel: 507, ledCount: 4,
+  }),
 ];
 show.cues = [0, 2, 4, 18].map((time, i) => ({
-  name: 'Look ' + (i + 1),
+  name: ['Opening', 'One-cue fan', 'Restore', 'Release to parent'][i],
   id: 'q' + i,
   time,
   notes: '',
   fade: 0,
   focus: {},
-  layers: [makeLayer({ effect: 'solid', signal: 'off', movement: 'hold', level: 1 })],
+  layers: [makeLayer({ id: 'base' + i, effect: 'solid', signal: 'off', movement: 'hold', level: 1 })],
 }));
 show.executors = [1, 2].map((slot) => ({
   ...makeExecutor(slot, show.cues.slice(0, 3)),
   id: slot === 1 ? 'A' : 'B',
+  name: slot === 1 ? 'A · Selective pickup' : 'B · Counterlook',
   trackingPriority: 50,
   attack: 0,
   release: 0,
 }));
+for (const executor of show.executors)
+  executor.steps.forEach((q, i) => {
+    q.id = executor.id + i;
+    q.name = ['Take control', 'Reclaim selected', 'Release selected'][i];
+    q.layers[0].id = q.id + '-base';
+  });
 
 // Exercise Studio's command parser and sparse edit/restore operations. Preview
 // artwork and the two physical selectors must be independent at all times.
@@ -114,7 +130,16 @@ show.take = [
   { at: 19, executor: 'B', action: 'off' },
 ];
 
-const saved = validateShow(JSON.parse(JSON.stringify(show)));
+const text = serializeTourShow(validateShow(show));
+const saved = validateShow(JSON.parse(text));
+if (process.argv[3]) {
+  const sheet = qualificationSheet(saved);
+  const review = reviewQualification(saved, sheet);
+  if (review.lines.length !== 4 || review.lines.some((line) => !line.issue))
+    throw Error('Blank equipment record unexpectedly passed a physical check.');
+  writeFileSync(join(process.argv[3], 'Tracking.show.json'), text, { flag: 'wx' });
+  writeFileSync(join(process.argv[3], 'Equipment-check.csv'), sheet, { flag: 'wx' });
+}
 const player = new PlayerRenderer({ show: saved, mode: 'timeline', sensitivity: 1, audio: 'clock' }, new Uint8Array());
 const commands = new Map<number, { action: string; value?: number }>([
   [0, { action: 'go' }],
