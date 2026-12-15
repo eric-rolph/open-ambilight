@@ -301,8 +301,12 @@ def server(desk, port=5209):
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.end_headers()
+                self.wfile.write(body)
+            except ConnectionError:
+                # A tab switch can cancel an in-flight observation.
+                self.close_connection = True
 
     return ThreadingHTTPServer(("127.0.0.1", port), Status)
 

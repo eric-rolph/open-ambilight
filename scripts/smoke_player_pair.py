@@ -108,10 +108,16 @@ def run(folder, failure, touring=False, tls=False):
                 with running_clock(SplitClock(sender), 25):
                     wait_for(lambda: primary()["external"]["locked"] and backup()["external"]["locked"], "lock")
                     assert desk._token is None and not desk.frames
+                    def healthy(api):
+                        state = api()
+                        if state.get("fault"):
+                            raise AssertionError("Player fault before handover: " + state["fault"])
+                        return state
+
                     primary("go")
-                    wait_for(lambda: primary()["outputActive"], "primary output")
+                    wait_for(lambda: healthy(primary)["outputActive"], "primary output")
                     backup("go")
-                    wait_for(lambda: backup()["pair"].get("eligible"), "synchronized standby")
+                    wait_for(lambda: healthy(backup)["pair"].get("eligible"), "synchronized standby")
                     assert not backup()["outputActive"]
                     token, before = desk._token, desk.pulses
                     headers = {"Authorization": "Bearer " + json.loads(
@@ -139,7 +145,7 @@ def run(folder, failure, touring=False, tls=False):
                     started = time.monotonic()
                     primary.process.kill()
                     primary.process.wait(timeout=3)
-                    wait_for(lambda: backup()["outputActive"], "automatic takeover")
+                    wait_for(lambda: healthy(backup)["outputActive"], "automatic takeover")
                     elapsed = time.monotonic() - started
                     assert backup()["pair"]["epoch"] == 2
                     assert query("/pair/stop", "{}", headers)[0] == 409

@@ -230,8 +230,12 @@ def server(preview, port=5210):
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Access-Control-Allow-Origin", ORIGIN)
             self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(raw)
+            try:
+                self.end_headers()
+                self.wfile.write(raw)
+            except ConnectionError:
+                # Leaving the monitor cancels an in-flight browser read.
+                self.close_connection = True
 
     return ThreadingHTTPServer(("127.0.0.1", port), Status)
 

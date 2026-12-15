@@ -15,7 +15,9 @@ export async function readPairTls(file, role, endpoint) {
   if (!metadata.isFile() || metadata.size > 32768 ||
       (process.platform !== 'win32' && (metadata.mode & 0o077)))
     throw Error('Use a private pair identity file with owner-only access.');
-  const data = JSON.parse(await readFile(file, 'utf8'));
+  let data;
+  try { data = JSON.parse(await readFile(file, 'utf8')); }
+  catch { throw Error('Cannot read the pair identity file.'); }
   const {host, port, cert, key, ca, pins} = data;
   const server = role === 'authority';
   const peers = server ? ['primary', 'backup'] : ['authority'];
@@ -41,9 +43,16 @@ export function pairServer(tls, config, handle) {
   return server;
 }
 
+// Node 22 can return the peer X509 object only on the first response on a
+// reused HTTPS socket. TLS 1.3 has no renegotiation. Keep that certificate
+// for this socket only, and recheck authorization, expiry and role every time.
+const verifiedPeers = new WeakMap();
 export function peerMatches(tls, socket, role) {
-  const peer = socket.authorized && socket.getPeerX509Certificate();
-  return !!peer && fresh(peer) && fingerprint(peer) === tls.pins[role];
+  if (!socket?.authorized) return false;
+  const peer = verifiedPeers.get(socket) ?? socket.getPeerX509Certificate();
+  if (!peer || !fresh(peer) || fingerprint(peer) !== tls.pins[role]) return false;
+  verifiedPeers.set(socket, peer);
+  return true;
 }
 
 export function pairTransport(tls) {
@@ -65,7 +74,8 @@ export function pairTransport(tls) {
           res.on('error', reject);
           if (res.statusCode !== 200 || !peerMatches(tls, res.socket, 'authority')) {
             res.resume();
-            reject(Error('Paired authority refused '+path+'. Check host and active role.'));
+            reject(Error(res.statusCode === 200 ? 'Authority identity could not be verified.' :
+              'Paired authority refused '+path+' ('+res.statusCode+'). Check host and active role.'));
             return;
           }
           let raw = '';

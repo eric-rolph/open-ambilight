@@ -3,6 +3,23 @@ import assert from 'node:assert/strict';
 import { PairArbiter, PairLink, pairReview } from './playerPair.mjs';
 import { reviewClock } from './playerTimecode.mjs';
 import { reviewRoutes } from './playerHost.mjs';
+import { peerMatches } from './playerTls.mjs';
+
+test('TLS pins survive socket reuse but never cross roles or connections', () => {
+  const tls = {pins:{primary:'aabb',backup:'ccdd'}};
+  const cert = {fingerprint256:'AA:BB', validFrom:'2000-01-01', validTo:'2100-01-01'};
+  let reads = 0;
+  const socket = {authorized:true,getPeerX509Certificate:()=>reads++ ? undefined : cert};
+  assert.equal(peerMatches(tls,socket,'primary'),true);
+  assert.equal(peerMatches(tls,socket,'primary'),true);
+  assert.equal(peerMatches(tls,socket,'backup'),false);
+  assert.equal(peerMatches(tls,{...socket},'primary'),false);
+  socket.authorized = false;
+  assert.equal(peerMatches(tls,socket,'primary'),false);
+  socket.authorized = true;
+  cert.validTo = '2001-01-01';
+  assert.equal(peerMatches(tls,socket,'primary'),false);
+});
 
 const data = (ms) => ({ position: 1 + ms / 1000, cue: 1, generation: 2 });
 const timeline = { duration: 20, cues: [{ time: 0 }, { time: 2 }] };
