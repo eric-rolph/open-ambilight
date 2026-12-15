@@ -90,11 +90,13 @@ function destinations(reviewed?: RoutePlan) {
 /** One-based fixture offsets, never absolute DMX addresses. */
 function slotRanges(row: PatchRow, role: 'off' | 'fixed') {
   const channels = row.custom?.mode.channels ?? [];
+  // Some reviewed cue selectors keep the legacy Off role in stored shows.
+  const mapped = (i: number) => row.custom?.drives?.has(i) || row.custom?.wheels?.has(i);
   const ranges: string[] = [];
   for (let i = 0; i < channels.length; i++) {
-    if (channels[i].role !== role || row.custom?.drives?.has(i)) continue;
+    if (channels[i].role !== role || mapped(i)) continue;
     const first = i + 1;
-    while (channels[i + 1]?.role === role && !row.custom?.drives?.has(i + 1)) i++;
+    while (channels[i + 1]?.role === role && !mapped(i + 1)) i++;
     ranges.push(first === i + 1 ? String(first) : first + '–' + (i + 1));
   }
   return ranges.length ? 'Slots ' + ranges.join(' / ') : '';
