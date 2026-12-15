@@ -53,7 +53,10 @@ export class PairArbiter {
   // Called only after a validated primary frame. A planned change needs the
   // same synchronized standby as a failure, plus a healthy output path.
   handover(now, acceptedAt = now) {
-    if (!this.eligible(now) || this.primary.at !== acceptedAt || now - acceptedAt > 60 ||
+    // Reserve two 40 ms clock intervals for the first advancing backup label.
+    // A nearly expired last observation must never retire a healthy primary.
+    if (!this.eligible(now) || this.primary.at !== acceptedAt || now - acceptedAt > 90 ||
+        now - this.backup.at > freshness - 80 || this.backup.position < this.primary.position ||
         this.primary.position < 0 || this.backup.position < 0) return false;
     this.owner = 'backup';
     this.awaitingBackup = true;
@@ -332,8 +335,12 @@ export async function servePair(bytes, options, reviewRoutes) {
             const planned = body.transfer === true && role === 'primary' && arbiter.eligible(now);
             // Let the previous primary write drain, without racing it or
             // queueing an additional primary frame behind the transfer.
-            if (planned && bridge.inFlight) {
-              while (bridge.inFlight && !arbiter.stopped && performance.now() - now < 45) await pause(2);
+            if (planned) {
+              // The backup keeps reporting while primary publication pauses.
+              // Require a matching or later label before retiring the primary.
+              while (!arbiter.stopped && performance.now() - now < 80 &&
+                     (bridge.inFlight || arbiter.backup.position < body.position ||
+                      performance.now() - arbiter.backup.at > 45)) await pause(2);
               watch(performance.now());
               if (arbiter.owner !== role || !bridge.token) return reply(409);
             }
@@ -359,10 +366,10 @@ export async function servePair(bytes, options, reviewRoutes) {
       client.issued = performance.now();
       client.nonce = secret();
       reply(200, { nonce: client.nonce, sent: bridge.sent, state: {
-        owner: arbiter.owner, epoch: arbiter.epoch, eligible: arbiter.eligible(now), active: bridge.sent > baseline,
+        owner: arbiter.owner, epoch: arbiter.epoch, eligible: arbiter.eligible(client.issued), active: bridge.sent > baseline,
         planned: !!arbiter.planned, matches: arbiter.matches,
         peerAgeMs: arbiter[role === 'primary' ? 'backup' : 'primary']
-          ? Math.round(now - arbiter[role === 'primary' ? 'backup' : 'primary'].at) : null,
+          ? Math.round(client.issued - arbiter[role === 'primary' ? 'backup' : 'primary'].at) : null,
         skewMs: arbiter.primary && arbiter.backup ?
           Math.round((arbiter.backup.position - arbiter.primary.position) * 1000 - (arbiter.backup.at - arbiter.primary.at)) : null,
       } });

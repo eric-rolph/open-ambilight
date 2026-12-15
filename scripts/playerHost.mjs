@@ -243,7 +243,10 @@ export class PlayerHost {
       sent: this.bridge?.sent || 0,
       skipped: this.bridge?.skipped || 0,
       pair: this.bridge?.pair && { ...this.bridge.pair,
-        eligible: !!this.bridge.pair.eligible && performance.now() - this.bridge.lastAck < 125 },
+        peerAgeMs: this.bridge.pair.peerAgeMs == null ? null :
+          Math.round(this.bridge.pair.peerAgeMs + Math.max(0,performance.now()-this.bridge.lastAck)),
+        eligible: !!this.bridge.pair.eligible &&
+          (this.bridge.pair.peerAgeMs ?? 0) + performance.now() - this.bridge.lastAck < 125 },
       outputActive: this.info.pair ? this.bridge.active : !!this.bridge?.token && (!this.standby || (!!this.taken && this.bridge.sent > this.takeBaseline)),
       standby: !!this.standby && !this.taken,
       taking: !!this.standby && !!this.opening && !this.taken,

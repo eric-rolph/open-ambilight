@@ -20,6 +20,8 @@ When both desks are following the same clock, the local console shows the age of
 
 On the active primary choose **Hand over to backup**. Confirm only while the intended cue and timecode lock remain current. Cancel leaves the primary running. The next fresh primary frame carries the one-time request. The authority checks agreement, prior bridge acknowledgement and no outstanding output frame. If it accepts, it permanently fences the primary for this run. The backup must advance beyond that position within its freshness window. A short hold can occur. Losing the backup at this point ends the run. **Check the backup for active output.** A retired primary cannot stop the new owner. If confirmation is lost, check both the authority and the backup before taking any other action.
 
+The handover check waits up to 80 ms for the previous write to drain and the backup to report the same or a later label. It requires a backup sample at most 45 ms old. This reserves at least 80 ms of the freshness window for an advancing backup label. A request may be declined even if automatic takeover was available when the operator opened the dialog.
+
 ## Rehearse without equipment
 
 In the source checkout, after installing dependencies, run the following commands.

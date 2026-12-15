@@ -782,7 +782,8 @@ function render(s) {
     Math.min(5,s.pair.matches) + '/5 aligned samples');
   if (pairing) set('output', s.outputActive ? 'On air · ' + s.pair.role :
     s.pair.owner && s.pair.owner !== s.pair.role ? 'Silent · ' + s.pair.role : 'Armed · ' + s.pair.role);
-  set('route',pairing ? (s.pair.epoch === 2 ? 'Backup owns output · primary fenced' :
+  set('route',pairing ? (s.pair.epoch === 2 ? (s.outputActive ? 'Backup owns output · primary fenced' :
+    'Primary fenced · backup output unconfirmed') :
     s.pair.eligible ? 'Automatic takeover ready' :
     !s.pair.owner && s.pair.role === 'backup' ? 'Start the primary before GO' : 'Automatic takeover unavailable') :
     bridge ? s.bridge : 'No hardware output');
@@ -887,6 +888,7 @@ function offline(error) {
   set('link','Offline');
   set('status','Last known state');
   set('output','Output unknown');
+  if (state?.pair) set('route','Pair status unknown');
   $('pairHealth').hidden = true;
   $('output').classList.remove('armed');
   set('notice','Player connection lost. Playback may continue. Check the player terminal. ' +
@@ -1021,6 +1023,11 @@ document.addEventListener('visibilitychange', () => {
     readClock();
     document.body.classList.remove('online');
     set('link','Checking link');
+    if (state?.pair) {
+      $('pairHealth').hidden = true;
+      set('route','Pair status unknown');
+      set('output','Output unknown');
+    }
     if (pending) $('confirm').close();
     controls();
     schedule(0);
