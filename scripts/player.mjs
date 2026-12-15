@@ -12,6 +12,7 @@ import {
   patchPorts,
   targetsFor,
 } from './playerRuntime.mjs';
+import { servePair, pairReview } from './playerPair.mjs';
 import { reviewClock } from './playerTimecode.mjs';
 import { PlayerHost, reviewRoutes } from './playerHost.mjs';
 
@@ -21,6 +22,8 @@ const { values, positionals } = parseArgs({
     port: { type: 'string', default: '5194' },
     single: { type: 'boolean' },
     standby: { type: 'boolean' },
+    pair: { type: 'string' },
+    tickets: { type: 'string' },
     journal: { type: 'string' },
     bridge: { type: 'string' },
     routes: { type: 'string' },
@@ -47,12 +50,16 @@ if (values.help) {
       'Rehearsal by default. Only a named file can use --bridge http://127.0.0.1:8091 --review <snapshot SHA-256>.\n' +
       'For timeline chase add --timecode timecode.json. For routed output add --routes routes.json.\n' +
       'For operator takeover add --standby with --timecode and synchronized sACN --routes. GO stays silent.\n' +
+      'For automatic takeover see automatic-standby.md. Use --pair authority --tickets <new-folder> or --pair <ticket.json>.\n' +
       'Supply the same options to --inspect and playback. For bridge output use --review <reviewSha256>.',
   );
   process.exit(0);
 }
 if (
   positionals.length > 1 ||
+  (values.pair !== undefined && (!values.pair || !values.routes || !values.timecode || values.single || values.standby)) ||
+  (values.pair === 'authority' && (values.open || values.journal || (!values.inspect && !values.tickets))) ||
+  (values.tickets !== undefined && values.pair !== 'authority') ||
   (values.standby && (!values.timecode || !values.routes || values.single)) ||
   !Number.isInteger(port) ||
   port < 1024 ||
@@ -129,7 +136,7 @@ if (file) {
           sha256: digest,
           ...routing,
           ...(timecode
-            ? reviewClock(digest, plan.mode, plan.show.duration, timecode, routing, values.standby)
+            ? (values.pair ? pairReview : reviewClock)(digest, plan.mode, plan.show.duration, timecode, routing, values.standby)
             : {}),
           mode: plan.mode,
           audio: plan.audio,
@@ -155,7 +162,9 @@ if (file) {
     await new Promise((resolve) => process.stdout.write('', resolve));
     process.exit(routing?.coverage.missing.length ? 1 : 0);
   }
-  await install(bytes);
+  if (values.pair === 'authority')
+    await servePair(bytes, { ...values, routePlan, timecode }, reviewRoutes);
+  else await install(bytes);
 }
 
 async function read(req, limit) {
@@ -261,7 +270,7 @@ server.on('error', (e) => {
   void finish('Player listener failed.');
 });
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.once(sig, () => void finish());
-server.listen(port, '127.0.0.1', () => {
+if (values.pair !== 'authority') server.listen(port, '127.0.0.1', () => {
   console.log('Open Ambilight player ready at ' + origin + '/');
   if (values.open) {
     // Only a fixed loopback origin and validated numeric port enter the browser command.

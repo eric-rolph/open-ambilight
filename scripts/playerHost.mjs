@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { unpackPlayer, PLAYER_RATE, buildPatch, routeCoverage, validateRoutePlan } from './playerRuntime.mjs';
+import { PairLink, pairReview } from './playerPair.mjs';
 import { PlayerBridge } from './playerBridge.mjs';
 import { listenClock, reviewClock } from './playerTimecode.mjs';
 
@@ -69,10 +70,12 @@ export class PlayerHost {
     }
     if (options.standby && (!options.bridge || !options.timecode || options.single))
       throw Error('Standby needs a reviewed bridge, two renderers and external timecode.');
+    if (options.pair && (options.standby || options.single || !options.bridge || !options.timecode))
+      throw Error('Paired chase needs two renderers, an authority and timecode.');
     const clockReview =
       options.timecode === undefined
         ? undefined
-        : reviewClock(digest, plan.mode, show.duration, options.timecode, routing, options.standby);
+        : (options.pair ? pairReview : reviewClock)(digest, plan.mode, show.duration, options.timecode, routing, options.standby);
     host.standby = !!options.standby;
     if (host.standby) host.info.standby = true;
     if (clockReview) host.info.timecode = clockReview.timecode;
@@ -86,7 +89,10 @@ export class PlayerHost {
         host.info.reviewSha256 = review.reviewSha256;
       } else if (options.review !== digest)
         throw Error('Review this exact snapshot first. Supply its complete SHA-256 with --review.');
-      host.bridge = new PlayerBridge(options.bridge, patch, routing?.routePlan);
+      host.bridge = options.pair
+        ? await PairLink.create(options.bridge, options.pair, options.review, patch, routing.routePlan)
+        : new PlayerBridge(options.bridge, patch, routing?.routePlan);
+      if (options.pair) host.info.pair = host.bridge.role;
     }
     host.reload = !!options.reload;
     host.redundant = !options.single;
@@ -110,6 +116,7 @@ export class PlayerHost {
         rate: PLAYER_RATE,
         output: options.bridge || null,
         standby: host.standby,
+        pair: host.info.pair,
         reviewSha256: host.info.reviewSha256,
         timecode: host.info.timecode,
       });
@@ -235,7 +242,9 @@ export class PlayerHost {
         : null,
       sent: this.bridge?.sent || 0,
       skipped: this.bridge?.skipped || 0,
-      outputActive: !!this.bridge?.token && (!this.standby || (!!this.taken && this.bridge.sent > this.takeBaseline)),
+      pair: this.bridge?.pair && { ...this.bridge.pair,
+        eligible: !!this.bridge.pair.eligible && performance.now() - this.bridge.lastAck < 125 },
+      outputActive: this.info.pair ? this.bridge.active : !!this.bridge?.token && (!this.standby || (!!this.taken && this.bridge.sent > this.takeBaseline)),
       standby: !!this.standby && !this.taken,
       taking: !!this.standby && !!this.opening && !this.taken,
       sampledAt: performance.now(),
@@ -396,11 +405,22 @@ export class PlayerHost {
         this.bridge?.token &&
         (status.blackout || !this.waiting?.urgent)
       ) {
+        if (this.bridge.pair?.epoch && this.bridge.pair.epoch !== this.pairEpoch) {
+          this.pairEpoch = this.bridge.pair.epoch;
+          this.note('Paired playback owner · ' + this.bridge.pair.owner, { epoch: this.pairEpoch });
+        }
         this.bridge.send(
           packet,
           status.blackout,
           (e) => void this.stop('Bridge failure. ' + message(e)),
           row.expiresAt,
+          this.info.pair ? {
+            generation: row.external.generation,
+            position: row.external.position,
+            cue: status.cue,
+            healthy: this.workers.size === 2 && !error && status.state === 'playing' &&
+              !status.syncHold && !status.manualBlackout && recentLabel(row.external, performance.now() - row.t),
+          } : undefined,
         );
       }
       if (row.t >= this.cutoff) {
@@ -505,7 +525,9 @@ export class PlayerHost {
     )
       throw Error('Invalid player command value.');
     const urgent = action === 'blackout' || action === 'stop';
-    if (action === 'stop') {
+    if (this.info.pair && !urgent && (action !== 'go' || this.bridge.token))
+      throw Error('Paired chase allows GO once. Blackout and Stop end the run.');
+    if (action === 'stop' || (this.info.pair && action === 'blackout')) {
       await this.stop();
       return this.status();
     }

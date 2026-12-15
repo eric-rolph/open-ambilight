@@ -1,0 +1,289 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { PlayerBridge } from './playerBridge.mjs';
+import { reviewClock } from './playerTimecode.mjs';
+import { PlayerRenderer, unpackPlayer, buildPatch } from './playerRuntime.mjs';
+
+const secret = () => randomBytes(32).toString('hex');
+const roles = ['primary', 'backup'];
+const expiry = 250;
+const freshness = 125;
+
+// Ticket-bearing requests must never travel through an environment proxy.
+function requireDirectLoopback() {
+  if (process.env.NODE_USE_ENV_PROXY === '1' || process.execArgv.includes('--use-env-proxy') ||
+    /(?:^|\s)--use-env-proxy(?:\s|$)/.test(process.env.NODE_OPTIONS ?? ''))
+    throw Error('Disable Node environment proxying before using paired chase.');
+}
+
+export function pairReview(digest, mode, duration, value, routing) {
+  const { timecode } = reviewClock(digest, mode, duration, value, routing, true);
+  // Each host can bind a different local interface. All other fields must agree.
+  const clock = { ...timecode, bind: undefined };
+  const reviewSha256 = routing.reviewSha256 && createHash('sha256')
+    .update('Open Ambilight paired chase v1\n' + routing.reviewSha256 + '\n' + JSON.stringify(clock))
+    .digest('hex');
+  return { timecode, reviewSha256, pair: true };
+}
+
+// One writer owns the bridge lease throughout. Evaluate deadlines before
+// accepting a request, even if a delayed timer hasn't fired yet.
+export class PairArbiter {
+  owner = 'primary';
+  epoch = 1;
+  matches = 0;
+  stopped = false;
+
+  eligible(now) {
+    return !this.stopped && this.owner === 'primary' && this.matches >= 5 &&
+      now - this.backup.at <= freshness &&
+      Math.abs((this.backup.position - this.primary.position) * 1000 -
+        (this.backup.at - this.primary.at)) <= 85;
+  }
+
+  check(now) {
+    if (this.stopped) throw Error('Pair stopped.');
+    const last = this[this.owner];
+    if (!last || now - last.at < expiry) return;
+    if (this.eligible(now) && this.backup.position > last.position) {
+      this.owner = 'backup';
+      this.epoch++;
+      return;
+    }
+    this.stopped = true;
+    throw Error('Owner lost without a synchronized backup.');
+  }
+
+  accept(role, sample, now) {
+    this.check(now);
+    if (!roles.includes(role) || (role === 'primary' && this.epoch > 1)) return false;
+    const prev = this[role];
+    const { position, generation, cue } = sample;
+    if (!Number.isFinite(position) || !Number.isSafeInteger(generation) || generation < 0 ||
+      !Number.isSafeInteger(cue) || cue <= 0 ||
+      (prev && (prev.generation !== generation || position < prev.position ||
+        Math.abs((position - prev.origin) * 1000 - (now - prev.start)) > freshness))) {
+      this.stopped = true;
+      throw Error('Clock discontinuity on ' + role + '.');
+    }
+    this[role] = { at: now, position, generation, origin: prev?.origin ?? position, start: prev?.start ?? now };
+    if (this.owner === 'primary' && this.primary && this.backup) {
+      const a = this.primary, b = this.backup;
+      const aligned = Math.abs((a.position - b.position) * 1000 - (a.at - b.at)) <= 85;
+      if (!aligned || now - b.at > freshness || (prev && now - prev.at > freshness))
+        this.matches = 0;
+      else if (role === 'backup' && now - a.at <= freshness && prev && position > prev.position)
+        this.matches++;
+    }
+    return role === this.owner;
+  }
+}
+
+// A player supplies fresh playback positions only. It cannot supply DMX bytes,
+// change routing, or acquire a Studio lease if the authority disappears.
+export class PairLink {
+  sent = 0;
+  skipped = 0;
+  static async create(address, file, review, patch, routePlan) {
+    requireDirectLoopback();
+    const url = new URL(address);
+    if (url.origin !== address || url.hostname !== '127.0.0.1' || url.protocol !== 'http:' || !url.port)
+      throw Error('Use the loopback port of the authenticated tunnel to the authority.');
+    // Apply the same patch validation as a direct connection.
+    new PlayerBridge(address, patch, routePlan);
+    let credentials;
+    try { credentials = JSON.parse(await readFile(file, 'utf8')); }
+    catch { throw Error('Cannot read the pair ticket.'); }
+    const { ticket, role, reviewSha256 } = credentials ?? {};
+    if (!roles.includes(role) || typeof ticket !== 'string' || !/^[a-f0-9]{64}$/.test(ticket) ||
+        review !== reviewSha256) throw Error('Invalid ticket for this review.');
+    return Object.assign(new PairLink(), {
+      address, ticket, role, review, routePlan, outputs: 'Paired chase · ' + role, pair: { role },
+    });
+  }
+
+  async post(path, body) {
+    const response = await fetch(this.address + '/pair/' + path, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(900),
+      headers: { Authorization: 'Bearer ' + this.ticket, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw Error('Authority refused ' + path + '. Check the active role at the authority.');
+    return response.json();
+  }
+
+  async open() {
+    const { nonce } = await this.post('join', { review: this.review });
+    if (!nonce) throw Error('Invalid authority response.');
+    this.token = nonce;
+  }
+
+  get active() {
+    return !!this.token && this.pair.owner === this.role && this.pair.active &&
+      performance.now() - this.lastAck < expiry;
+  }
+
+  send(_packet, _dark, failed, expiresAt, sample) {
+    if (!sample.healthy || performance.now() >= expiresAt)
+      return failed(Error('Paired playback requires two renderers and fresh locked timecode.'));
+    if (this.inFlight) {
+      this.skipped++;
+      return;
+    }
+    const nonce = this.token;
+    const requested = performance.now();
+    this.inFlight = true;
+    void this.post('frame', { nonce, ...sample }).then((data) => {
+      if (this.token !== nonce) return;
+      if (!data.nonce) throw Error('Lost authority.');
+      this.inFlight = false;
+      this.token = data.nonce;
+      this.lastAck = requested;
+      this.pair = { ...data.state, role: this.role };
+      this.sent = data.sent;
+    }).catch((e) => { if (this.token === nonce) failed(e); });
+  }
+
+  async close() {
+    if (!this.token) return;
+    this.token = undefined;
+    await this.post('stop', {});
+  }
+}
+
+export async function servePair(bytes, options, reviewRoutes) {
+  requireDirectLoopback();
+  const { plan, bins, digest } = await unpackPlayer(bytes);
+  const patch = buildPatch(plan.show.fixtures);
+  const routing = reviewRoutes(digest, patch.universes, options.routePlan);
+  const { reviewSha256 } = pairReview(digest, plan.mode, plan.show.duration, options.timecode, routing);
+  if (!reviewSha256 || options.review !== reviewSha256)
+    throw Error('Check the paired review and route coverage.');
+  const renderer = new PlayerRenderer(plan, bins);
+  const bridge = new PlayerBridge(options.bridge, patch, routing.routePlan);
+  const arbiter = new PairArbiter();
+  const clients = new Map();
+  await mkdir(options.tickets, { mode: 0o700 });
+  for (const role of roles) {
+    const ticket = secret();
+    await writeFile(join(options.tickets, role + '.json'), JSON.stringify({ role, ticket, reviewSha256 }),
+      { flag: 'wx', mode: 0o600 });
+    clients.set('Bearer ' + ticket, { role });
+  }
+  let opening, armedAt, closed, active = false, baseline = 0, acknowledged = 0, lastAck;
+  function stop(reason) {
+    if (closed) return closed;
+    arbiter.stopped = true;
+    console.log('Pair stopped · ' + reason);
+    closed = (async () => {
+      if (opening) await opening.catch(() => {});
+      await bridge.close();
+    })();
+    closed.catch(() => console.error('Check the bridge. Release unconfirmed.'));
+    return closed;
+  }
+
+  function watch(now) {
+    if (arbiter.stopped) throw Error('Pair stopped.');
+    if (bridge.sent !== acknowledged) {
+      acknowledged = bridge.sent;
+      lastAck = now;
+    }
+    const epoch = arbiter.epoch;
+    try {
+      if (armedAt !== undefined && !active && now - armedAt >= expiry)
+        throw Error('First sample expired.');
+      if (bridge.inFlight && now - lastAck >= expiry)
+        throw Error('Bridge acknowledgement expired.');
+      arbiter.check(now);
+      if (epoch !== arbiter.epoch) {
+        if (bridge.inFlight || !bridge.sent) throw Error('Unconfirmed output at transfer.');
+        baseline = bridge.sent;
+        console.log('Backup owns playback · primary fenced for this run.');
+      }
+    } catch (error) {
+      void stop(error.message);
+      throw error;
+    }
+  }
+
+  const server = createServer({ requestTimeout: 2000, headersTimeout: 1500, maxHeaderSize: 4096 }, async (req, res) => {
+    const reply = (code, data = {}) => {
+      res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(data));
+    };
+    const client = clients.get(req.headers.authorization);
+    const size = Number(req.headers['content-length']);
+    if (!client || req.headers.origin !== undefined || req.method !== 'POST' || req.socket.remoteAddress !== '127.0.0.1' ||
+      !Number.isInteger(size) || size <= 0 || size > 2048 || req.headers['transfer-encoding'])
+      return reply(403);
+    const { role } = client;
+    try {
+      let raw = '';
+      for await (const chunk of req) raw += chunk.toString();
+      const body = JSON.parse(raw);
+      if (!body || typeof body !== 'object') return reply(409);
+      const now = performance.now();
+      watch(now);
+      if (role === 'primary' && arbiter.owner !== role) return reply(409);
+      if (req.url === '/pair/join' && !client.used && body.review === reviewSha256) {
+        if (role === 'backup' && (!active || !bridge.sent)) return reply(409);
+        client.used = true;
+        if (role === 'primary') {
+          opening = bridge.open();
+          await opening;
+          if (arbiter.stopped) return reply(409);
+          armedAt = performance.now();
+        }
+      } else if (req.url === '/pair/stop' && client.used) {
+        await stop('Requested by ' + role);
+        return reply(200);
+      } else if (req.url === '/pair/frame' && client.nonce && client.nonce === body.nonce) {
+        client.nonce = undefined;
+        if (now - client.issued >= expiry || body.healthy !== true) {
+          void stop('Expired ' + role + ' sample.');
+          return reply(409);
+        }
+        try {
+          if (arbiter.accept(role, body, now)) {
+            // Keep one motor clock and the reviewed patch across the handover.
+            const frame = renderer.sample(now, active ? undefined : { action: 'go' },
+              { locked: true, position: body.position, generation: 0 });
+            if (frame.error || frame.status.state !== 'playing' || body.cue !== frame.status.cue ||
+              performance.now() - now > freshness) throw Error('Authority render diverged.');
+            if (!bridge.inFlight) lastAck = now;
+            bridge.send(frame.packet, frame.status.blackout, (e) => void stop(e.message), now + freshness);
+            active = true;
+          }
+        } catch (error) {
+          void stop(error.message);
+          throw error;
+        }
+      } else return reply(409);
+      client.issued = performance.now();
+      client.nonce = secret();
+      reply(200, { nonce: client.nonce, sent: bridge.sent, state: {
+        owner: arbiter.owner, epoch: arbiter.epoch, eligible: arbiter.eligible(now), active: bridge.sent > baseline,
+      } });
+    } catch {
+      if (req.url === '/pair/join' && role === 'primary' && opening && armedAt === undefined) void stop('Bridge unavailable.');
+      reply(409);
+    }
+  });
+  server.maxConnections = 16;
+  server.listen(Number(options.port), '127.0.0.1', () =>
+    console.log('Paired chase authority · 127.0.0.1:' + options.port + ' · review ' + reviewSha256));
+  const timer = setInterval(() => {
+    if (!arbiter.stopped) {
+      try { watch(performance.now()); } catch { /* watch closes the lease */ }
+    }
+  }, 20);
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.once(signal, () => {
+    clearInterval(timer);
+    server.close();
+    server.closeAllConnections();
+    void stop('Authority shut down.');
+  });
+}

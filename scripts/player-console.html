@@ -670,7 +670,8 @@ function controls() {
   $('back').hidden = $('hold').hidden = !stack;
   $('back').disabled = frozen || state.cue <= 1 || state.state === 'ready';
   $('hold').disabled = frozen || !state.automatic;
-  $('pause').hidden = paused;
+  $('pause').hidden = paused || !!state.pair;
+  if (state.pair) $('blackout').lastChild.textContent = state.pair.owner ? 'End pair' : 'Stop desk';
   $('pause').disabled = frozen || !playing;
   $('resume').hidden = !paused;
   $('resume').disabled = frozen || !paused || noLock;
@@ -765,7 +766,13 @@ function render(s) {
   set('output', s.fault && bridge ? 'Bridge fault' : s.releasePending ? 'Releasing' :
     stopped ? 'Stopped' : !bridge ? 'Rehearsal' : s.awaitingFirstFrame ? 'Awaiting bridge acknowledgement' :
     s.outputActive ? 'Bridge active' : s.taking ? 'Taking output' : s.standby ? 'Silent standby' : 'Bridge armed');
-  set('route',bridge ? s.bridge : 'No hardware output');
+  const pairing = s.pair && !stopped && !s.fault && !s.releasePending;
+  if (pairing) set('output', s.outputActive ? 'On air · ' + s.pair.role :
+    s.pair.owner && s.pair.owner !== s.pair.role ? 'Silent · ' + s.pair.role : 'Armed · ' + s.pair.role);
+  set('route',pairing ? (s.pair.epoch === 2 ? 'Backup owns output · primary fenced' :
+    s.pair.eligible ? 'Automatic takeover ready' :
+    !s.pair.owner && s.pair.role === 'backup' ? 'Start the primary before GO' : 'Automatic takeover unavailable') :
+    bridge ? s.bridge : 'No hardware output');
   $('traffic').hidden = !bridge || s.sent == null;
   if (bridge) set('traffic','Bridge frames sent ' + (s.sent ?? 0).toLocaleString() +
     ' • Skipped ' + (s.skipped ?? 0).toLocaleString());
@@ -960,6 +967,10 @@ function ask(action) {
        'Lighting will return to the paused cue. The clock will stay paused.') :
      'The player will remain dark until playback starts.'));
   set('accept',stop ? 'Stop show' : resume ? 'Resume' : 'Restore light');
+  if (stop && state.pair && state.pair.owner) {
+    set('question','End paired playback?');
+    set('explain','This stops both desks and releases the bridge. A new authority and tickets are required to restart.');
+  }
   if (action === 'take') {
     set('question','Take lighting output at the current timecode?');
     set('explain','Confirm the primary output is isolated, the package and routes match, and the crew is ready. This sends live lighting levels. No other source is stopped automatically.');

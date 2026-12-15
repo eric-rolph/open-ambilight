@@ -96,7 +96,12 @@ def simulated_bridge(desk=None):
                     # Drop all requests, including /stop. The watchdog must act independently.
                     self.close_connection = True
                     return
-                super().do_POST()
+                try:
+                    super().do_POST()
+                except (ConnectionResetError, BrokenPipeError):
+                    # A fault-injection test may kill the writer mid-acknowledgement.
+                    if not desk.disconnect.is_set():
+                        raise
 
             def do_GET(self):
                 self.send_error(404)
@@ -135,7 +140,7 @@ def wait_for(check, what, timeout=6):
 
 
 @contextmanager
-def player(snapshot, bridge_port, routing=None, *, timecode=None, standby=False):
+def player(snapshot, bridge_port, routing=None, *, timecode=None, standby=False, pair=None):
     if routing:
         routes, digest = routing
     else:
@@ -152,6 +157,8 @@ def player(snapshot, bridge_port, routing=None, *, timecode=None, standby=False)
         command.extend(["--routes", str(routes)])
     if standby:
         command.append("--standby")
+    if pair:
+        command.extend(["--pair", str(pair)])
     if timecode:
         command.extend(["--timecode", str(timecode)])
     env = {**os.environ, "NODE_USE_ENV_PROXY": "0", "NO_PROXY": HOST}
@@ -193,6 +200,7 @@ def run_console(command, env, port, origin):
             return json.loads(raw)
 
         api.origin = origin
+        api.process = process
         yield api
     finally:
         if process.poll() is None:

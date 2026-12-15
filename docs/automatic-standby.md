@@ -1,0 +1,53 @@
+# Paired chase for the independent player
+
+Experimental, opt-in automatic takeover for ordinary lighting. Default rehearsal and manual standby stay unchanged. Validate on a simulator first. This feature has no physical qualification.
+
+## One output owner
+
+Two computers follow the same ArtTimeCode, each with two independent rendering workers. A separate authority runs beside the Studio bridge and alone holds its lease. Only the authority may reach the lighting VLAN. Use one authority, one bridge and one reviewed synchronized sACN-only v2 route plan. Isolate both players from the lighting network and any direct bridge access. If either player can separately output to the same fixtures the design cannot fence it.
+
+Players report clock and cue after their workers agree. They cannot supply DMX values through this interface. The authority renders from its own verified timeline, preserving one motion clock and one stream identity. Each frame answers a short-lived, single-use challenge. Only one role drives output. After five advancing backup samples agree with primary timing within 85 ms, the desks indicate availability. A primary absence of 250 ms can transfer playback once, provided the backup still tracks the expected position, has advanced past the last primary position and was seen within 125 ms. The authority waits for a new backup frame and rejects returning primary commands. There is no automatic failback. Expect a visible hold during the gap.
+
+## Rehearse without equipment
+
+In the source checkout, after installing dependencies, run the following commands.
+
+~~~sh
+node scripts/buildPlayer.mjs
+node --test scripts/test_player_host.mjs scripts/test_player_pair.mjs
+python scripts/smoke_player_pair.py
+~~~
+
+The drill uses loopback ArtTimeCode, separate player and authority processes and a simulated bridge with an in-memory packet sink. It requires loopback addresses 127.0.0.2 and 127.0.0.3 on UDP 6454.
+
+## Setup on a controlled test network
+
+Use the same player build, show snapshot, route file and clock configuration everywhere. Only the clock's local bind address may differ. Review each interface locally. The authority reads the clock configuration for review only. Both players must independently receive the same source, stream, rate and start. In the unpacked player directory inspect the review hash and resolved destinations on every host.
+
+~~~sh
+node player.mjs show.oap --routes routes.json --timecode clock.json --pair authority --inspect
+~~~
+
+Check that each reviewSha256 matches. The pair digest is distinct from a single player or manual standby. Replace REVIEW with that digest. On the bridge computer, choose a fresh, private directory outside shared folders and source control for tickets. Configure user-only access to its parent including Windows ACLs. Run the authority locally with the reviewed bridge port.
+
+~~~sh
+node player.mjs show.oap --routes routes.json --timecode clock.json --pair authority --port 5195 --bridge http://127.0.0.1:8091 --review REVIEW --tickets run-01
+~~~
+
+Securely transfer only primary.json to the primary and only backup.json to the backup. Keep these single-run secrets private. Forward only the loopback authority port to each player using separate authenticated, encrypted tunnels with host verification and forwarding restricted to this destination. Never expose the authority or bridge publicly. Use a dedicated restricted account. Example on each player when authorized SSH forwarding is available
+
+~~~sh
+ssh -N -L 127.0.0.1:5195:127.0.0.1:5195 restricted@bridge-host
+~~~
+
+In a second terminal launch each desk, replacing primary.json with backup.json on the backup.
+
+~~~sh
+node player.mjs show.oap --routes routes.json --timecode clock.json --pair primary.json --bridge http://127.0.0.1:5195 --review REVIEW --open
+~~~
+
+After both lock, press GO on the primary. This starts output immediately. Wait for On air, then press GO on the backup. Confirm automatic takeover is ready on both. Stop or End pair on either joined, unfenced desk ends the session. Pause, locate and restore are unavailable. For another run stop the authority, verify release, discard the tickets and restart with a fresh directory.
+
+## Limits and recovery
+
+A lost link can look like a failed primary. A stop from a partitioned desk cannot be guaranteed to arrive. Always check the authority and bridge directly. Never rely on this path as an emergency stop. A reported clock fault, renderer disagreement, invalid takeover or lost bridge closes the run. On authority loss the players have no output path and the existing bridge lease timeout governs release. Gateway hold behavior is independent. This does not duplicate the authority, Studio bridge, network or timecode source. Test link interruption, stale timecode, blackout and downstream loss behavior on isolated equipment before considering use. Real tunnels, physical gateways, multi-machine timing and site conditions remain unqualified. Specialist effects are excluded.

@@ -38,6 +38,7 @@ for (const f of [
   'playerHost.mjs',
   'playerWorker.mjs',
   'playerBridge.mjs',
+  'playerPair.mjs',
   'playerTimecode.mjs',
   'clockPractice.mjs',
   'clock-practice.html',
@@ -46,6 +47,7 @@ for (const f of [
 ]) {
   files[f] = new Uint8Array(await readFile(resolve(root, 'scripts', f)));
 }
+files['automatic-standby.md'] = new Uint8Array(await readFile(resolve(root, 'docs/automatic-standby.md')));
 files['LICENSE-xmldom.txt'] = new Uint8Array(
   await readFile(resolve(root, 'node_modules/@xmldom/xmldom/LICENSE')),
 );
@@ -92,6 +94,8 @@ External clock rehearsal
 Extract your ArtTimeCode kit here. Run node player.mjs Show.oap --timecode timecode.json --open
 For a loopback kit, open a second terminal here and run node clockPractice.mjs timecode.json --show Show.oap --open
 Click Play at the clock, check lock on the desk, then press GO. Stop the desk before closing.
+
+Automatic takeover is opt-in. Read automatic-standby.md for setup and limits.
 
 Full guide and limits
 https://github.com/eric-rolph/open-ambilight/blob/main/docs/independent-player.md
