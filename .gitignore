@@ -12,6 +12,14 @@ dist
 dist-ssr
 *.local
 
+# Keep private plots, installers and local reference material out of releases.
+/local-reference/
+*.vwx
+*.vwxp
+*.esf3d
+*.mvr
+*.gdtf
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

@@ -6,6 +6,16 @@ export default defineConfig({
   build: { rollupOptions: { input: ['index.html', 'classic.html', 'follow.html', 'walls.html'] } },
   plugins: [
     {
+      name: 'local-software-notices',
+      apply: 'serve',
+      configureServer(server) {
+        server.middlewares.use('/' + noticesFile, (_request, response) => {
+          response.setHeader('Content-Type', 'text/plain; charset=utf-8');
+          response.end(notices(server.config.root));
+        });
+      },
+    },
+    {
       name: 'studio-precache',
       apply: 'build',
       enforce: 'post',
