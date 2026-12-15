@@ -30,4 +30,3 @@ Success prints a JSON report with the model, elapsed seconds per request, eight 
 The director limits the allowed targets, values and operations before generation. The model selects a color within that contract. Passing measures compatibility with these specific briefs. It does not measure free-form design skill, reliable live timing, browser interaction, networking, physical movement or actual optical output. Use measured request durations for planning time, and rehearse approved cues independently of model availability.
 
 For automated regression checks without a model, run `python -m unittest discover -s tests -p test_ai_tracking_check.py`. Those tests substitute replies at the provider boundary. The end-to-end fixture test requires the Node dependencies.
-

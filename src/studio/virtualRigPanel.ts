@@ -13,12 +13,13 @@ function details(r: RigReport) {
     ['99th percentile', r.p99Ms.toFixed(2) + ' ms'],
   ];
   const exceptions = r.mismatches.slice(0, 8).map(f =>
-    `<li>${esc(f.name)} · U${f.universe}.${f.address} · ${clock(f.firstMismatch, true)} · RGB error ${f.maxColorError} · aim error ${f.maxAngleError.toFixed(3)}°</li>`);
+    `<li>${esc(f.name)} · U${f.universe}.${f.address} · ${clock(f.firstMismatch, true)} · RGB error ${f.maxColorError} · aim error ${f.maxAngleError.toFixed(3)}° · zoom error ${f.maxZoomError.toFixed(3)}° · ${f.wheelErrors} wheel differences</li>`);
   return `<h3 style="color:var(--${issues ? 'red' : 'cyan'})">${issues ? 'Review output differences' : 'Timeline round trip complete'}</h3>
     <p>${esc(r.name)} · ${clock(r.duration)} · ${esc(r.signal)} · ${fmt(r.fixtures)} fixtures</p>
     <div style="display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(115px,1fr))">
     ${cards.map(([label, value]) => `<div style="padding:10px;background:var(--well);border-radius:8px"><strong style="display:block;font-size:18px">${value}</strong><small>${label}</small></div>`).join('')}</div>
     <h3>Receiver comparison</h3>
+    <p>${fmt(r.zoomSamples)} zoom samples · ${fmt(r.wheelSamples)} tracked wheel positions checked.</p>
     <p>${r.mismatches.length} fixture differences · ${r.neverLit.length} never lit · ${r.missingCues} unsampled cues.
     ${r.blackoutsUnderLight} of ${r.cues.length} cues tested while lit. ${r.darkErrors} residual light readings and ${r.positionErrors} changed motor bytes during blackout.</p>
     ${exceptions.length ? '<ul>' + exceptions.join('') + '</ul>' : ''}
@@ -29,7 +30,7 @@ function details(r: RigReport) {
     <details><summary>Cue coverage</summary>
       ${r.cues.map((c, i) => `<p>${i + 1} · ${esc(c.name)} · ${c.samples} frames · ${c.peakLit} lit at peak</p>`).join('')}
     </details>
-    <p>Offline timeline only. Compares RGB or intensity and mapped pan and tilt. Verify physical travel, optics and network timing separately. Media feeds and stage effects are outside this test.</p>
+    <p>Offline timeline only. Compares RGB or intensity, mapped pan, tilt, zoom and tracked factory wheels. Verify physical travel, optics and network timing separately. Media feeds and stage effects are outside this test.</p>
     <button id="rig-save" class="primary">Save rehearsal report</button>`;
 }
 

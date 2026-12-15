@@ -1,4 +1,5 @@
 import { paintConsole } from './consoleInput';
+import { zoomRange } from './touring';
 import type { Frame } from './engine';
 import { encodeDmx, type Patch } from './patch';
 import { PlayerCore } from './playerCore';
@@ -50,7 +51,9 @@ export function rehearseRig(
     const roll = Math.sin(fixture.rotation * Math.PI / 180);
     const vertical = fixture.optic === 'batten' && !roles.has('pan') && Math.abs(roll) > 0.707;
     const tolerance = (range: number, fine: boolean) => range / (fine ? 131070 : 255) + 1e-6;
+    const zoom = custom && roles.has('zoom') ? zoomRange(custom.mode) : undefined;
     return {
+      zoom: zoom && tolerance(Math.abs(zoom[1]-zoom[0]), roles.has('zoomFine')),
       pan: custom ? roles.has('pan') && tolerance(custom.mode.panRange, roles.has('panFine')) : fixture.profile === 'head' && 0.004,
       tilt: custom ? roles.has('tilt') && tolerance(custom.mode.tiltRange, roles.has('tiltFine')) : fixture.profile === 'head' && 0.004,
       sign: vertical ? Math.sign(roll) : 0,
@@ -58,10 +61,11 @@ export function rehearseRig(
   });
   const stats = patch.rows.map(({ id, fixture }) => ({
     id, name: fixture.name, universe: fixture.dmxUniverse, address: fixture.dmxChannel,
-    maxColorError: 0, maxAngleError: 0, firstMismatch: -1, firstLit: -1,
+    maxColorError: 0, maxAngleError: 0, maxZoomError: 0, wheelErrors: 0, firstMismatch: -1, firstLit: -1,
   }));
   let wire: Uint8Array<ArrayBuffer> | undefined, dark: Uint8Array<ArrayBuffer> | undefined;
   let priorCue = -1, darkErrors = 0, positionErrors = 0, maxLit = 0, affectedSlots = 0, lost = 0;
+  let wheelSamples = 0, zoomSamples = 0;
   const times = new Float64Array(frames);
   const held = new Map<number, Uint8Array>();
   const begin = performance.now();
@@ -102,7 +106,23 @@ export function rehearseRig(
         s.maxAngleError = Math.max(s.maxAngleError, panError, tiltError);
         angleMismatch = panError > (pan || 0) || tiltError > (tilt || 0);
       }
-      if ((delta > 2 || angleMismatch) && s.firstMismatch < 0) s.firstMismatch = tick / rigHz;
+      const intended = frame.aim.get(id), actual = returned.aim.get(id);
+      const zoomTolerance = axes[i].zoom;
+      if (f.enabled && intended?.zoom !== undefined && zoomTolerance) {
+        zoomSamples++;
+        const range = zoomRange(custom!.mode);
+        const expected = Math.max(Math.min(...range), Math.min(Math.max(...range), intended.zoom));
+        const error = Math.abs(expected - (actual?.zoom ?? -1));
+        s.maxZoomError = Math.max(s.maxZoomError, error);
+        angleMismatch ||= error > zoomTolerance;
+      }
+      if (f.enabled && custom?.wheels && intended) for (const wheel of custom.wheels.values()) {
+        const target = intended[wheel.key];
+        if (target === undefined) continue;
+        wheelSamples++;
+        if (actual?.[wheel.key] !== target) s.wheelErrors++;
+      }
+      if ((delta > 2 || angleMismatch || s.wheelErrors) && s.firstMismatch < 0) s.firstMismatch = tick / rigHz;
     }
     times[tick] = performance.now() - start;
     cue.peakLit = Math.max(cue.peakLit, lit);
@@ -130,7 +150,7 @@ export function rehearseRig(
         if (row.custom) {
           const offset = row.spans[0].offset;
           row.custom.mode.channels.forEach((ch, j) => {
-            if (['pan','tilt','panFine','tiltFine'].includes(ch.role) && wire![offset+j] !== dark![offset+j])
+            if (['pan','tilt','panFine','tiltFine','zoom','zoomFine','gobo'].includes(ch.role) && wire![offset+j] !== dark![offset+j])
               positionErrors++;
           });
         } else if (row.fixture.profile === 'head') {
@@ -152,7 +172,7 @@ export function rehearseRig(
     signal: measured ? 'Nightfall measured' : plan.audio, customModes: patch.rows.filter(r => r.custom).length,
     packetsPerSecond: universes * rigHz, elapsedMs, p99Ms: times[Math.floor(frames * 0.99)],
     overBudget: times.filter(t => t > 25).length,
-    maxLit, darkErrors, positionErrors, blackoutsUnderLight: cues.filter(c => c.blackout).length,
+    maxLit, darkErrors, positionErrors, wheelSamples, zoomSamples, blackoutsUnderLight: cues.filter(c => c.blackout).length,
     lostFrames: lost, staleSlotSamples: affectedSlots, mismatches,
     neverLit: stats.filter((s, i) => patch.rows[i].fixture.enabled && s.firstLit < 0),
     missingCues: cues.filter(c => !c.samples).length, cues,

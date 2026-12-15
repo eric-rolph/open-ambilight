@@ -134,4 +134,3 @@ if (process.argv[2] === 'context') {
     process.exitCode = 1;
   }
 }
-

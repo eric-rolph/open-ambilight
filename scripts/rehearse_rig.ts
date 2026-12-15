@@ -2,7 +2,10 @@
  * can be checked against the two bridge encoders with scripts/check_wire.py. */
 import { readFileSync, writeFileSync, openSync, writeSync, closeSync } from 'node:fs';
 import { validateShow } from '../src/studio/model';
-import { nightfallRecordingShow } from '../src/studio/nightfallRecording';
+import { nightfallAtRedRocks, nightfallRecordingShow } from '../src/studio/nightfallRecording';
+import { trackingStudy } from '../src/studio/trackingStudy';
+import { makeExecutor } from '../src/studio/executorDesign';
+import { editTracking } from '../src/studio/tracking';
 import { rehearseRig } from '../src/studio/virtualRig';
 import { createShow, fixture } from '../src/studio/presets';
 import { touringModes } from '../src/studio/touring';
@@ -24,9 +27,32 @@ function festivalStress() {
   return validateShow(s);
 }
 
+// Offline-only variant. Never add physical wheel moves to the public demo.
+function trackingExercise() {
+  const s = trackingStudy(nightfallAtRedRocks());
+  const id = s.fixtures.find(f => f.personality?.catalog === 'rivale-42')!.id;
+  const strip = s.fixtures.find(f => f.enabled && f.ledCount >= 3 && !f.personality && f.profile === 'rgb')!;
+  const [a,b] = [1,2].map(slot => ({...makeExecutor(slot,s.cues.slice(0,3)),trackingPriority:50}));
+  a.steps = editTracking(a.steps,{index:0,id,attr:'fixedGobo',value:'rivale-42:3',operation:'track',owner:'operator'});
+  a.steps = editTracking(a.steps,{index:0,id,attr:'pan',value:38,operation:'track',owner:'operator'});
+  a.steps = editTracking(a.steps,{index:1,id,attr:'zoom',value:15,operation:'only',owner:'operator'});
+  b.steps = editTracking(b.steps,{index:0,id,attr:'pan',value:-15,operation:'track',owner:'operator'});
+  for (const [attr,value] of [['cell:3:level',0.4],['cell:3:color','#0000ff']] as const)
+    b.steps = editTracking(b.steps,{index:0,id:strip.id,attr,value,operation:'track',owner:'operator'});
+  s.executors = [a,b];
+  s.take = [
+    {at:1,executor:a.id,action:'go'}, {at:5,executor:b.id,action:'go'},
+    {at:9,executor:a.id,action:'go'}, {at:13,executor:a.id,action:'assert'},
+    {at:17,executor:a.id,action:'go'}, {at:22,executor:a.id,action:'off'},
+    {at:27,executor:b.id,action:'off'}
+  ];
+  return validateShow(s);
+}
+
 const [input, output, capture] = process.argv.slice(2);
-if (!input || !output) throw Error('jiti scripts/rehearse_rig.ts nightfall|stress|show.json report.json [capture.oad]');
+if (!input || !output) throw Error('jiti scripts/rehearse_rig.ts nightfall|tracking|stress|show.json report.json [capture.oad]');
 const show = input === 'nightfall' ? nightfallRecordingShow()
+  : input === 'tracking' ? trackingExercise()
   : input === 'stress' ? festivalStress()
   : validateShow(JSON.parse(readFileSync(input, 'utf8').replace(/^\uFEFF/, '')));
 const fd = capture ? openSync(capture, 'wx') : undefined;
