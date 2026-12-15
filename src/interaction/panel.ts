@@ -1,5 +1,6 @@
 import './signals.css';
 import { InteractionInputs } from './inputs';
+import { exportMax, maxPatchSize, readMax } from './maxExchange';
 import {
   Envelope,
   route,
@@ -47,6 +48,7 @@ export class Signals {
   private prior = false;
   private bypass = false;
   private disposed = false;
+  private opening = 0;
   private history: Lane[][] = [];
   private future: Lane[][] = [];
   private q = <T extends HTMLElement = HTMLElement>(id: string) => this.el.querySelector<T>('#sig-' + id)!;
@@ -78,7 +80,8 @@ export class Signals {
         <p>${this.io.oscAvailable ? 'Start OSC in the <a href="http://127.0.0.1:5199/" target="_blank" rel="noopener">local monitor ↗</a>.' : 'OSC requires <a href="' + docs + 'signals.md" target="_blank" rel="noopener">local Studio ↗</a>.'}</p>
         <div class="sig-tools"><a href="./extras/Interaction.maxpat" download>Max patch ↓</a><a href="./extras/touchdesigner_level.py" download>TouchDesigner DAT ↓</a></div>
       </details>
-      <div class="sig-tools"><button id="sig-save">Save routes</button><button id="sig-load">Open</button><input type="file" id="sig-file" accept=".json" hidden><a href="${docs}signals.md" target="_blank" rel="noopener">Guide ↗</a></div>
+      <div class="sig-tools"><button id="sig-save">Save routes</button><button id="sig-load" title="Open Signals JSON or a Signals Max patch">Open</button><input type="file" id="sig-file" accept=".json,.maxpat" hidden><a href="${docs}signals.md" target="_blank" rel="noopener">Guide ↗</a></div>
+      <div class="sig-tools"><button id="sig-max">Export Max patch</button><a href="${docs}max-exchange.md" target="_blank" rel="noopener">Edit in Max ↗</a></div>
       <p id="sig-status" role="status"></p>`;
     this.el.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
@@ -116,33 +119,22 @@ export class Signals {
     this.q<HTMLSelectElement>('port').onchange = () =>
       this.io.select(this.q<HTMLSelectElement>('port').value);
     this.q('osc').onclick = () => (this.io.oscEnabled ? this.io.stopOSC() : this.io.startOSC());
-    this.q('save').onclick = () => {
+    const save = (max: boolean) => {
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([encode(this.surface, this.data)], { type: 'application/json' }));
-      a.download = 'Signals-' + this.surface + '.json';
+      const data = max ? exportMax(this.surface, this.data) : encode(this.surface, this.data);
+      a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+      a.download = 'Signals-' + this.surface + (max ? '.maxpat' : '.json');
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     };
+    this.q('save').onclick = () => save(false);
+    this.q('max').onclick = () => save(true);
     const file = this.q<HTMLInputElement>('file');
     this.q('load').onclick = () => file.click();
-    file.onchange = async () => {
+    file.onchange = () => {
       const f = file.files?.[0];
       file.value = '';
-      if (!f) return;
-      try {
-        if (f.size > 32768) throw Error('Choose a Signals file under 32 KB.');
-        const imported = decode(await f.text(), this.surface);
-        if (this.disposed) return;
-        if (imported.some((l) => !this.available.includes(l.zone)))
-          throw Error('This stage is missing a group in the file.');
-        this.io.stopMidi();
-        this.io.stopOSC();
-        if (!this.bypass) this.q('bypass').click();
-        this.replace(imported, 0);
-        this.status('Routes opened in bypass. Review and select Resume.');
-      } catch (e) {
-        this.status(e instanceof SyntaxError ? 'Choose a valid Signals JSON file.' : String(e));
-      }
+      if (f) void this.openFile(f);
     };
     const pad = this.q('pad');
     const position = (e: PointerEvent) => {
@@ -203,6 +195,31 @@ export class Signals {
 
   get bypassed() {
     return this.bypass;
+  }
+  async openFile(file: File): Promise<void> {
+    const ticket = ++this.opening;
+    const max = /\.maxpat$/i.test(file.name);
+    try {
+      if (max && file.size > maxPatchSize) throw Error('Choose a Max patch up to 5 MiB.');
+      if (!max && file.size > 32768) throw Error('Choose a Signals file under 32 KB.');
+      const text = await file.text();
+      if (this.disposed || ticket !== this.opening) return;
+      const imported = (max ? readMax : decode)(text, this.surface);
+      if (imported.some((l) => !this.available.includes(l.zone)))
+        throw Error('This stage is missing a group in the file.');
+      this.io.stopMidi();
+      this.io.stopOSC();
+      if (!this.bypass) this.q('bypass').click();
+      this.replace(imported, 0);
+      this.status(
+        max
+          ? 'Max routes loaded in bypass. Review and select Resume. No patch code runs.'
+          : 'Routes opened in bypass. Review and select Resume.',
+      );
+    } catch (e) {
+      if (!this.disposed && ticket === this.opening)
+        this.status(e instanceof SyntaxError ? 'Choose a valid Signals JSON or Max patch.' : String(e));
+    }
   }
   mount(parent: HTMLElement) {
     parent.append(this.el);

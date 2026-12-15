@@ -29,6 +29,8 @@ Stage music routes use the active audio analysis. Wall Studio reads its time-ali
 
 ## Save and reopen
 
+Choose **Export Max patch** to make a local calibration instrument for the current routes. **Open** also accepts these edited patches. See [Edit Signals routes in Max](max-exchange.md) for the supported controls and import checks.
+
 Use the panel's undo and redo buttons to compare edits. **Save routes** downloads a separate `open-ambilight/signals-1` JSON file for Stage or Wall Studio. Save it before replacing the song, show or browser session. **Open** checks the surface, ranges and available groups. A successful import disconnects external inputs and starts in bypass. Review the routes, choose **Resume** and explicitly enable any inputs. No MIDI port, OSC connection or device authorization is stored in the file.
 
 ## What to take from TouchDesigner and Max
