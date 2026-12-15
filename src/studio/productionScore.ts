@@ -270,6 +270,7 @@ export function productionReview(p: Compiled, meters: ArcEvidence[], source: str
       accessory: f.accessory,
       prismFit: f.prismFit,
       bladeFit: f.bladeFit,
+      photometry: f.photometry,
     })),
     cues: s.cues.map((c, i) => ({
       number: i + 1,

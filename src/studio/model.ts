@@ -3,6 +3,7 @@ import { validateRates } from './fixtureRates';
 import { expandDeclarations } from './fixtureStorage';
 import { validFraming, type Framing } from './framing';
 import { bladeIssue, type BladeFit } from './bladeCalibration';
+import { photometryIssue, type Photometry } from './photometry';
 import { validateLibrary, trimLibrary, validPoint, type LibraryEntry, type LibraryLinks } from './library';
 import type { Point } from './heads';
 import { validateFocusPath, type FocusPath } from './focusPath';
@@ -61,6 +62,8 @@ export interface Fixture extends StageFixture {
   prismFit?: { catalog: string; circular: number; linear: number; travel: number; rpm: number };
   /** Native blade projection for rehearsal. No motor values live here. */
   bladeFit?: BladeFit;
+  /** Open-white reference readings for the meter and stage. Preview only. */
+  photometry?: Photometry;
   /** Incoming procedural track after a rig transfer. Absent follows the physical bank. */
   pixelFeed?: PixelFeed;
   /** Standard MVR fields. Studio identity and patch order are independent of plot labels. */
@@ -426,6 +429,10 @@ export function validateRig(fixtures: Fixture[], venue?: Venue) {
       throw Error(`Check the name, dimensions, profile and address of fixture ${i + 1}.`);
     if (f.bladeFit !== undefined) {
       const error = bladeIssue(f.bladeFit);
+      if (error) throw Error('Fixture ' + (i + 1) + ' · ' + error);
+    }
+    if (f.photometry !== undefined) {
+      const error = photometryIssue(f.photometry);
       if (error) throw Error('Fixture ' + (i + 1) + ' · ' + error);
     }
     validateRates(f, f.name);

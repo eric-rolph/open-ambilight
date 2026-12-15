@@ -1,5 +1,6 @@
 import { estimatedFit } from './prismPreview';
 import { mountBladeEditor } from './bladeEditor';
+import { mountPhotometry } from './photometryEditor';
 import { type Show, groups, validateShow } from './model';
 import type { Moment } from './songScan';
 import { buildPatch } from './patch';
@@ -165,7 +166,7 @@ export function openEquipment(
     if (page === 'score' && plan) paintCue();
   }
   function showUnit(scroll = false) {
-    const hadInvalidFit = !!el('detail').querySelector('#eq-blades[data-invalid]');
+    const hadInvalidFit = !!el('detail').querySelector('[data-invalid]');
     const list = filterRig(s, val('find'), val('group'));
     if (!list.includes(chosen)) chosen = list[0] ?? -1;
     const offset = Math.max(0, Math.floor(list.indexOf(chosen) / 100) * 100);
@@ -198,6 +199,7 @@ export function openEquipment(
     };
     rows();
     input('filter').oninput = rows;
+    mountPhotometry(el('detail'), fixtures, chosen, review);
     mountBladeEditor(el('detail'), base, fixtures[chosen], index, (fit, invalid) => {
       if (!invalid) {
         const unit = { ...fixtures[chosen] };
@@ -292,7 +294,7 @@ export function openEquipment(
       const conflicts = compiled.show.projection ? projectionConflicts(compiled.show.projection).length : 0;
       const moved = changes.reduce((sum, c) => sum + (c.optics?.applied ?? 0), 0);
       const changed = moved || counts.some(Boolean) || n || p.match !== !!s.equipmentPreview;
-      const invalidFit = !!el('detail').querySelector('.eq-prisms input:invalid, #eq-blades[data-invalid]');
+      const invalidFit = !!el('detail').querySelector('.eq-prisms input:invalid, [data-invalid]');
       button('save').disabled = busy || !changed || invalidFit;
       button('export').disabled = busy || invalidFit;
       button('save').textContent = plan ? 'Apply draft' : 'Apply';

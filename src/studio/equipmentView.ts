@@ -1,6 +1,7 @@
 import { functionReview, showInterval } from './fixtureFunctions';
 import { activeFit, estimatedFit, prismOptics } from './prismPreview';
 import { bladeSettings } from './bladeEditor';
+import { photometrySettings } from './photometryEditor';
 import { nativeMap } from './nativeFrame';
 import { driveLabels } from './goboSlots';
 import { groups, profiles, type Fixture, type Show } from './model';
@@ -141,7 +142,7 @@ export function unitDetail(s: Show, i: number, patch: Patch) {
  <div class="eq-line"><label>Beam angle °<input type="number" min="1" max="120" step=".1" id="eq-angle" placeholder="Auto" value="${a?.angle ?? ''}"></label>
  <label>Transmission %<input type="number" min="0" max="100" step=".1" id="eq-gain" value="${a ? +(100 * a.transmission).toFixed(3) : 100}"></label></div>
  </div><div id="eq-lens-view"></div></div>
- <small>Preview only. A fitted angle overrides zoom. Clear the name to remove the accessory.</small>${prismSettings(f)}${bladeSettings(f)}`
+ <small>Preview only. A fitted angle overrides zoom. Clear the name to remove the accessory.</small>${photometrySettings(f)}${prismSettings(f)}${bladeSettings(f)}`
      : ''
  }
  ${

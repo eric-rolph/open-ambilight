@@ -6,6 +6,17 @@ uniform float uLightScale,uHaze,uTime;
 uniform int uSamples;
 out vec4 outColor;
 
+#ifdef PHOTOMETRY
+flat in vec3 profileFit; // Half beam, half field, fitted exponent.
+float distribution(float angle){
+    // Sharp cuts can have very large fitted exponents. Keep pow within
+    // range once the intensity has dropped below 2^-64.
+    float shape=exp2(min(6.,log2(max(1.e-20,angle/profileFit.x))*profileFit.z));
+    // Display-only feather beyond the 10% angular anchor.
+    return exp2(-shape)*(1.-smoothstep(profileFit.y,1.2*profileFit.y,angle));
+}
+#endif
+
 #ifdef FRAMING
 flat in mat4 blades;
 
@@ -92,8 +103,12 @@ float transmission(vec3 point,float depth,float softness){
 }
 
 float shaftCore(vec3 radial,float radius){
+#ifdef PHOTOMETRY
+    return distribution(atan(length(radial)*axis.w/max(radius,.00001)));
+#else
     float profile=sat(1.-dot(radial,radial)/(radius*radius));
     return profile*mix(.10+.9*sq(profile)*profile,.35+.65*profile,lens.z);
+#endif
 }
 
 void main(){
@@ -126,6 +141,12 @@ void main(){
         vec3 n=normalize(geo.xyz*2.-1.);
         vec3 incident=normalize(samplePoint);
         float ndl=max(0.,-dot(n,incident));
+#ifdef PHOTOMETRY
+        // Calibrated direct component. Slant distance and surface normal
+        // apply per pixel. Material response, exposure and haze are artistic.
+        float spread=min(8.,100./max(.01,dot(samplePoint,samplePoint)));
+        float disk=distribution(atan(length(samplePoint-axis.xyz*z),z));
+#else
         float spread=1./(1.+sq(z*.86/uSize.y)*.87+.15*r*r);
         float softness=mix(lens.x,1.,lens.z);
         float disk=(1.-smoothstep(.66-.5*softness,1.,norm2))*(1.-.33*norm2);
@@ -133,11 +154,17 @@ void main(){
         // shutters and gobo edges instead of blurring the finished picture.
         float wash=pattern.w<.5?smoothstep(.13,.31,axis.w):0.;
         disk=mix(disk,sq(sat(1.-norm2)),max(.9*wash,softness));
+#endif
 #ifdef FRAMING
         disk*=frameMask(samplePoint,r,feather);
 #endif
         float spec=pow(sat(dot(reflect(incident,n),-d)),type==1?22.:8.);
+#ifdef PHOTOMETRY
+        vec3 bounce=finishAt(uv,type)*ndl+spec*ndl*(type==1?.92:.19);
+        float softness=0.;
+#else
         vec3 bounce=finishAt(uv,type)*mix(.065,1.,ndl)+spec*ndl*(type==1?.92:.19);
+#endif
         float gain=type==1?.64:type==2?1.18:type==5?.07:type>=8?.02:.34;
         value=lens.y*4.3*gain*spread*disk*bounce*transmission(samplePoint,z,softness)*visible(src.xyz,src.xyz+samplePoint);
     }

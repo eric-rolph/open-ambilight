@@ -45,6 +45,7 @@ const COLUMNS = {
   accessory: 'Lens accessory (JSON)',
   prismFit: 'Prism preview (JSON)',
   bladeFit: 'Blade calibration (JSON)',
+  photometry: 'Open white photometry (JSON)',
 } satisfies Record<keyof Fixture, string>;
 const keys = Object.keys(COLUMNS) as (keyof Fixture)[];
 const optional = new Set<keyof Fixture>([
@@ -52,6 +53,7 @@ const optional = new Set<keyof Fixture>([
   'accessory',
   'prismFit',
   'bladeFit',
+  'photometry',
   'zoom',
   'focusDistance',
   'gobo',
@@ -103,11 +105,12 @@ const jsonColumns = {
   accessory: 'lens accessory',
   prismFit: 'prism calibration',
   bladeFit: 'blade calibration',
+  photometry: 'photometry',
 };
 const isJsonColumn = (key: keyof Fixture): key is keyof typeof jsonColumns => Object.hasOwn(jsonColumns, key);
 export function exportCsv(fixtures: readonly Fixture[]): string {
   validateRig([...fixtures]);
-  const columns = keys.filter(k => (k !== 'accessory' && k !== 'prismFit' && k !== 'bladeFit') || fixtures.some(f => f[k]));
+  const columns = keys.filter(k => (k !== 'accessory' && k !== 'prismFit' && k !== 'bladeFit' && k !== 'photometry') || fixtures.some(f => f[k]));
   const rows = fixtures.map((f, i) =>
     [
       i + 1,

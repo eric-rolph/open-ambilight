@@ -4,6 +4,7 @@ import type { Frame } from '../engine';
 import { clamp, type Show, type Fixture } from '../model';
 import { isLamp, axes, lens } from '../heads';
 import { beamEnvelope, fixtureGate, writeFramePlanes } from '../optics';
+import { beamTangent, referenceCd, stagePhotometry } from '../photometry';
 import { buildScenery } from './scenery';
 import { Spectators } from './spectators';
 import { FxRenderer } from './fx';
@@ -28,8 +29,8 @@ import finishFS from './finish.frag?raw';
 type GL = WebGL2RenderingContext;
 const pattern = { open: 0, iris: 1, bars: 2, dots: 3, petals: 4, prism: 5 };
 
-// Keep the extra four plane attributes and ray clipping out of the common
-// unframed path. A mixed rig draws at most two batches of beam volumes.
+// Keep both calibrated falloff and blade clipping off the common path.
+// Only compile and allocate specialized batches if the rig uses them.
 class BeamBatch {
   readonly lighting: Pass;
   readonly quads: WebGLVertexArrayObject;
@@ -41,10 +42,12 @@ class BeamBatch {
     private readonly gl: GL,
     framed = false,
     capacity = 0,
+    measured = false,
   ) {
-    const flag = framed ? '#define FRAMING\n' : '';
+    const flag = framed ? '#define FRAMING\n' : measured ? '#define PHOTOMETRY\n' : '';
     this.lighting = new Pass(gl, 'Rays', flag + beamVS, [flag, visibility, air, beamFS].join('\n'));
     const layout = framed ? [4, 4, 4, 4, 4, 4, 4, 4, 4] : [4, 4, 4, 4, 3];
+    if (measured) layout.push(3);
     this.stride = layout.reduce((n, k) => n + k, 0);
     this.buffer = gl.createBuffer()!;
     this.quads = attributes(gl, this.buffer, layout, 1);
@@ -118,6 +121,8 @@ export class Renderer {
   private audience?: Spectators;
   private fixtures: Pass;
   private beams: BeamBatch[];
+  private masked?: BeamBatch;
+  private measured?: BeamBatch;
   private flares: Pass;
   private composite: Pass;
   private post: Pass;
@@ -228,21 +233,29 @@ export class Renderer {
       const aim = programmed ?? f;
       const gate = fixtureGate(f, aim);
       if (gate && !gate.area) continue;
-      const batch = gate
-        ? (this.beams[1] ??= new BeamBatch(this.gl, true, this.capacity))
-        : this.beams[0];
+      const aperture=this.bodies.optics.get(f.id);
+      const zoom = f.accessory?.angle ?? aim.zoom ?? aperture?.angle ?? lens(f);
+      const envelope = beamEnvelope(aim, zoom);
+      if (!envelope.iris) continue;
+      const peak = f.photometry ? Math.max(b[0],b[1],b[2])/255 : 0;
+      const fit = peak ? stagePhotometry(f,aim,zoom,peak,!!gate) : undefined;
+      let batch = this.beams[0];
+      if (gate) {
+        if (!this.masked) this.beams.push(this.masked = new BeamBatch(this.gl,true,this.capacity));
+        batch = this.masked;
+      } else if (fit) {
+        if (!this.measured) this.beams.push(this.measured = new BeamBatch(this.gl,false,this.capacity,true));
+        batch = this.measured;
+      }
       const data = batch.data;
       let j = batch.used;
       if (!lampRGB(b, data, j + 8)) continue;
-      const aperture=this.bodies.optics.get(f.id);
-      const envelope = beamEnvelope(aim, f.accessory?.angle ?? aim.zoom ?? aperture?.angle ?? lens(f));
-      if (!envelope.iris) continue;
       const base = aperture ?? axes(f, aim);
       const { ray } = base;
       const a = aim.rotation ?? 0,
         c = Math.cos(a),
         s = Math.sin(a);
-      const tangent = envelope.tangent;
+      const tangent = fit ? beamTangent(fit) : envelope.tangent;
       const size = headScale(f, W, H);
       const height = Math.min(f.y * H, H - size * (f.group === 'floor' ? 0.387 : 0.275));
       const radius = Math.max(.001,aperture?.radius??.116*size) * envelope.iris;
@@ -254,7 +267,10 @@ export class Renderer {
       this.expanded += count - 1;
       // All images originate at the same lens. Share the linear light
       // budget and recompute each ray's throw and focus independently.
-      const flux = envelope.gain * (f.accessory?.transmission ?? 1) / count;
+      // Reconstruct hue from the peak-normalized color and apply the fitted
+      // intensity just once. Limit the display exposure in the HDR pass.
+      const power = fit ? Math.min(128,fit.candela / referenceCd) / peak**2 : envelope.gain;
+      const flux = power * (f.accessory?.transmission ?? 1) / count;
       const red = data[j+8] ** 2 * flux, green = data[j+9] ** 2 * flux, blue = data[j+10] ** 2 * flux;
       for (let k = 0; k < count; k++) {
         const { ray, right, up } = count === 1 ? base : facetBasis(this.facet, base, this.slopes[2*k], this.slopes[2*k+1]);
@@ -287,11 +303,15 @@ export class Renderer {
           aim.focusDistance === undefined
             ? 0
             : Math.min(1, Math.abs(Math.min(deck, rear, distance) / diag - aim.focusDistance) * 3.2);
-        data[j++] = gain * (f.kind === 'spot' ? 0.84 : 1);
+        data[j++] = gain * (!fit && f.kind === 'spot' ? 0.84 : 1);
         data[j++] = envelope.frost;
         if (gate) {
           data[j++] = gate.area;
           j = writeFramePlanes(data, j, gate, right, up);
+        } else if (fit) {
+          data[j++] = fit.zoom * Math.PI / 360;
+          data[j++] = fit.field * Math.PI / 360;
+          data[j++] = fit.exponent;
         }
       }
       batch.used = j;

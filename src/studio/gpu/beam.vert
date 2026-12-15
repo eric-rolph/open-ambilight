@@ -4,6 +4,10 @@ layout(location=1) in vec4 direction; // unit axis, tan(half angle)
 layout(location=2) in vec4 power; // linear RGB, range in metres
 layout(location=3) in vec4 tangent; // gobo orientation, texture index
 layout(location=4) in vec3 optics; // lens defocus, normalized fixture gain, frost
+#ifdef PHOTOMETRY
+layout(location=5) in vec3 photometricProfile;
+flat out vec3 profileFit;
+#endif
 #ifdef FRAMING
 layout(location=5) in mat4 shutterPlanes;
 flat out mat4 blades;
@@ -12,6 +16,9 @@ flat out vec4 src,axis,flux,pattern;
 flat out vec3 lens;
 out vec2 uv;
 void main() {
+#ifdef PHOTOMETRY
+    profileFit=photometricProfile;
+#endif
 #ifdef FRAMING
     // Precompute all four horizon equations in world space once per corner.
     // A homogeneous point then yields four signed distances in one multiply.

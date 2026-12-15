@@ -3,6 +3,7 @@ import { clamp, type Fixture, type Venue } from './model';
 import { rockFace } from './sandstone';
 import { frameArea, framePlanes, framePolygon, sameFrame, type Framing } from './framing';
 import { activeBlades, projectedBlades, type BladeFit } from './bladeCalibration';
+import { beamResponse, beamTangent, referenceCd, stagePhotometry } from './photometry';
 
 type Pt = { x: number; y: number };
 type Ctx = CanvasRenderingContext2D;
@@ -85,7 +86,7 @@ export function beamEnvelope(aim: Aim, zoom: number) {
   return { iris, frost, tangent, gain };
 }
 
-export function traceBeam(f: Fixture, v: Venue, aim: Aim) {
+export function traceBeam(f: Fixture, v: Venue, aim: Aim, level = 1) {
   const { ray, right, up } = axes(f, aim);
   const diagonal = Math.hypot(v.width, v.height, v.depth);
   let distance = Math.min(diagonal, Math.max(v.height * 1.55, v.depth * 0.93));
@@ -115,11 +116,13 @@ export function traceBeam(f: Fixture, v: Venue, aim: Aim) {
   const end = along(f, v, ray, distance);
   const zoom = f.accessory?.angle ?? aim.zoom ?? lens(f);
   const { iris, frost, tangent, gain } = beamEnvelope(aim, zoom);
-  const radius = 0.055 * iris + distance * tangent;
   const defocus =
     aim.focusDistance === undefined ? 0 : clamp(Math.abs(distance / diagonal - aim.focusDistance) * 4);
   const gate = fixtureGate(f, aim);
-  return { end, radius, distance, ray, right, up, surface, zoom, defocus, iris, frost, gain:gain*(f.accessory?.transmission??1), gate };
+  const measured = f.photometry && stagePhotometry(f,aim,zoom,level,!!gate);
+  const radius = measured ? distance * beamTangent(measured) : 0.055 * iris + distance * tangent;
+  const power = measured ? measured.candela / referenceCd : gain;
+  return { end, radius, distance, ray, right, up, surface, zoom, defocus, iris, frost, gain:power*(f.accessory?.transmission??1), gate, measured };
 }
 type Trace = ReturnType<typeof traceBeam>;
 
@@ -181,7 +184,7 @@ function footprint(
   exposure: number,
 ) {
   const { ray, right, up, radius, surface, end, frost, gain } = raycast;
-  const defocus = raycast.defocus + (1 - raycast.defocus) * frost;
+  const defocus = raycast.measured ? 0 : raycast.defocus + (1 - raycast.defocus) * frost;
   if (!surface) return;
   const axis = (d: Point) => {
     const k = d[surface] / Math.max(0.22, ray[surface]);
@@ -206,6 +209,22 @@ function footprint(
     g.clip();
   }
   const hasGobo = aim.gobo && aim.gobo !== 'open';
+  if (raycast.measured) {
+    const curve = raycast.measured;
+    const slope = beamTangent(curve);
+    const pool = g.createRadialGradient(0,0,0,0,0,1);
+    const rgb = color.slice(4,-1);
+    for (let i=0;i<=32;i++) {
+      const angle = Math.atan(i/32 * slope);
+      const response = beamResponse(curve,angle*180/Math.PI);
+      pool.addColorStop(i/32, 'rgba(' + rgb + ',' + response * Math.cos(angle)**2 + ')');
+    }
+    g.fillStyle = pool;
+    g.globalAlpha = Math.min(1, exposure * gain * 100 * ray[surface] / Math.max(.01,raycast.distance**2));
+    g.fillRect(-1,-1,2,2);
+    g.restore();
+    return;
+  }
   // A broad wash distributes light across a much larger area. Temper its
   // peak before blending overlapping pools on the low dynamic range canvas.
   const spread = 1 / (1 + 0.21 * radius ** 2 + 0.34 * (raycast.distance / v.height) ** 2);
@@ -325,7 +344,14 @@ function shaft(
     const mask = conic
       ? ctx.createConicGradient(Math.PI, -source / slope, 0)
       : ctx.createLinearGradient(0, -1, 0, 1);
-    for (const [v, a] of [[1, 0], [0.76, 0.14], [0.48, 0.49], [0.2, 0.88], [0, 1]]) {
+    const curve = trace.measured;
+    const stops = curve
+      ? Array.from({length:13}, (_,i) => {
+          const t = 1-i/12;
+          return [t,beamResponse(curve,Math.atan(t*beamTangent(curve))*180/Math.PI)];
+        })
+      : [[1, 0], [0.76, 0.14], [0.48, 0.49], [0.2, 0.88], [0, 1]];
+    for (const [v, a] of stops) {
       const offset = conic ? Math.atan(v * slope) / tau : v / 2;
       mask.addColorStop(0.5 - offset, 'rgba(0,0,0,' + a + ')');
       if (offset) mask.addColorStop(0.5 + offset, 'rgba(0,0,0,' + a + ')');
@@ -387,6 +413,17 @@ function hardware(g: Ctx, f: Fixture, p: Pt, q: Pt, color: string, lit: boolean,
   g.restore();
 }
 
+export function meanLampColor(b: Uint8Array): readonly number[] {
+  let r = 0, g = 0, blue = 0;
+  for (let i=0;i<b.length;i+=3) {
+    r+=b[i];
+    g+=b[i+1];
+    blue+=b[i+2];
+  }
+  const cells = Math.max(1,b.length/3);
+  return [r/cells,g/cells,blue/cells];
+}
+
 export function lightRig(
   g: Ctx,
   P: Camera,
@@ -401,15 +438,18 @@ export function lightRig(
 ) {
   const dense = lamps.length > 80;
   const exposure = clamp((36 / Math.max(1, lamps.length)) ** 0.86, 0.075, 1);
-  const spots = lamps.map(({ f, p, b, aim }) => {
-    const trace = traceBeam(f, v, aim);
+  const spots = lamps.map(({ f, p, b:raw, aim }) => {
+    const b = raw.length > 3 ? meanLampColor(raw) : raw;
+    const peak = Math.max(b[0],b[1],b[2])/255;
+    const trace = traceBeam(f, v, aim, peak);
     const { end } = trace;
     const q = P(end.x, end.y, end.depth);
     const clear = trace.iris * Math.sqrt(trace.gate?.area ?? 1) * (f.accessory?.transmission ?? 1);
     const lit = !black && f.enabled && clear > 0 && b[0] + b[1] + b[2] > 2;
-    const color = 'rgb(' + b[0] + ',' + b[1] + ',' + b[2] + ')';
+    const scale = trace.measured && peak ? 1/peak : 1;
+    const color = 'rgb(' + b[0]*scale + ',' + b[1]*scale + ',' + b[2]*scale + ')';
     const lensColor =
-      clear === 1 ? color : 'rgb(' + b[0] * clear + ',' + b[1] * clear + ',' + b[2] * clear + ')';
+      clear === 1 && !trace.measured ? color : 'rgb(' + b[0] * clear + ',' + b[1] * clear + ',' + b[2] * clear + ')';
     return { f, p, q, aim, trace, lit, color, lensColor };
   });
   g.save();
