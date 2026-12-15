@@ -33,6 +33,7 @@ import { exportOtio, importOtio } from './otio';
 import { maxCueMonitor } from './maxCueMonitor';
 import { exportMidi } from './midiExchange';
 import { exportReaper } from './reaperExchange';
+import { exportFixturePlot } from './fixturePlot3d';
 import { exportSvgPlot } from './svgPlot';
 import { lyricLrc } from './lyricImport';
 
@@ -262,6 +263,8 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
     'TouchDesigner Table DAT. Review the cue IDs, nominal seconds and video references. Only names and starts return to Studio.');
   optional('music/cues.rpp', () => exportReaper(show),
     'REAPER cue markers from zero at project tempo. This copy has no tracks or audio.');
+  if (show.fixtures.length) optional('lighting/mounts.glb', () => new Uint8Array(exportFixturePlot(show)),
+    '3D mount plot. In Blender move objects only, keep the stage reference and export GLB with Custom Properties. Import against this exact Studio layout.');
   notes.push('Files', '', ...Object.keys(entries).sort(), '');
   add('README.txt', notes.join('\r\n'));
   const archive = zipSync(entries, { level: 3 });

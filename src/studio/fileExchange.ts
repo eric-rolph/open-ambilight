@@ -16,6 +16,8 @@ import { scanMax, readMax } from '../interaction/maxExchange';
 import { isCallsHeader, reviewVideoCalls } from './exchange';
 import { readResolume } from './resolume';
 import { readUsitt } from './usittExchange';
+import { isFixturePlot, reviewFixturePlot } from './fixturePlot3d';
+import { maxCadBytes } from './scenicCad';
 import { reviewSvgPlot } from './svgPlot';
 import { createShow, makeLayer } from './presets';
 import { validateShow, type Show } from './model';
@@ -51,6 +53,7 @@ export type Review = {
   paired?: boolean;
   table?: boolean;
   frames?: File;
+  positions?: boolean;
   levels?: { bytes: Uint8Array; data: NonNullable<ReturnType<typeof scanEosLevels>> };
   trackLabel?: string;
   requireMatch?: boolean;
@@ -65,13 +68,14 @@ export type Review = {
 const guide: Record<string, string> = {
   show: 'In grandMA3, export the patch as MVR with fixture types. For cue names or timed Goto events, export each sequence or timecode object as XML. A .show backup needs the desk.',
   ma2: 'Export the rig via an MVR-capable console or use an editable patch worksheet. A console backup cannot be restored in Studio.',
+  blend:
+    'Open the project in Blender. Export glTF Binary (.glb) with Custom Properties for a Studio fixture plot. Export scenery separately.',
   vwx: 'In Vectorworks Spotlight use Export MVR with GDTF fixtures and GLB models. Export a DXF separately for a ground plan.',
   vsn: 'Open the Vision project in its source application and export an MVR plot from Spotlight.',
   esf: 'Export an Eos patch CSV, or use a supported Eos 3.x .esf3d for fixture positions.',
   dwg: 'Export an ASCII DXF ground plan or GLB mesh before opening in Set designer.',
   toe: 'A TouchDesigner network runs in TouchDesigner. Exchange cue tables as TSV, use Signals for OSC or render video for Wall Studio.',
   edl: 'Open CMX cut lists in Wall Studio. Choose Design & video below.',
-  blend: 'Export a GLB mesh from Blender for Set designer.',
   fbx: 'Convert the mesh to embedded GLB or OBJ in the authoring application.',
 };
 export const extension = (name: string) => name.split('.').at(-1)?.toLowerCase() ?? '';
@@ -94,7 +98,19 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
   if (ext === 'gdtf') return 'profile';
   if (ext === 'oap') return 'show';
   if (ext === 'otio') return 'packages';
-  if (['obj', 'glb', 'gltf', 'dxf'].includes(ext)) return 'buildSet';
+  if (ext === 'glb') {
+    if (!file.size || file.size > maxCadBytes) throw Error('Choose a non-empty GLB up to 12 MiB.');
+    const data = await file.arrayBuffer();
+    if (!isFixturePlot(data)) return 'buildSet';
+    return {
+      title: '3D fixture plot',
+      info: 'Mount positions · metres',
+      warnings: [],
+      positions: true,
+      compare: () => reviewFixturePlot(s, data),
+    };
+  }
+  if (['obj', 'gltf', 'dxf'].includes(ext)) return 'buildSet';
   if (ext === 'fseq') {
     if (!file.size || file.size > 512 * 1024 * 1024)
       throw Error('Choose a non-empty FSEQ file up to 512 MiB.');
@@ -162,6 +178,7 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
   if (ext === 'svg')
     return {
       title: 'SVG lighting plan',
+      positions: true,
       info: 'Compare editable fixture positions with this show.',
       warnings: [],
       compare: () => reviewSvgPlot(s, text()),

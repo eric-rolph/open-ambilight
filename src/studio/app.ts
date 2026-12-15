@@ -1470,7 +1470,7 @@ function exchangeMusic(show: Show, live=false): import('./outputPanel').TraceMus
   };
 }
 
-async function exchangeFiles(initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames') {
+async function exchangeFiles(initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames' | 'design') {
   const check = () => {
     notLive();
     if (run || auditionPlan || stack || chase || msc || director || calls.recording || playbacks.rehearsing || audio.loading)
@@ -5069,7 +5069,7 @@ if (example || audio.recordingHash) {
 if (options.get('panel') === 'exchange' && !autoBenchmark) {
   audio.pause();
   render();
-  safe(() => options.get('video') === 'plan' ? exchangeFiles('video') : options.get('view') === 'fixtures' ? exchangeFiles('bodies') : options.get('view') === 'timing' ? exchangeFiles('timing') : options.get('view') === 'levels' ? exchangeFiles('levels') : options.get('view') === 'frames' ? exchangeFiles('frames') : act('exchange'));
+  safe(() => options.get('video') === 'plan' ? exchangeFiles('video') : options.get('view') === 'fixtures' ? exchangeFiles('bodies') : options.get('view') === 'timing' ? exchangeFiles('timing') : options.get('view') === 'levels' ? exchangeFiles('levels') : options.get('view') === 'frames' ? exchangeFiles('frames') : options.get('view') === 'design' ? exchangeFiles('design') : act('exchange'));
 } else if (options.get('panel') === 'signals' && !autoBenchmark) {
   audio.pause();
   render();

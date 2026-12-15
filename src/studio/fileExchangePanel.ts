@@ -16,6 +16,8 @@ import {
   type Changes,
 } from './fileExchange';
 import { plotProfiles, exportPortablePlot } from './portablePlot';
+import { exportFixturePlot } from './fixturePlot3d';
+import { positionReview } from './positionReview';
 import { exportSvgPlot } from './svgPlot';
 import { saveUsitt } from './usittExchange';
 import { inspectBodies, type PoseDesk } from './bodyInspector';
@@ -50,7 +52,7 @@ export function openFileExchange(
   s: Show,
   apply: (next: Show, whole?: 'reference' | 'stack', holdCue?: number) => void,
   next: OpenNext,
-  initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames',
+  initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames' | 'design',
   desk?: Omit<PoseDesk, 'show'> & {
     unlink: () => void;
     music?: import('./outputPanel').TraceMusic;
@@ -308,6 +310,12 @@ export function openFileExchange(
     } else if (tab === 2) {
       body.innerHTML =
         group(
+          '3D fixture plot · GLB',
+          'Move individual mounts in Blender. Keep Custom Properties on export to bring back XYZ by fixture. ' +
+            guide('fixture-plot-3d', 'Blender guide'),
+          choice('mounts-open', 'Upload', 'Review GLB') + choice('mounts', 'Download', 'Save 3D plot'),
+        ) +
+        group(
           'Editable lighting plan · SVG',
           'Move complete fixture groups in a vector editor. Bring back X and depth by ID. ' +
             guide('svg-plot', 'Editing rules'),
@@ -346,6 +354,8 @@ export function openFileExchange(
       on('avc', () => pick('.avc'));
       on('vj-demo', openPlanner);
       on('vj-csv', () => pick('.csv'));
+      on('mounts-open', () => pick('.glb', true));
+      on('mounts', () => save(s.name + ' · Fixture plot.glb', exportFixturePlot(s), 'model/gltf-binary'));
       on('svg-open', () => pick('.svg'));
       on('svg', () => save(s.name + '.svg', exportSvgPlot(s), 'image/svg+xml'));
       if (s.set?.length) {
@@ -485,8 +495,9 @@ export function openFileExchange(
       return;
     }
     const index = r.requireMatch ? 0 : (r.tracks?.findIndex((t) => t.count === s.cues.length) ?? -1);
-    const tab =
-      r.timing && !r.paired && ext !== 'xml'
+    const tab = r.positions
+      ? 2
+      : r.timing && !r.paired && ext !== 'xml'
         ? 3
         : r.timing ||
             r.requireMatch ||
@@ -497,7 +508,7 @@ export function openFileExchange(
             ext === 'qxw'
           ? 1
           : 0;
-    if (r.timing || r.domains || r.requireMatch) selectTab(tab);
+    if (r.positions || r.timing || r.domains || r.requireMatch) selectTab(tab);
     const sections = r.domains;
     const modes = sections
       ? `<div class="fe-domain" role="group" aria-label="Eos data">${sections.map((v, i) => `<button class="box" type="button" id="fe-domain-${i}" aria-pressed="${i === domain}">${v.name}</button>`).join('')}</div>`
@@ -564,6 +575,18 @@ export function openFileExchange(
         }
       if (r.copy && r.requireMatch) get<HTMLButtonElement>('copy').disabled = !comparison;
       const ok = get<HTMLButtonElement>('apply');
+      if (r.positions && comparison) {
+        positionReview(get('diff'), s, comparison, ok, {
+          apply: (next) => {
+            apply(next);
+            dialog.close();
+          },
+          send: desk?.send,
+          notify,
+          save: (next) => save(s.name + ' · Proposed.zip', productionZip(next), 'application/zip'),
+        });
+        return;
+      }
       if (r.timing) {
         const proposed = get<HTMLButtonElement>('proposed'),
           assistant = get<HTMLButtonElement>('assistant');
@@ -709,12 +732,12 @@ export function openFileExchange(
       }
     }
   }
-  function acceptFiles(files: File[]) {
-    if (files.length === 1) void read(files[0]);
+  function acceptFiles(files: File[], plot = false) {
+    if (files.length === 1) void read(files[0], false, plot);
     else if (files.length === 2 && files.every((f) => extension(f.name) === 'xml')) void pair(files);
     else if (files.length) notify('Choose one file or a grandMA3 sequence and timecode XML pair.', true);
   }
-  async function read(f: File, practiceFile = false) {
+  async function read(f: File, practiceFile = false, plot = false) {
     const number = advance();
     selectTab(-1);
     notify();
@@ -722,6 +745,10 @@ export function openFileExchange(
     try {
       const r = await inspectExchange(s, f);
       if (!active() || number !== generation) return;
+      if (plot && (extension(f.name) !== 'glb' || typeof r === 'string' || !r.positions))
+        throw Error(
+          'Choose a Studio fixture GLB. Keep the stage reference and enable Custom Properties when exporting in Blender.',
+        );
       if (typeof r !== 'string') return present(r, f, practiceFile);
       if (r === 'csv') {
         const fixtures = importCsv(await f.text());
@@ -743,17 +770,20 @@ export function openFileExchange(
     } catch (e) {
       if (!active() || number !== generation) return;
       body.innerHTML = `<div class="fe-review">${back()}<strong>${esc(f.name)}</strong><p class="fe-error" role="alert">${esc(message(e))}</p></div>`;
-      on('back', () => render(0));
+      on('back', () => render(plot ? 2 : 0));
     }
   }
-  const pick = (accept = fileTypes) => {
+  let requirePlot = false;
+  const pick = (accept = fileTypes, plot = false) => {
+    requirePlot = plot;
     file.accept = accept;
     file.click();
   };
   file.onchange = () => {
     const files = Array.from(file.files ?? []);
     file.value = '';
-    acceptFiles(files);
+    acceptFiles(files, requirePlot);
+    requirePlot = false;
   };
   on('pick', () => pick());
   on('zip', () => save(s.name + '.production.zip', productionZip(s), 'application/zip'));
@@ -771,7 +801,8 @@ export function openFileExchange(
     root.classList.remove('fe-drag');
     acceptFiles(Array.from(e.dataTransfer?.files ?? []));
   };
-  if (initial === 'bodies') {
+  if (initial === 'design') render(2);
+  else if (initial === 'bodies') {
     render(0);
     get('inspect').click();
   } else if (initial === 'video') openPlanner();
