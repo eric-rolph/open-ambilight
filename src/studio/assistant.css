@@ -783,11 +783,16 @@ body.sa-open
   height: 36px;
   position: relative;
   overflow: hidden;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #626779 #191b22;
   gap: 0;
   border-radius: 5px;
 }
 #sa-ribbon button {
-  flex: 1 1 0;
+  position: relative;
+  flex: 1 0 24px;
+  height: 100%;
   border-radius: 0;
   min-width: 0;
   padding: 0;
@@ -795,6 +800,8 @@ body.sa-open
   opacity: 0.55;
   box-shadow: inset -1px 0 #15151a;
 }
+#sa-ribbon button:nth-child(n+100) { flex-basis: 32px }
+#sa-ribbon button:focus-visible { outline-offset: -2px }
 #sa-ribbon button[aria-pressed='true'],
 #sa-ribbon button:hover {
   opacity: 1;

@@ -136,6 +136,13 @@ def rehearse(browser, mode):
         assert cue["pixels"]["pattern"] == "orbit" and cue["pixels"]["speed"] == -200
         q("#undo").click()
         assert not page.evaluate("k=>JSON.parse(localStorage[k]).cues[6].pixels", key)
+        page.keyboard.press("Control+k")
+        for index in [5, 21, 22, 31]:
+            target = q(f'#sa-ribbon [data-jump="{index}"]')
+            assert target.bounding_box()["width"] >= 24
+            target.click()
+            expect(target.locator("i")).to_have_count(1)
+            expect(q("#sa-cue")).to_have_value(str(index))
         assert not calls
         print("Festival passed with linked draft, independent color, direction, compare, apply and show undo.")
     assert not errors, errors

@@ -373,9 +373,16 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     applyBtn.innerHTML = mustPreview ? icon('Eye') + 'View proposal' :
       icon('Check') + (isDirector ? 'Apply &amp; keep' : 'Apply changes');
     pick.value = String(i);
-    $('ribbon')
-      .querySelectorAll('button')
-      .forEach((el, j) => el.setAttribute('aria-pressed', String(i === j)));
+    const ribbon = $('ribbon');
+    const buttons = ribbon.querySelectorAll('button');
+    buttons.forEach((el, j) => el.setAttribute('aria-pressed', String(i === j)));
+    // Give short hits a real click target. Track progress inside the active
+    // cue since the expanded buttons no longer scale linearly with time.
+    const hit = buttons[i];
+    hit.appendChild(ribbon.querySelector('i')!);
+    if (hit.offsetLeft < ribbon.scrollLeft) ribbon.scrollLeft = hit.offsetLeft;
+    else if (hit.offsetLeft + hit.offsetWidth > ribbon.scrollLeft + ribbon.clientWidth)
+      ribbon.scrollLeft = hit.offsetLeft + hit.offsetWidth - ribbon.clientWidth;
   }
   function display(after: boolean, index?: number) {
     proposed = !!plan && after;
@@ -1261,7 +1268,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       scrub.setAttribute('aria-valuetext', clock(at, true));
       $('time').textContent = clock(at, true);
       const needle = $('ribbon').querySelector('i')!;
-      needle.style.left = (at / visible.duration) * 100 + '%';
+      needle.style.left = Number(scrub.value) * 100 + '%';
     }
     return {
       show: visible,
