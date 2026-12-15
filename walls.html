@@ -15,8 +15,8 @@
       <button id="music" title="Analyze local music and start a new score" aria-label="Load music"><i data-icon="Music"></i><span>Load music</span></button>
       <input type="file" id="audioFile" accept="audio/*" hidden />
       <button id="nightfall" hidden>Nightfall</button>
-      <button id="open" title="Open a wall score" aria-label="Open score"><i data-icon="FolderOpen"></i><span>Open</span></button>
-      <input type="file" id="score" accept=".json,.edl" hidden />
+      <button id="open" title="Open a wall score, OTIO timeline or CMX EDL" aria-label="Open score"><i data-icon="FolderOpen"></i><span>Open</span></button>
+      <input type="file" id="score" accept=".json,.edl,.otio" hidden />
       <button id="save" class="solid" title="Save a JSON score without media" aria-label="Save score"><i data-icon="Download"></i><span>Save score</span></button>
       <a class="link" href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/wall-studio.md" target="_blank" rel="noopener" aria-label="Research and plan" title="Research and plan"><i data-icon="BookOpen"></i></a>
     </header>
@@ -107,9 +107,14 @@
           <div id="compare" hidden class="switch"><button id="oldVersion" aria-pressed="false">A · Previous</button><button id="newVersion" aria-pressed="true">B · Draft</button></div>
           <p id="draftHint">Pins protect your edits and guide similar cues.</p>
           <div class="bar"><h2>Decision list</h2><span class="quiet" id="cueTotal"></span><div class="spacer"></div>
-            <button id="edl" title="Export cuts at 30 fps non-drop"><i data-icon="Download"></i>EDL</button>
+            <a id="timelineHelp" href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/wall-interchange.md" target="_blank" rel="noopener">File guide ↗</a>
           </div>
           <div id="decisions" aria-label="Video cues"></div>
+          <div class="bar" id="timelineExport">
+            <select id="timelineRate" aria-label="Export frame rate"></select>
+            <button id="otio" title="Export an OpenTimelineIO timeline with Wall Studio metadata"><i data-icon="Download"></i>OTIO</button>
+            <button id="edl" title="Export frame-rounded CMX 3600 cuts only"><i data-icon="Download"></i>EDL</button>
+          </div>
           <div class="bar editTop">
             <h2 id="cueName"></h2><button id="rename" aria-label="Rename cue" title="Rename cue"><i data-icon="Pencil"></i></button><div class="spacer"></div>
             <button id="pin" aria-pressed="false"><i data-icon="Pin"></i><span>Pin</span></button>
@@ -133,7 +138,7 @@
             <input id="studyFile" type="file" accept=".json" hidden />
             <p>Optional analysis from the Studio music tool for this exact audio file. Redraft to use the new evidence.</p>
           </div>
-          <p>Change colors and motion in Looks. Switch to 3D stage to see lasers. Save score keeps the full edit. EDL saves cuts only.</p>
+          <p>Save score keeps the full edit. OTIO carries cuts and wall metadata. EDL rounds cuts to frames and drops effects. Media stays local.</p>
         </div>
         <div class="group" id="looksPanel" hidden>
           <div class="bar"><h2 id="heading">01 · Dusk</h2><div class="spacer"></div><button id="reset" title="Restore this scene"><i data-icon="RotateCcw"></i>Reset</button></div>
@@ -195,6 +200,16 @@
         </div>
       </aside>
     </main>
+    <dialog id="timelineReview" aria-labelledby="reviewHeading">
+      <h2 id="reviewHeading">Review video timeline</h2>
+      <p id="reviewName"></p>
+      <label id="reviewRateLabel">EDL frame rate<select id="reviewRate"></select></label>
+      <div id="reviewStats" role="status"></div>
+      <div id="reviewSlots"></div>
+      <p id="reviewLoss"></p>
+      <p id="reviewDeck"></p>
+      <div class="bar"><button class="solid" id="reviewCancel" autofocus>Cancel</button><button class="primary" id="reviewApply">Replace wall score</button></div>
+    </dialog>
     <script type="module" src="./src/walls/app.ts"></script>
     <script type="module" src="./src/pagesAnalytics.ts"></script>
   </body>

@@ -48,6 +48,8 @@ import { analyze, analysisAt, venue, demo } from './music';
 import { maxStudyBytes, readStudy, withStudy } from '../studio/stemStudy';
 import { draft, explain, recut, type Pace, type Track, type Brief } from './director';
 import { insert, retime, endOf, saveList, cmx } from './edl';
+import { maxTimeline, writeTimeline } from './interchange';
+import { rateControls, reviewTimeline } from './timelineReview';
 import { laserPatterns } from '../studio/fx';
 import { flashNames } from '../studio/flashScore';
 
@@ -905,7 +907,15 @@ function run(gl: WebGL2RenderingContext) {
     setTimeout(() => URL.revokeObjectURL(a.href), 3000);
   }
   el('save').onclick = () => download(saveList({ ...score, events: timeline() }, music.hash), 'walls.json');
-  el('edl').onclick = () => attempt(() => download(cmx(score.scenes, length), 'edl'));
+  const exportRate = rateControls();
+  el('otio').onclick = () => attempt(() => {
+    download(writeTimeline({ ...score, events: timeline() }, music.hash, length, exportRate()), 'otio');
+    message('OTIO saved with wall metadata and offline references. Keep the metadata when editing.');
+  });
+  el('edl').onclick = () => attempt(() => {
+    download(cmx(score.scenes, length, exportRate()), 'edl');
+    message('CMX cuts saved. For effects and subframe timing, export OTIO.');
+  });
   el('open').onclick = () => input('score').click();
   input('score').onchange = async () => {
     const file = input('score').files?.[0];
@@ -913,10 +923,23 @@ function run(gl: WebGL2RenderingContext) {
     if (!file) return;
     try {
       const list = file.name.toLowerCase().endsWith('.edl');
+      const external = list || /\.otio$/i.test(file.name);
       const target = session;
-      const next = await openEdit(file, music.hash, length);
-      if (target !== session) return;
+      let next: Score | undefined;
+      if (external) {
+        if (file.size > maxTimeline) throw Error('Choose a video timeline up to 4 MiB.');
+        const text = await file.text();
+        if (target !== session) return;
+        // A freshly exported logical 30 fps list needs no rate or media mapping.
+        if (list && !deck.items().length && /^\* OA RATE 30\s*$/m.test(text)) {
+          try { next = await openEdit(file, music.hash, length); } catch { /* review other reels */ }
+        }
+        if (!next && target === session)
+          next = await reviewTimeline(file.name, text, music.hash, length, deck.items().length, exportRate());
+      } else next = await openEdit(file, music.hash, length);
+      if (target !== session || !next) return;
       song.pause();
+      if (external) enable(false);
       deck.clear();
       session.change(song.currentTime, () => {
         session.score = score = next;
@@ -931,10 +954,10 @@ function run(gl: WebGL2RenderingContext) {
       );
     } catch (e) {
       message(
-        e instanceof Error && /matching|continuous|1 MB/.test(e.message)
+        e instanceof Error && /matching|continuous|1 MB|4 MiB/.test(e.message)
           ? e.message
           : music === demo
-            ? 'Choose a Nightfall wall score or compatible .edl.'
+            ? 'Choose a Nightfall wall score, .otio timeline or compatible .edl.'
             : 'Choose a valid score for this song.',
       );
     }

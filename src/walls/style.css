@@ -244,7 +244,21 @@ aside { container-type:inline-size }
 #mediaOption { margin-top:12px; font-size:12px }
 #mediaOption input { margin:0 }
 #draftHint { margin-top:5px; font-size:11px }
-#edl { color:var(--mint); padding-inline:3px }
+#timelineExport { border-bottom:1px solid var(--line); justify-content:space-between }
+#timelineExport button,#timelineHelp { color:var(--mint); padding-inline:3px; font-size:12px }
+#timelineExport button svg { width:14px }
+#timelineRate { font-size:12px; min-width:0 }
+#timelineReview { padding:22px; width:min(410px,94vw); border:1px solid #474955; border-radius:12px;
+  background:var(--panel); color:inherit; line-height:1.55; overflow-wrap:anywhere }
+#timelineReview::backdrop { background:#06060dc4 }
+#timelineReview h2 { font-size:17px; margin-bottom:3px }
+#timelineReview p { font-size:13px; color:var(--sub); margin:0 0 12px }
+#reviewRateLabel { justify-content:space-between }
+#reviewStats { margin:14px 0; color:var(--mint); font-weight:600; font-variant-numeric:tabular-nums }
+#reviewStats.error,#timelineReview #reviewDeck { color:var(--accent) }
+#reviewSlots { display:grid; gap:2px; margin-bottom:12px }
+#reviewSlots:empty { display:none }
+#reviewSlots div { background:#15161a; border-radius:4px; padding:4px 9px }
 #decisions { background:#17181e; overflow:auto; scrollbar-width:thin; max-height:clamp(148px,24vh,280px);
   position:relative; border-radius:6px; border:1px solid var(--line); scrollbar-color:#565968 transparent }
 #decisions button { display:grid; grid-template-columns:5px 48px minmax(0,1fr) auto 10px; text-align:left;

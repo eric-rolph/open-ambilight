@@ -1,3 +1,4 @@
+import { fps, formatCode, framesPerDay, parseCode, type Rate } from '../studio/timecode';
 import { laserPatterns } from '../studio/fx';
 import { flashNames, type Flash } from '../studio/flashScore';
 import { recordingHash } from '../studio/nightfallRecording';
@@ -171,89 +172,125 @@ export function loadList(input: unknown, music: string, duration: number): Score
   };
 }
 
-// One continuous V track, cuts only, 30 fps non-drop. Reels are logical
-// references, never a network address or a private file path.
-export function timecode(t: number) {
-  const f = Math.round(t * 30);
-  return [Math.floor(f / 108000), Math.floor(f / 1800) % 60, Math.floor(f / 30) % 60, f % 30]
-    .map((x) => String(x).padStart(2, '0'))
-    .join(':');
+// One continuous V track. A logical reel identifies a generator or media slot.
+export function reel(c: Scene) {
+  return c.slot ? 'SLOT000' + c.slot : 'LOOK' + String(c.look + 1).padStart(4, '0');
 }
-export function cmx(cuts: Scene[], duration: number) {
-  const rows = ['TITLE: OPEN AMBILIGHT', 'FCM: NON-DROP FRAME', ''];
+export function cmx(cuts: Scene[], duration: number, rate: Rate = '30') {
+  const hz = fps(rate);
+  const rows = ['TITLE: OPEN AMBILIGHT', 'FCM: ' + (rate === '29.97df' ? 'DROP' : 'NON-DROP') + ' FRAME', ''];
   for (const [i, c] of cuts.entries()) {
-    const reel = c.slot ? 'SLOT000' + c.slot : 'LOOK' + String(c.look + 1).padStart(4, '0');
-    const out = endOf(cuts, i, duration),
-      start = Math.round((c.inPoint ?? 0) * 30);
-    const span = Math.round(out * 30) - Math.round(c.time * 30);
-    if (span < 1) throw Error('A cue is shorter than a frame. Move the final cut earlier.');
+    const start = Math.round((c.inPoint ?? 0) * hz),
+      time = Math.round(c.time * hz);
+    const out = Math.round(endOf(cuts, i, duration) * hz);
+    const span = out - time;
+    if (span < 1 || (i + 1 < cuts.length && span / hz < 0.09999))
+      throw Error('Frame rounding leaves a cut too short. Use OTIO to keep subframes.');
+    if (start < 0 || Math.max(start + span, out) >= framesPerDay(rate))
+      throw Error('CMX cannot wrap midnight. Use OTIO for longer material.');
     rows.push(
       [
         String(i + 1).padStart(3, '0'),
-        reel,
+        reel(c),
         'V',
         'C       ',
-        timecode(start / 30),
-        timecode((start + span) / 30),
-        timecode(c.time),
-        timecode(out),
+        ...[start, start + span, time, out].map((n) => formatCode(n, rate)),
       ].join('  '),
+      ...(i === 0 ? ['* OA RATE ' + rate] : []),
       '',
     );
   }
   return rows.join('\r\n');
 }
-export function readCmx(text: string, duration: number): Scene[] {
-  const bad = Error(
-    'Use a continuous 30 fps non-drop V cut list starting at zero with LOOK0001–LOOK0012 or SLOT0001–SLOT0006 reels.',
+export type Cut = { time: number; inPoint: number; reel: string; label?: string; key?: string };
+export function cmxRate(text: string) {
+  return (
+    text.match(/^\*\s+OA RATE\s+(\S+)\s*$/im)?.[1] ??
+    (/^FCM:\s*DROP FRAME\s*$/im.test(text) ? '29.97df' : undefined)
   );
-  const frame = (s: string) => {
-    if (!/^\d\d:[0-5]\d:[0-5]\d:[0-2]\d$/.test(s)) throw bad;
-    const [h, m, sec, f] = s.split(':').map(Number);
-    return ((h * 60 + m) * 60 + sec) * 30 + f;
-  };
-  const cuts: Scene[] = [],
-    presets = lookPresets();
-  let last = 0;
-  for (const line of text.split(/\r?\n/)) {
+}
+export function cmxCuts(text: string, duration: number, rate: Rate) {
+  const bad = Error(
+    'Use a continuous single V track with straight cuts, equal source and record spans and a matching frame rate.',
+  );
+  const hz = fps(rate);
+  const cuts: Cut[] = [];
+  const expected = cmxRate(text);
+  if (expected && expected !== rate) throw Error('Select the EDL rate of ' + expected.slice(0, 12) + ' fps.');
+  let last = 0,
+    origin = 0;
+  for (const line of text.split(/\r\n?|\n/)) {
     const row = line.trim();
-    if (!row || /^(TITLE:|\*)/.test(row) || row === 'FCM: NON-DROP FRAME') continue;
+    if (!row || /^TITLE:/i.test(row)) continue;
+    if (row.startsWith('*')) {
+      const name = row.match(/^\*\s*FROM CLIP NAME:\s*(.+)$/i)?.[1];
+      const file = row.match(/^\*\s*(?:FROM FILE|SOURCE FILE):\s*(.+)$/i)?.[1];
+      const prior = cuts.at(-1);
+      if (prior && name) prior.label = name;
+      if (prior && file) prior.key = file;
+      continue;
+    }
+    if (/^FCM:\s*(NON-DROP|DROP) FRAME$/i.test(row)) {
+      if (/NON-DROP/i.test(row) === (rate === '29.97df')) throw bad;
+      continue;
+    }
     const fields = row.split(/\s+/);
     if (
       fields.length !== 8 ||
-      !/^\d{1,3}$/.test(fields[0]) ||
+      !/^\d{1,6}$/.test(fields[0]) ||
       fields[2] !== 'V' ||
       fields[3] !== 'C' ||
-      !/^(LOOK[0-9]{4}|SLOT000[1-6])$/.test(fields[1]) ||
+      !/^[\w.-]{1,64}$/.test(fields[1]) ||
       cuts.length >= limit
     )
       throw bad;
-    const [src, srcOut, start, end] = fields.slice(4).map(frame);
+    const [src, srcOut, start, end] = fields
+      .slice(4)
+      .map((s) => parseCode(rate === '29.97df' ? s.replace(/:(\d\d)$/, ';$1') : s, rate));
+    if (!cuts.length) origin = last = start;
     if (
       start !== last ||
       end <= start ||
       srcOut - src !== end - start ||
-      src > 86400 * 30 ||
-      (cuts.length && start / 30 - cuts.at(-1)!.time < 0.09999) ||
-      start / 30 >= duration
+      src / hz > 86400 ||
+      (cuts.length && (start - origin) / hz - cuts.at(-1)!.time < 0.09999) ||
+      (start - origin) / hz >= duration
     )
       throw bad;
-    const n = Number(fields[1].slice(4)),
-      slot = fields[1].startsWith('SLOT') ? n : 0;
-    const preset = presets[slot ? 0 : n - 1];
-    if (!preset) throw bad;
-    cuts.push({
-      ...preset,
-      time: start / 30,
-      slot,
-      inPoint: src / 30,
-      pinned: true,
-      transition: 'cut',
-      flash: 0,
-      name: slot ? 'Source ' + slot : looks[n - 1],
-    });
+    cuts.push({ reel: fields[1], time: (start - origin) / hz, inPoint: src / hz });
     last = end;
   }
-  if (!cuts.length || last !== Math.round(duration * 30)) throw bad;
-  return cuts;
+  if (!cuts.length || last - origin !== Math.round(duration * hz))
+    throw Error('Choose the correct EDL rate. Cuts must span the entire song.');
+  return { cuts, origin: origin / hz };
+}
+export function logicalCut(cut: Cut): Scene | undefined {
+  if (!/^(LOOK[0-9]{4}|SLOT000[1-6])$/.test(cut.reel)) return;
+  const n = Number(cut.reel.slice(4)),
+    slot = cut.reel.startsWith('SLOT') ? n : 0;
+  const preset = (logicalPresets ??= lookPresets())[slot ? 0 : n - 1];
+  if (!preset) return;
+  return {
+    ...preset,
+    time: cut.time,
+    slot,
+    inPoint: cut.inPoint,
+    pinned: true,
+    transition: 'cut',
+    flash: 0,
+    name: slot ? 'Source ' + slot : looks[n - 1],
+  };
+}
+let logicalPresets: Scene[] | undefined;
+// The main stage preview accepts only unambiguous, zero-origin logical reels.
+export function readCmx(text: string, duration: number): Scene[] {
+  const { cuts, origin } = cmxCuts(text, duration, '30');
+  return cuts.map((cut) => {
+    const scene = logicalCut(cut);
+    if (origin || cut.key || !scene)
+      throw Error(
+        'Use a continuous 30 fps non-drop V cut list starting at zero with LOOK0001–LOOK0012 or SLOT0001–SLOT0006 reels.',
+      );
+    return scene;
+  });
 }
