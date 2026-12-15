@@ -1,5 +1,6 @@
 import type { Cue } from './model';
 import type { Mark } from './marks';
+import type { TrackingRow } from './tracking';
 import type { CuePart, Transition } from './transition';
 
 type Timings = NonNullable<Transition['individual']>;
@@ -52,8 +53,26 @@ function mapMarks(cue: Cue, targets: (id: string) => readonly string[], missing?
   else delete cue.marks;
 }
 
+// Never share protected moves between clones. Two incoming rows cannot own the
+// same destination, even if their current values happen to be identical.
+function mapTracking(cue: Cue, targets: (id: string) => readonly string[], missing?: (id: string) => void) {
+  if (!cue.tracking) return;
+  const assignments = new Map<string, TrackingRow>();
+  for (const [id, row] of Object.entries(cue.tracking)) {
+    const ids = targets(id);
+    if (!ids.length) missing?.(id);
+    for (const dest of ids) {
+      if (assignments.has(dest)) throw Error('Multiple tracking assignments target fixture ' + dest + '.');
+      assignments.set(dest, structuredClone(row));
+    }
+  }
+  if (assignments.size) cue.tracking = Object.fromEntries(assignments);
+  else delete cue.tracking;
+}
+
 /** Keep the captured patch IDs that survive a rig change. */
 export function trimFixtureTiming(cue: Cue, ids: ReadonlySet<string>): Cue {
+  mapTracking(cue, (id) => (ids.has(id) ? [id] : []));
   mapMarks(cue, (id) => (ids.has(id) ? [id] : []));
   mapParts(cue, (id) => (ids.has(id) ? [id] : []));
   const timings = cue.transition?.individual;
@@ -62,6 +81,11 @@ export function trimFixtureTiming(cue: Cue, ids: ReadonlySet<string>): Cue {
 }
 
 export function removeFixtureTiming(cue: Cue, id: string) {
+  if (cue.tracking && Object.hasOwn(cue.tracking, id)) {
+    cue.tracking = { ...cue.tracking };
+    delete cue.tracking[id];
+    if (!Object.keys(cue.tracking).length) delete cue.tracking;
+  }
   if (cue.marks && Object.hasOwn(cue.marks, id)) {
     cue.marks = { ...cue.marks };
     delete cue.marks[id];
@@ -77,6 +101,8 @@ export function removeFixtureTiming(cue: Cue, id: string) {
 }
 
 export function copyFixtureTiming(cue: Cue, from: string, to: string) {
+  if (cue.tracking && Object.hasOwn(cue.tracking, from) && !Object.hasOwn(cue.tracking, to))
+    cue.tracking = { ...cue.tracking, [to]: structuredClone(cue.tracking[from]) };
   if (cue.marks && Object.hasOwn(cue.marks, from) && !Object.hasOwn(cue.marks, to))
     cue.marks = { ...cue.marks, [to]: structuredClone(cue.marks[from]) };
   const parts = cue.transition?.parts;
@@ -95,7 +121,9 @@ export function remapFixtureTiming(
   missing?: (id: string) => void,
   missingPart?: (id: string, part: CuePart) => void,
   missingMark?: (id: string) => void,
+  missingTracking?: (id: string) => void,
 ) {
+  mapTracking(cue, targets, missingTracking);
   mapParts(cue, targets, missingPart);
   mapMarks(cue, targets, missingMark);
   const timings = cue.transition?.individual;

@@ -190,6 +190,7 @@ function cut(c: Cue) {
   c.fade = 0;
   c.notes = '';
   delete c.marks;
+  delete c.tracking; // Split cues inherit. A duplicate move would interrupt upstream edits.
   if (c.transition?.parts) {
     delete c.transition.parts;
     if (!Object.keys(c.transition).length) delete c.transition;

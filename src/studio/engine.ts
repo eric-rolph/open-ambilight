@@ -14,6 +14,7 @@ import { zoomRange } from './touring';
 import type { ExecutorFrame } from './executors';
 import { mixExecutor } from './executorMix';
 import { BalanceImage, neutralGrade, type CueBalance } from './balance';
+import { trackingAt, type TrackedLook } from './tracking';
 import { resolveChoreography, sampleChoreography } from './choreography';
 import { arcColors, arcLevel } from './arcLook';
 import { arcLayerColors } from './arcColor';
@@ -39,6 +40,7 @@ type PixelMaps = Maps & { local: Uint16Array };
 type Projection = PixelMaps & { runs?: ReturnType<typeof repeatedSamples> };
 type Clock = Pick<Playback, 'cue' | 'previous' | 'time' | 'cueAge'> & { previousAge?: number };
 type CompiledLook = { rows: RenderLayer[]; balance?: CueBalance; aperture?: Float32Array;
+  tracking?: ReadonlyMap<string, TrackedLook>;
   pixels?: Map<PixelTarget, { brush: PixelBrush; maps: Map<string, PixelMap> }> };
 type CompiledExecutor = {
   frame: ExecutorFrame;
@@ -478,6 +480,7 @@ class RecallMix {
   private write = new Map<string, MainLook>();
   private read = new Map<string, MainLook>();
   private token?: Recall;
+  private nativeMatrix = false;
   frozen = false;
 
   begin(token: Recall | undefined) {
@@ -489,6 +492,13 @@ class RecallMix {
 
   outgoing(id: string) {
     return this.frozen ? this.read.get(id) : undefined;
+  }
+
+  // An interrupted GO reads the last submitted main image. Keep that image's
+  // matrix pixels visible until the frozen endpoint has faded away.
+  matrix(current: boolean) {
+    this.nativeMatrix = current || (this.frozen && this.nativeMatrix);
+    return this.nativeMatrix;
   }
 
   capture(f: Fixture) {
@@ -656,7 +666,12 @@ export class ShowEngine {
         pixels.set(target, { brush: pixelBrush(cue, track, beat, audio), maps: this.surfaces.get(target)! });
       }
     }
-    return { rows, pixels, balance: arcBalance(show, cue, age, bpm, executor), aperture: arc && aperture(arc.width) };
+    return {
+      rows, pixels,
+      balance: arcBalance(show, cue, age, bpm, executor),
+      aperture: arc && aperture(arc.width),
+      tracking: executor ? undefined : trackingAt(show.cues, cue),
+    };
   }
 
   private markFrame(p: Playback, bpm: number, skipped?: number) {
@@ -756,7 +771,11 @@ export class ShowEngine {
     const outgoing = skipped ? { ...p, previous, previousAge: recall!.originAge + (p.cueAge ?? 0) } : p;
     const prev =
       fading && !this.recalls.frozen ? this.compile(outgoing, p.audio, bpm, show, true) : undefined;
-    this.frame.matrixImage = this.routedMatrix || hasMatrix(cue) || (fading && hasMatrix(previous));
+    const trackedMatrix = !!(layers.tracking || prev?.tracking) && show.fixtures.some(f =>
+      f.kind === 'matrix' && (layers.tracking?.has(f.id) || prev?.tracking?.has(f.id)));
+    this.frame.matrixImage = this.recalls.matrix(
+      this.routedMatrix || trackedMatrix || hasMatrix(cue) || !!(fading && hasMatrix(previous)),
+    );
     const transition = fading ? (cue.transition ?? (recall ? linearFade : undefined)) : undefined;
     const parts = transition && compilePartClocks(transition, mix, cue.fade);
     // A prepositioned path holds the incoming yoke at its arrival phase
@@ -782,7 +801,8 @@ export class ShowEngine {
     // take precedence over the mark on their respective fixture masks.
     const overlay = marks?.overlay(cue);
     const prevOverlay = marks && prev && previous && marks.overlay(previous);
-    const graded = layers.balance || prev?.balance || layers.aperture || prev?.aperture;
+    const graded = layers.balance || prev?.balance || layers.aperture || prev?.aperture ||
+      layers.tracking || prev?.tracking;
     // Reuse room for the largest fixture, regardless of bus count or rig size.
     if ((buses || (transition && !recall)) && this.mixBuffer.length < this.temp.length)
       this.mixBuffer = new Float64Array(this.temp.length);
@@ -935,6 +955,7 @@ export class ShowEngine {
   }
   private paint(look: CompiledLook, f: Fixture, out: Uint8Array, maps: Projection, image?: BalanceImage) {
     const { rows: layers, balance, aperture } = look;
+    const tracked = look.tracking?.get(f.id);
     // A group override wins regardless of command or file order. Removing
     // it reveals the continuous parent image at the same beat and position.
     let track;
@@ -962,9 +983,15 @@ export class ShowEngine {
     }
     const crop = aperture && f.kind === 'strip' && f.ledCount > 1;
     if (!stacked) {
-      if (!bottom) return false;
+      if (!bottom) {
+        if (tracked?.level === undefined || !image) return false;
+        // An explicit level can light a fixture outside all layer masks.
+        out.fill(0, 0, f.ledCount * 3);
+        image.set(f, out, runs?.indices, undefined, tracked);
+        return true;
+      }
       if (image && !crop) {
-        image.set(f, bottom.overBlack, bottom.local ? maps.local : maps[bottom.field], balance);
+        image.set(f, bottom.overBlack, bottom.local ? maps.local : maps[bottom.field], balance, tracked);
         return true;
       }
       copyLayer(out, bottom, projected);
@@ -981,7 +1008,7 @@ export class ShowEngine {
         out[j + 2] = Math.round(out[j + 2] * gain);
       }
     }
-    if (image) image.set(f, out, runs?.indices, balance);
+    if (image) image.set(f, out, runs?.indices, balance, tracked);
     return true;
   }
 }

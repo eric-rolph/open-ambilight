@@ -7,6 +7,7 @@ import { validateFocusPath, type FocusPath } from './focusPath';
 import { validateChoreography, type Choreography } from './choreography';
 import { validateTransition, type Transition } from './transition';
 import { validateMarks, type Mark } from './marks';
+import { validateTracking, type TrackingRow } from './tracking';
 import { trimFixtureTiming } from './fixtureTimingRefs';
 import { validateExecutors, scaleTake, type Executor, type TakeEvent } from './executors';
 import { validateBalance, type CueBalance } from './balance';
@@ -215,6 +216,8 @@ export function triggerLabel(t?: CueTrigger) {
 }
 
 export interface Cue {
+  /** Sparse main-stack instructions, keyed by fixture ID. Absence inherits. */
+  tracking?: Record<string,TrackingRow>;
   /** Song-specific match across repeated phrases. Remains stable when notes change. */
   phraseFamily?: number;
   trigger?: CueTrigger;
@@ -402,6 +405,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     if (c.trigger !== undefined) validateTrigger(c.trigger);
     if (c.transition !== undefined) validateTransition(c.transition, fixtureIds);
     if (c.marks !== undefined) validateMarks(c.marks, fixtureIds);
+    if (c.tracking !== undefined) validateTracking(c.tracking, fixtureIds);
     if (c.balance !== undefined) validateBalance(c.balance);
     if (c.arc !== undefined) validateArc(c.arc);
     validatePixelTracks(c);

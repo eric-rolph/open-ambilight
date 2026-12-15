@@ -17,6 +17,7 @@ import { validateSet, type SetPiece } from './scenic';
 import { validateExecutors, maxPages, pageSize, maxTake, type Executor, type TakeEvent } from './executors';
 import { maxLibrary, validateLibrary, type LibraryEntry } from './library';
 import { balanceRows } from './bundleBalance';
+import { trackedSources } from './tracking';
 
 export const bundleFormat = 'open-ambilight/production/1';
 export const maxJson = 32 * 1024 * 1024;
@@ -102,6 +103,7 @@ export function references(
   for (const c of cues) {
     for (const id of Object.keys(c.focus)) used.add(id);
     for (const id of Object.keys(c.marks ?? {})) used.add(id);
+    for (const id of Object.keys(c.tracking ?? {})) used.add(id);
     for (const id of Object.keys(c.transition?.individual ?? {})) used.add(id);
     for (const part of c.transition?.parts ?? []) for (const id of part.fixtures) used.add(id);
     for (const layer of c.layers) for (const id of layer.mask ?? []) used.add(id);
@@ -197,6 +199,12 @@ function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBund
       const origin = cues[first - 1].time;
       const span = (cues[last]?.time ?? duration) - origin;
       const selected = cues.slice(first - 1, last).map((c) => ({ ...c, time: c.time - origin }));
+      // The source of an inherited value can be outside this export. Capture
+      // the state at entry once, leaving every subsequent cue sparse.
+      if (first > 1) {
+        const entry = trackedSources(cues, first - 1);
+        if (entry.size) selected[0].tracking = structuredClone(Object.fromEntries(entry));
+      }
       return {
         ...base,
         kind,
@@ -254,7 +262,7 @@ function checkRefs(refs: FixtureRef[], power = false) {
 
 const rigFields = 'profiles fixtures venue scenic set';
 function unpackRig(data: Rig): Fixture[] {
-  fields(data.venue, 'width height depth backdrop');
+  fields(data.venue, 'width height depth backdrop mvrFloorMm');
   if (typeof data.scenic !== 'boolean') throw Error('Missing stage visibility.');
   list(data.fixtures, 8192);
   list(data.profiles, data.fixtures.length);
@@ -268,7 +276,7 @@ function unpackRig(data: Rig): Fixture[] {
   const fixtures = data.fixtures.map((f) => {
     fields(
       f,
-      'id name kind group ledCount x y width height rotation outputTarget dmxUniverse dmxChannel enabled optic zoom iris frost framing focusDistance gobo depth watts circuit cable focus profile pan tilt panRate tiltRate settleSeconds profileIndex mvr',
+      'id name kind group ledCount x y width height rotation outputTarget dmxUniverse dmxChannel enabled optic zoom iris frost framing focusDistance gobo depth watts circuit cable focus profile pan tilt panRate tiltRate settleSeconds profileIndex mvr pixelFeed',
     );
     const { profileIndex, ...rest } = f;
     if (profileIndex === undefined) return rest;
@@ -313,7 +321,10 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
   list(cues, 512);
   if (!cues.length) throw Error('Include at least one cue in each stack.');
   for (const c of cues) {
-    fields(c, 'id name time fade notes layers focus trigger transition marks balance phraseFamily arc live');
+    fields(
+      c,
+      'id name time fade notes layers focus trigger transition marks tracking balance phraseFamily arc live pixels pixelTracks',
+    );
     list(c.layers, 24);
     if (!c.focus || typeof c.focus !== 'object' || Array.isArray(c.focus))
       throw Error('Check recorded focus.');
@@ -413,7 +424,7 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
       break;
     case 'set':
       fields(b, common + 'refs venue set');
-      fields(b.venue, 'width height depth backdrop');
+      fields(b.venue, 'width height depth backdrop mvrFloorMm');
       validateRig([], b.venue);
       checkSet(b.set, b.venue, checkRefs(b.refs));
       break;
@@ -597,6 +608,8 @@ export function bundleSummary(b: ProductionBundle): string {
     if (b.kind !== 'playbacks') {
       const marks = b.cues.reduce((n, cue) => n + Object.keys(cue.marks ?? {}).length, 0);
       if (marks) stats += ' · ' + marks + (marks === 1 ? ' mark' : ' marks');
+      const tracks = b.cues.reduce((n, cue) => n + Object.keys(cue.tracking ?? {}).length, 0);
+      if (tracks) stats += ' · ' + tracks + (tracks === 1 ? ' tracking row' : ' tracking rows');
     }
     if (b.library?.length) stats += ' · ' + paletteCount(b.library.length);
     const count = Array.from(balanceRows(b)).length;

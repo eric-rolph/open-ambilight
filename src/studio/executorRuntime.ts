@@ -86,7 +86,17 @@ export function auditionExecutor(x: Executor, bpm: number, t: number, which?: nu
 /** Keep playback pixels entirely on the executor fader, including looks
  * with their own palette that can light up without any supporting layers. */
 export function isolatedBackground(cue: Cue): Cue {
-  return { ...cue, layers: [], focus: {}, pixels: undefined, pixelTracks: undefined };
+  // Empty IDs are invalid in a stored stack, so the synthetic background can
+  // never inherit a tracked main-cue value by identity.
+  return {
+    ...cue,
+    id: '',
+    layers: [],
+    focus: {},
+    pixels: undefined,
+    pixelTracks: undefined,
+    tracking: undefined,
+  };
 }
 
 /** Inspect one step over an empty stage. Multiply would absorb every color

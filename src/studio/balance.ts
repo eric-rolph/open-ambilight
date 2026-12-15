@@ -1,5 +1,6 @@
 import type { StageGroupRole } from '../types';
 import type { Fixture } from './model';
+import type { TrackedLook } from './tracking';
 
 export type BalanceZone =
   'all' | StageGroupRole | 'heads' | 'pixels' | 'moving' | 'spots' | 'matrix' | 'strip' | 'other';
@@ -92,19 +93,25 @@ export class BalanceImage {
   indices?: Uint16Array;
   private scratch = new Float64Array(0);
 
-  set(f: Fixture, pixels: Uint8Array, indices: Uint16Array | undefined, balance?: CueBalance) {
+  set(
+    f: Fixture,
+    pixels: Uint8Array,
+    indices: Uint16Array | undefined,
+    balance?: CueBalance,
+    track?: TrackedLook,
+  ) {
     this.bytes = pixels;
     this.indices = indices;
-    if (!balance) return;
+    if (!balance && !track) return;
     const kind = subtype(f);
-    const all = balance.all ?? neutralGrade;
-    const group = balance[f.group] ?? neutralGrade;
-    const family = (kind === 'moving' || kind === 'spots' ? balance.heads : balance.pixels) ?? neutralGrade;
-    const type = balance[kind] ?? neutralGrade;
+    const all = balance?.all ?? neutralGrade;
+    const group = balance?.[f.group] ?? neutralGrade;
+    const family = (kind === 'moving' || kind === 'spots' ? balance?.heads : balance?.pixels) ?? neutralGrade;
+    const type = balance?.[kind] ?? neutralGrade;
     const gain = all.gain * group.gain * family.gain * type.gain;
     const saturation = all.saturation * group.saturation * family.saturation * type.saturation;
     const hue = ((all.hue + group.hue + family.hue + type.hue) % 360) / 60;
-    if (gain === 1 && saturation === 1 && !hue) return;
+    if (!track && gain === 1 && saturation === 1 && !hue) return;
 
     // A single-layer video wall can reuse its 512-entry spatial lookup
     // table. For a small fixture, visit only the samples it actually uses.
@@ -122,6 +129,37 @@ export class BalanceImage {
       saturation,
       hue < 0 ? hue + 6 : hue,
     );
+    if (track) applyTracking(this.scratch, size, track);
+  }
+}
+
+// A stored dimmer owns the peak of each emitter. A stored color owns only
+// the ratios, so an unlit pixel stays dark under a color change. Operate on
+// this endpoint's private image, never the layer LUT shared by other fixtures.
+function applyTracking(rgb: Float64Array, size: number, track: TrackedLook) {
+  const level = track.level === undefined ? undefined : track.level * 255;
+  if (level === 0) return rgb.fill(0, 0, size);
+  if (track.color) {
+    const hex = Number.parseInt(track.color.slice(1), 16);
+    const red = hex >> 16, green = (hex >> 8) & 255, blue = hex & 255;
+    const max = Math.max(red, green, blue);
+    const r = red / max, g = green / max, b = blue / max;
+    for (let i = 0; i < size; i += 3) {
+      const peak = level ?? Math.max(rgb[i], rgb[i + 1], rgb[i + 2]);
+      rgb[i] = peak * r;
+      rgb[i + 1] = peak * g;
+      rgb[i + 2] = peak * b;
+    }
+  } else if (level !== undefined) {
+    for (let i = 0; i < size; i += 3) {
+      const peak = Math.max(rgb[i], rgb[i + 1], rgb[i + 2]);
+      if (!peak) rgb[i] = rgb[i + 1] = rgb[i + 2] = level;
+      else {
+        rgb[i] = level * (rgb[i] / peak);
+        rgb[i + 1] = level * (rgb[i + 1] / peak);
+        rgb[i + 2] = level * (rgb[i + 2] / peak);
+      }
+    }
   }
 }
 

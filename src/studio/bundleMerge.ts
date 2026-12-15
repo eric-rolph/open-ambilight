@@ -8,6 +8,7 @@ import { reviewBalance } from './bundleBalance';
 import { remapFixtureTiming } from './fixtureTimingRefs';
 import { cueDuration } from './transition';
 import { reviewMarks } from './markReports';
+import { trackedSources, type TrackingRow } from './tracking';
 
 export interface BundleOptions {
   mode?: 'append' | 'replace';
@@ -66,10 +67,12 @@ function matches(source: FixtureRef[], target: Fixture[], omit: boolean, warning
 function reviewTimingLinks(cues: Cue[], mapping: Map<string, string>, warnings: string[]) {
   let lost = 0;
   let marks = 0;
+  let tracking = 0;
   let empty = 0;
   let earlier = 0;
   for (const cue of cues) {
     for (const id of Object.keys(cue.marks ?? {})) if (!mapping.has(id)) marks++;
+    for (const id of Object.keys(cue.tracking ?? {})) if (!mapping.has(id)) tracking++;
     if (!cue.transition?.parts) continue;
     let end = cue.fade;
     for (const part of cue.transition.parts) {
@@ -84,6 +87,7 @@ function reviewTimingLinks(cues: Cue[], mapping: Map<string, string>, warnings: 
     if (end < cueDuration(cue)) earlier++;
   }
   if (marks) warnings.push('Removed marks for unmatched fixtures · ' + marks + '.');
+  if (tracking) warnings.push('Removed tracking rows for unmatched fixtures · ' + tracking + '.');
   if (lost)
     warnings.push(
       'Unmatched cue part assignments removed · ' +
@@ -116,6 +120,41 @@ function relinkSources(incoming: Cue[], added: Cue[], destination: Cue[], warnin
         conflicts +
         '. Kept these marks blocked. Choose a source or import the whole cue range.',
     );
+}
+
+// Keep a pasted stack self-contained. At each splice only fill attributes
+// that lack an explicit destination move, preserving local blocks and locks.
+function isolateTracking(existing: Cue[], added: Cue[], warnings: string[]) {
+  const start = added[0].time;
+  const after = existing.findIndex(c => c.time > start);
+  const before = after === -1 ? existing.length - 1 : after - 1;
+  const previous = trackedSources(existing, before);
+  const inserted = trackedSources(added, added.length - 1);
+  const release = { value: null, owner: 'operator', kind: 'restore' } as const;
+  function boundary(cue: Cue, from: Map<string, TrackingRow>, to: Map<string, TrackingRow>) {
+    const rows = new Map(Object.entries(cue.tracking ?? {}));
+    let changes = 0;
+    for (const id of new Set([...from.keys(), ...to.keys()])) {
+      const prior = from.get(id);
+      const next = to.get(id);
+      const row = { ...rows.get(id) };
+      if (!row.level && (prior?.level || next?.level)) {
+        row.level = { ...(next?.level ?? release), kind: 'restore' };
+        changes++;
+      }
+      if (!row.color && (prior?.color || next?.color)) {
+        row.color = { ...(next?.color ?? release), kind: 'restore' };
+        changes++;
+      }
+      rows.set(id, row);
+    }
+    if (changes) cue.tracking = Object.fromEntries(rows);
+    return changes;
+  }
+  const cleared = boundary(added[0], previous, new Map());
+  const restored = after < 0 ? 0 : boundary(existing[after], inserted, previous);
+  if (cleared || restored)
+    warnings.push('Tracking at cue boundaries · ' + cleared + ' releases on entry · ' + restored + ' restores on return.');
 }
 
 export function remapCue(
@@ -395,7 +434,10 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
           ...remapCue(c, mapping, append, palettes),
           time: c.time + offset,
         }));
-        if (append) relinkSources(b.cues, added, next.cues, warnings);
+        if (append) {
+          relinkSources(b.cues, added, next.cues, warnings);
+          isolateTracking(next.cues, added, warnings);
+        }
         next.cues = append ? [...next.cues, ...added].sort((a, b) => a.time - b.time) : added;
         reviewBalance({ cues: added }, next.fixtures, warnings);
       } else {

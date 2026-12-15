@@ -86,6 +86,8 @@ export function validateExecutors(s: DeskData): void {
     validateCueStack({ cues: x.steps, fixtures: s.fixtures, duration: 86400 });
     for (const cue of x.steps) {
       if (cue.marks !== undefined) throw Error('Marks belong to main cues only. Remove playback step marks.');
+      if (cue.tracking !== undefined)
+        throw Error('Tracking belongs to main cues only. Remove playback step tracking.');
       if (Object.keys(cue.focus).some((k) => !fixtures.has(k)))
         throw Error('Playback focus refers to a missing fixture.');
     }

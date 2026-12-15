@@ -97,6 +97,8 @@ function transferBudget(source: Show, destination: Show, links: TourLink[], sele
         fixture.get(id)! + copies.get(id)! * encoder.encode(JSON.stringify(mark)).length,
         'Marks',
       );
+    for (const [id, row] of Object.entries(cue.tracking ?? {}))
+      reserveTiming(fixture.get(id)! + copies.get(id)! * JSON.stringify(row).length, 'Cue tracking');
     for (const part of cue.transition?.parts ?? []) reserve(sizeOf(part.fixtures));
     for (const layer of cue.layers) {
       if (layer.mask !== undefined) reserve(sizeOf(layer.mask));
@@ -232,6 +234,7 @@ export function applyTour(
     individualDerived = findings(),
     partLost = findings(),
     markLost = findings(),
+    trackingLost = findings(),
     levelChanges = findings(),
     emptyGroups = findings(),
     partial = findings(),
@@ -296,6 +299,7 @@ export function applyTour(
       (id, part) =>
         partLost.add(label + ' · Part ' + part.number + ' ' + part.name + ' · ' + src.get(id)!.name),
       (id) => markLost.add(label + ' · ' + src.get(id)!.name),
+      (id) => trackingLost.add(label + ' · ' + src.get(id)!.name),
     );
     const windows = cue.transition?.groups;
     if (!windows) return;
@@ -518,6 +522,7 @@ export function applyTour(
   timingMembership.report(warnings, 'Review timing on changed group assignments');
   individualLost.report(warnings, 'Removed individual timing with no destination assignment');
   markLost.report(warnings, 'Removed marks with no destination assignment');
+  trackingLost.report(warnings, 'Removed tracking with no destination assignment');
   partLost.report(
     warnings,
     'Removed cue part members with no destination assignment. Empty parts are dropped. Check Follow timing',
