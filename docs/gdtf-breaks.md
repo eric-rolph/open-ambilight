@@ -2,11 +2,11 @@
 
 ### Check channel dependencies
 
-Studio checks [GDTF relations](https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md#relation) before activating an imported map. The supported virtual dimmer case has one linear virtual intensity multiplied into each of the three physical RGB channels on one geometry. Studio already scales those colors by intensity. It checks all three links so the intensity is applied once. An incomplete group, an unsupported link to a mapped channel or an unresolved mode dependency requires review. Declarations on inactive slots are useful for inspection. This check does not evaluate arbitrary graphs or reconstruct every manufacturer mode.
+Studio checks [GDTF relations](https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md#relation) before activating an imported map. The supported virtual dimmer case links one linear virtual intensity to every physical RGB or RGBW channel on the same geometry. Several independent groups can coexist with unlinked positioning channels. Studio applies intensity once to the color samples and checks that each group has exactly one Multiply link per component. An incomplete group, an unsupported link to a mapped channel or an unresolved mode dependency requires review. Declarations on inactive slots are useful for inspection. This check does not evaluate arbitrary graphs or reconstruct every manufacturer mode.
 
 ### Independent addresses
 
-A DMX break groups a fixture’s channels under a separate patch address. A fixture with two independent panels could have one break for each panel. The [GDTF specification](https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md) places the break on each DMX channel. An omitted break defaults to 1. A geometry reference can also supply a break using the special value `Overwrite`. That extra indirection requires its own mapping.
+A DMX break groups a fixture’s channels under a separate patch address. A fixture with two independent panels could have one break for each panel. The [GDTF specification](https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md) places the break on each DMX channel. An omitted break defaults to 1. A geometry reference can also supply a break using the special value `Overwrite`. Studio resolves referenced addresses before splitting the mode.
 
 ## Try a standalone import
 
@@ -21,14 +21,16 @@ Each draft has its own channel map and review state. Studio does not automatical
 
 The standalone reader supports up to 32 consecutive numbered breaks per mode, starting at 1, with up to 512 slots per break. These are Studio limits. Every break must pass profile validation independently, including a usable intensity or color channel. The reader checks the full mode before offering any break. Missing, overlapping, unsupported or dependent channels can exclude that mode while other valid modes remain available. The file has a 256-break expansion budget and a 16 MiB limit for expanded split declarations.
 
-Separate break drafts exclude geometry references, linked relations, mode-dependent switches and known specialist effect identifiers. Single-break profiles retain the existing one-level reference reader. A valid draft does not establish hardware compatibility. The [MVR reader](production-exchange.md#independent-dmx-breaks) accepts complete independent modes with a matching address for every break. It never substitutes the first part of a split mode.
+A reference must target a named top-level geometry. The reader accumulates offsets through nested references on a matching break. An omitted offset on a Break element defaults to 1. For example, a channel at slot 3 beneath offsets 4 and 8 lands at slot 13. When the source channel uses `Overwrite`, its innermost reference needs exactly one break and every enclosing reference must supply that same break number. Explicitly numbered channels use the corresponding entry. A missing, repeated or ambiguous mapping, cyclic reference or offset collision blocks the affected mode.
 
-Run `npm test -- gdtfBreaks fixtureImportGuards mvrReview mvrBreaks` to check draft numbering, independent fine offsets, 1,024 slots, rejected partial mappings, muted assignments and embedded profile matching.
+Separate break drafts exclude linked relations, mode-dependent switches and known specialist effect identifiers. A valid draft does not establish hardware compatibility. The [MVR reader](production-exchange.md#independent-dmx-breaks) accepts complete independent modes with a matching address for every break. It never substitutes the first part of a split mode.
+
+Run `npm test -- gdtfBreaks gdtfGeometry gdtfDependencies fixtureFunctions fixtureImportGuards mvrReview mvrBreaks` to check draft numbering, independent fine offsets, 1,024 slots, rejected partial mappings, muted assignments and embedded profile matching.
 
 ## Review motor direction and direct mixing
 
 Single-break GDTF import can preserve decreasing travel for independent 8-bit or 16-bit centered pan and tilt functions and for zoom endpoints between 2° and 60°. Read the degree endpoints in DMX order before enabling a fixture. Verify direction, allowed travel and the installed mode separately.
 
-One supported conditional RGBW layout has a virtual color wheel with an explicit open slot at zero. Its four 16-bit emitter functions operate at zero only. The reader checks the inactive alternatives, master and wheel declarations. Studio requires the wheel to stay Off at zero. Console preview suppresses this mix when the incoming wheel is nonzero. This does not provide general switched-channel support.
+One supported conditional RGBW layout has a virtual color wheel with an explicit open slot at zero. Its four emitter functions operate only at wheel value zero. Each can use an 8-bit slot or a 16-bit pair. The wheel and dimmer may reside on the head while the four emitters share a child beam. The reader checks the inactive alternatives, master and wheel declarations. Studio requires the wheel to stay Off at zero. Console preview suppresses this mix when the incoming wheel is nonzero. This does not provide general switched-channel support.
 
 The grandMA3 onPC 2.5.1 demo MVR loaded 119 muted fixtures and 54 scenic objects in a local software test. The browser matched all 119 fixture IDs on revision, applied a single 250 mm shift and restored the show with Undo. This is file interoperability only. The sample remains on the machine where it was installed.

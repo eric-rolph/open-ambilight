@@ -8,14 +8,14 @@ const virtual = (ch: Element) => ['', 'None'].includes(attr(ch, 'Offset'));
 const zero = (s: string) => /^0+(?:\/[1-4]s?)?$/.test(s || '0');
 const key = (ch: Element) =>
   attr(ch, 'Geometry') + '_' + (children(ch, 'LogicalChannel')[0]?.getAttribute('Attribute')?.trim() ?? '');
-const color = /^ColorAdd_[RGB]$/;
+const color = /^ColorAdd_[RGBW]$/;
 
 // https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md#relation
 // GDTF §Relation example: a virtual dimmer multiplies every physical RGB
 // emitter. Studio already sends premultiplied samples when no physical
 // dimmer exists. Require a complete, bijective mapping for each instance.
 function directRgb(channels: Element[], relations: Element[]) {
-  if (channels.length !== 4 || relations.length !== 3) return false;
+  if (channels.length < 4 || channels.length > 5 || relations.length !== channels.length - 1) return false;
   const geometry = attr(channels[0], 'Geometry');
   if (!geometry || geometry.includes('.')) return false;
   const master = geometry + '_Dimmer';
@@ -53,7 +53,7 @@ function directRgb(channels: Element[], relations: Element[]) {
       expected.set(attribute, path);
     }
   }
-  if (!dimmer || expected.size !== 3) return false;
+  if (!dimmer || !['ColorAdd_R', 'ColorAdd_G', 'ColorAdd_B'].every(k => expected.has(k))) return false;
   const unlinked = new Set(expected.values());
   return relations.every(
     (r) =>
@@ -64,13 +64,35 @@ function directRgb(channels: Element[], relations: Element[]) {
   );
 }
 
+// Keep independent position and optics channels alongside a virtual RGB(W)
+// group. Every intensity and additive declaration must belong to exactly one
+// group. A physical dimmer, incomplete link or cross-geometry follower cannot
+// use this shortcut. A repeated geometry uses the same complete group per copy.
+function virtualMixes(channels: Element[], relations: Element[]) {
+  const groups = new Map<string, { emitters: Element[]; links: Element[] }>();
+  for (const ch of channels) {
+    if (!children(ch, 'LogicalChannel').some(l =>
+      [l, ...children(l, 'ChannelFunction')].some(el => /^(?:Dimmer$|ColorAdd_|ColorRGB_|ColorSub_)/.test(attr(el,'Attribute')))))
+      continue;
+    const master = attr(ch, 'Geometry') + '_Dimmer';
+    if (!groups.has(master)) groups.set(master, { emitters: [], links: [] });
+    groups.get(master)!.emitters.push(ch);
+  }
+  for (const r of relations) {
+    const group = groups.get(attr(r, 'Master'));
+    if (!group) return false;
+    group.links.push(r);
+  }
+  return groups.size > 0 && [...groups.values()].every(({ emitters, links }) => directRgb(emitters, links));
+}
+
 export function checkDependencies(mode: Element, channels: Element[], mapped: Map<Element, ChannelRole>) {
   const relations = children(mode, 'Relations').flatMap((r) => children(r, 'Relation'));
   const active = new Set<string>();
   const physical = new Set(channels.filter((ch) => !virtual(ch)).map(key));
   for (const [node, role] of mapped) if (role !== 'off') active.add(key(node));
   const channel = (ref: string) => ref.split('.', 1)[0];
-  if (relations.length && !directRgb(channels, relations)) {
+  if (relations.length && !virtualMixes(channels, relations)) {
     for (const relation of relations) {
       const target = attr(relation, 'Follower') || attr(relation, 'Slave');
       // Existing optics with no mapped output are still useful for inspection.
@@ -87,7 +109,7 @@ export function checkDependencies(mode: Element, channels: Element[], mapped: Ma
           (attr(relation, 'Type') || 'without type') +
           ' · ' +
           (target || 'missing follower').slice(0, 120) +
-          '. Only a complete virtual dimmer Multiply group for RGB can drive mapped outputs.',
+          '. Only a complete virtual dimmer Multiply group for RGB or RGBW can drive mapped outputs.',
       );
     }
   }

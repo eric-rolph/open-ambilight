@@ -1,3 +1,4 @@
+import { functionReview, showInterval } from './fixtureFunctions';
 import { activeFit, estimatedFit, prismOptics } from './prismPreview';
 import { driveLabels } from './goboSlots';
 import { groups, profiles, type Fixture, type Show } from './model';
@@ -47,40 +48,41 @@ export function instructions(s: Show, i: number, query: string) {
     p = f.personality,
     data = p?.fidelity;
   const rows = data?.channels ?? [];
+  const review = data && functionReview(data);
   const q = query.toLowerCase().trim();
-  const html = rows
-    .filter((row) => !q || JSON.stringify(row).toLowerCase().includes(q))
-    .map((ch) => {
-      const roles = ch.offsets.map((o) => p?.channels[o - 1]).filter(Boolean);
-      return `<details><summary>${esc(ch.offsets.join('/') || 'Virtual')} · ${esc(ch.attribute)} <small>${esc(ch.instance || ch.geometry)} · ${esc(roles.map((c) => c!.role + (c!.cell ? ' cell ' + c!.cell : '')).join(' / ') || 'No mapping')}</small></summary>
- ${ch.functions
-   .map(
-     (
-       fn,
-     ) => `<div class="eq-function"><strong>${esc(fn.name || fn.attribute)}</strong> · DMX from ${esc(fn.dmxFrom)}
- <small>${esc(
-   [
-     fn.physicalFrom !== undefined || fn.physicalTo !== undefined
-       ? (fn.physicalFrom ?? '?') +
-         ' – ' +
-         (fn.physicalTo ?? '?') +
-         ' ' +
-         (fn.physicalUnit ?? ch.physicalUnit ?? '')
-       : '',
-     fn.wheel,
-     fn.emitter,
-     fn.filter,
-     fn.modeMaster
-       ? 'Conditional on ' + fn.modeMaster + ' ' + (fn.modeFrom ?? '') + ' – ' + (fn.modeTo ?? '')
-       : '',
-   ]
-     .filter(Boolean)
-     .join(' · '),
- )}</small>
- ${fn.sets.length ? `<small>${fn.sets.map((x) => esc(x.dmxFrom + ' ' + x.name)).join(' · ')}</small>` : ''}</div>`,
-   )
-   .join('')}</details>`;
+  const html = rows.map((ch) => {
+    const roles = ch.offsets.map(o=>p!.channels[o - 1]).filter(Boolean);
+    const names = roles.map(c=>c.role + (c.cell ? ' cell ' + c.cell : '')).join(' / ') || 'No mapping';
+    const width = ch.offsets.length;
+    const functions = ch.functions.map(fn=>{
+      const sets = fn.sets.map(set => {
+        const range = set.sub ? 'Subchannel' : showInterval(set,review!.sets.get(set),width);
+        const detent = review!.detent(fn,set);
+        return [range,set.name,detent,set.subPhysicalUnit].filter(Boolean).join(' · ');
+      });
+      const metadata = [
+        fn.name && fn.attribute !== fn.name ? fn.attribute : '',
+        fn.physicalFrom !== undefined || fn.physicalTo !== undefined
+          ? (fn.physicalFrom ?? 0) + ' – ' + (fn.physicalTo ?? 1) + ' ' + (fn.physicalUnit ?? ch.physicalUnit ?? '') : '',
+        fn.wheel,
+        fn.emitter,
+        fn.filter,
+        fn.defaultValue ? 'Default ' + fn.defaultValue : '',
+        fn.realFade !== undefined ? 'Full travel ' + fn.realFade + ' s' : '',
+        fn.realAcceleration !== undefined ? 'Acceleration ' + fn.realAcceleration + ' s' : '',
+        fn.modeMaster ? 'Conditional on ' + fn.modeMaster + ' ' + (fn.modeFrom || '0/1') + ' – ' + (fn.modeTo || '0/1') : '',
+        fn.dmxProfile ? 'Curve ' + fn.dmxProfile : '',
+      ].filter(Boolean).join(' · ');
+      const range = showInterval(fn,review!.functions.get(fn),width);
+      return { title: fn.name || fn.attribute,range,metadata,sets };
     });
+    if (q && !JSON.stringify([ch,names,functions]).toLowerCase().includes(q)) return '';
+    const title = [ch.instance, ch.geometry].filter(Boolean).join(' / ');
+    return `<details><summary>${esc(ch.offsets.join('/') || 'Virtual')} · ${esc(ch.attribute)} <small>${esc(title)} · ${esc(names)}</small></summary>
+    ${functions.map(fn=>`<div class="eq-function"><strong>${esc(fn.title)}</strong> · ${esc(fn.range)}
+      ${fn.metadata ? '<small>'+esc(fn.metadata)+'</small>' : ''}
+      ${fn.sets.map(label=>'<small>'+esc(label)+'</small>').join('')}</div>`).join('')}</details>`;
+  });
   if (data) return html.join('') || '<p>No matching declarations.</p>';
   const simple =
     f.profile === 'head'
@@ -145,7 +147,7 @@ export function unitDetail(s: Show, i: number, patch: Patch) {
  ${data.beams.length ? `<details><summary>Optical measurements</summary>${data.beams.map((b) => `<p>${esc([b.instance, b.name, b.beamType, b.beamAngle != null ? b.beamAngle + '° beam' : '', b.fieldAngle != null ? b.fieldAngle + '° field' : '', b.luminousFlux != null ? b.luminousFlux + ' lm' : '', b.colorTemperature != null ? b.colorTemperature + ' K' : ''].filter(Boolean).join(' · '))}</p>`).join('')}</details>` : ''}`
      : ''
  }
- <div class="eq-line"><h4>${data ? 'Channel functions' : 'Channel map'}</h4><input type="search" id="eq-filter" placeholder="Find an attribute" aria-label="Find an attribute"></div>
+ <div class="eq-line"><h4>${data ? 'Channel functions' : 'Channel map'}</h4><input type="search" id="eq-filter" placeholder="Attribute, slot or cell" aria-label="Find an attribute, slot or cell"></div>
  <small>${data ? 'Declarations include unmapped functions. Only the reviewed slot roles can reach output.' : p ? 'Fixed and off slots cannot be animated.' : 'Generic assignment' + (f.ledCount > 1 ? ' repeated per cell' : '') + '. No manufacturer declaration.'}</small><div id="eq-channels"></div>`;
 }
 export function lensView(f: Fixture) {

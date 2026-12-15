@@ -11,8 +11,14 @@ const simple = (fn: Element) => !['DMXProfile', 'Filter', 'ColorSpace', 'Gamut']
 const unit = (fn: Element) =>
   /^0(?:\.0+)?$/.test(attr(fn, 'PhysicalFrom')) && /^1(?:\.0+)?$/.test(attr(fn, 'PhysicalTo'));
 
+// Insist on one independent byte or an explicit coarse/fine pair.
+function width(ch: Element) {
+  const offsets = attr(ch, 'Offset');
+  return /^\d+$/.test(offsets) ? 1 : /^\d+,\d+$/.test(offsets) ? 2 : 0;
+}
+
 /** Resolve only a virtual color wheel parked at its explicitly open zero slot.
- * All four 16-bit additive channels must have an exhaustive, disjoint pair
+ * All four 8- or 16-bit additive channels must have an exhaustive, disjoint pair
  * of functions. Never infer the default from the name of a fixture or mode. */
 export function additiveAtZero(fixture: Element, mode: Element, channels: Element[]) {
   if (children(mode, 'Relations').some((r) => r.children.length)) return;
@@ -27,11 +33,14 @@ export function additiveAtZero(fixture: Element, mode: Element, channels: Elemen
     }
   }
   if (candidates.size !== 6) return;
+  // The wheel may be on a head while the emitters share its child beam.
+  // Each active and inactive function below must name this exact wheel.
+  const emitterGeometry = attr(candidates.get('ColorAdd_R')!, 'Geometry');
+  if (['G','B','W'].some(color => attr(candidates.get('ColorAdd_' + color)!, 'Geometry') !== emitterGeometry)) return;
   const dimmer = candidates.get('Dimmer')!;
   const intensity = only(only(dimmer, 'LogicalChannel')!, 'ChannelFunction');
   if (!intensity || attr(intensity, 'Attribute') !== 'Dimmer' || !simple(intensity) || !unit(intensity) ||
-      attr(intensity, 'ModeMaster') || attr(intensity, 'DMXFrom') !== '0/2' ||
-      !/^\d+,\d+$/.test(attr(dimmer, 'Offset'))) return;
+      attr(intensity, 'ModeMaster') || !width(dimmer) || attr(intensity, 'DMXFrom') !== '0/' + width(dimmer)) return;
 
   const wheel = candidates.get('Color1')!;
   const key = attr(wheel, 'Geometry') + '_Color1';
@@ -39,11 +48,16 @@ export function additiveAtZero(fixture: Element, mode: Element, channels: Elemen
   if (!fn || key.includes('.') || !/^\d+$/.test(attr(wheel, 'Offset')) ||
       attr(wheel, 'InitialFunction') !== key + '.Color1.' + attr(fn, 'Name') ||
       attr(fn, 'Attribute') !== 'Color1' || attr(fn, 'Default') !== '0/1' ||
-      attr(fn, 'DMXFrom') !== '0/1' || attr(fn, 'ModeMaster') || !simple(fn) || !attr(fn, 'Wheel')) return;
+      attr(fn, 'DMXFrom') !== '0/1' || ['ModeMaster', 'ModeFrom', 'ModeTo'].some(k => attr(fn, k)) ||
+      !simple(fn) || !attr(fn, 'Wheel') || (wheel.hasAttribute('Default') && attr(wheel, 'Default') !== '0/1')) return;
   const sets = children(fn, 'ChannelSet');
   if (sets.length < 2 || attr(sets[0], 'DMXFrom') !== '0/1' || attr(sets[1], 'DMXFrom') !== '1/1' ||
       attr(sets[0], 'WheelSlotIndex') !== '1' || !/^no function$/i.test(attr(sets[0], 'Name')) ||
-      sets.slice(1).some((s) => !/^[1-9]\d{0,2}\/1$/.test(attr(s, 'DMXFrom')))) return;
+      sets.slice(1).some((s,i) => {
+        const value = attr(s, 'DMXFrom');
+        return !/^[1-9]\d{0,2}\/1$/.test(value) || parseInt(value) > 255 ||
+          parseInt(value) <= parseInt(attr(sets[i],'DMXFrom'));
+      })) return;
   const wheels = children(fixture, 'Wheels').flatMap((list) => children(list, 'Wheel'))
     .filter((w) => attr(w, 'Name') === attr(fn, 'Wheel'));
   if (wheels.length !== 1 || !/^open$/i.test(children(wheels[0], 'Slot')[0]?.getAttribute('Name') ?? '')) return;
@@ -53,8 +67,8 @@ export function additiveAtZero(fixture: Element, mode: Element, channels: Elemen
     const attribute = 'ColorAdd_' + color[0];
     const ch = candidates.get(attribute)!;
     const pair = children(only(ch, 'LogicalChannel')!, 'ChannelFunction');
-    if (pair.length !== 2 || !/^\d+,\d+$/.test(attr(ch, 'Offset')) ||
-        pair.some((f) => attr(f, 'ModeMaster') !== key || attr(f, 'DMXFrom') !== '0/2' ||
+    if (pair.length !== 2 || !width(ch) ||
+        pair.some((f) => attr(f, 'ModeMaster') !== key || attr(f, 'DMXFrom') !== '0/' + width(ch) ||
           !unit(f) || !simple(f) || attr(f, 'Wheel'))) return;
     const [on, off] = pair;
     if (attr(on, 'Attribute') !== attribute || attr(on, 'Emitter') !== color ||

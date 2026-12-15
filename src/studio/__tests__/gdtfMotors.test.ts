@@ -103,6 +103,31 @@ describe('GDTF motor travel and zero-selected additive mixing', () => {
       expect(encodeDmx(patch, rgb, true, aim).slice(15, 26).every((v) => v === 0)).toBe(true);
     }
   });
+  it('resolves a wheel on the head with four linked emitters on its child beam', () => {
+    const child = data.replace('<Geometry Name="Head"/>','<Geometry Name="Head"><Beam Name="Lens"/></Geometry>')
+      .replaceAll(/Geometry="Head" Offset="(9,10|11,12|13,14|15,16)"/g,'Geometry="Lens" Offset="$1"');
+    const [p] = importGdtf(archive(child));
+    expect(p.channels[8].role).toBe('red');
+    expect(() => importGdtf(archive(child.replace('Geometry="Lens"', 'Geometry="Head"')))).toThrow();
+  });
+  it('validates 8-bit and mixed-resolution color-wheel functions before exposing RGBW', () => {
+    const coarse = data.replace('6,7','6').replace('Dimmer" DMXFrom="0/2"', 'Dimmer" DMXFrom="0/1"')
+      .replace('9,10','9').replace('13,14','13')
+      .replaceAll(/<DMXChannel Geometry="Head" Offset="(9|13)">[\s\S]*?<\/DMXChannel>/g,
+        ch => ch.replaceAll('0/2','0/1'));
+    const [p] = importGdtf(archive(coarse));
+    validatePersonality(p);
+    expect(p.channels.slice(5).map(c => c.role)).toEqual([
+      'dimmer','off','off','red','off','green','greenFine','blue','off','white','whiteFine',
+    ]);
+    for (const invalid of [
+      coarse.replace('Offset="9"', 'Offset="9,10"'),
+      coarse.replace('Offset="8"', 'Offset="8" Default="43/1"'),
+      coarse.replace('Name="Amber" DMXFrom="1/1"', 'Name="Amber" DMXFrom="256/1"'),
+      coarse.replace('NoFeature','Shutter1'),
+      coarse.replace('ModeFrom="1/1"', 'ModeFrom="0/1"'),
+    ]) expect(()=>importGdtf(archive(invalid))).toThrow();
+  });
   it.each([
     ['PhysicalFrom="270"', 'PhysicalFrom="269"'],
     ['PhysicalFrom="270" PhysicalTo="-270"', 'PhysicalFrom="1081" PhysicalTo="-1081"'],

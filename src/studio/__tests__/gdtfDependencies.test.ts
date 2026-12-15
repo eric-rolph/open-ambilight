@@ -32,6 +32,35 @@ describe('GDTF dependency checks', () => {
     expect([...encodeDmx(buildPatch([f]), rgb).slice(10, 13)]).toEqual([82, 35, 7]);
     expect([...encodeDmx(buildPatch([f]), rgb, true).slice(10, 13)]).toEqual([0, 0, 0]);
   });
+  it('supports independent RGBW virtual dimmers with unrelated positioning and fine bytes', () => {
+    const white = '<DMXChannel Geometry="Pixel" Offset="5,4"><LogicalChannel Attribute="ColorAdd_W">' +
+      '<ChannelFunction Name="W" Attribute="ColorAdd_W" DMXFrom="0/2"/></LogicalChannel></DMXChannel>';
+    const pan = '<DMXChannel Geometry="Head" Offset="6"><LogicalChannel Attribute="Pan"/></DMXChannel>';
+    const link = '<Relation Master="Pixel_Dimmer" Type="Multiply" Follower="Pixel_ColorAdd_W.ColorAdd_W.W"/>';
+    const group = channels + white;
+    const mappings = relations.join('') + link;
+    const two = group + group.replaceAll('Pixel','Other').replace(/Offset="(\d)"/g, (_,n) => 'Offset="' + (+n + 6) + '"').replace('5,4','11,10');
+    const linked = mappings + mappings.replaceAll('Pixel','Other');
+    const [p] = importGdtf(file(linked, two + pan));
+    expect(p.cells).toBe(2);
+    const f = applyPersonality(fixture('spot', 'truss'), p, true);
+    const patch = buildPatch([f]);
+    const rgb = new Map([[f.id, Uint8Array.of(72, 35, 7, 55, 120, 130)]]);
+    const frame = encodeDmx(patch, rgb);
+    const offset = patch.rows[0].spans[0].offset;
+    expect([...frame.slice(offset,offset+5)]).toEqual([65,28,0,7,7]);
+    expect([...frame.slice(offset+6,offset+11)]).toEqual([0,65,75,55,55]);
+    for (const bad of [
+      linked.replace('Other_Dimmer','Pixel_Dimmer'),
+      linked.replace('Other_ColorAdd_W','Pixel_ColorAdd_W'),
+      linked.replace('Multiply','Override'),
+      linked.replace(link,''),
+    ]) expect(()=>importGdtf(file(bad,two + pan))).toThrow(/Relation/);
+  });
+  it('cannot substitute white for a missing RGB component', () => {
+    expect(()=>importGdtf(file(relations.join('').replaceAll('ColorAdd_B','ColorAdd_W'),
+      channels.replaceAll('ColorAdd_B','ColorAdd_W')))).toThrow(/Relation/);
+  });
   it.each([
     relations.slice(1).join(''),
     relations.join('').replace('Multiply', 'Override'),
