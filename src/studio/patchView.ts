@@ -90,7 +90,7 @@ export function psView(show: Show, songs: number | undefined, local: boolean) {
  <div id="ps-mode" hidden>
  ${field('profile', 'Fixture & mode', '<select id="ps-profile"></select>')}
  <div id="ps-model"></div>
- ${b('importMode', 'Import GDTF or JSON', 'Upload', 'ps-box')}
+ ${b('importMode', 'Import GDTF, JSON or OFL ZIP', 'Upload', 'ps-box')}
  ${check('retain', 'Keep current enabled states')}
  ${check('repatch', 'Repatch with Route settings', true)}
  <small id="ps-placement"></small>
@@ -123,7 +123,7 @@ export function psView(show: Show, songs: number | undefined, local: boolean) {
  patch 3.001 pack snake gap 0 limit 0 together</pre><p>Choose circuit or circuits. Placement accepts pack, preserve or holes. Order accepts number, reverse, address, left or snake. Use separate to split groups. Limit 0 removes the cap on starts.</p><p>${factory.map((p) => esc(p.catalog)).join(' · ')}</p></details>
  </div></div></div></div>
  <div class="ps-status"><span id="ps-message" role="status"></span><small>${songs ? 'Enabled songs only' : 'Draft'} · No device output</small></div>
- <input id="ps-worksheet" type="file" accept=".csv,text/csv" hidden><input id="ps-modeFile" type="file" accept=".gdtf,.json" hidden>
+ <input id="ps-worksheet" type="file" accept=".csv,text/csv" hidden><input id="ps-modeFile" type="file" accept=".gdtf,.json,.zip" hidden>
  </div>`;
 }
 export function psModel(p: Personality | 'package') {

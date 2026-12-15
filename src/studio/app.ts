@@ -3980,7 +3980,7 @@ async function act(action: string) {
       return profileDesk.start(s, editNumber);
     case 'readProfile':
       notLive();
-      return load('profile', '.gdtf,.json');
+      return load('profile', '.gdtf,.json,.zip');
     case 'resizeSlots':
       return profileDesk.resize();
     case 'saveProfile':

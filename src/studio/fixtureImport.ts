@@ -12,6 +12,8 @@ import type { Channel, ChannelRole, Personality } from './personalities';
 
 const MiB = 1024 * 1024;
 const MAX_MODES = 128;
+// Some commercial OFL profiles enumerate every pixel grouping as its own mode.
+export const maxOflModes = 256;
 const validCount = (n: number) => Number.isInteger(n) && n >= 1 && n <= 512;
 function label(text: unknown, fallback: string): string {
   return (
@@ -104,7 +106,7 @@ function draft(manufacturer: string, name: string, mode: string, slots: Slot[]):
 }
 
 function readModes<T>(modes: T[], read: (m: T) => Personality): Personality[] {
-  if (!modes.length || modes.length > MAX_MODES) throw Error('Choose a fixture file with 1–128 modes.');
+  if (!modes.length || modes.length > maxOflModes) throw Error('Choose an OFL fixture with 1–256 modes.');
   const drafts: Personality[] = [];
   let issue = '';
   for (const mode of modes) {
@@ -379,6 +381,7 @@ interface MatrixInsert {
 }
 interface Ofl {
   name: string;
+  manufacturerKey?: string;
   manufacturer?: { name?: string } | string;
   availableChannels?: Record<string, Definition>;
   templateChannels?: Record<string, Definition>;
@@ -435,7 +438,7 @@ function oflTable(channels: Record<string, Definition> = {}) {
   return table;
 }
 
-function pixelOrder(matrix: Matrix, order: MatrixInsert['repeatFor']): string[] {
+function pixelOrder(matrix: Matrix, order: MatrixInsert['repeatFor'], lookupOnly = false): string[] {
   if (Array.isArray(order)) {
     if (
       !validCount(order.length) ||
@@ -473,7 +476,13 @@ function pixelOrder(matrix: Matrix, order: MatrixInsert['repeatFor']): string[] 
           pixels.push({ key, position });
         }
   }
-  if (!validCount(pixels.length) || new Set(pixels.map((p) => p.key)).size !== pixels.length)
+  if (!validCount(pixels.length) || pixels.some(p => typeof p.key !== 'string' || !p.key))
+    throw Error('Check the matrix pixel keys.');
+  // A repeated physical key is ambiguous for spatial order, but should not
+  // hide modes that explicitly address independent named pixel groups.
+  const names = new Set(pixels.map((p) => p.key));
+  if (lookupOnly) return [...names];
+  if (names.size !== pixels.length)
     throw Error('Check the matrix pixel keys.');
   if (order === 'eachPixelABC') pixels.sort((a, b) => a.key.localeCompare(b.key, 'en', { numeric: true }));
   else {
@@ -491,14 +500,14 @@ function pixelOrder(matrix: Matrix, order: MatrixInsert['repeatFor']): string[] 
   return pixels.map((p) => p.key);
 }
 
-export function importOfl(json: string): Personality[] {
+export function importOfl(json: string, registryName?: string): Personality[] {
   if (json.length > 8 * MiB) throw Error('The OFL JSON exceeds 8 MiB.');
   const fixture: Ofl = JSON.parse(json.replace(/^\uFEFF/, ''));
   if (!Array.isArray(fixture?.modes) || (!fixture.availableChannels && !fixture.templateChannels))
     throw Error('Choose one Open Fixture Library fixture JSON file.');
   const manufacturer = label(
-    typeof fixture.manufacturer === 'string' ? fixture.manufacturer : fixture.manufacturer?.name,
-    'OFL',
+    registryName ?? (typeof fixture.manufacturer === 'string' ? fixture.manufacturer : fixture.manufacturer?.name),
+    label(fixture.manufacturerKey, 'OFL'),
   );
   const available = oflTable(fixture.availableChannels);
   const templates = oflTable(fixture.templateChannels);
@@ -507,7 +516,7 @@ export function importOfl(json: string): Personality[] {
   const resolved = new Map<string, Slot>();
   if (templates.size && fixture.matrix) {
     const pixels = [
-      ...pixelOrder(fixture.matrix, 'eachPixelXYZ'),
+      ...pixelOrder(fixture.matrix, 'eachPixelXYZ', true),
       ...Object.keys(fixture.matrix.pixelGroups ?? {}),
     ];
     if (pixels.length * templates.size > 65536) throw Error('The OFL template table is too large.');

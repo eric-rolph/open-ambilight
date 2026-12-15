@@ -1,0 +1,109 @@
+dialog.ofl-picker {
+  width: min(860px, 96vw);
+  font-size: 13px;
+}
+.ofl-picker .bar,
+.ofl-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ofl-filters,
+.ofl-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+}
+.ofl-column {
+  display: grid;
+  grid-template-rows: auto minmax(160px, 36dvh);
+  gap: 8px;
+  min-width: 0;
+}
+.ofl-column h3 {
+  overflow-wrap: anywhere;
+}
+#ofl-list,
+#ofl-modes {
+  overflow: auto;
+  background: #12141d;
+  border: 1px solid #383946;
+  border-radius: 8px;
+  padding: 4px;
+  height: 100%;
+  width: 100%;
+  font-size: 13px;
+}
+#ofl-list option,
+#ofl-modes label {
+  padding: 9px;
+  border-radius: 5px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#ofl-list option:checked,
+#ofl-modes label:has(:checked) {
+  background: #393054;
+  color: #ede7ff;
+}
+#ofl-modes label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+#ofl-modes label:hover {
+  background: #302944;
+}
+#ofl-modes small {
+  display: block;
+  margin-top: 4px;
+}
+#ofl-modes .ofl-issue {
+  color: #f4c583;
+}
+#ofl-selection {
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 76px;
+  overflow: auto;
+}
+#ofl-selection button {
+  white-space: normal;
+  background: #302944;
+  color: #e0d5ff;
+  overflow-wrap: anywhere;
+}
+#ofl-clear {
+  margin-right: auto;
+}
+.ofl-actions {
+  flex-wrap: wrap;
+  justify-content: end;
+  position: sticky;
+  bottom: 0;
+  background: #1c1e27;
+  padding-block: 10px;
+  margin-bottom: -10px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 620px) {
+  .ofl-filters,
+  .ofl-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ofl-picker section,
+  .ofl-filters,
+  .ofl-columns {
+    gap: 9px;
+  }
+  .ofl-column {
+    grid-template-rows: auto minmax(96px, 17dvh);
+  }
+  .ofl-picker .bar small {
+    display: none;
+  }
+}

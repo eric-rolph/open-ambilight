@@ -15,6 +15,8 @@ import {
 import { autoPatch, buildPatch } from './patch';
 import { fixture } from './presets';
 import { touringChart, touringModes } from './touring';
+import { maxOflZip, readOflArchive } from './oflArchive';
+import { chooseOflModes } from './oflPicker';
 
 const names: Record<ChannelRole, string> = {
   off: 'Off · 0',
@@ -224,7 +226,12 @@ export class ProfileDesk {
     this.draft = this.modes[0];
     open(
       'Fixture profiles',
-      `<div class="row wrap">${btn('readProfile', 'Upload', 'Import GDTF or JSON', 'Import GDTF, Open Fixture Library JSON or a saved mode', 'box')}${btn('saveProfile', 'Download', 'Save mode', 'Download a channel profile', 'box')}</div>
+      `<div class="row wrap">${btn('readProfile', 'Upload', 'Import GDTF or JSON', 'Import GDTF, Open Fixture Library JSON or a saved mode', 'box')}
+      <button type="button" class="box" id="ofl-browse">Browse OFL ZIP</button>
+      ${btn('saveProfile', 'Download', 'Save mode', 'Download a channel profile', 'box')}</div>
+      <input type="file" accept=".zip" id="ofl-file" hidden>
+      <p><a class="profile-link" href="https://open-fixture-library.org/download.ofl" target="_blank" rel="noopener noreferrer">Download Open Fixture Library ↗</a> · Open the ZIP locally to search manufacturers, fixtures and modes.</p>
+      <p id="ofl-message" role="status" hidden></p>
      ${field('Fixture and DMX mode', select('profileMode', Object.fromEntries(this.modes.map((p, i) => [i, (p.catalog ? 'Factory · ' : '') + label(p)])), 0, 'Fixture and DMX mode'))}
      <div id="modeBody"></div>
      <div class="pair">${field('Action', select('profileAction', { ...(s.fixtures.length ? { replace: 'Swap listed fixtures' } : {}), add: 'Add new fixtures' }, number ? 'replace' : 'add', 'Action'))}
@@ -235,6 +242,23 @@ export class ProfileDesk {
       true,
     );
     dialog.classList.add('profileDialog');
+    const file = dialog.querySelector<HTMLInputElement>('#ofl-file')!;
+    dialog.querySelector<HTMLButtonElement>('#ofl-browse')!.onclick = () => file.click();
+    file.onchange = async () => {
+      const archive = file.files?.[0];
+      if (!archive) return;
+      file.value = '';
+      try {
+        const choices = await this.parse(archive);
+        if (dialog.open && file.isConnected) this.start(s, number, choices);
+      } catch (error) {
+        const message = dialog.querySelector<HTMLElement>('#ofl-message');
+        if (message && file.isConnected) {
+          message.textContent = error instanceof Error ? error.message : 'Could not read OFL archive.';
+          message.hidden = false;
+        }
+      }
+    };
     const target = () => {
       const adding = get('profileAction') === 'add';
       dialog.querySelector('#modeTarget')!.innerHTML = adding
@@ -349,6 +373,10 @@ export class ProfileDesk {
     download(label(p) + '.profile.json', JSON.stringify(p, null, 2));
   }
   async parse(file: File) {
+    if (/\.zip$/i.test(file.name)) {
+      if (file.size > maxOflZip) throw Error('Choose an Open Fixture Library ZIP up to 64 MiB.');
+      return chooseOflModes(readOflArchive(new Uint8Array(await file.arrayBuffer())));
+    }
     const binary = file.name.toLowerCase().endsWith('.gdtf');
     if (file.size > (binary ? 128 : 8) * 1024 * 1024)
       throw Error('Choose a GDTF up to 128 MB or a profile JSON up to 8 MB.');
@@ -359,7 +387,7 @@ export class ProfileDesk {
         throw Error('Import cancelled. Your channel maps are unchanged.');
       return modes;
     }
-    const text = await file.text();
+    const text = (await file.text()).replace(/^\uFEFF/, '');
     const value = JSON.parse(text);
     if (value && Array.isArray(value.channels)) {
       validatePersonality(value);
