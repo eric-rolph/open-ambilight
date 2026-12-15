@@ -27,6 +27,7 @@ The file readers work locally. Treat copies as private. They can contain unrelat
 | [grandMA3 objects](ma-objects.md) | Sequence labels and explicit Goto times, individually or as paired XML | Single-object XML or both revised XMLs in a ZIP | Confirm pool references offline. Pairing requires an unambiguous sequence and explicit Goto track. |
 | [grandMA2 positions](ma2-exchange.md) | Supported 3.x fixture layer XML | Matching XYZ edits in an XML copy | Single-instance placement references, disabled with temporary addresses. Keep programming and patch on the console. |
 | [Resolume](resolume.md) | Supported Arena and Avenue 6/7 AVC decks and Studio call CSV | Updated column labels in an AVC copy and editable cue call sheet | Human calls. Relink media and rehearse playback in Resolume. |
+| [TouchDesigner](touchdesigner-table.md) | Studio TSV cue table with returned edits | New TSV or names and starts in a revised copy | Check ID and ordinal. Returned custom columns and reference fields stay in the copy. |
 | [Max](max-exchange.md) | MAXPAT inventory, supported Studio Signals mappings | New calibration patch from Stage or Wall Signals | Load supported controls in bypass. Open arbitrary graphs in Max. |
 | [Ground plan](svg-plot.md) | An edited Studio SVG | Layered SVG | Move fixture groups in X and depth. Keep all markers and the original stage frame. |
 | Scenery | Supported GLB, embedded glTF, OBJ and ASCII DXF | GLB, OBJ and DXF | Set geometry in metres. Check scale and axes. Keep parametric CAD and materials in the authoring project. |

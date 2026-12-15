@@ -17,7 +17,13 @@ function detail(moves: Move[]) {
 
 // A label never becomes an Assistant command. Review named revisions locally,
 // and offer a timing-only plan after deselecting every changed file name.
-export function timingProposal(source: Show, edits: Start[], lanes: Lane[], names: Map<number, string>) {
+export function timingProposal(
+  source: Show,
+  edits: Start[],
+  lanes: Lane[],
+  names: Map<number, string>,
+  uniqueNames = true,
+) {
   let base = source;
   if (names.size) {
     const labels = new Set<string>();
@@ -27,7 +33,7 @@ export function timingProposal(source: Show, edits: Start[], lanes: Lane[], name
       return name === undefined ? cue : { ...cue, name };
     });
     for (let i = 0; i < cues.length; i++) {
-      if (!matched.has(i + 1)) continue;
+      if (!uniqueNames || !matched.has(i + 1)) continue;
       const key = cues[i].name.trim().normalize().toLowerCase();
       if (labels.has(key))
         throw Error('Two selected cues would share a name. Review the file names together.');
@@ -46,7 +52,7 @@ export function timingReview(
   s: Show,
   incoming: Changes,
   update: (next?: Show, steps?: string) => void,
-  paired = false,
+  paired: boolean | 'table' = false,
 ) {
   const rows = incoming.preview
     .map(({ number: n, after, fileTime, fileName }) => ({
@@ -169,7 +175,7 @@ export function timingReview(
       extra = find('#cf-extra');
     try {
       if (!Number.isFinite(offset)) throw Error('Enter an offset in milliseconds.');
-      const { show, steps, moves, fades } = timingProposal(s, edits, opts, names);
+      const { show, steps, moves, fades } = timingProposal(s, edits, opts, names, paired !== 'table');
       const open = extra.querySelector('details')?.open;
       extra.innerHTML = detail(moves);
       if (open && moves.length) extra.querySelector('details')!.open = true;

@@ -1,4 +1,5 @@
 import './fileExchange.css';
+import { exportTable } from './touchTable';
 import { inspectPair } from './maPairReview';
 import { createEosStudy } from './eosStudy';
 import { practiceLevels } from './intensityLook';
@@ -355,10 +356,21 @@ export function openFileExchange(
             btn('signals', 'AudioWaveform', 'Signals', 'Signals', 'box'),
         ) +
         group(
-          'TouchDesigner · OSC / MIDI',
-          'Use Signals for interactive rehearsal. Open the original network in TouchDesigner.',
-          guide('signals', 'Signal routes'),
+          'TouchDesigner · Table DAT',
+          'Send cue starts, fades and video calls to a visualist. Review returned names and timing. ' +
+            guide('touchdesigner-table', 'Table guide') +
+            ' · ' +
+            guide('signals', 'Live signals'),
+          choice('td', 'FolderOpen', 'Open TSV') + choice('td-save', 'Download', 'Save cue TSV'),
         );
+      on('td', () => pick('.tsv'));
+      on('td-save', () =>
+        save(
+          s.name + ' - Cues.tsv',
+          new Uint8Array(exportTable(s)),
+          'text/tab-separated-values;charset=utf-8',
+        ),
+      );
       on('maxpat', () => pick('.maxpat'));
       on('midi-practice', practice);
       on('midi', () => pick('.mid,.midi'));
@@ -513,17 +525,23 @@ export function openFileExchange(
           get('diff').innerHTML =
             `<div class="fe-notes">${notes([...r.warnings, ...comparison.warnings])}</div>`;
           const extra = s.cues.length - comparison.rows;
-          const scope = r.paired
-            ? 'Both XML copies use the chosen names and times.'
-            : ext === 'xml'
-              ? 'Only matched Goto events transfer.'
-              : ext === 'xsq'
-                ? 'Copies add a full timing track.'
-                : `Copies use all ${s.cues.length} cues.` +
-                  (extra ? ` Adds ${extra} missing ${ext === 'als' ? 'locators' : 'markers'}.` : '');
+          const scope = r.table
+            ? 'Copies keep all custom columns.'
+            : r.paired
+              ? 'Both XML copies use the chosen names and times.'
+              : ext === 'xml'
+                ? 'Only matched Goto events transfer.'
+                : ext === 'xsq'
+                  ? 'Copies add a full timing track.'
+                  : `Copies use all ${s.cues.length} cues.` +
+                    (extra ? ` Adds ${extra} missing ${ext === 'als' ? 'locators' : 'markers'}.` : '');
           const hint = document.createElement('small');
           hint.textContent = scope + ' Unchecked cues keep Studio times.';
-          get('copy').textContent = r.paired ? 'Save current pair' : 'Save current Studio times';
+          get('copy').textContent = r.paired
+            ? 'Save current pair'
+            : r.table
+              ? 'Save current cue table'
+              : 'Save current Studio times';
           get('copy').title = r.copyLabel + ' · ignores unapplied edits';
           timingReview(
             get('diff'),
@@ -546,7 +564,7 @@ export function openFileExchange(
                 if (steps) desk?.send(steps);
               });
             },
-            r.paired,
+            r.table ? 'table' : r.paired,
           );
           get('diff').append(hint);
           return;

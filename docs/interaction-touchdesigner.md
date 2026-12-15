@@ -10,6 +10,8 @@ Use a TouchDesigner channel to change the color of a running preview in Open Amb
 4. Add an [Execute DAT](https://derivative.ca/UserGuide/Execute_DAT) alongside both operators. Replace its text with the snippet, select Python and enable only **Frame Start** and **Exit**. Turn on Active. The script creates no operators and never enables a network connection.
 5. Move `level` from 0 to 0.5 to 1 and back. Check the values in Show monitor. The preview should change hue and the selected secondary parameter. Set the value to 0 before stopping the DAT. Turn off Preview OSC and stop the listener to end the rehearsal.
 
+For file-based rehearsal, [exchange a Table DAT cue sheet](touchdesigner-table.md) with Studio. This path works without the local monitor.
+
 ## Make the signal expressive
 
 Use a touch surface coordinate for continuous hue or a touch gate for a one-shot accent. For music, feed an envelope into a [Math CHOP](https://derivative.ca/UserGuide/Math_CHOP) and remap its observed range to 0–1. Send the result through a Null CHOP named `oa_source` with a `level` channel. Adjust attack and release in Signals, or use a [Lag CHOP](https://derivative.ca/UserGuide/Lag_CHOP) upstream and reduce downstream smoothing. Avoid driving this control with raw audio samples.

@@ -1,6 +1,7 @@
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { exportCsv, exportCueCsv, videoCallsCsv, exportMvr } from './exchange';
 import { exportPortablePlot } from './portablePlot';
+import { exportTable } from './touchTable';
 import { exportOBJ, exportDXF, exportGLB } from './scenicCad';
 import { balanceRows } from './bundleBalance';
 import {
@@ -257,6 +258,8 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
   if (entries['music/cues.mid'])
     optional('music/Cue monitor.maxpat', () => strToU8(maxCueMonitor(show.cues.length)),
       'Open in Max 9 beside cues.mid to check incoming text and marker count. No hardware output.');
+  optional('video/cues.tsv', () => exportTable(show),
+    'TouchDesigner Table DAT. Review the cue IDs, nominal seconds and video references. Only names and starts return to Studio.');
   optional('music/cues.rpp', () => exportReaper(show),
     'REAPER cue markers from zero at project tempo. This copy has no tracks or audio.');
   notes.push('Files', '', ...Object.keys(entries).sort(), '');

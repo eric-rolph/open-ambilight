@@ -1,3 +1,4 @@
+import { inspectTable } from './touchTable';
 import { inspectPairZip } from './maPairReview';
 import { scanEosLevels } from './eosLevels';
 import { reviewMidi, scanMidi, saveMidi } from './midiExchange';
@@ -20,7 +21,7 @@ import { createShow, makeLayer } from './presets';
 import { validateShow, type Show } from './model';
 
 export const fileTypes =
-  '.mvr,.gdtf,.asc,.xml,.maxpat,.avc,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.rpp,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio';
+  '.mvr,.gdtf,.asc,.xml,.maxpat,.avc,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.rpp,.tsv,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio';
 export type Destination = 'mvr' | 'profile' | 'packages' | 'buildSet' | 'show' | 'csv' | 'signals';
 export type Changes = {
   show: Show;
@@ -48,6 +49,7 @@ export type Review = {
   compare?: (track?: string) => Changes;
   timing?: boolean;
   paired?: boolean;
+  table?: boolean;
   levels?: { bytes: Uint8Array; data: NonNullable<ReturnType<typeof scanEosLevels>> };
   trackLabel?: string;
   requireMatch?: boolean;
@@ -66,13 +68,22 @@ const guide: Record<string, string> = {
   vsn: 'Open the Vision project in its source application and export an MVR plot from Spotlight.',
   esf: 'Export an Eos patch CSV, or use a supported Eos 3.x .esf3d for fixture positions.',
   dwg: 'Export an ASCII DXF ground plan or GLB mesh before opening in Set designer.',
-  toe: 'A TouchDesigner network runs in TouchDesigner. Use Signals for OSC input, or render video for Wall Studio.',
+  toe: 'A TouchDesigner network runs in TouchDesigner. Exchange cue tables as TSV, use Signals for OSC or render video for Wall Studio.',
   edl: 'Open CMX cut lists in Wall Studio. Choose Design & video below.',
   blend: 'Export a GLB mesh from Blender for Set designer.',
   fbx: 'Convert the mesh to embedded GLB or OBJ in the authoring application.',
 };
 export const extension = (name: string) => name.split('.').at(-1)?.toLowerCase() ?? '';
-const max: Record<string, number> = { maxpat: 5, avc: 32, a3d: 64, esf3d: 64, als: 8, zip: 64, json: 32 };
+const max: Record<string, number> = {
+  tsv: 4,
+  maxpat: 5,
+  avc: 32,
+  a3d: 64,
+  esf3d: 64,
+  als: 8,
+  zip: 64,
+  json: 32,
+};
 export async function inspectExchange(s: Show, file: File): Promise<Destination | Review> {
   const ext = extension(file.name);
   if (Object.hasOwn(guide, ext)) throw Error(guide[ext]);
@@ -262,6 +273,7 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
       copyLabel: 'Add cue track to copy',
     };
   }
+  if (ext === 'tsv') return inspectTable(s, bytes);
   if (ext === 'rpp') {
     const d = scanReaper(bytes);
     return {
