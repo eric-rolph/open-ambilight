@@ -3,7 +3,7 @@ import type { StageGroupRole } from '../types';
 import type { Frame } from './engine';
 import type { Aim } from './heads';
 import { framePreset } from './framing';
-import { wheelSuffix } from './goboSlots';
+import { readWheels } from './wheelReadback';
 import { readNative } from './nativeFrame';
 import { cuts, angles, framePosition, type FrameRole } from './gdtfFrame';
 import type { Fixture, Show } from './model';
@@ -233,6 +233,9 @@ export function paintConsole(
     aim.gobo = f.gobo;
     delete aim.fixedGobo;
     delete aim.indexedGobo;
+    delete aim.secondGobo;
+    delete aim.prism1;
+    delete aim.prism2;
     delete aim.native;
     frame.aim.set(id, aim);
     if (!snapshot || blackout || !f.enabled || (solo && solo !== f.group)) continue;
@@ -243,19 +246,15 @@ export function paintConsole(
       if (record && record.expires > now) {
         if (custom) {
           const start = span.channel - 1;
-          const reason=customMode(custom.mode, f, record.slots, start, rgb, aim, gain, custom.mixWheel);
-          if(reason)unresolved?.set(id,reason);
-          if (custom.native && start + custom.mode.channels.length <= record.slots.length)
-            aim.native = readNative(record.slots,start,custom.native);
-          if (custom.wheels && start + custom.mode.channels.length <= record.slots.length)
-            for (const [index, wheel] of custom.wheels)
-              for (const [token, byte] of wheel.positions)
-                if (record.slots[start + index] === byte) {
-                  const i = start + index;
-                  const suffix = index === custom.rotatingSelector && byte
-                    ? wheelSuffix((record.slots[i + 1] << 8) | record.slots[i + 2]) : '';
-                  if (suffix !== undefined) aim[wheel.key] = token + suffix;
-                }
+          const reason = customMode(custom.mode, f, record.slots, start, rgb, aim, gain, custom.mixWheel);
+          if (reason) unresolved?.set(id, reason);
+          if (start + custom.mode.channels.length <= record.slots.length) {
+            if (custom.native) aim.native = readNative(record.slots, start, custom.native);
+            if (custom.wheels && custom.mode.catalog) {
+              const issue = readWheels(aim, record.slots, start, custom.mode.catalog, custom.wheels);
+              if (issue && !reason) unresolved?.set(id, issue);
+            }
+          }
         }
         else generic(f, record.slots, span.channel - 1, rgb, aim, gain, dest, span.count);
       }
@@ -272,6 +271,7 @@ export class ConsoleInput {
   private snapshot?: Snapshot;
   private frame: Frame = { rgb: new Map(), aim: new Map() };
   private lastPatch?: Patch;
+  private unresolved = new Map<string, string>();
 
   constructor(private readonly onError: (message: string) => void) {}
 
@@ -287,7 +287,9 @@ export class ConsoleInput {
     for (const record of data.records.values()) if (record.expires > now) count++;
     return (
       (data.protocol === 'DMX USB' ? 'DMX USB · ' : `${data.protocol} ${data.start} → U1 · `) +
-      (count ? `${count} live universe${count === 1 ? '' : 's'}` : 'Waiting for console')
+      (count ? `${count} live universe${count === 1 ? '' : 's'}` : 'Waiting for console') +
+      (count && this.unresolved.size ? ' · ' + this.unresolved.size + ' unresolved · ' +
+        this.unresolved.values().next().value : '')
     );
   }
 
@@ -339,7 +341,7 @@ export class ConsoleInput {
       this.frame.aim.clear();
       this.lastPatch = patch;
     }
-    return paintConsole(this.frame, this.snapshot, performance.now(), patch, show, blackout, solo);
+    return paintConsole(this.frame, this.snapshot, performance.now(), patch, show, blackout, solo, this.unresolved);
   }
 
   stop(): void {
@@ -347,6 +349,7 @@ export class ConsoleInput {
     this.running = false;
     clearTimeout(this.timer);
     this.snapshot = undefined;
+    this.unresolved.clear();
     this.frame.rgb.clear();
     this.frame.aim.clear();
     this.lastPatch = undefined;
