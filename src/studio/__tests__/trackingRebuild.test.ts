@@ -4,7 +4,7 @@ import { Director } from '../director';
 import { validateShow, type Cue } from '../model';
 import { createShow } from '../presets';
 import { editTracking, trackingAt } from '../tracking';
-import { assertTrackingKept, carryTracking } from '../trackingRebuild';
+import { assertTrackingKept, carryTracking, directorPreviewReason } from '../trackingRebuild';
 
 const base = createShow('four');
 const fixture = base.fixtures[0].id;
@@ -33,6 +33,14 @@ function score() {
 }
 
 describe('Rebuilding a score with per-fixture tracking', () => {
+  it('limits draft direction to preview for either protected lane, including a release', () => {
+    const before = score();
+    expect(directorPreviewReason(cues([0]))).toBeUndefined();
+    expect(directorPreviewReason([before[0]])).toBeUndefined();
+    expect(directorPreviewReason([before[1]])).toMatch(/preview only/);
+    expect(directorPreviewReason([before[3]])).toMatch(/preview only/);
+  });
+
   it('copies independent assistant moves, operator locks, restores and blocked releases into new cue IDs', () => {
     const before = score(),
       after = cues([0, 3, 5, 7, 10, 15], 'new');

@@ -5,6 +5,15 @@ nav [data-act='conduct'] {
 nav [data-act='conduct'] svg {
   color: #be9fff;
 }
+#director-preview {
+  margin: 6px 12px;
+  padding: 8px 10px;
+  border-left: 2px solid #e9b879;
+  color: #ead2b6;
+  background: #302824;
+  font-size: 12px;
+  line-height: 1.5;
+}
 #studio[data-mode='conduct'] .master {
   margin-left: auto;
 }

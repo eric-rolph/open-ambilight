@@ -3,6 +3,20 @@ import { attributes, instruction } from './tracking';
 
 const sameTime = (a: number, b: number) => Math.abs(a - b) <= 0.01 + 1e-9;
 
+// Live improvisations have no guaranteed match to a stored cue. Never send a
+// Director draft around a protected interval. Only the verified stack may play.
+export function directorPreviewReason(cues: readonly Cue[]): string | undefined {
+  if (
+    cues.some(
+      (cue) =>
+        cue.tracking &&
+        Object.values(cue.tracking).some((row) => attributes.some((attr) => row[attr]?.protected)),
+    )
+  ) {
+    return 'Director is preview only while cues are protected. Use Keep cues to check the draft, then play the saved cue list.';
+  }
+}
+
 // An edit can retain cue IDs, but orchestration produces fresh IDs each time.
 // Never use row numbers or cue names. Two close hits need a unique match in
 // both directions, unless an exact boundary or a stable ID resolves the tie.

@@ -5,7 +5,7 @@ import { readReferencePreview } from './referenceProbe';
 import { filmKey } from './referenceStudies';
 import { travelStudy } from './travelExample';
 import { openMarks, readMarkProbe } from './markPanel';
-import { assertTrackingKept, carryTracking } from './trackingRebuild';
+import { assertTrackingKept, carryTracking, directorPreviewReason } from './trackingRebuild';
 import { trackingStudy } from './trackingStudy';
 import { markStudy } from './markStudy';
 import { partStudy } from './partStudy';
@@ -954,6 +954,10 @@ function render() {
   dirty = true;
 }
 function switchMode(next: typeof mode) {
+  if (next === 'conduct' && (connection || connecting)) {
+    const reason = directorPreviewReason(s.cues);
+    if (reason) throw Error('Disconnect output first. ' + reason);
+  }
   graphics.close();
   if (next !== mode) {
     if (mode === 'live') {
@@ -1467,6 +1471,10 @@ async function previewConsole() {
   }
 }
 async function connect(verified = false) {
+  if (director) {
+    const reason = directorPreviewReason(s.cues);
+    if (reason) throw Error(reason);
+  }
   if (calls.recording) throw Error('Stop recording cue calls before connecting an output.');
   if (run?.issue) throw Error(run.issue + ' Disconnect or correct the set before connecting.');
   if (playbacks.running) throw Error('Stop recording or replay and release all playbacks before connecting.');

@@ -121,6 +121,9 @@ def rehearse(page):
     other.close()
     page.reload(wait_until='domcontentloaded')
     expect(cell(2)).to_contain_text('54%')
+    page.keyboard.press('Escape')
+    q('nav [data-act=conduct]').first.click()
+    expect(q('#director-preview')).to_contain_text('preview only')
     assert not errors and not posts, (errors, posts)
     print(f"Tracking passed on {len(data['fixtures'])} fixtures and {len(updated)} cues. "
           "Layout, trace, draft, export, undo/redo, reload, AI guard, isolated edit and tab conflict passed.")

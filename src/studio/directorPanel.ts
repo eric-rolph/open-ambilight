@@ -5,6 +5,7 @@ import { beamStyles, framingStyles } from './beamScore';
 import { usesCloud, modelName, session, connectionLabel } from './modelConnection';
 import { arcColors, arcPalettes, arcShapes } from './arcLook';
 import { Director } from './director';
+import { directorPreviewReason } from './trackingRebuild';
 import { isLauncher } from './audio';
 import { schemes } from './harmony';
 import { byId, icon, btn, esc, field, select, range, clock } from './ui';
@@ -20,6 +21,7 @@ function stripe(look: Look) {
 }
 
 export function board(d: Director) {
+  const preview = directorPreviewReason(d.show.cues);
   byId('left').innerHTML =
     `<div class="bar"><h2>${icon('Sparkles')}Show story</h2>${btn('aiInfo', 'CircleHelp', '', 'How the director works')}</div>
   <div class="song-input${isLauncher() ? ' local-input' : ''}">
@@ -27,6 +29,7 @@ export function board(d: Director) {
     ${btn('source:system', 'Monitor', 'PC audio', 'Share PC audio or tab audio', 'box', `aria-pressed="${d.audio.source === 'system'}"`)}
     ${isLauncher() ? btn('source:spotify', 'AudioLines', 'Spotify', 'Listen to Spotify Desktop on this PC', 'box', `aria-pressed="${d.audio.source === 'spotify'}"`) : ''}
   </div>
+  ${preview ? `<p id="director-preview" role="status">${esc(preview)}</p>` : ''}
   <div id="concept"></div>
   <div class="take director-actions">
   ${btn('aiTake', 'Layers', 'Keep cues', 'Keep these cues', 'box') + btn('arc', 'ChartSpline', 'Song arc', 'Edit Song arc · A', 'box') + btn('refine', 'Sparkles', 'Refine & keep', 'Refine lighting', 'box')}</div>
