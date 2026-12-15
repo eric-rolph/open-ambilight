@@ -161,8 +161,20 @@ def publisher_check(page, base):
             page.wait_for_timeout(100)
         raise AssertionError((len(frames), q('#gpuPublishState').inner_text()))
 
+    # GPU readback can vary by an occasional least-significant pixel. Compare
+    # decoded channels in that case, rather than treating JPEG hashes as pixels.
+    def same(first, other):
+        if first == other:
+            return True
+        from io import BytesIO
+        from PIL import Image, ImageChops, ImageStat
+
+        with Image.open(BytesIO(first)) as a, Image.open(BytesIO(other)) as b:
+            diff = ImageChops.difference(a.convert('RGB'), b.convert('RGB'))
+            return max(ImageStat.Stat(diff).mean) < 0.025 and max(hi for _, hi in diff.getextrema()) < 16
+
     baseline = three()
-    assert len(set(baseline)) == 1, 'Paused wall changed'
+    assert all(same(baseline[0], image) for image in baseline), 'Paused wall changed'
     q('#design-audition').click()
     q('#sig-monitor').click()
     before = q('#video').screenshot()
@@ -170,10 +182,10 @@ def publisher_check(page, base):
     q('.rehearsal-inputs input[type="range"]').press('Home')
     expect(q('.rehearsal-meter output').first).to_have_text('0%')
     assert q('#video').screenshot() != before, 'Preview remained unchanged'
-    assert three() == baseline, 'Simulated source reached the publisher'
+    assert all(same(baseline[0], image) for image in three()), 'Simulated source reached the publisher'
     q('#sig-monitor').click()
     q('#design-apply').click()
-    assert three() == baseline, 'Applying saved a simulated signal'
+    assert all(same(baseline[0], image) for image in three()), 'Applying saved a simulated signal'
     q('#gpuStop').click()
     print('Wall · committed publisher pixels match before, during and after simulated zero intensity')
 

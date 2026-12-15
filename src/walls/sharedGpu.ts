@@ -238,6 +238,76 @@ export function mountShared(host: HTMLElement, add: (input: SharedInput) => Prom
 }
 
 /** Capture only the freshly rendered clean wall canvas, before WebGL discards it. */
+// Capture is synchronous. The same WebGL canvas can be redrawn for private
+// audition immediately after this returns. Only the copied frame crosses threads.
+function wallEncoder(signal: AbortSignal) {
+  const width = 1280,
+    height = 640;
+  let worker: Worker | undefined;
+  let stage: OffscreenCanvas | undefined;
+  if (
+    typeof OffscreenCanvas !== 'undefined' &&
+    typeof OffscreenCanvas.prototype.transferToImageBitmap === 'function' &&
+    typeof OffscreenCanvas.prototype.convertToBlob === 'function'
+  ) {
+    try {
+      stage = new OffscreenCanvas(width, height);
+      if (stage.getContext('2d', { alpha: false }))
+        worker = new Worker(new URL('./wallEncode.worker.ts', import.meta.url), { type: 'module' });
+    } catch {
+      /* Browser canvas fallback below. */
+    }
+  }
+  if (worker && stage) {
+    const encoder = worker,
+      surface = stage;
+    const ctx = surface.getContext('2d', { alpha: false })!;
+    signal.addEventListener('abort', () => encoder.terminate(), { once: true });
+    return (video: HTMLCanvasElement) => {
+      ctx.drawImage(video, 0, 0, width, height);
+      const copy = surface.transferToImageBitmap();
+      return new Promise<Blob | null>((resolve) => {
+        const done = (value: Blob | null) => {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', abort);
+          encoder.onmessage = encoder.onerror = encoder.onmessageerror = null;
+          resolve(value);
+        };
+        const abort = () => done(null);
+        const timer = window.setTimeout(abort, 4000);
+        signal.addEventListener('abort', abort, { once: true });
+        encoder.onmessage = ({ data }) => done(data instanceof Blob ? data : null);
+        encoder.onerror = encoder.onmessageerror = abort;
+        try {
+          encoder.postMessage(copy, [copy]);
+        } catch {
+          copy.close();
+          abort();
+        }
+      });
+    };
+  }
+  const target = document.createElement('canvas');
+  target.width = width;
+  target.height = height;
+  const ctx = target.getContext('2d', { alpha: false });
+  if (!ctx) throw Error('This browser cannot capture the wall feed.');
+  return (video: HTMLCanvasElement) => {
+    ctx.drawImage(video, 0, 0, width, height);
+    return new Promise<Blob | null>((done) => {
+      const timer = window.setTimeout(() => done(null), 4000);
+      target.toBlob(
+        (image) => {
+          clearTimeout(timer);
+          done(image);
+        },
+        'image/jpeg',
+        0.9,
+      );
+    });
+  };
+}
+
 export function mountPublisher(video: HTMLCanvasElement, invalidate: () => void) {
   const pane = document.createElement('details');
   pane.id = 'gpuOutput';
@@ -299,11 +369,7 @@ export function mountPublisher(video: HTMLCanvasElement, invalidate: () => void)
         void request('stop').catch(() => {
           /* offline publishers expire independently */
         });
-      const target = document.createElement('canvas');
-      target.width = 1280;
-      target.height = 640;
-      const ctx = target.getContext('2d', { alpha: false });
-      if (!ctx) throw Error('This browser cannot capture the wall feed.');
+      const encode = wallEncoder(controller.signal);
       state.textContent = 'Preparing the clean wall…';
       const schedule = () => {
         if (controller.signal.aborted) return;
@@ -314,8 +380,7 @@ export function mountPublisher(video: HTMLCanvasElement, invalidate: () => void)
         ready = false;
         const start = performance.now();
         try {
-          ctx.drawImage(video, 0, 0, target.width, target.height);
-          const image = await new Promise<Blob | null>((done) => target.toBlob(done, 'image/jpeg', 0.9));
+          const image = await encode(video);
           if (!image || image.type !== 'image/jpeg' || image.size > MAX_BYTES) throw Error();
           controller.signal.throwIfAborted();
           const response = await request('publish', image);
