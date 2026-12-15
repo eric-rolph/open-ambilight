@@ -1,0 +1,150 @@
+import { type Show } from './model';
+import { type RoutePlan } from './dmxRoutes';
+import { atCode, getClock, rateName } from './syncClock';
+import { download, esc, icon, btn } from './ui';
+import { checkClocks, cueMidi, inspectInventory, mvrAddresses } from './protocolCheck';
+import { isLauncher } from './audio';
+
+const docs = 'https://github.com/eric-rolph/open-ambilight/blob/main/docs/';
+const action = (id: string, label: string) =>
+  `<button type="button" class="box" id="cv-${id}">${label}</button>`;
+export function protocolTools(show: Show, plan?: RoutePlan) {
+  const clock = getClock(show);
+  return `<div class="cv-work">
+  <div class="cv-heading"><h3>${icon('Activity', 16)} Protocol checks</h3><span>Offline · ${show.fixtures.length} fixtures</span></div>
+  <div class="cv-actions">
+    ${btn('routes', 'Cable', 'Universe routing', 'Universe routing', 'box')}
+    ${action('inventory', 'Inspect inventory')}
+    ${action('rehearse', 'Test clocks &amp; cues')}
+  </div>
+  <small>${plan ? plan.routes.length + ' reviewed routes · Compare reported addresses and footprints' : 'No reviewed routes · Choose a plan to match Art-Net addresses'} · <a href="${docs}rig-discovery.md" target="_blank" rel="noopener">Get device reports ↗</a></small>
+  <input type="file" hidden id="cv-infile" accept=".json,.mvr">
+  <details><summary>Show control · ${show.cues.length} cues · ${atCode(clock, 0)} · ${rateName(clock.rate)} fps</summary>
+    <div class="cv-actions">
+      <label>MSC device <input type="number" id="cv-device" min="0" max="111" value="0"></label>
+      <label>List <input id="cv-list" type="text" maxlength="24" placeholder="No list"></label>
+      ${action('mid', 'Export MSC · MIDI file')}
+    </div>
+    <small>Directed GO messages at cue times. Review the file offline before loading it into a sequencer. It can trigger equipment.</small>
+    <div class="cv-actions">${isLauncher() ? action('monitor', 'Read monitor') + '<a href="http://127.0.0.1:5199/" target="_blank" rel="noopener">Open OSC &amp; PSN ↗</a>' : '<a href="' + docs + 'show-control.md" target="_blank" rel="noopener">Local OSC &amp; PSN setup ↗</a>'}
+    ${btn('projection', 'Scan', 'Laser artwork', 'Laser artwork', 'box')}${btn('profiles', 'Settings2', 'Fixture profiles', 'Fixture profiles', 'box')}</div>
+    <small>Inspect an ArtPoll, RDM, RDMnet or IDN-Hello report, or an MVR scene to check all DMX breaks. No patch changes.</small>
+  </details>
+  <div id="cv-results" aria-live="polite" hidden></div>
+  </div>`;
+}
+
+export function wireTools(area: HTMLElement, show: Show, plan?: RoutePlan) {
+  const el = (key: string) => area.querySelector<HTMLInputElement>('#cv-' + key)!;
+  const output = el('results');
+  let generation = 0;
+  const showMessage = (message: string) => {
+    output.hidden = false;
+    output.textContent = message;
+  };
+  const fail = (e: unknown) => showMessage(e instanceof Error ? e.message : String(e));
+  const device = () => el('device').valueAsNumber;
+  const list = () => el('list').value.trim();
+  el('mid').onclick = () => {
+    try {
+      download('Lighting cues.mid', cueMidi(show, device(), list()), 'audio/midi');
+    } catch (e) {
+      fail(e);
+    }
+  };
+  el('rehearse').onclick = async () => {
+    const current = ++generation;
+    showMessage('Decoding a two-second clock sample…');
+    try {
+      const rows = await checkClocks(show, device(), list());
+      if (current !== generation) return;
+      showMessage('Software loopback · No device connection\n' + rows.join('\n'));
+    } catch (e) {
+      if (current === generation) fail(e);
+    }
+  };
+  el('inventory').onclick = () => el('infile').click();
+  el('infile').onchange = async () => {
+    const file = el('infile').files?.[0];
+    el('infile').value = '';
+    if (!file) return;
+    const current = ++generation;
+    try {
+      const mvr = /\.mvr$/i.test(file.name);
+      if (file.size > (mvr ? 128 : 8) * 1024 * 1024)
+        throw Error('Maximum file size is 128 MiB for MVR or 8 MiB for JSON.');
+      const report = mvr
+        ? mvrAddresses(show, new Uint8Array(await file.arrayBuffer()))
+        : inspectInventory(show, await file.text(), plan);
+      if (current !== generation) return;
+      const { lines } = report;
+      const warning = lines.filter((r) => r.issue).length;
+      output.hidden = false;
+      output.innerHTML = `<strong>${report.simulated ? 'Simulation · ' : ''}${esc(report.summary)}</strong>
+    <div class="cv-actions"><input type="search" id="cv-filter" placeholder="Filter inventory" aria-label="Filter inventory">${action('dump', 'Save review')}</div><small></small><div class="cv-discovered"></div>`;
+      el('dump').onclick = () => download('Inventory review.json', JSON.stringify(report, null, 2));
+      const filter = el('filter');
+      function render() {
+        const q = filter.value.trim().toLowerCase();
+        const result = q ? lines.filter((r) => (r.label + ' ' + r.detail).toLowerCase().includes(q)) : lines;
+        output.querySelector('small')!.textContent =
+          warning +
+          ' flagged overall · ' +
+          result.length +
+          ' matches' +
+          (result.length > 60 ? ' · First 60 shown' : '');
+        output.querySelector('.cv-discovered')!.innerHTML = result
+          .slice(0, 60)
+          .map(
+            (r) =>
+              `<div><b>${r.issue ? 'Review · ' : ''}${esc(r.label)}</b><small>${esc(r.detail)}</small></div>`,
+          )
+          .join('');
+      }
+      filter.oninput = render;
+      render();
+    } catch (e) {
+      if (current === generation) fail(e);
+    }
+  };
+  if (isLauncher())
+    el('monitor').onclick = async () => {
+      const current = ++generation;
+      try {
+        const res = await fetch('http://127.0.0.1:5199/api/status', {
+          cache: 'no-store',
+          credentials: 'omit',
+          redirect: 'error',
+          signal: AbortSignal.timeout(2200),
+        });
+        if (!res.ok) throw Error();
+        const { osc, psn } = await res.json();
+        const lines = [
+          ['OSC', osc],
+          ['PosiStageNet', psn],
+        ].map(
+          ([label, x]) =>
+            label +
+            ' · ' +
+            (x.listening ? 'Port ' + x.port : 'Stopped') +
+            ' · ' +
+            x.received +
+            ' received · ' +
+            x.rejected +
+            ' rejected',
+        );
+        for (const t of psn.trackers.slice(0, 8))
+          lines.push(
+            'Tracker ' +
+              t.id +
+              ' · ' +
+              (t.position?.join(', ') ?? 'No position') +
+              (t.stale ? ' · Stale' : ''),
+          );
+        if (current === generation) showMessage('Monitor snapshot · Preview only\n' + lines.join('\n'));
+      } catch {
+        if (current === generation)
+          showMessage('Start python scripts/show_control.py on the Studio PC, then read the monitor again.');
+      }
+    };
+}

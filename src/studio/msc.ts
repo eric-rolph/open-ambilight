@@ -1,9 +1,35 @@
 // Incoming Universal Real Time SysEx, MIDI Show Control (RP-002).
-// Deliberately only a directed, numbered lighting GO on the selected cue list.
+// Directed, numbered lighting commands on the selected cue list.
 // This decoder has no port access, callbacks, state, or transport side effects.
 
 export function validMSCList(list: string): boolean {
   return typeof list === 'string' && list.length <= 24 && (!list || /^\d+(?:\.\d+)*$/.test(list));
+}
+
+export function encodeMSC(cue: number, device: number, list = '', command: 1 | 2 | 3 = 1) {
+  if (
+    !Number.isInteger(cue) ||
+    cue < 0 ||
+    cue >= 999999 ||
+    !Number.isInteger(device) ||
+    device < 0 ||
+    device > 111 ||
+    !validMSCList(list) ||
+    ![1, 2, 3].includes(command)
+  )
+    throw Error('Check the MSC cue, command, list and device ID.');
+  const address = String(cue + 1) + (list ? '\0' + list : '');
+  return Uint8Array.of(0xf0, 0x7f, device, 2, 1, command, ...new TextEncoder().encode(address), 0xf7);
+}
+
+/** STOP and RESUME may only address a numbered cue in the preview. */
+export function readMSCCommand(data: Uint8Array, device: number, count: number, list = '') {
+  const code = data[5];
+  if ((code !== 1 && code !== 2 && code !== 3) || data.length > 48) return;
+  const go = data.slice();
+  go[5] = 1;
+  const hit = parseMSC(go, device, count, list);
+  if (hit) return { ...hit, command: code === 1 ? 'go' : code === 2 ? 'stop' : 'resume' };
 }
 
 export function parseMSC(

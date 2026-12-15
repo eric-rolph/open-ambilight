@@ -156,6 +156,13 @@ def main():
             print("Local instrument analysis ready on 127.0.0.1:5197.")
         except OSError as exc:
             print(f"Local instrument analysis port unavailable. {exc}")
+        if "--show-control" in sys.argv:
+            try:
+                from show_control import ShowControlServer
+                serve(ShowControlServer())
+                print("Show monitor ready at http://127.0.0.1:5199/ with UDP listeners off.")
+            except OSError as exc:
+                print(f"Show monitor port unavailable. {exc}")
         ai_workspace = "--director" in sys.argv
         if ai_workspace:
             start_local_model_server()

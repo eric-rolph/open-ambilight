@@ -1,0 +1,367 @@
+import { children, readScene } from './mvr';
+import { type Show } from './model';
+import { encodeMSC, readMSCCommand, validMSCList } from './msc';
+import { ArtClock, type ArtClockConfig } from './artTimeCode';
+import { MtcReader } from './mtc';
+import { codeDigits, formatCode, fps, framesPerDay } from './timecode';
+import { ltcWav, inspectLtc } from './ltc';
+import { getClock } from './syncClock';
+import { buildPatch } from './patch';
+import type { RoutePlan } from './dmxRoutes';
+
+type Rate = ArtClockConfig['rate'];
+const supported: Rate[] = ['24', '25', '29.97df', '30'];
+
+export function timePackets(rate: Rate, frame: number, device: number, stream: number) {
+  const type = supported.indexOf(rate);
+  if (
+    type < 0 ||
+    !Number.isInteger(stream) ||
+    stream < 0 ||
+    stream > 255 ||
+    !Number.isInteger(device) ||
+    device < 0 ||
+    device > 127
+  )
+    throw Error('Invalid clock destination or rate.');
+  const [h, m, s, f] = codeDigits(frame, rate);
+  const hr = h | (type << 5);
+  const art = Uint8Array.of(65, 114, 116, 45, 78, 101, 116, 0, 0, 151, 0, 14, 0, stream, f, s, m, h, type);
+  const locate = Uint8Array.of(240, 127, device, 1, 1, hr, m, s, f, 247);
+  const quarter = Array.from({ length: 8 }, (_, i) => {
+    const b = [f, s, m, hr][i >> 1];
+    return Uint8Array.of(241, (i << 4) | (i & 1 ? b >> 4 : b & 15));
+  });
+  return { art, locate, quarter };
+}
+
+function vlq(value: number) {
+  if (!Number.isInteger(value) || value < 0 || value > 0xfffffff) throw Error('MIDI delta out of range.');
+  const out = [value & 127];
+  for (let n = value >>> 7; n; n >>>= 7) out.unshift((n & 127) | 128);
+  return out;
+}
+
+/** Type 0 SMF. 1,000 ticks per quarter at 60 BPM gives one millisecond per tick.
+ * Track starts at elapsed zero, cue numbers are one based and directed. */
+export function cueMidi(show: Show, device: number, list: string) {
+  if (!show.cues.length || !validMSCList(list)) throw Error('Select a cue list with a valid address.');
+  const data = [0, 0xff, 0x51, 3, 0x0f, 0x42, 0x40];
+  let at = 0;
+  for (const [i, cue] of show.cues.entries()) {
+    const event = encodeMSC(i, device, list);
+    const time = Math.round(cue.time * 1000);
+    const marker = new TextEncoder().encode(i + 1 + ' ' + cue.name);
+    data.push(
+      ...vlq(time - at),
+      255,
+      6,
+      ...vlq(marker.length),
+      ...marker,
+      0,
+      240,
+      ...vlq(event.length - 1),
+      ...event.slice(1),
+    );
+    at = time;
+  }
+  data.push(...vlq(Math.round(show.duration * 1000) - at), 255, 47, 0);
+  const file = new Uint8Array(22 + data.length);
+  file.set([77, 84, 104, 100, 0, 0, 0, 6, 0, 0, 0, 1, 3, 232, 77, 84, 114, 107]);
+  new DataView(file.buffer).setUint32(18, data.length);
+  file.set(data, 22);
+  return file;
+}
+
+export async function checkClocks(show: Show, device: number, list: string) {
+  const { rate, origin } = getClock(show);
+  const cases = supported.filter((r) => r === rate);
+  const results = [];
+  for (const [i, q] of show.cues.entries()) {
+    const decoded = readMSCCommand(encodeMSC(i, device, list), device, show.cues.length, list);
+    if (decoded?.cue !== i || decoded.command !== 'go') throw Error('MSC address mismatch at ' + q.name);
+  }
+  results.push(
+    show.cues.length + ' MSC GO messages decoded for device ' + device + (list ? ' · list ' + list : ''),
+  );
+  const length = Math.ceil(fps(rate) * 2);
+  const sample = await inspectLtc(ltcWav(origin, length, rate), rate);
+  if (sample.count < length - 3 || sample.breaks) throw Error('LTC decoding lost a frame.');
+  results.push(sample.count + ' consecutive LTC labels at ' + rate + ' fps');
+  if (!cases.length) results.push('MTC and ArtTimeCode skipped. This rate has no matching wire label.');
+  for (const r of cases) {
+    const host = '127.0.0.1';
+    const clock = new ArtClock({
+      version: 1,
+      protocol: 'artnet',
+      bind: host,
+      source: host,
+      stream: 1,
+      rate: r,
+      start: formatCode(origin, r),
+    });
+    const midi = new MtcReader(device);
+    const step = 1000 / fps(r);
+    const start = timePackets(r, origin, device, 1);
+    const locate = midi.push(start.locate, 0);
+    if (!locate || Math.abs(locate.seconds - origin / fps(r)) > 0.00001)
+      throw Error('MTC locate disagrees with show origin.');
+    for (let i = 0; i < length; i++) {
+      const now = i * step;
+      const { art, quarter } = timePackets(r, origin + i, device, 1);
+      clock.receive(art, host, now);
+      if (i % 2 === 0)
+        quarter.forEach((part, j) => {
+          const result = midi.push(part, now + (j * step) / 4);
+          if (
+            j === 7 &&
+            (!result || Math.abs(result.seconds - ((origin + i + 2) % framesPerDay(r)) / fps(r)) > 0.00001)
+          )
+            throw Error('MTC quarter-frame mismatch.');
+        });
+    }
+    const report = clock.sample((length - 1) * step);
+    if (!report.locked || report.rejected || report.code !== formatCode(origin + length - 1, r))
+      throw Error('ArtTimeCode lock failed.');
+    results.push('MTC locate and ' + Math.ceil(length / 2) + ' quarter-frame cycles verified');
+    results.push(report.accepted + ' ArtTimeCode labels verified through ' + report.code);
+  }
+  return results;
+}
+
+type Line = { label: string; detail: string; issue?: boolean };
+const integer = (n: unknown, lo: number, hi: number): n is number =>
+  typeof n === 'number' && Number.isInteger(n) && n >= lo && n <= hi;
+function word(v: unknown, fallback = '') {
+  if (v === undefined || v === null || v === '') return fallback;
+  if (typeof v !== 'string' || v.length > 1024 || /[\0-\x1f]/.test(v))
+    throw Error('Invalid text in inventory.');
+  return v;
+}
+function rows(value: unknown, max: number): Record<string, unknown>[] {
+  if (
+    !Array.isArray(value) ||
+    value.length > max ||
+    value.some((x) => !x || typeof x !== 'object' || Array.isArray(x))
+  )
+    throw Error('Invalid inventory list.');
+  return value;
+}
+function ip(value: unknown) {
+  const host = word(value);
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.split('.').some((n) => +n > 255 || String(+n) !== n))
+    throw Error('Invalid inventory address.');
+  return host;
+}
+
+export function inspectInventory(show: Show, raw: string, plan?: RoutePlan) {
+  if (raw.length > 8 * 1024 * 1024) throw Error('Choose a report up to 8 MiB.');
+  const data = JSON.parse(raw);
+  const lines: Line[] = [];
+  if (
+    data?.schema === 'open-ambilight/idn-hello-1' &&
+    typeof data.simulation === 'boolean' &&
+    data.flags &&
+    typeof data.flags === 'object' &&
+    !Array.isArray(data.flags)
+  ) {
+    const flags = ['malfunction', 'offline', 'excluded', 'occupied', 'realtime'];
+    if (flags.some((k) => typeof data.flags[k] !== 'boolean') || !word(data.unitId) || !word(data.version))
+      throw Error('Check the IDN-Hello flags and unit identity.');
+    lines.push({
+      label: word(data.hostName, 'IDN peer') + ' · ' + ip(data.peer),
+      detail:
+        word(data.unitId) +
+        ' · IDN ' +
+        word(data.version) +
+        ' · ' +
+        (flags.filter((k) => data.flags[k]).join(', ') || 'No flags set'),
+      issue: flags.slice(0, 4).some((k) => data.flags[k]),
+    });
+    return { simulated: data.simulation, summary: 'IDN-Hello identification only', lines };
+  }
+  if (
+    data?.schema !== 'open-ambilight/discovery-1' ||
+    typeof data.simulated !== 'boolean' ||
+    !Array.isArray(data.warnings) ||
+    data.warnings.length > 4096
+  )
+    throw Error('Choose a discovery or IDN-Hello JSON report.');
+  const nodes = rows(data.nodes, 1024),
+    fixtures = rows(data.fixtures, 4096),
+    brokers = rows(data.brokers, 64);
+  for (const warning of data.warnings) lines.push({ label: 'Review', detail: word(warning), issue: true });
+  for (const n of nodes) {
+    const ports = rows(n.ports, 4);
+    if (ports.some((p) => !integer(p.address, 0, 32767))) throw Error('Invalid Art-Net port.');
+    lines.push({
+      label: word(n.name, 'Node') + ' · ' + ip(n.ip),
+      detail:
+        ports
+          .map(
+            (p) =>
+              (p.sacn ? 'sACN ' : 'Art-Net ') +
+              p.address +
+              (p.rdm ? ' · RDM' : '') +
+              (p.merging ? ' · merge' : '') +
+              (p.short ? ' · short' : ''),
+          )
+          .join(' / ') || 'No output ports',
+      issue: ports.some((p) => p.short === true),
+    });
+  }
+  const patch = buildPatch(show.fixtures);
+  const index = new Map(
+    patch.rows.flatMap((r) => r.spans.map((s) => [s.universe + '/' + s.channel, r] as const)),
+  );
+  // Only retain ranges. A full report can occupy over two million slots.
+  const ranges = new Map<string, { start: number; end: number; line: Line }[]>();
+  for (const f of fixtures) {
+    if (!integer(f.universe, 0, 32767) || !word(f.uid)) throw Error('Invalid RDM port or UID.');
+    const host = ip(f.ip);
+    const route = plan?.routes.find(
+      (r) =>
+        r.protocol === 'artnet' &&
+        r.ip === host &&
+        r.start <= Number(f.universe) &&
+        r.start + r.last - r.first >= Number(f.universe),
+    );
+    const u = route ? route.first + f.universe - route.start : undefined;
+    const start = f.startAddress;
+    const foot = f.footprint;
+    const label = [word(f.label, word(f.model, 'RDM fixture')), word(f.uid)].join(' · ');
+    const details = [
+      host + ' / Art-Net ' + f.universe,
+      [word(f.manufacturer), word(f.model)].filter(Boolean).join(' '),
+    ];
+    let issue = true;
+    if (!integer(start, 1, 512) || !integer(foot, 1, 513 - start)) details.push('No complete DMX footprint');
+    else {
+      details.push('ch ' + start + '–' + (start + foot - 1));
+      const match = u ? index.get(u + '/' + start) : undefined;
+      if (!patch.valid) details.push('Resolve patch errors first');
+      else if (!u) details.push(plan ? 'No matching route' : 'Review a route plan to compare');
+      else if (!match) details.push('U' + u + ' · No matching fixture start');
+      else {
+        const mode = match.fixture.personality;
+        const same = match.channels === foot && match.spans.length === 1;
+        const identity =
+          !!mode &&
+          mode.name.toLowerCase() === word(f.model).toLowerCase() &&
+          mode.manufacturer.toLowerCase() === word(f.manufacturer).toLowerCase();
+        details.push(
+          'U' + u + ' · ' + match.fixture.name,
+          same ? 'Footprint agrees' : 'Expected ' + match.channels + ' slots',
+          identity ? 'Names agree · Check mode' : 'Check manufacturer and model',
+        );
+        issue = !same || !identity;
+      }
+    }
+    if (integer(f.personality, 1, 255)) details.push('Personality ' + f.personality);
+    if (integer(f.sensors, 0, 255)) details.push(f.sensors + ' sensors reported');
+    const line = { label, detail: details.filter(Boolean).join(' · '), issue };
+    if (integer(start, 1, 512) && integer(foot, 1, 513 - start)) {
+      const port = host + '/' + f.universe;
+      const group = ranges.get(port) ?? [];
+      group.push({ start, end: start + foot, line });
+      ranges.set(port, group);
+    }
+    lines.push(line);
+  }
+  for (const group of ranges.values()) {
+    group.sort((a, b) => a.start - b.start);
+    let furthest = group[0];
+    for (const current of group.slice(1)) {
+      if (current.start < furthest.end) {
+        for (const entry of [current.line, furthest.line]) {
+          if (!entry.detail.endsWith('Address conflict')) entry.detail += ' · Address conflict';
+          entry.issue = true;
+        }
+      }
+      if (current.end > furthest.end) furthest = current;
+    }
+  }
+  for (const b of brokers) {
+    if (!integer(b.port, 1, 65535)) throw Error('Invalid broker port.');
+    lines.push({
+      label: word(b.name, 'RDMnet broker'),
+      detail: word(b.host) + ' · ' + b.port + ' · ' + word(b.scope, 'default'),
+    });
+    for (const c of rows(b.clients ?? [], 4096)) {
+      if (lines.length >= 12000) throw Error('Too many client records.');
+      lines.push({ label: 'RPT ' + word(c.role), detail: word(c.uid) + ' · ' + word(c.cid) });
+    }
+  }
+  return {
+    simulated: data.simulated,
+    summary: nodes.length + ' nodes · ' + fixtures.length + ' responders · ' + brokers.length + ' brokers',
+    lines,
+  };
+}
+
+export function mvrAddresses(show: Show, bytes: Uint8Array) {
+  const root = readScene(bytes),
+    stack = [root],
+    patch = buildPatch(show.fixtures);
+  const index = new Map(
+    patch.rows.flatMap((r) => r.spans.map((s) => [s.universe + '.' + s.channel, r] as const)),
+  );
+  const lines: { label: string; detail: string; issue: boolean }[] = [];
+  let count = 0;
+  const used = new Map<string, number>();
+  while (stack.length) {
+    const el = stack.pop()!;
+    if (el.localName !== 'Fixture') {
+      if (!['UserData', 'AUXData', 'Symdef'].includes(el.localName ?? ''))
+        for (const child of children(el).reverse()) stack.push(child);
+      continue;
+    }
+    if (++count > 8192) throw Error('Use a scene with at most 8,192 fixtures.');
+    const name = el.getAttribute('name') || el.getAttribute('uuid') || 'Fixture ' + count;
+    const list = children(el, 'Addresses').flatMap((a) => children(a, 'Address'));
+    const breaks = new Set<number>();
+    if (!list.length) lines.push({ label: name, detail: 'No DMX address', issue: true });
+    for (const entry of list) {
+      if (lines.length >= 16384) throw Error('Too many break records.');
+      const raw = entry.textContent?.trim() ?? '',
+        id = entry.getAttribute('break') ?? '0';
+      const absolute = Number(raw) - 1;
+      const [u, ch] = /^\d+\.\d+$/.test(raw)
+        ? raw.split('.').map(Number)
+        : /^\d+$/.test(raw)
+          ? [1 + Math.floor(absolute / 512), 1 + (absolute % 512)]
+          : [0, 0];
+      const addr = u + '.' + ch;
+      const ok =
+        u >= 1 &&
+        u <= 32768 &&
+        ch >= 1 &&
+        ch <= 512 &&
+        /^\d+$/.test(id) &&
+        Number.isSafeInteger(+id) &&
+        !breaks.has(+id);
+      breaks.add(+id);
+      const match = ok && patch.valid ? index.get(addr) : undefined;
+      const line = {
+        label: name + ' · Break ' + id,
+        detail: ok
+          ? 'U' + addr + ' · ' + (match ? 'Starts at ' + match.fixture.name : 'Check Studio patch')
+          : 'Invalid address or duplicate break',
+        issue: !match,
+      };
+      const prior = used.get(addr);
+      if (ok && prior !== undefined) {
+        for (const record of [lines[prior], line]) {
+          record.issue = true;
+          if (!record.detail.endsWith('Duplicate start')) record.detail += ' · Duplicate start';
+        }
+      } else if (ok) used.set(addr, lines.length);
+      lines.push(line);
+    }
+  }
+  return {
+    summary: count + ' fixture records · Start addresses only · No symbol expansion',
+    simulated: false,
+    lines,
+  };
+}

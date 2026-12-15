@@ -9,17 +9,17 @@ export const patchCaution = 'Keep specialist effects off lighting destinations. 
 
 // These describe product paths, never runtime detection, arming or approval.
 export const protocols = [
-  ['Art-Net · ArtDmx', 'In / out', 'Local unicast output and mirrored routes. A separate receiver previews one source. No ArtPoll discovery, ArtSync or ArtRdm.'],
-  ['sACN · E1.31', 'In / out', 'Local IPv4 unicast output at priority 100. Separate single-source preview. No multicast subscriptions, source merging, per-address priority or universe sync.'],
-  ['DMX512', 'Output', 'Via a network node or the local bridge with ENTTEC DMX USB Pro 70304. USB accepts one selected universe. No USB input, RDM or multi-port support.'],
-  ['RDM / RDMnet', 'Missing', 'No E1.20 or E1.33 fixture discovery, remote configuration or sensor feedback.'],
-  ['MIDI / MSC', 'Input', 'Notes and CC for lighting controls. Limited MIDI Show Control GO rehearsal. No general two-way desk session.'],
-  ['LTC / MTC / ArtTimeCode', 'Partial', 'Studio follows LTC and forward MIDI timecode and can export LTC WAV. ArtTimeCode input belongs to the independent timeline player.'],
-  ['OSC / tracking', 'Partial', 'Follow desk sends up to eight positions using its own OSC paths. No general OSC console adapter, OSCQuery or PosiStageNet.'],
-  ['Console networks', 'Missing', 'No native MA-Net3 or ETC Eos session, shared programmer or automatic cross-host takeover.'],
-  ['GDTF / OFL / MVR', 'Files', 'Selected modes and one DMX break per fixture. MVR exchange covers a subset. Import does not verify the connected fixture.'],
+  ['Art-Net 4', 'In / out', 'ArtDmx unicast, mirrors, two-source HTP preview and directed ArtSync. ArtPoll and ArtRdm inventory run on the local PC.'],
+  ['sACN · E1.31', 'In / out', 'IPv4 unicast, multicast, universe discovery, priority and sync. Preview merges by universe or per-address priority and HTP. No per-address priority output or automatic failover.'],
+  ['DMX512', 'In / out', 'Network gateways or one ENTTEC DMX USB Pro 70304. Choose input or output on a dedicated USB adapter. No multi-port USB driver.'],
+  ['RDM / RDMnet', 'Read only', 'ArtTod inventory and selected ArtRdm GETs. DNS-SD broker discovery and RPT client list by scope. No SET, direct serial RDM or live sensor polling.'],
+  ['MIDI / MSC', 'In / file', 'Notes and CC input. Addressed lighting GO, STOP and RESUME in preview. Export sequenced GO messages as a MIDI file. No macro execution.'],
+  ['LTC / MTC / ArtTimeCode', 'Partial', 'LTC chase and WAV export, MTC locate and forward chase. Independent player receives ArtTimeCode. Clock tests run in memory. No venue clock guarantee.'],
+  ['OSC / PosiStageNet', 'In / out', 'Local monitor with explicit OSC and PSN destinations, read-only OSCQuery and position preview. Followspot uses separate OSC paths. Incoming trackers cannot move fixtures.'],
+  ['MA-Net3 / ETC Eos', 'External', 'Desk handoff via OSC, MIDI and lighting protocols. No native session membership, shared programmer, control ownership or console failover.'],
+  ['GDTF / OFL / MVR', 'Files', 'Review individual OFL modes, explicit GDTF breaks and MVR addresses. Linked MVR mode import requires one break. No automatic equipment verification.'],
   ['Pixels and serial', 'Output', 'Strip paths include WLED, DDP via the bridge, Adalight and TPM2. Strip conversion loses individual moving-head parameters.'],
-  ['Projection / laser FX', 'Visual only', 'No BEYOND or FB4 integration, ILDA frame exchange, IDN stream, projector DAC or hardware safety monitoring.'],
+  ['ILDA / IDN', 'Partial', 'Exchange schematic ILDA artwork and inspect IDN-Hello identity. Stage effects are visual only. No IDN-RT stream, FB4 session, projector DAC or safety monitoring.'],
 ] as const;
 
 export function laserDemand(clips: readonly EffectClip[], design?:Show['projection']) {

@@ -5,6 +5,8 @@ import { isNightfallRig } from './nightfallRig';
 import type { Show } from './model';
 import { btn, clock, dialog, download, esc, icon, open } from './ui';
 import './controlPanel.css';
+import { protocolTools, wireTools } from './protocolPanel';
+import type { RoutePlan } from './dmxRoutes';
 
 const number = (v:number) => v.toLocaleString('en-US');
 const flags = (c:Coverage) => c.laser.spans.filter(s=>s.requested>laserPreviewLimit);
@@ -64,18 +66,18 @@ function patchView({patch:p,fixtures}:Coverage, show:Show) {
     </div>`;
 }
 
-function protocolView() {
-  return `<h3>Studio and local tools</h3>
-    <p>These capabilities describe the software. This report does not scan your network or verify a connection.</p>
+function protocolView(show:Show,plan?:RoutePlan) {
+  return `${protocolTools(show,plan)}<h3>Studio and local tools</h3>
+    <p>Review the supported functions and limits below. No device scan runs when this panel opens.</p>
     <div class="cv-protocols">${protocols.map(([name,state,detail])=>`<div>
-      <strong>${name}</strong><b class="${['Missing','Visual only','Partial'].includes(state)?'cv-gap':''}">${state}</b>
+      <strong>${name}</strong><b class="${['Missing','Visual only','Partial','External'].includes(state)?'cv-gap':''}">${state}</b>
       <span>${detail}</span></div>`).join('')}</div>
-    <div class="cv-foot">${btn('routes','Radio','Universe routing')}</div>`;
+    <div class="cv-foot"><a href="${controlNotes}" target="_blank" rel="noopener">Protocol guides ↗</a></div>`;
 }
 
-export function openControlPanel(show:Show, initial?:string) {
+export function openControlPanel(show:Show, initial?:string,plan?:RoutePlan) {
   const report=controlCoverage(show);
-  const renderers = {lasers:()=>laserView(report),patch:()=>patchView(report,show),protocols:protocolView};
+  const renderers = {lasers:()=>laserView(report),patch:()=>patchView(report,show),protocols:()=>protocolView(show,plan)};
   open('Control coverage',`<div class="cv-title"><strong>${esc(report.name)}</strong>
     <button type="button" id="cv-save" title="Download a plain text brief with all three sections">${icon('Download',15)} Save report</button></div>
     <nav aria-label="Control coverage sections">${(Object.keys(tabs) as Tab[]).map(key=>
@@ -90,6 +92,7 @@ export function openControlPanel(show:Show, initial?:string) {
     for(const b of buttons) b.setAttribute('aria-pressed',String(b.dataset.cv===tab));
     area.setAttribute('aria-label',tabs[tab]);
     area.innerHTML=renderers[tab]();
+    if(tab==='protocols') wireTools(area,show,plan);
     if(tab==='patch') area.querySelector<HTMLButtonElement>('#cv-channels')!.onclick=()=>
       download('Channel audit.json',channelReport(show));
     area.scrollTop=0;

@@ -190,6 +190,7 @@ function reviewGdtf(modes: Personality[], skipped: string[]) {
    <h3>Unavailable modes · ${skipped.length}</h3>
    <ul>${skipped.map((error) => '<li>' + esc(error) + '</li>').join('')}</ul>
    <h3>Supported drafts · ${modes.length}</h3>
+   ${modes.some(m=>/ · Break \d+ of \d+$/.test(m.mode)) ? '<p>Each numbered DMX break is a separate draft. Review and patch all breaks of a mode at their assigned addresses. Keep all parts muted until they are verified together.</p>' : ''}
    <ul>${rows.join('')}</ul>
    <p>Only the supported drafts can open in the profile editor. Review the channel assignments before applying a mode. Off slots transmit zero.</p>
    <div class="row wrap"><button type="button" class="box" autofocus>Cancel</button>
@@ -383,7 +384,7 @@ export class ProfileDesk {
     if (binary) {
       const skipped: string[] = [];
       const modes = importGdtf(new Uint8Array(await file.arrayBuffer()), skipped);
-      if (skipped.length && !(await reviewGdtf(modes, skipped)))
+      if ((skipped.length || modes.some(m=>/ · Break \d+ of \d+$/.test(m.mode))) && !(await reviewGdtf(modes, skipped)))
         throw Error('Import cancelled. Your channel maps are unchanged.');
       return modes;
     }

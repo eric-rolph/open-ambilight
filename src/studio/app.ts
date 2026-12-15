@@ -63,7 +63,7 @@ import {
 } from './model';
 import { createShow, migrateClassic, fixture, makeLayer, palettes, fromSheet } from './presets';
 import { History, homeProject, storeKey } from './history';
-import { parseMSC, validMSCList } from './msc';
+import { readMSCCommand, validMSCList } from './msc';
 import { attachAtmosphere } from './atmospherePanel';
 import { MidiChase } from './chase';
 import { LtcInput } from './ltcInput';
@@ -566,7 +566,7 @@ let stack: CueStack | undefined;
 let run: SetRun | undefined;
 const calls = new StackCapture();
 let chase: MidiChase | LtcInput | undefined;
-let msc: { device: number; list: string; since: number } | undefined;
+let msc: { device: number; list: string; since: number; pausedAt?: number } | undefined;
 const trackTime = () => (chase ? chase.position(s.duration) : (audio.time / audio.duration) * s.duration);
 const playAt = (t: number) => audio.seek((t / s.duration) * audio.duration);
 const val = (key: string) => dialog.querySelector<HTMLInputElement>(`[data-key="${key}"]`)!.value;
@@ -1217,6 +1217,10 @@ function fire(index: number, manual = false) {
   if (chase) manual = true;
   previous = manual ? cue() : undefined;
   const timestamp = performance.now();
+  if (msc?.pausedAt !== undefined) {
+    fadeStart += timestamp - msc.pausedAt;
+    delete msc.pausedAt;
+  }
   const recalled = !follow && calledCue === cue().id;
   calledAge = recalled ? (timestamp - fadeStart) / 1000 : Math.max(0, trackTime() - cue().time);
   manualRecall = manual
@@ -1770,8 +1774,16 @@ function midiEvent(e: MIDIMessageEvent) {
       performance.now() - e.timeStamp > 250
     )
       return;
-    const hit = parseMSC(e.data, msc.device, s.cues.length, msc.list);
-    if (hit) fire(hit.cue, true);
+    const hit = readMSCCommand(e.data, msc.device, s.cues.length, msc.list);
+    if (hit?.command === 'go') fire(hit.cue, true);
+    else if (hit && hit.cue === current && !follow && calledCue === cue().id) {
+      if (hit.command === 'stop') msc.pausedAt ??= performance.now();
+      else if (msc.pausedAt !== undefined) {
+        fadeStart += performance.now() - msc.pausedAt;
+        delete msc.pausedAt;
+      }
+      dirty = true;
+    }
     return;
   }
   if (chase) {
@@ -1810,6 +1822,7 @@ function stopMidi() {
     input.onstatechange = null;
   });
   midiDevices.clear();
+  if (msc?.pausedAt !== undefined) fadeStart += performance.now() - msc.pausedAt;
   msc = undefined;
   if (chase) {
     try {
@@ -1902,7 +1915,7 @@ async function midi() {
        ${field('MTC device · 127 for broadcast only', input('locateId', chase?.locateId ?? 127, 'MTC device number', 0, 127, 1))}
        ${btn('locate', 'Radio', 'Timecode + Full Frame locate', 'Follow MTC with Full Frame locate', 'box')}
        <h3>MSC · preview only</h3>
-       <p>Recall numbered lighting GO cues by exact device and optional list. Disconnect output first. Leave the list empty for packets without a list.</p>
+       <p>Recall numbered lighting GO cues by device and list. STOP and RESUME hold and continue the called cue fade. Music keeps running. Disconnect output first.</p>
        <div class="pair">${field('Device', input('mscId', msc?.device ?? 0, 'MSC device number', 0, 111, 1))}${field('List', input('mscList', msc?.list ?? '', 'MSC list'))}</div>
        ${btn('msc', 'Eye', 'Preview MSC GO', 'Listen for numbered lighting GO cues', 'box')}
       </details>
@@ -3257,7 +3270,7 @@ async function act(action: string) {
     case 'motion':
       return editProduction('motion', undefined, v === 'iris' || v === 'frost' ? v : undefined);
     case 'coverage':
-      return openControlPanel(s, v);
+      return openControlPanel(s, v, reviewedRoutes?.layout === patch.layoutKey ? reviewedRoutes.plan : undefined);
     case 'equipment':
       return editProduction('equipment',v==='score'?1:0);
     case 'projection':
@@ -4653,7 +4666,7 @@ function tick(now: number) {
       follow,
       blackout,
       queued?.index,
-      msc ? 'MSC preview' : mtcLabel,
+      msc ? msc.pausedAt !== undefined ? 'MSC fade paused' : 'MSC preview' : mtcLabel,
       run,
       stack,
     );
@@ -4670,12 +4683,13 @@ function tick(now: number) {
           : s.cues[current - 1]
         : previous;
   const transitionSeconds = cueDuration(target);
+  const recallAge = ((msc?.pausedAt ?? now) - fadeStart) / 1000;
   const mix = stack
     ? stack.mix
     : director
       ? director.mix
       : prev && transitionSeconds
-        ? clamp((follow ? t - target.time : (now - fadeStart) / 1000) / transitionSeconds)
+        ? clamp((follow ? t - target.time : recallAge) / transitionSeconds)
         : 1;
   if (deskInput.active) {
     const frame = deskInput.preview(patch, s, blackout, solo);
@@ -4714,7 +4728,7 @@ function tick(now: number) {
         stack?.age ??
         director?.age ??
         (!follow && calledCue === target.id
-          ? (now - fadeStart) / 1000
+          ? recallAge
           : follow
             ? Math.max(0, t - target.time)
             : undefined),
@@ -4725,7 +4739,7 @@ function tick(now: number) {
           : prev && follow
             ? Math.max(0, t - prev.time)
             : !director && !follow && calledCue === target.id
-              ? calledAge + (now - fadeStart) / 1000
+              ? calledAge + recallAge
               : undefined),
       executors,
       pickups: followSpot?.pickups(),
@@ -4754,7 +4768,7 @@ function tick(now: number) {
     }
     if (mode === 'design' && !selected && active()?.choreography) {
       const age =
-        !follow && calledCue === target.id ? (now - fadeStart) / 1000 : Math.max(0, t - target.time);
+        !follow && calledCue === target.id ? recallAge : Math.max(0, t - target.time);
       refreshBeamCurve(active(), (age * s.bpm) / 60);
     }
     dirty = false;

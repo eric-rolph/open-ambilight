@@ -1,0 +1,127 @@
+import { it, expect } from 'vitest';
+import { zipSync, strToU8 } from 'fflate';
+import { checkClocks, cueMidi, timePackets, inspectInventory } from '../protocolCheck';
+import { mvrAddresses } from '../protocolCheck';
+import { productionNightfall } from '../nightfallRig';
+import { rates, framesPerDay } from '../timecode';
+import { encodeMSC, readMSCCommand, parseMSC } from '../msc';
+
+const show = productionNightfall();
+const ip = '192.0.2.20';
+const plan = { version: 1, routes: [{ protocol: 'artnet', ip, first: 1, last: 101, start: 0 }] } as const;
+const head = {
+  ip,
+  universe: 0,
+  uid: '7FF0:00000001',
+  manufacturer: 'Ayrton',
+  model: 'Rivale Profile',
+  startAddress: 1,
+  footprint: 65,
+};
+const report = (...fixtures: unknown[]) =>
+  JSON.stringify({
+    schema: 'open-ambilight/discovery-1',
+    simulated: true,
+    nodes: [],
+    fixtures,
+    brokers: [],
+    warnings: [],
+  });
+
+it('emits individual MSC addresses and only accepts directed STOP/RESUME for the selected list', () => {
+  for (const n of [1, 2, 3] as const) {
+    const bytes = encodeMSC(11, 78, '3.2', n);
+    expect([...bytes]).toEqual([240, 127, 78, 2, 1, n, 49, 50, 0, 51, 46, 50, 247]);
+    expect(readMSCCommand(bytes, 78, 32, '3.2')).toMatchObject({
+      cue: 11,
+      command: ['go', 'stop', 'resume'][n - 1],
+    });
+    expect(readMSCCommand(bytes, 78, 32, '3')).toBeUndefined();
+    if (n !== 1) expect(parseMSC(bytes, 78, 32, '3.2')).toBeUndefined();
+    bytes[2] = 127;
+    expect(readMSCCommand(bytes, 78, 32, '3.2')).toBeUndefined();
+  }
+  expect(() => cueMidi(show, 112, '')).toThrow();
+  expect(() => cueMidi(show, 0, '1.')).toThrow();
+});
+it('exports a complete millisecond-resolution MIDI track with markers and timed GO messages', () => {
+  const file = cueMidi(show, 7, '2');
+  expect([...file.slice(0, 18)]).toEqual([
+    77, 84, 104, 100, 0, 0, 0, 6, 0, 0, 0, 1, 3, 232, 77, 84, 114, 107,
+  ]);
+  expect(new DataView(file.buffer).getUint32(18)).toBe(file.length - 22);
+  let pos = 22,
+    at = 0;
+  function vlq() {
+    let n = 0;
+    do {
+      n = n * 128 + (file[pos] & 127);
+    } while (file[pos++] & 128);
+    return n;
+  }
+  function take(n: number) {
+    const part = file.slice(pos, pos + n);
+    pos += n;
+    return [...part];
+  }
+  expect(take(7)).toEqual([0, 255, 81, 3, 15, 66, 64]);
+  show.cues.forEach((q, i) => {
+    at += vlq();
+    expect(at).toBe(Math.round(q.time * 1000));
+    expect(take(2)).toEqual([255, 6]);
+    expect(new TextDecoder().decode(Uint8Array.from(take(vlq())))).toBe(i + 1 + ' ' + q.name);
+    expect(take(2)).toEqual([0, 240]);
+    expect(take(vlq())).toEqual([127, 7, 2, 1, 1, ...strToU8(String(i + 1)), 0, 50, 247]);
+  });
+  expect(at + vlq()).toBe(182720);
+  expect(take(3)).toEqual([255, 47, 0]);
+  expect(pos).toBe(file.length);
+});
+it('encodes a drop-frame minute boundary for both clock wires', () => {
+  const { art, locate, quarter } = timePackets('29.97df', 1800, 4, 5);
+  expect([...art]).toEqual([65, 114, 116, 45, 78, 101, 116, 0, 0, 151, 0, 14, 0, 5, 2, 0, 1, 0, 2]);
+  expect([...locate]).toEqual([240, 127, 4, 1, 1, 64, 1, 0, 2, 247]);
+  expect(quarter.map((q) => q[1])).toEqual([2, 16, 32, 48, 65, 80, 96, 116]);
+});
+it.each([...rates])('checks LTC and only matching wire labels at %s across midnight', async (rate) => {
+  const text = (
+    await checkClocks({ ...show, timecode: { rate, origin: framesPerDay(rate) - 18, markers: [] } }, 5, '1')
+  ).join(' ');
+  expect(text).toContain('32 MSC GO');
+  expect(text).toContain('consecutive LTC');
+  expect(text).toContain(rate === '23.976' || rate === '29.97' ? 'skipped' : 'ArtTimeCode labels verified');
+});
+it('compares inventory only against reviewed routes and complete matching footprints', () => {
+  const raw = report(head);
+  expect(inspectInventory(show, raw).lines[0].detail).toContain('Review a route');
+  const reviewed = { version: 1 as const, routes: [...plan.routes] };
+  expect(inspectInventory(show, raw, reviewed).lines[0].issue).toBe(false);
+  const rows = inspectInventory(
+    show,
+    report(
+      { ...head, startAddress: 65, footprint: 1 },
+      head,
+      { ...head, startAddress: 66, footprint: 64 },
+      { ...head, universe: 101 },
+    ),
+    reviewed,
+  ).lines;
+  expect(rows.map((r) => r.issue)).toEqual([true, true, true, true]);
+  expect(rows.map((r) => r.detail.includes('Address conflict'))).toEqual([true, true, false, false]);
+  expect(rows[3].detail).toContain('No matching route');
+  expect(() => inspectInventory(show, report({ ...head, ip: 'bad' }))).toThrow();
+  expect(() => inspectInventory(show, '{"schema":"unrelated"}')).toThrow();
+});
+it('reports all MVR breaks including duplicate addresses without expanding symbols or editing the patch', () => {
+  const data = zipSync({
+    'GeneralSceneDescription.xml': strToU8(
+      '<GeneralSceneDescription verMajor="1"><Scene><Fixture name="A"><Addresses><Address>1</Address><Address break="1">2.1</Address><Address break="1">5.1</Address></Addresses></Fixture><Fixture name="B"><Addresses><Address>513</Address></Addresses></Fixture></Scene><AUXData><Fixture/></AUXData></GeneralSceneDescription>',
+    ),
+  });
+  const result = mvrAddresses(show, data);
+  expect(result.lines).toHaveLength(4);
+  expect(result.lines[0].detail).toContain('U1.1 · Starts at Truss');
+  expect(result.lines[1].detail).toContain('Duplicate start');
+  expect(result.lines[2].detail).toContain('duplicate break');
+  expect(result.lines[3].detail).toContain('U2.1');
+});

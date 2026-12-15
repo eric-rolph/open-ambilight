@@ -56,6 +56,20 @@
   & .cv-protocols>div {grid-template-columns:1.1fr .6fr 3fr;}
   & .cv-protocols b {font-size:12px;color:#82efde;}
   & .cv-protocols .cv-gap {color:#ffcf99;}
+  & .cv-work {padding:15px; background:#202331; border:1px solid #373b50; border-radius:9px; margin-bottom:20px; line-height:1.55; overflow-wrap:anywhere;}
+  & .cv-work h3 {display:flex;align-items:center;gap:7px;}
+  & .cv-work h3 svg {color:#80e8d5;}
+  & .cv-work details {border-top:var(--cv-border);margin-top:11px;padding-top:9px;}
+  & .cv-work summary {cursor:pointer;color:#ccd3ec;font-size:12px;}
+  & .cv-actions {display:flex;flex-wrap:wrap;align-items:end;gap:7px;margin:11px 0;}
+  & .cv-actions input {display:block;width:94px;max-width:100%;height:32px;}
+  & .cv-actions label {font-size:11px;color:#bbc4dd;}
+  & .cv-actions button {height:auto;padding:7px 11px;white-space:normal;}
+  & .cv-actions #cv-filter {width:165px;}
+  & .cv-work a,.cv-foot a {color:#c4b1ff;font-size:12px;}
+  & #cv-results {white-space:pre-line;padding:12px;background:#151722;border-radius:6px;margin-top:12px;line-height:1.6;font-size:12px;color:#c4cfdf;}
+  & #cv-results strong {color:#92ebd7;}
+  & .cv-discovered>div {border-top:var(--cv-border);padding-top:7px;margin-top:7px;}
   & :is(.cv-modes,.cv-protocols) span {color:#c3cbde;}
   & .cv-modes em {display:block;color:#ffcf99;font-size:12px;font-style:normal;margin-top:6px;}
   & .cv-foot {flex-wrap:wrap;margin-top:16px;justify-content:flex-start;font-size:12px;color:#b7bdcd;}
