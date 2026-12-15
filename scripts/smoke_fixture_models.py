@@ -53,6 +53,10 @@ def run(page, url):
         q('#dialog [data-act=exchange]').first.click()
         expect(q('#fe')).to_be_visible()
 
+    def project():
+        with ZipFile(BytesIO(download('#fe-zip', '.zip'))) as archive:
+            return json.loads(archive.read('show.json'))
+
     def review():
         q('#fe-file').set_input_files(dict(name='Tour.mvr', mimeType='application/zip', buffer=plot))
         expect(q('#mi-inspect')).to_contain_text('7 fixture models')
@@ -65,6 +69,7 @@ def run(page, url):
               wait_until='domcontentloaded')
     expect(q('.fe-summary')).to_contain_text('400 fixtures · 101 universes · 21 set pieces · 32 cues',
                                              timeout=30000)
+    before = project()
     plot = download('#fe-mvr', '.mvr')
     with ZipFile(BytesIO(plot)) as archive:
         names = [name for name in archive.namelist() if name.lower().endswith('.gdtf')]
@@ -124,6 +129,31 @@ def run(page, url):
         check_glb(download('#bi-glb', '.glb'), model)
     q('#bi-back').click()
 
+    # Check the entire project after applying one proposal and undoing it.
+    q('#fe-inspect').click()
+    q('#bi-target').select_option(value='5')
+    q('#bi-cue').select_option(value='12')
+    q('#bi-pan').fill('90')
+    for tilt in ('-91', '135'):
+        q('#bi-tilt').fill(tilt)
+        expect(q('#bi-assist')).to_be_disabled()
+    q('#bi-tilt').fill('60')
+    q('#bi-assist').click()
+    expect(q('#sa-lines')).to_have_value('cue 12 focus fixtures 5 pan 90 tilt 60')
+    q('#sa-review').click()
+    q('#sa-apply').click()
+    if q('#dialog').is_visible():
+        q('#sa-apply').click()
+    expect(q('#dialog')).to_be_hidden()
+    exchange()
+    changed = project()
+    assert changed['cues'][11]['focus'].pop(before['fixtures'][4]['id']) == {'pan': 90, 'tilt': 60}
+    assert changed == before
+    page.keyboard.press('Escape')
+    q('button[data-act=undo]').click()
+    exchange()
+    assert project() == before
+
     # The standalone file and the embedded source must give the same study.
     assert not choosers
     with page.expect_file_chooser() as opened:
@@ -131,6 +161,7 @@ def run(page, url):
     opened.value.set_files(dict(name=rivale, mimeType='application/zip', buffer=profile))
     expect(q('#bi-mode option')).to_have_count(1)
     assert report() == original
+    expect(q('#bi-assist')).to_be_hidden()
     # Failed reads must disable both exports and allow recovery within the inspector.
     q('#bi-file').set_input_files(dict(name='Truncated.gdtf', mimeType='application/zip', buffer=profile[:5]))
     expect(q('#bi-alert')).to_be_visible()
@@ -189,4 +220,5 @@ if __name__ == '__main__':
         run(page, sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:5284/')
         assert not errors, errors
         br.close()
-        print('Pass · 400 fixtures, 7 GDTFs, posed GLB/JSON, 192 modeled heads, session opt-out, four viewports')
+        print('Pass · 400 fixtures, 7 GDTFs, posed GLB/JSON, Assistant focus and Undo, '
+              '192 modeled heads, session opt-out, four viewports')
