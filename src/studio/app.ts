@@ -1507,6 +1507,7 @@ async function connect(verified = false) {
           outputOptions.bridgeUrl,
           patch.requiresReview ? patch.layoutKey : undefined,
           reviewedRoutes && { plan: reviewedRoutes.plan, patch },
+          patch.universes,
         )
       : await strip.connect({ ...outputOptions });
     toast('Output connected · ' + connection);

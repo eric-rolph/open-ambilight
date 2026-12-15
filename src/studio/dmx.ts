@@ -8,6 +8,7 @@ interface Session {
   token: string;
   maxUniverse: number;
   maxUniverses: number;
+  usbUniverse?: number;
   reviewedLayout?: string;
   manual?: ManualAtmosphere;
 }
@@ -33,7 +34,7 @@ async function post(url: string, token: string, body?: Uint8Array<ArrayBuffer>) 
   const data = await res.json().catch(() => null);
   if (!res.ok || data?.ok !== true) {
     throw new Error(
-      data?.error || 'Start a local bridge with --studio-dmx and --studio-routes, --artnet-ip or --sacn-ip.',
+      data?.error || 'Start a local bridge with --studio-dmx and --studio-routes, --dmx-usb-pro, --artnet-ip or --sacn-ip.',
     );
   }
   return data;
@@ -73,6 +74,7 @@ export class DmxOutput {
     address: string,
     reviewedLayout?: string,
     routing?: { plan: RoutePlan; patch: Patch },
+    occupied?: readonly number[],
   ): Promise<string> {
     if (this.opening || this.session) throw new Error('DMX is already open or connecting.');
     const input = address.trim();
@@ -101,6 +103,7 @@ export class DmxOutput {
       (!review.valid || !review.universes.length || (reviewedLayout && reviewedLayout !== review.layout))
     )
       throw Error('Check the route plan against the current patch.');
+    const universes = review?.universes ?? [...(occupied ?? [])];
     this.opening = true;
     this.cancelled = false;
     try {
@@ -108,17 +111,16 @@ export class DmxOutput {
       const data = await post(endpoint + '/open', 'open');
       if (!data.token || typeof data.token !== 'string')
         throw Error('This bridge does not support Studio DMX.');
+      let usbUniverse: number | undefined;
       try {
         if (
-          !Array.isArray(data.outputs) ||
-          !data.outputs.length ||
           !Number.isInteger(data.maxUniverse) ||
           !Number.isInteger(data.maxUniverses)
         ) {
           throw Error('This bridge does not support Studio DMX.');
         }
         if (this.cancelled) throw Error('DMX connection cancelled.');
-        checkRouteHandshake(data.version, data.routePlan, review?.plan, review?.universes ?? []);
+        usbUniverse = checkRouteHandshake(data.version, data.routePlan, review?.plan, universes, data);
         if (
           review &&
           (review.universes.length > data.maxUniverses || review.universes.at(-1)! > data.maxUniverse)
@@ -142,6 +144,7 @@ export class DmxOutput {
         token: data.token,
         maxUniverse: data.maxUniverse,
         maxUniverses: data.maxUniverses,
+        usbUniverse,
         reviewedLayout,
       });
       if (data.atmosphere)
@@ -172,6 +175,11 @@ export class DmxOutput {
   send(patch: Patch, colors: Colors, blackout = false, aims?: Aims, manualAllowed = false): void {
     const session = this.session;
     if (!session) return;
+    if (session.usbUniverse !== undefined &&
+        (patch.universes.length !== 1 || patch.universes[0] !== session.usbUniverse)) {
+      this.fail('DMX USB Pro requires a patch occupying only U' + session.usbUniverse + '. Reconnect after review.');
+      return;
+    }
     if (session.manual) {
       session.manual.observe(!blackout && manualAllowed === true);
       const u = session.manual.config.universe;

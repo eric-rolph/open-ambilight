@@ -15,8 +15,9 @@ Also exposes v3.0 Companion APIs (zero extra hardware required):
   - GET  /api/info      -> LAN URL for Phone Remote QR Code
   - GET/POST /api/state -> 2-way Desktop <-> Phone state synchronization
   - GET/POST /api/alert -> Webhook alert pulse overlay (Pomodoro, Discord, Home Assistant, CI/CD)
-  - POST /api/studio/dmx[/open|/stop] -> addressed Art-Net/sACN, loopback only
-    with --studio-dmx. This reserves those two outputs for Studio until restart.
+  - POST /api/studio/dmx[/open|/stop] -> addressed DMX, loopback only
+    with --studio-dmx. Studio owns the selected DMX outputs until restart.
+    --dmx-usb-pro PORT outputs one patch universe on an ENTTEC DMX USB Pro.
     --studio-routes FILE splits or mirrors universe ranges between unicast nodes.
     --dmx-source-ip binds every DMX output to a specific local IPv4 address.
 """
@@ -30,6 +31,7 @@ import http.server
 import ipaddress
 import json
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -581,6 +583,42 @@ class SacnBridge:
             self._sock = None
 
 
+class DmxUsbPro:
+    """ENTTEC 70304 API v1.44, pp. 1 and 4. Output only, no device probing."""
+
+    def __init__(self, port: str, universe: int = 1) -> None:
+        if type(universe) is not int or not 1 <= universe <= 32768:
+            raise ValueError("Choose a Studio universe from 1 to 32768.")
+        if not isinstance(port, str) or not re.fullmatch(
+            r"(?i:COM[1-9][0-9]*)|/dev/(?:ttyUSB[0-9]+|ttyACM[0-9]+|"
+            r"(?:cu|tty)\.usbserial[\w.-]*|serial/by-id/[\w][\w.:-]*)", port, re.ASCII
+        ):
+            raise ValueError("Choose a local device such as COM5, /dev/ttyUSB0 or /dev/cu.usbserial-1234.")
+        try:
+            import serial
+        except ImportError as exc:
+            raise ValueError("Install pyserial with python -m pip install pyserial.") from exc
+        self.universe = universe
+        self.failed = False
+        # The FTDI virtual COM baud setting does not set the DMX refresh rate.
+        self._port = serial.Serial(port, baudrate=57600, timeout=0, write_timeout=0.25, exclusive=True)
+
+    def transmit(self, slots: bytes) -> None:
+        if len(slots) != 512:
+            raise ValueError("DMX USB Pro requires a full 512-slot frame.")
+        # Label 6, little-endian payload length 513, zero start code, 512 slots.
+        packet = b"\x7e\x06\x01\x02\x00" + slots + b"\xe7"
+        try:
+            if self._port.write(packet) != len(packet):
+                raise OSError("Incomplete serial write")
+        except OSError as exc:
+            self.failed = True
+            raise OSError("DMX USB Pro write failed. Output state unknown. Check the adapter and restart the bridge.") from exc
+
+    def close(self) -> None:
+        self._port.close()
+
+
 STUDIO_ROUTE = "/api/studio/dmx"
 STUDIO_MAX_UNIVERSES = 4096
 STUDIO_MAX_HEADS = 8192
@@ -834,11 +872,17 @@ class StudioDmx:
     """One writer, fixed destinations from CLI, and a blackout watchdog."""
 
     def __init__(self, artnet: ArtNetBridge, sacn: SacnBridge, atmosphere: str | None = None,
-                 *, routes: StudioRoutes | None = None) -> None:
+                 *, routes: StudioRoutes | None = None, usb: DmxUsbPro | None = None) -> None:
         self.artnet, self.sacn = artnet, sacn
         self.routes = routes
+        self.usb = usb
         self.max_universe = 32768
         self.outputs = []
+        if usb is not None:
+            if routes or artnet.connected or sacn.connected or atmosphere is not None:
+                raise ValueError("DMX USB Pro requires a dedicated Studio lighting output.")
+            self.max_universe = usb.universe
+            self.outputs.append(f"ENTTEC DMX USB Pro · U{usb.universe}")
         if routes:
             if artnet.connected or sacn.connected or atmosphere is not None:
                 raise ValueError("Studio routes require dedicated lighting outputs")
@@ -872,6 +916,8 @@ class StudioDmx:
                     raise ValueError("Invalid Studio handshake")
                 if self._token:
                     raise ValueError("Studio DMX already in use. Disconnect the other desk first.")
+                if self.usb and self.usb.failed:
+                    raise OSError("DMX USB Pro is offline. Check the adapter and restart the bridge.")
                 self._token = uuid.uuid4().hex
                 self._last_input = time.monotonic()
                 answer = {"ok": True, "version": 1, "holdMask": True, "token": self._token, "outputs": self.outputs,
@@ -879,6 +925,8 @@ class StudioDmx:
                 if self.routes:
                     answer["version"] = 2
                     answer["routePlan"] = self.routes.plan
+                if self.usb:
+                    answer.update(usbUniverse=self.usb.universe, maxUniverses=1)
                 if self.atmosphere:
                     answer["atmosphere"] = self.atmosphere.describe()
                     answer["maxUniverses"] = STUDIO_MAX_UNIVERSES - 1
@@ -927,7 +975,9 @@ class StudioDmx:
             header, body = body[:ATMOS_HEADER], body[ATMOS_HEADER:]
         elif path != STUDIO_ROUTE:
             raise ValueError("Invalid DMX request")
-        data, dark = read_dmx_frame(body, self.max_universe)
+        data, dark = read_dmx_frame(body, 32768 if self.usb else self.max_universe)
+        if self.usb and data.keys() != {self.usb.universe}:
+            raise ValueError(f"DMX USB Pro requires a patch occupying only U{self.usb.universe}.")
         if self.routes:
             for u in data:
                 if u not in self.routes.targets:
@@ -952,8 +1002,8 @@ class StudioDmx:
         try:
             self._transmit(data)
         except OSError:
-            if self.routes:
-                # End the lease and darken reachable mirrors immediately on a partial send.
+            if self.routes or self.usb:
+                # End the lease and attempt blackout immediately on a partial send.
                 self._stop()
             raise
         self._last_input = time.monotonic()
@@ -970,6 +1020,9 @@ class StudioDmx:
         if wait > 0:
             time.sleep(wait)
         self._last_send = time.monotonic()
+        if self.usb:
+            self.usb.transmit(data[self.usb.universe])
+            return
         if self.routes:
             self.routes.transmit(data, terminate)
             return
@@ -1681,7 +1734,7 @@ def make_handler(
                     self._send_json({"error": "Studio DMX requires a local page and bridge"}, 403)
                     return
                 if studio is None:
-                    self._send_json({"error": "Start with --studio-dmx and --studio-routes, --artnet-ip or --sacn-ip."}, 503)
+                    self._send_json({"error": "Start with --studio-dmx and --studio-routes, --dmx-usb-pro, --artnet-ip or --sacn-ip."}, 503)
                     return
                 try:
                     length = int(self.headers.get("Content-Length") or 0)
@@ -1803,6 +1856,27 @@ def _dmx_outputs(args: argparse.Namespace) -> tuple[ArtNetBridge, SacnBridge]:
 def start_server(args: argparse.Namespace) -> None:
     manual = getattr(args, "studio_atmosphere", None)
     route_file = getattr(args, "studio_routes", None)
+    usb_port = getattr(args, "dmx_usb_pro", None)
+    usb_universe = getattr(args, "dmx_usb_universe", None)
+    if usb_port is None and usb_universe is not None:
+        raise SystemExit("--dmx-usb-universe requires --dmx-usb-pro PORT")
+    if usb_port is not None:
+        if not args.studio_dmx:
+            raise SystemExit("--dmx-usb-pro requires --studio-dmx")
+        if (any(value is not None for value in (
+                route_file, manual, args.artnet_ip, args.sacn_ip,
+                getattr(args, "dmx_source_ip", None), getattr(args, "serial_port", None),
+        )) or args.artnet_universe != 0 or args.sacn_universe != 1):
+            raise SystemExit("Use --dmx-usb-pro without network DMX, manual atmosphere or --serial-port.")
+        try:
+            usb = DmxUsbPro(usb_port, 1 if usb_universe is None else usb_universe)
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"Cannot initialize --dmx-usb-pro. {exc}") from exc
+        try:
+            _serve(args, ArtNetBridge(), SacnBridge(), usb=usb)
+        finally:
+            usb.close()
+        return
     if manual is not None and not args.studio_dmx:
         raise SystemExit("--studio-atmosphere requires --studio-dmx and a dedicated universe")
     if route_file is not None:
@@ -1823,7 +1897,7 @@ def start_server(args: argparse.Namespace) -> None:
         return
     if args.studio_dmx:
         if not (args.artnet_ip or args.sacn_ip):
-            raise SystemExit("--studio-dmx requires --studio-routes or --artnet-ip and/or --sacn-ip")
+            raise SystemExit("--studio-dmx requires --studio-routes, --dmx-usb-pro or --artnet-ip and/or --sacn-ip")
         if not 0 <= args.artnet_universe < 32768 or not 1 <= args.sacn_universe <= 63999:
             raise SystemExit("Invalid universe. Use 0–32767 for Art-Net or 1–63999 for sACN.")
         # Pin CLI targets once. A resolver delay inside the per-universe send loop
@@ -1839,7 +1913,7 @@ def start_server(args: argparse.Namespace) -> None:
 
 
 def _serve(args: argparse.Namespace, artnet_bridge: ArtNetBridge, sacn_bridge: SacnBridge,
-           routes: StudioRoutes | None = None) -> None:
+           routes: StudioRoutes | None = None, *, usb: DmxUsbPro | None = None) -> None:
     manual = getattr(args, "studio_atmosphere", None)
     dist_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dist")
     serial_bridge = SerialBridge(port=args.serial_port, baudrate=args.baud, protocol=args.serial_protocol)
@@ -1854,7 +1928,7 @@ def _serve(args: argparse.Namespace, artnet_bridge: ArtNetBridge, sacn_bridge: S
     wled_bridge = WledUdpBridge(ip=args.wled_ip)
     ddp_bridge = DdpBridge(ip=args.ddp_ip)
     try:
-        studio = StudioDmx(artnet_bridge, sacn_bridge, manual, routes=routes) if args.studio_dmx else None
+        studio = StudioDmx(artnet_bridge, sacn_bridge, manual, routes=routes, usb=usb) if args.studio_dmx else None
     except ValueError as exc:
         artnet_bridge.close()
         sacn_bridge.close()
@@ -1902,7 +1976,9 @@ def _serve(args: argparse.Namespace, artnet_bridge: ArtNetBridge, sacn_bridge: S
             end = row["start"] + row["last"] - row["first"]
             protocol = "Art-Net" if row["protocol"] == "artnet" else "sACN"
             print(f"      U{row['first']}-{row['last']} -> {protocol} {row['ip']} ({row['start']}-{end})")
-    if studio:
+    if usb:
+        print(f"  [+] ENTTEC DMX USB Pro: {args.dmx_usb_pro} (Studio U{usb.universe} only)")
+    elif studio:
         print("  [+] Art-Net/sACN reserved for Studio DMX on localhost. Disconnect before repatching.")
     if govee_bridge.connected:
         print(f"  [+] Govee LAN UDP:   {args.govee_ip}:4003")
@@ -1911,7 +1987,7 @@ def _serve(args: argparse.Namespace, artnet_bridge: ArtNetBridge, sacn_bridge: S
     if ha_bridge.connected:
         print(f"  [+] Home Assistant:  {args.ha_url} -> {args.ha_entity} (Matter/Zigbee/Hue/HomeKit)")
     all_bridges = [msi_bridge, openrgb_bridge, serial_bridge, wled_bridge, ddp_bridge, artnet_bridge, sacn_bridge, govee_bridge, lifx_bridge, ha_bridge]
-    if not routes and not any(b.connected for b in all_bridges):
+    if not routes and not usb and not any(b.connected for b in all_bridges):
         print("  [i] Running in Telemetry + Audio + Spotify + Webhook + 2-Way Sync mode (no hardware attached).")
     print("=" * 68)
 
@@ -1969,7 +2045,11 @@ if __name__ == "__main__":
     parser.add_argument("--artnet-ip", default=None, help="Art-Net DMX controller IP (port 6454)")
     parser.add_argument("--dmx-source-ip", metavar="IPV4",
                         help="Bind Art-Net and sACN output to this local IPv4 address (default: OS selection)")
-    parser.add_argument("--studio-dmx", action="store_true", help="Reserve Art-Net/sACN for addressed Studio output from localhost")
+    parser.add_argument("--studio-dmx", action="store_true", help="Reserve DMX outputs for addressed Studio output from localhost")
+    parser.add_argument("--dmx-usb-pro", metavar="PORT",
+                        help="ENTTEC DMX USB Pro (70304) local serial port for --studio-dmx, output only")
+    parser.add_argument("--dmx-usb-universe", metavar="N", type=int,
+                        help="Only occupied Studio universe for --dmx-usb-pro (1–32768, default 1)")
     parser.add_argument("--studio-routes", metavar="FILE",
                         help="Load Studio unicast routes from JSON for lighting only, instead of --artnet-ip/--sacn-ip")
     parser.add_argument("--studio-atmosphere", metavar="MODE:UNIVERSE:CHANNEL",

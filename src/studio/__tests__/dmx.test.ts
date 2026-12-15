@@ -58,6 +58,53 @@ describe('Studio output via simulated local bridge', () => {
     routes: [{ protocol: 'artnet' as const, ip: '192.0.2.11', first: 1, last: 1, start: 0 }],
   };
   const routed = { ...caps, version: 2, routePlan: plan, outputs: ['Art-Net'] };
+  const usb = {
+    ...caps, outputs: ['ENTTEC DMX USB Pro · U7'], usbUniverse: 7, holdMask: true, maxUniverse: 7, maxUniverses: 1,
+  };
+
+  it('pins the single selected USB universe through the first frame and preserves Studio addresses', async () => {
+    const send = vi.fn(async (path: string, _init: RequestInit) =>
+      path.endsWith('/open') ? Response.json(usb) : success(),
+    );
+    vi.stubGlobal('fetch', send);
+    const errors = vi.fn();
+    const out = new DmxOutput(errors);
+    const u7 = buildPatch([{ ...head, dmxUniverse: 7 }]);
+    const occupied = [7];
+    const opening = out.connect(url, undefined, undefined, occupied);
+    occupied[0] = 1;
+    expect(await opening).toBe(usb.outputs[0]);
+    out.send(patch, rgb);
+    expect(out.connected).toBe(false);
+    expect(errors).toHaveBeenCalledWith(expect.stringMatching(/only U7/));
+    expect(send.mock.calls.map(([path]) => path)).toEqual([root + '/open', root + '/stop']);
+    await out.connect(url, undefined, undefined, u7.universes);
+    out.send(u7, rgb);
+    expect(send.mock.calls[3][0]).toBe(root);
+    expect([...(send.mock.calls[3][1].body as Uint8Array).slice(8, 10)]).toEqual([0, 7]);
+    await out.disconnect();
+  });
+
+  it('releases an unverified or incompatible USB lease without sending any slots', async () => {
+    for (const [occupied, response] of [
+      [undefined, usb],
+      [[1], usb],
+      [[1, 7], usb],
+      [[7], { ...usb, holdMask: false }],
+      [[7], { ...usb, maxUniverse: 8 }],
+      [[7], { ...usb, outputs: ['Art-Net'] }],
+      [[7], { ...usb, usbUniverse: undefined }],
+      [[7], { ...usb, atmosphere: {} }],
+      [[7], { ...usb, version: 2, routePlan: plan }],
+    ] as const) {
+      const send = vi.fn(async (path: string) => path.endsWith('/open') ? Response.json(response) : success());
+      vi.stubGlobal('fetch', send);
+      const out = new DmxOutput(vi.fn());
+      await expect(out.connect(url, undefined, undefined, occupied)).rejects.toThrow();
+      expect(send.mock.calls.map(([path]) => path)).toEqual([root + '/open', root + '/stop']);
+      expect(out.connected).toBe(false);
+    }
+  });
   it.each([
     ['legacy bridge ignoring a plan', caps, true],
     ['unexpected destinations', routed, false],

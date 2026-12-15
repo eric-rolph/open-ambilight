@@ -44,11 +44,8 @@ export class PlayerBridge {
     if (typeof data.token !== 'string' || !data.token) throw Error('Missing bridge lease.');
     this.token = data.token;
     try {
-      checkRouteHandshake(data.version, data.routePlan, this.routePlan, this.patch.universes);
+      checkRouteHandshake(data.version, data.routePlan, this.routePlan, this.patch.universes, data);
       if (
-        !Array.isArray(data.outputs) ||
-        !data.outputs.length ||
-        data.outputs.some((v) => !['Art-Net', 'sACN'].includes(v)) ||
         (this.patch.requiresReview && data.holdMask !== true) ||
         data.atmosphere !== undefined ||
         !Number.isInteger(data.maxUniverse) ||

@@ -11,7 +11,7 @@ export const patchCaution = 'Keep specialist effects off lighting destinations. 
 export const protocols = [
   ['Art-Net · ArtDmx', 'In / out', 'Local unicast output and mirrored routes. A separate receiver previews one source. No ArtPoll discovery, ArtSync or ArtRdm.'],
   ['sACN · E1.31', 'In / out', 'Local IPv4 unicast output at priority 100. Separate single-source preview. No multicast subscriptions, source merging, per-address priority or universe sync.'],
-  ['DMX512', 'Via node', 'Studio encodes addressed data. A compatible external gateway provides the physical line. No native USB-DMX adapter driver.'],
+  ['DMX512', 'Output', 'Via a network node or the local bridge with ENTTEC DMX USB Pro 70304. USB accepts one selected universe. No USB input, RDM or multi-port support.'],
   ['RDM / RDMnet', 'Missing', 'No E1.20 or E1.33 fixture discovery, remote configuration or sensor feedback.'],
   ['MIDI / MSC', 'Input', 'Notes and CC for lighting controls. Limited MIDI Show Control GO rehearsal. No general two-way desk session.'],
   ['LTC / MTC / ArtTimeCode', 'Partial', 'Studio follows LTC and forward MIDI timecode and can export LTC WAV. ArtTimeCode input belongs to the independent timeline player.'],

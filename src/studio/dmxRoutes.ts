@@ -120,13 +120,41 @@ export function routeCoverage(plan: RoutePlan, universes: readonly number[]) {
   return { missing, mirrored, packets, used };
 }
 
-/** A routed session requires an exact match with the reviewed file. No legacy fallback. */
+type BridgeCapabilities = {
+  outputs?: unknown;
+  usbUniverse?: unknown;
+  maxUniverse?: unknown;
+  maxUniverses?: unknown;
+  holdMask?: unknown;
+  atmosphere?: unknown;
+};
+
+/** Shared by Studio and the standalone player. A USB session pins one specific
+ * universe, even when the first frame arrives after a patch edit. */
 export function checkRouteHandshake(
   version: unknown,
   actual: unknown,
   expected: RoutePlan | undefined,
   universes: readonly number[],
-): void {
+  bridge?: BridgeCapabilities,
+): number | undefined {
+  if (bridge) {
+    const { outputs, usbUniverse: u } = bridge;
+    if (!Array.isArray(outputs) || !outputs.length) throw Error('Missing Studio DMX outputs.');
+    if (u !== undefined) {
+      if (
+        version !== 1 || actual !== undefined || expected !== undefined ||
+        typeof u !== 'number' || !Number.isInteger(u) || u < 1 || u > 32768 ||
+        bridge.maxUniverse !== u || bridge.maxUniverses !== 1 || bridge.holdMask !== true ||
+        bridge.atmosphere !== undefined || outputs.length !== 1 || outputs[0] !== 'ENTTEC DMX USB Pro · U' + u
+      ) throw Error('Check the dedicated DMX USB Pro configuration on the bridge.');
+      if (universes.length !== 1 || universes[0] !== u)
+        throw Error('DMX USB Pro requires a patch occupying only U' + u + '. Check --dmx-usb-universe.');
+      return u;
+    }
+    if (outputs.some((v) => v !== 'Art-Net' && v !== 'sACN'))
+      throw Error('Unsupported Studio DMX output.');
+  }
   if (version === 1) {
     if (actual !== undefined || expected !== undefined)
       throw Error('This bridge does not support a route plan. Start it with --studio-routes.');

@@ -393,6 +393,31 @@ function simulatedBridge(expected, actual, overrides) {
   return { bridge, calls };
 }
 
+test('the player accepts only a dedicated USB Pro matching its occupied universe', async () => {
+  const usb = {
+    outputs: ['ENTTEC DMX USB Pro · U1'], maxUniverse: 1, maxUniverses: 1, usbUniverse: 1, holdMask: true,
+  };
+  const { bridge } = simulatedBridge(undefined, undefined, usb);
+  await bridge.open();
+  assert.equal(bridge.outputs, usb.outputs[0]);
+  bridge.send(Uint8Array.of(1), false, assert.fail, performance.now() + 1000);
+  await nextTurn();
+  await bridge.close();
+  assert.equal(bridge.sent, 1);
+  for (const override of [
+    { outputs: ['ENTTEC DMX USB Pro · U7'], maxUniverse: 7, usbUniverse: 7 },
+    { outputs: ['Art-Net', ...usb.outputs] },
+    { usbUniverse: undefined },
+    { maxUniverses: 2 },
+    { holdMask: false },
+    { version: 2 },
+  ]) {
+    const rejected = simulatedBridge(undefined, undefined, { ...usb, ...override });
+    await assert.rejects(rejected.bridge.open());
+    assert.deepEqual(rejected.calls, [['/open', 'open'], ['/stop', 'test-only']]);
+  }
+});
+
 test('releases an incompatible lease before any lighting frames', async () => {
   for (const [expected, actual, overrides] of [
     [undefined, routes],
