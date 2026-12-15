@@ -1,5 +1,7 @@
 import { functionReview, showInterval } from './fixtureFunctions';
 import { activeFit, estimatedFit, prismOptics } from './prismPreview';
+import { bladeSettings } from './bladeEditor';
+import { nativeMap } from './nativeFrame';
 import { driveLabels } from './goboSlots';
 import { groups, profiles, type Fixture, type Show } from './model';
 import { capabilities, capabilityNames, equipment, type Inventory, gaps } from './equipment';
@@ -129,7 +131,9 @@ export function unitDetail(s: Show, i: number, patch: Patch) {
   const lamp = f.kind === 'moving_head' || f.kind === 'spot';
   const width = e.range ? e.range.join('–') + '°' : beam?.beamAngle ? beam.beamAngle + '°' : 'Fixed';
   return `<div class="eq-unit-title"><div><small>${groups[f.group]} · Fixture ${i + 1}</small><h3>${esc(f.name)}</h3>${esc(label(f))}</div><span>${f.enabled ? 'U' + f.dmxUniverse + ' · ' + f.dmxChannel : 'Muted'}<small>${patch.rows[i]?.channels ?? 0} slots</small></span></div>
- <div class="eq-mapping">${capabilities.map((k) => `<span class="${e.controls[k] ? 'yes' : ''}">${e.controls[k] ? '✓' : '–'} ${capabilityNames[k]}</span>`).join('')}</div>
+ <div class="eq-mapping">${capabilities.map((k) => k === 'framing' && nativeMap(p)
+   ? '<span class="yes">✓ A/B blades</span>'
+   : `<span class="${e.controls[k] ? 'yes' : ''}">${e.controls[k] ? '✓' : '–'} ${capabilityNames[k]}</span>`).join('')}</div>
  <p>${e.color} · ${e.cells} ${e.cells === 1 ? 'cell' : 'cells'} · ${width} beam ${e.feed ? ' · ' + esc(e.feed) : ''}${p?.catalog ? ' · Catalog mode' : data ? ' · Imported GDTF' : ''}</p>
  ${
    lamp
@@ -137,7 +141,7 @@ export function unitDetail(s: Show, i: number, patch: Patch) {
  <div class="eq-line"><label>Beam angle °<input type="number" min="1" max="120" step=".1" id="eq-angle" placeholder="Auto" value="${a?.angle ?? ''}"></label>
  <label>Transmission %<input type="number" min="0" max="100" step=".1" id="eq-gain" value="${a ? +(100 * a.transmission).toFixed(3) : 100}"></label></div>
  </div><div id="eq-lens-view"></div></div>
- <small>Preview only. A fitted angle overrides zoom. Clear the name to remove the accessory.</small>${prismSettings(f)}`
+ <small>Preview only. A fitted angle overrides zoom. Clear the name to remove the accessory.</small>${prismSettings(f)}${bladeSettings(f)}`
      : ''
  }
  ${

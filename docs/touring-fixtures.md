@@ -67,7 +67,7 @@ In **Cues → Tracking → Blades**, choose the fixture and motor end, then set 
 | [Elation Proteus Lucius, p. 7](https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf#page=7) | Standard 34–41, 42. Extended 47–62, 63–64 | ±45° |
 | [Vari-Lite VL3600 Profile IP, p. 5](https://vari-lite.s3.eu-west-1.amazonaws.com/graphics/technical/documents/vl3600-profile-ip-dmx.pdf#page=5) | Both modes 29–36, 37 | ±60° |
 
-Example Assistant drafts include `cue 1 fixture 1 blade1a 25% track`, `cue 2 fixture 1 blade1b 40% only` and `executor 1 step 1 fixture 1 moduleturn -50% track`. Motors use the framing fade clock. All motor bytes hold through blackout and are included in the bridge hold mask. Console feedback reads the native values. Recheck setup after replacing a head, including its numbering, orientation, mechanical limits and clearance. Projected cuts in **Frame beam** remain a separate visualization for these modes. There is no calibrated motor-to-image transform or blade collision model.
+Example Assistant drafts include `cue 1 fixture 1 blade1a 25% track`, `cue 2 fixture 1 blade1b 40% only` and `executor 1 step 1 fixture 1 moduleturn -50% track`. Motors use the framing fade clock. All motor bytes hold through blackout and are included in the bridge hold mask. Console feedback reads the native values. Recheck setup after replacing a head, including its numbering, orientation, mechanical limits and clearance. In [Equipment → Blade calibration](blade-calibration.md), fit the projected edges to measurements for a particular head and mode. Generic **Frame beam** cuts remain independent. The preview does not model mechanical collisions.
 
 ## Optics and output
 

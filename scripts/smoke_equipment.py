@@ -61,6 +61,31 @@ def run(page):
     q('#eq-rpm').fill('135')
     q('#eq-linear').fill('7.5')
     layout(['#eq-detail', '.eq-prisms'])
+    q('#eq-blades > summary').click()
+    q('#eq-b-test').select_option('0')
+    q('#eq-b-travel').press('End')
+    expect(q('#eq-b-projection')).to_have_text('0% open')
+    q('#eq-b-travel').press('Home')
+    expect(q('#eq-b-projection')).to_have_text('100% open')
+    q('#eq-b-use').check()
+    q('#eq-b-source').fill('Reference A')
+    q('#eq-b-0edge').select_option('1')
+    expect(q('#eq-b-status')).to_contain_text('exactly one blade')
+    expect(q('#eq-save')).to_be_disabled()
+    q('#eq-b-1edge').select_option('0')
+    q('#eq-b-0swap').check()
+    q('#eq-b-0a').fill('500')
+    q('#eq-b-0b').fill('500')
+    q('#eq-b-travel').press('End')
+    expect(q('#eq-b-projection')).to_have_text('50% open')
+    q('#eq-blades details summary').click()
+    q('#eq-b-0ah').fill('510')
+    expect(q('#eq-save')).to_be_disabled()
+    q('#eq-b-0ah').fill('185')
+    q('#eq-b-test').select_option('cue')
+    expect(q('#eq-b-turn')).to_be_disabled()
+    expect(q('#eq-b-projection')).to_have_text('100% open')
+    layout(['#eq-detail', '#eq-blades', '.eq-b-table', '.eq-b-scope'])
     q('#eq-filter').fill('prism')
     expect(q('#eq-channels')).to_contain_text('index / spin')
     q('#eq-filter').fill('pan')
@@ -97,23 +122,31 @@ def run(page):
     assert report['cues'][6]['arc']['level'] == 1
     assert report['cues'][6]['pixels'][0]['pattern'] == 'facets'
     assert report['patch']['valid'] and len(report['fixtures']) == 400
+    fit = report['fixtures'][0]['bladeFit']
+    assert fit['catalog'] == 'rivale-65' and fit['source'] == 'Reference A'
+    assert fit['blades'][0] == {'edge':1, 'swap':True, 'a':{'half':185,'full':500}, 'b':{'full':500}}
+    assert all('bladeFit' not in f for f in report['fixtures'][1:])
     q('#eq-save').click()
     expect(q('#dialog')).to_be_hidden()
     result = saved(page)
     assert result['fixtures'][0]['accessory'] == {'name': 'Breakup diffuser', 'angle': 26, 'transmission': .73}
     assert result['fixtures'][0]['prismFit'] == {'catalog':'rivale-65','circular':6,'linear':7.5,'rpm':135,'travel':360}
     assert result['equipmentPreview']
+    assert result['fixtures'][0]['bladeFit'] == fit
     assert result['cues'][6]['arc']['palette'] == 'jade'
     q('#undo').click()
     before = saved(page)
     assert before['cues'][2] == result['cues'][2]
     assert 'accessory' not in before['fixtures'][0] and 'prismFit' not in before['fixtures'][0]
+    assert 'bladeFit' not in before['fixtures'][0]
     assert all(e in result['effects'] for e in before['effects'])
     q('#redo').click()
     assert saved(page) == result
     page.reload(wait_until='domcontentloaded')
     expect(q('#eq-accessory')).to_have_value('Breakup diffuser')
     expect(q('#eq-rpm')).to_have_value('135')
+    expect(q('#eq-b-use')).to_be_checked()
+    expect(q('#eq-b-0ah')).to_have_value('185')
     page.keyboard.press('Escape')
     q('button.project').click()
     q('[data-phase=program]').click()

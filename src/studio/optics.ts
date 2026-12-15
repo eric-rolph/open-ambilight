@@ -2,6 +2,7 @@ import { along, axes, lens, type Aim, type Point } from './heads';
 import { clamp, type Fixture, type Venue } from './model';
 import { rockFace } from './sandstone';
 import { frameArea, framePlanes, framePolygon, sameFrame, type Framing } from './framing';
+import { activeBlades, projectedBlades, type BladeFit } from './bladeCalibration';
 
 type Pt = { x: number; y: number };
 type Ctx = CanvasRenderingContext2D;
@@ -39,6 +40,21 @@ export function frameGate(framing?: Framing): FrameGate | undefined {
   lastGate = { saved: { cuts: [...cuts], angles: [...angles], rotation }, gate };
   gates.set(framing, lastGate);
   return gate;
+}
+
+// Reuse the derived frame for repeated lens, ambient and beam passes. frameGate
+// checks the values each time, including edits to a held or incoming pose.
+const projections = new WeakMap<BladeFit, Framing>();
+export function fixtureGate(f: Fixture, aim: Pick<Aim, 'native' | 'framing'>): FrameGate | undefined {
+  if (aim.native && f.bladeFit) {
+    const fit = activeBlades(f);
+    if (fit) {
+      const shape = projectedBlades(fit, aim.native, projections.get(fit));
+      projections.set(fit, shape);
+      return frameGate(shape);
+    }
+  }
+  return frameGate(aim.framing);
 }
 
 /** Store blade planes in the fixed optical basis. The gobo rotates downstream
@@ -102,7 +118,7 @@ export function traceBeam(f: Fixture, v: Venue, aim: Aim) {
   const radius = 0.055 * iris + distance * tangent;
   const defocus =
     aim.focusDistance === undefined ? 0 : clamp(Math.abs(distance / diagonal - aim.focusDistance) * 4);
-  const gate = frameGate(aim.framing);
+  const gate = fixtureGate(f, aim);
   return { end, radius, distance, ray, right, up, surface, zoom, defocus, iris, frost, gain:gain*(f.accessory?.transmission??1), gate };
 }
 type Trace = ReturnType<typeof traceBeam>;

@@ -237,6 +237,88 @@ dialog.equipment-panel {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  & #eq-blades {
+    container-type: inline-size;
+  }
+  & #eq-blades .eq-b-fields,
+  & #eq-blades :is(.eq-b-scope, .eq-b-data, .eq-b-angles, .eq-b-table, .eq-b-half) {
+    display: grid;
+    gap: 8px;
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  & #eq-blades #eq-b-state, & #eq-blades b {
+    color: var(--mint);
+  }
+  & #eq-blades .eq-b-fields {
+    margin-top: 10px;
+    gap: 11px;
+  }
+  & #eq-blades #eq-b-projection {
+    background: #0c1019;
+    padding: 6px;
+    border-radius: 8px;
+    text-align: center;
+  }
+  & #eq-b-projection svg {
+    display: block;
+    margin: auto;
+    width: 105px;
+    max-width: 100%;
+  }
+  & #eq-blades .eq-b-scope > div {
+    min-width: 0;
+  }
+  & #eq-blades .eq-range {
+    margin-top: 8px;
+  }
+  & #eq-blades :is(.eq-b-table, .eq-b-half) {
+    font-size: 12px;
+    color: var(--muted);
+    text-align: center;
+    grid-template-columns: 36px minmax(52px, 1.4fr) 23px repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  & #eq-blades .eq-b-half {
+    margin-top: 8px;
+    grid-template-columns: 36px repeat(2, minmax(0, 1fr));
+  }
+  & #eq-blades .eq-b-table input[type=checkbox] {
+    justify-self: center;
+  }
+  & #eq-blades .eq-b-angles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  & #eq-blades :is(input[type=number], select) {
+    padding-inline: 4px;
+    width: 100%;
+  }
+  & #eq-blades #eq-b-status.warn {
+    color: #ffb598;
+  }
+  @container (max-width: 320px) {
+    & #eq-blades .eq-b-table {
+      grid-template-columns: 28px minmax(53px, 1.2fr) 22px repeat(2, minmax(0, 1fr));
+      font-size: 11px;
+      gap: 3px;
+    }
+    & #eq #eq-blades :is(input[type=number], select) {
+      padding-inline: 2px;
+      font-size: 11px;
+    }
+    & #eq-blades input::-webkit-inner-spin-button {
+      appearance: none;
+    }
+  }
+  @container (min-width: 305px) {
+    & #eq-blades .eq-b-scope {
+      grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr);
+      gap: 14px;
+    }
+    & #eq-blades .eq-b-data {
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    }
+  }
   & .eq-lens .eq-line {
     margin-top: 9px;
   }

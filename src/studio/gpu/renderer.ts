@@ -3,7 +3,7 @@ import { BodyStage } from './bodyStage';
 import type { Frame } from '../engine';
 import { clamp, type Show, type Fixture } from '../model';
 import { isLamp, axes, lens } from '../heads';
-import { beamEnvelope, frameGate, writeFramePlanes } from '../optics';
+import { beamEnvelope, fixtureGate, writeFramePlanes } from '../optics';
 import { buildScenery } from './scenery';
 import { Spectators } from './spectators';
 import { FxRenderer } from './fx';
@@ -226,7 +226,7 @@ export class Renderer {
       if (!f.enabled || !b) continue;
       const programmed = frame.aim.get(f.id);
       const aim = programmed ?? f;
-      const gate = frameGate(aim.framing);
+      const gate = fixtureGate(f, aim);
       if (gate && !gate.area) continue;
       const batch = gate
         ? (this.beams[1] ??= new BeamBatch(this.gl, true, this.capacity))
@@ -400,7 +400,7 @@ export class Renderer {
         // Light reflected back into the room follows the open gate area.
         if (isLamp(f)) {
           const aim = frame.aim.get(f.id) ?? f;
-          const throughput = clamp(aim.iris ?? 1) ** 2 * (frameGate(aim.framing)?.area ?? 1)
+          const throughput = clamp(aim.iris ?? 1) ** 2 * (fixtureGate(f, aim)?.area ?? 1)
             * (f.accessory?.transmission ?? 1);
           red *= throughput;
           green *= throughput;

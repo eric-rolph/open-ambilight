@@ -1,4 +1,5 @@
 import { estimatedFit } from './prismPreview';
+import { mountBladeEditor } from './bladeEditor';
 import { type Show, groups, validateShow } from './model';
 import type { Moment } from './songScan';
 import { buildPatch } from './patch';
@@ -164,6 +165,7 @@ export function openEquipment(
     if (page === 'score' && plan) paintCue();
   }
   function showUnit(scroll = false) {
+    const hadInvalidFit = !!el('detail').querySelector('#eq-blades[data-invalid]');
     const list = filterRig(s, val('find'), val('group'));
     if (!list.includes(chosen)) chosen = list[0] ?? -1;
     const offset = Math.max(0, Math.floor(list.indexOf(chosen) / 100) * 100);
@@ -188,6 +190,7 @@ export function openEquipment(
     if (scroll && active) host.scrollTop = active.offsetTop - host.offsetTop;
     const base = { ...s, fixtures };
     el('detail').innerHTML = unitDetail(base, chosen, patch);
+    if (hadInvalidFit) review();
     el('detail').scrollTop = 0;
     if (chosen === -1) return;
     const rows = () => {
@@ -195,6 +198,15 @@ export function openEquipment(
     };
     rows();
     input('filter').oninput = rows;
+    mountBladeEditor(el('detail'), base, fixtures[chosen], index, (fit, invalid) => {
+      if (!invalid) {
+        const unit = { ...fixtures[chosen] };
+        if (fit) unit.bladeFit = fit;
+        else delete unit.bladeFit;
+        fixtures[chosen] = unit;
+      }
+      review();
+    });
     if (input('rpm')) {
       const keys = Object.keys(estimatedFit) as (keyof typeof estimatedFit)[];
       const updateFit = (restore = false) => {
@@ -280,8 +292,9 @@ export function openEquipment(
       const conflicts = compiled.show.projection ? projectionConflicts(compiled.show.projection).length : 0;
       const moved = changes.reduce((sum, c) => sum + (c.optics?.applied ?? 0), 0);
       const changed = moved || counts.some(Boolean) || n || p.match !== !!s.equipmentPreview;
-      button('save').disabled = busy || !changed || !!el('detail').querySelector('.eq-prisms input:invalid');
-      button('export').disabled = busy;
+      const invalidFit = !!el('detail').querySelector('.eq-prisms input:invalid, #eq-blades[data-invalid]');
+      button('save').disabled = busy || !changed || invalidFit;
+      button('export').disabled = busy || invalidFit;
       button('save').textContent = plan ? 'Apply draft' : 'Apply';
       const summary = counts[0] + ' light · ' + counts[1] + ' pixel · ' + counts[2] + ' FX';
       el('total').textContent = summary;
@@ -293,7 +306,7 @@ export function openEquipment(
             : plan
               ? summary + (moved ? ' · ' + moved + ' optical moves' : '') + (n ? ' · ' + n + ' fittings' : '')
               : n
-                ? n + ' optical changes'
+                ? n + (n === 1 ? ' optical change' : ' optical changes')
                 : 'Unmapped controls are preview only.',
         !patch.valid || !!conflicts,
       );

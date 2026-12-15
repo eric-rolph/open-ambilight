@@ -1,7 +1,7 @@
 import { clamp, type Fixture, type Show } from '../model';
 import type { Frame } from '../engine';
 import { axes, isLamp } from '../heads';
-import { frameGate } from '../optics';
+import { fixtureGate } from '../optics';
 
 type Point = { x: number; y: number };
 type Vec = [number, number, number];
@@ -571,7 +571,7 @@ export class Emitters {
         instances[at++] = ray.y;
         instances[at++] = ray.depth;
         const rgb = dark || !f.enabled ? undefined : frame.rgb.get(f.id);
-        const gate = frameGate(aim.framing);
+        const gate = fixtureGate(f, aim);
         // The geometry pass stores square-root encoded lens colour.
         const aperture = (aim.iris ?? 1) * Math.sqrt((gate?.area ?? 1) * (f.accessory?.transmission ?? 1));
         lampRGB(rgb, instances, at, aperture);

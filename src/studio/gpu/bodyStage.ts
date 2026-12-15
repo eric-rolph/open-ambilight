@@ -3,7 +3,7 @@ import type { Camera } from './camera';
 import type { Fixture, Show } from '../model';
 import type { EquipmentBody, Vector3 as V } from '../equipment';
 import type { Frame } from '../engine';
-import { frameGate } from '../optics';
+import { fixtureGate } from '../optics';
 import { articulate, cross, normalTo, unit, stageOptics, type Joint } from '../equipmentPose';
 import { stageBodies, bodyFrame } from '../bodyLibrary';
 
@@ -170,7 +170,7 @@ class InstancedBody {
       rows.set(pose.pan, k + 12);
       rows.set(pose.tilt, k + 24);
       const rgb = black || !f.enabled || !show.master ? undefined : frame.rgb.get(f.id);
-      const gate = frameGate(aim.framing);
+      const gate = fixtureGate(f, aim);
       const scale = (aim.iris ?? 1) * Math.sqrt((gate?.area ?? 1) * (f.accessory?.transmission ?? 1));
       let red = 0,
         green = 0,

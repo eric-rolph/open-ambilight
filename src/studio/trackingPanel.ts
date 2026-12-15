@@ -1,6 +1,7 @@
 import { groups, patterns, type Cue, type Show } from './model';
 import { equipment } from './equipment';
 import { isNative, nativeLanes, nativeLabel, nativeMap, type NativeLane } from './nativeFrame';
+import { activeBlades } from './bladeCalibration';
 import { isWheel, isPrism, goboSlots, driveWidth, wheelMotion, splitWheel } from './goboSlots';
 import { isVl, vlNames, vlSelector } from './vlOptics';
 import {
@@ -152,7 +153,7 @@ export function openTracking(
     <div id="tk-rotor" hidden><label>Rotating wheel<select id="tk-rotating" aria-label="Rotating gobo wheel"><option value="1">Gobo 1</option><option value="2">Gobo 2</option></select></label></div>
     <div id="tk-blades" hidden>
       <label>Motor<select id="tk-blade" aria-label="Native blade end"></select></label>
-      <small>Fixture numbering · Check orientation on the installed head. Projected cuts are separate.</small>
+      <small id="tk-blade-fit"></small>
     </div>
     <div id="tk-cells" hidden>
       <label for="tk-cell">Cell</label>
@@ -281,6 +282,10 @@ export function openTracking(
     rotor.value = second ? '2' : '1';
     field('blades').hidden = bank !== 'blades';
     if (bank === 'blades') {
+      const fit = activeBlades(f);
+      field('blade-fit').textContent = fit
+        ? 'Blade preview · ' + fit.source + ' · Verify orientation on the installed head.'
+        : 'For projected cuts, add measurements in Equipment → Blade calibration.';
       const selector = field<HTMLSelectElement>('blade');
       selector.replaceChildren(...nativeLanes.slice(0,8).map(key => {
         const source = traceFixture(current(),id(),key)[index];
