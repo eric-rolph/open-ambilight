@@ -6,6 +6,7 @@ import { reviewXlights, saveXlights, scanXlights } from './xlightsExchange';
 import { reviewAbleton, saveAbleton, scanAbleton } from './abletonExchange';
 import { readMa2, saveMa2 } from './ma2Exchange';
 import { scanMax, readMax } from '../interaction/maxExchange';
+import { isCallsHeader, reviewVideoCalls } from './exchange';
 import { readResolume } from './resolume';
 import { readUsitt } from './usittExchange';
 import { reviewSvgPlot } from './svgPlot';
@@ -126,6 +127,18 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
     };
   if (ext === 'csv' || ext === 'qxw') {
     const eos = ext === 'csv';
+    if (
+      eos &&
+      /^\uFEFF?"?Cue[",;\t]/.test(new TextDecoder().decode(bytes.subarray(0, 16))) &&
+      isCallsHeader(text())
+    ) {
+      return {
+        title: 'VJ call sheet',
+        info: 'Nominal cue times · operator instructions only',
+        warnings: [],
+        compare: () => reviewVideoCalls(s, text()),
+      };
+    }
     if (eos && /^No\.,["]?Name["]?,["]?Group["]?,/.test(new TextDecoder().decode(bytes.subarray(0, 64))))
       return 'csv';
     const { rows, unpatched, preview, warnings } = (eos ? scanDesk : scanQlc)(bytes);

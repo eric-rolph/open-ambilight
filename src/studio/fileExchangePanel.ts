@@ -214,7 +214,8 @@ export function openFileExchange(
           'Pair video columns with lighting cues, prepare VJ calls and save column labels in a copy. ' +
             guide('resolume', 'Deck workflow'),
           choice('avc', 'Clapperboard', 'Choose AVC') +
-            choice('vj-demo', 'Clapperboard', 'Plan without a file'),
+            choice('vj-demo', 'Clapperboard', 'Plan without a file') +
+            choice('vj-csv', 'FolderOpen', 'Open call sheet'),
         ) +
         group(
           'Video wall · OTIO / CMX 3600',
@@ -230,6 +231,7 @@ export function openFileExchange(
         );
       on('avc', () => pick('.avc'));
       on('vj-demo', openPlanner);
+      on('vj-csv', () => pick('.csv'));
       on('svg-open', () => pick('.svg'));
       on('svg', () => save(s.name + '.svg', exportSvgPlot(s), 'image/svg+xml'));
       if (s.set?.length) {

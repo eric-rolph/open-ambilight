@@ -111,13 +111,95 @@ export function exportCsv(fixtures: readonly Fixture[]): string {
   return csv;
 }
 
+const callsHeader = 'Cue,Name,Time (s),Video,Deck,Column,Label,Composition ID,Deck ID,Column ID';
+export function isCallsHeader(text: string) {
+  const row = parseRows(text.replace(/^\ufeff/, '').split(/[\r\n]/, 1)[0])[0];
+  return row?.length === 10 && row.join(',') === callsHeader;
+}
+
+/** Reconcile the complete call sheet by cue number, exact name and nominal time.
+ * A single mistyped cue or incomplete set must never shift the rest of a show. */
+export function reviewVideoCalls(s: Show, text: string) {
+  const [head, ...rows] = parseRows(text.replace(/^\ufeff/, ''));
+  if (!head || head.length !== 10 || head.join(',') !== callsHeader || rows.length !== s.cues.length)
+    throw Error('Use the complete Studio call sheet with one row per lighting cue.');
+  const unguard = (v: string) => (v.startsWith("'") && needsGuard.test(v.slice(1)) ? v.slice(1) : v);
+  const seen = new Set<number>();
+  const cues = s.cues.map((c) => ({ ...c }));
+  for (const r of rows) {
+    const [n, name, t, action, deck, column, label, compositionId, deckId, columnId] = r;
+    const i = Number(n) - 1;
+    const cue = cues[i];
+    if (
+      r.length !== 10 ||
+      !cue ||
+      !/^[1-9]\d*$/.test(n) ||
+      seen.has(i) ||
+      cue.name !== unguard(name) ||
+      !/^\d+(\.\d+)?$/.test(t) ||
+      Number(t) !== Number(cue.time.toFixed(6))
+    )
+      throw Error('Check the cue numbers, names and times against the open show.');
+    seen.add(i);
+    if (action === 'Hold' && r.slice(4).every((v) => !v)) delete cue.videoCall;
+    else if (action === 'Take' && /^[1-9]\d*$/.test(column) && deck.trim() && label.trim()) {
+      cue.videoCall = {
+        compositionId,
+        deckId,
+        columnId,
+        deck: unguard(deck),
+        column: +column,
+        label: unguard(label),
+      };
+    } else throw Error('Cue ' + n + ' needs a complete Take or a Hold with all six call fields empty.');
+  }
+  const show = validateShow({ ...s, cues });
+  const describe = (c: Show['cues'][number]) =>
+    c.videoCall
+      ? [
+          JSON.stringify(c.videoCall.deck),
+          String(c.videoCall.column),
+          JSON.stringify(c.videoCall.label),
+          [c.videoCall.compositionId, c.videoCall.deckId, c.videoCall.columnId].join('/'),
+        ].join(' · ')
+      : 'Hold';
+  const preview = cues.map((c, i) => ({
+    number: i + 1,
+    name: c.name,
+    before: describe(s.cues[i]),
+    after: describe(c),
+  }));
+  return {
+    show,
+    preview,
+    rows: rows.length,
+    changed: preview.filter((p) => p.before !== p.after).length,
+    warnings: [
+      'Call sheets are instructions for the operator. Verify column IDs and media against the original deck.',
+    ],
+  };
+}
+
 /** VJ's offline call sheet. Times are nominal if the operator waits for GO. */
-export function videoCallsCsv(s:Show) {
-  const rows = s.cues.map((c,i)=>{
+export function videoCallsCsv(s: Show) {
+  const rows = s.cues.map((c, i) => {
     const v = c.videoCall;
-    return [i+1,c.name,+c.time.toFixed(6),v?'Take':'Hold',v?.deck??'',v?.column??'',v?.label??'',v?.compositionId??'',v?.deckId??'',v?.columnId??''].map(cell).join(',');
+    return [
+      i + 1,
+      c.name,
+      +c.time.toFixed(6),
+      v ? 'Take' : 'Hold',
+      v?.deck ?? '',
+      v?.column ?? '',
+      v?.label ?? '',
+      v?.compositionId ?? '',
+      v?.deckId ?? '',
+      v?.columnId ?? '',
+    ]
+      .map(cell)
+      .join(',');
   });
-  return 'Cue,Name,Time (s),Video,Deck,Column,Label,Composition ID,Deck ID,Column ID\r\n'+rows.join('\r\n')+'\r\n';
+  return callsHeader + '\r\n' + rows.join('\r\n') + '\r\n';
 }
 
 /** Cue report for the stage manager. Fixture numbers refer to the patch sheet. */
