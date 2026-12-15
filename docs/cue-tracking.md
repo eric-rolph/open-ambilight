@@ -20,10 +20,12 @@ The rehearsal copy patches a Rivale Profile in 42-channel mode at fixture 1. In 
 | Light | Fixture level and RGB color supply defaults across the fixture. |
 | Position | Absolute pan and tilt in degrees. Releasing one axis leaves the other intact. |
 | Beam | Mapped zoom and six preview patterns, including open. Artwork is simulated and never selects a DMX wheel. |
-| Wheels | Explicit stationary positions from the selected factory chart. Slot 0 opens that wheel. Release returns to its patch setting. This affects DMX when output is connected. |
+| Wheels | Choose a factory slot, then its index or rotation on supported drives. Slot 0 opens that wheel. Release returns to its patch setting. This affects DMX when output is connected. |
+| Prisms | Choose independent circular and linear inserts, orientation or rotation. The VL3600 adds stepped motion. |
+| Blades | Set eight A/B motor ends and a separate module turn on supported profiles. |
 | Emitters | Choose a one-based cell. Its own level and color take precedence over that stack’s fixture defaults. Release the cell field to inherit the parent. A dimmer-only cell offers level control. |
 
-The supported fixed wheels are Rivale 42/65, Proteus Lucius 43/68 and VL3600 49/54. The two VL3600 modes also expose indexed wheel selection. The gobo timing window switches positions discretely at halfway. It never sweeps through neighboring channel values. Changing the fixture mode requires revisiting any stored wheel moves. Studio does not simulate the exact physical artwork or command arbitrary rotation speeds.
+The supported fixed wheels are Rivale 42/65, Proteus Lucius 43/68 and [VL3600 49/54](vl3600.md). Current modes also expose index and rotation. The gobo timing window switches positions discretely at halfway. It never sweeps through neighboring channel values. Check stored moves after changing modes. Preview artwork and rotation rates are approximate.
 
 ## Choose how far an edit travels
 
