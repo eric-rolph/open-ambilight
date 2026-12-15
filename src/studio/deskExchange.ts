@@ -240,7 +240,7 @@ export function scanDesk(file: Uint8Array) {
   };
 }
 
-function fixtureNumbers(fixtures: Fixture[]) {
+export function fixtureNumbers(fixtures: Fixture[]) {
   const index = new Map<number, number>();
   let imported = 0;
   fixtures.forEach((f, i) => {
