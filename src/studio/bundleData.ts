@@ -108,6 +108,7 @@ export function references(
     for (const id of Object.keys(c.focus)) used.add(id);
     for (const id of Object.keys(c.marks ?? {})) used.add(id);
     for (const id of Object.keys(c.tracking ?? {})) used.add(id);
+    if (c.assert && c.assert !== 'all') for (const id of Object.keys(c.assert.fixtures ?? {})) used.add(id);
     for (const id of Object.keys(c.transition?.individual ?? {})) used.add(id);
     for (const part of c.transition?.parts ?? []) for (const id of part.fixtures) used.add(id);
     for (const layer of c.layers) for (const id of layer.mask ?? []) used.add(id);
@@ -334,7 +335,7 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
   for (const c of cues) {
     fields(
       c,
-      'id name time fade notes layers focus trigger transition marks tracking balance phraseFamily arc live pixels pixelTracks videoCall',
+      'id name time fade notes layers focus trigger transition marks tracking assert balance phraseFamily arc live pixels pixelTracks videoCall',
     );
     list(c.layers, 24);
     if (!c.focus || typeof c.focus !== 'object' || Array.isArray(c.focus))
@@ -366,7 +367,7 @@ function checkPlaybackFields(bank: Pick<Show, 'executors' | 'take'>, known: Set<
     list(bank.executors, maxPages * pageSize);
     let total = 0;
     for (const x of bank.executors) {
-      fields(x, 'id slot name steps mode beat level attack release blend motion exclusive trackingPriority');
+      fields(x, 'id slot name steps mode beat level attack release blend motion exclusive trackingPriority priorityClass hardLtp assertAll');
       list(x.steps, 32);
       if ((total += x.steps.length) > 256) throw Error('Use up to 256 steps across all playbacks.');
       checkCueFields(x.steps, known);

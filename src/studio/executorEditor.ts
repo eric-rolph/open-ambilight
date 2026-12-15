@@ -4,6 +4,7 @@ import { makeLayer, palettes } from './presets';
 import { byId, dialog, esc, icon, open, opts, pad, type Icon } from './ui';
 import { makeExecutor, snapshot, replacePage } from './executorDesign';
 import { modes, mixes, type Executor } from './executors';
+import { labelPriority } from './playbackRules';
 import { editedColor, keepLayerColor } from './arcColor';
 import { colorStatus } from './arcLayers';
 
@@ -71,7 +72,9 @@ export function programSlot(
     box.innerHTML = `<div class="pe-foot"><button class="primary" type="submit">${icon('Check')}${title}</button>
    <span>Preview only</span>${stored ? action('delete', 'Delete playback', 'Trash2') : ''}</div><div id="pe-error" role="alert"></div>
     <div class="pe-fields">
-     ${control('x.name', 'Name', x.name)}${x.trackingPriority === undefined ? control('x.blend', 'Mix with stage', x.blend, mixes) : control('x.trackingPriority', 'Tracking priority', x.trackingPriority, undefined, 0, 100, 1)}
+     ${control('x.name', 'Name', x.name)}${x.trackingPriority === undefined ? control('x.blend', 'Mix with stage', x.blend, mixes) :
+       x.priorityClass ? '<p>Tracking · ' + esc(labelPriority(x)) + ' · Edit from the playback badge</p>' :
+       control('x.trackingPriority', 'Tracking priority', x.trackingPriority, undefined, 0, 100, 1)}
      ${control('x.mode', 'Step through', x.mode, modes)}${x.mode === 'manual' ? control('x.level', 'Start level (%)', Math.round(x.level * 100)) : control('x.beat', 'Beats per step', x.beat, undefined, 0.125, 64, 0.001)}
     </div>
     <div class="pe-fields pe-three">${control('x.attack', 'Fade in (s)', x.attack, undefined, 0, 30, 0.001)}${control('x.release', 'Fade out (s)', x.release, undefined, 0, 30, 0.001)}

@@ -10,6 +10,7 @@ import { validateChoreography, type Choreography } from './choreography';
 import { validateTransition, type Transition } from './transition';
 import { validateMarks, type Mark } from './marks';
 import { validateTracking, type TrackingRow } from './tracking';
+import { validateAssertion, type Assertion } from './playbackRules';
 import { validateProjection, type ProjectionDesign } from './projection';
 import { validateRecords, type AudienceRecords } from './audienceRecords';
 import { trimFixtureTiming } from './fixtureTimingRefs';
@@ -244,6 +245,8 @@ export function validateVideoCall(v: VideoCall) {
     throw Error('Check the video deck, column and cue label.');
 }
 export interface Cue {
+  /** Reclaim carried values when this independent playback step runs. */
+  assert?: Assertion;
   videoCall?: VideoCall;
   /** Sparse main-stack instructions, keyed by fixture ID. Absence inherits. */
   tracking?: Record<string,TrackingRow>;
@@ -477,7 +480,7 @@ export function validateShow(s: Show): Show {
   return s;
 }
 
-export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; duration: number }) {
+export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; duration: number }, playback = false) {
   const fixtureIds = new Set(s.fixtures.map((f) => f.id));
   // Cue bundles carry fixture references only. Resolve capabilities against
   // the real patch after the bundle's references have been mapped.
@@ -493,6 +496,10 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     if (c.transition !== undefined) validateTransition(c.transition, fixtureIds);
     if (c.marks !== undefined) validateMarks(c.marks, fixtureIds);
     if (c.tracking !== undefined) validateTracking(c.tracking, fixtureIds, patch);
+    if (c.assert !== undefined) {
+      if (!playback) throw Error('Stored Assert requires an independent tracked playback.');
+      validateAssertion(c, fixtureIds, patch);
+    }
     if (c.balance !== undefined) validateBalance(c.balance);
     if (c.arc !== undefined) validateArc(c.arc);
     validatePixelTracks(c);
@@ -571,6 +578,7 @@ export function mergeRig(s: Show, list: Fixture[], venue = s.venue): Show {
     // Keep surviving identities without silently reinterpreting their moves
     // on a smaller pixel bank or a different motor/optical personality.
     if (trimmed.tracking) validateTracking(trimmed.tracking, ids, patch);
+    if (trimmed.assert) validateAssertion(trimmed, ids, patch);
     return trimmed;
   };
   const cues = s.cues.map(trim);

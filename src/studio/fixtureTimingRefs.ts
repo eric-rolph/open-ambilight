@@ -1,6 +1,7 @@
 import type { Cue } from './model';
 import type { Mark } from './marks';
 import type { TrackingRow } from './tracking';
+import { remapAssertions } from './playbackRules';
 import type { CuePart, Transition } from './transition';
 
 type Timings = NonNullable<Transition['individual']>;
@@ -75,6 +76,7 @@ export function trimFixtureTiming(cue: Cue, ids: ReadonlySet<string>): Cue {
   mapTracking(cue, (id) => (ids.has(id) ? [id] : []));
   mapMarks(cue, (id) => (ids.has(id) ? [id] : []));
   mapParts(cue, (id) => (ids.has(id) ? [id] : []));
+  remapAssertions(cue, id => ids.has(id) ? [id] : []);
   const timings = cue.transition?.individual;
   if (timings) assign(cue, Object.fromEntries(Object.entries(timings).filter(([id]) => ids.has(id))));
   return cue;
@@ -93,6 +95,7 @@ export function removeFixtureTiming(cue: Cue, id: string) {
   }
   if (cue.transition?.parts?.some((part) => part.fixtures.includes(id)))
     mapParts(cue, (fixture) => (fixture === id ? [] : [fixture]));
+  remapAssertions(cue, fixture => fixture === id ? [] : [fixture]);
   const timings = cue.transition?.individual;
   if (!timings || !Object.hasOwn(timings, id)) return;
   const next = { ...timings };
@@ -108,6 +111,8 @@ export function copyFixtureTiming(cue: Cue, from: string, to: string) {
   const parts = cue.transition?.parts;
   if (parts?.some((p) => p.fixtures.includes(from)) && !parts.some((p) => p.fixtures.includes(to)))
     mapParts(cue, (id) => (id === from ? [id, to] : [id]));
+  if (cue.assert && cue.assert !== 'all' && !Object.hasOwn(cue.assert.fixtures ?? {}, to))
+    remapAssertions(cue, id => id === from ? [id,to] : [id]);
   const timings = cue.transition?.individual;
   if (!timings || !Object.hasOwn(timings, from) || Object.hasOwn(timings, to)) return;
   // Treat imported IDs as data, including names from Object.prototype.
@@ -125,6 +130,7 @@ export function remapFixtureTiming(
 ) {
   mapTracking(cue, targets, missingTracking);
   mapParts(cue, targets, missingPart);
+  remapAssertions(cue, targets, missingTracking);
   mapMarks(cue, targets, missingMark);
   const timings = cue.transition?.individual;
   if (!timings) return;

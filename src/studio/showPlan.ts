@@ -1159,7 +1159,8 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     for (const e of show.executors.slice(0, 8))
       push(
         `Executor ${e.slot} ${clean(e.name, 22)} · ${e.steps.length} steps ${e.mode} ${e.beat} beats ${number(e.level * 100)}% ` +
-          (e.trackingPriority === undefined ? e.blend : 'tracking priority ' + e.trackingPriority),
+          (e.trackingPriority === undefined ? e.blend : 'tracking priority ' + e.trackingPriority +
+            (e.priorityClass ? ' '+e.priorityClass : '') + (e.assertAll ? ' assert all' : '')),
       );
   }
   if (show.set?.length) {

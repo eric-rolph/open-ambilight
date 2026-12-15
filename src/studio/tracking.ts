@@ -55,7 +55,7 @@ function cellOf(attr: string) {
   const match = /^cell:([1-9]\d{0,5}):(level|color)$/.exec(attr);
   if (match && +match[1] <= 250000) return { n: +match[1], field: match[2] as CellField };
 }
-function validAttribute(key: string): key is Attribute {
+export function validAttribute(key: string): key is Attribute {
   return attributes.some((a) => a === key) || !!cellOf(key);
 }
 export function attributeLabel(attr: Attribute) {

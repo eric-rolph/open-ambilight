@@ -22,7 +22,7 @@ with sync_playwright() as pw:
 
     def tracking(n):
         slot(n,"tracking").click()
-        expect(q("#pt-priority")).to_be_visible()
+        expect(q("#pt-class")).to_be_visible()
 
     def program(n, value):
         tracking(n)
@@ -71,6 +71,27 @@ with sync_playwright() as pw:
     page.keyboard.press("Escape")
     q('[data-pb="replay"]').click()
     q("#pb-pages").select_option("1")
+    tracking(3)
+    q("#pt-class").select_option("htp")
+    expect(q("#pt-fader")).to_be_disabled()
+    q("#pt-scope").select_option("partial")
+    q("#pt-parameter").select_option("level")
+    q("#pt-add").click()
+    expect(q("#pt-count")).to_contain_text("1 of 1")
+    expect(q("#pt-chosen")).to_contain_text("Level")
+    for w in [360,768,1440]:
+        page.set_viewport_size({"width":w,"height":900})
+        for element in ["#pt","#pt-rules","#dialog"]:
+            assert q(element).evaluate("e=>e.scrollWidth<=e.clientWidth+1"),(element,w)
+    if len(sys.argv)>2:
+        q("#dialog").screenshot(path=str(Path(sys.argv[2]) / "playback-rules.png"))
+    q("#pt-save").click()
+    expect(slot(3,"tracking")).to_have_text("HTP")
+    tracking(3)
+    expect(q("#pt-priority")).to_be_hidden()
+    expect(q("#pt-class")).to_have_value("htp")
+    expect(q("#pt-chosen")).to_contain_text("Level")
+    page.keyboard.press("Escape")
     tracking(1)
     q("#pt-remove").click()
     expect(slot(1,"tracking")).to_have_text("Track")
@@ -81,6 +102,8 @@ with sync_playwright() as pw:
     slots = {x["slot"]: x for x in data["executors"]}
     assert "trackingPriority" not in slots[1] and "tracking" not in slots[1]["steps"][0]
     assert slots[3]["trackingPriority"] == 73
+    assert slots[3]["priorityClass"] == "htp"
+    assert next(iter(slots[3]["steps"][0]["assert"]["fixtures"].values())) == ["level"]
     assert next(iter(slots[3]["steps"][0]["tracking"].values()))["level"]["value"] == 0.83
     assert not any(c.get("tracking") for c in data["cues"])
     assert not errors, errors

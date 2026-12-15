@@ -8,6 +8,7 @@ import { openBuilder, type PagePreview } from './executorBuilder';
 import { programSlot } from './executorEditor';
 import { openTakeEditor } from './takeEditor';
 import { openPlaybackTracking } from './playbackTrackingPanel';
+import { priorityNames } from './playbackRules';
 import './executor.css';
 
 type Host = {
@@ -42,7 +43,7 @@ function tile(slot: number, x?: Executor) {
   const col = visibleColors(first, first.layers.find((l) => l.enabled) ?? first.layers[0]);
   return `<div class="pb-channel" style="--ink:${col[1]};--a:${col[0]};--b:${col[2]}" data-slot="${slot}">
  <div class="pb-heading"><button data-pb="edit" aria-label="Edit playback ${slot}" title="Edit ${esc(x.name)}">${index}<strong>${esc(x.name)}</strong></button>
- ${button('tracking', 'Playback ' + slot + ' tracking and ownership', 'Rows3', x.trackingPriority === undefined ? 'Track' : 'P' + x.trackingPriority, x.trackingPriority === undefined ? '' : 'pb-tracked')}</div>
+ ${button('tracking', 'Playback ' + slot + ' tracking and ownership', 'Rows3', x.trackingPriority === undefined ? 'Track' : x.priorityClass ? priorityNames[x.priorityClass] : 'P' + x.trackingPriority, x.trackingPriority === undefined ? '' : 'pb-tracked')}</div>
  <div class="pb-info"><span>${modes[x.mode]}</span>${x.trackingPriority === undefined ? '' : button('assert', 'Assert ' + x.name + ' tracked values without advancing', undefined, 'Assert')}<small></small></div>
  <div class="pb-meter"><i></i></div>
  <label><input type="range" min="0" max="1" step="0.01" value="${x.level}" aria-label="Playback ${slot} level"><output>${percent(x.level)}</output></label>
@@ -286,7 +287,8 @@ export class PlaybackDesk {
       const update = (target: Element, text: string) => {
         if (target.textContent !== text) target.textContent = text;
       };
-      update(info, status);
+      const assertion = x.steps[v.step]?.assert;
+      update(info, status + (x.assertAll || assertion==='all' ? ' ◆' : assertion ? ' ◇' : ''));
       const assert = tile.querySelector<HTMLButtonElement>('[data-pb=assert]');
       if (assert) assert.disabled = this.replay || takes || !(v.on || v.bump);
       update(tile.querySelector('output')!, percent(v.level));

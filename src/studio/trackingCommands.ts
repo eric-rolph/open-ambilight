@@ -1,5 +1,6 @@
 import type { Cue, Show } from './model';
 import type { Executor } from './executors';
+import { asserted } from './playbackRules';
 import { equipment } from './equipment';
 import { isNative, nativeMap } from './nativeFrame';
 import { isWheel, isPrism, goboSlots, goboWheels, driveWidth } from './goboSlots';
@@ -179,6 +180,10 @@ function protectedSpans(stack: Cue[], duration: number, playback?: Executor) {
               move.kind,
               move.owner,
               playback?.trackingPriority,
+              playback?.priorityClass,
+              playback?.hardLtp,
+              playback?.assertAll,
+              playback && stack.slice(i,ends.get(lane) ?? stack.length).map(q => asserted(q,id,attr)),
               playback?.mode,
               playback?.mode === 'manual' ? null : playback?.beat,
             ]),

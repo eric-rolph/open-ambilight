@@ -1,5 +1,6 @@
 import { validateCueStack, type Cue } from './model';
 import type { Attribute } from './tracking';
+import { validatePolicy, type PriorityClass } from './playbackRules';
 
 export const modes = { manual: 'Manual GO', loop: 'Loop', once: 'One shot' };
 export const mixes = { htp: 'Highest (HTP)', add: 'Add', replace: 'Replace', multiply: 'Multiply' };
@@ -18,6 +19,9 @@ export type Executor = {
   exclusive: number;
   /** When present the step stack contributes sparse moves only. */
   trackingPriority?: number;
+  priorityClass?: PriorityClass;
+  assertAll?: true;
+  hardLtp?: true;
 };
 export type TakeEvent = {
   at: number;
@@ -39,11 +43,15 @@ export type InterruptedMoves = Map<
   >
 >;
 export type ExecutorFrame = {
+  /** Master position before attack/release, for hard LTP and HTP scaling. */
+  master?: number;
+  envelope?: number;
   tracking?: {
     x: Executor;
     step: number;
     prior?: number;
     origins?: InterruptedMoves;
+    raised?: ClaimStamp;
     claim: (source: number, previous: boolean) => ClaimStamp;
   };
   cue: Cue;
@@ -108,7 +116,8 @@ export function validateExecutors(s: DeskData): void {
     if (total > 256) throw Error('Use up to 256 steps across all playbacks.');
     slots.add(x.slot);
     ids.add(x.id);
-    validateCueStack({ cues: x.steps, fixtures: s.fixtures, duration: 86400 });
+    validatePolicy(x);
+    validateCueStack({ cues: x.steps, fixtures: s.fixtures, duration: 86400 }, x.trackingPriority !== undefined);
     for (const cue of x.steps) {
       if (cue.marks !== undefined) throw Error('Marks belong to main cues only. Remove playback step marks.');
       if (cue.tracking !== undefined && x.trackingPriority === undefined)

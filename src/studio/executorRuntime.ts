@@ -14,10 +14,11 @@ type Run = {
   latched: boolean;
   pressed: boolean;
   origin: number;
-  off?: { at: number; from: number };
+  off?: { at: number; from: number; master: number };
   stamps?: ClaimStamp[];
   priorStamps?: ClaimStamp[];
   asserted?: ClaimStamp;
+  raised?: ClaimStamp;
   origins?: InterruptedMoves;
 };
 export interface PlaybackStatus {
@@ -69,7 +70,7 @@ function clock(r: Run, step: number, prior: number | undefined, start: number, b
       ? asserted
       : stamp;
   };
-  return { x, step, prior, claim, origins: r.origins };
+  return { x, step, prior, claim, origins: r.origins, raised:r.raised };
 }
 function frame(r: Run, t: number, level: number, bpm: number): ExecutorFrame {
   const { step, prior, age } = indexAt(r, t, bpm);
@@ -80,6 +81,8 @@ function frame(r: Run, t: number, level: number, bpm: number): ExecutorFrame {
   const fade = x.mode === 'manual' ? duration : Math.min(duration, span(x, bpm));
   return {
     ...(x.trackingPriority === undefined ? {} : { tracking: clock(r, step, prior, t - age, bpm) }),
+    master: r.off?.master ?? (r.pressed ? 1 : level),
+    envelope: r.off ? strength(r,t,level) / r.off.master : strength(r,t,1),
     cue,
     previous: prior === undefined ? undefined : x.steps[prior],
     mix: prior === undefined ? 1 : ramp(age, fade),
@@ -196,10 +199,11 @@ export class PlaybackRack {
   }
   private end(r: Run, t: number) {
     if (r.off) return;
+    const master = r.pressed ? 1 : this.level(r.x);
     const from = strength(r, t, this.level(r.x));
     r.pressed = r.latched = false;
     if (!from || !r.x.release) this.runs.delete(r.x.id);
-    else r.off = { at: t, from };
+    else r.off = { at: t, from, master };
   }
   private expire(t: number, bpm: number) {
     for (const r of this.runs.values()) {
@@ -220,6 +224,10 @@ export class PlaybackRack {
     }
     if (action === 'level') {
       if (!Number.isFinite(value)) return;
+      // Raising a parked explicit master can take intensity without
+      // reclaiming pan or color. Legacy numeric-only desks keep GO order.
+      if (prior && !prior.off && x.priorityClass && !this.level(x) && value! > 0)
+        prior.raised = { at:t, serial:++this.serial };
       this.levels.set(x.id, clamp(value!));
       return;
     }
@@ -340,7 +348,8 @@ export class TakeRecorder {
     const last = this.events.at(-1);
     const stamp = Math.max(last?.at ?? 0, at);
     const event = { at: stamp, executor: x.id, action, ...(action === 'level' ? { value } : {}) };
-    if (action === 'level' && last?.action === action && last.executor === x.id && stamp - last.at < 0.025) {
+    if (action === 'level' && last?.action === action && last.executor === x.id && stamp - last.at < 0.025 &&
+        (!x.priorityClass || (last.value !== 0 && value !== 0))) {
       last.value = value;
       return;
     }

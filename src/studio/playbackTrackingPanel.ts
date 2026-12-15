@@ -2,6 +2,8 @@ import { replacePage } from './executorDesign';
 import type { Executor, ExecutorFrame } from './executors';
 import type { Show } from './model';
 import { playbackClaims } from './playbackTracking';
+import { editPlaybackRules } from './playbackRulePanel';
+import { labelPriority } from './playbackRules';
 import { attributeLabel, rowAttributes, trackLabel, type Instruction } from './tracking';
 import { byId, dialog, esc, icon, open, toast } from './ui';
 import './playbackTracking.css';
@@ -33,16 +35,17 @@ export function openPlaybackTracking(
         ? 'Each step plays only its tracked attributes.'
         : 'Saving your first move switches this playback to tracking. Its original layer snapshots stay stored and stop playing.'
     }
-      Higher priority wins. At equal priority, the most recent move wins. Assert reclaims carried values without advancing.</p>
+      Assert on a running playback reclaims values without advancing.</p>
+    <section id="pt-rules" aria-label="Playback rules"></section>
     ${x.exclusive ? `<p class="pt-exclusive">Exclusive group ${x.exclusive} · GO releases other playbacks in this group. Click the playback name to change its group.</p>` : ''}
     <div class="pt-tools" id="pt-actions">
       <button class="primary" id="pt-edit">${icon('Rows3', 15)} Program moves</button>
-      ${enabled ? '<button id="pt-save">Save priority</button><button id="pt-remove">Restore snapshots</button>' : ''}
+      ${enabled ? '<button id="pt-save">Save rules</button><button id="pt-remove">Restore snapshots</button>' : ''}
     </div>
     <div class="pt-tools"><h3>Active claims</h3>
       <input type="search" id="pt-filter" aria-label="Filter by fixture, attribute or playback" placeholder="Fixture, attribute or playback">
       <button id="pt-refresh">${icon('RotateCcw', 14)} Refresh</button></div>
-    <p>All pages, highest priority first per fixture. Targets show programmed values before faders and fades. Release reveals the next claim or the stage mix.</p>
+    <p>All pages, in priority order. Values precede fades and faders. HTP compares actual levels per cell. The source shows the stored move and any later Assert.</p>
     <div id="pt-list"></div>
     <div id="pt-pages" hidden><button id="pt-prev">Previous</button><span role="status" id="pt-range"></span><button id="pt-next">Next</button></div>
     <p>${readOnly ? 'Monitoring only. Return to disconnected rehearsal to edit.' : 'Saving stops running playbacks.'} Gobo artwork is preview only. Factory wheel moves affect mapped DMX channels.</p>
@@ -51,21 +54,23 @@ export function openPlaybackTracking(
   );
   dialog.classList.add('playback-tracking');
   const priority = byId<HTMLInputElement>('pt-priority');
+  const read = editPlaybackRules(show, x, step, readOnly);
   function commit(next: Executor) {
     save(replacePage(show, [next]));
   }
   byId('pt-edit').onclick = async () => {
-    if (!priority.reportValidity()) return;
-    const value = priority.valueAsNumber;
-    const selected = Object.keys(x.steps[step].tracking ?? {})[0];
+    const state = read();
+    if (!state) return;
+    const { draft, index } = state;
+    const selected = Object.keys(draft.steps[index].tracking ?? {})[0];
     try {
       const { openTracking } = await import('./trackingPanel');
       if (!priority.isConnected || !dialog.open || readOnly) return;
       openTracking(
-        { ...show, cues: x.steps, duration: 86400 },
-        step,
+        { ...show, cues: draft.steps, duration: 86400 },
+        index,
         selected,
-        (steps) => commit({ ...x, trackingPriority: value, steps }),
+        (steps) => commit({ ...draft, steps }),
         scope,
       );
     } catch (e) {
@@ -74,9 +79,14 @@ export function openPlaybackTracking(
   };
   if (enabled) {
     byId('pt-save').onclick = () => {
-      if (!priority.reportValidity()) return;
-      commit({ ...x, trackingPriority: priority.valueAsNumber });
-      dialog.close();
+      const state = read();
+      if (!state) return;
+      try {
+        commit(state.draft);
+        dialog.close();
+      } catch (e) {
+        toast(e);
+      }
     };
     byId('pt-remove').onclick = () => {
       if (hasAsserts) return toast('Remove Assert events for this playback in the event list first.');
@@ -89,7 +99,13 @@ export function openPlaybackTracking(
         return;
       const next = structuredClone(x);
       delete next.trackingPriority;
-      for (const q of next.steps) delete q.tracking;
+      delete next.hardLtp;
+      delete next.priorityClass;
+      delete next.assertAll;
+      for (const q of next.steps) {
+        delete q.tracking;
+        delete q.assert;
+      }
       commit(next);
       dialog.close();
     };
@@ -119,8 +135,8 @@ export function openPlaybackTracking(
         const target = c.to === undefined ? 'Releasing' : trackLabel({ value: c.to } as Instruction, c.attr);
         rows.push(`<tr class="${owner.id === x.id ? 'pt-selected' : ''}">
           <td>${esc(f.name)}</td><td>${esc(label)}</td><td>${esc(target)}</td>
-          <td>${owner.slot} · ${esc(owner.name)}</td><td>S${c.source + 1}</td>
-          <td>P${owner.trackingPriority}</td><td>${Math.round(c.frame.level * 100)}%</td></tr>`);
+          <td>${owner.slot} · ${esc(owner.name)}</td><td>S${c.source + 1}${c.reclaimed !== undefined ? ' · Assert S' + (c.reclaimed + 1) : ''}</td>
+          <td>${esc(labelPriority(owner))}</td><td>${Math.round(c.frame.level * 100)}%</td></tr>`);
       }
     }
     byId('pt-list').innerHTML = count
