@@ -1,5 +1,5 @@
-import { validateCueStack, type Cue } from './model';
-import type { Attribute } from './tracking';
+import { validateCueStack, type Cue, type Fixture } from './model';
+import { trackingIssue, validAttribute, type Attribute } from './tracking';
 import { validatePolicy, type PriorityClass } from './playbackRules';
 
 export const modes = { manual: 'Manual GO', loop: 'Loop', once: 'One shot' };
@@ -23,10 +23,13 @@ export type Executor = {
   assertAll?: true;
   hardLtp?: true;
 };
+// A distinct action keeps older readers from treating a targeted Assert as a global one.
+export type ClaimTarget = { fixture: string; attr: Attribute | 'all' };
 export type TakeEvent = {
   at: number;
   executor: string;
-  action: 'go' | 'off' | 'level' | 'bump' | 'release' | 'assert';
+  action: 'go' | 'off' | 'level' | 'bump' | 'release' | 'assert' | 'reclaim';
+  target?: ClaimTarget;
   value?: number;
 };
 export type ClaimStamp = { at: number; serial: number };
@@ -39,6 +42,8 @@ export type InterruptedMoves = Map<
       index: number;
       weight: number;
       stamp: ClaimStamp;
+      pixels?: { weights: Float64Array; values: Float64Array };
+      rgb?: number[];
     }
   >
 >;
@@ -52,7 +57,7 @@ export type ExecutorFrame = {
     prior?: number;
     origins?: InterruptedMoves;
     raised?: ClaimStamp;
-    claim: (source: number, previous: boolean) => ClaimStamp;
+    claim: (source: number, previous: boolean, id: string, attr: Attribute) => ClaimStamp;
   };
   cue: Cue;
   previous?: Cue;
@@ -129,19 +134,48 @@ export function validateExecutors(s: DeskData): void {
   const events = s.take === undefined ? [] : s.take;
   if (!Array.isArray(events) || events.length > maxTake)
     throw Error('Use up to 8,192 recorded playback events.');
+  const patch = new Map(s.fixtures.filter((f): f is Fixture => 'profile' in f && 'ledCount' in f && 'kind' in f)
+    .map((f) => [f.id, f]));
   let at = 0;
   for (const e of events) {
     if (
       !e ||
       !valid(e.at, at, s.duration) ||
       !ids.has(e.executor) ||
-      !['go', 'off', 'level', 'bump', 'release', 'assert'].includes(e.action) ||
-      (e.action === 'assert' && xs.find((x) => x.id === e.executor)?.trackingPriority === undefined) ||
+      !['go', 'off', 'level', 'bump', 'release', 'assert', 'reclaim'].includes(e.action) ||
+      ((e.action === 'assert' || e.action === 'reclaim') &&
+        xs.find((x) => x.id === e.executor)?.trackingPriority === undefined) ||
+      (e.action !== 'reclaim' && e.target !== undefined) ||
       (e.action === 'level' ? !valid(e.value, 0, 1) : e.value !== undefined)
     )
       throw Error('Check the recording. Events must be ordered, in range and linked to existing playbacks.');
+    if (e.action === 'reclaim') {
+      const target = e.target;
+      if (!target || typeof target !== 'object' || Array.isArray(target) ||
+          Object.keys(target).length !== 2 || !Object.hasOwn(target, 'fixture') || !Object.hasOwn(target, 'attr') ||
+          !fixtures.has(target.fixture) || typeof target.attr !== 'string' ||
+          (target.attr !== 'all' && !validAttribute(target.attr)))
+        throw Error('Choose a fixture and tracked parameter for the recorded Assert.');
+      const fixture = patch.get(target.fixture);
+      if (fixture && target.attr !== 'all' && trackingIssue(fixture, target.attr))
+        throw Error('Recorded Assert references a parameter unavailable on ' + fixture.name + '.');
+    }
     at = e.at;
   }
+}
+/** Missing targets drop just their event. Never broaden a selection on transfer. */
+export function remapTake(take: TakeEvent[], destinations: (id: string) => readonly string[]) {
+  const result: TakeEvent[] = [];
+  for (const e of take) {
+    if (e.action === 'reclaim') {
+      if (!e.target) throw Error('Missing recorded Assert target.');
+      const ids = destinations(e.target.fixture);
+      if (ids.length + result.length > maxTake) throw Error('Mapping recorded Asserts exceeds the take limit.');
+      for (const fixture of ids) result.push({ ...e, target: { ...e.target, fixture } });
+    } else result.push(e);
+    if (result.length > maxTake) throw Error('Mapping recorded Asserts exceeds the take limit.');
+  }
+  return result;
 }
 export function scaleTake(take: TakeEvent[] | undefined, scale: number, duration: number) {
   return take?.map((e) => ({ ...e, at: Math.min(duration, e.at * scale) }));

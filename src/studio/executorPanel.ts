@@ -3,7 +3,7 @@ import { visibleColors } from './arcColor';
 import { byId, esc, icon, clock, pad, dialog, toast, type Icon } from './ui';
 import { generatePage } from './executorDesign';
 import { PlaybackRack, TakeRecorder, type EventType } from './executorRuntime';
-import { type Executor, type ExecutorFrame, modes } from './executors';
+import { type ClaimTarget, type Executor, type ExecutorFrame, modes } from './executors';
 import { openBuilder, type PagePreview } from './executorBuilder';
 import { programSlot } from './executorEditor';
 import { openTakeEditor } from './takeEditor';
@@ -313,10 +313,10 @@ export class PlaybackDesk {
       tile.querySelector('[data-pb=go]')!.setAttribute('aria-pressed', String(v.on));
     }
   }
-  private log(x: Executor, a: EventType, v?: number, t = this.h.time()) {
+  private log(x: Executor, a: EventType, v?: number, t = this.h.time(), target?: ClaimTarget) {
     if (!this.rec) return;
     try {
-      this.rec.append(clamp(t, 0, this.h.show().duration), x, a, v);
+      this.rec.append(clamp(t, 0, this.h.show().duration), x, a, v, target);
     } catch (e) {
       const rec = this.rec;
       this.rec = undefined;
@@ -499,8 +499,23 @@ export class PlaybackDesk {
       }
       const s = this.materialize();
       const stamp = () => this.rehearsing || this.h.setTakes() ? this.h.time() : now();
+      const recording = this.rec;
+      const reclaim = (target: ClaimTarget, expectedStep: number) => {
+        if (this.h.show().executors !== s.executors || this.slot(n) !== x || recording !== this.rec ||
+            this.replay || this.h.setTakes() || !this.h.live() || !this.h.available()) return false;
+        const t = stamp();
+        this.rack.advance(t, s.bpm, this.fired);
+        const status = this.rack.status(x, t, s.bpm);
+        if (status.step !== expectedStep || !status.output ||
+            !this.rack.change(x, 'reclaim', t, s.bpm, undefined, target)) return false;
+        this.log(x, 'reclaim', undefined, t, target);
+        this.paint(t, true);
+        this.h.dirty();
+        return true;
+      };
       return openPlaybackTracking(s, x, this.rack.status(x, stamp(), s.bpm).step,
-        () => this.rack.sample(stamp(), s.bpm), this.save, readOnly);
+        () => this.rack.sample(stamp(), s.bpm), this.save, readOnly,
+        x.trackingPriority !== undefined && (!readOnly || recording) ? reclaim : undefined);
     }
     if (a === 'record' && this.rec) return this.finish();
     if (a === 'replay' && this.replay) return this.stopReplay();

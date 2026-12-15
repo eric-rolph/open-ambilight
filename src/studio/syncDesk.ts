@@ -2,6 +2,7 @@ import { cueDuration } from './transition';
 import { type Show, clamp, validateShow } from './model';
 import { validateEffects, fxKinds } from './fx';
 import { validateExecutors } from './executors';
+import { attributeLabel } from './tracking';
 import { designSongPage } from './songPlaybacks';
 import { scoreFx } from './fxScore';
 import { timingStudy } from './timingDesk';
@@ -98,12 +99,14 @@ export function events(s: Show, kind: Kind): Strip[] {
       label: slot?.name ?? 'Playback',
       hint:
         e.action.toUpperCase() +
+        (e.target ? ' · ' + s.fixtures.find((f) => f.id === e.target!.fixture)?.name +
+          ' · ' + (e.target.attr === 'all' ? 'All tracked' : attributeLabel(e.target.attr)) : '') +
         (e.value === undefined ? '' : ' ' + Math.round(e.value * 100) + '%') +
         ' · Slot ' +
         slot?.slot,
       at: e.at,
       end: e.at,
-      color: { go: '#7ddfc4', assert: '#75d6ff', off: '#ef958f', level: '#99bfff', bump: '#ffbf6b', release: '#cd91fd' }[
+      color: { go: '#7ddfc4', assert: '#75d6ff', reclaim: '#8ae5da', off: '#ef958f', level: '#99bfff', bump: '#ffbf6b', release: '#cd91fd' }[
         e.action
       ],
       enabled: true,

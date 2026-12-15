@@ -102,8 +102,10 @@ export function references(
   cues: Cue[] = [],
   set: SetPiece[] = [],
   library: LibraryEntry[] = [],
+  take: TakeEvent[] = [],
 ): FixtureRef[] {
   const used = new Set<string>();
+  for (const e of take) if (e.target) used.add(e.target.fixture);
   for (const c of cues) {
     for (const id of Object.keys(c.focus)) used.add(id);
     for (const id of Object.keys(c.marks ?? {})) used.add(id);
@@ -177,7 +179,7 @@ function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBund
         executors: executors ?? [],
         take,
         library: dependencies(library, steps),
-        refs: references(show.fixtures, steps),
+        refs: references(show.fixtures, steps, [], [], take),
       };
     }
     case 'power':
@@ -375,7 +377,7 @@ function checkPlaybackFields(bank: Pick<Show, 'executors' | 'take'>, known: Set<
   }
   if (bank.take !== undefined) {
     list(bank.take, maxTake);
-    for (const event of bank.take) fields(event, 'at executor action value');
+    for (const event of bank.take) fields(event, 'at executor action value target');
   }
 }
 

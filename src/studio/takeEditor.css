@@ -91,7 +91,17 @@ dialog.wide:has(.take-editor) {
   width: 113px;
 }
 .take-grid th:nth-child(5) {
-  width: 96px;
+  width: 141px;
+}
+.take-target:not(:empty) {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+}
+.take-target select {
+  color: #90ecdd;
+  min-width: 0;
+  max-width: 100%;
 }
 .take-grid th:nth-child(6) {
   width: 81px;

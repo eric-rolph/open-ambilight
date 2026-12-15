@@ -56,6 +56,14 @@ with sync_playwright() as pw:
     expect(rows).to_have_count(2)
     if len(sys.argv) > 2:
         page.screenshot(path=str(Path(sys.argv[2]) / "ownership.png"))
+    expect(q('#pt-list button[data-reclaim]')).to_have_count(2)
+    q('#pt-list button[data-reclaim]').first.click()
+    expect(q('#pt-result')).to_contain_text('Asserted')
+    expect(rows.first).to_contain_text("1 ·")
+    page.keyboard.press("Escape")
+    slot(3,"assert").click()
+    tracking(1)
+    expect(rows.first).to_contain_text("3 ·")
     page.keyboard.press("Escape")
     slot(1,"assert").click()
     tracking(1)
@@ -95,11 +103,29 @@ with sync_playwright() as pw:
     tracking(1)
     q("#pt-remove").click()
     expect(slot(1,"tracking")).to_have_text("Track")
+    q('[data-pb="record"]').click()
+    slot(3, "go").click()
+    tracking(3)
+    expect(q("#pt-live")).to_contain_text("Recording")
+    q('#pt-list button[data-reclaim]').first.click()
+    expect(q('#pt-result')).to_contain_text('Asserted')
+    page.keyboard.press("Escape")
+    q('[data-pb="record"]').click()
+    q('[data-pb="sheet"]').click()
+    expect(q('[data-edit="attribute"]')).to_have_value('level')
+    q('[data-edit="attribute"]').select_option('all')
+    q("#take-save").click()
+    q('[data-pb="sheet"]').click()
+    expect(q('[data-edit="attribute"]')).to_have_value('all')
+    q('[data-edit="attribute"]').select_option('level')
+    q('#take-save').click()
     q("button.project").click()
     with page.expect_download() as export:
         q("#dialog [data-act=save]").click()
     data = json.loads(export.value.path().read_text(encoding="utf-8-sig"))
     slots = {x["slot"]: x for x in data["executors"]}
+    targets = [e["target"] for e in data["take"] if e["action"] == "reclaim"]
+    assert targets == [{"fixture": next(iter(slots[3]["steps"][0]["tracking"])), "attr":"level"}], targets
     assert "trackingPriority" not in slots[1] and "tracking" not in slots[1]["steps"][0]
     assert slots[3]["trackingPriority"] == 73
     assert slots[3]["priorityClass"] == "htp"

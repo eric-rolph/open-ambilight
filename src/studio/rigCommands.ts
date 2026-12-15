@@ -206,6 +206,7 @@ function remove(show: Show, indices: number[]): Change {
   if (show.executors || show.library) {
     const trimmed = mergeRig(show, fixtures);
     if (show.executors) show.executors = trimmed.executors;
+    if (show.take) show.take = trimmed.take;
     if (show.library) show.library = trimmed.library;
   }
   show.fixtures = fixtures;

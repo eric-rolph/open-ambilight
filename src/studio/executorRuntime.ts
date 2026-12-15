@@ -1,4 +1,5 @@
-import type { ClaimStamp, Executor, ExecutorFrame, TakeEvent, InterruptedMoves } from './executors';
+import type { ClaimStamp, ClaimTarget, Executor, ExecutorFrame, TakeEvent, InterruptedMoves } from './executors';
+import { rowAttributes, type Attribute, type TrackingRow } from './tracking';
 import { captureMoves } from './playbackTracking';
 import { maxTake } from './executors';
 import { clamp, type Cue, type Show } from './model';
@@ -18,6 +19,7 @@ type Run = {
   stamps?: ClaimStamp[];
   priorStamps?: ClaimStamp[];
   asserted?: ClaimStamp;
+  selected?: Map<string, Map<Attribute, ClaimStamp>>;
   raised?: ClaimStamp;
   origins?: InterruptedMoves;
 };
@@ -55,19 +57,20 @@ function indexAt(r: Run, t: number, bpm: number) {
 // A GO claims only the parameters moved by this step. A carried value keeps
 // the time of its source step, including across simultaneous recorded GOs.
 function clock(r: Run, step: number, prior: number | undefined, start: number, bpm: number) {
-  const { x, stamps, priorStamps, asserted } = r;
+  const { x, stamps, priorStamps, asserted, selected } = r;
   const spanSeconds = span(x, bpm);
   const launch = stamps?.[0] ?? { at: r.born, serial: 0 };
-  const claim = (source: number, previous: boolean) => {
+  const claim = (source: number, previous: boolean, id: string, attr: Attribute) => {
     let stamp: ClaimStamp;
     if (x.mode === 'manual') stamp = (previous ? priorStamps : stamps)?.[source] ?? launch;
     else {
       const back = previous ? 1 + (prior ?? step) - source : step - source;
       stamp = { at: start - back * spanSeconds, serial: launch.serial };
     }
-    return asserted &&
-      (asserted.at > stamp.at || (asserted.at === stamp.at && asserted.serial > stamp.serial))
-      ? asserted
+    const latest = selected?.get(id)?.get(attr) ?? asserted;
+    return latest &&
+      (latest.at > stamp.at || (latest.at === stamp.at && latest.serial > stamp.serial))
+      ? latest
       : stamp;
   };
   return { x, step, prior, claim, origins: r.origins, raised:r.raised };
@@ -214,12 +217,37 @@ export class PlaybackRack {
       if (r.off && r.off.at + r.x.release <= t) this.runs.delete(r.x.id);
     }
   }
-  change(x: Executor, action: EventType, t: number, bpm: number, value?: number) {
+  change(x: Executor, action: EventType, t: number, bpm: number, value?: number, target?: ClaimTarget) {
     this.expire(t, bpm);
     const prior = this.runs.get(x.id);
+    if (action === 'reclaim') {
+      // Evaluate the destination at the event time, even after a seek. Exclude
+      // fading releases and synthetic parent-to-cell interpolation claims.
+      if (!target || !prior || prior.off || prior.x.trackingPriority === undefined) return false;
+      const row: TrackingRow = {};
+      const { step } = indexAt(prior, t, bpm);
+      for (let i = 0; i <= step; i++) {
+        const entries = prior.x.steps[i].tracking;
+        if (entries && Object.hasOwn(entries, target.fixture)) Object.assign(row, entries[target.fixture]);
+      }
+      const attrs = rowAttributes(row).filter(
+        (k) => row[k]!.value !== null && (target.attr === 'all' || k === target.attr),
+      );
+      if (!attrs.length) return false;
+      const stamp = { at: t, serial: ++this.serial };
+      // Published frame clocks retain the original ownership after a later button press.
+      const selected = new Map(prior.selected);
+      const next = new Map(selected.get(target.fixture));
+      for (const attr of attrs) next.set(attr, stamp);
+      selected.set(target.fixture, next);
+      prior.selected = selected;
+      return true;
+    }
     if (action === 'assert') {
-      if (prior && !prior.off && x.trackingPriority !== undefined)
+      if (prior && !prior.off && x.trackingPriority !== undefined) {
         prior.asserted = { at: t, serial: ++this.serial };
+        prior.selected = undefined;
+      }
       return;
     }
     if (action === 'level') {
@@ -334,7 +362,7 @@ export class PlaybackRack {
     while (this.source && this.cursor < this.source.length && this.source[this.cursor].at <= t) {
       const e = this.source[this.cursor++];
       const x = this.seen?.find((x) => x.id === e.executor);
-      if (x) this.change(x, e.action, e.at, s.bpm, e.value);
+      if (x) this.change(x, e.action, e.at, s.bpm, e.value, e.target);
     }
     return this.advance(t, s.bpm);
   }
@@ -343,11 +371,15 @@ export class PlaybackRack {
 export class TakeRecorder {
   readonly events: TakeEvent[] = [];
   constructor(readonly start: number) {}
-  append(at: number, x: Executor, action: EventType, value?: number) {
+  append(at: number, x: Executor, action: EventType, value?: number, target?: ClaimTarget) {
     if (!Number.isFinite(at) || at < 0) return;
     const last = this.events.at(-1);
     const stamp = Math.max(last?.at ?? 0, at);
-    const event = { at: stamp, executor: x.id, action, ...(action === 'level' ? { value } : {}) };
+    const event: TakeEvent = { at: stamp, executor: x.id, action, ...(action === 'level' ? { value } : {}) };
+    if (action === 'reclaim') {
+      if (!target) throw Error('Choose a fixture for Assert.');
+      event.target = { ...target };
+    }
     if (action === 'level' && last?.action === action && last.executor === x.id && stamp - last.at < 0.025 &&
         (!x.priorityClass || (last.value !== 0 && value !== 0))) {
       last.value = value;

@@ -15,7 +15,7 @@ import { validateAssertion, type Assertion } from './playbackRules';
 import { validateProjection, type ProjectionDesign } from './projection';
 import { validateRecords, type AudienceRecords } from './audienceRecords';
 import { trimFixtureTiming } from './fixtureTimingRefs';
-import { validateExecutors, scaleTake, type Executor, type TakeEvent } from './executors';
+import { validateExecutors, scaleTake, remapTake, type Executor, type TakeEvent } from './executors';
 import { validateBalance, type CueBalance } from './balance';
 import { validateArc, type ArcLook } from './arcLook';
 import { isPixelBank, physicalBank, validatePixelTracks, type PixelLook, type PixelFeed } from './pixelLook';
@@ -599,6 +599,7 @@ export function mergeRig(s: Show, list: Fixture[], venue = s.venue): Show {
     scenic,
     cues,
     ...(s.library ? { library: trimLibrary(s.library, ids) } : {}),
+    ...(s.take ? { take: remapTake(s.take, (id) => ids.has(id) ? [id] : []) } : {}),
     ...updates,
   };
 }

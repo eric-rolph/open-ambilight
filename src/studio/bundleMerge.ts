@@ -1,7 +1,7 @@
 import { nativeShow, references, validateBundle, type FixtureRef, type ProductionBundle } from './bundleData';
 import { uid, validateShow, numberIn, type Show, type Cue, type Fixture } from './model';
 import { autoPatch, buildPatch } from './patch';
-import { maxPages, pageSize } from './executors';
+import { maxPages, pageSize, remapTake } from './executors';
 import type { SetPiece } from './scenic';
 import { mergeLibrary, remapGroups, remapMask } from './bundleLibrary';
 import { reviewBalance } from './bundleBalance';
@@ -246,7 +246,9 @@ function mergePlaybacks(
   reviewBalance({ executors: incoming }, show.fixtures, warnings);
   if (!append) delete show.take;
   if (bank.take !== undefined) {
-    const added = bank.take.map((event) => ({ ...event, executor: ids.get(event.executor)! }));
+    const added = remapTake(bank.take, (id) => mapping.has(id) ? [mapping.get(id)!] : [])
+      .map((event) => ({ ...event, executor: ids.get(event.executor)! }));
+    if (added.length < bank.take.length) warnings.push('Skipped recorded Asserts on unmapped fixtures.');
     // Stable order at tied timestamps is significant, e.g. a level then GO.
     show.take = [...(show.take ?? []), ...added].sort((a, b) => a.at - b.at);
     const end = show.take.at(-1)?.at ?? 0;
@@ -352,11 +354,12 @@ export function importBundle(show: Show, source: ProductionBundle, options: Bund
       let routes: Map<string, string> | undefined;
       if (!append && b.kind === 'rig') {
         const steps = next.executors?.flatMap((x) => x.steps) ?? [];
-        const refs = references(next.fixtures, [...next.cues, ...steps], [], next.library);
+        const refs = references(next.fixtures, [...next.cues, ...steps], [], next.library, next.take);
         const mapping = matches(refs, incoming, omit, warnings);
         if (mapping.size < refs.length) reviewTimingLinks([...next.cues, ...steps], mapping, warnings);
         routes = mapping;
         if (next.library) next.library = remapGroups(next.library, mapping);
+        if (next.take) next.take = remapTake(next.take, (id) => mapping.has(id) ? [mapping.get(id)!] : []);
         next.cues = next.cues.map((c) => remapCue(c, mapping));
         for (const x of next.executors ?? []) x.steps = x.steps.map((step) => remapCue(step, mapping));
         next.venue = b.venue;

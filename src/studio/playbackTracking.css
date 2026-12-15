@@ -220,3 +220,32 @@
   background: #153333;
   color: #90ecdd;
 }
+#pt-live {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #b9c9d6;
+  overflow-wrap: anywhere;
+}
+#pt-live strong {
+  color: #90ecdd;
+}
+#pt .pt-assert-tools button {
+  padding: 4px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #235250;
+  color: #c3fff2;
+}
+#pt .pt-assert-tools button + button {
+  margin-left: 5px;
+  background: #24353c;
+  color: #d8e2f2;
+}
+#pt .pt-assert-tools button:is(:hover, :focus-visible) {
+  background: #a3f6e1;
+  color: #132b30;
+}

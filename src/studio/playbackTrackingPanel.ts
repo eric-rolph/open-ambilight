@@ -1,10 +1,10 @@
 import { replacePage } from './executorDesign';
-import type { Executor, ExecutorFrame } from './executors';
+import type { ClaimTarget, Executor, ExecutorFrame } from './executors';
 import type { Show } from './model';
 import { playbackClaims } from './playbackTracking';
 import { editPlaybackRules } from './playbackRulePanel';
 import { labelPriority } from './playbackRules';
-import { attributeLabel, rowAttributes, trackLabel, type Instruction } from './tracking';
+import { attributeLabel, rowAttributes, trackLabel, trackedSources, type Instruction } from './tracking';
 import { byId, dialog, esc, icon, open, toast } from './ui';
 import './playbackTracking.css';
 
@@ -15,6 +15,7 @@ export function openPlaybackTracking(
   sample: () => ExecutorFrame[],
   save: (next: Show) => void,
   readOnly = false,
+  reclaim?: (target: ClaimTarget, expectedStep: number) => boolean,
 ) {
   const enabled = x.trackingPriority !== undefined;
   const moves = x.steps.reduce(
@@ -22,7 +23,7 @@ export function openPlaybackTracking(
     0,
   );
   const scope = 'Playback ' + x.slot + ' · ' + x.name;
-  const hasAsserts = show.take?.some((e) => e.executor === x.id && e.action === 'assert');
+  const hasAsserts = show.take?.some((e) => e.executor === x.id && (e.action === 'assert' || e.action === 'reclaim'));
   open(
     'Playback tracking',
     `<div id="pt">
@@ -46,9 +47,11 @@ export function openPlaybackTracking(
       <input type="search" id="pt-filter" aria-label="Filter by fixture, attribute or playback" placeholder="Fixture, attribute or playback">
       <button id="pt-refresh">${icon('RotateCcw', 14)} Refresh</button></div>
     <p>All pages, in priority order. Values precede fades and faders. HTP compares actual levels per cell. The source shows the stored move and any later Assert.</p>
+    ${reclaim ? `<div id="pt-live"><strong>${readOnly ? 'Recording' : 'Live Assert'}</strong>
+      <span id="pt-result" role="status">Reclaim a parameter or a fixture from playback ${x.slot}. Priority rules still apply.</span></div>` : ''}
     <div id="pt-list"></div>
     <div id="pt-pages" hidden><button id="pt-prev">Previous</button><span role="status" id="pt-range"></span><button id="pt-next">Next</button></div>
-    <p>${readOnly ? 'Monitoring only. Return to disconnected rehearsal to edit.' : 'Saving stops running playbacks.'} Gobo artwork is preview only. Factory wheel moves affect mapped DMX channels.</p>
+    <p>${readOnly ? (reclaim ? 'Targeted Asserts are recorded in the take.' : 'Monitoring only. Return to disconnected rehearsal to edit.') : 'Saving stops running playbacks.'} Gobo artwork is preview only. Factory wheel moves affect mapped DMX channels.</p>
   </div>`,
     true,
   );
@@ -118,6 +121,9 @@ export function openPlaybackTracking(
   function draw() {
     const query = filter.value.trim().toLowerCase();
     const rows: string[] = [];
+    const actions: { target: ClaimTarget; step: number; label: string }[] = [];
+    const active = new Map<number, ReturnType<typeof trackedSources>>();
+    const fixtureActions = new Set<string>();
     let count = 0;
     for (const f of show.fixtures) {
       const list = claims.get(f.id);
@@ -133,19 +139,51 @@ export function openPlaybackTracking(
           continue;
         if (++count <= offset || count > offset + pageSize) continue;
         const target = c.to === undefined ? 'Releasing' : trackLabel({ value: c.to } as Instruction, c.attr);
+        let tools = '';
+        if (reclaim && owner.id === x.id && c.to !== undefined) {
+          if (!active.has(c.bus.step)) active.set(c.bus.step, trackedSources(owner.steps, c.bus.step));
+          const row = active.get(c.bus.step)!.get(f.id);
+          const button = (attr: ClaimTarget['attr'], text: string, kind: string) => {
+            const name = f.name + ' · ' + kind;
+            const i = actions.push({ target: { fixture: f.id, attr }, step: c.bus.step, label: name }) - 1;
+            return `<button type="button" data-reclaim="${i}" aria-label="Assert ${esc(name)}">${text}</button>`;
+          };
+          if (row?.[c.attr]?.value === c.to) {
+            tools = button(c.attr, 'Assert', label);
+            if (!fixtureActions.has(f.id)) {
+              tools += button('all', 'Fixture', 'All tracked parameters');
+              fixtureActions.add(f.id);
+            }
+          }
+        }
         rows.push(`<tr class="${owner.id === x.id ? 'pt-selected' : ''}">
           <td>${esc(f.name)}</td><td>${esc(label)}</td><td>${esc(target)}</td>
+          ${reclaim ? '<td class="pt-assert-tools">' + tools + '</td>' : ''}
           <td>${owner.slot} · ${esc(owner.name)}</td><td>S${c.source + 1}${c.reclaimed !== undefined ? ' · Assert S' + (c.reclaimed + 1) : ''}</td>
           <td>${esc(labelPriority(owner))}</td><td>${Math.round(c.frame.level * 100)}%</td></tr>`);
       }
     }
     byId('pt-list').innerHTML = count
-      ? `<table><thead><tr><th>Fixture</th><th>Attribute</th><th>Target</th><th>Playback</th><th>Source</th><th>Priority</th><th>Fader</th></tr></thead>
+      ? `<table><thead><tr><th>Fixture</th><th>Attribute</th><th>Target</th>${reclaim ? '<th>Reclaim</th>' : ''}<th>Playback</th><th>Source</th><th>Priority</th><th>Fader</th></tr></thead>
       <tbody>${rows.join('')}</tbody></table>`
       : query
         ? '<p>No matching claims. Clear the search to see all active playbacks.</p>'
         : '<p>No active tracking playbacks. Press GO on a programmed playback to inspect its claims.</p>';
     byId('pt-list').scrollTop = 0;
+    byId('pt-list').onclick = (e) => {
+      const button = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-reclaim]');
+      if (!reclaim || !button) return;
+      const action = actions[Number(button.dataset.reclaim)];
+      const ok = reclaim(action.target, action.step);
+      byId('pt-result').textContent = ok
+        ? 'Asserted ' + action.label + ' · S' + (action.step + 1) + ' · Priority rules apply'
+        : 'Playback changed or stopped. Nothing asserted. Review the refreshed values.';
+      const list = byId('pt-list');
+      const top = list.scrollTop;
+      claims = playbackClaims(sample());
+      draw();
+      list.scrollTop = top;
+    };
     byId('pt-pages').hidden = count <= pageSize;
     byId('pt-range').textContent = offset + 1 + '–' + Math.min(offset + pageSize, count) + ' of ' + count;
     byId<HTMLButtonElement>('pt-prev').disabled = !offset;

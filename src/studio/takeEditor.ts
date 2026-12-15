@@ -1,11 +1,13 @@
 import { dialog, icon, open, opts } from './ui';
 import { maxTake, type TakeEvent } from './executors';
+import { attributeLabel, rowAttributes, type Attribute } from './tracking';
 import { validateShow, type Show } from './model';
 import './takeEditor.css';
 
 const actions: Record<TakeEvent['action'], string> = {
   go: 'GO',
   assert: 'Assert tracking',
+  reclaim: 'Assert selection',
   off: 'Off',
   level: 'Level',
   bump: 'Bump',
@@ -25,6 +27,39 @@ export function openTakeEditor(s: Show, save: (next: Show) => void, seek: (t: nu
   const byId = new Map(bank.map((x) => [x.id, x]));
   const bySlot = new Map(bank.map((x) => [x.slot, x]));
   const names = Object.fromEntries(bank.map((x) => [x.slot, x.slot + ' · ' + x.name]));
+  const fixtureNames = new Map(s.fixtures.map((f, i) => [f.id, i + 1 + ' · ' + f.name]));
+  const targets = new Map<string, Map<string, Set<Attribute>>>();
+  function choices(executor: string) {
+    let available = targets.get(executor);
+    if (available) return available;
+    available = new Map();
+    for (const q of byId.get(executor)!.steps) {
+      for (const [id, row] of Object.entries(q.tracking ?? {})) {
+        for (const k of rowAttributes(row)) if (row[k]!.value !== null) {
+          if (!available.has(id)) available.set(id, new Set());
+          available.get(id)!.add(k);
+        }
+      }
+    }
+    targets.set(executor, available);
+    return available;
+  }
+  function selection(e: TakeEvent, n: number) {
+    if (e.action !== 'reclaim') return '';
+    const map = choices(e.executor);
+    const fixture = e.target?.fixture;
+    const attrs = fixture && map.get(fixture);
+    const names = [...map.keys()].map((id) => [id, fixtureNames.get(id)!]);
+    const missing = fixture && !attrs;
+    if (missing) names.unshift([fixture, fixtureNames.get(fixture)! + ' · no moves']);
+    const keys = [...(attrs || [])];
+    if (e.target && e.target.attr !== 'all' && !keys.includes(e.target.attr)) keys.unshift(e.target.attr);
+    const parameters = Object.fromEntries(keys.map((k) => [k, attributeLabel(k) + (attrs && attrs.has(k) ? '' : ' · no move')]));
+    return `<select data-edit="fixture" aria-label="Assert fixture for event ${n}">
+      ${opts({'': 'Fixture…', ...Object.fromEntries(names)}, fixture ?? '')}</select>
+      <select data-edit="attribute" aria-label="Assert parameter for event ${n}" ${fixture ? '' : 'disabled'}>
+      ${opts({all: 'All tracked', ...parameters}, e.target?.attr ?? 'all')}</select>`;
+  }
   const capacity = maxTake.toLocaleString('en-US');
   let page = 0;
   open(
@@ -37,7 +72,8 @@ export function openTakeEditor(s: Show, save: (next: Show) => void, seek: (t: nu
       <label>Offset (s) <input id="take-shift" type="number" step="any" value="0" required></label>
       <button type="button" class="box" id="take-offset">Shift all</button>
     </div>
-    <div class="take-help">Times run from 0 to ${s.duration} seconds. Select rows to shift only those events. Applying sorts by time and keeps the order of simultaneous events.</div>
+    <div class="take-help">Times run from 0 to ${s.duration} seconds. Select rows to shift only those events. Tied events keep their order.
+      Assert selection reclaims only values active on that playback at the event time.</div>
     <div class="take-grid" role="region" aria-label="Recorded playback events" tabindex="0">
       <table><thead><tr>
         <th scope="col"><input id="take-page-check" type="checkbox" aria-label="Select this page"></th>
@@ -101,7 +137,7 @@ export function openTakeEditor(s: Show, save: (next: Show) => void, seek: (t: nu
    <td><input data-edit="select" type="checkbox" aria-label="Select event ${n}" ${selected.has(e) ? 'checked' : ''}></td>
    <th scope="row">${n}</th>
    <td><input data-edit="time" aria-label="Time in seconds for event ${n}" type="number" step="any" min="0" max="${s.duration}" required value="${e.at}"></td>
-   <td><select data-edit="slot" aria-label="Playback slot for event ${n}">${opts(names, slot)}</select></td>
+   <td><select data-edit="slot" aria-label="Playback slot for event ${n}">${opts(names, slot)}</select><section class="take-target">${selection(e, n)}</section></td>
    <td><select data-edit="action" aria-label="Action for event ${n}">${opts(actions, e.action)}</select></td>
    <td><input data-edit="level" aria-label="Level percent for event ${n}" type="number" step="any" min="0" max="100" required value="${level ? Number((e.value! * 100).toFixed(6)) : ''}" ${level ? '' : 'disabled'}></td>
    <td><div>${tool('jump', 'Jump to', 'SkipForward')}${tool('duplicate', 'Duplicate', 'Copy')}${tool('remove', 'Remove', 'Trash2')}</div></td>
@@ -171,6 +207,9 @@ export function openTakeEditor(s: Show, save: (next: Show) => void, seek: (t: nu
     const input = event.target as HTMLInputElement;
     const tr = input.closest('tr')!;
     const e = draft[Number(tr.dataset.index)];
+    const drawTarget = () => {
+      tr.querySelector('.take-target')!.innerHTML = selection(e, Number(tr.dataset.index) + 1);
+    };
     tell();
     switch (input.dataset.edit) {
       case 'select':
@@ -180,12 +219,25 @@ export function openTakeEditor(s: Show, save: (next: Show) => void, seek: (t: nu
         break;
       case 'slot':
         e.executor = bySlot.get(Number(input.value))!.id;
+        drawTarget();
+        break;
+      case 'fixture':
+        if (input.value) {
+          const attrs = choices(e.executor).get(input.value);
+          if (attrs) e.target = { fixture: input.value, attr: attrs.values().next().value! };
+        } else delete e.target;
+        drawTarget();
+        break;
+      case 'attribute':
+        if (e.target) e.target = { ...e.target, attr: input.value as Attribute | 'all' };
         break;
       case 'time':
         e.at = input.valueAsNumber;
         break;
       case 'action': {
         e.action = input.value as TakeEvent['action'];
+        if (e.action !== 'reclaim') delete e.target;
+        drawTarget();
         const field = tr.querySelector<HTMLInputElement>('[data-edit="level"]')!;
         field.disabled = e.action !== 'level';
         if (field.disabled) {
@@ -264,6 +316,13 @@ export function openTakeEditor(s: Show, save: (next: Show) => void, seek: (t: nu
   btn('save').onclick = () => {
     if (!valid()) return;
     try {
+      for (const [i, e] of draft.entries()) if (e.action === 'reclaim') {
+        const attrs = e.target && choices(e.executor).get(e.target.fixture);
+        if (!attrs || !e.target || (e.target.attr !== 'all' && !attrs.has(e.target.attr))) {
+          render(i);
+          return tell('Event ' + (i + 1) + ' needs a fixture and a parameter programmed on this playback.', true);
+        }
+      }
       const next = { ...s, take: [...draft].sort((a, b) => a.at - b.at) };
       validateShow(next);
       save(next);

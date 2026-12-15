@@ -4305,6 +4305,7 @@ async function act(action: string) {
       if (f) {
         notLive();
         s.fixtures.splice(s.fixtures.indexOf(f), 1);
+        if (s.take) s.take = s.take.filter((e) => e.target?.fixture !== f.id);
         if (s.library) s.library = trimLibrary(s.library, new Set(s.fixtures.map((f) => f.id)));
         for (const c of [...s.cues, ...(s.executors ?? []).flatMap((x) => x.steps)]) {
           delete c.focus[f.id];

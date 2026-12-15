@@ -13,6 +13,7 @@ import { routeTourPixels, type PixelReview } from './tourPixels';
 import { reviewBalance } from './bundleBalance';
 import type { BalanceZone } from './balance';
 import { remapFixtureTiming } from './fixtureTimingRefs';
+import { remapTake } from './executors';
 import { serializeNative } from './fixtureStorage';
 import { reviewMarks } from './markReports';
 import { goboWheels, matchingDetent, wheelNames } from './goboSlots';
@@ -528,6 +529,11 @@ export function applyTour(
   show.cues = show.cues.map((c, i) => transform(c, 'Cue ' + (i + 1)));
   for (const x of show.executors ?? [])
     x.steps = x.steps.map((c, i) => transform(c, 'Playback ' + x.slot + ' / step ' + (i + 1)));
+  if (show.take) show.take = remapTake(show.take, (id) => {
+    const targets = mapped.get(id) ?? [];
+    if (!targets.length) trackingLost.add('Recorded Assert · ' + src.get(id)!.name);
+    return targets;
+  });
   for (const piece of show.set ?? []) {
     if (piece.fixtureId !== undefined && !dst.has(piece.fixtureId)) unresolved.add(piece.name);
     if (piece.hung?.some((id) => !dst.has(id))) missingHangs.add(piece.name);
