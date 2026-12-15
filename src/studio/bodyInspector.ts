@@ -2,7 +2,8 @@ import { dialog, esc, icon, download } from './ui';
 import { EquipmentPreview } from './equipmentPreview';
 import { articulate, extents } from './equipmentPose';
 import { poseReport, posedBody } from './bodyExport';
-import type { EquipmentBody } from './equipment';
+import { equipment, type EquipmentBody } from './equipment';
+import { fixtureNumbers, type Show } from './model';
 import type { BodyLink } from './equipmentCatalog';
 import './bodyInspector.css';
 
@@ -11,6 +12,7 @@ type Choice = {
   title: string;
   source: string;
   count: number;
+  targets?: number[];
   mode: string;
   body?: EquipmentBody;
   file?: File;
@@ -33,7 +35,8 @@ function control(key: string, label: string, a: number, b: number) {
   return `<label><span>${label}</span><input type="range" min="${a}" max="${b}" id="bi-${key}"><output id="bi-val-${key}"></output></label>`;
 }
 
-export function inspectBodies(entries: Pick[] | File, start = 0) {
+export type PoseDesk = { show: Show; cue: number; send: (command: string) => void };
+export function inspectBodies(entries: Pick[] | File, start = 0, desk?: PoseDesk) {
   if (dialog.querySelector('#bi')) return;
   const host = dialog.querySelector('section')!;
   const previous = document.activeElement as HTMLElement;
@@ -71,6 +74,13 @@ export function inspectBodies(entries: Pick[] | File, start = 0) {
       <div class="bi-measure"><div>Posed size <small>mm</small></div><strong id="bi-size"></strong><small>Width × depth × height</small></div>
       <div class="bi-parts"><b>Assembly</b><div id="bi-parts"></div></div>
       <div id="bi-list"></div><p id="bi-beams"></p><details id="bi-warnings"><summary>Model notes</summary><div></div></details>
+      <div id="bi-desk" hidden>
+        <b>Cue focus</b>
+        <select id="bi-target" aria-label="Focus fixtures"></select>
+        <select id="bi-cue" aria-label="Focus cue"></select>
+        <button id="bi-assist" class="box">${icon('Sparkles', 14)} Edit in Assistant</button>
+        <small id="bi-advice"></small>
+      </div>
     </div></div>
     <div class="bi-foot"><p>Preview only. Export includes the current pose. Separation and lens light are inspection aids.</p>
     <button id="bi-report" class="box" disabled>${icon('FileText', 14)} JSON</button>
@@ -145,6 +155,21 @@ export function inspectBodies(entries: Pick[] | File, start = 0) {
   dialog.addEventListener('close', close, { once: true });
   dialog.addEventListener('cancel', cancel);
   btn('back').onclick = close;
+  if (desk) {
+    input('cue').innerHTML = desk.show.cues
+      .map((cue, i) => `<option value="${i + 1}">Cue ${i + 1} · ${esc(cue.name)}</option>`)
+      .join('');
+    input('cue').value = String(desk.cue + 1);
+  }
+  btn('assist').onclick = () => {
+    if (!body || !desk || el('desk').hidden || !input('target').value || !input('cue').value) return;
+    stop();
+    sync();
+    if (btn('assist').disabled) return;
+    const step = `cue ${input('cue').value} focus fixtures ${input('target').value} pan ${input('pan').value} tilt ${input('tilt').value}`;
+    close();
+    desk.send(step);
+  };
   let previousRead = 0;
   function sync() {
     if (!body) return;
@@ -157,6 +182,15 @@ export function inspectBodies(entries: Pick[] | File, start = 0) {
         ((+slider.value - +slider.min) * 100) / (+slider.max - +slider.min) + '%',
       );
       el('val-' + k).textContent = Math.round(n) + (k === 'spread' ? '%' : '°');
+    }
+    if (!el('desk').hidden) {
+      const outside = Math.abs(+input('tilt').value) > 90;
+      if (btn('assist').disabled !== outside || !el('advice').textContent) {
+        btn('assist').disabled = outside;
+        el('advice').textContent = outside
+          ? 'Bring tilt within ±90° to draft a cue.'
+          : 'Draft base angles only. Movement and tracking still apply.';
+      }
     }
     const now = performance.now();
     if (!anim || now - previousRead > 160) {
@@ -181,6 +215,27 @@ export function inspectBodies(entries: Pick[] | File, start = 0) {
     body = b;
     el('cols').hidden = false;
     el('name').textContent = title(b.name);
+    el('desk').hidden = true;
+    if (desk && b.pan && b.tilt && c.targets?.length) {
+      const fixtures = desk.show.fixtures;
+      const rows = c.targets.filter((i) => {
+        if (!fixtures[i]?.enabled) return false;
+        const { controls } = equipment(fixtures[i]);
+        return controls.pan && controls.tilt;
+      });
+      if (rows.length) {
+        const numbers = fixtureNumbers(
+          rows.map((i) => fixtures[i].id),
+          fixtures,
+        );
+        input('target').innerHTML =
+          rows.map((i) => `<option value="${i + 1}">${i + 1} · ${esc(fixtures[i].name)}</option>`).join('') +
+          (rows.length > 1 && numbers.length <= 512
+            ? `<option value="${numbers}">All ${rows.length} enabled in this mode</option>`
+            : '');
+        el('desk').hidden = false;
+      }
+    }
     el('source').textContent =
       b.mode + (c.count ? ' · ' + c.count + (c.count === 1 ? ' fixture' : ' fixtures') : '');
     el('source').title = c.source;
@@ -421,7 +476,14 @@ export function inspectBodies(entries: Pick[] | File, start = 0) {
     load(
       entries.map((x) =>
         'rows' in x
-          ? { body: x.body, source: x.source, title: x.body.name, mode: x.body.mode, count: x.rows.length }
+          ? {
+              body: x.body,
+              source: x.source,
+              title: x.body.name,
+              mode: x.body.mode,
+              count: x.rows.length,
+              targets: x.rows,
+            }
           : x,
       ),
       start,

@@ -11,7 +11,7 @@ import {
 import { plotProfiles, exportPortablePlot } from './portablePlot';
 import { exportSvgPlot } from './svgPlot';
 import { saveUsitt } from './usittExchange';
-import { inspectBodies } from './bodyInspector';
+import { inspectBodies, type PoseDesk } from './bodyInspector';
 import { bodyInventory } from './bodyLibrary';
 import { exportReaper } from './reaperExchange';
 import { newQlc } from './qlcExchange';
@@ -44,8 +44,10 @@ export function openFileExchange(
   apply: (next: Show, whole?: 'reference' | 'stack') => void,
   next: OpenNext,
   initial?: File | 'video' | 'bodies',
+  desk?: Omit<PoseDesk, 'show'>,
 ) {
   const patch = buildPatch(s.fixtures);
+  const poseDesk = desk && { ...desk, show: s };
   open(
     'File exchange',
     `<div class="fe" id="fe">
@@ -139,10 +141,10 @@ export function openFileExchange(
       const attached = bodyInventory(s.fixtures);
       if (attached.length) {
         get('gdtf-view').insertAdjacentHTML('beforebegin', choice('attached', 'Box', 'Source models'));
-        on('attached', () => inspectBodies(attached));
+        on('attached', () => inspectBodies(attached, 0, poseDesk));
       }
       try {
-        const { profiles, slots } = plotProfiles(s.fixtures);
+        const { profiles, slots, links } = plotProfiles(s.fixtures);
         const reserved = profiles.reduce((n, p) => n + p.reserved * p.count, 0);
         const partial = profiles.reduce((n, p) => n + p.partial * p.count, 0);
         get('summary').textContent =
@@ -157,8 +159,11 @@ export function openFileExchange(
               source: 'Studio planning model · ' + p.file,
               mode: p.mode,
               count: p.count,
+              targets: links.flatMap((l, i) => (l.file === p.file ? [i] : [])),
               file: new File([new Uint8Array(p.bytes)], p.file),
             })),
+            0,
+            poseDesk,
           ),
         );
         get('limit').textContent =

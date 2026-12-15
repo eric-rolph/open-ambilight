@@ -52,6 +52,7 @@ type Config = {
   isDirector: boolean;
   music: TraceMusic;
   outputGuide?: boolean;
+  incomingStep?: string;
   frozen?: boolean;
   input: string;
   apply: (plan: ShowPlan, pos: PlanPosition) => boolean;
@@ -83,7 +84,7 @@ function diffPage(changes: ShowPlan['changes'], page: number) {
     .join('');
 }
 
-export function openAssistant({ show, projectKey, factory, pos, map, isDirector, music, frozen, input, apply, close, outputGuide }: Config) {
+export function openAssistant({ show, projectKey, factory, pos, map, isDirector, music, frozen, input, apply, close, outputGuide, incomingStep }: Config) {
   const launcher = isLauncher();
   const originalPosition = pos;
   function reference() {
@@ -1319,6 +1320,11 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
   refreshLighting();
   if (!dialog.open) dialog.showModal();
   lightWords.focus({ preventScroll: true });
+  if (incomingStep) {
+    // Leave recovery intact until the operator asks for a preview.
+    append(incomingStep);
+    lines.select();
+  }
   if (outputGuide) void versions.ready.then(() => {
     // Do not replace a recovered tab or input entered while the shelf loaded.
     if (!lines.isConnected || !dialog.open || !$('recovery').hidden || lines.value || plan ||

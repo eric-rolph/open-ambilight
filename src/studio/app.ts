@@ -1506,7 +1506,16 @@ async function exchangeFiles(initial?: File | 'video' | 'bodies') {
       return;
     }
     load(target, '', f);
-  }), initial);
+  }), initial, {
+    cue: current,
+    send: (command) => {
+      dialog.addEventListener('close', () => safe(() => {
+        unchanged();
+        assist(false, command);
+      }), { once: true });
+      dialog.close();
+    },
+  });
 }
 async function changeSource(source: StudioSource | 'nightfall', v?: File | string) {
   if (stack && (calls.recording || locked()))
@@ -2717,7 +2726,7 @@ function editProduction(
     }
   }
 }
-function assist(guide = false) {
+function assist(guide = false, incomingStep?: string) {
   notLive();
   if (chase) throw Error('Stop timecode chase to rehearse edits.');
   if (director?.pending) throw Error('Wait for the current score to finish.');
@@ -2761,6 +2770,7 @@ function assist(guide = false) {
   auditionPlan = openAssistant({
     show,
     outputGuide: guide && !loadedProject,
+    incomingStep,
     projectKey,
     factory: !!example && !loadedProject && !history.undoable && show === s,
     pos,
