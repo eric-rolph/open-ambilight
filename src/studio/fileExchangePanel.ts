@@ -1,4 +1,6 @@
 import './fileExchange.css';
+import { timingReview } from './conformPanel';
+import { exportMidi } from './midiExchange';
 import { btn, dialog, download, esc, icon, open, type Icon } from './ui';
 import {
   extension,
@@ -43,7 +45,7 @@ export function openFileExchange(
   s: Show,
   apply: (next: Show, whole?: 'reference' | 'stack') => void,
   next: OpenNext,
-  initial?: File | 'video' | 'bodies',
+  initial?: File | 'video' | 'bodies' | 'timing',
   desk?: Omit<PoseDesk, 'show'> & { unlink: () => void },
 ) {
   const patch = buildPatch(s.fixtures);
@@ -198,8 +200,10 @@ export function openFileExchange(
         ) +
         group(
           'ETC Eos · CSV',
-          'Compare patched channel addresses. Apply to this rig or update an original CSV export. ' +
-            guide('desk-exchange', 'Eos columns'),
+          'Review patch addresses or cue lists, notes and simple fades in an Eos export. ' +
+            guide('desk-exchange', 'Patch') +
+            ' · ' +
+            guide('eos-targets', 'Cue lists'),
           choice('eos', 'FolderOpen', 'Choose CSV'),
         ) +
         group(
@@ -224,10 +228,13 @@ export function openFileExchange(
           choice('ma2', 'FolderOpen', 'Choose XML'),
         ) +
         group(
-          'grandMA3 · MVR',
-          'Export the patch as MVR on the console. Native .show backups and console programming require the original desk.',
-          btn('importMvr', 'Upload', 'Open MVR', 'Open MVR', 'box'),
+          'grandMA3 · Objects & patch',
+          'Exchange sequence labels and timed Goto events as XML. Use MVR for the rig. ' +
+            guide('ma-objects', 'Object limits'),
+          choice('ma3', 'FolderOpen', 'Object XML') +
+            btn('importMvr', 'Upload', 'Open MVR', 'Open MVR', 'box'),
         );
+      on('ma3', () => pick('.xml'));
       on('ma2', () => pick('.xml'));
       on('asc', () => pick('.asc'));
       if (get('save-asc')) on('save-asc', () => save(s.name + '.asc', saveUsitt(s), 'text/plain'));
@@ -287,6 +294,14 @@ export function openFileExchange(
     } else {
       body.innerHTML =
         group(
+          'Standard MIDI · MID / MIDI',
+          'Exchange cue markers with a sequencer. Rehearse a timing change on this show. ' +
+            guide('timing-review', 'Timing guide'),
+          choice('midi-practice', 'AudioWaveform', 'Practice edit') +
+            choice('midi', 'FolderOpen', 'Open MIDI') +
+            choice('midi-save', 'Download', 'Save MIDI'),
+        ) +
+        group(
           'Ableton Live · ALS',
           'Match arrangement locators by cue name or number. Return cue markers to a constant-tempo Live Set. ' +
             guide('ableton-exchange', 'Locator rules'),
@@ -322,6 +337,9 @@ export function openFileExchange(
           guide('signals', 'Signal routes'),
         );
       on('maxpat', () => pick('.maxpat'));
+      on('midi-practice', practice);
+      on('midi', () => pick('.mid,.midi'));
+      on('midi-save', () => save(s.name + ' - Cue markers.mid', new Uint8Array(exportMidi(s)), 'audio/midi'));
       on('rpp', () => pick('.rpp'));
       on('rpp-save', () =>
         save(s.name + ' - Cue markers.rpp', new Uint8Array(exportReaper(s)), 'application/octet-stream'),
@@ -350,7 +368,20 @@ export function openFileExchange(
       notify,
     );
   }
-  function present(r: Review, f: File) {
+  function practice() {
+    if (s.cues.length < 2) throw Error('Use a show with at least two cues to practice a timing change.');
+    const cues = s.cues.map((c, i) => {
+      if (!i) return c;
+      const room = Math.min(c.time - s.cues[i - 1].time, (s.cues[i + 1]?.time ?? s.duration) - c.time);
+      const offset = [0.065, 0.147, -0.084, -0.132, 0.096, -0.043][Math.floor((i - 1) / 3) % 6];
+      return { ...c, time: c.time + Math.sign(offset) * Math.min(room / 4, Math.abs(offset)) };
+    });
+    void read(
+      new File([new Uint8Array(exportMidi({ ...s, cues }))], 'Practice timing.mid', { type: 'audio/midi' }),
+      true,
+    );
+  }
+  function present(r: Review, f: File, practiceFile = false, domain = 0) {
     const ext = extension(f.name);
     if (r.video) {
       selectTab(2);
@@ -370,17 +401,43 @@ export function openFileExchange(
         });
       return;
     }
-    const index = r.tracks?.findIndex((t) => t.count === s.cues.length) ?? -1;
-    body.innerHTML = `<div class="fe-review">${back()}<div class="fe-heading"><strong>${esc(r.title)}</strong><small>${esc(f.name)}</small></div>
-  <div class="fe-status">${esc(r.info)}</div>
-  ${r.tracks?.length ? `<label>Timing track <select id="fe-track">${r.tracks.map(({ name, count }, i) => `<option value="${i}" ${i === index ? 'selected' : ''}>${esc(name)} · ${count} marks</option>`).join('')}</select></label>` : ''}
-  <div id="fe-diff"></div><div class="fe-actions">${r.copy ? choice('copy', 'Download', r.copyLabel!) : ''}${choice('apply', 'Check', r.usitt ? 'Replace with rehearsal show' : r.reference ? 'Open reference rig' : 'Apply to Studio', true)}</div></div>`;
-    on('back', () => render(0));
-    if (r.copy)
-      on('copy', () =>
-        save(f.name.slice(0, -ext.length - 1) + ' - Studio copy.' + ext, new Uint8Array(r.copy!())),
-      );
+    const index = r.requireMatch ? 0 : (r.tracks?.findIndex((t) => t.count === s.cues.length) ?? -1);
+    const tab =
+      r.timing && ext !== 'xml'
+        ? 3
+        : r.timing ||
+            r.requireMatch ||
+            r.domains ||
+            ext === 'xml' ||
+            ext === 'csv' ||
+            ext === 'asc' ||
+            ext === 'qxw'
+          ? 1
+          : 0;
+    if (r.timing || r.domains || r.requireMatch) selectTab(tab);
+    const sections = r.domains;
+    const modes = sections
+      ? `<div class="fe-domain" role="group" aria-label="Eos data">${sections.map((v, i) => `<button class="box" type="button" id="fe-domain-${i}" aria-pressed="${i === domain}">${v.name}</button>`).join('')}</div>`
+      : '';
+    const select = r.tracks?.length
+      ? `<label class="fe-domain">${r.trackLabel ?? 'Timing track'} <select id="fe-track">${r.tracks.map(({ name, count }, i) => `<option value="${i}" ${i === index ? 'selected' : ''}>${esc(name)} · ${count}</option>`).join('')}</select></label>`
+      : '';
+    body.innerHTML = `<div class="fe-review">
+    <div class="fe-headline">${back()}${modes}${select}${practiceFile ? choice('sample', 'Download', 'Practice MIDI') : ''}</div>
+    <div class="fe-heading"><strong>${esc(r.title)}</strong><small>${esc(f.name)}</small><span class="fe-status">${esc(r.info)}</span></div>
+  <div id="fe-diff"></div><div class="fe-actions">${r.copy ? choice('copy', 'Download', r.copyLabel!) : ''}${r.timing ? choice('proposed', 'Download', 'Save proposed copy') + choice('assistant', 'Sparkles', 'Edit in Assistant') : ''}${choice('apply', 'Check', r.usitt ? 'Replace with rehearsal show' : r.reference ? 'Open reference rig' : 'Apply to Studio', true)}</div></div>`;
+    on('back', () => render(tab));
+    if (practiceFile) on('sample', () => save(f.name, f, 'audio/midi'));
+    sections?.forEach((item, i) =>
+      on('domain-' + i, () => present({ ...item.review(), domains: sections }, f, false, i)),
+    );
     const track = get<HTMLSelectElement>('track');
+    const write = (proposal?: Show) =>
+      save(
+        f.name.slice(0, -ext.length - 1) + (proposal ? ' - Proposed.' : ' - Studio copy.') + ext,
+        new Uint8Array(r.copy!(track ? r.tracks![+track.value].name : undefined, proposal)),
+      );
+    if (r.copy) on('copy', () => write());
     const paint = () => {
       let comparison: Changes | undefined,
         reason = '';
@@ -390,6 +447,50 @@ export function openFileExchange(
         } catch (e) {
           reason = message(e);
         }
+      if (r.copy && r.requireMatch) get<HTMLButtonElement>('copy').disabled = !comparison;
+      const ok = get<HTMLButtonElement>('apply');
+      if (r.timing) {
+        const proposed = get<HTMLButtonElement>('proposed'),
+          assistant = get<HTMLButtonElement>('assistant');
+        proposed.hidden = assistant.hidden = true;
+        if (comparison) {
+          ok.hidden = false;
+          get('diff').innerHTML =
+            `<div class="fe-notes">${notes([...r.warnings, ...comparison.warnings])}</div>`;
+          const extra = s.cues.length - comparison.rows;
+          const scope =
+            ext === 'xml'
+              ? 'Only matched Goto events transfer.'
+              : ext === 'xsq'
+                ? 'Copies add a full timing track.'
+                : `Copies use all ${s.cues.length} cues.` +
+                  (extra ? ` Adds ${extra} missing ${ext === 'als' ? 'locators' : 'markers'}.` : '');
+          const hint = document.createElement('small');
+          hint.textContent = scope + ' Unchecked cues keep Studio times.';
+          get('copy').textContent = 'Save current Studio times';
+          get('copy').title = r.copyLabel + ' · ignores unapplied edits';
+          timingReview(get('diff'), s, comparison, (edited, steps) => {
+            ok.disabled = !edited;
+            proposed.hidden = !edited;
+            assistant.hidden = !desk || !edited || !steps;
+            on('apply', () => {
+              if (edited) {
+                apply(edited);
+                dialog.close();
+              }
+            });
+            on('proposed', () => {
+              if (edited) write(edited);
+            });
+            on('assistant', () => {
+              if (steps) desk?.send(steps);
+            });
+          });
+          get('diff').append(hint);
+          return;
+        }
+        get('copy').textContent = r.copyLabel!;
+      }
       const data =
         comparison?.preview.map((row) => [
           row.number,
@@ -448,7 +549,6 @@ export function openFileExchange(
         });
         display();
       }
-      const ok = get<HTMLButtonElement>('apply');
       ok.disabled = !r.reference && !comparison?.changed;
       ok.hidden = !comparison && !r.reference;
       if (r.copy && r.inventory && r.compare) get<HTMLButtonElement>('copy').disabled = !comparison;
@@ -465,7 +565,7 @@ export function openFileExchange(
       };
     paint();
   }
-  async function read(f: File) {
+  async function read(f: File, practiceFile = false) {
     const number = ++generation;
     selectTab(-1);
     notify();
@@ -473,7 +573,7 @@ export function openFileExchange(
     try {
       const r = await inspectExchange(s, f);
       if (!active() || number !== generation) return;
-      if (typeof r !== 'string') return present(r, f);
+      if (typeof r !== 'string') return present(r, f, practiceFile);
       if (r === 'csv') {
         const fixtures = importCsv(await f.text());
         if (!active() || number !== generation) return;
@@ -528,6 +628,9 @@ export function openFileExchange(
     render(0);
     get('inspect').click();
   } else if (initial === 'video') openPlanner();
-  else if (initial) void read(initial);
+  else if (initial === 'timing') {
+    render(3);
+    get('midi-practice').click();
+  } else if (initial) void read(initial);
   else render(0);
 }

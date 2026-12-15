@@ -1,0 +1,163 @@
+dialog.file-exchange .cf {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  & .cf-head,
+  & .cf-opts,
+  & .cf-key,
+  & .cf-axis,
+  & label {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  & .cf-head strong,
+  & .cf-key span:nth-child(2) {
+    margin-right: auto;
+  }
+  & label,
+  & input[type='checkbox'],
+  & summary,
+  & [data-jump] {
+    cursor: pointer;
+  }
+  & input[type='checkbox'] {
+    margin: 0;
+    width: 14px;
+    height: 14px;
+    accent-color: var(--violet);
+  }
+  & input[type='number'] {
+    width: 105px;
+    background: #101219;
+    border: 1px solid #343849;
+    padding: 4px 6px;
+    font: inherit;
+    color: inherit;
+    border-radius: 4px;
+  }
+  & input:focus-visible {
+    outline: 2px solid var(--violet);
+    outline-offset: 1px;
+  }
+  & #cf-shift {
+    width: 83px;
+  }
+  & #cf-reset,
+  & summary {
+    color: var(--violet);
+    font-size: 12px;
+  }
+  & #cf-chart {
+    background: #101219;
+    border: 1px solid #323643;
+    border-radius: 6px;
+    padding: 4px 10px;
+  }
+  & .cf-axis {
+    justify-content: space-between;
+    color: #9ca4ba;
+    font-size: 11px;
+  }
+  & .cf-key span:first-child,
+  & tr.cf-early.fe-change td:last-child {
+    color: #b699ff;
+  }
+  & .cf-key span:nth-child(2),
+  & tr.fe-change td:last-child {
+    color: #55dace;
+  }
+  & .cf-key span::before {
+    content: '●';
+    margin-right: 5px;
+  }
+  & svg {
+    width: 100%;
+    height: 54px;
+    display: block;
+  }
+  & .cf-opts {
+    gap: 5px 16px;
+  }
+  & .cf-opts small {
+    flex-basis: 100%;
+  }
+  & #cf-error:empty,
+  & #cf-extra:empty {
+    display: none;
+  }
+  & .cf-grid {
+    max-height: min(24dvh, 219px);
+  }
+  & .cf-grid td,
+  & .cf-grid th {
+    padding: 5px 8px;
+    vertical-align: middle !important;
+  }
+  & .cf-grid td:nth-child(2) span {
+    color: #9da4ba;
+    display: inline-block;
+    min-width: 23px;
+  }
+  & .cf-grid td:nth-child(4) {
+    color: inherit;
+  }
+  & .cf-grid :is(td, th):not(:nth-child(2)) {
+    white-space: nowrap;
+    width: 1%;
+    text-align: right;
+  }
+  & .cf-grid :is(td, th):first-child {
+    min-width: 30px;
+  }
+  & .cf-grid tr.cf-skip {
+    color: #959aac;
+  }
+  & .cf-grid tr:focus-within {
+    background: #292637;
+  }
+  & .cf-links summary {
+    padding: 3px 0 7px;
+  }
+  @media (max-width: 550px) {
+    & .cf-axis span:nth-child(even) {
+      display: none;
+    }
+    & .cf-grid td:nth-child(2),
+    & .cf-grid th:nth-child(2) {
+      min-width: 112px;
+    }
+    & .cf-head strong {
+      flex-basis: 100%;
+    }
+  }
+}
+dialog.file-exchange .fe-headline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+dialog.file-exchange .fe-headline #fe-back {
+  margin-right: auto;
+}
+dialog.file-exchange .fe-review .fe-domain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+dialog.file-exchange .fe-review .fe-domain button[aria-pressed='true'] {
+  background: #342c46;
+  color: #dac7ff;
+}
+dialog.file-exchange .fe-review .fe-actions {
+  justify-content: flex-end;
+}
+dialog.file-exchange .fe-review .fe-actions #fe-copy {
+  margin-right: auto;
+}

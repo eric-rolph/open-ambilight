@@ -1,3 +1,6 @@
+import { reviewMidi, scanMidi, saveMidi } from './midiExchange';
+import { reviewMaObjects, scanMaObjects, saveMaObjects } from './maObjects';
+import { reviewEosTargets, scanEosTargets, saveEosTargets } from './eosTargets';
 import { unzipSync } from 'fflate';
 import { reviewDesk, saveDesk, scanDesk } from './deskExchange';
 import { reviewQlc, saveQlc, scanQlc } from './qlcExchange';
@@ -15,14 +18,23 @@ import { createShow, makeLayer } from './presets';
 import { validateShow, type Show } from './model';
 
 export const fileTypes =
-  '.mvr,.gdtf,.asc,.xml,.maxpat,.avc,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.rpp,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio';
+  '.mvr,.gdtf,.asc,.xml,.maxpat,.avc,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.rpp,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio';
 export type Destination = 'mvr' | 'profile' | 'packages' | 'buildSet' | 'show' | 'csv' | 'signals';
 export type Changes = {
   show: Show;
   rows: number;
   changed: number;
   warnings: string[];
-  preview: { number: number; name: string; before: string; after: string; type?: string; profile?: string }[];
+  preview: {
+    number: number;
+    name: string;
+    before: string;
+    after: string;
+    fileTime?: number;
+    fileName?: string;
+    type?: string;
+    profile?: string;
+  }[];
 };
 type Inventory = ReturnType<typeof scanDesk>['preview'];
 export type Review = {
@@ -32,7 +44,11 @@ export type Review = {
   inventory?: Inventory;
   tracks?: { name: string; count: number }[];
   compare?: (track?: string) => Changes;
-  copy?: () => Uint8Array;
+  timing?: boolean;
+  trackLabel?: string;
+  requireMatch?: boolean;
+  domains?: { name: string; review: () => Review }[];
+  copy?: (track?: string, source?: Show) => Uint8Array;
   copyLabel?: string;
   reference?: Show;
   usitt?: ReturnType<typeof readUsitt>['preview'];
@@ -40,7 +56,7 @@ export type Review = {
   video?: ReturnType<typeof readResolume>;
 };
 const guide: Record<string, string> = {
-  show: 'In grandMA3, export the patch as MVR with fixture types. A .show backup also contains programming that MVR cannot transfer.',
+  show: 'In grandMA3, export the patch as MVR with fixture types. For cue names or timed Goto events, export each sequence or timecode object as XML. A .show backup needs the desk.',
   ma2: 'Export the rig via an MVR-capable console or use an editable patch worksheet. A console backup cannot be restored in Studio.',
   vwx: 'In Vectorworks Spotlight use Export MVR with GDTF fixtures and GLB models. Export a DXF separately for a ground plan.',
   vsn: 'Open the Vision project in its source application and export an MVR plot from Spotlight.',
@@ -142,15 +158,67 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
     }
     if (eos && /^No\.,["]?Name["]?,["]?Group["]?,/.test(new TextDecoder().decode(bytes.subarray(0, 64))))
       return 'csv';
-    const { rows, unpatched, preview, warnings } = (eos ? scanDesk : scanQlc)(bytes);
+    const patchReview = (): Review => {
+      const { rows, unpatched, preview, warnings } = (eos ? scanDesk : scanQlc)(bytes);
+      return {
+        title: eos ? 'ETC Eos patch' : 'QLC+ workspace',
+        info: `${rows} fixtures · ${rows - unpatched} addressed · ${unpatched} unpatched`,
+        inventory: preview,
+        warnings,
+        compare: () => (eos ? reviewDesk : reviewQlc)(s, bytes),
+        copy: () => (eos ? saveDesk : saveQlc)(s, bytes),
+        copyLabel: 'Save Studio addresses to copy',
+      };
+    };
+    if (!eos) return patchReview();
+    let targets: ReturnType<typeof scanEosTargets>;
+    try {
+      targets = scanEosTargets(bytes);
+    } catch (cause) {
+      let patch: Review;
+      try {
+        patch = patchReview();
+      } catch {
+        throw cause;
+      }
+      patch.warnings.unshift(
+        'Cue lists unavailable. ' + (cause instanceof Error ? cause.message : 'Check the target section.'),
+      );
+      return patch;
+    }
+    if (!targets) return patchReview();
+    const cueReview = (): Review => ({
+      title: 'ETC Eos · Cue lists',
+      info: `${targets.count} parent cues · ${s.cues.length} Studio cues`,
+      warnings: targets.warnings,
+      tracks: targets.tracks.filter((t) => !t.byOrder || t.count === s.cues.length),
+      trackLabel: 'Cue list & matching',
+      requireMatch: true,
+      compare: (name) => reviewEosTargets(s, bytes, name),
+      copy: (name) => saveEosTargets(s, bytes, name),
+      copyLabel: 'Save Studio cue fields to copy',
+    });
     return {
-      title: eos ? 'ETC Eos patch' : 'QLC+ workspace',
-      info: `${rows} fixtures · ${rows - unpatched} addressed · ${unpatched} unpatched`,
-      inventory: preview,
-      warnings,
-      compare: () => (eos ? reviewDesk : reviewQlc)(s, bytes),
-      copy: () => (eos ? saveDesk : saveQlc)(s, bytes),
-      copyLabel: 'Save Studio addresses to copy',
+      ...cueReview(),
+      domains: targets.hasPatch
+        ? [
+            { name: 'Cue lists', review: cueReview },
+            { name: 'Patch', review: patchReview },
+          ]
+        : undefined,
+    };
+  }
+  if (ext === 'mid' || ext === 'midi') {
+    const data = scanMidi(bytes);
+    return {
+      title: 'Standard MIDI file',
+      info: `Type ${data.format} · ${data.division} · ${data.count} markers`,
+      warnings: data.warnings,
+      tracks: data.tracks,
+      timing: true,
+      compare: (name) => reviewMidi(s, bytes, name),
+      copy: (name, source = s) => saveMidi(source, bytes, name),
+      copyLabel: 'Write cue markers to copy',
     };
   }
   if (ext === 'xsq') {
@@ -163,19 +231,24 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
       ],
       tracks,
       compare: (name) => reviewXlights(s, bytes, name ?? ''),
-      copy: () => saveXlights(s, bytes),
+      timing: true,
+      copy: (_, source = s) => saveXlights(source, bytes),
       copyLabel: 'Add cue track to copy',
     };
   }
   if (ext === 'rpp') {
-    const d=scanReaper(bytes);
+    const d = scanReaper(bytes);
     return {
-      title:'REAPER project',
-      info:`${d.count} point markers · ${d.regions} regions · ${s.cues.length} Studio cues`,
-      warnings:[...d.warnings, 'Times start at project zero. Check the song start. Regions, tracks and media references stay in the copy.'],
-      compare:()=>reviewReaper(s,bytes),
-      copy:()=>saveReaper(s,bytes),
-      copyLabel:'Write markers to copy',
+      title: 'REAPER project',
+      info: `${d.count} point markers · ${d.regions} regions · ${s.cues.length} Studio cues`,
+      warnings: [
+        ...d.warnings,
+        'Times start at project zero. Check the song start. Regions, tracks and media references stay in the copy.',
+      ],
+      compare: () => reviewReaper(s, bytes),
+      timing: true,
+      copy: (_, source = s) => saveReaper(source, bytes),
+      copyLabel: 'Write markers to copy',
     };
   }
   if (ext === 'als') {
@@ -188,11 +261,30 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
         'Only cue starts and matching arrangement locators transfer. Keep the original project and media.',
       ],
       compare: () => reviewAbleton(s, bytes),
-      copy: () => saveAbleton(s, bytes),
+      timing: true,
+      copy: (_, source = s) => saveAbleton(source, bytes),
       copyLabel: 'Write locators to copy',
     };
   }
   const ma2 = ext === 'xml';
+  if (ma2) {
+    const data = scanMaObjects(bytes);
+    if (data) {
+      const timing = data.kind === 'timecode';
+      return {
+        title: 'grandMA3 · ' + (timing ? 'Timecode' : 'Sequence'),
+        info: data.count + (timing ? ' Goto events' : ' cue labels') + ' · ' + s.cues.length + ' Studio cues',
+        tracks: data.tracks,
+        trackLabel: timing ? 'Track & clock' : 'Sequence',
+        timing,
+        requireMatch: true,
+        warnings: data.warnings,
+        compare: (name) => reviewMaObjects(s, bytes, name),
+        copy: (name, source = s) => saveMaObjects(source, bytes, name),
+        copyLabel: timing ? 'Write Goto times to copy' : 'Write Studio names to copy',
+      };
+    }
+  }
   if (!ma2 && ext !== 'a3d' && ext !== 'esf3d') throw Error('Unsupported exchange format.');
   const product = ma2 ? 'grandMA2' : 'Augment3d';
   const { fixtures, venue, warnings } = (ma2 ? readMa2 : readAugment)(bytes);

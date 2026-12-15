@@ -172,14 +172,21 @@ export function reviewAbleton(show: Show, bytes: Uint8Array) {
     throw Error(
       'No matching locators. Export a copy with numbered Studio locators or match existing cue names.',
     );
-  const preview: { number: number; name: string; before: string; after: string }[] = [];
+  const preview: import('./fileExchange').Changes['preview'] = [];
   let changed = 0;
   const cues = show.cues.map((c, i) => {
     const entry = matches.get(i);
     if (!entry) return c;
     const time = entry.time;
     const print = (n: number) => Number(n.toFixed(6)) + ' s';
-    preview.push({ number: i + 1, name: c.name, before: print(c.time), after: print(time) });
+    preview.push({
+      number: i + 1,
+      name: c.name,
+      fileTime: time,
+      fileName: entry.name.replace(tag, ''),
+      before: print(c.time),
+      after: print(time),
+    });
     if (Math.abs(c.time - time) < 1e-8) return c;
     changed++;
     return { ...c, time };

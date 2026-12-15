@@ -29,6 +29,14 @@ function show(...times: number[]) {
   return { ...s, cues: times.map((time, i) => ({ ...s.cues[i], name: 'Q' + (i + 1), time })) };
 }
 
+it('shows the true source time and original label even when both fit one coarse tick', () => {
+  const s = show(0, 1.19);
+  const review = reviewMidi(s, file(0, 1, [...mark(2, '[OA 2] Old cue'), ...end]));
+  expect(review.changed).toBe(0);
+  expect(review.preview[0]).toMatchObject({ fileTime: 1, fileName: 'Old cue', name: 'Q2' });
+  expect(review.show.cues[1].time).toBe(1.19);
+});
+
 it('round trips an entire 400-fixture Red Rocks show at fractional BPM with all original Studio precision', () => {
   const s = productionNightfall(false, 'redrocks');
   expect(s.fixtures.length).toBe(400);

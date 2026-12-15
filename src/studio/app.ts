@@ -1450,7 +1450,7 @@ function load(type: string, accept: string, supplied?: File): void {
   file.onchange = () => read(file.files?.[0]);
   file.click();
 }
-async function exchangeFiles(initial?: File | 'video' | 'bodies') {
+async function exchangeFiles(initial?: File | 'video' | 'bodies' | 'timing') {
   const check = () => {
     notLive();
     if (run || auditionPlan || stack || chase || msc || director || calls.recording || playbacks.rehearsing || audio.loading)
@@ -3629,7 +3629,7 @@ async function act(action: string) {
     }
     case 'open':
       notLive();
-      return load('auto', '.json,.oap,.zip,.mvr,.gdtf,.asc,.xml,.avc,.maxpat,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.rpp,.svg,.glb,.gltf,.obj,.dxf,.otio');
+      return load('auto', '.json,.oap,.zip,.mvr,.gdtf,.asc,.xml,.avc,.maxpat,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.rpp,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.otio');
     case 'compareMvr': {
       notLive();
       const {openMvrCompare}=await import('./mvrComparePanel');
@@ -5063,7 +5063,7 @@ if (example || audio.recordingHash) {
 if (options.get('panel') === 'exchange' && !autoBenchmark) {
   audio.pause();
   render();
-  safe(() => options.get('video') === 'plan' ? exchangeFiles('video') : options.get('view') === 'fixtures' ? exchangeFiles('bodies') : act('exchange'));
+  safe(() => options.get('video') === 'plan' ? exchangeFiles('video') : options.get('view') === 'fixtures' ? exchangeFiles('bodies') : options.get('view') === 'timing' ? exchangeFiles('timing') : act('exchange'));
 } else if (options.get('panel') === 'signals' && !autoBenchmark) {
   audio.pause();
   render();

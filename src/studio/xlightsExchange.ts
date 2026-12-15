@@ -80,7 +80,7 @@ export function reviewXlights(show: Show, bytes: Uint8Array, name: string) {
   let previous = 0,
     changed = 0;
   const warnings = [
-    'Only cue starts change. Labels, fades, recorded effects, triggers and movement stay as programmed.',
+    'Marks match by row order. Studio keeps cue names and triggers.',
   ];
   if (Math.abs(show.duration * 1000 - duration) > frame)
     warnings.push('Sequence and show lengths differ. Times are absolute from zero and are never scaled.');
@@ -109,6 +109,7 @@ export function reviewXlights(show: Show, bytes: Uint8Array, name: string) {
   const preview = cues.map((cue, i) => ({
     number: i + 1,
     name: cue.name,
+    fileName: marks[i].getAttribute('label') ?? undefined,
     before: show.cues[i].time.toFixed(4) + ' s',
     after: cue.time.toFixed(4) + ' s',
   }));

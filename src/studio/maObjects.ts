@@ -285,7 +285,8 @@ export function reviewMaObjects(show: Show, bytes: Uint8Array, track?: string): 
         number: i + 1,
         name: c.name,
         before: c.time + ' s',
-        after: (same ? c.time : time) + ' s',
+        after: time + ' s',
+        fileTime: time,
       });
       if (same) continue;
       cues[i] = { ...c, time };

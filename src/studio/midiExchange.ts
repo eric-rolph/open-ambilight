@@ -266,7 +266,7 @@ export function reviewMidi(show: Show, bytes: Uint8Array, track?: string) {
   const selected = select(d, track) ?? fail('Save a copy to create a separate cue track.');
   const matched = pair(show, selected, d.warnings);
   if (!matched.size) fail('No matching markers. Use unique cue names or save a copy to add [OA] markers.');
-  const preview: { number: number; name: string; before: string; after: string }[] = [];
+  const preview: import('./fileExchange').Changes['preview'] = [];
   const display = (v: number) => Number(v.toFixed(9)) + ' s';
   let changed = 0,
     previous = -1,
@@ -280,6 +280,8 @@ export function reviewMidi(show: Show, bytes: Uint8Array, track?: string) {
     preview.push({
       number: i + 1,
       name: c.name,
+      fileName: p.name.replace(tag, ''),
+      fileTime: time,
       before: display(c.time),
       after: display(time) + ' · ' + p.tick + ' ticks',
     });

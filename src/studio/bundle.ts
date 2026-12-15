@@ -29,6 +29,8 @@ import {
 import type { Show } from './model';
 import { buildPatch } from './patch';
 import { exportOtio, importOtio } from './otio';
+import { maxCueMonitor } from './maxCueMonitor';
+import { exportMidi } from './midiExchange';
 import { exportReaper } from './reaperExchange';
 import { exportSvgPlot } from './svgPlot';
 import { lyricLrc } from './lyricImport';
@@ -250,6 +252,11 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
   }
   if (show.fixtures.length) optional('lighting/plan.svg', () => strToU8(exportSvgPlot(show)),
     'Editable ground plan. Keep the frame and fixture groups intact when moving fixtures.');
+  optional('music/cues.mid', () => exportMidi(show),
+    'Standard MIDI file with cue markers at the Studio tempo. No audio or instrument tracks.');
+  if (entries['music/cues.mid'])
+    optional('music/Cue monitor.maxpat', () => strToU8(maxCueMonitor(show.cues.length)),
+      'Open in Max 9 beside cues.mid to check incoming text and marker count. No hardware output.');
   optional('music/cues.rpp', () => exportReaper(show),
     'REAPER cue markers from zero at project tempo. This copy has no tracks or audio.');
   notes.push('Files', '', ...Object.keys(entries).sort(), '');

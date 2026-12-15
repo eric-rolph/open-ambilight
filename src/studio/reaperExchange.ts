@@ -162,13 +162,20 @@ export function reviewReaper(show: Show, bytes: Uint8Array) {
     matched = pair(show, data);
   if (!matched.size)
     fail('No matching point markers. Use unique cue names or save a copy to add [OA] markers.');
-  const preview: { number: number; name: string; before: string; after: string }[] = [];
+  const preview: import('./fileExchange').Changes['preview'] = [];
   const display = (v: number) => Number(v.toFixed(9)) + ' s';
   let changed = 0;
   const cues = show.cues.map((c, i) => {
     const p = matched.get(i);
     if (!p) return c;
-    preview.push({ number: i + 1, name: c.name, before: display(c.time), after: display(p.time) });
+    preview.push({
+      number: i + 1,
+      name: c.name,
+      fileTime: p.time,
+      fileName: p.name.replace(tag, ''),
+      before: display(c.time),
+      after: display(p.time),
+    });
     if (same(p.time, c.time)) return c;
     changed++;
     return { ...c, time: p.time };
