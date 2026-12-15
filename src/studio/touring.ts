@@ -88,7 +88,7 @@ const lucius: Chart = {
 };
 const rogue: Chart = {
   url: 'https://chauvetprofessional.com/wp-content/uploads/2019/10/Rogue_R2X_Wash_DMX_Chart_Rev5.pdf',
-  manual: 'https://chauvetprofessional.com/wp-content/uploads/2026/10/Rogue_R2X_Wash_UM_Rev11.pdf',
+  manual: 'https://chauvetprofessional.com/wp-content/uploads/pdf/en/ROGUER2XWASH.pdf',
   note: 'DMX chart rev. 5 · Select 540° pan and 230° tilt. Single RGBW wash with zoom scaled to the 7.3–35.2° beam range.',
   beam: [7.3, 35.2],
   open: (n) => (n >= 20 && n <= 24) || (n >= 65 && n <= 229 && n % 20 >= 5 && n % 20 <= 9) || n >= 245,
@@ -254,6 +254,47 @@ const wash: Personality = {
     ch('Control'),
   ],
 };
+// Rev. 5. MS puts the common controls before the emitter block. Swapping
+// these layouts on the same footprint can put color data on Control.
+function registerWash(width: 17 | 22 | 23 | 33 | 54 | 55 | 56, ms = false) {
+  const cells = width >= 33 ? 5 : 1;
+  const fine = width !== 17 && width !== 33;
+  const ctc = width === 23 || width === 55;
+  const pixels: Channel[] = [];
+  for (let i = 1; i <= cells; i++) {
+    const zone = cells === 1 ? {} : { cell: i };
+    for (const role of ['red', 'green', 'blue', 'white'] as const) {
+      const name = (cells === 1 ? '' : 'Zone ' + i + ' ') + role;
+      pixels.push({ ...ch(name, role), ...zone });
+      if (fine) pixels.push({ ...ch(name + ' fine', `${role}Fine`), ...zone });
+    }
+  }
+  const controls = [
+    ch('Color presets'), ch('Zone selection'), ch('Programs'), ch('Program speed'),
+    ...(width === 56 ? [ch('Movement macros'), ch('Movement macro speed')] : []),
+    ch('Zoom', 'zoom'), ch('Control'),
+  ];
+  register({
+    ...wash,
+    catalog: 'rogue-r2x-wash-' + width + (ms ? '-ms' : ''),
+    mode: width + 'CH' + (ms ? ' MS' : ''),
+    cells,
+    channels: [
+      ...axes(), ch('Pan / tilt speed'), ...(fine ? intensity() : [ch('Dimmer', 'dimmer')]),
+      shutter(22), ...(ctc ? [optic('CTC', 96)] : []),
+      ...(ms ? [...controls, ...pixels] : [...pixels, ...controls]),
+    ],
+  }, {
+    ...rogue,
+    note: 'Rev. 5 · 540° pan, 230° tilt. ' +
+      (cells === 5 ? 'Five RGBW zones in DMX order. ' : 'One RGBW mix. ') +
+      (width === 33 || width === 54 ? 'Verify ' + (ms ? 'MS' : 'standard') + ' control order. ' : '') +
+      (ctc ? 'Color temperature values are nominal. ' : '') + 'Internal programs disabled.',
+    options: ctc ? { CTC: {
+      0: '2800 K', 14: '3200 K', 60: '4500 K', 96: '5500 K', 131: '6500 K', 255: '10000 K',
+    } } : undefined,
+  });
+}
 const array = (cells: 1 | 4): Personality => ({
   catalog: 'strike-array-4-' + cells,
   manufacturer: 'CHAUVET Professional',
@@ -369,6 +410,10 @@ register(
 
 register(vl3600(false), vl3600Chart);
 register(vl3600(true), vl3600Chart);
+for (const width of [17, 22, 23, 33, 54, 55, 56] as const) {
+  registerWash(width);
+  if (width === 33 || width === 54) registerWash(width, true);
+}
 
 export function touringModes(): Personality[] {
   return Array.from(catalog.values(), ({ template }) => structuredClone(template));

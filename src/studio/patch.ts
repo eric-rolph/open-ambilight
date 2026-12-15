@@ -182,6 +182,8 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
         if (f.personality.cells !== count || f.profile !== personalityProfile(f.personality))
           throw Error('Reapply this mode to match its profile and cell count.');
         const stripOptic = touringChart(f.personality)?.stripOptic;
+        if (f.personality.catalog?.startsWith('rogue-r2x-wash-') && count > 1 && f.kind !== 'moving_head')
+          throw Error('Reapply the multi-zone wash to restore its pan and tilt geometry.');
         if (stripOptic && (f.kind !== 'strip' || f.optic !== stripOptic))
           throw Error('Reapply this mode to restore its strip optics before output.');
         // Freeze the reviewed assignments into this patch, independent of editor drafts.

@@ -180,6 +180,42 @@ function roguePresets(): Optic {
   };
 }
 
+// Rev. 5. Preserve these ranges in planning files. The direct output path
+// leaves autonomous programs off and addresses each zone explicitly.
+function washFunctions(n: string): Optic | undefined {
+  if (n === 'Color presets') return roguePresets();
+  if (n === 'CTC')
+    return {
+      attr: 'CTC', group: 'Color', unit: 'Temperature', home: 96,
+      segments: [{ start: 0, name: 'Color temperature', from: 2800, to: 10000 }],
+    };
+  if (n === 'Zone selection') {
+    const masks = [
+      '12345', '2345', '345', '45', '5', '', '1', '12', '123', '1234', '12345',
+      '1', '2', '3', '4', '5', '12', '23', '34', '45', '15', '123', '234',
+      '345', '145', '125', '1234', '2345', '1345', '1245', '1235', '12345',
+    ];
+    const sets: Sets = masks.map((m, i) => [8 * i, m ? `${i + 1} Zones ${m.split('').join(' ')}` : 'Off']);
+    return { attr: 'LEDZoneMode', group: 'Control', snap: true, segments: [{ start: 0, name: 'Zone', sets }] };
+  }
+  if (n === 'Programs' || n === 'Movement macros') {
+    const move = n === 'Movement macros';
+    const sets: Sets = [[0, 'Off'], ...(move ? presets(8, 16, 16, 'Movement')
+      : [...presets(16, 24, 5, 'Zone'), ...presets(136, 24, 5, 'Color')])];
+    return {
+      attr: move ? 'Effects2' : 'Effects1', group: 'Control', snap: true,
+      segments: [{ start: 0, name: 'Program', sets }],
+    };
+  }
+  if (n === 'Program speed' || n === 'Movement macro speed') {
+    const move = n === 'Movement macro speed';
+    return {
+      attr: move ? 'Effects2Rate' : 'Effects1Rate', group: 'Control',
+      segments: [{ start: 0, name: 'Speed', from: move ? 1 : 0, to: move ? 0 : 1 }],
+    };
+  }
+}
+
 export function planningFunctions(p: Personality, i: number): Optic | undefined {
   const base = planningOptic(p, i);
   if (!p.catalog) return base;
@@ -237,7 +273,7 @@ export function planningFunctions(p: Personality, i: number): Optic | undefined 
         ],
       };
   }
-  if (p.catalog === 'rogue-r2x-wash-15' && n === 'Color presets') return roguePresets();
+  if (p.catalog.startsWith('rogue-r2x-wash-')) return washFunctions(n) ?? base;
   if (/^x4-bar-20-(88|89)$/.test(p.catalog) && n === 'Crossfade')
     return {
       attr: 'GlobalMSpeed',

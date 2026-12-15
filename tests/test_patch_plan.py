@@ -46,6 +46,9 @@ class PatchPlanTests(unittest.TestCase):
             ("Convert to Vari-Lite VL3600 Profile IP", "vl3600-49"), ("Use VL3600 54 ch", "vl3600-54"),
             ("Swap Rivale for GLP JDC1 Easy", "jdc1-easy-11"),
             ("Use X4 Bar 20 SPixH", "x4-bar-20-89"), ("Mode Proteus Lucius", "lucius-43"),
+            ("Use Rogue R2X Wash 54CH MS", "rogue-r2x-wash-54-ms"),
+            ("Use Rogue R2X Wash 54CH", "rogue-r2x-wash-54"),
+            ("Use Rogue R2X Wash 33 ch MS", "rogue-r2x-wash-33-ms"),
         ]
         for brief, mode in pairs:
             complete.return_value = {"mode": "mode " + mode}
@@ -120,6 +123,7 @@ class PatchPlanTests(unittest.TestCase):
         for brief in ("Use the typical watts for Rivale 42", "Estimate cable length", "Watts 100001",
                       "Watts -10", "cable 3.4567", "cable NaN", "use 120 amps", "mode 42", "mode rivale-55",
                       "Use Lucius or Rivale", "Use VL3600 54 standard", "Keep existing Rivale fixtures",
+                      "Use Rogue R2X extended", "Use Rogue R2X 55 MS", "Use Rogue R2X MS",
                       "mode JDC1 extended", "patch -1.001", "patch 0.123", "patch 1.000", "patch 32769.001",
                       "patch 1.513", "patch 3.001 gap -1", "patch 3.001 gap 512", "patch 3.001 limit 513",
                       "patch 3.001 and patch 4.001", "patch from 23", "patch 1.001 gap 1.5",

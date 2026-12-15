@@ -17,6 +17,19 @@ async function sha(data: Uint8Array<ArrayBuffer>) {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+it('preserves wash zone and CTC ranges, paired offsets and MS order in GDTF planning data', () => {
+  const normal = read('rogue-r2x-wash-56'), ms = read('rogue-r2x-wash-54-ms');
+  expect(normal(9)).toMatchObject({ offsets: [9,10], geometry: 'Cell1', attribute: 'ColorAdd_R' });
+  expect(ms(53)).toMatchObject({ offsets: [53,54], geometry: 'Cell5', attribute: 'ColorAdd_W' });
+  expect(ms(10).functions[0].sets).toHaveLength(32);
+  expect(normal(51).functions[0].sets.at(-1)).toMatchObject({ dmxFrom: '251/1', name: 'Color 24' });
+  expect(normal(53).functions[0].sets.at(-1)).toMatchObject({ dmxFrom: '248/1', name: 'Movement 16' });
+  expect(normal(56).attribute).toBe('NoFeature');
+  expect(read('rogue-r2x-wash-55')(9).functions[0]).toMatchObject({
+    physicalFrom: 2800, physicalTo: 10000, physicalUnit: 'Temperature', defaultValue: '96/1',
+  });
+});
+
 // Checksums of the concatenated seven archives from actual previous MVRs,
 // not newly generated examples of the old serializers.
 it.each([

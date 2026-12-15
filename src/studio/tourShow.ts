@@ -160,7 +160,7 @@ function sameMount(a: Fixture, b: Fixture) {
 }
 
 function mover(f: Fixture) {
-  if (f.kind !== 'moving_head' || f.profile !== 'head') return false;
+  if (f.kind !== 'moving_head' || (!f.personality && f.profile !== 'head')) return false;
   const p = f.personality;
   return !p || (p.channels.some((c) => c.role === 'pan') && p.channels.some((c) => c.role === 'tilt'));
 }

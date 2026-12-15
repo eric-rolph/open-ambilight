@@ -96,7 +96,7 @@ function vlPosition(master: string, indexMax: number, rotateMax: number): Optic 
 }
 
 const reviewed =
-  /^(?:rivale-(?:42|65)|lucius-(?:43|68)|vl3600-(?:49|54)|rogue-r2x-wash-15|x4-bar-20-(?:88|89))$/;
+  /^(?:rivale-(?:42|65)|lucius-(?:43|68)|vl3600-(?:49|54)|rogue-r2x-wash-(?:15|17|22|23|33(?:-ms)?|54(?:-ms)?|55|56)|x4-bar-20-(?:88|89))$/;
 export function planningOptic(p: Personality, i: number): Optic | undefined {
   if (!p.catalog || !reviewed.test(p.catalog)) return;
   const chart = touringChart(p)!;

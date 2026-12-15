@@ -13,7 +13,7 @@ Choose **Add new fixtures** or **Swap listed fixtures**. For a swap, enter the f
 | [Vari-Lite VL3600 Profile IP](https://vari-lite.s3.eu-west-1.amazonaws.com/graphics/technical/documents/vl3600-profile-ip-dmx.pdf) | 16-bit 49 or Extended 54 | Verify 540° pan and 270° tilt | Dimmer, pan, tilt, focus, approximate zoom, CMY, framing, rotating gobo, VLFX, stepped motion and dual prisms. See [mode notes](vl3600.md). |
 | [Elation Proteus Lucius](https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf) | Standard 43 or Extended 68 | Select 540° pan and verify 250° tilt | Pan, tilt, zoom, focus, dimmer, CMY, both rotating gobos, dual prisms and 16 prism macros |
 | [Ayrton Rivale Profile V117](https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf) | Standard 42 or Extended 65 | Select 540° pan and 270° tilt | Pan, tilt, zoom, focus, dimmer, CMY, rotating gobo, two rotating prisms and stationary inserts |
-| [CHAUVET Professional Rogue R2X Wash rev. 5](https://chauvetprofessional.com/wp-content/uploads/2019/10/Rogue_R2X_Wash_DMX_Chart_Rev5.pdf) | 15CH | Select 540° pan and 230° tilt | Pan, tilt, dimmer, RGBW and zoom for one wash |
+| [CHAUVET Professional Rogue R2X Wash rev. 5](https://chauvetprofessional.com/wp-content/uploads/2019/10/Rogue_R2X_Wash_DMX_Chart_Rev5.pdf) | 15, 17, 22, 23, 33, 33 MS, 54, 54 MS, 55 or 56 CH | Select 540° pan and 230° tilt. Verify MS order and firmware. | Pan, tilt, dimmer, zoom, one or five independent RGBW zones and nominal CTC on 23 and 55 CH |
 | [CHAUVET Professional STRIKE Array 4 rev. 3](https://chauvetprofessional.com/wp-content/uploads/2021/02/STRIKE_Array_4_DMX_Chart_Rev3.pdf) | 1 Ch or 4 Ch | Fixed position | One white intensity or four independent white intensities in channel order |
 | [GLP impression X4 Bar 20 v1.8](https://glp.de/files/products/impression-x4-bar-20-product-data/impression_X4_Bar_20_User_Manual_v1.8_EN.pdf#page=23) | SPix 88 or SPixH 89 | Tilt only, 210° travel, normal zoom direction | 20 independent RGBW cells, shared zoom and master dimmer |
 | [GLP JDC1 DMX Channel Index v4.0](https://glp.de/files/products/jdc1-product-data/JDC1_DMX_Channel_Index_EN_V.4.0_Rev.20191023.pdf#page=33) | Mode 6 · Easy 11 ch | Tilt only, 185° travel | Grouped RGBW plates with the center beam off |
@@ -77,10 +77,37 @@ The profile and wash modes use paired pan and tilt channels. Positions are cente
 
 - The [Lucius specification](https://assets.centryngroup.com/dl/files/PRL546__DL__008.pdf) lists 5.5° to 50°. Use the 540° option in the [fixture menu](https://assets.centryngroup.com/dl/files/ProteusLuciusUserManual.pdf). Standard uses focus on 21–22 and zoom on 23–24. Extended uses 29–30 and 31–32.
 - The [Rivale manual](https://www.ayrton.eu/wp-content/uploads/2024/04/RivaleProfile_Web_EN_Alu.pdf) describes selectable travel. Its [V117 chart](https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf) specifies 4° to 52°. Standard uses zoom on 10–11 and focus on 12–13. Extended uses 11–12 and 13–14.
-- The [Rogue R2X Wash manual](https://chauvetprofessional.com/wp-content/uploads/2026/10/Rogue_R2X_Wash_UM_Rev11.pdf) distinguishes beam angle from field and cutoff angles. Studio uses its 7.3° to 35.2° beam range for channel 14. The 15CH mode treats all zones as a single wash.
+- The [Rogue R2X Wash specification](https://chauvetprofessional.com/wp-content/uploads/pdf/en/ROGUER2XWASH.pdf) distinguishes beam angle from field and cutoff angles. Studio maps zoom across the 7.3° to 35.2° beam range.
 - STRIKE uses the peak RGB component of each cell as its white intensity. The visual model is approximate. Neither mode addresses a strobe channel.
 
 Studio converts RGB to relative CMY on the two profiles and separates the shared white component on the wash. Extended modes encode fine CMY. The master intensity starts at eight bits and scales across the whole coarse and fine pair. The preview does not model spectral response, wheel artwork, filter transmission, physical obstructions or movement clearance. Generic visual gobos never drive physical wheels.
+
+## Rogue R2X Wash control order
+
+**Check MS on the unit even if the channel count matches.** On a 54-channel fixture, a value for the first green emitter in the standard layout lands on the program selector in MS. Match the exact personality in Profiles. For a patch draft, use `mode rogue-r2x-wash-54-ms` or “Use Rogue R2X Wash 54CH MS”. Verify availability against the actual firmware. See [the manufacturer's Rev. 5 chart](https://chauvetprofessional.com/wp-content/uploads/2019/10/Rogue_R2X_Wash_DMX_Chart_Rev5.pdf).
+
+| Mode | RGBW slots | Zones | Color bits | Zoom | Control held inactive |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 15 | 9–12 | 1 | 8 | 14 | 15 |
+| 17 | 8–11 | 1 | 8 | 16 | 17 |
+| 22 | 9–16 | 1 | 16 | 21 | 22 |
+| 23 | 10–17 | 1 | 16 | 22 | 23 |
+| 33 | 8–27 | 5 | 8 | 32 | 33 |
+| 33 MS | 14–33 | 5 | 8 | 12 | 13 |
+| 54 | 9–48 | 5 | 16 | 53 | 54 |
+| 54 MS | 15–54 | 5 | 16 | 13 | 14 |
+| 55 | 10–49 | 5 | 16 | 54 | 55 |
+| 56 | 9–48 | 5 | 16 | 55 | 56 |
+
+In Tracking, assign color or level to cells 1–5 in wire order. The master follows the brightest component across all zones. White extraction happens separately in each zone. Source RGB has eight bits per component. Fine modes carry the normalized ratios across both bytes. The stage preview combines the five colors into one lens. Individual LED optics, actual white balance and transmission require measurement.
+
+In 23CH and 55CH, choose CTC in Profiles or enter `fixtures 1 ctc 3200`. The six choices interpolate between 2800 and 10000 K at slot 9. The default is approximately 5500 K. These are nominal setpoints. Console feedback leaves the preview dark and reports an unresolved look if it detects an overriding color preset, zone mask, program or device command. The GDTF planning file describes the masked zones and programs for inspection. Studio keeps these autonomous modes inactive on output.
+
+## Repeatable wire checks
+
+Run `npx vitest run src/studio/__tests__/touringVectors.test.ts` or use the touring lab. [The independent examples](../src/studio/touringVectors.ts) put each mode at the last possible address of universe 1. They compare all 512 addresses against literal slot expectations for a lit frame, blackout, missing RGB and restored RGB, reusing the frame buffer throughout. Reserved slots and unpatched addresses must remain zero. Fixtures with framing receive asymmetric blade positions and a module turn. Every new mode requires its own example.
+
+The tests exercise the encoder in memory. They cannot identify the mode selected on an actual device, measure optics or feedback latency, or qualify a gateway. The examples cover specific poses and levels. They do not exhaust every legal value or prove that a physical fixture follows the chart.
 
 ## GLP X4 Bar 20 mounting and patch
 

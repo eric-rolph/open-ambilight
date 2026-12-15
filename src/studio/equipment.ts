@@ -52,7 +52,7 @@ export function equipment(f: Fixture) {
     iris: lamp && optics.some((x) => x.key === 'iris'),
     frost: lamp && optics.some((x) => x.key === 'frost'),
     framing: lamp && frameRoles.every((r) => slots.has(r)),
-    pixels: !!feed && cells > 1,
+    pixels: cells > 1 && (!!feed || (lamp && rgb && triples.size === cells)),
   };
   const width = controls.zoom && p ? zoomRange(p) : undefined;
   const color = cmy

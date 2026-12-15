@@ -162,6 +162,12 @@ describe('reviewable offline rig commands', () => {
     reject(s, 'fixtures 1 swap lucius-43', /Overlap/);
     expect(s.fixtures[1]).toEqual(before);
   });
+  it('applies nominal color temperature only to the wash modes that provide CTC', () => {
+    const s = plan('add 1 rogue-r2x-wash-55 truss', 'add 1 rogue-r2x-wash-54-ms truss', 'fixtures 1 ctc 3200K');
+    expect(s.fixtures[0].personality!.channels[8].value).toBe(14);
+    reject(s, 'fixtures 1 ctc 255', /Choose CTC/);
+    reject(s, 'fixtures truss ctc 6500', /supported CTC/);
+  });
   it('restricts wheel assignments to documented stationary choices and rejects partial edits', () => {
     const s = plan(
       'add 2 rivale-42 truss',

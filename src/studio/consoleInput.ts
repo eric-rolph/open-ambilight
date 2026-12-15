@@ -139,6 +139,19 @@ function customMode(
   const chart = touringChart(mode);
   if (mixWheel !== undefined && read(mixWheel) !== 0) return 'Color wheel outside direct mix';
   if (chart?.open && !chart.open(read(global.fixed))) return 'Unrecognized control state';
+  if (mode.catalog?.startsWith('rogue-r2x-wash-')) {
+    // Autonomous programs override RGBW, even with a steady-open shutter.
+    // Keep the incoming pose but report an unresolved look instead of a false match.
+    for (let i = 0; i < mode.channels.length; i++) {
+      const n = mode.channels[i].name, v = read(i);
+      if (n === 'Color presets' && !(v < 5 || (v >= 175 && v < 180) || (v >= 230 && v < 235) || v >= 250))
+        return 'Wash color preset overrides direct RGBW';
+      if (n === 'Zone selection' && !(v < 8 || (v >= 80 && v < 88) || v >= 248))
+        return 'Wash zone mask outside direct control';
+      if ((n === 'Programs' && v >= 16) || (n === 'Movement macros' && v >= 8) || (n === 'Control' && v >= 10))
+        return 'Wash program or control active';
+    }
+  }
   const master = gain * unit(global.dimmer, global.dimmerFine, 255);
   const cmy = global.cyan !== undefined || global.magenta !== undefined || global.yellow !== undefined;
   const cyan = unit(global.cyan, global.cyanFine);

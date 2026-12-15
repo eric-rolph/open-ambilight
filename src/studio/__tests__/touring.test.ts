@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { paintConsole } from '../consoleInput';
+import { equipment } from '../equipment';
+import { meanLampColor } from '../optics';
+import { trackingIssue } from '../tracking';
 import { exportCsv, importCsv, exportMvr, importMvr } from '../exchange';
 import { type Show, validateRig } from '../model';
 import { autoPatch, buildPatch, encodeDmx } from '../patch';
@@ -194,6 +197,49 @@ describe('touring profiles', () => {
     expect(encodeDmx(patch, input, true)[17]).toBe(0);
   });
 
+  it.each(['33', '33-ms', '54', '54-ms', '55', '56'])(
+    'keeps five independently programmable zones and moving optics through exchange and feedback on %s', (suffix) => {
+      const p = mode('rogue-r2x-wash-' + suffix);
+      const f = applyPersonality(stage(), p, true);
+      expect(f).toMatchObject({ kind: 'moving_head', profile: 'rgbw', ledCount: 5 });
+      expect(equipment(f).controls).toMatchObject({ pixels: true, pan: true, tilt: true, zoom: true });
+      expect(trackingIssue(f, 'cell:5:color', '#4080ff')).toBeUndefined();
+      expect(trackingIssue(f, 'cell:6:level', .5)).toBeTruthy();
+      expect(buildPatch([{ ...f, kind: 'strip' }]).valid).toBe(false);
+      const venue = { width: 20, height: 10, depth: 5 };
+      const rgb = Uint8Array.of(11, 12, 13, 0, 200, 90, 200, 0, 140, 42, 42, 42, 62, 85, 130);
+      for (const rig of [importCsv(exportCsv([f])), importMvr(exportMvr([f], venue), venue).fixtures]) {
+        expect(rig[0]).toMatchObject({ kind: 'moving_head', personality: p });
+        const patch = buildPatch([{ ...rig[0], id: 'f', enabled: true }]);
+        const slots = encodeDmx(patch, new Map([['f', rgb]])).slice(10, 10 + p.channels.length);
+        if (!suffix.startsWith('33')) {
+          // The first zone after white extraction is (0, 1, 2, 11) over master 200.
+          const first = suffix === '54-ms' ? 15 : suffix === '55' ? 10 : 9;
+          expect([...slots.slice(first - 1, first + 7)]).toEqual([0, 0, 1, 72, 2, 143, 14, 20]);
+        }
+        const read = preview(patch, slots);
+        expect(read.rgb.get('f')).toEqual(rgb);
+        expect(read.aim.get('f')!.zoom).toBeCloseTo(27.75, 0);
+        expect(preview(patch, slots.slice(0, -1)).rgb.get('f')!.some(Boolean)).toBe(false);
+      }
+    },
+  );
+  it('contributes light from each zone to the shared lens and suppresses non-direct console states', () => {
+    const p = mode('rogue-r2x-wash-56');
+    const patch = buildPatch([applyPersonality(stage(), p, true)]);
+    const b = new Uint8Array(15);
+    b[12] = 255;
+    const slots = encodeDmx(patch, new Map([['f', b]])).slice(10, 66);
+    expect(meanLampColor(preview(patch, slots).rgb.get('f')!)).toEqual([51, 0, 0]);
+    for (const [number, value] of [[49, 5], [50, 8], [51, 16], [53, 8], [56, 10]]) {
+      const input = slots.slice();
+      input[number-1] = value;
+      expect(preview(patch, input).rgb.get('f')!.some(Boolean)).toBe(false);
+    }
+    const wrongOrder = mode('rogue-r2x-wash-54-ms');
+    wrongOrder.channels = mode('rogue-r2x-wash-54').channels;
+    expect(() => validatePersonality(wrongOrder)).toThrow();
+  });
   it('uses the individual white intensities in STRIKE 4 Ch and a single intensity in 1 Ch', () => {
     const f = applyPersonality(stage(), mode('strike-array-4-4'), true);
     expect(f.optic).toBe('hybrid');

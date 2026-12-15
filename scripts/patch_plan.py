@@ -10,7 +10,9 @@ FAMILIES = (
     (r"rivale(?: profile)?", ("rivale-42", "rivale-65")),
     (r"(?:proteus )?lucius", ("lucius-43", "lucius-68")),
     (r"vl[ -]?3600(?: profile)?(?: ip)?", ("vl3600-49", "vl3600-54")),
-    (r"rogue[ -]r2x(?:[ -]wash)?", ("rogue-r2x-wash-15",)),
+    (r"rogue[ -]r2x(?:[ -]wash)?", tuple(
+        "rogue-r2x-wash-" + width for width in ("15", "17", "22", "23", "33", "33-ms", "54", "54-ms", "55", "56")
+    )),
     (r"x4[ -]bar[ -]20", ("x4-bar-20-88", "x4-bar-20-89")),
     (r"jdc[ -]?1(?:[ -]easy)?", ("jdc1-easy-11",)),
     (r"strike[ -]array[ -]4", ("strike-array-4-1", "strike-array-4-4")),
@@ -69,7 +71,12 @@ def _mode(text, supported):
     if extended and (standard or len(family) == 1):
         raise ValueError("Specify one supported fixture personality.")
     mode = family[-1] if extended else family[0]
-    if width:
+    if family[0] == "rogue-r2x-wash-15":
+        ms = re.search(r"\bms\b", suffix)
+        mode = "rogue-r2x-wash-" + (width[1] if width else "15") + ("-ms" if ms else "")
+        if extended or (ms and standard) or mode not in family:
+            raise ValueError("Specify the channel count and MS layout for the Rogue R2X Wash.")
+    elif width:
         matching = next((m for m in family if m.endswith("-" + width[1])), None)
         if not matching or ((standard or extended) and matching != mode):
             raise ValueError("Check the requested channel count for this model.")

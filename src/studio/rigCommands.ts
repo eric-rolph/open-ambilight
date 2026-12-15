@@ -228,6 +228,7 @@ const opticalChannels = new Map([
   ['prism1', 'Prism 1'],
   ['prism2', 'Prism 2'],
   ['cto', 'CTO'],
+  ['ctc', 'CTC'],
   ['iris', 'Iris'],
   ['frost', 'Frost'],
   ['frost1', 'Frost 1'],
@@ -244,6 +245,7 @@ function setOptic(f: Fixture, control: string, choice: string) {
     const [slot, name] = lower(label).split(' · ');
     return (
       value === lower(label).replace(/%$/, '') ||
+      (control === 'CTC' && value.replace(/\s*k?$/, '') === label.split(' ')[0]) ||
       value === name ||
       (control.endsWith('gobo') && value === slot.replace(/^gobo /, ''))
     );

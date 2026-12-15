@@ -17,6 +17,8 @@ MAX_ACTIONS = 24
 MAX_LINE = 240
 GROUP = "(truss|wings|center|floor|rim|ambient)"
 CATALOG = ("(rivale-42|rivale-65|lucius-43|lucius-68|vl3600-49|vl3600-54|rogue-r2x-wash-15|"
+           "rogue-r2x-wash-17|rogue-r2x-wash-22|rogue-r2x-wash-23|rogue-r2x-wash-33-ms|rogue-r2x-wash-33|"
+           "rogue-r2x-wash-54-ms|rogue-r2x-wash-54|rogue-r2x-wash-55|rogue-r2x-wash-56|"
            "x4-bar-20-88|x4-bar-20-89|jdc1-easy-11|strike-array-4-1|strike-array-4-4)")
 INDEX = "[1-9][0-9]{0,5}"
 NUMBER = r"[0-9]{1,6}(\.[0-9]{1,3})?"
@@ -99,6 +101,7 @@ RULES = [
     ("wheel", RIG + "wheel " + LABEL, "fixtures F wheel COLOR"),
     ("gobo", RIG + "gobo " + LABEL, "fixtures F gobo SLOT"),
     ("cto", RIG + "cto " + NUMBER, "fixtures F cto PERCENT"),
+    ("ctc|color temperature|kelvin", RIG + "ctc (2800|3200|4500|5500|6500|10000)", "fixtures F ctc KELVIN on 23CH/55CH Rogue R2X Wash only"),
     ("name|rename|call", RIG + "name " + LABEL, "fixtures F name TEXT"),
     ("swap|replace|exchange|convert", RIG + "swap " + CATALOG, "fixtures F swap CATALOG"),
     ("patch|repatch", RIG + "patch (auto|" + INDEX + " " + INDEX + ")", "fixtures F patch auto or fixtures F patch UNIVERSE CHANNEL"),
@@ -668,7 +671,7 @@ def _show_edits(brief, context):
         size = MAX_ACTIONS if previous or wants("also|then|another|and") or "\n" in brief else len(fx)
         return "^" + choices(*(p for p, _ in fx)) + "$", prompt, min(size, MAX_ACTIONS), None
     model = wants(MODEL)
-    rig = model or wants("venue|spread|grid|pan|tilt|swap|patch|wheel|cto|circuit|cable|watts")
+    rig = model or wants("venue|spread|grid|pan|tilt|swap|patch|wheel|cto|ctc|kelvin|color temperature|circuit|cable|watts")
     cue = wants("cues?|section|intro|drop|breakdown|build|outro|groove|finale|suspense|fade|shift|bars?|beats?")
     layer = wants("layers?|lead|mask|target|mute|unmute")
     look = wants(COLOR + "|color|colour|palette|look|kick|snare|bass|speed|slower|faster|fan|pulse|chase|"
