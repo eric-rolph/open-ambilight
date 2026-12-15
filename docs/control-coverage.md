@@ -1,0 +1,57 @@
+# What reaches a fixture?
+
+[Review Nightfall laser cues](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=coverage) · [Check its patch](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=coverage&tab=patch) · [Compare protocols](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=coverage&tab=protocols)
+
+Open the project menu and select **Live prep → Control coverage**. **Save report** writes a human-readable brief for the lighting designer, programmer and laser specialist. It describes the open project and software capabilities. It cannot verify wiring, measure exposure, approve a design or trigger a device.
+
+In the supplied Red Rocks Nightfall score, 8 laser clips request up to 5 simultaneous virtual sources. The 400 lighting fixtures are a separate patch. All are generic. The 192 heads have 16-bit pan and tilt, a dimmer and RGB. The 208 RGB fixtures include pixel arrays. Together they occupy 29,184 slots across 58 universes. Changing a projected fan on screen adds no laser addresses. Changing an ordinary lighting layer in the same edit can still change fixture output.
+
+## What designers actually bring
+
+| Production | Documented arrangement | Design lesson |
+| --- | --- | --- |
+| [Cloonee at Red Rocks, 2026](https://www.laserlightcompany.com/red-rocks-comes-alive-with-cloonee-lasers-and-the-hellbent-showcase/) | The laser supplier reports eight KVANT Atom 42 W projectors. | Contrast tight looks near the performers with wide aerial compositions. The account does not identify a control platform. |
+| [Martin Garrix at Red Rocks, 2025](https://brownnote.com/martin-garrix-at-red-rocks/) | The production team credits Laser Image and describes live cue stacks without timecode. | Rehearse hand cues and alternate endings as well as fixed timelines. |
+| [Opiuo at Red Rocks, 2023](https://iedm.com/blogs/onblast-edm-blog/interview-opiuo-takes-us-behind-the-curtain-of-his-red-rocks-performance-and-live-album-opiuo-the-opulent-orchestra) | The artist describes musical MIDI events reaching a separate laser computer at front of house. | A musical event can be a better cue than predicting the next beat from mixed audio. |
+| [Coachella, 2025](https://pangolin.com/blogs/news/coachella-2025-quasar-sahara-and-yuma-stages) | Polar Productions used BEYOND and FB4 on the systems described by Pangolin. Six Atoms formed a circle at Quasar. Other stages used BeamBrush and Clubmax units, some equipped with PASS. | A horizontal row cannot describe a complete circular rig. Stored projector positions and independent groups matter. |
+| [St. Pauls High School community event](https://www.laserlightcompany.com/halloween-gets-a-laser-powered-twist-at-st-pauls-high-school/) | The supplier identifies a laser technician performing live. | A smaller venue can still need a separate operator and review. |
+
+These are event reports. A [local supplier's equipment inventory](https://brownnote.com/pangolin-kvant-laser-investment) does not establish permanent Red Rocks equipment. Confirm the current house plot and specialist responsibilities during the advance.
+
+## Creative control and projection
+
+**Studio rehearsal.** Open a row in Laser cues to edit that clip. The [FX editor](effects-timeline.md) supports eight procedural shapes, four beat phrases, 1–32 virtual sources per clip, 3–24 stylized rays per source, color, spread, opening, incline, speed, spectrum, volume, intensity, fades and row placement. The [WebGL allocator](../src/studio/gpu/fx.ts) redistributes banks above 48 simultaneous sources. The report flags those intervals before master or blackout, including fades and excluding muted or zero-level clips. Counts measure drawing demand. They cannot tell you how many physical projectors to rent.
+
+**Commercial playback.** A lighting desk can request stored content or playback parameters from a specialist server. A laser operator can also play live or follow timecode. [BEYOND server mode](https://wiki.pangolin.com/doku.php?id=beyond%3Admx_server), [FB4 modes](https://wiki.pangolin.com/doku.php?id=hardware%3Afb4%3Aquickstart) and [BEYOND projection zones](https://wiki.pangolin.com/doku.php?id=beyond%3Aprojection_zones-new) separate the desk, content, routing, geometric correction and projector. Hardware and firmware determine which interfaces exist. [MadLaser](https://madmapper.com/extensions/madlaser) also supports vector paths, SVG and image-derived graphics.
+
+**Different interfaces serve different jobs.** Art-Net and sACN transport channel levels. They do not define a vendor's cue library. The [ILDA standards](https://www.ilda.com/technical.htm) distinguish image files, an analog projector interface and [IDN digital networks](https://www.ilda.com/idn.htm). A DAC translates digital data into signals for a projector. Studio implements none of those laser interfaces. It has no native BEYOND, FB4 or Lasergraph DSP session, scanner dynamics, beam-width calibration or projector-specific zone data. The [visual clock](effects-timeline.md#edit-the-performance) keeps advancing during a manual cue hold if show time continues. A laser specialist must build and review the real performance separately.
+
+## Audience safety in the United States
+
+**Never use the crowd view, beam opacity, model recommendations or a successful address check to decide that a laser effect is safe.** The Red Rocks audience rises above the deck. A sightline from the mix position says little about an upper row. Standing spectators, crew platforms, cameras, reflective surfaces and changed scenery can alter exposure. Reassess changes with the responsible laser safety specialist.
+
+- **Responsibility and permissions.** For Class IIIb and IV shows the [FDA describes the required reports, variance and approval letter](https://www.fda.gov/radiation-emitting-products/home-business-and-entertainment-products/laser-light-shows). Verify that the producer's actual approval covers the proposed effects. A certified projector alone is insufficient.
+- **Keep hazardous beams away from people.** Plan non-audience effects as the default. A beam visible through haze does not imply audience scanning. Direct and reflected exposure both matter. Audience scanning requires specific review under the applicable approval, qualified assessment of exposure limits and actual measurements. See the [FDA clarification](https://www.fda.gov/media/76011/download#page=62) and [ILDA guidance](https://www.ilda.com/audiencescanningsafety.htm).
+- **Independent protections.** Physical masking and termination, controlled access, projector interlocks, emission cutoffs, scan-failure protection, a dedicated emergency stop and an attentive trained operator address different hazards. Exact requirements depend on the installation and approvals. Even the [PASS manufacturer](https://wiki.pangolin.com/doku.php?id=safety%3Apass) describes the limits of relying on a single component. An ordinary lighting blackout, a lost network connection or a software mask cannot substitute for these protections.
+- **Outdoor airspace.** The [archived Red Rocks guide, p. 18](https://d36mrdjqgt2aup.cloudfront.net/wp-content/uploads/2019/11/Red-Rocks-Venue-Guide-2019.pdf#page=18) called for prior FAA review. Confirm the [current venue terms](https://www.redrocksonline.com/venue-guide/), local requirements and [FAA process for operations that may affect aircraft](https://www.faa.gov/regulations_policies/advisory_circulars/index.cfm/go/document.information/documentID/1040741). Airspace review and FDA authorization are separate.
+
+**Output boundary.** Laser FX generate no hardware stream. The [ordinary encoder](../src/studio/patch.ts) still sends every slot of each occupied universe, including zeros. A generic profile can be mislabeled or reach the wrong equipment. Use dedicated lighting destinations and keep hazardous effects physically and logically separate. [Manual atmosphere](manual-atmosphere.md) is a distinct operator-controlled path.
+
+## Lighting protocol audit
+
+| Function | Available | Material gaps |
+| --- | --- | --- |
+| [Addressed lighting](show-network.md) | [Local bridge](../bridge.py) outputs IPv4 unicast ArtDmx and sACN, including fixed routes and mirrors. The [preview receiver](../scripts/console_input.py) listens to one source at a time. | Native DMX line adapters, ArtPoll, ArtSync, ArtRdm, sACN multicast participation, universe synchronization, priority merging, per-address priority and cross-host takeover. |
+| Fixture identity and control | [12 catalog modes](../src/studio/touring.ts), generic profiles, custom roles, selected GDTF and OFL imports, [MVR subsets](production-exchange.md). | RDM and RDMnet discovery and feedback, multi-break fixture import, complete manufacturer channel functions, arbitrary wheels, macros and optical effects. Fixed slots include gated shutter literals. Off slots send zero. |
+| Show control | [MIDI notes, CC, limited MSC GO and MTC input](midi-input.md), [LTC](timecode-studio.md), independent player [ArtTimeCode input](independent-player.md), [Follow OSC output](follow-osc.md). | General two-way OSC, OSCQuery, PosiStageNet, shared clock guarantees, native MA-Net3 or Eos sessions and partitioned multi-user programming. |
+| Strips and home lighting | [Strip conversion](../src/studio/strip.ts), WLED, DDP, Adalight, TPM2 and selected HID or home devices. | A resampled color strip cannot preserve fixture attributes. Some home integrations receive one averaged color. |
+
+Check the [Art-Net packet definitions](https://art-net.org.uk/downloads/art-net.pdf#page=19), [ESTA control standards](https://tsp.esta.org/tsp/documents/published_docs.php), [grandMA3 network roles](https://help.malighting.com/grandMA3/2.5/HTML/network_design_protocols.html) and [Eos priority handling](https://www.etcconnect.com/WebDocs/Controls/EosFamilyOnlineHelp/en/Content/03_Eos_System_Requirements_and_Setup/Eos_Networking_Overview/Network_Protocols/Control_Protocols.htm) when specifying a venue interface. File readers, gateways and native console sessions have different acceptance tests.
+
+## Next verification priorities
+
+1. Compare the supplied venue patch and exact fixture revisions against each active control. Flag unsupported attributes per cue, missing endpoints and changes to the show since the last review.
+2. Give virtual projectors persistent identities, independent positions and groups, including rings and side towers. Compare rehearsal images and alternate manual GO sequences with the specialist's reference render. Preserve human edits when regenerating sections.
+3. Prove lighting interoperability with recorded traffic and isolated test receivers. Exercise conflicts, dropped data, loss of clock and failover before requiring equipment tests. Keep AI changes in a reviewable draft.
+
+The [laser isolation test](../src/studio/__tests__/laserIsolation.test.ts) compares pixel and addressed lighting bytes before and after assistant edits through blackout and recovery. The [browser exercise](../scripts/smoke_control_coverage.py) checks exports, clip selection and an overloaded rehearsal. Neither tests real projectors or establishes physical safety.

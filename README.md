@@ -18,6 +18,8 @@ Try [Nightfall](https://eric-rolph.github.io/open-ambilight/) with **Assistant**
 
 [Watch Nightfall from row 36 at Red Rocks](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&row=36&seat=94&eye=standing&crowd=seated&at=32). Use **Seats** to compare views from 70 modeled rows, then open **Set** to move a touring truss with its lights. [Explore the six venue layouts and modeling assumptions](docs/venue-studies.md).
 
+[Check what reaches the rig](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=coverage). Open **Live prep → Control coverage** for the simulated laser cues, actual fixture mappings and protocol support. [Read the production comparison and audience safety notes](docs/control-coverage.md).
+
 Play [Nightfall · Counterpoint](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=counterpoint) for the full song with an editable 8,192-LED wall. In **Assistant → Pixel design**, select a cue and try **Orbit** or **Reverse**. [Direct a wall or strip](docs/show-assistant.md#pixel-design) with the same controls used by the local AI.
 
 [Nightfall · Three Voices](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=voices) adds 48 backline strips and 32 ambient strips to the wall score. In **Assistant → Pixel design**, select the backline at cue 7 and Shift-click cue 10. Try **Reverse** and compare the passage with **Original**. The wall and ambient lights keep their own settings.

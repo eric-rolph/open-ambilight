@@ -6,6 +6,8 @@ At 00:43 a narrow fan and two spark fountains tighten the picture. The stage tak
 
 ## Rehearse the lasers
 
+[Control coverage](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=coverage) lists virtual lasers by time, highlights intervals above 48 simultaneous sources and opens individual FX clips. **Save report** exports a creative brief. [Compare specialist systems and audience safety requirements](control-coverage.md).
+
 **Playback includes flashing lights.** Open the [first fan](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&at=32.5), [green liquid sheet](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&at=46.8), [gold tunnel](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&at=117.2) or [braided return](https://eric-rolph.github.io/open-ambilight/walls.html?view=stage&at=121.5). These camera studies open paused. Press Play to judge movement. Switch to Balcony to see how the banks cross.
 
 To edit the [concert show](https://eric-rolph.github.io/open-ambilight/?show=nightfall&at=32.5), press **E** and select a laser clip. The FX editor previews the stock demo wall in context. Existing saves retain their own clip choices.
