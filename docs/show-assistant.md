@@ -4,6 +4,8 @@ Use **Ctrl+K** or **Cmd+K** in Studio, or choose **Show file > Show assistant**.
 
 ## Direct the lights
 
+For a fixture-level change, choose **Examples → Tracking** or enter `cue 2 fixture 2 level 70% only`. Check the source and any protection under **Cues → Tracking**. The [tracking guide](cue-tracking.md) covers carry, restore, block and release.
+
 On [Nightfall](https://eric-rolph.github.io/open-ambilight/), open **Assistant**. Choose **First drop** or name the target in your first direction. Select **Preview** or press **Ctrl/Cmd+Enter** after each line.
 
 ```text
