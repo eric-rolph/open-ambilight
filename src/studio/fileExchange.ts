@@ -4,12 +4,13 @@ import { reviewQlc, saveQlc, scanQlc } from './qlcExchange';
 import { readAugment, saveAugment } from './augmentExchange';
 import { reviewXlights, saveXlights, scanXlights } from './xlightsExchange';
 import { reviewAbleton, saveAbleton, scanAbleton } from './abletonExchange';
+import { readUsitt } from './usittExchange';
 import { reviewSvgPlot } from './svgPlot';
 import { createShow, makeLayer } from './presets';
 import { validateShow, type Show } from './model';
 
 export const fileTypes =
-  '.mvr,.gdtf,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio';
+  '.mvr,.gdtf,.asc,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio';
 export type Destination = 'mvr' | 'profile' | 'packages' | 'buildSet' | 'show' | 'csv';
 export type Changes = {
   show: Show;
@@ -29,6 +30,7 @@ export type Review = {
   copy?: () => Uint8Array;
   copyLabel?: string;
   reference?: Show;
+  usitt?: ReturnType<typeof readUsitt>['preview'];
 };
 const guide: Record<string, string> = {
   show: 'In grandMA3, export the patch as MVR with fixture types. A .show backup also contains programming that MVR cannot transfer.',
@@ -81,6 +83,19 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
     throw Error(
       'Choose a Studio show, production module, fixture profile or Classic backup. Open other JSON in its own editor.',
     );
+  }
+  if (ext === 'asc') {
+    const { show, channels, patched, rows, warnings, preview } = readUsitt(bytes);
+    return {
+      title: 'USITT ASCII · Conventional dimmers',
+      info: `${rows} cues · ${channels} channels · ${patched} patched dimmers`,
+      warnings: [
+        'Open as a new rehearsal show. All fixtures start disabled. Keep the original project for moving lights and equipment data.',
+        ...warnings,
+      ],
+      reference: show,
+      usitt: preview,
+    };
   }
   if (ext === 'svg')
     return {

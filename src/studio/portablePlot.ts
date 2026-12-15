@@ -65,7 +65,7 @@ function scenicLayer(
     });
     const id = v5('piece/' + p.id, ns);
     const file = 'set-' + id + '.glb';
-    files[file] = new Uint8Array(writeGLB(new Float32Array(verts)));
+    files[file] = new Uint8Array(writeGLB(new Float32Array(verts), p.mesh?.doubleSided));
     const pos = [
       (x - venue.width / 2) * 1000,
       (z - venue.depth / 2) * 1000,

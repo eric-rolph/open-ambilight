@@ -1,3 +1,4 @@
+import { matchesCadRig, type CadRig } from './mvrCad';
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
 import { MvrImportError, readMvrDocument, readScene, stableUuid } from './mvr';
 import { readModels } from './mvrArchive';
@@ -12,6 +13,7 @@ type Rig = {
   warnings: string[];
   fixtureCount?: number;
   exportedIds?: boolean;
+  cadMatch?: boolean;
 };
 export type ObjectStudy = {
   layer: string;
@@ -78,7 +80,7 @@ function piece(obj: MvrObject, raw: MvrMesh, ordinal: number): SetPiece {
     yaw: 0,
     pitch: 0,
     roll: 0,
-    mesh: { vertices, indices: raw.indices },
+    mesh: { ...raw, vertices },
   };
 }
 
@@ -110,7 +112,7 @@ function simplify(source: SetPiece, faces: number): SetPiece {
     }
     indices.push(mapped);
   }
-  return { ...source, mesh: { vertices, indices } };
+  return { ...source, mesh: { ...mesh, vertices, indices } };
 }
 
 async function scenery(study: MvrStudy, bytes: Uint8Array, root: ReturnType<typeof readScene>) {
@@ -183,7 +185,7 @@ async function scenery(study: MvrStudy, bytes: Uint8Array, root: ReturnType<type
   }
 }
 
-export async function inspectMvr(bytes: Uint8Array, fallback: Venue): Promise<MvrStudy> {
+export async function inspectMvr(bytes: Uint8Array, fallback: Venue, current?: CadRig): Promise<MvrStudy> {
   let root: ReturnType<typeof readScene>;
   const data: MvrStudy = {
     items: [],
@@ -208,6 +210,7 @@ export async function inspectMvr(bytes: Uint8Array, fallback: Venue): Promise<Mv
       warnings: d.warnings,
       fixtureCount: d.fixtureCount,
       exportedIds,
+      cadMatch: current && matchesCadRig(bytes, d, current),
     };
     data.origin = d.venue;
     data.floor = d.floor;

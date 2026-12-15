@@ -3,7 +3,7 @@ import { maxTriangles, type Point3 } from './scenic';
 import { maxCadBytes } from './scenicCad';
 import { readGLTF } from './scenicGltf';
 
-export type MvrMesh = { vertices: number[]; indices: number[] };
+export type MvrMesh = { vertices: number[]; indices: number[]; doubleSided?: boolean };
 // Repeated symbols can expand a small archive far beyond its compressed size.
 // This intermediate budget is independent of the final scene triangle budget.
 const expandedLimit = maxTriangles * 10;
@@ -29,9 +29,9 @@ function builder() {
     }
     return id;
   }
-  function finish(): MvrMesh {
+  function finish(doubleSided: boolean): MvrMesh {
     if (!indices.length) throw Error('No usable triangles in the MVR mesh.');
-    return { vertices, indices };
+    return doubleSided ? { vertices, indices, doubleSided } : { vertices, indices };
   }
   return { vertex, indices, finish };
 }
@@ -43,14 +43,14 @@ export function glbMesh(bytes: Uint8Array): MvrMesh {
   let faces = 0;
   // A ZIP entry may be a view onto a larger buffer, including a Node Buffer.
   const data = Uint8Array.from(bytes).buffer;
-  readGLTF(data, true, (a: Point3, b: Point3, c: Point3) => {
+  const doubleSided = readGLTF(data, true, (a: Point3, b: Point3, c: Point3) => {
     if (++faces > maxTriangles) throw Error('Too many triangles in a single MVR geometry file.');
     for (const point of [a, b, c]) point.forEach(checkCoordinate);
     const u = b.map((v, i) => v - a[i]), v = c.map((n, i) => n - a[i]);
     if (u[1]*v[2] === u[2]*v[1] && u[2]*v[0] === u[0]*v[2] && u[0]*v[1] === u[1]*v[0]) return;
     out.indices.push(out.vertex(...a), out.vertex(...b), out.vertex(...c));
   });
-  return out.finish();
+  return out.finish(doubleSided);
 }
 
 function mirrored(world: number[]) {
@@ -99,5 +99,5 @@ export function placeMesh(parts: { mesh: MvrMesh; world: number[] }[], venue: Ve
       out.indices.push(ids[indices[j]], ids[indices[j + (flip ? 2 : 1)]], ids[indices[j + (flip ? 1 : 2)]]);
     }
   }
-  return out.finish();
+  return out.finish(parts.some(({ mesh }) => !!mesh.doubleSided));
 }

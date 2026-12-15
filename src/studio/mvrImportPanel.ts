@@ -1,4 +1,6 @@
 import { dialog, download, esc, icon, open } from './ui';
+import { cadFields, defaultCad, type CadField } from './mvrCad';
+import { openMvrCompare } from './mvrComparePanel';
 import { drawMvr } from './mvrDrawing';
 import { mvrDraft, sceneGroups, type MvrMode } from './mvrDraft';
 import type { MvrStudy } from './mvrScene';
@@ -8,7 +10,13 @@ import './mvrImport.css';
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : 'Unable to prepare this selection.');
 const number = (n: number) => n.toLocaleString('en-US');
-const modes = { both: 'Rig + scenery', rig: 'Fixtures only', set: 'Scenery only', xyz: 'Update XYZ' };
+const modes = {
+  cad: 'CAD revision',
+  both: 'Rig + scenery',
+  rig: 'Fixtures only',
+  set: 'Scenery only',
+  xyz: 'Update XYZ',
+};
 const el = <T extends HTMLElement = HTMLElement>(id: string) => dialog.querySelector<T>('#mi-' + id)!;
 const button = (id: string) => el<HTMLButtonElement>(id);
 
@@ -48,7 +56,7 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
     },
     { once: true },
   );
-  readMvrFile(file, show.venue, controller.signal)
+  readMvrFile(file, show.venue, controller.signal, show.fixtures)
     .then((study) => {
       if (dialog.open && host.isConnected) review(study);
     })
@@ -62,7 +70,8 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
       groups = Array.from(sceneGroups(study)),
       hasSet = groups.length > 0;
     const selected = new Set(groups.map(([key]) => key));
-    let mode: MvrMode = rig ? (hasSet ? 'both' : 'rig') : 'set';
+    const cad = { ...defaultCad };
+    let mode: MvrMode = rig?.cadMatch ? 'cad' : rig ? (hasSet ? 'both' : 'rig') : 'set';
     let camera: 'iso' | 'plan' | 'front' = 'iso';
     const geometryFile = hasSet && study.geometryOnly;
     const notes = [
@@ -72,7 +81,7 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
     ];
     const blocked = !rig && !hasSet;
     const muted = rig?.fixtures.filter((f) => !f.enabled).length ?? 0;
-    const unavailable = { both: !rig || !hasSet, rig: !rig, set: !hasSet, xyz: !rig };
+    const unavailable = { cad: !rig?.cadMatch, both: !rig || !hasSet, rig: !rig, set: !hasSet, xyz: !rig };
     const countSet = show.set?.length ?? 0;
     const layerCount = new Set(groups.map(([, g]) => g.layer)).size;
     const classLabel = (layer: string, category: string) => {
@@ -91,12 +100,20 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
         ? 'Scenery file'
         : 'Patch needs review';
     host.innerHTML = `<div class="mi-title"><strong>${esc(file.name)}</strong><span>${rigLabel} · ${study.items.length} objects · ${study.files} models</span></div>
-    <div id="mi-modes" role="group" aria-label="Import options">${(Object.keys(modes) as MvrMode[])
+    <div id="mi-modes" class="${rig?.cadMatch ? 'mi-with-cad' : ''}" role="group" aria-label="Import options">${(
+      Object.keys(modes) as MvrMode[]
+    )
+      .filter((k) => k !== 'cad' || rig?.cadMatch)
       .map(
         (key) =>
           `<button type="button" data-mi="${key}" ${unavailable[key] ? 'disabled' : ''}>${modes[key]}</button>`,
       )
       .join('')}</div>
+    <div id="mi-cad" hidden>
+       <strong>Keep Studio programming</strong>
+       <p>Every fixture UUID, mode and embedded profile matches this show. Choose which changes to bring back. Studio keeps groups, cues, optics and scenery.</p>
+       <div>${(Object.keys(cadFields) as CadField[]).map((k) => `<label><input type="checkbox" data-cad="${k}" ${cad[k] ? 'checked' : ''}>${cadFields[k]} <b id="mi-count-${k}"></b></label>`).join('')}</div>
+    </div>
     <div id="mi-layout" ${blocked ? 'hidden' : ''}>
       <div id="mi-drawing">
         <canvas id="mi-plot" aria-label="Preview of resulting plot"></canvas>
@@ -132,10 +149,21 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
         : ''
     }
     <footer><span>${blocked ? 'Show unchanged' : 'One undo step · Original file unchanged'}</span>
+      <button type="button" id="mi-compare">Compare MVR</button>
       <button type="button" data-act="close">Cancel</button>
       <button type="button" id="mi-apply" class="primary" disabled>Import selection</button></footer>`;
     if (notes.length)
       button('notes').onclick = () => download('MVR import notes.txt', notes.join('\r\n'), 'text/plain');
+    button('compare').onclick = () => {
+      dialog.addEventListener(
+        'close',
+        () => {
+          if (!dialog.open) openMvrCompare(show, file);
+        },
+        { once: true },
+      );
+      dialog.close();
+    };
     if (blocked) return;
     const target = button('apply');
     const append = el<HTMLInputElement>('append');
@@ -155,6 +183,8 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
     };
     function refresh() {
       const geometry = mode === 'both' || mode === 'set';
+      el('cad').hidden = mode !== 'cad';
+      target.textContent = mode === 'cad' ? 'Apply revision' : 'Import selection';
       el('select').hidden = !geometry;
       el('fixtures').hidden = geometry;
       el('summary').className = '';
@@ -167,10 +197,36 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
         b.setAttribute('aria-pressed', String(b.dataset.mi === mode));
       button('all').textContent = selected.size === groups.length ? 'Clear all' : 'Select all';
       try {
-        draft = mvrDraft(show, study, mode, selected, append.checked);
+        draft = mvrDraft(show, study, mode, selected, append.checked, cad);
         const { update, added, original, drawn, next } = draft;
         const summary: string[] = [];
-        if (update) {
+        if (update?.differences) {
+          const all = update.differences;
+          for (const field of Object.keys(cadFields) as CadField[]) {
+            const n = all.filter((d) => d.field === field).length;
+            el('count-' + field).textContent = String(n);
+            host.querySelector<HTMLInputElement>('[data-cad="' + field + '"]')!.disabled = !n;
+          }
+          summary.push(
+            `${update.matched} verified fixtures · ${update.changed} to update · ${all.filter((d) => !cad[d.field]).length} edits excluded`,
+          );
+          el('fixtures').innerHTML =
+            `<strong>${all.length ? 'Changes in this file' : 'Matches this show'}</strong><div class="mi-scroll">${
+              all.length
+                ? all
+                    .slice(0, 500)
+                    .map(
+                      (d) =>
+                        `<p class="mi-move ${cad[d.field] ? '' : 'mi-skip'}">${esc(d.fixture)}<small>${cadFields[d.field]}${cad[d.field] ? '' : ' · excluded'}<br>${esc(d.before)} → ${esc(d.after)}</small></p>`,
+                    )
+                    .join('')
+                : '<p>No position, orientation, name or patch changes. Use Compare MVR to review labels and profile filenames.</p>'
+            }${all.length > 500 ? '<p>Showing the first 500 edits. Open Compare MVR for the complete list.</p>' : ''}</div>`;
+          el('limit').textContent =
+            cad.patch && all.some((d) => d.field === 'patch')
+              ? 'Repatched fixtures will be disabled. Verify the revised patch before enabling them.'
+              : 'Recheck attachment points and focus after changing placement. Mount axes are preserved in MVR. Studio previews planar roll.';
+        } else if (update) {
           summary.push(
             `${update.matched} UUIDs matched · ${update.changed} position${update.changed === 1 ? '' : 's'} changed · ${update.unmatched} local only · ${update.ignored} source only`,
           );
@@ -208,7 +264,11 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
                       .length,
                   0,
                 );
-          if (emptyMasks) {
+          if (rig?.cadMatch && mode !== 'set') {
+            el('targets').textContent =
+              'Replacing the patch removes Studio groups and can break cue targets. Use CAD revision to keep programming.';
+            el('targets').hidden = false;
+          } else if (emptyMasks) {
             el('targets').textContent =
               `${emptyMasks} cue ${emptyMasks === 1 ? 'layer loses' : 'layers lose'} all fixture targets. ` +
               'To adapt these cues to a different rig, cancel and use Patch → Transfer rig.';
@@ -234,6 +294,12 @@ export function openMvrImport(file: File, show: Show, apply: (next: Show, mode: 
         mode = b.dataset.mi as MvrMode;
         refresh();
       };
+    for (const box of host.querySelectorAll<HTMLInputElement>('[data-cad]')) {
+      box.onchange = () => {
+        cad[box.dataset.cad as CadField] = box.checked;
+        refresh();
+      };
+    }
     const angles = host.querySelectorAll<HTMLButtonElement>('button[data-angle]');
     for (const b of angles)
       b.onclick = () => {

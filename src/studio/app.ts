@@ -1431,8 +1431,8 @@ function load(type: string, accept: string, supplied?: File): void {
           scene.reset();
           scene.view = 'stage';
           commit(true, true);
-          if (action === 'both' || action === 'rig') mvrSource = f;
-          toast(action === 'xyz' ? 'Updated matching fixture positions' : 'Imported MVR selection');
+          if (action === 'both' || action === 'rig' || action === 'cad') mvrSource = f;
+          toast(action === 'xyz' ? 'Updated matching fixture positions' : action === 'cad' ? 'Applied CAD revision · original Studio programming retained' : 'Imported MVR selection');
         });
       }
     });
@@ -1460,6 +1460,11 @@ async function exchangeFiles(initial?: File) {
     unchanged();
     if (whole) {
       replace(next);
+      if(whole === 'stack') {
+        switchMode('cues');
+        if(history.saved) toast('Rehearsal stack · disabled dimmers. Undo restores the previous show.', 5500);
+        return;
+      }
       scene.view = 'plot';
       scene.plan = true;
       stageViews();
@@ -3199,6 +3204,7 @@ async function act(action: string) {
       'tour',
       'independent',
       'reviseMvr',
+      'compareMvr',
       'exchange',
       'models',
       'changes',
@@ -3593,7 +3599,14 @@ async function act(action: string) {
     }
     case 'open':
       notLive();
-      return load('auto', '.json,.oap,.zip,.mvr,.gdtf,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.svg,.glb,.gltf,.obj,.dxf,.otio');
+      return load('auto', '.json,.oap,.zip,.mvr,.gdtf,.asc,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.svg,.glb,.gltf,.obj,.dxf,.otio');
+    case 'compareMvr': {
+      notLive();
+      const {openMvrCompare}=await import('./mvrComparePanel');
+      notLive();
+      if(!dialog.open) openMvrCompare(s);
+      return;
+    }
     case 'exchange':
       return exchangeFiles();
     case 'save':

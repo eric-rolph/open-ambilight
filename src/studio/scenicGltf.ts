@@ -4,7 +4,7 @@ import { maxTriangles, type Point3 } from './scenic';
 const magic = 0x46546c67,
   jsonChunk = 0x4e4f534a,
   binChunk = 0x004e4942;
-export function writeGLB(positions: Float32Array): ArrayBuffer {
+export function writeGLB(positions: Float32Array, doubleSided = false): ArrayBuffer {
   const min = [Infinity, Infinity, Infinity],
     max = min.map((x) => -x);
   positions.forEach((n, i) => {
@@ -18,7 +18,8 @@ export function writeGLB(positions: Float32Array): ArrayBuffer {
       scene: 0,
       scenes: [{ nodes: [0] }],
       nodes: [{ mesh: 0 }],
-      meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: doubleSided ? 0 : undefined }] }],
+      materials: doubleSided ? [{ doubleSided: true }] : undefined,
       buffers: [{ byteLength }],
       bufferViews: [{ buffer: 0, byteLength, target: 34962 }],
       accessors: [
@@ -96,6 +97,9 @@ export function readGLTF(
   binary: boolean,
   emit: (a: Point3, b: Point3, c: Point3) => void,
 ) {
+  // A CAD editor may reverse faces and use a two-sided material. We flatten
+  // the geometry into one mesh, so retain that visibility for the whole mesh.
+  let doubleSided = false;
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let json = new Uint8Array(data),
     bin: Uint8Array | undefined;
@@ -203,6 +207,7 @@ export function readGLTF(
       check(uint(n.mesh) && Array.isArray(primitives) && primitives.length);
       for (const p of primitives) {
         check((p.mode ?? 4) === 4 && !p.targets && !p.extensions?.KHR_draco_mesh_compression);
+        if (uint(p.material) && doc.materials?.[p.material]?.doubleSided === true) doubleSided = true;
         const v = accessor(p.attributes?.POSITION, true),
           idx = p.indices === undefined ? undefined : accessor(p.indices, false);
         const count = idx?.count ?? v.count;
@@ -229,4 +234,5 @@ export function readGLTF(
     for (const child of n.children ?? []) visit(child, m, depth + 1);
   }
   for (const root of roots) visit(root, matrix({}), 0);
+  return doubleSided;
 }

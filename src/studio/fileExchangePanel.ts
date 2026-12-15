@@ -10,6 +10,7 @@ import {
 } from './fileExchange';
 import { plotProfiles, exportPortablePlot } from './portablePlot';
 import { exportSvgPlot } from './svgPlot';
+import { saveUsitt } from './usittExchange';
 import { newQlc } from './qlcExchange';
 import { productionZip } from './bundle';
 import { exportGLB, exportDXF, exportOBJ } from './scenicCad';
@@ -35,7 +36,7 @@ const targets = [
 
 export function openFileExchange(
   s: Show,
-  apply: (next: Show, whole?: boolean) => void,
+  apply: (next: Show, whole?: 'reference' | 'stack') => void,
   next: OpenNext,
   initial?: File,
 ) {
@@ -101,6 +102,7 @@ export function openFileExchange(
           'MVR · Touring plot',
           'Vectorworks Spotlight, grandMA3, Capture and Eos. For a plot you received, update the original to keep its models and fixture profiles.',
           btn('importMvr', 'Upload', 'Open MVR', 'Open MVR', 'box') +
+            btn('compareMvr', 'Grid3x3', 'Compare', 'Compare a returned plot with Studio', 'box') +
             btn('reviseMvr', 'FileText', 'Update original', 'Update original MVR', 'box'),
         ) +
         `<div class="fe-plot"><div class="fe-heading"><div><strong>New MVR with GDTF profiles</strong><small id="fe-summary"></small></div>${choice('mvr', 'Download', 'Save MVR', true)}</div>
@@ -121,14 +123,16 @@ export function openFileExchange(
       try {
         const { profiles, slots } = plotProfiles(s.fixtures);
         const reserved = profiles.reduce((n, p) => n + p.reserved * p.count, 0);
+        const partial = profiles.reduce((n, p) => n + p.partial * p.count, 0);
         get('summary').textContent =
           `${profiles.length} profiles · ${slots.toLocaleString('en-US')} occupied DMX slots`;
         get('profiles').innerHTML =
-          `<div class="fe-grid"><table><thead><tr><th>Qty</th><th>Planning profile</th><th>Slots</th><th>Reserved</th><th>GDTF</th></tr></thead><tbody>${profiles.map((p, i) => `<tr><td>${p.count}</td><td>${esc(p.title)}</td><td>${p.slots}</td><td>${p.reserved}</td><td><button type="button" id="fe-p${i}" aria-label="Download ${esc(p.title)} GDTF" title="Download GDTF">${icon('Download', 15)}</button></td></tr>`).join('')}</tbody></table></div>`;
+          `<div class="fe-grid"><table><thead><tr><th>Qty</th><th>Planning profile</th><th>Slots</th><th title="Fully reserved slots per unit">Reserved</th><th>GDTF</th></tr></thead><tbody>${profiles.map((p, i) => `<tr><td>${p.count}</td><td>${esc(p.title)}</td><td>${p.slots}</td><td>${p.reserved}</td><td><button type="button" id="fe-p${i}" aria-label="Download ${esc(p.title)} GDTF" title="Download GDTF">${icon('Download', 15)}</button></td></tr>`).join('')}</tbody></table></div>`;
         profiles.forEach((p, i) => on('p' + i, () => save(p.file, p.bytes, 'application/zip')));
         get('limit').textContent =
-          (reserved ? reserved.toLocaleString('en-US') + ' slots are reserved across this rig. ' : '') +
-          'Planning profiles preserve the footprint. Use manufacturer profiles for full functions. Cues and editable set objects stay in the production ZIP.';
+          (reserved ? reserved.toLocaleString('en-US') + ' slots fully reserved. ' : '') +
+          (partial ? partial.toLocaleString('en-US') + ' more have unmapped ranges. ' : '') +
+          'Models are schematic. Verify manufacturer functions and clearances separately. Keep the production ZIP for cues and editable scenery.';
         on('mvr', saveMvr);
       } catch (e) {
         get('limit').textContent = message(e);
@@ -137,6 +141,15 @@ export function openFileExchange(
       }
     } else if (tab === 1) {
       body.innerHTML =
+        group(
+          'USITT ASCII · ASC',
+          'Import conventional intensity cues and dimmer assignments. Save a compatible cue stack. ' +
+            guide('usitt-exchange', 'Timing and limits'),
+          choice('asc', 'FolderOpen', 'Open ASC') +
+            (s.fixtures.length && s.fixtures.every((f) => !f.personality && f.profile === 'dimmer')
+              ? choice('save-asc', 'Download', 'Save ASC')
+              : ''),
+        ) +
         group(
           'ETC Eos · CSV',
           'Compare patched channel addresses. Apply to this rig or update an original CSV export. ' +
@@ -163,6 +176,8 @@ export function openFileExchange(
           'Export the patch as MVR on the console. Native .show backups and console programming require the original desk.',
           btn('importMvr', 'Upload', 'Open MVR', 'Open MVR', 'box'),
         );
+      on('asc', () => pick('.asc'));
+      if (get('save-asc')) on('save-asc', () => save(s.name + '.asc', saveUsitt(s), 'text/plain'));
       on('eos', () => pick('.csv'));
       on('aug', () => pick('.esf3d,.a3d'));
       on('qlc', () => pick('.qxw'));
@@ -239,7 +254,7 @@ export function openFileExchange(
     body.innerHTML = `<div class="fe-review">${back()}<div class="fe-heading"><strong>${esc(r.title)}</strong><small>${esc(f.name)}</small></div>
   <div class="fe-status">${esc(r.info)}</div>
   ${r.tracks?.length ? `<label>Timing track <select id="fe-track">${r.tracks.map(({ name, count }, i) => `<option value="${i}" ${i === index ? 'selected' : ''}>${esc(name)} · ${count} marks</option>`).join('')}</select></label>` : ''}
-  <div id="fe-diff"></div><div class="fe-actions">${r.copy ? choice('copy', 'Download', r.copyLabel!) : ''}${choice('apply', 'Check', r.reference ? 'Open reference rig' : 'Apply to Studio', true)}</div></div>`;
+  <div id="fe-diff"></div><div class="fe-actions">${r.copy ? choice('copy', 'Download', r.copyLabel!) : ''}${choice('apply', 'Check', r.usitt ? 'Replace with rehearsal show' : r.reference ? 'Open reference rig' : 'Apply to Studio', true)}</div></div>`;
     on('back', () => render(0));
     if (r.copy)
       on('copy', () =>
@@ -264,6 +279,7 @@ export function openFileExchange(
           row.profile ?? '',
           row.type ?? '',
         ]) ??
+        r.usitt?.map((row) => [row.number, row.name, +row.fade.toFixed(3), row.lit]) ??
         r.inventory?.map((row) => [row.number, row.name, row.address, row.type, row.width ?? '']) ??
         [];
       const columns = comparison
@@ -274,7 +290,9 @@ export function openFileExchange(
             'File',
             ...(comparison.preview[0]?.profile ? ['Studio profile', 'File profile'] : []),
           ]
-        : ['#', 'Name', 'File', 'Type', 'Slots'];
+        : r.usitt
+          ? ['Cue', 'Name', 'Fade + delay · s', 'Lit channels']
+          : ['#', 'Name', 'File', 'Type', 'Slots'];
       const label = comparison ? `${comparison.rows} matched · ${comparison.changed} changed` : reason;
       get('diff').innerHTML =
         `<div class="fe-notes">${notes([...r.warnings, ...(comparison?.warnings ?? [])])}</div>
@@ -315,7 +333,7 @@ export function openFileExchange(
       ok.hidden = !comparison && !r.reference;
       if (r.copy && r.inventory && r.compare) get<HTMLButtonElement>('copy').disabled = !comparison;
       on('apply', () => {
-        if (r.reference) apply(r.reference, true);
+        if (r.reference) apply(r.reference, r.usitt ? 'stack' : 'reference');
         else if (comparison?.changed) apply(comparison.show);
         dialog.close();
       });

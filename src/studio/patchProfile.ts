@@ -100,7 +100,8 @@ export function patchProfile(f: Unit, legacy = false) {
   p.channels.forEach((c, i) => {
     if (c.role.endsWith('Fine')) secondary.set(c.role.slice(0, -4) + '/' + (c.cell ?? 0), i + 1);
   });
-  let reserved = 0;
+  let reserved = 0,
+    partial = 0;
   const fine = new Set<number>();
   function define(attr: string, group: string, unit: string) {
     groups.add(group);
@@ -138,6 +139,7 @@ export function patchProfile(f: Unit, legacy = false) {
         const home = optic?.home ?? planningHome(p, i, def);
         const scale = end && !optic?.words ? 256 : 1;
         const segments: Segment[] = optic?.segments ?? [{ start: 0, name: 'Value', from, to }];
+        if (attr !== 'NoFeature' && segments.some((s) => s.attr === 'NoFeature')) partial += n;
         let initial = '';
         const functions = segments
           .map((s, j) => {
@@ -198,6 +200,7 @@ export function patchProfile(f: Unit, legacy = false) {
     mode,
     bytes,
     reserved,
+    partial,
     expanded: Object.values(files).reduce((n, f) => n + f.byteLength, 0),
     title,
     slots: p.channels.length,

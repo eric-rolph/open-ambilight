@@ -147,7 +147,8 @@ export function importCAD(name: string, data: ArrayBuffer, venue: Venue, options
       indices.push(id);
     }
   };
-  if (gltf) readGLTF(data, ext === 'glb', face);
+  let doubleSided = false;
+  if (gltf) doubleSided = readGLTF(data, ext === 'glb', face);
   else {
     const text = readCadText(data);
     if (ext === 'obj') parseObj(text, face);
@@ -170,7 +171,7 @@ export function importCAD(name: string, data: ArrayBuffer, venue: Venue, options
     width,
     height,
     depth,
-    mesh: { vertices, indices },
+    mesh: doubleSided ? { vertices, indices, doubleSided } : { vertices, indices },
     name:
       name
         .replace(/\.[^.]+$/, '')
@@ -236,5 +237,5 @@ export function exportGLB(show: Show): ArrayBuffer {
   faces(show, (...points) => {
     for (const [x, y, z] of points) positions.push(x, y, -z);
   });
-  return writeGLB(new Float32Array(positions));
+  return writeGLB(new Float32Array(positions), show.set?.some((p) => p.mesh?.doubleSided));
 }

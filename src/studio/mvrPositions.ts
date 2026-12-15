@@ -45,6 +45,7 @@ function fixtureKeys(fixtures: Fixture[], source: string, exported = false) {
 export function positionUpdate(
   show: Show,
   rig: { fixtures: Fixture[]; venue: Venue; exportedIds?: boolean },
+  verifiedExport = false,
 ) {
   const source = new Map<string, Fixture>();
   // Studio restores local IDs when private data survives a CAD edit. Recreate
@@ -52,7 +53,11 @@ export function positionUpdate(
   fixtureKeys(rig.fixtures, 'the imported rig', rig.exportedIds).forEach((key, i) => {
     if (key) source.set(key, rig.fixtures[i]);
   });
-  const current = fixtureKeys(show.fixtures, 'the current show', true);
+  // A verified CAD return refers to our exported IDs. A duplicate fixture
+  // can inherit its parent's sourceId but was exported under its own UUID.
+  const current = verifiedExport
+    ? show.fixtures.map((f) => stableUuid(f.id).toLowerCase())
+    : fixtureKeys(show.fixtures, 'the current show', true);
   validateRig([], rig.venue);
   validateRig([], show.venue);
   let matched = 0,

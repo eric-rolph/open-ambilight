@@ -24,6 +24,7 @@ export function files() {
     ${item('profiles', 'Settings2', 'Fixture profiles', 'Import GDTF, Open Fixture Library JSON or a custom channel map')}
     ${item('importMvr', 'Upload', 'Import MVR', 'Choose fixtures, scenery, both or a position update')}
     ${item('reviseMvr', 'FileText', 'Update MVR plot', 'Save changes only or return a revised copy with its original assets')}
+    ${item('compareMvr', 'Grid3x3', 'Compare a returned MVR', 'Check profiles, IDs, addresses and moves without importing')}
     ${item('exportMvr', 'Box', 'Export MVR', 'Portable plot with GDTF patch profiles and scenic meshes')}
     ${item('importCsv', 'Table2', 'Import patch CSV', 'Use the columns in the exported sheet')}
     ${item('exportCsv', 'Download', 'Export patch CSV')}

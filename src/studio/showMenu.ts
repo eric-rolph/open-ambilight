@@ -222,7 +222,7 @@ const groups: { name: string; items: Command[] }[] = [
         '',
         'packages zip electrics recovery modules import export',
       ],
-      ['exchange', 'FolderOpen', 'File exchange', 'Compare patches, plans and cue timing', '', 'import export open save files vectorworks grandMA3 Eos Augment3d QLC+ Ableton Live xLights GDTF MVR SVG ALS QXW CSV ESF3D XSQ'],
+      ['exchange', 'FolderOpen', 'File exchange', 'Compare patches, plans and cue timing', '', 'import export open save files vectorworks grandMA3 Eos Augment3d QLC+ Ableton Live xLights GDTF MVR SVG ALS QXW CSV ESF3D XSQ USITT ASCII ASC compare revision'],
       [
         'files',
         'FileText',

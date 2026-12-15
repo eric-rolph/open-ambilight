@@ -46,6 +46,46 @@ dialog.mi-panel {
     padding: 4px;
     border-radius: 8px;
   }
+  & #mi-modes.mi-with-cad {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  & #mi-cad {
+    background: #132528;
+    border: 1px solid #2e5458;
+    padding: 12px;
+    border-radius: 8px;
+  }
+  & #mi-cad strong,
+  & #mi-cad b {
+    color: var(--aqua);
+  }
+  & #mi-cad p {
+    margin-block: 3px 8px;
+    color: #c1d3da;
+  }
+  & #mi-cad > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 14px;
+  }
+  & #mi-cad label {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    cursor: pointer;
+    font-size: 12px;
+  }
+  & #mi-cad label:has(input:disabled),
+  & #mi-fixtures .mi-skip {
+    opacity: 0.68;
+  }
+  & #mi-cad input {
+    margin: 0;
+    accent-color: var(--aqua);
+  }
+  & #mi-compare {
+    color: var(--aqua);
+  }
   & button[aria-pressed] {
     font-size: 13px;
     padding: 8px 5px;
@@ -218,11 +258,15 @@ dialog.mi-panel {
     & #mi-body {
       gap: 9px;
     }
-    & #mi-modes {
+    & #mi-modes,
+    & #mi-modes.mi-with-cad {
       grid-template-columns: 1fr 1fr;
     }
     & #mi-layout {
       grid-template-columns: minmax(0, 1fr);
+    }
+    & #mi-modes.mi-with-cad button:first-child {
+      grid-column: 1/-1;
     }
     & #mi-list {
       height: 208px;

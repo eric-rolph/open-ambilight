@@ -28,7 +28,7 @@ export type SetPiece = {
   fixtureId?: string;
   /** Fixture IDs carried by this venue-relative piece, in hang order. */
   hung?: string[];
-  mesh?: { vertices: number[]; indices: number[] };
+  mesh?: { vertices: number[]; indices: number[]; doubleSided?: boolean };
 };
 export const maxTriangles = 24000;
 export const maxPieces = 256;
@@ -274,6 +274,7 @@ export function validateSet(pieces: SetPiece[], venue: Venue): void {
       const v = p.mesh?.vertices,
         i = p.mesh?.indices;
       if (
+        (p.mesh?.doubleSided !== undefined && typeof p.mesh.doubleSided !== 'boolean') ||
         !Array.isArray(v) ||
         !Array.isArray(i) ||
         v.length < 9 ||

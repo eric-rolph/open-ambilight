@@ -1,9 +1,10 @@
+import { applyCadRevision, type CadOptions } from './mvrCad';
 import { mergeRig, validateShow, type Show, type Venue } from './model';
 import { maxTriangles, origin, type SetPiece } from './scenic';
 import { alignMvrIds, positionUpdate } from './mvrPositions';
 import type { MvrStudy, ObjectStudy } from './mvrScene';
 
-export type MvrMode = 'both' | 'rig' | 'set' | 'xyz';
+export type MvrMode = 'both' | 'rig' | 'set' | 'xyz' | 'cad';
 export const groupKey = (o: ObjectStudy) => JSON.stringify([o.layer, o.category]);
 export function sceneGroups(data: MvrStudy) {
   const groups = new Map<string, { layer: string; category: string; count: number }>();
@@ -38,15 +39,26 @@ function retainedSet(before: Show, next: Show) {
   });
 }
 
-export function mvrDraft(show: Show, data: MvrStudy, mode: MvrMode, selected: Set<string>, append = false) {
+export function mvrDraft(
+  show: Show,
+  data: MvrStudy,
+  mode: MvrMode,
+  selected: Set<string>,
+  append = false,
+  cad?: CadOptions,
+) {
   const rig = data.rig;
   if (mode !== 'set' && !rig) throw Error('The source fixture patch is unavailable.');
+  if (mode === 'cad') {
+    const update = applyCadRevision(show, data, cad);
+    return { next: update.show, update, original: 0, drawn: 0, added: 0 };
+  }
   if (mode === 'xyz') {
     if ((show.venue.mvrFloorMm ?? 0) !== data.floor)
       throw Error(
         'The source and current deck heights differ. Align their origins before updating positions.',
       );
-    const update = positionUpdate(show, rig!);
+    const update = { ...positionUpdate(show, rig!), differences: undefined };
     return { next: update.show, update, original: 0, drawn: 0, added: 0 };
   }
   const hasSet = mode !== 'rig';
