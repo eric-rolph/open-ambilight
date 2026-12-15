@@ -96,7 +96,8 @@ def run(folder, browser):
                 page.locator("#accept").click()
                 page.get_by_text("Bridge active", exact=True).wait_for(timeout=5000)
             else:
-                assert api("take")["outputActive"]
+                assert api("take")["awaitingFirstFrame"]
+                wait_for(lambda: api()["outputActive"], "first bridge acknowledgement")
             wait_for(lambda: desk.pulses >= 10, "synchronized output")
             assert api("blackout")["blackout"]
             assert not api("stop")["fault"]

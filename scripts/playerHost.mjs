@@ -9,6 +9,8 @@ import { PlayerBridge } from './playerBridge.mjs';
 import { listenClock, reviewClock } from './playerTimecode.mjs';
 
 const period = 1000 / PLAYER_RATE;
+const recentLabel = (sample, delay = 0) =>
+  sample?.locked && Number.isFinite(sample.ageMs) && sample.ageMs >= 0 && sample.ageMs + delay <= 125;
 const audioLabel = { recording: 'Recording analysis', clock: 'Show clock', nightfall: 'Nightfall analysis' };
 const message = (e) => String(e?.message || e).slice(0, 300);
 
@@ -233,9 +235,11 @@ export class PlayerHost {
         : null,
       sent: this.bridge?.sent || 0,
       skipped: this.bridge?.skipped || 0,
-      outputActive: !!this.bridge?.token && (!this.standby || !!this.taken),
+      outputActive: !!this.bridge?.token && (!this.standby || (!!this.taken && this.bridge.sent > this.takeBaseline)),
       standby: !!this.standby && !this.taken,
-      taking: !!this.takeRequest,
+      taking: !!this.standby && !!this.opening && !this.taken,
+      sampledAt: performance.now(),
+      awaitingFirstFrame: !!this.taken && !!this.bridge?.token && this.bridge.sent === this.takeBaseline,
       releasePending: !!this.releasing,
       reload: this.reload && this.closed,
       fault: this.fault,
@@ -368,8 +372,9 @@ export class PlayerHost {
         return void this.stop('Playback or output changed while taking control.');
       if (this.takeRequest && row.t >= this.takeRequest.after) {
         const problem = this.takeIssue(this.takeRequest);
-        if (problem || !row.external?.locked || row.external.generation !== this.takeRequest.generation)
+        if (problem || !recentLabel(row.external, performance.now() - row.t) || row.external.generation !== this.takeRequest.generation)
           return void this.stop(problem || 'Clock changed during takeover.');
+        this.takeBaseline = this.bridge.sent;
         this.taken = true;
         this.revision++;
         this.note('Operator took output', {
@@ -422,7 +427,7 @@ export class PlayerHost {
     if (!this.active && this.waiting && !this.closing) this.dispatch();
   }
 
-  takeIssue({ revision, cue, generation }) {
+  takeIssue({ revision, cue, generation, sampledAt }) {
     const clock = this.clock?.sample(performance.now());
     if (
       !this.standby ||
@@ -432,7 +437,9 @@ export class PlayerHost {
       this.current.state !== 'playing' ||
       this.current.blackout ||
       this.current.syncHold ||
-      !clock?.locked ||
+      !recentLabel(clock) ||
+      !Number.isFinite(sampledAt) || sampledAt < 0 || sampledAt > performance.now() ||
+      performance.now() - sampledAt > 750 ||
       clock.generation !== generation ||
       !Number.isFinite(clock.position) ||
       clock.position < 0 ||

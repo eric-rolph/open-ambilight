@@ -72,14 +72,15 @@ function rig(t) {
 function standbyRig(t) {
   const desk = rig(t);
   const { h } = desk;
-  const clock = { locked: true, generation: 1, position: 0 };
+  const clock = { locked: true, generation: 1, position: 0, ageMs: 0 };
   h.standby = true;
+  h.bridge.sent = 0;
   h.bridge.token = undefined;
   h.bridge.open = async () => {
     h.bridge.token = 'acquired';
   };
   h.clock = { sample: () => ({ ...clock }), close() {} };
-  const cmd = (action) => h.command({ action, revision: h.revision, cue: h.current.cue, generation: 1 });
+  const cmd = (action) => h.command({ action, revision: h.revision, cue: h.current.cue, generation: 1, sampledAt: h.status().sampledAt });
   const frame = (status = state()) => {
     h.dispatch();
     for (const [index, w] of desk.workers.entries()) if (h.workers.has(w)) desk.respond(index, { status });
@@ -118,7 +119,12 @@ test('timecode GO is silent until explicit takeover and a new pair of agreed fra
   respond(1);
   assert.deepEqual(writes, []);
   frame();
-  assert.equal((await take).outputActive, true);
+  const result=await take;
+  assert.equal(result.outputActive, false);
+  assert.equal(result.awaitingFirstFrame,true);
+  h.bridge.sent=1;
+  assert.equal(h.status().awaitingFirstFrame, false);
+  assert.equal(h.status().outputActive, true);
   assert.deepEqual(writes, [{ byte: 31, dark: false }]);
   frame(state('ended'));
   await nextTurn();
@@ -147,6 +153,32 @@ for (const fault of ['clock', 'cue', 'renderer', 'blackout', 'stop', 'late clock
     assert.deepEqual(writes, []);
   });
 }
+
+test('standby checks label age and the age of the confirmed state even within one cue', async t => {
+  const { h, cmd, frame, clock, writes, respond } = standbyRig(t);
+  frame();
+  for(const age of [null,undefined,NaN,-1,126,225]){
+    clock.ageMs=age;
+    await assert.rejects(cmd('take'),/Standby/);
+  }
+  clock.ageMs=1;
+  const sample=h.status().sampledAt;
+  for(const sampledAt of [undefined, null, -1, sample-751, sample+1000]){
+    await assert.rejects(h.command({action:'take',cue:1,revision:h.revision,generation:1,sampledAt}), /Standby/);
+  }
+  assert.equal(h.bridge.token,undefined);
+  const result=assert.rejects(cmd('take'),/Clock changed/);
+  assert.equal(h.status().taking,true);
+  await nextTurn();
+  clock.ageMs=225;
+  h.dispatch();
+  clock.ageMs=1;
+  respond(0); respond(1);
+  await result;
+  await h.stop();
+  assert.equal(h.bridge.token,undefined);
+  assert.deepEqual(writes,[]);
+});
 
 test('standby blocks promotion while stale, paused, dark, out of sync or in pre-roll', async (t) => {
   const { h, cmd, frame, clock, writes } = standbyRig(t);

@@ -657,6 +657,7 @@ function controls() {
   const noLock = external && !canJoin(state);
   $('standby').hidden = $('take').hidden = !state.standby || stopped;
   $('take').disabled = !state.standby || !playing || frozen || noLock || state.blackout ||
+    !Number.isFinite(state.external?.ageMs) || state.external.ageMs > 125 || state.external.ageMs < 0 ||
     state.renderers !== 2 || state.taking || state.releasePending || state.syncHold;
   $('stop').disabled = stopDisabled;
   $('blackout').hidden = state.manualBlackout && !stopped && sending !== 'restore';
@@ -762,7 +763,8 @@ function render(s) {
   const bridge = s.bridge != null;
   $('output').classList.toggle('armed',bridge && !stopped);
   set('output', s.fault && bridge ? 'Bridge fault' : s.releasePending ? 'Releasing' :
-    stopped ? 'Stopped' : !bridge ? 'Rehearsal' : s.outputActive ? 'Bridge active' : s.standby ? 'Silent standby' : 'Bridge armed');
+    stopped ? 'Stopped' : !bridge ? 'Rehearsal' : s.awaitingFirstFrame ? 'Awaiting bridge acknowledgement' :
+    s.outputActive ? 'Bridge active' : s.taking ? 'Taking output' : s.standby ? 'Silent standby' : 'Bridge armed');
   set('route',bridge ? s.bridge : 'No hardware output');
   $('traffic').hidden = !bridge || s.sent == null;
   if (bridge) set('traffic','Bridge frames sent ' + (s.sent ?? 0).toLocaleString() +
@@ -911,7 +913,7 @@ async function send(action, value) {
   try {
     const generation = show.timecode && ['go','resume','restore','take'].includes(action) ?
       state.external?.generation : undefined;
-    const s = await api('command',{action, value, revision:state.revision, cue:state.cue, generation});
+    const s = await api('command',{action, value, revision:state.revision, cue:state.cue, generation, sampledAt:action==='take'?state.sampledAt:undefined});
     if (id !== request) return;
     if ((action === 'seek' || action === 'load') && target === selected) choose();
     render(s);
