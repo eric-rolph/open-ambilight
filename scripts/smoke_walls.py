@@ -41,10 +41,14 @@ generate = """async video => {
 
 def run(page):
     faults, unexpected = [], []
+    # Keep the production analytics module inert in this offline media test.
+    # Only its stubbed GET is allowed. All uploads and remote clips still fail.
+    analytics = 'https://static.cloudflareinsights.com/beacon.min.js'
+    page.route(analytics, lambda route: route.fulfill(content_type='application/javascript', body=''))
     page.on('pageerror', lambda e: faults.append(str(e)))
     page.on('console', lambda e: faults.append(e.text) if e.type in ('error', 'warning') else None)
     page.on('request', lambda r: unexpected.append(r.url) if r.method != 'GET' or (
-        r.url.startswith('http') and not r.url.startswith(base)) else None)
+        r.url.startswith('http') and not r.url.startswith(base) and r.url != analytics) else None)
     page.set_default_timeout(8000)
     page.goto(base + 'walls.html?view=rig&at=32.5')
     q = page.locator
