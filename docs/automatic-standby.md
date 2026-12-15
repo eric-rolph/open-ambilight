@@ -14,6 +14,12 @@ After five advancing backup samples agree with primary timing within 85 ms, the 
 
 Losing a frame response disconnects that player. The player discards its ticket and does not reconnect to issue a global stop. Look at the authority to identify the active owner. A manual stop while connected, a rejected frame or a clock error still ends the run.
 
+## Planned handover
+
+When both desks are following the same clock, the local console shows the age of the other desk’s last sample at the authority, the signed backup offset corrected for sample arrival times and progress toward five aligned samples. These figures describe player agreement at the authority. They cannot measure physical light output.
+
+On the active primary choose **Hand over to backup**. Confirm only while the intended cue and timecode lock remain current. Cancel leaves the primary running. The next fresh primary frame carries the one-time request. The authority checks agreement, prior bridge acknowledgement and no outstanding output frame. If it accepts, it permanently fences the primary for this run. The backup must advance beyond that position within its freshness window. A short hold can occur. Losing the backup at this point ends the run. **Check the backup for active output.** A retired primary cannot stop the new owner. If confirmation is lost, check both the authority and the backup before taking any other action.
+
 ## Rehearse without equipment
 
 In the source checkout, after installing dependencies, run the following commands.
@@ -23,9 +29,10 @@ node scripts/buildPlayer.mjs
 node --test scripts/test_player_host.mjs scripts/test_player_pair.mjs
 python scripts/smoke_player_pair.py
 python scripts/smoke_player_pair.py --touring
+python scripts/smoke_player_pair.py --tls --touring --browser
 ~~~
 
-The normal run exercises 48 fixtures on 11 sparse universes. The touring option runs the 400-fixture Nightfall Red Rocks show on 101 universes. A Windows rehearsal reported the backup active 340 ms after killing the primary, with one unchanged bridge lease and 303 termination packets on final blackout. Stopping deliberately inhibited takeover. Killing the authority stopped both players and the bridge lease expired. This is a single local observation. Timing on separate hosts is unverified.
+The normal run exercises 48 fixtures on 11 sparse universes. The touring option runs the 400-fixture Nightfall Red Rocks show on 101 universes. The optional browser check uses Python Playwright and Chrome to cancel and then confirm a planned handover. The checks cover primary loss, a single unchanged lease, planned handover, deliberate stop, authority loss and final termination. Timing on separate hosts is unverified.
 
 The drill uses loopback ArtTimeCode, separate player and authority processes and a simulated bridge with an in-memory packet sink. It requires loopback addresses 127.0.0.2 and 127.0.0.3 on UDP 6454.
 

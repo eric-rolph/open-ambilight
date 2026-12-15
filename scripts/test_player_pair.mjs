@@ -55,6 +55,42 @@ function synchronized() {
   return gate;
 }
 
+test('a planned handoff needs fresh agreement and fences stale, duplicate and returning primary frames', () => {
+  const cold = new PairArbiter(timeline);
+  cold.accept('primary', data(0), 0);
+  assert.equal(cold.handover(0), false);
+  const gate = synchronized();
+  assert.equal(gate.handover(230), false);
+  assert.equal(gate.handover(270,200), false);
+  gate.accept('primary', data(240), 240);
+  assert.equal(gate.handover(240), true);
+  assert.equal(gate.handover(240), false);
+  assert.equal(gate.accept('primary', data(241), 241), false);
+  assert.equal(gate.accept('backup', data(240), 250), false);
+  assert.equal(gate.awaitingBackup, true);
+  assert.equal(gate.accept('backup', data(280), 281), true);
+  assert.equal(gate.awaitingBackup, false);
+  assert.equal(gate.epoch, 2);
+  assert.equal(gate.accept('primary', data(320), 320), false);
+  const late = synchronized();
+  assert.equal(late.handover(200), true);
+  assert.equal(late.accept('backup', data(200), 245), false);
+  assert.throws(() => late.check(326), /stale/);
+});
+
+test('planned handover refuses stale, misaligned and pre-roll positions', () => {
+  for (const offset of [-1000, 0, 90]) {
+    const gate = new PairArbiter(timeline);
+    for (let t=0;t<=200;t+=40) {
+      gate.accept('primary', data(t+(offset<0?-1500:0)),t);
+      gate.accept('backup', data(t+(offset<0?-1500:offset)),t);
+    }
+    if (!offset) gate.accept('primary',data(330),330);
+    assert.equal(gate.handover(offset ? 200 : 330),false);
+    assert.equal(gate.owner,'primary');
+  }
+});
+
 test('late primary is fenced before accepting the first backup publication, with no failback', () => {
   const gate = synchronized();
   for (let ms = 240; ms <= 440; ms += 40) assert.equal(gate.accept('backup', data(ms), ms), false);

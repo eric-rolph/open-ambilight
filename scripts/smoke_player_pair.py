@@ -58,7 +58,7 @@ def secure_request(folder, port, path, body, headers, role):
             return reply.status, reply.read()
 
 
-def run(folder, failure, touring=False, tls=False):
+def run(folder, failure, touring=False, tls=False, browser=None):
     snapshot, (routes, _) = tour(folder) if touring else prepare(folder)
     plan = {**PLAN, "routes": [{**PLAN["routes"][0], "last": 101}]} if touring else PLAN
     universes = 101 if touring else 11
@@ -105,6 +105,12 @@ def run(folder, failure, touring=False, tls=False):
                 socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender,
             ):
                 sender.bind((HOST, 0))
+                if browser:
+                    page = browser.new_page()
+                    page.set_default_timeout(5000)
+                    page.goto(primary.origin)
+                    page.get_by_text("Armed · primary", exact=True).wait_for()
+                    assert page.locator("#handover").is_disabled()
                 with running_clock(SplitClock(sender), 25):
                     wait_for(lambda: primary()["external"]["locked"] and backup()["external"]["locked"], "lock")
                     assert desk._token is None and not desk.frames
@@ -116,6 +122,7 @@ def run(folder, failure, touring=False, tls=False):
 
                     primary("go")
                     wait_for(lambda: healthy(primary)["outputActive"], "primary output")
+                    assert "synchronized standby" in primary("handover", expected=400)["error"]
                     backup("go")
                     wait_for(lambda: healthy(backup)["pair"].get("eligible"), "synchronized standby")
                     assert not backup()["outputActive"]
@@ -143,8 +150,24 @@ def run(folder, failure, touring=False, tls=False):
                         print("PASS deliberate primary stop inhibited takeover")
                         return
                     started = time.monotonic()
-                    primary.process.kill()
-                    primary.process.wait(timeout=3)
+                    if failure == "handover":
+                        wait_for(lambda: healthy(primary)["pair"].get("eligible"), "primary sees standby")
+                        assert "synchronized standby" in backup("handover", expected=400)["error"]
+                        if browser:
+                            page.locator("#handover").click()
+                            page.locator("#cancel").click()
+                            assert primary()["outputActive"] and not backup()["outputActive"]
+                            page.locator("#handover").click()
+                            page.locator("#accept").click()
+                            page.get_by_text("Primary retired.", exact=False).wait_for()
+                            result = primary()
+                        else:
+                            result = primary("handover")
+                        assert result["state"] == "stopped" and not result["fault"] and not result["outputActive"]
+                        assert result["pair"]["planned"] and result["pair"]["owner"] == "backup"
+                    else:
+                        primary.process.kill()
+                        primary.process.wait(timeout=3)
                     wait_for(lambda: healthy(backup)["outputActive"], "automatic takeover")
                     elapsed = time.monotonic() - started
                     assert backup()["pair"]["epoch"] == 2
@@ -153,7 +176,7 @@ def run(folder, failure, touring=False, tls=False):
                     assert desk._token == token and token and not desk.terminated
                     assert not backup("blackout")["fault"]
                     assert desk._token is None and desk.terminated == end_packets
-                    print(f"PASS primary killed, backup reported active in {elapsed:.3f} s, "
+                    print(f"PASS {failure}, backup reported active in {elapsed:.3f} s, "
                           f"{desk.pulses} sync pulses, {universes} universes, one lease and {end_packets} final terminations")
         finally:
             process.terminate()
@@ -164,7 +187,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--touring", action="store_true", help="Run with the extended 400-fixture Nightfall show")
     parser.add_argument("--tls", action="store_true", help="Use independent mTLS credentials on loopback")
+    parser.add_argument("--browser", action="store_true", help="Drive planned handover through Chrome")
     options = parser.parse_args()
-    for failure in ("primary", "stop", "authority"):
+    for failure in ("primary", "handover", "stop", "authority"):
         with TemporaryDirectory() as root:
-            run(Path(root), failure, options.touring, options.tls)
+            if failure == "handover" and options.browser:
+                from playwright.sync_api import sync_playwright
+                with sync_playwright() as pw, pw.chromium.launch(channel="chrome") as browser:
+                    run(Path(root), failure, options.touring, options.tls, browser)
+            else:
+                run(Path(root), failure, options.touring, options.tls)

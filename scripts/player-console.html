@@ -315,7 +315,10 @@ dialog .line{justify-content:end}
       <div id="standby" hidden>
         <p class="note">Standby follows the clock silently. Verify the primary is isolated before taking output.</p>
         <button id="take" hidden disabled>Take lighting output</button>
-      </div><p id="traffic" class="note"></p>
+      </div>
+      <p id="pairHealth" class="note" hidden></p>
+      <button id="handover" hidden disabled>Hand over to backup</button>
+      <p id="traffic" class="note"></p>
       <p id="review"></p>
       <p class="note" id="audio"></p>
       <p class="note" id="tcSource" hidden></p>
@@ -608,7 +611,7 @@ function readClock(s) {
   const active = s?.state === 'playing';
   const paused = s?.state === 'paused';
   const target = clockTarget(input,s?.duration);
-  const joining = pending === 'take' || pending === 'resume' || pending === 'restore' && active;
+  const joining = pending === 'take' || pending === 'handover' || pending === 'resume' || pending === 'restore' && active;
   const ready = canJoin(s);
   const heading = stopped ? 'Stopped' : !live ? 'Unavailable' : labels[phase] ?? 'Waiting';
   if ($('tcState').dataset.state !== phase) $('tcState').dataset.state = phase;
@@ -638,7 +641,7 @@ function readClock(s) {
     'GO joins at the incoming position · Start ' + tc.start;
   set('tcAdvice',advise);
   if (joining) {
-    if (!live || !canJoin(s,pending === 'restore') || input.generation !== pendingGeneration || (pending === 'take' && pendingRevision !== s.revision) || pending === 'resume' && !paused) {
+    if (!live || !canJoin(s,pending === 'restore') || input.generation !== pendingGeneration || (['take','handover'].includes(pending) && pendingRevision !== s.revision) || pending === 'resume' && !paused || pending === 'handover' && !s.pair?.eligible) {
       $('confirm').close();
     } else set('tcRejoin',input.code + ' → ' + target);
   }
@@ -656,6 +659,9 @@ function controls() {
   const external = !!show.timecode;
   const noLock = external && !canJoin(state);
   $('standby').hidden = $('take').hidden = !state.standby || stopped;
+  $('handover').hidden = state.pair?.role !== 'primary' || stopped;
+  $('handover').disabled = $('handover').hidden || !state.outputActive || !state.pair?.eligible ||
+    !playing || frozen || noLock || state.blackout || state.renderers !== 2 || state.syncHold;
   $('take').disabled = !state.standby || !playing || frozen || noLock || state.blackout ||
     !Number.isFinite(state.external?.ageMs) || state.external.ageMs > 125 || state.external.ageMs < 0 ||
     state.renderers !== 2 || state.taking || state.releasePending || state.syncHold;
@@ -695,6 +701,7 @@ function controls() {
     set('hint',stopped ? 'Read only' : stack ? 'Choose the next GO' : 'Or move the timeline slider');
   }
   $('accept').disabled = pending === 'stop' ? stopDisabled :
+    pending === 'handover' ? $('handover').disabled :
     pending === 'take' ? $('take').disabled :
     pending === 'restore' ? $('restore').disabled :
     pending === 'resume' ? $('resume').disabled : unavailable;
@@ -757,7 +764,9 @@ function render(s) {
   $('black').hidden = !s.manualBlackout || stopped;
   $('closed').hidden = !stopped;
   $('reopen').hidden = !stopped || !s.reload;
-  if (stopped) set('stopMessage',s.releasePending ? 'Stopping the show. Waiting for bridge release.' :
+  if (stopped) set('stopMessage',s.pair?.planned && s.pair.role === 'primary' ?
+    'Primary retired. Verify output on the backup desk.' :
+    s.releasePending ? 'Stopping the show. Waiting for bridge release.' :
     s.reload ? 'Playback stopped.' : 'Playback stopped. Restart the player to repeat this show.');
   $('fault').hidden = !s.fault;
   set('fault', s.fault || '');
@@ -767,6 +776,10 @@ function render(s) {
     stopped ? 'Stopped' : !bridge ? 'Rehearsal' : s.awaitingFirstFrame ? 'Awaiting bridge acknowledgement' :
     s.outputActive ? 'Bridge active' : s.taking ? 'Taking output' : s.standby ? 'Silent standby' : 'Bridge armed');
   const pairing = s.pair && !stopped && !s.fault && !s.releasePending;
+  $('pairHealth').hidden = !pairing || s.pair.epoch !== 1;
+  if (pairing && s.pair.epoch === 1) set('pairHealth',s.pair.peerAgeMs == null ? 'Waiting for the other desk' :
+    'Peer age ' + s.pair.peerAgeMs + ' ms · Backup offset ' + s.pair.skewMs + ' ms · ' +
+    Math.min(5,s.pair.matches) + '/5 aligned samples');
   if (pairing) set('output', s.outputActive ? 'On air · ' + s.pair.role :
     s.pair.owner && s.pair.owner !== s.pair.role ? 'Silent · ' + s.pair.role : 'Armed · ' + s.pair.role);
   set('route',pairing ? (s.pair.epoch === 2 ? 'Backup owns output · primary fenced' :
@@ -874,6 +887,7 @@ function offline(error) {
   set('link','Offline');
   set('status','Last known state');
   set('output','Output unknown');
+  $('pairHealth').hidden = true;
   $('output').classList.remove('armed');
   set('notice','Player connection lost. Playback may continue. Check the player terminal. ' +
     (error.rejected ? error.message + ' Reopen the player link.' : 'Retrying…'));
@@ -918,9 +932,9 @@ async function send(action, value) {
   $('issue').hidden = true;
   const target = selected;
   try {
-    const generation = show.timecode && ['go','resume','restore','take'].includes(action) ?
+    const generation = show.timecode && ['go','resume','restore','take','handover'].includes(action) ?
       state.external?.generation : undefined;
-    const s = await api('command',{action, value, revision:state.revision, cue:state.cue, generation, sampledAt:action==='take'?state.sampledAt:undefined});
+    const s = await api('command',{action, value, revision:state.revision, cue:state.cue, generation, sampledAt:['take','handover'].includes(action)?state.sampledAt:undefined});
     if (id !== request) return;
     if ((action === 'seek' || action === 'load') && target === selected) choose();
     render(s);
@@ -976,11 +990,17 @@ function ask(action) {
     set('explain','Confirm the primary output is isolated, the package and routes match, and the crew is ready. This sends live lighting levels. No other source is stopped automatically.');
     set('accept','Primary isolated · Take output');
   }
-  $('accept').classList.toggle('danger', stop || action === 'take');
+  if (action === 'handover') {
+    set('question','Transfer playback to the backup desk?');
+    set('explain','This retires the primary for this run. A brief hold is possible. Verify output on the backup. If the backup loses lock, the pair stops.');
+    set('accept','Retire primary and transfer');
+  }
+  $('accept').classList.toggle('danger', stop || action === 'take' || action === 'handover');
   controls();
   $('confirm').showModal();
 }
 $('take').onclick = () => ask('take');
+$('handover').onclick = () => ask('handover');
 $('stop').onclick = () => ask('stop');
 $('restore').onclick = () => ask('restore');
 $('cancel').onclick = () => $('confirm').close();

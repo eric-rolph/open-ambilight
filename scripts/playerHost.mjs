@@ -447,10 +447,10 @@ export class PlayerHost {
     if (!this.active && this.waiting && !this.closing) this.dispatch();
   }
 
-  takeIssue({ revision, cue, generation, sampledAt }) {
+  takeIssue({ revision, cue, generation, sampledAt }, paired = false) {
     const clock = this.clock?.sample(performance.now());
     if (
-      !this.standby ||
+      (paired ? this.info.pair !== 'primary' : !this.standby) ||
       this.taken ||
       this.closing ||
       this.workers.size !== 2 ||
@@ -471,6 +471,29 @@ export class PlayerHost {
       cue !== this.current.cue
     )
       return 'Standby needs two renderers chasing the confirmed cue with a current timecode lock.';
+  }
+
+  async handover(input) {
+    const link = this.bridge;
+    if (this.handoff || !link?.active || !link.pair?.eligible || link.pair.epoch !== 1 ||
+        performance.now() - link.lastAck >= 125 || this.takeIssue(input, true))
+      throw Error('Check the active primary, current cue, timecode and synchronized standby.');
+    // The normal single-use primary frame carries the request. No independent
+    // output connection and no retry on a missing acknowledgement.
+    return new Promise((resolve, reject) => {
+      const finish = async (accepted) => {
+        if (this.handoff !== finish) return;
+        clearTimeout(timer);
+        this.handoff = link.handover = undefined;
+        if (!accepted) return reject(Error('Transfer unconfirmed. Check the active desk and authority.'));
+        this.note('Operator handed playback to backup. Verify output there.');
+        await this.stop();
+        resolve(this.status());
+      };
+      const timer = setTimeout(() => finish(false), 1200);
+      this.handoff = finish;
+      link.handover = { cue:input.cue, generation:input.generation, queued:performance.now(), finish };
+    });
   }
 
   async takeOutput(input) {
@@ -513,6 +536,7 @@ export class PlayerHost {
         'blackout',
         'restore',
         'take',
+        'handover',
       ].includes(action)
     )
       throw Error('Unknown player command.');
@@ -525,6 +549,7 @@ export class PlayerHost {
     )
       throw Error('Invalid player command value.');
     const urgent = action === 'blackout' || action === 'stop';
+    if (action === 'handover') return this.handover(input);
     if (this.info.pair && !urgent && (action !== 'go' || this.bridge.token))
       throw Error('Paired chase allows GO once. Blackout and Stop end the run.');
     if (action === 'stop' || (this.info.pair && action === 'blackout')) {
@@ -600,6 +625,7 @@ export class PlayerHost {
   stop(fault = null) {
     if (this.closing) return this.done;
     this.closing = true;
+    this.handoff?.(false);
     this.clock?.close();
     this.active = false;
     clearTimeout(this.timer);

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { setTimeout as pause } from 'node:timers/promises';
 import { join } from 'node:path';
 import { PlayerBridge } from './playerBridge.mjs';
 import { reviewClock } from './playerTimecode.mjs';
@@ -49,6 +50,18 @@ export class PairArbiter {
       aligned(this.primary, this.backup);
   }
 
+  // Called only after a validated primary frame. A planned change needs the
+  // same synchronized standby as a failure, plus a healthy output path.
+  handover(now, acceptedAt = now) {
+    if (!this.eligible(now) || this.primary.at !== acceptedAt || now - acceptedAt > 60 ||
+        this.primary.position < 0 || this.backup.position < 0) return false;
+    this.owner = 'backup';
+    this.awaitingBackup = true;
+    this.epoch++;
+    this.planned = true;
+    return true;
+  }
+
   check(now) {
     if (this.stopped) throw Error('Pair stopped.');
     const last = this[this.owner];
@@ -93,6 +106,9 @@ export class PairArbiter {
         this.stopped = true;
         throw Error('Backup lost alignment before its first publication.');
       }
+      // Never render a duplicate or earlier label after a planned transfer.
+      // Do not refresh the deadline while the backup catches up.
+      if (this.planned && position <= this.primary.position) return false;
       this.awaitingBackup = false;
     }
     this[role] = current;
@@ -166,7 +182,12 @@ export class PairLink {
     const nonce = this.token;
     const requested = performance.now();
     this.inFlight = true;
-    void this.post('frame', { nonce, ...sample }).then((data) => {
+    const handover = this.handover;
+    this.handover = undefined;
+    const transfer = handover && handover.cue === sample.cue && handover.generation === sample.generation &&
+      requested - handover.queued < freshness && this.role === 'primary';
+    if (handover && !transfer) handover.finish(false);
+    void this.post('frame', { nonce, ...sample, ...(transfer ? { transfer:true } : {}) }).then((data) => {
       if (this.token !== nonce) return;
       if (!data.nonce) throw Error('Lost authority.');
       this.inFlight = false;
@@ -174,6 +195,14 @@ export class PairLink {
       this.lastAck = requested;
       this.pair = { ...data.state, role: this.role };
       this.sent = data.sent;
+      if (transfer) {
+        const relinquished = this.pair.planned === true && this.pair.owner === 'backup' && this.pair.epoch === 2;
+        if (relinquished) {
+          this.token = undefined;
+          this.transport?.destroy();
+        }
+        handover.finish(relinquished);
+      }
     }).catch((e) => {
       if (this.token !== nonce) return;
       this.inFlight = false;
@@ -300,14 +329,27 @@ export async function servePair(bytes, options, reviewRoutes) {
         }
         try {
           if (arbiter.accept(role, body, now)) {
-            // Keep one motor clock and the reviewed patch across the handover.
-            const frame = renderer.sample(now, active ? undefined : { action: 'go' },
-              { locked: true, position: body.position, generation: 0 });
-            if (frame.error || frame.status.state !== 'playing' || body.cue !== frame.status.cue ||
-              performance.now() - now > freshness) throw Error('Authority render diverged.');
-            if (!bridge.inFlight) lastAck = now;
-            bridge.send(frame.packet, frame.status.blackout, (e) => void stop(e.message), now + freshness);
-            active = true;
+            const planned = body.transfer === true && role === 'primary' && arbiter.eligible(now);
+            // Let the previous primary write drain, without racing it or
+            // queueing an additional primary frame behind the transfer.
+            if (planned && bridge.inFlight) {
+              while (bridge.inFlight && !arbiter.stopped && performance.now() - now < 45) await pause(2);
+              watch(performance.now());
+              if (arbiter.owner !== role || !bridge.token) return reply(409);
+            }
+            if (planned && bridge.sent && !bridge.inFlight && arbiter.handover(performance.now(), now)) {
+              baseline = bridge.sent;
+              console.log('Planned handover · primary fenced, waiting for advancing backup.');
+            } else {
+              // Keep one motor clock and the reviewed patch across the handover.
+              const frame = renderer.sample(now, active ? undefined : { action: 'go' },
+                { locked: true, position: body.position, generation: 0 });
+              if (frame.error || frame.status.state !== 'playing' || body.cue !== frame.status.cue ||
+                performance.now() - now > freshness) throw Error('Authority render diverged.');
+              if (!bridge.inFlight) lastAck = now;
+              bridge.send(frame.packet, frame.status.blackout, (e) => void stop(e.message), now + freshness);
+              active = true;
+            }
           }
         } catch (error) {
           void stop(error.message);
@@ -318,6 +360,11 @@ export async function servePair(bytes, options, reviewRoutes) {
       client.nonce = secret();
       reply(200, { nonce: client.nonce, sent: bridge.sent, state: {
         owner: arbiter.owner, epoch: arbiter.epoch, eligible: arbiter.eligible(now), active: bridge.sent > baseline,
+        planned: !!arbiter.planned, matches: arbiter.matches,
+        peerAgeMs: arbiter[role === 'primary' ? 'backup' : 'primary']
+          ? Math.round(now - arbiter[role === 'primary' ? 'backup' : 'primary'].at) : null,
+        skewMs: arbiter.primary && arbiter.backup ?
+          Math.round((arbiter.backup.position - arbiter.primary.position) * 1000 - (arbiter.backup.at - arbiter.primary.at)) : null,
       } });
     } catch {
       if (req.url === '/pair/join' && role === 'primary' && opening && armedAt === undefined) void stop('Bridge unavailable.');
