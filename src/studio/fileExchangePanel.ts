@@ -50,8 +50,12 @@ export function openFileExchange(
   s: Show,
   apply: (next: Show, whole?: 'reference' | 'stack', holdCue?: number) => void,
   next: OpenNext,
-  initial?: File | 'video' | 'bodies' | 'timing' | 'levels',
-  desk?: Omit<PoseDesk, 'show'> & { unlink: () => void },
+  initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames',
+  desk?: Omit<PoseDesk, 'show'> & {
+    unlink: () => void;
+    music?: import('./outputPanel').TraceMusic;
+    at?: number;
+  },
 ) {
   const patch = buildPatch(s.fixtures);
   const poseDesk = desk && { ...desk, show: s };
@@ -75,6 +79,41 @@ export function openFileExchange(
     status = get('note');
   const active = () => root.isConnected && dialog.open;
   let generation = 0;
+  let closeFrames: (() => void) | undefined;
+  function advance() {
+    closeFrames?.();
+    closeFrames = undefined;
+    return ++generation;
+  }
+  dialog.addEventListener('close', advance, { once: true });
+  async function openFrames(input?: File) {
+    const id = advance();
+    selectTab(3);
+    notify();
+    body.innerHTML = '<p>Preparing sequence review…</p>';
+    try {
+      const { fseqPanel } = await import('./fseqPanel');
+      if (id !== generation || !active()) return;
+      closeFrames = fseqPanel(body, s, input, {
+        back: () => render(3),
+        reset: () => void openFrames(),
+        pick: () => pick('.fseq'),
+        apply: (nextShow, index) => {
+          apply(nextShow, undefined, index);
+          dialog.close();
+        },
+        send: desk?.send,
+        music: desk?.music,
+        at: desk?.at ?? 0,
+        cue: desk?.cue ?? 0,
+      });
+    } catch (error) {
+      if (id === generation && active()) {
+        render(3);
+        notify(message(error), true);
+      }
+    }
+  }
   const notify = (t = '', error = false) => {
     status.hidden = !t;
     status.classList.toggle('fe-error', error);
@@ -107,7 +146,7 @@ export function openFileExchange(
     save(s.name + ' · Plot.mvr', exportPortablePlot(s.fixtures, s.venue, scenery), 'application/zip');
   };
   function render(tab: number) {
-    ++generation;
+    advance();
     notify();
     selectTab(tab);
     if (tab === 0) {
@@ -318,6 +357,12 @@ export function openFileExchange(
     } else {
       body.innerHTML =
         group(
+          'Rendered lighting · FSEQ',
+          'Render a show, play channel data on this rig or capture an editable look. ' +
+            guide('fseq-rehearsal', 'Sequence guide'),
+          choice('frames', 'Play', 'Render show') + choice('fseq', 'FolderOpen', 'Open FSEQ'),
+        ) +
+        group(
           'Standard MIDI · MID / MIDI',
           'Exchange cue markers with a sequencer. Rehearse a timing change on this show. ' +
             guide('timing-review', 'Timing guide'),
@@ -372,6 +417,8 @@ export function openFileExchange(
         ),
       );
       on('maxpat', () => pick('.maxpat'));
+      on('frames', () => void openFrames());
+      on('fseq', () => pick('.fseq'));
       on('midi-practice', practice);
       on('midi', () => pick('.mid,.midi'));
       on('midi-save', () => save(s.name + ' - Cue markers.mid', new Uint8Array(exportMidi(s)), 'audio/midi'));
@@ -384,7 +431,7 @@ export function openFileExchange(
     }
   }
   function openPlanner() {
-    ++generation;
+    advance();
     selectTab(2);
     openVideo(planningDeck(s), '');
   }
@@ -418,6 +465,7 @@ export function openFileExchange(
   }
   function present(r: Review, f: File, practiceFile = false, domain = 0) {
     const ext = extension(f.name);
+    if (r.frames) return void openFrames(r.frames);
     if (r.video) {
       selectTab(2);
       return openVideo(r.video, f.name);
@@ -646,7 +694,7 @@ export function openFileExchange(
     paint();
   }
   async function pair(files: File[]) {
-    const number = ++generation;
+    const number = advance();
     selectTab(1);
     notify();
     body.innerHTML = '<p>Reading sequence and timecode…</p>';
@@ -667,7 +715,7 @@ export function openFileExchange(
     else if (files.length) notify('Choose one file or a grandMA3 sequence and timecode XML pair.', true);
   }
   async function read(f: File, practiceFile = false) {
-    const number = ++generation;
+    const number = advance();
     selectTab(-1);
     notify();
     body.innerHTML = '<p>Reading file…</p>';
@@ -733,6 +781,7 @@ export function openFileExchange(
   } else if (initial === 'levels') {
     render(1);
     get('practice-levels').click();
-  } else if (initial) void read(initial);
+  } else if (initial === 'frames') void openFrames();
+  else if (initial) void read(initial);
   else render(0);
 }

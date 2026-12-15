@@ -1,0 +1,303 @@
+dialog.file-exchange:has(.fq) {
+  width: min(1120px, 96vw);
+  & .fe {
+    gap: 11px;
+  }
+  & .fq {
+    --ice: #7ae4e6;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    & .fq-row,
+    & .fq-line {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    & .fq-line {
+      align-items: end;
+    }
+    & .fq-line > label,
+    & .fq-line > button {
+      flex: 1 1 85px;
+      min-width: 0;
+    }
+    & button {
+      gap: 6px;
+      white-space: normal;
+      min-height: 32px;
+    }
+    & .fq-title strong {
+      font-size: 15px;
+      font-weight: 600;
+      flex: 1;
+      min-width: 100px;
+    }
+    & .fq-title span {
+      color: var(--ice);
+    }
+    & .fq-title span:before {
+      content: '';
+      display: inline-block;
+      background: currentColor;
+      border-radius: 50%;
+      width: 6px;
+      height: 6px;
+      margin: 0 7px 2px 0;
+    }
+    & .fq-work {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(312px, 32%);
+      gap: 16px;
+    }
+    & .fq-screen {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      border: 1px solid #383948;
+      border-radius: 9px;
+      background: #11121a;
+      overflow: hidden;
+    }
+    & .fq-view {
+      position: relative;
+      isolation: isolate;
+      flex: 1;
+      min-height: clamp(216px, 33dvh, 385px);
+      background: #070912;
+      overflow: hidden;
+    }
+    & canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    & #fq-selection {
+      position: absolute;
+      border: 1px solid #cdb7ff;
+      pointer-events: none;
+    }
+    & #fq-strip {
+      image-rendering: pixelated;
+      object-fit: contain;
+      background: #08090d;
+    }
+    & .fq-overlay {
+      position: absolute;
+      inset: 10px 12px auto;
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      pointer-events: none;
+    }
+    & .fq-overlay span {
+      background: #10121cda;
+      color: #d4d6e0;
+      border-radius: 4px;
+      padding: 4px 7px;
+    }
+    & .fq-overlay #fq-point {
+      color: var(--ice);
+    }
+    & #fq-summary {
+      padding: 10px 13px;
+      color: #bfc3d5;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    & .fq-transport {
+      padding: 10px 12px 0;
+      border-top: 1px solid #30313e;
+    }
+    & #fq-play {
+      border-radius: 50%;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+    }
+    & #fq-before,
+    & #fq-after {
+      padding: 0 4px;
+    }
+    & #fq-frame {
+      background: linear-gradient(to right, var(--violet) var(--progress, 0%), #414253 var(--progress, 0%))
+        center/100% 4px no-repeat;
+      height: 24px;
+      flex: 1;
+      min-width: 60px;
+      width: auto;
+    }
+    & fieldset {
+      border: none;
+      padding: 0;
+      min-width: 0;
+      margin: 0;
+    }
+    & #fq-setup,
+    & #fq-inspect,
+    & #fq-edit,
+    & #fq-address,
+    & #fq-cut,
+    & #fq-actions {
+      display: grid;
+      gap: 10px;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & h4 {
+      font-size: 14px;
+      margin: 1px 0;
+    }
+    & label {
+      display: grid;
+      gap: 5px;
+      font-size: 12px;
+      color: #c3c5d6;
+      line-height: 1.35;
+      min-width: 0;
+    }
+    & label select,
+    & label input[type='number'] {
+      display: block;
+      width: 100%;
+      min-width: 0;
+      height: 32px;
+      color: #f2f3fc;
+      padding: 4px 8px;
+    }
+    & #fq-estimate,
+    & #fq-draft,
+    & #fq-result,
+    & #fq-alert {
+      padding: 10px 12px;
+      border-radius: 7px;
+      background: #242733;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    & #fq-estimate b {
+      float: right;
+      font-size: 17px;
+      color: var(--ice);
+      margin-left: 7px;
+      font-weight: 560;
+    }
+    & #fq-status {
+      margin: 0;
+    }
+    & #fq-result {
+      color: var(--ice);
+    }
+    & #fq-result.fq-warning,
+    & .fq-warning,
+    & #fq-alert {
+      color: #ffc490;
+    }
+    & #fq-bank {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 4px;
+    }
+    & #fq-bank button {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      min-width: 0;
+      height: 71px;
+      padding: 7px 0 2px;
+      background: linear-gradient(to top, #47d5d754 var(--value), transparent var(--value)), #10121b;
+      border: 1px solid #353847;
+    }
+    & #fq-bank b {
+      font-size: 13px;
+      color: #fff;
+      font-weight: 530;
+    }
+    & #fq-bank small {
+      color: #b8b9d0;
+      font-size: 11px;
+    }
+    & #fq-bank [aria-pressed='true'] {
+      border-color: var(--violet);
+      box-shadow: inset 0 0 0 1px var(--violet);
+    }
+    & #fq-slot {
+      flex: 1;
+      text-align: center;
+      color: #d5d7e7;
+      line-height: 1.4;
+      font-size: 12px;
+    }
+    & .fq-tools {
+      border-top: 1px solid var(--line);
+      padding-top: 11px;
+    }
+    & .fq-tools label {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-left: auto;
+    }
+    & #fq-offset {
+      width: 96px;
+    }
+    & #fq-busy progress {
+      flex: 1;
+      min-width: 90px;
+      accent-color: var(--ice);
+    }
+    & #fq-edit,
+    & #fq-cut {
+      border: 1px solid #424455;
+      border-radius: 8px;
+      padding: 13px;
+    }
+    & #fq-edit .fq-confirm {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    & #fq-review {
+      justify-self: start;
+    }
+    & #fq-draft .fq-row {
+      margin-top: 10px;
+    }
+    & #fq-draft details {
+      max-height: 180px;
+      overflow: auto;
+    }
+    & #fq-draft summary {
+      cursor: pointer;
+      color: #e1d6ff;
+    }
+    & .fq-end span {
+      margin-left: auto;
+      color: #a1a5bc;
+      font-size: 12px;
+    }
+    @media (max-width: 820px) {
+      & .fq-work {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      & .fq-view {
+        min-height: clamp(180px, 44vw, 325px);
+      }
+      & .fq-tools label {
+        margin-left: 0;
+      }
+      & .fq-title span {
+        display: none;
+      }
+      & .fq-line > label {
+        flex-basis: 120px;
+      }
+    }
+  }
+}

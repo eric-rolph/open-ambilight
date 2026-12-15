@@ -21,7 +21,7 @@ import { createShow, makeLayer } from './presets';
 import { validateShow, type Show } from './model';
 
 export const fileTypes =
-  '.mvr,.gdtf,.asc,.xml,.maxpat,.avc,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.rpp,.tsv,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio';
+  '.mvr,.gdtf,.asc,.xml,.maxpat,.avc,.esf3d,.a3d,.csv,.qxw,.xsq,.fseq,.als,.rpp,.tsv,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.json,.oap,.zip,.otio';
 export type Destination = 'mvr' | 'profile' | 'packages' | 'buildSet' | 'show' | 'csv' | 'signals';
 export type Changes = {
   show: Show;
@@ -50,6 +50,7 @@ export type Review = {
   timing?: boolean;
   paired?: boolean;
   table?: boolean;
+  frames?: File;
   levels?: { bytes: Uint8Array; data: NonNullable<ReturnType<typeof scanEosLevels>> };
   trackLabel?: string;
   requireMatch?: boolean;
@@ -94,6 +95,11 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
   if (ext === 'oap') return 'show';
   if (ext === 'otio') return 'packages';
   if (['obj', 'glb', 'gltf', 'dxf'].includes(ext)) return 'buildSet';
+  if (ext === 'fseq') {
+    if (!file.size || file.size > 512 * 1024 * 1024)
+      throw Error('Choose a non-empty FSEQ file up to 512 MiB.');
+    return { title: 'FSEQ', info: '', warnings: [], frames: file };
+  }
   const size = max[ext] ?? 16;
   if (!file.size || file.size > size * 1024 * 1024)
     throw Error('Choose a non-empty file up to ' + size + ' MiB.');

@@ -83,7 +83,7 @@ function customMode(
   mixWheel?: number,
 ) {
   // One mode may not span universes. Never invent a missing control byte.
-  if (base + mode.channels.length > slots.length) return;
+  if (base + mode.channels.length > slots.length) return 'Incomplete channel map';
   const channels = assignments(mode),
     global = channels[0];
   const read = (i: number | undefined, fallback = 0) => (i === undefined ? fallback : slots[base + i]);
@@ -135,10 +135,10 @@ function customMode(
     global.shutterOpen !== undefined &&
     read(global.shutterOpen) !== mode.channels[global.shutterOpen].value
   )
-    return;
+    return 'Unrecognized shutter state';
   const chart = touringChart(mode);
-  if (mixWheel !== undefined && read(mixWheel) !== 0) return;
-  if (chart?.open && !chart.open(read(global.fixed))) return;
+  if (mixWheel !== undefined && read(mixWheel) !== 0) return 'Color wheel outside direct mix';
+  if (chart?.open && !chart.open(read(global.fixed))) return 'Unrecognized control state';
   const master = gain * unit(global.dimmer, global.dimmerFine, 255);
   const cmy = global.cyan !== undefined || global.magenta !== undefined || global.yellow !== undefined;
   const cyan = unit(global.cyan, global.cyanFine);
@@ -208,13 +208,15 @@ function generic(
 /** Always paint into a separate preview frame. Missing universes and expired streams go dark. */
 export function paintConsole(
   frame: Frame,
-  snapshot: Snapshot | undefined,
+  snapshot: Snapshot | Pick<Snapshot,'records'> | undefined,
   now: number,
   patch: Patch,
   show: Show,
   blackout = false,
   solo?: StageGroupRole,
+  unresolved?: Map<string,string>,
 ): Frame {
+  unresolved?.clear();
   if (!patch.valid) throw Error(patch.errors[0]);
   for (const { id, fixture: f, spans, custom } of patch.rows) {
     let rgb = frame.rgb.get(id);
@@ -241,7 +243,8 @@ export function paintConsole(
       if (record && record.expires > now) {
         if (custom) {
           const start = span.channel - 1;
-          customMode(custom.mode, f, record.slots, start, rgb, aim, gain, custom.mixWheel);
+          const reason=customMode(custom.mode, f, record.slots, start, rgb, aim, gain, custom.mixWheel);
+          if(reason)unresolved?.set(id,reason);
           if (custom.native && start + custom.mode.channels.length <= record.slots.length)
             aim.native = readNative(record.slots,start,custom.native);
           if (custom.wheels && start + custom.mode.channels.length <= record.slots.length)

@@ -1450,7 +1450,27 @@ function load(type: string, accept: string, supplied?: File): void {
   file.onchange = () => read(file.files?.[0]);
   file.click();
 }
-async function exchangeFiles(initial?: File | 'video' | 'bodies' | 'timing' | 'levels') {
+function exchangeMusic(show: Show, live=false): import('./outputPanel').TraceMusic {
+  let outputBins: Uint8Array | undefined;
+  return async (signal,progress) => {
+    const sensitivity = audio.sensitivity;
+    if (show.beatSha256 === recordingHash && Math.abs(show.duration-recordingLength) < .001)
+      return {audio:'measured',sensitivity};
+    const track = audio.playerTrack;
+    if (!live && Math.abs(audio.duration-show.duration) <= .1) {
+      if (track?.bins && track.beatSha256 === show.beatSha256)
+        return {audio:'recording',bins:track.bins,sensitivity};
+      if (audio.fileBuffer && (!show.beatSha256 || matchesRecording(show,audio))) {
+        outputBins ??= await preparePlayerAudio(audio.fileBuffer,signal,progress);
+        return {audio:'recording',bins:outputBins,sensitivity};
+      }
+    }
+    const demo = !live && audio.source === 'demo' && !audio.silentClock && !show.beatSha256;
+    return {audio:demo ? 'nightfall' : 'clock',sensitivity};
+  };
+}
+
+async function exchangeFiles(initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames') {
   const check = () => {
     notLive();
     if (run || auditionPlan || stack || chase || msc || director || calls.recording || playbacks.rehearsing || audio.loading)
@@ -1514,6 +1534,8 @@ async function exchangeFiles(initial?: File | 'video' | 'bodies' | 'timing' | 'l
     load(target, '', f);
   }), initial, {
     cue: current,
+    music: exchangeMusic(s),
+    at: trackTime(),
     unlink: () => {
       unchanged();
       clearBodies();
@@ -2775,7 +2797,6 @@ function assist(guide = false, incomingStep?: string) {
     : layerIndex;
   const stamp = JSON.stringify(s);
   const pos = { cue: index, layer: ref, fixture: s.fixtures.findIndex((f) => f.id === selected) };
-  let outputBins: Uint8Array | undefined;
   const { view, yaw, elevation, zoom, plan: top } = scene;
   originalCamera = { view, yaw, elevation, zoom, plan: top, house:scene.house };
   delete root.dataset.drawer;
@@ -2788,22 +2809,7 @@ function assist(guide = false, incomingStep?: string) {
     pos,
     map: source?.map,
     isDirector: !!source,
-    async music(signal,progress) {
-      const sensitivity = audio.sensitivity;
-      if (show.beatSha256 === recordingHash && Math.abs(show.duration-recordingLength) < .001)
-        return {audio:'measured',sensitivity};
-      const track = audio.playerTrack;
-      if (!source?.live && Math.abs(audio.duration-show.duration) <= .1) {
-        if (track?.bins && track.beatSha256 === show.beatSha256)
-          return {audio:'recording',bins:track.bins,sensitivity};
-        if (audio.fileBuffer && (!show.beatSha256 || matchesRecording(show,audio))) {
-          outputBins ??= await preparePlayerAudio(audio.fileBuffer,signal,progress);
-          return {audio:'recording',bins:outputBins,sensitivity};
-        }
-      }
-      const demo = !source?.live && audio.source === 'demo' && !audio.silentClock && !show.beatSha256;
-      return {audio:demo ? 'nightfall' : 'clock',sensitivity};
-    },
+    music: exchangeMusic(show,!!source?.live),
     frozen: !!source?.live && !source.synced,
     input:
       source?.live && !source.synced
@@ -3629,7 +3635,7 @@ async function act(action: string) {
     }
     case 'open':
       notLive();
-      return load('auto', '.json,.oap,.zip,.mvr,.gdtf,.asc,.xml,.avc,.maxpat,.esf3d,.a3d,.csv,.qxw,.xsq,.als,.rpp,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.otio');
+      return load('auto', '.json,.oap,.zip,.mvr,.gdtf,.asc,.xml,.avc,.maxpat,.esf3d,.a3d,.csv,.qxw,.xsq,.fseq,.als,.rpp,.tsv,.mid,.midi,.svg,.glb,.gltf,.obj,.dxf,.otio');
     case 'compareMvr': {
       notLive();
       const {openMvrCompare}=await import('./mvrComparePanel');
@@ -5063,7 +5069,7 @@ if (example || audio.recordingHash) {
 if (options.get('panel') === 'exchange' && !autoBenchmark) {
   audio.pause();
   render();
-  safe(() => options.get('video') === 'plan' ? exchangeFiles('video') : options.get('view') === 'fixtures' ? exchangeFiles('bodies') : options.get('view') === 'timing' ? exchangeFiles('timing') : options.get('view') === 'levels' ? exchangeFiles('levels') : act('exchange'));
+  safe(() => options.get('video') === 'plan' ? exchangeFiles('video') : options.get('view') === 'fixtures' ? exchangeFiles('bodies') : options.get('view') === 'timing' ? exchangeFiles('timing') : options.get('view') === 'levels' ? exchangeFiles('levels') : options.get('view') === 'frames' ? exchangeFiles('frames') : act('exchange'));
 } else if (options.get('panel') === 'signals' && !autoBenchmark) {
   audio.pause();
   render();
