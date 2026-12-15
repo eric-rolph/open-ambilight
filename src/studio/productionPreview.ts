@@ -7,8 +7,8 @@ import { fileProbe } from './fileProbe';
 import { cameraAngles } from './gpu/camera';
 import { defaults } from './gpu/quality';
 import { Renderer } from './gpu/renderer';
-import { clamp, type Show } from './model';
-import { recordingAnalysis } from './nightfallRecording';
+import { clamp, cueAt, type Show } from './model';
+import { recordingAnalysis, recordingLength } from './nightfallRecording';
 import { matrixIndex } from './stage';
 import { cueDuration } from './transition';
 import { clock, icon } from './ui';
@@ -47,23 +47,27 @@ function ribbons(canvas: HTMLCanvasElement, frame: Frame, show: Show) {
 export function productionPreview(
   host: HTMLElement,
   original: Show,
-  track: { buffer?: AudioBuffer; recording?: boolean; bpm: number },
+  track: { listen?: () => AudioBuffer | undefined; buffer?: AudioBuffer; recording?: boolean; bpm: number },
   signal: AbortSignal,
 ) {
   host.innerHTML = `<div class="eq-line eq-ab">
     <button type="button" id="eq-original" aria-pressed="true">Original</button>
     <button type="button" id="eq-proposed" aria-pressed="false" disabled>Proposed</button>
     <small id="eq-source-note"></small></div>
-    <div class="eq-screen"><canvas width="640" height="360" aria-label="Silent cue comparison" style="display:block;width:100%;aspect-ratio:16/9"></canvas></div>
+    <div class="eq-screen"><canvas width="640" height="360" aria-label="Cue comparison" style="display:block;width:100%;aspect-ratio:16/9"></canvas></div>
     <div class="eq-line eq-transport">
+      <button type="button" id="eq-sound" title="Enable rehearsal audio" aria-label="Rehearsal sound" aria-pressed="false" ${track.buffer || track.recording ? '' : 'hidden'}>${icon('VolumeX', 14)}</button>
       <button type="button" id="eq-listen" aria-label="Play cue">${icon('Play', 14)}</button>
       <input type="range" id="eq-scrub" aria-label="Cue preview time" step="any" value="0">
       <output id="eq-time" aria-live="off"></output>
+      <button type="button" id="eq-lead" title="Play from four beats before this cue">Lead-in</button>
       <button type="button" id="eq-hit" title="Seek to cue accent">Accent</button>
     </div>`;
   const el = <T extends HTMLElement = HTMLElement>(key: string) => host.querySelector<T>('#eq-' + key)!;
   const originalButton = el('original'),
     draftButton = el<HTMLButtonElement>('proposed');
+  const sound = el('sound'),
+    lead = el<HTMLButtonElement>('lead');
   const play = el('listen'),
     scrub = el<HTMLInputElement>('scrub'),
     hit = el('hit');
@@ -88,8 +92,69 @@ export function productionPreview(
     raf = 0;
   const bpm = track.bpm > 0 ? track.bpm : original.bpm;
   const offset = original.beatOffset ?? 0;
+  // Independent audition only. Audio follows the recorded file clock without
+  // unmuting the desk, changing its transport, or sending a cue to any output.
+  const scale = track.recording ? recordingLength / original.duration : 1;
+  let context: AudioContext | undefined, node: AudioBufferSourceNode | undefined;
+  let soundOn = false,
+    audioOrigin = 0,
+    leadIn = 0;
+  let evidence: ArcEvidence[] = [];
+  let issue = '';
+  function silence() {
+    if (node) {
+      node.stop();
+      node.disconnect();
+      node = undefined;
+    }
+  }
+  function speaker(on: boolean) {
+    soundOn = on;
+    sound.setAttribute('aria-pressed', String(on));
+    sound.title = on ? 'Mute rehearsal audio' : 'Enable rehearsal audio';
+    sound.innerHTML = icon(on ? 'Volume2' : 'VolumeX', 14);
+  }
+  function startAudio() {
+    silence();
+    if (!soundOn || !playing) return;
+    const decoded = track.buffer ?? track.listen?.();
+    if (!decoded || time * scale >= decoded.duration) {
+      speaker(false);
+      issue = 'Audio unavailable · retry after loading';
+      return;
+    }
+    try {
+      const ctx = (context ??= new AudioContext());
+      void ctx.resume().catch(() => {
+        silence();
+        speaker(false);
+        issue = 'Rehearsal audio unavailable';
+        invalidate();
+      });
+      node = ctx.createBufferSource();
+      node.buffer = decoded;
+      node.connect(ctx.destination);
+      audioOrigin = ctx.currentTime - (time - start) * scale;
+      node.start(0, time * scale, (end - time) * scale);
+    } catch {
+      silence();
+      speaker(false);
+      issue = 'Rehearsal audio unavailable';
+    }
+  }
+  sound.addEventListener(
+    'click',
+    () => {
+      issue = '';
+      if (soundOn) origin = performance.now() - (time - start) * 1000;
+      speaker(!soundOn);
+      startAudio();
+      invalidate();
+    },
+    { signal },
+  );
   const probe = track.recording
-    ? (t: number) => recordingAnalysis(t, 1)
+    ? (t: number) => recordingAnalysis(t * scale, 1)
     : track.buffer
       ? fileProbe(track.buffer, bpm, offset, 1)
       : undefined;
@@ -119,6 +184,7 @@ export function productionPreview(
     if (!raf && !signal.aborted && index >= 0) raf = requestAnimationFrame(draw);
   }
   function pause() {
+    silence();
     playing = false;
     play.innerHTML = icon('Play', 14);
     play.setAttribute('aria-label', 'Play cue');
@@ -183,13 +249,19 @@ export function productionPreview(
       return;
     }
     if (playing) {
-      time = Math.min(end, start + Math.max(0, (now - origin) / 1000));
+      const elapsed =
+        node && context && context.state === 'running'
+          ? (context.currentTime - audioOrigin) / scale
+          : (now - origin) / 1000;
+      time = Math.min(end, start + elapsed);
       if (time >= end) pause();
     }
     const show = proposed && draft ? draft : original;
-    const cue = show.cues[index],
-      previous = show.cues[index - 1];
-    const age = time - start,
+    const at = time < start ? cueAt(show.cues, time) : index;
+    const cue = show.cues[at],
+      previous = show.cues[at - 1];
+    meter = evidence[at] ?? meter;
+    const age = Math.max(0, time - cue.time),
       fade = cueDuration(cue);
     scrub.value = String(time);
     readout.textContent = clock(time, true);
@@ -236,7 +308,7 @@ export function productionPreview(
           : meter.source
             ? 'Live summary'
             : 'Cue estimates';
-      const caption = view + ' · ' + source + ' · Silent';
+      const caption = issue || view + ' · ' + source + ' · ' + (soundOn ? 'Audio' : 'Silent');
       if (note.textContent !== caption) note.textContent = caption;
     } catch {
       pause();
@@ -254,7 +326,7 @@ export function productionPreview(
   }
   function seek(t: number) {
     pause();
-    time = clamp(t, start, end);
+    time = clamp(t, leadIn, end);
     invalidate();
   }
   originalButton.addEventListener('click', () => version(false), { signal });
@@ -268,10 +340,19 @@ export function productionPreview(
       }
       if (time >= end) time = start;
       playing = true;
+      startAudio();
       origin = performance.now() - (time - start) * 1000;
       play.innerHTML = icon('Pause', 14);
       play.setAttribute('aria-label', 'Pause cue');
       invalidate();
+    },
+    { signal },
+  );
+  lead.addEventListener(
+    'click',
+    () => {
+      seek(leadIn);
+      play.click();
     },
     { signal },
   );
@@ -283,6 +364,8 @@ export function productionPreview(
   signal.addEventListener(
     'abort',
     () => {
+      pause();
+      if (context) void context.close().catch(() => {});
       cancelAnimationFrame(raf);
       resize.disconnect();
       release();
@@ -291,18 +374,21 @@ export function productionPreview(
   );
   return {
     pause,
-    update(next: Show | undefined, at: number, m: ArcEvidence, peak: number) {
+    update(next: Show | undefined, at: number, m: ArcEvidence, peak: number, meters: ArcEvidence[] = []) {
       if (signal.aborted || !original.cues[at]) return;
       const choose = proposed || !draft;
       draft = next;
       meter = m;
+      evidence = meters;
       const cue = original.cues[at];
       start = cue.time;
       const length = (original.cues[at + 1]?.time ?? original.duration) - start;
       end = start + length - Math.min(0.001, length / 2);
       accent = Number.isFinite(peak) && peak >= start && peak < start + length ? peak : start;
       end = Math.max(end, accent);
-      scrub.min = String(start);
+      leadIn = Math.max(0, start - 240 / bpm);
+      lead.disabled = leadIn >= start;
+      scrub.min = String(leadIn);
       scrub.max = String(end);
       hit.title = 'Seek to ' + clock(accent, true);
       if (index !== at) {

@@ -92,7 +92,7 @@ if (process.argv[2] === 'context') {
   const optics = targets.map((i) => batch.choices.get(i)?.optic ?? 'inherit');
   assert.deepEqual(optics, ['inherit', 'fan', 'inherit']);
   assert(draft.show.effects?.every((e) => e.kind === 'fog') ?? true);
-  assert.equal(draft.decisions[1].optics?.applied,1);
+  assert.equal(draft.decisions[1].optics?.applied, 1);
   const { cues, fixtures } = validateShow(draft.show);
   const head = fixtures[0];
   const track = trackingAt(cues, cues[1])?.get(head.id);

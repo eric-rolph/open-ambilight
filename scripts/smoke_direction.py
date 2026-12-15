@@ -48,6 +48,17 @@ def run(p, local_model):
     expect(q('#eq-original')).to_have_attribute('aria-pressed', 'true')
     q('#eq-proposed').click()
     expect(q('#eq-time')).to_have_text(time)
+    q('#eq-brief').fill('Impacts glacier strike. Impacts wall facets ember 45%. Impacts optical halo.')
+    q('#eq-words').click()
+    expect(q('#eq-message')).to_contain_text('4 cues updated')
+    expect(q('#eq-optic')).to_have_value('halo')
+    expect(q('#eq-pixel-level')).to_have_value('45')
+    expect(q('#eq-backing')).to_have_value('ember')
+    q('#eq-undo').click()
+    q('#eq-lead').click()
+    expect(q('#eq-time')).to_contain_text('00:28')
+    q('#eq-hit').click()
+    expect(q('#eq-time')).to_contain_text('00:30')
     if local_model:
         q('#eq-settings summary').click()
         q('#eq-scope').select_option('family')
@@ -93,7 +104,32 @@ def run(p, local_model):
     expect(q('#eq-palette')).to_have_value('jade')
     q('#eq-optics').uncheck()
     assert all('optics' not in c['decision'] for c in exported(p, '#eq-export')['cues'])
-    if not local_model:
+    if local_model:
+        q('#eq-optics').check()
+        q('#eq-brief').fill('Start cool, leave space before the impacts. Return with warmth on the last drop. Cue 28 optical fan.')
+        q('#eq-model').click()
+        expect(q('#eq-model')).to_be_enabled(timeout=260000)
+        print(q('#eq-message').inner_text())
+        report = exported(p, '#eq-export')
+        targeted = [c['number'] for c in report['cues'] if c['decision'].get('origin') == 'AI']
+        assert targeted == [n for n in range(1, 33) if n != 7], targeted
+        assert report['cues'][6]['arc']['palette'] == 'jade'
+        assert report['cues'][27]['decision']['intent'] == 'fan'
+        assert posts == ['http://127.0.0.1:5193/api/direct'] * 3
+        print('Two more local batches passed with 31 new decisions, a protected edit and a specified reprise.')
+        edits = [n for n in report['notes'] if n.get('fix')]
+        if edits:
+            q('#eq-check').click()
+            q('#eq-refine').click()
+            refined = exported(p, '#eq-export')
+            def count_effects(data):
+                return sum(1 for cue in data['cues'] if cue['decision'].get('effect'))
+            assert refined['cues'][6]['arc'] == report['cues'][6]['arc']
+            assert count_effects(refined) <= 9
+            print(len(edits), 'review edits. FX before and after', count_effects(report), count_effects(refined))
+            q('#eq-undo').click()
+            assert count_effects(exported(p, '#eq-export')) == count_effects(report)
+    else:
         assert not posts, posts
     assert not errors, errors
     print('A/B time, seeded edits, learned scope, undo, portable file, bad timing and optical isolation passed.')

@@ -10,11 +10,25 @@ import { filterRig, fixtureList, unitDetail, instructions, lensView, cueEditor, 
 import { arcFallback, scanArc } from './arcMusic';
 import { measureDemo } from './arcDemo';
 import { NIGHTFALL_LENGTH } from './nightfall';
+import { productionWords } from './productionWords';
+import { connectionLabel } from './modelConnection';
+import { productionNotes, refineDirection } from './productionNotes';
 import { productionStory } from './productionStory';
 import { learnDirection } from './productionTaste';
 import { productionPreview } from './productionPreview';
 import { opticalInventory } from './productionOptics';
-import { chapters, scopeNames, treatments, directStory, draftTargets, importDirection, exportDirection, type Scope, type Treatment } from './productionDirection';
+import {
+  frameScreen,
+  chapters,
+  scopeNames,
+  treatments,
+  directStory,
+  draftTargets,
+  importDirection,
+  exportDirection,
+  type Scope,
+  type Treatment,
+} from './productionDirection';
 import { aiArc } from './arcPlan';
 import { arcStyles, type ArcStyle } from './arcDesign';
 import type { ArcPalette, ArcShape } from './arcLook';
@@ -44,7 +58,14 @@ export function openEquipment(
   index: number,
   selected: string,
   save: (show: Show) => void,
-  track: { recording?: boolean; buffer?: AudioBuffer; moments?: Moment[]; demo: boolean; bpm: number },
+  track: {
+    listen?: () => AudioBuffer | undefined;
+    recording?: boolean;
+    buffer?: AudioBuffer;
+    moments?: Moment[];
+    demo: boolean;
+    bpm: number;
+  },
   score: boolean,
 ) {
   const rig = inventory(s.fixtures),
@@ -55,8 +76,8 @@ export function openEquipment(
   const pinned = new Set<number>();
   const usable = !!ids.length && !!rig.enabled.length;
   const sim = virtualKit(s);
-  const lenses=opticalInventory(s);
-  const examples=new Map<number,{before:Proposal;after:Proposal}>();
+  const lenses = opticalInventory(s);
+  const examples = new Map<number, { before: Proposal; after: Proposal }>();
   let chosen = Math.max(
     0,
     s.fixtures.findIndex((f) => f.id === selected),
@@ -69,8 +90,9 @@ export function openEquipment(
       ? 'Live readings + estimates'
       : 'Cue estimates';
   let meters = arcFallback(s, track.moments);
-  let story=productionStory(s,meters);
-  let preview:ReturnType<typeof productionPreview>|undefined;
+  if (track.recording && track.moments?.length) source = 'Nightfall map + estimates';
+  let story = productionStory(s, meters);
+  let preview: ReturnType<typeof productionPreview> | undefined;
   let plan: Proposal[] | undefined, compiled: Compiled | undefined;
   const life = new AbortController(),
     signal = life.signal;
@@ -104,19 +126,23 @@ export function openEquipment(
    <div id="eq-list"></div></div>
    <div class="eq-card" id="eq-detail"></div></div>
   <div id="eq-score" hidden>
-    <div class="eq-line eq-score-tools"><select id="eq-scope" aria-label="Redraft scope">${opts(scopeNames,'song')}</select><select id="eq-style" aria-label="Creative direction">${opts(arcStyles, 'festival')}</select><select id="eq-treatment" aria-label="Arrangement">${opts(treatments,'build')}</select><select id="eq-surface" aria-label="Pixel surface">${opts({ ...Object.fromEntries(surfaces.map((k) => [k, k === 'matrix' ? 'Matrix wall' : 'LED strips'])), '': 'No pixel feed' }, surfaces[0] ?? '')}</select>
-     <button id="eq-draft" class="primary">${icon('Sparkles', 15)}Redraft</button><button id="eq-learn" title="Use your pinned changes as examples for musically similar cues" class="box" disabled>Learn from edits</button><button id="eq-undo" class="box" disabled>Undo redraft</button><span id="eq-source"></span></div>
-    <details id="eq-settings"><summary>${isLauncher()?'AI brief · ':''}Scoring options & portable direction</summary>
-    <div class="eq-line eq-wrap"><strong>Apply to</strong>${check('lighting', 'Unlocked light arcs', true)}${check('optics', 'Tracked optics', !!lenses.clear,!lenses.clear)}${check('pixels', 'Pixel tracks', !!surfaces.length, !surfaces.length)}${check('replace', 'Replace existing pixels', false, !surfaces.length)}${check('effects', 'Virtual FX', true)}${check('vectors', 'Design new vectors', !s.projection, !!s.projection)}</div>
+    <div class="eq-line eq-score-tools"><select id="eq-scope" aria-label="Redraft scope">${opts(scopeNames, 'song')}</select><select id="eq-style" aria-label="Creative direction">${opts(arcStyles, 'festival')}</select><select id="eq-treatment" aria-label="Arrangement">${opts(treatments, 'build')}</select><select id="eq-surface" aria-label="Pixel surface">${opts({ ...Object.fromEntries(surfaces.map((k) => [k, k === 'matrix' ? 'Matrix wall' : 'LED strips'])), '': 'No pixel feed' }, surfaces[0] ?? '')}</select>
+     <button id="eq-draft" class="primary">${icon('Sparkles', 15)}Redraft</button><button id="eq-learn" title="Use your pinned changes as examples for musically similar cues" class="box" disabled>Learn from edits</button><button id="eq-undo" class="box" disabled>Undo redraft</button><button id="eq-stop" class="box" hidden>Cancel AI</button><span id="eq-source"></span></div>
+    <div id="eq-direction" class="eq-line"><input type="text" id="eq-brief" aria-label="Production direction" maxlength="760" placeholder="Impacts glacier strike. Impacts wall facets ember 45%." autocomplete="off"><button id="eq-words" class="box" title="Make specific edits in the current scope without a model">Edit by text</button>${isLauncher() ? `<button id="eq-model" class="primary" title="${esc(connectionLabel())}">Ask configured AI</button>` : ''}
+    <button id="eq-options" class="box" aria-label="Show direction examples" aria-expanded="false" title="Direction examples">?</button></div>
+    <div id="eq-examples" hidden>Try a precise edit. Choose an example, then press Edit by text.<div class="eq-line eq-wrap">${['Impacts glacier strike. Pullbacks motion 5.', 'Cue ' + (index + 1) + ' gold level 80.', ...(surfaces.length ? ['Impacts wall facets ember 45%.'] : []), ...(lenses.fan ? ['Impacts optical fan.'] : [])].map((x) => `<button class="box" data-example>${esc(x)}</button>`).join('')}</div>
+    <small>Target cue numbers, song sections, impacts, pullbacks or reprises. Edit by text uses exact local commands. ${isLauncher() ? `For a free-form brief, Ask configured AI sends your words, musical summaries and equipment counts to ${esc(connectionLabel())}.` : 'Use the local launcher for free-form AI direction.'}</small></div>
+    <details id="eq-settings"><summary>Scoring options & portable direction</summary>
+    <div class="eq-line eq-wrap"><strong>Apply to</strong>${check('lighting', 'Unlocked light arcs', true)}${check('optics', 'Tracked optics', !!lenses.clear, !lenses.clear)}${check('pixels', 'Pixel tracks', !!surfaces.length, !surfaces.length)}${check('replace', 'Replace existing pixels', false, !surfaces.length)}${check('effects', 'Virtual FX', true)}${check('vectors', 'Design new vectors', !s.projection, !!s.projection)}</div>
     <div class="eq-line eq-wrap"><strong>Simulated equipment</strong>${check('laser', 'Laser', sim.includes('laser'))}${check('fog', 'Fog', sim.includes('fog'))}${check('confetti', 'Confetti', sim.includes('confetti'))}<small>Existing FX clips stay in place. No hardware output.</small></div>
-    ${isLauncher() ? `<div class="eq-line"><input type="text" id="eq-brief" aria-label="AI direction" maxlength="760" placeholder="Describe the emotional arc and key moments"><button id="eq-model" class="box">Ask configured AI</button></div><small>Uses the current AI connection with cue summaries and equipment counts.</small>` : '<small>Hosted Studio scores locally using musical rules. Open the local launcher for a model-directed brief.</small>'}
+    <small>${isLauncher() ? `AI connection · ${esc(connectionLabel())}. The selected model receives your brief, musical summaries and equipment counts.` : 'Browser scoring and example learning run locally. Use the Studio launcher for free-form AI briefs.'}</small>
     <div class="eq-line eq-wrap"><button class="box" id="eq-carry">Save direction</button><button class="box" id="eq-load">Load direction</button><input type="file" id="eq-file" accept=".json" hidden><small>Transfer the draft between rigs with matching cue times. Loading respects scope, pins and locks.</small></div>
     </details>
     <div class="eq-grid"><div class="eq-card eq-select"><div id="eq-graph" aria-label="Energy across the show"></div><div class="eq-line"><small id="eq-total"></small><button id="eq-all">All</button><button id="eq-none">None</button></div><div id="eq-cues"></div></div>
-    <div class="eq-card" id="eq-stage"><div id="eq-preview"></div><div id="eq-story"></div></div>
+    <div class="eq-card" id="eq-stage"><div id="eq-preview"></div><div id="eq-story"></div><details id="eq-notes" hidden><summary id="eq-notes-label"></summary><div id="eq-issues"></div><button id="eq-refine" class="box">Refine draft</button><small>Only adjust included cues in scope. Keep original clips and pinned edits.</small></details></div>
     <div class="eq-card" id="eq-editor"></div></div>
   </div>
-  <div class="eq-line eq-foot">${check('match', 'Match preview to patch', !!s.equipmentPreview)}<span id="eq-message" role="status"></span><button id="eq-export" class="box">Review JSON</button><button data-act="close">Cancel</button><button id="eq-save" class="primary">Apply</button></div></div>`,
+  <div class="eq-line eq-foot">${check('match', 'Match preview to patch', !!s.equipmentPreview)}<span id="eq-message" role="status"></span><button id="eq-check" hidden>Review</button><button id="eq-export" class="box">Review JSON</button><button data-act="close">Cancel</button><button id="eq-save" class="primary">Apply</button></div></div>`,
   );
   dialog.classList.add('equipment-panel');
   dialog.addEventListener(
@@ -130,8 +156,9 @@ export function openEquipment(
   function renderPage() {
     el('rig').hidden = page !== 'rig';
     el('score').hidden = page !== 'score';
+    if (page !== 'score') button('check').hidden = true;
     for (const k of ['rig', 'score']) button(k + '-tab').setAttribute('aria-pressed', String(page === k));
-    if(page==='score')preview??=productionPreview(el('preview'),s,track,signal);
+    if (page === 'score') preview ??= productionPreview(el('preview'), s, track, signal);
     else preview?.pause();
     if (page === 'score' && !plan && !busy) draft();
     if (page === 'score' && plan) paintCue();
@@ -176,12 +203,12 @@ export function openEquipment(
           for (const key of keys) input(key).value = String(estimatedFit[key]);
           delete f.prismFit;
         } else {
-          if (keys.some(key => !input(key).validity.valid)) {
+          if (keys.some((key) => !input(key).validity.valid)) {
             el('prism-status').textContent = 'Check values and limits';
             button('save').disabled = true;
             return;
           }
-          const fit = {...estimatedFit, catalog: f.personality!.catalog!};
+          const fit = { ...estimatedFit, catalog: f.personality!.catalog! };
           for (const key of keys) fit[key] = input(key).valueAsNumber;
           f.prismFit = fit;
         }
@@ -251,7 +278,7 @@ export function openEquipment(
       ];
       const n = fixtures.filter((f, i) => f !== s.fixtures[i]).length;
       const conflicts = compiled.show.projection ? projectionConflicts(compiled.show.projection).length : 0;
-      const moved=changes.reduce((sum,c)=>sum+(c.optics?.applied??0),0);
+      const moved = changes.reduce((sum, c) => sum + (c.optics?.applied ?? 0), 0);
       const changed = moved || counts.some(Boolean) || n || p.match !== !!s.equipmentPreview;
       button('save').disabled = busy || !changed || !!el('detail').querySelector('.eq-prisms input:invalid');
       button('export').disabled = busy;
@@ -264,7 +291,7 @@ export function openEquipment(
           : conflicts
             ? conflicts + ' projected overlaps · Specialist review required'
             : plan
-              ? summary + (moved?' · '+moved+' optical moves':'') + (n ? ' · ' + n + ' fittings' : '')
+              ? summary + (moved ? ' · ' + moved + ' optical moves' : '') + (n ? ' · ' + n + ' fittings' : '')
               : n
                 ? n + ' optical changes'
                 : 'Unmapped controls are preview only.',
@@ -274,40 +301,55 @@ export function openEquipment(
       fail(e);
     }
   }
-  function learnStatus(){
-    const count=[...examples.keys()].filter(i=>plan?.[i].use&&pinned.has(i)).length;
-    button('learn').disabled=busy||!count;
-    button('learn').textContent='Learn from edits'+(count?' · '+count:'');
+  function learnStatus() {
+    const count = [...examples.keys()].filter((i) => plan?.[i].use && pinned.has(i)).length;
+    button('learn').disabled = busy || !count;
+    button('learn').textContent = 'Learn from edits' + (count ? ' · ' + count : '');
   }
-  function explain(){
-    if(!plan||page!=='score') return;
-    const d=plan[index], b=story[index], c=s.cues[index], row=compiled?.decisions[index];
-    const a=b.anchor;
-    const previousLevel=compiled?.show.cues[index-1]?.arc?.level??100;
-    const delta=(compiled?.show.cues[index]?.arc?.level??100)-previousLevel;
-    const current=compiled?.show.cues[index];
-    const status=c.arc?.locked?'Locked':!d.use?'Original':d.origin??'Score';
-    const selected=story.flatMap((v,i)=>v.role==='impact'?[i]:[]);
-    const suggested=selected.filter(i=>i>index)[0]??selected[0];
-    const reason=status==='Original'||status==='Locked'?'Original programming retained.':d.reason;
-    el('story').innerHTML=`<div class="eq-line eq-wrap"><strong>${chapters[b.role]}</strong><span>${status}</span>
-    ${index && current?`<small>${delta>0?'+':''}${delta} level points</small>`:''}
-    ${a===undefined?'':`<button data-eq-cue="${a}">Theme · ${pad(a+1)}</button>`}
-    ${suggested!==undefined&&suggested!==index?`<button data-eq-cue="${suggested}">Next impact · ${pad(suggested+1)}</button>`:''}</div>
+  function explain() {
+    if (!plan || page !== 'score') return;
+    const d = plan[index],
+      b = story[index],
+      c = s.cues[index],
+      row = compiled?.decisions[index];
+    const a = b.anchor;
+    const previousLevel = compiled?.show.cues[index - 1]?.arc?.level ?? 100;
+    const delta = (compiled?.show.cues[index]?.arc?.level ?? 100) - previousLevel;
+    const current = compiled?.show.cues[index];
+    const status = c.arc?.locked ? 'Locked' : !d.use ? 'Original' : (d.origin ?? 'Score');
+    const selected = story.flatMap((v, i) => (v.role === 'impact' ? [i] : []));
+    const suggested = selected.filter((i) => i > index)[0] ?? selected[0];
+    const reason = status === 'Original' || status === 'Locked' ? 'Original programming retained.' : d.reason;
+    const examplesReady = [...examples.keys()].some((i) => pinned.has(i) && plan?.[i].use);
+    el('story').innerHTML =
+      `<div class="eq-line eq-wrap"><strong>${chapters[b.role]}</strong><span>${status}</span>
+    ${index && current ? `<small>${delta > 0 ? '+' : ''}${delta} level points</small>` : ''}
+    ${a === undefined ? '' : `<button data-eq-cue="${a}">Theme · ${pad(a + 1)}</button>`}
+    ${suggested !== undefined && suggested !== index ? `<button data-eq-cue="${suggested}">Next impact · ${pad(suggested + 1)}</button>` : ''}</div>
     <p>${esc(reason)}</p>
-    ${d.adaptation?`<small class="warn">${esc(d.adaptation)}</small>`:''}
-    ${c.videoCall?`<small>Video call · ${esc(c.videoCall.deck)} / ${esc(c.videoCall.label)} · Review only</small>`:''}`;
-    const label=el('optical-note');
-    if(label){
-      const notes=[row?.optics?.detail??(!lenses.clear?'No verified wheel slots on this rig.':!policy().optics?'Optical scoring disabled.':''),
-        !policy().lighting?'Light arcs disabled.':'',
-        row?.note.trim(), d.effect && !policy().effects?'Virtual FX disabled.':'',
-        d.pattern && !policy().pixels?'Pixel scoring disabled.':''].filter(Boolean);
-      label.textContent=notes.join(' · ');
-      label.hidden=!notes.length;
+    ${!examplesReady ? '<small>Adjust a color, level or optic, then use Learn from edits to carry it into similar cues.</small>' : pinned.has(index) && examples.has(index) ? '<small>This edit is pinned. Learn from edits can apply it to similar cues in the selected scope.</small>' : ''}
+    ${d.adaptation ? `<small class="warn">${esc(d.adaptation)}</small>` : ''}
+    ${c.videoCall ? `<small>Video call · ${esc(c.videoCall.deck)} / ${esc(c.videoCall.label)} · Review only</small>` : ''}`;
+    const label = el('optical-note');
+    if (label) {
+      const notes = [
+        row?.optics?.detail ??
+          (!lenses.clear
+            ? 'No verified wheel slots on this rig.'
+            : !policy().optics
+              ? 'Optical scoring disabled.'
+              : ''),
+        !policy().lighting ? 'Light arcs disabled.' : '',
+        row?.note.trim(),
+        d.effect && !policy().effects ? 'Virtual FX disabled.' : '',
+        d.pattern && !policy().pixels ? 'Pixel scoring disabled.' : '',
+      ].filter(Boolean);
+      label.textContent = notes.join(' · ');
+      label.hidden = !notes.length;
     }
-    preview?.update(compiled?.show,index,meters[index],d.peak);
+    preview?.update(compiled?.show, index, meters[index], d.peak, meters);
     learnStatus();
+    showNotes();
   }
   function paintList(scroll = false) {
     explain();
@@ -340,7 +382,7 @@ export function openEquipment(
     if (!plan) return;
     const d = plan[index];
     const editor = el('editor');
-    editor.innerHTML = cueEditor(s, index, rig, d, meters[index], kit(),lenses);
+    editor.innerHTML = cueEditor(s, index, rig, d, meters[index], kit(), lenses);
     const vector = () => {
       el('vector').hidden =
         !!s.projection ||
@@ -348,6 +390,7 @@ export function openEquipment(
         d.effect !== 'laser' ||
         compiled?.decisions.findIndex((c) => c.effect === 'laser') !== index;
       el('accent').hidden = !d.effect;
+      el('backing-row').hidden = !d.pattern || !d.surface;
     };
     vector();
     if (!s.cues[index].arc?.locked) {
@@ -357,15 +400,18 @@ export function openEquipment(
       );
       input('pin').onchange = () => {
         if (input('pin').checked) pinned.add(index);
-        else {pinned.delete(index);examples.delete(index)}
+        else {
+          pinned.delete(index);
+          examples.delete(index);
+        }
         learnStatus();
         paintList();
       };
     }
     const protect = () => {
-      if(!examples.has(index))examples.set(index,{before:structuredClone(d),after:d});
-      else examples.get(index)!.after=d;
-      d.origin='Edited';
+      if (!examples.has(index)) examples.set(index, { before: structuredClone(d), after: d });
+      else examples.get(index)!.after = d;
+      d.origin = 'Edited';
       pinned.add(index);
       if (input('pin')) input('pin').checked = true;
     };
@@ -384,96 +430,191 @@ export function openEquipment(
       d.light.shape = val('shape') as ArcShape;
       d.effect = (val('effect') as Sim) || undefined;
       d.pattern = (val('pattern') as PixelPattern) || undefined;
+      d.backing = val('backing') as Proposal['backing'];
       d.formation = val('formation') as Proposal['formation'];
       d.motif = val('motif') as Proposal['motif'];
-      d.optic=val('optic') as Proposal['optic'];
+      d.optic = val('optic') as Proposal['optic'];
       review();
       vector();
       paintList();
     };
-    input('offset').onchange=()=>{
-      const offset=input('offset');
-      if(!offset.validity.valid||!Number.isFinite(offset.valueAsNumber)){
-        offset.value=String(+(d.peak-s.cues[index].time).toFixed(4));
-        message('Choose a time inside this cue.',true);
+    input('pixel-level').onchange = () => {
+      const field = input('pixel-level');
+      if (!field.validity.valid || !Number.isInteger(field.valueAsNumber)) {
+        field.value = String(d.pixelLevel ?? d.light.level);
+        message('Choose a whole pixel level from 0 to 100.', true);
         return;
       }
       protect();
-      d.peak=s.cues[index].time+offset.valueAsNumber;
+      d.pixelLevel = field.valueAsNumber;
       review();
       paintList();
     };
-    for (const key of ['optic','use', 'palette', 'shape', 'effect', 'pattern', 'motif', 'formation'])
+    input('offset').onchange = () => {
+      const offset = input('offset');
+      if (!offset.validity.valid || !Number.isFinite(offset.valueAsNumber)) {
+        offset.value = String(+(d.peak - s.cues[index].time).toFixed(4));
+        message('Choose a time inside this cue.', true);
+        return;
+      }
+      protect();
+      d.peak = s.cues[index].time + offset.valueAsNumber;
+      review();
+      paintList();
+    };
+    for (const key of [
+      'backing',
+      'optic',
+      'use',
+      'palette',
+      'shape',
+      'effect',
+      'pattern',
+      'motif',
+      'formation',
+    ])
       input(key).onchange = edit;
     paintList(scroll);
   }
   const pick = (event: Event) => {
     const target = (event.target as Element).closest<HTMLElement>('[data-eq-cue]');
     if (target) {
+      el('stage').scrollTop = 0;
+      el('editor').scrollTop = 0;
       index = Number(target.dataset.eqCue);
       paintCue(true);
     }
   };
   el('story').onclick = el('cues').onclick = el('graph').onclick = pick;
-  const targets=()=>draftTargets(s,story,pinned,plan,val('scope') as Scope,index);
+  const targets = () => draftTargets(s, story, pinned, plan, val('scope') as Scope, index);
+  const notes = () =>
+    compiled && plan ? productionNotes(s, compiled, plan, story, targets(), policy()) : [];
+  function showNotes() {
+    const issues = notes(),
+      fixes = issues.filter((n) => n.fix).length;
+    el('notes').hidden = !issues.length;
+    button('check').hidden = page !== 'score' || !issues.length;
+    button('check').textContent = 'Review · ' + issues.length;
+    button('check').title = issues[0]?.reason ?? '';
+    el('notes-label').textContent = 'Review · ' + issues.length + ' production notes';
+    el('issues').innerHTML = issues
+      .map(
+        (n) =>
+          `<button data-eq-cue="${n.index}">${pad(n.index + 1)} · ${esc(n.reason)}${n.fix === 'dim' ? ' → Lower lead-in to ' + n.level + '%' : n.fix === 'thin' ? ' → Skip added FX' : ''}</button>`,
+      )
+      .join('');
+    button('refine').disabled = busy || !fixes;
+    button('refine').textContent = fixes ? 'Refine draft · ' + fixes + ' edits' : 'No edits in scope';
+  }
+  button('check').onclick = () => {
+    el<HTMLDetailsElement>('notes').open = true;
+    el('notes').scrollIntoView({ block: 'center' });
+  };
+  input('scope').onchange = showNotes;
+  el('issues').onclick = pick;
+  button('refine').onclick = () => {
+    if (!plan || busy) return;
+    const edits = notes().filter((n) => n.fix);
+    if (!edits.length) return;
+    index = edits[0].index;
+    propose(refineDirection(plan, edits));
+    notifyDraft('Refined ' + edits.length + ' decisions. Use Undo redraft to compare.');
+  };
   let previous: Proposal[] | undefined;
-  function propose(rows:Proposal[]){
-    previous=plan;
-    plan=rows;
-    button('undo').disabled=!previous;
+  function notifyDraft(text: string) {
+    if (compiled && !el('message').classList.contains('warn')) message(text);
+  }
+  function propose(rows: Proposal[]) {
+    previous = plan ? structuredClone(plan) : undefined;
+    plan = rows;
+    button('undo').disabled = !previous;
+    el('stage').scrollTop = 0;
     review();
     paintCue(true);
   }
-  button('learn').onclick=()=>{
-    if(!plan||busy)return;
-    try{
-      const sources = new Map([...examples].filter(([i])=>plan?.[i].use&&pinned.has(i)));
-      const result=learnDirection(sources,plan,story,meters,targets(),s);
-      if(!result.changed)throw Error('No close matches in scope. Edit a color, level, movement, pattern or optic and try Whole song.');
+  button('learn').onclick = () => {
+    if (!plan || busy) return;
+    try {
+      const sources = new Map([...examples].filter(([i]) => plan?.[i].use && pinned.has(i)));
+      const result = learnDirection(sources, plan, story, meters, targets(), s);
+      if (!result.changed)
+        throw Error(
+          'No close matches in scope. Edit a color, level, movement, pattern or optic and try Whole song.',
+        );
       propose(result.rows);
-      message('Learned from your edits · '+result.changed+' cues updated. Review the draft before applying.');
-    }catch(e){fail(e)}
+      notifyDraft(
+        'Learned from your edits · ' + result.changed + ' cues updated. Review the draft before applying.',
+      );
+    } catch (e) {
+      fail(e);
+    }
   };
-  button('carry').onclick=()=>{
-    if(plan)download('Creative direction.json',JSON.stringify(exportDirection(s,plan),null,2));
+  button('carry').onclick = () => {
+    if (plan) download('Creative direction.json', JSON.stringify(exportDirection(s, plan), null, 2));
   };
-  button('load').onclick=()=>input('file').click();
-  input('file').onchange=async()=>{
-    const file=input('file').files?.[0];
-    input('file').value='';
-    if(!file||!plan||busy)return;
+  button('load').onclick = () => input('file').click();
+  input('file').onchange = async () => {
+    const file = input('file').files?.[0];
+    input('file').value = '';
+    if (!file || !plan || busy) return;
     setBusy(true);
-    try{
-      if(file.size>2_000_000)throw Error('Choose a direction file under 2 MB.');
-      const text=await file.text();
-      if(signal.aborted)return;
-      const rows=importDirection(text,s,plan,targets(),surface(),kit());
-      const loaded=rows.filter((r,i)=>r!==plan?.[i]);
+    try {
+      if (file.size > 2_000_000) throw Error('Choose a direction file under 2 MB.');
+      const text = await file.text();
+      if (signal.aborted) return;
+      const rows = importDirection(text, s, plan, targets(), surface(), kit());
+      const loaded = rows.filter((r, i) => r !== plan?.[i]);
       setBusy(false);
       propose(rows);
-      message(loaded.length+' cues loaded · '+loaded.filter(r=>r.adaptation).length+' adapted to this rig');
-    }catch(e){if(!signal.aborted){setBusy(false);fail(e)}}
+      notifyDraft(
+        loaded.length +
+          ' cues loaded · ' +
+          loaded.filter((r) => r.adaptation).length +
+          ' adapted to this rig',
+      );
+    } catch (e) {
+      if (!signal.aborted) {
+        setBusy(false);
+        fail(e);
+      }
+    }
   };
   button('undo').onclick = () => {
     if (!previous) return;
-    plan = previous.map((row,i)=>pinned.has(i)&&plan?.[i]?plan[i]:row);
-    el('source').textContent=source;
+    plan = previous.map((row, i) => (pinned.has(i) && plan?.[i] ? plan[i] : row));
+    for (const d of plan) {
+      if (d.effect && !kit().includes(d.effect)) d.effect = undefined;
+      if (d.surface !== surface()) {
+        d.surface = surface();
+        d.pattern = d.surface ? (d.pattern ?? 'silk') : undefined;
+      }
+    }
+    el('source').textContent = source;
     previous = undefined;
     button('undo').disabled = true;
+    el('stage').scrollTop = 0;
     review();
     paintCue();
   };
   function setBusy(on: boolean) {
     busy = on;
-    for (const id of ['draft', 'all', 'none','load','carry']) button(id).disabled = on || !usable;
+    for (const id of ['draft', 'all', 'none', 'load', 'carry']) button(id).disabled = on || !usable;
+    el('direction').inert = el('notes').inert = on;
+    el('examples').inert = on;
+    button('words').disabled = on || !usable;
     if (button('model')) button('model').disabled = on || !usable;
+    if (button('stop')) button('stop').hidden = !job || !on;
     button('undo').disabled = on || !previous;
     input('surface').disabled = on;
     input('style').disabled = input('scope').disabled = input('treatment').disabled = on;
-    el('cues').inert=el('graph').inert=el('story').inert=on;
+    el('cues').inert = el('graph').inert = el('story').inert = on;
     learnStatus();
     el('settings').inert = on;
     el('editor').inert = on;
+    button('check').disabled = on;
+    el('rig').inert = on && !!plan;
+    button('rig-tab').disabled = on && !!plan;
+    if (on) preview?.pause();
     el('source').textContent = source;
     review();
   }
@@ -485,24 +626,46 @@ export function openEquipment(
     try {
       const target = targets();
       if (!target.length) throw Error('Include at least one unpinned row to redraft.');
-      if(model && choices && plan){
-        const scored=directProduction(s,meters,model,surface(),kit());
-        const rows=plan.slice(),p=policy();
-        for(const i of target){
-          const choice=choices.get(i);
-          if(!choice)throw Error('Incomplete model response. The draft is unchanged.');
-          const d={...scored[i],...choice,origin:'AI' as const};
-          const keep=plan[i];
-          if(!p.lighting)d.light=keep.light;
-          if(!p.pixels)d.pattern=keep.pattern;
-          if(!p.optics)d.optic=keep.optic;
-          if(!p.effects)Object.assign(d,{effect:keep.effect,motif:keep.motif,formation:keep.formation,peak:keep.peak});
-          rows[i]=d;
+      if (model && choices && plan) {
+        const scored = directProduction(s, meters, model, surface(), kit());
+        const rows = plan.slice(),
+          p = policy();
+        for (const i of target) {
+          const choice = choices.get(i);
+          if (!choice) throw Error('Incomplete model response. The draft is unchanged.');
+          const d = { ...scored[i], ...choice, origin: 'AI' as const };
+          const keep = plan[i];
+          if (!p.lighting) d.light = keep.light;
+          if (!p.pixels)
+            Object.assign(d, { pattern: keep.pattern, pixelLevel: keep.pixelLevel, backing: keep.backing });
+          else if (d.surface) frameScreen(d, story[i]);
+          if (!p.optics) d.optic = keep.optic;
+          if (!p.effects)
+            Object.assign(d, {
+              effect: keep.effect,
+              motif: keep.motif,
+              formation: keep.formation,
+              peak: keep.peak,
+            });
+          rows[i] = d;
         }
         propose(rows);
-      } else{
-        el('source').textContent=source;
-        propose(directStory(s,meters,story,target,style(),val('treatment') as Treatment,surface(),kit(),lenses,plan));
+      } else {
+        el('source').textContent = source;
+        propose(
+          directStory(
+            s,
+            meters,
+            story,
+            target,
+            style(),
+            val('treatment') as Treatment,
+            surface(),
+            kit(),
+            lenses,
+            plan,
+          ),
+        );
       }
     } catch (e) {
       fail(e);
@@ -543,6 +706,38 @@ export function openEquipment(
       review();
       paintCue();
     };
+  button('options').onclick = () => {
+    const panel = el('examples');
+    panel.hidden = !panel.hidden;
+    button('options').setAttribute('aria-expanded', String(!panel.hidden));
+  };
+  el('examples').onclick = (event) => {
+    const example = (event.target as Element).closest('[data-example]');
+    if (example) {
+      input('brief').value = example.textContent ?? '';
+      button('options').click();
+      input('brief').focus();
+    }
+  };
+  button('words').onclick = () => {
+    if (!plan || busy) return;
+    try {
+      const result = productionWords(s, plan, story, targets(), val('brief'), policy());
+      index = result.first;
+      propose(result.rows);
+      notifyDraft('Text direction · ' + result.changed + ' cues updated. Review before applying.');
+    } catch (e) {
+      fail(e);
+    }
+  };
+  input('brief').onkeydown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      button('words').click();
+    }
+  };
+  button('stop').onclick = () => job?.abort();
   if (button('model'))
     button('model').onclick = async () => {
       const brief = val('brief').trim();
@@ -550,18 +745,25 @@ export function openEquipment(
         message('Enter a creative brief.', true);
         return;
       }
-      setBusy(true);
       job = new AbortController();
+      setBusy(true);
       try {
         const current = policy();
         const batch = productionBatch(
           rig,
           current.pixels ? surface() : undefined,
           current.effects ? kit() : [],
-          {story,optics:current.optics?lenses:{}}
+          { story, optics: current.optics ? lenses : {}, reviewed: plan },
         );
         const target = targets();
-        const context=plan?{...s,cues:s.cues.map((c,i)=>plan?.[i]?.use&&!c.arc?.locked?{...c,arc:plan[i].light}:c)}:s;
+        const context = plan
+          ? {
+              ...s,
+              cues: s.cues.map((c, i) =>
+                plan?.[i]?.use && !c.arc?.locked ? { ...c, arc: plan[i].light } : c,
+              ),
+            }
+          : s;
         const result = await aiArc(
           context,
           meters,
@@ -584,13 +786,31 @@ export function openEquipment(
       } catch (e) {
         if (!signal.aborted) {
           setBusy(false);
-          fail(e);
+          if (job?.signal.aborted) message('AI redraft canceled. Your draft is unchanged.');
+          else fail(e);
         }
+      } finally {
+        job = undefined;
       }
     };
   button('export').onclick = () => {
     if (compiled)
-      download('Production review.json', JSON.stringify({...productionReview(compiled, meters, source), story, scoring:policy(), adaptations:plan?.flatMap((d,i)=>d.adaptation?[{cue:i+1,reason:d.adaptation}]:[])}, null, 2));
+      download(
+        'Production review.json',
+        JSON.stringify(
+          {
+            ...productionReview(compiled, meters, source),
+            story,
+            notes: notes().map(({ index, ...n }) => ({ cue: index + 1, ...n })),
+            scoring: policy(),
+            adaptations: plan?.flatMap((d, i) =>
+              d.adaptation ? [{ cue: i + 1, reason: d.adaptation }] : [],
+            ),
+          },
+          null,
+          2,
+        ),
+      );
   };
   button('save').onclick = () => {
     if (!compiled || busy) return;
@@ -602,7 +822,8 @@ export function openEquipment(
     }
   };
   showUnit(true);
-  const buffer = track.buffer;
+  const buffer =
+    track.recording && !s.cues.some((c) => c.live) && track.moments?.length ? undefined : track.buffer;
   const demo =
     track.demo && !buffer && Math.abs(s.duration - NIGHTFALL_LENGTH) < 0.001 && !s.cues.some((c) => c.live);
   if (buffer || demo) {
@@ -614,7 +835,7 @@ export function openEquipment(
       .then((rows) => {
         if (signal.aborted) return;
         meters = rows;
-        story=productionStory(s,meters);
+        story = productionStory(s, meters);
         source = 'Measured audio';
         setBusy(false);
         renderPage();

@@ -11,6 +11,9 @@ import { createShow, fixture } from '../presets';
 import { directStory, draftTargets, exportDirection, importDirection } from '../productionDirection';
 import { opticalInventory } from '../productionOptics';
 import { compileProduction, productionReview, virtualKit, type Policies, type Sim } from '../productionScore';
+import { productionNotes, refineDirection } from '../productionNotes';
+import { productionWords } from '../productionWords';
+import { learnDirection } from '../productionTaste';
 import { productionStory } from '../productionStory';
 import { touringModes } from '../touring';
 import { trackingAt } from '../tracking';
@@ -70,6 +73,91 @@ function club(enabled = true) {
 }
 
 describe('Production direction from musical evidence to review', () => {
+  it('edits exactly the named musical moments and preserves the authored screen through translation', () => {
+    const { s, story, plan, ids } = club();
+    const before = structuredClone(plan);
+    const result = productionWords(
+      s,
+      plan,
+      story,
+      ids,
+      'Impacts glacier strike. Impacts wall facets ember 45%. Cue 3 optical halo.',
+      policy,
+    );
+    expect(result.changed).toBe(2);
+    expect(plan).toEqual(before);
+    expect(result.rows[2].optic).toBe('halo');
+    const next = importDirection(JSON.stringify(exportDirection(s, result.rows)), s, plan, ids, 'strip', kit);
+    const show = compileProduction(s, next, policy, kit).show;
+    for (const i of [2, 5]) {
+      expect(show.cues[i].arc?.palette).toBe('glacier');
+      expect(pixelLooks(show.cues[i])[0]).toMatchObject({ pattern: 'facets', palette: 'ember', level: 45 });
+    }
+    expect(result.rows[3]).toBe(plan[3]);
+  });
+  it('rejects impossible commands atomically, honors pins and rejects unsafe pixel payloads', () => {
+    const { s, story, plan, ids } = club(false);
+    const before = structuredClone(plan);
+    for (const brief of [
+      'Impacts blue. Impacts optical halo.',
+      'Cue 4 wall 101%.',
+      'Cue 3 motion 80.',
+      'Current gold.',
+      'All wall constructor.',
+      'Cue 2 level 12.5.',
+    ]) {
+      expect(() => productionWords(s, plan, story, ids, brief, policy)).toThrow();
+    }
+    expect(() => productionWords(s, plan, story, [5], 'Cue 3 wall ripple.', policy)).toThrow();
+    expect(() =>
+      productionWords(s, plan, story, ids, 'Impacts blue.', { ...policy, lighting: false }),
+    ).toThrow();
+    expect(plan).toEqual(before);
+    for (const bad of [{ backing: 'constructor' }, { pixelLevel: 100.4 }, { pixelLevel: '123' }]) {
+      const data = exportDirection(s, plan);
+      Object.assign(data.cues[4], bad);
+      expect(() => importDirection(JSON.stringify(data), s, plan, ids, 'strip', kit)).toThrow();
+    }
+  });
+  it('learns screen palette and intensity independently of light changes', () => {
+    const { s, story, meters, plan } = club();
+    const edit = { ...plan[2], backing: 'moon' as const, pixelLevel: plan[2].pixelLevel! + 8 };
+    const learned = learnDirection(
+      new Map([[2, { before: plan[2], after: edit }]]),
+      plan,
+      story,
+      meters,
+      [5],
+      s,
+    );
+    expect(learned.changed).toBe(1);
+    expect(learned.rows[5]).toMatchObject({
+      backing: 'moon',
+      pixelLevel: plan[5].pixelLevel! + 8,
+      light: plan[5].light,
+    });
+  });
+  it('audits actual FX and pulled-back levels, only thinning or dimming when editable', () => {
+    const { s, plan, story, ids } = club();
+    plan[1].light.level = 90;
+    plan[2].light.level = 90;
+    plan[1].effect = 'fog';
+    plan[1].peak = 11;
+    const before = structuredClone(plan);
+    const compiled = compileProduction(s, plan, policy, kit);
+    const held = productionNotes(s, compiled, plan, story, [2], policy);
+    expect(held.filter((n) => n.index === 1 && n.fix)).toHaveLength(0);
+    const notes = productionNotes(s, compiled, plan, story, ids, policy);
+    const next = refineDirection(plan, notes);
+    expect(next[1].effect).toBeUndefined();
+    expect(next[1].light.level).toBe(70);
+    expect(next[2].effect).toBe('laser');
+    expect(plan).toEqual(before);
+    const result = compileProduction(s, next, policy, kit);
+    expect(result.decisions[1].effect).toBeUndefined();
+    expect(result.show.effects?.some((c) => c.kind === 'fog' && c.start === 11)).toBe(false);
+    expect(result.decisions[3].effect).toBe(compiled.decisions[3].effect);
+  });
   it('stages all four Nightfall entrances as a developing theme on the 400-fixture Red Rocks rig', () => {
     const s = productionNightfall(false, 'redrocks');
     const source = JSON.stringify(s);

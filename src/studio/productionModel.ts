@@ -9,6 +9,7 @@ const roles = ['introduce', 'develop', 'withhold', 'impact', 'return', 'release'
 type Direction = {
   story: readonly { role: string; target: number; anchor?: number; accent: number }[];
   optics: Record<string, number>;
+  reviewed?: readonly Proposal[];
 };
 type Choice = Pick<Proposal, 'pattern' | 'effect' | 'motif' | 'formation'> & { optic?: OpticalIntent };
 
@@ -79,10 +80,20 @@ export function productionBatch(
       // arcContext already carries the edited palette and shape. Include only
       // validated visual choices from earlier pages, never a provisional move.
       const reprises = anchors(targets).flatMap((i) => {
-        const previous = choices.get(i);
-        return previous
-          ? [{ n: i + 1, pattern: previous.pattern ?? 'none', optic: previous.optic ?? 'inherit' }]
-          : [];
+        const earlier = direction.reviewed?.[i];
+        const prior = cues.find((c) => c.n === i + 1);
+        if (!prior || prior.locked || i >= Math.min(...targets)) return [];
+        const previous = choices.get(i) ?? (earlier?.use ? earlier : undefined);
+        if (!previous) return [];
+        const pattern = previous.pattern,
+          optic = previous.optic;
+        return [
+          {
+            n: i + 1,
+            pattern: surface && pattern && Object.hasOwn(patterns, pattern) ? pattern : 'none',
+            optic: optic && supported.has(optic) ? optic : 'inherit',
+          },
+        ];
       });
       return { ...context, optics, story, ...(reprises.length ? { reprises } : {}) };
     },

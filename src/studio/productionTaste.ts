@@ -187,6 +187,34 @@ export function learnDirection(
           !!v &&
           Object.hasOwn(patterns, v),
       );
+    if (row.surface && row.pattern && surfaces.includes(row.surface)) {
+      const same = (m: Edit) => m.before.surface === row.surface && m.after.surface === row.surface;
+      next.backing = vote(
+        row.backing,
+        (r) => r.backing,
+        (v, m) => same(m) && !!v && (v === 'contrast' || v === 'follow' || Object.hasOwn(arcPalettes, v)),
+      );
+      const changes = nearest(
+        matches,
+        (m) =>
+          same(m) &&
+          m.before.pixelLevel !== m.after.pixelLevel &&
+          typeof m.before.pixelLevel === 'number' &&
+          percent(m.before.pixelLevel) &&
+          typeof m.after.pixelLevel === 'number' &&
+          percent(m.after.pixelLevel),
+      );
+      if (changes.length && row.pixelLevel) {
+        const weight = changes.reduce((s, m) => s + m.weight, 0);
+        const diff =
+          changes.reduce((s, m) => s + m.weight * (m.after.pixelLevel! - m.before.pixelLevel!), 0) / weight;
+        next.pixelLevel = Math.max(
+          0,
+          Math.min(100, row.pixelLevel + Math.round(Math.min(20, Math.max(-20, diff)))),
+        );
+        if (next.pixelLevel !== row.pixelLevel) changes.forEach(remember);
+      }
+    }
     if (row.optic)
       next.optic = vote(
         row.optic,

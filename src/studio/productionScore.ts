@@ -13,18 +13,42 @@ import { buildPatch } from './patch';
 export type Sim = 'laser' | 'fog' | 'confetti';
 export type Proposal = {
   use: boolean;
-  origin?: 'Score' | 'AI' | 'Edited' | 'Imported' | 'Learned';
+  origin?: 'Score' | 'AI' | 'Edited' | 'Imported' | 'Learned' | 'Refined';
   optic?: OpticalIntent;
   adaptation?: string;
   light: ArcLook;
   surface?: PixelKind;
   pattern?: PixelPattern;
+  backing?: 'contrast' | 'follow' | ArcLook['palette'];
+  pixelLevel?: number;
   effect?: Sim;
   peak: number;
   reason: string;
   motif: Motif;
   formation: Formation;
 };
+const partners: Record<ArcLook['palette'], ArcLook['palette']> = {
+  ember: 'lagoon',
+  glacier: 'gold',
+  orchid: 'jade',
+  citrus: 'ultraviolet',
+  lagoon: 'rose',
+  rose: 'lagoon',
+  gold: 'glacier',
+  prism: 'moon',
+  moon: 'ember',
+  jade: 'orchid',
+  ultraviolet: 'citrus',
+  rainbow: 'moon',
+  source: 'source',
+};
+export function backingPalette(d: Proposal, light = d.light) {
+  return d.backing === 'contrast'
+    ? partners[light.palette]
+    : !d.backing || d.backing === 'follow'
+      ? light.palette
+      : d.backing;
+}
 export function availableSurfaces(rig: Inventory) {
   return (['matrix', 'strip'] as const).filter((kind) =>
     rig.enabled.some((r) => r.feed && pixelKind(r.feed) === kind && r.controls.pixels),
@@ -117,7 +141,15 @@ export type Policies = {
 };
 export type Compiled = {
   show: Show;
-  decisions: { light: boolean; pixels: boolean; effect?: Sim; note: string; origin?:Proposal['origin']; intent?:OpticalIntent; optics?: ReturnType<typeof orchestrateOptics>['rows'][number] }[];
+  decisions: {
+    light: boolean;
+    pixels: boolean;
+    effect?: Sim;
+    note: string;
+    origin?: Proposal['origin'];
+    intent?: OpticalIntent;
+    optics?: ReturnType<typeof orchestrateOptics>['rows'][number];
+  }[];
 };
 export function compileProduction(
   s: Show,
@@ -162,8 +194,8 @@ export function compileProduction(
         setPixelTrack(next, target, {
           target,
           pattern: d.pattern,
-          palette: light.palette,
-          level: light.level,
+          palette: backingPalette(d, light),
+          level: d.pixelLevel ?? light.level,
           detail: light.shape === 'strike' ? 8 : light.shape === 'breathe' ? 2 : 5,
           speed: Math.round(28 + light.level * 0.8),
           response: light.shape === 'strike' ? 85 : 45,
@@ -203,11 +235,17 @@ export function compileProduction(
     show.projection = proposeProjection(show, vector.formation, vector.motif, ids[0].count);
     show.projection.clipIds = ids.map((e) => e.id);
   }
-  if(policy.optics && plan.some(d=>d.use && d.optic && d.optic!=='inherit')){
-    const excluded=new Set(plan.flatMap((d,i)=>!d.use||s.cues[i].arc?.locked?[i]:[]));
-    const optical=orchestrateOptics(show,plan.map(d=>d.optic??'inherit'),excluded);
-    show.cues=optical.show.cues;
-    optical.rows.forEach((row,i)=>{if(!excluded.has(i)&&plan[i].optic && plan[i].optic!=='inherit') decisions[i].optics=row});
+  if (policy.optics && plan.some((d) => d.use && d.optic && d.optic !== 'inherit')) {
+    const excluded = new Set(plan.flatMap((d, i) => (!d.use || s.cues[i].arc?.locked ? [i] : [])));
+    const optical = orchestrateOptics(
+      show,
+      plan.map((d) => d.optic ?? 'inherit'),
+      excluded,
+    );
+    show.cues = optical.show.cues;
+    optical.rows.forEach((row, i) => {
+      if (!excluded.has(i) && plan[i].optic && plan[i].optic !== 'inherit') decisions[i].optics = row;
+    });
   }
   guardProtectedTracking(s, show);
   return { show: validateShow(show), decisions };

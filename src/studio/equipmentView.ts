@@ -93,7 +93,7 @@ export function instructions(s: Show, i: number, query: string) {
   const drives = driveLabels(p);
   const channels = p
     ? p.channels.map(
-        (c,index) =>
+        (c, index) =>
           c.name +
           ' · ' +
           (drives.get(index) ?? c.role) +
@@ -103,17 +103,17 @@ export function instructions(s: Show, i: number, query: string) {
     : simple;
   return `<div class="eq-slots">${channels.map((row, index) => (!q || row.toLowerCase().includes(q) ? `<span><b>${pad(index + 1)}</b> ${esc(row)}</span>` : '')).join('') || 'No matches'}</div>`;
 }
-function prismSettings(f:Fixture){
+function prismSettings(f: Fixture) {
   const optics = prismOptics(f);
   if (!optics) return '';
   const fit = activeFit(f) ?? estimatedFit;
-  const field = (key:keyof typeof estimatedFit,label:string,limit:number,step=1) =>
+  const field = (key: keyof typeof estimatedFit, label: string, limit: number, step = 1) =>
     `<label>${label}<input type="number" required min="${step}" max="${limit}" step="any" id="eq-${key}" value="${fit[key]}"></label>`;
   return `<details class="eq-prisms"><summary>Prism calibration · GPU preview</summary>
     <small>Enter the angle from the centre ray to an outer image at each prism. Defaults are estimates. Rotation uses a linear speed curve.</small>
-    <div class="eq-line">${field('circular',optics.facets+'-facet radius °',30,0.1)}${field('linear','Linear half-span °',30,0.1)}</div>
-    <div class="eq-line">${field('travel','Index travel °',720)}${field('rpm','Maximum RPM',600)}</div>
-    <div class="eq-line"><small id="eq-prism-status">${activeFit(f)?'Custom values':'Estimated values'}</small><button type="button" id="eq-estimate">Reset estimates</button></div>
+    <div class="eq-line">${field('circular', optics.facets + '-facet radius °', 30, 0.1)}${field('linear', 'Linear half-span °', 30, 0.1)}</div>
+    <div class="eq-line">${field('travel', 'Index travel °', 720)}${field('rpm', 'Maximum RPM', 600)}</div>
+    <div class="eq-line"><small id="eq-prism-status">${activeFit(f) ? 'Custom values' : 'Estimated values'}</small><button type="button" id="eq-estimate">Reset estimates</button></div>
     <small>Only this fixture and mode. Output values stay unchanged. Program moves under Tracking → Prisms.</small></details>`;
 }
 export function unitDetail(s: Show, i: number, patch: Patch) {
@@ -167,9 +167,17 @@ export function lensView(f: Fixture) {
 }
 export const pal = (s: Show, d: Proposal, i: number) =>
   arcColors(d.light.palette) ?? s.cues[i].layers.at(-1)!.colors;
-import {inserts} from './productionDirection';
-import type {opticalInventory} from './productionOptics';
-export function cueEditor(s: Show, index: number, rig: Inventory, d: Proposal, m: ArcEvidence, kit: Sim[], lenses:ReturnType<typeof opticalInventory>) {
+import { inserts } from './productionDirection';
+import type { opticalInventory } from './productionOptics';
+export function cueEditor(
+  s: Show,
+  index: number,
+  rig: Inventory,
+  d: Proposal,
+  m: ArcEvidence,
+  kit: Sim[],
+  lenses: ReturnType<typeof opticalInventory>,
+) {
   const c = s.cues[index],
     l = d.light;
   const select = (key: string, title: string, options: Record<string, string>, v: string, disabled = false) =>
@@ -184,8 +192,20 @@ export function cueEditor(s: Show, index: number, rig: Inventory, d: Proposal, m
  <div class="eq-line">${select('palette', 'Palette', arcPalettes, l.palette, !rig.counts.color)}${select('shape', 'Envelope', arcShapes, l.shape)}</div>
  ${(['level', 'motion', 'width'] as const).map((k) => `<label class="eq-range">${k === 'level' ? 'Level' : k === 'width' ? 'Width' : 'Motion'}<input type="range" id="eq-${k}" value="${l[k]}" min="0" max="100" ${(k === 'width' && !rig.counts.zoom) || (k === 'motion' && !rig.counts.pan && !rig.counts.tilt) ? 'disabled' : ''}><output>${l[k]}%</output></label>`).join('')}
  <div class="eq-line">${select('pattern', 'Pixel pattern', { '': 'Keep', ...patterns }, d.pattern ?? '', !d.surface)}${select('effect', 'Virtual effect', { '': 'None', ...Object.fromEntries(kit.map((k) => [k, fxKinds[k]])) }, d.effect ?? '', !kit.length)}</div>
- <div class="eq-line">${select('optic','Optics', Object.fromEntries(Object.entries(inserts).filter(([k])=>k==='inherit'||lenses[k as keyof typeof lenses]).map(([k,v])=>[k,k==='inherit'?v:v+' · '+lenses[k as keyof typeof lenses]])),d.optic??'inherit',!lenses.clear)}
- <label id="eq-accent">FX offset (s)<input type="number" id="eq-offset" value="${+(d.peak-c.time).toFixed(4)}" step="any" min="0" max="${Math.max(0,(s.cues[index+1]?.time??s.duration)-c.time-.05)}"></label></div>
+ <div id="eq-backing-row" class="eq-line" ${d.pattern && d.surface ? '' : 'hidden'}>${select('backing', 'Pixel palette', { contrast: 'Contrast', follow: 'Match light', ...arcPalettes }, d.backing ?? 'follow')}
+ <label>Pixel level %<input type="number" min="0" max="100" step="1" id="eq-pixel-level" value="${d.pixelLevel ?? d.light.level}"></label></div>
+ <div class="eq-line">${select(
+   'optic',
+   'Optics',
+   Object.fromEntries(
+     Object.entries(inserts)
+       .filter(([k]) => k === 'inherit' || lenses[k as keyof typeof lenses])
+       .map(([k, v]) => [k, k === 'inherit' ? v : v + ' · ' + lenses[k as keyof typeof lenses]]),
+   ),
+   d.optic ?? 'inherit',
+   !lenses.clear,
+ )}
+ <label id="eq-accent">FX offset (s)<input type="number" id="eq-offset" value="${+(d.peak - c.time).toFixed(4)}" step="any" min="0" max="${Math.max(0, (s.cues[index + 1]?.time ?? s.duration) - c.time - 0.05)}"></label></div>
  <small id="eq-optical-note"></small>
  <div id="eq-vector" hidden><div class="eq-line">${select('motif', 'Drawing', { star: 'Star', wave: 'Wave', diamond: 'Diamond' }, d.motif)}${select('formation', 'Formation', { line: 'Line', arc: 'Arc', wings: 'Wings' }, d.formation)}</div><small>Shared by new laser clips. Refine in Laser design after applying.</small></div>
  </fieldset>
