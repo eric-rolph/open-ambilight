@@ -179,6 +179,84 @@ body.sa-open
   font-weight: 550;
   font-variant-numeric: tabular-nums;
 }
+#sa-versions {
+  flex: none;
+  border: 1px solid #393b46;
+}
+#sa-versions[aria-expanded=true] { background: #37304b; color: #eee6ff }
+#sa-versions svg, #sa-resume svg { color: var(--violet) }
+#sa-versions b { color: var(--cyan); font-weight: 550 }
+#sa-compare {
+  width: 175px;
+  min-width: 0;
+  flex: 0 1 auto;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+#sa-size { margin-left: auto; white-space: nowrap }
+#sa-shelf, #sa-recovery {
+  border-top: 1px solid #414052;
+  border-bottom: 1px solid #414052;
+  padding: 10px 0;
+  margin-bottom: 16px;
+  scroll-margin-top: 10px;
+}
+#sa-recovery, .sa-name-row, .sa-version {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#sa-recovery > div, .sa-version > span, .sa-version [data-load] {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#sa-recovery small, .sa-version small {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+#sa-recovery b, .sa-version [aria-pressed=true] { color: var(--cyan) }
+#sa-shelf label { color: var(--text); font-size: 14px; font-weight: 580 }
+.sa-name-row { margin-top: 8px }
+#sa-name {
+  min-width: 0;
+  flex: 1;
+  height: 33px;
+  padding: 6px 9px;
+  font: inherit;
+  color: inherit;
+  background: var(--well);
+  border: 1px solid #444453;
+  border-radius: 5px;
+}
+#sa-name:focus { outline: 1px solid var(--violet) }
+#sa-storage, #sa-shelf p {
+  margin: 8px 0;
+  line-height: 1.45;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+#sa-storage { color: var(--cyan) }
+#sa-storage.sa-failed { color: #ffbf9b }
+.sa-version { border-top: 1px solid var(--line); padding: 4px 0 }
+.sa-version [data-load] { height: auto; justify-content: flex-start; white-space: normal }
+.sa-version i { width: 38px; height: 26px; border-radius: 3px; flex: none }
+.sa-version button:disabled { opacity: .7 }
+@media (min-width: 761px) and (max-width: 1200px) {
+  #sa-size { display: none }
+}
+@media (max-width: 880px) {
+  #sa-versions, #sa-keep { padding-inline: 6px }
+  #sa-mix { gap: 4px }
+  #sa-compare { width: 132px }
+  .sa-view .sa-toggle button { width: auto; min-width: 0; padding-inline: 6px }
+}
+@media (max-width: 480px) {
+  #sa-versions { font-size: 0; gap: 0 }
+  #sa-compare { width: 32%; padding-inline: 4px }
+  #sa-keep svg, #sa-resume svg { display: none }
+}
 .sa-field {
   min-height: 31px;
 }
@@ -638,6 +716,19 @@ body.sa-open
 }
 #sa-state.proposed {
   color: var(--cyan);
+}
+#sa-saved-state { font-size: 12px; color: #c9c3dc; white-space: nowrap }
+#sa-saved-state.sa-failed { color: #ffbf9b }
+@media (max-width: 1050px) {
+  #sa-show:has(+ #sa-saved-state:not(:empty)) { display: none }
+  #sa-saved-state:not(:empty) {
+    font-size: 11px;
+    padding: 4px;
+    background: #12151ddb;
+    border-radius: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 #sa-show {
   font-size: 13px;

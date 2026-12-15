@@ -294,6 +294,7 @@ const projectKey = autoBenchmark
           : '-' + stackRig)
     : home!.key;
 let restoredPathExample = false;
+let loadedProject = false;
 function boot(study = false) {
   try {
     const saved = localStorage.getItem(projectKey);
@@ -305,6 +306,7 @@ function boot(study = false) {
           loaded.name === 'Who Else Did You Tell' && loaded.cues[0].id === 'tell-q1')
         loaded.lyrics = whoElseShow().lyrics;
       if (pathExample) restoredPathExample = true;
+      loadedProject = true;
       return loaded;
     }
   } catch {
@@ -2483,6 +2485,8 @@ function assist() {
   delete root.dataset.drawer;
   auditionPlan = openAssistant({
     show,
+    projectKey,
+    factory: !!example && !loadedProject && !history.undoable && show === s,
     pos,
     map: source?.map,
     isDirector: !!source,

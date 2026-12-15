@@ -14,6 +14,8 @@ import { arcStyles, type ArcStyle } from './arcDesign';
 import { directLighting, lightFields, lightScopes, lightSteps, readDirection, type LightField, type LightScope } from './lightDirection';
 import type { SongMap } from './songScan';
 import { assistantExamples } from './assistantExamples';
+import { checkAnchor, historyLimit, rehearsal, type Rehearsal } from './assistantVersions';
+import { rehearsalShelf } from './rehearsalShelf';
 import { directSet, setFocus, suggestSet } from './setDirection';
 import { buildPlan, needsConfirmation, suggestPlan, type PlanPosition, type ShowPlan } from './showPlan';
 import { clock, dialog, download, esc, icon, opts, type Icon } from './ui';
@@ -37,6 +39,8 @@ type Preview = {
 };
 type Config = {
   show: Show;
+  projectKey: string;
+  factory: boolean;
   pos: PlanPosition;
   map?: SongMap;
   isDirector: boolean;
@@ -71,28 +75,32 @@ function diffPage(changes: ShowPlan['changes'], page: number) {
     .join('');
 }
 
-export function openAssistant({ show, pos, map, isDirector, frozen, input, apply, close }: Config) {
-  const launcher = isLauncher(),
-    recipes = assistantExamples(show, pos);
-  const cue = show.cues[pos.cue],
-    layer = cue.layers[pos.layer],
-    selected = show.fixtures[pos.fixture];
+export function openAssistant({ show, projectKey, factory, pos, map, isDirector, frozen, input, apply, close }: Config) {
+  const launcher = isLauncher();
+  const originalPosition = pos;
+  function reference() {
+    const cue = show.cues[pos.cue], layer = cue.layers[pos.layer], selected = show.fixtures[pos.fixture];
+    const context = 'Cue ' + (pos.cue + 1) + ' · ' + cue.name + ' / ' + (pos.layer + 1) + ' · ' + layer.name;
+    return `<span>${isDirector ? 'Director snapshot' : 'Editing'} · ${clock(cue.time, true)}</span><strong>${esc(context)}</strong>
+     ${selected ? `<small>Fixture ${pos.fixture + 1} · ${esc(selected.name)}</small>` : ''}`;
+  }
   const cameraLabels = Object.fromEntries(cameraAngles.map((p, i) => [i, p.name]));
-  const context = 'Cue ' + (pos.cue + 1) + ' · ' + cue.name + ' / ' + (pos.layer + 1) + ' · ' + layer.name;
-  const panels = Object.entries(recipes);
+  let panels = Object.entries(assistantExamples(show, pos));
   const ctrl = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
   dialog.className = 'show-assistant';
   dialog.setAttribute('aria-label', 'Show assistant');
   dialog.innerHTML = `
   <div class="sa-view">
     <div class="sa-headsup">
-     <div><span id="sa-state"></span><strong id="sa-show"></strong></div>
+     <div><span id="sa-state"></span><strong id="sa-show"></strong><span id="sa-saved-state" role="status"></span></div>
      <select id="sa-camera" aria-label="Preview camera">${opts({ current: 'Studio view', ...cameraLabels, plot: 'Front plot', plan: 'Top plot', pixels: 'Pixels' }, 'current')}</select>
     </div>
     <div id="sa-preview-tools">
      <div id="sa-mix">
        <div class="sa-toggle">${button('before', 'Original')}${button('after', 'Proposed')}</div>
+       <select id="sa-compare" aria-label="Compare saved versions at this position" hidden></select>
        <span id="sa-size"></span>
+       ${button('versions', 'Versions', 'History', 'aria-label="Rehearsal versions" aria-controls="sa-shelf" aria-expanded="false"')}
      </div>
      <div id="sa-ribbon"></div>
      <div id="sa-nav">
@@ -109,10 +117,19 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
    <input id="sa-file" type="file" accept=".txt,text/plain" hidden>
    ${button('open', 'Open', 'FolderOpen', 'title="Open saved steps" aria-label="Open saved steps"')}
    ${button('download', 'Save', 'Download', 'title="Save these steps as text" aria-label="Save steps" disabled')}
-   ${button('exit', '', 'X', 'aria-label="Close without applying"')}</div>
+   ${button('exit', '', 'X', 'aria-label="Close without applying" title="Close and keep the last preview in this tab"')}</div>
    <div class="sa-scroll">
-    <div class="sa-reference"><span>${isDirector ? 'Director snapshot' : 'Editing'} · ${clock(cue.time, true)}</span><strong>${esc(context)}</strong>
-     ${selected ? `<small>Fixture ${pos.fixture + 1} · ${esc(selected.name)}</small>` : ''}</div>
+    <div id="sa-recovery" hidden><div><b>Unapplied draft</b><small></small></div>
+      ${button('resume', 'Resume', 'History')}${button('discard', 'Discard')}</div>
+    <div class="sa-reference" id="sa-reference">${reference()}</div>
+    <section id="sa-shelf" aria-label="Rehearsal versions" hidden>
+      <div class="sa-field"><label for="sa-name">Rehearsal versions</label>${button('hide-shelf', '', 'X', 'aria-label="Close versions"')}</div>
+      <div class="sa-name-row"><input type="text" id="sa-name" maxlength="48" placeholder="Name this version">
+        ${button('keep', 'Save version', 'Save', 'class="box" disabled')}</div>
+      <div id="sa-storage" role="status"></div>
+      <div id="sa-saved"></div>
+      <p>Pick a name here to jump to its cue. Use the selector under the stage to compare at the same time. Esc keeps your last preview in this tab. Cancel discards the working draft.</p>
+    </section>
     <section id="sa-light" aria-label="Lighting direction">
       <div class="sa-field"><label for="sa-light-words">Direct the lights</label>
         <select id="sa-target" aria-label="Cues to change"></select>
@@ -215,7 +232,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
    <div id="sa-protect" hidden><label id="sa-confirm"><input type="checkbox" id="sa-ack"><span id="sa-ack-text"></span></label>
     ${button('backup', 'Save original', 'Download', 'title="Download a copy of the original show as JSON" aria-label="Save original show"')}</div>
    <div class="sa-bottom"><small id="sa-ready" role="status">Preview before applying.</small>
-    <div>${button('cancel', 'Cancel')}${button('apply', isDirector ? 'Apply & keep' : 'Apply changes', 'Check', 'class="primary" disabled')}</div></div>
+    <div>${button('cancel', 'Cancel', undefined, 'title="Discard the working draft. Keep named versions."')}${button('apply', isDirector ? 'Apply & keep' : 'Apply changes', 'Check', 'class="primary" disabled')}</div></div>
   </div>`;
 
   const $ = <T extends HTMLElement = HTMLElement>(key: string) => dialog.querySelector<T>('#sa-' + key)!;
@@ -225,7 +242,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
   const followup = $<HTMLInputElement>('followup');
   type Direction = { prompt: string; index: number; ai: boolean };
   type LightTurn = { prompt: string; scope: LightScope; summary: string; first: number };
-  type Draft = { text: string; request?: Direction; light?: LightTurn };
+  type Draft = { text: string; pos: PlanPosition; request?: Direction; light?: LightTurn; saved?: Rehearsal };
   let lastRequest: Direction | undefined;
   let lastLight: LightTurn | undefined;
   const drafts: Draft[] = [], future: Draft[] = [];
@@ -238,9 +255,15 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     if (lastRequest)
       $('last').querySelector('small')!.textContent = (lastRequest.ai ? 'AI · ' : 'Local · ') + lastRequest.prompt;
   }
+  function capture(): Draft {
+    const text = lines.value;
+    const focus = lastLight && { first: lastLight.first, ids: lastLight.scope.ids };
+    const saved = plan || !text.trim() ? rehearsal(text.trim(), pos, focus) : undefined;
+    return { text, pos, request: lastRequest, light: lastLight, saved };
+  }
   function saveDraft() {
-    drafts.push({ text: lines.value, request: lastRequest, light: lastLight });
-    if (drafts.length > 24) drafts.shift();
+    drafts.push(capture());
+    if (drafts.length > historyLimit) drafts.shift();
     future.length = 0;
   }
   function setDraft(text: string, request?: Direction, light?: LightTurn) {
@@ -259,7 +282,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
   let proposed = false,
     playing = true,
     sync = false,
-    at = cue.time,
+    at = show.cues[pos.cue].time,
     stamp = 0;
   let current = -1,
     visible = show,
@@ -387,6 +410,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
   }
   function clearPlan() {
     plan = undefined;
+    versions.pending();
     requestedSlot = requestedStep = executor = executorStep = undefined;
     applyBtn.disabled = true;
     $('protect').hidden = true;
@@ -440,7 +464,8 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
       .forEach((b, i) => (b.onclick = () => append(items[i][1])));
   }
 
-  function previewPlan(prepared?: ShowPlan) {
+  function previewPlan(prepared?: ShowPlan, compare = false) {
+    const previous = compare && plan ? { at, sync, camera: camera.value } : undefined;
     update();
     try {
       const result = prepared ?? buildPlan(show, pos, lines.value, map);
@@ -614,12 +639,73 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
         at = clamp(fxTime, 0, result.show.duration);
         if (['plan', 'plot', 'pixels', 'current'].includes(camera.value)) camera.value = '0';
       }
+      if (previous && previous.at < result.show.duration) {
+        sync = previous.sync;
+        at = previous.at;
+        camera.value = previous.camera;
+        refreshIndex(cueAt(result.show.cues, at));
+        transport();
+      }
+      checkpoint();
       (prepared && set.open ? set : lastLight ? $('light') : area).scrollIntoView({ block: 'start' });
     } catch (e) {
       clearPlan();
       warning(e instanceof Error ? e.message : 'Check the step order.');
     }
   }
+  function reanchor(next: PlanPosition) {
+    if (pos.cue === next.cue && pos.layer === next.layer && pos.fixture === next.fixture) return;
+    pos = next;
+    $('reference').innerHTML = reference();
+    panels = Object.entries(assistantExamples(show, pos));
+    tab(0);
+  }
+  function checkpoint() {
+    const current = capture().saved;
+    if (!current) return;
+    const saved = (stack: Draft[]) => stack.flatMap(d => d.saved ? [d.saved] : []);
+    versions.preview({ current, past: saved(drafts), future: saved(future) },
+      plan?.show, lastLight?.first ?? plan?.position.cue);
+  }
+  function recovered(saved: Rehearsal): Draft {
+    return { text: saved.text, pos: saved.pos, saved };
+  }
+  function restoreDraft(draft: Draft, changeHistory: () => void, compare = false) {
+    checkAnchor(show, draft.pos);
+    // Build before replacing the current draft. A stale or invalid version
+    // must leave its predecessor, its selection and its preview intact.
+    const result = draft.text.trim() ? buildPlan(show, draft.pos, draft.text, map) : undefined;
+    const focus = draft.saved?.focus;
+    let light = draft.light;
+    if (focus && !light && result) {
+      const { ids, first } = focus;
+      if (!ids.every(i => result.show.cues[i])) throw Error('The saved lighting scope is unavailable.');
+      const scope = lightScopes(result.show, first).find(s => s.ids.join() === ids.join()) ??
+        { ids, label: 'Cues ' + (ids[0] + 1) + '–' + (ids.at(-1)! + 1) };
+      light = { first, scope, prompt: '', summary: 'Restored · ' + scope.label };
+    }
+    changeHistory();
+    reanchor(draft.pos);
+    lines.value = draft.text;
+    lastRequest = draft.request;
+    lastLight = light;
+    historyButtons();
+    if (followup) followup.checked = !!result;
+    if (result) previewPlan(result, compare);
+    else {
+      update();
+      checkpoint();
+    }
+  }
+  const versions = rehearsalShelf({
+    show, projectKey, map, factory,
+    restore: (draft, history, compare) => restoreDraft(recovered(draft), () => {
+      if (history) {
+        drafts.splice(0, drafts.length, ...history.past.map(recovered));
+        future.splice(0, future.length, ...history.future.map(recovered));
+      } else saveDraft();
+    }, compare),
+  });
   const closePanel = () => dialog.close();
   const cleanup = () => {
     controller?.abort();
@@ -628,17 +714,34 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     close();
   };
   dialog.addEventListener('close', cleanup, { once: true });
-  action('exit').onclick = action('cancel').onclick = closePanel;
+  action('exit').onclick = closePanel;
+  action('cancel').onclick = () => {
+    versions.discard();
+    closePanel();
+  };
   function recall(from: Draft[], to: Draft[]) {
     if (!from.length) return;
-    to.push({ text: lines.value, request: lastRequest, light: lastLight });
-    const restored = from.pop()!;
-    lines.value = restored.text;
-    lastRequest = restored.request;
-    lastLight = restored.light;
-    historyButtons();
-    if (lines.value.trim()) previewPlan();
-    else update();
+    const restored = from.at(-1)!;
+    const current = capture();
+    if (restored.saved) {
+      try {
+        restoreDraft(restored, () => {
+          from.pop();
+          to.push(current);
+        });
+      } catch (e) {
+        return warning(e instanceof Error ? e.message : 'Could not restore this draft.');
+      }
+    } else {
+      to.push(current);
+      from.pop();
+      reanchor(restored.pos);
+      lines.value = restored.text;
+      lastRequest = restored.request;
+      lastLight = restored.light;
+      historyButtons();
+      update();
+    }
     if (set.open) set.scrollIntoView({ block: 'start' });
   }
   action('restore').onclick = () => recall(drafts, future);
@@ -705,7 +808,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
     const pending = !plan && !!lines.value.trim();
     selectLighting(plan ? lastLight?.first ?? plan.position.cue : pos.cue, plan ? lastLight?.scope : undefined);
     action('light-review').hidden = !plan;
-    $('light-last').hidden = !lastLight || !plan;
+    $('light-last').hidden = !lastLight?.prompt || !plan;
     $('light-last').querySelector('span')!.textContent = lastLight?.prompt ?? '';
     lightStatus(pending ? 'Preview your editable steps first.' : lastLight?.summary ?? '');
     lightWords.placeholder = plan ? 'Refine the draft, e.g. “Make it 15% dimmer”'
@@ -949,7 +1052,9 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
   };
   action('clear').onclick = () => {
     setDraft('');
+    reanchor(originalPosition);
     update();
+    checkpoint();
     setExamples(true);
     lines.focus();
     if (followup) followup.checked = false;
@@ -1011,6 +1116,7 @@ export function openAssistant({ show, pos, map, isDirector, frozen, input, apply
       const index = proposed ? current : cueAt(plan.show.cues, at);
       const indexLayer = index === plan.position.cue ? plan.position.layer : 0;
       apply(plan, { ...plan.position, cue: index, layer: indexLayer });
+      versions.discard();
       closePanel();
     } catch (e) {
       warning(e instanceof Error ? e.message : 'Could not apply changes.');
