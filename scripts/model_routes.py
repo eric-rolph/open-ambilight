@@ -73,6 +73,8 @@ class RouteBook:
         if not info["local"] and allow_cloud is not True:
             raise ValueError("Allow cloud access before contacting this provider.")
         key = selection.get("key", "")
+        if name == api.cue_worker.ID and key:
+            raise ValueError("The cue worker uses only the launcher configuration.")
         if (
             not isinstance(key, str)
             or len(key) > 4096
@@ -140,9 +142,7 @@ class RouteBook:
         if action != "select":
             raise ValueError("Choose a valid connection action.")
         for e in endpoints:
-            if not isinstance(e.model, str) or not re.fullmatch(
-                r"[A-Za-z0-9][A-Za-z0-9_.:/@+\-]{0,254}", e.model
-            ):
+            if not api.valid_model(e.provider, e.model):
                 raise ValueError("Choose a model or enter a valid model ID.")
         if len(set((e.provider, e.model) for e in endpoints)) != len(endpoints):
             raise ValueError("Choose a different fallback model.")
@@ -203,6 +203,8 @@ class RouteBook:
             try:
                 # Run every schema, scene, command and scope check again on the fallback.
                 # Invalid project data raises ValueError and never fans out to another API.
+                if e.provider == api.cue_worker.ID and "task" in envelope["input"]:
+                    raise model_error(api.cue_worker.SCOPE_ERROR)
                 result = direct(envelope["input"], complete=complete, override=e.model)
                 return {"result": result, "used": e.public(), "fallback": bool(slot)}
             except model_error as exc:

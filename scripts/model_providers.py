@@ -12,6 +12,11 @@ import re
 import time
 from urllib.parse import urlencode, urlsplit
 
+if __package__:
+    from . import cue_worker
+else:
+    import cue_worker
+
 
 class ProviderError(Exception):
     """Safe to display. Never include keys, provider bodies or raw exceptions."""
@@ -46,9 +51,19 @@ _PROVIDERS = (
     _Provider("together", "Together AI", "https://api.together.ai/v1", "TOGETHER_API_KEY"),
 )
 _MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,254}")
+_CF_MODEL = re.compile(r"@cf/[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.+-]*")
 _MAX_CATALOG = 8 * 1024 * 1024
 _MAX_REPLY = 512 * 1024
 _MAX_REQUEST = 1024 * 1024
+
+
+def valid_model(provider, model):
+    if not isinstance(model, str) or len(model) > 255:
+        return False
+    return bool(
+        _CF_MODEL.fullmatch(model)
+        or (provider != cue_worker.ID and _MODEL_ID.fullmatch(model))
+    )
 
 
 def _custom(identifier, name, base):
@@ -88,6 +103,9 @@ def _custom(identifier, name, base):
 
 def _catalog():
     entries = {p.id: p for p in _PROVIDERS}
+    worker = _custom(cue_worker.ID, "Cloudflare Cue Worker", os.getenv(cue_worker.ENV))
+    if worker and not worker.local and worker.base.startswith("https://"):
+        entries[worker.id] = _Provider(worker.id, worker.name, worker.base, cue_worker.ENV)
     custom = _custom("custom", "Custom endpoint", os.getenv("OPEN_AMBILIGHT_CUSTOM_BASE_URL"))
     if custom:
         entries["custom"] = custom
@@ -99,7 +117,7 @@ def _catalog():
         for row in extras[:32]:
             if isinstance(row, dict) and set(row) == {"id", "name", "base"}:
                 p = _custom(row["id"], row["name"], row["base"])
-                if p and p.id != "custom" and p.id not in entries:
+                if p and p.id not in ("custom", cue_worker.ID) and p.id not in entries:
                     entries[p.id] = p
     return entries
 
@@ -120,7 +138,11 @@ def providers() -> list[dict]:
             "env": p.env,
             "configured": p.local or bool(os.getenv(p.env, "").strip()),
             # Even an administrator-controlled path may contain a service token.
-            "base": urlsplit(p.base)._replace(path="").geturl() if p.custom else p.base,
+            "base": (
+                "Private launcher endpoint" if p.id == cue_worker.ID
+                else urlsplit(p.base)._replace(path="").geturl() if p.custom
+                else p.base
+            ),
         }
         for p in _catalog().values()
     ]
@@ -134,6 +156,10 @@ def _account(provider, key, timeout):
     if not isinstance(key, str):
         raise ProviderError("Check the provider key.")
     p = entries[provider]
+    if p.id == cue_worker.ID:
+        if key:
+            raise ProviderError("The cue worker uses only the launcher configuration.")
+        return p, "", time.monotonic() + timeout
     key = key.strip() or (os.getenv(p.env, "").strip() if p.env else "")
     if not key and not p.local:
         raise ProviderError("Add a key for " + p.name + " first.")
@@ -261,6 +287,12 @@ def _listed(p, row):
 
 
 def _models(p, key, deadline):
+    if p.id == cue_worker.ID:
+        packet = _request(p, "", deadline, urlsplit(p.base).path + "/health")
+        if not isinstance(packet, dict) or packet.get("ok") is not True:
+            raise ProviderError("The cue worker did not report ready.")
+        # Classic exposes health, not a model catalog.
+        return [cue_worker.DEFAULT_MODEL]
     path = urlsplit(p.base).path + "/models"
     params = {}
     if p.id == "ollama":
@@ -284,8 +316,7 @@ def _models(p, key, deadline):
         for row in rows:
             name = _listed(p, row)
             if (
-                isinstance(name, str)
-                and _MODEL_ID.fullmatch(name)
+                valid_model(p.id, name)
                 and not (key and (name == key or len(key) >= 8 and key in name))
             ):
                 ids.add(name)
@@ -422,9 +453,19 @@ def _answer(p, packet, secret):
 def complete(provider: str, model: str, payload: dict, key: str = "", timeout: float = 45) -> dict:
     """Make one completion against an explicitly chosen endpoint and model."""
     p, secret, deadline = _account(provider, key, timeout)
-    if not isinstance(model, str) or not _MODEL_ID.fullmatch(model):
+    if not valid_model(provider, model):
         raise ProviderError("Choose a valid chat model ID.")
     try:
+        if p.id == cue_worker.ID:
+            if payload.get("response_format", {}).get("json_schema", {}).get("name") != "lighting_score":
+                raise ProviderError(cue_worker.SCOPE_ERROR)
+            prompt = json.loads(payload["messages"][-1]["content"])
+            if "revision" in prompt:
+                # Re-asking for the same cached sheet cannot improve its score.
+                raise ProviderError("Choose another variation or a fallback for this cue sheet.")
+            body = cue_worker.request(model, prompt)
+            packet = _request(p, "", deadline, urlsplit(p.base).path + "/api/cue", body)
+            return cue_worker.score(model, prompt, packet)
         if p.id == "ollama" and model not in _models(p, secret, deadline):
             raise ProviderError("Choose a locally installed Ollama model from the refreshed list.")
         path, body = _chat(p, model, payload)

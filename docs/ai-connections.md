@@ -31,6 +31,17 @@ Studio reads the account catalog at selection time, on reopening the panel and o
 | [xAI](https://docs.x.ai/developers/rest-api-reference/inference/models) | `XAI_API_KEY` |
 | [DeepSeek](https://api-docs.deepseek.com/guides/json_mode/) | `DEEPSEEK_API_KEY` |
 | [Together AI](https://docs.together.ai/docs/inference/openai-compatibility.md) | `TOGETHER_API_KEY` |
+| Cloudflare Cue Worker · sections only | `OPEN_AMBILIGHT_CUE_WORKER_URL` in the launcher environment |
+
+### Use a Classic cue worker for section looks
+
+If you already run the Classic Cloudflare Worker, set `OPEN_AMBILIGHT_CUE_WORKER_URL` to its private HTTPS base URL in the launcher environment before starting Studio. Leave off `/api/cue`, credentials and query parameters. The option appears only when configured. Studio never reads Classic’s browser settings or Vite environment to find this endpoint. Keep its address private.
+
+1. In **AI connections**, allow cloud providers in this tab and choose **Cloudflare Cue Worker**. Refresh checks `/health` and suggests the Classic default `@cf/meta/llama-3.1-8b-instruct-fast`. The worker has no model catalog. You can enter a supported `@cf/vendor/model` ID.
+2. Select **Use models**. For files, choose **Model scope → Sections only** in Director. Individual cue scoring and editing need a separate fallback. If you select one, those requests go directly to that provider and it can receive the full context described below. A failed worker request can also trigger the fallback.
+3. Write a brief and choose **Generate show**. The launcher sends `/api/cue` a synthetic sketch title, style, rounded BPM, up to 800 characters of the brief, model and generation settings. It excludes the track title, artist, audio, analysis rows and fixture list. Leave private details out of the brief. The worker may cache it. Selecting a new variation changes the sketch ID.
+
+The worker supplies palette and movement ideas. Studio maps verses to grooves and a second drop to the finale, fills missing sections from related cues, varies repeated colors, and fits roles and timing locally. The score summary counts worker sections, inferred looks and adapted palettes. Review all eight looks before playback. Cue sheets with fewer than two usable sections are rejected. Worker text, strobe settings and equipment commands cannot drive output directly.
 
 ### Add a compatible service
 

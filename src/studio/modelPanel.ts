@@ -132,6 +132,8 @@ export function openModels(update: () => void) {
         browse.value = '';
       };
       if (models.length === 1 && !input.value) input.value = models[0];
+      if (provider.id === 'cue_worker')
+        return progress(i, 'Worker online · Classic default suggested. You can enter another @cf/ model ID.');
       progress(
         i,
         models.length
@@ -166,7 +168,10 @@ export function openModels(update: () => void) {
     q('fields' + i).inert = !allow;
     q('endpoint' + i).textContent = provider.base;
     q('endpoint' + i).title = provider.env;
-    secret.disabled = !allow;
+    const worker = provider.id === 'cue_worker';
+    secret.disabled = !allow || worker;
+    secret.parentElement!.hidden = worker;
+    q('scope' + i).hidden = !worker;
     secret.placeholder = reuse
       ? 'Keep current credentials'
       : provider.local
@@ -188,6 +193,7 @@ export function openModels(update: () => void) {
      <label>Provider<select id="mp-provider${i}" aria-label="${i ? 'Fallback' : 'Primary'} provider">${opts(i ? { '': 'None', ...map } : map, prior?.choices[i]?.provider ?? (i ? '' : 'lmstudio'))}</select></label>
      <div id="mp-fields${i}">
        <small id="mp-endpoint${i}"></small>
+       <p id="mp-scope${i}" class="mp-caption" hidden>For files, use <b>Model scope → Sections only</b>. The worker receives a synthetic title, tempo, style and up to 800 characters of your brief. Studio expands its cues into eight editable looks. Individual cues and editing need another provider, which may receive full context.</p>
        <label>API key<input id="mp-key${i}" type="password" autocomplete="new-password" maxlength="4096" spellcheck="false"></label>
        <label>Model ID<input id="mp-model${i}" type="text" autocomplete="off" spellcheck="false" maxlength="255" placeholder="Search or enter an ID" list="mp-list${i}"></label><datalist id="mp-list${i}"></datalist>
        <div class="mp-fetch"><select id="mp-browse${i}" aria-label="Browse ${i ? 'fallback' : 'primary'} models" hidden></select><button class="box" title="Refresh models" id="mp-refresh${i}">${icon('Repeat2', 14)}Refresh</button></div>
