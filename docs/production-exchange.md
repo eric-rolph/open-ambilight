@@ -92,7 +92,7 @@ In **Edit recorded take**, adjust event times in seconds, playback slots, action
 | `production.json` | Authoritative versioned package. Studio reads this entry alone when opening the ZIP |
 | `show.json` | Native Studio recovery copy when the expanded show fits in 32 MiB |
 | `modules/*.json` | Independently importable rig, cues, playbacks, library, effects, set and power |
-| `lighting/rig.mvr`, `lighting/patch.csv` | Lighting plot, patch and fixture schedule. Other desks may need their own fixture library mappings. The rig JSON preserves Studio channel roles and stationary options |
+| `lighting/rig.mvr`, `lighting/patch.csv` | [Portable plot](file-exchange.md), patch and fixture schedule. Check README.txt for fallback to a fixture-only plot or an omitted file. The rig JSON preserves Studio channel roles and stationary options |
 | `lighting/cues.csv` | Stage manager's run sheet with fixture numbers matching the patch |
 | `lighting/cue-parts.csv` | Named parts, fixture numbers, attributes and stored and effective timing for cues and playback steps, when present |
 | `lighting/marks.csv` | Main cue marks by fixture, with source, timing, margin, status and conflict details, when present |
@@ -166,7 +166,7 @@ Run `python scripts/smoke_mvr_import.py http://127.0.0.1:5284 --breaks` against 
 
 This workflow requires a complete address set, valid UUIDs and supported embedded GDTF profiles. Archives must have flat filenames, at most 8,192 files and at most 128 MiB compressed, 192 MiB expanded and 32 MiB of scene XML. Moving fixtures with attached child objects requires the original authoring application.
 
-**Export MVR** creates a fresh fixture list with world-space mount axes and Studio metadata. Use it for a new plot or a changed fixture set. This export omits the source hierarchy, meshes, vendor GDTF files and mode links. Studio may enlarge the venue or shift the floor to retain distances.
+**Export MVR** builds a new plot with world-space mount axes, Studio metadata, linked [GDTF planning profiles](mvr-interoperability.md) and individual GLB set meshes. Use **File exchange** to inspect reserved slots, save a profile or omit scenery. Each patch row must fit a single universe. The original hierarchy, vendor profiles, materials and programming stay in their source files. Studio may enlarge the venue or shift the floor to retain distances.
 
 ### Check a handoff
 

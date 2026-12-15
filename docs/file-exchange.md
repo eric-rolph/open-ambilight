@@ -1,0 +1,44 @@
+# File exchange
+
+[Open the 400-fixture Nightfall rehearsal](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=exchange&at=42) or select **Show file → File exchange**. Stop playback and work offline. Save a **Production ZIP** first. Keep the original project and media together.
+
+Choose **Open file** or drop one file on the panel. For matching files, **Studio** shows current values and **File** shows incoming values. **Apply to Studio** takes values from the file. **Save … to copy** goes in the other direction. It writes the current Studio values into a new copy of the selected file. Check the direction before applying. To send back edits later, reopen the same source file. Review and save the copy before applying incoming values that could replace your edits.
+
+The file readers work locally. Treat copies as private. They can contain unrelated show data, device settings, links and scripts retained from the original. Check every copy in an offline instance of the receiving program. Keep output disconnected.
+
+## Choose a file for the job
+
+| Job | Open in Studio | Save from Studio | Scope |
+| --- | --- | --- | --- |
+| [Studio production](production-exchange.md) | Production ZIP, Studio JSON, saved modules | Production ZIP, show and module JSON | Editable Studio programming, rig and scenic data. Keep media separately. Use a ZIP for recovery. |
+| [Touring plot](mvr-interoperability.md) | MVR rig, scene or matching XYZ | New MVR with planning profiles and optional GLBs, or a revision of an original MVR | Use **Update original** for vendor resources, relationships and hierarchy. A new plot writes one unit per patch row. Cue programming stays with the console or in the Studio master. |
+| [Fixture profiles](production-exchange.md#fixture-checks) | Supported GDTF modes, OFL JSON and ZIP, Studio profiles | GDTF planning profile per distinct patch mode, Studio profile JSON | Each generated profile reserves slots for unknown functions. Its model and optics are incomplete. |
+| [ETC Eos patch](desk-exchange.md) | Eos CSV inventory and matching addresses | Address changes in an Eos CSV copy | Confirm channel identity and mode. An address without an end assumes the Studio width. |
+| [ETC Augment3d](augment-exchange.md) | Supported flat scenes in A3D or ESF3D | World XYZ edits in a matching archive copy | Experimental. Opening a reference replaces the show with disabled position markers and temporary addresses. No Eos console programming or fixture modes. |
+| [QLC+](qlc-exchange.md) | QXW inventory and matching patch | QXW copy, or new generic dimmer workspace | Uses unique names and exact widths. Existing functions stay in the file. |
+| [Ground plan](svg-plot.md) | An edited Studio SVG | Layered SVG | Move fixture groups in X and depth. Keep all markers and the original stage frame. |
+| Scenery | Supported GLB, embedded glTF, OBJ and ASCII DXF | GLB, OBJ and DXF | Set geometry in metres. Check scale and axes. Keep parametric CAD and materials in the authoring project. |
+| [Ableton Live](ableton-exchange.md) | ALS arrangement locators | Update or add locators in a set copy | Constant tempo, aligned song start, unique names or numbered cues. |
+| [xLights](xlights-exchange.md) | XSQ timing track | Append one timing track to a sequence copy | Cue starts must fit the sequence grid. Effects remain in xLights. |
+| [Wall Studio](wall-interchange.md) | Wall score, OTIO or CMX 3600 EDL in [Wall Studio](https://eric-rolph.github.io/open-ambilight/walls.html?panel=direct) | Wall score, OTIO and CMX 3600 at six rates | One continuous track of cuts. Relink sources. Keep the native score for procedural looks. |
+| [Simulated effects](production-exchange.md) | Studio FX OTIO via Production exchange | FX OTIO, marker MIDI, CSV, WebVTT | Keep Studio metadata for returning edits. This OTIO timeline is separate from the video wall. |
+
+## Prepare a touring plot
+
+1. In [Vectorworks Spotlight](https://app-help.vectorworks.net/2027/eng/VW2027_Guide/Export/Exporting_MVR_files.htm) or [grandMA3](https://help.malighting.com/grandMA3/2.4/HTML/patch_mvr.html), export MVR. Include fixture definitions, modes and embedded models where available. For an ETC destination, check the [Augment3d fixture workflow](https://www.etcconnect.com/webdocs/Controls/EosFamilyOnlineHelp/en/Content/19_Augment3d/03_Fixtures_in_Augment3d/Importing_Fixtures_for_Augment3d.htm).
+2. Review fixture counts, UUIDs, modes, axes, floor height, breaks, overlaps and missing assets. Use **Update XYZ** to keep existing programming when a revised plot moves known fixtures. Choose **Scenery only** if the patch cannot be reconciled.
+3. For an original design, use **Save MVR**. One generated mode covers each distinct mapping. All addresses of a unit must fit one universe. For a supplied plot, **Update original** keeps vendor resources and writes supported fixture edits back to a copy. New scenery and Studio programming need their own handoff.
+4. Import the copy offline and verify the patch and scenery against the master. Verify channel functions independently. A matching footprint establishes only the number of occupied slots. Keep specialist effects simulated and separate from fixture output.
+
+Native grandMA show backups, Vectorworks VWX drawings, full Eos programming, Capture projects, Resolume compositions, TouchDesigner networks and Max patches cannot be reconstructed in Studio. Use the available exchange files or [Signals](signals.md) for interactive control. Other private show archives require an export from their original software. See the [format specifications](https://github.com/mvrdevelopment/spec) and [application comparison](console-study.md).
+
+## What the rehearsal checked
+
+Nightfall is a Red Rocks–style example. Its inventory and placement are illustrative. The extended and compact rigs each have 400 fixtures, 9,600 pixels, seven profiles and 21 scenic pieces. Extended uses 40,440 slots across 101 universes. **8,208 slots are reserved** in the extended planning profiles. Compact uses 37,344 slots across 93 universes.
+
+- Independent MVR and GDTF readers checked identities, addresses and footprints. A second writer removed private data and moved one fixture 250 mm in each variant. All 400 fixtures matched and only the expected position changed. The [vendor sample log](mvr-interoperability.md) covers a further 164 fixture entries across six fixture plots.
+- Chrome reopened the exported MVR, GDTF and production ZIP. A 400-position SVG edit was applied and undone. A recovery test compared every serialized Studio show field. It excludes media and operator settings.
+- The linked format guides record separate fixture, scene, timing and cut-list tests. The Eos 400-channel worksheet and large QLC+ workspace are generated tests. Vendor samples are kept out of the repository.
+- This evidence covers files and software previews. Native application reloads for these exports, third-party playback, rigging suitability and physical equipment still need qualification.
+
+Run `npm test` and `npm run build`. For the independent MVR test install the optional Python dependencies in the [plot guide](mvr-interoperability.md) and run `python scripts/check_portable_mvr.py`. With Python Playwright and Google Chrome, run `python scripts/smoke_file_exchange.py http://127.0.0.1:5284/` against a local preview on that port. The browser test uses only generated data.

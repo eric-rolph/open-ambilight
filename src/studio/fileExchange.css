@@ -280,6 +280,8 @@ dialog.file-exchange {
       min-width: 0;
       width: auto;
       padding: 2px 4px;
+      white-space: normal;
+      border: none;
     }
     & #fe-profiles td:nth-child(2) {
       grid-row: 1;
