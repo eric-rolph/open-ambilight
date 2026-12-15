@@ -3,6 +3,7 @@ import { clamp, type Show, type Fixture } from '../model';
 import { isLamp, axes, lens } from '../heads';
 import { beamEnvelope, frameGate, writeFramePlanes } from '../optics';
 import { buildScenery } from './scenery';
+import { Spectators } from './spectators';
 import { FxRenderer } from './fx';
 import { hazeRange } from './haze';
 import { SheetPlan, Sheets } from './sheets';
@@ -111,6 +112,7 @@ export type SurfaceDraw = (gl: GL, camera: Camera, width: number, height: number
 export class Renderer {
   private quality = new AdaptiveQuality();
   private venue: Pass;
+  private audience?: Spectators;
   private fixtures: Pass;
   private beams: BeamBatch[];
   private flares: Pass;
@@ -177,9 +179,9 @@ export class Renderer {
     this.dirty = true;
     this.quality.reset();
   }
-  private build(show: Show) {
+  private build(show: Show, bowl: boolean) {
     const gl = this.gl;
-    const { vertices, indices } = buildScenery(show);
+    const { vertices, indices } = buildScenery(show,bowl);
     gl.bindVertexArray(this.mesh);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.points);
     gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
@@ -301,9 +303,10 @@ export class Renderer {
       this.details = `WebGL 2 · ${t.label} · ${w}×${h} · rays ${lw}×${lh} · ${this.surfaces.scale === 1 ? 'HDR' : 'LDR'}`;
     }
     const targets = this.surfaces!;
-    const key = [v.width, v.height, v.depth, v.backdrop, show.scenic].join('/');
+    const bowl = v.backdrop === 'rock' && !!pose.house;
+    const key = [v.width, v.height, v.depth, v.backdrop, show.scenic, bowl].join('/');
     if (this.dirty || this.sceneryKey !== key || this.scenerySet !== show.set) {
-      this.build(show);
+      this.build(show,bowl);
       this.sceneryKey = key;
       this.scenerySet = show.set;
     }
@@ -372,6 +375,10 @@ export class Renderer {
     world.texture('uNoise', 6, this.noise);
     gl.bindVertexArray(this.mesh);
     gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_INT, 0);
+    if (bowl && pose.house?.crowd && pose.house.crowd !== 'empty') {
+      this.audience ??= new Spectators(gl);
+      this.audience.render(c,v,w,h,this.noise,pose.house.crowd === 'standing');
+    }
     this.fixtures.use().camera(c, v, w, h);
     this.emitters.draw(show, frame, this.fixtures.program, black);
     if (!black && surface) surface(gl, c, w, h);
@@ -485,6 +492,7 @@ export class Renderer {
   destroy() {
     const gl = this.gl;
     this.emitters.destroy();
+    this.audience?.destroy();
     this.fx?.destroy();
     this.sheets?.destroy();
     this.surfaces?.destroy();

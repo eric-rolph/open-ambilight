@@ -1,5 +1,6 @@
 import type { Show } from '../model';
 import { rockFace } from '../sandstone';
+import { bowlPoint, bowlSegments } from '../redBowl';
 import { origin, triangles } from '../scenic';
 
 type V = [number, number, number];
@@ -732,18 +733,266 @@ function crowd(mesh: Mesh, w: number, h: number, d: number) {
   }
 }
 
-export function buildScenery(show: Show): { vertices: Float32Array; indices: Uint32Array } {
+// A separate house mesh keeps the studio's fixed front camera clear. All
+// distances here are visual estimates. The bench, map and camera share the
+// same curved centre lines, including the break at the mix position.
+function audienceBowl(mesh: Mesh, w: number, h: number) {
+  const seat = (row: number, u: number): V => {
+    const { x, rise, z } = bowlPoint(row, u);
+    return [w / 2 + x, h - rise, z];
+  };
+  const concrete = rgb(0x827c7b),
+    step = rgb(0x514448),
+    plank = rgb(0x9d7254);
+  const amber = rgb(0xefaa67),
+    foundation = rgb(0x332831);
+  const rand = random(76617);
+  const rise = bowlPoint(2, 0.5).rise - bowlPoint(1, 0.5).rise;
+  // A continuous dark foundation closes hairline seams between the stepped
+  // tiers and the wider stairs. It stays below all the occupied levels.
+  const base = (row: number, u: number) => add(seat(row, u), [0, 1.4, 0]);
+  for (let row = 1; row < 70; row++) {
+    // The ends of these curved rows can sit more than five metres closer
+    // to the stage than the middle. A flat chord would cut through benches.
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8,
+        b = (i + 1) / 8;
+      mesh.face(base(row, a), base(row, b), base(row + 1, b), base(row + 1, a), foundation, Surface.Booth);
+    }
+    for (const side of [0, 1]) {
+      const a = base(row, side),
+        b = base(row + 1, side);
+      const out: V = [side ? 18 : -18, 1.8, 0];
+      mesh.face(a, b, add(b, out), add(a, out), mul(concrete, 0.66), Surface.Rock);
+    }
+  }
+  mesh.box([w / 2, seat(1, 0.5)[1] + 0.12, -3.8], [Math.max(58, w * 1.4), 0.18, 8], step);
+  for (let row = 1; row <= 70; row++) {
+    const stone = mul(concrete, 0.92 + 0.08 * rand());
+    for (const [start, end] of bowlSegments(row)) {
+      const n = Math.ceil((end - start) * 18);
+      for (let i = 0; i < n; i++) {
+        const left = lerp(start, end, i / n),
+          right = lerp(start, end, (i + 1) / n);
+        const a = seat(row, left),
+          b = seat(row, right);
+        const strip = (y: number, z: number, y2: number, z2: number, color: V) =>
+          mesh.face(
+            add(a, [0, y, z]),
+            add(b, [0, y, z]),
+            add(b, [0, y2, z2]),
+            add(a, [0, y2, z2]),
+            color,
+            Surface.Booth,
+          );
+        // Tread, riser and continuous wooden bench. No central aisle.
+        strip(0, 0.67, 0, -0.74, stone);
+        strip(0, 0.67, rise + 0.18, 0.67, step);
+        if (row !== 1 && row !== 70) {
+          const seatTint = mul(plank, 0.84 + 0.16 * rand());
+          strip(-0.43, 0.18, -0.43, -0.14, seatTint);
+          strip(-0.43, -0.14, -0.43, -0.21, mul(seatTint, 1.26));
+          strip(-0.43, -0.21, -0.43, -0.24, mul(seatTint, 0.48));
+          strip(-0.43, 0.18, -0.34, 0.18, mul(seatTint, 0.64));
+          strip(-0.43, -0.24, -0.34, -0.24, mul(seatTint, 0.54));
+          strip(-0.34, -0.03, 0, -0.03, dark);
+        }
+      }
+    }
+  }
+  for (const side of [0, 1]) {
+    const sign = side ? 1 : -1;
+    const aisle = (row: number, offset: number) => add(seat(row, side), [sign * offset, 0, 0]);
+    for (let row = 1; row < 70; row++) {
+      const a = aisle(row, -0.08),
+        b = aisle(row, 5.4);
+      const c = aisle(row + 1, -0.08),
+        d = aisle(row + 1, 5.4);
+      for (let k = 0; k < 3; k++) {
+        const p = mix(a, c, k / 3),
+          q = mix(b, d, k / 3);
+        const r = mix(a, c, (k + 1) / 3),
+          s = mix(b, d, (k + 1) / 3);
+        const x: V = [r[0], p[1], r[2]],
+          y: V = [s[0], q[1], s[2]];
+        mesh.face(p, q, y, x, concrete, Surface.Booth);
+        mesh.face(x, y, s, r, step, Surface.Booth);
+      }
+      const foot = aisle(row, 5.1),
+        leg = add(foot, [0, -0.93, 0]);
+      const next = add(aisle(row + 1, 5.1), [0, -0.93, 0]);
+      mesh.rod(leg, next, 0.049, edge, Surface.Hardware, 4);
+      if (row % 2 === 1) {
+        mesh.rod(foot, leg, 0.061, steel, Surface.Hardware, 4);
+        mesh.box(add(foot, [0, -0.19, 0]), [0.13, 0.12, 0.26], amber, Surface.Screen);
+      }
+    }
+  }
+  // Low desks and small tilted displays keep the neighbouring seat views
+  // open. The rehearsal model intentionally leaves out operators and cases.
+  for (const row of [8.8, 11.5, 14.5]) {
+    const p = seat(row, 0.5);
+    mesh.box(add(p, [0, 0.52, 0]), [6.72, 1.04, 3.72], dark);
+    mesh.box(add(p, [0, -0.62, 0.37]), [5.72, 0.2, 1.2], steel);
+    for (const side of [-1, 1]) mesh.box(add(p, [1.59 * side, -0.32, 0.4]), [1.9, 0.62, 0.94], dark);
+    for (let i = -2; i <= 2; i++) {
+      const display = add(p, [i * 1.08, -0.82, 0.68]);
+      mesh.box(display, [0.76, 0.4, 0.12], dark, Surface.Hardware, -0.28);
+      mesh.box(add(display, [0, -0.02, -0.068]), [0.69, 0.34, 0.012], rgb(0x538eae), Surface.Screen, -0.28);
+    }
+  }
+  // Upper concourse, curved retaining wall and overlook.
+  const top = seat(70, 0.5);
+  const span = Math.max(Math.abs(seat(69, 1)[0] - w / 2), Math.abs(seat(69, 0)[0] - w / 2)) + 5;
+  const terrace = (u: number): V => add(top, [u * span, 0, -10 + 6 * u * u]);
+  mesh.box(add(top, [0, 1.5, -3.3]), [2 * span, 2.85, 8.2], step);
+  for (let k = 0; k < 22; k++) {
+    const a = terrace(k / 11 - 1),
+      b = terrace((k + 1) / 11 - 1);
+    mesh.face(a, b, add(b, [0, 0, 6]), add(a, [0, 0, 6]), concrete, Surface.Booth);
+    mesh.face(a, b, add(b, [0, 11, 0]), add(a, [0, 11, 0]), step, Surface.Rock);
+    mesh.face(a, b, add(b, [0, -1.05, 0]), add(a, [0, -1.05, 0]), step, Surface.Rock);
+    mesh.rod(add(a, [0, -1.08, 0]), add(b, [0, -1.08, 0]), 0.085, edge);
+    if (k % 2) mesh.box(add(a, [0, -1.12, 0]), [0.22, 0.11, 0.22], amber, Surface.Screen);
+  }
+}
+
+// Carry the terrace into a continuous hillside so a camera above the house
+// sees terrain between the seating, cliff faces and upper concourse.
+function hillside(mesh: Mesh, w: number, h: number) {
+  const shale = rgb(0x48333a),
+    soil = rgb(0x79503d);
+  const at = (x: number, z: number): V => {
+    const slope = Math.max(0, Math.min(95, z - 5)) * 0.354;
+    const flank = clamp((Math.abs(x) - 30) / 44);
+    const rise =
+      slope -
+      5.9 +
+      3.2 * noise(x / 14, z / 17) +
+      flank * (6 + 13 * noise(x / 21, z / 26)) -
+      Math.max(0, z - 110) * 0.18;
+    return [w / 2 + x, h - rise, -z];
+  };
+  for (let x = -144; x < 144; x += 8) {
+    for (let z = -120; z < 168; z += 8) {
+      const stone = mix(shale, soil, noise(x * 0.05, z * 0.075));
+      mesh.face(at(x, z), at(x + 8, z), at(x + 8, z + 8), at(x, z + 8), stone, Surface.Rock);
+    }
+  }
+}
+
+// The two tilted sandstone walls have distinct silhouettes. An oblique
+// bedding coordinate cuts continuous strata through a softer rolling mass.
+function monoliths(mesh: Mesh, w: number, h: number) {
+  hillside(mesh, w, h);
+  const rand = random(16949);
+  const ochre = rgb(0xc07250),
+    rust = rgb(0x763129);
+  for (const side of [-1, 1]) {
+    const phase = side * 83;
+    const crest = (z: number) => {
+      const hump = (at: number, width: number) => Math.exp(-(((z - at) / width) ** 2));
+      const profile =
+        side < 0
+          ? 9 + 31 * hump(27, 31) + 30 * hump(69, 24) + 8 * hump(94, 14)
+          : 7 + 19 * hump(8, 23) + 32 * hump(49, 29) + 13 * hump(86, 22);
+      return profile * (0.7 + 0.48 * noise(z * 0.055, phase)) + 3.6 * noise(z * 0.22, phase + 14);
+    };
+    const bands = [
+      0, 0.045, 0.119, 0.17, 0.23, 0.35, 0.375, 0.46, 0.55, 0.63, 0.68, 0.77, 0.82, 0.91, 0.956, 1,
+    ];
+    let prev: V[] = [];
+    for (let i = 0; i <= 98; i++) {
+      const dist = -26 + (i + rand() * 0.43) * 1.47;
+      const width = Math.max(w / 2 + 3, 29 + 0.25 * dist - Math.max(0, dist - 69) * 0.34);
+      const height = crest(dist);
+      const foot = h + 7.3 - Math.max(0, Math.min(96, dist - 5)) * 0.335;
+      const tilt = side < 0 ? 0.27 : 0.19;
+      const points: V[] = [];
+      const colors: V[] = [];
+      for (const t of bands) {
+        const y = height * t;
+        const vein = dist + phase - tilt * y;
+        const fault = noise(0.23 * vein, 0.04 * y);
+        const shelf = noise(0.07 * vein, 0.5 * y);
+        const strata = noise(0.7 * vein, 0.105 * y);
+        const mass = 6.2 * noise(0.064 * dist + phase, t * 2.1) + 3.6 * fault + 1.6 * shelf + 0.86 * strata;
+        const lip = t < 0.92 ? 0 : (t - 0.92) * 24;
+        points.push([
+          w / 2 + side * (width + tilt * y + mass + lip),
+          foot - y - t * 0.8 * strata,
+          -dist - 0.1 * y + 0.55 * shelf,
+        ]);
+        const sun = 0.49 + 0.49 * clamp(t * 1.9) + 0.13 * strata;
+        colors.push(mul(mix(rust, ochre, 0.21 * strata + 0.41 * fault + 0.38 * shelf), sun));
+      }
+      // Weathered cap and a distant shoulder behind the near face.
+      const top = points.at(-1)!;
+      points.push(
+        add(top, [side * (4 + 3 * rand()), 1 + rand(), -1]),
+        add(top, [side * 27, height * 0.74, 2]),
+      );
+      colors.push(ochre, rust);
+      if (prev.length) {
+        for (let j = 1; j < points.length; j++) {
+          mesh.facet(prev[j - 1], points[j - 1], prev[j], colors[j - 1]);
+          mesh.facet(points[j - 1], points[j], prev[j], mix(colors[j - 1], colors[j], 0.42));
+        }
+      }
+      prev = points;
+    }
+  }
+}
+
+// A faceted, upswept lip over the open end of the stage, with the back
+// above the working envelope so existing rigs keep their highest positions.
+function stageRoof(mesh: Mesh, w: number, h: number, d: number) {
+  const canopy = (s: number, t: number): V => [
+    w * (0.5 + s * lerp(0.565, 0.51, t)),
+    h - lerp(Math.max(h + 5.4, 21.3) - 1.5 * s * s, h + 0.94, t),
+    d * lerp(0.092 * s * s - 0.058, 1.02, t),
+  ];
+  const copper = rgb(0x926759),
+    trim = rgb(0x936f5a);
+  for (let i = 0; i < 14; i++) {
+    const s = i / 7 - 1;
+    const a = canopy(s, 0),
+      b = canopy(s + 1 / 7, 0);
+    const c = canopy(s + 1 / 7, 1),
+      e = canopy(s, 1);
+    mesh.face(a, b, c, e, mul(steel, i % 2 ? 1.16 : 1.03), Surface.Booth);
+    mesh.face(a, b, add(b, [0, 0.56, 0]), add(a, [0, 0.56, 0]), copper, Surface.Hardware);
+    mesh.rod(add(a, [0, 0.58, 0]), add(b, [0, 0.58, 0]), 0.06, trim);
+    mesh.rod(a, e, 0.14, edge, Surface.Hardware, 5);
+  }
+  for (const s of [-1, 1]) {
+    for (const t of [0.13, 0.9]) {
+      const p = canopy(s, t);
+      const base: V = [p[0], h + 1, p[2]];
+      mesh.rod(p, base, 0.34, trim, Surface.Hardware, 8, 0.53);
+      mesh.rod(mix(p, base, 0.19), canopy(s, t === 0.13 ? 0.29 : 0.7), 0.17, edge);
+    }
+  }
+}
+
+export function buildScenery(show: Show, bowl = false): { vertices: Float32Array; indices: Uint32Array } {
   const mesh = new Mesh();
   const { width: w, height: h, depth: d, backdrop } = show.venue;
   const scenic = show.scenic && backdrop !== 'black';
+  const house = bowl && backdrop === 'rock';
   deck(mesh, w, h, d, scenic);
   if (backdrop === 'rock') canyon(mesh, w, h, d);
   else if (scenic) drape(mesh, w, h, d);
-  if (scenic) {
+  if (house) {
+    audienceBowl(mesh, w, h);
+    monoliths(mesh, w, h);
+    stageRoof(mesh, w, h, d);
+  }
+  if (scenic && !show.set?.some((p) => p.id.startsWith('venue-'))) {
     rig(mesh, show, w, h, d);
     booth(mesh, w, h, d);
-    crowd(mesh, w, h, d);
   }
+  if (scenic && !house) crowd(mesh, w, h, d);
   // User geometry remains visible on the bare deck. Convert elevation to
   // the camera's downward Y and flip winding with the reflected axis.
   if (show.set?.length) {

@@ -1,5 +1,6 @@
 import { Viewport } from './gpu/viewport';
 import { cameraFor } from './gpu/camera';
+import type { HouseView } from './redBowl';
 import { computeFixtureLedCoords } from '../engine/stageDesigner';
 import { clamp, type Fixture, type Show } from './model';
 import type { Frame } from './engine';
@@ -233,6 +234,7 @@ export class Stage {
   yaw = 0;
   elevation = 7;
   zoom = 1;
+  house?: HouseView;
   fog = true;
   plan = false;
   get viewportSize() {
@@ -263,6 +265,7 @@ export class Stage {
     });
   }
   reset() {
+    this.house = undefined;
     this.yaw = 0;
     this.elevation = 7;
     this.zoom = 1;
@@ -332,7 +335,7 @@ export class Stage {
     ) {
       this.probe = undefined;
       const v = show.venue;
-      const key = [w, h, this.zoom, this.yaw, this.elevation, v.width, v.height, v.depth, selected].join('/');
+      const key = [w, h, this.zoom, this.yaw, this.elevation, JSON.stringify(this.house), v.width, v.height, v.depth, selected].join('/');
       if (this.hitKey !== key) {
         const { project } = cameraFor(v, this, w, h);
         this.hits = [];
@@ -372,7 +375,8 @@ export class Stage {
     const distance = Math.max(W, H, D) * 1.72;
     const rot = this.yaw * rad,
       pitch = this.elevation * rad;
-    const P = (x: number, y: number, z: number): Pt => {
+    const house = this.house && show.venue.backdrop === 'rock' ? this.house : undefined;
+    const P = house ? cameraFor(show.venue,this,w,h).project : (x: number, y: number, z: number): Pt => {
       const X = (x - 0.5) * W,
         Y = (y - 0.54) * H,
         Z = (z - 0.5) * D;
@@ -393,7 +397,7 @@ export class Stage {
     }
     const rock = show.venue.backdrop === 'rock';
     const wall = backdropPath(P, rock);
-    const camera = [w, h, ratio, this.zoom, this.elevation, this.yaw, W, H, D].join('/');
+    const camera = [w, h, ratio, this.zoom, this.elevation, this.yaw, JSON.stringify(house), W, H, D].join('/');
     if (rock) {
       if (this.backdrop?.camera !== camera) {
         this.backdrop = {
@@ -493,7 +497,7 @@ export class Stage {
       }
     }
     lightRig(g, P, show.venue, lamps, U, this.fog, darkness, deckPath, wall);
-    if (scenic) {
+    if (scenic && !house && !show.set?.some(p => p.id.startsWith('venue-'))) {
       this.booth(P, U, frame, fixtures);
       if (this.spectators?.camera !== camera) {
         this.spectators = {
