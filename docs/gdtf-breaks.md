@@ -1,5 +1,11 @@
 # Patch independent GDTF breaks
 
+### Check channel dependencies
+
+Studio checks [GDTF relations](https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md#relation) before activating an imported map. The supported virtual dimmer case has one linear virtual intensity multiplied into each of the three physical RGB channels on one geometry. Studio already scales those colors by intensity. It checks all three links so the intensity is applied once. An incomplete group, an unsupported link to a mapped channel or an unresolved mode dependency requires review. Declarations on inactive slots are useful for inspection. This check does not evaluate arbitrary graphs or reconstruct every manufacturer mode.
+
+### Independent addresses
+
 A DMX break groups a fixture’s channels under a separate patch address. A fixture with two independent panels could have one break for each panel. The [GDTF specification](https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md) places the break on each DMX channel. An omitted break defaults to 1. A geometry reference can also supply a break using the special value `Overwrite`. That extra indirection requires its own mapping.
 
 ## Try a standalone import

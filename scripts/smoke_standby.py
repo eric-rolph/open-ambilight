@@ -20,10 +20,10 @@ PLAN = {"version": 2, "routes": [
 
 
 class Capture(bridge.StudioDmx):
-    def __init__(self):
+    def __init__(self, plan=PLAN):
         with patch.object(bridge, "_dmx_socket") as fake:
             fake.return_value.sendto.side_effect = self.capture
-            routes = bridge.StudioRoutes(PLAN)
+            routes = bridge.StudioRoutes(plan)
             assert fake.call_count == 1
         super().__init__(bridge.ArtNetBridge(), bridge.SacnBridge(), routes=routes)
         self.disconnect = threading.Event()

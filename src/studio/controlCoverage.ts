@@ -10,14 +10,14 @@ export const patchCaution = 'Keep specialist effects off lighting destinations. 
 // These describe product paths, never runtime detection, arming or approval.
 export const protocols = [
   ['Art-Net 4', 'In / out', 'ArtDmx unicast, mirrors, two-source HTP preview and directed ArtSync. ArtPoll and ArtRdm inventory run on the local PC.'],
-  ['sACN · E1.31', 'In / out', 'IPv4 unicast, multicast, universe discovery, priority and sync. Preview merges by universe or per-address priority and HTP. Timecode standby with manual takeover. No per-address priority output or automatic failover.'],
+  ['sACN · E1.31', 'In / out', 'IPv4 unicast, multicast, universe discovery, priority and sync. Preview merges by universe or per-address priority and HTP. Manual standby or opt-in paired ArtTimeCode takeover with a shared output authority. No per-address priority output or automatic gateway failover.'],
   ['DMX512', 'In / out', 'Network gateways or one ENTTEC DMX USB Pro 70304. Choose input or output on a dedicated USB adapter. No multi-port USB driver.'],
   ['RDM / RDMnet', 'Read only', 'ArtTod, ArtRdm, broker discovery and RPT client, endpoint and responder lists. Optional GET snapshots include mode, firmware and sensors. No SET, serial RDM or continuous telemetry.'],
   ['MIDI / MSC', 'In / file', 'Notes and CC input. Addressed lighting GO, STOP and RESUME in preview. Export sequenced GO messages as a MIDI file. No macro execution.'],
   ['LTC / MTC / ArtTimeCode', 'Partial', 'LTC chase and WAV export, MTC locate and forward chase. Independent player receives ArtTimeCode. Clock tests run in memory. No venue clock guarantee.'],
   ['OSC / PosiStageNet', 'In / out', 'Local monitor with explicit OSC and PSN destinations, read-only OSCQuery and position preview. Followspot uses separate OSC paths. Incoming trackers cannot move fixtures.'],
-  ['External consoles', 'External', 'Read-only grandMA3 sequence comparison via Lua and OSC feedback for ETC Eos cues and page faders. No native MA-Net3 or Eos session, shared programmer, control ownership or console failover.'],
-  ['GDTF / OFL / MVR', 'Files', 'OFL modes and up to 32 independent GDTF breaks per MVR mount. Linked breaks and arbitrary geometry remain incomplete. No automatic equipment verification.'],
+  ['External consoles', 'External', 'Read-only grandMA3 Lua sequence comparison, executor and object feedback via OSC. Eos cues and faders, optional session and version queries. No native MA-Net3 or Eos session, shared programmer, control ownership or console failover.'],
+  ['GDTF / OFL / MVR', 'Files', 'OFL modes and up to 32 independent GDTF breaks per MVR mount. Virtual RGB dimmer checks and linked scenery placement edits. Complex dependencies and arbitrary geometry remain incomplete. No automatic equipment verification.'],
   ['Pixels and serial', 'Output', 'Strip paths include WLED, DDP via the bridge, Adalight and TPM2. Strip conversion loses individual moving-head parameters.'],
   ['ILDA / IDN', 'Partial', 'Exchange schematic ILDA artwork and inspect IDN-Hello identity. Laser and pyro review is simulation only. No IDN-RT stream, FB4 session, projector DAC or safety monitoring.'],
 ] as const;

@@ -6,6 +6,8 @@ Open [Control coverage](https://eric-rolph.github.io/open-ambilight/?show=nightf
 
 The project format accepts 8,192 fixtures, 250,000 pixels, 512 cues and 24 layers per cue. The addressed path caps occupied universes at 4,096 within protocol ranges. These are validation ceilings. They do not predict frame rate, network throughput, timecode stability or compatibility with any specific rig.
 
+For a returned rig, compare [scenery revisions](mvr-interoperability.md), check [console feedback](console-session.md) and review the [completed equipment worksheet](equipment-qualification.md). For synchronized sACN timeline playback, [paired chase](automatic-standby.md) can promote an aligned backup on loss of the primary. Both players depend on a single authority and bridge. The cross-host arrangement has only been rehearsed as separate processes on one Windows computer.
+
 Run [virtual rig rehearsal](music-and-rehearsal.md) to compare the player with a DMX receiver, exercise the bridge in memory and identify fixture modes that need more work.
 
 The [Nightfall touring rehearsal](nightfall-touring.md#repeat-the-software-checks) exercises the newer 101-universe patch. It includes a separate local UDP check for both lighting protocols. The 58-universe studies below use different configurations.

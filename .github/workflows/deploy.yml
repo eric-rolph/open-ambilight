@@ -47,18 +47,20 @@ jobs:
         run: npm test
 
       - name: Test player continuity
-        run: node --test scripts/test_player_host.mjs
+        run: node --test scripts/test_player_host.mjs scripts/test_player_pair.mjs
 
       - name: Rehearse protocol adapters and synchronized Nightfall cues offline
         run: |
-          for suite in console_input console_merge dmx_transport dmx_usb_pro studio_dmx studio_routes show_control rig_discovery idn_monitor strip_protocols gobo_slot_plan tracking_plan ai_tracking_check interaction_max touchdesigner_level video_plan signal_plan shared_gpu studio_assets; do
+          for suite in console_session console_input console_merge dmx_transport dmx_usb_pro studio_dmx studio_routes show_control rig_discovery idn_monitor strip_protocols gobo_slot_plan tracking_plan ai_tracking_check interaction_max touchdesigner_level video_plan signal_plan shared_gpu studio_assets; do
             python3 -m unittest discover -s tests -p "test_${suite}.py"
           done
           python3 scripts/smoke_standby.py
           python3 scripts/check_transport.py --output "$RUNNER_TEMP/nightfall-transport.json"
 
       - name: Build Web App
-        run: npm run build
+        run: |
+          npm run build
+          python3 scripts/smoke_player_pair.py
 
       - name: Package standalone Followspot
         run: python3 scripts/package_follow.py

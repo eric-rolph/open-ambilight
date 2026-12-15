@@ -20,7 +20,10 @@ In the source checkout, after installing dependencies, run the following command
 node scripts/buildPlayer.mjs
 node --test scripts/test_player_host.mjs scripts/test_player_pair.mjs
 python scripts/smoke_player_pair.py
+python scripts/smoke_player_pair.py --touring
 ~~~
+
+The normal run exercises 48 fixtures on 11 sparse universes. The touring option runs the 400-fixture Nightfall Red Rocks show on 101 universes. A Windows rehearsal reported the backup active 340 ms after killing the primary, with one unchanged bridge lease and 303 termination packets on final blackout. Stopping deliberately inhibited takeover. Killing the authority stopped both players and the bridge lease expired. This is a single local observation. Timing on separate hosts is unverified.
 
 The drill uses loopback ArtTimeCode, separate player and authority processes and a simulated bridge with an in-memory packet sink. It requires loopback addresses 127.0.0.2 and 127.0.0.3 on UDP 6454.
 
