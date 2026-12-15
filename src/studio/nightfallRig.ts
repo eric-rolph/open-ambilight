@@ -53,7 +53,17 @@ export function bankModes() {
 }
 const id = (n: number) => 'night-amphitheatre-' + n;
 export function isNightfallRig(s: Show) {
-  if (s.beatSha256 !== recordingHash || s.fixtures.length !== 400) return false;
+  if (s.fixtures.length !== 400) return false;
+  // A music change does not replace the physical rig. Still distinguish
+  // this recording's layout from the other generic 400-fixture studies.
+  if (
+    s.beatSha256 !== recordingHash &&
+    !s.fixtures.some(
+      (f) =>
+        f.id === id(1) && f.personality?.catalog && banks[0].modes.some((k) => k === f.personality?.catalog),
+    )
+  )
+    return false;
   const lookup = new Set(s.fixtures.map((f) => f.id));
   return s.fixtures.every((_, i) => lookup.has(id(i + 1)));
 }
@@ -74,7 +84,7 @@ export function currentModes(s: Show) {
 // A custom optical setting, alternate personality or edited port layout requires
 // the general Patch editor. Never silently overwrite an operator's slot choices.
 export function configureNightfall(s: Show, choices: RigModes) {
-  if (!isNightfallRig(s)) throw Error('Choose the 400-unit Nightfall recording.');
+  if (!isNightfallRig(s)) throw Error('Choose the 400-unit Nightfall rig.');
   const modes = bankModes(),
     result = new Map<string, Fixture>();
   let u = 1,
@@ -239,13 +249,14 @@ function demoWheels(show: Show, cues: Cue[]) {
 export function releaseSampleWheels(s: Show): Cue[] | undefined {
   if (!isNightfallRig(s) || s.cues.length !== 32 || !s.cues.some((q) => q.tracking)) return;
   const expected = festivalNightfall();
+  const scale = s.duration / expected.duration;
   demoWheels(s, expected.cues);
   if (
     s.cues.some((q, i) => {
       const ref = expected.cues[i];
       return (
         q.id !== ref.id ||
-        q.time !== ref.time ||
+        Math.abs(q.time - ref.time * scale) > 1e-8 ||
         q.name !== ref.name ||
         JSON.stringify(q.tracking) !== JSON.stringify(ref.tracking)
       );

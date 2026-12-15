@@ -10,7 +10,7 @@ Fresh Nightfall, the home demo and the Red Rocks seat study use the extended pat
 2. Select **Preview DMX aim** to show the motor targets used for ordinary lighting output. Audience sweeps belong to the design view. Changing this preview alone keeps manual addresses. It does not send any packets.
 3. Choose **Channel audit** to download every assigned slot, role, state and available source references. **Save show** exports the current draft without changing the open project. **Apply patch** updates the project and supports Undo.
 4. In **Patch → Equipment** check which units support a move. Try `cue 1 layer 1 lens focus 63%, iris 75%` in the Assistant. Review changes and edit lens focus in **Movement & optics**. Focus is normalized motor travel. Real focus distance, mounting orientation, beam shape and color need fixture-specific verification.
-5. When reusing the rig for a different song, **Remove demo wheel cues** clears the unedited sample moves. A modified or protected wheel score needs separate review. A transfer preserves equivalent stationary positions across modes, warns about missing moves and refuses an incompatible protected wheel move.
+5. When reusing the rig for a different song, Director leaves the original demo gobo moves out of the new draft. **Keep cues** or applying an edit replaces the score. Undo restores the previous score. **Remove demo wheel cues** in Touring modes clears the unedited sample moves explicitly. A modified or protected wheel score needs separate review. A transfer preserves equivalent stationary positions across modes, warns about missing moves and refuses an incompatible protected wheel move.
 
 ## What the patch contains
 

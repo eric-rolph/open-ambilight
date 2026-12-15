@@ -9,6 +9,7 @@ import { playerMap } from './playerMap';
 import { readStudy, withStudy, studyBrief } from './stemStudy';
 import { reference } from './audioIdentity';
 import { recordingHash, recordingMap } from './nightfallRecording';
+import { releaseSampleWheels } from './nightfallRig';
 import { Listener, moment } from './listen';
 import {
   activeRoles,
@@ -56,6 +57,7 @@ function timelineRows(live: Moment[], duration: number): Moment[] {
 }
 
 export class Director {
+  readonly freshWheels: boolean;
   direction = { ...initialDirection };
   brief = '';
   variation = 0;
@@ -304,6 +306,11 @@ export class Director {
     readonly invalidate: () => void,
     settings?: { direction: Direction; brief: string; automatic: boolean; variation: number },
   ) {
+    // Start an unrelated track without the demo's timed wheel moves. The saved
+    // score remains intact until the operator keeps a draft. An edit, even
+    // on one lane, disables the sample exception for the entire stack.
+    this.freshWheels = audio.recordingHash !== recordingHash && show.beatSha256 !== recordingHash &&
+      !!releaseSampleWheels(show);
     if (settings) {
       this.direction = { ...settings.direction };
       this.automatic = settings.automatic;
@@ -596,7 +603,7 @@ export class Director {
     const clock = map.hits?.length && this.audio.manualTempo ? { ...map, bpm: this.bpm } : map;
     const cues = stageMap(clock, concept, this.direction, this.available, this.show.fixtures);
     fitGenerated(cues, this.rig);
-    carryTracking(this.show.cues, cues);
+    if (!this.freshWheels) carryTracking(this.show.cues, cues);
     return cues;
   }
   rebuild() {
@@ -746,7 +753,7 @@ export class Director {
       return copy;
     });
     fitGenerated(cues,this.rig);
-    carryTracking(this.show.cues, cues);
+    if (!this.freshWheels) carryTracking(this.show.cues, cues);
     return { cues, duration };
   }
   update(a: AudioAnalysisFrame, now: number, t: number) {

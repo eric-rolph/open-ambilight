@@ -21,7 +21,9 @@ function stripe(look: Look) {
 }
 
 export function board(d: Director) {
-  const preview = directorPreviewReason(d.show.cues);
+  const preview = directorPreviewReason(d.show.cues) ?? (d.freshWheels
+    ? 'New music · This draft omits Nightfall’s demo gobo moves. Keep cues or apply an edit to replace the score. Undo restores it.'
+    : undefined);
   byId('left').innerHTML =
     `<div class="bar"><h2>${icon('Sparkles')}Show story</h2>${btn('aiInfo', 'CircleHelp', '', 'How the director works')}</div>
   <div class="song-input${isLauncher() ? ' local-input' : ''}">

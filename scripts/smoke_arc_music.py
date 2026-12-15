@@ -101,9 +101,18 @@ def check(site, song):
             return p.locator(f'[data-act="{action}"]:visible').first
 
         def saved():
-            return p.evaluate(
+            show = p.evaluate(
                 "JSON.parse(localStorage.getItem('open-ambilight-studio-6'))"
             )
+            # Autosave deduplicates the 400 fixture maps. Native exports inline
+            # each map. Compare every channel after resolving the local links.
+            profiles = show.pop("localProfiles", [])
+            for fixture in show["fixtures"]:
+                mode = fixture.get("personality", {})
+                if "localProfile" in mode:
+                    assert set(mode) == {"localProfile"} and 0 <= mode["localProfile"] < len(profiles)
+                    fixture["personality"] = profiles[mode["localProfile"]]
+            return show
 
         def load(control, title, raw, mime):
             with p.expect_file_chooser() as chosen:

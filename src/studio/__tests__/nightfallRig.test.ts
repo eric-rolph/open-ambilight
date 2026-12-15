@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { Director } from '../director';
+import { StudioAudio } from '../audio';
 import { EMPTY_AUDIO_ANALYSIS as audio } from '../../driver/audioReactive';
 import { festivalNightfall } from '../../walls/rig';
 import { demoTrack } from '../../walls/demo';
@@ -17,7 +19,7 @@ import {
 import { inventory, gaps, fitGenerated, equipmentBrief } from '../equipment';
 import { controlPatch, channelReport } from '../controlPatch';
 import { exportBundle, parseBundle, validateBundle, nativeShow } from '../bundleData';
-import { validateShow } from '../model';
+import { fitToTrack, validateShow } from '../model';
 import { serializeAutosave, serializeNative } from '../fixtureStorage';
 import { makeExecutor } from '../executorDesign';
 import { ShowEngine } from '../engine';
@@ -113,6 +115,35 @@ describe('Nightfall touring patch', () => {
     expect(configureNightfall(reduced, modePreset()).cues).toEqual(s.cues);
     s.fixtures[193].personality!.channels[0].role = 'off';
     expect(() => configureNightfall(s, modePreset())).toThrow(/edited mapping/);
+  });
+  it('only omits the unedited demo tracking from new music drafts, with the saved show untouched', () => {
+    vi.stubGlobal('location', { origin: 'https://example.github.io' });
+    const directors: Director[] = [];
+    const show = productionNightfall();
+    function draft() {
+      const d = new Director(new StudioAudio(), show, () => {});
+      directors.push(d);
+      return d;
+    }
+    try {
+      expect(draft().freshWheels).toBe(false);
+      delete show.beatSha256;
+      fitToTrack(show, 52.683);
+      const music = draft();
+      expect(music.freshWheels).toBe(true);
+      expect(music.snapshot.cues.some((c) => c.tracking)).toBe(false);
+      expect(show.cues.filter((c) => c.tracking)).toHaveLength(18);
+      const original = show.cues[1].time;
+      show.cues[1].time += 0.001;
+      expect(releaseSampleWheels(show)).toBeUndefined();
+      show.cues[1].time = original;
+      show.cues[0].tracking![show.fixtures[0].id].fixedGobo!.protected = true;
+      expect(draft().freshWheels).toBe(false);
+      expect(releaseSampleWheels(show)).toBeUndefined();
+    } finally {
+      directors.forEach((d) => d.dispose());
+      vi.unstubAllGlobals();
+    }
   });
   it('does not reset a manual address when editing only the score or the aim preview', () => {
     const s = productionNightfall();

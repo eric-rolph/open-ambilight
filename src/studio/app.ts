@@ -1415,9 +1415,6 @@ async function changeSource(source: StudioSource | 'nightfall', v?: File | strin
   if (reattached) {
     restoreSongGrid(s, audio);
   } else {
-    const released = !locked() && releaseSampleWheels(s);
-    if (released && confirm('Remove Nightfall’s demo wheel cues for the new music? Keeping the original wheel timings can prevent Show Director from replacing the score. Undo restores the previous cues.'))
-      s.cues = released;
     delete s.beatOffset;
     delete s.beatSha256;
     if (
@@ -2072,6 +2069,11 @@ function assistantStage(now: number, t: number) {
     frames = 0;
   }
 }
+function checkDirectorDraft(cues: Cue[], duration: number) {
+  // Recheck the current score at handoff. Never bypass a later operator edit.
+  if (director?.freshWheels && releaseSampleWheels(s)) return;
+  assertTrackingKept(s.cues, cues, s.duration, duration);
+}
 function editProduction(
   task:
     | 'rigModes'
@@ -2141,7 +2143,7 @@ function editProduction(
   const track = source?.track;
   const lock = source?.synced;
   const snapshot = source?.snapshot;
-  if (snapshot) assertTrackingKept(s.cues, snapshot.cues, s.duration, snapshot.duration);
+  if (snapshot) checkDirectorDraft(snapshot.cues, snapshot.duration);
   const frozen = !!source?.live && !source.synced;
   const base = snapshot
     ? validateShow({
@@ -2547,7 +2549,7 @@ function assist(guide = false) {
   const track = source?.track;
   const lock = source?.synced;
   const snapshot = source?.snapshot;
-  if (snapshot) assertTrackingKept(s.cues, snapshot.cues, s.duration, snapshot.duration);
+  if (snapshot) checkDirectorDraft(snapshot.cues, snapshot.duration);
   const show = snapshot
     ? validateShow({
         ...s,
@@ -2681,7 +2683,7 @@ function refine() {
   if (chase) throw Error('Stop timecode chase before auditioning edits.');
   if (director?.pending) throw Error('Wait for the current score to finish.');
   const snapshot = director?.snapshot;
-  if (snapshot) assertTrackingKept(s.cues, snapshot.cues, s.duration, snapshot.duration);
+  if (snapshot) checkDirectorDraft(snapshot.cues, snapshot.duration);
   const cues = snapshot?.cues ?? s.cues;
   if (!cues.length) throw Error('Wait for the first cue.');
   const index = director ? cueAt(cues, director.seconds) : current;
@@ -3765,7 +3767,7 @@ async function act(action: string) {
       notLive();
       if (director.pending) throw Error('Wait for the score to finish before keeping cues.');
       const { cues, duration } = director.snapshot;
-      assertTrackingKept(s.cues, cues, s.duration, duration);
+      checkDirectorDraft(cues, duration);
       const bpm = clamp(director.bpm, 40, 240);
       const next = validateShow({
         ...s,

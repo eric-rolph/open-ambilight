@@ -242,8 +242,18 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     p.evaluate("window.resumeTestRead()")
     expect(one("#concept")).to_contain_text("Two returns.wav")
     expect(one("#director-state .ready")).to_be_visible(timeout=30000)
+    expect(one("#director-preview")).to_contain_text("demo gobo moves")
+    def wheel_rows():
+        return p.evaluate("""JSON.parse(localStorage['open-ambilight-studio-6']).cues
+                             .filter(c=>c.tracking).length""")
+    assert wheel_rows() == 18
     act("aiTake")
     expect(one(".cues")).to_be_visible()
+    assert wheel_rows() == 0
+    act("undo")
+    assert wheel_rows() == 18
+    act("redo")
+    assert wheel_rows() == 0
     act("project")
     act("tour")
     t("listen").click()
