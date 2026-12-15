@@ -38,7 +38,9 @@ Named versions live in this browser’s IndexedDB. Each one remembers the origin
 
 Open **Versions → Transfer versions** and choose **Export versions**. The `.versions.json` file contains names, creation times, editable commands, target positions and a fingerprint of the source. Check the steps before sharing them, since notes and names can contain private details. Transfer the source separately with **Save source show**.
 
-Open the same original show on the second computer, then choose **Import versions**. The original IDs, patch, cues and any active Director analysis must match. Studio validates each version in a copy of the show before saving the group. An invalid step or a conflicting name stops the import. Matching copies are skipped. Imports support up to 128 versions and 2 MiB per file. Choose a version to preview it. Importing never applies changes or requests another model response.
+Open the same original show on the second computer, then choose **Import versions**. The original IDs, patch, cues and any active Director analysis must match. The transfer check tolerates tiny differences in calculated motion curves across platforms by comparing fractional values to 12 significant digits. The show and steps retain full precision.
+
+Studio validates each version in a copy of the show before saving the group. An invalid step or a conflicting name stops the import. Matching copies are skipped. Imports support up to 128 versions and 2 MiB per file. Choose a version to preview it. Importing never applies changes or requests another model response. After applying a choice, you can [test the timeline without equipment](music-and-rehearsal.md#test-a-timeline-without-equipment).
 
 Use a single editing tab for each show. If the autosave changes elsewhere while you rehearse, **Apply** stops. Download the steps, reload the current project and check the differences before applying.
 

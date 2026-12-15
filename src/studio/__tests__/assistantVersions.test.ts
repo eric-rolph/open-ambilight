@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { festivalNightfall } from '../../walls/rig';
 import {
-  checkAnchor, exportVersions, importVersions, readRehearsal, readVersion, rehearsal, rehearsalBase, writeRehearsal,
+  checkAnchor, exportVersions, importVersions, readRehearsal, readVersion, rehearsal, rehearsalBase, transferSource, writeRehearsal,
 } from '../assistantVersions';
 import { History } from '../history';
 import { validateShow } from '../model';
@@ -76,12 +76,31 @@ it('keeps a reproducible FX pattern between rehearsals while allowing a manual s
 });
 
 it('transfers portable steps with anchors but excludes project state and untrusted fields', () => {
-  const body = exportVersions(base, [{ ...item, draft: { ...step, ...{ prompt: 'SECRET' } } }]);
+  const source = { source: base, portable: base };
+  const body = exportVersions(source, [{ ...item, draft: { ...step, ...{ prompt: 'SECRET' } } }]);
   expect(body).not.toMatch(/SECRET|project|colors|approval/);
-  expect(importVersions(body, base)).toEqual([{ name: item.name, draft: step, created: item.created }]);
-  expect(() => importVersions(body, 'changed')).toThrow(/source show/);
-  expect(() => importVersions(exportVersions(base, [item, item]), base)).toThrow(/names/);
-  expect(() => importVersions(body.replace(text, 'x'.repeat(241)), base)).toThrow();
+  expect(importVersions(body, source)).toEqual([{ name: item.name, draft: step, created: item.created }]);
+  expect(() => importVersions(body, { source: 'other', portable: 'changed' })).toThrow(/source show/);
+  expect(() => importVersions(exportVersions(source, [item, item]), source)).toThrow(/names/);
+  expect(() => importVersions(body.replace(text, 'x'.repeat(241)), source)).toThrow();
+});
+
+it('allows a math library rounding difference without changing intensities or losing the show guard', async () => {
+  const show = createShow();
+  const layer = show.cues[0].layers[0];
+  layer.level = 0.7880900011820138;
+  const original = await transferSource(show);
+  const body = exportVersions(original, [item]);
+  const legacy = JSON.stringify({ ...JSON.parse(body), portable: undefined });
+  expect(importVersions(legacy, original)).toHaveLength(1);
+  layer.level = 0.7880900011820137;
+  const other = await transferSource(show);
+  expect(other.source).not.toEqual(original.source);
+  expect(importVersions(body, other)).toHaveLength(1);
+  expect(layer.level).toBe(0.7880900011820137);
+  layer.level += 0.00000001;
+  const changed = await transferSource(show);
+  expect(() => importVersions(body, changed)).toThrow(/source show/);
 });
 
 it('distinguishes an external project save during review from local edits and undo', () => {

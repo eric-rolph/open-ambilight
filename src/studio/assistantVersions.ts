@@ -38,6 +38,10 @@ export async function rehearsalBase(project: string, show: Show, map?: SongMap, 
   }
   const source = ids.size ? json.replace(/"([\da-f-]{36})"/gi, (all, id) =>
     ids.has(id) ? '"\\u0000' + ids.get(id) + '"' : all) : json;
+  return sha256(source);
+}
+
+async function sha256(source: string) {
   const bytes = new TextEncoder().encode(source);
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
@@ -168,26 +172,39 @@ export async function readVersions(project: string) {
 const format = 'open-ambilight/rehearsal-versions/1';
 export const packetLimit = 2 * 1024 * 1024;
 type Portable = Pick<Version, 'name' | 'draft' | 'created'>;
+type TransferSource = { source: string; portable: string };
 
-export function exportVersions(source: string, items: Version[]) {
+// Chrome and the offline player can differ by one floating-point step
+// when computing a built-in motion curve. Preserve the exact hash for
+// existing files, plus a second digest stable across math libraries.
+// Only fractional values in the digest are rounded. Commands and show
+// data keep their full precision, and IDs, channels and order stay exact.
+export async function transferSource(show: Show, map?: SongMap): Promise<TransferSource> {
+  const rounded = JSON.stringify(['transfer', show, map?.moments, map?.profile], (_, value) =>
+    typeof value === 'number' && !Number.isInteger(value) ? Number(value.toPrecision(12)) : value);
+  const [source, portable] = await Promise.all([rehearsalBase('transfer', show, map), sha256(rounded)]);
+  return { source, portable };
+}
+
+export function exportVersions({ source, portable }: TransferSource, items: Version[]) {
   const versions = items.map(v => {
     const { name, draft, created } = readVersion(v, items[0].project);
     if (v.base !== items[0].base) throw Error('Choose versions from one show.');
     return { name, draft, created };
   });
-  const text = JSON.stringify({ format, source, versions }, null, 2);
+  const text = JSON.stringify({ format, source, portable, versions }, null, 2);
   if (!versions.length || versions.length > 128 || new TextEncoder().encode(text).length > packetLimit)
     throw Error('Use up to 128 versions and 2 MiB per transfer.');
   return text;
 }
 
-export function importVersions(text: string, source: string): Portable[] {
+export function importVersions(text: string, { source, portable }: TransferSource): Portable[] {
   if (text.length > packetLimit || new TextEncoder().encode(text).length > packetLimit)
     throw Error('Version files can be up to 2 MiB.');
   const packet = JSON.parse(text);
   if (packet?.format !== format || !Array.isArray(packet.versions) || !packet.versions.length ||
       packet.versions.length > 128) throw Error('Choose a Studio versions file.');
-  if (packet.source !== source)
+  if (packet.source !== source && (!portable || packet.portable !== portable))
     throw Error('Different source show. Open the original show and matching analysis first.');
   const names = new Set<string>();
   return packet.versions.map(({ name, draft, created }: Portable) => {

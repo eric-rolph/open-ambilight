@@ -2,7 +2,7 @@ import { swatches } from './arcGraph';
 import { arcOf } from './arcPlan';
 import {
   readRehearsal, readVersions, rehearsalBase, removeVersion, saveVersions, writeRehearsal,
-  checkAnchor, exportVersions, importVersions, packetLimit,
+  checkAnchor, exportVersions, importVersions, packetLimit, transferSource,
   type Rehearsal, type SessionDraft, type Version,
 } from './assistantVersions';
 import type { Show } from './model';
@@ -127,7 +127,7 @@ export function rehearsalShelf({ show, projectKey, map, factory, restore }: Conf
   send.onclick = async () => {
     try {
       const matching = versions.filter(v => v.base === base);
-      const source = await rehearsalBase('transfer', show, map);
+      const source = await transferSource(show, map);
       if (!shelf.isConnected || !dialog.open) return;
       download(show.name + '.versions.json', exportVersions(source, matching));
       report('Exported ' + matching.length + ' for this show.');
@@ -141,7 +141,7 @@ export function rehearsalShelf({ show, projectKey, map, factory, restore }: Conf
     send.disabled = receive.disabled = true;
     try {
       if (file.size > packetLimit) throw Error('Version files can be up to 2 MiB.');
-      const source = await rehearsalBase('transfer', show, map);
+      const source = await transferSource(show, map);
       const incoming = importVersions(await file.text(), source);
       const existing = await readVersions(projectKey);
       const batch: Version[] = [];
