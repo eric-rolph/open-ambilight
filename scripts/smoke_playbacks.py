@@ -145,11 +145,32 @@ with sync_playwright() as pw:
     rows = p.locator("#take-rows tr")
     print("rec events", rows.count(), flush=True)
     assert rows.count() >= 8
+    # Polling the running transport can skip the short interval between the
+    # third GO and the bump. Inspect the middle of the actual recorded window.
+    def events():
+        return rows.evaluate_all("""list => list.map(row => {
+          const field = key => row.querySelector('[data-edit="' + key + '"]').value;
+          return [field('action'), Number(field('slot')), Number(field('time'))];
+        })""")
+    before = events()
     one("#take-shift").fill("0.5")
     one("#take-offset").click()
+    shifted = events()
+    assert len(before) == len(shifted)
+    assert all(a[:2] == b[:2] and abs(a[2] + .5 - b[2]) < 1e-6 for a, b in zip(before, shifted))
+    launches = {slot: at for action, slot, at in shifted if action == "go"}
+    assert set(launches) == {1, 4, 5}
+    first_bump = next(at for action, slot, at in shifted if action == "bump" and slot == 3)
+    assert max(launches.values()) < first_bump
     one("#take-save").click()
     pa("replay")
+    expect(one("#pb-hud")).to_be_visible()
+    act("play")
+    seek(one("#pb-hud input"), (max(launches.values()) + first_bump) / 2)
     expect(one("#pb-count")).to_have_text("3 on")
+    for n in launches:
+        expect(slot(n)).to_have_class(re.compile(".*pb-on.*"))
+    expect(slot(3)).not_to_have_class(re.compile(".*pb-on.*"))
     pa("replay")
     pa("edit", 4)
     one('[data-p="x.name"]').fill("Night relay")
