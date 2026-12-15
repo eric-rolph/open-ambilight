@@ -1816,6 +1816,12 @@ def suggest_plan(data, model, complete, model_error):
                  r"(?:trigger|launch|fire|play|start|stop|bump|go|flash|run|recall) (?:the )?(?:executor|playback|slot)|"
                  r"(?:executor|playback|slot) #?[0-9]+ (?:trigger|launch|fire|play|start|stop|bump|go|flash|run|recall))\b", data["brief"], re.IGNORECASE):
         raise ValueError("Use the show assistant for design edits only. Outputs remain under manual control.")
+    if data["context"].startswith("Video deck "):
+        if __package__:
+            from .video_plan import suggest_video
+        else:
+            from video_plan import suggest_video
+        return suggest_video(data, model, complete, model_error)
     if data["context"].startswith("Sync v1\n"):
         if __package__:
             from .sync_plan import suggest_sync
