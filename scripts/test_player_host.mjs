@@ -69,6 +69,29 @@ function rig(t) {
   return { h, workers, writes, respond };
 }
 
+test('paired render may skip a superseded label without publishing or refreshing the lease', (t) => {
+  const {h,respond,writes}=rig(t);
+  h.info.pair='backup';
+  h.bridge.skipped=0;
+  const label={locked:true,generation:1,position:1,ageMs:38};
+  h.clock={sample:()=>({...label}),close(){}};
+  h.dispatch();
+  h.results.get(h.seq).t-=96;
+  label.position=1.12;
+  label.ageMs=12;
+  respond(0);respond(1);
+  assert.equal(h.bridge.skipped,1);
+  assert.deepEqual(writes,[]);
+  assert.equal(h.fault,null);
+  h.dispatch();respond(0);respond(1);
+  assert.equal(writes.length,1);
+  assert.equal(h.superseded(label),false);
+  for (const change of [{generation:2},{locked:false},{ageMs:126},{position:10}]) {
+    h.clock.sample=()=>({...label,...change});
+    assert.equal(h.superseded({...label,position:1}),false);
+  }
+});
+
 function standbyRig(t) {
   const desk = rig(t);
   const { h } = desk;

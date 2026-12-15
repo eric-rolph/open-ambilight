@@ -435,7 +435,17 @@ export class PlayerHost {
           this.note('Primary recovery · ' + this.recoverySeat, { recovery: this.recoverySeat });
         }
         const delay = performance.now() - row.t;
-        this.bridge.send(
+        // A slow render may have been superseded by an advancing, locked
+        // label. Withhold the old packet entirely. No heartbeat, renewal,
+        // queued operator action or catch-up frame is allowed on its behalf.
+        const skipped = this.info.pair && !error && this.workers.size === 2 &&
+          status.state === 'playing' && !status.syncHold && !status.manualBlackout &&
+          !this.pairPending && !this.bridge.pairRequest && recentLabel(row.external) && !recentLabel(row.external, delay) &&
+          this.superseded(row.external);
+        if (skipped) {
+          this.bridge.skipped++;
+          this.note('Late render discarded before paired publication', { elapsed, delay, age: row.external.ageMs });
+        } else this.bridge.send(
           packet,
           status.blackout,
           (e) => void this.stop('Bridge failure. ' + message(e) + (this.info.pair
@@ -474,6 +484,13 @@ export class PlayerHost {
     // A transition to Ready or Ended can coincide with an urgent command.
     // Neither the transport clock nor the monitor poll should be needed to complete it.
     if (!this.active && this.waiting && !this.closing) this.dispatch();
+  }
+
+  superseded(external) {
+    const latest = this.clock?.sample(performance.now());
+    return recentLabel(latest) && latest.generation === external.generation &&
+      Number.isFinite(latest.position) && Number.isFinite(external.position) &&
+      latest.position > external.position && latest.position < this.current.duration;
   }
 
   takeIssue({ revision, cue, generation, sampledAt }, paired = false) {

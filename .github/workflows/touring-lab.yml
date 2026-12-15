@@ -10,6 +10,8 @@ on:
       - 'src/studio/**'
       - 'scripts/touring_lab.ts'
       - 'scripts/player*.mjs'
+      - 'scripts/test_player*.mjs'
+      - 'scripts/smoke_player_bridge.py'
       - 'scripts/smoke_player_pair.py'
       - 'scripts/check_transport.py'
 permissions:

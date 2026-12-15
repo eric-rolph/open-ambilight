@@ -4,6 +4,8 @@ Experimental, opt-in automatic takeover for ordinary lighting. Default rehearsal
 
 ## One output owner
 
+Both renderers must agree before each update. A frame that aged out during rendering can be discarded if a newer label is already locked in the same clock generation and no transfer is pending. The discard is journaled and counted as skipped. No late sample or heartbeat goes to the authority. The original takeover and expiry deadlines keep running, so a sustained stall can still cause a transfer or stop.
+
 Paired review v3 includes the age of the sampled ArtTimeCode label in each desk update. This separates local render time from observed clock drift. The authority still uses actual receipt time for lease expiration and transfer alignment. It rejects labels older than 125 ms and stops on stalled or discontinuous timecode. Unknown network transit time remains part of the error budget. Run `--inspect` again on the same build for every station.
 
 Two computers follow the same ArtTimeCode, each with two independent rendering workers. A separate authority runs beside the Studio bridge and alone holds its lease. Only the authority may reach the lighting VLAN. Use one authority, one bridge and one reviewed synchronized sACN-only v2 route plan. Isolate both players from the lighting network and any direct bridge access. If either player can separately output to the same fixtures the design cannot fence it.
