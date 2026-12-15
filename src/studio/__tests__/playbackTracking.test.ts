@@ -83,6 +83,34 @@ function setup(count = 4) {
 }
 
 describe('Independent tracked playbacks', () => {
+  it('crossfades a released override into an intervening owner before returning to the parent', () => {
+    const { a, b, go, render } = setup();
+    a.steps[0].tracking = { b: { level: move(0.8) } };
+    a.steps[1].tracking = { b: { 'cell:2:level': move(0.5) } };
+    a.steps[2].tracking = { b: { 'cell:2:level': move(null) } };
+    a.steps[2].fade = 2;
+    b.steps[0].tracking = { b: { level: move(0.2) } };
+    go(a, 0);
+    go(b, 1);
+    go(a, 2);
+    go(a, 3);
+    expect([3, 4, 5].map((t) => render(t).bar[3])).toEqual([128, 89, 51]);
+  });
+  it('preserves an excluded cell during a delayed interrupted blanket handover', () => {
+    const { a, b, go, render } = setup();
+    a.steps[0].tracking = { b: { level: move(0.8) } };
+    a.steps[1].assert = 'all';
+    a.steps[1].fade = a.steps[2].fade = 2;
+    a.steps[1].transition = { up: { start: 0.5, end: 1, ease: 'linear' } };
+    b.steps[0].tracking = { b: { 'cell:2:level': move(0.2) } };
+    go(a, 0);
+    go(b, 1);
+    go(a, 2);
+    expect(render(2.5).bar[3]).toBe(51);
+    go(a, 2.5);
+    expect(render(2.5).bar[3]).toBe(51);
+    expect(render(4.5).bar[3]).toBe(204);
+  });
   it('uses the incoming HTP level clock independently of other masters and GO order', () => {
     for (const late of [true, false]) {
       const { a, b, go, render } = setup();

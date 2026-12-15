@@ -19,6 +19,7 @@ type Claim = {
   stamp: ClaimStamp;
   priorStamp?: ClaimStamp;
   takeoverLevel?: number;
+  returning?: boolean;
   excluded?: Set<number>;
   fromWeight?: number;
   source: number;
@@ -145,6 +146,7 @@ export function playbackClaims(frames: readonly ExecutorFrame[]) {
           parts,
           cell,
           priorStamp: priorStamp && effective(priorStamp),
+          returning: !!cell && !!a?.get(attr) && !b?.get(attr) && !!to,
           fromWeight: origin?.weight,
           excluded: attr === 'color' || attr === 'level' ? reserved[attr] : undefined,
           from: from?.value,
@@ -154,6 +156,25 @@ export function playbackClaims(frames: readonly ExecutorFrame[]) {
     }
   }
   for (const claims of out.values()) {
+    // Returning a cell to the blanket can expose an intermediate owner.
+    // Fade the outgoing cell over that owner at its old precedence.
+    for (const c of claims) {
+      if (!c.returning || !c.priorStamp || c.bus.x.priorityClass === 'htp') continue;
+      const own = { ...c, stamp: c.priorStamp };
+      const field = c.attr.endsWith(':level') ? 'level' : 'color';
+      if (
+        claims.some(
+          (other) =>
+            other.bus !== c.bus &&
+            (other.attr === c.attr || (other.attr === field && !other.excluded?.has(c.cell))) &&
+            compare(other, c) > 0 &&
+            compare(own, other) > 0,
+        )
+      ) {
+        c.stamp = c.priorStamp;
+        c.to = undefined;
+      }
+    }
     claims.sort(compare);
     // A newly winning move fades up through the visible lower owner, not
     // from this sequence's previously hidden target.
@@ -300,7 +321,9 @@ export function captureMoves(frames: ExecutorFrame[], id: string, rig: Fixture[]
         }
       }
       const w = contribution(c, mix);
-      if (!w) continue;
+      // Keep even a zero-weight cell when its own blanket would otherwise
+      // fill the gap on an interrupted GO during a delay.
+      if (!w && !c.cell) continue;
       const t = fraction(c, mix);
       const a = c.from ?? c.to!,
         b = c.to ?? c.from!;

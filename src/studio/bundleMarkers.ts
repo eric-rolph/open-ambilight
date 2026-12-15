@@ -13,6 +13,8 @@ import { balanceZones } from './balance';
 import { balanceRows } from './bundleBalance';
 import { planMarks } from './marks';
 import { stackMargins } from './markReports';
+import { labelPriority } from './playbackRules';
+import { attributeLabel } from './tracking';
 
 function clips(show: Show) {
   if (!numberIn(show.duration, 1, 86400) || !numberIn(show.bpm, 40, 240))
@@ -322,9 +324,23 @@ export function playbacksCsv(show: Show): string {
   const numbers = new Map(show.fixtures.map((fixture, i) => [fixture.id, i + 1]));
   const bank = [...(show.executors ?? [])].sort((a, b) => a.slot - b.slot);
   const multipart = bank.some((x) => x.steps.some((c) => c.transition?.parts));
+  const tracked = bank.some(x=>x.trackingPriority!==undefined);
+  function rules(x:Executor,cue:Cue) {
+    if (!tracked) return [];
+    if (x.trackingPriority===undefined) return ['','',''];
+    const a=cue.assert;
+    const scope=x.assertAll?'Every step':a==='all'?'Whole step':[
+      ...(a?.parts??[]).map(n=>'Part '+n),
+      ...Object.entries(a?.fixtures??{}).map(([id,attrs])=>
+        '#'+numbers.get(id)+' '+(attrs==='all'?'All':attrs.map(attributeLabel).join(' / '))),
+    ].join(' | ');
+    return [labelPriority(x), !x.priorityClass?'Crossfade all':x.priorityClass==='htp'?'HTP':
+      x.hardLtp?'Hard LTP':'Soft LTP',scope||'New moves only'];
+  }
   return csv(
     'Page,Slot,Playback,Mode,Beats per step,Level (%),Attack (s),Release (s),Blend,Motion,Exclusive group,Step,Scene,Layer targets,Focus (pan / tilt),Notes,Take events per playback' +
-      (multipart ? ',Cue parts,Stored transition s,Step transition s' : ''),
+      (multipart ? ',Cue parts,Stored transition s,Step transition s' : '') +
+      (tracked ? ',Priority,Intensity master,Stored Assert' : ''),
     bank.flatMap((x) =>
       x.steps.map((cue, i) => [
         Math.ceil(x.slot / pageSize),
@@ -335,12 +351,12 @@ export function playbacksCsv(show: Show): string {
         Number((x.level * 100).toFixed(3)),
         x.attack,
         x.release,
-        mixes[x.blend],
-        x.motion ? 'Yes' : 'No',
+        x.trackingPriority === undefined ? mixes[x.blend] : 'Tracked moves',
+        x.trackingPriority === undefined ? (x.motion ? 'Yes' : 'No') : 'By parameter',
         x.exclusive || '',
         i + 1,
         cue.name,
-        cue.layers
+        x.trackingPriority !== undefined ? '' : cue.layers
           .map((layer) => {
             const target =
               layer.mask === undefined
@@ -351,7 +367,7 @@ export function playbacksCsv(show: Show): string {
             return (layer.enabled ? '' : '[Muted] ') + layer.name + ' → ' + target;
           })
           .join(' | '),
-        Object.entries(cue.focus)
+        x.trackingPriority !== undefined ? '' : Object.entries(cue.focus)
           .map(([id, aim]) => '#' + numbers.get(id) + ' ' + aim.pan + '° / ' + aim.tilt + '°')
           .join(' | '),
         cue.notes,
@@ -363,6 +379,7 @@ export function playbacksCsv(show: Show): string {
               fixed(cueDuration(cue) * stepScale(cue, show.bpm, x)),
             ]
           : []),
+        ...rules(x,cue),
       ]),
     ),
   );

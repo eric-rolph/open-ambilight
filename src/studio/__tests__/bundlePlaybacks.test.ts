@@ -202,4 +202,14 @@ describe('production playback exchange', () => {
     expect(csv).toContain('"Crew note",3');
     expect(csv).not.toContain('"go"');
   });
+  it('identifies tracking policy and Assert scope instead of inactive snapshot blends',()=>{
+    const s=desk();
+    const x=s.executors![0];
+    x.trackingPriority=42;x.priorityClass='swap';
+    x.steps[0].assert={fixtures:{a:['level']}};
+    const csv=playbacksCsv(s);
+    expect(csv).toContain('Stored Assert');
+    expect(csv.split('\r\n')[1]).toContain('"Swap","Soft LTP","#1 Level"');
+    expect(csv.split('\r\n')[1]).not.toContain('Highest (HTP)');
+  });
 });
