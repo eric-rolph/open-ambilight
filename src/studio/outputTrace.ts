@@ -20,8 +20,8 @@ export type TraceRow = {
   slots: number; frames: number; first: number; last: number; peak?: TracePeak;
   patch: 'added' | 'removed' | 'repatched' | 'mode' | '';
 };
-export type TraceBin = { at: number; count: number };
-export type TraceCue = TraceBin & { cue: number; first: number; last: number; frames: number; changed: number };
+export type TraceBin = { at: number; count: number; delta: number };
+export type TraceCue = { cue: number; at: number; count: number; first: number; last: number; frames: number; changed: number };
 export type TraceReport = {
   scope: TraceScope; start: number; end: number; frames: number; rate: number;
   audio: TraceSource; slots: number; universes: number[];
@@ -158,7 +158,7 @@ export function traceOutput(q: TraceRequest, update?: (state: TraceUpdate) => vo
   const {start,end,frames} = traceWindow(q);
   if (q.audio === 'recording' && !q.bins?.length) throw Error('The audio analysis is missing.');
   const a = runner(q.before,q,start), b = runner(q.after,q,start);
-  const bins = Array.from({length:Math.min(48,frames)}, () => ({at:-1,count:0}));
+  const bins = Array.from({length:Math.min(48,frames)}, () => ({at:-1,count:0,delta:0}));
   const report: TraceReport = {scope:q.scope,start,end,frames,rate:PLAYER_RATE,audio:q.audio,
     slots:0,universes:[],assigned:0,released:0,reassigned:0,compared:0,rows:[],changed:0,bins,cues:[]};
   const {ranges,rows} = comparePatch(a.patch,b.patch,report);
@@ -168,13 +168,14 @@ export function traceOutput(q: TraceRequest, update?: (state: TraceUpdate) => vo
     const at = start + frame/PLAYER_RATE;
     const ms = frame * (1000/PLAYER_RATE);
     const left = a.read(ms), right = b.read(ms);
-    let count = 0;
+    let count = 0, delta = 0;
     for (const range of ranges) {
       const {x,y,channel,seen} = range;
       const ix = x.offset + channel-x.channel, iy = y.offset + channel-y.channel;
       for (let i = 0; i < range.count; i++) {
         const from = left[ix+i], to = right[iy+i];
         if (from === to) continue;
+        delta += Math.abs(to-from);
         const fresh = !seen[i];
         if (fresh) {
           seen[i] = 1;
@@ -186,7 +187,7 @@ export function traceOutput(q: TraceRequest, update?: (state: TraceUpdate) => vo
       }
     }
     const bin = bins[Math.floor(frame*bins.length/frames)];
-    if (bin.at < 0 || count > bin.count) { bin.at = at; bin.count = count; }
+    if (bin.at < 0 || delta > bin.delta) { bin.at = at; bin.count = count; bin.delta = delta; }
     const index = at >= q.after.duration ? -1 : cueAt(q.after.cues,at);
     let cue = report.cues.at(-1);
     if (!cue || cue.cue !== index) {

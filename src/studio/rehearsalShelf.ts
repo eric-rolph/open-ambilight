@@ -278,8 +278,9 @@ export function rehearsalShelf({ show, projectKey, map, factory, restore }: Conf
       status();
     }
   }
-  void init();
+  const ready = init();
   return {
+    ready,
     discard,
     pending() {
       if (!current) return status();

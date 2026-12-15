@@ -17,6 +17,7 @@ import { assistantExamples } from './assistantExamples';
 import { linkPixels } from './pixelCommands';
 import { pixelOn } from './pixelLook';
 import { pixelRibbon } from './pixelRibbon';
+import { outputPanel, type TraceMusic } from './outputPanel';
 import { pixelControls, setupPixels } from './pixelPanel';
 import './pixelPanel.css';
 import { checkAnchor, historyLimit, rehearsal, type Rehearsal } from './assistantVersions';
@@ -49,6 +50,8 @@ type Config = {
   pos: PlanPosition;
   map?: SongMap;
   isDirector: boolean;
+  music: TraceMusic;
+  outputGuide?: boolean;
   frozen?: boolean;
   input: string;
   apply: (plan: ShowPlan, pos: PlanPosition) => boolean;
@@ -80,7 +83,7 @@ function diffPage(changes: ShowPlan['changes'], page: number) {
     .join('');
 }
 
-export function openAssistant({ show, projectKey, factory, pos, map, isDirector, frozen, input, apply, close }: Config) {
+export function openAssistant({ show, projectKey, factory, pos, map, isDirector, music, frozen, input, apply, close, outputGuide }: Config) {
   const launcher = isLauncher();
   const originalPosition = pos;
   function reference() {
@@ -97,7 +100,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
   dialog.innerHTML = `
   <div class="sa-view">
     <div class="sa-headsup">
-     <div><span id="sa-state"></span><strong id="sa-show"></strong><span id="sa-saved-state" role="status"></span></div>
+     <div><span id="sa-state"></span><strong id="sa-show"></strong><span id="sa-isolated" hidden></span><span id="sa-saved-state" role="status"></span></div>
      <select id="sa-camera" aria-label="Preview camera">${opts({ current: 'Studio view', ...cameraLabels, plot: 'Front plot', plan: 'Top plot', pixels: 'Pixels' }, 'current')}</select>
     </div>
     <div id="sa-preview-tools">
@@ -119,6 +122,8 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
   </div>
   <div class="sa-desk">
    <div class="sa-heading"><h2>${icon('Sparkles', 19)}Show assistant</h2>
+   <button type="button" id="sa-output" aria-controls="sa-output-panel" aria-expanded="false" hidden>
+    <span>${icon('Activity',15)} Output check</span><span>${icon('ArrowLeft',15)} Edit draft</span></button>
    <input id="sa-file" type="file" accept=".txt,text/plain" hidden>
    ${button('open', 'Open', 'FolderOpen', 'title="Open saved steps" aria-label="Open saved steps"')}
    ${button('download', 'Save', 'Download', 'title="Save these steps as text" aria-label="Save steps" disabled')}
@@ -247,6 +252,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     <div id="sa-review-area" hidden></div>
     <div id="sa-info">${esc(input)} ${launcher ? 'The selected model receives cue and layer names, part names, mark settings and timings, selected fixture details, shared palette names and types, summaries of effects, playbacks and set pieces, and steps you ask it to revise. Review targets, timing and values before applying.' : 'Quick commands work in this browser. The Windows launcher adds AI and follow-up requests.'}</div>
    </div>
+   <section id="sa-output-panel" aria-label="Output check" hidden></section>
    <div id="sa-protect" hidden><label id="sa-confirm"><input type="checkbox" id="sa-ack"><span id="sa-ack-text"></span></label>
     ${button('backup', 'Save original', 'Download', 'title="Download a copy of the original show as JSON" aria-label="Save original show"')}</div>
    <div class="sa-bottom"><small id="sa-ready" role="status">Preview before applying.</small>
@@ -337,6 +343,28 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
           : '');
   }
   const scroll = dialog.querySelector<HTMLElement>('.sa-scroll')!;
+  const outputs = outputPanel({
+    show, music, panel:$('output-panel'),control:action('output'),plan:() => plan,now:() => at,
+    omit(index) {
+      if (!plan || controller) throw Error('Finish the draft before editing the steps.');
+      const text = plan.steps.filter((_,i) => i !== index).map(step => step.line).join('\n');
+      const next = buildPlan(show,pos,text,map);
+      setDraft(text);
+      previewPlan(next,true);
+    },
+    undo() { recall(drafts,future); },
+    seek(seconds) {
+      playing = sync = false;
+      stamp = 0;
+      at = clamp(seconds,0,Math.max(0,visible.duration-.00001));
+      audition(show.take?.length || plan?.show.take?.length ? -1 : undefined);
+      refreshIndex(cueAt(visible.cues,at));
+      transport();
+    },
+  });
+  action('versions').addEventListener('click',outputs.close,{capture:true});
+  action('open').addEventListener('click',outputs.close,{capture:true});
+  dialog.addEventListener('cancel',outputs.cancel);
   const scrub = $<HTMLInputElement>('scrub');
   scrub.oninput = () => {
     const c = visible.cues[current],
@@ -435,6 +463,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     action('recipes').setAttribute('aria-expanded', String(on));
   }
   function clearPlan() {
+    outputs.clear();
     plan = undefined;
     versions.pending();
     requestedSlot = requestedStep = executor = executorStep = undefined;
@@ -655,6 +684,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
         : parts.join(' · ') + ' changed';
       setExamples(false);
       area.hidden = false;
+      outputs.show();
       display(true, lastLight?.first ?? result.position.cue);
       refreshLighting();
       if (changed('set')) stageView();
@@ -736,6 +766,8 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
   });
   const closePanel = () => dialog.close();
   const cleanup = () => {
+    outputs.clear();
+    dialog.removeEventListener('cancel',outputs.cancel);
     controller?.abort();
     roll.compact.removeEventListener('change',refreshRoll);
     dialog.classList.remove('show-assistant');
@@ -1218,6 +1250,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       if (saved) versions.discard();
       closePanel();
     } catch (e) {
+      outputs.close();
       warning(e instanceof Error ? e.message : 'Could not apply changes.');
     }
   };
@@ -1279,6 +1312,15 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
   refreshLighting();
   if (!dialog.open) dialog.showModal();
   lightWords.focus({ preventScroll: true });
+  if (outputGuide) void versions.ready.then(() => {
+    // Do not replace a recovered tab or input entered while the shelf loaded.
+    if (!lines.isConnected || !dialog.open || !$('recovery').hidden || lines.value || plan ||
+      controller || lightWords.value || direction.value || brief?.value) return;
+    lines.value = 'cue 7 pixels strip-rim orbit ember level 82 speed 92\ncue 7 layer 4 level 24%';
+    previewPlan();
+    if (!plan) return;
+    outputs.guide();
+  });
   return (now: number, track: number): Preview => {
     if (sync) at = clamp(track * visible.duration, 0, visible.duration - 0.00001);
     else if (playing && stamp) {
@@ -1292,6 +1334,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     refreshIndex(index);
     if (now - lastTime > 50) {
       lastTime = now;
+      outputs.cursor(at);
       const cue = visible.cues[index];
       scrub.value = String(
         (at - cue.time) / ((visible.cues[index + 1]?.time ?? visible.duration) - cue.time),
@@ -1312,6 +1355,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       executor,
       executorStep,
       replayTake: requestedSlot === -1,
+      previewHeads: outputs.isolation(),
     };
   };
 }

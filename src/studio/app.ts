@@ -177,6 +177,7 @@ import { festivalNightfall } from '../walls/rig';
 import { counterpoint, threeVoices } from './counterpoint';
 import { hasMatrix, isPixelBank, physicalBank } from './pixelLook';
 import { DemoWall, demoTrack } from '../walls/demo';
+import { preparePlayerAudio } from './playerAudio';
 
 const root = byId('studio');
 const scene = new Stage(byId<HTMLCanvasElement>('scene'), () => {
@@ -280,8 +281,10 @@ const mix = nightfallExample && nightfallMixes.includes(options.get('mix') ?? ''
   ? options.get('mix') : undefined;
 const festivalMix = mix === 'counterpoint' || mix === 'voices';
 const transferStudy = festivalMix && options.get('panel') === 'transfer';
+const outputStudy = mix === 'voices' && options.get('panel') === 'output';
 // Keep rigs applied in the guided transfer separate from the song editor.
-const saveName = nightfallExample ? 'nightfall-extended' + (mix ? '-' + mix : '') + (transferStudy ? '-transfer' : '')
+const saveName = nightfallExample ? 'nightfall-extended' + (mix ? '-' + mix : '') +
+    (transferStudy ? '-transfer' : outputStudy ? '-output' : '')
   : originalExample ? 'nightfall' : exampleType;
 const home = example ? undefined : homeProject(
   exampleType, options.has('reopen') || location.hash === '#director',
@@ -2003,7 +2006,11 @@ function assistantStage(now: number, t: number) {
     blackout,
   });
   // Isolation is a display filter on the private rehearsal frame.
-  if (previewHeads) for (const [id, color] of f.rgb) if (!previewHeads.has(id)) color.fill(0);
+  if (previewHeads) {
+    for (const [id, color] of f.rgb) if (!previewHeads.has(id)) color.fill(0);
+    // Simulated stage effects are a separate pass and have no DMX address.
+    f.fxTime = undefined;
+  }
   const previewWall = nightfallPreview && !executor && !replayTake && !director && fixture < 0;
   if ((dialog.classList.contains('fx-editor') || previewWall) && graphics.wall !== 'off' && graphics.hasWall() &&
     !isolatedStep && !blackout && !previewHeads && !media.active && !dmx.connected && !strip.connected)
@@ -2458,7 +2465,7 @@ function editProduction(
     }
   }
 }
-function assist() {
+function assist(guide = false) {
   notLive();
   if (chase) throw Error('Stop timecode chase to rehearse edits.');
   if (director?.pending) throw Error('Wait for the current score to finish.');
@@ -2494,16 +2501,34 @@ function assist() {
     : layerIndex;
   const stamp = JSON.stringify(s);
   const pos = { cue: index, layer: ref, fixture: s.fixtures.findIndex((f) => f.id === selected) };
+  let outputBins: Uint8Array | undefined;
   const { view, yaw, elevation, zoom, plan: top } = scene;
   originalCamera = { view, yaw, elevation, zoom, plan: top };
   delete root.dataset.drawer;
   auditionPlan = openAssistant({
     show,
+    outputGuide: guide && !loadedProject,
     projectKey,
     factory: !!example && !loadedProject && !history.undoable && show === s,
     pos,
     map: source?.map,
     isDirector: !!source,
+    async music(signal,progress) {
+      const sensitivity = audio.sensitivity;
+      if (show.beatSha256 === recordingHash && Math.abs(show.duration-recordingLength) < .001)
+        return {audio:'measured',sensitivity};
+      const track = audio.playerTrack;
+      if (!source?.live && Math.abs(audio.duration-show.duration) <= .1) {
+        if (track?.bins && track.beatSha256 === show.beatSha256)
+          return {audio:'recording',bins:track.bins,sensitivity};
+        if (audio.fileBuffer && (!show.beatSha256 || matchesRecording(show,audio))) {
+          outputBins ??= await preparePlayerAudio(audio.fileBuffer,signal,progress);
+          return {audio:'recording',bins:outputBins,sensitivity};
+        }
+      }
+      const demo = !source?.live && audio.source === 'demo' && !audio.silentClock && !show.beatSha256;
+      return {audio:demo ? 'nightfall' : 'clock',sensitivity};
+    },
     frozen: !!source?.live && !source.synced,
     input:
       source?.live && !source.synced
@@ -4719,6 +4744,9 @@ else if (arcExample && !autoBenchmark) {
   render();
   const requested = Number(options.get('cue')) - 1;
   safe(() => editProduction('balance', Number.isInteger(requested) && s.cues[requested] ? requested : 16));
+} else if (outputStudy && !autoBenchmark) {
+  render();
+  safe(() => assist(true));
 } else if ((tourExample || transferStudy) && !autoBenchmark) {
   render();
   safe(() => editProduction('tour'));
