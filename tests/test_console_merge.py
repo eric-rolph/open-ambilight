@@ -94,6 +94,37 @@ class MergeTests(TestCase):
         s.receive(art(1),A)
         self.assertEqual(s.snapshot()[16:], b'\x20\x30')
 
+    def test_merge_alone_does_not_publish_synchronized_data(self):
+        desk = MergeConsole('sacn',[A,B],synchronize=False)
+        desk.receive(data(1,sync=300),A)
+        desk.receive(data(1,sync=300,flags=32),B)
+        desk.receive(clock(1),A)
+        self.assertEqual(len(desk.snapshot()),10)
+        desk.receive(data(2),A)
+        self.assertEqual(desk.snapshot()[16:], b'\x20\x30')
+
+    def test_expired_sync_flushes_fallback_without_a_new_packet(self):
+        self.s.receive(clock(1),A)
+        self.t.return_value += 2
+        self.s.receive(data(1,sync=300,flags=32),A)
+        self.assertEqual(len(self.s.snapshot()),10)
+        self.t.return_value += .5
+        self.assertEqual(self.s.snapshot()[16:], b'\x20\x30')
+
+    def test_merged_snapshot_age_is_oldest_winner_including_priority(self):
+        self.s.receive(data(1,b'\x96\x00',pap=True),A)
+        self.t.return_value += 1
+        self.s.receive(data(2),A)
+        self.t.return_value += 1
+        self.s.receive(data(1,b'\x40\x60'),B)
+        raw = self.s.snapshot()
+        self.assertEqual(raw[16:],b'\x20\x60')
+        self.assertEqual(int.from_bytes(raw[12:14],'big'),2000)
+        self.t.return_value += .5
+        raw = self.s.snapshot()
+        self.assertEqual(raw[16:],b'\x40\x60')
+        self.assertEqual(int.from_bytes(raw[12:14],'big'),500)
+
     def test_usb_partial_errors_and_age(self):
         s = UsbConsole(7)
         raw = b'\x7e\x05\x04\0\0\0\x7e\xe7\xe7'

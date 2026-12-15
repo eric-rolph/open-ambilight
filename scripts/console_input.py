@@ -241,6 +241,8 @@ class MergeConsole(Console):
             return
         sync = sync_packet(raw, self.art) if self.synchronize else None
         pkt = artdmx(raw) if self.art else sacn(raw, extended=True)
+        if pkt and pkt.sync and not self.synchronize and not pkt.terminated:
+            return
         if not pkt and not sync:
             return
         with self._lock:
@@ -299,6 +301,11 @@ class MergeConsole(Console):
                     continue
                 if state.priorities and now - state.priorities[0] >= TIMEOUT:
                     state.priorities = None
+                if state.pending:
+                    _, packet = state.pending
+                    clock = self._clocks.get(self._clock(*ident, packet.sync))
+                    if (self.art or packet.fallback) and (not clock or now - clock[0] >= self._clock_timeout):
+                        state.levels, state.pending = state.pending, None
                 for attr in ('levels','pending'):
                     value = getattr(state, attr)
                     if value and now - value[0] >= TIMEOUT:
@@ -320,7 +327,10 @@ class MergeConsole(Console):
             for u, bank in self._streams.items():
                 slots = bytearray()
                 best = [-1] * 512
-                latest = None
+                # The browser has one TTL per universe. A fresh standby must
+                # never extend a primary's winning slots or stale priorities.
+                winners = [now] * 512
+                oldest = None
                 for state in bank.values():
                     if not state.levels:
                         continue
@@ -328,18 +338,22 @@ class MergeConsole(Console):
                     levels, pap = packet.slots, state.priorities
                     if len(levels) > len(slots):
                         slots.extend(bytes(len(levels) - len(slots)))
-                    latest = max(latest or ts, ts)
                     if not pap and len(bank) == 1:
                         slots[:] = levels
+                        oldest = ts
                         break
+                    stamp = min(ts, pap[0]) if pap else ts
                     for i, level in enumerate(levels):
                         if pap and (i >= len(pap[1]) or not pap[1][i]):
                             continue
                         priority = pap[1][i] if pap else packet.priority
                         if priority > best[i] or (priority == best[i] and level > slots[i]):
                             slots[i], best[i] = level, priority
-                if latest is not None:
-                    out.extend(struct.pack(">HHH", u, int((now-latest)*1000), len(slots)))
+                            winners[i] = stamp
+                if slots:
+                    if oldest is None:
+                        oldest = min(winners)
+                    out.extend(struct.pack(">HHH", u, int((now-oldest)*1000), len(slots)))
                     out.extend(slots)
                     n += 1
             struct.pack_into(">H", out, 8, n)
