@@ -90,9 +90,8 @@ export function bowlVolumes(height: number): BowlVolume[] {
 // the same nonnegative parameter. Intersect the four inequalities with the
 // box's uphill interval. Do not clamp at 1. An artwork plane is not a stop.
 function intersects(p: Origin, run: number, t: Target, b: BowlVolume, eps: number) {
-  let lo = Math.max(0, (b.d0 - p.distance - eps) / (run + eps));
-  let hi = (b.d1 - p.distance + eps) / (run - eps);
-  if (hi < lo) return false;
+  let lo = 0,
+    hi = Infinity;
   // a + slope * parameter >= 0. Expand both endpoints for round-off.
   function limit(a: number, slope: number) {
     a += eps;
@@ -103,6 +102,8 @@ function intersects(p: Origin, run: number, t: Target, b: BowlVolume, eps: numbe
     return hi >= lo;
   }
   return (
+    limit(p.distance - b.d0, run) &&
+    limit(b.d1 - p.distance, -run) &&
     limit(p.height - b.h0, t.h1 - p.height) &&
     limit(b.h1 - p.height, p.height - t.h0) &&
     limit(p.x - b.x0, t.x1 - p.x) &&
@@ -114,7 +115,7 @@ function intersects(p: Origin, run: number, t: Target, b: BowlVolume, eps: numbe
  * are enclosed even for brief clips. Rectangular bounds can over-report.
  * No physical beam width, scatter, reflections, masks, exposure or survey.
  * Only virtual designs routed through projectionFor use this geometry. */
-export function bowlReview(show: Show, design: ProjectionDesign, height: number) {
+export function bowlReview(show: Show, design: ProjectionDesign, height: number, extras?: BowlVolume[]) {
   validateProjection(design);
   const v = show.venue;
   if (![v.width, v.height, v.depth].every((m) => Number.isFinite(m) && m >= 1 && m <= 1000))
@@ -127,12 +128,18 @@ export function bowlReview(show: Show, design: ProjectionDesign, height: number)
   const rows: ReviewRow[] = [],
     unresolved: number[] = [];
   const slopes: ({ low: number; high: number } | undefined)[] = sources.map(() => undefined);
-  if (v.backdrop !== 'rock') return { rows, unresolved: sources.map((_, i) => i), sources, slopes };
-  const boxes = bowlVolumes(height);
-  for (let row = 1; row <= rowCount; row++) {
-    const middle = bowlPoint(row, 0.5);
-    rows.push({ row, distance: -middle.z, rise: middle.rise, projectors: [], crew: [] });
-  }
+  if (v.backdrop !== 'rock' && !extras)
+    return { rows, unresolved: sources.map((_, i) => i), sources, slopes };
+  const boxes = extras ?? bowlVolumes(height);
+  if (extras)
+    for (const b of boxes) {
+      rows[b.row - 1] = { row: b.row, distance: (b.d0 + b.d1) / 2, rise: b.h0, projectors: [], crew: [] };
+    }
+  else
+    for (let row = 1; row <= rowCount; row++) {
+      const middle = bowlPoint(row, 0.5);
+      rows.push({ row, distance: -middle.z, rise: middle.rise, projectors: [], crew: [] });
+    }
 
   // gpu/fx.ts uses y downward and z upstage. The easing in projectionCenter
   // is monotone on each leg, including the return from the last to the first.
@@ -156,11 +163,11 @@ export function bowlReview(show: Show, design: ProjectionDesign, height: number)
     if (!(run > eps)) {
       // No well-defined forward continuation through the audience planes.
       unresolved.push(index);
-      return;
+      if (!extras) return;
+    } else {
+      // Side elevation alone cannot classify a row.
+      slopes[index] = { low: (low - source.height) / run, high: (high - source.height) / run };
     }
-    // Side elevation for the inspector. Only the 3D test below also checks
-    // lateral overlap, so this silhouette alone cannot classify a row.
-    slopes[index] = { low: (low - source.height) / run, high: (high - source.height) / run };
     for (const box of boxes) {
       const row = rows[box.row - 1];
       const hits = box.kind === 'crew' ? row.crew : row.projectors;
