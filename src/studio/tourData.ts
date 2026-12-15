@@ -3,6 +3,7 @@ import { readBundle } from './bundle';
 import { importCsv, importMvrForStudio } from './exchange';
 import { groups, kinds, validateShow, type Show, type Fixture } from './model';
 import { createShow } from './presets';
+import { venueTemplates } from './venueStudies';
 import { mapRig, type TourRules, type TourLink } from './tourMap';
 import { checkFeeds } from './tourPixels';
 import { physicalBank, pixelInput } from './pixelLook';
@@ -18,6 +19,7 @@ export type Transfer = {
 export const transferFormat = 'open-ambilight/tour/1';
 export const rigTemplates = {
   amphitheatre: 'Outdoor festival · 400',
+  ...venueTemplates,
   sandstone: 'Sandstone · 88',
   waves: 'Linear waves',
   breakup: 'Profile texture',

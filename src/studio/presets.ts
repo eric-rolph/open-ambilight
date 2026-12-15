@@ -3,6 +3,7 @@ import { createStagePreset } from '../engine/stageDesigner';
 import { CONCERT_PALETTES, CONCERT_PHASERS } from '../engine/concertRig';
 import { collections, library } from './harmony';
 import { isStudy, rockRoom, studies, touringPlot } from './rockPlots';
+import { isVenueStudy, venuePlot, venueTemplates } from './venueStudies';
 import { autoPatch } from './patch';
 import { kinds, uid, validateShow, type Layer, type Fixture, type Show, type Cue, type Colors } from './model';
 
@@ -22,6 +23,7 @@ export const templates: Record<string, string> = {
   strip120: 'Single strip · 120 pixels',
   desk: '5 × 24 desktop',
   theatre: 'School theatre · 36 fixtures',
+  ...venueTemplates,
   ...studies,
   amphitheatre: 'Outdoor festival · 400 fixtures',
   winter: 'Holiday house · Winter',
@@ -231,6 +233,7 @@ function production(outdoor: boolean) {
   return autoPatch(list);
 }
 export function rig(template: string): Fixture[] {
+  if (isVenueStudy(template)) return venuePlot(template, fixture, () => production(true)).fixtures;
   if (isStudy(template))
     return autoPatch(
       touringPlot(template).map((u) => {
@@ -378,7 +381,8 @@ export function makeLayer(props: Partial<Layer> = {}): Layer {
   };
 }
 export function createShow(template = 'arena'): Show {
-  const fixtures = rig(template);
+  const study = isVenueStudy(template) ? venuePlot(template, fixture, () => production(true)) : undefined;
+  const fixtures = study?.fixtures ?? rig(template);
   const present = new Set(fixtures.map((f) => f.group));
   const cues: Cue[] = ['Intro', 'Verse', 'Build', 'Drop', 'Breakdown', 'Rise', 'Finale'].map((name, i) => {
     const pal: Colors = [...palettes[[0, 1, 4, 2, 5, 3, 0][i]].colors];
@@ -461,7 +465,37 @@ export function createShow(template = 'arena'): Show {
       layers[1].movement = 'hold';
       layers[1].name = 'Specials';
     }
-    if (isStudy(template)) {
+    if (study) {
+      const hall = template.startsWith('sydney');
+      const arena = template.startsWith('orlando');
+      const peak = i === 3 || i === 6;
+      layers.length = 0;
+      const looks = (['hold', 'pendulum', 'lattice', 'canopy', 'hold', 'wavefront', 'diamond'] as const)[i];
+      const lead = arena ? 'center' : 'truss';
+      if (present.has(lead)) layers.push(makeLayer({
+        name: hall ? 'Pod profiles' : 'Overhead fan', target: lead, colors: [...pal],
+        effect: peak ? 'fan' : 'sweep', movement: looks, zoom: peak ? 6 : 17,
+        level: hall && !peak ? 0.48 : 0.86, speed: rate, travel: hall ? 0.44 : 0.8, signal: 'bass',
+      }));
+      if (present.has('wings')) layers.push(makeLayer({
+        name: arena ? 'Middle echo' : 'Cross light', target: 'wings', colors: [pal[1], pal[2], pal[0]],
+        effect: 'mirror', movement: peak ? 'wavefront' : 'rake', zoom: 12, level: peak ? 0.85 : 0.43,
+        speed: rate * 0.72, signal: 'snareOnset',
+      }));
+      if (hall || arena) layers.push(makeLayer({
+        name: hall ? 'Pod wash' : 'Spot key', target: hall ? 'ambient' : 'truss', colors: ['#ffe8d2', '#ffe5b4', '#fff5ea'],
+        effect: 'solid', signal: 'off', movement: 'hold', level: peak ? 0.38 : 0.64,
+      }));
+      for (const target of ['floor', 'rim', 'center', 'ambient'] as const) {
+        if (!present.has(target) || target === lead || (target === 'ambient' && hall)) continue;
+        const pixels = fixtures.some(f => f.group === target && (f.kind === 'strip' || f.kind === 'matrix'));
+        layers.push(makeLayer({
+          name: { floor: 'Deck', rim: 'Backlight', center: hall ? 'Specials' : 'Video wall', ambient: 'Apron' }[target],
+          target, colors: [pal[2], pal[1], pal[0]], level: peak ? 0.85 : 0.52, speed: rate,
+          effect: pixels ? 'pixels' : 'wash', movement: peak && !pixels ? 'wave' : 'hold', signal: pixels ? 'treble' : 'kickOnset',
+        }));
+      }
+    } else if (isStudy(template)) {
       const peak = i === 3 || i === 6,
         build = i === 2 || i === 5;
       const path = (['hold', 'pendulum', 'lattice', 'canopy', 'diamond', 'wavefront', 'flyout'] as const)[i];
@@ -588,7 +622,8 @@ export function createShow(template = 'arena'): Show {
     format: 'open-ambilight/6',
     name: template === 'arena' ? 'Nightfall' : templates[template],
     fixtures,
-    venue: isStudy(template)
+    ...(study ? { set: study.set } : {}),
+    venue: study ? study.venue : isStudy(template)
       ? { ...rockRoom }
       : template === 'amphitheatre'
         ? { width: 48, height: 17, depth: 28, backdrop: 'rock' }
@@ -597,7 +632,7 @@ export function createShow(template = 'arena'): Show {
           : template === 'red_rocks_stage'
             ? { width: 30, height: 12, depth: 15, backdrop: 'rock' }
             : { width: 22, height: 10, depth: 9 },
-    scenic: isStudy(template) || ['arena', 'theatre', 'amphitheatre', 'red_rocks_stage'].includes(template),
+    scenic: !!study || isStudy(template) || ['arena', 'theatre', 'amphitheatre', 'red_rocks_stage'].includes(template),
     master: 0.85,
     bpm: 128,
     duration: 120,

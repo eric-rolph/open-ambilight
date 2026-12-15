@@ -1,6 +1,7 @@
 import { configureStudy, studyModes } from './rockPatch';
 import { buildPatch } from './patch';
 import { isStudy } from './rockPlots';
+import { isVenueStudy, roomOf, venueNotes } from './venueStudies';
 import { type Show, type Layer, type Fixture, summarize, groups, effects, kinds } from './model';
 import { schemes, harmony, hue, type Rule } from './harmony';
 import { createShow, palettes, templates } from './presets';
@@ -184,6 +185,9 @@ export function newShow() {
     ['arena', 'Music2', 'Arena', '48 fixtures'],
     ['amphitheatre', 'Triangle', 'Outdoor festival', '400 fixtures'],
     ['blank', 'Plus', 'Empty venue', 'Build your plot'],
+    ['redrocks', 'Triangle', 'Red Rocks', 'Canyon · 400 lights'],
+    ['sydney', 'Music2', 'Sydney Opera House', 'Concert Hall · 16 pods'],
+    ['orlando', 'Box', 'Kia Center', 'Orlando · End stage'],
     ['waves', 'Waves', 'Linear waves', '120 bars + 12 hybrids'],
     ['sandstone', 'Triangle', 'Sandstone', '88 profiles · no wall'],
     ['breakup', 'Spotlight', 'Profile texture', '32 profiles'],
@@ -202,7 +206,7 @@ export function newShow() {
   function light() {
     const slot = dialog.querySelector<HTMLElement>('#study-modes')!;
     const key = list.value;
-    slot.hidden = !isStudy(key);
+    slot.hidden = !isStudy(key) && !isVenueStudy(key);
     slot.innerHTML = isStudy(key)
       ? field(
           'Fixture package',
@@ -216,7 +220,29 @@ export function newShow() {
         `<p aria-live="polite" id="package-summary"></p>
         <p>House paths are visual only. DMX holds focus. <a href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/red-rocks.md" target="_blank" rel="noopener">Study notes & sources ↗</a></p>`
       : '';
-    if (isStudy(key)) {
+    if (isVenueStudy(key)) {
+      const room = roomOf(key);
+      const house = room + '-house';
+      slot.innerHTML = field('Production', select('venuePackage', {
+        [room]: 'House + visiting production', [house]: 'House only',
+      }, key, 'Production package')) +
+        `<p aria-live="polite" id="package-summary"></p>
+        <p>${venueNotes[room]} Open <b>Set</b> to move a position with its lights.
+        <a href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/venue-studies.md" target="_blank" rel="noopener">Study notes &amp; sources ↗</a></p>`;
+      const picker = slot.querySelector<HTMLSelectElement>('[data-key=venuePackage]')!;
+      const summary = slot.querySelector<HTMLElement>('#package-summary')!;
+      function describe() {
+        list.value = picker.value;
+        const show = createShow(picker.value);
+        const patch = buildPatch(show.fixtures);
+        const houseCount = show.fixtures.filter(f => f.name.startsWith('House · ')).length;
+        const tour = show.fixtures.length - houseCount;
+        const n = patch.universes.length;
+        summary.textContent = `Study plot · ${houseCount} house fixtures${tour ? ' + ' + tour + ' tour' : ''} · ${show.set!.length} set pieces · ${n} ${n === 1 ? 'universe' : 'universes'}`;
+      }
+      picker.onchange = describe;
+      describe();
+    } else if (isStudy(key)) {
       const picker = slot.querySelector<HTMLSelectElement>('[data-key=studyMode]')!;
       const summary = slot.querySelector<HTMLElement>('#package-summary')!;
       const study = key;
@@ -245,7 +271,7 @@ export function newShow() {
       describe();
     }
     dialog.querySelectorAll<HTMLButtonElement>('[data-template]').forEach((b) => {
-      b.setAttribute('aria-pressed', String(b.dataset.template === list.value));
+      b.setAttribute('aria-pressed', String(b.dataset.template === (isVenueStudy(key) ? roomOf(key) : key)));
       b.onclick = () => {
         list.value = b.dataset.template!;
         light();
