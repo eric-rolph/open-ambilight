@@ -53,7 +53,7 @@ function tile(slot: number, x?: Executor) {
 export class PlaybackDesk {
   private row = document.createElement('div');
   private hud = document.createElement('div');
-  private rack = new PlaybackRack();
+  private rack = new PlaybackRack(() => this.h.show().fixtures);
   private source?: Show;
   private starter?: Executor[];
   private page = 1;
@@ -223,12 +223,12 @@ export class PlaybackDesk {
     <div ${calls?'class="pb-no-stack"':''}>${button('record', 'Record playback actions', 'Circle', 'Rec')}${button('replay', 'Replay from here · Shift to restart', 'Play', 'Replay')}</div>
     <div>${button('clear', 'Release all pages (Esc)', 'CircleOff', 'Release all')}<small id="pb-count"></small></div>
   </div><div class="pb-bank">${Array.from({ length: 8 }, (_, i) => tile(this.nth(i + 1), this.slot(this.nth(i + 1)))).join('')}</div>`;
-    if(calls) for(const edit of el.querySelectorAll<HTMLButtonElement>('[data-pb="edit"], [data-pb="tracking"]')){
+    if(calls) for(const edit of el.querySelectorAll<HTMLButtonElement>('[data-pb="edit"]')){
        edit.disabled=true;edit.title='Exit Cue stack to edit playback programming';
     }
     if (h.setTakes()) {
       for (const control of el.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
-        '.pb-bank button, .pb-bank input, [data-pb="build"], [data-pb="sheet"]',
+        '.pb-bank button:not([data-pb="tracking"]), .pb-bank input, [data-pb="build"], [data-pb="sheet"]',
       ))
         control.disabled = true;
     }
@@ -488,6 +488,18 @@ export class PlaybackDesk {
       return;
     }
     if (a === 'flash') return;
+    if (a === 'tracking') {
+      const x = this.slot(n);
+      if (!x) return;
+      let readOnly = this.rehearsing || this.h.setTakes();
+      if (!readOnly) {
+        try { this.h.editable(); } catch { readOnly = true; }
+      }
+      const s = this.materialize();
+      const stamp = () => this.rehearsing || this.h.setTakes() ? this.h.time() : now();
+      return openPlaybackTracking(s, x, this.rack.status(x, stamp(), s.bpm).step,
+        () => this.rack.sample(stamp(), s.bpm), this.save, readOnly);
+    }
     if (a === 'record' && this.rec) return this.finish();
     if (a === 'replay' && this.replay) return this.stopReplay();
     if (this.rehearsing) throw Error('Stop the recording or replay before editing.');
@@ -495,13 +507,6 @@ export class PlaybackDesk {
     this.h.editable();
     this.releaseHeld();
     const s = this.materialize();
-    if (a === 'tracking') {
-      const x = this.slot(n);
-      if (!x) return;
-      const at = now();
-      return openPlaybackTracking(s, x, this.rack.status(x, at, s.bpm).step,
-        () => this.rack.advance(now(), s.bpm, this.fired), this.save);
-    }
     if (a === 'sheet') return openTakeEditor(s, this.save, this.h.seek);
     if (a === 'edit') return programSlot(s, n, this.h.cue(), this.save, this.h.audition);
     if (a === 'build') return openBuilder(s, this.page, this.save, this.h.time, this.h.previewPage);

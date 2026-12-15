@@ -1,6 +1,7 @@
 import type { Cue, Show } from './model';
 import type { Executor } from './executors';
 import { equipment } from './equipment';
+import { goboSlots, goboWheels } from './goboSlots';
 import {
   attributeLabel,
   cellAttribute,
@@ -16,7 +17,7 @@ import {
 } from './tracking';
 
 const command =
-  /^cue\s+(current|[1-9]\d*)\s+fixture\s+(selected|[1-9]\d*)\s+(?:cell\s+([1-9]\d{0,5})\s+)?(level|color|pan|tilt|zoom|gobo)\s+(?:(\S+)\s+(track|only)|(block|release|clear))$/i;
+  /^cue\s+(current|[1-9]\d*)\s+fixture\s+(selected|[1-9]\d*)\s+(?:cell\s+([1-9]\d{0,5})\s+)?(level|color|pan|tilt|zoom|gobo|fixedgobo|indexedgobo)\s+(?:(\S+)\s+(track|only)|(block|release|clear))$/i;
 function parseValue(field: string, value?: string) {
   if (!value) return;
   if (field === 'level') {
@@ -42,13 +43,21 @@ export function trackingCommand(show: Show, line: string, current: number, selec
     throw Error('Select an existing ' + (x ? 'step' : 'cue') + ' and fixture by number.');
   const id = fixture.id;
   const field = match[4].toLowerCase();
-  let attr = field as Attribute;
+  let attr: Attribute = goboWheels.find((wheel) => wheel.toLowerCase() === field) ?? (field as Attribute);
   if (match[3]) {
     if (field !== 'level' && field !== 'color') throw Error('Choose level or color on a cell.');
     attr = cellAttribute(+match[3], field);
   }
   const operation = (match[6] ?? match[7]).toLowerCase() as Operation;
-  const value = parseValue(field, match[5]);
+  let value: string | number | undefined;
+  if (attr === 'fixedGobo' || attr === 'indexedGobo') {
+    if (match[5] !== undefined) {
+      const slots = goboSlots(fixture, attr);
+      if (!/^(?:0|[1-9]\d?)$/.test(match[5]) || !slots[+match[5]])
+        throw Error('Choose a documented ' + attributeLabel(attr).toLowerCase() + ' slot on this fixture.');
+      value = slots[+match[5]].value;
+    }
+  } else value = parseValue(field, match[5]);
   const issue = trackingIssue(fixture, attr, value);
   if (issue && operation !== 'clear') throw Error('Fixture ' + (fixtureIndex + 1) + ' · ' + issue);
   const cues = editTracking(stack, { id, index, attr, operation, owner: 'assistant', value });
@@ -69,7 +78,11 @@ export function trackingCommand(show: Show, line: string, current: number, selec
       attributeLabel(attr) +
       ' · ' +
       describeMove(move, attr) +
-      (attr === 'gobo' ? ' · Preview only' : ''),
+      (attr === 'gobo'
+        ? ' · Preview only'
+        : attr === 'fixedGobo' || attr === 'indexedGobo'
+          ? ' · Physical wheel'
+          : ''),
     ...(x ? { executor: x.slot, executorStep: index + 1 } : { cueIndex: index }),
     fixtureIndex,
   };
@@ -83,6 +96,10 @@ export function trackingContext(show: Show, index: number, fixture: number) {
     .filter((a) => !trackingIssue(f, a))
     .map((a) => a + ' ' + trackingBounds(f, a).join(' to ') + ' degrees');
   if (!trackingIssue(f, 'gobo')) allowed.push('gobo preview only');
+  for (const wheel of goboWheels) {
+    const slots = goboSlots(f, wheel);
+    if (slots.length) allowed.push(wheel.toLowerCase() + ' physical slots 0 to ' + (slots.length - 1));
+  }
   const cells = equipment(f).cells;
   if (cells > 1) {
     const fields = (['level', 'color'] as const).filter((key) => !trackingIssue(f, cellAttribute(1, key)));

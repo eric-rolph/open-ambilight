@@ -18,7 +18,11 @@ type Move = {
 
 function copy<K extends MarkLane>(to: Aim, from: Aim, key: K) {
   to[key] = from[key];
-  if (key === 'gobo') to.rotation = from.rotation;
+  if (key === 'gobo') {
+    to.rotation = from.rotation;
+    to.fixedGobo = from.fixedGobo;
+    to.indexedGobo = from.indexedGobo;
+  }
 }
 
 /** Timeline samples are a pure function of the cue and clock. A live GO can

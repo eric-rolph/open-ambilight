@@ -11,6 +11,7 @@ import { overlayPickup, type Pickup } from './followRoute';
 import { blendPose, HeadDrive, rankHeads, targetPose, lens, type Aim } from './heads';
 import { beamDefaults, fitBeam } from './beamControl';
 import { equipment, matchedPose, type Equipment } from './equipment';
+import { trackedAxis, motorPose } from './fixtureAxis';
 import { zoomRange } from './touring';
 import type { ExecutorFrame } from './executors';
 import { mixClaims, playbackClaims } from './playbackTracking';
@@ -319,29 +320,34 @@ function arcPose(
 ): Aim {
   const aim = targetPose(f, show.venue, rank, cue, look.rows, time, audio, preview);
   if (cue.arc && f.optic !== 'hybrid' && f.enabled) {
-  const { width, motion } = cue.arc;
-  if (width < 100 && look.rows.some((r) => r.layer.level && applies(r, f))) {
-    const range = f.personality ? zoomRange(f.personality) : undefined;
-    const min = range ? Math.min(range[0], range[1]) : 2;
-    const max = range ? Math.max(range[0], range[1]) : 60;
-    const zoom = clamp(aim.zoom ?? lens(f), min, max);
-    aim.zoom = min + (zoom - min) * (width / 100);
-  }
-  if (motion < 100 && f.personality && !f.optic) {
-    const pan = (f.personality.panRange ?? 360) / 2,
-      tilt = (f.personality.tiltRange ?? 180) / 2;
-    aim.pan = clamp(aim.pan, -pan, pan);
-    aim.tilt = clamp(aim.tilt, -tilt, tilt);
-  }
+    const { width, motion } = cue.arc;
+    if (width < 100 && look.rows.some((r) => r.layer.level && applies(r, f))) {
+      const range = f.personality ? zoomRange(f.personality) : undefined;
+      const min = range ? Math.min(range[0], range[1]) : 2;
+      const max = range ? Math.max(range[0], range[1]) : 60;
+      const zoom = clamp(aim.zoom ?? lens(f), min, max);
+      aim.zoom = min + (zoom - min) * (width / 100);
+    }
+    if (motion < 100 && f.personality && !f.optic) {
+      const pan = (f.personality.panRange ?? 360) / 2,
+        tilt = (f.personality.tiltRange ?? 180) / 2;
+      aim.pan = clamp(aim.pan, -pan, pan);
+      aim.tilt = clamp(aim.tilt, -tilt, tilt);
+    }
   }
   const track = look.tracking?.get(f.id);
   if (track) {
     for (const axis of ['pan', 'tilt', 'zoom'] as const)
-      if (track[axis] !== undefined) aim[axis] = track[axis];
+      if (track[axis] !== undefined) {
+        const [key, value] = trackedAxis(f, axis, track[axis]);
+        aim[key] = value;
+      }
     if (track.gobo !== undefined) {
       aim.gobo = track.gobo;
       aim.rotation = 0;
     }
+    if (track.fixedGobo !== undefined) aim.fixedGobo = track.fixedGobo;
+    if (track.indexedGobo !== undefined) aim.indexedGobo = track.indexedGobo;
   }
   return aim;
 }
@@ -472,14 +478,6 @@ function finishGraded(
 function finishBase(rgb: Uint8Array, prev: Uint8Array | undefined, mix: number, gain: number) {
   for (let j = 0; j < rgb.length; j++)
     rgb[j] = Math.round(gain * (prev ? prev[j] * (1 - mix) + rgb[j] * mix : rgb[j]));
-}
-
-function motorPose(f: Fixture, aim: Aim): Aim {
-  if (f.optic !== 'batten') return aim;
-  const roll = Math.sin((f.rotation * Math.PI) / 180);
-  // The same motor turns about the vertical axis after a quarter turn
-  // of the entire bar. Its center and sense depend on mounting orientation.
-  return Math.abs(roll) > 0.707 ? { ...aim, pan: 0, tilt: clamp(Math.sign(roll) * aim.pan, -90, 90) } : aim;
 }
 
 type MainLook = { bytes: Float64Array; preview?: Aim; physical?: Aim };
@@ -947,8 +945,7 @@ export class ShowEngine {
         // Do not write back into the interrupted-recall buffers.
         if (preview) preview = { ...preview };
         if (physical) physical = { ...physical };
-        mixClaims(owners, f, ordinal, count, dest, preview, physical, layers.tracking?.get(f.id));
-        overridden = true;
+        mixClaims(owners, f, ordinal, count, dest, undefined, undefined, layers.tracking?.get(f.id));
       }
       if (timing || buses) finishMix(rgb, !buses && capture ? capture.bytes : dest, intensity);
       else if (!graded && (prev || intensity !== 1)) {
@@ -964,6 +961,7 @@ export class ShowEngine {
       }
       if (preview && physical) {
         marks?.apply(ordinal, f, rgb, preview, physical, overridden);
+        if (owners?.length) mixClaims(owners, f, ordinal, count, undefined, preview, physical);
         const pickup = p.pickups?.get(f.id);
         if (pickup) {
           // Keep the underlying recalled look intact for a clean operator release.

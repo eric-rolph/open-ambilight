@@ -343,6 +343,65 @@ dialog.tracking-panel {
   & #tk-gobo svg {
     color: var(--stored);
   }
+  & #tk-wheel-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    color: #f5c688;
+    font-size: 11px;
+    line-height: 1.5;
+  }
+  & #tk-wheel-note svg {
+    flex: none;
+  }
+  & #tk-editor:has(#tk-wheel-note:not([hidden])) {
+    gap: 8px;
+  }
+  & .tk-cell[data-t-lane$='Gobo'] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px;
+  }
+  & .tk-cell[data-t-lane$='Gobo'] small {
+    grid-column: 1;
+    grid-row: 2;
+    margin-left: 0;
+  }
+  & .tk-cell[data-t-lane$='Gobo'] svg {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  & #tk-wheel {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+    max-height: 230px;
+    overflow: auto;
+    scrollbar-width: thin;
+  }
+  & #tk-wheel button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    padding: 3px 8px;
+    border: 1px solid var(--edge);
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+  }
+  & #tk-wheel small {
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 500;
+  }
+  & #tk-wheel button[aria-current='true'] {
+    border-color: var(--carried);
+  }
+  & #tk-wheel button:focus-visible {
+    outline-offset: -3px;
+  }
   & #tk-percent,
   & #tk-degrees {
     width: 90px;
@@ -447,7 +506,7 @@ dialog.tracking-panel {
     }
     & #tk-banks {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       width: 100%;
     }
     & #tk-banks button {
@@ -511,7 +570,7 @@ dialog.tracking-panel {
       padding-inline: 0;
     }
   }
-  @media (max-width: 525px) {
+  @media (max-width: 615px) {
     & #tk-banks button {
       flex-direction: column;
     }
@@ -523,6 +582,9 @@ dialog.tracking-panel {
     }
   }
   @media (max-width: 410px) {
+    & #tk-banks button {
+      font-size: 10px;
+    }
     & #tk-ops {
       grid-template-columns: repeat(6, minmax(0, 1fr));
     }

@@ -224,6 +224,8 @@ export function paintConsole(
     aim.framing = f.framing;
     aim.focusDistance = f.focusDistance;
     aim.gobo = f.gobo;
+    delete aim.fixedGobo;
+    delete aim.indexedGobo;
     frame.aim.set(id, aim);
     if (!snapshot || blackout || !f.enabled || (solo && solo !== f.group)) continue;
     const gain = show.master * show.levels[f.group];
@@ -231,7 +233,14 @@ export function paintConsole(
     for (const span of spans) {
       const record = snapshot.records.get(span.universe);
       if (record && record.expires > now) {
-        if (custom) customMode(custom.mode, f, record.slots, span.channel - 1, rgb, aim, gain);
+        if (custom) {
+          const start = span.channel - 1;
+          customMode(custom.mode, f, record.slots, start, rgb, aim, gain);
+          if (custom.wheels && start + custom.mode.channels.length <= record.slots.length)
+            for (const [index, wheel] of custom.wheels)
+              for (const [token, byte] of wheel.positions)
+                if (record.slots[start + index] === byte) aim[wheel.key] = token;
+        }
         else generic(f, record.slots, span.channel - 1, rgb, aim, gain, dest, span.count);
       }
       dest += span.count * 3;

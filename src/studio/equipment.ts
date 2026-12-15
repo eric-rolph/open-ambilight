@@ -1,5 +1,6 @@
 import type { Fixture, Cue, Layer } from './model';
 import type { Aim } from './heads';
+import { battenSign } from './fixtureAxis';
 import { roles } from './stageGroups';
 import { beamControls } from './beamControl';
 import { frameRoles } from './gdtfFrame';
@@ -206,9 +207,12 @@ export function fitGenerated(cues: Cue[], rig: Inventory) {
 export function matchedPose(f: Fixture, input: Aim, spec: Equipment): Aim {
   const aim = { ...input };
   const p = f.personality;
+  const upright = !!battenSign(f);
   for (const k of ['pan', 'tilt'] as const) {
-    const limit = (k === 'pan' ? (p?.panRange ?? 360) : (p?.tiltRange ?? 180)) / 2;
-    aim[k] = spec.controls[k] ? Math.min(limit, Math.max(-limit, aim[k])) : f[k];
+    const motor = upright ? (k === 'pan' ? 'tilt' : 'pan') : k;
+    const reach = (motor === 'pan' ? (p?.panRange ?? 360) : (p?.tiltRange ?? 180)) / 2;
+    const limit = upright ? Math.min(90, reach) : reach;
+    aim[k] = spec.controls[motor] ? Math.min(limit, Math.max(-limit, aim[k])) : f[k];
   }
   if (!spec.controls.focus) delete aim.focusDistance;
   for (const k of ['iris', 'frost', 'framing'] as const) if (!spec.controls[k]) delete aim[k];

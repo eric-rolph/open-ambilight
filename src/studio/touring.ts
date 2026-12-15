@@ -19,7 +19,7 @@ const iris = { 0: 'Full diameter', 48: '¼ travel', 96: '½ travel', 143: '¾ tr
 const rivale: Chart = {
   url: 'https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf',
   manual: 'https://www.ayrton.eu/wp-content/uploads/2024/04/RivaleProfile_Web_EN_Alu.pdf',
-  note: 'V117 · Select 540° pan and 270° tilt on the fixture. Zoom uses 4–52°. The wheels stay at the positions chosen here. Continuous rotation is off.',
+  note: 'V117 · Select 540° pan and 270° tilt on the fixture. Zoom uses 4–52°. Tracked fixed gobos override the patched position. Continuous rotation is off.',
   beam: [4, 52],
   open: (n) => (n >= 11 && n <= 20) || (n >= 118 && n <= 126) || (n >= 181 && n <= 191) || n >= 246,
   options: {

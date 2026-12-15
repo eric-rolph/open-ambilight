@@ -1,5 +1,6 @@
 import { groups, patterns, type Cue, type Show } from './model';
 import { equipment } from './equipment';
+import { goboSlots } from './goboSlots';
 import {
   attributeLabel,
   cellAttribute,
@@ -31,6 +32,7 @@ const banks = {
   light: ['Light', 'Sun'],
   position: ['Position', 'Move'],
   beam: ['Beam', 'Aperture'],
+  wheels: ['Wheels', 'Disc3'],
   emitters: ['Emitters', 'Grid3x3'],
 } as const;
 type Bank = keyof typeof banks;
@@ -39,12 +41,14 @@ function pair(bank: Bank, n: number): [Attribute, Attribute] {
     case 'light': return ['level', 'color'];
     case 'position': return ['pan', 'tilt'];
     case 'beam': return ['zoom', 'gobo'];
+    case 'wheels': return ['fixedGobo', 'indexedGobo'];
     case 'emitters': return [cellAttribute(n, 'level'), cellAttribute(n, 'color')];
   }
 }
 const isColor = (attr: Attribute) => attr === 'color' || attr.endsWith(':color');
 const isLevel = (attr: Attribute) => attr === 'level' || attr.endsWith(':level');
 const isAngle = (attr: Attribute) => attr === 'pan' || attr === 'tilt' || attr === 'zoom';
+const isWheel = (attr: Attribute) => attr === 'fixedGobo' || attr === 'indexedGobo';
 const lane = (attr: Attribute) => '[data-t-lane="' + attr + '"]';
 type Pattern = keyof typeof patterns;
 const plates: Record<Pattern, string> = {
@@ -75,8 +79,9 @@ function cell(t: Trace | undefined, index: number, attr: Attribute, num: (i: num
   const color = isColor(attr) && typeof t?.value === 'string' ? `<i style="background:${esc(t.value)}"></i>` : '';
   const bar = isLevel(attr) && typeof t?.value === 'number' ? `<b style="width:${t.value * 100}%"></b>` : '';
   const tip = t ? num(t.index) + ' · ' + describeMove(t, attr) : 'No stored value';
+  const value = esc(trackLabel(t, attr));
   return `<button type="button" class="tk-cell ${local ? 'tk-stored' : t ? 'tk-carry' : ''}" data-t-lane="${attr}" title="${esc(tip)}"
-    aria-label="${num(index)} ${attributeLabel(attr)} ${trackLabel(t, attr)} · ${esc(tip)}">${bar}${color}${trackLabel(t, attr)}
+    aria-label="${num(index)} ${attributeLabel(attr)} ${value} · ${esc(tip)}">${bar}${color}${value}
     <small>${!local && t ? '↳ ' : ''}${label}</small>${t?.protected ? icon('LockKeyhole', 11) : ''}</button>`;
 }
 
@@ -91,13 +96,16 @@ export function openTracking(
   if (!show.cues[initial]) throw Error(scope ? 'Select a playback step first.' : 'Select a cue first.');
   const num = (i: number) => (scope ? 'S' : 'Q') + pad(i + 1);
   const wording = (s: string) => scope ? s.replaceAll('cue', 'step').replaceAll('Cue', 'Step') : s;
+  let bank: Bank = 'light', emitter = 1, pattern: Pattern = 'open';
   const explain = (k: Operation) => k === 'release' && scope
     ? 'Let go of this attribute until the next move on this playback.'
+    : k === 'release' && bank === 'wheels'
+    ? 'Return to the patched wheel setting until the next move.'
     : wording(help[k]);
   const choices = (Object.keys(help) as Operation[])
     .map((k) => `<button type="button" data-t-op="${k}" title="${explain(k)}">${wording(modeNames[k])}</button>`)
     .join('');
-  let bank: Bank = 'light', emitter = 1, pattern: Pattern = 'open';
+  let selectedSlot: string | undefined;
   const draft: Cue[][] = [show.cues];
   const current = () => draft[draft.length - 1];
   let index = initial,
@@ -167,6 +175,8 @@ export function openTracking(
         <div id="tk-gobo" role="group" aria-label="Gobo preview">
           ${(Object.keys(patterns) as Pattern[]).map(k => `<button type="button" data-t-gobo="${k}"><svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true" fill="currentColor">${plates[k]}</svg>${patterns[k]}</button>`).join('')}
         </div>
+        <div id="tk-wheel-note" hidden>${icon('Disc3', 16)}<span>Physical wheel · These slots move the wheel when output is enabled. Preview artwork is separate under Beam.</span></div>
+        <div id="tk-wheel" role="group" aria-label="Factory wheel slots" hidden></div>
         <p id="tk-hint"></p>
         <label class="tk-check" id="tk-guard"><input id="tk-protect" type="checkbox">Protect from AI edits</label>
         <div id="tk-impact" role="status"></div>
@@ -257,7 +267,8 @@ export function openTracking(
     }
     const keys = lanes();
     attr = available(keys[slot]) ? keys[slot] : keys.find(available) ?? keys[0];
-    const title = (key: Attribute) => isColor(key) ? 'Color' : isLevel(key) ? 'Level' : attributeLabel(key);
+    const title = (key: Attribute) => key === 'fixedGobo' ? 'Fixed' : key === 'indexedGobo' ? 'Indexed'
+      : isColor(key) ? 'Color' : isLevel(key) ? 'Level' : attributeLabel(key);
     tabs.forEach((b, i) => {
       const key = keys[i];
       b.dataset.tAttr = key;
@@ -296,6 +307,7 @@ export function openTracking(
   function reset() {
     dirty = false;
     op = 'track';
+    selectedSlot = undefined;
     browse();
     const active = source();
     const f = unit();
@@ -303,7 +315,8 @@ export function openTracking(
     field('origin').innerHTML = active
       ? `<button id="tk-jump" type="button" ${active.index === index ? 'disabled' : ''}>${active.index === index ? 'Stored here' : 'From ' + num(active.index) + ' ↗'}</button>
       <span>${esc(describeMove(active, attr))}</span>`
-      : scope ? 'No move on this playback' : bank === 'emitters' ? 'Follows the fixture' : 'Follows the animated layers';
+      : scope ? 'No move on this playback' : isWheel(attr) ? 'Follows the patched wheel setting'
+      : bank === 'emitters' ? 'Follows the fixture' : 'Follows the animated layers';
     if (active)
       btn('jump').onclick = () => {
         keepPending();
@@ -323,6 +336,16 @@ export function openTracking(
         control.setAttribute('aria-label', attributeLabel(attr) + ' degrees' + (key === 'degrees' ? '' : ' slider'));
       }
       hint = `${min}° to ${max}° · ${attr === 'zoom' ? 'Beam angle' : 'Absolute ' + attr} on this fixture.`;
+    } else if (isWheel(attr)) {
+      // An inherited position is informational. Require an explicit slot
+      // selection even when re-storing that same position as a new move.
+      const slots = goboSlots(f, attr);
+      field('wheel').innerHTML = slots.map(({value, label, byte}) =>
+        `<button type="button" data-t-slot="${esc(value)}" title="${esc(label)} · DMX ${byte}"
+          ${active?.value === value ? 'aria-current="true"' : ''}>
+          <span>${esc(label)}</span><small>DMX ${byte}</small></button>`).join('');
+      hint = 'Choose a factory slot to store a move. Release returns control to ' +
+        (scope ? 'the underlying look.' : 'the patch.');
     } else if (attr === 'gobo') {
       pattern = (active?.value as Pattern | undefined) ?? f.gobo ?? 'open';
       hint = 'Preview only. These patterns leave the physical wheel unchanged.' +
@@ -351,7 +374,8 @@ export function openTracking(
       stored = active?.index === index;
     const unsupported = trackingIssue(unit(), attr);
     for (const b of ops) {
-      const k = b.dataset.tOp;
+      const k = b.dataset.tOp as Operation;
+      b.title = explain(k);
       b.setAttribute('aria-pressed', String(k === op));
       b.disabled = k === 'clear' ? !stored : !!unsupported || (k === 'block' && !active);
     }
@@ -360,6 +384,10 @@ export function openTracking(
     field('color').hidden = !(usesValue && isColor(attr));
     field('angle').hidden = !(usesValue && isAngle(attr));
     field('gobo').hidden = !(usesValue && attr === 'gobo');
+    field('wheel-note').hidden = !isWheel(attr);
+    field('wheel').hidden = !(usesValue && isWheel(attr));
+    if (isWheel(attr)) for (const b of field('wheel').querySelectorAll<HTMLButtonElement>('[data-t-slot]'))
+      b.setAttribute('aria-pressed', String(b.dataset.tSlot === selectedSlot));
     for (const b of gobos) b.setAttribute('aria-pressed',String(b.dataset.tGobo === pattern));
     field('hint').hidden = !usesValue;
     field('guard').hidden = op === 'clear' || !!unsupported;
@@ -374,10 +402,12 @@ export function openTracking(
       if (!dirty && stored && !!active.protected !== lock.checked)
         next = protectInstruction(current(), index, id(), attr, lock.checked);
       else if (dirty) {
+        if (usesValue && isWheel(attr) && !selectedSlot) throw Error('Choose a factory slot for this move.');
         const value = !usesValue ? undefined
           : isLevel(attr) ? input('percent').valueAsNumber / 100
           : isColor(attr) ? input('hex').value.trim()
           : attr === 'gobo' ? pattern
+          : isWheel(attr) ? selectedSlot
           : input('degrees').valueAsNumber;
         const issue = trackingIssue(unit(), attr, op === 'block' ? active?.value : value);
         if (op !== 'clear' && issue) throw Error(issue);
@@ -489,6 +519,13 @@ export function openTracking(
       dirty = true;
       update();
     };
+  field('wheel').onclick = (e) => {
+    const slot = (e.target as Element).closest<HTMLButtonElement>('[data-t-slot]')?.dataset.tSlot;
+    if (!slot || !isWheel(attr)) return;
+    selectedSlot = slot;
+    dirty = true;
+    update();
+  };
   for (const b of tabs)
     b.onclick = () => {
       if (attr === b.dataset.tAttr) return;

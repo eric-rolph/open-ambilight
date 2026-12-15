@@ -292,7 +292,7 @@ function partProgress(clock: PartClock, window?: Window) {
 export function fixtureTiming(
   plan: Transition,
   mix: number,
-  f: Fixture,
+  f: Pick<Fixture, 'id' | 'group' | 'kind' | 'ledCount' | 'x'>,
   ordinal: number,
   count: number,
   clocks?: PartClocks | number,

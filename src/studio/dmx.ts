@@ -246,6 +246,8 @@ export class DmxOutput {
           pan,
           tilt,
           zoom,
+          fixedGobo: aims?.get(id)?.fixedGobo,
+          indexedGobo: aims?.get(id)?.indexedGobo,
           focusDistance,
           iris,
           frost,

@@ -1,4 +1,5 @@
-import type { ClaimStamp, Executor, ExecutorFrame, TakeEvent } from './executors';
+import type { ClaimStamp, Executor, ExecutorFrame, TakeEvent, InterruptedMoves } from './executors';
+import { captureMoves } from './playbackTracking';
 import { maxTake } from './executors';
 import { clamp, type Cue, type Show } from './model';
 import { cueDuration } from './transition';
@@ -17,6 +18,7 @@ type Run = {
   stamps?: ClaimStamp[];
   priorStamps?: ClaimStamp[];
   asserted?: ClaimStamp;
+  origins?: InterruptedMoves;
 };
 export interface PlaybackStatus {
   level: number;
@@ -62,10 +64,12 @@ function clock(r: Run, step: number, prior: number | undefined, start: number, b
       const back = previous ? 1 + (prior ?? step) - source : step - source;
       stamp = { at: start - back * spanSeconds, serial: launch.serial };
     }
-    return asserted && (asserted.at > stamp.at ||
-      (asserted.at === stamp.at && asserted.serial > stamp.serial)) ? asserted : stamp;
+    return asserted &&
+      (asserted.at > stamp.at || (asserted.at === stamp.at && asserted.serial > stamp.serial))
+      ? asserted
+      : stamp;
   };
-  return { x, step, prior, claim };
+  return { x, step, prior, claim, origins: r.origins };
 }
 function frame(r: Run, t: number, level: number, bpm: number): ExecutorFrame {
   const { step, prior, age } = indexAt(r, t, bpm);
@@ -133,6 +137,8 @@ export function isolatedExecutor(x: Executor, bpm: number, time: number, step = 
 
 /** All times in seconds. Manual performance and deterministic replay share the same mixer. */
 export class PlaybackRack {
+  constructor(private readonly fixtures?: () => Show['fixtures']) {}
+  private replayRig?: Show['fixtures'];
   private serial = 0;
   private runs = new Map<string, Run>();
   private levels = new Map<string, number>();
@@ -170,6 +176,7 @@ export class PlaybackRack {
     };
   }
   reset() {
+    this.replayRig = undefined;
     this.serial = 0;
     this.runs.clear();
     this.waiting.clear();
@@ -245,6 +252,17 @@ export class PlaybackRack {
     if (prior && !prior.off && x.mode === 'manual' && action === 'go') {
       r = prior;
       if (r.latched) {
+        if (x.trackingPriority !== undefined) {
+          const active = frame(r, t, this.level(x), bpm);
+          r.origins =
+            active.mix < 1
+              ? captureMoves(
+                  [...this.runs.values()].map((run) => frame(run, t, this.level(run.x), bpm)),
+                  x.id,
+                  this.replayRig ?? this.fixtures?.(),
+                )
+              : undefined;
+        }
         r.priorSince = r.since;
         r.prior = x.steps.length > 1 ? r.step : undefined;
         r.step = (r.step + 1) % x.steps.length;
@@ -283,12 +301,23 @@ export class PlaybackRack {
       onGo?.(item.x, item.at);
     }
     this.expire(t, bpm);
+    return this.sample(t, bpm);
+  }
+  /** Inspect the current desk without firing pending GO events or expiring runs. */
+  sample(t: number, bpm: number) {
     return [...this.runs.values()].map((r) => frame(r, t, this.level(r.x), bpm));
   }
   /** Rebuild on seek, wrap or edits. No commands are issued to devices. */
   read(s: Show, t: number) {
-    if (this.source !== s.take || this.seen !== s.executors || t < this.last || this.tempo !== s.bpm) {
+    if (
+      this.source !== s.take ||
+      this.seen !== s.executors ||
+      this.replayRig !== s.fixtures ||
+      t < this.last ||
+      this.tempo !== s.bpm
+    ) {
       this.reset();
+      this.replayRig = s.fixtures;
       this.source = s.take;
       this.seen = s.executors;
       this.tempo = s.bpm;

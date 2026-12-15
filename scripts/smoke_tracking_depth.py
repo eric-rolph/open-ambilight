@@ -31,7 +31,7 @@ def rehearse(page, base):
         for width in (320, 390, 768, 1440):
             page.set_viewport_size({'width': width, 'height': 880})
             for selector in ('#dialog', '#tk', '#tk-banks', '#tk-cells', '#tk-table',
-                             '#tk-gobo', '#tk-ops', '#tk-editor', '.tk-foot'):
+                             '#tk-gobo', '#tk-wheel', '#tk-ops', '#tk-editor', '.tk-foot'):
                 element = q(selector)
                 if element.is_visible():
                     assert element.evaluate('e=>e.scrollWidth <= e.clientWidth+1'), (width, selector)
@@ -69,8 +69,43 @@ def rehearse(page, base):
     expect(cell(2, 'gobo')).to_contain_text('Dots')
     expect(cell(3, 'gobo')).to_contain_text('Restore')
     expect(cell(4, 'gobo')).to_contain_text('Linear bars')
+    # Preview artwork never selects hardware. A factory move requires an explicit slot.
+    bank('wheels')
+    expect(q('#tk-wheel-note')).to_contain_text('Physical wheel')
+    expect(q('[data-t-attr=fixedGobo]')).to_be_enabled()
+    expect(q('[data-t-attr=indexedGobo]')).to_be_disabled()
+    expect(cell(2, 'fixedGobo')).to_contain_text('Patch')
+    expect(q('[data-t-slot][aria-pressed=true]')).to_have_count(0)
+    q('[data-t-op=only]').click()
+    expect(q('#tk-impact')).to_contain_text('Choose a factory slot')
+    expect(q('#tk-stage')).to_be_disabled()
+    expect(q('#tk-save')).to_be_disabled()
+    tunnel = q('[data-t-slot="rivale-42:1"]')
+    expect(tunnel).to_contain_text('Tunnel')
+    expect(tunnel).to_contain_text('DMX 14')
+    tunnel.click()
+    expect(q('#tk-impact')).to_contain_text('Q03 Patch')
+    layout()
+    q('#tk-stage').click()
+    expect(cell(2, 'fixedGobo')).to_contain_text('Tunnel')
+    expect(cell(3, 'fixedGobo')).to_contain_text('Restore')
+    expect(q('#tk-protect')).to_be_checked()
+    expect(tunnel).to_have_attribute('aria-current', 'true')
+    expect(tunnel).to_have_attribute('aria-pressed', 'false')
+    cell(4, 'fixedGobo').click()
+    q('[data-t-slot="rivale-42:0"]').click()
+    cell(5, 'fixedGobo').click()
+    q('[data-t-op=release]').click()
+    expect(q('#tk-explain')).to_contain_text('patched wheel')
+    q('#tk-stage').click()
+    expect(cell(4, 'fixedGobo')).to_contain_text('Open')
+    expect(cell(5, 'fixedGobo')).to_contain_text('Release')
+    cell(2, 'fixedGobo').click()
+    bank('beam')
+    expect(cell(2, 'gobo')).to_contain_text('Dots')
     # A generic head can preview a gobo but has no zoom address.
     q('#tk-find').fill('2')
+    expect(q('[data-t-bank=wheels]')).to_be_disabled()
     expect(q('[data-t-attr=zoom]')).to_be_disabled()
     expect(q('[data-t-attr=gobo]')).to_have_attribute('aria-pressed', 'true')
 
@@ -121,6 +156,11 @@ def rehearse(page, base):
     assert row['pan']['value'] == -37.25 and row['pan']['protected']
     assert row['tilt']['value'] == -14 and 'protected' not in row['tilt']
     assert row['zoom']['value'] == 15.5 and row['gobo']['value'] == 'dots'
+    assert row['fixedGobo']['value'] == 'rivale-42:1' and row['fixedGobo']['protected']
+    assert 'indexedGobo' not in row
+    assert edited['cues'][2]['tracking'][first]['fixedGobo']['value'] is None
+    assert edited['cues'][3]['tracking'][first]['fixedGobo']['value'] == 'rivale-42:0'
+    assert edited['cues'][4]['tracking'][first]['fixedGobo']['value'] is None
     assert row['level']['value'] == .7 and 'color' not in row
     assert edited['cues'][2]['tracking'][first]['gobo']['value'] == 'petals'
     row = edited['cues'][1]['tracking'][matrix]
@@ -139,6 +179,9 @@ def rehearse(page, base):
     bank('beam')
     expect(cell(2, 'zoom')).to_contain_text('15.5°')
     expect(cell(2, 'gobo')).to_contain_text('Dots')
+    bank('wheels')
+    expect(cell(2, 'fixedGobo')).to_contain_text('Tunnel')
+    expect(cell(4, 'fixedGobo')).to_contain_text('Open')
     q('#tk-find').fill('193')
     bank('emitters')
     q('#tk-written').select_option('63')

@@ -34,6 +34,25 @@ afterEach(() => {
 });
 
 describe('Studio output via simulated local bridge', () => {
+  it('keeps tracked stationary wheel detents through browser output and blackout', async () => {
+    const mode = touringModes().find(p => p.catalog === 'vl3600-49')!;
+    const fixture = applyPersonality({ ...head, kind: 'moving_head' }, mode, true);
+    const layout = buildPatch([fixture]);
+    const wheels: number[][] = [];
+    vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
+      if (path === root + '/open') return Response.json({ ...caps, holdMask: true });
+      // DMX slots 18–20 plus ten bytes of header and universe number.
+      if (path === root) wheels.push(Array.from((init.body as Uint8Array).slice(27, 30)));
+      return success();
+    }));
+    const out = new DmxOutput(vi.fn());
+    await out.connect(url, layout.layoutKey);
+    const aim = {pan:5,tilt:0,fixedGobo:'vl3600-49:2',indexedGobo:'vl3600-49:4'};
+    out.send(layout, new Map([[fixture.id, new Uint8Array([200,0,0])]]), false, new Map([[fixture.id, aim]]));
+    out.send(layout, new Map(), true);
+    await vi.waitFor(() => expect(wheels).toEqual([[52,0,23],[52,0,23]]));
+    await out.disconnect();
+  });
   const plan = {
     version: 1 as const,
     routes: [{ protocol: 'artnet' as const, ip: '192.0.2.11', first: 1, last: 1, start: 0 }],

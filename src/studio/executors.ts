@@ -1,4 +1,5 @@
 import { validateCueStack, type Cue } from './model';
+import type { Attribute } from './tracking';
 
 export const modes = { manual: 'Manual GO', loop: 'Loop', once: 'One shot' };
 export const mixes = { htp: 'Highest (HTP)', add: 'Add', replace: 'Replace', multiply: 'Multiply' };
@@ -25,11 +26,24 @@ export type TakeEvent = {
   value?: number;
 };
 export type ClaimStamp = { at: number; serial: number };
+export type InterruptedMoves = Map<
+  string,
+  Map<
+    Attribute,
+    {
+      value: string | number;
+      index: number;
+      weight: number;
+      stamp: ClaimStamp;
+    }
+  >
+>;
 export type ExecutorFrame = {
   tracking?: {
     x: Executor;
     step: number;
     prior?: number;
+    origins?: InterruptedMoves;
     claim: (source: number, previous: boolean) => ClaimStamp;
   };
   cue: Cue;
@@ -113,7 +127,7 @@ export function validateExecutors(s: DeskData): void {
       !valid(e.at, at, s.duration) ||
       !ids.has(e.executor) ||
       !['go', 'off', 'level', 'bump', 'release', 'assert'].includes(e.action) ||
-      (e.action === 'assert' && xs.find(x => x.id === e.executor)?.trackingPriority === undefined) ||
+      (e.action === 'assert' && xs.find((x) => x.id === e.executor)?.trackingPriority === undefined) ||
       (e.action === 'level' ? !valid(e.value, 0, 1) : e.value !== undefined)
     )
       throw Error('Check the recording. Events must be ordered, in range and linked to existing playbacks.');

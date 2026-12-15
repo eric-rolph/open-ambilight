@@ -4,6 +4,7 @@ import type { Framing } from './framing';
 import { frameByte, isFrameRole } from './gdtfFrame';
 import { holdRoles, personalityProfile, validatePersonality, type Personality } from './personalities';
 import { touringChart, zoomRange } from './touring';
+import { goboSlots } from './goboSlots';
 
 export const MAX_UNIVERSE = 32768;
 const MAX_PIXELS = 250000;
@@ -30,6 +31,7 @@ export interface PatchRow {
   custom?: CustomMode;
 }
 interface CustomMode {
+  wheels?: Map<number, { key: 'fixedGobo' | 'indexedGobo'; positions: Map<string,number> }>;
   mode: Personality;
   hold: boolean;
   optics: BeamMap[];
@@ -56,6 +58,8 @@ export interface Patch {
 export type Aim = {
   pan: number;
   tilt: number;
+  fixedGobo?: string;
+  indexedGobo?: string;
   zoom?: number;
   focusDistance?: number;
   iris?: number;
@@ -172,6 +176,13 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
             if (slot !== undefined) fineOffsets[i] = slot - i;
           });
         row.custom = { mode, hold, fineOffsets, dimmers, whites, optics: beamControls(mode) };
+        for (const key of ['fixedGobo', 'indexedGobo'] as const) {
+          const name = key === 'fixedGobo' ? 'Fixed gobo' : 'Indexed gobo';
+          const index = mode.channels.findIndex(ch => ch.role === 'gobo' && ch.name === name);
+          if (index < 0) continue;
+          const positions = new Map(goboSlots(f, key).map(option => [option.value, option.byte]));
+          if (positions.size) (row.custom.wheels ??= new Map()).set(index, {key, positions});
+        }
         if (hold) headCount++;
       } catch (error) {
         row.errors.push(error instanceof Error ? error.message : 'Check the channel mapping.');
@@ -357,7 +368,15 @@ function writeCustom(
         // Use a single steady-open value only while emitting. Never fade through effects.
         if (master) frame[slot] = ch.value!;
         continue;
-      case 'gobo':
+      case 'gobo': {
+        // Only discrete factory detents. Unknown tokens retain the patched
+        // setting. No caller can submit a raw byte or sweep across macros.
+        const wheel = custom.wheels?.get(i);
+        const token = wheel && aim[wheel.key];
+        const position = wheel && token !== undefined ? wheel.positions.get(token) : undefined;
+        frame[slot] = position ?? ch.value ?? 0;
+        continue;
+      }
       case 'wheel':
       case 'optic':
         frame[slot] = ch.value ?? 0;

@@ -1,8 +1,9 @@
 import { patterns, type Cue, type Fixture } from './model';
 import { equipment } from './equipment';
 import { panLimit, tiltLimit } from './focusPath';
+import { catalogGobo, goboSlots, goboWheels, wheelNames } from './goboSlots';
 
-export const attributes = ['level', 'color', 'pan', 'tilt', 'zoom', 'gobo'] as const;
+export const attributes = ['level', 'color', 'pan', 'tilt', 'zoom', 'gobo', ...goboWheels] as const;
 type CellField = 'level' | 'color';
 type CellAttribute = `cell:${number}:${CellField}`;
 export type Attribute = (typeof attributes)[number] | CellAttribute;
@@ -20,6 +21,8 @@ export type TrackingRow = {
   tilt?: Move<number>;
   zoom?: Move<number>;
   gobo?: Move<Gobo>;
+  fixedGobo?: Move<string>;
+  indexedGobo?: Move<string>;
 } & Partial<Record<`cell:${number}:level`, Move<number>>> &
   Partial<Record<`cell:${number}:color`, Move<string>>>;
 export type Instruction = NonNullable<TrackingRow[Attribute]>;
@@ -29,6 +32,8 @@ export type TrackedLook = CellLook & {
   tilt?: number;
   zoom?: number;
   gobo?: Gobo;
+  fixedGobo?: string;
+  indexedGobo?: string;
   cells?: ReadonlyMap<number, CellLook>;
 };
 export type Trace = Instruction & { index: number };
@@ -47,6 +52,7 @@ function validAttribute(key: string): key is Attribute {
   return attributes.some((a) => a === key) || !!cellOf(key);
 }
 export function attributeLabel(attr: Attribute) {
+  if (attr === 'fixedGobo' || attr === 'indexedGobo') return wheelNames[attr];
   const cell = cellOf(attr);
   return cell ? 'Cell ' + cell.n + ' ' + cell.field : attr[0].toUpperCase() + attr.slice(1);
 }
@@ -64,6 +70,8 @@ function valueIssue(attr: Attribute, v: unknown, f?: Fixture) {
       return `Set ${attr} from ${lo}° to ${hi}°.`;
   } else if (attr === 'gobo') {
     if (typeof v !== 'string' || !Object.hasOwn(patterns, v)) return 'Choose a supported gobo pattern.';
+  } else if (attr === 'fixedGobo' || attr === 'indexedGobo') {
+    if (!catalogGobo(attr, v)) return 'Choose a documented factory gobo position.';
   } else if (attr === 'level' || attr.endsWith(':level')) {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1)
       return 'Set a tracked level from 0% to 100%.';
@@ -88,6 +96,11 @@ export function trackingIssue(f: Fixture, attr: Attribute, value?: unknown): str
     } else if (f.profile !== 'rgb' && f.profile !== 'rgbw') return 'No independent cell mapping.';
   } else if (attr === 'gobo') {
     if (f.kind !== 'moving_head' && f.kind !== 'spot') return 'This fixture has no gobo preview.';
+  } else if (attr === 'fixedGobo' || attr === 'indexedGobo') {
+    const slots = goboSlots(f, attr);
+    if (!slots.length) return 'No verified ' + wheelNames[attr].toLowerCase() + ' wheel on this mode.';
+    if (value != null && !slots.some((s) => s.value === value))
+      return 'Gobo position does not match this factory mode.';
   } else if (attr === 'color' || attr === 'pan' || attr === 'tilt' || attr === 'zoom') {
     if (!equipment(f).controls[attr]) return 'No ' + (attr === 'color' ? 'full color' : attr) + ' mapping.';
   }
@@ -289,6 +302,8 @@ export function protectInstruction(
 }
 
 export function trackLabel(move?: Instruction, attr?: Attribute) {
+  if (attr === 'fixedGobo' || attr === 'indexedGobo')
+    return move?.value == null ? 'Patch' : (catalogGobo(attr, move.value)?.label ?? 'Unknown slot');
   if (move?.value == null) return 'Layers';
   if (attr === 'pan' || attr === 'tilt' || attr === 'zoom') return move.value + '°';
   if (attr === 'gobo') return patterns[move.value as Gobo];

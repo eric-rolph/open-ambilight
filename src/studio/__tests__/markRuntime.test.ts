@@ -3,6 +3,8 @@ import { EMPTY_AUDIO_ANALYSIS } from '../../driver/audioReactive';
 import { CueStack, nextRecall } from '../cueStack';
 import { ShowEngine, type Playback } from '../engine';
 import { framePreset } from '../framing';
+import { makeExecutor } from '../executorDesign';
+import { auditionExecutor } from '../executorRuntime';
 import { markLanes, planMarks, type Mark } from '../marks';
 import { clamp, cueAt, validateShow, type Cue } from '../model';
 import { buildPatch, encodeDmx } from '../patch';
@@ -98,6 +100,17 @@ function rig(options: Partial<Mark> = {}) {
 }
 
 describe('Move in black playback', () => {
+  it('keeps dark moves on every unclaimed axis when a tracking playback is active', () => {
+    const {sample,cues,show} = rig();
+    const x = makeExecutor(1, [cues[0]]);
+    x.trackingPriority = 40;
+    const color = {value:'#00ff00', kind:'move', owner:'operator'} as const;
+    x.steps[0].tracking = {a:{color}};
+    const executors = [auditionExecutor(x, show.bpm, 1)];
+    expect(sample(7.5, {executors})).toMatchObject({output:halfway,rgb:[0,0,0]});
+    x.steps[0].tracking = {a:{color,tilt:{...color,value:-12}}};
+    expect(sample(7.5, {executors})).toMatchObject({output:{...halfway,tilt:-12},rgb:[0,0,0]});
+  });
   it('holds the lit focus through fade down, travels in the dark and reveals without returning to park', () => {
     const { sample, show } = rig();
     expect(planMarks(show)[0]).toMatchObject({ dark: 1, source: 1, start: 5.5, end: 9.5, status: 'ready' });
