@@ -172,7 +172,9 @@ export class PlayerHost {
   }
 
   spawn(id, plan, bins) {
-    const worker = new Worker(new URL('./playerWorker.mjs', import.meta.url), { workerData: { plan, bins } });
+    const worker = new Worker(new URL('./playerWorker.mjs', import.meta.url), {
+      workerData: { plan, bins, paired: !!this.info.pair },
+    });
     const renderer = { id, worker, last: 0 };
     this.workers.add(renderer);
     return new Promise((resolve, reject) => {
@@ -432,10 +434,13 @@ export class PlayerHost {
           this.recoverySeat = this.bridge.pair.recovery;
           this.note('Primary recovery · ' + this.recoverySeat, { recovery: this.recoverySeat });
         }
+        const delay = performance.now() - row.t;
         this.bridge.send(
           packet,
           status.blackout,
-          (e) => void this.stop('Bridge failure. ' + message(e)),
+          (e) => void this.stop('Bridge failure. ' + message(e) + (this.info.pair
+            ? ` Workers ${this.workers.size}/2, state ${status.state}, lock ${!!row.external?.locked}, label age ${Math.round(row.external?.ageMs)} ms, dispatch ${Math.round(delay)} ms, render ${Math.round(elapsed)} ms.`
+            : '')),
           row.expiresAt,
           this.info.pair ? {
             generation: row.external.generation,

@@ -33,6 +33,18 @@ function rig() {
 function desk(show = rig()) {
   return new PlayerRenderer({ show, mode: 'timeline', audio: 'clock', sensitivity: 1 }, new Uint8Array());
 }
+
+it('discards warm-up motion, generated samples and timecode before paired GO',()=>{
+  const show=rig(), source=structuredClone(show);
+  const reference=desk(show);
+  const ready=PlayerRenderer.preparedChase({show,mode:'timeline',audio:'clock',sensitivity:1},new Uint8Array());
+  expect(show).toEqual(source);
+  expect(ready.sample(0,undefined,missing)).toEqual(reference.sample(0,undefined,missing));
+  for (const [i,time] of [-1,0,2,4.5,8.75].entries()){
+    const command=i===0?go:undefined;
+    expect(ready.sample(25*(1+i),command,locked(time,5))).toEqual(reference.sample(25*(1+i),command,locked(time,5)));
+  }
+});
 const rgb = (sample: ReturnType<PlayerRenderer['sample']>) => [...sample.packet.slice(10, 13)];
 
 describe('detached timeline following external timecode', () => {

@@ -381,7 +381,7 @@ export async function servePair(bytes, options, reviewRoutes) {
   const { reviewSha256, takeoverMs } = pairReview(digest, plan.mode, plan.show.duration, options.timecode, routing, options['takeover-ms']);
   if (!reviewSha256 || options.review !== reviewSha256)
     throw Error('Check the paired review and route coverage.');
-  const renderer = new PlayerRenderer(plan, bins);
+  const renderer = PlayerRenderer.preparedChase(plan, bins);
   const bridge = new PlayerBridge(options.bridge, patch, routing.routePlan);
   const arbiter = new PairArbiter(plan.show, takeoverMs);
   const seat = new BackupSeat();

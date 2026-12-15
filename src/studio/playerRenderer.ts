@@ -86,6 +86,21 @@ export function previewSamples(rgb: ReadonlyMap<string, Uint8Array>, pixels: num
 /** Render only. A worker never opens an output socket, even when promoted. */
 export class PlayerRenderer {
   private core: PlayerCore;
+  // Compile the chase and crossfade paths before the desk becomes eligible
+  // for a lease. A disposable core keeps its motion, effect state, cue,
+  // synthetic clock generation and packets entirely separate from GO.
+  static preparedChase(plan:PlayerPlan,bins:Uint8Array) {
+    if (plan.mode !== 'timeline') throw Error('A chase requires timeline playback.');
+    const probe = new PlayerRenderer(plan, bins);
+    const transition = plan.show.cues[1]?.time ?? 0;
+    const last = plan.show.duration - .001;
+    for (let i=0;i<16;i++) {
+      const position = Math.min(last, (i<8?0:transition)+i*.025);
+      const frame=probe.sample(i*25, i===0?{action:'go'}:undefined, {locked:true,position,generation:0});
+      if(frame.error||frame.status.state!=='playing') throw Error(frame.error??'Chase preparation failed.');
+    }
+    return new PlayerRenderer(plan,bins);
+  }
   constructor(plan: PlayerPlan, bins: Uint8Array) {
     this.core = new PlayerCore(plan.show, plan.mode, playerSignal(plan, bins));
   }
