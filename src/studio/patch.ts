@@ -35,6 +35,8 @@ export interface PatchRow {
   custom?: CustomMode;
 }
 interface CustomMode {
+  /** Every slot corresponds exactly to one ordered 8-bit RGB component. */
+  packedRgb: boolean;
   native?: NativeMap;
   /** Zero-based selector followed by two non-held rotation bytes. */
   rotatingSelector?: number;
@@ -208,6 +210,9 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
             if (slot !== undefined) fineOffsets[i] = slot - i;
           });
         row.custom = {
+          packedRgb: mode.channels.length === 3 * count && mode.channels.every((ch, i) =>
+            ch.cell === Math.floor(i / 3) + 1 &&
+            ch.role === (i % 3 === 0 ? 'red' : i % 3 === 1 ? 'green' : 'blue')),
           native: nativeMap(mode),
           panSpan, tiltSpan, beam: zoomRange(mode), mixWheel: directMixWheel(mode),
           mode, hold, fineOffsets, dimmers, whites, intensityOnly: isIntensityOnly(f), optics: beamControls(mode),
@@ -562,6 +567,13 @@ export function encodeDmx(
     const rgb = colors.get(id);
     const live = !blackout && fixture.enabled && rgb && rgb.length === fixture.ledCount * 3;
     if (custom) {
+      // Pixel ports can account for tens of thousands of channels per tick.
+      // Copy only a reviewed, exact mapping. A stale length or mute leaves
+      // these slots zero, even if the caller recycles a previously lit frame.
+      if (custom.packedRgb) {
+        if (live && rgb.length === custom.mode.channels.length) frame.set(rgb, spans[0].offset);
+        continue;
+      }
       if (fixture.enabled || aims?.has(id)) {
         const aim = aims?.get(id) ?? fixture;
         writeCustom(

@@ -527,7 +527,7 @@ export async function servePair(bytes, options, reviewRoutes) {
             } else {
               // Keep one motor clock and the reviewed patch across the handover.
               const frame = renderer.sample(now, active ? undefined : { action: 'go' },
-                { locked: true, position: body.position, generation: 0 });
+                { locked: true, generation: 0, position: body.position });
               if (frame.error || frame.status.state !== 'playing' || body.cue !== frame.status.cue ||
                 performance.now() - now > freshness) throw Error('Authority render diverged.');
               if (!bridge.inFlight) lastAck = now;

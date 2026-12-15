@@ -29,6 +29,34 @@ const fix = (id: string, fields: Partial<Fixture> = {}): Fixture => ({
 });
 
 describe('one-based Studio patch', () => {
+  it('copies only exact RGB ports and preserves per-cell mapping, length and blackout gates', () => {
+    const channels = [1, 2].flatMap(cell =>
+      (['red', 'green', 'blue'] as const).map(role => ({ name: role, role, cell })));
+    const port = fix('port', {
+      ledCount: 2, dmxChannel: 507,
+      personality: {
+        manufacturer: 'Lab', name: 'Pixel port', mode: 'RGB', cells: 2, panRange: 1, tiltRange: 1, channels,
+      },
+    });
+    const patch = buildPatch([port]);
+    expect(patch.valid).toBe(true);
+    const values = [255, 7, 192, 0, 23, 99];
+    const colors = new Map([['port', Uint8Array.from(values)]]);
+    const bytes = encodeDmx(patch, colors);
+    const slots = (frame: Uint8Array) => Array.from(frame.slice(516, 522));
+    expect(slots(bytes)).toEqual(values);
+    for (const condition of ['blackout', 'mute', 'short', 'long']) {
+      bytes.fill(255);
+      port.enabled = condition !== 'mute';
+      const size = condition === 'short' ? 5 : condition === 'long' ? 7 : 6;
+      const input = new Map([['port', new Uint8Array(size).fill(100)]]);
+      expect(slots(encodeDmx(patch, input, condition === 'blackout', undefined, bytes))).toEqual([0, 0, 0, 0, 0, 0]);
+    }
+    [channels[0], channels[4]] = [channels[4], channels[0]];
+    expect(slots(encodeDmx(buildPatch([port]), colors))).toEqual([23, 7, 192, 0, 255, 99]);
+    expect(slots(encodeDmx(patch, colors))).toEqual(values);
+  });
+
   it('keeps pixels whole across rollover and leaves manual tail channels available', () => {
     const fixtures = [
       fix('a', { ledCount: 171 }),

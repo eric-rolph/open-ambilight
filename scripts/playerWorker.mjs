@@ -6,7 +6,11 @@ const renderer = workerData.paired
   : new PlayerRenderer(plan, bins);
 parentPort.on('message', ({ seq, t, command, external }) => {
   const start = performance.now();
-  const result = renderer.sample(t, command, external);
+  // Keep receive counters, jitter and label age on the supervisor. The
+  // renderer needs precisely the same clock fields as the authority.
+  const result = renderer.sample(t, command, external && {
+    locked: external.locked, generation: external.generation, position: external.position,
+  });
   parentPort.postMessage({ ...result, seq, elapsed: performance.now() - start }, [result.packet.buffer]);
 });
 parentPort.postMessage({ ready: true });

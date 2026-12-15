@@ -92,11 +92,18 @@ export class PlayerRenderer {
   static preparedChase(plan:PlayerPlan,bins:Uint8Array) {
     if (plan.mode !== 'timeline') throw Error('A chase requires timeline playback.');
     const probe = new PlayerRenderer(plan, bins);
-    const transition = plan.show.cues[1]?.time ?? 0;
     const last = plan.show.duration - .001;
-    for (let i=0;i<16;i++) {
-      const position = Math.min(last, (i<8?0:transition)+i*.025);
-      const frame=probe.sample(i*25, i===0?{action:'go'}:undefined, {locked:true,position,generation:0});
+    const transition = plan.show.cues[1]?.time ?? Math.min(0.5, last);
+    // Exercise the same dark start, discrete 25 fps labels and 40 Hz motor
+    // ticks as a paired chase. Warm both sides of the first crossfade before
+    // the two desks and authority start competing for CPU time.
+    probe.sample(0, undefined, { locked: false, generation: 0, position: null });
+    const half = 20;
+    for (let i = 0; i < 2 * half; i++) {
+      const offset = Math.floor((i % half) * 25 / 40) / 25;
+      const position = Math.min(last, i < half ? Math.min(offset, transition) : transition + offset);
+      const frame = probe.sample((i + 1) * 25, i === 0 ? { action: 'go' } : undefined,
+        { locked: true, generation: 1, position });
       if(frame.error||frame.status.state!=='playing') throw Error(frame.error??'Chase preparation failed.');
     }
     return new PlayerRenderer(plan,bins);
