@@ -101,7 +101,6 @@ describe('Independent physical GDTF breaks', () => {
     ['reversed', first + channel('2', 'Dimmer', '1', 'PhysicalFrom="1" PhysicalTo="0"')],
     ['virtual only', first + channel('2', 'Dimmer', 'None')],
     ['unusable', first + channel('2', 'Pan')],
-    ['specialist', first + second + channel('1', 'LaserEnable', '2')],
     ['master link', first + second.replace('<LogicalChannel ', '<LogicalChannel Master="Grand" ')],
     ['reversed virtual', first + second + channel('2', 'Dimmer', 'None', 'PhysicalFrom="1" PhysicalTo="0"')],
   ])('skips the entire %s mode and reports it once', (_, channels) => {
@@ -114,6 +113,8 @@ describe('Independent physical GDTF breaks', () => {
   });
   it('rejects ambiguous relations, geometry instances and synthesized mode name collisions', () => {
     const pair = mode('Pair', first + second);
+    expect(() => importGdtf(file(mode('Pair', first + second + channel('1', 'LaserEnable', '2')) + plain)))
+      .toThrow(/specialist/i);
     expect(() => importGdtf(file(pair + mode('Pair', first)))).toThrow(/duplicate/i);
     expect(() => importGdtf(file(mode('Fogger', first + second)))).toThrow(/specialist/i);
     expect(() => importGdtf(file(pair, '<Geometry Name="Base"><Laser Name="Special"/></Geometry>'))).toThrow(

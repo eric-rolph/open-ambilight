@@ -2,6 +2,9 @@ import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { importGdtf, importOfl, readGdtfModes } from '../fixtureImport';
 import { readOflArchive } from '../oflArchive';
+import { exportMvr, importMvr, importMvrForStudio } from '../mvr';
+import { fixture } from '../presets';
+import { applyPersonality } from '../personalities';
 
 const source = {
   name: 'Wash',
@@ -95,6 +98,67 @@ describe('OFL channel and fixture exclusions apply to ZIP and JSON alike', () =>
 });
 
 describe('GDTF physical output boundaries', () => {
+  const venue = { width: 20, depth: 8, height: 10 };
+  const sample = `<GDTF DataVersion="1.2"><FixtureType Name="Panel" Manufacturer="Example">
+    <Geometries><Geometry Name="Root"/></Geometries><DMXModes>
+    <DMXMode Name="RGB" Geometry="Root"><DMXChannels><DMXChannel Offset="1" Geometry="Root">
+    <LogicalChannel Attribute="Dimmer"><ChannelFunction Attribute="Dimmer"/></LogicalChannel>
+    </DMXChannel></DMXChannels></DMXMode></DMXModes></FixtureType></GDTF>`;
+  function transport(xml: string) {
+    const bytes = zipSync({ 'description.xml': strToU8(xml) });
+    const plot = zipSync({
+      'Sample.gdtf': bytes,
+      'GeneralSceneDescription.xml': strToU8(`<GeneralSceneDescription verMajor="1"><Scene><Layers>
+        <Layer><ChildList><Fixture name="Laser backdrop wash" uuid="770c411c-e242-4259-bacb-a6d91b8b6f19">
+        <GDTFSpec>Sample</GDTFSpec><GDTFMode>RGB</GDTFMode><Addresses><Address>1</Address></Addresses>
+        </Fixture></ChildList></Layer></Layers></Scene></GeneralSceneDescription>`),
+    });
+    return { bytes, plot };
+  }
+  it.each([
+    ['Name="Panel"', 'Name="Laser Projector"'],
+    ['Name="Panel"', 'Name="PyroUnit"'],
+    ['Name="Panel"', 'Name="Panel" ShortName="Flame"'],
+    ['Manufacturer="Example"', 'Manufacturer="Magic FX"'],
+    ['<Geometry Name="Root"/>', '<Geometry Name="Root"><Laser Name="Output"/></Geometry>'],
+    ['</Geometries>', '<Laser Name="OtherMode"/></Geometries>'],
+    ['</DMXModes>', optical('Hybrid', 'LaserEnable', '') + '</DMXModes>'],
+    ['</DMXModes>', optical('Pyro', 'Dimmer', '') + '</DMXModes>'],
+    ['<ChannelFunction ', '<ChannelFunction OriginalAttribute="PyroArm" '],
+    ['<ChannelFunction ', '<ChannelFunction Name="LaserEnable" '],
+    [
+      '</DMXChannels>',
+      '<DMXChannel Offset="None"><LogicalChannel Attribute="FogOutput"/></DMXChannel></DMXChannels>',
+    ],
+  ])('blocks the whole device before resolving a simple mode with %s', (before, after) => {
+    const { bytes, plot } = transport(sample.replace(before, after));
+    expect(() => importGdtf(bytes)).toThrow(/specialist/i);
+    expect(() => importMvrForStudio(plot, venue)).toThrow(/specialist/i);
+    expect(() => importMvr(plot, venue)).toThrow(/specialist/i);
+  });
+  it('accepts ordinary light names, set captions, plot labels and wheel artwork', () => {
+    const xml = sample
+      .replace('Name="Panel"', 'Name="Blazer"')
+      .replace(
+        '<Geometries>',
+        '<Wheels><Wheel Name="Flame"><Slot Name="Laser"/></Wheel></Wheels><Geometries>',
+      )
+      .replace(
+        'Attribute="Dimmer"/>',
+        'Attribute="Dimmer"><ChannelSet Name="Pyro" DMXFrom="0/1"/></ChannelFunction>',
+      );
+    const { bytes, plot } = transport(xml);
+    expect(importGdtf(bytes)).toHaveLength(1);
+    expect(importMvrForStudio(plot, venue).fixtures[0].name).toBe('Laser backdrop wash');
+  });
+  it('rejects a retained specialist geometry declaration on older Studio archives', () => {
+    const [mode] = importGdtf(transport(sample).bytes);
+    mode.fidelity!.geometry[0].type = 'Laser';
+    const unit = applyPersonality(fixture('spot', 'truss', 0.5), mode, true);
+    const bytes = exportMvr([unit], venue);
+    expect(() => importMvrForStudio(bytes, venue)).toThrow(/specialist/i);
+    expect(() => importMvr(bytes, venue)).toThrow(/specialist/i);
+  });
   it.each(['Dimmer', 'ColorRGB_Red', 'ColorAdd_G', 'ColorAdd_W', 'ColorAdd_A'])(
     'rejects inverted, nonzero minimum, non-finite and partial ranges for %s',
     (role) => {

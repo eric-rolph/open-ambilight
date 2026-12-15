@@ -13,6 +13,7 @@ import { buildPatch } from './patch';
 import { applyPersonality, type Personality } from './personalities';
 import { directMixWheel } from './gdtfAdditive';
 import { mvrProfileSets } from './mvrProfiles';
+import { checkSavedLightingMode, SpecialistDeviceError } from './fixtureImport';
 import { roles, validateRig, validMvrBasis, type Fixture, type Venue } from './model';
 
 const FILE = 'GeneralSceneDescription.xml';
@@ -498,7 +499,7 @@ function parseMvr(
   if (strict && root.getElementsByTagNameNS('*', 'Fixture').length !== objects.length)
     throw Error('Some fixtures have no valid Layer or ChildList parent. Repair the MVR hierarchy.');
   const specs = new Set(objects.map(({ node }) => content(node, 'GDTFSpec')).filter(Boolean));
-  const findMode = strict ? mvrProfileSets(bytes, specs) : undefined;
+  const findMode = mvrProfileSets(bytes, specs);
 
   // Preserve real distances. Expand the stage if foreign coordinates fall
   // outside it, rather than snapping an entire truss to the same edge.
@@ -525,6 +526,16 @@ function parseMvr(
     const spec = content(node, 'GDTFSpec'),
       mode = content(node, 'GDTFMode');
     const saved = UUID.test(uuid) && !spec && !mode ? metadata?.units[key] : undefined;
+    if (saved?.personality) checkSavedLightingMode(saved.personality);
+    // Even the legacy inspection path must not turn a known specialist
+    // assignment into a generic fixture that could later be enabled.
+    if (!strict && spec) {
+      try {
+        findMode(spec, mode || '(unassigned)');
+      } catch (error) {
+        if (error instanceof SpecialistDeviceError) throw error;
+      }
+    }
     const label = '#' + (i + 1) + ' ' + describe(node);
     if (strict && (!UUID.test(uuid) || !/[1-9a-f]/i.test(uuid) || !/[0-9a-e]/i.test(uuid)))
       issue(label, 'Missing or invalid fixture UUID. Assign a unique identifier in the source plot.');

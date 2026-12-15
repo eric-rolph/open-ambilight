@@ -1,5 +1,5 @@
 import { unzipSync } from 'fflate';
-import { readGdtfModes, type GdtfMode } from './fixtureImport';
+import { readGdtfModes, SpecialistDeviceError, type GdtfMode } from './fixtureImport';
 import { declarationBudget } from './fixtureFidelity';
 import { validatePersonality, type Personality } from './personalities';
 /** The enclosing MVR may contain hundreds of unrelated meshes, fixture
@@ -39,7 +39,7 @@ export function mvrProfileSets(bytes: Uint8Array, specs: Set<string>) {
     : {};
   const budget = { remaining: 32 * 1024 * 1024 };
   const countDetails = declarationBudget();
-  const catalog = new Map<string, GdtfMode[] | string>();
+  const catalog = new Map<string, GdtfMode[] | Error>();
   const validated = new Map<GdtfMode, Personality[]>();
   return (spec: string, mode: string): Personality[] => {
     if (!spec)
@@ -56,11 +56,13 @@ export function mvrProfileSets(bytes: Uint8Array, specs: Set<string>) {
       try {
         modes = readGdtfModes(files[name], budget);
       } catch (error) {
-        modes = name + ' · ' + (error instanceof Error ? error.message : 'Unreadable GDTF.');
+        modes = error instanceof SpecialistDeviceError
+          ? error
+          : Error(name + ' · ' + (error instanceof Error ? error.message : 'Unreadable GDTF.'));
       }
       catalog.set(name, modes);
     }
-    if (typeof modes === 'string') throw Error(modes);
+    if (modes instanceof Error) throw modes;
     const matches = modes.filter((m) => m.name === mode);
     if (!matches.length)
       throw Error(

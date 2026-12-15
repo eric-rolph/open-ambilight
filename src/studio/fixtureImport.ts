@@ -277,11 +277,51 @@ function physicalBreaks(mode: Element): BreakDraft[] | undefined {
   });
 }
 
-function checkSplitDevice(fixture: Element, mode: Element) {
-  const names = [attr(fixture, 'Name'), attr(fixture, 'LongName'), attr(mode, 'Name')];
-  if (names.some((name) => /(?:^|[^a-z])(?:laser|pyro|flame|hazer|fogger|smoke|sparkular|co2)/i.test(name)) ||
-      /^(?:laserworld|magicfx|explo|showven|galaxis)$/i.test(attr(fixture, 'Manufacturer').replace(/\s+/g, '')))
-    throw Error('Specialist effects cannot be split into ordinary lighting profiles.');
+export class SpecialistDeviceError extends Error {
+  constructor() {
+    super('Specialist effects are simulation-only. Remove this device from the lighting patch.');
+  }
+}
+const specialistMaker = (text: string) =>
+  /^(?:laserworld|magicfx|explo|showven|galaxis)(?:$|group|gmbh|ltd|inc|technolog)/i.test(text.replace(/[\s._-]/g, ''));
+const specialistIdentity = (text: string) =>
+  /(?:^|[^a-z])(?:laser|pyro|flame|hazer|fogger|smoke|sparkular|co2)/i.test(text.replace(/([a-z])([A-Z])/g,'$1 $2'));
+const specialistControl = (text: string) =>
+  specialistIdentity(text) || /^(?:haze|fog)/i.test(text);
+
+// Check the entire device, even when selecting a simple color-only mode.
+// Wheel slots, channel-set captions, notes and user plot labels describe looks.
+// They are not evidence of a specialist controller.
+function checkGdtfDevice(fixture: Element, modes: Element[]) {
+  if (specialistMaker(attr(fixture, 'Manufacturer')) ||
+      ['Name','ShortName','LongName','Manufacturer'].some(k => specialistIdentity(attr(fixture,k))) ||
+      modes.some(mode => specialistIdentity(attr(mode, 'Name'))))
+    throw new SpecialistDeviceError();
+  for (const geometries of children(fixture, 'Geometries'))
+    if (geometries.getElementsByTagNameNS('*','Laser').length) throw new SpecialistDeviceError();
+  for (const mode of modes)
+    for (const group of children(mode,'DMXChannels'))
+      for (const node of children(group,'DMXChannel'))
+        for (const logical of children(node,'LogicalChannel')) {
+          if (specialistControl(attr(logical,'Attribute'))) throw new SpecialistDeviceError();
+          for (const fn of children(logical,'ChannelFunction')) {
+            const wheel = attr(fn,'Wheel') || /^(?:Gobo|Color)\d+/.test(attr(logical,'Attribute'));
+            if (specialistControl(attr(fn,'Attribute')) || specialistControl(attr(fn,'OriginalAttribute')))
+              throw new SpecialistDeviceError();
+            if (!wheel && specialistControl(attr(fn,'Name'))) throw new SpecialistDeviceError();
+          }
+        }
+}
+
+/** Older Studio MVRs can contain a saved mode without its original XML. */
+export function checkSavedLightingMode(p: Personality) {
+  const data = p.fidelity;
+  if (specialistMaker(p.manufacturer) || [p.manufacturer, p.name,p.mode].some(specialistIdentity) ||
+      p.channels.some(ch => ch.role !== 'wheel' && ch.role !== 'gobo' && specialistControl(ch.name)) ||
+      data?.geometry.some(g => g.type === 'Laser') ||
+      data?.channels.some(c => specialistControl(c.attribute) || c.functions.some(fn =>
+        specialistControl(fn.attribute) || specialistControl(fn.originalAttribute ?? ''))))
+    throw new SpecialistDeviceError();
 }
 
 function gdtfMode(
@@ -292,8 +332,6 @@ function gdtfMode(
   const inspect = (el: Element, instance: string) => {
     if (part && el.localName === 'GeometryReference')
       throw Error('Multiple DMX breaks with geometry references need a reviewed mapping.');
-    if (part && el.localName === 'Laser')
-      throw Error('Specialist effects cannot be split into ordinary lighting profiles.');
     details.geometry(el, instance);
   };
   const { groups: refs, members } = references(children(child(fixture, 'Geometries')), geometry, inspect);
@@ -316,8 +354,6 @@ function gdtfMode(
         for (const item of [channel, ...children(channel, 'ChannelFunction')]) {
           if (attr(item, 'ModeMaster'))
             throw Error('A mode-dependent function cannot be split across independent DMX breaks.');
-          if (/^(?:laser|pyro|flame|haze|fog|smoke|sparkular|co2)/i.test(attr(item, 'Attribute')))
-            throw Error('Specialist effects cannot be split into ordinary lighting profiles.');
         }
       }
     }
@@ -436,6 +472,7 @@ export function readGdtfModes(bytes: Uint8Array, budget?: { remaining: number })
   const incompatible = incompatibleOptics(fixture);
   const modes = children(child(fixture, 'DMXModes'), 'DMXMode');
   if (!modes.length || modes.length > MAX_MODES) throw Error('Choose a fixture file with 1–128 modes.');
+  checkGdtfDevice(fixture, modes);
   const reserve = declarationBudget();
   let remainingParts = 256;
   return modes.map((mode) => {
@@ -445,7 +482,6 @@ export function readGdtfModes(bytes: Uint8Array, budget?: { remaining: number })
       if (children(mode, 'DMXChannels').length !== 1) throw Error('Expected one channel list.');
       const parts = physicalBreaks(mode);
       if (parts) {
-        checkSplitDevice(fixture, mode);
         if ((remainingParts -= parts.length) < 0) throw Error('Limit split profiles to 256 breaks per file.');
         const breaks = parts.map((part) => {
           try {
