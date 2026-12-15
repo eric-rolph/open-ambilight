@@ -259,6 +259,7 @@ function rptDetails(row: Record<string, unknown>) {
 
 export function inspectInventory(show: Show, raw: string, plan?: RoutePlan) {
   let samples = 0,
+    rptDevices = 0,
     downstream = 0;
   if (raw.length > 8 * 1024 * 1024) throw Error('Choose a report up to 8 MiB.');
   const data = JSON.parse(raw);
@@ -388,23 +389,41 @@ export function inspectInventory(show: Show, raw: string, plan?: RoutePlan) {
       if (current.end > furthest.end) furthest = current;
     }
   }
+  const count = (n: number, name: string) => n + ' ' + name + (n === 1 ? '' : 's');
   for (const b of brokers) {
     if (!integer(b.port, 1, 65535)) throw Error('Invalid broker port.');
+    const addresses = b.addresses ?? [];
+    if (!Array.isArray(addresses) || addresses.length > 256) throw Error('Invalid broker addresses.');
+    const identity = [
+      ...new Set([word(b.host), ...addresses.map(ip)]),
+      String(b.port),
+      word(b.scope, 'default'),
+      word(b.manufacturer),
+      word(b.model),
+      word(b.uid),
+      word(b.cid),
+    ];
     lines.push({
       label: word(b.name, 'RDMnet broker'),
-      detail: word(b.host) + ' · ' + b.port + ' · ' + word(b.scope, 'default'),
+      detail: identity.filter(Boolean).join(' · '),
     });
     for (const c of rows(b.clients ?? [], 4096)) {
       if (lines.length >= 24000) throw Error('Too many client records.');
       const client = rptDetails(c);
+      const endpoints = rows(c.endpoints ?? [], 4096);
+      const fields = [client.detail, word(c.cid)];
+      if (c.role === 'device') {
+        rptDevices++;
+        fields.push(c.endpoints == null ? 'Endpoint list unavailable' : count(endpoints.length, 'endpoint'));
+      }
       lines.push({
         label: 'RPT ' + word(c.role),
-        detail: client.detail + ' · ' + word(c.cid),
+        detail: fields.filter(Boolean).join(' · '),
         issue: client.issue,
       });
       samples += readingLines(c, lines);
       const seen = new Set<number>();
-      for (const port of rows(c.endpoints ?? [], 4096)) {
+      for (const port of endpoints) {
         if (
           lines.length >= 24000 ||
           !integer(port.number, 1, 63999) ||
@@ -431,13 +450,13 @@ export function inspectInventory(show: Show, raw: string, plan?: RoutePlan) {
       }
     }
   }
-  const count = (n: number, name: string) => n + ' ' + name + (n === 1 ? '' : 's');
   return {
     simulated: data.simulated,
     summary: [
       count(nodes.length, 'node'),
       count(fixtures.length, 'Art-Net responder'),
       count(brokers.length, 'broker'),
+      rptDevices ? count(rptDevices, 'RPT device') : '',
       downstream ? downstream + ' downstream' : '',
       samples ? count(samples, 'sensor reading') : '',
     ]

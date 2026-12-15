@@ -158,6 +158,24 @@ it('shows signed RDM sensor values and independently flags exceeded device limit
   expect(unknown.issue).toBe(false);
 });
 
+it('links discovery and RPT identity without treating an omitted endpoint list as empty', () => {
+  const device = { role: 'device', footprint: 0, softwareLabel: '1.0.0.11', sensors: 0 };
+  const broker = {
+    host: 'oa-lab.local', port: 48768, cid: 'A'.repeat(32), uid: 'E574:00000001',
+    clients: [device, { ...device, endpoints: [] }, { role: 'controller' }],
+  };
+  const read = (addresses: string[]) =>
+    inspectInventory(show, JSON.stringify({ ...JSON.parse(report()), brokers: [{ ...broker, addresses }] }));
+  const { lines, summary } = read([ip]);
+  for (const key of [broker.host, ip, broker.uid, broker.cid]) expect(lines[0].detail).toContain(key);
+  expect(summary).toContain('2 RPT devices');
+  expect(lines[1].detail).toContain('Endpoint list unavailable');
+  expect(lines[2].detail).toContain('Firmware 1.0.0.11');
+  expect(lines[2].detail).toContain('0 endpoints');
+  expect(lines[3].detail).not.toMatch(/endpoint/i);
+  expect(() => read(['192.0.2.256'])).toThrow('Invalid inventory address');
+});
+
 it('keeps RPT endpoints separate from Art-Net addresses even when their numbers coincide', () => {
   const port = {
     number: 1,
