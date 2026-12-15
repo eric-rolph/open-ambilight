@@ -1450,7 +1450,7 @@ function load(type: string, accept: string, supplied?: File): void {
   file.onchange = () => read(file.files?.[0]);
   file.click();
 }
-async function exchangeFiles(initial?: File | 'video' | 'bodies' | 'timing') {
+async function exchangeFiles(initial?: File | 'video' | 'bodies' | 'timing' | 'levels') {
   const check = () => {
     notLive();
     if (run || auditionPlan || stack || chase || msc || director || calls.recording || playbacks.rehearsing || audio.loading)
@@ -1466,7 +1466,7 @@ async function exchangeFiles(initial?: File | 'video' | 'bodies' | 'timing') {
   };
   unchanged();
   if (dialog.open) throw Error('Finish the current edit before exchanging files.');
-  openFileExchange(s, (next, whole) => {
+  openFileExchange(s, (next, whole, holdCue) => {
     unchanged();
     if (whole) {
       replace(next);
@@ -1489,12 +1489,12 @@ async function exchangeFiles(initial?: File | 'video' | 'bodies' | 'timing') {
     selected = '';
     solo = undefined;
     previous = undefined;
-    current = cueAt(s.cues, trackTime());
-    follow = true;
+    current = holdCue ?? cueAt(s.cues, trackTime());
+    follow = holdCue === undefined;
     layerIndex = 0;
     switchMode('design');
     commit(true, true);
-    if (history.saved) toast('File changes applied · Undo restores the previous show.');
+    if (history.saved) toast(holdCue===undefined?'File changes applied · Undo restores the previous show.':'Holding cue '+(holdCue+1)+' · Levels applied. Undo restores the previous show.');
   }, (target, f) => safe(() => {
     unchanged();
     if (target === 'signals') {
@@ -5063,7 +5063,7 @@ if (example || audio.recordingHash) {
 if (options.get('panel') === 'exchange' && !autoBenchmark) {
   audio.pause();
   render();
-  safe(() => options.get('video') === 'plan' ? exchangeFiles('video') : options.get('view') === 'fixtures' ? exchangeFiles('bodies') : options.get('view') === 'timing' ? exchangeFiles('timing') : act('exchange'));
+  safe(() => options.get('video') === 'plan' ? exchangeFiles('video') : options.get('view') === 'fixtures' ? exchangeFiles('bodies') : options.get('view') === 'timing' ? exchangeFiles('timing') : options.get('view') === 'levels' ? exchangeFiles('levels') : act('exchange'));
 } else if (options.get('panel') === 'signals' && !autoBenchmark) {
   audio.pause();
   render();

@@ -1,3 +1,5 @@
+import { inspectPairZip } from './maPairReview';
+import { scanEosLevels } from './eosLevels';
 import { reviewMidi, scanMidi, saveMidi } from './midiExchange';
 import { reviewMaObjects, scanMaObjects, saveMaObjects } from './maObjects';
 import { reviewEosTargets, scanEosTargets, saveEosTargets } from './eosTargets';
@@ -45,6 +47,8 @@ export type Review = {
   tracks?: { name: string; count: number }[];
   compare?: (track?: string) => Changes;
   timing?: boolean;
+  paired?: boolean;
+  levels?: { bytes: Uint8Array; data: NonNullable<ReturnType<typeof scanEosLevels>> };
   trackLabel?: string;
   requireMatch?: boolean;
   domains?: { name: string; review: () => Review }[];
@@ -86,14 +90,17 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
   const text = () => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   if (ext === 'zip') {
     let count = 0,
+      paired = false,
       production = false;
     unzipSync(bytes, {
       filter: (e) => {
         if (++count > 8192) throw Error('Too many entries in the archive.');
+        if (e.name === 'paired-sequence.xml' || e.name === 'paired-timecode.xml') paired = true;
         if (e.name === 'production.json') production = true;
         return false;
       },
     });
+    if (paired) return inspectPairZip(s, bytes);
     return production ? 'packages' : 'profile';
   }
   if (ext === 'json') {
@@ -171,42 +178,61 @@ export async function inspectExchange(s: Show, file: File): Promise<Destination 
       };
     };
     if (!eos) return patchReview();
-    let targets: ReturnType<typeof scanEosTargets>;
-    try {
-      targets = scanEosTargets(bytes);
-    } catch (cause) {
-      let patch: Review;
+    const domains: NonNullable<Review['domains']> = [];
+    const warnings: string[] = [];
+    const error = (cause: unknown) => (cause instanceof Error ? cause.message : 'Check the original CSV.');
+    const attempt = <T>(label: string, read: () => T) => {
       try {
-        patch = patchReview();
-      } catch {
-        throw cause;
+        return read();
+      } catch (e) {
+        warnings.push(label + ' unavailable. ' + error(e));
       }
-      patch.warnings.unshift(
-        'Cue lists unavailable. ' + (cause instanceof Error ? cause.message : 'Check the target section.'),
-      );
-      return patch;
-    }
-    if (!targets) return patchReview();
-    const cueReview = (): Review => ({
-      title: 'ETC Eos · Cue lists',
-      info: `${targets.count} parent cues · ${s.cues.length} Studio cues`,
-      warnings: targets.warnings,
-      tracks: targets.tracks.filter((t) => !t.byOrder || t.count === s.cues.length),
-      trackLabel: 'Cue list & matching',
-      requireMatch: true,
-      compare: (name) => reviewEosTargets(s, bytes, name),
-      copy: (name) => saveEosTargets(s, bytes, name),
-      copyLabel: 'Save Studio cue fields to copy',
-    });
-    return {
-      ...cueReview(),
-      domains: targets.hasPatch
-        ? [
-            { name: 'Cue lists', review: cueReview },
-            { name: 'Patch', review: patchReview },
-          ]
-        : undefined,
     };
+    const targets = attempt('Cue lists', () => scanEosTargets(bytes));
+    const levels = attempt('Intensity looks', () => scanEosLevels(bytes));
+    if (!targets && !levels?.looks.length) {
+      try {
+        const review = patchReview();
+        review.warnings.unshift(...warnings);
+        return review;
+      } catch (e) {
+        throw warnings.length ? Error(warnings.join(' ')) : e;
+      }
+    }
+    if (targets)
+      domains.push({
+        name: 'Cue lists',
+        review: () => ({
+          title: 'ETC Eos · Cue lists',
+          info: `${targets.count} parent cues · ${s.cues.length} Studio cues`,
+          warnings: [...warnings, ...targets.warnings],
+          tracks: targets.tracks.filter((t) => !t.byOrder || t.count === s.cues.length),
+          trackLabel: 'Cue list & matching',
+          requireMatch: true,
+          compare: (name) => reviewEosTargets(s, bytes, name),
+          copy: (name) => saveEosTargets(s, bytes, name),
+          copyLabel: 'Save Studio cue fields to copy',
+        }),
+      });
+    if (targets?.hasPatch || levels?.hasPatch) {
+      const patch = attempt('Patch', patchReview);
+      if (patch)
+        domains.push({
+          name: 'Patch',
+          review: () => ({ ...patch, warnings: [...warnings, ...patch.warnings] }),
+        });
+    }
+    if (levels?.looks.length)
+      domains.push({
+        name: 'Intensity looks',
+        review: () => ({
+          title: 'ETC Eos · Intensity looks',
+          info: `${levels.looks.length} looks`,
+          warnings: [...warnings, ...levels.warnings],
+          levels: { data: levels, bytes },
+        }),
+      });
+    return { ...domains[0].review(), domains };
   }
   if (ext === 'mid' || ext === 'midi') {
     const data = scanMidi(bytes);

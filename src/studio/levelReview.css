@@ -1,0 +1,183 @@
+dialog.file-exchange:has(.levels-review) {
+  width: min(976px, 96vw);
+}
+dialog.file-exchange .levels-review {
+  font-variant-numeric: tabular-nums;
+  & #lv-work {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  & .lv-source {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 10px;
+  }
+  & .lv-source label {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+    color: #b8bed1;
+    font-size: 12px;
+  }
+  & select,
+  & input {
+    min-width: 0;
+    max-width: 100%;
+    font-size: 12px;
+  }
+  & select {
+    background-color: var(--well);
+    text-overflow: ellipsis;
+  }
+  & .lv-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  & figure {
+    border: 1px solid #353947;
+    border-radius: 7px;
+    overflow: hidden;
+    margin: 0;
+    min-width: 0;
+    background: #0d0f16;
+  }
+  & figure + figure {
+    border-color: #625582;
+  }
+  & figcaption {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 7px 12px;
+    background: #1d202a;
+    font-weight: 570;
+    font-size: 12px;
+  }
+  & figure + figure figcaption {
+    background: #282337;
+    color: #d6c6ff;
+  }
+  & figcaption span {
+    font-weight: 450;
+    color: #acb2c4;
+  }
+  & canvas {
+    width: 100%;
+    height: auto;
+    display: block;
+    background-image:
+      linear-gradient(#25293860 1px, transparent 1px), linear-gradient(90deg, #25293860 1px, transparent 1px);
+    background-size: 5% 16.667%;
+    background-position: 50% 50%;
+  }
+  & .lv-line,
+  & .lv-trim {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  & .lv-trim {
+    flex: 1 1 auto;
+    justify-content: flex-end;
+  }
+  & #lv-scale {
+    width: clamp(78px, 15vw, 180px);
+    height: 16px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    cursor: pointer;
+    background: linear-gradient(90deg, var(--violet) var(--scaled, 100%), #464956 var(--scaled, 100%))
+      center/100% 4px no-repeat;
+    accent-color: var(--violet);
+  }
+  & #lv-scale-label {
+    min-width: 37px;
+    color: #decfff;
+  }
+  & .lv-line button {
+    font-size: 12px;
+    padding: 5px 8px;
+  }
+  & #lv-page {
+    margin-left: auto;
+  }
+  & #lv-find {
+    width: 158px;
+  }
+  & .fe-grid {
+    max-height: clamp(143px, 21dvh, 268px);
+  }
+  & .fe-grid input[type='number']::-webkit-inner-spin-button {
+    appearance: none;
+  }
+  & .fe-grid input[type='number'] {
+    width: 96px;
+    font-variant-numeric: tabular-nums;
+    padding: 4px 6px;
+    line-height: 1.2;
+  }
+  & input:invalid {
+    outline: 1px solid #ffbc94;
+  }
+  & .fe-grid input[type='checkbox'] {
+    width: 14px;
+    height: 14px;
+    accent-color: var(--violet);
+    vertical-align: middle;
+    cursor: pointer;
+  }
+  & .fe-grid tr td {
+    vertical-align: middle !important;
+    padding-block: 4px;
+  }
+  & .fe-grid tr > :first-child {
+    min-width: 34px;
+    width: 34px;
+    padding-inline: 10px 3px;
+  }
+  & .fe-grid tr :is(td, th):nth-child(2) {
+    min-width: 155px;
+  }
+  & .fe-grid tr td b {
+    font-weight: 550;
+    color: #c7b7fb;
+  }
+  & .fe-grid tr td[data-result] {
+    color: var(--cyan);
+  }
+  & #lv-marks summary {
+    color: #ffbc94;
+  }
+  & summary {
+    cursor: pointer;
+    color: #c7b7fb;
+    font-size: 12px;
+  }
+  & #lv-summary {
+    line-height: 1.3;
+  }
+  @media (max-width: 680px) {
+    & .lv-source,
+    & .lv-pair {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & .lv-source button {
+      justify-self: start;
+    }
+    & .lv-trim {
+      justify-content: start;
+    }
+    & #lv-page {
+      margin-left: 0;
+    }
+    & #lv-find {
+      width: 122px;
+    }
+  }
+}

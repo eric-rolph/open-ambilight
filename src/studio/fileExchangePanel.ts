@@ -1,4 +1,8 @@
 import './fileExchange.css';
+import { inspectPair } from './maPairReview';
+import { createEosStudy } from './eosStudy';
+import { practiceLevels } from './intensityLook';
+import { levelReview } from './levelReview';
 import { timingReview } from './conformPanel';
 import { exportMidi } from './midiExchange';
 import { btn, dialog, download, esc, icon, open, type Icon } from './ui';
@@ -43,9 +47,9 @@ const targets = [
 
 export function openFileExchange(
   s: Show,
-  apply: (next: Show, whole?: 'reference' | 'stack') => void,
+  apply: (next: Show, whole?: 'reference' | 'stack', holdCue?: number) => void,
   next: OpenNext,
-  initial?: File | 'video' | 'bodies' | 'timing',
+  initial?: File | 'video' | 'bodies' | 'timing' | 'levels',
   desk?: Omit<PoseDesk, 'show'> & { unlink: () => void },
 ) {
   const patch = buildPatch(s.fixtures);
@@ -54,7 +58,7 @@ export function openFileExchange(
     'File exchange',
     `<div class="fe" id="fe">
   <div class="fe-summary"><div><strong>${esc(s.name)}</strong><small>${s.fixtures.length} fixtures · ${patch.universes.length} universes · ${s.set?.length ?? 0} set pieces · ${s.cues.length} cues</small></div>
-  ${choice('pick', 'FolderOpen', 'Open file', true)}<input type="file" id="fe-file" accept="${fileTypes}" hidden>
+  ${choice('pick', 'FolderOpen', 'Open file', true)}<input type="file" id="fe-file" multiple accept="${fileTypes}" hidden>
   </div>
   <div class="fe-tabs" role="group" aria-label="Exchange formats">${targets.map(([t, i], n) => `<button type="button" data-fe-tab="${n}">${icon(i, 15)}${t}</button>`).join('')}</div>
   <div id="fe-body"></div><div id="fe-note" role="status" hidden></div>
@@ -200,11 +204,14 @@ export function openFileExchange(
         ) +
         group(
           'ETC Eos · CSV',
-          'Review patch addresses or cue lists, notes and simple fades in an Eos export. ' +
+          'Transfer static intensities to a cue, study looks or review patch addresses, cue lists, notes and simple fades. ' +
             guide('desk-exchange', 'Patch') +
             ' · ' +
-            guide('eos-targets', 'Cue lists'),
-          choice('eos', 'FolderOpen', 'Choose CSV'),
+            guide('eos-targets', 'Cue lists') +
+            ' · ' +
+            guide('eos-levels', 'Levels'),
+          choice('eos', 'FolderOpen', 'Choose CSV') +
+            choice('practice-levels', 'Lightbulb', 'Practice levels'),
         ) +
         group(
           'Augment3d · ESF3D / A3D',
@@ -229,11 +236,27 @@ export function openFileExchange(
         ) +
         group(
           'grandMA3 · Objects & patch',
-          'Exchange sequence labels and timed Goto events as XML. Use MVR for the rig. ' +
+          'Open one XML or pair a sequence with its timecode. Review labels and Goto times independently. ' +
             guide('ma-objects', 'Object limits'),
           choice('ma3', 'FolderOpen', 'Object XML') +
+            choice('ma-pair', 'FolderOpen', 'Pair XML files') +
+            '<input type="file" accept=".xml" multiple id="fe-pair-file" hidden>' +
             btn('importMvr', 'Upload', 'Open MVR', 'Open MVR', 'box'),
         );
+      const pairInput = get<HTMLInputElement>('pair-file');
+      on('ma-pair', () => pairInput.click());
+      pairInput.onchange = () => {
+        const files = Array.from(pairInput.files ?? []);
+        pairInput.value = '';
+        if (files.length) void pair(files);
+      };
+      on(
+        'practice-levels',
+        () =>
+          void read(
+            new File([new Uint8Array(practiceLevels(s))], 'Practice looks.csv', { type: 'text/csv' }),
+          ),
+      );
       on('ma3', () => pick('.xml'));
       on('ma2', () => pick('.xml'));
       on('asc', () => pick('.asc'));
@@ -403,7 +426,7 @@ export function openFileExchange(
     }
     const index = r.requireMatch ? 0 : (r.tracks?.findIndex((t) => t.count === s.cues.length) ?? -1);
     const tab =
-      r.timing && ext !== 'xml'
+      r.timing && !r.paired && ext !== 'xml'
         ? 3
         : r.timing ||
             r.requireMatch ||
@@ -431,10 +454,42 @@ export function openFileExchange(
     sections?.forEach((item, i) =>
       on('domain-' + i, () => present({ ...item.review(), domains: sections }, f, false, i)),
     );
+    if (r.levels) {
+      const { bytes } = r.levels;
+      get('apply').parentElement!.remove();
+      levelReview(get('diff'), s, r.levels, desk?.cue ?? 0, r.warnings, {
+        apply: (next, index) => {
+          apply(next, undefined, index);
+          dialog.close();
+        },
+        save: (data) => save(f.name.slice(0, -4) + ' - Levels.csv', new Uint8Array(data), 'text/csv'),
+        send: desk?.send,
+        study: () => {
+          const study = createEosStudy(bytes);
+          present(
+            {
+              title: 'Eos intensity study',
+              info: study.show.fixtures.length + ' disabled dimmers · ' + study.preview.length + ' snapshots',
+              reference: study.show,
+              warnings: study.warnings,
+              usitt: study.preview.map((c) => ({ ...c, fade: 0 })),
+              domains: sections,
+            },
+            f,
+            false,
+            domain,
+          );
+        },
+        notify,
+      });
+      return;
+    }
     const track = get<HTMLSelectElement>('track');
     const write = (proposal?: Show) =>
       save(
-        f.name.slice(0, -ext.length - 1) + (proposal ? ' - Proposed.' : ' - Studio copy.') + ext,
+        r.paired
+          ? 'Studio pair' + (proposal ? ' - Proposed.zip' : ' - Current.zip')
+          : f.name.slice(0, -ext.length - 1) + (proposal ? ' - Proposed.' : ' - Studio copy.') + ext,
         new Uint8Array(r.copy!(track ? r.tracks![+track.value].name : undefined, proposal)),
       );
     if (r.copy) on('copy', () => write());
@@ -458,8 +513,9 @@ export function openFileExchange(
           get('diff').innerHTML =
             `<div class="fe-notes">${notes([...r.warnings, ...comparison.warnings])}</div>`;
           const extra = s.cues.length - comparison.rows;
-          const scope =
-            ext === 'xml'
+          const scope = r.paired
+            ? 'Both XML copies use the chosen names and times.'
+            : ext === 'xml'
               ? 'Only matched Goto events transfer.'
               : ext === 'xsq'
                 ? 'Copies add a full timing track.'
@@ -467,25 +523,31 @@ export function openFileExchange(
                   (extra ? ` Adds ${extra} missing ${ext === 'als' ? 'locators' : 'markers'}.` : '');
           const hint = document.createElement('small');
           hint.textContent = scope + ' Unchecked cues keep Studio times.';
-          get('copy').textContent = 'Save current Studio times';
+          get('copy').textContent = r.paired ? 'Save current pair' : 'Save current Studio times';
           get('copy').title = r.copyLabel + ' · ignores unapplied edits';
-          timingReview(get('diff'), s, comparison, (edited, steps) => {
-            ok.disabled = !edited;
-            proposed.hidden = !edited;
-            assistant.hidden = !desk || !edited || !steps;
-            on('apply', () => {
-              if (edited) {
-                apply(edited);
-                dialog.close();
-              }
-            });
-            on('proposed', () => {
-              if (edited) write(edited);
-            });
-            on('assistant', () => {
-              if (steps) desk?.send(steps);
-            });
-          });
+          timingReview(
+            get('diff'),
+            s,
+            comparison,
+            (edited, steps) => {
+              ok.disabled = !edited;
+              proposed.hidden = !edited;
+              assistant.hidden = !desk || !edited || !steps;
+              on('apply', () => {
+                if (edited) {
+                  apply(edited);
+                  dialog.close();
+                }
+              });
+              on('proposed', () => {
+                if (edited) write(edited);
+              });
+              on('assistant', () => {
+                if (steps) desk?.send(steps);
+              });
+            },
+            r.paired,
+          );
           get('diff').append(hint);
           return;
         }
@@ -565,6 +627,27 @@ export function openFileExchange(
       };
     paint();
   }
+  async function pair(files: File[]) {
+    const number = ++generation;
+    selectTab(1);
+    notify();
+    body.innerHTML = '<p>Reading sequence and timecode…</p>';
+    try {
+      const review = await inspectPair(s, files);
+      if (!active() || number !== generation) return;
+      present(review, new File([], files.map((f) => f.name).join(' + ')));
+    } catch (e) {
+      if (active() && number === generation) {
+        render(1);
+        notify(message(e), true);
+      }
+    }
+  }
+  function acceptFiles(files: File[]) {
+    if (files.length === 1) void read(files[0]);
+    else if (files.length === 2 && files.every((f) => extension(f.name) === 'xml')) void pair(files);
+    else if (files.length) notify('Choose one file or a grandMA3 sequence and timecode XML pair.', true);
+  }
   async function read(f: File, practiceFile = false) {
     const number = ++generation;
     selectTab(-1);
@@ -602,9 +685,9 @@ export function openFileExchange(
     file.click();
   };
   file.onchange = () => {
-    const f = file.files?.[0];
+    const files = Array.from(file.files ?? []);
     file.value = '';
-    if (f) void read(f);
+    acceptFiles(files);
   };
   on('pick', () => pick());
   on('zip', () => save(s.name + '.production.zip', productionZip(s), 'application/zip'));
@@ -620,9 +703,7 @@ export function openFileExchange(
   root.ondrop = (e) => {
     e.preventDefault();
     root.classList.remove('fe-drag');
-    const fs = e.dataTransfer?.files;
-    if (fs?.length === 1) void read(fs[0]);
-    else notify('Drop one file at a time.', true);
+    acceptFiles(Array.from(e.dataTransfer?.files ?? []));
   };
   if (initial === 'bodies') {
     render(0);
@@ -631,6 +712,9 @@ export function openFileExchange(
   else if (initial === 'timing') {
     render(3);
     get('midi-practice').click();
+  } else if (initial === 'levels') {
+    render(1);
+    get('practice-levels').click();
   } else if (initial) void read(initial);
   else render(0);
 }
