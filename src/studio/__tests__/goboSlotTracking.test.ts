@@ -29,6 +29,25 @@ function plot(mode: string) {
 }
 
 describe('Stationary factory gobo slots', () => {
+  it('validates Assistant drafts against the actual drives, executor and operator protection',()=>{
+    const s=plot('lucius-43');
+    const draft=buildPlan(s,pos,[
+      'cue 1 fixture 1 prism1 1@reverse35 track',
+      'cue 2 fixture 1 prism1 macro9 only',
+      'cue 2 fixture 1 secondgobo 7@index80 track',
+      'executor 1 step 2 fixture 1 prism2 1@forward35 track',
+    ].join('\n'));
+    const next=validateShow(JSON.parse(JSON.stringify(draft.show)));
+    expect(trackingAt(next.cues,next.cues[2])?.get('lamp')).toMatchObject({
+      prism1:'lucius-43:1@reverse35',secondGobo:'lucius-43:7@index80',
+    });
+    expect(next.executors![0].steps[1].tracking!.lamp.prism2?.value).toBe('lucius-43:1@forward35');
+    next.cues[1].tracking!.lamp.prism1!.protected=true;
+    expect(()=>buildPlan(next,pos,'cue 2 fixture 1 prism1 macro1 only')).toThrow(/protect/i);
+    expect(()=>buildPlan(plot('rivale-65'),pos,'cue 2 fixture 1 prism1 macro1 only')).toThrow();
+    expect(()=>buildPlan(plot('vl3600-49'),pos,'cue 2 fixture 1 prism1 1@reverse5 track')).toThrow();
+  });
+
   it('round trips all 104 exact wheel positions and forgets them when a frame expires', () => {
     let count = 0;
     for (const id of ['rivale-42','rivale-65','lucius-43','lucius-68','vl3600-49','vl3600-54']) {

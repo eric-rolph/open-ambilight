@@ -31,6 +31,12 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
     example('Tilt up', 'tilt', 12, '12');
     example('Narrow the beam', 'zoom', 10, '10');
     example('Preview dots', 'gobo', 'dots', 'dots');
+    const mode = unit.personality?.catalog;
+    if (mode) {
+      example('Turn the circular prism', 'prism1', mode + ':1@forward20', '1@forward20');
+      example('Index the linear prism', 'prism2', mode + ':1@index40', '1@index40');
+      example('Rotate gobo wheel 2', 'secondGobo', mode + ':1@reverse15', '1@reverse15');
+    }
     example('Accent cell 1', cellAttribute(1, 'color'), '#47f5cc', '#47f5cc');
     example('Dim cell 2', cellAttribute(2, 'level'), 0.25, '25%');
     if (release.length) tracking.push(['Release tracked values', release.join('\n')]);

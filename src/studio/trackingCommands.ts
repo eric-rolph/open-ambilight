@@ -112,7 +112,7 @@ export function trackingContext(show: Show, index: number, fixture: number) {
     if (slots.length) allowed.push(wheel.toLowerCase() + ' physical slots 0 to ' + (isPrism(wheel) ? 1 : slots.length - 1));
     if (slots.some(s => s.value.endsWith(':macro1'))) allowed.push('prism1 macro1 through macro16 only on explicit request, no spin');
     if (slots.length && wheel !== 'fixedGobo' && rotates(f.personality?.catalog))
-      allowed.push('Nonzero ' + wheel.toLowerCase() + ' slot may append @index0–100, @forward1–100 or @reverse1–100 (percent), e.g. indexedgobo 2@forward25');
+      allowed.push('Nonzero ' + wheel.toLowerCase() + ' slot may append @index0–100, @forward1–100 or @reverse1–100 (percent), e.g. ' + wheel.toLowerCase() + ' 1@forward25');
   }
   const cells = equipment(f).cells;
   if (cells > 1) {

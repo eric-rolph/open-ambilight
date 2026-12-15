@@ -31,6 +31,31 @@ export function driveWidth(mode: Mode, key: GoboWheel): 0 | 1 | 2 {
   if (isPrism(key) && (mode.catalog === 'lucius-43' || mode.catalog === 'rivale-42')) return 1;
   return 2;
 }
+/** Stored profiles keep their original roles for backward compatibility.
+ * Only validated chart drives replace the old inactive role in desk views. */
+export function driveLabels(p?: Mode) {
+  const labels = new Map<number, string>();
+  if (!p?.catalog || !rotates(p.catalog)) return labels;
+  try {
+    checkTouring(p);
+  } catch {
+    return labels;
+  }
+  for (const key of goboWheels) {
+    const index = wheelSelector(p, key),
+      width = driveWidth(p, key);
+    if (index < 0 || !width) continue;
+    labels.set(
+      index,
+      wheelNames[key] +
+        ' slots' +
+        (key === 'prism1' && p.catalog.startsWith('lucius-') ? ' + macros 1–16' : ''),
+    );
+    labels.set(index + 1, wheelNames[key] + ' index / spin · ' + width * 8 + '-bit');
+    if (width === 2) labels.set(index + 2, wheelNames[key] + ' fine');
+  }
+  return labels;
+}
 export type GoboSlot = { value: string; label: string; byte: number };
 
 // The document stores a mode and physical slot, never a raw wheel command.

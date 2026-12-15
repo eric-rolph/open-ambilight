@@ -11,8 +11,8 @@ Choose **Add new fixtures** or **Swap listed fixtures**. For a swap, enter the f
 | Fixture and chart | Mode | Movement settings on the fixture | Studio control |
 | --- | --- | --- | --- |
 | [Vari-Lite VL3600 Profile IP](https://vari-lite.s3.eu-west-1.amazonaws.com/graphics/technical/documents/vl3600-profile-ip-dmx.pdf) | 16-bit 49 or Extended 54 | Verify 540° pan and 270° tilt | Dimmer, pan, tilt, focus, approximate zoom, CMY and stationary optics. See [mode notes](vl3600.md). |
-| [Elation Proteus Lucius](https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf) | Standard 43 or Extended 68 | Select 540° pan and verify 250° tilt | Pan, tilt, zoom, focus, dimmer, CMY, rotating wheel 1 and stationary inserts |
-| [Ayrton Rivale Profile V117](https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf) | Standard 42 or Extended 65 | Select 540° pan and 270° tilt | Pan, tilt, zoom, focus, dimmer, CMY, rotating gobos and stationary inserts |
+| [Elation Proteus Lucius](https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf) | Standard 43 or Extended 68 | Select 540° pan and verify 250° tilt | Pan, tilt, zoom, focus, dimmer, CMY, both rotating gobos, dual prisms and 16 prism macros |
+| [Ayrton Rivale Profile V117](https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf) | Standard 42 or Extended 65 | Select 540° pan and 270° tilt | Pan, tilt, zoom, focus, dimmer, CMY, rotating gobo, two rotating prisms and stationary inserts |
 | [CHAUVET Professional Rogue R2X Wash rev. 5](https://chauvetprofessional.com/wp-content/uploads/2019/10/Rogue_R2X_Wash_DMX_Chart_Rev5.pdf) | 15CH | Select 540° pan and 230° tilt | Pan, tilt, dimmer, RGBW and zoom for one wash |
 | [CHAUVET Professional STRIKE Array 4 rev. 3](https://chauvetprofessional.com/wp-content/uploads/2021/02/STRIKE_Array_4_DMX_Chart_Rev3.pdf) | 1 Ch or 4 Ch | Fixed position | One white intensity or four independent white intensities in channel order |
 | [GLP impression X4 Bar 20 v1.8](https://glp.de/files/products/impression-x4-bar-20-product-data/impression_X4_Bar_20_User_Manual_v1.8_EN.pdf#page=23) | SPix 88 or SPixH 89 | Tilt only, 210° travel, normal zoom direction | 20 independent RGBW cells, shared zoom and master dimmer |
@@ -31,7 +31,7 @@ For example, the Assistant can draft `cue 2 fixture 1 indexedgobo 2@forward25 on
 | [Rivale V117, pp. 1–2](https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf#page=2) | 21, 22–23 | 32, 33–34 | Five-facet and linear prisms |
 | [Lucius, pp. 2–4](https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf#page=2) | 10, 11–12 | 15, 16–17 | Second rotating wheel, four-facet and linear prisms |
 
-The selector uses seven Rivale or six Lucius detents plus open. High bytes 0–127 index the glass, 128–189 spin forward and 194–255 spin in reverse. Studio uses the paired fine channel. A blackout or missing color frame returns both drive bytes to zero, and the disconnect mask excludes both bytes. The console monitor recognizes Studio's exact speed and orientation settings. Other desk values may have no decoded move.
+The selector uses seven Rivale or six Lucius detents plus open. High bytes 0–127 index the glass, 128–189 spin forward and 194–255 spin in reverse. Studio uses the paired fine channel. A blackout or missing color frame returns both drive bytes to zero, and the disconnect mask excludes both bytes. For these modes the console monitor recognizes the documented selector bands and rounds index and speed within their own ranges. Shake, scroll and unknown stop angles require review.
 
 ### Prism and secondary wheel cues
 
@@ -48,6 +48,12 @@ Use **Tracking → Prisms** to insert, index or rotate either prism. Both can tr
 The chart sources above cover these assignments. Standard prism drives have 8-bit resolution. Two speed percentages can produce the same byte. The console monitor shows a representative percentage for that byte. The Lucius circular selector also carries 16 manufacturer macros. They require a named cue choice, are unavailable as patch defaults, have no separate rotation and return to Open on blackout, zero intensity or loss of input. The bridge excludes that selector and all spin drives from disconnect hold. Recheck disconnect behavior at the downstream gateway and fixture.
 
 Try `cue 1 fixture 1 prism2 1@reverse30 only` or `cue 2 fixture 1 secondgobo 4@index60 track`. On a Lucius, `cue 3 fixture 1 prism1 macro6 only` requests a built-in sequence. The visualizer cannot reproduce the manufacturer's internal sequences. Review each macro on the correct fixture revision before use.
+
+### Calibrate the rehearsal image
+
+Choose **Equipment → Prism calibration** on a supported unit. Use the deflection from the centre to an outer image in degrees for each prism, the full index travel in degrees and the maximum rotation in RPM. **Apply** stores the values with the fixture. The GPU uses them only when the mode matches. **Reset estimates** removes the override. The starting values of 6° circular radius, 9° linear half-span, 360° travel and 60 RPM are illustrative.
+
+One physical aperture feeds four or five circular images and four linear images. With both inserted the GPU draws 16 or 20 separate projections and shares the linear flux across them. The speed model is linear with a phase derived from show time. A speed edit can change phase. Real acceleration, prism loss, glass distortion, multiple simultaneous gobo masks and the internal macro choreography are outside this approximation. The calibration does not change output bytes or certify photometry.
 
 Earlier saved profiles keep their original inactive slots. To enable the new assignments, choose the current factory mode in Profiles, restore any custom patch settings and review the resulting assignments before connecting. Shake, animation macros and continuous pan or tilt remain unmapped in these modes.
 
@@ -98,6 +104,6 @@ Removing or changing a fixture assignment or changing the mounting roll of a mov
 
 The steady shutter values are 50 for Lucius, 15 for Rivale, 22 for Rogue, 255 for X4 Bar 20 and 0 for VL3600. Blackout clears dimmer and color levels. On the VL3600 the shutter remains open at zero. JDC1 plates in Easy mode have no separate shutter. The output holds established pan, tilt, zoom, focus and stationary optics through blackout. Console input is preview only. It displays movement and lens values, and shows light only for documented steady-open shutter ranges. No pulse or strobe simulation is generated.
 
-The built-in maps leave device control, reset, macro and reserved channels at zero. The VL3600 holds its rotary indices at the midpoint and uses the documented extended timing defaults. Other GDTF and Open Fixture Library imports are editable drafts that need their own review. A channel marked **Off** transmits zero, so check the meaning of zero in the correct manual.
+The built-in maps leave device control, reset and reserved channels at zero. The Lucius circular selector supports explicit prism macros. The VL3600 holds its rotary indices at the midpoint and uses the documented extended timing defaults. Other GDTF and Open Fixture Library imports are editable drafts that need their own review. A channel marked **Off** transmits zero, so check the meaning of zero in the correct manual.
 
 Run `npx --no-install vitest run src/studio/__tests__/touring.test.ts` for the local tests. They compare encoded bytes, hold masks and in-memory console previews without opening a bridge or sending to fixtures.

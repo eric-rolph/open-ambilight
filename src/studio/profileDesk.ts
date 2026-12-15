@@ -1,3 +1,4 @@
+import { driveLabels } from './goboSlots';
 import { declarationBudget } from './fixtureFidelity';
 import { isFrameRole } from './gdtfFrame';
 import { type Fixture, groups, resolveMask, type Show } from './model';
@@ -128,6 +129,7 @@ function chartLinks(p: Personality) {
   return `<p>${esc(chart.note)} <a class="profile-link" href="${esc(chart.url)}" target="_blank" rel="noopener noreferrer">DMX chart ↗</a> · <a class="profile-link" href="${esc(chart.manual)}" target="_blank" rel="noopener noreferrer">Specifications ↗</a></p>`;
 }
 function factoryControls(p: Personality) {
+  const drives = driveLabels(p);
   const chart = touringChart(p)!;
   const choices = p.channels
     .map((c, i) => {
@@ -139,9 +141,9 @@ function factoryControls(p: Personality) {
     .join('');
   const rows = p.channels
     .map((c, i) => {
-      const motion = c.role.startsWith('goboMotion') || c.role.startsWith('native');
+      const motion = drives.has(i) || c.role.startsWith('goboMotion') || c.role.startsWith('native');
       const value = motion ? 'Tracking' : chart.options?.[c.name] ? 'Above' : c.cell ? 'Cell ' + c.cell : (c.value ?? '—');
-      return `<div class="slot"><span>${i + 1}</span><small>${esc(c.name)}</small><small>${esc(names[c.role])}</small><small>${esc(value)}</small></div>`;
+      return `<div class="slot"><span>${i + 1}</span><small>${esc(c.name)}</small><small>${esc(drives.get(i) ?? names[c.role])}</small><small>${esc(value)}</small></div>`;
     })
     .join('');
   return `${chartLinks(p)}${choices ? '<div class="trio">' + choices + '</div>' : ''}
@@ -464,6 +466,7 @@ export function reviewOutput(s: Show) {
     })
     .join('');
   const blocked = muted.length > 0;
+  const drives = modes.map(driveLabels);
   open(
     'Verify the patched modes',
     `<p>Each occupied universe sends all 512 slots, including zero for unused slots. Check the bridge’s universe offsets and confirm exclusive control. Verify slot order, fixed values, travel and movement clearance. Blackout clears off and fixed slots.</p>
@@ -476,7 +479,7 @@ export function reviewOutput(s: Show) {
         p,
         i,
       ) => `<details><summary>Mode ${i + 1} · ${esc(label(p))} · ${p.channels.length} ch</summary>${chartLinks(p)}<p>${p.channels.some((c) => c.role === 'pan') ? 'Pan ' + p.panRange + '° · ' : ''}${p.channels.some((c) => c.role === 'tilt') ? 'Tilt ' + p.tiltRange + '° · ' : ''}${p.cells} cells</p>
-  ${p.channels.map((c, i) => `<p>${i + 1} · ${esc(c.name)} → ${esc(names[c.role])}${c.cell ? ' / cell ' + c.cell : ''}${literal(c.role) ? ' = ' + (c.value ?? 0) : verified(c.role) ? ' · ' + opticalLabel(c) : ''}</p>`).join('')}</details>`,
+  ${p.channels.map((c, slot) => `<p>${slot + 1} · ${esc(c.name)} → ${esc(drives[i].get(slot) ?? names[c.role])}${c.cell ? ' / cell ' + c.cell : ''}${literal(c.role) ? ' = ' + (c.value ?? 0) : verified(c.role) ? ' · ' + opticalLabel(c) : ''}</p>`).join('')}</details>`,
     )
     .join('')}
   <label class="check"><input type="checkbox" id="verifiedModes" ${blocked ? 'disabled' : ''}>I checked every mode, address and movement area</label>

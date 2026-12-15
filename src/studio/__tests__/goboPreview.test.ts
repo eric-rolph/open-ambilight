@@ -52,6 +52,43 @@ describe('Matched stationary wheel preview', () => {
     expect(matchedPose(f, idle, equipment(f)).gobo).toBeUndefined();
   });
 
+  it('lets a playback take a single prism while the main stack keeps its other optics', () => {
+    const show = createShow('blank');
+    const f = lamp('lucius-68');
+    show.fixtures = [f];
+    show.master = show.levels.truss = 1;
+    const q = show.cues[0];
+    q.layers = [makeLayer({target:'all',level:1,movement:'hold',effect:'solid',colors:['#ffffff','#ffffff','#ffffff']})];
+    q.tracking = { lamp: {
+      prism1:{kind:'move',owner:'operator',value:'lucius-68:1@forward100'},
+      prism2:{kind:'move',owner:'operator',value:'lucius-68:1@reverse100'},
+      secondGobo:{kind:'move',owner:'operator',value:'lucius-68:5@index50'},
+    }};
+    const bus = { ...makeExecutor(1,[q,q]),trackingPriority:30,attack:0,release:0 };
+    bus.steps[0].tracking = {lamp:{prism1:{kind:'move',owner:'operator',value:'lucius-68:macro16'}}};
+    bus.steps[1].tracking = {lamp:{prism1:{kind:'move',owner:'operator',value:'lucius-68:0'}}};
+    bus.steps.forEach(step=>step.fade=0);
+    show.executors = [bus];
+    validateShow(show);
+    const rack = new PlaybackRack(), engine = new ShowEngine(), patch=buildPatch(show.fixtures);
+    engine.prepare(show.fixtures);
+    function check(time:number, circular:number[]){
+      const executors = rack.advance(time, show.bpm);
+      const frame = engine.render({show, cue:q, time, audio, blackout:false, mix:1, executors});
+      const slots = encodeDmx(patch, frame.rgb, false, engine.outputAim).slice(10);
+      expect(Array.from(slots.slice(17,20))).toEqual([54,64,0]);
+      expect(Array.from(slots.slice(22,28))).toEqual([...circular,160,255,255]);
+      expect(frame.aim.get('lamp')?.prism1).toBe(engine.outputAim.get('lamp')?.prism1);
+    }
+    check(0,[96,128,0]);
+    rack.change(bus,'go',1,show.bpm);
+    check(1,[252,0,0]);
+    rack.change(bus,'go',2,show.bpm);
+    check(2,[0,0,0]);
+    rack.change(bus,'off',3,show.bpm);
+    check(3,[96,128,0]);
+  });
+
   it('follows main, playback, Open and release while keeping both physical wheels byte-identical', () => {
     const show = createShow('blank');
     const f = lamp('vl3600-49');

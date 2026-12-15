@@ -1,5 +1,5 @@
 import { activeFit, estimatedFit, prismOptics } from './prismPreview';
-import { wheelSelector, goboWheels, driveWidth, wheelNames } from './goboSlots';
+import { driveLabels } from './goboSlots';
 import { groups, profiles, type Fixture, type Show } from './model';
 import { capabilities, capabilityNames, equipment, type Inventory, gaps } from './equipment';
 import { esc, opts, clock, pad } from './ui';
@@ -90,14 +90,7 @@ export function instructions(s: Show, i: number, query: string) {
         : f.profile === 'rgb'
           ? ['Red', 'Green', 'Blue']
           : ['Red', 'Green', 'Blue', 'White'];
-  const drives = new Map<number,string>();
-  if (p && prismOptics(f)) for (const key of goboWheels) {
-    const index = wheelSelector(p,key), width = driveWidth(p,key);
-    if (index < 0 || !width) continue;
-    drives.set(index, wheelNames[key] + ' slots' + (key === 'prism1' && p.catalog?.startsWith('lucius-') ? ' + macros 1–16' : ''));
-    drives.set(index+1, wheelNames[key] + ' index / spin · ' + (width*8) + '-bit');
-    if (width === 2) drives.set(index+2, wheelNames[key] + ' fine');
-  }
+  const drives = driveLabels(p);
   const channels = p
     ? p.channels.map(
         (c,index) =>

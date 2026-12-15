@@ -432,6 +432,9 @@ export function openTracking(
     if (isWheel(attr)) field('wheel-note').querySelector('span')!.textContent = isPrism(attr)
       ? 'Physical prism · Split angles are approximate. Macros run the fixture’s own sequence and aren’t simulated.'
       : 'Physical wheel · These slots move the wheel when output is enabled. Preview artwork is separate under Beam.';
+    const driveName = isPrism(attr) ? 'Prism' : 'Gobo';
+    field('direction').setAttribute('aria-label',driveName+' motion');
+    input('rate').setAttribute('aria-label',driveName+' index travel or speed percent');
     const spinning = usesValue && isWheel(attr) && attr !== 'fixedGobo' && !selectedSlot?.includes(':macro') && rotates(unit().personality?.catalog)
       && !!selectedSlot && !selectedSlot.endsWith(':0');
     field('spin').hidden = !spinning;

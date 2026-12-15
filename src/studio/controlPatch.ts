@@ -216,7 +216,8 @@ function customChannels(row: PatchRow) {
     const byte = ch.value ?? 0;
     return {
       slot, universe: start.universe, channel: start.channel + index,
-      name, role, cell: cell ?? null, state, holdOnLoss: holdChannel(custom, index),
+      name, role: rotation && role === 'off' ? (index === rotation.selector + 1 ? 'opticMotion' : 'opticMotionFine') : role,
+      cell: cell ?? null, state, holdOnLoss: holdChannel(custom, index),
       coarseSlot: coarse.get(index),
       fineSlot: fineOffsets[index] ? slot + fineOffsets[index] : undefined,
       range,
