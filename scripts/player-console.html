@@ -318,6 +318,7 @@ dialog .line{justify-content:end}
       </div>
       <p id="pairHealth" class="note" hidden></p>
       <button id="handover" hidden disabled>Hand over to backup</button>
+      <button id="replace" hidden disabled>Allow replacement backup</button>
       <p id="traffic" class="note"></p>
       <p id="review"></p>
       <p class="note" id="audio"></p>
@@ -611,7 +612,7 @@ function readClock(s) {
   const active = s?.state === 'playing';
   const paused = s?.state === 'paused';
   const target = clockTarget(input,s?.duration);
-  const joining = pending === 'take' || pending === 'handover' || pending === 'resume' || pending === 'restore' && active;
+  const joining = ['take','handover','replace','resume'].includes(pending) || pending === 'restore' && active;
   const ready = canJoin(s);
   const heading = stopped ? 'Stopped' : !live ? 'Unavailable' : labels[phase] ?? 'Waiting';
   if ($('tcState').dataset.state !== phase) $('tcState').dataset.state = phase;
@@ -641,7 +642,10 @@ function readClock(s) {
     'GO joins at the incoming position · Start ' + tc.start;
   set('tcAdvice',advise);
   if (joining) {
-    if (!live || !canJoin(s,pending === 'restore') || input.generation !== pendingGeneration || (['take','handover'].includes(pending) && pendingRevision !== s.revision) || pending === 'resume' && !paused || pending === 'handover' && !s.pair?.eligible) {
+    if (!live || !canJoin(s,pending === 'restore') || input.generation !== pendingGeneration ||
+        (['take','handover','replace'].includes(pending) && pendingRevision !== s.revision) ||
+        pending === 'resume' && !paused || pending === 'handover' && !s.pair?.eligible ||
+        pending === 'replace' && s.pair?.replacement !== 'lost') {
       $('confirm').close();
     } else set('tcRejoin',input.code + ' → ' + target);
   }
@@ -659,7 +663,12 @@ function controls() {
   const external = !!show.timecode;
   const noLock = external && !canJoin(state);
   $('standby').hidden = $('take').hidden = !state.standby || stopped;
-  $('handover').hidden = state.pair?.role !== 'primary' || stopped;
+  const lost = state.pair?.replacement === 'lost';
+  $('handover').hidden = state.pair?.role !== 'primary' || stopped ||
+    ['lost','open','spent'].includes(state.pair?.replacement);
+  $('replace').hidden = state.pair?.role !== 'primary' || stopped || !lost;
+  $('replace').disabled = $('replace').hidden || !state.outputActive || !playing ||
+    frozen || noLock || state.blackout || state.renderers !== 2 || state.syncHold;
   $('handover').disabled = $('handover').hidden || !state.outputActive || !state.pair?.eligible ||
     !playing || frozen || noLock || state.blackout || state.renderers !== 2 || state.syncHold;
   $('take').disabled = !state.standby || !playing || frozen || noLock || state.blackout ||
@@ -702,6 +711,7 @@ function controls() {
   }
   $('accept').disabled = pending === 'stop' ? stopDisabled :
     pending === 'handover' ? $('handover').disabled :
+    pending === 'replace' ? $('replace').disabled :
     pending === 'take' ? $('take').disabled :
     pending === 'restore' ? $('restore').disabled :
     pending === 'resume' ? $('resume').disabled : unavailable;
@@ -777,7 +787,14 @@ function render(s) {
     s.outputActive ? 'Bridge active' : s.taking ? 'Taking output' : s.standby ? 'Silent standby' : 'Bridge armed');
   const pairing = s.pair && !stopped && !s.fault && !s.releasePending;
   $('pairHealth').hidden = !pairing || s.pair.epoch !== 1;
-  if (pairing && s.pair.epoch === 1) set('pairHealth',s.pair.peerAgeMs == null ? 'Waiting for the other desk' :
+  if (pairing && s.pair.epoch === 1) set('pairHealth',
+    s.pair.replacement === 'lost' ? 'Backup disconnected and fenced. No standby is available.' :
+    s.pair.replacement === 'spent' ? 'Replacement disconnected and fenced. No standby remains for this run.' :
+    s.pair.replacement === 'open' ? (s.pair.joinMs > 0 ?
+      'Press GO on the replacement within ' + Math.ceil(s.pair.joinMs/1000) + ' s · Use backup-spare.json' :
+      'Checking replacement admission') :
+    s.pair.peerAgeMs == null ? 'Waiting for the other desk' :
+    (s.pair.replacement === 'replaced' ? 'Replacement · ' : '') +
     'Peer age ' + s.pair.peerAgeMs + ' ms · Backup offset ' + s.pair.skewMs + ' ms · ' +
     Math.min(5,s.pair.matches) + '/5 aligned samples');
   if (pairing) set('output', s.outputActive ? 'On air · ' + s.pair.role :
@@ -934,9 +951,9 @@ async function send(action, value) {
   $('issue').hidden = true;
   const target = selected;
   try {
-    const generation = show.timecode && ['go','resume','restore','take','handover'].includes(action) ?
+    const generation = show.timecode && ['go','resume','restore','take','handover','replace'].includes(action) ?
       state.external?.generation : undefined;
-    const s = await api('command',{action, value, revision:state.revision, cue:state.cue, generation, sampledAt:['take','handover'].includes(action)?state.sampledAt:undefined});
+    const s = await api('command',{action, value, revision:state.revision, cue:state.cue, generation, sampledAt:['take','handover','replace'].includes(action)?state.sampledAt:undefined});
     if (id !== request) return;
     if ((action === 'seek' || action === 'load') && target === selected) choose();
     render(s);
@@ -997,12 +1014,18 @@ function ask(action) {
     set('explain','This retires the primary for this run. A brief hold is possible. Verify output on the backup. If the backup loses lock, the pair stops.');
     set('accept','Retire primary and transfer');
   }
+  if (action === 'replace') {
+    set('question','Allow a replacement backup to join?');
+    set('explain','The old backup is fenced. The primary keeps output. Confirm that the replacement uses backup-spare.json with the same review and clock. It will have 60 seconds to join and must regain alignment before takeover.');
+    set('accept','Allow for 60 seconds');
+  }
   $('accept').classList.toggle('danger', stop || action === 'take' || action === 'handover');
   controls();
   $('confirm').showModal();
 }
 $('take').onclick = () => ask('take');
 $('handover').onclick = () => ask('handover');
+$('replace').onclick = () => ask('replace');
 $('stop').onclick = () => ask('stop');
 $('restore').onclick = () => ask('restore');
 $('cancel').onclick = () => $('confirm').close();

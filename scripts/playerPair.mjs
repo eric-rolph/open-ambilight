@@ -12,7 +12,57 @@ const secret = () => randomBytes(32).toString('hex');
 const roles = ['primary', 'backup'];
 const expiry = 250;
 const freshness = 125;
+const replacementWindow = 60000;
 const aligned = (a, b) => Math.abs((a.position - b.position) * 1000 - (a.at - b.at)) <= 85;
+
+// A joined but silent standby cannot retain stop rights indefinitely. Only
+// the primary can admit the separately ticketed replacement. The backup role
+// and its pinned TLS identity stay fixed, the active ticket never rolls back.
+export class BackupSeat {
+  first = { role:'backup' };
+  spare = { role:'backup' };
+  current = this.first;
+  until = 0;
+
+  expire(arbiter, now) {
+    const client = this.current;
+    // Once fenced in as owner, loss of this player ends playback under the
+    // normal watchdog. A replacement cannot become a new primary.
+    if (arbiter.stopped || arbiter.owner !== 'primary' || !client?.used ||
+        now - client.issued < expiry) return false;
+    this.current = undefined;
+    client.nonce = undefined;
+    arbiter.backup = undefined;
+    arbiter.matches = 0;
+    return true;
+  }
+
+  status(now) {
+    if (this.current === this.first) return 'original';
+    if (this.current === this.spare) return 'replaced';
+    if (this.spare.used) return 'spent';
+    return now < this.until ? 'open' : 'lost';
+  }
+
+  authorize(arbiter, now) {
+    if (this.status(now) !== 'lost' || arbiter.stopped || arbiter.owner !== 'primary' ||
+        !arbiter.primary || now - arbiter.primary.at > freshness) return false;
+    this.until = now + replacementWindow;
+    return true;
+  }
+
+  join(client, arbiter, now, arrived = now) {
+    if (client.used || arbiter.stopped || arbiter.owner !== 'primary' ||
+        !arbiter.primary || now - arbiter.primary.at > freshness) return false;
+    if (client !== this.current && (client !== this.spare || this.status(now) !== 'open' ||
+        arrived < this.until - replacementWindow)) return false;
+    this.current = client;
+    client.used = true;
+    client.issued = now;
+    this.until = 0;
+    return true;
+  }
+}
 
 // Ticket-bearing requests must never travel through an environment proxy.
 function requireDirectLoopback() {
@@ -185,12 +235,14 @@ export class PairLink {
     const nonce = this.token;
     const requested = performance.now();
     this.inFlight = true;
-    const handover = this.handover;
-    this.handover = undefined;
-    const transfer = handover && handover.cue === sample.cue && handover.generation === sample.generation &&
-      requested - handover.queued < freshness && this.role === 'primary';
-    if (handover && !transfer) handover.finish(false);
-    void this.post('frame', { nonce, ...sample, ...(transfer ? { transfer:true } : {}) }).then((data) => {
+    const request = this.pairRequest;
+    this.pairRequest = undefined;
+    const confirmed = request && request.cue === sample.cue && request.generation === sample.generation &&
+      requested - request.queued < freshness && this.role === 'primary';
+    const transfer = confirmed && request.action === 'handover';
+    const replace = confirmed && request.action === 'replace';
+    if (request && !confirmed) request.finish(false);
+    void this.post('frame', { nonce, ...sample, ...(transfer ? { transfer:true } : replace ? {replace:true} : {}) }).then((data) => {
       if (this.token !== nonce) return;
       if (!data.nonce) throw Error('Lost authority.');
       this.inFlight = false;
@@ -204,7 +256,9 @@ export class PairLink {
           this.token = undefined;
           this.transport?.destroy();
         }
-        handover.finish(relinquished);
+        request.finish(relinquished);
+      } else if (replace) {
+        request.finish(data.authorized === true && this.pair.replacement === 'open' && this.pair.epoch === 1);
       }
     }).catch((e) => {
       if (this.token !== nonce) return;
@@ -243,16 +297,18 @@ export async function servePair(bytes, options, reviewRoutes) {
   const renderer = new PlayerRenderer(plan, bins);
   const bridge = new PlayerBridge(options.bridge, patch, routing.routePlan);
   const arbiter = new PairArbiter(plan.show);
+  const seat = new BackupSeat();
   const clients = new Map();
   const tls = await readPairTls(options['pair-tls'], 'authority', options.port);
   const bind = tls?.host ?? '127.0.0.1';
   await mkdir(options.tickets, { mode: 0o700 });
-  for (const role of roles) {
+  for (const [filename, client] of [['primary',{role:'primary'}], ['backup-spare',seat.spare], ['backup',seat.first]]) {
+    const {role} = client;
     const ticket = secret();
-    await writeFile(join(options.tickets, role + '.json'), JSON.stringify({ role, ticket, reviewSha256,
+    await writeFile(join(options.tickets, filename + '.json'), JSON.stringify({ role, ticket, reviewSha256,
       authority: tls?.fingerprint, client: tls?.pins[role] }),
       { flag: 'wx', mode: 0o600 });
-    clients.set('Bearer ' + ticket, { role });
+    clients.set('Bearer ' + ticket, client);
   }
   let opening, armedAt, closed, active = false, baseline = 0, acknowledged = 0, lastAck;
   function stop(reason) {
@@ -280,6 +336,8 @@ export async function servePair(bytes, options, reviewRoutes) {
       if (bridge.inFlight && now - lastAck >= expiry)
         throw Error('Bridge acknowledgement expired.');
       arbiter.check(now);
+      if (seat.expire(arbiter, now))
+        console.log('Silent standby fenced. Primary remains the sole output owner.');
       if (epoch !== arbiter.epoch) {
         if (bridge.inFlight || !bridge.sent) throw Error('Unconfirmed output at transfer.');
         baseline = bridge.sent;
@@ -293,6 +351,7 @@ export async function servePair(bytes, options, reviewRoutes) {
 
   const config = { requestTimeout: 2000, headersTimeout: 1500, maxHeaderSize: 4096 };
   const handle = async (req, res) => {
+    const arrived = performance.now();
     const reply = (code, data = {}) => {
       res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(data));
@@ -311,16 +370,22 @@ export async function servePair(bytes, options, reviewRoutes) {
       if (!body || typeof body !== 'object') return reply(409);
       const now = performance.now();
       watch(now);
+      let authorized = false;
       if (role === 'primary' && arbiter.owner !== role) return reply(409);
       if (req.url === '/pair/join' && !client.used && body.review === reviewSha256) {
-        if (role === 'backup' && (!active || !bridge.sent)) return reply(409);
-        client.used = true;
+        if (role === 'backup' && (!active || !bridge.sent || !seat.join(client, arbiter, now, arrived))) return reply(409);
+        if (client === seat.spare) console.log('Replacement standby joined. Awaiting fresh alignment.');
         if (role === 'primary') {
+          client.used = true;
           opening = bridge.open();
           await opening;
           if (arbiter.stopped) return reply(409);
           armedAt = performance.now();
         }
+      } else if (role === 'backup' && client !== seat.current) {
+        // Check after receiving the whole request. An older connection may
+        // finish its body after the standby timed out or was replaced.
+        return reply(409);
       } else if (req.url === '/pair/stop' && client.used) {
         await stop('Requested by ' + role);
         return reply(200);
@@ -332,6 +397,9 @@ export async function servePair(bytes, options, reviewRoutes) {
         }
         try {
           if (arbiter.accept(role, body, now)) {
+            if (body.replace === true && !body.transfer && role === 'primary' && bridge.sent &&
+                body.position >= 0 && now - lastAck < freshness)
+              authorized = seat.authorize(arbiter, now);
             const planned = body.transfer === true && role === 'primary' && arbiter.eligible(now);
             // Let the previous primary write drain, without racing it or
             // queueing an additional primary frame behind the transfer.
@@ -339,7 +407,7 @@ export async function servePair(bytes, options, reviewRoutes) {
               // The backup keeps reporting while primary publication pauses.
               // Require a matching or later label before retiring the primary.
               while (!arbiter.stopped && performance.now() - now < 80 &&
-                     (bridge.inFlight || arbiter.backup.position < body.position ||
+                     (bridge.inFlight || !arbiter.backup || arbiter.backup.position < body.position ||
                       performance.now() - arbiter.backup.at > 45)) await pause(2);
               watch(performance.now());
               if (arbiter.owner !== role || !bridge.token) return reply(409);
@@ -365,8 +433,9 @@ export async function servePair(bytes, options, reviewRoutes) {
       } else return reply(409);
       client.issued = performance.now();
       client.nonce = secret();
-      reply(200, { nonce: client.nonce, sent: bridge.sent, state: {
+      reply(200, { nonce: client.nonce, sent: bridge.sent, authorized, state: {
         owner: arbiter.owner, epoch: arbiter.epoch, eligible: arbiter.eligible(client.issued), active: bridge.sent > baseline,
+        replacement: seat.status(client.issued), joinMs: Math.max(0, Math.floor(seat.until - client.issued)),
         planned: !!arbiter.planned, matches: arbiter.matches,
         peerAgeMs: arbiter[role === 'primary' ? 'backup' : 'primary']
           ? Math.round(client.issued - arbiter[role === 'primary' ? 'backup' : 'primary'].at) : null,

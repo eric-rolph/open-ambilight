@@ -243,6 +243,7 @@ export class PlayerHost {
       sent: this.bridge?.sent || 0,
       skipped: this.bridge?.skipped || 0,
       pair: this.bridge?.pair && { ...this.bridge.pair,
+        joinMs: Math.max(0,Math.floor((this.bridge.pair.joinMs || 0) - (performance.now() - this.bridge.lastAck))) || 0,
         peerAgeMs: this.bridge.pair.peerAgeMs == null ? null :
           Math.round(this.bridge.pair.peerAgeMs + Math.max(0,performance.now()-this.bridge.lastAck)),
         eligible: !!this.bridge.pair.eligible &&
@@ -412,6 +413,15 @@ export class PlayerHost {
           this.pairEpoch = this.bridge.pair.epoch;
           this.note('Paired playback owner · ' + this.bridge.pair.owner, { epoch: this.pairEpoch });
         }
+        if (this.bridge.pair?.epoch === 1 && this.bridge.pair.replacement !== this.pairSeat) {
+          this.pairSeat = this.bridge.pair.replacement;
+          const event = {
+            lost: 'Standby fenced. No qualified backup.',
+            replaced: 'Replacement standby joined. Verify fresh alignment.',
+            spent: 'Replacement fenced. No spare remains.',
+          }[this.pairSeat];
+          if (event) this.note(event, { standby: this.pairSeat });
+        }
         this.bridge.send(
           packet,
           status.blackout,
@@ -476,26 +486,35 @@ export class PlayerHost {
       return 'Standby needs two renderers chasing the confirmed cue with a current timecode lock.';
   }
 
-  async handover(input) {
+  async pairedCommand(input) {
     const link = this.bridge;
-    if (this.handoff || !link?.active || !link.pair?.eligible || link.pair.epoch !== 1 ||
+    const replace = input.action === 'replace';
+    if (this.pairPending || !link?.active || link.pair?.epoch !== 1 ||
+        (replace ? link.pair.replacement !== 'lost' : !link.pair.eligible) ||
         performance.now() - link.lastAck >= 125 || this.takeIssue(input, true))
-      throw Error('Check the active primary, current cue, timecode and synchronized standby.');
+      throw Error(replace ? 'Check primary output, timecode, lost standby and spare availability.' :
+        'Check the active primary, current cue, timecode and synchronized standby.');
     // The normal single-use primary frame carries the request. No independent
     // output connection and no retry on a missing acknowledgement.
     return new Promise((resolve, reject) => {
       const finish = async (accepted) => {
-        if (this.handoff !== finish) return;
+        if (this.pairPending !== finish) return;
         clearTimeout(timer);
-        this.handoff = link.handover = undefined;
-        if (!accepted) return reject(Error('Transfer unconfirmed. Check the active desk and authority.'));
+        this.pairPending = link.pairRequest = undefined;
+        if (!accepted) return reject(Error(replace ? 'Backup admission unconfirmed. Check the primary desk.' :
+          'Transfer unconfirmed. Check the active desk and authority.'));
+        if (replace) {
+          this.note('Replacement standby admission opened for 60 s. Keep the primary running.');
+          return resolve(this.status());
+        }
         this.note('Operator handed playback to backup. Verify output there.');
         await this.stop();
         resolve(this.status());
       };
       const timer = setTimeout(() => finish(false), 1200);
-      this.handoff = finish;
-      link.handover = { cue:input.cue, generation:input.generation, queued:performance.now(), finish };
+      this.pairPending = finish;
+      link.pairRequest = { action:input.action, cue:input.cue, generation:input.generation,
+        queued:performance.now(), finish };
     });
   }
 
@@ -540,6 +559,7 @@ export class PlayerHost {
         'restore',
         'take',
         'handover',
+        'replace',
       ].includes(action)
     )
       throw Error('Unknown player command.');
@@ -552,7 +572,7 @@ export class PlayerHost {
     )
       throw Error('Invalid player command value.');
     const urgent = action === 'blackout' || action === 'stop';
-    if (action === 'handover') return this.handover(input);
+    if (action === 'handover' || action === 'replace') return this.pairedCommand(input);
     if (this.info.pair && !urgent && (action !== 'go' || this.bridge.token))
       throw Error('Paired chase allows GO once. Blackout and Stop end the run.');
     if (action === 'stop' || (this.info.pair && action === 'blackout')) {
@@ -628,7 +648,7 @@ export class PlayerHost {
   stop(fault = null) {
     if (this.closing) return this.done;
     this.closing = true;
-    this.handoff?.(false);
+    this.pairPending?.(false);
     this.clock?.close();
     this.active = false;
     clearTimeout(this.timer);

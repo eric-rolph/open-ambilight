@@ -192,9 +192,9 @@ def run_console(command, env, port, origin):
             if action:
                 state = api()
                 data = {"action": action, "cue": state["cue"], "revision": state["revision"]}
-                if action in {"take", "handover"}:
+                if action in {"take", "handover", "replace"}:
                     data["sampledAt"] = state["sampledAt"]
-                if state.get("external") and action in {"go", "resume", "restore", "take", "handover"}:
+                if state.get("external") and action in {"go", "resume", "restore", "take", "handover", "replace"}:
                     data["generation"] = state["external"]["generation"] if generation is None else generation
                 body = json.dumps(data)
                 path = "/api/command"

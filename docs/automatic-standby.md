@@ -12,7 +12,19 @@ The authority checks each desk’s cue against the reviewed show at that desk’
 
 After five advancing backup samples agree with primary timing within 85 ms, the desks indicate availability. A primary absence of 250 ms can transfer playback once, provided the backup still tracks the expected position, has advanced past the last primary position and was seen within 125 ms. The authority rejects returning primary commands and waits for a new backup frame. That first frame must arrive within 125 ms of the preceding backup sample and remain within 85 ms of the position projected from the last primary frame. Otherwise the run ends. There is no automatic failback. Expect a visible hold during the gap.
 
-Losing a frame response disconnects that player. The player discards its ticket and does not reconnect to issue a global stop. Look at the authority to identify the active owner. A manual stop while connected, a rejected frame or a clock error still ends the run.
+Losing a frame response disconnects that player. The player discards its ticket and does not reconnect to issue a global stop. Look at the authority to identify the active owner. A manual stop from a joined, unfenced player, an invalid live sample or a reported clock error still ends the run.
+
+## Replace a disconnected standby
+
+If the backup goes silent for 250 ms **while the primary owns output**, the authority retires the backup ticket and clears its alignment history. Late frames and stops from that ticket are rejected. The primary keeps its existing lease. It has no takeover protection until another standby has qualified. If the backup already owns playback, its loss ends the run.
+
+Each new authority directory also contains **backup-spare.json**. Keep this single-use recovery ticket separate from the original backup. Prepare for a restart using the same verified player version, review, show, routes and clock. For direct TLS, the authority still requires the original backup identity. This workflow covers a restarted standby with that identity. It cannot substitute another certificate or recover a compromised host.
+
+1. Verify that the original backup is isolated and that the primary is still on air. Prepare the restarted standby as described below, replacing only the ticket argument with `--pair backup-spare.json`. Keep it at Ready until timecode locks.
+2. On the primary, choose **Allow replacement backup**. Confirm while the current cue and external clock remain valid. This gives the spare 60 seconds to join. An unused window may be opened again after it expires.
+3. Press **GO** on the restarted standby during the window. Check for five fresh advancing samples and **Automatic takeover ready**. The restarted player is silent until a subsequent takeover. Admission does not transfer output or open another bridge session.
+
+The spare can join once in this run. If it loses its link, the primary remains unprotected. To restore redundancy again, stop in a maintenance window and start a new authority with fresh tickets. Do not press Stop to simulate a lost backup. A deliberate stop from either joined, unfenced desk ends paired playback.
 
 ## Planned handover
 
@@ -34,7 +46,7 @@ python scripts/smoke_player_pair.py --touring
 python scripts/smoke_player_pair.py --tls --touring --browser
 ~~~
 
-The normal run exercises 48 fixtures on 11 sparse universes. The touring option runs the 400-fixture Nightfall Red Rocks show on 101 universes. The optional browser check uses Python Playwright and Chrome to cancel and then confirm a planned handover. The checks cover primary loss, a single unchanged lease, planned handover, deliberate stop, authority loss and final termination. Timing on separate hosts is unverified.
+The normal run exercises 48 fixtures on 11 sparse universes. The touring option runs the 400-fixture Nightfall Red Rocks show on 101 universes. The optional browser check uses Python Playwright and Chrome to cancel and confirm planned handover and replacement admission. The drill kills the standby, verifies stale-stop rejection, starts a replacement and kills the primary after renewed alignment. It also checks primary loss alone, a single unchanged lease, planned handover, deliberate stop, authority loss and final termination. Timing on separate hosts is unverified.
 
 The drill uses loopback ArtTimeCode, separate player and authority processes and a simulated bridge with an in-memory packet sink. It requires loopback addresses 127.0.0.2 and 127.0.0.3 on UDP 6454.
 
@@ -54,7 +66,7 @@ Move each private identity securely to its corresponding host only. On Unix rest
 node player.mjs show.oap --routes routes.json --timecode clock.json --pair authority --port 5195 --pair-tls authority.pair-tls.json --tickets new-tickets --bridge http://127.0.0.1:8091 --review REVIEW
 ~~~
 
-Privately distribute each single-run ticket from new-tickets to its matching player. On the primary use the following command. On the backup replace both primary filenames with their backup counterparts.
+Privately distribute primary.json and backup.json from new-tickets to their matching players. Retain the separate spare for [a standby restart](#replace-a-disconnected-standby). On the primary use the following command. On the backup replace both primary filenames with their backup counterparts.
 
 ~~~sh
 node player.mjs show.oap --routes routes.json --timecode clock.json --pair primary.json --pair-tls primary.pair-tls.json --bridge https://192.168.10.4:5195 --review REVIEW --open
@@ -90,7 +102,7 @@ In a second terminal launch each desk, replacing primary.json with backup.json o
 node player.mjs show.oap --routes routes.json --timecode clock.json --pair primary.json --bridge http://127.0.0.1:5195 --review REVIEW --open
 ~~~
 
-After both lock, press GO on the primary. This starts output immediately. Wait for On air, then press GO on the backup. Confirm automatic takeover is ready on both. Stop or End pair on either joined, unfenced desk ends the session. Pause, locate and restore are unavailable. For another run stop the authority, verify release, discard the tickets and restart with a fresh directory.
+After both lock, press GO on the primary. This starts output immediately. Wait for On air, then press GO on the backup. Confirm automatic takeover is ready on both. Stop or End pair on either joined, unfenced desk ends the session. Pause, locate and restore are unavailable. For another run stop the authority, verify release, discard all three tickets and restart with a fresh directory.
 
 ## Limits and recovery
 

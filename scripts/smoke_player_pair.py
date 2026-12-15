@@ -1,5 +1,5 @@
 """Hard-kill a chasing player. Loopback only. All lighting datagrams captured in memory."""
-from contextlib import closing
+from contextlib import closing, ExitStack
 import argparse
 import json
 import os
@@ -9,7 +9,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import time
 import ssl
-from http.client import HTTPSConnection
+from http.client import HTTPConnection, HTTPSConnection
 
 from smoke_clock_bridge import CLOCK, HOST, running_clock
 from smoke_player_bridge import ROOT, player, request, simulated_bridge, wait_for
@@ -103,6 +103,7 @@ def run(folder, failure, touring=False, tls=False, browser=None):
                 player(snapshot, port, (routes, review), timecode=other, pair=tickets / "backup.json",
                        pair_tls=credential("backup")) as backup,
                 socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender,
+                ExitStack() as restarts,
             ):
                 sender.bind((HOST, 0))
                 if browser:
@@ -149,6 +150,68 @@ def run(folder, failure, touring=False, tls=False, browser=None):
                         assert desk._token is None and desk.terminated == end_packets
                         print("PASS deliberate primary stop inhibited takeover")
                         return
+                    if failure == "replace":
+                        def credentials(file):
+                            ticket = json.loads((tickets/file).read_text(encoding="utf-8"))
+                            return {"Authorization":"Bearer " + ticket["ticket"]}
+
+                        old, spare = credentials("backup.json"), credentials("backup-spare.json")
+                        review_body = json.dumps({"review":review})
+                        assert primary("replace",expected=400)["error"]
+                        assert backup("replace",expected=400)["error"]
+                        assert query("/pair/join", review_body, spare, "backup")[0] == 409
+                        if not tls:
+                            # Begin the request when the old standby is still joined.
+                            # Delay its final byte until the authority has fenced it.
+                            late = restarts.enter_context(closing(HTTPConnection("127.0.0.1", port, timeout=3)))
+                            late.putrequest("POST", "/pair/stop")
+                            late.putheader("Authorization", old["Authorization"])
+                            late.putheader("Content-Length", "2")
+                            late.endheaders(b"{")
+                        backup.process.kill()
+                        backup.process.wait(timeout=3)
+                        wait_for(lambda: healthy(primary)["pair"]["replacement"]=="lost", "expired backup")
+                        state = healthy(primary)
+                        assert state["outputActive"] and not state["pair"]["eligible"]
+                        assert state["pair"]["matches"]==0 and state["pair"]["peerAgeMs"] is None
+                        if not tls:
+                            late.send(b"}")
+                            with late.getresponse() as response:
+                                assert response.status==409
+                                response.read()
+                        assert query("/pair/stop", "{}", old, "backup")[0] == 409
+                        assert query("/pair/join", review_body, spare, "backup")[0] == 409
+                        assert primary("handover",expected=400)["error"]
+                        assert primary("replace",generation=-1,expected=400)["error"]
+                        if browser:
+                            page.locator("#replace").click()
+                            page.locator("#cancel").click()
+                            assert primary()["pair"]["replacement"] == "lost"
+                            page.locator("#replace").click()
+                            page.locator("#accept").click()
+                            page.get_by_text("Press GO on the replacement",exact=False).wait_for()
+                            admission = primary()
+                        else:
+                            admission = primary("replace")
+                        assert admission["pair"]["replacement"]=="open" and 0 < admission["pair"]["joinMs"] <= 60000
+                        assert admission["outputActive"] and not admission["pair"]["eligible"]
+                        assert primary("replace",expected=400)["error"]
+                        assert query("/pair/join", '{"review":"wrong"}', spare, "backup")[0]==409
+                        assert query("/pair/join", review_body, old, "backup")[0]==409
+                        backup = restarts.enter_context(player(
+                            snapshot, port, (routes,review), timecode=other,
+                            pair=tickets/"backup-spare.json",pair_tls=credential("backup")))
+                        wait_for(lambda:backup()["external"]["locked"],"replacement clock lock")
+                        assert not backup("go")["outputActive"]
+                        wait_for(lambda:healthy(backup)["pair"].get("eligible"),"replacement qualification")
+                        state = healthy(primary)
+                        assert healthy(backup)["pair"]["replacement"]=="replaced"
+                        assert not backup()["outputActive"] and state["outputActive"]
+                        assert query("/pair/stop", "{}", old, "backup")[0]==409
+                        assert query("/pair/join", review_body, spare, "backup")[0]==409
+                        assert desk._token==token and not desk.terminated and desk.pulses > before+5
+                        before=desk.pulses
+                        print("PASS backup loss, admission, old ticket fencing and independent standby lock")
                     started = time.monotonic()
                     if failure == "handover":
                         wait_for(lambda: healthy(primary)["pair"].get("eligible"), "primary sees standby")
@@ -171,6 +234,8 @@ def run(folder, failure, touring=False, tls=False, browser=None):
                     wait_for(lambda: healthy(backup)["outputActive"], "automatic takeover")
                     elapsed = time.monotonic() - started
                     assert backup()["pair"]["epoch"] == 2
+                    if failure == "replace":
+                        assert query("/pair/stop", "{}", old, "backup")[0]==409
                     assert query("/pair/stop", "{}", headers)[0] == 409
                     wait_for(lambda: desk.pulses > before + 5, "continued output")
                     assert desk._token == token and token and not desk.terminated
@@ -187,11 +252,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--touring", action="store_true", help="Run with the extended 400-fixture Nightfall show")
     parser.add_argument("--tls", action="store_true", help="Use independent mTLS credentials on loopback")
-    parser.add_argument("--browser", action="store_true", help="Drive planned handover through Chrome")
+    parser.add_argument("--browser", action="store_true", help="Drive handover and replacement through Chrome")
     options = parser.parse_args()
-    for failure in ("primary", "handover", "stop", "authority"):
+    for failure in ("primary", "handover", "replace", "stop", "authority"):
         with TemporaryDirectory() as root:
-            if failure == "handover" and options.browser:
+            if failure in ("handover", "replace") and options.browser:
                 from playwright.sync_api import sync_playwright
                 with sync_playwright() as pw, pw.chromium.launch(channel="chrome") as browser:
                     run(Path(root), failure, options.touring, options.tls, browser)
