@@ -1,5 +1,7 @@
 # Red Rocks lighting studies
 
+[Try Nightfall from row 36](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&row=36&seat=94&eye=standing&crowd=seated&at=32) · [Explore the bowl](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&house=bowl&crowd=seated&at=32) · [See the house and tour plots and estimated geometry](venue-studies.md)
+
 [Watch the 400-fixture finale](https://eric-rolph.github.io/open-ambilight/?show=festival&at=99) · [Try the Classic designer](https://eric-rolph.github.io/open-ambilight-classic/?show=waves&at=41#designer) · [Read the fixture charts](touring-fixtures.md)
 
 These three studies translate production interviews, equipment lists and stage photographs into editable shows. They share a 34 × 14 × 20 m working volume. The volume, trims, deployment angles, levels, circuit labels, patch order and cues are our design choices. The original console files, surveyed venue geometry, support loads and venue network assignments are unknown. Inventory counts cover the reported fixture families only. Each show represents one approach to a touring rig.

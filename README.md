@@ -16,6 +16,8 @@
 
 Try [Nightfall](https://eric-rolph.github.io/open-ambilight/) with **Assistant** (Ctrl/Cmd+K). Type “Make the first drop glacier blue with 70% motion” and choose **Preview**. Follow up with “Make it 20% dimmer”. Compare the result with **Original** and edit each step. The local launcher also lets you [choose which controls AI can change](docs/show-assistant.md#direct-the-lights).
 
+[Watch Nightfall from row 36 at Red Rocks](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&row=36&seat=94&eye=standing&crowd=seated&at=32). Use **Seats** to compare views from 70 modeled rows, then open **Set** to move a touring truss with its lights. [Explore the six venue layouts and modeling assumptions](docs/venue-studies.md).
+
 Play [Nightfall · Counterpoint](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=counterpoint) for the full song with an editable 8,192-LED wall. In **Assistant → Pixel design**, select a cue and try **Orbit** or **Reverse**. [Direct a wall or strip](docs/show-assistant.md#pixel-design) with the same controls used by the local AI.
 
 [Nightfall · Three Voices](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=voices) adds 48 backline strips and 32 ambient strips to the wall score. In **Assistant → Pixel design**, select the backline at cue 7 and Shift-click cue 10. Try **Reverse** and compare the passage with **Original**. The wall and ambient lights keep their own settings.
@@ -42,7 +44,7 @@ Play [Nightfall · Counterpoint](https://eric-rolph.github.io/open-ambilight/?sh
 
 ### 3D Stage & WebGL 2 Volumetric Pre-Vis
 - **Real-Time Volumetric Beams & Lasers:** Hybrid WebGL 2 rasterization and shader ray tracing intersects view rays with finite fixture cones through moving haze, renders continuous laser surfaces, bloom, single-bounce deck reflections, and targets 60 fps via **Adaptive** quality scaling (with automatic Canvas 2D fallback).
-- **Large-Scale & Touring Rigs:** Ships with 17 starter rig templates — from single 96/120-LED desk strips to a 400-fixture outdoor festival stage (`Nightfall`, 3:02.720, 32 editable cues, timed concert cameras) and a 200,000-pixel wall stress rig.
+- **Large-scale and touring rigs** include 23 starter templates ranging from single 96/120-LED desk strips to a 400-fixture outdoor festival stage (`Nightfall`, 3:02.720, 32 editable cues, timed concert cameras) and a 200,000-pixel wall stress rig.
 - **Red Rocks Production Studies:** Editable rigs translating real touring inventories — [Linear Waves](https://eric-rolph.github.io/open-ambilight/?show=waves&at=41) (120× GLP X4 Bar 20 + 12× JDC1), [Sandstone](https://eric-rolph.github.io/open-ambilight/?show=sandstone&at=44) (88× Ayrton Rivale), and [Profile Texture](https://eric-rolph.github.io/open-ambilight/?show=breakup&at=24) (32× Vari-Lite VL3600).
 - **3D Set, Scenery & Multitrack FX:** Build stages, attach fixtures to movable trusses/positions, import OBJ, ASCII DXF, GLB, and embedded glTF meshes, and score a 10-effect multitrack visual timeline ([Sky bloom](https://eric-rolph.github.io/open-ambilight/?show=effects&at=41)).
 

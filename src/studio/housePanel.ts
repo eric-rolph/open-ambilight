@@ -104,7 +104,7 @@ export function housePanel(host: Host) {
     el('desc').textContent = view==='bowl' ? 'Overhead · 70 rows' :
       range.toFixed(1)+' m to apron · eye '+(place.rise>=0?'+':'')+place.rise.toFixed(1)+' m';
     el('pinlabel').textContent=stored?houseLabel(stored):'Pin to compare';
-    btn('recall').disabled=!stored;
+    btn('recall').title=stored?'Swap with pinned viewpoint':'Pin current view';
     btn('keep').title=stored?'Replace pinned view':'Pin current view';
     btn('keep').setAttribute('aria-label',btn('keep').title);
   }
@@ -141,6 +141,7 @@ export function housePanel(host: Host) {
           <div class="hv-segment"><button id="hv-sit">Seated</button><button id="hv-stand">Stand</button></div>
           <div class="hv-segment"><button id="hv-natural">Wide</button><button id="hv-fit">Frame</button></div>
         </div>
+        <p class="hv-fallback">Canvas preview only. Enable WebGL 2 in GPU settings to see the bowl and crowd.</p>
         <label class="hv-people">Crowd<select id="hv-crowd">
           <option value="empty">Empty benches</option><option value="seated">Seated audience</option>
           <option value="standing">Standing audience</option>
@@ -151,7 +152,7 @@ export function housePanel(host: Host) {
         </div>
         <div class="hv-end"><button id="hv-front" title="Leave seats and restore the standard camera">${icon('RotateCcw',13)} Front view</button>
           <a href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/venue-studies.md" target="_blank" rel="noopener">Model notes ↗</a></div>
-        <p id="hv-note">Seat 1 is on the right. Drag the map or use arrow keys. Angle shows horizontal field of view.</p>
+        <p id="hv-note">Seat 1 is on the right. Drag the map or use the arrow keys to move.</p>
       </div>`;
     btn('hide').onclick=()=>{hide();host.refresh();host.root.querySelector<HTMLButtonElement>('[data-act=seats]')?.focus();};
     const crowd=el<HTMLSelectElement>('crowd');
@@ -163,7 +164,12 @@ export function housePanel(host: Host) {
     btn('natural').onclick=()=>choose({...current,fit:false,offset:undefined});
     btn('fit').onclick=()=>choose({...current,fit:true,offset:undefined});
     btn('keep').onclick=()=>{stored=host.current();refresh();};
-    btn('recall').onclick=()=>{if(stored){const v=stored;stored=host.current();choose(v);}};
+    btn('recall').onclick=()=>{
+      if(!stored) return btn('keep').click();
+      const v=stored;
+      stored=host.current();
+      choose(v);
+    };
     btn('copy').onclick=async()=>{
       const url = new URL(location.href);
       // Camera bookmarks should never carry a local access token or a pairing hash.

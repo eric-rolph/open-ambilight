@@ -425,7 +425,7 @@ export class Stage {
     for (let i = 0; i <= 22; i++) line(g, P(i / 22, 1, 0), P(i / 22, 1, 1), '#38385477', 0.7);
     for (let i = 0; i <= 10; i++) line(g, P(0, 1, i / 10), P(1, 1, i / 10), '#38385477', 0.7);
     g.restore();
-    if (scenic) {
+    if (scenic && !show.set?.some(p => p.id.startsWith('venue-'))) {
       truss(g, P(0.047, 0.028, 0.32), P(0.953, 0.028, 0.32), U * 17);
       truss(g, P(0.05, 0.024, 0.93), P(0.95, 0.024, 0.93), U * 13);
       for (const side of [0, 1]) {
