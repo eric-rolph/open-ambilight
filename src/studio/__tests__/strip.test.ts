@@ -164,7 +164,8 @@ describe('Studio driver adapters', () => {
     expect(states[0]).toMatchObject({ on: false, seg: [{ id: 0, i: ['000000', '000000'] }] });
     output.send(frame, fixtures, false);
     await flush();
-    expect(states[1]).toMatchObject({ on: true, seg: [{ id: 0, i: ['ff0000', '00ff00'] }] });
+    expect(states[1]).toMatchObject({ on: true, seg: [{ id: 0, fx: 0, col: [[0, 0, 0, 0]] }] });
+    expect(states[2]).toEqual({ seg: [{ id: 0, i: ['ff0000', '00ff00'] }] });
     await output.disconnect();
     expect(states.at(-1)).toMatchObject({ on: false });
   });

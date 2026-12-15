@@ -26,6 +26,7 @@ export class WledDriver {
   private txFps = 0;
   private deviceInfo: WledDeviceInfo | null = null;
   private gatePower = false;
+  private powered = false;
   private rawBuf: Uint8Array | null = null;
 
   constructor(onStatusChange?: (status: ConnectionStatus, message?: string) => void) {
@@ -54,6 +55,8 @@ export class WledDriver {
   public async connect(host: string, expectedCount?: number): Promise<WledDeviceInfo | null> {
     this.baseUrl = this.normalizeHost(host);
     this.gatePower = expectedCount !== undefined;
+    this.powered = false;
+    this.lastSendTime = -Infinity;
     this.consecutiveErrors = 0;
     this.updateStatus('connecting', `Connecting to WLED at ${this.baseUrl}...`);
 
@@ -108,23 +111,29 @@ export class WledDriver {
   }
 
   public async disconnect(): Promise<void> {
+    this.deviceInfo = null;
+    this.powered = false;
     this.isSending = false;
     this.txFps = 0;
     if (this.status === 'connected') {
       try {
-        await fetch(`${this.baseUrl}/json/state`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ on: false, transition: 0 }),
-          signal: AbortSignal.timeout(1800),
-          keepalive: true,
-        });
+        await this.postState({ on: false, tt: 0 }, true);
       } catch {
         // ignore
       }
     }
-    this.deviceInfo = null;
     this.updateStatus('disconnected', 'Disconnected');
+  }
+
+  private async postState(state: object, keepalive = false): Promise<void> {
+    const res = await fetch(`${this.baseUrl}/json/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(state),
+      signal: AbortSignal.timeout(1800),
+      keepalive,
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
   }
 
   public async sendFrame(
@@ -135,7 +144,8 @@ export class WledDriver {
     extra: Partial<FrameEncodeOptions> = {},
     immediate = false
   ): Promise<void> {
-    if (this.status !== 'connected' || this.isSending || pixels.length === 0) {
+    const device = this.deviceInfo;
+    if (!device || this.status !== 'connected' || this.isSending || pixels.length === 0) {
       return;
     }
 
@@ -185,17 +195,23 @@ export class WledDriver {
 
     try {
       this.isSending = true;
-      const res = await fetch(`${this.baseUrl}/json/state`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...(this.gatePower ? (brightness > 0 ? { on: true, bri: 255, transition: 0 } : { on: false, transition: 0 }) : {}),
-          seg: [{ id: 0, i: hexArray }],
-        }),
-        signal: AbortSignal.timeout(1800),
-        keepalive: immediate && brightness === 0,
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blackout = this.gatePower && brightness <= 0;
+      if (this.gatePower && !blackout && !this.powered) {
+        // WLED can drop individual pixels in the same request that powers it on.
+        // Wake segment 0 on solid black, then send the first actual cue after ACK.
+        // https://kno.wled.ge/interfaces/json-api/#per-segment-individual-led-control
+        await this.postState({
+          on: true, bri: 255, tt: 0,
+          seg: [{ id: 0, on: true, frz: false, fx: 0, col: [[0, 0, 0, 0]] }],
+        });
+        if (device !== this.deviceInfo) return;
+      }
+      await this.postState({
+        ...(blackout ? { on: false, tt: 0 } : {}),
+        seg: [{ id: 0, i: hexArray }],
+      }, immediate && brightness === 0);
+      if (device !== this.deviceInfo) return;
+      this.powered = !blackout;
       this.consecutiveErrors = 0;
       this.txCount++;
       const tNow = performance.now();
@@ -205,6 +221,8 @@ export class WledDriver {
         this.lastTxFpsTime = tNow;
       }
     } catch (error) {
+      if (device !== this.deviceInfo) return;
+      this.powered = false;
       this.consecutiveErrors++;
       if (immediate) throw error;
       if (this.consecutiveErrors >= 8) {
@@ -213,7 +231,7 @@ export class WledDriver {
         return;
       }
     } finally {
-      this.isSending = false;
+      if (device === this.deviceInfo) this.isSending = false;
     }
   }
 
