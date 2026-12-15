@@ -500,6 +500,8 @@ function parseMvr(
       mode = content(node, 'GDTFMode');
     const saved = UUID.test(uuid) && !spec && !mode ? metadata?.units[key] : undefined;
     const label = '#' + (i + 1) + ' ' + describe(node);
+    if (strict && (!UUID.test(uuid) || !/[1-9a-f]/i.test(uuid) || !/[0-9a-e]/i.test(uuid)))
+      issue(label, 'Missing or invalid fixture UUID. Assign a unique identifier in the source plot.');
     if (!saved && !strict)
       warnings.add(
         'External fixtures are disabled. Check generic profiles and patch before enabling. GDTFs and meshes are omitted.',
@@ -595,7 +597,7 @@ function parseMvr(
       const resolved = applyPersonality(fixture, p, false);
       if (address) mapped.add(id);
       warnings.add(
-        'Embedded GDTF profiles are disabled. Check each mode and channel against the fixture manual before enabling. Meshes stay in the source file. Use Update MVR plot to keep them in a revised copy.',
+        'Embedded GDTF profiles are disabled. Check each mode and channel against the fixture manual before enabling. Use Update MVR plot to preserve the original models in a revised copy.',
       );
       if (p.channels.some((ch) => ch.role === 'shaperRot'))
         warnings.add(

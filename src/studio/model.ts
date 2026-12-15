@@ -82,6 +82,8 @@ export interface Fixture extends StageFixture {
   tilt: number;
 }
 export interface Venue {
+  /** MVR deck datum in millimetres when a below-zero rig was fitted on import. */
+  mvrFloorMm?: number;
   backdrop?: 'stage' | 'rock' | 'black';
   width: number;
   height: number;
@@ -307,6 +309,8 @@ function validMvrFields(m: NonNullable<Fixture['mvr']>) {
   );
 }
 export function validateRig(fixtures: Fixture[], venue?: Venue) {
+  if (venue?.mvrFloorMm !== undefined && !numberIn(venue.mvrFloorMm, -1_000_000, 0))
+    throw Error('Invalid MVR deck height.');
   if (venue?.backdrop !== undefined && !['stage', 'rock', 'black'].includes(venue.backdrop))
     throw Error('Choose a known stage background.');
   if (venue && ![venue.width, venue.height, venue.depth].every((n) => numberIn(n, 1, 1000)))
