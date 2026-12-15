@@ -12,6 +12,8 @@ The authority checks each desk’s cue against the reviewed show at that desk’
 
 After five advancing backup samples agree with primary timing within 85 ms, the desks indicate availability. A primary absence of 250 ms can transfer playback once, provided the backup still tracks the expected position, has advanced past the last primary position and was seen within 125 ms. The authority rejects returning primary commands and waits for a new backup frame. That first frame must arrive within 125 ms of the preceding backup sample and remain within 85 ms of the position projected from the last primary frame. Otherwise the run ends. There is no automatic failback. Expect a visible hold during the gap.
 
+Losing a frame response disconnects that player. The player discards its ticket and does not reconnect to issue a global stop. Look at the authority to identify the active owner. A manual stop while connected, a rejected frame or a clock error still ends the run.
+
 ## Rehearse without equipment
 
 In the source checkout, after installing dependencies, run the following commands.

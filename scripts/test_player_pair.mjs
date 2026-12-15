@@ -7,6 +7,27 @@ import { reviewRoutes } from './playerHost.mjs';
 const data = (ms) => ({ position: 1 + ms / 1000, cue: 1, generation: 2 });
 const timeline = { duration: 20, cues: [{ time: 0 }, { time: 2 }] };
 
+test('lost frame acknowledgements detach only the affected player, refusals still stop', async () => {
+  for(const role of ['primary','backup']) {
+    for(const code of ['ECONNRESET','EPIPE',undefined]) {
+      const calls = [];
+      const link = Object.assign(new PairLink(), { token:'nonce', role, pair:{ role, eligible:true },
+        async post(path) {
+          calls.push(path);
+          if (path==='frame') throw Object.assign(Error('denied'),{code});
+        } });
+      const failure = await new Promise(resolve =>
+        link.send(null, false, resolve, performance.now()+500, {healthy:true}));
+      await link.close();
+      assert.deepEqual(calls,code ? ['frame']:['frame','stop']);
+      if (code) {
+        assert.match(failure.message,/unconfirmed/);
+        assert.equal(link.pair.eligible,false);
+      }
+    }
+  }
+});
+
 function synchronized() {
   const gate = new PairArbiter(timeline);
   for (let ms = 0; ms <= 200; ms += 40) {

@@ -174,7 +174,23 @@ export class PairLink {
       this.lastAck = requested;
       this.pair = { ...data.state, role: this.role };
       this.sent = data.sent;
-    }).catch((e) => { if (this.token === nonce) failed(e); });
+    }).catch((e) => {
+      if (this.token !== nonce) return;
+      this.inFlight = false;
+      // A reset during the frame response is not an operator stop. Do not
+      // reconnect to issue /stop on a new connection: the other desk may
+      // still be healthy. Only the authority can decide transfer vs expiry.
+      // Keep explicit refusals, invalid replies and clock faults fail-closed.
+      const code = e?.cause?.code ?? e?.code;
+      if (['ECONNRESET','ECONNREFUSED','ETIMEDOUT','EPIPE','ENETUNREACH','EHOSTUNREACH','UND_ERR_SOCKET'].includes(code) ||
+          e?.name === 'TimeoutError' || e?.cause?.name === 'TimeoutError') {
+        this.token = undefined;
+        this.pair = {role:this.role, active:false, eligible:false};
+        this.transport?.destroy();
+        return failed(Error('Frame link lost. Check the active owner at the authority. Output state unconfirmed.'));
+      }
+      failed(e);
+    });
   }
 
   async close() {
