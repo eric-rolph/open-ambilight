@@ -93,7 +93,7 @@ export function verify(name: string, data: Uint8Array, entry: {originalSize:numb
 export function readModels(bytes: Uint8Array, names: Set<string>) {
   const entries = directory(bytes);
   const models = unzipSync(bytes,{filter:({name,originalSize}) =>
-    names.has(name) && /\.glb$/i.test(name) && originalSize <= 12 * MiB});
+    names.has(name) && /\.(glb|3ds)$/i.test(name) && originalSize <= 12 * MiB});
   for (const [name, data] of Object.entries(models)) verify(name,data,entries.get(name)!);
   return models;
 }

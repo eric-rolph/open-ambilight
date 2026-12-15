@@ -52,7 +52,7 @@ describe('MVR scenic placements', () => {
   });
 
   it('keeps no partial placement for a broken object', () => {
-    const result = read(object(1,mesh()+instance(2)) + object(4,mesh('bad.3ds')) +
+    const result = read(object(1,mesh()+instance(2)) + object(4,mesh('bad.obj')) +
       object(5,mesh('../bad.glb')) + object(6,mesh(),'<ChildPosition/>') +
       object(7,mesh(),'<Matrix>NaN</Matrix>') + object(8,'') + object(9,mesh()),
       symbol(2,instance(3)) + symbol(3,instance(2)));

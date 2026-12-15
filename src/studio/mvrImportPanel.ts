@@ -375,7 +375,7 @@ export function openMvrImport(
           el('limit').textContent =
             (mode !== 'set' ? 'Unmatched links are removed. Verify modes before enabling. ' : '') +
             (geometry
-              ? 'Set colors are estimates. Scenery edits stay in Studio and CAD exports.'
+              ? 'Set colors are estimates. Use Update original to return linked scenery transforms.'
               : 'Current scenery is retained.');
         }
         if (study.floor < 0) summary.push('Source deck offset ' + -study.floor + ' mm');

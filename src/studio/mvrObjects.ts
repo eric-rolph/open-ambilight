@@ -27,10 +27,13 @@ function one(node: Element | undefined, tag: string) {
   return matches[0];
 }
 
-/** Resolve the scenic subset of MVR into world-space GLB placements in mm.
+/** Resolve the scenic subset of MVR into world-space mesh placements in mm.
  * The archive reader remains responsible for validating and reading members.
  * A placement is all-or-nothing so a broken symbol cannot silently lose a part. */
-export function mvrObjects(root: Element): { items: MvrObject[]; issues: string[] } {
+export function mvrObjects(
+  root: Element,
+  link?: (object: MvrObject, node: Element, parent: number[], world: number[]) => void,
+): { items: MvrObject[]; issues: string[] } {
   const items: MvrObject[] = [];
   const issues: string[] = [];
   const ids = new Set<string>();
@@ -38,7 +41,7 @@ export function mvrObjects(root: Element): { items: MvrObject[]; issues: string[
   const symbols = new Map<string, Element>();
   const lists = new Map<Element, Element[]>();
   const classes = new Map<string, string>();
-  const pending: {node: Element; layer: string; world: number[]; depth: number}[] = [];
+  const pending: {node: Element; parent:number[]; layer: string; world: number[]; depth: number}[] = [];
   const workLimit = Error('MVR scenery exceeds the object or geometry expansion limit.');
   let remaining = 65536, partsLeft = 16384;
   function bounded(node: Element, depth: number, parent: number[]) {
@@ -81,7 +84,7 @@ export function mvrObjects(root: Element): { items: MvrObject[]; issues: string[
       const list = one(node, 'ChildList');
       if (scenery.has(kind)) {
         if (pending.length >= 8192) throw workLimit;
-        pending.push({node, layer, world, depth});
+        pending.push({node, parent, layer, world, depth});
       }
       for (const sub of children(list)) visit(sub, world, layer, depth + 1);
     } catch (error) {
@@ -92,9 +95,10 @@ export function mvrObjects(root: Element): { items: MvrObject[]; issues: string[
   function expand(node: Element, parent: number[], depth: number, active: Set<string>, parts: Part[]) {
     const world = bounded(node, depth, parent);
     if (node.localName === 'Geometry3D') {
-      const file = node.getAttribute('fileName') ?? '';
-      if (!file || file.length > 512 || /[\\/:?#\x00-\x1f]/.test(file) || !/^.+\.glb$/i.test(file))
-        throw Error('Expected a GLB filename at the root of the MVR archive.');
+      let file = node.getAttribute('fileName') ?? '';
+      if (file && !file.includes('.')) file += '.3ds'; // MVR legacy default
+      if (!file || file.length > 512 || /[\\/:?#\x00-\x1f]/.test(file) || !/^.+\.(glb|3ds)$/i.test(file))
+        throw Error('Expected a GLB or 3DS filename at the root of the MVR archive.');
       if (--partsLeft < 0) throw workLimit;
       parts.push({file, world: world.slice()});
       return;
@@ -130,7 +134,7 @@ export function mvrObjects(root: Element): { items: MvrObject[]; issues: string[
       else symbols.set(id, def);
     }
     children(layers, 'Layer').forEach((node, i) => visit(node, IDENTITY, label(node) || 'Layer ' + (i+1), 0));
-    for (const {node, layer, world, depth} of pending) {
+    for (const {node, parent, layer, world, depth} of pending) {
       const kind = node.localName ?? node.tagName;
       const id = (node.getAttribute('uuid') ?? '').trim();
       const name = label(node) || kind + ' ' + id.slice(0, 8);
@@ -145,7 +149,9 @@ export function mvrObjects(root: Element): { items: MvrObject[]; issues: string[
         const parts: Part[] = [];
         const active = new Set<string>();
         for (const g of geometries) expand(g, world, depth + 1, active, parts);
-        items.push({id, name, layer, category, kind, parts});
+        const object = {id, name, layer, category, kind, parts};
+        items.push(object);
+        link?.(object, node, parent, world);
       } catch (error) {
         issue(layer + ' / ' + name + ' (' + id.slice(0, 36) + ')', error);
       }

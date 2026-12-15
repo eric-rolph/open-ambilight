@@ -2,6 +2,16 @@
 
 Use the portable plot for exchanging a rig with a collaborator. It includes a [GDTF](https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md) planning profile per distinct exported fixture description. An [MVR](https://github.com/mvrdevelopment/spec/blob/main/mvr-spec.md#node-definition-fixture) carries the profile links, patch, fixture identity and placement. Where included, scenery travels as GLB geometry. Keep the original [Studio production](production-exchange.md) for editable cues, media decisions, fixture settings and scenery. Use **Update MVR plot** with the original external file to preserve a vendor's profiles, resources and layout.
 
+## Return scenery adjustments to a source plot
+
+After importing a set, choose **File exchange → Update original → Scenery transforms**. Select the same original archive and inspect the center, dimensions and rotations. Save a revised copy or share just the object UUIDs, new world bases and origins. Fixture updates use the separate **Fixture edits** option. Each operation applies only its selected changes to the file you choose.
+
+Studio reads static GLB and legacy 3DS editor meshes, including the [MVR Geometry3D default](https://github.com/mvrdevelopment/spec/blob/main/mvr-spec.md#node-definition-geometry3d) of 3DS for extensionless references. A transform updates a linked object's matrix in its parent frame, including objects backed by shared symbols or reduced previews. Embedded resources stay byte-identical after decompression. XML formatting may change. The matching test checks UUID and normalized mesh contents. It cannot distinguish every version of the same source, so retain the original.
+
+This workflow excludes additions, deletions, material edits and mesh reshaping. Resolve attachments, child objects and connections in the source design tool. Rigging and structural checks remain separate. Unsupported source objects can remain in the archive without a Studio preview.
+
+Run `npx jiti scripts/check_mvr_scenery.ts path/to/plot.mvr` with trusted source plots. For the MA Demostage and eight Vision samples, the test moved one object by 250 mm per file, checked full-detail positions within 0.001 mm across 245,896 triangles, compared fixture data and verified every resource after decompression. The reduced preview was never substituted into the archive. This uses Studio's reader for verification. Vendor application testing remains separate.
+
 ## Nightfall at Red Rocks
 
 The test uses two versions of the same simulated show. These are study rigs. No venue survey, physical fixture or live output was used.
