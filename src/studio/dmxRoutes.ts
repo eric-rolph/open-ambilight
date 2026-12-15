@@ -7,12 +7,19 @@ export interface DmxRoute {
   start: number;
 }
 
-export interface RoutePlan {
-  version: 1;
-  routes: DmxRoute[];
+export interface Transport {
+  sourceIp: string;
+  artSyncPrefix: number;
+  sacnPriority: number;
+  sacnSync: number;
 }
+export type RoutePlan = { routes: DmxRoute[] } & (
+  | { version: 1; transport?: never }
+  | { version: 2; transport: Transport }
+);
 
 const planKeys = ['version', 'routes'];
+const transportKeys = ['sourceIp', 'artSyncPrefix', 'sacnPriority', 'sacnSync'];
 const routeKeys = ['protocol', 'ip', 'first', 'last', 'start'];
 
 function exactKeys(value: unknown, keys: string[]): value is Record<string, unknown> {
@@ -40,8 +47,9 @@ function inRange(n: unknown, min: number, max: number): n is number {
 
 /** Validate and return an independent copy with a stable order for comparing bridge and operator files. */
 export function validateRoutePlan(value: unknown): RoutePlan {
-  if (!exactKeys(value, planKeys) || value.version !== 1 || !Array.isArray(value.routes))
-    throw Error('Expected a version 1 route plan with only version and routes.');
+  const extended = exactKeys(value, [...planKeys, 'transport']) && value.version === 2;
+  if (!(extended || (exactKeys(value, planKeys) && value.version === 1)) || !Array.isArray(value.routes))
+    throw Error('Expected a version 1 route plan or version 2 with transport settings.');
   if (value.routes.length < 1 || value.routes.length > 128) throw Error('Use 1 to 128 routes in each plan.');
 
   const routes: DmxRoute[] = [];
@@ -53,7 +61,7 @@ export function validateRoutePlan(value: unknown): RoutePlan {
     const { protocol, ip, first, last, start } = row;
     if (protocol !== 'artnet' && protocol !== 'sacn')
       throw Error(`${label} needs protocol “artnet” or “sacn”.`);
-    if (!isDestination(ip))
+    if (!isDestination(ip) && !(extended && protocol === 'sacn' && ip === 'multicast'))
       throw Error(`${label} needs an IPv4 address with first octet 1–223 and last octet 1–254.`);
     if (!inRange(first, 1, 32768) || !inRange(last, first, 32768))
       throw Error(`${label} needs an ascending Studio range from U1 through U32768.`);
@@ -67,6 +75,10 @@ export function validateRoutePlan(value: unknown): RoutePlan {
       throw Error(`${label} exceeds the plan limit of 4096 output universes including mirrors.`);
 
     for (const [i, other] of routes.entries()) {
+      if (protocol === 'sacn' && other.protocol === 'sacn' &&
+          (ip === 'multicast') !== (other.ip === 'multicast') &&
+          start <= other.start + other.last - other.first && start + span >= other.start)
+        throw Error(`${label} mixes multicast and unicast on the same sACN output universe.`);
       if (other.protocol !== protocol || other.ip !== ip) continue;
       if (first <= other.last && last >= other.first)
         throw Error(`${label} overlaps the Studio range of route ${i + 1} on the same destination.`);
@@ -75,7 +87,41 @@ export function validateRoutePlan(value: unknown): RoutePlan {
     }
     routes.push({ protocol, ip, first, last, start });
   }
-  return { version: 1, routes };
+  if (!extended) return { version: 1, routes };
+  if (!exactKeys(value.transport, transportKeys)) throw Error('Check all four transport settings.');
+  const { sourceIp, artSyncPrefix, sacnPriority, sacnSync } = value.transport;
+  if (!isDestination(sourceIp)) throw Error('Enter the sending interface IPv4 address.');
+  if (artSyncPrefix !== 0 && !inRange(artSyncPrefix, 8, 30))
+    throw Error('ArtSync needs a subnet prefix from 8 to 30, or 0 for off.');
+  if (!inRange(sacnPriority, 0, 200)) throw Error('Choose an sACN priority from 0 to 200.');
+  if (!inRange(sacnSync, 0, 63999)) throw Error('Use sync universe 1–63999, or 0 for off.');
+  const art = routes.filter((r) => r.protocol === 'artnet');
+  const sacn = routes.filter((r) => r.protocol === 'sacn');
+  if (artSyncPrefix) {
+    if (!art.length) throw Error('ArtSync needs an Art-Net route.');
+    const { start, end } = subnet(sourceIp, artSyncPrefix);
+    if ([sourceIp, ...art.map((r) => r.ip)].some((ip) => ipv4Number(ip) <= start || ipv4Number(ip) >= end))
+      throw Error('ArtSync requires the interface and all Art-Net nodes to be hosts on the same subnet.');
+  }
+  if (!sacn.length && (sacnPriority !== 100 || sacnSync))
+    throw Error('Add an sACN route to customize priority or synchronization.');
+  if (sacn.some((r) => r.start <= sacnSync && sacnSync <= r.start + r.last - r.first))
+    throw Error('Reserve a separate sACN sync universe outside the data ranges.');
+  return { version: 2, routes, transport: { sourceIp, artSyncPrefix, sacnPriority, sacnSync } };
+}
+
+const ipv4Number = (ip: string) => ip.split('.').reduce((n,b) => n * 256 + Number(b), 0);
+function subnet(ip: string, prefix: number) {
+  const span = 2 ** (32-prefix);
+  const start = Math.floor(ipv4Number(ip)/span)*span;
+  return { start, end: start+span-1 };
+}
+export function syncBroadcast(t: Transport) {
+  const n = subnet(t.sourceIp,t.artSyncPrefix).end;
+  return [24,16,8,0].map((offset) => (n >>> offset) & 255).join('.');
+}
+export function multicastAddress(universe: number) {
+  return '239.255.' + (universe >> 8) + '.' + (universe & 255);
 }
 
 export function parseRoutePlan(text: string): RoutePlan {
@@ -92,7 +138,8 @@ export function parseRoutePlan(text: string): RoutePlan {
   // JSON.parse collapses repeated keys and converts 1.0 and 1e0 to integers.
   // Count all field separators outside strings against the exact, validated shape.
   const syntax = text.replace(/"(?:[^"\\]|\\.)*"/g, '');
-  if (syntax.split(':').length - 1 !== planKeys.length + plan.routes.length * routeKeys.length)
+  const extra = plan.version === 2 ? 1 + transportKeys.length : 0;
+  if (syntax.split(':').length - 1 !== planKeys.length + plan.routes.length * routeKeys.length + extra)
     throw Error('Remove duplicate keys from the route plan.');
   if (/[.eE]/.test(syntax)) throw Error('Use integer notation for all route plan numbers.');
   return plan;

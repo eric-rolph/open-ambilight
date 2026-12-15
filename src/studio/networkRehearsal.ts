@@ -1,5 +1,5 @@
 import { DATA_LOSS_MS, type LightingCapture, type Stream } from './lightingCapture';
-import type { RoutePlan } from './dmxRoutes';
+import { multicastAddress, type RoutePlan } from './dmxRoutes';
 import type { PatchedPort } from './routePatch';
 
 export type Incident = 'loss' | 'stop' | 'both';
@@ -48,12 +48,13 @@ export function compareDestinations(ports: PatchedPort[], plan?: RoutePlan, capt
   const targets = [];
   const coverage = new Set<number>();
   for (const route of plan?.routes ?? []) {
-    const { ip, protocol } = route;
+    const { protocol } = route;
     for (let u = route.first; u <= route.last; u++) {
       const port = portIndex.get(u);
       if (!port) continue;
       coverage.add(u);
       const address = route.start + u - route.first;
+      const ip = route.ip === 'multicast' ? multicastAddress(address) : route.ip;
       const required = port.pieces.reduce((n, p) => Math.max(n, p.last), 0);
       const streams = streamIndex.get(key(protocol, ip, address)) ?? [];
       const active = streams.filter((s) => !s.stale);

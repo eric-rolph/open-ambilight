@@ -1,4 +1,4 @@
-import { type DmxRoute, type RoutePlan, validateRoutePlan } from './dmxRoutes';
+import { type DmxRoute, type RoutePlan, multicastAddress, validateRoutePlan } from './dmxRoutes';
 import type { Patch } from './patch';
 
 /** Pack occupied universes in patch order, splitting rows at gaps and node boundaries. */
@@ -56,7 +56,7 @@ export function targetsFor(plan: RoutePlan, u: number) {
   return plan.routes.flatMap((r, i) =>
     u < r.first || u > r.last
       ? []
-      : [{ number: i + 1, protocol: routeLabels[r.protocol], ip: r.ip, output: r.start + u - r.first }],
+      : [{ number: i + 1, protocol: routeLabels[r.protocol], ip: r.ip === 'multicast' ? multicastAddress(r.start + u - r.first) : r.ip, output: r.start + u - r.first }],
   );
 }
 export function routeWorksheet(plan: RoutePlan, ports: PatchedPort[]): string {

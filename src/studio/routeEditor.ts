@@ -1,4 +1,4 @@
-import { type DmxRoute, type RoutePlan, parseRoutePlan, routeCoverage, validateRoutePlan } from './dmxRoutes';
+import { type DmxRoute, type RoutePlan, parseRoutePlan, routeCoverage, syncBroadcast, validateRoutePlan } from './dmxRoutes';
 import { distributeRoutes, patchPorts, routeLabels, routeWorksheet, targetsFor } from './routePatch';
 import type { Patch } from './patch';
 import { dialog, download, esc, icon, open, opts, type Icon } from './ui';
@@ -75,6 +75,17 @@ export function editRoutes(
     ${button('split', 'Check', 'Replace draft', 'Replace draft', 'box')}
     <p>Pack occupied universes in order. Each new node increments the last IPv4 number by one.</p>
   </div>
+  <details class="ur-sync">
+    <summary>Synchronization &amp; multicast <strong></strong></summary>
+    <label><input type="checkbox" id="ur-enabled"> Bind to a network interface and use advanced settings</label>
+    <fieldset>
+      <label>Interface IPv4${address('Interface IPv4','')}</label>
+      <label>ArtSync prefix · 0 off${number('ArtSync prefix',0,0,30)}</label>
+      <label>sACN priority${number('sACN priority',100,0,200)}</label>
+      <label>Sync universe · 0 off${number('Sync universe',0,0,63999)}</label>
+      <p>ArtSync broadcasts on the selected subnet. A nonzero sACN sync universe must be separate from the data. Multicast also advertises active universes on 239.255.250.214.</p>
+    </fieldset>
+  </details>
   <p class="ur-error" role="alert" hidden></p>
   <div class="ur-table">
     <div class="ur-labels"><span>#</span><span>First U</span><span>Last U</span><span></span><span>Protocol</span><span>Node IPv4</span><span>Start</span><span>End</span><span>In use</span><span></span></div>
@@ -100,6 +111,26 @@ export function editRoutes(
   const find = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const action = (key: string) => find<HTMLButtonElement>(`[data-router="${key}"]`);
   const rows = find('.ur-rows');
+  const sync = find<HTMLDetailsElement>('.ur-sync');
+  const enabled = find<HTMLInputElement>('#ur-enabled');
+  const fields = find<HTMLFieldSetElement>('.ur-sync fieldset');
+  const [source, prefix, priority, syncU] = fields.querySelectorAll('input');
+  function showTransport(p?: RoutePlan) {
+    const t = p?.transport;
+    sync.open = enabled.checked = !!t;
+    fields.disabled = !t;
+    source.value = t?.sourceIp ?? '';
+    prefix.valueAsNumber = t?.artSyncPrefix ?? 0;
+    priority.valueAsNumber = t?.sacnPriority ?? 100;
+    syncU.valueAsNumber = t?.sacnSync ?? 0;
+  }
+  showTransport(previous);
+  sync.oninput = () => {
+    fields.disabled = !enabled.checked;
+    touch();
+    if(enabled.checked || !draft.some(r=>r.ip==='multicast')) drawRows();
+    else check();
+  };
   const auto = find('.ur-auto');
   const autoInputs = auto.querySelectorAll('input');
   const autoProtocol = find<HTMLSelectElement>('.ur-auto select');
@@ -119,7 +150,8 @@ export function editRoutes(
       <label data-label="Last U">${number('Last Studio universe ' + n, r.last)}</label>
       ${icon('ArrowRight', 15)}
       <label data-label="Protocol">${protocol('Protocol ' + n, r.protocol)}</label>
-      <label data-label="Node IPv4">${address('Node IPv4 ' + n, r.ip)}</label>
+      <label data-label="Node IPv4">${address('Node IPv4 ' + n, r.ip)}
+        ${r.protocol === 'sacn' ? `<button type="button" class="ur-multi" data-router="multi" aria-pressed="${r.ip==='multicast'}">${r.ip==='multicast'?'Use unicast':'Use multicast'}</button>` : ''}</label>
       <label data-label="Start">${number('First output ' + n, r.start, r.protocol === 'artnet' ? 0 : 1, r.protocol === 'artnet' ? 32767 : 63999)}</label>
       <span class="ur-stop"></span><span class="ur-usage"></span>
       <div>${button('copy', 'Copy', 'Mirror route ' + n, '')}${button('remove', 'Trash2', 'Remove route ' + n, '')}</div>
@@ -185,8 +217,20 @@ export function editRoutes(
     plan = undefined;
     coverage = undefined;
     let issue = '';
+    const summary = find('.ur-sync strong');
+    summary.textContent = enabled.checked ? 'Review settings' : 'Default';
     try {
-      plan = validateRoutePlan({ version: 1, routes: draft });
+      if (!enabled.checked && draft.some(r=>r.ip==='multicast')) throw Error('Enable advanced settings to choose a multicast interface.');
+      plan = validateRoutePlan(enabled.checked ? {version:2, routes:draft, transport:{
+        sourceIp:source.value.trim(), artSyncPrefix:prefix.valueAsNumber,
+        sacnPriority:priority.valueAsNumber, sacnSync:syncU.valueAsNumber
+      }} : { version: 1, routes: draft });
+      if (plan.transport) {
+        const t = plan.transport;
+        summary.textContent = [t.sourceIp, t.artSyncPrefix ? 'ArtSync → '+syncBroadcast(t) : '',
+          draft.some(r=>r.protocol==='sacn') ? 'Priority '+t.sacnPriority : '',
+          t.sacnSync ? 'Sync U'+t.sacnSync : ''].filter(Boolean).join(' · ');
+      }
       coverage = routeCoverage(plan, universes);
       if (coverage.missing.length)
         issue =
@@ -244,6 +288,7 @@ export function editRoutes(
     const protocol = row.querySelector('select')!.value as DmxRoute['protocol'];
     if (target.tagName === 'SELECT') {
       const sacn = protocol === 'sacn';
+      if (!sacn && ip.value==='multicast') ip.value='';
       if (start.value === (sacn ? '0' : '1')) start.value = sacn ? '1' : '0';
       start.min = sacn ? '1' : '0';
       start.max = sacn ? '63999' : '32767';
@@ -256,7 +301,16 @@ export function editRoutes(
       start: start.valueAsNumber,
     };
     touch();
-    check();
+    if (target.tagName === 'SELECT') drawRows();
+    else {
+      const multi = row.querySelector<HTMLButtonElement>('.ur-multi');
+      if (multi) {
+        const on = draft[index].ip === 'multicast';
+        multi.setAttribute('aria-pressed', String(on));
+        multi.textContent = on ? 'Use unicast' : 'Use multicast';
+      }
+      check();
+    }
   };
   autoProtocol.onchange = () => (autoInputs[2].value = autoProtocol.value === 'sacn' ? '1' : '0');
   file.onchange = async () => {
@@ -270,7 +324,9 @@ export function editRoutes(
         await data.arrayBuffer(),
       );
       if (!root.isConnected || request !== revision) return;
-      replace(parseRoutePlan(text).routes);
+      const incoming = parseRoutePlan(text);
+      showTransport(incoming);
+      replace(incoming.routes);
     } catch (e) {
       if (request === revision) flag(print(e));
     }
@@ -287,6 +343,19 @@ export function editRoutes(
     }
     try {
       switch (target.dataset.router) {
+        case 'multi': {
+          const multicast = draft[index].ip !== 'multicast';
+          if (multicast) {
+            enabled.checked = sync.open = true;
+            fields.disabled = false;
+          }
+          draft[index].ip = multicast ? 'multicast' : '';
+          touch();
+          drawRows();
+          if (multicast && !source.value) source.focus();
+          if (!multicast) focusAddress(index);
+          break;
+        }
         case 'rehearse': {
           const task = ++revision;
           void import('./networkPanel').then(({ networkPanel }) => {
