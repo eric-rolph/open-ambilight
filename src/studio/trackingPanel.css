@@ -76,6 +76,7 @@ dialog.tracking-panel {
   }
   & #tk-banks {
     padding: 3px;
+    flex-wrap: wrap;
     background: #10131c;
     gap: 3px;
     border-radius: 8px;
@@ -96,6 +97,15 @@ dialog.tracking-panel {
     height: 4px;
     background: var(--stored);
     border-radius: 50%;
+  }
+  & #tk-blades {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+  }
+  & #tk-blade {
+    margin-inline-start: 8px;
   }
   & #tk-hardware,
   & #tk-cells {
@@ -506,7 +516,7 @@ dialog.tracking-panel {
     }
     & #tk-banks {
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       width: 100%;
     }
     & #tk-banks button {

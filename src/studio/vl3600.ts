@@ -1,4 +1,5 @@
 import type { Channel, ChannelRole, Personality } from './personalities';
+import { nativeSlots } from './nativeFrame';
 
 // Positions inside the static ranges in Vari-Lite's VL3600 Profile IP map, pp. 1–6.
 const options: Record<string, Record<number, string>> = {
@@ -59,7 +60,7 @@ const hold = (name: string, value = 0, role: 'optic' | 'wheel' | 'gobo' = 'optic
 // A rotation rate of zero is at the middle of each 16-bit range, not at DMX zero.
 const stopped = (name: string) => [hold(name, 127), hold(name + ' fine', 255)];
 
-export function vl3600(extended: boolean): Personality {
+export function vl3600(extended: boolean, original = false): Personality {
   return {
     catalog: extended ? 'vl3600-54' : 'vl3600-49',
     manufacturer: 'Vari-Lite',
@@ -96,8 +97,8 @@ export function vl3600(extended: boolean): Personality {
       ...stopped('VLFX index'),
       ch('VLFX control'),
       hold('Iris'),
-      ...['1A', '1B', '2A', '2B', '3A', '3B', '4A', '4B'].map((id) => ch('Blade ' + id)),
-      hold('Frame rotation', 128),
+      ...(original ? [...['1A', '1B', '2A', '2B', '3A', '3B', '4A', '4B'].map((id) => ch('Blade ' + id)),
+        hold('Frame rotation', 128)] : nativeSlots(false)),
       ch('Triangular prism'),
       ...stopped('Prism 1 index'),
       ch('Flat prism'),

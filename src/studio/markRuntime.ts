@@ -18,6 +18,7 @@ type Move = {
 
 function copy<K extends MarkLane>(to: Aim, from: Aim, key: K) {
   to[key] = from[key];
+  if (key === 'framing') to.native = from.native;
   if (key === 'gobo') {
     to.rotation = from.rotation;
     to.fixedGobo = from.fixedGobo;

@@ -71,13 +71,14 @@ export function openFraming(
   const targets = unit ? [unit] : selectedHeads(draft.fixtures, layer);
   if (!targets.length) throw Error('Select a layer with a moving head or spot.');
   const mapped = targets.filter((f) => f.personality?.channels.some((ch) => ch.role === 'shaperRot')).length;
+  const native = targets.some((f) => f.personality?.channels.some(ch => ch.role === 'nativeMotor'));
   const original = item.framing;
   const fallback = (!unit && targets[0].framing) || framePreset('open');
   const mixed = !unit && targets.some((f) => !sameFrame(f.framing, targets[0].framing));
   const effective = () => item.framing ?? fallback;
   const coverage = mapped
     ? mapped + ' of ' + targets.length + ' heads mapped'
-    : 'Preview only · no mapped blades';
+    : native ? 'Preview only · Use Tracking → Blades for native motors' : 'Preview only · no mapped blades';
   const home = unit ? 'Use mode' : 'Use rig';
   let comparison = false,
     running = false,

@@ -61,6 +61,8 @@ const names: Record<ChannelRole, string> = {
   gobo: 'Gobo wheel',
   goboMotion: 'Index / spin',
   goboMotionFine: 'Index / spin fine',
+  nativeMotor: 'Blade travel',
+  nativeTrim: 'Blade travel fine',
   fixed: 'Fixed byte',
 };
 // Keep imported range proofs tied to their original slot. The editor can unmap
@@ -68,7 +70,7 @@ const names: Record<ChannelRole, string> = {
 const verified = (role: ChannelRole) =>
   isFrameRole(role) || role === 'iris' || role === 'frost' || role === 'shutterOpen';
 const options = Object.fromEntries(
-  channelRoles.filter((r) => r !== 'optic' && !r.startsWith('goboMotion') && !verified(r)).map((r) => [r, names[r]]),
+  channelRoles.filter((r) => r !== 'optic' && !r.startsWith('native') && !r.startsWith('goboMotion') && !verified(r)).map((r) => [r, names[r]]),
 );
 function opticalLabel(ch: Personality['channels'][number]) {
   if (ch.role === 'shutterOpen') return 'Open ' + ch.value;
@@ -137,12 +139,13 @@ function factoryControls(p: Personality) {
     .join('');
   const rows = p.channels
     .map((c, i) => {
-      const motion = c.role.startsWith('goboMotion');
+      const motion = c.role.startsWith('goboMotion') || c.role.startsWith('native');
       const value = motion ? 'Tracking' : chart.options?.[c.name] ? 'Above' : c.cell ? 'Cell ' + c.cell : (c.value ?? '—');
       return `<div class="slot"><span>${i + 1}</span><small>${esc(c.name)}</small><small>${esc(names[c.role])}</small><small>${esc(value)}</small></div>`;
     })
     .join('');
   return `${chartLinks(p)}${choices ? '<div class="trio">' + choices + '</div>' : ''}
+    ${p.channels.some(c => c.role === 'nativeMotor') ? '<p>Tracking → Blades controls eight native motor ends and module rotation. Projected cuts remain separate.</p>' : ''}
     <details><summary>Locked channel map · ${p.channels.length} channels · ${p.cells} cell${p.cells === 1 ? '' : 's'}</summary>
     <div class="slots">${rows}</div></details>`;
 }

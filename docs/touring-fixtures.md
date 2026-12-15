@@ -33,7 +33,19 @@ For example, the Assistant can draft `cue 2 fixture 1 indexedgobo 2@forward25 on
 
 The selector uses seven Rivale or six Lucius detents plus open. High bytes 0–127 index the glass, 128–189 spin forward and 194–255 spin in reverse. Studio uses the paired fine channel. A blackout or missing color frame returns both drive bytes to zero, and the disconnect mask excludes both bytes. The console monitor recognizes Studio's exact speed and orientation settings. Other desk values may have no decoded move.
 
-Earlier saved profiles keep their original inactive slots. To enable the new assignments, choose the current factory mode in Profiles, restore any custom patch settings and review the resulting assignments before connecting. Blade motors, shake, rotating prisms, animation macros and continuous pan or tilt remain unmapped in these modes.
+Earlier saved profiles keep their original inactive slots. To enable the new assignments, choose the current factory mode in Profiles, restore any custom patch settings and review the resulting assignments before connecting. Shake, rotating prisms, animation macros and continuous pan or tilt remain unmapped in these modes.
+
+## Native blade motors
+
+In **Cues → Tracking → Blades**, choose the fixture and motor end, then set travel from 0% open to 100% full. **Module turn** runs from −100% through center to +100%. Percentages follow DMX travel. An end and its partner can have separate timing sources and owners. Use **Add to draft** to program the next motor and apply the edits together. A main-stack release opens the selected end or centers the module. An executor release reveals the underlying owner.
+
+| Factory chart | Blade channels, then module turn | Nominal rotation |
+| --- | --- | --- |
+| [Ayrton Rivale V117, p. 2](https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf#page=2) | Standard 33–40, 41. Extended 47–62, 63–64 | ±90° |
+| [Elation Proteus Lucius, p. 7](https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf#page=7) | Standard 34–41, 42. Extended 47–62, 63–64 | ±45° |
+| [Vari-Lite VL3600 Profile IP, p. 5](https://vari-lite.s3.eu-west-1.amazonaws.com/graphics/technical/documents/vl3600-profile-ip-dmx.pdf#page=5) | Both modes 29–36, 37 | ±60° |
+
+Example Assistant drafts include `cue 1 fixture 1 blade1a 25% track`, `cue 2 fixture 1 blade1b 40% only` and `executor 1 step 1 fixture 1 moduleturn -50% track`. Motors use the framing fade clock. All motor bytes hold through blackout and are included in the bridge hold mask. Console feedback reads the native values. Recheck setup after replacing a head, including its numbering, orientation, mechanical limits and clearance. Projected cuts in **Frame beam** remain a separate visualization for these modes. There is no calibrated motor-to-image transform or blade collision model.
 
 ## Optics and output
 

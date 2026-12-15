@@ -123,7 +123,8 @@ export function beamInspector(fixtures: Fixture[], layer?: Layer) {
   const framing = source.framing ?? targets[0].framing;
   const frameText = framing ? frameName(framing) : 'Open';
   const mapped = targets.filter((f) => f.personality?.channels.some((ch) => ch.role === 'shaperRot')).length;
-  const edit = `<button class="bf-open-editor" type="button" data-act="framing" title="Edit framing shutters">${icon('Maximize', 15)} Frame beam <strong>${source.framing ? '' : layer ? 'Rig · ' : 'Mode · '}${frameText}</strong></button><small class="bf-coverage">${mapped ? mapped + ' of ' + targets.length + ' heads mapped' : 'Framing preview only'}</small>`;
+  const native = targets.some((f) => f.personality?.channels.some(ch => ch.role === 'nativeMotor'));
+  const edit = `<button class="bf-open-editor" type="button" data-act="framing" title="Edit framing shutters">${icon('Maximize', 15)} Frame beam <strong>${source.framing ? '' : layer ? 'Rig · ' : 'Mode · '}${frameText}</strong></button><small class="bf-coverage">${mapped ? mapped + ' of ' + targets.length + ' heads mapped' : 'Framing preview only'}${native ? ' · Native motors in Tracking → Blades' : ''}</small>`;
   return `<div class="beam-shape"><div class="beam-sample" aria-hidden="true" style="--aperture:${source.iris ?? (defaults.iris.size === 1 ? [...defaults.iris][0] : 1)};--diffusion:${source.frost ?? (defaults.frost.size === 1 ? [...defaults.frost][0] : 0)}"></div><div>${one('iris', 'Iris diameter')}${one('frost', 'Frost')}${focus}</div></div>${edit}`;
 }
 export function refreshBeam(el: HTMLInputElement, key: string, value: number) {

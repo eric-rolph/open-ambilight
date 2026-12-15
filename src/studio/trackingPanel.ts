@@ -1,5 +1,6 @@
 import { groups, patterns, type Cue, type Show } from './model';
 import { equipment } from './equipment';
+import { isNative, nativeLanes, nativeLabel, nativeMap, type NativeLane } from './nativeFrame';
 import { goboSlots, rotates, wheelMotion, splitWheel } from './goboSlots';
 import {
   attributeLabel,
@@ -33,15 +34,17 @@ const banks = {
   position: ['Position', 'Move'],
   beam: ['Beam', 'Aperture'],
   wheels: ['Wheels', 'Disc3'],
+  blades: ['Blades', 'Maximize'],
   emitters: ['Emitters', 'Grid3x3'],
 } as const;
 type Bank = keyof typeof banks;
-function pair(bank: Bank, n: number): [Attribute, Attribute] {
+function pair(bank: Bank, n: number, blade: NativeLane): [Attribute, Attribute] {
   switch (bank) {
     case 'light': return ['level', 'color'];
     case 'position': return ['pan', 'tilt'];
     case 'beam': return ['zoom', 'gobo'];
     case 'wheels': return ['fixedGobo', 'indexedGobo'];
+    case 'blades': return [blade, 'moduleturn'];
     case 'emitters': return [cellAttribute(n, 'level'), cellAttribute(n, 'color')];
   }
 }
@@ -97,10 +100,13 @@ export function openTracking(
   const num = (i: number) => (scope ? 'S' : 'Q') + pad(i + 1);
   const wording = (s: string) => scope ? s.replaceAll('cue', 'step').replaceAll('Cue', 'Step') : s;
   let bank: Bank = 'light', emitter = 1, pattern: Pattern = 'open';
+  let blade: NativeLane = 'blade1a';
   const explain = (k: Operation) => k === 'release' && scope
     ? 'Let go of this attribute until the next move on this playback.'
     : k === 'release' && bank === 'wheels'
     ? 'Return to the patched wheel setting until the next move.'
+    : k === 'release' && bank === 'blades'
+    ? 'Return this motor to its open or centered position.'
     : wording(help[k]);
   const choices = (Object.keys(help) as Operation[])
     .map((k) => `<button type="button" data-t-op="${k}" title="${explain(k)}">${wording(modeNames[k])}</button>`)
@@ -120,7 +126,7 @@ export function openTracking(
   let first = true;
   const unit = () => show.fixtures[fixture];
   const id = () => unit().id;
-  const lanes = () => pair(bank, emitter);
+  const lanes = () => pair(bank, emitter, blade);
   const source = () => traceFixture(current(), id(), attr)[index];
   const fixtureNames = show.fixtures.map(
     (f, i) => `${i + 1} · ${f.name} · ${groups[f.group]}${f.enabled ? '' : ' · Disabled'}`,
@@ -139,6 +145,10 @@ export function openTracking(
         ${Object.entries(banks).map(([id, [label, glyph]]) => `<button type="button" data-t-bank="${id}">${icon(glyph,14)}${label}</button>`).join('')}
       </div>
       <div id="tk-hardware"></div>
+    </div>
+    <div id="tk-blades" hidden>
+      <label>Motor<select id="tk-blade" aria-label="Native blade end"></select></label>
+      <small>Fixture numbering · Check orientation on the installed head. Projected cuts are separate.</small>
     </div>
     <div id="tk-cells" hidden>
       <label for="tk-cell">Cell</label>
@@ -241,8 +251,9 @@ export function openTracking(
     if (emitter > cells && !numbers.includes(emitter)) emitter = 1;
     for (const b of bankButtons) {
       const k = b.dataset.tBank as Bank;
-      const keys = pair(k, emitter);
-      const used = k === 'emitters' ? numbers.length > 0 : keys.some(a => programmed.has(a));
+      const keys = pair(k, emitter, blade);
+      const used = k === 'emitters' ? numbers.length > 0 : k === 'blades'
+        ? nativeLanes.some(a => programmed.has(a)) : keys.some(a => programmed.has(a));
       b.classList.toggle('tk-has-moves', used);
       b.disabled = picker.disabled || (!used && (k === 'emitters' ? cells < 2 : !keys.some(available)));
       b.title = b.disabled
@@ -257,6 +268,15 @@ export function openTracking(
       cells > 1 ? cells + ' cells' : '',
     ].filter(Boolean).join(' · ');
     field('cells').hidden = bank !== 'emitters';
+    field('blades').hidden = bank !== 'blades';
+    if (bank === 'blades') {
+      const selector = field<HTMLSelectElement>('blade');
+      selector.replaceChildren(...nativeLanes.slice(0,8).map(key => {
+        const source = traceFixture(current(),id(),key)[index];
+        return new Option(nativeLabel(key) + ' · ' + trackLabel(source,key), key);
+      }));
+      selector.value = blade;
+    }
     if (bank === 'emitters') {
       input('cell').value = String(emitter);
       input('cell').max = String(cells);
@@ -322,6 +342,7 @@ export function openTracking(
       ? `<button id="tk-jump" type="button" ${active.index === index ? 'disabled' : ''}>${active.index === index ? 'Stored here' : 'From ' + num(active.index) + ' ↗'}</button>
       <span>${esc(describeMove(active, attr))}</span>`
       : scope ? 'No move on this playback' : isWheel(attr) ? 'Follows the patched wheel setting'
+      : isNative(attr) ? 'At home · ' + trackLabel(undefined, attr)
       : bank === 'emitters' ? 'Follows the fixture' : 'Follows the animated layers';
     if (active)
       btn('jump').onclick = () => {
@@ -359,11 +380,18 @@ export function openTracking(
       pattern = (active?.value as Pattern | undefined) ?? f.gobo ?? 'open';
       hint = 'Preview only. These patterns leave the physical wheel unchanged.' +
         (show.equipmentPreview ? ' Turn off equipment matching to see them.' : '');
-    } else if (isLevel(attr)) {
+    } else if (isLevel(attr) || isNative(attr)) {
+      for (const key of ['fader','percent']) {
+        const el = input(key);
+        el.min = attr === 'moduleturn' ? '-100' : '0';
+        el.setAttribute('aria-label', (isNative(attr) ? nativeLabel(attr) : 'Level') + ' percent' + (key === 'fader' ? ' slider' : ''));
+      }
       input('fader').value = input('percent').value = String(
-        typeof active?.value === 'number' ? +(active.value * 100).toFixed(3) : 50,
+        typeof active?.value === 'number' ? +(active.value * 100).toFixed(3) : isNative(attr) ? 0 : 50,
       );
-      hint = attr === 'level'
+      hint = attr === 'moduleturn' ? '−100% to +100% travel · 0% centered · nominal ±' + nativeMap(f.personality)?.arc + '°'
+        : isNative(attr) ? '0% open · 100% full travel. The opposite end has its own track.'
+        : attr === 'level'
         ? 'Sets fixture brightness before masters. Individual cell moves take precedence.'
         : 'Overrides fixture level on cell ' + emitter + ' before masters.';
     } else {
@@ -389,7 +417,7 @@ export function openTracking(
       b.disabled = k === 'clear' ? !stored : !!unsupported || (k === 'block' && !active);
     }
     const usesValue = !unsupported && (op === 'only' || op === 'track');
-    field('level').hidden = !(usesValue && isLevel(attr));
+    field('level').hidden = !(usesValue && (isLevel(attr) || isNative(attr)));
     field('color').hidden = !(usesValue && isColor(attr));
     field('angle').hidden = !(usesValue && isAngle(attr));
     field('gobo').hidden = !(usesValue && attr === 'gobo');
@@ -421,7 +449,7 @@ export function openTracking(
           throw Error('Choose a whole percent within the index (0–100) or rotation (1–100) range.');
         const rate = input('rate').valueAsNumber;
         const value = !usesValue ? undefined
-          : isLevel(attr) ? input('percent').valueAsNumber / 100
+          : isLevel(attr) || isNative(attr) ? input('percent').valueAsNumber / 100
           : isColor(attr) ? input('hex').value.trim()
           : attr === 'gobo' ? pattern
           : isWheel(attr) ? (spinning && rate ? selectedSlot + '@' + direction + rate : selectedSlot)
@@ -507,6 +535,12 @@ export function openTracking(
       attr = lanes()[0];
       reset();
     };
+  field<HTMLSelectElement>('blade').onchange = () => {
+    keepPending();
+    blade = field<HTMLSelectElement>('blade').value as NativeLane;
+    attr = blade;
+    reset();
+  };
   function pickCell(n: number) {
     if (n === emitter) return;
     keepPending();

@@ -1,9 +1,10 @@
 import { patterns, type Cue, type Fixture } from './model';
 import { equipment } from './equipment';
+import { nativeLanes, nativeLabel, nativeMap, isNative, validNative, type NativeLane, type NativeFrame } from './nativeFrame';
 import { panLimit, tiltLimit } from './focusPath';
 import { catalogGobo, goboSlots, goboWheels, wheelNames, splitWheel } from './goboSlots';
 
-export const attributes = ['level', 'color', 'pan', 'tilt', 'zoom', 'gobo', ...goboWheels] as const;
+export const attributes = ['level', 'color', 'pan', 'tilt', 'zoom', 'gobo', ...goboWheels, ...nativeLanes] as const;
 type CellField = 'level' | 'color';
 type CellAttribute = `cell:${number}:${CellField}`;
 export type Attribute = (typeof attributes)[number] | CellAttribute;
@@ -23,11 +24,11 @@ export type TrackingRow = {
   gobo?: Move<Gobo>;
   fixedGobo?: Move<string>;
   indexedGobo?: Move<string>;
-} & Partial<Record<`cell:${number}:level`, Move<number>>> &
+} & Partial<Record<`cell:${number}:level` | NativeLane, Move<number>>> &
   Partial<Record<`cell:${number}:color`, Move<string>>>;
 export type Instruction = NonNullable<TrackingRow[Attribute]>;
 type CellLook = { level?: number; color?: string };
-export type TrackedLook = CellLook & {
+export type TrackedLook = CellLook & NativeFrame & {
   pan?: number;
   tilt?: number;
   zoom?: number;
@@ -52,6 +53,7 @@ function validAttribute(key: string): key is Attribute {
   return attributes.some((a) => a === key) || !!cellOf(key);
 }
 export function attributeLabel(attr: Attribute) {
+  if (isNative(attr)) return nativeLabel(attr);
   if (attr === 'fixedGobo' || attr === 'indexedGobo') return wheelNames[attr];
   const cell = cellOf(attr);
   return cell ? 'Cell ' + cell.n + ' ' + cell.field : attr[0].toUpperCase() + attr.slice(1);
@@ -64,6 +66,11 @@ export function trackingBounds(f: Fixture, attr: Angle): readonly [number, numbe
   return [-range, range];
 }
 function valueIssue(attr: Attribute, v: unknown, f?: Fixture) {
+  if (isNative(attr)) {
+    if (!validNative(attr, v))
+      return attr === 'moduleturn' ? 'Use −100% to 100% module travel.' : 'Use 0% to 100% blade travel.';
+    return;
+  }
   if (attr === 'pan' || attr === 'tilt' || attr === 'zoom') {
     const [lo, hi] = f ? trackingBounds(f, attr) : limits[attr];
     if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi)
@@ -84,6 +91,8 @@ function valueIssue(attr: Attribute, v: unknown, f?: Fixture) {
  * An RGB master and a bank of local dimmers do not imply individual cell colors. */
 export function trackingIssue(f: Fixture, attr: Attribute, value?: unknown): string | undefined {
   if (!validAttribute(attr)) return 'Choose a valid tracking attribute or one-based cell.';
+  if (isNative(attr) && (!nativeMap(f.personality) || f.kind !== 'moving_head'))
+    return 'Select a factory mode with native A/B framing.';
   const cell = cellOf(attr);
   if (cell) {
     if (f.ledCount < 2 || cell.n > f.ledCount)
@@ -302,6 +311,7 @@ export function protectInstruction(
 }
 
 export function trackLabel(move?: Instruction, attr?: Attribute) {
+  if (attr && isNative(attr) && move?.value == null) return attr === 'moduleturn' ? 'Center' : 'Open';
   if (attr === 'fixedGobo' || attr === 'indexedGobo')
     return move?.value == null ? 'Patch' : (catalogGobo(attr, move.value)?.label ?? 'Unknown slot');
   if (move?.value == null) return 'Layers';

@@ -1,5 +1,6 @@
 import { checkRouteHandshake, type RoutePlan } from './dmxRoutes';
 import { validFraming } from './framing';
+import { nativeLanes, validNative } from './nativeFrame';
 import { encodeDmx, type Aim, type Aims, type Colors, type Patch } from './patch';
 import { isAtmosphere, ManualAtmosphere } from './atmosphere';
 
@@ -235,6 +236,7 @@ export class DmxOutput {
         const iris = target.iris ?? fixture.iris,
           frost = target.frost ?? fixture.frost;
         const framing = target.framing ?? fixture.framing;
+        const native = aims?.get(id)?.native;
         const focusDistance = target.focusDistance ?? fixture.focusDistance;
         // Treat an invalid renderer value as a failed frame. Converting NaN to a byte
         // would command a lens endpoint, even when the dimmer is closed.
@@ -243,6 +245,7 @@ export class DmxOutput {
           !Number.isFinite(tilt) ||
           (zoom !== undefined && !Number.isFinite(zoom)) ||
           (framing !== undefined && !validFraming(framing)) ||
+          (native && nativeLanes.some(k => native[k] !== undefined && !validNative(k, native[k]))) ||
           (iris !== undefined && !(iris >= 0 && iris <= 1)) ||
           (frost !== undefined && !(frost >= 0 && frost <= 1)) ||
           (focusDistance !== undefined && !(Number.isFinite(focusDistance) && focusDistance >= 0 && focusDistance <= 1))
@@ -260,6 +263,7 @@ export class DmxOutput {
           iris,
           frost,
           framing: framing && structuredClone(framing),
+          native: native && { ...native },
         });
       }
     }

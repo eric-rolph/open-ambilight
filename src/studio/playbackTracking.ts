@@ -1,5 +1,6 @@
 import type { ClaimStamp, ExecutorFrame, InterruptedMoves } from './executors';
 import type { Aim } from './heads';
+import { isNative, type NativeLane } from './nativeFrame';
 import { lens } from './heads';
 import { trackedAxis } from './fixtureAxis';
 import { clamp, type Cue, type Fixture } from './model';
@@ -176,11 +177,12 @@ function color(s: string) {
 }
 
 function poseClock(
-  attr: 'pan' | 'tilt' | 'zoom' | 'gobo' | 'fixedGobo' | 'indexedGobo',
+  attr: 'pan' | 'tilt' | 'zoom' | 'gobo' | 'fixedGobo' | 'indexedGobo' | NativeLane,
   time: Timing | undefined,
   mix: number,
 ) {
   if (!time) return mix;
+  if (isNative(attr)) return time.detail?.framing ?? time.beam;
   const lane = attr === 'fixedGobo' || attr === 'indexedGobo' ? 'gobo' : attr;
   return time.detail?.[lane] ?? (lane === 'pan' || lane === 'tilt' ? time.position : time.beam);
 }
@@ -207,7 +209,7 @@ export function captureMoves(frames: ExecutorFrame[], id: string, rig: Fixture[]
           attr === 'zoom' ||
           attr === 'gobo' ||
           attr === 'fixedGobo' ||
-          attr === 'indexedGobo'
+          attr === 'indexedGobo' || isNative(attr)
         )
           mix = poseClock(attr, time, mix);
         else {
@@ -277,14 +279,17 @@ export function mixClaims(
         attr === 'zoom' ||
         attr === 'gobo' ||
         attr === 'fixedGobo' ||
-        attr === 'indexedGobo'
+        attr === 'indexedGobo' || isNative(attr)
       ) {
         if (lane === 'color' || !preview || !physical) continue;
         const mix = poseClock(attr, time, frame.mix);
         const w = weight(c, mix);
         if (!w) continue;
         for (const aim of [preview, physical]) {
-          if (attr === 'fixedGobo' || attr === 'indexedGobo') {
+          if (isNative(attr)) {
+            const start = aim.native?.[attr] ?? 0;
+            aim.native = { ...aim.native, [attr]: start + (numberAt(c, mix) - start) * w };
+          } else if (attr === 'fixedGobo' || attr === 'indexedGobo') {
             if (w >= 0.5) aim[attr] = String(fraction(c, mix) < 0.5 ? (c.from ?? c.to) : (c.to ?? c.from));
           } else if (attr === 'gobo') {
             if (w >= 0.5) {

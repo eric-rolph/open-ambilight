@@ -3,6 +3,7 @@ import { clamp, type Cue, type Fixture, type Layer, type Venue } from './model';
 import { aerialPose, isHousePath } from './aerial';
 import type { Motion } from './motion';
 import { blendFraming, type Framing } from './framing';
+import { nativeLanes, type NativeFrame } from './nativeFrame';
 import { beamDefaults } from './beamControl';
 import { zoomRange } from './touring';
 import { battenSign } from './fixtureAxis';
@@ -15,6 +16,7 @@ export interface Point {
   depth: number;
 }
 export interface Aim {
+  native?: NativeFrame;
   pan: number;
   tilt: number;
   zoom?: number;
@@ -507,6 +509,14 @@ export function blendPose(
   };
   if (from.zoom !== undefined || to.zoom !== undefined)
     result.zoom = at(from.zoom ?? lens(f), to.zoom ?? lens(f), fraction(detail?.zoom ?? beam));
+  if (from.native || to.native) {
+    const t = fraction(detail?.framing ?? beam);
+    const native: NativeFrame = {};
+    for (const key of nativeLanes)
+      if (from.native?.[key] !== undefined || to.native?.[key] !== undefined)
+        native[key] = at(from.native?.[key] ?? 0, to.native?.[key] ?? 0, t);
+    result.native = native;
+  }
   if (from.framing || to.framing)
     result.framing = blendFraming(
       from.framing ?? f.framing,

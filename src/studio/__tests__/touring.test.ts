@@ -116,7 +116,7 @@ describe('touring profiles', () => {
     expect([...slots.slice(20, 31)]).toEqual([64, 0, 128, 0, 50, 128, 128, 0, 96, 64, 0]);
     expect([...slots.slice(31)]).toEqual([...Array(10).fill(0), 127, 0]);
     const dark = encodeDmx(patch, colors, true).slice(10, 53);
-    const held = [1, 2, 3, 4, 8, 9, 10, 13, 16, 17, 19, 21, 22, 23, 24, 29, 30, 31, 42];
+    const held = [1, 2, 3, 4, 8, 9, 10, 13, 16, 17, 19, 21, 22, 23, 24, 29, 30, 31, 34, 35, 36, 37, 38, 39, 40, 41, 42];
     for (let i = 0; i < 43; i++) {
       expect(!!(patch.holdMask![i >> 3] & (1 << (i & 7)))).toBe(held.includes(i + 1));
       expect(dark[i]).toBe(held.includes(i + 1) ? slots[i] : 0);

@@ -1,4 +1,5 @@
 import type { AudioAnalysisFrame, RGB, StageGroupRole } from '../types';
+import { nativeLanes } from './nativeFrame';
 import { ModularConcertEngine } from '../engine/concertRig';
 import { hexToRgb, hsvToRgb } from '../engine/math';
 import { rgbToHsv } from '../driver/postProcess';
@@ -349,6 +350,8 @@ function arcPose(
     }
     if (track.fixedGobo !== undefined) aim.fixedGobo = track.fixedGobo;
     if (track.indexedGobo !== undefined) aim.indexedGobo = track.indexedGobo;
+    for (const key of nativeLanes)
+      if (track[key] !== undefined) (aim.native ??= {})[key] = track[key];
   }
   return aim;
 }

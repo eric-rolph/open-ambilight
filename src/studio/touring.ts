@@ -1,5 +1,6 @@
 /** Local chart references. A show stores a copy and its ID, never source URLs or ranges. */
 import { vl3600, vl3600Chart } from './vl3600';
+import { nativeSlots } from './nativeFrame';
 import type { Channel, ChannelRole, Personality } from './personalities';
 
 interface Chart {
@@ -119,7 +120,7 @@ const axes = () => [
 ];
 const intensity = () => [ch('Dimmer', 'dimmer'), ch('Dimmer fine', 'dimmerFine')];
 
-function profile(product: 'lucius' | 'rivale', extended: boolean, legacy = false): Personality {
+function profile(product: 'lucius' | 'rivale', extended: boolean, legacy = false, originalBlades = legacy): Personality {
   const indexed = (oldName: string) => legacy ? ch(oldName) : optic('Indexed gobo', 0, 'gobo');
   const insert = (name: string) => legacy ? ch(name) : optic(name);
   const fine = (name: string, role: ChannelRole = 'off') => (extended ? [ch(name + ' fine', role)] : []);
@@ -180,9 +181,7 @@ function profile(product: 'lucius' | 'rivale', extended: boolean, legacy = false
         ...fine('Index 2'),
         optic('Frost 1'),
         optic('Frost 2'),
-        ...blades,
-        optic('Frame parallel', 128),
-        ...fine('Frame rotation'),
+        ...(originalBlades ? [...blades, optic('Frame parallel', 128), ...fine('Frame rotation')] : nativeSlots(extended)),
         ch('Control'),
       ],
     };
@@ -226,9 +225,7 @@ function profile(product: 'lucius' | 'rivale', extended: boolean, legacy = false
       ch('Animation wheel'),
       ch('Animation index'),
       ...(extended ? [ch('CMY speed'), ch('Color macros')] : []),
-      ...blades,
-      optic('Frame parallel', 127),
-      ...fine('Frame rotation'),
+      ...(originalBlades ? [...blades, optic('Frame parallel', 127), ...fine('Frame rotation')] : nativeSlots(extended)),
       ...(extended ? [ch('Framing speed'), ch('Framing macros'), ch('Pan / tilt speed')] : []),
       ch('Control'),
     ],
@@ -303,9 +300,16 @@ function x4Bar(highResolution: boolean): Personality {
 }
 const catalog = new Map<string, { template: Personality; chart: Chart }>();
 const previous = new Map<string, { template: Personality; chart: Chart }>();
+const noBlades = new Map<string, { template: Personality; chart: Chart }>();
+function registerOld(template: Personality, chart: Chart) {
+  noBlades.set(template.catalog!, {template, chart: {...chart,
+    note: 'Legacy map · Reapply the current factory mode to enable native blade motors.'}});
+}
+for (const extended of [false,true]) registerOld(vl3600(extended, true), vl3600Chart);
 for (const product of ['rivale', 'lucius'] as const) for (const extended of [false, true]) {
   const template = profile(product, extended, true);
   const chart = product === 'rivale' ? rivale : lucius;
+  registerOld(profile(product, extended, false, true), chart);
   const options = Object.fromEntries(Object.entries(chart.options!).filter(([name]) =>
     template.channels.some(ch => ch.name === name && ch.role !== 'off')));
   previous.set(template.catalog!, { template, chart: { ...chart, options,
@@ -314,7 +318,9 @@ for (const product of ['rivale', 'lucius'] as const) for (const extended of [fal
 function reference(mode: Personality) {
   if (!mode.catalog) return;
   const old = previous.get(mode.catalog);
-  return old && !mode.channels.some(c => c?.name === 'Indexed gobo') ? old : catalog.get(mode.catalog);
+  if (old && !mode.channels.some(c => c?.name === 'Indexed gobo')) return old;
+  if (noBlades.has(mode.catalog) && !mode.channels.some(c => c?.role === 'nativeMotor')) return noBlades.get(mode.catalog);
+  return catalog.get(mode.catalog);
 }
 function register(template: Personality, chart: Chart) {
   catalog.set(template.catalog!, { template, chart });

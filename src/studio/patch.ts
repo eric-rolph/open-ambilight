@@ -7,6 +7,7 @@ import { directMixWheel } from './gdtfAdditive';
 import { holdRoles, personalityProfile, validatePersonality, type Personality } from './personalities';
 import { touringChart, zoomRange } from './touring';
 import { goboSlots, rotates, splitWheel, wheelMotion, wheelWord } from './goboSlots';
+import { nativeMap, writeNative, type NativeFrame, type NativeMap } from './nativeFrame';
 
 export const MAX_UNIVERSE = 32768;
 const MAX_PIXELS = 250000;
@@ -33,6 +34,7 @@ export interface PatchRow {
   custom?: CustomMode;
 }
 interface CustomMode {
+  native?: NativeMap;
   /** Zero-based selector followed by two non-held rotation bytes. */
   rotatingSelector?: number;
   wheels?: Map<number, { key: 'fixedGobo' | 'indexedGobo'; positions: Map<string,number> }>;
@@ -65,6 +67,7 @@ export interface Patch {
 }
 
 export type Aim = {
+  native?: NativeFrame;
   pan: number;
   tilt: number;
   fixedGobo?: string;
@@ -197,6 +200,7 @@ export function buildPatch(fixtures: readonly Fixture[]): Patch {
             if (slot !== undefined) fineOffsets[i] = slot - i;
           });
         row.custom = {
+          native: nativeMap(mode),
           panSpan, tiltSpan, beam: zoomRange(mode), mixWheel: directMixWheel(mode),
           mode, hold, fineOffsets, dimmers, whites, intensityOnly: isIntensityOnly(f), optics: beamControls(mode),
         };
@@ -369,6 +373,8 @@ function writeCustom(
       case 'off':
       case 'goboMotion':
       case 'goboMotionFine':
+      case 'nativeMotor':
+      case 'nativeTrim':
         continue;
       case 'pan':
         frame[slot] = pan >> 8;
@@ -467,6 +473,7 @@ function writeCustom(
         break;
     }
   }
+  if (custom.native) writeNative(frame, offset, custom.native, aim.native);
   for (const map of custom.optics) {
     const value = aim[map.key];
     if (value !== undefined || map.range)

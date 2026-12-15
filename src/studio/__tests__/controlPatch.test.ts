@@ -68,7 +68,7 @@ describe('Channel audit export', () => {
     expect(slots[19].positions[7]).toMatchObject({ token: 'vl3600-54:7', byte: 38, label: '7 · On the rocks' });
     expect(slots[23]).toMatchObject({ state: 'held', name: 'Indexed VLFX', byte: 0 });
     expect(slots[27]).toMatchObject({ state: 'mapped', control: 'iris', stops: [200, 150, 100, 50, 0] });
-    expect(slots[28]).toMatchObject({ role: 'off', state: 'off', byte: 0 });
+    expect(slots[28]).toMatchObject({ role: 'nativeMotor', state: 'mapped', control: 'blade1a' });
     const bar = audit.fixtures[s.fixtures.findIndex(f => f.personality?.catalog === 'x4-bar-20-89')];
     expect(bar.zoomRange).toEqual([50, 7]);
     expect(bar.panRange).toBeUndefined();
@@ -180,10 +180,10 @@ describe('DMX control coverage', () => {
     const s = createShow('strip120');
     s.fixtures = autoPatch([applyPersonality(spot(), mode), applyPersonality(spot(), mode)]);
     expect(controlPatch(s)).toMatchObject({
-      valid: true, generic: 0, muted: 2, fixed: 14, held: 12, off: 32, slots: 84,
+      valid: true, generic: 0, muted: 2, fixed: 12, held: 10, off: 16, slots: 84,
       groups: [{
-        basis: 'Catalog', count: 2, fixed: 14, held: 12, off: 32,
-        controls: ['Dimmer', 'CMY', 'Pan 16-bit', 'Tilt 16-bit', 'Zoom 16-bit', 'Focus 16-bit', 'Indexed gobo slots', 'Gobo index / spin', 'Fixed gobo slots', 'Iris stops', 'Frost stops'],
+        basis: 'Catalog', count: 2, fixed: 12, held: 10, off: 16,
+        controls: ['Dimmer', 'CMY', 'Pan 16-bit', 'Tilt 16-bit', 'Zoom 16-bit', 'Focus 16-bit', 'Indexed gobo slots', 'Gobo index / spin', 'Fixed gobo slots', 'Iris stops', 'Frost stops', 'Native A/B blades + module'],
       }],
     });
   });

@@ -1,6 +1,7 @@
 import type { Cue, Show } from './model';
 import type { Executor } from './executors';
 import { equipment } from './equipment';
+import { isNative, nativeMap } from './nativeFrame';
 import { goboSlots, goboWheels, rotates } from './goboSlots';
 import {
   attributeLabel,
@@ -17,9 +18,13 @@ import {
 } from './tracking';
 
 const command =
-  /^cue\s+(current|[1-9]\d*)\s+fixture\s+(selected|[1-9]\d*)\s+(?:cell\s+([1-9]\d{0,5})\s+)?(level|color|pan|tilt|zoom|gobo|fixedgobo|indexedgobo)\s+(?:(\S+)\s+(track|only)|(block|release|clear))$/i;
+  /^cue\s+(current|[1-9]\d*)\s+fixture\s+(selected|[1-9]\d*)\s+(?:cell\s+([1-9]\d{0,5})\s+)?(level|color|pan|tilt|zoom|gobo|fixedgobo|indexedgobo|blade[1-4][ab]|moduleturn)\s+(?:(\S+)\s+(track|only)|(block|release|clear))$/i;
 function parseValue(field: string, value?: string) {
   if (!value) return;
+  if (isNative(field)) {
+    if (!/^-?\d{1,3}(?:\.\d{1,3})?%$/.test(value)) throw Error('Use a percentage of native motor travel.');
+    return parseFloat(value) / 100;
+  }
   if (field === 'level') {
     if (!/^\d{1,3}(?:\.\d{1,3})?%$/.test(value)) throw Error('Use a level percentage.');
     return parseFloat(value) / 100;
@@ -99,6 +104,8 @@ export function trackingContext(show: Show, index: number, fixture: number) {
     .filter((a) => !trackingIssue(f, a))
     .map((a) => a + ' ' + trackingBounds(f, a).join(' to ') + ' degrees');
   if (!trackingIssue(f, 'gobo')) allowed.push('gobo preview only');
+  if (nativeMap(f.personality))
+    allowed.push('Native blade1a, blade1b through blade4b 0% to 100%, moduleturn -100% to 100%. Fixture order only. Never infer projected orientation.');
   for (const wheel of goboWheels) {
     const slots = goboSlots(f, wheel);
     if (slots.length) allowed.push(wheel.toLowerCase() + ' physical slots 0 to ' + (slots.length - 1));

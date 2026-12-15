@@ -41,6 +41,8 @@ export const channelRoles = [
   'gobo',
   'goboMotion',
   'goboMotionFine',
+  'nativeMotor',
+  'nativeTrim',
   'wheel',
   'optic',
   'fixed',
@@ -98,6 +100,8 @@ export const holdRoles = new Set<ChannelRole>([
   'frost',
   ...frameRoles,
   'optic',
+  'nativeMotor',
+  'nativeTrim',
   'wheel',
   'gobo',
 ]);
@@ -157,7 +161,9 @@ export function validatePersonality(p: Personality): void {
     if ((ch.role === 'goboMotion' || ch.role === 'goboMotionFine') && !p.catalog)
       throw Error('Indexed motion requires a verified factory profile.');
     const key = ch.role + '/' + (ch.cell ?? 0);
-    if (!rawRoles.has(ch.role) && ch.role !== 'off' && assigned.has(key))
+    const native = ch.role === 'nativeMotor' || ch.role === 'nativeTrim';
+    if (native && !p.catalog) throw Error('Native blade motors require a verified factory profile.');
+    if (!native && !rawRoles.has(ch.role) && ch.role !== 'off' && assigned.has(key))
       throw Error(`Duplicate ${ch.role} at slot ${i + 1}. Check the cell assignment.`);
     assigned.add(key);
     roles.add(ch.role);

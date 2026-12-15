@@ -79,6 +79,8 @@ describe('Rotating gobos and static prisms', () => {
     m.channels[21].role = m.channels[22].role = 'off';
     m.channels[26] = {name:'Prism 1',role:'off'};
     m.channels[28] = {name:'Prism 2',role:'off'};
+    for (let i = 32; i < 40; i++) m.channels[i].role = 'off';
+    m.channels[40] = {name:'Frame parallel',role:'optic',value:128};
     validatePersonality(m);
     expect(goboSlots(f,'indexedGobo')).toEqual([]);
     expect(goboSlots(f,'fixedGobo')).toHaveLength(10);

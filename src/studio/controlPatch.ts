@@ -4,6 +4,7 @@ import { isFrameRole } from './gdtfFrame';
 import { holdRoles, type Channel, type Personality } from './personalities';
 import { touringChart, zoomRange } from './touring';
 import { wheelNames } from './goboSlots';
+import { nativeLanes } from './nativeFrame';
 import { pixelDecoder } from './pixelDecoder';
 
 interface ControlGroup {
@@ -104,6 +105,7 @@ function describe(row: PatchRow) {
     if (state === 'off') off++;
     if (wheel) controls.add(wheelNames[wheel.key] + ' slots');
     else if (role === 'goboMotion') controls.add('Gobo index / spin');
+    else if (role === 'nativeMotor') controls.add('Native A/B blades + module');
     else if (optic) {
       const label = optic.key === 'iris' ? 'Iris' : 'Frost';
       controls.add(label + (optic.stops ? ' stops' : ''));
@@ -201,6 +203,7 @@ function customChannels(row: PatchRow) {
     const beam = optics.find(o => o.slot === index);
     const wheel = wheels?.get(index);
     const rotation = ch.role.startsWith('goboMotion');
+    const motor = ch.role.startsWith('native') && custom.native;
     const state = channelState(ch, !!(beam || wheel));
     const { name, role, cell, range } = ch;
     const slot = index + 1;
@@ -212,6 +215,8 @@ function customChannels(row: PatchRow) {
       coarseSlot: coarse.get(index),
       fineSlot: fineOffsets[index] ? slot + fineOffsets[index] : undefined,
       range,
+      ...(motor ? {control: nativeLanes[Math.floor((index - motor.offset) / motor.stride)],
+        part: role === 'nativeTrim' ? 'fine' : 'coarse', bits: motor.stride * 8 } : {}),
       ...(rotation ? { control: 'indexedGobo', selectorSlot: custom.rotatingSelector! + 1,
         part: index === custom.rotatingSelector! + 1 ? 'coarse' : 'fine', defaultByte: 0 } : {}),
       ...(state === 'fixed' ? { byte, gate: role === 'shutterOpen' ? 'emitting' : 'live' } : {}),

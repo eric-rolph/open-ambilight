@@ -4,6 +4,7 @@ import type { Frame } from './engine';
 import type { Aim } from './heads';
 import { framePreset } from './framing';
 import { wheelSuffix } from './goboSlots';
+import { readNative } from './nativeFrame';
 import { cuts, angles, framePosition, type FrameRole } from './gdtfFrame';
 import type { Fixture, Show } from './model';
 import type { Patch } from './patch';
@@ -230,6 +231,7 @@ export function paintConsole(
     aim.gobo = f.gobo;
     delete aim.fixedGobo;
     delete aim.indexedGobo;
+    delete aim.native;
     frame.aim.set(id, aim);
     if (!snapshot || blackout || !f.enabled || (solo && solo !== f.group)) continue;
     const gain = show.master * show.levels[f.group];
@@ -240,6 +242,8 @@ export function paintConsole(
         if (custom) {
           const start = span.channel - 1;
           customMode(custom.mode, f, record.slots, start, rgb, aim, gain, custom.mixWheel);
+          if (custom.native && start + custom.mode.channels.length <= record.slots.length)
+            aim.native = readNative(record.slots,start,custom.native);
           if (custom.wheels && start + custom.mode.channels.length <= record.slots.length)
             for (const [index, wheel] of custom.wheels)
               for (const [token, byte] of wheel.positions)
