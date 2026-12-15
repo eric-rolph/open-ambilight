@@ -173,6 +173,9 @@ export function fxCommand(show: Show, line: string, index: number, map?: SongMap
     if (t === undefined || t + len > show.duration || !len)
       throw Error('Choose an existing section and fit the clip inside the show.');
     hit = makeFx(key as EffectKind, t, show.duration, show.bpm, len);
+    // Preview, Undo and saved versions replay the same particle pattern.
+    // A subsequent "fx last seed" step can still direct a different one.
+    hit.seed = (Math.round(t * 1000) + 107 * clips.length + 613) % 65536;
     clips.push(hit);
     title = 'Add visual effect ' + clips.length;
   } else {
