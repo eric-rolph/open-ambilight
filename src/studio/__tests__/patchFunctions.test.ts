@@ -24,6 +24,8 @@ it.each([
   [true, true, '455c23262f3c0d8798988359da3ddf9108442d927627efe7e0f3ae488094990f'],
   ['v2', false, 'd628ec59c669f148d6b8d78b188dea602efec2b2ce17baa668e28071282263f7'],
   ['v2', true, '7eb5df203061a16fd0971b739524cc8f33b94c88b702abffc885f99d01ae4dc7'],
+  ['v3', false, '47e4666a08aed51675b34ebe537ad74d04de4f8a176eb03a6c3b84bd5d6ce133'],
+  ['v3', true, '982c56c2ebf98f1972947f6a6a8b0868ccca9a1d2b2c1a0b706890e8d138eb86'],
 ] as const)('preserves previous archive bytes version=%s compact=%s', async (version, compact, expected) => {
   const show = productionNightfall(compact, 'redrocks');
   const distinct = new Map(show.fixtures.map((f) => [JSON.stringify(f.personality), f]));

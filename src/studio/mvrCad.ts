@@ -1,7 +1,7 @@
 import { children, readMvrDocument, rollBasis, stableUuid } from './mvr';
 import { mvrProfileSets } from './mvrProfiles';
 import { plotProfiles } from './portablePlot';
-import { patchProfile } from './patchProfile';
+import { patchProfile, pastPlanning } from './patchProfile';
 import { buildPatch } from './patch';
 import { positionUpdate } from './mvrPositions';
 import { validateShow, type Show, type Fixture } from './model';
@@ -34,7 +34,7 @@ export function matchesCadRig(
     const specs = doc.objects.map(({ node }) => children(node, 'GDTFSpec')[0]?.textContent?.trim() ?? '');
     const resolve = mvrProfileSets(bytes, new Set(specs));
     const verified = new Map<string, string>();
-    const previous = new Map<string, ReturnType<typeof patchProfile>>();
+    const previous = new Map<string, ReturnType<typeof patchProfile>[]>();
     for (const [i, { node, breakCount }] of doc.objects.entries()) {
       const uuid = node.getAttribute('uuid')?.toLowerCase();
       const spec = specs[i];
@@ -46,11 +46,17 @@ export function matchesCadRig(
       byId.delete(uuid);
       if (!verified.has(spec)) {
         if (!resolve.matches(spec, profile.bytes)) {
-          // A previously delivered drawing can still contain v2, even after
-          // the console has renamed every profile. Always compare its bytes.
-          if (!previous.has(profile.file)) previous.set(profile.file, patchProfile(f, 'v2'));
-          const old = previous.get(profile.file)!;
-          if (mode !== old.mode || !resolve.matches(spec, old.bytes)) return false;
+          // Earlier deliveries can retain a previous writer's entire profile,
+          // even after a CAD program changes its filename.
+          if (!previous.has(profile.file))
+            previous.set(
+              profile.file,
+              pastPlanning.map((version) => patchProfile(f, version)),
+            );
+          if (
+            !previous.get(profile.file)!.some((old) => mode === old.mode && resolve.matches(spec, old.bytes))
+          )
+            return false;
         }
         verified.set(spec, profile.file);
       }

@@ -6,12 +6,12 @@ Use a portable MVR for exchanging a plotted rig and the production ZIP for resto
 
 Both Red Rocks variants have 400 fixtures, 21 scenic pieces and seven embedded fixture types. Counts below include all instances. A paired parameter uses two DMX slots. A fully reserved slot has a `NoFeature` logical channel. Partial reserves count the slots on other channels containing one or more `NoFeature` function intervals. Neither count measures hardware qualification.
 
-| Rig | Universes | DMX slots | Fully reserved v1 | Fully reserved v2 | Fully reserved v3 | Partial reserves v3 | Coarse/fine pairs v3 |
+| Rig | Universes | DMX slots | Fully reserved v1 | Fully reserved v2 | Fully reserved v3/v4 | Partial reserves v3/v4 | Coarse/fine pairs v3/v4 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Extended | 101 | 40,440 | 8,208 | 1,872 | 696 | 1,080 | 3,624 |
 | Compact | 93 | 37,344 | 5,520 | 960 | 408 | 840 | 1,392 |
 
-These are versions of the Studio writer. All three use GDTF 1.2. Current profiles include twelve wheel declarations across the seven types. Repeated ranges for indexed, rotating and stepped looks link to the same one-based wheel slots. Each profile carries the relevant feature groups, activation groups and parent attributes. The exports contain 31,368 channel sets across the Extended rig and 10,944 in Compact. Repeated units and timing steps contribute to these counts.
+These are versions of the Studio writer. All four use GDTF 1.2. Version 4 keeps version 3’s channel functions and adds motor geometry. Current profiles include twelve wheel declarations across the seven types. Repeated ranges for indexed, rotating and stepped looks link to the same one-based wheel slots. Each profile carries the relevant feature groups, activation groups and parent attributes. The exports contain 31,368 channel sets across the Extended rig and 10,944 in Compact. Repeated units and timing steps contribute to these counts.
 
 The writer uses the [GDTF specification](https://github.com/mvrdevelopment/spec/blob/main/gdtf-spec.md) and checks each catalog slot against its stored factory assignment before supplying mode-specific data. A similarly named custom profile does not inherit these mappings.
 
@@ -37,12 +37,16 @@ Service, calibration, dimmer mode, fan, programmer, special and reserved control
 
 ## CAD symbols
 
-Each type includes an original static GLB icon, a primitive fallback and three SVG 1.1 projections. The GLB hangs below its local origin. The top, front and side symbols use millimetres and explicit insertion offsets. Profiles, washes, bars, strip segments and simple units use schematic shapes. Long strips display a limited number of marks. Use the DMX map for cell counts. The icon dimensions describe graphics only. Obtain measured models and approved drawings for physical clearances, mounting or load planning.
+Modes with both Pan and Tilt use three original GLB parts. The base stays fixed. Pan drives the nested Yoke axis around local Z. Tilt drives the Head axis around local X and the lens travels with it. The axis channels and their InitialFunction references use the corresponding geometry names. The [GDTF reader](equipment-mesh.md) checks that both Nightfall variants have 192 articulated fixtures across four modes.
+
+The housing is a schematic profile or a shorter wash symbol for a mode with a dedicated white emitter. The profile uses 400 triangles and the wash uses 352. Each part has its own primitive fallback and top, front and side SVG 1.1 projections, in millimetres with explicit pivot offsets. The lens is a cylinder. Its angle uses the narrow end of the mapped zoom range or 25° for a fixed lens. One representative aperture serves a head, even on multi-cell equipment. These planning symbols omit measured photometry and electrical ratings.
+
+Single-axis bars, strip segments and simple units retain the single static GLB and three plan symbols. Long strips display a limited number of marks. Use the DMX map for cell counts. The dimensions describe graphics only. Obtain measured models and approved drawings for physical clearances, mounting or load planning.
 
 ## Regression checks
 
 Run `npm test -- src/studio/__tests__/portablePlot.test.ts src/studio/__tests__/mvrTouring.test.ts` and `python scripts/check_portable_mvr.py` with the dependencies listed in that script. Independent readers verify fixture UUIDs, patch addresses, footprints and origins. A scene writer moves one fixture 250 mm and removes Studio metadata before the return import. The comparison expects 400 fixtures, one move, the same scenic count and no other patch changes. These tests do not establish rendering or playback parity across console brands.
 
-For a linked Studio MVR the original personality is restored only if the fixture ID, linked file, mode and complete nested archive agree. This includes the original and second planning formats. A changed icon also invalidates the trusted link. Other readable profiles enter the external review path with output disabled. The writer omits redundant default attributes on repeated cells so the unlinked Nightfall import stays within the existing 16 MiB expanded declaration limit.
+For a linked Studio MVR the original personality is restored only if the fixture ID, linked file, mode and complete nested archive agree. Studio also checks archived versions 1, 2 and 3, including renamed copies in the CAD revision workflow. A changed icon also invalidates the trusted link. Other readable profiles enter the external review path with output disabled. The writer omits redundant default attributes on repeated cells so the unlinked Nightfall import stays within the existing 16 MiB expanded declaration limit.
 
-Run `npm test -- src/studio/__tests__/patchFunctions.test.ts` to compare the two earlier formats against archived checksums for both rigs, check every wheel and attribute reference, and verify the exported timing values against a checksum of the published time column.
+Run `npm test -- src/studio/__tests__/patchFunctions.test.ts` to compare the three earlier formats against archived checksums for both rigs, check every wheel and attribute reference, and verify the exported timing values against a checksum of the published time column.

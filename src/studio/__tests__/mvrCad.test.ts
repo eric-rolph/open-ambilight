@@ -45,25 +45,29 @@ const moved = (s: string) =>
 const read = (bytes: Uint8Array) => inspectMvr(bytes, show.venue, show);
 
 describe('verified return of a Studio touring plot from CAD', () => {
-  it('keeps v2 planning profiles linked in Studio masters and renamed CAD copies', async () => {
-    const cache = new Map<string, ReturnType<typeof patchProfile>>();
-    const links = show.fixtures.map((f) => {
-      const key = JSON.stringify(f.personality);
-      if (!cache.has(key)) cache.set(key, patchProfile(f, 'v2'));
-      return cache.get(key)!;
-    });
-    const archive = unzipSync(exportMvr(show.fixtures, show.venue, links));
-    for (const link of links) archive[link.file] = link.bytes;
-    const v2 = zipSync(archive);
-    expect((await read(v2)).rig?.fixtures.map((f) => f.id)).toEqual(show.fixtures.map((f) => f.id));
-    const cad = foreign(moved, v2);
-    expect((await read(cad)).rig?.cadMatch).toBe(true);
-    const report = compareMvr(show, cad);
-    expect(report.rows.filter((r) => r.returned?.profileBytes === 'identical')).toHaveLength(400);
-    const revised = reviseMvr(cad, show.fixtures, show.venue);
-    expect(revised.changes).toHaveLength(1);
-    expect(reviseMvr(revised.bytes!, show.fixtures, show.venue).changes).toHaveLength(0);
-  }, 20000);
+  it.each(['v3', 'v2', true] as const)(
+    'keeps older planning profiles linked in Studio masters and renamed CAD copies, version %s',
+    async (version) => {
+      const cache = new Map<string, ReturnType<typeof patchProfile>>();
+      const links = show.fixtures.map((f) => {
+        const key = JSON.stringify(f.personality);
+        if (!cache.has(key)) cache.set(key, patchProfile(f, version));
+        return cache.get(key)!;
+      });
+      const archive = unzipSync(exportMvr(show.fixtures, show.venue, links));
+      for (const link of links) archive[link.file] = link.bytes;
+      const prior = zipSync(archive);
+      expect((await read(prior)).rig?.fixtures.map((f) => f.id)).toEqual(show.fixtures.map((f) => f.id));
+      const cad = foreign(moved, prior);
+      expect((await read(cad)).rig?.cadMatch).toBe(true);
+      const report = compareMvr(show, cad);
+      expect(report.rows.filter((r) => r.returned?.profileBytes === 'identical')).toHaveLength(400);
+      const revised = reviseMvr(cad, show.fixtures, show.venue);
+      expect(revised.changes).toHaveLength(1);
+      expect(reviseMvr(revised.bytes!, show.fixtures, show.venue).changes).toHaveLength(0);
+    },
+    20000,
+  );
   it('requires an external archive and handles 400 equivalent renames without replacing programming', async () => {
     expect((await read(source)).rig?.cadMatch).toBeFalsy();
     const study = await read(foreign());

@@ -7,6 +7,7 @@ import { productionNightfall } from '../nightfallRig';
 import { exportPortablePlot, plotProfiles } from '../portablePlot';
 import { patchProfile } from '../patchProfile';
 import { exportMvr, importMvrForStudio } from '../mvr';
+import { readEquipment } from '../equipmentRead';
 import { importGdtf } from '../fixtureImport';
 import { touringModes, touringChart } from '../touring';
 import { readGLTF } from '../scenicGltf';
@@ -49,38 +50,84 @@ describe('Portable plot planning profiles', () => {
       expect(plan.links).toHaveLength(400);
     },
   );
-  it('packages a single self-contained model and three plan symbols per fixture type', () => {
+  it('packages self-contained models and three plan symbols per body', () => {
     const show = productionNightfall(false, 'redrocks');
     for (const p of plotProfiles(show.fixtures).profiles) {
       const files = unzipSync(p.bytes);
-      expect(Object.keys(files)).toHaveLength(5);
+
       expect(Object.values(files).reduce((n, f) => n + f.length, 0)).toBe(p.expanded);
       const doc = xml(p.bytes);
-      expect(doc).toContain('<Geometry Name="Base" Model="Schematic"');
-      const [, w, d, h, file] = doc.match(
-        /<Model Name="Schematic" Length="([\d.]+)" Width="([\d.]+)" Height="([\d.]+)" PrimitiveType="Cube" File="(\w+)"/,
-      )!;
-      const verts: number[][] = [];
-      const raw = files['models/gltf/' + file + '.glb'];
-      readGLTF(new Uint8Array(raw).buffer, true, (a, b, c) => verts.push(a, b, c));
-      expect(verts.length).toBeGreaterThan(0);
-      expect(verts.length).toBeLessThanOrEqual(1200);
-      for (const [axis, span] of [+w, +h, +d].entries()) {
-        const values = verts.map((v) => v[axis]);
-        expect(Math.max(...values) - Math.min(...values)).toBeCloseTo(span, 6);
-        if (axis === 1) expect(Math.max(...values)).toBe(0);
+      const bodies = [
+        ...doc.matchAll(
+          /<Model Name="(\w+)" Length="([\d.]+)" Width="([\d.]+)" Height="([\d.]+)" PrimitiveType="Cube" File="(\w+)"/g,
+        ),
+      ];
+      expect(bodies.length).toBe(doc.includes('<Axis ') ? 3 : 1);
+      expect(Object.keys(files)).toHaveLength(1 + 4 * bodies.length);
+      expect(doc).toContain('<Geometry Name="Base" Model="' + bodies[0][1] + '"');
+      let total = 0;
+      for (const [, body, w, d, h, file] of bodies) {
+        const verts: number[][] = [];
+        const raw = files['models/gltf/' + file + '.glb'];
+        readGLTF(new Uint8Array(raw).buffer, true, (a, b, c) => verts.push(a, b, c));
+        expect(verts.length).toBeGreaterThan(0);
+        total += verts.length;
+        for (const [axis, span] of [+w, +h, +d].entries()) {
+          const values = verts.map((v) => v[axis]);
+          expect(Math.max(...values) - Math.min(...values)).toBeCloseTo(span, 6);
+          if (axis === 1 && body !== 'HeadBody') expect(Math.max(...values)).toBe(0);
+        }
+        for (const [folder, x, y] of [
+          ['svg', w, d],
+          ['svg_front', w, h],
+          ['svg_side', d, h],
+        ]) {
+          const symbol = strFromU8(files['models/' + folder + '/' + file + '.svg']);
+          expect(symbol).toContain(
+            'viewBox="0 0 ' + Math.round(+x * 1000) + ' ' + Math.round(+y * 1000) + '"',
+          );
+          expect(symbol).toContain('<path ');
+          expect(symbol).not.toMatch(/href|script|image/i);
+        }
       }
-      for (const [folder, x, y] of [
-        ['svg', w, d],
-        ['svg_front', w, h],
-        ['svg_side', d, h],
+      expect(total).toBeLessThanOrEqual(1200);
+    }
+  });
+  it.each([true, false])('articulates every Nightfall moving head, compact=%s', (compact) => {
+    let count = 0;
+    for (const p of plotProfiles(productionNightfall(compact, 'redrocks').fixtures).profiles) {
+      if (!xml(p.bytes).includes('<Axis ')) continue;
+      count += p.count;
+      const body = readEquipment(p.bytes, p.mode);
+      expect(body.warnings).toEqual([]);
+      expect(body.parts.map((p) => [p.source, p.joint])).toEqual([
+        ['glb', 'fixed'],
+        ['glb', 'pan'],
+        ['glb', 'tilt'],
+      ]);
+      expect(body.pan).toEqual({ origin: [0, 0, -0.108], axis: [0, 0, 1] });
+      expect(body.tilt?.axis).toEqual([1, 0, 0]);
+      const wash = p.title.includes('Wash');
+      expect(body.tilt?.origin[2]).toBeCloseTo(wash ? -0.39 : -0.48, 6);
+      expect(body.beams).toHaveLength(1);
+      const beam = body.beams[0];
+      expect(beam.joint).toBe('tilt');
+      expect(beam.origin[2]).toBeCloseTo(wash ? -0.503 : -0.746, 6);
+      expect(beam.origin[2] + 0.001).toBeCloseTo(
+        Math.min(...body.parts[2].vertices.filter((_, j) => j % 3 === 2)),
+        6,
+      );
+      expect(beam.direction[2]).toBe(-1);
+      for (const [joint, attr] of [
+        ['Head', 'Tilt'],
+        ['Yoke', 'Pan'],
       ]) {
-        const symbol = strFromU8(files['models/' + folder + '/' + file + '.svg']);
-        expect(symbol).toContain('viewBox="0 0 ' + Math.round(+x * 1000) + ' ' + Math.round(+y * 1000) + '"');
-        expect(symbol).toContain('<path ');
-        expect(symbol).not.toMatch(/href|script|image/i);
+        expect(xml(p.bytes)).toContain(
+          'Geometry="' + joint + '" InitialFunction="' + joint + '_' + attr + '.' + attr + '.',
+        );
       }
     }
+    expect(count).toBe(192);
   });
   it('a changed embedded model invalidates the saved profile even with the same description', () => {
     const show = productionNightfall(false, 'redrocks');
@@ -209,6 +256,10 @@ describe('Portable plot planning profiles', () => {
     if (profile === 'head') {
       expect(file).toContain('Offset="1,2"');
       expect(file).toContain('Offset="3,4"');
+      const body = readEquipment(p.bytes, p.mode);
+      expect(body.pan?.axis).toEqual([0, 0, 1]);
+      expect(body.tilt?.axis).toEqual([1, 0, 0]);
+      expect(body.beams[0].joint).toBe('tilt');
     }
     if (ledCount > 1) expect(file.match(/<Geometry Name="Cell\d+"/g)).toHaveLength(ledCount);
   });

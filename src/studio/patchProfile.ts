@@ -5,6 +5,7 @@ import type { Fixture } from './model';
 import { validatePersonality, type Channel, type Personality, type ChannelRole } from './personalities';
 import { zoomRange } from './touring';
 import { planningHome, planningOptic, type Segment } from './patchOptics';
+import { movingModel } from './patchMoving';
 import { patchModel } from './patchModel';
 import { planningFunctions } from './patchFunctions';
 
@@ -89,12 +90,18 @@ function attrInfo(ch: Channel, p: Personality) {
   const [from, to] = axis ? (ch.range?.slice(2) ?? [-span / 2, span / 2]) : beam ? zoomRange(p) : [0, 1];
   return { attr, group, axis, from, to, unit: axis || beam ? 'Angle' : 'None' };
 }
-export function patchProfile(f: Unit, version: boolean | 'v2' = false) {
+// true selects the original serializer. false always emits the active revision.
+export const pastPlanning = ['v3', 'v2', true] as const;
+export function patchProfile(f: Unit, version: false | (typeof pastPlanning)[number] = false) {
   const legacy = version === true;
-  const current = version === false;
+  const current = version === false || version === 'v3';
   const p = f.personality ?? generic(f);
   validatePersonality(p);
   checkSavedLightingMode(p);
+  const moving =
+    version === false && p.channels.some((c) => c.role === 'pan') && p.channels.some((c) => c.role === 'tilt')
+      ? movingModel(p)
+      : undefined;
   const defs = new Map<string, string>(),
     groups = new Map<string, Set<string>>(),
     activation = new Set<string>(),
@@ -164,9 +171,16 @@ export function patchProfile(f: Unit, version: boolean | 'v2' = false) {
           : secondary.get(ch.role + '/' + (ch.cell ?? 0));
       const offset = end ? `${i + 1},${end}` : String(i + 1);
       const n = end ? 2 : 1;
-      const geo = attr === 'NoFeature' ? 'Slot' + (i + 1) : ch.cell ? 'Cell' + ch.cell : 'Base';
+      const joint =
+        moving &&
+        (attr === 'Pan' || attr === 'PanRotate'
+          ? 'Yoke'
+          : attr === 'Tilt' || attr === 'TiltRotate'
+            ? 'Head'
+            : undefined);
+      const geo = joint ?? (attr === 'NoFeature' ? 'Slot' + (i + 1) : ch.cell ? 'Cell' + ch.cell : 'Base');
       if (attr === 'NoFeature') reserved++;
-      if (geo !== 'Base') parts.add(geo);
+      if (!joint && geo !== 'Base') parts.add(geo);
       const key = geo + '_' + attr;
       if (keys.has(key)) throw Error('Duplicate attribute ' + key + '. Check the cell assignments.');
       keys.add(key);
@@ -226,15 +240,15 @@ export function patchProfile(f: Unit, version: boolean | 'v2' = false) {
     )
     .join('');
   const geometry = [...parts].map((g) => `<Geometry Name="${g}" Position="${identity}"/>`).join('');
-  const drawing = legacy ? undefined : patchModel(p);
-  const model = drawing ? ' Model="Schematic"' : '';
+  const drawing = legacy ? undefined : (moving ?? patchModel(p));
+  const model = moving ? ' Model="BaseBody"' : drawing ? ' Model="Schematic"' : '';
   const wheelList = wheels.length ? '<Wheels>' + wheels.join('') + '</Wheels>' : '';
   const active = activation.size
     ? '<ActivationGroups>' +
       [...activation].map((a) => '<ActivationGroup Name="' + a + '"/>').join('') +
       '</ActivationGroups>'
     : '<ActivationGroups/>';
-  const body = `<AttributeDefinitions>${active}<FeatureGroups>${features}</FeatureGroups><Attributes>${[...defs.values()].join('')}</Attributes></AttributeDefinitions>${wheelList}${drawing?.model ?? ''}<Geometries><Geometry Name="Base"${model} Position="${identity}">${geometry}</Geometry></Geometries>`;
+  const body = `<AttributeDefinitions>${active}<FeatureGroups>${features}</FeatureGroups><Attributes>${[...defs.values()].join('')}</Attributes></AttributeDefinitions>${wheelList}${drawing?.model ?? ''}<Geometries><Geometry Name="Base"${model} Position="${identity}">${moving?.geometry ?? ''}${geometry}</Geometry></Geometries>`;
   const mode = name(p.mode);
   const label = name(p.name);
   const title = p.manufacturer + ' ' + p.name + ' · ' + p.mode;
@@ -242,7 +256,17 @@ export function patchProfile(f: Unit, version: boolean | 'v2' = false) {
   // even a different fixture UUID. Keep the mode fingerprint before the label
   // so truncated library names still distinguish e.g. 8- and 64-cell fixtures.
   const uid = v5(
-    (legacy ? '' : current ? 'planning-v3\n' : 'planning-v2\n') + title + '\n' + body + channels,
+    (legacy
+      ? ''
+      : version === 'v2'
+        ? 'planning-v2\n'
+        : version === 'v3'
+          ? 'planning-v3\n'
+          : 'planning-v4\n') +
+      title +
+      '\n' +
+      body +
+      channels,
     namespace,
   );
   const display = legacy ? 'OA ' + label : 'OA ' + uid.slice(0, 8) + ' ' + label;

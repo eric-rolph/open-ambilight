@@ -5,7 +5,7 @@ import type { Show } from './model';
 import { children, exportMvr, IDENTITY, readScene, transform } from './mvr';
 import { mvrProfileSets } from './mvrProfiles';
 import { plotProfiles } from './portablePlot';
-import { patchProfile } from './patchProfile';
+import { patchProfile, pastPlanning } from './patchProfile';
 
 type Rig = Pick<Show, 'fixtures' | 'venue'>;
 interface Mount {
@@ -418,7 +418,8 @@ export function compareMvr(show: Rig, bytes: Uint8Array) {
         // CAD edits frequently rename an otherwise byte-identical GDTF file.
         if (check(b.spec, link)) b.profileBytes = 'identical';
         else if (b.model?.includes(' · OA ') || b.spec.startsWith('OA-')) {
-          if (!legacy.has(link.file)) legacy.set(link.file, [patchProfile(f, 'v2'), patchProfile(f, true)]);
+          if (!legacy.has(link.file))
+            legacy.set(link.file, pastPlanning.map((version) => patchProfile(f, version)));
           const original = legacy.get(link.file)!.find((p) => check(b.spec, p));
           if (original) {
             b.profileBytes = 'identical';
