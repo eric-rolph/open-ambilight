@@ -51,7 +51,7 @@ jobs:
 
       - name: Rehearse protocol adapters and synchronized Nightfall cues offline
         run: |
-          for suite in console_session console_input console_merge dmx_transport dmx_usb_pro studio_dmx studio_routes show_control rig_discovery idn_monitor strip_protocols gobo_slot_plan tracking_plan production_direction ai_tracking_check interaction_max touchdesigner_level video_plan signal_plan shared_gpu studio_assets; do
+          for suite in console_session console_input console_merge dmx_transport dmx_usb_pro studio_dmx studio_routes show_control rig_discovery rdm_manage rdmnet_manage idn_monitor idn_preview strip_protocols gobo_slot_plan tracking_plan production_direction ai_tracking_check interaction_max touchdesigner_level video_plan signal_plan shared_gpu studio_assets; do
             python3 -m unittest discover -s tests -p "test_${suite}.py"
           done
           python3 scripts/smoke_standby.py
@@ -61,9 +61,17 @@ jobs:
         run: |
           npm run build
           python3 scripts/smoke_player_pair.py
+          python3 -m venv "$RUNNER_TEMP/pair-venv"
+          "$RUNNER_TEMP/pair-venv/bin/python" -m pip install 'cryptography>=43,<51'
+          "$RUNNER_TEMP/pair-venv/bin/python" scripts/smoke_player_pair.py --tls
 
       - name: Package standalone Followspot
         run: python3 scripts/package_follow.py
+
+      - name: Package and verify local operator tools
+        run: |
+          python3 scripts/package_operator.py
+          python3 scripts/smoke_operator.py
 
       - name: Upload Artifact
         if: github.event_name != 'pull_request'

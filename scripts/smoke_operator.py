@@ -1,0 +1,72 @@
+"""Check the operator kit as an extracted distribution with no repository dependencies."""
+from http.client import HTTPConnection
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+from zipfile import ZipFile
+
+from package_operator import PACKAGE, TOOLS
+from operator_view import serve
+
+
+def verify(root):
+    with ZipFile(PACKAGE) as kit:
+        assert kit.testzip() is None
+        kit.extractall(root)
+    practice = json.loads((root / "practice.json").read_text(encoding="utf-8"))
+    assert practice["simulated"] and len(practice["fixtures"]) >= 2
+
+    def run(name, *args):
+        return subprocess.check_output([sys.executable, "-E", "-s", "-S", "scripts/" + name + ".py", *args],
+                                       cwd=root, timeout=15)
+
+    for name in TOOLS.split():
+        if name not in ("studio_assets", "console_stream", "show_protocols"):
+            run(name, "--help")
+    for name, target in [
+        ("rdm_manage", ["--uid", "7FF0:00000001"]),
+        ("rdmnet_manage", ["--device-cid", "00112233445546778899AABBCCDDEEF1", "--endpoint", "5",
+                           "--uid", "7FF0:00000005"]),
+    ]:
+        path = name + ".json"
+        run(name, "draft", "practice.json", *target, "--label", "Front wash", "--output", path)
+        draft = json.loads(run(name, "review", path))["draft"]
+        assert draft["simulated"] and draft["change"] == {"label": "Front wash"}
+
+    with serve(0, root / "dist") as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        def read(path, expected, **headers):
+            conn = HTTPConnection(*server.server_address, timeout=3)
+            try:
+                conn.request("GET", path, headers=headers)
+                res = conn.getresponse()
+                assert res.status == expected, (path, res.status)
+                return res.read()
+            finally:
+                conn.close()
+
+        try:
+            assert b"<html" in read("/?panel=coverage", 200)
+            read("/", 403, Host="untrusted.example")
+            read("/assets/", 404)
+            read("/%2e%2e/practice.json", 404)
+            read("/scripts/rdm_manage.py", 404)
+            precache = read("/studio-precache.js", 200).decode()
+            for asset in json.loads(precache.split("=", 1)[1].strip().removesuffix(";")):
+                assert (root / "dist" / asset).is_file()
+            song = next((root / "dist/assets").glob("nightfall-extended-*.mp3"))
+            assert read("/assets/" + song.name, 206, Range="bytes=0-7") == song.read_bytes()[:8]
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as folder:
+        verify(Path(folder))
+    print("PASS extracted tools, both practice drafts, restricted viewer, assets and audio seeking")

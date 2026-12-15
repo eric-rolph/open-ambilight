@@ -23,6 +23,7 @@ export function protocolTools(show: Show, plan?: RoutePlan) {
     ${action('qualification', 'Equipment check · CSV')}
     ${action('evidence', 'Review completed CSV')}
     ${action('rehearse', 'Test clocks &amp; cues')}
+    ${isLauncher() ? '' : '<a download href="./Open-Ambilight-Operator.zip">Operator kit · ZIP</a>'}
   </div>
   <small>${plan ? plan.routes.length + ' reviewed routes · Compare reported addresses and footprints' : 'No reviewed routes · Choose a plan to match Art-Net addresses'} · <a href="${docs}rig-discovery.md" target="_blank" rel="noopener">Get device reports ↗</a></small>
   <small>Compare documented observations with the current patch and routes. No equipment approval or output changes. <a href="${docs}equipment-qualification.md" target="_blank" rel="noopener">Recording guide ↗</a></small>
