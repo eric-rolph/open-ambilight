@@ -379,6 +379,13 @@ vec3 flashLight(vec2 p) {
     float dt=age-.20*(.5+.5*p.x*sign(sin(seed)+.001));
     return cold*step(0.,dt)*exp(-max(0.,dt-.028)*18.)*(.4+.74*step(.13,fract(p.x*8.)));
 }
+// A loop containing twelve effects can be unrolled into a very expensive
+// program by D3D11. Coalesce identical looks and shade each at most once.
+float weightFor(int i){
+    return (look==i?max(0.,1.-patternWeight.x-patternWeight.y):0.)
+        +(patternPair.x==i?patternWeight.x:0.)
+        +(patternPair.y==i?patternWeight.y:0.);
+}
 void main(){
     vec2 uv=vUV;
 #ifdef STAGE
@@ -404,29 +411,20 @@ void main(){
     vec2 p=(uv-vec2(.5))*vec2(2.,-1.);
     vec3 m=amount*stems;
     float pixel=max(.0001,.55*max(fwidth(p.x),fwidth(p.y)));
-    vec3 result=vec3(0.);
-    // One branch per contributing pattern. Apply media, flashes and gain once, after mixing.
-    int layers=patternWeight.y>0.?3:patternWeight.x>0.?2:1;
-    for(int i=0; i<layers; ++i){
-    float weight=i==0?max(0.,1.-patternWeight.x-patternWeight.y):i==1?patternWeight.x:patternWeight.y;
-    if(weight<=0.) continue;
-    int pattern=i==0?look:i==1?patternPair.x:patternPair.y;
-    vec3 color;
-    if(pattern==0) color=horizon(p,seconds,m);
-    else if(pattern==1) color=arcade(p,seconds,m);
-    else if(pattern==2) color=dust(p,seconds,m);
-    else if(pattern==3) color=gravity(p,seconds,m);
-    else if(pattern==4) color=skyline(p,seconds,m);
-    else if(pattern==5) color=aurora(p,seconds,m);
-    else if(pattern==6) color=silk(p,beats,m,pixel);
-    else if(pattern==7) color=battens(p,beats,m,pixel);
-    else if(pattern==8) color=slipstream(p,beats,m,pixel);
-    else if(pattern==9) color=rotor(p,beats,m,pixel);
-    else if(pattern==10) color=blades(p,beats,m,pixel);
-    else color=prism(p,beats,m,pixel);
-    result+=weight*color;
-    }
-    vec3 color=result;
+    vec3 color=vec3(0.);
+    float w;
+    w=weightFor(0); if(w>0.) color+=w*horizon(p,seconds,m);
+    w=weightFor(1); if(w>0.) color+=w*arcade(p,seconds,m);
+    w=weightFor(2); if(w>0.) color+=w*dust(p,seconds,m);
+    w=weightFor(3); if(w>0.) color+=w*gravity(p,seconds,m);
+    w=weightFor(4); if(w>0.) color+=w*skyline(p,seconds,m);
+    w=weightFor(5); if(w>0.) color+=w*aurora(p,seconds,m);
+    w=weightFor(6); if(w>0.) color+=w*silk(p,beats,m,pixel);
+    w=weightFor(7); if(w>0.) color+=w*battens(p,beats,m,pixel);
+    w=weightFor(8); if(w>0.) color+=w*slipstream(p,beats,m,pixel);
+    w=weightFor(9); if(w>0.) color+=w*rotor(p,beats,m,pixel);
+    w=weightFor(10); if(w>0.) color+=w*blades(p,beats,m,pixel);
+    w=weightFor(11); if(w>0.) color+=w*prism(p,beats,m,pixel);
     if(sourceMix>0.){
         vec2 ratio=vec2(2./mediaAspect,mediaAspect/2.);
         vec2 q=(uv-.5)*(fitMode==1?max(vec2(1.),ratio):min(vec2(1.),ratio));
