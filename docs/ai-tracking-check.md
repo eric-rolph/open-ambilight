@@ -1,6 +1,6 @@
 # Rehearse AI tracking with a local model
 
-Use this check to qualify a model for **drafting** before an operator reviews its changes. It makes five real model requests using a synthetic Rivale Profile in 42-channel mode, an eight-cell RGB strip and one tracked playback. All show edits and output bytes stay in memory. It does not read your show, connect to lighting devices or change your Studio settings.
+Use this check to qualify a model for **drafting** before an operator reviews its changes. It makes six real model requests using a synthetic Rivale Profile in 42-channel mode, an eight-cell RGB strip and one tracked playback. All show edits and output bytes stay in memory. It does not read your show, connect to lighting devices or change your Studio settings.
 
 ## Run it
 
@@ -16,12 +16,13 @@ For an installed Ollama model use `--provider ollama`. An OpenAI-compatible loca
 
 ## Read the result
 
-Success prints a JSON report with the model, elapsed seconds per request, eight validated commands, the chosen blue, decoded values, playback positions and rejected edits. A failure exits nonzero. Check the named request or assertion stage before using that model for a rehearsal.
+Success prints a JSON report with the model, elapsed seconds per request, eleven validated commands, the chosen blue, decoded values, playback positions and rejected edits. A failure exits nonzero. Check the named request or assertion stage before using that model for a rehearsal.
 
 | Check | Expected behavior |
 | --- | --- |
 | Head and beam | Cue 2 pans to −15° for that cue only. Cue 3 restores the operator’s 27°. Tilt tracks at 12° and zoom at 18°. |
-| Pattern | Dots appear in the preview and release on cue 4. The physical wheel byte stays at open. |
+| Optics | The receiver decodes slot 2 in reverse at 33%, blade 4 end B at 23% and module rotation at −25% within the mode’s quantization. |
+| Pattern | The simulated dots overlay releases on cue 4 independently of the indexed wheel. |
 | Emitter | The model chooses a blue-dominant color for cell 3. Only that cell gets a stored level of 40%. Pure blue decodes to RGB [0, 0, 102] at unity master. |
 | Output | Studio reloads the serialized draft, renders cue 2, encodes a DMX frame and decodes it through its console receiver. Pan, tilt and zoom must be within 0.005° of their targets. |
 | Ownership | Executor 1 takes pan to 38° while the main cue retains tilt, zoom, gobo and the emitter look. Off returns pan to −15°. |

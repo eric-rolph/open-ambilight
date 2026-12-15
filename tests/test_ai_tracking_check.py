@@ -14,6 +14,8 @@ API = probe.model_routes.api
 MODEL = "local-model"
 DRAFT = {
     "aim": ["cue 2 fixture 1 pan -15 only", "cue 2 fixture 1 tilt 12 track", "cue 2 fixture 1 zoom 18 track"],
+    "optics": ["cue 2 fixture 1 indexedgobo 2@reverse33 track", "cue 2 fixture 1 blade4b 23% track",
+               "cue 2 fixture 1 moduleturn -25% track"],
     "pattern": ["cue 2 fixture 1 gobo dots track", "cue 4 fixture 1 gobo release"],
     "level": ["cue 2 fixture 2 cell 3 level 40% track"],
     "color": ["cue 2 fixture 2 cell 3 color #1428ad track"],
@@ -52,10 +54,10 @@ class TrackingProbeTests(unittest.TestCase):
     def test_schema_then_studio_then_wire(self, complete, discover):
         complete.side_effect = [{"commands": DRAFT[name]} for name in probe.BRIEFS]
         report = probe.check("lmstudio", MODEL)
-        self.assertEqual(complete.call_count, 5)
-        self.assertEqual(report["commands"], 8)
+        self.assertEqual(complete.call_count, 6)
+        self.assertEqual(report["commands"], 11)
         self.assertEqual(report["decoded"]["pixel"], [12, 24, 102])
-        self.assertEqual(report["rejected"], ["protected pan", "missing cell", "unmapped zoom"])
+        self.assertEqual(report["rejected"], ["protected pan", "missing cell", "unmapped zoom", "unmapped optics"])
         self.assertEqual(report["executor"], {"goPan": 38, "offPan": -15})
         self.assertAlmostEqual(report["decoded"]["pan"], -15, places=2)
         # A red response passes the syntax contract but fails the requested color.

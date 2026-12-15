@@ -24,9 +24,28 @@ class GoboSlotPlanTests(unittest.TestCase):
             with self.assertRaises(ai.ModelError):
                 ai.direct(data, complete=complete)
 
+    def test_motor_direction_and_end_are_bound_to_the_request(self):
+        for brief, command in [
+            ("Track fixture 1 blade 3 B to 37.5% from cue 2", "cue 2 fixture 1 blade3b 37.5% track"),
+            ("Cue 3 only, set fixture 1 module turn to -25%", "cue 3 fixture 1 moduleturn -25% only"),
+            ("Track fixture 1 indexed gobo slot 2 reverse at 30% from cue 2",
+             "cue 2 fixture 1 indexedgobo 2@reverse30 track"),
+            ("executor 1 step 2 fixture 1 blade1a release", "executor 1 step 2 fixture 1 blade1a release"),
+            ("cue 2 fixture 1 indexedgobo 2@index0 only", "cue 2 fixture 1 indexedgobo 2@index0 only"),
+        ]:
+            data = {"task": "plan", "context": "Studio", "brief": brief}
+            complete = Mock(return_value={"commands": [command]})
+            self.assertEqual(ai.direct(data, complete=complete), complete.return_value)
+            complete.return_value = {"commands": [command.replace("fixture 1", "fixture 2")]}
+            with self.assertRaises(ai.ModelError):
+                ai.direct(data, complete=complete)
+
     def test_raw_or_out_of_catalog_values_do_not_reach_the_model(self):
         complete = Mock()
-        for field in ["fixedgobo 14", "indexedgobo 8", "indexedgobo 3.3", "fixedgobo 01", "fixedgobo 0%"]:
+        for field in ["fixedgobo 14", "indexedgobo 8", "indexedgobo 3.3", "fixedgobo 01", "fixedgobo 0%",
+                      "blade1b -1%", "blade1b 101%", "blade5a 20%", "blade1a 30", "moduleturn -101%",
+                      "indexedgobo 0@forward20", "indexedgobo 3@reverse0", "indexedgobo 2@index101",
+                      "fixedgobo 1@reverse40"]:
             with self.assertRaises(ValueError):
                 ai.direct({"task": "plan", "context": "Studio", "brief": f"cue 2 fixture 1 {field} track"},
                           complete=complete)

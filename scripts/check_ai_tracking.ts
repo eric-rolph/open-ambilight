@@ -34,14 +34,14 @@ const cellPos = { ...pos, fixture: 1 };
 
 let stage = 'plan and save';
 function verify(commands: Record<string, string[]>) {
-  const { aim, pattern, level, color, playback } = commands;
-  const draft = buildPlan(show, pos, [...aim, ...pattern, ...level, ...color, ...playback].join('\n'));
+  const { aim, pattern, level, color, playback, optics } = commands;
+  const draft = buildPlan(show, pos, [...aim, ...optics, ...pattern, ...level, ...color, ...playback].join('\n'));
   const saved = validateShow(JSON.parse(JSON.stringify(draft.show)));
   const { cues } = saved;
   stage = 'cue tracking and restore';
   const read = (i: number) => trackingAt(cues, cues[i]);
   const spot = read(1)?.get(head.id);
-  assert.deepEqual(spot, { pan: -15, tilt: 12, zoom: 18, gobo: 'dots' });
+  assert.deepEqual(spot, { pan: -15, tilt: 12, zoom: 18, gobo: 'dots', indexedGobo: 'rivale-42:2@reverse33', blade4b: 0.23, moduleturn: -0.25 });
   assert.equal(instruction(cues[1], head.id, 'pan')?.owner, 'assistant');
   assert.equal(instruction(cues[2], head.id, 'pan')?.kind, 'restore');
   assert.equal(instruction(cues[2], head.id, 'pan')?.owner, 'operator');
@@ -74,6 +74,10 @@ function verify(commands: Record<string, string[]>) {
   for (const axis of ['pan', 'tilt', 'zoom'] as const) {
     assert.ok(Math.abs(pose[axis]! - spot![axis]!) < 0.005, axis + ' missed the 16-bit target');
   }
+  stage = 'physical wheel and blade readback';
+  assert.equal(pose.indexedGobo, 'rivale-42:2@reverse33');
+  assert.ok(Math.abs(pose.native!.blade4b! - 0.23) < 1/255);
+  assert.ok(Math.abs(pose.native!.moduleturn! + 0.25) < 1/127);
   const pixel = [...decoded.rgb.get(strip.id)!.slice(6, 9)];
   assert.deepEqual(pixel, [r, g, b].map((channel) => Math.round(channel * 102 / b)));
   // A preview pattern must never move the physical gobo wheel.
@@ -112,14 +116,15 @@ function verify(commands: Record<string, string[]>) {
   const fixedLens = fixture('moving_head', 'truss', 0.5, 0.5, 0.5, { id: head.id });
   const replacement = { ...show, fixtures: autoPatch([fixedLens, strip]) };
   assert.throws(() => buildPlan(replacement, pos, aim.join('\n')), /no zoom mapping/i);
+  for(const move of optics) assert.throws(() => buildPlan(replacement,pos,move), /slot|framing|mapping/i);
   assert.equal(instruction(show.cues[1], head.id, 'pan'), undefined);
   const { pan, tilt, zoom } = pose;
   return {
     commands: draft.steps.length,
     blue: shade,
-    decoded: { pan, tilt, zoom, pixel },
+    decoded: { pan, tilt, zoom, pixel, indexedGobo: pose.indexedGobo, blade4b:pose.native?.blade4b, moduleturn:pose.native?.moduleturn },
     executor: { goPan, offPan },
-    rejected: ['protected pan', 'missing cell', 'unmapped zoom'],
+    rejected: ['protected pan', 'missing cell', 'unmapped zoom', 'unmapped optics'],
   };
 }
 

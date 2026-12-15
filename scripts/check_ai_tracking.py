@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BRIEFS = {
     "aim": ("head", "Cue 2 only, set fixture 1 pan to -15 degrees; "
             "Track fixture 1 tilt to 12 degrees from cue 2; Track fixture 1 zoom to 18 degrees from cue 2"),
+    "optics": ("head", "Track fixture 1 indexed gobo slot 2 reverse at 33% from cue 2; "
+               "Track fixture 1 blade 4 B to 23% from cue 2; Track fixture 1 module turn to -25% from cue 2"),
     "pattern": ("head", "Track fixture 1 gobo dots from cue 2; Release fixture 1 gobo at cue 4"),
     "level": ("strip", "Track fixture 2 cell 3 at 40% from cue 2"),
     "color": ("strip", "Track fixture 2 cell 3 color blue from cue 2"),
