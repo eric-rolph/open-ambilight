@@ -82,6 +82,12 @@ The profile and wash modes use paired pan and tilt channels. Positions are cente
 
 Studio converts RGB to relative CMY on the two profiles and separates the shared white component on the wash. Extended modes encode fine CMY. The master intensity starts at eight bits and scales across the whole coarse and fine pair. The preview does not model spectral response, wheel artwork, filter transmission, physical obstructions or movement clearance. Generic visual gobos never drive physical wheels.
 
+## Fine aperture travel
+
+[Rivale V117 Extended, page 2](https://www.ayrton.eu/wp-content/uploads/2024/04/Rivale-Profile-DMX-chart_V117.pdf#page=2) uses slots 37–38. [Proteus Lucius Extended, page 5](https://assets.centryngroup.com/dl/files/ElationProteusLucius_DMXTraits.pdf#page=5) uses 39–40. Reapply the Extended factory mode to opt in on an older show. Check the new slot assignments and hold mask before qualifying the patch again.
+
+Use **Iris diameter** in the Beam inspector or automate it on a layer. The preset in Profiles supplies the starting position with zero fine trim. Full aperture sends `00 00` and minimum sends `BF FF` in hexadecimal. Both bytes hold through blackout. The 49,152 stationary positions map to normalized travel. Actual aperture in millimeters needs physical measurement. The output never interpolates through the adjacent pulse ranges, and the console preview flags those ranges as unresolved. Standard and saved coarse-only profiles retain discrete stops.
+
 ## Rogue R2X Wash control order
 
 **Check MS on the unit even if the channel count matches.** On a 54-channel fixture, a value for the first green emitter in the standard layout lands on the program selector in MS. Match the exact personality in Profiles. For a patch draft, use `mode rogue-r2x-wash-54-ms` or “Use Rogue R2X Wash 54CH MS”. Verify availability against the actual firmware. See [the manufacturer's Rev. 5 chart](https://chauvetprofessional.com/wp-content/uploads/2019/10/Rogue_R2X_Wash_DMX_Chart_Rev5.pdf).

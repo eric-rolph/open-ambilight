@@ -8,6 +8,8 @@ type Key = 'iris' | 'frost';
 export interface BeamMap {
   key: Key;
   slot: number;
+  /** Zero-based fine slot. A paired range is in native words, not bytes. */
+  fine?: number;
   /** Only indexed stops in this factory chart may be sent. */
   stops?: number[];
   range?: [number, number, number, number];
@@ -27,6 +29,14 @@ export function beamControls(mode: Personality) {
     if (ch.role !== 'optic' || !options?.[ch.name]) return;
     // The factory editor's numbered second frost is independent of the primary frost.
     if (ch.name !== 'Iris' && ch.name !== 'Frost 1' && ch.name !== 'Frost') return;
+    // Rivale V117 p. 2 and Lucius traits p. 5. The first pulse is
+    // 0xc000. Clamp interpolation to the last stationary word, 0xbfff.
+    const trim = mode.channels[slot + 1];
+    if (ch.name === 'Iris' && trim?.name === 'Iris fine' && trim.role === 'optic' &&
+        ((mode.catalog === 'rivale-65' && slot === 36) || (mode.catalog === 'lucius-68' && slot === 38))) {
+      maps.push({ key: 'iris', slot, fine: slot + 1, range: [0, 0xbfff, 1, 0] });
+      return;
+    }
     const stops = Object.keys(options[ch.name])
       .map(Number)
       .sort((a, b) => a - b);
@@ -40,6 +50,7 @@ export function beamControls(mode: Personality) {
 
 const unit = (n: number) => Math.max(0, Math.min(1, n));
 
+/** Returns a full native word when the map owns a fine channel. */
 export function beamByte(map: BeamMap, value: number) {
   if (map.stops) return map.stops[Math.round(unit(value) * (map.stops.length - 1))];
   const [lo, hi, from, to] = map.range!;
@@ -56,13 +67,17 @@ export function beamLevel(map: BeamMap, value: number) {
   return from + ((to - from) * (value - lo)) / (hi - lo);
 }
 
+export function beamDefault(mode: Personality, map: BeamMap) {
+  const coarse = mode.channels[map.slot].value;
+  if (coarse === undefined) return;
+  return beamLevel(map, map.fine === undefined ? coarse : coarse * 256);
+}
+
 /** A blend begins/ends at the actual chosen stationary stop when there is no cue value. */
 export function beamDefaults(mode: Personality, aim: Aim) {
   for (const map of beamControls(mode)) {
-    if (map.stops && aim[map.key] === undefined) {
-      const value = mode.channels[map.slot].value;
-      if (value) aim[map.key] = beamLevel(map, value);
-    }
+    if (aim[map.key] === undefined && mode.channels[map.slot].value)
+      aim[map.key] = beamDefault(mode, map);
   }
 }
 

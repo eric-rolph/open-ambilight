@@ -45,8 +45,14 @@ function mappedOptics(f: Fixture): Optic[] {
       start: 0, steps: fine >= 0 ? 65535 : 255, from: 0, to: 1, fallback: mode.catalog ? 0.5 : 0,
     });
   }
+  const irisFine = mode.channels.findIndex(c => c.name === 'Iris fine' && c.role === 'optic');
   for (const { key, slot, range, stops } of beamControls(mode)) {
-    if (stops) {
+    if (key === 'iris' && irisFine >= 0) {
+      // Independently verify the full stationary interval and byte order.
+      const steps = 192 * 256 - 1;
+      out.push({ key, coarse: base + slot, fine: base + irisFine, start: 0, steps, from: 1, to: 0,
+        fallback: 1 - (mode.channels[slot].value ?? 0) * 256 / steps });
+    } else if (stops) {
       const steps = stops.length - 1;
       const position = stops.indexOf(mode.channels[slot].value ?? 0);
       if (position < 0) throw Error('Unmapped stationary ' + key + ' on ' + f.name);

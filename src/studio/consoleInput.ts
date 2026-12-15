@@ -113,7 +113,12 @@ function customMode(
   }
   if (global.focus !== undefined) aim.focusDistance = unit(global.focus, global.focusFine);
   for (const map of beamControls(mode)) {
-    const level = beamLevel(map, read(map.slot));
+    const value = map.fine === undefined ? read(map.slot) : read(map.slot) * 256 + read(map.fine);
+    const level = beamLevel(map, value);
+    if (map.fine !== undefined && level === undefined) {
+      delete aim[map.key];
+      return 'Iris pulse outside stationary aperture control';
+    }
     if (level !== undefined) aim[map.key] = level;
   }
   // Read only complete assignments, even with a closed light shutter.

@@ -1,6 +1,6 @@
 import { frameName } from './framing';
 import { sampleChoreography } from './choreography';
-import { beamControls, beamLevel } from './beamControl';
+import { beamControls, beamDefault } from './beamControl';
 import type { Fixture, Layer } from './model';
 import { range, icon } from './ui';
 import './beamInspector.css';
@@ -80,11 +80,12 @@ export function beamInspector(fixtures: Fixture[], layer?: Layer) {
     const maps = f.personality ? beamControls(f.personality) : [];
     for (const key of ['iris', 'frost'] as const) {
       const map = maps.find((m) => m.key === key);
-      const stop = map?.stops ? beamLevel(map, f.personality!.channels[map.slot].value ?? 0) : undefined;
+      const stop = map && beamDefault(f.personality!, map);
       defaults[key].add((layer ? f[key] : undefined) ?? stop ?? fallback(key));
       if (!map) continue;
       counts[key]++;
-      if (map.stops) coverage[key].add(map.stops.length + ' stops');
+      if (map.fine !== undefined) coverage[key].add('16-bit travel');
+      else if (map.stops) coverage[key].add(map.stops.length + ' stops');
       else if (map.range) {
         const [, , a, b] = map.range;
         coverage[key].add(Math.round(Math.min(a, b) * 100) + '–' + Math.round(Math.max(a, b) * 100) + '%');

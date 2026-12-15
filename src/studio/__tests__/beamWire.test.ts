@@ -147,11 +147,45 @@ const profiles = [
   ['vl3600-54', 28, 44, 0],
 ] as const;
 describe('factory stationary iris and diffusion', () => {
+  it.each([['rivale-65', 37], ['lucius-68', 39]] as const)(
+    '%s resolves all stationary words and preserves saved coarse-only maps at slot %i',
+    (id, iris) => {
+      const mode = touringModes().find((p) => p.catalog === id)!;
+      const patch = buildPatch([light(mode)]);
+      expect(held(patch, iris)).toBe(true);
+      expect(held(patch, iris + 1)).toBe(true);
+      const map = beamControls(mode).find((m) => m.key === 'iris')!;
+      for (let word = 0; word <= 65535; word++) {
+        const level = beamLevel(map, word);
+        if (word < 49152 ? level === undefined || beamByte(map, level) !== word : level !== undefined)
+          throw Error('Invalid iris round trip at word ' + word);
+      }
+      const live = slots(encodeDmx(patch, rgb(), false, aim(.25)));
+      expect([...live.slice(iris - 1, iris + 1)]).toEqual([143, 255]);
+      for (const coarse of [192, 223, 224, 255]) {
+        live[iris - 1] = coarse;
+        const feedback = consoleFrame(patch, live);
+        expect(feedback.aim.iris).toBeUndefined();
+        expect(feedback.rgb).toEqual([0, 0, 0]);
+      }
+      const old = structuredClone(mode);
+      old.channels[iris] = { name: 'Iris fine', role: 'off' };
+      const legacy = buildPatch([light(old)]);
+      expect(legacy.layoutKey).not.toBe(patch.layoutKey);
+      expect(held(legacy, iris + 1)).toBe(false);
+      const oldSlots = slots(encodeDmx(legacy, rgb(), false, aim(.25)));
+      expect([...oldSlots.slice(iris - 1, iris + 1)]).toEqual([143, 0]);
+      expect(consoleFrame(legacy, oldSlots).aim.iris).toBe(.25);
+      mode.channels[iris].value = 255;
+      expect(() => validatePersonality(mode)).toThrow(/Factory assignment/);
+    },
+  );
   it.each(profiles)(
-    '%s outputs only documented stops and leaves the rest of the mode untouched',
+    '%s restricts iris and frost to their documented stationary ranges and leaves other slots untouched',
     (id, iris, frost, secondary) => {
       const mode = touringModes().find((p) => p.catalog === id)!;
       const aperture = secondary ? [191, 143, 96, 48, 0] : [200, 150, 100, 50, 0];
+      const fine = id === 'rivale-65' || id === 'lucius-68';
       const diffusion = secondary ? [0, 64, 128, 191, 255] : [0, 15, 23, 37];
       mode.channels[iris - 1].value = aperture[1];
       mode.channels[frost - 1].value = diffusion[2];
@@ -169,7 +203,7 @@ describe('factory stationary iris and diffusion', () => {
 
       const defaults: Aim = { pan: 0, tilt: 0 };
       beamDefaults(mode, defaults);
-      expect(defaults.iris).toBe(0.25);
+      expect(defaults.iris).toBeCloseTo(fine ? 1 - 143 * 256 / 49151 : .25, 12);
       expect(defaults.frost).toBeCloseTo(2 / (diffusion.length - 1));
       const override: Aim = { pan: 0, tilt: 0, iris: 1, frost: 0 };
       beamDefaults(mode, override);
@@ -178,7 +212,11 @@ describe('factory stationary iris and diffusion', () => {
       for (let n = 0; n <= 255; ++n) {
         const x = n / 255;
         const current = slots(encodeDmx(patch, rgb(), false, aim(x, x)));
-        expected[iris - 1] = aperture[Math.round(x * 4)];
+        if (fine) {
+          const word = Math.round((1 - x) * 49151);
+          expected[iris - 1] = word >> 8;
+          expected[iris] = word & 255;
+        } else expected[iris - 1] = aperture[Math.round(x * 4)];
         expected[frost - 1] = diffusion[Math.round(x * (diffusion.length - 1))];
         const mismatch = current.findIndex((v, i) => v !== expected[i]);
         expect(mismatch, `Unexpected channel at step ${n} of the ${id} fade`).toBe(-1);
@@ -187,12 +225,13 @@ describe('factory stationary iris and diffusion', () => {
           const read = consoleFrame(patch, current);
           expect(read.aim.iris).toBeCloseTo(fitted.iris!);
           expect(read.aim.frost).toBeCloseTo(fitted.frost!);
-          expect(read.aim.iris).toBeCloseTo(Math.round(x * 4) / 4);
+          expect(read.aim.iris).toBeCloseTo(fine ? x : Math.round(x * 4) / 4);
           expect(read.aim.frost).toBeCloseTo(Math.round(x * (diffusion.length - 1)) / (diffusion.length - 1));
         }
       }
       const dark = slots(encodeDmx(patch, rgb(), true, aim(0, 1)));
       expect(dark[iris - 1]).toBe(aperture[0]);
+      if (fine) expect(dark[iris]).toBe(255);
       expect(dark[frost - 1]).toBe(diffusion.at(-1));
       if (secondary) expect(dark[secondary - 1]).toBe(191);
       const unknown = base.slice();

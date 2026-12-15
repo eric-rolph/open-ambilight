@@ -161,6 +161,30 @@ it('flags a wrong focus byte even if it sits exactly at half-step tolerance', ()
   }
 });
 
+it.each([['rivale-65', 38], ['lucius-68', 40]] as const)(
+  'detects one-bit errors in the stationary iris on %s',
+  (id, fineSlot) => {
+    const s = show();
+    const mode = touringModes().find(p => p.catalog === id)!;
+    s.fixtures = [applyPersonality(fixture('moving_head', 'truss'), mode, true)];
+    for (const cue of s.cues) cue.layers[0].iris = .25;
+    const input = { plan: { show: s, audio: 'clock' as const, mode: 'timeline' as const, sensitivity: 1 } };
+    expect(rehearseRig(input)).toMatchObject({ irisSamples: 80, mismatches: [], darkErrors: 0 });
+    const real = transport.encodeDmx;
+    const encoder = vi.spyOn(transport, 'encodeDmx').mockImplementation((...args) => {
+      const frame = real(...args);
+      if (!args[2]) frame[10 + fineSlot - 1] ^= 1;
+      return frame;
+    });
+    try {
+      const result = rehearseRig(input);
+      expect(result.mismatches[0]?.optics[1]).toMatchObject({ key: 'iris', byteErrors: 80, levelErrors: 80 });
+    } finally {
+      encoder.mockRestore();
+    }
+  },
+);
+
 it('detects a one-bit fine focus error and an invalid iris byte in the emitted packet', () => {
   const real = transport.encodeDmx;
   const encoder = vi.spyOn(transport, 'encodeDmx').mockImplementation((...args) => {

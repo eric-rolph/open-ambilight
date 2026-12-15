@@ -120,10 +120,13 @@ const axes = () => [
 ];
 const intensity = () => [ch('Dimmer', 'dimmer'), ch('Dimmer fine', 'dimmerFine')];
 
-function profile(product: 'lucius' | 'rivale', extended: boolean, legacy = false, originalBlades = legacy): Personality {
+function profile(product: 'lucius' | 'rivale', extended: boolean, legacy = false, originalBlades = legacy, fineIris = !originalBlades): Personality {
   const indexed = (oldName: string) => legacy ? ch(oldName) : optic('Indexed gobo', 0, 'gobo');
   const insert = (name: string) => legacy ? ch(name) : optic(name);
   const fine = (name: string, role: ChannelRole = 'off') => (extended ? [ch(name + ' fine', role)] : []);
+  // Only current extended profiles own the low byte. Earlier patched modes
+  // explicitly reserve this slot, including the first native blade revision.
+  const irisTrim = extended && fineIris ? [optic('Iris fine')] : fine('Iris');
   const blades = ['1A', '1B', '2A', '2B', '3A', '3B', '4A', '4B'].flatMap((id) => [
     ch('Blade ' + id),
     ...fine('Blade ' + id),
@@ -172,7 +175,7 @@ function profile(product: 'lucius' | 'rivale', extended: boolean, legacy = false
         optic('Fixed gobo', 0, 'gobo'),
         ch('Animation wheel'),
         optic('Iris'),
-        ...fine('Iris'),
+        ...irisTrim,
         insert('Prism 1'),
         ch('Index 1'),
         ...fine('Index 1'),
@@ -219,7 +222,7 @@ function profile(product: 'lucius' | 'rivale', extended: boolean, legacy = false
       ...intensity(),
       ch('Dimmer mode'),
       optic('Iris'),
-      ...fine('Iris'),
+      ...irisTrim,
       optic('Frost 1'),
       optic('Frost 2'),
       ch('Animation wheel'),
@@ -342,6 +345,7 @@ function x4Bar(highResolution: boolean): Personality {
 const catalog = new Map<string, { template: Personality; chart: Chart }>();
 const previous = new Map<string, { template: Personality; chart: Chart }>();
 const noBlades = new Map<string, { template: Personality; chart: Chart }>();
+const coarseIris = new Map<string, { template: Personality; chart: Chart }>();
 function registerOld(template: Personality, chart: Chart) {
   noBlades.set(template.catalog!, {template, chart: {...chart,
     note: 'Legacy map · Reapply the current factory mode to enable native blade motors.'}});
@@ -351,6 +355,10 @@ for (const product of ['rivale', 'lucius'] as const) for (const extended of [fal
   const template = profile(product, extended, true);
   const chart = product === 'rivale' ? rivale : lucius;
   registerOld(profile(product, extended, false, true), chart);
+  if (extended) coarseIris.set(template.catalog!, {
+    template: profile(product, true, false, false, false),
+    chart: { ...chart, note: 'Legacy iris · Reapply the current factory mode to use fine aperture travel.' },
+  });
   const options = Object.fromEntries(Object.entries(chart.options!).filter(([name]) =>
     template.channels.some(ch => ch.name === name && ch.role !== 'off')));
   previous.set(template.catalog!, { template, chart: { ...chart, options,
@@ -361,6 +369,8 @@ function reference(mode: Personality) {
   const old = previous.get(mode.catalog);
   if (old && !mode.channels.some(c => c?.name === 'Indexed gobo')) return old;
   if (noBlades.has(mode.catalog) && !mode.channels.some(c => c?.role === 'nativeMotor')) return noBlades.get(mode.catalog);
+  if (coarseIris.has(mode.catalog) && mode.channels.some(c => c?.name === 'Iris fine' && c.role === 'off'))
+    return coarseIris.get(mode.catalog);
   return catalog.get(mode.catalog);
 }
 function register(template: Personality, chart: Chart) {

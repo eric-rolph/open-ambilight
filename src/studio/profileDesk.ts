@@ -1,6 +1,7 @@
 import { exportOflMode } from './oflExport';
 import { patchProfile } from './patchProfile';
 import { driveLabels } from './goboSlots';
+import { beamControls } from './beamControl';
 import { declarationBudget } from './fixtureFidelity';
 import { isFrameRole } from './gdtfFrame';
 import { type Fixture, groups, resolveMask, type Show } from './model';
@@ -133,6 +134,7 @@ function chartLinks(p: Personality) {
 }
 function factoryControls(p: Personality) {
   const drives = driveLabels(p);
+  const iris = beamControls(p).find(m => m.key === 'iris' && m.fine !== undefined);
   const chart = touringChart(p)!;
   const choices = p.channels
     .map((c, i) => {
@@ -144,12 +146,17 @@ function factoryControls(p: Personality) {
     .join('');
   const rows = p.channels
     .map((c, i) => {
+      if (iris && (iris.slot === i || iris.fine === i)) {
+        const label = iris.slot === i ? 'Coarse' : 'Fine';
+        return `<div class="slot"><span>${i+1}</span><small>${esc(c.name)}</small><small>16-bit · ${label}</small><small>Beam</small></div>`;
+      }
       const motion = drives.has(i) || c.role.startsWith('goboMotion') || c.role.startsWith('native');
       const value = motion ? 'Tracking' : chart.options?.[c.name] ? 'Above' : c.cell ? 'Cell ' + c.cell : (c.value ?? '—');
       return `<div class="slot"><span>${i + 1}</span><small>${esc(c.name)}</small><small>${esc(drives.get(i) ?? names[c.role])}</small><small>${esc(value)}</small></div>`;
     })
     .join('');
   return `${chartLinks(p)}${choices ? '<div class="trio">' + choices + '</div>' : ''}
+    ${iris ? '<p>Use Iris diameter in Beam for continuous 16-bit travel. The saved preset is the starting aperture. Pulse ranges stay disabled.</p>' : ''}
     ${p.channels.some(c => c.role === 'nativeMotor') ? '<p>Tracking → Blades controls eight native motor ends and module rotation. Projected cuts remain separate.</p>' : ''}
     <details><summary>Locked channel map · ${p.channels.length} channels · ${p.cells} cell${p.cells === 1 ? '' : 's'}</summary>
     <div class="slots">${rows}</div></details>`;

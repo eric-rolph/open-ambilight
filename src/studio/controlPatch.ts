@@ -80,6 +80,7 @@ function describe(row: PatchRow) {
   const controls = new Set<string>();
   const roles = new Set(custom.mode.channels.map(ch => ch.role));
   const optics = new Map(custom.optics.map(map => [map.slot, map]));
+  for (const map of custom.optics) if (map.fine !== undefined) optics.set(map.fine, map);
   let fixed = 0, held = 0, off = 0;
   if (roles.has('dimmer')) controls.add('Dimmer');
   const additive = ['red', 'green', 'blue', 'white'] as const;
@@ -116,7 +117,7 @@ function describe(row: PatchRow) {
     else if (role === 'nativeMotor') controls.add('Native A/B blades + module');
     else if (optic) {
       const label = optic.key === 'iris' ? 'Iris' : 'Frost';
-      controls.add(label + (optic.stops ? ' stops' : ''));
+      controls.add(label + (optic.fine !== undefined ? ' 16-bit' : optic.stops ? ' stops' : ''));
     } else if (role === 'shutterOpen') controls.add('Shutter gate');
     else if (isFrameRole(role)) controls.add('Framing');
   });
@@ -208,7 +209,7 @@ function customChannels(row: PatchRow) {
   });
   const start = row.spans[0];
   return mode.channels.map((ch, index) => {
-    const beam = optics.find(o => o.slot === index);
+    const beam = optics.find(o => o.slot === index || o.fine === index);
     const wheel = wheels?.get(index);
     const rotation = custom.drives?.get(index);
     const motor = ch.role.startsWith('native') && custom.native;
@@ -233,7 +234,11 @@ function customChannels(row: PatchRow) {
       ...(state === 'fixed' ? { byte, gate: role === 'shutterOpen' ? 'emitting' : 'live' } : {}),
       ...(state === 'held' ? { byte, label: chart?.[byte] } : {}),
       ...(state === 'off' ? { byte: 0 } : {}),
-      ...(beam ? { control: beam.key, stops: beam.stops, defaultByte: beam.stops ? byte : undefined } : {}),
+      ...(beam?.fine !== undefined ? {
+        control: beam.key, defaultByte: byte, bits: 16, range: beam.range,
+        ...(index === beam.fine ? { part: 'fine', coarseSlot: beam.slot + 1 } :
+          { part: 'coarse', fineSlot: beam.fine + 1 }),
+      } : beam ? { control: beam.key, stops: beam.stops, defaultByte: beam.stops ? byte : undefined } : {}),
       ...(wheel ? {
         control: wheel.key, defaultByte: byte,
         positions: [...wheel.positions].map(([token, position]) => ({

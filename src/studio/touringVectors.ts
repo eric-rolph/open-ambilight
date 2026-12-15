@@ -61,9 +61,9 @@ const vectors: Record<string, Vector> = {
   },
   'rivale-65': {
     width: 65,
-    aim: rivale,
+    aim: { ...rivale, iris: 0.25 },
     rgb,
-    held: { 1: axes, 11: lens, 13: focus, 47: focus, 61: [191, 255, 64, 0] },
+    held: { 1: axes, 11: lens, 13: focus, 37: [143, 255], 47: focus, 61: [191, 255, 64, 0] },
     light: { 8: 15, 9: level, 21: [85, 85, 170, 170] },
   },
   'lucius-43': {
@@ -75,9 +75,9 @@ const vectors: Record<string, Vector> = {
   },
   'lucius-68': {
     width: 68,
-    aim: lucius,
+    aim: { ...lucius, iris: 0.125 },
     rgb,
-    held: { 1: axes, 29: focus, 31: lens, 47: focus, 61: [191, 255, 63, 128] },
+    held: { 1: axes, 29: focus, 31: lens, 39: [167, 255], 47: focus, 61: [191, 255, 63, 128] },
     light: { 7: [85, 85, 170, 170], 35: 50, 36: level },
   },
   'vl3600-49': { width: 49, aim: vl, rgb, held: vlHolds, light: vlLight },

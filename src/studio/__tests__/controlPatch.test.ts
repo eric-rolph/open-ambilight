@@ -9,6 +9,13 @@ import { touringModes } from '../touring';
 const spot = () => fixture('spot', 'truss');
 
 describe('Channel audit export', () => {
+  it('reports paired extended iris slots as mapped and held on loss', () => {
+    const show = createShow('blank');
+    show.fixtures = [applyPersonality(spot(), touringModes().find(p => p.catalog === 'rivale-65')!)];
+    const slots = JSON.parse(channelReport(show)).fixtures[0].channels;
+    expect(slots[36]).toMatchObject({ state: 'mapped', control: 'iris', bits: 16, fineSlot: 38, holdOnLoss: true });
+    expect(slots[37]).toMatchObject({ state: 'mapped', control: 'iris', bits: 16, coarseSlot: 37, holdOnLoss: true });
+  });
   it('follows indivisible RGB pixels across universes and distinguishes generic head, RGBW and dimmer roles', () => {
     const show = createShow('blank');
     show.fixtures = autoPatch([

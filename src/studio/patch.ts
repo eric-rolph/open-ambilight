@@ -518,8 +518,16 @@ function writeCustom(
   if (custom.native) writeNative(frame, offset, custom.native, aim.native);
   for (const map of custom.optics) {
     const value = aim[map.key];
-    if (value !== undefined || map.range)
+    // A factory coarse preset plus zero trim has already been written.
+    if (map.fine !== undefined) {
+      if (value !== undefined) {
+        const word = beamByte(map, value);
+        frame[offset + map.slot] = word >> 8;
+        frame[offset + map.fine] = word & 255;
+      }
+    } else if (value !== undefined || map.range) {
       frame[offset + map.slot] = beamByte(map, value ?? (map.key === 'iris' ? 1 : 0));
+    }
   }
 }
 
