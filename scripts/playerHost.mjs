@@ -264,6 +264,7 @@ export class PlayerHost {
       releasePending: !!this.releasing,
       reload: this.reload && this.closed,
       fault: this.fault,
+      ...(this.initialFault ? { initialFault: this.initialFault } : {}),
       log: this.log,
     };
   }
@@ -683,7 +684,11 @@ export class PlayerHost {
         this.note('Bridge released');
       },
       (e) => {
+        // A failed release must stay prominent, even if it is a secondary
+        // failure after the authority has already stopped accepting frames.
+        this.initialFault = this.fault;
         this.fault = 'Blackout unconfirmed. ' + message(e);
+        if (this.initialFault) this.fault += ' Initial fault: ' + this.initialFault;
         this.note(this.fault);
       },
     );

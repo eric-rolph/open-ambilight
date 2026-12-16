@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import socket
 import subprocess
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, TemporaryFile
 from zipfile import ZipFile
 from functools import partial
 from hashlib import sha256
@@ -39,11 +39,26 @@ def health_sample(api, role, samples):
     row.update(locked=external.get("locked"), labelAgeMs=external.get("ageMs"))
     samples[role] = row
     if state.get("fault") or state["renderers"] != 2:
+        if state.get("initialFault"):
+            row["initialFault"] = state["initialFault"]
         # Retain renderer drop notices even when a subsequent bridge shutdown
         # becomes the top-level fault. No auth headers or local file paths.
         row["rendererEvents"] = [s for s in state.get("log", []) if "Renderer " in s]
         raise AssertionError(f"Player fault before handover ({role}): {row}")
     return state
+
+
+def record_authority_stop(log, readiness):
+    # The player may see only an HTTP 409. Keep the authority's first stop
+    # reason separately. Do not include the command line, tickets or paths.
+    log.seek(0)
+    for line in log:
+        text = line.decode("utf-8", errors="replace").strip()
+        print(text, flush=True)
+        if text.startswith("Pair stopped · "):
+            reason = text.removeprefix("Pair stopped · ")
+            if reason != "Authority shut down.":
+                readiness.setdefault("authorityStop", reason[:300])
 
 
 class SplitClock:
@@ -245,7 +260,8 @@ def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=Non
             return secure_request(identity, port, path, data, headers or {}, role)
         return request(port, path, data, headers)
 
-    with closing(PulseCapture(plan, report["universes"])) as desk, simulated_bridge(desk) as (_, bridge_port):
+    with (closing(PulseCapture(plan, report["universes"])) as desk,
+          simulated_bridge(desk) as (_, bridge_port), TemporaryFile() as authority_log):
         measurements = []
         def verdict():
             return {**desk.verdict(failure, len(report['fixtures']), measurements),
@@ -253,7 +269,7 @@ def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=Non
 
         process = subprocess.Popen([*base, "--port", str(port), "--tickets", str(tickets),
                                     "--review", review, "--bridge", f"http://127.0.0.1:{bridge_port}"],
-                                   cwd=ROOT, env={**os.environ, "NODE_USE_ENV_PROXY": "0"})
+                                   cwd=ROOT, env={**os.environ, "NODE_USE_ENV_PROXY": "0"}, stdout=authority_log)
         try:
             wait_for(lambda: (tickets / "backup.json").exists(), "tickets")
             with (
@@ -496,6 +512,7 @@ def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=Non
         finally:
             process.terminate()
             process.wait(timeout=5)
+            record_authority_stop(authority_log, readiness)
 
 
 if __name__ == "__main__":

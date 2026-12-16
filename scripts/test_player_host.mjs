@@ -70,6 +70,27 @@ function rig(t) {
   return { h, workers, writes, respond };
 }
 
+test('paired release failure keeps the blackout warning and the original fault', async (t) => {
+  const { h, writes } = rig(t);
+  h.info.pair = 'primary';
+  h.bridge.active = false;
+  h.bridge.close = async () => {
+    h.bridge.token = undefined;
+    throw Error('Paired authority refused stop (409).');
+  };
+  const cause = 'Bridge failure. Paired authority refused frame (409).';
+  await h.stop(cause);
+  const status = h.status();
+  assert.equal(status.initialFault, cause);
+  assert.match(status.fault, /^Blackout unconfirmed\. Paired authority refused stop \(409\)\./);
+  assert.ok(status.fault.endsWith(cause));
+  assert.equal(status.state, 'stopped');
+  assert.equal(status.outputActive, false);
+  assert.equal(status.blackout, true);
+  assert.deepEqual(writes, []);
+  assert.ok(status.log.at(-1).includes(status.fault));
+});
+
 test('paired render may skip a superseded label without publishing or refreshing the lease', (t) => {
   const {h,respond,writes}=rig(t);
   h.info.pair='backup';
