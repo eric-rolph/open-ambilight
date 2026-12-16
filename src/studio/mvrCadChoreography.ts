@@ -46,7 +46,7 @@ export function reconcileChoreography(show: Show, fixtures: Fixture[], changes: 
   const rotated = new Set<string>();
   const affected = new Set<string>();
   for (const edit of changes) {
-    if (!edit.selected || edit.field === 'name') continue;
+    if (!edit.selected || edit.field === 'name' || edit.field === 'plotFocus') continue;
     const id = show.fixtures[edit.row].id;
     if (edit.field === 'xyz') mounts.set(id, edit.row);
     if (edit.field === 'axes') rotated.add(id);

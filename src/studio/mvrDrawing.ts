@@ -219,12 +219,54 @@ export function drawMvr(
     }
   }
   if (prior) {
+    // FocusPoint uses survey coordinates in mm, Z up. A dashed sightline
+    // marks the plot annotation only, independent of a moving head's cue aim.
+    const target = (f: Fixture) => {
+      const m = f.mvr?.sourceId === f.id ? f.mvr.focusPoint?.world : undefined;
+      return (
+        m &&
+        project(view, w / 2 + m[9] / 1000, (m[11] - (venue.mvrFloorMm ?? 0)) / 1000, d / 2 + m[10] / 1000)
+      );
+    };
+    const mark = (p: Point3, color: string) => {
+      ctx.beginPath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5;
+      const x = sx(p),
+        y = sy(p);
+      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.moveTo(x - 8, y);
+      ctx.lineTo(x + 8, y);
+      ctx.moveTo(x, y - 8);
+      ctx.lineTo(x, y + 8);
+      ctx.stroke();
+    };
+    for (let i = 0; i < fixtures.length; i++) {
+      const f = fixtures[i];
+      if (changed && !changed.has(f.id)) continue;
+      const old = target(prior[i]),
+        next = target(f);
+      if (!old && !next) continue;
+      if (old) mark(old, '#aaa5ed');
+      if (next) {
+        ctx.beginPath();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#ffcf86b5';
+        ctx.setLineDash([3, 4]);
+        line(centers[i], next);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        mark(next, '#ffcf86');
+      }
+    }
     ctx.strokeStyle = '#ffc784';
     ctx.lineWidth = 1.75;
     ctx.beginPath();
     fixtures.forEach((f, i) => {
       const before = prior[i];
-      if (f === before) return;
+      // Prepared scores are cloned in a worker, so reference identity alone
+      // would draw an orange change marker over every light in the rig.
+      if (changed ? !changed.has(f.id) : f === before) return;
       const p = centers[i];
       line(project(view, before.x * w, (1 - before.y) * h, before.depth * d), p);
       ctx.moveTo(sx(p) + radius + 3, sy(p));

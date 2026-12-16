@@ -148,6 +148,7 @@ export function productionPanel(
   // Remember operator decisions across fresh drafts by persistent cue ID.
   // A locked or unchanged cue can disappear from the changed set temporarily.
   const originalLooks = new Set<string>();
+  const required = new Map<string, string>();
   const labels = new Map<string, string>();
   let review: ProductionReview | undefined, proposed: Show | undefined, cad: Show | undefined;
   let request: AbortController | undefined,
@@ -193,9 +194,13 @@ export function productionPanel(
       new Option(alternatives.length ? 'Choose a compatible mode' : 'No matching factory mode', ''),
       ...alternatives.map((a) => new Option(a.label, a.key)),
     );
-    mode.disabled = !alternatives.length;
+    mode.disabled = required.has(f?.id) || !alternatives.length;
     add.disabled = true;
-    add.textContent = choices.has(f?.id) ? 'Change replacement' : 'Add replacement';
+    add.textContent = required.has(f?.id)
+      ? 'From drawing'
+      : choices.has(f?.id)
+        ? 'Change replacement'
+        : 'Add replacement';
   }
   function renderPicks() {
     const items: HTMLElement[] = [];
@@ -216,7 +221,11 @@ export function productionPanel(
         changed();
         unit.focus();
       };
-      li.append(remove);
+      if (required.has(f.id)) {
+        const source = document.createElement('small');
+        source.textContent = 'From drawing';
+        li.append(source);
+      } else li.append(remove);
       items.push(li);
     }
     picks.replaceChildren(...items);
@@ -236,7 +245,7 @@ export function productionPanel(
     add.disabled = !mode.value || choices.get(unit.value) === mode.value;
   };
   add.onclick = () => {
-    if (!unit.value || !mode.value) return;
+    if (!unit.value || !mode.value || required.has(unit.value)) return;
     choices.set(unit.value, mode.value);
     labels.set(unit.value, mode.selectedOptions[0].text);
     renderPicks();
@@ -244,8 +253,11 @@ export function productionPanel(
   };
   score.onchange = changed;
   button('clear').onclick = () => {
-    choices.clear();
-    labels.clear();
+    for (const id of choices.keys())
+      if (!required.has(id)) {
+        choices.delete(id);
+        labels.delete(id);
+      }
     originalLooks.clear();
     score.value = '';
     renderPicks();
@@ -451,6 +463,32 @@ export function productionPanel(
   };
   return {
     invalidate: clear,
+    resetPairs() {
+      clear();
+      choices.clear();
+      labels.clear();
+      required.clear();
+      renderPicks();
+    },
+    requireModes(modes: ReadonlyMap<string, string>) {
+      if (modes.size === required.size && [...modes].every(([id, key]) => required.get(id) === key)) return;
+      clear();
+      for (const id of required.keys()) {
+        choices.delete(id);
+        labels.delete(id);
+      }
+      required.clear();
+      for (const [id, key] of modes) {
+        const fixture = original.fixtures.find((f) => f.id === id)!;
+        const candidate = cadAlternatives(fixture, true).find((c) => c.key === key);
+        if (!candidate) throw Error('Verify the new mode in Patch before using this drawing.');
+        required.set(id, key);
+        choices.set(id, key);
+        labels.set(id, candidate.label);
+      }
+      renderPicks();
+      if (required.size) root.open = true;
+    },
     selected,
     get review() {
       return review;

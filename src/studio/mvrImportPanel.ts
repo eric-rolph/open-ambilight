@@ -1,5 +1,7 @@
 import { dialog, download, esc, icon, open } from './ui';
-import { cadFields, defaultCad, type CadField, type CadChange, type CadChoice } from './mvrCad';
+import { CadPatchError, cadFields, defaultCad, originalRows, type CadField, type CadChange, type CadChoice } from './mvrCad';
+import { pairingAvailable, type PairingDecisions } from './cadPairing';
+import { pairingPanel } from './cadPairingPanel';
 import { productionControls, productionPanel, scoreChoice, productionRows } from './cadProductionPanel';
 import type { SongMap } from './songScan';
 import type { CadCue } from './mvrCadChoreography';
@@ -49,7 +51,7 @@ function positionRows(before: Show, next: Show) {
 export function openMvrImport(
   file: File,
   show: Show,
-  apply: (next: Show, mode: MvrMode, bind?: () => void, replacement?: boolean) => void,
+  apply: (next: Show, mode: MvrMode, bind?: () => void, replacement?: boolean, detach?: boolean) => void,
   linkOnly: (bind: () => void, count: number) => void,
   music: TraceMusic,
   song: () => SongMap | undefined,
@@ -85,12 +87,14 @@ export function openMvrImport(
       groups = Array.from(sceneGroups(study)),
       hasSet = groups.length > 0;
     const selected = new Set(groups.map(([key]) => key));
-    const cad = { ...defaultCad, excluded: new Set<number>(), decisions: new Map<string, CadChoice>() };
+    const partial = pairingAvailable(show, study);
+    const pairing: PairingDecisions | undefined = partial ? {picks:new Map(), retain:false} : undefined;
+    const cad = { ...defaultCad, pairing, excluded: new Set<number>(), decisions: new Map<string, CadChoice>() };
     let baseReading = false,
       baseError = '';
     let cadPage = 0;
-    const canMerge = rig?.cadMatch || rig?.cadBase;
-    let mode: MvrMode = canMerge ? 'cad' : rig ? (hasSet ? 'both' : 'rig') : 'set';
+    const canMerge = rig?.cadMatch || rig?.cadBase || !!partial;
+    let mode: MvrMode = canMerge && (!partial || partial.related) ? 'cad' : rig ? (hasSet ? 'both' : 'rig') : 'set';
     let camera: 'iso' | 'plan' | 'front' = 'iso';
     const geometryFile = hasSet && study.geometryOnly;
     const models = study.equipment?.profiles ?? [];
@@ -141,10 +145,11 @@ export function openMvrImport(
          <button type="button" id="mi-pick-base" class="box">Compare original MVR…</button>
          <button type="button" id="mi-clear-base" hidden>Remove original</button>
        </span></div>
-       <p id="mi-ancestor">Every fixture UUID, mode and embedded profile matches. Choose the original export to protect local changes made since delivery.</p>
+       <p id="mi-ancestor">${partial ? 'The incoming rig differs. Choose the original exported MVR to verify the common patch before matching fixtures.' : 'Every fixture UUID, mode and embedded profile matches. Choose the original export to protect local changes made since delivery.'}</p>
        <div>${(Object.keys(cadFields) as CadField[]).map((k) => `<label><input type="checkbox" data-cad="${k}" ${cad[k] ? 'checked' : ''}>${cadFields[k]} <b id="mi-count-${k}"></b></label>`).join('')}</div>
        <div class="mi-title"><label id="mi-focus"><input id="mi-reaim" type="checkbox"> Preserve deck hits of unlocked cue focuses on moved heads</label><button type="button" id="mi-find" class="box" hidden>Find unresolved edit</button></div>
     </div>
+    <div id="mi-pairing" hidden></div>
     <div id="mi-layout" ${blocked ? 'hidden' : ''}>
       <div id="mi-drawing">
         <canvas id="mi-plot" aria-label="Preview of resulting plot"></canvas>
@@ -268,6 +273,13 @@ export function openMvrImport(
       cue.focus({ preventScroll: true });
       audition.scrollIntoView({ block: 'nearest' });
     });
+    const pairs = pairing && pairingPanel(el('pairing'), show, study, pairing, file.name, cad.excluded, () => {
+      cadPage = 0;
+      cad.decisions.clear();
+      cad.excluded.clear();
+      production.resetPairs();
+      refresh();
+    });
     function compareCue() {
       if (audition.hidden || !audition.open || !draft?.update?.differences) return preview.close();
       const row = rows[cue.selectedIndex];
@@ -276,7 +288,7 @@ export function openMvrImport(
       const next = production.rehearsal ?? draft.next;
       const changed = new Set(
         draft.update.differences
-          .filter((d) => d.selected && d.field !== 'name')
+          .filter((d) => d.selected && d.field !== 'name' && d.field !== 'plotFocus')
           .map((d) => show.fixtures[d.row].id),
       );
       for (const id of production.review?.modes ?? []) changed.add(id);
@@ -310,6 +322,11 @@ export function openMvrImport(
           draft.next.fixtures,
           camera,
           draft.update ? show.fixtures : undefined,
+          undefined,
+          draft.update?.differences ? new Set([
+            ...draft.update.differences.filter(d => d.selected).map(d => show.fixtures[d.row].id),
+            ...(production.review?.modes ?? []),
+          ]) : undefined,
         );
       else canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
       compareCue();
@@ -352,7 +369,11 @@ export function openMvrImport(
             }${resolve}</div>`;
           })
           .join('');
-        return `<div class="mi-unit"><label><input type="checkbox" data-row="${row}" ${selected ? 'checked' : ''}><span>#${row + 1} · ${esc(edits[0].fixture)}</span></label>${changes}</div>`;
+        const path = edits[0].path?.join(' / ');
+        const oldPath = edits[0].basePath?.join(' / ');
+        const ancestry = path && (path !== oldPath || edits[0].path!.length > 1)
+          ? '<small class="mi-path">' + (oldPath && oldPath !== path ? esc(oldPath) + ' → ' : '') + esc(path) + ' · world coordinates</small>' : '';
+        return `<div class="mi-unit"><label><input type="checkbox" data-row="${row}" ${selected ? 'checked' : ''}><span>#${row + 1} · ${esc(edits[0].fixture)}</span></label>${ancestry}${changes}</div>`;
       };
       list.innerHTML = entries.length
         ? `<div class="mi-title"><b>${entries.length - cad.excluded.size} of ${entries.length} selected</b><button type="button" id="mi-toggle">${cad.excluded.size ? 'Select all' : 'Clear all'}</button></div>
@@ -403,12 +424,29 @@ export function openMvrImport(
         };
       }
     }
+    function showEdits(all: CadChange[]) {
+      for (const field of Object.keys(cadFields) as CadField[]) {
+        const n = all.filter((d) => d.field === field).length;
+        el('count-' + field).textContent = String(n);
+        host.querySelector<HTMLInputElement>('[data-cad="' + field + '"]')!.disabled = !n;
+      }
+      listEdits(all);
+    }
     function refresh(preserve = false) {
       if (!preserve) production.invalidate();
       rows = [];
       if (mode !== 'cad') production.update(false);
+      if (mode === 'cad' && pairing) {
+        for (const field of Object.keys(cadFields) as CadField[]) {
+          el('count-' + field).textContent = '';
+          host.querySelector<HTMLInputElement>('[data-cad="' + field + '"]')!.disabled = true;
+        }
+      }
       const geometry = mode === 'both' || mode === 'set';
       el('cad').hidden = mode !== 'cad';
+      el('pairing').hidden = mode !== 'cad' || !pairing;
+      el('layout').hidden = false;
+      if (matchedCount) el('connect').hidden = !!pairing && mode === 'cad';
       audition.hidden = true;
       button('find').hidden = true;
       if (models.length) el('detail').hidden = !ready || (mode !== 'both' && mode !== 'rig');
@@ -425,24 +463,23 @@ export function openMvrImport(
         b.setAttribute('aria-pressed', String(b.dataset.mi === mode));
       button('all').textContent = selected.size === groups.length ? 'Clear all' : 'Select all';
       try {
+        if (mode === 'cad' && baseReading) throw Error('Checking the original drawing…');
+        if (mode === 'cad' && baseError) throw Error(baseError);
         draft = mvrDraft(show, study, mode, selected, append.checked, cad);
         const { update, added, original, drawn, next } = draft;
         const summary: string[] = [];
         if (update?.differences) {
           const all = update.differences;
-          for (const field of Object.keys(cadFields) as CadField[]) {
-            const n = all.filter((d) => d.field === field).length;
-            el('count-' + field).textContent = String(n);
-            host.querySelector<HTMLInputElement>('[data-cad="' + field + '"]')!.disabled = !n;
-          }
+          showEdits(all);
           const included = (d: CadChange) => d.selected;
           const excluded = all.filter((d) => !included(d) && !d.unresolved).length;
           summary.push(
-            `${update.matched} verified fixtures · ${update.changed} to update · ${excluded} edits excluded`,
+            `${update.matched} ${pairing ? 'paired' : 'verified'} fixtures · ${update.changed} to update · ${excluded} edits excluded`,
           );
-          listEdits(all);
           const { impact } = update;
-          const resolved = !baseReading && !baseError && !update.unresolved;
+          const resolved = !baseReading && !baseError && !update.unresolved && !update.focusConflict;
+          if (update.requiredModes.size) summary.push(update.requiredModes.size === 1 ? '1 mode change from CAD' : update.requiredModes.size + ' mode changes from CAD');
+          production.requireModes(update.requiredModes);
           production.update(true, resolved ? draft.next : undefined);
           if (resolved && production.proposed) {
             draft.next = production.proposed;
@@ -503,9 +540,19 @@ export function openMvrImport(
                 ?.focus();
             };
           }
+          if (update.focusConflict) {
+            summary.push(update.focusConflict);
+            el('summary').className = 'mi-alert';
+          }
           el('limit').textContent = all.some((d) => d.field === 'patch' && included(d))
             ? 'Repatched fixtures will be disabled. Verify the revised patch before enabling them.'
             : 'Recheck attachment points and focus after changing placement. Mount axes are preserved in MVR. Detailed fixture models follow the mount axes.';
+          if (all.some(d => d.field === 'plotFocus'))
+            el('limit').textContent += ' Plot targets use violet for the original and gold for the revision. Cue focus and lighting roles stay separate.';
+          if (pairing && cad.excluded.size)
+            el('limit').textContent += ' Excluded rows keep their Studio mode and drawing fields.';
+          if (pairing || all.some(d => d.selected && d.field === 'plotFocus'))
+            el('limit').textContent += ' Export a new MVR after approval. The returned archive stays separate.';
         } else if (update) {
           summary.push(
             `${update.matched} UUIDs matched · ${update.changed} position${update.changed === 1 ? '' : 's'} changed · ${update.unmatched} local only · ${update.ignored} source only`,
@@ -562,26 +609,23 @@ export function openMvrImport(
         }
         if (study.floor < 0) summary.push('Source deck offset ' + -study.floor + ' mm');
         el('summary').textContent = summary.join('  /  ');
-        if (mode === 'cad' && baseError) throw Error(baseError);
         target.disabled = !!update && (
           (!update.changed && !production.hasChanges) ||
-          !!(update.differences && update.unresolved) ||
+          !!(update.differences && (update.unresolved || update.focusConflict)) ||
           (mode === 'cad' && (baseReading || production.pending))
         );
       } catch (error) {
         production.update(mode === 'cad');
         if (mode === 'cad' && canMerge) {
-          // A partial address swap can overlap another fixture. Keep the full
-          // selector available to finish the swap or deselect the patch.
-          try {
-            const plan = mvrDraft(show, study, mode, selected, false, { ...cad, patch: false });
-            if (plan.update?.differences) listEdits(plan.update.differences);
-          } catch {
+          if (error instanceof CadPatchError) {
+            showEdits(error.differences);
+          } else {
+            el('layout').hidden = true;
             el('fixtures').replaceChildren();
           }
         }
         el('summary').textContent = errorText(error);
-        el('summary').className = 'mi-alert';
+        el('summary').className = baseReading ? '' : 'mi-alert';
       }
       draw();
     }
@@ -595,7 +639,8 @@ export function openMvrImport(
       cad.decisions.clear();
       el('ancestor').textContent = initial;
       button('clear-base').hidden = true;
-      refresh();
+      if (pairs) pairs.clear();
+      else refresh();
     };
     picker.onchange = async () => {
       const original = picker.files?.[0];
@@ -609,10 +654,12 @@ export function openMvrImport(
       button('pick-base').disabled = true;
       button('clear-base').hidden = true;
       el('ancestor').textContent = 'Checking the original rig…';
-      refresh();
+      if (pairs) pairs.clear();
+      else refresh();
       try {
         const base = await readMvrFile(original, show.venue, controller.signal, show.fixtures);
         if (controller.signal.aborted || !host.isConnected) return;
+        originalRows(show, base);
         cad.base = base;
         el('ancestor').textContent =
           'Original · ' + original.name + ' — Studio-only edits stay local. Resolve conflicting edits below.';
@@ -620,7 +667,8 @@ export function openMvrImport(
         baseError = errorText(error);
         if (!controller.signal.aborted && host.isConnected)
           el('ancestor').textContent =
-            'Could not read the original. Retry or remove it for a two-way comparison.';
+            'Original rejected · ' + original.name + '. ' + (pairing ? 'Choose the delivered MVR to continue.' :
+            'Retry or remove it for a two-way comparison.');
       } finally {
         if (!controller.signal.aborted && host.isConnected) {
           baseReading = false;
@@ -684,7 +732,8 @@ export function openMvrImport(
                 );
               }
             : undefined,
-          !!production.review?.modes.size,
+          mode === 'cad' && !!production.review?.modes.size,
+          mode === 'cad' && (!!pairing || !!draft.update?.differences?.some(d => d.selected && d.field === 'plotFocus')),
         );
         dialog.close();
       } catch (error) {

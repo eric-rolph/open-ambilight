@@ -6,6 +6,10 @@ import { buildPatch } from './patch';
 import { positionUpdate } from './mvrPositions';
 import { validateShow, type Show, type Fixture } from './model';
 import type { MvrStudy } from './mvrScene';
+import { pairedRows, type PairingDecisions } from './cadPairing';
+import { adoptPlotFocus, plotFocusConflict, plotFocusEqual, plotFocusLabel } from './cadPlotFocus';
+import { cadCandidate } from './cadReplacements';
+import { factory } from './patchCommands';
 import { reconcileChoreography } from './mvrCadChoreography';
 
 export type CadRig = Pick<Show, 'fixtures' | 'venue'>;
@@ -78,16 +82,19 @@ export const cadFields = {
   axes: 'Orientation',
   name: 'Name',
   patch: 'DMX address',
+  plotFocus: 'Plot focus',
 } as const;
 export type CadField = keyof typeof cadFields;
 export type CadChoice = 'studio' | 'returned';
-export type CadOptions = Record<CadField, boolean> & {
+export type CadOptions = Record<Exclude<CadField, 'plotFocus'>, boolean> & {
+  plotFocus?: boolean;
   excluded?: ReadonlySet<number>;
   base?: MvrStudy;
   decisions?: ReadonlyMap<string, CadChoice>;
   reaim?: boolean;
+  pairing?: PairingDecisions;
 };
-export const defaultCad: CadOptions = { xyz: true, axes: true, name: false, patch: false };
+export const defaultCad: CadOptions = { xyz: true, axes: true, name: false, patch: false, plotFocus: false };
 export type CadChange = {
   row: number;
   fixture: string;
@@ -95,11 +102,24 @@ export type CadChange = {
   before: string;
   after: string;
   summary?: string;
+  path?: string[];
+  basePath?: string[];
   base?: string;
   branch?: CadChoice | 'conflict';
   selected: boolean;
   unresolved: boolean;
 };
+// Preserve the field list for a rejected combination. The UI must still be
+// able to select a returned address when the new mode cannot fit at the old one.
+export class CadPatchError extends Error {
+  constructor(
+    message: string,
+    readonly differences: CadChange[],
+  ) {
+    super(message);
+  }
+}
+
 type Revision = NonNullable<MvrStudy['rig']>;
 const address = (f: Fixture) => f.dmxUniverse + '.' + f.dmxChannel;
 const sourceId = (f: Fixture) => stableUuid(f.id).toLowerCase();
@@ -113,7 +133,7 @@ function publicRows(rig: Revision) {
     : rig.fixtures;
 }
 
-function originalRows(show: Show, data: MvrStudy) {
+export function originalRows(show: Show, data: MvrStudy) {
   const { rig } = data;
   if (
     !rig ||
@@ -124,11 +144,14 @@ function originalRows(show: Show, data: MvrStudy) {
     throw Error('Choose the original exported MVR with matching fixture UUIDs, profiles and deck origin.');
   const fixtures = publicRows(rig);
   const aligned = positionUpdate(show, { fixtures, venue: rig.venue }, true);
-  if (aligned.ignored || aligned.unmatched) throw Error('The original fixture identities do not match.');
-  const rows = new Map(fixtures.map((f) => [f.id.toLowerCase(), f]));
+  if (aligned.ignored || aligned.unmatched || aligned.matched !== show.fixtures.length)
+    throw Error('The original fixture identities do not match.');
+  const rows = new Map(
+    fixtures.map((f, index) => [f.id.toLowerCase(), { row: f, path: rig.cadPaths?.[index] }]),
+  );
   return show.fixtures.map((f, i) => ({
     position: aligned.show.fixtures[i],
-    row: rows.get(sourceId(f))!,
+    ...rows.get(sourceId(f))!,
   }));
 }
 
@@ -136,22 +159,30 @@ function originalRows(show: Show, data: MvrStudy) {
  * names and addresses. A readdressed unit must be re-enabled by the operator. */
 export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions = defaultCad) {
   const rig: Revision | undefined = data.rig;
+  const strict = rig?.cadMatch || rig?.cadBase;
   if (
-    !(rig?.cadMatch || rig?.cadBase) ||
+    !rig ||
     data.fixtureErrors.length ||
-    rig.fixtures.length !== show.fixtures.length
+    (strict ? rig.fixtures.length !== show.fixtures.length : !options.pairing)
   )
     throw Error('CAD revision requires the same fixture UUIDs and unchanged Studio GDTF profiles.');
-  const incomingRows = publicRows(rig);
-  const refs = new Map(incomingRows.map((f) => [f.id.toLowerCase(), f]));
-  if (refs.size !== show.fixtures.length) throw Error('Duplicate fixture in the returned plot.');
+  if (!strict && !options.base) throw Error('Choose the original exported MVR before pairing a revised rig.');
+  const baseline = options.base && originalRows(show, options.base);
+  const partial = strict ? undefined : pairedRows(show, data, options.pairing!);
+  const requiredModes = new Map(partial?.report.needs);
+  for (const row of options.excluded ?? []) {
+    const fixture = show.fixtures[row];
+    if (fixture) requiredModes.delete(fixture.id);
+  }
+  const incomingRows = partial?.fixtures ?? publicRows(rig);
+  const refs = new Map(incomingRows.map((f, index) => [f.id.toLowerCase(), { f, index }]));
+  if (refs.size !== incomingRows.length) throw Error('Duplicate fixture in the returned plot.');
   if ((show.venue.mvrFloorMm ?? 0) !== data.floor)
     throw Error('The source and current deck heights differ. Align the original plot before merging.');
   const revision = positionUpdate(show, { fixtures: incomingRows, venue: rig.venue }, true);
-  if (revision.unmatched || revision.ignored)
+  if (revision.unmatched !== (partial?.report.retained.length ?? 0) || revision.ignored)
     throw Error('The fixture identities have changed. Reopen the correct show.');
   const differences: CadChange[] = [];
-  const baseline = options.base && originalRows(show, options.base);
   let changed = 0;
   const { width, height, depth } = show.venue;
   const point = (f: Fixture) =>
@@ -162,8 +193,13 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
     ]) + ' mm';
   const fixtures = show.fixtures.map((f, i) => {
     let edit = f;
-    const incoming = refs.get(sourceId(f));
-    if (!incoming) throw Error('No match for ' + f.name + '.');
+    const ref = refs.get(sourceId(f));
+    if (!ref) {
+      if (partial?.report.retained.includes(i)) return f;
+      throw Error('No match for ' + f.name + '.');
+    }
+    const incoming = ref.f;
+    const path = rig.cadPaths?.[partial?.report.paired.get(i) ?? ref.index];
     const move = revision.show.fixtures[i];
     const original = baseline?.[i];
     const offer = (
@@ -178,7 +214,7 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
       const branch =
         base === undefined ? undefined : localSame ? 'returned' : returnSame ? 'studio' : 'conflict';
       const decision = options.decisions?.get(i + '/' + field);
-      const permitted = options[field] && !options.excluded?.has(i);
+      const permitted = !!options[field] && !options.excluded?.has(i);
       const unresolved = permitted && branch === 'conflict' && !decision;
       const selected = permitted && (decision ?? branch ?? 'returned') === 'returned';
       differences.push({
@@ -188,6 +224,8 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
         before,
         after,
         summary,
+        path,
+        basePath: original?.path,
         base,
         branch,
         selected,
@@ -240,6 +278,20 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
         };
       }
     }
+    if (
+      !plotFocusEqual(f, incoming) &&
+      offer(
+        'plotFocus',
+        plotFocusLabel(f),
+        plotFocusLabel(incoming),
+        original && plotFocusLabel(original.row),
+        'Plot focus · ' +
+          (incoming.mvr?.focusPoint?.name || (incoming.mvr?.focusPoint ? 'Unnamed' : 'Remove target')),
+        !!original && plotFocusEqual(f, original.row),
+        !!original && plotFocusEqual(incoming, original.row),
+      )
+    )
+      edit = adoptPlotFocus(edit, incoming);
     if (f.name !== incoming.name && offer('name', f.name, incoming.name, original?.row.name))
       edit = { ...edit, name: incoming.name };
     if (
@@ -250,13 +302,41 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
     if (edit !== f) changed++;
     return edit;
   });
-  if (changed) {
-    const patch = buildPatch(fixtures);
-    if (!patch.valid)
-      throw Error(patch.errors[0] || 'Resolve address conflicts before applying this revision.');
+  if (changed || requiredModes.size) {
+    // Check capacity with the incoming mode's footprint. Its cue mappings and
+    // calibrated controls still require the detached production review.
+    const patch = buildPatch(
+      requiredModes.size
+        ? fixtures.map((f) => {
+            const key = requiredModes.get(f.id);
+            if (!key) return f;
+            const p = factory.find((p) => p.catalog === key);
+            if (!p) throw Error('The proposed mode is unavailable. Reopen the drawing.');
+            return cadCandidate(f, p);
+          })
+        : fixtures,
+    );
+    if (!patch.valid) {
+      const hint = differences.some((d) => d.field === 'patch')
+        ? ' Review the DMX address selection for the proposed modes.'
+        : ' Select a different mode or keep the Studio fixture.';
+      throw new CadPatchError((patch.errors[0] || 'Resolve address conflicts.') + hint, differences);
+    }
   }
   const unresolved = differences.filter((d) => d.unresolved).length;
   const { next, impact } = reconcileChoreography(show, fixtures, differences, !!options.reaim);
-  const result = changed ? validateShow(next) : show;
-  return { ...revision, show: result, changed, differences, unresolved, impact };
+  const focusConflict = differences.some((d) => d.selected && d.field === 'plotFocus')
+    ? plotFocusConflict(next)
+    : undefined;
+  const result = changed && !focusConflict ? validateShow(next) : show;
+  return {
+    ...revision,
+    show: result,
+    changed,
+    differences,
+    unresolved,
+    impact,
+    focusConflict,
+    requiredModes,
+  };
 }

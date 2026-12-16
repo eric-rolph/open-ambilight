@@ -1,0 +1,98 @@
+dialog.mi-panel {
+  & #mi-pairing {
+    min-width: 0;
+    background: #171b26;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+  }
+  & #mi-pairing .mi-title strong {
+    color: #f2f4ff;
+  }
+  & #mi-pair-status .mi-pair-done {
+    color: var(--aqua);
+  }
+  & #mi-pairing .mi-pair-warning {
+    color: #ffd394;
+  }
+  & #mi-pair-rows {
+    margin-block: 10px;
+    max-height: min(36vh, 390px);
+    overflow-y: auto;
+    border-block: 1px solid var(--border);
+  }
+  & .mi-pair-row {
+    display: grid;
+    gap: 10px;
+    align-items: center;
+    grid-template-columns: minmax(165px, 0.9fr) minmax(0, 1.1fr);
+    padding: 10px 4px;
+  }
+  & .mi-pair-row + .mi-pair-row {
+    border-top: 1px solid var(--border);
+  }
+  & .mi-pair-kind {
+    color: var(--aqua);
+    margin-right: 6px;
+    font-size: 12px;
+  }
+  & .mi-pair-row small {
+    display: block;
+    font-size: 12px;
+  }
+  & #mi-pairing details,
+  & .mi-unit .mi-path {
+    margin: 2px 0;
+    padding: 0;
+    color: var(--hint);
+    font-size: 12px;
+  }
+  & #mi-pairing ul {
+    max-height: 126px;
+    margin: 4px 0;
+    padding-left: 19px;
+    overflow-y: auto;
+  }
+  & .mi-pair-row label {
+    color: var(--hint);
+    min-width: 0;
+    font-size: 12px;
+  }
+  & .mi-pair-row select {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    margin: 3px 0;
+    border: 1px solid #525a73;
+    border-radius: 5px;
+    background: #10131b;
+    color: #f1f4fc;
+    min-height: 36px;
+    padding: 6px;
+    font-size: 13px;
+    text-overflow: ellipsis;
+  }
+  & .mi-pair-actions label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  & #mi-retain {
+    margin: 0;
+    accent-color: var(--aqua);
+  }
+  & .mi-unit .mi-path {
+    display: block;
+    padding: 0 0 5px 38px;
+    color: #94d5dc;
+  }
+  @media (max-width: 620px) {
+    & .mi-pair-row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 3px;
+    }
+    & #mi-pair-rows {
+      max-height: 46dvh;
+    }
+  }
+}
