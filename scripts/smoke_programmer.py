@@ -93,6 +93,26 @@ with sync_playwright() as pw:
     assert export()["cues"] == saved["cues"]
     action("undo")
     assert export()["cues"] == before["cues"]
+    program()
+    q("#rd-cue").select_option("0")
+    commands("Fixture 1.1 Thru 1.6\nStore Group 2 Edge\nAt 66\nStore Preset 3 Light\nAt color #3322aa\nStore Preset 4 Blue\nClear All\nGroup 2")
+    q("#rd-select").fill("1.1 thru 1.9")
+    press("select")
+    expect(q('[data-rd="savegroup"]')).to_have_text("Update group")
+    press("savegroup")
+    press("tab2")
+    q("#rd-bank summary").click()
+    q("#rd-cname").fill("Waterline")
+    press("chooseall")
+    press("saveset")
+    expect(q("#rd-cname")).to_have_value("Waterline")
+    press("recallset")
+    expect(q("#rd-lines button[data-edit]")).to_have_count(2)
+    press("apply")
+    multi = export()
+    assert len(multi["desk"]["groups"][0]["points"]) == 9
+    assert multi["desk"]["collections"][0]["presets"] == [3, 4]
+    assert [r["preset"] for r in multi["cues"][0]["recipes"]] == [3, 4]
     page.goto(base + "?show=desk&at=41")
     q("#live-programmer summary").click()
     entry = q("#live-programmer input")

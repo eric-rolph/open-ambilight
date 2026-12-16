@@ -28,6 +28,31 @@ const opt = (n: number | string, name: string, v: number | string) =>
   `<option value="${esc(n)}" ${n === v ? 'selected' : ''}>${esc(name)}</option>`;
 const label = (a: Lane) =>
   validAttribute(a) ? attributeLabel(a) : a === 'focusDistance' ? 'Focus' : a === 'iris' ? 'Iris' : 'Frost';
+const family = (key: Lane) =>
+  key === 'level'
+    ? 'Dimmer'
+    : key === 'color'
+      ? 'Color'
+      : key === 'pan' || key === 'tilt'
+        ? 'Position'
+        : /gobo/i.test(key)
+          ? 'Gobo'
+          : /blade|moduleturn/.test(key)
+            ? 'Shapers'
+            : key === 'focusDistance'
+              ? 'Focus'
+              : 'Beam';
+const grouped = <T>(items: T[], key: (entry: T) => Lane, option: (entry: T) => string) => {
+  const sections = new Map<string, string[]>();
+  for (const entry of items) {
+    const title = family(key(entry));
+    if (!sections.has(title)) sections.set(title, []);
+    sections.get(title)!.push(option(entry));
+  }
+  return [...sections]
+    .map(([name, rows]) => '<optgroup label="' + name + '">' + rows.join('') + '</optgroup>')
+    .join('');
+};
 const poolMenu = (list: { n: number; name: string }[], n: number, empty: string) =>
   opt(0, empty, n) + list.map((x) => opt(x.n, x.n + ' · ' + x.name, n)).join('');
 const btn = (k: string, text: string, cls = 'box') =>
@@ -101,6 +126,7 @@ export function openProgrammer(
  <small>Use fixture numbers, a role like truss, or 1.* for every cell.</small>
  <div class="rd-row"><select id="rd-group" aria-label="Recall group"></select><input id="rd-gname" aria-label="Group name" placeholder="Group name" maxlength="96">${btn('savegroup', 'Store group')}</div>
  <div class="rd-row">${btn('pattern', 'Try a mirrored wave')}${btn('steps', 'Edit steps →', 'primary')}</div>
+ <small id="rd-groupinfo"></small>
  <div id="rd-grid"></div>
  <label class="rd-check"><input type="checkbox" id="rd-timed"> Use grid fade and delay instead of cue timing</label>
  </div>
@@ -114,6 +140,11 @@ export function openProgrammer(
  </div>
  <div id="rd-tab2">
  <div class="rd-row"><b>Linked recipes</b>${btn('fresh', 'New line')}</div>
+ <details id="rd-bank"><summary>Multi-attribute collections</summary>
+ <div class="rd-row"><select id="rd-collection" aria-label="Preset collection"></select>${btn('recallset', 'Add to cue', 'primary')}</div>
+ <small id="rd-bankinfo"></small>
+ <div id="rd-choices"></div>
+ <div class="rd-row"><input id="rd-cname" maxlength="96" aria-label="Collection name" placeholder="Collection name">${btn('chooseall', 'Select all')}${btn('saveset', 'Store')}</div></details>
  <div id="rd-lines"></div>
  <div class="rd-row"><label>Cue part<input id="rd-part" type="number" min="0" max="99" aria-label="Cue part"></label>
  <select id="rd-world" aria-label="World"></select><select id="rd-filter" aria-label="Filter"></select></div><small id="rd-partinfo"></small>
@@ -215,7 +246,89 @@ export function openProgrammer(
     if (i === 3) objects();
   }
   const patch = new Map(original.fixtures.map((f, i) => [f.id, i + 1]));
-  const ids = () => s.points.map((m) => patch.get(m.id) + (m.cell ? '.' + m.cell : '')).join(', ');
+  function ids() {
+    const parts: string[] = [];
+    const member = (i: number) => s.points[i];
+    const value = (i: number) => member(i).cell ?? patch.get(member(i).id)!;
+    const id = (i: number) => (member(i).cell ? patch.get(member(i).id) + '.' : '') + value(i);
+    for (let i = 0; i < s.points.length; i++) {
+      const start = i;
+      while (
+        i + 1 < s.points.length &&
+        (member(i).cell ? member(i).id === member(i + 1).id && member(i + 1).cell : !member(i + 1).cell) &&
+        value(i + 1) === value(i) + 1
+      )
+        i++;
+      parts.push(id(start) + (i > start ? ' thru ' + id(i) : ''));
+    }
+    return parts.join(', ');
+  }
+  function usage(key: 'group' | 'preset', n: number) {
+    if (!n) return 0;
+    return [s.show.cues, ...(s.show.executors ?? []).map((x) => x.steps)].reduce(
+      (sum, stack) => sum + stack.filter((c) => c.recipes?.some((r) => r[key] === n)).length,
+      0,
+    );
+  }
+  function gridInfo() {
+    const references = usage('group', s.group);
+    const msg = $('groupinfo');
+    msg.hidden = !s.group;
+    msg.textContent = s.group
+      ? 'Group ' +
+        s.group +
+        ' · ' +
+        references +
+        ' linked cue' +
+        (references === 1 ? '' : 's') +
+        '. Update to replace its grid, or choose Selection to make a copy.'
+      : '';
+  }
+  function collections(n = +field('collection').value, all = false) {
+    const title = field('cname').value;
+    const d = s.show.desk!,
+      c = d.collections?.find((c) => c.n === n);
+    field('collection').innerHTML = poolMenu(d.collections ?? [], c?.n ?? 0, 'New collection');
+    field('cname').value = all ? title : (c?.name ?? '');
+    const choices = new Map<Lane, Preset[]>();
+    for (const p of d.presets) {
+      if (!choices.has(p.attr)) choices.set(p.attr, []);
+      choices.get(p.attr)!.push(p);
+    }
+    button('recallset').disabled = !c;
+    button('saveset').disabled = button('chooseall').disabled = choices.size < 2;
+    button('saveset').textContent = c ? 'Update' : 'Store';
+    $('bankinfo').textContent =
+      choices.size < 2
+        ? 'Store presets for at least two different attributes in Steps.'
+        : 'Pick one preset per attribute. Add to cue uses the saved collection and links each preset separately.';
+    $('choices').innerHTML = [...choices]
+      .map(([a, pool]) => {
+        const selected = c?.presets.find((id) => pool.some((p) => p.n === id)) ?? (all ? pool[0].n : 0);
+        return (
+          '<label class="rd-row"><span>' +
+          esc(label(a)) +
+          '</span><select data-lane="' +
+          a +
+          '">' +
+          poolMenu(pool, selected, 'Skip') +
+          '</select></label>'
+        );
+      })
+      .join('');
+  }
+  function selectMembers(text: string) {
+    const command = 'Fixture ' + text;
+    const next = applyLine(s, command);
+    if (s.group) {
+      // Keep hand-positioned coordinates when a stored grid is expanded.
+      const old = new Map(s.points.map((p) => [JSON.stringify([p.id, p.cell]), p]));
+      next.points = next.points.map((p) => old.get(JSON.stringify([p.id, p.cell])) ?? p);
+      next.group = s.group;
+      next.selectedLine = s.selectedLine;
+    }
+    accept(next, command);
+  }
   function grid() {
     drawGrid($('grid'), s.points, s.spread, original.fixtures, (spread, points) => {
       s = {
@@ -264,7 +377,7 @@ export function openProgrammer(
             attempt(() => {
               const cmd = objects[i].command!;
               execute(cmd);
-              setTab(/^Preset/.test(cmd) ? 1 : /^(World|Filter|Sequence)/.test(cmd) ? 2 : 0);
+              setTab(/^Preset/.test(cmd) ? 1 : /^(World|Filter|Sequence|Collection)/.test(cmd) ? 2 : 0);
             })),
       );
   }
@@ -285,12 +398,25 @@ export function openProgrammer(
     field('select').value = selection;
     field('timed').checked = s.timed;
     const stored = d.presets.find((x) => x.n === p.n);
-    field('preset').innerHTML = poolMenu(d.presets, stored ? p.n : 0, 'New preset');
+    field('preset').innerHTML =
+      opt(0, 'New preset', stored ? p.n : 0) +
+      grouped(
+        d.presets,
+        (x) => x.attr,
+        (x) => opt(x.n, x.n + ' · ' + x.name, stored ? p.n : 0),
+      );
+    gridInfo();
+    collections();
     field('pname').value = p.name;
     field('scope').value = p.scope;
-    field('attr').innerHTML = lanes.map((a) => opt(a, label(a), p.attr)).join('');
+    field('attr').innerHTML = grouped(
+      [...lanes],
+      (a) => a,
+      (a) => opt(a, label(a), p.attr),
+    );
     button('savegroup').textContent = s.group ? 'Update group' : 'Store group';
     button('savepreset').textContent = stored ? 'Update preset' : 'Store preset';
+    button('savepreset').title = stored ? 'Update ' + usage('preset', p.n) + ' directly linked cues' : '';
     const lines = currentCue(s).recipes ?? [];
     $('lines').innerHTML =
       lines
@@ -417,14 +543,55 @@ export function openProgrammer(
         return;
       }
       case 'select':
-        return execute('Fixture ' + field('select').value);
+        return selectMembers(field('select').value);
       case 'all':
-        return execute('Fixture all');
+        return selectMembers('all');
       case 'down': {
         const ids = [...new Set(s.points.map((m) => m.id))];
         if (!ids.length || ids.some((id) => !independent(original.fixtures[patch.get(id)! - 1], 1)))
           throw Error('Select a fixture with independent cells first.');
-        return execute('Fixture ' + ids.map((id) => patch.get(id) + '.*').join(', '));
+        return selectMembers(ids.map((id) => patch.get(id) + '.*').join(', '));
+      }
+      case 'chooseall':
+        return collections(+field('collection').value, true);
+      case 'saveset': {
+        const old = +field('collection').value;
+        const id = old || nextIndex(d.collections ?? []);
+        const selected = [...$('choices').querySelectorAll('select')].map((el) => +el.value).filter(Boolean);
+        if (selected.length < 2) throw Error('Pick at least two attributes.');
+        const name = field('cname').value.trim() || 'Collection ' + id;
+        execute(
+          'Store Collection ' +
+            id +
+            ' Presets ' +
+            selected.join(',') +
+            ' ' +
+            name +
+            (old ? ' /overwrite' : ''),
+          s,
+          'Collection stored for future recalls.',
+        );
+        collections(id);
+        return;
+      }
+      case 'recallset': {
+        const id = +field('collection').value;
+        if (!id) throw Error('Choose a stored collection.');
+        const chosen = [...$('choices').querySelectorAll('select')].map((el) => +el.value).filter(Boolean);
+        const saved = pool(d.collections ?? [], id, 'collection');
+        if (
+          chosen.length !== saved.presets.length ||
+          chosen.some((n) => !saved.presets.includes(n)) ||
+          saved.name !== field('cname').value.trim()
+        )
+          throw Error('Update the collection or recall it again before adding its saved presets.');
+        execute(
+          'Collection ' + id + ' At Sequence ' + s.sequence + ' Cue ' + cueNo() + ' Part ' + s.part,
+          s,
+          'Collection added. Review each linked line below.',
+        );
+        ($('bank') as HTMLDetailsElement).open = false;
+        return;
       }
       case 'savegroup':
         return execute(
@@ -480,8 +647,7 @@ export function openProgrammer(
           'Store World ' + nextIndex(d.worlds) + ' ' + (worldName.trim() || 'World ' + nextIndex(d.worlds)),
         );
       case 'savefilter': {
-        if (filterText.split(',').some((v) => !lanes.includes(v.trim() as Lane)))
-          throw Error('Enter attribute keys such as level,color,pan,tilt.');
+        if (!filterText.trim()) throw Error('Enter attribute keys such as level,color,pan,tilt.');
         return execute('Store Filter ' + nextIndex(d.filters) + ' ' + filterText);
       }
       case 'hear':
@@ -578,6 +744,9 @@ export function openProgrammer(
           case 'timed':
             s = { ...s, timed: el.checked };
             redraw();
+            break;
+          case 'collection':
+            collections(+v);
             break;
           case 'group':
             if (+v) execute('Group ' + v);
