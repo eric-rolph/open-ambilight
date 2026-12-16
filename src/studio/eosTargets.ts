@@ -162,7 +162,7 @@ export function scanEosTargets(bytes: Uint8Array) {
   ];
   if (parts) warnings.push(parts + ' cue part records stay in the CSV. Only parent cues transfer.');
   return {
-    tracks: tracks.map(({ name, count, byOrder }) => ({ name, count, byOrder })),
+    tracks: tracks.map(({ name, count, byOrder, list, fades }) => ({ name, count, byOrder, listId: list.id, fades })),
     count,
     warnings,
     hasPatch,
