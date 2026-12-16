@@ -62,17 +62,36 @@ const angle = (coarse: number, fine: number | undefined, travel: number) =>
   ((fine === undefined ? coarse / 255 : (coarse * 256 + fine) / 65535) - 0.5) * travel;
 const scale = (value: number, gain: number) => Math.round(Math.min(255, value) * gain);
 type Assignment = Partial<Record<ChannelRole, number>>;
-const cache = new WeakMap<Personality, Assignment[]>();
+type Decoder = {
+  channels: Assignment[];
+  directRgb: boolean;
+  zoom: ReturnType<typeof zoomRange>;
+  chart: ReturnType<typeof touringChart>;
+  optics: ReturnType<typeof beamControls>;
+};
+// buildPatch snapshots each reviewed personality. Repatching an editor draft
+// gives us a fresh key even if the fixture ID and manufacturer stay the same.
+const cache = new WeakMap<Personality, Decoder>();
 
-function assignments(mode: Personality): Assignment[] {
+function decoder(mode: Personality): Decoder {
   const found = cache.get(mode);
   if (found) return found;
-  const map: Assignment[] = Array.from({ length: mode.cells + 1 }, () => ({}));
+  const channels: Assignment[] = Array.from({ length: mode.cells + 1 }, () => ({}));
   mode.channels.forEach((ch, i) => {
-    map[ch.cell ?? 0][ch.role] = i;
+    channels[ch.cell ?? 0][ch.role] = i;
   });
-  cache.set(mode, map);
-  return map;
+  // Prove the inverse map from each cell to its three received bytes.
+  // The lab must still detect errors in the encoder's own packedRgb flag.
+  let directRgb = !mode.catalog && mode.channels.length === mode.cells * 3;
+  for (let cell = 1, i = 0; directRgb && cell <= mode.cells; cell++, i += 3) {
+    const c = channels[cell];
+    directRgb = c.red === i && c.green === i + 1 && c.blue === i + 2;
+  }
+  const plan = {
+    channels, directRgb, zoom: zoomRange(mode), chart: touringChart(mode), optics: beamControls(mode),
+  };
+  cache.set(mode, plan);
+  return plan;
 }
 
 function customMode(
@@ -87,8 +106,17 @@ function customMode(
 ) {
   // One mode may not span universes. Never invent a missing control byte.
   if (base + mode.channels.length > slots.length) return 'Incomplete channel map';
-  const channels = assignments(mode),
-    global = channels[0];
+  const { channels, directRgb, zoom, chart, optics } = decoder(mode);
+  if (directRgb && mixWheel === undefined && rgb.length === mode.channels.length) {
+    if (gain === 1) rgb.set(slots.subarray(base, base + rgb.length));
+    else {
+      // Preserve the same rounding as a cell with both dimmers wide open.
+      const brightness = (gain * 255) / 255;
+      for (let i = 0; i < rgb.length; i++) rgb[i] = scale(slots[base + i], brightness);
+    }
+    return;
+  }
+  const global = channels[0];
   const read = (i: number | undefined, fallback = 0) => (i === undefined ? fallback : slots[base + i]);
   if (global.pan !== undefined)
     aim.pan = angle(
@@ -111,11 +139,11 @@ function customMode(
   const unit = (coarse: number | undefined, fine: number | undefined, fallback = 0) =>
     fine === undefined ? read(coarse, fallback) / 255 : (read(coarse) * 256 + read(fine)) / 65535;
   if (global.zoom !== undefined) {
-    const [start, end] = zoomRange(mode);
+    const [start, end] = zoom;
     aim.zoom = start + (end - start) * unit(global.zoom, global.zoomFine);
   }
   if (global.focus !== undefined) aim.focusDistance = unit(global.focus, global.focusFine);
-  for (const map of beamControls(mode)) {
+  for (const map of optics) {
     const value = map.fine === undefined ? read(map.slot) : read(map.slot) * 256 + read(map.fine);
     const level = beamLevel(map, value);
     if (map.fine !== undefined && level === undefined) {
@@ -144,7 +172,6 @@ function customMode(
     read(global.shutterOpen) !== mode.channels[global.shutterOpen].value
   )
     return 'Unrecognized shutter state';
-  const chart = touringChart(mode);
   if (mixWheel !== undefined && read(mixWheel) !== 0) return 'Color wheel outside direct mix';
   if (chart?.open && !chart.open(read(global.fixed))) return 'Unrecognized control state';
   if (mode.catalog?.startsWith('rogue-r2x-wash-')) {

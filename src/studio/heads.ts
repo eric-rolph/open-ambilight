@@ -572,11 +572,12 @@ export class HeadDrive {
     const path = tracking.get(goal);
     const elapsed = (now ?? 0) - (prior ?? 0);
     const continuous = path && path === this.priorPath && elapsed > 1e-5 && elapsed <= 0.1;
-    const vp = continuous ? (goal.pan - this.priorPan) / elapsed : 0;
-    const vt = continuous ? (goal.tilt - this.priorTilt) / elapsed : 0;
+    const { pan: targetPan, tilt: targetTilt } = goal;
+    const vp = continuous ? (targetPan - this.priorPan) / elapsed : 0;
+    const vt = continuous ? (targetTilt - this.priorTilt) / elapsed : 0;
     const follow = continuous && Math.abs(vp) <= panSpeed && Math.abs(vt) <= 115;
-    this.priorPan = goal.pan;
-    this.priorTilt = goal.tilt;
+    this.priorPan = targetPan;
+    this.priorTilt = targetTilt;
     this.priorPath = path;
     if (prior === undefined || now === undefined) {
       this.panRate = this.tiltRate = 0;
@@ -584,21 +585,29 @@ export class HeadDrive {
     }
     const old = this.position;
     let dt = clamp(now - prior, 0, 0.1);
-    const next = { ...goal, pan: old.pan, tilt: old.tilt };
+    // Keep the integrator independent of each fixture's optional optical fields.
+    // Preserve the exact substep sequence, including the fractional last step.
+    let { pan, tilt } = old;
+    let { panRate, tiltRate } = this;
+    const next = { ...goal };
     if (old.zoom !== undefined && goal.zoom !== undefined)
       next.zoom = old.zoom + (goal.zoom - old.zoom) * (1 - Math.exp(-dt * 11));
     while (dt > 0) {
       const h = Math.min(dt, 1 / 120);
       const ap =
-        (goal.pan - next.pan - (follow ? vp * dt : 0)) * 196 + ((follow ? vp : 0) - this.panRate) * 28;
+        (targetPan - pan - (follow ? vp * dt : 0)) * 196 + ((follow ? vp : 0) - panRate) * 28;
       const at =
-        (goal.tilt - next.tilt - (follow ? vt * dt : 0)) * 225 + ((follow ? vt : 0) - this.tiltRate) * 30;
-      this.panRate = clamp(this.panRate + clamp(ap, -830, 830) * h, -panSpeed, panSpeed);
-      this.tiltRate = clamp(this.tiltRate + clamp(at, -630, 630) * h, -115, 115);
-      next.pan = clamp(next.pan + this.panRate * h, -180, 180);
-      next.tilt = clamp(next.tilt + this.tiltRate * h, -90, 90);
+        (targetTilt - tilt - (follow ? vt * dt : 0)) * 225 + ((follow ? vt : 0) - tiltRate) * 30;
+      panRate = clamp(panRate + clamp(ap, -830, 830) * h, -panSpeed, panSpeed);
+      tiltRate = clamp(tiltRate + clamp(at, -630, 630) * h, -115, 115);
+      pan = clamp(pan + panRate * h, -180, 180);
+      tilt = clamp(tilt + tiltRate * h, -90, 90);
       dt -= h;
     }
+    this.panRate = panRate;
+    this.tiltRate = tiltRate;
+    next.pan = pan;
+    next.tilt = tilt;
     return (this.position = next);
   }
 }
