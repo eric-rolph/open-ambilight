@@ -5,6 +5,7 @@ import type { ArcStyle } from './arcDesign';
 import { checkAnchor, rehearsal, type Rehearsal } from './assistantVersions';
 import { lightSteps, readDirection, directLighting } from './lightDirection';
 import type { Show } from './model';
+import type { SongMap } from './songScan';
 import { recordingHash, recordingLength, recordingMap } from './nightfallRecording';
 import { buildPlan, needsConfirmation, type ShowPlan } from './showPlan';
 
@@ -18,22 +19,28 @@ type Request = {
 };
 export type AgentDraft = { draft: Rehearsal; plan: ShowPlan; confirmation: boolean };
 
-function evidence(show: Show) {
-  const moments = show.beatSha256 === recordingHash && show.duration === recordingLength ? recordingMap().moments : undefined;
-  const starts = new Set(moments?.map(m => m.time));
-  return arcFallback(show, moments).map((row, i) => ({
-    ...row, evidenceSource: row.source ?? (starts.has(show.cues[i].time) ? 'Nightfall analysis + estimates' : 'Cue estimate'),
-  }));
+function evidence(show: Show, map?: SongMap) {
+  const moments = map?.moments ?? (show.beatSha256 === recordingHash && show.duration === recordingLength
+    ? recordingMap().moments : undefined);
+  const starts = new Map(moments?.map(m => [m.time, m.scene]));
+  const measured = map ? 'Studio analysis + estimates' : 'Nightfall analysis + estimates';
+  return arcFallback(show, moments).map((row, i) => {
+    const scene = starts.get(show.cues[i].time);
+    return {
+      ...row, evidenceSource: row.source ?? (scene ? measured : 'Cue estimate'),
+      ...(map && scene && !row.source && { sceneAtStart: scene }),
+    };
+  });
 }
 
-export function musicRows(show: Show) {
-  return evidence(show).map(({ reason, repeat, source, evidenceSource, ...row }, i) => ({
+export function musicRows(show: Show, map?: SongMap) {
+  return evidence(show, map).map(({ reason, repeat, source, evidenceSource, ...row }, i) => ({
     cue: i + 1, start: show.cues[i].time, section: sectionOf(show.cues[i]), ...row, source: evidenceSource,
     repeatOf: repeat === undefined ? undefined : repeat + 1,
   }));
 }
 
-export function agentDraft(base: Show, edit: Request, revision: string, parent?: AgentDraft): AgentDraft {
+export function agentDraft(base: Show, edit: Request, revision: string, parent?: AgentDraft, map?: SongMap): AgentDraft {
   const { anchor, lines, direction, style } = edit;
   if ([lines, direction, style].filter(v => v !== undefined).length !== 1)
     throw Error('Choose exactly one of lines, direction or style.');
@@ -55,23 +62,23 @@ export function agentDraft(base: Show, edit: Request, revision: string, parent?:
     const change = style
       ? { scope: { label: 'Whole song', ids: current.cues.map((_, i) => i) }, words: '' }
       : readDirection(current, index, scope, direction!);
-    const after = style ? composeArc(current, evidence(current), change.scope.ids, style)
+    const after = style ? composeArc(current, evidence(current, map), change.scope.ids, style)
       : directLighting(current, change);
     const result = lightSteps(current, after, change.scope, prior);
     text = result.text;
     focus = { first: result.first, ids: change.scope.ids };
   }
-  return replayEdit(base, rehearsal(text, pos, focus), revision);
+  return replayEdit(base, rehearsal(text, pos, focus), revision, map);
 }
 
-export function replayEdit(base: Show, draft: Rehearsal, revision: string): AgentDraft {
+export function replayEdit(base: Show, draft: Rehearsal, revision: string, map?: SongMap): AgentDraft {
   const { pos } = draft;
   checkAnchor(base, pos);
   // Replacing the base skips the existing show's protected fields. Leave
   // whole-project replacement and releasing a lock to the editor.
   if (draft.text.split('\n').some(l => /^start\s|\barc\s+unlock$/i.test(l)))
     throw Error('Create the project or release the lock in Studio, then open that source.');
-  const plan = buildPlan(base, pos, draft.text, undefined, revision);
+  const plan = buildPlan(base, pos, draft.text, map, revision);
   if (plan.replaces || draft.focus?.ids.some(i => !plan.show.cues[i]))
     throw Error('Use a saved edit with matching targets on this show.');
   return { draft, plan, confirmation: needsConfirmation(base, plan) };

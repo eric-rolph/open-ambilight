@@ -1,6 +1,6 @@
 // Private local process. The host selects all paths at launch. No tool takes
 // a path or can overwrite a show, send output or persist approval state.
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, statSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -11,6 +11,7 @@ const studio = name => jiti('../../src/studio/' + name + '.ts');
 const { agentLabel, agentOverview, agentCue, agentFixtures } = studio('agentInspect');
 const { agentDraft, replayEdit, draftSummary, changePage, musicRows } = studio('agentDraft');
 const { agentImpact } = studio('agentImpact');
+const { readLinkAnalysis } = studio('linkAnalysis');
 const { compareWheels, compareWheelRange, wheelMenu } = studio('wheelEvidence');
 const { wheelSteps, verifyWheelSteps } = studio('wheelDirection');
 const { arcEnd } = studio('arcPlan');
@@ -40,10 +41,10 @@ function page(list, start, count, describe) {
   const rows = list.slice(start - 1, start - 1 + count).map((row, i) => describe(row, start + i));
   return { start, total: list.length, nextStart: start + rows.length <= list.length ? start + rows.length : null, rows };
 }
-function catalog(show, plan, { section, start, count }) {
+function catalog(show, plan, { section, start, count }, map) {
   const list = (rows, describe) => page(rows ?? [], start, count, describe);
   switch (section) {
-    case 'music': return list(musicRows(show), row => row);
+    case 'music': return list(musicRows(show, map), row => row);
     case 'set': return list(show.set, (item, piece) => {
       const { name, kind, x, y, z, width, height, depth, yaw, pitch, roll, color, fixtureId, hung } = item;
       return { piece, name: agentLabel(name), kind, x, y, z, width, height, depth, yaw, pitch, roll, color,
@@ -117,19 +118,30 @@ function optics(before, after, fixture, fixtureSide, time) {
   };
 }
 
-export async function openSession({ show, out, versions }) {
+export async function openSession({ show, out, versions, snapshot, assertLinked }) {
+  if (snapshot && (show || out || versions || typeof assertLinked !== 'function'))
+    throw Error('Use the paired tab as the only source.');
+
   const readShow = () => read(show, 16 * 1024 * 1024);
   const text = show ? readShow() : undefined;
   const original = text && digest(text);
-  const base = show ? validateShow(JSON.parse(text)) : nightfallShowcase();
-  if (!show) templateSources(base);
-  const source = await transferSource(base);
-  const revision = source.source;
+  const base = snapshot ? validateShow(snapshot.show) : show ? validateShow(JSON.parse(text)) : nightfallShowcase();
+  if (!show && !snapshot) templateSources(base);
+  const map = readLinkAnalysis(snapshot?.analysis, base);
+  const source = await transferSource(base, map);
+  if (snapshot && (!snapshot.portable ||
+      (source.portable !== snapshot.portable && source.legacyPortable !== snapshot.portable)))
+    throw Error('Studio source fingerprint mismatch.');
+  // Session capabilities expire on every Share, even for an identical source.
+  // Stable replay IDs still use the shared portable hash on both sides.
+  const revision = snapshot ? randomBytes(32).toString('hex') : source.source;
+  const seed = snapshot?.portable ?? revision;
   const folder = out && realpathSync(out);
   if (folder && !statSync(folder).isDirectory()) throw Error('--out must be an existing folder.');
   const items = new Map();
 
   function requireCurrent() {
+    if (snapshot) return assertLinked();
     if (!show) return;
     try { if (digest(readShow()) === original) return; } catch { /* no path disclosure */ }
     throw Error('Source file changed or unavailable. Restart with the current show.');
@@ -142,11 +154,19 @@ export async function openSession({ show, out, versions }) {
     if (items.size >= limit) throw Error('Session full. Discard a draft first (12 maximum).');
     if ([...items.values()].some(d => d.name === name)) throw Error('Choose a different draft name.');
   }
-  function remember(name, data, created = Date.now()) {
+  function remember(name, data, created = Date.now(), sharedSteps = 0) {
     available(name);
     const id = randomUUID();
     const summary = { id, name, ...draftSummary(data) };
-    items.set(id, { ...data, name, created, summary });
+    // A manually shared prefix can contain private notes or circuit labels.
+    // Return its field changes via the existing redacted change reader. The
+    // actual commands are needed only for replay and the tab's review packet.
+    if (sharedSteps) {
+      summary.sharedSteps = sharedSteps;
+      summary.lines = summary.lines.slice(sharedSteps);
+      summary.steps = summary.steps.slice(sharedSteps);
+    }
+    items.set(id, { ...data, name, created, sharedSteps, summary });
     return summary;
   }
   function checkRevision(expected) {
@@ -155,10 +175,33 @@ export async function openSession({ show, out, versions }) {
   }
   function propose({ revision: expected, name, parent, ...edit }, verify) {
     checkRevision(expected);
-    const data = agentDraft(base, edit, revision, parent ? find(parent) : undefined);
+    const prior = parent ? find(parent) : undefined;
+    // A tab's selection may refer to objects introduced by its draft.
+    // Only use it as an implicit source anchor when it came from the source.
+    if (selection && !sharedDraft && !prior && !edit.anchor) {
+      const { cue, layer, fixture } = selection;
+      edit.anchor = { cue, layer, fixture: fixture ?? undefined };
+    }
+    const data = agentDraft(base, edit, seed, prior, map);
     verify?.(data.plan.show);
     requireCurrent();
-    return remember(name, data);
+    return remember(name, data, Date.now(), prior?.sharedSteps);
+  }
+  let sharedDraft;
+  if (snapshot?.versions !== undefined) {
+    const incoming = importVersions(snapshot.versions, source);
+    if (incoming.length !== 1) throw Error('Share one working draft.');
+    const [{ draft, created }] = incoming;
+    const data = replayEdit(base, draft, seed, map);
+    sharedDraft = remember('Studio draft', data, created, data.plan.steps.length).id;
+  }
+  const selection = snapshot?.selection;
+  if (snapshot) {
+    const current = sharedDraft ? find(sharedDraft).plan.show : base;
+    const { cue, layer, fixture, time } = selection;
+    if (!current.cues[cue - 1]?.layers[layer - 1] ||
+        (fixture !== null && !current.fixtures[fixture - 1]) || time < 0 || time >= current.duration)
+      throw Error('The Studio selection is outside this view.');
   }
   if (versions) {
     const incoming = importVersions(read(versions, packetLimit), source);
@@ -167,13 +210,47 @@ export async function openSession({ show, out, versions }) {
       remember(name, replayEdit(base, draft, revision), created);
     }
   }
+  function reviewPacket(ids) {
+    if (new Set(ids).size !== ids.length) throw Error('Select each version once.');
+    if (sharedDraft && ids.includes(sharedDraft)) throw Error('Choose a new draft to send to Studio.');
+    const batch = ids.map(id => {
+      const { name, draft, plan, created } = find(id);
+      return { name, draft, created, cue: plan.position.cue, time: 0, colors: [], project: 'mcp', base: revision };
+    });
+    const packet = exportVersions(source, batch);
+    requireCurrent();
+    return { packet, names: batch.map(v => v.name) };
+  }
+  const context = snapshot && {
+    selection, selectionView: sharedDraft ?? 'source', sharedDraft, analysisSections: map?.moments.length,
+    guide: sharedDraft
+      ? 'Pass sharedDraft as id to inspect the working draft and as parent to extend it. Omit for the source. Shared commands are hidden and preserved in follow-ups. Inspect their field changes with review_changes.'
+      : 'The selection belongs to the shared source. New drafts start at that selection unless you supply an anchor. Follow-ups keep the original anchor.',
+  };
   return {
-    revision, writable: !!folder, requireCurrent,
-    overview({ id }) {
-      return { ...agentOverview(id ? find(id).plan.show : base), revision, view: id ?? 'source',
-        canExport: !!folder, drafts: [...items].map(([id, { name }]) => ({ id, name })) };
+    revision, writable: !!folder, requireCurrent, selection, context,
+    studioReview({ revision: expected, ids }) {
+      if (!snapshot) throw Error('Link a Studio tab first.');
+      checkRevision(expected);
+      return reviewPacket(ids);
     },
-    cue({ id, cue, layer }) { return agentCue(id ? find(id).plan.show : base, cue, layer); },
+    overview({ id }) {
+      const show = id ? find(id).plan.show : base;
+      const info = agentOverview(show);
+      if (map) {
+        const rows = musicRows(show, map);
+        for (const row of info.timeline)
+          if (row.music?.source !== 'live capture') row.music = rows[row.cue - 1];
+      }
+      return { ...info, revision, view: id ?? 'source',
+        canExport: !!folder, ...(snapshot && { ...context, canSend: true }), drafts: [...items].map(([id, { name }]) => ({ id, name })) };
+    },
+    cue({ id, cue, layer }) {
+      const show = id ? find(id).plan.show : base;
+      const info = agentCue(show, cue, layer);
+      if (map && info.music?.source !== 'live capture') info.music = musicRows(show, map)[cue - 1];
+      return info;
+    },
     fixtures({ id, start, count }) { return agentFixtures(id ? find(id).plan.show : base, start, count); },
     optics({ id, against, time, fixture, fixtureSide = 'before' }) {
       const left = against ? find(against).plan.show : base;
@@ -183,7 +260,7 @@ export async function openSession({ show, out, versions }) {
     },
     catalog(args) {
       const plan = args.id && find(args.id).plan;
-      return catalog(plan?.show ?? base, plan, args);
+      return catalog(plan?.show ?? base, plan, args, map);
     },
     propose: args => propose(args),
     proposeOptics({ revision: expected, name, parent, cue, fixture, through = fixture, scope, wheels }) {
@@ -285,23 +362,18 @@ export async function openSession({ show, out, versions }) {
       return { left: serialized, right: right === left ? serialized : serializeTourShow(right), times, camera, wall };
     },
     discard({ id }) {
+      if (id === sharedDraft) throw Error('Only the operator can replace the shared Studio draft.');
       const { name } = find(id);
       items.delete(id);
       return { discarded: name };
     },
     exportReview({ ids }) {
       if (!folder) throw Error('Start with --out and an existing review folder.');
-      if (new Set(ids).size !== ids.length) throw Error('Select each version once.');
-      const batch = ids.map(id => {
-        const { name, draft, plan, created } = find(id);
-        return { name, draft, created, cue: plan.position.cue, time: 0, colors: [], project: 'mcp', base: revision };
-      });
-      const packet = exportVersions(source, batch);
-      requireCurrent();
+      const { packet, names } = reviewPacket(ids);
       const file = 'review-' + randomUUID() + '.versions.json';
       try { writeFileSync(join(folder, file), packet, { flag: 'wx', mode: 0o600 }); }
       catch { throw Error('Cannot save to review folder. Check free space and write permission.'); }
-      return { file, names: batch.map(v => v.name), revision,
+      return { file, names, revision,
         next: 'Open the same show in Studio. Choose Assistant → Open and select this file. Preview before applying.' };
     },
   };

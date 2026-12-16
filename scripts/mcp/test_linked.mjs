@@ -1,0 +1,342 @@
+// Exercise the actual stdio server and browser protocol together. No renderer,
+// remote services, physical lights or shared temporary folders are required.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { createJiti } from 'jiti';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { openSession } from './session.mjs';
+
+const jiti = createJiti(import.meta.url);
+const { createShow } = jiti('../../src/studio/presets.ts');
+const { buildPlan } = jiti('../../src/studio/showPlan.ts');
+const { agentCue } = jiti('../../src/studio/agentInspect.ts');
+const { readLinkAnalysis } = jiti('../../src/studio/linkAnalysis.ts');
+const { sharedScore, readOffers, replayOffer } = jiti('../../src/studio/linkReview.ts');
+const { serializeTourShow } = jiti('../../src/studio/tourShow.ts');
+const { rehearsal, transferSource, exportVersions, importVersions } = jiti('../../src/studio/assistantVersions.ts');
+const { nightfallShowcase } = jiti('../../src/studio/nightfallShowcase.ts');
+const entry = fileURLToPath(new URL('./server.mjs', import.meta.url));
+
+async function connect(t, ...flags) {
+  const client = new Client({ name: 'paired-studio', version: '1' });
+  const transport = new StdioClientTransport({ command: process.execPath, args: [entry, '--studio', ...flags], cwd: tmpdir() });
+  t.after(() => client.close());
+  await client.connect(transport);
+  async function call(name, args = {}, failure) {
+    const result = await client.callTool({ name, arguments: args });
+    const text = result.content[0].text;
+    if (failure) {
+      assert.equal(result.isError, true, name);
+      assert.match(text, failure);
+      return;
+    }
+    assert.ok(!result.isError, text);
+    assert.deepEqual(result.structuredContent, JSON.parse(text));
+    return result.structuredContent;
+  }
+  const invitation = await call('studio_link');
+  assert.equal(invitation.state, 'waiting');
+  assert.match(invitation.code, /^[1-9][0-9]{3,4}-[0-9a-f]{32}$/);
+  const [port, token] = invitation.code.split('-');
+  const post = async (path, data, status = 200) => {
+    const response = await fetch('http://127.0.0.1:' + port + '/studio/' + path, {
+      method: 'POST', redirect: 'error',
+      headers: { Origin: 'http://127.0.0.1:5191', 'Content-Type': 'application/json', 'X-Studio-Link': '1' },
+      body: JSON.stringify(data), signal: AbortSignal.timeout(15000),
+    });
+    assert.equal(response.status, status, path);
+    return response.json();
+  };
+  const pair = async () => {
+    const { key } = await post('pair', { token });
+    assert.equal((await call('studio_link')).state, 'paired');
+    return (path, data = {}, status) => post(path, { ...data, key }, status);
+  };
+  return { client, call, pair, post };
+}
+
+async function capture(base, lines = [], fixture = 1, analysis) {
+  const identity = await transferSource(base, readLinkAnalysis(analysis, base));
+  const snapshot = {
+    show: JSON.parse(serializeTourShow(base)), portable: identity.portable,
+    selection: { cue: 1, layer: 1, fixture, time: 1.25 },
+  };
+  if (analysis) snapshot.analysis = analysis;
+  if (lines.length) {
+    const draft = rehearsal(lines.join('\n'), { cue: 0, layer: 0, fixture: 0 });
+    snapshot.versions = exportVersions(identity, [{ name: 'Studio draft', created: 500, draft,
+      project: 'local', base: identity.source, colors: [], cue: 0, time: 0 }]);
+  }
+  return snapshot;
+}
+
+test('tab mode cannot read or write files, inspect a fallback show or apply commands', async t => {
+  for (const flag of ['--show', '--out', '--versions']) {
+    const p = spawnSync(process.execPath, [entry, '--studio', flag, tmpdir()], {
+      input: '', encoding: 'utf8', cwd: tmpdir(), timeout: 15000, windowsHide: true,
+    });
+    assert.notEqual(p.status, 0);
+    assert.match(p.stderr, /File and tab sessions are separate/);
+  }
+  const { client, call, pair, post } = await connect(t, '--render');
+  const names = (await client.listTools()).tools.map(x => x.name);
+  assert.equal(names.length, 16);
+  for (const name of ['studio_link', 'send_to_studio', 'disconnect_studio', 'propose_look', 'render_comparison'])
+    assert.ok(names.includes(name));
+  assert.ok(!names.includes('export_review'));
+  await call('inspect_show', {}, /pair studio/i);
+  assert.ok((await call('command_guide')).topics.includes('optics'));
+  await call('studio_link', { path: 'any' }, /invalid/i);
+  await call('disconnect_studio', { key: 'x' }, /invalid/i);
+  const tab = await pair();
+  await call('inspect_fixtures', {}, /pair studio/i);
+  const s = createShow('strip120');
+  s.name = 'Home test';
+  s.cues[0].program = { pinned: ['name'] };
+  const snapshot = await capture(s, [], null);
+  for (const bad of [
+    { ...snapshot, show: {} }, { ...snapshot, portable: '0'.repeat(64) },
+    { ...snapshot, versions: 'not a valid draft' },
+    { ...snapshot, selection: { ...snapshot.selection, fixture: 2 } },
+    { ...snapshot, selection: { ...snapshot.selection, time: s.duration } },
+  ]) await tab('share', { snapshot: bad }, 400);
+  assert.equal((await call('studio_link')).state, 'paired');
+  await call('inspect_show', {}, /pair studio/i);
+  const { revision } = await tab('share', { snapshot });
+  const info = await call('inspect_show');
+  assert.deepEqual(info.selection, snapshot.selection);
+  assert.equal(info.selectionView, 'source');
+  assert.equal(info.sharedDraft, undefined);
+  assert.equal(info.rig.pixels, 120);
+  assert.equal(info.name, 'Home test');
+  assert.equal(info.canExport, false);
+  assert.equal(info.canSend, true);
+  assert.equal(info.revision, revision);
+  assert.deepEqual(info.drafts, []);
+  await call('propose_edit', { revision, name: 'Overwrite', lines: ['cue 1 rename Changed'] }, /protected/i);
+  await call('propose_edit', { revision, name: 'Replace', lines: ['start strip120'] }, /in Studio/i);
+  await call('propose_edit', { revision, name: 'Output', lines: ['send output'] }, /unknown/i);
+  assert.deepEqual(await tab('poll'), {});
+  assert.deepEqual(await call('disconnect_studio'), { state: 'disconnected' });
+  await call('inspect_show', {}, /pair studio/i);
+  await tab('poll', {}, 403);
+  assert.equal((await call('studio_link')).state, 'waiting');
+  await client.close();
+  await assert.rejects(post('pair', { token: '' }), /fetch failed/);
+});
+
+test('new drafts start on the shared source selection, with explicit overrides and stable follow-up anchors', async t => {
+  const { call, pair } = await connect(t);
+  const tab = await pair();
+  const base = createShow('strip120');
+  const position = { cue: 1, layer: 0, fixture: 0 };
+  const { source, payload } = await sharedScore(base, undefined, {
+    position, view: base, time: base.cues[position.cue].time + .5,
+  });
+  const { revision } = await tab('share', { snapshot: payload });
+  const { selection } = await call('inspect_show');
+  assert.equal(selection.cue, 2);
+  const one = await call('propose_edit', { revision, name: 'At playhead', lines: ['cue current rename Playhead'] });
+  const two = await call('propose_edit', { revision, parent: one.id, name: 'Continue', lines: ['cue current layer current rename Green'] });
+  await call('propose_edit', { revision, parent: two.id, name: 'Moved', anchor: { cue: 1 },
+    lines: ['cue current rename New'] }, /keeps the original selection/i);
+  const three = await call('propose_edit', { revision, name: 'From start', anchor: { cue: 1 }, lines: ['cue current rename Start'] });
+  const current = await call('inspect_cue', { id: two.id, cue: 2 });
+  assert.equal(current.name, 'Playhead');
+  assert.equal(current.layers[0].name, 'Green');
+  assert.equal((await call('inspect_cue', { id: three.id, cue: 1 })).name, 'Start');
+  await call('send_to_studio', { revision, ids: [two.id, three.id] });
+  const { delivery } = await tab('poll');
+  const offers = await readOffers(base, undefined, source, delivery.packet, undefined, new AbortController().signal);
+  assert.deepEqual(offers.map(item => item.kind), ['source', 'source']);
+  assert.deepEqual(offers[0].draft.pos, position);
+  assert.deepEqual(offers[1].draft.pos, { cue: 0, layer: 0, fixture: -1 });
+  const local = replayOffer(base, undefined, source, offers[0].draft);
+  assert.equal(local.show.cues[1].layers[0].name, current.layers[0].name);
+});
+
+test('linked proposals preserve a human prefix, shared selections and fixture identity without leaking private steps', async t => {
+  const { call, pair } = await connect(t);
+  const tab = await pair();
+  const s = createShow('strip120');
+  const human = ['cue 1 note confidential words', 'fixtures 1 circuit confidential panel', 'add 1 spot wings'];
+  const snapshot = await capture(s, human, 2);
+  const { revision } = await tab('share', { snapshot });
+  const info = await call('inspect_show');
+  assert.equal(info.rig.fixtures, 1);
+  const parent = info.sharedDraft;
+  assert.ok(parent);
+  assert.equal(info.selectionView, parent);
+  assert.deepEqual(info.selection, snapshot.selection);
+  assert.equal((await call('studio_link')).sharedDraft, parent);
+  assert.doesNotMatch(JSON.stringify(info), /confidential/);
+  assert.equal((await call('inspect_show', { id: parent })).rig.fixtures, 2);
+  await call('discard_draft', { id: parent }, /operator/i);
+  await call('send_to_studio', { revision, ids: [parent] }, /new draft/i);
+  const line = 'fixtures 2 name Key';
+  const child = await call('propose_edit', { revision, name: 'Two lights', parent, lines: [line] });
+  assert.equal(child.sharedSteps, human.length);
+  assert.deepEqual(child.lines, [line]);
+  const grandchild = await call('propose_edit', { revision, name: 'Dimmer', parent: child.id, lines: ['master 50%'] });
+  assert.deepEqual(grandchild.lines, [line, 'master 50%']);
+  for (const id of [parent, child.id, grandchild.id]) {
+    const changes = await call('review_changes', { id, count: 25 });
+    assert.doesNotMatch(JSON.stringify(changes), /confidential/);
+    assert.equal(changes.draft.sharedSteps, human.length);
+  }
+  const sourceOnly = await call('propose_edit', { revision, name: 'Single light', lines: ['master 73%'] });
+  assert.equal((await call('inspect_show', { id: sourceOnly.id })).rig.fixtures, 1);
+  assert.equal(sourceOnly.sharedSteps, undefined);
+  const send = { revision, ids: [child.id, grandchild.id, sourceOnly.id] };
+  for (const extra of [{ apply: true }, { file: 'x' }, { key: 'x' }])
+    await call('send_to_studio', { ...send, ...extra }, /invalid/i);
+  await call('send_to_studio', { revision, ids: [child.id, child.id] }, /once/i);
+  assert.deepEqual(await tab('poll'), {});
+  const receipt = await call('send_to_studio', send);
+  assert.deepEqual(receipt.names, ['Two lights', 'Dimmer', 'Single light']);
+  assert.equal(receipt.state, 'queued');
+  assert.equal(receipt.revision, revision);
+  assert.doesNotMatch(JSON.stringify(receipt), /confidential|packet/);
+  await call('send_to_studio', send, /wait for studio/i);
+  const { delivery } = await tab('poll');
+  assert.equal(delivery.id, receipt.id);
+  const source = await transferSource(s);
+  const entries = importVersions(delivery.packet, source);
+  const [{ draft: prior }] = importVersions(snapshot.versions, source);
+  const offers = await readOffers(s, undefined, source, delivery.packet, prior, new AbortController().signal);
+  assert.deepEqual(offers.map(item => item.kind), ['extended', 'extended', 'alternative']);
+  assert.deepEqual(entries.map(v => v.name), receipt.names);
+  assert.equal(entries[0].draft.text, [...human, line].join('\n'));
+  assert.equal(entries[1].draft.text, [...human, line, 'master 50%'].join('\n'));
+  assert.equal(entries[2].draft.text, 'master 73%');
+  const replay = buildPlan(s, entries[0].draft.pos, entries[0].draft.text, undefined, snapshot.portable);
+  const rig = await call('inspect_fixtures', { id: child.id });
+  assert.equal(rig.fixtures[1].id, replay.show.fixtures[1].id);
+  assert.equal(rig.fixtures[1].name, 'Key');
+  await tab('ack', { id: receipt.id, state: 'received' });
+  const state = await call('studio_link');
+  assert.deepEqual(state.lastDelivery, { id: receipt.id, state: 'received' });
+  assert.equal(state.pending, true);
+  await call('send_to_studio', send, /wait for studio/i);
+  await tab('ack', { id: receipt.id, state: 'previewed' });
+  assert.equal((await call('studio_link')).pending, false);
+  assert.equal((await call('inspect_show')).rig.fixtures, 1);
+});
+
+test('linked Director map governs source identity, musical evidence, shared and proposed scores', async t => {
+  const { call, pair } = await connect(t);
+  const tab = await pair();
+  const base = createShow('strip120');
+  const analysis = {
+    moments: base.cues.map(({ time }, i) => ({ time, scene: i ? 'drop' : 'intro',
+      energy: .76, bass: .54, brightness: .2, confidence: .89, motif: i, phrase: 0, reason: 'private reason' })),
+    profile: { low: .6, air: .45, tone: .3, attacks: .4, pitch: 4 },
+  };
+  const map = readLinkAnalysis(analysis, base);
+  const prefix = 'rescore nocturne';
+  const snapshot = await capture(base, [prefix], 1, analysis);
+  const altered = structuredClone(analysis);
+  altered.moments[0].energy = .11;
+  for (const bad of [undefined, altered, { ...analysis, profile: { ...analysis.profile, pitch: 13 } },
+    { ...analysis, hits: [] }, { ...analysis, study: {} }])
+    await tab('share', { snapshot: { ...snapshot, analysis: bad } }, 400);
+
+  const { revision } = await tab('share', { snapshot });
+  const info = await call('inspect_show');
+  assert.equal(info.analysisSections, base.cues.length);
+  const { rows } = await call('inspect_production', { section: 'music' });
+  assert.equal(rows[0].source, 'Studio analysis + estimates');
+  assert.equal(rows[0].sceneAtStart, 'intro');
+  assert.deepEqual([rows[0].energy, rows[0].bass, rows[0].air, rows[1].repeatOf], [76, 54, 20, 1]);
+  assert.deepEqual(info.timeline[0].music, rows[0]);
+  assert.doesNotMatch(JSON.stringify({ info, rows }), /private reason|motif|profile":/);
+
+  const pos = { cue: 0, layer: 0, fixture: 0 };
+  const shared = await call('inspect_cue', { id: info.sharedDraft, cue: 1 });
+  const rescoredMusic = await call('inspect_production', { id: info.sharedDraft, section: 'music' });
+  assert.deepEqual(shared.music, rescoredMusic.rows[0]);
+  assert.equal(shared.music.energy, rows[0].energy);
+  // Rescore creates new layers with fresh UUIDs. Compare their actual programming.
+  const programmed = layers => layers.map(({ id, ...layer }) => layer);
+  const layers = source => programmed(JSON.parse(JSON.stringify(agentCue(
+    buildPlan(base, pos, prefix, source, snapshot.portable).show, 1).layers)));
+  assert.deepEqual(programmed(shared.layers), layers(map));
+  assert.notDeepEqual(programmed(shared.layers), layers(undefined));
+  const moved = await call('propose_edit', { revision, parent: info.sharedDraft,
+    name: 'Move', lines: ['cue 2 shift -0.25'] });
+  assert.equal((await call('inspect_cue', { id: moved.id, cue: 2 })).music.source, 'Cue estimate');
+
+  const next = await call('propose_edit', { revision, parent: info.sharedDraft,
+    name: 'New direction', lines: ['rescore prism', 'fx score club'] });
+  assert.match(next.steps[0].detail, /Analyzed song/);
+  const restyled = await call('propose_edit', { revision, parent: next.id, name: 'Festival', style: 'festival' });
+  assert.doesNotMatch(JSON.stringify({ shared, next, restyled }), /private reason/);
+  await call('send_to_studio', { revision, ids: [restyled.id] });
+  const { delivery } = await tab('poll');
+  const wrong = await transferSource(base);
+  assert.throws(() => importVersions(delivery.packet, wrong), /matching analysis/i);
+  const [{ draft }] = importVersions(delivery.packet, await transferSource(base, map));
+  const reviewed = buildPlan(base, draft.pos, draft.text, map, snapshot.portable);
+  const actual = await call('inspect_cue', { id: restyled.id, cue: 2 });
+  const expected = JSON.parse(JSON.stringify(agentCue(reviewed.show, 2)));
+  assert.deepEqual(programmed(actual.layers), programmed(expected.layers));
+  assert.deepEqual(actual.simulatedEffects, expected.simulatedEffects);
+  assert.deepEqual(actual.arc, expected.arc);
+});
+
+test('every successful share rotates revision and discards old offers, including identical snapshots', async t => {
+  const { call, pair } = await connect(t);
+  const tab = await pair();
+  const base = nightfallShowcase();
+  const snapshot = await capture(base);
+  const { revision } = await tab('share', { snapshot });
+  const info = await call('inspect_show');
+  assert.equal(info.rig.fixtures, 400);
+  assert.equal(info.patch.universes, 101);
+  const args = { revision, name: 'Orbit', cue: 7, fixture: 1, through: 4,
+    wheels: [{ key: 'indexedGobo', slot: '3', direction: 'forward', amount: 35 }] };
+  const { draft, samples } = await call('propose_optics', args);
+  assert.deepEqual(samples.map(x => x.changedBytes), [12, 0]);
+  const { id } = draft;
+  const check = await call('compare_output', { id, times: [30,31,39] });
+  assert.deepEqual(check.samples.map(x => x.changed), [0,12,0]);
+  const offer = await call('send_to_studio', { revision, ids: [id] });
+  const bad = { ...snapshot, versions: (await capture(createShow('strip120'), ['master 50%'])).versions };
+  await tab('share', { snapshot: bad }, 400);
+  assert.equal((await call('inspect_show')).revision, revision);
+  assert.equal((await call('studio_link')).lastDelivery.id, offer.id);
+  const fresh = await tab('share', { snapshot });
+  assert.notEqual(fresh.revision, revision);
+  assert.deepEqual((await call('inspect_show')).drafts, []);
+  assert.deepEqual(await tab('poll'), {});
+  await tab('ack', { id: offer.id, state: 'received' }, 409);
+  await call('propose_optics', args, /revision/i);
+  await call('send_to_studio', { revision, ids: [id] }, /revision/i);
+  await call('send_to_studio', { ...fresh, ids: [id] }, /unknown/i);
+  await call('inspect_show', { id }, /unknown/i);
+  const strip = await capture(createShow('strip120'));
+  await tab('share', { snapshot: strip });
+  assert.equal((await call('inspect_show')).rig.fixtures, 1);
+  await tab('disconnect');
+  await call('inspect_show', {}, /pair studio/i);
+});
+
+test('late asynchronous fit cannot attach a draft to a different snapshot', async () => {
+  const snapshot = await capture(createShow('strip120'));
+  let current;
+  const session = await openSession({ snapshot, assertLinked() {
+    if (current !== session) throw Error('Lease expired.');
+  } });
+  current = session;
+  const { finish } = session.startLook({ revision: session.revision, name: 'Tomorrow',
+    goals: [{ cue: 2, delta: 1 }], cameras: ['front'], wall: 'show' });
+  current = undefined;
+  assert.throws(() => finish({ audio: 'neutral', solutions: [] }), /expired/);
+  assert.throws(() => session.renderInput({ times: [2], camera: 'front' }), /expired/);
+  assert.throws(() => session.studioReview({ revision: session.revision, ids: [] }), /expired/);
+  assert.throws(() => session.propose({ revision: session.revision, name: 'Late', lines: ['master 27%'] }), /expired/);
+});
