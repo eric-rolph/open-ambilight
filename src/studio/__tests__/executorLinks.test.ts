@@ -6,7 +6,7 @@ import { PadGestures } from '../executorControls';
 import { createShow } from '../presets';
 import { validateShow } from '../model';
 import { exportBundle, importBundle, parseBundle, playbacksCsv } from '../bundle';
-import { buildPlan } from '../showPlan';
+import { buildPlan, planContext } from '../showPlan';
 
 function rig() {
   const show = createShow('strip120');
@@ -78,5 +78,12 @@ describe('linked layer sequences', () => {
     expect(playbacksCsv(show)).toContain('Sequence source slot');
     expect(playbacksCsv(show).trim().split('\n')).toHaveLength(5);
     expect(validateShow(merged)).toBe(merged);
+  });
+  it('shows shared step edits on both handles in assistant review', () => {
+    const { show } = rig();
+    const focus = { cue: 0, layer: 0, fixture: 0 };
+    expect(planContext(show, focus)).toContain('linked to executor 11');
+    const review = buildPlan(show, focus, 'executor 11 step 1 fade 3');
+    expect(review.changes.map((item) => item.executor)).toEqual([2, 11]);
   });
 });

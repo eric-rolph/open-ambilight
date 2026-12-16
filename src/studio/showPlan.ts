@@ -13,7 +13,7 @@ import { levelCommand, levelContext } from './levelCommand';
 import { equipmentBrief, inventory } from './equipment';
 import { libraryCommand, paletteBrief, resolvePaletteName } from './libraryCommands';
 import { allUses, detachEdits, libraryKinds, type LibraryEntry, type LibraryKind } from './library';
-import type { Executor } from './executors';
+import { resolveSequence, type Executor } from './executors';
 import type { SetPiece } from './scenic';
 import {
   groups,
@@ -780,8 +780,9 @@ function changes(base: Show, next: Show) {
     );
   };
   for (const slot of [...new Set([...oldSlots.keys(), ...newSlots.keys()])].sort((a, b) => a - b)) {
-    const a = oldSlots.get(slot),
-      b = newSlots.get(slot);
+    const oldHandle = oldSlots.get(slot), newHandle = newSlots.get(slot);
+    const a = oldHandle && resolveSequence(oldHandle, base.executors!),
+      b = newHandle && resolveSequence(newHandle, next.executors!);
     const entry: Change = {
       type: 'executor',
       executor: b?.slot,
@@ -789,6 +790,9 @@ function changes(base: Show, next: Show) {
       fields: [],
     };
     const replaces = a && b && a.id !== b.id;
+    if (a?.sequenceSource || b?.sequenceSource)
+      add(entry, 'Sequence source', base.executors?.find((x) => x.id === a?.sequenceSource)?.slot,
+        next.executors?.find((x) => x.id === b?.sequenceSource)?.slot);
     if (replaces) add(entry, 'Program', 'Existing', 'Replaced');
     compare(entry, a ?? {}, b ?? {});
     const before = events(base, a),
@@ -957,6 +961,7 @@ function planEdits(original: Show, pos: PlanPosition, text: string, map: SongMap
   if (checkMotion.size) {
     const inactive = (show.executors ?? [])
       .filter((x) => !x.motion)
+      .map((x) => resolveSequence(x, show.executors!))
       .map((x) => ({
         id: x.id,
         slot: x.slot,
@@ -1204,7 +1209,9 @@ export function planContext(show: Show, pos: PlanPosition, draft = '') {
     push(`Desk: ${show.executors.length} programmed slots. Use absolute slot numbers.`);
     for (const e of show.executors.slice(0, 8))
       push(
-        `Executor ${e.slot} ${clean(e.name, 22)} · ${e.steps.length} steps ${e.mode} ${e.beat} beats ${number(e.level * 100)}% ` +
+        `Executor ${e.slot} ${clean(e.name, 22)} · ${resolveSequence(e, show.executors).steps.length} steps ` +
+          (e.sequenceSource ? 'linked to executor ' + show.executors.find((x) => x.id === e.sequenceSource)?.slot + ' (edit steps there) ' : '') +
+          `${e.mode} ${e.beat} beats ${number(e.level * 100)}% ` +
           (e.trackingPriority === undefined ? e.blend : 'tracking priority ' + e.trackingPriority +
             (e.priorityClass ? ' '+e.priorityClass : '') + (e.assertAll ? ' assert all' : '')),
       );

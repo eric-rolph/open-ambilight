@@ -28,6 +28,7 @@ function select(show: Show, text: string, cue: number, layer: number): Use[] {
   if (!m) throw Error('Choose cue 1-4 layer lead or executor 4 step all layer 1.');
   const executor = m[2] ? show.executors?.find((e) => e.slot === +m[2]) : undefined;
   if (m[2] && !executor) throw Error('Choose a programmed executor.');
+  if (executor?.sequenceSource) throw Error('Edit the source playback or detach a local copy in Live.');
   const matches = executor
     ? selectedLayers(executor.steps, m[3], m[4], -1, -1).map((entry) => ({
         ...entry,

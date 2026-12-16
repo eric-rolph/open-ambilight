@@ -33,6 +33,14 @@ The desk has eight pages of eight slots. Use the page picker or arrows. Running 
 
 Click a slot name to edit it. An empty slot captures the current cue and temporary Live looks. Add snapshots from other cues, reorder steps or replace an individual step. Each snapshot has its own layers, palette, targeting, music mapping and movement settings. Later edits to the original cue do not change the snapshot. **Also store a copy** writes a separate playback to a free slot. Saving stops running playbacks.
 
+### Use one sequence on several faders
+
+Open an empty slot and set **Sequence source** to a named layer playback on any page. Set this slot to **Loop** with a different number of beats, or choose **Manual GO** for independent stepping. The slot has its own start level, mix, movement switch, exclusive group, controls and recorded actions. Set the exclusive group to **Off** on both slots if they should play together.
+
+Selecting a source on a populated slot replaces its local steps when saved. Recorded events on that slot will run the newly linked sequence. The **Link** badge opens the follower for preview. To edit all linked steps, open the source playback. Its editor lists every affected destination. To edit just one follower, select **Detach as a local copy** and save. Detachment keeps references to shared palettes and presets.
+
+Only independent layer stacks can be sources. Detach the followers before deleting a source or switching it to tracking. A bank export retains links, including when imported slots move. The playback CSV lists the source slot for each step.
+
 **Manual GO** waits for the next command. **Loop** repeats the sequence. **One shot** plays it once, then releases. Automatic steps last ⅛–64 beats at show tempo. Step fades are limited to the length of an automatic step. Fade in and fade out control the whole playback. **Exclusive** groups 1–8 release the other members on GO, including members on other pages. Zero allows layering.
 
 ### Assign the buttons and MIDI encoder

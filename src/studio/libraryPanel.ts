@@ -308,7 +308,7 @@ export function openLibrary(
       y.scrollLeft = selected.offsetLeft - y.clientWidth / 2;
     const linked = Object.values(loc.layer.links ?? {}).length;
     q('target').innerHTML = `
-   ${select('source', 'Source', { '0': 'Timeline', ...Object.fromEntries((draft.executors ?? []).map((x) => [x.slot, pad(x.slot) + ' · ' + x.name])) }, slot)}
+   ${select('source', 'Source', { '0': 'Timeline', ...Object.fromEntries((draft.executors ?? []).filter((x) => !x.sequenceSource).map((x) => [x.slot, pad(x.slot) + ' · ' + x.name])) }, slot)}
    ${select('layer', 'Layer' + (linked ? ' · ' + linked + ' linked' : ''), Object.fromEntries(loc.cue.layers.map((l, i) => [i, pad(i + 1) + ' · ' + l.name])), layer)}
    ${select('scope', 'Apply to', pools, scope.pool)}
    ${scope.pool === 'one' ? '' : select('match', 'Match', matches, scope.match)}
