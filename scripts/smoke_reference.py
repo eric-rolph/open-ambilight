@@ -120,6 +120,19 @@ with sync_playwright() as pw:
             ],
             flush=True,
         )
+        misses = [j for j, f in enumerate(frames) if 'transition' in f and
+                  f['transition']['after']['loss'] > f['transition']['before']['loss'] + 1e-8]
+        if misses:
+            expect(el('rf-exceptions')).to_be_visible()
+            p.locator('#rf-tiles [data-rf="0"]').click()
+            for j in misses + misses[:1]:
+                click('rf-next-edge')
+                expect(el('rf-pair-detail')).to_contain_text(frames[j]['label'])
+                expect(el('rf-evidence')).to_contain_text('Into this look')
+                expect(p.locator(f'#rf-tiles [data-rf="{j}"]')).to_have_attribute('aria-pressed', 'true')
+            shot('review-' + key)
+        else:
+            expect(el('rf-exceptions')).to_be_hidden()
         rows.append(d)
         score = read("rf-export", key + ".reference.json")
         show = read("cm-download", key + ".show.json")

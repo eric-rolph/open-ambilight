@@ -431,6 +431,15 @@ body.cm-open.rf-open {
     padding-bottom: 12px;
     border-bottom: var(--cm-line);
   }
+  & #rf-exceptions {
+    display: grid;
+    gap: 7px;
+    overflow-wrap: anywhere;
+    padding-bottom: 10px;
+  }
+  & #rf-pair-detail {
+    color: #ffbc87;
+  }
   & #rf-evidence .rf-mini {
     height: 62px;
   }

@@ -159,6 +159,10 @@ export function refView(show: Show, ai: boolean) {
  </div>
  <div id="rf-file-view" hidden>
  <div id="rf-evidence" hidden></div>
+ <div id="rf-exceptions" hidden>
+ <p id="rf-pair-detail" aria-live="polite"></p>
+ ${b('rf-next-edge', 'Next transition to review', 'ArrowRight', 'cm-box')}
+ </div>
  <b>Place in show</b>
  <label>Playback${pick('rf-genre', 'Playback', { concert: 'Concert · timed changes', theatre: 'Theatre · manual GO' }, 'concert')}</label>
  <div class="rf-grid">${num('start', 'Start (s)') + num('length', 'Length (s)', 0.05)}</div>

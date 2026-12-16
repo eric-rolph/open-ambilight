@@ -14,6 +14,12 @@ This is an offline test of a generated lighting score from a brief and a measure
 
 **Professional references.** Score the four bundled concert studies and one theatre study separately in Reference Studio. Compare before, draft and fitted errors on both individual frames and transitions. Exclude incoming transitions at camera cuts. Report regressions and excluded samples. These studies already inform design and fitting. They cannot serve as held-out proof. For an independent evaluation freeze rights-cleared, previously unused recordings, mark camera and exposure changes, and reserve separate passages for testing before tuning. Do not publish source footage or identify a winner from an in-sample fit.
 
+### Review a weaker transition
+
+Open [Reference studio](https://eric-rolph.github.io/open-ambilight/?show=reference&study=halo), choose **Fit draft**, then **Score**. When an incoming transition scores worse than the original, **Next transition to review** locates the destination look. Compare Original and Draft and check both endpoints. The metric skips camera cuts. Use Fades to inspect intervening samples. Changing the score or camera requires a fresh measurement.
+
+In a Windows WebGL 2 rehearsal of the five bundled studies, all 42 fitted frames scored closer to their source than the original. Three of 20 continuous pairs remained farther from the source than the original, entering Ember center, Violet crown and Lower strip. Fitting reduced or maintained every measured transition error relative to its starting draft. A better still can coexist with a weaker change of color, distribution or brightness. These are in-sample comparisons. The number of flagged pairs can vary with the renderer.
+
 ## Rehearse locally
 
 Use Node 22 with `npm ci`, Python 3.11 or newer, a Git checkout and a new private output folder per trial. The default baseline needs neither LM Studio nor a recording folder. The test uses the bundled MP3 analysis for Nightfall. Use stereo PCM16 files named `Tidal Switch.wav` and `Solar Relay.wav` in a separate private folder to add the two smaller rigs. The rehearsal labels are fixed. If using substitute files, keep them separate from the original study. File and map hashes prevent comparing different recordings. Raw PCM is temporary.

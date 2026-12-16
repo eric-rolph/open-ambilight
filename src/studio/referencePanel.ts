@@ -493,6 +493,13 @@ export function openReferenceStudio(
       else metrics();
     }
   }
+  // Fitting compares candidates with the unadjusted draft. A successful
+  // fit can still miss a change that the operator's original already got right.
+  function transitionMisses() {
+    return report.flatMap(({ transition }, j) =>
+      transition && transition.after.loss > transition.before.loss + 1e-8 ? [j] : [],
+    );
+  }
   function metrics() {
     const sampled = onFades() ? track[pointIndex] : undefined;
     const result = report[sampled?.key ?? chosen];
@@ -501,6 +508,16 @@ export function openReferenceStudio(
     button('rf-report').disabled = !report.length && !review?.rows.length;
     const proof = el('rf-evidence');
     proof.hidden = !result;
+    const misses = transitionMisses();
+    el('rf-exceptions').hidden = !result || !misses.length;
+    if (result && misses.length) {
+      const n = misses.indexOf(chosen);
+      const count = misses.length === 1 ? '1 transition is' : misses.length + ' transitions are';
+      const detail = n < 0 ? '' :
+        ' ' + (n + 1) + ' of ' + misses.length + ' · ' + report[chosen - 1].label +
+        ' → ' + report[chosen].label;
+      say('rf-pair-detail', count + ' farther from the source than the original.' + detail);
+    }
     if (result) {
       const triptych = (
         [
@@ -517,6 +534,7 @@ export function openReferenceStudio(
       proof.innerHTML = `<b>Light distribution</b><div class="rf-palette">${triptych}</div>
      <p>Frame error ${result.baselineGap.loss.toFixed(3)} → ${result.afterGap.loss.toFixed(3)}</p>
      ${edges.length ? `<p>Change error ${mean('before')} → ${mean('after')} across ${edges.length} pairs. Excludes marked cuts. Compares endpoints only.</p>` : ''}
+     ${result.transition ? `<p>Into this look ${result.transition.before.loss.toFixed(4)} → ${result.transition.after.loss.toFixed(4)}</p>` : ''}
      <small>Original → draft · lower is closer.</small>`;
     }
     el('rf-results').innerHTML = (Object.keys(gapKeys) as Array<keyof typeof gapKeys>)
@@ -945,7 +963,8 @@ export function openReferenceStudio(
         closer +
         ' of ' +
         data.length +
-        ' closer than original. Each value shows original → draft error. Lower is closer.',
+        ' closer than original. ' +
+        (transitionMisses().length ? 'Check transitions in Score.' : 'Lower error is closer.'),
     );
   }
   async function audition(proposed: StudyFrame[], indices: number[], job: AbortSignal) {
@@ -1275,6 +1294,14 @@ export function openReferenceStudio(
       'change',
     );
   }
+  act('rf-next-edge', () => {
+    const misses = transitionMisses();
+    const target = misses.find(j => j > chosen) ?? misses[0];
+    if (target === undefined) return;
+    view(false);
+    pick(target);
+    button('rf-next-edge').scrollIntoView({ block: 'nearest' });
+  });
   act('rf-locate', () => pick(chosen));
   act('rf-run-fade', () => {
     const m = schedule()[chosen];
