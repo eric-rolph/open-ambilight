@@ -2,6 +2,8 @@
 
 [Open Native projects with Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=exchange&view=native&at=42) or choose **File exchange → Native projects**. Work with offline copies. Keep your Studio Production ZIP and the native application's own backups and media.
 
+Choose **Application** to see the project extension, supported exports and return steps before opening a file. In Tools, a filename such as `festival.vwx` opens the corresponding guide. In File exchange, search for `review.native.zip` to return to the general picker. Switching tabs or searching for another extension leaves a loaded review intact. Only **Change project** or a new file selection starts a replacement. A filename search cannot validate a file or confirm a reload in the original application.
+
 ## Make a revision
 
 1. Choose the native project. Select its matching export at the same time or attach it later. Studio keeps the native file in memory and displays its SHA-256 fingerprint. The file name and header cannot establish that a companion export belongs to the project. Check that association yourself.

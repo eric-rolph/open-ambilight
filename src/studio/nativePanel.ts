@@ -1,4 +1,5 @@
 import './nativePanel.css';
+import { handoffGuide, platforms, type ProjectKind } from './nativeFormats';
 import { download, esc, icon } from './ui';
 import type { Show } from './model';
 import { extension } from './fileExchange';
@@ -132,12 +133,14 @@ function graphView(graph?: Graph, plan?: string, field?: Inventory['fields'][num
     }</details>`;
 }
 type Options = {
+  preferred?: ProjectKind;
   active: () => boolean;
   back: () => void;
   review: (file: File, resume: (copy?: File) => void) => void;
 };
 
 export function nativePanel(body: HTMLElement, show: Show, initial: File[], options: Options) {
+  let preferred = options.preferred;
   let project: Awaited<ReturnType<typeof inspectProject>> | undefined;
   let input: Handoff | undefined, sent: File | undefined, proof: ReturnSet | undefined;
   let pending: File | undefined,
@@ -312,7 +315,15 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
       ? `<div class="np-file">${row(p.file)}</div>
           <details><summary>${esc(p.identification)} · SHA-256</summary><code>${p.source.sha256}</code></details>
           <p>${esc(p.platform.how)}</p>${p.kind === 'toe' ? visualEditor(inventory, visualIndex, decimal, digest) + graphView(graph, digest, inventory?.fields[visualIndex]) : ''}`
-      : '<p>Keep the original with your edits. Choose a project on its own or alongside its export. You can also reopen a Studio native ZIP.</p><div class="np-types"><span>grandMA3 · SHOW</span><span>Spotlight · VWX</span><span>Eos · ESF / ESF3D</span><span>TouchDesigner · TOE</span><span>Resolume · AVC / WIRE</span><span>Max · MAXPAT</span><span>REAPER · RPP</span></div>';
+      : `<div class="np-guide">
+          <label for="np-platform">Application</label>
+          <select id="np-platform">
+            <option value="">All supported projects</option>
+            ${Object.entries(platforms).sort(([,a],[,b]) => a.title.localeCompare(b.title)).map(([kind, app]) =>
+              `<option value="${kind}" ${preferred === kind ? 'selected' : ''}>${esc(app.title)} · ${kind.toUpperCase()}</option>`).join('')}
+          </select>
+          <div id="np-guide" aria-live="polite"></div>
+        </div>`;
     const reviewFile =
       input?.original ??
       (pending && p?.platform.accepts.includes(extension(pending.name)) ? pending : undefined);
@@ -411,7 +422,24 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
         node.disabled = true;
       return;
     }
-    pick('open', nativeTypes + ',.mvr,.csv,.xml,.tsv,.table,.zip', start, true);
+    const allTypes = nativeTypes + ',.mvr,.csv,.xml,.tsv,.table,.zip';
+    if (p) pick('open', allTypes, start, true);
+    else {
+      const selector = get<HTMLSelectElement>('platform');
+      const guide = () => {
+        const route = preferred && handoffGuide(preferred);
+        get('guide').innerHTML = route
+          ? `<strong id="np-files">${esc(route.files)}</strong>
+            <p>${esc(route.scope)}</p><p id="np-instructions">${esc(route.how)}</p>`
+          : '<p>Choose an application for file requirements, or open a project and its export together. Reopen a Studio handoff or review with its .native.zip file.</p>';
+        pick('open', route ? route.picker : allTypes, start, true);
+      };
+      selector.onchange = () => {
+        preferred = Object.hasOwn(platforms, selector.value) ? selector.value as ProjectKind : undefined;
+        guide();
+      };
+      guide();
+    }
     if (p) {
       if (p.kind === 'toe') {
         pick('inventory', '.json', ([file]) =>
@@ -659,7 +687,10 @@ export function nativePanel(body: HTMLElement, show: Show, initial: File[], opti
   }
   if (initial.length) start(initial);
   else draw();
-  return (files: File[]) => {
+  return (files: File[], kind?: ProjectKind | null) => {
+    // Browsing a different filename must never discard a review already in progress.
+    // Tab switches preserve the guide. A generic handoff search clears the filter.
+    if (!project && !busy && kind !== undefined) preferred = kind ?? undefined;
     if (files.length && !busy) start(files);
     else draw();
   };

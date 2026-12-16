@@ -15,6 +15,8 @@ describe('Studio tool search', () => {
     expect(exactTool('save as')).toBe('showFiles');
     expect(exactTool('Export show')).toBe('save');
     expect(exactTool('undo history')).toBeUndefined();
+    expect(exactTool('Workspace')).toBe('workspace');
+    expect(exactTool('Second screen')).toBe('monitor');
   });
   it('reserves explicit locators for the active production', () => {
     for (const query of ['cue 7', 'fixture #400', 'dmx 1.001', 'DMX 2 / 46', 'cue:.5', 'mvr id LX3'])

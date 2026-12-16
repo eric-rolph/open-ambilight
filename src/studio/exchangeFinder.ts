@@ -1,4 +1,5 @@
 import { esc, icon } from './ui';
+import { handoffGuide, platforms, projectKindFor, type ProjectKind } from './nativeFormats';
 import './exchangeFinder.css';
 
 type Path = {
@@ -11,7 +12,7 @@ type Path = {
   also?: string;
   source?: string;
 };
-const projectFormats = ['SHOW', 'VWX', 'ESF', 'ESF3D', 'TOE', 'RPP', 'AVC', 'WIRE', 'MAXPAT'];
+const projectFormats = Object.keys(platforms).map(key => key.toUpperCase());
 const paths: Path[] = [
   {
     title: 'Native projects',
@@ -258,7 +259,7 @@ const paths: Path[] = [
 const clean = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '');
 export function isNativeProjectQuery(value: string) {
   const term = value.trim().toLowerCase();
-  return /(?:^|\.)native\.zip$/.test(term) || projectFormats.includes(term.split('.').at(-1)!.toUpperCase());
+  return /(?:^|\.)native\.zip$/.test(term) || !!projectKindFor(term);
 }
 export function findExchange(value: string) {
   const term = value.trim().toLowerCase();
@@ -274,7 +275,12 @@ export function findExchange(value: string) {
       const tags = [clean(title), clean(via), clean(also ?? ''), source ?? ''];
       const formats = via.toLowerCase().split(/[^a-z0-9]+/);
       // A project file is different from the app's exchange format. Keep both paths visible.
-      if (native && item.target === 'native') return { item, rank: 7 };
+      if (native && item.target === 'native') {
+        const kind = projectKindFor(term);
+        if (!kind) return { item, rank: 7 };
+        const guide = handoffGuide(kind);
+        return { item: { ...item, title: guide.title, via: guide.files, open: guide.scope, save: guide.how }, rank: 7 };
+      }
       const rank =
         source === search || tags[0] === search
           ? 6
@@ -302,7 +308,7 @@ export function findExchange(value: string) {
 export const finderMarkup = `<div class="ef" id="fe-finder" hidden>
 <label>${icon('Search', 15)}<input type="search" id="ef-query" placeholder="Find an app or format" aria-label="Find an app or format" maxlength="120" autocomplete="off" spellcheck="false"></label>
 </div>`;
-export function exchangeFinder(root: HTMLElement, render: (tab: number) => void, showNative: () => void) {
+export function exchangeFinder(root: HTMLElement, render: (tab: number) => void, showNative: (kind: ProjectKind | null) => void) {
   const input = root.querySelector<HTMLInputElement>('#ef-query')!;
   const finder = root.querySelector<HTMLElement>('#fe-finder')!;
   const shelf = document.createElement('div');
@@ -321,8 +327,9 @@ export function exchangeFinder(root: HTMLElement, render: (tab: number) => void,
     root.querySelector('.ef-match')?.classList.remove('ef-match');
   }
   function choose(path: Path) {
+    const kind = projectKindFor(input.value);
     clear();
-    if (path.target === 'native') showNative();
+    if (path.target === 'native') showNative(kind ?? null);
     else render(path.tab);
     const el = path.target.includes('[')
       ? root.querySelector<HTMLElement>(path.target)

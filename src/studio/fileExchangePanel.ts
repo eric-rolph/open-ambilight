@@ -1,5 +1,6 @@
 import './fileExchange.css';
 import { finderMarkup, exchangeFinder } from './exchangeFinder';
+import { projectKindFor, type ProjectKind } from './nativeFormats';
 import { exportTable } from './touchTable';
 import { encodeTouchDat } from './touchDat';
 import { inspectPair } from './maPairReview';
@@ -55,7 +56,7 @@ export function openFileExchange(
   s: Show,
   apply: (next: Show, whole?: 'reference' | 'stack', holdCue?: number) => void,
   next: OpenNext,
-  initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames' | 'design' | 'native' | { search: string },
+  initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames' | 'design' | 'native' | { search: string } | { native: string },
   desk?: Omit<PoseDesk, 'show'> & {
     unlink: () => void;
     music?: import('./outputPanel').TraceMusic;
@@ -84,7 +85,7 @@ export function openFileExchange(
     file = get<HTMLInputElement>('file'),
     status = get('note');
   const active = () => root.isConnected && dialog.open;
-  const find = exchangeFinder(root, render, () => void openProjects([]));
+  const find = exchangeFinder(root, render, kind => void openProjects([], kind));
   let generation = 0;
   // Keep the native project private to this dialog while browsing the other formats.
   let native: ReturnType<typeof import('./nativePanel').nativePanel> | undefined;
@@ -761,19 +762,20 @@ export function openFileExchange(
       }
     }
   }
-  async function openProjects(files: File[]) {
+  async function openProjects(files: File[], preferred?: ProjectKind | null) {
     const number = advance();
     find(true);
     nativeGeneration = number;
     const current = () => active() && number === generation;
     selectTab(targets.length);
     notify();
-    if (native) return native(files);
+    if (native) return native(files, preferred);
     body.textContent = 'Opening native projects…';
     try {
       const { nativePanel } = await import('./nativePanel');
       if (!current()) return;
       native = nativePanel(body, s, files, {
+        preferred: preferred ?? undefined,
         active: () => active() && nativeGeneration === generation,
         back: () => {
           render(lastFormat);
@@ -890,6 +892,8 @@ export function openFileExchange(
     acceptFiles(Array.from(e.dataTransfer?.files ?? []));
   };
   if (initial === 'native') void openProjects([]);
+  else if (initial && typeof initial === 'object' && 'native' in initial)
+    void openProjects([], projectKindFor(initial.native));
   else if (initial && typeof initial === 'object' && 'search' in initial) {
     render(0);
     find(true, initial.search);

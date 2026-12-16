@@ -10,6 +10,16 @@ Start in [Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall
 4. Open **Cues** and select **Edit look** for a cue. In **Design**, pick a layer to change its colors. Use **Motion** to shape a phrase. **Hold** keeps the look active as the song plays. Click it to return to **Follow**.
 5. Use **Assistant** with Ctrl+K or Cmd+K for a proposed edit. Compare the original with the proposal and select the changes you want. Press **/** and search for **Programming sources** to review authorship and protect edits.
 
+## Set up your screens
+
+On a desktop, choose **Layout** in the bottom bar or press **Shift+W**. Each editing view remembers its own arrangement. In Design, start with **Balanced**, **Stage focus**, **Programming** or **Timing**. Drag a side divider or the edge just above the transport. A focused divider accepts arrow keys, Shift for larger steps, Home and End for its limits, and Enter to reset. Double-click resets one size. Escape cancels a drag.
+
+Choose **Swap sides** to move the inspector to the left. Use the buttons at the stage edges to restore hidden panels. **F** expands the stage temporarily. Show Director keeps **Show story** available for reviewing a draft. Patch and Cues remember separate timeline heights. Live keeps its own controls. Compact screens return to the standard controls automatically.
+
+To keep a reusable layout, enter a name, choose **Save as**, then **Apply layout**. To recall it, select the name, choose **Load**, then **Apply layout**. Cancel discards pending changes to the layout library. Each view can keep up to 12 named layouts in this browser. A show export contains none of these preferences.
+
+For a second display, choose **Cue monitor** under Layout or type **second screen** in Tools. Allow the popup and move it to the other display. It shows current and upcoming cues, notes, clock source, countdowns, hold and blackout. The monitor is read-only. If updates stop, the window hides stale readings after two seconds and warns of disconnection after six seconds. This depends on the browser continuing to run. A computer or browser freeze can stop both displays.
+
 ## Navigate a production
 
 | Type in Tools | Where it leads |
@@ -21,6 +31,8 @@ Start in [Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall
 | `tracking` | Cue tracking. Use **Programming** for timing, palettes, motion and linked steps. |
 | `REAPER` | Supported exchange routes for markers and project handoff. |
 | `tour.vwx` | Native projects. Pair an original with a supported companion export for review. |
+| `workspace` | Panel sizes and saved arrangements for the current editing view. |
+| `second screen` | The read-only cue monitor. |
 
 Use the up and down arrows to move through results. Press Enter to choose a focused item. Escape clears the search, then closes the menu. **Practice shows** opens other productions. Keep a copy of your work before switching.
 
@@ -30,7 +42,7 @@ Patch and Cues remember separate scroll positions during the session. Choose a f
 
 Use **Files & exchange** to find what each format can carry. For example, choose **Compare a returned MVR** to inspect a drawing against the current rig. A vendor project may require a companion export and a reload in the original application. Opening a file by extension alone cannot establish fidelity.
 
-In **Native projects**, switching exchange tabs retains the current review. If a replacement fails, use the recovery option to return to the previous review. Save the handoff or review ZIP before closing the dialog. Retain the production ZIP and original media for recovery. See [formats and limits](file-exchange.md).
+In **Native projects**, select the originating application to see which files to bring and what can change. Searching for a project filename preselects its guide. For a Spotlight drawing, select the VWX and its MVR export together. To work with only the MVR, choose **Rig & patch**. Switching exchange tabs retains the current review. If a replacement fails, use the recovery option to return to the previous review. Save the handoff or review ZIP before closing the dialog. Retain the production ZIP and original media for recovery. See [formats and limits](file-exchange.md).
 
 ## Repeat the browser rehearsal
 
@@ -38,6 +50,9 @@ With Chrome and Python Playwright installed, build with `npm run build`, then ru
 
 ```sh
 python scripts/smoke_navigation.py http://127.0.0.1:5252/
+python scripts/smoke_workspace.py http://127.0.0.1:5252/
+python scripts/smoke_operator_monitor.py http://127.0.0.1:5252/
+python scripts/smoke_handoff_guide.py http://127.0.0.1:5252/
 python scripts/smoke_director_draft.py http://127.0.0.1:5252/
 python scripts/smoke_file_exchange.py http://127.0.0.1:5252/
 python scripts/smoke_native_projects.py http://127.0.0.1:5252/

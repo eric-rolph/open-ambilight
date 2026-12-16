@@ -197,7 +197,6 @@ import { counterpoint, threeVoices } from './counterpoint';
 import { hasMatrix, isPixelBank, physicalBank } from './pixelLook';
 import { DemoWall, demoTrack } from '../walls/demo';
 import { preparePlayerAudio } from './playerAudio';
-
 import { WorkspaceLayout } from './workspace';
 
 const root = byId('studio');
@@ -1565,7 +1564,7 @@ function exchangeMusic(show: Show, live=false): import('./outputPanel').TraceMus
   };
 }
 
-async function exchangeFiles(initial?: File | 'video' | 'bodies' | 'timing' | 'levels' | 'frames' | 'design' | 'native' | { search: string }) {
+async function exchangeFiles(initial?: Parameters<typeof import('./fileExchangePanel').openFileExchange>[3]) {
   const check = () => {
     notLive();
     if (run || auditionPlan || stack || chase || msc || director || calls.recording || playbacks.rehearsing || audio.loading)
@@ -3966,7 +3965,7 @@ async function act(action: string, reviewed?: Director) {
       return rehearsalRoom.open();
     }
     case 'exchange':
-      if (v === 'native') return exchangeFiles('native');
+      if (v === 'native') return exchangeFiles({ native: action.split(':')[2] ?? '' });
       if (v === 'search') return exchangeFiles({ search: decodeURIComponent(action.slice('exchange:search:'.length)) });
       return exchangeFiles();
     case 'save':

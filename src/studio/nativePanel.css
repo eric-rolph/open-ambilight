@@ -1,4 +1,23 @@
 dialog.file-exchange .np {
+  & .np-guide {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 12px;
+    align-items: center;
+  }
+  & .np-guide label { color: #c1c3d2; font-size: 12px; }
+  & #np-platform { width: 100%; font-size: 12px; }
+  & #np-guide {
+    grid-column: 1/-1;
+    display: grid;
+    gap: 6px;
+    line-height: 1.5;
+  }
+  & #np-files { color: var(--cyan); font-size: 13px; }
+  & #np-instructions { color: #d1d3df; }
+  @media (max-width: 520px) {
+    & .np-guide { grid-template-columns: minmax(0,1fr); gap: 7px; }
+  }
   & article,
   & .np-ready,
   & .np-result {

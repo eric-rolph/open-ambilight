@@ -6,6 +6,7 @@ import { mountOffline } from './offlineStudio';
 import { findTargets } from './showTargets';
 import { isNightfallRig } from './nightfallRig';
 import { findExchange, isNativeProjectQuery } from './exchangeFinder';
+import { projectKindFor } from './nativeFormats';
 import { directLookup, exactTool, rankTools, type Command } from './toolSearch';
 import './showMenu.css';
 
@@ -415,7 +416,11 @@ function formatResult(text: string): Command | undefined {
   if (term.length < 2 || !/[a-z]/i.test(term)) return;
   const path = findExchange(term)[0];
   if (!path) return;
-  if (path.target === 'native' && isNativeProjectQuery(term)) return registry.get('exchange:native');
+  if (path.target === 'native' && isNativeProjectQuery(term)) {
+    const kind = projectKindFor(term);
+    if (!kind) return registry.get('exchange:native');
+    return ['exchange:native:' + kind, 'Repeat2', path.title + ' · Native projects', path.via + ' · ' + path.open];
+  }
   const ext = /(?:^|\.)(mvr|gdtf|xml|csv|json|mid|zip|svg|dxf|tsv)$/i.exec(term)?.[1];
   const title = ext ? ext.toUpperCase() : path.title;
   const detail = ext ? 'Review supported apps, formats and import options' : path.via + ' · ' + path.open;
