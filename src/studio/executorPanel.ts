@@ -9,6 +9,7 @@ import { programSlot } from './executorEditor';
 import { openTakeEditor } from './takeEditor';
 import { openPlaybackTracking } from './playbackTrackingPanel';
 import { priorityNames } from './playbackRules';
+import { assignment, midiLevel, onPress, PadGestures, padNames, type Pad } from './executorControls';
 import './executor.css';
 
 type Host = {
@@ -25,6 +26,7 @@ type Host = {
   stackControls:()=>string;
   followable: () => boolean;
   delay: () => number;
+  learnSpeed: (master: number) => void;
   dirty: () => void;
   save: (s: Show) => void;
   previewPage: (preview: PagePreview) => void;
@@ -34,6 +36,20 @@ const now = () => performance.now() / 1000;
 const percent = (level: number) => Math.round(100 * level) + '%';
 const button = (a: string, title: string, i?: Icon, label = '', cls = '') =>
   `<button type="button" class="${cls}" data-pb="${a}" title="${esc(title)}" aria-label="${esc(title)}">${i ? icon(i, 14) : ''}${label}</button>`;
+const pads = Object.keys(padNames) as Pad[];
+const actionIcons = { bump: 'Zap', temp: 'CircleDashed', swop: 'Spotlight', toggle: 'Power', learn: 'Gauge', off: 'CircleStop' } as const;
+function padButton(x: Executor, pad: Pad, n: number) {
+  const { press, release } = assignment(x, pad);
+  const label = (a: typeof press) => a === 'learn' ? 'Tap M' + (x.controls?.master ?? 1) : onPress[a];
+  const keys = pad === 'go' ? String(n) : pad === 'flash' ? 'Shift + ' + n : '';
+  const name = [label(press) + ' · ' + x.name, release !== 'none' ? 'Release → ' + label(release) : '', keys].filter(Boolean).join(' · ');
+  const marker = release === 'none' ? '' : '<sup aria-hidden="true">↑</sup>';
+  const key = press === 'none' ? release : press;
+  if (key === 'none') return button(pad, name, undefined, '–', 'pb-unused');
+  const text = key === 'go' ? 'GO' : pad === 'go' ?
+    (key === 'learn' ? 'M' + (x.controls?.master ?? 1) : label(key)) : '';
+  return button(pad, name, text || key === 'go' ? undefined : actionIcons[key], text + marker);
+}
 function tile(slot: number, x?: Executor) {
   const n = ((slot - 1) % 8) + 1;
   const index = `<kbd>${n}</kbd>`;
@@ -47,7 +63,7 @@ function tile(slot: number, x?: Executor) {
  <div class="pb-info"><span>${modes[x.mode]}</span>${x.trackingPriority === undefined ? '' : button('assert', 'Assert ' + x.name + ' tracked values without advancing', undefined, 'Assert')}<small></small></div>
  <div class="pb-meter"><i></i></div>
  <label><input type="range" min="0" max="1" step="0.01" value="${x.level}" aria-label="Playback ${slot} level"><output>${percent(x.level)}</output></label>
- <div class="pb-pads">${button('go', `GO ${x.name} (${n})`, undefined, 'GO')}${button('flash', `Hold for full · Shift + ${n}`, 'Zap')}${button('off', 'Release ' + x.name, 'CircleStop')}</div></div>`;
+ <div class="pb-pads">${pads.map((pad) => padButton(x, pad, n)).join('')}</div></div>`;
 }
 
 /** Manual gestures have a wall clock. Takes use show time for repeatable seeks. */
@@ -64,7 +80,22 @@ export class PlaybackDesk {
   private rec?: TakeRecorder;
   private eventTime = 0;
   private paintAt = -1;
-  private grips = new Map<string, Executor>();
+  private grips = new PadGestures((x, a) => {
+    if (a === 'learn') {
+      if (this.rehearsing) return toast('Speed learning is unavailable during recording or replay.');
+      this.h.learnSpeed(x.controls?.master ?? 1);
+      return;
+    }
+    if (a === 'toggle') {
+      const t = this.rec ? this.h.time() : now();
+      this.rack.advance(t, this.h.show().bpm, this.fired);
+      const v = this.rack.status(x, t, this.h.show().bpm);
+      this.perform(x, v.on || v.bump || v.queued ? 'off' : 'go');
+      return;
+    }
+    this.perform(x, a);
+  });
+  private assist = 0;
 
   private lastPlaying = false;
   private saving = false;
@@ -99,9 +130,12 @@ export class PlaybackDesk {
       const a = (e.target as HTMLElement).closest<HTMLElement>('[data-pb]');
       if (!a) return;
       const id = Number(a.closest<HTMLElement>('[data-slot]')?.dataset.slot);
-      if (a.dataset.pb === 'flash' && e.detail === 0) {
-        this.press('assist', id);
-        window.setTimeout(() => this.lift('assist'), 250);
+      if (a.closest('.pb-pads')) {
+        // Physical buttons already fired on pointerdown or keydown.
+        if (e.detail !== 0) return;
+        const code = 'assist' + ++this.assist;
+        this.press(code, id, a.dataset.pb as Pad);
+        window.setTimeout(() => this.lift(code), 250);
       } else this.action(a.dataset.pb!, id, e.shiftKey).catch(toastError);
     });
     el.addEventListener('change', (e) => {
@@ -117,14 +151,21 @@ export class PlaybackDesk {
     });
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      const a = (e.target as HTMLElement).closest<HTMLElement>('[data-pb=flash]');
-      if (a) {
+      const a = (e.target as HTMLElement).closest<HTMLButtonElement>('.pb-pads button');
+      if (a && !a.disabled) {
         a.setPointerCapture(e.pointerId);
-        this.press('ptr' + e.pointerId, Number(a.closest<HTMLElement>('[data-slot]')?.dataset.slot));
+        this.press('ptr' + e.pointerId, Number(a.closest<HTMLElement>('[data-slot]')?.dataset.slot), a.dataset.pb as Pad);
       }
     });
+    el.addEventListener('keydown', (e) => {
+      const a = (e.target as HTMLElement).closest<HTMLButtonElement>('.pb-pads button');
+      if (!a || a.disabled || !['Space', 'Enter', 'NumpadEnter'].includes(e.code)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) this.press(e.code, Number(a.closest<HTMLElement>('[data-slot]')?.dataset.slot), a.dataset.pb as Pad);
+    });
     for (const key of ['pointerup', 'pointercancel', 'lostpointercapture'])
-      el.addEventListener(key, (e) => this.lift('ptr' + (e as PointerEvent).pointerId));
+      el.addEventListener(key, (e) => this.lift('ptr' + (e as PointerEvent).pointerId, key !== 'pointerup'));
     window.addEventListener('blur', () => this.releaseHeld());
     window.addEventListener('keyup', (e) => this.lift(e.code));
     document.addEventListener('visibilitychange', () => {
@@ -169,7 +210,7 @@ export class PlaybackDesk {
   reset() {
     this.hud.hidden = true;
     this.rack.reset();
-    this.grips.clear();
+    this.grips.reset();
     this.rec = undefined;
     this.replay = false;
     this.starter = undefined;
@@ -273,12 +314,14 @@ export class PlaybackDesk {
       level.style.setProperty('--pct', percent(v.level));
       if (Math.abs(level.valueAsNumber - v.level) > 0.0001) level.value = String(v.level);
       const info = tile.querySelector('.pb-info span')!;
-      const status = v.queued
+      const status = v.muted
+        ? 'Muted'
+        : v.queued
         ? 'Queued'
         : v.tail
           ? 'Fading'
           : v.bump
-            ? 'Bump'
+            ? v.hold === 'swop' ? 'Swop' : v.hold === 'temp' ? 'Temp' : 'Bump'
             : v.on
               ? x.mode === 'manual'
                 ? 'Active'
@@ -310,7 +353,13 @@ export class PlaybackDesk {
       tile.classList.toggle('pb-held', v.bump);
       tile.style.setProperty('--level', v.output.toFixed(3));
       tile.style.setProperty('--beat', String(v.progress));
-      tile.querySelector('[data-pb=go]')!.setAttribute('aria-pressed', String(v.on));
+      for (const pad of pads) {
+        const { press } = assignment(x, pad);
+        const b = tile.querySelector<HTMLButtonElement>('[data-pb=' + pad + ']')!;
+        const held = v.hold === press;
+        b.classList.toggle('pb-down', held);
+        b.setAttribute('aria-pressed', String(held || ((press === 'go' || press === 'toggle') && v.on)));
+      }
     }
   }
   private log(x: Executor, a: EventType, v?: number, t = this.h.time(), target?: ClaimTarget) {
@@ -327,8 +376,9 @@ export class PlaybackDesk {
     }
   }
   private perform(x: Executor, a: EventType, value?: number) {
-    if (this.replay || this.h.setTakes() || (a !== 'release' && (!this.h.live() || !this.h.available())))
+    if (this.replay || this.h.setTakes() || (a !== 'release' && a !== 'off' && (!this.h.live() || !this.h.available())))
       return;
+    if (a === 'off') this.grips.forget(x);
     const delay = a === 'go' ? this.h.delay() : 0;
     const t = this.rec ? this.h.time() : now();
     if (delay > 0) this.rack.queue(x, t + delay / 1000);
@@ -341,19 +391,16 @@ export class PlaybackDesk {
     this.h.dirty();
   }
   private fired = (x: Executor, t: number) => this.log(x, 'go', undefined, t);
-  private press(id: string, n: number) {
+  private press(id: string, n: number, pad: Pad) {
     const x = this.slot(n);
-    if (!x || this.grips.has(id) || this.replay || this.h.setTakes()) return;
-    this.grips.set(id, x);
-    this.perform(x, 'bump');
+    if (!x || this.replay || this.h.setTakes() || !this.h.live() || !this.h.available()) return;
+    this.grips.down(id, x, pad);
   }
-  private lift(id: string) {
-    const x = this.grips.get(id);
-    this.grips.delete(id);
-    if (x && ![...this.grips.values()].includes(x)) this.perform(x, 'release');
+  private lift(id: string, cancel = false) {
+    this.grips.up(id, cancel || dialog.open || document.hidden || !this.h.live() || !this.h.available());
   }
   releaseHeld() {
-    for (const id of [...this.grips.keys()]) this.lift(id);
+    this.grips.cancel();
   }
   /** MIDI notes operate on the visible page. Releases remember the original slot. */
   midi(data: Uint8Array, channel: number) {
@@ -362,18 +409,18 @@ export class PlaybackDesk {
     if ((status & 15) + 1 !== channel || data.length !== 3) return;
     const note = op === 144 || op === 128;
     const number = note ? n - 36 : n - 20;
-    if (note && number >= 8 && number < 16 && (op === 128 || !v)) {
+    if (note && number >= 0 && number < 24 && (op === 128 || !v)) {
       this.lift('m' + n);
       return;
     }
     if (dialog.open || document.hidden || this.hidden || (!v && note)) return;
     const x = this.slot(this.nth((number % 8) + 1));
     if (number < 0 || !x) return;
-    if (op === 176 && number < 8) this.perform(x, 'level', v / 127);
-    if (op !== 144) return;
-    if (number < 8) this.perform(x, 'go');
-    else if (number < 16) this.press('m' + n, x.slot);
-    else if (number < 24) this.perform(x, 'off');
+    if (op === 176 && number < 8) {
+      const level = midiLevel(x, this.rack.level(x), v);
+      if (level !== undefined) this.perform(x, 'level', level);
+    }
+    if (op === 144 && number < 24) this.press('m' + n, x.slot, pads[Math.floor(number / 8)]);
   }
   key(e: KeyboardEvent) {
     if (!this.h.live() || e.ctrlKey || e.altKey || e.metaKey || !this.h.available()) return false;
@@ -383,10 +430,8 @@ export class PlaybackDesk {
     }
     if (this.hidden || !/^Digit[1-8]$/.test(e.code)) return false;
     if (!e.repeat) {
-      const n = this.nth(Number(e.code.slice(-1))),
-        x = this.slot(n);
-      if (e.shiftKey) this.press(e.code, n);
-      else if (x) this.perform(x, 'go');
+      const n = this.nth(Number(e.code.slice(-1)));
+      this.press(e.code, n, e.shiftKey ? 'flash' : 'go');
     }
     return true;
   }
@@ -473,7 +518,7 @@ export class PlaybackDesk {
     toast(
       replay
         ? 'Preview · Press Stop or Esc to exit replay.'
-        : 'Recording playbacks only · Use keys 1–8 for GO, Shift + number to hold full.',
+        : 'Recording playbacks · Keys 1–8 press the left button. Shift + number presses the middle button.',
     );
   }
   private async action(a: string, n: number, restart: boolean) {
@@ -484,12 +529,11 @@ export class PlaybackDesk {
       return;
     }
     if (a === 'clear' || (a === 'replay' && this.h.setTakes())) return this.clear();
-    if (a === 'go' || a === 'off' || a === 'assert') {
+    if (a === 'assert') {
       const x = this.slot(n);
       if (x) this.perform(x, a);
       return;
     }
-    if (a === 'flash') return;
     if (a === 'tracking') {
       const x = this.slot(n);
       if (!x) return;

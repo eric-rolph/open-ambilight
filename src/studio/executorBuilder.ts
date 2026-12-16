@@ -28,7 +28,7 @@ function ribbon(s: Show, x: Executor, events: TakeEvent[]) {
     on = undefined;
   }
   for (const e of starts) {
-    if (e.action === 'go' || e.action === 'bump') {
+    if (e.action === 'go' || e.action === 'bump' || e.action === 'swop' || e.action === 'temp') {
       finish(e.at);
       on = e.at;
     }

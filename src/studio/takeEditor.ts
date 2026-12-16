@@ -12,6 +12,8 @@ const actions: Record<TakeEvent['action'], string> = {
   off: 'Off',
   level: 'Level',
   bump: 'Bump',
+  temp: 'Temp',
+  swop: 'Swop',
   release: 'Release',
 };
 const pageLength = 24;

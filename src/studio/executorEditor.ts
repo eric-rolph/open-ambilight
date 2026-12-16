@@ -7,6 +7,7 @@ import { modes, mixes, type Executor } from './executors';
 import { labelPriority } from './playbackRules';
 import { editedColor, keepLayerColor } from './arcColor';
 import { colorStatus } from './arcLayers';
+import { assignment, encoderModes, onLift, onPress, padNames, type Pad } from './executorControls';
 
 const control = (
   id: string,
@@ -42,6 +43,26 @@ export function programSlot(
   open('Playback ' + pad(n) + ' · Page ' + Math.ceil(n / 8), '<form id="pb-editor"></form>');
   dialog.classList.add('playback-editor');
   const box = byId<HTMLFormElement>('pb-editor');
+  const pads = Object.keys(padNames) as Pad[];
+  const masterNames = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, 'Master ' + (i + 1)]));
+  const bindings = () => `<details class="pe-bindings" ${box.querySelector('.pe-bindings[open]') ? 'open' : ''}>
+    <summary>Button assignments &amp; MIDI</summary>
+    ${pads.map((pad, i) => {
+      const a = assignment(x, pad);
+      const name = padNames[pad];
+      return `<div class="pe-binding"><strong>${name}<small>Note ${36 + i * 8 + (n - 1) % 8}</small></strong>
+        ${control('press.' + pad, name + ' press', a.press, onPress)}
+        ${control('release.' + pad, name + ' release', a.release, onLift)}
+      </div>`;
+    }).join('')}
+    <div class="pe-fields">
+      ${control('bind.master', 'Learn speed target', x.controls?.master ?? 1, masterNames)}
+      ${control('bind.encoder', 'Level · CC ' + (20 + (n - 1) % 8), x.controls?.encoder ?? 'absolute', encoderModes)}
+      ${check('bind.protect', 'Protect from Swop', !!x.controls?.protect)}
+      ${action('defaults', 'Reset button and MIDI settings', 'RotateCcw', 'Reset controls')}
+    </div>
+    <p>Flash holds full. Temp follows the fader. Swop holds full and mutes other unprotected playbacks. Lifting ends the hold before the release action. Learn speed taps a master outside recording.</p>
+  </details>`;
   const free = Object.fromEntries(
     Array.from({ length: 64 }, (_, i) => i + 1)
       .filter((id) => !draft.executors.some((e) => e.slot === id))
@@ -81,6 +102,7 @@ export function programSlot(
      ${x.mode === 'manual' ? control('x.exclusive', 'Exclusive', x.exclusive, { 0: 'Off', ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, 'Group ' + (i + 1)])) }) : control('x.level', 'Start level (%)', Math.round(x.level * 100))}
     </div>
     <div class="pe-fields">${x.trackingPriority === undefined ? check('x.motion', 'Drive movement', x.motion) : ''}${x.mode === 'manual' ? '' : control('x.exclusive', 'Exclusive group · 0 off', x.exclusive, undefined, 0, 8, 1)}</div>
+    ${bindings()}
     <h3>Stack · ${x.steps.length} / 32 ${x.mode === 'manual' ? '' : check('animate', 'Run in preview', animate)}</h3>
     <div class="pe-tools">${control('step', 'Selected step', step, names(x.steps))}${action('up', 'Move step earlier', 'ArrowUp')}${action('down', 'Move step later', 'ArrowDown')}${action('drop', 'Remove step', 'Trash2')}</div>
     <div class="pe-tools">${control('cue', 'Capture from', cue, { now: 'Current cue + live looks', ...names(s.cues) })}${action('add', 'Add cue to stack', 'Plus', 'Add')}${action('replace', 'Replace step with this cue', 'Repeat2')}</div>
@@ -113,6 +135,18 @@ export function programSlot(
     const key = input.dataset.p;
     if (!key || !input.validity.valid) return;
     const [owner, k] = key.split('.');
+    if (owner === 'press' || owner === 'release') {
+      x.controls ??= {};
+      x.controls[k as Pad] = { ...assignment(x, k as Pad), [owner]: input.value };
+      return;
+    }
+    if (owner === 'bind') {
+      x.controls ??= {};
+      if (k === 'master') x.controls.master = Number(input.value);
+      if (k === 'encoder') x.controls.encoder = input.value as keyof typeof encoderModes;
+      if (k === 'protect') x.controls.protect = input.checked;
+      return;
+    }
     const c = x.steps[step],
       l = c.layers[layer];
     if (key === 'step') {
@@ -148,7 +182,7 @@ export function programSlot(
     if (owner === 'mask') {
       const id = s.fixtures[Number(k)].id;
       l.mask = input.checked ? [...(l.mask ?? []), id] : l.mask?.filter((item) => item !== id);
-      box.querySelector('summary')!.textContent =
+      box.querySelector('details:not(.pe-bindings) summary')!.textContent =
         'Fixture selection · ' + (l.mask?.length ?? 0) + ' selected';
       return;
     }
@@ -183,6 +217,10 @@ export function programSlot(
     const a = (e.target as HTMLElement).closest<HTMLElement>('[data-do]')?.dataset.do;
     if (!a) return;
     try {
+      if (a === 'defaults') {
+        delete x.controls;
+        return draw();
+      }
       if (a === 'delete') {
         const count = s.take?.filter((e) => e.executor === x.id).length ?? 0;
         if (!confirm('Remove ' + x.name + (count ? ' and ' + count + ' recorded actions' : '') + '?')) return;

@@ -195,12 +195,24 @@ body:is(.sa-open, .fx-open, :has(#dialog:is(.set-editor, .playback-editor)[open]
   flex: 1;
   color: var(--text);
   font-weight: 710;
-  letter-spacing: 0.045em;
+  font-size: 12px;
 }
-.pb-pads [data-pb='flash'] {
+#playbacks .pb-pads button {
+  min-width: 28px;
+  position: relative;
+  padding-inline: 4px;
   touch-action: none;
   user-select: none;
   -webkit-touch-callout: none;
+}
+.pb-pads sup {
+  position: absolute;
+  top: 0;
+  right: 0;
+  font-size: 9px;
+}
+.pb-pads .pb-unused {
+  opacity: 0.45;
 }
 .pb-channel.pb-on {
   background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 15%, var(--panel)), #20212c);
@@ -208,8 +220,7 @@ body:is(.sa-open, .fx-open, :has(#dialog:is(.set-editor, .playback-editor)[open]
 .pb-on .pb-info span {
   color: var(--cyan);
 }
-#playbacks .pb-on .pb-pads [data-pb='go'],
-#playbacks .pb-held [data-pb='flash'] {
+#playbacks .pb-pads button[aria-pressed='true'] {
   background: color-mix(in srgb, var(--ink) 55%, white);
   color: #10111a;
 }
@@ -425,6 +436,31 @@ body:has(.playback-editor[open])
   overflow: auto;
   padding-block: 12px;
   overflow-wrap: anywhere;
+}
+#pb-editor .pe-bindings {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px;
+}
+#pb-editor .pe-bindings summary {
+  cursor: pointer;
+  color: var(--violet);
+}
+#pb-editor .pe-binding {
+  display: grid;
+  grid-template-columns: 74px 1fr 1fr;
+  align-items: end;
+  gap: 8px;
+  margin-block: 10px;
+}
+#pb-editor .pe-binding strong {
+  font-size: 12px;
+}
+#pb-editor .pe-binding small {
+  display: block;
+  margin-top: 3px;
+  color: #acafbf;
+  font-size: 11px;
 }
 @media (max-width: 850px) {
   #dialog.playback-editor[open] {

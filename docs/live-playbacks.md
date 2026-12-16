@@ -19,7 +19,7 @@ Festival, Club, Theatre and Winter build pages without writing a new take. Repro
 
 ## Program the desk
 
-The desk has eight pages of eight slots. Use the page picker or arrows. Running playbacks persist across pages. A small screen can scroll the bank horizontally. Select **Show timeline** in the Playback panel to return to the cue strip.
+The desk has eight pages of eight slots. Use the page picker or arrows. Running playbacks persist across pages. A small screen can scroll the bank horizontally. Select **Show timeline** in the Playback panel to return to the cue strip. The table describes the default button assignments.
 
 | Control | During performance |
 | --- | --- |
@@ -34,6 +34,27 @@ The desk has eight pages of eight slots. Use the page picker or arrows. Running 
 Click a slot name to edit it. An empty slot captures the current cue and temporary Live looks. Add snapshots from other cues, reorder steps or replace an individual step. Each snapshot has its own layers, palette, targeting, music mapping and movement settings. Later edits to the original cue do not change the snapshot. **Also store a copy** writes a separate playback to a free slot. Saving stops running playbacks.
 
 **Manual GO** waits for the next command. **Loop** repeats the sequence. **One shot** plays it once, then releases. Automatic steps last ⅛–64 beats at show tempo. Step fades are limited to the length of an automatic step. Fade in and fade out control the whole playback. **Exclusive** groups 1–8 release the other members on GO, including members on other pages. Zero allows layering.
+
+### Assign the buttons and MIDI encoder
+
+Click a playback name and open **Button assignments & MIDI**. Each slot has three buttons with separate press and release settings. Keys **1–8** follow the left button and **Shift+1–8** follow the middle one. On a focused button, hold **Space** or **Enter**. An upward arrow marks a programmed release action. Hover for the action names. **Reset controls** restores the default buttons, fader, speed target and Swop protection for this slot. Save to apply, or dismiss the editor to discard the draft.
+
+| Action | Behavior |
+| --- | --- |
+| Go+ | Launch or advance. GO respects the launch quantization setting. |
+| Off | Cancel a pending launch and fade out. |
+| Toggle | Start an idle slot. Stop a running slot or cancel a queued launch. |
+| Flash | Hold at full. A latched playback returns to its fader when you lift. |
+| Temp | Hold at the current fader level using the programmed fade in and out. |
+| Swop | Hold at full and temporarily mute other unprotected playbacks across pages. Their clocks continue. The main timeline remains underneath. |
+| Learn speed | Tap a selected speed master from 1 to 8. This is a live control outside recording and replay. |
+| None | Leave an edge unassigned. For example, combine None on press with Go+ on release. |
+
+Flash, Temp and Swop end automatically before the release action runs. Holding several controls on the same slot prioritizes Swop, then Flash, then Temp. Two different slots can Swop together. Use **Protect from Swop** to keep a playback in the mix. Losing focus or changing pages cancels holds and suppresses release-triggered launches. A programmed Off still runs on cancellation.
+
+For example, on slot 1 assign **Toggle** to the left button and **Swop** to the middle. Launch a loop in slot 3. Hold **Shift+1** to isolate the look from slot 1. Release to see the loop resume at its current beat. To keep slot 3 visible throughout, enable its protection.
+
+These assignments are stored in the show and playback bank. A recorded take stores the resulting actions, including Temp, Swop and releases. A Toggle records the resulting GO or Off. Remapping a button later leaves existing take events intact. Releases can also be edited in the event list. Add a Release or Off after a manually inserted hold to end it.
 
 ### Track individual attributes
 
@@ -120,7 +141,7 @@ The list button beside **Build page** opens the event editor. Change time, slot,
 
 ## MIDI and output boundaries
 
-Open **MIDI input**, select a device and channel, then choose **Use playback controls**. This input mode works on the visible page. Channel numbers are 1–16. Notes 36–43 launch, 44–51 bump, 52–59 release and CC 20–27 set levels. Stop listening or leave Live to detach the input. Cue notes, clock chase and MSC are separate input modes.
+Open **MIDI input**, select a device and channel, then choose **Use playback controls**. This input mode works on the visible page. Channel numbers are 1–16. Notes 36–43 press the left buttons, 44–51 the middle and 52–59 the right. Note Off and zero-velocity Note On both lift a button. CC 20–27 control the matching levels. The default absolute fader maps 0–127 to 0–100%. For relative encoders choose the pair your device sends for one clockwise and one counterclockwise tick, either 1 / 127 or 65 / 63. Each tick adjusts the fader by one percentage point. In relative modes 0 and 64 are ignored. Stop listening or leave Live to detach the input. Cue notes, clock chase and MSC are separate input modes.
 
 Editing, recording and replay require disconnected output. Applying a plan or opening a package never starts playback. Manually launched playbacks can affect the normal lighting stream when the operator has already connected an output. Playback slots contain lighting looks only. They cannot fire special effects. Effects clips remain in the visualizer.
 

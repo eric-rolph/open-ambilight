@@ -1,6 +1,7 @@
 import { validateCueStack, type Cue, type Fixture } from './model';
 import { trackingIssue, validAttribute, type Attribute } from './tracking';
 import { validatePolicy, type PriorityClass } from './playbackRules';
+import { validateControls, type ExecutorControls, type Hold } from './executorControls';
 
 export const modes = { manual: 'Manual GO', loop: 'Loop', once: 'One shot' };
 export const mixes = { htp: 'Highest (HTP)', add: 'Add', replace: 'Replace', multiply: 'Multiply' };
@@ -22,13 +23,14 @@ export type Executor = {
   priorityClass?: PriorityClass;
   assertAll?: true;
   hardLtp?: true;
+  controls?: ExecutorControls;
 };
 // A distinct action keeps older readers from treating a targeted Assert as a global one.
 export type ClaimTarget = { fixture: string; attr: Attribute | 'all' };
 export type TakeEvent = {
   at: number;
   executor: string;
-  action: 'go' | 'off' | 'level' | 'bump' | 'release' | 'assert' | 'reclaim';
+  action: 'go' | 'off' | 'level' | Hold | 'release' | 'assert' | 'reclaim';
   target?: ClaimTarget;
   value?: number;
 };
@@ -122,6 +124,7 @@ export function validateExecutors(s: DeskData): void {
     slots.add(x.slot);
     ids.add(x.id);
     validatePolicy(x);
+    validateControls(x.controls);
     validateCueStack({ cues: x.steps, fixtures: s.fixtures, duration: 86400 }, x.trackingPriority !== undefined);
     for (const cue of x.steps) {
       if (cue.marks !== undefined) throw Error('Marks belong to main cues only. Remove playback step marks.');
@@ -142,7 +145,7 @@ export function validateExecutors(s: DeskData): void {
       !e ||
       !valid(e.at, at, s.duration) ||
       !ids.has(e.executor) ||
-      !['go', 'off', 'level', 'bump', 'release', 'assert', 'reclaim'].includes(e.action) ||
+      !['go', 'off', 'level', 'bump', 'swop', 'temp', 'release', 'assert', 'reclaim'].includes(e.action) ||
       ((e.action === 'assert' || e.action === 'reclaim') &&
         xs.find((x) => x.id === e.executor)?.trackingPriority === undefined) ||
       (e.action !== 'reclaim' && e.target !== undefined) ||

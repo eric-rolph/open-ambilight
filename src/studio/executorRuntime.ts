@@ -2,6 +2,7 @@ import type { ClaimStamp, ClaimTarget, Executor, ExecutorFrame, TakeEvent, Inter
 import { rowAttributes, type Attribute, type TrackingRow } from './tracking';
 import { captureMoves } from './playbackTracking';
 import { maxTake } from './executors';
+import type { Hold } from './executorControls';
 import { clamp, type Cue, type Show } from './model';
 import { cueDuration } from './transition';
 export type EventType = TakeEvent['action'];
@@ -13,7 +14,7 @@ type Run = {
   prior?: number;
   priorSince?: number;
   latched: boolean;
-  pressed: boolean;
+  hold?: Hold;
   origin: number;
   off?: { at: number; from: number; master: number };
   stamps?: ClaimStamp[];
@@ -31,13 +32,16 @@ export interface PlaybackStatus {
   on: boolean;
   tail: boolean;
   bump: boolean;
+  hold?: Hold;
+  muted?: boolean;
   queued: boolean;
 }
 const span = (x: Executor, bpm: number) => (60 * x.beat) / bpm;
 const ramp = (dt: number, len: number) => (len ? clamp(dt / len) : 1);
+const atFull = (r: Run) => r.hold === 'swop' || r.hold === 'bump';
 const strength = (r: Run, t: number, level: number) => {
   if (r.off) return r.off.from * (1 - ramp(t - r.off.at, r.x.release));
-  if (r.pressed) return 1;
+  if (atFull(r)) return 1;
   return level * (r.origin + (1 - r.origin) * ramp(t - r.born, r.x.attack));
 };
 function indexAt(r: Run, t: number, bpm: number) {
@@ -84,7 +88,7 @@ function frame(r: Run, t: number, level: number, bpm: number): ExecutorFrame {
   const fade = x.mode === 'manual' ? duration : Math.min(duration, span(x, bpm));
   return {
     ...(x.trackingPriority === undefined ? {} : { tracking: clock(r, step, prior, t - age, bpm) }),
-    master: r.off?.master ?? (r.pressed ? 1 : level),
+    master: r.off?.master ?? (atFull(r) ? 1 : level),
     envelope: r.off ? strength(r,t,level) / r.off.master : strength(r,t,1),
     cue,
     previous: prior === undefined ? undefined : x.steps[prior],
@@ -100,7 +104,7 @@ function frame(r: Run, t: number, level: number, bpm: number): ExecutorFrame {
 export function auditionExecutor(x: Executor, bpm: number, t: number, which?: number): ExecutorFrame {
   const exact = which !== undefined || x.mode === 'manual';
   const index = clamp((which ?? 1) - 1, 0, x.steps.length - 1);
-  const r: Run = { x, step: 0, born: 0, since: 0, origin: 1, pressed: false, latched: true };
+  const r: Run = { x, step: 0, born: 0, since: 0, origin: 1, latched: true };
   if (exact)
     return {
       ...(x.trackingPriority === undefined ? {} : { tracking: clock(r, index, undefined, t, bpm) }),
@@ -166,19 +170,29 @@ export class PlaybackRack {
   level(x: Executor) {
     return this.levels.get(x.id) ?? x.level;
   }
+  private get swopping() {
+    for (const r of this.runs.values()) if (r.hold === 'swop') return true;
+    return false;
+  }
+  private muted(r: Run, swopping: boolean) {
+    return swopping && r.hold !== 'swop' && !r.x.controls?.protect;
+  }
   status(x: Executor, t: number, bpm: number): PlaybackStatus {
     const r = this.runs.get(x.id);
     const level = this.level(x);
     const step = r ? indexAt(r, t, bpm) : { step: 0, progress: 0 };
+    const muted = r && this.muted(r, this.swopping);
     return {
       level,
       step: step.step,
       progress: step.progress,
       on: !!r?.latched,
       tail: !!r?.off,
-      bump: !!r?.pressed,
+      bump: !!r?.hold,
+      ...(r?.hold ? { hold: r.hold } : {}),
+      ...(muted ? { muted } : {}),
       queued: this.waiting.has(x.id),
-      output: r ? strength(r, t, level) : 0,
+      output: r && !muted ? strength(r, t, level) : 0,
     };
   }
   reset() {
@@ -202,15 +216,16 @@ export class PlaybackRack {
   }
   private end(r: Run, t: number) {
     if (r.off) return;
-    const master = r.pressed ? 1 : this.level(r.x);
+    const master = atFull(r) ? 1 : this.level(r.x);
     const from = strength(r, t, this.level(r.x));
-    r.pressed = r.latched = false;
+    r.hold = undefined;
+    r.latched = false;
     if (!from || !r.x.release) this.runs.delete(r.x.id);
     else r.off = { at: t, from, master };
   }
   private expire(t: number, bpm: number) {
     for (const r of this.runs.values()) {
-      if (!r.off && r.x.mode === 'once' && !r.pressed) {
+      if (!r.off && r.x.mode === 'once' && !r.hold) {
         const end = r.born + span(r.x, bpm) * r.x.steps.length;
         if (t >= end) this.end(r, end);
       }
@@ -265,16 +280,16 @@ export class PlaybackRack {
       return;
     }
     if (action === 'release') {
-      if (!prior?.pressed) return;
+      if (!prior?.hold) return;
       if (!prior.latched) this.end(prior, t);
       else {
-        prior.pressed = false;
+        prior.hold = undefined;
         if (x.mode === 'once' && t >= prior.born + span(x, bpm) * x.steps.length) this.end(prior, t);
       }
       return;
     }
-    if (action === 'bump' && prior && !prior.off) {
-      prior.pressed = true;
+    if (action !== 'go' && prior && !prior.off) {
+      prior.hold = action;
       return;
     }
     if (action === 'go') {
@@ -313,7 +328,7 @@ export class PlaybackRack {
         born: t,
         since: t,
         origin: prior && level ? clamp(strength(prior, t, level) / level) : 0,
-        pressed: action === 'bump',
+        hold: action === 'go' ? prior?.hold : action,
         latched: action === 'go',
       };
     }
@@ -326,7 +341,7 @@ export class PlaybackRack {
     this.runs.set(x.id, r);
   }
   held() {
-    return [...this.runs.values()].filter((r) => r.pressed).map((r) => r.x);
+    return [...this.runs.values()].filter((r) => r.hold).map((r) => r.x);
   }
   active() {
     return [...this.runs.values()].filter((r) => !r.off).map((r) => r.x);
@@ -341,7 +356,13 @@ export class PlaybackRack {
   }
   /** Inspect the current desk without firing pending GO events or expiring runs. */
   sample(t: number, bpm: number) {
-    return [...this.runs.values()].map((r) => frame(r, t, this.level(r.x), bpm));
+    // Suppress contributions, including motion and tracked claims. The runs
+    // stay on their own clocks and retain ownership stamps through a Swop.
+    const swopping = this.swopping;
+    const result: ExecutorFrame[] = [];
+    for (const r of this.runs.values())
+      if (!this.muted(r, swopping)) result.push(frame(r, t, this.level(r.x), bpm));
+    return result;
   }
   /** Rebuild on seek, wrap or edits. No commands are issued to devices. */
   read(s: Show, t: number) {

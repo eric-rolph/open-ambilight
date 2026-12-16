@@ -106,7 +106,7 @@ export function events(s: Show, kind: Kind): Strip[] {
         slot?.slot,
       at: e.at,
       end: e.at,
-      color: { go: '#7ddfc4', assert: '#75d6ff', reclaim: '#8ae5da', off: '#ef958f', level: '#99bfff', bump: '#ffbf6b', release: '#cd91fd' }[
+      color: { go: '#7ddfc4', assert: '#75d6ff', reclaim: '#8ae5da', off: '#ef958f', level: '#99bfff', bump: '#ffbf6b', temp: '#fecc8c', swop: '#ff88bf', release: '#cd91fd' }[
         e.action
       ],
       enabled: true,
