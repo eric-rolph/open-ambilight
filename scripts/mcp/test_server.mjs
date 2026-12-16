@@ -140,6 +140,9 @@ test('wheel rehearsal separates preview patterns from encoded slots and follows 
   assert.equal(indexed.selector, 32);
   assert.equal(indexed.drive, 2);
   assert.equal(indexed.stepped, false);
+  assert.deepEqual(indexed.slots.find(s => s.slot === '0').motions, ['rest']);
+  assert.deepEqual(indexed.slots.find(s => s.slot === '3').motions, ['rest','index','forward','reverse']);
+  assert.deepEqual(chart.wheels.find(w => w.key === 'fixedGobo').slots[1].motions, ['rest']);
   assert.match(indexed.slots.find(s => s.slot === '3').label, /Nested triangle/);
   assert.equal(chart.wheels.find(w => w.key === 'fixedGobo').drive, 0);
   assert.equal((await call('inspect_show')).drafts.length, 0);
@@ -187,10 +190,14 @@ test('wheel rehearsal separates preview patterns from encoded slots and follows 
   assert.ok(inherited.origin.inherited);
   assert.equal(inherited.readback, reading.readback);
   const stepped = await inspect({ id: carry.id, fixture: 97 });
-  assert.ok(stepped.menus[0].wheels.find(w => w.key === 'indexedGobo').stepped);
+  const bank = stepped.menus[0].wheels.find(w => w.key === 'indexedGobo');
+  assert.ok(bank.stepped);
+  assert.ok(bank.slots.find(s => s.slot === '2').motions.includes('stepreverse'));
   assert.equal(wheel(stepped).readback, 'vl3600-54:2@stepreverse37');
   const macro = await inspect({ id: carry.id, fixture: 169 });
-  assert.equal(macro.menus[0].wheels.find(w => w.key === 'prism1').slots.filter(s => s.macro).length, 16);
+  const macros = macro.menus[0].wheels.find(w => w.key === 'prism1').slots.filter(s => s.macro);
+  assert.equal(macros.length, 16);
+  assert.ok(macros.every(s => s.motions.length === 0));
   assert.equal(wheel(macro, 'prism1').readback, 'lucius-68:macro16');
   assert.equal(wheel(macro, 'prism1').bytes[0].value, 252);
 

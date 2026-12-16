@@ -125,7 +125,7 @@ tool('propose_edit', 'Create a named in-memory draft. Supply exactly one of dire
     style: z.enum(['festival', 'noir', 'spectrum', 'intimate', 'pulse', 'tide']).describe('Recompose the whole song arc around locked cues.').optional(),
     lines: z.array(z.string().min(1).max(240)).min(1).max(24).describe('One command per entry, 24 total including earlier steps.').optional(),
   }, 'propose', false);
-tool('propose_optics', 'Rehearse one cue on up to 256 consecutive fixtures of one mode. Choose numbered positions from inspect_optics. Preserves operator instructions, recipes and locked cues. Returns a draft with tracking and simulated output checks. No macros or live output.',
+tool('propose_optics', 'Rehearse one cue on up to 256 consecutive fixtures of one mode. Use the slots and motions listed by inspect_optics. Preserves operator instructions, recipes and locked cues. Returns a draft with tracking and simulated output checks. No macros or live output.',
   {
     ...draft, cue: index, fixture: index, through: index.optional().describe('Last fixture, inclusive. Defaults to fixture.'),
     scope: z.enum(['only', 'track']).default('only').describe('Only restores on the next cue. Track carries until another instruction.'),
@@ -134,7 +134,7 @@ tool('propose_optics', 'Rehearse one cue on up to 256 consecutive fixtures of on
       slot: z.string().regex(/^(0|[1-9][0-9]?)$/).describe('Number from the menu. 0 clears the wheel.'),
       direction: z.enum(['rest', 'index', 'forward', 'reverse', 'stepforward', 'stepreverse']).default('rest'),
       amount: z.int().min(0).max(100).default(0).describe('Percent. Rest requires 0. Rotation requires 1 to 100.'),
-    })).min(1).max(5),
+    })).min(1).max(5).describe('Array, even for one wheel. Use the slot string and one of its motions. Example shape: [{"key":"indexedGobo","slot":"2","direction":"reverse","amount":25}].'),
   }, 'proposeOptics', false);
 tool('review_changes', 'Page through original vs proposed fields. Includes proposed steps, confirmation requirement and preflight counts. Shared operator commands stay hidden.',
   { id, ...paging }, 'changes');

@@ -13,7 +13,7 @@ const { agentDraft, replayEdit, draftSummary, changePage, musicRows } = studio('
 const { agentImpact } = studio('agentImpact');
 const { readLinkAnalysis } = studio('linkAnalysis');
 const { compareWheels, compareWheelRange, wheelMenu } = studio('wheelEvidence');
-const { wheelSteps, verifyWheelSteps } = studio('wheelDirection');
+const { wheelSteps, verifyWheelSteps, directions, wheelValue } = studio('wheelDirection');
 const { arcEnd } = studio('arcPlan');
 const { cueDuration } = studio('transition');
 const { arcPalettes, neutralArc } = studio('arcLook');
@@ -93,8 +93,21 @@ function optics(before, after, fixture, fixtureSide, time) {
       previewRecipe: source.previewRecipe, matchedPreview: source.matchedPreview, projectedMasks: source.projectedMasks,
     };
     if (!source.wheels.length) return { ...result, wheels: [], note: 'No verified wheel mapping in this fixture mode.' };
-    const chart = source.wheels.map(({ key, name, selector, role, drive, stepped, slots }) =>
-      ({ key, name, selector, role, drive, stepped, slots }));
+    // Give small clients a finite list of legal choices. Derive it from
+    // the same slot validator used to compile the proposal. Holds and
+    // dependencies still have to be checked across the entire cue range.
+    const chart = source.wheels.map(w => {
+      const { key, name, selector, role, drive, stepped } = w;
+      const candidates = drive ? Object.keys(directions).filter(d => stepped || !d.startsWith('step')) : ['rest'];
+      const slots = w.slots.map(slot => {
+        const motions = slot.macro ? [] : slot.slot === '0' ? ['rest'] : candidates.filter(direction => {
+          try { wheelValue(w, { slot: slot.slot, direction, amount: direction === 'rest' ? 0 : 50 }); return true; }
+          catch { return false; }
+        });
+        return { ...slot, motions };
+      });
+      return { key, name, selector, role, drive, stepped, slots };
+    });
     const existing = menus.find(m => m.catalog === source.catalog && isDeepStrictEqual(m.wheels, chart));
     const menu = existing?.number ?? menus.push({ number: menus.length + 1, catalog: source.catalog, wheels: chart });
     const wheels = source.wheels.map(w => {
