@@ -35,12 +35,13 @@ export function modeTable(banks: LabReport['banks']) {
   );
 }
 export function cueBand(
-  show: Pick<Show, 'duration'> & { cues: { time: number; name: string; layers?: { colors: string[] }[] }[] },
+  show: Pick<Show, 'duration'> & { cues: { time: number; name: string; callNumber?: number; layers?: { colors: string[] }[] }[] },
   focus: number,
   report?: LabReport,
 ) {
   return `<div class="rl-band">${show.cues
     .map((q, i) => {
+      const call = report?.cues[i].call ?? q.callNumber ?? i + 1;
       const c =
         report?.cues[i].swatch ??
         q.layers
@@ -49,7 +50,7 @@ export function cueBand(
         '';
       const color = /^#[0-9a-f]{6}$/i.test(c) ? c : '#67728a';
       const w = (100 * ((show.cues[i + 1]?.time ?? show.duration) - q.time)) / show.duration;
-      return `<button class="rl-cut" style="width:${w}%;--cut:${color}" aria-pressed="${focus === i}" data-cue="${i}" title="${esc(clock(q.time, true) + ' · ' + q.name)}" aria-label="${esc('Cue ' + (i + 1) + ' ' + q.name)}"><span>${i + 1}</span></button>`;
+      return `<button class="rl-cut" style="width:${w}%;--cut:${color}" aria-pressed="${focus === i}" data-cue="${i}" title="${esc(clock(q.time, true) + ' · ' + q.name)}" aria-label="${esc('Cue ' + call + ' ' + q.name)}"><span>${esc(call)}</span></button>`;
     })
     .join('')}</div>`;
 }
@@ -61,7 +62,7 @@ function graph(r: LabReport, focus: number) {
   const bands = [
     ['Music', '#bcabff', 'audio', 1],
     ['Light', '#50ebc9', 'level', 1],
-    ['CPU', '#8dbaff', 'cpu', cpuMax],
+    ['Cycle', '#8dbaff', 'cpu', cpuMax],
   ] as const;
   const stroke = bands
     .map(([, color, k, cap], j) => {
@@ -91,6 +92,7 @@ function graph(r: LabReport, focus: number) {
 
 export const tabs = {
   cues: 'Cue trace',
+  timing: 'Timing',
   music: 'Music',
   faults: 'Faults',
   gear: 'Equipment',
@@ -103,11 +105,11 @@ export function inspect(r: LabReport, tab: LabTab, index: number) {
   if (tab === 'cues')
     return (
       graph(r, index) +
-      `<div class="rl-line"><strong>${index + 1} · ${esc(c.name)}</strong><span>${clock(c.time, true)}</span><span>First 100 ms · ${pct(c.first100)}</span><span>Peak · ${ms(c.peakMs < 0 ? null : c.peakMs)}</span><span>${c.exceeded} over 25 ms</span></div>` +
+      `<div class="rl-line"><strong>${c.call} · ${esc(c.name)}</strong><span>${clock(c.time, true)}</span><span>First 100 ms · ${pct(c.first100)}</span><span>Peak · ${ms(c.peakMs < 0 ? null : c.peakMs)}</span><button id="rl-inspect" class="rl-link" ${c.frames ? '' : 'disabled'}>${c.exceeded} over 25 ms · Inspect timing</button></div>` +
       table(
-        ['Cue', 'First frame', 'Drift', 'Mean', 'Peak', 'Lit', 'CPU max'],
-        r.cues.map((q, i) => [
-          i + 1 + ' · ' + q.name,
+        ['Cue', 'First frame', 'Drift', 'Mean', 'Peak', 'Lit', 'Slowest cycle'],
+        r.cues.map((q) => [
+          q.call + ' · ' + q.name,
           q.frames ? ms(q.firstMs) : 'Missing',
           q.frames ? q.lateMs + ' ms' : '—',
           pct(q.mean),
@@ -117,7 +119,7 @@ export function inspect(r: LabReport, tab: LabTab, index: number) {
         ]),
         index,
       ) +
-      `<small>Peaks per bin · Dashed 25 ms budget · Orange marks show decoded differences. Select a cue to inspect it. Timing covers render, encode and decode.</small>`
+      `<small>Peaks per bin · Dashed 25 ms budget · Orange marks show decoded differences. Select a cue to inspect it. Timing includes rendering, encoding, decoding and verification.</small>`
     );
   if (tab === 'music')
     return (
@@ -129,7 +131,7 @@ export function inspect(r: LabReport, tab: LabTab, index: number) {
             r.music.map((m) => [
               clock(m.time, true),
               m.scene,
-              m.cue,
+              r.cues[m.cue - 1].call,
               m.slipMs + ' ms',
               pct(m.prior),
               pct(m.following),
@@ -140,7 +142,7 @@ export function inspect(r: LabReport, tab: LabTab, index: number) {
           r.music
             .map(
               (m) =>
-                `<p><button class="rl-link" data-cue="${m.cue - 1}">Cue ${m.cue}</button> ${esc(m.reason)}</p>`,
+                `<p><button class="rl-link" data-cue="${m.cue - 1}">Cue ${r.cues[m.cue - 1].call}</button> ${esc(m.reason)}</p>`,
             )
             .join('')
         : '<p>No independent recording markers for this show. The table compares the playback signal with each cue. A clock alone cannot measure musical impact.</p>' +
@@ -165,7 +167,7 @@ export function inspect(r: LabReport, tab: LabTab, index: number) {
          ['Event', 'Cue', 'Frames hit', 'Clean lift', 'With fault'],
          f.impacts.map((m) => [
            m.scene,
-           m.cue,
+           r.cues[m.cue - 1].call,
            m.frames,
            signed(100 * m.healthy) + ' pp',
            signed(100 * m.received) + ' pp',
@@ -187,7 +189,7 @@ export function inspect(r: LabReport, tab: LabTab, index: number) {
     );
   if (tab === 'gear')
     return (
-      `<h3>Patch coverage</h3>${modeTable(r.banks)}
+      `<h3>Patch coverage</h3>${r.unused ? `<p>${num(r.unused)} slots stay off in these profiles. Expand a mode below to see which functions are unavailable. Held slots keep their preset. Fixed slots include shutter gates.</p>` : ''}${modeTable(r.banks)}
  <p>Blackouts under light · ${result.blackoutsUnderLight} of ${r.cues.length} cues. ${result.darkErrors} residual light readings, ${result.positionErrors} position errors, ${result.opticalByteErrors + result.opticalLevelErrors} optical errors.</p>` +
       (result.mismatches.length
         ? table(

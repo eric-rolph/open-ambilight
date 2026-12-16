@@ -81,6 +81,15 @@ export function defaultFaults(show: Show, patch: Patch) {
   return tests;
 }
 
+export function labChannelState(row: Patch['rows'][number], slot: number) {
+  const m = row.custom;
+  if (!m) return 'mapped';
+  return channelState(m.mode.channels[slot], !!(
+    m.drives?.has(slot) || m.wheels?.has(slot) ||
+    m.optics.some(o => o.slot === slot || o.fine === slot)
+  ));
+}
+
 export function labCoverage(p: Patch) {
   const banks = new Map<
     string,
@@ -108,17 +117,7 @@ export function labCoverage(p: Patch) {
     const key = JSON.stringify([label, m?.catalog, m?.channels]);
     let b = banks.get(key);
     if (!b) {
-      const states =
-        m?.channels.map((c, i) =>
-          channelState(
-            c,
-            !!(
-              r.custom?.drives?.has(i) ||
-              r.custom?.wheels?.has(i) ||
-              r.custom?.optics.some((o) => o.slot === i || o.fine === i)
-            ),
-          ),
-        ) ?? [];
+      const states = m?.channels.map((_, i) => labChannelState(r, i)) ?? [];
       const off = m?.channels.flatMap((c, i) => (states[i] === 'off' ? [i + 1 + ' ' + c.name] : [])) ?? [];
       b = {
         label,

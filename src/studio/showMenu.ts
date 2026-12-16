@@ -233,7 +233,7 @@ const groups: { name: string; items: Command[] }[] = [
       ],
       ['followSpot', 'Scan', 'Followspot', 'Track performers or take by hand', '', 'tracking camera follow spot group performer operator hand real time'],
       ['motorAudit', 'Gauge', 'Motor rehearsal', 'Check pan and tilt at each cue', '', 'timing travel late arrival movers rehearsal lag speed settle'],
-      ['rigLab', 'Gauge', 'Touring rig lab', 'Compare cues, fixtures and equipment failures offline', '', 'virtual timing capture testing rehearsal fault simulation pcap meter'],
+      ['rigLab', 'Gauge', 'Touring rig lab', 'Compare cues, fixtures and equipment failures offline', '', 'virtual timing capture testing rehearsal fault simulation pcap meter slow frames missed dropped deadline cycle latency 25 ms p99 cpu budget'],
       [
         'packages',
         'FolderOpen',

@@ -38,7 +38,8 @@ function details(r: RigReport) {
     ${r.neverLit.length ? '<p>Never lit · ' + r.neverLit.slice(0,8).map(f => esc(f.name)).join(', ') + '</p>' : ''}
     <h3>75 ms interruption at cue changes</h3>
     <p>With the previous look held for three frames, ${fmt(r.staleSlotSamples)} channel samples would be stale over ${r.lostFrames} missed frames. This is a simulated loss scenario.</p>
-    <p>At 40 Hz the patch needs ${fmt(r.packetsPerSecond)} packets/s per protocol. ${fmt(r.overBudget)} render and decode cycles exceeded 25 ms on this computer.</p>
+    <p>At 40 Hz the patch needs ${fmt(r.packetsPerSecond)} packets/s per protocol. ${fmt(r.overBudget)} full cycles exceeded 25 ms on this computer. ${fmt(r.timing.readyOver)} took over 25 ms to prepare the encoded data.</p>
+    <p>Slowest cycle · cue ${r.timing.slowest.cue} at ${r.timing.slowest.atMs} ms · ${r.timing.slowest.totalMs.toFixed(2)} ms including receiver checks. <button data-act="rigLab" class="box">Run a detailed test</button></p>
     <details><summary>Cue coverage</summary>
       ${r.cues.map((c, i) => `<p>${i + 1} · ${esc(c.name)} · ${c.samples} frames · ${c.peakLit} lit at peak</p>`).join('')}
     </details>

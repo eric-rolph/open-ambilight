@@ -16,6 +16,8 @@ import {
 import { faultLabels, type FaultKind, type LabFault } from './labFaults';
 import { compareLab, readBaseline, type LabBaseline } from './labCompare';
 import { exampleMeter } from './labMeter';
+import { callNumber } from './callNumbers';
+import { showTime, timingView, duration, samplePreview } from './labTimingView';
 import { cueBand, inspect, modeTable, num, tabs, type LabTab } from './labResults';
 
 const numberBox = (id: string, text: string, min: number, max: number, value: number, step = 1) =>
@@ -29,6 +31,7 @@ function initial() {
  <div id="rl-feedback" role="status"></div><progress max="1" hidden></progress>
  <div class="rl-body"><fieldset id="rl-setup">
  <h3>Test settings</h3>
+ <label>Startup<select id="rl-startup"><option value="prepared">Prepare before GO</option><option value="cold">Cold start</option></select></label>
  <label>Receiver fault<select id="rl-kind">${opts({ auto: 'Standard suite', none: 'Healthy receiver', ...faultLabels }, 'auto')}</select></label>
  <div id="rl-target"></div>
  <details><summary>Musical markers</summary>
@@ -53,7 +56,7 @@ function initial() {
  <div class="rl-foot">${icon('Monitor')} Offline only · No equipment output, physical qualification or audience clearance. Laser design stays in simulation.</div></div>`;
 }
 
-export function openLab(current: Show, audio: StudioAudio) {
+export function openLab(current: Show, audio: StudioAudio, locate?: (atMs: number, snapshot: Show) => void) {
   const saved = structuredClone(current);
   open('Touring rig lab', initial(), true);
   const root = dialog.querySelector<HTMLElement>('#rl')!;
@@ -71,6 +74,8 @@ export function openLab(current: Show, audio: StudioAudio) {
     focus = 0,
     tab: LabTab = 'cues',
     report: LabReport | undefined;
+  let ready = false, frames = new Map<number, Uint8Array>();
+  let preview: ReturnType<typeof samplePreview> | undefined;
   let worker: Worker | undefined, abort: AbortController | undefined, baseline: LabBaseline | undefined;
   const show = () => input.plan.show;
   function stop() {
@@ -86,7 +91,12 @@ export function openLab(current: Show, audio: StudioAudio) {
   dialog.addEventListener(
     'close',
     () => {
-      if (!dialog.open || !root.isConnected) stop();
+      if (!dialog.open || !root.isConnected) {
+        stop();
+        preview?.destroy();
+        preview = undefined;
+        frames.clear();
+      }
     },
     { once: true },
   );
@@ -106,10 +116,14 @@ export function openLab(current: Show, audio: StudioAudio) {
     box.className = diff.incompatible.length || diff.changed.length ? 'rl-warn' : 'rl-ok';
     box.textContent = diff.incompatible.length
       ? 'Incompatible baseline · ' + diff.incompatible.join(', ')
-      : (diff.changed.length ? 'Changed cues · ' + diff.changed.join(', ') : 'All cue fingerprints match') +
-        ' · p99 change ' +
-        diff.deltaP99.toFixed(2) +
-        ' ms';
+      : (diff.changed.length ? 'Changed cue positions · ' + diff.changed.join(', ') : 'All cue fingerprints match') +
+        ' · p99 change ' + diff.deltaP99.toFixed(2) + ' ms' +
+        (diff.deltaOverBudget === undefined ? '' : ' · Cycles over 25 ms · ' +
+          (diff.deltaOverBudget > 0 ? '+' : '') + diff.deltaOverBudget);
+  }
+  function selectedCycle() {
+    const t = report?.result.timing;
+    return ready ? t?.slowestReady : t?.byCue[focus];
   }
   function display() {
     compare();
@@ -120,22 +134,31 @@ export function openLab(current: Show, audio: StudioAudio) {
         banks = labCoverage(patch);
       main.innerHTML = `<div class="rl-map"><h3>${esc(s.name)}</h3><p>${clock(s.duration, true)} · ${s.cues.length} cues · ${num(Math.ceil(s.duration * 40))} frames at 40 Hz</p>
        ${cueBand(s, focus)}<div class="rl-scale"><span>00:00</span><span>${clock(s.duration)}</span></div>
-       <label>Inspect cue<select id="rl-pick">${opts(Object.fromEntries(s.cues.map((q, i) => [i, i + 1 + ' · ' + q.name + ' · ' + clock(q.time, true)])), focus)}</select></label>
+       <label>Inspect cue<select id="rl-pick">${opts(Object.fromEntries(s.cues.map((q, i) => [i, callNumber(q, i) + ' · ' + q.name + ' · ' + clock(q.time, true)])), focus)}</select></label>
        <small>${esc([...new Set(s.cues[focus].layers.map((l) => l.effect))].join(' · ') || 'No layers')} · Select a cue to position a custom fault.</small></div>
        <h3>Patch coverage</h3>${modeTable(banks)}
        <small>Slot totals cover all units in each mode. Fixed includes shutter gates. Lux fits count fixtures with an active calibration. Tests use a separate copy of the show.</small>`;
       return;
     }
     const res = r.result;
-    main.innerHTML = `<div class="rl-line"><strong>${num(res.frames)} frames</strong><span>${esc(res.signal)}</span><span>p99 · ${res.p99Ms.toFixed(2)} ms</span><span>Worst · ${r.worst.toFixed(2)} ms at ${clock(r.peakMs / 1000, true)}</span></div>
+    main.innerHTML = `<div class="rl-line"><strong>${num(res.frames)} frames</strong><span>${esc(res.signal)} · ${res.preparationFrames ? 'Prepared' : 'Cold start'}</span><span>p99 · ${res.p99Ms.toFixed(2)} ms</span><button class="rl-link" id="rl-worst">Slowest · ${duration(r.worst)} at ${showTime(r.peakMs)} ↗</button></div>
    <div class="rl-tabs">${Object.entries(tabs)
      .map(([k, v]) => `<button data-tab="${k}" aria-pressed="${tab === k}">${v}</button>`)
      .join('')}</div>
-   ${inspect(r, tab, focus)}`;
+   ${tab === 'timing' ? timingView(r, focus, ready, rig.value === 'current' && !!locate) : inspect(r, tab, focus)}`;
+    const cycle = selectedCycle();
+    if (tab === 'timing' && cycle) {
+      preview ??= samplePreview(show(), patch);
+      preview.display(main, cycle, frames.get(cycle.tick));
+    }
     const tr = main.querySelector<HTMLElement>('tr[aria-selected="true"]');
     if (tr) tr.closest('.rl-scroll')!.scrollTop = Math.max(0, tr.offsetTop - 72);
   }
   function reset() {
+    preview?.destroy();
+    preview = undefined;
+    frames.clear();
+    ready = false;
     report = undefined;
     status.className = '';
     status.textContent = patch.valid ? '' : patch.errors[0];
@@ -201,12 +224,35 @@ export function openLab(current: Show, audio: StudioAudio) {
     configure();
     reset();
   }
-  function choose(i: number) {
+  function choose(i: number, selector?: string) {
     focus = i;
+    ready = false;
     tab = 'cues';
     const field = el<HTMLInputElement>('at');
-    if (field) field.value = String(Math.max(25, Math.ceil(show().cues[i].time * 40) * 25));
+    // Browsing a completed report must never retime the next fault.
+    if (field && !report) field.value = String(Math.max(25, Math.ceil(show().cues[i].time * 40) * 25));
     display();
+    if (selector) moveFocus(selector);
+  }
+  function moveFocus(selector: string) {
+    const target = main.querySelector<HTMLElement>(selector);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    const { top, bottom } = target.getBoundingClientRect();
+    const bounds = dialog.getBoundingClientRect();
+    if (top < bounds.top + 56 || bottom > bounds.bottom) {
+      if (target.closest('.rl-tabs')) main.scrollIntoView({ block: 'start' });
+      else target.scrollIntoView({ block: 'center' });
+    }
+  }
+  function timing(which: 'ready' | 'full' | 'cue', selector: string) {
+    if (!report) return;
+    tab = 'timing';
+    ready = which === 'ready';
+    const t = report.result.timing;
+    if (which !== 'cue') focus = (ready ? t.slowestReady : t.slowest).cue - 1;
+    display();
+    moveFocus(selector);
   }
   async function run() {
     if (abort) {
@@ -263,7 +309,7 @@ export function openLab(current: Show, audio: StudioAudio) {
     go.textContent = 'Cancel test';
     bar.hidden = false;
     bar.value = 0;
-    status.textContent = 'Preparing isolated test…';
+    status.textContent = val('startup') === 'prepared' ? 'Preparing opening transitions on a separate player…' : 'Preparing isolated test…';
     const fail = (e: unknown) => {
       if (live()) {
         stop();
@@ -275,9 +321,10 @@ export function openLab(current: Show, audio: StudioAudio) {
         input:
           rig.value === 'current'
             ? await prepareRig(saved, audio, job.signal, (p) => (bar.value = p))
-            : input,
+            : { ...input },
         faults,
       };
+      request.input.prepare = val('startup') === 'prepared';
       if (capture && sync) request.capture = { ...sync, file: await capture.arrayBuffer() };
       if (meter) request.meterCsv = await meter.text();
       if (markers) request.markers = JSON.parse(await markers.text());
@@ -294,6 +341,7 @@ export function openLab(current: Show, audio: StudioAudio) {
           return;
         }
         stop();
+        frames = data.frames;
         const r: LabReport = (report = data.report);
         status.className = r.flags.length ? 'rl-red' : r.review.length ? 'rl-warn' : 'rl-ok';
         status.textContent = [
@@ -301,6 +349,13 @@ export function openLab(current: Show, audio: StudioAudio) {
           ...r.flags,
           ...r.review,
         ].join(' · ');
+        if (r.unused) {
+          const button = document.createElement('button');
+          button.id = 'rl-coverage';
+          button.className = 'rl-link';
+          button.textContent = 'Review channels';
+          status.append(' · ', button);
+        }
         tab =
           capture || meter
             ? 'bench'
@@ -310,6 +365,9 @@ export function openLab(current: Show, audio: StudioAudio) {
                 ? 'faults'
                 : 'cues';
         display();
+        // On narrow screens the setup form fills the first viewport.
+        if (main.getBoundingClientRect().top > innerHeight - 160)
+          main.scrollIntoView({ block: 'start' });
       };
       worker.postMessage(request);
     } catch (e) {
@@ -323,9 +381,15 @@ export function openLab(current: Show, audio: StudioAudio) {
       return;
     }
     if (t.id === 'rl-pick') {
-      choose(+t.value);
+      choose(+t.value, '#rl-pick');
       return;
     }
+    if (t.id === 'rl-cycle') {
+      focus = +t.value;
+      timing('cue', '#rl-cycle');
+      return;
+    }
+    if (t.closest('#rl-bytes')) return;
     if (t.type === 'file') el('clear').hidden = false;
     if (t.id === 'rl-baseline') {
       const b = file('baseline');
@@ -371,11 +435,34 @@ export function openLab(current: Show, audio: StudioAudio) {
       clearFiles();
       reset();
     }
+    if (b?.id === 'rl-coverage') {
+      tab = 'gear';
+      display();
+      main.scrollIntoView({ block: 'start' });
+      moveFocus('[data-tab="gear"]');
+      return;
+    }
+    if (b?.id === 'rl-worst' || b?.id === 'rl-full') return timing('full', '#rl-full');
+    if (b?.id === 'rl-ready') return timing('ready', '#rl-ready');
+    if (b?.id === 'rl-inspect') return timing('cue', '#rl-cycle');
+    if (b?.id === 'rl-design' && locate && rig.value === 'current') {
+      const cycle = selectedCycle();
+      if (cycle) {
+        try { locate(cycle.atMs, saved); }
+        catch (e) { error(e); }
+      }
+      return;
+    }
     if (b?.dataset.tab) {
       tab = b.dataset.tab as LabTab;
+      if (tab === 'timing') return timing('full', '[data-tab="timing"]');
       display();
+      moveFocus('[data-tab="' + tab + '"]');
     }
-    if (b?.dataset.cue) choose(+b.dataset.cue);
+    if (b?.dataset.cue) {
+      const kind = b.matches('tr') ? 'tr' : '.rl-cut';
+      choose(+b.dataset.cue, kind + '[data-cue="' + b.dataset.cue + '"]');
+    }
     if (t.closest('#rl-svg')) {
       const rect = el('svg').getBoundingClientRect(),
         time = ((e.clientX - rect.left) / rect.width) * show().duration;
@@ -386,7 +473,7 @@ export function openLab(current: Show, audio: StudioAudio) {
     const tr = (e.target as HTMLElement).closest<HTMLElement>('tr[data-cue]');
     if (tr && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
-      choose(Number(tr.dataset.cue));
+      choose(Number(tr.dataset.cue), 'tr[data-cue="' + tr.dataset.cue + '"]');
     }
   };
   load();

@@ -48,12 +48,32 @@ with sync_playwright() as pw:
         strip = save("strip-browser")
         assert strip["failures"][0]["affected"] == 1
         shot("strip-fault")
+        start = q("#rl-at").input_value()
+        q('#rl [data-tab="timing"]').click()
+        expect(q("#rl-design")).to_have_count(0)
+        q("#rl-cycle").select_option("1")
+        expect(q("#rl-cycle")).to_be_focused()
+        expect(q("#rl-at")).to_have_value(start)
+        q("#rl-bytes summary").click()
+        expect(q(".rl-bytes b")).to_have_count(360)
+        expect(q(".rl-bytes small").first).to_have_text("1.001")
+        expect(q(".rl-bytes small").last).to_have_text("1.360")
+        shot("strip-timing")
+        q('#rl [data-tab="cues"]').click()
+        q('#rl tr[data-cue="2"]').press("Enter")
+        expect(q('#rl tr[data-cue="2"]')).to_be_focused()
+        expect(q("#rl-at")).to_have_value(start)
         q("#rl-baseline").set_input_files(str(out / "strip-browser.json"))
         expect(q("#rl-compare")).to_contain_text("fingerprints match")
+        expect(q("#rl-compare")).to_contain_text("Cycles over 25 ms")
+        q("#rl-startup").select_option("cold")
         q("#rl-kind").select_option("none")
         q("#rl-go").click()
         done()
         expect(q("#rl-compare")).to_contain_text("fingerprints match")
+        assert strip["result"]["preparationFrames"] == 24
+        assert save("strip-cold")["result"]["preparationFrames"] == 0
+        q("#rl-startup").select_option("prepared")
         q("#rl-rig").select_option("current")
         q("#rl-kind").select_option("auto")
         q("#rl-go").click()
@@ -63,6 +83,44 @@ with sync_playwright() as pw:
         assert report["result"]["frames"] == 7309 and report["result"]["universes"] == 101
         assert len(report["music"]) == 8 and not any(m["issue"] for m in report["music"])
         assert all(f["affected"] and f["rejoinedMs"] for f in report["failures"])
+        timing = report["result"]["timing"]
+        assert timing["slowest"]["totalMs"] == report["worst"]
+        assert timing["readyOver"] <= report["result"]["overBudget"]
+        assert "frames" not in report
+        def check_sample(cycle):
+            ms = cycle["atMs"]
+            expect(q("#rl-cycle")).to_have_value(str(cycle["cue"] - 1))
+            expect(q(".rl-caption strong")).to_have_text(f"{ms//60000:02}:{ms//1000%60:02}.{ms%1000:03}")
+            assert abs(cycle["totalMs"]-sum(cycle[k] for k in ("renderMs","encodeMs","decodeMs","checkMs"))) < 1e-6
+            expect(q("#rl-full")).to_be_visible()
+            expect(q('#rl-viewport > div')).to_have_attribute('data-at', str(ms))
+            assert q('#rl-viewport canvas:visible').first.evaluate("c => c.width > 0 && c.height > 0")
+        assert report["result"]["preparationFrames"] == 24
+        q("#rl-coverage").click()
+        expect(q("#rl-main")).to_contain_text("2,280 slots stay off")
+        q("#rl-worst").click()
+        check_sample(timing["slowest"])
+        shot("timing")
+        stage = q('#rl-gl').element_handle()
+        for i in range(22):
+            q("#rl-cycle").select_option(str(i))
+            check_sample(timing["byCue"][i])
+        assert stage.evaluate("c => c === document.querySelector('#rl-gl')")
+        assert page.evaluate("() => document.querySelector('#stage-gpu').hidden || !document.querySelector('#stage-gpu').getContext('webgl2').isContextLost()")
+        q("#rl-ready").click()
+        check_sample(timing["slowestReady"])
+        q("#rl-cycle").select_option("6")
+        check_sample(timing["byCue"][6])
+        q("#rl-bytes summary").click()
+        q("#rl-fixture").select_option("399")
+        expect(q(".rl-bytes b").first).to_be_visible()
+        expect(q("#rl-save")).to_be_visible()
+        q("#rl-cycle").select_option("7")
+        expect(q("#rl-fixture")).to_have_value("399")
+        expect(q("#rl-bytes")).to_have_attribute("open", "")
+        q("#rl-cycle").select_option("6")
+        expect(q("#rl-fixture")).to_have_value("399")
+        shot("channels")
         q('#rl [data-cue="6"]').first.click()
         expect(q("#rl-main")).to_contain_text("7 ·")
         for tab in ("music", "faults", "gear", "bench", "cues"):
@@ -72,10 +130,30 @@ with sync_playwright() as pw:
         page.set_viewport_size({"width": 390, "height": 844})
         q("#rl-svg").scroll_into_view_if_needed()
         shot("mobile")
-        q("#dialog .bar button").first.click()
-        expect(q("#rl")).not_to_be_visible()
+        q("#rl-inspect").click()
+        expect(q("#rl-cycle")).to_have_value("6")
+        expect(q("#rl-fixture")).to_have_value("399")
+        q('#rl-main').evaluate("el => el.scrollIntoView({block:'start'})")
+        shot("mobile-timing")
+        for width in [320, 768, 1024, 390]:
+            page.set_viewport_size({"width": width, "height": 844})
+            expect(q('#rl-viewport')).to_be_visible()
+            shot(f'timing-{width}')
+        expect(q("#rl-design")).to_be_visible()
+        q("#rl-design").click()
+        expect(q("#dialog")).not_to_be_visible()
+        expect(q('#studio[data-mode="design"]')).to_be_visible()
+        expect(q("#toast")).to_contain_text(str(timing["byCue"][6]["atMs"]) + " ms")
+        ms = timing["byCue"][6]["atMs"]
+        page.wait_for_function('''t => {
+          const [m,s] = document.querySelector('#time').textContent.split(':').map(Number)
+          return Math.abs(60000*m+1000*s-t) < 11
+        }''', arg=ms)
+        expect(q('#top .output')).to_contain_text("Preview")
+        expect(q('#transport [data-act="play"]')).to_be_visible()
+        shot("design")
         assert not errors, errors
-        print("Passed cancel, comparison, slot injection, Nightfall, music, faults, gear and narrow layout", flush=True)
+        print("Passed cancel, comparison, slot injection, Nightfall, music, faults, gear, timing stages, stored receiver frames, channel inspection, narrow layout and return to Design", flush=True)
     except Exception:
         page.screenshot(path=str(out / "error.png"))
         print(errors, page.locator("#rl-feedback").all_text_contents(), flush=True)

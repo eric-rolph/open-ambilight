@@ -4391,7 +4391,29 @@ async function act(action: string, reviewed?: Director) {
       if (stack || run || locked() || chase) throw Error('Stop active output and external playback before rehearsing.');
       const { openLab } = await import('./labPanel');
       if (stack || run || locked() || chase) throw Error('Stop active output and external playback before rehearsing.');
-      return openLab(mode === 'live' ? playbacks.materialize() : s, audio);
+      const base = s;
+      const canLocate = () => canInspectShow() && !audio.streaming && !manualDesk.values && !media.active &&
+        !rehearsalRoom?.active && !followSpot && !comparison;
+      const locate = (atMs: number, snapshot: Show) => {
+        if (!canLocate() || s !== base || JSON.stringify(snapshot) !== JSON.stringify(s))
+          throw Error('Return to an idle preview and rerun the lab on the current show.');
+        const time = atMs / 1000;
+        if (!Number.isFinite(time) || time < 0 || time >= s.duration) throw Error('Invalid frame time.');
+        dialog.close();
+        audio.pause();
+        previous = undefined;
+        solo = undefined;
+        follow = true;
+        current = cueAt(s.cues, time);
+        // Normalizing through a different audio duration can round a cue start backwards.
+        playAt(time === cue().time ? Math.min(time + 1e-7, s.duration) : time);
+        layerIndex = 0;
+        selected = '';
+        scene.view = 'stage';
+        switchMode('design');
+        toast('Design · Cue ' + callLabel(cue(), current) + ' · ' + atMs + ' ms · Timeline preview');
+      };
+      return openLab(mode === 'live' ? playbacks.materialize() : s, audio, canLocate() ? locate : undefined);
     }
     case 'rigRehearsal': {
       if (stack || run || locked() || chase) throw Error('Stop active output and external playback before rehearsing.');
