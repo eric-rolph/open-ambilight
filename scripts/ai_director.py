@@ -352,10 +352,34 @@ def _complete(payload):
         conn.close()
 
 
+def _needs_hues(looks, brief):
+    # Match the Studio review. Only the middle swatch carries the lead color.
+    if (not re.search(r"\b(vivid|colou?rful|spectrum|rainbow)\b", brief, re.I)
+            or re.search(r"\b(neutral|monochrome|monochromatic)\b", brief, re.I)):
+        return False
+    angles = []
+    for look in looks:
+        color = look["colors"][1]
+        rgb = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        if max(rgb) - min(rgb) >= .12:
+            angles.append(colorsys.rgb_to_hsv(*rgb)[0] * 360)
+    for origin in angles:
+        count, last = 1, 0
+        for delta in sorted((h - origin) % 360 for h in angles):
+            if delta - last >= 35 and delta <= 325:
+                count += 1
+                last = delta
+        if count >= 3:
+            return False
+    return True
+
+
 def _penalty(score, brief, roles=()):
     looks = score["looks"]
     palettes = [tuple(look["colors"]) for look in looks]
     repeated = sum(len(set(colors)) < 3 for colors in palettes)
+    if _needs_hues(looks, brief):
+        repeated += 4
     repeated += 8 - len({look["name"] for look in looks})
     if len({look["name"].split()[-1] for look in looks}) < 4:
         repeated += 2
@@ -391,6 +415,9 @@ def _revision(prompt, best=None):
     if best:
         looks = best["looks"]
         drop, finale = looks[4], looks[6]
+        if _needs_hues(looks, prompt["brief"]):
+            notes.append("Change the middle swatch across at least three distinct hue families. "
+                         "Let the motif return after a contrasting color in the breakdown.")
         if len({look["name"].split()[-1] for look in looks}) < 4:
             notes.append("Use different second words for each look. Keep the motif in the lighting.")
         if len(prompt["roles"]) > 1 and drop["lead"] == finale["lead"]:
@@ -504,12 +531,14 @@ def direct(data, *, complete=None, override=None):
                 # The existing schema cannot express a dependency on an earlier key.
                 alternatives = [r for r in roles if r != drop["lead"]]
                 props = schema["properties"]
-                if alternatives:
-                    props["drop"]["pattern"] = look_pattern(
-                        [drop["lead"]], *_DYNAMICS["drop"], _MOODS["drop"], _MOVES["drop"].split())
+                # Hold one gesture while revising. Otherwise both new scenes
+                # can converge on a third effect, even on a single strip.
+                gesture = drop["effect"] if drop["effect"] in _MOVES["drop"].split() else "impact"
+                props["drop"]["pattern"] = look_pattern(
+                    [drop["lead"]], *_DYNAMICS["drop"], _MOODS["drop"], [gesture])
                 props["finale"]["pattern"] = look_pattern(
                     alternatives or roles, *_DYNAMICS["finale"], _MOODS["finale"],
-                    [fx for fx in _MOVES["finale"].split() if fx != drop["effect"]])
+                    [fx for fx in _MOVES["finale"].split() if fx != gesture])
             payload["response_format"]["json_schema"]["schema"] = schema
         try:
             candidate = complete(payload)

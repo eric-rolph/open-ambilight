@@ -61,6 +61,48 @@ class ScoreTests(unittest.TestCase):
         score = ai.direct(dict(REQUEST, roles=["wings","center","truss"]), complete=generate)
         self.assertEqual(score["looks"][6]["lead"], "center")
 
+    def test_retry_cannot_change_both_releases_to_the_same_new_effect(self):
+        import re
+        for roles in (["center"], ["wings", "center", "truss"]):
+            first = {k: v.replace("wings", "center") for k, v in sample_score().items()}
+            first["finale"] = first["finale"].replace("vortex", "fan")
+            first["drop"] = first["drop"].replace("impact", "fan")
+            replies = [first, dict(first, finale=first["finale"].replace("fan", "vortex"))]
+
+            def answer(payload):
+                if len(replies) == 1:
+                    props = payload["response_format"]["json_schema"]["schema"]["properties"]
+                    for effect in ai.EFFECTS:
+                        drop = "Blazing Rain 004488 AA3344 556677 " + effect + " center 90 12"
+                        finale = "Radiant Cloud 664488 AA3344 556677 " + effect + " " + roles[0] + " 90 12"
+                        self.assertFalse(re.fullmatch(props["drop"]["pattern"], drop)
+                                         and re.fullmatch(props["finale"]["pattern"], finale))
+                return replies.pop(0)
+
+            self.assertEqual(ai.direct(dict(REQUEST, roles=roles), complete=answer)["looks"][6]["effect"], "vortex")
+            self.assertFalse(replies)
+
+    def test_colorful_brief_revises_repeated_lead_hues_but_honors_neutrals(self):
+        first = sample_score()
+        for scene in ai.SCENES:
+            parts = first[scene].split()
+            parts[3] = "FF000A" if scene == "drop" else "FF0A00"
+            first[scene] = " ".join(parts)
+        looks = ai.parse_score(first, REQUEST["roles"])["looks"]
+        self.assertTrue(ai._needs_hues(looks, "Vivid opening"))
+        self.assertFalse(ai._needs_hues(looks, "Vivid monochrome"))
+        self.assertFalse(ai._needs_hues(looks, "Quiet blue wash"))
+        replies = [first, sample_score()]
+
+        def answer(payload):
+            if len(replies) == 1:
+                self.assertIn("middle swatch", json.loads(payload["messages"][1]["content"])["revision"])
+            return replies.pop(0)
+
+        chosen = ai.direct(dict(REQUEST, brief="Colourful finale"), complete=answer)
+        self.assertFalse(ai._needs_hues(chosen["looks"], "spectrum"))
+        self.assertFalse(replies)
+
     def test_scoring_uses_only_enabled_capability_counts(self):
         row = dict(units=4, color=3, pan=2, tilt=2, zoom=1, focus=0, iris=0,
                    frost=0, framing=0, pixels=0, name='private vendor tag')
