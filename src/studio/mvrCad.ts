@@ -1,10 +1,13 @@
 import { children, readMvrDocument, rollBasis, stableUuid } from './mvr';
 import { mvrProfileSets } from './mvrProfiles';
-import { plotProfiles } from './portablePlot';
+import { checkPlotIds, fitsPlotAddress, plotProfiles } from './portablePlot';
 import { patchProfile, pastPlanning } from './patchProfile';
 import { buildPatch } from './patch';
 import { positionUpdate } from './mvrPositions';
-import { validateShow, type Show, type Fixture } from './model';
+import { validFocusId, validateShow, type Show, type Fixture } from './model';
+import { fixtureImpacts } from './cadFixtureImpact';
+import { hang } from './hanging';
+import { serializeTourShow } from './tourShow';
 import type { MvrStudy } from './mvrScene';
 import { pairedRows, type PairingDecisions } from './cadPairing';
 import { adoptPlotFocus, plotFocusConflict, plotFocusEqual, plotFocusLabel } from './cadPlotFocus';
@@ -121,6 +124,53 @@ export class CadPatchError extends Error {
 }
 
 type Revision = NonNullable<MvrStudy['rig']>;
+
+// A verified planning profile describes a model, not a physical unit. Never
+// inherit a donor's survey, calibration, focus, accessories, circuit or feed.
+function newMounts(show: Show, rig: Revision, additions?: Map<number, number>): Fixture[] {
+  if (!additions?.size) return [];
+  const units: Fixture[] = [];
+  for (const [incoming, template] of additions) {
+    const f = rig.fixtures[incoming];
+    const id = rig.cadLinks![incoming].uuid;
+    if (!validFocusId(id) || stableUuid(f.id).toLowerCase() !== id)
+      throw Error('Check the permanent fixture ID before adding ' + f.name + '.');
+    const t = show.fixtures[template];
+    units.push({
+      id,
+      name: f.name,
+      enabled: false,
+      outputTarget: 'primary',
+      dmxUniverse: f.dmxUniverse,
+      dmxChannel: f.dmxChannel,
+      x: f.x,
+      y: f.y,
+      depth: f.depth,
+      rotation: f.rotation,
+      ...(f.mvr?.sourceId === f.id ? { mvr: { ...structuredClone(f.mvr), sourceId: id } } : {}),
+      kind: t.kind,
+      group: t.group,
+      width: t.width,
+      height: t.height,
+      ledCount: t.ledCount,
+      profile: t.profile,
+      optic: t.optic,
+      personality: structuredClone(t.personality),
+      watts: t.watts,
+      pan: 0,
+      tilt: 0,
+      circuit: '',
+      cable: 0,
+      focus: '',
+    });
+  }
+  const ids = new Set(units.map((f) => f.id));
+  for (const refs of fixtureImpacts(show, ids).values())
+    if (refs.length) throw Error('An incoming UUID already has stored instructions. Review the patch first.');
+  const mapped = positionUpdate({ ...show, fixtures: units }, { fixtures: units, venue: rig.venue }, true);
+  if (mapped.matched !== units.length) throw Error('Check the new fixture identities.');
+  return mapped.show.fixtures;
+}
 const address = (f: Fixture) => f.dmxUniverse + '.' + f.dmxChannel;
 const sourceId = (f: Fixture) => stableUuid(f.id).toLowerCase();
 const vector = (v: number[], precision = 3) => v.map((x) => Number(x.toFixed(precision))).join(', ');
@@ -168,6 +218,40 @@ export function originalRows(show: Show, data: MvrStudy, incoming?: MvrStudy) {
   }));
 }
 
+/** A missing unit can have local fixture edits even when no cues address it.
+ * Only compare Studio-specific settings when the base actually carries them. */
+export function localMountEdits(
+  f: Fixture,
+  original: ReturnType<typeof originalRows>[number],
+  native: boolean,
+) {
+  const baseline = original.row;
+  const changed: string[] = [];
+  if (f.name !== baseline.name) changed.push('name');
+  if (f !== original.position) changed.push('position');
+  const old = rollBasis(baseline.rotation, baseline.mvr?.basis);
+  if (rollBasis(f.rotation, f.mvr?.basis).some((n, i) => Math.abs(n - old[i]) > 1e-6))
+    changed.push('orientation');
+  if (address(f) !== address(baseline)) changed.push('address');
+  if (!plotFocusEqual(f, baseline)) changed.push('plot focus');
+  if (native) {
+    const groups: [string, (keyof Fixture)[]][] = [
+      ['power or cable', ['watts', 'circuit', 'cable']],
+      ['routing', ['enabled', 'outputTarget', 'pixelFeed']],
+      ['group or body', ['group', 'kind', 'optic', 'width', 'height']],
+      [
+        'focus or optics',
+        ['focus', 'pan', 'tilt', 'zoom', 'iris', 'frost', 'framing', 'focusDistance', 'gobo'],
+      ],
+      ['accessory', ['accessory']],
+      ['calibration', ['panRate', 'tiltRate', 'settleSeconds', 'prismFit', 'bladeFit', 'photometry']],
+    ];
+    for (const [label, keys] of groups)
+      if (keys.some((key) => JSON.stringify(f[key]) !== JSON.stringify(baseline[key]))) changed.push(label);
+  }
+  return changed;
+}
+
 /** Plan changes in a single transaction. Position and roll are independent of
  * names and addresses. A readdressed unit must be re-enabled by the operator. */
 export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions = defaultCad) {
@@ -204,7 +288,7 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
       (f.depth - 0.5) * depth * 1000,
       (1 - f.y) * height * 1000 + data.floor,
     ]) + ' mm';
-  const fixtures = show.fixtures.map((f, i) => {
+  const revised = show.fixtures.map((f, i) => {
     let edit = f;
     const ref = refs.get(sourceId(f));
     if (!ref) {
@@ -315,6 +399,25 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
     if (edit !== f) changed++;
     return edit;
   });
+  if (partial && baseline) {
+    for (const i of partial.report.retire) {
+      const fields = localMountEdits(show.fixtures[i], baseline[i], !!options.base!.rig?.cadBase);
+      if (fields.length && !options.pairing?.discard?.has(i))
+        throw new CadPatchError(
+          show.fixtures[i].name +
+            ' changed locally. Confirm removal of ' +
+            fields.join(', ') +
+            ' or keep it.',
+          differences,
+        );
+    }
+  }
+  const added = newMounts(show, rig, partial?.report.additions);
+  const removed = new Set([...(partial?.report.retire ?? [])].map((i) => show.fixtures[i].id));
+  const fixtures = revised.filter((f) => !removed.has(f.id)).concat(added);
+  if (added.length) checkPlotIds(added, show.set ?? []);
+  const membership = new Set([...removed, ...added.map((f) => f.id)]);
+  changed += membership.size;
   if (changed || requiredModes.size) {
     // Check capacity with the incoming mode's footprint. Its cue mappings and
     // calibrated controls still require the detached production review.
@@ -335,13 +438,36 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
         : ' Select a different mode or keep the Studio fixture.';
       throw new CadPatchError((patch.errors[0] || 'Resolve address conflicts.') + hint, differences);
     }
+    const split = patch.rows.find((row) => !fitsPlotAddress(row));
+    if (split)
+      throw new CadPatchError(
+        split.fixture.name +
+          ' spans universes. Keep the Studio address or move the whole unit into one universe in CAD before redelivery.',
+        differences,
+      );
   }
   const unresolved = differences.filter((d) => d.unresolved).length;
-  const { next, impact } = reconcileChoreography(show, fixtures, differences, !!options.reaim);
-  const focusConflict = differences.some((d) => d.selected && d.field === 'plotFocus')
-    ? plotFocusConflict(next)
-    : undefined;
+  const { next, impact } = reconcileChoreography(show, fixtures, differences, !!options.reaim, membership);
+  if (removed.size && show.set) {
+    next.set = show.set.map((piece) => {
+      if (!piece.hung?.some((id) => removed.has(id))) return piece;
+      const hung = piece.hung.filter((id) => !removed.has(id));
+      const edited = { ...piece };
+      if (hung.length) edited.hung = hung;
+      else delete edited.hung;
+      return edited;
+    });
+  }
+  for (const [piece, incoming] of partial?.report.supports ?? []) {
+    const ids = incoming.map((i) => rig.cadLinks![i].uuid);
+    next.set = hang(next, piece, ids, 'link').set;
+  }
+  const focusConflict =
+    added.length || differences.some((d) => d.selected && d.field === 'plotFocus')
+      ? plotFocusConflict(next)
+      : undefined;
   const result = changed && !focusConflict ? validateShow(next) : show;
+  if (membership.size && result !== show && !requiredModes.size) serializeTourShow(result);
   return {
     ...revision,
     show: result,
@@ -350,6 +476,9 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
     unresolved,
     impact,
     focusConflict,
+    membership,
+    added,
+    removed,
     requiredModes,
   };
 }

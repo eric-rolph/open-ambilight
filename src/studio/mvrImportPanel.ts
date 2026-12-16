@@ -2,6 +2,7 @@ import { dialog, download, esc, icon, open } from './ui';
 import { CadPatchError, cadFields, defaultCad, deliveryEvidence, originalRows, type CadField, type CadChange, type CadChoice } from './mvrCad';
 import { pairingAvailable, type PairingDecisions } from './cadPairing';
 import { pairingPanel } from './cadPairingPanel';
+import { maxCadReviewBytes, readCadReview, saveCadReview } from './cadReviewFile';
 import { productionControls, productionPanel, scoreChoice, productionRows } from './cadProductionPanel';
 import type { SongMap } from './songScan';
 import type { CadCue } from './mvrCadChoreography';
@@ -148,6 +149,12 @@ export function openMvrImport(
        <p id="mi-ancestor" role="status">${partial ? 'The incoming rig differs. Choose the original exported MVR to verify the common patch before matching fixtures.' : 'Every fixture UUID, mode and embedded profile matches. Choose the original export to protect local changes made since delivery.'}</p>
        <div>${(Object.keys(cadFields) as CadField[]).map((k) => `<label><input type="checkbox" data-cad="${k}" ${cad[k] ? 'checked' : ''}>${cadFields[k]} <b id="mi-count-${k}"></b></label>`).join('')}</div>
        <div class="mi-title"><label id="mi-focus"><input id="mi-reaim" type="checkbox"> Preserve deck hits of unlocked cue focuses on moved heads</label><button type="button" id="mi-find" class="box" hidden>Find unresolved edit</button></div>
+       <div class="mi-resume">
+         <button type="button" id="mi-save-review" class="box">Save CAD review</button>
+         <button type="button" id="mi-resume-review" class="box">Resume review…</button>
+         <input type="file" id="mi-review-file" accept=".json" hidden>
+         <small id="mi-review-state" role="status">Saves matching and drawing choices only. Keep the Studio show and MVR files separately.</small>
+       </div>
     </div>
     <div id="mi-pairing" hidden></div>
     <div id="mi-layout" ${blocked ? 'hidden' : ''}>
@@ -187,6 +194,7 @@ export function openMvrImport(
         <span id="mi-signal"></span>
       </div>
       <label id="mi-simulate" hidden><input type="checkbox" id="mi-virtual"> Rehearse replacement fixtures virtually. Plots and DMX differences reflect the simulation. Apply keeps replacements muted.</label>
+      <label id="mi-simulate-add" hidden><input id="mi-virtual-add" type="checkbox"> Include new units in the virtual plot and DMX comparison. Apply keeps them muted.</label>
       <div class="mi-pair">
         <figure><figcaption>Studio</figcaption><canvas id="mi-before" aria-label="Current cue"></canvas></figure>
         <figure><figcaption id="mi-proposed-label">Proposed</figcaption><canvas id="mi-after" aria-label="Revised cue"></canvas></figure>
@@ -265,6 +273,9 @@ export function openMvrImport(
     const audition = el<HTMLDetailsElement>('audition');
     const cue = el<HTMLSelectElement>('cue');
     const preview = cadAudition(host, show, music, controller.signal);
+    const auditionAdded = el<HTMLInputElement>('virtual-add');
+    let simulation: { source: Show; show: Show } | undefined;
+    auditionAdded.onchange = compareCue;
     let rows: CadCue[] = [];
     const production = productionPanel(host, show, controller.signal, song, () => refresh(true), (index) => {
       cue.value = 'main/' + index;
@@ -273,25 +284,49 @@ export function openMvrImport(
       cue.focus({ preventScroll: true });
       audition.scrollIntoView({ block: 'nearest' });
     });
-    const pairs = pairing && pairingPanel(el('pairing'), show, study, pairing, file.name, cad.excluded, () => {
+    const pairs = pairing && pairingPanel(el('pairing'), show, study, pairing, file.name, cad.excluded, (repaired) => {
       cadPage = 0;
-      cad.decisions.clear();
-      cad.excluded.clear();
+      if (repaired) {
+        for (const row of repaired) {
+          for (const field of Object.keys(cadFields)) cad.decisions.delete(row + '/' + field);
+          cad.excluded.delete(row);
+        }
+      } else {
+        cad.decisions.clear();
+        cad.excluded.clear();
+      }
       production.resetPairs();
       refresh();
-    });
+    }, () => refresh());
     function compareCue() {
       if (audition.hidden || !audition.open || !draft?.update?.differences) return preview.close();
       const row = rows[cue.selectedIndex];
       production.selected(row?.slot === undefined ? row?.index : undefined);
       if (!row) return preview.close();
-      const next = production.rehearsal ?? draft.next;
+      const staged = production.rehearsal ?? draft.next;
+      const additions = new Set(draft.update.added.map(f => f.id));
+      const virtual = auditionAdded.checked && additions.size > 0;
+      if (!virtual) simulation = undefined;
+      else if (simulation?.source !== staged) {
+        simulation = {
+          source: staged,
+          show: {
+            ...staged,
+            fixtures: staged.fixtures.map(f => additions.has(f.id) ? { ...f, enabled: true } : f),
+          },
+        };
+      }
+      const next = simulation?.show ?? staged;
+      const label = el('proposed-label');
+      label.textContent = label.textContent!.replace(/ · new units (simulated|muted)$/, '') +
+        (additions.size ? ' · new units ' + (virtual ? 'simulated' : 'muted') : '');
       const changed = new Set(
         draft.update.differences
           .filter((d) => d.selected && d.field !== 'name' && d.field !== 'plotFocus')
           .map((d) => show.fixtures[d.row].id),
       );
       for (const id of production.review?.modes ?? []) changed.add(id);
+      for (const id of draft.update.membership) changed.add(id);
       preview.show({
         after: next,
         row,
@@ -325,6 +360,7 @@ export function openMvrImport(
           undefined,
           draft.update?.differences ? new Set([
             ...draft.update.differences.filter(d => d.selected).map(d => show.fixtures[d.row].id),
+            ...draft.update.membership,
             ...(production.review?.modes ?? []),
           ]) : undefined,
         );
@@ -382,7 +418,7 @@ export function openMvrImport(
            .map(one)
            .join('')}</div>
          ${entries.length > size ? `<div class="mi-title"><button type="button" id="mi-prev" ${start ? '' : 'disabled'}>Previous</button>${start + 1}–${Math.min(entries.length, start + size)}<button type="button" id="mi-next" ${start + size >= entries.length ? 'disabled' : ''}>Next</button></div>` : ''}`
-        : '<strong>Matches this show</strong><div class="mi-scroll"><p>No position, orientation, name or patch changes. Use Compare MVR to review labels and profile filenames.</p></div>';
+        : '<strong>Existing fixture fields</strong><div class="mi-scroll"><p>No field changes on matched fixtures. Check the patch summary for added or removed units.</p></div>';
       if (!entries.length) return;
       const redraw = (selector: string) => {
         const top = list.querySelector('.mi-scroll')!.scrollTop;
@@ -432,7 +468,84 @@ export function openMvrImport(
       }
       listEdits(all);
     }
+    let revision = 0;
+    const reviewState = el('review-state');
+    const reviewHelp = reviewState.textContent;
+    const reviewInput = el<HTMLInputElement>('review-file');
+    let readingReview = false;
+    function reviewControls() {
+      button('save-review').disabled = button('resume-review').disabled = readingReview || baseReading || !!baseError;
+    }
+    async function transferReview(saved?: File) {
+      if (readingReview || baseReading || baseError || mode !== 'cad') return;
+      const start = revision;
+      const current = () => !controller.signal.aborted && host.isConnected && start === revision;
+      readingReview = true;
+      reviewControls();
+      reviewState.textContent = saved ? 'Verifying the show and drawings…' : 'Preparing the review…';
+      reviewState.classList.remove('mi-alert');
+      try {
+        if (!saved) {
+          const text = await saveCadReview(show, study, cad);
+          if (!current()) return;
+          download('Drawing review.cad.json', text, 'application/json');
+          reviewState.textContent = 'Drawing choices exported. Reopen the same show and drawings to resume.';
+          return;
+        }
+        if (saved.size > maxCadReviewBytes) throw Error('Choose a CAD review up to 8 MiB.');
+        const result = await readCadReview(await saved.text(), show, study, cad.base);
+        if (!current()) return;
+        if (production.hasManualProposal)
+          throw Error('Finish or reset the equipment and score proposal before resuming a drawing review.');
+        if (pairing && result.pairing) {
+          pairing.picks = result.pairing.picks;
+          pairing.templates!.clear();
+          pairing.supports!.clear();
+          pairing.retire!.clear();
+          pairing.discard!.clear();
+          for (const [i, t] of result.pairing.templates ?? []) pairing.templates!.set(i, t);
+          for (const [i, t] of result.pairing.supports ?? []) pairing.supports!.set(i, t);
+          for (const i of result.pairing.retire ?? []) pairing.retire!.add(i);
+          pairing.retain = result.pairing.retain;
+        }
+        for (const field of Object.keys(cadFields) as CadField[]) {
+          cad[field] = result[field];
+          host.querySelector<HTMLInputElement>('[data-cad="' + field + '"]')!.checked = result[field];
+        }
+        el<HTMLInputElement>('reaim').checked = cad.reaim = result.reaim;
+        cad.decisions = result.decisions;
+        cad.excluded.clear();
+        for (const i of result.excluded) cad.excluded.add(i);
+        cadPage = 0;
+        production.resetPairs();
+        pairs?.redraw();
+        refresh();
+        reviewState.textContent = 'Restored drawing choices. Review the patch and prepare any replacements or score again before applying.';
+      } catch (error) {
+        if (current()) {
+          reviewState.textContent = errorText(error);
+          reviewState.classList.add('mi-alert');
+        }
+      } finally {
+        readingReview = false;
+        if (host.isConnected) reviewControls();
+      }
+    }
+    button('save-review').onclick = () => void transferReview();
+    button('resume-review').onclick = () => reviewInput.click();
+    reviewInput.onchange = () => {
+      const file = reviewInput.files?.[0];
+      reviewInput.value = '';
+      if (file) void transferReview(file);
+    };
     function refresh(preserve = false) {
+      revision++;
+      reviewControls();
+      reviewState.textContent = readingReview ? 'Drawing choices changed. Retry the review file.' : reviewHelp;
+      reviewState.classList.remove('mi-alert');
+      simulation = undefined;
+      if (!preserve) auditionAdded.checked = false;
+      el('simulate-add').hidden = true;
       if (!preserve) production.invalidate();
       rows = [];
       if (mode !== 'cad') production.update(false);
@@ -477,6 +590,12 @@ export function openMvrImport(
             `${update.matched} ${pairing ? 'paired' : 'verified'} fixtures · ${update.changed} to update · ${excluded} edits excluded`,
           );
           const { impact } = update;
+          if (update.membership.size) {
+            summary.push(update.added.length + ' added muted (+) · ' + update.removed.size + ' removed (×) · ' + next.fixtures.length + ' in revised patch');
+            el('simulate-add').hidden = !update.added.length;
+            el('targets').hidden = false;
+            el('targets').textContent = 'Review all cues and playbacks. Changes to patch order can affect staggered timing, fans and pixel layouts.';
+          }
           const resolved = !baseReading && !baseError && !update.unresolved && !update.focusConflict;
           if (update.requiredModes.size) summary.push(update.requiredModes.size === 1 ? '1 mode change from CAD' : update.requiredModes.size + ' mode changes from CAD');
           production.requireModes(update.requiredModes);
@@ -633,6 +752,8 @@ export function openMvrImport(
     const initial = el('ancestor').textContent;
     button('pick-base').onclick = () => picker.click();
     button('clear-base').onclick = () => {
+      const hadBase = !!cad.base;
+      pairs?.original();
       cad.base = undefined;
       baseError = '';
       cadPage = 0;
@@ -640,13 +761,15 @@ export function openMvrImport(
       el('ancestor').textContent = initial;
       el('ancestor').classList.remove('mi-alert');
       button('clear-base').hidden = true;
-      if (pairs) pairs.clear();
+      if (pairs && hadBase) pairs.clear();
       else refresh();
     };
     picker.onchange = async () => {
       const original = picker.files?.[0];
       if (!original || baseReading) return;
       picker.value = '';
+      const replaceBase = !!cad.base;
+      pairs?.original();
       cad.base = undefined;
       cadPage = 0;
       cad.decisions.clear();
@@ -656,13 +779,20 @@ export function openMvrImport(
       button('clear-base').hidden = true;
       el('ancestor').classList.remove('mi-alert');
       el('ancestor').textContent = 'Checking the original rig…';
-      if (pairs) pairs.clear();
-      else refresh();
+      if (pairs && replaceBase) pairs.clear();
+      else {
+        if (pairing) {
+          pairing.retain = false;
+          pairs?.redraw();
+        }
+        refresh();
+      }
       try {
         const base = await readMvrFile(original, show.venue, controller.signal, show.fixtures);
         if (controller.signal.aborted || !host.isConnected) return;
-        originalRows(show, base, study);
+        const rows = originalRows(show, base, study);
         cad.base = base;
+        pairs?.original(rows, !!base.rig?.cadBase);
         el('ancestor').textContent =
           'Original · ' + original.name + ' · ' +
           (deliveryEvidence(study,base) === 'matched'

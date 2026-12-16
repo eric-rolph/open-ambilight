@@ -15,6 +15,50 @@ dialog.mi-panel {
   & #mi-pairing .mi-pair-warning {
     color: #ffd394;
   }
+  & #mi-unmatched {
+    margin-block: 10px;
+    padding: 10px;
+    background: #10131b;
+    border-radius: 6px;
+  }
+  & #mi-local-rows {
+    max-height: min(40dvh, 380px);
+    overflow-y: auto;
+  }
+  & #mi-local-rows .mi-pair-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  & #mi-local-rows .mi-remove {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  & #mi-local-rows .mi-remove:has(:checked) {
+    color: #ffacb2;
+  }
+  & #mi-local-rows .mi-confirm-loss {
+    grid-column: 1 / -1;
+    color: #ffd394;
+  }
+  & #mi-local-rows .mi-remove:has(:disabled) {
+    opacity: 0.72;
+  }
+  & #mi-local-rows input {
+    accent-color: #ff8892;
+  }
+  & #mi-local-rows li + li {
+    margin-top: 6px;
+  }
+  & #mi-local-rows b {
+    color: #f1f4fc;
+  }
+  & #mi-local-rows summary {
+    color: var(--aqua);
+    cursor: pointer;
+  }
+  & #mi-pair-rows .mi-template:last-child {
+    grid-column: 1 / -1;
+  }
   & #mi-pair-rows {
     margin-block: 10px;
     max-height: min(36vh, 390px);
@@ -87,12 +131,25 @@ dialog.mi-panel {
     color: #94d5dc;
   }
   @media (max-width: 620px) {
-    & .mi-pair-row {
+    & .mi-pair-row,
+    & #mi-local-rows .mi-pair-row {
       grid-template-columns: minmax(0, 1fr);
       gap: 3px;
     }
-    & #mi-pair-rows {
-      max-height: 46dvh;
+    & #mi-pair-rows,
+    & #mi-local-rows {
+      max-height: none;
+      overflow: visible;
     }
+    & #mi-local-rows .mi-remove,
+    & .mi-pair-actions label,
+    & .mi-pair-row select {
+      min-height: 44px;
+    }
+  }
+  & #mi-pair-rows:not(:has(> :nth-child(4))),
+  & #mi-local-rows:not(:has(> :nth-child(4))) {
+    max-height: none;
+    overflow: visible;
   }
 }

@@ -1,8 +1,8 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { v5 } from 'uuid';
-import { exportMvr } from './mvr';
+import { exportMvr, lightingLayerId, stableUuid } from './mvr';
 import { patchProfile, xml } from './patchProfile';
-import { buildPatch } from './patch';
+import { buildPatch, type PatchRow } from './patch';
 import type { Fixture, Venue } from './model';
 import { origin, triangles, validateSet, type SetPiece } from './scenic';
 import { writeGLB } from './scenicGltf';
@@ -11,8 +11,29 @@ const scene = 'GeneralSceneDescription.xml';
 const ns = 'c8d45c25-46c2-4968-a3b1-9de50b74290a';
 export const sceneryLayerId = v5('scenery', ns);
 export const scenicPieceId = (id: string) => v5('piece/' + id, ns);
+export function checkPlotIds(fixtures: readonly Fixture[], set: readonly SetPiece[]) {
+  const reserved = new Set([lightingLayerId]);
+  if (set.length) {
+    reserved.add(sceneryLayerId);
+    for (const piece of set) reserved.add(scenicPieceId(piece.id));
+  }
+  for (const f of fixtures) {
+    if (reserved.has(stableUuid(f.id).toLowerCase()))
+      throw Error(
+        f.name + ' shares a UUID with a layer or set piece. Assign a unique fixture ID in the drawing.',
+      );
+    const target = f.mvr?.sourceId === f.id && f.mvr.focusPoint;
+    if (target && reserved.has(target.uuid.toLowerCase()))
+      throw Error('Plot target on ' + f.name + ' shares a UUID with a layer or set piece.');
+  }
+}
 const MiB = 1024 * 1024;
 type Profile = ReturnType<typeof patchProfile>;
+export function fitsPlotAddress({ fixture, spans }: PatchRow) {
+  return (
+    spans.length === 1 && spans[0].universe === fixture.dmxUniverse && spans[0].channel === fixture.dmxChannel
+  );
+}
 export function plotProfiles(fixtures: readonly Fixture[]) {
   if (!fixtures.length) throw Error('Add fixtures before exporting a lighting plot.');
   const patch = buildPatch(fixtures);
@@ -20,8 +41,9 @@ export function plotProfiles(fixtures: readonly Fixture[]) {
   const profiles = new Map<string, Profile>();
   const names = new Map<string, Profile & { count: number }>();
   let budget = 32 * MiB;
-  const links = patch.rows.map(({ fixture: f, spans, channels }) => {
-    if (spans.length !== 1 || spans[0].universe !== f.dmxUniverse || spans[0].channel !== f.dmxChannel)
+  const links = patch.rows.map((row) => {
+    const { fixture: f, channels } = row;
+    if (!fitsPlotAddress(row))
       throw Error(
         f.name +
           ' spans universes. Split the fixture into single-universe segments or use a native production ZIP.',
@@ -82,6 +104,7 @@ export function exportPortablePlot(
   venue: Venue,
   set: SetPiece[] = [],
 ): Uint8Array<ArrayBuffer> {
+  checkPlotIds(fixtures, set);
   const { links, profiles } = plotProfiles(fixtures);
   const files = unzipSync(exportMvr(fixtures, venue, links));
   for (const p of profiles) files[p.file] = p.bytes;

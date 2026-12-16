@@ -57,6 +57,7 @@ export function drawMvr(
     for (const y of view === 'front' || frame ? [0, h] : [0]) for (const z of [0, d]) include(x, y, z);
   const byId = new Map(fixtures.map((f) => [f.id, f]));
   const centers = fixtures.map((f) => include(f.x * w, (1 - f.y) * h, f.depth * d));
+  if (prior) for (const f of prior) include(f.x * w, (1 - f.y) * h, f.depth * d);
   const faces: Face[] = [];
   for (const piece of set) {
     const center = origin(piece, venue, byId);
@@ -219,6 +220,7 @@ export function drawMvr(
     }
   }
   if (prior) {
+    const originals = new Map(prior.map(f => [f.id, f]));
     // FocusPoint uses survey coordinates in mm, Z up. A dashed sightline
     // marks the plot annotation only, independent of a moving head's cue aim.
     const target = (f: Fixture) => {
@@ -244,7 +246,8 @@ export function drawMvr(
     for (let i = 0; i < fixtures.length; i++) {
       const f = fixtures[i];
       if (changed && !changed.has(f.id)) continue;
-      const old = target(prior[i]),
+      const original = originals.get(f.id);
+      const old = original && target(original),
         next = target(f);
       if (!old && !next) continue;
       if (old) mark(old, '#aaa5ed');
@@ -263,16 +266,34 @@ export function drawMvr(
     ctx.lineWidth = 1.75;
     ctx.beginPath();
     fixtures.forEach((f, i) => {
-      const before = prior[i];
+      const before = originals.get(f.id);
       // Prepared scores are cloned in a worker, so reference identity alone
       // would draw an orange change marker over every light in the rig.
       if (changed ? !changed.has(f.id) : f === before) return;
       const p = centers[i];
+      if (!before) return;
       line(project(view, before.x * w, (1 - before.y) * h, before.depth * d), p);
       ctx.moveTo(sx(p) + radius + 3, sy(p));
       ctx.arc(sx(p), sy(p), radius + 3, 0, Math.PI * 2);
     });
     ctx.stroke();
+    const markMembership = (f: Fixture, added: boolean) => {
+      const p = project(view, f.x * w, (1 - f.y) * h, f.depth * d);
+      ctx.save();
+      ctx.translate(sx(p), sy(p));
+      if (!added) ctx.rotate(Math.PI / 4);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = added ? '#72f9ed' : '#ff8892';
+      ctx.beginPath();
+      ctx.moveTo(-7, 0);
+      ctx.lineTo(7, 0);
+      ctx.moveTo(0, -7);
+      ctx.lineTo(0, 7);
+      ctx.stroke();
+      ctx.restore();
+    };
+    for (const f of prior) if (!byId.has(f.id)) markMembership(f, false);
+    for (const f of fixtures) if (!originals.has(f.id)) markMembership(f, true);
   }
   ctx.font = '11px system-ui, sans-serif';
   ctx.fillStyle = '#adbbd4';

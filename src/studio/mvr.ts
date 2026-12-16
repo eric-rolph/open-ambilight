@@ -128,6 +128,7 @@ export function exportMvr(
   let next = 1;
   const children = fixtures.map((f, i) => {
     const uuid = stableUuid(f.id);
+    if (uuid.toLowerCase() === layerId) throw Error('Fixture UUID collides with the lighting layer.');
     if (units[uuid.toLowerCase()]) throw new Error('Two fixture IDs identify the same MVR object.');
     const target = f.mvr?.sourceId === f.id ? f.mvr.focusPoint : undefined;
     if (target) {

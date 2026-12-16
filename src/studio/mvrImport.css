@@ -65,6 +65,15 @@ dialog.mi-panel {
     overflow-wrap: anywhere;
   }
   & #mi-cad #mi-ancestor.mi-alert { color: #ffc78b; }
+  & #mi-cad .mi-resume {
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid #2e5458;
+    align-items: center;
+    gap: 6px;
+  }
+  & #mi-review-state { flex: 1 1 260px; color: #c1d3da; }
+  & #mi-review-state.mi-alert { color: #ffc78b; }
   & #mi-cad > div {
     display: flex;
     flex-wrap: wrap;
@@ -251,7 +260,7 @@ dialog.mi-panel {
   & #mi-ribbon i {
     flex: 1;
   }
-  & #mi-simulate {
+  & #mi-simulate, & #mi-simulate-add {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -260,7 +269,7 @@ dialog.mi-panel {
     color: var(--hint);
     accent-color: var(--aqua);
   }
-  & #mi-simulate:has(input:checked) {
+  & #mi-simulate:has(input:checked), & #mi-simulate-add:has(input:checked) {
     color: #ffcc98;
   }
   & #mi-look {

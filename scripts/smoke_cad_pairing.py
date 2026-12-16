@@ -3,6 +3,8 @@ import argparse
 from copy import deepcopy
 from io import BytesIO
 import json
+import os
+from pathlib import Path
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -148,12 +150,12 @@ def run(page, base):
         open_local(local)
         upload(incoming)
 
-    def match_report():
+    def match_report(count=400):
         with page.expect_download() as saved:
             q('#mi-save-pairs').click()
         report = json.loads(saved.value.path().read_bytes())
         assert report['format'] == 'open-ambilight/fixture-review-1'
-        assert len(report['rows']) == 400
+        assert len(report['rows']) == count
         return report
 
     # Even a single compatible unit requires a decision if its UUID changed.
@@ -212,7 +214,7 @@ def run(page, base):
     expect(moved).to_be_visible()
     expect(extra).to_be_visible()
     assert moved.input_value() == extra.input_value() == '', 'Guessed a match without operator approval'
-    assert set(moved.locator('option').evaluate_all('options => options.map(o => o.value)')) == {'', '0', '1', 'skip'}
+    assert set(moved.locator('option').evaluate_all('options => options.map(o => o.value)')) == {'', '0', '1', 'skip', 'add'}
     expect(q('#mi-apply')).to_be_disabled()
     for width in (320, 390, 768, 1440):
         page.set_viewport_size(dict(width=width, height=920))
@@ -303,6 +305,13 @@ def run(page, base):
     expect(q('#mi-picks li')).to_contain_text('From drawing')
     expect(q('#mi-picks li button')).to_have_count(0)
     expect(q('#mi-apply')).to_be_disabled()
+    with page.expect_download() as mode_draft:
+        q('#mi-save-review').click()
+    q('#mi-review-file').set_input_files(dict(name='Mode.cad.json', mimeType='application/json',
+                                             buffer=mode_draft.value.path().read_bytes()))
+    expect(q('#mi-review-state')).to_contain_text('Restored drawing choices')
+    expect(q('#mi-picks li')).to_contain_text('From drawing')
+    expect(q('#mi-apply')).to_be_disabled()
     q('#mi-prepare').click()
     expect(q('#mi-ready')).to_contain_text('1 replacement', timeout=25000)
     q('#mi-apply').click()
@@ -359,9 +368,175 @@ def run(page, base):
     assert save() == expanded, 'Expected 65 channels at 1.1, muted, with the protected wheel restored'
     q('#undo').click()
     assert save() == compact, 'Undo failed to restore the compact mode at 102.449'
-    assert not errors and not writes, (errors, writes)
     print('PASS channel 513 overflow blocked, fixture exclusion skipped the mode, '
           'address correction and 65-channel mode at 1.1 applied together, undo restored 102.449.')
+
+    # Remove a programmed head and a second, hang-only head. Add the unpaired
+    # spare. All actions must remain inspectable and reversible after a reload.
+    def missing(root):
+        lighting = root.find("./Scene/Layers/Layer[@name='Lighting']/ChildList")
+        fourth = lighting.findall('Fixture')[1]
+        assert fourth.get('name') == before['fixtures'][3]['name']
+        lighting.remove(fourth)
+
+    def resume(data):
+        with page.expect_file_chooser() as chooser:
+            q('#mi-resume-review').click()
+        chooser.value.set_files(dict(name='Drawing.cad.json', mimeType='application/json', buffer=data))
+
+    def capture(name, locator):
+        if dest := os.environ.get('STUDIO_SAMPLE_DIR'):
+            Path(dest).mkdir(parents=True, exist_ok=True)
+            q(locator).screenshot(path=Path(dest) / (name + '.png'))
+
+    returned = revise(incoming, missing)
+    before['fixtures'][3]['name'] = 'Special · local edit'
+    before['fixtures'][3]['circuit'] = 'Stage left'
+    open_revision(before, returned)
+    expect(status).to_contain_text('397 verified by ID')
+    moved.select_option('0')
+    with page.expect_download() as partial:
+        q('#mi-save-review').click()
+    moved.select_option('')
+    resume(partial.value.path().read_bytes())
+    expect(q('#mi-review-state')).to_contain_text('Restored drawing choices')
+    q('#mi-base').set_input_files(mvr('Incorrect.mvr', b'corrupt'))
+    expect(q('#mi-ancestor')).to_contain_text('Original rejected')
+    expect(q('#mi-apply')).to_be_disabled()
+    expect(moved).to_have_value('0')
+    q('#mi-base').set_input_files(mvr('Delivered.mvr', delivered))
+    expect(q('#mi-ancestor')).to_contain_text('Delivered.mvr', timeout=25000)
+    expect(moved).to_have_value('0')
+    extra = q('select[data-pair="398"]')
+    extra.select_option('add')
+    expect(q('#mi-apply')).to_be_disabled()
+    template = q('select[data-template="398"]')
+    template.select_option('2')
+    carrier = next(i for i, p in enumerate(before['set']) if before['fixtures'][3]['id'] in p.get('hung', []))
+    support = q('select[data-support="398"]')
+    support.select_option(str(carrier))
+    expect(q('[data-retire="1"]')).to_be_disabled()
+    q('#mi-local-rows details summary').first.click()
+    expect(q('#mi-local-rows ul').first).to_contain_text('Layer selection')
+    q('#mi-local-rows details summary').first.click()
+    q('[data-retire="3"]').check()
+    expect(q('#mi-apply')).to_be_disabled()
+    q('#mi-retain').check()
+    expect(q('#mi-summary')).to_contain_text('changed locally')
+    expect(q('#mi-apply')).to_be_disabled()
+    q('[data-discard="3"]').check()
+    expect(q('#mi-summary')).to_contain_text('1 added muted (+) · 1 removed (×) · 400 in revised patch')
+    expect(q('#mi-apply')).to_be_enabled()
+    q('[data-row="0"]').uncheck()
+    support.select_option('')
+    expect(q('[data-row="0"]')).not_to_be_checked()
+    support.select_option(str(carrier))
+    expect(q('[data-row="0"]')).not_to_be_checked()
+    q('[data-row="0"]').check()
+    for width in (320, 390, 768, 1440):
+        page.set_viewport_size(dict(width=width, height=920))
+        for selector in ('#mi-body', '#mi-cad', '#mi-pairing', '#mi-local-rows', '#mi-pair-rows'):
+            size = q(selector).evaluate('e => [e.scrollWidth, e.clientWidth]')
+            assert size[0] <= size[1] + 1, (width, selector, size)
+        for selector in ('#mi-pair-rows', '#mi-local-rows'):
+            assert q(selector).evaluate('e => e.scrollHeight <= e.clientHeight + 1'), (width, selector)
+        if width in (390, 1440):
+            page.set_viewport_size(dict(width=width, height=1920))
+            capture('Matches-' + str(width), '#mi-pairing')
+            page.set_viewport_size(dict(width=width, height=920))
+    with page.expect_download() as saved:
+        q('#mi-save-review').click()
+    data = saved.value.path().read_bytes()
+    assert len(data) < 2048 and b'Tour spare' not in data
+    report = match_report(399)
+    assert report['rows'][-1]['decision'] == 'add muted'
+    assert report['rows'][-1]['support'] == before['set'][carrier]['name']
+    assert [x['decision'] for x in report['unmatchedStudio']] == ['keep', 'remove']
+    assert set(report['unmatchedStudio'][1]['localChanges']) == {'name', 'power or cable'}
+    page.keyboard.press('Escape')
+    assert save() == before
+    page.reload(wait_until='domcontentloaded')
+    open_revision(before, returned)
+    expect(status).to_contain_text('397 verified by ID')
+    resume(data)
+    expect(q('#mi-review-state')).to_contain_text('same original MVR')
+    expect(moved).to_have_value('')
+    q('#mi-base').set_input_files(mvr('Delivered.mvr', delivered))
+    expect(q('#mi-ancestor')).to_contain_text('Delivered.mvr', timeout=25000)
+    resume(data)
+    expect(q('#mi-review-state')).to_contain_text('Restored drawing choices')
+    expect(moved).to_have_value('0')
+    expect(extra).to_have_value('add')
+    expect(template).to_have_value('2')
+    expect(support).to_have_value(str(carrier))
+    expect(q('[data-retire="3"]')).to_be_checked()
+    expect(q('#mi-retain')).to_be_checked()
+    expect(q('[data-discard="3"]')).not_to_be_checked()
+    expect(q('#mi-apply')).to_be_disabled()
+    q('[data-discard="3"]').check()
+    expect(q('#mi-apply')).to_be_enabled()
+    resume(b'{}')
+    expect(q('#mi-review-state')).to_contain_text('Invalid CAD review')
+    expect(q('[data-retire="3"]')).to_be_checked()
+    q('#mi-production summary').first.click()
+    assert q('#mi-unit option').nth(3).get_attribute('value') == before['fixtures'][4]['id']
+    expect(q('#mi-unit option').last).to_contain_text('Tour spare')
+    q('#mi-impact').click()
+    expect(q('#mi-cue option')).to_have_count(32)
+    expect(q('#mi-delta')).to_contain_text('65 added')
+    expect(q('#mi-delta')).to_contain_text('65 released')
+    q('#mi-virtual-add').check()
+    expect(q('#mi-proposed-label')).to_contain_text('new units simulated')
+    expect(q('#mi-delta')).to_contain_text('65 added')
+    q('#mi-start').click()
+    expect(q('#mi-step')).to_be_enabled()
+    q('#mi-step').click()
+    expect(q('#mi-seconds')).to_have_text('+0.025 s')
+    capture('Membership', '#mi-audition')
+    q('#mi-play').click()
+    expect(q('#mi-play')).to_have_text('Pause')
+    q('[data-angle=front]').click()
+    expect(q('#mi-play')).to_have_text('Pause')
+    page.wait_for_function("parseFloat(document.querySelector('#mi-seconds').textContent) > 0.12")
+    q('#mi-play').click()
+    q('#mi-apply').click()
+    expect(q('#dialog')).to_be_hidden()
+    final = save()
+    expected = deepcopy(before)
+    removed = expected['fixtures'].pop(3)['id']
+    for piece in expected['set']:
+        if removed in piece.get('hung', []):
+            piece['hung'].remove(removed)
+            if not piece['hung']:
+                del piece['hung']
+    original = expected['fixtures'][0]
+    position = final['fixtures'][0]['x']
+    assert abs((position-original['x'])*before['venue']['width']-.250) < 1e-7
+    original['x'] = position
+    spare = final['fixtures'][-1]
+    assert spare['name'] == 'Tour spare' and spare['enabled'] is False
+    assert spare['id'] == 'b982bcba-d7c7-4af5-b1a0-c7e5d51fc768'
+    assert (spare['dmxUniverse'], spare['dmxChannel']) == (102, 1)
+    assert spare['personality'] == before['fixtures'][2]['personality']
+    assert abs((spare['x'] - .5)*before['venue']['width'] - 3) < 1e-7
+    expected['fixtures'].append(spare)
+    expected['set'][carrier].setdefault('hung', []).append(spare['id'])
+    assert expected == final, 'Programming or other fixtures changed'
+    q('#undo').click()
+    assert save() == before
+    q('#redo').click()
+    assert save() == final
+    fresh = download(files, 'exportMvr')
+    open_local(final)
+    upload(fresh)
+    expect(q('#mi-summary')).to_contain_text('400 verified fixtures · 0 to update')
+    expect(q('#mi-apply')).to_be_disabled()
+    page.keyboard.press('Escape')
+    assert save() == final
+    assert not errors and not writes, (errors, writes)
+    print('PASS 397 UUIDs, manual pairing, stored mask guard, explicit detach, muted addition on support, '
+          'interrupted review recovery, 65 added and released slots, 25 ms step, exact undo, redo, '
+          'reopen and unchanged redelivery. No writes to network.')
 
 
 if __name__ == '__main__':

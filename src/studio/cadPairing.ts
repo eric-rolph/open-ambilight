@@ -2,10 +2,20 @@ import { stableUuid } from './mvr';
 import type { Show } from './model';
 import type { CadLink } from './mvrCadLinks';
 import type { MvrStudy } from './mvrScene';
+import { fixtureImpacts } from './cadFixtureImpact';
 
+export type PairPick = number | 'skip' | 'add';
 export type PairingDecisions = {
   /** Incoming index to Studio index. Skipping never deletes a local fixture. */
-  picks: Map<number, number | 'skip'>;
+  picks: Map<number, PairPick>;
+  /** A template supplies a verified profile, never a Studio identity or its programming. */
+  templates?: Map<number, number>;
+  /** Optional link to an existing venue-relative Studio support, at the returned position. */
+  supports?: Map<number, number>;
+  /** Only explicitly selected local rows whose UUID is absent from the return. */
+  retire?: Set<number>;
+  /** Additional operator decision when a missing unit changed locally. */
+  discard?: Set<number>;
   retain: boolean;
 };
 
@@ -14,7 +24,8 @@ export type PairException = {
   incoming: number;
   owner?: number;
   candidates: Option[];
-  choice?: number | 'skip';
+  choice?: PairPick;
+  canAdd: boolean;
   reason?: string;
 };
 
@@ -35,7 +46,11 @@ export function pairingAvailable(show: Show, study: MvrStudy) {
     if (l.reason) return false;
     const owner = local.get(l.uuid);
     const available = (i: number) => (owner === undefined ? !reserved.has(publicIds[i]) : i === owner);
-    return l.compatible.some(available) || l.alternatives.some((c) => available(c.row));
+    return (
+      (owner === undefined && l.compatible.length > 0) ||
+      l.compatible.some(available) ||
+      l.alternatives.some((c) => available(c.row))
+    );
   });
   return possible ? { related } : undefined;
 }
@@ -53,6 +68,7 @@ export function reviewPairs(show: Show, study: MvrStudy, decisions: PairingDecis
   for (const l of links) counts.set(l.uuid, (counts.get(l.uuid) ?? 0) + 1);
   const paired = new Map<number, number>();
   const needs = new Map<string, string>();
+  const additions = new Map<number, number>();
   const exceptions: PairException[] = [];
   const used = new Set<number>();
   let pending = 0,
@@ -94,15 +110,27 @@ export function reviewPairs(show: Show, study: MvrStudy, decisions: PairingDecis
     const matches = !reason && collect(link, owner);
     const candidates = matches ? matches.list : [];
     const choice = decisions.picks.get(i);
+    const canAdd = !reason && owner === undefined && link.compatible.length > 0;
     const issue =
       reason ||
-      (!candidates.length ? 'No available Studio fixture has a verified equivalent profile.' : undefined);
-    exceptions.push({ incoming: i, owner, candidates, choice, reason: issue });
+      (!candidates.length && !canAdd
+        ? 'No available Studio fixture has a verified equivalent profile.'
+        : undefined);
+    exceptions.push({ incoming: i, owner, candidates, choice, reason: issue, canAdd });
     if (choice === undefined) {
       pending++;
       continue;
     }
     used.add(i);
+    if (choice === 'add') {
+      const template = decisions.templates?.get(i);
+      if (!canAdd) throw Error('Only a new fixture ID with a verified Studio profile can be added.');
+      if (template === undefined) pending++;
+      else if (!verified.get(link.compatible)!.has(template) || !show.fixtures[template])
+        throw Error('Choose a verified profile for the new fixture.');
+      else additions.set(i, template);
+      continue;
+    }
     if (choice === 'skip') {
       skipped++;
       continue;
@@ -114,17 +142,58 @@ export function reviewPairs(show: Show, study: MvrStudy, decisions: PairingDecis
     manual++;
     if (option.mode) needs.set(show.fixtures[choice].id, option.mode);
   }
-  if (decisions.picks.size !== used.size)
+  if (decisions.picks.size !== used.size || (decisions.templates?.size ?? 0) !== additions.size)
     throw Error('The pairing decisions belong to a different revision.');
+  const supports = new Map<number, number[]>();
+  for (const [incoming, index] of decisions.supports ?? []) {
+    const piece = show.set?.[index];
+    if (!additions.has(incoming) || !Number.isInteger(index) || !piece || piece.fixtureId !== undefined)
+      throw Error('Select a venue support for a new fixture with a verified profile.');
+    if (!supports.has(index)) supports.set(index, []);
+    supports.get(index)!.push(incoming);
+  }
+  for (const list of supports.values()) list.sort((a, b) => a - b);
   const retained = show.fixtures.flatMap((_, i) => (paired.has(i) ? [] : [i]));
+  const retire = new Set(decisions.retire);
+  for (const index of decisions.discard ?? [])
+    if (!retire.has(index)) throw Error('Discard applies only to the selected removals.');
+  const missing = new Set(retained.filter((i) => !counts.has(publicIds[i])));
+  const impacts = fixtureImpacts(show, new Set(retained.map((i) => show.fixtures[i].id)));
+  const canRetire = new Set(
+    [...missing].filter(
+      (i) => !(impacts.get(show.fixtures[i].id) ?? []).some((ref) => ref.release !== 'hung'),
+    ),
+  );
+  for (const i of retire) {
+    if (!missing.has(i)) throw Error('Only an unmatched fixture missing from this drawing can be removed.');
+    if (!canRetire.has(i))
+      throw Error(
+        show.fixtures[i].name + ' has stored references. Keep it or pair a compatible replacement.',
+      );
+  }
   const blocked = pending
     ? 'Resolve each incoming fixture or set it aside before continuing.'
-    : !paired.size
-      ? 'Pair at least one verified fixture to review this drawing.'
-      : retained.length && !decisions.retain
+    : !paired.size && !additions.size
+      ? 'Pair or add at least one verified fixture to review this drawing.'
+      : retained.length > retire.size && !decisions.retain
         ? 'Confirm the Studio fixtures to keep before applying this revision.'
         : '';
-  return { paired, needs, exceptions, retained, manual, pending, skipped, blocked };
+  return {
+    paired,
+    needs,
+    exceptions,
+    retained,
+    manual,
+    pending,
+    skipped,
+    blocked,
+    additions,
+    retire,
+    missing,
+    canRetire,
+    impacts,
+    supports,
+  };
 }
 
 export type PairReview = ReturnType<typeof reviewPairs>;

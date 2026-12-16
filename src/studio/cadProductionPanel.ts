@@ -204,7 +204,7 @@ export function productionPanel(
   }
   function renderPicks() {
     const items: HTMLElement[] = [];
-    for (const [i, f] of original.fixtures.entries()) {
+    for (const f of (cad ?? original).fixtures) {
       if (!choices.has(f.id)) continue;
       const li = document.createElement('li');
       li.innerHTML =
@@ -216,7 +216,7 @@ export function productionPanel(
       remove.onclick = () => {
         choices.delete(f.id);
         labels.delete(f.id);
-        unit.selectedIndex = i;
+        unit.value = f.id;
         renderPicks();
         changed();
         unit.focus();
@@ -232,13 +232,19 @@ export function productionPanel(
     picks.hidden = find('mute').hidden = !choices.size;
     unitOptions();
   }
+  function listFixtures() {
+    const selected = unit.value;
+    unit.replaceChildren(
+      ...(cad ?? original).fixtures.map((f, i) => new Option(i + 1 + ' · ' + f.name + ' / ' + unitTitle(f), f.id)),
+    );
+    if (selected) unit.value = selected;
+    if (unit.selectedIndex < 0) unit.selectedIndex = 0;
+    renderPicks();
+  }
   root.ontoggle = () => {
     if (!root.open || initialized) return;
     initialized = true;
-    unit.replaceChildren(
-      ...original.fixtures.map((f, i) => new Option(i + 1 + ' · ' + f.name + ' / ' + unitTitle(f), f.id)),
-    );
-    unitOptions();
+    listFixtures();
   };
   unit.onchange = unitOptions;
   mode.onchange = () => {
@@ -502,15 +508,22 @@ export function productionPanel(
     get pending() {
       return !!request || (needsReview() && !review);
     },
+    get hasManualProposal() {
+      return !!(request || score.value || originalLooks.size || [...choices.keys()].some(id => !required.has(id)));
+    },
     get hasChanges() {
       return !!review && !!(choices.size || review.changed.size > held.size);
     },
     update(enabled: boolean, source?: Show) {
       root.hidden = !enabled;
       const index = unit.selectedIndex;
-      const previous = (cad ?? original).fixtures[index];
+      const previous = (cad ?? original).fixtures;
       cad = source;
-      if (initialized && previous?.dmxChannel !== (cad ?? original).fixtures[index]?.dmxChannel)
+      const current = (cad ?? original).fixtures;
+      if (initialized && (previous.length !== current.length ||
+        previous.some((f, i) => current[i].id !== f.id || current[i].name !== f.name)))
+        listFixtures();
+      else if (initialized && previous[index]?.dmxChannel !== current[index]?.dmxChannel)
         unitOptions();
       prepare.disabled = !cad || !!request || !(choices.size || score.value) || !!review;
       suggest.disabled = !cad || (!!request && !asking);

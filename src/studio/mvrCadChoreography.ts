@@ -41,10 +41,16 @@ function restoredAim(f: Fixture, next: Fixture, v: Venue, aim: Cue['focus'][stri
 
 /** Conservative reference impact, not a claim that each beam visibly changes.
  * A moved head can also reorder the wings of a fan on unchanged neighbours. */
-export function reconcileChoreography(show: Show, fixtures: Fixture[], changes: CadChange[], reaim: boolean) {
+export function reconcileChoreography(
+  show: Show,
+  fixtures: Fixture[],
+  changes: CadChange[],
+  reaim: boolean,
+  membership: ReadonlySet<string> = new Set(),
+) {
   const mounts = new Map<string, number>();
   const rotated = new Set<string>();
-  const affected = new Set<string>();
+  const affected = new Set(membership);
   for (const edit of changes) {
     if (!edit.selected || edit.field === 'name' || edit.field === 'plotFocus') continue;
     const id = show.fixtures[edit.row].id;
@@ -56,7 +62,7 @@ export function reconcileChoreography(show: Show, fixtures: Fixture[], changes: 
   const impact = { rows, cues: 0, steps: 0, adjusted: 0, skipped: 0, reordered: 0 };
   const next = { ...show, fixtures };
   if (!affected.size) return { next, impact };
-  if (mounts.size) {
+  if (mounts.size || membership.size) {
     const before = rankHeads(show.fixtures);
     for (const [id, rank] of rankHeads(fixtures)) {
       const from = before.get(id);
@@ -66,7 +72,10 @@ export function reconcileChoreography(show: Show, fixtures: Fixture[], changes: 
       }
     }
   }
-  const groups = new Set(fixtures.filter((f) => affected.has(f.id)).map((f) => f.group));
+  const groups = new Set(
+    [...fixtures, ...show.fixtures].filter((f) => affected.has(f.id)).map((f) => f.group),
+  );
+  const proposed = new Map(fixtures.map((f) => [f.id, f]));
   const patch = new Map(show.fixtures.map((f) => [f.id, f]));
   function stack(cues: Cue[], slot?: number) {
     let previousDirect = false;
@@ -81,10 +90,11 @@ export function reconcileChoreography(show: Show, fixtures: Fixture[], changes: 
       const recipeEffects = new Set<string>();
       for (const r of cue.recipes ?? []) {
         const { p, members } = cook(show.desk!, r, patch);
-        for (const m of members) if (affected.has(m.id)) {
-          recipeEffects.add('Preset ' + p.n + ' · ' + p.attr);
-          if (p.attr === 'pan' || p.attr === 'tilt') recipeAim.add(m.id);
-        }
+        for (const m of members)
+          if (affected.has(m.id)) {
+            recipeEffects.add('Preset ' + p.n + ' · ' + p.attr);
+            if (p.attr === 'pan' || p.attr === 'tilt') recipeAim.add(m.id);
+          }
       }
       let tracked = 0;
       if (tracking) for (const id of tracking.keys()) if (affected.has(id)) tracked++;
@@ -93,7 +103,8 @@ export function reconcileChoreography(show: Show, fixtures: Fixture[], changes: 
       // output even when the incoming look targets completely different units.
       const incomingFade = slot === undefined && previousDirect && cueDuration(cue) > 0;
       previousDirect = !!(layers.length || tracked || highlights.length || recipeEffects.size);
-      if (!previousDirect && !incomingFade) return cue;
+      // Staggers and spatial layers can depend on patch order and count.
+      if (!previousDirect && !incomingFade && !membership.size) return cue;
       if (slot === undefined) impact.cues++;
       else impact.steps++;
       const row: CadCue = {
@@ -124,7 +135,9 @@ export function reconcileChoreography(show: Show, fixtures: Fixture[], changes: 
           carried?.pan !== undefined ||
           carried?.tilt !== undefined ||
           !!cue.marks?.[id];
-        const aim = locked ? undefined : restoredAim(show.fixtures[i], fixtures[i], show.venue, focus[id]);
+        const aim = locked
+          ? undefined
+          : restoredAim(show.fixtures[i], proposed.get(id)!, show.venue, focus[id]);
         if (!aim) {
           row.skipped++;
           impact.skipped++;
