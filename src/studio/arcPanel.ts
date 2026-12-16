@@ -7,6 +7,7 @@ import { fileProbe } from './fileProbe';
 import type { Moment } from './songScan';
 import { serializeTourShow } from './tourShow';
 import { measureDemo } from './arcDemo';
+import { recordEdits, type Author } from './programFields';
 import { NIGHTFALL_LENGTH } from './nightfall';
 import { arcFallback, scanArc } from './arcMusic';
 import { arcPalettes, arcShapes, type ArcLook, type ArcPalette, type ArcShape } from './arcLook';
@@ -440,8 +441,9 @@ export function openArc(
         .querySelector('[data-arc-index="' + focus + '"]')
         ?.scrollIntoView({ block: 'nearest' });
   }
-  function remember(state: State) {
+  function remember(state: State, author: Author = 'operator') {
     if (draft === state.s || draft.cues.every((q, i) => equalTreatment(q, state.s.cues[i]))) return;
+    recordEdits(state.s, draft, author);
     back.push(state);
     if (back.length > 60) back.shift();
     next.length = 0;
@@ -483,7 +485,7 @@ export function openArc(
     draft = s;
     title = summary?.title ?? '';
     story = summary?.story ?? '';
-    remember(state);
+    remember(state, summary ? 'director' : 'operator');
     compare(false);
     render();
     say(

@@ -337,7 +337,7 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
   for (const c of cues) {
     fields(
       c,
-      'id name time fade notes layers focus trigger transition marks tracking assert balance phraseFamily arc live pixels pixelTracks videoCall',
+      'id name time fade notes layers focus trigger transition marks tracking assert balance phraseFamily arc live pixels pixelTracks videoCall program',
     );
     list(c.layers, 24);
     if (!c.focus || typeof c.focus !== 'object' || Array.isArray(c.focus))
@@ -351,7 +351,7 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
     for (const l of c.layers) {
       fields(
         l,
-        'id name enabled target mask effect colors keepColor liveOverlay level speed spread signal amount blend phaser movement travel phase zoom iris frost focusDistance framing gobo links point choreography focusPath inheritMotion',
+        'id name enabled target mask effect colors keepColor liveOverlay level speed spread signal amount blend phaser movement travel phase zoom iris frost focusDistance framing gobo links point choreography focusPath inheritMotion program',
       );
       if (l.point !== undefined) fields(l.point, 'x y depth');
       if (l.links !== undefined) fields(l.links, 'color move beam level group point');

@@ -1,5 +1,6 @@
 import { validatePassages, type ReferencePassage } from './referencePassages';
 import { validateRates } from './fixtureRates';
+import { validateProgram, type Program } from './programFields';
 import { expandDeclarations } from './fixtureStorage';
 import { validFraming, type Framing } from './framing';
 import { bladeIssue, type BladeFit } from './bladeCalibration';
@@ -159,6 +160,7 @@ export const signals = {
 export const blends = { normal: 'Normal', add: 'Add', screen: 'Screen', multiply: 'Multiply' };
 export type Colors = [string, string, string];
 export interface Layer {
+  program?: Program;
   /** Preserve this layer's own or linked color under Song arc palettes. */
   keepColor?: boolean;
   /** A live look, including after recording, occupies no Song arc palette position. */
@@ -248,6 +250,7 @@ export function validateVideoCall(v: VideoCall) {
     throw Error('Check the video deck, column and cue label.');
 }
 export interface Cue {
+  program?: Program;
   /** Reclaim carried values when this independent playback step runs. */
   assert?: Assertion;
   videoCall?: VideoCall;
@@ -498,6 +501,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     xs.every((x) => stringIn(x.id, 128)) && new Set(xs.map((x) => x.id)).size === xs.length;
   if (!unique(s.cues)) throw Error('Duplicate or invalid cue ID.');
   s.cues.forEach((c, i) => {
+    validateProgram(c.program, true);
     if (c.videoCall !== undefined) validateVideoCall(c.videoCall);
     if (c.trigger !== undefined) validateTrigger(c.trigger);
     if (c.transition !== undefined) validateTransition(c.transition, fixtureIds);
@@ -534,6 +538,7 @@ export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; d
     )
       throw Error(`Check cue ${i + 1}. Cues need unique start times and 1–24 layers.`);
     for (const l of c.layers) {
+      validateProgram(l.program, false);
       if (l.choreography !== undefined) validateChoreography(l.choreography);
       if (l.focusPath !== undefined) validateFocusPath(l.focusPath);
       if (

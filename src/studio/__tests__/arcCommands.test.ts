@@ -172,11 +172,11 @@ describe('Song arc in Show assistant', () => {
     expect(plan.steps[0].detail).toMatch(/Source.+1 pinned layer.+1 locked cue/);
     expect(plan.show.cues[0]).toEqual(s.cues[0]);
     expect(plan.show.cues[1].arc).toEqual({ ...neutralArc(), shape: 'breathe', motion: 73 });
-    expect(
-      plan.show.cues
-        .slice(1)
-        .every((c) => c.layers.every((l) => !l.keepColor && visibleColors(c, l).join() === l.colors.join())),
-    ).toBe(true);
+    const pinned = plan.show.cues[1].layers.find(l => l.id === s.cues[1].layers[0].id)!;
+    expect(pinned.keepColor).toBe(true);
+    expect(visibleColors(plan.show.cues[1], pinned)).toEqual(s.cues[1].layers[0].colors);
+    expect(plan.show.cues.slice(1).every(c => c.layers.every(l =>
+      visibleColors(c, l).join() === l.colors.join()))).toBe(true);
     expect(() => buildPlan(s, here, 'cue all arc lock\nrescore prism')).toThrow(/locked/);
   });
 });

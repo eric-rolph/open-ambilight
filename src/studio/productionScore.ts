@@ -9,6 +9,7 @@ import { proposeProjection, projectionReview, type Formation, type Motif } from 
 import { guardProtectedTracking } from './trackingCommands';
 import { orchestrateOptics, type OpticalIntent } from './productionOptics';
 import { buildPatch } from './patch';
+import { fieldKept, scoreArc, recordEdits } from './programFields';
 
 export type Sim = 'laser' | 'fog' | 'confetti';
 export type Proposal = {
@@ -175,7 +176,7 @@ export function compileProduction(
       return c;
     }
     const next: Cue = { ...c };
-    const light = compatibleArc(d.light, rig);
+    const light = scoreArc(c,compatibleArc(d.light, rig));
     if (policy.lighting && rig.enabled.length) {
       result.light = JSON.stringify(c.arc) !== JSON.stringify(light);
       if (result.light) next.arc = light;
@@ -184,7 +185,7 @@ export function compileProduction(
       const target = d.surface;
       const exists = pixelLooks(c).some((row) => pixelKind(row.target) === target);
       if (!surfaces.includes(target)) result.note = 'No surface';
-      else if (exists && !policy.replacePixels) result.note = 'Kept pixels';
+      else if ((exists && !policy.replacePixels) || fieldKept(c,'pixels') || fieldKept(c,'pixelTracks')) result.note = 'Kept pixels';
       else {
         // Replacing is scoped to the selected feed. Other surfaces survive.
         const others = pixelLooks(c).filter((row) => pixelKind(row.target) !== target);
@@ -224,6 +225,7 @@ export function compileProduction(
         result.effect = k;
       }
     }
+    recordEdits({cues:[c]}, {cues:[next]}, d.origin === 'Edited' ? 'operator' : d.origin === 'AI' ? 'assistant' : 'director');
     return next;
   });
   const show: Show = { ...s, cues };

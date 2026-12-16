@@ -1,4 +1,5 @@
 import { keepLayerColor } from './arcColor';
+import { scoreArc } from './programFields';
 import { type Show, type Cue } from './model';
 import type { ArcEvidence } from './arcMusic';
 import { neutralArc, validateArc, type ArcLook } from './arcLook';
@@ -213,7 +214,7 @@ export function composeArc(s: Show, meters: ArcEvidence[], ids: number[], style:
           }),
     );
   }
-  return changeArc(s, ids, (_, i) => scores[i]);
+  return changeArc(s, ids, (_, i) => scoreArc(s.cues[i],scores[i]));
 }
 
 export function arcRows(s: Show, meters: ArcEvidence[], ids: number[]) {
@@ -362,7 +363,7 @@ export async function aiArc(
     const plan = readProposals(result, current);
     production?.read(result,current);
     show = changeArc(show, current, (old, j) => {
-      const result = plan.edits.get(j)!;
+      const result = scoreArc(show.cues[j],plan.edits.get(j)!);
       return equalArc({ ...old, reason: result.reason }, result) ? old : result;
     });
     if (i === 0) {

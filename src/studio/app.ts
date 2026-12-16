@@ -6,7 +6,9 @@ import { readReferencePreview } from './referenceProbe';
 import { filmKey } from './referenceStudies';
 import { travelStudy } from './travelExample';
 import { openMarks, readMarkProbe } from './markPanel';
-import { assertTrackingKept, carryTracking, directorPreviewReason } from './trackingRebuild';
+import { assertTrackingKept, carryTracking } from './trackingRebuild';
+import { assertProgramKept, programPreviewReason, rebuildProgram } from './programming';
+import { recordEdits, type Author } from './programFields';
 import { trackingStudy } from './trackingStudy';
 import { markStudy } from './markStudy';
 import { partStudy } from './partStudy';
@@ -776,7 +778,7 @@ function historyButtons() {
   if (u) u.disabled = !history.undoable || locked();
   if (r) r.disabled = !history.redoable || locked();
 }
-function commit(redraw = true, rig = false) {
+function commit(redraw = true, rig = false, author: Author | 'saved' = 'operator') {
   engine.invalidateMarks();
   if (run) {
     dirty = true;
@@ -785,7 +787,7 @@ function commit(redraw = true, rig = false) {
   }
   try {
     const detached = detachEdits(s);
-    history.commit();
+    history.commit(author === 'saved' ? undefined : author);
     if (detached && !redraw && mode === 'design') inspectors();
     if (detached)
       toast(
@@ -827,7 +829,7 @@ function replace(next: Show, player?: Awaited<ReturnType<typeof import('./player
   mode = 'design';
   scene.reset();
   scene.view = 'stage';
-  commit(true, true);
+  commit(true, true, 'saved');
 }
 function replaceRig(list: Fixture[], venue: Venue = s.venue) {
   notLive();
@@ -1021,7 +1023,7 @@ function render() {
 }
 function switchMode(next: typeof mode) {
   if (next === 'conduct' && (connection || connecting)) {
-    const reason = directorPreviewReason(s.cues);
+    const reason = programPreviewReason(s.cues);
     if (reason) throw Error('Disconnect output first. ' + reason);
   }
   graphics.close();
@@ -1604,7 +1606,11 @@ async function changeSource(source: StudioSource | 'nightfall', v?: File | strin
       s.lyrics?.length &&
       confirm('Remove the existing words and lighting accents for this audio source? Choose Cancel to keep them and fit their timing to the new track.')
     ) s.lyrics = [];
-    if (audio.seekable) fitToTrack(s, audio.duration);
+    if (audio.seekable) {
+      const protectedTime = Math.abs(s.duration - audio.duration) > .01 && programPreviewReason(s.cues);
+      if (!protectedTime || confirm('This changes the time of protected cues. Scale their positions to the new track? Cancel keeps the existing cue times.'))
+        fitToTrack(s, audio.duration);
+    }
     else audio.setLiveDuration(s.duration);
     if (source === 'nightfall') {
       s.bpm = recordingGrid.bpm;
@@ -1618,7 +1624,7 @@ async function changeSource(source: StudioSource | 'nightfall', v?: File | strin
   if (director) beginDirection();
   else if (!reattached && !locked() && source !== 'demo' && source !== 'nightfall' && mode !== 'live')
     switchMode('conduct');
-  commit();
+  commit(true, false, 'saved');
   if (restartStack) startStack(0);
   toast((reattached ? 'Recording matched · Kept the saved timing for ' : 'Using ') + audio.title);
 }
@@ -1662,7 +1668,7 @@ async function previewConsole() {
 async function connect(verified = false) {
   if (signals) throw Error('Close the Signals preview before connecting lighting output.');
   if (director) {
-    const reason = directorPreviewReason(s.cues);
+    const reason = programPreviewReason(s.cues);
     if (reason) throw Error(reason);
   }
   if (calls.recording) throw Error('Stop recording cue calls before connecting an output.');
@@ -2265,8 +2271,9 @@ function assistantStage(now: number, t: number) {
 }
 function checkDirectorDraft(cues: Cue[], duration: number) {
   // Recheck the current score at handoff. Never bypass a later operator edit.
-  if (director?.freshWheels && releaseSampleWheels(s)) return;
-  assertTrackingKept(s.cues, cues, s.duration, duration);
+  if (history.changedElsewhere) throw Error('Another tab changed the saved show. Reopen it before keeping this score.');
+  const original = director?.freshWheels ? releaseSampleWheels(s) ?? s.cues : s.cues;
+  assertProgramKept(original, cues, s.duration, duration);
 }
 function reviewAudience() {
   const offline = () => {
@@ -2408,7 +2415,7 @@ function editProduction(
   const at = source?.seconds ?? trackTime();
   const apply = (next: Show, whole = false) => {
     notLive();
-    if ((task === 'equipment'||task==='projection'||task==='rigModes') && history.changedElsewhere)
+    if (history.changedElsewhere)
       throw Error('Another tab changed the saved show. Reload Studio before applying.');
     if (
       chase ||
@@ -2423,6 +2430,7 @@ function editProduction(
       replace(next);
       return;
     }
+    if (task !== 'arc' && task !== 'equipment') recordEdits(base, next, 'operator');
     if (source) {
       if (source.map && !source.scanIssue) audio.adoptGrid(next.bpm, source.map.offset);
       audio.setLiveDuration(next.duration, source.seconds);
@@ -2441,7 +2449,7 @@ function editProduction(
       opened.clear();
     }
     switchMode(task === 'patchStudio' || task === 'rigModes' ? 'patch' : 'design');
-    commit(true, true);
+    commit(true, true, 'saved');
     if (task==='equipment' || task==='projection') {
       if (history.saved) toast(task==='equipment'?'Production updated · Undo restores the previous show':'Virtual projectors saved · Simulation only');
       return;
@@ -2864,6 +2872,7 @@ function assist(guide = false, incomingStep?: string) {
       )
         throw Error('The project changed during review. Reopen the assistant to use the current show.');
       const next = validateShow(plan.show);
+      if (!plan.replaces) recordEdits(show, next, 'assistant');
       if (source) {
         if (!plan.replaces && source.map && !source.scanIssue) audio.adoptGrid(next.bpm, source.map.offset);
         audio.setLiveDuration(next.duration, source.seconds);
@@ -2888,7 +2897,7 @@ function assist(guide = false, incomingStep?: string) {
         playbacks.focusSlot(programmed);
         switchMode('live');
       } else switchMode('design');
-      commit(true, true);
+      commit(true, true, 'saved');
       if (!history.saved) return false;
       toast(
         'Applied ' +
@@ -2912,6 +2921,7 @@ function refine() {
   if (director?.pending) throw Error('Wait for the current score to finish.');
   const snapshot = director?.snapshot;
   if (snapshot) checkDirectorDraft(snapshot.cues, snapshot.duration);
+  const stamp = JSON.stringify(s), source = director, track = source?.track;
   const cues = snapshot?.cues ?? s.cues;
   if (!cues.length) throw Error('Wait for the first cue.');
   const index = director ? cueAt(cues, director.seconds) : current;
@@ -2935,6 +2945,9 @@ function refine() {
     },
     (next, idx, j) => {
       notLive();
+      if (history.changedElsewhere || director !== source || track !== director?.track || JSON.stringify(s) !== stamp)
+        throw Error('The project changed. Reopen Refine before applying.');
+      recordEdits({cues}, {cues:next}, 'operator');
       const duration = snapshot?.duration ?? s.duration;
       const bpm = director ? clamp(director.bpm, 40, 240) : s.bpm;
       detachEdits({ cues: next, library: s.library });
@@ -2961,7 +2974,7 @@ function refine() {
       layerIndex = j;
       selected = '';
       switchMode('design');
-      commit();
+      commit(true, false, 'saved');
       toast('Edits applied · Holding ' + cue().name + '. Follow resumes the timeline. Ctrl+Z to undo.', 5100);
     },
   );
@@ -4045,7 +4058,7 @@ async function act(action: string) {
       previous = undefined;
       layerIndex = 0;
       switchMode('cues');
-      commit();
+      commit(true, false, 'saved');
       toast(cues.length + ' editable cues saved. Undo restores the previous score.');
       return;
     }
@@ -4060,24 +4073,30 @@ async function act(action: string) {
       ${btn('applyDirector', 'Sparkles', 'Replace cues', 'Replace cues', 'primary')}`,
       );
     case 'applyDirector': {
+      notLive();
+      if (history.changedElsewhere) throw Error('Reload the saved show before arranging cues.');
       const keep = val('style') === 'keep';
       const cues = keep ? s.cues : fromSheet(buildOfflineCueSheet(val('style')), s.duration);
-      const arranged = val('timing') === 'music' ? arrangeToMusic(cues, audio.peaks, s.duration, +val('grid')) : cues;
+      let arranged = val('timing') === 'music' ? arrangeToMusic(cues, audio.peaks, s.duration, +val('grid')) : cues;
+      let original = s.cues;
       if (!keep) carryTracking(s.cues, arranged);
       try {
         assertTrackingKept(s.cues, arranged, s.duration, s.duration);
       } catch (error) {
         if (keep || locked() || !releaseSampleWheels(s)) throw error;
         if (!confirm('This arrangement changes the timing of Nightfall’s original wheel moves. Replace the score and remove the demo wheel moves? Undo restores them.')) return;
+        original = releaseSampleWheels(s)!;
         for (const q of arranged) delete q.tracking;
       }
-      s.cues = arranged;
+      if (!keep) arranged = rebuildProgram(original,arranged);
+      assertProgramKept(original,arranged,s.duration,s.duration);
+      s = history.show = validateShow({...s,cues:arranged});
       dialog.close();
       current = cueAt(s.cues, trackTime());
       previous = undefined;
       layerIndex = 0;
       follow = true;
-      commit();
+      commit(true, false, 'saved');
       return;
     }
     case 'view':

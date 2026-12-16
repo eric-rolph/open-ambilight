@@ -1,0 +1,110 @@
+import { it, expect } from 'vitest';
+import { History } from '../history';
+import { createShow } from '../presets';
+import { validateShow } from '../model';
+import { buildPlan } from '../showPlan';
+import { Director } from '../director';
+import { StudioAudio } from '../audio';
+import { neutralArc } from '../arcLook';
+import { setKept } from '../programFields';
+import { planContext } from '../showPlan';
+import { compileProduction } from '../productionScore';
+import { exportBundle, parseBundle } from '../bundleData';
+import { assertProgramKept, rebuildProgram, layerPreserves } from '../programming';
+import { visibleColors } from '../arcColor';
+
+it('retains palette links without overriding the arc and lets the operator release pinned colors',()=>{
+  const s = createShow();
+  const c = s.cues[0], l = c.layers[0];
+  c.arc = {...neutralArc(), palette:'ember'};
+  l.links = {color:'ember-link'};
+  const built = rebuildProgram([c],[structuredClone(c)])[0];
+  expect(visibleColors(built,built.layers[0])).toEqual(visibleColors(c,l));
+  delete l.links;
+  l.keepColor=true;
+  setKept(l,'colors',false);
+  expect(layerPreserves(l).has('colors')).toBe(false);
+});
+
+it('locks only one musical dimension through production scoring and a cue package round trip',()=>{
+  const h = new History(createShow());
+  const s = h.show;
+  s.cues[0].arc = {...neutralArc(),motion:27};
+  h.commit('operator');
+  const plan = s.cues.map(c=>({use:true, peak:c.time, reason:'Phrase', motif:'star' as const,
+    formation:'line' as const, light:{...neutralArc(),motion:55,level:37}}));
+  const score = compileProduction(s,plan,{lighting:true,pixels:false,replacePixels:false,effects:false,projection:false,match:false,optics:false}).show;
+  expect(score.cues[0].arc).toMatchObject({motion:27,level:37});
+  expect(score.cues[1].arc?.motion).toBe(55);
+  const pkg = parseBundle(exportBundle(score,'cues'));
+  if (pkg.kind!=='cues') throw Error('Missing cues');
+  expect(pkg.cues[0].program?.fields?.['arc.motion']).toBe('operator');
+  expect(()=>assertProgramKept(s.cues,score.cues.slice(1),120,120)).toThrow(/matching cue/i);
+});
+
+it('blocks conflicting assistant commands until a human releases the field, including batch edits',()=>{
+  const h = new History(createShow());
+  const l = h.show.cues[0].layers[0];
+  l.speed = .07;
+  h.commit('operator');
+  expect(()=>buildPlan(h.show,here,'cue 1 layer 1 level 80%\ncue 1 layer 1 speed 2')).toThrow(/protected.*speed/i);
+  expect(planContext(h.show,here)).toMatch(/preserve.*speed/i);
+  setKept(l,'speed',false);
+  const next = buildPlan(h.show,here,'cue 1 layer 1 speed 2');
+  expect(next.show.cues[0].layers[0].speed).toBe(2);
+  expect(l.speed).toBe(.07);
+});
+
+it('keeps manual fades, individual arc edits, focus, and locked cues through real Director previews',async()=>{
+  const h = new History(createShow('four'));
+  const s = h.show;
+  const originalLayer = s.cues[0].layers[0];
+  originalLayer.zoom = 14;
+  s.cues[0].fade = 2.5;
+  s.cues[0].focus[s.fixtures[0].id] = {pan:16,tilt:-12};
+  s.cues[1].arc = {...neutralArc(), locked:true};
+  h.commit('operator');
+  const source = structuredClone(s);
+  const audio = new StudioAudio();
+  await audio.standby('clock', s.duration,120,0);
+  const d = new Director(audio,s,()=>{});
+  try {
+    d.rebuild();
+    const {cues}=d.snapshot;
+    expect(cues[0].fade).toBe(2.5);
+    expect(cues[0].focus).toEqual(s.cues[0].focus);
+    expect(cues[0].layers.find(l=>l.id===originalLayer.id)?.zoom).toBe(14);
+    expect(cues[1]).toEqual(s.cues[1]);
+    expect(cues[2].program?.origin).toBe('director');
+    expect(s).toEqual(source);
+  } finally {d.dispose();audio.dispose();}
+});
+
+const here = {cue:0,layer:0,fixture:-1};
+it('rescores around a manual trim and pinned swatches while preserving the target', () => {
+  const h = new History(createShow());
+  const l = h.show.cues[0].layers[0];
+  l.level = .137;
+  l.keepColor = true;
+  h.commit('operator');
+  const draft = buildPlan(h.show,here,'rescore nocturne').show;
+  const kept = draft.cues[0].layers.find(x => x.id === l.id);
+  expect(kept).toMatchObject({level:.137,colors:l.colors,keepColor:true,target:l.target});
+  expect(draft.cues[1].layers[0].id).not.toBe(h.show.cues[1].layers[0].id);
+  expect(kept?.program?.fields?.level).toBe('operator');
+});
+it('remembers exactly which decisions were changed by hand through undo and file reload', () => {
+  const h = new History(createShow());
+  const c = h.show.cues[0];
+  c.layers[0].level = .137;
+  c.fade = 3.2;
+  h.commit('operator');
+  expect(c.layers[0].program?.fields).toEqual({level:'operator'});
+  expect(c.program?.fields).toEqual({fade:'operator'});
+  h.move(false);
+  expect(h.show.cues[0].layers[0].program).toBeUndefined();
+  h.move(true);
+  const copy = validateShow(JSON.parse(JSON.stringify(h.show)));
+  expect(copy.cues[0].layers[0].program?.fields).toEqual({level:'operator'});
+  expect(copy.cues[0].layers[1].program).toBeUndefined();
+});

@@ -1,5 +1,6 @@
 import { validateShow, type Show } from './model';
 import { expandDeclarations, serializeAutosave } from './fixtureStorage';
+import { recordEdits, type Author } from './programFields';
 
 export const storeKey = 'open-ambilight-studio-6';
 
@@ -87,9 +88,10 @@ export class History {
   cancel() {
     this.show = expandDeclarations(JSON.parse(this.current));
   }
-  commit() {
+  commit(author?: Author) {
     let value: string;
     try {
+      if (author) recordEdits(JSON.parse(this.current), this.show, author);
       value = serializeAutosave(validateShow(this.show));
     } catch (e) {
       this.cancel();

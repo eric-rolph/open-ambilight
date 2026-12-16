@@ -3,6 +3,7 @@ import { session } from './modelConnection';
 import { clamp, cueAt, type Cue, type Show } from './model';
 import { cueDuration } from './transition';
 import { carryTracking } from './trackingRebuild';
+import { rebuildProgram } from './programming';
 import { fitGenerated, inventory, type Inventory } from './equipment';
 import { type Moment, type Scene, type SongMap, scanTrack, envelopeMap } from './songScan';
 import { arrangeMap } from './motif';
@@ -59,6 +60,10 @@ function timelineRows(live: Moment[], duration: number): Moment[] {
 
 export class Director {
   readonly freshWheels: boolean;
+  /** Only the untouched sample wheel demonstration may be retired on a new song. */
+  get originalCues() {
+    return this.freshWheels ? this.show.cues.map(({tracking, ...cue}) => cue) : this.show.cues;
+  }
   direction = { ...initialDirection };
   brief = '';
   variation = 0;
@@ -658,6 +663,7 @@ export class Director {
           c.arc = restore ? { ...look, palette: 'source' } : { ...look };
           if (restore) delete c.arc.reason;
         });
+      this.cues = rebuildProgram(this.originalCues, this.cues);
       this.pointer = cueAt(this.cues, this.seconds);
       if (!this.held) this.active = this.moments[this.pointer];
     }
@@ -759,7 +765,7 @@ export class Director {
     });
     fitGenerated(cues,this.rig);
     if (!this.freshWheels) carryTracking(this.show.cues, cues);
-    return { cues, duration };
+    return { cues: rebuildProgram(this.originalCues, cues), duration };
   }
   update(a: AudioAnalysisFrame, now: number, t: number) {
     // A background music tab can throttle rendering. The recorded live cue
