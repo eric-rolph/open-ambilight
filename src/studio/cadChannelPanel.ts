@@ -93,11 +93,15 @@ export function channelPanel(
     clearSelection();
     if (toggle) return;
     const { before, after, row } = snapshot;
-    const side = (title: string, show: typeof before, owner: number, slot: number, byte: number) => {
+    const side = (left: boolean, owner: number, slot: number, byte: number) => {
+      const title = esc(left ? snapshot.sides?.before ?? 'Studio' : snapshot.sides?.after ?? 'Proposed');
+      const show = left ? before : after;
       const f = show.fixtures[owner];
       if (!f) return '<div><b>' + title + '</b><p>Unassigned</p></div>';
-      const source = cadChannelSource(show, row, owner, slot);
-      const word = channelWord(snapshot, r, title === 'Studio');
+      const cue = left && snapshot.beforeIndex !== undefined
+        ? { ...row, index: snapshot.beforeIndex } : row;
+      const source = cadChannelSource(show, cue, owner, slot);
+      const word = channelWord(snapshot, r, left);
       return `<div><b>${title} · ${byte}</b>
         <div>#${owner + 1} ${esc(f.name)} · ${esc(channelName(f, slot))}</div>
         <p>${esc(modeLabel(f))} · Slot ${slot + 1}</p>
@@ -106,8 +110,8 @@ export function channelPanel(
     };
     detail.innerHTML = `<div class="mi-channel-bar"><b>${address} · ${channelStatus(snapshot, r)}</b>
       <button type="button" class="box">Close detail</button></div>
-      <div class="mi-channel-sides">${side('Studio', before, r.beforeOwner, r.beforeSlot, r.from)}
-        ${side('Proposed', after, r.afterOwner, r.afterSlot, r.to)}</div>
+      <div class="mi-channel-sides">${snapshot.sides?.single ? '' : side(true, r.beforeOwner, r.beforeSlot, r.from)}
+        ${side(false, r.afterOwner, r.afterSlot, r.to)}</div>
       <small>Stored inputs explain the programming. Fades, movement and other playbacks can affect the sampled bytes.</small>`;
     detail.querySelector('button')!.onclick = () => {
       clearSelection();
@@ -145,8 +149,9 @@ export function channelPanel(
         : 'No channels in this filter';
     all.hidden = !!count || filter.value === 'all';
     list.hidden = !count;
+    const left = snapshot.sides?.before ?? 'Studio', right = snapshot.sides?.after ?? 'Proposed';
     list.innerHTML =
-      '<div class="mi-channel-head"><span>Address</span><span>Studio</span><span>Proposed</span><span>Difference</span></div>';
+      `<div class="mi-channel-head"><span>Address</span><span>${esc(left)}</span><span>${esc(right)}</span><span>Difference</span></div>`;
     const side = (show: ReviewFrame['before'], owner: number, slot: number, byte: number) => {
       const f = show.fixtures[owner];
       if (!f) return '<span>Unassigned</span>';
@@ -172,6 +177,8 @@ export function channelPanel(
         '<span>' +
         status +
         '</span>';
+      el.children[1].setAttribute('data-side', left);
+      el.children[2].setAttribute('data-side', right);
       el.onclick = () => select(r, el);
       list.append(el);
       if (restore === channelAddress(r)) select(r, el, false);
@@ -249,11 +256,25 @@ export function channelPanel(
       pinned = undefined;
       page = 0;
     },
+    inspectFixture(number: number) {
+      filter.value = 'all';
+      search.value = '#' + number;
+      pinned = undefined;
+      page = 0;
+      if (!host.open) host.open = true;
+      else refresh();
+    },
     get open() {
       return host.open;
     },
     show(snapshot: ReviewFrame) {
       if (!host.open) return;
+      const single = !!snapshot.sides?.single;
+      if (single !== filter.hidden) {
+        filter.hidden = single;
+        filter.value = single ? 'all' : search.value ? 'all' : 'differences';
+        host.classList.toggle('mi-single', single);
+      }
       frame = snapshot;
       get('status').textContent =
         snapshot.row.name +

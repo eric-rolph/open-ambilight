@@ -77,7 +77,7 @@ export function taskGuides(show: Pick<Show, 'fixtures' | 'cues'>): TaskGuide[] {
     note: 'Leave physical outputs disconnected. A virtual rehearsal cannot qualify the installed equipment.',
     steps: [
       ['preflight', 'Check the show for cue and patch issues.'],
-      ['equipment', 'Compare the equipment with the demands of the score.'],
+      ['equipment:review', 'Choose a cue with limits. Trace its fixtures or open the layer in Design.'],
       ['rigLab', 'Run Current show. In Timing, select a cue and inspect the stage and fixture channels.'],
       ['workerDesk', 'Choose 40 Hz in Preview only. Press GO, then pause and use Timing history to locate a skipped beat.'],
       ['packages', 'Prepare a recovery copy and a handoff for the crew.'],
@@ -89,7 +89,7 @@ export function taskGuides(show: Pick<Show, 'fixtures' | 'cues'>): TaskGuide[] {
     note: 'Start with the current show. Protect your decisions, try a change and review it before applying.',
     steps: [
       ['programSources:cue', 'Check who made each edit and protect the programming you want to keep.'],
-      ['equipment', 'Check what this rig can play and review the proposed score.'],
+      ['equipment:review', 'Check the current layers first. Open Production score to draft changes and compare them in Rig fit.'],
       ['assist', 'Describe a change to the rig or the look. Review the proposed changes before accepting.'],
       ['refine', 'Revise one musical passage and compare it with the current cues.'],
       ['timing', 'Adjust the transition by hand and rehearse it.'],

@@ -55,7 +55,7 @@ function lookSource(show: Stack, index: number, f: Fixture, attr: Attribute) {
     const axis = attr === 'tilt' && battenSign(f) ? 'pan' : attr;
     const saved = f.optic !== 'hybrid' && Object.hasOwn(cue.focus, f.id);
     title = saved ? 'Cue focus' : 'Fixture aim';
-    contributions.push(title + ' · ' + (saved ? cue.focus[f.id][axis] : f[axis]) + '°' +
+    contributions.push(title + ' · ' + +(saved ? cue.focus[f.id][axis] : f[axis]).toFixed(3) + '°' +
       (saved ? ' · ' + origin(cue, 'focus') : ''));
     if (axis !== attr) contributions.push('Mounted batten · tilt drives world pan');
     // Same priority and tie order as targetPose, traversing from the top.

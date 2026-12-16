@@ -82,9 +82,22 @@ dialog.equipment-panel {
     min-width: 0;
   }
   & #eq-top {
+    position: sticky;
+    top: 55px;
+    z-index: 3;
+    background: #1c1e27;
+    padding-block: 4px;
     justify-content: space-between;
     color: var(--muted);
     font-size: 12px;
+  }
+  & #eq :is(button, select, input, summary, [tabindex]) {
+    scroll-margin-block: 140px 100px;
+  }
+  @media (max-height: 540px) {
+    & #eq-top, & .eq-foot {
+      position: static;
+    }
   }
   & #eq-top nav {
     height: auto;
@@ -496,6 +509,11 @@ dialog.equipment-panel {
     background: #1c1e27;
     font-size: 12px;
   }
+  & #eq-confirm {
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
   & #eq-message {
     flex: 1;
     color: var(--mint);
@@ -813,6 +831,9 @@ dialog.equipment-panel {
     }
     & .eq-foot .eq-check {
       flex: auto;
+    }
+    & #eq-confirm {
+      width: 100%;
     }
     & #eq .eq-foot button {
       font-size: 11px;

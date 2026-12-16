@@ -2666,11 +2666,33 @@ function editProduction(
     });
     return import('./equipmentPanel').then(({openEquipment})=>{
       check();
-      openEquipment(base, source?cueAt(base.cues,at):current, selected, next=>apply(next), {
+      const draft = snapshot && JSON.stringify(snapshot.cues);
+      openEquipment(base, source ? cueAt(base.cues, at) : current, selected, next => {
+        if (source && (source.pending || draft !== JSON.stringify(source.snapshot.cues)))
+          throw Error('The Director score changed. Reopen Equipment to review the latest draft.');
+        apply(next);
+      }, {
         buffer:audio.fileBuffer, listen:()=>audio.fileBuffer, recording:audio.recordingHash === recordingHash, moments:source?.map?.moments??(audio.recordingHash===recordingHash?recordingMap().moments:undefined),
         demo: audio.source==='demo'&&!audio.silentClock,
         bpm:audio.manualTempo&&audio.bpm?audio.bpm:base.bpm,
-      }, paletteIndex===1);
+      }, paletteIndex === 2 ? 'review' : paletteIndex === 1, source ? s : undefined,
+      source || mode === 'live' ? undefined : (i, layer, time) => {
+        notLive();
+        if (director || chase || msc || history.changedElsewhere || stamp !== JSON.stringify(s) ||
+            !s.cues[i]?.layers[layer])
+          throw Error('The production changed. Reopen Rig fit to select the current layer.');
+        if (audio.seekable) playAt(time);
+        previous = solo = undefined;
+        cancelLaunch();
+        current = i;
+        follow = false;
+        selected = '';
+        layerIndex = layer;
+        scene.view = 'stage';
+        switchMode('design');
+        workspace.reveal('right');
+        dirty = true;
+      });
     });
   }
   if (task === 'palettes') {
@@ -3781,7 +3803,7 @@ async function act(action: string, reviewed?: Director) {
     case 'audience':
       return reviewAudience();
     case 'equipment':
-      return editProduction('equipment',v==='score'?1:0);
+      return editProduction('equipment', v === 'score' ? 1 : v === 'review' ? 2 : 0);
     case 'projection':
       return editProduction('projection');
     case 'fx':
@@ -5566,7 +5588,9 @@ if (['showFiles', 'workerDesk', 'cadPractice'].includes(options.get('panel') ?? 
   mode='design';
   render();
   const panel=options.get('panel')??exampleType;
-  safe(()=>act(panel==='projection'?'projection':options.get('tab')==='score'?'equipment:score':'equipment'));
+  const tab = options.get('tab');
+  const action = tab === 'score' || tab === 'review' ? 'equipment:' + tab : 'equipment';
+  safe(() => act(panel === 'projection' ? 'projection' : action));
 } else if ((trackingExample || options.get('panel') === 'tracking') && !autoBenchmark) {
   audio.pause();
   mode='cues';

@@ -1,0 +1,119 @@
+dialog.equipment-panel {
+  & #eq-impact {
+    --border: var(--edge);
+    --aqua: var(--mint);
+    --hint: var(--muted);
+    min-width: 0;
+  }
+  & #eq-impact :is(button, input, select, summary):focus-visible {
+    outline: 2px solid var(--mint);
+    outline-offset: -2px;
+  }
+  & #eq-impact :is(.ei-line, .ei-actions, .ei-toolbar) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  & #eq-impact .ei-toolbar {
+    margin-bottom: 12px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  & #eq-impact .ei-toolbar label {
+    flex: 1 1 260px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-width: 0;
+  }
+  & #eq-impact .ei-grid {
+    display: grid;
+    grid-template-columns: minmax(260px, 32%) minmax(0, 1fr);
+    gap: 12px;
+  }
+  & #eq-impact :is(.ei-left, .ei-right) {
+    border: 1px solid var(--edge);
+    border-radius: 10px;
+    background: #171923;
+    min-width: 0;
+    padding: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    overflow-wrap: anywhere;
+  }
+  & #eq-impact #eq-impact-summary, & #eq-impact-time {
+    color: var(--ink);
+  }
+  & #eq-impact .ei-line {
+    justify-content: space-between;
+  }
+  & #eq-impact :is(#eq-impact-cue, #eq-impact-fixture) {
+    width: 100%;
+  }
+  & #eq-impact #eq-impact-list {
+    max-height: clamp(135px, 33vh, 380px);
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    overscroll-behavior: contain;
+  }
+  & #eq-impact-list button {
+    flex: none;
+    display: grid;
+    justify-content: stretch;
+    gap: 3px;
+    width: 100%;
+    height: auto;
+    padding: 8px 10px;
+    background: #212532;
+    text-align: left;
+    white-space: normal;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  & #eq-impact-list button span, & #eq-impact-picker {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  & #eq-impact #eq-impact-count {
+    color: var(--mint);
+  }
+  & #eq-impact-scrub {
+    flex: 1 1 75px;
+  }
+  & #eq-impact-picker {
+    display: grid;
+    gap: 4px;
+  }
+  & #eq-impact #mi-channels {
+    margin: 2px 0 0;
+  }
+  & #eq-impact .mi-channel-sides {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  & #eq-impact .mi-channel-bar > b {
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 890px) {
+    & #eq-impact .ei-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & #eq-impact :is(.ei-left, .ei-right) {
+      padding: 10px;
+    }
+  }
+  @media (max-width: 540px) {
+    & #eq-top nav button svg {
+      display: none;
+    }
+    & #eq-top nav button {
+      white-space: normal;
+      line-height: 1.25;
+    }
+  }
+}

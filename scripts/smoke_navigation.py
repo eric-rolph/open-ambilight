@@ -138,9 +138,9 @@ def exercise(page, site, folder):
         "rig": ["venue", "buildSet", "profiles", "addFixture", "patchStudio", "preflight"],
         "theatre": ["programmer", "tracking", "timing", "marks", "stackEdit", "monitor"],
         "return": ["compareMvr", "importMvr:cad", "programSources:cue", "preflight", "exchange"],
-        "direct": ["programSources:cue", "equipment", "assist", "refine", "timing", "showFiles"],
+        "direct": ["programSources:cue", "equipment:review", "assist", "refine", "timing", "showFiles"],
         "handoff": ["exchange", "showFiles", "exchange:native", "compareMvr", "preflight", "rigLab"],
-        "check": ["preflight", "equipment", "rigLab", "workerDesk", "packages"],
+        "check": ["preflight", "equipment:review", "rigLab", "workerDesk", "packages"],
     }
     q('[data-phase="exchange"]').click()
     expect(q('.sm-starts [data-guide="handoff"]')).to_be_visible()

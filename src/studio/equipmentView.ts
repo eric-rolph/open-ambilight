@@ -9,6 +9,7 @@ import { groups, profiles, type Fixture, type Show } from './model';
 import { capabilities, capabilityNames, equipment, type Inventory, gaps } from './equipment';
 import { esc, opts, clock, pad } from './ui';
 import { arcColors, arcPalettes, arcShapes } from './arcLook';
+import { callLabel } from './callNumbers';
 import { fxKinds } from './fx';
 import { patterns } from './pixelLook';
 import type { Proposal, Sim } from './productionScore';
@@ -193,8 +194,9 @@ export function lensView(f: Fixture) {
  ${[0, 1, 2, 3, 4].map((i) => `<path d="M${20 + 40 * i} 6v94" stroke="#394050" stroke-dasharray="2 3"/>`).join('')}
  <path d="M20 55h160" stroke="#7a849f"/><path d="M20 53 L${20 + 160 * scale} ${55 - r * scale}v${2 * r * scale}L20 57Z" fill="url(#eqFlux)" opacity="${f.accessory?.transmission ?? 1}"/><circle cx="20" cy="55" r="4" fill="#c2abff"/></svg><small>${angle.toFixed(1)}° · Ø ${diameter.toFixed(2)} m at 10 m</small>`;
 }
-export const pal = (s: Show, d: Proposal, i: number) =>
-  arcColors(d.light.palette) ?? s.cues[i].layers.at(-1)!.colors;
+export const pal = (s: Show, i: number) =>
+  arcColors(s.cues[i].arc?.palette ?? 'source') ?? s.cues[i].layers.findLast(l => l.enabled)?.colors ??
+    s.cues[i].layers.at(-1)!.colors;
 import { inserts } from './productionDirection';
 import type { opticalInventory } from './productionOptics';
 export function cueEditor(
@@ -213,7 +215,7 @@ export function cueEditor(
   const issues = c.layers
     .filter((l) => l.enabled)
     .flatMap((l) => gaps(rig, l).map((g) => l.name + ' · ' + g));
-  return `<div class="eq-line"><h3>${pad(index + 1)} · ${esc(c.name)}</h3><small>${clock(c.time, true)}</small></div>
+  return `<div class="eq-line"><h3>${callLabel(c, index)} · ${esc(c.name)}</h3><small>${clock(c.time, true)}</small></div>
  <p>${esc(sectionOf(c))} · Energy ${m.energy}% · Bass ${m.bass}% · Air ${m.air}%</p>
 
  <fieldset ${c.arc?.locked ? 'disabled' : ''}><label class="eq-check"><input type="checkbox" id="eq-use" ${d.use ? 'checked' : ''}>${c.arc?.locked ? 'Locked in Song arc' : 'Include this cue'}</label>
@@ -237,5 +239,5 @@ export function cueEditor(
  <small id="eq-optical-note"></small>
  <div id="eq-vector" hidden><div class="eq-line">${select('motif', 'Drawing', { star: 'Star', wave: 'Wave', diamond: 'Diamond' }, d.motif)}${select('formation', 'Formation', { line: 'Line', arc: 'Arc', wings: 'Wings' }, d.formation)}</div><small>Shared by new laser clips. Refine in Laser design after applying.</small></div>
  </fieldset>
- ${issues.length ? `<details><summary>${issues.length} existing layer limits</summary>${issues.map((t) => `<p>${esc(t)}</p>`).join('')}</details>` : ''}`;
+ ${issues.length ? `<button type="button" class="box" id="eq-review-fit">Review ${issues.length} layer ${issues.length === 1 ? 'limit' : 'limits'} →</button>` : ''}`;
 }

@@ -1,12 +1,14 @@
 import { estimatedFit } from './prismPreview';
 import { mountBladeEditor } from './bladeEditor';
 import { mountPhotometry } from './photometryEditor';
-import { type Show, groups, validateShow } from './model';
+import { type Show, groups, validateShow, cueAt } from './model';
 import type { Moment } from './songScan';
 import { buildPatch } from './patch';
 import { isLauncher } from './audio';
-import { dialog, open, download, esc, opts, clock, pad, icon } from './ui';
+import { dialog, open, download, esc, opts, clock, icon } from './ui';
 import { inventory } from './equipment';
+import { scoreImpact } from './scoreImpact';
+import { callLabel } from './callNumbers';
 import { productionBatch } from './productionModel';
 import { filterRig, fixtureList, unitDetail, instructions, lensView, cueEditor, pal } from './equipmentView';
 import { arcFallback, scanArc } from './arcMusic';
@@ -68,7 +70,9 @@ export function openEquipment(
     demo: boolean;
     bpm: number;
   },
-  score: boolean,
+  score: boolean | 'review',
+  studio?: Show,
+  editLayer?: (cue: number, layer: number, time: number) => void,
 ) {
   const rig = inventory(s.fixtures),
     patch = buildPatch(s.fixtures),
@@ -84,7 +88,7 @@ export function openEquipment(
     0,
     s.fixtures.findIndex((f) => f.id === selected),
   );
-  let page = score ? 'score' : 'rig',
+  let page = score === 'review' ? 'impact' : score ? 'score' : 'rig',
     busy = false;
   let source = track.moments?.some((m) => s.cues.some((c) => c.time === m.time))
     ? 'Phrase map + estimates'
@@ -121,19 +125,20 @@ export function openEquipment(
   open(
     'Equipment & score',
     `<div id="eq">
-  <div id="eq-top"><nav aria-label="Production"><button id="eq-rig-tab">${icon('SlidersHorizontal', 15)}Equipment</button><button id="eq-score-tab">${icon('ChartSpline', 15)}Production score</button></nav><span>${rig.enabled.length} / ${fixtures.length} enabled · ${patch.universes.length} universes · ${+s.bpm.toFixed(2)} BPM</span></div>
+  <div id="eq-top"><nav aria-label="Production"><button id="eq-rig-tab">${icon('SlidersHorizontal', 15)}Equipment</button><button id="eq-score-tab">${icon('ChartSpline', 15)}Production score</button><button id="eq-impact-tab">${icon('Activity', 15)}Rig fit</button></nav><span>${rig.enabled.length} / ${fixtures.length} enabled · ${patch.universes.length} ${patch.universes.length === 1 ? 'universe' : 'universes'} · ${+s.bpm.toFixed(2)} BPM</span></div>
   <div id="eq-rig" class="eq-grid"><div class="eq-card eq-select">
    <div class="eq-line"><input type="search" id="eq-find" placeholder="Search by number, name or mode" aria-label="Find fixtures"><select id="eq-group" aria-label="Fixture group">${opts({ '': 'All groups', ...groups }, '')}</select></div>
    <div class="eq-line"><small id="eq-found"></small><button id="eq-prev">Previous</button><button id="eq-next">Next</button></div>
    <div id="eq-list"></div></div>
    <div class="eq-card" id="eq-detail"></div></div>
+  <div id="eq-impact" hidden></div>
   <div id="eq-score" hidden>
     <div class="eq-line eq-score-tools"><select id="eq-scope" aria-label="Redraft scope">${opts(scopeNames, 'song')}</select><select id="eq-style" aria-label="Creative direction">${opts(arcStyles, 'festival')}</select><select id="eq-treatment" aria-label="Arrangement">${opts(treatments, 'build')}</select><select id="eq-surface" aria-label="Pixel surface">${opts({ ...Object.fromEntries(surfaces.map((k) => [k, k === 'matrix' ? 'Matrix wall' : 'LED strips'])), '': 'No pixel feed' }, surfaces[0] ?? '')}</select>
      <button id="eq-draft" class="primary">${icon('Sparkles', 15)}Redraft</button><button id="eq-learn" title="Use your pinned changes as examples for musically similar cues" class="box" disabled>Learn from edits</button><button id="eq-undo" class="box" disabled>Undo redraft</button><button id="eq-stop" class="box" hidden>Cancel AI</button><span id="eq-source"></span></div>
     <div id="eq-direction" class="eq-line"><input type="text" id="eq-brief" aria-label="Production direction" maxlength="760" placeholder="Impacts glacier strike. Impacts wall facets ember 45%." autocomplete="off"><button id="eq-words" class="box" title="Make specific edits in the current scope without a model">Edit by text</button>${isLauncher() ? `<button id="eq-model" class="primary" title="${esc(connectionLabel())}">Ask configured AI</button>` : ''}
     <button id="eq-options" class="box" aria-label="Show direction examples" aria-expanded="false" title="Direction examples">?</button></div>
     <div id="eq-examples" hidden>Try a precise edit. Choose an example, then press Edit by text.<div class="eq-line eq-wrap">${['Impacts glacier strike. Pullbacks motion 5.', 'Cue ' + (index + 1) + ' gold level 80.', ...(surfaces.length ? ['Impacts wall facets ember 45%.'] : []), ...(lenses.fan ? ['Impacts optical fan.'] : [])].map((x) => `<button class="box" data-example>${esc(x)}</button>`).join('')}</div>
-    <small>Target cue numbers, song sections, impacts, pullbacks or reprises. Edit by text uses exact local commands. ${isLauncher() ? `For a free-form brief, Ask configured AI sends your words, musical summaries and equipment counts to ${esc(connectionLabel())}.` : 'Use the local launcher for free-form AI direction.'}</small></div>
+    <small>Cue numbers in text commands refer to row numbers. Target song sections, impacts, pullbacks or reprises. Edit by text uses exact local commands. ${isLauncher() ? `For a free-form brief, Ask configured AI sends your words, musical summaries and equipment counts to ${esc(connectionLabel())}.` : 'Use the local launcher for free-form AI direction.'}</small></div>
     <details id="eq-settings"><summary>Scoring options & portable direction</summary>
     <div class="eq-line eq-wrap"><strong>Apply to</strong>${check('lighting', 'Unlocked light arcs', true)}${check('optics', 'Tracked optics', !!lenses.clear, !lenses.clear)}${check('pixels', 'Pixel tracks', !!surfaces.length, !surfaces.length)}${check('replace', 'Replace existing pixels', false, !surfaces.length)}${check('effects', 'Virtual FX', true)}${check('vectors', 'Design new vectors', !s.projection, !!s.projection)}</div>
     <div class="eq-line eq-wrap"><strong>Simulated equipment</strong>${check('laser', 'Laser', sim.includes('laser'))}${check('fog', 'Fog', sim.includes('fog'))}${check('confetti', 'Confetti', sim.includes('confetti'))}<small>Existing FX clips stay in place. No hardware output.</small></div>
@@ -144,7 +149,11 @@ export function openEquipment(
     <div class="eq-card" id="eq-stage"><div id="eq-preview"></div><div id="eq-story"></div><details id="eq-notes" hidden><summary id="eq-notes-label"></summary><div id="eq-issues"></div><button id="eq-refine" class="box">Refine draft</button><small>Only adjust included cues in scope. Keep original clips and pinned edits.</small></details></div>
     <div class="eq-card" id="eq-editor"></div></div>
   </div>
-  <div class="eq-line eq-foot">${check('match', 'Match preview to patch', !!s.equipmentPreview)}<span id="eq-message" role="status"></span><button id="eq-check" hidden>Review</button><button id="eq-export" class="box">Review JSON</button><button data-act="close">Cancel</button><button id="eq-save" class="primary">Apply</button></div></div>`,
+  <div class="eq-line eq-foot">${check('match', 'Match preview to patch', !!s.equipmentPreview)}<span id="eq-message" role="status"></span><button id="eq-check" hidden>Review</button><button id="eq-export" class="box">Review JSON</button><button data-act="close">Cancel</button><button id="eq-save" class="primary">Apply</button>
+    <div id="eq-confirm" class="eq-line" hidden>
+      <button type="button" id="eq-keep" class="primary">Return to score</button>
+      <button type="button" id="eq-discard" class="box">Discard score edits &amp; apply</button>
+    </div></div></div>`,
   );
   dialog.classList.add('equipment-panel');
   dialog.addEventListener(
@@ -155,18 +164,67 @@ export function openEquipment(
     },
     { once: true },
   );
+  let impact: ReturnType<typeof scoreImpact> | undefined;
+  let sampleTime: number | undefined, returnTime: number | undefined;
+  function inspectImpact() {
+    if (page !== 'impact') return;
+    if (!compiled) return impact?.clear();
+    preview ??= productionPreview(el('preview'), s, track, signal);
+    preview.update(compiled.show, index, meters[index], plan?.[index].peak ?? s.cues[index].time, meters);
+    impact ??= scoreImpact(el('impact'), unit => {
+      returnTime = impact?.position();
+      chosen = unit;
+      input('find').value = input('group').value = '';
+      page = 'rig';
+      showUnit(true);
+      renderPage();
+      el('detail').scrollIntoView({ block: 'nearest' });
+      el('detail').tabIndex = -1;
+      el('detail').focus({ preventScroll: true });
+    }, signal);
+    const original = plan ? s : studio ?? s;
+    const baseline = plan && studio ? 'Director' : 'Studio';
+    const name = plan ? 'Proposed score' : studio ? 'Director draft' : 'Current show';
+    const source = track.recording ? 'Nightfall measured' : track.buffer ? 'Local PCM' : 'Cue summary';
+    const clean = !plan && !studio && !busy && !invalidFit() &&
+      fixtures.every((f, i) => f === s.fixtures[i]) && policy().match === !!s.equipmentPreview;
+    impact.update({
+      edit: clean && editLayer ? (layer, time) => {
+        try {
+          editLayer(index, layer, time);
+          dialog.close();
+        } catch (e) { fail(e); }
+      } : undefined,
+      original, current: compiled.show, index, preview, source, name, baseline, time: sampleTime,
+      onCue: i => {
+        index = i;
+        sampleTime = undefined;
+        inspectImpact();
+      },
+    });
+    sampleTime = undefined;
+  }
   function renderPage() {
     el('rig').hidden = page !== 'rig';
     el('score').hidden = page !== 'score';
+    el('impact').hidden = page !== 'impact';
+    input('match').closest('label')!.hidden = page === 'impact';
+    review();
     if (page !== 'score') button('check').hidden = true;
-    for (const k of ['rig', 'score']) button(k + '-tab').setAttribute('aria-pressed', String(page === k));
+    for (const k of ['rig', 'score', 'impact']) button(k + '-tab').setAttribute('aria-pressed', String(page === k));
     if (page === 'score') preview ??= productionPreview(el('preview'), s, track, signal);
     else preview?.pause();
     if (page === 'score' && !plan && !busy) draft();
-    if (page === 'score' && plan) paintCue();
+    if (page === 'score' && plan) paintCue(true);
+    if (page === 'impact') inspectImpact();
+  }
+  function invalidFit() {
+    return !!el('detail').querySelector('.eq-prisms input:invalid, [data-invalid]') ||
+      (!!input('accessory')?.value.trim() && (!input('angle').validity.valid ||
+        !input('gain').validity.valid || !Number.isFinite(input('gain').valueAsNumber)));
   }
   function showUnit(scroll = false) {
-    const hadInvalidFit = !!el('detail').querySelector('[data-invalid]');
+    const hadInvalidFit = invalidFit();
     const list = filterRig(s, val('find'), val('group'));
     if (!list.includes(chosen)) chosen = list[0] ?? -1;
     const offset = Math.max(0, Math.floor(list.indexOf(chosen) / 100) * 100);
@@ -220,7 +278,7 @@ export function openEquipment(
         } else {
           if (keys.some((key) => !input(key).validity.valid)) {
             el('prism-status').textContent = 'Check values and limits';
-            button('save').disabled = true;
+            review();
             return;
           }
           const fit = { ...estimatedFit, catalog: f.personality!.catalog! };
@@ -243,8 +301,7 @@ export function openEquipment(
           t = input('gain').valueAsNumber;
         if (!name) delete f.accessory;
         else if (!input('gain').validity.valid || !Number.isFinite(t) || !input('angle').validity.valid) {
-          message('Check the beam angle and transmission.', true);
-          button('save').disabled = true;
+          review();
           return;
         } else f.accessory = { name, transmission: t / 100, ...(Number.isFinite(angle) ? { angle } : {}) };
         fixtures[chosen] = f;
@@ -262,21 +319,41 @@ export function openEquipment(
     }
   };
   input('find').oninput = input('group').onchange = () => showUnit(true);
-  button('rig-tab').onclick = () => {
-    page = 'rig';
+  function changePage(next: string) {
+    page = next;
     renderPage();
+    dialog.scrollTop = 0;
+  }
+  button('impact-tab').onclick = () => {
+    if (page === 'impact') return;
+    if (page === 'score' && plan && preview) {
+      sampleTime = preview.position();
+      index = cueAt(s.cues, sampleTime);
+    }
+    changePage('impact');
+  };
+  button('rig-tab').onclick = () => {
+    if (page === 'impact') returnTime = impact?.position();
+    if (page === 'score') returnTime = undefined;
+    changePage('rig');
   };
   button('score-tab').onclick = () => {
-    page = 'score';
-    renderPage();
+    if (page === 'score') return;
+    const time = page === 'impact' ? impact?.position() : returnTime;
+    returnTime = undefined;
+    changePage('score');
+    if (time !== undefined && plan) preview?.seek(time);
   };
   function review() {
+    el('confirm').hidden = true;
+    button('save').hidden = page === 'impact';
     const base = { ...s, fixtures };
     const p = policy();
     compiled = undefined;
     button('save').disabled = button('export').disabled = true;
     try {
-      if (plan) compiled = compileProduction(base, plan, p, kit());
+      // Equipment-only saves must not commit the score generated on another tab.
+      if (plan && page !== 'rig') compiled = compileProduction(base, plan, p, kit());
       else {
         if (p.match) base.equipmentPreview = true;
         else delete base.equipmentPreview;
@@ -295,23 +372,30 @@ export function openEquipment(
       const conflicts = compiled.show.projection ? projectionConflicts(compiled.show.projection).length : 0;
       const moved = changes.reduce((sum, c) => sum + (c.optics?.applied ?? 0), 0);
       const changed = moved || counts.some(Boolean) || n || p.match !== !!s.equipmentPreview;
-      const invalidFit = !!el('detail').querySelector('.eq-prisms input:invalid, [data-invalid]');
-      button('save').disabled = busy || !changed || invalidFit;
-      button('export').disabled = busy || invalidFit;
-      button('save').textContent = plan ? 'Apply draft' : 'Apply';
+      const invalid = invalidFit();
+      button('save').disabled = busy || !changed || invalid;
+      button('export').disabled = busy || invalid;
+      button('save').textContent = page === 'rig'
+        ? studio ? 'Keep Director + equipment' : plan ? 'Apply equipment only' : 'Apply equipment'
+        : n ? 'Apply draft + equipment' : 'Apply draft';
       const summary = counts[0] + ' light · ' + counts[1] + ' pixel · ' + counts[2] + ' FX';
       el('total').textContent = summary;
       message(
-        !patch.valid
+        invalid ? 'Check the selected fixture’s optical settings in Equipment.'
+        : !patch.valid
           ? 'Patch needs review · ' + patch.errors[0]
           : conflicts
             ? conflicts + ' projected overlaps · Specialist review required'
+            : page === 'rig' && plan
+              ? 'Saving here discards the unsaved score edits. Use Production score to apply both.'
+            : page === 'impact' && !plan
+              ? 'Review only · Current layers and their mapped controls'
             : plan
               ? summary + (moved ? ' · ' + moved + ' optical moves' : '') + (n ? ' · ' + n + ' fittings' : '')
               : n
                 ? n + (n === 1 ? ' optical change' : ' optical changes')
                 : 'Unmapped controls are preview only.',
-        !patch.valid || !!conflicts,
+        invalid || !patch.valid || !!conflicts || (page === 'rig' && !!plan),
       );
     } catch (e) {
       fail(e);
@@ -340,8 +424,8 @@ export function openEquipment(
     el('story').innerHTML =
       `<div class="eq-line eq-wrap"><strong>${chapters[b.role]}</strong><span>${status}</span>
     ${index && current ? `<small>${delta > 0 ? '+' : ''}${delta} level points</small>` : ''}
-    ${a === undefined ? '' : `<button data-eq-cue="${a}">Theme · ${pad(a + 1)}</button>`}
-    ${suggested !== undefined && suggested !== index ? `<button data-eq-cue="${suggested}">Next impact · ${pad(suggested + 1)}</button>` : ''}</div>
+    ${a === undefined ? '' : `<button data-eq-cue="${a}">Theme · ${callLabel(s.cues[a], a)}</button>`}
+    ${suggested !== undefined && suggested !== index ? `<button data-eq-cue="${suggested}">Next impact · ${callLabel(s.cues[suggested], suggested)}</button>` : ''}</div>
     <p>${esc(reason)}</p>
     ${!examplesReady ? '<small>Adjust a color, level or optic, then use Learn from edits to carry it into similar cues.</small>' : pinned.has(index) && examples.has(index) ? '<small>This edit is pinned. Learn from edits can apply it to similar cues in the selected scope.</small>' : ''}
     ${d.adaptation ? `<small class="warn">${esc(d.adaptation)}</small>` : ''}
@@ -376,12 +460,15 @@ export function openEquipment(
       .map((d, i) => {
         const c = s.cues[i],
           change = compiled?.decisions[i];
-        const colors = pal(s, d, i);
+        const actual = compiled?.show ?? s;
+        const colors = pal(actual, i);
+        const level = actual.cues[i].arc?.level ?? 100;
+        const row = c.callNumber === undefined ? '' : 'Row ' + (i + 1) + ' · ';
         return `<button data-eq-cue="${i}" aria-pressed="${index === i}" class="${d.use ? '' : 'muted'}">
-      <b>${pad(i + 1)}</b><span>${esc(c.name)}<small>${clock(c.time, true)} · ${esc(change?.note || chapters[story[i].role])}${pinned.has(i) ? ' · Pinned' : ''}</small></span>
+      <b>${callLabel(c, i)}</b><span>${esc(c.name)}<small>${row}${clock(c.time, true)} · ${esc(change?.note || chapters[story[i].role])}${pinned.has(i) ? ' · Pinned' : ''}</small></span>
       <span>${change?.effect ? esc(change.effect) : ''}${change?.pixels ? ' ▦' : ''}</span>
       <span class="eq-swatch">${colors.map((color) => `<i style="background:${esc(color)}"></i>`).join('')}</span>
-      <b>${d.use ? d.light.level + '%' : '–'}</b></button>`;
+      <b>${level}%</b></button>`;
       })
       .join('');
     host.scrollTop = top;
@@ -390,7 +477,7 @@ export function openEquipment(
     el('graph').innerHTML = plan
       .map(
         (d, i) =>
-          `<button data-eq-cue="${i}" aria-pressed="${i === index}" title="${esc(s.cues[i].name)} · ${meters[i].energy}% energy" style="--h:${Math.max(5, meters[i].energy)}%;--ink:${esc(pal(s, d, i)[1])}"></button>`,
+          `<button data-eq-cue="${i}" aria-pressed="${i === index}" title="${esc(s.cues[i].name)} · ${meters[i].energy}% energy" style="--h:${Math.max(5, meters[i].energy)}%;--ink:${esc(pal(compiled?.show ?? s, i)[1])}"></button>`,
       )
       .join('');
   }
@@ -399,6 +486,10 @@ export function openEquipment(
     const d = plan[index];
     const editor = el('editor');
     editor.innerHTML = cueEditor(s, index, rig, d, meters[index], kit(), lenses);
+    if (button('review-fit')) button('review-fit').onclick = () => {
+      button('impact-tab').click();
+      input('impact-cue')?.focus();
+    };
     const vector = () => {
       el('vector').hidden =
         !!s.projection ||
@@ -516,7 +607,7 @@ export function openEquipment(
     el('issues').innerHTML = issues
       .map(
         (n) =>
-          `<button data-eq-cue="${n.index}">${pad(n.index + 1)} · ${esc(n.reason)}${n.fix === 'dim' ? ' → Lower lead-in to ' + n.level + '%' : n.fix === 'thin' ? ' → Skip added FX' : ''}</button>`,
+          `<button data-eq-cue="${n.index}">${callLabel(s.cues[n.index], n.index)} · ${esc(n.reason)}${n.fix === 'dim' ? ' → Lower lead-in to ' + n.level + '%' : n.fix === 'thin' ? ' → Skip added FX' : ''}</button>`,
       )
       .join('');
     button('refine').disabled = busy || !fixes;
@@ -540,9 +631,14 @@ export function openEquipment(
   function notifyDraft(text: string) {
     if (compiled && !el('message').classList.contains('warn')) message(text);
   }
+  // The automatic first pass isn't an operator edit. Protect later changes,
+  // including text and model edits, scope exclusions, and manual pins.
+  const scoreState = () => JSON.stringify([plan, { ...policy(), match: undefined }, kit(), [...pinned]]);
+  let initialScore: string | undefined;
   function propose(rows: Proposal[]) {
     previous = plan ? structuredClone(plan) : undefined;
     plan = rows;
+    initialScore ??= scoreState();
     button('undo').disabled = !previous;
     el('stage').scrollTop = 0;
     review();
@@ -630,6 +726,7 @@ export function openEquipment(
     button('check').disabled = on;
     el('rig').inert = on && !!plan;
     button('rig-tab').disabled = on && !!plan;
+    button('impact-tab').disabled = on && !!plan;
     if (on) preview?.pause();
     el('source').textContent = source;
     review();
@@ -817,9 +914,10 @@ export function openEquipment(
           {
             ...productionReview(compiled, meters, source),
             story,
-            notes: notes().map(({ index, ...n }) => ({ cue: index + 1, ...n })),
-            scoring: policy(),
-            adaptations: plan?.flatMap((d, i) =>
+            notes: page === 'rig' ? [] : notes().map(({ index, ...n }) => ({ cue: index + 1, ...n })),
+            scoring: page === 'rig' || !plan ? undefined : policy(),
+            view: page === 'rig' ? 'equipment' : plan ? 'proposal' : studio ? 'director' : 'current',
+            adaptations: page === 'rig' ? undefined : plan?.flatMap((d, i) =>
               d.adaptation ? [{ cue: i + 1, reason: d.adaptation }] : [],
             ),
           },
@@ -828,15 +926,33 @@ export function openEquipment(
         ),
       );
   };
+  button('keep').onclick = () => {
+    button('score-tab').click();
+    button('score-tab').focus();
+  };
+  button('discard').onclick = () => {
+    if (page === 'rig' && !el('confirm').hidden) commitReview();
+  };
   button('save').onclick = () => {
-    if (!compiled || busy) return;
+    if (page === 'rig' && plan && scoreState() !== initialScore) {
+      button('save').hidden = true;
+      el('confirm').hidden = false;
+      message(studio ? 'Keep the Director draft and equipment, but lose the score edits?' :
+        'Apply equipment and lose the score edits? Return to Production score to save both.', true);
+      button('keep').focus();
+      return;
+    }
+    commitReview();
+  };
+  function commitReview() {
+    if (!compiled || busy || page === 'impact' || button('save').disabled) return;
     try {
       save(compiled.show);
       dialog.close();
     } catch (e) {
       fail(e);
     }
-  };
+  }
   showUnit(true);
   const buffer =
     track.recording && !s.cues.some((c) => c.live) && track.moments?.length ? undefined : track.buffer;

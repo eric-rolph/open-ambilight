@@ -7,6 +7,7 @@ import { arcColors, arcPalettes, arcShapes } from './arcLook';
 import { Director } from './director';
 import type { DirectorHandoff } from './directorHandoff';
 import { directionReview } from './directionReview';
+import { inventory, layerLimits } from './equipment';
 import { programPreviewReason, reviewProgram } from './programming';
 import { isLauncher } from './audio';
 import { schemes } from './harmony';
@@ -56,6 +57,10 @@ export function board(d: Director) {
   <div id="concept"></div>
   <details id="director-review"><summary><span role="status"></span></summary><div></div></details>
   <div class="take director-actions">
+  <button id="director-rig" type="button" class="box" data-act="equipment:review" aria-haspopup="dialog"
+    title="Inspect the current draft’s layer limits and affected fixtures" disabled>
+    ${icon('Scan')}<span>Check rig fit</span><small id="director-rig-count" role="status"></small>
+  </button>
   ${btn('aiTake', 'Layers', 'Keep cues & edit', 'Keep cues & edit in the cue list', 'primary')}
   ${btn('arc', 'ChartSpline', 'Song arc', 'Edit Song arc · A', 'box') + btn('refine', 'Sparkles', 'Refine', 'Refine lighting and keep cues', 'box')}
   ${btn('equipment:score','SlidersHorizontal','Production score','Coordinate light, pixels and virtual effects','box')}</div>
@@ -162,22 +167,32 @@ function landmarks(d: Director) {
 // Rebuilds replace the draft array. A clock tick, seek or held look does not.
 const reviews = new WeakMap<HTMLElement, {
   saved: Director['cues']; draft: Director['cues']; duration: number; next?: number;
+  fixtures: Director['show']['fixtures']; limited: Set<number>;
 }>();
 function refreshReview(d: Director) {
   const panel = byId('director-review');
   if (!panel) return;
   const saved = d.show.cues, draft = d.cues, duration = d.show.duration, next = d.map && d.duration;
+  const fixtures = d.show.fixtures;
   const prior = reviews.get(panel);
-  if (prior && prior.saved === saved && prior.draft === draft && prior.duration === duration && prior.next === next) return;
-  reviews.set(panel, { saved, draft, duration, next });
+  if (prior && prior.saved === saved && prior.draft === draft && prior.duration === duration &&
+      prior.next === next && prior.fixtures === fixtures) return prior.limited;
+  const limited = new Set<number>();
+  reviews.set(panel, { saved, draft, duration, next, fixtures, limited });
   const title = panel.querySelector('summary span')!;
   const body = panel.querySelector('div')!;
   if (next === undefined || !draft.length) {
     panel.classList.remove('issues');
     title.textContent = d.live ? 'Live take · Check on keep' : 'Waiting for the score';
     body.textContent = 'Keep cues checks timing, tracked moves and protected edits before replacing your cues.';
-    return;
+    return limited;
   }
+  // One flag per cue, including protected layers restored by the Director.
+  // The equipment panel resolves the full list of affected fixtures on demand.
+  const rig = inventory(fixtures);
+  draft.forEach((cue, i) => {
+    if (cue.layers.some(layer => layer.enabled && layerLimits(rig, layer).length)) limited.add(i);
+  });
   const before = d.originalCues;
   const { tracking, conflicts, retained, ok } = reviewProgram(before, draft, duration, next);
   const issues = [...tracking.conflicts, ...conflicts];
@@ -199,11 +214,24 @@ function refreshReview(d: Director) {
     ${issues.length > 5 ? '<p>Showing the first 5 of ' + issues.length + ' conflicts.</p>' : ''}`}
     ${rows.length ? '<b>Preserved edits</b><ul>' + rows.join('') + '</ul>' : ''}
     ${ok ? '<p>Keep cues checks the saved show again.</p>' : ''}`;
+  return limited;
 }
 
 export function refreshBoard(d: Director) {
   if (!byId('concept')) return;
-  refreshReview(d);
+  const limited = refreshReview(d);
+  const fit = byId<HTMLButtonElement>('director-rig');
+  const blocked = byId('director-review').classList.contains('issues');
+  fit.hidden = d.live;
+  fit.disabled = d.pending || !d.ready || !d.mapped || blocked;
+  fit.classList.toggle('has-limits', !!limited?.size);
+  const caption = d.pending || !d.mapped ? 'Waiting for score'
+    : !d.hasFixtures ? 'Enable a fixture'
+    : blocked ? 'Resolve conflicts first'
+    : limited?.size ? 'Limits in ' + limited.size + (limited.size === 1 ? ' cue' : ' cues')
+    : 'No layer limits found';
+  const badge = byId('director-rig-count');
+  if (badge.textContent !== caption) badge.textContent = caption;
   const p = d.concept;
   updateHTML(
     'concept',
@@ -265,7 +293,7 @@ export function refreshBoard(d: Director) {
               swatch = inks ? 'linear-gradient(118deg,' + inks.join(',') + ')' : stripe(look);
             const paint = a && a.palette !== 'source' ? arcPalettes[a.palette] : c.name;
             return `<button type="button" class="look dir-cue" data-act="aiSeek:${i}" title="${esc(a?.reason ?? d.moments[i].reason)}" style="--glow:${color}"><i style="background:${swatch}"></i>
-      <span><small>${clock(c.time, true)} · ${sceneNames[d.moments[i].scene]}</small><strong>${esc(paint)}${a ? ' · ' + arcShapes[a.shape] : ''}</strong></span><small>${a ? a.level + '%' : ''}</small></button>`;
+      <span><small>${clock(c.time, true)} · ${sceneNames[d.moments[i].scene]}</small><strong>${esc(paint)}${a ? ' · ' + arcShapes[a.shape] : ''}</strong></span><small>${a ? a.level + '%' : ''}${limited?.has(i) ? '<span class="dir-rig-flag">Limits</span>' : ''}</small></button>`;
           })
           .join('')
       : graded
@@ -466,6 +494,7 @@ export function offerDirectorHandoff(
 }
 export function directorInfo() {
   return `<p>Choose Song arc to compare cues or Refine to review changes. Keep cues &amp; edit replaces your cue list. Select Edit look on a cue to change its layers. Undo restores the previous list. Export show lets you download a draft copy first.</p>
+   <h3>Check rig fit</h3><p>For a timed score, choose a cue marked Limits and open Check rig fit. Inspect which fixtures can reproduce its layer controls before keeping the draft. This checks fixture mappings. Tracking, live overrides, equipment and venue clearance require separate review.</p>
    <h3>Music file</h3><p>Pick a song on this computer. Studio analyzes its rhythm, tone and energy, then generates timed cues. Generate show creates a new variation with the same musical timing. For a four-stem score, select Separate instruments in the local launcher or open a matching .music.json analysis. Audio stays on this device. Concert uses the lookahead setting. Stop scoring discards a pending result while local inference may finish in the background.</p>
    <h3>PC audio</h3><p>In desktop Chrome or Edge, choose a music tab and enable tab audio. For desktop apps on Windows, choose Entire Screen and enable system audio. Studio discards video immediately. Check the meters and adjust Input gain. Each musical change is detected as it happens. Pause ends sharing.</p>
    <h3>Direct the show</h3><p>Choose Hold a look to override the current cue. Follow restores automatic changes. Hit drop fires the accent immediately. For timed audio, use the colored blocks to jump to a section.</p>

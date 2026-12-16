@@ -92,6 +92,7 @@ const groups: { name: string; items: Command[] }[] = [
       ['lyrics', 'ListMusic', 'Lyrics', 'Time words and direct color accents', 'V', 'lrc srt vtt captions script vocal markers ai lighting'],
       ['fx', 'Waves', 'Effects timeline', 'Score and trim simulated effects', 'E', 'fx fog haze lasers pyro'],
       ['projection', 'Scan', 'Laser design', 'Virtual projectors, artwork, paths and review zones', '', 'laser formations audience performer crew simulation'],
+      ['equipment:review', 'Activity', 'Check rig fit', 'Trace cue requests to fixtures and DMX channels', '', 'equipment limits capability gaps constraints review score channels patch slots'],
       ['equipment', 'SlidersHorizontal', 'Equipment & score', 'Review fixture capabilities and direct the production', '', 'equipment modes manufacturer fixture fidelity production AI cues video effects'],
     ],
   },
@@ -354,7 +355,7 @@ const shelves: Record<Exclude<Phase, 'practice'>, string[][]> = {
     ['Prepare the production', 'patchStudio', 'preflight', 'exchange', 'exchange:native'],
     ['Shape the music', 'arc', 'motion', 'balance', 'lyrics', 'media', 'fx', 'projection', 'reference'],
     ['Program cues', 'programmer', 'tracking', 'programSources:cue', 'timing', 'palettes', 'paths', 'marks', 'stackEdit'],
-    ['Direct with AI', 'assist', 'equipment', 'models'],
+    ['Direct with AI', 'assist', 'equipment', 'equipment:review', 'models'],
     ['Stage & rig', 'addFixture', 'venue', 'profiles', 'rigModes', 'tour', 'circuits', 'motorAudit'],
     ['Workspace', 'workspace', 'monitor'],
     ['Rehearse & run', 'workerDesk', 'rigLab', 'sync', 'setlist', 'signals', 'followSpot', 'coverage', 'audience', 'routes', 'outputs'],
@@ -363,7 +364,7 @@ const shelves: Record<Exclude<Phase, 'practice'>, string[][]> = {
   draft: [
     ['Build the space', 'workspace', 'venue', 'buildSet', 'exchange', 'compareMvr', 'importMvr:cad', 'tour', 'media'],
     ['Add lights', 'addFixture', 'profiles', 'patchStudio', 'rigModes', 'equipment', 'circuits', 'routes'],
-    ['Check the plot', 'preflight', 'coverage', 'motorAudit', 'rigLab', 'audience'],
+    ['Check the plot', 'preflight', 'equipment:review', 'coverage', 'motorAudit', 'rigLab', 'audience'],
   ],
   program: [
     ['Score the music', 'source', 'conduct', 'arc', 'lyrics', 'reference', 'equipment'],
@@ -372,7 +373,7 @@ const shelves: Record<Exclude<Phase, 'practice'>, string[][]> = {
     ['Work with AI', 'refine', 'assist', 'models'],
   ],
   prep: [
-    ['Check the rig', 'preflight', 'rigLab', 'motorAudit', 'audience', 'coverage', 'circuits', 'patchStudio', 'routes', 'tour'],
+    ['Check the rig', 'preflight', 'equipment:review', 'rigLab', 'motorAudit', 'audience', 'coverage', 'circuits', 'patchStudio', 'routes', 'tour'],
     ['Rehearse', 'monitor', 'workerDesk', 'signals', 'stackEdit', 'timing', 'followSpot', 'marks', 'sync', 'setlist'],
     ['Hand off & run', 'independent', 'rehearsalRoom', 'changes', 'exchange', 'files', 'packages', 'outputs'],
   ],

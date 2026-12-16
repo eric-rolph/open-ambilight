@@ -1,4 +1,4 @@
-dialog.mi-panel {
+dialog.mi-panel, dialog.equipment-panel {
   & #mi-loop-range {
     font-size: 12px;
     color: var(--hint);
@@ -161,6 +161,21 @@ dialog.mi-panel {
       outline: 2px solid var(--aqua);
     }
   }
+  & #mi-channels.mi-single {
+    & .mi-channel-sides {
+      grid-template-columns: 1fr;
+    }
+    & :is(.mi-channel-row, .mi-channel-head) {
+      grid-template-columns: 78px minmax(0, 1fr);
+      & > span:is(:nth-child(2), :last-child) {
+        display: none;
+      }
+      & > span:nth-child(3) {
+        grid-column: 2;
+        &::before { content: none; }
+      }
+    }
+  }
   @container (max-width:420px) {
     & #mi-channel-filter {
       flex: 1 0 100%;
@@ -189,13 +204,8 @@ dialog.mi-panel {
       & > span:nth-child(3) {
         grid-column: 1/-1;
       }
-      & > span:nth-child(2)::before {
-        content: 'Studio';
-        min-width: 56px;
-        color: var(--hint);
-      }
-      & > span:nth-child(3)::before {
-        content: 'Proposed';
+      & > span[data-side]::before {
+        content: attr(data-side);
         min-width: 56px;
         color: var(--hint);
       }
