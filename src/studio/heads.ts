@@ -4,6 +4,7 @@ import { aerialPose, isHousePath } from './aerial';
 import type { Motion } from './motion';
 import { blendFraming, type Framing } from './framing';
 import { nativeLanes, type NativeFrame } from './nativeFrame';
+import { goboWheels } from './goboSlots';
 import { beamDefaults } from './beamControl';
 import { zoomRange } from './touring';
 import { battenSign } from './fixtureAxis';
@@ -513,11 +514,14 @@ export function blendPose(
   if (from.zoom !== undefined || to.zoom !== undefined)
     result.zoom = at(from.zoom ?? lens(f), to.zoom ?? lens(f), fraction(detail?.zoom ?? beam));
   if (from.native || to.native) {
-    const t = fraction(detail?.framing ?? beam);
     const native: NativeFrame = {};
     for (const key of nativeLanes)
       if (from.native?.[key] !== undefined || to.native?.[key] !== undefined)
-        native[key] = at(from.native?.[key] ?? 0, to.native?.[key] ?? 0, t);
+        native[key] = at(
+          from.native?.[key] ?? 0,
+          to.native?.[key] ?? 0,
+          fraction(detail?.[key] ?? detail?.framing ?? beam),
+        );
     result.native = native;
   }
   if (from.framing || to.framing)
@@ -532,15 +536,18 @@ export function blendPose(
     result.frost = at(from.frost ?? f.frost ?? 0, to.frost ?? f.frost ?? 0, fraction(detail?.frost ?? beam));
   if (from.focusDistance !== undefined || to.focusDistance !== undefined) {
     const home = f.focusDistance ?? (f.personality && !f.personality.catalog ? 0 : 0.5);
-    result.focusDistance = at(from.focusDistance ?? home, to.focusDistance ?? home, fraction(beam));
+    result.focusDistance = at(
+      from.focusDistance ?? home,
+      to.focusDistance ?? home,
+      fraction(detail?.focusDistance ?? beam),
+    );
   } else if (f.focusDistance !== undefined) result.focusDistance = f.focusDistance;
-  const pattern = fraction(detail?.gobo ?? beam) < 0.5 ? from : to;
+  const pattern = fraction(detail?.pattern ?? detail?.gobo ?? beam) < 0.5 ? from : to;
   if (pattern.gobo) result.gobo = pattern.gobo;
-  if (pattern.fixedGobo !== undefined) result.fixedGobo = pattern.fixedGobo;
-  if (pattern.indexedGobo !== undefined) result.indexedGobo = pattern.indexedGobo;
-  if (pattern.secondGobo !== undefined) result.secondGobo = pattern.secondGobo;
-  if (pattern.prism1 !== undefined) result.prism1 = pattern.prism1;
-  if (pattern.prism2 !== undefined) result.prism2 = pattern.prism2;
+  for (const key of goboWheels) {
+    const source = fraction(detail?.[key] ?? detail?.gobo ?? beam) < 0.5 ? from : to;
+    if (source[key] !== undefined) result[key] = source[key];
+  }
   if (pattern.rotation !== undefined) result.rotation = pattern.rotation;
   return result;
 }

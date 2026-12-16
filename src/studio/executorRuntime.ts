@@ -133,6 +133,7 @@ export function isolatedBackground(cue: Cue): Cue {
     pixels: undefined,
     pixelTracks: undefined,
     tracking: undefined,
+    recipes: undefined,
   };
 }
 

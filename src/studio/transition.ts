@@ -1,6 +1,8 @@
 import type { StageGroupRole } from '../types';
 import { groups, type Fixture } from './model';
 import type { ExecutorImage } from './executorMix';
+import { isNative, type NativeLane } from './nativeFrame';
+import type { GoboWheel } from './goboSlots';
 
 export const lanes = ['up', 'down', 'color', 'position', 'beam'] as const;
 export const detailLanes = [...lanes, 'pan', 'tilt', 'zoom', 'iris', 'frost', 'framing', 'gobo'] as const;
@@ -12,7 +14,11 @@ export type Wave = (typeof waves)[number];
 type Span = { start: number; end: number };
 export type Window = Span & { ease: (typeof eases)[number] };
 export type IndividualTiming = Partial<Record<DetailLane, Window>>;
-export type PoseTiming = Record<Exclude<DetailLane, Lane>, number>;
+// Fine-grained clocks are internal to recipes. Existing cue parts and the
+// timing editor retain their documented framing, gobo and beam families.
+type OpticalLane = NativeLane | GoboWheel | 'focusDistance' | 'pattern';
+export type RecipeLane = DetailLane | OpticalLane;
+export type PoseTiming = Record<Exclude<DetailLane, Lane>, number> & Partial<Record<OpticalLane, number>>;
 export type CuePart = {
   number: number;
   name: string;
@@ -261,8 +267,9 @@ function staggered(at: number, amount: number, rank: number) {
 }
 
 type PartClock = { at: number; window: Window; tolerance: number };
-type LaneClocks = Partial<Record<DetailLane, PartClock>>;
-export type RecipeTime = {id:string; cell?:number; lanes:DetailLane[]; delay:number; duration:number};
+type LaneClocks = Partial<Record<DetailLane, PartClock>> & { optics?: Map<OpticalLane, PartClock> };
+export type RecipeTime = { id: string; cell?: number; lanes: RecipeLane[]; delay: number; duration: number };
+const sharedLane = (lane: RecipeLane): lane is DetailLane => (detailLanes as readonly string[]).includes(lane);
 type PartClocks = { base: number; rows: Map<string, LaneClocks>; cells?:Map<string,Map<number,LaneClocks>> };
 
 /** Build once per look per frame. The editor can change lists and timing in
@@ -303,7 +310,10 @@ export function compilePartClocks(plan: Transition, mix: number, fade: number, t
       row=rows.get(p.id);
       if(!row)rows.set(p.id,row={});
     }
-    for(const lane of p.lanes) row[lane]=clock;
+    for (const lane of p.lanes) {
+      if (sharedLane(lane)) row[lane] = clock;
+      else (row.optics ??= new Map()).set(lane, clock);
+    }
   }
   return { base: elapsed >= fade - epsilon ? 1 : unit(elapsed / fade), rows, cells };
 }
@@ -350,7 +360,7 @@ export function fixtureTiming(
       : progress(plan.beam, local);
   // A child in a part may inherit a more specific individual family timing.
   // A child with its own individual window runs it inside the parent's part.
-  const axis = (key: keyof PoseTiming, family: 'position' | 'beam', fallback: number) => {
+  const axis = (key: Exclude<DetailLane, Lane>, family: 'position' | 'beam', fallback: number) => {
     const own = individual?.[key];
     if (row?.[key]) return partProgress(row[key], own ?? individual?.[family]);
     if (!own) return fallback;
@@ -365,6 +375,12 @@ export function fixtureTiming(
     framing: axis('framing', 'beam', beam),
     gobo: axis('gobo', 'beam', beam),
   };
+  if (detail && row?.optics) {
+    for (const [key, clock] of row.optics) {
+      const family = key === 'focusDistance' ? 'beam' : isNative(key) ? 'framing' : 'gobo';
+      detail[key] = partProgress(clock, individual?.[family] ?? individual?.beam);
+    }
+  }
   return {
     plan,
     cells: parts?.cells?.get(f.id),

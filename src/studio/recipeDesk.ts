@@ -2,9 +2,8 @@ import type { Fixture, Show, Cue } from './model';
 import { attributes, trackingIssue, cellAttribute, type Attribute, type TrackedLook } from './tracking';
 import { distribute, validateGrid, validateSpread, type GridPoint, type Spread } from './selectionGrid';
 import type { SpeedMasters } from './speedMasters';
-import type { DetailLane, RecipeTime } from './transition';
+import type { RecipeLane, RecipeTime } from './transition';
 import { beamControls } from './beamControl';
-import { isNative } from './nativeFrame';
 
 export type Lane = (typeof attributes)[number] | 'iris' | 'frost' | 'focusDistance';
 export const lanes: readonly Lane[] = [...attributes, 'iris', 'frost', 'focusDistance'];
@@ -212,11 +211,9 @@ export function sampleSteps(
   }
   return steps[0].value;
 }
-function timingLanes(a: Lane): DetailLane[] {
+function timingLanes(a: Lane): RecipeLane[] {
   if (a === 'level') return ['up', 'down'];
-  if (a === 'color' || a === 'pan' || a === 'tilt' || a === 'zoom' || a === 'iris' || a === 'frost')
-    return [a];
-  return [isNative(a) ? 'framing' : a === 'focusDistance' ? 'beam' : 'gobo'];
+  return [a === 'gobo' ? 'pattern' : a];
 }
 export function cook(d: Desk, r: Recipe, patch: Map<string, Fixture>) {
   if (
