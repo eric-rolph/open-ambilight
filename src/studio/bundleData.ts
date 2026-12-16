@@ -82,6 +82,13 @@ export type ProductionBundle = Base &
   );
 export type BundleKind = ProductionBundle['kind'];
 
+/** Recipe references need the show's desk, which standalone modules cannot carry. */
+export function usesRecipePool(kind: BundleKind, source: { cues?: Cue[]; executors?: Executor[] }) {
+  if (kind === 'cues') return !!source.cues?.some((cue) => cue.recipes);
+  if (kind === 'playbacks') return !!source.executors?.some((x) => x.steps.some((cue) => cue.recipes));
+  return false;
+}
+
 function packRig(show: Show): Rig {
   const index = new Map<string, number>();
   const profiles: Personality[] = [];
@@ -468,7 +475,8 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
       )
         throw Error('Invalid cue range timing.');
       checkCueFields(b.cues, checkRefs(b.refs));
-      if(b.cues.some(c=>c.recipes)) throw Error('Use a complete show bundle to carry recipe groups and presets.');
+      if (usesRecipePool(b.kind, b))
+        throw Error('Use a complete show bundle to carry recipe groups and presets.');
       validateCueStack({ fixtures: b.refs, duration: b.duration, cues: b.cues });
       checkAttached(b.library, b.refs, b.cues);
       break;
@@ -478,7 +486,8 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
         throw Error('Invalid playback timeline.');
       if (b.executors === undefined) throw Error('Missing playback list.');
       checkPlaybackFields(b, checkRefs(b.refs));
-      if(b.executors.some(x=>x.steps.some(c=>c.recipes))) throw Error('Use a complete show bundle to carry recipe groups and presets.');
+      if (usesRecipePool(b.kind, b))
+        throw Error('Use a complete show bundle to carry recipe groups and presets.');
       validateExecutors({
         fixtures: b.refs,
         duration: b.duration,

@@ -14,6 +14,9 @@ import { exportReaper } from '../reaperExchange';
 import { exportSvgPlot } from '../svgPlot';
 import { createSetItem, emptySet, parseSet, serializeSet } from '../setlist';
 import { makeFigure } from '../figures';
+import { emptyDesk, stepValue, type Recipe } from '../recipeDesk';
+import { defaultSpread, selectGrid } from '../selectionGrid';
+import { makeExecutor } from '../executorDesign';
 import { type Show, validateShow } from '../model';
 import { createShow, fixture } from '../presets';
 import { applyPersonality } from '../personalities';
@@ -113,6 +116,36 @@ describe('portable production modules', () => {
     expect(strFromU8(files['scenery/set.glb'].slice(0, 4))).toBe('glTF');
     expect((await readBundle(new Blob([exportBundle(s, 'rig')]))).kind).toBe('rig');
   });
+  it.each(['cues', 'playbacks', 'both'])('keeps the full ZIP and independent modules for recipes on %s', async (where) => {
+    const s = production();
+    s.desk = emptyDesk();
+    s.desk.groups.push({ n: 1, name: 'Front', points: selectGrid(s.fixtures, '1') });
+    s.desk.presets.push({
+      n: 1, name: 'Quarter', scope: 'universal', attr: 'level', steps: [stepValue(0.25)], master: 0, bpm: 0,
+    });
+    const line: Recipe = { group: 1, preset: 1, part: 1, spread: defaultSpread, timed: false };
+    s.executors = [makeExecutor(1, s.cues)];
+    if (where !== 'playbacks') s.cues[0].recipes = [line];
+    if (where !== 'cues') s.executors[0].steps[0].recipes = [line];
+    const archive = productionZip(s);
+    const files = unzipSync(archive);
+    const restored = importBundle(createShow('blank'), await readBundle(new Blob([archive])));
+    expect(restored.desk).toEqual(s.desk);
+    expect(restored.cues[0].recipes).toEqual(s.cues[0].recipes);
+    expect(restored.executors![0].steps[0].recipes).toEqual(s.executors[0].steps[0].recipes);
+    expect(strFromU8(files['README.txt'])).toContain('shared recipe groups and presets');
+    for (const kind of ['cues', 'playbacks', 'set', 'power', 'rig', 'effects', 'library'] as const) {
+      const bytes = files['modules/' + kind + '.json'];
+      const linked = (kind === 'cues' || kind === 'playbacks') && (where === 'both' || where === kind);
+      if (linked) {
+        expect(bytes).toBeUndefined();
+        expect(() => exportBundle(s, kind)).toThrow(/complete show/);
+      } else {
+        expect(parseBundle(strFromU8(bytes)).kind).toBe(kind);
+      }
+    }
+  });
+
   it('rejects malformed archives, versions, extra fields and untrusted IDs before merging', async () => {
     const s = production();
     const raw = JSON.parse(exportBundle(s, 'show'));

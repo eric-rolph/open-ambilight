@@ -24,6 +24,7 @@ import {
   exportBundle,
   parseBundle,
   nativeShow,
+  usesRecipePool,
   maxJson,
   type ProductionBundle,
 } from './bundleData';
@@ -111,15 +112,26 @@ export function productionZip(show: Show): Uint8Array<ArrayBuffer> {
   const recovery = parseBundle(root);
   if (recovery.kind !== 'show') throw Error('Expected a whole production.');
   const summary = bundleSummary(recovery);
-  for (const kind of ['rig', 'power', 'cues', 'set', 'effects', 'playbacks', 'library'] as const)
+  const separate: string[] = [];
+  const linked: string[] = [];
+  for (const kind of ['rig', 'power', 'cues', 'set', 'effects', 'playbacks', 'library'] as const) {
+    if (usesRecipePool(kind, recovery)) {
+      linked.push(kind);
+      continue;
+    }
     add('modules/' + kind + '.json', exportBundle(show, kind));
+    separate.push(kind);
+  }
   const notes = [
     'Open Ambilight • Production handoff v1',
     '',
     summary,
     '',
     'Open the entire ZIP or production.json in Studio to restore this production.',
-    'Choose individual JSON files in modules/ for rig, cue stack, palettes, playback bank, scenery, power or preview edits.',
+    'The modules/ folder contains separate JSON files for ' + separate.join(', ') + '.',
+    ...(linked.length ? [
+      'Restore ' + linked.join(' and ') + ' from production.json to keep the shared recipe groups and presets.',
+    ] : []),
     'The palette sheet shows saved values and links. Cue and playback modules include their linked palettes.',
     'The playback sheet lists slots, steps and fixture targets. Recorded takes stay idle until replay is enabled manually in Preview.',
     'Keep this folder intact when sharing. Media and application preferences are not included.',
