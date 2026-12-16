@@ -25,7 +25,7 @@ export function cuePreserves(c: Cue) {
   // Older projects have no edit history. Honor explicit controls without
   // assuming that a generated effect, mask or default fade is a human trim.
   if (Object.keys(c.focus).length && !fieldSource(c,'focus') && !c.program?.released?.includes('focus')) keys.add('focus');
-  for (const k of ['marks','trigger','balance','videoCall','pixels','pixelTracks'] as const)
+  for (const k of ['marks','trigger','balance','videoCall','pixels','pixelTracks','recipes','callNumber'] as const)
     if (c[k] !== undefined && !fieldSource(c,k) && !c.program?.released?.includes(k)) keys.add(k);
   if (c.arc?.locked) keys.add('layers');
   return keys;
@@ -106,7 +106,7 @@ export function rebuildLayers(cue: Cue, generated: Layer[], author: Author): Lay
 class LayerLimit extends Error {}
 export function protectedDesign(c: Cue) {
   if (!c.program && !c.arc?.locked && !Object.keys(c.focus).length && !c.marks && !c.trigger &&
-      !c.balance && !c.videoCall && !c.pixels && !c.pixelTracks &&
+      !c.balance && !c.videoCall && !c.pixels && !c.pixelTracks && !c.recipes && !c.callNumber &&
       !c.layers.some(l => l.program || l.links || l.focusPath || l.liveOverlay || l.keepColor)) return false;
   return !!c.arc?.locked || !!cuePreserves(c).size || c.layers.some(l => layerPreserves(l).size > 0);
 }

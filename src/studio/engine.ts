@@ -1,4 +1,5 @@
 import type { AudioAnalysisFrame, RGB, StageGroupRole } from '../types';
+import { RecipeRuntime, type Look } from './recipeDesk';
 import { SpeedMasters } from './speedMasters';
 import { nativeLanes } from './nativeFrame';
 import { ModularConcertEngine } from '../engine/concertRig';
@@ -24,7 +25,7 @@ import { resolveChoreography, sampleChoreography } from './choreography';
 import { arcColors, arcLevel } from './arcLook';
 import { arcLayerColors } from './arcColor';
 import { hasMatrix, paintPixels, pixelBrush, pixelInput, pixelKind, pixelLooks, pixelMaps, type PixelBrush, type PixelMap, type PixelTarget } from './pixelLook';
-import { compilePartClocks, fixtureTiming, transitionPixels, type Transition } from './transition';
+import { compilePartClocks, cueDuration, fixtureTiming, transitionPixels, type Transition } from './transition';
 import type { Recall } from './cueStack';
 import { MarkRuntime } from './markRuntime';
 import { focusPathFrame } from './focusPath';
@@ -47,7 +48,8 @@ type PixelMaps = Maps & { local: Uint16Array };
 type Projection = PixelMaps & { runs?: ReturnType<typeof repeatedSamples> };
 type Clock = Pick<Playback, 'cue' | 'previous' | 'time' | 'cueAge'> & { previousAge?: number };
 type CompiledLook = { rows: RenderLayer[]; balance?: CueBalance; aperture?: Float32Array;
-  tracking?: ReadonlyMap<string, TrackedLook>;
+  tracking?: ReadonlyMap<string, Look>;
+  times?:import('./transition').RecipeTime[];
   pixels?: Map<PixelTarget, { brush: PixelBrush; maps: Map<string, PixelMap> }> };
 type CompiledExecutor = {
   frame: ExecutorFrame;
@@ -346,6 +348,7 @@ function arcPose(
         const [key, value] = trackedAxis(f, axis, track[axis]);
         aim[key] = value;
       }
+    for (const key of ['iris','frost','focusDistance'] as const) if(track[key]!==undefined)aim[key]=track[key];
     if (track.gobo !== undefined) {
       aim.gobo = track.gobo;
       aim.rotation = 0;
@@ -569,6 +572,7 @@ class RecallMix {
 // from small lookup tables, reusing one RGB buffer per fixture.
 export class ShowEngine {
   readonly speedMasters = new SpeedMasters();
+  private recipes = new RecipeRuntime();
   readonly frame: Frame = { rgb: new Map(), aim: new Map() };
   private spatial = new Map<string, { geometry: string; maps: Projection }>();
   private tables = new Map<Layer, Tables>();
@@ -601,6 +605,7 @@ export class ShowEngine {
   }
 
   invalidateMarks() {
+    this.recipes.clear();
     // In-place mask edits affect both the darkness check and the sampled look.
     this.masks = new WeakMap();
     this.marks = undefined;
@@ -614,6 +619,7 @@ export class ShowEngine {
 
   prepare(fixtures: Fixture[], projections?: ReadonlyMap<string, { x: number; y: number }[]>) {
     this.speedMasters.clear();
+    this.recipes.clear();
     this.bindPixels(fixtures);
     this.projections = projections;
     this.recalls = new RecallMix();
@@ -727,7 +733,7 @@ export class ShowEngine {
       rows, pixels,
       balance: arcBalance(show, cue, age, bpm, executor),
       aperture: arc && aperture(arc.width),
-      tracking: executor ? undefined : trackingAt(show.cues, cue),
+      ...this.recipes.sample(show,cue,age,bpm,this.speedMasters,executor ? undefined : trackingAt(show.cues, cue)),
     };
   }
 
@@ -786,14 +792,15 @@ export class ShowEngine {
         continue;
       const level = clamp(frame.level);
       const mix = frame.previous ? clamp(frame.mix) : 1;
-      const transition = mix < 1 ? frame.cue.transition : undefined;
+      const transition = mix < 1 ? (frame.cue.transition ?? (frame.cue.recipes ? linearFade : undefined)) : undefined;
+      const layers:CompiledLook=mix > 0 || transition ? this.compile(frame, p.audio, bpm, p.show, false, true) : { rows: [] };
       if (transition && this.stepImage.bytes.length < this.temp.length)
         this.stepImage.bytes = new Float64Array(this.temp.length);
       buses.push({
         frame,
         transition,
-        parts: transition && compilePartClocks(transition, mix, frame.cue.fade),
-        layers: mix > 0 || transition ? this.compile(frame, p.audio, bpm, p.show, false, true) : { rows: [] },
+        parts: transition && compilePartClocks(transition, mix, frame.cue.fade,layers.times,cueDuration(frame.cue)),
+        layers,
         prev: frame.previous && mix < 1 ? this.compile(frame, p.audio, bpm, p.show, true, true) : undefined,
         // A timed step needs both full images, even for snap keys on GO.
         incoming: transition ? level : level * mix,
@@ -834,8 +841,8 @@ export class ShowEngine {
     this.frame.matrixImage = this.recalls.matrix(
       this.routedMatrix || trackedMatrix || hasMatrix(cue) || !!(fading && hasMatrix(previous)),
     );
-    const transition = fading ? (cue.transition ?? (recall ? linearFade : undefined)) : undefined;
-    const parts = transition && compilePartClocks(transition, mix, cue.fade);
+    const transition = fading ? (cue.transition ?? (recall || layers.times?.length ? linearFade : undefined)) : undefined;
+    const parts = transition && compilePartClocks(transition, mix, cue.fade,layers.times,cueDuration(cue));
     // A prepositioned path holds the incoming yoke at its arrival phase
     // until the base fade ends. Light, gobo and zoom keep their own clocks.
     const landAt = transition?.landPosition
@@ -858,6 +865,7 @@ export class ShowEngine {
       this.frame.matrixImage = true;
     if (buses?.some(({frame}) => hasMatrix(frame.cue) || (frame.mix < 1 && hasMatrix(frame.previous))))
       this.frame.matrixImage = true;
+    if(buses?.some(b=>(b.layers.tracking||b.prev?.tracking)&&show.fixtures.some(f=>f.kind==='matrix'&&(b.layers.tracking?.has(f.id)||b.prev?.tracking?.has(f.id)))))this.frame.matrixImage=true;
     const marks = this.markFrame(p, bpm, skipped && recall?.origin);
     // A recorded live look is now part of the cue. Only transient overlays
     // take precedence over the mark on their respective fixture masks.

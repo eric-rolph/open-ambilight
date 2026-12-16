@@ -11,6 +11,8 @@ import { validateFocusPath, type FocusPath } from './focusPath';
 import { validateChoreography, type Choreography } from './choreography';
 import { validateTransition, type Transition } from './transition';
 import { validateMarks, type Mark } from './marks';
+import { validateCallNumbers } from './callNumbers';
+import { validateDesk, type Desk, type Recipe } from './recipeDesk';
 import { validateTracking, type TrackingRow } from './tracking';
 import { validateAssertion, type Assertion } from './playbackRules';
 import { validateProjection, type ProjectionDesign } from './projection';
@@ -250,6 +252,8 @@ export function validateVideoCall(v: VideoCall) {
     throw Error('Check the video deck, column and cue label.');
 }
 export interface Cue {
+  callNumber?: number;
+  recipes?: Recipe[];
   program?: Program;
   /** Reclaim carried values when this independent playback step runs. */
   assert?: Assertion;
@@ -279,6 +283,7 @@ export interface Cue {
   focus: Record<string, { pan: number; tilt: number }>;
 }
 export interface Show {
+  desk?: Desk;
   projection?: ProjectionDesign;
   audienceRecords?: AudienceRecords;
   equipmentPreview?: boolean;
@@ -487,11 +492,13 @@ export function validateShow(s: Show): Show {
   if (s.referencePassages !== undefined) validatePassages(s.referencePassages);
   if (s.executors !== undefined || s.take !== undefined) validateExecutors(s);
   validateLibrary(s);
+  validateDesk(s);
   return s;
 }
 
 export function validateCueStack(s: { fixtures: { id: string }[]; cues: Cue[]; duration: number }, playback = false) {
   const fixtureIds = new Set(s.fixtures.map((f) => f.id));
+  validateCallNumbers(s.cues);
   // Cue bundles carry fixture references only. Resolve capabilities against
   // the real patch after the bundle's references have been mapped.
   const patch = new Map(s.fixtures

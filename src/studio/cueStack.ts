@@ -59,11 +59,11 @@ export class CueStack {
   constructor(cues: readonly Cue[], current = 0) {
     if (!Number.isInteger(current) || !cues[current])
       throw Error('Choose a starting cue for the live stack.');
-    this.steps = cues.map(({ fade, trigger, transition }) => {
+    this.steps = cues.map(({ fade, trigger, transition, recipes }) => {
       if (!numberIn(fade, 0, 120)) throw Error('Use a cue fade of 0–120 seconds.');
       if (trigger !== undefined) validateTrigger(trigger);
       if (transition !== undefined) validateTransition(transition);
-      return { fade: cueDuration({ fade, transition }), trigger: trigger && { ...trigger } };
+      return { fade: cueDuration({ fade, transition, recipes }), trigger: trigger && { ...trigger } };
     });
     this.index = this.standby = current;
   }

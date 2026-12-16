@@ -34,10 +34,15 @@ export type Transition = Partial<Record<Lane, Window>> & {
   landPosition?: boolean;
 };
 
-export function cueDuration(cue: { fade: number; transition?: Transition }): number {
+export function cueDuration(cue: { fade: number; transition?: Transition; recipes?: import('./recipeDesk').Recipe[] }): number {
   let duration = cue.fade;
   if (cue.transition?.parts)
     for (const part of cue.transition.parts) duration = Math.max(duration, part.delay + part.duration);
+  for (const r of cue.recipes ?? []) if (r.timed) {
+    // Reserve the authored window even if a smaller replacement group uses
+    // only the first rank. Changing the patch must not retime the next GO.
+    for (const i of [0,1]) duration = Math.max(duration, r.spread.delay[i]+r.spread.fade[i]);
+  }
   return duration;
 }
 
@@ -257,18 +262,19 @@ function staggered(at: number, amount: number, rank: number) {
 
 type PartClock = { at: number; window: Window; tolerance: number };
 type LaneClocks = Partial<Record<DetailLane, PartClock>>;
-type PartClocks = { base: number; rows: Map<string, LaneClocks> };
+export type RecipeTime = {id:string; cell?:number; lanes:DetailLane[]; delay:number; duration:number};
+type PartClocks = { base: number; rows: Map<string, LaneClocks>; cells?:Map<string,Map<number,LaneClocks>> };
 
 /** Build once per look per frame. The editor can change lists and timing in
  * place, so never reuse assignments from another frame or playback step. */
-export function compilePartClocks(plan: Transition, mix: number, fade: number): PartClocks | undefined {
-  if (!plan.parts) return;
-  const elapsed = mix * cueDuration({ fade, transition: plan });
+export function compilePartClocks(plan: Transition, mix: number, fade: number, times?:RecipeTime[], duration?:number): PartClocks | undefined {
+  if (!plan.parts && !times?.length) return;
+  const elapsed = mix * (duration ?? cueDuration({ fade, transition: plan }));
   const rows = new Map<string, LaneClocks>();
   // Subtracting cue times near the end of a long timeline loses a few ps.
   // Keep pre-delay negative to hold even an individual snap at 0%.
   const epsilon = 1e-10;
-  for (const p of plan.parts) {
+  for (const p of plan.parts ?? []) {
     const age = elapsed - p.delay;
     const clock = {
       at: age < -epsilon ? -1 : age >= p.duration - epsilon ? 1 : Math.max(0, age / p.duration),
@@ -282,7 +288,24 @@ export function compilePartClocks(plan: Transition, mix: number, fade: number): 
       for (const lane of p.lanes) row[lane] = clock;
     }
   }
-  return { base: elapsed >= fade - epsilon ? 1 : unit(elapsed / fade), rows };
+  let cells:PartClocks['cells'];
+  for(const p of times??[]){
+    const age=elapsed-p.delay;
+    const clock:PartClock={at:age < -epsilon ? -1 : age>=p.duration-epsilon?1:Math.max(0,age/p.duration),window:{start:0,end:1,ease:'linear'},tolerance:epsilon};
+    let row;
+    if(p.cell){
+      cells??=new Map();
+      let members=cells.get(p.id);
+      if(!members)cells.set(p.id,members=new Map());
+      row=members.get(p.cell);
+      if(!row)members.set(p.cell,row={});
+    } else {
+      row=rows.get(p.id);
+      if(!row)rows.set(p.id,row={});
+    }
+    for(const lane of p.lanes) row[lane]=clock;
+  }
+  return { base: elapsed >= fade - epsilon ? 1 : unit(elapsed / fade), rows, cells };
 }
 
 function partProgress(clock: PartClock, window?: Window) {
@@ -344,6 +367,7 @@ export function fixtureTiming(
   };
   return {
     plan,
+    cells: parts?.cells?.get(f.id),
     mix,
     individual,
     row,
@@ -398,14 +422,17 @@ export function transitionPixels(
   const colorEdge = spatialColor && row?.color ? row.color.tolerance / (1 - stagger) : undefined;
   if (!current || !previous) {
     const image = (current ?? previous)!;
-    let weight = current ? up : 1 - down;
     const travel = current ? spatialUp : spatialDown;
     for (let i = 0, j = 0; i < count; i++, j += 3) {
+      let weight = current ? up : 1 - down;
       if (travel) {
         const u = i / (count - 1);
         const at = staggered(current ? upAt : downAt, stagger, waveRank(order, u, u));
         weight = current ? progress(upWindow, at, upEdge) : 1 - progress(downWindow, at, downEdge);
       }
+      const cell = timing.cells?.get(i+1);
+      const clock = current ? cell?.up : cell?.down;
+      if(clock)weight=current?partProgress(clock):1-partProgress(clock);
       const k = image.indices ? image.indices[i] : j;
       for (let c = 0; c < 3; c++) {
         const base = typeof neutral === 'number' ? neutral : neutral[j + c];
@@ -421,6 +448,7 @@ export function transitionPixels(
     sameWindow(individual.color, individual.up) &&
     sameWindow(individual.color, individual.down);
   const split = !!(
+    timing.cells ||
     plan.up ||
     plan.down ||
     plan.color ||
@@ -435,7 +463,8 @@ export function transitionPixels(
   for (let i = 0, j = 0; i < count; i++, j += 3) {
     const u = spatial ? i / (count - 1) : 0;
     const rank = spatial ? waveRank(order, u, u) : 0;
-    const color = spatialColor ? progress(colorWindow, staggered(colorAt, stagger, rank), colorEdge) : hue;
+    const cell = timing.cells?.get(i+1);
+    const color = cell?.color ? partProgress(cell.color) : spatialColor ? progress(colorWindow, staggered(colorAt, stagger, rank), colorEdge) : hue;
     const a = previous.indices ? previous.indices[i] : j;
     const b = current.indices ? current.indices[i] : j;
     if (!split) {
@@ -448,7 +477,8 @@ export function transitionPixels(
     const oldPeak = Math.max(from[a], from[a + 1], from[a + 2]);
     const newPeak = Math.max(to[b], to[b + 1], to[b + 2]);
     const rising = newPeak > oldPeak;
-    const level = rising
+    const clock=rising?cell?.up:cell?.down;
+    const level = clock?partProgress(clock):rising
       ? spatialUp
         ? progress(upWindow, staggered(upAt, stagger, rank), upEdge)
         : up

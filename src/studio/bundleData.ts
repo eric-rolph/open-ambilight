@@ -43,6 +43,7 @@ export type ProductionBundle = Base &
         beatOffset?: number;
         beatSha256?: string;
         timecode?: Show['timecode'];
+        desk?: Show['desk'];
         projection?: Show['projection'];
         equipmentPreview?: boolean;
         outputAimPreview?: boolean;
@@ -148,6 +149,7 @@ function compose(show: Show, kind: BundleKind, range?: CueRange): ProductionBund
         beatOffset: show.beatOffset,
         beatSha256: show.beatSha256,
         ...(show.timecode ? { timecode: structuredClone(show.timecode) } : {}),
+        ...(show.desk ? {desk:show.desk}:{}),
         projection: show.projection,
         equipmentPreview: show.equipmentPreview,
         outputAimPreview: show.outputAimPreview,
@@ -337,7 +339,7 @@ function checkCueFields(cues: Cue[], known: Set<string>) {
   for (const c of cues) {
     fields(
       c,
-      'id name time fade notes layers focus trigger transition marks tracking assert balance phraseFamily arc live pixels pixelTracks videoCall program',
+      'id name time fade notes layers focus trigger transition marks tracking assert balance phraseFamily arc live pixels pixelTracks videoCall program callNumber recipes',
     );
     list(c.layers, 24);
     if (!c.focus || typeof c.focus !== 'object' || Array.isArray(c.focus))
@@ -413,7 +415,7 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
         common +
           rigFields +
           (b.kind === 'show'
-            ? ' cues duration bpm beatOffset beatSha256 timecode referencePassages lyrics master levels effects executors take library projection equipmentPreview outputAimPreview'
+            ? ' cues duration bpm beatOffset beatSha256 timecode desk referencePassages lyrics master levels effects executors take library projection equipmentPreview outputAimPreview'
             : ''),
       );
       const fixtures = unpackRig(b),
@@ -466,6 +468,7 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
       )
         throw Error('Invalid cue range timing.');
       checkCueFields(b.cues, checkRefs(b.refs));
+      if(b.cues.some(c=>c.recipes)) throw Error('Use a complete show bundle to carry recipe groups and presets.');
       validateCueStack({ fixtures: b.refs, duration: b.duration, cues: b.cues });
       checkAttached(b.library, b.refs, b.cues);
       break;
@@ -475,6 +478,7 @@ export function validateBundle(b: ProductionBundle): Fixture[] {
         throw Error('Invalid playback timeline.');
       if (b.executors === undefined) throw Error('Missing playback list.');
       checkPlaybackFields(b, checkRefs(b.refs));
+      if(b.executors.some(x=>x.steps.some(c=>c.recipes))) throw Error('Use a complete show bundle to carry recipe groups and presets.');
       validateExecutors({
         fixtures: b.refs,
         duration: b.duration,
@@ -511,6 +515,7 @@ export function nativeShow(b: Extract<ProductionBundle, { kind: 'show' }>, fixtu
     duration,
     bpm,
     ...(b.beatOffset === undefined ? {} : { beatOffset: b.beatOffset }),
+    ...(b.desk ? {desk:structuredClone(b.desk)}:{}),
     ...(b.timecode === undefined ? {} : { timecode: structuredClone(b.timecode) }),
     ...(b.projection === undefined ? {} : { projection: structuredClone(b.projection) }),
     ...(b.equipmentPreview === undefined ? {} : { equipmentPreview: b.equipmentPreview }),

@@ -1,4 +1,5 @@
 import { isNightfallRig } from './nightfallRig';
+import { callLabel } from './callNumbers';
 import { markable } from './marks';
 import { feedName, physicalBank } from './pixelLook';
 import { sourceFeeds } from './tourPixels';
@@ -292,7 +293,7 @@ export function cueSheet(s: Show, index: number) {
         (
           c,
           i,
-        ) => `<tr data-cue="${i}" class="${index === i ? 'selected' : ''}"><td>${btn('cue:' + i, 'Play', pad(i + 1), 'Recall ' + c.name)}</td>
+        ) => `<tr data-cue="${i}" class="${index === i ? 'selected' : ''}"><td>${btn('cue:' + i, 'Play', callLabel(c,i), 'Recall ' + c.name)}</td>
       <td>${input('cue.' + i + '.name', c.name, 'Cue name')}</td>
       <td>${i ? input('cue.' + i + '.time', c.time, 'Start time', 0, s.duration, 0.001) : '0.00'}</td>
       <td><div class="tm-cue-field">${input('cue.' + i + '.fade', c.fade, 'Fade', 0, 120, 0.001)}${btn('timing:' + i, 'Rows3', '', c.transition ? 'Edit split timing · I' : 'Cue timing · I', c.transition ? 'tm-split' : '')}</div></td>
@@ -336,7 +337,7 @@ export function live(
   const pads = s.cues
     .map(
       (c, i) =>
-        `<button class="pad ${index === i ? 'selected' : ''}" data-cue="${i}" data-act="go:${i}" style="--ink:${cueColor(c)}"><small>${pad(i + 1)} · ${clock(c.time)}</small>${esc(c.name)}</button>`,
+        `<button class="pad ${index === i ? 'selected' : ''}" data-cue="${i}" data-act="go:${i}" style="--ink:${cueColor(c)}"><small>${callLabel(c,i)} · ${clock(c.time)}</small>${esc(c.name)}</button>`,
     )
     .join('');
   const faders = roles

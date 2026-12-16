@@ -1,4 +1,5 @@
 import { clearBodies } from './bodyLibrary';
+import { callIndex, callLabel, reconcileCalls } from './callNumbers';
 import { serializeTourShow } from './tourShow';
 import { checkMeasuredMode, motorTargets, rateKeys, setMotorRates, type MotorRates } from './fixtureRates';
 import { openReferenceStudio } from './referencePanel';
@@ -953,7 +954,7 @@ function inspectors() {
 }
 function liveText() {
   if (mode === 'live') {
-    byId('liveCue').textContent = pad(current + 1) + '  ' + cue().name;
+    byId('liveCue').textContent = callLabel(cue(), current) + '  ' + cue().name;
     byId('liveNotes').textContent =
       [run?.item.notes, cue().notes].filter(Boolean).join('\n') || 'No operator notes.';
   }
@@ -1066,7 +1067,7 @@ function switchMode(next: typeof mode) {
 function updateCurrent(index: number) {
   current = clamp(index, 0, s.cues.length - 1);
   const label = byId('cue-now');
-  if (label) label.textContent = pad(current + 1) + ' · ' + cue().name;
+  if (label) label.textContent = callLabel(cue(), current) + ' · ' + cue().name;
   layerIndex = clamp(layerIndex, 0, cue().layers.length - 1);
   if (mode === 'design') inspectors();
   document
@@ -1168,7 +1169,7 @@ async function callStack(a: string, i?: number) {
   let at = performance.now();
   if (a === 'stackLocate') {
     const input = byId<HTMLInputElement>('cs-jump');
-    if (!x.load(input.valueAsNumber - 1)) throw Error('Enter a cue number from 1 to ' + s.cues.length + '.');
+    if (!x.load(callIndex(s.cues, input.valueAsNumber))) throw Error('Reload the cue stack.');
     input.value = '';
     input.blur();
   } else if (a === 'stackRecord' || a === 'stackReview') {
@@ -1324,16 +1325,17 @@ function addCue() {
   next.id = uid();
   next.name = 'Cue ' + pad(s.cues.length + 1);
   next.time = t;
-  s.cues.push(next);
-  s.cues.sort((a, b) => a.time - b.time);
-  current = s.cues.indexOf(next);
+  delete next.callNumber;
+  s.cues = reconcileCalls(s.cues, [...s.cues, next].sort((a, b) => a.time - b.time));
+  current = s.cues.findIndex(c => c.id === next.id);
   previous = undefined;
   commit();
   toast('Look captured at ' + clock(t, true));
 }
 function removeCue(i: number) {
   if (s.cues.length < 2) return;
-  const [removed] = s.cues.splice(i, 1);
+  const removed = s.cues[i];
+  s.cues = reconcileCalls(s.cues, s.cues.filter((_, j) => j !== i));
   s.cues[0].time = 0;
   current = cueAt(s.cues, trackTime());
   previous = undefined;
@@ -1894,7 +1896,7 @@ function update(el: HTMLInputElement, final: boolean) {
     case 'cue': {
       const currentId = cue().id;
       Object.assign(s.cues[+k], { [col]: value });
-      if (col === 'time') s.cues.sort((a, b) => a.time - b.time);
+      if (col === 'time') s.cues = reconcileCalls(s.cues, s.cues.slice().sort((a, b) => a.time - b.time));
       current = s.cues.findIndex((c) => c.id === currentId);
       break;
     }
@@ -4948,7 +4950,7 @@ function tick(now: number) {
       !director &&
       !follow &&
       calledCue === cue().id &&
-      (engine.marking || cue().layers.some((l) => l.choreography || l.focusPath?.active))) ||
+      (engine.marking || cue().recipes?.length || cue().layers.some((l) => l.choreography || l.focusPath?.active))) ||
     audio.playing ||
     chase ||
     executors?.length ||
