@@ -4,7 +4,21 @@
 
 ## Next rehearsal
 
-Return a nested truss move with added, deleted and unpaired units and one changed mode in the incoming drawing itself. Require explicit pairing where identity is ambiguous. Verify inherited transforms, lost capabilities and protected focus, emitter and wall edits before the same reversible approval. Repeat on a small rig. Include a concurrently edited show, interrupted preparation and mismatched source files. Continue qualifying the device, model and native application cases below.
+Exercise additions and removals as explicit patch operations with group, selection, recipe, fade and live ownership impact. Require a replacement or an approved resolution for each dependent instruction. Save, reopen and reimport the revised rig, including a nested scenic parent that changes without moving its lights. Give the operator a way to recover a draft after an interruption and carry reviewed identities into the next delivery. Repeat with a real Spotlight round trip and a constrained model request on the revised rig. Continue the outstanding device, native application and artistic evaluations.
+
+## Cycle 3 · Partial CAD returns and shared plot focus
+
+[Match a returned drawing](mvr-comparison.md#match-a-partial-fixture-return) now separates matching, mode approval, fixture fields and cue intent. The original must pass the complete rig check. Partial incoming rows never count as a verified original. Existing Studio groups and IDs remain authoritative. The downloadable match report records exceptions for handoff.
+
+| Rehearsal | Evidence | Remaining boundary |
+| --- | --- | --- |
+| [Manual pairing and a truss move](../scripts/smoke_cad_pairing.py) | 398 ID matches, one explicit pairing, one missing local head retained and one spare set aside. Two nested rotations produced +250 mm world X. A wrong baseline blocked approval. Re-pairing cleared a prepared substitution. Protected focus, gobo, level, cell 20, fade, wall and video call survived a 32-cue rescore, one undo and redo. | This applies world-space fixture poses. Studio retains its own scenery. Adding or deleting actual patch rows, rebuilding parents and carrying new aliases between revisions remain open. |
+| Small rig | Regenerated ID on a single 120-pixel strip. The operator had to pair it, even though there was just one candidate. Only X changed by 50 mm. Cell 120 and undo survived. | Repeat with real site measurements and device identity. |
+| [Factory mode evidence](../src/studio/__tests__/mvrCadLinks.test.ts) | The browser accepted an explicit incoming Rivale 65 → 42 choice, muted it and translated the protected detent. Expanding a unit at 102.449 to 65 channels crossed channel 512 and was blocked. Exclusion retained the local mode. Choosing 1.1 and preparing both changes together passed. | Tested against embedded Studio profiles. Commercial modes, optics, multiple breaks and real output require independent checks. |
+| [Shared target](../scripts/smoke_cad_focus.py) | Two fixtures referenced the same mark. Original, Studio and nested CAD Y were 600, 650 and 825 mm. Conflicts surfaced on both rows. Inconsistent partial approval was blocked. Fresh export carried one shared point and protected cue aims survived undo. | Plot targets describe the drawing. Aim programming, moving performer tracking and site calibration are separate. |
+| [Delivery history](../scripts/smoke_mvr_reconcile.py) | Two successive returns rejected older originals with the same patch and accepted the delivered lighting revision. | A retained marker is evidence for lighting fields only. Stripped metadata and independently regenerated exports have unconfirmed history. |
+
+The production build and 4,215 automated tests in 395 files passed. These browser rehearsals used isolated, muted Chrome and synthetic drawing edits. The rescore was deterministic. No model, native vendor editor, live gateway or physical fixture was used in this cycle. Physical laser and pyrotechnic emission remains disabled.
 
 ## Cycle 2 · One operator decision for drawing, mode and score
 
