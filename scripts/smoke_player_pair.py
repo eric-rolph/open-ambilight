@@ -24,6 +24,27 @@ from smoke_standby import Capture, PLAN
 
 SECOND = "127.0.0.3"
 
+# Warm the primary and the simulated gateway on real synchronized packets
+# before the second pair of renderers starts chasing. Count this entire
+# window in sync-gap measurements, including the very first interval.
+PRIMARY_PREROLL = 20
+PAIR_PREROLL = 10
+
+
+def health_sample(api, role, samples):
+    state = api()
+    keys = ("frames", "missed", "p95", "sent", "skipped", "renderers", "state", "outputActive", "fault")
+    row = {key: state.get(key) for key in keys}
+    external = state.get("external") or {}
+    row.update(locked=external.get("locked"), labelAgeMs=external.get("ageMs"))
+    samples[role] = row
+    if state.get("fault") or state["renderers"] != 2:
+        # Retain renderer drop notices even when a subsequent bridge shutdown
+        # becomes the top-level fault. No auth headers or local file paths.
+        row["rendererEvents"] = [s for s in state.get("log", []) if "Renderer " in s]
+        raise AssertionError(f"Player fault before handover ({role}): {row}")
+    return state
+
 
 class SplitClock:
     def __init__(self, sender):
@@ -176,7 +197,10 @@ def secure_request(folder, port, path, body, headers, role):
             return reply.status, reply.read()
 
 
-def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=None, packaged=False, *, clock_stats=None):
+def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=None, packaged=False, *,
+        clock_stats=None, readiness=None):
+    if readiness is None:
+        readiness = {}
     entry = ROOT / "scripts/player.mjs"
     package_hash = None
     if packaged:
@@ -246,20 +270,43 @@ def run(folder, failure, touring=False, tls=False, browser=None, takeover_ms=Non
                     page.get_by_text("Armed · primary", exact=True).wait_for()
                     assert page.locator("#handover").is_disabled()
                 with isolated_clock(clock_stats if clock_stats is not None else {}) as mute:
-                    wait_for(lambda: primary()["external"]["locked"] and backup()["external"]["locked"], "lock")
-                    assert desk._token is None and not desk.frames
                     def healthy(api):
-                        state = api()
-                        if state.get("fault"):
-                            raise AssertionError("Player fault before handover: " + state["fault"])
-                        return state
+                        role = "primary" if api is primary else "backup" if api is backup else "returning"
+                        return health_sample(api, role, latest)
 
+                    latest = {}
+                    readiness.update(stage="clock lock", latest=latest)
+                    wait_for(lambda: healthy(primary)["external"]["locked"] and
+                             healthy(backup)["external"]["locked"], "lock")
+                    assert desk._token is None and not desk.frames
+
+                    readiness["stage"] = "primary GO"
                     primary("go")
                     wait_for(lambda: healthy(primary)["outputActive"], "primary output")
                     assert "synchronized standby" in primary("handover", expected=400)["error"]
+                    # A simultaneous cold start of all five render paths can
+                    # starve a worker on a shared runner. Keep testing actual
+                    # output, with no clock pauses, retries or deadline changes.
+                    readiness["stage"] = "primary pre-roll"
+                    wait_for(lambda: healthy(primary)["outputActive"] and desk.pulses >= PRIMARY_PREROLL,
+                             "synchronized primary pre-roll")
+                    readiness["primaryPulses"] = desk.pulses
+                    assert not healthy(backup)["outputActive"] and not desk.terminated
+                    readiness["stage"] = "backup GO"
                     backup("go")
                     wait_for(lambda: healthy(backup)["pair"].get("eligible"), "synchronized standby")
-                    assert not backup()["outputActive"]
+                    readiness["stage"] = "paired pre-roll"
+                    qualified = desk.pulses
+
+                    def paired():
+                        owner, standby = healthy(primary), healthy(backup)
+                        assert owner["outputActive"] and not standby["outputActive"] and not desk.terminated
+                        return desk.pulses >= qualified + PAIR_PREROLL
+
+                    wait_for(paired, "synchronized paired pre-roll")
+                    assert healthy(backup)["pair"]["eligible"] and latest["backup"]["locked"]
+                    readiness.update(stage="qualified", pairedPulses=desk.pulses - qualified,
+                                     atQualification=latest.copy())
                     token, before = desk._token, desk.pulses
                     headers = {"Authorization": "Bearer " + json.loads(
                         (tickets / "primary.json").read_text(encoding="utf-8"))["ticket"]}
@@ -476,14 +523,16 @@ if __name__ == "__main__":
         for failure in options.scenario or cases:
             evidence["pending"] = failure
             source = evidence["pendingClock"] = {}
+            readiness = evidence["pendingReadiness"] = {}
             with TemporaryDirectory() as root:
                 if failure in ("handover", "replace", "failback") and options.browser:
                     from playwright.sync_api import sync_playwright
                     with sync_playwright() as pw, pw.chromium.launch(channel="chrome") as browser:
-                        result = run(Path(root), failure, options.touring, options.tls, browser, options.takeover_ms, options.packaged, clock_stats=source)
+                        result = run(Path(root), failure, options.touring, options.tls, browser, options.takeover_ms, options.packaged, clock_stats=source, readiness=readiness)
                 else:
-                    result = run(Path(root), failure, options.touring, options.tls, takeover_ms=options.takeover_ms, packaged=options.packaged, clock_stats=source)
+                    result = run(Path(root), failure, options.touring, options.tls, takeover_ms=options.takeover_ms, packaged=options.packaged, clock_stats=source, readiness=readiness)
                 result["clockSource"] = evidence.pop("pendingClock")
+                result["readiness"] = evidence.pop("pendingReadiness")
                 evidence["scenarios"].append(result)
                 if options.max_sync_gap_ms and result["maxSyncGapMs"] > options.max_sync_gap_ms:
                     result["passed"] = False
