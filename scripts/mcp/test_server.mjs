@@ -40,7 +40,7 @@ test('real stdio client rehearses Nightfall, compares channel results and reopen
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(x => x.name).sort(), [
     'command_guide', 'compare_output', 'discard_draft', 'export_review', 'inspect_cue', 'inspect_fixtures',
-    'inspect_optics', 'inspect_production', 'inspect_show', 'propose_edit', 'review_changes',
+    'inspect_optics', 'inspect_production', 'inspect_show', 'propose_edit', 'propose_optics', 'review_changes',
   ]);
   const guide = await client.readResource({ uri: 'ambilight://studio/commands' });
   assert.match(guide.contents[0].text, /rescore STYLE/);
@@ -233,6 +233,43 @@ test('wheel rehearsal separates preview patterns from encoded slots and follows 
   assert.deepEqual(await inspect({ id: removal.id, fixtureSide: 'after' }), moved);
   await call('discard_draft', { id: removal.id });
   await call('inspect_optics', { ...target, against: removal.id }, /discarded/);
+});
+
+test('structured optics proposals validate the whole interval before returning a reviewable draft', async t => {
+  const { call } = await connect(t);
+  const { revision } = await call('inspect_show');
+  const spin = { key: 'indexedGobo', slot: '3', direction: 'forward', amount: 35 };
+  const texture = { key: 'fixedGobo', slot: '9' };
+  const args = { revision, name: 'Orbit', cue: 7, fixture: 1, through: 4, wheels: [spin, texture] };
+  const guide = (await call('command_guide', { topic: 'wheels' })).reference;
+  const example = JSON.parse(guide.match(/\x60{3}json\n([\s\S]+?)\n\x60{3}/)[1]);
+  const a = await call('propose_optics', { ...example, revision });
+  assert.deepEqual(a.draft.lines, ['cue 7 fixture 1-4 fixedgobo 9 only', 'cue 7 fixture 1-4 indexedgobo 3@forward35 only']);
+  assert.deepEqual(a.samples.map(s => [s.cue, s.changedFixtures, s.changedBytes, s.reviewCount]), [[7,4,16,0],[8,0,0,0]]);
+  assert.equal(a.firstEndCue, 7);
+  assert.equal(a.lastEndCue, 7);
+  assert.equal((await call('inspect_optics', { fixture: 4, id: a.draft.id, time: 31 })).after.projectedMasks.length, 2);
+  const b = await call('propose_optics', { ...args, parent: a.draft.id, name: 'Reply', cue: 8, wheels: [spin], scope: 'track' });
+  assert.equal(b.draft.lines.length, 3);
+  assert.equal(b.firstEndCue, 32);
+  assert.equal(b.samples[1].changedBytes, 12);
+  const c = await call('propose_optics', { ...args, name: 'Ending', cue: 32, wheels: [texture] });
+  assert.equal(c.samples.length, 1);
+  const lock = await call('propose_edit', { revision, name: 'Hold', lines: ['cue 8 arc lock'] });
+  for (const [opts, pattern] of [
+    [{ fixture: 96, through: 97 }, /same verified mode/i],
+    [{ through: 257 }, /tracking scope/i],
+    [{ wheels: [spin, spin] }, /once/i],
+    [{ wheels: [{ ...spin, slot: '0' }] }, /motion/i],
+    [{ wheels: [{ ...texture, amount: 30 }] }, /at rest/i],
+    [{ wheels: [{ ...texture, direction: 'reverse', amount: 12 }] }, /motion/i],
+    [{ wheels: [{ ...spin, slot: 'macro1' }] }, /invalid/i],
+    [{ wheels: [{ ...spin, slot: '3@forward30' }] }, /invalid/i],
+    [{ cue: 8, parent: lock.id }, /locked/i],
+    [{ scope: 'track', parent: lock.id }, /locked/i],
+    [{ revision: '0'.repeat(64) }, /revision/i],
+  ]) await call('propose_optics', { ...args, name: 'Invalid', ...opts }, pattern);
+  assert.equal((await call('inspect_show')).drafts.length, 4);
 });
 
 test('studio source, custom rig, locked fields, stale file rejection and writable boundary', async t => {

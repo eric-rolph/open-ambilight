@@ -11,7 +11,9 @@ const studio = name => jiti('../../src/studio/' + name + '.ts');
 const { agentLabel, agentOverview, agentCue, agentFixtures } = studio('agentInspect');
 const { agentDraft, replayEdit, draftSummary, changePage, musicRows } = studio('agentDraft');
 const { agentImpact } = studio('agentImpact');
-const { compareWheels } = studio('wheelEvidence');
+const { compareWheels, compareWheelRange, wheelMenu } = studio('wheelEvidence');
+const { wheelSteps, verifyWheelSteps } = studio('wheelDirection');
+const { arcEnd } = studio('arcPlan');
 const { cueDuration } = studio('transition');
 const { arcPalettes, neutralArc } = studio('arcLook');
 const { confirmBalance } = studio('balanceTargets');
@@ -98,7 +100,7 @@ function optics(before, after, fixture, fixtureSide, time) {
       const { key, origin, recipe, patched, requested, resolved, readback, bytes, status, reason } = w;
       // Never place a name, raw selector byte or user-supplied ID in a command.
       const position = w.slots.find(s => !s.macro && s.slot !== '0' && s.value !== requested?.split('@')[0]);
-      const example = source.enabled && position && !recipe && !origin?.protectedOnRegeneration && status !== 'unknown'
+      const example = source.enabled && position && !cue.arc?.locked && !recipe && !origin?.protectedOnRegeneration && status !== 'unknown'
         ? 'cue ' + source.cue + ' fixture ' + source.fixture + ' ' + key.toLowerCase() + ' ' +
           position.slot + (w.drive ? '@forward35' : '') + ' only' : undefined;
       return { key, origin, recipe, patched, requested, resolved, readback, bytes, status, reason, example };
@@ -184,6 +186,43 @@ export async function openSession({ show, out, versions }) {
       return catalog(plan?.show ?? base, plan, args);
     },
     propose: args => propose(args),
+    proposeOptics({ revision: expected, name, parent, cue, fixture, through = fixture, scope, wheels }) {
+      checkRevision(expected);
+      available(name);
+      const current = parent ? find(parent).plan.show : base;
+      const start = current.fixtures[fixture - 1], entry = current.cues[cue - 1];
+      if (!start || !entry) throw Error('Choose an existing cue and fixture.');
+      if (new Set(wheels.map(w => w.key)).size !== wheels.length) throw Error('Choose each wheel once.');
+      if (wheels.some(w => w.direction === 'rest' && w.amount)) throw Error('Use zero percent at rest.');
+      const selection = { cue, fixture, last: through, scope };
+      const edits = Object.fromEntries(wheels.map(({ key, ...edit }) => [key, edit]));
+      const batch = wheelSteps(current, selection, wheelMenu(start), edits, true);
+      const ids = current.fixtures.slice(fixture - 1, through).map(f => f.id);
+      // Complete readback before allocating a draft. A rejected request cannot
+      // consume a version slot or leave partially applied wheel positions.
+      const samples = [];
+      const draft = propose({ revision: expected, name, parent, lines: batch.lines }, after => {
+        verifyWheelSteps(current, after, selection, batch);
+        for (const i of [cue - 1, cue]) {
+          if (!current.cues[i]) continue;
+          const time = (current.cues[i].time + arcEnd(current, i)) / 2;
+          const rows = compareWheelRange(current, after, ids, time);
+          const changes = rows.flatMap(r => r.changes.filter(c => Object.hasOwn(edits, c.key)));
+          const review = rows.filter(r => r.after.wheels.some(w =>
+            Object.hasOwn(edits, w.key) && (w.recipe || !['matched', 'held'].includes(w.status))));
+          samples.push({
+            cue: i + 1, time, audio: rows[0].audio,
+            changedBytes: changes.reduce((total, c) => total + c.changedBytes, 0),
+            changedFixtures: rows.filter(r => r.changes.some(c => c.changedBytes && Object.hasOwn(edits, c.key))).length,
+            darkFixtures: rows.filter(r => !r.after.lit).length,
+            reviewCount: review.length, reviewFirst: review.slice(0, 8).map(r => r.after.fixture),
+          });
+        }
+      });
+      const ends = batch.expected.map(row => row.end);
+      return { draft, selection, firstEndCue: Math.min(...ends), lastEndCue: Math.max(...ends), samples,
+        note: 'Last affected cues are inclusive. Samples compare these wheels with the parent or source at cue midpoints. Use inspect_optics at other instants. Dark fixtures may still move. No physical readback.' };
+    },
     startLook({ revision: expected, name, parent, goals, cameras, wall }) {
       checkRevision(expected);
       available(name);

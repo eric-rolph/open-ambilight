@@ -217,6 +217,19 @@ fixtures 1-8 name Downstage
 fixtures 1-8 zoom 12
 ```
 
+## Fixture optics
+
+Open **Assistant → Fixture optics**. For a first rehearsal on [Nightfall Showcase](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=showcase), select cue 7 and fixtures 1 through 4.
+
+1. Choose **Indexed gobo → 3 · Nested triangle**, **Forward** and **35%**. Try adding **Fixed gobo → 9** on top. A dot on a wheel means you have edited it. **Revert wheel** leaves the other wheels alone.
+2. Inspect a single member of the range. The cyan diagram shows the current draft. Lavender shows the proposed intersection of patterns and prism facets. Their colors distinguish the two views. **Compare stage** shows both complete stages in equipment preview at the same time.
+3. Check **Simulated DMX**. Compare the target and decoded position for the active wheel. The total counts all changed wheels on this fixture. Move through the cue, including **Next cue**. **This cue only** restores the original setting at the boundary. **Track forward** carries until the next instruction on each fixture and wheel.
+4. **Add to draft** returns to the ordinary editable steps. Inspect the whole draft, then choose **Apply changes**. Undo reverses the entire edit.
+
+The local launcher also offers **Suggest**. Try “Keep the pattern stationary, with nested rings on the break.” Only the chosen wheel can change. The model receives the brief, section, tempo, duration, musical summary, current position and available inserts. A suggestion cannot choose a manufacturer macro or replace an operator hold, an active recipe or a locked cue. Revising the range or duration repeats those checks. Type a specific speed if it matters.
+
+The desk accepts up to 256 consecutive fixtures of one verified mode. Unsupported rigs still have generic preview effects. Indexed angles and speeds are normalized percentages. Artwork, transmission, rotation rates, prism angles and the mark in a moving beam are estimates. Macros can be selected manually where listed. Their movement is omitted from the diagrams. No equipment receives output from this view.
+
 ## Balance cues
 
 Open **Assistant → Direct the lights → Balance cues**. Start with one cue or choose **Song moments** on [Nightfall Showcase](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=showcase) to compare the first drop, the break and the return. Use **Add cue**, change a cue number or remove a row to pick a different passage. The desk holds up to four cues. **Selection** resets it to the first four from the Assistant selection.

@@ -43,6 +43,29 @@ For each version, pass its returned `id` to `inspect_optics` with fixture 1 at 3
 
 `changes` counts changed bytes only at comparable addresses. Review rerouted, incompatible, added and removed mappings separately. Generic masks are preview effects. `projectedMasks` shows the matched wheel approximations with rotation in radians. A dark fixture can have active wheel settings. A software readback cannot verify the installed glass, measured speed, live playbacks or actual equipment response.
 
+## Propose a wheel edit
+
+Use `propose_optics` with the revision from `inspect_show`. Choose keys and numbered slots from `inspect_optics`. This uses the same range, tracking, recipe and ownership checks as a generated suggestion in [Fixture optics](show-assistant.md#fixture-optics).
+
+```json
+{
+  "revision": "<source revision>",
+  "name": "Constellation",
+  "cue": 7,
+  "fixture": 1,
+  "through": 4,
+  "scope": "only",
+  "wheels": [
+    { "key": "fixedGobo", "slot": "9" },
+    { "key": "indexedGobo", "slot": "3", "direction": "forward", "amount": 35 }
+  ]
+}
+```
+
+Pass the returned `draft.id` to `inspect_optics` and `review_changes`. The two midpoint samples count the selected wheel bytes and fixtures changed relative to the source or parent. Check the earliest and latest end cue across the selected wheels before extending a carry. On the last cue only one sample exists. A matching readback on a dark fixture cannot tell you what the audience will see. Use `render_comparison` to check that separately.
+
+Omit `through` for one fixture. The maximum is 256 consecutive fixtures of one mode. The default scope is `only`. Omit direction and amount for rest. For indexing, specify `index` and 0–100. For rotation choose a supported direction and 1–100. Slot 0 clears the wheel. This tool excludes macros. It checks the entire affected interval for holds and recipe membership before storing the draft. A human can revise it in Studio. The general `propose_edit` command parser supports different operations, including explicit macro choices. It enforces the editor's protection rules and lacks the extra automated wheel restrictions.
+
 ## See the stage before revising
 
 Add `"--render"` to the server arguments to enable **render_comparison** and **propose_look**. This requires an installed Google Chrome and WebGL 2 for venue views. The server starts a fresh headless browser for each request, runs the Studio renderer offline and closes the browser. Use a trusted client. The returned pictures and show details can become part of its conversation with a model provider. Omit the flag to keep visual rendering unavailable.
@@ -141,6 +164,7 @@ Use a separate folder per production. The server cannot browse for projects, fol
 | `inspect_production` | Page through musical evidence, preflight checks, scenery, simulated effects, palettes and playbacks. Estimates are labeled. |
 | `command_guide` | Look up the [Studio command language](show-assistant.md#command-reference) by topic. Use the returned topic list for patching, tracking, pixel design, choreography, simulated effects and other edits. |
 | `propose_edit` | Give the returned revision and a unique name. Choose one lighting direction, a whole-song style or an array of exact steps. Use an optional starting cue, layer and fixture or continue a parent. |
+| `propose_optics` | [Rehearse one or more wheel positions](#propose-a-wheel-edit) on a fixture range with tracking and simulated readback. |
 | `review_changes` | See editable commands, checks, confirmation requirements and pages of changed values. Studio retains the full review. |
 | `compare_output` | Sample source versus a draft, or two drafts using `against`. See rig-wide differences and selected channel details at up to eight instants. |
 | `render_comparison` | With `--render`, compare paired timeline images and screen measurements. |
