@@ -4,11 +4,10 @@ import csv
 import io
 import json
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-
 
 base = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:5191/"
 samples = Path(os.environ["STUDIO_SAMPLE_DIR"]) if os.getenv("STUDIO_SAMPLE_DIR") else None
@@ -324,6 +323,7 @@ with sync_playwright() as pw:
     act("close")
     print("Rehearsal capture, numeric standby, review, CSV, apply, undo and new take OK")
     act("project")
+    one('#dialog [data-phase="practice"]').click()
     act("stackDemo")
     act("stackDemo:strip")
     expect(one(".project")).to_contain_text("Strip")
@@ -333,6 +333,7 @@ with sync_playwright() as pw:
     expect(live("next")).to_contain_text("02")
     snapshot("stack-strip")
     act("project")
+    one('#dialog [data-phase="practice"]').click()
     act("stackDemo")
     act("stackDemo:festival")
     expect(one(".project")).to_contain_text("Festival")

@@ -23,6 +23,8 @@ import {
   atBeat,
   flat,
   insertKey,
+  motionRevision,
+  protectMotion,
   nextAt,
   parseMotion,
   phraseContext,
@@ -47,6 +49,7 @@ import { drawCurve, sparkline, overview, waveform } from './motionGraph';
 import './motionPanel.css';
 import { looksPanel } from './showLooksPanel';
 import { sameLook } from './showLooks';
+import { fieldKept, fieldSource } from './programFields';
 
 type Track = {
   buffer?: AudioBuffer;
@@ -143,7 +146,10 @@ export function openChoreography(
     s.cues.reduce(
       (n, c, k) =>
         c !== source.cues[k]
-          ? n + c.layers.filter((l, j) => !sameLook(l, source.cues[k].layers[j])).length
+          ? n + c.layers.filter((l, j) => {
+              const before = source.cues[k].layers[j];
+              return !sameLook(l, before) || JSON.stringify(l.program) !== JSON.stringify(before.program);
+            }).length
           : n,
       0,
     );
@@ -172,13 +178,16 @@ export function openChoreography(
     try {
       selectedRange = selection();
       const n = new Set(selectedRange.map((row) => row.cue)).size;
+      const protectedCount = selectedRange.filter(({cue,layer}) =>
+        fieldKept(draft.cues[cue].layers[layer], 'choreography')).length;
       set(
         'affected',
         selectedRange.length +
           (selectedRange.length === 1 ? ' layer' : ' layers') +
           ' in ' +
           n +
-          (n === 1 ? ' cue' : ' cues'),
+          (n === 1 ? ' cue' : ' cues') +
+          (protectedCount ? ' · ' + protectedCount + ' protected from AI' : ''),
       );
     } catch (e) {
       selectedRange = [];
@@ -330,6 +339,16 @@ export function openChoreography(
     scope();
     inspector();
     const l = layer();
+    const owner = fieldSource(l, 'choreography');
+    const protectedMotion = fieldKept(l, 'choreography');
+    const names = { operator: 'Operator', assistant: 'AI assistant', director: 'Show Director', template: 'Template' };
+    set('credit', owner ? 'Motion · ' + names[owner] : l.choreography ? 'Motion · Unattributed' : 'No motion keys');
+    press('protect', protectedMotion);
+    const button = btn('protect');
+    button.innerHTML = icon(protectedMotion ? 'LockKeyhole' : 'LockKeyholeOpen', 14) +
+      (protectedMotion ? 'Protected' : 'Protect motion');
+    button.title = protectedMotion ? 'Allow AI to change motion on this layer' : 'Protect this layer’s motion from AI changes';
+    button.setAttribute('aria-label', 'Protect this layer’s motion from AI changes');
     set(
       'description',
       (phraseTag(c()) ? phraseTag(c()) + ' · ' : '') +
@@ -346,9 +365,9 @@ export function openChoreography(
     if (back.length > 60) back.shift();
     forward.length = 0;
   }
-  function revise(next: Show, msg: string) {
+  function revise(next: Show, msg: string, suggested = false) {
     const old = draft;
-    draft = next;
+    draft = motionRevision(old, next, suggested);
     remember(old);
     view(false);
     refresh();
@@ -438,7 +457,8 @@ export function openChoreography(
     waveform(q<HTMLCanvasElement>('envelope'), source, track.peaks);
     graph();
   }
-  function preview(text: string) {
+  let suggestion: string | undefined;
+  function preview(text: string, suggested = false) {
     const report = { clipped: 0, skipped: 0 };
     const commands = parseMotion(text, draft, report);
     const rows = selection(),
@@ -455,7 +475,7 @@ export function openChoreography(
         report.skipped
       : 'Previewing the proposal. Adjust individual keys or undo to compare.';
     const same = next === draft;
-    revise(next, note);
+    revise(next, suggested ? 'AI draft · ' + note : note, suggested);
     set('trim-info', trim ? (same ? 'No changes.' : note) : '');
   }
   async function ask() {
@@ -484,6 +504,7 @@ export function openChoreography(
         throw Error('Invalid motion response.');
       const text = response.commands.join('\n');
       parseMotion(text, draft);
+      suggestion = text.trim();
       put('lines', text);
       say('Review the editable commands, then preview on your selection.');
     } catch (e) {
@@ -575,6 +596,12 @@ export function openChoreography(
     root.close();
   });
   bind('download', () => download(draft.name + '.show.json', serializeTourShow(validateShow(draft))));
+  bind('protect', () => {
+    const protect = !fieldKept(layer(), 'choreography');
+    revise(protectMotion(draft, where(), protect), protect
+      ? 'AI will preserve this layer’s motion. Manual edits are still available.'
+      : 'AI can propose new motion for this layer. The next manual edit protects it again.');
+  });
   bind('undo', () => step(false));
   bind('redo', () => step(true));
   bind('prev', () => go(i - 1));
@@ -666,7 +693,7 @@ export function openChoreography(
   bind('ask', () => {
     void ask().catch(fail);
   });
-  bind('run', () => preview(val('lines')));
+  bind('run', () => preview(val('lines'), val('lines') === suggestion));
   function resetTrims() {
     for (const p of axes) {
       const v = unit(p) === 100 ? 100 : 0;
@@ -704,6 +731,7 @@ export function openChoreography(
   examples.forEach((text, n) =>
     bind('sample' + (n + 1), () => {
       cancel();
+      suggestion = undefined;
       put('lines', text);
     }),
   );
@@ -856,7 +884,10 @@ export function openChoreography(
     drag = undefined;
     if (svg.hasPointerCapture(id)) svg.releasePointerCapture(id);
     if (cancelled) draft = base;
-    else if (modified) remember(base);
+    else if (modified) {
+      draft = motionRevision(base, draft);
+      remember(base);
+    }
     refresh();
   }
   svg.addEventListener('pointerup', () => finish(), { signal });

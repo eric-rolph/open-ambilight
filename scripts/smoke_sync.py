@@ -124,6 +124,7 @@ def move_drop(show, t):
     result = copy.deepcopy(show)
     a, b = (q["time"] for q in show["cues"][8:10])
     result["cues"][8]["time"] = t
+    result["cues"][8]["program"]["fields"] = {"time": "operator"}
     for lane, key in (("take", "at"), ("effects", "start")):
         linked = [e for e in result[lane] if a <= e[key] < b]
         assert linked
@@ -493,6 +494,7 @@ def exercise(browser, strip):
     shifted = draft()
     changed = [i for i, c in enumerate(shifted["cues"]) if c != original["cues"][i]]
     assert changed == [8, 9, 17, 18], changed
+    assert all(shifted["cues"][i]["program"]["fields"] == {"time": "operator"} for i in changed)
     for _ in range(5):  # Peaks, marker time, origin, marker title, add marker
         cm("undo").click()
     expect(cm("save")).to_be_disabled()

@@ -15,6 +15,27 @@ import {
   type Knot,
 } from './figures';
 import { section } from './revision';
+import { recordEdits, setKept } from './programFields';
+import { guardProgram } from './programming';
+
+/** Only changed layers are copied by updateFigures and scoreLooks. Record the
+ * accepted edit once, outside pointer movement, before it enters draft history. */
+export function motionRevision(before: Show, next: Show, suggested = false) {
+  if (before === next) return before;
+  if (suggested) guardProgram(before, next);
+  recordEdits(before, next, suggested ? 'assistant' : 'operator');
+  return next;
+}
+export function protectMotion(show: Show, { cue, layer }: Index, protect: boolean) {
+  const cues = show.cues.slice();
+  const layers = cues[cue].layers.slice();
+  const target = { ...layers[layer] };
+  if (target.program) target.program = structuredClone(target.program);
+  setKept(target, 'choreography', protect);
+  layers[layer] = target;
+  cues[cue] = { ...cues[cue], layers };
+  return { ...show, cues };
+}
 export type Index = { cue: number; layer: number };
 export type Group = 'current' | 'same' | 'phrase' | 'song' | 'range';
 export type Bank = 'picked' | 'lead' | 'name' | 'position' | 'all';

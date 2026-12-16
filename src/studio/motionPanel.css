@@ -408,6 +408,27 @@ body.cm-open dialog.cm-dialog[open] {
     padding: 16px 17px 0;
     gap: 6px;
   }
+  & .cm-origin {
+    grid-column: 1/-1;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: 11.5px;
+    color: var(--cm-mute);
+  }
+  & #cm-protect {
+    padding: 3px 7px;
+    min-height: 26px;
+    font-size: 11.5px;
+    gap: 5px;
+  }
+  & #cm-protect[aria-pressed='true'] {
+    color: var(--cm-ink);
+    border-color: #34736f;
+    background: #152e30;
+  }
   & #cm-description {
     color: var(--cm-mute);
     font-size: 11.5px;

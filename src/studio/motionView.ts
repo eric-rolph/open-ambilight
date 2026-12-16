@@ -70,7 +70,8 @@ export function motionView(s: Show, local: boolean, listen: boolean, title: stri
  ${listen ? b('listen', '', 'VolumeX', '', 'Hear ' + title) : ''}
  </div>
  <div class="cm-side">
- <div class="cm-title"><label>Selected layer<select id="cm-layers"></select></label><div id="cm-description"></div></div>
+ <div class="cm-title"><label>Selected layer<select id="cm-layers"></select></label><div id="cm-description"></div>
+ <div class="cm-origin"><span id="cm-credit"></span>${b('protect', 'Protect motion', 'LockKeyholeOpen', 'cm-box', 'Protect this layer’s motion from AI changes')}</div></div>
  <div class="cm-tabs">${b('shape', 'Compose', 'Waves') + b('looks', 'Looks') + b('key', 'Keys', 'PencilRuler') + b('trim', 'Trim', 'SlidersHorizontal') + b('ai', 'AI', 'Sparkles')}</div>
  <div class="cm-scroll">
  <div id="cm-selection">

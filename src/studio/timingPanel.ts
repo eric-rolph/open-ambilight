@@ -17,6 +17,8 @@ import { phraseTag } from './motionView';
 import { waveRank, progress, type Transition, type Wave, type Window } from './transition';
 import { draftTiming } from './timingEnglish';
 import { editTiming } from './timingPlan';
+import { recordEdits } from './programFields';
+import { guardProgram } from './programming';
 import {
   laneBounds,
   laneClock,
@@ -91,6 +93,7 @@ export function openTiming(
     epoch = performance.now(),
     stamp = 0;
   let job: AbortController | undefined,
+    suggestion: string | undefined,
     token = 0;
   let drag:
     | {
@@ -556,16 +559,20 @@ export function openTiming(
         (pixel ? 'LED ' + px + ' / ' + f.ledCount : 'Fixture ' + (+val('tm-fixture') + 1)),
     );
   }
-  function remember(s: Show) {
+  function remember(s: Show, assistant = false) {
     if (s === draft) return;
+    // A pointer drag records only the accepted result. Undo and redo restore the
+    // snapshots, including each cue's own field authorship and release policy.
+    recordEdits(s, draft, assistant ? 'assistant' : 'operator');
     back.push(s);
     if (back.length > 70) back.shift();
     next.length = 0;
   }
-  function revise(s: Show, message: string) {
+  function revise(s: Show, message: string, assistant = false) {
     const old = draft;
+    if (assistant) guardProgram(old, s);
     draft = s;
-    remember(old);
+    remember(old, assistant);
     compare(false);
     refresh();
     if (cueDuration(old.cues[i]) !== duration()) sync();
@@ -604,11 +611,12 @@ export function openTiming(
       'Updated base fade. Independent parts retain their times.',
     );
   }
-  function run(text: string) {
+  function run(text: string, assistant = false) {
     freezeSong();
     revise(
       editTiming(draft, selected(), text),
       'Timing preview updated. Compare Original, then drag a bar to refine.',
+      assistant,
     );
   }
   function switchTab(id: (typeof panels)[number]) {
@@ -646,9 +654,16 @@ export function openTiming(
       return;
     }
     freezeSong();
-    const showDraft = (text: string) => {
-      editTiming(draft, selected(), text);
+    // Literal commands and the built-in phrase parser follow operator intent.
+    // Only an unchanged model proposal goes through the assistant guard.
+    suggestion = undefined;
+    put('tm-lines', '');
+    button('tm-run').disabled = true;
+    const showDraft = (text: string, assistant = false) => {
+      const proposal = editTiming(draft, selected(), text);
+      if (assistant) guardProgram(draft, proposal);
       put('tm-lines', text);
+      suggestion = assistant ? val('tm-lines') : undefined;
       button('tm-run').disabled = false;
       say('Read the timing commands, then preview them on the selection.');
       feedback('Review the commands below, then choose Preview on selection.');
@@ -660,9 +675,9 @@ export function openTiming(
     }
     const context = timingBrief(draft, i, selected(), selectionText());
     const task = (job = new AbortController());
-    button('tm-run').disabled = true;
     button('tm-ask').textContent = 'Cancel';
     say('Designing the transition…');
+    let generated: string | undefined;
     try {
       const response = await localRequest('direct', { task: 'plan', brief, context }, task.signal);
       if (task.signal.aborted || !active()) return;
@@ -671,8 +686,7 @@ export function openTiming(
         response.commands.some((line: unknown) => typeof line !== 'string' || /[\r\n]/.test(line))
       )
         throw Error('Invalid timing response.');
-      const text = response.commands.join('\n');
-      showDraft(text);
+      generated = response.commands.join('\n');
     } catch (e) {
       if (!task.signal.aborted) {
         try {
@@ -689,6 +703,8 @@ export function openTiming(
     } finally {
       if (job === task) stopJob();
     }
+    // A protected model change must never be retried as an operator edit.
+    if (generated !== undefined) showDraft(generated, true);
   }
 
   root.className = 'cm-dialog tm-dialog';
@@ -821,6 +837,7 @@ export function openTiming(
   bind('pt-example', () => {
     const p = tab === 'parallel' ? parts.selected() : q().transition?.parts?.[0];
     stopJob();
+    suggestion = undefined;
     put('tm-brief', '');
     put(
       'tm-lines',
@@ -833,6 +850,7 @@ export function openTiming(
     const range = selectionText();
     if (!range) throw Error('Choose a smaller selection in Fixtures first.');
     stopJob();
+    suggestion = undefined;
     put('tm-brief', '');
     put('tm-lines', 'fixture ' + range + ' ' + ownLane() + ' 15 80 smooth');
     feedback('Check the fixture numbers and range, then preview.');
@@ -870,7 +888,8 @@ export function openTiming(
   for (const k of panels) bind('tm-' + k, () => switchTab(k));
   for (const k of views) bind('tm-' + k, () => view(k));
   bind('tm-run', () => {
-    run(val('tm-lines'));
+    const text = val('tm-lines');
+    run(text, text === suggestion);
     if (/^(?:part)\s/im.test(val('tm-lines')) && tab !== 'parallel') {
       view('parallel');
       switchTab('ai');
@@ -938,6 +957,7 @@ export function openTiming(
   for (const [key, text] of Object.entries(examples))
     bind('tm-' + key, () => {
       stopJob();
+      suggestion = undefined;
       put('tm-brief', '');
       put('tm-lines', text);
       feedback();

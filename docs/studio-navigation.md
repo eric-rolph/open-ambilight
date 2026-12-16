@@ -10,6 +10,14 @@ Start in [Nightfall](https://eric-rolph.github.io/open-ambilight/?show=nightfall
 4. Open **Cues** and select **Edit look** for a cue. In **Design**, pick a layer to change its colors. Use **Motion** to shape a phrase. **Hold** keeps the look active as the song plays. Click it to return to **Follow**.
 5. Use **Assistant** with Ctrl+K or Cmd+K for a proposed edit. Compare the original with the proposal and select the changes you want. Press **/** and search for **Programming sources** to review authorship and protect edits.
 
+## Refine a movement
+
+Press **J** to open Choreography. Start with one cue and one layer. **Compose** supplies shapes and **Looks** changes the pattern and palette. In **Keys**, drag a point or type a value. **Original** and **Draft** let you compare before applying. The source beside the layer tells you who last changed its motion.
+
+**Protect motion** keeps an AI proposal from replacing that layer’s choreography. Manual changes turn protection on automatically. Click **Protected** to allow a new proposal, then preview the commands again. If a multi-layer proposal would change protected motion, the entire proposal is blocked. Narrow the selection or release the affected layers individually. You can still make manual edits. The setting covers the motion curve as a whole.
+
+In the local launcher, **AI → Draft with AI** creates editable commands. Preview a model response unchanged to retain AI authorship. Typing your own commands or editing the model’s commands records the change as yours. The browser version accepts commands and built-in examples without a model. **Download draft show** keeps the authorship and protection settings in the show file. **Save shape** exports only the motion curve for reuse.
+
 ## Set up your screens
 
 On a desktop, choose **Layout** in the bottom bar or press **Shift+W**. Each editing view remembers its own arrangement. In Design, start with **Balanced**, **Stage focus**, **Programming** or **Timing**. Drag a side divider or the edge just above the transport. A focused divider accepts arrow keys, Shift for larger steps, Home and End for its limits, and Enter to reset. Double-click resets one size. Escape cancels a drag.
@@ -60,4 +68,10 @@ python scripts/smoke_reaper.py http://127.0.0.1:5252/
 python scripts/smoke_ma_pair.py http://127.0.0.1:5252/
 python scripts/smoke_mvr_reconcile.py http://127.0.0.1:5252/
 python scripts/smoke_offline_studio.py dist
+python scripts/smoke_choreography.py http://127.0.0.1:5252/
+python scripts/smoke_show_looks.py http://127.0.0.1:5252/
+python scripts/smoke_timing_authors.py dist
+python scripts/smoke_motion_authorship.py
 ```
+
+The motion check starts a temporary loopback Studio on port 5191. Its default response is scripted. To use an already loaded local model, run `python scripts/smoke_motion_authorship.py --local-model` with LM Studio listening on loopback port 1234 and ports 5191 and 5193 available. Only the test brief and synthetic selection summary go to the local model.

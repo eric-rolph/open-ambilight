@@ -6,6 +6,8 @@ import {
   flat,
   insertKey,
   motionExample,
+  motionRevision,
+  protectMotion,
   parseMotion,
   phraseContext,
   scaleValue,
@@ -51,6 +53,39 @@ function rehearsal() {
   s.cues[2].layers.reverse();
   return validateShow(s);
 }
+describe('choreography sources', () => {
+  const assistantShape = 'shape climb 16 once 90\ncurve zoom 40 30 20 10 4';
+  it('protects a manual key, keeps prior snapshots intact, and only regenerates after release', () => {
+    const source = rehearsal();
+    const original = structuredClone(source);
+    const propose = (s: typeof source) => motionRevision(s, updateFigures(s, [where], parseMotion(assistantShape, s)), true);
+    const ai = propose(source);
+    const approved = structuredClone(ai);
+    const edit = motionRevision(ai, updateFigures(ai, [where], parseMotion('key 1 zoom 33', ai)));
+    const layer = (s: typeof source) => s.cues[0].layers[1];
+    expect(layer(ai).program?.fields?.choreography).toBe('assistant');
+    expect(layer(edit).program?.fields?.choreography).toBe('operator');
+    expect(() => propose(edit)).toThrow(/Protected choreography/);
+    const released = protectMotion(edit, where, false);
+    expect(layer(released).program?.released).toContain('choreography');
+    expect(layer(edit).program?.released).toBeUndefined();
+    const regenerated = propose(released);
+    expect(layer(regenerated).choreography).toEqual(layer(ai).choreography);
+    expect(layer(regenerated).program?.fields?.choreography).toBe('assistant');
+    expect(source).toEqual(original);
+    expect(ai).toEqual(approved);
+  });
+  it('rejects an entire multi-layer proposal that would overwrite one protected layer', () => {
+    const s = protectMotion(rehearsal(), where, true);
+    const before = structuredClone(s);
+    const changes = updateFigures(s, [{cue:0,layer:0},where], parseMotion(assistantShape, s));
+    expect(() => motionRevision(s, changes, true)).toThrow(/Protected choreography/);
+    expect(s).toEqual(before);
+    expect(changes.cues[0].layers[0].program?.fields).toBeUndefined();
+    expect(motionRevision(s, s, true)).toBe(s);
+  });
+});
+
 describe('iris and diffusion automation', () => {
   it('preserves earlier choreography and only persists explicitly directed optical curves', () => {
     const s = rehearsal();

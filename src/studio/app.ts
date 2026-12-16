@@ -2578,7 +2578,8 @@ function editProduction(
       return;
     }
     // Mixed-author editors already recorded each accepted operation in their draft.
-    if (!['arc','equipment','marks','paths','balance','palettes','tour'].includes(task)) recordEdits(base, next, 'operator');
+    if (!['arc','equipment','marks','paths','balance','palettes','tour','motion','timing','sync'].includes(task))
+      recordEdits(base, next, 'operator');
     if (source) {
       if (source.map && !source.scanIssue) audio.adoptGrid(next.bpm, source.map.offset);
       audio.setLiveDuration(next.duration, source.seconds);

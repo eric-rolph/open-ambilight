@@ -14,6 +14,12 @@ The [single-host simulation](https://github.com/eric-rolph/open-ambilight/action
 
 Before testing, set maximum acceptable sync gaps and recovery times. Exercise primary power loss, network partition, stale cues, late packets, loss of the clock or bridge, permission revocation and controlled failback. Record the active sender, lost and duplicate frames, worst gap, recovery time and operator actions for each case. Require one output owner at a time, no stale playback, no automatic rearming after permission loss and timing within the agreed limits. Attach the gateway captures before closing the [playback requirement](unified-production-goal.md#high--devices-console-control-and-resilient-playback).
 
+## Cycle 6 · Authorship in drafts and applied shows
+
+A browser rehearsal found 20 cue layers on both the 120-pixel strip and the festival rig whose downloaded motion drafts lacked the operator fields added on Apply. Choreography, Cue timing and Timecode Studio now record authorship on each edit and restore earlier attribution on undo. Choreography exposes protection on the selected layer. The strip and festival choreography rehearsals passed exact draft and project comparisons. A cue-stack test also needed the current **Practice shows** navigation step.
+
+The [motion rehearsal](../scripts/smoke_motion_authorship.py) used local Qwen 2.5 3B Instruct with the 400-fixture demo. A 16-beat climb with narrowing zoom remained a proposal until preview. A manual zoom adjustment blocked replay. After explicit release the proposal could be applied again. Draft undo restored the correction, export matched Apply and one Studio undo restored the original. Timing and sync used scripted replies including an outage. A separate local model [revision rehearsal](../scripts/smoke_production_revision.py) exercised 400 mounts, a 250 mm plot change, a Rivale mode change and a reviewed 32-cue rescore. These checks establish constrained editing and preservation. Independent artistic evaluation remains open.
+
 ## Cycle 5 · Operator workspace and project handoff
 
 - [Studio navigation](studio-navigation.md) covers per-view layouts, keyboard and pointer controls, saved arrangements and a read-only cue monitor. Chrome rehearsal with 400 Nightfall fixtures retained the original exported show through resizing, layout changes, Live, reload and mobile drawers. The monitor hid stale cue data and recovered after an interrupted feed. Its timer relies on the same browser. This gives no independent-host protection.

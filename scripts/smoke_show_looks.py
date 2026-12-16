@@ -104,6 +104,7 @@ def test_desk(browser, site, strip, out):
     edited = draft()
     layer = edited["cues"][8]["layers"][int(el("layers").input_value())]
     assert layer["choreography"]["keys"][0]["level"] == 0.53
+    assert layer["program"]["fields"]["choreography"] == "operator"
     el("save").click()
     page.locator('[data-act="project"]:visible').first.click()
     assert read(page.locator('[data-act="save"]:visible').first) == edited

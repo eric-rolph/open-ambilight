@@ -248,6 +248,7 @@ def exercise(browser, strip):
     p.locator('[data-beats="4"]').click()
     shortened = copy.deepcopy(original)
     shortened["cues"][3]["fade"] = 4 * beat
+    shortened["cues"][3]["program"]["fields"] = {"fade": "operator"}
     assert draft() == shortened, "Beat button changed more than the selected fade"
     tm("batch").select_option("range")
     number("first", 3)
@@ -259,6 +260,8 @@ def exercise(browser, strip):
     assert bloom["groups"]["rim"] == {"start": 0.32, "end": 1}
     expected = copy.deepcopy(shortened)
     for cue in expected["cues"][2:5]:
+        if cue.get("transition") != bloom:
+            cue["program"].setdefault("fields", {})["transition"] = "operator"
         cue["transition"] = copy.deepcopy(bloom)
     assert scoped == expected, "Range or preset changed unrelated cue data"
     cm("undo").click()
@@ -288,6 +291,7 @@ def exercise(browser, strip):
     )
     for cue in expected["cues"][2:5]:
         cue["fade"] = 4 * beat
+        cue["program"]["fields"] = {"fade": "operator", "transition": "operator"}
         timing = cue["transition"]
         timing.update(order="right", stagger=0.35)
         timing["position"] = {"start": 0.1, "end": 0.8, "ease": "out"}
@@ -454,6 +458,7 @@ def exercise(browser, strip):
     expect(cm("save")).to_be_enabled()
     phone = copy.deepcopy(original)
     phone["cues"][3]["transition"]["position"]["end"] = 0.75
+    phone["cues"][3]["program"]["fields"] = {"transition": "operator"}
     assert draft() == phone, "Mobile edit touched more than one endpoint"
     snap("Phone")
     cm("undo").click()

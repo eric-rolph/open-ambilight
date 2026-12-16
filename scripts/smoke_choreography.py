@@ -151,6 +151,7 @@ def exercise(browser, strip):
         assert isclose(key["level"], (n + 1) / 5)
     expected = copy.deepcopy(original)
     selected(expected)["choreography"] = shape
+    selected(expected).setdefault("program", {}).setdefault("fields", {})["choreography"] = "operator"
     assert programmed == expected, "Commands changed more than the selected layer"
     snap("Commands")
     field("trim").click()

@@ -5,6 +5,8 @@ import { localRequest } from './director';
 import { fileProbe } from './fileProbe';
 import { TourMonitor, canMonitor } from './tourMonitor';
 import { serializeTourShow } from './tourShow';
+import { recordEdits } from './programFields';
+import { guardProgram } from './programming';
 import { snapBeat, type BeatGrid } from './songTiming';
 import { fps, formatCode, parseCode, framesPerDay, type Rate } from './timecode';
 import { maxFrames, type LtcReport } from './ltc';
@@ -77,6 +79,7 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
   let epoch = 0,
     stampMs = 0,
     job: AbortController | undefined,
+    suggestion: string | undefined,
     worker: Worker | undefined,
     request = 0;
   let inspectOrigin: number | undefined,
@@ -379,8 +382,11 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
       button('run').disabled = !val('lines');
     }
   }
-  function remember(before: State) {
+  function remember(before: State, assistant = false) {
     if (before.s === draft) return;
+    // A drag commits once at pointer-up, keeping linked event anchors and
+    // previous undo snapshots intact. Clock-only edits leave cue fields alone.
+    if (before.s.cues !== draft.cues) recordEdits(before.s, draft, assistant ? 'assistant' : 'operator');
     back.push(before);
     if (back.length > 70) back.shift();
     next.length = 0;
@@ -397,14 +403,15 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
       ? 'Updated ' + result.join(' · ') + '. Compare Original and Draft.'
       : 'No changes to this selection.';
   }
-  function revise(s: Show, p = pick, follow = true, message?: string) {
+  function revise(s: Show, p = pick, follow = true, message?: string, assistant = false) {
     const before = capture();
+    if (assistant) guardProgram(draft, s);
     invalidate();
     pause();
     draft = s;
     if (p !== pick) put('scope', 'one');
     pick = p;
-    remember(before);
+    remember(before, assistant);
     compare(false);
     if (follow) seek(when());
     refresh(true);
@@ -622,6 +629,7 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
     if (!brief) throw Error('Describe a cue move first.');
     const task = (job = new AbortController());
     // A rejected or cancelled request must never re-enable a previous plan.
+    suggestion = undefined;
     put('lines', '');
     button('ask').textContent = 'Cancel';
     button('run').disabled = true;
@@ -642,9 +650,11 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
           throw Error('Invalid sync response.');
         lines = response.commands.join('\n');
       } else lines = draftSync(brief);
-      put('lines', lines);
-      button('run').disabled = false;
       const result = editSync(draft, pick.ids, lines, options());
+      if (local) guardProgram(draft, result);
+      put('lines', lines);
+      suggestion = local ? val('lines') : undefined;
+      button('run').disabled = false;
       say(
         result === draft
           ? 'Already aligned. Review the commands.'
@@ -657,14 +667,16 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
     }
   }
   function run() {
-    const s = editSync(draft, pick.ids, val('lines'), options());
+    const text = val('lines');
+    const s = editSync(draft, pick.ids, text, options());
     if (s === draft) {
       say('Already aligned. No change to this selection.');
       return;
     }
     const ids = s.cues.flatMap((q, i) => (q.time === draft.cues[i].time ? [] : [i]));
     const index = ids.includes(pick.index) ? pick.index : (ids[0] ?? pick.ids[0]);
-    revise(s, { index, ids: [index], kind: 'cue' });
+    // Recheck against the actual selection and ripple links at preview time.
+    revise(s, { index, ids: [index], kind: 'cue' }, true, undefined, text === suggestion);
   }
   function close() {
     if (
@@ -805,6 +817,7 @@ export function openSync(source: Show, index: number, apply: (s: Show, at: numbe
   }))
     bind(k, () => {
       invalidate();
+      suggestion = undefined;
       put('lines', cmd);
       put('brief', '');
       button('run').disabled = false;

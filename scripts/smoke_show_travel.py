@@ -31,7 +31,9 @@ def check_changes(before, after, selected):
             continue
         original = old.get("transition", {})
         revised = new["transition"]
-        assert {**old, "transition": revised} == new, i
+        program = old.get("program", {})
+        authors = {**program.get("fields", {}), "transition": "operator"}
+        assert {**old, "transition": revised, "program": {**program, "fields": authors}} == new, i
         assert {
             **original,
             "landPosition": True,
