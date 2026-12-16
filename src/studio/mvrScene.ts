@@ -4,8 +4,8 @@ import { MvrImportError, readMvrDocument, readScene, stableUuid } from './mvr';
 import { equipmentCatalog, type BodyList } from './equipmentCatalog';
 import { readModels } from './mvrArchive';
 import { mvrObjects, type MvrObject } from './mvrObjects';
-import { equipmentMesh } from './equipmentMesh';
-import { glbMesh, placeMesh, type MvrMesh } from './mvrMesh';
+import { modelMesh } from './mvrModel';
+import { placeMesh, type MvrMesh } from './mvrMesh';
 import { maxTriangles, validateSet, type SetPiece } from './scenic';
 import type { Fixture, Venue } from './model';
 
@@ -118,21 +118,6 @@ function simplify(source: SetPiece, faces: number): SetPiece {
     indices.push(mapped);
   }
   return { ...source, mesh: { ...mesh, vertices, indices } };
-}
-
-// Legacy 3DS uses right-handed XYZ millimetres. The editor mesh reader
-// supplies metres. Match the GLB reader's Y-up convention before placement.
-function modelMesh(file: string, bytes: Uint8Array): MvrMesh {
-  if (/\.glb$/i.test(file)) return glbMesh(bytes);
-  const mesh = equipmentMesh(bytes, '3ds');
-  for (const data of [mesh.vertices, mesh.indices]) {
-    for (let i = 0; i < data.length; i += 3) {
-      const y = data[i + 1];
-      data[i + 1] = data[i + 2];
-      data[i + 2] = y;
-    }
-  }
-  return mesh;
 }
 
 async function scenery(study: MvrStudy, bytes: Uint8Array, root: ReturnType<typeof readScene>) {

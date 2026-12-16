@@ -4,6 +4,8 @@ import { children, IDENTITY, transform } from './mvr';
 interface Part {
   file: string;
   world: number[];
+  /** Ordered definition identities, independent of reusable Symbol instance IDs. */
+  symbols?: string[];
 }
 export interface MvrObject {
   id: string;
@@ -100,7 +102,7 @@ export function mvrObjects(
       if (!file || file.length > 512 || /[\\/:?#\x00-\x1f]/.test(file) || !/^.+\.(glb|3ds)$/i.test(file))
         throw Error('Expected a GLB or 3DS filename at the root of the MVR archive.');
       if (--partsLeft < 0) throw workLimit;
-      parts.push({file, world: world.slice()});
+      parts.push({ file, world: world.slice(), ...(active.size ? { symbols: [...active] } : {}) });
       return;
     }
     if (node.localName !== 'Symbol') throw Error('Unsupported geometry ' + node.localName + '.');

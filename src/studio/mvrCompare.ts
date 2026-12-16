@@ -7,6 +7,7 @@ import { mvrProfileSets, type GdtfMatch } from './mvrProfiles';
 import { plotProfiles } from './portablePlot';
 import { readEquipmentFiles } from './mvrArchive';
 import { patchProfile, pastPlanning } from './patchProfile';
+import { compareSceneReturns } from './mvrReturnScene';
 
 type Rig = Pick<Show, 'fixtures' | 'venue'>;
 interface Mount {
@@ -185,14 +186,13 @@ function inventory(bytes: Uint8Array) {
       if (!row.focus || uuids.has(row.focusId)) row.issues.push('Missing, duplicated or invalid FocusPoint.');
     }
   }
-  return { rows, mounts };
+  return { rows, mounts, root };
 }
 
 /** Compare two actual archive inventories, independently of the open Studio show.
  * A fallback by name or fixture number is useful for review, never proof of identity. */
 export function compareReturnedMounts(expected: Uint8Array, returned: Uint8Array) {
   const a = inventory(expected), b = inventory(returned);
-  if (!a.rows.length) throw Error('The reference plot has no fixture mounts.');
   const issues: string[] = [];
   const filename = (spec: string) => /\.gdtf$/i.test(spec) ? spec : spec + '.gdtf';
   const names = (rows: Mount[]) => new Set(rows.map(m => m.spec).filter(Boolean).map(filename));
@@ -227,6 +227,11 @@ export function compareReturnedMounts(expected: Uint8Array, returned: Uint8Array
   const notes: string[] = [];
   if (renamed) notes.push(renamed + ' profile links renamed with byte-identical GDTF files.');
   if (lostNumbers) notes.push(lostNumbers + ' redundant numeric IDs removed. FixtureID and UUID retained.');
+  const scene = compareSceneReturns(expected, a.root, returned, b.root);
+  if (!a.rows.length && !scene.expected) throw Error('The reference plot has no fixture mounts or usable scenery.');
+  issues.push(...scene.issues);
+  notes.push(...scene.notes);
+  if (!a.rows.length) return { expected: scene.expected, returned: scene.returned, issues, notes };
   return { expected: a.rows.length, returned: b.rows.length, issues, notes };
 }
 

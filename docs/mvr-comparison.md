@@ -18,6 +18,19 @@ Keep the Studio show you sent open. In File exchange choose **Compare**, then **
 
 The bounded scene reader accepts MVR version 1 archives up to 128 MiB, with up to 32 MiB of scene XML, 64 hierarchy levels and 8,192 patch rows per side. Malformed hierarchies are rejected. The embedded profile reader retains the importer's file and size limits. If the profile collection fails, the comparison continues with a warning. The browser worker stops after 60 seconds.
 
+## Verify the returned scene against the sent MVR
+
+In **File exchange → Native projects → Check a returned export**, choose the exact MVR sent for editing and select **Compare return**. Choose the MVR exported from the reopened drawing. This comparison uses the two archives directly. The separate **Compare** workflow above checks fixture rows against the current Studio show.
+
+The headline counts refer to patch rows when the original has fixtures. For a scenery-only original they refer to supported scenic objects. Inspect **both differences and notes** before accepting a return.
+
+- **Scene identity** uses the UUIDs of scene objects, trusses, supports and video screens. The check follows nested symbol definitions and compares their UUID chains, layer and parent groups, class, object type and name. Missing models, invalid transforms, broken references and cyclic symbols require review.
+- **Geometry** uses the same GLB and 3DS readers as the import preview, before simplification. Studio composes transforms and matches world vertices within 0.001 mm. The triangle comparison permits reordering, welding identical vertices and cyclic index rotations. It counts repeated faces and catches changed connectivity even when the object bounds and vertex positions match. Ambiguous vertex matches require review. The comparison allows 12 MiB per embedded model, 24,000 triangles per decoded model and 240,000 expanded faces per archive.
+- **Fixture settings** include the parent hierarchy, class, position reference, function label, pan and tilt inversion, shadow setting, mappings, protocols, connections and stored custom commands. No command is executed. Some native exports add default fields. The verifier reports recognized additions and dropped labels in the notes. Review commands and grouping in the drawing.
+- **Vectorworks groups** can preserve a scenic object's UUID on an unnamed parent containing a single new scene object called `Geometry`. Studio checks the retained parent ID and transformed triangles. It reports the observed combination of a full winding reversal and double-sided rendering separately. Reversing single-sided faces or changing only some triangles is a difference.
+
+Keep the original Studio show. Renamed or rewritten models still need a material and texture review. This check covers placed geometry and selected settings. It does not qualify native VWX editability, unused symbol libraries, embedded fixture body models outside the linked profile, projection rendering, photometry or physical rigging.
+
 ## Three-way CAD revision
 
 1. Keep a copy of the exact **Export MVR** file you delivered. Save the current Studio show, then choose **File exchange → Open MVR** and load the returned drawing. Select **CAD revision**. This mode requires one matching fixture UUID, mode and verified embedded profile per patch row, with a common deck datum. It works with or without intact Studio metadata. For missing units or substitutions, review **Compare** and **Patch → Transfer rig** first.
@@ -28,6 +41,10 @@ The bounded scene reader accepts MVR version 1 archives up to 128 MiB, with up t
 6. Apply the reviewed revision once. A partial DMX swap that creates an overlap blocks approval. Readdressed fixtures remain disabled. One undo restores the prior show. The source drawing remains unchanged. Use the [MVR exchange workflow](mvr-interoperability.md) to send back an updated copy. A native VWX drawing still requires its originating editor.
 
 ## Verification
+
+The Nightfall V4 touring archive and a saved Vectorworks 32.2 return retained all 400 fixture UUIDs and 21 scenic identities. The geometry comparison matched 12,416 world triangles with a largest vertex difference of 0.000769 mm. All 21 models were rewritten with baked transforms, reversed winding and double-sided surfaces. The return also dropped Studio metadata, 400 function labels and 400 redundant numeric IDs. It added fixture custom commands and changed profile filenames while preserving the seven GDTF files byte for byte. These observations apply to this pair of files. The separate 25 mm practice file produced exactly 400 fixture position differences.
+
+Run `npm test -- src/studio/__tests__/mvrReturnScene.test.ts` for synthetic scene comparisons, including identical bounds with different triangles, rewritten native-style meshes, nested references, missing models and changed control settings.
 
 With a local, previously saved Vectorworks return, pass `--original`, `--returned` and `--revised` file paths to the browser check. The Nightfall V4 touring export and its Spotlight return matched all 400 fixture rows without a change. The separate practice revision applied 400 positive X shifts of 25 mm. All other saved fields compared equal and one undo restored the original project. The files stay local. This test reads previously exported MVRs and does not launch Vectorworks.
 
