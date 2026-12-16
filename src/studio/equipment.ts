@@ -1,10 +1,11 @@
 import type { Fixture, Cue, Layer } from './model';
 import type { Aim } from './heads';
 import { battenSign } from './fixtureAxis';
+import { isHousePath } from './aerial';
 import { previewWheels, stationaryMask } from './goboSlots';
 import { roles } from './stageGroups';
 import { beamControls } from './beamControl';
-import { frameRoles } from './gdtfFrame';
+import { angles as bladeAngles, frameRoles } from './gdtfFrame';
 import { zoomRange } from './touring';
 import { pixelInput } from './pixelLook';
 
@@ -131,35 +132,101 @@ export function layerUnits(rig: Inventory, l: Layer) {
   return rig.enabled.filter(({ f }) => (mask ? mask.has(f.id) : l.target === 'all' || l.target === f.group));
 }
 function needsMotion(l: Layer) {
-  return (
-    (l.movement !== undefined && l.movement !== 'hold' && l.movement !== 'auto') ||
-    !!l.focusPath?.active ||
-    !!l.point
-  );
+  if (l.focusPath?.active || l.point) return true;
+  if (l.movement && l.movement !== 'auto') return l.movement !== 'hold';
+  // See movementPriority and pathFor. An explicit travel request on an
+  // automatic sweep still needs a motor. A color effect on its own does not.
+  if (l.inheritMotion || l.effect === 'solid') return false;
+  const keys = l.choreography?.keys;
+  return keys
+    ? keys.some((k) => (k.travel ?? l.travel ?? 0) > 0)
+    : (l.travel ?? 0) > 0;
 }
-export function gaps(rig: Inventory, l: Layer) {
+export type LayerLimit = { label: string; ids: string[] };
+
+/** Limits of one layer on its enabled targets, before other layers, tracking
+ * and live overrides take priority. Venue reach belongs to Show check. */
+export function layerLimits(rig: Inventory, l: Layer): LayerLimit[] {
   const units = layerUnits(rig, l);
-  if (!units.length) return ['No enabled fixture in target'];
-  const notes: string[] = [];
-  const warn = (label: string, count: number) => {
-    if (count) notes.push(label + ' · ' + count + '/' + units.length);
+  if (!units.length) return [{ label: 'No enabled fixture in target', ids: [] }];
+  const notes: LayerLimit[] = [];
+  const warn = (label: string, affected: typeof units, count = true) => {
+    if (!affected.length) return;
+    notes.push({
+      label: count ? label + ' · ' + affected.length + '/' + units.length : label,
+      ids: affected.map(({ f }) => f.id),
+    });
   };
   const keys = l.choreography?.keys ?? [];
-  if (needsMotion(l)) warn('Fixed position', units.filter((x) => !x.controls.pan && !x.controls.tilt).length);
-  if (l.focusDistance !== undefined) warn('Lens focus unavailable', units.filter(x=>!x.controls.focus).length);
+  if (needsMotion(l)) {
+    warn('Fixed position', units.filter((x) => !x.controls.pan && !x.controls.tilt));
+    if (isHousePath(l.movement)) {
+      // targetPose uses the stored stage aim for physical output. The house
+      // pattern also takes priority over a point or a focus path.
+      warn('House movement · preview only', units, false);
+    } else {
+      // A hybrid's motor is available to tracked tilt but not layer sweeps.
+      warn(
+        'Use tracked tilt for hybrid movement',
+        units.filter((x) => x.f.optic === 'hybrid' && x.controls.tilt),
+      );
+      if (l.point || l.focusPath?.active)
+        warn(
+          'Focus needs a pan and tilt head',
+          units.filter((x) => x.f.optic || !x.controls.pan || !x.controls.tilt),
+        );
+    }
+  }
+  if (l.focusDistance !== undefined) warn('Lens focus unavailable', units.filter((x) => !x.controls.focus));
   for (const k of ['zoom', 'iris', 'frost', 'framing'] as const) {
     if (l[k] !== undefined || (k !== 'framing' && keys.some((key) => key[k] !== undefined)))
-      warn(capabilityNames[k] + ' unavailable', units.filter((x) => !x.controls[k]).length);
+      warn(capabilityNames[k] + ' unavailable', units.filter((x) => !x.controls[k]));
   }
-  if (l.zoom !== undefined)
+  // Resolve missing endpoints as in sampleChoreography. A keyed value
+  // replaces the layer default, even when every key has its own value.
+  const defaults = { zoom: 12, iris: 1, frost: 0 };
+  for (const k of ['zoom', 'iris', 'frost'] as const) {
+    const base = l[k];
+    const keyed = keys.some((key) => key[k] !== undefined);
+    if (!keyed && base === undefined) continue;
+    const values = keyed ? keys.map((key) => key[k] ?? base ?? defaults[k]) : [base!];
+    const low = Math.min(...values), high = Math.max(...values);
+    const outside = (a: number, b: number) => low < Math.min(a, b) || high > Math.max(a, b);
+    const outsideRange = units.filter(({ controls, f, range }) => {
+      if (k === 'zoom') return range && outside(range[0], range[1]);
+      if (!controls[k] || !f.personality) return false;
+      const bounds = beamControls(f.personality).find((m) => m.key === k)?.range;
+      return bounds && outside(bounds[2], bounds[3]);
+    });
+    warn(capabilityNames[k] + ' beyond model range', outsideRange);
+    if (k === 'zoom')
+      warn(
+        'Accessory overrides preview zoom',
+        units.filter((x) => x.controls.zoom && !x.f.optic && x.f.accessory?.angle !== undefined),
+      );
+  }
+  const framing = l.framing;
+  if (framing)
     warn(
-      'Zoom beyond model range',
-      units.filter((x) => x.range && (l.zoom! < x.range[0] || l.zoom! > x.range[1])).length,
+      'Framing beyond model range',
+      units.filter(({ controls, f }) => {
+        if (!controls.framing) return false;
+        return f.personality?.channels.some(({ role, range }) => {
+          if (!range) return false;
+          const index = bladeAngles.findIndex((r) => r === role);
+          const angle = role === 'shaperRot' ? framing.rotation : framing.angles[index];
+          return angle !== undefined && Math.abs(angle) > Math.abs(range[3]);
+        });
+      }),
     );
-  if (l.gobo && l.gobo !== 'open') notes.push('Gobo artwork · preview only');
+  if (l.gobo && l.gobo !== 'open') warn('Gobo artwork · preview only', units, false);
   if (l.colors.some((c) => !/^#(..)\1\1$/i.test(c)))
-    warn('Full color unavailable', units.filter((x) => !x.controls.color).length);
+    warn('Full color unavailable', units.filter((x) => !x.controls.color));
   return notes;
+}
+
+export function gaps(rig: Inventory, l: Layer) {
+  return layerLimits(rig, l).map((limit) => limit.label);
 }
 
 // Only operate on newly generated layers. A shared layer can still serve mixed
