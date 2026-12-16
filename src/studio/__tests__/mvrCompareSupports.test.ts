@@ -55,6 +55,51 @@ describe('read-only MVR support comparison', () => {
     }
   });
 
+  it('compares verified flat Studio deliveries including explicitly free fixtures', () => {
+    const bytes = exportPortablePlot(fixtures, venue, [
+      { ...set[0], hung: undefined },
+      { ...set[1], hung: ['Two'] },
+    ]);
+    const report = compareMvr(show, bytes);
+    expect(report.totals).toMatchObject({ uuid: 2, changed: 2, issues: 0 });
+    expect(report.rows[0]).toMatchObject({
+      changes: ['Support'],
+      studio: { support: { label: 'LX1', verified: true } },
+      returned: { support: { label: 'No support', verified: true } },
+    });
+    expect(report.rows[0].returned?.support?.uuid).toBeUndefined();
+    expect(report.rows[1]).toMatchObject({
+      changes: ['Support'],
+      studio: { support: { label: 'No support', verified: true } },
+      returned: { support: { label: 'LX2', uuid: scenicPieceId('other'), verified: true } },
+    });
+    expect(compareMvr(show, exportPortablePlot(fixtures, venue, set)).totals.changed).toBe(0);
+  });
+
+  it('keeps tolerant comparison available without trusting stale, unreadable or missing ownership', () => {
+    const unlinked = exportPortablePlot(fixtures, venue, [set[1]]);
+    const stale = unzipSync(unlinked);
+    delete stale['set-' + scenicPieceId('other') + '.glb'];
+    const broken = unzipSync(unlinked);
+    broken[scene] = strToU8(strFromU8(broken[scene]).replace('"hangs":', '"hangs":not-json'));
+    for (const bytes of [zipSync(stale), zipSync(broken), original]) {
+      const report = compareMvr(show, bytes);
+      expect(report.totals).toMatchObject({ uuid: 2, changed: 0, issues: 0 });
+      expect(report.rows[0].returned?.support).toBeUndefined();
+      if (bytes !== original) expect(report.warnings.join()).toMatch(/support links could not be verified/i);
+    }
+  });
+
+  it('prefers a new public parent over a retained manifest with the same world transform', () => {
+    const files = unzipSync(exportPortablePlot(fixtures, venue, [set[0]]));
+    files[scene] = strToU8(strFromU8(files[scene]).replace(/<Fixture uuid=.*?<\/Fixture>/s,
+      `<Truss uuid="${scenicPieceId('other')}"><ChildList>$&</ChildList></Truss>`));
+    const report = compareMvr(show, zipSync(files));
+    expect(report.rows[0].changes).toEqual(['Support']);
+    expect(report.rows[0].returned?.support?.label).toBe('LX2');
+    expect(report.rows[1].returned?.support).toBeUndefined();
+  });
+
   it('reports unknown or duplicate supports without guessing from names or outer parents', () => {
     const id = scenicPieceId('other');
     for (const bytes of [returned(stableUuid('foreign')), returned(id, `<Truss uuid="${id}"/>`)]) {

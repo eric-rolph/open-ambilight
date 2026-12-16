@@ -2,7 +2,7 @@
 import type { Element } from '@xmldom/xmldom';
 import { v5 } from 'uuid';
 import type { Show } from './model';
-import { children, exportMvr, IDENTITY, readScene, transform } from './mvr';
+import { children, exportMvr, IDENTITY, readMvrDocument, readScene, transform } from './mvr';
 import { mvrProfileSets, type GdtfMatch } from './mvrProfiles';
 import { plotProfiles } from './portablePlot';
 import { readEquipmentFiles } from './mvrArchive';
@@ -414,13 +414,33 @@ export function compareMvr(show: Rig, bytes: Uint8Array) {
   const file = inventory(bytes);
   const { parents: cadParents } = cadAncestry(file);
   const supports = supportIndex(show);
-  // A flat archive has no public ownership evidence. Never infer a detach
-  // from an absent parent, or trust a private manifest in a tolerant read.
+  // Only a verified Studio delivery can distinguish an explicitly free unit
+  // from a flattened drawing. The text check just avoids an extra strict
+  // archive read on other files. Public ancestry always takes precedence.
+  let deliveredHangs: Record<string, string | null> | undefined;
+  if (file.mounts && cadParents.every((path) => path.length === 1 && path[0].kind === 'Layer')) {
+    const studio = children(children(file.root, 'UserData')[0], 'Data').find(
+      (d) => d.getAttribute('provider') === 'Open Ambilight' && d.getAttribute('ver') === '1',
+    );
+    if (studio?.textContent && /"hangs"\s*:/.test(studio.textContent)) {
+      try {
+        deliveredHangs = readMvrDocument(bytes, show.venue).deliveredHangs;
+      } catch {
+        // The public inventory remains useful even with broken embedded data.
+      }
+      if (!deliveredHangs) warnings.push('Studio support links could not be verified. Existing links are unchanged.');
+    }
+  }
   const nesting = file.rows.map((m, i) => {
     const parent = cadParents[i].findLast((p) => p.kind === 'Truss' || p.kind === 'SceneObject');
-    if (!parent) return;
-    const mount = supports.drawing({ cadParents }, i, m.uuid)!;
-    m.support = { label: parent.name || mount.label, uuid: parent.uuid, verified: !mount.problem };
+    const uuid = m.uuid.toLowerCase();
+    const mount = supports.drawing({ cadParents, deliveredHangs }, i, uuid);
+    if (!mount) return;
+    m.support = {
+      label: parent?.name || mount.label,
+      uuid: parent ? parent.uuid : deliveredHangs?.[uuid] ?? undefined,
+      verified: !mount.problem,
+    };
     if (mount.problem) m.issues.push('Support · ' + mount.problem);
     return mount;
   });
