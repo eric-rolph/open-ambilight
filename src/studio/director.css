@@ -14,6 +14,41 @@ nav [data-act='conduct'] svg {
   font-size: 12px;
   line-height: 1.5;
 }
+#director-review {
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+#director-review summary {
+  color: var(--cyan);
+  padding: 8px var(--pad);
+  cursor: pointer;
+}
+#director-review summary:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: -2px;
+}
+#director-review.issues summary {
+  color: #ffd098;
+  background: #302824;
+}
+#director-review div {
+  padding: 0 var(--pad) 8px;
+  color: #c6c8d9;
+  max-height: min(32dvh, 280px);
+  overflow-y: auto;
+}
+#director-review p,
+#director-review li {
+  margin: 5px 0;
+}
+#director-review ul {
+  padding-left: 15px;
+  margin: 6px 0;
+}
 #studio[data-mode='conduct'] .master {
   margin-left: auto;
 }

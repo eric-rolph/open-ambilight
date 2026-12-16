@@ -5,7 +5,7 @@ import { beamStyles, framingStyles } from './beamScore';
 import { usesCloud, modelName, session, connectionLabel } from './modelConnection';
 import { arcColors, arcPalettes, arcShapes } from './arcLook';
 import { Director } from './director';
-import { directorPreviewReason } from './trackingRebuild';
+import { programPreviewReason, reviewProgram } from './programming';
 import { isLauncher } from './audio';
 import { schemes } from './harmony';
 import { byId, icon, btn, esc, field, select, range, clock } from './ui';
@@ -21,7 +21,7 @@ function stripe(look: Look) {
 }
 
 export function board(d: Director) {
-  const preview = directorPreviewReason(d.show.cues) ?? (d.freshWheels
+  const preview = programPreviewReason(d.originalCues) ?? (d.freshWheels
     ? 'New music · This draft omits Nightfall’s demo gobo moves. Keep cues or apply an edit to replace the score. Undo restores it.'
     : undefined);
   byId('left').innerHTML =
@@ -33,6 +33,7 @@ export function board(d: Director) {
   </div>
   ${preview ? `<p id="director-preview" role="status">${esc(preview)}</p>` : ''}
   <div id="concept"></div>
+  <details id="director-review"><summary><span role="status"></span></summary><div></div></details>
   <div class="take director-actions">${btn('equipment:score','SlidersHorizontal','Production score','Coordinate light, pixels and virtual effects','box')}</div>
   <div class="take director-actions">
   ${btn('aiTake', 'Layers', 'Keep cues', 'Keep these cues', 'box') + btn('arc', 'ChartSpline', 'Song arc', 'Edit Song arc · A', 'box') + btn('refine', 'Sparkles', 'Refine & keep', 'Refine lighting', 'box')}</div>
@@ -126,8 +127,51 @@ function landmarks(d: Director) {
     '</div>'
   );
 }
+// Rebuilds replace the draft array. A clock tick, seek or held look does not.
+const reviews = new WeakMap<HTMLElement, {
+  saved: Director['cues']; draft: Director['cues']; duration: number; next?: number;
+}>();
+function refreshReview(d: Director) {
+  const panel = byId('director-review');
+  if (!panel) return;
+  const saved = d.show.cues, draft = d.cues, duration = d.show.duration, next = d.map && d.duration;
+  const prior = reviews.get(panel);
+  if (prior && prior.saved === saved && prior.draft === draft && prior.duration === duration && prior.next === next) return;
+  reviews.set(panel, { saved, draft, duration, next });
+  const title = panel.querySelector('summary span')!;
+  const body = panel.querySelector('div')!;
+  if (next === undefined || !draft.length) {
+    panel.classList.remove('issues');
+    title.textContent = d.live ? 'Live take · Check on keep' : 'Waiting for the score';
+    body.textContent = 'Keep cues checks timing, tracked moves and protected edits before replacing your cues.';
+    return;
+  }
+  const before = d.originalCues;
+  const { tracking, conflicts, retained, ok } = reviewProgram(before, draft, duration, next);
+  const issues = [...tracking.conflicts, ...conflicts];
+  const blocked = new Set(issues.map(c => 'index' in c ? c.index : c.beforeIndex));
+  const kept = retained.filter(r => !blocked.has(r.index));
+  const count = (n: number, noun: string) => n + ' ' + noun + (n === 1 ? '' : 's');
+  panel.classList.toggle('issues', !ok);
+  title.textContent = ok ? 'Review · ' + (kept.length ? 'Edits kept in ' + count(kept.length, 'cue')
+    : tracking.total ? count(tracking.carried, 'move') + ' carried' : 'No protected edits')
+    : 'Review · ' + count(issues.length, 'conflict');
+  const rows = kept.map(r => {
+    const old = before[r.index];
+    const result = r.locked ? 'Locked cue' : count(r.fields, 'field') + ' · ' + count(r.layers, 'layer');
+    return `<li>Q${r.index+1}${r.next === r.index ? '' : ' → Q' + (r.next+1)} · ${esc(old.name)}<br>${result}</li>`;
+  });
+  body.innerHTML = `<p>Tracking · ${tracking.carried} of ${tracking.total} carried · ${tracking.locked} protected</p>
+    ${ok ? '' : `<p>Resolve conflicts before keeping this score. To preserve original timing, try <b>rescore prism</b> in Assistant on the existing cues.</p>
+    <ul>${issues.slice(0, 5).map(i => '<li>' + esc(i.message) + '</li>').join('')}</ul>
+    ${issues.length > 5 ? '<p>Showing the first 5 of ' + issues.length + ' conflicts.</p>' : ''}`}
+    ${rows.length ? '<b>Preserved edits</b><ul>' + rows.join('') + '</ul>' : ''}
+    ${ok ? '<p>Keep cues checks the saved show again.</p>' : ''}`;
+}
+
 export function refreshBoard(d: Director) {
   if (!byId('concept')) return;
+  refreshReview(d);
   const p = d.concept;
   updateHTML(
     'concept',
