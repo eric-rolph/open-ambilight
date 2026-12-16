@@ -126,6 +126,45 @@ dialog.mi-panel {
   & .mi-rehearse {
     grid-template-columns: repeat(2, minmax(0, 1fr)) 68px;
   }
+  & .mi-review-clock,
+  & #mi-transport {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  & .mi-review-clock {
+    justify-content: space-between;
+    margin: 8px 0;
+  }
+  & #mi-transport button {
+    min-height: 32px;
+    padding: 5px 10px;
+    font-size: 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  & #mi-play {
+    background: #21373f;
+    color: var(--aqua);
+    min-width: 74px;
+  }
+  & #mi-signal {
+    font-size: 12px;
+    color: var(--aqua);
+  }
+  & #mi-delta:not(:empty) {
+    border-left: 2px solid var(--aqua);
+    background: #192730;
+    padding: 7px 10px;
+    color: #e2f5fb;
+    font-size: 12px;
+    margin-bottom: 7px;
+  }
+  & #mi-audition small {
+    display: block;
+    margin-top: 5px;
+  }
   & #mi-age {
     grid-column: auto;
     width: 100%;

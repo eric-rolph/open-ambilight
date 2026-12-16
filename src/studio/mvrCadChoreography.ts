@@ -2,6 +2,7 @@ import { rankHeads, axes, along, pointAim } from './heads';
 import { pathMover } from './focusPath';
 import { fieldKept } from './programFields';
 import { trackingAt } from './tracking';
+import { cueDuration } from './transition';
 import { cook } from './recipeDesk';
 import type { Show, Cue, Fixture, Venue } from './model';
 import type { CadChange } from './mvrCad';
@@ -10,6 +11,7 @@ export type CadCue = {
   index: number;
   slot?: number;
   name: string;
+  incomingFade?: boolean;
   layers: number;
   effects: string[];
   paths: number;
@@ -67,6 +69,7 @@ export function reconcileChoreography(show: Show, fixtures: Fixture[], changes: 
   const groups = new Set(fixtures.filter((f) => affected.has(f.id)).map((f) => f.group));
   const patch = new Map(show.fixtures.map((f) => [f.id, f]));
   function stack(cues: Cue[], slot?: number) {
+    let previousDirect = false;
     const result = cues.map((cue, index) => {
       const layers = cue.layers.filter(
         (l) =>
@@ -86,13 +89,18 @@ export function reconcileChoreography(show: Show, fixtures: Fixture[], changes: 
       let tracked = 0;
       if (tracking) for (const id of tracking.keys()) if (affected.has(id)) tracked++;
       const highlights = Object.keys(cue.focus).filter((id) => affected.has(id));
-      if (!layers.length && !tracked && !highlights.length && !recipeEffects.size) return cue;
+      // During a timed transition the previous look still owns part of the
+      // output even when the incoming look targets completely different units.
+      const incomingFade = slot === undefined && previousDirect && cueDuration(cue) > 0;
+      previousDirect = !!(layers.length || tracked || highlights.length || recipeEffects.size);
+      if (!previousDirect && !incomingFade) return cue;
       if (slot === undefined) impact.cues++;
       else impact.steps++;
       const row: CadCue = {
         index,
         slot,
         name: cue.name,
+        ...(incomingFade ? { incomingFade: true } : {}),
         layers: layers.length,
         effects: [...new Set(layers.map((l) => l.effect)), ...recipeEffects],
         paths: layers.filter((l) => l.focusPath?.active || l.point).length,

@@ -97,6 +97,8 @@ With the Windows launcher and local model, enter “Match by capability then fil
 
 When a music file is loaded, Studio measures frequencies and onsets from the decoded audio and follows its beat grid. The offline analyzer uses a short history around each seek, so expect some differences from continuous playback. Without a file it uses a repeatable Nightfall test signal. It cannot replay a live input. The speaker toggle is available when the track can be looped at a supported rate.
 
+A transfer stops if it would discard a protected tracking command, including a zero level or a restore instruction. Review the reported cue, fixture and attribute. Choose a destination with a compatible lane or explicitly release protection in the source if you intend to drop the instruction. Review independent playbacks and later songs as well as the first cue list.
+
 Resolve patch conflicts before export or application. **Repatch** replaces destination addresses with a sequential patch starting at 1.001. Inspect the notes and confirm changed selections and focus when prompted.
 
 - **CSV** exports the fixture map, including skipped sources and unassigned destinations. **Save map** stores the destination rig and rules in `Tour-map.json`. Reopen it with **Open rig** against the same source plot. Names, order, positions, modes and resulting assignments must still match. Copying angles requires fresh approval.

@@ -49,7 +49,9 @@ export type TraceReport = {
 };
 export type TraceUpdate = { done: number; total: number };
 
-function runner(show: Show, q: TraceRequest, start: number) {
+export type TraceMusicData = Pick<TraceRequest,'audio'|'bins'|'sensitivity'>;
+export function tracePlayer(show: Show, q: TraceMusicData, start: number) {
+  if (q.audio === 'recording' && !q.bins?.length) throw Error('The audio analysis is missing.');
   const audio = q.audio;
   const signal = audio === 'measured' ? (t: number) => recordingAnalysis(t,q.sensitivity)
     : playerSignal({show,mode:'timeline',audio,sensitivity:q.sensitivity},q.bins ?? new Uint8Array());
@@ -58,7 +60,7 @@ function runner(show: Show, q: TraceRequest, start: number) {
   if (start) player.command('seek',0,Math.min(show.duration,start));
   let packet: Uint8Array<ArrayBuffer> | undefined;
   return {
-    patch: player.patch,
+    patch: player.patch, player,
     read(ms: number) {
       const frame = player.tick(ms);
       return packet = encodeDmx(player.patch,frame.rgb,player.status().blackout,frame.aim,packet);
@@ -116,7 +118,7 @@ type Range = {
 
 // Join spans at physical universe/channel boundaries, never by packet index.
 // A released address has no proposed value. Do not call it a zero or a fade.
-function comparePatch(a: Patch,b: Patch, report: TraceReport) {
+function comparePatch(a: Patch,b: Patch, report: Pick<TraceReport,'compared'|'released'|'assigned'|'reassigned'>) {
   const rows = new Map<string,TraceRow>();
   const next = new Map(b.rows.map((r,i) => [r.id,i]));
   function add(id: string, before: number) {
@@ -184,12 +186,36 @@ function remember(range: Range, index: number, at: number, from: number, to: num
   if (stronger(delta,y.row.peak)) y.row.peak = peak;
 }
 
+/** Compare the same physical slots as a full trace, but keep only this instant.
+ * Repatching remains visible even when no channel level has changed. */
+export function instantTrace(a: Patch, b: Patch) {
+  const layout = { compared: 0, released: 0, assigned: 0, reassigned: 0 };
+  const { ranges } = comparePatch(a,b,layout);
+  return (left: Uint8Array, right: Uint8Array, at: number) => {
+    let changed = 0, delta = 0;
+    let peak: TracePeak | undefined;
+    for (const { x,y,channel,universe,count } of ranges) {
+      const ix = x.offset + channel-x.channel, iy = y.offset + channel-y.channel;
+      for (let i=0; i<count; i++) {
+        const from = left[ix+i], to = right[iy+i];
+        if (from === to) continue;
+        changed++;
+        if (Math.abs(to-from) <= delta) continue;
+        delta = Math.abs(to-from);
+        peak = {at, universe, channel:channel+i, from, to, beforeOwner:x.row.before, afterOwner:y.row.after,
+          beforeSlot:x.local+channel+i-x.channel, afterSlot:y.local+channel+i-y.channel};
+      }
+    }
+    return {...layout, changed, peak};
+  };
+}
+
 /** Render the two detached timelines with the playback engine and real
  * encoder. Retain one strongest example per fixture, never a frame history. */
 export function traceOutput(q: TraceRequest, update?: (state: TraceUpdate) => void): TraceReport {
   const {start,end,frames} = traceWindow(q);
   if (q.audio === 'recording' && !q.bins?.length) throw Error('The audio analysis is missing.');
-  const a = runner(q.before,q,start), b = runner(q.after,q,start);
+  const a = tracePlayer(q.before,q,start), b = tracePlayer(q.after,q,start);
   const bins = Array.from({length:Math.min(48,frames)}, () => ({at:-1,count:0,delta:0}));
   const report: TraceReport = {scope:q.scope,start,end,frames,rate:PLAYER_RATE,audio:q.audio,
     slots:0,universes:[],assigned:0,released:0,reassigned:0,compared:0,rows:[],changed:0,bins,cues:[]};

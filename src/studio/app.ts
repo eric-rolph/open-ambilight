@@ -1504,7 +1504,7 @@ function load(type: string, accept: string, supplied?: File): void {
           scene.prepare(s.fixtures);
           dirty = true;
           toast('Linked models for ' + count + ' fixtures this session · show unchanged');
-        });
+        }, exchangeMusic(s));
       }
     });
   if (supplied) return read(supplied);

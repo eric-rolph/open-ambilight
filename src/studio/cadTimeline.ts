@@ -1,0 +1,60 @@
+import type { Show } from './model';
+import { instantTrace, tracePlayer, type TraceMusicData } from './outputTrace';
+import { PLAYER_RATE } from './playerPackage';
+import { callNumber } from './callNumbers';
+
+/** Two detached timelines start with the same seek, then advance in identical
+ * 25 ms increments. Borrowed stage frames are separate from physical DMX. */
+export function cadTimeline(before: Show, after: Show, index: number, music: TraceMusicData, fraction = 0) {
+  const start = before.cues[index]?.time;
+  const end = before.cues[index + 1]?.time ?? before.duration;
+  if (
+    start === undefined ||
+    !(end > start) ||
+    before.duration !== after.duration ||
+    before.cues.length !== after.cues.length ||
+    before.cues.some((c, i) => c.time !== after.cues[i].time) ||
+    !Number.isFinite(fraction)
+  )
+    throw Error('CAD preview requires matching cue times.');
+  const duration = end - start;
+  const offset = Math.min(0.99999, Math.max(0, fraction)) * duration;
+  const a = tracePlayer(before, music, start + offset),
+    b = tracePlayer(after, music, start + offset);
+  const compare = instantTrace(a.patch, b.patch);
+  let tick = 0;
+  function sample() {
+    const ms = (tick * 1000) / PLAYER_RATE;
+    const left = a.read(ms),
+      right = b.read(ms);
+    const status = a.player.status();
+    const age = status.time - start;
+    const last = offset + (tick + 1) / PLAYER_RATE >= duration - 1e-9;
+    return {
+      before: a.player.preview,
+      after: b.player.preview,
+      at: status.time,
+      age,
+      fraction: age / duration,
+      mix: status.mix,
+      last,
+      delta: compare(left, right, status.time),
+    };
+  }
+  let current = sample();
+  return {
+    get current() {
+      return current;
+    },
+    next() {
+      if (!current.last) {
+        tick++;
+        current = sample();
+      }
+      return current;
+    },
+    rate: PLAYER_RATE,
+    cue: callNumber(before.cues[index], index),
+  };
+}
+export type CadTimeline = ReturnType<typeof cadTimeline>;

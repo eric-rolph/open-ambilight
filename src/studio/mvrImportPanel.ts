@@ -1,6 +1,8 @@
 import { dialog, download, esc, icon, open } from './ui';
 import { cadFields, defaultCad, type CadField, type CadChange, type CadChoice } from './mvrCad';
-import { sampleCadCue } from './mvrCadPreview';
+import { cadAudition } from './cadAudition';
+import { callNumber } from './callNumbers';
+import type { TraceMusic } from './outputPanel';
 import { openMvrCompare } from './mvrComparePanel';
 import { inspectBodies } from './bodyInspector';
 import { readyBody, bindBodies, rematchBodies } from './bodyLibrary';
@@ -46,6 +48,7 @@ export function openMvrImport(
   show: Show,
   apply: (next: Show, mode: MvrMode, bind?: () => void) => void,
   linkOnly: (bind: () => void, count: number) => void,
+  music: TraceMusic,
 ) {
   open(
     'Review MVR',
@@ -165,12 +168,22 @@ export function openMvrImport(
         <input type="range" min="0" max="1000" value="350" id="mi-age" aria-label="Cue progress">
         <output id="mi-seconds" for="mi-age"></output>
       </div>
+      <div class="mi-review-clock">
+        <div id="mi-transport" hidden>
+          <button type="button" id="mi-start" class="box">Cue start</button>
+          <button type="button" id="mi-play" aria-pressed="false">Play cue</button>
+          <button type="button" id="mi-step" title="Advance both plots 25 ms" class="box">+25 ms</button>
+        </div>
+        <span id="mi-signal"></span>
+      </div>
       <div class="mi-pair">
         <figure><figcaption>Studio</figcaption><canvas id="mi-before" aria-label="Current cue"></canvas></figure>
         <figure><figcaption>Proposed</figcaption><canvas id="mi-after" aria-label="Revised cue"></canvas></figure>
       </div>
+      <p id="mi-delta"></p>
       <p id="mi-reference"></p>
-      <small>Shared plot angle · isolated recall without audio or fades · brightest emitter and beam axes within venue bounds. Check actual rig focus separately.</small>
+      <small id="mi-caption"></small>
+      <small>Plots show the brightest cell and beam axis inside the venue. Verify focus and obstructions on site.</small>
     </details>
     ${
       models.length
@@ -198,7 +211,9 @@ export function openMvrImport(
       <button type="button" data-act="close">Cancel</button>
       <button type="button" id="mi-apply" class="primary" disabled>Import selection</button></footer>`;
     if (models.length)
-      button('inspect').onclick = () =>
+      button('inspect').onclick = () => {
+        audition.open = false;
+        preview.close();
         inspectBodies(
           models,
           Math.max(
@@ -206,6 +221,7 @@ export function openMvrImport(
             models.findIndex((l) => !!l.body.tilt),
           ),
         );
+      };
     if (matchedCount)
       button('link').onclick = () => {
         try {
@@ -236,34 +252,27 @@ export function openMvrImport(
     const canvas = el<HTMLCanvasElement>('plot');
     const audition = el<HTMLDetailsElement>('audition');
     const cue = el<HTMLSelectElement>('cue');
-    const age = el<HTMLInputElement>('age');
+    const preview = cadAudition(host, show, music, controller.signal);
     function compareCue() {
-      if (audition.hidden || !audition.open || !draft?.update?.differences) return;
+      if (audition.hidden || !audition.open || !draft?.update?.differences) return preview.close();
       const row = draft.update.impact.rows[cue.selectedIndex];
-      if (!row) return;
+      if (!row) return preview.close();
+      const next = draft.next;
       const changed = new Set(
         draft.update.differences
           .filter((d) => d.selected && d.field !== 'name')
           .map((d) => show.fixtures[d.row].id),
       );
-      for (const [id, scene] of [
-        ['before', show],
-        ['after', draft.next],
-      ] as const) {
-        const { frame, age: offset } = sampleCadCue(scene, row, age.valueAsNumber / 1000);
-        drawMvr(
-          el<HTMLCanvasElement>(id),
-          scene.venue,
-          [],
-          scene.fixtures,
-          camera,
-          undefined,
-          frame,
-          changed,
-        );
-        el('seconds').textContent = '+' + offset.toFixed(2) + ' s';
-      }
+      preview.show({
+        after: next,
+        row,
+        draw(before, after) {
+          drawMvr(el<HTMLCanvasElement>('before'), show.venue, [], show.fixtures, camera, undefined, before, changed);
+          drawMvr(el<HTMLCanvasElement>('after'), next.venue, [], next.fixtures, camera, undefined, after, changed);
+        },
+      });
       el('reference').textContent = [
+        row.incomingFade ? 'Fade from previous cue' : '',
         row.effects.join(', '),
         row.paths + ' paths / points',
         row.tracked + ' tracked',
@@ -274,7 +283,7 @@ export function openMvrImport(
         .join(' · ');
     }
     audition.ontoggle = compareCue;
-    cue.onchange = age.oninput = compareCue;
+    cue.onchange = compareCue;
     const draw = () => {
       if (draft)
         drawMvr(
@@ -427,7 +436,7 @@ export function openMvrImport(
                 (r) =>
                   new Option(
                     (r.slot === undefined ? 'Cue ' : 'Playback ' + r.slot + ' · ') +
-                      (r.index + 1) +
+                      (r.slot === undefined ? callNumber(show.cues[r.index], r.index) : r.index + 1) +
                       ' · ' +
                       r.name,
                     (r.slot ?? 'main') + '/' + r.index,
