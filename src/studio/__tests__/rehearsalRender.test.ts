@@ -7,6 +7,7 @@ import { productionNightfall } from '../nightfallRig';
 import { pixelDefaults } from '../pixelLook';
 import { createShow, fixture } from '../presets';
 import { RehearsalRenderer } from '../rehearsalRender';
+import { replaySamples } from '../replayFrames';
 import * as score from '../scoreSample';
 
 vi.mock('../gpu/renderer', () => ({
@@ -60,6 +61,26 @@ afterEach(() => {
 });
 
 describe('isolated rehearsal stills', () => {
+  it('sends the exact player frames to the stage and wall, without falling back to independent score seeks', () => {
+    const { renderer, gl } = setup();
+    const samples = vi.spyOn(score, 'renderScoreSample');
+    const left = nightfallRecordingShow('arena'), right = structuredClone(left);
+    right.master = .2;
+    const request = 31 - 1e-11;
+    replaySamples(left, right, [request], { start: 30.95, music: { audio: 'measured', sensitivity: 1 } }, pair => {
+      const result = renderer.pair(left, right, request, 'front', true, undefined, 'show', pair);
+      expect(samples).not.toHaveBeenCalled();
+      expect(result.source).toBe('demo wall');
+      expect(gl.wall).toHaveBeenCalledTimes(2);
+      expect(gl.draw.mock.calls[0][1]).toBe(pair.before);
+      expect(gl.draw.mock.calls[1][1]).toBe(pair.after);
+      expect(gl.draw.mock.calls[0][9]).toBe(31000);
+      expect(gl.draw.mock.calls[1][9]).toBe(31000);
+      expect(() => renderer.pair(left, right, 32, 'front', true, undefined, 'show', pair)).toThrow(/timestamps/);
+    });
+    renderer.dispose();
+  });
+
   it('shares the camera, exposure reference and sample time, then copies each side before the next draw', () => {
     const { renderer, gl, contexts, webgl, release } = setup();
     const s = createShow('blank');

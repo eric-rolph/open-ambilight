@@ -10,9 +10,11 @@ const actions = new Set(['pair', 'share', 'poll', 'ack', 'disconnect']);
 const showLimit = 16 * 1024 * 1024;
 const packetLimit = 2 * 1024 * 1024;
 const analysisLimit = 1024 * 1024;
+// Up to 16 MiB of frequency bins in canonical base64 (src/studio/linkMusic.ts).
+const spectrumLimit = 4 * Math.ceil(16 * 1024 * 1024 / 3);
 // The packet is already JSON text. Escaping quotes and backslashes for
 // transport can double its length. Enforce individual sizes after decoding.
-const requestLimit = showLimit + 2 * packetLimit + analysisLimit + 1024;
+const requestLimit = showLimit + 2 * packetLimit + analysisLimit + spectrumLimit + 1024;
 const pending = d => d?.state === 'queued' || d?.state === 'received';
 const exact = (x, keys) => x && typeof x === 'object' && !Array.isArray(x) &&
   Object.keys(x).length === keys.length && keys.every(k => Object.hasOwn(x, k));
@@ -25,8 +27,18 @@ function checkSnapshot(snapshot) {
   const fields = ['show', 'portable', 'selection'];
   if (snapshot && Object.hasOwn(snapshot, 'versions')) fields.push('versions');
   if (snapshot && Object.hasOwn(snapshot, 'analysis')) fields.push('analysis');
+  if (snapshot && Object.hasOwn(snapshot, 'music')) fields.push('music');
   if (!exact(snapshot, fields)) return false;
-  const { show, portable, versions, selection, analysis } = snapshot;
+  const { show, portable, versions, selection, analysis, music } = snapshot;
+  // open() validates the decoded frame count against the verified show.
+  if (music !== undefined) {
+    const recording = music?.audio === 'recording';
+    if (!exact(music, recording ? ['audio', 'sensitivity', 'bins'] : ['audio', 'sensitivity']) ||
+        !['clock', 'nightfall', 'measured', 'recording'].includes(music.audio) ||
+        !Number.isFinite(music.sensitivity) || music.sensitivity < .2 || music.sensitivity > 3 ||
+        (recording && (typeof music.bins !== 'string' || !music.bins.length ||
+          music.bins.length > spectrumLimit || music.bins.length % 4))) return false;
+  }
   if (analysis !== undefined && ((!exact(analysis, ['moments']) && !exact(analysis, ['moments', 'profile'])) ||
       Buffer.byteLength(JSON.stringify(analysis)) > analysisLimit)) return false;
   return show && typeof show === 'object' && !Array.isArray(show) &&
@@ -197,6 +209,7 @@ export async function createStudioLink({ open, leaseMs = 75_000, invitationMs = 
       return reply(res, 413, { error: 'Studio message exceeds the size limit.' });
     // Bound memory to one large upload. Small revocation requests always run.
     const share = action === 'share';
+    if (share && !peer) return reply(res, 403, { error: 'Pair Studio before sharing a snapshot.' });
     if (share && (receiving || peer?.refreshing)) return reply(res, 409, { error: 'A Studio upload is in progress.' });
     if (share) receiving = true;
     let data;

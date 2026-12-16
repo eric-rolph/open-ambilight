@@ -8,6 +8,7 @@ import { ShowEngine } from './engine';
 import { fixtureNumbers, type Show } from './model';
 import { recordingAnalysis, recordingHash, recordingLength } from './nightfallRecording';
 import { buildPatch, encodeDmx } from './patch';
+import { tracePlayer, type TraceMusicData } from './outputTrace';
 import { renderScoreSample, scoreLimits } from './scoreSample';
 
 const recorded = (show: Show) =>
@@ -36,7 +37,7 @@ function previewSignal(show: Show, rgb: Map<string, Uint8Array>) {
   return { fixtures: count, lit, meanPeakRGB: mean(sum), meanRGB: channels.map(mean) };
 }
 
-function side(show: Show) {
+function side(show: Show, music?: TraceMusicData) {
   const { fixtures } = show;
   const allocation = buildPatch(fixtures);
   // A draft may add the first or remove the last fixture. The empty side is
@@ -53,10 +54,18 @@ function side(show: Show) {
     patch,
     read(time: number, audio: AudioAnalysisFrame) {
       // Isolate seeks so motor history and the order of requested times cannot affect the sample.
-      const engine = new ShowEngine();
-      engine.prepare(fixtures);
-      const { index, age, frame } = renderScoreSample(engine, show, time, audio);
-      const wire = encodeDmx(patch, frame.rgb, false, engine.outputAim);
+      const { index, age, frame, wire } = (() => {
+        if (music) {
+          const seek = tracePlayer(show, music, time);
+          const wire = seek.read(0);
+          const { cue, age } = seek.player.status();
+          return { index: cue - 1, age, frame: seek.output, wire };
+        }
+        const engine = new ShowEngine();
+        engine.prepare(fixtures);
+        const target = renderScoreSample(engine, show, time, audio);
+        return { ...target, wire: encodeDmx(patch, target.frame.rgb, false, engine.outputAim) };
+      })();
       const cue = show.cues[index];
       const issues = limits(index);
       const summary = (affected: Set<string>) => ({
@@ -90,7 +99,7 @@ function side(show: Show) {
 /** Compare physical addresses across independent score seeks. The optional fixture
  * selects detail by original one-based number, following its ID through edits.
  * Full-rig totals remain visible even when detail focuses on one fixture. */
-export function agentImpact(before: Show, after: Show, times: number[], fixture?: number) {
+export function agentImpact(before: Show, after: Show, times: number[], fixture?: number, music?: TraceMusicData) {
   const end = Math.min(before.duration, after.duration);
   if (!Array.isArray(times) || !times.length || times.length > 8)
     throw RangeError('Choose 1–8 sample times in seconds.');
@@ -99,7 +108,7 @@ export function agentImpact(before: Show, after: Show, times: number[], fixture?
   if (fixture !== undefined && (!Number.isInteger(fixture) || fixture < 1 || fixture > before.fixtures.length))
     throw RangeError('Choose a one-based fixture number from the original show.');
 
-  const left = side(before), right = side(after);
+  const left = side(before, music), right = side(after, music);
   const target = fixture === undefined ? undefined : before.fixtures[fixture - 1];
   const next = target ? after.fixtures.findIndex(f => f.id === target.id) : -1;
   const measured = recorded(before) && recorded(after);
@@ -158,12 +167,14 @@ export function agentImpact(before: Show, after: Show, times: number[], fixture?
     };
   });
   return {
-    scope: 'Offline encoded cue targets at sampled seconds only. No live inputs, motor history, executors, ' +
+    playback: music ? 'take' : 'score',
+    scope: (music ? 'Recorded playbacks at independent point seeks. No live inputs, motor history, ' :
+      'Offline encoded cue targets at sampled seconds only. No live inputs, motor history, executors, ') +
       'stage-only visuals or equipment output. Rig totals include all fixtures. Changed bytes can overlap ' +
       'assignment changes. Layer limits precede tracking and fades. Detail prioritizes differences. ' +
       'Preview = per-fixture mean RGB and max-component levels (0–255), not photometry.',
-    audio: measured ? 'measured' : 'neutral',
-    signal: measured ? 'Nightfall analysis at unit sensitivity' : 'No shared verified Nightfall recording. Neutral input on both sides.',
+    audio: music?.audio ?? (measured ? 'measured' : 'neutral'),
+    signal: music ? `Take using ${music.audio} at ${music.sensitivity}x sensitivity` : measured ? 'Nightfall analysis at unit sensitivity' : 'No shared verified Nightfall recording. Neutral input on both sides.',
     ...(target ? { fixture: { before: fixture, after: next === -1 ? null : next + 1 } } : {}),
     samples,
   };

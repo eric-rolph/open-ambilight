@@ -187,6 +187,34 @@ test('reject invalid envelopes, never echo parser details, fail atomic replaceme
   await call('ack', { key, id: item.id, state: 'received' }, { status: 409 });
 });
 
+test('spectrum data is private to one explicitly shared revision and omitted by default on refresh', async t => {
+  let opens = 0;
+  const { call, link, pair, advance } = await prepare(t, async data => ({ revision: String(++opens), data }));
+  const key = await pair();
+  const music = { audio: 'recording', sensitivity: 1.25, bins: Buffer.alloc(40 * 256, 123).toString('base64') };
+  const base = { ...snapshot, show: { ...snapshot.show, duration: 1 } };
+  const send = (music, status = 200) => call('share', { key, snapshot: { ...base, music } }, { status });
+  for (const value of [null, [], {}, { ...music, audio: 'clock' }, { ...music, bins: undefined },
+    { ...music, bins: [1] }, { ...music, bins: '' }, { ...music, file: 'confidential' },
+    { ...music, sensitivity: 4 }, { audio: 'unknown', sensitivity: 1 }]) await send(value, 400);
+  assert.equal(opens, 0);
+  assert.deepEqual((await send(music)).json, { revision: '1' });
+  assert.deepEqual(link.current().data.music, music);
+  assert.equal(JSON.stringify(link.status()).includes(music.bins), false);
+  assert.deepEqual((await call('poll', { key })).json, {});
+  await send(undefined);
+  assert.equal(link.current().data.music, undefined);
+  await send({ audio: 'clock', sensitivity: 1.5 });
+  assert.deepEqual(link.current().data.music, { audio: 'clock', sensitivity: 1.5 });
+  await send(music);
+  advance(75_000);
+  assert.throws(link.current);
+  await send(music, 403);
+  const fresh = await pair(link.status().code.split('-')[1]);
+  await call('share', { key: fresh, snapshot: base });
+  assert.equal(link.current().data.music, undefined);
+});
+
 test('only an authenticated browser renews its lease, and old codes cannot pair', async t => {
   const { call, token, link, pair, advance } = await prepare(t);
   assert.ok(link.status().code.endsWith(token));

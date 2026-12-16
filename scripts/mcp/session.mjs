@@ -12,6 +12,9 @@ const { agentLabel, agentOverview, agentCue, agentFixtures } = studio('agentInsp
 const { agentDraft, replayEdit, draftSummary, changePage, musicRows } = studio('agentDraft');
 const { agentImpact } = studio('agentImpact');
 const { explainOutput } = studio('explainOutput');
+const { readLinkMusic } = studio('linkMusic');
+const { rehearsalSignal } = studio('replayMusic');
+const { PLAYER_RATE } = studio('playerPackage');
 const { readLinkAnalysis } = studio('linkAnalysis');
 const { compareWheels, compareWheelRange, wheelMenu } = studio('wheelEvidence');
 const { wheelSteps, verifyWheelSteps, directions, wheelValue } = studio('wheelDirection');
@@ -153,6 +156,8 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
   const original = text && digest(text);
   const base = snapshot ? validateShow(snapshot.show) : show ? validateShow(JSON.parse(text)) : nightfallShowcase();
   if (!show && !snapshot) templateSources(base);
+  const sharedMusic = readLinkMusic(snapshot?.music, base);
+  if (snapshot?.music) snapshot = { ...snapshot, music: undefined };
   const map = readLinkAnalysis(snapshot?.analysis, base);
   const source = await transferSource(base, map);
   if (snapshot && (!snapshot.portable ||
@@ -175,6 +180,17 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
   function find(id) {
     if (!items.has(id)) throw Error('Unknown or discarded draft. Inspect the show to list available drafts.');
     return items.get(id);
+  }
+  const view = id => id ? find(id).plan.show : base;
+  const signalFor = (left, right) => rehearsalSignal(base, left, right, sharedMusic);
+  function pair({ id, against, playback, replayFrom }) {
+    const left = view(against), right = view(id);
+    if (playback === 'score' && replayFrom !== undefined)
+      throw Error('A history start requires take playback.');
+    const take = playback ? playback === 'take' :
+      !!(left.take?.length || right.take?.length || sharedMusic || replayFrom !== undefined);
+    const replay = take ? { start: replayFrom, music: signalFor(left, right) } : undefined;
+    return { left, right, replay };
   }
   function available(name) {
     if (items.size >= limit) throw Error('Session full. Discard a draft first (12 maximum).');
@@ -255,6 +271,23 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
   };
   return {
     revision, writable: !!folder, requireCurrent, selection, context,
+    rehearsal({ id, against, scope, at, ...filters }) {
+      if (id === against) throw Error('Compare two different drafts or omit against to compare to source.');
+      const before = view(against), after = view(id);
+      return { kind: 'compare', before, after, music: signalFor(before, after), cacheKey: this,
+        scope, at: scope === 'show' ? 0 : at ?? selection?.time ?? 0, ...filters };
+    },
+    explanation({ id, peer, replayFrom, expected, start, count, ...query }) {
+      const show = view(id);
+      return { kind: 'explain', show, query, replayFrom: replayFrom ?? query.time, expected,
+        music: signalFor(show, peer === undefined ? show : view(peer === 'source' ? undefined : peer)) };
+    },
+    checkViews({ id, against, peer }) {
+      requireCurrent();
+      view(id);
+      view(against);
+      if (peer && peer !== 'source') view(peer);
+    },
     studioReview({ revision: expected, ids }) {
       if (!snapshot) throw Error('Link a Studio tab first.');
       checkRevision(expected);
@@ -268,7 +301,9 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
         for (const row of info.timeline)
           if (row.music?.source !== 'live capture') row.music = rows[row.cue - 1];
       }
+      const { audio, sensitivity } = signalFor(show, show);
       return { ...info, revision, view: id ?? 'source',
+        rehearsal: { audio, sensitivity, shared: !!sharedMusic, takeEvents: show.take?.length ?? 0, rate: PLAYER_RATE },
         canExport: !!folder, ...(snapshot && { ...context, canSend: true }), drafts: [...items].map(([id, { name }]) => ({ id, name })) };
     },
     cue({ id, cue, layer }) {
@@ -278,9 +313,10 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
       return info;
     },
     fixtures({ id, start, count }) { return agentFixtures(id ? find(id).plan.show : base, start, count); },
-    explain({ id, start = 1, count = 25, ...query }) {
-      const show = id ? find(id).plan.show : base;
-      const { claims, ...sample } = explainOutput(show, query);
+    explain(args, report) {
+      const { id, start = 1, count = 25 } = args;
+      const { show, query, music } = this.explanation(args);
+      const { claims, ...sample } = report ?? explainOutput(show, query, music);
       // Always resolve every active playback before paging. A later claim on
       // another page can override, blend with or tie a claim on this page.
       const slice = page(claims, start, count, c => c);
@@ -392,18 +428,19 @@ export async function openSession({ show, out, versions, snapshot, assertLinked 
       const { summary, plan } = find(id);
       return { draft: summary, ...changePage(plan, start, count) };
     },
-    compare({ id, against, times, fixture }) {
-      if (id === against) throw Error('Compare two different drafts or omit against to compare to source.');
-      return agentImpact(against ? find(against).plan.show : base, find(id).plan.show, times, fixture);
+    compare(args) {
+      if (args.id === args.against) throw Error('Compare two different drafts or omit against to compare to source.');
+      const { left, right, replay } = pair(args);
+      return agentImpact(left, right, args.times, args.fixture, replay?.music);
     },
-    renderInput({ id, against, times, camera, wall }) {
+    renderInput(args) {
       requireCurrent();
-      const left = against ? find(against).plan.show : base;
-      const right = id ? find(id).plan.show : base;
+      const { times, camera, wall } = args;
+      const { left, right, replay } = pair(args);
       if (times.some(t => !Number.isFinite(t) || t < 0 || t >= Math.min(left.duration, right.duration)))
         throw Error('Choose a time inside both scores.');
       const serialized = serializeTourShow(left);
-      return { left: serialized, right: right === left ? serialized : serializeTourShow(right), times, camera, wall };
+      return { left: serialized, right: right === left ? serialized : serializeTourShow(right), times, camera, wall, ...(replay && { replay }) };
     },
     discard({ id }) {
       if (id === sharedDraft) throw Error('Only the operator can replace the shared Studio draft.');

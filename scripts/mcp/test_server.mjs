@@ -40,7 +40,7 @@ test('real stdio client rehearses Nightfall, compares channel results and reopen
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(x => x.name).sort(), [
     'command_guide', 'compare_output', 'discard_draft', 'explain_output', 'export_review', 'inspect_cue', 'inspect_fixtures',
-    'inspect_optics', 'inspect_production', 'inspect_show', 'propose_edit', 'propose_optics', 'review_changes',
+    'inspect_optics', 'inspect_production', 'inspect_show', 'propose_edit', 'propose_optics', 'rehearse_output', 'review_changes',
   ]);
   const guide = await client.readResource({ uri: 'ambilight://studio/commands' });
   assert.match(guide.contents[0].text, /rescore STYLE/);
@@ -388,6 +388,34 @@ test('point explanations preserve competing recorded claims, split addresses and
   const solo = await inspect({ id: blend.id, time: 1.5 });
   assert.equal(solo.claimSummary, 'Executor 5 blends into this tracked attribute.');
   const mute = await call('propose_edit', { revision, name: 'Unmask', lines: ['executor 5 level 0%'] });
+  const seekTimes = { id: mute.id, times: [.5, 1.5, 2.5, 3.5] };
+  const capture = await call('compare_output', seekTimes);
+  assert.equal(capture.playback, 'take');
+  assert.deepEqual(capture.samples.map(x => x.changed > 0), [false, true, true, false]);
+  assert.ok((await call('compare_output', { ...seekTimes, playback: 'score' })).samples.every(x => x.changed === 0));
+  const range = { id: mute.id, scope: 'show' };
+  const report = await call('rehearse_output', range);
+  assert.equal(report.history.frames, 400);
+  assert.equal(report.changedCues, 1);
+  assert.equal(report.changedFrames, 80);
+  assert.equal(report.revision, revision);
+  assert.equal(report.right, mute.id);
+  assert.equal(report.left, 'source');
+  assert.equal(report.rows.length, 1);
+  const { time, replayFrom, universe, channel, from, to, before, after } = report.rows[0].peak;
+  assert.equal(before.cell, 2);
+  assert.equal(after.cell, 2);
+  for (const [side, value, view] of [[before, from, { peer: mute.id }], [after, to, { id: mute.id, peer: 'source' }]]) {
+    const probe = { ...view, ...side, time, replayFrom, expected: { universe, channel, value } };
+    const check = await call('explain_output', probe);
+    assert.equal(check.verified, true);
+    assert.equal(check.observed, value);
+    const conflict = await call('explain_output', { ...probe, expected: { universe, channel, value: value ^ 1 } });
+    assert.equal(conflict.verified, false);
+  }
+  await call('rehearse_output', { ...range, against: mute.id }, /different/i);
+  await call('rehearse_output', { ...range, music: {} }, /invalid/i);
+  await call('explain_output', { ...point, replayFrom: .001 }, /grid|sample|frame/i);
   const exposed = await inspect({ id: mute.id });
   assert.equal(exposed.claimSummary, 'Executor 3 wins this tracked attribute.');
   assert.deepEqual(exposed.rgb, [0, 64, 0]);

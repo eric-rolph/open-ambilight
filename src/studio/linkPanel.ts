@@ -1,6 +1,9 @@
 import { linkAvailable, linkCode, readOffers, replayOffer, sharedScore,
   type LinkOffer, type LinkSource, type LinkView } from './linkReview';
 import type { Show } from './model';
+import type { TraceMusic } from './outputPanel';
+import { signalLabels } from './outputReview';
+import type { TraceMusicData } from './outputTrace';
 import type { SongMap } from './songScan';
 import type { Rehearsal } from './assistantVersions';
 import { clock, esc, icon } from './ui';
@@ -10,6 +13,7 @@ type LinkConfig = {
   dialog:HTMLDialogElement;
   show:Show;
   map?:SongMap;
+  music:TraceMusic;
   capture():LinkView & {current():boolean};
   preview(draft:Rehearsal,seed:string):void;
   keep(packet:string):Promise<void>;
@@ -20,6 +24,7 @@ type LinkConfig = {
 type Peer = {base:string;key:string};
 type Lease = {
   peer:Peer; revision:string; source:LinkSource; view:ReturnType<LinkConfig['capture']>;
+  music?:string;
   stale:boolean; inbox?:{id:string; rows:LinkOffer[]; packet:string};
 };
 const message=(error:unknown)=>error instanceof Error?error.message:'Check the Studio connection.';
@@ -37,7 +42,7 @@ async function request(base:string,action:string,data:object,signal?:AbortSignal
     throw Error('Check the local MCP server and browser access to the local network. Request a new code.');
   }
   if (response.status===403) throw Error('The code or connection expired. Request a new studio_link code.');
-  if (response.status===413) throw Error('Snapshot too large. Use a show under 16 MiB.');
+  if (response.status===413) throw Error('Snapshot too large. The show and optional spectrum each have a 16 MiB limit.');
   if (!response.ok) throw Error(action==='share'
     ? 'The server could not verify this show and draft. Check the source and use matching Studio versions.'
     : 'The session changed. Request a new code.');
@@ -47,7 +52,7 @@ function release(peer:Peer) {
   void request(peer.base,'disconnect',{key:peer.key}).catch(()=>{ /* Expiry also revokes abandoned tabs. */ });
 }
 
-export function linkPanel({dialog,show,map,capture,preview,compare,open,keep}:LinkConfig) {
+export function linkPanel({dialog,show,map,music,capture,preview,compare,open,keep}:LinkConfig) {
   const find=<T extends HTMLElement=HTMLElement>(id:string)=>dialog.querySelector<T>('#'+id)!;
   const button=(id:string)=>find<HTMLButtonElement>(id);
   const toggle=button('sa-link'),panel=find('sl-panel');
@@ -56,20 +61,27 @@ export function linkPanel({dialog,show,map,capture,preview,compare,open,keep}:Li
     return {close(){}};
   }
   toggle.hidden=false;
-  panel.innerHTML=`<div class="sl-heading"><strong>${icon('Cable',16)}Studio link</strong>
+  panel.innerHTML=`<div class="sl-link-heading"><strong>${icon('Cable',16)}Studio link</strong>
       <span id="sl-state">MCP</span><button type="button" id="sl-collapse" aria-label="Collapse Studio link">${icon('ChevronDown',15)}</button></div>
     <div id="sl-start">
-      <p>Ask your local assistant for a <code>studio_link</code> code. Paste it here to work on this show together.</p>
-      <label for="sl-code">One-time code</label>
-      <div class="sl-flex"><input id="sl-code" type="password" autocomplete="off" spellcheck="false"
-        maxlength="52" placeholder="Paste code" aria-describedby="sl-privacy">
-        <button type="button" class="box" id="sl-share">${icon('Cable',15)}Share snapshot</button></div>
-      <p id="sl-privacy">Only use a code you requested. The local server receives the show, previewed steps, selection and section analysis. Your assistant may send tool results to its provider.</p>
-      <a target="_blank" rel="noopener noreferrer" href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/studio-mcp.md#link-an-open-studio-tab">Set up a local assistant ↗</a>
+      <p>Ask your <a target="_blank" rel="noopener noreferrer" href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/studio-mcp.md#link-an-open-studio-tab">local assistant ↗</a> for a <code>studio_link</code> code. Only use a code you requested.</p>
+      <p id="sl-privacy">The local server receives the show, previewed steps, selection and section analysis. Your assistant may send tool results to its provider.</p>
     </div>
     <div id="sl-session" hidden>
       <div class="sl-source"><strong id="sl-name"></strong><span id="sl-revision"></span></div>
       <div id="sl-meta"></div>
+      <div id="sl-audio-state"></div>
+    </div>
+    <div id="sl-audio">
+      <label><input type="checkbox" autocomplete="off" id="sl-music" aria-describedby="sl-audio-info">
+        Include Output check analysis this time</label>
+      <p id="sl-audio-info">Adds sensitivity and, for recordings, 40 Hz spectrum data to the local snapshot. No audio file is attached.</p>
+    </div>
+    <div id="sl-pair">
+      <label for="sl-code">One-time code</label>
+      <div class="sl-flex"><input id="sl-code" type="password" autocomplete="off" spellcheck="false"
+        maxlength="52" placeholder="Paste code" aria-describedby="sl-privacy">
+        <button type="button" class="box" id="sl-share">${icon('Cable',15)}Share snapshot</button></div>
     </div>
     <div id="sl-status" role="status" aria-live="polite"></div>
     <div id="sl-inbox"></div>
@@ -79,8 +91,9 @@ export function linkPanel({dialog,show,map,capture,preview,compare,open,keep}:Li
       <button type="button" id="sl-dismiss" hidden>Dismiss all</button>
       <button type="button" id="sl-refresh" class="box">${icon('RotateCcw',14)}Share latest</button>
     </div>
-    <p id="sl-boundary" hidden>Share latest replaces the assistant’s snapshot and remote drafts. Closing Show assistant disconnects.</p>`;
+    <p id="sl-boundary" hidden></p>`;
   const code=find<HTMLInputElement>('sl-code'),start=find('sl-start'),session=find('sl-session');
+  const include=find<HTMLInputElement>('sl-music'),audioState=find('sl-audio-state');
   const status=find('sl-status'),inbox=find('sl-inbox'),share=button('sl-share'),refresh=button('sl-refresh');
   const dismiss=button('sl-dismiss'),save=button('sl-keep');
   let tab:Lease|undefined,peer:Peer|undefined,task:AbortController|undefined,interval=0;
@@ -99,9 +112,17 @@ export function linkPanel({dialog,show,map,capture,preview,compare,open,keep}:Li
     toggle.setAttribute('aria-label','Studio link · '+label);
     find('sl-state').textContent=label;
     panel.dataset.state=toggle.dataset.state;
-    start.hidden=!!tab;
+    start.hidden=find('sl-pair').hidden=!!tab;
     session.hidden=!tab;
     share.disabled=code.disabled=working;
+    include.disabled=working||!!count;
+    if (count) include.checked=false;
+    find('sl-audio').hidden=!!count;
+    audioState.textContent=tab?.music?'Shared · '+tab.music:'Output check analysis off';
+    audioState.hidden=!tab;
+    audioState.classList.toggle('sl-shared',!!tab?.music);
+    find('sl-boundary').textContent=(tab?.music && !count ? 'Leave unchecked to remove analysis on the next share. ' : '')+
+      'Share latest replaces the snapshot and remote drafts. Closing Show assistant disconnects.';
     find('sl-tools').hidden=!tab&&!working;
     refresh.hidden=!tab||!!count;
     save.hidden=dismiss.hidden=!count;
@@ -121,6 +142,7 @@ export function linkPanel({dialog,show,map,capture,preview,compare,open,keep}:Li
   };
   function expand(visible:boolean) {
     panel.hidden=!visible;
+    if (!visible) include.checked=false;
     toggle.setAttribute('aria-expanded',String(visible));
     if (visible) {
       open();
@@ -136,11 +158,15 @@ export function linkPanel({dialog,show,map,capture,preview,compare,open,keep}:Li
     tab=peer=undefined;
     working=false;
     code.value='';
+    include.checked=false;
     paint();
     tell(reason,warn);
   }
   function changed(link:Lease) {
-    if (!link.stale && !link.view.current()) link.stale=true;
+    if (!link.stale && !link.view.current()) {
+      link.stale=true;
+      include.checked=false;
+    }
     return link.stale;
   }
   function ack(link:Lease,id:string,state:string,signal:AbortSignal) {
@@ -261,6 +287,9 @@ export function linkPanel({dialog,show,map,capture,preview,compare,open,keep}:Li
   }
   async function publish() {
     if (working || !alive() || tab?.inbox) return;
+    // Consent is for one snapshot only, including failed or cancelled attempts.
+    const withMusic=include.checked;
+    include.checked=false;
     let invite:ReturnType<typeof linkCode>|undefined;
     let view:ReturnType<typeof capture>;
     try {
@@ -272,7 +301,19 @@ export function linkPanel({dialog,show,map,capture,preview,compare,open,keep}:Li
     paint();
     tell('Checking the show and selection…');
     try {
-      const {source,payload}=await sharedScore(show,map,view);
+      let sample:TraceMusicData|undefined;
+      if (withMusic) {
+        tell('Preparing Output check analysis…');
+        try {
+          sample=await music(signal,p=>{
+            if (!signal.aborted && alive()) tell('Analyzing recording · '+Math.round(p*100)+'%');
+          });
+        } catch {
+          throw Error('Could not prepare Output check analysis. Check the recording or share without it.');
+        }
+        if (signal.aborted || !alive()) return;
+      }
+      const {source,payload}=await sharedScore(show,map,view,sample);
       if (signal.aborted || !alive()) return;
       if (!view.current()) throw Error('The draft changed. Check your steps before sharing.');
       if (!peer && invite) {
@@ -288,7 +329,8 @@ export function linkPanel({dialog,show,map,capture,preview,compare,open,keep}:Li
       const {revision}=await request(peer!.base,'share',{key:peer!.key,snapshot:payload},signal);
       if (signal.aborted || !alive()) return;
       if (typeof revision!=='string' || !/^[0-9a-f]{64}$/.test(revision)) throw Error('Invalid Studio revision.');
-      tab={peer:peer!,revision,view,source,stale:!view.current()};
+      tab={peer:peer!,revision,view,source,stale:!view.current(),
+        music:sample && signalLabels[sample.audio]+' · '+sample.sensitivity+'× sensitivity'};
       tell(tab.stale?'Local edits since sharing. Share latest to continue.':'Connected. Waiting for proposals.',tab.stale);
     } catch(e) {
       if (!signal.aborted) stop(message(e),true);

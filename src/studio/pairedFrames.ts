@@ -2,6 +2,7 @@ import { cueAt, type Show } from './model';
 import { recordingHash, recordingLength } from './nightfallRecording';
 import { frameEvidence } from './rehearsalEvidence';
 import { RehearsalRenderer, type RehearsalCamera } from './rehearsalRender';
+import type { PlaybackPair } from './replayFrames';
 import type { AudioAnalysisFrame } from '../types';
 
 export const frameViews = {
@@ -18,16 +19,19 @@ export function readPixels(image: HTMLCanvasElement) {
 }
 
 export function pairedFrame(renderer: RehearsalRenderer, left: Show, right: Show,
-  time: number, camera: RehearsalCamera, audio?: AudioAnalysisFrame, wall: 'show' | 'patch' = 'show') {
+  time: number, camera: RehearsalCamera, audio?: AudioAnalysisFrame, wall: 'show' | 'patch' = 'show',
+  playback?: PlaybackPair) {
   if (!Number.isFinite(time) || time < 0 || time >= Math.min(left.duration, right.duration))
     throw Error('Choose a time inside both shows.');
   const measured = commonRecording(left, right);
-  const pair = renderer.pair(left, right, time, camera, measured, audio, wall);
+  const pair = renderer.pair(left, right, time, camera, measured, audio, wall, playback);
   const { before, after } = pair;
   const evidence = frameEvidence(readPixels(before), readPixels(after));
   return { before, after, metrics: {
     time, camera, wall, source: pair.source,
-    beforeCue: cueAt(left.cues, time) + 1, afterCue: cueAt(right.cues, time) + 1,
+    beforeCue: playback?.beforeCue ?? cueAt(left.cues, time) + 1,
+    afterCue: playback?.afterCue ?? cueAt(right.cues, time) + 1,
+    ...(playback && { history: playback.history }),
     ...evidence,
   } };
 }

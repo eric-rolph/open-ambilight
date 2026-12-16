@@ -1,7 +1,9 @@
 import { checkSharedDraft, replayEdit } from './agentReplay';
 import { exportVersions, importVersions, transferSource, type Rehearsal } from './assistantVersions';
 import { linkAnalysis } from './linkAnalysis';
+import { linkMusic } from './linkMusic';
 import { cueAt, type Show } from './model';
+import type { TraceMusicData } from './outputTrace';
 import type { PlanPosition } from './showPlan';
 import type { SongMap } from './songScan';
 import { serializeTourShow } from './tourShow';
@@ -30,10 +32,11 @@ export function linkAvailable(url:URL) {
     (url.origin==='https://eric-rolph.github.io' && url.pathname.startsWith('/open-ambilight/'));
 }
 
-export async function sharedScore(show:Show,map:SongMap|undefined,state:LinkView) {
+export async function sharedScore(show:Show,map:SongMap|undefined,state:LinkView,sample?:TraceMusicData) {
   const {draft,position,view,time}=state;
   if (draft) checkSharedDraft(show,draft);
   const analysis=linkAnalysis(show,map);
+  const music=sample && linkMusic(show,sample);
   const packed=JSON.parse(serializeTourShow(show));
   const source=await transferSource(show,map);
   const versions=draft && exportVersions(source,[{
@@ -45,7 +48,7 @@ export async function sharedScore(show:Show,map:SongMap|undefined,state:LinkView
     layer:position.cue===index && view.cues[index].layers[position.layer] ? position.layer+1 : 1,
     fixture:view.fixtures[position.fixture] ? position.fixture+1 : null,
   };
-  return {source, payload:{show:packed,portable:source.portable,selection,versions,analysis}};
+  return {source, payload:{show:packed,portable:source.portable,selection,versions,analysis,...(music && {music})}};
 }
 
 export function replayOffer(show:Show,map:SongMap|undefined,source:LinkSource,draft:Rehearsal) {

@@ -84,8 +84,8 @@ test('tab mode cannot read or write files, inspect a fallback show or apply comm
   }
   const { client, call, pair, post } = await connect(t, '--render');
   const names = (await client.listTools()).tools.map(x => x.name);
-  assert.equal(names.length, 17);
-  for (const name of ['studio_link', 'send_to_studio', 'disconnect_studio', 'propose_look', 'render_comparison', 'explain_output'])
+  assert.equal(names.length, 18);
+  for (const name of ['studio_link', 'send_to_studio', 'disconnect_studio', 'propose_look', 'render_comparison', 'explain_output', 'rehearse_output'])
     assert.ok(names.includes(name));
   assert.ok(!names.includes('export_review'));
   const point = { fixture: 1, time: 1, attr: 'color', cell: 120 };
@@ -304,7 +304,7 @@ test('linked Director map governs source identity, musical evidence, shared and 
 });
 
 test('every successful share rotates revision and discards old offers, including identical snapshots', async t => {
-  const { call, pair } = await connect(t);
+  const { call, pair, client } = await connect(t);
   const tab = await pair();
   const base = nightfallShowcase();
   const snapshot = await capture(base);
@@ -324,7 +324,18 @@ test('every successful share rotates revision and discards old offers, including
   await tab('share', { snapshot: bad }, 400);
   assert.equal((await call('inspect_show')).revision, revision);
   assert.equal((await call('studio_link')).lastDelivery.id, offer.id);
+  // A new share while the 400-fixture rehearsal is running must retire
+  // the job, even when the new show has identical content.
+  let notify;
+  const started = new Promise(resolve => { notify = resolve; });
+  const pending = client.callTool({ name: 'rehearse_output', arguments: { id, scope: 'show' } },
+    undefined, { onprogress: notify, timeout: 30000 });
+  const tick = await Promise.race([started, pending]);
+  assert.ok(tick.total > 7000 && tick.progress < tick.total, 'A full trace should report progress');
   const fresh = await tab('share', { snapshot });
+  const expired = await pending;
+  assert.equal(expired.isError, true);
+  assert.match(expired.content[0].text, /new revision|pair studio/i);
   assert.notEqual(fresh.revision, revision);
   assert.deepEqual((await call('inspect_show')).drafts, []);
   assert.deepEqual(await tab('poll'), {});

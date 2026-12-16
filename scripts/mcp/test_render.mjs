@@ -2,6 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createJiti } from 'jiti';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -99,4 +102,47 @@ test('MCP renders synchronized Studio pairs, without adopting the edit', async t
   assert.equal((await call('inspect_show')).revision, revision);
   await call('discard_draft', { id });
   await call(render, { id, times: [drop] }, /discarded/i);
+});
+
+test('a recorded action produces the same evidence in the take, channel trace and rendered pixels', async t => {
+  const jiti = createJiti(import.meta.url);
+  const { createShow, fixture, makeLayer } = jiti('../../src/studio/presets.ts');
+  const { serializeTourShow } = jiti('../../src/studio/tourShow.ts');
+  const { makeExecutor } = jiti('../../src/studio/executorDesign.ts');
+  const show = createShow('blank');
+  show.duration = 4;
+  show.master = show.levels.center = 1;
+  show.fixtures = [fixture('strip', 'center', .5, .5, .5, { id: 'rail', ledCount: 120 })];
+  show.cues = [{ time: 0, id: 'red', name: 'Red', fade: 0, notes: '', focus: {},
+    layers: [makeLayer({ effect: 'solid', target: 'all', signal: 'off', level: 1, colors: Array(3).fill('#ff0000') })] }];
+  const x = { ...makeExecutor(4, show.cues), trackingPriority: 50, attack: 0, release: 0 };
+  x.steps[0].tracking = { rail: { 'cell:5:color': { kind: 'move', value: '#00ff00', owner: 'operator' } } };
+  show.executors = [x];
+  show.take = [{ executor: x.id, at: 1.12, action: 'go' }];
+  const dir = mkdtempSync(join(tmpdir(), 'ambilight-take-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'rail.show.json');
+  writeFileSync(file, serializeTourShow(show));
+  const { call } = await connect(t, '--render', '--show', file);
+  const { revision, rehearsal } = await call('inspect_show');
+  assert.equal(rehearsal.takeEvents, 1);
+  const { id } = await call('propose_edit', { revision, name: 'Dim', lines: ['executor 4 level 0%'] });
+  const { rows } = await call('rehearse_output', { id, scope: 'show' });
+  const peak = rows[0].peak;
+  assert.equal(peak.time, 1.125);
+  const target = await call('explain_output', { ...peak.after, time: peak.time, replayFrom: peak.replayFrom,
+    id, peer: 'source', expected: { universe: peak.universe, channel: peak.channel, value: peak.to } });
+  assert.equal(target.verified, true);
+  const args = { id, camera: 'pixels', times: [peak.time, 1.1, peak.time] };
+  const take = await call(render, { ...args, replayFrom: peak.replayFrom });
+  assert.deepEqual(take.samples.map(s => s.history.frames), [46, 45, 46]);
+  assert.deepEqual(take.samples.map(s => s.delta.changedPixels), [480, 0, 480]);
+  assert.deepEqual(take.hashes.slice(0, 2), take.hashes.slice(4));
+  const seeks = await call(render, args);
+  assert.deepEqual(seeks.hashes, take.hashes);
+  assert.equal(seeks.samples[0].history.frames, 1);
+  const stack = await call(render, { ...args, playback: 'score' });
+  assert.ok(stack.samples.every(s => !s.history && !s.delta.changedPixels));
+  await call(render, { ...args, playback: 'score', replayFrom: 0 }, /take/i);
+  await call(render, { ...args, replayFrom: .01 }, /frame|40 Hz|grid/i);
 });

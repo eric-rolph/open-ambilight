@@ -11,6 +11,7 @@ import { isLamp } from './heads';
 import type { Show } from './model';
 import { recordingAnalysis, recordingHash, recordingLength } from './nightfallRecording';
 import { seatAt } from './redBowl';
+import type { PlaybackPair } from './replayFrames';
 import { renderScoreSample } from './scoreSample';
 
 export type RehearsalCamera = 'front' | 'wide' | 'side' | 'audience' | 'rear' | 'pixels';
@@ -60,7 +61,7 @@ function newStage(): Stage {
   }
 }
 
-/** Independent, fixed-resolution stills. One disposable GPU stage serves both
+/** Fixed-resolution stills. One disposable GPU stage serves both
  * sides. No live desk state, media, autonomous cameras or output connections. */
 export class RehearsalRenderer {
   private stage?: Stage;
@@ -77,18 +78,20 @@ export class RehearsalRenderer {
   }
 
   pair(before: Show, after: Show, time: number, camera: RehearsalCamera, measured: boolean,
-    audio?: AudioAnalysisFrame, wallMode: RehearsalWallMode = 'show') {
-    return this.capture(before, after, time, camera, measured, audio, wallMode);
+    audio?: AudioAnalysisFrame, wallMode: RehearsalWallMode = 'show', playback?: PlaybackPair) {
+    return this.capture(before, after, time, camera, measured, audio, wallMode, playback);
   }
 
   private capture(before: Show, proposal: Show | undefined, time: number, camera: RehearsalCamera,
-    measured: boolean, audio: AudioAnalysisFrame | undefined, wallMode: RehearsalWallMode) {
+    measured: boolean, audio: AudioAnalysisFrame | undefined, wallMode: RehearsalWallMode, playback?: PlaybackPair) {
     if (this.disposed) throw Error('Rehearsal renderer was disposed.');
+    if (playback && playback.time !== time) throw Error('Playback and stage timestamps must match.');
     const after = proposal ?? before;
     const pose = position(before, after, camera);
-    const input = audio ?? (measured && nightfall(before) && nightfall(after)
+    const input = audio ?? (!playback && measured && nightfall(before) && nightfall(after)
       ? recordingAnalysis(time, 1) : EMPTY_AUDIO_ANALYSIS);
-    const a = sample(before, time, input), b = proposal ? sample(after, time, input) : a;
+    const a = playback?.before ?? sample(before, time, input);
+    const b = playback?.after ?? (proposal ? sample(after, time, input) : a);
     if (!pose) {
       const rows = new Map<string, number>();
       for (const f of [...before.fixtures, ...after.fixtures])
@@ -97,13 +100,16 @@ export class RehearsalRenderer {
       return { before: left, after: proposal ? this.pixels(b, rows) : left, source: 'RGB rows' as const };
     }
     const stage = this.stage ??= newStage();
+    // Use the player's exact tick at a cue boundary. A decimal request can be
+    // just to either side of it after conversion to the 40 Hz time base.
+    const at = playback?.before.fxTime ?? time;
     const wall = wallMode === 'show'
-      ? stage.walls.show(before, after, a, b, time)
-      : stage.walls.sample(before, after, a, b, time, true);
+      ? stage.walls.show(before, after, a, b, at)
+      : stage.walls.sample(before, after, a, b, at, true);
     const source: Source = wall?.source ?? 'fixture pixels';
     const reference = { fixtures: before.fixtures.length, lamps: before.fixtures.filter(isLamp).length };
-    const left = this.draw(stage, before, a, pose, time, reference, wall?.original);
-    const right = proposal ? this.draw(stage, after, b, pose, time, reference, wall?.proposed) : left;
+    const left = this.draw(stage, before, a, pose, at, reference, wall?.original);
+    const right = proposal ? this.draw(stage, after, b, pose, at, reference, wall?.proposed) : left;
     return { before: left, after: right, source };
   }
 

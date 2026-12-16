@@ -24,7 +24,9 @@ export async function renderReview(request, caller) {
   busy = true;
   let browser;
   const close = () => browser?.close().catch(() => {});
-  const timeout = AbortSignal.timeout(45000);
+  // Replaying both complete rigs at 40 Hz takes longer than isolated seeks.
+  const seconds = request.replay?.start === undefined ? 45 : 180;
+  const timeout = AbortSignal.timeout(seconds * 1000);
   const signal = AbortSignal.any([caller, timeout]);
   signal.addEventListener('abort', close, { once: true });
   try {
@@ -56,7 +58,7 @@ export async function renderReview(request, caller) {
     if (result.images.some(image => image.length > 1500000)) throw Error('Preview image exceeds the allowed size.');
     return result;
   } catch (error) {
-    if (timeout.aborted) throw Error('Rendering exceeded 45 seconds. Try fewer cues or views.');
+    if (timeout.aborted) throw Error(`Rendering exceeded ${seconds} seconds. Try fewer cues or a shorter interval.`);
     if (caller.aborted) throw Error('Rehearsal canceled.');
     // Playwright diagnostics may contain installation paths and call logs.
     const message = error instanceof Error ? error.message.split(/[\r\n]/, 1)[0] : '';

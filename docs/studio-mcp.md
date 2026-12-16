@@ -39,7 +39,7 @@ Use Node 22, run `npm ci` in your Open Ambilight checkout, then register the fol
 4. Open the steps under each proposal. Use the split view button to compare the working look with the alternative at the same instant. **Save versions** keeps the batch on this device without changing the draft. **Dismiss all** clears the inbox. **Preview** loads one option into the ordinary editor and clears the other offers from the inbox.
 5. Change any step, check **Original**, **Proposed** and **Output check**, then use **Apply changes** to keep one undoable edit. Draft Undo returns to your previous preview. If you want another pass, choose **Share latest** before applying. Closing Show assistant disconnects.
 
-**What is shared.** The browser sends the source show, current selection, previewed steps and any available Director sections and musical profile to the local server. A complete show can contain names, patch addresses, geometry, timing and recorded analysis. The separate Director map excludes audio, hit lists and stem arrays. The client can forward tool results or images to its provider. Disconnecting cannot retract results a client already received. Keep confidential projects on trusted local systems.
+**What is shared.** The browser sends the source show, current selection, previewed steps and any available Director sections and musical profile to the local server. A complete show can contain names, patch addresses, geometry, timing and recorded analysis. The separate Director map excludes audio, hit lists and stem arrays. **Include Output check analysis this time** optionally adds the current signal, sensitivity and, for a local recording, a time series of frequency bins (up to 16 MiB decoded). Treat that derived data as sensitive. The checkbox resets after sharing. Share again with the option off to replace the snapshot. The client can forward tool results or images to its provider. Disconnecting cannot retract results a client already received. Keep confidential projects on trusted local systems.
 
 **Session limits.** One tab per server. The server listens only on IPv4 loopback in this mode. The site never launches it. The code goes in a masked field, never in a URL. A tab that stops checking in for 75 seconds loses the link. Use **Disconnect** or `disconnect_studio` to revoke it sooner. Request a new code after disconnect. Use [file exchange](#connect-a-client) if your browser blocks local connections. Do not combine `--studio` with `--show`, `--versions` or `--out`.
 
@@ -68,7 +68,18 @@ For a strip, try `{"fixture":1,"cell":2,"attr":"color","time":2.5}`. The optiona
 - Use `claims` for priority, source step, release, protection, before and after values and the reason for each result. Continue at `nextStart` for more than 25 claims. The mix uses all playbacks on every page.
 - Use `propose_edit` for the specific cue or playback step and inspect the new ID. Check surrounding times and nearby emitters. Let the operator decide whether to keep the draft.
 
-This is a single timeline seek with recorded playback actions. A verified Nightfall recording uses its measured analysis. Other projects use their beat clock. The linked client receives no audio file. `compare_output` samples the underlying cue stack without playbacks. For motor history, recorded audio analysis and a full comparison, use [Explain output in Studio](show-assistant.md#explain-output) from an Output check peak.
+By default the player seeks directly to one instant, including recorded playback actions. A verified Nightfall show uses its measured analysis. Other projects use their beat clock unless you share the active signal. Include `replayFrom` to reconstruct earlier frames. The [Studio inspector](show-assistant.md#explain-output) can open the same kind of comparison from an Output check peak.
+
+## Rehearse the recorded take
+
+Start with `inspect_show`. Check `rehearsal.takeEvents`, audio and sensitivity on the source and draft. A paired tab can include its current Output check analysis for one share. The default is off. The server can use that spectrum in memory. Tool results contain signal labels and simulated values. Keep the local audio file in Studio.
+
+1. Call `rehearse_output` with the draft `id` and `at` in seconds. The default runs the proposed cue from its start. Choose `scope: "show"` to include earlier motion and fades, or `"frame"` for an isolated seek. Use `against` for a second draft.
+2. Look at patch changes, changed cues and rows. Page with `nextStart` and `nextCueStart`. A fixture number belongs to the selected side. Use `attribute` to look for peaks in one family. Times are sampled every 25 ms. Full shows can take minutes. Allow at least five minutes on the client for a whole show. The worker cancels at four minutes and sends updates when the client requests progress. A new share, disconnect or discarded input invalidates the job.
+3. For a row's peak, pass `time`, `replayFrom` and the relevant side's fixture, attr, slot and optional cell to `explain_output`. Select the same view with `id` (omit for the source). Pass the other view as `peer` (a draft ID or `"source"`) to reproduce the paired audio policy. Supply `expected` with the peak universe, channel and value (`from` on the left, `to` on the right). Check `verified` and `observed`. An unassigned side has no fixture to inspect. If `beforeEnded` or `afterEnded` is true, that deck has ended and cannot be sought there. Check the reported slot role before attributing a shutter or control byte to a level lane.
+4. With rendering enabled, give `render_comparison` the same pair, `times: [peak.time]` and `replayFrom`. For quick checks, omit the history start. Both rendering and `compare_output` automatically include recorded events or shared music when present. Use `playback: "take"` to force the player or `"score"` to isolate cue targets. Only take playback accepts a history start.
+
+A seek starts fresh at the requested time. A replay reconstructs player history from the given start at 40 Hz. If a draft changes the recording or duration, a shared spectrum no longer fits both decks and both use the clock. These are in-memory rehearsals. Live controls, device feedback, physical travel and venue performance require independent checks. `propose_look` fits the cue stack. Rehearse its result before accepting it.
 
 ## Inspect a wheel through a cue change
 
@@ -231,7 +242,8 @@ Use a separate folder per production. The server cannot browse for projects, fol
 | `propose_optics` | [Rehearse one or more wheel positions](#propose-a-wheel-edit) on a fixture range with tracking and simulated readback. |
 | `review_changes` | See editable commands, checks, confirmation requirements and pages of changed values. Studio retains the full review. |
 | `explain_output` | Trace one attribute through the programmed look, recorded playbacks, masters and simulated channels. |
-| `compare_output` | Sample the cue stack without playbacks. Compare source versus a draft, or two drafts using `against`. See rig-wide differences and selected channel details at up to eight instants. |
+| `rehearse_output` | Compare a frame, a cue or an entire recorded performance and return replayable channel evidence. |
+| `compare_output` | Sample independent instants with optional recorded playbacks. Compare source versus a draft, or two drafts using `against`. See rig-wide differences and selected channel details at up to eight instants. |
 | `render_comparison` | With `--render`, compare paired timeline images and screen measurements. |
 | `propose_look` | With `--render`, target a measured luma change per cue, optionally change the palette and review the resulting draft. |
 | `export_review` | With `--out`, export selected draft IDs as one Studio review file. |
@@ -256,6 +268,8 @@ For example, use `propose_edit` with the current revision from `inspect_show` an
 The same planner enforces protected fields, tracking and patch validation. Create new projects and release locks in Studio. Use `direction` for a request like “Make the first drop glacier blue with 70% motion” or `style` for a whole-song draft. Long arrangements may require smaller edits. The client can select commands and reason about results. The server runs no autonomous background edits.
 
 ## What the tests establish
+
+Run `npm run test:mcp` and `npm run test:mcp:render` to exercise the server with the SDK. Against a local preview, `python scripts/smoke_rehearse_take.py http://127.0.0.1:5264/` checks a protected emitter, isolation of the cue stack, action jumps and the report-to-frame workflow. `python scripts/smoke_share_signal.py http://127.0.0.1:5264/` checks the opt-in using a generated recording.
 
 Run `python scripts/smoke_explain_output.py http://127.0.0.1:5264/` against a built preview. Chrome checks a rotating gobo on Nightfall, then two playbacks competing for one emitter on a strip spanning universes 72 and 73. The test checks protected edits, desktop and phone layouts, replay of the reported values, trace export, Apply and exact Undo.
 
