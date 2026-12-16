@@ -3,7 +3,7 @@ import { session } from './modelConnection';
 import { clamp, cueAt, type Cue, type Show } from './model';
 import { cueDuration } from './transition';
 import { carryTracking } from './trackingRebuild';
-import { rebuildProgram } from './programming';
+import { paletteRole, rebuildProgram } from './programming';
 import { fitGenerated, inventory, type Inventory } from './equipment';
 import { type Moment, type Scene, type SongMap, scanTrack, envelopeMap } from './songScan';
 import { arrangeMap } from './motif';
@@ -623,12 +623,37 @@ export class Director {
     this.scanIssue = '';
     this.rebuild();
   }
+  // Keep generated IDs separate from the saved cue IDs which rebuildProgram
+  // may restore. A new hit at the same index is a different musical moment.
+  private readonly draftIds = new WeakMap<Moment, { cue: string; layers: Map<string, string> }>();
+  private identifyDraft(m: Moment, cue: Cue) {
+    let ids = this.draftIds.get(m);
+    if (!ids) {
+      ids = { cue: cue.id, layers: new Map() };
+      this.draftIds.set(m, ids);
+    }
+    cue.id = ids.cue;
+    const seen = new Map<string, number>();
+    for (const layer of cue.layers) {
+      // Lead and Gather include the palette name. The role and target survive
+      // a regrade even when optional effects appear or change stack order.
+      const role = paletteRole(layer.name) ?? layer.name;
+      const key = JSON.stringify([role, layer.target, layer.mask]);
+      const n = seen.get(key) ?? 0;
+      seen.set(key, n + 1);
+      const slot = key + ':' + n;
+      const id = ids.layers.get(slot);
+      if (id) layer.id = id;
+      else ids.layers.set(slot, layer.id);
+    }
+  }
   private compose(map: SongMap, concept: Concept) {
     // Onsets are in seconds. Recompute their beat positions when the user
     // overrides the playback grid, without touching the measured source map.
     const clock = map.hits?.length && this.audio.manualTempo ? { ...map, bpm: this.bpm } : map;
     const cues = stageMap(clock, concept, this.direction, this.available, this.show.fixtures);
     fitGenerated(cues, this.rig);
+    cues.forEach((cue, i) => this.identifyDraft(map.moments[i], cue));
     if (!this.freshWheels) carryTracking(this.show.cues, cues);
     return cues;
   }

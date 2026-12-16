@@ -13,6 +13,31 @@ import { exportBundle, parseBundle } from '../bundleData';
 import { assertProgramKept, rebuildProgram, layerPreserves } from '../programming';
 import { visibleColors } from '../arcColor';
 
+it.each(['Lead', 'Gather'])('keeps the protected %s on a shared target when regrading the palette', role => {
+  const cue = createShow().cues[0];
+  const base = { ...cue.layers[0], target: 'truss' as const, mask: undefined, program: { origin: 'director' as const } };
+  const name = role + ' · Twilight';
+  cue.layers = [{ ...base, name, id: 'trim', level: 0.27,
+    program: { origin: 'director', fields: { level: 'operator' } } }];
+  const fresh = (name: string) => ({ ...cue, layers: [
+    { ...base, id: 'fill', name: 'Aerial color', level: 0.65 },
+    { ...base, id: 'new', name, level: 0.8 },
+  ] });
+  const grade = fresh(role + ' · Inversion');
+  const [changed] = rebuildProgram([cue], [grade]);
+  const [restored] = rebuildProgram([changed], [fresh(name)]);
+  for (const next of [changed, restored]) {
+    expect(next.layers.map(l => l.id)).toEqual(['fill', 'trim']);
+    expect(next.layers.map(l => l.level)).toEqual([0.65, 0.27]);
+    expect(fieldSource(next.layers[1], 'level')).toBe('operator');
+  }
+  expect(changed.layers[1].name).toBe(role + ' · Inversion');
+  expect(restored.layers[1].name).toBe(name);
+  // Two possible leads cannot silently claim the same operator edit.
+  grade.layers.push({ ...base, id: 'other', name: role + ' · Daylight' });
+  expect(rebuildProgram([cue], [grade])[0].layers).toHaveLength(4);
+});
+
 it('retains palette links without overriding the arc and lets the operator release pinned colors',()=>{
   const s = createShow();
   const c = s.cues[0], l = c.layers[0];

@@ -67,6 +67,12 @@ function sameTarget(a: Layer, b: Layer) {
   return a.target === b.target;
 }
 
+// The Director appends the current palette to these generated roles.
+// An operator name, another target or a second candidate is not an identity.
+export function paletteRole(name: string) {
+  return /^(Lead|Gather) · /u.exec(name)?.[1];
+}
+
 /** Match inside one cue only. Never bind an edit by layer number or silently
  * move it to a different group when the Director trades musical roles. */
 export function rebuildLayers(cue: Cue, generated: Layer[], author: Author): Layer[] {
@@ -80,8 +86,13 @@ export function rebuildLayers(cue: Cue, generated: Layer[], author: Author): Lay
     const possible = fresh.filter(l => !used.has(l.id) && sameTarget(old,l) &&
       !cue.layers.some(other=>other!==old && other.id===l.id));
     const named = possible.filter(l => l.name === old.name);
+    const role = author === 'director' && fieldSource(old,'name') === 'director' && paletteRole(old.name);
+    const byRole = role && !named.length &&
+      cue.layers.filter(l => sameTarget(old,l) && paletteRole(l.name) === role).length === 1
+      ? possible.filter(l => paletteRole(l.name) === role) : [];
     const match = fresh.find(l => l.id === old.id) ?? (!old.liveOverlay &&
-      (named.length === 1 ? named[0] : possible.length === 1 ? possible[0] : undefined));
+      (named.length === 1 ? named[0] : byRole.length === 1 ? byRole[0] :
+        possible.length === 1 ? possible[0] : undefined));
     const ownColors = fieldKept(old,'colors') && !old.links?.color && !old.liveOverlay &&
       !old.program?.released?.includes('keepColor') && !fieldKept(old,'keepColor');
     if (!match) {
