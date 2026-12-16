@@ -132,11 +132,28 @@ class GatewayCheck(unittest.TestCase):
         frames[-1][-1] = frames[-1][-1][:-2] + "ff"
         report = gateway.compare(data)
         self.assertEqual(report["status"], "review")
+        self.assertEqual(report["frameTiming"], {})
         self.assertEqual(report["issues"], dict(missing=1, duplicate=1, reordered=1, changedSlots=1))
         self.assertEqual(report["ports"][1]["missingSequences"], [254])
         self.assertEqual(
             report["ports"][1]["differences"], [dict(sequence=1, slot=512, expected=2, observed=255)]
         )
+
+    def test_interleaved_frames_and_span_limit_are_separate_from_per_port_gaps(self):
+        data = deepcopy(self.paired)
+        for i, event in enumerate(data["sender"]["events"]):
+            event[-2] = 25 * (i // 2)
+        for i, event in enumerate(data["receiver"]["events"]):
+            event[-2] = 9000 + 25 * (i // 2) + (30 if i % 2 else 0)
+        data["receiver"]["events"].sort(key=lambda item: item[-2])
+        report = gateway.compare(data, gap_limit=26, span_limit=24)
+        self.assertEqual(report["issues"], {"receiver.frameSpan": 1, "receiver.frameOverlap": 3})
+        self.assertEqual(report["frameTiming"]["receiver"]["maxSpanMs"], 30)
+        self.assertEqual(report["frameTiming"]["sender"]["maxSpanMs"], 0)
+        self.assertEqual(report["frameTiming"]["receiver"]["p95CompletionIntervalMs"], 25)
+        self.assertEqual(gateway.compare(data)["status"], "matched")
+        with self.assertRaises(ValueError):
+            gateway.compare(data, span_limit=float("nan"))
 
     def test_changed_source_universe_slot_count_priority_and_gap(self):
         data = deepcopy(self.paired)

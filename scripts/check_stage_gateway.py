@@ -188,11 +188,40 @@ def compare_port(key, studio, expected, observed, transport, gap_limit):
     )
 
 
-def compare(data, gap_limit=2500.0, frame_count=None):
+def frame_timing(plan, streams, frame_count):
+    """Use sender sequence order only after the per-port continuity checks.
+
+    Duration, span and overlap are computed separately in each capture clock.
+    No one-way latency is derived from differences between the clocks.
+    """
+    if not 2 <= frame_count <= 256:
+        return None
+    ports = [streams.get(key, []) for key in plan]
+    if any(len(port) != frame_count for port in ports):
+        return None
+    starts, ends = [], []
+    for frame in zip(*ports):
+        starts.append(min(f.ms for f in frame))
+        ends.append(max(f.ms for f in frame))
+    spans = [b - a for a, b in zip(starts, ends)]
+    gaps = sorted(b - a for a, b in zip(ends, ends[1:]))
+    return dict(
+        frames=frame_count,
+        maxSpanMs=round(max(spans), 6),
+        widestFrame=spans.index(max(spans)) + 1,
+        overlappingFrames=sum(start < end for start, end in zip(starts[1:], ends)),
+        p95CompletionIntervalMs=round(gaps[math.ceil(len(gaps) * 0.95) - 1], 6),
+        maxCompletionIntervalMs=round(gaps[-1], 6),
+    )
+
+
+def compare(data, gap_limit=2500.0, frame_count=None, span_limit=None):
     if not math.isfinite(gap_limit) or gap_limit <= 0:
         raise ValueError("Use a positive finite gap limit in milliseconds.")
     if frame_count is not None and not 2 <= frame_count <= 256:
         raise ValueError("Expected frame count must be between 2 and 256.")
+    if span_limit is not None and (not math.isfinite(span_limit) or span_limit <= 0):
+        raise ValueError("Use a positive finite frame span in milliseconds.")
     plan = {(p, dest, number): studio for p, dest, number, studio in data["ports"]}
     transport = data.get("transport", {})
     captures = {}
@@ -242,8 +271,25 @@ def compare(data, gap_limit=2500.0, frame_count=None):
                 row["issues"]["mirrorsDisagree"] = 1
         issues.update(row["issues"])
         ports.append(row)
+    # Missing or repeated packets make ordinal alignment unreliable. Report
+    # the underlying evidence first, never a plausible but incorrect skew.
+    timing = {}
+    if not issues:
+        for name, observed in streams.items():
+            stats = frame_timing(plan, observed, frame_count)
+            if stats is None:
+                issues[name + ".unaligned"] += 1
+                continue
+            timing[name] = stats
+            if span_limit is not None:
+                if stats["maxSpanMs"] > span_limit:
+                    issues[name + ".frameSpan"] += 1
+                if stats["overlappingFrames"]:
+                    issues[name + ".frameOverlap"] += stats["overlappingFrames"]
     return dict(
         schema="open-ambilight/gateway-comparison/1",
+        frameTiming=timing,
+        spanLimitMs=span_limit,
         status="review" if issues else "matched",
         physicalQualification=False,
         planSHA256=data["planSHA256"],
@@ -264,11 +310,21 @@ def main(argv=None):
     cli.add_argument("sender", type=Path, help="Reference sending-side capture")
     cli.add_argument("receiver", type=Path, help="Independent gateway-side capture")
     cli.add_argument("--max-gap-ms", type=float, default=2500.0)
+    cli.add_argument(
+        "--max-frame-span-ms",
+        type=float,
+        help="Review interleaved frames and frames whose data packets span more than this",
+    )
     cli.add_argument("--frames", type=int, help="Expected Studio frames per planned port in the excerpt")
     cli.add_argument("--out", type=Path, help="Create a new local JSON file instead of printing")
     args = cli.parse_args(argv)
     try:
-        report = compare(decode(args.routes, args.sender, args.receiver), args.max_gap_ms, args.frames)
+        report = compare(
+            decode(args.routes, args.sender, args.receiver),
+            args.max_gap_ms,
+            args.frames,
+            args.max_frame_span_ms,
+        )
         text = json.dumps(report, indent=2, allow_nan=False)
         if args.out:
             with args.out.open("x", encoding="utf-8") as out:
