@@ -2,6 +2,7 @@ import type { Cue, Show } from './model';
 import { editTrackingRange } from './trackingRange';
 import type { Executor } from './executors';
 import { asserted, priorityNames, type PriorityClass } from './playbackRules';
+import { playbackOrigin } from './playbackTracking';
 import { equipment } from './equipment';
 import { isNative, nativeMap } from './nativeFrame';
 import { isWheel, isPrism, goboSlots, goboWheels, driveWidth } from './goboSlots';
@@ -11,6 +12,7 @@ import {
   cellAttribute,
   describeMove,
   editTracking,
+  emitterCoverageConflict,
   instruction,
   rowAttributes,
   trackedSources,
@@ -38,12 +40,19 @@ function parseValue(field: string, value?: string) {
   if (!/^-?\d{1,3}(?:\.\d{1,3})?°?$/.test(value)) throw Error('Use an angle in degrees.');
   return parseFloat(value);
 }
+function commitPlayback(show: Show, original: Executor, draft: Executor) {
+  // Check the selected playback even for direct calls outside the show planner.
+  guardProtectedStack(show, show, original, draft);
+  show.executors = show.executors!.map(e => e === original ? draft : e);
+}
+
 function policyCommand(show: Show, line: string) {
   const target = /^executor ([1-9]\d?)(?: step ([1-9]\d?))? (priority|assert) (.+)$/.exec(line.toLowerCase());
   if (!target) return;
   const [, slot, step, action, rule] = target;
-  const x = show.executors?.find((e) => e.slot === +slot);
-  if (!x || x.trackingPriority === undefined) throw Error('Choose a playback with tracking enabled.');
+  const original = show.executors?.find((e) => e.slot === +slot);
+  if (!original || original.trackingPriority === undefined) throw Error('Choose a playback with tracking enabled.');
+  const x = { ...original };
   const entry = { executor: x.slot, title: 'Playback rules', detail: 'Executor ' + slot + ' · ' };
   if (action === 'priority') {
     const [tier, mode] = rule.split(' ') as [PriorityClass | 'numeric', string?];
@@ -59,21 +68,25 @@ function policyCommand(show: Show, line: string) {
     else x.priorityClass = tier;
     if (mode === 'hard') x.hardLtp = true;
     else delete x.hardLtp;
+    commitPlayback(show, original, x);
     return { ...entry, detail: entry.detail + 'Priority ' + rule };
   }
   if (!step) {
     if (rule === 'off') delete x.assertAll;
     else if (rule === 'all') x.assertAll = true;
     else throw Error('Use Assert all or off on the playback, or choose a step.');
+    commitPlayback(show, original, x);
     return { ...entry, detail: entry.detail + 'List Assert ' + rule };
   }
-  const q = x.steps[+step - 1];
-  if (!q) throw Error('Choose an existing step.');
+  if (!x.steps[+step - 1]) throw Error('Choose an existing step.');
+  x.steps = x.steps.slice();
+  const q = { ...x.steps[+step - 1] };
+  x.steps[+step - 1] = q;
   if (rule === 'off') delete q.assert;
   else if (rule === 'all') q.assert = 'all';
   else {
     if (q.assert === 'all') throw Error('Clear the whole step Assert before selecting values.');
-    const a = q.assert ?? {};
+    const a = structuredClone(q.assert ?? {});
     const part = /^part ([1-9]\d?)$/.exec(rule);
     if (part) {
       const n = +part[1];
@@ -101,6 +114,7 @@ function policyCommand(show: Show, line: string) {
     }
     q.assert = a;
   }
+  commitPlayback(show, original, x);
   return { ...entry, executorStep: +step, detail: entry.detail + 'Step ' + step + ' · Assert ' + rule };
 }
 
@@ -149,7 +163,7 @@ export function trackingCommand(show: Show, line: string, current: number, selec
       index, attr, operation, value, owner: 'assistant',
       end: match[6] ? Number(parseValue(field, match[6])) : undefined,
     });
-    if (x) x.steps = result.cues;
+    if (x) commitPlayback(show, x, { ...x, steps: result.cues });
     else show.cues = result.cues;
     return {
       title: match[6] ? 'Tracking fan' : 'Tracking range',
@@ -169,7 +183,7 @@ export function trackingCommand(show: Show, line: string, current: number, selec
   const noun = x ? 'Executor ' + x.slot + ' · Step' : 'Cue';
   const range = end === index + 1 ? noun + ' ' + (index + 1) : noun + 's ' + (index + 1) + '–' + end;
   const move = instruction(cues[index], id, attr);
-  if (x) x.steps = cues;
+  if (x) commitPlayback(show, x, { ...x, steps: cues });
   else show.cues = cues;
   return {
     title: x ? 'Playback tracking' : 'Fixture tracking',
@@ -225,24 +239,41 @@ export function trackingContext(show: Show, index: number, fixture: number) {
       if (!sources.has(attr)) sources.set(attr, { ...row[attr]!, index: i });
     }
   }
-  let shown = 0;
-  for (const [attr, source] of sources) {
-    if (shown >= 12) {
-      rows.push(sources.size - shown + ' additional tracked attributes in Cues → Tracking.');
-      break;
-    }
-    rows.push(
-      'Fixture ' +
-        (fixture + 1) +
-        ' ' +
-        attributeLabel(attr).toLowerCase() +
-        ' from cue ' +
-        (source.index + 1) +
-        ' · ' +
-        describeMove(source, attr),
-    );
-    shown++;
+  if (cells > 1) {
+    const locks = (['level', 'color'] as const).filter(field => sources.get(field)?.protected);
+    if (locks.length)
+      rows.push('Cells inheriting protected fixture ' + locks.join(' and ') +
+        ' cannot be overridden. Keep existing cell releases and check later cue locks before tracking.');
   }
+  // Bound the brief independently of fixture size. Include future locks and
+  // protected playback ownership before unlocked cells consume the budget.
+  const locked: string[] = [], other: string[] = [], upcoming: string[] = [];
+  const name = 'Fixture ' + (fixture + 1) + ' ';
+  for (const [attr, source] of sources) {
+    const list = source.protected ? locked : other;
+    if (list.length < 12) list.push(name + attributeLabel(attr).toLowerCase() +
+      ' from cue ' + (source.index + 1) + ' · ' + describeMove(source, attr));
+  }
+  let count = sources.size;
+  function addLocks(cue: Cue, location: string) {
+    const row = cue.tracking && Object.hasOwn(cue.tracking, f.id) ? cue.tracking[f.id] : undefined;
+    for (const attr of rowAttributes(row)) {
+      const move = row![attr];
+      if (!move?.protected) continue;
+      count++;
+      if (upcoming.length < 4) upcoming.push(location + ' · ' + name + attributeLabel(attr).toLowerCase() +
+        ' · ' + describeMove(move, attr));
+    }
+  }
+  for (const x of show.executors ?? []) {
+    if (x.trackingPriority !== undefined)
+      x.steps.forEach((step, i) => addLocks(step, 'Executor ' + x.slot + ' step ' + (i + 1)));
+  }
+  for (let i = index + 1; i < show.cues.length; i++) addLocks(show.cues[i], 'Cue ' + (i + 1));
+  const summary = [...locked.slice(0, 8), ...upcoming, ...locked.slice(8), ...other].slice(0, 12);
+  rows.push(...summary);
+  if (count > summary.length)
+    rows.push((count - summary.length) + ' more tracking entries omitted. Review all cue and playback locks.');
   return rows;
 }
 
@@ -263,6 +294,10 @@ function protectedSpans(stack: Cue[], duration: number, playback?: Executor) {
         if (!move) continue;
         const lane = JSON.stringify([id, attr]);
         if (move.protected) {
+          // An edit before an unchanged block can move its pickup to a
+          // different step or undo a previous Assert while keeping the value.
+          const claim = playback && move.kind === 'block' && move.value !== null
+            ? playbackOrigin(stack, i, id, attr) : undefined;
           result.set(
             JSON.stringify([cue.id, id, attr]),
             JSON.stringify([
@@ -271,11 +306,17 @@ function protectedSpans(stack: Cue[], duration: number, playback?: Executor) {
               move.value,
               move.kind,
               move.owner,
+              claim?.index,
+              claim?.reclaimed,
               playback?.trackingPriority,
               playback?.priorityClass,
               playback?.hardLtp,
               playback?.assertAll,
-              playback && stack.slice(i,ends.get(lane) ?? stack.length).map(q => asserted(q,id,attr)),
+              playback?.level,
+              playback?.attack,
+              playback?.release,
+              playback?.exclusive,
+              playback && stack.slice(i, ends.get(lane) ?? stack.length).map(q => asserted(q, id, attr)),
               playback?.mode,
               playback?.mode === 'manual' ? null : playback?.beat,
             ]),
@@ -287,32 +328,35 @@ function protectedSpans(stack: Cue[], duration: number, playback?: Executor) {
   }
   return result;
 }
-export function guardProtectedTracking(before: Show, after: Show) {
-  function guard(stack: Cue[], old?: Executor) {
-    const spans = protectedSpans(stack, old ? stack.length : before.duration, old);
-    if (!spans.size) return;
-    const next = old && after.executors?.find((x) => x.id === old.id);
-    const target = old
-      ? protectedSpans(next?.steps ?? [], next?.steps.length ?? 0, next)
-      : protectedSpans(after.cues, after.duration);
-    for (const [key, signature] of spans) {
-      if (target.get(key) === signature) continue;
-      const [cue, id, attr] = JSON.parse(key);
-      const i = stack.findIndex((c) => c.id === cue),
-        f = before.fixtures.findIndex((unit) => unit.id === id);
-      const where = old ? 'executor ' + old.slot + ' step ' : 'cue ';
-      throw Error(
-        'This would change the protected ' +
-          attributeLabel(attr).toLowerCase() +
-          ' or its duration on fixture ' +
-          (f + 1) +
-          ', ' +
-          where +
-          (i + 1) +
-          '. Review it in Cues → Tracking.',
-      );
-    }
+
+function guardProtectedStack(before: Show, after: Show, old?: Executor, next?: Executor) {
+  const stack = old?.steps ?? before.cues;
+  const spans = protectedSpans(stack, old ? stack.length : before.duration, old);
+  if (!spans.size) return;
+  const target = old
+    ? protectedSpans(next?.steps ?? [], next?.steps.length ?? 0, next)
+    : protectedSpans(after.cues, after.duration);
+  for (const [key, signature] of spans) {
+    if (target.get(key) === signature) continue;
+    const [cue, id, attr] = JSON.parse(key);
+    const i = stack.findIndex(c => c.id === cue);
+    const f = before.fixtures.findIndex(unit => unit.id === id);
+    const where = old ? 'executor ' + old.slot + ' step ' : 'cue ';
+    throw Error('Protected ' + attributeLabel(attr).toLowerCase() + ' on fixture ' + (f + 1) +
+      ', ' + where + (i + 1) + '. This edit changes its value, ownership or duration. Review it in ' +
+      (old ? 'Live → Track.' : 'Cues → Tracking.'));
   }
-  guard(before.cues);
-  for (const x of before.executors ?? []) if (x.trackingPriority !== undefined) guard(x.steps, x);
+  const conflict = emitterCoverageConflict(stack, next?.steps ?? after.cues, !!old);
+  if (conflict) {
+    const number = before.fixtures.findIndex(f => f.id === conflict.fixtureId) + 1;
+    throw Error((old ? 'Executor ' + old.slot + ' · ' : '') + 'Fixture ' + number + ' · ' + conflict.message);
+  }
+}
+
+export function guardProtectedTracking(before: Show, after: Show) {
+  guardProtectedStack(before, after);
+  for (const x of before.executors ?? []) {
+    if (x.trackingPriority !== undefined)
+      guardProtectedStack(before, after, x, after.executors?.find(e => e.id === x.id));
+  }
 }

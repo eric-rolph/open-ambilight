@@ -4,7 +4,8 @@ import { balanceZones, inZone, type BalanceZone } from './balance';
 import { type PlanPosition } from './showPlan';
 import { type Show } from './model';
 import { assessMarks, markable } from './marks';
-import { cellAttribute, traceFixture, trackingIssue, type Attribute } from './tracking';
+import { cellAttribute, trackingOrigin, trackingIssue, type Attribute } from './tracking';
+import { trackingCommand } from './trackingCommands';
 
 export function assistantExamples(show: Show, pos: PlanPosition) {
   const first = show.fixtures[pos.fixture] ? pos.fixture + 1 : 1;
@@ -20,11 +21,11 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
   if (unit) {
     const release: string[] = [];
     function example(label: string, attr: Attribute, value: number | string, text: string, carry = false) {
-      const active = traceFixture(show.cues, unit.id, attr)[pos.cue];
-      if (trackingIssue(unit, attr, value) || active?.protected) return;
+      const active = trackingOrigin(show.cues, pos.cue, unit.id, attr);
+      if (trackingIssue(unit, attr, value) || active.protected) return;
       const prefix = 'cue current fixture ' + first + ' ' + attr.replaceAll(':', ' ') + ' ';
       tracking.push([label, prefix + text + (carry ? ' track' : ' only')]);
-      if (active?.value != null) release.push(prefix + 'release');
+      if (active.source?.value != null) release.push(prefix + 'release');
     }
     example('Level for one cue', 'level', 0.7, '70%');
     example('Carry a warm color', 'color', '#ff9960', '#ff9960', true);
@@ -45,19 +46,29 @@ export function assistantExamples(show: Show, pos: PlanPosition) {
     example('Dim cell 2', cellAttribute(2, 'level'), 0.25, '25%');
     const cells = Math.min(unit.ledCount, 8);
     if (cells > 1 && Array.from({ length: cells }, (_, i) => cellAttribute(i + 1, 'level')).every((k) =>
-      !trackingIssue(unit, k) && !traceFixture(show.cues, unit.id, k)[pos.cue]?.protected))
+      !trackingIssue(unit, k) && !trackingOrigin(show.cues, pos.cue, unit.id, k).protected))
       tracking.push(['Fan cell levels', 'cue current fixture ' + first + ' cells 1-' + cells + ' level 20% to 80% only']);
     let fan = first - 1;
     while (fan < last) {
       const f = show.fixtures[fan];
       if (!f.enabled || trackingIssue(f, 'pan', -18) || trackingIssue(f, 'pan', 18) ||
-          traceFixture(show.cues, f.id, 'pan')[pos.cue]?.protected) break;
+          trackingOrigin(show.cues, pos.cue, f.id, 'pan').protected) break;
       fan++;
     }
     if (fan > first) tracking.push(['Fan moving heads', 'cue current fixtures ' + first + '-' + fan + ' pan -18 to 18 only']);
     if (release.length) tracking.push(['Release tracked values', release.join('\n')]);
-    const x = show.executors?.find((e) => e.trackingPriority !== undefined && !e.steps[0].tracking?.[unit.id]?.level?.protected);
-    if (x) tracking.push(['Playback ' + x.slot + ' level', 'executor ' + x.slot + ' step 1 fixture ' + first + ' level 65% only']);
+    for (const x of show.executors ?? []) {
+      if (x.trackingPriority === undefined) continue;
+      const line = 'executor ' + x.slot + ' step 1 fixture ' + first + ' level 65% only';
+      // Later protected blocks may inherit a claim even when step 1 is unlocked.
+      try {
+        if (!trackingCommand({ ...show }, line, pos.cue)) continue;
+        tracking.push(['Playback ' + x.slot + ' level', line]);
+        break;
+      } catch {
+        // This slot cannot take the edit. Try the next independent playback.
+      }
+    }
   }
   const moving = show.fixtures.flatMap((f, i) => (f.enabled && markable(f) ? [i] : []));
   if (moving.length && show.cues.length > 1) {

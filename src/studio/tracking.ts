@@ -168,6 +168,24 @@ export function instruction(cue: Cue | undefined, id: string, attr: Attribute): 
   return cue?.tracking && Object.hasOwn(cue.tracking, id) ? cue.tracking[id][attr] : undefined;
 }
 
+/** The sparse instruction still in force here, including an explicit release. */
+export function trackedSource(cues: readonly Cue[], index: number, id: string, attr: Attribute): Trace | undefined {
+  for (let i = index; i >= 0; i--) {
+    const move = instruction(cues[i], id, attr);
+    if (move) return { ...move, index: i };
+  }
+}
+
+/** A released emitter inherits its fixture. Keep the release and its author
+ * separate from the effective source used for the actual lighting value. */
+export function trackingOrigin(cues: readonly Cue[], index: number, id: string, attr: Attribute) {
+  const source = trackedSource(cues, index, id, attr);
+  const fallback = source?.value == null ? cellOf(attr)?.field : undefined;
+  const parent = fallback && trackedSource(cues, index, id, fallback);
+  const effective = source?.value != null ? source : parent?.value != null ? parent : undefined;
+  return { source, fallback, parent, effective, protected: !!(source?.protected || parent?.protected) };
+}
+
 /** Null is an explicit return to the animated layers. An empty cell continues the last instruction. */
 export function traceFixture(cues: readonly Cue[], id: string, attr: Attribute) {
   let active: Trace | undefined;
@@ -176,6 +194,99 @@ export function traceFixture(cues: readonly Cue[], id: string, attr: Attribute) 
     if (move) active = { ...move, index };
     return active;
   });
+}
+
+type Coverage = {
+  id: string;
+  field: CellField;
+  parent?: Trace;
+  original: Set<Attribute>;
+  draft: Set<Attribute>;
+  masked: Set<Attribute>;
+};
+
+/** Deliberate commands can edit unlocked lanes. Regeneration also preserves
+ * operator values and blocks. A plain, unlocked release ends the hold. */
+export function preserveTrackingInterval(move?: Instruction, preserveOperator = false): boolean {
+  return !!move?.protected || (preserveOperator && move?.owner === 'operator' && (move.value !== null || move.kind === 'block'));
+}
+
+/** Compare sparse cell membership at both stacks' boundaries. A protected
+ * fixture value (including a release) still governs every cell which used to
+ * inherit it. Existing independent cells can be edited under their own locks.
+ * A child can already be carried when the parent starts, so checking only
+ * the cue being edited misses conflicts. Never expand a fixture to all LEDs. */
+export function emitterCoverageConflict(
+  before: readonly Cue[], after: readonly Cue[], playback = false, tolerance = 0,
+  preserveOperator = false, matches?: readonly number[],
+) {
+  const watched = new Map<string, Partial<Record<CellField, Coverage>>>();
+  for (const cue of before) {
+    for (const [id, row] of Object.entries(cue.tracking ?? {})) {
+      for (const field of ['level', 'color'] as const) {
+        if (!preserveTrackingInterval(row[field], preserveOperator)) continue;
+        const pair = watched.get(id) ?? {};
+        pair[field] ??= { id, field, original: new Set(), draft: new Set(), masked: new Set() };
+        watched.set(id, pair);
+      }
+    }
+  }
+  if (!watched.size) return;
+  const dirty = new Set<Coverage>();
+  function read(cue: Cue, index: number, side: 'original' | 'draft') {
+    for (const [id, row] of Object.entries(cue.tracking ?? {})) {
+      const pair = watched.get(id);
+      if (!pair) continue;
+      for (const attr of rowAttributes(row)) {
+        const move = row[attr];
+        if (!move) continue;
+        if (attr === 'level' || attr === 'color') {
+          const lane = pair[attr];
+          if (lane && side === 'original') {
+            lane.parent = preserveTrackingInterval(move, preserveOperator) ? { ...move, index } : undefined;
+            dirty.add(lane);
+          }
+          continue;
+        }
+        const cell = cellOf(attr);
+        const lane = cell && pair[cell.field];
+        if (!lane) continue;
+        if (move.value === null) lane[side].delete(attr);
+        else lane[side].add(attr);
+        if (lane.draft.has(attr) && !lane.original.has(attr)) lane.masked.add(attr);
+        else lane.masked.delete(attr);
+        dirty.add(lane);
+      }
+    }
+  }
+  let old = 0, next = 0;
+  while (old < before.length || next < after.length) {
+    const dest = matches?.[old];
+    const mapped = old < before.length && dest !== undefined && dest >= 0 && after[dest] &&
+      Math.abs(before[old].time - after[dest].time) <= tolerance;
+    const start = old >= before.length ? Infinity : playback ? old : mapped ? after[dest].time : before[old].time;
+    const end = next >= after.length ? Infinity : playback ? next : after[next].time;
+    if ((old < before.length && !Number.isFinite(start)) || (next < after.length && !Number.isFinite(end)))
+      throw Error('Check the cue times before comparing emitter coverage.');
+    dirty.clear();
+    if (start <= end) {
+      read(before[old], old, 'original');
+      old++;
+    }
+    if (end <= start) {
+      read(after[next], next, 'draft');
+      next++;
+    }
+    for (const lane of dirty) {
+      if (!lane.parent || !lane.masked.size) continue;
+      const attr = lane.masked.values().next().value!;
+      const where = playback ? 'step' : 'cue';
+      const label = lane.parent.protected ? 'protected' : 'operator';
+      const message = attributeLabel(attr) + ' would override the ' + label + ' fixture ' + lane.field +
+        ' from ' + where + ' ' + (lane.parent.index + 1) + '.';
+      return { beforeIndex: lane.parent.index, afterIndex: next - 1, fixtureId: lane.id, attr, message };
+    }
+  }
 }
 
 export function trackedSources(cues: readonly Cue[], index: number): Map<string, TrackingRow> {
@@ -279,28 +390,47 @@ export function editTracking(cues: readonly Cue[], edit: Edit): Cue[] {
   return editTrackingBatch(cues, [edit]);
 }
 
-/** Same semantics as sequential edits. Clone each affected cue's sparse table once per batch. */
+/** Preserve the human baseline when a batch changes authors. Typical range
+ * edits use one author and copy each affected sparse row just once. */
 export function editTrackingBatch(cues: readonly Cue[], edits: readonly Edit[]): Cue[] {
+  let result: Cue[] | undefined;
+  for (let start = 0; start < edits.length;) {
+    let end = start + 1;
+    while (end < edits.length && edits[end].owner === edits[start].owner) end++;
+    const run = start === 0 && end === edits.length ? edits : edits.slice(start, end);
+    result = editRun(result ?? cues, run);
+    start = end;
+  }
+  return result ?? cues.slice();
+}
+
+function editRun(cues: readonly Cue[], edits: readonly Edit[]) {
   const batch = writer(cues);
   for (const edit of edits) applyEdit(batch, edit);
-  return batch.finish();
+  const result = batch.finish();
+  if (edits.some(e => e.owner === 'assistant' && e.attr.startsWith('cell:'))) {
+    // An override can carry into a later locked parent. Compare the complete
+    // sparse batch so a cue-only restore is visible alongside its source.
+    const conflict = emitterCoverageConflict(cues, result);
+    if (conflict) throw Error(conflict.message);
+  }
+  return result;
 }
 
 function applyEdit({ cues, put }: ReturnType<typeof writer>, edit: Edit) {
   const { id, index, attr, operation, owner } = edit;
+  if (owner !== 'operator' && owner !== 'assistant') throw Error('Choose a valid tracking owner.');
   if (!validAttribute(attr)) throw Error('Invalid fixture tracking attribute.');
   if (!Number.isInteger(index) || !cues[index] || !id) throw Error('Select a fixture and cue.');
-  let prior: Trace | undefined;
-  for (let i = index; i >= 0; i--) {
-    const active = instruction(cues[i], id, attr);
-    if (active) {
-      prior = { ...active, index: i };
-      break;
-    }
-  }
-  if (owner === 'assistant' && prior?.protected)
+  const prior = trackedSource(cues, index, id, attr);
+  // Clearing a later unlocked change can silently extend a protected hold
+  // (or protected release). Replacing that boundary explicitly is still valid.
+  const lock = operation === 'clear' && prior?.index === index && !prior.protected
+    ? trackedSource(cues, index - 1, id, attr)
+    : prior;
+  if (owner === 'assistant' && lock?.protected)
     throw Error(
-      'Protected ' + attr + ' from cue ' + (prior.index + 1) + '. Review the source in Cues → Tracking.',
+      'Protected ' + attr + ' from cue ' + (lock.index + 1) + '. Review the source in Cues → Tracking.',
     );
   const write = (i: number, move?: Instruction) => {
     put(i, id, attr, move);

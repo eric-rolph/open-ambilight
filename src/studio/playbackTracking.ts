@@ -33,11 +33,11 @@ type Claim = {
   parts?: ReturnType<typeof compilePartClocks>;
 };
 const states = new WeakMap<
-  Cue[],
+  readonly Cue[],
   { refs: Pick<Cue, 'tracking' | 'assert' | 'transition'>[]; endpoints: Map<number, Stack> }
 >();
 
-function endpoint(steps: Cue[], step: number) {
+function endpoint(steps: readonly Cue[], step: number) {
   let cache = states.get(steps);
   if (
     !cache ||
@@ -80,6 +80,13 @@ function endpoint(steps: Cue[], step: number) {
   if (cache.endpoints.size >= 4) cache.endpoints.delete(cache.endpoints.keys().next().value!);
   cache.endpoints.set(step, stack);
   return stack;
+}
+
+/** The same claim used at playback, before faders or live actions. A stored
+ * block can point back to a move and an Assert on different steps. */
+export function playbackOrigin(steps: readonly Cue[], step: number, id: string, attr: Attribute): Readonly<Source> | undefined {
+  if (!Number.isInteger(step) || !steps[step]) return;
+  return endpoint(steps, step).get(id)?.get(attr);
 }
 
 function compare(a: Claim, b: Claim) {
