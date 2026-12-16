@@ -97,15 +97,21 @@ function checkOptic(
 // encoder's slot offsets to decide what the receiver should see.
 export function receiveRig(data: Uint8Array, patch: Patch, rx: Receiver) {
   const view = new DataView(data.buffer, data.byteOffset, data.length);
-  const bad = Error('Damaged DMX directory or universe records.');
-  if (data.length < 8 || ![0x4f414431, 0x4f414432].includes(view.getUint32(0)) ||
-      view.getUint16(4) !== patch.universes.length || data.length < 8 + 514 * patch.universes.length) throw bad;
+  const bad = 'Damaged DMX directory or universe records.';
+  const magic = data.length >= 8 && view.getUint32(0);
+  if ((magic !== 0x4f414431 && magic !== 0x4f414432) ||
+      view.getUint16(4) !== patch.universes.length || data.length < 8 + 514 * patch.universes.length) throw Error(bad);
   let cursor = 8;
   for (const u of patch.universes) {
-    if (view.getUint16(cursor) !== u) throw bad;
+    if (view.getUint16(cursor) !== u) throw Error(bad);
     const prior = rx.records.get(u);
-    if (prior) prior.slots = data.subarray(cursor + 2, cursor + 514);
-    else rx.records.set(u, { slots: data.subarray(cursor + 2, cursor + 514), expires: Infinity });
+    if (prior) {
+      // The encoder normally reuses its buffer. Blackouts and external
+      // captures can swap it, or point at another offset in the same buffer.
+      const slots = prior.slots;
+      if (slots.buffer !== data.buffer || slots.byteOffset !== data.byteOffset + cursor + 2 || slots.length !== 512)
+        prior.slots = data.subarray(cursor + 2, cursor + 514);
+    } else rx.records.set(u, { slots: data.subarray(cursor + 2, cursor + 514), expires: Infinity });
     cursor += 514;
   }
 }
@@ -142,7 +148,10 @@ export function rehearseRig(
     const zoom = custom && roles.has('zoom') ? zoomRange(custom.mode) : undefined;
     return {
       optics: mappedOptics(fixture),
-      zoom: zoom && tolerance(Math.abs(zoom[1]-zoom[0]), roles.has('zoomFine')),
+      zoom: zoom && {
+        min: Math.min(...zoom), max: Math.max(...zoom),
+        tolerance: tolerance(Math.abs(zoom[1]-zoom[0]), roles.has('zoomFine')),
+      },
       pan: custom ? roles.has('pan') && tolerance(custom.mode.panRange, roles.has('panFine')) : fixture.profile === 'head' && 0.004,
       tilt: custom ? roles.has('tilt') && tolerance(custom.mode.tiltRange, roles.has('tiltFine')) : fixture.profile === 'head' && 0.004,
       sign: vertical ? Math.sign(roll) : 0,
@@ -166,13 +175,15 @@ export function rehearseRig(
     const index = player.status().cue - 1, cue = cues[index];
     if (!cue) throw Error('The player left the cue list.');
     for (const aim of frame.aim.values())
-      if (![aim.pan, aim.tilt, aim.zoom ?? 0, aim.focusDistance ?? 0, aim.iris ?? 1, aim.frost ?? 0].every(Number.isFinite))
+      if (!Number.isFinite(aim.pan) || !Number.isFinite(aim.tilt) || !Number.isFinite(aim.zoom ?? 0) ||
+          !Number.isFinite(aim.focusDistance ?? 0) || !Number.isFinite(aim.iris ?? 1) || !Number.isFinite(aim.frost ?? 0))
         throw Error('Invalid motor target in cue ' + (index + 1));
     wire = encodeDmx(patch, frame.rgb, false, frame.aim, wire);
     receiveRig(wire, patch, receiver);
     paintConsole(returned, receiver, 0, patch, neutral);
     let lit = 0;
-    for (const [i, { fixture: f, id, custom }] of patch.rows.entries()) {
+    for (let i = 0; i < patch.rows.length; i++) {
+      const { fixture: f, id, custom } = patch.rows[i];
       const src = frame.rgb.get(id), dst = returned.rgb.get(id)!;
       const s = stats[i];
       let delta = 0, peak = 0;
@@ -206,14 +217,13 @@ export function rehearseRig(
             aimMismatch = true;
         }
       }
-      const zoomTolerance = axes[i].zoom;
-      if (f.enabled && intended?.zoom !== undefined && zoomTolerance) {
+      const zoom = axes[i].zoom;
+      if (f.enabled && intended?.zoom !== undefined && zoom) {
         zoomSamples++;
-        const range = zoomRange(custom!.mode);
-        const expected = Math.max(Math.min(...range), Math.min(Math.max(...range), intended.zoom));
+        const expected = Math.max(zoom.min, Math.min(zoom.max, intended.zoom));
         const error = Math.abs(expected - (actual?.zoom ?? -1));
         s.maxZoomError = Math.max(s.maxZoomError, error);
-        aimMismatch ||= error > zoomTolerance;
+        aimMismatch ||= error > zoom.tolerance;
       }
       if (f.enabled && custom?.wheels && intended) for (const wheel of custom.wheels.values()) {
         let target = intended[wheel.key];

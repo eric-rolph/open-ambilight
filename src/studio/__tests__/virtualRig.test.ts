@@ -73,6 +73,31 @@ it('round trips all touring modes and displays the actual intensity-only cells i
     positionErrors: 0, blackoutsUnderLight: 2 });
 });
 
+it('reads each view at its own offset and restores the original after a blackout probe', () => {
+  const p = buildPatch(show().fixtures);
+  const wire = encodeDmx(p, new Map());
+  const data = new Uint8Array(wire.length * 2);
+  data.set(wire);
+  data.set(wire, wire.length);
+  const first = data.subarray(0, wire.length);
+  const second = data.subarray(wire.length);
+  const rx = { protocol: 'Art-Net' as const, start: 0, records: new Map() };
+  const read = (bytes: Uint8Array) => {
+    receiveRig(bytes, p, rx);
+    return rx.records.get(p.universes[0]).slots;
+  };
+  first[10] = 33;
+  second[10] = 71;
+  const slots = read(first);
+  expect(slots[0]).toBe(33);
+  first[10] = 40;
+  expect(read(first)).toBe(slots);
+  expect(slots[0]).toBe(40);
+  expect(read(second)[0]).toBe(71);
+  expect(read(wire)[0]).toBe(0);
+  expect(read(first)[0]).toBe(40);
+});
+
 it('refuses damaged DMX records and invalid patches', () => {
   const s = show(), p = buildPatch(s.fixtures);
   const frame = encodeDmx(p, new Map());

@@ -432,8 +432,21 @@ export function touringChart(mode: Personality) {
   return reference(mode)?.chart;
 }
 const genericBeam = [2, 60] as const;
+// Most revisions only change channel assignments. Resolve common lens limits
+// once per factory ID, retaining full revision lookup for differing optics.
+// Never cache the channel map of a mutable editor draft.
+const commonBeam = new Map<string, readonly [number, number]>();
+for (const [id, { chart }] of catalog) {
+  const beam = chart.beam ?? genericBeam;
+  if ([previous, noBlades, coarseIris].every(bank => {
+    const variant = bank.get(id);
+    if (!variant) return true;
+    const range = variant.chart.beam ?? genericBeam;
+    return range[0] === beam[0] && range[1] === beam[1];
+  })) commonBeam.set(id, beam);
+}
 export function zoomRange(mode: Personality): readonly [number, number] {
-  if (mode.catalog) return touringChart(mode)?.beam ?? genericBeam;
+  if (mode.catalog) return commonBeam.get(mode.catalog) ?? touringChart(mode)?.beam ?? genericBeam;
   const range = mode.channels.find((ch) => ch.role === 'zoom')?.range;
   return range ? [range[2], range[3]] : genericBeam;
 }
