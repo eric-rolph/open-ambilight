@@ -194,6 +194,19 @@ def rehearse(page, url, shots):
     assert not errors, errors
     print("Playback priority, protected move rejection, emitter-only color change, replay and Undo passed.")
 
+    page.goto(url.rstrip("/") + "/?show=nightfall&mix=showcase&panel=explain&at=31&fixture=1&attr=indexedGobo",
+              wait_until="domcontentloaded")
+    expect(q('#why-result [data-slot="32"]')).to_be_visible(timeout=30000)
+    expect(q("#why-time")).to_have_value("31")
+    expect(q("#why-attr")).to_have_value("indexedGobo")
+    with page.expect_download() as trace:
+        q("#why-save").click()
+    details = json.loads(trace.value.path().read_bytes())
+    assert details["view"] == "original" and details["cue"] == 7 and details["fixture"] == 1
+    assert [c["channel"] for c in details["channels"]] == [32, 33, 34]
+    assert not errors, errors
+    print("Direct Nightfall inspector and detached JSON trace passed.")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

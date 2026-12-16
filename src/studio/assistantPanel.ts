@@ -40,6 +40,7 @@ type Preview = {
   index: number;
   camera: string;
   fixture: number;
+  inspectedCell?: number;
   running: boolean;
   executor?: number;
   executorStep?: number;
@@ -62,6 +63,7 @@ type Config = {
   music: TraceMusic;
   outputGuide?: boolean;
   explainAt?: number;
+  inspectSelection?: {fixture:number;attr:string;cell:number};
   incomingStep?: string;
   frozen?: boolean;
   input: string;
@@ -94,7 +96,7 @@ function diffPage(changes: ShowPlan['changes'], page: number) {
     .join('');
 }
 
-export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, map, isDirector, music, frozen, input, apply, close, outputGuide, incomingStep, explainAt }: Config) {
+export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, map, isDirector, music, frozen, input, apply, close, outputGuide, incomingStep, explainAt, inspectSelection }: Config) {
   const launcher = isLauncher();
   const originalPosition = pos;
   // All previews from this immutable source share IDs for a common rig
@@ -393,9 +395,11 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       }
     },
   });
-  function inspect(time:number) {
-    const fixture = Math.max(1,Math.min(visible.fixtures.length,pos.fixture+1));
-    explanation.open(fixture,proposed,clamp(Number.isFinite(time)?time:at,0,Math.max(0,visible.duration-.00001)));
+  function inspect(time:number,initial?:Config['inspectSelection']) {
+    const index = proposed && plan ? plan.position.fixture : pos.fixture;
+    const fixture = initial && Number.isInteger(initial.fixture) && visible.fixtures[initial.fixture-1]
+      ? initial.fixture : Math.max(1,Math.min(visible.fixtures.length,index+1));
+    explanation.open(fixture,proposed,clamp(Number.isFinite(time)?time:at,0,Math.max(0,visible.duration-.00001)),undefined,initial);
   }
   action('inspect').onclick = () => inspect(at);
   const outputs = outputPanel({
@@ -1596,7 +1600,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
   refreshLighting();
   if (!dialog.open) dialog.showModal();
   lightWords.focus({ preventScroll: true });
-  if (explainAt !== undefined) inspect(explainAt);
+  if (explainAt !== undefined) inspect(explainAt,inspectSelection);
   if (incomingStep) {
     // Leave recovery intact until the operator asks for a preview.
     append(incomingStep);
@@ -1635,12 +1639,14 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       const needle = $('ribbon').querySelector('i')!;
       needle.style.left = Number(scrub.value) * 100 + '%';
     }
+    const inspected = explanation.selected();
     return {
       show: visible,
       at,
       index,
       camera: camera.value,
-      fixture: proposed ? plan!.position.fixture : pos.fixture,
+      fixture: inspected ? inspected.fixture-1 : proposed ? plan!.position.fixture : pos.fixture,
+      inspectedCell: inspected?.cell,
       running: playing,
       executor,
       executorStep,

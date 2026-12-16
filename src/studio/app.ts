@@ -2253,6 +2253,7 @@ function assistantStage(now: number, t: number) {
     at,
     index,
     fixture,
+    inspectedCell,
     camera,
     running,
     executor,
@@ -2349,7 +2350,7 @@ function assistantStage(now: number, t: number) {
     !isolatedStep && !blackout && !previewHeads && !media.active && !dmx.connected && !strip.connected)
     demoWall.attach(show, at, graphics.wall === 'full', previewWall ? graphics.wallEdit : undefined, f);
   try {
-    scene.render(demoWall.renderShow(show), f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0);
+    scene.render(demoWall.renderShow(show), f, show.fixtures[fixture]?.id ?? '', blackout, running ? now : 0, inspectedCell);
   } finally {
     demoWall.detach();
   }
@@ -2984,7 +2985,7 @@ function editProduction(
     }
   }
 }
-function assist(guide = false, incomingStep?: string, explain = false) {
+function assist(guide = false, incomingStep?: string, explain: boolean | URLSearchParams = false) {
   notLive();
   if (chase) throw Error('Stop timecode chase to rehearse edits.');
   if (director?.pending) throw Error('Wait for the current score to finish.');
@@ -3030,7 +3031,11 @@ function assist(guide = false, incomingStep?: string, explain = false) {
     sourceCurrent: () => !history.changedElsewhere && !chase && source === director &&
       source?.track === track && source?.synced === lock && stamp === JSON.stringify(s),
     incomingStep,
-    explainAt: explain ? (source?.seconds ?? (follow ? trackTime() : cue().time)) : undefined,
+    explainAt: explain instanceof URLSearchParams && explain.has('at') ? Number(explain.get('at')) :
+      explain ? (source?.seconds ?? (follow ? trackTime() : cue().time)) : undefined,
+    inspectSelection: explain instanceof URLSearchParams ? {
+      fixture:Number(explain.get('fixture')), cell:Number(explain.get('cell')), attr:explain.get('attr')??'',
+    } : undefined,
     projectKey,
     factory: !!example && !loadedProject && !history.undoable && show === s,
     pos,
@@ -5722,6 +5727,9 @@ else if (arcExample && !autoBenchmark) {
   render();
   const requested = Number(options.get('cue')) - 1;
   safe(() => editProduction('balance', Number.isInteger(requested) && s.cues[requested] ? requested : 16));
+} else if (example && options.get('panel') === 'explain' && !autoBenchmark) {
+  render();
+  safe(() => assist(false,undefined,options));
 } else if (outputStudy && !autoBenchmark) {
   render();
   safe(() => assist(true));

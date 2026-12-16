@@ -304,7 +304,7 @@ export class Stage {
       v = n((y - this.plot.y) / this.plot.h);
     return this.plan ? { x: u, depth: 1 - v } : { x: u, y: v };
   }
-  render(show: Show, frame: Frame, selected: string, black: boolean, now = performance.now()) {
+  render(show: Show, frame: Frame, selected: string, black: boolean, now = performance.now(), inspectedCell?: number) {
     const g = this.g,
       canvas = this.canvas;
     const w = (this.w = canvas.clientWidth),
@@ -394,7 +394,7 @@ export class Stage {
       const pts = this.coords.get(tape.id)!.map((v) => P(v.x, v.y, tape.depth));
       return this.ribbon(tape, pts, frame.rgb.get(tape.id)!, tape.id === selected, () => {
         this.render(show, frame, selected, black);
-      });
+      }, inspectedCell);
     }
     const rock = show.venue.backdrop === 'rock';
     const wall = backdropPath(P, rock);
@@ -817,7 +817,7 @@ export class Stage {
     g.textAlign = 'start';
     this.outline(selected);
   }
-  private ribbon(f: Fixture, points: Pt[], b: Uint8Array, selected: boolean, redraw: () => void) {
+  private ribbon(f: Fixture, points: Pt[], b: Uint8Array, selected: boolean, redraw: () => void, inspectedCell?: number) {
     const g = this.g,
       w = this.w,
       h = this.h,
@@ -891,7 +891,8 @@ export class Stage {
       this.hits.push({ f, p: point((i * (n - 1)) / Math.max(1, anchors - 1)) });
     if (!inset) return;
     const size = Math.min(16, Math.max(4, 2 * Math.round(w / 131)));
-    const start = clamp((this.probeIndex ?? Math.floor(n * 0.5)) - size / 2, 0, n - size);
+    const pinned = inspectedCell && inspectedCell <= n ? inspectedCell - 1 : undefined;
+    const start = clamp((pinned ?? this.probeIndex ?? Math.floor(n * 0.5)) - size / 2, 0, n - size);
     const first = point(start),
       last = point(start + size - 1);
     const y = h * 0.718,
@@ -936,11 +937,17 @@ export class Stage {
     for (let i = 0; i < size; i++) {
       const x = left + (i + 0.5) * pitch;
       this.hits.push({ f, p: { x, y } });
-      g.fillStyle = '#cad2e7';
+      if (pinned === i + start) {
+        g.strokeStyle = '#efffff';
+        g.lineWidth = 2;
+        g.strokeRect(x-pitch*.48,y-pitch*.48,pitch*.96,pitch*.96);
+        g.fillStyle = '#78f6df';
+      } else g.fillStyle = '#cad2e7';
       if (pitch >= String(start + size).length * 7 + 4)
         g.fillText(String(start + i + 1), x, y + pitch * 0.78);
     }
     g.restore();
+    if (pinned !== undefined) return;
     this.probe = (x, y) => {
       const dx = x - center.x,
         dy = y - center.y;

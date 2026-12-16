@@ -146,12 +146,16 @@ export function explainPanel(host:Host) {
     peakInfo=undefined;
     delete q.slot;
   }
-  function open(fixture:number,proposed:boolean,time:number,hit?:Peak) {
+  function open(fixture:number,proposed:boolean,time:number,hit?:Peak, initial?:{attr?:string;cell?:number}) {
     close();
     returnTo=document.activeElement as HTMLElement;
     peakInfo=hit;
-    q={fixture,attr:'level',cell:1,time};
-    show=proposed?host.draft()??host.show:host.show;
+    const launch=proposed?host.draft()??host.show:host.show;
+    const f=launch.fixtures[fixture-1];
+    const attr=f && initial?.attr && availableLanes(f).find(a=>a===initial.attr);
+    const cell=initial?.cell;
+    q={fixture,attr:attr||'level',cell:cell && Number.isInteger(cell)?cell:1,time};
+    show=launch;
     desk.classList.add('why-open');
     panel.hidden=false;
     panel.innerHTML=`<div class="why-head why-flex">
@@ -191,7 +195,9 @@ export function explainPanel(host:Host) {
     view(proposed);
     button('back').focus({preventScroll:true});
   }
-  return {open,close:()=>close(),cancel(e:Event) {
+  return {open,close:()=>close(),
+    selected:()=>panel.hidden || !q.fixture ? undefined : q,
+    cancel(e:Event) {
     if (panel.hidden) return false;
     e.preventDefault(); close(true); return true;
   }};
