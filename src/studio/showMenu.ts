@@ -385,6 +385,13 @@ const shelves: Record<Exclude<Phase, 'practice'>, string[][]> = {
 // finished the work, and never store a workflow in the production.
 let activeGuide = '';
 let lastStep = '';
+// Personal notes live for the editing session only. Membership is per
+// guide *and* action, so swapping a rig's available tools doesn't move a mark.
+const marks = new Map<string, Set<string>>();
+export function resetTaskGuides() {
+  marks.clear();
+  activeGuide = lastStep = '';
+}
 const pinKey = 'open-ambilight-tool-pins-v1';
 const pinnable = (id: string) => registry.has(id) && id !== 'legacy';
 function readPins(): string[] {
@@ -396,9 +403,11 @@ function readPins(): string[] {
   }
 }
 
-function entry([id, glyph, title, detail, key]: Command, pinned: boolean, extra = '') {
+function entry([id, glyph, title, detail, key]: Command, pinned: boolean, extra = '', checked?: boolean) {
   const label = (pinned ? 'Unpin ' : 'Pin ') + title;
   return `<div class="sm-row">
+    ${checked === undefined ? '' : `<label class="sm-mark" title="Mark as done for this session">
+      <input type="checkbox" data-mark="${esc(id)}" aria-label="${esc(title)} done" ${checked ? 'checked' : ''}></label>`}
     <button type="button" data-act="${esc(id)}" class="sm-entry" title="${esc(title + ' · ' + detail)}" ${extra}>
       ${icon(glyph, 17)}<span><b>${esc(title)}</b><small>${esc(detail)}</small></span>${key ? '<kbd>' + esc(key) + '</kbd>' : ''}
     </button>
@@ -541,18 +550,25 @@ export function project(
     } else if (guide) {
       count.textContent = '';
       info.textContent = context.director ? 'Director preview · Review your draft before leaving.' : overview(s, patch, 'all');
+      const done = marks.get(guide.id) ?? new Set<string>();
       const steps = guide.steps.map(([id, hint]) => {
         const [action, glyph, title, , key] = registry.get(id)!;
         const detail = context.director && id === 'compareMvr'
           ? 'Read-only in Director. Keep your draft first to continue directly into CAD revision.'
           : hint;
         return (action === lastStep ? '<li data-last>' : '<li>') +
-          entry([action, glyph, title, detail, key], pins.includes(id)) + '</li>';
+          entry([action, glyph, title, detail, key], pins.includes(id), '', done.has(id)) + '</li>';
       });
       sections.push(`<div class="sm-guide"><div><h3>${esc(guide.name)}</h3>
         <button type="button" data-end-guide>${icon('X', 15)} All tools</button></div>
-        <p>${esc(guide.note)}</p><ol>${steps.join('')}</ol>
-        <small>Reopen Tools for this list. Jump to any step or pin a tool for later.</small></div>`);
+        <p>${esc(guide.note)}</p>
+        <div class="sm-progress">
+          <progress aria-label="Steps marked done"></progress><output aria-live="polite"></output>
+          <button type="button" data-resume>First unchecked ${icon('ArrowDown',14)}</button>
+          <button type="button" data-reset-marks>Clear marks</button>
+        </div>
+        <ol>${steps.join('')}</ol>
+        <small>Check off steps yourself. Marks stay in this tab until you reload or open another show. They never approve changes.</small></div>`);
     } else {
       count.textContent = '';
       info.textContent = context.director ? 'Director preview · Project counts refer to the saved cues.' : overview(s, patch, phase);
@@ -574,10 +590,35 @@ export function project(
     }
     result.innerHTML = sections.join('');
     result.scrollTop = 0;
+    if (guide) progress();
     const last = result.querySelector<HTMLElement>('li[data-last]');
     if (last && last.getBoundingClientRect().bottom > result.getBoundingClientRect().bottom)
       last.scrollIntoView({ block: 'center' });
   }
+  function progress() {
+    const boxes = Array.from(result.querySelectorAll<HTMLInputElement>('[data-mark]'));
+    if (!boxes.length) return;
+    const done = boxes.filter(box => box.checked).length;
+    const meter = result.querySelector('progress')!;
+    meter.max = boxes.length;
+    meter.value = done;
+    result.querySelector('output')!.textContent = done + ' of ' + boxes.length + ' marked';
+    result.querySelector<HTMLButtonElement>('[data-resume]')!.disabled = done === boxes.length;
+    result.querySelector<HTMLButtonElement>('[data-reset-marks]')!.disabled = !done;
+  }
+  function resume() {
+    const row = result.querySelector<HTMLInputElement>('[data-mark]:not(:checked)')?.closest('li');
+    row?.querySelector<HTMLButtonElement>('.sm-entry')?.focus();
+  }
+  result.onchange = e => {
+    const box = e.target;
+    if (!(box instanceof HTMLInputElement) || !box.dataset.mark || !task.value) return;
+    const done = marks.get(task.value) ?? new Set<string>();
+    if (box.checked) done.add(box.dataset.mark);
+    else done.delete(box.dataset.mark);
+    marks.set(task.value, done);
+    progress();
+  };
   task.onchange = () => {
     lastStep = '';
     activeGuide = task.value;
@@ -598,6 +639,15 @@ export function project(
     search.select();
   };
   result.onclick = e => {
+    const target = e.target as HTMLElement;
+    if (target.closest('[data-resume]')) return resume();
+    if (target.closest('[data-reset-marks]')) {
+      marks.delete(task.value);
+      for (const box of result.querySelectorAll<HTMLInputElement>('[data-mark]')) box.checked = false;
+      progress();
+      result.querySelector<HTMLButtonElement>('[data-resume]')?.focus();
+      return;
+    }
     const jump = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-guide]');
     if (jump) {
       if (task.value !== jump.dataset.guide) lastStep = '';
@@ -643,7 +693,8 @@ export function project(
       else matches[0]?.focus();
     } else if (e.key === 'ArrowDown' && matches.length) {
       e.preventDefault();
-      matches[0].focus();
+      if (!search.value.trim() && result.querySelector('[data-mark]:checked') && result.querySelector('[data-mark]:not(:checked)')) resume();
+      else matches[0].focus();
     }
   };
   result.onkeydown = e => {

@@ -14,7 +14,7 @@ const item = (act: string, i: Icon, title: string, sub = '') =>
   `<button type="button" class="menuitem" data-act="${esc(act)}">${icon(i, 19)}<span>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</span>${icon('ChevronRight', 14)}</button>`;
 const submit = (act: string, label: string, i: Icon = 'Check') =>
   `<div class="end">${btn(act, i, label, label, 'primary')}</div>`;
-export { project } from './showMenu';
+export { project, resetTaskGuides } from './showMenu';
 export function files() {
   open(
     'Show paperwork',
@@ -53,7 +53,7 @@ export function mediaMenu(deck: import('./media').MediaDeck, s: Show) {
 export function guide() {
   open(
     'Quick guide',
-    `<h3>Find your way around</h3><p>Open Tools or press / to search. Try “cue 7”, “fixture 12”, “dmx 1.001” or an app name. Use the pin beside a tool to keep it within reach. In Preview, opening a cue from search holds it for editing. Follow resumes the timeline.</p>
+    `<h3>Find your way around</h3><p>Open Tools or press / to search. Try “cue 7”, “fixture 12”, “DMX 1.001” for a fixture start, “U1.035” for an individual channel or an app name. Use the pin beside a tool to keep it within reach. In Preview, opening a cue from search holds it for editing. Follow resumes the timeline.</p>
     <h3>Arrange your workspace</h3><p>On desktop, drag the edges of the side panels or the divider above playback. Double-click to reset a size. Choose Layout to swap panels and save arrangements for this view. Open Cue monitor from Tools for a read-only second screen.</p>
     <h3>Rehearse a song</h3><p>The demo starts muted. Click the speaker to listen, or click the song title to choose a recording or change shows. Drag across its waveform to scrub. Each colored block holds a separate look. Drag its left edge to retime it. Hold Shift to snap to beats.</p>
     <h3>Shape a look</h3><p>Choose a layer to edit its palette and response to music. The top layer draws last. Drag layers to reorder. Use Target to pick a group or a range of fixture numbers. Hold keeps your current cue active while the music plays. Follow restores time-based changes.</p>
@@ -61,7 +61,7 @@ export function guide() {
     <h3>Choreograph a phrase</h3><p>Click Motion in Layers to loop a cue, shape each beat and compare a draft on stage. Choose Same phrase to adjust returning hooks. Trim preserves your key times. Apply commits the complete draft as one change.</p>
     <h3>Build a rig</h3><p>Choose a template from the show menu. Drag on the 3D view to orbit. Drag a fixture in Plot to move it, or hold Shift to snap. Use the view menu below the plot to edit depth from above. In Patch, resolve red rows before connecting a DMX bridge.</p>
     <h3>Build a set and score effects</h3><p>Set adds editable objects or imports CAD meshes. FX opens the effects timeline. Score FX follows your cue structure. Drag clips to move, trim the edges, and choose Place to move a row in 3D. These effects stay in the visualizer. Production exchange shares modules and crew paperwork.</p>
-    <h3>Work through a task</h3><p>In Preview, open Tools and choose a task. Pick any step, then reopen Tools to continue. For a changed drawing, compare the returned MVR and continue to CAD revision. Back to review keeps your choices. Save CAD review before closing an unfinished revision.</p>
+    <h3>Work through a task</h3><p>In Preview, open Tools and choose a task. Check off any steps you finish. Reopen Tools and select First unchecked to highlight the next tool. For a changed drawing, compare the returned MVR and continue to CAD revision. Back to review keeps your choices. Save CAD review before closing an unfinished revision.</p>
     <h3>Run the show</h3><p>Live has manual cue pads and group faders. Open Show check and rehearse offline before connecting any outputs. Blackout pauses the Live cue stack. A song timeline keeps running. Disconnect before closing this tab.</p>
     <div class="keys">${[
       ['/', 'Find tools, cues, fixtures or files'],

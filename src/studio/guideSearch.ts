@@ -35,6 +35,9 @@ const phrases: Record<string, string[]> = {
     'changed truss',
     'review a returned mvr',
     'review a plot',
+    'compare dmx channels',
+    'review a repatch',
+    'compare rig changes',
   ],
   handoff: [
     'round trip',

@@ -841,6 +841,7 @@ function commit(redraw = true, rig = false, author: Author | 'saved' = 'operator
 function replace(next: Show, player?: Awaited<ReturnType<typeof import('./playerPackage').unpackPlayer>>) {
   notLive();
   s = history.show = validateShow(next);
+  menus.resetTaskGuides();
   showFiles.detach();
   clearBodies();
   resetScene();

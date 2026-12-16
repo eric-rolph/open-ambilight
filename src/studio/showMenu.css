@@ -218,6 +218,37 @@ dialog.show-menu {
   & .sm-guide h3 { font-size: 16px; color: #f1f2fb; }
   & .sm-guide p, & .sm-guide > small { display: block; margin: 6px 0 10px; color: #c5cadc; line-height: 1.5; font-size: 13px; }
   & .sm-guide > small { color: #a4acc2; font-size: 12px; }
+  & .sm-guide .sm-progress {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 5px 8px;
+    margin-bottom: 5px;
+    border-radius: 6px;
+    background: #202330;
+    color: #d7dcef;
+    font-size: 12px;
+  }
+  & .sm-progress progress {
+    height: 7px;
+    width: clamp(52px, 9vw, 126px);
+    accent-color: #76e6d7;
+    margin-right: 4px;
+  }
+  & .sm-progress output { margin-right: auto; font-variant-numeric: tabular-nums; }
+  & .sm-progress button { min-height: 32px; }
+  & .sm-progress [data-resume] { color: #aff4ef; }
+  & .sm-guide .sm-mark {
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    min-height: 38px;
+    width: 32px;
+    flex: none;
+  }
+  & .sm-mark input { width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: #78dfcf; }
+  & .sm-mark input:focus-visible { outline: 2px solid #b499ff; outline-offset: 3px; }
+  & .sm-guide li:has(input:checked) .sm-entry b { color: #9ae8de; }
   & .sm-guide ol { list-style: decimal-leading-zero; padding-left: 32px; margin: 0; }
   & .sm-guide li::marker { color: #90dfd7; font-variant-numeric: tabular-nums; font-size: 12px; }
   & .sm-guide li + li { border-top: 1px solid #303341; }
@@ -372,6 +403,12 @@ dialog.show-menu {
     & .sm-phase button { font-size: 11.5px; }
     & .sm-phase button svg { display: none; }
     & #sm-task { flex: 1 0 100%; height: 38px; }
+    & .sm-guide ol { padding-left: 22px; }
+    & .sm-guide .sm-entry { padding-inline: 3px; }
+    & .sm-guide .sm-entry > svg { display: none; }
+    & .sm-guide .sm-progress { gap: 3px; }
+    & .sm-guide .sm-progress output { flex: 1 0 calc(100% - 66px); }
+    & .sm-guide .sm-progress button { padding-inline: 5px; }
     & .sm-starts { display: none; }
     & .sm-foot small { width: 100%; text-align: center; }
     & .sm-foot { justify-content: center; }
