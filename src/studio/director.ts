@@ -59,7 +59,11 @@ function timelineRows(live: Moment[], duration: number): Moment[] {
 }
 
 export class Director {
-  readonly freshWheels: boolean;
+  private readonly sampleWheels: boolean;
+  get freshWheels() {
+    return this.sampleWheels && this.audio.recordingHash !== recordingHash &&
+      this.show.beatSha256 !== recordingHash && !!releaseSampleWheels(this.show);
+  }
   /** Only the untouched sample wheel demonstration may be retired on a new song. */
   get originalCues() {
     return this.freshWheels ? this.show.cues.map(({tracking, ...cue}) => cue) : this.show.cues;
@@ -93,7 +97,7 @@ export class Director {
   private fadeAge = 0;
   private fade = 0;
   private available: StageGroupRole[] = [];
-  private readonly rig: Inventory;
+  private rig: Inventory;
   private abort = new AbortController();
   private writing?: AbortController;
   private lastMs = 0;
@@ -171,7 +175,7 @@ export class Director {
   }
   /** Build the phrase palette first, then stage one atomic per-cue revision.
    * Neither a partly completed batch nor a stale scan can replace the playing score. */
-  private async setConcept(concept: Concept, signal: AbortSignal) {
+  private async setConcept(concept: Concept, signal: AbortSignal, check: () => void) {
     if (signal.aborted) return;
     if (!this.scoringFile || !this.map || !this.audio.fileBuffer) {
       this.concept = concept;
@@ -190,12 +194,15 @@ export class Director {
       this.rebuild();
     } else this.redraw();
     const rows = this.map.moments;
-    const cues = prior ? this.compose(this.map, concept) : this.cues;
+    // Retries must expose exactly the same preserved controls and locked
+    // context to aiArc as the first pass, even while the old draft is playing.
+    const cues = prior ? rebuildProgram(this.originalCues, this.compose(this.map, concept)) : this.cues;
     const s = { ...this.show, cues, bpm: this.bpm, beatOffset: this.map.offset, duration: this.duration };
     try {
       if (this.readings?.rows !== rows || this.readings.bpm !== s.bpm) {
         const data = await scanArc(this.audio.fileBuffer, s, signal);
-        if (signal.aborted || rows !== this.map?.moments) return;
+        if (signal.aborted) return;
+        check();
         this.readings = { rows, data, bpm: s.bpm };
       }
       const style: ArcStyle = (
@@ -224,13 +231,20 @@ export class Director {
         story,
         signal,
         (n, count) => {
+          check();
           this.job = 'Directing cues · ' + n + ' / ' + count;
           this.redraw();
         },
       );
-      if (signal.aborted || rows !== this.map?.moments) return;
+      if (signal.aborted) return;
+      check();
       this.concept = concept;
-      this.decisions = new Map(rows.map((m, i) => [m, plan.show.cues[i].arc!]));
+      const decisions = new Map<Moment, ArcLook>();
+      rows.forEach((m, i) => {
+        const look = plan.show.cues[i].arc;
+        if (look && !look.locked) decisions.set(m, look);
+      });
+      this.decisions = decisions;
       this.arcStory = plan.story;
       this.job = '';
       this.rebuild();
@@ -329,7 +343,7 @@ export class Director {
     // Start an unrelated track without the demo's timed wheel moves. The saved
     // score remains intact until the operator keeps a draft. An edit, even
     // on one lane, disables the sample exception for the entire stack.
-    this.freshWheels = audio.recordingHash !== recordingHash && show.beatSha256 !== recordingHash &&
+    this.sampleWheels = audio.recordingHash !== recordingHash && show.beatSha256 !== recordingHash &&
       !!releaseSampleWheels(show);
     if (settings) {
       this.direction = { ...settings.direction };
@@ -495,11 +509,39 @@ export class Director {
     this.listMode = mode;
     this.redraw();
   }
+  // Compare only at inference boundaries, never in the frame loop. Playback
+  // position, holds and the live detector's changing tempo are not edits.
+  private checkRequest() {
+    const route = session();
+    const map = this.map;
+    const rows = map?.moments;
+    const recording = () => this.audio.recordingHash ?? this.audio.pickedFile;
+    const file = recording();
+    const settings = () => JSON.stringify([
+      this.brief, this.track, this.audio.source,
+      this.audio.manualTempo, this.audio.gridOffset, this.live && !this.audio.manualTempo ? undefined : this.bpm,
+      this.direction, this.variation,
+    ]);
+    const program = () => JSON.stringify([this.show.duration, this.show.cues, this.show.fixtures]);
+    const original = settings(), source = program();
+    return () => {
+      if (route !== session()) throw Error('AI connections changed. Compose again with the new model.');
+      if (
+        map !== this.map || rows !== this.map?.moments || original !== settings() ||
+        file !== recording() || source !== program()
+      )
+        throw Error('Direction, score or rig changed. Generate again with the latest edits.');
+    };
+  }
   private requestKey() {
     return JSON.stringify([
       this.track,
       this.audio.source,
-      Math.round(this.duration),
+      this.duration,
+      this.bpm,
+      this.audio.gridOffset,
+      this.audio.recordingHash ?? (this.audio.pickedFile && reference(this.audio.pickedFile)),
+      this.map?.study && studyBrief(this.map.study),
       this.brief,
       this.map?.study?.sha256,
       this.direction.style,
@@ -507,10 +549,12 @@ export class Director {
       this.available,
       this.rig.byGroup,
       this.variation,
-      this.map?.moments.map((m) => [m.scene, m.time, m.phrase, m.motif, m.energy, m.bass, m.brightness]),
+      this.map?.moments.slice(0, 90),
     ]);
   }
   async design(fresh = false, develop = false) {
+    this.available = activeRoles(this.show.fixtures);
+    this.rig = inventory(this.show.fixtures);
     if (!this.available.length) {
       this.problem = 'Enable a fixture to direct the show.';
       this.redraw();
@@ -544,9 +588,10 @@ export class Director {
     // An explicit route can switch providers or recover from fallback between
     // two identical briefs. Always ask that route, even on the same track.
     const routed = session();
-    const cached = routed || develop ? undefined : plans.get(key);
+    const check = this.checkRequest();
+    const cached = routed || develop || this.live ? undefined : plans.get(key);
     if (cached) {
-      await this.setConcept(cached, signal);
+      await this.setConcept(cached, signal, check);
       return;
     }
     this.job = develop ? 'Scoring the return' : 'Composing with AI';
@@ -581,7 +626,7 @@ export class Director {
         signal,
       );
       if (signal.aborted || this.abort.signal.aborted) return;
-      if (routed !== session()) throw Error('AI connections changed. Compose again with the new model.');
+      check();
       const concept = validateConcept(data, this.available);
       if (develop) {
         // The current live look must finish on its own clock. Only score future entrances.
@@ -591,8 +636,8 @@ export class Director {
         this.redraw();
         return;
       }
-      if (!routed) remember(plans, key, concept);
-      await this.setConcept(concept, signal);
+      if (!routed && !this.live) remember(plans, key, concept);
+      await this.setConcept(concept, signal, check);
     } catch (e) {
       if (signal.aborted || this.abort.signal.aborted) return;
       this.job = '';
