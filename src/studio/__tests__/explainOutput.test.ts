@@ -73,7 +73,12 @@ it('places a selected emitter at its actual address after universe padding and r
     expect(correction(2, 1, f, 2, 'level', value)).toBeUndefined();
   const after = change(before, command!);
   const query = {fixture: 1, cell: 2, time: 1.5, attr: 'level' as const};
-  const point = explainOutput(after, query);
+  let cell:number[]|undefined;
+  const point = explainOutput(after, query, undefined, {start:query.time, capture: frame => {
+    cell = Array.from(frame.rgb.get(f.id)!.subarray(3, 6));
+  }});
+  expect(cell).toEqual(point.rgb);
+  expect(point).not.toHaveProperty('frame');
   expect(point.rgb).toEqual([153, 0, 0]);
   expect(point.channels.map(c => [c.slot, c.universe, c.channel, c.value])).toEqual([
     [4, 73, 1, 153], [5, 73, 2, 0], [6, 73, 3, 0],

@@ -86,11 +86,11 @@ function correctionField(r:Explanation, f:Fixture, allow:boolean) {
   const choose = targets.length ? '<label>Change only<select id="why-target"><option value="0">Cue '+esc(r.call)+
     ' · Underlying look</option>'+targets.map(c=>'<option value="'+c.slot+'">Playback '+c.slot+' · Step '+c.step+
       ' · '+c.status+(c.protected?' · Protected':'')+'</option>').join('')+'</select></label>' : '';
-  const current = r.source.value ?? r.goal;
+  const current = r.source.value ?? r.mainPose;
   const unit = a==='level'||isNative(a)?' (%)':a==='pan'||a==='tilt'||a==='zoom'?' (°)':'';
   let hint = '', field = '';
   if (a==='color') {
-    const v = typeof current==='string' && /^#[0-9a-f]{6}$/i.test(current)?current:hex(r.rgb);
+    const v = typeof current==='string' && /^#[0-9a-f]{6}$/i.test(current)?current:hex(r.main??r.rgb);
     field = `<input type="color" id="why-swatch" aria-label="Pick a color" value="${v}"><input id="why-value" maxlength="7" value="${v}" placeholder="#ff9b70">`;
   } else if (a==='gobo') {
     field = `<select id="why-value">${opts(patterns,String(current))}</select>`;

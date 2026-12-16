@@ -2254,6 +2254,7 @@ function assistantStage(now: number, t: number) {
     index,
     fixture,
     inspectedCell,
+    inspectedFrame,
     camera,
     running,
     executor,
@@ -2315,7 +2316,9 @@ function assistantStage(now: number, t: number) {
     rehearsal.slot = executor;
     rehearsal.started = now;
   }
-  const f = rehearsal.engine.render({
+  // While parked on an inspected sample, use the worker's actual stage
+  // projection with its recorded music, take and full motor history.
+  const f = inspectedFrame ?? rehearsal.engine.render({
     executors: replayTake
       ? (rehearsal.recording ??= new PlaybackRack()).read(show, at)
       : bus

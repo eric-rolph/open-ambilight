@@ -15,7 +15,12 @@ import { cueDuration, individualWindow, partFor, type DetailLane } from './trans
 
 export type ExplainQuery = { fixture:number; cell?:number; time:number; attr:OutputLane; slot?:number };
 export type Explanation = ReturnType<typeof explainOutput>;
-export type ReplayWindow = { start:number; progress?:(done:number,total:number)=>void };
+export type ReplayWindow = {
+  start:number;
+  progress?:(done:number,total:number)=>void;
+  /** Only the Studio worker receives the stage projection. Never part of a tool response. */
+  capture?:(frame:import('./engine').Frame)=>void;
+};
 
 function readPose(aim:Aim|undefined,attr:OutputLane) {
   if (!aim || attr==='color'||attr==='level') return;
@@ -62,6 +67,7 @@ export function explainOutput(show:Show,query:ExplainQuery,music?:TraceMusicData
     }
   }
   const encoded=engine.read(steps*dt,probe);
+  replay?.capture?.(engine.player.preview);
   const {cue,age,mix,blackout}=engine.player.status();
   const entry=show.cues[cue-1], previous=show.cues[cue-2];
   const lane=cellLane(f,attr,cell);

@@ -19,6 +19,7 @@ export function explainPanel(host:Host) {
   const { panel }=host, desk=panel.parentElement!;
   let task:AbortController|undefined, returnTo:HTMLElement|undefined;
   let after=false, peakInfo:Peak|undefined, show:Show, q:ExplainQuery;
+  let fixtureId:string|undefined, preview:import('./engine').Frame|undefined;
   const $=<T extends HTMLElement=HTMLElement>(id:string)=>panel.querySelector<T>('#why-'+id)!;
   const input=(id:string)=>$<HTMLInputElement>(id);
   const pick=(id:string)=>$<HTMLSelectElement>(id);
@@ -26,7 +27,7 @@ export function explainPanel(host:Host) {
   function close(restore=false) {
     if (panel.hidden) return;
     task?.abort();
-    task=peakInfo=undefined;
+    task=peakInfo=preview=undefined;
     panel.hidden=true;
     panel.replaceChildren();
     desk.classList.remove('why-open');
@@ -34,12 +35,13 @@ export function explainPanel(host:Host) {
     returnTo=undefined;
   }
   function busy(message:string) {
+    preview=undefined;
     $('result').replaceChildren();
     $('status').textContent=message;
   }
   function render(r:Explanation) {
     const f=show.fixtures[r.fixture-1], draft=host.draft();
-    busy('');
+    $('status').textContent='';
     $('result').innerHTML=explainView(r,f,after,!draft||after,peakInfo?.peak);
     button('save').onclick=()=>download('Fixture '+r.fixture+' '+r.attr+' '+r.time+'s.json',
       JSON.stringify({view:after?'proposed':'original',...r},null,2));
@@ -88,9 +90,13 @@ export function explainPanel(host:Host) {
       check.abort();
       busy(message);
     };
-    if (q.time>=show.duration || q.time<0 || !Number.isFinite(q.time))
+    const cell=input('cell'), time=input('time');
+    if (!cell.value || !cell.checkValidity() || +cell.value!==q.cell)
+      return fail('Enter a valid emitter number.');
+    if (!time.value || !time.checkValidity() || Math.abs(+time.value-q.time)>1e-6 ||
+      q.time>=show.duration || q.time<0 || !Number.isFinite(q.time))
       return fail('Choose a time inside this version of the show.');
-    if (!show.fixtures[q.fixture-1]) return fail('This version has no matching fixture. Pick another fixture.');
+    if (!q.fixture || !show.fixtures[q.fixture-1]) return fail('This version has no matching fixture. Pick another fixture.');
     busy('Preparing the player…');
     try {
       host.seek(after,q.time);
@@ -101,12 +107,13 @@ export function explainPanel(host:Host) {
       const worker=new Worker(new URL('./explainOutput.worker.ts',import.meta.url),{type:'module'});
       check.signal.addEventListener('abort',()=>worker.terminate(),{once:true});
       worker.onerror=worker.onmessageerror=()=>fail('Could not load the player. Reopen Studio and try again.');
-      worker.onmessage=({data}:MessageEvent<{error?:string;report?:Explanation;done?:number;total?:number}>)=>{
+      worker.onmessage=({data}:MessageEvent<{error?:string;report?:Explanation;preview?:import('./engine').Frame;done?:number;total?:number}>)=>{
         if (check.signal.aborted) return;
         if (data.done) return busy('Replaying '+data.done.toLocaleString()+' / '+data.total?.toLocaleString()+' frames…');
         if (!data.report) return fail(data.error??'Could not trace this output.');
         check.abort();
         task=undefined;
+        preview=data.preview;
         render(data.report);
       };
       worker.postMessage({show,query:q,music,start:peakInfo?.start??q.time});
@@ -114,7 +121,16 @@ export function explainPanel(host:Host) {
   }
   function selectFixture() {
     const f=show.fixtures[q.fixture-1];
-    const lanes=f?availableLanes(f):[];
+    if (!f) {
+      task?.abort();
+      pick('attr').replaceChildren();
+      $('emitter').hidden=true;
+      input('time').value=String(+q.time.toFixed(6));
+      busy('No matching fixture in this version. Select a fixture or switch back.');
+      return;
+    }
+    fixtureId=f.id;
+    const lanes=availableLanes(f);
     q.cell=clamp(q.cell??1,1,f?.ledCount??1);
     if (!lanes.includes(q.attr)) q.attr=lanes[0]??'level';
     pick('attr').innerHTML=opts(Object.fromEntries(lanes.map(a=>[a,laneLabel(a)])),q.attr);
@@ -125,7 +141,7 @@ export function explainPanel(host:Host) {
     void inspect();
   }
   function view(proposed:boolean) {
-    const old=show?.fixtures[q.fixture-1], draft=host.draft();
+    const draft=host.draft();
     after=!!draft&&proposed;
     show=after?draft!:host.show;
     $('sides').hidden=!draft;
@@ -134,8 +150,8 @@ export function explainPanel(host:Host) {
     if (peakInfo) {
       const p=peakInfo.peak, fixture=(after?p.afterOwner:p.beforeOwner)+1,slot=(after?p.afterSlot:p.beforeSlot)+1;
       q={fixture,time:p.at,slot,...targetForSlot(show.fixtures[fixture-1],slot)};
-    } else if (old) {
-      q.fixture=show.fixtures.findIndex(f=>f.id===old.id)+1;
+    } else if (fixtureId) {
+      q.fixture=show.fixtures.findIndex(f=>f.id===fixtureId)+1;
     }
     pick('fixture').innerHTML=show.fixtures.map((f,i)=>
       `<option value="${i+1}">${i+1} · ${esc(f.name)}</option>`).join('');
@@ -150,6 +166,7 @@ export function explainPanel(host:Host) {
     close();
     returnTo=document.activeElement as HTMLElement;
     peakInfo=hit;
+    fixtureId=undefined;
     const launch=proposed?host.draft()??host.show:host.show;
     const f=launch.fixtures[fixture-1];
     const attr=f && initial?.attr && availableLanes(f).find(a=>a===initial.attr);
@@ -197,8 +214,10 @@ export function explainPanel(host:Host) {
   }
   return {open,close:()=>close(),
     selected:()=>panel.hidden || !q.fixture ? undefined : q,
+    frame:(visible:Show,time:number)=>visible===show && q?.time===time ? preview : undefined,
     cancel(e:Event) {
-    if (panel.hidden) return false;
-    e.preventDefault(); close(true); return true;
-  }};
+      if (panel.hidden) return false;
+      e.preventDefault(); close(true); return true;
+    },
+  };
 }

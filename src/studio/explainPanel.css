@@ -5,6 +5,7 @@
 #sa-output-panel .ot-example { display:flex; align-items:stretch; gap:5px; margin-top:6px; }
 #sa-output-panel .ot-example .ot-peak { min-width:0; flex:1; margin:0; }
 #sa-output-panel [data-why] { height:auto; padding:6px; font-size:11px; }
+.show-assistant:has(.why-open) #sa-isolated,
 .sa-desk.why-open :is(.sa-scroll,#sa-output-panel) { display:none!important; }
 #sa-explain {
   display:block;

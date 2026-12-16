@@ -41,6 +41,7 @@ type Preview = {
   camera: string;
   fixture: number;
   inspectedCell?: number;
+  inspectedFrame?: import('./engine').Frame;
   running: boolean;
   executor?: number;
   executorStep?: number;
@@ -1527,6 +1528,7 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
   applyBtn.onclick = () => {
     if (!plan || controller || applyBtn.disabled || !dialog.open) return;
     if (needsLightPreview()) {
+      explanation.close();
       display(true, lastLight!.first);
       return;
     }
@@ -1647,11 +1649,12 @@ export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, m
       camera: camera.value,
       fixture: inspected ? inspected.fixture-1 : proposed ? plan!.position.fixture : pos.fixture,
       inspectedCell: inspected?.cell,
+      inspectedFrame: inspected && !playing ? explanation.frame(visible,at) : undefined,
       running: playing,
       executor,
       executorStep,
       replayTake: requestedSlot === -1,
-      previewHeads: outputs.isolation(),
+      previewHeads: inspected ? undefined : outputs.isolation(),
     };
   };
 }
