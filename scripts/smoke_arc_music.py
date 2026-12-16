@@ -214,17 +214,20 @@ def check(site, song):
         result = draft()
         assert result["beatSha256"] == digest
 
-        def without_arc(s):
-            return {
-                **s,
-                "cues": [
-                    {k: v for k, v in cue.items() if k != "arc"} for cue in s["cues"]
-                ],
-            }
+        # Only the changed arc fields acquire a new author. A manual import
+        # protects the resulting values, while a Director score stays editable.
+        def verify_score(after, author):
+            expected = json.loads(json.dumps(original))
+            assert len(expected["cues"]) == len(after["cues"])
+            for cue, updated in zip(expected["cues"], after["cues"]):
+                prior = cue["arc"]
+                cue["arc"] = updated["arc"]
+                for k in ("level", "motion", "width", "palette", "shape", "locked"):
+                    if prior.get(k) != cue["arc"].get(k):
+                        cue["program"].setdefault("fields", {})["arc." + k] = author
+            assert after == expected, "Unexpected change outside the scored dimensions and their authors"
 
-        assert without_arc(original) == without_arc(result), (
-            "Scoring changed existing timing or looks"
-        )
+        verify_score(result, "director")
         looks = [cue["arc"] for cue in result["cues"]]
         assert len({look["palette"] for look in looks}) >= 4
         for look in looks:
@@ -244,7 +247,9 @@ def check(site, song):
         arc("scope").select_option("all")
         load(arc("open"), "Hook.arc.json", package, "application/json")
         expect(cm("undo")).to_be_enabled()
-        assert draft() == result, "Reapplying the exported arc changed the score"
+        imported = draft()
+        assert [q["arc"] for q in imported["cues"]] == looks
+        verify_score(imported, "operator")
         expect(cm("listen")).to_have_attribute("aria-pressed", "false")
         print(
             "Scored",
@@ -256,14 +261,14 @@ def check(site, song):
         cm("save").click()
         expect(arc("event")).to_have_count(0)
         expect(button("outputs")).to_contain_text("Preview")
-        assert saved() == result, "Applied project differs from downloaded draft"
+        assert saved() == imported, "Applied project differs from downloaded draft"
         button("undo").click()
         assert saved() == before, "Project undo failed to restore the previous project"
         button("redo").click()
-        assert saved() == result
+        assert saved() == imported
         # Reopen after undo/redo. The original file must still be analyzable.
         music()
-        assert draft() == result
+        assert draft() == imported
         expect(cm("save")).to_be_disabled()
         cm("close").click()
         expect(arc("event")).to_have_count(0)
@@ -273,9 +278,9 @@ def check(site, song):
         load(button("loadAudio"), renamed, song, "audio/wav")
         expect(p.locator("footer")).to_contain_text(renamed, timeout=30000)
         expect(p.locator("#studio")).to_have_attribute("data-mode", "design")
-        assert saved() == result
+        assert saved() == imported
         music()
-        assert draft() == result
+        assert draft() == imported
         cm("close").click()
         expect(arc("event")).to_have_count(0)
         assert not errors, errors
