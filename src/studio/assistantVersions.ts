@@ -1,3 +1,4 @@
+import { expandDeclarations, serializeNative } from './fixtureStorage';
 import type { Show } from './model';
 import { maxCommand, maxSteps, planSteps } from './planSteps';
 import type { PlanPosition } from './showPlan';
@@ -172,18 +173,38 @@ export async function readVersions(project: string) {
 const format = 'open-ambilight/rehearsal-versions/1';
 export const packetLimit = 2 * 1024 * 1024;
 type Portable = Pick<Version, 'name' | 'draft' | 'created'>;
-type TransferSource = { source: string; portable: string };
+type TransferSource = { source: string; portable: string; legacyPortable?: string };
+
+// A native save pools repeated GDTF declarations. Reopening appends their
+// fidelity field after the inline mode. Follow that exact storage rule only
+// when the key can move. Leave unique modes and every other key in order.
+function transferLayout(show: Show) {
+  if (!show.fixtures.some(({ personality: p }) => p?.fidelity && Object.keys(p).at(-1) !== 'fidelity'))
+    return show;
+  const packed = JSON.parse(serializeNative(show));
+  return packed.fixtureDeclarations ? expandDeclarations(packed) : show;
+}
 
 // Chrome and the offline player can differ by one floating-point step
 // when computing a built-in motion curve. Preserve the exact hash for
 // existing files, plus a second digest stable across math libraries.
 // Only fractional values in the digest are rounded. Commands and show
 // data keep their full precision, and IDs, channels and order stay exact.
-export async function transferSource(show: Show, map?: SongMap): Promise<TransferSource> {
+function portableHash(show: Show, map?: SongMap) {
   const rounded = JSON.stringify(['transfer', show, map?.moments, map?.profile], (_, value) =>
     typeof value === 'number' && !Number.isInteger(value) ? Number(value.toPrecision(12)) : value);
-  const [source, portable] = await Promise.all([rehearsalBase('transfer', show, map), sha256(rounded)]);
-  return { source, portable };
+  return sha256(rounded);
+}
+
+export async function transferSource(show: Show, map?: SongMap): Promise<TransferSource> {
+  const layout = transferLayout(show);
+  const [source, portable, legacyPortable] = await Promise.all([
+    rehearsalBase('transfer', show, map), portableHash(layout, map),
+    // Earlier packets rounded the original in-memory key order. Keep this
+    // fallback local to the reader so the wire format remains unchanged.
+    layout === show ? undefined : portableHash(show, map),
+  ]);
+  return legacyPortable ? { source, portable, legacyPortable } : { source, portable };
 }
 
 export function exportVersions({ source, portable }: TransferSource, items: Version[]) {
@@ -198,13 +219,14 @@ export function exportVersions({ source, portable }: TransferSource, items: Vers
   return text;
 }
 
-export function importVersions(text: string, { source, portable }: TransferSource): Portable[] {
+export function importVersions(text: string, { source, portable, legacyPortable }: TransferSource): Portable[] {
   if (text.length > packetLimit || new TextEncoder().encode(text).length > packetLimit)
     throw Error('Version files can be up to 2 MiB.');
   const packet = JSON.parse(text);
   if (packet?.format !== format || !Array.isArray(packet.versions) || !packet.versions.length ||
       packet.versions.length > 128) throw Error('Choose a Studio versions file.');
-  if (packet.source !== source && (!portable || packet.portable !== portable))
+  if (packet.source !== source && (!portable || packet.portable !== portable) &&
+      (!legacyPortable || packet.portable !== legacyPortable))
     throw Error('Different source show. Open the original show and matching analysis first.');
   const names = new Set<string>();
   return packet.versions.map(({ name, draft, created }: Portable) => {

@@ -134,9 +134,16 @@ export function rehearsalShelf({ show, projectKey, map, factory, restore }: Conf
     } catch (e) { report(e instanceof Error ? e.message : 'Could not export versions.', true); }
   };
   receive.onclick = () => { packet.value = ''; packet.click(); };
-  packet.onchange = async () => {
+  packet.onchange = () => {
     const file = packet.files?.[0];
-    if (!file || !base || transferring) return;
+    if (file) void receiveFile(file);
+  };
+  async function receiveFile(file: File) {
+    await ready;
+    if (!shelf.isConnected || !dialog.open || transferring) return;
+    find<HTMLDetailsElement>('handoff').open = true;
+    open(true);
+    if (!base || unavailable) return report(unavailable || 'Version matching is unavailable.', true);
     transferring = true;
     send.disabled = receive.disabled = true;
     try {
@@ -171,7 +178,7 @@ export function rehearsalShelf({ show, projectKey, map, factory, restore }: Conf
       transferring = false;
       render();
     }
-  };
+  }
   saved.onclick = async e => {
     const button = (e.target as Element).closest('button');
     if (!button || button.disabled) return;
@@ -281,6 +288,7 @@ export function rehearsalShelf({ show, projectKey, map, factory, restore }: Conf
   const ready = init();
   return {
     ready,
+    receiveFile,
     discard,
     pending() {
       if (!current) return status();

@@ -127,8 +127,8 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
    <div class="sa-heading"><h2>${icon('Sparkles', 19)}Show assistant</h2>
    <button type="button" id="sa-output" aria-controls="sa-output-panel" aria-expanded="false" hidden>
     <span>${icon('Activity',15)} Output check</span><span>${icon('ArrowLeft',15)} Edit draft</span></button>
-   <input id="sa-file" type="file" accept=".txt,text/plain" hidden>
-   ${button('open', 'Open', 'FolderOpen', 'title="Open saved steps" aria-label="Open saved steps"')}
+   <input id="sa-file" type="file" accept=".txt,.versions.json,text/plain,application/json" hidden>
+   ${button('open', 'Open', 'FolderOpen', 'title="Open saved steps or .versions.json drafts from Studio or MCP" aria-label="Open saved steps or rehearsal versions"')}
    ${button('download', 'Save', 'Download', 'title="Save these steps as text" aria-label="Save steps" disabled')}
    ${button('exit', '', 'X', 'aria-label="Close without applying" title="Close and keep the last preview in this tab"')}</div>
    <div class="sa-scroll">
@@ -141,7 +141,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
         ${button('keep', 'Save version', 'Save', 'class="box" disabled')}</div>
       <div id="sa-storage" role="status"></div>
       <details id="sa-handoff"><summary>Transfer versions</summary>
-        <p>Open the same source show on the other computer. The versions file includes editable steps and saved targets. Loading it leaves your show untouched.</p>
+        <p>Exchange editable drafts with another designer or a local MCP assistant. Start with the same source show. Importing versions leaves your show untouched.</p>
         <div class="sa-transfer">
           ${button('send', 'Export versions', 'Download', 'disabled')}
           ${button('receive', 'Import versions', 'Upload', 'disabled')}
@@ -1241,6 +1241,10 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
   file.onchange = async () => {
     const loaded = file.files?.[0];
     if (!loaded) return;
+    if (/\.json$/i.test(loaded.name)) {
+      await versions.receiveFile(loaded);
+      return;
+    }
     update();
     try {
       if (loaded.size > 24576) throw Error('Use a small text file with up to 24 steps.');
