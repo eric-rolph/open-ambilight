@@ -2,6 +2,7 @@ import { serializeTourShow } from './tourShow';
 import { resolveSequence } from './executors';
 import { connectionLabel } from './modelConnection';
 import './assistant.css';
+import { linkPanel } from './linkPanel';
 import { isLauncher } from './audio';
 import { openCueBalance } from './cueBalanceDesk';
 import { openWheelDesk } from './wheelDesk';
@@ -53,6 +54,7 @@ type Config = {
   show: Show;
   projectKey: string;
   factory: boolean;
+  sourceCurrent?: () => boolean;
   pos: PlanPosition;
   map?: SongMap;
   isDirector: boolean;
@@ -90,17 +92,17 @@ function diffPage(changes: ShowPlan['changes'], page: number) {
     .join('');
 }
 
-export function openAssistant({ show, projectKey, factory, pos, map, isDirector, music, frozen, input, apply, close, outputGuide, incomingStep }: Config) {
+export function openAssistant({ show, projectKey, factory, sourceCurrent, pos, map, isDirector, music, frozen, input, apply, close, outputGuide, incomingStep }: Config) {
   const launcher = isLauncher();
   const originalPosition = pos;
   // All previews from this immutable source share IDs for a common rig
   // command prefix, including versions reopened from another computer.
-  const sessionId = uid();
+  let sessionId: string = uid();
   const planSteps = (anchor: PlanPosition, text: string) => buildPlan(show, anchor, text, map, sessionId);
   function reference() {
     const cue = show.cues[pos.cue], layer = cue.layers[pos.layer], selected = show.fixtures[pos.fixture];
     const context = 'Cue ' + (pos.cue + 1) + ' · ' + cue.name + ' / ' + (pos.layer + 1) + ' · ' + layer.name;
-    return `<span>${isDirector ? 'Director snapshot' : 'Editing'} · ${clock(cue.time, true)}</span><strong>${esc(context)}</strong>
+    return `<span>${isDirector ? 'Director snapshot' : 'Starting selection'} · ${clock(cue.time, true)}</span><strong>${esc(context)}</strong>
      ${selected ? `<small>Fixture ${pos.fixture + 1} · ${esc(selected.name)}</small>` : ''}`;
   }
   const cameraLabels = Object.fromEntries(cameraAngles.map((p, i) => [i, p.name]));
@@ -137,11 +139,14 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
    <div class="sa-heading"><h2>${icon('Sparkles', 19)}Show assistant</h2>
    <button type="button" id="sa-output" aria-controls="sa-output-panel" aria-expanded="false" hidden>
     <span>${icon('Activity',15)} Output check</span><span>${icon('ArrowLeft',15)} Edit draft</span></button>
+   <button type="button" id="sa-link" hidden aria-expanded="false" aria-controls="sl-panel" aria-label="Studio link · MCP" title="Link a local MCP assistant">
+     ${icon('Cable',15)}<span>MCP</span></button>
    <input id="sa-file" type="file" accept=".txt,.versions.json,text/plain,application/json" hidden>
    ${button('open', 'Open', 'FolderOpen', 'title="Open saved steps or .versions.json drafts from Studio or MCP" aria-label="Open saved steps or rehearsal versions"')}
    ${button('download', 'Save', 'Download', 'title="Save these steps as text" aria-label="Save steps" disabled')}
    ${button('exit', '', 'X', 'aria-label="Close without applying" title="Close and keep the last preview in this tab"')}</div>
    <div class="sa-scroll">
+    <section id="sl-panel" aria-label="Studio link" hidden></section>
     <div id="sa-recovery" hidden><div><b>Unapplied draft</b><small></small></div>
       ${button('resume', 'Resume', 'History')}${button('discard', 'Discard')}</div>
     <div class="sa-reference" id="sa-reference">${reference()}</div>
@@ -282,7 +287,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
   const followup = $<HTMLInputElement>('followup');
   type Direction = { prompt: string; index: number; ai: boolean };
   type LightTurn = { prompt: string; scope: LightScope; summary: string; first: number; pixels?: boolean };
-  type Draft = { text: string; pos: PlanPosition; request?: Direction; light?: LightTurn; saved?: Rehearsal };
+  type Draft = { seed?: string; text: string; pos: PlanPosition; request?: Direction; light?: LightTurn; saved?: Rehearsal };
   let lastRequest: Direction | undefined;
   let lastLight: LightTurn | undefined;
   const drafts: Draft[] = [], future: Draft[] = [];
@@ -299,7 +304,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     const text = lines.value;
     const focus = lastLight && { first: lastLight.first, ids: lastLight.scope.ids };
     const saved = plan || !text.trim() ? rehearsal(text.trim(), pos, focus) : undefined;
-    return { text, pos, request: lastRequest, light: lastLight, saved };
+    return { seed: sessionId, text, pos, request: lastRequest, light: lastLight, saved };
   }
   function saveDraft() {
     drafts.push(capture());
@@ -485,7 +490,9 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     $('examples').hidden = !on;
     action('recipes').setAttribute('aria-expanded', String(on));
   }
+  let editGeneration = 0;
   function clearPlan() {
+    editGeneration++;
     outputs.clear();
     plan = undefined;
     action('frames').hidden = true;
@@ -761,7 +768,8 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     checkAnchor(show, draft.pos);
     // Build before replacing the current draft. A stale or invalid version
     // must leave its predecessor, its selection and its preview intact.
-    const result = draft.text.trim() ? planSteps(draft.pos, draft.text) : undefined;
+    const seed = draft.seed ?? sessionId;
+    const result = draft.text.trim() ? buildPlan(show, draft.pos, draft.text, map, seed) : undefined;
     const focus = draft.saved?.focus;
     let light = draft.light;
     if (focus && !light && result) {
@@ -772,6 +780,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       light = { first, scope, prompt: '', summary: 'Restored · ' + scope.label };
     }
     changeHistory();
+    sessionId = seed;
     reanchor(draft.pos);
     lines.value = draft.text;
     lastRequest = draft.request;
@@ -816,8 +825,57 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       },
     });
   };
+  const studioLink = linkPanel({
+    dialog,show,map,
+    open() { outputs.close(); },
+    capture() {
+      if (sourceCurrent && !sourceCurrent()) throw Error('The project changed. Reopen the assistant to share it.');
+      const active = plan, text = lines.value, generation = editGeneration;
+      if (controller || (!active && text.trim()))
+        throw Error('Finish or preview the current steps before sharing.');
+      const view = active?.show ?? show;
+      const position = active?.position ?? pos;
+      const time = clamp(at,0,view.duration-.00001);
+      return {
+        draft: active ? capture().saved : undefined, view, position, time,
+        current: () => dialog.open && lines.isConnected && !controller && active === plan &&
+          generation === editGeneration && text === lines.value && (!sourceCurrent || sourceCurrent()),
+      };
+    },
+    preview(draft,seed) {
+      if (controller || !dialog.open || !lines.isConnected) throw Error('Reopen Studio link to review this draft.');
+      // Keep the same IDs when reviewing and refining freshly patched fixtures.
+      restoreDraft({ ...recovered(draft), seed }, saveDraft);
+    },
+    keep(packet) {
+      return versions.receiveFile(new File([packet], 'Studio.versions.json', { type: 'application/json' }));
+    },
+    compare(offer,read,others) {
+      const draft=read(offer), start=draft.cues[offer.cue-1]?.time ?? 0;
+      const stop=draft.cues[offer.cue]?.time ?? draft.duration;
+      const original=plan?.show ?? show;
+      const time=at>=start && at<stop ? at : (start+stop)/2;
+      playing=sync=false;
+      stamp=0;
+      transport();
+      const reference=plan;
+      openFrameReview({
+        original, draft, at:Math.min(time,original.duration-.00001), name:offer.name,
+        music, camera:camera.value,
+        versions:others.map(o=>({ name:o.name,read:()=>read(o) })),
+        seekLabel:'Inspect here',
+        seek(t) {
+          if (!lines.isConnected || !dialog.open || plan!==reference) return;
+          at=clamp(t,0,visible.duration-.00001);
+          refreshIndex(cueAt(visible.cues,at));
+          transport();
+        },
+      });
+    },
+  });
   const closePanel = () => dialog.close();
   const cleanup = () => {
+    studioLink.close();
     outputs.clear();
     dialog.removeEventListener('cancel',outputs.cancel);
     dialog.removeEventListener('keydown',escapeReport);
@@ -849,6 +907,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     } else {
       to.push(current);
       from.pop();
+      sessionId = restored.seed ?? sessionId;
       reanchor(restored.pos);
       lines.value = restored.text;
       lastRequest = restored.request;

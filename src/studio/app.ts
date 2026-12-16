@@ -3027,6 +3027,8 @@ function assist(guide = false, incomingStep?: string) {
   auditionPlan = openAssistant({
     show,
     outputGuide: guide && !loadedProject,
+    sourceCurrent: () => !history.changedElsewhere && !chase && source === director &&
+      source?.track === track && source?.synced === lock && stamp === JSON.stringify(s),
     incomingStep,
     projectKey,
     factory: !!example && !loadedProject && !history.undoable && show === s,

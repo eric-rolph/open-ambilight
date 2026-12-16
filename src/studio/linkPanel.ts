@@ -1,0 +1,312 @@
+import { linkAvailable, linkCode, readOffers, replayOffer, sharedScore,
+  type LinkOffer, type LinkSource, type LinkView } from './linkReview';
+import type { Show } from './model';
+import type { SongMap } from './songScan';
+import type { Rehearsal } from './assistantVersions';
+import { clock, esc, icon } from './ui';
+import './linkPanel.css';
+
+type LinkConfig = {
+  dialog:HTMLDialogElement;
+  show:Show;
+  map?:SongMap;
+  capture():LinkView & {current():boolean};
+  preview(draft:Rehearsal,seed:string):void;
+  keep(packet:string):Promise<void>;
+  compare(offer:LinkOffer,read:(candidate:LinkOffer)=>Show,others:LinkOffer[]):void;
+  open():void;
+};
+
+type Peer = {base:string;key:string};
+type Lease = {
+  peer:Peer; revision:string; source:LinkSource; view:ReturnType<LinkConfig['capture']>;
+  stale:boolean; inbox?:{id:string; rows:LinkOffer[]; packet:string};
+};
+const message=(error:unknown)=>error instanceof Error?error.message:'Check the Studio connection.';
+
+async function request(base:string,action:string,data:object,signal?:AbortSignal) {
+  let response:Response;
+  try {
+    response=await fetch(base+action,{
+      method:'POST', headers:{'Content-Type':'application/json','X-Studio-Link':'1'},
+      credentials:'omit', redirect:'error', referrerPolicy:'no-referrer', cache:'no-store',
+      body:JSON.stringify(data), keepalive:action==='disconnect',
+      signal:signal && AbortSignal.any([signal,AbortSignal.timeout(25000)]),
+    });
+  } catch {
+    throw Error('Check the local MCP server and browser access to the local network. Request a new code.');
+  }
+  if (response.status===403) throw Error('The code or connection expired. Request a new studio_link code.');
+  if (response.status===413) throw Error('Snapshot too large. Use a show under 16 MiB.');
+  if (!response.ok) throw Error(action==='share'
+    ? 'The server could not verify this show and draft. Check the source and use matching Studio versions.'
+    : 'The session changed. Request a new code.');
+  return response.json();
+}
+function release(peer:Peer) {
+  void request(peer.base,'disconnect',{key:peer.key}).catch(()=>{ /* Expiry also revokes abandoned tabs. */ });
+}
+
+export function linkPanel({dialog,show,map,capture,preview,compare,open,keep}:LinkConfig) {
+  const find=<T extends HTMLElement=HTMLElement>(id:string)=>dialog.querySelector<T>('#'+id)!;
+  const button=(id:string)=>find<HTMLButtonElement>(id);
+  const toggle=button('sa-link'),panel=find('sl-panel');
+  if (!linkAvailable(new URL(window.location.href)) || window.top!==window.self) {
+    toggle.remove(); panel.remove();
+    return {close(){}};
+  }
+  toggle.hidden=false;
+  panel.innerHTML=`<div class="sl-heading"><strong>${icon('Cable',16)}Studio link</strong>
+      <span id="sl-state">MCP</span><button type="button" id="sl-collapse" aria-label="Collapse Studio link">${icon('ChevronDown',15)}</button></div>
+    <div id="sl-start">
+      <p>Ask your local assistant for a <code>studio_link</code> code. Paste it here to work on this show together.</p>
+      <label for="sl-code">One-time code</label>
+      <div class="sl-flex"><input id="sl-code" type="password" autocomplete="off" spellcheck="false"
+        maxlength="52" placeholder="Paste code" aria-describedby="sl-privacy">
+        <button type="button" class="box" id="sl-share">${icon('Cable',15)}Share snapshot</button></div>
+      <p id="sl-privacy">Only use a code you requested. The local server receives the show, previewed steps, selection and section analysis. Your assistant may send tool results to its provider.</p>
+      <a target="_blank" rel="noopener noreferrer" href="https://github.com/eric-rolph/open-ambilight/blob/main/docs/studio-mcp.md#link-an-open-studio-tab">Set up a local assistant ↗</a>
+    </div>
+    <div id="sl-session" hidden>
+      <div class="sl-source"><strong id="sl-name"></strong><span id="sl-revision"></span></div>
+      <div id="sl-meta"></div>
+    </div>
+    <div id="sl-status" role="status" aria-live="polite"></div>
+    <div id="sl-inbox"></div>
+    <div id="sl-tools" class="sl-flex" hidden>
+      <button type="button" id="sl-disconnect">Disconnect</button>
+      <button type="button" id="sl-keep" class="box" hidden>Save versions</button>
+      <button type="button" id="sl-dismiss" hidden>Dismiss all</button>
+      <button type="button" id="sl-refresh" class="box">${icon('RotateCcw',14)}Share latest</button>
+    </div>
+    <p id="sl-boundary" hidden>Share latest replaces the assistant’s snapshot and remote drafts. Closing Show assistant disconnects.</p>`;
+  const code=find<HTMLInputElement>('sl-code'),start=find('sl-start'),session=find('sl-session');
+  const status=find('sl-status'),inbox=find('sl-inbox'),share=button('sl-share'),refresh=button('sl-refresh');
+  const dismiss=button('sl-dismiss'),save=button('sl-keep');
+  let tab:Lease|undefined,peer:Peer|undefined,task:AbortController|undefined,interval=0;
+  let closed=false,working=false;
+  const alive=()=>!closed && dialog.open && toggle.isConnected;
+  const tell=(text:string,warn=false)=>{
+    status.textContent=text;
+    status.classList.toggle('sl-warn',warn);
+  };
+  const paint=()=>{
+    const count=tab?.inbox?.rows.length??0;
+    const label=count?count+' ready':tab?.stale?'Out of date':tab?'Connected':working?'Connecting':'MCP';
+    toggle.dataset.state=count?'ready':tab?.stale?'stale':tab?'linked':'off';
+    toggle.querySelector('span')!.textContent=count?String(count):'MCP';
+    toggle.title='Studio link · '+label;
+    toggle.setAttribute('aria-label','Studio link · '+label);
+    find('sl-state').textContent=label;
+    panel.dataset.state=toggle.dataset.state;
+    start.hidden=!!tab;
+    session.hidden=!tab;
+    share.disabled=code.disabled=working;
+    find('sl-tools').hidden=!tab&&!working;
+    refresh.hidden=!tab||!!count;
+    save.hidden=dismiss.hidden=!count;
+    save.disabled=dismiss.disabled=refresh.disabled=working;
+    find('sl-boundary').hidden=!tab;
+    if (!count) inbox.replaceChildren();
+    if (!tab) {
+      for (const id of ['sl-name','sl-revision','sl-meta']) find(id).textContent='';
+      return;
+    }
+    const view=tab.view,source=view.view;
+    if (find('sl-revision').textContent===tab.revision.slice(0,8)) return;
+    find('sl-name').textContent=source.name;
+    find('sl-revision').textContent=tab.revision.slice(0,8);
+    find('sl-meta').textContent='Playhead · Cue '+(source.cues.findLastIndex(c=>c.time<=view.time)+1)+' · '+clock(view.time,true)+
+      ' · '+(view.draft?'With working draft':'Source show');
+  };
+  function expand(visible:boolean) {
+    panel.hidden=!visible;
+    toggle.setAttribute('aria-expanded',String(visible));
+    if (visible) {
+      open();
+      panel.scrollIntoView({block:'start'});
+      if (!tab && !working) code.focus({preventScroll:true});
+    }
+  }
+  function stop(reason:string,warn=false) {
+    clearTimeout(interval);
+    task?.abort();
+    task=undefined;
+    if (peer) release(peer);
+    tab=peer=undefined;
+    working=false;
+    code.value='';
+    paint();
+    tell(reason,warn);
+  }
+  function changed(link:Lease) {
+    if (!link.stale && !link.view.current()) link.stale=true;
+    return link.stale;
+  }
+  function ack(link:Lease,id:string,state:string,signal:AbortSignal) {
+    return request(link.peer.base,'ack',{key:link.peer.key,id,state},signal);
+  }
+  function present(link:Lease) {
+    const {rows}=link.inbox!;
+    inbox.replaceChildren(...rows.map((offer,i)=>{
+      const row=document.createElement('article');
+      const details=offer.kind==='extended'?'Extends draft':offer.kind==='alternative'?'Replaces draft':'From source';
+      const steps=offer.draft.text.split('\n').length;
+      row.innerHTML=`<div class="sl-flex">
+        <button type="button" data-preview="${i}" title="Preview these steps in the editor">
+          <span>${esc(offer.name)}</span><small>Preview</small></button>
+        <button type="button" data-compare="${i}" aria-label="Compare ${esc(offer.name)} on stage" title="Compare on stage">${icon('Columns2',16)}</button></div>
+        <div class="sl-metrics">Cue ${offer.cue} · ${offer.fields} field${offer.fields===1?'':'s'} · ${details}</div>
+        <details><summary>${steps} step${steps===1?'':'s'}${offer.warnings?' · '+offer.warnings+' checks':''}${offer.confirm?' · Confirm changes':''}</summary>
+        <pre>${esc(offer.draft.text)}</pre></details>`;
+      row.querySelector<HTMLButtonElement>('[data-preview]')!.onclick=()=>void decide(link,offer);
+      row.querySelector<HTMLButtonElement>('[data-compare]')!.onclick=()=>{
+        if (!link.inbox || link!==tab || working) return;
+        if (changed(link)) return void decide(link);
+        try {
+          compare(offer,x=>replayOffer(show,map,link.source,x.draft).show,rows.filter(x=>x!==offer));
+        } catch (e) { tell(message(e),true); }
+      };
+      return row;
+    }));
+    tell(rows.length+' proposal'+(rows.length===1?'':'s')+' ready. Preview one to edit it, or compare on stage first.');
+    paint();
+  }
+  function schedule() {
+    clearTimeout(interval);
+    if (tab && alive()) interval=window.setTimeout(poll,1300);
+  }
+  function begin() {
+    clearTimeout(interval);
+    task?.abort();
+    const run=task=new AbortController();
+    return run.signal;
+  }
+  function end(signal:AbortSignal) {
+    if (signal.aborted) return;
+    working=false;
+    task=undefined;
+    paint();
+    schedule();
+  }
+  async function poll() {
+    const link=tab;
+    if (!link || !alive() || working) return;
+    const signal=begin();
+    try {
+      const {delivery}=await request(link.peer.base,'poll',{key:link.peer.key},signal);
+      if (signal.aborted || !alive()) return;
+      if (changed(link)) {
+        const id=delivery?.id??link.inbox?.id;
+        link.inbox=undefined;
+        if (id || !status.classList.contains('sl-warn')) tell('Local edits since sharing. Share latest to request a revision.',true);
+        if (id) await ack(link,id,'rejected',signal);
+        return;
+      }
+      if (!delivery) return;
+      if (typeof delivery.id!=='string' || typeof delivery.packet!=='string') throw Error('Invalid review packet.');
+      let rows:LinkOffer[];
+      try {
+        rows=await readOffers(show,map,link.source,delivery.packet,link.view.draft,signal);
+        if (signal.aborted || !alive()) return;
+        if (changed(link)) throw Error('The draft changed during validation. Share latest to continue.');
+      } catch(e) {
+        if (signal.aborted) return;
+        tell(message(e),true);
+        await ack(link,delivery.id,'rejected',signal);
+        return;
+      }
+      await ack(link,delivery.id,'received',signal);
+      if (signal.aborted || !alive()) return;
+      link.inbox={id:delivery.id,rows,packet:delivery.packet};
+      if (changed(link)) return;
+      present(link);
+    } catch(e) {
+      if (!signal.aborted) stop(message(e),true);
+    } finally { end(signal); }
+  }
+  async function decide(link:Lease,offer?:LinkOffer|'save') {
+    if (working || !alive() || link!==tab || !link.inbox) return;
+    const signal=begin();
+    const {id}=link.inbox;
+    working=true;
+    paint();
+    try {
+      // Recheck the server lease before moving any operator focus or steps.
+      await request(link.peer.base,'poll',{key:link.peer.key},signal);
+      if (signal.aborted || !alive()) return;
+      if (changed(link)) {
+        link.inbox=undefined;
+        tell('Local edits since sharing. Share latest to continue.',true);
+        await ack(link,id,'rejected',signal);
+        return;
+      }
+      if (offer==='save') {
+        // Explicit local copy only. Saving leaves the working draft and
+        // delivery intact, even if a version name conflicts on this device.
+        await keep(link.inbox.packet);
+        return;
+      }
+      if (offer) {
+        preview(offer.draft,link.source.portable);
+        link.stale=true;
+      }
+      link.inbox=undefined;
+      tell(offer?'Previewing '+offer.name+'. Undo restores the prior draft.':'Dismissed. The working draft is unchanged.');
+      paint();
+      await ack(link,id,offer?'previewed':'dismissed',signal);
+    } catch(e) {
+      if (!signal.aborted) stop(message(e),true);
+    } finally { end(signal); }
+  }
+  async function publish() {
+    if (working || !alive() || tab?.inbox) return;
+    let invite:ReturnType<typeof linkCode>|undefined;
+    let view:ReturnType<typeof capture>;
+    try {
+      if (!peer) invite=linkCode(code.value);
+      view=capture();
+    } catch(e) { tell(message(e),true); return; }
+    const signal=begin();
+    working=true;
+    paint();
+    tell('Checking the show and selection…');
+    try {
+      const {source,payload}=await sharedScore(show,map,view);
+      if (signal.aborted || !alive()) return;
+      if (!view.current()) throw Error('The draft changed. Check your steps before sharing.');
+      if (!peer && invite) {
+        const {base,token}=invite;
+        const {key}=await request(base,'pair',{token},signal);
+        if (!/^[0-9a-f]{64}$/.test(key)) throw Error('Invalid Studio link.');
+        if (signal.aborted || !alive()) return release({base,key});
+        peer={base,key};
+        code.value='';
+      }
+      if (!view.current()) throw Error('The draft changed. Pair again to share the new version.');
+      tell('Sharing with the local server…');
+      const {revision}=await request(peer!.base,'share',{key:peer!.key,snapshot:payload},signal);
+      if (signal.aborted || !alive()) return;
+      if (typeof revision!=='string' || !/^[0-9a-f]{64}$/.test(revision)) throw Error('Invalid Studio revision.');
+      tab={peer:peer!,revision,view,source,stale:!view.current()};
+      tell(tab.stale?'Local edits since sharing. Share latest to continue.':'Connected. Waiting for proposals.',tab.stale);
+    } catch(e) {
+      if (!signal.aborted) stop(message(e),true);
+    } finally { end(signal); }
+  }
+  toggle.onclick=()=>expand(!!panel.hidden || panel.getBoundingClientRect().top < toggle.getBoundingClientRect().bottom - 4);
+  button('sl-collapse').onclick=()=>{ expand(false); toggle.focus(); };
+  button('sl-disconnect').onclick=()=>stop('Disconnected. Local edits are unchanged.');
+  share.onclick=refresh.onclick=()=>void publish();
+  save.onclick=()=>{ if (tab) void decide(tab,'save'); };
+  dismiss.onclick=()=>{ if (tab) void decide(tab); };
+  code.onkeydown=e=>{ if (e.key==='Enter' && !e.isComposing) {e.preventDefault();void publish();} };
+  const leave=()=>stop('Disconnected. Request a new code to share again.');
+  window.addEventListener('pagehide',leave);
+  function close() {
+    closed=true;
+    window.removeEventListener('pagehide',leave);
+    leave();
+  }
+  return {close};
+}

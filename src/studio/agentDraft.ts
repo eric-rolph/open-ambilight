@@ -7,7 +7,9 @@ import { lightSteps, readDirection, directLighting } from './lightDirection';
 import type { Show } from './model';
 import type { SongMap } from './songScan';
 import { recordingHash, recordingLength, recordingMap } from './nightfallRecording';
-import { buildPlan, needsConfirmation, type ShowPlan } from './showPlan';
+import type { ShowPlan } from './showPlan';
+import { replayEdit, type AgentDraft } from './agentReplay';
+export { replayEdit, type AgentDraft } from './agentReplay';
 
 // External clients only keep a list of replayable steps. Follow-ups compile
 // against the previous look, then Studio replays the entire edit on the base.
@@ -17,8 +19,6 @@ type Request = {
   direction?: string;
   style?: ArcStyle;
 };
-export type AgentDraft = { draft: Rehearsal; plan: ShowPlan; confirmation: boolean };
-
 function evidence(show: Show, map?: SongMap) {
   const moments = map?.moments ?? (show.beatSha256 === recordingHash && show.duration === recordingLength
     ? recordingMap().moments : undefined);
@@ -69,19 +69,6 @@ export function agentDraft(base: Show, edit: Request, revision: string, parent?:
     focus = { first: result.first, ids: change.scope.ids };
   }
   return replayEdit(base, rehearsal(text, pos, focus), revision, map);
-}
-
-export function replayEdit(base: Show, draft: Rehearsal, revision: string, map?: SongMap): AgentDraft {
-  const { pos } = draft;
-  checkAnchor(base, pos);
-  // Replacing the base skips the existing show's protected fields. Leave
-  // whole-project replacement and releasing a lock to the editor.
-  if (draft.text.split('\n').some(l => /^start\s|\barc\s+unlock$/i.test(l)))
-    throw Error('Create the project or release the lock in Studio, then open that source.');
-  const plan = buildPlan(base, pos, draft.text, map, revision);
-  if (plan.replaces || draft.focus?.ids.some(i => !plan.show.cues[i]))
-    throw Error('Use a saved edit with matching targets on this show.');
-  return { draft, plan, confirmation: needsConfirmation(base, plan) };
 }
 
 export function draftSummary({ draft, plan, confirmation }: AgentDraft) {

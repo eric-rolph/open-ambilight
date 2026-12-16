@@ -1,0 +1,74 @@
+#sa-link {
+  min-height:29px;
+  color:#d6c8f6;
+  border:1px solid #4f465f;
+  padding:6px 8px;
+  font-variant-numeric:tabular-nums;
+}
+#sa-link[aria-expanded=true] { background:#302942 }
+#sa-link[data-state=linked], #sa-link[data-state=ready] { color:var(--cyan); border-color:#426b6d }
+#sa-link[data-state=ready] { color:#102322; background:var(--cyan); font-weight:700 }
+#sa-link[data-state=stale],#sl-panel .sl-warn { color:#f6bc89 }
+.sa-heading:has(#sa-link:not([hidden])) { gap:4px; padding-inline:14px 9px }
+.sa-heading:has(#sa-link:not([hidden])) :is(#sa-open,#sa-download) { font-size:0; gap:0; width:31px; padding-inline:4px }
+.sa-desk .sa-heading:has(#sa-link):has(#sa-output:not([hidden])) h2 { font-size:14px; letter-spacing:-.025em }
+#sl-panel {
+  border-block:1px solid #434256;
+  padding:12px 0;
+  margin:0 0 16px;
+  font-size:12px;
+  line-height:1.48;
+  color:var(--muted);
+  overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums;
+}
+#sl-panel .sl-flex, .sl-heading, .sl-heading strong,.sl-source {
+  display:flex; align-items:center; gap:7px;
+}
+.sl-heading strong { font-size:14px; color:var(--text); margin-right:auto; letter-spacing:-.02em }
+.sl-heading svg { color:var(--violet) }
+#sl-state { font-size:11px; font-weight:570; color:#c9b7ec }
+#sl-panel:is([data-state=ready],[data-state=linked]) :is(#sl-state,.sl-heading strong svg) { color:var(--cyan) }
+#sl-panel[data-state=stale] #sl-state { color:#f6bc89 }
+#sl-collapse { padding:4px; height:24px }
+#sl-panel button { flex-shrink:0; padding:6px 9px; min-height:30px }
+#sl-panel button:focus-visible { outline:2px solid var(--violet); outline-offset:2px }
+#sl-panel :is(button.box,a) { color:#d3c0ff }
+#sl-panel p { margin:7px 0; color:#b4b8ca; font-size:12px }
+#sl-start label { display:block; margin:12px 0 5px; color:var(--text) }
+#sl-code { width:100%; min-width:0; flex:1; height:34px; font-size:12px }
+#sl-panel code { color:#e1d5ff; font-size:12px }
+#sl-session { margin:10px 0; padding-left:10px; border-left:2px solid var(--cyan) }
+#sl-panel[data-state=stale] #sl-session { border-color:#e5a875 }
+.sl-source { justify-content:space-between; margin-bottom:2px }
+.sl-source strong { min-width:0; font-size:13px; color:var(--text) }
+#sl-revision { font:11px ui-monospace,Consolas,monospace; color:#a8b0c5; flex-shrink:0 }
+#sl-status:not(:empty) { margin-block:8px; color:#d2d5e2 }
+#sl-panel #sl-status.sl-warn { color:#f6bc89 }
+#sl-inbox article { border-block-start:1px solid #363949; padding:7px 0 }
+#sl-inbox [data-preview] {
+  flex:1; min-width:0; text-align:left; justify-content:flex-start;
+  white-space:normal; height:auto; line-height:1.4; font-weight:600;
+  background:#2b273c; color:#e4dbff;
+}
+#sl-inbox [data-preview] span { overflow-wrap:anywhere; min-width:0 }
+#sl-inbox [data-preview] small { margin-left:auto; color:#c6b4f2; font-size:11px; font-weight:500 }
+#sl-inbox [data-preview]:hover { background:#3c3258 }
+#sl-inbox [data-compare] { border:1px solid #434256; color:#d9d4ea }
+#sl-inbox .sl-metrics { margin:6px 0 3px }
+#sl-inbox details { font-size:12px; margin:0 }
+#sl-inbox summary { color:#cdbdeb; cursor:pointer; font-size:12px }
+#sl-inbox pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:5px 0; background:#12131c; color:#d5d8e7; padding:7px; font:12px/1.55 ui-monospace,Consolas,monospace }
+#sl-tools { justify-content:space-between; margin-top:10px; flex-wrap:wrap }
+#sl-tools #sl-keep { order:1 }
+#sl-tools:has(#sl-keep:not([hidden])) button { padding-inline:5px; font-size:12px }
+#sl-panel #sl-boundary { margin-bottom:0; color:var(--muted) }
+@media(max-width:1340px) {
+  .sa-desk .sa-heading:has(#sa-link):has(#sa-output:not([hidden])) { padding-inline:8px; gap:3px }
+  .sa-desk .sa-heading:has(#sa-link):has(#sa-output:not([hidden])) h2 svg { display:none }
+  .sa-heading:has(#sa-output:not([hidden])) #sa-link:not([data-state=ready]) span { display:none }
+}
+@media(max-width:960px) and (min-width:761px), (max-width:400px) {
+  .sa-desk .sa-heading:has(#sa-link):has(#sa-output:not([hidden])) #sa-output span { font-size:0; gap:0 }
+  #sa-link span { font-size:11px }
+}
