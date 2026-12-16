@@ -47,6 +47,25 @@ it('discards warm-up motion, generated samples and timecode before paired GO',()
 });
 const rgb = (sample: ReturnType<PlayerRenderer['sample']>) => [...sample.packet.slice(10, 13)];
 
+it('rehearses transfer on the first dark packet and fails before warming GO if it throws', () => {
+  const plan = { show: rig(), mode: 'timeline', audio: 'clock', sensitivity: 1 } as const;
+  const sample = vi.spyOn(PlayerRenderer.prototype, 'sample');
+  try {
+    expect(() =>
+      PlayerRenderer.preparedChase(plan, new Uint8Array(), (packet) => {
+        expect(sample).toHaveBeenCalledTimes(1);
+        const dark = sample.mock.results[0].value;
+        expect(dark.status.blackout).toBe(true);
+        expect(packet).toBe(dark.packet);
+        throw Error('Transfer unavailable');
+      }),
+    ).toThrow('Transfer unavailable');
+    expect(sample).toHaveBeenCalledTimes(1);
+  } finally {
+    sample.mockRestore();
+  }
+});
+
 describe('detached timeline following external timecode', () => {
   it('pins the clock on the first sample and refuses missing, malformed and stack input', () => {
     const external = desk();

@@ -89,7 +89,11 @@ export class PlayerRenderer {
   // Compile the chase and crossfade paths before the desk becomes eligible
   // for a lease. A disposable core keeps its motion, effect state, cue,
   // synthetic clock generation and packets entirely separate from GO.
-  static preparedChase(plan:PlayerPlan,bins:Uint8Array) {
+  static preparedChase(
+    plan: PlayerPlan,
+    bins: Uint8Array,
+    prepareTransfer?: (packet: Uint8Array<ArrayBuffer>) => void,
+  ) {
     if (plan.mode !== 'timeline') throw Error('A chase requires timeline playback.');
     const probe = new PlayerRenderer(plan, bins);
     const last = plan.show.duration - .001;
@@ -97,7 +101,10 @@ export class PlayerRenderer {
     // Exercise the same dark start, discrete 25 fps labels and 40 Hz motor
     // ticks as a paired chase. Warm both sides of the first crossfade before
     // the two desks and authority start competing for CPU time.
-    probe.sample(0, undefined, { locked: false, generation: 0, position: null });
+    const dark = probe.sample(0, undefined, { locked: false, generation: 0, position: null });
+    // Workers transfer ownership of every packet. Exercise that path before
+    // optimizing the lit frames. The in-process authority keeps its packets.
+    prepareTransfer?.(dark.packet);
     const half = 20;
     for (let i = 0; i < 2 * half; i++) {
       const offset = Math.floor((i % half) * 25 / 40) / 25;

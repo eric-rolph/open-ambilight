@@ -1,11 +1,12 @@
 // node --test scripts/test_player_host.mjs
 // All sinks are in-memory. Only the final tests start real render workers,
-// with a synthetic show in rehearsal and no bridge.
+// in rehearsal with no bridge.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
+import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -707,6 +708,42 @@ test('inspection binds a separate review to the show and the normalized route pl
   const first = JSON.parse((await readFile(journal, 'utf8')).split('\n')[0]);
   assert.equal(first.digest, digest);
   assert.equal(first.reviewSha256, report.reviewSha256);
+});
+
+test('paired worker keeps warm-up private and matches a fresh 400-fixture renderer', { timeout: 45000 }, async (t) => {
+  const { productionNightfall } = await jiti.import('../src/studio/nightfallRig.ts');
+  const { PlayerRenderer, unpackPlayer } = await import('./playerRuntime.mjs');
+  const show = productionNightfall(false, 'redrocks');
+  assert.equal(show.fixtures.length, 400);
+  const { bytes } = await packPlayer({ show, mode: 'timeline', audio: 'nightfall', sensitivity: 1 });
+  const { plan, bins } = await unpackPlayer(bytes);
+  const reference = new PlayerRenderer(plan, bins);
+  const worker = new Worker(new URL('./playerWorker.mjs', import.meta.url), {
+    workerData: { plan, bins, paired: true },
+  });
+  t.after(() => worker.terminate());
+  assert.deepEqual(await once(worker, 'message'), [{ ready: true }]);
+  const transition = plan.show.cues[1].time;
+  const samples = [
+    [null], [1.8, 'go'], [1.84], [transition], [transition + 0.04], [null], [null, 'blackout'],
+  ];
+  for (const [seq, [position, action]] of samples.entries()) {
+    const now = 25 * seq;
+    const command = action && { action };
+    const external = { locked: position !== null, generation: seq === 0 ? 0 : 1, position };
+    worker.postMessage({ seq, t: now, command, external });
+    const [reply] = await once(worker, 'message');
+    const expected = reference.sample(now, command, external);
+    assert.equal(reply.seq, seq);
+    assert.equal(reply.error, undefined);
+    assert.deepEqual(reply.status, expected.status);
+    assert.deepEqual(reply.packet, expected.packet);
+    if (seq === 1) {
+      assert.equal(reply.status.state, 'playing');
+      assert.ok(reply.status.lit > 0);
+      t.diagnostic('First paired GO render ' + reply.elapsed.toFixed(2) + ' ms');
+    }
+  }
 });
 
 for (const mode of ['timeline', 'stack'])
