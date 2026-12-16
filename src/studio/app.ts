@@ -7,8 +7,8 @@ import { filmKey } from './referenceStudies';
 import { travelStudy } from './travelExample';
 import { openMarks, readMarkProbe } from './markPanel';
 import { assertTrackingKept, carryTracking } from './trackingRebuild';
-import { assertProgramKept, programPreviewReason, rebuildProgram } from './programming';
-import { recordEdits, type Author } from './programFields';
+import { assertProgramKept, guardProgram, programPreviewReason, rebuildProgram } from './programming';
+import { recordEdits, templateSources, type Author } from './programFields';
 import { trackingStudy } from './trackingStudy';
 import { markStudy } from './markStudy';
 import { partStudy } from './partStudy';
@@ -466,7 +466,9 @@ function boot(study = false) {
   }
   return example ? validateShow(JSON.parse(storm)) : productionNightfall();
 }
-const history = new History(boot(), projectKey);
+const initialShow = boot();
+if (!loadedProject) templateSources(initialShow);
+const history = new History(initialShow, projectKey);
 let s = history.show;
 graphics.hasWall = () => !!(nightfallExample || originalExample || concertExample || home) && !!demoTrack(s);
 graphics.canEditWall = () => graphics.hasWall() && demoTrack(s) === 'recording';
@@ -1241,10 +1243,10 @@ function editStack(index = current) {
   previewDesk(
     openStackEditor(original, index, (draft, selected, rehearse) => {
       notLive();
-      if (original !== s) throw Error('Show changed. Reopen the cue editor.');
+      if (original !== s || history.changedElsewhere) throw Error('Show changed. Reopen the cue editor.');
       if (JSON.stringify(draft.cues) !== JSON.stringify(s.cues)) {
         s.cues = draft.cues;
-        commit();
+        commit(true, false, 'saved');
       }
       saved = true;
       if (rehearse) launchAt = selected;
@@ -2430,7 +2432,8 @@ function editProduction(
       replace(next);
       return;
     }
-    if (task !== 'arc' && task !== 'equipment') recordEdits(base, next, 'operator');
+    // Mixed-author editors already recorded each accepted operation in their draft.
+    if (!['arc','equipment','marks','paths','balance','palettes','tour'].includes(task)) recordEdits(base, next, 'operator');
     if (source) {
       if (source.map && !source.scanIssue) audio.adoptGrid(next.bpm, source.map.offset);
       audio.setLiveDuration(next.duration, source.seconds);
@@ -2533,7 +2536,7 @@ function editProduction(
             return;
           }
           notLive();
-          if (chase || stamp !== JSON.stringify(s))
+          if (chase || history.changedElsewhere || stamp !== JSON.stringify(s))
             throw Error('The project changed. Reopen the palette library.');
           s = history.show = validateShow(next);
           previous = undefined;
@@ -2545,7 +2548,7 @@ function editProduction(
           layerIndex = slot ? 0 : layer;
           if (slot) playbacks.focusSlot(slot);
           switchMode(slot ? 'live' : 'design');
-          commit();
+          commit(true, false, 'saved');
           if (history.saved) toast('Palettes applied · Undo restores all links and looks.');
         },
       ),
@@ -2872,7 +2875,6 @@ function assist(guide = false, incomingStep?: string) {
       )
         throw Error('The project changed during review. Reopen the assistant to use the current show.');
       const next = validateShow(plan.show);
-      if (!plan.replaces) recordEdits(show, next, 'assistant');
       if (source) {
         if (!plan.replaces && source.map && !source.scanIssue) audio.adoptGrid(next.bpm, source.map.offset);
         audio.setLiveDuration(next.duration, source.seconds);
@@ -2943,14 +2945,15 @@ function refine() {
       comparison = c;
       dirty = true;
     },
-    (next, idx, j) => {
+    (next, idx, j, author) => {
       notLive();
       if (history.changedElsewhere || director !== source || track !== director?.track || JSON.stringify(s) !== stamp)
         throw Error('The project changed. Reopen Refine before applying.');
-      recordEdits({cues}, {cues:next}, 'operator');
       const duration = snapshot?.duration ?? s.duration;
       const bpm = director ? clamp(director.bpm, 40, 240) : s.bpm;
       detachEdits({ cues: next, library: s.library });
+      recordEdits({cues}, {cues:next}, author);
+      if (author === 'assistant') guardProgram({cues},{cues:next});
       const revised = validateShow({
         ...s,
         cues: next,
@@ -3441,6 +3444,23 @@ async function act(action: string) {
       const ids = selectedFixture() ? [selected] : layerSelection(s, active());
       return editProduction('timing', current, undefined, ids);
     }
+    case 'programSources': {
+      notLive();
+      const busy = () => chase || stack || run || director || playbacks.running;
+      if (busy()) throw Error('Finish playback or direction before editing programming sources.');
+      const base = s, start = JSON.stringify(s);
+      const { openProgram } = await import('./programPanel');
+      if (dialog.open || s !== base) return;
+      openProgram(base, current, v === 'cue' ? -1 : layerIndex, (cues, executors) => {
+        notLive();
+        if (history.changedElsewhere || busy() || s !== base || JSON.stringify(s) !== start)
+          throw Error('The show changed. Reopen Sources before applying.');
+        s = history.show = validateShow({...s, cues, executors});
+        commit(true, false, 'saved');
+        if (history.saved) toast('Programming protections saved · Undo to restore');
+      });
+      return;
+    }
     case 'trackingDemo':
       notLive();
       if (!history.saved && !confirm('Changes could not be saved locally. Open the practice show?')) return;
@@ -3626,6 +3646,7 @@ async function act(action: string) {
         customName = val('showName').trim();
       let next = createShow(t);
       if (isStudy(t) && val('studyMode') !== 'generic') next = configureStudy(next, t, val('studyMode'));
+      templateSources(next);
       if (customName) next.name = customName;
       if (audio.source === 'file') fitToTrack(next, audio.duration);
       if (audio.recordingHash === recordingHash) {

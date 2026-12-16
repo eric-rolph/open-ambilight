@@ -477,7 +477,7 @@ export function openArc(
     restore(step);
     say(redo ? 'Edit restored.' : 'Edit undone.');
   }
-  function changeShow(s: Show, summary?: { title: string; story: string }) {
+  function changeShow(s: Show, summary?: { title: string; story: string }, author: Author = summary ? 'director' : 'operator') {
     finishFader();
     cancel();
     const state = take();
@@ -485,7 +485,7 @@ export function openArc(
     draft = s;
     title = summary?.title ?? '';
     story = summary?.story ?? '';
-    remember(state, summary ? 'director' : 'operator');
+    remember(state, author);
     compare(false);
     render();
     say(
@@ -562,7 +562,7 @@ export function openArc(
           say('Scoring with AI · Pass ' + n + ' of ' + total + '.');
         },
       );
-      if (!task.signal.aborted && ready()) changeShow(plan.show, plan);
+      if (!task.signal.aborted && ready()) changeShow(plan.show, plan, 'assistant');
     } catch (e) {
       if (!task.signal.aborted) fail(e);
     } finally {

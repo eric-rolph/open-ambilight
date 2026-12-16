@@ -112,6 +112,7 @@ export function layerPanel(
       ${l.mask ? btn('mask', 'MousePointer2', 'Edit selection · ' + l.mask.length, 'Choose specific fixtures', 'box') : ''}
       ${l.effect === 'concert' ? field('Motion', select('layer.phaser', phasers, l.phaser, 'Concert motion')) : ''}
       <div class="lp-links">
+       ${btn('programSources', 'History', 'Sources', 'Inspect authors and choose what AI must keep', 'lp-open-link')}
        ${btn('palettes', 'Layers', linked.length ? 'Palettes · ' + linked.length : 'Shared palettes', 'Open shared palettes (P)', 'lp-open-link')}
        ${linked.map(({ entry, i }) => btn('palettes:' + i, null, entry.name, 'Edit linked ' + entry.kind + ' · ' + entry.name, 'lp-name-tag')).join('')}
        ${l.point ? btn('clearMark', 'X', 'Clear focus', 'Clear layer focus mark', 'lp-name-tag') : ''}
@@ -281,6 +282,7 @@ export function cueSheet(s: Show, index: number) {
   return `<div class="sheetheader"><div class="row"><h1>Cue list</h1>${btn('addCue', 'Plus', 'Record cue', 'Record a copy at the playhead', 'primary')}
     ${btn('balance', 'Gauge', 'Cue balance', 'Adjust colors and brightness by zone · M', 'box')}${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'box')}${btn('conduct', 'Music2', 'Show Director', 'Generate from a song', 'box')}${btn('director', 'Sparkles', 'Auto arrange', 'Create cues using the offline director', 'box')}${btn('cueCsv', 'Download', 'Cue sheet', 'Export cue list CSV', 'box')}</div>
     <div class="row"><p>Select a cue to rehearse it. Times are in seconds.</p>
+    ${btn('programSources:cue','History','Sources','Inspect cue and layer authorship and protect edits','box')}
     ${btn('tracking','Rows3','Tracking','Track level, color, position, beam and individual cells across cues','box',s.fixtures.length?'':'disabled')}
     ${btn('equipment:score','ChartSpline','Production score','Direct lighting, pixels and simulated FX together','box')}
     ${btn('trackingDemo','ListMusic','Practice show','Open a separate Nightfall tracking example','box')}</div></div>

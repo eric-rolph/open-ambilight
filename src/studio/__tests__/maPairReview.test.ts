@@ -109,8 +109,8 @@ it('guards protected tracking intervals during edits and ZIP writes while allowi
   }));
   const review = await inspectPair(s, files);
   const incoming = review.compare!();
-  expect(() => review.copy!(undefined, incoming.show)).toThrow(/protected/);
-  expect(() => timingProposal(s, [{ number: 2, time: 8 }], [], new Map())).toThrow(/protected/);
+  expect(() => review.copy!(undefined, incoming.show)).toThrow(/protected level on fixture 1, cue 2/i);
+  expect(() => timingProposal(s, [{ number: 2, time: 8 }], [], new Map())).toThrow(/protected level on fixture 1, cue 2/i);
   const revised = timingProposal(
     s,
     [

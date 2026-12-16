@@ -1,7 +1,7 @@
 import type { Cue, Layer, Show } from './model';
 import { neutralArc, type ArcLook } from './arcLook';
 
-export type Author = 'operator' | 'assistant' | 'director';
+export type Author = 'operator' | 'assistant' | 'director' | 'template';
 export interface Program {
   /** Default author of a newly created item. Omitted on older and imported material. */
   origin?: Author;
@@ -18,11 +18,19 @@ export const layerKeys = [
 export const arcKeys = ['arc.level','arc.motion','arc.width','arc.palette','arc.shape','arc.locked'] as const;
 export const cueKeys = [
   'name', 'notes', 'time', 'fade', 'focus', 'transition', 'trigger', 'marks', 'balance', 'pixels',
-  'pixelTracks', 'videoCall', 'layers', ...arcKeys,
+  'pixelTracks', 'videoCall', 'assert', 'layers', ...arcKeys,
 ] as const;
 
 type Item = Pick<Cue, 'program'>;
-const authors = new Set(['operator','assistant','director']);
+const authors = new Set(['operator','assistant','director','template']);
+/** Call only at the factory boundary, never on restored or imported shows. */
+export function templateSources(show: Show) {
+  for (const stack of [show.cues, ...(show.executors ?? []).map(x=>x.steps)]) for (const cue of stack) {
+    for (const item of [cue,...cue.layers]) {
+      (item.program ??= {}).origin ??= 'template';
+    }
+  }
+}
 export function validateProgram(p: Program | undefined, cue: boolean) {
   if (p === undefined) return;
   const keys = new Set<string>(cue ? cueKeys : layerKeys);
@@ -38,7 +46,15 @@ export function validateProgram(p: Program | undefined, cue: boolean) {
     throw Error('Invalid programming source or protection policy.');
 }
 export function fieldSource(item: Item, key: string): Author | undefined {
-  return item.program?.fields?.[key] ?? item.program?.origin;
+  const p = item.program;
+  if (!p) return;
+  if (p.fields && Object.hasOwn(p.fields,key)) return p.fields[key];
+  // An untouched, optional control has no author. An intentional removal
+  // has an explicit field entry and must survive subsequent regeneration.
+  const present = key.startsWith('arc.')
+    ? (item as Cue).arc && Object.hasOwn((item as Cue).arc!,key.slice(4))
+    : Object.hasOwn(item,key) && Reflect.get(item,key) !== undefined;
+  return present ? p.origin : undefined;
 }
 export function fieldKept(item: Item, key: string) {
   const p = item.program;
@@ -96,7 +112,7 @@ export function recordEdits(before: Pick<Show,'cues'|'executors'>, after: Pick<S
     for (const cue of cues) {
       const old = byId.get(cue.id);
       if (!old) {
-        cue.program = { origin: author };
+        cue.program = { origin: author, ...(author === 'operator' ? { released: ['layers'] } : {}) };
         for (const l of cue.layers) l.program = { origin: author };
         continue;
       }

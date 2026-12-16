@@ -1,12 +1,12 @@
 import { it, expect } from 'vitest';
 import { History } from '../history';
-import { createShow } from '../presets';
+import { createShow, fixture } from '../presets';
 import { validateShow } from '../model';
 import { buildPlan } from '../showPlan';
 import { Director } from '../director';
 import { StudioAudio } from '../audio';
 import { neutralArc } from '../arcLook';
-import { setKept } from '../programFields';
+import { setKept, fieldKept, fieldSource, templateSources, recordEdits } from '../programFields';
 import { planContext } from '../showPlan';
 import { compileProduction } from '../productionScore';
 import { exportBundle, parseBundle } from '../bundleData';
@@ -81,6 +81,57 @@ it('keeps manual fades, individual arc edits, focus, and locked cues through rea
 });
 
 const here = {cue:0,layer:0,fixture:-1};
+it('prevents a new carried fixture move from bypassing a later protected layer on only its selected heads',()=>{
+  const s=createShow('blank');
+  s.fixtures=['first','second'].map((id,i)=>fixture('moving_head','truss',.3+i*.3,.2,.4,{id,dmxChannel:1+8*i}));
+  s.cues=[0,10,20].map((time,i)=>({...structuredClone(s.cues[0]),id:'cue'+i,time}));
+  const l=s.cues[1].layers[0];
+  l.mask=['first'];
+  l.level=.45;
+  setKept(l,'level',true);
+  expect(()=>buildPlan(s,here,'cue 1 fixture 1 level 60% track')).toThrow(/protected.*level/i);
+  expect(()=>buildPlan(s,here,'cue 1 fixture 1 level 60% only')).not.toThrow();
+  expect(()=>buildPlan(s,here,'cue 1 fixture 2 level 60% track')).not.toThrow();
+});
+it('recognizes fresh templates, preserves explicit removals and rejects forged protection metadata',()=>{
+  const s=createShow();
+  const l=s.cues[0].layers[0];
+  l.zoom=22;
+  templateSources(s);
+  expect(fieldSource(l,'level')).toBe('template');
+  expect(fieldKept(l,'level')).toBe(false);
+  const draft=structuredClone(s);
+  const next=draft.cues[0].layers[0];
+  delete next.zoom;
+  recordEdits(s,draft,'operator');
+  expect(fieldKept(next,'zoom')).toBe(true);
+  expect(fieldSource(next,'level')).toBe('template');
+  const rebuilt=rebuildProgram(draft.cues,s.cues);
+  expect(rebuilt[0].layers[0].zoom).toBeUndefined();
+  expect(fieldSource(rebuilt[0].layers[0],'zoom')).toBe('operator');
+  const bad=structuredClone(draft);
+  for (const policy of [{fields:{zoom:'pretend'}},{pinned:['zoom'],released:['zoom']},{pinned:['unknown']},{fields:[]}]) {
+    Object.assign(bad.cues[0].layers[0],{program:policy});
+    expect(()=>validateShow(bad)).toThrow(/programming source/);
+  }
+});
+it('does not lock absent settings on a new manual cue or silently protect a released field again',()=>{
+  const s=createShow();
+  recordEdits({cues:[]},s,'operator');
+  const c=s.cues[0];
+  expect(fieldKept(c,'arc.motion')).toBe(false);
+  expect(fieldKept(c,'layers')).toBe(false);
+  setKept(c,'fade',false);
+  const after=structuredClone(s);
+  after.cues[0].fade=3;
+  recordEdits(s,after,'assistant');
+  expect(fieldKept(after.cues[0],'fade')).toBe(false);
+  expect(fieldSource(after.cues[0],'fade')).toBe('assistant');
+  const edit=structuredClone(after);
+  edit.cues[0].fade=2;
+  recordEdits(after,edit,'operator');
+  expect(fieldKept(edit.cues[0],'fade')).toBe(true);
+});
 it('rescores around a manual trim and pinned swatches while preserving the target', () => {
   const h = new History(createShow());
   const l = h.show.cues[0].layers[0];

@@ -1,0 +1,127 @@
+import type { Cue, Layer, Show } from './model';
+import { groups } from './model';
+import { attributes, type LibraryKind } from './library';
+import { cueKeys, layerKeys, fieldSource, fieldValue, setKept } from './programFields';
+import { cuePreserves, layerPreserves } from './programming';
+import { byId, dialog, esc, open, pad, clock } from './ui';
+import './programPanel.css';
+
+const labels: Record<string,string> = {
+  time:'Start', fade:'Fade', level:'Intensity', signal:'Audio input', amount:'Audio response',
+  blend:'Blend mode', layers:'Layer stack', mask:'Fixture selection', focus:'Fixture positions',
+  marks:'Move in black', point:'Focus mark', travel:'Travel', phase:'Phase spread', zoom:'Beam angle',
+  links:'Shared palettes', liveOverlay:'Live overlay', keepColor:'Use layer colors', phaser:'Concert motion',
+  'arc.level':'Arc intensity', 'arc.motion':'Arc motion', 'arc.width':'Arc width', 'arc.palette':'Arc palette',
+  'arc.locked':'Arc lock', 'arc.shape':'Arc shape', assert:'Assert', pixels:'Pixel feed', pixelTracks:'Extra pixel feeds',
+};
+const title = (k:string) => labels[k] ?? k[0].toUpperCase()+k.slice(1).replace(/[A-Z]/g,m=>' '+m.toLowerCase());
+function summary(item:Cue|Layer, k:string) {
+  const v = fieldValue(item,k);
+  if (v === undefined) return k === 'trigger' ? 'Manual GO' : 'Default';
+  if (typeof v === 'boolean') return v ? 'On' : 'Off';
+  if (typeof v === 'number') {
+    if (['level','amount','travel','phase','spread','focusDistance','iris','frost'].includes(k))
+      return +(v*100).toFixed(2)+'%';
+    return +v.toFixed(4) + (k==='zoom'?'°':k==='speed'?'×':k==='time'||k==='fade'?' s':k.startsWith('arc.')?'%':'');
+  }
+  if (k === 'target') return v==='all' ? 'All fixtures' : esc(groups[v as keyof typeof groups]);
+  if (k === 'colors') return (v as string[]).map(color=>'<i style="background:'+esc(color)+'" title="'+esc(color)+'"></i>').join('');
+  if (k === 'layers') return esc((item as Cue).layers.map(l=>l.name).join(' → '));
+  if (k === 'focus' || k === 'marks' || k === 'mask') return Object.keys(v).length + ' fixtures';
+  if (k === 'focusPath') return (item as Layer).focusPath!.keys.length + ' keys';
+  if (k === 'links') return esc(Object.keys(v).join(', '));
+  if (k === 'trigger' || k === 'transition') return esc(v.kind ?? v.type ?? 'Custom');
+  if (typeof v === 'object') return esc(v.pattern ?? v.name ?? (Array.isArray(v) ? v.length+' items' : 'Custom'));
+  return esc(v || '—');
+}
+
+export function openProgram(show:Show, first:number, layer:number, apply:(cues:Cue[],executors:Show['executors'])=>void) {
+  const {cues, executors} = structuredClone({cues:show.cues, executors:show.executors});
+  const stacks = [{name:'Main cues',steps:cues}, ...(executors??[]).filter(x=>x.steps.length)
+    .map(x=>({name:'Playback '+x.slot+' · '+x.name,steps:x.steps}))];
+  open('Programming sources',`
+    <div class="pg-select">
+      <label>Stack<select id="pg-stack">${stacks.map((x,i)=>'<option value="'+i+'">'+esc(x.name)+'</option>').join('')}</select></label>
+      <label>Cue / step<select id="pg-cue"></select></label>
+      <label>Inspect<select id="pg-layer"></select></label>
+    </div>
+    <div class="pg-controls">
+      <strong id="pg-total"></strong>
+      <select id="pg-filter" aria-label="Filter fields"><option value="set">Active fields</option><option value="kept">Kept</option><option value="human">Operator edits</option><option value="all">All fields</option></select>
+    </div>
+    <div id="pg-table"><div class="pg-line pg-head"><span>Attribute</span><span>Stored value</span><span>Author</span><span>Keep</span></div><div id="pg-rows"></div></div>
+    <p id="pg-info"></p>
+    <div class="pg-footer"><span id="pg-status" role="status"></span><button class="box" data-act="close">Cancel</button><button class="primary" id="pg-apply" disabled>Apply changes</button></div>
+    `,true);
+  dialog.classList.add('program-editor');
+  const select = (id:string) => byId<HTMLSelectElement>('pg-'+id);
+  const stack = select('stack'), cue = select('cue'), inspect = select('layer'), filter = select('filter');
+  const save = byId<HTMLButtonElement>('pg-apply'), status = byId('pg-status');
+  const getCue = () => stacks[+stack.value].steps[+cue.value];
+  const getLayer = () => getCue().layers[+inspect.value] as Layer|undefined;
+  function rows() {
+    const c=getCue(), l=getLayer(), item=l??c;
+    const keep=l ? layerPreserves(l) : cuePreserves(c);
+    const locked=c.arc?.locked, stackHeld=!!l && cuePreserves(c).has('layers');
+    const linked=new Set<string>();
+    if(l?.links) {
+      linked.add('links');
+      for(const k of Object.keys(l.links) as LibraryKind[]) for(const key of attributes[k]) linked.add(key);
+    }
+    const whole=locked || stackHeld || l?.liveOverlay;
+    const fields:readonly string[]=l?layerKeys:cueKeys;
+    const kept=(k:string)=>!!whole || keep.has(k);
+    const active=fields.filter(k=> (k!=='assert' || +stack.value>0) && (filter.value==='all' || keep.has(k) ||
+      (k.startsWith('arc.') ? c.arc : Object.hasOwn(item,k)) || item.program?.fields?.[k] || item.program?.released?.includes(k)));
+    const visible=active.filter(k=>filter.value==='kept'?kept(k):filter.value==='human'?fieldSource(item,k)==='operator':true);
+    byId('pg-total').textContent=active.filter(kept).length+' of '+active.length+' fields kept';
+    byId('pg-info').textContent=locked ? 'This entire cue is locked. Unlock it in Song arc to change protection.'
+      : l?.liveOverlay ? 'Recorded live overlays are kept as a unit.'
+      : stackHeld ? 'The entire layer stack is kept. Release Layer stack under Cue settings to change individual fields.'
+      : (linked.size?'Linked values stay with their shared palettes. Unlink in Palettes to release them. ':'')+
+        'Manual edits are kept on regeneration. Clear Keep to let AI change a field. Use Tracking for fixture and cell overrides.';
+    byId('pg-rows').innerHTML=visible.map(k=>{
+      const who=fieldSource(item,k), pinned=kept(k);
+      const fixed=whole || linked.has(k) || (k==='keepColor' && l?.keepColor && keep.has('colors') && !l.program?.released?.includes('colors'));
+      return `<label class="pg-line${pinned?' pg-kept':''}" data-attribute="${k}">
+        <span>${title(k)}</span><span>${summary(item,k)}</span>
+        <span class="pg-${who??'unknown'}">${who ? who[0].toUpperCase()+who.slice(1) : 'Unknown'}</span>
+        <input type="checkbox" aria-label="Keep ${title(k)}" data-pg="${k}" ${pinned?'checked':''} ${fixed?'disabled':''}>
+      </label>`;
+    }).join('') || '<p class="pg-empty">No matching fields in this selection.</p>';
+  }
+  function layers(index=-1) {
+    inspect.innerHTML='<option value="-1">'+(+stack.value?'Step':'Cue')+' settings</option>'+getCue().layers.map((l,i)=>
+      '<option value="'+i+'">'+pad(i+1)+' · '+esc(l.name)+'</option>').join('');
+    inspect.value=String(getCue().layers[index]?index:-1);
+    byId('pg-table').scrollTop=0;
+    rows();
+  }
+  function steps(index=0,j=-1) {
+    cue.innerHTML=stacks[+stack.value].steps.map((c,i)=>
+      '<option value="'+i+'">'+pad(i+1)+' · '+esc(c.name)+' · '+clock(c.time)+'</option>').join('');
+    cue.value=String(index);
+    layers(j);
+  }
+  stack.onchange=()=>steps();
+  cue.onchange=()=>layers();
+  inspect.onchange=filter.onchange=()=>{byId('pg-table').scrollTop=0;rows();};
+  byId('pg-rows').onchange=(event)=>{
+    const el=event.target as HTMLInputElement, k=el.dataset.pg;
+    if (!k || el.disabled) return;
+    const l=getLayer();
+    setKept(l??getCue(),k,el.checked);
+    if(l?.keepColor && k==='colors' && !el.checked) setKept(l,'keepColor',false);
+    save.disabled=false;
+    status.textContent='Unsaved changes';
+    const pos=byId('pg-table').scrollTop;
+    rows();
+    byId('pg-table').scrollTop=pos;
+    byId('pg-rows').querySelector<HTMLInputElement>('[data-pg="'+k+'"]')?.focus({preventScroll:true});
+  };
+  save.onclick=()=>{
+    try { apply(cues,executors);dialog.close(); }
+    catch(e) { status.textContent=e instanceof Error ? e.message : String(e); }
+  };
+  steps(first,layer);
+}

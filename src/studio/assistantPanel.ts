@@ -675,7 +675,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
           : result.steps.some((s) => /^fx\s+(score|clear)\b/i.test(s.line))
             ? 'Replace visual effects and apply edits'
             : result.steps.some((s) => /^rescore /i.test(s.line))
-              ? 'Replace all cue layers'
+              ? 'Rescore around protected edits'
               : 'Confirm removals';
       const consent = $<HTMLInputElement>('ack');
       applyBtn.disabled = critical;

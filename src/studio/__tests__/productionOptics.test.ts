@@ -35,6 +35,15 @@ function score(...fixtures: Fixture[]) {
 const move = (value: string | null) => ({ kind: 'move' as const, owner: 'operator' as const, value });
 
 describe('Optical orchestration', () => {
+  it('keeps a manually programmed layer gobo clear of generated wheel moves only on its target', () => {
+    const s = score(head('kept'), head('free'));
+    Object.assign(s.cues[0].layers[0], {mask:['kept'], gobo:'open', program:{fields:{gobo:'operator'}}});
+    const next = orchestrateOptics(s, ['texture','inherit','inherit','inherit']);
+    expect(next.rows[0]).toMatchObject({kept:1,applied:1});
+    expect(next.show.cues[0].tracking?.kept).toBeUndefined();
+    expect(next.show.cues[0].tracking?.free).toBeDefined();
+  });
+
   it('reports supported heads per intent, excluding muted, generic and unverified drives', () => {
     const s = score(
       head('a'),

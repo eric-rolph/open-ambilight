@@ -2,6 +2,7 @@ import { type Fixture, type Show, type Cue } from './model';
 import { type GoboWheel, goboWheels, goboSlots, wheelSelector, driveWidth } from './goboSlots';
 import { type TrackingRow, type Edit, editTrackingBatch, instruction } from './tracking';
 import { guardProtectedTracking } from './trackingCommands';
+import { fieldKept } from './programFields';
 import { serializeNative } from './fixtureStorage';
 
 export type OpticalIntent = 'inherit' | 'texture' | 'fan' | 'halo' | 'clear';
@@ -155,6 +156,7 @@ export function orchestrateOptics(
     const touched = owners(cue, active);
     if (intent === 'inherit' || skip(i)) continue;
     const edits: Edit[] = [];
+    const savedGobos = cue.layers.filter(l=>l.enabled && (fieldKept(l,'gobo') || !!l.links?.beam));
     let boundary = 0,
       open = 0,
       busy = 0;
@@ -168,6 +170,7 @@ export function orchestrateOptics(
         active.has(id) ||
         touched.has(id) ||
         reserved.has(id) ||
+        savedGobos.some(l=>l.mask ? l.mask.includes(id) : l.target==='all' || l.target===unit.f.group) ||
         (intent !== 'clear' && unit.wheels.some((w) => w.inserted))
       ) {
         busy++;

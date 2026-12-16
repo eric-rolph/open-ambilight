@@ -1,4 +1,7 @@
-import type { Cue, Layer, Show } from './model';
+import type { Cue, Layer, Show, Fixture } from './model';
+import { rowAttributes, trackedSource, type TrackingRow, type Attribute } from './tracking';
+import { isWheel } from './goboSlots';
+import { isNative } from './nativeFrame';
 import { neutralArc } from './arcLook';
 import { attributes as linkedFields, type LibraryKind } from './library';
 import { layerKeys, cueKeys, fieldKept, fieldSource, sameField, type Author, type Program } from './programFields';
@@ -12,7 +15,7 @@ export function layerPreserves(l: Layer) {
     for (const key of Object.keys(l.links) as LibraryKind[])
       for (const slot of linkedFields[key] ?? []) keys.add(slot);
   }
-  if (l.focusPath && !l.program?.released?.includes('focusPath')) keys.add('focusPath');
+  if (l.focusPath && !fieldSource(l,'focusPath') && !l.program?.released?.includes('focusPath')) keys.add('focusPath');
   if (l.liveOverlay) for (const k of layerKeys) keys.add(k);
   return keys;
 }
@@ -21,9 +24,9 @@ export function cuePreserves(c: Cue) {
   const keys = new Set<string>(cueKeys.filter(k => fieldKept(c,k)));
   // Older projects have no edit history. Honor explicit controls without
   // assuming that a generated effect, mask or default fade is a human trim.
-  if (Object.keys(c.focus).length && !c.program?.released?.includes('focus')) keys.add('focus');
+  if (Object.keys(c.focus).length && !fieldSource(c,'focus') && !c.program?.released?.includes('focus')) keys.add('focus');
   for (const k of ['marks','trigger','balance','videoCall','pixels','pixelTracks'] as const)
-    if (c[k] !== undefined && !c.program?.released?.includes(k)) keys.add(k);
+    if (c[k] !== undefined && !fieldSource(c,k) && !c.program?.released?.includes(k)) keys.add(k);
   if (c.arc?.locked) keys.add('layers');
   return keys;
 }
@@ -191,9 +194,60 @@ export function assertProgramKept(before: readonly Cue[], after: readonly Cue[],
   return review;
 }
 
+function coveredBy(l: Layer, f: Fixture) {
+  return l.enabled && (l.mask ? l.mask.includes(f.id) : l.target === 'all' || l.target === f.group);
+}
+function protectedInput(c: Cue, f: Fixture, attr: Attribute) {
+  const k = attr.startsWith('cell:') ? attr.split(':')[2] : attr;
+  const axis = k === 'pan' || k === 'tilt';
+  if (axis && fieldKept(c,'focus') && Object.hasOwn(c.focus,f.id)) return 'focus';
+  const keys = axis ? ['point','movement','focusPath'] : isWheel(attr) ? ['gobo'] :
+    isNative(attr) ? ['framing'] : k === 'color' ? ['colors'] : [k];
+  for (const l of c.layers) {
+    if (!coveredBy(l,f)) continue;
+    const key = keys.find(key=>fieldKept(l,key));
+    if (key) return key;
+  }
+}
+
+/** A new override may start long before the layer it obscures. Scan only
+ * sparse lanes which are active in the proposal, including cell overrides. */
+function guardOverrides(before: Cue[], after: Cue[], fixtures: Fixture[]) {
+  if (!after.some(c=>c.tracking) || !before.some(c=>c.program || c.layers.some(l=>l.program))) return;
+  const original = new Map(before.map((c,i)=>[c.id,i]));
+  const patch = new Map(fixtures.map((f,i)=>[f.id,{f,n:i+1}]));
+  const active = new Map<string,TrackingRow>();
+  for (const cue of after) {
+    for (const [id,row] of Object.entries(cue.tracking ?? {})) {
+      const values=active.get(id) ?? {};
+      for (const attr of rowAttributes(row)) {
+        if (row[attr]?.value == null) delete values[attr];
+        else Object.assign(values,{[attr]:row[attr]});
+      }
+      if (rowAttributes(values).length) active.set(id,values);
+      else active.delete(id);
+    }
+    const i=original.get(cue.id);
+    if (i===undefined) continue;
+    const old=before[i];
+    if (!old.program?.fields && !old.program?.pinned && old.program?.origin!=='operator' &&
+        !old.layers.some(l=>l.program?.fields || l.program?.pinned || l.program?.origin==='operator')) continue;
+    for (const [id,row] of active) {
+      const unit=patch.get(id);
+      if (!unit) continue;
+      for (const attr of rowAttributes(row)) {
+        const key=protectedInput(old,unit.f,attr);
+        if (key && trackedSource(before,i,id,attr)?.value!==row[attr]?.value)
+          throw Error('Protected '+key+' in cue '+(i+1)+' would be overridden by '+attr+
+            ' on fixture '+unit.n+'. Use a cue-only move or release the field in Sources.');
+      }
+    }
+  }
+}
+
 /** Direct assistant commands can intentionally change a legacy swatch or
  * unlink a library, but may never write through an operator's saved fields. */
-export function guardProgram(before: Show, after: Show) {
+export function guardProgram(before: Pick<Show,'cues'|'executors'> & Partial<Pick<Show,'fixtures'>>, after: Pick<Show,'cues'|'executors'>) {
   function stack(cues: Cue[], next: Cue[], label: string) {
     const ids = new Map(next.map(c=>[c.id,c]));
     cues.forEach((c,i) => {
@@ -221,6 +275,7 @@ export function guardProgram(before: Show, after: Show) {
     });
   }
   stack(before.cues,after.cues,'Cue');
+  if (before.fixtures) guardOverrides(before.cues,after.cues,before.fixtures);
   for (const x of before.executors ?? [])
     stack(x.steps, after.executors?.find(y=>y.id===x.id)?.steps ?? [],'Playback ' + x.slot + ' · Step');
 }

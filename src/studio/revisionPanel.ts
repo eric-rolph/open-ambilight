@@ -1,6 +1,7 @@
 import './revision.css';
 import { isLauncher } from './audio';
 import { suggestRevision } from './creativeEdit';
+import { guardProgram } from './programming';
 import { attributes } from './library';
 import { sameFrame } from './framing';
 import {
@@ -87,7 +88,7 @@ export function reviewEdits(
   start: number,
   initial: number,
   audition: (c?: Cue) => void,
-  accept: (cues: Cue[], idx: number, layer: number) => void,
+  accept: (cues: Cue[], idx: number, layer: number, author: 'assistant'|'operator') => void,
 ) {
   const here = cues[start];
   const launcher = isLauncher();
@@ -143,6 +144,7 @@ export function reviewEdits(
   let proposal: Cue[] | undefined;
   let controller: AbortController | undefined;
   let accepted = false;
+  let provider = false;
   const pick = () =>
     targets(cues, start, +val('layer'), { cues: val('time'), layers: val('which') } as Scope);
   const report = (msg: string) => {
@@ -196,6 +198,7 @@ export function reviewEdits(
     let proposed: Cue[];
     try {
       proposed = reviseCues(cues, rows, edit, fixtures);
+      if (provider) guardProgram({cues}, {cues:proposed});
     } catch (e) {
       report(e instanceof Error ? e.message : 'Check the selected layers.');
       return;
@@ -328,6 +331,7 @@ export function reviewEdits(
         ? await suggestRevision(prompt, { cue, layer, count: rows.length }, task.signal)
         : parseRevision(prompt, layer);
       if (task.signal.aborted || !dialog.open) return;
+      provider = local;
       offer(validateRevision(candidate), rows);
     } catch (e) {
       if (!task.signal.aborted)
@@ -371,7 +375,7 @@ export function reviewEdits(
       const rows = pick();
       const preferred = rows.find((r) => r.cueIndex === +val('cue')) ?? rows[0];
       audition();
-      accept(proposal, preferred.cueIndex, preferred.layerIndex);
+      accept(proposal, preferred.cueIndex, preferred.layerIndex, provider ? 'assistant' : 'operator');
       dialog.close();
     } catch (e) {
       accepted = false;

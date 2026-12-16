@@ -169,7 +169,7 @@ describe('Song arc in Show assistant', () => {
     s.cues[1].arc!.motion = 73;
     const plan = buildPlan(s, here, 'rescore nocturne');
     expect(needsConfirmation(s, plan)).toBe(true);
-    expect(plan.steps[0].detail).toMatch(/Source.+1 pinned layer.+1 locked cue/);
+    expect(plan.steps[0].detail).toMatch(/Source.+Kept 1 layer color.+1 locked cue/);
     expect(plan.show.cues[0]).toEqual(s.cues[0]);
     expect(plan.show.cues[1].arc).toEqual({ ...neutralArc(), shape: 'breathe', motion: 73 });
     const pinned = plan.show.cues[1].layers.find(l => l.id === s.cues[1].layers[0].id)!;
