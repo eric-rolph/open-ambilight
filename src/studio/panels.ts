@@ -284,6 +284,7 @@ export function cueSheet(s: Show, index: number) {
     ${btn('balance', 'Gauge', 'Cue balance', 'Adjust colors and brightness by zone · M', 'box')}${btn('refine', 'Sparkles', 'Refine', 'Refine lighting', 'box')}${btn('conduct', 'Music2', 'Show Director', 'Generate from a song', 'box')}${btn('director', 'Sparkles', 'Auto arrange', 'Create cues using the offline director', 'box')}${btn('cueCsv', 'Download', 'Cue sheet', 'Export cue list CSV', 'box')}</div>
     <div class="row"><p>Select a cue to rehearse it. Times are in seconds.</p>
     ${btn('programSources:cue','History','Sources','Inspect cue and layer authorship and protect edits','box')}
+    ${btn('programmer','Grid2x2','Programmer','Select a grid and design linked steps and cue recipes','box',s.fixtures.length?'':'disabled')}
     ${btn('tracking','Rows3','Tracking','Track level, color, position, beam and individual cells across cues','box',s.fixtures.length?'':'disabled')}
     ${btn('equipment:score','ChartSpline','Production score','Direct lighting, pixels and simulated FX together','box')}
     ${btn('trackingDemo','ListMusic','Practice show','Open a separate Nightfall tracking example','box')}</div></div>

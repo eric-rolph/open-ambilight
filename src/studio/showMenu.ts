@@ -41,6 +41,9 @@ const groups: { name: string; items: Command[] }[] = [
         'prompt ai command',
       ],
       [
+        'programmer', 'Grid2x2', 'Cue programmer', 'Select fixtures, shape steps and link presets', '', 'selection grid cells programmer recipes phaser steps speed masters presets worlds filters command line',
+      ],
+      [
         'reference',
         'Clapperboard',
         'Reference studio',
@@ -357,7 +360,7 @@ function phaseGroups(key: Phase) {
     ],
     program: [
       ['01 · Create', 'models', 'conduct', 'equipment', 'assist', 'arc', 'lyrics', 'reference'],
-      ['02 · Refine', 'palettes', 'motion', 'paths', 'balance', 'fx', 'projection', 'media'],
+      ['02 · Refine', 'programmer', 'palettes', 'motion', 'paths', 'balance', 'fx', 'projection', 'media'],
       ['03 · Rehearse', 'rigLab', 'sync', 'timing', 'motorAudit', 'followSpot', 'marks', 'stackEdit', 'setlist', 'changes'],
     ],
     prep: [

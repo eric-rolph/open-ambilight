@@ -1972,7 +1972,7 @@ function midiEvent(e: MIDIMessageEvent) {
       performance.now() - e.timeStamp > 250
     )
       return;
-    const hit = readMSCCommand(e.data, msc.device, s.cues.length, msc.list);
+    const hit = readMSCCommand(e.data, msc.device, s.cues, msc.list);
     if (hit?.command === 'go') fire(hit.cue, true);
     else if (hit && hit.cue === current && !follow && calledCue === cue().id) {
       if (hit.command === 'stop') msc.pausedAt ??= performance.now();
@@ -3320,6 +3320,7 @@ async function act(action: string) {
       'buildSet',
       'assist',
       'palettes',
+      'programmer',
     ].includes(a) &&
     dialog.open
   ) {
@@ -3470,6 +3471,38 @@ async function act(action: string) {
         commit(true, false, 'saved');
         if (history.saved) toast('Programming protections saved · Undo to restore');
       });
+      return;
+    }
+    case 'programmer': {
+      notLive();
+      const busy=()=>chase||stack||run||director||msc||deskInput.active||media.active||signals||playbacks.running||queued||audio.loading;
+      if(busy()||auditionPlan)throw Error('Stop live inputs, playback and other previews before opening the programmer.');
+      if(!s.fixtures.length)throw Error('Patch at least one fixture before opening the programmer.');
+      const base=s,start=JSON.stringify(s),first=current;
+      const {openProgrammer}=await import('./programmerPanel');
+      notLive();
+      if(dialog.open||s!==base||busy()||auditionPlan||start!==JSON.stringify(s))return;
+      graphics.close();
+      delete root.dataset.drawer;
+      const {view,yaw,elevation,zoom,plan}=scene;
+      originalCamera={view,yaw,elevation,zoom,plan,house:scene.house};
+      const close=()=>{
+        auditionPlan=undefined;
+        rehearsal=undefined;
+        Object.assign(scene,originalCamera);
+        scene.prepare(s.fixtures);
+        stageViews();transport();dirty=true;
+      };
+      auditionPlan=openProgrammer(base,first,selected,(draft,index)=>{
+        notLive();
+        if(history.changedElsewhere||busy()||s!==base||JSON.stringify(s)!==start)
+          throw Error('The show changed during rehearsal. Reopen the programmer before applying.');
+        s=history.show=validateShow(draft);
+        hold();
+        current=index;layerIndex=0;previous=undefined;
+        commit();
+        if(history.saved)toast('Programming saved · Undo restores the previous version');
+      },close);
       return;
     }
     case 'trackingDemo':
@@ -5173,7 +5206,10 @@ if (example || audio.recordingHash) {
           );
   }
 }
-if (options.get('panel') === 'exchange' && !autoBenchmark) {
+if (options.get('panel') === 'programmer' && !autoBenchmark) {
+  render();
+  safe(()=>act('programmer'));
+} else if (options.get('panel') === 'exchange' && !autoBenchmark) {
   audio.pause();
   render();
   const view = options.get('view');

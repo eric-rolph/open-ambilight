@@ -1,5 +1,6 @@
 import type { Fixture, Show, Cue } from './model';
-import { attributes, trackingIssue, cellAttribute, type Attribute, type TrackedLook } from './tracking';
+import { attributes } from './attributeList';
+import { validateTracking, trackingIssue, cellAttribute, type Attribute, type TrackedLook } from './tracking';
 import { distribute, validateGrid, validateSpread, type GridPoint, type Spread } from './selectionGrid';
 import type { SpeedMasters } from './speedMasters';
 import type { RecipeLane, RecipeTime } from './transition';
@@ -144,7 +145,6 @@ function checkPreset(p: Preset, patch: Map<string, Fixture>) {
     }
   }
 }
-import { validateTracking } from './tracking';
 function trackingIssueForValue(attr: Lane, value: Value) {
   if (value === null) return true;
   try {

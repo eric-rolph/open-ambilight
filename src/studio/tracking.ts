@@ -1,10 +1,11 @@
 import { patterns, type Cue, type Fixture } from './model';
 import { equipment } from './equipment';
-import { nativeLanes, nativeLabel, nativeMap, isNative, validNative, type NativeLane, type NativeFrame } from './nativeFrame';
+import { nativeLabel, nativeMap, isNative, validNative, type NativeLane, type NativeFrame } from './nativeFrame';
 import { panLimit, tiltLimit } from './focusPath';
-import { isWheel, catalogGobo, goboSlots, goboWheels, wheelNames, splitWheel, driveWidth } from './goboSlots';
+import { isWheel, catalogGobo, goboSlots, wheelNames, splitWheel, driveWidth } from './goboSlots';
 
-export const attributes = ['level', 'color', 'pan', 'tilt', 'zoom', 'gobo', ...goboWheels, ...nativeLanes] as const;
+import { attributes } from './attributeList';
+export { attributes };
 type CellField = 'level' | 'color';
 type CellAttribute = `cell:${number}:${CellField}`;
 export type Attribute = (typeof attributes)[number] | CellAttribute;
