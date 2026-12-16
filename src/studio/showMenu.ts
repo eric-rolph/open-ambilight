@@ -156,6 +156,14 @@ const groups: { name: string; items: Command[] }[] = [
         'standalone headless output offline snapshot export open oap control server rehearsal backup arttimecode lock',
       ],
       [
+        'rehearsalRoom',
+        'Radio',
+        'Rehearsal room',
+        'Share show revisions between stations',
+        '',
+        'multi-user sync collaboration host programmer peer backup clock revision network LAN',
+      ],
+      [
         'changes',
         'History',
         'Rehearsal changes',
@@ -355,7 +363,7 @@ function phaseGroups(key: Phase) {
     prep: [
       ['01 · Check the rig', 'preflight', 'audience', 'coverage', 'circuits', 'patchStudio', 'routes', 'tour'],
       ['02 · Rehearse', 'rigLab', 'signals', 'stackEdit', 'timing', 'motorAudit', 'followSpot', 'marks', 'sync', 'setlist'],
-      ['03 · Handoff', 'independent', 'changes', 'exchange', 'files', 'packages'],
+      ['03 · Handoff', 'independent', 'rehearsalRoom', 'changes', 'exchange', 'files', 'packages'],
     ],
   };
   const commands = new Map(groups.flatMap((g) => g.items.map((cmd) => [cmd[0], cmd] as const)));

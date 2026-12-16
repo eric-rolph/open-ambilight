@@ -469,6 +469,7 @@ function boot(study = false) {
 const initialShow = boot();
 if (!loadedProject) templateSources(initialShow);
 const history = new History(initialShow, projectKey);
+let rehearsalRoom: import('./rehearsalRoom').RehearsalRoom | undefined;
 let s = history.show;
 graphics.hasWall = () => !!(nightfallExample || originalExample || concertExample || home) && !!demoTrack(s);
 graphics.canEditWall = () => graphics.hasWall() && demoTrack(s) === 'recording';
@@ -790,6 +791,7 @@ function commit(redraw = true, rig = false, author: Author | 'saved' = 'operator
   try {
     const detached = detachEdits(s);
     history.commit(author === 'saved' ? undefined : author);
+    rehearsalRoom?.committed(s);
     if (detached && !redraw && mode === 'design') inspectors();
     if (detached)
       toast(
@@ -1668,6 +1670,7 @@ async function previewConsole() {
   }
 }
 async function connect(verified = false) {
+  if (rehearsalRoom?.active) throw Error('Leave the Rehearsal room before connecting output.');
   if (signals) throw Error('Close the Signals preview before connecting lighting output.');
   if (director) {
     const reason = programPreviewReason(s.cues);
@@ -3279,6 +3282,7 @@ async function act(action: string) {
       'independent',
       'reviseMvr',
       'compareMvr',
+      'rehearsalRoom',
       'exchange',
       'models',
       'changes',
@@ -3557,6 +3561,7 @@ async function act(action: string) {
       notLive();
       const hadGrid = s.beatOffset !== undefined;
       history.move(a === 'redo');
+      rehearsalRoom?.committed(history.show);
       // History contains the show but cannot restore an external archive reference.
       mvrSource = undefined;
       s = history.show;
@@ -3699,6 +3704,28 @@ async function act(action: string) {
       notLive();
       if(!dialog.open) openMvrCompare(s);
       return;
+    }
+    case 'rehearsalRoom': {
+      notLive();
+      const { RehearsalRoom } = await import('./rehearsalRoom');
+      notLive();
+      if (dialog.open) return;
+      rehearsalRoom ??= new RehearsalRoom({
+        clock: () => ({ cue: current + 1, seconds: trackTime(), playing: audio.playing }),
+        read: () => {
+          notLive();
+          if (run || stack || chase || msc || midiDevices.size || signals || director || playbacks.running ||
+              auditionPlan || calls.recording || queued || media.active || audio.loading || audio.playing || !audio.seekable)
+            throw Error('Pause playback, stop inputs and choose a demo or file before sharing or applying a show.');
+          if (history.changedElsewhere) throw Error('Another tab saved this show. Reopen Studio first.');
+          return s;
+        },
+        apply: (show) => {
+          replace(show);
+          if (history.saved) toast('Rehearsal revision applied · Undo restores the previous show.');
+        },
+      });
+      return rehearsalRoom.open();
     }
     case 'exchange':
       return exchangeFiles();
