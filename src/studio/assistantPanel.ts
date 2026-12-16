@@ -4,6 +4,7 @@ import { connectionLabel } from './modelConnection';
 import './assistant.css';
 import { isLauncher } from './audio';
 import { openCueBalance } from './cueBalanceDesk';
+import { openWheelDesk } from './wheelDesk';
 import { confirmBalance } from './balanceTargets';
 import { cameraAngles } from './gpu/camera';
 import { clamp, cueAt, uid, type Show } from './model';
@@ -177,6 +178,7 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
       <div class="sa-actions">
         ${button('light-preview', 'Preview', 'Eye', 'class="box" title="Preview locally (' + ctrl + ' + Enter)"')}
         ${launcher ? button('light-ai', 'Draft with AI', 'Sparkles', 'class="box"') : ''}
+        ${button('optics', 'Fixture optics', 'Aperture', 'title="Inspect gobos, prisms and encoded wheel positions"')}
         ${button('balance', 'Balance cues', 'Sun', 'title="Compare and adjust screen brightness across cues"')}
         ${button('light-review', 'Review', undefined, 'hidden')}
       </div>
@@ -1120,6 +1122,40 @@ export function openAssistant({ show, projectKey, factory, pos, map, isDirector,
     action('light-ai').onclick = () => directLights(true);
     $('light-options').onchange = () => lightTask?.abort();
   }
+  action('optics').onclick = () => {
+    if (controller || (!plan && lines.value.trim())) return lightStatus('Finish or preview the current draft first.', true);
+    const initial = plan, base = plan?.show ?? show, previous = lines.value;
+    const selected = lightChoices[targets.selectedIndex]?.ids[0] ?? lightIndex;
+    const latest = initial?.steps.findLast(step => step.fixtureIndex !== undefined);
+    const fixture = (latest?.fixtureIndex ?? initial?.position.fixture ?? pos.fixture) + 1;
+    const current = () => {
+      if (!dialog.open || controller || previous !== lines.value || plan !== initial)
+        throw Error('The working draft changed. Close Fixture optics and open it again.');
+    };
+    playing = sync = false;
+    stamp = 0;
+    transport();
+    openWheelDesk({
+      original:show, base, cue:selected+1, fixture, music, meters:meters(),
+      aiBrief:launcher ? lightWords.value : undefined,
+      check(selection,commands) {
+        current();
+        const text = [previous.trimEnd(),...commands].filter(Boolean).join('\n');
+        const checked = planSteps(pos,text);
+        return { show:checked.show, stage(time) {
+          current();
+          const first = selection.cue-1, scope = {label:'Fixture optics',ids:[first]};
+          const summary = 'Cue '+selection.cue+' · '+commands.join(' · ');
+          setDraft(text, undefined, { prompt:'', scope, first, summary });
+          if (followup) followup.checked = true;
+          previewPlan(checked);
+          at = clamp(time,base.cues[first].time,(base.cues[first+1]?.time ?? base.duration)-.00001);
+          refreshIndex(first);
+          transport();
+        }};
+      },
+    });
+  };
   action('balance').onclick = () => {
     if (controller) return lightStatus('Finish or cancel the other draft first.',true);
     if (!plan && lines.value.trim()) return lightStatus('Preview or clear the current steps first.',true);
