@@ -17,6 +17,8 @@ type Rig = {
   fixtureCount?: number;
   exportedIds?: boolean;
   cadMatch?: boolean;
+  deliveredPlot?: string;
+  currentPlot?: string;
   /** Original Studio archive with validated public UUID, mode and GDTF bindings. */
   cadBase?: boolean;
   /** World-transform ancestry in fixture row order, including DMX breaks. */
@@ -221,6 +223,8 @@ export async function inspectMvr(bytes: Uint8Array, fallback: Venue, current?: C
       fixtureCount: d.fixtureCount,
       exportedIds,
       cadMatch: current && matchesCadRig(bytes, d, current),
+      deliveredPlot: d.deliveredPlot,
+      currentPlot: d.currentPlot,
       cadBase: current && exportedIds && matchesCadRig(bytes, d, current, true),
     };
     if (current?.fixtures.length) {

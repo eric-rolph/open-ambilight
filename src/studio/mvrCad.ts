@@ -133,7 +133,16 @@ function publicRows(rig: Revision) {
     : rig.fixtures;
 }
 
-export function originalRows(show: Show, data: MvrStudy) {
+export function deliveryEvidence(incoming: MvrStudy, original: MvrStudy) {
+  const rig = incoming.rig;
+  // Fresh exports have their own identifier. Only an edited return still
+  // carrying its delivery marker makes a claim about a specific ancestor.
+  if (!rig?.deliveredPlot || rig.deliveredPlot === rig.currentPlot || !original.rig?.currentPlot)
+    return 'unconfirmed';
+  return rig.deliveredPlot === original.rig.currentPlot ? 'matched' : 'mismatch';
+}
+
+export function originalRows(show: Show, data: MvrStudy, incoming?: MvrStudy) {
   const { rig } = data;
   if (
     !rig ||
@@ -142,6 +151,10 @@ export function originalRows(show: Show, data: MvrStudy) {
     data.floor !== (show.venue.mvrFloorMm ?? 0)
   )
     throw Error('Choose the original exported MVR with matching fixture UUIDs, profiles and deck origin.');
+  if (incoming && deliveryEvidence(incoming, data) === 'mismatch')
+    throw Error(
+      'This drawing has the right patch but a different lighting revision. Choose the original exported MVR sent for this return.',
+    );
   const fixtures = publicRows(rig);
   const aligned = positionUpdate(show, { fixtures, venue: rig.venue }, true);
   if (aligned.ignored || aligned.unmatched || aligned.matched !== show.fixtures.length)
@@ -167,7 +180,7 @@ export function applyCadRevision(show: Show, data: MvrStudy, options: CadOptions
   )
     throw Error('CAD revision requires the same fixture UUIDs and unchanged Studio GDTF profiles.');
   if (!strict && !options.base) throw Error('Choose the original exported MVR before pairing a revised rig.');
-  const baseline = options.base && originalRows(show, options.base);
+  const baseline = options.base && originalRows(show, options.base, data);
   const partial = strict ? undefined : pairedRows(show, data, options.pairing!);
   const requiredModes = new Map(partial?.report.needs);
   for (const row of options.excluded ?? []) {

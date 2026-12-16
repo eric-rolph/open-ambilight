@@ -53,6 +53,7 @@ interface Metadata {
   units: Record<string, Extra>;
   linked?: boolean;
   datumMm?: number;
+  deliveredPlot?: string;
 }
 
 export function rollOf(basis: number[]) {
@@ -91,6 +92,18 @@ function plotLabels(f: Fixture) {
     return m;
 }
 
+// A content identifier for lighting revision checks only. Never use it to
+// grant trust in the file, authenticate a sender or skip GDTF validation.
+type PlotRow = [string, string, number[], number, string, string, MvrFocusPoint | undefined];
+function lightingRevision(rows: PlotRow[], floor: number) {
+  const normalized = rows.map(([id, name, world, address, spec, mode, focus]) => [
+    id.toLowerCase(), name.replace(/[\t\r\n]/g, ' '), world, address, spec.trim(), mode.trim(),
+    focus && [focus.uuid.toLowerCase(), focus.name, focus.world],
+  ]);
+  // Row order and ZIP packing can change on their own.
+  return uuidV5('lighting/v1/' + JSON.stringify([floor,normalized.map(row => JSON.stringify(row)).sort()]), NS);
+}
+
 export function exportMvr(
   fixtures: readonly Fixture[],
   venue: Venue,
@@ -111,6 +124,7 @@ export function exportMvr(
   // A shared target is a distinct object, even if another target has the same label.
   const targets = new Map<string, MvrFocusPoint>();
   const layerId = lightingLayerId;
+  const revisionRows: PlotRow[] = [];
   let next = 1;
   const children = fixtures.map((f, i) => {
     const uuid = stableUuid(f.id);
@@ -192,6 +206,7 @@ export function exportMvr(
     const address = (f.dmxUniverse - 1) * 512 + f.dmxChannel;
     const link = profiles?.[i];
     if (profiles && (!link?.file || !link.mode)) throw Error('Incomplete MVR link for ' + f.name + '.');
+    if (link) revisionRows.push([uuid,f.name,[...basis,x,y,z],address,link.file,link.mode,target]);
     return (
       '<Fixture uuid="' +
       uuid +
@@ -243,6 +258,7 @@ export function exportMvr(
       units,
       linked: profiles ? true : undefined,
       datumMm: venue.mvrFloorMm,
+      deliveredPlot: profiles ? lightingRevision(revisionRows, venue.mvrFloorMm ?? 0) : undefined,
     }),
   );
   const xml =
@@ -511,6 +527,8 @@ interface MvrDocument {
   fixtureCount: number;
   floor: number;
   studio: boolean;
+  deliveredPlot?: string;
+  currentPlot?: string;
 }
 
 /** Use the same validation and world frames for revision as for normal import. */
@@ -850,6 +868,19 @@ function parseMvr(
     if (issues.length) throw new MvrImportError(issues);
   }
   validateRig(fixtures, venue);
-  capture?.({ root, objects: rows, fixtureCount: objects.length, floor, studio: !!metadata });
+  if (capture) {
+    const deliveredPlot = typeof metadata?.deliveredPlot === 'string' && UUID.test(metadata.deliveredPlot)
+      ? metadata.deliveredPlot.toLowerCase() : undefined;
+    // Compare public world-space fields, including parent transforms, even
+    // when a CAD editor strips private metadata from the supplied original.
+    const currentPlot = strict && rows.every(row => row.breakCount === 1)
+      ? lightingRevision(rows.map(({node,world},i): PlotRow => [
+          node.getAttribute('uuid') ?? '', node.getAttribute('name') ?? '', world,
+          (fixtures[i].dmxUniverse-1)*512 + fixtures[i].dmxChannel,
+          content(node,'GDTFSpec'), content(node,'GDTFMode'), focuses.get(content(node,'Focus').toLowerCase()),
+        ]),floor)
+      : undefined;
+    capture({root,objects:rows,fixtureCount:objects.length,floor,studio:!!metadata,deliveredPlot,currentPlot});
+  }
   return { fixtures, venue, warnings: [...warnings] };
 }

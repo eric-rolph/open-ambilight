@@ -188,8 +188,13 @@ def inspect(page, base, args):
     for dx in (250, 125):
         raw = export_plot()
         review_plot(moved(raw, dx, False))  # Studio metadata survives the CAD revision.
+        # An older copy with exactly the same patch is still the wrong baseline.
+        q('#mi-base').set_input_files(mv('Stale.mvr', moved(raw, -50, False)))
+        expect(q('#mi-summary')).to_contain_text('different lighting revision', timeout=25000)
+        expect(q('#mi-ancestor')).to_contain_text('Original rejected')
+        expect(q('#mi-apply')).to_be_disabled()
         q('#mi-base').set_input_files(mv('Original.mvr', raw))
-        expect(q('#mi-ancestor')).to_contain_text('Original.mvr')
+        expect(q('#mi-ancestor')).to_contain_text('Delivered lighting revision matches', timeout=25000)
         q('#mi-reaim').check()
         expect(q('#mi-summary')).to_contain_text(re.compile(r'\b1 focus(?:es)? retargeted · 1 protected or unsupported'))
         q('#mi-apply').click()

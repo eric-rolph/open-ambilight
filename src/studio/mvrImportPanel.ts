@@ -1,5 +1,5 @@
 import { dialog, download, esc, icon, open } from './ui';
-import { CadPatchError, cadFields, defaultCad, originalRows, type CadField, type CadChange, type CadChoice } from './mvrCad';
+import { CadPatchError, cadFields, defaultCad, deliveryEvidence, originalRows, type CadField, type CadChange, type CadChoice } from './mvrCad';
 import { pairingAvailable, type PairingDecisions } from './cadPairing';
 import { pairingPanel } from './cadPairingPanel';
 import { productionControls, productionPanel, scoreChoice, productionRows } from './cadProductionPanel';
@@ -659,10 +659,13 @@ export function openMvrImport(
       try {
         const base = await readMvrFile(original, show.venue, controller.signal, show.fixtures);
         if (controller.signal.aborted || !host.isConnected) return;
-        originalRows(show, base);
+        originalRows(show, base, study);
         cad.base = base;
         el('ancestor').textContent =
-          'Original · ' + original.name + ' — Studio-only edits stay local. Resolve conflicting edits below.';
+          'Original · ' + original.name + ' · ' +
+          (deliveryEvidence(study,base) === 'matched'
+            ? 'Delivered lighting revision matches. Resolve conflicting edits below.'
+            : 'Patch matched. The file history is unconfirmed. Verify the original before applying.');
       } catch (error) {
         baseError = errorText(error);
         if (!controller.signal.aborted && host.isConnected)

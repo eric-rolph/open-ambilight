@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { createShow, fixture } from '../presets';
 import { exportPortablePlot } from '../portablePlot';
 import { inspectMvr } from '../mvrScene';
-import { applyCadRevision, defaultCad } from '../mvrCad';
+import { applyCadRevision, defaultCad, deliveryEvidence } from '../mvrCad';
 import { along, axes } from '../heads';
 import { productionNightfall } from '../nightfallRig';
 import { sampleCadCue } from '../mvrCadPreview';
@@ -69,6 +69,32 @@ describe('three-way CAD reconciliation', () => {
       changed: 0,
       unresolved: 0,
     });
+  });
+  it('distinguishes two delivered revisions even when all UUIDs, modes and addresses match', async () => {
+    const show = rig(),
+      original = plot(show);
+    const key = 'GeneralSceneDescription.xml';
+    const files = unzipSync(original);
+    const base = await inspectMvr(original, show.venue, show);
+    expect(base.rig?.deliveredPlot).toBeTruthy();
+    expect(base.rig?.currentPlot).toBe(base.rig?.deliveredPlot);
+    files[key] = strToU8(strFromU8(files[key]).replace('name="Key"', 'name="Key from CAD"'));
+    const incoming = await inspectMvr(zipSync(files), show.venue, show);
+    expect(deliveryEvidence(incoming, base)).toBe('matched');
+    const stale = structuredClone(show);
+    stale.fixtures[0].x += 0.02;
+    const older = await inspectMvr(plot(stale), show.venue, show);
+    expect(older.rig?.cadBase).toBe(true);
+    expect(deliveryEvidence(incoming, older)).toBe('mismatch');
+    expect(() => applyCadRevision(show, incoming, { ...defaultCad, base: older })).toThrow(
+      /different lighting revision/,
+    );
+    const selected = applyCadRevision(show, incoming, { ...defaultCad, base, name: true });
+    expect(selected.show.fixtures[0].name).toBe('Key from CAD');
+    expect(deliveryEvidence(base, older)).toBe('unconfirmed');
+    const stripped = await inspectMvr(plot(stale, true), show.venue, show);
+    expect(deliveryEvidence(stripped, base)).toBe('unconfirmed');
+    expect(deliveryEvidence(incoming, stripped)).toBe('mismatch');
   });
   it('refuses to treat an unrelated or misaligned original as the common ancestor', async () => {
     const original = rig(),
