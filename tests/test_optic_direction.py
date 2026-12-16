@@ -56,3 +56,58 @@ class WheelTests(unittest.TestCase):
             qualified = dict(example(), stepped=step, brief=verb+" 70%")
             answer = reply(direction="stepforward" if step else "index", amount=70)
             self.assertEqual(ai.direct(qualified, complete=lambda _: answer), answer)
+
+    def test_open_means_open_and_not_a_new_insert(self):
+        opening = reply(slot="0", direction="rest", amount=0, intent="clear")
+        for brief in ("Open", "Clear the beam on the bass", "Reset this wheel", "slot 0", "no gobo"):
+            with self.subTest(brief=brief):
+                data = dict(example(), brief=brief)
+                self.assertEqual(ai.direct(data, complete=lambda _: opening), opening)
+                for bad in (reply(), dict(opening, amount=1), dict(opening, intent="reveal")):
+                    with self.assertRaises(ai.ModelError):
+                        ai.direct(data, complete=lambda _: bad)
+        for brief in ("Do not open", "Never clear this wheel", "Choose a non-zero pattern"):
+            with self.assertRaises(ai.ModelError):
+                ai.direct(dict(example(), brief=brief), complete=lambda _: opening)
+
+    def test_musical_brief_leaves_creative_options(self):
+        data = dict(example(), brief="Choose a moving pattern for the drum transients, slow spin.")
+        data["choices"][1]["mask"] = "triangles"
+        data["choices"][3]["mask"] = "squares"
+        for slot, direction, amount in (("1", "forward", 1), ("3", "reverse", 30)):
+            chosen = reply(slot=slot, direction=direction, amount=amount, signal="attacks")
+            self.assertEqual(ai.direct(data, complete=lambda _: chosen), chosen)
+        for edit in (dict(intent="clear"), dict(intent="suspend"), dict(signal="bass"), dict(slot="0"),
+                     dict(amount=0), dict(amount=100), dict(direction="index"), dict(direction="rest", amount=0)):
+            with self.assertRaises(ai.ModelError):
+                ai.direct(data, complete=lambda _: dict(chosen, **edit))
+        fast = dict(example(), brief="Rapid spin on the kick")
+        for driver in ("attacks", "bass"):
+            chosen = reply(amount=70, signal=driver)
+            self.assertEqual(ai.direct(fast, complete=lambda _: chosen), chosen)
+        with self.assertRaises(ai.ModelError):
+            ai.direct(fast, complete=lambda _: reply(amount=69))
+
+    def test_preserve_stillness_and_explicit_angle(self):
+        still = reply(direction="rest", amount=0, intent="suspend")
+        for brief in ("Stationary texture", "Slot 3 without rotation", "Slot 3. Do not spin.",
+                      "Hold still", "Position 3 at rest", "No movement."):
+            with self.subTest(brief=brief):
+                data = dict(example(), brief=brief)
+                self.assertEqual(ai.direct(data, complete=lambda _: still), still)
+                with self.assertRaises(ai.ModelError):
+                    ai.direct(data, complete=lambda _: reply())
+        aimed = reply(direction="index", amount=0)
+        self.assertEqual(ai.direct(dict(example(), brief="Static pattern, index to 0%"),
+                                   complete=lambda _: aimed), aimed)
+
+    def test_no_silent_substitution_before_model(self):
+        model = Mock()
+        for brief in ("open and slot 2", "nonzero slot 0", "index 25% in reverse", "stationary spin",
+                      "slot 2 forward 10.5%", "slot 3 reverse -25%", "slot -1", "position 1.5",
+                      "slot 2 forward 101%", "use macro 1", "spin the open wheel", "slot 1 and slot 2"):
+            with self.subTest(brief=brief), self.assertRaises(ValueError):
+                ai.direct(dict(example(), brief=brief), complete=model)
+        with self.assertRaises(ValueError):
+            ai.direct(dict(example(), brief="Spin a texture", wheel="fixedGobo", drive=False), complete=model)
+        model.assert_not_called()
