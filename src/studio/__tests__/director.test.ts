@@ -29,9 +29,9 @@ afterEach(() => {
 });
 describe('Hosted show creation', () => {
   it('separates workspace changes, destructive replacements and exports from review tools', () => {
-    for (const a of ['design', 'cues', 'patch', 'live', 'exchange:native', 'exchange:search:MVR', 'showFiles', 'programSources:cue', 'addFixture'])
+    for (const a of ['design', 'cues', 'patch', 'live', 'stackEdit', 'stackEdit:4', 'exchange:native', 'exchange:search:MVR', 'showFiles', 'programSources:cue', 'addFixture'])
       expect(directorHandoff(a)?.kind).toBe('continue');
-    for (const a of ['new', 'open', 'concert:nightfall', 'trackingDemo', 'deskExample', 'stackDemo:strip'])
+    for (const a of ['new', 'open', 'importMvr:cad', 'concert:nightfall', 'trackingDemo', 'deskExample', 'stackDemo:strip'])
       expect(directorHandoff(a)?.kind).toBe('replace');
     for (const a of ['loadAudio', 'source:mic', 'source:system'])
       expect(directorHandoff(a)?.kind).toBe('input');

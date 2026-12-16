@@ -56,7 +56,7 @@ def rehearse(page, site, song):
         expect(q("#dialog")).to_be_hidden()
         mode("conduct")
 
-    for name in ["new", "open", "showFiles", "programSources:cue"]:
+    for name in ["new", "open", "showFiles", "programSources:cue", "importMvr:cad", "stackEdit"]:
         page.keyboard.press("/")
         q(f'#dialog [data-act="{name}"]:visible').first.click()
         q("#director-handoff [data-act=close]").click()
@@ -95,6 +95,30 @@ def rehearse(page, site, song):
     mode("design")
     assert save() == original
     print("Touring rig passed. Draft export, original export, cancel, native exchange, undo and discard.")
+
+    click("conduct")
+    click("aiWrite")
+    expect(q("#director-state .ready")).to_be_visible()
+    second = save("draftPrimary")
+    for keep in (False, True):
+        page.keyboard.press("/")
+        q("#sm-task").select_option("theatre")
+        q('.sm-guide [data-act="stackEdit"]').click()
+        expect(q("#director-handoff")).to_contain_text("Cue stack")
+        if not keep:
+            page.keyboard.press("Escape")
+            mode("conduct")
+            assert save("draftPrimary") == second
+            continue
+        click("draftPrimary")
+        expect(q("#ce-list")).to_be_visible()
+        q("#ce-close").click()
+        expect(q("#dialog")).to_be_hidden()
+        mode("cues")
+        assert save() == second
+        page.keyboard.press("Control+z")
+        assert save() == original
+    print("Guided cue stack preserved the Director draft through cancel, keep, editor close and undo.")
 
     # Choose a small rig and a generated WAV, then edit one generated cue on a phone.
     click("new")

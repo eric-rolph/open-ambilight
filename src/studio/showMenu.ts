@@ -531,8 +531,11 @@ export function project(
       info.textContent = context.director ? 'Director preview · Review your draft before leaving.' : overview(s, patch, 'all');
       const steps = guide.steps.map(([id, hint]) => {
         const [action, glyph, title, , key] = registry.get(id)!;
+        const detail = context.director && id === 'compareMvr'
+          ? 'Read-only in Director. Keep your draft first to continue directly into CAD revision.'
+          : hint;
         return (action === lastStep ? '<li data-last>' : '<li>') +
-          entry([action, glyph, title, hint, key], pins.includes(id)) + '</li>';
+          entry([action, glyph, title, detail, key], pins.includes(id)) + '</li>';
       });
       sections.push(`<div class="sm-guide"><div><h3>${esc(guide.name)}</h3>
         <button type="button" data-end-guide>${icon('X', 15)} All tools</button></div>

@@ -2415,10 +2415,21 @@ function reviewDirectorExit(source: Director, action: string, route: DirectorHan
     }
     if (useDraft) {
       keepDirector(source);
-      dialog.close();
       // Replacing a show immediately after keeping it could erase the only saved copy.
-      if (route.kind !== 'continue' || !history.saved) return;
-    } else dialog.close();
+      if (route.kind !== 'continue' || !history.saved) return dialog.close();
+    }
+    if (action.split(':')[0] === 'stackEdit') {
+      // The cue editor owns a preview player. Finish the handoff dialog's
+      // close event before registering the editor's playback cleanup.
+      const original = s;
+      dialog.addEventListener('close', () => {
+        if (!dialog.open && s === original && (useDraft ? !director : director === source))
+          safe(() => act(action, source));
+      }, { once: true });
+      dialog.close();
+      return;
+    }
+    dialog.close();
     return act(action, source);
   }));
 }
