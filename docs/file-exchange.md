@@ -4,6 +4,8 @@
 
 Use **Find an app or format** to search all four tabs. Enter an application, extension or filename such as `show.vwx`. Each result explains what opens and what you can save. Enter goes to the first matching tool. Esc clears your search.
 
+Choose [Native projects](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=exchange&view=native&at=42) to pair a project with its export, write a revision and compare the returned file. See the [handoff and return guide](native-projects.md) for the exact fields checked and the native application tests.
+
 Choose **Open file** or drop a file on the panel. For a grandMA3 sequence and its timecode, select both XML files together. For matching files, **Studio** shows current values and **File** shows incoming values. **Apply to Studio** takes values from the file. **Save … to copy** goes in the other direction. It writes the current Studio values into a new copy of the selected file. Check the direction before applying. To send back edits later, reopen the same source file. Review and save the copy before applying incoming values that could replace your edits.
 
 The file readers work locally. Treat copies as private. They can contain unrelated show data, device settings, links and scripts retained from the original. Check every copy in an offline instance of the receiving program. Keep output disconnected.
@@ -24,7 +26,7 @@ The file readers work locally. Treat copies as private. They can contain unrelat
 | [Fixture profiles](gdtf-planning.md) | Supported GDTF modes, OFL JSON and ZIP, Studio profiles | GDTF planning profile per distinct patch mode, Studio profile JSON | Each generated profile reserves slots for unknown functions. Its model and optics are incomplete. |
 | [USITT ASCII](usitt-exchange.md) | Conventional ASC dimmer patch and cue stack | ASC rehearsal copy | Opens a separate show with all dimmers disabled. Review directional timing and GO delays. Moving-light data stays in its original project. |
 | [ETC Eos patch](desk-exchange.md) | Eos CSV inventory and matching addresses | Address changes in an Eos CSV copy | Confirm channel identity and mode. An address without an end assumes the Studio width. |
-| [ETC Eos cue lists](eos-targets.md) | Parent cue labels, notes and eligible simple fades | Selected fields in an Eos CSV copy | Separate list and patch reviews. Reopen the revised copy before editing the other section. |
+| [ETC Eos cue lists](eos-targets.md) | Parent cue labels, notes and eligible simple fades | Selected fields in an Eos CSV copy | Review list and patch independently or use Native projects for a combined revision. |
 | [ETC Eos levels](eos-levels.md) | Static subs, presets and complete literal cues | Intensity edits to one look in a CSV copy | Compare against a Studio cue or open a [separate study](eos-study.md). Explicit tracking, effects and mixed parameter looks stay with the console. |
 | [ETC Augment3d](augment-exchange.md) | Supported flat scenes in A3D or ESF3D | World XYZ edits in a matching archive copy | Experimental. Opening a reference replaces the show with disabled position markers and temporary addresses. No Eos console programming or fixture modes. |
 | [QLC+](qlc-exchange.md) | QXW inventory and matching patch | QXW copy, or new generic dimmer workspace | Uses unique names and exact widths. Existing functions stay in the file. |
@@ -37,7 +39,7 @@ The file readers work locally. Treat copies as private. They can contain unrelat
 | [Ground plan](svg-plot.md) | An edited Studio SVG | Layered SVG | Move fixture groups in X and depth. Keep all markers and the original stage frame. |
 | Scenery | Supported GLB, embedded glTF, OBJ and ASCII DXF | GLB, OBJ and DXF | Set geometry in metres. Check scale and axes. Keep parametric CAD and materials in the authoring project. |
 | [Standard MIDI](midi-exchange.md) | Type 0 or 1 Markers and Cue Points | New marker file, selected track or new type 1 track | Preserve musical events and follow the source tempo map. Production ZIP includes a Max 9 cue monitor. |
-| [REAPER](reaper-exchange.md) | RPP point markers | New cue project or edited project copy | Review cue times. Preserve unrelated content and regions in copies. Native REAPER playback remains unverified. |
+| [REAPER](reaper-exchange.md) | RPP point markers | New cue project or edited project copy | Review cue times and retain unrelated content. REAPER 7.86 reopened a copy and played through 32 Nightfall markers on Dummy Audio. |
 | [Ableton Live](ableton-exchange.md) | ALS arrangement locators | Update or add locators in a set copy | Constant tempo, aligned song start, unique names or numbered cues. |
 | [xLights and Falcon Player](fseq-rehearsal.md) | FSEQ v1/v2 rendered channels, including supported sparse or compressed data | Full timeline, excerpt or file range as dense v2 | Check absolute slots, step through the rig or capture levels and colors into one cue. No original effect layers. |
 | [xLights](xlights-exchange.md) | XSQ timing track | Append one timing track to a sequence copy | Cue starts must fit the sequence grid. Effects remain in xLights. |

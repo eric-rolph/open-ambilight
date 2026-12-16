@@ -6,7 +6,7 @@ Use an Eos CSV export to reconcile operator labels, notes and simple fades with 
 2. Open the matching Studio show. In **File exchange**, choose the CSV and select **Cue lists**. If the file includes a channel section, **Patch** offers an independent [address review](desk-exchange.md).
 3. Select the list and check every pairing. The first column shows the Studio cue position. The second identifies the Eos list and cue. For example, **Eos 2/0.8** means cue 0.8 in list 2.
 4. **Apply to Studio** uses the selected file fields. **Save Studio cue fields to copy** writes from the current Studio show into a new CSV. Blank source labels or notes leave the destination text in place in either direction.
-5. To combine patch and cue edits, reopen the saved copy and review the other section. Check the final file against the backup in Eos offline, including the selected list, timing, level changes, parts, patch and running order.
+5. To combine patch and cue edits, use [Native projects](native-projects.md) with the original ESF or ESF3D and its CSV. Choose the combined option for the desired list if available. Studio checks that both edit orders yield identical bytes. Otherwise reopen the saved copy and review the other section. Check the final file against the backup in Eos offline, including the selected list, timing, level changes, parts, patch and running order.
 
 ## Matching
 

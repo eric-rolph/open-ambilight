@@ -1,6 +1,6 @@
 # grandMA3 sequence and timecode exchange
 
-Use this workflow when the lighting desk owns programming and a Studio rehearsal needs the same cue labels or musical timing. The original XML stays on disk. Studio edits a copy by replacing individual XML attribute values.
+Use this workflow when the lighting desk owns programming and a Studio rehearsal needs the same cue labels or musical timing. The original XML stays on disk. Studio edits a copy by replacing individual XML attribute values or filling omitted cue labels.
 
 ## Rehearse a revision
 
@@ -11,7 +11,9 @@ Use this workflow when the lighting desk owns programming and a Studio rehearsal
 
 ### Sequence labels
 
-A desk cue numbered 7 maps to the seventh Studio cue. Check that this numbering convention fits your production. Only named positive integer cue numbers participate. OffCue, cue zero, fractional inserts, unnamed cues and numbers beyond the Studio stack keep their original XML. Repeated numeric identifiers block exchange.
+A desk cue numbered 7 maps to the seventh Studio cue. Check that this numbering convention fits your production. Only positive integer cue numbers participate. OffCue, cue zero, fractional inserts and numbers beyond the Studio stack keep their original XML. Repeated numeric identifiers block exchange.
+
+For a blank sequence exported by onPC, Studio retains its own names on import. A single-sequence copy fills blank cue names and the sole unnamed default part. Existing independent part names remain intact. The [native reload test](native-projects.md#recorded-checks) exercised both pre-labelled cues and 32 empty Nightfall slots in onPC 2.5.1.1.
 
 Saving a Sequence alone updates the cue name and direct parts carrying exactly the same old name. Independent part labels, notes, timing, tracking, recipes, command strings, identifiers and fixture data stay in the file. This single-file operation does **not** update a separate timecode export. Use paired exchange when both files need to follow the same edits.
 
@@ -56,4 +58,6 @@ Additional manual file checks used these pinned external examples. No third-part
 | [Older marker conversion](https://github.com/edendolev1/Reaper_Markers_GrandMA3/blob/4933ca3a1a23efa9691ca241b4ad7e8e9574ec2e/venv/Example_timecode.xml) | Five destinations matched, four times changed, first-event origin retained. |
 | [Go+ example](https://github.com/bozi6/hello-world/blob/2ce55daa1b4f5f3ab8b72689527d05d9a9f8af7c/ma3_xmls_factory/orig/vivaldi_timecode.xml) | Declined timing edits because no explicit Goto destination qualified. |
 
-An independent XML reader checked the four single-object copies against the original elements and attributes. A second test paired the TrigIT files. Both labels and both corresponding Goto names changed together. One Goto moved and the one-hour origin stayed fixed. A synthetic 400-fixture Nightfall exercise changed six cue labels and corresponding part and destination names alongside 31 revised times. The independent reader verified those fields and found all remaining element names and attributes unchanged. Reopening each pair in Studio returned zero pending edits against the intended revision. These checks do not establish native onPC re-import, console playback or venue readiness.
+An independent XML reader checked the four single-object copies against the original elements and attributes. A second test paired the TrigIT files. Both labels and both corresponding Goto names changed together. One Goto moved and the one-hour origin stayed fixed. A synthetic 400-fixture Nightfall exercise changed six cue labels and corresponding part and destination names alongside 31 revised times. The independent reader verified those fields and found all remaining element names and attributes unchanged. Reopening each pair in Studio returned zero pending edits against the intended revision. Native timecode imports and console playback remain unverified.
+
+In a separate Windows test, onPC 2.5.1.1 exported three named cues and a second sequence of 32 empty cues. After Studio wrote the labels, onPC [imported each sequence into a spare slot](https://help.malighting.com/grandMA3/2.1/HTML/ok_nodependencies.html), exported that slot and saved a new backup. We switched to the original blank show, reloaded the revised backup and exported the new slot again. The first and second exports of each imported sequence were byte-identical, including all cue and default part labels. The import allocated new GUIDs relative to the Studio copy. This test used an empty patch with no fixture playback.
