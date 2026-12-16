@@ -4,7 +4,20 @@
 
 ## Next rehearsal
 
-Start in the Studio editor with a protected focus, a protected cell, a fade and a wall edit. Keep a single draft through the incoming drawing, explicit replacement assignment and a second rescore. The APIs support combining parts of this today. The **CAD revision** and **Transfer rig** dialogs still commit separately. Let the operator inspect the combined changes and approve them once. Prove cancellation, stale approval rejection and one undo using the actual UI. Keep output disarmed. Continue with nested truss moves, changed modes, deletions and unpaired units.
+Return a nested truss move with added, deleted and unpaired units and one changed mode in the incoming drawing itself. Require explicit pairing where identity is ambiguous. Verify inherited transforms, lost capabilities and protected focus, emitter and wall edits before the same reversible approval. Repeat on a small rig. Include a concurrently edited show, interrupted preparation and mismatched source files. Continue qualifying the device, model and native application cases below.
+
+## Cycle 2 · One operator decision for drawing, mode and score
+
+The [combined editor](mvr-comparison.md#combine-equipment-changes-and-a-new-lighting-score) accepts an explicit fixture substitution after a matching CAD return. The reviewed equipment, musical score and per-cue overrides now share a draft. This is narrower than automatic reconciliation of arbitrary incoming rigs.
+
+| Verification | Result | Boundary |
+| --- | --- | --- |
+| [Nightfall rehearsal in Chrome](../scripts/smoke_production_revision.py) | 400 verified fixtures, one mount moved 250 mm, one Rivale changed from 65 to 42 channels. The other 399 fixture records matched. The patch dropped from 40,440 to 40,417 slots across 101 universes. | Synthetic return, modeled modes, no venue connection. The replacement remained muted. |
+| Programming | The protected fixed gobo retained detent 2 in the new mode. Operator focus, layer level, fade, wall look and video call survived. A cue hold reduced the rescore from 32 to 31 cues and persisted across a style change. Removing the hold restored 32. | [Protection checks](../src/studio/__tests__/cadRescore.test.ts) cover selected lanes and virtual playback of previously active replacements. Verify all protected lanes, playback ownership and measured optics separately. |
+| Review | Synchronized 25 ms step, 23 released slots and distinct before/after plots. A style change invalidated approval. Cancellation, undo and redo restored the expected complete documents. Checked widths 320, 390, 768 and 1,440 px. | Test with real operators, independent clocks, heavier geometry and multiple editors. |
+| [Model selection](production-rescore.md) | Five local models answered 16 text briefs each. Qwen4 matched 16 and Qwen2.5 3B matched 15. The launcher rehearsal used one real Qwen2.5 request, manual replacement of its suggestion and explicit approval. | One rig and one track. Hosted providers, direct audio understanding, artistic quality and autonomous operation remain unqualified. |
+
+Regression checks included the production build, 4,191 Studio tests in 392 files, 80 Director and routing tests, offline boot, fixture review, file exchange and MVR import and reconciliation. Physical output and specialist effects were excluded. The [touring laboratory](touring-lab.md) separately tracks transport and standby behavior.
 
 ## Cycle 1 · CAD revisions and protected programming
 
