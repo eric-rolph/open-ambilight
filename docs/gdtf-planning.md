@@ -56,3 +56,14 @@ Run `npm test -- src/studio/__tests__/portablePlot.test.ts src/studio/__tests__/
 For a linked Studio MVR the original personality is restored only if the fixture ID, linked file, mode and every nested file agree. Recompressed profiles with identical contents retain their controls and enter review with output disabled. Studio also checks archived versions 1, 2 and 3, including renamed copies in the CAD revision workflow. A changed icon invalidates the link. Other readable profiles enter the external review path with output disabled. The writer omits redundant default attributes on repeated cells so the unlinked Nightfall import stays within the existing 16 MiB expanded declaration limit.
 
 Run `npm test -- src/studio/__tests__/patchFunctions.test.ts` to compare the three earlier formats against archived checksums for both rigs, check every wheel and attribute reference, and verify the exported timing values against a checksum of the published time column.
+
+### Checking a returned Nightfall plot
+
+For a trusted return of the current 400-fixture Nightfall plot, run `python scripts/check_portable_mvr.py --returned "path/to/return.mvr"`. Add `--variant compact` for the 93-universe rig. A separate XML reader builds the expected channel description from a fresh Studio export. Each returned UUID must match the original patch and the declarations Studio parsed from the returned GDTF. Checks include byte significance, geometry, logical attributes, physical bounds, defaults, master conditions, function and set ranges, and wheel slots. The generated round trips also check the merged personality against the original fixture and deliberately swap two bytes and alter a mode limit to verify both errors are detected.
+
+| Current Nightfall rig | Addressed bytes | Functions | Conditional functions | Channel sets |
+| --- | ---: | ---: | ---: | ---: |
+| Extended | 40,440 | 46,344 | 768 | 31,368 |
+| Compact | 37,344 | 44,160 | 768 | 10,944 |
+
+Counts include every fixture instance across seven planning files. Conditional functions are a subset of functions. The external check covers patch and declarations. It makes no assertion about CAD edits, proprietary console data, optical behavior or command execution on the fixture.
