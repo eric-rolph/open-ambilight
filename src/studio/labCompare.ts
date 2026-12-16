@@ -9,6 +9,7 @@ export type LabBaseline = {
     duration: number;
     signal: string;
     p99Ms: number;
+    overBudget?: number;
   };
   cues: { time: number; hash: string }[];
 };
@@ -29,6 +30,10 @@ export function readBaseline(value: unknown): LabBaseline {
     )
   )
     throw Error('Choose an exported touring lab report.');
+  // Older reports may lack this metric. Never turn missing or unusable data into zero misses.
+  const count = b.result.overBudget;
+  if (count !== undefined && (!Number.isSafeInteger(count) || count < 0 || count > b.result.frames))
+    return { ...b, result: { ...b.result, overBudget: undefined } };
   return b;
 }
 export function compareLab(report: LabReport, baseline: LabBaseline) {
@@ -41,5 +46,12 @@ export function compareLab(report: LabReport, baseline: LabBaseline) {
     if (report.cues[i]?.hash !== a.cues[i]?.hash || a.cues[i]?.time !== report.cues[i]?.time)
       changed.push(i + 1);
   }
-  return { changed, incompatible, deltaP99: report.result.p99Ms - a.result.p99Ms };
+  return {
+    changed,
+    incompatible,
+    deltaP99: report.result.p99Ms - a.result.p99Ms,
+    ...(!incompatible.length && a.result.overBudget !== undefined
+      ? { deltaOverBudget: report.result.overBudget - a.result.overBudget }
+      : {}),
+  };
 }

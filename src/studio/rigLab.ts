@@ -1,3 +1,6 @@
+import type { LabFrames } from './labFrames';
+import { callNumber } from './callNumbers';
+import { cycleMs } from './rigTiming';
 import { buildPatch, type Patch } from './patch';
 import { compareMeter } from './labMeter';
 import { channelState } from './controlPatch';
@@ -244,6 +247,7 @@ export function musicCheck(show: Show, measured: boolean, levels: Float32Array, 
 export function runLab(
   { input, faults, capture, meterCsv, markers }: LabRequest,
   progress?: (x: number) => void,
+  frames?: LabFrames,
 ) {
   const { show } = input.plan;
   const custom = markers === undefined ? undefined : validateMarkers(markers, show.duration);
@@ -286,13 +290,12 @@ export function runLab(
   const vectorTests = runTouringVectors();
   const banks = labCoverage(patch);
   const meter = meterCsv === undefined ? undefined : compareMeter(show, meterCsv);
-  let peakMs = 0,
-    worst = 0;
   const result = rehearseRig(
     input,
     progress,
     undefined,
-    (tick, index, wire, clean, _patch, ms, music, attack) => {
+    (tick, index, wire, clean, _patch, ms, music, attack, readyMs) => {
+      frames?.capture(tick, index, wire, ms, readyMs);
       const meter = meters[index];
       let totalLevel = 0,
         lit = 0,
@@ -346,11 +349,7 @@ export function runLab(
       meter.attack = Math.max(meter.attack, attack);
       meter.maxMs = Math.max(meter.maxMs, ms);
       meter.lit = Math.max(meter.lit, lit);
-      if (ms > 25) meter.exceeded++;
-      if (ms > worst) {
-        peakMs = tick * 25;
-        worst = ms;
-      }
+      if (ms > cycleMs) meter.exceeded++;
       if (avg > meter.peak) {
         meter.peak = avg;
         meter.peakMs = tick * 25;
@@ -383,8 +382,9 @@ export function runLab(
       observed?.check(tick, wire);
     },
   );
-  const cues = meters.map((m) => ({
+  const cues = meters.map((m, i) => ({
     ...m,
+    call: callNumber(show.cues[i], i),
     mean: m.mean / (m.frames || 1),
     first100: m.first100 / (m.firstCount || 1),
     music: m.music / (m.frames || 1),
@@ -475,8 +475,8 @@ export function runLab(
     banks,
     slots: patch.channels,
     unused,
-    peakMs,
-    worst,
+    peakMs: result.timing.slowest.atMs,
+    worst: result.timing.slowest.totalMs,
     vectorTests,
     lux,
     evidence,

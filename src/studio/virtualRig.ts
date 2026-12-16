@@ -10,13 +10,13 @@ import { PlayerCore } from './playerCore';
 import { playerSignal } from './playerRenderer';
 import type { PlayerPlan } from './playerPackage';
 import { recordingAnalysis, recordingHash, recordingLength } from './nightfallRecording';
-
-export const rigHz = 40;
+import { cycleMs, rigHz, RigTiming } from './rigTiming';
+export { rigHz };
 type Receiver = NonNullable<Parameters<typeof paintConsole>[1]>;
 export type RigInput = { plan: PlayerPlan; bins?: Uint8Array };
 export type RigReport = ReturnType<typeof rehearseRig>;
 /** Borrowed buffers from the clean receiver, valid only during this callback. */
-export type RigObserver = (tick:number, cue:number, wire:Uint8Array, decoded:Frame, patch:Patch, cpuMs:number, music:number, attack:number) => void;
+export type RigObserver = (tick:number, cue:number, wire:Uint8Array, decoded:Frame, patch:Patch, cpuMs:number, music:number, attack:number, readyMs:number) => void;
 
 type Optic = {
   key: 'focusDistance' | 'iris' | 'frost';
@@ -165,22 +165,25 @@ export function rehearseRig(
   let wire: Uint8Array<ArrayBuffer> | undefined, dark: Uint8Array<ArrayBuffer> | undefined;
   let priorCue = -1, darkErrors = 0, positionErrors = 0, maxLit = 0, affectedSlots = 0, lost = 0;
   let wheelSamples = 0, zoomSamples = 0;
-  const times = new Float64Array(frames);
+  const timing = new RigTiming(frames, cues.length);
   const held = new Map<number, Uint8Array>();
   const begin = performance.now();
   player.command('go', 0);
   for (let tick = 0; tick < frames; tick++) {
     const start = performance.now();
-    const frame = player.tick(tick * 25);
+    const frame = player.tick(tick * cycleMs);
     const index = player.status().cue - 1, cue = cues[index];
     if (!cue) throw Error('The player left the cue list.');
     for (const aim of frame.aim.values())
       if (!Number.isFinite(aim.pan) || !Number.isFinite(aim.tilt) || !Number.isFinite(aim.zoom ?? 0) ||
           !Number.isFinite(aim.focusDistance ?? 0) || !Number.isFinite(aim.iris ?? 1) || !Number.isFinite(aim.frost ?? 0))
         throw Error('Invalid motor target in cue ' + (index + 1));
+    const rendered = performance.now();
     wire = encodeDmx(patch, frame.rgb, false, frame.aim, wire);
+    const encoded = performance.now();
     receiveRig(wire, patch, receiver);
     paintConsole(returned, receiver, 0, patch, neutral);
+    const decoded = performance.now();
     let lit = 0;
     for (let i = 0; i < patch.rows.length; i++) {
       const { fixture: f, id, custom } = patch.rows[i];
@@ -247,8 +250,8 @@ export function rehearseRig(
       }
       if ((delta > 2 || aimMismatch || s.wheelErrors) && s.firstMismatch < 0) s.firstMismatch = tick / rigHz;
     }
-    times[tick] = performance.now() - start;
-    observe?.(tick, index, wire, returned, patch, times[tick], music, attack);
+    const ms = timing.sample(tick, index, start, rendered, encoded, decoded, performance.now());
+    observe?.(tick, index, wire, returned, patch, ms, music, attack, encoded - start);
     cue.peakLit = Math.max(cue.peakLit, lit);
     maxLit = Math.max(maxLit, lit);
     // Independent fault scenario. Hold the final good frame for three
@@ -288,7 +291,6 @@ export function rehearseRig(
     if (tick % 40 === 0) progress?.((tick + 1) / frames);
   }
   const elapsedMs = performance.now() - begin;
-  times.sort();
   const mismatches = stats.filter(s => s.firstMismatch >= 0);
   const samples = { focusDistance: 0, iris: 0, frost: 0 };
   const defaults = { focusDistance: 0, iris: 0, frost: 0 };
@@ -303,8 +305,7 @@ export function rehearseRig(
   return {
     name: show.name, frames, hz: rigHz, duration: show.duration, universes, fixtures: stats.length,
     signal: measured ? 'Nightfall measured' : plan.audio, customModes: patch.rows.filter(r => r.custom).length,
-    packetsPerSecond: universes * rigHz, elapsedMs, p99Ms: times[Math.floor(frames * 0.99)],
-    overBudget: times.filter(t => t > 25).length,
+    packetsPerSecond: universes * rigHz, elapsedMs, ...timing.finish(),
     maxLit, darkErrors, positionErrors, wheelSamples, zoomSamples, blackoutsUnderLight: cues.filter(c => c.blackout).length,
     focusSamples: samples.focusDistance, irisSamples: samples.iris, frostSamples: samples.frost,
     focusDefaults: defaults.focusDistance, irisDefaults: defaults.iris, frostDefaults: defaults.frost,
