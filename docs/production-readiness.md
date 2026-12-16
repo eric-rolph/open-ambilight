@@ -1,5 +1,7 @@
 # Production readiness
 
+Track the [unified production goal](unified-production-goal.md) for the seven-step rig revision rehearsal, AI edit protection and evidence required for native and physical qualification.
+
 Open [Control coverage](https://eric-rolph.github.io/open-ambilight/?show=nightfall&mix=redrocks&panel=coverage&tab=patch) to see what the fixture modes actually encode. [Check the protocol audit and laser safety boundaries](control-coverage.md) before planning a venue handoff.
 
 **Recommended role today** — use Studio for lighting design, music studies, cue programming, rig transfer and rehearsal. On a smaller installation with verified equipment it can also be a playback desk. Treat it as a secondary tool on a Broadway production or a touring headline show. Keep a commissioned desk and proven recovery path in charge of the performance.
