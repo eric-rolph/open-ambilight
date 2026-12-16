@@ -43,7 +43,81 @@ def fixture():
     return {"cases": [case(n) for n in [1, 36, 400]], "author": "private-owner"}
 
 
+def moving_strip():
+    """Two opposite chases with identical means at every measured instant."""
+    case = fixture()["cases"][0]
+    case["brief"] = "Pass the warm pulse from left to right."
+    case["candidates"] = case["candidates"][:2]
+    for side, c in enumerate(case["candidates"]):
+        rows = []
+        for i in range(61):
+            pos = round(100 * i / 60)
+            if side:
+                pos = 100 - pos
+            pixels = "000000" * pos + "ff783c" * 20 + "000000" * (100 - pos)
+            rows.append(dict(time=i / 5, rgb="2b140a", pixels=pixels))
+        c["frames"] = rows
+        c["metrics"] = {"frames": len(rows)}
+    return {"cases": [case]}
+
+
 class TestBallot(unittest.TestCase):
+    def test_opposite_chases_do_not_collapse_into_identical_means(self):
+        report = moving_strip()
+        public, key = ballot.prepare(report)
+        (pair,) = public["pairs"]
+        self.assertEqual(public["stages"][pair["stage"]]["pixelCount"], 120)
+        original = {c["id"]: c for c in report["cases"][0]["candidates"]}
+        series = []
+        for side in ("A", "B"):
+            source = original[key["pairs"][pair["id"]][side]]["frames"]
+            actual = public["samples"][pair[side]]
+            self.assertEqual(actual, [[f["time"], f["pixels"]] for f in source])
+            series.append(actual)
+        self.assertNotEqual(series[0][0][1], series[1][0][1])
+        self.assertEqual(series[0][30], series[1][30])
+        self.assertEqual(series[0][0][1], series[1][-1][1])
+
+    def test_reject_partial_samples_mismatched_means_and_mismatched_timebases(self):
+        failed = fixture()
+        failed["cases"][0]["candidates"][1]["error"] = "Simulation interrupted."
+        public, key = ballot.prepare(failed)
+        self.assertEqual(len(public["pairs"]), 7)
+        self.assertEqual(len(key["skipped"]), 4)
+        for key, value in [
+            ("pixels", "ff0000" * 119),
+            ("pixels", "ff0000" * 121),
+            ("pixels", None),
+            ("pixels", "x" * 720),
+            ("rgb", "000000"),
+            ("time", 0.21),
+            ("candidateId", "wrong"),
+            ("caseId", "wrong"),
+        ]:
+            with self.subTest(key=key):
+                data = moving_strip()
+                data["cases"][0]["candidates"][1]["frames"][1][key] = value
+                with self.assertRaises(ValueError):
+                    ballot.prepare(data)
+        data = moving_strip()
+        first, second = data["cases"][0]["candidates"]
+        del second["frames"][0]["pixels"]
+        with self.assertRaisesRegex(ValueError, "120 ordered"):
+            ballot.prepare(data)
+        second["frames"].pop(0)
+        with self.assertRaisesRegex(ValueError, "frame count"):
+            ballot.prepare(data)
+        second.pop("metrics")
+        with self.assertRaisesRegex(ValueError, "timestamps"):
+            ballot.prepare(data)
+        second["id"] = first["id"]
+        with self.assertRaisesRegex(ValueError, "Repeated candidate"):
+            ballot.prepare(data)
+        data = fixture()
+        data["cases"][1]["candidates"][0]["frames"][0]["pixels"] = "010101" * 120
+        with self.assertRaisesRegex(ValueError, "one fixture"):
+            ballot.prepare(data)
+
     def test_pair_generation(self):
         data = fixture()
         with patch.object(ballot.secrets, "SystemRandom", return_value=random.Random(2874)):

@@ -7,6 +7,11 @@ Give each reviewer a fresh ballot.html only. Keep key.json and the input private
 Brief and scene text are reviewer-facing. Check them for identifying prose before
 distribution. This measures preference among rendered RGB samples, not optics,
 sound, latency or device output. No autoplay, uploads, analytics or persistence.
+Every recorded alternative for a case must have identical sample timestamps.
+For a single 120-pixel strip, include a pixels field on every frame to show
+the individual cells. RGB is six lowercase hex digits per pixel in wiring order.
+The rgb field still carries the rounded arithmetic mean. Other rigs show one
+mean per fixture. A moving playhead overlays the static strip history.
 
 Use a new output folder for each reviewer. Keep the matching original HTML
 next to its key when decoding. CSV results include both assignments, choices
@@ -62,6 +67,17 @@ def timeline(rows, duration):
         yield t, row
 
 
+def check_strip(pixels, mean):
+    require(
+        isinstance(pixels, str) and re.fullmatch("[0-9a-f]{720}", pixels),
+        "Expected 120 ordered RGB pixels on each strip frame.",
+    )
+    channels = bytes.fromhex(pixels)
+    # Match Math.round for nonnegative components, including exact half steps.
+    expected = bytes((sum(channels[i::3]) + 60) // 120 for i in range(3))
+    require(expected.hex() == mean, "Strip pixels and reported average RGB disagree.")
+
+
 def prepare(report):
     """Whitelist display fields and keep the randomized side assignment private."""
     rng = secrets.SystemRandom()
@@ -80,9 +96,17 @@ def prepare(report):
             require(label not in hidden, "Repeated candidate ID.")
             hidden.add(label)
             frames = candidate.get("frames")
-            if not frames:
-                key["skipped"].append(dict(case=name, candidate=label, reason="No frames"))
+            if candidate.get("error") or not frames:
+                reason = "Failed candidate" if candidate.get("error") else "No frames"
+                key["skipped"].append(dict(case=name, candidate=label, reason=reason))
                 continue
+            require(isinstance(frames, list), "Expected a frame list.")
+            require(candidate.get("caseId", name) == name, "Candidate belongs to another case.")
+            if isinstance(candidate.get("metrics"), dict) and "frames" in candidate["metrics"]:
+                require(
+                    candidate["metrics"]["frames"] == len(frames),
+                    "Reported frame count differs from samples.",
+                )
             choices[label] = frames
         if len(choices) < 2:
             key["skipped"].append(dict(case=name, reason="Fewer than two recorded alternatives"))
@@ -97,21 +121,38 @@ def prepare(report):
         layout = [[number(f[k], 0, 1) for k in ("x", "y", "depth")] for f in case["fixtures"]]
         require(1 <= len(layout) <= 400, "Use 1 to 400 fixtures.")
         moments = [[t, present(m["scene"], hidden)] for t, m in timeline(case["moments"], duration)]
+        strip = any("pixels" in frame for frames in choices.values() for frame in frames)
+        require(not strip or len(layout) == 1, "Strip samples require exactly one fixture.")
         stage = secrets.token_hex(12)
         ballot["stages"][stage] = dict(
-            brief=present(case["brief"], hidden), duration=duration, fixtures=layout, moments=moments
+            brief=present(case["brief"], hidden),
+            duration=duration,
+            fixtures=layout,
+            moments=moments,
+            pixelCount=120 if strip else 0,
         )
         code = {}
+        times = None
         for label, frames in choices.items():
             sample = code[label] = secrets.token_hex(12)
             series = []
             for t, frame in timeline(frames, duration):
+                require(
+                    frame.get("candidateId", label) == label and frame.get("caseId", name) == name,
+                    "Frame belongs to another candidate or case.",
+                )
                 rgb = frame["rgb"]
                 require(
                     isinstance(rgb, str) and len(rgb) == len(layout) * 6 and re.fullmatch("[0-9a-f]+", rgb),
                     "Expected six lowercase hexadecimal RGB digits per fixture.",
                 )
+                if strip:
+                    check_strip(frame.get("pixels"), rgb)
+                    rgb = frame["pixels"]
                 series.append([t, rgb])
+            current = [row[0] for row in series]
+            require(times is None or current == times, "Candidate timestamps differ within one case.")
+            times = current
             ballot["samples"][sample] = series
         for a, b in combinations(choices, 2):
             if rng.getrandbits(1):

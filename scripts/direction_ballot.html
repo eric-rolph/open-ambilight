@@ -23,6 +23,7 @@ figure{background:#06070b;border:1px solid var(--line);border-radius:8px;overflo
 figcaption{padding:6px 12px;border-bottom:1px solid #20222e;background:#151720}
 figcaption b{font-size:1.08rem}
 canvas{display:block;width:100%;aspect-ratio:2/1}
+#stages.strip canvas{min-height:208px}
 .transport{display:grid;align-items:center;grid-template-columns:auto 1fr auto;gap:12px}
 #clock{font:14px ui-monospace,monospace;font-variant-numeric:tabular-nums}
 #play{min-width:6em}
@@ -56,6 +57,8 @@ summary{color:#d7daeb}
 <select id="moment" aria-label="Jump to a musical moment"></select>
 <select id="speed" aria-label="Playback speed"><option value=".25">¼ speed</option><option value=".5">½ speed</option><option selected value="1">1× speed</option></select>
 <button id="sample" aria-pressed="false">Inspect nearest frame</button>
+<button id="backFrame" hidden>Previous frame</button>
+<button id="nextFrame" hidden>Next frame</button>
 <small id="scene"></small>
 </div>
 <p>Playback smooths changes across a second. Scrub to pause. Inspect a single recorded frame for detail. Playback can still contain light changes.</p>
@@ -84,7 +87,7 @@ summary{color:#d7daeb}
 const $=id=>document.getElementById(id);
 const {pairs,stages,samples,reference}=JSON.parse($('data').textContent);
 const answers=pairs.map(({id})=>({id,winner:null,notes:{}}));
-let index=0,stage,series,seconds=0,playing=false,previous=0,exact=false,raf;
+let index=0,stage,series,seconds=0,playing=false,previous=0,exact=false,raf,frames,histories;
 function stamp(t){
  const cs=Math.round(t*100),pad=v=>String(v).padStart(2,'0');
  return pad(Math.floor(cs/6000))+':'+pad(Math.floor(cs/100)%60)+'.'+pad(cs%100);
@@ -103,13 +106,13 @@ function decode(hex){
  for(let i=0;i<result.length;i++)result[i]=parseInt(hex.slice(2*i,2*i+2),16);
  return result;
 }
-// Piecewise linear interpolation between one-second averages sampled 4 times a second.
+// Interpolate between one-second averages every quarter second.
 // Only materialize the small neighborhoods currently visible on screen.
 function reader(frames){
  const cache=new Map();
  function average(slot){
   if(cache.has(slot))return cache.get(slot);
-  const mixed=new Float32Array(stage.fixtures.length*3);
+  const mixed=new Float32Array((stage.pixelCount||stage.fixtures.length)*3);
   for(let i=-4;i<=4;i++){
    const values=decode(sample(frames,slot/4+i/8)[1]);
    for(let j=0;j<values.length;j++)mixed[j]+=values[j]/9;
@@ -123,6 +126,47 @@ function reader(frames){
   return [a.map((v,i)=>Math.round(v+(b[i]-v)*f)),''];
  }
 }
+// The full take stays visible even when temporal smoothing masks a fast chase.
+// Use the same wall-clock bins for both alternatives, independent of frame density.
+function historyImage(rows){
+ const c=document.createElement('canvas');
+ c.width=Math.min(2048,Math.max(480,rows.length));c.height=stage.pixelCount;
+ const g=c.getContext('2d'),image=g.createImageData(c.width,c.height);
+ for(let x=0;x<c.width;x++){
+  const rgb=decode(sample(rows,x*stage.duration/(c.width-1))[1]);
+  for(let y=0;y<c.height;y++){
+   const o=(x+y*c.width)*4;
+   image.data[o]=rgb[3*y];image.data[o+1]=rgb[3*y+1];image.data[o+2]=rgb[3*y+2];image.data[o+3]=255;
+  }
+ }
+ g.putImageData(image,0,0);
+ return c;
+}
+function stripView(side,ctx,w,h){
+ const [rgb,label]=series[side](seconds),n=stage.pixelCount;
+ const edge=Math.min(14,Math.max(2,Math.floor((w-n)/2))),width=w-2*edge;
+ const top=26,height=Math.round(h*.14),mapTop=top+height+24,bottom=h-22;
+ let lit=0;
+ ctx.font='11px ui-monospace,monospace';ctx.fillStyle='#c1c6d9';ctx.fillText('1',edge,17);
+ ctx.textAlign='right';ctx.fillText(String(n),w-edge,17);ctx.textAlign='left';
+ ctx.fillStyle='#222534';ctx.fillRect(edge-1,top-1,width+2,height+2);
+ for(let i=0;i<n;i++){
+  const [r,g,b]=rgb.subarray(i*3,i*3+3);
+  if(r||g||b)lit++;
+  const x=Math.round(i*width/n),next=Math.round((i+1)*width/n);
+  ctx.fillStyle='rgb('+r+','+g+','+b+')';
+  ctx.fillRect(edge+x,top,next-x-(width>=4*n?1:0),height);
+ }
+ ctx.fillStyle='#c1c6d9';ctx.fillText('Strip history',edge,mapTop-7);
+ ctx.imageSmoothingEnabled=false;
+ ctx.drawImage(histories[side],edge,mapTop,width,bottom-mapTop);
+ const x=edge+Math.round((width-1)*seconds/stage.duration);
+ ctx.fillStyle='#000a';ctx.fillRect(x-1,mapTop-2,3,bottom-mapTop+4);
+ ctx.fillStyle='#fff';ctx.fillRect(x,mapTop-2,1,bottom-mapTop+4);
+ ctx.fillStyle='#c1c6d9';ctx.fillText('0 s',edge,h-6);
+ ctx.textAlign='right';ctx.fillText(stamp(stage.duration),w-edge,h-6);ctx.textAlign='left';
+ $('level'+side).textContent=label||(lit+' / '+n+' lit');
+}
 function draw(side){
  const c=$(side),w=c.clientWidth,h=c.clientHeight,d=Math.min(2,devicePixelRatio||1);
  if(!w||!h)return;
@@ -131,6 +175,7 @@ function draw(side){
  }
  const ctx=c.getContext('2d');
  ctx.setTransform(d,0,0,d,0,0);ctx.fillStyle='#07080d';ctx.fillRect(0,0,w,h);
+ if(stage.pixelCount)return stripView(side,ctx,w,h);
  const pos=(x,y,z)=>[w*(.5+(x-.5)*(.89-z*.23)),h*(.19+.7*y-.12*z)];
  ctx.strokeStyle='#252937';ctx.lineWidth=.8;
  for(let i=0;i<=8;i++){
@@ -169,6 +214,12 @@ function render(){
  $('scene').textContent=exact?'Still frame':'Smoothed';
  $('sample').textContent=exact?'Return to smooth view':'Inspect nearest frame';
  $('sample').setAttribute('aria-pressed',String(exact));
+ $('backFrame').hidden=$('nextFrame').hidden=!exact;
+ if(exact){
+  const nearest=sample(frames,seconds);
+  $('backFrame').disabled=nearest===frames[0];
+  $('nextFrame').disabled=nearest===frames[frames.length-1];
+ }
  draw('A');draw('B');
 }
 function stop(){playing=false;cancelAnimationFrame(raf);$('play').textContent='Play'}
@@ -184,9 +235,22 @@ $('play').onclick=()=>{
  exact=false;playing=true;previous=performance.now();$('play').textContent='Pause';
  raf=requestAnimationFrame(tick);
 };
-$('sample').onclick=()=>{stop();exact=!exact;render()};
-$('time').oninput=()=>{stop();seconds=Number($('time').value);render()};
-$('moment').onchange=()=>{stop();seconds=Number($('moment').value);render()};
+$('sample').onclick=()=>{stop();exact=!exact;if(exact)seconds=sample(frames,seconds)[0];render()};
+function step(offset){
+ stop();exact=true;
+ const i=at(frames,sample(frames,seconds)[0]);
+ seconds=frames[Math.max(0,Math.min(frames.length-1,i+offset))][0];
+ render();
+}
+$('backFrame').onclick=()=>step(-1);
+$('nextFrame').onclick=()=>step(1);
+function seek(t){stop();seconds=exact?sample(frames,t)[0]:t;render()}
+$('time').oninput=()=>seek(Number($('time').value));
+$('time').onkeydown=event=>{
+ if(!exact||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
+ event.preventDefault();step(['ArrowLeft','ArrowDown'].includes(event.key)?-1:1);
+};
+$('moment').onchange=()=>seek(Number($('moment').value));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
 window.addEventListener('resize',render);
 function count(){
@@ -201,10 +265,16 @@ for(const item of picks)item.onchange=()=>{answers[index].winner=item.value;coun
 function open(i){
  stop();index=i;seconds=0;exact=false;
  const pair=pairs[index];stage=stages[pair.stage];
+ frames=samples[pair.A];
+ histories=stage.pixelCount?{A:historyImage(frames),B:historyImage(samples[pair.B])}:null;
+ $('stages').classList.toggle('strip',!!stage.pixelCount);
+ for(const side of ['A','B'])$(side).setAttribute('aria-label','Simulated '+(stage.pixelCount?'strip and history ':'stage ')+side);
  series={A:reader(samples[pair.A]),B:reader(samples[pair.B])};
  $('pair').selectedIndex=index;
  $('brief').textContent=stage.brief;
- $('scope').textContent=stage.fixtures.length+' units · Simulated average RGB per fixture. Silent preview without optical or beam modeling.';
+ $('scope').textContent=(stage.pixelCount?
+ '120 pixels in wiring order. The top strip follows the playhead. History runs left to right with pixel 1 at the top and 120 at the bottom.':
+ stage.fixtures.length+' units · Simulated average RGB per fixture.')+' Silent preview without optical or beam modeling.';
  $('moment').replaceChildren(new Option('Start',0));
  for(const [time,label] of stage.moments)$('moment').add(new Option(stamp(time)+' · '+label,time));
  $('time').max=stage.duration;
