@@ -1,5 +1,5 @@
 import { matchesCadRig, type CadRig } from './mvrCad';
-import { cadPaths, cadLinks, type CadLink } from './mvrCadLinks';
+import { cadAncestry, cadLinks, type CadLink, type CadParent } from './mvrCadLinks';
 import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
 import { MvrImportError, readMvrDocument, readScene, stableUuid } from './mvr';
 import { equipmentCatalog, type BodyList } from './equipmentCatalog';
@@ -19,10 +19,14 @@ type Rig = {
   cadMatch?: boolean;
   deliveredPlot?: string;
   currentPlot?: string;
+  hangRevision?: string;
+  deliveredHangs?: Record<string, string | null>;
   /** Original Studio archive with validated public UUID, mode and GDTF bindings. */
   cadBase?: boolean;
   /** World-transform ancestry in fixture row order, including DMX breaks. */
   cadPaths?: string[][];
+  /** Ordered from Layer to nearest parent. A missing UUID is not a verified identity. */
+  cadParents?: CadParent[][];
   /** Row-level evidence only. Never substitutes for cadBase or cadMatch. */
   cadLinks?: CadLink[];
 };
@@ -216,6 +220,7 @@ export async function inspectMvr(bytes: Uint8Array, fallback: Venue, current?: C
         ({ node }, i) =>
           node.getAttribute('uuid')?.toLowerCase() === stableUuid(d.fixtures[i].id).toLowerCase(),
       );
+    const ancestry = cadAncestry(d);
     data.rig = {
       fixtures: d.fixtures,
       venue: d.venue,
@@ -225,16 +230,17 @@ export async function inspectMvr(bytes: Uint8Array, fallback: Venue, current?: C
       cadMatch: current && matchesCadRig(bytes, d, current),
       deliveredPlot: d.deliveredPlot,
       currentPlot: d.currentPlot,
+      hangRevision: d.hangRevision,
+      deliveredHangs: d.deliveredHangs,
+      cadParents: ancestry.parents,
+      cadPaths: ancestry.paths,
       cadBase: current && exportedIds && matchesCadRig(bytes, d, current, true),
     };
-    if (current?.fixtures.length) {
-      data.rig.cadPaths = cadPaths(d);
-      if (!data.rig.cadMatch && !data.rig.cadBase) {
-        try {
-          data.rig.cadLinks = cadLinks(bytes, d, current, data.rig.cadPaths);
-        } catch (e) {
-          data.rig.warnings.push('Fixture pairing unavailable · ' + message(e));
-        }
+    if (current?.fixtures.length && !data.rig.cadMatch && !data.rig.cadBase) {
+      try {
+        data.rig.cadLinks = cadLinks(bytes, d, current, ancestry.paths, ancestry.duplicates);
+      } catch (e) {
+        data.rig.warnings.push('Fixture pairing unavailable · ' + message(e));
       }
     }
     data.origin = d.venue;

@@ -1,5 +1,6 @@
+import type { Element } from '@xmldom/xmldom';
 import { cadAlternatives, cadCandidate } from './cadReplacements';
-import type { Fixture } from './model';
+import { validFocusId, type Fixture } from './model';
 import { children, stableUuid, type readMvrDocument } from './mvr';
 import type { CadRig } from './mvrCad';
 import { mvrProfileSets } from './mvrProfiles';
@@ -22,19 +23,53 @@ export type CadLink = {
   reason?: string;
 };
 
-/** The strict reader already composed the transforms along this exact path.
- * Display the actual ancestors, never a guessed parent from a truss label. */
+/** An unverified parent stays in the chain without an identity. Its label
+ * cannot identify a support, even if it matches exactly one local truss. */
+export type CadParent = { kind: string; name: string; uuid?: string };
+
+function duplicateIds(doc: Document) {
+  const ids = new Set<string>();
+  const duplicates = new Set<string>();
+  const objects = doc.root.getElementsByTagNameNS('*', '*');
+  for (let i = 0; i < objects.length; i++) {
+    const id = objects.item(i)!.getAttribute('uuid')?.trim().toLowerCase();
+    if (!id) continue;
+    if (ids.has(id)) duplicates.add(id);
+    ids.add(id);
+  }
+  return duplicates;
+}
+
+/** Follow the exact ChildList chain used by the strict transform reader,
+ * including identity transforms. Reuse each path across siblings and breaks. */
+export function cadAncestry(doc: Document) {
+  type Trail = { path: string[]; parents: CadParent[] };
+  const duplicates = duplicateIds(doc);
+  const cache = new Map<Element, Trail>();
+  function trace(list: Element | null): Trail {
+    if (list?.localName !== 'ChildList') return { path: [], parents: [] };
+    const found = cache.get(list);
+    if (found) return found;
+    const parent = list.parentElement!;
+    const outer = trace(parent.parentElement);
+    const name = parent.getAttribute('name')?.trim().slice(0, 128) ?? '';
+    const raw = parent.getAttribute('uuid') ?? '';
+    const uuid = raw.toLowerCase();
+    const entry: CadParent = { kind: parent.localName ?? parent.tagName, name };
+    if (validFocusId(uuid) && !duplicates.has(uuid)) entry.uuid = uuid;
+    const trail = {
+      path: [...outer.path, (name || raw || parent.tagName).slice(0, 128)],
+      parents: [...outer.parents, entry],
+    };
+    cache.set(list, trail);
+    return trail;
+  }
+  const rows = doc.objects.map(({ node }) => trace(node.parentElement));
+  return { paths: rows.map((r) => r.path), parents: rows.map((r) => r.parents), duplicates };
+}
+
 export function cadPaths(doc: Document) {
-  return doc.objects.map(({ node }) => {
-    const path: string[] = [];
-    for (let list = node.parentElement; list?.localName === 'ChildList';) {
-      const parent = list.parentElement!;
-      const label = parent.getAttribute('name')?.trim() || parent.getAttribute('uuid') || parent.tagName;
-      path.push(label.slice(0, 128));
-      list = parent.parentElement;
-    }
-    return path.reverse();
-  });
+  return cadAncestry(doc).paths;
 }
 
 type Candidates = Pick<CadLink, 'compatible' | 'alternatives'>;
@@ -78,20 +113,15 @@ function profileIndex(fixtures: Fixture[], modes: Set<string>) {
 /** This path follows a successful strict read but a failed complete-rig
  * match. Verify each file independently. An uncertain row cannot borrow
  * evidence from an adjacent fixture, a matching name or its DMX address. */
-export function cadLinks(bytes: Uint8Array, doc: Document, rig: CadRig, paths: string[][]): CadLink[] {
+export function cadLinks(
+  bytes: Uint8Array,
+  doc: Document,
+  rig: CadRig,
+  paths: string[][],
+  duplicates = duplicateIds(doc),
+): CadLink[] {
   const local = new Set(rig.fixtures.map((f) => stableUuid(f.id).toLowerCase()));
   if (local.size !== rig.fixtures.length) throw Error('Duplicate public fixture UUID in Studio.');
-  const ids = new Set<string>();
-  const duplicates = new Set<string>();
-  // Strict parsing already rejects repeated Fixture IDs. Also reject a
-  // fixture ID reused by another object, e.g. its new truss or layer.
-  const objects = doc.root.getElementsByTagNameNS('*', '*');
-  for (let i = 0; i < objects.length; i++) {
-    const id = objects.item(i)!.getAttribute('uuid')?.toLowerCase();
-    if (!id) continue;
-    if (ids.has(id)) duplicates.add(id);
-    ids.add(id);
-  }
   const rows = doc.objects.map(({ node, breakCount, address }, i): CadLink => {
     const uuid = node.getAttribute('uuid')?.toLowerCase() ?? '';
     const file = children(node, 'GDTFSpec')[0];
