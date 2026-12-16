@@ -1,4 +1,5 @@
-import { functionReview, showInterval } from './fixtureFunctions';
+import { functionReview, sampleBytes, showInterval } from './fixtureFunctions';
+import { declarations } from './fixtureDeclarations';
 import { activeFit, estimatedFit, prismOptics } from './prismPreview';
 import { bladeSettings } from './bladeEditor';
 import { photometrySettings } from './photometryEditor';
@@ -46,19 +47,30 @@ export function fixtureList(s: Show, indices: number[], fixture: number) {
       .join('') || '<p>No matching fixtures.</p>'
   );
 }
-export function instructions(s: Show, i: number, query: string) {
+export function instructions(s: Show, i: number, query: string, sample = '') {
   const f = s.fixtures[i],
     p = f.personality,
-    data = p?.fidelity;
+    data = declarations(f);
   const rows = data?.channels ?? [];
   const review = data && functionReview(data);
   const q = query.toLowerCase().trim();
+  const bytes = sample.trim() && p ? sampleBytes(sample, p.channels.length) : undefined;
+  if (sample.trim() && !bytes)
+    return `<p>Use each slot once, from 1 to ${p?.channels.length}. Values run from 0 to 255. Try 1=128, 2=0.</p>`;
   const html = rows.map((ch) => {
     const roles = ch.offsets.map(o=>p!.channels[o - 1]).filter(Boolean);
     const names = roles.map(c=>c.role + (c.cell ? ' cell ' + c.cell : '')).join(' / ') || 'No mapping';
     const width = ch.offsets.length;
-    const functions = ch.functions.map(fn=>{
-      const sets = fn.sets.map(set => {
+    if (bytes && !ch.offsets.some(slot => bytes[slot - 1] !== undefined)) return '';
+    const word = bytes && ch.offsets.reduce((n, slot) => n * 256 + bytes[slot - 1], 0);
+    const missing = new Set<number>();
+    let unresolved = false;
+    const functions = ch.functions.flatMap(fn=>{
+      if (bytes && !review!.functions.has(fn)) unresolved = true;
+      if (bytes && !review!.active(fn, bytes, missing)) return [];
+      const sets = fn.sets.flatMap(set => {
+        const interval = review!.sets.get(set);
+        if (bytes && (!interval || word! < interval.from || word! > interval.to)) return [];
         const range = set.sub ? 'Subchannel' : showInterval(set,review!.sets.get(set),width);
         const detent = review!.detent(fn,set);
         return [range,set.name,detent,set.subPhysicalUnit].filter(Boolean).join(' · ');
@@ -74,6 +86,7 @@ export function instructions(s: Show, i: number, query: string) {
         fn.realFade !== undefined ? 'Full travel ' + fn.realFade + ' s' : '',
         fn.realAcceleration !== undefined ? 'Acceleration ' + fn.realAcceleration + ' s' : '',
         fn.modeMaster ? 'Conditional on ' + fn.modeMaster + ' ' + (fn.modeFrom || '0/1') + ' – ' + (fn.modeTo || '0/1') : '',
+        review!.conditions.get(fn),
         fn.dmxProfile ? 'Curve ' + fn.dmxProfile : '',
       ].filter(Boolean).join(' · ');
       const range = showInterval(fn,review!.functions.get(fn),width);
@@ -81,12 +94,16 @@ export function instructions(s: Show, i: number, query: string) {
     });
     if (q && !JSON.stringify([ch,names,functions]).toLowerCase().includes(q)) return '';
     const title = [ch.instance, ch.geometry].filter(Boolean).join(' / ');
-    return `<details><summary>${esc(ch.offsets.join('/') || 'Virtual')} · ${esc(ch.attribute)} <small>${esc(title)} · ${esc(names)}</small></summary>
+    const diagnosis = !bytes || functions.length ? '' : missing.size ? 'Missing slots ' + [...missing].join(', ')
+      : unresolved || !ch.functions.length ? 'Unresolved declaration' : 'No active function';
+    return `<details${bytes ? ' open' : ''}><summary>${esc(ch.offsets.join('/') || 'Virtual')} · ${esc(ch.attribute)}${Number.isFinite(word) ? ' · DMX ' + word : ''} <small>${esc(title)} · ${esc(names)}</small></summary>
+    ${diagnosis ? '<small>'+esc(diagnosis)+'</small>' : ''}
     ${functions.map(fn=>`<div class="eq-function"><strong>${esc(fn.title)}</strong> · ${esc(fn.range)}
       ${fn.metadata ? '<small>'+esc(fn.metadata)+'</small>' : ''}
       ${fn.sets.map(label=>'<small>'+esc(label)+'</small>').join('')}</div>`).join('')}</details>`;
   });
-  if (data) return html.join('') || '<p>No matching declarations.</p>';
+  const detail = html.join('') || '<p>No matching declarations.</p>';
+  if (p?.fidelity || bytes) return detail;
   const simple =
     f.profile === 'head'
       ? ['Pan', 'Pan fine', 'Tilt', 'Tilt fine', 'Dimmer', 'Red', 'Green', 'Blue']
@@ -106,7 +123,8 @@ export function instructions(s: Show, i: number, query: string) {
           (c.value === undefined ? '' : ' · ' + c.value),
       )
     : simple;
-  return `<div class="eq-slots">${channels.map((row, index) => (!q || row.toLowerCase().includes(q) ? `<span><b>${pad(index + 1)}</b> ${esc(row)}</span>` : '')).join('') || 'No matches'}</div>`;
+  const planning = data ? `<details${q ? ' open' : ''}><summary>GDTF planning functions</summary>${detail}</details>` : '';
+  return planning + `<div class="eq-slots">${channels.map((row, index) => (!q || row.toLowerCase().includes(q) ? `<span><b>${pad(index + 1)}</b> ${esc(row)}</span>` : '')).join('') || 'No matches'}</div>`;
 }
 function prismSettings(f: Fixture) {
   const optics = prismOptics(f);
@@ -153,7 +171,10 @@ export function unitDetail(s: Show, i: number, patch: Patch) {
      : ''
  }
  <div class="eq-line"><h4>${data ? 'Channel functions' : 'Channel map'}</h4><input type="search" id="eq-filter" placeholder="Attribute, slot or cell" aria-label="Find an attribute, slot or cell"></div>
- <small>${data ? 'Declarations include unmapped functions. Only the reviewed slot roles can reach output.' : p ? 'Fixed and off slots cannot be animated.' : 'Generic assignment' + (f.ledCount > 1 ? ' repeated per cell' : '') + '. No manufacturer declaration.'}</small><div id="eq-channels"></div>`;
+ <small>${data ? 'Declarations include unmapped functions. Only the reviewed slot roles can reach output.' : p ? 'Fixed and off slots cannot be animated.' : 'Generic assignment' + (f.ledCount > 1 ? ' repeated per cell' : '') + '. No manufacturer declaration.'}</small>
+ ${declarations(f) ? `<div class="eq-line"><label>Test fixture slots · offline<input id="eq-sample" type="text" autocomplete="off" spellcheck="false" placeholder="1=128, 2=0"></label></div>
+ <small>Enter slot=value pairs to inspect ${data ? 'declared' : 'Studio planning'} functions. Unspecified bytes remain unknown. No output.</small>` : ''}
+ <div id="eq-channels"></div>`;
 }
 export function lensView(f: Fixture) {
   const spec = equipment(f),

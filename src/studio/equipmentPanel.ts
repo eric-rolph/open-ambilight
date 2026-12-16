@@ -195,10 +195,11 @@ export function openEquipment(
     el('detail').scrollTop = 0;
     if (chosen === -1) return;
     const rows = () => {
-      el('channels').innerHTML = instructions(base, chosen, val('filter'));
+      el('channels').innerHTML = instructions(base, chosen, val('filter'), input('sample')?.value);
     };
     rows();
     input('filter').oninput = rows;
+    if (input('sample')) input('sample').oninput = rows;
     mountPhotometry(el('detail'), fixtures, chosen, review);
     mountBladeEditor(el('detail'), base, fixtures[chosen], index, (fit, invalid) => {
       if (!invalid) {

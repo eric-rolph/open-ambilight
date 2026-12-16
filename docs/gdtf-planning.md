@@ -43,6 +43,12 @@ The housing is a schematic profile or a shorter wash symbol for a mode with a de
 
 Single-axis bars, strip segments and simple units retain the single static GLB and three plan symbols. Long strips display a limited number of marks. Use the DMX map for cell counts. The dimensions describe graphics only. Obtain measured models and approved drawings for physical clearances, mounting or load planning.
 
+## Inspect a channel without sending data
+
+Open **Equipment**, select a fixture and find **Test fixture slots · offline**. Enter fixture-relative slot numbers, starting at 1. For a VL3600 Profile IP in 54-channel mode, try `20=40 21=128 22=0`. The two-byte position is 32768 and the selector requests indexing. Change 20 to 41 for the stop interval, then 22 to 13 for forward rotation. Removing a byte leaves that input unknown. Clear the field to return to the complete map.
+
+Imported profiles use their own declarations. Reviewed catalog fixtures expose **GDTF planning functions** from the same writer used for exchange. These include unmapped functions and descriptive intervals. The inspector does not alter the patch, authorize output or establish physical behavior. A selector can reference a channel or a named function on that channel, including nested qualified selections. Ambiguous selectors, cycles, conflicting intervals, mixed masters, missing declarations and unsupported virtual channels stay unresolved. The direct-mixing import path separately accepts RGB or RGBW behind one explicitly parked, open virtual wheel with exhaustive complementary functions. An unrelated selector cannot unlock a channel.
+
 ## Regression checks
 
 Run `npm test -- src/studio/__tests__/portablePlot.test.ts src/studio/__tests__/mvrTouring.test.ts` and `python scripts/check_portable_mvr.py` with the dependencies listed in that script. Independent readers verify fixture UUIDs, patch addresses, footprints and origins. A scene writer moves one fixture 250 mm and removes Studio metadata before the return import. The comparison expects 400 fixtures, one move, the same scenic count and no other patch changes. These tests do not establish rendering or playback parity across console brands.

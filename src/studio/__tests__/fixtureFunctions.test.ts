@@ -4,6 +4,7 @@ import { importGdtf } from '../fixtureImport';
 import { strToU8, zipSync } from 'fflate';
 import { applyPersonality } from '../personalities';
 import { createShow, fixture } from '../presets';
+import { touringModes } from '../touring';
 
 const bytes = zipSync({
   'description.xml': strToU8(`<GDTF><FixtureType Name="Wash">
@@ -52,6 +53,35 @@ describe('Manufacturer channel inspection', () => {
     expect(showInterval(b, undefined, 2)).toContain('review range');
     expect(showInterval(b, undefined, 0)).toContain('Virtual');
   });
+  it('resolves selectors in the master width, including qualified references and nested gates', () => {
+    const data = importGdtf(bytes)[0].fidelity!;
+    const master = data.channels[1];
+    master.geometry = 'Head';
+    const select = (modeMaster: string, modeFrom: string, modeTo: string) => ({
+      name: 'Index', attribute: 'Index', dmxFrom: '0/1', modeMaster, modeFrom, modeTo, sets: [],
+    });
+    const index = select('Head_Gobo1.Gobo1.Patterns', '0/1', '127/1');
+    const spin = { ...select('Head_Gobo1', '128/1s', '255/1'), name: 'Rotate' };
+    const follower = { ...master, attribute: 'Position', offsets: [3], functions: [index, spin] };
+    const dependent = select('Head_Position.Position.Rotate', '64/1', '191/1');
+    data.channels.unshift({ ...follower, attribute: 'Fine', offsets: [4], functions: [dependent] }, follower);
+    const review = functionReview(data);
+    expect(review.functions.get(spin)).toEqual({ from: 0, to: 255 });
+    expect(review.conditions.get(index)).toContain('5,2 · DMX 0–32639 · 16-bit');
+    expect(review.conditions.get(dependent)).toContain('3 · DMX 64–191 · 8-bit');
+    expect(review.active(dependent, [0, 0, 64, 0, 128])).toBe(true);
+    expect(review.active(dependent, [0, 0, 64, 0, 127])).toBe(false);
+    expect(review.active(dependent, [0, 0, 64, 0])).toBeUndefined();
+    // Overlapping gates, a reference outside its named function or a cycle must not resolve.
+    index.modeTo = '128/1s';
+    expect(functionReview(data).functions.has(dependent)).toBe(false);
+    index.modeTo = '127/1';
+    spin.modeFrom = '126/1';
+    expect(functionReview(data).functions.has(index)).toBe(false);
+    spin.modeFrom = '128/1s';
+    index.modeMaster = spin.modeMaster = 'Head_Fine';
+    expect(functionReview(data).functions.has(spin)).toBe(false);
+  });
   it('supports searching wheel detents and renders escaped function labels in Equipment', async () => {
     vi.stubGlobal('document', { getElementById: () => null });
     try {
@@ -66,6 +96,23 @@ describe('Manufacturer channel inspection', () => {
       expect(html).toContain('&lt;Effect&gt;');
       expect(html).not.toContain('<Effect>');
       expect(instructions(s, 0, 'no match')).toContain('No matching');
+      expect(instructions(s, 0, '', '5=64, 2=64')).toContain('Spin');
+      expect(instructions(s, 0, '', '5=64, 2=63')).not.toContain('Spin');
+      const mode = touringModes().find((p) => p.catalog === 'vl3600-54')!;
+      s.fixtures = [applyPersonality(fixture('spot', 'truss'), mode)];
+      const initial = JSON.stringify(s);
+      const read = (slots: string) => instructions(s, 0, 'Gobo2Pos', slots);
+      expect(read('')).toContain('Master 20 · DMX 41–120');
+      expect(read('20=40 21=128 22=0')).toContain('<strong>Index</strong>');
+      expect(read('20=41 21=128 22=0')).toContain('<strong>Stop</strong>');
+      expect(read('20=41 21=128 22=0')).not.toContain('<strong>Index</strong>');
+      expect(read('20=41 21=128 22=13')).toContain('<strong>Forward</strong>');
+      expect(read('20=41 21=128')).toContain('Missing');
+      expect(read('20=121 21=128 22=13')).toContain('No active');
+      for (const invalid of ['1=256', '0=1', '55=3', '1=0 1=0', '20=3junk', '10=1.5', '1=-1']) {
+        expect(read(invalid)).toContain('Use each slot once');
+      }
+      expect(JSON.stringify(s)).toBe(initial);
     } finally {
       vi.unstubAllGlobals();
     }

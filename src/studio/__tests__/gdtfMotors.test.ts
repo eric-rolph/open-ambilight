@@ -110,6 +110,19 @@ describe('GDTF motor travel and zero-selected additive mixing', () => {
     expect(p.channels[8].role).toBe('red');
     expect(() => importGdtf(archive(child.replace('Geometry="Lens"', 'Geometry="Head"')))).toThrow();
   });
+  it('retains a parked virtual wheel for RGB with fully qualified mode masters', () => {
+    const rgb = data.replace(/<DMXChannel Geometry="Head" Offset="15,16">[\s\S]*?<\/DMXChannel>/, '')
+      .replaceAll('ModeMaster="Head_Color1"', 'ModeMaster="Head_Color1.Color1.Virtual"');
+    const [p] = importGdtf(archive(rgb));
+    validatePersonality(p);
+    expect(p.channels.slice(7).map(c => c.role)).toEqual([
+      'off', 'red', 'redFine', 'green', 'greenFine', 'blue', 'blueFine',
+    ]);
+    expect(() => importGdtf(archive(rgb.replace('ModeMaster="Head_Color1.Color1.Virtual"',
+      'ModeMaster="Head_Color1.Color1.Wrong"')))).toThrow();
+    p.channels[7].role = 'wheel';
+    expect(() => validatePersonality(p)).toThrow(/wheel/);
+  });
   it('validates 8-bit and mixed-resolution color-wheel functions before exposing RGBW', () => {
     const coarse = data.replace('6,7','6').replace('Dimmer" DMXFrom="0/2"', 'Dimmer" DMXFrom="0/1"')
       .replace('9,10','9').replace('13,14','13')

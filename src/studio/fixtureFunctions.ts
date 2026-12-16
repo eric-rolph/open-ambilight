@@ -33,9 +33,11 @@ function spans<T extends Start>(rows: T[], width: number, bounds: Interval) {
   return result;
 }
 
-/** Read-only inspector. User-authored DMX values are never synthesized from
- * these declarations. Conditional or conflicting functions keep their source
- * notation instead of implying a unique active function. */
+type Gate = Interval & { offsets: number[]; requires?: DeclaredFunction };
+
+/** Read-only inspector. A channel reference tests the raw master bytes. A
+ * qualified reference additionally requires that exact function to be active.
+ * Neither case authorizes transmitting the channel. */
 export function functionReview(data: FixtureFidelity) {
   const wheels = new Map<string, FixtureFidelity['wheels'][number] | undefined>();
   for (const wheel of data.wheels) wheels.set(wheel.name, wheels.has(wheel.name) ? undefined : wheel);
@@ -47,14 +49,68 @@ export function functionReview(data: FixtureFidelity) {
     channels.get(key)!.push(ch);
   }
   const functions = new Map<DeclaredFunction, Interval>(),
-    sets = new Map<DeclaredSet, Interval>();
+    sets = new Map<DeclaredSet, Interval>(),
+    gates = new Map<DeclaredFunction, Gate>(),
+    conditions = new Map<DeclaredFunction, string>();
+  const names = new Map<string, DeclaredChannel[] | undefined>();
+  const key = (ch: DeclaredChannel) => ch.geometry + '_' + ch.attribute;
   for (const rows of channels.values()) {
+    const ch = rows[0];
+    if (!ch.geometry || !ch.attribute) continue;
+    const id = JSON.stringify([ch.instance, key(ch)]);
+    names.set(id, names.has(id) ? undefined : rows);
+  }
+  const reviewed = new Set<DeclaredChannel[]>();
+  function resolve(rows: DeclaredChannel[]): boolean {
+    if (reviewed.has(rows)) return rows.some((ch) => ch.functions.some((fn) => functions.has(fn)));
+    reviewed.add(rows);
     const width = rows[0].offsets.length;
     const candidates = rows.flatMap((ch) => ch.functions);
-    if (candidates.some((fn) => fn.modeMaster || fn.modeFrom || fn.modeTo)) continue;
-    const resolved = spans(candidates, width, { from: 0, to: 256 ** width - 1 });
-    for (const [fn, range] of resolved) {
+    const bands = new Map<string, { gate?: Gate; items: DeclaredFunction[] }>();
+    let controller: DeclaredChannel[] | undefined;
+    if (!candidates.some((fn) => fn.modeMaster || fn.modeFrom || fn.modeTo)) {
+      bands.set('', { items: candidates });
+    } else for (const fn of candidates) {
+      const parts = fn.modeMaster?.split('.');
+      if (!parts || ![1, 3].includes(parts.length) || parts.some((s) => !s)) return false;
+      const id = JSON.stringify([rows[0].instance, parts[0]]);
+      const master = names.get(names.has(id) ? id : JSON.stringify(['', parts[0]]));
+      if (!master || (controller && master !== controller) || !resolve(master)) return false;
+      controller = master;
+      const offsets = master[0].offsets;
+      const from = dmxValue(fn.modeFrom || '0/1', offsets.length);
+      const to = dmxValue(fn.modeTo || '0/1', offsets.length);
+      if (from == null || to == null || from > to) return false;
+      let requires: DeclaredFunction | undefined;
+      if (parts.length === 3) {
+        const matches = master.filter((ch) => ch.attribute === parts[1])
+          .flatMap((ch) => ch.functions.filter((f) => f.name === parts[2]));
+        if (matches.length !== 1) return false;
+        requires = matches[0];
+        const bounds = functions.get(requires);
+        if (!bounds || from < bounds.from || to > bounds.to) return false;
+      }
+      const band = from + '-' + to;
+      if (!bands.has(band)) bands.set(band, { gate: { offsets, from, to, requires }, items: [] });
+      const group = bands.get(band)!;
+      if (group.gate!.requires !== requires) return false;
+      group.items.push(fn);
+    }
+    // Each disjoint master band has an independent follower DMX scale.
+    const sorted = [...bands.values()].sort((a, b) => a.gate!.from - b.gate!.from);
+    const resolved = new Map<DeclaredFunction, { range: Interval; gate?: Gate }>();
+    for (const [i, { gate, items }] of sorted.entries()) {
+      if (i && sorted[i - 1].gate!.to >= gate!.from) return false;
+      const ranges = spans(items, width, { from: 0, to: 256 ** width - 1 });
+      if (ranges.size !== items.length) return false;
+      for (const [fn, range] of ranges) resolved.set(fn, { range, gate });
+    }
+    for (const [fn, { range, gate }] of resolved) {
       functions.set(fn, range);
+      if (gate) {
+        gates.set(fn, gate);
+        conditions.set(fn, 'Master ' + gate.offsets.join(',') + ' · ' + showInterval(fn, gate, gate.offsets.length));
+      }
       for (const [set, bounds] of spans(
         fn.sets.filter((s) => !s.sub),
         width,
@@ -62,6 +118,33 @@ export function functionReview(data: FixtureFidelity) {
       ))
         sets.set(set, bounds);
     }
+    return resolved.size > 0;
+  }
+  for (const rows of channels.values()) resolve(rows);
+  /** The byte array starts at the fixture's first address. Unknown is distinct from inactive. */
+  const owner = new Map<DeclaredFunction, number[]>();
+  for (const ch of data.channels) for (const fn of ch.functions) owner.set(fn, ch.offsets);
+  function active(fn: DeclaredFunction, bytes: ArrayLike<number>, missing?: Set<number>): boolean | undefined {
+    function inside(offsets: number[], range: Interval) {
+      let value = 0;
+      let incomplete = false;
+      for (const offset of offsets) {
+        const v = bytes[offset - 1];
+        if (!Number.isInteger(v) || v < 0 || v > 255) {
+          missing?.add(offset);
+          incomplete = true;
+        } else value = value * 256 + v;
+      }
+      if (incomplete) return;
+      return range.from <= value && value <= range.to;
+    }
+    const range = functions.get(fn);
+    if (!range) return;
+    const selected = inside(owner.get(fn)!, range);
+    const gate = gates.get(fn);
+    if (!selected || !gate) return selected;
+    const enabled = inside(gate.offsets, gate);
+    return enabled && gate.requires ? active(gate.requires, bytes, missing) : enabled;
   }
   function detent(fn: DeclaredFunction, set: DeclaredSet) {
     if (!fn.wheel || set.sub || !set.wheelSlotIndex) return '';
@@ -72,7 +155,19 @@ export function functionReview(data: FixtureFidelity) {
       ? ['Slot ' + index, slot.name, slot.filter].filter(Boolean).join(' · ')
       : 'Unresolved slot ' + index;
   }
-  return { functions, sets, detent };
+  return { functions, sets, detent, conditions, active };
+}
+
+export function sampleBytes(input: string, footprint: number) {
+  const bytes: number[] = [];
+  for (const part of input.trim().split(/\s*,\s*|\s+/)) {
+    const pair = /^(\d{1,3})=(\d{1,3})$/.exec(part);
+    if (!pair) return;
+    const slot = Number(pair[1]), value = Number(pair[2]);
+    if (slot < 1 || slot > footprint || value > 255 || bytes[slot - 1] !== undefined) return;
+    bytes[slot - 1] = value;
+  }
+  return bytes;
 }
 
 export function showInterval(row: Start, range: Interval | undefined, width: number) {

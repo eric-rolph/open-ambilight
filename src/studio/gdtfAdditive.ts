@@ -18,7 +18,7 @@ function width(ch: Element) {
 }
 
 /** Resolve only a virtual color wheel parked at its explicitly open zero slot.
- * All four 8- or 16-bit additive channels must have an exhaustive, disjoint pair
+ * All RGB or RGBW 8- or 16-bit additive channels must have an exhaustive, disjoint pair
  * of functions. Never infer the default from the name of a fixture or mode. */
 export function additiveAtZero(fixture: Element, mode: Element, channels: Element[]) {
   if (children(mode, 'Relations').some((r) => r.children.length)) return;
@@ -32,11 +32,13 @@ export function additiveAtZero(fixture: Element, mode: Element, channels: Elemen
       candidates.set(key, ch);
     }
   }
-  if (candidates.size !== 6) return;
+  const colors = ['Red', 'Green', 'Blue'];
+  if (candidates.has('ColorAdd_W')) colors.push('White');
+  if (candidates.size !== colors.length + 2) return;
   // The wheel may be on a head while the emitters share its child beam.
   // Each active and inactive function below must name this exact wheel.
   const emitterGeometry = attr(candidates.get('ColorAdd_R')!, 'Geometry');
-  if (['G','B','W'].some(color => attr(candidates.get('ColorAdd_' + color)!, 'Geometry') !== emitterGeometry)) return;
+  if (colors.some(color => attr(candidates.get('ColorAdd_' + color[0])!, 'Geometry') !== emitterGeometry)) return;
   const dimmer = candidates.get('Dimmer')!;
   const intensity = only(only(dimmer, 'LogicalChannel')!, 'ChannelFunction');
   if (!intensity || attr(intensity, 'Attribute') !== 'Dimmer' || !simple(intensity) || !unit(intensity) ||
@@ -45,7 +47,7 @@ export function additiveAtZero(fixture: Element, mode: Element, channels: Elemen
   const wheel = candidates.get('Color1')!;
   const key = attr(wheel, 'Geometry') + '_Color1';
   const fn = only(only(wheel, 'LogicalChannel')!, 'ChannelFunction');
-  if (!fn || key.includes('.') || !/^\d+$/.test(attr(wheel, 'Offset')) ||
+  if (!fn || key.includes('.') || !attr(fn, 'Name') || attr(fn, 'Name').includes('.') || !/^\d+$/.test(attr(wheel, 'Offset')) ||
       attr(wheel, 'InitialFunction') !== key + '.Color1.' + attr(fn, 'Name') ||
       attr(fn, 'Attribute') !== 'Color1' || attr(fn, 'Default') !== '0/1' ||
       attr(fn, 'DMXFrom') !== '0/1' || ['ModeMaster', 'ModeFrom', 'ModeTo'].some(k => attr(fn, k)) ||
@@ -63,12 +65,13 @@ export function additiveAtZero(fixture: Element, mode: Element, channels: Elemen
   if (wheels.length !== 1 || !/^open$/i.test(children(wheels[0], 'Slot')[0]?.getAttribute('Name') ?? '')) return;
 
   const emitters = new Set<Element>();
-  for (const color of ['Red', 'Green', 'Blue', 'White']) {
+  const references = [key, attr(wheel, 'InitialFunction')];
+  for (const color of colors) {
     const attribute = 'ColorAdd_' + color[0];
     const ch = candidates.get(attribute)!;
     const pair = children(only(ch, 'LogicalChannel')!, 'ChannelFunction');
     if (pair.length !== 2 || !width(ch) ||
-        pair.some((f) => attr(f, 'ModeMaster') !== key || attr(f, 'DMXFrom') !== '0/' + width(ch) ||
+        pair.some((f) => !references.includes(attr(f, 'ModeMaster')) || attr(f, 'DMXFrom') !== '0/' + width(ch) ||
           !unit(f) || !simple(f) || attr(f, 'Wheel'))) return;
     const [on, off] = pair;
     if (attr(on, 'Attribute') !== attribute || attr(on, 'Emitter') !== color ||
@@ -87,14 +90,18 @@ export function additiveAtZero(fixture: Element, mode: Element, channels: Elemen
 export function directMixWheel(mode: Personality) {
   const declared = mode.fidelity?.channels;
   if (!declared) return;
-  const master = declared.find((ch) =>
+  const emitters = declared.filter((ch) =>
     /^ColorAdd_[RGBW]$/.test(ch.attribute) && ch.functions.length === 2 &&
-    ch.functions[0].modeMaster?.endsWith('_Color1') && ch.functions[1].attribute === 'NoFeature' &&
+    ch.functions[0].modeMaster && ch.functions[1].attribute === 'NoFeature' &&
     mode.channels[ch.offsets[0] - 1]?.role !== 'off',
-  )?.functions[0].modeMaster;
-  if (!master) return;
-  const wheel = declared.find((ch) => ch.attribute === 'Color1' && ch.geometry + '_Color1' === master);
-  if (!wheel || wheel.offsets.length !== 1 || mode.channels[wheel.offsets[0] - 1]?.role !== 'off')
+  );
+  if (!emitters.length) return;
+  const master = emitters[0].functions[0].modeMaster!.split('.')[0];
+  const wheels = declared.filter((ch) => ch.attribute === 'Color1' && ch.geometry + '_Color1' === master);
+  const wheel = wheels[0];
+  if (wheels.length !== 1 || wheel.offsets.length !== 1 || mode.channels[wheel.offsets[0] - 1]?.role !== 'off' ||
+      emitters.some((ch) => ch.functions.some((fn) => !fn.modeMaster ||
+        (fn.modeMaster !== master && fn.modeMaster !== wheel.initialFunction))))
     throw Error('Direct RGBW mixing requires the virtual color wheel to stay Off at zero.');
   return wheel.offsets[0] - 1;
 }
