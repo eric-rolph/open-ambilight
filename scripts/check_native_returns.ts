@@ -1,6 +1,7 @@
 /**
  * Run with jiti scripts/check_native_returns.ts <private working directory>
- * [REAPER run directory] [--media] [--populated] [--edits]. The private working directory must contain outputs/
+ * [REAPER run directory] [--media] [--populated] [--edits] [--concert] [--report-dir=<existing directory>].
+ * The private working directory must contain outputs/
  * and work/checked-etc/. This verifier reads existing native exports locally.
  * It never launches a console, runs embedded commands or writes modified shows.
  */
@@ -22,13 +23,15 @@ import { writeMaxConstant, writeMaxLayout, maxInventory } from '../src/studio/ma
 import { writeWireConstant, writeWireLayout } from '../src/studio/wireProject';
 
 const args = process.argv.slice(2);
-const [workspace, run] = args.filter((arg) => !['--media', '--populated', '--edits'].includes(arg));
+const reportArg = args.find((arg) => arg.startsWith('--report-dir='));
+const [workspace, run] = args.filter((arg) => arg !== reportArg && !['--media', '--populated', '--edits', '--concert'].includes(arg));
 if (!workspace) throw Error('Pass the private working directory containing outputs/ and work/checked-etc/.');
 const outputs = join(resolve(workspace), 'outputs');
 const root = realpathSync(join(outputs, 'native-roundtrip'));
-const report = join(root, 'returns.json');
+const destination = reportArg ? realpathSync(reportArg.slice('--report-dir='.length)) : root;
+const report = join(destination, 'returns.json');
 const project = realpathSync(new URL('..', import.meta.url));
-const location = relative(project, root);
+const location = relative(project, destination);
 if (!isAbsolute(location) && location !== '..' && !location.startsWith('..' + sep))
   throw Error('Keep evidence outside the repository.');
 const existing = lstatSync(report, { throwIfNoEntry: false });
@@ -129,6 +132,12 @@ if (args.includes('--populated')) {
     );
     const rig = productionNightfall(false, 'redrocks');
     assert(revision.equals(saveMaObjects(rig, source)), 'Studio revision differs from B');
+    const migration = Buffer.from(revision.toString('utf8').replace('DataVersion="2.5.1.1"', 'DataVersion="2.5.2.0"'));
+    const versionChange = checkReturn(rig, 'xml', revision, migration);
+    assert.equal(versionChange.issues.length, 1);
+    assert.match(versionChange.issues[0], /export version/);
+    const incompatible = Buffer.from(revision.toString('utf8').replace('DataVersion="2.5.1.1"', 'DataVersion="3.0.0.0"'));
+    assert.throws(() => checkReturn(rig, 'xml', revision, incompatible), /1.x or 2.x/);
     assert(imported.equals(reopened), 'Imported sequence changed on reload');
     assert(
       first.equals(saveMaObjects({ ...rig, cues: rig.cues.slice(0, 1) }, source)),
@@ -231,6 +240,7 @@ if (args.includes('--populated')) {
     };
     return {
       method: 'Existing exports of a six-cue sequence without dependencies. Backups fingerprinted only.',
+      syntheticProbes: { exportVersionChangeDetected: true, unsupportedVersionRejected: true },
       hashes: Object.fromEntries(Object.entries(files).map(([key, bytes]) => [key, sha(bytes)])),
       revision: compare('xml', source, revision, 6, 6),
       spareSlotImport: {
@@ -403,6 +413,13 @@ audit('Vectorworks', () => {
   const moved = plot('Practice V4 - 400 mounts plus 25 mm');
   const original = compare('mvr', source, returned, 400);
   const revision = compare('mvr', returned, moved, 400, 400, ' · Position');
+  const reduced = unzipSync(returned);
+  const dependency = Object.keys(reduced).find((name) => /\.gdtf$/i.test(name));
+  assert(dependency);
+  delete reduced[dependency];
+  const missing = checkReturn(show, 'mvr', returned, zipSync(reduced, { level: 0 }));
+  assert(missing.issues.length && missing.issues.every((v) => v.includes('GDTF')));
+  const root = readMvrDocument(returned, show.venue).root;
   const positions = (data: Uint8Array) =>
     new Map(
       readMvrDocument(data, show.venue).objects.map(
@@ -422,6 +439,8 @@ audit('Vectorworks', () => {
   }
   return {
     method: 'Existing MVR exports and a separate practice revision. No native VWX editing.',
+    providerVersion: root.getAttribute('providerVersion'),
+    syntheticMissingProfileAffected: missing.issues.length,
     hashes: { source: sha(source), returned: sha(returned), practice: sha(moved) },
     original,
     practice: { ...revision, deltaMm: [25, 0, 0] },
@@ -491,8 +510,18 @@ function checkEos(bytes: Uint8Array) {
     probe.issues.length === 1 && probe.issues[0].includes('showdat.dat'),
     'Programming drift was missed',
   );
+  const scene = unzipSync(copy['working.a3d']);
+  const resource = Object.keys(scene).find((name) => name.startsWith('Resources/'));
+  assert(resource);
+  delete scene[resource];
+  copy['working.a3d'] = zipSync(scene, { level: 0 });
+  const both = checkReturn(show, 'esf3d', bytes, zipSync(copy, { level: 0 }));
+  assert(both.issues.length === 2 && both.issues.some((v) => v.endsWith(' · missing')));
   return {
     method: 'Studio in-memory edit and reparse of a vendor sample. Native Eos reload unverified.',
+    eosVersion: original.eosVersion,
+    sceneVersion: original.sceneVersion,
+    syntheticMissingResourceDetected: true,
     source: sha(bytes),
     programming,
     programmingBytes: original.programming.length,
@@ -516,6 +545,38 @@ for (const name of files)
   audit('Eos / ' + name.replace(/(?: \d{4}-\d\d-\d\d \d\d-\d\d-\d\d)?\.esf3d$/i, ''), () =>
     checkEos(readFileSync(join(etc, name))),
   );
+
+if (args.includes('--concert')) {
+  audit('Eos Concert native migration', () => {
+    const read = (name: string) => readFileSync(join(root, 'eos', name + '.esf3d'));
+    const source = read('Concert - Source');
+    const sent = read('Concert - Studio plus 25 mm');
+    const returned = readFileSync(join(outputs, 'native-art', 'Concert-Eos-return.esf3d'));
+    const a = augmentInventory(sent), b = augmentInventory(returned);
+    const { fixtures, venue } = readAugment(source);
+    fixtures[0].x += 0.025 / venue.width;
+    const reproduced = saveAugment({ ...show, fixtures, venue }, source);
+    assert.equal(checkReturn(show, 'esf3d', reproduced, sent).issues.length, 0);
+    assert.equal(a.eosVersion, '3.0.0.307');
+    assert.equal(b.eosVersion, '3.3.11.29');
+    assert.deepEqual(a.units, b.units);
+    const report = checkReturn(show, 'esf3d', sent, returned);
+    assert.equal(report.expected, 36);
+    assert.equal(report.returned, 36);
+    assert.equal(report.issues.length, 2);
+    assert(report.issues.some((item) => item.includes('showdat.dat')));
+    assert(report.issues.some((item) => item.includes('3.0.0.307 → 3.3.11.29')));
+    const first = unzipSync(unzipSync(sent)['working.a3d']);
+    const second = unzipSync(unzipSync(returned)['working.a3d']);
+    assert.deepEqual(first, second);
+    return {
+      method: 'Recreated Studio move and compared native save. Database bytes are opaque. Cue inspection requires Eos.',
+      source: sha(source), sent: sha(sent), returned: sha(returned),
+      sceneVersion: b.sceneVersion, preservedSceneMembers: Object.keys(first).length,
+      ...report,
+    };
+  });
+}
 
 const record = {
   format: 'open-ambilight/native-return-checks/1',

@@ -52,6 +52,19 @@ it.each([
   expect(result.issues[0]).toMatch(/^Timecode/);
 });
 
+it('identifies version migrations in otherwise identical sequences, timelines and linked pairs', () => {
+  const migrated = (s: string) => s.replace('2.5.1.1', '2.5.2.0');
+  for (const xml of [timeline, sequence]) {
+    expect(compare(xml, migrated(xml)).issues).toEqual([expect.stringMatching(/export version.*2\.5\.1\.1.*2\.5\.2\.0/)]);
+    expect(() => compare(xml, xml.replace('2.5.1.1', '3.0.0.0'))).toThrow(/1.x or 2.x/);
+  }
+  const newer = zipSync({
+    'paired-sequence.xml': strToU8(migrated(sequence)),
+    'paired-timecode.xml': strToU8(migrated(timeline)),
+  });
+  expect(checkReturn(show, 'zip', pack(timeline), newer).issues).toHaveLength(2);
+});
+
 it('detects an internally consistent numeric repointing in a paired return', () => {
   const source = pack(timeline);
   const changed = pack(timeline.replaceAll('0.1.23', '0.1.42'));

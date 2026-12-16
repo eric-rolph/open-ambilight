@@ -27,6 +27,8 @@ For label changes alone, prefer the desk's [Label keyword](https://help.malighti
 
 ### Check programming after a native reload
 
+File comparison flags a changed grandMA3 export version separately for the sequence and timecode. A migration can preserve the exported values and still require a desk check. Studio rejects unsupported major versions and mixed-version sequence and timecode pairs.
+
 In the native project review, compare the XML sent to the desk with an export from the saved and reopened show. A linked Sequence and Timecode pair uses the same Sequence check. The row total counts positive integer cue slots. The checker also compares the following records without inflating the cue count. One cue can produce several differences.
 
 | Record | Comparison |
@@ -36,7 +38,7 @@ In the native project review, compare the XML sent to the desk with an export fr
 | Stored fixture values | For direct Phaser records and those in an immediate PresetData block, compare the identity, settings, ordered steps, absolute and relative values, individual timing and shape fields. Step order and owning block remain significant. |
 | Dependencies and extensions | Compare recipe data, external references, additional document records, unassigned elements, unknown attributes and significant text structurally. Unresolved or duplicate fixture keys retain their XML order. A structural change warrants desk review even when its playback effect is unknown. |
 
-The desk can regenerate sequence, cue and part GUIDs. The comparison matches those owners by their roles and numbers, resolves known local reference fields against them, and rejects ambiguous local links. It preserves unknown GUIDs. XML indentation, attribute order and equivalent decimal spelling in recognized timing and value fields do not affect the result. Comments and the export version are outside the comparison.
+The desk can regenerate sequence, cue and part GUIDs. The comparison matches those owners by their roles and numbers, resolves known local reference fields against them, and rejects ambiguous local links. It preserves unknown GUIDs. XML indentation, comments, attribute order and equivalent decimal spelling in recognized timing and value fields do not affect the result.
 
 With explicit tracking enabled, the report estimates how far a stored value can carry in a single forward pass. It keys direct moves by ID type, ID, attribute, selection and subfixture, then stops before the next matching move or cue release. A changed value includes the projected end cue in the detail. Fractional inserts participate. This estimate excludes wraparound, recipe evaluation, other playbacks, command execution and fixture personality interpretation. Review [sequence settings](https://help.malighting.com/grandMA3/2.5/HTML/cue_sequence_settings.html), [cue timing](https://help.malighting.com/grandMA3/2.3/HTML/cue_timing.html) and [stored cue parts](https://help.malighting.com/grandMA3/2.0/HTML/cue_store.html) on the desk.
 

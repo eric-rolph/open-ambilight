@@ -8,8 +8,12 @@ Studio fits a deck around the original XY origin in metres. The transform uses X
 
 ## Scope and checks
 
+**Compare return** checks both archive layers after decompression. It reports missing, added and changed resources, scene definitions and settings, even when all channel numbers and fixture positions still match. Studio checks the six position values per mount by UUID and compares the remaining patch bytes separately. Review changes to rotations, type links, calibration, opaque fields or JSON formatting in Eos. A differing show log appears as a note. A changed programming database requires review. These checks cannot determine the meaning of an opaque database change.
+
 One flat scene with 1–8,192 individually numbered fixtures, equal world and local positions within 0.01 mm and unambiguous root membership is supported. Parent transforms and multipart channels require separate review. The input limit is 64 MiB with at most 4,096 files per archive, 128 MiB across both expanded layers and 16 MiB per inspected JSON file. The reader checks paths, declared sizes and CRCs. It never loads executable resources.
 
 Five [ETC demo shows](https://www.etcconnect.com/Products/Consoles/Eos-Consoles/Augment3d-Demo-Files.aspx) were exercised privately. Light Lab had 23 mounts, Concert 36, Fashion Show 86, Proscenium 133 and Theatre-in-the-Round 74. Unedited saves matched the source files exactly. After one 350 mm X move per show, Python's independent ZIP and JSON readers verified 120 unchanged payloads and only the two expected coordinate changes per show. These results cover archive structure, not Eos playback.
 
-Run `npx vitest run src/studio/__tests__/augmentExchange.test.ts` to exercise standalone scenes, a synthetic 400-fixture nested archive, identity mismatches, parent transforms, invalid coordinates and ZIP validation.
+The private Concert rehearsal also covered a native Eos 3.3.11.29 save after a 25 mm Studio move from Eos 3.0.0.307. All 36 mounts and all 23 decompressed Augment3d members matched the sent project. The comparison flagged a database change and version migration separately and recorded the log change. Verify cue programming in Eos. The archive test cannot establish the result of a desk edit or playback.
+
+Run `npx vitest run src/studio/__tests__/augmentExchange.test.ts` to exercise standalone scenes, a synthetic 400-fixture nested archive, identity mismatches, parent transforms, invalid coordinates and ZIP validation. With the private test corpus available, add `--concert --report-dir=<existing-directory>` to the [native verifier](native-projects.md#recorded-checks) to reproduce the Concert file comparison in a separate report.

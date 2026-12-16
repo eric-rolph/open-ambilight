@@ -125,11 +125,12 @@ function decode(bytes: Uint8Array) {
   const outer = envelope[nested] ? envelope : undefined;
   if (
     outer &&
-    (!/^3\./.test(readJson(outer, 'version.json')?.Version) || !outer['showdat.dat'] || outer[patch])
+    (!/^3(?:\.\d+){1,3}$/.test(readJson(outer, 'version.json')?.Version) ||
+      !outer['showdat.dat']?.length || outer[patch])
   )
     throw invalid('Expected an Eos 3.x show with one embedded scene.');
   const files = outer ? archive(outer[nested], budget) : envelope;
-  if (!/^1\./.test(readJson(files, 'version.json')?.version))
+  if (!/^1(?:\.\d+){1,3}$/.test(readJson(files, 'version.json')?.version))
     throw invalid('Expected an Augment3d 1.x scene.');
   const entries = readJson(files, patch)?.items;
   const roots = readJson(files, scene)?.items;
@@ -154,7 +155,11 @@ function decode(bytes: Uint8Array) {
   if (files[library]) {
     const list = readJson(files, library)?.items;
     if (!Array.isArray(list) || list.length > 8192) throw invalid('Check the fixture list.');
-    for (const row of list) if (typeof row?.obj?.name === 'string') types.set(id(row.obj.uid), row.obj.name);
+    for (const row of list) {
+      const key = id(row?.obj?.uid);
+      if (types.has(key)) throw invalid('Duplicate fixture definition in Scene/Fixture.json.');
+      types.set(key, typeof row.obj.name === 'string' ? row.obj.name : '');
+    }
   }
   const channels = new Set<number>();
   const units: Mount[] = entries.map(({ obj }: any) => {
@@ -191,9 +196,44 @@ function decode(bytes: Uint8Array) {
 }
 
 export function augmentInventory(file: Uint8Array) {
-  const { outer, units } = decode(file);
+  const { outer, files, units } = decode(file);
   if (!outer) throw invalid('Choose an Eos show with embedded scene.');
-  return { units, programming: outer['showdat.dat'] };
+  // Compare every unpacked member except the containers. Account for position
+  // changes by UUID separately, retaining the exact bytes of opaque settings
+  // and large vendor IDs that cannot safely pass through JSON.stringify.
+  const payloads = new Map<string, Uint8Array>();
+  for (const [name, bytes] of Object.entries(outer))
+    if (name !== nested && name !== 'showdat.dat') payloads.set('Eos / ' + name, bytes);
+  const zero = { x: 0, y: 0, z: 0 };
+  const mask = new Map(units.map((_, i) => [i, { local: zero, world: zero }]));
+  for (const [name, bytes] of Object.entries(files))
+    payloads.set('Augment3d / ' + name, name === patch ? rewrite(bytes, mask) : bytes);
+  return {
+    units, programming: outer['showdat.dat'], payloads,
+    eosVersion: String(readJson(outer, 'version.json').Version),
+    sceneVersion: String(readJson(files, 'version.json').version),
+  };
+}
+
+export function augmentChanges(a: ReturnType<typeof augmentInventory>, b: ReturnType<typeof augmentInventory>) {
+  const same = (x: Uint8Array, y: Uint8Array) =>
+    x === y || (x.length === y.length && x.every((v, i) => v === y[i]));
+  const issues: string[] = [], notes: string[] = [];
+  if (!same(a.programming, b.programming)) issues.push('showdat.dat changed · review programming in Eos');
+  for (const key of new Set([...a.payloads.keys(), ...b.payloads.keys()])) {
+    const before = a.payloads.get(key), after = b.payloads.get(key);
+    if (before && after && same(before, after)) continue;
+    const status = !before ? 'added' : !after ? 'missing' : 'changed';
+    if (key === 'Eos / showlog.log') notes.push(key + ' · ' + status);
+    else if (key === 'Eos / version.json' && a.eosVersion !== b.eosVersion)
+      issues.push('Eos version.json · ' + a.eosVersion + ' → ' + b.eosVersion + ' · review migration');
+    else if (key === 'Augment3d / version.json' && a.sceneVersion !== b.sceneVersion)
+      issues.push('Augment3d version.json · ' + a.sceneVersion + ' → ' + b.sceneVersion + ' · review migration');
+    else if (key === 'Augment3d / ' + patch)
+      issues.push(key + ' · review non-position data, record order or formatting');
+    else issues.push(key + ' · ' + status);
+  }
+  return { issues, notes };
 }
 
 export function readAugment(file: Uint8Array): { fixtures: Fixture[]; venue: Venue; warnings: string[] } {

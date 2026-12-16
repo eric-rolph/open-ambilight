@@ -1,4 +1,4 @@
-import { augmentInventory } from './augmentExchange';
+import { augmentChanges, augmentInventory } from './augmentExchange';
 import { eosInventory } from './eosReturn';
 import { maxInventory } from './maxProject';
 import { parseMaObjectXml } from './maObjects';
@@ -22,7 +22,7 @@ export const returnTypes = {
   maxpat: 'Max patchers, boxes, connections, layout and saved settings',
   wire: 'Wire nodes, connections, layout and parameter data',
   csv: 'Eos CSV records, including unedited sections',
-  esf3d: 'Augment3d root mounts, channel identity and embedded programming bytes',
+  esf3d: 'Augment3d root mounts, channel identity, scene assets and embedded programming bytes',
   mvr: 'Mount UUIDs, transforms, focus, DMX breaks, profile links, modes, scene geometry and symbol references',
   tsv: 'Table DAT rows and columns, including custom fields',
   table: 'Expanded Table DAT rows and columns, including custom fields',
@@ -36,11 +36,19 @@ function xml(bytes: Uint8Array): Inventory {
   const notes = parsed.warnings.filter(
     (w) => w.startsWith('Preserved without matching') || w.startsWith('Tracks preserved'),
   );
-  if (parsed.kind === 'sequence') return maProgramming(parsed.object, notes);
+  const version: Row = [
+    'grandMA3 ' + parsed.kind + ' export version',
+    parsed.object.ownerDocument!.documentElement!.getAttribute('DataVersion'),
+  ];
+  if (parsed.kind === 'sequence') {
+    const result = maProgramming(parsed.object, notes);
+    result.guards.push(version);
+    return result;
+  }
   return {
     scope: 'Supported timecode lanes, end times, event clocks and Goto labels',
     notes,
-    guards: maTimecodeGuards(parsed.object, parsed.tracks),
+    guards: [version, ...maTimecodeGuards(parsed.object, parsed.tracks)],
     rows: parsed.tracks
       .filter((t) => !t.origin)
       .flatMap((t) =>
@@ -223,7 +231,7 @@ export function checkReturn(
   if (kind === 'mvr') return { scope: returnTypes.mvr, ...compareReturnedMounts(sent, returned) };
   if (kind === 'esf3d') {
     const a = augmentInventory(sent),
-      b = augmentInventory(returned);
+      b = sent === returned ? a : augmentInventory(returned);
     const mounts = (data: typeof a): Inventory => ({
       scope: returnTypes.esf3d,
       rows: data.units.map(({ id, channel, name, pos, local }) => [
@@ -232,8 +240,9 @@ export function checkReturn(
       ]),
     });
     const result = diff(mounts(a), mounts(b));
-    if (a.programming.length !== b.programming.length || a.programming.some((v, i) => v !== b.programming[i]))
-      result.issues.push('showdat.dat changed · review programming in Eos');
+    const changes = augmentChanges(a, b);
+    result.issues.push(...changes.issues);
+    result.notes.push(...changes.notes);
     return result;
   }
   if (kind === 'table') return diff(table(decodeTouchDat(sent)), table(decodeTouchDat(returned)));

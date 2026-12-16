@@ -52,6 +52,17 @@ function archive(
 }
 
 describe('MVR return scene fidelity', () => {
+  it('reports lost or reparented focus marks on a Spotlight return even with no current assignment', () => {
+    const mark = '<FocusPoint uuid="' + id(77) + '" name="Downstage"/>';
+    const sent = archive(body() + mark, { vw: true });
+    const grouped = '<GroupObject uuid="' + id(78) + '"><ChildList>' + mark + '</ChildList></GroupObject>';
+    const returned = (extra: string) => archive(body() + extra, { vw: true });
+    expect(compare(sent, returned(mark)).issues).toEqual([]);
+    expect(compare(sent, returned(grouped)).issues.join()).toMatch(/FocusPoint.*parent group/);
+    expect(compare(sent, returned('')).issues.join()).toMatch(/FocusPoint.*missing/);
+    expect(compare(returned(''), sent).issues.join()).toMatch(/FocusPoint.*added/);
+  });
+
   it('checks stand-alone scenery, moved parents and members, missing and extra objects', () => {
     const items = body() + body('Support', 2) + body('VideoScreen', 3);
     const src = archive(items);

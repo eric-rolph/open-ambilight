@@ -3,6 +3,7 @@ import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
 import { readAugment, saveAugment } from '../augmentExchange';
 import { createShow } from '../presets';
 import { buildPatch } from '../patch';
+import { checkReturn } from '../nativeReturn';
 
 const scene = 'Scene/Scene.json',
   patch = 'Scene/Patch.json';
@@ -132,4 +133,52 @@ it('checks ZIP members, checksums and versions before accepting a show', () => {
   zip[30 + 'version.json'.length + 6] ^= 1;
   expect(() => readAugment(zip)).toThrow(/checksum/);
   expect(() => readAugment(zip.subarray(0, -1))).toThrow(/ZIP/);
+});
+
+it('detects altered Augment3d metadata, missing models and changes outside a 400-mount edit', () => {
+  const data = sample(400);
+  const sent = zipSync(envelope(zipSync(data)));
+  const compare = (files: Record<string, Uint8Array>) =>
+    checkReturn(createShow(), 'esf3d', sent, zipSync(envelope(zipSync(files, { level: 0 }))));
+  expect(compare(data).issues).toEqual([]);
+  const revised = toShow(sent);
+  revised.fixtures[21].x += 0.02;
+  const moved = unzipSync(unzipSync(saveAugment(revised, sent))['working.a3d']);
+  const edited = strFromU8(moved[patch])
+    .replace('"world": {', '"world": {"eulers":{"x":20,"y":0,"z":0},')
+    .replace('98765432109876543210', '98765432109876543211');
+  const changed: Record<string, Uint8Array> = { ...data, [patch]: strToU8(edited) };
+  delete changed['Resources/Scene.fbx'];
+  const result = compare(changed);
+  expect(result.issues).toHaveLength(3);
+  expect(result.issues.join()).toMatch(/Patch.json/);
+  expect(result.issues.join()).toMatch(/Scene.fbx.*missing/);
+  expect(compare({ ...data, [patch]: strToU8(strFromU8(data[patch])
+    .replace('98765432109876543210', '98765432109876543211')) }).issues).toHaveLength(1);
+  expect(compare({ ...data, 'Scene/Fixture.json': asJSON({ items: [] }) }).issues.join())
+    .toContain('Fixture.json');
+});
+
+it('identifies Eos migrations and changed programming separately from a new session log', () => {
+  const src = envelope(zipSync(sample()));
+  const result = checkReturn(createShow(), 'esf3d', zipSync(src), zipSync({
+    ...src,
+    'version.json': asJSON({ Version: '3.3.11.29' }),
+    'showdat.dat': Uint8Array.of(7, 8),
+    'showlog.log': strToU8('private log'),
+  }));
+  expect(result.issues).toHaveLength(2);
+  expect(result.issues.join()).toContain('3.0.0.305 → 3.3.11.29');
+  expect(result.notes).toEqual(['Eos / showlog.log · added']);
+});
+
+it('rejects an empty Eos database, malformed versions and ambiguous patch data', () => {
+  const data = sample();
+  const file = envelope(zipSync(data));
+  expect(() => readAugment(zipSync({ ...file, 'showdat.dat': new Uint8Array() }))).toThrow(/Eos/);
+  expect(() => readAugment(zipSync({ ...file, 'version.json': asJSON({ Version: '3.invalid' }) }))).toThrow(/Eos/);
+  const bad = zipSync(envelope(zipSync({
+    ...data, [patch]: strToU8(strFromU8(data[patch]).replace('"x":', '"x":0,"x":')),
+  })));
+  expect(() => checkReturn(createShow(), 'esf3d', bad, bad)).toThrow(/Ambiguous patch/);
 });

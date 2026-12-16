@@ -200,6 +200,26 @@ function verifyMountSettings(source: Element, target: Element, issues: string[],
   const fromClasses = classNames(source),
     toClasses = classNames(target);
   const converted = vectorworks(target) && !vectorworks(source);
+  // Spotlight can bake a new parent into the coordinates of a focus mark.
+  // A fixture's resolved aim alone would miss that change to the editable plot.
+  const focus = (root: Element, side: string) => {
+    const marks = new Map<string, Element>();
+    for (const point of Array.from(root.getElementsByTagNameNS('*', 'FocusPoint'))) {
+      const key = id(point);
+      if (!key || marks.has(key)) issues.push(side + ' · missing or repeated FocusPoint UUID · ' + key);
+      else marks.set(key, point);
+    }
+    return marks;
+  };
+  const before = focus(source, 'Sent'), after = focus(target, 'Returned');
+  for (const [key, point] of before) {
+    const next = after.get(key);
+    const label = 'FocusPoint · ' + key + ' · ';
+    if (!next) issues.push(label + 'missing');
+    else if (ancestry(point) !== ancestry(next)) issues.push(label + 'Layer or parent group');
+    else if (point.getAttribute('name') !== next.getAttribute('name')) issues.push(label + 'Name');
+  }
+  for (const key of after.keys()) if (!before.has(key)) issues.push('FocusPoint · ' + key + ' · added');
   let functions = 0,
     commands = 0;
   for (const x of all(source)) {
