@@ -2,6 +2,7 @@ import type { Show } from './model';
 import { instantTrace, tracePlayer, type TraceMusicData } from './outputTrace';
 import { PLAYER_RATE } from './playerPackage';
 import { callNumber } from './callNumbers';
+import { packCadChannels } from './cadChannels';
 
 /** Two detached timelines start with the same seek, then advance in identical
  * 25 ms increments. Borrowed stage frames are separate from physical DMX. */
@@ -18,15 +19,18 @@ export function cadTimeline(before: Show, after: Show, index: number, music: Tra
   )
     throw Error('CAD preview requires matching cue times.');
   const duration = end - start;
-  const offset = Math.min(0.99999, Math.max(0, fraction)) * duration;
+  // Exact loop marks can be inside the last 0.001% of a long cue.
+  const requested = Math.max(0, fraction) * duration;
+  const offset = start + requested < end ? requested : duration - Math.min(duration * 1e-5, 1 / PLAYER_RATE);
   const a = tracePlayer(before, music, start + offset),
     b = tracePlayer(after, music, start + offset);
   const compare = instantTrace(a.patch, b.patch);
   let tick = 0;
+  let left: Uint8Array, right: Uint8Array;
   function sample() {
     const ms = (tick * 1000) / PLAYER_RATE;
-    const left = a.read(ms),
-      right = b.read(ms);
+    left = a.read(ms);
+    right = b.read(ms);
     const status = a.player.status();
     const age = status.time - start;
     const last = offset + (tick + 1) / PLAYER_RATE >= duration - 1e-9;
@@ -45,6 +49,9 @@ export function cadTimeline(before: Show, after: Show, index: number, music: Tra
   return {
     get current() {
       return current;
+    },
+    channels() {
+      return packCadChannels(a.patch, b.patch, left, right, current.at);
     },
     next() {
       if (!current.last) {
