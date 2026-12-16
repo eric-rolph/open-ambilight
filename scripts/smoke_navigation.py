@@ -119,7 +119,51 @@ def exercise(page, site, folder):
     expect(q('#sheet [data-act="fixture:399"]')).to_be_in_viewport()
     capture("patch-return")
     print("Show lookup, pins, cue selection and independent Patch and Cues scroll passed.")
+    # Open a real editor from a guided task while in Patch. Browsing the
+    # guide or cancelling the editor must have no effect on the show.
+    find("")
+    guide = q("#sm-task")
+    routes = {
+        "song": ["source", "conduct", "arc", "refine", "motion", "showFiles"],
+        "rig": ["venue", "buildSet", "profiles", "addFixture", "patchStudio", "preflight"],
+        "theatre": ["programmer", "tracking", "timing", "marks", "stackEdit", "monitor"],
+        "return": ["compareMvr", "importMvr:cad", "programSources:cue", "preflight", "exchange"],
+        "check": ["preflight", "equipment", "rigLab", "workerDesk", "packages"],
+    }
+    for task, actions in routes.items():
+        guide.select_option(task)
+        assert results.evaluate_all("els => els.map(e => e.dataset.act)") == actions
+        for width in (320, 390, 768, 1440):
+            page.set_viewport_size({"width": width, "height": 850})
+            for selector in ("#dialog", ".sm-guide", ".sm-results", ".sm-context"):
+                assert q(selector).evaluate("e => e.scrollWidth <= e.clientWidth+1"), (task, width, selector)
+            if task == "return" and width == 1440:
+                capture("guide-drawing")
+    guide.select_option("song")
+    search.fill("fixture 400")
+    expect(results).to_have_count(1)
+    search.press("Escape")
+    expect(guide).to_have_value("song")
+    q('.sm-guide [data-act="refine"]').click()
+    expect(q("#rev-prompt")).to_be_visible()
+    expect(q("#studio")).to_have_attribute("data-mode", "design")
+    close()
+    assert export_show() == original
+    find("")
+    expect(guide).to_have_value("song")
+    expect(q('.sm-guide [data-last] .sm-entry')).to_have_attribute('data-act', 'refine')
+    q('.sm-guide [data-act="source"]').click()
+    expect(q('#dialog [data-act="loadAudio"]')).to_be_visible()
+    close()
+    find("")
+    guide.select_option("check")
+    q('.sm-guide [data-act="preflight"]').click()
+    expect(q("#preflightExport")).to_be_visible()
+    close()
     view("live")
+    find("")
+    expect(guide).to_be_hidden()
+    close()
     find("cue 7")
     expect(results).to_be_disabled()
     search.press("Enter")
@@ -127,6 +171,13 @@ def exercise(page, site, folder):
     expect(search).to_be_visible()
     close()
     view("design")
+    find("")
+    expect(guide).to_have_value("check")
+    q('[data-end-guide]').click()
+    expect(q('[data-phase="all"]')).to_have_attribute("aria-pressed", "true")
+    expect(q('.sm-pinned [data-act="tracking"]')).to_be_visible()
+    close()
+    print("Five task guides on four widths, Patch to Refine, audio, preflight, Live isolation and pins passed.")
     find("REAPER")
     search.press("Enter")
     expect(q("#ef-query")).to_have_value("REAPER")
@@ -172,6 +223,18 @@ def exercise(page, site, folder):
         picker.value.set_files(song)
         expect(q('#studio [data-act="source"]:visible').first).to_contain_text("Rehearsal", timeout=30000)
     print("Open file routed a generated WAV to the audio source.")
+    page.goto(site + "?show=strip", wait_until="domcontentloaded")
+    page.set_viewport_size({"width": 390, "height": 844})
+    q("#top .find-tools").click()
+    guide.select_option("song")
+    expect(q("#sm-overview")).to_contain_text("1 fixture · 120 pixels")
+    expect(q(".sm-guide")).to_contain_text("120 pixels")
+    expect(q('.sm-guide [data-act="media"]')).to_be_visible()
+    expect(q('.sm-guide [data-act="motion"]')).to_have_count(0)
+    capture("guide-strip")
+    q('.sm-guide [data-act="conduct"]').click()
+    expect(q("#studio")).to_have_attribute("data-mode", "conduct")
+    print("Single-strip music guide used pixel mapping and opened Show Director.")
 
 
 if __name__ == "__main__":

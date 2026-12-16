@@ -1,0 +1,84 @@
+import type { Show } from './model';
+
+type TaskGuide = { id: string; name: string; note: string; steps: [string, string][] };
+
+/** Each route uses the normal tool actions, approval screens and undo history. */
+export function taskGuides(show: Pick<Show, 'fixtures' | 'cues'>): TaskGuide[] {
+  const strip = show.fixtures.length === 1 && show.fixtures[0].kind === 'strip';
+  const music: TaskGuide = {
+    id: 'song',
+    name: 'Light a song',
+    note: strip
+      ? 'Start with your ' +
+        show.fixtures[0].ledCount +
+        ' pixels. Preview one musical change before refining the rest.'
+      : 'Start with a recording or the current music. Keep a copy of the show before generating new cues.',
+    steps: [
+      ['source', 'Choose a recording, a shared tab or a microphone. Skip this step to use the demo.'],
+      ['conduct', 'Generate a draft. Listen through a build and a drop, then keep the cues you like.'],
+      ['arc', 'Compare the quiet and loud sections. Change their energy and lock a favorite cue.'],
+      ['refine', 'Try “Teal and amber, half speed”. Compare the looks and accept individual changes.'],
+      [
+        strip ? 'media' : 'motion',
+        strip
+          ? 'Map an image or video across the strip.'
+          : 'Loop a phrase and adjust its movement on the beat.',
+      ],
+      ['showFiles', 'Save the show and keep the original music file alongside it.'],
+    ],
+  };
+  const rig: TaskGuide = {
+    id: 'rig',
+    name: 'Build a rig',
+    note: 'For a ready-made strip, house, theatre or festival stage, choose New show above. These tools edit the current production.',
+    steps: [
+      ['venue', 'Set the room dimensions before placing lights.'],
+      ['buildSet', 'Place scenery or import geometry from a 3D drawing.'],
+      ['profiles', 'Check the fixture mode or bring in a GDTF or OFL profile.'],
+      ['addFixture', 'Choose the type and count. Use Plot in Design to move individual lights.'],
+      ['patchStudio', 'Check channel footprints, addresses and overlaps.'],
+      ['preflight', 'Review the patch and cue warnings before rehearsal.'],
+    ],
+  };
+  const theatre: TaskGuide = {
+    id: 'theatre',
+    name: 'Program a cue stack',
+    note: 'Use manual GO for a human cue call. Rehearse timed transitions before running the stack.',
+    steps: [
+      ['programmer', 'Select the fixtures, set levels and record a look.'],
+      ['tracking', 'Check which earlier cue supplied each value and where a change carries forward.'],
+      ['timing', 'Set fade times and delay individual groups.'],
+      ['marks', 'Review which heads can move into place while dark.'],
+      ['stackEdit', 'Set triggers, then rehearse the running order.'],
+      ['monitor', 'Open a read-only second screen for the next cue and its notes.'],
+    ],
+  };
+  const drawing: TaskGuide = {
+    id: 'return',
+    name: 'Review a venue drawing',
+    note: 'Keep the Studio show, the original MVR and the returned MVR together. Start at CAD revision if you already compared them.',
+    steps: [
+      ['compareMvr', 'Check IDs, addresses and profiles. Continue to CAD revision with the same file.'],
+      ['importMvr:cad', 'Match fixtures, resolve edits and preview both rigs. Save unfinished choices here.'],
+      ['programSources:cue', 'Trace the revised cue and check protected decisions.'],
+      ['preflight', 'Review the patch after applying. Added fixtures start muted.'],
+      ['exchange', 'Save a fresh MVR under Rig & patch. Keep the original archive for its source assets.'],
+    ],
+  };
+  const rehearsal: TaskGuide = {
+    id: 'check',
+    name: 'Rehearse offline',
+    note: 'Leave physical outputs disconnected. A virtual rehearsal cannot qualify the installed equipment.',
+    steps: [
+      ['preflight', 'Check the show for cue and patch issues.'],
+      ['equipment', 'Compare the equipment with the demands of the score.'],
+      ['rigLab', 'Inspect representative frames and test equipment failures.'],
+      ['workerDesk', 'Check the timing of virtual DMX playback.'],
+      ['packages', 'Prepare a recovery copy and a handoff for the crew.'],
+    ],
+  };
+  if (!show.fixtures.length) return [rig, music, theatre, drawing, rehearsal];
+  if (show.cues.some((c) => c.trigger || c.callNumber !== undefined))
+    return [theatre, music, rig, drawing, rehearsal];
+  return [music, rig, theatre, drawing, rehearsal];
+}

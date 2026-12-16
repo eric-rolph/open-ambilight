@@ -566,7 +566,7 @@ export function openMvrImport(
       el('cad').hidden = mode !== 'cad';
       el('pairing').hidden = mode !== 'cad' || !pairing;
       el('layout').hidden = false;
-      if (matchedCount) el('connect').hidden = !!pairing && mode === 'cad';
+      if (matchedCount) el('connect').hidden = revisionOnly || (!!pairing && mode === 'cad');
       audition.hidden = true;
       button('find').hidden = true;
       if (models.length) el('detail').hidden = !ready || (mode !== 'both' && mode !== 'rig');

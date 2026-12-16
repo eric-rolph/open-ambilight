@@ -61,7 +61,8 @@ export function guide() {
     <h3>Choreograph a phrase</h3><p>Click Motion in Layers to loop a cue, shape each beat and compare a draft on stage. Choose Same phrase to adjust returning hooks. Trim preserves your key times. Apply commits the complete draft as one change.</p>
     <h3>Build a rig</h3><p>Choose a template from the show menu. Drag on the 3D view to orbit. Drag a fixture in Plot to move it, or hold Shift to snap. Use the view menu below the plot to edit depth from above. In Patch, resolve red rows before connecting a DMX bridge.</p>
     <h3>Build a set and score effects</h3><p>Set adds editable objects or imports CAD meshes. FX opens the effects timeline. Score FX follows your cue structure. Drag clips to move, trim the edges, and choose Place to move a row in 3D. These effects stay in the visualizer. Production exchange shares modules and crew paperwork.</p>
-    <h3>Run the show</h3><p>Live has manual cue pads and group faders. Preview opens physical outputs. Open Show check and rehearse offline before sending. Blackout pauses the Live cue stack. A song timeline keeps running. Disconnect before closing this tab.</p>
+    <h3>Work through a task</h3><p>In Preview, open Tools and choose a task. Pick any step, then reopen Tools to continue. For a changed drawing, compare the returned MVR and continue to CAD revision. Back to review keeps your choices. Save CAD review before closing an unfinished revision.</p>
+    <h3>Run the show</h3><p>Live has manual cue pads and group faders. Open Show check and rehearse offline before connecting any outputs. Blackout pauses the Live cue stack. A song timeline keeps running. Disconnect before closing this tab.</p>
     <div class="keys">${[
       ['/', 'Find tools, cues, fixtures or files'],
       ['Space', 'Play or pause'],

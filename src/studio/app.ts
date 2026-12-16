@@ -3079,8 +3079,8 @@ function refine() {
         cues[index].layers.findIndex((l) => /^(Lead|Gather) ·/.test(l.name)),
       )
     : layerIndex;
-  if (mode === 'cues') switchMode('design');
-  if (!director && mode !== 'design') return;
+  if (mode === 'cues' || mode === 'patch') switchMode('design');
+  if (!director && mode !== 'design') throw Error('Return to Design in Preview to refine cues.');
   delete root.dataset.drawer;
   reviewEdits(
     cues,
@@ -3849,6 +3849,7 @@ async function act(action: string, reviewed?: Director) {
       return menus.project(s, history.saved, patch, home?.switchLabel, home?.olderWorkspace, {
         find: v === 'find',
         canInspect: canInspectShow(),
+        guided: !locked() && !stack && !run && !chase && !msc && mode !== 'live' && !playbacks.running,
         director: !!director,
         undo: history.undoable && !locked(),
         redo: history.redoable && !locked(),

@@ -8,6 +8,7 @@ import { isNightfallRig } from './nightfallRig';
 import { findExchange, isNativeProjectQuery } from './exchangeFinder';
 import { projectKindFor } from './nativeFormats';
 import { directLookup, exactTool, rankTools, type Command } from './toolSearch';
+import { taskGuides } from './taskGuides';
 import './showMenu.css';
 
 const groups: { name: string; items: Command[] }[] = [
@@ -378,6 +379,10 @@ const shelves: Record<Exclude<Phase, 'practice'>, string[][]> = {
     ['Save & collaborate', 'showFiles', 'packages', 'files', 'changes', 'rehearsalRoom', 'independent'],
   ],
 };
+// A voluntary tool filter for this tab. Never infer that opening a tool
+// finished the work, and never store a workflow in the production.
+let activeGuide = '';
+let lastStep = '';
 const pinKey = 'open-ambilight-tool-pins-v1';
 const pinnable = (id: string) => registry.has(id) && id !== 'legacy';
 function readPins(): string[] {
@@ -410,7 +415,9 @@ function overview(s: Show, patch: Patch, phase: Phase) {
     (s.executors?.length ?? 0) + ' playbacks · ' + (s.take?.length ?? 0) + ' recorded actions';
   if (phase === 'exchange') return 'Keep a Studio copy and your media before transferring files.';
   if (phase === 'practice') return 'Opening an example leaves this show. Export your edits first.';
-  return s.fixtures.length + ' fixtures · ' + patch.pixels.toLocaleString() + ' pixels · ' + s.cues.length + ' cues';
+  return s.fixtures.length + (s.fixtures.length === 1 ? ' fixture · ' : ' fixtures · ') +
+    patch.pixels.toLocaleString() + (patch.pixels === 1 ? ' pixel · ' : ' pixels · ') +
+    s.cues.length + (s.cues.length === 1 ? ' cue' : ' cues');
 }
 
 function formatResult(text: string): Command | undefined {
@@ -431,12 +438,14 @@ function formatResult(text: string): Command | undefined {
 
 export function project(
   s: Show, saved: boolean, patch: Patch = buildPatch(s.fixtures), switchLabel = '', olderWorkspace = false,
-  context = { find: false, canInspect: true, director: false, undo: false, redo: false },
+  context = { find: false, canInspect: true, director: false, undo: false, redo: false, guided: true },
 ) {
   let phase: Phase = 'all';
   let pins = readPins();
   const touring = isNightfallRig(s);
   const available = (id: string) => id !== 'rigModes' || touring;
+  const guides = taskGuides(s);
+  const initialGuide = context.guided && guides.some(g => g.id === activeGuide) ? activeGuide : '';
   open(
     'Show file & tools',
     `<div class="sm-file">
@@ -451,7 +460,12 @@ export function project(
           `<button type="button" data-query="${example}">${example}${icon('ArrowRight', 13)}</button>`).join('')}</div>
       </div>
       <div class="sm-main">
-        <div class="sm-context"><span id="sm-overview"></span>${!patch.valid ? btn('preflight', 'Triangle', 'Patch issues', 'Review patch issues', 'sm-patch-alert') : ''}</div>
+        <div class="sm-context"><span id="sm-overview"></span>${!patch.valid ? btn('preflight', 'Triangle', 'Patch issues', 'Review patch issues', 'sm-patch-alert') : ''}
+          <select id="sm-task" aria-label="Find tools by task" ${context.guided ? '' : 'hidden'}>
+            <option value="">Choose a task…</option>${guides.map(g =>
+              `<option value="${g.id}">${esc(g.name)}</option>`).join('')}
+          </select>
+        </div>
         <div class="sm-results"></div>
       </div>
     </div>
@@ -465,12 +479,16 @@ export function project(
   const result = dialog.querySelector<HTMLElement>('.sm-results')!;
   const count = dialog.querySelector<HTMLElement>('.sm-search small')!;
   const info = dialog.querySelector<HTMLElement>('#sm-overview')!;
+  const task = dialog.querySelector<HTMLSelectElement>('#sm-task')!;
+  task.value = initialGuide;
   const selectors = dialog.querySelectorAll<HTMLButtonElement>('[data-phase]');
   const buttons = () => Array.from(result.querySelectorAll<HTMLButtonElement>('.sm-entry:not(:disabled)'));
 
   function draw() {
     const raw = search.value.trim();
-    for (const control of selectors) control.setAttribute('aria-pressed', String(!raw && control.dataset.phase === phase));
+    const guide = !raw && context.guided && guides.find(g => g.id === task.value);
+    task.hidden = !!raw || !context.guided;
+    for (const control of selectors) control.setAttribute('aria-pressed', String(!raw && !guide && control.dataset.phase === phase));
     const sections: string[] = [];
     function section(name: string, items: Command[], extra = '', cls = '') {
       items = items.filter(([id]) => available(id));
@@ -508,6 +526,18 @@ export function project(
       if (!sections.length) sections.push('<p class="sm-empty">' + (direct
         ? 'No match in this show. Use cue call numbers, fixture rows or DMX start addresses.'
         : 'No matches. Try a tool name, a cue number or a file extension.') + '</p>');
+    } else if (guide) {
+      count.textContent = '';
+      info.textContent = context.director ? 'Director preview · Review your draft before leaving.' : overview(s, patch, 'all');
+      const steps = guide.steps.map(([id, hint]) => {
+        const [action, glyph, title, , key] = registry.get(id)!;
+        return (action === lastStep ? '<li data-last>' : '<li>') +
+          entry([action, glyph, title, hint, key], pins.includes(id)) + '</li>';
+      });
+      sections.push(`<div class="sm-guide"><div><h3>${esc(guide.name)}</h3>
+        <button type="button" data-end-guide>${icon('X', 15)} All tools</button></div>
+        <p>${esc(guide.note)}</p><ol>${steps.join('')}</ol>
+        <small>Reopen Tools for this list. Jump to any step or pin a tool for later.</small></div>`);
     } else {
       count.textContent = '';
       info.textContent = context.director ? 'Director preview · Project counts refer to the saved cues.' : overview(s, patch, phase);
@@ -521,9 +551,19 @@ export function project(
     }
     result.innerHTML = sections.join('');
     result.scrollTop = 0;
+    const last = result.querySelector<HTMLElement>('li[data-last]');
+    if (last && last.getBoundingClientRect().bottom > result.getBoundingClientRect().bottom)
+      last.scrollIntoView({ block: 'center' });
   }
+  task.onchange = () => {
+    lastStep = '';
+    activeGuide = task.value;
+    phase = 'all';
+    draw();
+  };
   for (const control of selectors) control.onclick = () => {
     phase = control.dataset.phase as Phase;
+    if (task.value) lastStep = activeGuide = task.value = '';
     search.value = '';
     draw();
     control.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -535,6 +575,15 @@ export function project(
     search.select();
   };
   result.onclick = e => {
+    if ((e.target as HTMLElement).closest('[data-end-guide]')) {
+      lastStep = activeGuide = task.value = '';
+      phase = 'all';
+      draw();
+      task.focus();
+      return;
+    }
+    const step = (e.target as HTMLElement).closest<HTMLButtonElement>('.sm-guide .sm-entry');
+    if (step) lastStep = step.dataset.act!;
     const pin = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-pin]');
     if (!pin) return;
     const id = pin.dataset.pin!;

@@ -168,6 +168,7 @@ dialog.show-menu {
   & .sm-hints button svg { color: #9499b1; }
   & .sm-main { min-height: 0; display: flex; flex-direction: column; background: var(--sm-base); }
   & .sm-context {
+    flex-wrap: wrap;
     padding: 9px var(--sm-pad);
     min-height: 39px;
     font-size: 12px;
@@ -176,6 +177,30 @@ dialog.show-menu {
     border-bottom: 1px solid #2c2f3c;
   }
   & .sm-patch-alert { margin-left: auto; padding: 0 3px; color: #ffbd95; }
+  & #sm-task {
+    margin-left: auto;
+    max-width: 100%;
+    min-width: 0;
+    height: 32px;
+    padding: 3px 28px 3px 10px;
+    background-color: #262536;
+    color: #ded5ff;
+    border-color: #4f4966;
+    font-size: 12px;
+  }
+  & .sm-guide { grid-column: 1/-1; min-width: 0; }
+  & .sm-guide > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  & .sm-guide > div button { color: #ccc1f6; flex: none; font-size: 12px; }
+  & .sm-guide h3 { font-size: 16px; color: #f1f2fb; }
+  & .sm-guide p, & .sm-guide > small { display: block; margin: 6px 0 10px; color: #c5cadc; line-height: 1.5; font-size: 13px; }
+  & .sm-guide > small { color: #a4acc2; font-size: 12px; }
+  & .sm-guide ol { list-style: decimal-leading-zero; padding-left: 32px; margin: 0; }
+  & .sm-guide li::marker { color: #90dfd7; font-variant-numeric: tabular-nums; font-size: 12px; }
+  & .sm-guide li + li { border-top: 1px solid #303341; }
+  & .sm-guide li[data-last] { background: #292739; border-radius: 6px; }
+  & .sm-guide li[data-last] b::after { content: 'Last selected'; display: inline-block; margin-left: 8px; color: #c9b6ff; font-size: 11px; font-weight: 500; }
+  & .sm-guide .sm-entry { min-width: 0; }
+  & .sm-guide .sm-entry small { line-height: 1.5; }
   & .sm-results {
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -322,6 +347,7 @@ dialog.show-menu {
     & .sm-pin { width: 38px; min-height: 38px; opacity: 1; }
     & .sm-phase button { font-size: 11.5px; }
     & .sm-phase button svg { display: none; }
+    & #sm-task { flex: 1 0 100%; height: 38px; }
     & .sm-foot small { width: 100%; text-align: center; }
     & .sm-foot { justify-content: center; }
     & .sm-search:has(input:not(:placeholder-shown)) + .sm-body .sm-phase { display: none; }
