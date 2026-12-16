@@ -75,4 +75,3 @@ if __name__ == "__main__":
     with args.output.open("x", encoding="utf-8") as f:
         json.dump(report, f, indent=2, ensure_ascii=False)
     print(json.dumps({k: v for k, v in report.items() if k != "results"}))
-
