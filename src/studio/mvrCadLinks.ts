@@ -27,7 +27,9 @@ export type CadLink = {
  * cannot identify a support, even if it matches exactly one local truss. */
 export type CadParent = { kind: string; name: string; uuid?: string };
 
-function duplicateIds(doc: Document) {
+type Hierarchy = { root: Element; objects: { node: Element }[] };
+
+function duplicateIds(doc: Hierarchy) {
   const ids = new Set<string>();
   const duplicates = new Set<string>();
   const objects = doc.root.getElementsByTagNameNS('*', '*');
@@ -42,7 +44,7 @@ function duplicateIds(doc: Document) {
 
 /** Follow the exact ChildList chain used by the strict transform reader,
  * including identity transforms. Reuse each path across siblings and breaks. */
-export function cadAncestry(doc: Document) {
+export function cadAncestry(doc: Hierarchy) {
   type Trail = { path: string[]; parents: CadParent[] };
   const duplicates = duplicateIds(doc);
   const cache = new Map<Element, Trail>();

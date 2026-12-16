@@ -87,13 +87,40 @@ def run(page, base):
     def mvr(name, data):
         return dict(name=name, mimeType='application/zip', buffer=data)
 
-    def review():
+    def comparison():
+        expect(q('#mc-state')).to_contain_text('1 support change', timeout=25000)
+        q('#mc-filter').select_option(label='Support changes · 1')
+        expect(q('#mc-list article')).to_have_count(1)
+        for piece in (old, new):
+            expect(q('#mc-list')).to_contain_text('Support · ' + piece['name'])
+        with page.expect_download() as report:
+            q('#mc-json').click()
+        data = json.loads(report.value.path().read_bytes())
+        assert data['totals']['changed'] == 1 and data['totals']['uuid'] == 400
+        row = data['rows'][0]
+        assert row['changes'] == ['Support'] and row['distanceMm'] == 0
+        for side in ('studio', 'returned'):
+            support = row[side]['support']
+            assert support['verified'] and support['uuid']
+            q('#mc-search').fill(support['uuid'])
+            expect(q('#mc-list article')).to_have_count(1)
+        assert row['studio']['support']['uuid'] != row['returned']['support']['uuid']
+
+    def review(compare=False):
         page.keyboard.press('/')
         search = q('.sm-search input')
-        search.fill('CAD revision')
-        with page.expect_file_chooser() as picker:
+        returned = mvr('Returned.mvr', incoming)
+        if compare:
+            search.fill('compare MVR')
             search.press('Enter')
-        picker.value.set_files(mvr('Returned.mvr', incoming))
+            q('#mc-file').set_input_files(returned)
+            comparison()
+            q('#mc-revise').click()
+        else:
+            search.fill('CAD revision')
+            with page.expect_file_chooser() as picker:
+                search.press('Enter')
+            picker.value.set_files(returned)
         expect(q('#mi-count-hang')).to_have_text('1', timeout=25000)
         expect(field).to_be_enabled()
         expect(field).not_to_be_checked()
@@ -102,7 +129,7 @@ def run(page, base):
         expect(q('#mi-fixtures .mi-unit')).to_have_count(1)
         expect(q('#mi-fixtures .mi-path')).to_contain_text('Touring pod')
 
-    review()
+    review(compare=True)
     field.check()
     expect(choice).to_be_enabled()
     expect(q('#mi-fixtures')).to_contain_text('Original support unknown')
@@ -134,6 +161,13 @@ def run(page, base):
     expect(q('#mi-fixtures')).to_contain_text(new['name'])
     expect(q('#mi-summary')).to_contain_text('400 verified fixtures · 1 to update')
     expect(q('#mi-audition')).to_be_hidden()
+    q('#mi-compare').click()
+    comparison()
+    q('#mc-back').click()
+    expect(field).to_be_checked()
+    expect(choice.locator('..')).to_contain_text('CAD only')
+    expect(apply).to_be_enabled()
+    print('PASS standalone and nested support comparison, JSON and UUID search, preserved review.')
     for width in (1440, 390):
         page.set_viewport_size({'width': width, 'height': 920})
         for selector in ('#mi-body', '#mi-layout', '#mi-cad', '#mi-list', '#mi-fixtures .mi-unit'):

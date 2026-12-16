@@ -8,8 +8,10 @@ import { plotProfiles } from './portablePlot';
 import { readEquipmentFiles } from './mvrArchive';
 import { patchProfile, pastPlanning } from './patchProfile';
 import { compareSceneReturns } from './mvrReturnScene';
+import { cadAncestry } from './mvrCadLinks';
+import { supportIndex } from './cadSupports';
 
-type Rig = Pick<Show, 'fixtures' | 'venue'>;
+type Rig = Pick<Show, 'fixtures' | 'venue' | 'set'>;
 interface Mount {
   row: number;
   uuid: string;
@@ -23,6 +25,7 @@ interface Mount {
   world?: number[];
   focusId: string;
   focus?: { name: string; world: number[] };
+  support?: { label: string; uuid?: string; verified: boolean };
   spec: string;
   mode: string;
   model?: string;
@@ -64,6 +67,7 @@ function address(node?: Element) {
 function inventory(bytes: Uint8Array) {
   const root = readScene(bytes);
   const rows: Mount[] = [];
+  const objects: { node: Element }[] = [];
   let mounts = 0;
   const uuids = new Map<string, number>();
   const targets = new Map<string, Mount['focus']>();
@@ -145,6 +149,7 @@ function inventory(bytes: Uint8Array) {
         } else starts.set(row.address, row);
       }
       rows.push(row);
+      objects.push({ node });
     }
   }
   function visit(node: Element, parent: number[] | undefined, depth: number, problem = '') {
@@ -186,7 +191,7 @@ function inventory(bytes: Uint8Array) {
       if (!row.focus || uuids.has(row.focusId)) row.issues.push('Missing, duplicated or invalid FocusPoint.');
     }
   }
-  return { rows, mounts, root };
+  return { rows, mounts, root, objects };
 }
 
 /** Compare two actual archive inventories, independently of the open Studio show.
@@ -407,6 +412,18 @@ function pair(a: Mount[], b: Mount[]) {
 export function compareMvr(show: Rig, bytes: Uint8Array) {
   const warnings: string[] = [];
   const file = inventory(bytes);
+  const { parents: cadParents } = cadAncestry(file);
+  const supports = supportIndex(show);
+  // A flat archive has no public ownership evidence. Never infer a detach
+  // from an absent parent, or trust a private manifest in a tolerant read.
+  const nesting = file.rows.map((m, i) => {
+    const parent = cadParents[i].findLast((p) => p.kind === 'Truss' || p.kind === 'SceneObject');
+    if (!parent) return;
+    const mount = supports.drawing({ cadParents }, i, m.uuid)!;
+    m.support = { label: parent.name || mount.label, uuid: parent.uuid, verified: !mount.problem };
+    if (mount.problem) m.issues.push('Support · ' + mount.problem);
+    return mount;
+  });
   if (!file.mounts) warnings.push('No fixtures in this file. Check whether you received only scenery.');
   let links: ReturnType<typeof plotProfiles>['links'] | undefined;
   try {
@@ -512,6 +529,13 @@ export function compareMvr(show: Rig, bytes: Uint8Array) {
         a.mode = f.personality.mode;
       }
       Object.assign(row, differences(a, b, row.match));
+      const mount = nesting[b.row - 1];
+      if (mount && row.match === 'uuid') {
+        const current = supports.current(f.id);
+        a.support = { label: current.label, uuid: current.key ?? undefined, verified: !current.problem };
+        if (current.problem) a.issues.push('Support · ' + current.problem);
+        if (!mount.problem && !current.problem && mount.key !== current.key) row.changes.push('Support');
+      }
     }
     totals[row.match]++;
     if (row.match === 'uuid' && row.changes.length) totals.changed++;

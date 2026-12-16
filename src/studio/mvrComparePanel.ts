@@ -34,9 +34,11 @@ function side(m?: ComparisonRow['studio']) {
  <small>ID ${esc(m.fixtureID || '—')} · Numeric ${esc(m.numericID || '—')} · Unit ${esc(m.unit || '—')}</small>
  DMX ${esc(m.address || '—')} · Break ${m.break} · ${m.slots ?? '?'} slots
  <small>${esc(m.mode || 'No mode')}</small>
+ ${m.support ? '<small>Support · ' + esc(m.support.label) + (m.support.verified ? '' : ' · unverified') + '</small>' : ''}
  ${m.world ? m.world.slice(9).map(fmt).join(', ') + ' mm' : 'Unknown pose'}
  <details><summary>Identity & profile</summary>
  <small>${esc(m.uuid || 'No UUID')}</small>
+ ${m.support?.uuid ? '<small>Support UUID · ' + esc(m.support.uuid) + '</small>' : ''}
  <small>${esc(m.model || '')}</small>
  <small>${esc(m.spec || 'No profile link')}</small>
  ${m.profileBytes === 'repacked' ? 'GDTF repacked · all files identical' :
@@ -50,7 +52,7 @@ function line(r: ComparisonRow) {
   const direction =
     r.axisDegrees !== undefined && r.axisDegrees > 0.001 ? fmt(r.axisDegrees) + '° axis change' : '';
   return `<article><div><strong class="mc-${r.match}">${labels[r.match]}</strong>
- <small>${r.changes.join(' · ') || (r.match === 'uuid' ? 'No measured change' : '')}</small>
+ <small>${r.changes.join(' · ') || (r.match === 'uuid' ? hasIssue(r) ? 'Review issues' : 'No measured change' : '')}</small>
  ${movement}<br>${direction}</div>${side(r.studio)}${side(r.returned)}
  ${[r.studio, r.returned].map((m, i) => (m?.issues.length ? `<div class="mc-warn">${i ? 'Returned' : 'Studio'} · ${esc(m.issues.join(' '))}</div>` : '')).join('')}</article>`;
 }
@@ -115,6 +117,7 @@ export function openMvrCompare(show: Show, source?: File, revise?: (file: File) 
   function display(report: MvrComparison, file: File) {
     const { rows, totals: t } = report;
     const labelsOnly = rows.filter(metadataOnly).length;
+    const supports = rows.filter((r) => r.changes.includes('Support')).length;
     const filters: [string, (r: ComparisonRow) => boolean][] = [
       ['All rows', () => true],
       ['Review issues', hasIssue],
@@ -131,6 +134,7 @@ export function openMvrCompare(show: Show, source?: File, revise?: (file: File) 
       ['Ambiguous', (r) => r.match === 'ambiguous'],
       ['Missing', (r) => r.match === 'missing'],
       ['Unexpected', (r) => r.match === 'unexpected'],
+      ['Support changes', (r) => r.changes.includes('Support')],
     ];
     state.textContent = [
       report.returnedMounts + ' mounts returned',
@@ -141,6 +145,7 @@ export function openMvrCompare(show: Show, source?: File, revise?: (file: File) 
       rows.filter((r) => r.match === 'uuid' && r.changes.includes('Position')).length + ' moved',
       rows.filter((r) => r.match === 'uuid' && r.changes.includes('Orientation')).length + ' reoriented',
       rows.filter((r) => r.match === 'uuid' && r.changes.includes('Mode')).length + ' mode changes',
+      supports && supports + (supports === 1 ? ' support change' : ' support changes'),
       t.number && t.number + ' ID candidates',
       t.name && t.name + ' name candidates',
       t.ambiguous && t.ambiguous + ' ambiguous',
@@ -174,6 +179,8 @@ export function openMvrCompare(show: Show, source?: File, revise?: (file: File) 
                 m.mode,
                 m.model,
                 m.spec,
+                m.support?.label,
+                m.support?.uuid,
                 ...m.issues,
               ].join(' ')
             : '',
@@ -249,7 +256,9 @@ export function openMvrCompare(show: Show, source?: File, revise?: (file: File) 
         display(data.report, file);
       };
       timer = setTimeout(() => fail('Comparison timed out. Try a smaller plot.'), 60000);
-      job.postMessage({ fixtures: show.fixtures, venue: show.venue, file });
+      // Do not transfer large scenic meshes to a comparison worker.
+      const set = show.set?.map(({ id, name, hung, fixtureId }) => ({ id, name, hung, fixtureId }));
+      job.postMessage({ fixtures: show.fixtures, venue: show.venue, set, file });
     } catch (e) {
       fail(e instanceof Error ? e.message : 'Cannot start comparison.');
     }
