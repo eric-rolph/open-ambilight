@@ -46,22 +46,36 @@ export function cadAudition(host: HTMLElement, before: Show, music: TraceMusic, 
   let pair: { a: Recall; b: Recall } | undefined;
   let serial = 0;
   let selection: ChannelOwners | undefined;
-  function plot() {
-    if (sample) view?.draw(sample.before, sample.after, selection);
-    else if (pair) view?.draw(pair.a.frame, pair.b.frame, selection);
+  const aim = find<HTMLSelectElement>('aim');
+  aim.value = before.outputAimPreview ? 'motor' : 'design';
+  const motor = () => aim.value === 'motor';
+  function frames() {
+    return motor()
+      ? [sample?.motorBefore ?? pair?.a.motor, sample?.motorAfter ?? pair?.b.motor]
+      : [sample?.before ?? pair?.a.frame, sample?.after ?? pair?.b.frame];
   }
+  function plot() {
+    const [a, b] = frames();
+    if (a && b) view?.draw(a, b, selection);
+  }
+  function labelAim() {
+    find('aim-note').textContent = motor()
+      ? 'DMX aim shows simulated motor targets before channel rounding. No hardware output.'
+      : 'Design aim includes simulated audience sweeps. Choose DMX aim to check motor targets.';
+  }
+  labelAim();
+  aim.onchange = () => { labelAim(); draw(selection); };
   const stage = cadStagePanel(host, before, plot);
   function draw(owners?: ChannelOwners) {
     selection = owners;
     if (!view) return;
-    const a = sample?.before ?? pair?.a.frame;
-    const b = sample?.after ?? pair?.b.frame;
+    const [a, b] = frames();
     if (!a || !b) return;
     const id = view.highlight;
     find('highlight').hidden = !!owners;
     const visible = stage.draw({
       after: view.after, a, b, at: sample?.at ?? pair!.a.age,
-      isolated: view.row.slot !== undefined,
+      isolated: view.row.slot !== undefined, motorAim: motor(),
       owners: owners ?? (id ? { before: id, after: id } : undefined),
     });
     if (!visible) plot();

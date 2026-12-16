@@ -16,6 +16,9 @@ export const cadStageControls = `
       <button type="button" id="mi-view-plot" aria-pressed="true">${icon('Grid2x2', 14)} Plot</button>
       <button type="button" id="mi-view-stage" aria-pressed="false">${icon('Box', 14)} 3D stage</button>
     </div>
+    <label id="mi-aim-field">Aim <select id="mi-aim" aria-describedby="mi-aim-note">
+      <option value="design">Design aim</option><option value="motor">DMX aim</option>
+    </select></label>
     <div id="mi-view-settings" hidden>
       <label>Camera <select id="mi-camera"></select></label>
       <label>Compare <select id="mi-compare-mode"><option value="pair">Side by side</option><option value="wipe">Split view</option></select></label>
@@ -32,6 +35,7 @@ export const cadStageControls = `
       <span id="mi-sightline"></span>
     </div>
   </div>
+  <p id="mi-aim-note"></p>
   <p id="mi-view-status" role="status"></p>
   <div id="mi-stage-pair" hidden>
     <div class="mi-stage-labels"><b>Studio</b><b id="mi-stage-proposed">Proposed</b></div>
@@ -61,6 +65,7 @@ export const cadStageControls = `
 type Snapshot = {
   after: Show; a: Frame; b: Frame; at: number; isolated: boolean;
   owners?: ChannelOwners;
+  motorAim: boolean;
 };
 
 export function cadStagePanel(host: HTMLElement, before: Show, redrawPlot: () => void) {

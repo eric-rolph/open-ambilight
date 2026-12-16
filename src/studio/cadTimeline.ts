@@ -22,8 +22,10 @@ export function cadTimeline(before: Show, after: Show, index: number, music: Tra
   // Exact loop marks can be inside the last 0.001% of a long cue.
   const requested = Math.max(0, fraction) * duration;
   const offset = start + requested < end ? requested : duration - Math.min(duration * 1e-5, 1 / PLAYER_RATE);
-  const a = tracePlayer(before, music, start + offset),
-    b = tracePlayer(after, music, start + offset);
+  // Keep both views for this exact motor history. Toggling aim is a redraw,
+  // never a new seek. The worker clones shared RGB buffers only once per tick.
+  const a = tracePlayer({ ...before, outputAimPreview: false }, music, start + offset),
+    b = tracePlayer({ ...after, outputAimPreview: false }, music, start + offset);
   const compare = instantTrace(a.patch, b.patch);
   let tick = 0;
   let left: Uint8Array, right: Uint8Array;
@@ -37,6 +39,8 @@ export function cadTimeline(before: Show, after: Show, index: number, music: Tra
     return {
       before: a.player.preview,
       after: b.player.preview,
+      motorBefore: a.player.motorPreview(),
+      motorAfter: b.player.motorPreview(),
       at: status.time,
       age,
       fraction: age / duration,

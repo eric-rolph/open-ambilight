@@ -13,6 +13,7 @@ export interface StageCard {
   haze: boolean;
   at: number;
   isolated: boolean;
+  motorAim: boolean;
   cue: string;
   source: string;
   proposal: string;
@@ -65,7 +66,8 @@ export function stageCard(left: HTMLCanvasElement, right: HTMLCanvasElement, car
   text((card.isolated ? 'Isolated step   +' : 'Show time   ') + stamp, 1328, 73, 320, aqua, 21, true);
   ctx.textAlign = 'left';
   const camera = cameraDescription(card.pose, card.angle);
-  text([camera, card.haze ? 'Haze on' : 'Haze off', card.source].join('   /   '), 32, 104, 1296, muted);
+  const aim = card.motorAim ? 'DMX aim · simulated motor targets' : 'Design aim · audience sweeps simulated';
+  text([aim, camera, card.haze ? 'Haze on' : 'Haze off', card.source].join('   /   '), 32, 104, 1296, muted);
   const channel = card.owners?.channel;
   const side = (show: Show, x: number, image: HTMLCanvasElement, title: string, color: string,
     id?: string, byte?: number) => {

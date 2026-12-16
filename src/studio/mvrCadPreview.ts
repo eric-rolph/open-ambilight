@@ -16,7 +16,7 @@ export function sampleCadCue(show: Show, row: CadCue, fraction: number) {
   const end = executor ? 4 : (show.cues[row.index + 1]?.time ?? show.duration);
   const age = (end - start) * Math.min(0.99999, Math.max(0, fraction));
   const frame = engine.render({
-    show,
+    show: { ...show, outputAimPreview: false },
     cue: executor ? isolatedBackground(cue) : cue,
     mix: 1,
     time: start + age,
@@ -27,5 +27,5 @@ export function sampleCadCue(show: Show, row: CadCue, fraction: number) {
     executors: executor ? [isolatedExecutor(executor, show.bpm, age, row.index + 1)] : undefined,
     audio: EMPTY_AUDIO_ANALYSIS,
   });
-  return { frame, age, outputAim: engine.outputAim };
+  return { frame, motor: engine.motorPreview(show.fixtures, start + age), age, outputAim: engine.outputAim };
 }

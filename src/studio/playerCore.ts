@@ -28,6 +28,10 @@ export class PlayerCore {
   get preview(): Frame {
     return this.blackout ? this.dark : this.engine.frame;
   }
+  /** A read-only stage projection of the same tick that fed the encoder. */
+  motorPreview(): Frame {
+    return this.blackout ? this.dark : this.engine.motorPreview(this.show.fixtures, this.status().time);
+  }
   setMaster(value: number) {
     if (!(Number.isFinite(value) && value >= 0 && value <= 1))
       throw Error('Use a master level from 0 to 100%.');

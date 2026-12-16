@@ -593,6 +593,21 @@ export class ShowEngine {
   // A separate drive prevents a preview yoke's momentum leaking into a
   // physical cue when exiting, crossfading or muting a houseward look.
   readonly outputAim = new Map<string, Aim>();
+  private motorView(f: Fixture, motors: Aim, time: number) {
+    const sign = battenSign(f);
+    const world = sign ? { ...motors, pan: sign * motors.tilt, tilt: f.tilt } : motors;
+    return matchedPose(f, world, this.fittings.get(f.id)!, time);
+  }
+  // Read the already damped motor targets without advancing either drive.
+  // Keep the fixed and muted fixtures at their visual mount positions.
+  motorPreview(fixtures: Fixture[], time: number): Frame {
+    const aim = new Map(this.frame.aim);
+    for (const f of fixtures) {
+      const motors = this.outputAim.get(f.id);
+      if (f.enabled && motors && this.fittings.has(f.id)) aim.set(f.id, this.motorView(f, motors, time));
+    }
+    return { ...this.frame, aim };
+  }
   private readonly intensityOnly = new Set<string>();
   private readonly fittings = new Map<string, Equipment>();
   private outputDrives = new Map<string, HeadDrive>();
@@ -1059,11 +1074,7 @@ export class ShowEngine {
         this.outputAim.set(f.id, motors);
         // Inspect the output drive AFTER damping. Never send the audience flyout
         // back to the drive or apply a second round of preview smoothing to it.
-        if (show.outputAimPreview) {
-          const sign=battenSign(f);
-          const world=sign?{...motors,pan:sign*motors.tilt,tilt:f.tilt}:motors;
-          this.frame.aim.set(f.id,matchedPose(f,world,this.fittings.get(f.id)!,time));
-        } else this.frame.aim.set(f.id,visual);
+        this.frame.aim.set(f.id, show.outputAimPreview ? this.motorView(f, motors, time) : visual);
       }
     }
     return this.frame;

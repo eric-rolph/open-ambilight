@@ -194,7 +194,22 @@ def run(page, base, gpu):
         assert min(difference(x,y) for x,y in zip((a,b), with_wall)) > .1
         stamp(6, 0)
         capture('wall')
-        save_pair('wall')
+        design = save_pair('wall')
+        aim = q('#mi-aim')
+        expect(aim).to_have_value('design')
+        expect(q('#mi-aim-note')).to_contain_text('simulated audience sweeps')
+        delta = q('#mi-delta').inner_text()
+        aim.select_option('motor')
+        expect(q('#mi-aim-note')).to_contain_text('simulated motor targets')
+        stamp(6, 0)
+        assert q('#mi-delta').inner_text() == delta
+        motors = save_pair('dmx')
+        def pixels(data):
+            return Image.open(BytesIO(data)).convert('RGB').crop((32, 158, 1328, 558))
+        assert difference(pixels(design), pixels(motors)) > 1
+        aim.select_option('design')
+        assert save_pair('design') == design
+        print('PASS same tick, visible change from design to motor aim, identical channel delta and exact visual restore')
         expect(q('#mi-mount-summary')).to_have_text('24 mount offsets changed')
         mounts = q('#mi-mounts summary')
         mounts.press('Enter')
@@ -376,6 +391,13 @@ def run(page, base, gpu):
         capture('mount-trace')
         card = save_pair('channel')
         assert card == save_pair('repeat'), 'Repeated export changed a frozen view'
+        detail = q('#mi-channel-detail').inner_text()
+        aim.select_option('motor')
+        stamp(7, frozen + .025)
+        expect(q('button.mi-channel-row')).to_have_attribute('aria-pressed', 'true')
+        assert q('#mi-channel-detail').inner_text() == detail
+        aim.select_option('design')
+        assert save_pair('after-aim') == card
         stamp(7, frozen + .025)
         print('PASS matched PNGs for both views and repeat capture on the same selected channel')
         print('PASS cue 8 paired canvas loop', times, 'ms. Selected fine pan tracked both frames.')

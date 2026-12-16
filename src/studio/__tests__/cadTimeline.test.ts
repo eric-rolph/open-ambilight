@@ -119,6 +119,24 @@ describe('synchronized CAD rehearsal', () => {
       changed: 0,
     });
   });
+  it('keeps the motor view on the same tick as design aim even when a stored DMX preview is on', () => {
+    const s = productionNightfall(false, 'redrocks');
+    s.outputAimPreview = true;
+    const compare = cadTimeline(s, s, 6, { audio: 'measured', sensitivity: 1 });
+    const control = new PlayerCore(s, 'timeline', (t) => recordingAnalysis(t, 1));
+    control.command('go', 0);
+    control.command('seek', 0, s.cues[6].time);
+    for (let i = 0; i < 5; ++i) {
+      const f = i ? compare.next() : compare.current;
+      control.tick(i * 25);
+      expect(f.motorBefore.aim).toEqual(control.preview.aim);
+      expect(f.motorAfter.aim).toEqual(f.motorBefore.aim);
+      expect(f.motorBefore.rgb).toBe(f.before.rgb);
+      expect(f.before.aim.get(s.fixtures[0].id)).not.toEqual(f.motorBefore.aim.get(s.fixtures[0].id));
+      expect(f.delta.changed).toBe(0);
+    }
+    expect(s.outputAimPreview).toBe(true);
+  }, 15000);
   it('uses recorded executor actions when locating inside a cue and rejects unmatched timelines', () => {
     const a = plot();
     const e = makeExecutor(2, [a.cues[1]]);
