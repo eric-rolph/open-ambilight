@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createShow, fixture } from '../presets';
+import { buildPatch } from '../patch';
+import { productionNightfall } from '../nightfallRig';
 import { findTargets } from '../showTargets';
 import { touringModes } from '../touring';
 
@@ -64,6 +66,44 @@ describe('Show navigation targets', () => {
     expect(findTargets(s, 'dmx 12')).toEqual([]);
     s.fixtures[0].dmxChannel = 1;
     expect(findTargets(s, 'dmx 12.1').map((r) => r.index)).toEqual([0, 1]);
+  });
+
+  it('locates individual manufacturer functions and cells in the active Nightfall patch', () => {
+    const s = productionNightfall(false, 'redrocks');
+    const patch = buildPatch(s.fixtures);
+    for (const input of ['U1.035', 'DMX U001.35', 'dmx: u1 / 035', ' Ｕ１．０３５ ']) {
+      expect(findTargets(s, input, patch)).toMatchObject([{
+        kind: 'fixture', index: 0, title: 'Fixture 1 · Truss 1 1',
+        detail: expect.stringContaining('U1.035 · Slot 35 · Fixed gobo · DMX 1.001 · Ayrton'),
+      }]);
+    }
+    expect(findTargets(s, 'DMX U26.086', patch)).toMatchObject([{
+      index: 320, detail: expect.stringContaining('U26.086 · Slot 86 · Cell 20 red · DMX 26.001'),
+    }]);
+    expect(findTargets(s, 'DMX 1.035', patch)).toEqual([]);
+  });
+
+  it('skips tail padding and continues numbering local slots across split universes', () => {
+    const s = show();
+    s.fixtures = [{ ...s.fixtures[0], profile: 'rgb', ledCount: 172, dmxChannel: 509, name: 'U12.512' }];
+    const patch = buildPatch(s.fixtures);
+    expect(findTargets(s, 'U12.511', patch)[0].detail).toContain('Slot 3 · LED 1 · Blue');
+    expect(findTargets(s, 'U13.001', patch)[0].detail).toContain('Slot 4 · LED 2 · Red');
+    expect(findTargets(s, 'U14.003', patch)[0].detail).toContain('Slot 516 · LED 172 · Blue · DMX 12.509 · MVR ID SL-02');
+    for (const q of ['U12.512', 'U13.511', 'DMX U13.512', 'U14.004', 'U0.1', 'U32769.1', 'U13.0', 'U13.513', 'U13.', 'U13..2'])
+      expect(findTargets(s, q, patch)).toEqual([]);
+  });
+
+  it('offers both sides of a collision with diagnostics but never guesses a slot for an invalid mode', () => {
+    const s = show();
+    s.fixtures[0].dmxChannel = 2;
+    const hits = findTargets(s, 'U12.002');
+    expect(hits.map(h => h.index)).toEqual([0, 1]);
+    expect(hits.every(h => h.detail.includes('Overlap at 12.2'))).toBe(true);
+    expect(hits[1].detail).toContain('Disabled');
+    s.fixtures[1].dmxChannel = 511;
+    expect(findTargets(s, 'U12.511')).toEqual([]);
+    expect(findTargets(s, 'U12.002')[0].index).toBe(0);
   });
 
   it('handles punctuation, accented names, non-Latin scripts and manufacturer metadata', () => {

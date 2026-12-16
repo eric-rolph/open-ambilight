@@ -28,7 +28,9 @@ describe('Studio tool search', () => {
   it('reserves explicit locators for the active production', () => {
     for (const query of ['cue 7', 'fixture #400', 'dmx 1.001', 'DMX 2 / 46', 'cue:.5', 'mvr id LX3'])
       expect(directLookup(query)).toBe(true);
-    for (const query of ['Cue timing', 'dmx output', 'MVR', 'fixture groups', 'Cue7'])
+    for (const query of ['U1.035', 'DMX U26.086', 'dmx: u1 / 035', 'Ｕ１．０３５', 'U1.', 'U1..2', 'U32769.513'])
+      expect(directLookup(query)).toBe(true);
+    for (const query of ['Cue timing', 'dmx output', 'MVR', 'fixture groups', 'Cue7', 'DMX universe routing', 'U2 tour'])
       expect(directLookup(query)).toBe(false);
   });
   it('puts names above descriptions, allows partial tokens and keeps stable ties', () => {

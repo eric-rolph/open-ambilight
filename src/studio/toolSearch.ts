@@ -29,9 +29,15 @@ export function exactTool(query: string): string | undefined {
   return names.get(normalize(query));
 }
 
+/** Reserve partial and invalid U addresses too, without swallowing "DMX universe routing". */
+export function isChannelLookup(text: string) {
+  return /^(?:dmx(?=[\s:#@])\s*[:@#]?\s*)?u[+-]?\d[\d\s./:+-]*$/i.test(text.trim().normalize('NFKC'));
+}
+
 /** Only explicit numeric locators are exclusive. "Cue timing" must still find the timing editor. */
 export function directLookup(text: string) {
-  return /^(?:cue|fixture|dmx)(?=[\s:#@])\s*[:@#]?\s*[\d.]+(?:\s*[/:.]\s*\d+)?$|^mvr\s+id\s+\S/i.test(text.trim().normalize('NFKC'));
+  return isChannelLookup(text) ||
+    /^(?:cue|fixture|dmx)(?=[\s:#@])\s*[:@#]?\s*[\d.]+(?:\s*[/:.]\s*\d+)?$|^mvr\s+id\s+\S/i.test(text.trim().normalize('NFKC'));
 }
 
 // Preserve the production order on a tie. No score can turn a search into an automatic command.

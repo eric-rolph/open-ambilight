@@ -4,6 +4,7 @@ import { buildPatch, type Patch } from './patch';
 import { clock } from './ui';
 import { mountOffline } from './offlineStudio';
 import { findTargets } from './showTargets';
+import { slotAddress } from './outputReview';
 import { isNightfallRig } from './nightfallRig';
 import { findExchange, isNativeProjectQuery } from './exchangeFinder';
 import { projectKindFor } from './nativeFormats';
@@ -446,6 +447,8 @@ export function project(
   const touring = isNightfallRig(s);
   const available = (id: string) => id !== 'rigModes' || touring;
   const guides = taskGuides(s);
+  const sample = patch.rows.find(row => row.spans.length && !row.errors.length);
+  const channelExample = sample ? 'U' + slotAddress(sample.endUniverse, sample.endChannel) : 'U1.035';
   const initialGuide = context.guided && guides.some(g => g.id === activeGuide) ? activeGuide : '';
   open(
     'Show file & tools',
@@ -457,7 +460,7 @@ export function project(
     <div class="sm-body">
       <div class="sm-phase" role="group" aria-label="Show tools by workflow">${Object.entries(workflow)
         .map(([key, [name, glyph]]) => `<button type="button" data-phase="${key}" aria-pressed="${key === phase}">${icon(glyph, 16)}${name}</button>`).join('')}
-        <div class="sm-hints"><strong>Try a search</strong>${['Cue 1', 'Fixture 1', 'DMX 1.001', 'REAPER'].map(example =>
+        <div class="sm-hints"><strong>Try a search</strong>${['Cue 1', 'Fixture 1', channelExample, 'REAPER'].map(example =>
           `<button type="button" data-query="${example}">${example}${icon('ArrowRight', 13)}</button>`).join('')}</div>
       </div>
       <div class="sm-main">
@@ -508,7 +511,7 @@ export function project(
       const exact = exactTool(raw);
       const suggested = context.guided && !exact && !direct && guideMatch(guides, raw);
       if (suggested) sections.push(`<div class="sm-group"><h3>Task guide · ${suggested.steps.length} steps</h3><div class="sm-row">${jump(suggested, true)}</div></div>`);
-      const targets = exact ? [] : findTargets(s, raw);
+      const targets = exact ? [] : findTargets(s, raw, patch);
       const toolsFound = direct ? [] : exact ? [...tools, ...fileActions].filter(row => row[0] === exact) : rankTools(tools.filter(([id]) => available(id)), raw);
       const format = direct || exact ? undefined : formatResult(raw);
       const demos = direct || exact ? [] : rankTools(practice, raw);
@@ -533,7 +536,7 @@ export function project(
         ? context.canInspect ? 'Select a cue to pause and edit, or a fixture to inspect.' : 'Return to Design in Preview and stop live inputs to inspect cues or fixtures.'
         : 'Search across all tools · Use ↑ ↓ to select and Enter to open.';
       if (!sections.length) sections.push('<p class="sm-empty">' + (direct
-        ? 'No match in this show. Use cue call numbers, fixture rows or DMX start addresses.'
+        ? 'No match in this show. Try Cue 1, Fixture 1, DMX 1.001 for a fixture start or ' + channelExample + ' for a patched channel.'
         : 'No matches. Try a tool name, a cue number or a file extension.') + '</p>');
     } else if (guide) {
       count.textContent = '';

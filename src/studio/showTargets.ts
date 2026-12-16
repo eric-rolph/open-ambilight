@@ -1,5 +1,8 @@
 import { callLabel, callNumber } from './callNumbers';
 import type { Fixture, Show } from './model';
+import { channelName, slotAddress } from './outputReview';
+import { buildPatch, MAX_UNIVERSE, type Patch } from './patch';
+import { isChannelLookup } from './toolSearch';
 
 type Target = { kind: 'cue' | 'fixture'; index: number; title: string; detail: string };
 const limit = 8;
@@ -35,7 +38,7 @@ function describe(s: Show, kind: Target['kind'], index: number): Target {
   const p = f.personality;
   const ids = plotIds(f);
   const detail = [
-    'DMX ' + f.dmxUniverse + '.' + String(f.dmxChannel).padStart(3, '0'),
+    'DMX ' + slotAddress(f.dmxUniverse, f.dmxChannel),
     p && [p.manufacturer, p.name, p.mode].join(' '),
     ids.length && 'MVR ID ' + ids.join(' / '),
     !f.enabled && 'Disabled',
@@ -55,14 +58,49 @@ function matchingFixtures(s: Show, matches: (f: Fixture) => boolean) {
   return hits;
 }
 
+/** Walk actual spans rather than materializing a per-channel index. Padding between
+ * whole pixels has no owner, and does not advance the fixture's local slot. */
+function channelTargets(s: Show, value: string, patch?: Patch): Target[] {
+  const match = /^u(\d+)\s*[./:]\s*(\d+)$/.exec(value);
+  if (!match) return [];
+  const universe = Number(match[1]), channel = Number(match[2]);
+  if (universe < 1 || universe > MAX_UNIVERSE || channel < 1 || channel > 512) return [];
+  const hits: Target[] = [];
+  const { rows } = patch ?? buildPatch(s.fixtures);
+  for (let i = 0; i < rows.length && hits.length < limit; i++) {
+    const row = rows[i], f = s.fixtures[i];
+    if (!row.spans.length || universe < row.spans[0].universe || universe > row.endUniverse || f?.id !== row.id) continue;
+    const width = row.custom ? row.channels : row.channels / row.fixture.ledCount;
+    let offset = 0;
+    for (const span of row.spans) {
+      const size = span.count * width;
+      if (span.universe < universe) {
+        offset += size;
+        continue;
+      }
+      const delta = channel - span.channel;
+      if (span.universe === universe && delta >= 0 && delta < size) {
+        const slot = offset + delta;
+        const hit = describe(s, 'fixture', i);
+        hit.detail = ['U' + slotAddress(universe, channel), 'Slot ' + (slot + 1), channelName(f, slot),
+          hit.detail, ...row.errors].join(' · ');
+        hits.push(hit);
+      }
+      break;
+    }
+  }
+  return hits;
+}
+
 /** Return plain text for display. Numeric addresses never fall back to a partial name match. */
-export function findTargets(s: Show, query: string): Target[] {
+export function findTargets(s: Show, query: string, patch?: Patch): Target[] {
   const text = query.trim().normalize('NFKC').toLowerCase();
   const prefix = /^(cue|fixture|dmx|mvr)(?=$|[\s:#@])/.exec(text);
   const scope = prefix?.[1];
   const value = scope ? text.slice(scope.length).replace(/^\s*[:#@]?\s*/, '') : text;
   if (!value) return [];
 
+  if (isChannelLookup(text)) return channelTargets(s, value, patch);
   if (scope === 'dmx') {
     const address = /^(\d+)\s*[./:]\s*(\d+)$/.exec(value);
     if (!address) return [];
