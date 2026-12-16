@@ -85,25 +85,22 @@ function soundtrack(track: Track, s: Show) {
   };
 }
 
-// Scoped to preview rendering. The handle is detached immediately after each
-// draw so it can't leak into a desk frame, a comparison or a different project.
-export class DemoWall {
-  private display?: Display;
+// A wall source owns only procedural score and raster buffers. Independent
+// audition views must never share their pixels or a live stage attachment.
+export class DemoWallSource {
   private key = '';
   private frame?: (seconds: number) => ReturnType<typeof wallFrame>;
-  constructor(private stage: Stage) {
-    stage.gpu.layer.addEventListener('webglcontextlost', () => {
-      this.display = undefined;
-    });
-  }
   private preview?: { cue: Scene; base: Show['effects']; effects: Show['effects']; end: number; bpm: number };
   private overlay?: Show;
   renderShow(show: Show) {
     return this.overlay ?? show;
   }
+  detach() {
+    this.overlay = undefined;
+  }
   private raster?: Frame['rgb'];
-  attach(show: Show, t: number, flashes: boolean, edit?: Score, output?: DeskFrame,
-    process?: (frame: Frame) => Frame) {
+  sample(show: Show, t: number, flashes: boolean, edit?: Score, output?: DeskFrame,
+    process?: (frame: Frame) => Frame, requireMatrix = false) {
     this.overlay = undefined;
     const track = demoTrack(show);
     if (!track || !(t >= 0 && t < show.duration) || !show.master || !show.levels.center) return;
@@ -120,14 +117,14 @@ export class DemoWall {
     const native = output?.matrixImage;
     // Use the emitters themselves on other plots. A generic overlay must
     // never obscure a programmed, muted or differently mapped surface.
-    if (native && arena) return;
+    if ((native || requireMatrix) && arena) return;
     if (!arena) {
       let n = 0;
       for (const f of show.fixtures) {
         if (f.kind !== 'matrix') continue;
         if (
-          !f.enabled || (native && (f.ledCount !== 64 || f.width !== .027 || f.height !== .059 ||
-            f.rotation || ('projection' in f && f.projection) || output.rgb.get(f.id)?.length !== 192)) ||
+          !f.enabled || ((native || requireMatrix) && (f.ledCount !== 64 || f.width !== .027 || f.height !== .059 ||
+            f.rotation || ('projection' in f && f.projection) || output?.rgb.get(f.id)?.length !== 192)) ||
           f.group !== 'center' ||
           Math.abs(f.depth - 0.96) > 0.001 ||
           Math.abs(f.x - (0.285 + ((n % 16) * 0.43) / 15)) > 0.001 ||
@@ -203,13 +200,34 @@ export class DemoWall {
     if (!flashes) frame.photo = undefined;
     // Native pixels have already passed through the stage preview. Only process a procedural frame once.
     const display = !native && process ? process(frame) : frame;
+    return { frame: display, arena };
+  }
+}
+
+// Scoped to preview rendering. The handle is detached immediately after each
+// draw so it can't leak into a desk frame, a comparison or a different project.
+export class DemoWall {
+  private display?: Display;
+  constructor(private stage: Stage) {
+    stage.gpu.layer.addEventListener('webglcontextlost', () => {
+      this.display = undefined;
+    });
+  }
+  private readonly source = new DemoWallSource();
+  renderShow(show: Show) {
+    return this.source.renderShow(show);
+  }
+  attach(show: Show, t: number, flashes: boolean, edit?: Score, output?: DeskFrame,
+    process?: (frame: Frame) => Frame) {
+    const sample = this.source.sample(show, t, flashes, edit, output, process);
+    if (!sample) return;
     this.stage.gpu.surface = (gl, camera, w, h) => {
       this.display ??= new Display(gl, true);
-      this.display.draw(display, camera, w, h, show.venue, arena);
+      this.display.draw(sample.frame, camera, w, h, show.venue, sample.arena);
     };
   }
   detach() {
-    this.overlay = undefined;
+    this.source.detach();
     this.stage.gpu.surface = undefined;
   }
 }
