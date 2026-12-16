@@ -3,7 +3,7 @@ import { isHousePath } from './aerial';
 import { clamp, type Fixture, type Show, type Layer, type Cue } from './model';
 import { makeLayer } from './presets';
 import { fieldKept, recordEdits } from './programFields';
-import { layerPreserves } from './programming';
+import { keyedMovement, layerPreserves } from './programming';
 import { movementPriority } from './heads';
 import { pathMover, sampleFocusPath, validateFocusPath, type FocusPath, type FocusKey } from './focusPath';
 
@@ -145,6 +145,7 @@ export function checkGeneratedPath(s: Show, where: PathAddress) {
     const fields = l.focusPath?.active ? ['focusPath'] : [
       ...(l.point && !isHousePath(l.movement) ? ['point'] : []),
       ...(explicit ? ['movement'] : l.point ? [] : ['effect']),
+      ...(keyedMovement(l, head) ? ['choreography'] : []),
     ];
     const field = fields.find(k => keep.has(k));
     if (field) throw Error('A protected ' + field + ' on ' + l.name + ' already controls ' + head.name + '.');

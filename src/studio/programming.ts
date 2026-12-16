@@ -6,6 +6,10 @@ import { neutralArc } from './arcLook';
 import { attributes as linkedFields, type LibraryKind } from './library';
 import { layerKeys, cueKeys, fieldKept, fieldSource, sameField, type Author, type Program } from './programFields';
 import { destinations, directorPreviewReason, reviewTrackingRebuild } from './trackingRebuild';
+import { isHousePath } from './aerial';
+import { pathMover } from './focusPath';
+import { isLamp, movementPriority, pathFor } from './heads';
+import { pixelInput, pixelKind, pixelOn } from './pixelLook';
 
 export function layerPreserves(l: Layer) {
   const keys = new Set<string>(layerKeys.filter(k => fieldKept(l,k)));
@@ -210,19 +214,106 @@ export function assertProgramKept(before: readonly Cue[], after: readonly Cue[],
   return review;
 }
 
-function coveredBy(l: Layer, f: Fixture) {
-  return l.enabled && (l.mask ? l.mask.includes(f.id) : l.target === 'all' || l.target === f.group);
+// Compile masks once per review. A selected bank can include thousands of IDs.
+function coverage() {
+  const masks = new Map<Layer, Set<string>>();
+  return (l: Layer, f: Fixture) => {
+    if (!l.enabled) return false;
+    if (!l.mask) return l.target === 'all' || l.target === f.group;
+    let ids = masks.get(l);
+    if (!ids) masks.set(l, ids = new Set(l.mask));
+    return ids.has(f.id);
+  };
 }
-function protectedInput(c: Cue, f: Fixture, attr: Attribute) {
+type Covers = ReturnType<typeof coverage>;
+
+/** A focus path supersedes the movement figure, but leaves its dimmer,
+ * hue and optics available. A hold or inherited move has no keyed travel. */
+export function keyedMovement(l: Layer, f: Fixture) {
+  if (l.focusPath?.active && pathMover(f) && !isHousePath(l.movement)) return false;
+  if (pathFor(l, f) === 'hold' || (l.point && (!l.movement || l.movement === 'auto'))) return false;
+  return !!l.choreography?.keys.some(k => k.travel !== undefined || k.phase !== undefined || k.spread !== undefined);
+}
+
+// Match targetPose's back-to-front ties without sampling a particular beat.
+// A dark key is still part of the move. Only a zero base level removes it.
+const optics = ['zoom', 'iris', 'frost'] as const;
+function animationOwners(c: Cue, f: Fixture, covers: Covers) {
+  let best = 0, move: Layer | undefined;
+  const lenses: Partial<Record<typeof optics[number], Layer>> = {};
+  if (f.optic !== 'hybrid' && (isLamp(f) || f.optic)) {
+    for (const l of c.layers) {
+      if (!l.level || !covers(l, f)) continue;
+      const score = movementPriority(l, !l.focusPath?.active || pathMover(f));
+      if (score > best) { best = score; move = l; }
+      for (const key of optics)
+        if (!lenses[key] && (l[key] !== undefined || l.choreography?.keys.some(k => k[key] !== undefined)))
+          lenses[key] = l;
+    }
+  }
+  const saved = Object.hasOwn(c.focus, f.id);
+  const path = move?.focusPath?.active && pathMover(f) && !isHousePath(move.movement);
+  const focusPath = path && !saved ? move : undefined;
+  const motion = move && !path && keyedMovement(move, f) &&
+    !(saved && (move.point || !move.movement || move.movement === 'auto' || isHousePath(move.movement)))
+    ? move : undefined;
+  return { focusPath, motion, lenses };
+}
+
+function usesLayerColor(c: Cue, f: Fixture, l: Layer) {
+  const bank = pixelInput(f);
+  return l.liveOverlay || !bank || !(pixelOn(c, bank) ?? pixelOn(c, pixelKind(bank)));
+}
+
+function protectedInput(c: Cue, f: Fixture, attr: Attribute, covers: Covers) {
   const k = attr.startsWith('cell:') ? attr.split(':')[2] : attr;
   const axis = k === 'pan' || k === 'tilt';
   if (axis && fieldKept(c,'focus') && Object.hasOwn(c.focus,f.id)) return 'focus';
-  const keys = axis ? ['point','movement','focusPath'] : isWheel(attr) ? ['gobo'] :
+  const keys = axis ? ['point','movement'] : isWheel(attr) ? ['gobo'] :
     isNative(attr) ? ['framing'] : k === 'color' ? ['colors'] : [k];
   for (const l of c.layers) {
-    if (!coveredBy(l,f)) continue;
+    if (!covers(l,f)) continue;
     const key = keys.find(key=>fieldKept(l,key));
     if (key) return key;
+    if ((k === 'level' || k === 'color') && l.level && fieldKept(l, 'choreography') &&
+        usesLayerColor(c, f, l) && l.choreography?.keys.some(p => p[k === 'level' ? 'level' : 'hue'] !== undefined))
+      return 'choreography';
+  }
+  if (axis || k === 'zoom') {
+    const { focusPath, motion, lenses: { zoom } } = animationOwners(c, f, covers);
+    if (axis && focusPath && fieldKept(focusPath, 'focusPath')) return 'focusPath';
+    if (axis && motion && fieldKept(motion, 'choreography')) return 'choreography';
+    if (k === 'zoom' && zoom && fieldKept(zoom, 'choreography') &&
+        zoom.choreography?.keys.some(p => p.zoom !== undefined)) return 'choreography';
+  }
+}
+
+// A new cue focus or a higher-priority layer can suppress a kept path or
+// lens curve even if its original keys and mask are byte-for-byte intact.
+function guardAnimation(c: Cue, next: Cue, fixtures: Fixture[], blocked: (k: string, l: Layer) => never) {
+  const kept = c.layers.filter(l => l.enabled && l.level && (
+    (l.focusPath?.active && fieldKept(l, 'focusPath')) || (l.choreography && fieldKept(l, 'choreography'))));
+  if (!kept.length) return;
+  const covers = coverage();
+  for (const f of fixtures) {
+    if (!kept.some(l => covers(l, f))) continue;
+    const a = animationOwners(c, f, covers), b = animationOwners(next, f, covers);
+    if (a.focusPath && fieldKept(a.focusPath, 'focusPath') && a.focusPath.id !== b.focusPath?.id)
+      blocked('focusPath', a.focusPath);
+    if (a.motion && fieldKept(a.motion, 'choreography') && a.motion.id !== b.motion?.id)
+      blocked('choreography', a.motion);
+    for (const key of optics) {
+      const lens = a.lenses[key];
+      if (lens && lens.id !== b.lenses[key]?.id && fieldKept(lens, 'choreography') &&
+          lens.choreography?.keys.some(k => k[key] !== undefined)) blocked('choreography', lens);
+    }
+    for (const l of kept) {
+      if (!covers(l, f) || !fieldKept(l, 'choreography') ||
+          !l.choreography?.keys.some(k => k.level !== undefined || k.hue !== undefined)) continue;
+      const to = next.layers.find(row => row.id === l.id);
+      if (usesLayerColor(c, f, l) && (!to?.enabled || !to.level || !usesLayerColor(next, f, to)))
+        blocked('choreography', l);
+    }
   }
 }
 
@@ -231,6 +322,7 @@ function protectedInput(c: Cue, f: Fixture, attr: Attribute) {
 function guardOverrides(before: Cue[], after: Cue[], fixtures: Fixture[]) {
   if (!after.some(c=>c.tracking) || !before.some(c=>c.program || c.layers.some(l=>l.program))) return;
   const original = new Map(before.map((c,i)=>[c.id,i]));
+  const covers = coverage();
   const patch = new Map(fixtures.map((f,i)=>[f.id,{f,n:i+1}]));
   const active = new Map<string,TrackingRow>();
   for (const cue of after) {
@@ -252,7 +344,7 @@ function guardOverrides(before: Cue[], after: Cue[], fixtures: Fixture[]) {
       const unit=patch.get(id);
       if (!unit) continue;
       for (const attr of rowAttributes(row)) {
-        const key=protectedInput(old,unit.f,attr);
+        const key=protectedInput(old,unit.f,attr,covers);
         if (key && trackedSource(before,i,id,attr)?.value!==row[attr]?.value)
           throw Error('Protected '+key+' in cue '+(i+1)+' would be overridden by '+attr+
             ' on fixture '+unit.n+'. Use a cue-only move or release the field in Sources.');
@@ -288,6 +380,7 @@ export function guardProgram(before: Pick<Show,'cues'|'executors'> & Partial<Pic
         if (!layer || !sameTarget(l,layer)) blocked(kept[0],l);
         for (const k of kept) if (!retainedField(l,layer,k)) blocked(k,l);
       }
+      if (to && before.fixtures) guardAnimation(c, to, before.fixtures, blocked);
     });
   }
   stack(before.cues,after.cues,'Cue');
