@@ -76,7 +76,7 @@ class DirectionTests(unittest.TestCase):
         with TemporaryDirectory() as work, patch.object(qa, "studio", return_value=[deepcopy(case)]), \
                 patch.object(qa, "trial", side_effect=[dict(id="baseline", attempts=[], elapsed=1),
                                                       dict(id="small", attempts=[], elapsed=1, error="test")]), \
-                patch("builtins.print"):
+                patch.object(qa.subprocess, "check_output", return_value="test"), patch("builtins.print"):
             out = Path(work) / "new"
             self.assertEqual(qa.run(out, model="small"), 1)
             self.assertEqual(json.loads((out / "report.json").read_text())["failed"], 1)

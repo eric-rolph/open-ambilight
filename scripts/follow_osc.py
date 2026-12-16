@@ -240,19 +240,40 @@ class FollowHandler(BaseHTTPRequestHandler):
             return self.reply(404, {"error": "Not found"})
         return self.reply(200, asset[1], asset[0])
 
+    def reject_snapshot(self, status, reason):
+        # A Windows close with unread request bytes can discard the error
+        # response. Finish writing first, then discard a small bounded tail.
+        self.close_connection = True
+        self.reply(status, {"error": reason})
+        try:
+            self.connection.shutdown(socket.SHUT_WR)
+            end = time.monotonic() + .05
+            remaining = 2 * MAX_BODY
+            while remaining > 0:
+                delay = end - time.monotonic()
+                if delay <= 0:
+                    break
+                self.connection.settimeout(delay)
+                chunk = self.rfile.read1(remaining)
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except OSError:
+            pass
+
     def do_POST(self):
         started = time.monotonic()
         if not self.allowed(post=True):
-            return self.reply(403, {"error": "Use the local Follow desk"})
+            return self.reject_snapshot(403, "Use the local Follow desk")
         if self.path != "/api/follow/positions":
-            return self.reply(404, {"error": "Not found"})
+            return self.reject_snapshot(404, "Not found")
         types = self.headers.get_all("Content-Type", [])
         if len(types) != 1 or not re.fullmatch(
             r'application/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?',
             types[0],
             re.IGNORECASE,
         ):
-            return self.reply(415, {"error": "Expected application/json"})
+            return self.reject_snapshot(415, "Expected application/json")
         lengths = self.headers.get_all("Content-Length", [])
         if (
             "Transfer-Encoding" in self.headers
@@ -260,10 +281,10 @@ class FollowHandler(BaseHTTPRequestHandler):
             or len(lengths) != 1
             or not re.fullmatch("[0-9]{1,8}", lengths[0])
         ):
-            return self.reply(400, {"error": "Invalid framing"})
+            return self.reject_snapshot(400, "Invalid framing")
         size = int(lengths[0])
         if size > MAX_BODY:
-            return self.reply(413, {"error": "Snapshot too large"})
+            return self.reject_snapshot(413, "Snapshot too large")
         try:
             raw = self.rfile.read(size)
             if len(raw) != size:

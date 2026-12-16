@@ -235,7 +235,10 @@ class FollowHTTPTests(unittest.TestCase):
         self.assertEqual(
             self.fetch(ENDPOINT + "?destination=elsewhere", FRAME, self.headers)[0], 404
         )
-        self.assertEqual(self.fetch(ENDPOINT, b"x" * 4097, self.headers)[0], 413)
+        for size in (4097, 6144, 8192):
+            status, error = self.fetch(ENDPOINT, b"x" * size, self.headers)
+            self.assertEqual(status, 413)
+            self.assertEqual(json.loads(error)["error"], "Snapshot too large")
         self.assertEqual(self.fetch(ENDPOINT, b"bad payload", self.headers)[0], 400)
         self.assertEqual(self.sent, [])
         code, body = self.fetch(ENDPOINT, FRAME, self.headers)
