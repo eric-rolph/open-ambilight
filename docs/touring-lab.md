@@ -22,7 +22,19 @@ These are representative Studio designs. They make no claim to reproduce a venue
 
 ## Read the trace
 
-DMX is sampled every 25 ms. The first tick on or after a cue may be nearly 25 ms late even with ample processing time. CPU timing measures the local playback render, encoder and healthy decoder. It excludes fault probes, report construction, GPU display, network transport and mechanical response. The orange dashed line marks 25 ms. CPU display clips at 100 ms and the table retains actual maxima. The graph shows peaks in up to 720 time bins. The JSON retains per-cue and per-fixture statistics. First-frame warmup or other processes can affect timings.
+DMX is sampled every 25 ms. A cue that starts between ticks can wait almost 25 ms for its first sample even if the player has time to spare. **Drift** in Cue trace measures that offset. **Slowest cycle** measures elapsed processing time. The orange dashed line marks 25 ms. The graph shows peaks in up to 720 time bins and clips the cycle display at 100 ms. The table and saved report retain actual maxima.
+
+## Investigate a slow frame
+
+1. Run the current show or an example. Choose **Timing** for the slowest full cycle, or select a cue in **Cue trace** and choose **Inspect timing**. The two buttons at the top select the slowest complete cycle and the slowest frame preparation. These can occur in different cues. Each breakdown uses one actual frame.
+2. **Render** includes playback, signal evaluation and motor checks. **Encode** completes the DMX bytes. **Ready** measures both steps together. **Decode** reads the packet directory and reconstructs fixture values. **Verify** compares those values with the intended targets. The original strict test still counts any full cycle over 25 ms, including the first. Scheduling pauses count. Fault injection, additional blackout probes, report processing, display, network delivery and mechanical response are separate.
+3. Review the stage and **Inspect fixture channels**. Choose a unit and address range. Change cues to compare the same fixture. The stage decodes a copy of the actual rehearsal bytes before any fault was injected. It uses simulated optics and excludes production effects and media. Off, fixed and held slots follow the same classification as **Equipment**. **Review channels** on the results banner explains which profile functions are unavailable.
+4. **Save JSON** before leaving. The report includes timings and cue fingerprints. The worker retains up to 16 MiB of frame copies for this session, giving both overall peaks priority. If a per-cue image is unavailable, timing data remains. The report excludes these raw copies.
+5. For an idle, seekable current show, **Open this time in Design** pauses the timeline at the selected instant. Design shows the full production. Motor history, preview-only moves, video and effects can make it look different. For actual clock behavior, open **Playback monitor** under **How to read these times**, choose **40 Hz**, keep **Preview only** and check the skipped count.
+
+**Prepare before GO** samples up to four ticks from each of the first six cues on a disposable timeline. It sends nothing to a transport. The lab and Playback monitor then start fresh players. Setup time and preparation frame count are recorded separately. **Cold start** in the lab skips the disposable player. Both measure every tick from zero and use the same limit. Compare runs on the same machine with the same startup choice. Repeat cold measurements with a fresh process or worker.
+
+In JSON, `result.timing.byCue` holds each cue’s slowest sample or null for an unsampled cue. `tick` is zero-based, `atMs` is show time, and `cue` is a one-based array position. The call number appears in `cues[cue - 1].call`. `longestOver` counts consecutive full cycles over budget across cue changes. The old `result.p99Ms` and `result.overBudget` fields retain their full-cycle meaning. Comparisons show the change in overruns when both compatible reports have valid counts.
 
 Light is the mean across enabled fixtures, each with equal weight. Within each fixture the lab averages the strongest RGB component of each cell. This normalized signal measures programmed contrast. Use [photometry](photometry.md) for predictions in lux. Stage video, atmosphere, spectator position and the perceived color of a physical lens require other tests.
 
@@ -63,11 +75,18 @@ npm run lab -- --show design.json --markers music.json --strict-music --out repo
 npm run lab -- --show design.json --capture desk.pcapng --protocol sacn --first 1 --offset 30225 --meter readings.csv --out reports/bench
 ```
 
-Without options the CLI runs the strip and theatre. The CLI uses a clock for arbitrary project files unless the show matches the packaged recording. Keep the signal source and patch identical when comparing runs. A changed cue time or addressed DMX fingerprint fails the baseline check. These 32-bit FNV-style regression fingerprints include network addresses and exclude the local hold directory. Collisions are possible. They are unsuitable for authenticating files or proving stream identity.
+To compare cold and prepared runs in separate Node processes, use empty output directories.
+
+```sh
+npm run lab -- --rig extended --strict-music --strict-timing --out cold
+npm run lab -- --rig extended --prepare --strict-music --strict-timing --baseline cold --out prepared
+```
+
+Even a failed timing run writes its evidence. The CLI defaults to cold startup. Without options the CLI runs the strip and theatre. The CLI uses a clock for arbitrary project files unless the show matches the packaged recording. Keep the signal source and patch identical when comparing runs. A changed cue time or addressed DMX fingerprint fails the baseline check. These 32-bit FNV-style regression fingerprints include network addresses and exclude the local hold directory. Collisions are possible. They are unsuitable for authenticating files or proving stream identity.
 
 Receiver discrepancies, missing cues, blackout differences, failed vectors, reference model drift, failed rejoin and evidence discrepancies fail the CLI. `--strict-music` requires markers and enforces the musical checks. `--strict-timing` fails on even a single cycle over 25 ms. Other observations such as unused slots and unexercised faults remain visible for review.
 
-The Pages build repeats the small rigs on each push or pull request. The **Touring rig laboratory** workflow runs the five presets, a full simulated dual-protocol replay and the TLS paired-player drill on relevant main-branch pushes, weekly and on demand. It retains reports for 14 days. Hosted CPU times are useful for finding regressions, with separate timing runs needed on intended playback machines.
+The Pages build repeats the small rigs on each push or pull request. The **Touring rig laboratory** workflow runs the five presets, compares prepared Nightfall with the cold run, and includes a full simulated dual-protocol replay and the TLS paired-player drill on relevant main-branch pushes, weekly and on demand. It retains reports for 14 days. Hosted CPU times are useful for finding regressions, with separate timing runs needed on intended playback machines.
 
 The paired job uses the built player archive on all stations. After `npm run build`, use `python scripts/smoke_player_pair.py --tls --touring --packaged --report pair.json` to repeat locally with Python cryptography installed. Each passing scenario records the tested archive digest. The simulation uses a generated timing signal on the Nightfall patch. The separate music and transport tests use measured Nightfall features.
 

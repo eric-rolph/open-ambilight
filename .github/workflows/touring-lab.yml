@@ -45,6 +45,7 @@ jobs:
       - name: Compare recording markers and 40 Hz output on five patches
         run: |
           npm run lab -- --rig extended --rig compact --strict-music --out reports
+          npm run lab -- --rig extended --prepare --strict-music --baseline reports --out reports/prepared
           npm run lab -- --rig strip120 --rig theatre --rig wall --out reports
       - name: Inspect the full Nightfall network stream
         run: python3 scripts/check_transport.py --full --output reports/transport.json
