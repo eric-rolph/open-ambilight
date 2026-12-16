@@ -40,15 +40,20 @@ export type Transition = Partial<Record<Lane, Window>> & {
   landPosition?: boolean;
 };
 
-export function cueDuration(cue: { fade: number; transition?: Transition; recipes?: import('./recipeDesk').Recipe[] }): number {
+export function cueDuration(cue: {
+  fade: number;
+  transition?: Transition;
+  recipes?: import('./recipeDesk').Recipe[];
+}): number {
   let duration = cue.fade;
   if (cue.transition?.parts)
     for (const part of cue.transition.parts) duration = Math.max(duration, part.delay + part.duration);
-  for (const r of cue.recipes ?? []) if (r.timed) {
-    // Reserve the authored window even if a smaller replacement group uses
-    // only the first rank. Changing the patch must not retime the next GO.
-    for (const i of [0,1]) duration = Math.max(duration, r.spread.delay[i]+r.spread.fade[i]);
-  }
+  for (const r of cue.recipes ?? [])
+    if (r.timed) {
+      // Reserve the authored window even if a smaller replacement group uses
+      // only the first rank. Changing the patch must not retime the next GO.
+      for (const i of [0, 1]) duration = Math.max(duration, r.spread.delay[i] + r.spread.fade[i]);
+    }
   return duration;
 }
 
@@ -268,13 +273,31 @@ function staggered(at: number, amount: number, rank: number) {
 
 type PartClock = { at: number; window: Window; tolerance: number };
 type LaneClocks = Partial<Record<DetailLane, PartClock>> & { optics?: Map<OpticalLane, PartClock> };
-export type RecipeTime = { id: string; cell?: number; lanes: RecipeLane[]; delay: number; duration: number };
-const sharedLane = (lane: RecipeLane): lane is DetailLane => (detailLanes as readonly string[]).includes(lane);
-type PartClocks = { base: number; rows: Map<string, LaneClocks>; cells?:Map<string,Map<number,LaneClocks>> };
+export type RecipeTime = {
+  id: string;
+  cell?: number;
+  lanes: RecipeLane[];
+  delay: number;
+  duration: number;
+  ease?: Window['ease'];
+};
+const sharedLane = (lane: RecipeLane): lane is DetailLane =>
+  (detailLanes as readonly string[]).includes(lane);
+type PartClocks = {
+  base: number;
+  rows: Map<string, LaneClocks>;
+  cells?: Map<string, Map<number, LaneClocks>>;
+};
 
 /** Build once per look per frame. The editor can change lists and timing in
  * place, so never reuse assignments from another frame or playback step. */
-export function compilePartClocks(plan: Transition, mix: number, fade: number, times?:RecipeTime[], duration?:number): PartClocks | undefined {
+export function compilePartClocks(
+  plan: Transition,
+  mix: number,
+  fade: number,
+  times?: RecipeTime[],
+  duration?: number,
+): PartClocks | undefined {
   if (!plan.parts && !times?.length) return;
   const elapsed = mix * (duration ?? cueDuration({ fade, transition: plan }));
   const rows = new Map<string, LaneClocks>();
@@ -295,20 +318,24 @@ export function compilePartClocks(plan: Transition, mix: number, fade: number, t
       for (const lane of p.lanes) row[lane] = clock;
     }
   }
-  let cells:PartClocks['cells'];
-  for(const p of times??[]){
-    const age=elapsed-p.delay;
-    const clock:PartClock={at:age < -epsilon ? -1 : age>=p.duration-epsilon?1:Math.max(0,age/p.duration),window:{start:0,end:1,ease:'linear'},tolerance:epsilon};
+  let cells: PartClocks['cells'];
+  for (const p of times ?? []) {
+    const age = elapsed - p.delay;
+    const clock: PartClock = {
+      at: age < -epsilon ? -1 : age >= p.duration - epsilon ? 1 : Math.max(0, age / p.duration),
+      window: { start: 0, end: 1, ease: p.ease ?? 'linear' },
+      tolerance: epsilon,
+    };
     let row;
-    if(p.cell){
-      cells??=new Map();
-      let members=cells.get(p.id);
-      if(!members)cells.set(p.id,members=new Map());
-      row=members.get(p.cell);
-      if(!row)members.set(p.cell,row={});
+    if (p.cell) {
+      cells ??= new Map();
+      let members = cells.get(p.id);
+      if (!members) cells.set(p.id, (members = new Map()));
+      row = members.get(p.cell);
+      if (!row) members.set(p.cell, (row = {}));
     } else {
-      row=rows.get(p.id);
-      if(!row)rows.set(p.id,row={});
+      row = rows.get(p.id);
+      if (!row) rows.set(p.id, (row = {}));
     }
     for (const lane of p.lanes) {
       if (sharedLane(lane)) row[lane] = clock;
@@ -446,9 +473,9 @@ export function transitionPixels(
         const at = staggered(current ? upAt : downAt, stagger, waveRank(order, u, u));
         weight = current ? progress(upWindow, at, upEdge) : 1 - progress(downWindow, at, downEdge);
       }
-      const cell = timing.cells?.get(i+1);
+      const cell = timing.cells?.get(i + 1);
       const clock = current ? cell?.up : cell?.down;
-      if(clock)weight=current?partProgress(clock):1-partProgress(clock);
+      if (clock) weight = current ? partProgress(clock) : 1 - partProgress(clock);
       const k = image.indices ? image.indices[i] : j;
       for (let c = 0; c < 3; c++) {
         const base = typeof neutral === 'number' ? neutral : neutral[j + c];
@@ -479,8 +506,12 @@ export function transitionPixels(
   for (let i = 0, j = 0; i < count; i++, j += 3) {
     const u = spatial ? i / (count - 1) : 0;
     const rank = spatial ? waveRank(order, u, u) : 0;
-    const cell = timing.cells?.get(i+1);
-    const color = cell?.color ? partProgress(cell.color) : spatialColor ? progress(colorWindow, staggered(colorAt, stagger, rank), colorEdge) : hue;
+    const cell = timing.cells?.get(i + 1);
+    const color = cell?.color
+      ? partProgress(cell.color)
+      : spatialColor
+        ? progress(colorWindow, staggered(colorAt, stagger, rank), colorEdge)
+        : hue;
     const a = previous.indices ? previous.indices[i] : j;
     const b = current.indices ? current.indices[i] : j;
     if (!split) {
@@ -493,14 +524,16 @@ export function transitionPixels(
     const oldPeak = Math.max(from[a], from[a + 1], from[a + 2]);
     const newPeak = Math.max(to[b], to[b + 1], to[b + 2]);
     const rising = newPeak > oldPeak;
-    const clock=rising?cell?.up:cell?.down;
-    const level = clock?partProgress(clock):rising
-      ? spatialUp
-        ? progress(upWindow, staggered(upAt, stagger, rank), upEdge)
-        : up
-      : spatialDown
-        ? progress(downWindow, staggered(downAt, stagger, rank), downEdge)
-        : down;
+    const clock = rising ? cell?.up : cell?.down;
+    const level = clock
+      ? partProgress(clock)
+      : rising
+        ? spatialUp
+          ? progress(upWindow, staggered(upAt, stagger, rank), upEdge)
+          : up
+        : spatialDown
+          ? progress(downWindow, staggered(downAt, stagger, rank), downEdge)
+          : down;
     if (level === color && (level === 0 || level === 1)) {
       const image = level ? to : from;
       const k = level ? b : a;

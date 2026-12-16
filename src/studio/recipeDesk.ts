@@ -324,6 +324,12 @@ export function validateDesk(show: Show) {
       }
 }
 export type Look = TrackedLook & { iris?: number; frost?: number; focusDistance?: number };
+// Only audition cues produced by the private programmer engine can be
+// associated with transient values. This cannot be supplied by a show file.
+const scratch = new WeakMap<Cue, Set<string>>();
+export function auditionOwners(cue: Cue, keys: Set<string>) {
+  scratch.set(cue, keys);
+}
 export class RecipeRuntime {
   private plans = new WeakMap<
     Recipe[],
@@ -352,11 +358,13 @@ export class RecipeRuntime {
       );
     }
     const tracking = new Map<string, Look>(base);
+    const held = scratch.get(cue);
     const own = new Set<string>();
     const copied = new Set<string>();
     for (const { recipe, p, steps, total, members } of plan.lines) {
       const cycles = clock.cycles(recipe, p.master, age, p.master ? d.masters[p.master - 1] : p.bpm || bpm);
       for (const m of members) {
+        if (held?.has(pointKey(m) + ':' + p.attr)) continue;
         let row = tracking.get(m.id);
         if (!row || !own.has(m.id)) {
           tracking.set(m.id, (row = { ...row }));
@@ -373,6 +381,20 @@ export class RecipeRuntime {
         } else Object.assign(row, { [p.attr]: value });
       }
     }
-    return { tracking, times: plan.times };
+    // A recipe assigned to an existing part follows its clock, including
+    // on fixtures added after the original part mask was recorded. An
+    // explicit spread replaces that clock for this line alone.
+    const parts = cue.transition?.parts;
+    if (!parts) return { tracking, times: plan.times };
+    let times = plan.times;
+    for (const line of plan.lines) {
+      const part = !line.recipe.timed && parts.find((p) => p.number === line.recipe.part);
+      if (!part) continue;
+      if (times === plan.times) times = times.slice();
+      const lanes = timingLanes(line.p.attr);
+      for (const { id, cell } of line.members)
+        times.push({ id, cell, lanes, delay: part.delay, duration: part.duration, ease: part.ease });
+    }
+    return { tracking, times };
   }
 }
